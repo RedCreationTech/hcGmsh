@@ -12317,14 +12317,7 @@ void MainWindow::update_remote_job_detail(const QVariantMap& status) {
   };
   set_field("input_file", status.value("input_file").toString());
   set_field("pid", status.value("pid").toString());
-  const auto procs = gmp::job_step(resources, "process_count");
-  const auto cores = gmp::job_step(resources, "logical_cores_used");
-  QString parallel;
-  if (procs && *procs > 0) {
-    parallel = QString("%1 MPI ranks").arg(*procs);
-    if (cores) parallel += QString(" (%1 cores)").arg(*cores);
-  }
-  set_field("parallel", parallel);
+  set_field("parallel", gmp::job_parallel_display(resources));
   const auto cpu = gmp::job_number(resources, "cpu_percent");
   const auto memory = gmp::job_number(resources, "memory_mb");
   set_field("cpu", cpu ? QString("%1%").arg(*cpu, 0, 'f', 1) : QString());

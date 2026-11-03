@@ -39,5 +39,23 @@ int main(int argc, char** argv) {
          "null optional resource");
   expect(!gmp::job_step(from_json(R"({"step_current":1.5})"), "step_current"),
          "fractional step rejected");
+  d = gmp::job_progress_display(from_json(
+      R"({"percent":12.5,"step_current":2,"time_current":-0.25,"time_total":0})"));
+  expect(d.time && *d.time == -0.25 &&
+             d.text == "step 2  ·  12.5%  ·  t=-0.25/0",
+         "physical time can cross zero");
+  d = gmp::job_progress_display(from_json(
+      R"({"time_current":-2,"time_total":-1})"));
+  expect(d.time && *d.time == -2 && d.text == "进度未知  ·  t=-2/-1",
+         "negative physical time total is retained");
+  expect(gmp::job_parallel_display(from_json(
+             R"({"process_count":4,"logical_cores_used":null})")) == "4 MPI ranks",
+         "unknown cores are omitted");
+  expect(gmp::job_parallel_display(from_json(
+             R"({"process_count":4,"logical_cores_used":0})")) == "4 MPI ranks (0 cores)",
+         "actual zero cores remains known");
+  expect(gmp::job_parallel_display(from_json(
+             R"({"process_count":4,"logical_cores_used":3.9})")) == "4 MPI ranks (3.9 cores)",
+         "fractional logical cores remain visible");
   return failures ? 1 : 0;
 }
