@@ -1,5 +1,6 @@
 #include "gmp/MainWindow.h"
 #include "gmp/L10n.h"
+#include "gmp/JobProgress.h"
 #include "gmp/MacWindowZoomFix.h"
 
 #include <QFileDialog>
@@ -4149,9 +4150,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                                               : created);
             }
             QString progress = info.value("progress").toString();
-            if (progress.isEmpty() && info.contains("percent")) {
-              progress = QString("percent=%1")
-                             .arg(info.value("percent").toDouble(), 0, 'f', 1);
+            if (progress.isEmpty()) {
+              const auto percent = gmp::job_number(info, "percent");
+              if (percent && *percent <= 100) {
+                progress = QString("percent=%1").arg(*percent, 0, 'f', 1);
+              }
             }
             if (!progress.isEmpty()) {
               params.insert("progress", progress);
@@ -12297,31 +12300,14 @@ void MainWindow::update_remote_job_detail(const QVariantMap& status) {
   const QVariantMap timings = status.value("timings").toMap();
   const QVariantMap convergence = status.value("convergence").toMap();
 
-  const double percent = progress.value("percent", -1.0).toDouble();
-  job_progress_bar_->setValue(percent >= 0 ? int(percent + 0.5) : 0);
-  QStringList progress_parts;
-  const int step_cur = progress.value("step_current", -1).toInt();
-  if (step_cur >= 0) {
-    QString step = QString("step %1").arg(step_cur);
-    if (progress.value("step_total", -1).toInt() >= 0) {
-      step += QString("/%1").arg(progress.value("step_total").toInt());
-    }
-    progress_parts << step;
+  const auto display = gmp::job_progress_display(progress);
+  job_progress_bar_->setRange(0, 100);
+  if (display.percent) {
+    job_progress_bar_->setValue(static_cast<int>(*display.percent + 0.5));
+  } else {
+    job_progress_bar_->reset();
   }
-  if (percent >= 0) {
-    progress_parts << QString("%1%").arg(percent, 0, 'f', 1);
-  }
-  if (progress.contains("time_current")) {
-    QString time = QString("t=%1").arg(progress.value("time_current").toDouble());
-    if (progress.contains("time_total") &&
-        !progress.value("time_total").isNull()) {
-      time += QString("/%1").arg(progress.value("time_total").toDouble());
-    }
-    progress_parts << time;
-  }
-  job_progress_text_->setText(progress_parts.isEmpty()
-                                  ? QString("-")
-                                  : progress_parts.join("  ·  "));
+  job_progress_text_->setText(display.text);
 
   auto set_field = [this](const QString& key, const QString& text) {
     QLabel* label = job_detail_fields_.value(key, nullptr);
@@ -12331,23 +12317,19 @@ void MainWindow::update_remote_job_detail(const QVariantMap& status) {
   };
   set_field("input_file", status.value("input_file").toString());
   set_field("pid", status.value("pid").toString());
-  const int procs = resources.value("process_count").toInt(0);
-  const int cores = resources.value("logical_cores_used").toInt(0);
-  set_field("parallel",
-            procs > 0
-                ? QString("%1 MPI ranks (%2 cores)").arg(procs).arg(cores)
-                : QString());
-  set_field("cpu", resources.contains("cpu_percent")
-                       ? QString("%1%").arg(
-                             resources.value("cpu_percent").toDouble(), 0,
-                             'f', 1)
-                       : QString());
-  set_field("memory", resources.contains("memory_mb")
-                          ? QString("%1 MB").arg(
-                                resources.value("memory_mb").toDouble(), 0,
-                                'f', 1)
-                          : QString());
-  set_field("step", step_cur >= 0 ? QString::number(step_cur) : QString());
+  const auto procs = gmp::job_step(resources, "process_count");
+  const auto cores = gmp::job_step(resources, "logical_cores_used");
+  QString parallel;
+  if (procs && *procs > 0) {
+    parallel = QString("%1 MPI ranks").arg(*procs);
+    if (cores) parallel += QString(" (%1 cores)").arg(*cores);
+  }
+  set_field("parallel", parallel);
+  const auto cpu = gmp::job_number(resources, "cpu_percent");
+  const auto memory = gmp::job_number(resources, "memory_mb");
+  set_field("cpu", cpu ? QString("%1%").arg(*cpu, 0, 'f', 1) : QString());
+  set_field("memory", memory ? QString("%1 MB").arg(*memory, 0, 'f', 1) : QString());
+  set_field("step", display.step ? QString::number(*display.step) : QString());
   if (progress.contains("current_dt") &&
       !progress.value("current_dt").isNull()) {
     set_field("dt", QString("%1 s%2")
@@ -12358,16 +12340,13 @@ void MainWindow::update_remote_job_detail(const QVariantMap& status) {
   } else {
     set_field("dt", QString());
   }
-  if (progress.contains("time_current")) {
-    set_field("physical",
-              QString("%1 s").arg(progress.value("time_current").toDouble()));
+  if (display.time) {
+    set_field("physical", QString("%1 s").arg(*display.time));
   } else {
     set_field("physical", QString());
   }
-  set_field("converged", convergence.contains("converged_count")
-                             ? QString::number(
-                                   convergence.value("converged_count").toInt())
-                             : QString());
+  const auto converged = gmp::job_step(convergence, "converged_count");
+  set_field("converged", converged ? QString::number(*converged) : QString());
   set_field("avg_step", timings.contains("avg_step_seconds") &&
                                 !timings.value("avg_step_seconds").isNull()
                             ? QString("%1 s").arg(

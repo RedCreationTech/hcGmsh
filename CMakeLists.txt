@@ -322,3 +322,9 @@ enable_testing()
 add_test(NAME gmp_ise_phase0 COMMAND gmp_ise_phase0_test)
 set_tests_properties(gmp_ise_phase0 PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Job-monitor values may be JSON null; verify display formatting without a GUI.
+add_executable(gmp_job_progress_test tests/test_job_progress.cpp)
+target_include_directories(gmp_job_progress_test PRIVATE include)
+target_link_libraries(gmp_job_progress_test PRIVATE Qt6::Core)
+add_test(NAME gmp_job_progress COMMAND gmp_job_progress_test)
