@@ -203,7 +203,13 @@ signals:
 
  public:
   // 时间步回放公共接口：供顶部“播放/暂停”工具驱动动画。
-  int time_step_count() const { return static_cast<int>(time_steps_.size()); }
+  int time_step_count() const {
+#ifdef GMP_ENABLE_VTK_VIEWER
+    return static_cast<int>(time_steps_.size());
+#else
+    return 0;
+#endif
+  }
   int current_time_step_index() const;
   void set_time_step_index(int index);
 

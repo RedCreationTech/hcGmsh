@@ -1,0 +1,96 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+#include <QTcpServer>
+
+#include "gmp/VirtualSpecimenService.h"
+
+namespace gmp {
+
+struct McpServerConfig {
+  QString default_workspace;     // 默认试样项目输出目录
+  QString lims_base_url;         // LIMS Facade 地址（默认继承 GMP_LIMS_BASE_URL 或 http://127.0.0.1:8200）
+  QString gui_bridge_url;        // Live GUI Bridge 地址（空串表示纯无头模式）
+  QString gui_bridge_token;      // 可选 GUI 桥 Bearer Token
+  QString http_auth_token;       // 可选 Streamable HTTP Bearer Token
+};
+
+// hcGmsh MCP 协议核心处理器（支持 JSON-RPC 2.0 / MCP 2025-03-26 & 2024-11-05）。
+// 可被 stdio 入口、Streamable HTTP 服务端及 CTest 单元测试直接驱动。
+class McpServer : public QObject {
+  Q_OBJECT
+ public:
+  explicit McpServer(const McpServerConfig& config = McpServerConfig(),
+                     QObject* parent = nullptr);
+
+  const McpServerConfig& config() const { return config_; }
+  void set_config(const McpServerConfig& config) { config_ = config; }
+
+  // 处理单条 JSON-RPC 2.0 请求。对于通知（无 id），返回空对象且 *has_response=false。
+  QJsonObject handle_request(const QJsonObject& request,
+                             bool* has_response = nullptr);
+
+  // 直接按名称调用工具（便于测试与内部转发）。
+  QJsonObject call_tool(const QString& name, const QJsonObject& arguments,
+                        bool* is_error = nullptr);
+
+  // 启动 Streamable HTTP 监听（POST /mcp, GET /healthz）。
+  bool start_http(const QString& host, quint16 port, QString* error = nullptr);
+  quint16 http_port() const;
+
+ private:
+  QJsonObject handle_initialize(const QJsonObject& params);
+  QJsonObject handle_tools_list();
+  QJsonObject handle_tools_call(const QJsonObject& params);
+  QJsonObject handle_resources_list();
+  QJsonObject handle_resources_read(const QJsonObject& params);
+  QJsonObject handle_prompts_list();
+  QJsonObject handle_prompts_get(const QJsonObject& params);
+
+  // 15 个核心工具实现
+  QJsonObject tool_list_specimen_templates();
+  QJsonObject tool_list_material_presets();
+  QJsonObject tool_check_simulation_backend(const QJsonObject& args);
+  QJsonObject tool_estimate_virtual_specimen(const QJsonObject& args);
+  QJsonObject tool_create_specimen_simulation(const QJsonObject& args,
+                                              bool* is_error);
+  QJsonObject tool_build_specimen_mesh(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_get_moose_input_preview(const QJsonObject& args,
+                                           bool* is_error);
+  QJsonObject tool_validate_simulation_workflow(const QJsonObject& args,
+                                                bool* is_error);
+  QJsonObject tool_export_job_snapshot(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_submit_remote_job(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_get_job_status(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_fetch_job_results(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_extract_test_metrics(const QJsonObject& args,
+                                        bool* is_error);
+  QJsonObject tool_compare_with_experiment_csv(const QJsonObject& args,
+                                               bool* is_error);
+  QJsonObject tool_capture_viewport_snapshot(const QJsonObject& args,
+                                             bool* is_error);
+
+  // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
+  bool call_gui_bridge(const QString& method, const QJsonObject& params,
+                       QJsonObject* result, QString* error = nullptr,
+                       int timeout_ms = 4000);
+  bool probe_gui_bridge(QJsonObject* health = nullptr);
+
+  void on_http_connection();
+  void process_http_socket(QTcpSocket* socket);
+
+  McpServerConfig config_;
+  QString session_id_;
+  QString latest_project_path_;
+  QString latest_mesh_path_;
+  QString latest_input_path_;
+  QString latest_input_text_;
+  QString latest_report_;
+  QString latest_snapshot_dir_;
+  QString latest_job_id_;
+  QTcpServer* http_server_ = nullptr;
+};
+
+}  // namespace gmp

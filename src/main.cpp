@@ -79,6 +79,33 @@ int main(int argc, char** argv) {
   }
   window.show();
 
+  // MCP Live GUI Bridge：支持 --mcp-bridge[=port] 或 GMP_MCP_BRIDGE_PORT 启动
+  quint16 mcp_bridge_port = 0;
+  for (int i = 1; i < argc; ++i) {
+    const QString arg = QString::fromLocal8Bit(argv[i]);
+    if (arg == QLatin1String("--mcp-bridge")) {
+      mcp_bridge_port = 18420;
+    } else if (arg.startsWith(QLatin1String("--mcp-bridge="))) {
+      bool ok = false;
+      const uint p = arg.mid(13).toUInt(&ok);
+      if (ok && p > 0 && p <= 65535) mcp_bridge_port = static_cast<quint16>(p);
+    }
+  }
+  if (mcp_bridge_port == 0 && qEnvironmentVariableIsSet("GMP_MCP_BRIDGE_PORT")) {
+    bool ok = false;
+    const uint p = QString::fromLocal8Bit(qgetenv("GMP_MCP_BRIDGE_PORT"))
+                       .trimmed()
+                       .toUInt(&ok);
+    if (ok && p > 0 && p <= 65535) mcp_bridge_port = static_cast<quint16>(p);
+  }
+  if (mcp_bridge_port > 0) {
+    QString err;
+    if (!window.start_mcp_bridge(mcp_bridge_port, &err)) {
+      qWarning("[mcp] Failed to start MCP bridge on port %u: %s",
+               mcp_bridge_port, qPrintable(err));
+    }
+  }
+
   // 文档截图巡览：GMP_SCREENSHOT_DIR=<目录> 时自动切换页面截图并退出
   const QByteArray shot_dir = qgetenv("GMP_SCREENSHOT_DIR");
   if (!shot_dir.isEmpty()) {

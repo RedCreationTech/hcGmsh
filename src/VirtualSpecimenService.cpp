@@ -1,0 +1,1502 @@
+#include "gmp/VirtualSpecimenService.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QTextStream>
+
+#include <algorithm>
+#include <cmath>
+
+#include "gmp/MooseInputGenerator.h"
+#include "gmp/MooseSnapshot.h"
+#include "gmp/PropertyBag.h"
+#include "gmp/ResultData.h"
+
+namespace gmp {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+QString sanitize_id(const QString& raw, const QString& fallback) {
+  QString s = raw.trimmed();
+  s.replace(QRegularExpression("[^A-Za-z0-9_-]+"), "_");
+  while (s.startsWith('_')) s.remove(0, 1);
+  while (s.endsWith('_')) s.chop(1);
+  return s.isEmpty() ? fallback : s;
+}
+
+double override_double(const QVariantMap& m, const QString& key, double def) {
+  if (!m.contains(key)) return def;
+  bool ok = false;
+  const double v = m.value(key).toDouble(&ok);
+  return (ok && std::isfinite(v)) ? v : def;
+}
+
+double recommend_machine_frame_kn(double peak_force_kn) {
+  // 中机试验常见标准万能/疲劳试验机量程档位 (kN)，保持 20%–80% 最佳测力区间。
+  const double target = peak_force_kn / 0.72;
+  const QList<double> frames = {5.0,   10.0,  20.0,  50.0,   100.0,
+                                200.0, 300.0, 600.0, 1000.0, 2000.0};
+  for (double f : frames) {
+    if (f >= target) return f;
+  }
+  return std::ceil(target / 500.0) * 500.0;
+}
+
+// ASTM E399 紧凑拉伸试样无量纲几何形状因子 f(a/W)。
+double astm_e399_ct_shape_factor(double alpha) {
+  const double a = std::clamp(alpha, 0.2, 0.8);
+  const double num = (2.0 + a) *
+                     (0.886 + 4.64 * a - 13.32 * a * a + 14.72 * a * a * a -
+                      5.6 * a * a * a * a);
+  const double den = std::pow(1.0 - a, 1.5);
+  return num / den;
+}
+
+QString fmt(double v) { return QString::number(v, 'g', 10); }
+
+QString fmt_pt(const std::array<double, 3>& p) {
+  return QString("'%1 %2 %3'").arg(fmt(p[0]), fmt(p[1]), fmt(p[2]));
+}
+
+ProjectModelEntry make_entry(const QString& kind, const QString& name,
+                             const QVariantMap& params,
+                             const QString& status = QStringLiteral("ready")) {
+  ProjectModelEntry e;
+  e.id = core::ObjectId::generate().toString();
+  e.kind = kind;
+  e.name = name;
+  e.status = status;
+  e.params = params;
+  return e;
+}
+
+// 按虚拟试验配置生成结构化且 hc_moose-opt 可直接解析的 MOOSE .i 文本。
+QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
+                                      const SpecimenMaterialPreset& mat,
+                                      const SpecimenMeshOutcome& mesh,
+                                      const QString& mesh_file_ref) {
+  const bool is_3d = (mesh.mesh_dim == 3);
+  const QString axis = mesh.loading_axis;  // "z" (3D) 或 "y" (2D/CT)
+  const QString disp_vars =
+      is_3d ? QStringLiteral("disp_x disp_y disp_z") : QStringLiteral("disp_x disp_y");
+  const QString disp_load_var = QStringLiteral("disp_") + axis;
+  const QString resid_load_var = QStringLiteral("resid_") + axis;
+  const bool is_ct = (cfg.template_id == QStringLiteral("ct_fracture"));
+  const bool is_comp = (cfg.template_id == QStringLiteral("compression_cylinder"));
+  const bool is_tmf = (cfg.template_id == QStringLiteral("tmf_high_temp"));
+  const bool has_platens =
+      is_comp && mesh.manifest.has_group(QStringLiteral("platen_top"));
+
+  const double dt =
+      cfg.end_time / static_cast<double>(std::max(1, cfg.num_steps));
+  const double disp_mag = std::abs(cfg.target_displacement);
+  const double signed_disp = is_comp ? -disp_mag : disp_mag;
+
+  QString fixed_boundary = QStringLiteral("grip_bottom");
+  QString load_boundary = QStringLiteral("grip_top");
+  if (is_ct) {
+    fixed_boundary = QStringLiteral("pin_bottom");
+    load_boundary = QStringLiteral("pin_top");
+  } else if (has_platens) {
+    fixed_boundary = QStringLiteral("base_fixed");
+    load_boundary = QStringLiteral("top_loading");
+  }
+
+  QString out;
+  QTextStream s(&out);
+
+  s << "# =============================================================================\n";
+  s << "# GMP-ISE Virtual Specimen Simulation Input (generated via MCP / hcGmsh)\n";
+  s << "# Template : " << cfg.template_id << " (" << mesh.mesh_dim << "D)\n";
+  s << "# Material : " << mat.id << " (" << mat.display_name << ")\n";
+  s << "# Loading  : " << cfg.loading_mode << " (target_disp = " << fmt(signed_disp) << " m)\n";
+  s << "# =============================================================================\n\n";
+
+  // [Problem]：声明残差向量标签用于精确提取虚拟载荷传感器（Load Cell）节点合力。
+  s << "[Problem]\n";
+  s << "  extra_tag_vectors = 'ref'\n";
+  s << "[]\n\n";
+
+  s << "[GlobalParams]\n";
+  s << "  displacements = '" << disp_vars << "'\n";
+  s << "[]\n\n";
+
+  s << "[Mesh]\n";
+  if (has_platens) {
+    s << "  patch_update_strategy = iteration\n";
+  }
+  s << "  [file]\n";
+  s << "    type = FileMeshGenerator\n";
+  s << "    file = " << MooseInputGenerator::quote_moose_value_if_needed(mesh_file_ref) << "\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  // TMF / 高温试验：添加温度主变量与传热控制方程
+  if (is_tmf) {
+    s << "[Variables]\n";
+    s << "  [T]\n";
+    s << "    order = FIRST\n";
+    s << "    family = LAGRANGE\n";
+    s << "    initial_condition = " << fmt(mat.reference_temp_k) << "\n";
+    s << "  []\n";
+    s << "[]\n\n";
+
+    s << "[Kernels]\n";
+    s << "  [heat_conduction]\n";
+    s << "    type = HeatConduction\n";
+    s << "    variable = T\n";
+    s << "  []\n";
+    s << "  [heat_time]\n";
+    s << "    type = HeatConductionTimeDerivative\n";
+    s << "    variable = T\n";
+    s << "  []\n";
+    s << "[]\n\n";
+  }
+
+  // 现代固体力学 Physics 块（有限变形 + 体积自锁修正 + 残差标签）
+  s << "[Physics/SolidMechanics/QuasiStatic]\n";
+  s << "  [specimen_mechanics]\n";
+  s << "    strain = FINITE\n";
+  s << "    incremental = true\n";
+  s << "    add_variables = true\n";
+  s << "    volumetric_locking_correction = true\n";
+  if (is_tmf) {
+    s << "    automatic_eigenstrain_names = true\n";
+  }
+  s << "    extra_vector_tags = 'ref'\n";
+  if (has_platens) {
+    s << "    block = 'specimen platen_bottom platen_top'\n";
+  } else {
+    s << "    block = specimen\n";
+  }
+  s << "    generate_output = 'vonmises_stress stress_xx stress_yy"
+    << (is_3d ? " stress_zz" : "") << " strain_xx strain_yy"
+    << (is_3d ? " strain_zz" : "") << "'\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  // 辅助变量与残差提取（虚拟载荷传感器核心）
+  s << "[AuxVariables]\n";
+  s << "  [" << resid_load_var << "]\n";
+  s << "    order = FIRST\n";
+  s << "    family = LAGRANGE\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  s << "[AuxKernels]\n";
+  s << "  [extract_load_cell_reaction]\n";
+  s << "    type = TagVectorAux\n";
+  s << "    vector_tag = 'ref'\n";
+  s << "    v = " << disp_load_var << "\n";
+  s << "    variable = " << resid_load_var << "\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  // 加载波形函数
+  s << "[Functions]\n";
+  if (cfg.loading_mode == QStringLiteral("cyclic_lcf")) {
+    const double omega =
+        2.0 * kPi * static_cast<double>(std::max(1, cfg.cyclic_cycles)) /
+        std::max(1e-6, cfg.end_time);
+    s << "  [load_waveform]\n";
+    s << "    type = ParsedFunction\n";
+    s << "    expression = '" << fmt(signed_disp) << " * sin(" << fmt(omega)
+      << " * t)'\n";
+    s << "  []\n";
+  } else {
+    s << "  [load_waveform]\n";
+    s << "    type = ParsedFunction\n";
+    s << "    expression = '" << fmt(signed_disp / std::max(1e-6, cfg.end_time))
+      << " * t'\n";
+    s << "  []\n";
+  }
+  if (is_tmf) {
+    const double dT = cfg.furnace_temp_k - mat.reference_temp_k;
+    s << "  [furnace_temp_fn]\n";
+    s << "    type = ParsedFunction\n";
+    if (cfg.tmf_phase == QStringLiteral("in_phase")) {
+      const double omega =
+          2.0 * kPi * static_cast<double>(std::max(1, cfg.cyclic_cycles)) /
+          std::max(1e-6, cfg.end_time);
+      s << "    expression = '" << fmt(mat.reference_temp_k) << " + "
+        << fmt(0.5 * dT) << " * (1 - cos(" << fmt(omega) << " * t))'\n";
+    } else if (cfg.tmf_phase == QStringLiteral("out_of_phase")) {
+      const double omega =
+          2.0 * kPi * static_cast<double>(std::max(1, cfg.cyclic_cycles)) /
+          std::max(1e-6, cfg.end_time);
+      s << "    expression = '" << fmt(cfg.furnace_temp_k) << " - "
+        << fmt(0.5 * dT) << " * (1 - cos(" << fmt(omega) << " * t))'\n";
+    } else {
+      s << "    expression = '" << fmt(mat.reference_temp_k) << " + " << fmt(dT)
+        << " * min(1.0, t / " << fmt(0.2 * cfg.end_time) << ")'\n";
+    }
+    s << "  []\n";
+  }
+  s << "[]\n\n";
+
+  // 本构材料链
+  s << "[Materials]\n";
+  s << "  [specimen_elasticity]\n";
+  s << "    type = ComputeIsotropicElasticityTensor\n";
+  s << "    block = specimen\n";
+  s << "    youngs_modulus = " << fmt(mat.youngs_modulus) << "\n";
+  s << "    poissons_ratio = " << fmt(mat.poissons_ratio) << "\n";
+  s << "  []\n";
+
+  if (cfg.elastic_only || is_ct) {
+    s << "  [specimen_stress]\n";
+    s << "    type = ComputeFiniteStrainElasticStress\n";
+    s << "    block = specimen\n";
+    s << "  []\n";
+  } else {
+    s << "  [specimen_plasticity]\n";
+    s << "    type = IsotropicPlasticityStressUpdate\n";
+    s << "    block = specimen\n";
+    s << "    yield_stress = " << fmt(mat.yield_strength) << "\n";
+    s << "    hardening_constant = " << fmt(mat.hardening_modulus) << "\n";
+    s << "  []\n";
+    s << "  [specimen_stress]\n";
+    s << "    type = ComputeMultipleInelasticStress\n";
+    s << "    block = specimen\n";
+    s << "    inelastic_models = 'specimen_plasticity'\n";
+    s << "    perform_finite_strain_rotations = true\n";
+    s << "  []\n";
+  }
+
+  if (has_platens) {
+    s << "  [platen_elasticity]\n";
+    s << "    type = ComputeIsotropicElasticityTensor\n";
+    s << "    block = 'platen_bottom platen_top'\n";
+    s << "    youngs_modulus = 2.1e11\n";
+    s << "    poissons_ratio = 0.3\n";
+    s << "  []\n";
+    s << "  [platen_stress]\n";
+    s << "    type = ComputeFiniteStrainElasticStress\n";
+    s << "    block = 'platen_bottom platen_top'\n";
+    s << "  []\n";
+  }
+
+  if (is_tmf) {
+    s << "  [thermal_props]\n";
+    s << "    type = HeatConductionMaterial\n";
+    s << "    block = specimen\n";
+    s << "    thermal_conductivity = " << fmt(mat.thermal_conductivity) << "\n";
+    s << "    specific_heat = " << fmt(mat.specific_heat) << "\n";
+    s << "  []\n";
+    s << "  [density]\n";
+    s << "    type = GenericConstantMaterial\n";
+    s << "    block = specimen\n";
+    s << "    prop_names = 'density'\n";
+    s << "    prop_values = '" << fmt(mat.density) << "'\n";
+    s << "  []\n";
+    s << "  [thermal_expansion]\n";
+    s << "    type = ComputeThermalExpansionEigenstrain\n";
+    s << "    block = specimen\n";
+    s << "    temperature = T\n";
+    s << "    thermal_expansion_coeff = " << fmt(mat.thermal_expansion) << "\n";
+    s << "    stress_free_temperature = " << fmt(mat.reference_temp_k) << "\n";
+    s << "    eigenstrain_name = thermal_expansion\n";
+    s << "  []\n";
+  }
+  s << "[]\n\n";
+
+  // 边界条件
+  s << "[BCs]\n";
+  s << "  [fix_bottom_x]\n";
+  s << "    type = DirichletBC\n";
+  s << "    variable = disp_x\n";
+  s << "    boundary = " << fixed_boundary << "\n";
+  s << "    value = 0\n";
+  s << "  []\n";
+  s << "  [fix_bottom_y]\n";
+  s << "    type = DirichletBC\n";
+  s << "    variable = disp_y\n";
+  s << "    boundary = " << fixed_boundary << "\n";
+  s << "    value = 0\n";
+  s << "  []\n";
+  if (is_3d) {
+    s << "  [fix_bottom_z]\n";
+    s << "    type = DirichletBC\n";
+    s << "    variable = disp_z\n";
+    s << "    boundary = " << fixed_boundary << "\n";
+    s << "    value = 0\n";
+    s << "  []\n";
+  }
+
+  // 加载端横向约束（夹具对中防偏载）
+  if (axis == QStringLiteral("z")) {
+    s << "  [guide_top_x]\n";
+    s << "    type = DirichletBC\n";
+    s << "    variable = disp_x\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "    value = 0\n";
+    s << "  []\n";
+    s << "  [guide_top_y]\n";
+    s << "    type = DirichletBC\n";
+    s << "    variable = disp_y\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "    value = 0\n";
+    s << "  []\n";
+  } else {
+    s << "  [guide_top_x]\n";
+    s << "    type = DirichletBC\n";
+    s << "    variable = disp_x\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "    value = 0\n";
+    s << "  []\n";
+  }
+
+  if (cfg.loading_mode == QStringLiteral("pid_strain_control")) {
+    s << "  [actuator_drive]\n";
+    s << "    type = PostprocessorDirichletBC\n";
+    s << "    variable = " << disp_load_var << "\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "    postprocessor = pid_actuator_cmd\n";
+    s << "  []\n";
+  } else {
+    s << "  [actuator_drive]\n";
+    s << "    type = FunctionDirichletBC\n";
+    s << "    variable = " << disp_load_var << "\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "    function = load_waveform\n";
+    s << "  []\n";
+  }
+
+  if (is_tmf) {
+    s << "  [grip_cooling]\n";
+    s << "    type = DirichletBC\n";
+    s << "    variable = T\n";
+    s << "    boundary = 'grip_bottom grip_top'\n";
+    s << "    value = " << fmt(cfg.grip_temp_k) << "\n";
+    s << "  []\n";
+    if (mesh.manifest.has_group(QStringLiteral("furnace_surface"))) {
+      s << "  [furnace_heating]\n";
+      s << "    type = FunctionDirichletBC\n";
+      s << "    variable = T\n";
+      s << "    boundary = furnace_surface\n";
+      s << "    function = furnace_temp_fn\n";
+      s << "  []\n";
+    }
+  }
+  s << "[]\n\n";
+
+  // 压盘摩擦接触（圆柱压缩鼓胀效应）
+  if (has_platens) {
+    s << "[Contact]\n";
+    s << "  [top_platen_contact]\n";
+    s << "    primary = platen_top_contact\n";
+    s << "    secondary = specimen_top\n";
+    s << "    model = coulomb\n";
+    s << "    formulation = mortar\n";
+    s << "    friction_coefficient = " << fmt(cfg.friction_coefficient) << "\n";
+    s << "  []\n";
+    s << "  [bottom_platen_contact]\n";
+    s << "    primary = platen_bottom_contact\n";
+    s << "    secondary = specimen_bottom\n";
+    s << "    model = coulomb\n";
+    s << "    formulation = mortar\n";
+    s << "    friction_coefficient = " << fmt(cfg.friction_coefficient) << "\n";
+    s << "  []\n";
+    s << "[]\n\n";
+  }
+
+  // CT 紧凑拉伸断裂韧性 DomainIntegral（J 积分 + K_I / K_II）
+  if (is_ct && mesh.manifest.has_group(QStringLiteral("crack_front"))) {
+    const double r_in1 = 0.06 * mesh.specimen_width;
+    const double r_in2 = 0.10 * mesh.specimen_width;
+    const double r_out1 = 0.14 * mesh.specimen_width;
+    const double r_out2 = 0.20 * mesh.specimen_width;
+    s << "[DomainIntegral]\n";
+    s << "  integrals = 'JIntegral InteractionIntegralKI InteractionIntegralKII'\n";
+    s << "  boundary = crack_front\n";
+    s << "  crack_direction_method = CrackDirectionVector\n";
+    s << "  crack_direction_vector = '1 0 0'\n";
+    s << "  2d = " << (is_3d ? "false" : "true") << "\n";
+    if (!is_3d) {
+      s << "  axis_2d = 2\n";
+    }
+    s << "  radius_inner = '" << fmt(r_in1) << " " << fmt(r_in2) << "'\n";
+    s << "  radius_outer = '" << fmt(r_out1) << " " << fmt(r_out2) << "'\n";
+    s << "  youngs_modulus = " << fmt(mat.youngs_modulus) << "\n";
+    s << "  poissons_ratio = " << fmt(mat.poissons_ratio) << "\n";
+    s << "  incremental = true\n";
+    s << "[]\n\n";
+  }
+
+  // PID 闭环应变控制与可选 WebServerControl（活着的虚拟试验机）
+  if (cfg.loading_mode == QStringLiteral("pid_strain_control") ||
+      cfg.enable_web_server_control) {
+    s << "[Controls]\n";
+    if (cfg.loading_mode == QStringLiteral("pid_strain_control")) {
+      s << "  [extensometer_pid]\n";
+      s << "    type = PIDTransientControl\n";
+      s << "    postprocessor = extensometer_strain\n";
+      s << "    target = " << fmt(cfg.target_strain) << "\n";
+      s << "    K_proportional = " << fmt(mesh.gauge_length * 0.8) << "\n";
+      s << "    K_integral = " << fmt(mesh.gauge_length * 0.25) << "\n";
+      s << "    K_derivative = 0.0\n";
+      s << "    parameter_pp = pid_actuator_cmd\n";
+      s << "    maximum_output_value = " << fmt(std::max(disp_mag * 2.0, 0.02)) << "\n";
+      s << "    minimum_output_value = " << fmt(is_comp ? -std::max(disp_mag * 2.0, 0.02) : 0.0) << "\n";
+      s << "    reset_integral_windup = true\n";
+      s << "  []\n";
+    }
+    if (cfg.enable_web_server_control) {
+      s << "  [web_server]\n";
+      s << "    type = WebServerControl\n";
+      s << "    port = 0\n";
+      s << "    port_file = web_server_port.txt\n";
+      s << "    execute_on = 'INITIAL TIMESTEP_BEGIN TIMESTEP_END'\n";
+      s << "  []\n";
+    }
+    s << "[]\n\n";
+  }
+
+  // 虚拟试验机传感器后处理（Load Cell + 引伸计 + 工程/真应力应变）
+  s << "[Postprocessors]\n";
+  if (cfg.loading_mode == QStringLiteral("pid_strain_control")) {
+    s << "  [pid_actuator_cmd]\n";
+    s << "    type = Receiver\n";
+    s << "    default = 0\n";
+    s << "  []\n";
+  }
+  s << "  [load_cell_force]\n";
+  s << "    type = NodalSum\n";
+  s << "    variable = " << resid_load_var << "\n";
+  s << "    boundary = " << load_boundary << "\n";
+  s << "  []\n";
+  s << "  [crosshead_disp]\n";
+  s << "    type = AverageNodalVariableValue\n";
+  s << "    variable = " << disp_load_var << "\n";
+  s << "    boundary = " << load_boundary << "\n";
+  s << "  []\n";
+  s << "  [ext_disp_top]\n";
+  s << "    type = PointValue\n";
+  s << "    variable = " << disp_load_var << "\n";
+  s << "    point = " << fmt_pt(mesh.ext_point_top) << "\n";
+  s << "  []\n";
+  s << "  [ext_disp_bot]\n";
+  s << "    type = PointValue\n";
+  s << "    variable = " << disp_load_var << "\n";
+  s << "    point = " << fmt_pt(mesh.ext_point_bottom) << "\n";
+  s << "  []\n";
+  s << "  [extensometer_strain]\n";
+  s << "    type = ParsedPostprocessor\n";
+  s << "    pp_names = 'ext_disp_top ext_disp_bot'\n";
+  s << "    expression = '(ext_disp_top - ext_disp_bot) / "
+    << fmt(std::max(1e-6, mesh.gauge_length)) << "'\n";
+  s << "  []\n";
+  s << "  [engineering_stress_MPa]\n";
+  s << "    type = ParsedPostprocessor\n";
+  s << "    pp_names = 'load_cell_force'\n";
+  s << "    expression = 'abs(load_cell_force) / "
+    << fmt(std::max(1e-9, mesh.cross_section_area) * 1e6) << "'\n";
+  s << "  []\n";
+  s << "  [max_vonmises_stress]\n";
+  s << "    type = ElementExtremeValue\n";
+  s << "    variable = vonmises_stress\n";
+  s << "    value_type = max\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  // 虚拟 DIC 线采样（标距/缺口/韧带剖面）
+  s << "[VectorPostprocessors]\n";
+  s << "  [virtual_dic_profile]\n";
+  s << "    type = LineValueSampler\n";
+  s << "    variable = '" << disp_load_var << " vonmises_stress'\n";
+  s << "    start_point = " << fmt_pt(mesh.dic_line_start) << "\n";
+  s << "    end_point = " << fmt_pt(mesh.dic_line_end) << "\n";
+  s << "    num_points = 41\n";
+  s << "    sort_by = " << (is_ct ? "x" : axis) << "\n";
+  s << "    execute_on = 'FINAL'\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  // 求解器配置（隐式全耦合 + 自适应步长回退）
+  s << "[Preconditioning]\n";
+  s << "  [smp]\n";
+  s << "    type = SMP\n";
+  s << "    full = true\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  s << "[Executioner]\n";
+  s << "  type = Transient\n";
+  s << "  solve_type = NEWTON\n";
+  s << "  automatic_scaling = true\n";
+  s << "  start_time = 0.0\n";
+  s << "  end_time = " << fmt(cfg.end_time) << "\n";
+  s << "  nl_rel_tol = 1e-6\n";
+  s << "  nl_abs_tol = 1e-8\n";
+  s << "  nl_max_its = 25\n";
+  s << "  l_max_its = 100\n";
+  s << "  petsc_options_iname = '-pc_type -pc_factor_mat_solver_package'\n";
+  s << "  petsc_options_value = 'lu superlu_dist'\n";
+  s << "  [TimeStepper]\n";
+  s << "    type = IterationAdaptiveDT\n";
+  s << "    dt = " << fmt(dt) << "\n";
+  s << "    optimal_iterations = 8\n";
+  s << "    iteration_window = 2\n";
+  s << "    growth_factor = 1.5\n";
+  s << "    cutback_factor = 0.5\n";
+  s << "  []\n";
+  s << "[]\n\n";
+
+  s << "[Outputs]\n";
+  s << "  file_base = specimen_out\n";
+  s << "  exodus = true\n";
+  s << "  csv = true\n";
+  s << "[]\n";
+  return out;
+}
+
+int find_column(const QStringList& headers, const QStringList& candidates) {
+  for (const QString& cand : candidates) {
+    for (int i = 0; i < headers.size(); ++i) {
+      if (headers[i].trimmed().compare(cand, Qt::CaseInsensitive) == 0) {
+        return i;
+      }
+    }
+  }
+  for (const QString& cand : candidates) {
+    for (int i = 0; i < headers.size(); ++i) {
+      if (headers[i].trimmed().toLower().contains(cand.toLower())) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+double interp_linear(const QVector<double>& xs, const QVector<double>& ys,
+                     double x) {
+  if (xs.isEmpty() || xs.size() != ys.size()) return 0.0;
+  if (x <= xs.first()) return ys.first();
+  if (x >= xs.last()) return ys.last();
+  auto it = std::lower_bound(xs.begin(), xs.end(), x);
+  const int idx = static_cast<int>(it - xs.begin());
+  if (idx <= 0) return ys.first();
+  const double x0 = xs[idx - 1];
+  const double x1 = xs[idx];
+  const double y0 = ys[idx - 1];
+  const double y1 = ys[idx];
+  if (std::abs(x1 - x0) < 1e-15) return y0;
+  return y0 + (y1 - y0) * ((x - x0) / (x1 - x0));
+}
+
+}  // namespace
+
+QJsonObject VirtualSpecimenEstimate::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("template_id", template_id);
+  o.insert("material_id", material_id);
+  o.insert("cross_section_area_mm2", cross_section_area_mm2);
+  o.insert("gauge_length_mm", gauge_length_mm);
+  o.insert("elastic_stiffness_kn_per_mm", elastic_stiffness_kn_per_mm);
+  o.insert("yield_force_kn", yield_force_kn);
+  o.insert("peak_force_kn", peak_force_kn);
+  o.insert("estimated_stroke_mm", estimated_stroke_mm);
+  o.insert("nominal_strain_rate_per_s", nominal_strain_rate_per_s);
+  o.insert("thermal_strain_pct", thermal_strain_pct);
+  if (ct_estimated_fq_kn > 0.0) {
+    o.insert("ct_estimated_fq_kn", ct_estimated_fq_kn);
+    o.insert("ct_shape_factor", ct_shape_factor);
+  }
+  o.insert("evaluated_machine_capacity_kn", evaluated_machine_capacity_kn);
+  o.insert("recommended_machine_capacity_kn", recommended_machine_capacity_kn);
+  o.insert("load_utilization_pct", load_utilization_pct);
+  o.insert("stroke_utilization_pct", stroke_utilization_pct);
+  o.insert("safety_status", safety_status);
+  o.insert("warnings", QJsonArray::fromStringList(warnings));
+  o.insert("recommendations", QJsonArray::fromStringList(recommendations));
+  o.insert("preview_curve", preview_curve);
+  return o;
+}
+
+QJsonObject VirtualSpecimenBuildOutcome::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("project_path", project_path);
+  o.insert("mesh_path", mesh_path);
+  o.insert("geo_path", geo_path);
+  o.insert("input_path", input_path);
+  o.insert("snapshot_dir", snapshot_dir);
+  o.insert("mesh_dim", mesh_outcome.mesh_dim);
+  o.insert("loading_axis", mesh_outcome.loading_axis);
+  o.insert("node_count", mesh_outcome.manifest.node_count);
+  o.insert("element_count", mesh_outcome.manifest.element_count);
+  o.insert("element_type", mesh_outcome.manifest.element_type);
+  o.insert("mesh_sha256", mesh_outcome.manifest.mesh_sha256);
+  o.insert("physical_groups",
+           QJsonArray::fromStringList(mesh_outcome.manifest.group_names()));
+  o.insert("resolved_geometry",
+           QJsonObject::fromVariantMap(mesh_outcome.resolved_geometry));
+  o.insert("estimate", estimate.to_json());
+  o.insert("validation_warnings",
+           QJsonArray::fromStringList(validation_warnings));
+  o.insert("validation_errors", QJsonArray::fromStringList(validation_errors));
+  o.insert("generation_report", generation_report);
+  if (!snapshot_manifest.isEmpty()) {
+    o.insert("snapshot_manifest", snapshot_manifest);
+  }
+  return o;
+}
+
+QJsonObject MechanicalMetricsResult::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("csv_path", csv_path);
+  o.insert("sample_count", sample_count);
+  o.insert("youngs_modulus_gpa", youngs_modulus_gpa);
+  o.insert("yield_strength_rp02_mpa", yield_strength_rp02_mpa);
+  o.insert("ultimate_strength_rm_mpa", ultimate_strength_rm_mpa);
+  o.insert("peak_force_kn", peak_force_kn);
+  o.insert("displacement_at_peak_mm", displacement_at_peak_mm);
+  o.insert("max_strain_pct", max_strain_pct);
+  if (has_fracture_metrics) {
+    o.insert("peak_j_integral_kj_m2", peak_j_integral_kj_m2);
+    o.insert("peak_ki_mpa_sqrt_m", peak_ki_mpa_sqrt_m);
+  }
+  o.insert("curve_summary", curve_summary);
+  return o;
+}
+
+QJsonObject ExperimentComparisonResult::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("aligned_points", aligned_points);
+  o.insert("stiffness_error_pct", stiffness_error_pct);
+  o.insert("yield_error_pct", yield_error_pct);
+  o.insert("peak_load_error_pct", peak_load_error_pct);
+  o.insert("curve_rmse_kn", curve_rmse_kn);
+  o.insert("curve_nrmse_pct", curve_nrmse_pct);
+  o.insert("simulation_metrics", simulation_metrics.to_json());
+  o.insert("experiment_metrics", experiment_metrics.to_json());
+  return o;
+}
+
+QList<SpecimenMaterialPreset> VirtualSpecimenService::material_presets() {
+  return {
+      {
+          QStringLiteral("steel_45"),
+          QString::fromUtf8("45# 优质碳素结构钢"),
+          QStringLiteral("carbon_steel"),
+          210e9, 0.30, 355e6, 600e6, 1.8e9, 0.16, 55e6,
+          7850.0, 49.8, 460.0, 1.15e-5, 293.15,
+          QString::fromUtf8("GB/T 699 典型轴类/紧固件钢材，适合拉伸颈缩与压缩接触演示"),
+      },
+      {
+          QStringLiteral("steel_q235"),
+          QString::fromUtf8("Q235B 碳素结构钢"),
+          QStringLiteral("carbon_steel"),
+          206e9, 0.30, 235e6, 410e6, 1.2e9, 0.25, 70e6,
+          7850.0, 50.0, 470.0, 1.20e-5, 293.15,
+          QString::fromUtf8("GB/T 700 通用工程结构钢，延性好、颈缩特征明显"),
+      },
+      {
+          QStringLiteral("ss304"),
+          QString::fromUtf8("304 奥氏体不锈钢"),
+          QStringLiteral("stainless_steel"),
+          193e9, 0.29, 215e6, 580e6, 2.4e9, 0.40, 110e6,
+          7930.0, 16.2, 500.0, 1.72e-5, 293.15,
+          QString::fromUtf8("高加工硬化率，适合 MT2.0 异形多轴标定与大变形演示"),
+      },
+      {
+          QStringLiteral("al_6061_t6"),
+          QString::fromUtf8("6061-T6 铝合金"),
+          QStringLiteral("aluminum"),
+          68.9e9, 0.33, 276e6, 310e6, 0.65e9, 0.12, 29e6,
+          2700.0, 167.0, 896.0, 2.36e-5, 293.15,
+          QString::fromUtf8("轻量化结构铝合金，适合 CT 断裂韧性与航空试样演示"),
+      },
+      {
+          QStringLiteral("ti6al4v"),
+          QString::fromUtf8("TC4 (Ti-6Al-4V) 钛合金"),
+          QStringLiteral("titanium"),
+          113.8e9, 0.342, 880e6, 950e6, 1.1e9, 0.10, 75e6,
+          4430.0, 6.7, 526.0, 8.6e-6, 293.15,
+          QString::fromUtf8("航空航天高强钛合金，高屈强比、大吨位试验机校核典型材料"),
+      },
+      {
+          QStringLiteral("inconel_718"),
+          QString::fromUtf8("GH4169 / Inconel 718 高温合金"),
+          QStringLiteral("superalloy"),
+          199e9, 0.29, 1030e6, 1240e6, 2.0e9, 0.12, 95e6,
+          8190.0, 11.4, 435.0, 1.48e-5, 293.15,
+          QString::fromUtf8("航空发动机涡轮盘经典镍基高温合金，适合 600°C 高温蠕变与 TMF 演示"),
+      },
+  };
+}
+
+SpecimenMaterialPreset VirtualSpecimenService::resolve_material(
+    const QString& material_id, const QVariantMap& overrides,
+    bool* preset_found) {
+  const QString key = material_id.trimmed().toLower();
+  SpecimenMaterialPreset mat = material_presets().first();
+  bool found = false;
+  for (const auto& preset : material_presets()) {
+    if (preset.id == key) {
+      mat = preset;
+      found = true;
+      break;
+    }
+  }
+  if (preset_found) *preset_found = found;
+
+  mat.youngs_modulus =
+      override_double(overrides, "youngs_modulus", mat.youngs_modulus);
+  mat.poissons_ratio =
+      override_double(overrides, "poissons_ratio", mat.poissons_ratio);
+  mat.yield_strength =
+      override_double(overrides, "yield_strength", mat.yield_strength);
+  mat.ultimate_strength =
+      override_double(overrides, "ultimate_strength", mat.ultimate_strength);
+  mat.hardening_modulus =
+      override_double(overrides, "hardening_modulus", mat.hardening_modulus);
+  mat.fracture_strain =
+      override_double(overrides, "fracture_strain", mat.fracture_strain);
+  mat.fracture_toughness_kic = override_double(
+      overrides, "fracture_toughness_kic", mat.fracture_toughness_kic);
+  mat.density = override_double(overrides, "density", mat.density);
+  mat.thermal_conductivity = override_double(
+      overrides, "thermal_conductivity", mat.thermal_conductivity);
+  mat.specific_heat =
+      override_double(overrides, "specific_heat", mat.specific_heat);
+  mat.thermal_expansion =
+      override_double(overrides, "thermal_expansion", mat.thermal_expansion);
+  return mat;
+}
+
+QJsonObject VirtualSpecimenService::material_to_json(
+    const SpecimenMaterialPreset& mat) {
+  QJsonObject o;
+  o.insert("id", mat.id);
+  o.insert("display_name", mat.display_name);
+  o.insert("category", mat.category);
+  o.insert("youngs_modulus_gpa", mat.youngs_modulus / 1e9);
+  o.insert("poissons_ratio", mat.poissons_ratio);
+  o.insert("yield_strength_mpa", mat.yield_strength / 1e6);
+  o.insert("ultimate_strength_mpa", mat.ultimate_strength / 1e6);
+  o.insert("hardening_modulus_gpa", mat.hardening_modulus / 1e9);
+  o.insert("fracture_strain_pct", mat.fracture_strain * 100.0);
+  o.insert("fracture_toughness_kic_mpa_sqrt_m",
+           mat.fracture_toughness_kic / 1e6);
+  o.insert("density_kg_m3", mat.density);
+  o.insert("thermal_conductivity_w_mk", mat.thermal_conductivity);
+  o.insert("specific_heat_j_kgk", mat.specific_heat);
+  o.insert("thermal_expansion_per_k", mat.thermal_expansion);
+  o.insert("notes", mat.notes);
+  return o;
+}
+
+VirtualSpecimenEstimate VirtualSpecimenService::estimate(
+    const VirtualTestConfig& config) {
+  VirtualSpecimenEstimate est;
+  est.template_id = config.template_id;
+  est.material_id = config.material_id;
+
+  SpecimenMeshSpec mesh_spec;
+  mesh_spec.template_id = config.template_id;
+  mesh_spec.dim = config.dim;
+  mesh_spec.geometry = config.geometry;
+  mesh_spec.mesh_size = config.mesh_size;
+  mesh_spec.refined_mesh_size = config.refined_mesh_size;
+
+  SpecimenMeshOutcome meta;
+  QString geo_err;
+  const QString geo =
+      SpecimenMeshBuilder::generate_geo_script(mesh_spec, &meta, &geo_err);
+  if (geo.isEmpty()) {
+    est.error = geo_err;
+    return est;
+  }
+
+  const SpecimenMaterialPreset mat =
+      resolve_material(config.material_id, config.material_overrides);
+
+  // 高温模量与屈服强度经验折减（TMF / 高温演示更贴近物理真实）
+  double temp_scale = 1.0;
+  if (config.template_id == QStringLiteral("tmf_high_temp")) {
+    const double dT = std::max(0.0, config.furnace_temp_k - mat.reference_temp_k);
+    temp_scale = std::max(0.55, 1.0 - 0.00035 * dT);
+    est.thermal_strain_pct = mat.thermal_expansion * dT * 100.0;
+  }
+  const double E = mat.youngs_modulus * temp_scale;
+  const double sy = mat.yield_strength * temp_scale;
+  const double su = mat.ultimate_strength * temp_scale;
+  const double H = mat.hardening_modulus * temp_scale;
+
+  est.cross_section_area_mm2 = meta.cross_section_area * 1e6;
+  est.gauge_length_mm = meta.gauge_length * 1e3;
+  est.estimated_stroke_mm = std::abs(config.target_displacement) * 1e3;
+  if (est.estimated_stroke_mm <= 1e-6) {
+    est.estimated_stroke_mm = std::max(1.0, config.target_strain * est.gauge_length_mm);
+  }
+  est.nominal_strain_rate_per_s =
+      (est.estimated_stroke_mm / std::max(1e-3, est.gauge_length_mm)) /
+      std::max(1e-3, config.end_time);
+
+  if (config.template_id == QStringLiteral("ct_fracture")) {
+    const double W = meta.specimen_width;
+    const double B = meta.specimen_thickness;
+    const double alpha = meta.crack_length / std::max(1e-6, W);
+    const double f_aW = astm_e399_ct_shape_factor(alpha);
+    est.ct_shape_factor = f_aW;
+    // K_I = P / (B * sqrt(W)) * f(a/W) => P_Q = K_IC * B * sqrt(W) / f(a/W)
+    const double fq_n =
+        mat.fracture_toughness_kic * B * std::sqrt(W) / std::max(1e-6, f_aW);
+    est.ct_estimated_fq_kn = fq_n / 1e3;
+    est.yield_force_kn = est.ct_estimated_fq_kn * 0.85;
+    est.peak_force_kn = est.ct_estimated_fq_kn * 1.15;
+    // ASTM E1820 近似弹性柔度刚度
+    const double E_eff = E / (1.0 - mat.poissons_ratio * mat.poissons_ratio);
+    const double compliance_m_per_n =
+        (1.0 / (E_eff * B)) * std::pow((1.0 + alpha) / (1.0 - alpha), 2) *
+        (2.163 + 12.219 * alpha - 20.065 * alpha * alpha -
+         0.9925 * alpha * alpha * alpha + 20.609 * std::pow(alpha, 4) -
+         9.9314 * std::pow(alpha, 5));
+    est.elastic_stiffness_kn_per_mm =
+        (1.0 / std::max(1e-12, compliance_m_per_n)) * 1e-6;
+  } else {
+    est.elastic_stiffness_kn_per_mm =
+        (E * meta.cross_section_area / std::max(1e-6, meta.gauge_length)) * 1e-6;
+    est.yield_force_kn = (sy * meta.cross_section_area) / 1e3;
+    // 压缩含端面摩擦鼓胀修正系数 (~1.08)
+    const double comp_factor =
+        (config.template_id == QStringLiteral("compression_cylinder"))
+            ? (1.0 + 0.4 * config.friction_coefficient)
+            : 1.0;
+    est.peak_force_kn = (su * meta.cross_section_area * comp_factor) / 1e3;
+  }
+
+  est.recommended_machine_capacity_kn =
+      recommend_machine_frame_kn(est.peak_force_kn);
+  est.evaluated_machine_capacity_kn = config.machine_capacity_kn > 0.0
+                                          ? config.machine_capacity_kn
+                                          : est.recommended_machine_capacity_kn;
+  est.load_utilization_pct =
+      100.0 * est.peak_force_kn / std::max(1e-3, est.evaluated_machine_capacity_kn);
+  est.stroke_utilization_pct =
+      100.0 * est.estimated_stroke_mm / std::max(1.0, config.max_stroke_mm);
+
+  if (est.load_utilization_pct >= 95.0 || est.stroke_utilization_pct >= 95.0) {
+    est.safety_status = QStringLiteral("overload_risk");
+    if (est.load_utilization_pct >= 95.0) {
+      est.warnings << QString::fromUtf8(
+                          "过载风险：预估峰值载荷 %1 kN 接近或超过所选试验机量程 %2 kN（占比 %3%），建议切换至 %4 kN 机型或缩小试样截面。")
+                          .arg(est.peak_force_kn, 0, 'f', 2)
+                          .arg(est.evaluated_machine_capacity_kn, 0, 'f', 1)
+                          .arg(est.load_utilization_pct, 0, 'f', 1)
+                          .arg(est.recommended_machine_capacity_kn, 0, 'f', 0);
+    }
+    if (est.stroke_utilization_pct >= 95.0) {
+      est.warnings << QString::fromUtf8(
+                          "行程超限风险：目标位移 %1 mm 超出安全行程 %2 mm。")
+                          .arg(est.estimated_stroke_mm, 0, 'f', 2)
+                          .arg(config.max_stroke_mm, 0, 'f', 1);
+    }
+  } else if (est.load_utilization_pct >= 80.0 || est.load_utilization_pct < 10.0) {
+    est.safety_status = QStringLiteral("caution");
+    if (est.load_utilization_pct >= 80.0) {
+      est.warnings << QString::fromUtf8(
+                          "量程偏紧：预估峰值载荷占试验机量程 %1%，建议校核过载保护限位或升级至 %2 kN 机型。")
+                          .arg(est.load_utilization_pct, 0, 'f', 1)
+                          .arg(est.recommended_machine_capacity_kn, 0, 'f', 0);
+    } else {
+      est.warnings << QString::fromUtf8(
+                          "测力分辨率偏低：预估峰值载荷仅占试验机量程 %1%，建议选用 %2 kN 小量程传感器以提高精度。")
+                          .arg(est.load_utilization_pct, 0, 'f', 1)
+                          .arg(est.recommended_machine_capacity_kn, 0, 'f', 0);
+    }
+  } else {
+    est.safety_status = QStringLiteral("safe");
+    est.recommendations << QString::fromUtf8(
+                               "量程匹配良好：预估峰值载荷 %1 kN，适配 %2 kN 试验机（载荷占比 %3%，安全裕度 %4%）。")
+                               .arg(est.peak_force_kn, 0, 'f', 2)
+                               .arg(est.evaluated_machine_capacity_kn, 0, 'f', 0)
+                               .arg(est.load_utilization_pct, 0, 'f', 1)
+                               .arg(100.0 - est.load_utilization_pct, 0, 'f', 1);
+  }
+
+  // 生成 25 点毫秒级解析预演曲线（对标 MTS 虚拟试样即时预演）
+  const double eps_y = sy / std::max(1.0, E);
+  const double eps_max = std::max(
+      eps_y * 2.0,
+      est.estimated_stroke_mm / std::max(1e-3, est.gauge_length_mm));
+  const int n_pts = 25;
+  for (int i = 0; i < n_pts; ++i) {
+    const double frac = static_cast<double>(i) / static_cast<double>(n_pts - 1);
+    const double eps = frac * eps_max;
+    double stress_pa = 0.0;
+    if (eps <= eps_y || config.elastic_only) {
+      stress_pa = E * eps;
+    } else {
+      const double eps_p = eps - eps_y;
+      const double hardened = sy + H * eps_p;
+      // 超过峰值后引入轻微工程软化（颈缩提示）
+      if (hardened <= su) {
+        stress_pa = hardened;
+      } else {
+        const double over = (hardened - su) / std::max(1.0, su);
+        stress_pa = su * std::max(0.75, 1.0 - 0.18 * over);
+      }
+    }
+    const double disp_mm = eps * est.gauge_length_mm;
+    const double force_kn =
+        (config.template_id == QStringLiteral("ct_fracture"))
+            ? std::min(est.peak_force_kn, est.elastic_stiffness_kn_per_mm * disp_mm)
+            : (stress_pa * meta.cross_section_area) / 1e3;
+    QJsonObject pt;
+    pt.insert("disp_mm", disp_mm);
+    pt.insert("force_kn", force_kn);
+    pt.insert("eng_strain_pct", eps * 100.0);
+    pt.insert("eng_stress_mpa", stress_pa / 1e6);
+    est.preview_curve.append(pt);
+  }
+
+  est.ok = true;
+  return est;
+}
+
+VirtualSpecimenBuildOutcome VirtualSpecimenService::create_simulation(
+    const VirtualTestConfig& config) {
+  VirtualSpecimenBuildOutcome out;
+
+  // 1. 先执行毫秒级预检
+  out.estimate = estimate(config);
+  if (!out.estimate.ok) {
+    out.error = out.estimate.error;
+    return out;
+  }
+
+  if (config.workspace_dir.trimmed().isEmpty()) {
+    out.error = QStringLiteral("workspace_dir is required.");
+    return out;
+  }
+
+  const QString safe_case = sanitize_id(config.case_name, config.template_id);
+  const QDir base_dir(config.workspace_dir);
+  if (!QDir().mkpath(base_dir.absolutePath())) {
+    out.error = QStringLiteral("Failed to create workspace directory: %1")
+                    .arg(base_dir.absolutePath());
+    return out;
+  }
+
+  const QString project_path =
+      base_dir.filePath(safe_case + QStringLiteral(".gmp.yaml"));
+  const QString case_work_dir = project_case_work_dir(project_path);
+  QDir().mkpath(case_work_dir);
+
+  const QString mesh_path =
+      QDir(case_work_dir).filePath(safe_case + QStringLiteral(".msh"));
+  const QString geo_path =
+      QDir(case_work_dir).filePath(safe_case + QStringLiteral(".geo"));
+  const QString input_path =
+      QDir(case_work_dir).filePath(safe_case + QStringLiteral(".i"));
+
+  // 2. 生成 OpenCASCADE / Gmsh 试样网格
+  SpecimenMeshSpec mesh_spec;
+  mesh_spec.template_id = config.template_id;
+  mesh_spec.dim = config.dim;
+  mesh_spec.geometry = config.geometry;
+  mesh_spec.mesh_size = config.mesh_size;
+  mesh_spec.refined_mesh_size = config.refined_mesh_size;
+  mesh_spec.elem_order = config.elem_order;
+  mesh_spec.output_msh_path = mesh_path;
+  mesh_spec.geo_output_path = geo_path;
+
+  out.mesh_outcome = SpecimenMeshBuilder::build(mesh_spec);
+  if (!out.mesh_outcome.ok) {
+    out.error = out.mesh_outcome.error;
+    return out;
+  }
+
+  // 3. 加载应用档案（默认 hc_moose-opt）
+  ApplicationProfileRegistry prof_reg;
+  prof_reg.reload();
+  ApplicationProfile profile = prof_reg.profile(config.application_profile_id);
+  if (!profile.valid) {
+    profile = prof_reg.profile(QStringLiteral("hc_moose-opt"));
+  }
+  if (!profile.valid && !prof_reg.profiles().isEmpty()) {
+    profile = prof_reg.profiles().first();
+  }
+  if (!profile.valid) {
+    out.error = QStringLiteral("No valid MOOSE ApplicationProfile found.");
+    return out;
+  }
+
+  // 4. 生成 MOOSE .i 文件（使用绝对网格路径供 GUI 浏览，快照导出时由 SnapshotService 归一化）
+  const SpecimenMaterialPreset mat =
+      resolve_material(config.material_id, config.material_overrides);
+  const QString input_text = generate_specimen_moose_input(
+      config, mat, out.mesh_outcome, out.mesh_outcome.mesh_path);
+
+  {
+    QSaveFile f(input_path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+      out.error = QStringLiteral("Failed to write MOOSE input: %1").arg(input_path);
+      return out;
+    }
+    f.write(input_text.toUtf8());
+    if (!f.commit()) {
+      out.error = QStringLiteral("Failed to commit MOOSE input: %1").arg(input_path);
+      return out;
+    }
+  }
+
+  // 5. 组装符合 schema v2 的 ProjectData + ProjectDocument 并落盘 .gmp.yaml
+  ProjectData pdata;
+  pdata.schema_version = 2;
+  pdata.application_profile = {
+      {"id", profile.id},
+      {"display_name", profile.display_name},
+      {"version", profile.version},
+      {"solver_program", profile.solver_program},
+      {"solver_id", profile.solver_id},
+      {"mapping_version", profile.mapping_version},
+  };
+  pdata.unit_contract = {
+      {"name", "SI"},
+      {"length", "m"},
+      {"force", "N"},
+      {"time", "s"},
+      {"mass", "kg"},
+      {"pressure", "Pa"},
+      {"temperature", "K"},
+  };
+  pdata.mesh_snapshot = out.mesh_outcome.manifest;
+  pdata.model_roots = {
+      "Parts",        "Materials", "Sections",   "Assembly", "Steps",
+      "Interactions", "Loads",     "BC",         "Functions", "Variables",
+      "Physics",      "Mesh",      "Selections", "Outputs",
+      "VectorPostprocessors",      "Input Cases", "Jobs",    "Results",
+  };
+
+  // 添加模型树核心对象，便于在 gmp_ise 打开时直接浏览全部建模语义
+  pdata.model_entries << make_entry(
+      "Parts", safe_case + "_part",
+      {
+          {"template_id", config.template_id},
+          {"geometry_source", geo_path},
+          {"dim", out.mesh_outcome.mesh_dim},
+      });
+  pdata.model_entries << make_entry(
+      "Mesh", safe_case + "_mesh",
+      {
+          {"path", out.mesh_outcome.mesh_path},
+          {"dim", out.mesh_outcome.mesh_dim},
+          {"nodes", out.mesh_outcome.manifest.node_count},
+          {"elements", out.mesh_outcome.manifest.element_count},
+          {"element_type", out.mesh_outcome.manifest.element_type},
+      },
+      QStringLiteral("Generated"));
+  pdata.model_entries << make_entry(
+      "Materials", mat.id,
+      {
+          {"type", config.elastic_only ? "ComputeIsotropicElasticityTensor"
+                                       : "IsotropicPlasticityStressUpdate"},
+          {"block", "specimen"},
+          {"youngs_modulus", fmt(mat.youngs_modulus)},
+          {"poissons_ratio", fmt(mat.poissons_ratio)},
+          {"yield_stress", fmt(mat.yield_strength)},
+          {"hardening_constant", fmt(mat.hardening_modulus)},
+      });
+  pdata.model_entries << make_entry(
+      "Sections", "specimen_section",
+      {
+          {"material", mat.id},
+          {"block", "specimen"},
+      });
+  pdata.model_entries << make_entry(
+      "Physics", "specimen_mechanics",
+      {
+          {"action", "QuasiStatic"},
+          {"block", "specimen"},
+          {"strain", "FINITE"},
+          {"incremental", "true"},
+          {"volumetric_locking_correction", "true"},
+          {"add_variables", "true"},
+          {"generate_output", "vonmises_stress stress_xx stress_yy"},
+      });
+  pdata.model_entries << make_entry(
+      "Steps", "virtual_test_step",
+      {
+          {"type", "Transient"},
+          {"start_time", "0.0"},
+          {"end_time", fmt(config.end_time)},
+          {"dt", fmt(config.end_time / std::max(1, config.num_steps))},
+          {"solve_type", "NEWTON"},
+          {"automatic_scaling", "true"},
+          {"timestepper_type", "IterationAdaptiveDT"},
+          {"preconditioning_type", "SMP"},
+          {"preconditioning_full", "true"},
+      });
+  pdata.model_entries << make_entry(
+      "Outputs", "virtual_test_outputs",
+      {
+          {"field_outputs", "vonmises_stress"},
+          {"output_exodus", "true"},
+          {"output_csv", "true"},
+          {"file_base", "specimen_out"},
+      });
+
+  // 汇总生成报告
+  QStringList report_lines;
+  report_lines << "GMP-ISE Virtual Specimen Generation Report (MCP)";
+  report_lines << QString("Template: %1 (%2D, axis=%3)")
+                      .arg(config.template_id)
+                      .arg(out.mesh_outcome.mesh_dim)
+                      .arg(out.mesh_outcome.loading_axis);
+  report_lines << QString("Material: %1 (%2)")
+                      .arg(mat.id, mat.display_name);
+  report_lines << QString("Profile: %1 (solver=%2)")
+                      .arg(profile.id, profile.solver_program);
+  report_lines << QString("Mesh: %1 (%2 nodes, %3 elements, %4)")
+                      .arg(out.mesh_outcome.mesh_path)
+                      .arg(out.mesh_outcome.manifest.node_count)
+                      .arg(out.mesh_outcome.manifest.element_count)
+                      .arg(out.mesh_outcome.manifest.element_type);
+  report_lines << QString("Physical Groups: %1")
+                      .arg(out.mesh_outcome.manifest.group_names().join(", "));
+  report_lines << QString("Fast Precheck: F_y=%1 kN, F_peak=%2 kN, status=%3")
+                      .arg(out.estimate.yield_force_kn, 0, 'f', 2)
+                      .arg(out.estimate.peak_force_kn, 0, 'f', 2)
+                      .arg(out.estimate.safety_status);
+  out.generation_report = report_lines.join('\n');
+
+  pdata.gmsh_settings = {
+      {"output_path", out.mesh_outcome.mesh_path},
+      {"physical_group_manifest", out.mesh_outcome.manifest.to_variant_map()},
+  };
+  pdata.moose_settings = {
+      {"mesh_path", out.mesh_outcome.mesh_path},
+      {"input_path", input_path},
+      {"input_text", input_text},
+      {"structured_input", input_text},
+      {"generation_report", out.generation_report},
+      {"input_mode", "expert"},
+  };
+
+  ProjectStore store;
+  QString save_err;
+  if (!store.save_file(project_path, pdata, &save_err)) {
+    out.error = QStringLiteral("Failed to save project file: %1").arg(save_err);
+    return out;
+  }
+
+  // 6. 校验与可选导出 Snapshot v2
+  const QString preflight =
+      SnapshotService::preflight_error(profile, out.mesh_outcome.manifest);
+  if (!preflight.isEmpty()) {
+    out.validation_errors << preflight;
+  }
+  const auto manifest_issues = out.mesh_outcome.manifest.validate();
+  for (const auto& issue : manifest_issues) {
+    if (issue.severity == QLatin1String("error")) {
+      out.validation_errors << issue.message;
+    } else {
+      out.validation_warnings << issue.message;
+    }
+  }
+  out.validation_warnings << out.estimate.warnings;
+
+  if (config.export_snapshot && out.validation_errors.isEmpty()) {
+    QString norm_input = input_text;
+    QMap<QString, QString> file_sources;
+    QMap<QString, QString> file_roles;
+    const QString norm_err = SnapshotService::normalize_refs(
+        out.mesh_outcome.mesh_path, {}, &norm_input, &file_sources, &file_roles);
+    if (!norm_err.isEmpty()) {
+      out.validation_errors << norm_err;
+    } else {
+      SnapshotExportRequest req;
+      req.dest_parent = case_work_dir;
+      req.input_text = norm_input;
+      req.input_path_text = input_path;
+      req.mesh_path_text = out.mesh_outcome.mesh_path;
+      req.input_mode = QStringLiteral("expert");
+      req.project_path = project_path;
+      req.profile = profile;
+      req.unit_contract = pdata.unit_contract;
+      req.file_sources = file_sources;
+      req.file_roles = file_roles;
+      req.physical_groups = out.mesh_outcome.manifest;
+      req.generator_version = QStringLiteral("gmp-mcp-specimen-1.0");
+
+      const SnapshotExportOutcome snap = SnapshotService::export_snapshot(req);
+      if (snap.ok) {
+        out.snapshot_dir = snap.result.dir;
+        out.snapshot_manifest = snap.result.manifest;
+      } else {
+        out.validation_warnings
+            << QStringLiteral("Snapshot export skipped: %1").arg(snap.error);
+      }
+    }
+  }
+
+  out.ok = out.validation_errors.isEmpty();
+  if (!out.ok) {
+    out.error = out.validation_errors.join(QStringLiteral("; "));
+  }
+  out.project_path = project_path;
+  out.mesh_path = out.mesh_outcome.mesh_path;
+  out.geo_path = out.mesh_outcome.geo_path;
+  out.input_path = input_path;
+  out.input_text = input_text;
+  return out;
+}
+
+MechanicalMetricsResult VirtualSpecimenService::extract_metrics_from_csv(
+    const QString& csv_path, double cross_section_area_m2,
+    double gauge_length_m) {
+  MechanicalMetricsResult res;
+  res.csv_path = csv_path;
+
+  const CsvData csv = read_csv_data(csv_path, true);
+  if (!csv.valid() || csv.rows.size() < 2) {
+    res.error = csv.errors.isEmpty()
+                    ? QStringLiteral("CSV has fewer than 2 rows: %1").arg(csv_path)
+                    : csv.errors.join(QStringLiteral("; "));
+    return res;
+  }
+
+  const int col_force =
+      find_column(csv.headers, {"load_cell_force", "force_kn", "force", "load", "reaction"});
+  const int col_disp =
+      find_column(csv.headers, {"crosshead_disp", "disp_mm", "displacement", "disp"});
+  const int col_strain =
+      find_column(csv.headers, {"extensometer_strain", "eng_strain", "strain"});
+  const int col_stress =
+      find_column(csv.headers, {"engineering_stress_mpa", "stress_mpa", "stress"});
+  const int col_j = find_column(csv.headers, {"j_1", "jintegral", "j_integral"});
+  const int col_ki = find_column(csv.headers, {"k_i_1", "interactionintegralki", "k_i"});
+
+  const bool force_is_kn =
+      col_force >= 0 && csv.headers[col_force].toLower().contains("kn");
+  const bool disp_is_mm =
+      col_disp >= 0 && csv.headers[col_disp].toLower().contains("mm");
+  const bool strain_is_pct =
+      col_strain >= 0 && csv.headers[col_strain].toLower().contains("pct");
+  const bool stress_is_mpa =
+      col_stress >= 0 && csv.headers[col_stress].toLower().contains("mpa");
+
+  QVector<double> disps_mm;
+  QVector<double> forces_kn;
+  QVector<double> strains;
+  QVector<double> stresses_mpa;
+
+  for (const auto& row : csv.rows) {
+    double f_kn = 0.0;
+    if (col_force >= 0 && col_force < row.size()) {
+      const double raw = std::abs(row[col_force].toDouble());
+      f_kn = force_is_kn ? raw : raw / 1e3;
+    }
+    double d_mm = 0.0;
+    if (col_disp >= 0 && col_disp < row.size()) {
+      const double raw = std::abs(row[col_disp].toDouble());
+      d_mm = disp_is_mm ? raw : raw * 1e3;
+    }
+    double eps = 0.0;
+    if (col_strain >= 0 && col_strain < row.size()) {
+      const double raw = std::abs(row[col_strain].toDouble());
+      eps = strain_is_pct ? raw / 100.0 : raw;
+    } else if (gauge_length_m > 0.0) {
+      eps = (d_mm * 1e-3) / gauge_length_m;
+    }
+    double sig_mpa = 0.0;
+    if (col_stress >= 0 && col_stress < row.size()) {
+      const double raw = std::abs(row[col_stress].toDouble());
+      sig_mpa = stress_is_mpa ? raw : raw / 1e6;
+    } else if (cross_section_area_m2 > 0.0) {
+      sig_mpa = (f_kn * 1e3) / (cross_section_area_m2 * 1e6);
+    }
+
+    if (col_j >= 0 && col_j < row.size()) {
+      res.has_fracture_metrics = true;
+      res.peak_j_integral_kj_m2 =
+          std::max(res.peak_j_integral_kj_m2, std::abs(row[col_j].toDouble()) / 1e3);
+    }
+    if (col_ki >= 0 && col_ki < row.size()) {
+      res.has_fracture_metrics = true;
+      res.peak_ki_mpa_sqrt_m =
+          std::max(res.peak_ki_mpa_sqrt_m, std::abs(row[col_ki].toDouble()) / 1e6);
+    }
+
+    disps_mm.append(d_mm);
+    forces_kn.append(f_kn);
+    strains.append(eps);
+    stresses_mpa.append(sig_mpa);
+  }
+
+  res.sample_count = static_cast<int>(forces_kn.size());
+  int peak_idx = 0;
+  for (int i = 0; i < res.sample_count; ++i) {
+    if (forces_kn[i] > res.peak_force_kn) {
+      res.peak_force_kn = forces_kn[i];
+      peak_idx = i;
+    }
+    if (stresses_mpa[i] > res.ultimate_strength_rm_mpa) {
+      res.ultimate_strength_rm_mpa = stresses_mpa[i];
+    }
+    if (strains[i] * 100.0 > res.max_strain_pct) {
+      res.max_strain_pct = strains[i] * 100.0;
+    }
+  }
+  res.displacement_at_peak_mm = disps_mm[peak_idx];
+
+  // 初始弹性段线性回归求弹性模量 E (GPa)
+  double sum_e2 = 0.0;
+  double sum_es = 0.0;
+  const double elastic_cap =
+      res.ultimate_strength_rm_mpa > 0.0 ? 0.35 * res.ultimate_strength_rm_mpa : 1e30;
+  int elastic_pts = 0;
+  for (int i = 0; i < res.sample_count; ++i) {
+    if (strains[i] > 1e-6 && stresses_mpa[i] > 0.0 &&
+        stresses_mpa[i] <= elastic_cap) {
+      sum_e2 += strains[i] * strains[i];
+      sum_es += strains[i] * stresses_mpa[i];
+      elastic_pts++;
+    }
+  }
+  if (elastic_pts >= 1 && sum_e2 > 1e-18) {
+    res.youngs_modulus_gpa = (sum_es / sum_e2) / 1e3;  // MPa -> GPa
+  } else {
+    // 稀疏时间步回退：若首非零点已超 0.35*Rm，取首非零点割线模量
+    for (int i = 0; i < res.sample_count; ++i) {
+      if (strains[i] > 1e-6 && stresses_mpa[i] > 0.0) {
+        res.youngs_modulus_gpa = (stresses_mpa[i] / strains[i]) / 1e3;
+        break;
+      }
+    }
+  }
+
+  // 0.2% 规定塑性延伸强度 Rp0.2 交点求解
+  if (res.youngs_modulus_gpa > 0.0) {
+    const double E_mpa = res.youngs_modulus_gpa * 1e3;
+    for (int i = 1; i < res.sample_count; ++i) {
+      const double off0 = E_mpa * (strains[i - 1] - 0.002);
+      const double off1 = E_mpa * (strains[i] - 0.002);
+      const double d0 = stresses_mpa[i - 1] - off0;
+      const double d1 = stresses_mpa[i] - off1;
+      if (d0 >= 0.0 && d1 <= 0.0 && std::abs(d0 - d1) > 1e-12) {
+        const double t = d0 / (d0 - d1);
+        res.yield_strength_rp02_mpa =
+            stresses_mpa[i - 1] + t * (stresses_mpa[i] - stresses_mpa[i - 1]);
+        break;
+      }
+    }
+  }
+
+  // 最多输出 30 点摘要曲线
+  const int step = std::max(1, res.sample_count / 30);
+  for (int i = 0; i < res.sample_count; i += step) {
+    QJsonObject pt;
+    pt.insert("disp_mm", disps_mm[i]);
+    pt.insert("force_kn", forces_kn[i]);
+    pt.insert("eng_strain_pct", strains[i] * 100.0);
+    pt.insert("eng_stress_mpa", stresses_mpa[i]);
+    res.curve_summary.append(pt);
+  }
+
+  res.ok = true;
+  return res;
+}
+
+ExperimentComparisonResult VirtualSpecimenService::compare_with_experiment_csv(
+    const QString& sim_csv_path, const QString& exp_csv_path,
+    double cross_section_area_m2, double gauge_length_m) {
+  ExperimentComparisonResult cmp;
+  cmp.simulation_metrics = extract_metrics_from_csv(
+      sim_csv_path, cross_section_area_m2, gauge_length_m);
+  if (!cmp.simulation_metrics.ok) {
+    cmp.error = QStringLiteral("Simulation CSV error: %1")
+                    .arg(cmp.simulation_metrics.error);
+    return cmp;
+  }
+  cmp.experiment_metrics = extract_metrics_from_csv(
+      exp_csv_path, cross_section_area_m2, gauge_length_m);
+  if (!cmp.experiment_metrics.ok) {
+    cmp.error = QStringLiteral("Experiment CSV error: %1")
+                    .arg(cmp.experiment_metrics.error);
+    return cmp;
+  }
+
+  auto extract_xy = [](const QJsonArray& arr, QVector<double>* xs,
+                       QVector<double>* ys) {
+    QList<QPair<double, double>> pts;
+    for (const auto& v : arr) {
+      const QJsonObject o = v.toObject();
+      pts.append({o.value("disp_mm").toDouble(), o.value("force_kn").toDouble()});
+    }
+    std::sort(pts.begin(), pts.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& p : pts) {
+      xs->append(p.first);
+      ys->append(p.second);
+    }
+  };
+
+  QVector<double> sim_x, sim_y, exp_x, exp_y;
+  extract_xy(cmp.simulation_metrics.curve_summary, &sim_x, &sim_y);
+  extract_xy(cmp.experiment_metrics.curve_summary, &exp_x, &exp_y);
+
+  const double x_min = std::max(sim_x.first(), exp_x.first());
+  const double x_max = std::min(sim_x.last(), exp_x.last());
+  if (x_max <= x_min) {
+    cmp.error = QStringLiteral(
+        "Simulation and experiment displacement ranges do not overlap.");
+    return cmp;
+  }
+
+  const int N = 40;
+  double sum_sq = 0.0;
+  for (int i = 0; i < N; ++i) {
+    const double x = x_min + (x_max - x_min) * (static_cast<double>(i) / (N - 1));
+    const double ys = interp_linear(sim_x, sim_y, x);
+    const double ye = interp_linear(exp_x, exp_y, x);
+    sum_sq += (ys - ye) * (ys - ye);
+  }
+  cmp.aligned_points = N;
+  cmp.curve_rmse_kn = std::sqrt(sum_sq / static_cast<double>(N));
+  const double denom_peak = std::max(1e-6, cmp.experiment_metrics.peak_force_kn);
+  cmp.curve_nrmse_pct = 100.0 * cmp.curve_rmse_kn / denom_peak;
+
+  if (cmp.experiment_metrics.youngs_modulus_gpa > 1e-6) {
+    cmp.stiffness_error_pct =
+        100.0 *
+        (cmp.simulation_metrics.youngs_modulus_gpa -
+         cmp.experiment_metrics.youngs_modulus_gpa) /
+        cmp.experiment_metrics.youngs_modulus_gpa;
+  }
+  if (cmp.experiment_metrics.yield_strength_rp02_mpa > 1e-6) {
+    cmp.yield_error_pct =
+        100.0 *
+        (cmp.simulation_metrics.yield_strength_rp02_mpa -
+         cmp.experiment_metrics.yield_strength_rp02_mpa) /
+        cmp.experiment_metrics.yield_strength_rp02_mpa;
+  }
+  if (cmp.experiment_metrics.peak_force_kn > 1e-6) {
+    cmp.peak_load_error_pct =
+        100.0 *
+        (cmp.simulation_metrics.peak_force_kn -
+         cmp.experiment_metrics.peak_force_kn) /
+        cmp.experiment_metrics.peak_force_kn;
+  }
+
+  cmp.ok = true;
+  return cmp;
+}
+
+}  // namespace gmp

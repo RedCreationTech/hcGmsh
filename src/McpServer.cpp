@@ -1,0 +1,1511 @@
+#include "gmp/McpServer.h"
+
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUrl>
+#include <QUuid>
+
+#include "gmp/ApplicationProfile.h"
+#include "gmp/MooseSnapshot.h"
+#include "gmp/ProjectStore.h"
+#include "gmp/SimClient.h"
+#include "gmp/SnapshotService.h"
+#include "gmp/SpecimenMeshBuilder.h"
+
+namespace gmp {
+
+namespace {
+
+QJsonObject jsonrpc_result(const QJsonValue& id, const QJsonObject& result) {
+  QJsonObject resp;
+  resp.insert("jsonrpc", "2.0");
+  resp.insert("id", id);
+  resp.insert("result", result);
+  return resp;
+}
+
+QJsonObject jsonrpc_error(const QJsonValue& id, int code,
+                          const QString& message) {
+  QJsonObject err;
+  err.insert("code", code);
+  err.insert("message", message);
+  QJsonObject resp;
+  resp.insert("jsonrpc", "2.0");
+  resp.insert("id", id);
+  resp.insert("error", err);
+  return resp;
+}
+
+QJsonObject make_tool_def(const QString& name, const QString& description,
+                          const QJsonObject& properties,
+                          const QStringList& required = {}) {
+  QJsonObject schema;
+  schema.insert("type", "object");
+  schema.insert("properties", properties);
+  if (!required.isEmpty()) {
+    schema.insert("required", QJsonArray::fromStringList(required));
+  }
+  QJsonObject tool;
+  tool.insert("name", name);
+  tool.insert("description", description);
+  tool.insert("inputSchema", schema);
+  return tool;
+}
+
+QJsonObject prop_str(const QString& desc, const QStringList& enum_vals = {}) {
+  QJsonObject o;
+  o.insert("type", "string");
+  o.insert("description", desc);
+  if (!enum_vals.isEmpty()) {
+    o.insert("enum", QJsonArray::fromStringList(enum_vals));
+  }
+  return o;
+}
+
+QJsonObject prop_num(const QString& desc) {
+  QJsonObject o;
+  o.insert("type", "number");
+  o.insert("description", desc);
+  return o;
+}
+
+QJsonObject prop_int(const QString& desc) {
+  QJsonObject o;
+  o.insert("type", "integer");
+  o.insert("description", desc);
+  return o;
+}
+
+QJsonObject prop_bool(const QString& desc) {
+  QJsonObject o;
+  o.insert("type", "boolean");
+  o.insert("description", desc);
+  return o;
+}
+
+QJsonObject prop_obj(const QString& desc) {
+  QJsonObject o;
+  o.insert("type", "object");
+  o.insert("description", desc);
+  return o;
+}
+
+VirtualTestConfig parse_test_config(const QJsonObject& args,
+                                    const QString& default_workspace) {
+  VirtualTestConfig cfg;
+  cfg.case_name = args.value("case_name").toString(cfg.case_name);
+  cfg.template_id = args.value("template_id").toString(cfg.template_id);
+  if (args.contains("dim")) cfg.dim = args.value("dim").toInt(cfg.dim);
+  if (args.value("geometry").isObject()) {
+    cfg.geometry = args.value("geometry").toObject().toVariantMap();
+  }
+  if (args.contains("mesh_size")) {
+    cfg.mesh_size = args.value("mesh_size").toDouble(0.0);
+  }
+  if (args.contains("refined_mesh_size")) {
+    cfg.refined_mesh_size = args.value("refined_mesh_size").toDouble(0.0);
+  }
+  if (args.contains("elem_order")) {
+    cfg.elem_order = args.value("elem_order").toInt(1);
+  }
+  cfg.material_id = args.value("material_id").toString(cfg.material_id);
+  if (args.value("material_overrides").isObject()) {
+    cfg.material_overrides =
+        args.value("material_overrides").toObject().toVariantMap();
+  }
+  cfg.loading_mode = args.value("loading_mode").toString(cfg.loading_mode);
+  if (args.contains("target_displacement")) {
+    cfg.target_displacement =
+        args.value("target_displacement").toDouble(cfg.target_displacement);
+  } else if (args.contains("target_displacement_mm")) {
+    cfg.target_displacement =
+        args.value("target_displacement_mm").toDouble() * 1e-3;
+  }
+  if (args.contains("target_strain")) {
+    cfg.target_strain = args.value("target_strain").toDouble(cfg.target_strain);
+  }
+  if (args.contains("end_time")) {
+    cfg.end_time = args.value("end_time").toDouble(cfg.end_time);
+  }
+  if (args.contains("num_steps")) {
+    cfg.num_steps = args.value("num_steps").toInt(cfg.num_steps);
+  }
+  if (args.contains("cyclic_cycles")) {
+    cfg.cyclic_cycles = args.value("cyclic_cycles").toInt(cfg.cyclic_cycles);
+  }
+  if (args.contains("friction_coefficient")) {
+    cfg.friction_coefficient =
+        args.value("friction_coefficient").toDouble(cfg.friction_coefficient);
+  }
+  if (args.contains("elastic_only")) {
+    cfg.elastic_only = args.value("elastic_only").toBool(cfg.elastic_only);
+  }
+  if (args.contains("furnace_temp_k")) {
+    cfg.furnace_temp_k =
+        args.value("furnace_temp_k").toDouble(cfg.furnace_temp_k);
+  } else if (args.contains("furnace_temp_c")) {
+    cfg.furnace_temp_k = args.value("furnace_temp_c").toDouble() + 273.15;
+  }
+  if (args.contains("grip_temp_k")) {
+    cfg.grip_temp_k = args.value("grip_temp_k").toDouble(cfg.grip_temp_k);
+  } else if (args.contains("grip_temp_c")) {
+    cfg.grip_temp_k = args.value("grip_temp_c").toDouble() + 273.15;
+  }
+  cfg.tmf_phase = args.value("tmf_phase").toString(cfg.tmf_phase);
+  if (args.contains("machine_capacity_kn")) {
+    cfg.machine_capacity_kn =
+        args.value("machine_capacity_kn").toDouble(cfg.machine_capacity_kn);
+  }
+  if (args.contains("max_stroke_mm")) {
+    cfg.max_stroke_mm = args.value("max_stroke_mm").toDouble(cfg.max_stroke_mm);
+  }
+  if (args.contains("enable_web_server_control")) {
+    cfg.enable_web_server_control =
+        args.value("enable_web_server_control").toBool(false);
+  }
+  cfg.workspace_dir = args.value("workspace_dir").toString().trimmed();
+  if (cfg.workspace_dir.isEmpty()) {
+    cfg.workspace_dir = default_workspace;
+  }
+  cfg.application_profile_id = args.value("application_profile_id")
+                                   .toString(cfg.application_profile_id);
+  if (args.contains("export_snapshot")) {
+    cfg.export_snapshot = args.value("export_snapshot").toBool(true);
+  }
+  return cfg;
+}
+
+void write_http_response(QTcpSocket* socket, int status,
+                         const QByteArray& reason,
+                         const QByteArray& content_type,
+                         const QByteArray& body,
+                         const QString& session_id = QString()) {
+  QByteArray resp;
+  resp += "HTTP/1.1 " + QByteArray::number(status) + " " + reason + "\r\n";
+  resp += "Content-Type: " + content_type + "\r\n";
+  resp += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
+  resp += "Access-Control-Allow-Origin: *\r\n";
+  resp += "Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id\r\n";
+  resp += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n";
+  if (!session_id.isEmpty()) {
+    resp += "Mcp-Session-Id: " + session_id.toUtf8() + "\r\n";
+  }
+  resp += "Connection: close\r\n\r\n";
+  resp += body;
+  socket->write(resp);
+  socket->flush();
+  socket->disconnectFromHost();
+}
+
+}  // namespace
+
+McpServer::McpServer(const McpServerConfig& config, QObject* parent)
+    : QObject(parent), config_(config) {
+  session_id_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  if (config_.default_workspace.trimmed().isEmpty()) {
+    config_.default_workspace =
+        QDir::current().filePath(QStringLiteral("out/mcp_specimens"));
+  }
+  if (config_.lims_base_url.trimmed().isEmpty()) {
+    const QString env =
+        QString::fromLocal8Bit(qgetenv("GMP_LIMS_BASE_URL")).trimmed();
+    config_.lims_base_url =
+        env.isEmpty() ? QStringLiteral("http://127.0.0.1:8200") : env;
+  }
+}
+
+QJsonObject McpServer::handle_request(const QJsonObject& request,
+                                      bool* has_response) {
+  const bool is_notification = !request.contains("id") || request.value("id").isNull();
+  if (has_response) *has_response = !is_notification;
+  const QJsonValue id = request.value("id");
+  const QString method = request.value("method").toString();
+  const QJsonObject params = request.value("params").toObject();
+
+  if (method == QLatin1String("notifications/initialized") ||
+      method == QLatin1String("notifications/cancelled")) {
+    if (has_response) *has_response = false;
+    return QJsonObject();
+  }
+  if (method == QLatin1String("ping")) {
+    return jsonrpc_result(id, QJsonObject());
+  }
+  if (method == QLatin1String("initialize")) {
+    return jsonrpc_result(id, handle_initialize(params));
+  }
+  if (method == QLatin1String("tools/list")) {
+    return jsonrpc_result(id, handle_tools_list());
+  }
+  if (method == QLatin1String("tools/call")) {
+    return jsonrpc_result(id, handle_tools_call(params));
+  }
+  if (method == QLatin1String("resources/list")) {
+    return jsonrpc_result(id, handle_resources_list());
+  }
+  if (method == QLatin1String("resources/read")) {
+    return jsonrpc_result(id, handle_resources_read(params));
+  }
+  if (method == QLatin1String("prompts/list")) {
+    return jsonrpc_result(id, handle_prompts_list());
+  }
+  if (method == QLatin1String("prompts/get")) {
+    return jsonrpc_result(id, handle_prompts_get(params));
+  }
+  if (is_notification) {
+    return QJsonObject();
+  }
+  return jsonrpc_error(id, -32601, QStringLiteral("Method not found: %1").arg(method));
+}
+
+QJsonObject McpServer::handle_initialize(const QJsonObject& params) {
+  const QString client_ver = params.value("protocolVersion").toString();
+  const QString negotiated =
+      (client_ver == QLatin1String("2024-11-05") ||
+       client_ver == QLatin1String("2025-03-26"))
+          ? client_ver
+          : QStringLiteral("2025-03-26");
+
+  QJsonObject capabilities;
+  capabilities.insert("tools", QJsonObject{{"listChanged", false}});
+  capabilities.insert("resources", QJsonObject{{"listChanged", false}});
+  capabilities.insert("prompts", QJsonObject{{"listChanged", false}});
+
+  QJsonObject server_info;
+  server_info.insert("name", "hcGmsh-virtual-specimen-mcp");
+  server_info.insert("version", "1.0.0");
+
+  QJsonObject res;
+  res.insert("protocolVersion", negotiated);
+  res.insert("capabilities", capabilities);
+  res.insert("serverInfo", server_info);
+  res.insert("instructions",
+             QString::fromUtf8(
+                 "GMP-ISE (hcGmsh) 虚拟试样与材料试验仿真 MCP 服务。"
+                 "支持对标并超越 MTS 虚拟试样的 5 类国标/ASTM/MT2.0 标准试样建模、"
+                 "毫秒级试验机量程预检、高保真 MOOSE 输入生成、LIMS 远程求解闭环与 "
+                 "Live 3D GUI 实时联动演示。"));
+  return res;
+}
+
+QJsonObject McpServer::handle_tools_list() {
+  const QStringList template_ids = {"tensile_dogbone", "ct_fracture",
+                                    "compression_cylinder", "mt20_notched_plate",
+                                    "tmf_high_temp"};
+  const QStringList material_ids = {"steel_45",   "steel_q235", "ss304",
+                                    "al_6061_t6", "ti6al4v",    "inconel_718"};
+  const QStringList load_modes = {"displacement_ramp", "cyclic_lcf",
+                                  "pid_strain_control"};
+
+  QJsonArray tools;
+  tools.append(make_tool_def(
+      "list_specimen_templates",
+      "列出全部支持的国标/ASTM/MT2.0 参数化标准试样模板及其默认尺寸、物理组与展示能力。",
+      {}));
+  tools.append(make_tool_def(
+      "list_material_presets",
+      "列出内置工程材料卡（45#钢、Q235B、304不锈钢、6061-T6、TC4钛合金、GH4169高温合金）的弹塑性、断裂韧性与热物性参数。",
+      {}));
+  tools.append(make_tool_def(
+      "check_simulation_backend",
+      "检查 Gmsh 网格引擎、MOOSE 应用档案、Live GUI Bridge 连接状态及 LIMS 远端计算节点连通性。",
+      {{"lims_base_url", prop_str("可选覆盖 LIMS Facade 地址")}}));
+  tools.append(make_tool_def(
+      "estimate_virtual_specimen",
+      "毫秒级解析试算（对标并超越 MTS TestSuite Virtual Specimen）：预估屈服载荷、峰值载荷、弹性刚度、CT 断裂载荷 FQ、试验机量程占比与防过载/防撞机安全结论，并输出 25 点即时预演曲线。",
+      {
+          {"template_id", prop_str("试样模板 ID", template_ids)},
+          {"dim", prop_int("几何维度：2 或 3")},
+          {"geometry", prop_obj("几何尺寸覆写（SI 单位 m，如 gauge_length/gauge_width/thickness/width_W/crack_length_a/diameter/height）")},
+          {"material_id", prop_str("材料预设 ID", material_ids)},
+          {"material_overrides", prop_obj("可选材料参数覆写（SI 单位 Pa/K）")},
+          {"target_displacement_mm", prop_num("目标加载位移 (mm)")},
+          {"target_displacement", prop_num("目标加载位移 (m)，与 target_displacement_mm 二选一")},
+          {"end_time", prop_num("加载总时间 (s)")},
+          {"furnace_temp_c", prop_num("TMF 高温炉温度 (°C)")},
+          {"machine_capacity_kn", prop_num("目标试验机量程 (kN)，不填时自动推荐中机试验标准机型")},
+          {"max_stroke_mm", prop_num("试验机最大安全行程 (mm)，默认 100")},
+          {"friction_coefficient", prop_num("压盘库仑摩擦系数（compression_cylinder）")},
+      },
+      {"template_id"}));
+  tools.append(make_tool_def(
+      "create_specimen_simulation",
+      "一键建立高保真虚拟试样仿真：参数化生成 OpenCASCADE/Gmsh 网格与物理组、写入 .gmp.yaml 项目与 MOOSE .i（含有限变形、弹塑性/接触/断裂积分/热力耦合、虚拟 Load Cell 与虚拟引伸计）、导出 Snapshot v2；若 Live GUI Bridge 在线，自动在 3D 界面实时加载展示。",
+      {
+          {"case_name", prop_str("算例名称（用于项目文件与目录命名）")},
+          {"template_id", prop_str("试样模板 ID", template_ids)},
+          {"dim", prop_int("几何维度：2 或 3")},
+          {"geometry", prop_obj("试样几何尺寸（SI 单位 m）")},
+          {"mesh_size", prop_num("全局网格尺寸 (m)，不填自动计算")},
+          {"refined_mesh_size", prop_num("标距段/裂尖/缺口局部加密尺寸 (m)")},
+          {"elem_order", prop_int("单元阶次：1 或 2")},
+          {"material_id", prop_str("材料预设 ID", material_ids)},
+          {"material_overrides", prop_obj("自定义材料参数覆写（Pa/K）")},
+          {"loading_mode", prop_str("加载控制模式", load_modes)},
+          {"target_displacement_mm", prop_num("目标加载位移 (mm)")},
+          {"target_strain", prop_num("PID 应变控制目标应变（如 0.05 表示 5%）")},
+          {"end_time", prop_num("模拟时长 (s)")},
+          {"num_steps", prop_int("初始时间步数")},
+          {"cyclic_cycles", prop_int("低周疲劳循环周次（loading_mode=cyclic_lcf）")},
+          {"friction_coefficient", prop_num("压缩压盘摩擦系数")},
+          {"elastic_only", prop_bool("是否使用纯线弹性本构")},
+          {"furnace_temp_c", prop_num("高温炉温度 (°C，用于 tmf_high_temp)")},
+          {"grip_temp_c", prop_num("夹持端水冷温度 (°C，用于 tmf_high_temp)")},
+          {"tmf_phase", prop_str("TMF 温度-载荷相位", {"isothermal", "in_phase", "out_of_phase"})},
+          {"machine_capacity_kn", prop_num("试验机量程 (kN) 用于同步安全校核")},
+          {"enable_web_server_control", prop_bool("是否注入 MOOSE WebServerControl（支持运行中实时交互调控）")},
+          {"workspace_dir", prop_str("项目保存目录（默认使用服务端工作区）")},
+          {"application_profile_id", prop_str("MOOSE 应用档案 ID，默认 hc_moose-opt")},
+          {"export_snapshot", prop_bool("是否同步导出 Snapshot v2，默认 true")},
+          {"sync_gui", prop_bool("是否同步推送到 Live gmp_ise 3D 界面，默认 true")},
+      },
+      {"template_id"}));
+  tools.append(make_tool_def(
+      "build_specimen_mesh",
+      "仅参数化生成标准试样 OpenCASCADE/Gmsh MSH 2.2 网格并返回 PhysicalGroupManifest 与节点/单元统计。",
+      {
+          {"template_id", prop_str("试样模板 ID", template_ids)},
+          {"dim", prop_int("几何维度：2 或 3")},
+          {"geometry", prop_obj("几何参数 (m)")},
+          {"mesh_size", prop_num("全局网格尺寸 (m)")},
+          {"refined_mesh_size", prop_num("局部加密网格尺寸 (m)")},
+          {"elem_order", prop_int("单元阶次：1 或 2")},
+          {"output_msh_path", prop_str("输出 .msh 路径（可选，默认写工作区）")},
+          {"sync_gui", prop_bool("是否推送到 Live GUI 视口显示")},
+      },
+      {"template_id"}));
+  tools.append(make_tool_def(
+      "get_moose_input_preview",
+      "读取指定或最近一次生成的 MOOSE .i 输入文本与溯源报告。",
+      {{"input_path", prop_str("可选 .i 文件路径，默认返回当前会话最新算例")}}));
+  tools.append(make_tool_def(
+      "validate_simulation_workflow",
+      "校核指定项目文件（.gmp.yaml）或快照目录的物理组清单、档案版本与输入引用完整性。",
+      {
+          {"project_path", prop_str("可选 .gmp.yaml 路径，默认当前会话最新项目")},
+          {"snapshot_dir", prop_str("可选 Snapshot v2 目录路径")},
+      }));
+  tools.append(make_tool_def(
+      "export_job_snapshot",
+      "从指定或当前会话的 .i 与 .msh 重新导出不可变 Snapshot v2 目录（含 SHA-256 与物理组追溯）。",
+      {
+          {"project_path", prop_str("可选 .gmp.yaml 路径")},
+          {"input_path", prop_str("可选 .i 路径")},
+          {"mesh_path", prop_str("可选 .msh 路径")},
+          {"dest_parent", prop_str("导出父目录")},
+          {"application_profile_id", prop_str("MOOSE 应用档案 ID，默认 hc_moose-opt")},
+      }));
+  tools.append(make_tool_def(
+      "submit_remote_job",
+      "经既有 LIMS Facade（SimClient）将 Snapshot v2 提交到远程 C06 / MOOSE 计算节点执行。需显式 confirm_submit=true 防止误触发远程算力。",
+      {
+          {"snapshot_dir", prop_str("Snapshot v2 目录路径，默认使用当前会话最新快照")},
+          {"project_id", prop_str("LIMS 项目标识，默认 virtual-specimen-demo")},
+          {"lims_base_url", prop_str("可选覆盖 LIMS Facade 地址")},
+          {"confirm_submit", prop_bool("必须为 true 才执行实际远程提交")},
+      },
+      {"confirm_submit"}));
+  tools.append(make_tool_def(
+      "get_job_status",
+      "通过 LIMS Facade 查询远程 MOOSE 作业状态、实时进度、资源占用与求解日志尾。",
+      {
+          {"job_id", prop_str("远程作业 ID，默认查询最近提交作业")},
+          {"lims_base_url", prop_str("可选覆盖 LIMS Facade 地址")},
+          {"log_tail", prop_int("返回日志末尾行数，默认 80")},
+      }));
+  tools.append(make_tool_def(
+      "fetch_job_results",
+      "从 LIMS Facade 下载远程作业的 Exodus (.e) 与虚拟传感器 CSV 制品，Live GUI 在线时自动载入 3D 视口与 2D 曲线。",
+      {
+          {"job_id", prop_str("远程作业 ID，默认最近提交作业")},
+          {"dest_dir", prop_str("本地制品保存目录")},
+          {"lims_base_url", prop_str("可选覆盖 LIMS Facade 地址")},
+          {"sync_gui", prop_bool("下载完成后是否自动载入 Live gmp_ise 3D 视口，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "extract_test_metrics",
+      "从 MOOSE 虚拟试验 CSV（或物理试验机 CSV）自动提取弹性模量 E、规定塑性延伸强度 Rp0.2、抗拉强度 Rm、峰值载荷 Fmax 及 CT 断裂 J/KI 指标。",
+      {
+          {"csv_path", prop_str("CSV 文件路径")},
+          {"cross_section_area_mm2", prop_num("可选试样截面积 (mm^2)，当 CSV 不含应力列时用于换算")},
+          {"gauge_length_mm", prop_num("可选标距长度 (mm)，当 CSV 不含应变列时用于换算")},
+      },
+      {"csv_path"}));
+  tools.append(make_tool_def(
+      "compare_with_experiment_csv",
+      "将虚拟试样仿真 CSV 与物理试验机实测 CSV 对齐比对，量化刚度误差、屈服强度误差、峰值载荷误差与全曲线 RMSE/NRMSE。",
+      {
+          {"simulation_csv_path", prop_str("仿真输出 CSV 路径")},
+          {"experiment_csv_path", prop_str("物理试验机实测 CSV 路径")},
+          {"cross_section_area_mm2", prop_num("可选试样截面积 (mm^2)")},
+          {"gauge_length_mm", prop_num("可选标距长度 (mm)")},
+      },
+      {"simulation_csv_path", "experiment_csv_path"}));
+  tools.append(make_tool_def(
+      "capture_viewport_snapshot",
+      "（Live GUI 模式）实时抓取运行中 gmp_ise 主窗口或 3D 视口截图并返回 PNG 图像，供演示与 AI 视觉诊断。",
+      {{"target", prop_str("抓图范围：viewport 或 window", {"viewport", "window"})}}));
+
+  QJsonObject res;
+  res.insert("tools", tools);
+  return res;
+}
+
+QJsonObject McpServer::handle_tools_call(const QJsonObject& params) {
+  const QString name = params.value("name").toString();
+  const QJsonObject args = params.value("arguments").toObject();
+  bool is_error = false;
+  const QJsonObject payload = call_tool(name, args, &is_error);
+
+  QJsonArray content;
+  if (name == QLatin1String("capture_viewport_snapshot") && !is_error &&
+      payload.contains("image_base64")) {
+    QJsonObject meta = payload;
+    const QString b64 = meta.take("image_base64").toString();
+    content.append(QJsonObject{
+        {"type", "text"},
+        {"text", QString::fromUtf8(QJsonDocument(meta).toJson(QJsonDocument::Indented))},
+    });
+    content.append(QJsonObject{
+        {"type", "image"},
+        {"data", b64},
+        {"mimeType", "image/png"},
+    });
+  } else {
+    content.append(QJsonObject{
+        {"type", "text"},
+        {"text", QString::fromUtf8(QJsonDocument(payload).toJson(QJsonDocument::Indented))},
+    });
+  }
+
+  QJsonObject out;
+  out.insert("content", content);
+  out.insert("isError", is_error);
+  return out;
+}
+
+QJsonObject McpServer::handle_resources_list() {
+  QJsonArray resources;
+  resources.append(QJsonObject{
+      {"uri", "hcgmsh://catalog/specimens"},
+      {"name", "Standard Specimen Templates Catalog"},
+      {"description", "全部 5 类国标/ASTM/MT2.0 参数化标准试样模板定义"},
+      {"mimeType", "application/json"},
+  });
+  resources.append(QJsonObject{
+      {"uri", "hcgmsh://catalog/materials"},
+      {"name", "Engineering Material Presets Catalog"},
+      {"description", "内置 6 种工程金属/高温合金材料卡"},
+      {"mimeType", "application/json"},
+  });
+  resources.append(QJsonObject{
+      {"uri", "hcgmsh://session/latest-input"},
+      {"name", "Latest Generated MOOSE Input (.i)"},
+      {"description", "当前会话最近一次生成的 MOOSE 试样仿真输入文本"},
+      {"mimeType", "text/plain"},
+  });
+  resources.append(QJsonObject{
+      {"uri", "hcgmsh://session/latest-report"},
+      {"name", "Latest Generation Report"},
+      {"description", "当前会话最近一次生成的试样仿真溯源报告"},
+      {"mimeType", "text/plain"},
+  });
+  return QJsonObject{{"resources", resources}};
+}
+
+QJsonObject McpServer::handle_resources_read(const QJsonObject& params) {
+  const QString uri = params.value("uri").toString();
+  QJsonArray contents;
+  if (uri == QLatin1String("hcgmsh://catalog/specimens")) {
+    contents.append(QJsonObject{
+        {"uri", uri},
+        {"mimeType", "application/json"},
+        {"text", QString::fromUtf8(
+                     QJsonDocument(tool_list_specimen_templates())
+                         .toJson(QJsonDocument::Indented))},
+    });
+  } else if (uri == QLatin1String("hcgmsh://catalog/materials")) {
+    contents.append(QJsonObject{
+        {"uri", uri},
+        {"mimeType", "application/json"},
+        {"text", QString::fromUtf8(
+                     QJsonDocument(tool_list_material_presets())
+                         .toJson(QJsonDocument::Indented))},
+    });
+  } else if (uri == QLatin1String("hcgmsh://session/latest-input")) {
+    contents.append(QJsonObject{
+        {"uri", uri},
+        {"mimeType", "text/plain"},
+        {"text", latest_input_text_.isEmpty()
+                     ? QStringLiteral("# No specimen simulation generated yet in this session.")
+                     : latest_input_text_},
+    });
+  } else if (uri == QLatin1String("hcgmsh://session/latest-report")) {
+    contents.append(QJsonObject{
+        {"uri", uri},
+        {"mimeType", "text/plain"},
+        {"text", latest_report_.isEmpty()
+                     ? QStringLiteral("No specimen report generated yet in this session.")
+                     : latest_report_},
+    });
+  }
+  return QJsonObject{{"contents", contents}};
+}
+
+QJsonObject McpServer::handle_prompts_list() {
+  QJsonArray prompts;
+  prompts.append(QJsonObject{
+      {"name", "demo_tensile_gbt228"},
+      {"description", "中机试验演示：45#钢 GB/T 228.1 狗骨拉伸大变形颈缩 + 100kN 试验机量程预检"},
+  });
+  prompts.append(QJsonObject{
+      {"name", "demo_ct_fracture"},
+      {"description", "中机试验演示：6061-T6 CT 紧凑拉伸断裂韧性试样（J 积分与 K_I 提取）"},
+  });
+  prompts.append(QJsonObject{
+      {"name", "demo_compression_barreling"},
+      {"description", "中机试验演示：GB/T 7314 圆柱压缩压盘 Mortar 库仑摩擦鼓胀仿真"},
+  });
+  prompts.append(QJsonObject{
+      {"name", "demo_mt20_heterogeneous"},
+      {"description", "中机试验演示：MT2.0 非对称双缺口+中心孔异形试样与虚拟 DIC 采样"},
+  });
+  prompts.append(QJsonObject{
+      {"name", "demo_tmf_high_temp"},
+      {"description", "中机试验演示：GH4169 高温合金 600°C 热机械疲劳（TMF）虚拟试验"},
+  });
+  return QJsonObject{{"prompts", prompts}};
+}
+
+QJsonObject McpServer::handle_prompts_get(const QJsonObject& params) {
+  const QString name = params.value("name").toString();
+  QString text;
+  if (name == QLatin1String("demo_ct_fracture")) {
+    text = QString::fromUtf8(
+        "请为中机试验客户演示 CT 紧凑拉伸断裂仿真：使用 6061-T6 铝合金（W=50mm, B=25mm, a=25mm），"
+        "先调用 estimate_virtual_specimen 预估 ASTM E399 载荷 FQ 并匹配试验机量程，再调用 "
+        "create_specimen_simulation 生成裂尖加密网格与 MOOSE DomainIntegral（J/K_I）输入并同步到 3D 界面。");
+  } else if (name == QLatin1String("demo_compression_barreling")) {
+    text = QString::fromUtf8(
+        "请为中机试验客户演示圆柱压缩鼓胀仿真：选用 45# 钢（直径 20mm、高度 30mm，含上下压盘，库仑摩擦系数 0.15），"
+        "先做量程预检，再通过 create_specimen_simulation 建立带 Mortar 摩擦接触的三维压缩仿真模型。");
+  } else if (name == QLatin1String("demo_mt20_heterogeneous")) {
+    text = QString::fromUtf8(
+        "请演示 Material Testing 2.0 异形试样仿真：使用 304 不锈钢建立非对称双缺口+中心孔试样（mt20_notched_plate），"
+        "展示单次加载激发复杂多轴非均匀应变场及虚拟 DIC 剖面采样，突出相对传统单轴虚拟试样的技术代差。");
+  } else if (name == QLatin1String("demo_tmf_high_temp")) {
+    text = QString::fromUtf8(
+        "请演示高温热机械疲劳（TMF）虚拟试验：选用 GH4169（inconel_718）高温合金，"
+        "炉温 600°C、夹持端水冷 50°C、反相循环（out_of_phase），调用 estimate_virtual_specimen 和 "
+        "create_specimen_simulation 建立完整热-结构耦合仿真。");
+  } else {
+    text = QString::fromUtf8(
+        "请为中机试验客户演示 GB/T 228.1 标准狗骨拉伸虚拟试验：使用 45# 钢（标距 50mm、宽 12.5mm、厚 4mm），"
+        "先调用 estimate_virtual_specimen 评估 100kN 万能试验机量程安全裕度，再调用 create_specimen_simulation "
+        "生成三维大变形弹塑性颈缩模型（含虚拟 Load Cell、虚拟引伸计与虚拟 DIC 采样）并在 3D 视口展示。");
+  }
+  QJsonArray msgs;
+  msgs.append(QJsonObject{
+      {"role", "user"},
+      {"content", QJsonObject{{"type", "text"}, {"text", text}}},
+  });
+  return QJsonObject{{"description", name}, {"messages", msgs}};
+}
+
+QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
+                                 bool* is_error) {
+  if (is_error) *is_error = false;
+  if (name == QLatin1String("list_specimen_templates")) {
+    return tool_list_specimen_templates();
+  }
+  if (name == QLatin1String("list_material_presets")) {
+    return tool_list_material_presets();
+  }
+  if (name == QLatin1String("check_simulation_backend")) {
+    return tool_check_simulation_backend(args);
+  }
+  if (name == QLatin1String("estimate_virtual_specimen")) {
+    return tool_estimate_virtual_specimen(args);
+  }
+  if (name == QLatin1String("create_specimen_simulation")) {
+    return tool_create_specimen_simulation(args, is_error);
+  }
+  if (name == QLatin1String("build_specimen_mesh")) {
+    return tool_build_specimen_mesh(args, is_error);
+  }
+  if (name == QLatin1String("get_moose_input_preview")) {
+    return tool_get_moose_input_preview(args, is_error);
+  }
+  if (name == QLatin1String("validate_simulation_workflow")) {
+    return tool_validate_simulation_workflow(args, is_error);
+  }
+  if (name == QLatin1String("export_job_snapshot")) {
+    return tool_export_job_snapshot(args, is_error);
+  }
+  if (name == QLatin1String("submit_remote_job")) {
+    return tool_submit_remote_job(args, is_error);
+  }
+  if (name == QLatin1String("get_job_status")) {
+    return tool_get_job_status(args, is_error);
+  }
+  if (name == QLatin1String("fetch_job_results")) {
+    return tool_fetch_job_results(args, is_error);
+  }
+  if (name == QLatin1String("extract_test_metrics")) {
+    return tool_extract_test_metrics(args, is_error);
+  }
+  if (name == QLatin1String("compare_with_experiment_csv")) {
+    return tool_compare_with_experiment_csv(args, is_error);
+  }
+  if (name == QLatin1String("capture_viewport_snapshot")) {
+    return tool_capture_viewport_snapshot(args, is_error);
+  }
+  if (is_error) *is_error = true;
+  return QJsonObject{{"ok", false},
+                     {"error", QStringLiteral("Unknown tool: %1").arg(name)}};
+}
+
+QJsonObject McpServer::tool_list_specimen_templates() {
+  QJsonArray arr;
+  for (const auto& t : SpecimenMeshBuilder::templates()) {
+    arr.append(SpecimenMeshBuilder::template_to_json(t));
+  }
+  return QJsonObject{{"ok", true}, {"count", arr.size()}, {"templates", arr}};
+}
+
+QJsonObject McpServer::tool_list_material_presets() {
+  QJsonArray arr;
+  for (const auto& m : VirtualSpecimenService::material_presets()) {
+    arr.append(VirtualSpecimenService::material_to_json(m));
+  }
+  return QJsonObject{{"ok", true}, {"count", arr.size()}, {"materials", arr}};
+}
+
+QJsonObject McpServer::tool_check_simulation_backend(const QJsonObject& args) {
+  QJsonObject out;
+  out.insert("ok", true);
+  const QString gmsh = SpecimenMeshBuilder::find_gmsh_executable();
+  out.insert("gmsh_available", !gmsh.isEmpty());
+  out.insert("gmsh_executable", gmsh);
+  out.insert("default_workspace", config_.default_workspace);
+
+  ApplicationProfileRegistry reg;
+  reg.reload();
+  QJsonArray profs;
+  for (const auto& p : reg.profiles()) {
+    profs.append(QJsonObject{
+        {"id", p.id},
+        {"display_name", p.display_name},
+        {"solver_program", p.solver_program},
+        {"solver_id", p.solver_id},
+        {"status", p.status},
+    });
+  }
+  out.insert("application_profiles", profs);
+
+  QJsonObject gui_health;
+  const bool gui_ok = probe_gui_bridge(&gui_health);
+  out.insert("gui_bridge_url", config_.gui_bridge_url);
+  out.insert("gui_bridge_online", gui_ok);
+  if (gui_ok) out.insert("gui_bridge_health", gui_health);
+
+  const QString lims_url =
+      args.value("lims_base_url").toString(config_.lims_base_url);
+  out.insert("lims_base_url", lims_url);
+  bool lims_ok = false;
+  QString lims_err;
+  {
+    QNetworkAccessManager nam;
+    nam.setTransferTimeout(2500);
+    QUrl url(lims_url);
+    url.setPath(QStringLiteral("/api/sim/jobs"));
+    url.setQuery(QStringLiteral("limit=1"));
+    QNetworkReply* reply = nam.get(QNetworkRequest(url));
+    QEventLoop loop;
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+    loop.exec();
+    if (reply->isFinished() && reply->error() == QNetworkReply::NoError) {
+      lims_ok = true;
+    } else {
+      lims_err = reply->errorString();
+    }
+    reply->deleteLater();
+  }
+  out.insert("lims_reachable", lims_ok);
+  if (!lims_ok) out.insert("lims_error", lims_err);
+  return out;
+}
+
+QJsonObject McpServer::tool_estimate_virtual_specimen(const QJsonObject& args) {
+  const VirtualTestConfig cfg =
+      parse_test_config(args, config_.default_workspace);
+  return VirtualSpecimenService::estimate(cfg).to_json();
+}
+
+QJsonObject McpServer::tool_create_specimen_simulation(const QJsonObject& args,
+                                                       bool* is_error) {
+  const VirtualTestConfig cfg =
+      parse_test_config(args, config_.default_workspace);
+  const VirtualSpecimenBuildOutcome outcome =
+      VirtualSpecimenService::create_simulation(cfg);
+  if (!outcome.ok) {
+    if (is_error) *is_error = true;
+    return outcome.to_json();
+  }
+
+  latest_project_path_ = outcome.project_path;
+  latest_mesh_path_ = outcome.mesh_path;
+  latest_input_path_ = outcome.input_path;
+  latest_input_text_ = outcome.input_text;
+  latest_report_ = outcome.generation_report;
+  latest_snapshot_dir_ = outcome.snapshot_dir;
+
+  QJsonObject json = outcome.to_json();
+  const bool sync_gui = args.value("sync_gui").toBool(true);
+  bool gui_synced = false;
+  QString gui_note;
+  if (sync_gui && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject bridge_res;
+    QString bridge_err;
+    if (call_gui_bridge(
+            QStringLiteral("load_project"),
+            QJsonObject{
+                {"project_path", outcome.project_path},
+                {"mesh_path", outcome.mesh_path},
+                {"banner",
+                 QString::fromUtf8("MCP 远程控制：已建立 %1 试样仿真（%2 节点 / %3 单元）")
+                     .arg(cfg.template_id)
+                     .arg(outcome.mesh_outcome.manifest.node_count)
+                     .arg(outcome.mesh_outcome.manifest.element_count)},
+            },
+            &bridge_res, &bridge_err)) {
+      gui_synced = bridge_res.value("ok").toBool(true);
+      gui_note = QStringLiteral("Live gmp_ise GUI updated.");
+    } else {
+      gui_note = QStringLiteral("Headless mode (GUI bridge unreachable: %1)")
+                     .arg(bridge_err);
+    }
+  } else {
+    gui_note = QStringLiteral("Headless mode.");
+  }
+  json.insert("gui_synced", gui_synced);
+  json.insert("gui_sync_note", gui_note);
+  return json;
+}
+
+QJsonObject McpServer::tool_build_specimen_mesh(const QJsonObject& args,
+                                                bool* is_error) {
+  SpecimenMeshSpec spec;
+  spec.template_id = args.value("template_id").toString("tensile_dogbone");
+  spec.dim = args.value("dim").toInt(0);
+  if (args.value("geometry").isObject()) {
+    spec.geometry = args.value("geometry").toObject().toVariantMap();
+  }
+  spec.mesh_size = args.value("mesh_size").toDouble(0.0);
+  spec.refined_mesh_size = args.value("refined_mesh_size").toDouble(0.0);
+  spec.elem_order = args.value("elem_order").toInt(1);
+  spec.output_msh_path = args.value("output_msh_path").toString().trimmed();
+  if (spec.output_msh_path.isEmpty()) {
+    QDir().mkpath(config_.default_workspace);
+    spec.output_msh_path = QDir(config_.default_workspace)
+                               .filePath(spec.template_id + QStringLiteral(".msh"));
+  }
+  spec.geo_output_path =
+      QFileInfo(spec.output_msh_path).absolutePath() + "/" +
+      QFileInfo(spec.output_msh_path).completeBaseName() + ".geo";
+
+  const SpecimenMeshOutcome res = SpecimenMeshBuilder::build(spec);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", res.error}};
+  }
+  latest_mesh_path_ = res.mesh_path;
+
+  QJsonObject out;
+  out.insert("ok", true);
+  out.insert("mesh_path", res.mesh_path);
+  out.insert("geo_path", res.geo_path);
+  out.insert("mesh_dim", res.mesh_dim);
+  out.insert("loading_axis", res.loading_axis);
+  out.insert("node_count", res.manifest.node_count);
+  out.insert("element_count", res.manifest.element_count);
+  out.insert("element_type", res.manifest.element_type);
+  out.insert("mesh_sha256", res.manifest.mesh_sha256);
+  out.insert("physical_groups",
+             QJsonArray::fromStringList(res.manifest.group_names()));
+  out.insert("resolved_geometry",
+             QJsonObject::fromVariantMap(res.resolved_geometry));
+
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject br;
+    const bool synced = call_gui_bridge(
+        QStringLiteral("load_mesh"),
+        QJsonObject{{"mesh_path", res.mesh_path},
+                    {"banner", QString::fromUtf8("MCP 网格已生成：%1").arg(spec.template_id)}},
+        &br);
+    out.insert("gui_synced", synced);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_get_moose_input_preview(const QJsonObject& args,
+                                                    bool* is_error) {
+  const QString path =
+      args.value("input_path").toString(latest_input_path_).trimmed();
+  if (path.isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", "No input_path provided and no recent simulation exists."}};
+  }
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", QStringLiteral("Cannot open input file: %1").arg(path)}};
+  }
+  const QString text = QString::fromUtf8(f.readAll());
+  return QJsonObject{
+      {"ok", true},
+      {"input_path", path},
+      {"input_sha256", sha256_hex(text.toUtf8())},
+      {"line_count", text.count('\n') + 1},
+      {"input_text", text},
+      {"generation_report", latest_report_},
+  };
+}
+
+QJsonObject McpServer::tool_validate_simulation_workflow(
+    const QJsonObject& args, bool* is_error) {
+  QStringList errors;
+  QStringList warnings;
+  QJsonObject out;
+
+  const QString project_path =
+      args.value("project_path").toString(latest_project_path_).trimmed();
+  if (!project_path.isEmpty()) {
+    ProjectStore store;
+    ProjectData data;
+    core::ProjectDocument doc;
+    QString err;
+    if (!store.load_file(project_path, &data, &err, &doc)) {
+      errors << QStringLiteral("Project load failed: %1").arg(err);
+    } else {
+      out.insert("project_path", project_path);
+      out.insert("object_count", doc.count());
+      out.insert("mesh_dim", data.mesh_snapshot.mesh_dim);
+      out.insert("physical_groups",
+                 QJsonArray::fromStringList(data.mesh_snapshot.group_names()));
+      const auto issues = data.mesh_snapshot.validate();
+      for (const auto& issue : issues) {
+        if (issue.severity == QLatin1String("error")) {
+          errors << issue.message;
+        } else {
+          warnings << issue.message;
+        }
+      }
+      ApplicationProfileRegistry reg;
+      reg.reload();
+      const QString prof_id = data.application_profile.value("id").toString();
+      const ApplicationProfile prof = reg.profile(prof_id);
+      const QString pre =
+          SnapshotService::preflight_error(prof, data.mesh_snapshot);
+      if (!pre.isEmpty()) errors << pre;
+    }
+  }
+
+  const QString snap_dir =
+      args.value("snapshot_dir").toString(latest_snapshot_dir_).trimmed();
+  if (!snap_dir.isEmpty()) {
+    const QString manifest_path = QDir(snap_dir).filePath("manifest.json");
+    QFile mf(manifest_path);
+    if (!mf.open(QIODevice::ReadOnly)) {
+      errors << QStringLiteral("Snapshot manifest missing: %1").arg(manifest_path);
+    } else {
+      const QJsonDocument mdoc = QJsonDocument::fromJson(mf.readAll());
+      if (!mdoc.isObject()) {
+        errors << QStringLiteral("Snapshot manifest JSON invalid.");
+      } else {
+        out.insert("snapshot_dir", snap_dir);
+        out.insert("snapshot_contract",
+                   mdoc.object().value("contract_version").toString());
+      }
+    }
+  }
+
+  if (project_path.isEmpty() && snap_dir.isEmpty()) {
+    errors << QStringLiteral("Specify project_path or snapshot_dir.");
+  }
+
+  const bool valid = errors.isEmpty();
+  if (!valid && is_error) *is_error = true;
+  out.insert("ok", valid);
+  out.insert("errors", QJsonArray::fromStringList(errors));
+  out.insert("warnings", QJsonArray::fromStringList(warnings));
+  return out;
+}
+
+QJsonObject McpServer::tool_export_job_snapshot(const QJsonObject& args,
+                                                bool* is_error) {
+  const QString input_path =
+      args.value("input_path").toString(latest_input_path_).trimmed();
+  const QString mesh_path =
+      args.value("mesh_path").toString(latest_mesh_path_).trimmed();
+  const QString project_path =
+      args.value("project_path").toString(latest_project_path_).trimmed();
+  const QString prof_id =
+      args.value("application_profile_id").toString("hc_moose-opt");
+
+  if (input_path.isEmpty() || mesh_path.isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", "input_path and mesh_path are required."}};
+  }
+  QFile in_file(input_path);
+  if (!in_file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", "Cannot read input_path: " + input_path}};
+  }
+  QString input_text = QString::fromUtf8(in_file.readAll());
+
+  PhysicalGroupManifest manifest;
+  QString parse_err;
+  if (!SpecimenMeshBuilder::parse_msh2_manifest(mesh_path, &manifest, &parse_err)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", parse_err}};
+  }
+
+  ApplicationProfileRegistry reg;
+  reg.reload();
+  ApplicationProfile profile = reg.profile(prof_id);
+  if (!profile.valid) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", "Invalid application profile: " + prof_id}};
+  }
+
+  QMap<QString, QString> file_sources;
+  QMap<QString, QString> file_roles;
+  const QString norm_err = SnapshotService::normalize_refs(
+      mesh_path, {}, &input_text, &file_sources, &file_roles);
+  if (!norm_err.isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", norm_err}};
+  }
+
+  SnapshotExportRequest req;
+  req.dest_parent =
+      args.value("dest_parent").toString(QFileInfo(input_path).absolutePath());
+  req.input_text = input_text;
+  req.input_path_text = input_path;
+  req.mesh_path_text = mesh_path;
+  req.input_mode = QStringLiteral("expert");
+  req.project_path = project_path;
+  req.profile = profile;
+  req.file_sources = file_sources;
+  req.file_roles = file_roles;
+  req.physical_groups = manifest;
+  req.generator_version = QStringLiteral("gmp-mcp-specimen-1.0");
+
+  const SnapshotExportOutcome snap = SnapshotService::export_snapshot(req);
+  if (!snap.ok) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", snap.error}};
+  }
+  latest_snapshot_dir_ = snap.result.dir;
+  return QJsonObject{
+      {"ok", true},
+      {"snapshot_dir", snap.result.dir},
+      {"input_file", snap.result.input_file},
+      {"input_sha256", snap.result.input_sha256},
+      {"manifest", snap.result.manifest},
+  };
+}
+
+QJsonObject McpServer::tool_submit_remote_job(const QJsonObject& args,
+                                              bool* is_error) {
+  if (!args.value("confirm_submit").toBool(false)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error",
+         "Safety guard: pass confirm_submit=true to submit a remote MOOSE job via LIMS Facade."},
+    };
+  }
+  const QString snap_dir =
+      args.value("snapshot_dir").toString(latest_snapshot_dir_).trimmed();
+  if (snap_dir.isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", "snapshot_dir is required."}};
+  }
+  const QString project_id =
+      args.value("project_id").toString("virtual-specimen-demo");
+  const QString lims_url =
+      args.value("lims_base_url").toString(config_.lims_base_url);
+
+  SimClient client;
+  client.set_base_url(lims_url);
+
+  bool finished = false;
+  bool ok = false;
+  QJsonObject body;
+  QString err;
+  QEventLoop loop;
+  QObject::connect(&client, &SimClient::submit_finished, &loop,
+                   [&](bool s_ok, const QJsonObject& s_body, const QString& s_err) {
+                     finished = true;
+                     ok = s_ok;
+                     body = s_body;
+                     err = s_err;
+                     loop.quit();
+                   });
+  QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+  client.submit_snapshot(snap_dir, project_id);
+  if (!finished) loop.exec();
+
+  if (!finished || !ok) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"lims_base_url", lims_url},
+        {"snapshot_dir", snap_dir},
+        {"error", finished ? err : QStringLiteral("Submit timed out after 30s.")},
+    };
+  }
+  const QString job_id = body.value("job_id").toString();
+  if (!job_id.isEmpty()) latest_job_id_ = job_id;
+  return QJsonObject{
+      {"ok", true},
+      {"lims_base_url", lims_url},
+      {"job_id", job_id},
+      {"response", body},
+  };
+}
+
+QJsonObject McpServer::tool_get_job_status(const QJsonObject& args,
+                                           bool* is_error) {
+  const QString job_id = args.value("job_id").toString(latest_job_id_).trimmed();
+  if (job_id.isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", "job_id is required."}};
+  }
+  const QString lims_url =
+      args.value("lims_base_url").toString(config_.lims_base_url);
+  const int log_tail = args.value("log_tail").toInt(80);
+
+  SimClient client;
+  client.set_base_url(lims_url);
+
+  QJsonObject job_body, exec_body;
+  QString log_text, err;
+  bool job_ok = false;
+
+  {
+    QEventLoop loop;
+    bool done = false;
+    QObject::connect(&client, &SimClient::job_fetched, &loop,
+                     [&](bool ok, const QJsonObject& b, const QString& e) {
+                       done = true;
+                       job_ok = ok;
+                       job_body = b;
+                       err = e;
+                       loop.quit();
+                     });
+    QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+    client.fetch_job(job_id);
+    if (!done) loop.exec();
+  }
+  if (!job_ok) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"job_id", job_id},
+                       {"lims_base_url", lims_url},
+                       {"error", err.isEmpty() ? "Job query timed out." : err}};
+  }
+  {
+    QEventLoop loop;
+    bool done = false;
+    QObject::connect(&client, &SimClient::execution_status_fetched, &loop,
+                     [&](bool ok, const QJsonObject& b, const QString&) {
+                       done = true;
+                       if (ok) exec_body = b;
+                       loop.quit();
+                     });
+    QTimer::singleShot(6000, &loop, &QEventLoop::quit);
+    client.fetch_execution_status(job_id);
+    if (!done) loop.exec();
+  }
+  if (log_tail > 0) {
+    QEventLoop loop;
+    bool done = false;
+    QObject::connect(&client, &SimClient::job_log_fetched, &loop,
+                     [&](bool ok, const QString& txt, const QString&) {
+                       done = true;
+                       if (ok) log_text = txt;
+                       loop.quit();
+                     });
+    QTimer::singleShot(6000, &loop, &QEventLoop::quit);
+    client.fetch_job_log(job_id, log_tail);
+    if (!done) loop.exec();
+  }
+
+  return QJsonObject{
+      {"ok", true},
+      {"job_id", job_id},
+      {"job", job_body},
+      {"execution_status", exec_body},
+      {"log_tail", log_text},
+  };
+}
+
+QJsonObject McpServer::tool_fetch_job_results(const QJsonObject& args,
+                                              bool* is_error) {
+  const QString job_id = args.value("job_id").toString(latest_job_id_).trimmed();
+  if (job_id.isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", "job_id is required."}};
+  }
+  const QString lims_url =
+      args.value("lims_base_url").toString(config_.lims_base_url);
+  const QString dest_dir =
+      args.value("dest_dir")
+          .toString(QDir(config_.default_workspace).filePath("results/" + job_id));
+  QDir().mkpath(dest_dir);
+
+  SimClient client;
+  client.set_base_url(lims_url);
+
+  QJsonObject files_body;
+  bool files_ok = false;
+  QString err;
+  {
+    QEventLoop loop;
+    bool done = false;
+    QObject::connect(&client, &SimClient::job_files_fetched, &loop,
+                     [&](bool ok, const QJsonObject& b, const QString& e) {
+                       done = true;
+                       files_ok = ok;
+                       files_body = b;
+                       err = e;
+                       loop.quit();
+                     });
+    QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+    client.fetch_job_files(job_id);
+    if (!done) loop.exec();
+  }
+  if (!files_ok) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"job_id", job_id},
+                       {"error", err.isEmpty() ? "Failed to list job files." : err}};
+  }
+
+  QStringList downloaded;
+  QString exodus_file;
+  QString csv_file;
+  const QJsonArray files = files_body.value("files").toArray();
+  for (const auto& v : files) {
+    const QString rel = v.isObject() ? v.toObject().value("path").toString()
+                                     : v.toString();
+    const QString lower = rel.toLower();
+    if (!lower.endsWith(".e") && !lower.endsWith(".exo") &&
+        !lower.endsWith(".csv")) {
+      continue;
+    }
+    const QString local_path = QDir(dest_dir).filePath(QFileInfo(rel).fileName());
+    QEventLoop loop;
+    bool done = false;
+    bool dl_ok = false;
+    QObject::connect(&client, &SimClient::job_file_downloaded, &loop,
+                     [&](bool ok, const QString&, const QString&, const QString&) {
+                       done = true;
+                       dl_ok = ok;
+                       loop.quit();
+                     });
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    client.download_job_file(job_id, rel, local_path);
+    if (!done) loop.exec();
+    if (dl_ok) {
+      downloaded << local_path;
+      if (lower.endsWith(".e") || lower.endsWith(".exo")) exodus_file = local_path;
+      if (lower.endsWith(".csv") && !lower.contains("dic")) csv_file = local_path;
+    }
+  }
+
+  QJsonObject out;
+  out.insert("ok", true);
+  out.insert("job_id", job_id);
+  out.insert("dest_dir", dest_dir);
+  out.insert("downloaded_files", QJsonArray::fromStringList(downloaded));
+  out.insert("exodus_file", exodus_file);
+  out.insert("csv_file", csv_file);
+
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty() &&
+      (!exodus_file.isEmpty() || !csv_file.isEmpty())) {
+    QJsonObject br;
+    const bool synced = call_gui_bridge(
+        QStringLiteral("load_results"),
+        QJsonObject{
+            {"result_dir", dest_dir},
+            {"exodus_file", exodus_file},
+            {"csv_file", csv_file},
+            {"banner", QString::fromUtf8("MCP 远程结果已载入：%1").arg(job_id)},
+        },
+        &br);
+    out.insert("gui_synced", synced);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_extract_test_metrics(const QJsonObject& args,
+                                                 bool* is_error) {
+  const QString csv_path = args.value("csv_path").toString().trimmed();
+  const double area_m2 = args.value("cross_section_area_mm2").toDouble(0.0) * 1e-6;
+  const double gauge_m = args.value("gauge_length_mm").toDouble(0.0) * 1e-3;
+  const MechanicalMetricsResult res =
+      VirtualSpecimenService::extract_metrics_from_csv(csv_path, area_m2, gauge_m);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_compare_with_experiment_csv(const QJsonObject& args,
+                                                        bool* is_error) {
+  const QString sim_csv = args.value("simulation_csv_path").toString().trimmed();
+  const QString exp_csv = args.value("experiment_csv_path").toString().trimmed();
+  const double area_m2 = args.value("cross_section_area_mm2").toDouble(0.0) * 1e-6;
+  const double gauge_m = args.value("gauge_length_mm").toDouble(0.0) * 1e-3;
+  const ExperimentComparisonResult cmp =
+      VirtualSpecimenService::compare_with_experiment_csv(sim_csv, exp_csv,
+                                                          area_m2, gauge_m);
+  if (!cmp.ok && is_error) *is_error = true;
+  return cmp.to_json();
+}
+
+QJsonObject McpServer::tool_capture_viewport_snapshot(const QJsonObject& args,
+                                                      bool* is_error) {
+  if (config_.gui_bridge_url.trimmed().isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error",
+         "Live GUI bridge is not configured. Start gmp_ise with --mcp-bridge and pass --gui-bridge http://127.0.0.1:18420."},
+    };
+  }
+  QJsonObject res;
+  QString err;
+  if (!call_gui_bridge(
+          QStringLiteral("capture_viewport"),
+          QJsonObject{{"target", args.value("target").toString("viewport")}},
+          &res, &err, 8000)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false}, {"error", err}};
+  }
+  if (!res.value("ok").toBool(false) && is_error) *is_error = true;
+  return res;
+}
+
+bool McpServer::probe_gui_bridge(QJsonObject* health) {
+  if (config_.gui_bridge_url.trimmed().isEmpty()) return false;
+  QNetworkAccessManager nam;
+  nam.setTransferTimeout(1500);
+  QUrl url(config_.gui_bridge_url);
+  url.setPath(QStringLiteral("/health"));
+  QNetworkRequest req(url);
+  if (!config_.gui_bridge_token.isEmpty()) {
+    req.setRawHeader("Authorization",
+                     ("Bearer " + config_.gui_bridge_token).toUtf8());
+  }
+  QNetworkReply* reply = nam.get(req);
+  QEventLoop loop;
+  QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+  QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+  loop.exec();
+  const bool ok = reply->isFinished() && reply->error() == QNetworkReply::NoError;
+  if (ok && health) {
+    *health = QJsonDocument::fromJson(reply->readAll()).object();
+  }
+  reply->deleteLater();
+  return ok;
+}
+
+bool McpServer::call_gui_bridge(const QString& method,
+                                const QJsonObject& params,
+                                QJsonObject* result, QString* error,
+                                int timeout_ms) {
+  if (config_.gui_bridge_url.trimmed().isEmpty()) {
+    if (error) *error = QStringLiteral("gui_bridge_url is empty");
+    return false;
+  }
+  QNetworkAccessManager nam;
+  nam.setTransferTimeout(timeout_ms);
+  QUrl url(config_.gui_bridge_url);
+  url.setPath(QStringLiteral("/rpc"));
+  QNetworkRequest req(url);
+  req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+  if (!config_.gui_bridge_token.isEmpty()) {
+    req.setRawHeader("Authorization",
+                     ("Bearer " + config_.gui_bridge_token).toUtf8());
+  }
+  const QJsonObject payload{{"method", method}, {"params", params}};
+  QNetworkReply* reply =
+      nam.post(req, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+  QEventLoop loop;
+  QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+  QTimer::singleShot(timeout_ms + 500, &loop, &QEventLoop::quit);
+  loop.exec();
+  if (!reply->isFinished() || reply->error() != QNetworkReply::NoError) {
+    if (error) {
+      *error = reply->isFinished() ? reply->errorString()
+                                   : QStringLiteral("GUI bridge timeout");
+    }
+    reply->deleteLater();
+    return false;
+  }
+  const QByteArray raw = reply->readAll();
+  reply->deleteLater();
+  const QJsonDocument doc = QJsonDocument::fromJson(raw);
+  if (!doc.isObject()) {
+    if (error) *error = QStringLiteral("Invalid JSON from GUI bridge");
+    return false;
+  }
+  if (result) *result = doc.object();
+  return true;
+}
+
+bool McpServer::start_http(const QString& host, quint16 port, QString* error) {
+  if (!http_server_) {
+    http_server_ = new QTcpServer(this);
+    connect(http_server_, &QTcpServer::newConnection, this,
+            &McpServer::on_http_connection);
+  }
+  QHostAddress addr(host);
+  if (addr.isNull()) addr = QHostAddress::LocalHost;
+  if (!http_server_->listen(addr, port)) {
+    if (error) *error = http_server_->errorString();
+    return false;
+  }
+  return true;
+}
+
+quint16 McpServer::http_port() const {
+  return http_server_ ? http_server_->serverPort() : 0;
+}
+
+void McpServer::on_http_connection() {
+  while (http_server_->hasPendingConnections()) {
+    QTcpSocket* socket = http_server_->nextPendingConnection();
+    auto* buffer = new QByteArray();
+    connect(socket, &QTcpSocket::disconnected, socket, [socket, buffer]() {
+      delete buffer;
+      socket->deleteLater();
+    });
+    connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer]() {
+      buffer->append(socket->readAll());
+      const int header_end = buffer->indexOf("\r\n\r\n");
+      if (header_end < 0) return;
+      const QByteArray head = buffer->left(header_end);
+      int content_length = 0;
+      for (const QByteArray& line : head.split('\n')) {
+        const QByteArray trimmed = line.trimmed();
+        if (trimmed.toLower().startsWith("content-length:")) {
+          content_length = trimmed.mid(15).trimmed().toInt();
+        }
+      }
+      if (buffer->size() < header_end + 4 + content_length) return;
+      socket->setProperty("_raw_request", *buffer);
+      process_http_socket(socket);
+    });
+  }
+}
+
+void McpServer::process_http_socket(QTcpSocket* socket) {
+  const QByteArray raw = socket->property("_raw_request").toByteArray();
+  const int header_end = raw.indexOf("\r\n\r\n");
+  const QList<QByteArray> header_lines = raw.left(header_end).split('\n');
+  const QByteArray body = raw.mid(header_end + 4);
+
+  if (header_lines.isEmpty()) {
+    write_http_response(socket, 400, "Bad Request", "application/json",
+                        R"({"error":"Empty HTTP request"})");
+    return;
+  }
+  const QList<QByteArray> req_parts = header_lines.first().trimmed().split(' ');
+  const QByteArray method = req_parts.value(0);
+  const QByteArray path = req_parts.value(1);
+
+  if (method == "OPTIONS") {
+    write_http_response(socket, 204, "No Content", "text/plain", QByteArray(),
+                        session_id_);
+    return;
+  }
+
+  // 可选 Bearer Token 校验
+  if (!config_.http_auth_token.isEmpty() && path != "/healthz") {
+    QByteArray auth_hdr;
+    for (int i = 1; i < header_lines.size(); ++i) {
+      const QByteArray line = header_lines[i].trimmed();
+      if (line.toLower().startsWith("authorization:")) {
+        auth_hdr = line.mid(14).trimmed();
+        break;
+      }
+    }
+    if (auth_hdr != ("Bearer " + config_.http_auth_token).toUtf8()) {
+      write_http_response(socket, 401, "Unauthorized", "application/json",
+                          R"({"error":"Unauthorized"})");
+      return;
+    }
+  }
+
+  if (method == "GET" && path == "/healthz") {
+    const QJsonObject health{
+        {"status", "ok"},
+        {"server", "hcGmsh-virtual-specimen-mcp"},
+        {"session_id", session_id_},
+        {"gui_bridge_online", probe_gui_bridge()},
+    };
+    write_http_response(socket, 200, "OK", "application/json",
+                        QJsonDocument(health).toJson(QJsonDocument::Compact),
+                        session_id_);
+    return;
+  }
+
+  if (method == "POST" && (path == "/mcp" || path == "/")) {
+    QJsonParseError perr;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &perr);
+    if (perr.error != QJsonParseError::NoError || !doc.isObject()) {
+      const QJsonObject err =
+          jsonrpc_error(QJsonValue(), -32700,
+                        QStringLiteral("Parse error: %1").arg(perr.errorString()));
+      write_http_response(socket, 400, "Bad Request", "application/json",
+                          QJsonDocument(err).toJson(QJsonDocument::Compact),
+                          session_id_);
+      return;
+    }
+    bool has_resp = false;
+    const QJsonObject resp = handle_request(doc.object(), &has_resp);
+    if (!has_resp) {
+      write_http_response(socket, 202, "Accepted", "application/json",
+                          QByteArray(), session_id_);
+      return;
+    }
+    write_http_response(socket, 200, "OK", "application/json",
+                        QJsonDocument(resp).toJson(QJsonDocument::Compact),
+                        session_id_);
+    return;
+  }
+
+  write_http_response(socket, 404, "Not Found", "application/json",
+                      R"({"error":"Not found. Use POST /mcp or GET /healthz."})");
+}
+
+}  // namespace gmp

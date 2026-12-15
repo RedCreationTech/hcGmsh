@@ -67,10 +67,16 @@ QStringList scan_input_file_refs(const QString& input_text) {
   // 匹配 MOOSE 输入中引用外部文件的常见参数赋值，以及本构表格使用的
   // *_file 参数（例如 compression_hardening_file）。
   static const QRegularExpression re(
-      R"m((?:^|\s)(?:[A-Za-z0-9_]*_file|file)\s*=\s*([^\s#]+))m");
+      R"m((?:^|\s)([A-Za-z0-9_]*_file|file)\s*=\s*([^\s#]+))m");
   auto it = re.globalMatch(input_text);
   while (it.hasNext()) {
-    const QString token = strip_quotes(it.next().captured(1));
+    const auto match = it.next();
+    const QString key = match.captured(1).trimmed().toLower();
+    // WebServerControl 的 port_file 为运行期输出文件，不是需要打包的输入依赖。
+    if (key == QLatin1String("port_file")) {
+      continue;
+    }
+    const QString token = strip_quotes(match.captured(2));
     if (token.isEmpty() || token == "none" || token.contains('=')) {
       continue;
     }

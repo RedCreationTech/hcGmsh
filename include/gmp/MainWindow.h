@@ -62,6 +62,7 @@ class FloatingPropertyForm;
 class ModelTreeAdapter;
 class ResultsPlotWidget;
 class ResultsTableWidget;
+class McpBridgeServer;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -73,6 +74,12 @@ class MainWindow : public QMainWindow {
  // 由 main.cpp 在设置 GMP_SCREENSHOT_DIR 环境变量时触发。
  void run_screenshot_tour(const QString& dir);
 
+ // MCP Live GUI 桥：供独立 gmp_mcp 进程在客户现场演示时实时驱动 3D 视口、
+ // 载入试样项目/网格/结果并抓图。仅监听 127.0.0.1 回环地址。
+ bool start_mcp_bridge(quint16 port = 18420, QString* error = nullptr);
+ void stop_mcp_bridge();
+ quint16 mcp_bridge_port() const;
+
  protected:
   void closeEvent(QCloseEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
@@ -80,6 +87,8 @@ class MainWindow : public QMainWindow {
 
  private:
   void build_menu();
+  QJsonObject handle_mcp_bridge_rpc(const QString& method,
+                                    const QJsonObject& params);
   void build_toolbar();
   // 用户手册工作窗（F1 / Help 菜单，doc/ref/软件内用户手册设计.md 地基步）。
   // 构造期创建：QHelpEngine 从 :/gmp-manual.qch 落盘临时文件后加载；
@@ -454,6 +463,8 @@ class MainWindow : public QMainWindow {
   // W-00a/W-00d：应用档案注册表与当前 mapping 注册表句柄（供 W-03/W-04 消费）。
   ApplicationProfileRegistry app_profile_registry_;
   MooseMappingRegistry mapping_registry_;
+  McpBridgeServer* mcp_bridge_ = nullptr;
+  QAction* action_mcp_bridge_ = nullptr;
 };
 
 }  // namespace gmp

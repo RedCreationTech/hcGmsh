@@ -133,9 +133,16 @@ add_library(hc_simulation STATIC
   src/ProjectStore.cpp include/gmp/ProjectStore.h
   src/OperationLog.cpp include/gmp/OperationLog.h
   src/ResultData.cpp include/gmp/ResultData.h
+  src/SpecimenMeshBuilder.cpp include/gmp/SpecimenMeshBuilder.h
+  src/VirtualSpecimenService.cpp include/gmp/VirtualSpecimenService.h
+  src/McpServer.cpp include/gmp/McpServer.h
+  src/McpBridgeServer.cpp include/gmp/McpBridgeServer.h
 )
 target_include_directories(hc_simulation PUBLIC include)
 target_link_libraries(hc_simulation PUBLIC hc_core Qt6::Core Qt6::Network yaml-cpp)
+target_compile_definitions(hc_simulation PRIVATE
+  GMP_TEMPLATE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose"
+  GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
 
 # hc_mesh/hc_cad：Gmsh 会话层服务（PhysicalGroupService/GmshMesher/
 # AssemblyGeometryService + SketchDocument 几何数据）。gmsh 为可选依赖
@@ -328,3 +335,22 @@ add_executable(gmp_job_progress_test tests/test_job_progress.cpp)
 target_include_directories(gmp_job_progress_test PRIVATE include)
 target_link_libraries(gmp_job_progress_test PRIVATE Qt6::Core)
 add_test(NAME gmp_job_progress COMMAND gmp_job_progress_test)
+
+# 独立双模 MCP 服务可执行文件（支持 stdio 与 Streamable HTTP，无 GUI 依赖）。
+add_executable(gmp_mcp src/mcp_main.cpp)
+target_include_directories(gmp_mcp PRIVATE include)
+target_link_libraries(gmp_mcp PRIVATE hc_simulation hc_mesh Qt6::Core Qt6::Network)
+target_compile_definitions(gmp_mcp PRIVATE
+  GMP_TEMPLATE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose"
+  GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
+
+# MCP 试样仿真引擎、5 类参数化试样网格、协议与 Live Bridge 闭环单元测试。
+add_executable(gmp_mcp_specimen_test tests/test_mcp_specimen.cpp)
+target_include_directories(gmp_mcp_specimen_test PRIVATE include)
+target_link_libraries(gmp_mcp_specimen_test PRIVATE hc_simulation hc_mesh Qt6::Core Qt6::Network)
+target_compile_definitions(gmp_mcp_specimen_test PRIVATE
+  GMP_TEMPLATE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose"
+  GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
+add_test(NAME gmp_mcp_specimen COMMAND gmp_mcp_specimen_test)
+set_tests_properties(gmp_mcp_specimen PROPERTIES
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

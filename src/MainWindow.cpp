@@ -2,7 +2,9 @@
 #include "gmp/L10n.h"
 #include "gmp/JobProgress.h"
 #include "gmp/MacWindowZoomFix.h"
+#include "gmp/McpBridgeServer.h"
 
+#include <QBuffer>
 #include <QFileDialog>
 #include <QFile>
 #include <QSaveFile>
@@ -5485,6 +5487,32 @@ void MainWindow::build_menu() {
   demo_load_v01->setObjectName("loadV01DemoAction");
   auto* demo_run_v01 = demo_menu->addAction("Run V01 Uniaxial Tension");
   demo_run_v01->setObjectName("runV01DemoAction");
+  tools_menu->addSeparator();
+  action_mcp_bridge_ =
+      tools_menu->addAction("MCP Live Bridge (127.0.0.1:18420)");
+  action_mcp_bridge_->setObjectName("mcpLiveBridgeAction");
+  action_mcp_bridge_->setCheckable(true);
+  connect(action_mcp_bridge_, &QAction::toggled, this, [this](bool checked) {
+    if (checked) {
+      QString err;
+      quint16 port = 18420;
+      const QString env_port =
+          QString::fromLocal8Bit(qgetenv("GMP_MCP_BRIDGE_PORT")).trimmed();
+      if (!env_port.isEmpty()) {
+        bool ok = false;
+        const uint p = env_port.toUInt(&ok);
+        if (ok && p > 0 && p <= 65535) port = static_cast<quint16>(p);
+      }
+      if (!start_mcp_bridge(port, &err)) {
+        action_mcp_bridge_->blockSignals(true);
+        action_mcp_bridge_->setChecked(false);
+        action_mcp_bridge_->blockSignals(false);
+        statusBar()->showMessage("MCP bridge failed: " + err, 5000);
+      }
+    } else {
+      stop_mcp_bridge();
+    }
+  });
 
   // 设置菜单: 中英文界面切换 (字典式运行时翻译, 见 L10n)
   auto* settings_menu = menuBar()->addMenu("&Settings");
@@ -22735,6 +22763,140 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
             });
           });
   timer->start(1500);
+}
+
+bool MainWindow::start_mcp_bridge(quint16 port, QString* error) {
+  if (!mcp_bridge_) {
+    mcp_bridge_ = new McpBridgeServer(this);
+    mcp_bridge_->set_auth_token(
+        QString::fromLocal8Bit(qgetenv("GMP_MCP_BRIDGE_TOKEN")).trimmed());
+    mcp_bridge_->set_handler(
+        [this](const QString& method, const QJsonObject& params) {
+          return handle_mcp_bridge_rpc(method, params);
+        });
+  }
+  QString err;
+  if (!mcp_bridge_->start(port, &err)) {
+    if (error) *error = err;
+    gmp::log_operation("mcp", "Failed to start MCP GUI bridge: " + err);
+    return false;
+  }
+  if (action_mcp_bridge_) {
+    action_mcp_bridge_->blockSignals(true);
+    action_mcp_bridge_->setChecked(true);
+    action_mcp_bridge_->setText(
+        QString("MCP Live Bridge (127.0.0.1:%1)").arg(mcp_bridge_->port()));
+    action_mcp_bridge_->blockSignals(false);
+  }
+  statusBar()->showMessage(
+      QString("MCP Live Bridge listening on 127.0.0.1:%1")
+          .arg(mcp_bridge_->port()),
+      5000);
+  gmp::log_operation("mcp", QString("MCP GUI bridge started on 127.0.0.1:%1")
+                                .arg(mcp_bridge_->port()));
+  return true;
+}
+
+void MainWindow::stop_mcp_bridge() {
+  if (mcp_bridge_) {
+    mcp_bridge_->stop();
+  }
+  if (action_mcp_bridge_) {
+    action_mcp_bridge_->blockSignals(true);
+    action_mcp_bridge_->setChecked(false);
+    action_mcp_bridge_->blockSignals(false);
+  }
+  statusBar()->showMessage("MCP Live Bridge stopped.", 3000);
+  gmp::log_operation("mcp", "MCP GUI bridge stopped.");
+}
+
+quint16 MainWindow::mcp_bridge_port() const {
+  return mcp_bridge_ ? mcp_bridge_->port() : 0;
+}
+
+QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
+                                              const QJsonObject& params) {
+  const QString banner = params.value("banner").toString().trimmed();
+  if (method == QLatin1String("get_state")) {
+    return QJsonObject{
+        {"ok", true},
+        {"project_path", project_path_},
+        {"dirty", project_dirty_},
+        {"active_profile", application_profile_.value("id").toString()},
+    };
+  }
+  if (method == QLatin1String("load_project")) {
+    const QString path = params.value("project_path").toString().trimmed();
+    const QString mesh_path = params.value("mesh_path").toString().trimmed();
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+      return QJsonObject{{"ok", false},
+                         {"error", "project_path does not exist: " + path}};
+    }
+    const bool loaded = load_project(path);
+    if (loaded && !mesh_path.isEmpty() && viewer_) {
+      viewer_->set_mesh_file(mesh_path);
+    }
+    if (!banner.isEmpty()) {
+      statusBar()->showMessage(banner, 8000);
+    }
+    return QJsonObject{{"ok", loaded}, {"project_path", path}};
+  }
+  if (method == QLatin1String("load_mesh")) {
+    const QString mesh_path = params.value("mesh_path").toString().trimmed();
+    if (mesh_path.isEmpty() || !QFileInfo::exists(mesh_path)) {
+      return QJsonObject{{"ok", false},
+                         {"error", "mesh_path does not exist: " + mesh_path}};
+    }
+    if (viewer_) viewer_->set_mesh_file(mesh_path);
+    if (moose_panel_) moose_panel_->set_mesh_path(mesh_path);
+    upsert_mesh_item(mesh_path);
+    if (!banner.isEmpty()) statusBar()->showMessage(banner, 8000);
+    return QJsonObject{{"ok", true}, {"mesh_path", mesh_path}};
+  }
+  if (method == QLatin1String("load_results")) {
+    const QString result_dir = params.value("result_dir").toString().trimmed();
+    const QString exodus_file = params.value("exodus_file").toString().trimmed();
+    const QString csv_file = params.value("csv_file").toString().trimmed();
+    if (!result_dir.isEmpty() && QFileInfo::exists(result_dir)) {
+      import_result_package(result_dir);
+    } else {
+      if (!exodus_file.isEmpty() && QFileInfo::exists(exodus_file)) {
+        import_result_file(exodus_file);
+      }
+      if (!csv_file.isEmpty() && QFileInfo::exists(csv_file)) {
+        import_result_file(csv_file);
+      }
+    }
+    if (!banner.isEmpty()) statusBar()->showMessage(banner, 8000);
+    return QJsonObject{{"ok", true},
+                       {"result_dir", result_dir},
+                       {"exodus_file", exodus_file},
+                       {"csv_file", csv_file}};
+  }
+  if (method == QLatin1String("capture_viewport")) {
+    const QString target = params.value("target").toString("viewport");
+    QWidget* widget =
+        (target == QLatin1String("viewport") && viewer_)
+            ? static_cast<QWidget*>(viewer_)
+            : static_cast<QWidget*>(this);
+    const QPixmap pix = widget->grab();
+    QByteArray bytes;
+    QBuffer buf(&bytes);
+    buf.open(QIODevice::WriteOnly);
+    const bool saved = pix.save(&buf, "PNG");
+    if (!saved || bytes.isEmpty()) {
+      return QJsonObject{{"ok", false}, {"error", "Failed to capture PNG"}};
+    }
+    return QJsonObject{
+        {"ok", true},
+        {"target", target},
+        {"width", pix.width()},
+        {"height", pix.height()},
+        {"image_base64", QString::fromLatin1(bytes.toBase64())},
+    };
+  }
+  return QJsonObject{{"ok", false},
+                     {"error", "Unknown bridge method: " + method}};
 }
 
 }  // namespace gmp
