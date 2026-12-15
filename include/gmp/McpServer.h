@@ -123,6 +123,9 @@ class McpServer : public QObject {
   QJsonObject latest_comparison_json_;
   QJsonObject latest_calibration_json_;
   QJsonObject latest_allowables_json_;
+  QJsonObject latest_compliance_json_;
+  QJsonObject latest_hysteresis_json_;
+  QJsonObject latest_doe_json_;
   QTcpServer* http_server_ = nullptr;
 };
 

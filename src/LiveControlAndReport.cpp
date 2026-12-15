@@ -255,6 +255,168 @@ QString render_allowables_svg(const QJsonObject& allowables) {
   return svg;
 }
 
+// 绘制试验机机架柔度补偿对比 SVG（横梁实测虚线 vs 柔度补偿实线）
+QString render_compliance_svg(const QJsonObject& comp) {
+  const QJsonArray pts = comp.value("comparison_curve").toArray();
+  if (pts.size() < 2) return QString();
+  double xmax = 1e-9, ymax = 1e-9;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    xmax = std::max(xmax, std::max(o.value("crosshead_disp_mm").toDouble(),
+                                   o.value("corrected_disp_mm").toDouble()));
+    ymax = std::max(ymax, o.value("force_kn").toDouble());
+  }
+  const double W = 560.0, H = 240.0;
+  const double padL = 56.0, padR = 20.0, padT = 26.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](double x) { return padL + std::clamp(x / xmax, 0.0, 1.0) * pW; };
+  auto sy = [&](double y) { return padT + pH - std::clamp(y / ymax, 0.0, 1.0) * pH; };
+
+  QString poly_raw, poly_corr;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    const double f = o.value("force_kn").toDouble();
+    poly_raw += QString("%1,%2 ").arg(sx(o.value("crosshead_disp_mm").toDouble()), 0, 'f', 1).arg(sy(f), 0, 'f', 1);
+    poly_corr += QString("%1,%2 ").arg(sx(o.value("corrected_disp_mm").toDouble()), 0, 'f', 1).arg(sy(f), 0, 'f', 1);
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 240\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << (H - padB) << "\" x2=\"" << (W - padR) << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << padT << "\" x2=\"" << padL << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#d97706\" stroke-width=\"2.2\" stroke-dasharray=\"6,4\" points=\"" << poly_raw << "\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#0284c7\" stroke-width=\"2.6\" points=\"" << poly_corr << "\"/>\n";
+  out << "<text x=\"" << (padL + 10) << "\" y=\"" << (padT + 14) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#0369a1\">— True Specimen (E="
+      << QString::number(comp.value("corrected_modulus_gpa").toDouble(), 'f', 1) << " GPa)</text>\n";
+  out << "<text x=\"" << (padL + 10) << "\" y=\"" << (padT + 30) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#b45309\">-- Crosshead Raw (E="
+      << QString::number(comp.value("apparent_modulus_gpa").toDouble(), 'f', 1) << " GPa, Err "
+      << QString::number(comp.value("modulus_error_pct").toDouble(), 'f', 1) << "%)</text>\n";
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "Load-Frame Compliance Correction (K_frame="
+      << QString::number(comp.value("frame_stiffness_kn_per_mm").toDouble(), 'f', 0)
+      << " kN/mm, Max Frame Defl="
+      << QString::number(comp.value("max_frame_deflection_mm").toDouble(), 'f', 3) << " mm)</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
+// 绘制低周疲劳四象限应力-应变滞回环 SVG
+QString render_hysteresis_svg(const QJsonObject& lcf) {
+  const QJsonArray pts = lcf.value("hysteresis_loop").toArray();
+  if (pts.size() < 4) return QString();
+  double xmin = 1e9, xmax = -1e9, ymin = 1e9, ymax = -1e9;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    const double x = o.value("strain_pct").toDouble();
+    const double y = o.value("stress_mpa").toDouble();
+    xmin = std::min(xmin, x); xmax = std::max(xmax, x);
+    ymin = std::min(ymin, y); ymax = std::max(ymax, y);
+  }
+  const double dx = std::max(1e-6, xmax - xmin) * 1.15;
+  const double dy = std::max(1e-6, ymax - ymin) * 1.15;
+  const double cx = 0.5 * (xmin + xmax), cy = 0.5 * (ymin + ymax);
+  xmin = cx - 0.5 * dx; xmax = cx + 0.5 * dx;
+  ymin = cy - 0.5 * dy; ymax = cy + 0.5 * dy;
+
+  const double W = 560.0, H = 260.0;
+  const double padL = 56.0, padR = 20.0, padT = 26.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](double x) { return padL + (x - xmin) / (xmax - xmin) * pW; };
+  auto sy = [&](double y) { return padT + pH - (y - ymin) / (ymax - ymin) * pH; };
+
+  QString poly;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    poly += QString("%1,%2 ").arg(sx(o.value("strain_pct").toDouble()), 0, 'f', 1)
+                             .arg(sy(o.value("stress_mpa").toDouble()), 0, 'f', 1);
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 260\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  // Zero crosshair axes
+  const double x0 = sx(0.0), y0 = sy(0.0);
+  if (x0 >= padL && x0 <= W - padR) {
+    out << "<line x1=\"" << x0 << "\" y1=\"" << padT << "\" x2=\"" << x0 << "\" y2=\"" << (H - padB)
+        << "\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-dasharray=\"4,3\"/>\n";
+  }
+  if (y0 >= padT && y0 <= H - padB) {
+    out << "<line x1=\"" << padL << "\" y1=\"" << y0 << "\" x2=\"" << (W - padR) << "\" y2=\"" << y0
+        << "\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-dasharray=\"4,3\"/>\n";
+  }
+  out << "<polygon fill=\"rgba(37,99,235,0.12)\" stroke=\"#2563eb\" stroke-width=\"2.4\" points=\"" << poly << "\"/>\n";
+  out << "<text x=\"" << (padL + 8) << "\" y=\"" << (padT + 14) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#1d4ed8\">"
+      << "Wp = " << QString::number(lcf.value("hysteresis_energy_mj_per_mm3").toDouble(), 'f', 2)
+      << " mJ/mm³ | Δεp/2 = " << QString::number(lcf.value("plastic_strain_amplitude_pct").toDouble(), 'f', 3)
+      << "% | Coffin-Manson Nf ≈ " << QString::number(lcf.value("coffin_manson_estimated_cycles_nf").toDouble(), 'f', 0)
+      << " cycles</text>\n";
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "LCF Cyclic Hysteresis Loop: Stress (MPa) vs. Strain (%)</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
+// 绘制参数化 DOE / 网格收敛性扫描 SVG
+QString render_doe_svg(const QJsonObject& doe) {
+  const QJsonArray pts = doe.value("points").toArray();
+  if (pts.size() < 2) return QString();
+  double xmin = 1e18, xmax = -1e18, ymin = 1e18, ymax = -1e18;
+  QVector<QPair<double, double>> xy;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    const double x = o.value("param_value").toDouble();
+    const double y = o.contains("moose_peak_force_kn")
+                         ? o.value("moose_peak_force_kn").toDouble()
+                         : o.value("estimated_peak_load_kn").toDouble();
+    xy.append({x, y});
+    xmin = std::min(xmin, x); xmax = std::max(xmax, x);
+    ymin = std::min(ymin, y); ymax = std::max(ymax, y);
+  }
+  if (xmax <= xmin) xmax = xmin + 1.0;
+  const double padY = std::max(0.5, (ymax - ymin) * 0.2);
+  ymin = std::max(0.0, ymin - padY);
+  ymax = ymax + padY;
+
+  const double W = 560.0, H = 240.0;
+  const double padL = 56.0, padR = 24.0, padT = 28.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](double x) { return padL + (x - xmin) / (xmax - xmin) * pW; };
+  auto sy = [&](double y) { return padT + pH - (y - ymin) / (ymax - ymin) * pH; };
+
+  QString poly;
+  for (const auto& p : xy) {
+    poly += QString("%1,%2 ").arg(sx(p.first), 0, 'f', 1).arg(sy(p.second), 0, 'f', 1);
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 240\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << (H - padB) << "\" x2=\"" << (W - padR) << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << padT << "\" x2=\"" << padL << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#0f766e\" stroke-width=\"2.6\" points=\"" << poly << "\"/>\n";
+  for (int i = 0; i < xy.size(); ++i) {
+    const double px = sx(xy[i].first), py = sy(xy[i].second);
+    out << "<circle cx=\"" << px << "\" cy=\"" << py << "\" r=\"4.5\" fill=\"#14b8a6\" stroke=\"#0f766e\" stroke-width=\"1.5\"/>\n";
+    out << "<text x=\"" << px << "\" y=\"" << (py - 8) << "\" text-anchor=\"middle\" font-size=\"10\" fill=\"#0f172a\">"
+        << QString::number(xy[i].second, 'f', 2) << " kN</text>\n";
+  }
+  const QString param = doe.value("sweep_param").toString();
+  QString badge = QString("DOE Sweep: %1 (%2 pts, %3)")
+                      .arg(param)
+                      .arg(xy.size())
+                      .arg(doe.value("mode").toString());
+  if (doe.contains("mesh_convergence_delta_pct")) {
+    badge += QString(" | Mesh Δ=%1% (%2)")
+                 .arg(doe.value("mesh_convergence_delta_pct").toDouble(), 0, 'f', 2)
+                 .arg(doe.value("mesh_converged_under_2pct").toBool() ? "Converged <2%" : "Refine");
+  }
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << html_escape(badge) << "</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
 }  // namespace
 
 // =============================================================================
@@ -605,6 +767,9 @@ TestReportResult AdvancedSpecimenEngines::generate_html_test_report(
       "Extensometer Strain (%)", "Engineering Stress (MPa)",
       "MOOSE / Virtual Twin", "Physical Test Machine");
   const QString allow_svg = render_allowables_svg(req.allowables_summary);
+  const QString comp_svg = render_compliance_svg(req.compliance_summary);
+  const QString lcf_svg = render_hysteresis_svg(req.hysteresis_summary);
+  const QString doe_svg = render_doe_svg(req.doe_summary);
 
   const QString safety = est.value("safety_status").toString("safe");
   const QString safety_color =
@@ -712,6 +877,24 @@ TestReportResult AdvancedSpecimenEngines::generate_html_test_report(
   if (!allow_svg.isEmpty()) {
     h << "<div class=\"sec\"><h2>贝叶斯 / 蒙特卡洛虚拟许用值（Virtual Allowables）</h2>\n"
       << allow_svg << "</div>\n";
+  }
+
+  // 试验机机架柔度补偿分析（如有）
+  if (!comp_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>试验机机架柔度补偿与横梁误差分析（Load-Frame Compliance）</h2>\n"
+      << comp_svg << "</div>\n";
+  }
+
+  // 低周疲劳滞回环与寿命分析（如有）
+  if (!lcf_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>低周疲劳循环滞回环与 Coffin-Manson 寿命预估（LCF Hysteresis）</h2>\n"
+      << lcf_svg << "</div>\n";
+  }
+
+  // 参数化 DOE 与网格收敛性验证（如有）
+  if (!doe_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>参数化虚拟试验矩阵与网格收敛性验证（DOE Sweep）</h2>\n"
+      << doe_svg << "</div>\n";
   }
 
   // 工程溯源表

@@ -752,6 +752,27 @@ int main(int argc, char** argv) {
               lcf_res.value("coffin_manson_estimated_cycles_nf").toDouble() > 10.0 &&
               lcf_res.value("coffin_manson_estimated_cycles_nf").toDouble() < 1e6,
           "Cyclic LCF hysteresis analyzer extracts loop energy & Coffin-Manson life");
+
+    // 6L. Phase 7: 聚合报告自动嵌入柔度补偿 SVG + 滞回环 SVG + DOE 扫描 SVG
+    const QString full_report_html = temp_root.filePath("sinomach_phase7_full_report.html");
+    const QJsonObject rep2 = call_mcp_tool(
+        24, "generate_test_report",
+        QJsonObject{
+            {"title", "中机试验全流程多物理场综合工程报告 (Phase 7)"},
+            {"customer_name", "中机试验装备股份有限公司"},
+            {"output_html_path", full_report_html},
+            {"include_live_viewport", true},
+        },
+        &err);
+    check(!err && rep2.value("ok").toBool() && QFileInfo::exists(full_report_html),
+          "Phase 7 enriched HTML/SVG executive report generated");
+    QFile rf2(full_report_html);
+    check(rf2.open(QIODevice::ReadOnly | QIODevice::Text), "Open Phase 7 HTML report");
+    const QString html2 = QString::fromUtf8(rf2.readAll());
+    check(html2.contains("Load-Frame Compliance Correction") &&
+              html2.contains("LCF Cyclic Hysteresis Loop") &&
+              html2.contains("DOE Sweep:"),
+          "Phase 7 HTML report embeds Compliance, LCF Hysteresis, and DOE inline SVGs");
   }
 
   if (g_failures > 0) {

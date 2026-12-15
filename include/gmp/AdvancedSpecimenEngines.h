@@ -211,6 +211,9 @@ struct TestReportRequest {
   QJsonObject comparison_summary;     // compare_with_experiment_csv 输出（可选）
   QJsonObject calibration_summary;    // calibrate_material_from_csv 输出（可选）
   QJsonObject allowables_summary;     // compute_virtual_allowables 输出（可选）
+  QJsonObject compliance_summary;     // correct_machine_compliance 输出（可选）
+  QJsonObject hysteresis_summary;     // analyze_cyclic_fatigue_hysteresis 输出（可选）
+  QJsonObject doe_summary;            // run_specimen_doe_sweep 输出（可选）
   QString viewport_image_base64;      // 可选：Live GUI 3D 视口截图（直接内嵌报告）
 };
 

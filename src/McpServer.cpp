@@ -1844,6 +1844,9 @@ QJsonObject McpServer::tool_generate_test_report(const QJsonObject& args,
   req.comparison_summary = latest_comparison_json_;
   req.calibration_summary = latest_calibration_json_;
   req.allowables_summary = latest_allowables_json_;
+  req.compliance_summary = latest_compliance_json_;
+  req.hysteresis_summary = latest_hysteresis_json_;
+  req.doe_summary = latest_doe_json_;
 
   if (args.value("include_live_viewport").toBool(true) &&
       !config_.gui_bridge_url.isEmpty()) {
@@ -2003,7 +2006,9 @@ QJsonObject McpServer::tool_correct_machine_compliance(const QJsonObject& args,
   const auto res = VirtualSpecimenService::correct_machine_compliance(
       csv_path, k_frame, mode, area_m2, gauge_m, out_csv);
   if (!res.ok && is_error) *is_error = true;
-  return res.to_json();
+  const QJsonObject j = res.to_json();
+  if (res.ok) latest_compliance_json_ = j;
+  return j;
 }
 
 QJsonObject McpServer::tool_run_specimen_doe_sweep(const QJsonObject& args,
@@ -2152,6 +2157,7 @@ QJsonObject McpServer::tool_run_specimen_doe_sweep(const QJsonObject& args,
     out.insert("mesh_converged_under_2pct", conv_pct < 2.0);
   }
   out.insert("points", points);
+  latest_doe_json_ = out;
   return out;
 }
 
@@ -2165,7 +2171,9 @@ QJsonObject McpServer::tool_analyze_cyclic_fatigue_hysteresis(
   const auto res = VirtualSpecimenService::analyze_cyclic_hysteresis(
       csv_path, E_gpa, eps_f, c_exp);
   if (!res.ok && is_error) *is_error = true;
-  return res.to_json();
+  const QJsonObject j = res.to_json();
+  if (res.ok) latest_hysteresis_json_ = j;
+  return j;
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {

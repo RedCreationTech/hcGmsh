@@ -23284,6 +23284,20 @@ void MainWindow::open_virtual_specimen_studio() {
 
   auto* case_edit = new QLineEdit("sinomach_virtual_specimen", &dlg);
 
+  QString detected_solver =
+      QString::fromLocal8Bit(qgetenv("GMP_LOCAL_MOOSE_SOLVER")).trimmed();
+  if (detected_solver.isEmpty()) {
+    for (const QString& cand : {"hc_moose-opt", "moose-opt", "gravity_dam-opt"}) {
+      const QString found = QStandardPaths::findExecutable(cand);
+      if (!found.isEmpty()) {
+        detected_solver = found;
+        break;
+      }
+    }
+  }
+  auto* solver_edit = new QLineEdit(detected_solver, &dlg);
+  solver_edit->setPlaceholderText("可选：本地 MOOSE 可执行路径（留空则仅生成工程）");
+
   form->addRow("试样模板:", tpl_combo);
   form->addRow("材料预设:", mat_combo);
   form->addRow("几何维度:", dim_combo);
@@ -23291,6 +23305,7 @@ void MainWindow::open_virtual_specimen_studio() {
   form->addRow("目标位移:", disp_spin);
   form->addRow("试验机量程:", cap_spin);
   form->addRow("算例名称:", case_edit);
+  form->addRow("MOOSE 求解器:", solver_edit);
   root->addLayout(form);
 
   auto* preview_box = new QLabel(&dlg);
@@ -23350,19 +23365,23 @@ void MainWindow::open_virtual_specimen_studio() {
   refresh_estimate();
 
   auto* btns = new QDialogButtonBox(&dlg);
-  auto* gen_btn = btns->addButton("一键生成网格并加载工程", QDialogButtonBox::AcceptRole);
+  auto* gen_btn = btns->addButton("仅生成网格与工程", QDialogButtonBox::ActionRole);
+  auto* solve_btn = btns->addButton("一键生成并本地求解", QDialogButtonBox::AcceptRole);
   btns->addButton(QDialogButtonBox::Cancel);
   connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-  connect(gen_btn, &QPushButton::clicked, &dlg, [&]() {
+
+  auto run_build_and_maybe_solve = [&](bool also_solve) {
     gen_btn->setEnabled(false);
-    gen_btn->setText("正在调用 OpenCASCADE / Gmsh 生成...");
+    solve_btn->setEnabled(false);
+    solve_btn->setText("正在生成网格与工程...");
     QApplication::processEvents();
     const VirtualTestConfig cfg = build_cfg();
     const VirtualSpecimenBuildOutcome out =
         VirtualSpecimenService::create_simulation(cfg);
     if (!out.ok) {
       gen_btn->setEnabled(true);
-      gen_btn->setText("一键生成网格并加载工程");
+      solve_btn->setEnabled(true);
+      solve_btn->setText("一键生成并本地求解");
       QMessageBox::warning(&dlg, "虚拟试样生成失败", out.error);
       return;
     }
@@ -23380,8 +23399,84 @@ void MainWindow::open_virtual_specimen_studio() {
     gmp::log_operation("mcp", msg);
     update_mcp_hud(msg);
     statusBar()->showMessage(msg, 10000);
+
+    if (also_solve) {
+      const QString solver = solver_edit->text().trimmed();
+      if (solver.isEmpty() || !QFileInfo::exists(solver)) {
+        QMessageBox::information(
+            &dlg, "未配置本地 MOOSE 求解器",
+            "网格与 MOOSE 输入已成功生成并加载；如需一键本地求解，请指定有效 MOOSE 可执行路径或设置环境变量 GMP_LOCAL_MOOSE_SOLVER。");
+        dlg.accept();
+        return;
+      }
+      const QString work_dir = QFileInfo(out.input_path).absolutePath();
+      const QString input_file = QFileInfo(out.input_path).fileName();
+      const QString tpl_id = cfg.template_id;
+      const int dim = cfg.dim;
+      auto* proc = new QProcess(this);
+      proc->setWorkingDirectory(work_dir);
+      proc->setProcessChannelMode(QProcess::MergedChannels);
+      update_mcp_hud(QString("正在调用本地 MOOSE 求解 %1 ...").arg(tpl_id));
+      gmp::log_operation("moose", QString("Studio launching local MOOSE: %1 -i %2")
+                                      .arg(solver, input_file));
+      connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+              this, [this, proc, work_dir, tpl_id, dim](int code, QProcess::ExitStatus st) {
+                const bool ok = (st == QProcess::NormalExit && code == 0);
+                if (!ok) {
+                  const QString tail = QString::fromUtf8(proc->readAll()).right(400);
+                  gmp::log_operation("moose", "Studio local MOOSE failed: " + tail);
+                  update_mcp_hud("本地 MOOSE 求解未收敛，请查看底部控制台日志");
+                } else {
+                  const QDir wd(work_dir);
+                  QString exo, csv;
+                  for (const QString& f : wd.entryList({"*.e", "*.exo"}, QDir::Files)) {
+                    exo = wd.absoluteFilePath(f);
+                    break;
+                  }
+                  for (const QString& f : wd.entryList({"*.csv"}, QDir::Files)) {
+                    if (f.compare("specimen_out.csv", Qt::CaseInsensitive) == 0) {
+                      csv = wd.absoluteFilePath(f);
+                      break;
+                    }
+                    if (csv.isEmpty()) csv = wd.absoluteFilePath(f);
+                  }
+                  if (!exo.isEmpty()) import_result_file(exo);
+                  if (!csv.isEmpty()) {
+                    import_result_file(csv);
+                    if (results_plot_widget_) results_plot_widget_->add_csv_auto(csv);
+                  }
+                  if (viewer_) {
+                    viewer_->select_scalar_array(
+                        tpl_id == QLatin1String("tmf_high_temp") ? "Point: T" : "vonmises_stress");
+                    if (viewer_->time_step_count() > 0) {
+                      viewer_->set_time_step_index(viewer_->time_step_count() - 1);
+                    }
+                    viewer_->apply_stage_view(dim == 3 ? 4 : 3);
+                    viewer_->apply_stage_view(0);
+                  }
+                  QString done_msg = QString("本地 MOOSE 求解完成 (%1) — 已自动加载云图与曲线").arg(tpl_id);
+                  if (!csv.isEmpty()) {
+                    const auto met = VirtualSpecimenService::extract_metrics_from_csv(csv);
+                    if (met.ok) {
+                      done_msg = QString("MOOSE 求解完成 (%1) | Fmax=%2 kN, E=%3 GPa")
+                                     .arg(tpl_id)
+                                     .arg(met.peak_force_kn, 0, 'f', 2)
+                                     .arg(met.youngs_modulus_gpa, 0, 'f', 1);
+                    }
+                  }
+                  gmp::log_operation("moose", done_msg);
+                  update_mcp_hud(done_msg);
+                  statusBar()->showMessage(done_msg, 12000);
+                }
+                proc->deleteLater();
+              });
+      proc->start(solver, {"-i", input_file});
+    }
     dlg.accept();
-  });
+  };
+
+  connect(gen_btn, &QPushButton::clicked, &dlg, [&]() { run_build_and_maybe_solve(false); });
+  connect(solve_btn, &QPushButton::clicked, &dlg, [&]() { run_build_and_maybe_solve(true); });
   root->addWidget(btns);
   dlg.exec();
 }
