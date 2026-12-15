@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
 
   // 1. 模板与材料库完整性
   const auto templates = gmp::SpecimenMeshBuilder::templates();
-  check(templates.size() == 6, "All 6 specimen templates registered");
+  check(templates.size() == 7, "All 7 specimen templates registered");
   const auto materials = gmp::VirtualSpecimenService::material_presets();
   check(materials.size() == 6, "All 6 material presets registered");
 
@@ -389,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 30,
-          "MCP tools/list exposes all 30 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 32,
+          "MCP tools/list exposes all 32 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -786,7 +786,7 @@ int main(int argc, char** argv) {
         &err);
     check(!err && rec_tmf.value("ok").toBool() &&
               rec_tmf.value("recommended_model_id").toString() == "RDL-100-HT" &&
-              rec_tmf.value("candidates").toArray().size() == 8,
+              rec_tmf.value("candidates").toArray().size() == 9,
           "recommend_testing_machine picks RDL-100-HT for 650C Inconel 718 TMF");
 
     const QJsonObject rec_ct = call_mcp_tool(
@@ -849,6 +849,105 @@ int main(int argc, char** argv) {
     check(!err && senb_rec.value("ok").toBool() &&
               senb_rec.value("recommended_grip").toString().contains("三点弯曲"),
           "SENB recommender selects 3-point bend roller fixture + COD clip gauge");
+
+    // 6P. Phase 11: ISO 16842 十字双轴拉伸试样 (第 7 模板) 建模、四臂加载、SDS-100-BIAX 选型与规程
+    const QJsonObject biax_sim = call_mcp_tool(
+        30, "create_specimen_simulation",
+        QJsonObject{
+            {"template_id", "cruciform_biaxial"},
+            {"material_id", "ss304"},
+            {"dim", 2},
+            {"case_name", "demo_cruciform_iso16842"},
+            {"target_displacement_mm", 0.50},
+            {"num_steps", 6},
+            {"geometry", QJsonObject{{"biaxial_ratio", 0.8}}},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && biax_sim.value("ok").toBool() &&
+              biax_sim.value("node_count").toInt() > 60,
+          "Cruciform biaxial specimen (ISO 16842) mesh & simulation built cleanly");
+    const QJsonObject biax_rec = call_mcp_tool(
+        31, "recommend_testing_machine",
+        QJsonObject{
+            {"template_id", "cruciform_biaxial"},
+            {"material_id", "ss304"},
+            {"target_displacement_mm", 0.50},
+        },
+        &err);
+    check(!err && biax_rec.value("ok").toBool() &&
+              biax_rec.value("recommended_model_id").toString() == "SDS-100-BIAX",
+          "Cruciform biaxial recommends SINOMACH SDS-100-BIAX 4-actuator rig");
+    const QJsonObject biax_sop = call_mcp_tool(
+        32, "generate_test_procedure",
+        QJsonObject{
+            {"case_name", "iso16842_biaxial"},
+            {"template_id", "cruciform_biaxial"},
+            {"material_id", "ss304"},
+            {"output_dir", proc_dir},
+        },
+        &err);
+    check(!err && biax_sop.value("ok").toBool() &&
+              biax_sop.value("standard_ref").toString().contains("ISO 16842"),
+          "Cruciform biaxial exports ISO 16842 test procedure");
+
+    // 6Q. Phase 11: 电液伺服 PID 闭环跟踪与作动器速率饱和仿真
+    const QJsonObject pid_ok = call_mcp_tool(
+        33, "simulate_servo_pid_tracking",
+        QJsonObject{
+            {"template_id", "tensile_dogbone"},
+            {"material_id", "steel_45"},
+            {"target_displacement_mm", 0.6},
+            {"waveform", "sine_lcf"},
+            {"frequency_hz", 1.0},
+            {"duration_s", 2.0},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && pid_ok.value("ok").toBool() &&
+              pid_ok.value("rms_tracking_error_mm").toDouble() < 0.15 &&
+              pid_ok.value("recommended_kp").toDouble() > 10.0 &&
+              QFileInfo::exists(pid_ok.value("output_csv_path").toString()),
+          "Servo PID closed-loop tracking simulation stable with CSV output");
+    const QJsonObject pid_sat = call_mcp_tool(
+        34, "simulate_servo_pid_tracking",
+        QJsonObject{
+            {"template_id", "tensile_dogbone"},
+            {"material_id", "steel_45"},
+            {"target_displacement_mm", 5.0},
+            {"waveform", "sine_lcf"},
+            {"frequency_hz", 8.0},
+            {"duration_s", 1.0},
+            {"max_velocity_mm_s", 25.0},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && pid_sat.value("ok").toBool() &&
+              pid_sat.value("stability_status").toString() == "saturated" &&
+              pid_sat.value("valve_saturation_pct").toDouble() > 20.0,
+          "Servo PID simulator detects actuator valve flow saturation at high freq");
+
+    // 6R. Phase 11: 端到端数字孪生实测自动标定闭环 (auto_calibrate_digital_twin)
+    const QString twin_dir = temp_root.filePath("auto_calibrated_twin");
+    const QJsonObject twin_res = call_mcp_tool(
+        35, "auto_calibrate_digital_twin",
+        QJsonObject{
+            {"experiment_csv_path", voce_csv},
+            {"template_id", "tensile_dogbone"},
+            {"initial_material_id", "steel_45"},
+            {"hardening_model", "voce"},
+            {"output_dir", twin_dir},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && twin_res.value("ok").toBool() &&
+              twin_res.value("calibrated_rmse_mpa").toDouble() <
+                  twin_res.value("baseline_rmse_mpa").toDouble() &&
+              twin_res.value("rmse_reduction_pct").toDouble() > 50.0 &&
+              twin_res.value("r_squared").toDouble() > 0.995 &&
+              QFileInfo::exists(twin_res.value("comparison_csv_path").toString()) &&
+              QFileInfo::exists(twin_res.value("calibrated_card_json_path").toString()),
+          "Auto digital twin calibration cuts RMSE >50% & exports calibrated material card");
   }
 
   if (g_failures > 0) {

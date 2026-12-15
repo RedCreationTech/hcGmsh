@@ -1055,4 +1055,153 @@ VirtualAllowablesResult AdvancedSpecimenEngines::compute_virtual_allowables(
   return res;
 }
 
+QJsonObject AutoTwinCalibrationResult::to_json() const {
+  return QJsonObject{
+      {"ok", ok},
+      {"error", error},
+      {"baseline_rmse_mpa", baseline_rmse_mpa},
+      {"calibrated_rmse_mpa", calibrated_rmse_mpa},
+      {"rmse_reduction_pct", rmse_reduction_pct},
+      {"r_squared", r_squared},
+      {"comparison_csv_path", comparison_csv_path},
+      {"calibrated_card_json_path", calibrated_card_json_path},
+      {"calibration", calibration.to_json()},
+      {"identifiability", identifiability.to_json()},
+      {"allowables", allowables.to_json()},
+      {"overlay_curve", overlay_curve},
+  };
+}
+
+AutoTwinCalibrationResult AdvancedSpecimenEngines::auto_calibrate_digital_twin(
+    const AutoTwinCalibrationRequest& req) {
+  AutoTwinCalibrationResult out;
+  if (req.experiment_csv_path.trimmed().isEmpty() ||
+      !QFileInfo::exists(req.experiment_csv_path)) {
+    out.error = QStringLiteral("Experiment CSV does not exist: %1")
+                    .arg(req.experiment_csv_path);
+    return out;
+  }
+
+  // Step 1: Constitutive parameter inversion (Voce / Bilinear LM)
+  CalibrationRequest cal_req;
+  cal_req.experiment_csv_path = req.experiment_csv_path;
+  cal_req.initial_material_id = req.initial_material_id;
+  cal_req.cross_section_area_mm2 = req.cross_section_area_mm2;
+  cal_req.gauge_length_mm = req.gauge_length_mm;
+  cal_req.hardening_model = req.hardening_model;
+  out.calibration = calibrate_material_from_csv(cal_req);
+  if (!out.calibration.ok) {
+    out.error = out.calibration.error;
+    return out;
+  }
+
+  // Step 2: Evaluate baseline (pre-calibration) nominal preset vs. experimental data
+  const SpecimenMaterialPreset nom =
+      VirtualSpecimenService::resolve_material(req.initial_material_id);
+  const double e_nom_mpa = nom.youngs_modulus / 1e6;
+  const double sy_nom_mpa = nom.yield_strength / 1e6;
+  const double h_nom_mpa = nom.hardening_modulus / 1e6;
+  const double eps_y_nom = sy_nom_mpa / std::max(1.0, e_nom_mpa);
+  const double et_nom = (e_nom_mpa * h_nom_mpa) / std::max(1.0, e_nom_mpa + h_nom_mpa);
+
+  double base_sse = 0.0;
+  int n_pts = 0;
+  for (const auto& v : out.calibration.fitted_curve) {
+    const auto o = v.toObject();
+    const double eps_pct = o.value("strain_pct").toDouble();
+    const double eps = eps_pct * 0.01;
+    const double exp_sig = o.value("exp_stress_mpa").toDouble();
+    const double fit_sig = o.value("fit_stress_mpa").toDouble();
+    const double base_sig =
+        (eps <= eps_y_nom) ? (e_nom_mpa * eps)
+                           : (sy_nom_mpa + et_nom * (eps - eps_y_nom));
+    const double diff = exp_sig - base_sig;
+    base_sse += diff * diff;
+    ++n_pts;
+    out.overlay_curve.append(QJsonObject{
+        {"strain_pct", eps_pct},
+        {"exp_stress_mpa", exp_sig},
+        {"baseline_stress_mpa", std::round(base_sig * 100.0) / 100.0},
+        {"calibrated_stress_mpa", fit_sig},
+    });
+  }
+  out.baseline_rmse_mpa = std::sqrt(base_sse / std::max(1, n_pts));
+  out.calibrated_rmse_mpa = out.calibration.stress_rmse_mpa;
+  out.r_squared = out.calibration.r_squared;
+  if (out.baseline_rmse_mpa > 1e-6) {
+    out.rmse_reduction_pct = std::max(
+        0.0,
+        (out.baseline_rmse_mpa - out.calibrated_rmse_mpa) / out.baseline_rmse_mpa *
+            100.0);
+  }
+
+  // Step 3: Parameter identifiability + Bayesian A/B-basis allowables on calibrated card
+  const QVariantMap cal_overrides = out.calibration.material_overrides.toVariantMap();
+  IdentifiabilityRequest id_req;
+  id_req.template_id = req.template_id;
+  id_req.material_id = req.initial_material_id;
+  id_req.geometry = req.geometry;
+  id_req.material_overrides = cal_overrides;
+  out.identifiability = analyze_identifiability(id_req);
+
+  VirtualAllowablesRequest uq_req;
+  uq_req.template_id = req.template_id;
+  uq_req.material_id = req.initial_material_id;
+  uq_req.geometry = req.geometry;
+  uq_req.material_overrides = cal_overrides;
+  uq_req.yield_cv = std::clamp(req.yield_cv, 0.005, 0.25);
+  uq_req.monte_carlo_samples = std::clamp(req.monte_carlo_samples, 200, 10000);
+  out.allowables = compute_virtual_allowables(uq_req);
+
+  // Step 4: Export aligned overlay CSV & calibrated material card JSON
+  const QString out_dir = req.output_dir.trimmed().isEmpty()
+                              ? QFileInfo(req.experiment_csv_path).absolutePath()
+                              : req.output_dir.trimmed();
+  QDir().mkpath(out_dir);
+  const QString csv_path =
+      QDir(out_dir).filePath(QStringLiteral("calibrated_twin_comparison.csv"));
+  {
+    QString csv_txt;
+    QTextStream ts(&csv_txt);
+    ts << "strain_pct,exp_stress_mpa,baseline_stress_mpa,calibrated_stress_mpa\n";
+    for (const auto& v : out.overlay_curve) {
+      const auto o = v.toObject();
+      ts << QString::number(o.value("strain_pct").toDouble(), 'f', 5) << ","
+         << QString::number(o.value("exp_stress_mpa").toDouble(), 'f', 3) << ","
+         << QString::number(o.value("baseline_stress_mpa").toDouble(), 'f', 3) << ","
+         << QString::number(o.value("calibrated_stress_mpa").toDouble(), 'f', 3) << "\n";
+    }
+    QString werr;
+    if (write_text_file(csv_path, csv_txt, &werr)) {
+      out.comparison_csv_path = csv_path;
+    }
+  }
+  const QString card_path =
+      QDir(out_dir).filePath(QStringLiteral("calibrated_material_card.json"));
+  {
+    QJsonObject card;
+    card.insert("schema", "gmp-calibrated-material-v1");
+    card.insert("source_experiment_csv", req.experiment_csv_path);
+    card.insert("base_material_id", req.initial_material_id);
+    card.insert("hardening_model", out.calibration.hardening_model);
+    card.insert("material_overrides", out.calibration.material_overrides);
+    card.insert("baseline_rmse_mpa", out.baseline_rmse_mpa);
+    card.insert("calibrated_rmse_mpa", out.calibrated_rmse_mpa);
+    card.insert("rmse_reduction_pct", out.rmse_reduction_pct);
+    card.insert("r_squared", out.r_squared);
+    card.insert("yield_a_basis_mpa", out.allowables.yield_a_basis_mpa);
+    card.insert("yield_b_basis_mpa", out.allowables.yield_b_basis_mpa);
+    QString werr;
+    if (write_text_file(
+            card_path,
+            QString::fromUtf8(QJsonDocument(card).toJson(QJsonDocument::Indented)),
+            &werr)) {
+      out.calibrated_card_json_path = card_path;
+    }
+  }
+
+  out.ok = true;
+  return out;
+}
+
 }  // namespace gmp

@@ -91,6 +91,9 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   const bool is_senb = (cfg.template_id == QStringLiteral("senb_bending"));
   const bool is_comp = (cfg.template_id == QStringLiteral("compression_cylinder"));
   const bool is_tmf = (cfg.template_id == QStringLiteral("tmf_high_temp"));
+  const bool is_biaxial = (cfg.template_id == QStringLiteral("cruciform_biaxial"));
+  const double biaxial_beta =
+      override_double(mesh.resolved_geometry, QStringLiteral("biaxial_ratio"), 1.0);
   const bool has_platens =
       is_comp && mesh.manifest.has_group(QStringLiteral("platen_top"));
 
@@ -107,6 +110,9 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   } else if (is_senb) {
     fixed_boundary = QStringLiteral("support_left");
     load_boundary = QStringLiteral("load_nose");
+  } else if (is_biaxial) {
+    fixed_boundary = QStringLiteral("grip_x_neg");
+    load_boundary = QStringLiteral("grip_x_pos");
   } else if (has_platens) {
     fixed_boundary = QStringLiteral("base_fixed");
     load_boundary = QStringLiteral("top_loading");
@@ -200,20 +206,36 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
 
   // 加载波形函数
   s << "[Functions]\n";
+  QString base_wave_expr;
   if (cfg.loading_mode == QStringLiteral("cyclic_lcf")) {
     const double omega =
         2.0 * kPi * static_cast<double>(std::max(1, cfg.cyclic_cycles)) /
         std::max(1e-6, cfg.end_time);
-    s << "  [load_waveform]\n";
-    s << "    type = ParsedFunction\n";
-    s << "    expression = '" << fmt(signed_disp) << " * sin(" << fmt(omega)
-      << " * t)'\n";
-    s << "  []\n";
+    base_wave_expr = QString("%1 * sin(%2 * t)").arg(fmt(signed_disp), fmt(omega));
   } else {
-    s << "  [load_waveform]\n";
+    base_wave_expr =
+        QString("%1 * t").arg(fmt(signed_disp / std::max(1e-6, cfg.end_time)));
+  }
+  s << "  [load_waveform]\n";
+  s << "    type = ParsedFunction\n";
+  s << "    expression = '" << base_wave_expr << "'\n";
+  s << "  []\n";
+  if (is_biaxial) {
+    s << "  [biaxial_x_pos]\n";
     s << "    type = ParsedFunction\n";
-    s << "    expression = '" << fmt(signed_disp / std::max(1e-6, cfg.end_time))
-      << " * t'\n";
+    s << "    expression = '0.5 * (" << base_wave_expr << ")'\n";
+    s << "  []\n";
+    s << "  [biaxial_x_neg]\n";
+    s << "    type = ParsedFunction\n";
+    s << "    expression = '-0.5 * (" << base_wave_expr << ")'\n";
+    s << "  []\n";
+    s << "  [biaxial_y_pos]\n";
+    s << "    type = ParsedFunction\n";
+    s << "    expression = '" << fmt(0.5 * biaxial_beta) << " * (" << base_wave_expr << ")'\n";
+    s << "  []\n";
+    s << "  [biaxial_y_neg]\n";
+    s << "    type = ParsedFunction\n";
+    s << "    expression = '" << fmt(-0.5 * biaxial_beta) << " * (" << base_wave_expr << ")'\n";
     s << "  []\n";
   }
   if (is_tmf) {
@@ -308,80 +330,100 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
 
   // 边界条件
   s << "[BCs]\n";
-  s << "  [fix_bottom_x]\n";
-  s << "    type = DirichletBC\n";
-  s << "    variable = disp_x\n";
-  s << "    boundary = " << fixed_boundary << "\n";
-  s << "    value = 0\n";
-  s << "  []\n";
-  s << "  [fix_bottom_y]\n";
-  s << "    type = DirichletBC\n";
-  s << "    variable = disp_y\n";
-  s << "    boundary = " << fixed_boundary << "\n";
-  s << "    value = 0\n";
-  s << "  []\n";
-  if (is_3d) {
-    s << "  [fix_bottom_z]\n";
+  if (is_biaxial) {
+    // 十字双轴四臂对称加载（中心零刚体漂移，正交双向比例加载 β）
+    s << "  [drive_x_pos]\n    type = FunctionDirichletBC\n    variable = disp_x\n"
+      << "    boundary = grip_x_pos\n    function = biaxial_x_pos\n  []\n";
+    s << "  [drive_x_neg]\n    type = FunctionDirichletBC\n    variable = disp_x\n"
+      << "    boundary = grip_x_neg\n    function = biaxial_x_neg\n  []\n";
+    s << "  [guide_x_arms_y]\n    type = DirichletBC\n    variable = disp_y\n"
+      << "    boundary = 'grip_x_pos grip_x_neg'\n    value = 0\n  []\n";
+    s << "  [drive_y_pos]\n    type = FunctionDirichletBC\n    variable = disp_y\n"
+      << "    boundary = grip_y_pos\n    function = biaxial_y_pos\n  []\n";
+    s << "  [drive_y_neg]\n    type = FunctionDirichletBC\n    variable = disp_y\n"
+      << "    boundary = grip_y_neg\n    function = biaxial_y_neg\n  []\n";
+    s << "  [guide_y_arms_x]\n    type = DirichletBC\n    variable = disp_x\n"
+      << "    boundary = 'grip_y_pos grip_y_neg'\n    value = 0\n  []\n";
+    if (is_3d) {
+      s << "  [guide_biaxial_z]\n    type = DirichletBC\n    variable = disp_z\n"
+        << "    boundary = 'grip_x_pos grip_x_neg grip_y_pos grip_y_neg'\n    value = 0\n  []\n";
+    }
+  } else {
+    s << "  [fix_bottom_x]\n";
     s << "    type = DirichletBC\n";
-    s << "    variable = disp_z\n";
+    s << "    variable = disp_x\n";
     s << "    boundary = " << fixed_boundary << "\n";
     s << "    value = 0\n";
     s << "  []\n";
-  }
-  if (is_senb) {
-    s << "  [roller_right_y]\n";
+    s << "  [fix_bottom_y]\n";
     s << "    type = DirichletBC\n";
     s << "    variable = disp_y\n";
-    s << "    boundary = support_right\n";
+    s << "    boundary = " << fixed_boundary << "\n";
     s << "    value = 0\n";
     s << "  []\n";
     if (is_3d) {
-      s << "  [roller_right_z]\n";
+      s << "  [fix_bottom_z]\n";
       s << "    type = DirichletBC\n";
       s << "    variable = disp_z\n";
-      s << "    boundary = support_right\n";
+      s << "    boundary = " << fixed_boundary << "\n";
       s << "    value = 0\n";
       s << "  []\n";
     }
-  }
+    if (is_senb) {
+      s << "  [roller_right_y]\n";
+      s << "    type = DirichletBC\n";
+      s << "    variable = disp_y\n";
+      s << "    boundary = support_right\n";
+      s << "    value = 0\n";
+      s << "  []\n";
+      if (is_3d) {
+        s << "  [roller_right_z]\n";
+        s << "    type = DirichletBC\n";
+        s << "    variable = disp_z\n";
+        s << "    boundary = support_right\n";
+        s << "    value = 0\n";
+        s << "  []\n";
+      }
+    }
 
-  // 加载端横向约束（夹具对中防偏载）
-  if (axis == QStringLiteral("z")) {
-    s << "  [guide_top_x]\n";
-    s << "    type = DirichletBC\n";
-    s << "    variable = disp_x\n";
-    s << "    boundary = " << load_boundary << "\n";
-    s << "    value = 0\n";
-    s << "  []\n";
-    s << "  [guide_top_y]\n";
-    s << "    type = DirichletBC\n";
-    s << "    variable = disp_y\n";
-    s << "    boundary = " << load_boundary << "\n";
-    s << "    value = 0\n";
-    s << "  []\n";
-  } else {
-    s << "  [guide_top_x]\n";
-    s << "    type = DirichletBC\n";
-    s << "    variable = disp_x\n";
-    s << "    boundary = " << load_boundary << "\n";
-    s << "    value = 0\n";
-    s << "  []\n";
-  }
+    // 加载端横向约束（夹具对中防偏载）
+    if (axis == QStringLiteral("z")) {
+      s << "  [guide_top_x]\n";
+      s << "    type = DirichletBC\n";
+      s << "    variable = disp_x\n";
+      s << "    boundary = " << load_boundary << "\n";
+      s << "    value = 0\n";
+      s << "  []\n";
+      s << "  [guide_top_y]\n";
+      s << "    type = DirichletBC\n";
+      s << "    variable = disp_y\n";
+      s << "    boundary = " << load_boundary << "\n";
+      s << "    value = 0\n";
+      s << "  []\n";
+    } else {
+      s << "  [guide_top_x]\n";
+      s << "    type = DirichletBC\n";
+      s << "    variable = disp_x\n";
+      s << "    boundary = " << load_boundary << "\n";
+      s << "    value = 0\n";
+      s << "  []\n";
+    }
 
-  if (cfg.loading_mode == QStringLiteral("pid_strain_control")) {
-    s << "  [actuator_drive]\n";
-    s << "    type = PostprocessorDirichletBC\n";
-    s << "    variable = " << disp_load_var << "\n";
-    s << "    boundary = " << load_boundary << "\n";
-    s << "    postprocessor = pid_actuator_cmd\n";
-    s << "  []\n";
-  } else {
-    s << "  [actuator_drive]\n";
-    s << "    type = FunctionDirichletBC\n";
-    s << "    variable = " << disp_load_var << "\n";
-    s << "    boundary = " << load_boundary << "\n";
-    s << "    function = load_waveform\n";
-    s << "  []\n";
+    if (cfg.loading_mode == QStringLiteral("pid_strain_control")) {
+      s << "  [actuator_drive]\n";
+      s << "    type = PostprocessorDirichletBC\n";
+      s << "    variable = " << disp_load_var << "\n";
+      s << "    boundary = " << load_boundary << "\n";
+      s << "    postprocessor = pid_actuator_cmd\n";
+      s << "  []\n";
+    } else {
+      s << "  [actuator_drive]\n";
+      s << "    type = FunctionDirichletBC\n";
+      s << "    variable = " << disp_load_var << "\n";
+      s << "    boundary = " << load_boundary << "\n";
+      s << "    function = load_waveform\n";
+      s << "  []\n";
+    }
   }
 
   if (is_tmf) {
@@ -533,6 +575,25 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   s << "    variable = vonmises_stress\n";
   s << "    value_type = max\n";
   s << "  []\n";
+  if (is_biaxial) {
+    if (is_3d) {
+      s << "  [load_cell_force_y]\n    type = NodalSum\n    variable = resid_y\n"
+        << "    boundary = grip_y_pos\n  []\n";
+    } else {
+      s << "  [raw_reaction_y_per_thickness]\n    type = NodalSum\n    variable = resid_y\n"
+        << "    boundary = grip_y_pos\n  []\n";
+      s << "  [load_cell_force_y]\n    type = ParsedPostprocessor\n"
+        << "    pp_names = 'raw_reaction_y_per_thickness'\n"
+        << "    expression = 'raw_reaction_y_per_thickness * "
+        << fmt(std::max(1e-6, mesh.specimen_thickness)) << "'\n  []\n";
+    }
+    const std::array<double, 3> center_pt = {
+        0.0, 0.0, is_3d ? (0.5 * mesh.specimen_thickness) : 0.0};
+    s << "  [center_stress_xx]\n    type = PointValue\n    variable = stress_xx\n"
+      << "    point = " << fmt_pt(center_pt) << "\n  []\n";
+    s << "  [center_stress_yy]\n    type = PointValue\n    variable = stress_yy\n"
+      << "    point = " << fmt_pt(center_pt) << "\n  []\n";
+  }
   s << "[]\n\n";
 
   // 虚拟 DIC 线采样（标距/缺口/韧带剖面）
@@ -922,6 +983,20 @@ VirtualSpecimenEstimate VirtualSpecimenService::estimate(
         (4.0 * E * B * std::pow(W * (1.0 - 0.55 * alpha), 3)) /
         std::max(1e-9, S * S * S);
     est.elastic_stiffness_kn_per_mm = k_beam_n_per_m * 1e-6;
+  } else if (config.template_id == QStringLiteral("cruciform_biaxial")) {
+    const double beta =
+        override_double(meta.resolved_geometry, QStringLiteral("biaxial_ratio"), 1.0);
+    // Plane-stress biaxial effective stiffness & von Mises yield factor:
+    // sigma_eq = sigma_x * sqrt(1 - beta + beta^2)
+    const double vm_factor =
+        std::max(0.5, std::sqrt(std::max(0.25, 1.0 - beta + beta * beta)));
+    const double biaxial_stiff_factor =
+        1.0 / std::max(0.4, 1.0 - mat.poissons_ratio * std::clamp(beta, -1.0, 1.0));
+    est.elastic_stiffness_kn_per_mm =
+        (E * meta.cross_section_area / std::max(1e-6, meta.total_length)) *
+        biaxial_stiff_factor * 1e-6;
+    est.yield_force_kn = ((sy / vm_factor) * meta.cross_section_area) / 1e3;
+    est.peak_force_kn = ((su / vm_factor) * meta.cross_section_area) / 1e3;
   } else {
     est.elastic_stiffness_kn_per_mm =
         (E * meta.cross_section_area / std::max(1e-6, meta.gauge_length)) * 1e-6;
@@ -1946,6 +2021,10 @@ QList<TestingMachineProfile> VirtualSpecimenService::testing_machine_catalog() {
        "servo_hydraulic", 250.0, 150.0, 480.0, 30.0, 25.0,
        "0.5级动态闭环 (ASTM E467 / E399)",
        "大载荷断裂韧度 CT/SE(B)、钛合金/高强钢低周疲劳与混合试验"},
+      {"SDS-100-BIAX", "中机试验 SDS-100-BIAX 平面双轴电液伺服试验系统 (4×100 kN / 30 Hz)",
+       "planar_biaxial", 100.0, 120.0, 280.0, 30.0, 25.0,
+       "0.5级四作动器同步闭环 (ISO 16842)",
+       "正交四作动器中心防偏移控制，支持十字试样任意双轴加载比与屈服面测试"},
       {"RDL-100-HT", "中机试验 RDL-100-HT 高温蠕变与 TMF 热机械疲劳系统 (100 kN / 1200°C)",
        "high_temp_tmf", 100.0, 120.0, 210.0, 10.0, 1200.0,
        "0.5级 + ±1°C 炉温控制 (ASTM E2368 / GB/T 2039)",
@@ -1968,12 +2047,15 @@ MachineRecommendationResult VirtualSpecimenService::recommend_testing_machine(
 
   const bool needs_furnace =
       (config.template_id == QLatin1String("tmf_high_temp"));
+  const bool needs_biaxial =
+      (config.template_id == QLatin1String("cruciform_biaxial"));
   const double req_temp_c =
       needs_furnace ? std::max(25.0, config.furnace_temp_k - 273.15) : 25.0;
   const bool needs_dynamic =
       (config.loading_mode == QLatin1String("cyclic_lcf") ||
        config.template_id == QLatin1String("ct_fracture") ||
        config.template_id == QLatin1String("senb_bending") ||
+       needs_biaxial ||
        target_frequency_hz > 0.1);
   const double req_freq =
       needs_dynamic ? std::max(1.0, target_frequency_hz) : 0.0;
@@ -1985,6 +2067,9 @@ MachineRecommendationResult VirtualSpecimenService::recommend_testing_machine(
   } else if (config.template_id == QLatin1String("senb_bending")) {
     out.recommended_grip = QStringLiteral("ASTM E1820 三点弯曲滚轮支座 (跨距可调 4W) + R5 加载压头");
     out.recommended_extensometer = QStringLiteral("COD 裂纹张开位移夹式引伸计 (0.5级, 积分刀口安装)");
+  } else if (config.template_id == QLatin1String("cruciform_biaxial")) {
+    out.recommended_grip = QStringLiteral("四通道液压防滑平推双轴夹具 (配激光中心零漂移联动)");
+    out.recommended_extensometer = QStringLiteral("3D Stereo-DIC 光学双轴全场应变仪 (同步采集 ε_xx/ε_yy/γ_xy)");
   } else if (config.template_id == QLatin1String("compression_cylinder")) {
     out.recommended_grip = QStringLiteral("自调心球面碳化钨/淬火钢上下压盘 (配对中刻度环)");
     out.recommended_extensometer = QStringLiteral("压缩微变形平均引伸计 / 激光非接触视频引伸计");
@@ -2056,6 +2141,19 @@ MachineRecommendationResult VirtualSpecimenService::recommend_testing_machine(
       }
     } else if (m.series == QLatin1String("high_temp_tmf")) {
       sc -= 20.0;  // Reserve specialized high-temp furnace rigs for elevated-temperature tests
+    }
+
+    if (needs_biaxial) {
+      if (m.series == QLatin1String("planar_biaxial")) {
+        sc += 65.0;
+        s.reasons << QStringLiteral("四作动器正交平面双轴架构，原生满足 ISO 16842 十字试样中心对称加载");
+      } else {
+        s.compatible = false;
+        sc -= 150.0;
+        s.reasons << QStringLiteral("单轴主机无法执行正交四臂双轴比例加载");
+      }
+    } else if (m.series == QLatin1String("planar_biaxial")) {
+      sc -= 30.0;
     }
 
     if (needs_dynamic) {
@@ -2133,6 +2231,10 @@ TestProcedureResult VirtualSpecimenService::generate_test_procedure(
   } else if (config.template_id == QLatin1String("senb_bending")) {
     out.standard_ref = QStringLiteral("ASTM E1820-23 / GB/T 21143-2014");
     out.control_method = QStringLiteral("三点弯压头位移速率控制 (0.5 mm/min) + 卸载柔度法/单试样 J-R 阻力曲线");
+    out.extensometer_removal_strain_pct = 0.0;
+  } else if (config.template_id == QLatin1String("cruciform_biaxial")) {
+    out.standard_ref = QStringLiteral("ISO 16842:2021 (金属薄板十字试样平面双轴拉伸标准)");
+    out.control_method = QStringLiteral("四作动器等速对称中心零漂移位移/载荷比例闭环 (β = Fy/Fx) + Stereo-DIC 同步");
     out.extensometer_removal_strain_pct = 0.0;
   } else if (config.template_id == QLatin1String("compression_cylinder")) {
     out.standard_ref = QStringLiteral("GB/T 7314-2017 / ASTM E9");
@@ -2289,6 +2391,289 @@ TestProcedureResult VirtualSpecimenService::generate_test_procedure(
     QFile jf(out.procedure_json_path);
     if (jf.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
       jf.write(QJsonDocument(out.to_json()).toJson(QJsonDocument::Indented));
+    }
+  }
+
+  out.ok = true;
+  return out;
+}
+
+QJsonObject ServoPidSimulationResult::to_json() const {
+  return QJsonObject{
+      {"ok", ok},
+      {"error", error},
+      {"waveform", waveform},
+      {"machine_model_id", machine_model_id},
+      {"frame_stiffness_kn_per_mm", frame_stiffness_kn_per_mm},
+      {"specimen_stiffness_kn_per_mm", specimen_stiffness_kn_per_mm},
+      {"used_kp", used_kp},
+      {"used_ki", used_ki},
+      {"used_kd", used_kd},
+      {"recommended_kp", recommended_kp},
+      {"recommended_ki", recommended_ki},
+      {"recommended_kd", recommended_kd},
+      {"rms_tracking_error_mm", rms_tracking_error_mm},
+      {"max_tracking_error_mm", max_tracking_error_mm},
+      {"overshoot_pct", overshoot_pct},
+      {"phase_lag_deg", phase_lag_deg},
+      {"valve_saturation_pct", valve_saturation_pct},
+      {"peak_force_kn", peak_force_kn},
+      {"stability_status", stability_status},
+      {"recommendations", QJsonArray::fromStringList(recommendations)},
+      {"output_csv_path", output_csv_path},
+      {"tracking_curve", tracking_curve},
+  };
+}
+
+ServoPidSimulationResult VirtualSpecimenService::simulate_servo_pid_tracking(
+    const ServoPidSimulationRequest& req) {
+  ServoPidSimulationResult out;
+  out.waveform = req.waveform.trimmed().isEmpty() ? QStringLiteral("sine_lcf")
+                                                  : req.waveform.trimmed().toLower();
+  const VirtualSpecimenEstimate est = estimate(req.specimen_config);
+  if (!est.ok) {
+    out.error = est.error;
+    return out;
+  }
+  const MachineRecommendationResult rec =
+      recommend_testing_machine(req.specimen_config, req.frequency_hz);
+  out.machine_model_id = rec.recommended_model_id;
+
+  double k_frame = req.frame_stiffness_kn_per_mm;
+  if (k_frame <= 0.0 && !rec.candidates.isEmpty()) {
+    k_frame = rec.candidates.first()
+                  .toObject()
+                  .value("frame_stiffness_kn_per_mm")
+                  .toDouble(220.0);
+  }
+  if (k_frame <= 0.0) k_frame = 220.0;
+  const double k_spec = std::max(1.0, est.elastic_stiffness_kn_per_mm);
+  const double k_eff = (k_frame * k_spec) / (k_frame + k_spec);
+  out.frame_stiffness_kn_per_mm = k_frame;
+  out.specimen_stiffness_kn_per_mm = k_spec;
+
+  // Coupled IMC auto-tuned PID baseline scaled by plant stiffness & valve bandwidth
+  const double bw_hz = std::clamp(req.valve_bandwidth_hz, 5.0, 150.0);
+  const double omega_n = 2.0 * kPi * bw_hz;
+  const double zeta = std::clamp(req.damping_ratio, 0.25, 1.5);
+  const double stiff_ratio = std::clamp(k_eff / std::max(1.0, k_frame), 0.1, 1.0);
+  out.recommended_kp =
+      std::round((1.25 * bw_hz * (1.0 - 0.18 * stiff_ratio)) * 100.0) / 100.0;
+  out.recommended_ki =
+      std::round((0.35 * out.recommended_kp) * 100.0) / 100.0;
+  out.recommended_kd =
+      std::round((0.006 * out.recommended_kp / std::max(5.0, bw_hz)) * 10000.0) / 10000.0;
+
+  out.used_kp = req.kp > 0.0 ? req.kp : out.recommended_kp;
+  out.used_ki = req.ki >= 0.0 && req.kp > 0.0 ? req.ki : out.recommended_ki;
+  out.used_kd = req.kd >= 0.0 && req.kp > 0.0 ? req.kd : out.recommended_kd;
+
+  const double amp_mm =
+      std::max(0.05, std::abs(req.specimen_config.target_displacement) * 1e3);
+  const double freq_hz = std::clamp(req.frequency_hz, 0.05, 50.0);
+  const double duration_s = std::clamp(req.duration_s, 0.2, 60.0);
+  const double fs = std::clamp(req.sample_rate_hz, 50.0, 2000.0);
+  const double dt = 1.0 / fs;
+  const int n_steps = std::max(20, static_cast<int>(std::round(duration_s * fs)));
+  const double vmax = std::max(1.0, req.max_velocity_mm_s);
+  const double yield_disp_mm =
+      std::max(0.05, est.yield_force_kn / std::max(1.0, k_spec));
+  const double k_plastic = k_spec * 0.06;
+
+  // Deterministic LCG sensor noise (reproducible for CI & demos)
+  quint64 rng = 0x5EED1234ULL;
+  auto next_noise = [&]() -> double {
+    rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+    const double u =
+        static_cast<double>((rng >> 33) & 0x7FFFFFFFULL) / 2147483647.0;
+    return (2.0 * u - 1.0) * std::max(0.0, req.sensor_noise_mm);
+  };
+
+  auto command_at = [&](double t) -> double {
+    if (out.waveform == QLatin1String("ramp")) {
+      const double u = std::clamp(t / std::max(1e-6, duration_s), 0.0, 1.0);
+      return amp_mm * u;
+    }
+    if (out.waveform == QLatin1String("triangle_lcf")) {
+      const double phase = std::fmod(t * freq_hz, 1.0);
+      if (phase < 0.25) return amp_mm * (4.0 * phase);
+      if (phase < 0.75) return amp_mm * (2.0 - 4.0 * phase);
+      return amp_mm * (4.0 * phase - 4.0);
+    }
+    return amp_mm * std::sin(2.0 * kPi * freq_hz * t);
+  };
+
+  // Closed-loop substepped servo valve + nonlinear yielding specimen reaction dynamics
+  double x = 0.0;        // actual actuator displacement (mm)
+  double v = 0.0;        // actual actuator velocity (mm/s)
+  double integ = 0.0;
+  double prev_err = 0.0;
+  double prev_cmd_ff = 0.0;
+  double sum_sq_err = 0.0;
+  double max_err = 0.0;
+  double max_actual = 0.0;
+  double max_cmd = 0.0;
+  double peak_force = 0.0;
+  int sat_count = 0;
+
+  double first_cmd_peak_t = -1.0;
+  double first_act_peak_t = -1.0;
+  double prev_cmd_val = -1e18;
+  double prev_act_val = -1e18;
+  bool cmd_rising = true;
+  bool act_rising = true;
+
+  struct SampleRow {
+    double t;
+    double cmd;
+    double act;
+    double force_kn;
+    double err;
+    double valve_pct;
+  };
+  QVector<SampleRow> rows;
+  rows.reserve(n_steps + 1);
+
+  const int substeps = 8;
+  const double h = dt / static_cast<double>(substeps);
+  const double valve_alpha = 1.0 - std::exp(-omega_n * zeta * h);
+
+  for (int i = 0; i <= n_steps; ++i) {
+    const double t = i * dt;
+    const double cmd = command_at(t);
+    const double cmd_vel_ff = (i == 0) ? 0.0 : (cmd - prev_cmd_ff) / dt;
+    prev_cmd_ff = cmd;
+    const double meas = x + next_noise();
+    const double err = cmd - meas;
+    integ = std::clamp(integ + err * dt, -amp_mm * 2.0, amp_mm * 2.0);
+    const double deriv = (i == 0) ? 0.0 : (err - prev_err) / dt;
+    prev_err = err;
+
+    // Velocity command from PID controller + light command velocity feedforward (standard on SINOMACH/MTS rigs)
+    const double u_raw =
+        out.used_kp * err + out.used_ki * integ + out.used_kd * deriv +
+        0.55 * cmd_vel_ff;
+    const double u_sat = std::clamp(u_raw, -vmax, vmax);
+    const bool is_sat = (std::abs(u_raw) > vmax * 0.995);
+    if (is_sat) ++sat_count;
+    const double valve_pct = 100.0 * std::abs(u_sat) / vmax;
+
+    double force_kn = 0.0;
+    for (int s = 0; s < substeps; ++s) {
+      const double abs_x = std::abs(x);
+      if (abs_x <= yield_disp_mm) {
+        force_kn = k_eff * x;
+      } else {
+        const double sign = (x >= 0.0) ? 1.0 : -1.0;
+        force_kn = sign * (k_eff * yield_disp_mm + k_plastic * (abs_x - yield_disp_mm));
+      }
+      const double load_disturb =
+          (force_kn / std::max(10.0, rec.recommended_capacity_kn)) * (0.025 * vmax);
+      const double v_target = std::clamp(u_sat - load_disturb, -vmax, vmax);
+      v += (v_target - v) * valve_alpha;
+      x += v * h;
+    }
+
+    const double true_err = cmd - x;
+    sum_sq_err += true_err * true_err;
+    max_err = std::max(max_err, std::abs(true_err));
+    max_actual = std::max(max_actual, std::abs(x));
+    max_cmd = std::max(max_cmd, std::abs(cmd));
+    peak_force = std::max(peak_force, std::abs(force_kn));
+
+    if (first_cmd_peak_t < 0.0 && i > 2) {
+      if (cmd_rising && cmd < prev_cmd_val && prev_cmd_val > amp_mm * 0.5) {
+        first_cmd_peak_t = (i - 1) * dt;
+      }
+      cmd_rising = (cmd >= prev_cmd_val);
+    }
+    if (first_act_peak_t < 0.0 && i > 2) {
+      if (act_rising && x < prev_act_val && prev_act_val > amp_mm * 0.4) {
+        first_act_peak_t = (i - 1) * dt;
+      }
+      act_rising = (x >= prev_act_val);
+    }
+    prev_cmd_val = cmd;
+    prev_act_val = x;
+
+    rows.append({t, cmd, x, force_kn, true_err, valve_pct});
+  }
+
+  out.rms_tracking_error_mm =
+      std::sqrt(sum_sq_err / static_cast<double>(std::max<qsizetype>(1, rows.size())));
+  out.max_tracking_error_mm = max_err;
+  out.overshoot_pct =
+      max_cmd > 1e-6 ? std::max(0.0, (max_actual - max_cmd) / max_cmd * 100.0)
+                     : 0.0;
+  out.valve_saturation_pct =
+      100.0 * static_cast<double>(sat_count) /
+      static_cast<double>(std::max<qsizetype>(1, rows.size()));
+  out.peak_force_kn = peak_force;
+  if (out.waveform != QLatin1String("ramp") && first_cmd_peak_t >= 0.0 &&
+      first_act_peak_t >= first_cmd_peak_t) {
+    out.phase_lag_deg =
+        std::min(180.0, (first_act_peak_t - first_cmd_peak_t) * freq_hz * 360.0);
+  }
+
+  // Stability classification & actionable controller tuning recommendations
+  if (out.valve_saturation_pct >= 15.0) {
+    out.stability_status = QStringLiteral("saturated");
+    out.recommendations
+        << QString("伺服阀流量饱和占比达 %1%，建议降低目标频率至 ≤ %2 Hz 或升级更大通径伺服阀。")
+               .arg(out.valve_saturation_pct, 0, 'f', 1)
+               .arg(std::max(0.1, freq_hz * 0.6), 0, 'f', 2);
+  } else if (out.overshoot_pct > 15.0) {
+    out.stability_status = QStringLiteral("oscillatory");
+    out.recommendations
+        << QString("超调量 %1% 偏高，存在屈服瞬间失稳风险，建议将 Kp 降至 %2 并启用增益调度。")
+               .arg(out.overshoot_pct, 0, 'f', 1)
+               .arg(out.recommended_kp, 0, 'f', 1);
+  } else if (out.overshoot_pct > 5.0 || out.phase_lag_deg > 12.0) {
+    out.stability_status = QStringLiteral("underdamped");
+    out.recommendations
+        << QString("相位滞后 %1° / 超调 %2%，建议开启速度前馈或调整 PID 至 (%3 / %4 / %5)。")
+               .arg(out.phase_lag_deg, 0, 'f', 1)
+               .arg(out.overshoot_pct, 0, 'f', 1)
+               .arg(out.recommended_kp, 0, 'f', 1)
+               .arg(out.recommended_ki, 0, 'f', 1)
+               .arg(out.recommended_kd, 0, 'f', 3);
+  } else {
+    out.stability_status = QStringLiteral("stable");
+    out.recommendations
+        << QString("闭环跟踪优异：RMS 误差仅 %1 mm，无阀芯饱和，可直接下发中机试验控制器执行。")
+               .arg(out.rms_tracking_error_mm, 0, 'f', 4);
+  }
+
+  // Downsample tracking_curve to <= 120 points for fast JSON/UI rendering
+  const int stride = std::max(1, static_cast<int>(rows.size()) / 120);
+  for (int i = 0; i < rows.size(); i += stride) {
+    const auto& r = rows[i];
+    out.tracking_curve.append(QJsonObject{
+        {"time_s", std::round(r.t * 10000.0) / 10000.0},
+        {"cmd_mm", std::round(r.cmd * 10000.0) / 10000.0},
+        {"actual_mm", std::round(r.act * 10000.0) / 10000.0},
+        {"force_kn", std::round(r.force_kn * 1000.0) / 1000.0},
+        {"error_mm", std::round(r.err * 10000.0) / 10000.0},
+        {"valve_pct", std::round(r.valve_pct * 10.0) / 10.0},
+    });
+  }
+
+  // Export CSV if requested
+  if (!req.output_csv_path.trimmed().isEmpty()) {
+    QDir().mkpath(QFileInfo(req.output_csv_path).absolutePath());
+    QFile f(req.output_csv_path);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+      QTextStream ts(&f);
+      ts << "time_s,cmd_mm,actual_mm,force_kn,error_mm,valve_pct\n";
+      for (const auto& r : rows) {
+        ts << QString::number(r.t, 'f', 5) << ","
+           << QString::number(r.cmd, 'f', 5) << ","
+           << QString::number(r.act, 'f', 5) << ","
+           << QString::number(r.force_kn, 'f', 4) << ","
+           << QString::number(r.err, 'f', 5) << ","
+           << QString::number(r.valve_pct, 'f', 2) << "\n";
+      }
+      out.output_csv_path = req.output_csv_path;
     }
   }
 

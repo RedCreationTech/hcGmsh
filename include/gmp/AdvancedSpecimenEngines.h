@@ -225,6 +225,38 @@ struct TestReportResult {
   QJsonObject to_json() const;
 };
 
+// =============================================================================
+// 7. 端到端数字孪生闭环自动标定（实测 CSV -> 本构反演 -> 前后误差对比 -> 虚拟许用值）
+// =============================================================================
+struct AutoTwinCalibrationRequest {
+  QString experiment_csv_path;
+  QString template_id = QStringLiteral("tensile_dogbone");
+  QString initial_material_id = QStringLiteral("steel_45");
+  QVariantMap geometry;
+  QString hardening_model = QStringLiteral("voce");  // voce | bilinear
+  double cross_section_area_mm2 = 0.0;
+  double gauge_length_mm = 0.0;
+  double yield_cv = 0.04;
+  int monte_carlo_samples = 1500;
+  QString output_dir;  // 导出对标 CSV 与标定材料卡 JSON
+};
+
+struct AutoTwinCalibrationResult {
+  bool ok = false;
+  QString error;
+  double baseline_rmse_mpa = 0.0;
+  double calibrated_rmse_mpa = 0.0;
+  double rmse_reduction_pct = 0.0;
+  double r_squared = 0.0;
+  QString comparison_csv_path;
+  QString calibrated_card_json_path;
+  CalibrationResult calibration;
+  IdentifiabilityResult identifiability;
+  VirtualAllowablesResult allowables;
+  QJsonArray overlay_curve;  // [{strain_pct, exp_stress_mpa, baseline_stress_mpa, calibrated_stress_mpa}]
+  QJsonObject to_json() const;
+};
+
 class AdvancedSpecimenEngines {
  public:
   static IdentifiabilityResult analyze_identifiability(
@@ -247,6 +279,9 @@ class AdvancedSpecimenEngines {
 
   static TestReportResult generate_html_test_report(
       const TestReportRequest& req);
+
+  static AutoTwinCalibrationResult auto_calibrate_digital_twin(
+      const AutoTwinCalibrationRequest& req);
 };
 
 }  // namespace gmp

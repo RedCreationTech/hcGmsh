@@ -311,7 +311,8 @@ QJsonObject McpServer::handle_initialize(const QJsonObject& params) {
 
 QJsonObject McpServer::handle_tools_list() {
   const QStringList template_ids = {"tensile_dogbone", "ct_fracture",
-                                    "senb_bending", "compression_cylinder",
+                                    "senb_bending", "cruciform_biaxial",
+                                    "compression_cylinder",
                                     "mt20_notched_plate", "tmf_high_temp"};
   const QStringList material_ids = {"steel_45",   "steel_q235", "ss304",
                                     "al_6061_t6", "ti6al4v",    "inconel_718"};
@@ -585,11 +586,17 @@ QJsonObject McpServer::handle_tools_list() {
           {"banner", prop_str("同步写入状态栏与操作日志的说明文本")},
           {"show_results_plot", prop_bool("是否打开/关闭内嵌结果曲线与指标摘要面板")},
           {"csv_path", prop_str("加载到结果曲线面板的 CSV 文件路径（默认当前会话最新 CSV）")},
-          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis"})},
+          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis", "servo_tracking", "exp_overlay", "allowables_hist"})},
           {"curve_title", prop_str("结果摘要面板标题")},
           {"curve_note", prop_str("结果工程结论说明")},
           {"frame_stiffness_kn_per_mm", prop_num("柔度对比模式机架刚度 (kN/mm)，默认 220")},
           {"kpis", prop_arr("自定义关键指标卡片数组 [{label, value, accent}]")},
+          {"tracking_curve", prop_arr("伺服跟踪曲线数据 [{time_s, cmd_mm, actual_mm}]")},
+          {"overlay_curve", prop_arr("实测对标曲线数据 [{strain_pct, exp_stress_mpa, calibrated_stress_mpa}]")},
+          {"histogram", prop_arr("虚拟许用值直方图分箱 [{bin_low_kn, bin_high_kn, count}]")},
+          {"a_basis", prop_num("A-Basis 99%/95% 阈值参考线")},
+          {"b_basis", prop_num("B-Basis 90%/95% 阈值参考线")},
+          {"show_actions", prop_bool("是否在面板底部显示实测对标与报告导出快捷按钮")},
           {"plot_tab", prop_str("结果工作窗标签页", {"results", "plot", "table"})},
           {"docked", prop_bool("结果工作窗是否停靠在主窗口右侧，默认 true")},
       }));
@@ -617,7 +624,7 @@ QJsonObject McpServer::handle_tools_list() {
       "run_specimen_doe_sweep",
       "参数化虚拟试验矩阵（DOE）与网格收敛性扫描：对选定参数（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient）自动批量执行秒级解析扫描或本地 MOOSE 实算，输出敏感度梯度、安全包络与网格收敛误差。",
       {
-          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "cruciform_biaxial", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
           {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
           {"dim", prop_int("几何维度：2 或 3，默认 2")},
           {"sweep_param", prop_str("扫描参数名（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient / machine_capacity_kn）")},
@@ -643,7 +650,7 @@ QJsonObject McpServer::handle_tools_list() {
       "recommend_testing_machine",
       "中机试验（SINOMACH）试验机主机与传感器智能选型：结合试样模板、材料、载荷/行程、动态疲劳频率与高温炉需求，基于 JJG 139 / ISO 7500-1 黄金量程带自动推荐最优中机试验机型（DNS/SDS/RDL/WAW 系列）、夹具、引伸计/DIC 方案，并预测无引伸计横梁柔度误差。",
       {
-          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "cruciform_biaxial", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
           {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
           {"dim", prop_int("几何维度：2 或 3")},
           {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},
@@ -657,7 +664,7 @@ QJsonObject McpServer::handle_tools_list() {
       "生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 / MT2.0 的标准试验规程包：包含中机试验室 SOP 作业指导书 (.md)、防撞机安全限位与联锁参数 (.json) 及可直接导入控制器的作动器目标波形表 (_actuator_waveform.csv)。",
       {
           {"case_name", prop_str("算例名称")},
-          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "cruciform_biaxial", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
           {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
           {"dim", prop_int("几何维度：2 或 3")},
           {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},
@@ -669,6 +676,41 @@ QJsonObject McpServer::handle_tools_list() {
           {"geometry", prop_obj("可选几何尺寸覆写 (m)")},
           {"output_dir", prop_str("规程包输出目录（可选，默认写入工作区）")},
       }));
+  tools.append(make_tool_def(
+      "simulate_servo_pid_tracking",
+      "电液伺服 / 电子万能试验机 PID 闭环跟踪与作动器饱和仿真：耦合中机试验机架刚度、试样非线性屈服刚度突变与伺服阀动态带宽，评估目标波形跟踪 RMS 误差、超调量、相位滞后与伺服阀流量饱和占比，并自动给出推荐 PID 整定参数（Live 模式下可直接推送至右侧曲线面板）。",
+      {
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "cruciform_biaxial", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"target_displacement_mm", prop_num("目标位移幅值 (mm)")},
+          {"waveform", prop_str("控制波形", {"ramp", "sine_lcf", "triangle_lcf"})},
+          {"frequency_hz", prop_num("循环频率 (Hz)，默认 1.0")},
+          {"duration_s", prop_num("仿真时长 (s)，默认 3.0")},
+          {"kp", prop_num("自定义比例增益 Kp（<=0 自动整定）")},
+          {"ki", prop_num("自定义积分增益 Ki")},
+          {"kd", prop_num("自定义微分增益 Kd")},
+          {"valve_bandwidth_hz", prop_num("伺服阀闭环带宽 (Hz)，默认 35")},
+          {"max_velocity_mm_s", prop_num("作动器最大速率上限 (mm/s)，默认 40")},
+          {"frame_stiffness_kn_per_mm", prop_num("试验机机架刚度 (kN/mm，<=0 自动按推荐中机机型)")},
+          {"output_csv_path", prop_str("可选：导出伺服跟踪曲线 CSV 路径")},
+          {"sync_gui", prop_bool("Live 模式下是否同步在桌面端展示伺服跟踪曲线，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "auto_calibrate_digital_twin",
+      "端到端数字孪生实测自动标定闭环：一键基于物理试验机实测 CSV 执行 Voce/双线性弹塑性本构反演、量化标定前后误差降幅 (RMSE / R^2)、计算参数可辨识度与贝叶斯 A/B-Basis 虚拟许用值，导出标定材料卡 JSON 与对标 CSV（Live 模式下自动展示虚实叠图曲线）。",
+      {
+          {"experiment_csv_path", prop_str("物理试验机实测应力-应变或载荷-位移 CSV 路径")},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "cruciform_biaxial", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"initial_material_id", prop_str("初始名义材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"hardening_model", prop_str("硬化本构模型", {"voce", "bilinear"})},
+          {"cross_section_area_mm2", prop_num("试样截面积 (mm^2，CSV 仅含载荷时必填)")},
+          {"gauge_length_mm", prop_num("引伸计标距 (mm，CSV 仅含位移时必填)")},
+          {"yield_cv", prop_num("批次屈服离散系数 CV，默认 0.04")},
+          {"monte_carlo_samples", prop_int("虚拟许用值蒙特卡洛样本数，默认 1500")},
+          {"output_dir", prop_str("标定结果与材料卡输出目录（可选）")},
+          {"sync_gui", prop_bool("Live 模式下是否同步在桌面端展示虚实叠图曲线，默认 true")},
+      },
+      {"experiment_csv_path"}));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -713,7 +755,7 @@ QJsonObject McpServer::handle_resources_list() {
   resources.append(QJsonObject{
       {"uri", "hcgmsh://catalog/specimens"},
       {"name", "Standard Specimen Templates Catalog"},
-      {"description", "全部 5 类国标/ASTM/MT2.0 参数化标准试样模板定义"},
+      {"description", "全部 7 类国标/ASTM/ISO/MT2.0 参数化标准试样模板定义"},
       {"mimeType", "application/json"},
   });
   resources.append(QJsonObject{
@@ -928,6 +970,12 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("generate_test_procedure")) {
     return tool_generate_test_procedure(args, is_error);
+  }
+  if (name == QLatin1String("simulate_servo_pid_tracking")) {
+    return tool_simulate_servo_pid_tracking(args, is_error);
+  }
+  if (name == QLatin1String("auto_calibrate_digital_twin")) {
+    return tool_auto_calibrate_digital_twin(args, is_error);
   }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
@@ -1926,7 +1974,9 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
     const QString csv = args.value("csv_path").toString(latest_result_csv_).trimmed();
     if (!csv.isEmpty()) plot_params.insert("csv_path", csv);
     for (const char* k : {"curve_mode", "curve_title", "curve_note",
-                          "frame_stiffness_kn_per_mm", "kpis", "banner"}) {
+                          "frame_stiffness_kn_per_mm", "kpis", "banner",
+                          "tracking_curve", "overlay_curve", "histogram",
+                          "a_basis", "b_basis", "x_label", "show_actions"}) {
       if (args.contains(QLatin1String(k))) {
         plot_params.insert(QLatin1String(k), args.value(QLatin1String(k)));
       }
@@ -2247,6 +2297,115 @@ QJsonObject McpServer::tool_generate_test_procedure(const QJsonObject& args,
       VirtualSpecimenService::generate_test_procedure(cfg, out_dir, freq_hz);
   if (!res.ok && is_error) *is_error = true;
   return res.to_json();
+}
+
+QJsonObject McpServer::tool_simulate_servo_pid_tracking(
+    const QJsonObject& args, bool* is_error) {
+  ServoPidSimulationRequest req;
+  req.specimen_config = parse_test_config(args, config_.default_workspace);
+  req.waveform = args.value("waveform").toString(QStringLiteral("sine_lcf"));
+  req.frequency_hz = args.value("frequency_hz").toDouble(1.0);
+  req.duration_s = args.value("duration_s").toDouble(3.0);
+  req.kp = args.value("kp").toDouble(0.0);
+  req.ki = args.value("ki").toDouble(0.0);
+  req.kd = args.value("kd").toDouble(0.0);
+  req.valve_bandwidth_hz = args.value("valve_bandwidth_hz").toDouble(35.0);
+  req.max_velocity_mm_s = args.value("max_velocity_mm_s").toDouble(40.0);
+  req.frame_stiffness_kn_per_mm =
+      args.value("frame_stiffness_kn_per_mm").toDouble(0.0);
+  req.output_csv_path = args.value("output_csv_path").toString().trimmed();
+  if (req.output_csv_path.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_csv_path = QDir(config_.default_workspace)
+                              .filePath(QStringLiteral("servo_pid_tracking.csv"));
+  }
+
+  const auto res = VirtualSpecimenService::simulate_servo_pid_tracking(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  QJsonObject out = res.to_json();
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "servo_tracking"},
+            {"curve_title", QString("中机 %1 电液伺服 PID 闭环跟踪分析").arg(res.machine_model_id)},
+            {"tracking_curve", res.tracking_curve},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "RMS 跟踪误差"}, {"value", QString("%1 mm").arg(res.rms_tracking_error_mm, 0, 'f', 4)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "超调 / 相位滞后"}, {"value", QString("%1% / %2°").arg(res.overshoot_pct, 0, 'f', 1).arg(res.phase_lag_deg, 0, 'f', 1)}, {"accent", "#f59e0b"}},
+                 QJsonObject{{"label", "伺服阀饱和占比"}, {"value", QString("%1%").arg(res.valve_saturation_pct, 0, 'f', 1)}, {"accent", "#10b981"}},
+                 QJsonObject{{"label", "推荐 PID (Kp/Ki)"}, {"value", QString("%1 / %2").arg(res.recommended_kp, 0, 'f', 0).arg(res.recommended_ki, 0, 'f', 0)}, {"accent", "#a78bfa"}},
+             }},
+            {"curve_note", res.recommendations.isEmpty() ? QStringLiteral("伺服闭环稳定") : res.recommendations.first()},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_auto_calibrate_digital_twin(
+    const QJsonObject& args, bool* is_error) {
+  AutoTwinCalibrationRequest req;
+  req.experiment_csv_path = args.value("experiment_csv_path").toString().trimmed();
+  req.template_id =
+      args.value("template_id").toString(QStringLiteral("tensile_dogbone")).trimmed();
+  req.initial_material_id =
+      args.value("initial_material_id").toString(QStringLiteral("steel_45")).trimmed();
+  req.hardening_model =
+      args.value("hardening_model").toString(QStringLiteral("voce")).trimmed();
+  req.cross_section_area_mm2 = args.value("cross_section_area_mm2").toDouble(0.0);
+  req.gauge_length_mm = args.value("gauge_length_mm").toDouble(0.0);
+  req.yield_cv = args.value("yield_cv").toDouble(0.04);
+  req.monte_carlo_samples = args.value("monte_carlo_samples").toInt(1500);
+  req.output_dir = args.value("output_dir").toString().trimmed();
+  if (req.output_dir.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_dir = QDir(config_.default_workspace)
+                         .filePath(QStringLiteral("calibrated_twin"));
+  }
+
+  const auto res = AdvancedSpecimenEngines::auto_calibrate_digital_twin(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  latest_calibration_json_ = res.calibration.to_json();
+  latest_allowables_json_ = res.allowables.to_json();
+
+  QJsonObject out = res.to_json();
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "exp_overlay"},
+            {"curve_title", "数字孪生实测自动反演与虚实对标闭环"},
+            {"overlay_curve", res.overlay_curve},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "标定前 RMSE"}, {"value", QString("%1 MPa").arg(res.baseline_rmse_mpa, 0, 'f', 1)}, {"accent", "#f59e0b"}},
+                 QJsonObject{{"label", "标定后 RMSE"}, {"value", QString("%1 MPa").arg(res.calibrated_rmse_mpa, 0, 'f', 2)}, {"accent", "#10b981"}},
+                 QJsonObject{{"label", "误差降幅 / R²"}, {"value", QString("-%1% / %2").arg(res.rmse_reduction_pct, 0, 'f', 1).arg(res.r_squared, 0, 'f', 4)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "A-Basis 屈服许用"}, {"value", QString("%1 MPa").arg(res.allowables.yield_a_basis_mpa, 0, 'f', 1)}, {"accent", "#a78bfa"}},
+             }},
+            {"curve_note",
+             QString("自动反演完成：E=%1 GPa, Rp0.2=%2 MPa；虚实偏差下降 %3%，并输出批次 A/B-Basis 许用值包络。")
+                 .arg(res.calibration.youngs_modulus_gpa, 0, 'f', 1)
+                 .arg(res.calibration.yield_strength_mpa, 0, 'f', 1)
+                 .arg(res.rmse_reduction_pct, 0, 'f', 1)},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {

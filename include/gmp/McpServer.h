@@ -102,6 +102,11 @@ class McpServer : public QObject {
                                              bool* is_error);
   QJsonObject tool_generate_test_procedure(const QJsonObject& args,
                                            bool* is_error);
+  // Phase 11 伺服 PID 闭环跟踪仿真与数字孪生实测自动标定闭环
+  QJsonObject tool_simulate_servo_pid_tracking(const QJsonObject& args,
+                                               bool* is_error);
+  QJsonObject tool_auto_calibrate_digital_twin(const QJsonObject& args,
+                                               bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,

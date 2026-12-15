@@ -248,6 +248,50 @@ struct TestProcedureResult {
   QJsonObject to_json() const;
 };
 
+// 电液伺服 / 电子万能试验机 PID 闭环与作动器饱和仿真请求与结果。
+struct ServoPidSimulationRequest {
+  VirtualTestConfig specimen_config;
+  QString waveform = QStringLiteral("sine_lcf");  // ramp | sine_lcf | triangle_lcf
+  double frequency_hz = 1.0;          // 循环波形频率 (Hz)
+  double duration_s = 3.0;            // 总仿真时长 (s)
+  double sample_rate_hz = 200.0;      // 控制器离散采样率 (Hz)
+  double kp = 0.0;                    // <= 0 时按试样+机架耦合刚度自动整定
+  double ki = 0.0;
+  double kd = 0.0;
+  double valve_bandwidth_hz = 35.0;   // 伺服阀/驱动器闭环带宽 (Hz)
+  double damping_ratio = 0.72;        // 作动器等效阻尼比
+  double max_velocity_mm_s = 40.0;    // 作动器最大速率 / 伺服阀流量饱和上限
+  double frame_stiffness_kn_per_mm = 0.0;  // <= 0 时自动取推荐中机试验机型刚度
+  double sensor_noise_mm = 0.002;     // 位移传感器白噪声幅值 (mm)
+  QString output_csv_path;            // 可选：导出闭环跟踪 CSV
+};
+
+struct ServoPidSimulationResult {
+  bool ok = false;
+  QString error;
+  QString waveform;
+  QString machine_model_id;
+  double frame_stiffness_kn_per_mm = 220.0;
+  double specimen_stiffness_kn_per_mm = 0.0;
+  double used_kp = 0.0;
+  double used_ki = 0.0;
+  double used_kd = 0.0;
+  double recommended_kp = 0.0;
+  double recommended_ki = 0.0;
+  double recommended_kd = 0.0;
+  double rms_tracking_error_mm = 0.0;
+  double max_tracking_error_mm = 0.0;
+  double overshoot_pct = 0.0;
+  double phase_lag_deg = 0.0;
+  double valve_saturation_pct = 0.0;
+  double peak_force_kn = 0.0;
+  QString stability_status = QStringLiteral("stable");  // stable | underdamped | saturated | oscillatory
+  QStringList recommendations;
+  QString output_csv_path;
+  QJsonArray tracking_curve;  // [{time_s, cmd_mm, actual_mm, force_kn, error_mm, valve_pct}]
+  QJsonObject to_json() const;
+};
+
 class VirtualSpecimenService {
  public:
   static QList<SpecimenMaterialPreset> material_presets();
@@ -267,7 +311,7 @@ class VirtualSpecimenService {
   static VirtualSpecimenBuildOutcome create_simulation(
       const VirtualTestConfig& config);
 
-  // 从 MOOSE 虚拟试验 CSV 输出中自动提取国标/ASTM 力学指标。
+  // 从虚拟试验 CSV 输出中自动提取国标/ASTM 力学指标。
   static MechanicalMetricsResult extract_metrics_from_csv(
       const QString& csv_path, double cross_section_area_m2 = 0.0,
       double gauge_length_m = 0.0);
@@ -297,10 +341,14 @@ class VirtualSpecimenService {
   static MachineRecommendationResult recommend_testing_machine(
       const VirtualTestConfig& config, double target_frequency_hz = 0.0);
 
-  // 生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 的标准试验规程（SOP + 控制波形 CSV）。
+  // 生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 / ISO 16842 的标准试验规程（SOP + 控制波形 CSV）。
   static TestProcedureResult generate_test_procedure(
       const VirtualTestConfig& config, const QString& output_dir,
       double target_frequency_hz = 0.0);
+
+  // 电液伺服 / 电子万能试验机 PID 闭环跟踪、作动器速率饱和与自动整定仿真。
+  static ServoPidSimulationResult simulate_servo_pid_tracking(
+      const ServoPidSimulationRequest& req);
 };
 
 }  // namespace gmp

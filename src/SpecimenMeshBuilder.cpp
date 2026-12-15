@@ -1032,6 +1032,157 @@ QString generate_senb_bending_geo(const QVariantMap& geom, int dim,
   return geo;
 }
 
+QString generate_cruciform_biaxial_geo(const QVariantMap& geom, int dim,
+                                       double mesh_size, double refined_size,
+                                       SpecimenMeshOutcome* meta,
+                                       QString* error) {
+  const double W = param_double(geom, "arm_width", 0.030);
+  const double L = param_double(geom, "total_span", 0.140);
+  const double T = param_double(geom, "thickness", 0.003);
+  const double R_req = param_double(geom, "fillet_radius", 0.012);
+  const double beta = param_double(geom, "biaxial_ratio", 1.0);
+
+  const double a = 0.5 * W;
+  const double c = 0.5 * L;
+  if (W <= 0.0 || L <= 2.2 * W || T <= 0.0 || R_req <= 0.0) {
+    if (error) {
+      *error = QStringLiteral(
+          "Invalid cruciform biaxial geometry: require total_span > 2.2*arm_width, thickness>0, fillet_radius>0.");
+    }
+    return QString();
+  }
+  const double R = std::min(R_req, std::max(0.002, c - a - 0.010));
+  const double b = a + R;
+
+  const double lc =
+      mesh_size > 0.0 ? mesh_size : (dim == 3 ? std::max(W * 0.34, 0.009) : std::max(W * 0.22, 0.004));
+  const double lc_center =
+      refined_size > 0.0 ? refined_size : (dim == 3 ? std::max(lc * 0.48, 0.0042) : std::max(lc * 0.45, 0.0018));
+  const double eps = std::min(1e-4, lc_center * 0.15);
+  const double gauge_len = 0.8 * W;
+
+  if (meta) {
+    meta->mesh_dim = dim;
+    meta->loading_axis = QStringLiteral("x");
+    meta->specimen_width = W;
+    meta->specimen_thickness = T;
+    meta->gauge_length = gauge_len;
+    meta->total_length = L;
+    meta->cross_section_area = W * T;
+    const double z_mid = (dim == 3) ? (0.5 * T) : 0.0;
+    meta->ext_point_bottom = {-0.5 * gauge_len, 0.0, z_mid};
+    meta->ext_point_top = {0.5 * gauge_len, 0.0, z_mid};
+    meta->dic_line_start = {-0.85 * b, 0.0, z_mid};
+    meta->dic_line_end = {0.85 * b, 0.0, z_mid};
+    meta->resolved_geometry = {
+        {"arm_width", W},
+        {"total_span", L},
+        {"thickness", T},
+        {"fillet_radius", R},
+        {"biaxial_ratio", beta},
+        {"center_gauge_size", gauge_len},
+        {"mesh_size", lc},
+        {"refined_mesh_size", lc_center},
+    };
+  }
+
+  QString geo;
+  QTextStream out(&geo);
+  out << "SetFactory(\"OpenCASCADE\");\n";
+  out << "General.Terminal = 1;\n";
+  out << "Mesh.MshFileVersion = 2.2;\n";
+  out << "lc = " << num(lc) << ";\n";
+  out << "lc_c = " << num(lc_center) << ";\n";
+
+  // 16 outer boundary points + 4 fillet circle centers (CCW, 4-fold symmetric)
+  out << "Point(1)  = {" << num(c) << ", " << num(-a) << ", 0, lc};\n";
+  out << "Point(2)  = {" << num(c) << ", " << num(a) << ", 0, lc};\n";
+  out << "Point(3)  = {" << num(b) << ", " << num(a) << ", 0, lc_c};\n";
+  out << "Point(4)  = {" << num(a) << ", " << num(b) << ", 0, lc_c};\n";
+  out << "Point(5)  = {" << num(a) << ", " << num(c) << ", 0, lc};\n";
+  out << "Point(6)  = {" << num(-a) << ", " << num(c) << ", 0, lc};\n";
+  out << "Point(7)  = {" << num(-a) << ", " << num(b) << ", 0, lc_c};\n";
+  out << "Point(8)  = {" << num(-b) << ", " << num(a) << ", 0, lc_c};\n";
+  out << "Point(9)  = {" << num(-c) << ", " << num(a) << ", 0, lc};\n";
+  out << "Point(10) = {" << num(-c) << ", " << num(-a) << ", 0, lc};\n";
+  out << "Point(11) = {" << num(-b) << ", " << num(-a) << ", 0, lc_c};\n";
+  out << "Point(12) = {" << num(-a) << ", " << num(-b) << ", 0, lc_c};\n";
+  out << "Point(13) = {" << num(-a) << ", " << num(-c) << ", 0, lc};\n";
+  out << "Point(14) = {" << num(a) << ", " << num(-c) << ", 0, lc};\n";
+  out << "Point(15) = {" << num(a) << ", " << num(-b) << ", 0, lc_c};\n";
+  out << "Point(16) = {" << num(b) << ", " << num(-a) << ", 0, lc_c};\n";
+
+  out << "Point(17) = {" << num(b) << ", " << num(b) << ", 0, lc};\n";
+  out << "Point(18) = {" << num(-b) << ", " << num(b) << ", 0, lc};\n";
+  out << "Point(19) = {" << num(-b) << ", " << num(-b) << ", 0, lc};\n";
+  out << "Point(20) = {" << num(b) << ", " << num(-b) << ", 0, lc};\n";
+
+  out << "Line(1) = {1, 2};\n";
+  out << "Line(2) = {2, 3};\n";
+  out << "Circle(3) = {3, 17, 4};\n";
+  out << "Line(4) = {4, 5};\n";
+  out << "Line(5) = {5, 6};\n";
+  out << "Line(6) = {6, 7};\n";
+  out << "Circle(7) = {7, 18, 8};\n";
+  out << "Line(8) = {8, 9};\n";
+  out << "Line(9) = {9, 10};\n";
+  out << "Line(10) = {10, 11};\n";
+  out << "Circle(11) = {11, 19, 12};\n";
+  out << "Line(12) = {12, 13};\n";
+  out << "Line(13) = {13, 14};\n";
+  out << "Line(14) = {14, 15};\n";
+  out << "Circle(15) = {15, 20, 16};\n";
+  out << "Line(16) = {16, 1};\n";
+
+  out << "Curve Loop(1) = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};\n";
+  out << "Plane Surface(1) = {1};\n";
+
+  // Central biaxial gauge + corner fillet refinement box
+  out << "Field[1] = Box;\n";
+  out << "Field[1].VIn = lc_c;\n";
+  out << "Field[1].VOut = lc;\n";
+  out << "Field[1].XMin = " << num(-b - 0.1 * R) << ";\n";
+  out << "Field[1].XMax = " << num(b + 0.1 * R) << ";\n";
+  out << "Field[1].YMin = " << num(-b - 0.1 * R) << ";\n";
+  out << "Field[1].YMax = " << num(b + 0.1 * R) << ";\n";
+  out << "Field[1].ZMin = " << num(-eps) << ";\n";
+  out << "Field[1].ZMax = " << num(T + eps) << ";\n";
+  out << "Field[1].Thickness = " << num(R) << ";\n";
+  out << "Background Field = 1;\n";
+
+  if (dim == 3) {
+    out << "ext[] = Extrude {0, 0, " << num(T) << "} { Surface{1}; };\n";
+    out << "Physical Volume(\"specimen\") = {ext[1]};\n";
+    out << "s_xp[] = Surface In BoundingBox {" << num(c - eps) << ", "
+        << num(-a - eps) << ", " << num(-eps) << ", " << num(c + eps) << ", "
+        << num(a + eps) << ", " << num(T + eps) << "};\n";
+    out << "s_xn[] = Surface In BoundingBox {" << num(-c - eps) << ", "
+        << num(-a - eps) << ", " << num(-eps) << ", " << num(-c + eps) << ", "
+        << num(a + eps) << ", " << num(T + eps) << "};\n";
+    out << "s_yp[] = Surface In BoundingBox {" << num(-a - eps) << ", "
+        << num(c - eps) << ", " << num(-eps) << ", " << num(a + eps) << ", "
+        << num(c + eps) << ", " << num(T + eps) << "};\n";
+    out << "s_yn[] = Surface In BoundingBox {" << num(-a - eps) << ", "
+        << num(-c - eps) << ", " << num(-eps) << ", " << num(a + eps) << ", "
+        << num(-c + eps) << ", " << num(T + eps) << "};\n";
+    out << "s_dic[] = Surface In BoundingBox {" << num(-c - eps) << ", "
+        << num(-c - eps) << ", " << num(T - eps) << ", " << num(c + eps) << ", "
+        << num(c + eps) << ", " << num(T + eps) << "};\n";
+    out << "Physical Surface(\"grip_x_pos\") = {s_xp[]};\n";
+    out << "Physical Surface(\"grip_x_neg\") = {s_xn[]};\n";
+    out << "Physical Surface(\"grip_y_pos\") = {s_yp[]};\n";
+    out << "Physical Surface(\"grip_y_neg\") = {s_yn[]};\n";
+    out << "Physical Surface(\"dic_roi_surface\") = {s_dic[]};\n";
+  } else {
+    out << "Physical Surface(\"specimen\") = {1};\n";
+    out << "Physical Curve(\"grip_x_pos\") = {1};\n";
+    out << "Physical Curve(\"grip_y_pos\") = {5};\n";
+    out << "Physical Curve(\"grip_x_neg\") = {9};\n";
+    out << "Physical Curve(\"grip_y_neg\") = {13};\n";
+  }
+  return geo;
+}
+
 }  // namespace
 
 QList<SpecimenTemplateInfo> SpecimenMeshBuilder::templates() {
@@ -1174,6 +1325,28 @@ QList<SpecimenTemplateInfo> SpecimenMeshBuilder::templates() {
           {QString::fromUtf8("热-结构耦合"), QString::fromUtf8("高温炉温度梯度"),
            QString::fromUtf8("TMF 同相/反相循环")},
       },
+      {
+          QStringLiteral("cruciform_biaxial"),
+          QString::fromUtf8("ISO 16842 十字双轴拉伸试样"),
+          QStringLiteral("ISO 16842 / 平面双轴多轴标准"),
+          QString::fromUtf8(
+              "面向平面双轴电液伺服试验机的正交四臂十字形试样，支持任意双轴加载比例 β=Fy/Fx"
+              "（等双轴 1:1、平面应变 1:0.5、拉剪耦合），内置双轴载荷传感器与中心屈服轨迹分析。"),
+          2,
+          {2, 3},
+          {QStringLiteral("specimen"), QStringLiteral("grip_x_neg"),
+           QStringLiteral("grip_x_pos"), QStringLiteral("grip_y_neg"),
+           QStringLiteral("grip_y_pos")},
+          {
+              {"arm_width", 0.030},
+              {"total_span", 0.140},
+              {"thickness", 0.003},
+              {"fillet_radius", 0.012},
+              {"biaxial_ratio", 1.0},
+          },
+          {QString::fromUtf8("四作动器同步双轴"), QString::fromUtf8("可调加载比 β"),
+           QString::fromUtf8("双轴屈服面"), QString::fromUtf8("虚拟 DIC 全场")},
+      },
   };
 }
 
@@ -1282,6 +1455,11 @@ QString SpecimenMeshBuilder::generate_geo_script(const SpecimenMeshSpec& spec,
   if (info.id == QStringLiteral("mt20_notched_plate")) {
     return generate_mt20_notched_geo(merged, dim, spec.mesh_size,
                                      spec.refined_mesh_size, metadata, error);
+  }
+  if (info.id == QStringLiteral("cruciform_biaxial")) {
+    return generate_cruciform_biaxial_geo(merged, dim, spec.mesh_size,
+                                          spec.refined_mesh_size, metadata,
+                                          error);
   }
   if (error) {
     *error = QStringLiteral("Unhandled specimen template: %1").arg(info.id);
