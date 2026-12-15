@@ -467,6 +467,8 @@ class MainWindow : public QMainWindow {
   McpBridgeServer* mcp_bridge_ = nullptr;
   QAction* action_mcp_bridge_ = nullptr;
   QLabel* mcp_hud_label_ = nullptr;
+  QLabel* mcp_subtitle_label_ = nullptr;
+  QWidget* mcp_curve_panel_ = nullptr;
   QProcess* mcp_rec_proc_ = nullptr;
   QTimer* mcp_rec_timer_ = nullptr;
   QString mcp_rec_path_;
@@ -475,6 +477,7 @@ class MainWindow : public QMainWindow {
   int mcp_rec_fps_ = 15;
   int mcp_rec_frames_ = 0;
   void update_mcp_hud(const QString& text);
+  void update_mcp_subtitle(const QString& text);
   void capture_recording_frame();
   void open_virtual_specimen_studio();
 };

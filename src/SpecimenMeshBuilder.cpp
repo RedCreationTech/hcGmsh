@@ -1065,7 +1065,7 @@ QList<SpecimenTemplateInfo> SpecimenMeshBuilder::templates() {
           QStringLiteral("GB/T 4161 / ASTM E399 / E1820"),
           QString::fromUtf8(
               "标准紧凑拉伸（Compact Tension）断裂韧性试样，内置裂尖局部网格加密、"
-              "销孔加载与 MOOSE DomainIntegral（J 积分 / K_I / K_II）断裂参量提取。"),
+              "销孔加载与内置 DomainIntegral（J 积分 / K_I / K_II）断裂参量提取。"),
           2,
           {2, 3},
           {QStringLiteral("specimen"), QStringLiteral("pin_top"),
@@ -1157,7 +1157,7 @@ QList<SpecimenTemplateInfo> SpecimenMeshBuilder::templates() {
           QStringLiteral("GB/T 2039 / ASTM E2368"),
           QString::fromUtf8(
               "耦合传热与有限变形热-弹塑性力学的炉内高温试样，标距段施加高温炉温或热循环边界、"
-              "夹持端水冷控温，复用 hc_moose-opt 原生热-结构耦合能力。"),
+              "夹持端水冷控温，内置全耦合热-结构有限元求解能力。"),
           3,
           {2, 3},
           {QStringLiteral("specimen"), QStringLiteral("grip_bottom"),

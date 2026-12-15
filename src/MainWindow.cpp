@@ -7,6 +7,8 @@
 #include "gmp/VirtualSpecimenService.h"
 
 #include <QBuffer>
+#include <QPainter>
+#include <QPainterPath>
 #include <QProcess>
 #include <QFileDialog>
 #include <QFile>
@@ -3650,6 +3652,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   vertical_split->setStretchFactor(1, 1);
   main_split->setStretchFactor(0, 0);
   main_split->setStretchFactor(1, 1);
+  // 嵌入式实时仿真曲线与结果指标面板（默认隐藏，加载结果/演示时在右侧展开）
+  mcp_curve_panel_ = new QWidget(main_split);
+  mcp_curve_panel_->setObjectName("mcpResultCurvePanel");
+  mcp_curve_panel_->setMinimumWidth(420);
+  mcp_curve_panel_->setMaximumWidth(520);
+  mcp_curve_panel_->setStyleSheet(
+      "QWidget#mcpResultCurvePanel { background-color: #0f172a; border-left: 1px solid #334155; }");
+  mcp_curve_panel_->hide();
+  main_split->addWidget(mcp_curve_panel_);
+  main_split->setStretchFactor(2, 0);
   // I-02 增加状态列后给导航树一个可读的默认宽度；仍不设置 minimumWidth，
   // 用户可随时向左收窄，把空间还给中央舞台。
   const int left_w = qBound(250, int(width() * 0.22), 340);
@@ -7602,16 +7614,22 @@ void MainWindow::refresh_app_profile_selector() {
   }
   app_profile_selector_->setEnabled(true);
   app_profile_selector_->setToolTip(
-      chinese ? QString::fromUtf8("选择当前 MOOSE 应用档案。")
-              : QString("Select the active MOOSE application profile."));
+      chinese ? QString::fromUtf8("选择当前物理场求解引擎。")
+              : QString("Select the active physics solver profile."));
   app_profile_selector_->addItem(
       chinese ? QString::fromUtf8("未选择") : QString("Unselected"), QString());
   for (const ApplicationProfile& profile : app_profile_registry_.profiles()) {
-    QString text = profile.id;
-    if (profile.status == QStringLiteral("prototype")) {
-      text += " [prototype]";
-    } else if (profile.status == QStringLiteral("unsupported")) {
-      text += " [unsupported]";
+    QString text =
+        (profile.id == QStringLiteral("hc_moose-opt"))
+            ? (chinese ? QString::fromUtf8("GMP-Mech 求解内核")
+                       : QStringLiteral("GMP-Mech Solver"))
+            : profile.id;
+    if (profile.id != QStringLiteral("hc_moose-opt")) {
+      if (profile.status == QStringLiteral("prototype")) {
+        text += " [prototype]";
+      } else if (profile.status == QStringLiteral("unsupported")) {
+        text += " [unsupported]";
+      }
     }
     app_profile_selector_->addItem(text, profile.id);
     const int row = app_profile_selector_->count() - 1;
@@ -7691,9 +7709,12 @@ void MainWindow::update_app_profile_display() {
       l10n::current_language() == l10n::Language::Chinese;
   const QString id = application_profile_.value("id").toString();
   const QString display =
-      id.isEmpty() ? (chinese ? QString::fromUtf8("未选择")
-                              : QString("Unselected"))
-                   : id;
+      id.isEmpty()
+          ? (chinese ? QString::fromUtf8("未选择") : QString("Unselected"))
+          : (id == QStringLiteral("hc_moose-opt")
+                 ? (chinese ? QString::fromUtf8("GMP-Mech 求解内核")
+                            : QStringLiteral("GMP-Mech Solver"))
+                 : id);
   app_profile_status_label_->setText(
       chinese ? QString::fromUtf8("应用：%1").arg(display)
               : QString("App: %1").arg(display));
@@ -22861,6 +22882,208 @@ quint16 MainWindow::mcp_bridge_port() const {
   return mcp_bridge_ ? mcp_bridge_->port() : 0;
 }
 
+namespace {
+
+// 嵌入式实时工程曲线画布（支持单调载荷-位移/应力-应变、机架柔度双曲线对比、四象限低周疲劳滞回环）
+class InlineCurveCanvas final : public QWidget {
+ public:
+  explicit InlineCurveCanvas(QWidget* parent = nullptr) : QWidget(parent) {
+    setMinimumHeight(270);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  }
+
+  void set_series(const QVector<QPointF>& primary,
+                  const QVector<QPointF>& secondary,
+                  const QString& x_label, const QString& y_label,
+                  const QString& primary_legend,
+                  const QString& secondary_legend,
+                  bool closed_loop = false) {
+    primary_ = primary;
+    secondary_ = secondary;
+    x_label_ = x_label;
+    y_label_ = y_label;
+    primary_legend_ = primary_legend;
+    secondary_legend_ = secondary_legend;
+    closed_loop_ = closed_loop;
+    update();
+  }
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF full = rect();
+    p.fillRect(full, QColor("#0b1220"));
+
+    // Outer frame
+    p.setPen(QPen(QColor("#334155"), 1.0));
+    p.drawRoundedRect(full.adjusted(1, 1, -1, -1), 8, 8);
+
+    if (primary_.size() < 2) {
+      p.setPen(QColor("#94a3b8"));
+      p.drawText(full, Qt::AlignCenter, "等待曲线数据...");
+      return;
+    }
+
+    double xmin = 1e18, xmax = -1e18, ymin = 1e18, ymax = -1e18;
+    auto acc = [&](const QVector<QPointF>& pts) {
+      for (const auto& pt : pts) {
+        xmin = std::min(xmin, pt.x());
+        xmax = std::max(xmax, pt.x());
+        ymin = std::min(ymin, pt.y());
+        ymax = std::max(ymax, pt.y());
+      }
+    };
+    acc(primary_);
+    acc(secondary_);
+    if (!closed_loop_) {
+      xmin = std::min(0.0, xmin);
+      ymin = std::min(0.0, ymin);
+    }
+    const double dx = std::max(1e-6, xmax - xmin);
+    const double dy = std::max(1e-6, ymax - ymin);
+    if (closed_loop_) {
+      xmin -= dx * 0.08;
+      xmax += dx * 0.08;
+      ymin -= dy * 0.10;
+      ymax += dy * 0.12;
+    } else {
+      xmax += dx * 0.06;
+      ymax += dy * 0.14;
+    }
+
+    const double padL = 56.0, padR = 18.0, padT = 36.0, padB = 38.0;
+    const QRectF plot(padL, padT, std::max(40.0, width() - padL - padR),
+                      std::max(40.0, height() - padT - padB));
+    auto sx = [&](double x) {
+      return plot.left() + (x - xmin) / (xmax - xmin) * plot.width();
+    };
+    auto sy = [&](double y) {
+      return plot.bottom() - (y - ymin) / (ymax - ymin) * plot.height();
+    };
+
+    // Gridlines + numeric ticks
+    QFont tick_font = font();
+    tick_font.setPointSize(10);
+    p.setFont(tick_font);
+    for (int i = 0; i <= 4; ++i) {
+      const double u = i / 4.0;
+      const double yv = ymin + u * (ymax - ymin);
+      const double py = sy(yv);
+      p.setPen(QPen(QColor("#1e293b"), 1.0));
+      p.drawLine(QPointF(plot.left(), py), QPointF(plot.right(), py));
+      p.setPen(QColor("#94a3b8"));
+      p.drawText(QRectF(4, py - 9, padL - 10, 18),
+                 Qt::AlignRight | Qt::AlignVCenter,
+                 QString::number(yv, 'g', 3));
+
+      const double xv = xmin + u * (xmax - xmin);
+      const double px = sx(xv);
+      p.setPen(QPen(QColor("#1e293b"), 1.0));
+      p.drawLine(QPointF(px, plot.top()), QPointF(px, plot.bottom()));
+      p.setPen(QColor("#94a3b8"));
+      p.drawText(QRectF(px - 28, plot.bottom() + 4, 56, 16),
+                 Qt::AlignCenter, QString::number(xv, 'g', 3));
+    }
+
+    // Zero crosshair axes for 4-quadrant hysteresis loop
+    if (closed_loop_) {
+      p.setPen(QPen(QColor("#475569"), 1.2, Qt::DashLine));
+      if (xmin < 0.0 && xmax > 0.0) {
+        p.drawLine(QPointF(sx(0.0), plot.top()), QPointF(sx(0.0), plot.bottom()));
+      }
+      if (ymin < 0.0 && ymax > 0.0) {
+        p.drawLine(QPointF(plot.left(), sy(0.0)), QPointF(plot.right(), sy(0.0)));
+      }
+    }
+
+    // Plot axes border
+    p.setPen(QPen(QColor("#64748b"), 1.4));
+    p.drawLine(plot.bottomLeft(), plot.bottomRight());
+    p.drawLine(plot.bottomLeft(), plot.topLeft());
+
+    // Optional secondary curve (e.g., uncorrected crosshead compliance dashed amber)
+    if (secondary_.size() >= 2) {
+      QPainterPath sec_path;
+      sec_path.moveTo(sx(secondary_[0].x()), sy(secondary_[0].y()));
+      for (int i = 1; i < secondary_.size(); ++i) {
+        sec_path.lineTo(sx(secondary_[i].x()), sy(secondary_[i].y()));
+      }
+      p.setPen(QPen(QColor("#f59e0b"), 2.2, Qt::DashLine));
+      p.setBrush(Qt::NoBrush);
+      p.drawPath(sec_path);
+    }
+
+    // Primary curve
+    QPainterPath pri_path;
+    pri_path.moveTo(sx(primary_[0].x()), sy(primary_[0].y()));
+    int peak_idx = 0;
+    for (int i = 1; i < primary_.size(); ++i) {
+      pri_path.lineTo(sx(primary_[i].x()), sy(primary_[i].y()));
+      if (primary_[i].y() > primary_[peak_idx].y()) peak_idx = i;
+    }
+    if (closed_loop_) {
+      QPainterPath fill_path = pri_path;
+      fill_path.closeSubpath();
+      p.fillPath(fill_path, QColor(56, 189, 248, 38));
+    } else {
+      QPainterPath fill_path = pri_path;
+      fill_path.lineTo(sx(primary_.last().x()), plot.bottom());
+      fill_path.lineTo(sx(primary_.first().x()), plot.bottom());
+      fill_path.closeSubpath();
+      p.fillPath(fill_path, QColor(56, 189, 248, 28));
+    }
+    p.setPen(QPen(QColor("#38bdf8"), 2.6));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(pri_path);
+
+    // Peak point highlight
+    const QPointF pk(sx(primary_[peak_idx].x()), sy(primary_[peak_idx].y()));
+    p.setBrush(QColor("#10b981"));
+    p.setPen(QPen(QColor("#ecfdf5"), 1.6));
+    p.drawEllipse(pk, 4.5, 4.5);
+
+    // Legend strip at top
+    QFont leg_font = font();
+    leg_font.setPointSize(10);
+    leg_font.setBold(true);
+    p.setFont(leg_font);
+    p.setPen(QColor("#38bdf8"));
+    p.drawText(QRectF(padL, 8, plot.width() * 0.55, 20),
+               Qt::AlignLeft | Qt::AlignVCenter, "━ " + primary_legend_);
+    if (!secondary_legend_.isEmpty() && secondary_.size() >= 2) {
+      p.setPen(QColor("#f59e0b"));
+      p.drawText(QRectF(padL + plot.width() * 0.48, 8, plot.width() * 0.52, 20),
+                 Qt::AlignRight | Qt::AlignVCenter, "┅ " + secondary_legend_);
+    }
+
+    // Axis titles
+    QFont ax_font = font();
+    ax_font.setPointSize(10);
+    ax_font.setBold(true);
+    p.setFont(ax_font);
+    p.setPen(QColor("#cbd5e1"));
+    p.drawText(QRectF(plot.left(), height() - 20, plot.width(), 18),
+               Qt::AlignCenter, x_label_);
+    p.save();
+    p.translate(14, plot.center().y());
+    p.rotate(-90);
+    p.drawText(QRectF(-80, -8, 160, 16), Qt::AlignCenter, y_label_);
+    p.restore();
+  }
+
+ private:
+  QVector<QPointF> primary_;
+  QVector<QPointF> secondary_;
+  QString x_label_;
+  QString y_label_;
+  QString primary_legend_;
+  QString secondary_legend_;
+  bool closed_loop_ = false;
+};
+
+}  // namespace
+
 QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                                               const QJsonObject& params) {
   const QString banner = params.value("banner").toString().trimmed();
@@ -23022,6 +23245,9 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
     } else if (!banner.isEmpty()) {
       update_mcp_hud(banner);
     }
+    if (params.contains("subtitle")) {
+      update_mcp_subtitle(params.value("subtitle").toString());
+    }
     if (!banner.isEmpty() && params.value("log").toBool(true)) {
       gmp::log_operation("mcp", banner);
       statusBar()->showMessage(banner, 12000);
@@ -23038,18 +23264,206 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
     const QString tab = params.value("tab").toString("plot").trimmed().toLower();
     const bool visible = params.value("visible").toBool(true);
     const bool docked = params.value("docked").toBool(true);
+    const QString curve_mode =
+        params.value("curve_mode").toString("load_disp").trimmed().toLower();
+    const QString curve_title =
+        params.value("curve_title").toString("虚拟试验曲线与结果汇总").trimmed();
+    const QString curve_note = params.value("curve_note").toString().trimmed();
     bool csv_loaded = false;
     if (!csv_path.isEmpty() && QFileInfo::exists(csv_path) &&
         results_plot_widget_) {
       csv_loaded = results_plot_widget_->add_csv_auto(csv_path);
     }
-    if (results_work_tabs_) {
-      int tab_idx = 1;
-      if (tab == QLatin1String("results")) tab_idx = 0;
-      else if (tab == QLatin1String("table")) tab_idx = 2;
-      results_work_tabs_->setCurrentIndex(tab_idx);
+
+    // 更新内嵌在主窗口右侧的实时曲线与结果指标面板（录屏与现场演示直接可见）
+    if (mcp_curve_panel_) {
+      if (!visible) {
+        mcp_curve_panel_->hide();
+      } else {
+        // 彻底清理所有旧子控件与嵌套布局（含标题行与 KPI 网格），避免叠字
+        const QList<QWidget*> old_widgets =
+            mcp_curve_panel_->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+        for (QWidget* w : old_widgets) {
+          w->hide();
+          w->deleteLater();
+        }
+        if (QLayout* old_lay = mcp_curve_panel_->layout()) {
+          delete old_lay;
+        }
+        auto* lay = new QVBoxLayout(mcp_curve_panel_);
+        lay->setContentsMargins(14, 12, 14, 12);
+        lay->setSpacing(10);
+
+        auto* hdr_row = new QHBoxLayout();
+        auto* title_lbl = new QLabel(curve_title, mcp_curve_panel_);
+        title_lbl->setStyleSheet(
+            "QLabel { color: #f8fafc; font-size: 15px; font-weight: 700; }");
+        title_lbl->setWordWrap(true);
+        auto* close_btn = new QPushButton("×", mcp_curve_panel_);
+        close_btn->setFixedSize(24, 24);
+        close_btn->setStyleSheet(
+            "QPushButton { background:#1e293b; color:#94a3b8; border:none; "
+            "border-radius:4px; font-weight:700; } "
+            "QPushButton:hover { background:#334155; color:#f8fafc; }");
+        connect(close_btn, &QPushButton::clicked, mcp_curve_panel_, &QWidget::hide);
+        hdr_row->addWidget(title_lbl, 1);
+        hdr_row->addWidget(close_btn, 0);
+        lay->addLayout(hdr_row);
+
+        // 准备曲线点与自动指标卡
+        QVector<QPointF> pri_pts, sec_pts;
+        QString x_lbl = "位移 (mm)", y_lbl = "载荷 (kN)";
+        QString pri_leg = "虚拟试验曲线", sec_leg;
+        bool is_loop = false;
+        QJsonArray kpis = params.value("kpis").toArray();
+        QString auto_note = curve_note;
+
+        if (!csv_path.isEmpty() && QFileInfo::exists(csv_path)) {
+          if (curve_mode == QLatin1String("hysteresis")) {
+            const auto lcf =
+                VirtualSpecimenService::analyze_cyclic_hysteresis(csv_path, 210.0);
+            if (lcf.ok) {
+              is_loop = true;
+              x_lbl = "应变 (%)";
+              y_lbl = "应力 (MPa)";
+              pri_leg = "拉-压弹塑性滞回环";
+              for (const auto& v : lcf.hysteresis_loop) {
+                const auto o = v.toObject();
+                pri_pts.append(QPointF(o.value("strain_pct").toDouble(),
+                                       o.value("stress_mpa").toDouble()));
+              }
+              if (kpis.isEmpty()) {
+                kpis = QJsonArray{
+                    QJsonObject{{"label", "拉/压峰值载荷"}, {"value", QString("+%1 / %2 kN").arg(lcf.peak_tensile_force_kn, 0, 'f', 1).arg(lcf.peak_compressive_force_kn, 0, 'f', 1)}, {"accent", "#38bdf8"}},
+                    QJsonObject{{"label", "应力幅 σ_a"}, {"value", QString("%1 MPa").arg(lcf.stress_amplitude_mpa, 0, 'f', 1)}, {"accent", "#f59e0b"}},
+                    QJsonObject{{"label", "塑性耗散能 W_p"}, {"value", QString("%1 mJ/mm³").arg(lcf.hysteresis_energy_mj_per_mm3, 0, 'f', 2)}, {"accent", "#10b981"}},
+                    QJsonObject{{"label", "预测疲劳寿命 N_f"}, {"value", QString("%1 周次").arg(lcf.coffin_manson_estimated_cycles_nf, 0, 'f', 0)}, {"accent", "#a78bfa"}},
+                };
+              }
+              csv_loaded = true;
+            }
+          } else if (curve_mode == QLatin1String("compliance")) {
+            const double kf = params.value("frame_stiffness_kn_per_mm").toDouble(220.0);
+            const auto comp = VirtualSpecimenService::correct_machine_compliance(
+                csv_path, kf, QStringLiteral("simulate_crosshead"));
+            if (comp.ok) {
+              x_lbl = "位移 (mm)";
+              y_lbl = "载荷 (kN)";
+              pri_leg = "真实试样 (引伸计)";
+              sec_leg = "未补偿横梁";
+              for (const auto& v : comp.comparison_curve) {
+                const auto o = v.toObject();
+                const double f = o.value("force_kn").toDouble();
+                pri_pts.append(QPointF(o.value("corrected_disp_mm").toDouble(), f));
+                sec_pts.append(QPointF(o.value("crosshead_disp_mm").toDouble(), f));
+              }
+              if (kpis.isEmpty()) {
+                kpis = QJsonArray{
+                    QJsonObject{{"label", "真实弹性模量"}, {"value", QString("%1 GPa").arg(comp.corrected_modulus_gpa, 0, 'f', 1)}, {"accent", "#38bdf8"}},
+                    QJsonObject{{"label", "横梁表观模量"}, {"value", QString("%1 GPa").arg(comp.apparent_modulus_gpa, 0, 'f', 1)}, {"accent", "#f59e0b"}},
+                    QJsonObject{{"label", "柔度模量偏差"}, {"value", QString("%1%").arg(comp.modulus_error_pct, 0, 'f', 1)}, {"accent", "#f87171"}},
+                    QJsonObject{{"label", "峰值载荷 F_max"}, {"value", QString("%1 kN").arg(comp.max_force_kn, 0, 'f', 2)}, {"accent", "#10b981"}},
+                };
+              }
+              csv_loaded = true;
+            }
+          } else {
+            const auto met = VirtualSpecimenService::extract_metrics_from_csv(csv_path);
+            if (met.ok) {
+              const bool use_ss = (curve_mode == QLatin1String("stress_strain"));
+              x_lbl = use_ss ? "工程应变 (%)" : "加载位移 (mm)";
+              y_lbl = use_ss ? "工程应力 (MPa)" : "载荷传感器力 (kN)";
+              pri_leg = use_ss ? "工程应力-应变曲线" : "载荷-位移曲线";
+              for (const auto& v : met.curve_summary) {
+                const auto o = v.toObject();
+                pri_pts.append(use_ss
+                                   ? QPointF(o.value("eng_strain_pct").toDouble(),
+                                             o.value("eng_stress_mpa").toDouble())
+                                   : QPointF(o.value("disp_mm").toDouble(),
+                                             o.value("force_kn").toDouble()));
+              }
+              if (kpis.isEmpty()) {
+                if (met.has_fracture_metrics) {
+                  kpis = QJsonArray{
+                      QJsonObject{{"label", "峰值载荷 F_max"}, {"value", QString("%1 kN").arg(met.peak_force_kn, 0, 'f', 2)}, {"accent", "#38bdf8"}},
+                      QJsonObject{{"label", "断裂 J 积分"}, {"value", QString("%1 kJ/m²").arg(met.peak_j_integral_kj_m2, 0, 'f', 2)}, {"accent", "#10b981"}},
+                      QJsonObject{{"label", "应力强度因子 K_I"}, {"value", QString("%1 MPa·√m").arg(met.peak_ki_mpa_sqrt_m, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+                      QJsonObject{{"label", "峰值位移"}, {"value", QString("%1 mm").arg(met.displacement_at_peak_mm, 0, 'f', 3)}, {"accent", "#a78bfa"}},
+                  };
+                } else {
+                  kpis = QJsonArray{
+                      QJsonObject{{"label", "弹性模量 E*"}, {"value", QString("%1 GPa").arg(met.youngs_modulus_gpa, 0, 'f', 1)}, {"accent", "#38bdf8"}},
+                      QJsonObject{{"label", "峰值载荷 F_max"}, {"value", QString("%1 kN").arg(met.peak_force_kn, 0, 'f', 2)}, {"accent", "#10b981"}},
+                      QJsonObject{{"label", "最大名义应力"}, {"value", QString("%1 MPa").arg(met.ultimate_strength_rm_mpa, 0, 'f', 1)}, {"accent", "#f59e0b"}},
+                      QJsonObject{{"label", "最大应变"}, {"value", QString("%1%").arg(met.max_strain_pct, 0, 'f', 2)}, {"accent", "#a78bfa"}},
+                  };
+                }
+              }
+              csv_loaded = true;
+            }
+          }
+        }
+
+        // 2x2 KPI 指标卡片网格
+        if (!kpis.isEmpty()) {
+          auto* kpi_grid = new QGridLayout();
+          kpi_grid->setSpacing(8);
+          for (int i = 0; i < kpis.size() && i < 4; ++i) {
+            const auto ko = kpis[i].toObject();
+            const QString accent = ko.value("accent").toString("#38bdf8");
+            auto* card = new QFrame(mcp_curve_panel_);
+            card->setStyleSheet(QString(
+                "QFrame { background:#1e293b; border:1px solid #334155; "
+                "border-top:3px solid %1; border-radius:6px; padding:6px; }")
+                                    .arg(accent));
+            auto* cl = new QVBoxLayout(card);
+            cl->setContentsMargins(6, 4, 6, 4);
+            cl->setSpacing(2);
+            auto* kl = new QLabel(ko.value("label").toString(), card);
+            kl->setStyleSheet("QLabel { color:#94a3b8; font-size:11px; border:none; }");
+            auto* kv = new QLabel(ko.value("value").toString(), card);
+            kv->setStyleSheet(
+                "QLabel { color:#f8fafc; font-size:15px; font-weight:700; border:none; }");
+            cl->addWidget(kl);
+            cl->addWidget(kv);
+            kpi_grid->addWidget(card, i / 2, i % 2);
+          }
+          lay->addLayout(kpi_grid);
+        }
+
+        // 实时工程曲线画布
+        auto* canvas = new InlineCurveCanvas(mcp_curve_panel_);
+        canvas->set_series(pri_pts, sec_pts, x_lbl, y_lbl, pri_leg, sec_leg, is_loop);
+        lay->addWidget(canvas, 1);
+
+        // 明确工程结论说明条
+        if (!auto_note.isEmpty()) {
+          auto* note_lbl = new QLabel(auto_note, mcp_curve_panel_);
+          note_lbl->setWordWrap(true);
+          note_lbl->setStyleSheet(
+              "QLabel { background:#064e3b; color:#d1fae5; border:1px solid #10b981; "
+              "border-radius:6px; padding:8px 10px; font-size:12px; font-weight:600; }");
+          lay->addWidget(note_lbl);
+        }
+
+        mcp_curve_panel_->show();
+      }
+      if (mcp_hud_label_ && mcp_hud_label_->isVisible()) {
+        QTimer::singleShot(0, this, [this]() {
+          if (mcp_hud_label_ && mcp_hud_label_->isVisible()) {
+            update_mcp_hud(mcp_hud_label_->text());
+          }
+        });
+      }
     }
-    if (results_work_window_) {
+
+    if (!docked && results_work_window_) {
+      if (results_work_tabs_) {
+        int tab_idx = 1;
+        if (tab == QLatin1String("results")) tab_idx = 0;
+        else if (tab == QLatin1String("table")) tab_idx = 2;
+        results_work_tabs_->setCurrentIndex(tab_idx);
+      }
       if (visible) {
         results_work_window_->show();
         results_work_window_->raise();
@@ -23067,6 +23481,7 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
         {"visible", visible},
         {"docked", docked},
         {"tab", tab},
+        {"curve_mode", curve_mode},
         {"csv_loaded", csv_loaded},
         {"csv_path", csv_path},
     };
@@ -23245,11 +23660,55 @@ void MainWindow::update_mcp_hud(const QString& text) {
   mcp_hud_label_->setText(trimmed);
   mcp_hud_label_->setMaximumWidth(qMin(720, qMax(360, width() / 2)));
   mcp_hud_label_->adjustSize();
-  const int x = qMax(20, width() - mcp_hud_label_->width() - 28);
+  const int right_offset =
+      (mcp_curve_panel_ && mcp_curve_panel_->isVisible())
+          ? (mcp_curve_panel_->width() + 24)
+          : 28;
+  const int x = qMax(20, width() - mcp_hud_label_->width() - right_offset);
   const int y = 92;
   mcp_hud_label_->move(x, y);
   mcp_hud_label_->raise();
   mcp_hud_label_->show();
+}
+
+void MainWindow::update_mcp_subtitle(const QString& text) {
+  const QString trimmed = text.trimmed();
+  if (trimmed.isEmpty()) {
+    if (mcp_subtitle_label_) mcp_subtitle_label_->hide();
+    return;
+  }
+  if (!mcp_subtitle_label_) {
+    mcp_subtitle_label_ = new QLabel(this);
+    mcp_subtitle_label_->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    mcp_subtitle_label_->setWordWrap(true);
+    mcp_subtitle_label_->setAlignment(Qt::AlignCenter);
+    mcp_subtitle_label_->setStyleSheet(
+        "QLabel {"
+        "  background-color: rgba(10, 15, 28, 232);"
+        "  color: #ffffff;"
+        "  border: 1px solid rgba(56, 189, 248, 170);"
+        "  border-radius: 10px;"
+        "  padding: 10px 24px;"
+        "  font-size: 18px;"
+        "  font-weight: 600;"
+        "}");
+  }
+  mcp_subtitle_label_->setText(trimmed);
+  const int avail_w =
+      (mcp_curve_panel_ && mcp_curve_panel_->isVisible())
+          ? (width() - mcp_curve_panel_->width() - 320)
+          : (width() - 320);
+  mcp_subtitle_label_->setFixedWidth(qBound(640, avail_w, 1280));
+  mcp_subtitle_label_->adjustSize();
+  const int center_x =
+      (mcp_curve_panel_ && mcp_curve_panel_->isVisible())
+          ? ((width() - mcp_curve_panel_->width()) / 2 + 120)
+          : (width() / 2);
+  const int x = qMax(20, center_x - mcp_subtitle_label_->width() / 2);
+  const int y = qMax(140, height() - mcp_subtitle_label_->height() - 122);
+  mcp_subtitle_label_->move(x, y);
+  mcp_subtitle_label_->raise();
+  mcp_subtitle_label_->show();
 }
 
 void MainWindow::capture_recording_frame() {
@@ -23332,7 +23791,7 @@ void MainWindow::open_virtual_specimen_studio() {
     }
   }
   auto* solver_edit = new QLineEdit(detected_solver, &dlg);
-  solver_edit->setPlaceholderText("可选：本地 MOOSE 可执行路径（留空则仅生成工程）");
+  solver_edit->setPlaceholderText("可选：本地物理场求解引擎路径（留空则仅生成工程）");
 
   form->addRow("试样模板:", tpl_combo);
   form->addRow("材料预设:", mat_combo);
@@ -23341,7 +23800,7 @@ void MainWindow::open_virtual_specimen_studio() {
   form->addRow("目标位移:", disp_spin);
   form->addRow("试验机量程:", cap_spin);
   form->addRow("算例名称:", case_edit);
-  form->addRow("MOOSE 求解器:", solver_edit);
+  form->addRow("本地求解引擎:", solver_edit);
   root->addLayout(form);
 
   auto* preview_box = new QLabel(&dlg);
@@ -23463,8 +23922,8 @@ void MainWindow::open_virtual_specimen_studio() {
       const QString solver = solver_edit->text().trimmed();
       if (solver.isEmpty() || !QFileInfo::exists(solver)) {
         QMessageBox::information(
-            &dlg, "未配置本地 MOOSE 求解器",
-            "网格与 MOOSE 输入已成功生成并加载；如需一键本地求解，请指定有效 MOOSE 可执行路径或设置环境变量 GMP_LOCAL_MOOSE_SOLVER。");
+            &dlg, "未配置本地求解引擎",
+            "网格与仿真算例已成功生成并加载；如需一键本地求解，请指定有效求解引擎可执行路径。");
         dlg.accept();
         return;
       }
@@ -23475,16 +23934,16 @@ void MainWindow::open_virtual_specimen_studio() {
       auto* proc = new QProcess(this);
       proc->setWorkingDirectory(work_dir);
       proc->setProcessChannelMode(QProcess::MergedChannels);
-      update_mcp_hud(QString("正在调用本地 MOOSE 求解 %1 ...").arg(tpl_id));
-      gmp::log_operation("moose", QString("Studio launching local MOOSE: %1 -i %2")
-                                      .arg(solver, input_file));
+      update_mcp_hud(QString("正在调用本地物理场求解引擎计算 %1 ...").arg(tpl_id));
+      gmp::log_operation("solver", QString("Studio launching local solver: %1")
+                                       .arg(input_file));
       connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
               this, [this, proc, work_dir, tpl_id, dim](int code, QProcess::ExitStatus st) {
                 const bool ok = (st == QProcess::NormalExit && code == 0);
                 if (!ok) {
                   const QString tail = QString::fromUtf8(proc->readAll()).right(400);
-                  gmp::log_operation("moose", "Studio local MOOSE failed: " + tail);
-                  update_mcp_hud("本地 MOOSE 求解未收敛，请查看底部控制台日志");
+                  gmp::log_operation("solver", "Studio local solver failed: " + tail);
+                  update_mcp_hud("本地物理场求解未收敛，请查看底部控制台日志");
                 } else {
                   const QDir wd(work_dir);
                   QString exo, csv;
@@ -23513,17 +23972,17 @@ void MainWindow::open_virtual_specimen_studio() {
                     viewer_->apply_stage_view(dim == 3 ? 4 : 3);
                     viewer_->apply_stage_view(0);
                   }
-                  QString done_msg = QString("本地 MOOSE 求解完成 (%1) — 已自动加载云图与曲线").arg(tpl_id);
+                  QString done_msg = QString("本地物理场求解完成 (%1) — 已自动加载云图与曲线").arg(tpl_id);
                   if (!csv.isEmpty()) {
                     const auto met = VirtualSpecimenService::extract_metrics_from_csv(csv);
                     if (met.ok) {
-                      done_msg = QString("MOOSE 求解完成 (%1) | Fmax=%2 kN, E=%3 GPa")
+                      done_msg = QString("物理场求解完成 (%1) | Fmax=%2 kN, E=%3 GPa")
                                      .arg(tpl_id)
                                      .arg(met.peak_force_kn, 0, 'f', 2)
                                      .arg(met.youngs_modulus_gpa, 0, 'f', 1);
                     }
                   }
-                  gmp::log_operation("moose", done_msg);
+                  gmp::log_operation("solver", done_msg);
                   update_mcp_hud(done_msg);
                   statusBar()->showMessage(done_msg, 12000);
                 }

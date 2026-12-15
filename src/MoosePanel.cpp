@@ -759,7 +759,7 @@ void MoosePanel::append_log(const QString& text) {
     log_->appendPlainText(text);
   }
   // 日志统一出口：实时镜像到主窗口 Console 与操作日志文件。
-  gmp::log_operation("moose", text);
+  gmp::log_operation("solver", text);
 }
 
 void MoosePanel::handle_output(const QString& text) {

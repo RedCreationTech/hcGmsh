@@ -581,9 +581,15 @@ QJsonObject McpServer::handle_tools_list() {
           {"elevation", prop_num("3D 相机俯仰旋转角度 (deg)")},
           {"zoom", prop_num("3D 相机缩放倍率（>1 放大，<1 缩小）")},
           {"hud", prop_str("顶部悬浮 HUD 提示文本（传空字符串隐藏）")},
+          {"subtitle", prop_str("底部解说字幕文本（传空字符串隐藏）")},
           {"banner", prop_str("同步写入状态栏与操作日志的说明文本")},
-          {"show_results_plot", prop_bool("是否打开/关闭 Qt6 内置结果曲线绘图工作窗")},
-          {"csv_path", prop_str("加载到结果曲线绘图窗的 CSV 文件路径（默认当前会话最新 CSV）")},
+          {"show_results_plot", prop_bool("是否打开/关闭内嵌结果曲线与指标摘要面板")},
+          {"csv_path", prop_str("加载到结果曲线面板的 CSV 文件路径（默认当前会话最新 CSV）")},
+          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis"})},
+          {"curve_title", prop_str("结果摘要面板标题")},
+          {"curve_note", prop_str("结果工程结论说明")},
+          {"frame_stiffness_kn_per_mm", prop_num("柔度对比模式机架刚度 (kN/mm)，默认 220")},
+          {"kpis", prop_arr("自定义关键指标卡片数组 [{label, value, accent}]")},
           {"plot_tab", prop_str("结果工作窗标签页", {"results", "plot", "table"})},
           {"docked", prop_bool("结果工作窗是否停靠在主窗口右侧，默认 true")},
       }));
@@ -1470,7 +1476,7 @@ QJsonObject McpServer::tool_run_local_moose_job(const QJsonObject& args,
             {"result_dir", work_dir},
             {"exodus_file", exodus_file},
             {"csv_file", csv_file},
-            {"banner", QString::fromUtf8("MCP 本地 MOOSE 求解完成（%1 s）")
+            {"banner", QString::fromUtf8("MCP 本地物理场求解完成（%1 s）")
                            .arg(elapsed_s, 0, 'f', 1)},
         },
         &br);
@@ -1919,7 +1925,12 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
     plot_params.insert("tab", args.value("plot_tab").toString("plot"));
     const QString csv = args.value("csv_path").toString(latest_result_csv_).trimmed();
     if (!csv.isEmpty()) plot_params.insert("csv_path", csv);
-    if (args.contains("banner")) plot_params.insert("banner", args.value("banner").toString());
+    for (const char* k : {"curve_mode", "curve_title", "curve_note",
+                          "frame_stiffness_kn_per_mm", "kpis", "banner"}) {
+      if (args.contains(QLatin1String(k))) {
+        plot_params.insert(QLatin1String(k), args.value(QLatin1String(k)));
+      }
+    }
     QJsonObject plot_resp;
     QString err;
     if (!call_gui_bridge(QStringLiteral("show_results_plot"), plot_params,
@@ -1966,7 +1977,7 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
   // 3. Direct viewport / camera / HUD update
   QJsonObject vp_params;
   for (const char* k : {"array", "time_step", "view_preset", "azimuth",
-                        "elevation", "zoom", "hud", "banner"}) {
+                        "elevation", "zoom", "hud", "subtitle", "banner"}) {
     if (args.contains(QLatin1String(k))) {
       vp_params.insert(QLatin1String(k), args.value(QLatin1String(k)));
     }
