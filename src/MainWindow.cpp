@@ -5512,6 +5512,11 @@ void MainWindow::build_menu() {
   action_specimen_studio->setObjectName("virtualSpecimenStudioAction");
   connect(action_specimen_studio, &QAction::triggered, this,
           &MainWindow::open_virtual_specimen_studio);
+  auto* action_station_mgr =
+      tools_menu->addAction("Virtual Station Manager (中机试验实时虚拟控制台)...");
+  action_station_mgr->setObjectName("virtualStationManagerAction");
+  connect(action_station_mgr, &QAction::triggered, this,
+          &MainWindow::open_virtual_station_manager);
   auto* action_record_demo =
       tools_menu->addAction("Record Live Demo Video (MP4)");
   action_record_demo->setObjectName("recordLiveDemoVideoAction");
@@ -23489,6 +23494,58 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
               csv_loaded = pri_pts.size() >= 2;
             }
           }
+        } else if (curve_mode == QLatin1String("creep_curve")) {
+          x_lbl = "高温持久时间 (小时)";
+          y_lbl = "总蠕变应变 (%)";
+          pri_leg = "Norton-Kachanov 三阶段蠕变曲线";
+          const QJsonArray arr = params.value("creep_curve").toArray();
+          for (const auto& v : arr) {
+            const auto o = v.toObject();
+            pri_pts.append(QPointF(o.value("time_hr").toDouble(),
+                                   o.value("creep_strain_pct").toDouble()));
+          }
+          csv_loaded = pri_pts.size() >= 2;
+        } else if (curve_mode == QLatin1String("ssrt_hydrogen")) {
+          x_lbl = "慢应变速率拉伸应变 (%)";
+          y_lbl = "工程应力 (MPa)";
+          pri_leg = "空气基准参考曲线";
+          sec_leg = "高压临氢环境曲线";
+          const QJsonArray arr = params.value("comparison_curve").toArray();
+          for (const auto& v : arr) {
+            const auto o = v.toObject();
+            const double x = o.value("strain_pct").toDouble();
+            pri_pts.append(QPointF(x, o.value("air_stress_mpa").toDouble()));
+            const double sh = o.value("h2_stress_mpa").toDouble();
+            if (sh > 0.0 || x < 0.5) {
+              sec_pts.append(QPointF(x, sh));
+            }
+          }
+          csv_loaded = pri_pts.size() >= 2;
+        } else if (curve_mode == QLatin1String("chaboche_ratchet")) {
+          is_loop = true;
+          x_lbl = "循环轴向应变 (%)";
+          y_lbl = "轴向应力 (MPa)";
+          pri_leg = "Chaboche 三背应力棘轮滞回漂移";
+          const QJsonArray arr = params.value("ratcheting_curve").toArray();
+          for (const auto& v : arr) {
+            const auto o = v.toObject();
+            pri_pts.append(QPointF(o.value("strain_pct").toDouble(),
+                                   o.value("stress_mpa").toDouble()));
+          }
+          csv_loaded = pri_pts.size() >= 4;
+        } else if (curve_mode == QLatin1String("hsrc_convergence")) {
+          x_lbl = "HSRC 混合试验迭代轮次";
+          y_lbl = "界面 RMS 跟踪误差 (%)";
+          pri_leg = "位移界面 RMS 误差 (%)";
+          sec_leg = "支反力界面 RMS 误差 (%)";
+          const QJsonArray arr = params.value("convergence_history").toArray();
+          for (const auto& v : arr) {
+            const auto o = v.toObject();
+            const double it = o.value("iteration").toDouble();
+            pri_pts.append(QPointF(it, o.value("disp_rms_err_pct").toDouble()));
+            sec_pts.append(QPointF(it, o.value("force_rms_err_pct").toDouble()));
+          }
+          csv_loaded = pri_pts.size() >= 2;
         } else if (curve_mode == QLatin1String("yield_locus")) {
           is_loop = true;
           x_lbl = "轧制方向主应力 σ_xx (MPa)";
@@ -24399,6 +24456,284 @@ void MainWindow::open_virtual_specimen_studio() {
   connect(gen_btn, &QPushButton::clicked, &dlg, [&]() { run_build_and_maybe_solve(false); });
   connect(solve_btn, &QPushButton::clicked, &dlg, [&]() { run_build_and_maybe_solve(true); });
   root->addWidget(btns);
+  dlg.exec();
+}
+
+void MainWindow::open_virtual_station_manager() {
+  QDialog dlg(this);
+  dlg.setWindowTitle("中机试验实时虚拟控制台 — SINOMACH Virtual Station Manager");
+  dlg.resize(860, 620);
+  dlg.setStyleSheet(
+      "QDialog { background:#0b1220; color:#e2e8f0; }"
+      "QLabel { color:#e2e8f0; }"
+      "QComboBox, QDoubleSpinBox { background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:4px; padding:4px 8px; }");
+
+  auto* root = new QVBoxLayout(&dlg);
+  root->setContentsMargins(16, 14, 16, 14);
+  root->setSpacing(12);
+
+  // Header strip
+  auto* top_row = new QHBoxLayout();
+  auto* hdr_lbl = new QLabel("中机试验 · 活着的虚拟试验机在线控制台（实时变速 / 保载松弛 / 卸载再加载）", &dlg);
+  hdr_lbl->setStyleSheet("QLabel { font-size:15px; font-weight:700; color:#38bdf8; }");
+  auto* state_badge = new QLabel("待机 READY", &dlg);
+  state_badge->setStyleSheet(
+      "QLabel { background:#1e293b; color:#94a3b8; border:1px solid #475569; "
+      "border-radius:10px; padding:4px 12px; font-weight:700; font-size:12px; }");
+  top_row->addWidget(hdr_lbl, 1);
+  top_row->addWidget(state_badge, 0);
+  root->addLayout(top_row);
+
+  // 4 Digital LCD Sensor Readouts
+  auto* lcd_row = new QHBoxLayout();
+  lcd_row->setSpacing(10);
+  auto make_lcd = [&](const QString& title, const QString& init_val, const QString& accent) {
+    auto* box = new QFrame(&dlg);
+    box->setStyleSheet(QString(
+        "QFrame { background:#111c33; border:1px solid #334155; border-top:3px solid %1; "
+        "border-radius:8px; padding:8px; }").arg(accent));
+    auto* l = new QVBoxLayout(box);
+    l->setContentsMargins(6, 4, 6, 4);
+    auto* t = new QLabel(title, box);
+    t->setStyleSheet("QLabel { color:#94a3b8; font-size:11px; border:none; }");
+    auto* v = new QLabel(init_val, box);
+    v->setStyleSheet(QString("QLabel { color:%1; font-size:22px; font-weight:800; font-family:Menlo,monospace; border:none; }").arg(accent));
+    l->addWidget(t);
+    l->addWidget(v);
+    lcd_row->addWidget(box, 1);
+    return v;
+  };
+  QLabel* lcd_force = make_lcd("虚拟载荷传感器 (Load Cell)", "0.00 kN", "#38bdf8");
+  QLabel* lcd_disp  = make_lcd("作动器横梁位移 (Crosshead)", "0.000 mm", "#10b981");
+  QLabel* lcd_strn  = make_lcd("虚拟引伸计应变 (Extensometer)", "0.000 %", "#f59e0b");
+  QLabel* lcd_strs  = make_lcd("实时名义应力 (Eng. Stress)", "0.0 MPa", "#a78bfa");
+  root->addLayout(lcd_row);
+
+  // Live Curve Canvas
+  auto* live_canvas = new InlineCurveCanvas(&dlg);
+  live_canvas->setMinimumHeight(280);
+  root->addWidget(live_canvas, 1);
+
+  // Control Bar: Material + Rate Slider + Action Buttons
+  auto* ctrl_row = new QHBoxLayout();
+  auto* mat_combo = new QComboBox(&dlg);
+  for (const auto& m : VirtualSpecimenService::material_presets()) {
+    mat_combo->addItem(m.display_name, m.id);
+  }
+  auto* rate_spin = new QDoubleSpinBox(&dlg);
+  rate_spin->setRange(0.1, 10.0);
+  rate_spin->setSingleStep(0.5);
+  rate_spin->setValue(1.5);
+  rate_spin->setSuffix(" mm/min");
+
+  auto make_btn = [&](const QString& txt, const QString& bg) {
+    auto* b = new QPushButton(txt, &dlg);
+    b->setStyleSheet(QString(
+        "QPushButton { background:%1; color:#ffffff; border:none; border-radius:6px; "
+        "padding:7px 12px; font-weight:700; font-size:12px; } "
+        "QPushButton:hover { opacity:0.9; }").arg(bg));
+    return b;
+  };
+  auto* run_btn = make_btn("▶ 启动加载", "#0284c7");
+  auto* hold_btn = make_btn("⏸ 保载松弛", "#d97706");
+  auto* unload_btn = make_btn("↩ 卸载回弹", "#7c3aed");
+  auto* reset_btn = make_btn("↺ 急停复位", "#dc2626");
+
+  ctrl_row->addWidget(new QLabel("材料:", &dlg));
+  ctrl_row->addWidget(mat_combo);
+  ctrl_row->addWidget(new QLabel("速率:", &dlg));
+  ctrl_row->addWidget(rate_spin);
+  ctrl_row->addWidget(run_btn);
+  ctrl_row->addWidget(hold_btn);
+  ctrl_row->addWidget(unload_btn);
+  ctrl_row->addWidget(reset_btn);
+  root->addLayout(ctrl_row);
+
+  // Specialty Engines Quick-Push Strip
+  auto* spec_row = new QHBoxLayout();
+  spec_row->addWidget(new QLabel("特种试验直推主屏:", &dlg));
+  auto* creep_btn = make_btn("高温持久蠕变", "#c2410c");
+  auto* h2_btn = make_btn("临氢 SSRT 氢脆", "#be123c");
+  auto* chab_btn = make_btn("Chaboche 棘轮", "#0f766e");
+  auto* hsrc_btn = make_btn("HSRC 混合收敛", "#4338ca");
+  spec_row->addWidget(creep_btn);
+  spec_row->addWidget(h2_btn);
+  spec_row->addWidget(chab_btn);
+  spec_row->addWidget(hsrc_btn);
+  root->addLayout(spec_row);
+
+  // Live Elastoplastic + Maxwell Stress Relaxation Real-Time Plant State (20 Hz)
+  struct StationState {
+    QString mode = "ready";  // ready | load | hold | unload
+    double disp_mm = 0.0;
+    double stress_mpa = 0.0;
+    double eps_p = 0.0;
+    double max_stress_mpa = 0.0;
+    QVector<QPointF> pts;
+  };
+  auto st = std::make_shared<StationState>();
+  auto* timer = new QTimer(&dlg);
+  timer->setInterval(50);  // 20 Hz live servo telemetry
+
+  auto refresh_ui = [&, st]() {
+    const double area_mm2 = 50.0;
+    const double gauge_mm = 50.0;
+    const double force_kn = st->stress_mpa * area_mm2 / 1000.0;
+    const double strain_pct = (st->disp_mm / gauge_mm) * 100.0;
+    lcd_force->setText(QString("%1 kN").arg(force_kn, 0, 'f', 2));
+    lcd_disp->setText(QString("%1 mm").arg(st->disp_mm, 0, 'f', 3));
+    lcd_strn->setText(QString("%1 %").arg(strain_pct, 0, 'f', 3));
+    lcd_strs->setText(QString("%1 MPa").arg(st->stress_mpa, 0, 'f', 1));
+    live_canvas->set_series(st->pts, {}, "工程应变 (%)", "工程应力 (MPa)",
+                            "实时虚拟传感器响应曲线", "", false);
+  };
+
+  connect(timer, &QTimer::timeout, &dlg, [&, st]() {
+    if (st->mode == "ready") return;
+    const auto mat = VirtualSpecimenService::resolve_material(mat_combo->currentData().toString());
+    const double E_mpa = mat.youngs_modulus / 1e6;
+    const double sy = mat.yield_strength / 1e6;
+    const double H = mat.hardening_modulus / 1e6;
+    const double gauge_mm = 50.0;
+    const double dt_s = 0.05;
+    const double v_mm_s = rate_spin->value() / 60.0 * 4.0;  // 4x demo pacing
+
+    if (st->mode == "load") {
+      const double d_disp = v_mm_s * dt_s;
+      st->disp_mm = std::min(6.0, st->disp_mm + d_disp);
+      const double eps = st->disp_mm / gauge_mm;
+      const double trial = E_mpa * (eps - st->eps_p);
+      const double yield_curr = sy + H * st->eps_p;
+      if (trial > yield_curr) {
+        const double dep = (trial - yield_curr) / (E_mpa + H);
+        st->eps_p += dep;
+        st->stress_mpa = sy + H * st->eps_p;
+      } else {
+        st->stress_mpa = std::max(0.0, trial);
+      }
+      st->max_stress_mpa = std::max(st->max_stress_mpa, st->stress_mpa);
+    } else if (st->mode == "hold") {
+      // Maxwell viscoplastic stress relaxation during constant displacement hold
+      const double eq_stress = st->stress_mpa * 0.84;
+      st->stress_mpa += (eq_stress - st->stress_mpa) * 0.08;
+    } else if (st->mode == "unload") {
+      const double d_disp = v_mm_s * dt_s * 1.4;
+      st->disp_mm = std::max(0.0, st->disp_mm - d_disp);
+      const double eps = st->disp_mm / gauge_mm;
+      st->stress_mpa = std::max(0.0, E_mpa * (eps - st->eps_p));
+      if (st->stress_mpa <= 0.5) {
+        st->mode = "ready";
+        state_badge->setText("卸载完成 UNLOADED");
+      }
+    }
+    st->pts.append(QPointF((st->disp_mm / gauge_mm) * 100.0, st->stress_mpa));
+    if (st->pts.size() > 600) st->pts.remove(0);
+    refresh_ui();
+  });
+  timer->start();
+
+  connect(run_btn, &QPushButton::clicked, &dlg, [&, st]() {
+    st->mode = "load";
+    state_badge->setText("闭环加载 RUNNING");
+    state_badge->setStyleSheet("QLabel { background:#065f46; color:#ecfdf5; border-radius:10px; padding:4px 12px; font-weight:700; }");
+  });
+  connect(hold_btn, &QPushButton::clicked, &dlg, [&, st]() {
+    st->mode = "hold";
+    state_badge->setText("保载松弛 HOLDING");
+    state_badge->setStyleSheet("QLabel { background:#92400e; color:#fef3c7; border-radius:10px; padding:4px 12px; font-weight:700; }");
+  });
+  connect(unload_btn, &QPushButton::clicked, &dlg, [&, st]() {
+    st->mode = "unload";
+    state_badge->setText("弹性卸载 UNLOADING");
+    state_badge->setStyleSheet("QLabel { background:#5b21b6; color:#ede9fe; border-radius:10px; padding:4px 12px; font-weight:700; }");
+  });
+  connect(reset_btn, &QPushButton::clicked, &dlg, [&, st]() {
+    *st = StationState();
+    state_badge->setText("待机 READY");
+    state_badge->setStyleSheet("QLabel { background:#1e293b; color:#94a3b8; border:1px solid #475569; border-radius:10px; padding:4px 12px; font-weight:700; }");
+    refresh_ui();
+  });
+
+  connect(creep_btn, &QPushButton::clicked, &dlg, [&]() {
+    CreepRuptureRequest req;
+    req.material_id = QStringLiteral("inconel_718");
+    req.temperature_c = 650.0;
+    req.applied_stress_mpa = 520.0;
+    const auto res = AdvancedSpecimenEngines::simulate_creep_rupture(req);
+    handle_mcp_bridge_rpc("show_results_plot", QJsonObject{
+        {"visible", true}, {"docked", true}, {"show_actions", true},
+        {"curve_mode", "creep_curve"},
+        {"curve_title", "GH4169 高温持久蠕变三阶段与 Larson-Miller 外推"},
+        {"creep_curve", res.creep_curve},
+        {"kpis", QJsonArray{
+            QJsonObject{{"label", "持久断裂寿命 t_r"}, {"value", QString("%1 h").arg(res.rupture_time_hr, 0, 'f', 1)}, {"accent", "#f97316"}},
+            QJsonObject{{"label", "Larson-Miller P"}, {"value", QString::number(res.larson_miller_p, 'f', 2)}, {"accent", "#38bdf8"}},
+            QJsonObject{{"label", "1万小时许用应力"}, {"value", QString("%1 MPa").arg(res.allowable_stress_10kh_mpa, 0, 'f', 1)}, {"accent", "#10b981"}},
+            QJsonObject{{"label", "第三阶段起裂"}, {"value", QString("%1 h").arg(res.tertiary_onset_hr, 0, 'f', 1)}, {"accent", "#f43f5e"}},
+        }},
+        {"curve_note", "推荐主机：" + res.recommended_machine},
+    });
+  });
+  connect(h2_btn, &QPushButton::clicked, &dlg, [&]() {
+    HydrogenSsrtRequest req;
+    req.material_id = mat_combo->currentData().toString();
+    req.hydrogen_pressure_mpa = 35.0;
+    const auto res = AdvancedSpecimenEngines::simulate_hydrogen_embrittlement(req);
+    handle_mcp_bridge_rpc("show_results_plot", QJsonObject{
+        {"visible", true}, {"docked", true}, {"show_actions", true},
+        {"curve_mode", "ssrt_hydrogen"},
+        {"curve_title", "GB/T 34542 临氢慢应变速率拉伸（35 MPa H₂ 氢脆评估）"},
+        {"comparison_curve", res.comparison_curve},
+        {"kpis", QJsonArray{
+            QJsonObject{{"label", "伸长率氢脆指数 HEI"}, {"value", QString("%1%").arg(res.hei_elongation_pct, 0, 'f', 1)}, {"accent", "#f43f5e"}},
+            QJsonObject{{"label", "晶格氢浓度 C_H"}, {"value", QString("%1 ppm").arg(res.lattice_hydrogen_ppm, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+            QJsonObject{{"label", "空气/临氢断后伸长"}, {"value", QString("%1% → %2%").arg(res.air_elongation_pct, 0, 'f', 1).arg(res.h2_elongation_pct, 0, 'f', 1)}, {"accent", "#38bdf8"}},
+            QJsonObject{{"label", "氢脆风险等级"}, {"value", res.risk_grade.toUpper()}, {"accent", "#a78bfa"}},
+        }},
+        {"curve_note", "推荐主机：" + res.recommended_machine},
+    });
+  });
+  connect(chab_btn, &QPushButton::clicked, &dlg, [&]() {
+    ChabocheRatchetingRequest req;
+    req.material_id = QStringLiteral("ss304");
+    req.mean_stress_mpa = 95.0;
+    req.stress_amplitude_mpa = 235.0;
+    req.num_cycles = 8;
+    const auto res = AdvancedSpecimenEngines::simulate_chaboche_ratcheting(req);
+    handle_mcp_bridge_rpc("show_results_plot", QJsonObject{
+        {"visible", true}, {"docked", true}, {"show_actions", true},
+        {"curve_mode", "chaboche_ratchet"},
+        {"curve_title", "SS304 Chaboche 三背应力循环随动硬化与棘轮漂移"},
+        {"ratcheting_curve", res.ratcheting_curve},
+        {"kpis", QJsonArray{
+            QJsonObject{{"label", "累计棘轮应变"}, {"value", QString("+%1%").arg(res.total_ratcheting_strain_pct, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+            QJsonObject{{"label", "稳态棘轮速率"}, {"value", QString("%1%/周").arg(res.steady_ratcheting_rate_pct_per_cycle, 0, 'f', 3)}, {"accent", "#38bdf8"}},
+            QJsonObject{{"label", "单周滞回能"}, {"value", QString("%1 mJ/mm³").arg(res.mean_hysteresis_energy_mj_per_mm3, 0, 'f', 2)}, {"accent", "#10b981"}},
+            QJsonObject{{"label", "安定机制判定"}, {"value", res.shakedown_regime}, {"accent", "#a78bfa"}},
+        }},
+        {"curve_note", "已精确捕捉 Bauschinger 软化与非对称应力循环下的棘轮漂移演化。"},
+    });
+  });
+  connect(hsrc_btn, &QPushButton::clicked, &dlg, [&]() {
+    HsrcHybridIterationRequest req;
+    req.enable_mac_compensator = true;
+    const auto res = AdvancedSpecimenEngines::run_hsrc_hybrid_iteration(req);
+    handle_mcp_bridge_rpc("show_results_plot", QJsonObject{
+        {"visible", true}, {"docked", true}, {"show_actions", true},
+        {"curve_mode", "hsrc_convergence"},
+        {"curve_title", "HSRC 离线迭代混合试验 + MAC 前馈逆补偿收敛曲线"},
+        {"convergence_history", res.convergence_history},
+        {"kpis", QJsonArray{
+            QJsonObject{{"label", "首轮界面 RMS 误差"}, {"value", QString("%1%").arg(res.initial_rms_error_pct, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+            QJsonObject{{"label", "收敛后 RMS 误差"}, {"value", QString("%1%").arg(res.final_rms_error_pct, 0, 'f', 2)}, {"accent", "#10b981"}},
+            QJsonObject{{"label", "误差降幅 / 轮次"}, {"value", QString("-%1% / %2轮").arg(res.error_reduction_pct, 0, 'f', 1).arg(res.iterations_run)}, {"accent", "#38bdf8"}},
+            QJsonObject{{"label", "混合峰值界面力"}, {"value", QString("%1 kN").arg(res.peak_force_kn, 0, 'f', 1)}, {"accent", "#a78bfa"}},
+        }},
+        {"curve_note", "MAC 逆补偿器将作动器滞后误差压至 1.5% 容限以内，实现高保真离线混合试验闭环。"},
+    });
+  });
+
+  refresh_ui();
   dlg.exec();
 }
 

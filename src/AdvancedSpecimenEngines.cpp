@@ -1486,6 +1486,9 @@ LimsBundleResult AdvancedSpecimenEngines::export_sinomach_lims_bundle(
   rreq.doe_summary = req.doe_summary;
   rreq.servo_pid_summary = servo_json;
   rreq.yield_locus_summary = yield_json;
+  rreq.creep_summary = req.creep_summary;
+  rreq.hydrogen_summary = req.hydrogen_summary;
+  rreq.hsrc_summary = req.hsrc_summary;
   rreq.viewport_image_base64 = req.viewport_image_base64;
   const auto rres = generate_html_test_report(rreq);
   if (!rres.ok) {

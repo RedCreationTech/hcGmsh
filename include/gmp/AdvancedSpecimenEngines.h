@@ -216,6 +216,9 @@ struct TestReportRequest {
   QJsonObject doe_summary;            // run_specimen_doe_sweep 输出（可选）
   QJsonObject servo_pid_summary;      // simulate_servo_pid_tracking 输出（可选）
   QJsonObject yield_locus_summary;    // compute_biaxial_yield_locus 输出（可选）
+  QJsonObject creep_summary;          // simulate_creep_rupture 输出（可选）
+  QJsonObject hydrogen_summary;       // simulate_hydrogen_embrittlement 输出（可选）
+  QJsonObject hsrc_summary;           // run_hsrc_hybrid_iteration 输出（可选）
   QString viewport_image_base64;      // 可选：Live GUI 3D 视口截图（直接内嵌报告）
 };
 
@@ -318,6 +321,9 @@ struct LimsBundleRequest {
   QJsonObject doe_summary;
   QJsonObject servo_pid_summary;
   QJsonObject yield_locus_summary;
+  QJsonObject creep_summary;
+  QJsonObject hydrogen_summary;
+  QJsonObject hsrc_summary;
   QString viewport_image_base64;
 };
 
@@ -332,6 +338,159 @@ struct LimsBundleResult {
   QString servo_pid_json_path;
   QString material_card_json_path;
   QJsonArray files;  // [{name, path, size_bytes, sha256}]
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 10. 高温持久蠕变（GB/T 2039 / Norton 三阶段 + Larson-Miller 寿命外推）
+// =============================================================================
+struct CreepRuptureRequest {
+  QString material_id = QStringLiteral("inconel_718");
+  double temperature_c = 650.0;
+  double applied_stress_mpa = 520.0;
+  double duration_hours = 0.0;  // <= 0 自动推进至断裂寿命
+  QString output_csv_path;
+};
+
+struct CreepRuptureResult {
+  bool ok = false;
+  QString error;
+  QString material_id;
+  double temperature_c = 0.0;
+  double applied_stress_mpa = 0.0;
+  double min_creep_rate_per_hr = 0.0;
+  double rupture_time_hr = 0.0;
+  double rupture_strain_pct = 0.0;
+  double larson_miller_p = 0.0;
+  double allowable_stress_10kh_mpa = 0.0;
+  double allowable_stress_100kh_mpa = 0.0;
+  double tertiary_onset_hr = 0.0;
+  QString recommended_machine;
+  QJsonArray creep_curve;  // [{time_hr, creep_strain_pct, creep_rate_per_hr, damage}]
+  QString output_csv_path;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 11. 临氢环境慢应变速率拉伸（GB/T 34542 / ASTM G129 SSRT 氢脆敏感评估）
+// =============================================================================
+struct HydrogenSsrtRequest {
+  QString material_id = QStringLiteral("steel_45");
+  double hydrogen_pressure_mpa = 35.0;  // 35 MPa / 70 MPa 高压氢环境
+  double temperature_c = 25.0;
+  double strain_rate_per_s = 1e-5;
+  QString output_csv_path;
+};
+
+struct HydrogenSsrtResult {
+  bool ok = false;
+  QString error;
+  QString material_id;
+  double hydrogen_pressure_mpa = 0.0;
+  double strain_rate_per_s = 0.0;
+  double lattice_hydrogen_ppm = 0.0;
+  double air_elongation_pct = 0.0;
+  double h2_elongation_pct = 0.0;
+  double air_uts_mpa = 0.0;
+  double h2_uts_mpa = 0.0;
+  double hei_elongation_pct = 0.0;     // 断后伸长率损失指数 (%)
+  double hei_strength_pct = 0.0;       // 抗拉强度损失指数 (%)
+  QString risk_grade;                  // immune | low | moderate | severe
+  QString recommended_machine;
+  QJsonArray comparison_curve;         // [{strain_pct, air_stress_mpa, h2_stress_mpa}]
+  QString output_csv_path;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 12. Chaboche 多背应力循环随动硬化与非对称棘轮效应仿真
+// =============================================================================
+struct ChabocheRatchetingRequest {
+  QString material_id = QStringLiteral("ss304");
+  double mean_stress_mpa = 95.0;
+  double stress_amplitude_mpa = 235.0;
+  int num_cycles = 8;
+  QString output_csv_path;
+};
+
+struct ChabocheRatchetingResult {
+  bool ok = false;
+  QString error;
+  QString material_id;
+  double mean_stress_mpa = 0.0;
+  double stress_amplitude_mpa = 0.0;
+  int num_cycles = 0;
+  double first_cycle_peak_strain_pct = 0.0;
+  double final_peak_strain_pct = 0.0;
+  double total_ratcheting_strain_pct = 0.0;
+  double steady_ratcheting_rate_pct_per_cycle = 0.0;
+  double mean_hysteresis_energy_mj_per_mm3 = 0.0;
+  QString shakedown_regime;  // elastic_shakedown | plastic_shakedown | progressive_ratcheting
+  QJsonArray ratcheting_curve;  // [{strain_pct, stress_mpa, cycle}]
+  QJsonArray cycle_summary;     // [{cycle, peak_strain_pct, ratchet_strain_pct, energy_mj_mm3}]
+  QString output_csv_path;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 13. 多批次贝叶斯后验更新与主动学习补测推荐（Bayesian Active Learning）
+// =============================================================================
+struct BayesianActiveLearningRequest {
+  QString material_id = QStringLiteral("ti6al4v");
+  double prior_yield_mean_mpa = 0.0;
+  double prior_yield_std_mpa = 0.0;
+  QJsonArray observed_batches;  // [{batch_id, yield_mpa, temp_c, strain_rate}]
+  double target_ci_half_width_mpa = 15.0;
+};
+
+struct BayesianActiveLearningResult {
+  bool ok = false;
+  QString error;
+  QString material_id;
+  int observed_count = 0;
+  double prior_mean_mpa = 0.0;
+  double prior_std_mpa = 0.0;
+  double prior_a_basis_mpa = 0.0;
+  double posterior_mean_mpa = 0.0;
+  double posterior_std_mpa = 0.0;
+  double posterior_a_basis_mpa = 0.0;
+  double posterior_b_basis_mpa = 0.0;
+  double ci_reduction_pct = 0.0;
+  double allowable_gain_mpa = 0.0;
+  QString recommended_next_test;
+  QJsonArray candidate_experiments;  // [{condition, expected_info_gain, projected_a_basis_gain_mpa, cost_efficiency}]
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 14. HSRC 离线迭代混合试验闭环 + 前馈逆补偿器（对标 MTS HSRC / MAC）
+// =============================================================================
+struct HsrcHybridIterationRequest {
+  QString case_name = QStringLiteral("sinomach_hsrc_hybrid");
+  QString template_id = QStringLiteral("tensile_dogbone");
+  QString material_id = QStringLiteral("steel_45");
+  int max_iterations = 8;
+  double rms_tolerance_pct = 1.5;
+  double actuator_lag_ms = 18.0;
+  double cross_coupling_gain = 0.14;
+  bool enable_mac_compensator = true;
+  QString output_csv_path;
+};
+
+struct HsrcHybridIterationResult {
+  bool ok = false;
+  QString error;
+  QString case_name;
+  bool converged = false;
+  int iterations_run = 0;
+  double initial_rms_error_pct = 0.0;
+  double final_rms_error_pct = 0.0;
+  double error_reduction_pct = 0.0;
+  double peak_force_kn = 0.0;
+  bool mac_compensator_enabled = true;
+  QJsonArray convergence_history;  // [{iteration, disp_rms_err_pct, force_rms_err_pct, peak_lag_ms}]
+  QJsonArray interface_curve;      // [{time_s, target_mm, iter1_mm, final_mm, force_kn}]
+  QString output_csv_path;
   QJsonObject to_json() const;
 };
 
@@ -366,6 +525,21 @@ class AdvancedSpecimenEngines {
 
   static LimsBundleResult export_sinomach_lims_bundle(
       const LimsBundleRequest& req);
+
+  static CreepRuptureResult simulate_creep_rupture(
+      const CreepRuptureRequest& req);
+
+  static HydrogenSsrtResult simulate_hydrogen_embrittlement(
+      const HydrogenSsrtRequest& req);
+
+  static ChabocheRatchetingResult simulate_chaboche_ratcheting(
+      const ChabocheRatchetingRequest& req);
+
+  static BayesianActiveLearningResult update_bayesian_allowables_active_learning(
+      const BayesianActiveLearningRequest& req);
+
+  static HsrcHybridIterationResult run_hsrc_hybrid_iteration(
+      const HsrcHybridIterationRequest& req);
 };
 
 }  // namespace gmp

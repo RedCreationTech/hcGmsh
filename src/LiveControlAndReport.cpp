@@ -537,6 +537,137 @@ QString render_yield_locus_svg(const QJsonObject& yl) {
   return svg;
 }
 
+// 绘制高温持久蠕变三阶段曲线 SVG（GB/T 2039 / Larson-Miller）
+QString render_creep_svg(const QJsonObject& creep) {
+  const QJsonArray pts = creep.value("creep_curve").toArray();
+  if (pts.size() < 4) return QString();
+  double xmax = 1e-6, ymax = 1e-6;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    xmax = std::max(xmax, o.value("time_hr").toDouble());
+    ymax = std::max(ymax, o.value("creep_strain_pct").toDouble());
+  }
+  const double W = 560.0, H = 240.0;
+  const double padL = 56.0, padR = 20.0, padT = 26.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](double x) { return padL + std::clamp(x / xmax, 0.0, 1.0) * pW; };
+  auto sy = [&](double y) { return padT + pH - std::clamp(y / (ymax * 1.1), 0.0, 1.0) * pH; };
+  QString poly;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    poly += QString("%1,%2 ").arg(sx(o.value("time_hr").toDouble()), 0, 'f', 1)
+                             .arg(sy(o.value("creep_strain_pct").toDouble()), 0, 'f', 1);
+  }
+  const double xt = sx(creep.value("tertiary_onset_hr").toDouble());
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 240\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << (H - padB) << "\" x2=\"" << (W - padR) << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << padT << "\" x2=\"" << padL << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << xt << "\" y1=\"" << padT << "\" x2=\"" << xt << "\" y2=\"" << (H - padB) << "\" stroke=\"#dc2626\" stroke-width=\"1.5\" stroke-dasharray=\"5,3\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#ea580c\" stroke-width=\"2.6\" points=\"" << poly << "\"/>\n";
+  out << "<text x=\"" << (padL + 10) << "\" y=\"" << (padT + 14) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#c2410c\">"
+      << "t_r = " << QString::number(creep.value("rupture_time_hr").toDouble(), 'f', 1)
+      << " h | P_LM = " << QString::number(creep.value("larson_miller_p").toDouble(), 'f', 2)
+      << " | σ_10kh = " << QString::number(creep.value("allowable_stress_10kh_mpa").toDouble(), 'f', 1) << " MPa</text>\n";
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "High-Temperature Creep Rupture Curve (GB/T 2039, "
+      << QString::number(creep.value("temperature_c").toDouble(), 'f', 0) << "°C / "
+      << QString::number(creep.value("applied_stress_mpa").toDouble(), 'f', 0) << " MPa)</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
+// 绘制临氢 SSRT 空气 vs 高压氢对比 SVG（GB/T 34542）
+QString render_hydrogen_svg(const QJsonObject& h2) {
+  const QJsonArray pts = h2.value("comparison_curve").toArray();
+  if (pts.size() < 4) return QString();
+  double xmax = 1e-6, ymax = 1e-6;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    xmax = std::max(xmax, o.value("strain_pct").toDouble());
+    ymax = std::max(ymax, std::max(o.value("air_stress_mpa").toDouble(),
+                                   o.value("h2_stress_mpa").toDouble()));
+  }
+  const double W = 560.0, H = 240.0;
+  const double padL = 56.0, padR = 20.0, padT = 26.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](double x) { return padL + std::clamp(x / xmax, 0.0, 1.0) * pW; };
+  auto sy = [&](double y) { return padT + pH - std::clamp(y / (ymax * 1.12), 0.0, 1.0) * pH; };
+  QString poly_air, poly_h2;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    const double x = o.value("strain_pct").toDouble();
+    poly_air += QString("%1,%2 ").arg(sx(x), 0, 'f', 1).arg(sy(o.value("air_stress_mpa").toDouble()), 0, 'f', 1);
+    const double sh = o.value("h2_stress_mpa").toDouble();
+    if (sh > 0.0 || x < 0.5) {
+      poly_h2 += QString("%1,%2 ").arg(sx(x), 0, 'f', 1).arg(sy(sh), 0, 'f', 1);
+    }
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 240\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << (H - padB) << "\" x2=\"" << (W - padR) << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << padT << "\" x2=\"" << padL << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#0284c7\" stroke-width=\"2.5\" points=\"" << poly_air << "\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.4\" stroke-dasharray=\"6,3\" points=\"" << poly_h2 << "\"/>\n";
+  out << "<text x=\"" << (padL + 10) << "\" y=\"" << (padT + 14) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#0369a1\">— Air Reference (δ="
+      << QString::number(h2.value("air_elongation_pct").toDouble(), 'f', 1) << "%)</text>\n";
+  out << "<text x=\"" << (padL + 10) << "\" y=\"" << (padT + 30) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#b91c1c\">-- "
+      << QString::number(h2.value("hydrogen_pressure_mpa").toDouble(), 'f', 0)
+      << " MPa H₂ (δ=" << QString::number(h2.value("h2_elongation_pct").toDouble(), 'f', 1)
+      << "%, HEI=" << QString::number(h2.value("hei_elongation_pct").toDouble(), 'f', 1) << "%)</text>\n";
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "Hydrogen Embrittlement SSRT (GB/T 34542, Risk: "
+      << html_escape(h2.value("risk_grade").toString().toUpper()) << ")</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
+// 绘制 HSRC 混合试验多轮误差收敛 SVG
+QString render_hsrc_svg(const QJsonObject& hsrc) {
+  const QJsonArray hist = hsrc.value("convergence_history").toArray();
+  if (hist.size() < 2) return QString();
+  double ymax = 1.0;
+  for (const auto& v : hist) {
+    ymax = std::max(ymax, v.toObject().value("disp_rms_err_pct").toDouble());
+  }
+  const double W = 560.0, H = 220.0;
+  const double padL = 56.0, padR = 20.0, padT = 26.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](int i) {
+    return padL + (static_cast<double>(i) / std::max(1, static_cast<int>(hist.size()) - 1)) * pW;
+  };
+  auto sy = [&](double y) { return padT + pH - std::clamp(y / (ymax * 1.15), 0.0, 1.0) * pH; };
+  QString poly;
+  for (int i = 0; i < hist.size(); ++i) {
+    poly += QString("%1,%2 ").arg(sx(i), 0, 'f', 1)
+                             .arg(sy(hist[i].toObject().value("disp_rms_err_pct").toDouble()), 0, 'f', 1);
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 220\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << (H - padB) << "\" x2=\"" << (W - padR) << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << padT << "\" x2=\"" << padL << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#7c3aed\" stroke-width=\"2.6\" points=\"" << poly << "\"/>\n";
+  for (int i = 0; i < hist.size(); ++i) {
+    const double val = hist[i].toObject().value("disp_rms_err_pct").toDouble();
+    out << "<circle cx=\"" << sx(i) << "\" cy=\"" << sy(val) << "\" r=\"4\" fill=\"#8b5cf6\"/>\n";
+    out << "<text x=\"" << sx(i) << "\" y=\"" << (sy(val) - 7) << "\" text-anchor=\"middle\" font-size=\"10\" fill=\"#334155\">"
+        << QString::number(val, 'f', 2) << "%</text>\n";
+  }
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "HSRC + MAC Feedforward Hybrid Convergence ("
+      << QString::number(hsrc.value("initial_rms_error_pct").toDouble(), 'f', 2)
+      << "% → " << QString::number(hsrc.value("final_rms_error_pct").toDouble(), 'f', 2)
+      << "% in " << hsrc.value("iterations_run").toInt() << " iters)</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
 }  // namespace
 
 // =============================================================================
@@ -892,6 +1023,9 @@ TestReportResult AdvancedSpecimenEngines::generate_html_test_report(
   const QString doe_svg = render_doe_svg(req.doe_summary);
   const QString servo_svg = render_servo_pid_svg(req.servo_pid_summary);
   const QString yield_svg = render_yield_locus_svg(req.yield_locus_summary);
+  const QString creep_svg = render_creep_svg(req.creep_summary);
+  const QString hydrogen_svg = render_hydrogen_svg(req.hydrogen_summary);
+  const QString hsrc_svg = render_hsrc_svg(req.hsrc_summary);
 
   const QString safety = est.value("safety_status").toString("safe");
   const QString safety_color =
@@ -1029,6 +1163,24 @@ TestReportResult AdvancedSpecimenEngines::generate_html_test_report(
   if (!yield_svg.isEmpty()) {
     h << "<div class=\"sec\"><h2>ISO 16842 平面双轴屈服面分析（Hill48 vs. von Mises）</h2>\n"
       << yield_svg << "</div>\n";
+  }
+
+  // 高温持久蠕变（如有）
+  if (!creep_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>高温持久蠕变三阶段演化与 Larson-Miller 寿命外推</h2>\n"
+      << creep_svg << "</div>\n";
+  }
+
+  // 临氢 SSRT 氢脆敏感评估（如有）
+  if (!hydrogen_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>临氢慢应变速率拉伸（SSRT）与氢脆敏感指数评估</h2>\n"
+      << hydrogen_svg << "</div>\n";
+  }
+
+  // HSRC 迭代混合试验收敛（如有）
+  if (!hsrc_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>HSRC 离线迭代混合试验与前馈逆补偿收敛曲线</h2>\n"
+      << hsrc_svg << "</div>\n";
   }
 
   // 工程溯源表

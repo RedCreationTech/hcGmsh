@@ -389,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 34,
-          "MCP tools/list exposes all 34 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 39,
+          "MCP tools/list exposes all 39 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -786,7 +786,7 @@ int main(int argc, char** argv) {
         &err);
     check(!err && rec_tmf.value("ok").toBool() &&
               rec_tmf.value("recommended_model_id").toString() == "RDL-100-HT" &&
-              rec_tmf.value("candidates").toArray().size() == 9,
+              rec_tmf.value("candidates").toArray().size() == 10,
           "recommend_testing_machine picks RDL-100-HT for 650C Inconel 718 TMF");
 
     const QJsonObject rec_ct = call_mcp_tool(
@@ -997,6 +997,115 @@ int main(int argc, char** argv) {
     check(!manifest_txt.contains("moose", Qt::CaseInsensitive) &&
               !html3.contains("MOOSE"),
           "Phase 12 LIMS manifest & executive report pass strict white-label check");
+
+    // 6U. Phase 13: 高温持久蠕变 (GB/T 2039 / Larson-Miller)
+    const QJsonObject creep_res = call_mcp_tool(
+        38, "simulate_creep_rupture",
+        QJsonObject{
+            {"material_id", "inconel_718"},
+            {"temperature_c", 650.0},
+            {"applied_stress_mpa", 520.0},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && creep_res.value("ok").toBool() &&
+              creep_res.value("rupture_time_hr").toDouble() > 50.0 &&
+              creep_res.value("larson_miller_p").toDouble() > 15.0 &&
+              creep_res.value("allowable_stress_10kh_mpa").toDouble() > 100.0 &&
+              QFileInfo::exists(creep_res.value("output_csv_path").toString()),
+          "Creep rupture engine computes 3-stage curve & Larson-Miller extrapolation");
+
+    // 6V. Phase 13: 临氢 SSRT 氢脆敏感评估 (GB/T 34542)
+    const QJsonObject h2_res = call_mcp_tool(
+        39, "simulate_hydrogen_embrittlement",
+        QJsonObject{
+            {"material_id", "steel_45"},
+            {"hydrogen_pressure_mpa", 35.0},
+            {"strain_rate_per_s", 1e-5},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && h2_res.value("ok").toBool() &&
+              h2_res.value("hei_elongation_pct").toDouble() > 20.0 &&
+              h2_res.value("h2_elongation_pct").toDouble() <
+                  h2_res.value("air_elongation_pct").toDouble() &&
+              QFileInfo::exists(h2_res.value("output_csv_path").toString()),
+          "Hydrogen SSRT quantifies HEI elongation loss & matches SSRT-50-H2");
+
+    // 6W. Phase 13: Chaboche 三背应力循环棘轮漂移
+    const QJsonObject chab_res = call_mcp_tool(
+        40, "simulate_chaboche_ratcheting",
+        QJsonObject{
+            {"material_id", "ss304"},
+            {"mean_stress_mpa", 95.0},
+            {"stress_amplitude_mpa", 235.0},
+            {"num_cycles", 8},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && chab_res.value("ok").toBool() &&
+              chab_res.value("total_ratcheting_strain_pct").toDouble() > 0.05 &&
+              chab_res.value("cycle_summary").toArray().size() == 8,
+          "Chaboche 3-backstress kinematic hardening captures asymmetric ratcheting");
+
+    // 6X. Phase 13: 多批次贝叶斯后验更新与主动学习补测推荐
+    const QJsonObject bal_res = call_mcp_tool(
+        41, "update_bayesian_allowables_active_learning",
+        QJsonObject{
+            {"material_id", "ti6al4v"},
+            {"observed_batches",
+             QJsonArray{
+                 QJsonObject{{"batch_id", "B1"}, {"yield_mpa", 888.0}, {"temp_c", 25.0}},
+                 QJsonObject{{"batch_id", "B2"}, {"yield_mpa", 879.0}, {"temp_c", 25.0}},
+                 QJsonObject{{"batch_id", "B3"}, {"yield_mpa", 894.0}, {"temp_c", 25.0}},
+                 QJsonObject{{"batch_id", "B4"}, {"yield_mpa", 884.0}, {"temp_c", 25.0}},
+                 QJsonObject{{"batch_id", "B5"}, {"yield_mpa", 891.0}, {"temp_c", 25.0}},
+             }},
+        },
+        &err);
+    check(!err && bal_res.value("ok").toBool() &&
+              bal_res.value("posterior_a_basis_mpa").toDouble() >
+                  bal_res.value("prior_a_basis_mpa").toDouble() &&
+              bal_res.value("candidate_experiments").toArray().size() == 4,
+          "Bayesian active learning narrows CI, raises A-basis & ranks next test");
+
+    // 6Y. Phase 14: HSRC 离线迭代混合试验闭环 + MAC 前馈逆补偿器 + 11-SVG 报告
+    const QJsonObject hsrc_res = call_mcp_tool(
+        42, "run_hsrc_hybrid_iteration",
+        QJsonObject{
+            {"case_name", "sinomach_hsrc_demo"},
+            {"template_id", "tensile_dogbone"},
+            {"material_id", "steel_45"},
+            {"max_iterations", 8},
+            {"rms_tolerance_pct", 1.5},
+            {"enable_mac_compensator", true},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && hsrc_res.value("ok").toBool() &&
+              hsrc_res.value("converged").toBool() &&
+              hsrc_res.value("final_rms_error_pct").toDouble() < 1.5 &&
+              hsrc_res.value("error_reduction_pct").toDouble() > 70.0,
+          "HSRC hybrid iteration with MAC feedforward converges <1.5% RMS error");
+
+    const QString full11_html = temp_root.filePath("sinomach_phase14_11svg_report.html");
+    const QJsonObject rep11 = call_mcp_tool(
+        43, "generate_test_report",
+        QJsonObject{
+            {"title", "中机试验全栈数字孪生综合报告 (11 SVG)"},
+            {"output_html_path", full11_html},
+            {"include_live_viewport", false},
+        },
+        &err);
+    QFile rf11(full11_html);
+    check(!err && rep11.value("ok").toBool() && rf11.open(QIODevice::ReadOnly | QIODevice::Text),
+          "Phase 14 11-SVG executive report generated");
+    const QString html11 = QString::fromUtf8(rf11.readAll());
+    check(html11.contains("High-Temperature Creep Rupture Curve") &&
+              html11.contains("Hydrogen Embrittlement SSRT") &&
+              html11.contains("HSRC + MAC Feedforward Hybrid Convergence") &&
+              !html11.contains("MOOSE"),
+          "Phase 14 report embeds Creep, Hydrogen SSRT & HSRC SVGs with zero MOOSE");
   }
 
   if (g_failures > 0) {

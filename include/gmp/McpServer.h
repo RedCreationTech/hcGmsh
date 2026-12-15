@@ -112,6 +112,17 @@ class McpServer : public QObject {
                                                bool* is_error);
   QJsonObject tool_export_sinomach_lims_bundle(const QJsonObject& args,
                                                bool* is_error);
+  // Phase 13–14 高温蠕变 / 临氢 SSRT / Chaboche 棘轮 / 贝叶斯主动学习 / HSRC 混合迭代
+  QJsonObject tool_simulate_creep_rupture(const QJsonObject& args,
+                                          bool* is_error);
+  QJsonObject tool_simulate_hydrogen_embrittlement(const QJsonObject& args,
+                                                   bool* is_error);
+  QJsonObject tool_simulate_chaboche_ratcheting(const QJsonObject& args,
+                                                bool* is_error);
+  QJsonObject tool_update_bayesian_allowables_active_learning(
+      const QJsonObject& args, bool* is_error);
+  QJsonObject tool_run_hsrc_hybrid_iteration(const QJsonObject& args,
+                                             bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,
@@ -143,6 +154,9 @@ class McpServer : public QObject {
   QJsonObject latest_doe_json_;
   QJsonObject latest_servo_pid_json_;
   QJsonObject latest_yield_locus_json_;
+  QJsonObject latest_creep_json_;
+  QJsonObject latest_hydrogen_json_;
+  QJsonObject latest_hsrc_json_;
   QTcpServer* http_server_ = nullptr;
 };
 

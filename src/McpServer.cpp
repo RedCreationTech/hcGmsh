@@ -586,7 +586,7 @@ QJsonObject McpServer::handle_tools_list() {
           {"banner", prop_str("同步写入状态栏与操作日志的说明文本")},
           {"show_results_plot", prop_bool("是否打开/关闭内嵌结果曲线与指标摘要面板")},
           {"csv_path", prop_str("加载到结果曲线面板的 CSV 文件路径（默认当前会话最新 CSV）")},
-          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis", "servo_tracking", "exp_overlay", "allowables_hist", "yield_locus"})},
+          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis", "servo_tracking", "exp_overlay", "allowables_hist", "yield_locus", "creep_curve", "ssrt_hydrogen", "chaboche_ratchet", "hsrc_convergence"})},
           {"curve_title", prop_str("结果摘要面板标题")},
           {"curve_note", prop_str("结果工程结论说明")},
           {"frame_stiffness_kn_per_mm", prop_num("柔度对比模式机架刚度 (kN/mm)，默认 220")},
@@ -739,6 +739,63 @@ QJsonObject McpServer::handle_tools_list() {
           {"target_frequency_hz", prop_num("动态频率 (Hz)")},
           {"output_dir", prop_str("交付包输出目录（可选，默认写入工作区）")},
           {"include_live_viewport", prop_bool("Live 模式下是否自动抓取当前 3D 云图嵌入白标报告，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "simulate_creep_rupture",
+      "高温持久蠕变三阶段演化与 Larson-Miller 寿命外推（GB/T 2039 / ASTM E139）：结合 Arrhenius-Norton 稳态速率、Andrade 初始瞬态与 Kachanov-Rabotnov 第三阶段加速损伤，输出持久断裂寿命、Larson-Miller 参数 P_LM、1万/10万小时许用应力与中机 RDL-100-HT 选型。",
+      {
+          {"material_id", prop_str("材料预设 ID", {"inconel_718", "ti6al4v", "ss304", "steel_45", "steel_q235", "al_6061_t6"})},
+          {"temperature_c", prop_num("高温炉试验温度 (°C)，默认 650")},
+          {"applied_stress_mpa", prop_num("恒定持久应力 (MPa)，默认 520")},
+          {"duration_hours", prop_num("仿真时长 (小时，<=0 自动推进至持久断裂)")},
+          {"output_csv_path", prop_str("可选：导出蠕变曲线 CSV 路径")},
+          {"sync_gui", prop_bool("Live 模式下是否同步渲染蠕变三阶段曲线，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "simulate_hydrogen_embrittlement",
+      "临氢环境慢应变速率拉伸（GB/T 34542 / ASTM G129 SSRT）氢脆敏感评估：基于 Sieverts 晶格溶氢与应变率扩散渗透模型，对比空气基准与高压氢气环境应力-应变曲线，量化伸长率损失指数 HEI、晶格氢浓度与风险等级，匹配中机 SSRT-50-H2 高压釜系统。",
+      {
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "ss304", "inconel_718", "ti6al4v", "steel_q235", "al_6061_t6"})},
+          {"hydrogen_pressure_mpa", prop_num("氢气压力 (MPa)，如 35 或 70，默认 35")},
+          {"temperature_c", prop_num("环境温度 (°C)，默认 25")},
+          {"strain_rate_per_s", prop_num("慢应变速率 (1/s)，默认 1e-5")},
+          {"output_csv_path", prop_str("可选：导出空气 vs 临氢对比 CSV 路径")},
+          {"sync_gui", prop_bool("Live 模式下是否同步渲染临氢对比曲线，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "simulate_chaboche_ratcheting",
+      "Chaboche 三背应力循环随动硬化与非对称应力循环棘轮效应仿真：精准复现 Bauschinger 软化、多周次塑性棘轮应变累积与安定机制判定（弹性安定 / 塑性安定 / 渐进棘轮），输出完整多周次滞回漂移曲线。",
+      {
+          {"material_id", prop_str("材料预设 ID", {"ss304", "steel_45", "inconel_718", "ti6al4v", "al_6061_t6"})},
+          {"mean_stress_mpa", prop_num("平均应力 σ_m (MPa)，默认 95")},
+          {"stress_amplitude_mpa", prop_num("应力幅 σ_a (MPa)，默认 235")},
+          {"num_cycles", prop_int("循环周次 (2-30)，默认 8")},
+          {"output_csv_path", prop_str("可选：导出多周棘轮 CSV 路径")},
+          {"sync_gui", prop_bool("Live 模式下是否同步渲染棘轮漂移曲线，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "update_bayesian_allowables_active_learning",
+      "多批次实测驱动的贝叶斯虚拟许用值后验更新与主动学习补测推荐：融合先验分布与多批次实测屈服数据，量化不确定度压缩与 A/B-Basis 许用值提升幅度，并按期望信息增益（EIG）排序推荐最具性价比的下一根物理补测工况。",
+      {
+          {"material_id", prop_str("材料预设 ID", {"ti6al4v", "inconel_718", "steel_45", "ss304", "al_6061_t6"})},
+          {"prior_yield_mean_mpa", prop_num("先验屈服均值 (MPa，<=0 使用材料库名义值)")},
+          {"prior_yield_std_mpa", prop_num("先验标准差 (MPa)")},
+          {"observed_batches", prop_arr("多批次实测样本 [{batch_id, yield_mpa, temp_c, strain_rate}]")},
+          {"target_ci_half_width_mpa", prop_num("目标置信半宽 (MPa)，默认 15")},
+      }));
+  tools.append(make_tool_def(
+      "run_hsrc_hybrid_iteration",
+      "HSRC 离线迭代混合试验闭环 + 轻量化前馈逆补偿器（对标 MTS HSRC / MAC）：耦合数值子结构与含滞后/交叉耦合的虚拟物理作动器台架，执行多轮离线迭代收敛并量化界面位移与支反力 RMS 误差降幅。",
+      {
+          {"case_name", prop_str("混合试验算例名称")},
+          {"template_id", prop_str("子结构试样模板 ID", {"tensile_dogbone", "cruciform_biaxial", "mt20_notched_plate", "compression_cylinder"})},
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "ss304", "al_6061_t6", "ti6al4v"})},
+          {"max_iterations", prop_int("最大迭代轮次 (2-20)，默认 8")},
+          {"rms_tolerance_pct", prop_num("界面收敛 RMS 容限 (%)，默认 1.5")},
+          {"actuator_lag_ms", prop_num("物理作动器等效时滞 (ms)，默认 18")},
+          {"enable_mac_compensator", prop_bool("是否启用 MAC 前馈逆补偿器，默认 true")},
+          {"output_csv_path", prop_str("可选：导出混合试验界面时程 CSV 路径")},
+          {"sync_gui", prop_bool("Live 模式下是否同步渲染 HSRC 收敛曲线，默认 true")},
       }));
 
   QJsonObject res;
@@ -1011,6 +1068,21 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("export_sinomach_lims_bundle")) {
     return tool_export_sinomach_lims_bundle(args, is_error);
+  }
+  if (name == QLatin1String("simulate_creep_rupture")) {
+    return tool_simulate_creep_rupture(args, is_error);
+  }
+  if (name == QLatin1String("simulate_hydrogen_embrittlement")) {
+    return tool_simulate_hydrogen_embrittlement(args, is_error);
+  }
+  if (name == QLatin1String("simulate_chaboche_ratcheting")) {
+    return tool_simulate_chaboche_ratcheting(args, is_error);
+  }
+  if (name == QLatin1String("update_bayesian_allowables_active_learning")) {
+    return tool_update_bayesian_allowables_active_learning(args, is_error);
+  }
+  if (name == QLatin1String("run_hsrc_hybrid_iteration")) {
+    return tool_run_hsrc_hybrid_iteration(args, is_error);
   }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
@@ -1974,6 +2046,9 @@ QJsonObject McpServer::tool_generate_test_report(const QJsonObject& args,
   req.doe_summary = latest_doe_json_;
   req.servo_pid_summary = latest_servo_pid_json_;
   req.yield_locus_summary = latest_yield_locus_json_;
+  req.creep_summary = latest_creep_json_;
+  req.hydrogen_summary = latest_hydrogen_json_;
+  req.hsrc_summary = latest_hsrc_json_;
 
   if (args.value("include_live_viewport").toBool(true) &&
       !config_.gui_bridge_url.isEmpty()) {
@@ -2014,6 +2089,8 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
                           "frame_stiffness_kn_per_mm", "kpis", "banner",
                           "tracking_curve", "overlay_curve", "histogram",
                           "hill48_locus", "vonmises_locus",
+                          "creep_curve", "comparison_curve",
+                          "ratcheting_curve", "convergence_history",
                           "a_basis", "b_basis", "x_label", "show_actions"}) {
       if (args.contains(QLatin1String(k))) {
         plot_params.insert(QLatin1String(k), args.value(QLatin1String(k)));
@@ -2527,6 +2604,9 @@ QJsonObject McpServer::tool_export_sinomach_lims_bundle(
   req.doe_summary = latest_doe_json_;
   req.servo_pid_summary = latest_servo_pid_json_;
   req.yield_locus_summary = latest_yield_locus_json_;
+  req.creep_summary = latest_creep_json_;
+  req.hydrogen_summary = latest_hydrogen_json_;
+  req.hsrc_summary = latest_hsrc_json_;
 
   if (args.value("include_live_viewport").toBool(true) &&
       !config_.gui_bridge_url.isEmpty()) {
@@ -2542,6 +2622,203 @@ QJsonObject McpServer::tool_export_sinomach_lims_bundle(
   const auto res = AdvancedSpecimenEngines::export_sinomach_lims_bundle(req);
   if (!res.ok && is_error) *is_error = true;
   return res.to_json();
+}
+
+QJsonObject McpServer::tool_simulate_creep_rupture(const QJsonObject& args,
+                                                   bool* is_error) {
+  CreepRuptureRequest req;
+  req.material_id =
+      args.value("material_id").toString(QStringLiteral("inconel_718")).trimmed();
+  req.temperature_c = args.value("temperature_c").toDouble(650.0);
+  req.applied_stress_mpa = args.value("applied_stress_mpa").toDouble(520.0);
+  req.duration_hours = args.value("duration_hours").toDouble(0.0);
+  req.output_csv_path = args.value("output_csv_path").toString().trimmed();
+  if (req.output_csv_path.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_csv_path =
+        QDir(config_.default_workspace).filePath(QStringLiteral("creep_rupture.csv"));
+  }
+  const auto res = AdvancedSpecimenEngines::simulate_creep_rupture(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  QJsonObject out = res.to_json();
+  latest_creep_json_ = out;
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "creep_curve"},
+            {"curve_title", QString("GB/T 2039 高温持久蠕变三阶段曲线 (%1 @ %2°C)").arg(res.material_id).arg(res.temperature_c, 0, 'f', 0)},
+            {"creep_curve", res.creep_curve},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "持久断裂寿命 t_r"}, {"value", QString("%1 h").arg(res.rupture_time_hr, 0, 'f', 1)}, {"accent", "#f97316"}},
+                 QJsonObject{{"label", "Larson-Miller P"}, {"value", QString::number(res.larson_miller_p, 'f', 2)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "1万小时许用应力"}, {"value", QString("%1 MPa").arg(res.allowable_stress_10kh_mpa, 0, 'f', 1)}, {"accent", "#10b981"}},
+                 QJsonObject{{"label", "第三阶段起裂"}, {"value", QString("%1 h").arg(res.tertiary_onset_hr, 0, 'f', 1)}, {"accent", "#f43f5e"}},
+             }},
+            {"curve_note", "匹配主机：" + res.recommended_machine},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_simulate_hydrogen_embrittlement(
+    const QJsonObject& args, bool* is_error) {
+  HydrogenSsrtRequest req;
+  req.material_id =
+      args.value("material_id").toString(QStringLiteral("steel_45")).trimmed();
+  req.hydrogen_pressure_mpa = args.value("hydrogen_pressure_mpa").toDouble(35.0);
+  req.temperature_c = args.value("temperature_c").toDouble(25.0);
+  req.strain_rate_per_s = args.value("strain_rate_per_s").toDouble(1e-5);
+  req.output_csv_path = args.value("output_csv_path").toString().trimmed();
+  if (req.output_csv_path.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_csv_path =
+        QDir(config_.default_workspace).filePath(QStringLiteral("hydrogen_ssrt.csv"));
+  }
+  const auto res = AdvancedSpecimenEngines::simulate_hydrogen_embrittlement(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  QJsonObject out = res.to_json();
+  latest_hydrogen_json_ = out;
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "ssrt_hydrogen"},
+            {"curve_title", QString("GB/T 34542 临氢慢应变速率拉伸（%1 MPa H₂ 氢脆评估）").arg(res.hydrogen_pressure_mpa, 0, 'f', 0)},
+            {"comparison_curve", res.comparison_curve},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "伸长率氢脆指数 HEI"}, {"value", QString("%1%").arg(res.hei_elongation_pct, 0, 'f', 1)}, {"accent", "#f43f5e"}},
+                 QJsonObject{{"label", "晶格氢浓度 C_H"}, {"value", QString("%1 ppm").arg(res.lattice_hydrogen_ppm, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+                 QJsonObject{{"label", "空气→临氢伸长率"}, {"value", QString("%1% → %2%").arg(res.air_elongation_pct, 0, 'f', 1).arg(res.h2_elongation_pct, 0, 'f', 1)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "氢脆敏感等级"}, {"value", res.risk_grade.toUpper()}, {"accent", "#a78bfa"}},
+             }},
+            {"curve_note", "匹配主机：" + res.recommended_machine},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_simulate_chaboche_ratcheting(
+    const QJsonObject& args, bool* is_error) {
+  ChabocheRatchetingRequest req;
+  req.material_id =
+      args.value("material_id").toString(QStringLiteral("ss304")).trimmed();
+  req.mean_stress_mpa = args.value("mean_stress_mpa").toDouble(95.0);
+  req.stress_amplitude_mpa = args.value("stress_amplitude_mpa").toDouble(235.0);
+  req.num_cycles = args.value("num_cycles").toInt(8);
+  req.output_csv_path = args.value("output_csv_path").toString().trimmed();
+  if (req.output_csv_path.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_csv_path = QDir(config_.default_workspace)
+                              .filePath(QStringLiteral("chaboche_ratcheting.csv"));
+  }
+  const auto res = AdvancedSpecimenEngines::simulate_chaboche_ratcheting(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  QJsonObject out = res.to_json();
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "chaboche_ratchet"},
+            {"curve_title", "Chaboche 三背应力循环随动硬化与棘轮漂移"},
+            {"ratcheting_curve", res.ratcheting_curve},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "累计棘轮应变"}, {"value", QString("+%1%").arg(res.total_ratcheting_strain_pct, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+                 QJsonObject{{"label", "稳态棘轮速率"}, {"value", QString("%1%/周").arg(res.steady_ratcheting_rate_pct_per_cycle, 0, 'f', 3)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "单周滞回能"}, {"value", QString("%1 mJ/mm³").arg(res.mean_hysteresis_energy_mj_per_mm3, 0, 'f', 2)}, {"accent", "#10b981"}},
+                 QJsonObject{{"label", "安定机制"}, {"value", res.shakedown_regime}, {"accent", "#a78bfa"}},
+             }},
+            {"curve_note", "精准复现 Bauschinger 软化与非对称应力循环下的棘轮漂移演化。"},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_update_bayesian_allowables_active_learning(
+    const QJsonObject& args, bool* is_error) {
+  BayesianActiveLearningRequest req;
+  req.material_id =
+      args.value("material_id").toString(QStringLiteral("ti6al4v")).trimmed();
+  req.prior_yield_mean_mpa = args.value("prior_yield_mean_mpa").toDouble(0.0);
+  req.prior_yield_std_mpa = args.value("prior_yield_std_mpa").toDouble(0.0);
+  req.observed_batches = args.value("observed_batches").toArray();
+  req.target_ci_half_width_mpa =
+      args.value("target_ci_half_width_mpa").toDouble(15.0);
+  const auto res =
+      AdvancedSpecimenEngines::update_bayesian_allowables_active_learning(req);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_run_hsrc_hybrid_iteration(
+    const QJsonObject& args, bool* is_error) {
+  HsrcHybridIterationRequest req;
+  req.case_name = args.value("case_name").toString(req.case_name);
+  req.template_id = args.value("template_id").toString(req.template_id);
+  req.material_id = args.value("material_id").toString(req.material_id);
+  req.max_iterations = args.value("max_iterations").toInt(8);
+  req.rms_tolerance_pct = args.value("rms_tolerance_pct").toDouble(1.5);
+  req.actuator_lag_ms = args.value("actuator_lag_ms").toDouble(18.0);
+  req.enable_mac_compensator = args.value("enable_mac_compensator").toBool(true);
+  req.output_csv_path = args.value("output_csv_path").toString().trimmed();
+  if (req.output_csv_path.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_csv_path = QDir(config_.default_workspace)
+                              .filePath(QStringLiteral("hsrc_hybrid_interface.csv"));
+  }
+  const auto res = AdvancedSpecimenEngines::run_hsrc_hybrid_iteration(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  QJsonObject out = res.to_json();
+  latest_hsrc_json_ = out;
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "hsrc_convergence"},
+            {"curve_title", "HSRC 离线迭代混合试验 + MAC 前馈逆补偿收敛"},
+            {"convergence_history", res.convergence_history},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "首轮界面 RMS 误差"}, {"value", QString("%1%").arg(res.initial_rms_error_pct, 0, 'f', 2)}, {"accent", "#f59e0b"}},
+                 QJsonObject{{"label", "收敛后 RMS 误差"}, {"value", QString("%1%").arg(res.final_rms_error_pct, 0, 'f', 2)}, {"accent", "#10b981"}},
+                 QJsonObject{{"label", "误差降幅 / 轮次"}, {"value", QString("-%1% / %2轮").arg(res.error_reduction_pct, 0, 'f', 1).arg(res.iterations_run)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "混合峰值界面力"}, {"value", QString("%1 kN").arg(res.peak_force_kn, 0, 'f', 1)}, {"accent", "#a78bfa"}},
+             }},
+            {"curve_note", "MAC 逆补偿器将作动器滞后与交叉耦合误差收敛至 1.5% 容限以内。"},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {
