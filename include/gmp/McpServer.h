@@ -97,6 +97,11 @@ class McpServer : public QObject {
                                           bool* is_error);
   QJsonObject tool_analyze_cyclic_fatigue_hysteresis(const QJsonObject& args,
                                                      bool* is_error);
+  // Phase 8 中机试验主机选型与国标/ASTM 试验规程波形包
+  QJsonObject tool_recommend_testing_machine(const QJsonObject& args,
+                                             bool* is_error);
+  QJsonObject tool_generate_test_procedure(const QJsonObject& args,
+                                           bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,

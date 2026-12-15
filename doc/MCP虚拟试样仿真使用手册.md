@@ -77,10 +77,13 @@ GMP_LIMS_BASE_URL="http://127.0.0.1:8200" \
 
 ---
 
-## 4. 28 个 MCP 工具速查
+## 4. 30 个 MCP 工具速查
 
 - **发现与检查**：`list_specimen_templates`、`list_material_presets`、`check_simulation_backend`
-- **秒级预检（防过载/防撞机）**：`estimate_virtual_specimen`
+- **秒级预检、主机选型与试验规程（中机试验装备库）**：
+  - `estimate_virtual_specimen`（防撞机/防过载毫秒预检）
+  - `recommend_testing_machine`（内置 DNS/SDS/RDL/WAW 8 款中机试验主力机型库，按 JJG 139 / ISO 7500-1 黄金量程带自动选型主机、夹具、引伸计/DIC，并预测无引伸计机架柔度误差）
+  - `generate_test_procedure`（一键生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 的试验室 SOP 指导书、安全联锁参数与控制器作动器目标波形 CSV）
 - **建模与划网**：`create_specimen_simulation`、`build_specimen_mesh`
 - **输入与合同校核**：`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot`
 - **本地与远程求解闭环**：

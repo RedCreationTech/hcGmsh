@@ -1833,4 +1833,417 @@ CyclicHysteresisResult VirtualSpecimenService::analyze_cyclic_hysteresis(
   return out;
 }
 
+QJsonObject TestingMachineProfile::to_json() const {
+  QJsonObject o;
+  o.insert("model_id", model_id);
+  o.insert("display_name", display_name);
+  o.insert("series", series);
+  o.insert("capacity_kn", capacity_kn);
+  o.insert("max_stroke_mm", max_stroke_mm);
+  o.insert("frame_stiffness_kn_per_mm", frame_stiffness_kn_per_mm);
+  o.insert("max_frequency_hz", max_frequency_hz);
+  o.insert("max_furnace_temp_c", max_furnace_temp_c);
+  o.insert("accuracy_class", accuracy_class);
+  o.insert("notes", notes);
+  return o;
+}
+
+QJsonObject MachineRecommendationResult::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("recommended_model_id", recommended_model_id);
+  o.insert("recommended_display_name", recommended_display_name);
+  o.insert("recommended_capacity_kn", recommended_capacity_kn);
+  o.insert("load_utilization_pct", load_utilization_pct);
+  o.insert("predicted_compliance_error_pct", predicted_compliance_error_pct);
+  o.insert("recommended_grip", recommended_grip);
+  o.insert("recommended_extensometer", recommended_extensometer);
+  o.insert("selection_reasons", QJsonArray::fromStringList(selection_reasons));
+  o.insert("candidates", candidates);
+  return o;
+}
+
+QJsonObject TestProcedureResult::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("standard_ref", standard_ref);
+  o.insert("control_method", control_method);
+  o.insert("procedure_md_path", procedure_md_path);
+  o.insert("waveform_csv_path", waveform_csv_path);
+  o.insert("procedure_json_path", procedure_json_path);
+  o.insert("load_alarm_kn", load_alarm_kn);
+  o.insert("stroke_alarm_mm", stroke_alarm_mm);
+  o.insert("extensometer_removal_strain_pct", extensometer_removal_strain_pct);
+  o.insert("waveform_points", waveform_points);
+  o.insert("machine_recommendation", machine_recommendation);
+  o.insert("steps", steps);
+  return o;
+}
+
+QList<TestingMachineProfile> VirtualSpecimenService::testing_machine_catalog() {
+  return {
+      {"DNS-10", "中机试验 DNS-10 电子万能试验机 (10 kN)", "electromechanical",
+       10.0, 600.0, 45.0, 0.0, 25.0, "0.5级 (ISO 7500-1 / JJG 139)",
+       "适用于薄膜、小截面铝合金、高分子与微载荷精密力学测试"},
+      {"DNS-50", "中机试验 DNS-50 电子万能试验机 (50 kN)", "electromechanical",
+       50.0, 800.0, 140.0, 0.0, 25.0, "0.5级 (ISO 7500-1 / JJG 139)",
+       "常规金属薄板、复合材料标准拉伸/弯曲/剥离主力机型"},
+      {"DNS-100", "中机试验 DNS-100 电子万能试验机 (100 kN)", "electromechanical",
+       100.0, 1000.0, 220.0, 0.0, 25.0, "0.5级 (ISO 7500-1 / JJG 139)",
+       "试验室标准主力机型，覆盖 GB/T 228.1 / 7314 / MT2.0 常规金属试样"},
+      {"DNS-300", "中机试验 DNS-300 电子万能试验机 (300 kN)", "electromechanical",
+       300.0, 1000.0, 420.0, 0.0, 25.0, "0.5级 (ISO 7500-1 / JJG 139)",
+       "高强钢、大截面棒材及高刚度压缩试验"},
+      {"SDS-100", "中机试验 SDS-100 电液伺服动静万能试验机 (100 kN / 50 Hz)",
+       "servo_hydraulic", 100.0, 150.0, 260.0, 50.0, 25.0,
+       "0.5级动态闭环 (ASTM E467 / E606)",
+       "支持 CT 疲劳预制裂纹、低周疲劳滞回环 (LCF) 及高频疲劳测试"},
+      {"SDS-250", "中机试验 SDS-250 电液伺服动静万能试验机 (250 kN / 30 Hz)",
+       "servo_hydraulic", 250.0, 150.0, 480.0, 30.0, 25.0,
+       "0.5级动态闭环 (ASTM E467 / E399)",
+       "大载荷断裂韧度 CT/SE(B)、钛合金/高强钢低周疲劳与混合试验"},
+      {"RDL-100-HT", "中机试验 RDL-100-HT 高温蠕变与 TMF 热机械疲劳系统 (100 kN / 1200°C)",
+       "high_temp_tmf", 100.0, 120.0, 210.0, 10.0, 1200.0,
+       "0.5级 + ±1°C 炉温控制 (ASTM E2368 / GB/T 2039)",
+       "配置三段式对开高温炉、水冷液压夹具与高频感应/同反相 TMF 控制器"},
+      {"WAW-1000", "中机试验 WAW-1000 微机控制电液伺服万能试验机 (1000 kN)",
+       "heavy_universal", 1000.0, 250.0, 950.0, 0.0, 25.0,
+       "0.5级重载机架 (GB/T 228.1 / 7314)",
+       "大规格棒材、重载圆柱压缩与高吨位结构件测试"},
+  };
+}
+
+MachineRecommendationResult VirtualSpecimenService::recommend_testing_machine(
+    const VirtualTestConfig& config, double target_frequency_hz) {
+  MachineRecommendationResult out;
+  const VirtualSpecimenEstimate est = estimate(config);
+  if (!est.ok) {
+    out.error = est.error;
+    return out;
+  }
+
+  const bool needs_furnace =
+      (config.template_id == QLatin1String("tmf_high_temp"));
+  const double req_temp_c =
+      needs_furnace ? std::max(25.0, config.furnace_temp_k - 273.15) : 25.0;
+  const bool needs_dynamic =
+      (config.loading_mode == QLatin1String("cyclic_lcf") ||
+       config.template_id == QLatin1String("ct_fracture") ||
+       target_frequency_hz > 0.1);
+  const double req_freq =
+      needs_dynamic ? std::max(1.0, target_frequency_hz) : 0.0;
+
+  // 配套夹具与引伸计推荐
+  if (config.template_id == QLatin1String("ct_fracture")) {
+    out.recommended_grip = QStringLiteral("ASTM E399 专用双耳 U 型销孔拉伸夹具 (配淬火加载销)");
+    out.recommended_extensometer = QStringLiteral("COD 裂纹张开位移夹式引伸计 (0.5级, 刀口距 5/10 mm)");
+  } else if (config.template_id == QLatin1String("compression_cylinder")) {
+    out.recommended_grip = QStringLiteral("自调心球面碳化钨/淬火钢上下压盘 (配对中刻度环)");
+    out.recommended_extensometer = QStringLiteral("压缩微变形平均引伸计 / 激光非接触视频引伸计");
+  } else if (config.template_id == QLatin1String("mt20_notched_plate")) {
+    out.recommended_grip = QStringLiteral("液压平推防滑楔形夹具 (保证宽板零滑移与对中)");
+    out.recommended_extensometer = QStringLiteral("2D/3D 数字图像相关光学全场应变系统 (Stereo-DIC)");
+  } else if (config.template_id == QLatin1String("tmf_high_temp")) {
+    out.recommended_grip = QStringLiteral("水冷耐热合金螺纹/液压夹头 + 三段式对开高温炉");
+    out.recommended_extensometer = QStringLiteral("耐高温氧化铝陶瓷杆引伸计 (1200°C, 标距 25 mm)");
+  } else {
+    out.recommended_grip = QStringLiteral("液压平推楔形拉伸夹具 (配锯齿/V 型颚板)");
+    out.recommended_extensometer = QStringLiteral("0.5级电子接触式引伸计 (标距 50 mm, 量程 25 mm) 或视频引伸计");
+  }
+
+  struct ScoredRig {
+    TestingMachineProfile profile;
+    double score = 0.0;
+    bool compatible = true;
+    double util_pct = 0.0;
+    double comp_err_pct = 0.0;
+    QStringList reasons;
+  };
+  QList<ScoredRig> scored;
+
+  const double req_force = std::max(0.1, est.peak_force_kn);
+  const double req_stroke = std::max(0.1, est.estimated_stroke_mm);
+  const double k_spec = std::max(0.0, est.elastic_stiffness_kn_per_mm);
+
+  for (const auto& m : testing_machine_catalog()) {
+    ScoredRig s;
+    s.profile = m;
+    s.util_pct = 100.0 * req_force / m.capacity_kn;
+    if (k_spec > 1e-6 && m.frame_stiffness_kn_per_mm > 1e-6) {
+      // Without extensometer: K_app = 1 / (1/K_spec + 1/K_frame) => err = -K_spec/(K_spec+K_frame)
+      s.comp_err_pct =
+          -100.0 * k_spec / (k_spec + m.frame_stiffness_kn_per_mm);
+    }
+
+    double sc = 100.0;
+    if (s.util_pct > 90.0) {
+      s.compatible = false;
+      sc -= 120.0;
+      s.reasons << QString("载荷利用率 %1% 超出安全上限 (90%)").arg(s.util_pct, 0, 'f', 1);
+    } else if (s.util_pct >= 15.0 && s.util_pct <= 75.0) {
+      sc += 25.0;
+      s.reasons << QString("处于 JJG 139 / ISO 7500-1 黄金精度量程带 (%1%)").arg(s.util_pct, 0, 'f', 1);
+    } else if (s.util_pct < 10.0) {
+      sc -= 25.0;
+      s.reasons << QString("量程偏大 (利用率 %1% < 10%)，低载分辨力下降").arg(s.util_pct, 0, 'f', 1);
+    } else {
+      sc += 5.0;
+      s.reasons << QString("载荷利用率 %1% (安全可用)").arg(s.util_pct, 0, 'f', 1);
+    }
+
+    if (req_stroke > m.max_stroke_mm * 0.85) {
+      s.compatible = false;
+      sc -= 80.0;
+      s.reasons << QString("行程不足 (%1 mm / %2 mm)").arg(req_stroke, 0, 'f', 1).arg(m.max_stroke_mm, 0, 'f', 0);
+    }
+
+    if (needs_furnace) {
+      if (m.max_furnace_temp_c >= req_temp_c) {
+        sc += 40.0;
+        s.reasons << QString("满足 %1°C 高温炉与水冷夹持需求 (最高 %2°C)").arg(req_temp_c, 0, 'f', 0).arg(m.max_furnace_temp_c, 0, 'f', 0);
+      } else {
+        s.compatible = false;
+        sc -= 150.0;
+        s.reasons << QString("无高温炉配置，无法执行 %1°C TMF 试验").arg(req_temp_c, 0, 'f', 0);
+      }
+    } else if (m.series == QLatin1String("high_temp_tmf")) {
+      sc -= 20.0;  // Reserve specialized high-temp furnace rigs for elevated-temperature tests
+    }
+
+    if (needs_dynamic) {
+      if (m.max_frequency_hz >= req_freq) {
+        sc += 35.0;
+        s.reasons << QString("具备 %1 Hz 动态电液伺服闭环能力 (满足疲劳/预裂纹)").arg(m.max_frequency_hz, 0, 'f', 0);
+      } else {
+        s.compatible = false;
+        sc -= 100.0;
+        s.reasons << QStringLiteral("准静态电子万能机，不适用于循环疲劳/高频预裂纹");
+      }
+    } else if (m.series == QLatin1String("electromechanical") && !needs_furnace) {
+      sc += 10.0;  // Electromechanical rigs are cost/precision-optimal for quasi-static tests
+    }
+
+    // Prefer stiffer frames to minimize crosshead compliance error
+    sc -= std::min(15.0, std::abs(s.comp_err_pct) * 0.15);
+    s.score = sc;
+    scored.append(s);
+  }
+
+  std::sort(scored.begin(), scored.end(),
+            [](const ScoredRig& a, const ScoredRig& b) {
+              if (a.compatible != b.compatible) return a.compatible > b.compatible;
+              return a.score > b.score;
+            });
+
+  if (scored.isEmpty()) {
+    out.error = QStringLiteral("Testing machine catalog is empty.");
+    return out;
+  }
+
+  const auto& best = scored.first();
+  out.ok = true;
+  out.recommended_model_id = best.profile.model_id;
+  out.recommended_display_name = best.profile.display_name;
+  out.recommended_capacity_kn = best.profile.capacity_kn;
+  out.load_utilization_pct = best.util_pct;
+  out.predicted_compliance_error_pct = best.comp_err_pct;
+  out.selection_reasons = best.reasons;
+
+  for (const auto& s : scored) {
+    QJsonObject c = s.profile.to_json();
+    c.insert("compatible", s.compatible);
+    c.insert("match_score", std::round(s.score * 10.0) / 10.0);
+    c.insert("load_utilization_pct", std::round(s.util_pct * 10.0) / 10.0);
+    c.insert("predicted_compliance_error_pct",
+             std::round(s.comp_err_pct * 10.0) / 10.0);
+    c.insert("reasons", QJsonArray::fromStringList(s.reasons));
+    out.candidates.append(c);
+  }
+  return out;
+}
+
+TestProcedureResult VirtualSpecimenService::generate_test_procedure(
+    const VirtualTestConfig& config, const QString& output_dir,
+    double target_frequency_hz) {
+  TestProcedureResult out;
+  const VirtualSpecimenEstimate est = estimate(config);
+  if (!est.ok) {
+    out.error = est.error;
+    return out;
+  }
+  const MachineRecommendationResult rec =
+      recommend_testing_machine(config, target_frequency_hz);
+  out.machine_recommendation = rec.to_json();
+
+  const SpecimenMaterialPreset mat =
+      resolve_material(config.material_id, config.material_overrides);
+
+  if (config.template_id == QLatin1String("ct_fracture")) {
+    out.standard_ref = QStringLiteral("ASTM E399-23 / GB/T 4161-2007");
+    out.control_method = QStringLiteral("位移/K 速率闭环控制 (0.55–2.75 MPa·√m/s) + 5% 割线法判定 F_Q");
+    out.extensometer_removal_strain_pct = 0.0;  // Clip gauge stays on until fracture/pop-in
+  } else if (config.template_id == QLatin1String("compression_cylinder")) {
+    out.standard_ref = QStringLiteral("GB/T 7314-2017 / ASTM E9");
+    out.control_method = QStringLiteral("横梁位移速率控制 (应变率 ≤ 0.001 s^-1) + 压盘接触润滑/对中校核");
+    out.extensometer_removal_strain_pct = 2.0;
+  } else if (config.template_id == QLatin1String("mt20_notched_plate")) {
+    out.standard_ref = QStringLiteral("Material Testing 2.0 (DIC-FEMU 异形多轴标定规程)");
+    out.control_method = QStringLiteral("准静态位移控制 + 同步触发 2D/3D Stereo-DIC 全场散斑采集 (2 Hz)");
+    out.extensometer_removal_strain_pct = 0.0;  // Optical non-contact DIC
+  } else if (config.template_id == QLatin1String("tmf_high_temp")) {
+    out.standard_ref = QStringLiteral("ASTM E2368-10 / GB/T 2039");
+    out.control_method = QStringLiteral("热-机同/反相闭环控制 (炉温 ±1°C 均热 15 min 后启动机械应变循环)");
+    out.extensometer_removal_strain_pct = 0.0;
+  } else if (config.loading_mode == QLatin1String("cyclic_lcf")) {
+    out.standard_ref = QStringLiteral("ASTM E606 / GB/T 15248-2008");
+    out.control_method = QStringLiteral("全应变幅对称三角/正弦波闭环控制 (R_ε = -1, f = 0.2–1.0 Hz)");
+    out.extensometer_removal_strain_pct = 0.0;
+  } else {
+    out.standard_ref = QStringLiteral("GB/T 228.1-2021 (方法 A 应变速率控制) / ASTM E8");
+    out.control_method = QStringLiteral("阶段 1 弹性/屈服段 0.00025 s^-1 (闭环引伸计) -> 阶段 2 强化段 0.0067 s^-1");
+    out.extensometer_removal_strain_pct = 1.5;
+  }
+
+  out.load_alarm_kn = std::min(rec.recommended_capacity_kn * 0.92,
+                               std::max(est.peak_force_kn * 1.25, 5.0));
+  out.stroke_alarm_mm = std::max(est.estimated_stroke_mm * 1.5, 5.0);
+
+  auto add_step = [&](int idx, const QString& phase, const QString& action,
+                      const QString& criterion) {
+    out.steps.append(QJsonObject{
+        {"step", idx},
+        {"phase", phase},
+        {"action", action},
+        {"acceptance_criterion", criterion},
+    });
+  };
+  add_step(1, "装夹与对中",
+           QString("安装 %1 与 %2，施加预载荷 2% F_max 消除间隙并清零载荷/位移")
+               .arg(rec.recommended_grip, rec.recommended_extensometer),
+           "同轴度弯曲应变偏差 < 5%");
+  add_step(2, "安全限位设置",
+           QString("控制器设置载荷上限保护 %1 kN、行程保护 ±%2 mm、断样自动停机阈值 20% 骤降")
+               .arg(out.load_alarm_kn, 0, 'f', 1)
+               .arg(out.stroke_alarm_mm, 0, 'f', 2),
+           "防撞机/防传感器过载联锁激活");
+  add_step(3, "正式加载与采集",
+           QString("执行 %1；以 20 Hz 同步采集 Load Cell、引伸计/DIC 与时间戳")
+               .arg(out.control_method),
+           QString("数据无丢帧；%1 预估峰值约 %2 kN")
+               .arg(mat.display_name)
+               .arg(est.peak_force_kn, 0, 'f', 2));
+  add_step(4, "后处理与虚实对标",
+           QString("导出实测 CSV，调用 compare_with_experiment_csv 与 correct_machine_compliance (K_frame=%1 kN/mm) 校核虚实误差")
+               .arg(rec.candidates.isEmpty()
+                        ? 220.0
+                        : rec.candidates.first().toObject().value("frame_stiffness_kn_per_mm").toDouble(),
+                    0, 'f', 0),
+           "弹性模量与峰值载荷虚实误差 < 5%");
+
+  QString dir_path = output_dir.trimmed();
+  if (dir_path.isEmpty()) {
+    dir_path = QDir::temp().filePath("gmp_test_procedures");
+  }
+  QDir().mkpath(dir_path);
+  const QString stem = config.case_name.trimmed().isEmpty()
+                           ? config.template_id
+                           : config.case_name.trimmed();
+  out.procedure_md_path = QDir(dir_path).filePath(stem + "_test_procedure.md");
+  out.waveform_csv_path = QDir(dir_path).filePath(stem + "_actuator_waveform.csv");
+  out.procedure_json_path = QDir(dir_path).filePath(stem + "_test_procedure.json");
+
+  // Write actuator command waveform CSV
+  const int n_pts = 41;
+  const double disp_mm = config.target_displacement * 1e3;
+  const double gauge_mm = std::max(10.0, est.gauge_length_mm);
+  const double base_temp_c = 23.0;
+  const double target_temp_c =
+      (config.template_id == QLatin1String("tmf_high_temp"))
+          ? (config.furnace_temp_k - 273.15)
+          : 23.0;
+  {
+    QFile wf(out.waveform_csv_path);
+    if (!wf.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+      out.error = QStringLiteral("Failed to write waveform CSV: %1")
+                      .arg(out.waveform_csv_path);
+      return out;
+    }
+    QTextStream ts(&wf);
+    ts << "step,time_s,target_disp_mm,target_strain,target_temp_c,load_limit_kn,phase_tag\n";
+    for (int i = 0; i < n_pts; ++i) {
+      const double u = static_cast<double>(i) / (n_pts - 1);
+      const double t = u * config.end_time;
+      double d = disp_mm * u;
+      double temp = target_temp_c;
+      QString tag = QStringLiteral("monotonic_ramp");
+      if (config.loading_mode == QLatin1String("cyclic_lcf")) {
+        const double cyc = std::max(1, config.cyclic_cycles);
+        d = disp_mm * std::sin(2.0 * 3.141592653589793 * cyc * u);
+        tag = (d >= 0.0) ? QStringLiteral("lcf_tension") : QStringLiteral("lcf_compression");
+      } else if (config.template_id == QLatin1String("tmf_high_temp")) {
+        if (u < 0.25) {
+          d = 0.0;
+          temp = base_temp_c + (target_temp_c - base_temp_c) * (u / 0.25);
+          tag = QStringLiteral("furnace_heatup");
+        } else {
+          const double v = (u - 0.25) / 0.75;
+          d = disp_mm * v;
+          temp = target_temp_c;
+          tag = QStringLiteral("tmf_loading");
+        }
+      }
+      ts << i << "," << QString::number(t, 'f', 4) << ","
+         << QString::number(d, 'f', 5) << ","
+         << QString::number(d / gauge_mm, 'f', 6) << ","
+         << QString::number(temp, 'f', 2) << ","
+         << QString::number(out.load_alarm_kn, 'f', 2) << ","
+         << tag << "\n";
+    }
+    out.waveform_points = n_pts;
+  }
+
+  // Write human-readable SOP Markdown
+  {
+    QFile mf(out.procedure_md_path);
+    if (mf.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+      QTextStream ms(&mf);
+      ms << "# 中机试验标准力学试验作业指导书 (SOP)\n\n"
+         << "- **算例标识**: `" << stem << "`\n"
+         << "- **试样模板 / 材料**: `" << config.template_id << "` / " << mat.display_name << "\n"
+         << "- **依据标准**: " << out.standard_ref << "\n"
+         << "- **控制模式**: " << out.control_method << "\n"
+         << "- **推荐主机**: **" << rec.recommended_display_name << "**（量程利用率 "
+         << QString::number(rec.load_utilization_pct, 'f', 1) << "%）\n"
+         << "- **推荐夹具**: " << rec.recommended_grip << "\n"
+         << "- **推荐引伸计 / 传感器**: " << rec.recommended_extensometer << "\n"
+         << "- **安全联锁限位**: 载荷上限 `" << QString::number(out.load_alarm_kn, 'f', 2)
+         << " kN`｜行程上限 `±" << QString::number(out.stroke_alarm_mm, 'f', 2) << " mm`\n"
+         << "- **无引伸计横梁柔度预测误差**: `"
+         << QString::number(rec.predicted_compliance_error_pct, 'f', 1) << "%`\n\n"
+         << "## 标准执行步骤\n\n";
+      for (const auto& sv : out.steps) {
+        const auto so = sv.toObject();
+        ms << so.value("step").toInt() << ". **" << so.value("phase").toString()
+           << "**：" << so.value("action").toString() << "（验收判据："
+           << so.value("acceptance_criterion").toString() << "）\n";
+      }
+      ms << "\n## 控制器目标波形文件\n\n- `" << out.waveform_csv_path
+         << "` (" << out.waveform_points << " 采样点)\n";
+    }
+  }
+
+  // Write machine-readable JSON protocol
+  {
+    QFile jf(out.procedure_json_path);
+    if (jf.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+      jf.write(QJsonDocument(out.to_json()).toJson(QJsonDocument::Indented));
+    }
+  }
+
+  out.ok = true;
+  return out;
+}
+
 }  // namespace gmp

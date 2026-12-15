@@ -200,6 +200,54 @@ struct CyclicHysteresisResult {
   QJsonObject to_json() const;
 };
 
+// 中机试验 / 通用试验机型号档案（用于智能选型、夹具配套与柔度预测）。
+struct TestingMachineProfile {
+  QString model_id;                // 如 DNS-100, SDS-100, RDL-100-HT
+  QString display_name;
+  QString series;                  // electromechanical | servo_hydraulic | high_temp_tmf | heavy_universal
+  double capacity_kn = 100.0;
+  double max_stroke_mm = 150.0;
+  double frame_stiffness_kn_per_mm = 220.0;
+  double max_frequency_hz = 0.0;   // 0 表示准静态机型
+  double max_furnace_temp_c = 25.0;
+  QString accuracy_class = QStringLiteral("0.5级 (ISO 7500-1 / JJG 139)");
+  QString notes;
+  QJsonObject to_json() const;
+};
+
+struct MachineRecommendationResult {
+  bool ok = false;
+  QString error;
+  QString recommended_model_id;
+  QString recommended_display_name;
+  double recommended_capacity_kn = 100.0;
+  double load_utilization_pct = 0.0;
+  double predicted_compliance_error_pct = 0.0;
+  QString recommended_grip;
+  QString recommended_extensometer;
+  QStringList selection_reasons;
+  QJsonArray candidates;  // 按综合适配度降序排列的候选机型列表
+  QJsonObject to_json() const;
+};
+
+// 标准试验规程（GB/T / ASTM SOP + 控制器目标波形 CSV）导出结果。
+struct TestProcedureResult {
+  bool ok = false;
+  QString error;
+  QString standard_ref;
+  QString control_method;
+  QString procedure_md_path;
+  QString waveform_csv_path;
+  QString procedure_json_path;
+  double load_alarm_kn = 0.0;
+  double stroke_alarm_mm = 0.0;
+  double extensometer_removal_strain_pct = 0.0;
+  int waveform_points = 0;
+  QJsonObject machine_recommendation;
+  QJsonArray steps;
+  QJsonObject to_json() const;
+};
+
 class VirtualSpecimenService {
  public:
   static QList<SpecimenMaterialPreset> material_presets();
@@ -243,6 +291,16 @@ class VirtualSpecimenService {
       const QString& csv_path, double youngs_modulus_gpa = 210.0,
       double fatigue_ductility_coeff = 0.45,
       double fatigue_ductility_exp = -0.58);
+
+  // 中机试验（SINOMACH）机型选型库与自动适配推荐（含夹具/引伸计/机架柔度误差预测）。
+  static QList<TestingMachineProfile> testing_machine_catalog();
+  static MachineRecommendationResult recommend_testing_machine(
+      const VirtualTestConfig& config, double target_frequency_hz = 0.0);
+
+  // 生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 的标准试验规程（SOP + 控制波形 CSV）。
+  static TestProcedureResult generate_test_procedure(
+      const VirtualTestConfig& config, const QString& output_dir,
+      double target_frequency_hz = 0.0);
 };
 
 }  // namespace gmp

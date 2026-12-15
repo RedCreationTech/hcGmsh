@@ -389,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 28,
-          "MCP tools/list exposes all 28 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 30,
+          "MCP tools/list exposes all 30 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -773,6 +773,54 @@ int main(int argc, char** argv) {
               html2.contains("LCF Cyclic Hysteresis Loop") &&
               html2.contains("DOE Sweep:"),
           "Phase 7 HTML report embeds Compliance, LCF Hysteresis, and DOE inline SVGs");
+
+    // 6M. Phase 8: 中机试验主机智能选型 (recommend_testing_machine)
+    const QJsonObject rec_tmf = call_mcp_tool(
+        25, "recommend_testing_machine",
+        QJsonObject{
+            {"template_id", "tmf_high_temp"},
+            {"material_id", "inconel_718"},
+            {"furnace_temp_c", 650.0},
+            {"target_displacement_mm", 0.25},
+        },
+        &err);
+    check(!err && rec_tmf.value("ok").toBool() &&
+              rec_tmf.value("recommended_model_id").toString() == "RDL-100-HT" &&
+              rec_tmf.value("candidates").toArray().size() == 8,
+          "recommend_testing_machine picks RDL-100-HT for 650C Inconel 718 TMF");
+
+    const QJsonObject rec_ct = call_mcp_tool(
+        26, "recommend_testing_machine",
+        QJsonObject{
+            {"template_id", "ct_fracture"},
+            {"material_id", "al_6061_t6"},
+            {"target_frequency_hz", 10.0},
+        },
+        &err);
+    check(!err && rec_ct.value("ok").toBool() &&
+              rec_ct.value("recommended_model_id").toString().startsWith("SDS-") &&
+              rec_ct.value("recommended_extensometer").toString().contains("COD"),
+          "recommend_testing_machine picks SDS servo-hydraulic + COD clip gauge for CT");
+
+    // 6N. Phase 8: 国标/ASTM 标准试验规程与控制器波形导出 (generate_test_procedure)
+    const QString proc_dir = temp_root.filePath("procedures");
+    const QJsonObject proc_res = call_mcp_tool(
+        27, "generate_test_procedure",
+        QJsonObject{
+            {"case_name", "sinomach_gbt228_demo"},
+            {"template_id", "tensile_dogbone"},
+            {"material_id", "steel_45"},
+            {"target_displacement_mm", 0.4},
+            {"output_dir", proc_dir},
+        },
+        &err);
+    check(!err && proc_res.value("ok").toBool() &&
+              proc_res.value("standard_ref").toString().contains("GB/T 228.1") &&
+              QFileInfo::exists(proc_res.value("procedure_md_path").toString()) &&
+              QFileInfo::exists(proc_res.value("waveform_csv_path").toString()) &&
+              QFileInfo::exists(proc_res.value("procedure_json_path").toString()) &&
+              proc_res.value("waveform_points").toInt() == 41,
+          "generate_test_procedure exports GB/T 228.1 SOP, JSON protocol, and 41-pt actuator waveform");
   }
 
   if (g_failures > 0) {

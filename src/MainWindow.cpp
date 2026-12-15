@@ -5499,6 +5499,42 @@ void MainWindow::build_menu() {
   action_specimen_studio->setObjectName("virtualSpecimenStudioAction");
   connect(action_specimen_studio, &QAction::triggered, this,
           &MainWindow::open_virtual_specimen_studio);
+  auto* action_record_demo =
+      tools_menu->addAction("Record Live Demo Video (MP4)");
+  action_record_demo->setObjectName("recordLiveDemoVideoAction");
+  action_record_demo->setCheckable(true);
+  connect(action_record_demo, &QAction::toggled, this,
+          [this, action_record_demo](bool checked) {
+            if (checked) {
+              const QString ts =
+                  QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+              const QString mp4 =
+                  QDir::home().filePath(QString("gmp_ise_demo_%1.mp4").arg(ts));
+              const QJsonObject res = handle_mcp_bridge_rpc(
+                  "start_recording", QJsonObject{{"output_path", mp4}, {"fps", 15}});
+              if (!res.value("ok").toBool()) {
+                action_record_demo->blockSignals(true);
+                action_record_demo->setChecked(false);
+                action_record_demo->blockSignals(false);
+                statusBar()->showMessage(
+                    "录屏启动失败: " + res.value("error").toString(), 6000);
+              } else {
+                action_record_demo->setText("Stop Demo Recording (MP4)...");
+                statusBar()->showMessage("正在连续录制 MP4: " + mp4, 8000);
+              }
+            } else {
+              const QJsonObject res =
+                  handle_mcp_bridge_rpc("stop_recording", QJsonObject{});
+              action_record_demo->setText("Record Live Demo Video (MP4)");
+              if (res.value("ok").toBool()) {
+                statusBar()->showMessage(
+                    QString("MP4 录像已保存: %1 (%2s)")
+                        .arg(res.value("output_path").toString())
+                        .arg(res.value("duration_sec").toDouble(), 0, 'f', 1),
+                    10000);
+              }
+            }
+          });
   action_mcp_bridge_ =
       tools_menu->addAction("MCP Live Bridge (127.0.0.1:18420)");
   action_mcp_bridge_->setObjectName("mcpLiveBridgeAction");
@@ -23334,22 +23370,28 @@ void MainWindow::open_virtual_specimen_studio() {
   };
 
   auto refresh_estimate = [&]() {
-    const VirtualSpecimenEstimate est = VirtualSpecimenService::estimate(build_cfg());
+    const VirtualTestConfig cfg = build_cfg();
+    const VirtualSpecimenEstimate est = VirtualSpecimenService::estimate(cfg);
+    const MachineRecommendationResult rec =
+        VirtualSpecimenService::recommend_testing_machine(cfg);
     const QString color =
         est.safety_status == QLatin1String("safe")
             ? "#4ade80"
             : (est.safety_status == QLatin1String("caution") ? "#facc15" : "#f87171");
     preview_box->setText(
-        QString("<b>毫秒级试验机防撞机/过载预检</b><br/>"
+        QString("<b>毫秒级试验机防撞机预检 & 中机试验主机智能选型</b><br/>"
                 "安全状态: <span style='color:%1;font-weight:700;'>%2</span> "
-                "（量程利用率 <b>%3%</b> / 推荐机型 %4 kN）<br/>"
-                "预估屈服载荷: <b>%5 kN</b> ｜ 预估峰值载荷: <b>%6 kN</b> ｜ 初始刚度: <b>%7 kN/mm</b>")
+                "（当前量程利用率 <b>%3%</b>｜屈服 <b>%4 kN</b>｜峰值 <b>%5 kN</b>）<br/>"
+                "智能推荐主机: <span style='color:#38bdf8;font-weight:700;'>%6</span> "
+                "（无引伸计柔度预测误差 <b>%7%</b>）<br/>"
+                "配套夹具/传感: %8 ｜ %9")
             .arg(color, est.safety_status.toUpper())
             .arg(est.load_utilization_pct, 0, 'f', 1)
-            .arg(est.recommended_machine_capacity_kn, 0, 'f', 0)
             .arg(est.yield_force_kn, 0, 'f', 2)
             .arg(est.peak_force_kn, 0, 'f', 2)
-            .arg(est.elastic_stiffness_kn_per_mm, 0, 'f', 1));
+            .arg(rec.recommended_display_name)
+            .arg(rec.predicted_compliance_error_pct, 0, 'f', 1)
+            .arg(rec.recommended_grip, rec.recommended_extensometer));
   };
 
   connect(tpl_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg,
@@ -23365,10 +23407,27 @@ void MainWindow::open_virtual_specimen_studio() {
   refresh_estimate();
 
   auto* btns = new QDialogButtonBox(&dlg);
+  auto* sop_btn = btns->addButton("导出 SOP 与波形", QDialogButtonBox::ActionRole);
   auto* gen_btn = btns->addButton("仅生成网格与工程", QDialogButtonBox::ActionRole);
   auto* solve_btn = btns->addButton("一键生成并本地求解", QDialogButtonBox::AcceptRole);
   btns->addButton(QDialogButtonBox::Cancel);
   connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+  connect(sop_btn, &QPushButton::clicked, &dlg, [&]() {
+    const VirtualTestConfig cfg = build_cfg();
+    const TestProcedureResult proc =
+        VirtualSpecimenService::generate_test_procedure(cfg, cfg.workspace_dir);
+    if (!proc.ok) {
+      QMessageBox::warning(&dlg, "导出失败", proc.error);
+      return;
+    }
+    gmp::log_operation("mcp", "Exported SINOMACH SOP & waveform: " + proc.procedure_md_path);
+    QMessageBox::information(
+        &dlg, "标准试验规程与控制器波形已导出",
+        QString("依据标准: %1\n推荐主机: %2\n\nSOP 指导书: %3\n控制器波形 CSV: %4")
+            .arg(proc.standard_ref,
+                 proc.machine_recommendation.value("recommended_display_name").toString(),
+                 proc.procedure_md_path, proc.waveform_csv_path));
+  });
 
   auto run_build_and_maybe_solve = [&](bool also_solve) {
     gen_btn->setEnabled(false);

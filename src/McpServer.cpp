@@ -633,6 +633,36 @@ QJsonObject McpServer::handle_tools_list() {
           {"fatigue_ductility_coeff", prop_num("Coffin-Manson 疲劳延性系数 ε'_f，默认 0.45")},
           {"fatigue_ductility_exp", prop_num("Coffin-Manson 疲劳延性指数 c，默认 -0.58")},
       }));
+  tools.append(make_tool_def(
+      "recommend_testing_machine",
+      "中机试验（SINOMACH）试验机主机与传感器智能选型：结合试样模板、材料、载荷/行程、动态疲劳频率与高温炉需求，基于 JJG 139 / ISO 7500-1 黄金量程带自动推荐最优中机试验机型（DNS/SDS/RDL/WAW 系列）、夹具、引伸计/DIC 方案，并预测无引伸计横梁柔度误差。",
+      {
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"dim", prop_int("几何维度：2 或 3")},
+          {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},
+          {"target_displacement_mm", prop_num("目标加载位移 (mm)")},
+          {"furnace_temp_c", prop_num("高温炉温度 (°C，用于 TMF)")},
+          {"target_frequency_hz", prop_num("动态疲劳目标频率 (Hz)，准静态填 0")},
+          {"geometry", prop_obj("可选几何尺寸覆写 (m)")},
+      }));
+  tools.append(make_tool_def(
+      "generate_test_procedure",
+      "生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 / MT2.0 的标准试验规程包：包含中机试验室 SOP 作业指导书 (.md)、防撞机安全限位与联锁参数 (.json) 及可直接导入控制器的作动器目标波形表 (_actuator_waveform.csv)。",
+      {
+          {"case_name", prop_str("算例名称")},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"dim", prop_int("几何维度：2 或 3")},
+          {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},
+          {"target_displacement_mm", prop_num("目标加载位移 (mm)")},
+          {"end_time", prop_num("试验总时长 (s)")},
+          {"cyclic_cycles", prop_int("循环周次（cyclic_lcf 模式）")},
+          {"furnace_temp_c", prop_num("高温炉温度 (°C)")},
+          {"target_frequency_hz", prop_num("动态疲劳频率 (Hz)")},
+          {"geometry", prop_obj("可选几何尺寸覆写 (m)")},
+          {"output_dir", prop_str("规程包输出目录（可选，默认写入工作区）")},
+      }));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -886,6 +916,12 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("analyze_cyclic_fatigue_hysteresis")) {
     return tool_analyze_cyclic_fatigue_hysteresis(args, is_error);
+  }
+  if (name == QLatin1String("recommend_testing_machine")) {
+    return tool_recommend_testing_machine(args, is_error);
+  }
+  if (name == QLatin1String("generate_test_procedure")) {
+    return tool_generate_test_procedure(args, is_error);
   }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
@@ -2174,6 +2210,32 @@ QJsonObject McpServer::tool_analyze_cyclic_fatigue_hysteresis(
   const QJsonObject j = res.to_json();
   if (res.ok) latest_hysteresis_json_ = j;
   return j;
+}
+
+QJsonObject McpServer::tool_recommend_testing_machine(const QJsonObject& args,
+                                                      bool* is_error) {
+  const VirtualTestConfig cfg =
+      parse_test_config(args, config_.default_workspace);
+  const double freq_hz = args.value("target_frequency_hz").toDouble(0.0);
+  const auto res =
+      VirtualSpecimenService::recommend_testing_machine(cfg, freq_hz);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_generate_test_procedure(const QJsonObject& args,
+                                                    bool* is_error) {
+  const VirtualTestConfig cfg =
+      parse_test_config(args, config_.default_workspace);
+  const double freq_hz = args.value("target_frequency_hz").toDouble(0.0);
+  QString out_dir = args.value("output_dir").toString().trimmed();
+  if (out_dir.isEmpty()) {
+    out_dir = QDir(config_.default_workspace).filePath(QStringLiteral("procedures"));
+  }
+  const auto res =
+      VirtualSpecimenService::generate_test_procedure(cfg, out_dir, freq_hz);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {
