@@ -389,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 27,
-          "MCP tools/list exposes all 27 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 28,
+          "MCP tools/list exposes all 28 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -724,6 +724,34 @@ int main(int argc, char** argv) {
         &err);
     check(!err && vp_res.value("ok").toBool(),
           "control_gui_viewport forwards viewport & plot commands to GUI bridge");
+
+    // 6K. Phase 6: 低周疲劳循环滞回环能量耗散与 Coffin-Manson 寿命分析
+    const QString lcf_csv = temp_root.filePath("synthetic_lcf_loop.csv");
+    {
+      QFile lf(lcf_csv);
+      check(lf.open(QIODevice::WriteOnly | QIODevice::Text), "Write synthetic LCF CSV");
+      QTextStream ts(&lf);
+      ts << "time,crosshead_disp,extensometer_strain,load_cell_force,engineering_stress_MPa\n";
+      const int M = 40;
+      for (int k = 0; k <= M; ++k) {
+        const double th = 2.0 * 3.141592653589793 * static_cast<double>(k) / M;
+        const double eps = 0.008 * std::sin(th);
+        const double sig = 420.0 * std::sin(th + 0.45);  // Phase lag -> finite hysteresis loop
+        const double force_n = sig * 50.0;               // 50 mm^2 area -> N
+        ts << k * 0.25 << "," << (eps * 0.05) << "," << eps << "," << force_n
+           << "," << sig << "\n";
+      }
+    }
+    const QJsonObject lcf_res = call_mcp_tool(
+        23, "analyze_cyclic_fatigue_hysteresis",
+        QJsonObject{{"csv_path", lcf_csv}, {"youngs_modulus_gpa", 210.0}},
+        &err);
+    check(!err && lcf_res.value("ok").toBool() &&
+              lcf_res.value("hysteresis_energy_mj_per_mm3").toDouble() > 1.0 &&
+              lcf_res.value("plastic_strain_amplitude_pct").toDouble() > 0.3 &&
+              lcf_res.value("coffin_manson_estimated_cycles_nf").toDouble() > 10.0 &&
+              lcf_res.value("coffin_manson_estimated_cycles_nf").toDouble() < 1e6,
+          "Cyclic LCF hysteresis analyzer extracts loop energy & Coffin-Manson life");
   }
 
   if (g_failures > 0) {

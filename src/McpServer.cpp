@@ -624,6 +624,15 @@ QJsonObject McpServer::handle_tools_list() {
           {"sync_gui", prop_bool("moose 模式下是否将最终算例同步到 Live GUI，默认 true")},
       },
       {"sweep_param", "values"}));
+  tools.append(make_tool_def(
+      "analyze_cyclic_fatigue_hysteresis",
+      "解析低周疲劳（LCF）拉-压循环滞回环 CSV：提取拉/压峰值载荷、应力幅与平均应力、应力比 R、塑性应变幅、每循环塑性耗散能 W_p (mJ/mm^3)，并基于 Coffin-Manson 方程估算低周疲劳寿命 N_f。",
+      {
+          {"csv_path", prop_str("循环加载结果 CSV 路径（默认当前会话最新 CSV）")},
+          {"youngs_modulus_gpa", prop_num("材料弹性模量 (GPa)，默认 210")},
+          {"fatigue_ductility_coeff", prop_num("Coffin-Manson 疲劳延性系数 ε'_f，默认 0.45")},
+          {"fatigue_ductility_exp", prop_num("Coffin-Manson 疲劳延性指数 c，默认 -0.58")},
+      }));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -874,6 +883,9 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("run_specimen_doe_sweep")) {
     return tool_run_specimen_doe_sweep(args, is_error);
+  }
+  if (name == QLatin1String("analyze_cyclic_fatigue_hysteresis")) {
+    return tool_analyze_cyclic_fatigue_hysteresis(args, is_error);
   }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
@@ -2141,6 +2153,19 @@ QJsonObject McpServer::tool_run_specimen_doe_sweep(const QJsonObject& args,
   }
   out.insert("points", points);
   return out;
+}
+
+QJsonObject McpServer::tool_analyze_cyclic_fatigue_hysteresis(
+    const QJsonObject& args, bool* is_error) {
+  const QString csv_path =
+      args.value("csv_path").toString(latest_result_csv_).trimmed();
+  const double E_gpa = args.value("youngs_modulus_gpa").toDouble(210.0);
+  const double eps_f = args.value("fatigue_ductility_coeff").toDouble(0.45);
+  const double c_exp = args.value("fatigue_ductility_exp").toDouble(-0.58);
+  const auto res = VirtualSpecimenService::analyze_cyclic_hysteresis(
+      csv_path, E_gpa, eps_f, c_exp);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {

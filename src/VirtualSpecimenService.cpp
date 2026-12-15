@@ -539,7 +539,7 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
 
   s << "[Executioner]\n";
   s << "  type = Transient\n";
-  s << "  solve_type = NEWTON\n";
+  s << "  solve_type = " << (is_tmf ? "PJFNK" : "NEWTON") << "\n";
   s << "  automatic_scaling = true\n";
   s << "  start_time = 0.0\n";
   s << "  end_time = " << fmt(cfg.end_time) << "\n";
@@ -1677,6 +1677,158 @@ ComplianceCorrectionResult VirtualSpecimenService::correct_machine_compliance(
     out.corrected_csv_path = out_csv;
   }
 
+  out.ok = true;
+  return out;
+}
+
+QJsonObject CyclicHysteresisResult::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("csv_path", csv_path);
+  o.insert("sample_count", sample_count);
+  o.insert("peak_tensile_force_kn", peak_tensile_force_kn);
+  o.insert("peak_compressive_force_kn", peak_compressive_force_kn);
+  o.insert("max_stress_mpa", max_stress_mpa);
+  o.insert("min_stress_mpa", min_stress_mpa);
+  o.insert("stress_amplitude_mpa", stress_amplitude_mpa);
+  o.insert("mean_stress_mpa", mean_stress_mpa);
+  o.insert("stress_ratio_r", stress_ratio_r);
+  o.insert("max_strain_pct", max_strain_pct);
+  o.insert("min_strain_pct", min_strain_pct);
+  o.insert("total_strain_amplitude_pct", total_strain_amplitude_pct);
+  o.insert("plastic_strain_amplitude_pct", plastic_strain_amplitude_pct);
+  o.insert("hysteresis_energy_mj_per_mm3", hysteresis_energy_mj_per_mm3);
+  o.insert("coffin_manson_estimated_cycles_nf",
+           coffin_manson_estimated_cycles_nf);
+  o.insert("hysteresis_loop", hysteresis_loop);
+  return o;
+}
+
+CyclicHysteresisResult VirtualSpecimenService::analyze_cyclic_hysteresis(
+    const QString& csv_path, double youngs_modulus_gpa,
+    double fatigue_ductility_coeff, double fatigue_ductility_exp) {
+  CyclicHysteresisResult out;
+  out.csv_path = csv_path;
+  QFile f(csv_path);
+  if (csv_path.trimmed().isEmpty() ||
+      !f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    out.error = QStringLiteral("Cannot open cyclic CSV: %1").arg(csv_path);
+    return out;
+  }
+  QTextStream in(&f);
+  if (in.atEnd()) {
+    out.error = QStringLiteral("Cyclic CSV is empty.");
+    return out;
+  }
+  const QStringList headers = in.readLine().split(',');
+  auto find_col = [&](const QStringList& keys) -> int {
+    for (const QString& k : keys) {
+      for (int i = 0; i < headers.size(); ++i) {
+        if (headers[i].trimmed().toLower().contains(k)) return i;
+      }
+    }
+    return -1;
+  };
+  const int c_time = find_col({"time"});
+  const int c_disp = find_col({"crosshead_disp", "disp_mm", "load_disp", "disp"});
+  const int c_strain = find_col({"extensometer_strain", "eng_strain", "strain"});
+  const int c_force = find_col({"load_cell_force", "reaction_force", "force_kn", "force"});
+  const int c_stress = find_col({"engineering_stress", "eng_stress", "stress_mpa", "stress"});
+
+  if (c_strain < 0 && c_disp < 0) {
+    out.error = QStringLiteral("Cyclic CSV lacks strain/displacement column.");
+    return out;
+  }
+  if (c_stress < 0 && c_force < 0) {
+    out.error = QStringLiteral("Cyclic CSV lacks stress/force column.");
+    return out;
+  }
+
+  const bool force_in_kn =
+      c_force >= 0 && headers[c_force].trimmed().toLower().contains("_kn");
+  const bool disp_in_mm =
+      c_disp >= 0 && headers[c_disp].trimmed().toLower().contains("_mm");
+
+  QVector<double> times, disps_mm, strains, forces_kn, stresses_mpa;
+  while (!in.atEnd()) {
+    const QString line = in.readLine().trimmed();
+    if (line.isEmpty()) continue;
+    const QStringList parts = line.split(',');
+    if (parts.size() < 2) continue;
+    bool ok_num = false;
+    const double t = c_time >= 0 ? parts.value(c_time).toDouble(&ok_num) : times.size();
+    const double d_raw = c_disp >= 0 ? parts.value(c_disp).toDouble() : 0.0;
+    const double d_mm = disp_in_mm ? d_raw : d_raw * 1e3;
+    const double eps = c_strain >= 0 ? parts.value(c_strain).toDouble() : (d_mm / 50.0);
+    const double f_raw = c_force >= 0 ? parts.value(c_force).toDouble() : 0.0;
+    const double f_kn = force_in_kn ? f_raw : f_raw * 1e-3;
+    double sig_mpa =
+        c_stress >= 0 ? parts.value(c_stress).toDouble() : (f_kn * 1000.0 / 50.0);
+    if (c_force >= 0 && f_kn < 0.0 && sig_mpa > 0.0) {
+      sig_mpa = -sig_mpa;
+    }
+    times.append(t);
+    disps_mm.append(d_mm);
+    strains.append(eps);
+    forces_kn.append(f_kn);
+    stresses_mpa.append(sig_mpa);
+  }
+  if (strains.size() < 4) {
+    out.error = QStringLiteral("Cyclic CSV needs at least 4 samples.");
+    return out;
+  }
+
+  out.sample_count = strains.size();
+  out.peak_tensile_force_kn = *std::max_element(forces_kn.begin(), forces_kn.end());
+  out.peak_compressive_force_kn = *std::min_element(forces_kn.begin(), forces_kn.end());
+  out.max_stress_mpa = *std::max_element(stresses_mpa.begin(), stresses_mpa.end());
+  out.min_stress_mpa = *std::min_element(stresses_mpa.begin(), stresses_mpa.end());
+  out.stress_amplitude_mpa = 0.5 * (out.max_stress_mpa - out.min_stress_mpa);
+  out.mean_stress_mpa = 0.5 * (out.max_stress_mpa + out.min_stress_mpa);
+  out.stress_ratio_r =
+      std::abs(out.max_stress_mpa) > 1e-6 ? (out.min_stress_mpa / out.max_stress_mpa) : -1.0;
+
+  const double eps_max = *std::max_element(strains.begin(), strains.end());
+  const double eps_min = *std::min_element(strains.begin(), strains.end());
+  out.max_strain_pct = eps_max * 100.0;
+  out.min_strain_pct = eps_min * 100.0;
+  const double total_amp = 0.5 * (eps_max - eps_min);
+  const double E_mpa = std::max(1000.0, youngs_modulus_gpa * 1000.0);
+  const double elastic_amp = out.stress_amplitude_mpa / E_mpa;
+  const double plastic_amp = std::max(0.0, total_amp - elastic_amp);
+  out.total_strain_amplitude_pct = total_amp * 100.0;
+  out.plastic_strain_amplitude_pct = plastic_amp * 100.0;
+
+  // Signed loop work integral W_p = |∮ σ dε| in MPa = MJ/m^3 = mJ/mm^3
+  double loop_energy = 0.0;
+  for (int i = 1; i < strains.size(); ++i) {
+    const double d_eps = strains[i] - strains[i - 1];
+    const double s_mid = 0.5 * (stresses_mpa[i] + stresses_mpa[i - 1]);
+    loop_energy += s_mid * d_eps;
+  }
+  out.hysteresis_energy_mj_per_mm3 = std::abs(loop_energy);
+
+  // Coffin-Manson: Δε_p / 2 = ε'_f * (2 N_f)^c
+  if (plastic_amp > 1e-6 && fatigue_ductility_coeff > 1e-6 &&
+      fatigue_ductility_exp < -1e-3) {
+    const double two_nf =
+        std::pow(plastic_amp / fatigue_ductility_coeff, 1.0 / fatigue_ductility_exp);
+    out.coffin_manson_estimated_cycles_nf = std::min(1e9, std::max(1.0, 0.5 * two_nf));
+  } else {
+    out.coffin_manson_estimated_cycles_nf = 1e7;  // High-cycle elastic endurance regime
+  }
+
+  const int stride = std::max<int>(1, strains.size() / 48);
+  for (int i = 0; i < strains.size(); i += stride) {
+    QJsonObject pt;
+    pt.insert("time", times[i]);
+    pt.insert("disp_mm", disps_mm[i]);
+    pt.insert("force_kn", forces_kn[i]);
+    pt.insert("strain_pct", strains[i] * 100.0);
+    pt.insert("stress_mpa", stresses_mpa[i]);
+    out.hysteresis_loop.append(pt);
+  }
   out.ok = true;
   return out;
 }

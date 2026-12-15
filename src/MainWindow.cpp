@@ -3,6 +3,8 @@
 #include "gmp/JobProgress.h"
 #include "gmp/MacWindowZoomFix.h"
 #include "gmp/McpBridgeServer.h"
+#include "gmp/SpecimenMeshBuilder.h"
+#include "gmp/VirtualSpecimenService.h"
 
 #include <QBuffer>
 #include <QProcess>
@@ -5492,6 +5494,11 @@ void MainWindow::build_menu() {
   auto* demo_run_v01 = demo_menu->addAction("Run V01 Uniaxial Tension");
   demo_run_v01->setObjectName("runV01DemoAction");
   tools_menu->addSeparator();
+  auto* action_specimen_studio =
+      tools_menu->addAction("Virtual Specimen Studio (中机试验虚拟试样向导)...");
+  action_specimen_studio->setObjectName("virtualSpecimenStudioAction");
+  connect(action_specimen_studio, &QAction::triggered, this,
+          &MainWindow::open_virtual_specimen_studio);
   action_mcp_bridge_ =
       tools_menu->addAction("MCP Live Bridge (127.0.0.1:18420)");
   action_mcp_bridge_->setObjectName("mcpLiveBridgeAction");
@@ -23230,6 +23237,153 @@ void MainWindow::capture_recording_frame() {
     }
   }
   ++mcp_rec_frames_;
+}
+
+void MainWindow::open_virtual_specimen_studio() {
+  QDialog dlg(this);
+  dlg.setWindowTitle("中机试验虚拟试样快速向导 — Virtual Specimen Studio");
+  dlg.resize(560, 420);
+
+  auto* root = new QVBoxLayout(&dlg);
+  auto* form = new QFormLayout();
+
+  auto* tpl_combo = new QComboBox(&dlg);
+  for (const auto& t : SpecimenMeshBuilder::templates()) {
+    tpl_combo->addItem(QString("%1 (%2)").arg(t.display_name, t.standard),
+                       t.id);
+  }
+  auto* mat_combo = new QComboBox(&dlg);
+  for (const auto& m : VirtualSpecimenService::material_presets()) {
+    mat_combo->addItem(QString("%1 — E=%2 GPa, Rp0.2=%3 MPa")
+                           .arg(m.display_name)
+                           .arg(m.youngs_modulus / 1e9, 0, 'f', 0)
+                           .arg(m.yield_strength / 1e6, 0, 'f', 0),
+                       m.id);
+  }
+  auto* dim_combo = new QComboBox(&dlg);
+  dim_combo->addItem("2D 平面模型 (秒级求解)", 2);
+  dim_combo->addItem("3D 实体模型 (全三维应力)", 3);
+
+  auto* mode_combo = new QComboBox(&dlg);
+  mode_combo->addItem("单调斜坡加载 (displacement_ramp)", "displacement_ramp");
+  mode_combo->addItem("低周疲劳拉-压滞回 (cyclic_lcf)", "cyclic_lcf");
+
+  auto* disp_spin = new QDoubleSpinBox(&dlg);
+  disp_spin->setRange(0.05, 50.0);
+  disp_spin->setDecimals(2);
+  disp_spin->setSingleStep(0.05);
+  disp_spin->setValue(0.35);
+  disp_spin->setSuffix(" mm");
+
+  auto* cap_spin = new QDoubleSpinBox(&dlg);
+  cap_spin->setRange(5.0, 2000.0);
+  cap_spin->setDecimals(0);
+  cap_spin->setSingleStep(50.0);
+  cap_spin->setValue(100.0);
+  cap_spin->setSuffix(" kN");
+
+  auto* case_edit = new QLineEdit("sinomach_virtual_specimen", &dlg);
+
+  form->addRow("试样模板:", tpl_combo);
+  form->addRow("材料预设:", mat_combo);
+  form->addRow("几何维度:", dim_combo);
+  form->addRow("加载模式:", mode_combo);
+  form->addRow("目标位移:", disp_spin);
+  form->addRow("试验机量程:", cap_spin);
+  form->addRow("算例名称:", case_edit);
+  root->addLayout(form);
+
+  auto* preview_box = new QLabel(&dlg);
+  preview_box->setWordWrap(true);
+  preview_box->setStyleSheet(
+      "QLabel { background:#0f172a; color:#e2e8f0; border:1px solid #334155; "
+      "border-radius:6px; padding:10px; font-size:12px; }");
+  root->addWidget(preview_box);
+
+  auto build_cfg = [&]() {
+    VirtualTestConfig cfg;
+    cfg.case_name = case_edit->text().trimmed().isEmpty()
+                        ? QStringLiteral("sinomach_virtual_specimen")
+                        : case_edit->text().trimmed();
+    cfg.template_id = tpl_combo->currentData().toString();
+    cfg.material_id = mat_combo->currentData().toString();
+    cfg.dim = dim_combo->currentData().toInt();
+    cfg.loading_mode = mode_combo->currentData().toString();
+    cfg.target_displacement = disp_spin->value() * 1e-3;
+    cfg.machine_capacity_kn = cap_spin->value();
+    cfg.num_steps = 10;
+    cfg.workspace_dir =
+        QDir::home().filePath("gmp_virtual_specimens/" + cfg.case_name);
+    cfg.export_snapshot = true;
+    return cfg;
+  };
+
+  auto refresh_estimate = [&]() {
+    const VirtualSpecimenEstimate est = VirtualSpecimenService::estimate(build_cfg());
+    const QString color =
+        est.safety_status == QLatin1String("safe")
+            ? "#4ade80"
+            : (est.safety_status == QLatin1String("caution") ? "#facc15" : "#f87171");
+    preview_box->setText(
+        QString("<b>毫秒级试验机防撞机/过载预检</b><br/>"
+                "安全状态: <span style='color:%1;font-weight:700;'>%2</span> "
+                "（量程利用率 <b>%3%</b> / 推荐机型 %4 kN）<br/>"
+                "预估屈服载荷: <b>%5 kN</b> ｜ 预估峰值载荷: <b>%6 kN</b> ｜ 初始刚度: <b>%7 kN/mm</b>")
+            .arg(color, est.safety_status.toUpper())
+            .arg(est.load_utilization_pct, 0, 'f', 1)
+            .arg(est.recommended_machine_capacity_kn, 0, 'f', 0)
+            .arg(est.yield_force_kn, 0, 'f', 2)
+            .arg(est.peak_force_kn, 0, 'f', 2)
+            .arg(est.elastic_stiffness_kn_per_mm, 0, 'f', 1));
+  };
+
+  connect(tpl_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg,
+          [&](int) { refresh_estimate(); });
+  connect(mat_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg,
+          [&](int) { refresh_estimate(); });
+  connect(dim_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dlg,
+          [&](int) { refresh_estimate(); });
+  connect(disp_spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), &dlg,
+          [&](double) { refresh_estimate(); });
+  connect(cap_spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), &dlg,
+          [&](double) { refresh_estimate(); });
+  refresh_estimate();
+
+  auto* btns = new QDialogButtonBox(&dlg);
+  auto* gen_btn = btns->addButton("一键生成网格并加载工程", QDialogButtonBox::AcceptRole);
+  btns->addButton(QDialogButtonBox::Cancel);
+  connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+  connect(gen_btn, &QPushButton::clicked, &dlg, [&]() {
+    gen_btn->setEnabled(false);
+    gen_btn->setText("正在调用 OpenCASCADE / Gmsh 生成...");
+    QApplication::processEvents();
+    const VirtualTestConfig cfg = build_cfg();
+    const VirtualSpecimenBuildOutcome out =
+        VirtualSpecimenService::create_simulation(cfg);
+    if (!out.ok) {
+      gen_btn->setEnabled(true);
+      gen_btn->setText("一键生成网格并加载工程");
+      QMessageBox::warning(&dlg, "虚拟试样生成失败", out.error);
+      return;
+    }
+    load_project(out.project_path);
+    if (viewer_ && QFileInfo::exists(out.mesh_path)) {
+      viewer_->set_mesh_file(out.mesh_path);
+      viewer_->apply_stage_view(cfg.dim == 3 ? 4 : 3);
+      viewer_->apply_stage_view(0);
+    }
+    if (model_tree_) model_tree_->expandAll();
+    const QString msg = QString("虚拟试样向导已生成 %1 (%2 节点 / %3 单元)")
+                            .arg(cfg.template_id)
+                            .arg(out.mesh_outcome.manifest.node_count)
+                            .arg(out.mesh_outcome.manifest.element_count);
+    gmp::log_operation("mcp", msg);
+    update_mcp_hud(msg);
+    statusBar()->showMessage(msg, 10000);
+    dlg.accept();
+  });
+  root->addWidget(btns);
+  dlg.exec();
 }
 
 }  // namespace gmp

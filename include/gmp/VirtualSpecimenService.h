@@ -177,6 +177,29 @@ struct ComplianceCorrectionResult {
   QJsonObject to_json() const;
 };
 
+// 低周疲劳（LCF）循环滞回环能量耗散与 Coffin-Manson 寿命预估结果。
+struct CyclicHysteresisResult {
+  bool ok = false;
+  QString error;
+  QString csv_path;
+  int sample_count = 0;
+  double peak_tensile_force_kn = 0.0;
+  double peak_compressive_force_kn = 0.0;
+  double max_stress_mpa = 0.0;
+  double min_stress_mpa = 0.0;
+  double stress_amplitude_mpa = 0.0;
+  double mean_stress_mpa = 0.0;
+  double stress_ratio_r = -1.0;
+  double max_strain_pct = 0.0;
+  double min_strain_pct = 0.0;
+  double total_strain_amplitude_pct = 0.0;
+  double plastic_strain_amplitude_pct = 0.0;
+  double hysteresis_energy_mj_per_mm3 = 0.0;
+  double coffin_manson_estimated_cycles_nf = 0.0;
+  QJsonArray hysteresis_loop;
+  QJsonObject to_json() const;
+};
+
 class VirtualSpecimenService {
  public:
   static QList<SpecimenMaterialPreset> material_presets();
@@ -214,6 +237,12 @@ class VirtualSpecimenService {
       const QString& mode = QStringLiteral("remove_compliance"),
       double cross_section_area_m2 = 0.0, double gauge_length_m = 0.0,
       const QString& output_csv_path = QString());
+
+  // 低周疲劳滞回环解析（Green 闭环积分求塑性耗散功 + Coffin-Manson 寿命估算）。
+  static CyclicHysteresisResult analyze_cyclic_hysteresis(
+      const QString& csv_path, double youngs_modulus_gpa = 210.0,
+      double fatigue_ductility_coeff = 0.45,
+      double fatigue_ductility_exp = -0.58);
 };
 
 }  // namespace gmp

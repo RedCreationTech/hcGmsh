@@ -77,14 +77,27 @@ GMP_LIMS_BASE_URL="http://127.0.0.1:8200" \
 
 ---
 
-## 4. 22 个 MCP 工具速查
+## 4. 28 个 MCP 工具速查
 
 - **发现与检查**：`list_specimen_templates`、`list_material_presets`、`check_simulation_backend`
 - **秒级预检（防过载/防撞机）**：`estimate_virtual_specimen`
 - **建模与划网**：`create_specimen_simulation`、`build_specimen_mesh`
 - **输入与合同校核**：`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot`
-- **远程求解闭环（经 LIMS Facade）**：`submit_remote_job`（需 `confirm_submit=true` 安全闸门）、`get_job_status`、`fetch_job_results`
-- **试验室指标与实测对标**：`extract_test_metrics`（自动提取 $E$、$R_{p0.2}$、$R_m$、$F_{\max}$、$J$/$K_I$）、`compare_with_experiment_csv`（仿真 vs 物理试验机 CSV 误差与 RMSE）、`capture_viewport_snapshot`（实时 3D 截图）
+- **本地与远程求解闭环**：
+  - `run_local_moose_job`（直调本机 MOOSE 可执行程序并自动同步 Exodus II / CSV 至 Qt6 桌面视口）
+  - `submit_remote_job`（经 LIMS Facade 远程提交，需 `confirm_submit=true` 安全闸门）、`get_job_status`、`fetch_job_results`
+- **试验室指标、柔度补偿、疲劳滞回与实测对标**：
+  - `extract_test_metrics`（自动提取 $E$、$R_{p0.2}$、$R_m$、$F_{\max}$、$J$/$K_I$）
+  - `compare_with_experiment_csv`（仿真 vs 物理试验机 CSV 误差与 RMSE）
+  - `correct_machine_compliance`（试验机机架柔度补偿 $\delta_{\text{crosshead}} = \delta_{\text{specimen}} + F / K_{\text{frame}}$，支持剔除柔度与横梁误差模拟）
+  - `analyze_cyclic_fatigue_hysteresis`（低周疲劳拉-压滞回环塑性耗散功 $W_p$ 与 Coffin-Manson 寿命 $N_f$ 估算）
+- **参数化 DOE 与网格收敛性扫描**：
+  - `run_specimen_doe_sweep`（支持 `analytical` 毫秒解析矩阵与 `moose` 逐点实算扫描，自动输出敏感度梯度与网格收敛 `<2%` 判据）
+- **Live Qt6/VTK 桌面视口编排与内置 MP4 录屏**：
+  - `capture_viewport_snapshot`（实时 3D 视口抓图）
+  - `control_gui_viewport`（切换物理场、载荷步动画回放、3D 相机平滑旋转、HUD 字幕与非阻塞 CSV 自动绘图）
+  - `record_gui_video`（控制 `GMP-ISE` 进程内 5–30 fps 连续 MP4 录屏引擎）
+  - 桌面端亦内置 `Tools → Virtual Specimen Studio (中机试验虚拟试样向导)`，支持零命令现场交互演示。
 - **MT2.0 智能反演与试验设计**：
   - `analyze_specimen_identifiability`（Fisher 信息矩阵 + CRLB 试验前参数可辨识度诊断）
   - `calibrate_material_from_csv`（Levenberg–Marquardt 秒级 Voce/双线性标定 + MOOSE Optimization 伴随法 DIC-FEMU 作业包导出）

@@ -476,6 +476,7 @@ class MainWindow : public QMainWindow {
   int mcp_rec_frames_ = 0;
   void update_mcp_hud(const QString& text);
   void capture_recording_frame();
+  void open_virtual_specimen_studio();
 };
 
 }  // namespace gmp

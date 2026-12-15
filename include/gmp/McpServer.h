@@ -95,6 +95,8 @@ class McpServer : public QObject {
                                               bool* is_error);
   QJsonObject tool_run_specimen_doe_sweep(const QJsonObject& args,
                                           bool* is_error);
+  QJsonObject tool_analyze_cyclic_fatigue_hysteresis(const QJsonObject& args,
+                                                     bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,
