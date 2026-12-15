@@ -214,6 +214,8 @@ struct TestReportRequest {
   QJsonObject compliance_summary;     // correct_machine_compliance 输出（可选）
   QJsonObject hysteresis_summary;     // analyze_cyclic_fatigue_hysteresis 输出（可选）
   QJsonObject doe_summary;            // run_specimen_doe_sweep 输出（可选）
+  QJsonObject servo_pid_summary;      // simulate_servo_pid_tracking 输出（可选）
+  QJsonObject yield_locus_summary;    // compute_biaxial_yield_locus 输出（可选）
   QString viewport_image_base64;      // 可选：Live GUI 3D 视口截图（直接内嵌报告）
 };
 
@@ -257,6 +259,82 @@ struct AutoTwinCalibrationResult {
   QJsonObject to_json() const;
 };
 
+// =============================================================================
+// 8. ISO 16842 平面双轴屈服面分析（Hill48 各向异性 vs. von Mises 各向同性）
+// =============================================================================
+struct BiaxialYieldLocusRequest {
+  QString material_id = QStringLiteral("ss304");
+  QVariantMap material_overrides;
+  double arm_width_mm = 30.0;
+  double thickness_mm = 3.0;
+  double r0 = 1.65;       // 轧制方向 0° Lankford 厚向异性系数
+  double r45 = 1.25;      // 45° Lankford 系数
+  double r90 = 1.95;      // 横向 90° Lankford 系数
+  double machine_axis_capacity_kn = 100.0;  // 单轴作动器额定载荷 (默认 SDS-100-BIAX)
+  QString output_csv_path;
+};
+
+struct BiaxialYieldLocusResult {
+  bool ok = false;
+  QString error;
+  QString material_id;
+  double sigma0_mpa = 0.0;
+  double r0 = 1.0;
+  double r45 = 1.0;
+  double r90 = 1.0;
+  double r_bar = 1.0;                     // 平均厚向异性系数 r̄ = (r0 + 2*r45 + r90)/4
+  double delta_r = 0.0;                   // 平面各向异性 Δr = (r0 - 2*r45 + r90)/2
+  double hill_F = 0.5;
+  double hill_G = 0.5;
+  double hill_H = 0.5;
+  double equibiaxial_ratio = 1.0;         // σ_b / σ_0
+  double transverse_ratio = 1.0;          // σ_90 / σ_0
+  double pure_shear_ratio = 0.577;        // τ_y / σ_0
+  double max_axis_load_kn = 0.0;
+  QJsonArray hill48_locus;                // [{angle_deg, sigma_x_mpa, sigma_y_mpa, triaxiality}]
+  QJsonArray vonmises_locus;              // [{angle_deg, sigma_x_mpa, sigma_y_mpa}]
+  QJsonArray test_paths;                  // 5 条标准 ISO 16842 十字试验路径与作动器力
+  QString output_csv_path;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 9. 中机试验 LIMS / 上位机一体化白标交付包导出
+// =============================================================================
+struct LimsBundleRequest {
+  QString case_name = QStringLiteral("sinomach_digital_twin");
+  QString customer_name = QString::fromUtf8("中机试验装备股份有限公司");
+  VirtualTestConfig specimen_config;
+  QString output_dir;
+  double target_frequency_hz = 1.0;
+  QJsonObject build_summary;
+  QJsonObject estimate_summary;
+  QJsonObject metrics_summary;
+  QJsonObject comparison_summary;
+  QJsonObject calibration_summary;
+  QJsonObject allowables_summary;
+  QJsonObject compliance_summary;
+  QJsonObject hysteresis_summary;
+  QJsonObject doe_summary;
+  QJsonObject servo_pid_summary;
+  QJsonObject yield_locus_summary;
+  QString viewport_image_base64;
+};
+
+struct LimsBundleResult {
+  bool ok = false;
+  QString error;
+  QString bundle_dir;
+  QString manifest_json_path;
+  QString report_html_path;
+  QString procedure_md_path;
+  QString waveform_csv_path;
+  QString servo_pid_json_path;
+  QString material_card_json_path;
+  QJsonArray files;  // [{name, path, size_bytes, sha256}]
+  QJsonObject to_json() const;
+};
+
 class AdvancedSpecimenEngines {
  public:
   static IdentifiabilityResult analyze_identifiability(
@@ -282,6 +360,12 @@ class AdvancedSpecimenEngines {
 
   static AutoTwinCalibrationResult auto_calibrate_digital_twin(
       const AutoTwinCalibrationRequest& req);
+
+  static BiaxialYieldLocusResult compute_biaxial_yield_locus(
+      const BiaxialYieldLocusRequest& req);
+
+  static LimsBundleResult export_sinomach_lims_bundle(
+      const LimsBundleRequest& req);
 };
 
 }  // namespace gmp

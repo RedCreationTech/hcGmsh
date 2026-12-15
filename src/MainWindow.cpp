@@ -23489,6 +23489,25 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
               csv_loaded = pri_pts.size() >= 2;
             }
           }
+        } else if (curve_mode == QLatin1String("yield_locus")) {
+          is_loop = true;
+          x_lbl = "轧制方向主应力 σ_xx (MPa)";
+          y_lbl = "横向主应力 σ_yy (MPa)";
+          pri_leg = "Hill48 各向异性屈服面";
+          sec_leg = "von Mises 等效屈服面";
+          const QJsonArray h_arr = params.value("hill48_locus").toArray();
+          const QJsonArray v_arr = params.value("vonmises_locus").toArray();
+          for (const auto& v : h_arr) {
+            const auto o = v.toObject();
+            pri_pts.append(QPointF(o.value("sigma_x_mpa").toDouble(),
+                                   o.value("sigma_y_mpa").toDouble()));
+          }
+          for (const auto& v : v_arr) {
+            const auto o = v.toObject();
+            sec_pts.append(QPointF(o.value("sigma_x_mpa").toDouble(),
+                                   o.value("sigma_y_mpa").toDouble()));
+          }
+          csv_loaded = pri_pts.size() >= 4;
         } else if (curve_mode == QLatin1String("exp_overlay")) {
           x_lbl = "工程应变 (%)";
           y_lbl = "工程应力 (MPa)";
@@ -24158,11 +24177,36 @@ void MainWindow::open_virtual_specimen_studio() {
 
   auto* btns = new QDialogButtonBox(&dlg);
   auto* pid_btn = btns->addButton("伺服 PID 预演", QDialogButtonBox::ActionRole);
+  auto* lims_btn = btns->addButton("导出 LIMS 交付包", QDialogButtonBox::ActionRole);
   auto* sop_btn = btns->addButton("导出 SOP 与波形", QDialogButtonBox::ActionRole);
   auto* gen_btn = btns->addButton("仅生成网格与工程", QDialogButtonBox::ActionRole);
   auto* solve_btn = btns->addButton("一键生成并本地求解", QDialogButtonBox::AcceptRole);
   btns->addButton(QDialogButtonBox::Cancel);
   connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+  connect(lims_btn, &QPushButton::clicked, &dlg, [&]() {
+    const VirtualTestConfig cfg = build_cfg();
+    LimsBundleRequest lreq;
+    lreq.case_name = cfg.case_name;
+    lreq.specimen_config = cfg;
+    lreq.output_dir = QDir(cfg.workspace_dir).filePath("sinomach_lims_bundle");
+    const auto cap = handle_mcp_bridge_rpc(
+        QStringLiteral("capture_viewport"), QJsonObject{{"target", "viewport"}});
+    if (cap.value("ok").toBool()) {
+      lreq.viewport_image_base64 = cap.value("image_base64").toString();
+    }
+    const auto lres = AdvancedSpecimenEngines::export_sinomach_lims_bundle(lreq);
+    if (!lres.ok) {
+      QMessageBox::warning(&dlg, "导出失败", lres.error);
+      return;
+    }
+    gmp::log_operation("mcp", "Exported SINOMACH LIMS delivery bundle: " + lres.bundle_dir);
+    QMessageBox::information(
+        &dlg, "中机试验 LIMS 一体化交付包已导出",
+        QString("共导出 %1 项含 SHA-256 校验清单文件：\n\n目录: %2\n清单: %3\n白标报告: %4\n伺服配置: %5")
+            .arg(lres.files.size())
+            .arg(lres.bundle_dir, lres.manifest_json_path,
+                 lres.report_html_path, lres.servo_pid_json_path));
+  });
   connect(pid_btn, &QPushButton::clicked, &dlg, [&]() {
     ServoPidSimulationRequest preq;
     preq.specimen_config = build_cfg();

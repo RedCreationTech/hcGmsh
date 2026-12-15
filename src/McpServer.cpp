@@ -586,7 +586,7 @@ QJsonObject McpServer::handle_tools_list() {
           {"banner", prop_str("同步写入状态栏与操作日志的说明文本")},
           {"show_results_plot", prop_bool("是否打开/关闭内嵌结果曲线与指标摘要面板")},
           {"csv_path", prop_str("加载到结果曲线面板的 CSV 文件路径（默认当前会话最新 CSV）")},
-          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis", "servo_tracking", "exp_overlay", "allowables_hist"})},
+          {"curve_mode", prop_str("曲线模式", {"load_disp", "stress_strain", "compliance", "hysteresis", "servo_tracking", "exp_overlay", "allowables_hist", "yield_locus"})},
           {"curve_title", prop_str("结果摘要面板标题")},
           {"curve_note", prop_str("结果工程结论说明")},
           {"frame_stiffness_kn_per_mm", prop_num("柔度对比模式机架刚度 (kN/mm)，默认 220")},
@@ -711,6 +711,35 @@ QJsonObject McpServer::handle_tools_list() {
           {"sync_gui", prop_bool("Live 模式下是否同步在桌面端展示虚实叠图曲线，默认 true")},
       },
       {"experiment_csv_path"}));
+  tools.append(make_tool_def(
+      "compute_biaxial_yield_locus",
+      "ISO 16842 平面双轴各向异性屈服面分析：基于轧制板材 Lankford 系数 (r0, r45, r90) 计算 Hill48 各向异性屈服轨迹并与 von Mises 等效屈服面对比，输出 5 条标准十字试样试验路径（单轴 X/Y、平面应变、等双轴、纯剪）的作动器安全载荷与应力三轴度，支持同步渲染四象限屈服面曲线。",
+      {
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"arm_width_mm", prop_num("十字试样臂宽 (mm)，默认 30")},
+          {"thickness_mm", prop_num("十字试样厚度 (mm)，默认 3")},
+          {"r0", prop_num("0° 轧制方向 Lankford 系数 r0，默认 1.65")},
+          {"r45", prop_num("45° Lankford 系数 r45，默认 1.25")},
+          {"r90", prop_num("90° 横向 Lankford 系数 r90，默认 1.95")},
+          {"machine_axis_capacity_kn", prop_num("双轴试验机单轴额定载荷 (kN)，默认 100 (SDS-100-BIAX)")},
+          {"output_csv_path", prop_str("可选：导出屈服面曲线 CSV 路径")},
+          {"sync_gui", prop_bool("Live 模式下是否同步在桌面端展示双轴屈服面曲线，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "export_sinomach_lims_bundle",
+      "一键导出中机试验 LIMS / 上位机一体化白标交付包：汇总标准试验规程 SOP (.md/.json)、控制器目标波形 (.csv)、伺服 PID 整定参数 (.json)、标定材料卡 (.json)、8 矢量图白标高管分析报告 (.html) 以及含全部文件 SHA-256 校验码的 lims_manifest.json。",
+      {
+          {"case_name", prop_str("交付算例名称")},
+          {"customer_name", prop_str("客户单位名称，默认中机试验装备股份有限公司")},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "cruciform_biaxial", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"dim", prop_int("几何维度：2 或 3")},
+          {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},
+          {"target_displacement_mm", prop_num("目标加载位移 (mm)")},
+          {"target_frequency_hz", prop_num("动态频率 (Hz)")},
+          {"output_dir", prop_str("交付包输出目录（可选，默认写入工作区）")},
+          {"include_live_viewport", prop_bool("Live 模式下是否自动抓取当前 3D 云图嵌入白标报告，默认 true")},
+      }));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -976,6 +1005,12 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("auto_calibrate_digital_twin")) {
     return tool_auto_calibrate_digital_twin(args, is_error);
+  }
+  if (name == QLatin1String("compute_biaxial_yield_locus")) {
+    return tool_compute_biaxial_yield_locus(args, is_error);
+  }
+  if (name == QLatin1String("export_sinomach_lims_bundle")) {
+    return tool_export_sinomach_lims_bundle(args, is_error);
   }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
@@ -1937,6 +1972,8 @@ QJsonObject McpServer::tool_generate_test_report(const QJsonObject& args,
   req.compliance_summary = latest_compliance_json_;
   req.hysteresis_summary = latest_hysteresis_json_;
   req.doe_summary = latest_doe_json_;
+  req.servo_pid_summary = latest_servo_pid_json_;
+  req.yield_locus_summary = latest_yield_locus_json_;
 
   if (args.value("include_live_viewport").toBool(true) &&
       !config_.gui_bridge_url.isEmpty()) {
@@ -1976,6 +2013,7 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
     for (const char* k : {"curve_mode", "curve_title", "curve_note",
                           "frame_stiffness_kn_per_mm", "kpis", "banner",
                           "tracking_curve", "overlay_curve", "histogram",
+                          "hill48_locus", "vonmises_locus",
                           "a_basis", "b_basis", "x_label", "show_actions"}) {
       if (args.contains(QLatin1String(k))) {
         plot_params.insert(QLatin1String(k), args.value(QLatin1String(k)));
@@ -2325,6 +2363,7 @@ QJsonObject McpServer::tool_simulate_servo_pid_tracking(
     return res.to_json();
   }
   QJsonObject out = res.to_json();
+  latest_servo_pid_json_ = out;
   if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
     QJsonObject plot_resp;
     call_gui_bridge(
@@ -2406,6 +2445,103 @@ QJsonObject McpServer::tool_auto_calibrate_digital_twin(
     out.insert("gui_sync", plot_resp);
   }
   return out;
+}
+
+QJsonObject McpServer::tool_compute_biaxial_yield_locus(
+    const QJsonObject& args, bool* is_error) {
+  BiaxialYieldLocusRequest req;
+  req.material_id =
+      args.value("material_id").toString(QStringLiteral("ss304")).trimmed();
+  req.arm_width_mm = args.value("arm_width_mm").toDouble(30.0);
+  req.thickness_mm = args.value("thickness_mm").toDouble(3.0);
+  req.r0 = args.value("r0").toDouble(1.65);
+  req.r45 = args.value("r45").toDouble(1.25);
+  req.r90 = args.value("r90").toDouble(1.95);
+  req.machine_axis_capacity_kn =
+      args.value("machine_axis_capacity_kn").toDouble(100.0);
+  req.output_csv_path = args.value("output_csv_path").toString().trimmed();
+  if (req.output_csv_path.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_csv_path = QDir(config_.default_workspace)
+                              .filePath(QStringLiteral("biaxial_yield_locus.csv"));
+  }
+
+  const auto res = AdvancedSpecimenEngines::compute_biaxial_yield_locus(req);
+  if (!res.ok) {
+    if (is_error) *is_error = true;
+    return res.to_json();
+  }
+  QJsonObject out = res.to_json();
+  latest_yield_locus_json_ = out;
+
+  if (args.value("sync_gui").toBool(true) && !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject plot_resp;
+    call_gui_bridge(
+        QStringLiteral("show_results_plot"),
+        QJsonObject{
+            {"visible", true},
+            {"docked", true},
+            {"curve_mode", "yield_locus"},
+            {"curve_title", "ISO 16842 平面双轴屈服面（Hill48 vs. von Mises）"},
+            {"hill48_locus", res.hill48_locus},
+            {"vonmises_locus", res.vonmises_locus},
+            {"kpis",
+             QJsonArray{
+                 QJsonObject{{"label", "单轴屈服 σ_0"}, {"value", QString("%1 MPa").arg(res.sigma0_mpa, 0, 'f', 1)}, {"accent", "#38bdf8"}},
+                 QJsonObject{{"label", "平均厚向异性 r̄"}, {"value", QString::number(res.r_bar, 'f', 2)}, {"accent", "#10b981"}},
+                 QJsonObject{{"label", "等双轴强化 σ_b/σ_0"}, {"value", QString::number(res.equibiaxial_ratio, 'f', 3)}, {"accent", "#f59e0b"}},
+                 QJsonObject{{"label", "最大单轴需求力"}, {"value", QString("%1 kN").arg(res.max_axis_load_kn, 0, 'f', 1)}, {"accent", "#a78bfa"}},
+             }},
+            {"curve_note",
+             QString("已生成 5 条 ISO 16842 标准双轴加载路径包络，完美适配中机 SDS-100-BIAX 平面双轴系统。")},
+        },
+        &plot_resp);
+    out.insert("gui_sync", plot_resp);
+  }
+  return out;
+}
+
+QJsonObject McpServer::tool_export_sinomach_lims_bundle(
+    const QJsonObject& args, bool* is_error) {
+  LimsBundleRequest req;
+  req.specimen_config = parse_test_config(args, config_.default_workspace);
+  req.case_name = args.value("case_name")
+                      .toString(req.specimen_config.case_name)
+                      .trimmed();
+  if (args.contains("customer_name")) {
+    req.customer_name = args.value("customer_name").toString();
+  }
+  req.target_frequency_hz = args.value("target_frequency_hz").toDouble(1.0);
+  req.output_dir = args.value("output_dir").toString().trimmed();
+  if (req.output_dir.isEmpty() && !config_.default_workspace.isEmpty()) {
+    req.output_dir = QDir(config_.default_workspace)
+                         .filePath(QStringLiteral("lims_bundle_") + req.case_name);
+  }
+  req.build_summary = latest_build_json_;
+  req.estimate_summary = latest_estimate_json_;
+  req.metrics_summary = latest_metrics_json_;
+  req.comparison_summary = latest_comparison_json_;
+  req.calibration_summary = latest_calibration_json_;
+  req.allowables_summary = latest_allowables_json_;
+  req.compliance_summary = latest_compliance_json_;
+  req.hysteresis_summary = latest_hysteresis_json_;
+  req.doe_summary = latest_doe_json_;
+  req.servo_pid_summary = latest_servo_pid_json_;
+  req.yield_locus_summary = latest_yield_locus_json_;
+
+  if (args.value("include_live_viewport").toBool(true) &&
+      !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject cap;
+    if (call_gui_bridge(QStringLiteral("capture_viewport"),
+                        QJsonObject{{"target", "viewport"}}, &cap, nullptr,
+                        4000) &&
+        cap.value("ok").toBool()) {
+      req.viewport_image_base64 = cap.value("image_base64").toString();
+    }
+  }
+
+  const auto res = AdvancedSpecimenEngines::export_sinomach_lims_bundle(req);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {

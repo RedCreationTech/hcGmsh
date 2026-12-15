@@ -1,5 +1,7 @@
 #include "gmp/AdvancedSpecimenEngines.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -1198,6 +1200,352 @@ AutoTwinCalibrationResult AdvancedSpecimenEngines::auto_calibrate_digital_twin(
             &werr)) {
       out.calibrated_card_json_path = card_path;
     }
+  }
+
+  out.ok = true;
+  return out;
+}
+
+QJsonObject BiaxialYieldLocusResult::to_json() const {
+  return QJsonObject{
+      {"ok", ok},
+      {"error", error},
+      {"material_id", material_id},
+      {"sigma0_mpa", sigma0_mpa},
+      {"r0", r0},
+      {"r45", r45},
+      {"r90", r90},
+      {"r_bar", r_bar},
+      {"delta_r", delta_r},
+      {"hill_F", hill_F},
+      {"hill_G", hill_G},
+      {"hill_H", hill_H},
+      {"equibiaxial_ratio", equibiaxial_ratio},
+      {"transverse_ratio", transverse_ratio},
+      {"pure_shear_ratio", pure_shear_ratio},
+      {"max_axis_load_kn", max_axis_load_kn},
+      {"hill48_locus", hill48_locus},
+      {"vonmises_locus", vonmises_locus},
+      {"test_paths", test_paths},
+      {"output_csv_path", output_csv_path},
+  };
+}
+
+BiaxialYieldLocusResult AdvancedSpecimenEngines::compute_biaxial_yield_locus(
+    const BiaxialYieldLocusRequest& req) {
+  BiaxialYieldLocusResult out;
+  const SpecimenMaterialPreset mat =
+      VirtualSpecimenService::resolve_material(req.material_id, req.material_overrides);
+  const double sigma0 = mat.yield_strength / 1e6;  // MPa
+  const double r0 = std::clamp(req.r0, 0.2, 6.0);
+  const double r45 = std::clamp(req.r45, 0.2, 6.0);
+  const double r90 = std::clamp(req.r90, 0.2, 6.0);
+  const double area_mm2 =
+      std::max(1.0, req.arm_width_mm * req.thickness_mm);
+  const double axis_cap = std::max(5.0, req.machine_axis_capacity_kn);
+
+  // Hill48 normalized plane-stress coefficients (sigma_0 = uniaxial RD yield)
+  const double G = 1.0 / (1.0 + r0);
+  const double H = r0 / (1.0 + r0);
+  const double F = r0 / (r90 * (1.0 + r0));
+
+  out.material_id = mat.id;
+  out.sigma0_mpa = sigma0;
+  out.r0 = r0;
+  out.r45 = r45;
+  out.r90 = r90;
+  out.r_bar = (r0 + 2.0 * r45 + r90) / 4.0;
+  out.delta_r = (r0 - 2.0 * r45 + r90) / 2.0;
+  out.hill_F = F;
+  out.hill_G = G;
+  out.hill_H = H;
+
+  auto hill_rho = [&](double c, double s) -> double {
+    const double q = (G + H) * c * c - 2.0 * H * c * s + (F + H) * s * s;
+    return sigma0 / std::sqrt(std::max(1e-9, q));
+  };
+  auto vm_rho = [&](double c, double s) -> double {
+    const double q = c * c - c * s + s * s;
+    return sigma0 / std::sqrt(std::max(1e-9, q));
+  };
+
+  out.equibiaxial_ratio =
+      std::sqrt((r90 * (1.0 + r0)) / std::max(1e-6, r90 + r0));
+  out.transverse_ratio =
+      std::sqrt((r90 * (1.0 + r0)) / std::max(1e-6, r0 * (1.0 + r90)));
+  out.pure_shear_ratio =
+      1.0 / std::sqrt(std::max(1e-6, (G + H) + 2.0 * H + (F + H)));
+
+  constexpr double kPi = 3.14159265358979323846;
+  const int n_ang = 72;
+  for (int i = 0; i <= n_ang; ++i) {
+    const double deg = (360.0 * i) / n_ang;
+    const double rad = deg * kPi / 180.0;
+    const double c = std::cos(rad);
+    const double s = std::sin(rad);
+    const double rh = hill_rho(c, s);
+    const double rv = vm_rho(c, s);
+    const double sx_h = rh * c;
+    const double sy_h = rh * s;
+    const double vm_eq =
+        std::sqrt(std::max(1e-6, sx_h * sx_h - sx_h * sy_h + sy_h * sy_h));
+    const double triax = (sx_h + sy_h) / (3.0 * vm_eq);
+    out.hill48_locus.append(QJsonObject{
+        {"angle_deg", std::round(deg * 10.0) / 10.0},
+        {"sigma_x_mpa", std::round(sx_h * 100.0) / 100.0},
+        {"sigma_y_mpa", std::round(sy_h * 100.0) / 100.0},
+        {"triaxiality", std::round(triax * 1000.0) / 1000.0},
+    });
+    out.vonmises_locus.append(QJsonObject{
+        {"angle_deg", std::round(deg * 10.0) / 10.0},
+        {"sigma_x_mpa", std::round((rv * c) * 100.0) / 100.0},
+        {"sigma_y_mpa", std::round((rv * s) * 100.0) / 100.0},
+    });
+  }
+
+  // 5 canonical ISO 16842 cruciform biaxial loading paths
+  struct PathDef {
+    const char* id;
+    const char* name;
+    double angle_deg;
+    double beta;
+  };
+  const PathDef paths[] = {
+      {"uniaxial_x", "单轴拉伸 X (RD 0°)", 0.0, 0.0},
+      {"plane_strain_x", "平面应变 (β = 0.5)", std::atan(0.5) * 180.0 / kPi, 0.5},
+      {"equibiaxial", "等双轴拉伸 (β = 1.0)", 45.0, 1.0},
+      {"uniaxial_y", "单轴拉伸 Y (TD 90°)", 90.0, 999.0},
+      {"pure_shear", "纯剪双轴 (β = -1.0)", -45.0, -1.0},
+  };
+  for (const auto& pd : paths) {
+    const double rad = pd.angle_deg * kPi / 180.0;
+    const double c = std::cos(rad);
+    const double s = std::sin(rad);
+    const double rh = hill_rho(c, s);
+    const double sx = rh * c;
+    const double sy = rh * s;
+    const double fx_kn = (sx * area_mm2) / 1000.0;
+    const double fy_kn = (sy * area_mm2) / 1000.0;
+    const double max_f = std::max(std::abs(fx_kn), std::abs(fy_kn));
+    out.max_axis_load_kn = std::max(out.max_axis_load_kn, max_f);
+    const double vm_eq = std::sqrt(std::max(1e-6, sx * sx - sx * sy + sy * sy));
+    const double triax = (sx + sy) / (3.0 * vm_eq);
+    out.test_paths.append(QJsonObject{
+        {"path_id", QString::fromLatin1(pd.id)},
+        {"name", QString::fromUtf8(pd.name)},
+        {"angle_deg", std::round(pd.angle_deg * 10.0) / 10.0},
+        {"biaxial_ratio", pd.beta},
+        {"sigma_x_mpa", std::round(sx * 100.0) / 100.0},
+        {"sigma_y_mpa", std::round(sy * 100.0) / 100.0},
+        {"yield_force_x_kn", std::round(fx_kn * 100.0) / 100.0},
+        {"yield_force_y_kn", std::round(fy_kn * 100.0) / 100.0},
+        {"triaxiality", std::round(triax * 1000.0) / 1000.0},
+        {"axis_utilization_pct", std::round((max_f / axis_cap * 100.0) * 10.0) / 10.0},
+        {"safe_for_biaxial_rig", max_f <= axis_cap * 0.9},
+    });
+  }
+
+  if (!req.output_csv_path.trimmed().isEmpty()) {
+    QString csv;
+    QTextStream ts(&csv);
+    ts << "angle_deg,hill48_sx_mpa,hill48_sy_mpa,vonmises_sx_mpa,vonmises_sy_mpa,triaxiality\n";
+    for (int i = 0; i < out.hill48_locus.size(); ++i) {
+      const auto ho = out.hill48_locus[i].toObject();
+      const auto vo = out.vonmises_locus[i].toObject();
+      ts << ho.value("angle_deg").toDouble() << ","
+         << ho.value("sigma_x_mpa").toDouble() << ","
+         << ho.value("sigma_y_mpa").toDouble() << ","
+         << vo.value("sigma_x_mpa").toDouble() << ","
+         << vo.value("sigma_y_mpa").toDouble() << ","
+         << ho.value("triaxiality").toDouble() << "\n";
+    }
+    QString werr;
+    if (write_text_file(req.output_csv_path, csv, &werr)) {
+      out.output_csv_path = req.output_csv_path;
+    }
+  }
+
+  out.ok = true;
+  return out;
+}
+
+QJsonObject LimsBundleResult::to_json() const {
+  return QJsonObject{
+      {"ok", ok},
+      {"error", error},
+      {"bundle_dir", bundle_dir},
+      {"manifest_json_path", manifest_json_path},
+      {"report_html_path", report_html_path},
+      {"procedure_md_path", procedure_md_path},
+      {"waveform_csv_path", waveform_csv_path},
+      {"servo_pid_json_path", servo_pid_json_path},
+      {"material_card_json_path", material_card_json_path},
+      {"file_count", files.size()},
+      {"files", files},
+  };
+}
+
+LimsBundleResult AdvancedSpecimenEngines::export_sinomach_lims_bundle(
+    const LimsBundleRequest& req) {
+  LimsBundleResult out;
+  const QString stem = req.case_name.trimmed().isEmpty()
+                           ? QStringLiteral("sinomach_digital_twin")
+                           : req.case_name.trimmed();
+  const QString dir_path =
+      req.output_dir.trimmed().isEmpty()
+          ? QDir::temp().filePath("gmp_lims_bundle_" + stem)
+          : req.output_dir.trimmed();
+  QDir().mkpath(dir_path);
+  const QDir dir(dir_path);
+  out.bundle_dir = dir.absolutePath();
+
+  // 1. Standard SOP + actuator waveform CSV + JSON protocol
+  VirtualTestConfig cfg = req.specimen_config;
+  if (cfg.case_name.trimmed().isEmpty()) cfg.case_name = stem;
+  const TestProcedureResult proc = VirtualSpecimenService::generate_test_procedure(
+      cfg, dir.absolutePath(), req.target_frequency_hz);
+  if (!proc.ok) {
+    out.error = proc.error;
+    return out;
+  }
+  out.procedure_md_path = proc.procedure_md_path;
+  out.waveform_csv_path = proc.waveform_csv_path;
+
+  // 2. Servo PID controller parameter sheet (auto-computed if not supplied)
+  QJsonObject servo_json = req.servo_pid_summary;
+  if (servo_json.isEmpty()) {
+    ServoPidSimulationRequest preq;
+    preq.specimen_config = cfg;
+    preq.waveform = (cfg.loading_mode == QLatin1String("cyclic_lcf"))
+                        ? QStringLiteral("sine_lcf")
+                        : QStringLiteral("ramp");
+    preq.frequency_hz = std::max(0.5, req.target_frequency_hz);
+    preq.duration_s = 2.5;
+    preq.output_csv_path = dir.filePath(stem + "_servo_tracking.csv");
+    const auto pres = VirtualSpecimenService::simulate_servo_pid_tracking(preq);
+    if (pres.ok) servo_json = pres.to_json();
+  }
+  out.servo_pid_json_path = dir.filePath(stem + "_servo_pid_config.json");
+  {
+    QString werr;
+    write_text_file(
+        out.servo_pid_json_path,
+        QString::fromUtf8(QJsonDocument(servo_json).toJson(QJsonDocument::Indented)),
+        &werr);
+  }
+
+  // 3. Biaxial yield locus if cruciform or supplied
+  QJsonObject yield_json = req.yield_locus_summary;
+  if (yield_json.isEmpty() &&
+      cfg.template_id == QLatin1String("cruciform_biaxial")) {
+    BiaxialYieldLocusRequest yreq;
+    yreq.material_id = cfg.material_id;
+    yreq.material_overrides = cfg.material_overrides;
+    yreq.output_csv_path = dir.filePath(stem + "_yield_locus.csv");
+    const auto yres = compute_biaxial_yield_locus(yreq);
+    if (yres.ok) yield_json = yres.to_json();
+  }
+
+  // 4. White-labeled Material Card JSON (merged with calibration if available)
+  const SpecimenMaterialPreset mat =
+      VirtualSpecimenService::resolve_material(cfg.material_id, cfg.material_overrides);
+  QJsonObject mat_card = VirtualSpecimenService::material_to_json(mat);
+  mat_card.insert("schema", "sinomach-gmp-material-card-v1");
+  if (req.calibration_summary.value("ok").toBool()) {
+    mat_card.insert("calibrated_overrides",
+                    req.calibration_summary.value("material_overrides"));
+    mat_card.insert("calibration_r_squared",
+                    req.calibration_summary.value("r_squared"));
+  }
+  out.material_card_json_path = dir.filePath(stem + "_material_card.json");
+  {
+    QString werr;
+    write_text_file(
+        out.material_card_json_path,
+        QString::fromUtf8(QJsonDocument(mat_card).toJson(QJsonDocument::Indented)),
+        &werr);
+  }
+
+  // 5. White-labeled Executive HTML/SVG Report (up to 8 inline SVGs)
+  TestReportRequest rreq;
+  rreq.title = QString("中机试验数字孪生交付报告 — %1").arg(stem);
+  rreq.customer_name = req.customer_name;
+  rreq.template_id = cfg.template_id;
+  rreq.material_id = cfg.material_id;
+  rreq.output_html_path = dir.filePath(stem + "_executive_report.html");
+  rreq.build_summary = req.build_summary;
+  rreq.estimate_summary = req.estimate_summary.isEmpty()
+                              ? VirtualSpecimenService::estimate(cfg).to_json()
+                              : req.estimate_summary;
+  rreq.metrics_summary = req.metrics_summary;
+  rreq.comparison_summary = req.comparison_summary;
+  rreq.calibration_summary = req.calibration_summary;
+  rreq.allowables_summary = req.allowables_summary;
+  rreq.compliance_summary = req.compliance_summary;
+  rreq.hysteresis_summary = req.hysteresis_summary;
+  rreq.doe_summary = req.doe_summary;
+  rreq.servo_pid_summary = servo_json;
+  rreq.yield_locus_summary = yield_json;
+  rreq.viewport_image_base64 = req.viewport_image_base64;
+  const auto rres = generate_html_test_report(rreq);
+  if (!rres.ok) {
+    out.error = rres.error;
+    return out;
+  }
+  out.report_html_path = rres.html_path;
+
+  // 6. SHA-256 Integrity Manifest for LIMS / QA Audit Ingestion
+  auto record_file = [&](const QString& path) {
+    if (path.isEmpty() || !QFileInfo::exists(path)) return;
+    QFile f(path);
+    QString hash;
+    if (f.open(QIODevice::ReadOnly)) {
+      hash = QString::fromLatin1(
+          QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256).toHex());
+    }
+    const QFileInfo fi(path);
+    out.files.append(QJsonObject{
+        {"name", fi.fileName()},
+        {"path", fi.absoluteFilePath()},
+        {"size_bytes", static_cast<qint64>(fi.size())},
+        {"sha256", hash},
+    });
+  };
+  record_file(out.report_html_path);
+  record_file(out.procedure_md_path);
+  record_file(out.waveform_csv_path);
+  record_file(proc.procedure_json_path);
+  record_file(out.servo_pid_json_path);
+  record_file(out.material_card_json_path);
+  if (QFileInfo::exists(dir.filePath(stem + "_servo_tracking.csv"))) {
+    record_file(dir.filePath(stem + "_servo_tracking.csv"));
+  }
+  if (QFileInfo::exists(dir.filePath(stem + "_yield_locus.csv"))) {
+    record_file(dir.filePath(stem + "_yield_locus.csv"));
+  }
+
+  out.manifest_json_path = dir.filePath(QStringLiteral("lims_manifest.json"));
+  QJsonObject manifest{
+      {"schema", "sinomach-gmp-lims-bundle-v1"},
+      {"platform", "GMP-ISE 虚拟试样数字孪生仿真平台"},
+      {"solver_branding", "GMP-Mech 自主多物理场有限元求解内核"},
+      {"case_name", stem},
+      {"customer_name", req.customer_name},
+      {"template_id", cfg.template_id},
+      {"material_id", cfg.material_id},
+      {"standard_ref", proc.standard_ref},
+      {"recommended_machine",
+       proc.machine_recommendation.value("recommended_display_name").toString()},
+      {"generated_at", QDateTime::currentDateTime().toString(Qt::ISODate)},
+      {"files", out.files},
+  };
+  QString merr;
+  if (!write_text_file(
+          out.manifest_json_path,
+          QString::fromUtf8(QJsonDocument(manifest).toJson(QJsonDocument::Indented)),
+          &merr)) {
+    out.error = merr;
+    return out;
   }
 
   out.ok = true;

@@ -107,6 +107,11 @@ class McpServer : public QObject {
                                                bool* is_error);
   QJsonObject tool_auto_calibrate_digital_twin(const QJsonObject& args,
                                                bool* is_error);
+  // Phase 12 ISO 16842 平面双轴屈服面与中机 LIMS 一体化白标交付包
+  QJsonObject tool_compute_biaxial_yield_locus(const QJsonObject& args,
+                                               bool* is_error);
+  QJsonObject tool_export_sinomach_lims_bundle(const QJsonObject& args,
+                                               bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,
@@ -136,6 +141,8 @@ class McpServer : public QObject {
   QJsonObject latest_compliance_json_;
   QJsonObject latest_hysteresis_json_;
   QJsonObject latest_doe_json_;
+  QJsonObject latest_servo_pid_json_;
+  QJsonObject latest_yield_locus_json_;
   QTcpServer* http_server_ = nullptr;
 };
 

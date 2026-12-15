@@ -420,6 +420,123 @@ QString render_doe_svg(const QJsonObject& doe) {
   return svg;
 }
 
+// 绘制电液伺服 PID 闭环跟踪 SVG（目标指令虚线 vs 实际作动器响应实线）
+QString render_servo_pid_svg(const QJsonObject& pid) {
+  const QJsonArray pts = pid.value("tracking_curve").toArray();
+  if (pts.size() < 3) return QString();
+  double tmin = 1e9, tmax = -1e9, ymin = 1e9, ymax = -1e9;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    const double t = o.value("time_s").toDouble();
+    const double c = o.value("cmd_mm").toDouble();
+    const double a = o.value("actual_mm").toDouble();
+    tmin = std::min(tmin, t);
+    tmax = std::max(tmax, t);
+    ymin = std::min(ymin, std::min(c, a));
+    ymax = std::max(ymax, std::max(c, a));
+  }
+  const double dt = std::max(1e-6, tmax - tmin);
+  const double dy = std::max(1e-6, ymax - ymin) * 1.18;
+  const double cy = 0.5 * (ymin + ymax);
+  ymin = cy - 0.5 * dy;
+  ymax = cy + 0.5 * dy;
+
+  const double W = 560.0, H = 240.0;
+  const double padL = 56.0, padR = 20.0, padT = 26.0, padB = 40.0;
+  const double pW = W - padL - padR, pH = H - padT - padB;
+  auto sx = [&](double t) { return padL + (t - tmin) / dt * pW; };
+  auto sy = [&](double y) { return padT + pH - (y - ymin) / (ymax - ymin) * pH; };
+
+  QString poly_cmd, poly_act;
+  for (const auto& v : pts) {
+    const auto o = v.toObject();
+    const double t = o.value("time_s").toDouble();
+    poly_cmd += QString("%1,%2 ").arg(sx(t), 0, 'f', 1).arg(sy(o.value("cmd_mm").toDouble()), 0, 'f', 1);
+    poly_act += QString("%1,%2 ").arg(sx(t), 0, 'f', 1).arg(sy(o.value("actual_mm").toDouble()), 0, 'f', 1);
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 240\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << (H - padB) << "\" x2=\"" << (W - padR) << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<line x1=\"" << padL << "\" y1=\"" << padT << "\" x2=\"" << padL << "\" y2=\"" << (H - padB) << "\" stroke=\"#334155\" stroke-width=\"1.5\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#d97706\" stroke-width=\"2.0\" stroke-dasharray=\"6,4\" points=\"" << poly_cmd << "\"/>\n";
+  out << "<polyline fill=\"none\" stroke=\"#0284c7\" stroke-width=\"2.5\" points=\"" << poly_act << "\"/>\n";
+  out << "<text x=\"" << (padL + 10) << "\" y=\"" << (padT + 14) << "\" font-size=\"11\" font-weight=\"600\" fill=\"#0369a1\">"
+      << "— Actual Actuator | -- Target Command | RMS="
+      << QString::number(pid.value("rms_tracking_error_mm").toDouble(), 'f', 4)
+      << " mm | Lag=" << QString::number(pid.value("phase_lag_deg").toDouble(), 'f', 1) << "°</text>\n";
+  out << "<text x=\"" << (padL + pW * 0.5) << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "Servo PID Closed-Loop Tracking ("
+      << html_escape(pid.value("machine_model_id").toString("SINOMACH"))
+      << ", Status: " << html_escape(pid.value("stability_status").toString().toUpper())
+      << ", Kp=" << QString::number(pid.value("recommended_kp").toDouble(), 'f', 1) << ")</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
+// 绘制 ISO 16842 平面双轴屈服面对比 SVG（Hill48 各向异性实线 vs von Mises 虚线）
+QString render_yield_locus_svg(const QJsonObject& yl) {
+  const QJsonArray h_pts = yl.value("hill48_locus").toArray();
+  const QJsonArray v_pts = yl.value("vonmises_locus").toArray();
+  if (h_pts.size() < 8) return QString();
+  double lim = 1.0;
+  for (const auto& v : h_pts) {
+    const auto o = v.toObject();
+    lim = std::max(lim, std::max(std::abs(o.value("sigma_x_mpa").toDouble()),
+                                 std::abs(o.value("sigma_y_mpa").toDouble())));
+  }
+  for (const auto& v : v_pts) {
+    const auto o = v.toObject();
+    lim = std::max(lim, std::max(std::abs(o.value("sigma_x_mpa").toDouble()),
+                                 std::abs(o.value("sigma_y_mpa").toDouble())));
+  }
+  lim *= 1.18;
+  const double W = 560.0, H = 280.0;
+  const double cx = 280.0, cy = 136.0;
+  const double half = 104.0;
+  auto sx = [&](double x) { return cx + (x / lim) * half; };
+  auto sy = [&](double y) { return cy - (y / lim) * half; };
+
+  QString poly_h, poly_v;
+  for (const auto& v : h_pts) {
+    const auto o = v.toObject();
+    poly_h += QString("%1,%2 ").arg(sx(o.value("sigma_x_mpa").toDouble()), 0, 'f', 1)
+                               .arg(sy(o.value("sigma_y_mpa").toDouble()), 0, 'f', 1);
+  }
+  for (const auto& v : v_pts) {
+    const auto o = v.toObject();
+    poly_v += QString("%1,%2 ").arg(sx(o.value("sigma_x_mpa").toDouble()), 0, 'f', 1)
+                               .arg(sy(o.value("sigma_y_mpa").toDouble()), 0, 'f', 1);
+  }
+  QString svg;
+  QTextStream out(&svg);
+  out << "<svg viewBox=\"0 0 560 280\" width=\"100%\" style=\"background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;\">\n";
+  out << "<line x1=\"" << (cx - half - 18) << "\" y1=\"" << cy << "\" x2=\"" << (cx + half + 18) << "\" y2=\"" << cy << "\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-dasharray=\"4,3\"/>\n";
+  out << "<line x1=\"" << cx << "\" y1=\"" << (cy - half - 10) << "\" x2=\"" << cx << "\" y2=\"" << (cy + half + 10) << "\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-dasharray=\"4,3\"/>\n";
+  if (!poly_v.isEmpty()) {
+    out << "<polygon fill=\"none\" stroke=\"#d97706\" stroke-width=\"2.0\" stroke-dasharray=\"6,4\" points=\"" << poly_v << "\"/>\n";
+  }
+  out << "<polygon fill=\"rgba(2,132,199,0.12)\" stroke=\"#0284c7\" stroke-width=\"2.5\" points=\"" << poly_h << "\"/>\n";
+  for (const auto& pv : yl.value("test_paths").toArray()) {
+    const auto po = pv.toObject();
+    out << "<circle cx=\"" << sx(po.value("sigma_x_mpa").toDouble())
+        << "\" cy=\"" << sy(po.value("sigma_y_mpa").toDouble())
+        << "\" r=\"4\" fill=\"#10b981\" stroke=\"#ffffff\" stroke-width=\"1.2\"/>\n";
+  }
+  out << "<text x=\"16\" y=\"20\" font-size=\"11\" font-weight=\"600\" fill=\"#0369a1\">— Hill48 Anisotropic (r̄="
+      << QString::number(yl.value("r_bar").toDouble(), 'f', 2)
+      << ", σb/σ0=" << QString::number(yl.value("equibiaxial_ratio").toDouble(), 'f', 3)
+      << ")</text>\n";
+  out << "<text x=\"16\" y=\"36\" font-size=\"11\" font-weight=\"600\" fill=\"#b45309\">-- von Mises Isotropic (σ0="
+      << QString::number(yl.value("sigma0_mpa").toDouble(), 'f', 0) << " MPa)</text>\n";
+  out << "<text x=\"" << cx << "\" y=\"" << (H - 8)
+      << "\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"600\" fill=\"#1e293b\">"
+      << "ISO 16842 Biaxial Yield Locus (σ_xx vs. σ_yy, MPa) — 5 Cruciform Test Paths</text>\n";
+  out << "</svg>\n";
+  return svg;
+}
+
 }  // namespace
 
 // =============================================================================
@@ -773,6 +890,8 @@ TestReportResult AdvancedSpecimenEngines::generate_html_test_report(
   const QString comp_svg = render_compliance_svg(req.compliance_summary);
   const QString lcf_svg = render_hysteresis_svg(req.hysteresis_summary);
   const QString doe_svg = render_doe_svg(req.doe_summary);
+  const QString servo_svg = render_servo_pid_svg(req.servo_pid_summary);
+  const QString yield_svg = render_yield_locus_svg(req.yield_locus_summary);
 
   const QString safety = est.value("safety_status").toString("safe");
   const QString safety_color =
@@ -898,6 +1017,18 @@ TestReportResult AdvancedSpecimenEngines::generate_html_test_report(
   if (!doe_svg.isEmpty()) {
     h << "<div class=\"sec\"><h2>参数化虚拟试验矩阵与网格收敛性验证（DOE Sweep）</h2>\n"
       << doe_svg << "</div>\n";
+  }
+
+  // 电液伺服 PID 闭环跟踪与阀饱和分析（如有）
+  if (!servo_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>电液伺服 PID 闭环跟踪与控制器整定（Servo PID Tracking）</h2>\n"
+      << servo_svg << "</div>\n";
+  }
+
+  // ISO 16842 平面双轴屈服面与五路径载荷包络（如有）
+  if (!yield_svg.isEmpty()) {
+    h << "<div class=\"sec\"><h2>ISO 16842 平面双轴屈服面分析（Hill48 vs. von Mises）</h2>\n"
+      << yield_svg << "</div>\n";
   }
 
   // 工程溯源表

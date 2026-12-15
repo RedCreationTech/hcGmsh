@@ -389,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 32,
-          "MCP tools/list exposes all 32 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 34,
+          "MCP tools/list exposes all 34 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -948,6 +948,55 @@ int main(int argc, char** argv) {
               QFileInfo::exists(twin_res.value("comparison_csv_path").toString()) &&
               QFileInfo::exists(twin_res.value("calibrated_card_json_path").toString()),
           "Auto digital twin calibration cuts RMSE >50% & exports calibrated material card");
+
+    // 6S. Phase 12: ISO 16842 平面双轴屈服面分析 (Hill48 vs. von Mises)
+    const QJsonObject yl_res = call_mcp_tool(
+        36, "compute_biaxial_yield_locus",
+        QJsonObject{
+            {"material_id", "ss304"},
+            {"r0", 1.8},
+            {"r45", 1.3},
+            {"r90", 2.0},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && yl_res.value("ok").toBool() &&
+              yl_res.value("equibiaxial_ratio").toDouble() > 1.15 &&
+              yl_res.value("hill48_locus").toArray().size() == 73 &&
+              yl_res.value("test_paths").toArray().size() == 5 &&
+              QFileInfo::exists(yl_res.value("output_csv_path").toString()),
+          "Hill48 biaxial yield locus captures texture strengthening & 5 ISO 16842 paths");
+
+    // 6T. Phase 12: 中机试验 LIMS 一体化白标交付包 (含 8-SVG 报告、SHA-256 清单与零 MOOSE 审计)
+    const QString lims_dir = temp_root.filePath("sinomach_lims_delivery");
+    const QJsonObject lims_res = call_mcp_tool(
+        37, "export_sinomach_lims_bundle",
+        QJsonObject{
+            {"case_name", "sinomach_biaxial_demo"},
+            {"template_id", "cruciform_biaxial"},
+            {"material_id", "ss304"},
+            {"output_dir", lims_dir},
+            {"include_live_viewport", false},
+        },
+        &err);
+    check(!err && lims_res.value("ok").toBool() &&
+              lims_res.value("file_count").toInt() >= 6 &&
+              QFileInfo::exists(lims_res.value("manifest_json_path").toString()) &&
+              QFileInfo::exists(lims_res.value("report_html_path").toString()) &&
+              QFileInfo::exists(lims_res.value("servo_pid_json_path").toString()),
+          "SINOMACH LIMS delivery bundle exports manifest, SOP, waveform, PID, card & report");
+    QFile rf3(lims_res.value("report_html_path").toString());
+    check(rf3.open(QIODevice::ReadOnly | QIODevice::Text), "Open Phase 12 8-SVG HTML report");
+    const QString html3 = QString::fromUtf8(rf3.readAll());
+    check(html3.contains("Servo PID Closed-Loop Tracking") &&
+              html3.contains("ISO 16842 Biaxial Yield Locus"),
+          "Phase 12 executive report embeds Servo PID & Biaxial Yield Locus SVGs");
+    QFile mf3(lims_res.value("manifest_json_path").toString());
+    check(mf3.open(QIODevice::ReadOnly | QIODevice::Text), "Open LIMS manifest JSON");
+    const QString manifest_txt = QString::fromUtf8(mf3.readAll());
+    check(!manifest_txt.contains("moose", Qt::CaseInsensitive) &&
+              !html3.contains("MOOSE"),
+          "Phase 12 LIMS manifest & executive report pass strict white-label check");
   }
 
   if (g_failures > 0) {
