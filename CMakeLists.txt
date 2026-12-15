@@ -194,7 +194,6 @@ add_executable(gmp_ise
   src/ArtifactDialog.cpp
   include/gmp/MooseTemplates.h
   include/gmp/MooseSnapshot.h
-  include/gmp/SimClient.h
   include/gmp/ArtifactDialog.h
   src/VtkViewer.cpp
   src/PropertyEditor.cpp

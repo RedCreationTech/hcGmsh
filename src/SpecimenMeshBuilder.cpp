@@ -419,10 +419,12 @@ QString generate_ct_fracture_geo(const QVariantMap& geom, int dim,
     meta->total_length = 2.0 * y_half;
     meta->cross_section_area = (W - a) * B;  // 韧带面积
     meta->crack_tip = {a, 0.0, dim == 3 ? 0.5 * B : 0.0};
-    meta->ext_point_bottom = {0.0, -y_pin, dim == 3 ? 0.5 * B : 0.0};
-    meta->ext_point_top = {0.0, y_pin, dim == 3 ? 0.5 * B : 0.0};
-    meta->dic_line_start = {a, 0.0, dim == 3 ? 0.5 * B : 0.0};
-    meta->dic_line_end = {W, 0.0, dim == 3 ? 0.5 * B : 0.0};
+    // ASTM E399 裂口张开位移（CMOD）夹式引伸计测点：落在实心裂口上下缘而非空心销孔圆心
+    meta->ext_point_bottom = {-0.18 * W, -0.10 * W, dim == 3 ? 0.5 * B : 0.0};
+    meta->ext_point_top = {-0.18 * W, 0.10 * W, dim == 3 ? 0.5 * B : 0.0};
+    // 裂尖前方实心韧带采样线（严格避开边界数值容差）
+    meta->dic_line_start = {a + 0.02 * W, 0.0, dim == 3 ? 0.5 * B : 0.0};
+    meta->dic_line_end = {W - 0.02 * W, 0.0, dim == 3 ? 0.5 * B : 0.0};
     meta->resolved_geometry = {
         {"width_W", W},
         {"thickness_B", B},
@@ -761,16 +763,19 @@ QString generate_mt20_notched_geo(const QVariantMap& geom, int dim,
     meta->specimen_width = W;
     meta->specimen_thickness = T;
     meta->cross_section_area = std::max(0.2 * W, net_width) * T;
+    // 虚拟 DIC 纵向采样线穿过圆孔与缺口之间的实心韧带区，完整捕捉多轴应力集中梯度
+    const double x_lig = 0.5 * ((has_hole ? 0.5 * D_hole : 0.0) +
+                                (hw - (has_notches ? R_notch : 0.0)));
     if (dim == 3) {
       meta->ext_point_bottom = {0.0, 0.0, 0.25 * L};
       meta->ext_point_top = {0.0, 0.0, 0.75 * L};
-      meta->dic_line_start = {-hw + 0.001, hy, 0.5 * L};
-      meta->dic_line_end = {hw - 0.001, hy, 0.5 * L};
+      meta->dic_line_start = {x_lig, 0.0, 0.20 * L};
+      meta->dic_line_end = {x_lig, 0.0, 0.80 * L};
     } else {
       meta->ext_point_bottom = {0.0, 0.25 * L, 0.0};
       meta->ext_point_top = {0.0, 0.75 * L, 0.0};
-      meta->dic_line_start = {-hw + 0.001, 0.5 * L, 0.0};
-      meta->dic_line_end = {hw - 0.001, 0.5 * L, 0.0};
+      meta->dic_line_start = {x_lig, 0.20 * L, 0.0};
+      meta->dic_line_end = {x_lig, 0.80 * L, 0.0};
     }
     meta->resolved_geometry = {
         {"variant", variant},

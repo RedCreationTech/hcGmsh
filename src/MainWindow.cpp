@@ -5,6 +5,7 @@
 #include "gmp/McpBridgeServer.h"
 
 #include <QBuffer>
+#include <QProcess>
 #include <QFileDialog>
 #include <QFile>
 #include <QSaveFile>
@@ -3637,6 +3638,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   gmp::set_operation_log_console_hook([this](const QString& line) {
     if (console_) {
       console_->appendPlainText(line);
+      if (auto* sb = console_->verticalScrollBar()) {
+        sb->setValue(sb->maximum());
+      }
     }
   });
 
@@ -22823,6 +22827,11 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
         {"project_path", project_path_},
         {"dirty", project_dirty_},
         {"active_profile", application_profile_.value("id").toString()},
+        {"time_step_count", viewer_ ? viewer_->time_step_count() : 0},
+        {"current_time_step", viewer_ ? viewer_->current_time_step_index() : 0},
+        {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
+        {"window_title", windowTitle()},
+        {"win_id", static_cast<qint64>(winId())},
     };
   }
   if (method == QLatin1String("load_project")) {
@@ -22833,11 +22842,21 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                          {"error", "project_path does not exist: " + path}};
     }
     const bool loaded = load_project(path);
-    if (loaded && !mesh_path.isEmpty() && viewer_) {
-      viewer_->set_mesh_file(mesh_path);
+    if (loaded) {
+      if (!mesh_path.isEmpty() && viewer_) {
+        viewer_->set_mesh_file(mesh_path);
+        viewer_->apply_stage_view(0);
+      }
+      if (model_tree_) {
+        model_tree_->expandAll();
+      }
+      raise();
     }
     if (!banner.isEmpty()) {
-      statusBar()->showMessage(banner, 8000);
+      gmp::log_operation("mcp", banner);
+      statusBar()->showMessage(banner, 12000);
+    } else {
+      gmp::log_operation("mcp", "Loaded project via MCP: " + path);
     }
     return QJsonObject{{"ok", loaded}, {"project_path", path}};
   }
@@ -22847,34 +22866,255 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
       return QJsonObject{{"ok", false},
                          {"error", "mesh_path does not exist: " + mesh_path}};
     }
-    if (viewer_) viewer_->set_mesh_file(mesh_path);
+    if (viewer_) {
+      viewer_->set_mesh_file(mesh_path);
+      viewer_->apply_stage_view(3);
+      viewer_->apply_stage_view(0);
+    }
     if (moose_panel_) moose_panel_->set_mesh_path(mesh_path);
     upsert_mesh_item(mesh_path);
-    if (!banner.isEmpty()) statusBar()->showMessage(banner, 8000);
+    if (model_tree_) model_tree_->expandAll();
+    raise();
+    if (!banner.isEmpty()) {
+      gmp::log_operation("mcp", banner);
+      statusBar()->showMessage(banner, 12000);
+    } else {
+      gmp::log_operation("mcp", "Loaded mesh via MCP: " + mesh_path);
+    }
     return QJsonObject{{"ok", true}, {"mesh_path", mesh_path}};
   }
   if (method == QLatin1String("load_results")) {
     const QString result_dir = params.value("result_dir").toString().trimmed();
-    const QString exodus_file = params.value("exodus_file").toString().trimmed();
-    const QString csv_file = params.value("csv_file").toString().trimmed();
-    if (!result_dir.isEmpty() && QFileInfo::exists(result_dir)) {
-      import_result_package(result_dir);
-    } else {
-      if (!exodus_file.isEmpty() && QFileInfo::exists(exodus_file)) {
-        import_result_file(exodus_file);
+    QString exodus_file = params.value("exodus_file").toString().trimmed();
+    QString csv_file = params.value("csv_file").toString().trimmed();
+    if (!result_dir.isEmpty() && QDir(result_dir).exists()) {
+      QDir dir(result_dir);
+      if (exodus_file.isEmpty()) {
+        const QStringList exos =
+            dir.entryList(QStringList() << "*.e" << "*.exo" << "*.exodus",
+                          QDir::Files, QDir::Name);
+        if (!exos.isEmpty()) exodus_file = dir.absoluteFilePath(exos.first());
       }
-      if (!csv_file.isEmpty() && QFileInfo::exists(csv_file)) {
-        import_result_file(csv_file);
+      if (csv_file.isEmpty()) {
+        const QStringList csvs =
+            dir.entryList(QStringList() << "*.csv", QDir::Files, QDir::Name);
+        for (const QString& c : csvs) {
+          if (c.compare("specimen_out.csv", Qt::CaseInsensitive) == 0) {
+            csv_file = dir.absoluteFilePath(c);
+            break;
+          }
+        }
+        if (csv_file.isEmpty() && !csvs.isEmpty()) {
+          csv_file = dir.absoluteFilePath(csvs.first());
+        }
       }
     }
-    if (!banner.isEmpty()) statusBar()->showMessage(banner, 8000);
+    // Non-blocking direct import (avoid modal QMessageBox/QInputDialog in import_result_package)
+    if (!exodus_file.isEmpty() && QFileInfo::exists(exodus_file)) {
+      import_result_file(exodus_file);
+    }
+    if (!csv_file.isEmpty() && QFileInfo::exists(csv_file)) {
+      import_result_file(csv_file);
+    }
+    QString selected_array;
+    int step_count = 0;
+    int current_step = 0;
+    if (viewer_) {
+      step_count = viewer_->time_step_count();
+      const QString preferred_array =
+          params.value("array").toString("vonmises_stress").trimmed();
+      if (!preferred_array.isEmpty()) {
+        viewer_->select_scalar_array(preferred_array);
+      }
+      if (step_count > 0) {
+        int target_step = params.contains("time_step")
+                              ? params.value("time_step").toInt(step_count - 1)
+                              : (step_count - 1);
+        target_step = qBound(0, target_step, step_count - 1);
+        viewer_->set_time_step_index(target_step);
+        current_step = viewer_->current_time_step_index();
+      }
+      viewer_->apply_stage_view(0);
+      selected_array = viewer_->current_scalar_array();
+    }
+    if (model_tree_) model_tree_->expandAll();
+    raise();
+    if (!banner.isEmpty()) {
+      gmp::log_operation("mcp", banner);
+      statusBar()->showMessage(banner, 12000);
+      update_mcp_hud(banner);
+    } else {
+      gmp::log_operation("mcp", "Loaded simulation results via MCP: " + exodus_file);
+    }
     return QJsonObject{{"ok", true},
                        {"result_dir", result_dir},
                        {"exodus_file", exodus_file},
-                       {"csv_file", csv_file}};
+                       {"csv_file", csv_file},
+                       {"time_step_count", step_count},
+                       {"current_time_step", current_step},
+                       {"selected_array", selected_array}};
+  }
+  if (method == QLatin1String("set_viewport")) {
+    if (viewer_) {
+      if (params.contains("array")) {
+        viewer_->select_scalar_array(params.value("array").toString());
+      }
+      if (params.contains("time_step") && viewer_->time_step_count() > 0) {
+        const int idx = qBound(0, params.value("time_step").toInt(0),
+                               viewer_->time_step_count() - 1);
+        viewer_->set_time_step_index(idx);
+      }
+      if (params.contains("view_preset")) {
+        viewer_->apply_stage_view(params.value("view_preset").toInt(0));
+      }
+      if (params.contains("azimuth") || params.contains("elevation") ||
+          params.contains("zoom")) {
+        viewer_->orbit_camera(params.value("azimuth").toDouble(0.0),
+                              params.value("elevation").toDouble(0.0),
+                              params.value("zoom").toDouble(1.0));
+      }
+    }
+    if (params.contains("hud")) {
+      update_mcp_hud(params.value("hud").toString());
+    } else if (!banner.isEmpty()) {
+      update_mcp_hud(banner);
+    }
+    if (!banner.isEmpty() && params.value("log").toBool(true)) {
+      gmp::log_operation("mcp", banner);
+      statusBar()->showMessage(banner, 12000);
+    }
+    return QJsonObject{
+        {"ok", true},
+        {"time_step_count", viewer_ ? viewer_->time_step_count() : 0},
+        {"current_time_step", viewer_ ? viewer_->current_time_step_index() : 0},
+        {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
+    };
+  }
+  if (method == QLatin1String("start_recording")) {
+    if (mcp_rec_proc_) {
+      return QJsonObject{{"ok", false}, {"error", "Recording already in progress"}};
+    }
+    const QString output_path = params.value("output_path").toString().trimmed();
+    if (output_path.isEmpty()) {
+      return QJsonObject{{"ok", false}, {"error", "output_path is required"}};
+    }
+    const int fps = qBound(5, params.value("fps").toInt(15), 30);
+    QImage sample = this->grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+    if (sample.isNull() || sample.width() <= 0 || sample.height() <= 0) {
+      return QJsonObject{{"ok", false}, {"error", "Failed to probe window frame"}};
+    }
+    mcp_rec_w_ = sample.width();
+    mcp_rec_h_ = sample.height();
+    mcp_rec_fps_ = fps;
+    mcp_rec_frames_ = 0;
+    mcp_rec_path_ = output_path;
+    QDir().mkpath(QFileInfo(output_path).absolutePath());
+
+    QString ffmpeg_bin = QStringLiteral("ffmpeg");
+    if (QFileInfo::exists("/opt/homebrew/bin/ffmpeg")) {
+      ffmpeg_bin = QStringLiteral("/opt/homebrew/bin/ffmpeg");
+    } else if (QFileInfo::exists("/usr/local/bin/ffmpeg")) {
+      ffmpeg_bin = QStringLiteral("/usr/local/bin/ffmpeg");
+    }
+    mcp_rec_proc_ = new QProcess(this);
+    mcp_rec_proc_->setProcessChannelMode(QProcess::MergedChannels);
+    const QStringList args = {
+        "-y",
+        "-f", "rawvideo",
+        "-pix_fmt", "rgba",
+        "-s", QString("%1x%2").arg(mcp_rec_w_).arg(mcp_rec_h_),
+        "-r", QString::number(mcp_rec_fps_),
+        "-i", "-",
+        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", "17",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        mcp_rec_path_,
+    };
+    mcp_rec_proc_->start(ffmpeg_bin, args);
+    if (!mcp_rec_proc_->waitForStarted(4000)) {
+      const QString err = mcp_rec_proc_->errorString();
+      mcp_rec_proc_->deleteLater();
+      mcp_rec_proc_ = nullptr;
+      return QJsonObject{{"ok", false}, {"error", "Failed to start ffmpeg: " + err}};
+    }
+    if (!mcp_rec_timer_) {
+      mcp_rec_timer_ = new QTimer(this);
+      mcp_rec_timer_->setTimerType(Qt::PreciseTimer);
+      connect(mcp_rec_timer_, &QTimer::timeout, this,
+              &MainWindow::capture_recording_frame);
+    }
+    capture_recording_frame();
+    mcp_rec_timer_->start(qMax(20, 1000 / mcp_rec_fps_));
+    gmp::log_operation("mcp", QString("Live MP4 recording started (%1x%2 @ %3 fps): %4")
+                                  .arg(mcp_rec_w_)
+                                  .arg(mcp_rec_h_)
+                                  .arg(mcp_rec_fps_)
+                                  .arg(mcp_rec_path_));
+    return QJsonObject{
+        {"ok", true},
+        {"output_path", mcp_rec_path_},
+        {"width", mcp_rec_w_},
+        {"height", mcp_rec_h_},
+        {"fps", mcp_rec_fps_},
+    };
+  }
+  if (method == QLatin1String("stop_recording")) {
+    if (!mcp_rec_proc_) {
+      return QJsonObject{{"ok", false}, {"error", "No active recording"}};
+    }
+    if (mcp_rec_timer_) mcp_rec_timer_->stop();
+    // Write a couple of tail frames so final state is crisp
+    capture_recording_frame();
+    mcp_rec_proc_->closeWriteChannel();
+    const bool finished = mcp_rec_proc_->waitForFinished(30000);
+    const int exit_code = mcp_rec_proc_->exitCode();
+    const QString ffmpeg_log =
+        QString::fromUtf8(mcp_rec_proc_->readAll()).right(800);
+    mcp_rec_proc_->deleteLater();
+    mcp_rec_proc_ = nullptr;
+    const QFileInfo fi(mcp_rec_path_);
+    const double dur_sec =
+        mcp_rec_fps_ > 0 ? static_cast<double>(mcp_rec_frames_) / mcp_rec_fps_ : 0.0;
+    gmp::log_operation("mcp", QString("Live MP4 recording saved: %1 (%2 frames, %3s)")
+                                  .arg(mcp_rec_path_)
+                                  .arg(mcp_rec_frames_)
+                                  .arg(dur_sec, 0, 'f', 1));
+    return QJsonObject{
+        {"ok", finished && exit_code == 0 && fi.exists()},
+        {"output_path", mcp_rec_path_},
+        {"frames", mcp_rec_frames_},
+        {"fps", mcp_rec_fps_},
+        {"duration_sec", dur_sec},
+        {"size_bytes", static_cast<qint64>(fi.size())},
+        {"exit_code", exit_code},
+        {"ffmpeg_tail", ffmpeg_log},
+    };
   }
   if (method == QLatin1String("capture_viewport")) {
     const QString target = params.value("target").toString("viewport");
+    if (target == QLatin1String("viewport") && viewer_) {
+      const QString tmp_path =
+          QDir::temp().filePath("gmp_ise_mcp_viewport_capture.png");
+      QFile::remove(tmp_path);
+      if (viewer_->save_screenshot(tmp_path)) {
+        QFile f(tmp_path);
+        if (f.open(QIODevice::ReadOnly)) {
+          const QByteArray bytes = f.readAll();
+          QImage img;
+          img.loadFromData(bytes, "PNG");
+          return QJsonObject{
+              {"ok", true},
+              {"target", target},
+              {"width", img.width()},
+              {"height", img.height()},
+              {"image_base64", QString::fromLatin1(bytes.toBase64())},
+          };
+        }
+      }
+    }
     QWidget* widget =
         (target == QLatin1String("viewport") && viewer_)
             ? static_cast<QWidget*>(viewer_)
@@ -22897,6 +23137,61 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
   }
   return QJsonObject{{"ok", false},
                      {"error", "Unknown bridge method: " + method}};
+}
+
+void MainWindow::update_mcp_hud(const QString& text) {
+  const QString trimmed = text.trimmed();
+  if (trimmed.isEmpty()) {
+    if (mcp_hud_label_) mcp_hud_label_->hide();
+    return;
+  }
+  if (!mcp_hud_label_) {
+    mcp_hud_label_ = new QLabel(this);
+    mcp_hud_label_->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    mcp_hud_label_->setWordWrap(true);
+    mcp_hud_label_->setStyleSheet(
+        "QLabel {"
+        "  background-color: rgba(15, 23, 42, 224);"
+        "  color: #f8fafc;"
+        "  border: 1px solid #38bdf8;"
+        "  border-left: 4px solid #38bdf8;"
+        "  border-radius: 6px;"
+        "  padding: 8px 14px;"
+        "  font-size: 13px;"
+        "  font-weight: 600;"
+        "}");
+  }
+  mcp_hud_label_->setText(trimmed);
+  mcp_hud_label_->setMaximumWidth(qMin(720, qMax(360, width() / 2)));
+  mcp_hud_label_->adjustSize();
+  const int x = qMax(20, width() - mcp_hud_label_->width() - 28);
+  const int y = 92;
+  mcp_hud_label_->move(x, y);
+  mcp_hud_label_->raise();
+  mcp_hud_label_->show();
+}
+
+void MainWindow::capture_recording_frame() {
+  if (!mcp_rec_proc_ || mcp_rec_proc_->state() != QProcess::Running) return;
+  if (mcp_rec_proc_->bytesToWrite() > 64 * 1024 * 1024) return;
+  QImage img = this->grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+  if (img.isNull()) return;
+  if (img.width() != mcp_rec_w_ || img.height() != mcp_rec_h_) {
+    img = img.scaled(mcp_rec_w_, mcp_rec_h_, Qt::IgnoreAspectRatio,
+                     Qt::FastTransformation)
+              .convertToFormat(QImage::Format_RGBA8888);
+  }
+  const int row_bytes = mcp_rec_w_ * 4;
+  if (img.bytesPerLine() == row_bytes) {
+    mcp_rec_proc_->write(reinterpret_cast<const char*>(img.constBits()),
+                         static_cast<qint64>(row_bytes) * mcp_rec_h_);
+  } else {
+    for (int y = 0; y < mcp_rec_h_; ++y) {
+      mcp_rec_proc_->write(reinterpret_cast<const char*>(img.constScanLine(y)),
+                           row_bytes);
+    }
+  }
+  ++mcp_rec_frames_;
 }
 
 }  // namespace gmp

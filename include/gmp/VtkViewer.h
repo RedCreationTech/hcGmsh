@@ -212,6 +212,10 @@ signals:
   }
   int current_time_step_index() const;
   void set_time_step_index(int index);
+  bool select_scalar_array(const QString& preferred_name);
+  QString current_scalar_array() const;
+  void orbit_camera(double azimuth_deg, double elevation_deg = 0.0,
+                    double zoom = 1.0);
 
  private:
   void init_vtk();

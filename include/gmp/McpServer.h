@@ -63,6 +63,7 @@ class McpServer : public QObject {
                                                 bool* is_error);
   QJsonObject tool_export_job_snapshot(const QJsonObject& args, bool* is_error);
   QJsonObject tool_submit_remote_job(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_run_local_moose_job(const QJsonObject& args, bool* is_error);
   QJsonObject tool_get_job_status(const QJsonObject& args, bool* is_error);
   QJsonObject tool_fetch_job_results(const QJsonObject& args, bool* is_error);
   QJsonObject tool_extract_test_metrics(const QJsonObject& args,
@@ -105,6 +106,7 @@ class McpServer : public QObject {
   QString latest_report_;
   QString latest_snapshot_dir_;
   QString latest_job_id_;
+  QString latest_result_csv_;
   QJsonObject latest_build_json_;
   QJsonObject latest_estimate_json_;
   QJsonObject latest_metrics_json_;

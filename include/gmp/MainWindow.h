@@ -43,6 +43,7 @@ class QProgressBar;
 class QCheckBox;
 class QTimer;
 class QSlider;
+class QProcess;
 class QSpinBox;
 class QTextBrowser;
 class QTemporaryFile;
@@ -465,6 +466,16 @@ class MainWindow : public QMainWindow {
   MooseMappingRegistry mapping_registry_;
   McpBridgeServer* mcp_bridge_ = nullptr;
   QAction* action_mcp_bridge_ = nullptr;
+  QLabel* mcp_hud_label_ = nullptr;
+  QProcess* mcp_rec_proc_ = nullptr;
+  QTimer* mcp_rec_timer_ = nullptr;
+  QString mcp_rec_path_;
+  int mcp_rec_w_ = 0;
+  int mcp_rec_h_ = 0;
+  int mcp_rec_fps_ = 15;
+  int mcp_rec_frames_ = 0;
+  void update_mcp_hud(const QString& text);
+  void capture_recording_frame();
 };
 
 }  // namespace gmp

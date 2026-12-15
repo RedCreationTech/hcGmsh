@@ -1876,6 +1876,58 @@ int VtkViewer::current_time_step_index() const {
 void VtkViewer::set_time_step_index(int index) {
   result_viewport_->set_time_step_index(index);
 }
+bool VtkViewer::select_scalar_array(const QString& preferred_name) {
+  if (!array_combo_ || array_combo_->count() == 0) return false;
+  const QString target = preferred_name.trimmed();
+  if (target.isEmpty()) return false;
+  int found = -1;
+  for (int i = 0; i < array_combo_->count(); ++i) {
+    const QString data = array_combo_->itemData(i).toString();
+    const QString text = array_combo_->itemText(i);
+    if (data.compare(target, Qt::CaseInsensitive) == 0 ||
+        text.compare(target, Qt::CaseInsensitive) == 0) {
+      found = i;
+      break;
+    }
+  }
+  if (found < 0) {
+    for (int i = 0; i < array_combo_->count(); ++i) {
+      const QString data = array_combo_->itemData(i).toString();
+      const QString text = array_combo_->itemText(i);
+      if (data.contains(target, Qt::CaseInsensitive) ||
+          text.contains(target, Qt::CaseInsensitive)) {
+        found = i;
+        break;
+      }
+    }
+  }
+  if (found < 0) return false;
+  array_combo_->setCurrentIndex(found);
+  on_array_changed(found);
+  return true;
+}
+QString VtkViewer::current_scalar_array() const {
+  if (!array_combo_ || array_combo_->currentIndex() < 0) return QString();
+  return array_combo_->currentText();
+}
+void VtkViewer::orbit_camera(double azimuth_deg, double elevation_deg,
+                             double zoom) {
+#ifdef GMP_ENABLE_VTK_VIEWER
+  if (!renderer_ || !render_window_) return;
+  if (auto* cam = renderer_->GetActiveCamera()) {
+    if (std::abs(azimuth_deg) > 1e-6) cam->Azimuth(azimuth_deg);
+    if (std::abs(elevation_deg) > 1e-6) cam->Elevation(elevation_deg);
+    if (zoom > 0.0 && std::abs(zoom - 1.0) > 1e-6) cam->Zoom(zoom);
+    cam->OrthogonalizeViewUp();
+    renderer_->ResetCameraClippingRange();
+    render_window_->Render();
+  }
+#else
+  Q_UNUSED(azimuth_deg);
+  Q_UNUSED(elevation_deg);
+  Q_UNUSED(zoom);
+#endif
+}
 void VtkViewer::on_time_changed(int index) {
   result_viewport_->on_time_changed(index);
 }

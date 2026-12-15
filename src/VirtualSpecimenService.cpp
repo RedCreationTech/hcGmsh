@@ -170,6 +170,10 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
     s << "    automatic_eigenstrain_names = true\n";
   }
   s << "    extra_vector_tags = 'ref'\n";
+  s << "    save_in = '"
+    << (is_3d ? QStringLiteral("resid_x resid_y resid_z")
+              : QStringLiteral("resid_x resid_y"))
+    << "'\n";
   if (has_platens) {
     s << "    block = 'specimen platen_bottom platen_top'\n";
   } else {
@@ -181,21 +185,13 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   s << "  []\n";
   s << "[]\n\n";
 
-  // 辅助变量与残差提取（虚拟载荷传感器核心）
+  // 辅助变量（通过 QuasiStatic save_in 捕获精确 Dirichlet 支反力，构成虚拟载荷传感器）
   s << "[AuxVariables]\n";
-  s << "  [" << resid_load_var << "]\n";
-  s << "    order = FIRST\n";
-  s << "    family = LAGRANGE\n";
-  s << "  []\n";
-  s << "[]\n\n";
-
-  s << "[AuxKernels]\n";
-  s << "  [extract_load_cell_reaction]\n";
-  s << "    type = TagVectorAux\n";
-  s << "    vector_tag = 'ref'\n";
-  s << "    v = " << disp_load_var << "\n";
-  s << "    variable = " << resid_load_var << "\n";
-  s << "  []\n";
+  s << "  [resid_x]\n    order = FIRST\n    family = LAGRANGE\n  []\n";
+  s << "  [resid_y]\n    order = FIRST\n    family = LAGRANGE\n  []\n";
+  if (is_3d) {
+    s << "  [resid_z]\n    order = FIRST\n    family = LAGRANGE\n  []\n";
+  }
   s << "[]\n\n";
 
   // 加载波形函数
@@ -466,11 +462,26 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
     s << "    default = 0\n";
     s << "  []\n";
   }
-  s << "  [load_cell_force]\n";
-  s << "    type = NodalSum\n";
-  s << "    variable = " << resid_load_var << "\n";
-  s << "    boundary = " << load_boundary << "\n";
-  s << "  []\n";
+  if (is_3d) {
+    s << "  [load_cell_force]\n";
+    s << "    type = NodalSum\n";
+    s << "    variable = " << resid_load_var << "\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "  []\n";
+  } else {
+    // 2D 平面应变支反力单位为 N/m，乘以真实试样厚度 B/T 还原等效三维载荷传感器力 (N)
+    s << "  [raw_reaction_per_thickness]\n";
+    s << "    type = NodalSum\n";
+    s << "    variable = " << resid_load_var << "\n";
+    s << "    boundary = " << load_boundary << "\n";
+    s << "  []\n";
+    s << "  [load_cell_force]\n";
+    s << "    type = ParsedPostprocessor\n";
+    s << "    pp_names = 'raw_reaction_per_thickness'\n";
+    s << "    expression = 'raw_reaction_per_thickness * "
+      << fmt(std::max(1e-6, mesh.specimen_thickness)) << "'\n";
+    s << "  []\n";
+  }
   s << "  [crosshead_disp]\n";
   s << "    type = AverageNodalVariableValue\n";
   s << "    variable = " << disp_load_var << "\n";
@@ -532,17 +543,18 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   s << "  automatic_scaling = true\n";
   s << "  start_time = 0.0\n";
   s << "  end_time = " << fmt(cfg.end_time) << "\n";
+  s << "  dtmax = " << fmt(dt) << "\n";
   s << "  nl_rel_tol = 1e-6\n";
   s << "  nl_abs_tol = 1e-8\n";
   s << "  nl_max_its = 25\n";
   s << "  l_max_its = 100\n";
-  s << "  petsc_options_iname = '-pc_type -pc_factor_mat_solver_package'\n";
-  s << "  petsc_options_value = 'lu superlu_dist'\n";
+  s << "  petsc_options_iname = '-pc_type'\n";
+  s << "  petsc_options_value = 'lu'\n";
   s << "  [TimeStepper]\n";
   s << "    type = IterationAdaptiveDT\n";
   s << "    dt = " << fmt(dt) << "\n";
-  s << "    optimal_iterations = 8\n";
-  s << "    iteration_window = 2\n";
+  s << "    optimal_iterations = 15\n";
+  s << "    iteration_window = 5\n";
   s << "    growth_factor = 1.5\n";
   s << "    cutback_factor = 0.5\n";
   s << "  []\n";
@@ -1280,8 +1292,9 @@ MechanicalMetricsResult VirtualSpecimenService::extract_metrics_from_csv(
       find_column(csv.headers, {"extensometer_strain", "eng_strain", "strain"});
   const int col_stress =
       find_column(csv.headers, {"engineering_stress_mpa", "stress_mpa", "stress"});
-  const int col_j = find_column(csv.headers, {"j_1", "jintegral", "j_integral"});
-  const int col_ki = find_column(csv.headers, {"k_i_1", "interactionintegralki", "k_i"});
+  const int col_j = find_column(csv.headers, {"j_1", "j_2", "jintegral", "j_integral"});
+  const int col_ki =
+      find_column(csv.headers, {"ii_ki_1", "ii_ki_2", "k_i_1", "interactionintegralki", "k_i"});
 
   const bool force_is_kn =
       col_force >= 0 && csv.headers[col_force].toLower().contains("kn");

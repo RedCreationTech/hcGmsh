@@ -1,6 +1,7 @@
 #include "gmp/McpServer.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -10,6 +11,9 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrl>
@@ -416,6 +420,16 @@ QJsonObject McpServer::handle_tools_list() {
       },
       {"confirm_submit"}));
   tools.append(make_tool_def(
+      "run_local_moose_job",
+      "在本地直接调用已安装的 MOOSE 求解器执行试样仿真（或 --check-input 预检），实时返回收敛日志、耗时与产出的 Exodus (.e) / 虚拟传感器 CSV / 虚拟 DIC CSV；若 Live GUI 在线则自动载入结果。",
+      {
+          {"input_path", prop_str("MOOSE .i 文件路径，默认使用当前会话最新算例")},
+          {"solver_executable", prop_str("本地 MOOSE 可执行文件路径（不填则自动探测 GMP_LOCAL_MOOSE_SOLVER / PATH）")},
+          {"check_only", prop_bool("仅执行 --check-input 语法预检，默认 false")},
+          {"timeout_seconds", prop_int("求解超时秒数，默认 180")},
+          {"sync_gui", prop_bool("求解完成后是否自动推送结果到 Live GUI，默认 true")},
+      }));
+  tools.append(make_tool_def(
       "get_job_status",
       "通过 LIMS Facade 查询远程 MOOSE 作业状态、实时进度、资源占用与求解日志尾。",
       {
@@ -746,6 +760,9 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("submit_remote_job")) {
     return tool_submit_remote_job(args, is_error);
+  }
+  if (name == QLatin1String("run_local_moose_job")) {
+    return tool_run_local_moose_job(args, is_error);
   }
   if (name == QLatin1String("get_job_status")) {
     return tool_get_job_status(args, is_error);
@@ -1210,6 +1227,135 @@ QJsonObject McpServer::tool_submit_remote_job(const QJsonObject& args,
   };
 }
 
+QJsonObject McpServer::tool_run_local_moose_job(const QJsonObject& args,
+                                                bool* is_error) {
+  const QString input_path =
+      args.value("input_path").toString(latest_input_path_).trimmed();
+  if (input_path.isEmpty() || !QFileInfo::exists(input_path)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error", "input_path missing or does not exist: " + input_path},
+    };
+  }
+
+  QString solver = args.value("solver_executable").toString().trimmed();
+  if (solver.isEmpty()) {
+    solver = QString::fromLocal8Bit(qgetenv("GMP_LOCAL_MOOSE_SOLVER")).trimmed();
+  }
+  if (solver.isEmpty()) {
+    for (const QString& name :
+         {"hc_moose-opt", "combined-opt", "solid_mechanics-opt", "gravity_dam-opt"}) {
+      const QString found = QStandardPaths::findExecutable(name);
+      if (!found.isEmpty()) {
+        solver = found;
+        break;
+      }
+    }
+  }
+  if (solver.isEmpty() || !QFileInfo::exists(solver)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error",
+         "Local MOOSE solver not found. Pass solver_executable or set GMP_LOCAL_MOOSE_SOLVER."},
+    };
+  }
+
+  const bool check_only = args.value("check_only").toBool(false);
+  const int timeout_ms =
+      std::clamp(args.value("timeout_seconds").toInt(180), 5, 1800) * 1000;
+  const QFileInfo in_fi(input_path);
+  const QString work_dir = in_fi.absolutePath();
+
+  QStringList proc_args;
+  proc_args << "-i" << in_fi.fileName();
+  if (check_only) proc_args << "--check-input";
+
+  QProcess proc;
+  proc.setWorkingDirectory(work_dir);
+  proc.setProcessChannelMode(QProcess::MergedChannels);
+  QElapsedTimer timer;
+  timer.start();
+  proc.start(solver, proc_args);
+  if (!proc.waitForStarted(10000)) {
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", "Failed to start MOOSE solver: " + proc.errorString()}};
+  }
+  if (!proc.waitForFinished(timeout_ms)) {
+    proc.kill();
+    if (is_error) *is_error = true;
+    return QJsonObject{{"ok", false},
+                       {"error", "MOOSE solve timed out."}};
+  }
+
+  const double elapsed_s = static_cast<double>(timer.elapsed()) / 1000.0;
+  const QString full_log = QString::fromUtf8(proc.readAll());
+  const bool ok =
+      (proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0);
+  if (!ok && is_error) *is_error = true;
+
+  QString exodus_file;
+  QString csv_file;
+  QString dic_csv_file;
+  QStringList output_files;
+  const QDir wdir(work_dir);
+  for (const QFileInfo& fi :
+       wdir.entryInfoList({"*.e", "*.exo", "*.csv"}, QDir::Files, QDir::Time)) {
+    output_files << fi.absoluteFilePath();
+    const QString fn = fi.fileName().toLower();
+    if ((fn.endsWith(".e") || fn.endsWith(".exo")) && exodus_file.isEmpty()) {
+      exodus_file = fi.absoluteFilePath();
+    } else if (fn.endsWith(".csv")) {
+      if (fn.contains("dic")) {
+        if (dic_csv_file.isEmpty()) dic_csv_file = fi.absoluteFilePath();
+      } else if (fn == QLatin1String("specimen_out.csv") ||
+                 (!fn.contains("vpp") && !fn.contains("_00"))) {
+        if (csv_file.isEmpty() || fn == QLatin1String("specimen_out.csv")) {
+          csv_file = fi.absoluteFilePath();
+        }
+      }
+    }
+  }
+  if (!csv_file.isEmpty()) latest_result_csv_ = csv_file;
+
+  const QStringList log_lines = full_log.split('\n');
+  const QString log_tail =
+      log_lines.mid(std::max<qsizetype>(0, log_lines.size() - 40)).join('\n');
+
+  QJsonObject out;
+  out.insert("ok", ok);
+  out.insert("exit_code", proc.exitCode());
+  out.insert("elapsed_seconds", elapsed_s);
+  out.insert("solver_executable", solver);
+  out.insert("input_path", input_path);
+  out.insert("check_only", check_only);
+  out.insert("exodus_file", exodus_file);
+  out.insert("csv_file", csv_file);
+  out.insert("dic_csv_file", dic_csv_file);
+  out.insert("output_files", QJsonArray::fromStringList(output_files));
+  out.insert("log_tail", log_tail);
+
+  if (ok && !check_only && args.value("sync_gui").toBool(true) &&
+      !config_.gui_bridge_url.isEmpty() &&
+      (!exodus_file.isEmpty() || !csv_file.isEmpty())) {
+    QJsonObject br;
+    const bool synced = call_gui_bridge(
+        QStringLiteral("load_results"),
+        QJsonObject{
+            {"result_dir", work_dir},
+            {"exodus_file", exodus_file},
+            {"csv_file", csv_file},
+            {"banner", QString::fromUtf8("MCP 本地 MOOSE 求解完成（%1 s）")
+                           .arg(elapsed_s, 0, 'f', 1)},
+        },
+        &br);
+    out.insert("gui_synced", synced);
+  }
+  return out;
+}
+
 QJsonObject McpServer::tool_get_job_status(const QJsonObject& args,
                                            bool* is_error) {
   const QString job_id = args.value("job_id").toString(latest_job_id_).trimmed();
@@ -1387,7 +1533,8 @@ QJsonObject McpServer::tool_fetch_job_results(const QJsonObject& args,
 
 QJsonObject McpServer::tool_extract_test_metrics(const QJsonObject& args,
                                                  bool* is_error) {
-  const QString csv_path = args.value("csv_path").toString().trimmed();
+  const QString csv_path =
+      args.value("csv_path").toString(latest_result_csv_).trimmed();
   const double area_m2 = args.value("cross_section_area_mm2").toDouble(0.0) * 1e-6;
   const double gauge_m = args.value("gauge_length_mm").toDouble(0.0) * 1e-3;
   const MechanicalMetricsResult res =
