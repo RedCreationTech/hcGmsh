@@ -158,6 +158,25 @@ struct ExperimentComparisonResult {
   QJsonObject to_json() const;
 };
 
+// 试验机机架柔度（Load-Frame Compliance）补偿与横梁/引伸计误差分析结果。
+struct ComplianceCorrectionResult {
+  bool ok = false;
+  QString error;
+  QString mode;  // remove_compliance | simulate_crosshead
+  double frame_stiffness_kn_per_mm = 0.0;
+  double max_force_kn = 0.0;
+  double max_frame_deflection_mm = 0.0;
+  double raw_stiffness_kn_per_mm = 0.0;
+  double corrected_stiffness_kn_per_mm = 0.0;
+  double apparent_modulus_gpa = 0.0;
+  double corrected_modulus_gpa = 0.0;
+  double modulus_error_pct = 0.0;
+  int sample_count = 0;
+  QString corrected_csv_path;
+  QJsonArray comparison_curve;
+  QJsonObject to_json() const;
+};
+
 class VirtualSpecimenService {
  public:
   static QList<SpecimenMaterialPreset> material_presets();
@@ -186,6 +205,15 @@ class VirtualSpecimenService {
   static ExperimentComparisonResult compare_with_experiment_csv(
       const QString& sim_csv_path, const QString& exp_csv_path,
       double cross_section_area_m2 = 0.0, double gauge_length_m = 0.0);
+
+  // 试验机机架柔度补偿（横梁位移 δ_crosshead = δ_specimen + F / K_frame）：
+  // - remove_compliance: 从横梁位移中剔除机架弹性变形，还原真实试样模量与曲线；
+  // - simulate_crosshead: 将机架柔度叠加到虚拟试验曲线上，量化无引伸计横梁测量的模量偏差。
+  static ComplianceCorrectionResult correct_machine_compliance(
+      const QString& csv_path, double frame_stiffness_kn_per_mm,
+      const QString& mode = QStringLiteral("remove_compliance"),
+      double cross_section_area_m2 = 0.0, double gauge_length_m = 0.0,
+      const QString& output_csv_path = QString());
 };
 
 }  // namespace gmp

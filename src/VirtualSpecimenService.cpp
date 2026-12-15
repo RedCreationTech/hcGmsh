@@ -1512,4 +1512,173 @@ ExperimentComparisonResult VirtualSpecimenService::compare_with_experiment_csv(
   return cmp;
 }
 
+QJsonObject ComplianceCorrectionResult::to_json() const {
+  QJsonObject o;
+  o.insert("ok", ok);
+  if (!error.isEmpty()) o.insert("error", error);
+  o.insert("mode", mode);
+  o.insert("frame_stiffness_kn_per_mm", frame_stiffness_kn_per_mm);
+  o.insert("max_force_kn", max_force_kn);
+  o.insert("max_frame_deflection_mm", max_frame_deflection_mm);
+  o.insert("raw_stiffness_kn_per_mm", raw_stiffness_kn_per_mm);
+  o.insert("corrected_stiffness_kn_per_mm", corrected_stiffness_kn_per_mm);
+  o.insert("apparent_modulus_gpa", apparent_modulus_gpa);
+  o.insert("corrected_modulus_gpa", corrected_modulus_gpa);
+  o.insert("modulus_error_pct", modulus_error_pct);
+  o.insert("sample_count", sample_count);
+  if (!corrected_csv_path.isEmpty()) {
+    o.insert("corrected_csv_path", corrected_csv_path);
+  }
+  o.insert("comparison_curve", comparison_curve);
+  return o;
+}
+
+ComplianceCorrectionResult VirtualSpecimenService::correct_machine_compliance(
+    const QString& csv_path, double frame_stiffness_kn_per_mm,
+    const QString& mode, double cross_section_area_m2, double gauge_length_m,
+    const QString& output_csv_path) {
+  ComplianceCorrectionResult out;
+  out.mode = (mode == QLatin1String("simulate_crosshead"))
+                 ? QStringLiteral("simulate_crosshead")
+                 : QStringLiteral("remove_compliance");
+  out.frame_stiffness_kn_per_mm = frame_stiffness_kn_per_mm;
+
+  if (frame_stiffness_kn_per_mm <= 1e-6) {
+    out.error = QStringLiteral("frame_stiffness_kn_per_mm must be > 0.");
+    return out;
+  }
+
+  const MechanicalMetricsResult base = extract_metrics_from_csv(
+      csv_path, cross_section_area_m2, gauge_length_m);
+  if (!base.ok || base.curve_summary.size() < 2) {
+    out.error = base.error.isEmpty()
+                    ? QStringLiteral("Insufficient CSV points for compliance correction.")
+                    : base.error;
+    return out;
+  }
+
+  QVector<double> raw_d, corr_d, forces, stresses_mpa;
+  double max_f = 0.0;
+  double inferred_area_mm2 =
+      cross_section_area_m2 > 0.0 ? cross_section_area_m2 * 1e6 : 0.0;
+  double inferred_gauge_mm =
+      gauge_length_m > 0.0 ? gauge_length_m * 1e3 : 0.0;
+
+  for (const QJsonValue& v : base.curve_summary) {
+    const QJsonObject pt = v.toObject();
+    const double d = pt.value("disp_mm").toDouble();
+    const double f = pt.value("force_kn").toDouble();
+    const double s = pt.value("eng_stress_mpa").toDouble();
+    const double e_pct = pt.value("eng_strain_pct").toDouble();
+    const double delta_frame = f / frame_stiffness_kn_per_mm;
+    max_f = std::max(max_f, std::abs(f));
+
+    if (inferred_area_mm2 <= 0.0 && std::abs(s) > 1e-6 && std::abs(f) > 1e-6) {
+      // stress_mpa = force_N / area_mm2 = (f * 1000) / area_mm2
+      inferred_area_mm2 = (std::abs(f) * 1000.0) / std::abs(s);
+    }
+    if (inferred_gauge_mm <= 0.0 && std::abs(e_pct) > 1e-6 && std::abs(d) > 1e-6) {
+      inferred_gauge_mm = std::abs(d) / (std::abs(e_pct) / 100.0);
+    }
+
+    if (out.mode == QLatin1String("simulate_crosshead")) {
+      raw_d.append(d + delta_frame);
+      corr_d.append(d);
+    } else {
+      raw_d.append(d);
+      corr_d.append(std::max(0.0, d - delta_frame));
+    }
+    forces.append(f);
+    stresses_mpa.append(s);
+  }
+
+  if (inferred_gauge_mm <= 0.0) inferred_gauge_mm = 50.0;
+  if (inferred_area_mm2 <= 0.0) inferred_area_mm2 = 60.0;
+
+  // Least-squares elastic stiffness in [10%, 45%] peak load window
+  auto fit_stiffness = [&](const QVector<double>& x, const QVector<double>& y) {
+    double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+    int n = 0;
+    for (int i = 0; i < x.size(); ++i) {
+      if (max_f > 1e-6 && (y[i] < 0.08 * max_f || y[i] > 0.50 * max_f)) continue;
+      sx += x[i];
+      sy += y[i];
+      sxx += x[i] * x[i];
+      sxy += x[i] * y[i];
+      ++n;
+    }
+    if (n < 2) {
+      sx = sy = sxx = sxy = 0.0;
+      n = std::min<int>(4, x.size());
+      for (int i = 0; i < n; ++i) {
+        sx += x[i];
+        sy += y[i];
+        sxx += x[i] * x[i];
+        sxy += x[i] * y[i];
+      }
+    }
+    const double denom = n * sxx - sx * sx;
+    if (std::abs(denom) < 1e-12) return 0.0;
+    return (n * sxy - sx * sy) / denom;
+  };
+
+  out.max_force_kn = max_f;
+  out.max_frame_deflection_mm = max_f / frame_stiffness_kn_per_mm;
+  out.raw_stiffness_kn_per_mm = fit_stiffness(raw_d, forces);
+  out.corrected_stiffness_kn_per_mm = fit_stiffness(corr_d, forces);
+
+  // K (kN/mm) = E (GPa) * A (mm^2) / L (mm)  =>  E (GPa) = K * L / A
+  out.apparent_modulus_gpa =
+      out.raw_stiffness_kn_per_mm * inferred_gauge_mm / inferred_area_mm2;
+  out.corrected_modulus_gpa =
+      out.corrected_stiffness_kn_per_mm * inferred_gauge_mm / inferred_area_mm2;
+  if (out.corrected_modulus_gpa > 1e-6) {
+    out.modulus_error_pct =
+        100.0 * (out.apparent_modulus_gpa - out.corrected_modulus_gpa) /
+        out.corrected_modulus_gpa;
+  }
+  out.sample_count = forces.size();
+
+  QString out_csv = output_csv_path.trimmed();
+  if (out_csv.isEmpty()) {
+    const QFileInfo fi(csv_path);
+    out_csv = fi.dir().filePath(fi.completeBaseName() +
+                                QStringLiteral("_compliance_corrected.csv"));
+  }
+  QDir().mkpath(QFileInfo(out_csv).absolutePath());
+  QFile f_out(out_csv);
+  if (f_out.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+    QTextStream ts(&f_out);
+    ts << "time,crosshead_disp_mm,frame_deflection_mm,corrected_disp_mm,force_kn,"
+          "eng_strain,eng_stress_mpa\n";
+    for (int i = 0; i < forces.size(); ++i) {
+      const double t =
+          forces.size() > 1 ? static_cast<double>(i) / (forces.size() - 1) : 0.0;
+      const double f_def = forces[i] / frame_stiffness_kn_per_mm;
+      const double eps = corr_d[i] / inferred_gauge_mm;
+      const double sig = (forces[i] * 1000.0) / inferred_area_mm2;
+      ts << QString::number(t, 'g', 8) << ","
+         << QString::number(raw_d[i], 'g', 8) << ","
+         << QString::number(f_def, 'g', 8) << ","
+         << QString::number(corr_d[i], 'g', 8) << ","
+         << QString::number(forces[i], 'g', 8) << ","
+         << QString::number(eps, 'g', 8) << ","
+         << QString::number(sig, 'g', 8) << "\n";
+      QJsonObject pt;
+      pt.insert("crosshead_disp_mm", raw_d[i]);
+      pt.insert("frame_deflection_mm", f_def);
+      pt.insert("corrected_disp_mm", corr_d[i]);
+      pt.insert("force_kn", forces[i]);
+      pt.insert("eng_strain_pct", eps * 100.0);
+      pt.insert("eng_stress_mpa", sig);
+      out.comparison_curve.append(pt);
+    }
+    f_out.close();
+    out.corrected_csv_path = out_csv;
+  }
+
+  out.ok = true;
+  return out;
+}
+
 }  // namespace gmp

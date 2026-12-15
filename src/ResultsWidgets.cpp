@@ -863,6 +863,51 @@ bool ResultsPlotWidget::add_csv(const QString& path) {
   return true;
 }
 
+bool ResultsPlotWidget::add_csv_auto(const QString& path) {
+  CsvData csv = read_csv_data(path, true);
+  if (csv.headers.size() < 2 || csv.rows.isEmpty()) return false;
+  int x_col = 0;
+  int y_col = 1;
+  auto find_col = [&](const QStringList& keys) -> int {
+    for (const QString& k : keys) {
+      for (int i = 0; i < csv.headers.size(); ++i) {
+        if (csv.headers[i].toLower().contains(k)) return i;
+      }
+    }
+    return -1;
+  };
+  const int dx = find_col({"corrected_disp", "crosshead_disp", "load_disp", "disp_", "ext_disp", "strain", "time"});
+  if (dx >= 0) x_col = dx;
+  const int dy = find_col({"reaction_force", "load_cell", "force_kn", "force_y", "force", "stress", "j_integral", "ii_ki"});
+  if (dy >= 0 && dy != x_col) {
+    y_col = dy;
+  } else {
+    y_col = (x_col == 0) ? 1 : 0;
+  }
+  Series item;
+  item.name = QFileInfo(path).completeBaseName() + " · " + csv.headers.value(y_col);
+  item.source = path;
+  item.x_name = csv.headers.value(x_col);
+  item.y_name = csv.headers.value(y_col);
+  item.x_unit = unit_for(csv, x_col);
+  item.y_unit = unit_for(csv, y_col);
+  item.x_scale = 1.0;
+  item.y_scale = 1.0;
+  for (const QVariantList& row : csv.rows) {
+    bool x_ok = false, y_ok = false;
+    const double xv = row.value(x_col).toDouble(&x_ok);
+    const double yv = row.value(y_col).toDouble(&y_ok);
+    if (x_ok && y_ok) item.points << QPointF(xv, yv);
+  }
+  if (item.points.isEmpty()) return false;
+  sort_points(&item.points);
+  series_.clear();
+  status_warning_.clear();
+  series_ << item;
+  refresh();
+  return true;
+}
+
 QVariantList ResultsPlotWidget::settings() const {
   QVariantList saved;
   for (const Series& item : series_) {

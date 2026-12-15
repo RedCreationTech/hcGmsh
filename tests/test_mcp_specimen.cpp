@@ -389,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 23,
-          "MCP tools/list exposes all 23 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 27,
+          "MCP tools/list exposes all 27 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -671,6 +671,59 @@ int main(int argc, char** argv) {
               html_content.contains("data:image/png;base64,") &&
               html_content.contains("B-basis"),
           "HTML report embeds inline SVG charts, B-basis histogram, and 3D viewport PNG");
+
+    // 6H. Phase 5: 试验机机架柔度补偿 (Load-Frame Compliance Correction)
+    const QString comp_csv = temp_root.filePath("compliance_sim_crosshead.csv");
+    const QJsonObject sim_comp = call_mcp_tool(
+        20, "correct_machine_compliance",
+        QJsonObject{
+            {"csv_path", temp_root.filePath("sim_tensile.csv")},
+            {"frame_stiffness_kn_per_mm", 200.0},
+            {"mode", "simulate_crosshead"},
+            {"output_csv_path", comp_csv},
+        },
+        &err);
+    check(!err && sim_comp.value("ok").toBool() &&
+              sim_comp.value("apparent_modulus_gpa").toDouble() <
+                  sim_comp.value("corrected_modulus_gpa").toDouble() &&
+              sim_comp.value("modulus_error_pct").toDouble() < -5.0 &&
+              QFileInfo::exists(comp_csv),
+          "Load-frame compliance simulation lowers apparent modulus and exports CSV");
+
+    // 6I. Phase 5: 参数化 DOE 扫描 (run_specimen_doe_sweep)
+    const QJsonObject doe_res = call_mcp_tool(
+        21, "run_specimen_doe_sweep",
+        QJsonObject{
+            {"template_id", "tensile_dogbone"},
+            {"material_id", "steel_45"},
+            {"dim", 2},
+            {"sweep_param", "thickness"},
+            {"values", QJsonArray{0.004, 0.006, 0.008}},
+            {"mode", "analytical"},
+            {"machine_capacity_kn", 100.0},
+        },
+        &err);
+    check(!err && doe_res.value("ok").toBool() &&
+              doe_res.value("point_count").toInt() == 3 &&
+              doe_res.value("max_peak_force_kn").toDouble() >
+                  doe_res.value("min_peak_force_kn").toDouble() * 1.5 &&
+              doe_res.value("force_sensitivity_kn_per_unit").toDouble() > 0.0,
+          "Parametric DOE sweep computes monotonic load envelope & sensitivity");
+
+    // 6J. Phase 5: GUI 视口编排与录制工具（接入测试内 Mock GUI Bridge 验证）
+    const QJsonObject vp_res = call_mcp_tool(
+        22, "control_gui_viewport",
+        QJsonObject{
+            {"array", "vonmises_stress"},
+            {"time_step", 2},
+            {"azimuth", 15.0},
+            {"hud", "MCP Live HUD Test"},
+            {"show_results_plot", true},
+            {"plot_tab", "plot"},
+        },
+        &err);
+    check(!err && vp_res.value("ok").toBool(),
+          "control_gui_viewport forwards viewport & plot commands to GUI bridge");
   }
 
   if (g_failures > 0) {

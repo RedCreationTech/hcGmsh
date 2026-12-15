@@ -49,6 +49,7 @@ class ResultsPlotWidget final : public QWidget {
   explicit ResultsPlotWidget(QWidget* parent = nullptr);
   void set_field_snapshot(const QVariantMap& snapshot);
   bool add_csv(const QString& path);
+  bool add_csv_auto(const QString& path);
   QVariantList settings() const;
   void restore_settings(const QVariantList& settings);
   void retranslate();

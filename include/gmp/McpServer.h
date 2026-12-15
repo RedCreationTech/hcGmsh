@@ -87,6 +87,14 @@ class McpServer : public QObject {
                                            bool* is_error);
   QJsonObject tool_generate_test_report(const QJsonObject& args,
                                         bool* is_error);
+  // Phase 5 工业闭环与 GUI 编排工具（视口/曲线/录制、机架柔度补偿、参数 DOE 扫描）
+  QJsonObject tool_control_gui_viewport(const QJsonObject& args,
+                                        bool* is_error);
+  QJsonObject tool_record_gui_video(const QJsonObject& args, bool* is_error);
+  QJsonObject tool_correct_machine_compliance(const QJsonObject& args,
+                                              bool* is_error);
+  QJsonObject tool_run_specimen_doe_sweep(const QJsonObject& args,
+                                          bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,

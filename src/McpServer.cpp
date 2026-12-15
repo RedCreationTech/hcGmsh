@@ -105,6 +105,13 @@ QJsonObject prop_obj(const QString& desc) {
   return o;
 }
 
+QJsonObject prop_arr(const QString& desc) {
+  QJsonObject o;
+  o.insert("type", "array");
+  o.insert("description", desc);
+  return o;
+}
+
 VirtualTestConfig parse_test_config(const QJsonObject& args,
                                     const QString& default_workspace) {
   VirtualTestConfig cfg;
@@ -561,6 +568,62 @@ QJsonObject McpServer::handle_tools_list() {
           {"output_html_path", prop_str("输出 HTML 文件路径")},
           {"include_live_viewport", prop_bool("若 Live GUI 在线，是否自动抓图嵌入报告，默认 true")},
       }));
+  tools.append(make_tool_def(
+      "control_gui_viewport",
+      "实时编排 Live Qt6/VTK GMP-ISE 桌面界面：切换物理场变量（如 vonmises_stress/stress_yy/disp_）、跳转或自动播放载荷步动画、3D 相机平滑旋转（azimuth/elevation/zoom）、更新顶部 HUD 字幕与底部日志，以及打开/停靠 Qt6 内置 CSV 曲线绘图窗。",
+      {
+          {"array", prop_str("要显示的物理场变量名（支持模糊匹配，如 vonmises_stress/stress_yy/disp_）")},
+          {"time_step", prop_int("跳转到指定载荷步索引（0-based）")},
+          {"play_animation", prop_bool("是否自动逐帧播放所有载荷步动画")},
+          {"step_delay_ms", prop_int("动画每步间隔毫秒数，默认 220")},
+          {"view_preset", prop_int("视角预设：0=适配, 1=前, 2=右, 3=顶, 4=轴测")},
+          {"azimuth", prop_num("3D 相机水平旋转角度 (deg)")},
+          {"elevation", prop_num("3D 相机俯仰旋转角度 (deg)")},
+          {"zoom", prop_num("3D 相机缩放倍率（>1 放大，<1 缩小）")},
+          {"hud", prop_str("顶部悬浮 HUD 提示文本（传空字符串隐藏）")},
+          {"banner", prop_str("同步写入状态栏与操作日志的说明文本")},
+          {"show_results_plot", prop_bool("是否打开/关闭 Qt6 内置结果曲线绘图工作窗")},
+          {"csv_path", prop_str("加载到结果曲线绘图窗的 CSV 文件路径（默认当前会话最新 CSV）")},
+          {"plot_tab", prop_str("结果工作窗标签页", {"results", "plot", "table"})},
+          {"docked", prop_bool("结果工作窗是否停靠在主窗口右侧，默认 true")},
+      }));
+  tools.append(make_tool_def(
+      "record_gui_video",
+      "控制 Live Qt6 GMP-ISE 内置的连续实拍 MP4 录屏引擎（基于 ffmpeg 管道，无需系统录屏权限）：支持开始/结束 5–30 fps 实时录制整个桌面软件窗口，供自动化客户演示与归档。",
+      {
+          {"action", prop_str("录制动作", {"start", "stop"})},
+          {"output_path", prop_str("输出 MP4 文件路径（start 时可选，默认写入工作区）")},
+          {"fps", prop_int("录制帧率 (5-30)，默认 15")},
+      },
+      {"action"}));
+  tools.append(make_tool_def(
+      "correct_machine_compliance",
+      "试验机机架柔度（Load-Frame Compliance）补偿与无引伸计误差分析：基于横梁位移 δ_crosshead = δ_specimen + F / K_frame，剔除机架弹性变形以还原真实弹性模量，或模拟横梁实测偏差，并输出补偿后的 CSV 文件。",
+      {
+          {"csv_path", prop_str("输入 CSV 路径（默认当前会话最新虚拟试验 CSV）")},
+          {"frame_stiffness_kn_per_mm", prop_num("试验机机架刚度 K_frame (kN/mm)，如 100kN 电子万能机约 180-300，默认 220")},
+          {"mode", prop_str("模式：remove_compliance(剔除机架柔度) 或 simulate_crosshead(叠加机架柔度量化偏差)", {"remove_compliance", "simulate_crosshead"})},
+          {"cross_section_area_mm2", prop_num("可选试样截面积 (mm^2)")},
+          {"gauge_length_mm", prop_num("可选标距长度 (mm)")},
+          {"output_csv_path", prop_str("补偿后输出 CSV 路径（可选）")},
+      }));
+  tools.append(make_tool_def(
+      "run_specimen_doe_sweep",
+      "参数化虚拟试验矩阵（DOE）与网格收敛性扫描：对选定参数（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient）自动批量执行秒级解析扫描或本地 MOOSE 实算，输出敏感度梯度、安全包络与网格收敛误差。",
+      {
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
+          {"dim", prop_int("几何维度：2 或 3，默认 2")},
+          {"sweep_param", prop_str("扫描参数名（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient / machine_capacity_kn）")},
+          {"values", prop_arr("扫描数值列表（2–20 个数值，几何尺寸用 SI 单位 m，位移用 mm，温度用 °C）")},
+          {"mode", prop_str("执行模式：analytical(毫秒解析矩阵) 或 moose(逐点真实本地 MOOSE 求解)", {"analytical", "moose"})},
+          {"target_displacement_mm", prop_num("基准加载位移 (mm)")},
+          {"machine_capacity_kn", prop_num("试验机量程 (kN)")},
+          {"num_steps", prop_int("moose 模式下的初始时间步数，默认 8")},
+          {"geometry", prop_obj("基准几何尺寸覆写 (m)")},
+          {"sync_gui", prop_bool("moose 模式下是否将最终算例同步到 Live GUI，默认 true")},
+      },
+      {"sweep_param", "values"}));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -799,6 +862,18 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   }
   if (name == QLatin1String("generate_test_report")) {
     return tool_generate_test_report(args, is_error);
+  }
+  if (name == QLatin1String("control_gui_viewport")) {
+    return tool_control_gui_viewport(args, is_error);
+  }
+  if (name == QLatin1String("record_gui_video")) {
+    return tool_record_gui_video(args, is_error);
+  }
+  if (name == QLatin1String("correct_machine_compliance")) {
+    return tool_correct_machine_compliance(args, is_error);
+  }
+  if (name == QLatin1String("run_specimen_doe_sweep")) {
+    return tool_run_specimen_doe_sweep(args, is_error);
   }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
@@ -1772,6 +1847,300 @@ QJsonObject McpServer::tool_generate_test_report(const QJsonObject& args,
   const auto res = AdvancedSpecimenEngines::generate_html_test_report(req);
   if (!res.ok && is_error) *is_error = true;
   return res.to_json();
+}
+
+QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
+                                                 bool* is_error) {
+  if (config_.gui_bridge_url.trimmed().isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error", "No Live GUI Bridge configured (start with --gui-bridge http://127.0.0.1:18420)."}};
+  }
+
+  QJsonObject summary{{"ok", true}};
+
+  // 1. Optional Results Plot / Table dock control
+  if (args.contains("show_results_plot")) {
+    QJsonObject plot_params;
+    plot_params.insert("visible", args.value("show_results_plot").toBool(true));
+    plot_params.insert("docked", args.value("docked").toBool(true));
+    plot_params.insert("tab", args.value("plot_tab").toString("plot"));
+    const QString csv = args.value("csv_path").toString(latest_result_csv_).trimmed();
+    if (!csv.isEmpty()) plot_params.insert("csv_path", csv);
+    if (args.contains("banner")) plot_params.insert("banner", args.value("banner").toString());
+    QJsonObject plot_resp;
+    QString err;
+    if (!call_gui_bridge(QStringLiteral("show_results_plot"), plot_params,
+                         &plot_resp, &err, 5000)) {
+      if (is_error) *is_error = true;
+      return QJsonObject{{"ok", false}, {"error", "show_results_plot failed: " + err}};
+    }
+    summary.insert("results_plot", plot_resp);
+  }
+
+  // 2. Optional timestep playback animation
+  if (args.value("play_animation").toBool(false)) {
+    QJsonObject st;
+    QString err;
+    if (!call_gui_bridge(QStringLiteral("get_state"), QJsonObject{}, &st, &err, 4000)) {
+      if (is_error) *is_error = true;
+      return QJsonObject{{"ok", false}, {"error", "get_state failed: " + err}};
+    }
+    const int n_steps = st.value("time_step_count").toInt(0);
+    const int delay_ms = qBound(40, args.value("step_delay_ms").toInt(220), 2000);
+    const QString arr = args.value("array").toString("vonmises_stress");
+    for (int i = 0; i < n_steps; ++i) {
+      QJsonObject step_params{
+          {"array", arr},
+          {"time_step", i},
+          {"log", false},
+      };
+      if (args.contains("hud")) {
+        step_params.insert("hud", QString("%1 (Step %2/%3)")
+                                      .arg(args.value("hud").toString())
+                                      .arg(i)
+                                      .arg(qMax(0, n_steps - 1)));
+      }
+      QJsonObject step_resp;
+      call_gui_bridge(QStringLiteral("set_viewport"), step_params, &step_resp,
+                      nullptr, 4000);
+      QEventLoop wait_loop;
+      QTimer::singleShot(delay_ms, &wait_loop, &QEventLoop::quit);
+      wait_loop.exec();
+    }
+    summary.insert("animated_steps", n_steps);
+  }
+
+  // 3. Direct viewport / camera / HUD update
+  QJsonObject vp_params;
+  for (const char* k : {"array", "time_step", "view_preset", "azimuth",
+                        "elevation", "zoom", "hud", "banner"}) {
+    if (args.contains(QLatin1String(k))) {
+      vp_params.insert(QLatin1String(k), args.value(QLatin1String(k)));
+    }
+  }
+  if (!vp_params.isEmpty()) {
+    QJsonObject vp_resp;
+    QString err;
+    if (!call_gui_bridge(QStringLiteral("set_viewport"), vp_params, &vp_resp,
+                         &err, 5000)) {
+      if (is_error) *is_error = true;
+      return QJsonObject{{"ok", false}, {"error", "set_viewport failed: " + err}};
+    }
+    summary.insert("viewport", vp_resp);
+  }
+
+  return summary;
+}
+
+QJsonObject McpServer::tool_record_gui_video(const QJsonObject& args,
+                                             bool* is_error) {
+  if (config_.gui_bridge_url.trimmed().isEmpty()) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error", "No Live GUI Bridge configured (start with --gui-bridge http://127.0.0.1:18420)."}};
+  }
+  const QString action = args.value("action").toString().trimmed().toLower();
+  if (action == QLatin1String("start")) {
+    QString out_path = args.value("output_path").toString().trimmed();
+    if (out_path.isEmpty()) {
+      out_path = QDir(config_.default_workspace)
+                     .filePath(QStringLiteral("gmp_ise_mcp_recording.mp4"));
+    }
+    const int fps = qBound(5, args.value("fps").toInt(15), 30);
+    QJsonObject resp;
+    QString err;
+    if (!call_gui_bridge(QStringLiteral("start_recording"),
+                         QJsonObject{{"output_path", out_path}, {"fps", fps}},
+                         &resp, &err, 8000)) {
+      if (is_error) *is_error = true;
+      return QJsonObject{{"ok", false}, {"error", err}};
+    }
+    if (!resp.value("ok").toBool() && is_error) *is_error = true;
+    return resp;
+  }
+  if (action == QLatin1String("stop")) {
+    QJsonObject resp;
+    QString err;
+    if (!call_gui_bridge(QStringLiteral("stop_recording"), QJsonObject{}, &resp,
+                         &err, 35000)) {
+      if (is_error) *is_error = true;
+      return QJsonObject{{"ok", false}, {"error", err}};
+    }
+    if (!resp.value("ok").toBool() && is_error) *is_error = true;
+    return resp;
+  }
+  if (is_error) *is_error = true;
+  return QJsonObject{{"ok", false},
+                     {"error", "action must be 'start' or 'stop'"}};
+}
+
+QJsonObject McpServer::tool_correct_machine_compliance(const QJsonObject& args,
+                                                       bool* is_error) {
+  const QString csv_path =
+      args.value("csv_path").toString(latest_result_csv_).trimmed();
+  const double k_frame = args.value("frame_stiffness_kn_per_mm").toDouble(220.0);
+  const QString mode =
+      args.value("mode").toString(QStringLiteral("remove_compliance")).trimmed();
+  const double area_m2 = args.value("cross_section_area_mm2").toDouble(0.0) * 1e-6;
+  const double gauge_m = args.value("gauge_length_mm").toDouble(0.0) * 1e-3;
+  const QString out_csv = args.value("output_csv_path").toString().trimmed();
+
+  const auto res = VirtualSpecimenService::correct_machine_compliance(
+      csv_path, k_frame, mode, area_m2, gauge_m, out_csv);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_run_specimen_doe_sweep(const QJsonObject& args,
+                                                   bool* is_error) {
+  const QString sweep_param = args.value("sweep_param").toString().trimmed();
+  const QJsonArray values = args.value("values").toArray();
+  const QString mode =
+      args.value("mode").toString(QStringLiteral("analytical")).trimmed().toLower();
+  if (sweep_param.isEmpty() || values.size() < 2 || values.size() > 20) {
+    if (is_error) *is_error = true;
+    return QJsonObject{
+        {"ok", false},
+        {"error", "sweep_param is required and values must contain 2..20 numbers."}};
+  }
+
+  const VirtualTestConfig base_cfg =
+      parse_test_config(args, config_.default_workspace);
+  const bool sync_gui = args.value("sync_gui").toBool(true);
+
+  QJsonArray points;
+  double prev_force = 0.0;
+  double prev_ki = 0.0;
+  int overload_count = 0;
+  double min_force = 1e18, max_force = -1e18;
+  double first_val = 0.0, last_val = 0.0;
+  double first_force = 0.0, last_force = 0.0;
+  double first_ki = 0.0, last_ki = 0.0;
+
+  for (int i = 0; i < values.size(); ++i) {
+    const double val = values.at(i).toDouble();
+    VirtualTestConfig cfg = base_cfg;
+    cfg.case_name = QStringLiteral("%1_doe_%2_%3")
+                        .arg(base_cfg.case_name)
+                        .arg(sweep_param)
+                        .arg(i + 1);
+    if (sweep_param == QLatin1String("target_displacement_mm")) {
+      cfg.target_displacement = val * 1e-3;
+    } else if (sweep_param == QLatin1String("mesh_size")) {
+      cfg.mesh_size = val;
+      cfg.refined_mesh_size = val * 0.45;
+    } else if (sweep_param == QLatin1String("furnace_temp_c")) {
+      cfg.furnace_temp_k = val + 273.15;
+    } else if (sweep_param == QLatin1String("friction_coefficient")) {
+      cfg.friction_coefficient = val;
+    } else if (sweep_param == QLatin1String("machine_capacity_kn")) {
+      cfg.machine_capacity_kn = val;
+    } else if (sweep_param == QLatin1String("yield_strength") ||
+               sweep_param == QLatin1String("youngs_modulus")) {
+      cfg.material_overrides.insert(sweep_param, val);
+    } else {
+      cfg.geometry.insert(sweep_param, val);
+    }
+
+    QJsonObject pt;
+    pt.insert("index", i);
+    pt.insert("param_value", val);
+
+    const VirtualSpecimenEstimate est = VirtualSpecimenService::estimate(cfg);
+    const bool is_safe = est.safety_status != QLatin1String("overload_risk");
+    pt.insert("estimated_peak_load_kn", est.peak_force_kn);
+    pt.insert("estimated_yield_load_kn", est.yield_force_kn);
+    pt.insert("load_utilization_pct", est.load_utilization_pct);
+    pt.insert("safety_status", est.safety_status);
+    pt.insert("safe_for_machine", is_safe);
+    if (!is_safe) ++overload_count;
+
+    double metric_force = est.peak_force_kn;
+    double metric_ki = 0.0;
+
+    if (mode == QLatin1String("moose")) {
+      cfg.export_snapshot = false;
+      const auto built = VirtualSpecimenService::create_simulation(cfg);
+      pt.insert("build_ok", built.ok);
+      pt.insert("node_count", built.mesh_outcome.manifest.node_count);
+      pt.insert("element_count", built.mesh_outcome.manifest.element_count);
+      if (built.ok) {
+        bool run_err = false;
+        const bool push_now = sync_gui && (i == values.size() - 1);
+        const QJsonObject run = tool_run_local_moose_job(
+            QJsonObject{{"input_path", built.input_path},
+                        {"sync_gui", push_now},
+                        {"timeout_seconds", 120}},
+            &run_err);
+        pt.insert("moose_ok", !run_err && run.value("ok").toBool());
+        pt.insert("elapsed_sec", run.value("elapsed_sec").toDouble());
+        const QString csv = run.value("csv_file").toString();
+        if (!csv.isEmpty()) {
+          const auto met = VirtualSpecimenService::extract_metrics_from_csv(csv);
+          pt.insert("moose_peak_force_kn", met.peak_force_kn);
+          pt.insert("moose_youngs_modulus_gpa", met.youngs_modulus_gpa);
+          if (met.has_fracture_metrics) {
+            pt.insert("moose_j_integral_kj_m2", met.peak_j_integral_kj_m2);
+            pt.insert("moose_ki_mpa_sqrt_m", met.peak_ki_mpa_sqrt_m);
+            metric_ki = met.peak_ki_mpa_sqrt_m;
+          }
+          metric_force = met.peak_force_kn;
+        }
+      }
+    }
+
+    if (i > 0 && std::abs(prev_force) > 1e-6) {
+      pt.insert("force_change_pct",
+                100.0 * (metric_force - prev_force) / std::abs(prev_force));
+    }
+    if (i > 0 && std::abs(prev_ki) > 1e-6 && std::abs(metric_ki) > 1e-6) {
+      pt.insert("ki_change_pct",
+                100.0 * (metric_ki - prev_ki) / std::abs(prev_ki));
+    }
+    prev_force = metric_force;
+    prev_ki = metric_ki;
+    min_force = std::min(min_force, metric_force);
+    max_force = std::max(max_force, metric_force);
+    if (i == 0) {
+      first_val = val;
+      first_force = metric_force;
+      first_ki = metric_ki;
+    }
+    last_val = val;
+    last_force = metric_force;
+    last_ki = metric_ki;
+    points.append(pt);
+  }
+
+  QJsonObject out;
+  out.insert("ok", true);
+  out.insert("mode", mode);
+  out.insert("template_id", base_cfg.template_id);
+  out.insert("material_id", base_cfg.material_id);
+  out.insert("sweep_param", sweep_param);
+  out.insert("point_count", points.size());
+  out.insert("overload_count", overload_count);
+  out.insert("min_peak_force_kn", min_force);
+  out.insert("max_peak_force_kn", max_force);
+  const double dv = last_val - first_val;
+  if (std::abs(dv) > 1e-12) {
+    out.insert("force_sensitivity_kn_per_unit", (last_force - first_force) / dv);
+    if (std::abs(last_ki) > 1e-6 || std::abs(first_ki) > 1e-6) {
+      out.insert("ki_sensitivity_per_unit", (last_ki - first_ki) / dv);
+    }
+  }
+  if (sweep_param == QLatin1String("mesh_size") && points.size() >= 2) {
+    const QJsonObject last_pt = points.last().toObject();
+    const double conv_pct =
+        std::abs(last_pt.value("force_change_pct").toDouble(0.0));
+    out.insert("mesh_convergence_delta_pct", conv_pct);
+    out.insert("mesh_converged_under_2pct", conv_pct < 2.0);
+  }
+  out.insert("points", points);
+  return out;
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {

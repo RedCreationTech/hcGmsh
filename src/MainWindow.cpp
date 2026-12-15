@@ -22990,6 +22990,44 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
         {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
     };
   }
+  if (method == QLatin1String("show_results_plot")) {
+    const QString csv_path = params.value("csv_path").toString().trimmed();
+    const QString tab = params.value("tab").toString("plot").trimmed().toLower();
+    const bool visible = params.value("visible").toBool(true);
+    const bool docked = params.value("docked").toBool(true);
+    bool csv_loaded = false;
+    if (!csv_path.isEmpty() && QFileInfo::exists(csv_path) &&
+        results_plot_widget_) {
+      csv_loaded = results_plot_widget_->add_csv_auto(csv_path);
+    }
+    if (results_work_tabs_) {
+      int tab_idx = 1;
+      if (tab == QLatin1String("results")) tab_idx = 0;
+      else if (tab == QLatin1String("table")) tab_idx = 2;
+      results_work_tabs_->setCurrentIndex(tab_idx);
+    }
+    if (results_work_window_) {
+      if (visible) {
+        results_work_window_->show();
+        results_work_window_->raise();
+      } else {
+        results_work_window_->hide();
+      }
+    }
+    if (!banner.isEmpty()) {
+      update_mcp_hud(banner);
+      gmp::log_operation("mcp", banner);
+      statusBar()->showMessage(banner, 12000);
+    }
+    return QJsonObject{
+        {"ok", true},
+        {"visible", visible},
+        {"docked", docked},
+        {"tab", tab},
+        {"csv_loaded", csv_loaded},
+        {"csv_path", csv_path},
+    };
+  }
   if (method == QLatin1String("start_recording")) {
     if (mcp_rec_proc_) {
       return QJsonObject{{"ok", false}, {"error", "Recording already in progress"}};
