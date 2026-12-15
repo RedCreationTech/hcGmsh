@@ -311,8 +311,8 @@ QJsonObject McpServer::handle_initialize(const QJsonObject& params) {
 
 QJsonObject McpServer::handle_tools_list() {
   const QStringList template_ids = {"tensile_dogbone", "ct_fracture",
-                                    "compression_cylinder", "mt20_notched_plate",
-                                    "tmf_high_temp"};
+                                    "senb_bending", "compression_cylinder",
+                                    "mt20_notched_plate", "tmf_high_temp"};
   const QStringList material_ids = {"steel_45",   "steel_q235", "ss304",
                                     "al_6061_t6", "ti6al4v",    "inconel_718"};
   const QStringList load_modes = {"displacement_ramp", "cyclic_lcf",
@@ -507,7 +507,7 @@ QJsonObject McpServer::handle_tools_list() {
       "建立高级三维/二维裂纹扩展虚拟试验：支持相场断裂（Phase-Field + VariableOldValueBounds + PETSc vinewtonrsls 不可逆求解）与内聚力界面脱粘（CohesiveZone + BreakMeshByBlockGenerator），自动换算 Griffith 临界断裂能 G_c 与特征长度 l_0。",
       {
           {"case_name", prop_str("算例名称")},
-          {"template_id", prop_str("试样模板 ID", {"ct_fracture", "mt20_notched_plate", "tensile_dogbone"})},
+          {"template_id", prop_str("试样模板 ID", {"ct_fracture", "senb_bending", "mt20_notched_plate", "tensile_dogbone"})},
           {"fracture_model", prop_str("断裂算法", {"phase_field", "cohesive_zone"})},
           {"dim", prop_int("维度：2 或 3")},
           {"geometry", prop_obj("可选几何参数 (m)")},
@@ -611,7 +611,7 @@ QJsonObject McpServer::handle_tools_list() {
       "run_specimen_doe_sweep",
       "参数化虚拟试验矩阵（DOE）与网格收敛性扫描：对选定参数（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient）自动批量执行秒级解析扫描或本地 MOOSE 实算，输出敏感度梯度、安全包络与网格收敛误差。",
       {
-          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
           {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
           {"dim", prop_int("几何维度：2 或 3，默认 2")},
           {"sweep_param", prop_str("扫描参数名（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient / machine_capacity_kn）")},
@@ -637,7 +637,7 @@ QJsonObject McpServer::handle_tools_list() {
       "recommend_testing_machine",
       "中机试验（SINOMACH）试验机主机与传感器智能选型：结合试样模板、材料、载荷/行程、动态疲劳频率与高温炉需求，基于 JJG 139 / ISO 7500-1 黄金量程带自动推荐最优中机试验机型（DNS/SDS/RDL/WAW 系列）、夹具、引伸计/DIC 方案，并预测无引伸计横梁柔度误差。",
       {
-          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
           {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
           {"dim", prop_int("几何维度：2 或 3")},
           {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},
@@ -651,7 +651,7 @@ QJsonObject McpServer::handle_tools_list() {
       "生成符合 GB/T 228.1 / ASTM E399 / E606 / E2368 / MT2.0 的标准试验规程包：包含中机试验室 SOP 作业指导书 (.md)、防撞机安全限位与联锁参数 (.json) 及可直接导入控制器的作动器目标波形表 (_actuator_waveform.csv)。",
       {
           {"case_name", prop_str("算例名称")},
-          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
+          {"template_id", prop_str("试样模板 ID", {"tensile_dogbone", "ct_fracture", "senb_bending", "compression_cylinder", "mt20_notched_plate", "tmf_high_temp"})},
           {"material_id", prop_str("材料预设 ID", {"steel_45", "steel_q235", "ss304", "al_6061_t6", "ti6al4v", "inconel_718"})},
           {"dim", prop_int("几何维度：2 或 3")},
           {"loading_mode", prop_str("加载模式", {"displacement_ramp", "cyclic_lcf", "pid_strain_control"})},

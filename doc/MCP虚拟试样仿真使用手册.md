@@ -63,12 +63,13 @@ GMP_LIMS_BASE_URL="http://127.0.0.1:8200" \
 
 ---
 
-## 3. 内置 5 类国标 / ASTM / MT2.0 标准试样模板
+## 3. 内置 6 类国标 / ASTM / MT2.0 标准试样模板
 
 | 模板 ID | 中文名称 | 对标标准 | 物理亮点（超越 MTS 简化虚拟试样） |
 | :--- | :--- | :--- | :--- |
 | `tensile_dogbone` | 标准狗骨拉伸试样（板状 / 圆棒） | GB/T 228.1 / ASTM E8 | 3D 有限变形弹塑性颈缩（`FINITE` + `volumetric_locking_correction`）、虚拟 Load Cell（`extra_tag_vectors`）、虚拟引伸计、`PIDTransientControl` 闭环、可选 `WebServerControl` |
 | `ct_fracture` | CT 紧凑拉伸断裂试样 | GB/T 4161 / ASTM E399 / E1820 | 裂尖距离阈值局部加密、`DomainIntegral`（$J$ 积分 + $K_I/K_{II}$ 交互积分）、ASTM E399 载荷 $F_Q$ 秒级预估 |
+| `senb_bending` | SENB 单边缺口三点弯曲试样 | GB/T 21143 / ASTM E1820 | 左右滚轮支座 + 顶部中央加载压头 + 裂尖局部加密 + `DomainIntegral`（$J$ 积分 / $K_I$）与 ASTM E1820 形状因子预估 |
 | `compression_cylinder` | 圆柱压缩接触试样 | GB/T 7314 / ASTM E9 | 非共节点上下压盘独立体 + `[Contact]` `mortar` 库仑摩擦，真实再现压缩鼓胀效应（Barreling） |
 | `mt20_notched_plate` | MT2.0 异形带孔/双缺口试样 | Material Testing 2.0 | 单次单轴加载激发拉/剪/双轴非均匀应变场 + 虚拟 DIC 表面/线采样，为 DIC-FEMU 本构反演铺路 |
 | `tmf_high_temp` | 高温蠕变 / 热机械疲劳（TMF）试样 | GB/T 2039 / ASTM E2368 | 耦合传热与热膨胀本征应变、炉温/夹持端水冷梯度、支持恒温 / 同相 / 反相 TMF 循环 |

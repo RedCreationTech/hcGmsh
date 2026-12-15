@@ -88,6 +88,7 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   const QString disp_load_var = QStringLiteral("disp_") + axis;
   const QString resid_load_var = QStringLiteral("resid_") + axis;
   const bool is_ct = (cfg.template_id == QStringLiteral("ct_fracture"));
+  const bool is_senb = (cfg.template_id == QStringLiteral("senb_bending"));
   const bool is_comp = (cfg.template_id == QStringLiteral("compression_cylinder"));
   const bool is_tmf = (cfg.template_id == QStringLiteral("tmf_high_temp"));
   const bool has_platens =
@@ -96,13 +97,16 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
   const double dt =
       cfg.end_time / static_cast<double>(std::max(1, cfg.num_steps));
   const double disp_mag = std::abs(cfg.target_displacement);
-  const double signed_disp = is_comp ? -disp_mag : disp_mag;
+  const double signed_disp = (is_comp || is_senb) ? -disp_mag : disp_mag;
 
   QString fixed_boundary = QStringLiteral("grip_bottom");
   QString load_boundary = QStringLiteral("grip_top");
   if (is_ct) {
     fixed_boundary = QStringLiteral("pin_bottom");
     load_boundary = QStringLiteral("pin_top");
+  } else if (is_senb) {
+    fixed_boundary = QStringLiteral("support_left");
+    load_boundary = QStringLiteral("load_nose");
   } else if (has_platens) {
     fixed_boundary = QStringLiteral("base_fixed");
     load_boundary = QStringLiteral("top_loading");
@@ -324,6 +328,22 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
     s << "    value = 0\n";
     s << "  []\n";
   }
+  if (is_senb) {
+    s << "  [roller_right_y]\n";
+    s << "    type = DirichletBC\n";
+    s << "    variable = disp_y\n";
+    s << "    boundary = support_right\n";
+    s << "    value = 0\n";
+    s << "  []\n";
+    if (is_3d) {
+      s << "  [roller_right_z]\n";
+      s << "    type = DirichletBC\n";
+      s << "    variable = disp_z\n";
+      s << "    boundary = support_right\n";
+      s << "    value = 0\n";
+      s << "  []\n";
+    }
+  }
 
   // 加载端横向约束（夹具对中防偏载）
   if (axis == QStringLiteral("z")) {
@@ -402,8 +422,8 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
     s << "[]\n\n";
   }
 
-  // CT 紧凑拉伸断裂韧性 DomainIntegral（J 积分 + K_I / K_II）
-  if (is_ct && mesh.manifest.has_group(QStringLiteral("crack_front"))) {
+  // CT / SENB 断裂韧性 DomainIntegral（J 积分 + K_I / K_II）
+  if ((is_ct || is_senb) && mesh.manifest.has_group(QStringLiteral("crack_front"))) {
     const double r_in1 = 0.06 * mesh.specimen_width;
     const double r_in2 = 0.10 * mesh.specimen_width;
     const double r_out1 = 0.14 * mesh.specimen_width;
@@ -412,7 +432,7 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
     s << "  integrals = 'JIntegral InteractionIntegralKI InteractionIntegralKII'\n";
     s << "  boundary = crack_front\n";
     s << "  crack_direction_method = CrackDirectionVector\n";
-    s << "  crack_direction_vector = '1 0 0'\n";
+    s << "  crack_direction_vector = '" << (is_senb ? "0 1 0" : "1 0 0") << "'\n";
     s << "  2d = " << (is_3d ? "false" : "true") << "\n";
     if (!is_3d) {
       s << "  axis_2d = 2\n";
@@ -446,8 +466,7 @@ QString generate_specimen_moose_input(const VirtualTestConfig& cfg,
     if (cfg.enable_web_server_control) {
       s << "  [web_server]\n";
       s << "    type = WebServerControl\n";
-      s << "    port = 0\n";
-      s << "    port_file = web_server_port.txt\n";
+      s << "    port = 18460\n";
       s << "    execute_on = 'INITIAL TIMESTEP_BEGIN TIMESTEP_END'\n";
       s << "  []\n";
     }
@@ -880,6 +899,29 @@ VirtualSpecimenEstimate VirtualSpecimenService::estimate(
          9.9314 * std::pow(alpha, 5));
     est.elastic_stiffness_kn_per_mm =
         (1.0 / std::max(1e-12, compliance_m_per_n)) * 1e-6;
+  } else if (config.template_id == QStringLiteral("senb_bending")) {
+    const double W = meta.specimen_width;
+    const double B = meta.specimen_thickness;
+    const double S = meta.gauge_length;
+    const double alpha = meta.crack_length / std::max(1e-6, W);
+    // ASTM E1820 / E399 SENB shape factor f(a/W)
+    const double f_senb =
+        (3.0 * std::sqrt(alpha) *
+         (1.99 - alpha * (1.0 - alpha) *
+                     (2.15 - 3.93 * alpha + 2.7 * alpha * alpha))) /
+        (2.0 * (1.0 + 2.0 * alpha) * std::pow(1.0 - alpha, 1.5));
+    est.ct_shape_factor = f_senb;
+    // K_I = (P * S) / (B * W^(3/2)) * f(a/W) => P_Q = K_IC * B * W^(3/2) / (S * f)
+    const double fq_n = mat.fracture_toughness_kic * B * std::pow(W, 1.5) /
+                        std::max(1e-9, S * f_senb);
+    est.ct_estimated_fq_kn = fq_n / 1e3;
+    est.yield_force_kn = est.ct_estimated_fq_kn * 0.85;
+    est.peak_force_kn = est.ct_estimated_fq_kn * 1.15;
+    // Cracked beam bending stiffness approximation
+    const double k_beam_n_per_m =
+        (4.0 * E * B * std::pow(W * (1.0 - 0.55 * alpha), 3)) /
+        std::max(1e-9, S * S * S);
+    est.elastic_stiffness_kn_per_mm = k_beam_n_per_m * 1e-6;
   } else {
     est.elastic_stiffness_kn_per_mm =
         (E * meta.cross_section_area / std::max(1e-6, meta.gauge_length)) * 1e-6;
@@ -1931,6 +1973,7 @@ MachineRecommendationResult VirtualSpecimenService::recommend_testing_machine(
   const bool needs_dynamic =
       (config.loading_mode == QLatin1String("cyclic_lcf") ||
        config.template_id == QLatin1String("ct_fracture") ||
+       config.template_id == QLatin1String("senb_bending") ||
        target_frequency_hz > 0.1);
   const double req_freq =
       needs_dynamic ? std::max(1.0, target_frequency_hz) : 0.0;
@@ -1939,6 +1982,9 @@ MachineRecommendationResult VirtualSpecimenService::recommend_testing_machine(
   if (config.template_id == QLatin1String("ct_fracture")) {
     out.recommended_grip = QStringLiteral("ASTM E399 专用双耳 U 型销孔拉伸夹具 (配淬火加载销)");
     out.recommended_extensometer = QStringLiteral("COD 裂纹张开位移夹式引伸计 (0.5级, 刀口距 5/10 mm)");
+  } else if (config.template_id == QLatin1String("senb_bending")) {
+    out.recommended_grip = QStringLiteral("ASTM E1820 三点弯曲滚轮支座 (跨距可调 4W) + R5 加载压头");
+    out.recommended_extensometer = QStringLiteral("COD 裂纹张开位移夹式引伸计 (0.5级, 积分刀口安装)");
   } else if (config.template_id == QLatin1String("compression_cylinder")) {
     out.recommended_grip = QStringLiteral("自调心球面碳化钨/淬火钢上下压盘 (配对中刻度环)");
     out.recommended_extensometer = QStringLiteral("压缩微变形平均引伸计 / 激光非接触视频引伸计");
@@ -2084,6 +2130,10 @@ TestProcedureResult VirtualSpecimenService::generate_test_procedure(
     out.standard_ref = QStringLiteral("ASTM E399-23 / GB/T 4161-2007");
     out.control_method = QStringLiteral("位移/K 速率闭环控制 (0.55–2.75 MPa·√m/s) + 5% 割线法判定 F_Q");
     out.extensometer_removal_strain_pct = 0.0;  // Clip gauge stays on until fracture/pop-in
+  } else if (config.template_id == QLatin1String("senb_bending")) {
+    out.standard_ref = QStringLiteral("ASTM E1820-23 / GB/T 21143-2014");
+    out.control_method = QStringLiteral("三点弯压头位移速率控制 (0.5 mm/min) + 卸载柔度法/单试样 J-R 阻力曲线");
+    out.extensometer_removal_strain_pct = 0.0;
   } else if (config.template_id == QLatin1String("compression_cylinder")) {
     out.standard_ref = QStringLiteral("GB/T 7314-2017 / ASTM E9");
     out.control_method = QStringLiteral("横梁位移速率控制 (应变率 ≤ 0.001 s^-1) + 压盘接触润滑/对中校核");

@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
 
   // 1. 模板与材料库完整性
   const auto templates = gmp::SpecimenMeshBuilder::templates();
-  check(templates.size() == 5, "All 5 specimen templates registered");
+  check(templates.size() == 6, "All 6 specimen templates registered");
   const auto materials = gmp::VirtualSpecimenService::material_presets();
   check(materials.size() == 6, "All 6 material presets registered");
 
@@ -821,6 +821,34 @@ int main(int argc, char** argv) {
               QFileInfo::exists(proc_res.value("procedure_json_path").toString()) &&
               proc_res.value("waveform_points").toInt() == 41,
           "generate_test_procedure exports GB/T 228.1 SOP, JSON protocol, and 41-pt actuator waveform");
+
+    // 6O. Phase 9: SENB 三点弯曲断裂试样 (第 6 模板) 全链路建模、DomainIntegral 与选型验证
+    const QJsonObject senb_sim = call_mcp_tool(
+        28, "create_specimen_simulation",
+        QJsonObject{
+            {"template_id", "senb_bending"},
+            {"material_id", "al_6061_t6"},
+            {"dim", 2},
+            {"case_name", "demo_senb_e1820_2d"},
+            {"target_displacement_mm", 0.35},
+            {"num_steps", 6},
+            {"sync_gui", false},
+        },
+        &err);
+    check(!err && senb_sim.value("ok").toBool() &&
+              senb_sim.value("node_count").toInt() > 50,
+          "SENB 3-point bending specimen mesh & simulation built cleanly");
+    const QJsonObject senb_rec = call_mcp_tool(
+        29, "recommend_testing_machine",
+        QJsonObject{
+            {"template_id", "senb_bending"},
+            {"material_id", "al_6061_t6"},
+            {"target_frequency_hz", 8.0},
+        },
+        &err);
+    check(!err && senb_rec.value("ok").toBool() &&
+              senb_rec.value("recommended_grip").toString().contains("三点弯曲"),
+          "SENB recommender selects 3-point bend roller fixture + COD clip gauge");
   }
 
   if (g_failures > 0) {

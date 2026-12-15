@@ -895,6 +895,143 @@ QString generate_mt20_notched_geo(const QVariantMap& geom, int dim,
   return geo;
 }
 
+// =============================================================================
+// 6. 单边缺口三点弯曲试样 SENB（ASTM E1820 / GB/T 21143）
+// =============================================================================
+QString generate_senb_bending_geo(const QVariantMap& geom, int dim,
+                                  double mesh_size, double refined_size,
+                                  SpecimenMeshOutcome* meta, QString* error) {
+  const double W = param_double(geom, "width_W", 0.020);
+  const double B = param_double(geom, "thickness_B", 0.010);
+  const double S = param_double(geom, "span_S", 4.0 * W);
+  const double L = param_double(geom, "length_L", 4.4 * W);
+  const double a = param_double(geom, "crack_length_a", 0.5 * W);
+  const double notch_w = param_double(geom, "notch_width", 0.08 * W);
+  const double pad_w = 0.16 * W;
+
+  if (W <= 0.0 || B <= 0.0 || S <= 2.0 * W || L <= S || a <= 0.15 * W ||
+      a >= 0.85 * W) {
+    if (error) {
+      *error = QStringLiteral(
+          "Invalid SENB geometry: require W>0, B>0, L>S>2*W, 0.15*W < a < 0.85*W.");
+    }
+    return QString();
+  }
+
+  const double x_half = 0.5 * L;
+  const double s_half = 0.5 * S;
+  const double lc = mesh_size > 0.0 ? mesh_size : W * 0.12;
+  const double lc_tip = refined_size > 0.0 ? refined_size : W * 0.03;
+  const double eps = std::min(1e-4, lc_tip * 0.25);
+
+  if (meta) {
+    meta->mesh_dim = dim;
+    meta->loading_axis = QStringLiteral("y");
+    meta->specimen_width = W;
+    meta->specimen_thickness = B;
+    meta->crack_length = a;
+    meta->gauge_length = S;
+    meta->total_length = L;
+    meta->cross_section_area = (W - a) * B;
+    meta->crack_tip = {0.0, a, dim == 3 ? 0.5 * B : 0.0};
+    meta->ext_point_bottom = {-0.12 * W, 0.06 * W, dim == 3 ? 0.5 * B : 0.0};
+    meta->ext_point_top = {0.12 * W, 0.06 * W, dim == 3 ? 0.5 * B : 0.0};
+    meta->dic_line_start = {0.0, a + 0.03 * W, dim == 3 ? 0.5 * B : 0.0};
+    meta->dic_line_end = {0.0, W - 0.03 * W, dim == 3 ? 0.5 * B : 0.0};
+    meta->resolved_geometry = {
+        {"width_W", W},
+        {"thickness_B", B},
+        {"span_S", S},
+        {"length_L", L},
+        {"crack_length_a", a},
+        {"a_over_W", a / W},
+        {"mesh_size", lc},
+        {"refined_mesh_size", lc_tip},
+    };
+  }
+
+  QString geo;
+  QTextStream out(&geo);
+  out << "SetFactory(\"OpenCASCADE\");\n";
+  out << "General.Terminal = 1;\n";
+  out << "Mesh.MshFileVersion = 2.2;\n";
+  out << "lc = " << num(lc) << ";\n";
+  out << "lc_tip = " << num(lc_tip) << ";\n";
+
+  out << "Point(1) = {" << num(-x_half) << ", 0, 0, lc};\n";
+  out << "Point(2) = {" << num(-s_half - 0.5 * pad_w) << ", 0, 0, lc};\n";
+  out << "Point(3) = {" << num(-s_half + 0.5 * pad_w) << ", 0, 0, lc};\n";
+  out << "Point(4) = {" << num(-0.5 * notch_w) << ", 0, 0, lc};\n";
+  out << "Point(5) = {0, " << num(a) << ", 0, lc_tip};\n";
+  out << "Point(6) = {" << num(0.5 * notch_w) << ", 0, 0, lc};\n";
+  out << "Point(7) = {" << num(s_half - 0.5 * pad_w) << ", 0, 0, lc};\n";
+  out << "Point(8) = {" << num(s_half + 0.5 * pad_w) << ", 0, 0, lc};\n";
+  out << "Point(9) = {" << num(x_half) << ", 0, 0, lc};\n";
+  out << "Point(10) = {" << num(x_half) << ", " << num(W) << ", 0, lc};\n";
+  out << "Point(11) = {" << num(0.5 * pad_w) << ", " << num(W) << ", 0, lc};\n";
+  out << "Point(12) = {" << num(-0.5 * pad_w) << ", " << num(W) << ", 0, lc};\n";
+  out << "Point(13) = {" << num(-x_half) << ", " << num(W) << ", 0, lc};\n";
+
+  for (int i = 1; i <= 12; ++i) {
+    out << "Line(" << i << ") = {" << i << ", " << (i + 1) << "};\n";
+  }
+  out << "Line(13) = {13, 1};\n";
+  out << "Curve Loop(1) = {1,2,3,4,5,6,7,8,9,10,11,12,13};\n";
+  out << "Plane Surface(1) = {1};\n";
+
+  if (dim == 3) {
+    out << "ext[] = Extrude {0, 0, " << num(B) << "} { Surface{1}; };\n";
+    out << "c_tip[] = Curve In BoundingBox {" << num(-eps) << ", " << num(a - eps)
+        << ", " << num(-eps) << ", " << num(eps) << ", " << num(a + eps) << ", "
+        << num(B + eps) << "};\n";
+    out << "Field[1] = Distance;\n";
+    out << "Field[1].CurvesList = {c_tip[]};\n";
+    out << "Field[1].Sampling = 20;\n";
+    out << "Field[2] = Threshold;\n";
+    out << "Field[2].InField = 1;\n";
+    out << "Field[2].SizeMin = lc_tip;\n";
+    out << "Field[2].SizeMax = lc;\n";
+    out << "Field[2].DistMin = " << num(0.10 * W) << ";\n";
+    out << "Field[2].DistMax = " << num(0.45 * W) << ";\n";
+    out << "Background Field = 2;\n";
+
+    out << "s_l[] = Surface In BoundingBox {" << num(-s_half - 0.5 * pad_w - eps)
+        << ", " << num(-eps) << ", " << num(-eps) << ", "
+        << num(-s_half + 0.5 * pad_w + eps) << ", " << num(eps) << ", "
+        << num(B + eps) << "};\n";
+    out << "s_r[] = Surface In BoundingBox {" << num(s_half - 0.5 * pad_w - eps)
+        << ", " << num(-eps) << ", " << num(-eps) << ", "
+        << num(s_half + 0.5 * pad_w + eps) << ", " << num(eps) << ", "
+        << num(B + eps) << "};\n";
+    out << "s_top[] = Surface In BoundingBox {" << num(-0.5 * pad_w - eps)
+        << ", " << num(W - eps) << ", " << num(-eps) << ", "
+        << num(0.5 * pad_w + eps) << ", " << num(W + eps) << ", "
+        << num(B + eps) << "};\n";
+    out << "Physical Volume(\"specimen\") = {ext[1]};\n";
+    out << "Physical Surface(\"support_left\") = {s_l[]};\n";
+    out << "Physical Surface(\"support_right\") = {s_r[]};\n";
+    out << "Physical Surface(\"load_nose\") = {s_top[]};\n";
+    out << "Physical Curve(\"crack_front\") = {c_tip[]};\n";
+  } else {
+    out << "Field[1] = Distance;\n";
+    out << "Field[1].PointsList = {5};\n";
+    out << "Field[2] = Threshold;\n";
+    out << "Field[2].InField = 1;\n";
+    out << "Field[2].SizeMin = lc_tip;\n";
+    out << "Field[2].SizeMax = lc;\n";
+    out << "Field[2].DistMin = " << num(0.10 * W) << ";\n";
+    out << "Field[2].DistMax = " << num(0.45 * W) << ";\n";
+    out << "Background Field = 2;\n";
+
+    out << "Physical Surface(\"specimen\") = {1};\n";
+    out << "Physical Curve(\"support_left\") = {2};\n";
+    out << "Physical Curve(\"support_right\") = {7};\n";
+    out << "Physical Curve(\"load_nose\") = {11};\n";
+    out << "Physical Point(\"crack_front\") = {5};\n";
+  }
+  return geo;
+}
+
 }  // namespace
 
 QList<SpecimenTemplateInfo> SpecimenMeshBuilder::templates() {
@@ -943,6 +1080,29 @@ QList<SpecimenTemplateInfo> SpecimenMeshBuilder::templates() {
           },
           {QString::fromUtf8("裂尖加密"), QString::fromUtf8("J 积分"),
            QString::fromUtf8("K_I/K_II 交互积分"), QString::fromUtf8("ASTM E399 预估")},
+      },
+      {
+          QStringLiteral("senb_bending"),
+          QString::fromUtf8("SENB 三点弯曲断裂试样"),
+          QStringLiteral("GB/T 21143 / ASTM E1820 / E399"),
+          QString::fromUtf8(
+              "单边缺口三点弯曲（Single-Edge Notched Bend）断裂韧度试样，含左右滚轮支座、"
+              "顶部中央压头、裂尖局部加密与 DomainIntegral J 积分 / K_I 提取。"),
+          2,
+          {2, 3},
+          {QStringLiteral("specimen"), QStringLiteral("support_left"),
+           QStringLiteral("support_right"), QStringLiteral("load_nose"),
+           QStringLiteral("crack_front")},
+          {
+              {"width_W", 0.020},
+              {"thickness_B", 0.010},
+              {"span_S", 0.080},
+              {"length_L", 0.088},
+              {"crack_length_a", 0.010},
+              {"notch_width", 0.0016},
+          },
+          {QString::fromUtf8("三点弯断裂"), QString::fromUtf8("裂尖加密"),
+           QString::fromUtf8("J 积分 / K_I"), QString::fromUtf8("ASTM E1820")},
       },
       {
           QStringLiteral("compression_cylinder"),
@@ -1109,6 +1269,10 @@ QString SpecimenMeshBuilder::generate_geo_script(const SpecimenMeshSpec& spec,
   if (info.id == QStringLiteral("ct_fracture")) {
     return generate_ct_fracture_geo(merged, dim, spec.mesh_size,
                                     spec.refined_mesh_size, metadata, error);
+  }
+  if (info.id == QStringLiteral("senb_bending")) {
+    return generate_senb_bending_geo(merged, dim, spec.mesh_size,
+                                     spec.refined_mesh_size, metadata, error);
   }
   if (info.id == QStringLiteral("compression_cylinder")) {
     return generate_compression_cylinder_geo(merged, dim, spec.mesh_size,
