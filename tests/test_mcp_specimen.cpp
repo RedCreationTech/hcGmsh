@@ -9,6 +9,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <iostream>
 
+#include "gmp/AdvancedSpecimenEngines.h"
 #include "gmp/McpBridgeServer.h"
 #include "gmp/McpServer.h"
 #include "gmp/ProjectDocument.h"
@@ -386,8 +389,8 @@ int main(int argc, char** argv) {
         mcp_url,
         QJsonObject{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}},
         "mcp-demo-token", &status);
-    check(list_resp.value("result").toObject().value("tools").toArray().size() == 15,
-          "MCP tools/list exposes all 15 tools");
+    check(list_resp.value("result").toObject().value("tools").toArray().size() == 22,
+          "MCP tools/list exposes all 22 tools");
 
     // submit_remote_job 安全闸门（未传 confirm_submit=true 必须拒绝）
     const QJsonObject guard_resp = post_json(
@@ -456,6 +459,218 @@ int main(int argc, char** argv) {
               cap_content.at(1).toObject().value("type").toString() == "image" &&
               cap_content.at(1).toObject().value("mimeType").toString() == "image/png",
           "MCP capture_viewport_snapshot returns image/png block");
+
+    // 6. Phase 2–4 高级工具全链路测试（MT2.0 / 断裂扩展 / 虚拟许用值 / WebServerControl / FMI-HSRC / HTML 报告）
+    auto call_mcp_tool = [&](int id, const QString& tool_name,
+                             const QJsonObject& tool_args, bool* err_out = nullptr) {
+      const QJsonObject r = post_json(
+          mcp_url,
+          QJsonObject{
+              {"jsonrpc", "2.0"},
+              {"id", id},
+              {"method", "tools/call"},
+              {"params", QJsonObject{{"name", tool_name}, {"arguments", tool_args}}},
+          },
+          "mcp-demo-token", &status);
+      const QJsonObject res_obj = r.value("result").toObject();
+      if (err_out) *err_out = res_obj.value("isError").toBool(true);
+      const QString txt = res_obj.value("content").toArray().first().toObject().value("text").toString();
+      return QJsonDocument::fromJson(txt.toUtf8()).object();
+    };
+
+    // 6A. MT2.0 可辨识度诊断：验证异形试样 D-optimality 显著高于传统单轴狗骨
+    bool err = false;
+    const QJsonObject id_dogbone = call_mcp_tool(
+        10, "analyze_specimen_identifiability",
+        QJsonObject{{"template_id", "tensile_dogbone"}, {"material_id", "ss304"}}, &err);
+    const QJsonObject id_mt20 = call_mcp_tool(
+        11, "analyze_specimen_identifiability",
+        QJsonObject{{"template_id", "mt20_notched_plate"}, {"material_id", "ss304"}}, &err);
+    check(!err && id_dogbone.value("ok").toBool() && id_mt20.value("ok").toBool(),
+          "MT2.0 identifiability diagnostic ok for dogbone & notched plate");
+    check(id_mt20.value("d_optimality_score").toDouble() >
+              id_dogbone.value("d_optimality_score").toDouble(),
+          "MT2.0 notched plate achieves higher D-optimality than uniaxial dogbone");
+
+    // 6B. MT2.0 Voce 本构 LM 标定 + MOOSE Optimization 伴随反演作业导出
+    const QString voce_csv = temp_root.filePath("voce_exp.csv");
+    {
+      QFile f(voce_csv);
+      check(f.open(QIODevice::WriteOnly | QIODevice::Text), "Write Voce experiment CSV");
+      QTextStream s(&f);
+      s << "extensometer_strain,engineering_stress_MPa\n";
+      // Ground truth: E = 195 GPa, sy = 250 MPa, Q = 320 MPa, b = 18
+      for (int i = 1; i <= 50; ++i) {
+        const double eps = (i <= 10) ? (0.00015 * i) : (0.0015 + 0.002 * (i - 10));
+        const double ey = 250.0 / 195000.0;
+        const double sig = (eps <= ey) ? (195000.0 * eps)
+                                       : (250.0 + 320.0 * (1.0 - std::exp(-18.0 * (eps - ey))));
+        s << eps << "," << sig << "\n";
+      }
+    }
+    const QString femu_dir = temp_root.filePath("moose_dic_femu");
+    const QJsonObject cal_res = call_mcp_tool(
+        12, "calibrate_material_from_csv",
+        QJsonObject{
+            {"experiment_csv_path", voce_csv},
+            {"initial_material_id", "steel_45"},
+            {"hardening_model", "voce"},
+            {"export_moose_femu_dir", femu_dir},
+        },
+        &err);
+    check(!err && cal_res.value("ok").toBool(), "LM Voce calibration succeeded");
+    check(cal_res.value("r_squared").toDouble() > 0.995 &&
+              std::abs(cal_res.value("yield_strength_mpa").toDouble() - 250.0) < 10.0,
+          "LM Voce recovered ground-truth sy~250 MPa (R2=" +
+              QString::number(cal_res.value("r_squared").toDouble()) + ")");
+    check(QFileInfo::exists(QDir(femu_dir).filePath("dic_femu_main.i")),
+          "MOOSE Optimization adjoint DIC-FEMU package exported");
+
+    // 6C. 高级断裂扩展（相场 vinewtonrsls + 内聚力 CohesiveZone）
+    const QJsonObject pf_res = call_mcp_tool(
+        13, "create_fracture_propagation_simulation",
+        QJsonObject{
+            {"case_name", "ct_phase_field"},
+            {"template_id", "ct_fracture"},
+            {"fracture_model", "phase_field"},
+            {"dim", 2},
+            {"material_id", "al_6061_t6"},
+            {"target_displacement_mm", 2.0},
+        },
+        &err);
+    check(!err && pf_res.value("ok").toBool() &&
+              pf_res.value("computed_gc_j_m2").toDouble() > 8000.0,
+          "Phase-Field CT fracture simulation built with Griffith G_c");
+    const QJsonObject czm_res = call_mcp_tool(
+        14, "create_fracture_propagation_simulation",
+        QJsonObject{
+            {"case_name", "dogbone_czm"},
+            {"template_id", "tensile_dogbone"},
+            {"fracture_model", "cohesive_zone"},
+            {"dim", 2},
+            {"material_id", "steel_45"},
+        },
+        &err);
+    check(!err && czm_res.value("ok").toBool() &&
+              QFileInfo::exists(czm_res.value("input_path").toString()),
+          "CohesiveZone debonding simulation built");
+
+    // 6D. 贝叶斯/蒙特卡洛虚拟许用值（A-basis < B-basis < Mean）+ MOOSE AffineInvariantDES 导出
+    const QString uq_dir = temp_root.filePath("moose_uq_allowables");
+    const QJsonObject allow_res = call_mcp_tool(
+        15, "compute_virtual_allowables",
+        QJsonObject{
+            {"template_id", "tensile_dogbone"},
+            {"material_id", "ti6al4v"},
+            {"design_service_load_kn", 35.0},
+            {"monte_carlo_samples", 1500},
+            {"export_moose_uq_dir", uq_dir},
+        },
+        &err);
+    check(!err && allow_res.value("ok").toBool(), "Virtual Allowables computed");
+    check(allow_res.value("peak_force_a_basis_kn").toDouble() <
+              allow_res.value("peak_force_b_basis_kn").toDouble() &&
+          allow_res.value("peak_force_b_basis_kn").toDouble() <
+              allow_res.value("peak_force_mean_kn").toDouble(),
+          "Virtual Allowables satisfy A-basis < B-basis < Mean");
+    check(QFileInfo::exists(QDir(uq_dir).filePath("virtual_allowables_mcmc.i")),
+          "MOOSE AffineInvariantDES MCMC UQ package exported");
+
+    // 6E. Mock MOOSE WebServerControl REST 接口在线交互验证
+    QTcpServer mock_moose;
+    double live_scale_factor = 1.0;
+    bool continued_called = false;
+    QObject::connect(&mock_moose, &QTcpServer::newConnection, &mock_moose, [&]() {
+      while (mock_moose.hasPendingConnections()) {
+        QTcpSocket* sock = mock_moose.nextPendingConnection();
+        QObject::connect(sock, &QTcpSocket::readyRead, sock, [&, sock]() {
+          const QByteArray raw = sock->readAll();
+          const int sep = raw.indexOf("\r\n\r\n");
+          const QByteArray head = sep >= 0 ? raw.left(sep) : raw;
+          const QByteArray body = sep >= 0 ? raw.mid(sep + 4) : QByteArray();
+          const QByteArray path = head.split('\n').first().split(' ').value(1);
+          QJsonObject resp;
+          if (path == "/waiting") {
+            resp = QJsonObject{{"waiting", true}, {"execute_on_flag", "TIMESTEP_END"}};
+          } else if (path == "/get/postprocessor") {
+            const QString pname = QJsonDocument::fromJson(body).object().value("name").toString();
+            resp = QJsonObject{{"value", pname == "load_cell_force" ? 18450.5 : 0.0125}};
+          } else if (path == "/set/controllable") {
+            live_scale_factor = QJsonDocument::fromJson(body).object().value("value").toDouble();
+            resp = QJsonObject{{"ok", true}};
+          } else if (path == "/continue") {
+            continued_called = true;
+            resp = QJsonObject{{"continued", true}};
+          }
+          const QByteArray payload_bytes = QJsonDocument(resp).toJson(QJsonDocument::Compact);
+          sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                      QByteArray::number(payload_bytes.size()) + "\r\nConnection: close\r\n\r\n" +
+                      payload_bytes);
+          sock->flush();
+          sock->disconnectFromHost();
+        });
+      }
+    });
+    check(mock_moose.listen(QHostAddress::LocalHost, 0), "Mock MOOSE WebServerControl started");
+    const QString port_file = temp_root.filePath("web_server_port.txt");
+    {
+      QFile pf(port_file);
+      check(pf.open(QIODevice::WriteOnly | QIODevice::Text), "Write port_file");
+      pf.write(QByteArray::number(mock_moose.serverPort()));
+    }
+    const QJsonObject live_pp = call_mcp_tool(
+        16, "interact_live_moose_control",
+        QJsonObject{
+            {"port_file", port_file},
+            {"action", "get_postprocessors"},
+            {"postprocessor_names", QJsonArray{"load_cell_force", "extensometer_strain"}},
+        },
+        &err);
+    check(!err && live_pp.value("waiting").toBool() &&
+              live_pp.value("postprocessors").toObject().value("load_cell_force").toDouble() > 18000.0,
+          "Live WebServerControl read virtual Load Cell & Extensometer via port_file");
+    const QJsonObject live_set = call_mcp_tool(
+        17, "interact_live_moose_control",
+        QJsonObject{
+            {"port_file", port_file},
+            {"action", "set_and_continue"},
+            {"controllable_updates", QJsonObject{{"Functions/load_waveform/scale_factor", 0.5}}},
+        },
+        &err);
+    check(!err && live_set.value("ok").toBool() &&
+              std::abs(live_scale_factor - 0.5) < 1e-6 && continued_called,
+          "Live WebServerControl updated controllable & stepped MOOSE forward");
+
+    // 6F. FMI 2.0 (MOOSEFMU) + HSRC 离线迭代混合试验包导出
+    const QString fmu_dir = temp_root.filePath("fmu_hsrc_pkg");
+    const QJsonObject fmu_res = call_mcp_tool(
+        18, "export_fmu_hsrc_package",
+        QJsonObject{{"case_name", "sinomach_rig"}, {"output_dir", fmu_dir}}, &err);
+    check(!err && fmu_res.value("ok").toBool() &&
+              QFileInfo::exists(fmu_res.value("fmu_script_path").toString()) &&
+              QFileInfo::exists(fmu_res.value("hsrc_driver_path").toString()),
+          "FMI 2.0 (Moose2FMU) + HSRC hybrid driver package exported");
+
+    // 6G. 中机试验客户级 HTML/SVG 交互式报告生成（自动聚合会话内全部结果 + 嵌入 3D 视口图）
+    const QString report_html = temp_root.filePath("sinomach_demo_report.html");
+    const QJsonObject rep_res = call_mcp_tool(
+        19, "generate_test_report",
+        QJsonObject{
+            {"title", "中机试验 45# 钢与 TC4 虚拟试样仿真演示报告"},
+            {"customer_name", "中机试验装备股份有限公司"},
+            {"output_html_path", report_html},
+            {"include_live_viewport", true},
+        },
+        &err);
+    check(!err && rep_res.value("ok").toBool() && QFileInfo::exists(report_html),
+          "Customer HTML/SVG report generated");
+    QFile rf(report_html);
+    check(rf.open(QIODevice::ReadOnly | QIODevice::Text), "Open HTML report");
+    const QString html_content = QString::fromUtf8(rf.readAll());
+    check(html_content.contains("<svg") &&
+              html_content.contains("data:image/png;base64,") &&
+              html_content.contains("B-basis"),
+          "HTML report embeds inline SVG charts, B-basis histogram, and 3D viewport PNG");
   }
 
   if (g_failures > 0) {

@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QUuid>
 
+#include "gmp/AdvancedSpecimenEngines.h"
 #include "gmp/ApplicationProfile.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/ProjectStore.h"
@@ -454,6 +455,98 @@ QJsonObject McpServer::handle_tools_list() {
       "capture_viewport_snapshot",
       "（Live GUI 模式）实时抓取运行中 gmp_ise 主窗口或 3D 视口截图并返回 PNG 图像，供演示与 AI 视觉诊断。",
       {{"target", prop_str("抓图范围：viewport 或 window", {"viewport", "window"})}}));
+  tools.append(make_tool_def(
+      "analyze_specimen_identifiability",
+      "MT2.0 试验前参数可辨识度灵敏度诊断：基于 DIC 与载荷传感器噪声构造 Fisher 信息矩阵，计算特征值、条件数与 Cramér-Rao 不确定度下界，指导最优异形试样选型。",
+      {
+          {"template_id", prop_str("待评估试样模板 ID", template_ids)},
+          {"material_id", prop_str("材料预设 ID", material_ids)},
+          {"geometry", prop_obj("可选几何参数覆写 (m)")},
+          {"max_strain", prop_num("最大目标名义应变，默认 0.08")},
+          {"dic_strain_noise", prop_num("DIC 应变噪声标准差，默认 1.5e-4")},
+          {"load_cell_noise_kn", prop_num("载荷传感器噪声 (kN)，默认 0.05")},
+      },
+      {"template_id"}));
+  tools.append(make_tool_def(
+      "calibrate_material_from_csv",
+      "MT2.0 本构参数反演标定：基于 Levenberg-Marquardt 非线性最小二乘从试验机实测 CSV 秒级辨识双线性/Voce 弹塑性参数（E, σy, H / Q, b），并可同步导出 MOOSE Optimization 伴随法 DIC-FEMU 远端反演作业包。",
+      {
+          {"experiment_csv_path", prop_str("物理试验机实测 CSV 路径")},
+          {"initial_material_id", prop_str("初始猜测材料预设 ID", material_ids)},
+          {"hardening_model", prop_str("硬化本构模型：voce 或 bilinear", {"voce", "bilinear"})},
+          {"cross_section_area_mm2", prop_num("可选试样截面积 (mm^2)")},
+          {"gauge_length_mm", prop_num("可选标距长度 (mm)")},
+          {"max_iterations", prop_int("最大 LM 迭代次数，默认 60")},
+          {"export_moose_femu_dir", prop_str("可选：导出 MOOSE 伴随法 DIC-FEMU 多应用作业目录")},
+          {"mesh_path", prop_str("可选：伴随反演关联网格路径")},
+      },
+      {"experiment_csv_path"}));
+  tools.append(make_tool_def(
+      "create_fracture_propagation_simulation",
+      "建立高级三维/二维裂纹扩展虚拟试验：支持相场断裂（Phase-Field + VariableOldValueBounds + PETSc vinewtonrsls 不可逆求解）与内聚力界面脱粘（CohesiveZone + BreakMeshByBlockGenerator），自动换算 Griffith 临界断裂能 G_c 与特征长度 l_0。",
+      {
+          {"case_name", prop_str("算例名称")},
+          {"template_id", prop_str("试样模板 ID", {"ct_fracture", "mt20_notched_plate", "tensile_dogbone"})},
+          {"fracture_model", prop_str("断裂算法", {"phase_field", "cohesive_zone"})},
+          {"dim", prop_int("维度：2 或 3")},
+          {"geometry", prop_obj("可选几何参数 (m)")},
+          {"material_id", prop_str("材料预设 ID", material_ids)},
+          {"target_displacement_mm", prop_num("目标张开/拉伸位移 (mm)")},
+          {"fracture_energy_gc", prop_num("可选显式临界断裂能 G_c (J/m^2)，不填由 K_IC 自动换算")},
+          {"length_scale_l0", prop_num("可选相场特征长度 l_0 (m)")},
+          {"interface_strength_mpa", prop_num("可选内聚力界面强度 (MPa)")},
+          {"workspace_dir", prop_str("输出目录")},
+      },
+      {"fracture_model"}));
+  tools.append(make_tool_def(
+      "compute_virtual_allowables",
+      "面向航空/复材大客户的虚拟许用值（Virtual Allowables）统计分析：基于蒙特卡洛抽样与 CMH-17/MMPDS 单侧容限因子计算 A-basis (99%/95%) 与 B-basis (90%/95%) 许用值、服役载荷可靠度，并可导出 MOOSE stochastic_tools（AffineInvariantDES MCMC）远端作业包。",
+      {
+          {"template_id", prop_str("试样模板 ID", template_ids)},
+          {"material_id", prop_str("材料预设 ID", material_ids)},
+          {"geometry", prop_obj("可选几何参数 (m)")},
+          {"yield_cv", prop_num("屈服强度变异系数 CV，默认 0.045")},
+          {"ultimate_cv", prop_num("抗拉强度变异系数 CV，默认 0.035")},
+          {"geometry_cv", prop_num("加工尺寸公差变异系数 CV，默认 0.010")},
+          {"design_service_load_kn", prop_num("可选设计服役载荷 (kN)，用于评估失效概率与可靠度")},
+          {"monte_carlo_samples", prop_int("蒙特卡洛样本数，默认 2000")},
+          {"equivalent_batch_size", prop_int("等效试验批次样本量，默认 30")},
+          {"export_moose_uq_dir", prop_str("可选：导出 MOOSE AffineInvariantDES MCMC 作业目录")},
+      },
+      {"template_id"}));
+  tools.append(make_tool_def(
+      "interact_live_moose_control",
+      "活着的虚拟试验机在线闭环控制：对接运行中的 MOOSE WebServerControl REST 接口，实时查询等待态、读取虚拟载荷/引伸计后处理器、在线修改加载速率/保载指令并步进或终止。",
+      {
+          {"base_url", prop_str("MOOSE WebServerControl 地址（如 http://127.0.0.1:19000）")},
+          {"port_file", prop_str("可选 web_server_port.txt 路径（自动解析本机端口）")},
+          {"action", prop_str("控制动作", {"status", "get_postprocessors", "set_and_continue", "continue", "terminate"})},
+          {"postprocessor_names", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", "要读取的后处理器名称列表"}}},
+          {"controllable_updates", prop_obj("要在线修改的 MOOSE 可控参数键值对")},
+      },
+      {"action"}));
+  tools.append(make_tool_def(
+      "export_fmu_hsrc_package",
+      "导出 Track 2 虚拟台架联仿包：生成标准 FMI 2.0 Co-Simulation（Moose2FMU）封装与对标 MTS HSRC 的非实时离线迭代混合试验调度脚本，可直接对接 Simulink/Amesim/ADAMS 及中机试验电液伺服控制器。",
+      {
+          {"case_name", prop_str("联仿包名称")},
+          {"moose_input_path", prop_str("关联的 MOOSE .i 文件路径，默认当前会话最新算例")},
+          {"mesh_path", prop_str("关联的 .msh 网格路径，默认当前会话最新网格")},
+          {"output_dir", prop_str("联仿包导出目录")},
+          {"moose_executable", prop_str("求解器可执行名，默认 hc_moose-opt")},
+          {"communication_step_s", prop_num("FMU 通信步长 (s)，默认 0.05")},
+          {"hsrc_max_iterations", prop_int("HSRC 最大离线迭代次数，默认 8")},
+          {"hsrc_rms_tolerance", prop_num("HSRC 收敛残差容差，默认 0.02")},
+      }));
+  tools.append(make_tool_def(
+      "generate_test_report",
+      "一键生成面向中机试验客户的交互式 HTML/SVG 仿真与实测对标报告（零外部依赖、支持打印 PDF）：自动汇总当前会话的试样建模、量程预检、虚拟传感器/实测叠图 SVG、MT2.0 标定表、虚拟许用值分布与 Contract v2 SHA-256 溯源。",
+      {
+          {"title", prop_str("报告标题")},
+          {"customer_name", prop_str("客户单位名称，默认 中机试验装备股份有限公司")},
+          {"output_html_path", prop_str("输出 HTML 文件路径")},
+          {"include_live_viewport", prop_bool("若 Live GUI 在线，是否自动抓图嵌入报告，默认 true")},
+      }));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -669,6 +762,27 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
   if (name == QLatin1String("capture_viewport_snapshot")) {
     return tool_capture_viewport_snapshot(args, is_error);
   }
+  if (name == QLatin1String("analyze_specimen_identifiability")) {
+    return tool_analyze_specimen_identifiability(args, is_error);
+  }
+  if (name == QLatin1String("calibrate_material_from_csv")) {
+    return tool_calibrate_material_from_csv(args, is_error);
+  }
+  if (name == QLatin1String("create_fracture_propagation_simulation")) {
+    return tool_create_fracture_propagation_simulation(args, is_error);
+  }
+  if (name == QLatin1String("compute_virtual_allowables")) {
+    return tool_compute_virtual_allowables(args, is_error);
+  }
+  if (name == QLatin1String("interact_live_moose_control")) {
+    return tool_interact_live_moose_control(args, is_error);
+  }
+  if (name == QLatin1String("export_fmu_hsrc_package")) {
+    return tool_export_fmu_hsrc_package(args, is_error);
+  }
+  if (name == QLatin1String("generate_test_report")) {
+    return tool_generate_test_report(args, is_error);
+  }
   if (is_error) *is_error = true;
   return QJsonObject{{"ok", false},
                      {"error", QStringLiteral("Unknown tool: %1").arg(name)}};
@@ -749,7 +863,9 @@ QJsonObject McpServer::tool_check_simulation_backend(const QJsonObject& args) {
 QJsonObject McpServer::tool_estimate_virtual_specimen(const QJsonObject& args) {
   const VirtualTestConfig cfg =
       parse_test_config(args, config_.default_workspace);
-  return VirtualSpecimenService::estimate(cfg).to_json();
+  const QJsonObject json = VirtualSpecimenService::estimate(cfg).to_json();
+  if (json.value("ok").toBool()) latest_estimate_json_ = json;
+  return json;
 }
 
 QJsonObject McpServer::tool_create_specimen_simulation(const QJsonObject& args,
@@ -800,6 +916,8 @@ QJsonObject McpServer::tool_create_specimen_simulation(const QJsonObject& args,
   }
   json.insert("gui_synced", gui_synced);
   json.insert("gui_sync_note", gui_note);
+  latest_build_json_ = json;
+  latest_estimate_json_ = outcome.estimate.to_json();
   return json;
 }
 
@@ -1275,7 +1393,9 @@ QJsonObject McpServer::tool_extract_test_metrics(const QJsonObject& args,
   const MechanicalMetricsResult res =
       VirtualSpecimenService::extract_metrics_from_csv(csv_path, area_m2, gauge_m);
   if (!res.ok && is_error) *is_error = true;
-  return res.to_json();
+  const QJsonObject json = res.to_json();
+  if (res.ok) latest_metrics_json_ = json;
+  return json;
 }
 
 QJsonObject McpServer::tool_compare_with_experiment_csv(const QJsonObject& args,
@@ -1288,7 +1408,9 @@ QJsonObject McpServer::tool_compare_with_experiment_csv(const QJsonObject& args,
       VirtualSpecimenService::compare_with_experiment_csv(sim_csv, exp_csv,
                                                           area_m2, gauge_m);
   if (!cmp.ok && is_error) *is_error = true;
-  return cmp.to_json();
+  const QJsonObject json = cmp.to_json();
+  if (cmp.ok) latest_comparison_json_ = json;
+  return json;
 }
 
 QJsonObject McpServer::tool_capture_viewport_snapshot(const QJsonObject& args,
@@ -1312,6 +1434,197 @@ QJsonObject McpServer::tool_capture_viewport_snapshot(const QJsonObject& args,
   }
   if (!res.value("ok").toBool(false) && is_error) *is_error = true;
   return res;
+}
+
+QJsonObject McpServer::tool_analyze_specimen_identifiability(
+    const QJsonObject& args, bool* is_error) {
+  IdentifiabilityRequest req;
+  req.template_id = args.value("template_id").toString(req.template_id);
+  req.material_id = args.value("material_id").toString(req.material_id);
+  if (args.value("geometry").isObject()) {
+    req.geometry = args.value("geometry").toObject().toVariantMap();
+  }
+  if (args.contains("max_strain")) req.max_strain = args.value("max_strain").toDouble(req.max_strain);
+  if (args.contains("dic_strain_noise")) {
+    req.dic_strain_noise = args.value("dic_strain_noise").toDouble(req.dic_strain_noise);
+  }
+  if (args.contains("load_cell_noise_kn")) {
+    req.load_cell_noise_kn = args.value("load_cell_noise_kn").toDouble(req.load_cell_noise_kn);
+  }
+  const auto res = AdvancedSpecimenEngines::analyze_identifiability(req);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_calibrate_material_from_csv(const QJsonObject& args,
+                                                        bool* is_error) {
+  CalibrationRequest req;
+  req.experiment_csv_path = args.value("experiment_csv_path").toString().trimmed();
+  req.initial_material_id = args.value("initial_material_id").toString(req.initial_material_id);
+  req.hardening_model = args.value("hardening_model").toString(req.hardening_model);
+  req.cross_section_area_mm2 = args.value("cross_section_area_mm2").toDouble(0.0);
+  req.gauge_length_mm = args.value("gauge_length_mm").toDouble(0.0);
+  req.max_iterations = args.value("max_iterations").toInt(req.max_iterations);
+  req.export_moose_femu_dir = args.value("export_moose_femu_dir").toString().trimmed();
+  req.mesh_path = args.value("mesh_path").toString(latest_mesh_path_);
+  const auto res = AdvancedSpecimenEngines::calibrate_material_from_csv(req);
+  if (!res.ok && is_error) *is_error = true;
+  const QJsonObject json = res.to_json();
+  if (res.ok) latest_calibration_json_ = json;
+  return json;
+}
+
+QJsonObject McpServer::tool_create_fracture_propagation_simulation(
+    const QJsonObject& args, bool* is_error) {
+  FracturePropagationConfig cfg;
+  cfg.case_name = args.value("case_name").toString(cfg.case_name);
+  cfg.template_id = args.value("template_id").toString(cfg.template_id);
+  cfg.fracture_model = args.value("fracture_model").toString(cfg.fracture_model);
+  cfg.dim = args.value("dim").toInt(cfg.dim);
+  if (args.value("geometry").isObject()) {
+    cfg.geometry = args.value("geometry").toObject().toVariantMap();
+  }
+  cfg.material_id = args.value("material_id").toString(cfg.material_id);
+  if (args.contains("target_displacement_mm")) {
+    cfg.target_displacement = args.value("target_displacement_mm").toDouble() * 1e-3;
+  }
+  if (args.contains("fracture_energy_gc")) {
+    cfg.fracture_energy_gc = args.value("fracture_energy_gc").toDouble(0.0);
+  }
+  if (args.contains("length_scale_l0")) {
+    cfg.length_scale_l0 = args.value("length_scale_l0").toDouble(0.0);
+  }
+  if (args.contains("interface_strength_mpa")) {
+    cfg.interface_strength_mpa = args.value("interface_strength_mpa").toDouble(0.0);
+  }
+  cfg.workspace_dir = args.value("workspace_dir").toString().trimmed();
+  if (cfg.workspace_dir.isEmpty()) {
+    cfg.workspace_dir = QDir(config_.default_workspace).filePath(cfg.case_name);
+  }
+  const auto out =
+      AdvancedSpecimenEngines::create_fracture_propagation_simulation(cfg);
+  if (!out.ok) {
+    if (is_error) *is_error = true;
+    return out.to_json();
+  }
+  latest_mesh_path_ = out.mesh_path;
+  latest_input_path_ = out.input_path;
+  latest_input_text_ = out.input_text;
+  QJsonObject json = out.to_json();
+  if (!config_.gui_bridge_url.isEmpty()) {
+    QJsonObject br;
+    const bool synced = call_gui_bridge(
+        QStringLiteral("load_mesh"),
+        QJsonObject{{"mesh_path", out.mesh_path},
+                    {"banner", QString::fromUtf8("MCP 断裂扩展模型已建立（%1）").arg(out.fracture_model)}},
+        &br);
+    json.insert("gui_synced", synced);
+  }
+  return json;
+}
+
+QJsonObject McpServer::tool_compute_virtual_allowables(const QJsonObject& args,
+                                                       bool* is_error) {
+  VirtualAllowablesRequest req;
+  req.template_id = args.value("template_id").toString(req.template_id);
+  req.material_id = args.value("material_id").toString(req.material_id);
+  if (args.value("geometry").isObject()) {
+    req.geometry = args.value("geometry").toObject().toVariantMap();
+  }
+  if (args.contains("yield_cv")) req.yield_cv = args.value("yield_cv").toDouble(req.yield_cv);
+  if (args.contains("ultimate_cv")) req.ultimate_cv = args.value("ultimate_cv").toDouble(req.ultimate_cv);
+  if (args.contains("geometry_cv")) req.geometry_cv = args.value("geometry_cv").toDouble(req.geometry_cv);
+  if (args.contains("design_service_load_kn")) {
+    req.design_service_load_kn = args.value("design_service_load_kn").toDouble(0.0);
+  }
+  if (args.contains("monte_carlo_samples")) {
+    req.monte_carlo_samples = args.value("monte_carlo_samples").toInt(req.monte_carlo_samples);
+  }
+  if (args.contains("equivalent_batch_size")) {
+    req.equivalent_batch_size = args.value("equivalent_batch_size").toInt(req.equivalent_batch_size);
+  }
+  req.export_moose_uq_dir = args.value("export_moose_uq_dir").toString().trimmed();
+  const auto res = AdvancedSpecimenEngines::compute_virtual_allowables(req);
+  if (!res.ok && is_error) *is_error = true;
+  const QJsonObject json = res.to_json();
+  if (res.ok) latest_allowables_json_ = json;
+  return json;
+}
+
+QJsonObject McpServer::tool_interact_live_moose_control(const QJsonObject& args,
+                                                        bool* is_error) {
+  LiveControlStepRequest req;
+  req.base_url = args.value("base_url").toString().trimmed();
+  req.port_file = args.value("port_file").toString().trimmed();
+  req.action = args.value("action").toString("status");
+  for (const auto& v : args.value("postprocessor_names").toArray()) {
+    req.postprocessor_names << v.toString();
+  }
+  if (args.value("controllable_updates").isObject()) {
+    req.controllable_updates =
+        args.value("controllable_updates").toObject().toVariantMap();
+  }
+  const auto res = AdvancedSpecimenEngines::interact_live_moose_control(req);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_export_fmu_hsrc_package(const QJsonObject& args,
+                                                    bool* is_error) {
+  FmuHsrcExportRequest req;
+  req.case_name = args.value("case_name").toString(req.case_name);
+  req.moose_input_path = args.value("moose_input_path").toString(latest_input_path_);
+  req.mesh_path = args.value("mesh_path").toString(latest_mesh_path_);
+  req.output_dir = args.value("output_dir").toString().trimmed();
+  if (req.output_dir.isEmpty()) {
+    req.output_dir = QDir(config_.default_workspace).filePath(req.case_name + "_fmu_hsrc");
+  }
+  req.moose_executable = args.value("moose_executable").toString(req.moose_executable);
+  if (args.contains("communication_step_s")) {
+    req.communication_step_s = args.value("communication_step_s").toDouble(req.communication_step_s);
+  }
+  if (args.contains("hsrc_max_iterations")) {
+    req.hsrc_max_iterations = args.value("hsrc_max_iterations").toInt(req.hsrc_max_iterations);
+  }
+  if (args.contains("hsrc_rms_tolerance")) {
+    req.hsrc_rms_tolerance = args.value("hsrc_rms_tolerance").toDouble(req.hsrc_rms_tolerance);
+  }
+  const auto res = AdvancedSpecimenEngines::export_fmu_hsrc_package(req);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
+}
+
+QJsonObject McpServer::tool_generate_test_report(const QJsonObject& args,
+                                                 bool* is_error) {
+  TestReportRequest req;
+  req.title = args.value("title").toString(req.title);
+  req.customer_name = args.value("customer_name").toString(req.customer_name);
+  req.output_html_path = args.value("output_html_path").toString().trimmed();
+  if (req.output_html_path.isEmpty()) {
+    req.output_html_path =
+        QDir(config_.default_workspace).filePath(QStringLiteral("virtual_test_report.html"));
+  }
+  req.build_summary = latest_build_json_;
+  req.estimate_summary = latest_estimate_json_;
+  req.metrics_summary = latest_metrics_json_;
+  req.comparison_summary = latest_comparison_json_;
+  req.calibration_summary = latest_calibration_json_;
+  req.allowables_summary = latest_allowables_json_;
+
+  if (args.value("include_live_viewport").toBool(true) &&
+      !config_.gui_bridge_url.isEmpty()) {
+    QJsonObject cap;
+    if (call_gui_bridge(QStringLiteral("capture_viewport"),
+                        QJsonObject{{"target", "viewport"}}, &cap, nullptr,
+                        4000) &&
+        cap.value("ok").toBool()) {
+      req.viewport_image_base64 = cap.value("image_base64").toString();
+    }
+  }
+
+  const auto res = AdvancedSpecimenEngines::generate_html_test_report(req);
+  if (!res.ok && is_error) *is_error = true;
+  return res.to_json();
 }
 
 bool McpServer::probe_gui_bridge(QJsonObject* health) {

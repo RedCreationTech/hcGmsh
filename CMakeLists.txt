@@ -135,6 +135,8 @@ add_library(hc_simulation STATIC
   src/ResultData.cpp include/gmp/ResultData.h
   src/SpecimenMeshBuilder.cpp include/gmp/SpecimenMeshBuilder.h
   src/VirtualSpecimenService.cpp include/gmp/VirtualSpecimenService.h
+  src/AdvancedSpecimenEngines.cpp include/gmp/AdvancedSpecimenEngines.h
+  src/LiveControlAndReport.cpp
   src/McpServer.cpp include/gmp/McpServer.h
   src/McpBridgeServer.cpp include/gmp/McpBridgeServer.h
 )

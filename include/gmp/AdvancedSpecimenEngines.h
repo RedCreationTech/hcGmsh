@@ -1,0 +1,249 @@
+#pragma once
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <QVariantMap>
+
+#include "gmp/SpecimenMeshBuilder.h"
+#include "gmp/VirtualSpecimenService.h"
+
+namespace gmp {
+
+// =============================================================================
+// 1. MT2.0 试验前参数可辨识度灵敏度诊断（Fisher Information / CRLB）
+// =============================================================================
+struct IdentifiabilityRequest {
+  QString template_id = QStringLiteral("mt20_notched_plate");
+  QString material_id = QStringLiteral("ss304");
+  QVariantMap geometry;
+  QVariantMap material_overrides;
+  double max_strain = 0.08;
+  double dic_strain_noise = 1.5e-4;    // 典型 DIC 应变测量噪声 (~150 microstrain)
+  double load_cell_noise_kn = 0.05;    // 载荷传感器噪声 (kN)
+};
+
+struct IdentifiabilityResult {
+  bool ok = false;
+  QString error;
+  QString template_id;
+  QString material_id;
+  double condition_number = 0.0;
+  double d_optimality_score = 0.0;  // log10(det(FIM)) 综合信息量评分
+  QJsonArray parameter_diagnostics; // [{name, nominal, rel_uncertainty_pct, rating}]
+  QJsonArray eigenvalues;
+  QStringList recommendations;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 2. MT2.0 本构参数反演（本地快速 LM 标定 + MOOSE Optimization 伴随法作业包）
+// =============================================================================
+struct CalibrationRequest {
+  QString experiment_csv_path;
+  QString initial_material_id = QStringLiteral("steel_45");
+  double cross_section_area_mm2 = 0.0;  // 可选：CSV 不含应力列时使用
+  double gauge_length_mm = 0.0;         // 可选：CSV 不含应变列时使用
+  QString hardening_model = QStringLiteral("voce");  // bilinear | voce
+  int max_iterations = 60;
+  // 可选：同步生成 MOOSE optimization 伴随法 DIC-FEMU 远端作业目录
+  QString export_moose_femu_dir;
+  QString mesh_path;
+};
+
+struct CalibrationResult {
+  bool ok = false;
+  QString error;
+  QString hardening_model;
+  int iterations = 0;
+  int sample_count = 0;
+  double youngs_modulus_gpa = 0.0;
+  double yield_strength_mpa = 0.0;
+  double hardening_modulus_gpa = 0.0;  // bilinear H 或等效初始硬化斜率
+  double voce_saturation_q_mpa = 0.0;  // Voce Q
+  double voce_rate_b = 0.0;            // Voce b
+  double stress_rmse_mpa = 0.0;
+  double r_squared = 0.0;
+  QJsonObject material_overrides;      // 可直接回传给 create_specimen_simulation
+  QJsonArray fitted_curve;             // [{strain_pct, exp_stress_mpa, fit_stress_mpa}]
+  QString moose_femu_dir;              // 若请求导出，返回 MOOSE 伴随反演作业目录
+  QString moose_main_input;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 3. 高级断裂扩展仿真（相场断裂 vinewtonrsls / 内聚力 CohesiveZone）
+// =============================================================================
+struct FracturePropagationConfig {
+  QString case_name = QStringLiteral("fracture_propagation_demo");
+  QString template_id = QStringLiteral("ct_fracture");  // ct_fracture | mt20_notched_plate | tensile_dogbone
+  QString fracture_model = QStringLiteral("phase_field");  // phase_field | cohesive_zone
+  int dim = 2;
+  QVariantMap geometry;
+  QString material_id = QStringLiteral("al_6061_t6");
+  QVariantMap material_overrides;
+  double target_displacement = 0.0025;  // m
+  double end_time = 10.0;
+  int num_steps = 40;
+  double length_scale_l0 = 0.0;         // <= 0 时自动按 2.5 * h_tip 计算
+  double fracture_energy_gc = 0.0;      // <= 0 时按 K_IC^2*(1-nu^2)/E 自动推算
+  double interface_strength_mpa = 0.0;  // cohesive_zone 界面起裂强度，<=0 自动按 0.8*Rm
+  QString workspace_dir;
+};
+
+struct FracturePropagationOutcome {
+  bool ok = false;
+  QString error;
+  QString fracture_model;
+  QString project_dir;
+  QString mesh_path;
+  QString input_path;
+  QString input_text;
+  double computed_gc_j_m2 = 0.0;
+  double computed_l0_mm = 0.0;
+  int node_count = 0;
+  int element_count = 0;
+  QStringList required_moose_modules;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 4. 贝叶斯虚拟许用值（Virtual Allowables: A-basis / B-basis + MOOSE UQ 包）
+// =============================================================================
+struct VirtualAllowablesRequest {
+  QString template_id = QStringLiteral("tensile_dogbone");
+  QString material_id = QStringLiteral("ti6al4v");
+  QVariantMap geometry;
+  QVariantMap material_overrides;
+  // 离散度系数（CV，例如 0.04 = 4%）
+  double yield_cv = 0.045;
+  double ultimate_cv = 0.035;
+  double modulus_cv = 0.025;
+  double geometry_cv = 0.010;
+  double design_service_load_kn = 0.0;  // 若 > 0，计算服役载荷下的可靠度与失效概率
+  int monte_carlo_samples = 2000;
+  int equivalent_batch_size = 30;       // 用于 CMH-17 / MMPDS 容限因子 k_A / k_B
+  int random_seed = 20261215;
+  QString export_moose_uq_dir;          // 可选：导出 MOOSE stochastic_tools (AffineInvariantDES) 作业包
+};
+
+struct VirtualAllowablesResult {
+  bool ok = false;
+  QString error;
+  int sample_count = 0;
+  double yield_mean_mpa = 0.0;
+  double yield_std_mpa = 0.0;
+  double yield_b_basis_mpa = 0.0;       // 90% 可靠度 / 95% 置信度
+  double yield_a_basis_mpa = 0.0;       // 99% 可靠度 / 95% 置信度
+  double peak_force_mean_kn = 0.0;
+  double peak_force_std_kn = 0.0;
+  double peak_force_b_basis_kn = 0.0;
+  double peak_force_a_basis_kn = 0.0;
+  double failure_probability_pct = 0.0;
+  double reliability_pct = 100.0;
+  QJsonArray force_histogram;           // [{bin_low_kn, bin_high_kn, count}]
+  QString moose_uq_dir;
+  QString moose_uq_input;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 5. 活着的虚拟试验机（WebServerControl 在线交互）+ FMI 2.0 / HSRC 联仿包
+// =============================================================================
+struct LiveControlStepRequest {
+  QString base_url;          // 例如 http://127.0.0.1:19000（或传 port_file 自动读取）
+  QString port_file;
+  QString action = QStringLiteral("status");  // status | get_postprocessors | set_and_continue | continue | terminate
+  QStringList postprocessor_names;
+  QVariantMap controllable_updates;  // {path: value}，如 {"Functions/load_waveform/scale_factor": 0.5}
+  int timeout_ms = 5000;
+};
+
+struct LiveControlStepResult {
+  bool ok = false;
+  QString error;
+  QString base_url;
+  QString action;
+  bool waiting = false;
+  QString current_flag;
+  QJsonObject postprocessors;
+  QJsonObject raw_response;
+  QJsonObject to_json() const;
+};
+
+struct FmuHsrcExportRequest {
+  QString case_name = QStringLiteral("moose_virtual_rig");
+  QString moose_input_path;
+  QString mesh_path;
+  QString output_dir;
+  QString moose_executable = QStringLiteral("hc_moose-opt");
+  double communication_step_s = 0.05;
+  int hsrc_max_iterations = 8;
+  double hsrc_rms_tolerance = 0.02;
+};
+
+struct FmuHsrcExportResult {
+  bool ok = false;
+  QString error;
+  QString output_dir;
+  QString fmu_script_path;
+  QString hsrc_driver_path;
+  QString build_script_path;
+  QString readme_path;
+  QStringList generated_files;
+  QJsonObject to_json() const;
+};
+
+// =============================================================================
+// 6. 中机试验客户级交互式 HTML/SVG 试验仿真报告
+// =============================================================================
+struct TestReportRequest {
+  QString title = QString::fromUtf8("虚拟试样仿真与对标分析报告");
+  QString customer_name = QString::fromUtf8("中机试验装备股份有限公司");
+  QString template_id;
+  QString material_id;
+  QString output_html_path;
+  QJsonObject build_summary;          // create_specimen_simulation 输出（可选）
+  QJsonObject estimate_summary;       // estimate_virtual_specimen 输出（可选）
+  QJsonObject metrics_summary;        // extract_test_metrics 输出（可选）
+  QJsonObject comparison_summary;     // compare_with_experiment_csv 输出（可选）
+  QJsonObject calibration_summary;    // calibrate_material_from_csv 输出（可选）
+  QJsonObject allowables_summary;     // compute_virtual_allowables 输出（可选）
+  QString viewport_image_base64;      // 可选：Live GUI 3D 视口截图（直接内嵌报告）
+};
+
+struct TestReportResult {
+  bool ok = false;
+  QString error;
+  QString html_path;
+  qint64 file_size_bytes = 0;
+  QJsonObject to_json() const;
+};
+
+class AdvancedSpecimenEngines {
+ public:
+  static IdentifiabilityResult analyze_identifiability(
+      const IdentifiabilityRequest& req);
+
+  static CalibrationResult calibrate_material_from_csv(
+      const CalibrationRequest& req);
+
+  static FracturePropagationOutcome create_fracture_propagation_simulation(
+      const FracturePropagationConfig& cfg);
+
+  static VirtualAllowablesResult compute_virtual_allowables(
+      const VirtualAllowablesRequest& req);
+
+  static LiveControlStepResult interact_live_moose_control(
+      const LiveControlStepRequest& req);
+
+  static FmuHsrcExportResult export_fmu_hsrc_package(
+      const FmuHsrcExportRequest& req);
+
+  static TestReportResult generate_html_test_report(
+      const TestReportRequest& req);
+};
+
+}  // namespace gmp

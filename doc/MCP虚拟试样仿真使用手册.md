@@ -77,7 +77,7 @@ GMP_LIMS_BASE_URL="http://127.0.0.1:8200" \
 
 ---
 
-## 4. 15 个 MCP 工具速查
+## 4. 22 个 MCP 工具速查
 
 - **发现与检查**：`list_specimen_templates`、`list_material_presets`、`check_simulation_backend`
 - **秒级预检（防过载/防撞机）**：`estimate_virtual_specimen`
@@ -85,6 +85,18 @@ GMP_LIMS_BASE_URL="http://127.0.0.1:8200" \
 - **输入与合同校核**：`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot`
 - **远程求解闭环（经 LIMS Facade）**：`submit_remote_job`（需 `confirm_submit=true` 安全闸门）、`get_job_status`、`fetch_job_results`
 - **试验室指标与实测对标**：`extract_test_metrics`（自动提取 $E$、$R_{p0.2}$、$R_m$、$F_{\max}$、$J$/$K_I$）、`compare_with_experiment_csv`（仿真 vs 物理试验机 CSV 误差与 RMSE）、`capture_viewport_snapshot`（实时 3D 截图）
+- **MT2.0 智能反演与试验设计**：
+  - `analyze_specimen_identifiability`（Fisher 信息矩阵 + CRLB 试验前参数可辨识度诊断）
+  - `calibrate_material_from_csv`（Levenberg–Marquardt 秒级 Voce/双线性标定 + MOOSE Optimization 伴随法 DIC-FEMU 作业包导出）
+- **高级断裂扩展**：
+  - `create_fracture_propagation_simulation`（相场断裂 `vinewtonrsls` 不可逆求解 / 内聚力 `CohesiveZone` + `BreakMeshByBlockGenerator`）
+- **统计虚拟许用值**：
+  - `compute_virtual_allowables`（蒙特卡洛 + CMH-17 A-basis / B-basis 虚拟许用值与可靠度 + MOOSE `AffineInvariantDES` MCMC 作业包导出）
+- **Track 2 活着的虚拟试验机与虚拟台架联仿**：
+  - `interact_live_moose_control`（对接运行中 MOOSE `WebServerControl` REST API，在线读写传感器与调控加载）
+  - `export_fmu_hsrc_package`（一键导出 FMI 2.0 `Moose2FMU` 封装与对标 MTS HSRC 的离线迭代混合试验调度器）
+- **客户演示报告交付**：
+  - `generate_test_report`（零依赖交互式 HTML/SVG 报告，内嵌载荷-位移/应力-应变实测叠图、A/B-basis 分布直方图、Live 3D 视口截图与 Contract v2 SHA-256 溯源）
 
 ---
 

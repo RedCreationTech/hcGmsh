@@ -71,6 +71,21 @@ class McpServer : public QObject {
                                                bool* is_error);
   QJsonObject tool_capture_viewport_snapshot(const QJsonObject& args,
                                              bool* is_error);
+  // Phase 2–4 高级工具（MT2.0 / 断裂扩展 / 虚拟许用值 / 在线控制 / FMI-HSRC / 客户报告）
+  QJsonObject tool_analyze_specimen_identifiability(const QJsonObject& args,
+                                                    bool* is_error);
+  QJsonObject tool_calibrate_material_from_csv(const QJsonObject& args,
+                                               bool* is_error);
+  QJsonObject tool_create_fracture_propagation_simulation(
+      const QJsonObject& args, bool* is_error);
+  QJsonObject tool_compute_virtual_allowables(const QJsonObject& args,
+                                              bool* is_error);
+  QJsonObject tool_interact_live_moose_control(const QJsonObject& args,
+                                               bool* is_error);
+  QJsonObject tool_export_fmu_hsrc_package(const QJsonObject& args,
+                                           bool* is_error);
+  QJsonObject tool_generate_test_report(const QJsonObject& args,
+                                        bool* is_error);
 
   // Live GUI Bridge HTTP 转发辅助（无 GUI 在线时静默回退无头）
   bool call_gui_bridge(const QString& method, const QJsonObject& params,
@@ -90,6 +105,12 @@ class McpServer : public QObject {
   QString latest_report_;
   QString latest_snapshot_dir_;
   QString latest_job_id_;
+  QJsonObject latest_build_json_;
+  QJsonObject latest_estimate_json_;
+  QJsonObject latest_metrics_json_;
+  QJsonObject latest_comparison_json_;
+  QJsonObject latest_calibration_json_;
+  QJsonObject latest_allowables_json_;
   QTcpServer* http_server_ = nullptr;
 };
 
