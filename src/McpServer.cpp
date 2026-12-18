@@ -2986,6 +2986,21 @@ void McpServer::process_http_socket(QTcpSocket* socket) {
     return;
   }
 
+  if (method == "GET" && (path == "/mcp" || path == "/")) {
+    // MCP Streamable HTTP 2025-03-26: return 405 when server-initiated SSE stream
+    // is not offered on GET /mcp (returning 404 triggers client session-lost reconnect loops).
+    write_http_response(socket, 405, "Method Not Allowed", "application/json",
+                        R"({"error":"GET SSE stream not supported; use POST /mcp."})",
+                        session_id_);
+    return;
+  }
+
+  if (method == "DELETE" && (path == "/mcp" || path == "/")) {
+    write_http_response(socket, 200, "OK", "application/json",
+                        R"({"ok":true})", session_id_);
+    return;
+  }
+
   if (method == "POST" && (path == "/mcp" || path == "/")) {
     QJsonParseError perr;
     const QJsonDocument doc = QJsonDocument::fromJson(body, &perr);
