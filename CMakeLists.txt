@@ -225,12 +225,16 @@ target_include_directories(gmp_ise PRIVATE include
 target_link_libraries(gmp_ise PRIVATE hc_simulation hc_mesh Qt6::Widgets Qt6::Network Qt6::Concurrent Qt6::Svg)
 
 # macOS：原生标题栏双击修复（NSWindow -zoom: swizzle，见
-# include/gmp/MacWindowZoomFix.h）。非 Apple 平台头文件提供空实现。
+# include/gmp/MacWindowZoomFix.h）与内置位图光标转 NSImage 崩溃修复
+#（+[NSImage imageFromQImage:] swizzle，见 include/gmp/MacCursorImageFix.h）。
+# 非 Apple 平台头文件提供空实现。
 if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 17)
   target_sources(gmp_ise PRIVATE src/MacWindowZoomFix.mm
-                                 include/gmp/MacWindowZoomFix.h)
+                                 include/gmp/MacWindowZoomFix.h
+                                 src/MacCursorImageFix.mm
+                                 include/gmp/MacCursorImageFix.h)
   target_link_libraries(gmp_ise PRIVATE "-framework AppKit")
 endif()
 

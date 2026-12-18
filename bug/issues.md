@@ -1,5 +1,34 @@
 # Bug / Issue 记录
 
+## 2026-12-18 — Qt 内置位图光标转 NSImage 时 colorspace 野指针崩溃（SIGSEGV）
+
+**状态**：已修复（src/MacCursorImageFix.mm，+[NSImage imageFromQImage:] swizzle）
+**环境**：macOS 26.7.3 / Qt 6.11.1 (Homebrew，brew 提示 6.12.1 可升级) / x86_64
+
+### 问题现象
+
+启动后鼠标划过主窗口工具栏即主线程崩溃（连续两次，崩溃报告 `gmp_ise-2026-12-18-1719*.ips`）：
+
+- `EXC_BAD_ACCESS (SIGSEGV)`，崩溃栈：
+  `QToolBar::event → QWidget::setCursor → QCocoaCursor::changeCursor/convertCursor/createCursorData → +[NSImage(QtExtras) imageFromQImage:] → QImage::toCGImage() → CGImageCreate → verify_image_parameters → valid_image_colorspace → CGColorSpaceGetType → objc_msgSend`（colorspace 对象已释放，野指针）。
+- 应用代码无任何自定义 QCursor（全为 Qt::SizeAllCursor 等内置 shape），崩溃完全发生在 Qt 内部路径。
+
+### 根因分析
+
+Qt 6.11.1 + macOS 26 下，部分内置 CursorShape 的位图合成走 `QImage::toCGImage()`，其 colorspace 对象在 `CGImageCreate` 校验段失效。独立复现程序对 21 种 shape 逐一 `setCursor` 验证：`Qt::WaitCursor(3)` 与 `Qt::SizeBDiagCursor(9)` 100% 崩溃，其余通过。触发路径不限于应用显式调用——工具栏把手悬停、QProgressDialog 等待光标、拖拽光标等任意 Qt 内部合成位图光标均可能命中，事件过滤无法穷举。
+
+### 修复
+
+在 Qt 唯一转换入口 `+[NSImage imageFromQImage:]`（libqcocoa 的 NSImage QTExtras 类别方法）做幂等 swizzle，替换为安全实现：RGBA8888 深拷贝 + 显式 sRGB `CGColorSpace` 构造 CGImage，绕开 `toCGImage`；方法缺失时告警跳过。挂接点 `gmp::install_mac_cursor_image_fix()`（main.cpp，紧随 zoom fix）。根治需等 Qt 修复后升级（brew 侧 6.12.1）。
+
+### 验证
+
+- 复现程序接入修复后原崩溃 shape（3/9）全部通过，替换实现返回非空 NSImage（32×32 测试图 TIFF 7462 字节）；
+- `cmake --build build -j8` 通过，gmp_ise 启动正常（日志 `[maccursor] ... swizzled`），无回归。
+- 该路径依赖真实 Cocoa 会话（离屏平台不转换光标），无法纳入 ctest，以复现程序为定向用例。
+
+---
+
 ## 2026-08-04 — ComboPopupFix 事件过滤器无限递归导致启动后段错误（SIGSEGV）
 
 **状态**：已修复（src/ComboPopupFix.cpp，方案 A+B）
