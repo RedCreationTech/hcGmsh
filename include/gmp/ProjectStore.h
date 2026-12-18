@@ -87,6 +87,11 @@ class ProjectStore {
   // 派生文本替换。返回迁移映射（source→target）。
   QList<QPair<QString, QString>> migrate_mesh_paths(const QString& project_path,
                                                     ProjectData* data) const;
+  // 保存/加载自带项目可便携化（2026-12-18）：save_file 把模型条目
+  // path/brep、mesh_snapshot、gmsh/moose 文件引用统一收编进项目工作目录
+  // 并以项目相对路径落盘（外部缺失文件保持原样）；load_file 把相对引用
+  // 按项目目录解析回绝对路径。运行时不出现相对路径，旧工程首次保存即
+  // 自动升级为可搬迁形态。
 };
 
 }  // namespace gmp

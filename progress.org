@@ -378,3 +378,11 @@
      - 忽略常见运行时产物：`out/` 与 `*.gmp.yaml`，避免临时项目文件污染版本控制。
      - 继续保留关键历史文件（源码/配置模板）供回溯，避免调试环境噪音。
    - 回归：`cmake --build build -j4`。
+
+** Progress Update (2026-12-18)
+   - 项目保存可便携化（跨机打开网格失效修复）：
+     - `ProjectStore::save_file` 落盘前统一收编：模型条目 path/brep（Mesh/Results/Input Cases/Parts 等）、mesh_snapshot、gmsh output_path、moose mesh_path/input_path/workdir 中指向项目目录外的已存在文件，复制进 `<项目>/.work/case/<项目名>/`（重名自动 _2 避让），全部文件引用以项目相对路径写入 YAML；input_text/structured_input/generation_report 内嵌绝对引用同步替换。
+     - `ProjectStore::load_file` 把相对引用按项目目录解析回绝对路径——运行时不变式"一律绝对路径"，旧工程首次保存自动升级为可搬迁形态；外部缺失文件保持原样（仍判失效）。
+     - 同日修订：同一外部文件被多引用（Mesh 条目/output_path/mesh_path）收编时按 大小+SHA-256 复用首个副本（不再产出 _2/_3 重复件）；viewer current_file 纳入相对化集合。
+     - 注意：老版本软件需同步此解析逻辑才能打开新版保存的项目。
+     - 新增巡览合同 `project_portable_relative_paths_contract`；回归通过：新合同、`project_save_as_mesh_migration_contract`、`project_reopen_group_contract`。

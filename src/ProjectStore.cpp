@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -164,6 +165,236 @@ QString unique_entry_name(QSet<QString>* used, const QString& preferred) {
       used->insert(candidate);
       return candidate;
     }
+  }
+}
+
+// ---- 项目可移植文件引用（2026-12-18）：保存时归置、加载时解析 ----
+// 不变式：运行时（树/面板/快照）一律绝对路径；.gmp.yaml 落盘一律项目
+// 相对路径（外部文件先复制进 <项目>/.work/case/<项目名>/）。项目目录可
+// 整体搬迁，加载端按项目目录把相对引用解析回绝对路径。
+// 注意：只处理已存在的文件——缺失的外部引用保持原样，仍由加载端判失效。
+
+bool path_under_dir(const QString& path, const QString& dir) {
+  const QString cpath = QDir::cleanPath(path);
+  const QString cdir = QDir::cleanPath(dir);
+  return cpath.startsWith(cdir + "/", Qt::CaseInsensitive);
+}
+
+// 同内容判定（大小 + SHA-256）：同一外部文件被多个引用（Mesh 条目/
+// gmsh output_path/moose mesh_path）各自收编时，后续引用应复用首个副本
+// 而不是再复制出 _2/_3。
+bool files_content_equal(const QString& lhs, const QString& rhs) {
+  QFile a(lhs);
+  QFile b(rhs);
+  if (!a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  if (a.size() != b.size()) {
+    return false;
+  }
+  QCryptographicHash ha(QCryptographicHash::Sha256);
+  QCryptographicHash hb(QCryptographicHash::Sha256);
+  while (!a.atEnd()) {
+    ha.addData(a.read(1 << 20));
+  }
+  while (!b.atEnd()) {
+    hb.addData(b.read(1 << 20));
+  }
+  return ha.result() == hb.result();
+}
+
+// 保存期归置：source（绝对或项目相对）归置到 project_path 目录内，返回
+// 应写入 YAML 的项目相对路径；无需归置（空/外部缺失/不可用）返回空串。
+QString collect_project_file(const QString& project_path,
+                             const QString& source,
+                             const QString& fallback_name) {
+  if (source.trimmed().isEmpty() || project_path.trimmed().isEmpty()) {
+    return {};
+  }
+  const QString project_dir = QFileInfo(project_path).absolutePath();
+  const QString abs_source =
+      QDir::cleanPath(QDir(project_dir).absoluteFilePath(source));
+  if (path_under_dir(abs_source, project_dir)) {
+    const QString rel = QDir(project_dir).relativeFilePath(abs_source);
+    return rel == source ? QString() : rel;
+  }
+  const QFileInfo source_info(abs_source);
+  if (!source_info.exists()) {
+    // 外部缺失文件保持原样（加载端判失效），与既有缺失语义一致。
+    return {};
+  }
+  const QString case_dir = project_case_work_dir(project_path);
+  if (case_dir.isEmpty() || !QDir().mkpath(case_dir)) {
+    gmp::log_operation("project",
+                       "portable collect failed to mkdir: " + case_dir);
+    return {};
+  }
+  QString base = source_info.fileName();
+  if (base.isEmpty()) {
+    base = fallback_name.trimmed().isEmpty() ? QStringLiteral("file")
+                                             : fallback_name;
+  }
+  QString target = QDir(case_dir).absoluteFilePath(base);
+  for (int suffix = 2; QFileInfo::exists(target); ++suffix) {
+    // 同名目标已是同一来源（同路径或同内容，即本次保存中已被更早的
+    // 引用收编）→ 直接复用，不再 uniquify/复制。
+    if (same_file_path(target, abs_source) ||
+        files_content_equal(target, abs_source)) {
+      break;
+    }
+    const QString dot = source_info.suffix().isEmpty()
+                            ? QString()
+                            : "." + source_info.suffix();
+    target = QDir(case_dir).absoluteFilePath(
+        QStringLiteral("%1_%2%3")
+            .arg(source_info.completeBaseName())
+            .arg(suffix)
+            .arg(dot));
+  }
+  if (!QFileInfo::exists(target)) {
+    if (!QFile::copy(abs_source, target)) {
+      gmp::log_operation("project",
+                         "portable collect failed to copy: " + abs_source);
+      return {};
+    }
+    gmp::log_operation(
+        "project", QStringLiteral("Project file collected into workspace: %1")
+                       .arg(target));
+  }
+  return QDir(project_dir).relativeFilePath(target);
+}
+
+// 加载期解析：项目相对路径 → 项目目录下的绝对路径；绝对路径/空原样。
+QString resolve_project_file(const QString& project_dir,
+                             const QString& stored) {
+  if (stored.trimmed().isEmpty() || QFileInfo(stored).isAbsolute()) {
+    return {};
+  }
+  return QDir::cleanPath(QDir(project_dir).absoluteFilePath(stored));
+}
+
+const QStringList kPortableFileKeys = {QStringLiteral("path"),
+                                       QStringLiteral("brep")};
+
+// 模型条目中带文件语义的 params 键（跨 kind 通用：Mesh/Results/Input
+// Cases 的 path、Parts 的 brep 等）。
+void relativize_project_references(const QString& project_path,
+                                   ProjectData* payload) {
+  if (!payload || project_path.trimmed().isEmpty()) {
+    return;
+  }
+  QList<QPair<QString, QString>> rewrites;  // (旧引用, 项目相对)
+  for (ProjectModelEntry& entry : payload->model_entries) {
+    for (const QString& key : kPortableFileKeys) {
+      const QString value = entry.params.value(key).toString();
+      if (value.trimmed().isEmpty()) {
+        continue;
+      }
+      const QString rel = collect_project_file(project_path, value, entry.name);
+      if (!rel.isEmpty() && rel != value) {
+        rewrites.append(qMakePair(value, rel));
+        entry.params.insert(key, rel);
+      }
+    }
+  }
+  auto rewrite_field = [&](QVariantMap* map, const QString& key,
+                           const QString& fallback) {
+    const QString value = map->value(key).toString();
+    if (value.trimmed().isEmpty()) {
+      return;
+    }
+    const QString rel = collect_project_file(project_path, value, fallback);
+    if (!rel.isEmpty() && rel != value) {
+      rewrites.append(qMakePair(value, rel));
+      map->insert(key, rel);
+    }
+  };
+  {
+    const QString value = payload->mesh_snapshot.mesh_path;
+    const QString rel = collect_project_file(project_path, value, "mesh.msh");
+    if (!rel.isEmpty() && rel != value) {
+      rewrites.append(qMakePair(value, rel));
+      payload->mesh_snapshot.mesh_path = rel;
+    }
+  }
+  rewrite_field(&payload->gmsh_settings, QStringLiteral("output_path"),
+                QStringLiteral("mesh.msh"));
+  rewrite_field(&payload->viewer_settings, QStringLiteral("current_file"),
+                QStringLiteral("mesh.msh"));
+  for (const QString& key :
+       {QStringLiteral("mesh_path"), QStringLiteral("input_path"),
+        QStringLiteral("workdir")}) {
+    rewrite_field(&payload->moose_settings, key, QStringLiteral("case"));
+  }
+  // .i 输入文本/报告内嵌的文件绝对引用同步替换为落盘用的相对路径，
+  // 保证跨机打开后在重新生成输入前，预览与导出不携带本机绝对路径。
+  for (const QString& key :
+       {QStringLiteral("input_text"), QStringLiteral("structured_input"),
+        QStringLiteral("generation_report")}) {
+    QString text = payload->moose_settings.value(key).toString();
+    if (text.isEmpty()) {
+      continue;
+    }
+    for (const auto& rw : rewrites) {
+      text.replace(rw.first, rw.second);
+    }
+    payload->moose_settings.insert(key, text);
+  }
+}
+
+// relativize_project_references 的加载端逆变换：项目相对引用解析回
+// 绝对路径，运行时不出现相对路径。
+void absolutize_project_references(const QString& project_path,
+                                   ProjectData* data) {
+  if (!data || project_path.trimmed().isEmpty()) {
+    return;
+  }
+  const QString project_dir = QFileInfo(project_path).absolutePath();
+  QList<QPair<QString, QString>> rewrites;  // (存储的相对, 绝对)
+  for (ProjectModelEntry& entry : data->model_entries) {
+    for (const QString& key : kPortableFileKeys) {
+      const QString stored = entry.params.value(key).toString();
+      const QString abs = resolve_project_file(project_dir, stored);
+      if (!abs.isEmpty() && abs != stored) {
+        rewrites.append(qMakePair(stored, abs));
+        entry.params.insert(key, abs);
+      }
+    }
+  }
+  auto resolve_field = [&](QVariantMap* map, const QString& key) {
+    const QString stored = map->value(key).toString();
+    const QString abs = resolve_project_file(project_dir, stored);
+    if (!abs.isEmpty() && abs != stored) {
+      rewrites.append(qMakePair(stored, abs));
+      map->insert(key, abs);
+    }
+  };
+  {
+    const QString abs =
+        resolve_project_file(project_dir, data->mesh_snapshot.mesh_path);
+    if (!abs.isEmpty() && abs != data->mesh_snapshot.mesh_path) {
+      rewrites.append(qMakePair(data->mesh_snapshot.mesh_path, abs));
+      data->mesh_snapshot.mesh_path = abs;
+    }
+  }
+  resolve_field(&data->gmsh_settings, QStringLiteral("output_path"));
+  resolve_field(&data->viewer_settings, QStringLiteral("current_file"));
+  for (const QString& key :
+       {QStringLiteral("mesh_path"), QStringLiteral("input_path"),
+        QStringLiteral("workdir")}) {
+    resolve_field(&data->moose_settings, key);
+  }
+  for (const QString& key :
+       {QStringLiteral("input_text"), QStringLiteral("structured_input"),
+        QStringLiteral("generation_report")}) {
+    QString text = data->moose_settings.value(key).toString();
+    if (text.isEmpty()) {
+      continue;
+    }
+    for (const auto& rw : rewrites) {
+      text.replace(rw.first, rw.second);
+    }
+    data->moose_settings.insert(key, text);
   }
 }
 
@@ -333,6 +564,10 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
     data.viewer_settings =
         parse_settings_node(root["viewer"], kViewerForceString);
 
+    // 项目可移植引用：落盘的相对路径在加载时解析回项目目录绝对路径，
+    // 运行时不出现相对路径（保存端 relativize_project_references 的逆变换）。
+    absolutize_project_references(path, &data);
+
     core::ProjectDocument loaded_document;
     if (!data_to_document(data, &loaded_document, error)) {
       return false;
@@ -361,6 +596,10 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
     if (document) {
       document_to_data(*document, &payload);
     }
+    // 项目可便携化：外部引用文件复制进项目工作目录，全部文件引用以
+    // 项目相对路径落盘（加载端 absolutize 逆变换）。既有 migrate 迁移
+    // 发生在 MainWindow 保存入口，此处覆盖其未涉及的外部用户路径。
+    relativize_project_references(path, &payload);
     YAML::Node root;
     root["schema_version"] = payload.schema_version;
     root["version"] = 2;  // 保留旧字段以兼容只读 version 的工具

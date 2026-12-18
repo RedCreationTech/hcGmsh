@@ -16817,6 +16817,150 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   }
                 },
                 this});
+  steps.append({"project_portable_relative_paths_contract",
+                [this]() {
+                  // 2026-12-18：保存项目时外部引用文件收编进项目工作目录
+                  // 且 YAML 落盘为项目相对路径；加载时解析回绝对路径。
+                  // 覆盖：Mesh 条目 path 复制+相对化、moose mesh_path 与
+                  // input_text 内嵌引用同步相对化、加载往返后运行时还原。
+                  auto* mesh_root = find_root_item("Mesh");
+                  if (!mesh_root || !moose_panel_ || !gmsh_panel_) {
+                    throw std::runtime_error(
+                        "Portable paths fixture is missing");
+                  }
+                  const QString base_dir =
+                      QDir::tempPath() + "/gmp_tour_portable";
+                  // 外部源目录必须位于项目目录之外，否则按语义它已随项目
+                  // 目录走，不触发收编复制。
+                  const QString external_dir =
+                      QDir::tempPath() + "/gmp_tour_portable_src/external";
+                  const QString project = base_dir + "/portable.gmp.yaml";
+                  QDir(external_dir).removeRecursively();
+                  QDir(base_dir).removeRecursively();
+                  if (!QDir().mkpath(external_dir)) {
+                    throw std::runtime_error(
+                        "Portable external dir could not be created");
+                  }
+                  const QString mesh_ext =
+                      external_dir + "/portable_ext.msh";
+                  const QByteArray mesh_content =
+                      "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n";
+                  {
+                    QFile file(mesh_ext);
+                    if (!file.open(QIODevice::WriteOnly | QIODevice::Text) ||
+                        file.write(mesh_content) != mesh_content.size()) {
+                      throw std::runtime_error(
+                          "Portable source mesh could not be written");
+                    }
+                  }
+                  const QString case_dir = project_case_work_dir(project);
+                  const QString collected = case_dir + "/portable_ext.msh";
+                  const PhysicalGroupManifest saved_snapshot = mesh_snapshot_;
+                  const QVariantMap saved_moose_settings =
+                      moose_panel_->moose_settings();
+                  const QString saved_project_path = project_path_;
+                  const QString saved_gmsh_output =
+                      gmsh_panel_->gmsh_settings()
+                          .value("output_path")
+                          .toString();
+                  auto* mesh_item = add_child_item(
+                      mesh_root, "portable_mesh", "Mesh",
+                      {{"path", mesh_ext}, {"source", "gmsh"}});
+                  if (!mesh_item) {
+                    throw std::runtime_error(
+                        "Portable Mesh fixture node could not be created");
+                  }
+                  QVariantMap moose_settings = saved_moose_settings;
+                  moose_settings.insert("mesh_path", mesh_ext);
+                  moose_panel_->apply_moose_settings(moose_settings);
+                  gmsh_panel_->set_mesh_output_path(mesh_ext);
+                  QString failure;
+                  project_path_ = project;
+                  if (!save_project(project)) {
+                    failure = "Portable fixture project could not be saved";
+                  }
+                  // 断言 1：外部网格被复制进项目工作目录。
+                  if (failure.isEmpty() && !QFileInfo::exists(collected)) {
+                    failure = "External mesh was not collected into the "
+                              "project workspace";
+                  }
+                  // 断言 2：YAML 落盘为项目相对路径，不再携带外部绝对路径。
+                  QString yaml_text;
+                  {
+                    QFile file(project);
+                    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                      yaml_text = QString::fromUtf8(file.readAll());
+                    }
+                  }
+                  const QString rel_stored =
+                      ".work/case/portable/portable_ext.msh";
+                  if (failure.isEmpty() &&
+                      !yaml_text.contains("path: " + rel_stored)) {
+                    failure = "Saved mesh path is not project-relative:\n" +
+                              yaml_text.mid(
+                                  qMax(0, yaml_text.indexOf("portable_ext")));
+                  }
+                  if (failure.isEmpty() &&
+                      yaml_text.contains("mesh_path: /")) {
+                    failure =
+                        "Saved moose mesh_path still stores an absolute path";
+                  }
+                  // 断言 3：重新加载后运行时解析回绝对路径（树/面板）。
+                  if (failure.isEmpty() && !load_project(project)) {
+                    failure = "Portable project could not be reloaded";
+                  }
+                  if (failure.isEmpty()) {
+                    auto* reloaded_root = find_root_item("Mesh");
+                    QTreeWidgetItem* reloaded = nullptr;
+                    for (int i = 0; reloaded_root && i < reloaded_root->childCount();
+                         ++i) {
+                      if (reloaded_root->child(i)->text(0) == "portable_mesh") {
+                        reloaded = reloaded_root->child(i);
+                        break;
+                      }
+                    }
+                    const QString runtime_path =
+                        reloaded
+                            ? reloaded->data(0, PropertyEditor::kParamsRole)
+                                  .toMap()
+                                  .value("path")
+                                  .toString()
+                            : QString();
+                    if (!reloaded) {
+                      failure = "Reloaded project lost the portable mesh item";
+                    } else if (QDir::cleanPath(runtime_path) !=
+                               QDir::cleanPath(collected)) {
+                      failure = "Reloaded mesh path was not resolved to the "
+                                "project workspace: " +
+                                runtime_path;
+                    } else if (moose_panel_->moose_settings()
+                                   .value("mesh_path")
+                                   .toString() != collected) {
+                      failure = "Reloaded moose mesh_path was not resolved";
+                    }
+                  }
+                  // 清理：恢复巡览会话状态并删除临时工程目录。
+                  if (auto* reloaded_root = find_root_item("Mesh")) {
+                    for (int i = 0; i < reloaded_root->childCount(); ++i) {
+                      if (reloaded_root->child(i)->text(0) ==
+                          "portable_mesh") {
+                        remove_item(reloaded_root->child(i));
+                        break;
+                      }
+                    }
+                  }
+                  mesh_snapshot_ = saved_snapshot;
+                  moose_panel_->apply_moose_settings(saved_moose_settings);
+                  gmsh_panel_->set_mesh_output_path(saved_gmsh_output);
+                  project_path_ = saved_project_path;
+                  QDir(external_dir).removeRecursively();
+                  QDir(base_dir).removeRecursively();
+                  refresh_module_pages();
+                  if (!failure.isEmpty()) {
+                    throw std::runtime_error(failure.toStdString());
+                  }
+                },
+                this});
   steps.append({"operation_log_smoke",
                 [this]() {
                   // 操作日志链路：埋点写入后文件必须存在且包含对应条目。
