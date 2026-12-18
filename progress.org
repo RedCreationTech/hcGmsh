@@ -386,3 +386,7 @@
      - 同日修订：同一外部文件被多引用（Mesh 条目/output_path/mesh_path）收编时按 大小+SHA-256 复用首个副本（不再产出 _2/_3 重复件）；viewer current_file 纳入相对化集合。
      - 注意：老版本软件需同步此解析逻辑才能打开新版保存的项目。
      - 新增巡览合同 `project_portable_relative_paths_contract`；回归通过：新合同、`project_save_as_mesh_migration_contract`、`project_reopen_group_contract`。
+   - 同日修复（a86d06e）：可便携化文本替换链式再展开 bug——同一文件被多字段引用时
+     重复替换对在其绝对路径尾部子串上反复展开（5 字段嵌套 5 层）；修复为替换对去重 +
+     占位符两遍批量替换（\\x00 索引占位），保存/加载两侧统一。巡览合同新增内嵌引用
+     单次展开回归断言。
