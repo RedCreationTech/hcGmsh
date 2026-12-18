@@ -273,6 +273,10 @@ QString resolve_project_file(const QString& project_dir,
   return QDir::cleanPath(QDir(project_dir).absoluteFilePath(stored));
 }
 
+// 占位符两遍批量替换（定义在 absolutize 之后，此处为 relativize 前置声明）。
+void apply_text_rewrites(QVariantMap* settings,
+                         const QList<QPair<QString, QString>>& rewrites);
+
 const QStringList kPortableFileKeys = {QStringLiteral("path"),
                                        QStringLiteral("brep")};
 
@@ -328,18 +332,7 @@ void relativize_project_references(const QString& project_path,
   }
   // .i 输入文本/报告内嵌的文件绝对引用同步替换为落盘用的相对路径，
   // 保证跨机打开后在重新生成输入前，预览与导出不携带本机绝对路径。
-  for (const QString& key :
-       {QStringLiteral("input_text"), QStringLiteral("structured_input"),
-        QStringLiteral("generation_report")}) {
-    QString text = payload->moose_settings.value(key).toString();
-    if (text.isEmpty()) {
-      continue;
-    }
-    for (const auto& rw : rewrites) {
-      text.replace(rw.first, rw.second);
-    }
-    payload->moose_settings.insert(key, text);
-  }
+  apply_text_rewrites(&payload->moose_settings, rewrites);
 }
 
 // relativize_project_references 的加载端逆变换：项目相对引用解析回
@@ -351,12 +344,27 @@ void absolutize_project_references(const QString& project_path,
   }
   const QString project_dir = QFileInfo(project_path).absolutePath();
   QList<QPair<QString, QString>> rewrites;  // (存储的相对, 绝对)
+  // 同一路径常被多个字段（Mesh 条目/快照/output_path/mesh_path/
+  // current_file…）重复引用；text.replace 会替换插入结果内的子串，
+  // 重复对会把 ".work/..." 在已展开绝对路径尾部反复再展开（实测 5 字段
+  // 嵌套 5 层）。故去重且仅应用一次。
+  auto append_rewrite = [&rewrites](const QString& stored, const QString& abs) {
+    if (abs.isEmpty() || abs == stored) {
+      return;
+    }
+    for (const auto& rw : rewrites) {
+      if (rw.first == stored && rw.second == abs) {
+        return;
+      }
+    }
+    rewrites.append(qMakePair(stored, abs));
+  };
   for (ProjectModelEntry& entry : data->model_entries) {
     for (const QString& key : kPortableFileKeys) {
       const QString stored = entry.params.value(key).toString();
       const QString abs = resolve_project_file(project_dir, stored);
+      append_rewrite(stored, abs);
       if (!abs.isEmpty() && abs != stored) {
-        rewrites.append(qMakePair(stored, abs));
         entry.params.insert(key, abs);
       }
     }
@@ -364,16 +372,16 @@ void absolutize_project_references(const QString& project_path,
   auto resolve_field = [&](QVariantMap* map, const QString& key) {
     const QString stored = map->value(key).toString();
     const QString abs = resolve_project_file(project_dir, stored);
+    append_rewrite(stored, abs);
     if (!abs.isEmpty() && abs != stored) {
-      rewrites.append(qMakePair(stored, abs));
       map->insert(key, abs);
     }
   };
   {
-    const QString abs =
-        resolve_project_file(project_dir, data->mesh_snapshot.mesh_path);
-    if (!abs.isEmpty() && abs != data->mesh_snapshot.mesh_path) {
-      rewrites.append(qMakePair(data->mesh_snapshot.mesh_path, abs));
+    const QString stored = data->mesh_snapshot.mesh_path;
+    const QString abs = resolve_project_file(project_dir, stored);
+    append_rewrite(stored, abs);
+    if (!abs.isEmpty() && abs != stored) {
       data->mesh_snapshot.mesh_path = abs;
     }
   }
@@ -384,17 +392,30 @@ void absolutize_project_references(const QString& project_path,
         QStringLiteral("workdir")}) {
     resolve_field(&data->moose_settings, key);
   }
+  apply_text_rewrites(&data->moose_settings, rewrites);
+}
+
+// 文本内嵌引用的批量替换实现：占位符两遍替换。逐对直接 replace 会链式
+// 再展开（短路径是长路径展开结果的子串，如 workdir rel ⊂ mesh abs 后缀，
+// 实测嵌套 2 层），先全部换为占位符再统一换回目标值可彻底断开链。
+void apply_text_rewrites(QVariantMap* settings,
+                         const QList<QPair<QString, QString>>& rewrites) {
   for (const QString& key :
        {QStringLiteral("input_text"), QStringLiteral("structured_input"),
         QStringLiteral("generation_report")}) {
-    QString text = data->moose_settings.value(key).toString();
-    if (text.isEmpty()) {
+    QString text = settings->value(key).toString();
+    if (text.isEmpty() || rewrites.isEmpty()) {
       continue;
     }
-    for (const auto& rw : rewrites) {
-      text.replace(rw.first, rw.second);
+    for (int i = 0; i < rewrites.size(); ++i) {
+      text.replace(rewrites[i].first,
+                   QStringLiteral("\\x00%1\\x00").arg(i));
     }
-    data->moose_settings.insert(key, text);
+    for (int i = 0; i < rewrites.size(); ++i) {
+      text.replace(QStringLiteral("\\x00%1\\x00").arg(i),
+                   rewrites[i].second);
+    }
+    settings->insert(key, text);
   }
 }
 

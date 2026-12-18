@@ -16872,6 +16872,14 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   }
                   QVariantMap moose_settings = saved_moose_settings;
                   moose_settings.insert("mesh_path", mesh_ext);
+                  // 2026-12-18 回归：同一网格路径被多字段引用时，input_text
+                  // 内嵌引用必须只展开一次（重复替换对会在已展开路径尾部
+                  // 子串上反复再展开，嵌套 N 层）。
+                  moose_settings.insert(
+                      "input_text",
+                      QString("[Mesh/file]\n  type = FileMeshGenerator\n  file "
+                              "= %1\n[]\n")
+                          .arg(mesh_ext));
                   moose_panel_->apply_moose_settings(moose_settings);
                   gmsh_panel_->set_mesh_output_path(mesh_ext);
                   QString failure;
@@ -16937,6 +16945,20 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                                    .value("mesh_path")
                                    .toString() != collected) {
                       failure = "Reloaded moose mesh_path was not resolved";
+                    } else {
+                      // 内嵌引用恰好出现一次且未嵌套再展开。
+                      const QString reloaded_input =
+                          moose_panel_->moose_settings()
+                              .value("input_text")
+                              .toString();
+                      if (reloaded_input.count(collected) != 1 ||
+                          reloaded_input.contains("//")) {
+                        failure =
+                            
+                        "Reloaded input_text embedded mesh reference was "
+                            "not resolved exactly once: " +
+                            reloaded_input.left(500);
+                      }
                     }
                   }
                   // 清理：恢复巡览会话状态并删除临时工程目录。
