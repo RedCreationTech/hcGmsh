@@ -6,9 +6,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 
-#include <fstream>
+#include <sstream>
 #include <utility>
 
 #include "gmp/OperationLog.h"
@@ -55,7 +56,7 @@ bool is_legacy_default_mesh_path(const QString& path) {
   const QString clean_path = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
   const QString legacy_dir =
       QDir::cleanPath(QDir::current().absoluteFilePath("out"));
-  return clean_path.startsWith(legacy_dir + QDir::separator());
+  return clean_path.startsWith(legacy_dir + "/");
 }
 
 QString enclosing_case_work_dir(const QString& path) {
@@ -264,13 +265,21 @@ QString collect_project_file(const QString& project_path,
   return QDir(project_dir).relativeFilePath(target);
 }
 
-// 加载期解析：项目相对路径 → 项目目录下的绝对路径；绝对路径/空原样。
+// 加载期解析：已存在的相对文件或 .work/ 工作区引用 → 项目目录下的绝对
+// 路径；绝对路径/空/非工作区的缺失相对字符串原样保留。
 QString resolve_project_file(const QString& project_dir,
                              const QString& stored) {
   if (stored.trimmed().isEmpty() || QFileInfo(stored).isAbsolute()) {
     return {};
   }
-  return QDir::cleanPath(QDir(project_dir).absoluteFilePath(stored));
+  const QString normalized = QDir::fromNativeSeparators(stored);
+  const QString abs =
+      QDir::cleanPath(QDir(project_dir).absoluteFilePath(stored));
+  if (normalized == ".work" || normalized.startsWith(".work/") ||
+      QFileInfo::exists(abs)) {
+    return abs;
+  }
+  return {};
 }
 
 // 占位符两遍批量替换（定义在 absolutize 之后，此处为 relativize 前置声明）。
@@ -502,7 +511,16 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
     return false;
   };
   try {
-    const YAML::Node root = YAML::LoadFile(path.toStdString());
+    QFile input(path);
+    if (!input.open(QIODevice::ReadOnly)) {
+      return fail(QString("Failed to load: cannot open %1").arg(path));
+    }
+    const QByteArray content = input.readAll();
+    if (input.error() != QFileDevice::NoError) {
+      return fail(QString("Failed to load: cannot read %1").arg(path));
+    }
+    const YAML::Node root = YAML::Load(std::string(
+        content.constData(), static_cast<std::size_t>(content.size())));
 
     int loaded_schema_version = project_schema::kCurrentVersion;
     if (root["schema_version"] && root["schema_version"].IsScalar()) {
@@ -683,9 +701,18 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
       root["viewer"] = viewer_node;
     }
 
-    std::ofstream out(path.toStdString());
-    out << root;
-    out.close();
+    std::ostringstream stream;
+    stream << root;
+    const std::string text = stream.str();
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly)) {
+      return fail(QString("Failed to save: cannot open %1").arg(path));
+    }
+    const QByteArray bytes(text.data(), static_cast<qsizetype>(text.size()));
+    if (output.write(bytes) != static_cast<qint64>(bytes.size()) ||
+        !output.commit()) {
+      return fail(QString("Failed to save: cannot write %1").arg(path));
+    }
     return true;
   } catch (const std::exception& e) {
     return fail(QString("Failed to save: %1").arg(e.what()));

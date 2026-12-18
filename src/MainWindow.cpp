@@ -16147,8 +16147,15 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   QString saved_input_path;
                   QString saved_workdir;
                   try {
-                    const YAML::Node saved =
-                        YAML::LoadFile(save_path.toStdString());
+                    QFile saved_file(save_path);
+                    if (!saved_file.open(QIODevice::ReadOnly)) {
+                      throw std::runtime_error(
+                          "W-01b saved project could not be reopened");
+                    }
+                    const QByteArray saved_bytes = saved_file.readAll();
+                    const YAML::Node saved = YAML::Load(std::string(
+                        saved_bytes.constData(),
+                        static_cast<std::size_t>(saved_bytes.size())));
                     if (saved["moose"] && saved["moose"]["input_text"]) {
                       saved_input = QString::fromStdString(
                           saved["moose"]["input_text"].as<std::string>());

@@ -1695,6 +1695,62 @@ void test_project_store_contract(TestContext& test) {
                                &unused, &error) &&
                   error.contains("Failed to load"),
               "missing file fails with a readable error");
+  test.expect(!store.save_file(
+                  workspace.filePath("missing_parent/case.gmp.yaml"), data,
+                  &error) &&
+                  error.contains("Failed to save"),
+              "save into a missing directory reports a write failure");
+
+  // ---- 非 ASCII 路径读写 ----
+  const QString non_ascii_dir = workspace.filePath(QString::fromUtf8("项目1"));
+  test.expect(QDir().mkpath(non_ascii_dir),
+              "non-ASCII project directory is created");
+  const QString non_ascii_mesh =
+      QDir(non_ascii_dir).filePath(".work/case/算例1/ZZ.msh");
+  write_file(non_ascii_mesh, "gmsh-data\n");
+  gmp::ProjectData non_ascii;
+  non_ascii.model_roots = {"Mesh"};
+  gmp::ProjectModelEntry non_ascii_entry;
+  non_ascii_entry.id = "mesh-non-ascii";
+  non_ascii_entry.name = QString::fromUtf8("网格");
+  non_ascii_entry.kind = "Mesh";
+  non_ascii_entry.params = {{"path", non_ascii_mesh}, {"source", "gmsh"}};
+  non_ascii.model_entries = {non_ascii_entry};
+  non_ascii.mesh_snapshot = valid_physical_groups(QString(64, 'f'));
+  non_ascii.mesh_snapshot.mesh_path = non_ascii_mesh;
+  non_ascii.gmsh_settings = {{"output_path", non_ascii_mesh}};
+  non_ascii.moose_settings = {
+      {"mesh_path", non_ascii_mesh},
+      {"workdir", QFileInfo(non_ascii_mesh).absolutePath()},
+      {"input_text", "  file = " + non_ascii_mesh + "\n"}};
+  const QString non_ascii_file =
+      QDir(non_ascii_dir).filePath(QString::fromUtf8("算例1.gmp.yaml"));
+  error.clear();
+  test.expect(store.save_file(non_ascii_file, non_ascii, &error) &&
+                  error.isEmpty(),
+              "project store saves into a non-ASCII directory");
+  const QByteArray expected_rel =
+      QDir(non_ascii_dir).relativeFilePath(non_ascii_mesh).toUtf8();
+  test.expect(read_file(non_ascii_file).contains(expected_rel),
+              "non-ASCII project persists workspace files as relative paths");
+  gmp::ProjectData non_ascii_loaded;
+  test.expect(store.load_file(non_ascii_file, &non_ascii_loaded, &error) &&
+                  non_ascii_loaded.model_entries.first().name ==
+                      QString::fromUtf8("网格") &&
+                  non_ascii_loaded.model_entries.first()
+                          .params.value("path")
+                          .toString() == non_ascii_mesh &&
+                  non_ascii_loaded.mesh_snapshot.mesh_path ==
+                      non_ascii_mesh &&
+                  non_ascii_loaded.gmsh_settings.value("output_path")
+                          .toString() == non_ascii_mesh &&
+                  non_ascii_loaded.moose_settings.value("mesh_path")
+                          .toString() == non_ascii_mesh &&
+                  non_ascii_loaded.moose_settings.value("input_text")
+                      .toString()
+                      .contains(non_ascii_mesh),
+              "non-ASCII project reloads with absolute runtime paths");
+
   const QString bad_version = workspace.filePath("bad_version.gmp.yaml");
   write_file(bad_version, "version: 3\nmodel: {}\n");
   test.expect(!store.load_file(bad_version, &unused, &error) &&
