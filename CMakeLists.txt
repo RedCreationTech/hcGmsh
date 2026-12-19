@@ -360,3 +360,20 @@ target_compile_definitions(gmp_mcp_specimen_test PRIVATE
 add_test(NAME gmp_mcp_specimen COMMAND gmp_mcp_specimen_test)
 set_tests_properties(gmp_mcp_specimen PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# inp2msh_mini：Abaqus inp -> gmsh msh 参考转换器（tools/inp2msh.py，纯 Python
+# 标准库）定向用例。夹具 tests/fixtures/abaqus_stack_mini.inp 覆盖零件/实例
+# 平移+绕轴旋转（Rodrigues）/generate+显式 nset/ELEMENT 面（S1/S2/S3）/Tie/
+# Contact Pair/MPC BEAM/Spring+SPRINGA/Boundary+Amplitude；断言脚本
+# tests/check_inp2msh_mini.py 先运行转换器，再对夹具注释中的手算期望断言
+# （节点合并/变换/detJ/物理组/弹簧链 pivot）。Python3 在上方手册构建处已
+# find_package，此处复用；找不到时跳过（构建继续），同手册降级策略。
+if(Python3_Interpreter_FOUND)
+  add_test(NAME inp2msh_mini
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_inp2msh_mini.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/inp2msh_mini")
+  set_tests_properties(inp2msh_mini PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+else()
+  message(WARNING "未找到 python3：跳过 inp2msh_mini 定向用例（Abaqus inp->gmsh 转换器）")
+endif()

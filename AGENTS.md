@@ -59,3 +59,4 @@ GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=<步骤名片段> \
 | 模块弹窗样式采集（42 张逐 TAB 截图，需 GMP_UI_AUDIT=1） | `audit_`（如 `audit_form`、`audit_mesh`） |
 | 用户手册窗口合同（F1/目录加载 + 详情页无横向滚动条断言：ch1/ch2 idealWidth ≤ 视口） | `user_manual` |
 | 手册标题栏双击 zoom 合同（Qt::Window 窗；Qt 合成双击 + 原生 NSWindow -zoom: swizzle 两路断言 isMaximized 可往返且 flags/标题栏完好，见 src/MacWindowZoomFix.mm） | `user_manual_titlebar_dblclick` |
+| Abaqus inp→gmsh 参考转换器（tools/inp2msh.py；定向 ctest 非巡览步骤，含夹具与手算断言，`ctest -R` 过滤） | `inp2msh_mini` |
