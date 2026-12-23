@@ -1,8 +1,10 @@
 # GMP-ISE 对标 Abaqus 的 CAE 操作改造目标与任务清单
 
-**v1.10 · 2026-12-23 · 25 项均已进入实施批次，完整交互对标和实际求解验收仍在进行**
+**v1.11 · 2026-12-24 · 25 项已部分实施，25 项仍有待验收子项**
 
 [八章自测视频](cae-ui-self-test.mp4) · [视频索引和验证范围](CAE交互功能自测.md) · [剩余任务清单](CAE交互改造剩余任务清单.md)
+
+[逐条验证手册](CAE用户交互逐条验证手册.md) · [按片段播放并记录验收](CAE交互逐条验收.html) · [客户原文逐项遗留与 Abaqus 差距](CAE客户需求遗留与Abaqus交互差距.md)
 
 依据 `cae_notes(1).md`《CAE 自研软件优化问题点总结文档》第 1～13 节，结合仓库 `56d9770` 整理。本文编号仅在本方案内有效。会议反馈用于确定目标，第 2 节为改造前基线。P0 本机实测见第 3 节，P1、P2 实测见第 4 节。可查看 [A 批录屏](p0-a/part-ui-tour.mp4)、[B 批录屏](p0-b/part-ui-tour.mp4)和 [C 批录屏](p0-c/part-ui-tour.mp4)。视频和工程压缩包仅存本地。[~] 表示仅部分场景已实现或通过，完整勾选以第 5 节为准。
 
@@ -58,7 +60,7 @@
 | 019 | 从 Interaction 进入接触或约束。对照创建表单及区域拾取。编辑双面区域时区分主面红色和次面品红色，允许单独重选，取消后还原 | [编辑作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) · [接触图 29](../doc/images/abaqus-workflow/29-interaction-edit-surface-contact.png) |
 | 020 | Job → Create → 名称、来源 → Continue → 作业编辑器。分别核对提交、监控、日志、打开结果，再在 Visualization 选择场量并显示云图。创建与提交分开 | [创建作业](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm) · [监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) · [云图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-conproduce.htm) |
 | 021 | Instance → Radial Pattern → 选实例 → 中键 → 配置数量、总角度、轴及预览。数量含原实例。其他扩展工具按所属模块分别补证 | [圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) |
-| 023 | 切换模块或当前模型，核对上下文栏、对象列表、树选中项和当前视口。工况比较需补同类案例 | [模型内容](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsundermodelcontain.htm) · [上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) |
+| 023 | 切换模块或当前模型，核对上下文栏、对象列表、树选中项和当前视口。已验同一模型的历史工况比较，待验同库多模型和跨模型比较 | [模型内容](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsundermodelcontain.htm) · [上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) |
 | 024 | 主窗或对话框选中目标，F1 进入对应帮助主题。大模型加载与取消按项目实测记录差异 | [键盘帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm) |
 | 025 | 对照部件导入的文件选择、格式选项与导入反馈，核对菜单和命令入口。仅展示本端支持的格式和脚本能力。云端调度等特有入口单列 | [部件导入示例](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsimportpartcatia.htm) · [脚本接口与界面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECMDRefMap/simacmd-c-aclintintrointerface.htm) |
 
@@ -110,7 +112,7 @@
 
 | 任务 | 已实施或实测结果 | 尚未通过完整验收的部分 |
 |---|---|---|
-| TASK-001 | [部件导航](../src/PartWorkflow.cpp) 使用既有对象 ID 定位树节点，按工程中记录的部件名和草图名匹配归属，无法唯一匹配的特征归入“待关联特征”。新工程保存重开后，两个部件各自关联的特征保持独立。切换到网格显示变量栏，返回部件恢复几何显示 | 当前仅一个活动模型。旧版本歧义文件、全部高级对象的入口和多语言布局未逐类验证 |
+| TASK-001 | [部件导航](../src/PartWorkflow.cpp) 使用既有对象 ID 定位树节点，按工程中记录的部件名和草图名匹配归属，无法唯一匹配的特征归入“待关联特征”。新工程保存重开后，两个部件各自关联的特征保持独立。网格显示实体与单元边，可视化通过顶部主变量选择场量，返回部件恢复几何显示 | 当前仅一个活动模型。旧版本歧义文件、全部高级对象的入口和多语言布局未逐类验证 |
 | TASK-002 | 菜单、侧栏及树入口共用创建流程。验证了双击、完成、取消、重开、回显深度和原位重建。第一件从 200 改为 240 mm，第二件保持 35 mm | 新向导先开放三维可变形实体拉伸。仅支持直接重建当前拉伸特征，暂不支持任意历史特征重放、抑制和下游修复。确定时固定重建，不能取消勾选 |
 | TASK-003 | [草图交互](../src/SketchInteraction.cpp) 支持坐标输入、捕捉标记和网格开关。用例验证四段连续线、四个重合约束、单段撤销、两次中键的不同作用，开放边与未连接端点高亮，以及取消后零残留 | 端点、中点、直线交点、网格和临时关闭捕捉尚未逐种做鼠标精度验收。复杂分支的缺口定位仍待复核 |
 | TASK-004 | 同一框选区默认选中 5 条线，切换“仅内部”选中 4 条。通过“添加约束 → 水平 → 应用 → 选线”新增约束。其余三种过滤依次选中 1、1、0 条。已有 80 mm 驱动尺寸时拒绝 70 mm 冲突输入，原草图不变，撤销只退回 80 mm 尺寸。支持符号显示及悬停高亮 | 批量等长、拖角后保持重合及复杂尺寸冲突清单仍待专项验证 |
