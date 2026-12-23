@@ -165,6 +165,15 @@ if(GMP_ENABLE_GMSH_GUI)
   endif()
 endif()
 
+# Shared desktop/MCP application commands and validation, no QWidget dependencies.
+add_library(hc_workflow STATIC
+  src/ModelValidator.cpp include/gmp/ModelValidator.h
+  src/ThermalPrism.cpp include/gmp/ThermalPrism.h
+  src/InputWorkflow.cpp include/gmp/InputWorkflow.h
+  src/ModelSession.cpp include/gmp/ModelSession.h
+)
+target_link_libraries(hc_workflow PUBLIC hc_simulation)
+
 add_executable(gmp_ise
   src/main.cpp
   resources/icons.qrc
@@ -173,6 +182,9 @@ add_executable(gmp_ise
   external/QtAwesome/QtAwesome/QtAwesome.cpp
   external/QtAwesome/QtAwesome/QtAwesomeAnim.cpp
   src/MainWindow.cpp
+  src/NativeModelRpc.cpp
+  tests/native_model_tour.cpp
+  tests/native_prism_tour.cpp
   src/ModelTreeAdapter.cpp
   include/gmp/ModelTreeAdapter.h
   src/StageLeftToolbar.cpp
@@ -222,7 +234,7 @@ add_executable(gmp_ise
 
 target_include_directories(gmp_ise PRIVATE include
   external/QtAwesome/QtAwesome)
-target_link_libraries(gmp_ise PRIVATE hc_simulation hc_mesh Qt6::Widgets Qt6::Network Qt6::Concurrent Qt6::Svg)
+target_link_libraries(gmp_ise PRIVATE hc_workflow hc_mesh Qt6::Widgets Qt6::Network Qt6::Concurrent Qt6::Svg)
 
 # macOS：原生标题栏双击修复（NSWindow -zoom: swizzle，见
 # include/gmp/MacWindowZoomFix.h）与内置位图光标转 NSImage 崩溃修复
@@ -332,6 +344,16 @@ target_compile_definitions(gmp_ise_phase0_test PRIVATE
   GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
 
 enable_testing()
+add_executable(gmp_native_input_test tests/test_native_input.cpp)
+target_link_libraries(gmp_native_input_test PRIVATE hc_workflow)
+add_test(NAME gmp_native_input COMMAND gmp_native_input_test)
+set_tests_properties(gmp_native_input PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(gmp_native_session_test tests/test_native_session.cpp)
+target_link_libraries(gmp_native_session_test PRIVATE hc_workflow)
+add_test(NAME gmp_native_session COMMAND gmp_native_session_test)
+set_tests_properties(gmp_native_session PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_test(NAME gmp_ise_phase0 COMMAND gmp_ise_phase0_test)
 set_tests_properties(gmp_ise_phase0 PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -344,6 +366,8 @@ add_test(NAME gmp_job_progress COMMAND gmp_job_progress_test)
 
 # 独立双模 MCP 服务可执行文件（支持 stdio 与 Streamable HTTP，无 GUI 依赖）。
 add_executable(gmp_mcp src/mcp_main.cpp)
+# The native prism tour launches the actual stdio executable.
+add_dependencies(gmp_ise gmp_mcp)
 target_include_directories(gmp_mcp PRIVATE include)
 target_link_libraries(gmp_mcp PRIVATE hc_simulation hc_mesh Qt6::Core Qt6::Network)
 target_compile_definitions(gmp_mcp PRIVATE

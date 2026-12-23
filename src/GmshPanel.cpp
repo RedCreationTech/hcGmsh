@@ -812,7 +812,8 @@ GmshPanel::GmshPanel(QWidget* parent) : QWidget(parent) {
   auto* mesh_form = new QFormLayout(mesh_box);
 
   mesh_size_ = new QDoubleSpinBox();
-  mesh_size_->setRange(0.01, 1000.0);
+  mesh_size_->setDecimals(6);
+  mesh_size_->setRange(0.000001, 1000.0);
   mesh_size_->setValue(0.2);
   mesh_size_->setSingleStep(0.05);
   mesh_form->addRow("Mesh Size", mesh_size_);
@@ -1661,6 +1662,22 @@ GmshPanel::~GmshPanel() {
 #endif
 }
 
+void GmshPanel::show_prism_settings(const QVariantMap& prism) {
+  if (!mesh_size_) return;
+  const bool active = !prism.isEmpty();
+  if (!active && !mesh_size_->property("prismOwned").toBool()) return;
+  mesh_size_->setProperty("prismOwned", active);
+  mesh_size_->setReadOnly(active);
+  mesh_size_->setToolTip(active ? QString::fromUtf8("双击部件，在参数页编辑网格尺寸。") : QString());
+  if (active) mesh_size_->setValue(prism.value("mesh_size").toDouble());
+  for (const auto& pair : {qMakePair(mesh_dim_, 3), qMakePair(msh_version_, 2),
+                           qMakePair(elem_order_, 1), qMakePair(mesh_topology_mode_, 1)}) {
+    if (!pair.first) continue;
+    pair.first->setEnabled(!active);
+    if (active) pair.first->setCurrentIndex(pair.first->findData(pair.second));
+  }
+}
+
 void GmshPanel::generate_mesh() {
   on_generate();
 }
@@ -1854,6 +1871,7 @@ void GmshPanel::on_generate() {
     return;
   }
   set_mesh_generation_running(true);
+  const auto model_at_start = model_token_ ? model_token_() : QString();
   emit mesh_generation_started();
   // 循环维持进度窗和窗口重绘，同时应用模态窗阻止其他 Gmsh 操作并发进入。
   QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
@@ -1872,7 +1890,8 @@ void GmshPanel::on_generate() {
     // Assembly is rebuilt immediately before meshing so persisted instance
     // transforms, visibility, and ordering are never bypassed by a stale Gmsh
     // model left from an earlier edit.
-    if (model_selector_ &&
+    const auto prism = prism_provider_ ? prism_provider_() : QVariantMap{};
+    if (prism.isEmpty() && model_selector_ &&
         model_selector_->currentText().startsWith("assembly: ")) {
       QString assembly_error;
       if (!build_assembly(&assembly_error)) {
@@ -1902,6 +1921,22 @@ void GmshPanel::on_generate() {
     spec.use_sample_box = use_sample_box_ && use_sample_box_->isChecked();
     spec.external_model_name = external_model_name_;
     spec.output_path = output_path_->text();
+    if (!prism.isEmpty()) {
+      spec.thermal_prism = true;
+      spec.size_x = prism.value("length").toDouble();
+      spec.size_y = prism.value("width").toDouble();
+      spec.size_z = prism.value("height").toDouble();
+      spec.mesh_size = prism.value("mesh_size").toDouble();
+      spec.output_path = prism.value("output_path").toString();
+      spec.external_model_name.clear();
+      spec.use_sample_box = false;
+      spec.configured_dim = 3;
+      spec.msh_version = 2;
+      spec.elem_order = 1;
+      spec.topology_mode = 1;
+      set_mesh_output_path(spec.output_path);
+      show_prism_settings(prism);
+    }
     spec.chinese_ui =
         gmp::l10n::current_language() == gmp::l10n::Language::Chinese;
     bool max_ok = false;
@@ -2148,6 +2183,10 @@ void GmshPanel::on_generate() {
       QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     }
     progress.reset();
+
+    // The nested process event loop can process a project switch or edit.
+    if (model_token_ && model_token_() != model_at_start)
+      throw std::runtime_error("Mesh discarded: project or geometry changed.");
 
     // 收尾（校验/落盘/回读/清单）由服务完成；mid_hook 中按既有顺序
     // 发射组清单与 mesh_written 并刷新面板列表。
@@ -3848,7 +3887,9 @@ static void fill_entity_template_combo(QComboBox* combo, int dim_filter,
 #ifdef GMP_ENABLE_GMSH_GUI
   try {
     std::vector<std::pair<int, int>> entities;
-    if (dim_filter >= 0) {
+    if (!gmsh::isInitialized()) {
+      // No CAD session yet. Keep the default choices below.
+    } else if (dim_filter >= 0) {
       gmsh::model::occ::getEntities(entities, dim_filter);
     } else {
       for (int dim = 0; dim <= 3; ++dim) {

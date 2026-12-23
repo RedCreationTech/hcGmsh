@@ -1,3 +1,4 @@
+#include "gmp/ModelValidator.h"
 #include "gmp/PropertyEditor.h"
 
 #include "gmp/IconFactory.h"
@@ -483,6 +484,8 @@ bool PropertyEditor::validate_current(QStringList* issues) {
     *issues = current_issues;
   }
   if (current_issues.isEmpty()) {
+    setProperty("validationCode", {});
+    setProperty("validationField", {});
     update_validation();
     return true;
   }
@@ -495,6 +498,13 @@ bool PropertyEditor::validate_current(QStringList* issues) {
     validation_label_->setText(prompt + current_issues.join(", "));
   }
   const QString first = current_issues.first();
+  setProperty("validationCode", field_issue_code(first));
+  setProperty("validationField", first.section(' ', 0, 0));
+  focus_field(first);
+  return false;
+}
+
+void PropertyEditor::focus_field(const QString& first) {
   if (first.startsWith("name")) {
     if (tabs_) {
       tabs_->setCurrentWidget(general_tab_);
@@ -533,7 +543,6 @@ bool PropertyEditor::validate_current(QStringList* issues) {
       }
     }
   }
-  return false;
 }
 
 bool PropertyEditor::is_root_item() const {
@@ -1131,296 +1140,11 @@ void PropertyEditor::select_validation_row(int row) {
 
 QStringList PropertyEditor::validate_params(const QString& kind,
                                             const QVariantMap& params) const {
-  QStringList missing;
-  auto require_key = [&missing, &params](const QString& key) {
-    if (params.value(key).toString().trimmed().isEmpty()) {
-      missing << key;
-    }
-  };
-  if (kind == "Materials") {
-    require_key("type");
-    const QStringList blocks =
-        params.value("block")
-            .toString()
-            .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-    for (const auto& block : blocks) {
-      if (!volume_groups_.contains(block)) {
-        missing << "block must reference an existing volume Physical Group";
-        break;
-      }
-    }
-    const QString type = params.value("type").toString();
-    if (type == "GenericConstantMaterial") {
-      require_key("prop_names");
-      require_key("prop_values");
-      const QStringList names = params.value("prop_names")
-                                    .toString()
-                                    .split(QRegularExpression("\\s+"),
-                                           Qt::SkipEmptyParts);
-      const QStringList values = params.value("prop_values")
-                                     .toString()
-                                     .split(QRegularExpression("\\s+"),
-                                            Qt::SkipEmptyParts);
-      if (!names.isEmpty() && !values.isEmpty() &&
-          names.size() != values.size()) {
-        missing << "prop_names/prop_values count mismatch";
-      }
-    } else if (type == "ParsedMaterial") {
-      require_key("expression");
-      require_key("property_name");
-    } else if (type == "HeatConductionMaterial") {
-      require_key("thermal_conductivity");
-      require_key("specific_heat");
-    } else if (type == "ComputeElasticityTensor") {
-      require_key("C_ijkl");
-    } else if (type == "ComputeIsotropicElasticityTensor") {
-      require_key("youngs_modulus");
-      require_key("poissons_ratio");
-      const QString young_text =
-          params.value("youngs_modulus").toString().trimmed();
-      bool young_ok = false;
-      const double young = young_text.toDouble(&young_ok);
-      if (!young_text.isEmpty() && (!young_ok || young <= 0.0)) {
-        missing << "youngs_modulus must be > 0";
-      }
-      const QString poisson_text =
-          params.value("poissons_ratio").toString().trimmed();
-      bool poisson_ok = false;
-      const double poisson = poisson_text.toDouble(&poisson_ok);
-      if (!poisson_text.isEmpty() &&
-          (!poisson_ok || poisson <= -1.0 || poisson >= 0.5)) {
-        missing << "poissons_ratio must be between -1 and 0.5";
-      }
-    } else if (type == "ComputeSmallStrain") {
-      require_key("displacements");
-    } else if (type == "ComputeThermalExpansionEigenstrain") {
-      require_key("thermal_expansion_coeff");
-      require_key("temperature");
-      require_key("eigenstrain_name");
-    } else if (type == "AbaqusCDP") {
-      // W-03a：CDP 三件套表单合同（v01 验收基线）。youngs_modulus 在
-      // params 中为 SI 求解值（Pa），表单以 MPa 显示。
-      require_key("youngs_modulus");
-      require_key("poissons_ratio");
-      require_key("dilation_angle");
-      require_key("eccentricity");
-      require_key("biaxial_to_uniaxial_compression_ratio");
-      require_key("tensile_meridian_ratio");
-      require_key("viscosity");
-      require_key("tension_recovery");
-      require_key("compression_recovery");
-      require_key("maximum_substeps");
-      require_key("compression_hardening_file");
-      require_key("compression_damage_file");
-      require_key("tension_stiffening_file");
-      require_key("tension_damage_file");
-    }
-  } else if (kind == "Sections") {
-    require_key("type");
-    require_key("material");
-    // W-01b：材料被删除/重命名后引用悬空，Section 标为有问题。
-    const QString material = params.value("material").toString().trimmed();
-    if (!material.isEmpty() &&
-        !collect_model_names("Materials").contains(material)) {
-      missing << "material reference";
-    }
-  } else if (kind == "Steps") {
-    const QString type = params.value("type").toString();
-    if (type.isEmpty()) {
-      require_key("type");
-    } else if (type == "Transient") {
-      require_key("dt");
-      require_key("end_time");
-      bool ok_dt = false;
-      const double dt = params.value("dt").toString().toDouble(&ok_dt);
-      if (ok_dt && dt <= 0.0) {
-        missing << "dt must be > 0";
-      }
-      bool ok_end = false;
-      const double end_time =
-          params.value("end_time").toString().toDouble(&ok_end);
-      if (ok_end && end_time <= 0.0) {
-        missing << "end_time must be > 0";
-      }
-    }
-    const QString predictor = params.value("predictor_type").toString().trimmed();
-    if (!predictor.isEmpty()) {
-      if (type != "Transient" || predictor != "SimplePredictor") {
-        missing << "SimplePredictor requires a Transient Step";
-      }
-      bool ok = false;
-      const double scale = params.value("predictor_scale").toString().toDouble(&ok);
-      if (!ok || !std::isfinite(scale)) missing << "predictor_scale must be finite";
-    }
-  } else if (kind == "Mesh") {
-    const QString strategy = params.value("patch_update_strategy").toString().trimmed();
-    if (!strategy.isEmpty() && strategy != "iteration") {
-      missing << "patch_update_strategy must be iteration or unset";
-    }
-  } else if (kind == "Functions") {
-    // W-03c：ParsedFunction 需 expression；PiecewiseLinear 需 x/y 数据对
-    // 且个数一致（复载曲线）。
-    const QString type = params.value("type").toString();
-    if (type == "PiecewiseLinear") {
-      require_key("x");
-      require_key("y");
-      const QStringList xs =
-          params.value("x").toString().split(QRegularExpression("\\s+"),
-                                             Qt::SkipEmptyParts);
-      const QStringList ys =
-          params.value("y").toString().split(QRegularExpression("\\s+"),
-                                             Qt::SkipEmptyParts);
-      if (!xs.isEmpty() && !ys.isEmpty() && xs.size() != ys.size()) {
-        missing << "x/y count mismatch";
-      }
-    } else {
-      require_key("expression");
-    }
-  } else if (kind == "BC") {
-    const QString type = params.value("type").toString();
-    require_key("variable");
-    require_key("boundary");
-    if (type == "FunctionDirichletBC") {
-      require_key("function");
-    } else {
-      require_key("value");
-    }
-  } else if (kind == "Loads") {
-    const QString type = params.value("type").toString();
-    if (type != "TensorMechanics" && type != "PressureAction") {
-      require_key("variable");
-    }
-    if (type == "BodyForce" || type == "HeatSource") {
-      if (params.value("value").toString().trimmed().isEmpty() &&
-          params.value("function").toString().trimmed().isEmpty()) {
-        missing << "value or function";
-      }
-    } else if (type == "MatDiffusion") {
-      require_key("diffusivity");
-    } else if (type == "TensorMechanics") {
-      require_key("displacements");
-    } else if (type == "Pressure" || type == "PressureAction") {
-      const QString variable = params.value("variable").toString().trimmed();
-      if (type == "Pressure" && !variable.isEmpty() &&
-          !pressure_variable_candidates().contains(variable)) {
-        missing << "variable must reference a displacement variable";
-      }
-      require_key("boundary");
-      const QStringList boundaries =
-          params.value("boundary")
-              .toString()
-              .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-      for (const auto& boundary : boundaries) {
-        if (!boundary_groups_.contains(boundary)) {
-          missing << (minimal_transient_defaults_
-              ? "boundary must reference an existing mesh boundary group"
-              : "boundary must reference an existing 2D Physical Group");
-          break;
-        }
-      }
-      if (params.value("factor").toString().trimmed().isEmpty() &&
-          params.value("function").toString().trimmed().isEmpty()) {
-        missing << "factor or function";
-      }
-      const QString component = params.value("component").toString().trimmed();
-      if (type == "Pressure" && !component.isEmpty()) {
-        bool ok = false;
-        const int value = component.toInt(&ok);
-        if (!ok || value < 0 || value > 2) {
-          missing << "component must be 0, 1, or 2";
-        }
-      }
-    }
-  } else if (kind == "Interactions") {
-    const QString type = params.value("type").toString();
-    require_key("type");
-    if (type == "Contact") {
-      require_key("model");
-      require_key("formulation");
-      require_key("primary");
-      require_key("secondary");
-      const QString primary = params.value("primary").toString().trimmed();
-      const QString secondary = params.value("secondary").toString().trimmed();
-      if (!primary.isEmpty() && !boundary_groups_.contains(primary)) {
-        missing << (minimal_transient_defaults_
-            ? "primary must reference an existing mesh boundary group"
-            : "primary must reference an existing 2D Physical Group");
-      }
-      if (!secondary.isEmpty() && !boundary_groups_.contains(secondary)) {
-        missing << (minimal_transient_defaults_
-            ? "secondary must reference an existing mesh boundary group"
-            : "secondary must reference an existing 2D Physical Group");
-      }
-      if (!primary.isEmpty() && primary == secondary) {
-        missing << "primary and secondary must differ";
-      }
-      if (minimal_transient_defaults_ &&
-          params.value("formulation").toString() == "penalty") {
-        bool ok = false;
-        const double penalty = params.value("penalty").toString().toDouble(&ok);
-        if (!ok || !std::isfinite(penalty) || penalty <= 0.0) {
-          missing << "penalty must be finite and > 0";
-        }
-      }
-      const QString friction =
-          params.value("friction_coefficient").toString().trimmed();
-      if (params.value("model").toString() == "coulomb" &&
-          friction.isEmpty()) {
-        missing << "friction_coefficient";
-      } else if (!friction.isEmpty()) {
-        bool ok = false;
-        const double value = friction.toDouble(&ok);
-        if (!ok || value < 0.0) {
-          missing << "friction_coefficient must be >= 0";
-        }
-      }
-    }
-  } else if (kind == "Physics") {
-    // W-03b：Physics action 合同（v01）。block 允许暂空（生成侧警告），
-    // action/strain 必填。
-    require_key("action");
-    require_key("strain");
-  } else if (kind == "Outputs") {
-    // W-03d：勾选历史输出套餐后面组必填；Times 勾选后间隔必填；
-    // 极值套餐勾选后变量列表必填。
-    const auto enabled = [&params](const QString& key) {
-      return params.value(key).toString().trimmed() == "true";
-    };
-    if (enabled("hist_reaction_force") || enabled("hist_displacement_avg")) {
-      require_key("hist_boundary");
-    }
-    if (enabled("times_enabled")) {
-      require_key("times_interval");
-    }
-    if (enabled("hist_extremum")) {
-      require_key("hist_extremum_variables");
-    }
-  } else if (kind == "VectorPostprocessors") {
-    require_key("type");
-    require_key("variable");
-    require_key("start_point");
-    require_key("end_point");
-    require_key("num_points");
-    require_key("sort_by");
-  } else if (kind == "Assembly") {
-    require_key("part");
-    const QString part = params.value("part").toString().trimmed();
-    if (!part.isEmpty() && !collect_model_names("Parts").contains(part)) {
-      missing << "part reference";
-    }
-    for (const QString& key : {"translate_x", "translate_y", "translate_z",
-                               "rotate_x", "rotate_y", "rotate_z", "scale_x",
-                               "scale_y", "scale_z", "order"}) {
-      bool ok = false;
-      const double value = params.value(key).toString().toDouble(&ok);
-      if (!ok) {
-        missing << key + " must be numeric";
-      } else if (key.startsWith("scale_") && value <= 0.0) {
-        missing << key + " must be > 0";
-      }
-    }
-  }
-  return missing;
+  return FieldContext{collect_model_names("Materials"), collect_model_names("Parts"),
+                      collect_model_names("Variables"), boundary_groups_,
+                      volume_groups_, minimal_transient_defaults_,
+                      material_type_options_, physics_action_options_}
+      .validate(kind, params);
 }
 
 QStringList PropertyEditor::collect_model_names(const QString& root_name) const {
@@ -1898,6 +1622,8 @@ void PropertyEditor::refresh_preview() {
       : kind == "BC" ? "BCs"
       : kind == "Loads" ? "Loads"
       : kind == "Functions" ? "Functions"
+      : kind == "Variables" && params.value("role") == "auxiliary" ? "AuxVariables"
+      : kind == "Outputs" && params.value("role") == "scalar_postprocessor" ? "Postprocessors"
       : kind == "Variables" ? "Variables"
       : kind == "VectorPostprocessors" ? "VectorPostprocessors"
                                         : QString();
@@ -1911,7 +1637,7 @@ void PropertyEditor::refresh_preview() {
   QStringList keys = params.keys();
   keys.sort();
   for (const auto& key_name : keys) {
-    if (key_name == "status" || key_name == "state") {
+    if (key_name == "status" || key_name == "state" || key_name == "role" || key_name == "region_section") {
       continue;
     }
     lines << QString("  %1 = %2").arg(key_name,
@@ -2035,11 +1761,13 @@ void PropertyEditor::build_form_for_kind(const QString& kind) {
   if (!form_box_ || !form_layout_) {
     return;
   }
-  const QSet<QString> supported = {"Materials", "Sections", "Assembly",
+  const auto data = current_item_ ? current_item_->data(0, kParamsRole).toMap() : QVariantMap{};
+  const bool scalar = kind == "Outputs" && data.value("role") == "scalar_postprocessor";
+  const QSet<QString> supported = {"Variables", "Parts", "Materials", "Sections", "Assembly",
                                    "Steps", "BC", "Loads", "Functions",
                                    "Physics", "Outputs", "Interactions",
                                    "VectorPostprocessors", "Mesh"};
-  if (!supported.contains(kind) || (kind == "Mesh" && !minimal_transient_defaults_)) {
+  if ((kind == "Parts" && data.value("type") != "ThermalPrism") || !supported.contains(kind) || (kind == "Mesh" && !minimal_transient_defaults_)) {
     form_box_->setVisible(false);
     return;
   }
@@ -2056,7 +1784,7 @@ void PropertyEditor::build_form_for_kind(const QString& kind) {
   // 默认参数，因此不显示模板栏。Materials/BC/Loads 具有多个命名
   // 模板，使用下拉选择；Steps/Functions/Outputs 只有“类型默认值”，
   // 用直接按钮代替无选择意义的单项下拉，避免 macOS 弹层错位。
-  if (kind != "Sections" && kind != "Physics" && kind != "Assembly" && kind != "Mesh") {
+  if (!scalar && kind != "Variables" && kind != "Parts" && kind != "Sections" && kind != "Physics" && kind != "Assembly" && kind != "Mesh") {
     const bool has_named_templates =
         kind == "Materials" || kind == "BC" || kind == "Loads" ||
         (minimal_transient_defaults_ && (kind == "Steps" || kind == "Interactions"));
@@ -2211,7 +1939,52 @@ void PropertyEditor::build_form_for_kind(const QString& kind) {
     }
   };
 
-  if (kind == "Materials") {
+  if (kind == "Parts") {
+    add_line("Length X (m)", "length", "prismLength");
+    add_line("Width Y (m)", "width", "prismWidth");
+    add_line("Height Z (m)", "height", "prismHeight");
+    add_line("Mesh size (m)", "mesh_size", "prismMeshSize");
+  } else if (kind == "Variables") {
+    add_combo("Role", "role", {"primary", "auxiliary"}, "variableRole");
+    add_combo("Family", "family", {"LAGRANGE", "MONOMIAL"});
+    add_combo("Order", "order", {"FIRST", "SECOND", "CONSTANT"});
+    add_line("Initial condition", "initial_condition", "variableInitial");
+    auto* tree = current_item_->treeWidget() ? current_item_->treeWidget() : model_tree_.data();
+    for (int i = 0; tree && i < tree->topLevelItemCount(); ++i) {
+      auto* root = tree->topLevelItem(i);
+      if (root->data(0, kKindRole) != "Materials") continue;
+      for (int j = 0; j < root->childCount(); ++j) {
+        const auto mat = root->child(j)->data(0, kParamsRole).toMap();
+        if (mat.value("type") != "ComputeThermalExpansionEigenstrain" ||
+            mat.value("temperature") != current_item_->text(0) || data.value("role") != "auxiliary") continue;
+        const double ref = mat.value("stress_free_temperature").toDouble();
+        auto* initial = qobject_cast<QLineEdit*>(form_widgets_.value("initial_condition"));
+        auto* rise = new QLineEdit(form_box_);
+        rise->setObjectName("temperatureRiseK");
+        form_layout_->addRow(QString::fromUtf8("参考温度 (K)"), new QLabel(QString::number(ref, 'g', 15)));
+        form_layout_->addRow(QString::fromUtf8("温升 ΔT (K)"), rise);
+        form_layout_->labelForField(initial)->setProperty("text", QString::fromUtf8("终温 (K)"));
+        rise->setText(QString::number(data.value("initial_condition").toDouble() - ref, 'g', 13));
+        connect(initial, &QLineEdit::textChanged, rise, [rise, ref](const QString& v) {
+          if (rise->signalsBlocked()) return;
+          const QSignalBlocker guard(rise);
+          bool ok = false;
+          const double number = v.toDouble(&ok);
+          rise->setText(ok ? QString::number(number - ref, 'g', 13) : QString());
+        });
+        connect(rise, &QLineEdit::textChanged, initial, [initial, rise, ref](const QString& v) {
+          // Keep partial decimal input and cursor position while editing the rise.
+          const QSignalBlocker guard(rise);
+          bool ok = false;
+          const double number = v.toDouble(&ok);
+          initial->setText(ok ? QString::number(number + ref, 'g', 15) : QString());
+        });
+        break;
+      }
+    }
+  } else if (kind == "Materials") {
+    if (data.contains("region_section"))
+      add_combo("Section", "region_section", collect_model_names("Sections"), "materialSection");
     add_combo("Type", "type", material_type_options_,
               "materialTypeCombo");
     add_line("Prop Names", "prop_names");
@@ -2231,7 +2004,7 @@ void PropertyEditor::build_form_for_kind(const QString& kind) {
           "Select physical volumes above and apply them to update this value."));
     }
     add_line("thermal_expansion_coeff", "thermal_expansion_coeff");
-    add_line("temperature", "temperature");
+    add_combo("temperature", "temperature", variables, "thermalVariable");
     add_line("stress_free_temperature", "stress_free_temperature");
     add_line("eigenstrain_name", "eigenstrain_name");
     add_line("displacements", "displacements");
@@ -2519,6 +2292,13 @@ void PropertyEditor::build_form_for_kind(const QString& kind) {
     add_line("generate_output", "generate_output", "physicsGenerateOutput");
     add_combo("save_in_resid", "save_in_resid", {"true", "false"},
               "physicsSaveInResid");
+  } else if (scalar) {
+    add_combo("Type", "type", {"ElementAverageValue", "SideAverageValue"}, "statType");
+    add_combo("Variable", "variable", variables + QStringList{"disp_x","disp_y","disp_z",
+              "stress_xx","stress_yy","stress_zz"}, "statVariable");
+    add_line("Boundary", "boundary", "statBoundary");
+    add_line("Block", "block", "statBlock");
+    add_combo("Execute on", "execute_on", {"TIMESTEP_END"}, "statExecuteOn");
   } else if (kind == "Outputs") {
     // W-03d：场/历史输出套餐快捷表单。场输出变量多选（8 个 CDP 诊断量
     // checkbox 组）；历史输出套餐勾选（反力/平均位移/极值，面组 chips
@@ -2858,7 +2638,10 @@ void PropertyEditor::build_form_for_kind(const QString& kind) {
         type = edit->text().trimmed();
       }
     }
-    if (kind == "Materials") {
+    if (kind == "Outputs" && form_widgets_.contains("execute_on")) {
+      set_row_visible("boundary", type == "SideAverageValue");
+      set_row_visible("block", type == "ElementAverageValue");
+    } else if (kind == "Materials") {
       set_row_visible("prop_names", true);
       set_row_visible("prop_values", true);
       set_row_visible("expression", true);

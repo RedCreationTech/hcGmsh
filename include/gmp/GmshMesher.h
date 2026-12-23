@@ -23,6 +23,7 @@ namespace gmp {
 
 // 网格作业参数（面板控件值的纯数据快照）。
 struct MeshJobSpec {
+  bool thermal_prism = false;
   double size_x = 1.0;
   double size_y = 1.0;
   double size_z = 1.0;

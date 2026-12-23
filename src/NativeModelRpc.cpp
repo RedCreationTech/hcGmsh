@@ -1,0 +1,265 @@
+#include <QDir>
+#include "gmp/PropertyBag.h"
+#include "gmp/GmshPanel.h"
+#include "gmp/MoosePanel.h"
+#include "gmp/ThermalPrism.h"
+#include <QFileInfo>
+#include "gmp/MainWindow.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QTreeWidget>
+
+#include "gmp/ModelTreeAdapter.h"
+#include "gmp/PropertyEditor.h"
+
+namespace gmp {
+namespace {
+
+// This is the protocol's writable surface, not a second set of CAE validation
+// rules. File paths, generated objects and job/status fields are never writable.
+const QMap<QString, QStringList> writable = {
+    {"Parts", {"length", "width", "height", "mesh_size"}},
+    {"Materials", {"type", "region_section", "block", "youngs_modulus", "poissons_ratio",
+                   "temperature", "stress_free_temperature", "thermal_expansion_coeff",
+                   "eigenstrain_name", "prop_names", "prop_values", "thermal_conductivity",
+                   "specific_heat"}},
+    {"Sections", {"type", "material", "block"}},
+    {"Variables", {"role", "order", "family", "initial_condition"}},
+    {"Functions", {"type", "expression", "x", "y"}},
+    {"BC", {"type", "variable", "boundary", "value", "function"}},
+    {"Steps", {"type", "solve_type", "dt", "end_time", "nl_abs_tol", "nl_rel_tol"}},
+    {"Physics", {"action", "block", "strain", "add_variables",
+                 "automatic_eigenstrain_names", "generate_output"}},
+    {"Outputs", {"type", "role", "variable", "boundary", "block", "execute_on", "output_exodus", "output_csv", "field_outputs"}}};
+
+QJsonObject failure(const QString& code, const QString& message = {},
+                    const QString& field = {}) {
+  return {{"ok", false}, {"code", code}, {"error", message.isEmpty() ? code : message},
+          {"field", field}};
+}
+}  // namespace
+
+QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObject& params) {
+  if (!model_tree_adapter_ || teardown_) return failure("GUI_REQUIRED");
+  const bool writable_session = allow_model_writes_ && allow_model_writes_->isChecked();
+  const bool busy = floating_property_form_ || QApplication::activeModalWidget() ||
+                    active_ui_context_.mesh_running || suppress_dirty_ ||
+                    transaction_manager_.inTransaction();
+  auto state = [&]() {
+    return QJsonObject{{"ok", true}, {"scope", "active_document"},
+                       {"project_uuid", model_session_.project_uuid()},
+                       {"session_id", model_session_.session_id()},
+                       {"model_revision", model_session_.revision()},
+                       {"profile", application_profile_.value("id").toString()},
+                       {"project_path", project_path_}, {"dirty", project_dirty_},
+                       {"legacy", !model_session_.native()}, {"editor_busy", busy},
+                       {"write_enabled", writable_session}};
+  };
+  if (method == "cae_session_get") {
+    auto result = state();
+    QJsonObject fields;
+    for (auto it = writable.begin(); it != writable.end(); ++it)
+      fields.insert(it.key(), QJsonArray::fromStringList(it.value()));
+    result.insert("writable_fields", fields);
+    result.insert("capabilities", QJsonArray{"cae_session_get", "cae_model_read", "cae_model_apply",
+                                              "cae_thermal_prism", "cae_mesh_generate", "cae_input"});
+    return result;
+  }
+  const QString session = params.value("session_id").toString();
+  const QString project = params.value("project_uuid").toString();
+  if (session != model_session_.session_id() || project != model_session_.project_uuid())
+    return failure("SESSION_MISMATCH");
+
+  if (method == "cae_model_read") {
+    auto result = state();
+    QJsonArray objects;
+    const QString kind = params.value("kind").toString();
+    const QString id = params.value("object_id").toString();
+    for (const auto& entry : collect_model_entries()) {
+      if ((!id.isEmpty() && entry.id != id) || (!kind.isEmpty() && entry.kind != kind))
+        continue;
+      objects.append(QJsonObject{{"object_id", entry.id}, {"kind", entry.kind},
+                                {"name", entry.name}, {"status", entry.status},
+                                {"parent_id", entry.parent_id},
+                                {"params", QJsonObject::fromVariantMap(entry.params)}});
+    }
+    if (!id.isEmpty() && objects.isEmpty()) return failure("OBJECT_NOT_FOUND");
+    result.insert("objects", objects);
+    result.insert("diagnostics", QJsonArray::fromVariantList(collect_workflow_issues()));
+    return result;
+  }
+
+  if (!writable_session) return failure("READ_ONLY", "Enable Tools > Allow local MCP model edits.");
+  const QString request = params.value("request_id").toString().trimmed();
+  const auto revision = params.value("expected_revision");
+  const auto operations = params.value("operations").toArray();
+  if (request.isEmpty() || request.size() > 128 || !revision.isDouble() ||
+      revision.toInteger(-1) < 0 || (method == "cae_model_apply" && operations.isEmpty()) || operations.size() > 64 ||
+      (params.contains("dry_run") && !params.value("dry_run").isBool()))
+    return failure("INVALID_ARGUMENT");
+  if (method != "cae_model_apply") {
+    for (const auto& key : params.keys())
+      if (!QStringList{"session_id", "project_uuid", "request_id", "expected_revision"}.contains(key) &&
+          !(method == "cae_input" && key == "action"))
+        return failure("UNSUPPORTED_FIELD", key, key);
+  }
+  const auto payload = method.toUtf8() + QJsonDocument(params).toJson(QJsonDocument::Compact);
+  const auto cached = model_requests_.constFind(request);
+  if (cached != model_requests_.constEnd()) {
+    if (cached->first != payload) return failure("REQUEST_CONFLICT");
+    auto reply = cached->second;
+    reply.insert("replayed", true);
+    return reply;
+  }
+  const QString blocked = model_session_.guard(session, project, revision.toInteger(), busy);
+  if (!blocked.isEmpty()) {
+    auto result = failure(blocked);
+    result.insert("model_revision", model_session_.revision());
+    return result;
+  }
+
+  if (method != "cae_model_apply") {
+    auto finish = [&](QJsonObject extra) {
+      auto result = state();
+      result.insert("request_id", request);
+      for (const auto& key : extra.keys()) result.insert(key, extra.value(key));
+      model_requests_.insert(request, {payload, result});
+      return result;
+    };
+    if (method == "cae_thermal_prism") {
+      const auto change = create_thermal_prism();
+      if (!change.ok) return failure(change.code, change.error, change.field);
+      return finish({{"aliases", QJsonObject::fromVariantMap(change.aliases)}});
+    }
+    if (!ThermalPrism::active(collect_model_entries()) || project_path_.isEmpty())
+      return failure("THERMAL_PRISM_REQUIRED");
+    if (method == "cae_mesh_generate") {
+      if (!gmsh_panel_) return failure("GMSH_REQUIRED");
+      bool ok = false;
+      QString message;
+      const auto connection = connect(gmsh_panel_, &GmshPanel::mesh_generation_finished,
+          this, [&](bool success, QString detail) { ok = success; message = detail; });
+      gmsh_panel_->generate_mesh();
+      disconnect(connection);
+      if (!ok) return failure("MESH_FAILED", message);
+      auto manifest = mesh_snapshot_;
+      manifest.mesh_path = QFileInfo(project_path_).dir().relativeFilePath(manifest.mesh_path);
+      if (!manifest.is_valid() || manifest.groups.size() != 5)
+        return failure("MESH_FAILED", "Invalid physical group manifest.");
+      return finish({{"manifest", QJsonObject::fromVariantMap(mesh_snapshot_.to_variant_map())}});
+    }
+    const QString action = params.value("action").toString();
+    if (!QStringList{"validate", "preview", "generate"}.contains(action))
+      return failure("INVALID_ARGUMENT", "Expected validate, preview or generate", "action");
+    const auto preview = preview_input();
+    if (!preview.errors.isEmpty()) {
+      auto result = failure("INPUT_INVALID", preview.errors.join("\n"));
+      result.insert("diagnostics", QJsonArray::fromVariantList(collect_workflow_issues()));
+      return result;
+    }
+    QJsonObject extra{{"action", action}, {"mesh_sha256", mesh_snapshot_.mesh_sha256}};
+    if (action == "generate") {
+      if (!sync_model_to_input()) return failure("INPUT_SYNC_FAILED");
+      const auto path = moose_panel_->moose_settings().value("input_path").toString();
+      auto* item = find_child_by_param(find_root_item("Input Cases"), "path", path);
+      if (!item) return failure("INPUT_REGISTRATION_FAILED");
+      extra.insert("input_case", QJsonObject::fromVariantMap(item->data(0, PropertyEditor::kParamsRole).toMap()));
+    }
+    if (action != "validate") {
+      extra.insert("input_text", action == "generate" ? moose_panel_->input_text() : preview.text);
+      extra.insert("report", preview.generated.generation_report);
+    }
+    return finish(extra);
+  }
+
+  const auto& doc = model_tree_adapter_->document();
+  QList<ModelEdit> edits;
+  for (const auto& operation : operations) {
+    const QJsonObject data = operation.toObject();
+    const QString op = data.value("op").toString();
+    ModelEdit edit;
+    edit.id = core::ObjectId(data.value("object_id").toString());
+    edit.name = data.value("name").toString().trimmed();
+    QStringList keys{"op"};
+    if (op == "create") {
+      edit.kind = data.value("kind").toString();
+      edit.alias = data.value("alias").toString();
+      keys << "kind" << "name" << "alias" << "set";
+    } else {
+      keys << "object_id";
+      const auto* target = doc.object(edit.id);
+      if (!target || doc.parentOf(edit.id) != core::ObjectId::root(target->kind()))
+        return failure("OBJECT_NOT_FOUND");
+      edit.kind = target->kind();
+      if (op == "update") {
+        edit.action = ModelEdit::Patch;
+        keys << "set";
+      } else if (op == "rename") {
+        edit.action = ModelEdit::Rename;
+        keys << "name";
+      } else if (op == "delete") {
+        if (!doc.children(edit.id).isEmpty()) return failure("OBJECT_HAS_CHILDREN");
+        edit.action = ModelEdit::Remove;
+      } else return failure("INVALID_OPERATION");
+    }
+    for (const auto& key : data.keys())
+      if (!keys.contains(key)) return failure("UNSUPPORTED_FIELD", key, key);
+    if (edit.kind == "Parts" && (op != "update" ||
+        doc.object(edit.id)->properties().to_variant_map().value("type") != "ThermalPrism"))
+      return failure("UNSUPPORTED_OPERATION");
+    if (!writable.contains(edit.kind)) return failure("UNSUPPORTED_KIND", edit.kind);
+    if (op == "create" || op == "rename") {
+      static const QRegularExpression symbol("^[A-Za-z_][A-Za-z0-9_-]*$");
+      if (!symbol.match(edit.name).hasMatch()) return failure("INVALID_FIELD", "Invalid name", "name");
+    }
+    if (data.contains("set") && !data.value("set").isObject()) return failure("INVALID_ARGUMENT");
+    const auto values = data.value("set").toObject();
+    if (op == "update" && values.isEmpty()) return failure("EMPTY_PATCH");
+    for (auto it = values.begin(); it != values.end(); ++it) {
+      if (!writable.value(edit.kind).contains(it.key()))
+        return failure("UNSUPPORTED_FIELD", it.key(), it.key());
+      if (!it->isString() && !it->isDouble() && !it->isBool())
+        return failure("INVALID_FIELD", "Expected a scalar", it.key());
+      const auto value = it->toVariant().toString();
+      if (value.contains('\n') || value.contains('\r'))
+        return failure("INVALID_FIELD", "Expected a single line", it.key());
+      edit.params.insert(it.key(), value);
+    }
+    if (op == "create") edit.params = normalize_params_for_kind(edit.kind, edit.params);
+    edits << edit;
+  }
+  const auto change = apply_model_edits(edits, ModelSession::Confirm,
+                                         params.value("dry_run").toBool());
+  if (!change.ok) {
+    auto result = failure(change.code, change.error, change.field);
+    result.insert("object_id", change.object_id);
+    result.insert("references", QJsonArray::fromStringList(change.references));
+    result.insert("model_revision", model_session_.revision());
+    return result;
+  }
+  if (!change.dry_run && !change.changed.isEmpty()) {
+    property_editor_->set_item(nullptr);
+    if (change.structural) {
+      const core::ObjectId first(change.changed.first());
+      model_tree_adapter_->project_document(doc.contains(first) ? first :
+                                            core::ObjectId::root(edits.first().kind));
+    }
+    property_editor_->set_item(model_tree_->currentItem());
+    push_context_to_moose_panel();
+    refresh_module_pages();
+  }
+  auto result = state();
+  result.insert("request_id", request);
+  result.insert("dry_run", change.dry_run);
+  result.insert("changed", QJsonArray::fromStringList(change.changed));
+  result.insert("invalidated", QJsonArray::fromStringList(change.invalidated));
+  result.insert("aliases", QJsonObject::fromVariantMap(change.aliases));
+  model_requests_.insert(request, {payload, result});
+  return result;
+}
+
+}  // namespace gmp

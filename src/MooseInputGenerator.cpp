@@ -1,3 +1,6 @@
+#include <QSet>
+#include <QJsonArray>
+#include <algorithm>
 #include "gmp/MooseInputGenerator.h"
 
 #include <QFileInfo>
@@ -56,7 +59,7 @@ QString build_block_from_root(const EntryView& items, const QString& block_name,
       if (it.key() == "type") {
         continue;
       }
-      if (skip_keys.contains(it.key())) {
+      if (skip_keys.contains(it.key()) || it.key() == "region_section" || it.key() == "role") {
         continue;
       }
       out += QString("    %1 = %2\n")
@@ -113,12 +116,12 @@ QString build_functions_block(const EntryView& items) {
   return out;
 }
 
-QString build_variables_block(const EntryView& items) {
+QString build_variables_block(const EntryView& items, const QString& root = "Variables") {
   if (items.isEmpty()) {
     return QString();
   }
   QString out;
-  out += "[Variables]\n";
+  out += "[" + root + "]\n";
   for (const auto* child : items) {
     const QString name = child->name;
     out += QString("  [%1]\n").arg(name);
@@ -128,7 +131,7 @@ QString build_variables_block(const EntryView& items) {
     out += QString("    order = %1\n").arg(order);
     out += QString("    family = %1\n").arg(family);
     for (auto it = params.begin(); it != params.end(); ++it) {
-      if (it.key() == "order" || it.key() == "family" ||
+      if (it.key() == "role" || it.key() == "order" || it.key() == "family" ||
           it.key() == "type") {
         continue;
       }
@@ -359,7 +362,6 @@ QString build_materials_block(const EntryView& items,
     }
   }
   if (!has_cdp) {
-    // 无 CDP 子项时完全沿用原通用生成路径（demo 流程不受影响）。
     return build_block_from_root(items, "Materials", "GenericConstantMaterial",
                                  {});
   }
@@ -508,11 +510,12 @@ QString build_executioner_block(const EntryView& items, bool chinese_ui,
                                     "dtmin",           "dtmax",
                                     "petsc_options_iname",
                                     "petsc_options_value"};
-  const bool has_timestepper =
+  const bool has_timestepper = type != "Steady" &&
       !params.value("timestepper_type").toString().trimmed().isEmpty();
 
   QStringList consumed = QStringList{"type", "status", "state"} +
                          timestepper_keys + preconditioning_keys + ordered_keys;
+  if (type == "Steady") consumed << "dt";
   consumed << "scheme";
   consumed << "predictor_type" << "predictor_scale";
   if (has_timestepper) {
@@ -532,6 +535,8 @@ QString build_executioner_block(const EntryView& items, bool chinese_ui,
     out += QString("  scheme = %1\n").arg(scheme);
   }
   for (const auto& key : ordered_keys) {
+    if (type == "Steady" && QStringList{"start_time","end_time","num_steps","dtmin","dtmax"}.contains(key))
+      continue;
     const QString value = params.value(key).toString().trimmed();
     if (!value.isEmpty()) {
       out += QString("  %1 = %2\n").arg(key).arg(
@@ -816,7 +821,7 @@ QVariantMap outputs_package_config(const EntryView& output_items) {
   if (!any_exodus_key) {
     exodus_on = true;
   }
-  const bool package_active = !field_vars.isEmpty() ||
+  const bool package_active = (any_csv_key && csv_on) || !field_vars.isEmpty() ||
                               history_profile == "cdp_uniaxial_z" ||
                               hist_reaction ||
                               hist_disp_avg || hist_extremum || times_enabled ||
@@ -1204,7 +1209,12 @@ QString build_generation_report(const MooseInputGenerator::Input& input) {
     }
   }
   append_children(input.entries, "Functions", "Functions");
-  append_children(input.entries, "Variables", "Variables");
+  for (auto* child : entries_of(input.entries, "Variables")) {
+    const QString root = child->params.value("role") == "auxiliary" ? "AuxVariables" : "Variables";
+    lines << QString("[%1/%2] <- Model Tree Variables/%2").arg(root, child->name);
+    if (child->params.contains("initial_condition"))
+      lines << QString("[%1/%2/initial_condition] <- Variables/%2.initial_condition").arg(root, child->name);
+  }
   append_children(input.entries, "BC", "BCs");
   for (const auto* child : entries_of(input.entries, "Loads")) {
     lines << QString("[%1/%2] <- Model Tree Loads/%2 (Physical Group=%3)")
@@ -1249,6 +1259,10 @@ QString build_generation_report(const MooseInputGenerator::Input& input) {
   const EntryView outputs = entries_of(input.entries, "Outputs");
   if (!outputs.isEmpty()) {
     for (const auto* child : outputs) {
+      if (child->params.value("role") == "scalar_postprocessor") {
+        lines << QString("[Postprocessors/%1] <- Model Tree Outputs/%1").arg(child->name);
+        continue;
+      }
       lines << QString("[Outputs] package <- Model Tree Outputs/%1")
                    .arg(child->name);
     }
@@ -1345,17 +1359,78 @@ QStringList MooseInputGenerator::generated_headers_with_prefix(
   return headers;
 }
 
-MooseInputGenerator::Output MooseInputGenerator::generate(const Input& input) {
+MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Output out;
+  Input input = source;
+  QStringList provenance;
+  // Limit the new projection to the native prism. Keep legacy advanced parameters intact.
+  const auto parts = entries_of(source.entries, "Parts");
+  if (std::any_of(parts.begin(), parts.end(), [](auto* p) { return p->params.value("type") == "ThermalPrism"; })) {
+    const auto sections = entries_of(source.entries, "Sections");
+    for (auto& entry : input.entries) {
+      auto& params = entry.params;
+      QString block = entry.kind;
+      QString type = params.value("type").toString();
+      QString path = block + "/" + entry.name;
+      QStringList internal;
+      if (entry.kind == "Materials") {
+        for (auto* section : sections) {
+          if (section->name != params.value("region_section") &&
+              section->params.value("material") != entry.name) continue;
+          params["block"] = section->params.value("block");
+          provenance << QString("[%1/block] <- Sections/%2.block").arg(path, section->name);
+        }
+      } else if (entry.kind == "Physics") {
+        type = params.value("action").toString();
+        path = "Physics/SolidMechanics/" + type + "/" + entry.name;
+        internal << "action" << "save_in_resid";
+      } else if (entry.kind == "Steps") {
+        path = block = "Executioner";
+      } else if (entry.kind == "BC") {
+        block = "BCs";
+        path = block + "/" + entry.name;
+      } else if (entry.kind == "Variables" && params.value("role") == "auxiliary") {
+        block = "AuxVariables";
+        type = "MooseVariable";
+        path = block + "/" + entry.name;
+        internal << "role";
+      } else if (entry.kind == "Outputs" && params.value("role") == "scalar_postprocessor") {
+        block = "Postprocessors";
+        path = block + "/" + entry.name;
+        internal << "role";
+      } else continue;
+      const auto schema = input.mapping.object_schema(block, type);
+      if (schema.isEmpty()) {
+        out.errors << "No HC mapping for " + block + "/" + type;
+        continue;
+      }
+      QStringList allowed;
+      for (const auto* list : {"required_params", "optional_params"})
+        for (const auto& field : schema.value(list).toArray()) allowed << field.toString();
+      for (const auto& key : params.keys()) {
+        if (internal.contains(key)) continue;
+        if (!allowed.contains(key) || params.value(key).toString().isEmpty()) {
+          params.remove(key);
+          continue;
+        }
+        if ((entry.kind == "Materials" && key == "block") ||
+            (entry.kind == "Variables" && key == "initial_condition")) continue;
+        provenance << QString("[%1/%2] <- %3/%4.%2").arg(path, key, entry.kind, entry.name);
+      }
+    }
+  }
   out.mesh = build_mesh_block(input);
   const EntryView functions = entries_of(input.entries, "Functions");
-  const EntryView variables = entries_of(input.entries, "Variables");
+  EntryView variables, auxiliary, statistics, outputs;
+  for (auto* v : entries_of(input.entries, "Variables"))
+    (v->params.value("role") == "auxiliary" ? auxiliary : variables) << v;
+  for (auto* v : entries_of(input.entries, "Outputs"))
+    (v->params.value("role") == "scalar_postprocessor" ? statistics : outputs) << v;
   const EntryView materials = entries_of(input.entries, "Materials");
   const EntryView sections = entries_of(input.entries, "Sections");
   const EntryView bcs = entries_of(input.entries, "BC");
   const EntryView loads = entries_of(input.entries, "Loads");
   const EntryView interactions = entries_of(input.entries, "Interactions");
-  const EntryView outputs = entries_of(input.entries, "Outputs");
   const EntryView steps = entries_of(input.entries, "Steps");
   const EntryView physics = entries_of(input.entries, "Physics");
   const EntryView vector_postprocessors =
@@ -1389,10 +1464,44 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& input) {
                                             sections, &out.console_warnings);
   out.postprocessors =
       build_postprocessors_block(outputs_cfg, &out.console_warnings);
+  auto merge = [](QString& root, const QString& extra) {
+    if (extra.isEmpty()) return;
+    root = root.isEmpty() ? extra : root.left(root.lastIndexOf("[]")) + extra.mid(extra.indexOf('\n') + 1);
+  };
+  merge(out.aux_variables, build_variables_block(auxiliary, "AuxVariables"));
+  for (auto* stat : statistics) {
+    const bool side = stat->params.value("type") == "SideAverageValue";
+    QStringList skip = stat->params.keys();
+    for (const auto& key : QStringList{"variable", "execute_on", side ? "boundary" : "block"})
+      if (!stat->params.value(key).toString().isEmpty()) skip.removeAll(key);
+    merge(out.postprocessors, build_block_from_root({stat}, "Postprocessors", {}, skip));
+  }
+  QSet<QString> names;
+  auto unique = [&](const QString& name) {
+    if (names.contains(name)) out.errors << "Duplicate generated name: " + name;
+    names.insert(name);
+  };
+  for (auto* action : physics) {
+    if (action->params.value("add_variables").toBool())
+      for (const auto& name : input.displacements.simplified().split(' ', Qt::SkipEmptyParts))
+        unique(name);
+    for (const auto& name : action->params.value("generate_output").toString().simplified().split(' ', Qt::SkipEmptyParts))
+      unique(name);
+  }
+  const QRegularExpression child(R"((?m)^  \[([^\]\n]+)\])");
+  auto check_names = [&](const QString& text) {
+    auto matches = child.globalMatch(text);
+    while (matches.hasNext()) unique(matches.next().captured(1));
+  };
+  check_names(out.variables);
+  check_names(out.aux_variables);
+  names.clear();
+  check_names(out.postprocessors);
   out.vector_postprocessors = build_block_from_root(
       vector_postprocessors, "VectorPostprocessors", "LineValueSampler", {});
   out.times = build_times_block(outputs_cfg, &out.times_header);
   out.generation_report = build_generation_report(input);
+  if (!provenance.isEmpty()) out.generation_report += "\n" + provenance.join("\n") + "\n";
   return out;
 }
 

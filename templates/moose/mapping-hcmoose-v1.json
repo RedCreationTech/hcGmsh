@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "MOOSE 输入 blocks 与对象类型的版本化映射注册表（Phase 0 基线）",
   "blocks": {
     "Mesh": {
@@ -174,8 +174,9 @@
       "objects": {
         "MooseVariable": {
           "required_params": ["order", "family"],
-          "optional_params": ["block"],
+          "optional_params": ["block", "initial_condition"],
           "param_schema": {
+            "initial_condition": { "type": "scalar", "unit": "K", "label": "初值" },
             "order": { "type": "enum", "enum": ["FIRST", "SECOND"], "label": "阶次" },
             "family": { "type": "enum", "enum": ["LAGRANGE", "MONOMIAL"], "label": "函数族" }
           }
@@ -477,8 +478,12 @@
         },
         "Steady": {
           "required_params": ["type", "solve_type"],
-          "optional_params": ["l_max_its", "nl_max_its"],
+          "optional_params": ["l_max_its", "nl_max_its", "nl_abs_tol", "nl_rel_tol", "petsc_options_iname", "petsc_options_value"],
           "param_schema": {
+            "nl_abs_tol": { "type": "scalar", "label": "绝对容差" },
+            "nl_rel_tol": { "type": "scalar", "label": "相对容差" },
+            "petsc_options_iname": { "type": "string", "label": "PETSc 选项" },
+            "petsc_options_value": { "type": "string", "label": "PETSc 值" },
             "type": { "type": "enum", "value": "Steady", "readonly": true },
             "solve_type": { "type": "enum", "enum": ["PJFNK", "NEWTON"], "label": "求解类型" }
           }
@@ -501,6 +506,24 @@
     "Postprocessors": {
       "description": "历史输出后处理",
       "objects": {
+        "ElementAverageValue": {
+          "required_params": ["type", "variable", "execute_on"],
+          "optional_params": ["block"],
+          "param_schema": {
+            "variable": { "type": "variable_ref", "label": "变量" },
+            "block": { "type": "physical_group_list", "dim": 3, "label": "体域" },
+            "execute_on": { "type": "enum", "enum": ["TIMESTEP_END"], "label": "执行时刻" }
+          }
+        },
+        "SideAverageValue": {
+          "required_params": ["type", "variable", "boundary", "execute_on"],
+          "optional_params": [],
+          "param_schema": {
+            "variable": { "type": "variable_ref", "label": "变量" },
+            "boundary": { "type": "physical_group_list", "dim": 2, "label": "边界" },
+            "execute_on": { "type": "enum", "enum": ["TIMESTEP_END"], "label": "执行时刻" }
+          }
+        },
         "NodalVariableValue": {
           "required_params": ["type", "variable", "nodeid"],
           "optional_params": ["execute_on"],

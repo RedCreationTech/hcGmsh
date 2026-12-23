@@ -1,0 +1,153 @@
+#include <QCoreApplication>
+#include <QFile>
+#include <QJsonArray>
+#include <QTemporaryDir>
+#include <cmath>
+
+#include "gmp/McpServer.h"
+#include "gmp/ModelSession.h"
+#include "gmp/ProjectSchema.h"
+#include "gmp/PropertyBag.h"
+
+using namespace gmp;
+using namespace gmp::core;
+
+#define CHECK(x) do { if (!(x)) qFatal("line %d: %s", __LINE__, #x); } while (0)
+
+static QByteArray read_fixture(const QString& name) {
+  QFile file("tests/fixtures/native-m1/" + name);
+  CHECK(file.open(QIODevice::ReadOnly));
+  return file.readAll();
+}
+
+static ModelEdit add(QString kind, QString name, QVariantMap params = {}, QString status = {}) {
+  ModelEdit edit;
+  edit.kind = kind;
+  edit.name = name;
+  edit.params = params;
+  edit.status = status;
+  edit.alias = name;
+  return edit;
+}
+
+int main(int argc, char** argv) {
+  QCoreApplication app(argc, argv);
+  // Frozen reference, independent of the historical out/ and the course directory.
+  CHECK(read_fixture("bar.geo").contains("Physical Surface(\"right\", 3)"));
+  CHECK(read_fixture("bar.i").contains("active = 'left_x sym_y sym_z'"));
+  const auto row = read_fixture("free_out.csv").trimmed().split('\n').last().split(',');
+  CHECK(row.size() == 4 && row[1].toDouble() == 313.15);
+  CHECK(std::abs(row[3].toDouble() - 0.0002) < 1e-6 && std::abs(row[2].toDouble()) < 1e4);
+
+  ProjectStore store;
+  ProjectData data;
+  ProjectDocument old;
+  QString error;
+  CHECK(store.load_file("tests/fixtures/project-v1-minimal.gmp.yaml", &data, &error, &old));
+  CHECK(data.native_workflow.isEmpty() && !model_entries(old).isEmpty());
+  ModelSession session;
+  ProjectDocument doc;
+  TransactionManager tx;
+  ModelValidator rules;
+  rules.profile = "hc_moose-opt";
+  rules.displacements = "disp_x disp_y disp_z";
+  CHECK(rules.mapping.load("templates/moose/mapping-hcmoose-v1.json"));
+  rules.mesh.mesh_dim = 3;
+  rules.mesh.mesh_sha256 = QString(64, 'a');
+  rules.mesh.groups = {{"concrete", 3, {1}, 1, 805}, {"left", 2, {2}, 1, 14}};
+  rules.mesh_path = "tests/fixtures/native-m1/bar.geo"; // existence only, no solver
+  for (const auto& root : project_schema::model_root_nodes())
+    doc.addObject(std::make_unique<ProjectObject>(root, root, ObjectId::root(root)));
+  auto apply = [&](const QList<ModelEdit>& edits, bool dry_run = false) {
+    return session.apply(doc, tx, edits, rules, ModelSession::Confirm, dry_run);
+  };
+  auto first = apply({
+      add("Materials", "elasticity", {{"type", "ComputeIsotropicElasticityTensor"},
+                                      {"youngs_modulus", "3e10"}, {"poissons_ratio", "0.2"}}),
+      add("Sections", "section", {{"type", "SolidSection"}, {"material", "elasticity"},
+                                  {"block", "concrete"}}),
+      add("Variables", "T", {{"initial_condition", "313.15"}}),
+      add("Materials", "thermal", {{"type", "ComputeThermalExpansionEigenstrain"},
+          {"temperature", "T"}, {"thermal_expansion_coeff", "1e-5"},
+          {"eigenstrain_name", "thermal_expansion"}}),
+      add("Physics", "solid", {{"action", "QuasiStatic"}, {"block", "concrete"}, {"strain", "SMALL"}}),
+      add("BC", "left_x", {{"type", "DirichletBC"}, {"variable", "disp_x"},
+                            {"boundary", "left"}, {"value", 0}}),
+      add("Steps", "steady", {{"type", "Steady"}}), add("Outputs", "out")});
+  CHECK(first.ok && session.revision() == 1 && tx.auditLog().size() == 1);
+  CHECK(rules.validate(model_entries(doc)).isEmpty());
+  auto incomplete = model_entries(doc);
+  incomplete.removeIf([](const auto& entry) { return entry.kind == "Variables"; });
+  const auto missing = rules.validate(incomplete);
+  CHECK(missing.size() == 1 && missing.first().toMap()["field"] == "temperature" &&
+        missing.first().toMap()["code"] == "INVALID_REFERENCE");
+  auto mc01 = model_entries(doc);
+  mc01.removeIf([](const auto& entry) { return entry.kind == "Physics"; });
+  const auto sampler = rules.validate(mc01);
+  CHECK(sampler.size() == 1 && sampler.first().toMap()["root"] == "VectorPostprocessors");
+  auto bad = rules;
+  bad.mesh.groups[1].dim = 3;
+  const auto wrong_dim = bad.validate(model_entries(doc));
+  CHECK(wrong_dim.size() == 1 && wrong_dim.first().toMap()["field"] == "boundary");
+  CHECK(wrong_dim.first().toMap()["object_id"] == first.aliases["left_x"]);
+  const auto id = [&](const QString& name) { return ObjectId(first.aliases.value(name).toString()); };
+  auto derived = apply({add("Mesh", "mesh", {}, "Generated"),
+                        add("Jobs", "R20", {}, "Success"), add("Results", "field")});
+  CHECK(derived.ok);
+  CHECK(apply({add("Input Cases", "input")}).ok && session.revision() == 1);
+  const auto before = doc.to_variant_list();
+  const auto mesh = session.mesh_token();
+  ModelEdit patch;
+  patch.id = id("T");
+  patch.action = ModelEdit::Patch;
+  patch.params = {{"initial_condition", "323.15"}};
+  CHECK(apply({patch}, true).ok && before == doc.to_variant_list());
+  auto restore = patch;
+  restore.params["initial_condition"] = "313.15";
+  CHECK(apply({patch, restore}).changed.isEmpty() && before == doc.to_variant_list());
+  auto wrong = patch;
+  wrong.params["initial_condition"] = "bad";
+  ModelEdit rename;
+  rename.action = ModelEdit::Rename;
+  rename.id = id("elasticity");
+  rename.name = "elastic";
+  const auto failed = apply({rename, wrong});
+  CHECK(!failed.ok && failed.field == "initial_condition" && !tx.inTransaction());
+  CHECK(before == doc.to_variant_list() && session.revision() == 1);
+  ModelEdit remove;
+  remove.action = ModelEdit::Remove;
+  remove.id = id("elasticity");
+  CHECK(apply({remove}).code == "OBJECT_REFERENCED");
+  const auto next = apply({rename, patch});
+  CHECK(next.ok && next.invalidated.size() == 1 && session.revision() == 2);
+  CHECK(doc.object(ObjectId(next.invalidated.first()))->kind() == "Input Cases");
+  CHECK(doc.object(id("section"))->properties().get("material") == "elastic");
+  CHECK(doc.object(ObjectId(derived.aliases["R20"].toString()))->statusText() == "Success");
+  CHECK(session.mesh_token() == mesh);
+  CHECK(apply({patch}).changed.isEmpty() && session.revision() == 2);
+  CHECK(session.guard(session.session_id(), session.project_uuid(), 1, false) == "REVISION_CONFLICT");
+  CHECK(session.guard(session.session_id(), session.project_uuid(), 2, true) == "EDITOR_BUSY");
+  CHECK(apply({add("Parts", "bar")}).ok && mesh != session.mesh_token());
+  CHECK(doc.object(ObjectId(derived.aliases["mesh"].toString()))->statusText() == "Stale");
+  QTemporaryDir temp;
+  const auto path = temp.filePath("roundtrip.gmp.yaml");
+  ProjectData saved, restored;
+  saved.native_workflow = session.metadata();
+  saved.model_roots = project_schema::model_root_nodes();
+  CHECK(temp.isValid() && store.save_file(path, saved, &error, &doc));
+  ProjectDocument reopened;
+  CHECK(store.load_file(path, &restored, &error, &reopened));
+  CHECK(reopened.object(id("T")) != nullptr);
+  const auto previous = session.session_id();
+  const auto project = session.project_uuid();
+  session.reset(restored.native_workflow);
+  CHECK(session.project_uuid() == project && session.revision() == 3);
+  CHECK(session.guard(previous, project, 3, false) == "SESSION_MISMATCH");
+  McpServer server;
+  bool is_error = false;
+  CHECK(server.call_tool("cae_model_apply", {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
+  const auto tools = server.handle_request({{"jsonrpc", "2.0"}, {"id", 1},
+                                            {"method", "tools/list"}})["result"].toObject()["tools"].toArray();
+  CHECK(tools.size() == 45);
+  qInfo("Native session, validation, rollback, dependencies and metadata passed");
+}

@@ -11,7 +11,7 @@ cmake --build build -j4
 # 单元测试
 ctest --test-dir build --output-on-failure
 
-# 全量真实点击 GUI 巡览（当前基线 119 步）
+# 全量真实点击 GUI 巡览（当前基线 121 步）
 mkdir -p /tmp/gmp-ui-tour
 GMP_TOUR_REAL_CLICKS=1 GMP_SCREENSHOT_DIR=/tmp/gmp-ui-tour ./build/gmp_ise
 
@@ -54,6 +54,8 @@ GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=<步骤名片段> \
 | 项目重开物理组清单/引用校验恢复（2026-09-17-019） | `project_reopen_group_contract` |
 | 另存为副本网格路径迁移（2026-09-17-024） | `project_save_as_mesh_migration_contract` |
 | 保存可便携化：外部文件收编项目工作目录 + 相对路径落盘/加载解析（2026-12-18） | `project_portable_relative_paths_contract` |
+| M2 混凝土自由热膨胀原生网格、表单与输入（配套定向 CTest 为 `gmp_native_input`） | `native_prism_contract` |
+| M1 原生 MCP 与人工建模交接（配套定向 CTest 为 `gmp_native_session`） | `native_model_session_contract` |
 | 树↔文档投影一致性（TASK-V02-014，含真实 G1 等价判据） | `model_tree_projection_contract` |
 | V01 演示菜单合同（载入 V01 单轴拉伸，真实菜单 action） | `v01_demo_menu_contract` |
 | 模块弹窗样式采集（42 张逐 TAB 截图，需 GMP_UI_AUDIT=1） | `audit_`（如 `audit_form`、`audit_mesh`） |

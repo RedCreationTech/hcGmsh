@@ -1,7 +1,7 @@
 {
   "id": "hc_moose-opt",
   "display_name": "HC MOOSE CAE [prototype]",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "status": "prototype",
   "status_note": "Round B MC01 热传导与 MC02 热-结构耦合人工闭环已通过；MC03 无摩擦接触最小实现待人工验证。",
   "solver_program": "hc_moose-opt",
@@ -23,7 +23,7 @@
       "display_name": "固体力学路由验证",
       "dimensions": [2, 3],
       "supported_blocks": [
-        "Mesh", "GlobalParams", "Variables", "ICs", "Kernels", "Materials",
+        "Mesh", "GlobalParams", "Variables", "AuxVariables", "ICs", "Kernels", "Materials",
         "BCs", "Functions", "Constraints", "Contact", "Executioner",
         "Preconditioning", "Postprocessors", "VectorPostprocessors", "Outputs",
         "Physics/SolidMechanics/QuasiStatic"
@@ -32,7 +32,7 @@
   ],
   "mapping_registry": {
     "path": "../mapping-hcmoose-v1.json",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "check_command": "{solver} -i {input} --check-input",
   "support_level": "prototype",

@@ -58,6 +58,7 @@ class PropertyEditor : public QWidget {
       std::function<bool(QTreeWidgetItem*, const QString&,
                          const QVariantMap&)> callback);
   bool validate_current(QStringList* issues = nullptr);
+  void focus_field(const QString& field);
   // 参数级校验（纯查询）：返回缺失/异常项列表，供表单与巡览合同复用。
   QStringList validate_params(const QString& kind,
                               const QVariantMap& params) const;

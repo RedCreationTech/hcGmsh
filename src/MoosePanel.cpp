@@ -1,3 +1,4 @@
+#include "gmp/InputWorkflow.h"
 #include "gmp/MoosePanel.h"
 
 #include "gmp/IconFactory.h"
@@ -2107,57 +2108,7 @@ void MoosePanel::run_task(bool check_only) {
 QString MoosePanel::upsert_block(const QString& input,
                                  const QString& block_name,
                                  const QString& block_text) const {
-  const QString trimmed = block_text.trimmed();
-  QString out = input;
-  // 顶层 MOOSE 块及其闭合行都必须一起替换。旧实现只匹配到根级
-  // `[]` 之前，导致每次同步都会遗留一个孤立的 `[]`。
-  const QRegularExpression open_re(
-      QString(R"((?m)^\[%1\][ \t]*\r?$)")
-          .arg(QRegularExpression::escape(block_name)));
-  const QRegularExpression close_re(R"((?m)^\[\][ \t]*\r?$)");
-  const auto open = open_re.match(out);
-  const auto close = open.hasMatch()
-                         ? close_re.match(out, open.capturedEnd())
-                         : QRegularExpressionMatch();
-  if (open.hasMatch() && close.hasMatch()) {
-    int replace_end = close.capturedEnd();
-    if (replace_end < out.size() && out.at(replace_end) == '\n') {
-      ++replace_end;
-    }
-    // 顺手清理由旧替换逻辑已经产生、且紧邻当前根闭合行的孤立 `[]`。
-    while (replace_end < out.size()) {
-      const auto extra = close_re.match(
-          out, replace_end, QRegularExpression::NormalMatch,
-          QRegularExpression::AnchorAtOffsetMatchOption);
-      if (!extra.hasMatch()) {
-        break;
-      }
-      replace_end = extra.capturedEnd();
-      if (replace_end < out.size() && out.at(replace_end) == '\n') {
-        ++replace_end;
-      }
-    }
-    out.replace(open.capturedStart(), replace_end - open.capturedStart(),
-                trimmed.isEmpty() ? QString() : trimmed + "\n");
-  } else {
-    // 模型树中没有该类对象时，空块意味着删除既有受管块；若输入中本来
-    // 就没有该块，则无需改动。
-    if (trimmed.isEmpty()) {
-      return input;
-    }
-    out = out.trimmed();
-    if (!out.isEmpty()) {
-      out += "\n\n";
-    }
-    out += trimmed;
-    out += "\n";
-  }
-  // 删除块可能把其前后空行拼成三行以上，统一保持块间一个空行。
-  out.replace(QRegularExpression("\\n{3,}"), "\n\n");
-  if (!out.trimmed().isEmpty()) {
-    out = out.trimmed() + "\n";
-  }
-  return out;
+  return InputWorkflow::upsert_block(input, block_name, block_text);
 }
 
 QString MoosePanel::resolve_exodus_path(const QString& token) const {
@@ -2855,75 +2806,7 @@ QString MoosePanel::template_tm_file_mesh(const QString& mesh_path) const {
 QString MoosePanel::inject_mesh_block(const QString& input,
                                       const QString& mesh_path,
                                       const QString& patch_update_strategy) const {
-  const QString block = patch_update_strategy.isEmpty() ? QStringList({
-      "[Mesh/file]",
-      "  type = FileMeshGenerator",
-      QString("  file = %1").arg(mesh_path),
-      "[]",
-  }).join('\n') : QString("[Mesh]\n  patch_update_strategy = %1\n  [file]\n"
-                         "    type = FileMeshGenerator\n    file = %2\n  []\n[]")
-                     .arg(patch_update_strategy,
-                          MooseInputGenerator::quote_moose_value_if_needed(mesh_path));
-
-  // 旧式顶层 [Mesh] 块（含 FileMesh/GeneratedMesh 及其子块）整体升级替换，
-  // 不并存两个网格定义。
-  QStringList lines = input.split('\n');
-  int start = -1;
-  int end = -1;
-  for (int i = 0; i < lines.size(); ++i) {
-    if (lines[i].trimmed() == "[Mesh]") {
-      start = i;
-      for (int j = i + 1; j < lines.size(); ++j) {
-        // 只接受列 0 的结束符。旧式 [Mesh] 可能包含缩进子块，若用
-        // trimmed() 判断会误把内层 "  []" 当成整个 [Mesh] 的结尾，
-        // 替换后遗留第二个顶层 []。
-        if (lines[j].trimmed() == "[]" &&
-            !lines[j].startsWith(' ') && !lines[j].startsWith('\t')) {
-          end = j;
-          break;
-        }
-      }
-      break;
-    }
-  }
-
-  if (start >= 0 && end >= start) {
-    lines.erase(lines.begin() + start, lines.begin() + end + 1);
-    lines.insert(start, block);
-    return lines.join('\n');
-  }
-
-  // 已有 [Mesh/...] 子块（无顶层包装）时按 upsert 语义整体替换。
-  // 同时兼容并清理由旧缺陷生成、紧跟在 Mesh 子块后的孤立第二个 []。
-  start = -1;
-  end = -1;
-  for (int i = 0; i < lines.size(); ++i) {
-    if (!lines[i].startsWith(' ') && !lines[i].startsWith('\t') &&
-        lines[i].trimmed().startsWith("[Mesh/")) {
-      start = i;
-      for (int j = i + 1; j < lines.size(); ++j) {
-        if (lines[j].trimmed() == "[]" &&
-            !lines[j].startsWith(' ') && !lines[j].startsWith('\t')) {
-          end = j;
-          break;
-        }
-      }
-      break;
-    }
-  }
-  if (start >= 0 && end >= start) {
-    if (end + 1 < lines.size() && lines[end + 1].trimmed() == "[]" &&
-        !lines[end + 1].startsWith(' ') &&
-        !lines[end + 1].startsWith('\t')) {
-      ++end;
-    }
-    lines.erase(lines.begin() + start, lines.begin() + end + 1);
-    lines.insert(start, block);
-    return lines.join('\n');
-  }
-
-  // Prepend if not found.
-  return block + "\n\n" + input;
+  return InputWorkflow::inject_mesh_block(input, mesh_path, patch_update_strategy);
 }
 
 QString MoosePanel::inject_bcs_block(const QString& input,

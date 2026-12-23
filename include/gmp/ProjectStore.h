@@ -50,6 +50,7 @@ struct ProjectModelEntry {
 
 struct ProjectData {
   int schema_version = 2;
+  QVariantMap native_workflow;  // absent for legacy projects
   QVariantMap application_profile;
   QVariantMap unit_contract;
   PhysicalGroupManifest mesh_snapshot;

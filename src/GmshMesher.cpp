@@ -1,3 +1,5 @@
+#include "gmp/PhysicalGroupService.h"
+#include <numeric>
 #include "gmp/GmshMesher.h"
 
 #include <QDir>
@@ -25,6 +27,73 @@ namespace gmp {
 namespace {
 
 std::atomic<unsigned long long> generated_mesh_model_sequence{0};
+
+struct PrismFace {
+  const char* name;
+  int tag;
+  int axis;
+  double value;
+};
+
+QList<PrismFace> prism_faces(const MeshJobSpec& spec) {
+  return {{"left", 2, 0, 0}, {"right", 3, 0, spec.size_x},
+          {"ysym", 4, 1, 0}, {"zsym", 5, 2, 0}};
+}
+
+void build_prism(const MeshJobSpec& spec) {
+  gmsh::model::add("gmp_thermal_prism");
+  const int box = gmsh::model::occ::addBox(0, 0, 0, spec.size_x, spec.size_y, spec.size_z);
+  gmsh::model::occ::synchronize();
+  gmsh::model::addPhysicalGroup(3, {box}, 1);
+  gmsh::model::setPhysicalName(3, 1, "concrete");
+  const auto faces = PhysicalGroupService::assembly_owner_entities("concrete", 2);
+  for (const auto& rule : prism_faces(spec)) {
+    std::vector<int> matches;
+    for (int face : faces) {
+      double com[3];
+      gmsh::model::occ::getCenterOfMass(2, face, com[0], com[1], com[2]);
+      if (std::abs(com[rule.axis] - rule.value) < 1e-9) matches.push_back(face);
+    }
+    if (matches.size() != 1) throw std::runtime_error("Ambiguous prism face selection.");
+    gmsh::model::addPhysicalGroup(2, matches, rule.tag);
+    gmsh::model::setPhysicalName(2, rule.tag, rule.name);
+  }
+}
+
+// Read the worker's actual element memberships before replacing a good file.
+void verify_prism(const MeshJobSpec& spec) {
+  auto rules = prism_faces(spec);
+  rules.append({"concrete", 1, -1, 0});
+  for (const auto& rule : rules) {
+    const int dim = rule.axis < 0 ? 3 : 2;
+    std::string name;
+    gmsh::model::getPhysicalName(dim, rule.tag, name);
+    std::vector<int> entities, types;
+    std::vector<std::vector<size_t>> tags, nodes;
+    gmsh::model::getEntitiesForPhysicalGroup(dim, rule.tag, entities);
+    if (name != rule.name || entities.size() != 1)
+      throw std::runtime_error("Incorrect prism physical group.");
+    gmsh::model::mesh::getElements(types, tags, nodes, dim, entities.front());
+    if (types.size() != 1 || types.front() != (dim == 3 ? 4 : 2) || tags.front().empty())
+      throw std::runtime_error("Expected nonempty TRI3 faces and TET4 volume.");
+    if (dim == 2) {
+      std::vector<size_t> ids;
+      std::vector<double> xyz;
+      gmsh::model::mesh::getNodesForPhysicalGroup(dim, rule.tag, ids, xyz);
+      if (ids.empty()) throw std::runtime_error("Empty prism boundary.");
+      for (size_t i = rule.axis; i < xyz.size(); i += 3)
+        if (std::abs(xyz[i] - rule.value) > 1e-9)
+          throw std::runtime_error("Prism boundary coordinates do not match selection.");
+    } else {
+      std::vector<double> volumes;
+      gmsh::model::mesh::getElementQualities(tags.front(), volumes, "volume");
+      const double expected = spec.size_x * spec.size_y * spec.size_z;
+      const double actual = std::accumulate(volumes.begin(), volumes.end(), 0.0);
+      if (!std::isfinite(actual) || std::abs(actual - expected) > 1e-7 * expected)
+        throw std::runtime_error("Prism volume mismatch.");
+    }
+  }
+}
 
 struct StructuredMeshEligibility {
   bool eligible = false;
@@ -288,7 +357,9 @@ MeshJobPlan GmshMesher::prepare(
     std::vector<std::pair<int, int>> existing_entities;
     gmsh::model::getEntities(existing_entities, -1);
     const bool model_empty = existing_entities.empty();
-    if (model_empty) {
+    if (spec.thermal_prism) {
+      build_prism(spec);
+    } else if (model_empty) {
       if (!spec.use_sample_box) {
         throw MeshJobError(
             "No geometry in the current model. Import geometry, create a "
@@ -687,6 +758,7 @@ MeshJobOutcome GmshMesher::finalize(
         "mesh file.",
         MeshJobError::Kind::Generic);
   }
+  if (spec.thermal_prism) verify_prism(spec);
   if (plan.use_structured_mesh) {
     std::vector<int> generated_types;
     std::vector<std::vector<std::size_t>> generated_tags;

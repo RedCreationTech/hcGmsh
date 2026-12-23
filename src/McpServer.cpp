@@ -321,6 +321,44 @@ QJsonObject McpServer::handle_tools_list() {
 
   QJsonArray tools;
   tools.append(make_tool_def(
+      "cae_session_get", "读取已连接桌面工程的会话、版本与原生编辑权限（M2）。", {}));
+  tools.append(make_tool_def(
+      "cae_model_read", "读取活动 CAE 文档中的对象、稳定 ID、SI 参数及桌面工作流诊断。",
+      {{"session_id", prop_str("cae_session_get 返回值")},
+       {"project_uuid", prop_str("当前工程 UUID")},
+       {"kind", prop_str("可选根分类，如 Materials")},
+       {"object_id", prop_str("可选对象 ID")}}, {"session_id", "project_uuid"}));
+  QJsonObject target{{"session_id", prop_str("目标会话")}, {"project_uuid", prop_str("目标工程")},
+                     {"expected_revision", prop_int("最新 model_revision")},
+                     {"request_id", prop_str("本会话唯一请求号")}};
+  tools.append(make_tool_def("cae_thermal_prism",
+      "在已命名的空工程选择 HC 档案并创建混凝土自由热膨胀原生对象（20 K）。", target, target.keys()));
+  tools.append(make_tool_def("cae_mesh_generate",
+      "按活动棱柱部件和实例生成、校验并登记 TET4 网格。", target, target.keys()));
+  target.insert("action", prop_str("校验、预览或生成并登记当前输入", {"validate", "preview", "generate"}));
+  tools.append(make_tool_def("cae_input",
+      "自由热膨胀工程共享 CAE 结构化输入工作流。不会提交或保存项目。", target, target.keys()));
+  const QJsonObject operation{
+      {"type", "object"}, {"required", QJsonArray{"op"}},
+      {"properties", QJsonObject{
+          {"op", prop_str("操作", {"create", "update", "rename", "delete"})},
+          {"kind", prop_str("create 的根分类，见 writable_fields")},
+          {"name", prop_str("create 或 rename 的名称")},
+          {"object_id", prop_str("已存在对象的稳定 ID")},
+          {"alias", prop_str("create 的可选回执别名")},
+          {"set", prop_obj("create 或 update 的属性，采用求解单位")}}}};
+  tools.append(make_tool_def(
+      "cae_model_apply",
+      "在当前桌面工程按顺序原子编辑 CAE 属性。需先启用工具菜单的 MCP 编辑权限。"
+      "dry_run 仅预演，失败回滚。不会保存、求解或提交作业。",
+      {{"session_id", prop_str("目标会话")}, {"project_uuid", prop_str("目标工程")},
+       {"expected_revision", prop_int("上次读回的 model_revision")},
+       {"request_id", prop_str("本会话唯一请求号，预演和正式执行分别使用新号")},
+       {"dry_run", prop_bool("预演并回滚")},
+       {"operations", QJsonObject{{"type", "array"}, {"minItems", 1},
+                                  {"maxItems", 64}, {"items", operation}}}},
+      {"session_id", "project_uuid", "expected_revision", "request_id", "operations"}));
+  tools.append(make_tool_def(
       "list_specimen_templates",
       "列出全部支持的国标/ASTM/MT2.0 参数化标准试样模板及其默认尺寸、物理组与展示能力。",
       {}));
@@ -967,6 +1005,16 @@ QJsonObject McpServer::handle_prompts_get(const QJsonObject& params) {
 QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
                                  bool* is_error) {
   if (is_error) *is_error = false;
+  if (name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
+      name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
+    QJsonObject result;
+    QString error;
+    if (!call_gui_bridge(name, args, &result, &error, name == "cae_mesh_generate" ? 120000 : 10000)) {
+      result = {{"ok", false}, {"code", "GUI_REQUIRED"}, {"error", error}};
+    }
+    if (is_error) *is_error = !result.value("ok").toBool();
+    return result;
+  }
   if (name == QLatin1String("list_specimen_templates")) {
     return tool_list_specimen_templates();
   }

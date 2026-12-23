@@ -1,4 +1,5 @@
 #pragma once
+#include "gmp/InputWorkflow.h"
 
 #include <QMainWindow>
 #include <QHash>
@@ -16,7 +17,7 @@
 #include "gmp/PhysicalGroupManifest.h"
 #include "gmp/MooseInputGenerator.h"
 #include "gmp/ProjectStore.h"
-#include "gmp/TransactionManager.h"
+#include "gmp/ModelSession.h"
 
 class QPlainTextEdit;
 class QAction;
@@ -88,6 +89,10 @@ class MainWindow : public QMainWindow {
 
  private:
   void build_menu();
+  void run_native_model_session_contract();
+  void run_native_prism_contract();
+  ModelChange create_thermal_prism();
+  InputWorkflow::Preview preview_input() const;
   QJsonObject handle_mcp_bridge_rpc(const QString& method,
                                     const QJsonObject& params);
   void build_toolbar();
@@ -155,7 +160,7 @@ class MainWindow : public QMainWindow {
   QVariantMap normalize_params_for_kind(const QString& kind,
                                         const QVariantMap& params) const;
   void add_item_under_root(QTreeWidgetItem* root);
-  void remove_item(QTreeWidgetItem* item);
+  void remove_item(QTreeWidgetItem* item, ModelSession::Mode mode = ModelSession::Draft);
   void duplicate_item(QTreeWidgetItem* item);
   void rename_item(QTreeWidgetItem* item);
   // 浮动工作窗也是独立顶层窗口；新对话框必须以当前工作窗为瞬态父窗，
@@ -199,7 +204,13 @@ class MainWindow : public QMainWindow {
   void select_model_item_from_results_navigation(QTreeWidgetItem* item);
   void select_model_item_for_mesh_reference(int dim, int tag,
                                             bool physical_group);
-  void invalidate_downstream_from(const QString& source_kind);
+  QAction* allow_model_writes_ = nullptr;
+  ModelSession model_session_;
+  ModelValidator model_validator() const;
+  ModelChange apply_model_edits(const QList<ModelEdit>& edits,
+                                ModelSession::Mode mode, bool dry_run = false);
+  QJsonObject native_model_rpc(const QString& method, const QJsonObject& params);
+  QHash<QString, QPair<QByteArray, QJsonObject>> model_requests_;
   void start_submit_workflow();
   // G0 / W-05：收集并展示工作流预检结果，不修改模型树与输入文本。错误阻止
   // 快照与提交，警告仅提示；定位时选中模型树对象并打开对应属性表单。
@@ -334,7 +345,8 @@ class MainWindow : public QMainWindow {
   bool execute_document_command(
       const QString& label, std::unique_ptr<gmp::core::Command> command);
   bool commit_object_edit(QTreeWidgetItem* item, const QString& name,
-                          const QVariantMap& params);
+                          const QVariantMap& params,
+                          ModelSession::Mode mode = ModelSession::Draft);
   bool set_object_status(QTreeWidgetItem* item, const QString& status);
   // HARD-050：Document→Tree 单向投影适配器。
   ModelTreeAdapter* model_tree_adapter_ = nullptr;

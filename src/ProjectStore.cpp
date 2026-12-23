@@ -540,6 +540,11 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
 
     ProjectData data;
     data.schema_version = loaded_schema_version;
+    if (root["native_workflow"]) {
+      data.native_workflow = project_schema::yaml_map_to_variant_map(root["native_workflow"]);
+      if (data.native_workflow.value("version").toInt() != 1)
+        return fail("Unsupported native workflow version");
+    }
     data.application_profile =
         project_schema::yaml_map_to_variant_map(root["application_profile"]);
     data.unit_contract =
@@ -641,6 +646,8 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
     relativize_project_references(path, &payload);
     YAML::Node root;
     root["schema_version"] = payload.schema_version;
+    if (!payload.native_workflow.isEmpty())
+      root["native_workflow"] = project_schema::variant_map_to_yaml(payload.native_workflow);
     root["version"] = 2;  // 保留旧字段以兼容只读 version 的工具
     root["saved_at"] =
         QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();

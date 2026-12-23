@@ -13,6 +13,7 @@
 #include <QVariantMap>
 
 #include "gmp/PhysicalGroupManifest.h"
+#include "gmp/MooseMappingRegistry.h"
 #include "gmp/ProjectStore.h"
 
 namespace gmp {
@@ -24,6 +25,7 @@ class MooseInputGenerator {
     QString displacements;             // [GlobalParams]（档案解析结果注入）
     QString application_profile_id;    // 生成报告用
     bool mapping_registry_loaded = false;
+    MooseMappingRegistry mapping{};
     QString mapping_registry_version;  // 生成报告用
     QString input_mode;                // 生成报告用
     QString mesh_path;                 // 生成报告 [Mesh/file] 行
@@ -51,6 +53,7 @@ class MooseInputGenerator {
     QString times;
     QString times_header;
     QString generation_report;
+    QStringList errors;
     QStringList console_warnings;  // 控制台警告（CDP 无 block 等）
     QString status_warning;        // 执行器多 Step 警告（控制台+状态栏双通道）
   };

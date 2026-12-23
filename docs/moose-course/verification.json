@@ -1,0 +1,93 @@
+{
+  "MC01": {
+    "job_id": "job_20261221_135321_bqobnh",
+    "input_sha256": "fad5d56aa77103d450fa72a532feac04a94c388a7647a8244cf807b99c8b444d",
+    "solver": {
+      "application": "HcMooseApp",
+      "binary_sha256": "7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6",
+      "build": "opt",
+      "id": "hc_moose-opt"
+    },
+    "started_at": "2026-12-21T05:53:25Z",
+    "finished_at": "2026-12-21T05:53:26Z",
+    "outputs": {
+      "therm_step03_out.e": "c06ccc61af4742460a4da79b5473e04493dd024833a565137e41e1623a8b310e",
+      "therm_step03_out_t_sampler_0006.csv": "c3e4593ed7f573711d05f52460c18ad22aca39401171d3ca46e0b1cac36125f6"
+    },
+    "fields_match": true
+  },
+  "MC02": {
+    "job_id": "job_20261221_135338_3gb18o",
+    "input_sha256": "fe30665a305737b5523512a8b58b1d758b0026409897e092ac6f1dce16a78793",
+    "solver": {
+      "application": "HcMooseApp",
+      "binary_sha256": "7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6",
+      "build": "opt",
+      "id": "hc_moose-opt"
+    },
+    "started_at": "2026-12-21T05:53:41Z",
+    "finished_at": "2026-12-21T05:53:42Z",
+    "outputs": {
+      "thermomech_step01_out.e": "a031d029a8d77d25132e59bcd0008741a827de520f53e7afa3f89966c8ca1b57"
+    },
+    "fields_match": true
+  },
+  "A": {
+    "job_id": "job_20261221_135350_14x21r",
+    "input_sha256": "1a0a6151a2324bb8bea1cd9d873b169c39766b7b73b7d6b25e62e5d689a1b265",
+    "solver": {
+      "application": "HcMooseApp",
+      "binary_sha256": "7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6",
+      "build": "opt",
+      "id": "hc_moose-opt"
+    },
+    "started_at": "2026-12-21T05:53:53Z",
+    "finished_at": "2026-12-21T05:53:54Z",
+    "outputs": {
+      "free_out.csv": "ee0bde1cffe846afefdb87d2ae872dfcafef586c95bc50bd97fe491a0f6675d1",
+      "free_out.e": "99d821ccb916c8fdac69225a629edbcfba8acf2cd033475fa4a58d4d049f1849"
+    },
+    "mesh_sha256": "8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed",
+    "result": {
+      "time": 1.0,
+      "T_mean": 313.15,
+      "sxx_mean": 6.33098759591e-05,
+      "ux_right": 0.00020000000000126
+    },
+    "max_abs_errors": {
+      "T_K": 2.2737367544323206e-13,
+      "ux_m": 1.263935787629289e-15,
+      "sxx_Pa": 6.37597387719823e-05,
+      "transverse_Pa": 6.362421350042159e-05
+    }
+  },
+  "B": {
+    "job_id": "job_20261221_135400_l0yr0b",
+    "input_sha256": "9cd304063009446e5dd76d8e89aaffb05abf28aafb428d433b99a4646857d8f1",
+    "solver": {
+      "application": "HcMooseApp",
+      "binary_sha256": "7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6",
+      "build": "opt",
+      "id": "hc_moose-opt"
+    },
+    "started_at": "2026-12-21T05:54:04Z",
+    "finished_at": "2026-12-21T05:54:04Z",
+    "outputs": {
+      "restrained_out.csv": "0a5af530679775caf06f162d713c28d9625c86f39593ae28192d1ce5aa366a35",
+      "restrained_out.e": "9e48da8f812dac652a321e96335cf570bd96e1fcd336fcd0894fd73720e1d247"
+    },
+    "mesh_sha256": "8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed",
+    "result": {
+      "time": 1.0,
+      "T_mean": 313.15,
+      "sxx_mean": -5999999.9999962,
+      "ux_right": 1.1288252887592e-39
+    },
+    "max_abs_errors": {
+      "T_K": 2.2737367544323206e-13,
+      "ux_m": 1.0732076259204481e-20,
+      "sxx_Pa": 3.7848949432373047e-06,
+      "transverse_Pa": 9.484993643127382e-06
+    }
+  }
+}

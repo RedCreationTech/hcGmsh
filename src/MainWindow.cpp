@@ -1,3 +1,6 @@
+#include "gmp/InputWorkflow.h"
+#include "gmp/ThermalPrism.h"
+#include "gmp/MooseSnapshot.h"
 #include "gmp/MainWindow.h"
 #include "gmp/L10n.h"
 #include "gmp/JobProgress.h"
@@ -776,7 +779,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       duplicate_item(resolve_selected_item());
     });
     connect(remove_btn, &QPushButton::clicked, this, [this, resolve_selected_item]() {
-      remove_item(resolve_selected_item());
+      remove_item(resolve_selected_item(), ModelSession::Confirm);
     });
     connect(list, &QListWidget::itemDoubleClicked, this,
             [this, list, safe_root, module_tab_index](QListWidgetItem*) {
@@ -1193,9 +1196,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!commit_object_edit(item, name, params)) {
           return false;
         }
-        invalidate_downstream_from(
-            item->data(0, PropertyEditor::kKindRole).toString());
-        set_project_dirty(true);
         push_context_to_moose_panel();
         refresh_module_pages();
         property_editor_->refresh_form_options();
@@ -1205,6 +1205,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   auto* job_page = new MoosePanel(property_stack_);
   moose_panel_ = job_page;
   gmsh_panel_ = mesh_page;
+  mesh_page->set_prism_provider([this]() -> QVariantMap {
+    const auto entries = collect_model_entries();
+    if (!ThermalPrism::active(entries)) return {};
+    auto prism = ThermalPrism::geometry(entries);
+    if (prism.isEmpty() || project_path_.isEmpty())
+      throw std::runtime_error("Check the saved prism, instance and five region rules.");
+    prism.insert("output_path", QDir(project_case_work_dir(project_path_)).filePath("bar.msh"));
+    return prism;
+  });
+  mesh_page->set_model_token([this] { return model_session_.mesh_token(); });
   connect(job_page, &MoosePanel::workflow_validation_requested, this,
           [this]() { validate_workflow_for_submit(true); });
   // W-00c：首次注入档案/单位/清单/项目路径上下文（当前均为空态）。
@@ -1437,6 +1447,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
   // 部件的显式编辑入口：新建、模型树双击和部件列表打开都复用此路径。
   const auto open_part_editor = [this, part_tab](QTreeWidgetItem* target) {
+    if (target && target->data(0, PropertyEditor::kParamsRole).toMap().value("type") == "ThermalPrism") {
+      open_property_form(target);
+      return;
+    }
     if (!target ||
         target->data(0, PropertyEditor::kKindRole).toString() != "Parts") {
       statusBar()->showMessage("Select a part first.", 2000);
@@ -2201,7 +2215,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           });
   connect(sketch_panel_, &SketchPanel::remove_requested, this,
           [this, resolve_selected_sketch]() {
-            remove_item(resolve_selected_sketch());
+            remove_item(resolve_selected_sketch(), ModelSession::Confirm);
           });
   connect(sketch_panel_, &SketchPanel::refresh_requested, this,
           [this]() { refresh_module_pages(); });
@@ -4107,7 +4121,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                                 complete ? QString("Generated")
                                          // “missing” 关键词让节点状态显示为不完整。
                                          : QString("Missing physical groups"));
-              refresh_tree_statuses();
+              refresh_workflow_status();
             }
             push_context_to_moose_panel();
             set_project_dirty(true);
@@ -4727,24 +4741,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       model_tree_->itemDoubleClicked(item, 0);
     });
   }
-  connect(model_tree_, &QTreeWidget::itemChanged, this,
-          [this](QTreeWidgetItem* item, int) {
-            if (suppress_dirty_) {
-              return;
-            }
-            if (!item || !item->parent()) {
-              return;
-            }
-            invalidate_downstream_from(
-                item->data(0, PropertyEditor::kKindRole).toString());
-            set_project_dirty(true);
-            // W-03a：params 内 CSV 路径等改动即时反映到快照来源表。
-            push_context_to_moose_panel();
-            refresh_module_pages();
-            if (property_editor_) {
-              property_editor_->refresh_form_options();
-            }
-          });
+  // ModelTreeAdapter is a projection. Display changes (icons, validation,
+  // translation) are never domain edits. Form writes go through apply_model_edits.
 
   connect(add_btn, &QPushButton::clicked, this, [this]() {
     auto* item = model_tree_->currentItem();
@@ -4758,7 +4756,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
   });
   connect(remove_btn, &QPushButton::clicked, this, [this]() {
-    remove_item(model_tree_->currentItem());
+    remove_item(model_tree_->currentItem(), ModelSession::Confirm);
   });
   connect(rename_btn, &QPushButton::clicked, this, [this]() {
     auto* item = model_tree_->currentItem();
@@ -5578,6 +5576,35 @@ void MainWindow::build_menu() {
       stop_mcp_bridge();
     }
   });
+
+  auto* prism = tools_menu->addAction(QString::fromUtf8("混凝土自由热膨胀 / Free thermal expansion"));
+  prism->setObjectName("thermalPrismAction");
+  connect(prism, &QAction::triggered, this, [this] {
+    const auto change = create_thermal_prism();
+    if (!change.ok) statusBar()->showMessage(change.code + " " + change.error, 8000);
+  });
+  auto* preview_prism = tools_menu->addAction(QString::fromUtf8("预览自由热膨胀输入 / Preview prism input"));
+  connect(preview_prism, &QAction::triggered, this, [this]() {
+    if (!ThermalPrism::active(collect_model_entries())) {
+      statusBar()->showMessage(QString::fromUtf8("请先创建混凝土自由热膨胀模型。"), 5000);
+      return;
+    }
+    const auto preview = preview_input();
+    auto* view = new QPlainTextEdit(this);
+    view->setWindowFlag(Qt::Window);
+    view->setAttribute(Qt::WA_DeleteOnClose);
+    view->setWindowTitle(QString::fromUtf8("输入预览 / Input preview"));
+    view->setReadOnly(true);
+    view->setPlainText(preview.errors.isEmpty() ? preview.text : preview.errors.join("\n"));
+    view->resize(800, 600);
+    view->show();
+  });
+  allow_model_writes_ = tools_menu->addAction(QString::fromUtf8(
+      "允许本机 MCP 编辑当前模型 / Allow local MCP model edits"));
+  allow_model_writes_->setObjectName("mcpModelWritesAction");
+  allow_model_writes_->setCheckable(true);
+  allow_model_writes_->setToolTip(QString::fromUtf8(
+      "仅当前工程。桥未设置令牌时，本机其他进程也可使用该权限。"));
 
   // 设置菜单: 中英文界面切换 (字典式运行时翻译, 见 L10n)
   auto* settings_menu = menuBar()->addMenu("&Settings");
@@ -6820,7 +6847,7 @@ void MainWindow::build_model_tree() {
                 rename_item(item);
               });
               connect(delete_action, &QAction::triggered, this,
-                      [this, item]() { remove_item(item); });
+                      [this, item]() { remove_item(item, ModelSession::Confirm); });
             }
             l10n::apply(&menu);
             menu.exec(model_tree_->viewport()->mapToGlobal(pos));
@@ -6873,17 +6900,11 @@ void MainWindow::open_property_form(QTreeWidgetItem* item,
   form->set_commit_callback(
       [this](QTreeWidgetItem* target, const QString& name,
              const QVariantMap& params) {
-        return commit_object_edit(target, name, params);
+        return commit_object_edit(target, name, params, ModelSession::Confirm);
       });
   l10n::apply(form);
   connect(form, &FloatingPropertyForm::committed, this,
           [this](QTreeWidgetItem* committed_item) {
-            if (committed_item) {
-              invalidate_downstream_from(
-                  committed_item->data(0, PropertyEditor::kKindRole)
-                      .toString());
-            }
-            set_project_dirty(true);
             // W-03a：材料 CSV 来源/单位因子随提交刷新到 MoosePanel 与表单。
             push_context_to_moose_panel();
             if (model_tree_ && committed_item) {
@@ -6929,6 +6950,9 @@ void MainWindow::clear_model_tree_children() {
   }
   active_sketch_item_ = nullptr;
   active_job_item_ = nullptr;
+  model_session_.reset();
+  model_requests_.clear();
+  if (allow_model_writes_) allow_model_writes_->setChecked(false);
   core::ProjectDocument& document = model_tree_adapter_->document();
   const QList<core::ObjectId> roots = document.roots();
   QList<core::ObjectId> objects;
@@ -7074,6 +7098,7 @@ void MainWindow::refresh_module_pages() {
   }
   if (gmsh_panel_) {
     gmsh_panel_->set_assembly_instances(assembly_instance_specs());
+    gmsh_panel_->show_prism_settings(ThermalPrism::geometry(collect_model_entries()));
   }
   if (module_part_list_) {
     const QSignalBlocker blocker(module_part_list_);
@@ -7703,6 +7728,7 @@ void MainWindow::set_active_app_profile(const QString& profile_id,
   update_app_profile_display();
   push_context_to_moose_panel();
   if (mark_dirty) {
+    model_session_.profile_changed();
     set_project_dirty(true);
   }
 }
@@ -7851,9 +7877,9 @@ void MainWindow::refresh_tree_statuses() {
   }
   const QSignalBlocker tree_blocker(model_tree_);
   const bool chinese = l10n::current_language() == l10n::Language::Chinese;
-  const QSet<QString> required_roots = {
-      "Parts", "Materials", "Sections", "Steps",
-      "BC",    "Loads",     "Mesh",     "Jobs"};
+  const QSet<QString> required_roots = {"Parts", "Materials", "Sections", "Steps",
+                                  "BC", "Loads", "Mesh", "Jobs"};
+  const bool prism = ThermalPrism::active(collect_model_entries());
 
   auto set_status = [](QTreeWidgetItem* item, const QString& text,
                        const QString& icon_key, const QString& tooltip) {
@@ -7908,25 +7934,8 @@ void MainWindow::refresh_tree_statuses() {
       const bool missing_file =
           (root_key == "Mesh" || root_key == "Results") && !path.isEmpty() &&
           !QFileInfo::exists(path);
-      // W-01b：Section 子项引用的材料被删除/重命名时标记失效（仅显示层，
-      // 不覆写 status 角色；材料恢复同名后自愈）。
-      bool stale_section_ref = false;
-      if (root_key == "Sections") {
-        const QString material =
-            params.value("material").toString().trimmed();
-        if (!material.isEmpty()) {
-          stale_section_ref = true;
-          if (auto* materials_root = find_root_item("Materials")) {
-            for (int m = 0; m < materials_root->childCount(); ++m) {
-              auto* mat = materials_root->child(m);
-              if (mat && mat->text(0) == material) {
-                stale_section_ref = false;
-                break;
-              }
-            }
-          }
-        }
-      }
+      const bool stale_section_ref = root_key == "Sections" &&
+                                     validation_issues.contains("material reference");
       if (normalized.contains("fail") || normalized.contains("error")) {
         has_failed = true;
         all_success = false;
@@ -8031,6 +8040,12 @@ void MainWindow::refresh_tree_statuses() {
                      .arg(chinese ? "就绪" : "Ready")
                      .arg(count),
                  "status_success", chinese ? "对象已配置" : "Objects configured");
+    } else if (prism && root_key == "Loads") {
+      set_status(root, chinese ? "无需外载 (0)" : "No applied loads (0)",
+                 "status_success", chinese ? "自由热膨胀" : "Free thermal expansion");
+    } else if (prism && root_key == "Jobs") {
+      set_status(root, chinese ? "未提交 (0)" : "Not submitted (0)",
+                 "status_unconfigured", chinese ? "尚未提交作业" : "No job submitted");
     } else if (required_roots.contains(root_key)) {
       set_status(root, chinese ? "缺失 (0)" : "Missing (0)",
                  "status_failed",
@@ -8292,7 +8307,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
     connect(rename, &QAction::triggered, this,
             [this, model_item]() { rename_item(model_item); });
     connect(remove, &QAction::triggered, this,
-            [this, model_item]() { remove_item(model_item); });
+            [this, model_item]() { remove_item(model_item, ModelSession::Confirm); });
   }
 }
 
@@ -8360,73 +8375,6 @@ void MainWindow::select_model_item_for_mesh_reference(int dim, int tag,
       2500);
 }
 
-void MainWindow::invalidate_downstream_from(const QString& source_kind) {
-  if (suppress_dirty_ || source_kind.isEmpty() || source_kind == "Jobs" ||
-      source_kind == "Results") {
-    return;
-  }
-
-  // TASK-V02-060：stale 传播切换为 DependencyGraph 驱动。边集单一真源是
-  // gmp::core::legacy_stale_rule_edges()（登记自旧程序化规则）；图闭包与
-  // 旧实现的目标集逐条一致（test_dependency_graph_contract 手工矩阵锁定）。
-  // 应用侧过滤保持不变：run/queue/submit 状态对象跳过、Jobs/Results 源
-  // 不传播、suppress_dirty_ 短路。
-  static const gmp::core::DependencyGraph stale_graph = [] {
-    gmp::core::DependencyGraph graph;
-    for (const auto& edge : gmp::core::legacy_stale_rule_edges()) {
-      graph.addDependency(edge.first, edge.second);
-    }
-    return graph;
-  }();
-  const QStringList targets = stale_graph.markStaleFrom(source_kind);
-  if (!model_tree_adapter_) {
-    return;
-  }
-  core::ProjectDocument& document = model_tree_adapter_->document();
-  QList<core::ObjectId> stale_ids;
-  for (const QVariant& value : document.to_variant_list()) {
-      const QVariantMap entry = value.toMap();
-      if (!targets.contains(entry.value("kind").toString()) ||
-          entry.value("parent").toString().isEmpty()) {
-        continue;
-      }
-      const QString current = entry.value("status").toString().toLower();
-      const QString param_status = entry.value("params")
-                                       .toMap()
-                                       .value("status")
-                                       .toString()
-                                       .toLower();
-      const QString effective = current.isEmpty() ? param_status : current;
-      if (effective.contains("run") || effective.contains("queue") ||
-          effective.contains("submit")) {
-        continue;
-      }
-      if (current != "stale") {
-        stale_ids.append(core::ObjectId(entry.value("id").toString()));
-      }
-  }
-  if (stale_ids.isEmpty() ||
-      !transaction_manager_.begin("invalidate downstream from " + source_kind)) {
-    return;
-  }
-  QString error;
-  for (const core::ObjectId& id : stale_ids) {
-    if (!transaction_manager_.execute(
-            std::make_unique<core::SetStatusCommand>(document, id, "Stale"),
-            &error)) {
-      transaction_manager_.rollback();
-      return;
-    }
-  }
-  if (!transaction_manager_.commit()) {
-    transaction_manager_.rollback();
-    return;
-  }
-  for (const core::ObjectId& id : stale_ids) {
-    model_tree_adapter_->project_object(id);
-  }
-}
-
 void MainWindow::refresh_workflow_status() {
   if (!workflow_status_label_) {
     return;
@@ -8441,8 +8389,13 @@ void MainWindow::refresh_workflow_status() {
   const int meshes = child_count("Mesh");
   const int jobs = child_count("Jobs");
 
-  auto format_state = [chinese](int count, const QString& name,
+  const bool prism = ThermalPrism::active(collect_model_entries());
+  auto format_state = [chinese, prism](int count, const QString& name,
                                 const char* zh_name) -> QString {
+    if (prism && count == 0 && name == "Loads")
+      return chinese ? QString("载荷: 0 (无需外载)") : QString("Loads: 0 (free expansion)");
+    if (prism && count == 0 && name == "Jobs")
+      return chinese ? QString("作业: 0 (未提交)") : QString("Jobs: 0 (not submitted)");
     return QString("%1: %2 (%3)")
         .arg(chinese ? QString::fromUtf8(zh_name) : name)
         .arg(count)
@@ -8513,380 +8466,19 @@ void MainWindow::refresh_workflow_status() {
   refresh_results_navigation();
 }
 
+ModelValidator MainWindow::model_validator() const {
+  return {application_profile_.value("id").toString(), mesh_snapshot_,
+          mapping_registry_,
+          moose_panel_ ? moose_panel_->moose_settings().value("mesh_path").toString()
+                       : QString(),
+          resolve_displacements(), active_profile_supports_block("BCs"),
+          active_profile_supports_block("Contact"), collect_material_file_sources(),
+          material_type_options(), physics_action_options(), model_session_.native()};
+}
+
 QVariantList MainWindow::collect_workflow_issues() const {
   sync_property_editor_groups_from_snapshot();
-  QMap<QString, QList<ProjectModelEntry>> entries_by_kind;
-  for (const ProjectModelEntry& entry : collect_model_entries()) {
-    entries_by_kind[entry.kind].append(entry);
-  }
-  QVariantList issues;
-  auto add_issue = [&issues](const QString& severity, const QString& root,
-                             const QString& object, const QString& field,
-                             const QString& message) {
-    issues.append(QVariantMap{{"severity", severity},
-                              {"root", root},
-                              {"object", object},
-                              {"field", field},
-                              {"message", message}});
-  };
-  auto require_children = [this, &add_issue](const QString& root,
-                                              const QString& message) {
-    if (child_count(root) == 0) {
-      add_issue("error", root, QString(), QString(), message);
-    }
-  };
-
-  if (application_profile_.value("id").toString().trimmed().isEmpty()) {
-    add_issue("error", "Application Profile", QString(), "profile",
-              "Select an application profile before generating or submitting.");
-  }
-  if (!mapping_registry_.is_loaded()) {
-    add_issue("error", "Application Profile", QString(), "mapping_registry",
-              "The application mapping registry is not loaded.");
-  }
-
-  require_children("Materials", "At least one material is required.");
-  const bool hc_profile = application_profile_.value("id").toString() ==
-                          QStringLiteral("hc_moose-opt");
-  if (!hc_profile) {
-    require_children("Sections", "Assign a material to a physical volume.");
-    require_children("Physics", "Configure a supported Physics action.");
-  } else if (child_count("Physics") == 0) {
-    require_children("VectorPostprocessors",
-                     "Configure the MC01 line sampler before submission.");
-  }
-  require_children("Steps", "Configure at least one analysis Step.");
-  require_children("Outputs", "Configure field/history output before submission.");
-  if (child_count("BC") == 0 && child_count("Loads") == 0) {
-    add_issue("error", "BC", QString(), QString(),
-              "Configure at least one BC or Load; no placeholder is created automatically.");
-  }
-
-  QString mesh_path;
-  const QList<ProjectModelEntry> meshes = entries_by_kind.value("Mesh");
-  for (int row = meshes.size() - 1; row >= 0; --row) {
-      const QString candidate = meshes.at(row).params.value("path").toString();
-      if (!candidate.trimmed().isEmpty()) {
-        mesh_path = candidate;
-        break;
-      }
-  }
-  if (mesh_path.isEmpty() && moose_panel_) {
-    mesh_path = moose_panel_->moose_settings().value("mesh_path").toString();
-  }
-  if (mesh_path.trimmed().isEmpty()) {
-    add_issue("error", "Mesh", QString(), "path",
-              "Generate or import a mesh before submission.");
-  } else if (!QFileInfo::exists(mesh_path)) {
-    add_issue("error", "Mesh", QFileInfo(mesh_path).fileName(), "path",
-              "The selected mesh file does not exist: " + mesh_path);
-  }
-  if (hc_profile && property_editor_) {
-    for (const auto& mesh : meshes) {
-      if (QFileInfo(mesh.params.value("path").toString()).absoluteFilePath() ==
-          QFileInfo(mesh_path).absoluteFilePath()) {
-        for (const auto& error : property_editor_->validate_params("Mesh", mesh.params)) {
-          add_issue("error", "Mesh", mesh.name, "patch_update_strategy", error);
-        }
-      }
-    }
-  }
-  if (mesh_snapshot_.groups.isEmpty()) {
-    add_issue("error", "Mesh", QString(), "physical_groups",
-              "The mesh has no persisted Physical Group manifest.");
-  } else {
-    for (const auto& group : mesh_snapshot_.groups) {
-      if (!group.is_valid()) {
-        add_issue("error", "Mesh", group.name, "physical_groups",
-                  "Physical Group is empty or invalid.");
-      }
-    }
-  }
-  if (mesh_snapshot_.mesh_dim < 1 || mesh_snapshot_.mesh_dim > 3) {
-    add_issue("error", "Mesh", QString(), "mesh_dim",
-              "The persisted mesh dimension is missing or invalid.");
-  }
-  static const QRegularExpression sha256_re("^[0-9a-fA-F]{64}$");
-  if (!sha256_re.match(mesh_snapshot_.mesh_sha256).hasMatch()) {
-    add_issue("error", "Mesh", QString(), "mesh_sha256",
-              "The persisted mesh fingerprint is missing; regenerate the mesh.");
-  }
-  if (!mesh_path.isEmpty() && !mesh_snapshot_.mesh_path.isEmpty() &&
-      QFileInfo(mesh_path).canonicalFilePath() !=
-          QFileInfo(mesh_snapshot_.mesh_path).canonicalFilePath()) {
-    add_issue("error", "Mesh", QString(), "physical_groups",
-              "The Physical Group manifest belongs to a different mesh file; "
-              "regenerate or re-import the selected mesh.");
-  }
-
-  const QStringList roots_to_validate = {
-      "Materials", "Sections", "Assembly", "Physics", "Functions",
-      "Steps",     "BC",       "Loads",    "Interactions", "VectorPostprocessors", "Outputs"};
-  for (const auto& root_name : roots_to_validate) {
-    QSet<QString> names;
-    for (const ProjectModelEntry& entry : entries_by_kind.value(root_name)) {
-      const QString name = entry.name.trimmed();
-      if (name.isEmpty()) {
-        add_issue("error", root_name, QString(), "name",
-                  "Object name must not be empty.");
-      } else if (names.contains(name)) {
-        add_issue("error", root_name, name, "name",
-                  "Object name must be unique within its category.");
-      }
-      names.insert(name);
-      const QVariantMap params = entry.params;
-      if (property_editor_) {
-        const QStringList fields = property_editor_->validate_params(root_name, params);
-        for (const auto& field : fields) {
-          add_issue("error", root_name, name, field,
-                    QString("Required or invalid field: %1").arg(field));
-        }
-      }
-      const QString status = entry.status.toLower();
-      if (status.contains("stale") || status.contains("invalid") ||
-          status.contains("outdated")) {
-        add_issue("error", root_name, name, "status",
-                  "Object is stale or invalid; refresh its upstream dependency.");
-      }
-    }
-  }
-
-  const int volume_dim = mesh_snapshot_.mesh_dim;
-  const int boundary_dim = volume_dim > 0 ? volume_dim - 1 : -1;
-  auto check_group = [this, &add_issue](const QString& root,
-                                        const QString& object,
-                                        const QString& field,
-                                        const QString& name, int dim) {
-    const QStringList names = name.split(QRegularExpression("\\s+"),
-                                         Qt::SkipEmptyParts);
-    for (const auto& group_name : names) {
-      if (!mesh_snapshot_.has_group(group_name, dim)) {
-        add_issue(
-            "error", root, object, field,
-            QString("Physical Group '%1' (dimension %2) is not present in the mesh.")
-                .arg(group_name)
-                .arg(dim));
-      }
-    }
-  };
-
-  QSet<QString> material_names;
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Materials")) {
-    material_names.insert(entry.name);
-  }
-
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Sections")) {
-      const QVariantMap params = entry.params;
-      const QStringList groups = params.value("block").toString().split(
-          QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-      if (groups.isEmpty()) {
-        add_issue("error", "Sections", entry.name, "block",
-                  "Select at least one physical volume and apply it.");
-      }
-      for (const auto& group : groups) {
-        check_group("Sections", entry.name, "block", group, volume_dim);
-      }
-      const QString material = params.value("material").toString().trimmed();
-      if (!material.isEmpty() && !material_names.contains(material)) {
-        add_issue("error", "Sections", entry.name, "material",
-                  QString("Referenced Material '%1' does not exist.")
-                      .arg(material));
-      }
-  }
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Physics")) {
-      const QString group = entry.params.value("block").toString();
-      if (group.trimmed().isEmpty()) {
-        add_issue("error", "Physics", entry.name, "block",
-                  "Select a physical volume for the Physics action.");
-      } else {
-        check_group("Physics", entry.name, "block", group, volume_dim);
-      }
-  }
-
-  QSet<QString> function_names;
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Functions")) {
-    function_names.insert(entry.name);
-  }
-  QSet<QString> variable_names;
-  const QStringList displacement_names = resolve_displacements().split(
-      QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-  for (const auto& name : displacement_names) {
-    variable_names.insert(name);
-  }
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Variables")) {
-    variable_names.insert(entry.name);
-  }
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Materials")) {
-    if (entry.params.value("type").toString() ==
-        "ComputeThermalExpansionEigenstrain") {
-      const QString temperature =
-          entry.params.value("temperature").toString().trimmed();
-      if (!temperature.isEmpty() && !variable_names.contains(temperature)) {
-        add_issue("error", "Materials", entry.name, "temperature",
-                  "Thermal expansion must reference an existing temperature variable.");
-      }
-    }
-  }
-  QSet<QString> constrained_boundary_dofs;
-  for (const ProjectModelEntry& entry : entries_by_kind.value("BC")) {
-      const QVariantMap params = entry.params;
-      const QString bc_type = params.value("type").toString();
-      const bool nodal_bc = bc_type == "DirichletBC" ||
-                            bc_type == "FunctionDirichletBC";
-      for (const auto& boundary : params.value("boundary").toString().split(
-               QRegularExpression("\\s+"), Qt::SkipEmptyParts)) {
-        const int dim = nodal_bc && mesh_snapshot_.has_group(boundary, 0)
-                            ? 0 : boundary_dim;
-        check_group("BC", entry.name, "boundary", boundary, dim);
-      }
-      const QString variable = params.value("variable").toString();
-      if (!variable.isEmpty() && !variable_names.contains(variable)) {
-        add_issue("error", "BC", entry.name, "variable",
-                  QString("Referenced Variable '%1' does not exist.")
-                      .arg(variable));
-      }
-      if (params.value("type").toString() == "FunctionDirichletBC") {
-        const QString function = params.value("function").toString();
-        if (!function.isEmpty() && !function_names.contains(function)) {
-          add_issue("error", "BC", entry.name, "function",
-                    QString("Referenced Function '%1' does not exist.").arg(function));
-        }
-      }
-      const QStringList boundaries =
-          params.value("boundary")
-              .toString()
-              .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-      for (const auto& boundary : boundaries) {
-        constrained_boundary_dofs.insert(
-            boundary + "\n" + params.value("variable").toString());
-      }
-  }
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Loads")) {
-      const QVariantMap params = entry.params;
-      const QString function = params.value("function").toString();
-      if (!function.isEmpty() && !function_names.contains(function)) {
-        add_issue("error", "Loads", entry.name, "function",
-                  QString("Referenced Function '%1' does not exist.").arg(function));
-      }
-      const QString boundary = params.value("boundary").toString();
-      if (!boundary.isEmpty()) {
-        check_group("Loads", entry.name, "boundary", boundary, boundary_dim);
-      }
-      const QString variable = params.value("variable").toString();
-      if (!variable.isEmpty() && !variable_names.contains(variable)) {
-        add_issue("error", "Loads", entry.name, "variable",
-                  QString("Referenced Variable '%1' does not exist.")
-                      .arg(variable));
-      }
-      const QString type = params.value("type").toString();
-      const bool pressure = type == "Pressure" || type == "PressureAction";
-      if (pressure &&
-          (!active_profile_supports_block("BCs") ||
-           !mapping_registry_.has_object_type("BCs", type))) {
-        add_issue("error", "Loads", entry.name, "type",
-                  "Pressure is not supported by the active application profile/mapping.");
-      }
-      if (pressure) {
-        const QStringList boundaries =
-            params.value("boundary")
-                .toString()
-                .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-        for (const auto& group : boundaries) {
-          const QStringList variables = type == "PressureAction"
-              ? displacement_names : QStringList{params.value("variable").toString()};
-          for (const auto& variable : variables) {
-            if (constrained_boundary_dofs.contains(group + "\n" + variable)) {
-              add_issue(
-                  "error", "Loads", entry.name, "boundary/variable",
-                  "Pressure conflicts with a prescribed BC on the same boundary and variable.");
-            }
-          }
-        }
-      }
-  }
-  {
-    QSet<QString> contact_pairs;
-    for (const ProjectModelEntry& entry :
-         entries_by_kind.value("Interactions")) {
-      const QVariantMap params = entry.params;
-      const QString type = params.value("type").toString();
-      if (type != "Contact" ||
-          !active_profile_supports_block("Contact") ||
-          !mapping_registry_.has_object_type("Contact", type)) {
-        add_issue("error", "Interactions", entry.name, "type",
-                  QString("Interaction type '%1' is not supported by the active application profile/mapping.")
-                      .arg(type));
-        continue;
-      }
-      const QString primary = params.value("primary").toString().trimmed();
-      const QString secondary =
-          params.value("secondary").toString().trimmed();
-      check_group("Interactions", entry.name, "primary", primary,
-                  boundary_dim);
-      check_group("Interactions", entry.name, "secondary", secondary,
-                  boundary_dim);
-      if (!primary.isEmpty() && primary == secondary) {
-        add_issue("error", "Interactions", entry.name, "secondary",
-                  "Primary and secondary contact surfaces must differ.");
-      }
-      const QString pair = primary + "\n" + secondary;
-      if (!primary.isEmpty() && !secondary.isEmpty() &&
-          contact_pairs.contains(pair)) {
-        add_issue("error", "Interactions", entry.name, "primary/secondary",
-                  "The same primary/secondary contact pair is already defined.");
-      }
-      contact_pairs.insert(pair);
-    }
-  }
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Outputs")) {
-      const QVariantMap params = entry.params;
-      if (params.value("history_profile").toString() ==
-          "cdp_uniaxial_z") {
-        check_group("Outputs", entry.name, "history_profile", "top",
-                    boundary_dim);
-        check_group("Outputs", entry.name, "history_profile", "bottom",
-                    boundary_dim);
-      }
-      const QString boundary = entry.params.value("hist_boundary").toString();
-      if (!boundary.isEmpty()) {
-        check_group("Outputs", entry.name, "hist_boundary", boundary,
-                    boundary_dim);
-      }
-      if (params.value("hist_disp_avg").toString() == "true") {
-        const QString variable = params.value("hist_disp_variable").toString();
-        if (!variable.isEmpty() && !variable_names.contains(variable)) {
-          add_issue("error", "Outputs", entry.name,
-                    "hist_disp_variable",
-                    QString("Referenced Variable '%1' does not exist.")
-                        .arg(variable));
-        }
-      }
-  }
-  if (child_count("Steps") > 1) {
-    add_issue("warning", "Steps", QString(), "sequence",
-              "Multiple Steps are saved, but this phase generates only the first Step.");
-  }
-
-  const auto sources = collect_material_file_sources();
-  const QStringList file_keys = {"compression_hardening_file",
-                                 "compression_damage_file",
-                                 "tension_stiffening_file",
-                                 "tension_damage_file"};
-  for (const ProjectModelEntry& entry : entries_by_kind.value("Materials")) {
-      const QVariantMap params = entry.params;
-      if (params.value("type").toString() != "AbaqusCDP") {
-        continue;
-      }
-      for (const auto& key : file_keys) {
-        const QString path = params.value(key).toString();
-        if (!path.isEmpty() && !QFileInfo::exists(path) &&
-            !sources.contains(QFileInfo(path).fileName())) {
-          add_issue("error", "Materials", entry.name, key,
-                    "Material data file does not exist: " + path);
-        }
-      }
-  }
-  return issues;
+  return model_validator().validate(collect_model_entries());
 }
 
 void MainWindow::sync_property_editor_groups_from_snapshot() const {
@@ -8921,19 +8513,24 @@ void MainWindow::focus_workflow_issue(const QVariantMap& issue,
     statusBar()->showMessage(issue.value("message").toString(), 5000);
     return;
   }
-  QTreeWidgetItem* target = root;
+  auto* target = model_tree_adapter_->item_for_id(core::ObjectId(issue.value("object_id").toString()));
   const QString object = issue.value("object").toString();
-  for (int row = 0; row < root->childCount() && !object.isEmpty(); ++row) {
+  for (int row = 0; !target && row < root->childCount() && !object.isEmpty(); ++row) {
     if (root->child(row) && root->child(row)->text(0) == object) {
       target = root->child(row);
       break;
     }
   }
+  if (!target) target = root;
   root->setExpanded(true);
   model_tree_->setCurrentItem(target);
   model_tree_->scrollToItem(target);
   if (target != root) {
     open_property_form(target, transient_parent);
+    if (floating_property_form_ && floating_property_form_->target_item() == target) {
+      if (auto* editor = floating_property_form_->findChild<PropertyEditor*>("floatingPropertyEditor"))
+        editor->focus_field(issue.value("field").toString());
+    }
   }
 }
 
@@ -9273,49 +8870,39 @@ bool MainWindow::execute_document_command(
   return true;
 }
 
+ModelChange MainWindow::apply_model_edits(const QList<ModelEdit>& edits,
+                                           ModelSession::Mode mode, bool dry_run) {
+  auto result = model_session_.apply(model_tree_adapter_->document(), transaction_manager_,
+                                     edits, mode == ModelSession::Confirm
+                                         ? model_validator() : ModelValidator{},
+                                     mode, dry_run, !suppress_dirty_);
+  if (!result.ok) {
+    gmp::log_operation("transaction", result.code + ": " + result.error);
+    return result;
+  }
+  if (!dry_run && !result.changed.isEmpty()) {
+    if (!result.structural) {
+      for (const auto& key : result.changed + result.invalidated)
+        model_tree_adapter_->project_object(core::ObjectId(key));
+    }
+    if (!suppress_dirty_) set_project_dirty(true);
+    gmp::log_operation("transaction",
+        QString("committed: CAE revision %1, %2 changed, %3 invalidated")
+            .arg(model_session_.revision()).arg(result.changed.size())
+            .arg(result.invalidated.size()));
+  }
+  return result;
+}
+
 bool MainWindow::commit_object_edit(QTreeWidgetItem* item, const QString& name,
-                                    const QVariantMap& params) {
-  if (!model_tree_adapter_ || !item) {
-    return false;
-  }
-  const core::ObjectId id = model_tree_adapter_->id_for_item(item);
-  core::ProjectObject* object = model_tree_adapter_->document().object(id);
-  if (!object) {
-    return false;
-  }
-  const bool rename = object->name() != name;
-  const bool set_properties = object->properties().to_variant_map() != params;
-  if (!rename && !set_properties) {
-    return true;
-  }
-  const QString label = QString("edit %1/%2").arg(object->kind(), object->name());
-  if (!transaction_manager_.begin(label)) {
-    return false;
-  }
-  QString error;
-  bool ok = true;
-  if (rename) {
-    ok = transaction_manager_.execute(
-        std::make_unique<core::RenameObjectCommand>(
-            model_tree_adapter_->document(), id, name),
-        &error);
-  }
-  if (ok && set_properties) {
-    ok = transaction_manager_.execute(
-        std::make_unique<core::SetPropertiesCommand>(
-            model_tree_adapter_->document(), id, params),
-        &error);
-  }
-  if (!ok || !transaction_manager_.commit()) {
-    transaction_manager_.rollback();
-    gmp::log_operation("transaction", "failed: " + label + " — " + error);
-    return false;
-  }
-  model_tree_adapter_->project_object(id);
-  gmp::log_operation("transaction", "committed: " + label);
-  invalidate_downstream_from(object->kind());
-  set_project_dirty(true);
-  return true;
+                                    const QVariantMap& params, ModelSession::Mode mode) {
+  if (!model_tree_adapter_ || !item) return false;
+  ModelEdit edit;
+  edit.action = ModelEdit::Replace;
+  edit.id = model_tree_adapter_->id_for_item(item);
+  edit.name = name;
+  edit.params = params;
+  return apply_model_edits({edit}, mode).ok;
 }
 
 bool MainWindow::set_object_status(QTreeWidgetItem* item,
@@ -9346,25 +8933,20 @@ QTreeWidgetItem* MainWindow::add_child_item(QTreeWidgetItem* root,
   if (!root || !model_tree_adapter_) {
     return nullptr;
   }
-  const QString safe_name = unique_child_name(root, name);
-  const QVariantMap normalized = normalize_params_for_kind(kind, params);
-  auto object = std::make_unique<core::ProjectObject>(kind, safe_name);
-  object->properties() = core::PropertyBag::from_variant_map(normalized);
-  auto command = std::make_unique<core::CreateObjectCommand>(
-      model_tree_adapter_->document(), std::move(object),
-      model_tree_adapter_->id_for_item(root), index);
-  const core::ObjectId id = command->createdId();
-  if (!execute_document_command(QString("add %1/%2").arg(kind, safe_name),
-                                std::move(command))) {
-    return nullptr;
-  }
+  ModelEdit edit;
+  edit.kind = kind;
+  edit.name = unique_child_name(root, name);
+  edit.params = normalize_params_for_kind(kind, params);
+  edit.parent = model_tree_adapter_->id_for_item(root);
+  edit.index = index;
+  const auto result = apply_model_edits({edit}, ModelSession::Draft);
+  if (!result.ok) return nullptr;
+  const core::ObjectId id(result.changed.first());
   model_tree_adapter_->project_document(id);
   QTreeWidgetItem* item = model_tree_adapter_->item_for_id(id);
   if (!item) {
     return nullptr;
   }
-  invalidate_downstream_from(kind);
-  set_project_dirty(true);
   refresh_module_pages();
   if (property_editor_) {
     property_editor_->refresh_form_options();
@@ -9544,7 +9126,6 @@ QTreeWidgetItem* MainWindow::attach_feature_to_part(
                      normalize_params_for_kind("Parts", part_params));
 
   model_tree_->setCurrentItem(part);
-  invalidate_downstream_from("Parts");
   set_project_dirty(true);
   refresh_module_pages();
   if (module_part_list_) {
@@ -10973,29 +10554,8 @@ QMap<QString, double> MainWindow::display_unit_factors() const {
 }
 
 QList<ProjectModelEntry> MainWindow::collect_model_entries() const {
-  QList<ProjectModelEntry> entries;
-  if (!model_tree_adapter_) {
-    return entries;
-  }
-  for (const QVariant& value :
-       model_tree_adapter_->document().to_variant_list()) {
-    const QVariantMap object = value.toMap();
-    const QString parent_id = object.value("parent").toString();
-    if (parent_id.isEmpty()) {
-      continue;
-    }
-    ProjectModelEntry entry;
-    entry.id = object.value("id").toString();
-    entry.name = object.value("name").toString();
-    entry.kind = object.value("kind").toString();
-    entry.status = object.value("status").toString();
-    entry.params = object.value("params").toMap();
-    if (parent_id != ModelTreeAdapter::root_id(entry.kind).toString()) {
-      entry.parent_id = parent_id;
-    }
-    entries.append(entry);
-  }
-  return entries;
+  return model_tree_adapter_ ? model_entries(model_tree_adapter_->document())
+                             : QList<ProjectModelEntry>{};
 }
 
 MooseInputGenerator::Input MainWindow::generator_input() const {
@@ -11003,6 +10563,7 @@ MooseInputGenerator::Input MainWindow::generator_input() const {
   input.entries = collect_model_entries();
   input.displacements = resolve_displacements();
   input.application_profile_id = application_profile_.value("id").toString();
+  input.mapping = mapping_registry_;
   input.mapping_registry_loaded = mapping_registry_.is_loaded();
   input.mapping_registry_version = mapping_registry_.version();
   input.input_mode =
@@ -11144,6 +10705,55 @@ QString MainWindow::resolve_displacements() const {
   return "disp_x disp_y disp_z";
 }
 
+ModelChange MainWindow::create_thermal_prism() {
+  ModelChange blocked;
+  if (floating_property_form_ || active_ui_context_.mesh_running || transaction_manager_.inTransaction()) {
+    blocked.code = "EDITOR_BUSY";
+    return blocked;
+  }
+  if (!model_session_.native() || !QFileInfo(project_path_).isFile() ||
+      !moose_panel_ || moose_panel_->input_mode() != "structured") {
+    blocked.code = "EMPTY_PROJECT_REQUIRED";
+    blocked.error = QString::fromUtf8("请先新建并保存一个空白结构化工程。");
+    return blocked;
+  }
+  for (const auto& e : collect_model_entries()) {
+    // Saving an empty project registers a placeholder for its managed .i file.
+    if (e.kind == "Input Cases" && e.params.value("path") == moose_panel_->moose_settings().value("input_path"))
+      continue;
+    blocked.code = "PROJECT_NOT_EMPTY";
+    blocked.error = e.kind + "/" + e.name;
+    return blocked;
+  }
+  const auto previous = application_profile_.value("id").toString();
+  set_active_app_profile("hc_moose-opt", false);
+  if (application_profile_.value("id") != "hc_moose-opt" || !mapping_registry_.is_loaded()) {
+    set_active_app_profile(previous, false);
+    blocked.code = "PROFILE_UNAVAILABLE";
+    return blocked;
+  }
+  const auto change = apply_model_edits(ThermalPrism::recipe(), ModelSession::Confirm);
+  if (!change.ok) {
+    set_active_app_profile(previous, false);
+    return change;
+  }
+  property_editor_->set_item(nullptr);
+  model_tree_adapter_->project_document(core::ObjectId(change.changed.first()));
+  property_editor_->set_item(model_tree_->currentItem());
+  push_context_to_moose_panel();
+  refresh_module_pages();
+  refresh_workflow_status();
+  return change;
+}
+
+InputWorkflow::Preview MainWindow::preview_input() const {
+  const auto model = generator_input();
+  const QString source = model.input_mode == "expert" || model.input_mode == "structured"
+      ? moose_panel_->moose_settings().value("structured_input").toString() : QString();
+  return InputWorkflow::preview(model, source.isEmpty() ? moose_panel_->input_text() : source,
+      ThermalPrism::active(model.entries) ? collect_workflow_issues() : QVariantList{});
+}
+
 bool MainWindow::sync_model_to_input(const QString& project_path_override) {
   if (!moose_panel_) {
     return false;
@@ -11221,14 +10831,16 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
       }
     }
   }
+  const auto preview = preview_input();
+  if (!preview.errors.isEmpty()) return block_sync(preview.errors.join("; "));
+  const auto& generated = preview.generated;
   moose_panel_->begin_model_sync();
   // 材料 CSV 等相对输入文件可能刚由属性表单更新；每次装配前刷新来源表，
   // 供项目工作目录物化与后续快照打包共同使用。
   moose_panel_->set_extra_file_sources(collect_material_file_sources());
   // TASK-V02-030：块文本全部由无 Widget 的 MooseInputGenerator 生成；
   // 此处只做面板编排与 UI 呈现（警告经 Output 通道回传）。
-  const MooseInputGenerator::Output generated =
-      MooseInputGenerator::generate(generator_input());
+
   for (const QString& warning : generated.console_warnings) {
     if (console_) {
       console_->appendPlainText(warning);
@@ -11237,110 +10849,8 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
   if (!generated.status_warning.isEmpty()) {
     statusBar()->showMessage(generated.status_warning, 5000);
   }
-  const QString functions = generated.functions;
-  const QString variables = generated.variables;
-  const QString materials = generated.materials;
-  const QString bcs = generated.bcs;
-  const QString kernels = generated.loads;
-  const QString outputs = generated.outputs;
-  QString executioner = generated.executioner;
-  const QStringList current_preconditioning_headers =
-      MooseInputGenerator::generated_headers_with_prefix(executioner,
-                                                         "Preconditioning/");
-  // W-03e 幂等防护：apply_model_blocks 的 upsert 只锚定 [Executioner]
-  // 区，[Preconditioning] 随 executioner 文本注入；若编辑器中已存在完全
-  // 相同的生成块（参数未变的重复 sync），本次仅更新 [Executioner] 区，
-  // 避免重复块。参数变化时的块级去重由 W-04 装配器负责。
-  // 注意锚串必须匹配实际块头 [Preconditioning/smp]（不是 "[Preconditioning]"）。
-  const int preconditioning_pos = executioner.indexOf("\n[Preconditioning/");
-  if (preconditioning_pos > 0) {
-    const QString preconditioning_text =
-        executioner.mid(preconditioning_pos).trimmed();
-    if (moose_panel_->input_text().contains(preconditioning_text)) {
-      executioner = executioner.left(preconditioning_pos);
-    }
-  }
-  moose_panel_->apply_model_blocks(functions, variables, materials, bcs, kernels,
-                                   outputs, executioner);
-  // W-03b/W-03d：Physics/输出套餐块不在 apply_model_blocks 的 7 块通道内，
-  // 在主窗口侧对编辑器文本做整块 upsert（含“已存在即跳过”的幂等防护，
-  // 同 W-03e [Preconditioning/ 模式）。无 Physics 子项/未勾套餐时各
-  // builder 返回空串，upsert 为空操作（demo 流程不受影响）。
-  {
-    QString input = moose_panel_->input_text();
-    if (!generated.mesh.isEmpty()) {
-      // apply_model_blocks first canonicalizes the file mesh. Replace it with
-      // one wrapper containing both the file generator and mesh-level controls.
-      for (const auto& header : MooseInputGenerator::generated_headers_with_prefix(input, "Mesh/")) {
-        input = MooseInputGenerator::upsert_generated_block(input, header, QString());
-      }
-      input = MooseInputGenerator::upsert_generated_block(input, "Mesh", generated.mesh);
-    }
-    if (!generated.physics_headers.isEmpty()) {
-      input = MooseInputGenerator::upsert_generated_block(
-          input, "GlobalParams", generated.global_params);
-      for (int i = 0; i < generated.physics_headers.size(); ++i) {
-        input = MooseInputGenerator::upsert_generated_block(
-            input, generated.physics_headers.at(i),
-            generated.physics_blocks.at(i));
-      }
-    } else {
-      input = MooseInputGenerator::upsert_generated_block(input, "GlobalParams",
-                                                          QString());
-    }
-    input = MooseInputGenerator::upsert_generated_block(
-        input, "Contact", generated.interactions);
-    // 删除已从模型树移除或改名的 Physics action，避免旧 action 与新
-    // action 同时残留在输入中。
-    for (const auto& header :
-         MooseInputGenerator::generated_headers_with_prefix(
-             input, "Physics/SolidMechanics/")) {
-      if (!generated.physics_headers.contains(header)) {
-        input = MooseInputGenerator::upsert_generated_block(input, header,
-                                                            QString());
-      }
-    }
-    // 当前模型没有任何变量时，模板遗留的 IC 也不可能有效。IC 尚无
-    // 独立模型树节点，因此在这一明确条件下清理旧 [ICs]。
-    if (variables.trimmed().isEmpty()) {
-      input = MooseInputGenerator::upsert_generated_block(input, "ICs",
-                                                          QString());
-    }
-    // [Preconditioning/<name>] 是 Step 生成的独立顶层块。Step 删除或
-    // 预条件器改名后，必须同步移除旧块。
-    for (const auto& header :
-         MooseInputGenerator::generated_headers_with_prefix(
-             input, "Preconditioning/")) {
-      if (!current_preconditioning_headers.contains(header)) {
-        input = MooseInputGenerator::upsert_generated_block(input, header,
-                                                            QString());
-      }
-    }
-    input = MooseInputGenerator::upsert_generated_block(input, "AuxVariables",
-                                                        generated.aux_variables);
-    input = MooseInputGenerator::upsert_generated_block(input, "AuxKernels",
-                                                        generated.aux_kernels);
-    input = MooseInputGenerator::upsert_generated_block(input, "Postprocessors",
-                                                        generated.postprocessors);
-    input = MooseInputGenerator::upsert_generated_block(
-        input, "VectorPostprocessors", generated.vector_postprocessors);
-    const QString& times = generated.times;
-    const QString& times_header = generated.times_header;
-    for (const auto& header :
-         MooseInputGenerator::generated_headers_with_prefix(input, "Times/")) {
-      if (header != times_header) {
-        input = MooseInputGenerator::upsert_generated_block(input, header,
-                                                            QString());
-      }
-    }
-    if (!times_header.isEmpty()) {
-      input = MooseInputGenerator::upsert_generated_block(input, times_header,
-                                                          times);
-    }
-    if (input != moose_panel_->input_text()) {
-      moose_panel_->apply_moose_settings({{"input_text", input}});
-    }
-  }
+  if (preview.text != moose_panel_->input_text())
+    moose_panel_->apply_moose_settings({{"input_text", preview.text}});
   QString merge_error;
   if (!moose_panel_->finalize_model_sync(generated.generation_report,
                                          &merge_error)) {
@@ -11366,12 +10876,8 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
     const QString input_name = QFileInfo(input_path).fileName().isEmpty()
                                    ? QString("generated_input.i")
                                    : QFileInfo(input_path).fileName();
-    const QVariantMap input_params{
-        {"path", input_path},
-        {"template_key", settings.value("template_key").toString()},
-        {"generated_at",
-         QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
-        {"status", "Generated"}};
+    const auto previous = input_item ? input_item->data(0, PropertyEditor::kParamsRole).toMap() : QVariantMap{};
+    const auto input_params = InputWorkflow::registration(settings, previous, model_session_.revision());
     if (!input_item) {
       input_item = add_child_item(input_root, input_name, "Input Cases",
                                   input_params);
@@ -11969,7 +11475,7 @@ void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
   add_child_item(root, name, kind, default_params_for_kind(kind));
 }
 
-void MainWindow::remove_item(QTreeWidgetItem* item) {
+void MainWindow::remove_item(QTreeWidgetItem* item, ModelSession::Mode mode) {
   if (!item || !item->parent() || !model_tree_adapter_) {
     return;
   }
@@ -11989,6 +11495,19 @@ void MainWindow::remove_item(QTreeWidgetItem* item) {
       removes_selection = true;
       break;
     }
+  }
+  ModelEdit edit;
+  edit.action = ModelEdit::Remove;
+  edit.id = core::ObjectId(removed_id);
+  const auto result = apply_model_edits({edit}, mode);
+  if (!result.ok) {
+    QStringList names;
+    for (const auto& id : result.references) {
+      if (auto* ref = model_tree_adapter_->item_for_id(core::ObjectId(id)))
+        names << ref->text(0);
+    }
+    statusBar()->showMessage(result.error + " " + names.join(", "), 6000);
+    return;
   }
   if (removes_selection) {
     selected_after = model_tree_adapter_->id_for_item(item->parent());
@@ -12034,76 +11553,11 @@ void MainWindow::remove_item(QTreeWidgetItem* item) {
         same_file(current_file, removed_params.value("path").toString());
   }
 
-  core::ProjectDocument& document = model_tree_adapter_->document();
-  if (!transaction_manager_.begin(QString("remove %1/%2").arg(kind, name))) {
-    return;
-  }
-  QString command_error;
-  bool command_ok = true;
-  const QVariantList objects = document.to_variant_list();
-  if (kind == "Parts") {
-    for (const QVariant& value : objects) {
-      const QVariantMap entry = value.toMap();
-      const core::ObjectId id(entry.value("id").toString());
-      if (entry.value("kind").toString() == "Features" &&
-          entry.value("params").toMap().value("part").toString() == name) {
-        command_ok = transaction_manager_.execute(
-            std::make_unique<core::DeleteObjectCommand>(document, id),
-            &command_error);
-      } else if (entry.value("kind").toString() == "Assembly" &&
-                 entry.value("params").toMap().value("part").toString() ==
-                     name) {
-        command_ok = transaction_manager_.execute(
-            std::make_unique<core::SetStatusCommand>(document, id, "Invalid"),
-            &command_error);
-      }
-      if (!command_ok) {
-        break;
-      }
-    }
-  } else if (kind == "Features") {
-    for (const QVariant& value : objects) {
-      const QVariantMap entry = value.toMap();
-      QVariantMap params = entry.value("params").toMap();
-      if (entry.value("kind").toString() != "Parts" ||
-          params.value("feature").toString() != name) {
-        continue;
-      }
-      params.remove("feature");
-      params.remove("gmsh_volume_tag");
-      params.remove("gmsh_volume_tags");
-      params.remove("brep");
-      params.remove("mesh");
-      command_ok = transaction_manager_.execute(
-          std::make_unique<core::SetPropertiesCommand>(
-              document, core::ObjectId(entry.value("id").toString()), params),
-          &command_error);
-      if (!command_ok) {
-        break;
-      }
-    }
-  }
-  if (command_ok) {
-    command_ok = transaction_manager_.execute(
-        std::make_unique<core::DeleteObjectCommand>(
-            document, core::ObjectId(removed_id)),
-        &command_error);
-  }
-  if (!command_ok || !transaction_manager_.commit()) {
-    transaction_manager_.rollback();
-    gmp::log_operation("transaction",
-                       "failed: remove " + kind + "/" + name + " — " +
-                           command_error);
-    return;
-  }
-  gmp::log_operation("transaction", "committed: remove " + kind + "/" + name);
   model_tree_adapter_->project_document(selected_after);
   if (clear_stage_data && viewer_) {
     viewer_->clear_stage_data();
     active_ui_context_.stage_selections.clear();
   }
-  invalidate_downstream_from(kind);
-  set_project_dirty(true);
   refresh_module_pages();
   if (property_editor_) {
     property_editor_->refresh_form_options();
@@ -12123,22 +11577,15 @@ void MainWindow::duplicate_item(QTreeWidgetItem* item) {
       item->data(0, PropertyEditor::kKindRole).toString();
   const QVariantMap params_for_tx =
       item->data(0, PropertyEditor::kParamsRole).toMap();
-  auto object = std::make_unique<core::ProjectObject>(kind_for_tx, base);
-  object->properties() = core::PropertyBag::from_variant_map(params_for_tx);
-  object->setStatusText(
-      item->data(0, PropertyEditor::kStatusRole).toString());
-  auto command = std::make_unique<core::CreateObjectCommand>(
-      model_tree_adapter_->document(), std::move(object),
-      model_tree_adapter_->id_for_item(parent));
-  const core::ObjectId duplicate_id = command->createdId();
-  if (!execute_document_command(
-          QString("duplicate %1/%2").arg(kind_for_tx, base),
-          std::move(command))) {
-    return;
-  }
-  model_tree_adapter_->project_document(duplicate_id);
-  invalidate_downstream_from(kind_for_tx);
-  set_project_dirty(true);
+  ModelEdit edit;
+  edit.kind = kind_for_tx;
+  edit.name = base;
+  edit.params = params_for_tx;
+  edit.parent = model_tree_adapter_->id_for_item(parent);
+  edit.status = item->data(0, PropertyEditor::kStatusRole).toString();
+  const auto result = apply_model_edits({edit}, ModelSession::Draft);
+  if (!result.ok) return;
+  model_tree_adapter_->project_document(core::ObjectId(result.changed.first()));
   refresh_module_pages();
   if (property_editor_) {
     property_editor_->refresh_form_options();
@@ -12157,16 +11604,14 @@ void MainWindow::rename_item(QTreeWidgetItem* item) {
       name == item->text(0)) {
     return;
   }
-  const core::ObjectId id = model_tree_adapter_->id_for_item(item);
-  if (!execute_document_command(
-          QString("rename %1/%2").arg(root->text(0), name),
-          std::make_unique<core::RenameObjectCommand>(
-              model_tree_adapter_->document(), id, name))) {
-    return;
-  }
-  model_tree_adapter_->project_object(id);
+  ModelEdit edit;
+  edit.action = ModelEdit::Rename;
+  edit.id = model_tree_adapter_->id_for_item(item);
+  edit.name = name;
+  if (!apply_model_edits({edit}, ModelSession::Confirm).ok) return;
   model_tree_->setCurrentItem(item);
-  // W-01b：重命名可能悬空下游引用（如 Section.material），立即重算状态。
+  // Refresh the form choices after resolving symbolic references.
+  if (property_editor_) property_editor_->refresh_form_options();
   refresh_workflow_status();
 }
 
@@ -12679,6 +12124,9 @@ bool MainWindow::load_project(const QString& path) {
       model_tree_->setCurrentItem(nullptr);
     }
     if (model_tree_adapter_) {
+      model_session_.reset(data.native_workflow, data.native_workflow.isEmpty());
+      model_requests_.clear();
+      if (allow_model_writes_) allow_model_writes_->setChecked(false);
       model_tree_adapter_->replace_document(std::move(loaded_document));
     }
     project_path_ = path;
@@ -12851,6 +12299,7 @@ bool MainWindow::save_project(const QString& path) {
     // 面板设置、快照等非模型元数据。
     ProjectData data;
     data.schema_version = schema_version_;
+    data.native_workflow = model_session_.metadata();
     data.application_profile = application_profile_;
     data.unit_contract = unit_contract_;
     data.mesh_snapshot = mesh_snapshot_;
@@ -22943,6 +22392,9 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   },
                   this});
   }
+  steps.append({"native_prism_contract", [this]() { run_native_prism_contract(); }, this});
+  steps.append({"native_model_session_contract",
+                [this]() { run_native_model_session_contract(); }, this});
   const QString step_filter =
       qEnvironmentVariable("GMP_TOUR_STEP_FILTER").trimmed();
   if (!step_filter.isEmpty()) {
@@ -22980,11 +22432,15 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
             }
             qInfo("[tour] step %d -> %s", *state,
                   qPrintable(steps[*state].name));
-            if (steps[*state].name == "main_window_maximize_expands") {
+            // This contract spins nested event loops for loopback MCP calls.
+            // Keep its screenshot delay independent of the RPC duration.
+            const bool native_test = steps[*state].name.startsWith("native_");
+            if (native_test || steps[*state].name == "main_window_maximize_expands") {
               timer->stop();
             }
             try {
               steps[*state].activate();
+              if (native_test) timer->start();
             } catch (const std::exception& error) {
               timer->stop();
               qCritical("[tour] FAILED at step %d (%s): %s", *state,
@@ -23045,6 +22501,7 @@ bool MainWindow::start_mcp_bridge(quint16 port, QString* error) {
 }
 
 void MainWindow::stop_mcp_bridge() {
+  if (allow_model_writes_) allow_model_writes_->setChecked(false);
   if (mcp_bridge_) {
     mcp_bridge_->stop();
   }
@@ -23387,6 +22844,9 @@ class InlineCurveCanvas final : public QWidget {
 
 QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                                               const QJsonObject& params) {
+  if (method == "cae_session_get" || method == "cae_model_read" || method == "cae_model_apply" ||
+      method == "cae_thermal_prism" || method == "cae_mesh_generate" || method == "cae_input")
+    return native_model_rpc(method, params);
   const QString banner = params.value("banner").toString().trimmed();
   if (method == QLatin1String("get_state")) {
     return QJsonObject{

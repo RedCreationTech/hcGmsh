@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QWidget>
 #include <QHash>
 #include <QString>
@@ -29,6 +31,9 @@ class GmshPanel : public QWidget {
  explicit GmshPanel(QWidget* parent = nullptr);
   ~GmshPanel() override;
 
+  void show_prism_settings(const QVariantMap& prism);
+  void set_prism_provider(std::function<QVariantMap()> f) { prism_provider_ = std::move(f); }
+  void set_model_token(std::function<QString()> token) { model_token_ = std::move(token); }
  public slots:
   void generate_mesh();
   void set_external_busy(bool busy);
@@ -245,6 +250,8 @@ class GmshPanel : public QWidget {
   QDoubleSpinBox* field_size_max_ = nullptr;
   QPlainTextEdit* field_list_ = nullptr;
   QList<QPushButton*> mesh_generate_buttons_;
+  std::function<QVariantMap()> prism_provider_;
+  std::function<QString()> model_token_;
   bool mesh_generation_running_ = false;
   bool mesh_external_busy_ = false;
 
