@@ -974,12 +974,14 @@ class CaeWorkspace : public QObject {
       return;
     }
     auto before = m->moose_settings();
-    for (auto key : {"input_path", "workdir", "mesh_path", "exec_path"})
+    for (auto key :
+         {"input_path", "workdir", "mesh_path", "exec_path", "runner_kind"})
       previousPaths[key] = before[key];
     m->apply_moose_settings({{"input_path", p["input"]},
                              {"workdir", p["workdir"]},
                              {"mesh_path", p["mesh"]},
-                             {"exec_path", exec}});
+                             {"exec_path", exec},
+                             {"runner_kind", 0}});
     logStart = m->log_text().size();
     w->cae_job_ = job;
     running = job;
@@ -1368,6 +1370,102 @@ class CaeWorkspace : public QObject {
     show();
   }
 
+  void replay() {
+    auto l = window("运行建模脚本", 550);
+    auto script = new QPlainTextEdit;
+    script->setObjectName("caeScript");
+    script->setFixedHeight(226);
+    script->setPlaceholderText(
+        "粘贴 cae_model_apply 的 operations 数组，或打开本地 JSON 文件");
+    l->addWidget(script);
+    auto actions = line(l);
+    button(actions, "打开…", "openScript", [=] {
+      auto loc = QFileDialog::getOpenFileName(box, "打开建模脚本", {},
+                                              "JSON (*.json)");
+      if (loc.isEmpty())
+        return;
+      QFile in(loc);
+      if (!in.open(QIODevice::ReadOnly) || in.size() > 256 * 1024) {
+        notice("请选择不超过 256 KiB 的 JSON 文件");
+        return;
+      }
+      script->setPlainText(QString::fromUtf8(in.readAll()));
+    });
+    auto run = new QPushButton("执行");
+    run->setObjectName("runScript");
+    run->setEnabled(false);
+    auto checked = std::make_shared<QJsonObject>();
+    connect(script, &QPlainTextEdit::textChanged, box, [=] {
+      run->setEnabled(false);
+      *checked = QJsonObject{};
+      notice("内容已变更，请先检查");
+    });
+    button(actions, "检查", "checkScript", [=] {
+      run->setEnabled(false);
+      *checked = QJsonObject{};
+      QJsonParseError error;
+      auto doc =
+          QJsonDocument::fromJson(script->toPlainText().toUtf8(), &error);
+      if (!doc.isArray() || doc.array().isEmpty() || doc.array().size() > 64) {
+        notice("需要 1～64 条操作组成的 JSON 数组");
+        return;
+      }
+      for (auto op : doc.array()) {
+        if (op.toObject()["op"] != "create") {
+          notice("此入口仅回放创建操作");
+          return;
+        }
+      }
+      auto state = w->native_model_rpc("cae_session_get", {});
+      if (!state["write_enabled"].toBool()) {
+        notice("MCP 只读 · 需在工具菜单允许当前会话写入后再检查");
+        return;
+      }
+      QJsonObject request{{"session_id", state["session_id"]},
+                          {"project_uuid", state["project_uuid"]},
+                          {"expected_revision", state["model_revision"]},
+                          {"request_id", QUuid::createUuid().toString()},
+                          {"dry_run", true},
+                          {"operations", doc.array()}};
+      auto result = w->native_model_rpc("cae_model_apply", request);
+      if (!result["ok"].toBool()) {
+        notice(result["code"].toString() + " · " + result["error"].toString());
+        return;
+      }
+      *checked = request;
+      run->setEnabled(true);
+      notice(QString("检查通过 · 将创建 %1 个对象 · 版本 %2 · 尚未写入")
+                 .arg(doc.array().size())
+                 .arg(state["model_revision"].toInteger()));
+    });
+    actions->addWidget(run);
+    connect(run, &QPushButton::clicked, box, [=] {
+      run->setEnabled(false);
+      if (checked->isEmpty())
+        return;
+      auto request = *checked;
+      *checked = QJsonObject{};
+      request["request_id"] =
+          QUuid::createUuid().toString(QUuid::WithoutBraces);
+      request["dry_run"] = false;
+      QScopedValueRollback<bool> guard(changing, true);
+      auto result = w->native_model_rpc("cae_model_apply", request);
+      if (!result["ok"].toBool()) {
+        notice(result["code"].toString() + " · 请重新检查");
+        return;
+      }
+      auto text = QString("已创建 %1 个对象 · 版本 %2 · 请求 %3")
+                      .arg(result["changed"].toArray().size())
+                      .arg(result["model_revision"].toInteger())
+                      .arg(request["request_id"].toString());
+      notice(text);
+      qInfo().noquote() << text;
+    });
+    button(actions, "关闭", "caeClose", [this] { close(); });
+    notice("仅支持本地 MCP 建模命令中的创建操作。检查通过后可执行。");
+    show();
+  }
+
   void exchange() {
     if (w->active_sketch_doc_) {
       notice("请先完成或取消当前草图");
@@ -1578,6 +1676,7 @@ class CaeWorkspace : public QObject {
               "打开用户手册。")
               .arg(w->module_tabs_->tabText(w->module_tabs_->currentIndex())));
     });
+    button(tools, "运行脚本…", "caeReplay", [this] { replay(); });
     button(tools, "读取 MCP 状态", "mcpRead", [=] {
       auto state = w->native_model_rpc("cae_session_get", {});
       auto reply = w->native_model_rpc("cae_model_read", state);
@@ -1836,6 +1935,8 @@ class CaeWorkspace : public QObject {
 
 public:
   CaeWorkspace(MainWindow *host) : QObject(host), w(host), v(host->viewer_) {
+    v->setProperty("usesPrimaryField", true);
+    v->array_list_->parentWidget()->hide();
     v->vtk_widget_->installEventFilter(this);
     auto combo = w->findChild<QComboBox *>("workContextModel");
     connect(combo, &QComboBox::activated, this, [this, combo](int i) {
@@ -1877,7 +1978,6 @@ public:
       }
     auto change = [this](int tab) {
       if (tab == 11 || tab == 12) {
-        v->array_list_->parentWidget()->hide();
         w->visualization_work_window_->hide();
         w->results_work_window_->hide();
       }

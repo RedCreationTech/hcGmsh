@@ -456,6 +456,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
           "copy mesh");
     check(project_path_ == copy && find_root_item("Jobs")->childCount() == 0,
           "model copy");
+    refresh_part_tree();
+    check(part_tree_->topLevelItem(0)->child(0)->text(0) == "Model-B",
+          "tree model");
     check(qobject_cast<QComboBox *>(get("workContextModel"))->currentText() ==
               "Model-B",
           "context");
@@ -541,7 +544,40 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     wait(1100);
     check(params("Parts", 1)["brep"] == dest, "BREP path");
     button("caeClose");
-    qInfo("cae_p2a_exchange PASS YAML=4 BREP=6 MCP=read cancel=1 bad=1");
+    mark("本地回放材料创建，检查只读保护和预检");
+    button("caeExchange");
+    button("caeReplay");
+    auto editor = qobject_cast<QPlainTextEdit *>(get("caeScript"));
+    editor->setPlainText(QString::fromUtf8(R"([
+  { "op": "create", "kind": "Materials",
+    "name": "Steel",
+    "set": {
+      "type": "ComputeIsotropicElasticityTensor",
+      "youngs_modulus": "210000000000",
+      "poissons_ratio": "0.3"
+    }
+  }
+])"));
+    button("checkScript");
+    wait(850);
+    check(!allow_model_writes_->isChecked() && !get("runScript")->isEnabled(),
+          "read only");
+    allow_model_writes_->trigger();
+    button("checkScript");
+    wait(900);
+    check(get("runScript")->isEnabled() &&
+              find_root_item("Materials")->childCount() == 0,
+          "dry run");
+    mark("执行已检查的操作，核对材料和版本回执");
+    button("runScript");
+    allow_model_writes_->setChecked(false);
+    wait(1150);
+    check(!get("runScript")->isEnabled() &&
+              params("Materials")["youngs_modulus"].toDouble() == 2.1e11,
+          "script response");
+    button("caeClose");
+    qInfo("cae_p2a_exchange PASS YAML=4 BREP=6 MCP=read+dry+create cancel=1 "
+          "bad=1");
   }
 }
 } // namespace gmp

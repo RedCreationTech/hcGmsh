@@ -250,7 +250,8 @@ void SketchViewport::set_sketch_document(SketchDocument* doc) {
   }
   const bool had_doc = (host_->sketch_doc_ != nullptr);
   host_->sketch_doc_ = doc;
-  if (host_->array_list_) host_->array_list_->parentWidget()->setVisible(!doc && !host_->part_presentation_);
+  if (host_->array_list_) host_->array_list_->parentWidget()->setVisible(
+      !host_->property("usesPrimaryField").toBool() && !doc && !host_->part_presentation_);
   host_->sketch_selection_.clear();
   host_->sketch_stage_ = 0;
 #ifdef GMP_ENABLE_VTK_VIEWER

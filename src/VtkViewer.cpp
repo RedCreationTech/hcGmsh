@@ -2001,7 +2001,8 @@ void VtkViewer::update_mesh_pipeline() {
 void VtkViewer::set_part_presentation(bool enabled, bool mesh) {
   mesh_presentation_ = enabled && mesh;
   if (!enabled && !part_presentation_) return;
-  if (array_list_) array_list_->parentWidget()->setVisible(!enabled && !sketch_doc_);
+  if (array_list_) array_list_->parentWidget()->setVisible(
+      !property("usesPrimaryField").toBool() && !enabled && !sketch_doc_);
 #ifdef GMP_ENABLE_VTK_VIEWER
   if (renderer_) {
     renderer_->SetBackground(.79, .86, .93);

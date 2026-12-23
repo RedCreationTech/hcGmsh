@@ -125,7 +125,12 @@ void MainWindow::refresh_part_tree() {
   int scroll = tree->verticalScrollBar()->value();
   tree->clear();
   auto models = new Item(tree, QStringList{"模型 (1)"});
-  auto model = new Item(models, QStringList{"Model-1"});
+  auto name = QFileInfo(project_path_).fileName();
+  if (name.endsWith(".gmp.yaml", Qt::CaseInsensitive))
+    name.chop(9);
+  else
+    name = QFileInfo(name).completeBaseName();
+  auto model = new Item(models, QStringList{name.isEmpty() ? "Model-1" : name});
   auto analysis = new Item(tree, QStringList{"分析"});
   auto mirror = [&](Item *parent, Item *src) {
     auto row = new Item(parent, QStringList{src->text(0)});
@@ -326,8 +331,8 @@ bool MainWindow::edit_extrusion(Item *feature) {
   auto fp = feature ? params(feature) : QVariantMap{};
   QString partName = feature ? fp.value("part").toString() : draft_part_name_;
   auto part = feature ? named(parts, partName) : nullptr;
-  const bool replay = feature && part &&
-                      params(part).value("feature") != feature->text(0);
+  const bool replay =
+      feature && part && params(part).value("feature") != feature->text(0);
   if (feature && (!part || (replay && !regenerate_part_))) {
     QMessageBox::information(
         this, "编辑特征", "该特征未关联到部件或已有后续特征，不能独立重建。");
@@ -360,8 +365,10 @@ bool MainWindow::edit_extrusion(Item *feature) {
         if (!closed.contains(e.id))
           open << e.id;
       emit viewer_->sketch_open_edges(open);
-      emit viewer_->sketch_prompt(open.isEmpty() ? "请先绘制闭合轮廓" :
-          QString("轮廓未闭合 · 检查标红的 %1 条边及端点").arg(open.size()));
+      emit viewer_->sketch_prompt(
+          open.isEmpty() ? "请先绘制闭合轮廓"
+                         : QString("轮廓未闭合 · 检查标红的 %1 条边及端点")
+                               .arg(open.size()));
     }
     if (feature)
       QMessageBox::warning(this, "编辑特征", "请先修复开放轮廓 " + sketchName);
