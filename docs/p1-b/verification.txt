@@ -1,0 +1,26 @@
+GMP-ISE · 2026-12-23 · P1 第二批 · TASK-015～017 · TEST-009 双区直梁分支
+macOS · Qt 6 · Gmsh MSH 2.2
+cmake --build build -j4 --target gmp_ise
+GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_p1b_ GMP_PART_RECORD=1
+录屏 H.264 · 1368 × 804 · 20 fps · 66.75 s · 1335 帧 · FFmpeg 全片解码通过
+本地文件 mesh-ui-tour.mp4 由 tools/encode_part_ui_tour.py --batch P1B 生成。视频不入库。
+
+mesh_ui_p1b_sweep PASS cells=112 shared=15 minDetJac>0
+sweep.geo → sweep.msh · 225 节点 · 112 HEX8
+全局尺寸 5。左段 30 长边按数量 8 等分，对边尺寸 3 产生 10 段冲突，确定禁用。
+取消后再选原边仍为 8 段。删除预览后取消，生成结果保留局部数量。
+选两个分区，中键完成。首段选择源面和目标面，两次翻向。次段另选扫掠边，接受高亮。
+单元类型先查看 HEX27，再选 HEX8。取消生成无输出，确认后读取物理组和单元。
+Left 64 HEX8 · Right 48 HEX8 · 共有 15 个相同节点编号
+共享面 x = 30，按坐标核对 y = 0,5,10,15,20 和 z = 0,5,10 的 15 个组合。
+
+mesh_ui_p1b_free PASS cells=4143 shared=0 minDetJac>0
+free.geo → free.msh · 1152 节点 · 4143 TET4 · Plate 单一物理组
+带孔件尺寸 44 × 24 × 10，孔半径 5。全局尺寸 3，启用曲率控制，偏差因子 0.035，最小尺寸比例 0.1。
+体有 7 个面。不可映射时禁用扫掠并提示切分，使用 Tet 自由划分。
+先查看 TET10，再选 TET4。取消生成无输出。回读检查非空 TET4，数量为本次结果。
+
+两例均检查进入模块或更换部件时已有几何预览，取消不丢失预览，生成和进入、退出验证后保留方向。
+两份文件逐组通过 Gmsh minDetJac 正值断言。未验证求解器、积分公式、二次单元生成或复杂扫掠。
+录屏采用 Qt 主窗口与对话框采集。视口与工具按钮使用 Qt 鼠标事件，导入夹具、部分下拉框、数值及菜单动作由巡览设置。
+同轮单独重新执行 mesh_ui_p1a_verify 和 mesh_ui_p1a_repair，两例通过。未运行全量巡检或 Abaqus 实机比对。

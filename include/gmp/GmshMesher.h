@@ -42,6 +42,11 @@ struct MeshJobSpec {
   QString output_path;
   double max_estimated_elements = 2000000.0;
   bool chinese_ui = false;
+  // Per-job Gmsh attributes from the Mesh module. Never persisted as CAD.
+  QMap<int, int> edge_divisions;
+  QMap<int, QList<int>> sweep_corners;
+  int curvature_points = 0;
+  double min_size_factor = 1.0;
 };
 
 // 生成失败/拒绝。kind 供面板区分“规模预检/严格结构化”对话框分支。

@@ -3195,6 +3195,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           });
   connect(stage_left_toolbar_, &StageLeftToolbar::mesh_generate_requested,
           this, [this]() {
+            if (confirm_part_mesh_ && confirm_part_mesh_()) return;
             if (gmsh_panel_) {
               gmsh_panel_->generate_mesh();
             }
@@ -3401,6 +3402,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   assign_module_actions(mesh_tab,
                        {
                            {"Generate Mesh", [this]() {
+                             if (confirm_part_mesh_ && confirm_part_mesh_()) return;
                              if (gmsh_panel_) {
                                gmsh_panel_->generate_mesh();
                              }
@@ -3606,6 +3608,36 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       return;
     }
 
+    if (index == mesh_tab && gmsh_panel_) {
+      if (auto* source = gmsh_panel_->findChild<QComboBox*>("gmshModelSelector")) {
+        auto* part = new QComboBox(command_host);
+        part->setObjectName("meshPartSelector");
+        part->setMinimumContentsLength(10);
+        part->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        part->setMaximumWidth(186);
+        part->setPlaceholderText("未选部件");
+        auto refresh = [part, source]() {
+          const QSignalBlocker lock(part);
+          part->clear();
+          for (int i = 0; i < source->count(); ++i) {
+            const QString name = source->itemText(i);
+            part->addItem(QFileInfo(name).fileName(), name);
+            part->setItemData(i, name, Qt::ToolTipRole);
+          }
+          part->setCurrentIndex(source->currentIndex());
+          part->setToolTip(source->currentText());
+        };
+        connect(source, &QComboBox::currentIndexChanged, part, refresh);
+        connect(source->model(), &QAbstractItemModel::rowsInserted, part, refresh);
+        connect(source->model(), &QAbstractItemModel::rowsRemoved, part, refresh);
+        connect(part, &QComboBox::activated, part, [this, part](int row) {
+          gmsh_panel_->select_external_model(part->itemData(row).toString());
+        });
+        refresh();
+        command_layout->addWidget(new QLabel("部件", command_host));
+        command_layout->addWidget(part);
+      }
+    }
     QMenu* more = nullptr;
     int shown = 0;
     for (const auto& action : actions) {
@@ -3614,7 +3646,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       action_btn->setMinimumHeight(24);
       connect(action_btn, &QPushButton::clicked, action_btn,
               [action]() { action.second(); });
-      if (index == mesh_tab && ++shown > 3) {
+      if (index == mesh_tab && ++shown > 1) {
         if (!more) {
           auto* button = new QPushButton("更多", command_host);
           more = new QMenu(button);
@@ -4856,6 +4888,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   setup_part_operations(center_layout,stage_toolbar_host_layout);
   setup_assembly_workflow(center_layout,stage_toolbar_host_layout);
   setup_mesh_verification(center_layout, stage_toolbar_host_layout);
+  setup_mesh_controls(center_layout, stage_toolbar_host_layout);
 #endif
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
@@ -6007,6 +6040,7 @@ void MainWindow::build_menu() {
   connect(action_sync_, &QAction::triggered, this,
           [this]() { sync_model_to_input(); });
   connect(action_mesh_, &QAction::triggered, this, [this]() {
+    if (confirm_part_mesh_ && confirm_part_mesh_()) return;
     if (gmsh_panel_) {
       gmsh_panel_->generate_mesh();
       return;
@@ -22548,6 +22582,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, false); }, this});
+  steps.append({"mesh_ui_p1b_free", [this, dir] { run_mesh_controls_contract(dir, true); }, this});
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});

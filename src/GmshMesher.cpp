@@ -641,11 +641,16 @@ MeshJobPlan GmshMesher::prepare(
                 .arg(dim));
       }
     }
+    for (auto it = spec.edge_divisions.cbegin(); it != spec.edge_divisions.cend(); ++it) {
+      worker_directives << QString("Transfinite Curve {%1} = %2 Using Progression 1;")
+                               .arg(it.key()).arg(it.value() + 1);
+    }
     if (use_structured_mesh) {
       // OCC models are written as a .geo_unrolled file that only Merge-s an
       // accompanying XAO file; mesh attributes set through the API are not
       // serialized. Append explicit mapped-mesh directives for the worker.
       for (const auto& [curve_tag, node_count] : structured.curve_nodes) {
+        if (spec.edge_divisions.contains(curve_tag)) continue;
         worker_directives
             << QString("Transfinite Curve {%1} = %2 Using Progression 1;")
                    .arg(curve_tag)
@@ -657,10 +662,11 @@ MeshJobPlan GmshMesher::prepare(
             << QString("Transfinite Surface {%1};").arg(surfaces)
             << QString("Recombine Surface {%1};").arg(surfaces);
       }
-      if (!structured.volume_tags.empty()) {
-        worker_directives
-            << QString("Transfinite Volume {%1};")
-                   .arg(tag_list(structured.volume_tags));
+      for (const int volume : structured.volume_tags) {
+        const auto corners = spec.sweep_corners.value(volume);
+        worker_directives << (corners.empty()
+            ? QString("Transfinite Volume {%1};").arg(volume)
+            : QString("Transfinite Volume {%1} = {%2};").arg(volume).arg(tag_list(corners)));
       }
     }
     if (!worker_directives.empty()) {
@@ -690,7 +696,7 @@ MeshJobPlan GmshMesher::prepare(
                       << "-nopopup"
                       << "-v" << "4" << "-o" << plan.generated_path << "-format"
                       << (msh_version == 2 ? "msh2" : "msh4") << "-clmin"
-                      << QString::number(lc, 'g', 16) << "-clmax"
+                      << QString::number(lc * spec.min_size_factor, 'g', 16) << "-clmax"
                       << QString::number(lc, 'g', 16) << "-order"
                       << QString::number(order) << "-setnumber"
                       << "Mesh.Algorithm" << QString::number(spec.algo2d)
@@ -706,6 +712,10 @@ MeshJobPlan GmshMesher::prepare(
                       << QString::number(spec.high_order_opt) << "-setnumber"
                       << "Mesh.Optimize"
                       << QString::number(spec.optimize ? 1 : 0);
+    if (spec.curvature_points > 0) {
+      plan.process_args << "-setnumber" << "Mesh.MeshSizeFromCurvature"
+                        << QString::number(spec.curvature_points);
+    }
     return plan;
   } catch (...) {
     if (logger_started) {

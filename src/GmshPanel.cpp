@@ -1948,6 +1948,7 @@ void GmshPanel::on_generate() {
                                      : 2000000.0;
 
     const auto log = [this](const QString& line) { append_log(line); };
+    if (!spec.thermal_prism && apply_mesh_controls_) apply_mesh_controls_(spec);
     gmp::MeshJobPlan plan = gmp::GmshMesher::prepare(spec, log);
     if (plan.box_created) {
       // 示例盒兜底：服务建好几何，面板同步控件显示。

@@ -1,7 +1,7 @@
 GMP-ISE · 2026-12-23 · P1 第一批 · TASK-014 · TEST-009 反转分支
 macOS · Qt 6 · Gmsh MSH 2.2 · TET4
 GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_p1a_ GMP_PART_RECORD=1
-录屏 H.264 · 1368 × 804 · 20 fps · 47.8 s · 956 帧 · FFmpeg 全片解码通过
+录屏 H.264 · 1368 × 804 · 20 fps · 47.75 s · 955 帧 · FFmpeg 全片解码通过
 两段首帧、关闭验证、模块往返与重载通过。渐变背景和网格边线默认开启，后续已移除旧视图开关，数组与色标仅在可视化和结果模块查看。
 
 mesh_ui_p1a_verify PASS selected=2 total=3 errors=1 warnings=1 tags=407,903

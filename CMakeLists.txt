@@ -196,6 +196,8 @@ add_executable(gmp_ise
   src/PartOperations.cpp
   src/AssemblyWorkflow.cpp
   src/MeshVerification.cpp
+  src/MeshControls.cpp
+  tests/mesh_controls_tour.cpp
   tests/mesh_verification_tour.cpp
   src/SketchPanel.cpp
   include/gmp/SketchPanel.h

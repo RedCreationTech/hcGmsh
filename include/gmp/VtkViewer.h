@@ -286,6 +286,7 @@ signals:
   friend class SketchInteraction;
   friend class PartOperations;
   friend class AssemblyWorkflow;
+  friend class MeshControls;
   friend class MeshVerification;
   friend class MainWindow;
   bool part_presentation_ = false;

@@ -494,6 +494,8 @@ class MeshVerification final : public QObject {
       tell("请先载入 Gmsh 的 .msh 网格");
       return;
     }
+    if (w->end_mesh_controls_)
+      w->end_mesh_controls_();
     auto audit = inspect(file, true);
     if (!audit.failure.isEmpty()) {
       tell(audit.failure);
@@ -967,6 +969,7 @@ public:
         clearSelection();
     });
     buildDialog();
+    w->end_mesh_verification_ = [this] { close(); };
     auto menu = w->findChild<QMenu *>("meshMenu");
     auto action = menu->addAction("验证…");
     action->setObjectName("actionMeshVerify");

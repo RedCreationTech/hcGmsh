@@ -25,6 +25,7 @@ class QTableWidget;
 
 namespace gmp {
 
+struct MeshJobSpec;
 class GmshPanel : public QWidget {
   Q_OBJECT
  public:
@@ -110,6 +111,8 @@ class GmshPanel : public QWidget {
   void on_field_refresh();
 
  private:
+  friend class MeshControls;
+  std::function<void(MeshJobSpec&)> apply_mesh_controls_;
   void ensure_gmsh();
   bool activate_model(int index);
   void update_entity_summary();
