@@ -1272,15 +1272,70 @@ class PartOperations final : public QWidget {
     auto name = field(l, "名称", "materialName",
                       w->unique_child_name(root("Materials"), "Material-1"));
     auto type = new QComboBox;
+    type->setObjectName("elasticType");
     type->addItem("机械 → 弹性 → 各向同性");
+    type->addItem("机械 → 弹性 → 正交各向异性");
     l->addRow("材料行为", type);
     auto E = field(l, "杨氏模量 (Pa)", "elasticE", "");
     auto nu = field(l, "泊松比", "elasticNu", "");
+    auto stiffness = new QTableWidget(3, 3);
+    stiffness->setObjectName("elasticStiffness");
+    stiffness->setFixedHeight(122);
+    stiffness->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    stiffness->verticalHeader()->hide();
+    stiffness->horizontalHeader()->hide();
+    QStringList keys{"1111", "1122", "1133", "2222", "2233",
+                     "3333", "2323", "3131", "1212"};
+    for (int i = 0; i < 9; i++) {
+      auto e = new QLineEdit;
+      e->setPlaceholderText("C" + keys[i]);
+      e->setObjectName("C" + keys[i]);
+      stiffness->setCellWidget(i / 3, i % 3, e);
+    }
+    auto legend =
+        new QLabel("刚度 (Pa) · 全局 1、2、3 方向\nC1111    C1122    "
+                   "C1133\nC2222    C2233    C3333\nC2323    C3131    C1212");
+    l->addRow(legend);
+    l->addRow(stiffness);
+    auto toggle = [=](int idx) {
+      l->setRowVisible(E, idx == 0);
+      l->setRowVisible(nu, idx == 0);
+      l->setRowVisible(legend, idx == 1);
+      l->setRowVisible(stiffness, idx == 1);
+      dialog->adjustSize();
+    };
+    connect(type, &QComboBox::currentIndexChanged, dialog, toggle);
+    toggle(0);
     accept(l, "materialOk", [=] {
       ModelEdit edit;
       edit.kind = "Materials";
       edit.name = name->text().trimmed();
       validate(edit.kind, edit.name);
+      if (type->currentIndex() == 1) {
+        QStringList values;
+        double c[9];
+        for (int i = 0; i < 9; i++) {
+          auto s =
+              qobject_cast<QLineEdit *>(stiffness->cellWidget(i / 3, i % 3))
+                  ->text()
+                  .trimmed();
+          bool valid = false;
+          c[i] = s.toDouble(&valid);
+          require(valid && std::isfinite(c[i]), "检查 C" + keys[i]);
+          values << s;
+        }
+        double minor = c[0] * c[3] - c[1] * c[1];
+        double det = minor * c[5] + 2 * c[1] * c[2] * c[4] -
+                     c[0] * c[4] * c[4] - c[3] * c[2] * c[2];
+        require(c[0] > 0 && minor > 0 && std::isfinite(det) && det > 0 &&
+                    c[6] > 0 && c[7] > 0 && c[8] > 0,
+                "刚度矩阵须正定，剪切刚度须为正");
+        edit.params = {{"type", "ComputeElasticityTensor"},
+                       {"fill_method", "symmetric9"},
+                       {"C_ijkl", values.join(" ")}};
+        saveEdits({edit});
+        return;
+      }
       bool a, b;
       double e = E->text().toDouble(&a), p = nu->text().toDouble(&b);
       require(a && b && std::isfinite(e) && e > 0 && p > -1 && p < .5,
@@ -1298,12 +1353,25 @@ class PartOperations final : public QWidget {
     auto l = form("创建截面");
     auto name = field(l, "名称", "sectionName",
                       w->unique_child_name(root("Sections"), "Section-1"));
-    auto type = new QRadioButton("实体");
-    type->setChecked(true);
+    auto type = new QComboBox;
+    type->setObjectName("sectionCategory");
+    type->addItems({"实体", "壳", "梁", "桁架", "膜"});
     l->addRow("类别", type);
     auto method = new QComboBox;
-    method->addItem("均质");
     l->addRow("类型", method);
+    auto support = new QLabel;
+    support->setWordWrap(true);
+    l->addRow(support);
+    auto change = [=](int i) {
+      method->clear();
+      method->addItem(
+          QStringList{"均质", "均质壳", "梁轮廓", "桁架面积", "均质膜"}[i]);
+      support->setText(
+          i == 0 ? "体域 · 均质实体"
+                 : QString("%1 · 当前分析接口尚无对应的截面映射，不能指派")
+                       .arg(i == 2 || i == 3 ? "线域" : "面域"));
+      dialog->findChild<QPushButton *>("sectionContinue")->setEnabled(i == 0);
+    };
     accept(
         l, "sectionContinue",
         [=] {
@@ -1331,6 +1399,9 @@ class PartOperations final : public QWidget {
           });
         },
         "继续…");
+    connect(type, &QComboBox::currentIndexChanged, dialog, change);
+    change(0);
+    dialog->adjustSize();
   }
   void assignTo(QString title) {
     auto r = byName("Sections", title);
@@ -1354,7 +1425,8 @@ class PartOperations final : public QWidget {
       require(w->mesh_snapshot_.has_group(g, 3),
               "截面已有过期引用，请在管理器中重新指定");
     QList<ModelEdit> changes{patch(r, {{"block", block.join(" ")}})};
-    if (dataOf(mat)["type"] == "ComputeIsotropicElasticityTensor")
+    if (dataOf(mat)["type"] == "ComputeIsotropicElasticityTensor" ||
+        dataOf(mat)["type"] == "ComputeElasticityTensor")
       changes << patch(mat, {{"block", matBlock.join(" ")}});
     saveEdits(changes);
     say("已指派 " + title + " · " + block.join(", "));
@@ -1478,7 +1550,8 @@ class PartOperations final : public QWidget {
               tokens(dataOf(r)["block"].toString()).contains(g))
             shared = true;
         if (!shared && m &&
-            dataOf(m)["type"] == "ComputeIsotropicElasticityTensor") {
+            (dataOf(m)["type"] == "ComputeIsotropicElasticityTensor" ||
+             dataOf(m)["type"] == "ComputeElasticityTensor")) {
           auto existing = tokens(dataOf(m)["block"].toString());
           existing.removeAll(g);
           edits << patch(m, {{"block", existing.join(" ")}});

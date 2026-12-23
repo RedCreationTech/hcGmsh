@@ -9,6 +9,7 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Eigen/Geometry>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
@@ -139,7 +140,7 @@ class AssemblyWorkflow final : public QObject {
   QPointer<QLabel> feedback;
   QMenu *menu;
   QList<QToolButton *> buttons;
-  bool active = false, choosing = false, busy = false;
+  bool radial = false, active = false, choosing = false, busy = false;
   QString isolated;
   QSet<QString> selected;
   QList<Instance> draft;
@@ -602,6 +603,90 @@ class AssemblyWorkflow final : public QObject {
     });
     update();
   }
+  void radialDialog(QList<Instance> seeds) {
+    auto l = window("圆周阵列");
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto axis = new QComboBox;
+    axis->addItems({"X", "Y", "Z"});
+    axis->setCurrentIndex(2);
+    f->addRow("旋转轴", axis);
+    QList<QDoubleSpinBox *> origin;
+    for (auto a : axes) {
+      auto s = number("center_" + a, 0);
+      origin << s;
+      f->addRow("轴上点 " + a.toUpper(), s);
+    }
+    auto count = new QSpinBox;
+    count->setObjectName("radialCount");
+    count->setRange(2, 100);
+    count->setValue(4);
+    f->addRow("数量（含原实例）", count);
+    auto angle = number("radialAngle", 360);
+    angle->setRange(-360, 360);
+    angle->setSuffix("°");
+    f->addRow("总角度", angle);
+    auto flip = new QCheckBox("反转方向");
+    flip->setObjectName("radialReverse");
+    auto preview = new QCheckBox("预览");
+    preview->setChecked(true);
+    f->addRow(flip, preview);
+    auto update = [=] {
+      draft.clear();
+      double total = angle->value() * (flip->isChecked() ? -1 : 1);
+      int n = count->value();
+      if (total == 0 || n * seeds.size() > 300) {
+        render();
+        say("总角度不能为零，实例总量不能超过 300", true);
+        return;
+      }
+      double step = total / (std::abs(total) == 360 ? n : n - 1);
+      Eigen::Vector3d center(origin[0]->value(), origin[1]->value(),
+                             origin[2]->value());
+      const double deg = std::acos(-1.) / 180.;
+      for (int i = 1; i < n; i++) {
+        Eigen::AngleAxisd turn(i * step * deg,
+                               Eigen::Vector3d::Unit(axis->currentIndex()));
+        for (auto seed : seeds) {
+          auto d = seed.fields;
+          Eigen::Vector3d pos;
+          Eigen::Matrix3d rot = turn.toRotationMatrix();
+          for (int j = 2; j >= 0; j--) {
+            pos[j] = d["translate_" + axes[j]].toDouble();
+            rot =
+                rot * Eigen::AngleAxisd(deg * d["rotate_" + axes[j]].toDouble(),
+                                        Eigen::Vector3d::Unit(j));
+          }
+          pos = (center + turn * (pos - center)).eval();
+          Eigen::Vector3d angles = rot.eulerAngles(2, 1, 0) / deg;
+          for (int j = 0; j < 3; j++) {
+            d["translate_" + axes[j]] = pos[j];
+            d["rotate_" + axes[j]] = angles[2 - j];
+          }
+          d["order"] = root()->childCount() + draft.size() + 1;
+          draft << Instance{{}, unique(seed.name + "-rad"), d};
+        }
+      }
+      render(true, preview->isChecked());
+      say(QString("间隔 %1° · 新增 %2 个实例").arg(step).arg(draft.size()));
+    };
+    auto refresh = [=] { safe(update); };
+    for (auto s : origin)
+      connect(s, &QDoubleSpinBox::valueChanged, form, refresh);
+    connect(angle, &QDoubleSpinBox::valueChanged, form, refresh);
+    connect(axis, &QComboBox::currentIndexChanged, form, refresh);
+    connect(count, &QSpinBox::valueChanged, form, refresh);
+    for (auto c : {flip, preview})
+      connect(c, &QCheckBox::toggled, form, refresh);
+    finish(l, [=](bool) {
+      update();
+      if (!draft.empty()) {
+        storeDraft();
+        idle();
+      }
+    });
+    update();
+  }
   void patternDialog() {
     check(!selected.empty(), "请先在视口中选择实例");
     choosing = false;
@@ -610,6 +695,8 @@ class AssemblyWorkflow final : public QObject {
       if (selected.contains(m.id))
         seeds << m;
     check(!seeds.empty(), "实例已删除，请重新选择");
+    if (radial)
+      return radialDialog(seeds);
     auto l = window("线性阵列");
     struct Direction {
       QSpinBox *count;
@@ -850,6 +937,7 @@ public:
     hint = new QLabel;
     line->addWidget(hint, 1);
     done = new QPushButton("完成");
+    done->setObjectName("instanceDone");
     line->addWidget(done);
     cancel = new QPushButton("取消");
     line->addWidget(cancel);
@@ -875,13 +963,18 @@ public:
       connect(a, &QAction::triggered, this, [this, fn] { safe(fn); });
     };
     tool("instanceCreate", "创建实例…", "创建", [this] { create(); });
-    tool("instanceLinear", "线性阵列…", "阵列", [this] {
+    auto pattern = [this](bool circular) {
+      auto previous = selected;
       closeForm();
+      selected = previous;
+      radial = circular;
       isolated.clear();
       choosing = true;
       render();
       say("请选择要阵列的实例 · 中键完成选择");
-    });
+    };
+    tool("instanceLinear", "线性阵列…", "阵列", [=] { pattern(false); });
+    tool("instanceRadial", "圆周阵列…", "圆周", [=] { pattern(true); });
     tool("instanceIsolate", "隔离或恢复实例", "隔离", [this] {
       if (isolated.isEmpty()) {
         auto id = uid(w->model_tree_->currentItem());

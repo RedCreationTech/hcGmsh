@@ -22599,6 +22599,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"cae_p1d_pattern", [this,dir]{run_cae_contract(dir,2);}, this});
+  steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
   steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, false); }, this});

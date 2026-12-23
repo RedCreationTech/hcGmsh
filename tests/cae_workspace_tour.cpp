@@ -5,6 +5,9 @@
 #include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepTools.hxx>
+
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
@@ -91,20 +94,37 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
   auto mesh = src + "bar.msh";
-  upsert_mesh_item(mesh);
-  moose_panel_->set_mesh_path(mesh);
-  viewer_->set_mesh_file(mesh);
-  mesh_snapshot_ = {};
-  mesh_snapshot_.mesh_path = mesh;
-  mesh_snapshot_.mesh_dim = 3;
-  int tag = 2;
-  for (QString name : {"left", "right", "ysym", "zsym", "concrete"}) {
-    PhysicalGroupEntry e;
-    e.name = name;
-    e.dim = name == "concrete" ? 3 : 2;
-    e.tags = {e.dim == 3 ? 1 : tag++};
-    e.entity_count = 1;
-    mesh_snapshot_.groups << e;
+  setProperty("profileDirectory", dir);
+
+  if (scenario == 2 || scenario == 3) {
+    auto file = dir + "/Block.brep";
+    check(BRepTools::Write(BRepPrimAPI_MakeBox(24, 10, 10).Shape(),
+                           QFile::encodeName(file).constData()),
+          "BREP");
+    add_child_item(find_root_item("Parts"), "Block-A", "Parts",
+                   {{"brep", file}, {"type", "Part"}});
+    auto d = default_params_for_kind("Assembly");
+    d["part"] = find_root_item("Parts")->child(0)->text(0);
+    d["translate_x"] = 40;
+    if (scenario == 2)
+      add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
+    model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
+  } else {
+    viewer_->set_mesh_file(mesh);
+    upsert_mesh_item(mesh);
+    moose_panel_->set_mesh_path(mesh);
+    mesh_snapshot_ = {};
+    mesh_snapshot_.mesh_path = mesh;
+    mesh_snapshot_.mesh_dim = 3;
+    int tag = 2;
+    for (QString name : {"left", "right", "ysym", "zsym", "concrete"}) {
+      PhysicalGroupEntry e;
+      e.name = name;
+      e.dim = name == "concrete" ? 3 : 2;
+      e.tags = {e.dim == 3 ? 1 : tag++};
+      e.entity_count = 1;
+      mesh_snapshot_.groups << e;
+    }
   }
   main_split_->setSizes({235, width() - 235, 0});
   vertical_split_->setSizes({height() - 145, 110});
@@ -117,8 +137,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
          : scenario == 2 ? 5
          : scenario == 3 ? 2
                          : 1);
-  viewer_->apply_stage_view(4);
-  viewer_->orbit_camera(-12, 5, 1.55);
+  if (scenario < 2) {
+    viewer_->apply_stage_view(4);
+    viewer_->orbit_camera(-12, 5, 1.55);
+  }
   wait();
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
@@ -273,6 +295,111 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     }
     button("caeClose");
     qInfo("cae_p1c_jobs PASS created=1 historical=2 jobs_started=0");
+  } else if (scenario == 2) {
+    auto instances = find_root_item("Assembly");
+    auto start = [&] {
+      button("instanceRadial");
+      auto view = viewer_->findChild<QWidget *>("sketchSurface");
+      check(view, "viewport");
+      click(view, view->rect().center());
+      button("instanceDone");
+      wait(950);
+      check(viewer_->property("assemblyActorCount").toInt() == 4,
+            "radial preview");
+    };
+    mark("选取原实例，预览整圆四等分");
+    start();
+    mark("缩小总角度，反转并取消");
+    auto a = qobject_cast<QDoubleSpinBox *>(get("radialAngle"));
+    a->setValue(180);
+    wait(950);
+    button("radialReverse");
+    wait(800);
+    button("instanceCancel");
+    check(instances->childCount() == 1 &&
+              viewer_->property("assemblyActorCount").toInt() == 1,
+          "radial cancel");
+    mark("确认阵列，检查位置与工程重开");
+    start();
+    button("instanceOk");
+    wait();
+    check(instances->childCount() == 4 &&
+              std::abs(params("Assembly", 1)["translate_y"].toDouble() - 40) <
+                  1e-6 &&
+              std::abs(params("Assembly", 2)["translate_x"].toDouble() + 40) <
+                  1e-6 &&
+              std::abs(params("Assembly", 3)["translate_y"].toDouble() + 40) <
+                  1e-6,
+          "radial distribution");
+    auto file = dir + "/ring.gmp.yaml";
+    check(save_project(file) && load_project(file), "reopen array");
+    module(5);
+    wait(1250);
+    check(find_root_item("Assembly")->childCount() == 4 &&
+              viewer_->property("assemblyActorCount").toInt() == 4,
+          "reopen actors");
+    qInfo("cae_p1d_pattern PASS preview=4 cancel=1 reopen=4");
+  } else if (scenario == 3) {
+    mark("创建各向同性材料与均质实体截面");
+    button("newMaterial");
+    input("elasticE", "210000000000");
+    input("elasticNu", "0.3");
+    button("materialOk");
+    button("newSection");
+    select("sectionCategory", 2);
+    check(!get("sectionContinue")->isEnabled(), "beam must be gated");
+    select("sectionCategory", 0);
+    button("sectionContinue");
+    button("sectionOk");
+    check(params("Sections")["material"] ==
+              find_root_item("Materials")->child(0)->text(0),
+          "material link");
+    mark("填写正交各向异性刚度，拒绝非正定矩阵");
+    button("newMaterial");
+    select("elasticType", 1);
+    for (auto key : {"1111", "1122", "1133", "2222", "2233", "3333", "2323",
+                     "3131", "1212"}) {
+      QString k = key;
+      input("C" + k, k == "1111"   ? "-1"
+                     : k == "2222" ? "20"
+                     : k == "3333" ? "30"
+                                   : "2");
+    }
+    button("materialOk");
+    check(find_root_item("Materials")->childCount() == 1, "negative stiffness");
+    input("C1111", "15");
+    button("materialOk");
+    check(params("Materials", 1)["C_ijkl"] == "15 2 2 20 2 30 2 2 2",
+          "stiffness order");
+    mark("矩形轮廓，核对截面面积和两个惯性矩");
+    button("caeProfiles");
+    wait(1400);
+    auto result = get("profileResult");
+    check(std::abs(result->property("area").toDouble() - 200) < 1e-6 &&
+              std::abs(result->property("ix").toDouble() - 20000. / 12) <
+                  1e-6 &&
+              std::abs(result->property("iy").toDouble() - 80000. / 12) < 1e-6,
+          "rectangle");
+    mark("切换圆管轮廓，阻止无效壁厚");
+    select("profileShape", 2);
+    input("profileT", "11");
+    check(!get("profileSave")->isEnabled(), "invalid thickness");
+    input("profileT", "2");
+    wait(900);
+    check(std::abs(result->property("area").toDouble() - 36 * std::acos(-1.)) <
+              1e-6,
+          "pipe");
+    mark("保存工字形轮廓，再从轮廓库中读取");
+    select("profileShape", 4);
+    button("profileSave");
+    button("caeClose");
+    button("caeProfiles");
+    select("profileLibrary", 1);
+    wait(1150);
+    check(qobject_cast<QComboBox *>(get("profileShape"))->currentIndex() == 4,
+          "profile restore");
+    button("caeClose");
+    qInfo("cae_p1d_profiles PASS A=200 Ix=1666.67 Iy=6666.67 pipe=36pi");
   }
 }
 } // namespace gmp

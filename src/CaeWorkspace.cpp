@@ -1121,7 +1121,198 @@ class CaeWorkspace : public QObject {
       return {};
     }
   }
+  void profiles() {
+    auto l = window("编辑轮廓", 410);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto folder = w->property("profileDirectory").toString();
+    if (folder.isEmpty())
+      folder =
+          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    auto library =
+        new QSettings(folder + "/profiles.ini", QSettings::IniFormat, box);
+    auto pick = choice(f, "本机轮廓库", "profileLibrary",
+                       QStringList{"新建…"} + library->childKeys());
+    auto name = edit(f, "名称", "profileName",
+                     "Profile-" + QString::number(pick->count()));
+    auto shape =
+        choice(f, "形状", "profileShape",
+               {"矩形", "实心圆", "圆管", "箱形", "工字形", "槽钢", "角钢"});
+    auto b = edit(f, "宽度 b", "profileB", "20"),
+         h = edit(f, "高度 h", "profileH", "10"),
+         t = edit(f, "壁厚 t", "profileT", "1");
+    auto orient = edit(f, "局部轴转角 (°)", "profileRotation", "0");
+    auto view = new QLabel;
+    view->setAlignment(Qt::AlignCenter);
+    l->addWidget(view);
+    auto result = new QLabel;
+    result->setObjectName("profileResult");
+    l->addWidget(result);
+    auto buttons = line(l);
+    auto save = button(buttons, "保存轮廓", "profileSave", [=] {
+      auto key = name->text().trimmed();
+      if (!QRegularExpression("^[\\p{L}\\p{N}_-]{1,48}$")
+               .match(key)
+               .hasMatch() ||
+          key == "General") {
+        notice("名称限 1～48 个文字、数字、下划线或连字符");
+        return;
+      }
+      if (library->contains(key) && pick->currentText() != key) {
+        notice("名称重复，请另取名称");
+        return;
+      }
+      library->setValue(key, QStringList{QString::number(shape->currentIndex()),
+                                         b->text(), h->text(), t->text(),
+                                         orient->text()});
+      library->sync();
+      if (library->status() != QSettings::NoError) {
+        notice("轮廓库写入失败");
+        return;
+      }
+      if (pick->findText(key) < 0)
+        pick->addItem(key);
+      pick->setCurrentText(key);
+      notice("已保存到本机轮廓库 · 未指派线域");
+    });
+    button(buttons, "关闭", "caeClose", [this] { close(); });
+    auto update = [=] {
+      int k = shape->currentIndex();
+      bool round = k == 1 || k == 2, wall = k >= 2;
+      f->setRowVisible(h, !round);
+      f->setRowVisible(t, wall);
+      qobject_cast<QLabel *>(f->labelForField(b))
+          ->setText(round ? "外径 D" : "宽度 b");
+      bool ok;
+      double B = b->text().toDouble(), H = round ? B : h->text().toDouble(),
+             T = wall ? t->text().toDouble() : 0,
+             theta = orient->text().toDouble(&ok);
+      save->setEnabled(false);
+      view->clear();
+      result->clear();
+      result->setProperty("area", QVariant());
+      if (!ok || !std::isfinite(theta) ||
+          !(B > 0 && H > 0 && B <= 1e10 && H <= 1e10) ||
+          (wall && !(T > 0 && T * (k == 3 || k == 2 ? 2 : 1) < B &&
+                     T * (k == 6 ? 1 : 2) < H))) {
+        notice("检查外形尺寸、壁厚及局部转角");
+        return;
+      }
+      double A = 0, ix = 0, iy = 0, x = 0, y = 0;
+      QPainterPath path;
+      path.setFillRule(Qt::WindingFill);
+      auto rect = [&](double u, double v, double a, double z) {
+        double area = a * z;
+        A += area;
+        x += area * (u + a / 2);
+        y += area * (v + z / 2);
+        ix += area * (z * z / 12 + std::pow(v + z / 2, 2));
+        iy += area * (a * a / 12 + std::pow(u + a / 2, 2));
+        path.addRect(u, v, a, z);
+      };
+      if (round) {
+        double d = k == 2 ? B - 2 * T : 0;
+        A = std::acos(-1.) * (B * B - d * d) / 4;
+        ix = iy = A * (B * B + d * d) / 16;
+        x = y = B / 2;
+        path.setFillRule(Qt::OddEvenFill);
+        path.addEllipse(QRectF(0, 0, B, B));
+        if (d > 0)
+          path.addEllipse(QRectF(T, T, d, d));
+      } else {
+        if (k == 0)
+          rect(0, 0, B, H);
+        else {
+          rect(0, 0, B, T);
+          if (k != 6)
+            rect(0, H - T, B, T);
+          rect(k == 4 ? (B - T) / 2 : 0, T, T, H - (k == 6 ? 1 : 2) * T);
+          if (k == 3)
+            rect(B - T, T, T, H - 2 * T);
+        }
+        x /= A;
+        y /= A;
+        ix -= A * y * y;
+        iy -= A * x * x;
+      }
+      if (!(A > 0 && ix > 0 && iy > 0)) {
+        notice("轮廓尺寸超出计算精度");
+        return;
+      }
+      QPixmap img(360, 150);
+      img.fill(QColor("#edf4fc"));
+      QPainter p(&img);
+      p.setRenderHint(QPainter::Antialiasing);
+      p.translate(180, 75);
+      p.rotate(-theta);
+      double s = 63 / std::hypot(std::max(x, B - x), std::max(y, H - y));
+      p.scale(s, -s);
+      p.translate(-x, -y);
+      p.fillPath(path, QColor("#689abb"));
+      p.translate(x, y);
+      p.scale(1 / s, -1 / s);
+      p.setPen(QPen(Qt::red, 1.5));
+      p.drawLine(0, 0, 50, 0);
+      p.drawText(52, 4, "1");
+      p.setPen(QPen(Qt::darkGreen, 1.5));
+      p.drawLine(0, 0, 0, -50);
+      p.drawText(3, -50, "2");
+      p.end();
+      view->setPixmap(img);
+      result->setProperty("area", A);
+      result->setProperty("ix", ix);
+      result->setProperty("iy", iy);
+      result->setText(QString("A = %1    I₁ = %2    I₂ = %3\n扭转常数 J = %4")
+                          .arg(A)
+                          .arg(ix)
+                          .arg(iy)
+                          .arg(round ? QString::number(ix + iy) : "未校核"));
+      notice("形心局部轴 · 尺寸采用一致单位制 · 梁截面尚无求解映射");
+      save->setEnabled(true);
+      box->adjustSize();
+    };
+    connect(pick, &QComboBox::currentIndexChanged, box, [=](int i) {
+      auto values = library->value(pick->currentText()).toStringList();
+      if (i == 0) {
+        name->setText("Profile-" + QString::number(pick->count()));
+        return;
+      }
+      if (values.size() != 5)
+        return;
+      name->setText(pick->currentText());
+      shape->setCurrentIndex(values[0].toInt());
+      b->setText(values[1]);
+      h->setText(values[2]);
+      t->setText(values[3]);
+      orient->setText(values[4]);
+    });
+    for (auto e : {b, h, t, orient})
+      connect(e, &QLineEdit::textChanged, box, update);
+    connect(shape, &QComboBox::currentIndexChanged, box, update);
+    update();
+    show();
+  }
+
   bool toolbar(int tab, QHBoxLayout *layout) {
+    if (tab >= 2 && tab <= 4) {
+      auto open = [this](QString id) {
+        close();
+        w->module_tabs_->setCurrentIndex(2);
+        if (auto tool = w->findChild<QToolButton *>(id))
+          tool->click();
+      };
+      if (!layout) {
+        open(tab == 3 ? "newMaterial" : "newSection");
+        return true;
+      }
+      button(layout, "材料…", "caeMaterial", [=] { open("newMaterial"); });
+      button(layout, "截面…", "caeSection", [=] { open("newSection"); });
+      button(layout, "轮廓…", "caeProfiles", [this] { profiles(); });
+      button(layout, "指派管理器", "caeAssignments",
+             [=] { open("sectionManager"); });
+      layout->addStretch();
+      return true;
+    }
     if (tab == 11 || tab == 12) {
       if (!layout) {
         manager("Jobs");
