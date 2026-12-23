@@ -1943,6 +1943,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
              }
            }},
           {"Create Instance", [this]() {
+             if (instance_command_) { instance_command_(nullptr); return; }
              if (auto* root = find_root_item("Assembly")) {
                add_child_item(root, "instance_1", "Assembly",
                               default_params_for_kind("Assembly"));
@@ -3293,6 +3294,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                              }
                            }},
                            {"Create Instance", [this]() {
+                             if (instance_command_) { instance_command_(nullptr); return; }
                              if (auto* root = find_root_item("Assembly")) {
                                add_child_item(root, "instance_1", "Assembly",
                                               default_params_for_kind(
@@ -4780,7 +4782,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                        item->data(0,PropertyEditor::kParamsRole).toMap().value("type")=="Extrude") {
               edit_extrusion(item);
             } else if (kind == "Assembly") {
-              open_property_form(item);
+              if (instance_command_) instance_command_(item);
+              else open_property_form(item);
             } else if (kind == "Mesh" && mesh_work_window_) {
               mesh_work_window_->show();
               mesh_work_window_->raise();
@@ -4833,6 +4836,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   setup_part_tree();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   setup_part_operations(center_layout,stage_toolbar_host_layout);
+  setup_assembly_workflow(center_layout,stage_toolbar_host_layout);
 #endif
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
@@ -11570,6 +11574,10 @@ void MainWindow::prompt_new_selection_from_group() {
 }
 
 void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
+  if (root && root == find_root_item("Assembly") && instance_command_) {
+    instance_command_(nullptr);
+    return;
+  }
   if (root && (root == find_root_item("Parts") || root == find_root_item("Sketches"))) {
     model_tree_->itemDoubleClicked(root, 0);
     return;
@@ -22517,6 +22525,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_c_rebuild", [this,dir]{run_part_ui_contract(false,dir,4);}, this});
   steps.append({"part_ui_b_cut", [this,dir]{run_part_ui_contract(false,dir,1);}, this});
   steps.append({"part_ui_b_regions", [this,dir]{run_part_ui_contract(false,dir,2);}, this});
 #endif

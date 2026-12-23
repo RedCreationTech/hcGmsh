@@ -1,0 +1,34 @@
+GMP-ISE · 2026-12-23 · P0 C · macOS Qt 6
+GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=part_ui_c_ GMP_PART_RECORD=1
+原始工程及录屏帧所在目录 /tmp/gmp-p0c-5
+
+part_ui_c_instances PASS 6 instances, 6 unique IDs, 1 part, Z max 87
+part_ui_c_rebuild PASS depth 200 -> 60 rejected -> 240 volume 476858.407346 QList(cell_866a062b_1, cell_866a062b_2)
+
+TEST-007
+应用后留窗，检测原位重合，自动沿 X 错位。中键结束选择，验证隐藏预览、按直边定向、反向及重新预览。
+取消 2 × 3 后仅有一个种子。确认后六个唯一实例，共用源部件。检查 X、Y 间距 80、65 mm。
+单独锁定、解锁，第四个成员 Z 平移 23 mm、绕 Z 旋转 30°，其余五个参数不变。隔离、恢复并检查点选回到树。
+重开后修改源高度 48 → 64 mm，六个 ID 和源引用保留，装配最大 Z 为 87 mm。
+
+TEST-008
+200 mm 工字梁腹板开孔、二分、铜钢指派，装配两个实例，X 间距 120 mm。
+重开试改为 60 mm。切削草图的父面引用失效，原几何体积、网格路径和网格摘要保持不变。
+由错误提示重新编辑拉伸至 240 mm。原两侧体组继续对应铜钢，另存重开保留两个实例 ID 与间距。
+旧网格、旧输入为 Stale，新网格、新输入为 Generated。检查源部件网格和材料输入，未求解。
+基于手册与截图对照。录屏为应用窗口与弹窗，使用 Qt 键鼠事件、控件赋值和应用接口。未做 Abaqus 实机比对。
+
+独立复核工程保存的 MSH 4.1、输入及摘要。按源部件的各组四面体绝对体积求和。
+直边单元近似圆孔，体积容差 0.2%。共享三角形按三个节点编号一致统计。
+原半梁解析体积为 198429.203673 mm³。改长后钢段为 278429.203673 mm³。
+
+beam200
+Input beam200.i matches mesh and materials. Mesh SHA-256 bc39f3760056b7fc76f5eca29914571c02422e4f2a3e9881f8d4f6592b5274eb
+Copper  block=cell_866a062b_1  Z=[0, 100]  TET4=1140  V=198438.345587 mm^3
+Steel  block=cell_866a062b_2  Z=[100, 200]  TET4=1178  V=198438.269947 mm^3
+Shared triangles at Z=100: 60
+beam240
+Input beam240.i matches mesh and materials. Mesh SHA-256 216144c17452d7bff18b0195efa3cc36690e93766697f97f60bac34201196775
+Copper  block=cell_866a062b_1  Z=[0, 100]  TET4=910  V=198438.345587 mm^3
+Steel  block=cell_866a062b_2  Z=[100, 240]  TET4=1197  V=278438.269947 mm^3
+Shared triangles at Z=100: 52

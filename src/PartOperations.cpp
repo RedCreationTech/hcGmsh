@@ -15,6 +15,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
@@ -510,6 +511,27 @@ class PartOperations final : public QWidget {
     edit.params = d;
     return edit;
   }
+  // Keep the original feature and group IDs. The order of solids returned
+  // by the splitter is not a persistent identity.
+  struct Replay {
+    Row *target = nullptr;
+    QMap<int, QString> names;
+    QList<ModelEdit> edits;
+    QStringList files;
+    bool committed = false;
+    ~Replay() {
+      if (!committed)
+        for (const auto &f : files)
+          QFile::remove(f);
+    }
+  };
+  Replay *replay = nullptr;
+  QString retryId;
+  int side(gp_Pnt p) {
+    auto offset = gp_Vec(planePoint, p).Dot(planeNormal);
+    require(std::abs(offset) > 1e-7, "体域位置不明确，无法恢复指派");
+    return offset > 0 ? 1 : -1;
+  }
   void commit(const TopoDS_Shape &result, bool cut) {
     auto r = part();
     require(r && dataOf(r)["brep"].toString() == file,
@@ -533,6 +555,8 @@ class PartOperations final : public QWidget {
     auto token = QUuid::createUuid().toString(QUuid::Id128);
     auto base = folder.filePath(token);
     auto brep = base + ".brep", mesh = base + ".msh";
+    if (replay)
+      replay->files << brep << mesh;
     require(BRepTools::Write(result, brep.toUtf8().constData()),
             "无法保存实体");
     ModelScope scope;
@@ -558,6 +582,11 @@ class PartOperations final : public QWidget {
               "体域顺序不明确，请重新切分");
       ids << tag;
       auto name = QString("cell_%1_%2").arg(token.left(8)).arg(i + 1);
+      if (replay && !cut) {
+        name = replay->names.value(side(props.CentreOfMass()));
+        require(map.Extent() == 2 && !name.isEmpty() && !names.contains(name),
+                "无法确认切分两侧的体域，请检查切面");
+      }
       names << name;
       int group =
           gmsh::model::addPhysicalGroup(3, {tag}, -1, name.toStdString());
@@ -608,41 +637,59 @@ class PartOperations final : public QWidget {
                     {"gmsh_volume_tag", ids.first()},
                     {"cell_groups", names.join(" ")},
                     {"volume", after}};
-    auto params = geo;
-    params["part"] = r->text(0);
-    params["type"] = cut ? "CutExtrude" : "Partition";
-    params["parent_feature"] = dataOf(r)["feature"];
-    auto xyz = [](auto a) { return QVariantList{a.X(), a.Y(), a.Z()}; };
     QList<ModelEdit> edits;
-    if (cut) {
-      ModelEdit sketch;
-      sketch.kind = "Sketches";
-      sketch.name = w->unique_child_name(root("Sketches"), r->text(0) + "-Cut");
-      sketch.params = {{"type", "Sketch2D"},
-                       {"data", profile.to_yaml_string()},
-                       {"plane", "XY"}};
-      edits << sketch;
-      params["sketch"] = sketch.name;
-      params["origin"] = xyz(origin);
-      params["normal"] = xyz(n);
-      params["x_axis"] = xyz(u);
-      params["end_condition"] =
-          QStringList{"Blind", "UpToFace", "ThroughAll"}.at(limit);
-      params["distance"] = flip ? depth : -depth;
+    if (replay) {
+      name = replay->target->text(0);
+      if (cut)
+        geo["distance"] = flip ? depth : -depth;
+      replay->edits << patch(replay->target, geo);
+      if (cut) {
+        require(map.Extent() == 1, "切削改变了实体数量");
+        shape = result;
+        solids.Clear();
+        TopExp::MapShapes(shape, TopAbs_SOLID, solids);
+        return;
+      }
+      edits = replay->edits;
     } else {
-      params["point"] = xyz(planePoint);
-      params["normal"] = xyz(planeNormal);
+      auto params = geo;
+      params["part"] = r->text(0);
+      params["type"] = cut ? "CutExtrude" : "Partition";
+      params["parent_feature"] = dataOf(r)["feature"];
+      auto xyz = [](auto a) { return QVariantList{a.X(), a.Y(), a.Z()}; };
+      if (cut) {
+        ModelEdit sketch;
+        sketch.kind = "Sketches";
+        sketch.name =
+            w->unique_child_name(root("Sketches"), r->text(0) + "-Cut");
+        sketch.params = {{"type", "Sketch2D"},
+                         {"data", profile.to_yaml_string()},
+                         {"plane", "XY"}};
+        edits << sketch;
+        params["sketch"] = sketch.name;
+        params["origin"] = xyz(origin);
+        params["normal"] = xyz(n);
+        params["x_axis"] = xyz(u);
+        params["end_condition"] =
+            QStringList{"Blind", "UpToFace", "ThroughAll"}.at(limit);
+        params["distance"] = flip ? depth : -depth;
+      } else {
+        params["point"] = xyz(planePoint);
+        params["normal"] = xyz(planeNormal);
+      }
+      ModelEdit feature;
+      feature.kind = "Features";
+      feature.name = name;
+      feature.params = params;
+      edits << feature;
     }
-    ModelEdit feature;
-    feature.kind = "Features";
-    feature.name = name;
-    feature.params = params;
-    edits << feature;
     geo["feature"] = name;
     edits << patch(r, geo);
     auto change = w->apply_model_edits(edits, ModelSession::Draft);
     require(change.ok, change.error);
     scope.keep = true;
+    if (replay)
+      replay->committed = true;
     cancel();
     shape = result;
     file = brep;
@@ -749,6 +796,95 @@ class PartOperations final : public QWidget {
     commit(result, false);
   }
 
+  void regenerate(Row *base, const SketchDocument &source, double distance,
+                  Replay &plan) {
+    auto r = byName("Parts", dataOf(base)["part"].toString());
+    require(r, "找不到源部件");
+    w->model_tree_->setCurrentItem(r);
+    require(load() && part() == r, "无法读取上一次保存的部件");
+    auto tip = byName("Features", dataOf(r)["feature"].toString());
+    auto cut = byName("Features", dataOf(tip)["parent_feature"].toString());
+    auto d = dataOf(cut);
+    require(dataOf(tip)["type"] == "Partition" && d["type"] == "CutExtrude" &&
+                d["parent_feature"] == base->text(0) &&
+                d["end_condition"] == "ThroughAll" && solids.Extent() == 2 &&
+                groups.size() == 2,
+            "目前可重建一次贯穿切削后切分成两个体的拉伸件");
+    auto coords = [](QVariant value) {
+      auto xyz = value.toList();
+      require(xyz.size() == 3, "特征坐标缺失");
+      return gp_XYZ(xyz.at(0).toDouble(), xyz.at(1).toDouble(),
+                    xyz.at(2).toDouble());
+    };
+    planePoint = gp_Pnt(coords(dataOf(tip)["point"]));
+    planeNormal = gp_Dir(coords(dataOf(tip)["normal"]));
+    for (int i = 1; i <= 2; ++i) {
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(solids(i), props);
+      plan.names[side(props.CentreOfMass())] = groups.at(i - 1);
+    }
+    require(plan.names.size() == 2, "旧体域不在切面两侧");
+    plan.target = base;
+    auto folder =
+        QDir(w->project_path_.isEmpty()
+                 ? QDir::tempPath() + "/gmp_features"
+                 : QFileInfo(w->project_path_).absolutePath() + "/features");
+    require(folder.mkpath("."), "无法写入特征目录");
+    auto path = folder.filePath(QUuid::createUuid().toString(QUuid::Id128));
+    auto mesh = path + ".msh", brep = path + ".brep";
+    plan.files << mesh << brep;
+    {
+      ModelScope scope;
+      auto out = extrude_sketch(source, distance, brep);
+      scope.temporary = out.gmsh_model_name.toStdString();
+      require(out.ok, out.error);
+      BRep_Builder builder;
+      require(BRepTools::Read(shape, brep.toUtf8().constData(), builder),
+              "无法读取拉伸结果");
+      Bnd_Box box;
+      BRepBndLib::Add(shape, box);
+      span = box.CornerMin().Distance(box.CornerMax());
+      QString error;
+      bool ok = mesh_current_model(mesh, &error);
+      require(ok, error);
+      QVariantList tags;
+      for (int tag : out.gmsh_volume_tags)
+        tags << tag;
+      plan.edits << patch(base, {{"distance", distance},
+                                 {"brep", brep},
+                                 {"mesh", mesh},
+                                 {"gmsh_volume_tag", out.gmsh_volume_tag},
+                                 {"gmsh_volume_tags", tags}});
+    }
+    plan.target = cut;
+    origin = gp_Pnt(coords(d["origin"]));
+    n = gp_Dir(coords(d["normal"]));
+    u = gp_Dir(coords(d["x_axis"]));
+    frame = gp_Ax3(origin, n, u);
+    up = frame.YDirection();
+    int supports = 0;
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+      auto f = TopoDS::Face(it.Current());
+      BRepAdaptor_Surface surface(f);
+      if (surface.GetType() != GeomAbs_Plane || !normal(f).IsEqual(n, 1e-7) ||
+          surface.Plane().Distance(origin) > 1e-6)
+        continue;
+      BRepClass_FaceClassifier classifier(f, origin, 1e-6);
+      if (classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON)
+        ++supports;
+    }
+    require(supports == 1,
+            "切削草图的父面引用失效，请恢复覆盖草图原点的拉伸长度");
+    auto sketch = byName("Sketches", d["sketch"].toString());
+    require(profile.from_yaml_string(dataOf(sketch)["data"].toString()),
+            "无法读取切削草图");
+    limit = 2;
+    flip = d["distance"].toDouble() > 0;
+    performCut();
+    plan.target = tip;
+    selected = {1};
+    split();
+  }
   QFormLayout *form(QString title) {
     dismiss();
     dialog = new QDialog(w, Qt::Tool);
@@ -1458,7 +1594,51 @@ public:
     command(secMenu, "创建…", "newSection", true, "截面");
     command(assignMenu, "截面…", "assignSection", true, "指派");
     command(assignMenu, "截面指派管理器…", "sectionManager", true, "管理");
-    auto context = [this](int tab) {
+    auto notice = new QWidget;
+    centerLayout->addWidget(notice);
+    auto message = new QHBoxLayout(notice);
+    auto label = new QLabel;
+    label->setObjectName("rebuildNotice");
+    label->setWordWrap(true);
+    message->addWidget(label, 1);
+    auto repair = new QPushButton("重新编辑拉伸");
+    repair->setObjectName("repairFeature");
+    message->addWidget(repair);
+    connect(repair, &QPushButton::clicked, this, [this] {
+      if (auto f = w->model_tree_adapter_->item_for_id(core::ObjectId(retryId)))
+        w->edit_extrusion(f);
+    });
+    notice->hide();
+    w->regenerate_part_ = [this, notice, label,
+                           repair](Row *f, const SketchDocument &doc,
+                                   double distance) {
+      cancel();
+      retryId = keyOf(f);
+      w->module_tabs_->setCurrentIndex(1);
+      Replay plan;
+      QScopedValueRollback<Replay *> guard(replay, &plan);
+      safe([&] { regenerate(f, doc, distance, plan); });
+      if (!plan.committed) {
+        auto error = hint->text();
+        auto object = plan.target ? plan.target->text(0) : f->text(0);
+        selected.clear();
+        safe([this] { load(); });
+        label->setText(QString("%1 重建失败 · %2。已保留上次几何与网格。")
+                           .arg(object, error));
+        label->setStyleSheet("color:#b74619");
+      } else {
+        label->setText(
+            "重建成功 · 拉伸、切削、切分与网格已更新，请复核截面和分析输入");
+        label->setStyleSheet("color:#146746");
+      }
+      repair->setVisible(!plan.committed);
+      notice->show();
+      return plan.committed;
+    };
+    connect(w->action_new_, &QAction::triggered, notice, &QWidget::hide);
+    auto context = [this, notice](int tab) {
+      if (tab != 1)
+        notice->hide();
       if (phase != Sketch)
         cancel();
       for (auto b : partTools)

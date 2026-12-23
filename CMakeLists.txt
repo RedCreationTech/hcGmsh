@@ -194,6 +194,7 @@ add_executable(gmp_ise
   src/SketchInteraction.cpp
   src/PartWorkflow.cpp
   src/PartOperations.cpp
+  src/AssemblyWorkflow.cpp
   src/SketchPanel.cpp
   include/gmp/SketchPanel.h
   src/PartFeaturePanel.cpp
@@ -326,7 +327,7 @@ if(GMP_ENABLE_GMSH_GUI)
   # WS0-A: OCC 直调链接 TK 系列目标 (由 OpenCASCADEConfig 导出);
   # TKOffset 提供 BRepOffsetAPI_ThruSections, 其余传递依赖由目标自动带出
   target_link_libraries(gmp_ise PRIVATE
-    TKernel TKMath TKBRep TKPrim TKBO TKTopAlgo TKGeomAlgo TKFillet TKOffset)
+    TKernel TKMath TKBRep TKPrim TKBO TKTopAlgo TKGeomAlgo TKFillet TKOffset TKMesh)
   # WS0-A: planegcs (上方自建的 STATIC 目标, PUBLIC 传递头文件目录)
   target_link_libraries(gmp_ise PRIVATE planegcs)
 endif()

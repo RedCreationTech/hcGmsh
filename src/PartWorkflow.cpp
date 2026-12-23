@@ -326,7 +326,9 @@ bool MainWindow::edit_extrusion(Item *feature) {
   auto fp = feature ? params(feature) : QVariantMap{};
   QString partName = feature ? fp.value("part").toString() : draft_part_name_;
   auto part = feature ? named(parts, partName) : nullptr;
-  if (feature && (!part || params(part).value("feature") != feature->text(0))) {
+  const bool replay = feature && part &&
+                      params(part).value("feature") != feature->text(0);
+  if (feature && (!part || (replay && !regenerate_part_))) {
     QMessageBox::information(
         this, "编辑特征", "该特征未关联到部件或已有后续特征，不能独立重建。");
     return false;
@@ -401,6 +403,8 @@ bool MainWindow::edit_extrusion(Item *feature) {
   if (!dialog.exec())
     return false;
   const double distance = depth->value() * (flip->isChecked() ? -1 : 1);
+  if (replay)
+    return regenerate_part_(feature, *doc, distance);
   QDir folder(project_path_.isEmpty()
                   ? QDir::tempPath() + "/gmp_features"
                   : QFileInfo(project_path_).absolutePath() + "/features");

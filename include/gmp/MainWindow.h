@@ -96,6 +96,10 @@ class MainWindow : public QMainWindow {
   void begin_part();
   bool edit_extrusion(QTreeWidgetItem* feature);
   friend class PartOperations;
+  friend class AssemblyWorkflow;
+  void setup_assembly_workflow(QVBoxLayout* center, QVBoxLayout* tools);
+  std::function<void(QTreeWidgetItem*)> instance_command_;
+  std::function<bool(QTreeWidgetItem*, const SketchDocument&, double)> regenerate_part_;
   void setup_part_operations(QVBoxLayout* center, QVBoxLayout* tools);
   std::function<bool(bool)> face_sketch_exit_;
   void run_part_ui_contract(bool beam, const QString& dir, int batchB = 0);

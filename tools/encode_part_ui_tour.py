@@ -1,15 +1,17 @@
-"""Encode the P0 B Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
+"""Encode the P0 B/C Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
 import argparse
 from pathlib import Path
 import subprocess
 import tempfile
 
 
-def encode(root, output, font):
+def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    for stage, title in (("cut", "开孔件"), ("regions", "无孔件")):
+    stages = {"B": (("cut", "开孔件"), ("regions", "无孔件")),
+              "C": (("instances", "装配"), ("rebuild", "工字梁"))}
+    for stage, title in stages[batch]:
         folder = root / stage
         frames = sorted(folder.glob("*.jpg"), key=lambda p: int(p.stem))
         if not frames:
@@ -34,7 +36,7 @@ def encode(root, output, font):
         filters = ["fps=20", "pad=ceil(iw/2)*2:ceil(ih/2)*2+64:0:64:color=0x142940",
                    "drawbox=x=0:y=0:w=8:h=64:color=0x21B4AA:t=fill",
                    "drawtext=fontfile=font.ttc:fontsize=19:fontcolor=0x83E1D7:"
-                   "x=28:y=22:text='GMP-ISE    /    P0  B'"]
+                   f"x=28:y=22:text='GMP-ISE    /    P0  {batch}'"]
         for i, (t, label) in enumerate(labels):
             end = labels[i + 1][0] if i + 1 < len(labels) else duration + 1
             (work / f"{i}.txt").write_text(label)
@@ -51,7 +53,9 @@ def encode(root, output, font):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("docs/p0-b/part-ui-tour.mp4"))
+    parser.add_argument("--batch", choices=("B", "C"), default="B")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()
-    encode(args.folder, args.output, args.font)
+    output = args.output or Path("docs") / ("p0-" + args.batch.lower()) / "part-ui-tour.mp4"
+    encode(args.folder, output, args.font, args.batch)

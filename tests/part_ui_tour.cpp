@@ -3,6 +3,7 @@
 #include "gmp/VtkViewer.h"
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -19,6 +20,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QTabBar>
 #include <QTableWidget>
@@ -33,6 +35,7 @@
 #include <vtkDataSetMapper.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkRendererCollection.h>
 #endif
 
 namespace gmp {
@@ -47,7 +50,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 1   ? "/cut"
+  QString clip = dir + (batchB == 3   ? "/instances"
+                        : batchB == 4 ? "/rebuild"
+                        : batchB == 1 ? "/cut"
                         : batchB == 2 ? "/regions"
                         : beam        ? "/beam"
                                       : "/sketch");
@@ -115,7 +120,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       if (auto area = qobject_cast<QScrollArea *>(parent))
         area->ensureWidgetVisible(w);
     }
-    click(w, w->rect().center());
+    auto point = w->rect().center();
+    if (qobject_cast<QCheckBox *>(w))
+      point.setX(9);
+    click(w, point);
     wait();
   };
   auto tool = [&](QString key) { button("stageTool_sketch-" + key); };
@@ -211,18 +219,214 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       check(file.open(QIODevice::Append), "cannot save recording markers");
       QTextStream(&file) << clock.elapsed() << " " << label << "\n";
     };
-    mark("绘制矩形，建立 100 × 60 × 60 mm 实体");
-    tool("rect");
-    coord(-50, -30);
-    coord(50, 30);
-    dialog("extrudeDialog", 10, 60, [&] { button("sketchDone"); });
+    const bool integrated = batchB == 4;
+    const double original = 400000 - M_PI * 100 * 10;
+    auto instances = [&] { return find_root_item("Assembly"); };
+    auto formChild = [&](QString id) -> QWidget * {
+      for (auto widget : findChildren<QWidget *>(id))
+        if (widget->isVisible())
+          return widget;
+      throw std::runtime_error(("missing field " + id).toStdString());
+    };
+    auto beginInstance = [&] {
+      module_tabs_->setCurrentIndex(5);
+      wait(650);
+      button("instanceCreate");
+      auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+      click(list->viewport(), list->visualItemRect(list->item(0)).center());
+      wait(750);
+    };
+    auto displayCount = [&] {
+      return viewer_->property("assemblyActorCount").toInt();
+    };
+    auto assemblyPoint = [&](double x, double y, double z) {
+      auto scenes = viewer_->render_window_->GetRenderers();
+      scenes->InitTraversal();
+      while (auto r = scenes->GetNextItem()) {
+        if (r == viewer_->renderer_ || !r->GetInteractive() || !r->GetDraw())
+          continue;
+        r->SetWorldPoint(x, y, z, 1);
+        r->WorldToDisplay();
+        auto q = r->GetDisplayPoint();
+        auto size = viewer_->render_window_->GetSize();
+        return QPoint(
+            qRound(q[0] * surface->width() / size[0]),
+            qRound((size[1] - 1 - q[1]) * surface->height() / size[1]));
+      }
+      throw std::runtime_error("missing assembly viewport");
+    };
+    if (batchB == 3) {
+      mark("建立源部件，切换到装配模块");
+      tool("rect");
+      coord(-20, -15);
+      coord(20, 15);
+      dialog("extrudeDialog", 10, 48, [&] { button("sketchDone"); });
+      mark("实例 → 创建，选择部件，应用后保留窗口");
+      beginInstance();
+      button("instanceApply");
+      check(instances()->childCount() == 1 && displayCount() == 1,
+            "Apply did not create first instance");
+      auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+      click(list->viewport(), list->visualItemRect(list->item(0)).center());
+      wait(850);
+      check(qobject_cast<QLabel *>(formChild("instanceFeedback"))
+                ->text()
+                .contains("重合"),
+            "missing overlap warning");
+      mark("原位预览与重合提示，勾选自动错位后沿 X 放置");
+      button("instanceOffset");
+      wait(740);
+      button("instanceOk");
+      check(instances()->childCount() == 2 &&
+                params(instances()->child(1))["translate_x"].toDouble() >= 40,
+            "not offset");
+      wait(750);
+      remove_item(instances()->child(1));
+      wait(600);
+      auto seed = key(instances()->child(0));
+      auto pattern = [&](bool verifyDirection) {
+        button("instanceLinear");
+        click(surface, surface->rect().center());
+        wait(500);
+        doneTool();
+        if (verifyDirection) {
+          button("patternPreview");
+          check(displayCount() == 1, "hidden preview still rendered");
+          button("pickLine1");
+          click(surface, assemblyPoint(0, -15, 48));
+          wait(450);
+          auto axis = qobject_cast<QComboBox *>(formChild("direction1"));
+          check(axis->currentIndex() == 3 &&
+                    std::abs(axis->currentData().value<QVector3D>().x()) > .999,
+                "straight edge not selected");
+          button("reverse1");
+          button("patternPreview");
+          wait(500);
+          axis->setCurrentIndex(0);
+          button("reverse1");
+        }
+        for (int i : {1, 2}) {
+          qobject_cast<QSpinBox *>(formChild("count" + QString::number(i)))
+              ->setValue(i == 1 ? 2 : 3);
+          qobject_cast<QDoubleSpinBox *>(
+              formChild("spacing" + QString::number(i)))
+              ->setValue(i == 1 ? 80 : 65);
+          wait(620);
+        }
+        check(displayCount() == 6 && instances()->childCount() == 1,
+              "pattern preview mutated the model");
+      };
+      mark("保留一个种子，视口选中后按中键，预览 2 × 3 并取消");
+      pattern(true);
+      button("instanceCancel");
+      check(displayCount() == 1 && instances()->childCount() == 1,
+            "cancel left copies");
+      mark("再次创建阵列，数量包含种子，确认后共六个实例");
+      pattern(false);
+      button("instanceOk");
+      wait(800);
+      check(instances()->childCount() == 6 &&
+                key(instances()->child(0)) == seed,
+            "wrong pattern count");
+      QSet<QString> ids;
+      QList<QVariantMap> before;
+      for (int i = 0; i < 6; i++) {
+        auto row = instances()->child(i);
+        ids << key(row);
+        before << params(row);
+        check(before.last()["translate_x"].toDouble() == (i % 2) * 80 &&
+                  before.last()["translate_y"].toDouble() == (i / 2) * 65,
+              "incorrect pattern position");
+      }
+      check(ids.size() == 6, "duplicate IDs");
+      mark("双击一个阵列成员，单独平移和旋转，核对其余五个");
+      auto moving = key(instances()->child(3));
+      openRow(moving);
+      wait(500);
+      button("instanceLock");
+      check(!formChild("translate_z")->isEnabled(), "lock failed");
+      button("instanceLock");
+      qobject_cast<QDoubleSpinBox *>(formChild("translate_z"))->setValue(23);
+      qobject_cast<QDoubleSpinBox *>(formChild("rotate_z"))->setValue(30);
+      wait(950);
+      button("instanceOk");
+      for (int i = 0; i < 6; i++)
+        if (i != 3)
+          check(before[i] == params(instances()->child(i)), "sibling changed");
+      check(params(instances()->child(3))["translate_z"].toDouble() == 23,
+            "translation missing");
+      mark("隔离当前实例，再恢复全部实例");
+      button("instanceIsolate");
+      check(displayCount() == 1, "isolate failed");
+      wait(700);
+      button("instanceIsolate");
+      check(displayCount() == 6, "restore failed");
+      click(surface, assemblyPoint(0, -15, 25));
+      wait(350);
+      check(key(model_tree_->currentItem()) == seed,
+            "viewport selection did not reach tree");
+      auto path = dir + "/instances.gmp.yaml";
+      check(save_project(path) && load_project(path),
+            "instance project reopen failed");
+      mark("重开后把源部件高度从 48 改为 64 mm，六个实例同步刷新");
+      model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
+      wait(300);
+      dialog("extrudeDialog", 48, 64,
+             [&] { openRow(key(find_root_item("Features")->child(0))); });
+      module_tabs_->setCurrentIndex(5);
+      wait(1200);
+      check(displayCount() == 6 &&
+                std::abs(viewer_->property("assemblyMaxZ").toDouble() - 87) <
+                    .01,
+            "source update not reflected");
+      for (int i = 0; i < 6; i++)
+        check(ids.contains(key(instances()->child(i))) &&
+                  params(instances()->child(i))["part"] ==
+                      find_root_item("Parts")->child(0)->text(0),
+              "identity lost");
+      check(params(instances()->child(3))["rotate_z"].toDouble() == 30,
+            "rotation lost");
+      qInfo("part_ui_c_instances PASS 6 instances, 6 unique IDs, 1 part, Z max "
+            "87");
+      return;
+    }
+    if (integrated) {
+      mark("绘制 12 边工字形截面，拉伸 200 mm");
+      tool("line");
+      for (QPoint q : QList<QPoint>{{-30, -50},
+                                    {30, -50},
+                                    {30, -40},
+                                    {5, -40},
+                                    {5, 40},
+                                    {30, 40},
+                                    {30, 50},
+                                    {-30, 50},
+                                    {-30, 40},
+                                    {-5, 40},
+                                    {-5, -40},
+                                    {-30, -40},
+                                    {-30, -50}})
+        coord(q.x(), q.y());
+      doneTool();
+      doneTool();
+      dialog("extrudeDialog", 10, 200, [&] { button("sketchDone"); });
+    } else {
+      mark("绘制矩形，建立 100 × 60 × 60 mm 实体");
+      tool("rect");
+      coord(-50, -30);
+      coord(50, 30);
+      dialog("extrudeDialog", 10, 60, [&] { button("sketchDone"); });
+    }
     check(parts->childCount() == 1, "missing test part");
     auto part = [&] { return find_root_item("Parts")->child(0); };
     auto prop = [&] { return params(part()); };
     auto view = [&] {
       auto camera = viewer_->renderer_->GetActiveCamera();
-      camera->SetPosition(200, 145, 165);
-      camera->SetFocalPoint(0, 0, 30);
+      if (integrated)
+        camera->SetPosition(510, 200, 260);
+      else
+        camera->SetPosition(200, 145, 165);
+      camera->SetFocalPoint(0, 0, integrated ? 100 : 30);
       camera->SetViewUp(0, 0, 1);
       viewer_->renderer_->ResetCamera();
       viewer_->render_window_->Render();
@@ -263,11 +467,17 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           .split(" ", Qt::SkipEmptyParts);
     };
     view();
-    if (batchB == 1) {
-      mark("形状 → 切削 → 拉伸，选取 YZ 端面和竖直参考边");
+    if (batchB == 1 || integrated) {
+      mark(integrated ? "形状 → 切削 → 拉伸，选取腹板平面和竖直参考边"
+                      : "形状 → 切削 → 拉伸，选取 YZ 端面和竖直参考边");
       button("cutExtrude");
-      pick(50, 0, 30);
-      pick(50, 30, 30);
+      if (integrated) {
+        pick(5, 0, 100);
+        pick(5, 40, 100);
+      } else {
+        pick(50, 0, 30);
+        pick(50, 30, 30);
+      }
       check(active_sketch_doc_ && viewer_->is_2d_mode(),
             "face did not align: " + hint());
       mark("在局部草图中画半径 10 mm 的圆");
@@ -282,14 +492,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       button("cutOk");
       check(features->childCount() == 1 && hint().contains("终止面"),
             "target face requested out of order");
-      pick(50, 0, 30);
+      if (integrated)
+        pick(5, 0, 100);
+      else
+        pick(50, 0, 30);
       check(features->childCount() == 1, "invalid face committed a feature");
       button("opBack");
       mark("选择贯穿，检查通孔与所属部件");
       choice("cutLimit", 2);
       button("cutOk");
       check(features->childCount() == 2 && parts->childCount() == 1 &&
-                std::abs(volume() - (360000 - M_PI * 100 * 100)) < .01,
+                std::abs(volume() -
+                         (integrated ? original : 360000 - M_PI * 100 * 100)) <
+                    .01,
             "wrong through cut: " + hint());
       check(groups().size() == 1 && sketches->childCount() == 2,
             "wrong cut history");
@@ -300,14 +515,21 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       grab().save(dir + "/hole.png");
     }
     {
-      const int prior = batchB == 1 ? 2 : 1;
-      const double expected = batchB == 1 ? 360000 - M_PI * 100 * 100 : 360000;
+      const int prior = batchB == 2 ? 1 : 2;
+      const double expected = integrated    ? original
+                              : batchB == 1 ? 360000 - M_PI * 100 * 100
+                                            : 360000;
       mark("工具 → 切分 → 体，使用点和法向定义平面");
       button("cellPartition");
       button("planeMethod");
       button("pointNormal");
-      pick(0, 30, 60);
-      pick(24, 30, 60);
+      if (integrated) {
+        pick(30, 50, 100);
+        pick(30, 50, 135);
+      } else {
+        pick(0, 30, 60);
+        pick(24, 30, 60);
+      }
       check(features->childCount() == prior, "premature partition");
       wait(600);
       if (batchB == 2) {
@@ -357,7 +579,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       view();
       auto assign = [&](int index) {
         button("assignSection");
-        pick(index ? 25 : -25, 0, 60);
+        if (integrated)
+          pick(30, 45, index ? 150 : 50);
+        else
+          pick(index ? 25 : -25, 0, 60);
         doneTool();
         choice("assignChoice", index);
         button("assignOk");
@@ -420,9 +645,28 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "missing blocks in generated materials");
       grab().save(dir + "/assigned.png");
       button("managerClose");
+      if (integrated) {
+        mark("装配经过开孔和切分的工字梁，保存工程");
+        beginInstance();
+        button("instanceOk");
+        wait(600);
+        check(instances()->childCount() == 1, "assembly instance missing");
+        mark("点选工字梁，沿 X 正向按 120 mm 间距放置两个实例");
+        button("instanceLinear");
+        click(surface, assemblyPoint(5, 0, 150));
+        wait(500);
+        doneTool();
+        qobject_cast<QDoubleSpinBox *>(formChild("spacing1"))->setValue(120);
+        wait(850);
+        button("instanceOk");
+        wait(600);
+        check(instances()->childCount() == 2 && displayCount() == 2,
+              "beam pattern failed");
+      }
       mark("重开工程，复核两组材料和截面引用");
-      QString path =
-          dir + (batchB == 1 ? "/cut.gmp.yaml" : "/regions.gmp.yaml");
+      QString path = dir + (integrated    ? "/beam200.gmp.yaml"
+                            : batchB == 1 ? "/cut.gmp.yaml"
+                                          : "/regions.gmp.yaml");
       check(save_project(path) && load_project(path), "cannot reopen");
       const auto restored = build_materials_block(find_root_item("Materials"));
       if (restored != input)
@@ -444,6 +688,75 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       button("sectionManager");
       wait(800);
       button("managerClose");
+    }
+    if (integrated) {
+      auto parent = key(find_root_item("Features")->child(0));
+      auto id = key(instances()->child(0));
+      auto other = key(instances()->child(1));
+      auto oldHash = mesh_snapshot_.mesh_sha256;
+      auto originalGroups = groups();
+      auto oldMesh = prop()["mesh"];
+      auto material = build_materials_block(find_root_item("Materials"));
+      mark("试改为 60 mm，使腹板孔失去支承面，检查失败回退");
+      module_tabs_->setCurrentIndex(1);
+      wait(400);
+      dialog("extrudeDialog", 200, 60, [&] { openRow(parent); });
+      check(prop()["mesh"] == oldMesh && std::abs(volume() - original) < .01 &&
+                mesh_snapshot_.mesh_sha256 == oldHash &&
+                findChild<QLabel *>("rebuildNotice")->isVisible() &&
+                findChild<QLabel *>("rebuildNotice")
+                    ->text()
+                    .contains("父面引用失效"),
+            "failed rebuild changed stable model");
+      wait(1200);
+      mark("从失败提示重新编辑，改为 240 mm，重放切削和切分");
+      dialog("extrudeDialog", 200, 240, [&] { button("repairFeature"); });
+      check(std::abs(volume() - original - 80000) < .01 &&
+                oldMesh != prop()["mesh"],
+            "regeneration failed: " + hint() + " " +
+                findChild<QLabel *>("rebuildNotice")->text());
+      check(groups().size() == 2 && groups().contains(originalGroups[0]) &&
+                groups().contains(originalGroups[1]),
+            "lost region references");
+      wait(900);
+      module_tabs_->setCurrentIndex(2);
+      wait(550);
+      button("sectionManager");
+      wait(850);
+      button("managerClose");
+      mark("另存并重开，复核孔、体域、截面、实例与新网格");
+      auto path = dir + "/beam240.gmp.yaml";
+      check(save_project(path) && load_project(path), "save as failed");
+      check(std::abs(volume() - original - 80000) < .01 &&
+                key(instances()->child(0)) == id &&
+                material == build_materials_block(find_root_item("Materials")),
+            "handoff mismatch");
+      module_tabs_->setCurrentIndex(5);
+      wait(1450);
+      auto state = [](QTreeWidgetItem *item) {
+        return item->data(0, PropertyEditor::kStatusRole).toString();
+      };
+      auto inputs = find_root_item("Input Cases"),
+           meshes = find_root_item("Mesh");
+      check(inputs && inputs->childCount() == 2 &&
+                state(inputs->child(0)) == "Stale" &&
+                state(inputs->child(1)) == "Generated",
+            "input freshness not preserved");
+      check(meshes && meshes->childCount() >= 2 &&
+                state(meshes->child(meshes->childCount() - 2)) == "Stale" &&
+                state(meshes->child(meshes->childCount() - 1)) == "Generated" &&
+                oldHash != mesh_snapshot_.mesh_sha256,
+            "mesh freshness not preserved");
+      check(displayCount() == 2 && key(instances()->child(1)) == other &&
+                params(instances()->child(1))["translate_x"].toDouble() ==
+                    120 &&
+                std::abs(viewer_->property("assemblyMaxZ").toDouble() - 240) <
+                    .01,
+            "rebuilt assembly stale");
+      qInfo().noquote()
+          << "part_ui_c_rebuild PASS depth 200 -> 60 rejected -> 240 volume"
+          << QString::number(volume(), 'f', 6) << groups();
+      return;
     }
     qInfo().noquote() << "part_ui_b_" + QString(batchB == 1 ? "cut" : "regions")
                       << "PASS" << "volume" << QString::number(volume(), 'f', 6)

@@ -285,6 +285,7 @@ signals:
   SketchPoint2d sketch_cursor_{};         // 最近一次鼠标世界坐标
   friend class SketchInteraction;
   friend class PartOperations;
+  friend class AssemblyWorkflow;
   friend class MainWindow;
   bool part_presentation_ = false;
   bool sketch_exact_ = false;

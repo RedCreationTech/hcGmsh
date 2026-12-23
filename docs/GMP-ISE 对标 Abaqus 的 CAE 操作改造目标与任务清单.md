@@ -1,8 +1,8 @@
 # GMP-ISE 对标 Abaqus 的 CAE 操作改造目标与任务清单
 
-**v1.3 · 2026-12-23 · P0 A、B 批主流程已实施 · 两批各 2 条定向巡览通过 · 完整对标待核**
+**v1.4 · 2026-12-23 · P0 A、B、C 批主流程已实施 · 各批分别通过 2 条定向巡览 · 完整对标待核**
 
-依据 `cae_notes(1).md`《CAE 自研软件优化问题点总结文档》第 1～13 节，结合仓库 `56d9770` 整理。本文编号仅在本方案内有效。会议反馈用于确定目标，第 2 节为改造前基线。两批本机实测见第 3 节。可查看 [A 批本地录屏](p0-a/part-ui-tour.mp4)与 [B 批本地录屏](p0-b/part-ui-tour.mp4)。下文的范围、顺序与验收样例为建议，勾选框用于后续跟踪。
+依据 `cae_notes(1).md`《CAE 自研软件优化问题点总结文档》第 1～13 节，结合仓库 `56d9770` 整理。本文编号仅在本方案内有效。会议反馈用于确定目标，第 2 节为改造前基线。各批本机实测见第 3 节。可查看 [A 批录屏](p0-a/part-ui-tour.mp4)、[B 批录屏](p0-b/part-ui-tour.mp4)和 [C 批录屏](p0-c/part-ui-tour.mp4)。视频和工程压缩包仅存本地。下文的范围、顺序与验收样例为建议，勾选框用于后续跟踪。
 
 ## 1. 改造目标与范围
 
@@ -49,7 +49,7 @@
 | 008、009 | Tools → Partition → Cell → Define cutting plane → 多体时选择目标体 → 在提示区选点与法向、三点或边法向 → 按提示拾取 → Create Partition。确认前检查选中体和切面，确认后检查区域拾取与所属部件 | [平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) · [拖框选择](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-picmulti.htm) |
 | 010、022 | Property 中建材料、截面，Assign → Section → 视口选区域并中键结束，或从 Sets 选择 → Edit Section Assignment 仅列兼容截面 → OK。已指派为绿、重叠为黄、引用截面已删除为红。管理器能回查区域 | [截面指派](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) · [指派管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsectionmanage.htm) · [材料图 08](../doc/images/abaqus-workflow/08-material-concrete-elastic.png) |
 | 011 | Instance → Create → 选部件与实例类型 → 按需勾选 Auto-offset from other instances → Apply 创建并留窗继续，OK 关闭。普通三维装配的自动错位沿 X 方向，保留原位放置选择 | [创建实例](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm) |
-| 012 | Instance → Linear Pattern → 选实例 → 中键 → Direction-1、Direction-2 分别设方向、数量和间距。默认 X、Y，数量含原实例。改变数量立即预览，单个种子 2 × 3 共六个。生成后区分单实例定位与编辑整个阵列 | [线性阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm) |
+| 012 | Instance → Linear Pattern → 选实例 → 中键 → Direction-1、Direction-2 分别设方向、数量和间距。默认 X、Y，数量含原实例。改变数量立即预览，单个种子 2 × 3 共六个。确认后可定位单个实例。按该版本手册，已创建的线性阵列不能整体编辑 | [线性阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm) |
 | 013 | 编辑上游特征 → 核对重新生成选项 → 确认或取消 → 树与视口显示实际状态。失败后能回到原对象。重开回显、另存和丢失引用按本工程验证，另记差异 | [特征编辑](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prthelpeditfeature.htm) |
 | 014～017 | Mesh 内分开种子、网格控制、单元类型、生成与验证。局部种子选边后进入 Local Seeds，按数量输入。Mesh → Verify 选区域、指标及条件，核对高亮单元、总数、异常数及最差值 | [边种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm) · [网格控制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnbasicsattributes.htm) · [质量检查](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) |
 | 018 | Step 下分别进入场输出和历史输出管理器，创建时选分析步，Continue 后编辑变量、区域与频率。Load 下 BC → Create → 选分析步、类别及类型 → Continue → 选区域 → 填分量 → OK。再次编辑需回显 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm) · [边界条件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-lbihelptopicscreatebc.htm) · [分量图 41](../doc/images/abaqus-workflow/41-bc-displacement-components.png) |
@@ -172,11 +172,41 @@ python3 tools/encode_part_ui_tour.py "$run_dir"
 
 | 任务 | 需求与附件 | 本轮 UI 任务 | 完整功能目标 | 依赖 | 验收 |
 |---|---|---|---|---|---|
-| [ ] TASK-011 实例放置与编辑 | REQ-007 · §6.1～6.2、6.4 | 建实例、错位选项、Apply 留窗、定位和隔离 | 新建时预览自动错位，允许明确保留原位并提示重合。双击改平移、旋转后即时刷新。支持锁定、隔离、树与视口双向高亮 | 002 | TEST-007 |
-| [ ] TASK-012 实例阵列 | REQ-007 · §6.3 | 方向、数量、间距和阵列预览，取消不新增实例 | 一至两个方向分别填写数量和间距，预览总数。每个成员有独立 ID 和变换，共用源 Part。单独调整成员时保留其他成员的位置 | 011 | TEST-007 |
-| [ ] TASK-013 重建与工程往返 | REQ-008 · §3.6、12.2～12.4 | 统一重建反馈、出错定位和重开后的状态回显 | 串联特征、区域、实例、网格和输入的失效传播。保存、重开、另存后核对引用。失败保留上次稳定几何并列出对象、原因和修复入口 | 004、007、010、012 | TEST-008 |
+| [ ] TASK-011 · **从属实例已通过** · 实例放置与编辑 | REQ-007 · §6.1～6.2、6.4 | 建实例、错位选项、Apply 留窗、定位和隔离 | 新建时预览自动错位，允许明确保留原位并提示重合。双击改平移、旋转后即时刷新。支持锁定、隔离、树与视口双向高亮 | 002 | TEST-007 |
+| [ ] TASK-012 · **双向阵列已通过** · 实例阵列 | REQ-007 · §6.3 | 方向、数量、间距和阵列预览，取消不新增实例 | 一至两个方向分别填写数量和间距，预览总数。每个成员有独立 ID 和变换，共用源 Part。单独调整成员时保留其他成员的位置 | 011 | TEST-007 |
+| [ ] TASK-013 · **工字梁改长与回退已通过** · 重建与工程往返 | REQ-008 · §3.6、12.2～12.4 | 统一重建反馈、出错定位和重开后的状态回显 | 串联特征、区域、实例、网格和输入的失效传播。保存、重开、另存后核对引用。失败保留上次稳定几何并列出对象、原因和修复入口 | 004、007、010、012 | TEST-008 |
 
 **C 批完整功能演示目标**　完成第 1 节的整条操作路径，交付可重开的工字梁工程、一次改参记录和一次人为破坏父面引用后的修复记录。
+
+#### C 批实测与差异
+
+**2026-12-23 交付记录**　[本地演示视频](p0-c/part-ui-tour.mp4) · [本地工程包](p0-c/beam-projects.zip) · [定向巡览与网格复核](p0-c/verification.txt) · [材料输入](p0-c/materials.i) · [装配交互](../src/AssemblyWorkflow.cpp) · [重建流程](../src/PartOperations.cpp)
+
+以 §1.3 所列 Abaqus/CAE 2025 手册和 [2020 中文创建实例图](../doc/images/abaqus-workflow/15-assembly-create-instances.png) 为参照。本次使用 GMP-ISE 的 Qt 窗口录制，未做 Abaqus 实机并排走查。巡览通过 Qt 鼠标与键盘事件操作工具和视口，部分数值、视角、删除、保存及重开直接调用控件或现有接口。视频按实测时间合成并加步骤说明。完整任务的勾选仍按 §5.1 判定。
+
+| 任务 | 本机已实现和实测 | 差异及剩余验收 |
+|---|---|---|
+| TASK-011 | 在装配模块通过“实例 → 创建实例”或左侧“创建”选择部件。默认从属、原位，临时几何显示重合提示。“应用”建实例后保留窗口，勾选[自动偏移](p0-c/offset.jpg)沿 X 正向放置。“确定”关闭。双击树节点[编辑位置](p0-c/edit.jpg)，可锁定位置、隔离和恢复。已检查视口选中回到树节点 | 重合提示和自动偏移采用包围盒估算。仅支持具有 BREP 的源部件，从属实例共享部件几何。模型实例与独立划网实例尚不可用。锁定约束本编辑窗，未覆盖所有外部修改入口 |
+| TASK-012 | “实例 → 线性阵列” → 选中种子 → 中键结束选择。默认 X、Y 正方向。数量包含种子，可拾取直边、翻向、切换预览。单种子按 80、65 mm 间距[预览 2 × 3](p0-c/pattern.jpg)，取消后仍为一个，确认后[共六个](p0-c/six.jpg)。单独调整第四个，其余五个参数未变 | 手册规定阵列创建后不支持整体编辑。此处沿用单实例定位。直边按屏幕投影选取，遮挡、基准轴拾取、矩形框选、多种子仍需专项核对。当前预览与提交上限为含种子 1000 个 |
+| TASK-013 | 双击树中的基本拉伸修改深度。按既有命令顺序重放拉伸、贯穿切削和单次平面切分。用草图原点与面法向核对支承面，以切面两侧的体心匹配原组名。任一步失败均不提交这组编辑。提示[失败对象及原因](p0-c/failure.jpg)，点“重新编辑拉伸”可修正。成功时回显[重建结果](p0-c/repaired.jpg) | 只覆盖以上特征链和恰好两个体域。固定为确定时重新生成，切面位置与孔中心使用已保存坐标。未覆盖任意历史、交互重选父面、抑制恢复、跨机兼容或历史作业追溯 |
+
+**两条用例的判据**
+
+- `part_ui_c_instances` 创建 40 × 30 × 48 mm 部件。验证应用留窗、原位警告、自动错位、直边方向和预览开关。阵列生成六个唯一 ID，第四个绕 Z 转 30°、沿 Z 平移 23 mm。保存重开后把源高度改为 64 mm，六个实例仍引用原部件，装配最高点为 87 mm。
+- `part_ui_c_rebuild` 绘制高 100、宽 60、腹板和翼缘厚度均为 10 mm 的工字梁，拉伸 200 mm。在腹板中心沿 X 方向开半径 10 mm 的贯穿孔，沿 Z = 100 mm 切分，两侧分别指派铜和钢。沿 X 正向间隔 120 mm 放置两个从属实例。保存并打开 `beam200.gmp.yaml`。试改为 60 mm 使父面不再覆盖孔中心，确认原体积、网格路径和摘要均未变化。通过提示改为 240 mm，另存并重开 `beam240.gmp.yaml`。复核[两实例](p0-c/beam.jpg)的 ID、间距、体组、材料及新旧网格和输入状态。
+- 工字梁解析体积为 2000 × 长度 − 1000π mm³，改长后增加 80,000 mm³。独立读取源部件 MSH 4.1，按材料 block 核对两侧坐标范围、四面体总体积和共享界面，体积允许偏差 0.2%。另核对生成输入及网格的 SHA-256。旧网格和输入标记为 Stale，新版本为 Generated。**装配预览跟随几何更新，树中装配仍可标为 Stale**，求解前需构建装配并复核网格。本次只验证源部件两区材料输入，未验证整套装配的四区输入或提交求解。
+- 工程包完整解压后保留 `.work` 和 `features`，打开上述任一工程或 `instances.gmp.yaml`。打包副本将预览网格和输入引用改为相对路径，同步更新输入摘要。原始工程由应用重开验证，压缩包解压后另做文件与网格校验。
+
+**定向复测和录制**
+
+```bash
+cmake --build build -j4 --target gmp_ise
+tour_dir=$(mktemp -d /tmp/gmp-p0c.XXXXXX)
+GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=part_ui_c_ GMP_PART_RECORD=1 \
+  GMP_SCREENSHOT_DIR="$tour_dir" ./build/gmp_ise
+python3 tests/verify_part_regions.py "$tour_dir" beam200 beam240
+python3 tools/encode_part_ui_tour.py "$tour_dir" --batch C
+```
 
 ## 4. P1、P2 交互改造任务与依赖
 
@@ -214,14 +244,16 @@ python3 tools/encode_part_ui_tour.py "$run_dir"
 | 记录示例 | 基准行为 | GMP-ISE 实测与证据 | 交互 / 功能 | 差异跟踪 |
 |---|---|---|---|---|
 | TASK-003 · TEST-002 | 折线中键收尾，第二次中键退工具。撤销只退最近一段 | [录屏第一段](p0-a/part-ui-tour.mp4) | 对齐 / 通过 | 两次中键分别结束线链和退出工具 |
-| TASK-006、007 · TEST-004 | 选面、定向、画圆、完成、翻向、贯穿 | [方向预览](p0-b/direction.jpg) · [贯穿结果](p0-b/hole.jpg) | 待核 / 通过 | 有效终止面、父面失效恢复未测 |
+| TASK-006、007 · TEST-004 | 选面、定向、画圆、完成、翻向、贯穿 | [方向预览](p0-b/direction.jpg) · [贯穿结果](p0-b/hole.jpg) | 待核 / 通过 | 有效终止面未测。C 批补测父面失效后恢复长度 |
 | TASK-008、009 · TEST-005 | 中点和直边定义切面，最终确认切分 | [切面](p0-b/partition.jpg) · [体积复核](p0-b/verification.txt) | 有差异 / 通过 | 仅一次切分，方法选择多一次确认 |
 | TASK-010 · TEST-006 | 中键结束体域选择，管理器反查指派 | [重叠](p0-b/overlap.jpg) · [管理器](p0-b/manager.jpg) | 有差异 / 通过 | 重叠阻断预检，需消除冲突 |
-| TASK-012 · TEST-007 | 以单个实例预览 2 × 3，取消后仍为一个，确认后共六个 | 待截图 | 待核 / 未测 | 区分预览数量错误与缺少实例创建命令 |
+| TASK-011 · TEST-007 | 应用留窗，自动错位，双击编辑实例 | [错位](p0-c/offset.jpg) · [编辑](p0-c/edit.jpg) | 有差异 / 通过 | 只验从属实例 |
+| TASK-012 · TEST-007 | 以单个实例预览 2 × 3，取消后仍为一个，确认后共六个 | [预览](p0-c/pattern.jpg) · [确认](p0-c/six.jpg) | 有差异 / 通过 | 已测直边选向，基准轴与框选待核 |
+| TASK-013 · TEST-008 | 上游改参，父面失效后回退，再修复并另存重开 | [失败](p0-c/failure.jpg) · [重开](p0-c/beam.jpg) · [网格](p0-c/verification.txt) | 有差异 / 通过 | 限贯穿切削与一次平面二分，未验完整装配求解 |
 
 ### 5.2 真实功能场景
 
-以下为完整验收设计。A 批已覆盖 TEST-003 主流程和 TEST-002 的部分操作。B 批覆盖 TEST-004 的贯穿主流程、TEST-005 的单次平面切分和 TEST-006 的双体指派、漏配及重叠。旧工程 TEST-001 仍待验证。尺寸采用 mm，方便复算。测试工程分别构造，避免一条长流程中前序失败遮蔽后续问题。
+以下为完整验收设计。A 批已覆盖 TEST-003 主流程和 TEST-002 的部分操作。B 批覆盖 TEST-004 的贯穿主流程、TEST-005 的单次平面切分和 TEST-006 的双体指派、漏配及重叠。C 批覆盖 TEST-007 从属实例与 TEST-008 工字梁指定特征链。旧工程 TEST-001 仍待验证。尺寸采用 mm，方便复算。测试工程分别构造，避免一条长流程中前序失败遮蔽后续问题。
 
 | 用例 | 操作 | 通过判据 |
 |---|---|---|
