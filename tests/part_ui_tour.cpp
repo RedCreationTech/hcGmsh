@@ -909,7 +909,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(!variables->isVisible(), "Mesh must start without scalar arrays");
     check(!findChild<QAction *>("meshDataArrays"), "old viewport toggle");
     module_tabs_->setCurrentIndex(11);
-    check(variables->isVisible(), "Visualization must restore mesh arrays");
+    auto field = findChild<QComboBox *>("caePrimaryField");
+    check(!variables->isVisible() && field && field->isVisible() && field->count()>0,
+          "Visualization must restore mesh arrays in the primary field selector");
     module_tabs_->setCurrentIndex(1);
     wait(1100);
     check(!variables->isVisible() && viewer_->stage_data_visible(),

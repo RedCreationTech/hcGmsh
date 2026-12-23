@@ -1,0 +1,3 @@
+输入 restrained.i 9cd304063009446e5dd76d8e89aaffb05abf28aafb428d433b99a4646857d8f1
+目标 核对 20 K 均温下位移和轴向应力的解析值
+状态 succeeded

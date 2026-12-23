@@ -1,4 +1,4 @@
-"""Encode the P0 B/C and P1 A/B Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
+"""Encode the CAE Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -11,9 +11,12 @@ def encode(root, output, font, batch):
     duration = 0.0
     stages = {"B": (("cut", "开孔件"), ("regions", "无孔件")),
               "C": (("instances", "装配"), ("rebuild", "工字梁")),
+              "P1C": (("steps", "分析设置"), ("jobs", "作业与结果")),
+              "P1D": (("pattern", "圆周阵列"), ("profiles", "截面与材料")),
+              "P2A": (("models", "模型与工况"), ("exchange", "导入与自测")),
               "P1B": (("sweep", "直梁扫掠"), ("free", "带孔件")),
               "P1A": (("verify", "网格验证"), ("repair", "提交预检"))}
-    heading = f"P1  {batch[-1]}" if batch.startswith("P1") else f"P0  {batch}"
+    heading = f"{batch[:2]}  {batch[-1]}" if batch.startswith("P") else f"P0  {batch}"
     for stage, title in stages[batch]:
         folder = root / stage
         frames = sorted(folder.glob("*.jpg"), key=lambda p: int(p.stem))
@@ -56,11 +59,13 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("B", "C", "P1A", "P1B"), default="B")
+    parser.add_argument("--batch", choices=("B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()
     output = args.output or Path("docs") / ("p0-" + args.batch.lower()) / "part-ui-tour.mp4"
     if args.batch.startswith("P1") and not args.output:
         output = Path(f"docs/p1-{args.batch[-1].lower()}/mesh-ui-tour.mp4")
+    if args.batch in ("P1C", "P1D", "P2A") and not args.output:
+        output = Path(f"docs/{args.batch[:2].lower()}-{args.batch[-1].lower()}/cae-ui-tour.mp4")
     encode(args.folder, output, args.font, args.batch)

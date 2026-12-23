@@ -1,5 +1,6 @@
 #include "gmp/ThermalPrism.h"
 #include "gmp/ModelValidator.h"
+#include "StepView.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -383,7 +384,9 @@ QStringList FieldContext::validate(const QString& kind,
   return missing;
 }
 
-QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& entries) const {
+QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) const {
+  QStringList step_issues;
+  const auto entries = step_view::project(source, &step_issues);
   const auto fields_context = field_context(entries);
   QMap<QString, QList<ProjectModelEntry>> entries_by_kind;
   for (const ProjectModelEntry& entry : entries) {
@@ -789,6 +792,7 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& entries) c
         }
       }
   }
+  for(const auto& issue:step_issues) add_issue("error","Steps",{},"sequence",issue);
   return issues;
 }
 

@@ -286,6 +286,7 @@ signals:
   friend class SketchInteraction;
   friend class PartOperations;
   friend class AssemblyWorkflow;
+  friend class CaeWorkspace;
   friend class MeshControls;
   friend class MeshVerification;
   friend class MainWindow;

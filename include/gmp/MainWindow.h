@@ -21,6 +21,7 @@
 
 class QPlainTextEdit;
 class QVBoxLayout;
+class QHBoxLayout;
 #include <functional>
 class QAction;
 class QPushButton;
@@ -97,6 +98,12 @@ class MainWindow : public QMainWindow {
   bool edit_extrusion(QTreeWidgetItem* feature);
   friend class PartOperations;
   friend class AssemblyWorkflow;
+  friend class CaeWorkspace;
+  void setup_cae_workspace();
+  void run_cae_contract(const QString& dir, int scenario);
+  std::function<bool(int, QHBoxLayout*)> cae_toolbar_;
+  std::function<bool(QString, QString, bool)> cae_editor_;
+  QString cae_job_;
   friend class MeshControls;
   friend class MeshVerification;
   void setup_mesh_controls(QVBoxLayout* center, QVBoxLayout* tools);

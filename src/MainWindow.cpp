@@ -1008,9 +1008,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 results_work_window_->activateWindow();
               }
             } else if (kind == "Jobs" && job_work_window_) {
-              job_work_window_->show();
-              job_work_window_->raise();
-              job_work_window_->activateWindow();
+              if (cae_editor_) cae_editor_("Jobs",{},false);
             }
           });
   refresh_results_navigation();
@@ -3246,7 +3244,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                              if (target >= 0) {
                                module_tabs_->setCurrentIndex(target);
                              }
-                             show_workspace(job_work_window_);
+                             if (cae_editor_) cae_editor_("Jobs",{},false); else show_workspace(job_work_window_);
                            }},
                        });
 
@@ -3440,7 +3438,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   assign_module_actions(job_tab,
                        {
                            {"Open Job Workspace", [this, show_workspace]() {
-                             show_workspace(job_work_window_);
+                             if (cae_editor_) cae_editor_("Jobs",{},false); else show_workspace(job_work_window_);
                            }},
                            {"Validate Workflow",
                             [this]() { validate_workflow_for_submit(true); }},
@@ -3585,6 +3583,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     while (QLayoutItem* item = command_layout->takeAt(0)) {
       if (item->widget()) {
+        item->widget()->hide();
         item->widget()->deleteLater();
       }
       delete item;
@@ -3597,6 +3596,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       return;
     }
 
+    if (cae_toolbar_ && cae_toolbar_(index, command_layout)) return;
     const auto& actions = toolbar_actions[clamped_index];
     if (actions.empty()) {
       auto* hint = new QLabel("No quick actions", command_host);
@@ -3916,10 +3916,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (!layout_ready_) {
               return;
             }
+            if (cae_toolbar_ && cae_toolbar_(index,nullptr)) return;
             if (index == mesh_tab) {
               mesh_work_window_->hide();
             } else if (index == job_tab) {
-              show_workspace(job_work_window_);
+              if (cae_editor_) cae_editor_("Jobs",{},false); else show_workspace(job_work_window_);
               // 打开 Job 工作窗时自动同步 LIMS 任务列表；网络失败只记日志。
               // 巡览模式下跳过，避免依赖外部服务或污染树节点断言。
               if (moose_panel_ &&
@@ -4389,7 +4390,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 base.isEmpty()
                     ? QString("job_%1").arg(root->childCount() + 1)
                     : base;
-            active_job_item_ = add_child_item(root, name, "Jobs", info);
+            active_job_item_ = nullptr;
+            if (!cae_job_.isEmpty()) {
+              for(int i=0;i<root->childCount();++i)
+                if(root->child(i)->text(0)==cae_job_) active_job_item_=root->child(i);
+              cae_job_.clear();
+            }
+            if (!active_job_item_) active_job_item_ = add_child_item(root, name, "Jobs", info);
             gmp::log_operation("job", QString("Job started: %1 (input=%2)")
                                           .arg(name, input_path));
             statusBar()->showMessage("Job running...", 2000);
@@ -4399,7 +4406,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                           QDateTime::currentDateTime().toString(Qt::ISODate));
             commit_object_edit(active_job_item_, active_job_item_->text(0),
                                params);
-            active_job_row_ = append_job_row(name, params);
+            refresh_job_table();
+            active_job_row_ = -1;
+            for (int i=0;i<job_table_->rowCount();++i)
+              if (job_table_->item(i,0) && job_table_->item(i,0)->text()==active_job_item_->text(0)) active_job_row_=i;
           });
   connect(job_page, &MoosePanel::job_finished, this,
           [this](const QVariantMap& info) {
@@ -4417,7 +4427,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             for (auto it = info.begin(); it != info.end(); ++it) {
               params.insert(it.key(), it.value());
             }
-            const QString status = info.value("status").toString() == "Normal"
+            const QString status = info.value("status").toString() == "Normal" && info.value("exit_code",0).toInt()==0
                                        ? "Completed"
                                        : "Failed";
             params.insert("status", status);
@@ -4651,8 +4661,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         tab = step_tab;
       } else if (kind == "Interactions") {
         tab = interaction_tab;
-      } else if (kind == "Loads") {
+      } else if (kind == "Loads" || kind == "BC") {
         tab = load_tab;
+      } else if (kind == "Outputs") {
+        tab = step_tab;
       } else if (kind == "Mesh") {
         tab = mesh_tab;
       } else if (kind == "Jobs") {
@@ -4777,7 +4789,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               params.value("model_source").toString());
         }
       }
-      if (item->parent() && kind == "Jobs" && moose_panel_) {
+      if (!cae_editor_ && item->parent() && kind == "Jobs" && moose_panel_) {
         const QVariantMap params = normalize_remote_job_params(
             item->data(0, PropertyEditor::kParamsRole).toMap());
         if (!params.value("remote").toBool()) {
@@ -4801,6 +4813,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           [this, sketch_tab, part_tab, open_sketch_editor,
            open_part_editor, create_and_open_sketch](QTreeWidgetItem* item, int) {
             if (active_sketch_doc_) return;
+            if (item && cae_editor_ && cae_editor_(item->data(0,PropertyEditor::kKindRole).toString(),
+                    item->parent()?item->text(0):QString(),!item->parent())) return;
             if (item && !item->parent()) {
               if (item == find_root_item("Parts")) begin_part();
               else if (item == find_root_item("Sketches")) {
@@ -4889,6 +4903,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   setup_assembly_workflow(center_layout,stage_toolbar_host_layout);
   setup_mesh_verification(center_layout, stage_toolbar_host_layout);
   setup_mesh_controls(center_layout, stage_toolbar_host_layout);
+  setup_cae_workspace();
 #endif
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
@@ -6067,6 +6082,7 @@ void MainWindow::build_menu() {
   connect(create_mc03_mesh, &QAction::triggered, this,
           [this]() { create_mc03_reference_mesh(); });
   connect(action_run_, &QAction::triggered, this, [this]() {
+    if (cae_editor_ && cae_editor_("Jobs",{},false)) return;
     if (moose_panel_) {
       moose_panel_->run_job();
       return;
@@ -6940,10 +6956,7 @@ void MainWindow::build_model_tree() {
                   module_tabs_->setCurrentIndex(9);
                   mesh_work_window_->hide();
                 } else if (kind == "Jobs") {
-                  if (job_work_window_) {
-                    job_work_window_->show();
-                    job_work_window_->raise();
-                  }
+                  if (cae_editor_) cae_editor_("Jobs",item->text(0),false);
                 } else if (kind == "Results") {
                   if (results_work_window_) {
                     results_work_window_->show();
@@ -7001,6 +7014,7 @@ void MainWindow::open_property_form(QTreeWidgetItem* item,
   if (!item || !item->parent()) {
     return;
   }
+  if (cae_editor_ && cae_editor_(item->data(0,PropertyEditor::kKindRole).toString(),item->text(0),false)) return;
   sync_property_editor_groups_from_snapshot();
   if (floating_property_form_) {
     floating_property_form_->show();
@@ -8338,7 +8352,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
     if (kind == "Jobs") {
       auto* open_ws = menu->addAction("Open Job Workspace");
       connect(open_ws, &QAction::triggered, this,
-              [this, show_workspace]() { show_workspace(job_work_window_); });
+              [this, show_workspace]() { if (cae_editor_) cae_editor_("Jobs",{},false); else show_workspace(job_work_window_); });
       auto* refresh = menu->addAction("Refresh Remote Jobs");
       connect(refresh, &QAction::triggered, this, [this]() {
         if (moose_panel_) {
@@ -8381,6 +8395,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
     const QString job_name = item->text(0);
     connect(open_ws, &QAction::triggered, this,
             [this, show_workspace, job_name]() {
+              if (cae_editor_) { cae_editor_("Jobs",job_name,false); return; }
               show_workspace(job_work_window_);
               // 在作业列表中同步选中该作业。
               for (int row = 0; job_table_ && row < job_table_->rowCount();
@@ -8717,6 +8732,7 @@ void MainWindow::show_workflow_validation_report(const QVariantList& issues) {
                                                         : nullptr);
   QDialog dialog(owner);
   dialog.setObjectName("workflowValidationReport");
+  dialog.move(mapToGlobal(QPoint(qMax(0,(width()-920)/2),qMax(0,(height()-560)/2))));
   dialog.setWindowTitle("Workflow Validation Report");
   dialog.resize(920, 560);
   auto* layout = new QVBoxLayout(&dialog);
@@ -11631,6 +11647,7 @@ void MainWindow::prompt_new_selection_from_group() {
 }
 
 void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
+  if (root && cae_editor_ && cae_editor_(root->data(0,PropertyEditor::kKindRole).toString(),{},true)) return;
   if (root && root == find_root_item("Assembly") && instance_command_) {
     instance_command_(nullptr);
     return;
@@ -22582,6 +22599,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
+  steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
   steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1b_free", [this, dir] { run_mesh_controls_contract(dir, true); }, this});
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});

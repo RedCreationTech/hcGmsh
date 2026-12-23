@@ -2,6 +2,7 @@
 #include <QJsonArray>
 #include <algorithm>
 #include "gmp/MooseInputGenerator.h"
+#include "StepView.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -1362,6 +1363,7 @@ QStringList MooseInputGenerator::generated_headers_with_prefix(
 MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Output out;
   Input input = source;
+  input.entries = step_view::project(source.entries, &out.errors);
   QStringList provenance;
   // Limit the new projection to the native prism. Keep legacy advanced parameters intact.
   const auto parts = entries_of(source.entries, "Parts");
