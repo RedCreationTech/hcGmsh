@@ -1,0 +1,1062 @@
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "ViewportInternal.h"
+#include "gmp/GmshPanel.h"
+#include "gmp/MainWindow.h"
+#include "gmp/MoosePanel.h"
+#include "gmp/PropertyEditor.h"
+#include "gmp/StageLeftToolbar.h"
+#include "gmp/VtkViewer.h"
+#include <QVTKOpenGLNativeWidget.h>
+#include <QtWidgets>
+#include <array>
+#include <limits>
+#include <vtkActor.h>
+#include <vtkCamera.h>
+#include <vtkCellPicker.h>
+#include <vtkDataSetMapper.h>
+#include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkMeshQuality.h>
+#include <vtkProperty.h>
+#include <vtkRenderer.h>
+#include <vtkTetra.h>
+#include <vtkTriangle.h>
+
+namespace gmp {
+namespace {
+using Grid = vtkSmartPointer<vtkUnstructuredGrid>;
+constexpr double missing = std::numeric_limits<double>::quiet_NaN();
+enum Metric {
+  Tri,
+  Tet,
+  SmallTri,
+  LargeTri,
+  SmallQuad,
+  LargeQuad,
+  Aspect,
+  Shortest,
+  Longest,
+  Skew,
+  Orthogonal,
+  Count
+};
+struct Limit {
+  const char *name;
+  const char *label;
+  double value;
+  bool low;
+  bool enabled;
+};
+// Abaqus/CAE 2025 "Verifying your mesh", table 1. Edge sizes have no
+// universal unit. Keep them off until the user supplies a limit.
+constexpr Limit limits[] = {
+    {"Tri", "三角形形状因子", .01, true, true},
+    {"Tet", "四面体形状因子", .0001, true, true},
+    {"SmallTri", "三角面最小内角 (°)", 5, true, true},
+    {"LargeTri", "三角面最大内角 (°)", 170, false, true},
+    {"SmallQuad", "四边面最小内角 (°)", 10, true, true},
+    {"LargeQuad", "四边面最大内角 (°)", 160, false, true},
+    {"Aspect", "长宽比", 10, false, true},
+    {"Shortest", "最短边", 0, true, false},
+    {"Longest", "最长边", 1, false, false},
+    {"Skew", "等角偏斜度", .9, false, false},
+    {"Orthogonal", "中心正交性", .1, true, false}};
+static_assert(std::size(limits) == Count);
+QString num(double n) {
+  return std::isfinite(n) ? QString::number(n, 'g', 6) : "—";
+}
+struct Element {
+  int tag = 0, region = 0, type = 0;
+  double jac = missing, volume = missing, sicn = missing;
+  std::array<double, Count> values;
+  QString shape;
+  bool bad = false;
+};
+void faceAngles(vtkCell *face, Element &e) {
+  int n = face->GetNumberOfPoints();
+  int small = n == 3 ? SmallTri : SmallQuad;
+  int large = small + 1;
+  for (int i = 0; i < n; i++) {
+    double a[3], b[3], p[3];
+    auto pts = face->GetPoints();
+    pts->GetPoint(i, p);
+    pts->GetPoint((i + n - 1) % n, a);
+    pts->GetPoint((i + 1) % n, b);
+    vtkMath::Subtract(a, p, a);
+    vtkMath::Subtract(b, p, b);
+    auto angle =
+        vtkMath::DegreesFromRadians(vtkMath::AngleBetweenVectors(a, b));
+    e.values[small] = std::fmin(e.values[small], angle);
+    e.values[large] = std::fmax(e.values[large], angle);
+  }
+}
+void metrics(vtkCell *cell, Element &e) {
+  e.values.fill(missing);
+  double minLength = std::numeric_limits<double>::infinity(), maxLength = 0;
+  for (int i = 0; i < cell->GetNumberOfEdges(); ++i) {
+    auto edge = cell->GetEdge(i);
+    double a[3], b[3];
+    edge->GetPoints()->GetPoint(0, a);
+    edge->GetPoints()->GetPoint(1, b);
+    double len = std::sqrt(vtkMath::Distance2BetweenPoints(a, b));
+    minLength = std::min(minLength, len);
+    maxLength = std::max(maxLength, len);
+  }
+  e.values[Shortest] = minLength;
+  e.values[Longest] = maxLength;
+  if (minLength > 0)
+    e.values[Aspect] = maxLength / minLength;
+  if (cell->GetCellDimension() == 2)
+    faceAngles(cell, e);
+  else
+    for (int i = 0; i < cell->GetNumberOfFaces(); i++)
+      faceAngles(cell->GetFace(i), e);
+  double pts[4][3], center[3];
+  for (int i = 0; i < qMin<int>(4, cell->GetNumberOfPoints()); i++)
+    cell->GetPoints()->GetPoint(i, pts[i]);
+  switch (cell->GetCellType()) {
+  case VTK_TETRA: {
+    e.shape = "Tet";
+    double r2 = vtkTetra::Circumsphere(pts[0], pts[1], pts[2], pts[3], center);
+    double vol = vtkMeshQuality::TetVolume(cell);
+    e.values[Tet] =
+        r2 > 0 ? std::abs(vol) * 9 * std::sqrt(3.) / (8 * std::pow(r2, 1.5))
+               : 0;
+    e.values[Skew] = vtkMeshQuality::TetEquiangleSkew(cell);
+    break;
+  }
+  case VTK_TRIANGLE: {
+    e.shape = "Tri";
+    auto area = vtkTriangle::TriangleArea(pts[0], pts[1], pts[2]);
+    double product = 1;
+    for (int i = 0; i < 3; i++)
+      product *= vtkMath::Distance2BetweenPoints(pts[i], pts[(i + 1) % 3]);
+    e.values[Tri] =
+        product > 0 ? 64 * area * area * area / (3 * std::sqrt(3.) * product)
+                    : 0;
+    e.values[Skew] = vtkMeshQuality::TriangleEquiangleSkew(cell);
+    break;
+  }
+  case VTK_QUAD:
+    e.shape = "Quad";
+    e.values[Orthogonal] = 1 - vtkMeshQuality::QuadSkew(cell);
+    e.values[Skew] = vtkMeshQuality::QuadEquiangleSkew(cell);
+    break;
+  case VTK_HEXAHEDRON:
+    e.shape = "Hex";
+    e.values[Orthogonal] = 1 - vtkMeshQuality::HexSkew(cell);
+    e.values[Skew] = vtkMeshQuality::HexEquiangleSkew(cell);
+    break;
+  case VTK_WEDGE:
+    e.shape = "Wedge";
+    e.values[Skew] = vtkMeshQuality::WedgeEquiangleSkew(cell);
+    break;
+  case VTK_PYRAMID:
+    e.shape = "Pyramid";
+    e.values[Skew] = vtkMeshQuality::PyramidEquiangleSkew(cell);
+    break;
+  }
+}
+struct Audit {
+  QString file, hash, failure;
+  int dim = 0, errors = 0, elongated = 0;
+  QStringList firstBad;
+  QList<Element> elements;
+  Grid grid;
+  QVariantList issues() const {
+    QVariantList result;
+    if (elongated && failure.isEmpty()) {
+      result << QVariantMap{
+          {"severity", "warning"},
+          {"root", "Mesh"},
+          {"stage", "mesh"},
+          {"field", "Aspect ratio"},
+          {"object", QFileInfo(file).fileName()},
+          {"code", "MESH_ASPECT_WARNING"},
+          {"verify_mesh", file},
+          {"message", QString("网格验证 · %1 个单元长宽比超过 10，请复核")
+                          .arg(elongated)}};
+    }
+    if (!errors && failure.isEmpty())
+      return result;
+    const auto message = failure.isEmpty()
+                             ? QString("网格验证 · %1 个反转或退化单元 · 编号 "
+                                       "%2 · 最小雅可比行列式或体积非正")
+                                   .arg(errors)
+                                   .arg(firstBad.join(", "))
+                             : failure;
+    result.prepend(
+        QVariantMap{{"severity", "error"},
+                    {"root", "Mesh"},
+                    {"stage", "mesh"},
+                    {"field", "Jacobian"},
+                    {"object", QFileInfo(file).fileName()},
+                    {"code", failure.isEmpty() ? "MESH_NONPOSITIVE_JACOBIAN"
+                                               : "MESH_VERIFICATION_FAILED"},
+                    {"message", message},
+                    {"verify_mesh", file},
+                    {"remedy", "网格 → 验证，定位异常单元并修复后重新检查"}});
+    return result;
+  }
+};
+QString fingerprint(QString path) {
+  if (path.isEmpty())
+    return {};
+  QFile f(path);
+  QCryptographicHash h(QCryptographicHash::Sha256);
+  return f.open(QIODevice::ReadOnly) && h.addData(&f)
+             ? QString::fromLatin1(h.result().toHex())
+             : QString();
+}
+void require(bool valid, QString msg) {
+  if (!valid)
+    throw std::runtime_error(msg.toStdString());
+}
+// Always evaluate the submitted file. The viewport's filtered/linearized
+// cells cannot determine the validity of the full, possibly curved mesh.
+Audit inspect(const QString &file, bool detailed) {
+  Audit result;
+  result.file = file;
+  result.hash = fingerprint(file);
+  try {
+    require(!result.hash.isEmpty(), "无法读取待验证网格");
+    ScopedGmshFileModel model(file);
+    std::vector<int> types;
+    std::vector<std::vector<size_t>> tags, nodes;
+    for (int d : {3, 2, 1}) {
+      gmsh::model::mesh::getElements(types, tags, nodes, d);
+      if (!types.empty()) {
+        result.dim = d;
+        break;
+      }
+    }
+    require(result.dim != 0, "网格没有可检查的单元");
+    if (result.dim == 1) {
+      require(!detailed, "一维单元不支持形状和体积检查");
+      return result;
+    }
+    Grid source;
+    QHash<int, vtkIdType> byTag;
+    if (detailed) {
+      source = BuildGridFromCurrentGmshModel();
+      require(source && source->GetNumberOfCells() > 0, "无法构建网格显示");
+      auto ids = source->GetCellData()->GetArray("elem_tag");
+      for (vtkIdType i = 0; i < source->GetNumberOfCells(); i++)
+        byTag.insert(int(ids->GetTuple1(i)), i);
+      result.grid = Grid::New();
+      result.grid->SetPoints(source->GetPoints());
+    }
+    for (size_t k = 0; k < types.size(); k++) {
+      auto &ids = tags[k];
+      if (ids.empty())
+        continue;
+      auto quality = [&](const char *key) {
+        std::vector<double> values;
+        gmsh::model::mesh::getElementQualities(ids, values, key);
+        require(values.size() == ids.size(), QString("无法计算 %1").arg(key));
+        return values;
+      };
+      auto jac = quality("minDetJac"), vol = quality("volume");
+      std::vector<double> sicn, minEdge, maxEdge;
+      if (detailed)
+        sicn = quality("minSICN");
+      else {
+        minEdge = quality("minEdge");
+        maxEdge = quality("maxEdge");
+      }
+      for (size_t i = 0; i < ids.size(); i++) {
+        require(std::isfinite(jac[i]) && std::isfinite(vol[i]),
+                QString("单元 %1 无法评估").arg(ids[i]));
+        Element e;
+        e.type = types[k];
+        e.jac = jac[i];
+        e.volume = vol[i];
+        e.bad = jac[i] <= 0 || vol[i] <= 0;
+        if (e.bad) {
+          ++result.errors;
+          if (result.firstBad.size() < 8)
+            result.firstBad << QString::number(ids[i]);
+        }
+        if (!detailed) {
+          if (!e.bad && maxEdge[i] > limits[Aspect].value * minEdge[i])
+            ++result.elongated;
+          continue;
+        }
+        require(ids[i] <= size_t(INT_MAX) && byTag.contains(int(ids[i])),
+                "无法映射单元编号");
+        e.tag = int(ids[i]);
+        e.sicn = sicn[i];
+        auto cellId = byTag.value(e.tag);
+        e.region = int(
+            source->GetCellData()->GetArray("entity_tag")->GetTuple1(cellId));
+        auto cell = source->GetCell(cellId);
+        metrics(cell, e);
+        if (!e.bad && e.values[Aspect] > limits[Aspect].value)
+          ++result.elongated;
+        result.grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
+        result.elements << e;
+      }
+    }
+  } catch (const std::exception &e) {
+    result.failure = "网格验证失败 · " + QString::fromUtf8(e.what());
+  } catch (...) {
+    result.failure = "网格验证失败 · 请检查 MSH 文件和单元类型";
+  }
+  return result;
+}
+} // namespace
+
+class MeshVerification final : public QObject {
+  MainWindow *w;
+  VtkViewer *v;
+  QWidget *bar;
+  QLabel *hint, *summary;
+  QComboBox *scope;
+  QToolButton *verify, *recall;
+  QDialog *dialog;
+  QTableWidget *table;
+  QCheckBox *errors, *warnings, *create;
+  QLineEdit *setName;
+  QComboBox *saved;
+  struct Rule {
+    QCheckBox *on;
+    QDoubleSpinBox *value;
+  };
+  std::array<Rule, Count> rules;
+  QSettings settings{"gmp-ise", "MeshVerification"};
+  Audit data, cached;
+  bool active = false, oldActor = false;
+  QAction *arraysAction = nullptr;
+  QSet<int> selected;
+  QStringList highlighted;
+  vtkNew<vtkActor> base, red, yellow, focus;
+  vtkNew<vtkCamera> savedCamera;
+  QString input() const {
+    auto path = w->moose_panel_->moose_settings()["mesh_path"].toString();
+    if (!path.isEmpty())
+      return path;
+    auto r = w->find_root_item("Mesh");
+    for (int i = r ? r->childCount() - 1 : -1; i >= 0; --i) {
+      path = r->child(i)
+                 ->data(0, PropertyEditor::kParamsRole)
+                 .toMap()["path"]
+                 .toString();
+      if (QFileInfo::exists(path))
+        return path;
+    }
+    return {};
+  }
+  bool msh(QString path) const {
+    return QFileInfo(path).suffix().compare("msh", Qt::CaseInsensitive) == 0;
+  }
+  QVariantList preflight(QString path, bool scan) {
+    if (!msh(path))
+      return {};
+    if (scan) {
+      if (w->active_ui_context_.mesh_running) {
+        cached = {};
+        cached.file = path;
+        cached.failure = "请等待网格生成结束后再检查";
+        return {QVariantMap{{"code", "MESH_BUSY"},
+                            {"root", "Mesh"},
+                            {"severity", "error"},
+                            {"message", "请等待网格生成结束后再检查"}}};
+      }
+      cached = inspect(path, false);
+    }
+    return cached.file == path ? cached.issues() : QVariantList{};
+  }
+  void tell(QString text) {
+    hint->setText(text);
+    w->statusBar()->showMessage(text, 5000);
+  }
+  void log(QString text) {
+    w->console_->appendPlainText(text);
+    w->console_->moveCursor(QTextCursor::End);
+    w->console_->ensureCursorVisible();
+  }
+  void draw(vtkActor *actor, const QList<int> &rows, QColor color) {
+    actor->SetVisibility(!rows.isEmpty());
+    if (rows.empty())
+      return;
+    vtkNew<vtkUnstructuredGrid> grid;
+    grid->SetPoints(data.grid->GetPoints());
+    for (int i : rows) {
+      auto cell = data.grid->GetCell(i);
+      grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
+    }
+    vtkNew<vtkDataSetMapper> mapper;
+    mapper->SetInputData(grid);
+    mapper->ScalarVisibilityOff();
+    actor->SetMapper(mapper);
+    actor->PickableOff();
+    auto p = actor->GetProperty();
+    p->SetColor(color.redF(), color.greenF(), color.blueF());
+    p->SetAmbient(.58);
+    p->EdgeVisibilityOn();
+    p->SetEdgeColor(.14, .14, .14);
+    p->SetLineWidth(2);
+  }
+  void paint(const QList<int> &bad = {}, const QList<int> &warn = {}) {
+    focus->VisibilityOff();
+    v->setProperty("verifyLocated", -1);
+    draw(red, bad, QColor("#f23932"));
+    draw(yellow, warn, QColor("#ffcf21"));
+    base->GetProperty()->SetOpacity(bad.empty() && warn.empty() ? 1. : .28);
+    QStringList tags;
+    for (int i : bad + warn)
+      tags << QString::number(data.elements.at(i).tag);
+    highlighted = tags;
+    v->setProperty("verifyHighlighted", tags);
+    v->render_window_->Render();
+  }
+  void locate(int i) {
+    if (!active || i < 0 || i >= data.elements.size())
+      return;
+    draw(focus, {i}, QColor("#16d5fc"));
+    focus->GetProperty()->SetRepresentationToWireframe();
+    focus->GetProperty()->SetLineWidth(5);
+    double bounds[6];
+    data.grid->GetCellBounds(i, bounds);
+    v->renderer_->ResetCamera(bounds);
+    v->renderer_->GetActiveCamera()->Zoom(.75);
+    v->renderer_->ResetCameraClippingRange();
+    v->setProperty("verifyLocated", data.elements[i].tag);
+    details(i);
+    v->render_window_->Render();
+  }
+  void details(int i) {
+    const auto &e = data.elements.at(i);
+    QStringList fields;
+    for (int j = 0; j < Count; j++)
+      if (std::isfinite(e.values[j]))
+        fields << QString(limits[j].label) + " " + num(e.values[j]);
+    log(QString("%1 · 区域 %2 · 单元 %3 · %4 (Gmsh %5) · %6\n最小雅可比行列式 "
+                "%7 · %8 %9 · minSICN %10\n%11")
+            .arg(QFileInfo(data.file).fileName())
+            .arg(e.region)
+            .arg(e.tag)
+            .arg(e.shape)
+            .arg(e.type)
+            .arg(e.bad          ? "错误"
+                 : distorted(e) ? "警告"
+                                : "几何检查通过")
+            .arg(num(e.jac), data.dim == 3 ? "有向体积" : "面积", num(e.volume),
+                 num(e.sicn), fields.join(" · ")));
+  }
+  void clearSelection() {
+    selected.clear();
+    dialog->hide();
+    bar->show();
+    tell(scope->currentIndex() == 2 ? "选择单元查看质量信息 · 中键结束"
+         : scope->currentIndex() == 1
+             ? "选择几何区域 · Shift 加选，Ctrl 移除，中键完成"
+             : "选择要验证的部件 · 中键完成");
+    paint();
+  }
+  void close() {
+    if (!active)
+      return;
+    active = false;
+    bar->hide();
+    dialog->hide();
+    selected.clear();
+    for (vtkActor *actor : {base.GetPointer(), red.GetPointer(),
+                            yellow.GetPointer(), focus.GetPointer()}) {
+      v->renderer_->RemoveActor(actor);
+      actor->SetMapper(nullptr);
+    }
+    if (v->current_file() == data.file) {
+      if (v->actor_ && w->module_tabs_->currentIndex() == 9)
+        v->actor_->SetVisibility(oldActor);
+      v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
+    }
+    data = Audit{};
+    v->setProperty("verifyHighlighted", QStringList());
+    v->setProperty("verifyLocated", -1);
+    v->render_window_->Render();
+  }
+  QVariantMap sets() const {
+    return settings.value("sets/" + data.hash).toMap();
+  }
+  void start(QString file = {}, QString reportCode = {},
+             bool recallSet = false) {
+    if (active) {
+      close();
+      if (file.isEmpty() && !recallSet)
+        return;
+    }
+    if (w->active_ui_context_.mesh_running || w->active_sketch_doc_) {
+      tell("请先完成当前操作");
+      return;
+    }
+    if (file.isEmpty())
+      file = msh(v->current_file()) ? v->current_file() : input();
+    if (!msh(file)) {
+      tell("请先载入 Gmsh 的 .msh 网格");
+      return;
+    }
+    auto audit = inspect(file, true);
+    if (!audit.failure.isEmpty()) {
+      tell(audit.failure);
+      log(audit.failure);
+      return;
+    }
+    if (file == input()) {
+      cached = audit;
+      cached.grid = nullptr;
+      cached.elements.clear();
+      w->refresh_workflow_status();
+    }
+    w->module_tabs_->setCurrentIndex(9);
+    w->mesh_work_window_->hide();
+    if (v->current_file() != file || !v->actor_)
+      v->set_mesh_file(file);
+    if (!v->renderer_ || !v->actor_) {
+      tell("无法打开网格视口");
+      return;
+    }
+    data = std::move(audit);
+    active = true;
+    arraysAction->setChecked(false);
+    oldActor = v->actor_->GetVisibility();
+    savedCamera->DeepCopy(v->renderer_->GetActiveCamera());
+    v->actor_->VisibilityOff();
+    if (v->scalar_bar_)
+      v->scalar_bar_->VisibilityOff();
+    vtkNew<vtkDataSetMapper> mapper;
+    mapper->SetInputData(data.grid);
+    mapper->ScalarVisibilityOff();
+    base->SetMapper(mapper);
+    auto p = base->GetProperty();
+    p->SetColor(.39, .71, .92);
+    p->SetAmbient(.40);
+    p->EdgeVisibilityOn();
+    p->SetEdgeColor(.10, .22, .35);
+    p->SetLineWidth(1.8);
+    for (vtkActor *actor : {base.GetPointer(), red.GetPointer(),
+                            yellow.GetPointer(), focus.GetPointer()})
+      v->renderer_->AddActor(actor);
+    v->renderer_->ResetCameraClippingRange();
+    scope->setCurrentIndex(0);
+    clearSelection();
+    auto list = sets();
+    saved->clear();
+    saved->addItems(list.keys());
+    recall->setVisible(!list.empty());
+    if (!reportCode.isEmpty() || recallSet) {
+      for (int i = 0; i < data.elements.size(); i++)
+        selected << i;
+      open();
+      if (recallSet) {
+        showSet();
+        return;
+      }
+      const bool aspect = reportCode == "MESH_ASPECT_WARNING";
+      (aspect ? warnings : errors)->setChecked(true);
+      highlight(false);
+      for (int i = 0; i < data.elements.size(); i++)
+        if (aspect ? !data.elements[i].bad &&
+                         data.elements[i].values[Aspect] > limits[Aspect].value
+                   : data.elements[i].bad) {
+          locate(i);
+          break;
+        }
+    }
+  }
+  void select(int index, Qt::KeyboardModifiers modifiers) {
+    if (index < 0 || index >= data.elements.size()) {
+      tell("请选择网格上的单元");
+      return;
+    }
+    if (scope->currentIndex() == 2) {
+      paint();
+      draw(focus, {index}, QColor("#ffab3d"));
+      base->GetProperty()->SetOpacity(.3);
+      v->render_window_->Render();
+      details(index);
+      tell(QString("单元 %1 · 请继续选择，或按中键结束")
+               .arg(data.elements[index].tag));
+      return;
+    }
+    if (!(modifiers & (Qt::ShiftModifier | Qt::ControlModifier)))
+      selected.clear();
+    for (int i = 0; i < data.elements.size(); i++) {
+      if (scope->currentIndex() == 1 &&
+          data.elements[i].region != data.elements[index].region)
+        continue;
+      if (modifiers & Qt::ControlModifier)
+        selected.remove(i);
+      else
+        selected.insert(i);
+    }
+    paint({}, selected.values());
+    tell(QString("已选择 %1 个单元 · 按中键或点完成").arg(selected.size()));
+  }
+  void complete() {
+    if (scope->currentIndex() == 2) {
+      close();
+      return;
+    }
+    if (selected.empty()) {
+      tell("请先选择待检查的区域");
+      return;
+    }
+    open();
+  }
+  bool eventFilter(QObject *obj, QEvent *event) override {
+    if (!active || obj != v->vtk_widget_)
+      return false;
+    if (event->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+      close();
+      return true;
+    }
+    if (dialog->isVisible() || event->type() != QEvent::MouseButtonPress)
+      return false;
+    auto e = static_cast<QMouseEvent *>(event);
+    if (e->button() == Qt::MiddleButton) {
+      complete();
+      return true;
+    }
+    if (e->button() != Qt::LeftButton)
+      return false;
+    vtkNew<vtkCellPicker> picker;
+    picker->SetTolerance(.0005);
+    picker->PickFromListOn();
+    picker->AddPickList(base);
+    auto s = v->render_window_->GetSize();
+    auto p = e->position();
+    picker->Pick(p.x() * s[0] / v->vtk_widget_->width(),
+                 s[1] - 1 - p.y() * s[1] / v->vtk_widget_->height(), 0,
+                 v->renderer_);
+    select(int(picker->GetCellId()), e->modifiers());
+    return true;
+  }
+  static bool fails(int j, double value, double threshold) {
+    return limits[j].low ? value < threshold : value > threshold;
+  }
+  static bool distorted(const Element &e) {
+    for (int j = 0; j < Count; j++)
+      if (limits[j].enabled && fails(j, e.values[j], limits[j].value))
+        return true;
+    return false;
+  }
+  void defaults(bool restore) {
+    auto opts = restore ? settings.value("criteria").toMap() : QVariantMap{};
+    errors->setChecked(opts.value("Errors", true).toBool());
+    warnings->setChecked(opts.value("Warnings", true).toBool());
+    for (int j = 0; j < Count; j++) {
+      QString key = limits[j].name;
+      rules[j].on->setChecked(
+          opts.value("use" + key, limits[j].enabled).toBool());
+      rules[j].value->setValue(opts.value(key, limits[j].value).toDouble());
+    }
+  }
+  void open() {
+    bar->hide();
+    paint();
+    create->setChecked(false);
+    int n = 1;
+    while (sets().contains("Set-" + QString::number(n)))
+      n++;
+    setName->setText("Set-" + QString::number(n));
+    table->setRowCount(0);
+    for (int j = 0; j < Count; j++) {
+      bool applicable = false;
+      for (int i : selected)
+        if (std::isfinite(data.elements[i].values[j])) {
+          applicable = true;
+          break;
+        }
+      rules[j].on->setVisible(applicable);
+      rules[j].value->setVisible(applicable);
+    }
+    summary->setText(QString("%1 · 已选 %2 个单元")
+                         .arg(QFileInfo(data.file).fileName())
+                         .arg(selected.size()));
+    dialog->findChild<QTabWidget *>()->setCurrentIndex(0);
+    saved->setVisible(saved->count() > 0);
+    dialog->show();
+    dialog->adjustSize();
+    dialog->move(w->mapToGlobal(QPoint(10, 60)));
+    dialog->raise();
+  }
+  void showSet() {
+    auto tags = sets().value(saved->currentText()).toStringList();
+    QSet<QString> ids(tags.begin(), tags.end());
+    QList<int> items;
+    for (int i = 0; i < data.elements.size(); i++)
+      if (ids.contains(QString::number(data.elements[i].tag)))
+        items << i;
+    paint({}, items);
+    table->setRowCount(0);
+    summary->setText(
+        QString("%1 · %2 个单元").arg(saved->currentText()).arg(items.size()));
+    for (int i : items)
+      addRow(i, "集合", saved->currentText());
+  }
+  void addRow(int i, QString severity, QString reason) {
+    auto row = table->rowCount();
+    table->insertRow(row);
+    auto &e = data.elements.at(i);
+    QStringList fields{QString::number(e.tag), severity, reason};
+    for (int j = 0; j < 3; j++) {
+      auto item = new QTableWidgetItem(fields[j]);
+      item->setData(Qt::UserRole, i);
+      item->setToolTip(reason);
+      if (j == 1)
+        item->setForeground(e.bad ? QColor("#b52520") : QColor("#965e00"));
+      table->setItem(row, j, item);
+    }
+  }
+
+  void highlight(bool save = true) {
+    if (fingerprint(data.file) != data.hash) {
+      close();
+      tell("网格文件已改变，请重新选择并验证");
+      return;
+    }
+    auto list = sets();
+    auto name = setName->text().trimmed();
+    if (create->isChecked() && (name.isEmpty() || list.contains(name))) {
+      summary->setText("请填写未使用的集合名称");
+      return;
+    }
+    if (save && !qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR")) {
+      QVariantMap opts{{"Errors", errors->isChecked()},
+                       {"Warnings", warnings->isChecked()}};
+      for (int j = 0; j < Count; j++) {
+        QString key = limits[j].name;
+        opts[key] = rules[j].value->value();
+        opts["use" + key] = rules[j].on->isChecked();
+      }
+      settings.setValue("criteria", opts);
+    }
+    table->setRowCount(0);
+    v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
+    v->renderer_->ResetCameraClippingRange();
+    struct Stat {
+      int n = 0, hits = 0;
+      double sum = 0, worst = missing;
+    };
+    std::array<Stat, Count> stats{};
+    QList<int> bad, warn;
+    int errorCount = 0, warningCount = 0;
+    for (int i = 0; i < data.elements.size(); i++) {
+      if (!selected.contains(i))
+        continue;
+      auto &e = data.elements.at(i);
+      QStringList reason;
+      if (e.bad)
+        errorCount++;
+      else if (distorted(e))
+        warningCount++;
+      if (e.bad && errors->isChecked())
+        reason << QString("最小雅可比 %1 · %2 %3")
+                      .arg(num(e.jac), data.dim == 3 ? "体积" : "面积",
+                           num(e.volume));
+      for (int j = 0; j < Count; j++) {
+        auto val = e.values[j];
+        if (!std::isfinite(val) || !rules[j].on->isChecked())
+          continue;
+        auto &s = stats[j];
+        s.sum += val;
+        if (!s.n || fails(j, val, s.worst))
+          s.worst = val;
+        ++s.n;
+        if (fails(j, val, rules[j].value->value())) {
+          ++s.hits;
+          reason << QString(limits[j].label) + " " + num(val);
+        }
+      }
+      if (!e.bad && warnings->isChecked() && distorted(e) && reason.empty())
+        reason << "超出默认形状限值";
+      if (reason.empty())
+        continue;
+      bool isError = e.bad && errors->isChecked();
+      (isError ? bad : warn) << i;
+      addRow(i, isError ? "错误" : "警告", reason.join(" · "));
+    }
+    paint(bad, warn);
+    const int total = selected.size(), hits = bad.size() + warn.size();
+    QString headline = QString("已检查 %1 · 高亮 %2 (%3%) · 错误 %4 · 警告 %5")
+                           .arg(total)
+                           .arg(hits)
+                           .arg(100. * hits / total, 0, 'f', 1)
+                           .arg(errorCount)
+                           .arg(warningCount);
+    summary->setText(headline);
+    summary->setProperty("tested", total);
+    summary->setProperty("errors", errorCount);
+    summary->setProperty("warnings", warningCount);
+    summary->setProperty("highlighted", hits);
+    QStringList report;
+    for (int j = 0; j < Count; j++) {
+      auto s = stats[j];
+      if (s.n)
+        report << QString("%1 · 超限 %2/%3 · 平均 %4 · 最差 %5")
+                      .arg(limits[j].label)
+                      .arg(s.hits)
+                      .arg(s.n)
+                      .arg(num(s.sum / s.n), num(s.worst));
+    }
+    QString where = QFileInfo(data.file).fileName();
+    if (scope->currentIndex() == 1) {
+      QSet<int> regions;
+      for (auto i : selected)
+        regions << data.elements[i].region;
+      QStringList tags;
+      for (int tag : regions)
+        tags << QString::number(tag);
+      tags.sort();
+      where += " · 区域 " + tags.join(", ");
+    }
+    log(where + " · " + headline + "\n" + report.join("\n"));
+    if (create->isChecked() && hits) {
+      list.insert(name, highlighted);
+      settings.setValue("sets/" + data.hash, list);
+      saved->addItem(name);
+      saved->show();
+      saved->setCurrentText(name);
+      recall->show();
+      create->setChecked(false);
+      log("已创建单元集 " + name);
+    }
+    if (hits)
+      log("红色为错误，黄色为警告 · 点击列表中的编号定位");
+  }
+  void buildDialog() {
+    dialog = new QDialog(w, Qt::Tool);
+    dialog->setWindowTitle("验证网格");
+    dialog->setObjectName("meshVerifyDialog");
+    connect(dialog, &QDialog::rejected, this, [this] { close(); });
+    auto layout = new QVBoxLayout(dialog);
+    layout->setSpacing(5);
+    auto head = new QLabel("<b>验证网格</b>");
+    layout->addWidget(head);
+    auto tabs = new QTabWidget;
+    tabs->setObjectName("verifyTabs");
+    layout->addWidget(tabs);
+    auto tab = [&](QString title) {
+      auto page = new QWidget;
+      tabs->addTab(page, title);
+      auto grid = new QGridLayout(page);
+      grid->setVerticalSpacing(4);
+      grid->setColumnStretch(1, 1);
+      return grid;
+    };
+    auto shape = tab("形状指标"), size = tab("尺寸指标"),
+         analysis = tab("分析检查");
+    for (int j = 0; j < Count; j++) {
+      auto rule = limits[j];
+      QString key = rule.name;
+      auto check =
+          new QCheckBox(QString(rule.label) + (rule.low ? " <" : " >"));
+      check->setObjectName("enable" + key);
+      if (j == Orthogonal)
+        check->setToolTip("四边形和六面体中心的 1 − max |cos θ|，1 为正交");
+      auto box = new QDoubleSpinBox;
+      box->setObjectName("verify" + key);
+      box->setDecimals(6);
+      box->setRange(0, j == Tet || j == Tri || j == Skew || j == Orthogonal ? 1
+                       : j >= SmallTri && j <= LargeQuad ? 180
+                                                         : 1e10);
+      box->setEnabled(false);
+      connect(check, &QCheckBox::toggled, box, &QWidget::setEnabled);
+      auto page = j == Shortest || j == Longest ? size : shape;
+      auto row = page->rowCount();
+      page->addWidget(check, row, 0);
+      page->addWidget(box, row, 1);
+      rules[j] = {check, box};
+    }
+    for (auto label : {"几何偏差因子", "稳定时间增量", "最大声学频率"}) {
+      auto b = new QCheckBox(label);
+      b->setEnabled(false);
+      b->setToolTip("当前网格不具备对应几何或分析信息");
+      size->addWidget(b, size->rowCount(), 0, 1, 2);
+    }
+    errors = new QCheckBox("错误");
+    errors->setObjectName("verifyErrors");
+    errors->setStyleSheet("color:#b92122");
+    warnings = new QCheckBox("警告");
+    warnings->setObjectName("verifyWarnings");
+    warnings->setStyleSheet("color:#925d00");
+    analysis->addWidget(errors, 0, 0);
+    analysis->addWidget(warnings, 0, 1);
+    auto info = new QLabel(
+        "本地几何检查\n\n最小雅可比行列式或体积、面积非正时阻止提交。超出默认形"
+        "状限值时警告。\n\n勾选项仅控制高亮。未运行 Abaqus 输入处理器。");
+    info->setWordWrap(true);
+    analysis->addWidget(info, 1, 0, 1, 2);
+    defaults(!qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"));
+    auto setsLine = new QHBoxLayout;
+    layout->addLayout(setsLine);
+    create = new QCheckBox("创建集");
+    create->setObjectName("verifyCreateSet");
+    setsLine->addWidget(create);
+    setName = new QLineEdit;
+    setName->setEnabled(false);
+    setsLine->addWidget(setName);
+    connect(create, &QCheckBox::toggled, setName, &QWidget::setEnabled);
+    saved = new QComboBox;
+    saved->setMinimumContentsLength(6);
+    saved->setToolTip("查看当前网格的本地单元集");
+    setsLine->addWidget(saved);
+    connect(saved, &QComboBox::activated, this, [this] { showSet(); });
+    summary = new QLabel;
+    summary->setObjectName("verifySummary");
+    summary->setWordWrap(true);
+    summary->setMinimumHeight(30);
+    layout->addWidget(summary);
+    table = new QTableWidget(0, 3);
+    table->setObjectName("verifyResults");
+    table->setHorizontalHeaderLabels({"单元", "等级", "检查结果"});
+    table->verticalHeader()->hide();
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->setColumnWidth(0, 55);
+    table->setColumnWidth(1, 55);
+    table->setFixedHeight(98);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layout->addWidget(table);
+    connect(table, &QTableWidget::cellClicked, this, [this](int row, int) {
+      locate(table->item(row, 0)->data(Qt::UserRole).toInt());
+    });
+    auto bottom = new QHBoxLayout;
+    layout->addLayout(bottom);
+    auto button = [&](QString id, QString title, auto fn) {
+      auto b = new QPushButton(title);
+      b->setAutoDefault(false);
+      b->setObjectName(id);
+      bottom->addWidget(b);
+      connect(b, &QPushButton::clicked, this, fn);
+    };
+    button("verifyHighlight", "高亮", [this] { highlight(); });
+    button("verifyReselect", "重新选择", [this] { clearSelection(); });
+    button("verifyDefaults", "默认值", [this] { defaults(false); });
+    button("verifyDismiss", "关闭", [this] { close(); });
+    dialog->setMinimumWidth(364);
+  }
+
+public:
+  MeshVerification(MainWindow *main, QVBoxLayout *center, QVBoxLayout *tools)
+      : QObject(main), w(main), v(w->viewer_) {
+    if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR")) {
+      settings.beginGroup("tour/" + QUuid::createUuid().toString());
+      connect(qApp, &QCoreApplication::aboutToQuit, this,
+              [this] { settings.remove(""); });
+    }
+    bar = new QWidget;
+    center->addWidget(bar);
+    auto line = new QHBoxLayout(bar);
+    auto cancel = new QPushButton("取消");
+    line->addWidget(cancel);
+    connect(cancel, &QPushButton::clicked, this, [this] { close(); });
+    line->addWidget(new QLabel("选择要验证的区域"));
+    scope = new QComboBox;
+    scope->setObjectName("verifyScope");
+    scope->addItems({"部件", "几何区域", "单元"});
+    line->addWidget(scope);
+    hint = new QLabel;
+    hint->setObjectName("verifyPrompt");
+    line->addWidget(hint, 1);
+    auto done = new QPushButton("完成");
+    line->addWidget(done);
+    bar->hide();
+    connect(done, &QPushButton::clicked, this, [this] { complete(); });
+    connect(scope, &QComboBox::currentIndexChanged, this, [this](int) {
+      if (active)
+        clearSelection();
+    });
+    buildDialog();
+    auto menu = w->findChild<QMenu *>("meshMenu");
+    arraysAction = menu->addAction("显示网格数据与色标");
+    arraysAction->setObjectName("meshDataArrays");
+    arraysAction->setCheckable(true);
+    arraysAction->setVisible(w->module_tabs_->currentIndex() == 9);
+    connect(arraysAction, &QAction::toggled, this, [this](bool on) {
+      if (w->module_tabs_->currentIndex() != 9)
+        return;
+      if (on)
+        close();
+      v->set_part_presentation(!on, !on);
+    });
+    auto action = menu->addAction("验证…");
+    action->setObjectName("actionMeshVerify");
+    action->setIconText("验证");
+    connect(action, &QAction::triggered, this, [this] { start(); });
+    verify = new QToolButton;
+    verify->setDefaultAction(action);
+    verify->setObjectName("meshVerify");
+    recall = new QToolButton;
+    recall->setText("集");
+    recall->setToolTip("查看验证时保存的单元集");
+    recall->setObjectName("verifySavedSets");
+    for (auto b : {verify, recall}) {
+      b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+      b->setFixedSize(36, 33);
+      b->setAutoRaise(true);
+      b->hide();
+      tools->insertWidget(tools->count() - 1, b, 0, Qt::AlignHCenter);
+    }
+    connect(recall, &QToolButton::clicked, this,
+            [this] { start({}, {}, true); });
+    connect(w->module_tabs_, &QTabBar::currentChanged, this, [this](int tab) {
+      if (tab != 9)
+        close();
+      arraysAction->setVisible(tab == 9);
+      arraysAction->setChecked(false);
+      verify->setVisible(tab == 9);
+      recall->setVisible(
+          tab == 9 &&
+          settings.contains("sets/" + fingerprint(v->current_file())));
+    });
+    connect(w->stage_left_toolbar_,
+            &StageLeftToolbar::interaction_mode_requested, this,
+            [this] { close(); });
+    connect(w->stage_left_toolbar_, &StageLeftToolbar::picking_toggled, this,
+            [this] { close(); });
+    connect(w->action_new_, &QAction::triggered, this, [this] {
+      close();
+      cached = {};
+      recall->hide();
+    });
+    connect(w->stage_left_toolbar_, &StageLeftToolbar::mesh_workspace_requested,
+            this, [this] { close(); });
+    connect(w->stage_left_toolbar_, &StageLeftToolbar::mesh_generate_requested,
+            this, [this] { close(); });
+    connect(w->gmsh_panel_, &GmshPanel::mesh_written, this, [this] {
+      close();
+      cached = {};
+      recall->hide();
+    });
+    connect(w->action_preview_mesh_, &QAction::triggered, this,
+            [this] { close(); });
+    connect(w->action_mesh_, &QAction::triggered, this, [this] { close(); });
+    connect(w->model_tree_, &QTreeWidget::currentItemChanged, this, [this] {
+      if (active)
+        close();
+    });
+    v->vtk_widget_->installEventFilter(this);
+    w->mesh_quality_issues_ = [this](bool scan) {
+      return preflight(input(), scan);
+    };
+    w->locate_mesh_issue_ = [this](const QVariantMap &issue) {
+      start(issue["verify_mesh"].toString(), issue["code"].toString());
+    };
+    w->moose_panel_->set_mesh_preflight([this](const QString &file) {
+      auto result = preflight(file, true);
+      return result.empty() || result.first().toMap()["severity"] != "error"
+                 ? QString()
+                 : result.first().toMap()["message"].toString() +
+                       "。请通过网格 → 验证定位。";
+    });
+  }
+};
+void MainWindow::setup_mesh_verification(QVBoxLayout *center,
+                                         QVBoxLayout *tools) {
+  if (viewer_->vtk_widget_)
+    new MeshVerification(this, center, tools);
+}
+} // namespace gmp
+#endif

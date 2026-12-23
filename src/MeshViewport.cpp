@@ -1023,6 +1023,17 @@ void MeshViewport::apply_mesh_visuals() {
     surface->SetAmbient(.28);
     surface->SetOpacity(1);
     host_->actor_->VisibilityOn();
+    if (host_->scalar_bar_) host_->scalar_bar_->VisibilityOff();
+    surface->SetLineWidth(1);
+    if (host_->mesh_presentation_) {
+      surface->SetColor(.39, .71, .92);
+      surface->SetAmbient(.40);
+      surface->EdgeVisibilityOn();
+      surface->SetEdgeColor(.10, .22, .35);
+      surface->SetLineWidth(1.8);
+      if (host_->render_window_) host_->render_window_->Render();
+      return;
+    }
     // Draw only creases and boundaries, without triangulation diagonals.
     if (!host_->part_edges_) {
       host_->part_edges_ = vtkSmartPointer<vtkActor>::New();
@@ -1043,7 +1054,6 @@ void MeshViewport::apply_mesh_visuals() {
     contours->ScalarVisibilityOff();
     host_->part_edges_->SetMapper(contours);
     host_->part_edges_->VisibilityOn();
-    if (host_->scalar_bar_) host_->scalar_bar_->VisibilityOff();
     if (host_->render_window_) host_->render_window_->Render();
     return;
   }

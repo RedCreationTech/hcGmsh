@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 
 #include <QWidget>
 #include <QString>
@@ -33,6 +34,9 @@ class MoosePanel : public QWidget {
  public:
   explicit MoosePanel(QWidget* parent = nullptr);
   ~MoosePanel() override = default;
+  void set_mesh_preflight(std::function<QString(const QString&)> check) {
+    mesh_preflight_ = std::move(check);
+  }
 
  signals:
   void exodus_ready(const QString& path);
@@ -237,6 +241,8 @@ class MoosePanel : public QWidget {
   QString structured_input_;
   QString custom_blocks_text_;
   QString generation_report_text_;
+  std::function<QString(const QString&)> mesh_preflight_;
+  bool mesh_preflight_passed();
   bool workflow_ready_ = false;
   QStringList workflow_blockers_;
   // W-03a：显式文件来源表（材料 CSV 等），见 set_extra_file_sources。

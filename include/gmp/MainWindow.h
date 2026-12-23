@@ -97,6 +97,11 @@ class MainWindow : public QMainWindow {
   bool edit_extrusion(QTreeWidgetItem* feature);
   friend class PartOperations;
   friend class AssemblyWorkflow;
+  friend class MeshVerification;
+  void setup_mesh_verification(QVBoxLayout* center, QVBoxLayout* tools);
+  void run_mesh_verification_contract(const QString& dir, bool repair);
+  std::function<QVariantList(bool)> mesh_quality_issues_;
+  std::function<void(const QVariantMap&)> locate_mesh_issue_;
   void setup_assembly_workflow(QVBoxLayout* center, QVBoxLayout* tools);
   std::function<void(QTreeWidgetItem*)> instance_command_;
   std::function<bool(QTreeWidgetItem*, const SketchDocument&, double)> regenerate_part_;

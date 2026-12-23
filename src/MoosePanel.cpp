@@ -1622,7 +1622,18 @@ ApplicationProfile MoosePanel::snapshot_profile() const {
   return profile;
 }
 
+bool MoosePanel::mesh_preflight_passed() {
+  if (!mesh_preflight_ || !mesh_path_) return true;
+  const auto problem = mesh_preflight_(mesh_path_->currentText());
+  if (problem.isEmpty()) return true;
+  append_log(problem);
+  if (!qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
+    QMessageBox::warning(this, "网格验证", problem);
+  return false;
+}
+
 void MoosePanel::on_export_snapshot() {
+  if (!mesh_preflight_passed()) return;
   // 拒绝原因既写日志也在交互模式弹窗（巡览模式不弹窗，避免阻塞自动化）。
   const bool tour_mode = qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR");
   const auto reject = [this, tour_mode](const QString& reason) {
@@ -1717,6 +1728,7 @@ void MoosePanel::on_export_snapshot() {
 }
 
 void MoosePanel::on_submit_job() {
+  if (!mesh_preflight_passed()) return;
   if (!workflow_ready_) {
     const QString reason =
         QStringLiteral("Workflow preflight failed:\n- %1")
@@ -1992,6 +2004,7 @@ void MoosePanel::on_insert_bcs_block() {
 }
 
 void MoosePanel::run_task(bool check_only) {
+  if (!check_only && !mesh_preflight_passed()) return;
   if (external_busy_) {
     append_log("Job commands are unavailable while mesh generation is running.");
     return;

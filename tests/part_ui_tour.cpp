@@ -1,4 +1,5 @@
 #include "gmp/MainWindow.h"
+#include "UiTourRecording.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <QAction>
@@ -62,30 +63,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   if (record) {
     vertical_split_->setSizes({height() - 110, 80});
     main_split_->setSizes({246, width() - 246, 0});
-    QDir().mkpath(clip);
-    clock.start();
-    connect(&recorder, &QTimer::timeout, this, [&] {
-      QImage frame(size(), QImage::Format_RGB32);
-      frame.fill(Qt::white);
-      QPainter paint(&frame);
-      paint.drawPixmap(rect(), grab());
-      for (auto w : QApplication::topLevelWidgets()) {
-        if (w->isVisible() && qobject_cast<QDialog *>(w) && w->parentWidget() &&
-            w->windowType() != Qt::Popup) {
-          auto r = QRect(mapFromGlobal(w->mapToGlobal(QPoint())), w->size());
-          paint.drawPixmap(r, w->grab());
-          paint.setPen(QColor("#8394a6"));
-          paint.drawRect(r);
-        }
-      }
-      paint.setPen(QPen(QColor("#ffc13d"), 2));
-      paint.setBrush(QColor(245, 154, 23, 65));
-      paint.drawEllipse(pointer, 9, 9);
-      paint.end();
-      frame.save(clip + "/" + QString::number(clock.elapsed()) + ".jpg", "JPG",
-                 94);
-    });
-    recorder.start(100);
+    recordTourWindow(this, recorder, clock, pointer, clip);
   }
   auto wait = [&](int ms = 400) {
     QEventLoop loop;
@@ -928,6 +906,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(variables && !variables->isVisible(), "Part must hide mesh arrays");
     module_tabs_->setCurrentIndex(9);
     wait(820);
+    check(!variables->isVisible(), "Mesh must start without scalar arrays");
+    auto arrays = findChild<QAction *>("meshDataArrays");
+    check(arrays && !arrays->isChecked(), "Mesh array toggle unavailable");
+    arrays->trigger();
     check(variables->isVisible(), "Mesh must restore mesh arrays");
     module_tabs_->setCurrentIndex(1);
     wait(1100);

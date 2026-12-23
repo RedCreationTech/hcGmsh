@@ -1,4 +1,4 @@
-"""Encode the P0 B/C Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
+"""Encode the P0 B/C and P1 A Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -10,7 +10,9 @@ def encode(root, output, font, batch):
     labels = []
     duration = 0.0
     stages = {"B": (("cut", "开孔件"), ("regions", "无孔件")),
-              "C": (("instances", "装配"), ("rebuild", "工字梁"))}
+              "C": (("instances", "装配"), ("rebuild", "工字梁")),
+              "P1A": (("verify", "网格验证"), ("repair", "提交预检"))}
+    heading = "P1  A" if batch == "P1A" else f"P0  {batch}"
     for stage, title in stages[batch]:
         folder = root / stage
         frames = sorted(folder.glob("*.jpg"), key=lambda p: int(p.stem))
@@ -36,7 +38,7 @@ def encode(root, output, font, batch):
         filters = ["fps=20", "pad=ceil(iw/2)*2:ceil(ih/2)*2+64:0:64:color=0x142940",
                    "drawbox=x=0:y=0:w=8:h=64:color=0x21B4AA:t=fill",
                    "drawtext=fontfile=font.ttc:fontsize=19:fontcolor=0x83E1D7:"
-                   f"x=28:y=22:text='GMP-ISE    /    P0  {batch}'"]
+                   f"x=28:y=22:text='GMP-ISE    /    {heading}'"]
         for i, (t, label) in enumerate(labels):
             end = labels[i + 1][0] if i + 1 < len(labels) else duration + 1
             (work / f"{i}.txt").write_text(label)
@@ -53,9 +55,11 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("B", "C"), default="B")
+    parser.add_argument("--batch", choices=("B", "C", "P1A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()
     output = args.output or Path("docs") / ("p0-" + args.batch.lower()) / "part-ui-tour.mp4"
+    if args.batch == "P1A" and not args.output:
+        output = Path("docs/p1-a/mesh-ui-tour.mp4")
     encode(args.folder, output, args.font, args.batch)

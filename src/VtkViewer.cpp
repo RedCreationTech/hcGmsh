@@ -1996,21 +1996,27 @@ void VtkViewer::update_mesh_controls() {
 void VtkViewer::update_mesh_pipeline() {
   mesh_viewport_->update_mesh_pipeline();
 }
-void VtkViewer::set_part_presentation(bool enabled) {
+void VtkViewer::set_part_presentation(bool enabled, bool mesh) {
+  mesh_presentation_ = enabled && mesh;
   if (!enabled && !part_presentation_) return;
   if (array_list_) array_list_->parentWidget()->setVisible(!enabled && !sketch_doc_);
 #ifdef GMP_ENABLE_VTK_VIEWER
   if (renderer_) {
     renderer_->SetBackground(enabled ? .61 : .12, enabled ? .68 : .12, enabled ? .77 : .12);
     renderer_->SetBackground2(.09,.16,.25);
+    if (mesh_presentation_) {
+      renderer_->SetBackground(.79, .86, .93);
+      renderer_->SetBackground2(.15, .27, .44);
+    }
     renderer_->SetGradientBackground(enabled);
   }
-  if (!enabled && part_edges_) part_edges_->VisibilityOff();
+  if ((!enabled || mesh_presentation_) && part_edges_) part_edges_->VisibilityOff();
   if (part_presentation_ && !enabled && mode_ == DataMode::Mesh && mapper_) {
     mapper_->ScalarVisibilityOn();
     if (actor_) {
       actor_->GetProperty()->SetColor(1,1,1);
       actor_->GetProperty()->SetAmbient(0);
+      actor_->GetProperty()->SetLineWidth(1);
     }
   }
   part_presentation_ = enabled;

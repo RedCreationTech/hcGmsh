@@ -126,7 +126,7 @@ class VtkViewer : public QWidget {
   QWidget* create_sketch_prompt(QWidget* parent);
   void restore_sketch_step();
   void set_sketch_size(double size);
-  void set_part_presentation(bool enabled);
+  void set_part_presentation(bool enabled, bool mesh = false);
   void set_exodus_file(const QString& path);
   void set_exodus_history(const QStringList& paths);
   // 显式导入 Exodus 输入网格时提取 element block、node/side set 与
@@ -286,8 +286,10 @@ signals:
   friend class SketchInteraction;
   friend class PartOperations;
   friend class AssemblyWorkflow;
+  friend class MeshVerification;
   friend class MainWindow;
   bool part_presentation_ = false;
+  bool mesh_presentation_ = false;
   bool sketch_exact_ = false;
   bool sketch_grid_snap_ = false;
   double sketch_grid_ = 5;

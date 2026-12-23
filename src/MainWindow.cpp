@@ -1491,10 +1491,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   part_tool->setAutoRaise(true);
   part_tool->setFixedSize(36,34);
   stage_toolbar_host_layout->insertWidget(0,part_tool,0,Qt::AlignHCenter);
-  const auto part_context = [this,part_tab,part_tool,part_menu](int index) {
+  const auto part_context = [this,part_tab,property_tab,mesh_tab,part_tool,part_menu](int index) {
     part_tool->setVisible(index == part_tab);
     part_menu->menuAction()->setVisible(index == part_tab);
-    viewer_->set_part_presentation(index == part_tab);
+    viewer_->set_part_presentation(index == part_tab || index == property_tab ||
+                                      index == mesh_tab, index == mesh_tab);
   };
   connect(module_tabs_, &QTabBar::currentChanged, this, part_context);
   part_context(module_tabs_->currentIndex());
@@ -3605,13 +3606,31 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       return;
     }
 
+    QMenu* more = nullptr;
+    int shown = 0;
     for (const auto& action : actions) {
       auto* action_btn = new QPushButton(action.first, command_host);
       action_btn->setProperty("moduleAction", action.first);
       action_btn->setMinimumHeight(24);
       connect(action_btn, &QPushButton::clicked, action_btn,
               [action]() { action.second(); });
-      command_layout->addWidget(action_btn);
+      if (index == mesh_tab && ++shown > 3) {
+        if (!more) {
+          auto* button = new QPushButton("更多", command_host);
+          more = new QMenu(button);
+          button->setMenu(more);
+          command_layout->addWidget(button);
+        }
+        auto entry = more->addAction(action.first, action_btn, &QPushButton::click);
+        connect(more, &QMenu::aboutToShow, action_btn, [entry, action_btn] {
+          entry->setText(action_btn->text());
+          entry->setEnabled(action_btn->isEnabled());
+        });
+        action_btn->setParent(more);
+        action_btn->hide();
+      } else {
+        command_layout->addWidget(action_btn);
+      }
     }
     command_layout->addStretch(1);
   };
@@ -4837,6 +4856,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   setup_part_operations(center_layout,stage_toolbar_host_layout);
   setup_assembly_workflow(center_layout,stage_toolbar_host_layout);
+  setup_mesh_verification(center_layout, stage_toolbar_host_layout);
 #endif
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
@@ -8536,13 +8556,13 @@ void MainWindow::refresh_workflow_status() {
                  : QString("Workflow blocked: %1 error(s), %2 warning(s)")
                        .arg(errors)
                        .arg(warnings));
-  workflow_status_label_->setText(readiness + " | " + segments.join(" | "));
-  workflow_status_label_->setToolTip(
+  workflow_status_label_->setText(readiness);
+  workflow_status_label_->setToolTip(segments.join("\n") + "\n" + (
       errors == 0
           ? (chinese ? QString::fromUtf8("所有阻塞性工作流检查均已通过。")
                      : QString("All blocking workflow checks passed."))
           : (chinese ? QString::fromUtf8("使用 作业 › 校验工作流 定位阻塞问题。")
-                     : QString("Use Job > Validate Workflow to locate blocking issues.")));
+                     : QString("Use Job > Validate Workflow to locate blocking issues."))));
   refresh_tree_statuses();
   refresh_results_navigation();
 }
@@ -8561,6 +8581,7 @@ QVariantList MainWindow::collect_workflow_issues() const {
   sync_property_editor_groups_from_snapshot();
   auto entries = collect_model_entries();
   auto issues = model_validator().validate(entries);
+  if (mesh_quality_issues_) issues.append(mesh_quality_issues_(false));
   // Only check the explicit cell groups of parts processed in the Part UI.
   // Independent thermal and mechanical material blocks are not primary
   // sections.
@@ -8629,6 +8650,10 @@ void MainWindow::sync_property_editor_groups_from_snapshot() const {
 
 void MainWindow::focus_workflow_issue(const QVariantMap& issue,
                                       QWidget* transient_parent) {
+  if (issue.contains("verify_mesh") && locate_mesh_issue_) {
+    locate_mesh_issue_(issue);
+    return;
+  }
   auto* root = find_root_item(issue.value("root").toString());
   if (!root || !model_tree_) {
     statusBar()->showMessage(issue.value("message").toString(), 5000);
@@ -8723,6 +8748,7 @@ void MainWindow::show_workflow_validation_report(const QVariantList& issues) {
 }
 
 bool MainWindow::validate_workflow_for_submit(bool show_report) {
+  if (mesh_quality_issues_) mesh_quality_issues_(true);
   const QVariantList issues = collect_workflow_issues();
   int errors = 0;
   QStringList blockers;
@@ -22525,6 +22551,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
+  steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
   steps.append({"part_ui_c_rebuild", [this,dir]{run_part_ui_contract(false,dir,4);}, this});
   steps.append({"part_ui_b_cut", [this,dir]{run_part_ui_contract(false,dir,1);}, this});

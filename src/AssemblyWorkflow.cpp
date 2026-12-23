@@ -327,7 +327,6 @@ class AssemblyWorkflow final : public QObject {
       cache.clear();
       v->renderer_->DrawOn();
       v->renderer_->InteractiveOn();
-      v->set_part_presentation(tab == 1 || tab == 2);
       v->render_window_->Render();
     }
   }
