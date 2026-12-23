@@ -4,9 +4,13 @@
 #include "gmp/MainWindow.h"
 #include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
+#include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
+#include <TopExp_Explorer.hxx>
 #include <vtkActor.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
@@ -1121,6 +1125,486 @@ class CaeWorkspace : public QObject {
       return {};
     }
   }
+  bool allowSwitch() {
+    if (w->active_sketch_doc_ || !running.isEmpty() || w->active_job_item_) {
+      notice("请先结束草图编辑或等待作业结束");
+      return false;
+    }
+    if (w->project_dirty_ || w->project_path_.isEmpty()) {
+      if (QMessageBox::question(w, "保存模型", "继续前保存当前模型？",
+                                QMessageBox::Save | QMessageBox::Cancel) !=
+          QMessageBox::Save)
+        return false;
+      w->action_save_->trigger();
+      if (w->project_dirty_ || w->project_path_.isEmpty())
+        return false;
+    }
+    return true;
+  }
+  void switchModel(QString file) {
+    if (!allowSwitch())
+      return;
+    close();
+    QElapsedTimer t;
+    t.start();
+    if (w->load_project(file)) {
+      current.clear();
+      w->refresh_work_context();
+      notice(QString("模型已打开 · %1 ms").arg(t.elapsed()));
+    }
+  }
+  void models() {
+    auto l = window("模型管理器", 550);
+    auto src = w->project_path_;
+    auto root = QFileInfo(src).absoluteDir();
+    auto files = src.isEmpty()
+                     ? QStringList()
+                     : root.entryList({"*.gmp.yaml"}, QDir::Files, QDir::Name);
+    grid(l, {"模型", "状态", "文件大小 (KB)"});
+    for (auto f : files) {
+      QFileInfo info(root.filePath(f));
+      append({f.chopped(9),
+              info.absoluteFilePath() == src
+                  ? (w->project_dirty_ ? "当前 · 已修改" : "当前")
+                  : "已保存",
+              QString::number(info.size() / 1024.)});
+      if (info.absoluteFilePath() == src)
+        table->selectRow(table->rowCount() - 1);
+    }
+    auto controls = line(l);
+    button(controls, "切换", "switchModel", [=] {
+      int index = table->currentRow();
+      if (index < 0)
+        return;
+      switchModel(root.filePath(files[index]));
+    });
+    button(controls, "保存", "saveModel", [this] {
+      if (!running.isEmpty() || w->active_sketch_doc_) {
+        notice("请先结束当前操作");
+        return;
+      }
+      w->action_save_->trigger();
+      models();
+    });
+    auto copy = button(controls, "复制当前模型…", "copyModel", [=] {
+      if (!allowSwitch() || src != w->project_path_)
+        return;
+      auto form = window("复制模型");
+      auto f = new QFormLayout;
+      form->addLayout(f);
+      f->addRow("源模型", new QLabel(QFileInfo(src).fileName()));
+      auto name = edit(f, "新名称", "modelName",
+                       "Model-" + QString::number(files.size() + 1));
+      name->selectAll();
+      notice("复制已保存的模型定义。作业、快照和结果保留在源模型中。");
+      auto buttons = line(form);
+      button(buttons, "确定", "caeOK", [=] {
+        auto n = name->text().trimmed();
+        if (!QRegularExpression("^[\\p{L}\\p{N}_-]{1,64}$")
+                 .match(n)
+                 .hasMatch()) {
+          notice("名称限文字、数字、下划线和连字符");
+          return;
+        }
+        auto path = root.filePath(n + ".gmp.yaml");
+        if (QFileInfo::exists(path) ||
+            QFileInfo::exists(project_case_work_dir(path))) {
+          notice("同名文件或工作目录已存在");
+          return;
+        }
+        if (src != w->project_path_ || w->project_dirty_) {
+          notice("模型已修改，请先保存后重新复制");
+          return;
+        }
+        ProjectData d;
+        QString err;
+        if (!w->project_store_.load_file(src, &d, &err)) {
+          notice(err);
+          return;
+        }
+        d.model_entries.removeIf([](const ProjectModelEntry &e) {
+          return e.kind == "Jobs" || e.kind == "Results" ||
+                 e.kind == "Input Cases";
+        });
+        w->project_store_.migrate_mesh_paths(path, &d);
+        d.viewer_settings.clear();
+        d.input_snapshots.clear();
+        d.native_workflow.clear();
+        for (auto k :
+             {"workdir", "input_path", "input_text", "last_job_id",
+              "exodus_path", "job_id", "generation_report", "structured_input"})
+          d.moose_settings.remove(k);
+        if (!w->project_store_.save_file(path, d, &err)) {
+          notice(err);
+          return;
+        }
+        switchModel(path);
+      });
+      button(buttons, "取消", "caeCancel", [this] { models(); });
+      show();
+    });
+    copy->setEnabled(!src.isEmpty());
+    button(controls, "工况对比…", "modelCompare", [this] { compareJobs(); });
+    button(controls, "关闭", "caeClose", [this] { close(); });
+    notice(src.isEmpty() ? "先保存工程，再复制或切换模型。"
+                         : "同目录工程 · 复制与切换分别保存各自的模型和作业。");
+    show();
+  }
+
+  void compareJobs() {
+    auto l = window("工况对比", 600);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    QStringList labels, paths;
+    for (auto job : rows("Jobs")) {
+      auto p = data(job);
+      auto csv = p["csv"].toString();
+      if (csv.isEmpty() && !p["exodus"].toString().isEmpty()) {
+        QFileInfo e(p["exodus"].toString());
+        csv = e.absolutePath() + "/" + e.completeBaseName() + ".csv";
+      }
+      if (!QFileInfo(csv).isFile())
+        continue;
+      labels << job->text(0) + " · " + QFileInfo(csv).fileName();
+      paths << csv;
+    }
+    auto a = choice(f, "工况 A", "caseA", labels),
+         b = choice(f, "工况 B", "caseB", labels);
+    if (labels.size() > 1)
+      b->setCurrentIndex(1);
+    auto field = choice(f, "共同变量", "caseField", {});
+    auto unit = edit(f, "共同单位（手动确认）", "caseUnit", "");
+    grid(l, {"时间", "A", "B", "B − A"});
+    auto compare = button(l, "比较相同时间点", "compareNow", [=] {
+      table->setRowCount(0);
+      if (unit->text().trimmed().isEmpty() || field->currentIndex() < 0 ||
+          a->currentIndex() == b->currentIndex()) {
+        notice("请选择不同工况的共有变量并确认单位一致，数值不作换算");
+        return;
+      }
+      QList<QMap<double, double>> series;
+      for (auto combo : {a, b}) {
+        QFile source(paths[combo->currentIndex()]);
+        if (!source.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          notice("无法读取 CSV");
+          return;
+        }
+        auto header = QString::fromUtf8(source.readLine()).trimmed().split(',');
+        int idx = header.indexOf(field->currentText());
+        if (idx < 1 || header.first() != "time" ||
+            header.count(field->currentText()) != 1) {
+          notice("要求 time 为首列且变量唯一");
+          return;
+        }
+        QMap<double, double> values;
+        while (!source.atEnd()) {
+          auto line = QString::fromUtf8(source.readLine()).trimmed();
+          if (line.isEmpty())
+            continue;
+          auto cells = line.split(',');
+          bool ok, xok;
+          double x = cells.first().toDouble(&xok),
+                 y = cells.value(idx).toDouble(&ok);
+          if (!ok || !xok || !std::isfinite(x) || !std::isfinite(y) ||
+              values.contains(x)) {
+            notice("无效数据或重复时间，请核查来源");
+            return;
+          }
+          if (values.size() >= 10000) {
+            notice("单次对比限一万条记录，请先选取较短时程");
+            return;
+          }
+          values[x] = y;
+        }
+        series << values;
+      }
+      for (auto x : series[0].keys()) {
+        if (!series[1].contains(x))
+          continue;
+        auto fmt = [](double val) { return QString::number(val, 'g', 10); };
+        auto y = series[0][x], z = series[1][x];
+        append({fmt(x), fmt(y), fmt(z), fmt(z - y)});
+      }
+      notice(QString("%1 · %2 (%3) · %4 个共同时间点 · 仅对齐，不插值")
+                 .arg(QFileInfo(w->project_path_).fileName(),
+                      field->currentText(), unit->text().trimmed())
+                 .arg(table->rowCount()));
+    });
+    auto reset = [=] {
+      table->setRowCount(0);
+      unit->clear();
+      field->clear();
+      if (paths.size() < 2) {
+        notice("当前模型需有至少两个带 CSV 的作业");
+        compare->setEnabled(false);
+        return;
+      }
+      auto headers = [&](QComboBox *c) {
+        auto path = paths[c->currentIndex()];
+        c->setToolTip(path);
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+          return QStringList{};
+        return QString::fromUtf8(file.readLine()).trimmed().split(',').mid(1);
+      };
+      auto first = headers(a), second = headers(b);
+      for (auto key : first)
+        if (second.contains(key))
+          field->addItem(key);
+      notice("只比较当前模型中两个作业。悬停工况可查看 CSV 路径。");
+    };
+    for (auto combo : {a, b})
+      connect(combo, &QComboBox::currentIndexChanged, box, reset);
+    connect(field, &QComboBox::currentIndexChanged, box, [=] {
+      table->setRowCount(0);
+      unit->clear();
+    });
+    connect(unit, &QLineEdit::textChanged, box, [=] {
+      table->setRowCount(0);
+      notice("实际单位由输入模型确定，比较前请核对");
+    });
+    button(l, "关闭", "caeClose", [this] { close(); });
+    reset();
+    show();
+  }
+
+  void exchange() {
+    if (w->active_sketch_doc_) {
+      notice("请先完成或取消当前草图");
+      return;
+    }
+    auto l = window("导入与导出", 510);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto format =
+        choice(f, "对象", "exchangeKind", {"草图 · YAML", "部件 · BREP"});
+    auto list = choice(f, "导出源", "exchangeSource", names("Sketches"));
+    auto path = edit(f, "文件", "exchangePath", "");
+    auto group = line(l);
+    button(group, "浏览…", "exchangeBrowse", [=] {
+      auto file = QFileDialog::getOpenFileName(
+          box, "导入", {},
+          format->currentIndex() ? "BREP (*.brep)" : "Sketch (*.yaml *.yml)");
+      if (!file.isEmpty())
+        path->setText(file);
+    });
+    auto scope = new QLabel;
+    scope->setWordWrap(true);
+    l->addWidget(scope);
+    auto explain = [=] {
+      int k = format->currentIndex();
+      list->clear();
+      list->addItems(names(k ? "Parts" : "Sketches"));
+      scope->setText(
+          k ? "仅传递几何拓扑。材料、集合、载荷与特征历史不随 BREP 传递。"
+            : "仅传递二维图元和约束。导入为独立 XY 草图，不含父面或特征关联。");
+      path->clear();
+    };
+    connect(format, &QComboBox::currentIndexChanged, box, explain);
+    explain();
+    auto progress = new QProgressBar;
+    l->addWidget(progress);
+    progress->setRange(0, 100);
+    progress->setValue(0);
+    auto fields = line(l);
+    auto clear = button(fields, "取消导入", "stopImport", [this] {
+      exchange();
+      notice("已取消，模型未改变");
+    });
+    clear->setEnabled(false);
+    auto ok = new QPushButton("确定导入");
+    ok->setObjectName("acceptImport");
+    ok->setEnabled(false);
+    fields->addWidget(ok);
+    auto exportFile = button(group, "导出…", "exportFile", [=] {
+      bool part = format->currentIndex();
+      auto p = data(row(part ? "Parts" : "Sketches", list->currentText()));
+      if (p.isEmpty()) {
+        notice("请先选择导出源");
+        return;
+      }
+      auto dest = path->text().trimmed();
+      if (dest.isEmpty())
+        dest = QFileDialog::getSaveFileName(
+            box, "导出", list->currentText() + (part ? ".brep" : ".yaml"));
+      if (dest.isEmpty())
+        return;
+      if (QFileInfo::exists(dest)) {
+        notice("文件已存在，请选择新文件名");
+        return;
+      }
+      QElapsedTimer timer;
+      timer.start();
+      bool saved = false;
+      if (part)
+        saved = QFile::copy(p["brep"].toString(), dest);
+      else {
+        auto content = p["data"].toByteArray();
+        QFile file(dest);
+        if (!content.isEmpty() &&
+            file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+          saved = file.write(content) == content.size() && file.flush();
+          if (!saved)
+            file.remove();
+        }
+      }
+      if (!saved) {
+        notice("导出失败，请检查源和目标目录");
+        return;
+      }
+      path->setText(dest);
+      progress->setValue(100);
+      notice(QString("已导出 %1 · %2 ms")
+                 .arg(QFileInfo(dest).fileName())
+                 .arg(timer.elapsed()));
+    });
+    auto inspect = button(group, "读取并预览", "inspectFile", [=] {
+      auto file = path->text().trimmed();
+      QFileInfo info(file);
+      if (!info.isFile() || info.size() <= 0 ||
+          info.size() > 32 * 1024 * 1024) {
+        notice("请选取非空文件，本入口限制 32 MiB");
+        return;
+      }
+      auto timer = std::make_shared<QElapsedTimer>();
+      timer->start();
+      clear->setEnabled(true);
+      format->setEnabled(false);
+      path->setEnabled(false);
+      exportFile->setEnabled(false);
+      box->findChild<QPushButton *>("inspectFile")->setEnabled(false);
+      box->findChild<QPushButton *>("exchangeBrowse")->setEnabled(false);
+      progress->setValue(10);
+      notice("读取中 · 可取消");
+      QPointer<QDialog> active = box;
+      QTimer::singleShot(0, box, [=] {
+        if (!active || box != active)
+          return;
+        Data p;
+        QString kind, description;
+        if (format->currentIndex()) {
+          BRep_Builder builder;
+          TopoDS_Shape s;
+          try {
+            if (!BRepTools::Read(s, QFile::encodeName(file).constData(),
+                                 builder) ||
+                s.IsNull()) {
+              notice("无法读取 BREP 几何");
+              return;
+            }
+          } catch (const Standard_Failure &) {
+            notice("几何解析失败");
+            return;
+          }
+          int faces = 0;
+          for (TopExp_Explorer it(s, TopAbs_FACE); it.More(); it.Next())
+            ++faces;
+          if (!faces) {
+            notice("仅支持有面的部件");
+            return;
+          }
+          kind = "Parts";
+          description = QString("%1 个面").arg(faces);
+          p = {{"type", "Part"}, {"brep", info.absoluteFilePath()}};
+        } else {
+          QFile source(file);
+          if (!source.open(QIODevice::ReadOnly)) {
+            notice("文件读取失败");
+            return;
+          }
+          auto bytes = source.readAll();
+          SketchDocument doc;
+          QString error;
+          if (!doc.from_yaml_string(QString::fromUtf8(bytes), &error) ||
+              doc.entity_count() == 0) {
+            notice("无有效草图图元 · " + error);
+            return;
+          }
+          if (doc.to_yaml_string().trimmed() !=
+              QString::fromUtf8(bytes).trimmed()) {
+            notice("草图字段无法无损往返，导入已阻止，请使用本机导出的 YAML");
+            return;
+          }
+          description = QString("%1 个图元，%2 条约束")
+                            .arg(doc.entity_count())
+                            .arg(doc.constraints().size());
+          p = {{"type", "Sketch2D"},
+               {"plane", "XY"},
+               {"data", doc.to_yaml_string()}};
+          kind = "Sketches";
+        }
+        notice(QString("%1 · 校验 %2 ms · 确认后加入模型")
+                   .arg(description)
+                   .arg(timer->elapsed()));
+        progress->setValue(80);
+        ok->setEnabled(true);
+        connect(ok, &QPushButton::clicked, box, [=] {
+          if (session != w->model_session_.session_id() ||
+              w->active_sketch_doc_) {
+            close();
+            notice("请在当前模型重新读取");
+            return;
+          }
+          if (kind == "Parts" &&
+              (info.lastModified() != QFileInfo(file).lastModified() ||
+               info.size() != QFileInfo(file).size())) {
+            notice("文件已改变，请重新读取");
+            return;
+          }
+          QElapsedTimer elapsed;
+          elapsed.start();
+          auto created = w->add_child_item(w->find_root_item(kind),
+                                           info.completeBaseName(), kind, p);
+          if (!created) {
+            notice("创建失败，请复核模型");
+            return;
+          }
+          auto name = created->text(0);
+          w->model_tree_->setCurrentItem(created);
+          exchange();
+          box->findChild<QProgressBar *>()->setValue(100);
+          notice(QString("已导入 %1 · %2 · 写入 %3 ms")
+                     .arg(name, description)
+                     .arg(elapsed.elapsed()));
+        });
+      });
+    });
+    Q_UNUSED(inspect);
+    auto tools = line(l);
+    button(tools, "操作帮助", "exchangeHelp", [=] {
+      notice(
+          QString(
+              "当前模块 %1 · 先选对象，再浏览文件并预览。取消不写入工程。F1 "
+              "打开用户手册。")
+              .arg(w->module_tabs_->tabText(w->module_tabs_->currentIndex())));
+    });
+    button(tools, "读取 MCP 状态", "mcpRead", [=] {
+      auto state = w->native_model_rpc("cae_session_get", {});
+      auto reply = w->native_model_rpc("cae_model_read", state);
+      if (!reply["ok"].toBool()) {
+        notice("会话不可读");
+        return;
+      }
+      auto total = reply["objects"].toArray().size();
+      status->setProperty("count", total);
+      notice(QString("MCP · %1 · 版本 %2 · %3 个对象 · %4 项诊断")
+                 .arg(state["write_enabled"].toBool() ? "允许写入" : "只读")
+                 .arg(state["model_revision"].toInteger())
+                 .arg(total)
+                 .arg(reply["diagnostics"].toArray().size()));
+    });
+    button(tools, "关闭", "caeClose", [this] { close(); });
+    auto opacity = new QSlider(Qt::Horizontal);
+    opacity->setObjectName("displayOpacity");
+    opacity->setRange(5, 100);
+    opacity->setValue(qRound(v->mesh_opacity_->value() * 100));
+    f->addRow("网格不透明度", opacity);
+    connect(opacity, &QSlider::valueChanged, box,
+            [this](int pct) { v->mesh_opacity_->setValue(pct / 100.); });
+    notice("选择文件，读取并核对内容后确认导入");
+    show();
+  }
+
   void profiles() {
     auto l = window("编辑轮廓", 410);
     auto f = new QFormLayout;
@@ -1353,6 +1837,18 @@ class CaeWorkspace : public QObject {
 public:
   CaeWorkspace(MainWindow *host) : QObject(host), w(host), v(host->viewer_) {
     v->vtk_widget_->installEventFilter(this);
+    auto combo = w->findChild<QComboBox *>("workContextModel");
+    connect(combo, &QComboBox::activated, this, [this, combo](int i) {
+      auto file = combo->itemData(i).toString();
+      if (file.isEmpty() || file == w->project_path_)
+        return;
+      combo->setCurrentIndex(combo->findData(w->project_path_));
+      switchModel(file);
+    });
+    connect(w->findChild<QToolButton *>("caeModels"), &QToolButton::clicked,
+            this, [this] { models(); });
+    connect(w->findChild<QToolButton *>("caeExchange"), &QToolButton::clicked,
+            this, [this] { exchange(); });
     w->cae_toolbar_ = [this](int tab, QHBoxLayout *l) {
       return toolbar(tab, l);
     };

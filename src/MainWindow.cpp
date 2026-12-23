@@ -541,7 +541,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   auto* model = new QComboBox(module_bar);
   model->setObjectName("workContextModel");
   model->addItem("Model-1");
-  module_bar_layout->addWidget(new QLabel("模型",module_bar));
+  model->setFixedWidth(108);
+  auto* models = new QToolButton(module_bar);
+  models->setText("模型…");
+  models->setObjectName("caeModels");
+  models->setToolTip("模型管理器 · 复制、切换和工况对比");
+  module_bar_layout->addWidget(models);
   module_bar_layout->addWidget(model);
   module_bar_layout->addWidget(project_label);
   module_bar_layout->addWidget(context_project_label_);
@@ -552,6 +557,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   module_bar_layout->addWidget(object_label);
   module_bar_layout->addWidget(context_object_selector_);
   module_bar_layout->addWidget(module_toolbar, 1);
+  auto* exchange=new QToolButton(module_bar);
+  exchange->setText("交换…");
+  exchange->setObjectName("caeExchange");
+  exchange->setToolTip("数据交换和操作帮助");
+  module_bar_layout->addWidget(exchange);
   main_layout->addWidget(module_bar);
 
   // W-00a：用户切换“应用”选择器 → 写入 application_profile_ 并标记修改；
@@ -4654,9 +4664,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         // 特征节点是建模历史记录, 点选后看参数 -> 属性页签
         tab = property_tab;
       } else if (kind == "Materials") {
-        tab = material_tab;
+        tab = cae_toolbar_ ? property_tab : material_tab;
       } else if (kind == "Sections") {
-        tab = section_tab;
+        tab = cae_toolbar_ ? property_tab : section_tab;
       } else if (kind == "Steps") {
         tab = step_tab;
       } else if (kind == "Interactions") {
@@ -7690,6 +7700,22 @@ void MainWindow::update_command_availability() {
 }
 
 void MainWindow::refresh_work_context() {
+  if(auto* model = findChild<QComboBox*>("workContextModel")){
+    if(model->property("source").toString()!=project_path_){
+      QSignalBlocker blocker(model);
+      model->clear();
+      model->setProperty("source",project_path_);
+      if(project_path_.isEmpty())model->addItem("Model-1");
+      else{
+        QFileInfo source(project_path_);
+        auto folder=source.absoluteDir();
+        for(const auto& file:folder.entryList({"*.gmp.yaml"},QDir::Files,QDir::Name))
+          model->addItem(file.chopped(9),folder.filePath(file));
+        if(model->findData(project_path_)<0)model->addItem(source.completeBaseName(),project_path_);
+        model->setCurrentIndex(model->findData(project_path_));
+      }
+    }
+  }
   const bool chinese =
       l10n::current_language() == l10n::Language::Chinese;
   if (context_project_label_) {
@@ -22599,6 +22625,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"cae_p2a_models", [this,dir]{run_cae_contract(dir,4);}, this});
+  steps.append({"cae_p2a_exchange", [this,dir]{run_cae_contract(dir,5);}, this});
   steps.append({"cae_p1d_pattern", [this,dir]{run_cae_contract(dir,2);}, this});
   steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});

@@ -4,6 +4,7 @@
 #include "gmp/MainWindow.h"
 #include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
+#include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
@@ -126,17 +127,60 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       mesh_snapshot_.groups << e;
     }
   }
+  auto original = dir + "/Model-A.gmp.yaml", copy = dir + "/Model-B.gmp.yaml";
+  if (scenario == 4) {
+    check(add_child_item(find_root_item("Materials"), "Steel", "Materials",
+                         {{"type", "ComputeIsotropicElasticityTensor"},
+                          {"youngs_modulus", "210000000000"},
+                          {"poissons_ratio", "0.3"}}),
+          "steel");
+    for (QString key : {"free", "restrained"}) {
+      check(add_child_item(find_root_item("Jobs"), key, "Jobs",
+                           {{"type", "历史算例"},
+                            {"status", "Completed"},
+                            {"exodus", src + key + "_out.e"},
+                            {"csv", src + key + "_out.csv"}}),
+            "job");
+    }
+    project_path_ = original;
+    check(save_project(original) && load_project(original), "source model");
+    set_project_dirty(false);
+    refresh_work_context();
+  }
+  if (scenario == 5) {
+    SketchDocument profile;
+    for (int i = 0; i < 4; i++) {
+      SketchEntity edge;
+      edge.p1 = {i == 1 || i == 2 ? 20. : 0., i >= 2 ? 10. : 0.};
+      edge.p2 = {i < 2 ? 20. : 0., i == 1 || i == 2 ? 10. : 0.};
+      profile.add_entity(edge);
+    }
+    check(add_child_item(find_root_item("Sketches"), "Rect-A", "Sketches",
+                         {{"type", "Sketch2D"},
+                          {"plane", "XY"},
+                          {"data", profile.to_yaml_string()}}),
+          "rectangle");
+    auto file = dir + "/Input.brep";
+    check(BRepTools::Write(BRepPrimAPI_MakeBox(16, 8, 4).Shape(),
+                           QFile::encodeName(file).constData()),
+          "BREP source");
+    check(add_child_item(find_root_item("Parts"), "Part-A", "Parts",
+                         {{"type", "Part"}, {"brep", file}}),
+          "part");
+    viewer_->set_mesh_file(mesh);
+  }
   main_split_->setSizes({235, width() - 235, 0});
   vertical_split_->setSizes({height() - 145, 110});
   auto module = [&](int i) {
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 0   ? 6
-         : scenario == 1 ? 10
-         : scenario == 2 ? 5
-         : scenario == 3 ? 2
-                         : 1);
+  module(scenario == 0                    ? 6
+         : scenario == 1                  ? 10
+         : scenario == 2                  ? 5
+         : scenario == 3 || scenario == 4 ? 2
+         : scenario == 5                  ? 9
+                                          : 1);
   if (scenario < 2) {
     viewer_->apply_stage_view(4);
     viewer_->orbit_camera(-12, 5, 1.55);
@@ -400,6 +444,104 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
           "profile restore");
     button("caeClose");
     qInfo("cae_p1d_profiles PASS A=200 Ix=1666.67 Iy=6666.67 pipe=36pi");
+  } else if (scenario == 4) {
+    mark("复制模型，保留原模型的作业与结果");
+    button("caeModels");
+    button("copyModel");
+    input("modelName", "Model-B");
+    button("caeOK");
+    wait(1100);
+    check(QFileInfo(mesh_snapshot_.mesh_path).isFile() &&
+              mesh_snapshot_.mesh_path.contains("/Model-B/"),
+          "copy mesh");
+    check(project_path_ == copy && find_root_item("Jobs")->childCount() == 0,
+          "model copy");
+    check(qobject_cast<QComboBox *>(get("workContextModel"))->currentText() ==
+              "Model-B",
+          "context");
+    mark("修改副本弹性模量，单独保存");
+    module(2);
+    model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+    wait();
+    button("editElastic");
+    input("elasticE", "70000000000");
+    button("materialOk");
+    check(params("Materials")["youngs_modulus"].toDouble() == 7e10, "copy E");
+    button("caeModels");
+    button("saveModel");
+    cell(0, 0);
+    button("switchModel");
+    wait(900);
+    check(project_path_ == original &&
+              params("Materials")["youngs_modulus"].toDouble() == 2.1e11 &&
+              find_root_item("Jobs")->childCount() == 2,
+          "isolation");
+    ProjectData changed;
+    QString error;
+    check(project_store_.load_file(copy, &changed, &error), "copy reopen");
+    bool material = false;
+    for (const auto &entry : changed.model_entries)
+      if (entry.kind == "Materials")
+        material = entry.params["youngs_modulus"].toDouble() == 7e10;
+    check(material, "copy saved");
+    mark("重开原模型，比较自由与约束膨胀的端部位移");
+    button("caeModels");
+    button("modelCompare");
+    select("caseField", 2);
+    input("caseUnit", "m");
+    button("compareNow");
+    wait(1500);
+    check(table()->rowCount() == 2 &&
+              std::abs(text(1, 3).toDouble() + .0002) < 1e-10,
+          "comparison");
+    button("caeClose");
+    qInfo("cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002");
+  } else if (scenario == 5) {
+    mark("查看操作帮助，检查网格不透明度和会话状态");
+    button("caeExchange");
+    button("exchangeHelp");
+    wait(950);
+    auto slider = qobject_cast<QSlider *>(get("displayOpacity"));
+    slider->setValue(35);
+    wait(900);
+    slider->setValue(100);
+    button("mcpRead");
+    check(get("caeMessage")->property("count").toInt() >= 3, "MCP");
+    mark("导出矩形草图，预览后取消，确认没有新增对象");
+    auto dest = dir + "/Rect-B.yaml";
+    input("exchangePath", dest);
+    button("exportFile");
+    check(QFileInfo(dest).size() > 0, "export YAML");
+    button("inspectFile");
+    wait(900);
+    button("stopImport");
+    check(find_root_item("Sketches")->childCount() == 1, "cancel");
+    mark("拒绝格式错误的文件，恢复后导入独立草图");
+    input("exchangePath", src + "free.txt");
+    button("inspectFile");
+    wait();
+    check(!get("acceptImport")->isEnabled(), "bad file");
+    button("stopImport");
+    input("exchangePath", dest);
+    button("inspectFile");
+    button("acceptImport");
+    wait(950);
+    auto s = params("Sketches", 1);
+    check(s["data"] == params("Sketches")["data"], "sketch roundtrip");
+    mark("导出 BREP，校验面数后重新导入");
+    select("exchangeKind", 1);
+    dest = dir + "/Block-B.brep";
+    input("exchangePath", dest);
+    button("exportFile");
+    button("inspectFile");
+    wait(850);
+    check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("6 个面"),
+          "faces");
+    button("acceptImport");
+    wait(1100);
+    check(params("Parts", 1)["brep"] == dest, "BREP path");
+    button("caeClose");
+    qInfo("cae_p2a_exchange PASS YAML=4 BREP=6 MCP=read cancel=1 bad=1");
   }
 }
 } // namespace gmp

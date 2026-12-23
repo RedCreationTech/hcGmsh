@@ -1267,7 +1267,15 @@ class PartOperations final : public QWidget {
         return r;
     return nullptr;
   }
-  void materialDialog() {
+  void materialDialog(QString existing = {}) {
+    auto source = byName("Materials", existing);
+    const auto original = source ? dataOf(source) : QVariantMap{};
+    auto identity = keyOf(source);
+    if (!existing.isEmpty())
+      require(source &&
+                  (original["type"] == "ComputeIsotropicElasticityTensor" ||
+                   original["type"] == "ComputeElasticityTensor"),
+              "请选择弹性材料");
     auto l = form("编辑材料");
     auto name = field(l, "名称", "materialName",
                       w->unique_child_name(root("Materials"), "Material-1"));
@@ -1306,11 +1314,35 @@ class PartOperations final : public QWidget {
     };
     connect(type, &QComboBox::currentIndexChanged, dialog, toggle);
     toggle(0);
+    if (source) {
+      name->setText(existing);
+      name->setReadOnly(true);
+      type->setCurrentIndex(original["type"] == "ComputeElasticityTensor" ? 1
+                                                                          : 0);
+      type->setEnabled(false);
+      E->setText(original["youngs_modulus"].toString());
+      nu->setText(original["poissons_ratio"].toString());
+      auto values = original["C_ijkl"].toString().simplified().split(' ');
+      for (int i = 0; i < 9; ++i)
+        qobject_cast<QLineEdit *>(stiffness->cellWidget(i / 3, i % 3))
+            ->setText(values.value(i));
+    }
     accept(l, "materialOk", [=] {
       ModelEdit edit;
       edit.kind = "Materials";
       edit.name = name->text().trimmed();
-      validate(edit.kind, edit.name);
+      if (existing.isEmpty())
+        validate(edit.kind, edit.name);
+      auto commit = [&] {
+        if (existing.isEmpty()) {
+          saveEdits({edit});
+          return;
+        }
+        auto r = byName("Materials", existing);
+        require(r && keyOf(r) == identity && original == dataOf(r),
+                "材料已变更，请重新打开");
+        saveEdits({patch(r, edit.params)});
+      };
       if (type->currentIndex() == 1) {
         QStringList values;
         double c[9];
@@ -1333,7 +1365,7 @@ class PartOperations final : public QWidget {
         edit.params = {{"type", "ComputeElasticityTensor"},
                        {"fill_method", "symmetric9"},
                        {"C_ijkl", values.join(" ")}};
-        saveEdits({edit});
+        commit();
         return;
       }
       bool a, b;
@@ -1346,7 +1378,7 @@ class PartOperations final : public QWidget {
                                                   static_cast<qlonglong>(e))
                                             : QVariant(e)},
                      {"poissons_ratio", p}};
-      saveEdits({edit});
+      commit();
     });
   }
   void sectionDialog() {
@@ -1571,6 +1603,12 @@ class PartOperations final : public QWidget {
       return;
     cancel();
     w->module_work_window_->hide();
+    if (id == "editElastic") {
+      auto r = w->model_tree_->currentItem();
+      require(r && r->parent() == root("Materials"), "请先在模型树选择材料");
+      materialDialog(r->text(0));
+      return;
+    }
     if (id == "newMaterial") {
       materialDialog();
       return;
@@ -1664,6 +1702,7 @@ public:
     partition = command(w->findChild<QMenu *>("toolsMenu"), "切分…",
                         "cellPartition", false, "切分");
     command(matMenu, "创建…", "newMaterial", true, "材料");
+    command(matMenu, "编辑选中弹性材料…", "editElastic", true, "编辑");
     command(secMenu, "创建…", "newSection", true, "截面");
     command(assignMenu, "截面…", "assignSection", true, "指派");
     command(assignMenu, "截面指派管理器…", "sectionManager", true, "管理");
