@@ -14,3 +14,6 @@ bug/logs_*/
 doc/ref/images/ui-audit
 # 计算节点下载的 MOOSE 资格验证输入/结果，仅作本地人工对照。
 /examples/hcMooseApp/qualification/
+
+# Local CAE interaction tour recordings
+/docs/p0-*/*.mp4

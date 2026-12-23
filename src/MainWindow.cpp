@@ -538,6 +538,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   module_bar_layout->addWidget(module_label);
   module_bar_layout->addWidget(module_selector_);
   module_bar_layout->addSpacing(6);
+  auto* model = new QComboBox(module_bar);
+  model->setObjectName("workContextModel");
+  model->addItem("Model-1");
+  module_bar_layout->addWidget(new QLabel("模型",module_bar));
+  module_bar_layout->addWidget(model);
   module_bar_layout->addWidget(project_label);
   module_bar_layout->addWidget(context_project_label_);
   module_bar_layout->addSpacing(6);
@@ -916,7 +921,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   // 不设最小宽度: 允许分割条自由拖动, 过窄时树内部出现横向滚动条
   model_tree_->setEditTriggers(QAbstractItemView::SelectedClicked |
                                QAbstractItemView::EditKeyPressed);
-  tree_layout->addWidget(model_tree_, 1);
+  model_tree_->hide();
+  part_tree_ = new QTreeWidget(model_navigation_page);
+  tree_layout->addWidget(part_tree_, 1);
   build_model_tree();
 
   auto* results_navigation_page = new QWidget(navigation_tabs_);
@@ -1114,6 +1121,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   stage_layout->addWidget(stage_toolbar_scroll);
   stage_layout->addWidget(center_scroll, 1);
   center_layout->addWidget(stage_host, 1);
+  center_layout->addWidget(viewer_->create_sketch_prompt(center_panel));
 
   // 这些工作窗只借用 QDockWidget 的标题栏/内容容器能力，不参与
   // QMainWindow 的 dock 状态机。macOS 上即便不调用 addDockWidget，
@@ -1477,7 +1485,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         QString("Editing part '%1'.").arg(target->text(0)), 4000);
   };
 
-  // 新建部件: 有草图时弹框选择草图; 无草图时跳到草图页签提示先建草图
+  auto* part_menu = menuBar()->addMenu("部件");
+  auto* part_tool = new QToolButton(stage_toolbar_host);
+  part_tool->setObjectName("partCreateTool");
+  part_tool->setAutoRaise(true);
+  part_tool->setFixedSize(36,34);
+  stage_toolbar_host_layout->insertWidget(0,part_tool,0,Qt::AlignHCenter);
+  const auto part_context = [this,part_tab,part_tool,part_menu](int index) {
+    part_tool->setVisible(index == part_tab);
+    part_menu->menuAction()->setVisible(index == part_tab);
+    viewer_->set_part_presentation(index == part_tab);
+  };
+  connect(module_tabs_, &QTabBar::currentChanged, this, part_context);
+  part_context(module_tabs_->currentIndex());
+  create_part_action_ = part_menu->addAction("创建…",this,&MainWindow::begin_part);
+  create_part_action_->setObjectName("createSolidPart");
+  create_part_action_->setIcon(gmp::icons::get("new_part"));
+  create_part_action_->setToolTip("创建部件");
+  part_tool->setDefaultAction(create_part_action_);
+  // 保留从独立草图导入的次级入口。
   std::function<void()> create_part_from_sketch =
       [this, module_tab_index, open_part_editor]() {
     auto* sketches_root = find_root_item("Sketches");
@@ -1526,6 +1552,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
   };
 
+  part_menu->addAction("从已有草图创建…",this,create_part_from_sketch);
   auto* part_page = make_module_node_page(
       "Part",
       "Manage part-level entities. Use Part Features below to turn a sketch into 3D (extrude, revolve, loft, sweep); the result is meshed and shown in the viewport.",
@@ -1542,7 +1569,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                root->setExpanded(true);
              }
            }},
-          {"New Part",
+          {"New Part", [this]() { begin_part(); }},
+          {"从已有草图创建",
             [create_part_from_sketch]() {
              create_part_from_sketch();
            }},
@@ -2068,7 +2096,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     set_project_dirty(true);
   };
   // 退出编辑: 保存 -> 舞台切为当前草图只读预览 -> 面板退出编辑态。
-  auto close_sketch_editor = [this, save_active_sketch]() {
+  auto close_sketch_editor = [this, save_active_sketch, part_tab]() {
     if (!active_sketch_doc_) {
       return;
     }
@@ -2082,6 +2110,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     active_sketch_doc_ = nullptr;
     active_sketch_item_ = nullptr;
+    const bool part_draft = !draft_part_name_.isEmpty();
+    draft_part_name_.clear();
     delete finished_doc;
     sketch_undo_stack_.clear();
     sketch_redo_stack_.clear();
@@ -2095,6 +2125,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (module_work_window_) {
       module_work_window_->hide();
       apply_module_workspace_profile(false);
+    }
+    if (part_draft) {
+      auto* created = model_tree_->currentItem();
+      module_tabs_->setCurrentIndex(part_tab);
+      if (created && created->parent() == find_root_item("Parts")) {
+        model_tree_->setCurrentItem(created);
+        viewer_->set_part_presentation(true);
+        viewer_->apply_stage_view(4);
+        viewer_->orbit_camera(-17, 9, 1.08);
+      }
     }
     sync_active_ui_context();
     update_command_availability();
@@ -2150,6 +2190,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     sketch_undo_stack_.clear();
     sketch_redo_stack_.clear();
     active_sketch_yaml_ = doc->to_yaml_string();
+    sketch_before_edit_ = active_sketch_yaml_;
     sketch_panel_->set_undo_redo_state(false, false);
     if (action_undo_) {
       action_undo_->setEnabled(false);
@@ -2256,8 +2297,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               viewer_->add_dimension_for_selection(type, value);
             }
           });
-  connect(sketch_panel_, &SketchPanel::finish_edit_requested, this,
-          close_sketch_editor);
+  connect(sketch_panel_, &SketchPanel::finish_edit_requested,
+          viewer_, &VtkViewer::sketch_finish_requested);
+  connect(viewer_, &VtkViewer::sketch_finish_requested, this, [this, close_sketch_editor] {
+    if (!draft_part_name_.isEmpty() && !edit_extrusion(nullptr)) return;
+    close_sketch_editor();
+  });
+  connect(viewer_, &VtkViewer::sketch_cancel_requested, this, [this,close_sketch_editor] {
+    if (active_sketch_item_ && active_sketch_doc_)
+      active_sketch_doc_->from_yaml_string(sketch_before_edit_);
+    close_sketch_editor();
+  });
   // 撤销/重做: 以 YAML 快照为步进单位, 每次修改信号 = 一步
   auto update_ur_state = [this]() {
     if (sketch_panel_) {
@@ -2283,7 +2333,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (active_sketch_doc_->from_yaml_string(yaml, &err)) {
       active_sketch_yaml_ = yaml;
       if (viewer_) {
-        viewer_->refresh_sketch();
+        viewer_->restore_sketch_step();
       }
       save_active_sketch();  // 同步回模型树 (不再入栈)
     }
@@ -2299,7 +2349,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (active_sketch_doc_->from_yaml_string(yaml, &err)) {
       active_sketch_yaml_ = yaml;
       if (viewer_) {
-        viewer_->refresh_sketch();
+        viewer_->restore_sketch_step();
       }
       save_active_sketch();
     }
@@ -3164,14 +3214,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
   assign_module_actions(part_tab,
                        {
-                           {"Open Part Root", [this]() {
-                             if (auto* root = find_root_item("Parts")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"New Part", [create_part_from_sketch]() {
-                             create_part_from_sketch();
+                           {"从已有草图创建", create_part_from_sketch},
+                           {"New Part", [this]() {
+                             begin_part();
                            }},
                            {"Open Mesh Module", [this, module_tab_index]() {
                              const int target = module_tab_index("Mesh");
@@ -4570,7 +4615,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       // 模块切换触发的程序化树选择恢复（restore_active_object_for_module）
       // 只同步树选中与视口，不得反向覆盖用户刚选择的模块页签；否则首次切到
       // Visualization（与 Results 共用 Results 根节点）会被拨回 Results。
-      const bool may_switch_tab = !active_ui_context_.synchronizing;
+      const bool may_switch_tab = !active_ui_context_.synchronizing && !active_sketch_doc_;
       if (tab >= 0) {
         if (kind == "Sketches" && sketch_panel_ && item->parent()) {
           // 单击草图子节点只同步选择与模块上下文；编辑由双击或显式命令进入。
@@ -4699,8 +4744,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   });
   connect(model_tree_, &QTreeWidget::itemDoubleClicked, this,
           [this, sketch_tab, part_tab, open_sketch_editor,
-           open_part_editor](QTreeWidgetItem* item, int) {
-            if (!item || !item->parent()) {
+           open_part_editor, create_and_open_sketch](QTreeWidgetItem* item, int) {
+            if (active_sketch_doc_) return;
+            if (item && !item->parent()) {
+              if (item == find_root_item("Parts")) begin_part();
+              else if (item == find_root_item("Sketches")) {
+                module_tabs_->setCurrentIndex(sketch_tab);
+                create_and_open_sketch();
+              }
+              else add_item_under_root(item);
+              return;
+            }
+            if (!item) {
               return;
             }
             const QString kind =
@@ -4719,6 +4774,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 module_tabs_->setCurrentIndex(part_tab);
               }
               open_part_editor(item);
+            } else if (kind == "Features" &&
+                       item->data(0,PropertyEditor::kParamsRole).toMap().value("type")=="Extrude") {
+              edit_extrusion(item);
             } else if (kind == "Assembly") {
               open_property_form(item);
             } else if (kind == "Mesh" && mesh_work_window_) {
@@ -4770,6 +4828,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     duplicate_item(item);
   });
 
+  setup_part_tree();
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
   const QByteArray window_geometry =
@@ -4895,6 +4954,7 @@ MainWindow::~MainWindow() {
   delete job_work_window_;
   delete mesh_work_window_;
   delete module_work_window_;
+  delete active_sketch_doc_;
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
@@ -6731,10 +6791,12 @@ void MainWindow::build_model_tree() {
     }
   }
 
-  model_tree_->setContextMenuPolicy(Qt::CustomContextMenu);
-  connect(model_tree_, &QTreeWidget::customContextMenuRequested, this,
+  part_tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(part_tree_, &QTreeWidget::customContextMenuRequested, this,
           [this](const QPoint& pos) {
-            auto* item = model_tree_->itemAt(pos);
+            auto* row = part_tree_->itemAt(pos);
+            if (!row || active_sketch_doc_) return;
+            auto* item = model_tree_adapter_->item_for_id(core::ObjectId(row->data(0, Qt::UserRole).toString()));
             if (!item) {
               return;
             }
@@ -6766,6 +6828,7 @@ void MainWindow::build_model_tree() {
               }
               auto* add_action =
                   menu.addAction(QString("Add %1").arg(l10n::tr(kind)));
+              menu.setDefaultAction(add_action);
               connect(add_action, &QAction::triggered, this,
                       [this, item]() { add_item_under_root(item); });
               if (kind == "Selections") {
@@ -6778,9 +6841,9 @@ void MainWindow::build_model_tree() {
               menu.addSeparator();
               auto* expand_action = menu.addAction("Expand All");
               auto* collapse_action = menu.addAction("Collapse All");
-              connect(expand_action, &QAction::triggered, model_tree_,
+              connect(expand_action, &QAction::triggered, part_tree_,
                       &QTreeWidget::expandAll);
-              connect(collapse_action, &QAction::triggered, model_tree_,
+              connect(collapse_action, &QAction::triggered, part_tree_,
                       &QTreeWidget::collapseAll);
             } else {
               const QString kind =
@@ -6850,7 +6913,9 @@ void MainWindow::build_model_tree() {
                       [this, item]() { remove_item(item, ModelSession::Confirm); });
             }
             l10n::apply(&menu);
-            menu.exec(model_tree_->viewport()->mapToGlobal(pos));
+            if (!menu.defaultAction() && !menu.actions().isEmpty())
+              menu.setDefaultAction(menu.actions().first());
+            menu.exec(part_tree_->viewport()->mapToGlobal(pos));
           });
 }
 
@@ -7338,6 +7403,10 @@ void MainWindow::sync_active_ui_context() {
 void MainWindow::update_command_availability() {
   const bool chinese = l10n::current_language() == l10n::Language::Chinese;
   const bool sketch_editing = active_sketch_doc_ != nullptr;
+  if (part_tree_) part_tree_->setEnabled(!sketch_editing);
+  if (create_part_action_) create_part_action_->setEnabled(!sketch_editing);
+  for (auto* file_action : {action_new_, action_open_, action_save_, action_save_as_})
+    if (file_action) file_action->setEnabled(draft_part_name_.isEmpty());
   const bool task_busy =
       active_ui_context_.mesh_running || active_ui_context_.job_running;
   auto* current = model_tree_ ? model_tree_->currentItem() : nullptr;
@@ -7530,6 +7599,9 @@ void MainWindow::update_command_availability() {
     if (command.contains("Generate Mesh", Qt::CaseInsensitive)) {
       enabled = !task_busy && !sketch_editing;
       reason = "Mesh generation is unavailable while another task or Sketch edit is active.";
+    } else if (command == "New Sketch" || command == "从已有草图创建") {
+      enabled = !sketch_editing;
+      reason = "请先完成当前草图";
     } else if (command == "Run" || command.contains("Check Input")) {
       enabled = !task_busy && !sketch_editing;
       reason = "Job commands are unavailable while another task or Sketch edit is active.";
@@ -11453,6 +11525,10 @@ void MainWindow::prompt_new_selection_from_group() {
 }
 
 void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
+  if (root && (root == find_root_item("Parts") || root == find_root_item("Sketches"))) {
+    model_tree_->itemDoubleClicked(root, 0);
+    return;
+  }
   if (!root) {
     return;
   }
@@ -13898,7 +13974,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     QPushButton* new_part = nullptr;
                     for (auto* button : findChildren<QPushButton*>()) {
                       if (button->property("moduleAction").toString() ==
-                          "New Part") {
+                          "从已有草图创建") {
                         new_part = button;
                         break;
                       }
@@ -22395,6 +22471,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_prism_contract", [this]() { run_native_prism_contract(); }, this});
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
+  steps.append({"part_ui_a_sketch", [this,dir]{run_part_ui_contract(false,dir);}, this});
+  steps.append({"part_ui_a_beam", [this,dir]{run_part_ui_contract(true,dir);}, this});
   const QString step_filter =
       qEnvironmentVariable("GMP_TOUR_STEP_FILTER").trimmed();
   if (!step_filter.isEmpty()) {
@@ -22434,7 +22512,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   qPrintable(steps[*state].name));
             // This contract spins nested event loops for loopback MCP calls.
             // Keep its screenshot delay independent of the RPC duration.
-            const bool native_test = steps[*state].name.startsWith("native_");
+            const bool native_test = steps[*state].name.startsWith("native_") ||
+                                     steps[*state].name.startsWith("part_ui_a_");
             if (native_test || steps[*state].name == "main_window_maximize_expands") {
               timer->stop();
             }

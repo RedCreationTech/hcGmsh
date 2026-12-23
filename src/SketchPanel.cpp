@@ -165,6 +165,7 @@ SketchPanel::SketchPanel(QWidget* parent) : QWidget(parent) {
             "Draw an arc: click center, then start point (sets radius), then "
             "end angle.",
             tool_row2);
+  make_tool("裁剪", SketchToolTrim, "悬停预览，点击裁剪，中键退出", tool_row2);
   make_tool("Delete", SketchToolDelete,
             "Click a complete shape to delete it; Option/Alt deletes one "
             "sub-entity. The Delete key removes the current selection.",
@@ -388,14 +389,14 @@ void SketchPanel::set_tool_checked(int tool) {
   }
   if (tool_status_label_) {
     const QStringList english = {"Select", "Line", "Circle", "Arc",
-                                 "Delete", "Rectangle", "Move"};
+                                 "Delete", "Rectangle", "Move", "Auto-trim"};
     const QStringList chinese = {QString::fromUtf8("选择"),
                                  QString::fromUtf8("直线"),
                                  QString::fromUtf8("圆"),
                                  QString::fromUtf8("圆弧"),
                                  QString::fromUtf8("删除"),
                                  QString::fromUtf8("矩形"),
-                                 QString::fromUtf8("移动")};
+                                 QString::fromUtf8("移动"), "自动裁剪"};
     const bool zh = l10n::current_language() == l10n::Language::Chinese;
     const QString name = (zh ? chinese : english).value(tool, "-");
     tool_status_label_->setText(

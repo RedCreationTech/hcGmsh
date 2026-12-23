@@ -1,0 +1,15 @@
+GMP-ISE  P0 A  2026-12-23  macOS / Qt 6
+GMP_TOUR_REAL_CLICKS=1  GMP_TOUR_STEP_FILTER=part_ui_a_  GMP_PART_RECORD=1
+
+part_ui_a_sketch PASS
+part_ui_a_beam PASS
+
+草图巡览检查单段撤销、4 个重合约束、两次中键、5 种过滤、水平约束、尺寸冲突回退、开放边定位和取消。
+工字梁巡览检查 8 次裁剪、撤销重做、12 边闭环、截面积 2000 mm²、保存重开、拉伸深度和模块切换。
+采用应用内 Qt 事件和部分直接接口调用。未运行全量巡览或 Abaqus 实机对照。
+
+以下为本次生成的四面体网格独立复核结果。按草图尺寸以 mm 计。
+V = sum(abs((b-a) dot ((c-a) cross (d-a))) / 6)
+beam-200   TET4 count=901   volume=400000.000000 mm^3   expected=400000
+block-35   TET4 count=1340   volume=26880.000000 mm^3   expected=26880
+beam-240   TET4 count=708   volume=480000.000000 mm^3   expected=480000

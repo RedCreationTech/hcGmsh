@@ -50,6 +50,7 @@
 #include <vtkDataSetMapper.h>
 #include <vtkExodusIIReader.h>
 #include <vtkFieldData.h>
+#include <vtkFeatureEdges.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkMultiBlockDataSetAlgorithm.h>
 #include <vtkObjectFactory.h>
@@ -1010,6 +1011,40 @@ void MeshViewport::apply_mesh_visuals() {
     return;
   }
   if (host_->mode_ != VtkViewer::DataMode::Mesh) {
+    return;
+  }
+  // A Part is a geometric preview. Keep mesh display preferences intact.
+  if (host_->part_presentation_ && !host_->sketch_doc_ && host_->mapper_) {
+    host_->mapper_->ScalarVisibilityOff();
+    auto* surface = host_->actor_->GetProperty();
+    surface->SetRepresentationToSurface();
+    surface->EdgeVisibilityOff();
+    surface->SetColor(.60,.80,.91);
+    surface->SetAmbient(.28);
+    surface->SetOpacity(1);
+    host_->actor_->VisibilityOn();
+    // Draw only creases and boundaries, without triangulation diagonals.
+    if (!host_->part_edges_) {
+      host_->part_edges_ = vtkSmartPointer<vtkActor>::New();
+      host_->part_edges_->PickableOff();
+      host_->part_edges_->GetProperty()->SetColor(.07, .15, .22);
+      host_->part_edges_->GetProperty()->SetLineWidth(1.6);
+      host_->renderer_->AddActor(host_->part_edges_);
+    }
+    vtkNew<vtkDataSetSurfaceFilter> skin;
+    skin->SetInputConnection(host_->mapper_->GetInputConnection(0, 0));
+    vtkNew<vtkFeatureEdges> edges;
+    edges->SetInputConnection(skin->GetOutputPort());
+    edges->ManifoldEdgesOff();
+    edges->FeatureEdgesOn();
+    edges->SetFeatureAngle(35);
+    vtkNew<vtkPolyDataMapper> contours;
+    contours->SetInputConnection(edges->GetOutputPort());
+    contours->ScalarVisibilityOff();
+    host_->part_edges_->SetMapper(contours);
+    host_->part_edges_->VisibilityOn();
+    if (host_->scalar_bar_) host_->scalar_bar_->VisibilityOff();
+    if (host_->render_window_) host_->render_window_->Render();
     return;
   }
   const bool faces = host_->show_faces_ ? host_->show_faces_->isChecked() : true;

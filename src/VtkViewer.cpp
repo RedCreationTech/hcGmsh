@@ -177,6 +177,7 @@ VtkViewer::VtkViewer(QWidget* parent) : QWidget(parent) {
   layout->addWidget(main_split, 1);
 
   auto* left_panel = new QWidget(main_split);
+  left_panel->setObjectName("viewerArrays");
   left_panel->setMaximumWidth(220);  // Variables 列表限宽, 让 3D 场景占更大比例
   auto* left_layout = new QVBoxLayout(left_panel);
   left_layout->setContentsMargins(0, 0, 0, 0);
@@ -810,6 +811,7 @@ void VtkViewer::clear_stage_data() {
   preview_visual_active_ = false;
 
   for (vtkActor* actor : {actor_.GetPointer(), nodes_actor_.GetPointer(),
+                          part_edges_.GetPointer(),
                           outline_actor_.GetPointer(),
                           mesh_select_actor_.GetPointer()}) {
     if (actor) {
@@ -1994,6 +1996,29 @@ void VtkViewer::update_mesh_controls() {
 void VtkViewer::update_mesh_pipeline() {
   mesh_viewport_->update_mesh_pipeline();
 }
+void VtkViewer::set_part_presentation(bool enabled) {
+  if (!enabled && !part_presentation_) return;
+  if (array_list_) array_list_->parentWidget()->setVisible(!enabled && !sketch_doc_);
+#ifdef GMP_ENABLE_VTK_VIEWER
+  if (renderer_) {
+    renderer_->SetBackground(enabled ? .61 : .12, enabled ? .68 : .12, enabled ? .77 : .12);
+    renderer_->SetBackground2(.09,.16,.25);
+    renderer_->SetGradientBackground(enabled);
+  }
+  if (!enabled && part_edges_) part_edges_->VisibilityOff();
+  if (part_presentation_ && !enabled && mode_ == DataMode::Mesh && mapper_) {
+    mapper_->ScalarVisibilityOn();
+    if (actor_) {
+      actor_->GetProperty()->SetColor(1,1,1);
+      actor_->GetProperty()->SetAmbient(0);
+    }
+  }
+  part_presentation_ = enabled;
+  if (!sketch_doc_ && mode_ == DataMode::Mesh) apply_mesh_visuals();
+  if (render_window_) render_window_->Render();
+#endif
+}
+
 void VtkViewer::apply_mesh_visuals() {
   mesh_viewport_->apply_mesh_visuals();
 }

@@ -185,11 +185,14 @@ add_executable(gmp_ise
   src/NativeModelRpc.cpp
   tests/native_model_tour.cpp
   tests/native_prism_tour.cpp
+  tests/part_ui_tour.cpp
   src/ModelTreeAdapter.cpp
   include/gmp/ModelTreeAdapter.h
   src/StageLeftToolbar.cpp
   include/gmp/StageLeftToolbar.h
   src/GmshPanel.cpp
+  src/SketchInteraction.cpp
+  src/PartWorkflow.cpp
   src/SketchPanel.cpp
   include/gmp/SketchPanel.h
   src/PartFeaturePanel.cpp

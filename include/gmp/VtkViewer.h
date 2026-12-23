@@ -66,12 +66,13 @@ struct PhysicalGroupManifest;
 // 与 SketchPanel::tool_selected 信号的 int 值一一对应)
 enum SketchTool {
   SketchToolSelect = 0,     // 选择 (点击单选, Shift+点击切换多选)
-  SketchToolDrawLine = 1,   // 两点直线
+  SketchToolDrawLine = 1,   // 连续直线，中键结束
   SketchToolDrawCircle = 2, // 圆心 + 半径点
   SketchToolDrawArc = 3,    // 三点式: 圆心 + 起点(定半径/起始角) + 终点角
   SketchToolDelete = 4,     // 点击删除图元
   SketchToolDrawRectangle = 5,  // 两对角点轴对齐矩形 (生成 4 线 + 角点重合约束)
-  SketchToolMove = 6        // 默认移动完整图形；Alt/Option 移动子图元
+  SketchToolMove = 6,        // 默认移动完整图形；Alt/Option 移动子图元
+  SketchToolTrim = 7
 };
 
 class SketchViewport;
@@ -122,6 +123,10 @@ class VtkViewer : public QWidget {
   void add_dimension_for_selection(int type, double value);
   // 外部(非交互)改动 doc 后请求重绘草图
   void refresh_sketch();
+  QWidget* create_sketch_prompt(QWidget* parent);
+  void restore_sketch_step();
+  void set_sketch_size(double size);
+  void set_part_presentation(bool enabled);
   void set_exodus_file(const QString& path);
   void set_exodus_history(const QStringList& paths);
   // 显式导入 Exodus 输入网格时提取 element block、node/side set 与
@@ -171,6 +176,10 @@ class VtkViewer : public QWidget {
   void cycle_stage_representation();
 
 signals:
+  void sketch_finish_requested();
+  void sketch_cancel_requested();
+  void sketch_prompt(const QString& message);
+  void sketch_open_edges(const QList<int>& ids);
   void mesh_group_picked(int dim, int tag);
   void mesh_entity_picked(int dim, int tag);
   // 交互改动了草图 doc (增删图元/增删约束/求解回写), MainWindow 据此序列化
@@ -274,6 +283,12 @@ signals:
   int sketch_navigation_mode_ = -1;
   QList<int> sketch_selection_;           // 选中图元 id
   SketchPoint2d sketch_cursor_{};         // 最近一次鼠标世界坐标
+  friend class SketchInteraction;
+  bool part_presentation_ = false;
+  bool sketch_exact_ = false;
+  bool sketch_grid_snap_ = false;
+  double sketch_grid_ = 5;
+  int sketch_chain_last_ = -1;
   int sketch_stage_ = 0;                  // 绘制进度: 0=待首点 1/2=已定锚点
   SketchPoint2d sketch_anchor1_{};        // 第一个锚点 (线起点/圆心)
   SketchPoint2d sketch_anchor2_{};        // 第二个锚点 (弧起点, 定半径/起始角)
@@ -437,6 +452,7 @@ signals:
 
   // ---- 草图渲染/交互 (WS1) ----
   vtkSmartPointer<vtkPolyDataMapper> sketch_mapper_;         // 全部图元
+  vtkSmartPointer<vtkActor> part_edges_;
   vtkSmartPointer<vtkActor> sketch_actor_;
   vtkSmartPointer<vtkPolyDataMapper> sketch_sel_mapper_;     // 选中高亮
   vtkSmartPointer<vtkActor> sketch_sel_actor_;

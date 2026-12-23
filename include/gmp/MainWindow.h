@@ -89,6 +89,15 @@ class MainWindow : public QMainWindow {
 
  private:
   void build_menu();
+  void setup_part_tree();
+  void refresh_part_tree();
+  void begin_part();
+  bool edit_extrusion(QTreeWidgetItem* feature);
+  void run_part_ui_contract(bool beam, const QString& dir);
+  QTreeWidget* part_tree_ = nullptr;
+  QString draft_part_name_;
+  QString sketch_before_edit_;
+  QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
   void run_native_prism_contract();
   ModelChange create_thermal_prism();

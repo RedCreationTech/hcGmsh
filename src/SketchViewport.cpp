@@ -2,7 +2,8 @@
 
 #include "gmp/VtkViewer.h"
 #include "ViewportInternal.h"
-#include "ViewportInternal.h"
+#include <QApplication>
+#include <QLineF>
 #include "gmp/ViewportCamera.h"
 #include "gmp/ViewportSelection.h"
 #include <QCheckBox>
@@ -233,6 +234,7 @@ double dist2d(const SketchPoint2d& a, const SketchPoint2d& b) {
 
 
 void SketchViewport::set_sketch_document(SketchDocument* doc) {
+  host_->sketch_chain_last_ = -1;
   host_->sketch_preview_only_ = false;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_tool_ = SketchToolSelect;
@@ -248,6 +250,7 @@ void SketchViewport::set_sketch_document(SketchDocument* doc) {
   }
   const bool had_doc = (host_->sketch_doc_ != nullptr);
   host_->sketch_doc_ = doc;
+  if (host_->array_list_) host_->array_list_->parentWidget()->setVisible(!doc && !host_->part_presentation_);
   host_->sketch_selection_.clear();
   host_->sketch_stage_ = 0;
 #ifdef GMP_ENABLE_VTK_VIEWER
@@ -385,6 +388,7 @@ void SketchViewport::set_sketch_preview(const SketchDocument* doc) {
   host_->sketch_preview_doc_ = *doc;
   host_->set_sketch_document(&host_->sketch_preview_doc_);
   host_->sketch_preview_only_ = true;
+  emit host_->sketch_tool_changed(SketchToolSelect);
   host_->sketch_tool_ = SketchToolSelect;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_selection_.clear();
@@ -402,7 +406,8 @@ void SketchViewport::set_sketch_tool(int tool) {
     return;
   }
   host_->sketch_tool_ = qBound(static_cast<int>(SketchToolSelect), tool,
-                        static_cast<int>(SketchToolMove));
+                        static_cast<int>(SketchToolTrim));
+  host_->sketch_chain_last_ = -1;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_dragging_ = false;
   host_->sketch_drag_changed_ = false;
@@ -417,6 +422,8 @@ void SketchViewport::set_sketch_tool(int tool) {
                                : Qt::ArrowCursor);
   }
 #endif
+  host_->sketch_stage_ = 0;
+  host_->update_sketch_preview();
   emit host_->sketch_tool_changed(host_->sketch_tool_);
   emit host_->stage_picking_changed(host_->sketch_tool_ == SketchToolSelect);
   if (host_->sketch_tool_ == SketchToolMove) {
@@ -425,11 +432,6 @@ void SketchViewport::set_sketch_tool(int tool) {
   } else if (host_->sketch_tool_ == SketchToolSelect) {
     emit host_->stage_command_feedback(
         "草图选择：单击完整图形；Option/Alt 选择子图元，Shift 可多选。");
-  }
-  // 切换工具时取消进行中的绘制
-  if (host_->sketch_stage_ != 0) {
-    host_->sketch_stage_ = 0;
-    host_->update_sketch_preview();
   }
 }
 
@@ -487,10 +489,35 @@ SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
   if (!host_->sketch_doc_) {
     return pt;
   }
+  if (host_->sketch_exact_ || QApplication::keyboardModifiers().testFlag(Qt::AltModifier))
+    return pt;
   const double tol = host_->sketch_pick_tol();
   SketchPoint2d best = pt;
   double best_d = tol;
+  auto offer = [&](SketchPoint2d p) {
+    const auto d = dist2d(pt, p);
+    if (d < best_d) {
+      best_d = d;
+      best = p;
+    }
+  };
+  if (host_->sketch_grid_snap_) {
+    const auto g = host_->sketch_grid_;
+    offer({std::round(pt.x / g) * g, std::round(pt.y / g) * g});
+  }
+  QList<QLineF> near;
   for (const auto& e : host_->sketch_doc_->entities()) {
+    if (e.type == SketchEntityType::Line) {
+      offer({(e.p1.x + e.p2.x) / 2, (e.p1.y + e.p2.y) / 2});
+      if (SketchDocument::distance_to_entity(e, pt) <= tol) {
+        QLineF line(e.p1.x, e.p1.y, e.p2.x, e.p2.y);
+        QPointF q;
+        for (const auto& prev : near)
+          if (line.intersects(prev, &q) == QLineF::BoundedIntersection)
+            offer({q.x(), q.y()});
+        near.append(line);
+      }
+    }
     for (const SketchPointRole role : snap_roles_for(e)) {
       SketchPoint2d p;
       if (!SketchDocument::point_at_role(e, role, &p)) {
@@ -647,7 +674,7 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
       (host_->sketch_preview_only_ && host_->sketch_tool_ != SketchToolSelect)) {
     return;
   }
-  const double tol = host_->sketch_pick_tol();
+  const double tol = host_->sketch_exact_ ? 1e-8 : host_->sketch_pick_tol();
   const auto hit_selection = [this, subentity](int hit) {
     QList<int> ids;
     if (hit < 0) {
@@ -754,9 +781,36 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
         e.type = SketchEntityType::Line;
         e.p1 = host_->sketch_anchor1_;
         e.p2 = p;
-        host_->sketch_stage_ = 0;
-        if (dist2d(e.p1, e.p2) > tol) {  // 忽略零长度线
-          host_->sketch_doc_->add_entity(e);
+        if (dist2d(e.p1, e.p2) > 1e-8) {
+          auto& doc = *host_->sketch_doc_;
+          const int id = doc.add_entity(e);
+          // Only link actual shared endpoints, never nearby unsnapped points.
+          for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {
+            const auto endpoint = role == SketchPointRole::Start ? e.p1 : e.p2;
+            bool linked = false;
+            for (const auto& prior : doc.entities()) {
+              if (prior.id == id || prior.type == SketchEntityType::Circle) continue;
+              for (auto other : {SketchPointRole::Start, SketchPointRole::End}) {
+                SketchPoint2d q;
+                if (SketchDocument::point_at_role(prior, other, &q) &&
+                    dist2d(q, endpoint) < 1e-8) {
+                  SketchConstraint c;
+                  c.type = SketchConstraintType::Coincident;
+                  c.entity1 = prior.id;
+                  c.role1 = other;
+                  c.entity2 = id;
+                  c.role2 = role;
+                  doc.add_constraint(c);
+                  linked = true;
+                  break;
+                }
+              }
+              if (linked) break;
+            }
+          }
+          host_->sketch_chain_last_ = id;
+          host_->sketch_anchor1_ = p;
+          host_->sketch_cursor_ = p;
           host_->rebuild_sketch_actors();
           emit host_->sketch_modified();
         } else {
@@ -983,19 +1037,56 @@ void SketchViewport::add_constraint_for_selection(int type) {
   auto is_round = [](SketchEntityType t) {
     return t == SketchEntityType::Circle || t == SketchEntityType::Arc;
   };
-  switch (c.type) {
-    case SketchConstraintType::Horizontal:
-    case SketchConstraintType::Vertical: {
-      const SketchEntity* e = first_of(is_line);
-      if (!e) {
-        return;
+  if (c.type == SketchConstraintType::Horizontal ||
+      c.type == SketchConstraintType::Vertical ||
+      c.type == SketchConstraintType::EqualLength) {
+    auto draft = *host_->sketch_doc_;
+    QStringList targets;
+    int first = -1;
+    for (int id : sel) {
+      auto* edge = draft.entity(id);
+      if (!edge || !is_line(edge->type)) continue;
+      targets << QString::number(id);
+      if (c.type == SketchConstraintType::EqualLength) {
+        if (first < 0) {
+          first = id;
+          continue;
+        }
+        c.entity2 = first;
       }
-      c.entity1 = e->id;
-      break;
+      c.entity1 = id;
+      for (const auto& prior : draft.constraints()) {
+        if (prior.entity1 == id && c.type != SketchConstraintType::EqualLength &&
+            (prior.type == SketchConstraintType::Horizontal ||
+             prior.type == SketchConstraintType::Vertical)) {
+          emit host_->sketch_prompt(
+              QString("线 %1 已有约束 %2，请重选").arg(id).arg(prior.id));
+          return;
+        }
+      }
+      draft.add_constraint(c);
     }
+    if (targets.size() < (c.type == SketchConstraintType::EqualLength ? 2 : 1)) {
+      emit host_->sketch_prompt("请选择足够的直线");
+      return;
+    }
+    SketchSolver solver;
+    QString err;
+    if (!solver.solve(draft, &err)) {
+      emit host_->sketch_prompt("约束未应用 · 线 " + targets.join(", ") + "  " + err);
+      return;
+    }
+    *host_->sketch_doc_ = std::move(draft);
+    host_->rebuild_sketch_actors();
+    emit host_->sketch_modified();
+    emit host_->sketch_prompt(QString("已约束 %1 条线 · 剩余自由度 %2")
+                                  .arg(targets.size())
+                                  .arg(solver.last_dof()));
+    return;
+  }
+  switch (c.type) {
     case SketchConstraintType::Parallel:
-    case SketchConstraintType::Perpendicular:
-    case SketchConstraintType::EqualLength: {
+    case SketchConstraintType::Perpendicular: {
       const SketchEntity* a = first_of(is_line);
       if (!a) {
         return;
@@ -1114,8 +1205,26 @@ void SketchViewport::add_dimension_for_selection(int type, double value) {
   if (c.entity1 < 0) {
     return;
   }
-  host_->sketch_doc_->add_constraint(c);
-  host_->solve_sketch_and_refresh();
+  for (const auto& prior : host_->sketch_doc_->constraints()) {
+    if (prior.entity1 == c.entity1 && prior.entity2 == c.entity2 &&
+        prior.type == c.type && prior.driving && prior.role1 == c.role1) {
+      emit host_->sketch_prompt(
+          QString("图元 %1 已有驱动尺寸 %2 mm（约束 %3），未添加")
+              .arg(c.entity1).arg(prior.value).arg(prior.id));
+      return;
+    }
+  }
+  auto draft = *host_->sketch_doc_;
+  draft.add_constraint(c);
+  SketchSolver solver;
+  QString error;
+  if (!solver.solve(draft, &error)) {
+    emit host_->sketch_prompt(QString("图元 %1 尺寸未应用 · %2").arg(c.entity1).arg(error));
+    return;
+  }
+  *host_->sketch_doc_ = std::move(draft);
+  host_->rebuild_sketch_actors();
+  emit host_->sketch_modified();
 }
 
 

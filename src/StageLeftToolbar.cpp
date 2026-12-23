@@ -40,6 +40,7 @@ const QHash<QString, QString>& icon_key_map() {
       {"sketch-arc", "sketch_arc"},
       {"sketch-rect", "sketch_rectangle"},
       {"sketch-delete", "sketch_delete"},
+      {"sketch-trim", "bool_cut"},
       {"mesh", "open_gmsh_panel"},
       {"mesh-generate", "generate_mesh"},
       {"visualization", "open_in_viewer"},
@@ -157,9 +158,10 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
       {"sketch-circle", SketchToolDrawCircle},
       {"sketch-arc", SketchToolDrawArc},
       {"sketch-rect", SketchToolDrawRectangle},
-      {"sketch-delete", SketchToolDelete}};
+      {"sketch-delete", SketchToolDelete},
+      {"sketch-trim", SketchToolTrim}};
   const QStringList sketch_tips = {"草图选择", "绘制直线", "绘制圆",
-                                   "绘制圆弧", "绘制矩形", "删除图元"};
+                                   "绘制圆弧", "绘制矩形", "删除图元", "自动裁剪"};
   for (int i = 0; i < sketch_tools.size(); ++i) {
     auto* button = add_button(sketch_group_, sketch_tools.at(i).first,
                               sketch_tips.at(i), true);
@@ -249,6 +251,12 @@ QToolButton* StageLeftToolbar::add_button(QWidget* host, const QString& icon_key
 void StageLeftToolbar::set_context(const QString& module) {
   current_context_ = module;
   const bool sketch_context = module == "Sketch";
+  for (auto key : {"front", "right", "top", "iso", "display", "slice"}) {
+    if (auto* tool = findChild<QToolButton*>("stageTool_" + QString(key)))
+      tool->setVisible(!sketch_context);
+  }
+  for (auto* tool : findChildren<QToolButton*>())
+    tool->setFixedSize(36, sketch_context ? 26 : 34);
   if (rotate_button_) {
     rotate_button_->setVisible(!sketch_context);
   }
