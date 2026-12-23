@@ -325,7 +325,6 @@ class MeshVerification final : public QObject {
   QSettings settings{"gmp-ise", "MeshVerification"};
   Audit data, cached;
   bool active = false, oldActor = false;
-  QAction *arraysAction = nullptr;
   QSet<int> selected;
   QStringList highlighted;
   vtkNew<vtkActor> base, red, yellow, focus;
@@ -517,7 +516,6 @@ class MeshVerification final : public QObject {
     }
     data = std::move(audit);
     active = true;
-    arraysAction->setChecked(false);
     oldActor = v->actor_->GetVisibility();
     savedCamera->DeepCopy(v->renderer_->GetActiveCamera());
     v->actor_->VisibilityOff();
@@ -970,17 +968,6 @@ public:
     });
     buildDialog();
     auto menu = w->findChild<QMenu *>("meshMenu");
-    arraysAction = menu->addAction("显示网格数据与色标");
-    arraysAction->setObjectName("meshDataArrays");
-    arraysAction->setCheckable(true);
-    arraysAction->setVisible(w->module_tabs_->currentIndex() == 9);
-    connect(arraysAction, &QAction::toggled, this, [this](bool on) {
-      if (w->module_tabs_->currentIndex() != 9)
-        return;
-      if (on)
-        close();
-      v->set_part_presentation(!on, !on);
-    });
     auto action = menu->addAction("验证…");
     action->setObjectName("actionMeshVerify");
     action->setIconText("验证");
@@ -1004,8 +991,6 @@ public:
     connect(w->module_tabs_, &QTabBar::currentChanged, this, [this](int tab) {
       if (tab != 9)
         close();
-      arraysAction->setVisible(tab == 9);
-      arraysAction->setChecked(false);
       verify->setVisible(tab == 9);
       recall->setVisible(
           tab == 9 &&

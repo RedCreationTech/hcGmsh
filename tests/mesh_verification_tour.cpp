@@ -135,10 +135,10 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
           "Mesh entry or return restored the scalar view");
   };
   checkMeshView();
-  auto arrays = findChild<QAction *>("meshDataArrays");
-  check(arrays && !arrays->isChecked(), "missing array control");
-  arrays->trigger();
-  check(viewer_->mapper_->GetScalarVisibility() &&
+  check(!findChild<QAction *>("meshDataArrays"), "legacy mesh display toggle");
+  module_tabs_->setCurrentIndex(11);
+  check(viewer_->renderer_->GetGradientBackground() &&
+            viewer_->mapper_->GetScalarVisibility() &&
             viewer_->findChild<QWidget *>("viewerArrays")->isVisible(),
         "mesh data unavailable");
   module_tabs_->setCurrentIndex(1);

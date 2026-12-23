@@ -1491,11 +1491,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   part_tool->setAutoRaise(true);
   part_tool->setFixedSize(36,34);
   stage_toolbar_host_layout->insertWidget(0,part_tool,0,Qt::AlignHCenter);
-  const auto part_context = [this,part_tab,property_tab,mesh_tab,part_tool,part_menu](int index) {
+  const auto part_context = [this,part_tab,viz_tab,results_tab,mesh_tab,part_tool,part_menu](int index) {
     part_tool->setVisible(index == part_tab);
     part_menu->menuAction()->setVisible(index == part_tab);
-    viewer_->set_part_presentation(index == part_tab || index == property_tab ||
-                                      index == mesh_tab, index == mesh_tab);
+    viewer_->set_part_presentation(index != viz_tab && index != results_tab,
+                                   index == mesh_tab);
   };
   connect(module_tabs_, &QTabBar::currentChanged, this, part_context);
   part_context(module_tabs_->currentIndex());
@@ -3885,7 +3885,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               return;
             }
             if (index == mesh_tab) {
-              show_workspace(mesh_work_window_);
+              mesh_work_window_->hide();
             } else if (index == job_tab) {
               show_workspace(job_work_window_);
               // 打开 Job 工作窗时自动同步 LIMS 任务列表；网络失败只记日志。
@@ -4804,9 +4804,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               if (instance_command_) instance_command_(item);
               else open_property_form(item);
             } else if (kind == "Mesh" && mesh_work_window_) {
-              mesh_work_window_->show();
-              mesh_work_window_->raise();
-              mesh_work_window_->activateWindow();
+              module_tabs_->setCurrentIndex(9);
+              mesh_work_window_->hide();
             } else if (kind != "Mesh" && kind != "Jobs" &&
                        kind != "Results") {
               open_property_form(item);
@@ -6883,7 +6882,7 @@ void MainWindow::build_model_tree() {
               } else if (kind == "Parts") {
                 open_label = "Open Part Editor";
               } else if (kind == "Mesh") {
-                open_label = "Open Mesh Workspace";
+                open_label = "进入网格模块";
               } else if (kind == "Jobs") {
                 open_label = "Open Job Workspace";
               } else if (kind == "Results") {
@@ -6904,10 +6903,8 @@ void MainWindow::build_model_tree() {
                       [this, item, kind]() {
                 model_tree_->setCurrentItem(item);
                 if (kind == "Mesh") {
-                  if (mesh_work_window_) {
-                    mesh_work_window_->show();
-                    mesh_work_window_->raise();
-                  }
+                  module_tabs_->setCurrentIndex(9);
+                  mesh_work_window_->hide();
                 } else if (kind == "Jobs") {
                   if (job_work_window_) {
                     job_work_window_->show();

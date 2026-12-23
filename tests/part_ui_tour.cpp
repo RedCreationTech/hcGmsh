@@ -907,10 +907,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     module_tabs_->setCurrentIndex(9);
     wait(820);
     check(!variables->isVisible(), "Mesh must start without scalar arrays");
-    auto arrays = findChild<QAction *>("meshDataArrays");
-    check(arrays && !arrays->isChecked(), "Mesh array toggle unavailable");
-    arrays->trigger();
-    check(variables->isVisible(), "Mesh must restore mesh arrays");
+    check(!findChild<QAction *>("meshDataArrays"), "old viewport toggle");
+    module_tabs_->setCurrentIndex(11);
+    check(variables->isVisible(), "Visualization must restore mesh arrays");
     module_tabs_->setCurrentIndex(1);
     wait(1100);
     check(!variables->isVisible() && viewer_->stage_data_visible(),

@@ -1209,7 +1209,9 @@ void VtkViewer::init_vtk() {
   render_window_->AddRenderer(renderer_);
   vtk_widget_->setRenderWindow(render_window_);
 
-  renderer_->SetBackground(0.12, 0.12, 0.12);
+  renderer_->SetBackground(.79,.86,.93);
+  renderer_->SetBackground2(.15,.27,.44);
+  renderer_->GradientBackgroundOn();
 
   auto* interactor = render_window_->GetInteractor();
   if (!interactor) {
@@ -2002,13 +2004,9 @@ void VtkViewer::set_part_presentation(bool enabled, bool mesh) {
   if (array_list_) array_list_->parentWidget()->setVisible(!enabled && !sketch_doc_);
 #ifdef GMP_ENABLE_VTK_VIEWER
   if (renderer_) {
-    renderer_->SetBackground(enabled ? .61 : .12, enabled ? .68 : .12, enabled ? .77 : .12);
-    renderer_->SetBackground2(.09,.16,.25);
-    if (mesh_presentation_) {
-      renderer_->SetBackground(.79, .86, .93);
-      renderer_->SetBackground2(.15, .27, .44);
-    }
-    renderer_->SetGradientBackground(enabled);
+    renderer_->SetBackground(.79, .86, .93);
+    renderer_->SetBackground2(.15, .27, .44);
+    renderer_->GradientBackgroundOn();
   }
   if ((!enabled || mesh_presentation_) && part_edges_) part_edges_->VisibilityOff();
   if (part_presentation_ && !enabled && mode_ == DataMode::Mesh && mapper_) {
