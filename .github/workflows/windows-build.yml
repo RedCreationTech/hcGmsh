@@ -28,12 +28,14 @@ jobs:
       - name: 安装 conda-forge 预编译依赖 (qt6-main / vtk / gmsh)
         # libxml2/liblzma 在 conda-forge 上做了拆分, 运行包不含头文件与导入库,
         # VTK 的 cmake find-package 需要对应的 -devel 包
+        # VTK 9.7 的 CMake 配置请求 FastFloat 8.0.0，9.x 不提供兼容目标。
         uses: mamba-org/setup-micromamba@v2
         with:
           environment-name: gmp-win
           create-args: >-
             qt6-main
-            vtk
+            vtk=9.7
+            fast_float=8
             gmsh
             libxml2-devel
             liblzma-devel

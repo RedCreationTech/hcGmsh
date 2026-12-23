@@ -90,9 +90,11 @@ $env:PATH = "$dllDir;$env:PATH"
 
 Write-Host "==> CMake configure"
 cmake @cmakeArgs
+if ($LASTEXITCODE -ne 0) { throw "CMake 配置或生成失败，退出码 $LASTEXITCODE" }
 
 Write-Host "==> Build ($BuildType)"
 cmake --build (Join-Path $RepoRoot $BuildDir) --config $BuildType -j $env:NUMBER_OF_PROCESSORS
+if ($LASTEXITCODE -ne 0) { throw "CMake 编译或链接失败，退出码 $LASTEXITCODE" }
 
 $exe = Join-Path $RepoRoot "$BuildDir\$BuildType\gmp_ise.exe"
 if (-not (Test-Path $exe)) { throw "未找到构建产物: $exe" }
