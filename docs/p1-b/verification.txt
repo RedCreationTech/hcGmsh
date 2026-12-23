@@ -2,7 +2,7 @@ GMP-ISE · 2026-12-23 · P1 第二批 · TASK-015～017 · TEST-009 双区直梁
 macOS · Qt 6 · Gmsh MSH 2.2
 cmake --build build -j4 --target gmp_ise
 GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_p1b_ GMP_PART_RECORD=1
-录屏 H.264 · 1368 × 804 · 20 fps · 66.75 s · 1335 帧 · FFmpeg 全片解码通过
+录屏 H.264 · 1368 × 804 · 20 fps · 69.30 s · 1386 帧 · FFmpeg 全片解码通过
 本地文件 mesh-ui-tour.mp4 由 tools/encode_part_ui_tour.py --batch P1B 生成。视频不入库。
 
 mesh_ui_p1b_sweep PASS cells=112 shared=15 minDetJac>0

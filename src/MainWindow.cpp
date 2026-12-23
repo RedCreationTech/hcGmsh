@@ -1004,6 +1004,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             const QString kind = item->data(0, kNavigationKindRole).toString();
             const QString path = item->data(0, kNavigationPathRole).toString();
             if (kind == "Results") {
+              if (cae_editor_ && cae_editor_("ResultFile", path, false)) return;
               if (!path.isEmpty() && viewer_) {
                 const QString ext = QFileInfo(path).suffix().toLower();
                 if (ext == "e" || ext == "exo" || ext == "exodus") {
@@ -3078,6 +3079,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (!workspace) {
       return;
     }
+    if (cae_editor_) {
+      if (workspace == mesh_work_window_) { module_tabs_->setCurrentIndex(9); return; }
+      if (workspace == visualization_work_window_) { module_tabs_->setCurrentIndex(11); return; }
+      if (workspace == results_work_window_ || workspace == job_work_window_) {
+        cae_editor_("Jobs",{},false); return;
+      }
+    }
     // 每次激活前复用公共越界恢复，第二屏移除后窗口回到可视区。
     clamp_window_to_screen(workspace);
     workspace->show();
@@ -4969,16 +4977,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     reset_tool_group_layout(false);
   }
   layout_ready_ = true;
-  if (layout_settings.value("ui/layout/v2/module_workspace_visible", false)
+  if (!cae_editor_ && layout_settings.value("ui/layout/v2/module_workspace_visible", false)
           .toBool()) {
     module_work_window_->show();
   } else {
     module_work_window_->hide();
   }
-  auto restore_workspace_visibility = [&layout_settings](
+  auto restore_workspace_visibility = [this,&layout_settings](
                                           QDockWidget* workspace,
                                           const QString& key) {
     if (!workspace) {
+      return;
+    }
+    if (cae_editor_) {
+      workspace->toggleViewAction()->setVisible(false);
+      workspace->hide();
       return;
     }
     workspace->setVisible(layout_settings.value(key, false).toBool());
@@ -6968,6 +6981,7 @@ void MainWindow::build_model_tree() {
                 } else if (kind == "Jobs") {
                   if (cae_editor_) cae_editor_("Jobs",item->text(0),false);
                 } else if (kind == "Results") {
+                  if (cae_editor_ && cae_editor_("Results",item->text(0),false)) return;
                   if (results_work_window_) {
                     results_work_window_->show();
                     results_work_window_->raise();
@@ -8386,8 +8400,9 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
         }
       });
     } else if (kind == "Results") {
-      auto* open_ws = menu->addAction("Open Results Workspace");
+      auto* open_ws = menu->addAction("作业结果…");
       connect(open_ws, &QAction::triggered, this, [this, show_workspace]() {
+        if (cae_editor_ && cae_editor_("Jobs",{},false)) return;
         show_workspace(results_work_window_);
       });
       auto* import = menu->addAction("Import Result File...");
@@ -8457,6 +8472,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
     auto* open_view = menu->addAction("Open in Viewer");
     open_view->setEnabled(!path.isEmpty());
     connect(open_view, &QAction::triggered, this, [this, path]() {
+      if (cae_editor_ && cae_editor_("ResultFile",path,false)) return;
       if (!viewer_ || path.isEmpty()) {
         return;
       }

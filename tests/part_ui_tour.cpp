@@ -1,5 +1,5 @@
-#include "gmp/MainWindow.h"
 #include "UiTourRecording.h"
+#include "gmp/MainWindow.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <QAction>
@@ -47,6 +47,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       throw std::runtime_error(msg.toStdString());
   };
   action_new_->trigger();
+  module_tabs_->setCurrentIndex(1);
   auto parts = find_root_item("Parts");
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
@@ -185,18 +186,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
   };
+  auto mark = [&](QString label) {
+    if (!record)
+      return;
+    QFile file(clip + "/steps.txt");
+    check(file.open(QIODevice::Append), "cannot save recording markers");
+    QTextStream(&file) << clock.elapsed() << " " << label << "\n";
+  };
+  if (!batchB)
+    mark("创建部件，进入草图编辑器");
   part_tree_->verticalScrollBar()->setValue(0);
   wait(550);
   start();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   if (batchB) {
-    auto mark = [&](QString label) {
-      if (!record)
-        return;
-      QFile file(clip + "/steps.txt");
-      check(file.open(QIODevice::Append), "cannot save recording markers");
-      QTextStream(&file) << clock.elapsed() << " " << label << "\n";
-    };
     const bool integrated = batchB == 4;
     const double original = 400000 - M_PI * 100 * 10;
     auto instances = [&] { return find_root_item("Assembly"); };
@@ -743,6 +746,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   }
 #endif
   if (!beam) {
+    mark("连续画线、撤销和闭合轮廓");
     tool("line");
     coord(-40, -25);
     coord(40, -25);
@@ -788,6 +792,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       check(viewer_->sketch_selection().size() == (mode == 4 ? 0 : 1),
             "incorrect crossing or exterior filter");
     }
+    mark("选择过滤、水平约束与尺寸冲突检查");
     filters->setCurrentIndex(1);
     button("addConstraint");
     button("applyConstraint");
@@ -820,6 +825,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               !sketches->childCount() && !features->childCount(),
           "cancel left objects");
   } else {
+    mark("绘制两个翼缘和腹板");
     tool("rect");
     coord(-30, 40);
     coord(30, 50);
@@ -828,6 +834,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     coord(-5, -45);
     coord(5, 45);
     check(active_sketch_doc_->entity_count() == 12, "rectangle input failed");
+    mark("预览裁剪，保留闭合工字形轮廓");
     tool("trim");
     for (int sign : {1, -1}) {
       for (QPointF xy : {QPointF(0, 40), QPointF(-5, 42.5), QPointF(5, 42.5),
@@ -866,6 +873,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 viewer_->current_mesh_dimension() == 3,
             "missing solid preview");
     };
+    mark("确认拉伸深度，创建实体部件");
     finish(200);
     check(parts->childCount() == 1 && features->childCount() == 1,
           "extrusion missing");
@@ -879,6 +887,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     coord(-16, -12);
     coord(16, 12);
     finish(35);
+    mark("保存并重开两个部件，编辑首个拉伸特征");
     auto path = dir + "/two-parts.gmp.yaml";
     check(save_project(path) && load_project(path), "save/reopen failed");
     wait(850);
@@ -909,9 +918,15 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(!variables->isVisible(), "Mesh must start without scalar arrays");
     check(!findChild<QAction *>("meshDataArrays"), "old viewport toggle");
     module_tabs_->setCurrentIndex(11);
+    wait(850);
     auto field = findChild<QComboBox *>("caePrimaryField");
-    check(!variables->isVisible() && field && field->isVisible() && field->count()>0,
-          "Visualization must restore mesh arrays in the primary field selector");
+    check(!variables->isVisible() && field && field->isVisible() &&
+              field->count() > 0,
+          QString("Visualization primary field selector: legacy=%1 visible=%2 "
+                  "entries=%3")
+              .arg(variables->isVisible())
+              .arg(field && field->isVisible())
+              .arg(field ? field->count() : -1));
     module_tabs_->setCurrentIndex(1);
     wait(1100);
     check(!variables->isVisible() && viewer_->stage_data_visible(),

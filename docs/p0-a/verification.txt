@@ -1,5 +1,6 @@
 GMP-ISE  P0 A  2026-12-23  macOS / Qt 6
 GMP_TOUR_REAL_CLICKS=1  GMP_TOUR_STEP_FILTER=part_ui_a_  GMP_PART_RECORD=1
+2026-12-23 按当前建模视口重录，两个场景均通过。最新录屏源目录 /tmp/cae-new-a2，下方原批次分析证据保留。
 
 part_ui_a_sketch PASS
 part_ui_a_beam PASS

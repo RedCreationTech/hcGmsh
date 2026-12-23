@@ -1,5 +1,6 @@
 GMP-ISE 2026-12-23 · P0 B 定向巡览 · macOS Qt 6
 GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=part_ui_b_ GMP_PART_RECORD=1
+2026-12-23 按当前建模视口重录，两个场景均通过。最新录屏源目录 /tmp/cae-new-b1，下方原批次分析证据保留。
 
 part_ui_b_cut PASS volume 328584.073464 groups QList(cell_37ccafed_1, cell_37ccafed_2)
 part_ui_b_regions PASS volume 360000.000000 groups QList(cell_b5543501_1, cell_b5543501_2)

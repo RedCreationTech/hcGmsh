@@ -1048,11 +1048,6 @@ class CaeWorkspace : public QObject {
     notice(QFileInfo(file).fileName() + "  ·  原始结果单位");
     auto f = new QFormLayout;
     l->addLayout(f);
-    auto vars = choice(f, "主变量", "caeField", {});
-    vars->setModel(v->array_combo_->model());
-    vars->setCurrentIndex(v->array_combo_->currentIndex());
-    connect(vars, &QComboBox::currentIndexChanged, v->array_combo_,
-            &QComboBox::setCurrentIndex);
     auto a = line(l);
     for (auto pair : QList<QPair<QString, QCheckBox *>>{
              {"变形", v->deform_enable_}, {"探针", v->probe_enable_}}) {
@@ -1954,6 +1949,44 @@ public:
       return toolbar(tab, l);
     };
     w->cae_editor_ = [this](QString k, QString name, bool add) {
+      if (k == "Results" || k == "ResultFile") {
+        auto path =
+            k == "Results" ? data(row(k, name))["path"].toString() : name;
+        if (path.isEmpty()) {
+          manager("Jobs");
+          return true;
+        }
+        if (!QFileInfo(path).isFile()) {
+          notice("结果文件不存在，请重新关联");
+          return true;
+        }
+        auto ext = QFileInfo(path).suffix().toLower();
+        if (QStringList{"e", "exo", "exodus", "msh"}.contains(ext)) {
+          for (auto job : rows("Jobs")) {
+            if (data(job)["exodus"].toString() == path) {
+              results(job->text(0));
+              return true;
+            }
+          }
+          close();
+          w->module_tabs_->setCurrentIndex(11);
+          if (ext == "msh")
+            v->set_mesh_file(path);
+          else
+            v->set_exodus_file(path);
+        } else if (QStringList{"csv", "txt", "log", "yaml", "yml"}.contains(
+                       ext)) {
+          auto l = window("结果 · " + QFileInfo(path).fileName(), 610);
+          auto preview = new QPlainTextEdit(readText(path));
+          preview->setReadOnly(true);
+          l->addWidget(preview);
+          notice("只读预览 · 最多显示前 1 MiB");
+          button(l, "关闭", "caeClose", [this] { close(); });
+          show();
+        } else
+          notice("当前格式不支持预览");
+        return true;
+      }
       if (!QStringList{"Steps", "BC", "Loads", "Outputs", "Interactions",
                        "Jobs"}
                .contains(k))

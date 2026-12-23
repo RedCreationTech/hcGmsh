@@ -1,5 +1,6 @@
 GMP-ISE · 2026-12-23 · P0 C · macOS Qt 6
 GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=part_ui_c_ GMP_PART_RECORD=1
+2026-12-23 按当前建模视口重录，两个场景均通过。最新录屏源目录 /tmp/cae-new-c1，下方原批次分析证据保留。
 原始工程及录屏帧所在目录 /tmp/gmp-p0c-5
 
 part_ui_c_instances PASS 6 instances, 6 unique IDs, 1 part, Z max 87

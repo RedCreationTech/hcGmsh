@@ -1,0 +1,36 @@
+# CAE 交互功能自测
+
+2026-12-23 · [本地完整视频](cae-ui-self-test.mp4) · [目标与逐项验收依据](<GMP-ISE 对标 Abaqus 的 CAE 操作改造目标与任务清单.md>) · [剩余任务](CAE交互改造剩余任务清单.md)
+
+8 批共 16 条定向巡览通过。视频按操作顺序合并本轮各批应用窗口录屏，分段有独立夹具。各段使用 Qt 鼠标和键盘事件、控件参数赋值及必要的工程加载接口。未运行全量巡览或全量 CTest。每章开始位置采用视频内的精确时间。
+
+| 起点 | 章节及实测记录 | 巡览过滤词 | 已核对的操作 |
+|---|---|---|---|
+| 00:00.00 | [P0 A](p0-a/verification.txt) | `part_ui_a_` | 连画、撤销、约束冲突、裁剪、工字梁拉伸、双部件重开、可视化主变量 |
+| 01:00.80 | [P0 B](p0-b/verification.txt) | `part_ui_b_` | 面上开孔、平面切分、两种材料和截面、重叠处理 |
+| 02:41.55 | [P0 C](p0-c/verification.txt) | `part_ui_c_` | 六实例线性阵列、上游长度改为 60 后回退、恢复为 240 并重开 |
+| 04:34.70 | [P1 A](p1-a/verification.txt) | `mesh_ui_p1a_` | 反转单元 407 阻断提交，修复后复查警告单元 903 |
+| 05:22.40 | [P1 B](p1-b/verification.txt) | `mesh_ui_p1b_` | 扫掠 112 个单元、共享 15 个节点，自由划分 4143 个单元 |
+| 06:31.70 | [P1 C](p1-c/verification.md) | `cae_p1c_` | 传递及停用、输出、主次区域、作业预检、两份历史结果和结果树重开 |
+| 07:40.80 | [P1 D](p1-d/verification.md) | `cae_p1d_` | 圆周阵列取消和重开、刚度输入、截面与轮廓手算 |
+| 08:24.65 | [P2 A](p2-a/verification.md) | `cae_p2a_` | 模型复制、材料及网格隔离、工况对比、草图与 BREP 交换、MCP 创建回放 |
+
+## 视频核验
+
+本地视频使用 H.264、1368 × 804、20 fps，总计 10,952 帧，547.60 秒。已用 FFmpeg 全片解码，检查八个章节标记及[各段首帧](cae-ui-chapters.jpg)。P0 的旧视频已重录，录制前先进入部件模块。网格模块关闭验证后保留实体与网格边，结果树重开场结果时使用顶部主变量控件。MP4 均由 Git 忽略，仓库保留截图、测试、生成脚本与本页索引。
+
+实际求解未启动。分析章节以已有自由膨胀和约束膨胀结果核对来源与显示，未验证重新提交、求解精度或远端调度。交互依据为手册和已有截图，仍须用 Abaqus 实机逐项复核。完整视频覆盖表内已实现流程，各任务的完整验收以剩余清单为准。
+
+## 定向重录
+
+以下示例仅运行 P1 第三批的两个场景。每次选择与改动直接相关的一批，使用新目录。其他章节的编码参数按表中顺序为 `A`、`B`、`C`、`P1A`、`P1B`、`P1C`、`P1D`、`P2A`。需要带 drawtext 的 FFmpeg 和 ffprobe。编码脚本默认使用 macOS 黑体，其他平台可指定 `--font`。
+
+```bash
+cmake --build build -j4 --target gmp_ise
+capture=$(mktemp -d)
+GMP_SCREENSHOT_DIR="$capture" GMP_TOUR_REAL_CLICKS=1 GMP_PART_RECORD=1 \
+  GMP_TOUR_STEP_FILTER=cae_p1c_ ./build/gmp_ise
+python3 tools/encode_part_ui_tour.py "$capture" --batch P1C
+```
+
+八段本地视频齐备后，运行 `python3 tools/compose_cae_self_test.py`。脚本核对编码参数、帧数与章节数，并在全片解码通过后替换总视频。

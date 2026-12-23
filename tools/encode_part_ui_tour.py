@@ -9,7 +9,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"B": (("cut", "开孔件"), ("regions", "无孔件")),
+    stages = {"A": (("sketch", "草图"), ("beam", "工字梁")),
+              "B": (("cut", "开孔件"), ("regions", "无孔件")),
               "C": (("instances", "装配"), ("rebuild", "工字梁")),
               "P1C": (("steps", "分析设置"), ("jobs", "作业与结果")),
               "P1D": (("pattern", "圆周阵列"), ("profiles", "截面与材料")),
@@ -59,7 +60,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()

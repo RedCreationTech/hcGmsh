@@ -338,7 +338,23 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
             "model mesh changed");
     }
     button("caeClose");
-    qInfo("cae_p1c_jobs PASS created=1 historical=2 jobs_started=0");
+    mark("从结果树重开场结果，检查主变量与窗口");
+    auto file = src + "free_out.e";
+    upsert_result_item(file, "free");
+    auto item = find_child_by_param(find_root_item("Results"), "path", file);
+    check(item, "result tree");
+    model_tree_->setCurrentItem(item);
+    model_tree_->itemDoubleClicked(item, 0);
+    wait(1450);
+    check(viewer_->current_file() == file && get("caeCurve") &&
+              get("caePrimaryField") && !results_work_window_->isVisible() &&
+              !visualization_work_window_->isVisible() &&
+              !findChild<QWidget *>("caeField"),
+          "result reopening");
+    button("caeBack");
+    button("caeClose");
+    qInfo("cae_p1c_jobs PASS created=1 historical=2 jobs_started=0 "
+          "result_reopen=1");
   } else if (scenario == 2) {
     auto instances = find_root_item("Assembly");
     auto start = [&] {
