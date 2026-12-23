@@ -193,6 +193,7 @@ add_executable(gmp_ise
   src/GmshPanel.cpp
   src/SketchInteraction.cpp
   src/PartWorkflow.cpp
+  src/PartOperations.cpp
   src/SketchPanel.cpp
   include/gmp/SketchPanel.h
   src/PartFeaturePanel.cpp

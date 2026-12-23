@@ -404,7 +404,9 @@ void ResultViewport::on_array_changed(int index) {
     double range[2] = {0.0, 1.0};
     array->GetRange(range);
     host_->mapper_->SelectColorArray(name.toUtf8().constData());
-    host_->mapper_->ScalarVisibilityOn();
+    // Late array updates must preserve the Part/Property geometry view.
+    host_->mapper_->SetScalarVisibility(
+        !host_->part_presentation_ || host_->mode_ != VtkViewer::DataMode::Mesh);
     if (host_->auto_range_->isChecked()) {
       // 两个端点必须作为一个范围原子更新。逐个 setValue() 会分别触发
       // host_->on_apply_range()；当新最小值大于旧最大值时，VTK 会短暂收到

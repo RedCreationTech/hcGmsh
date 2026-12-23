@@ -1,0 +1,57 @@
+"""Encode the P0 B Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
+import argparse
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def encode(root, output, font):
+    timeline = []
+    labels = []
+    duration = 0.0
+    for stage, title in (("cut", "开孔件"), ("regions", "无孔件")):
+        folder = root / stage
+        frames = sorted(folder.glob("*.jpg"), key=lambda p: int(p.stem))
+        if not frames:
+            raise ValueError(f"No frames in {folder}")
+        start = int(frames[0].stem)
+        for number, line in enumerate((folder / "steps.txt").read_text().splitlines()):
+            stamp, message = line.split(" ", 1)
+            t = max(0, int(stamp) - start) / 1000 if number else 0
+            labels.append((duration + t, f"{title}    {message}"))
+        for i, frame in enumerate(frames):
+            dt = ((int(frames[i + 1].stem) - int(frame.stem)) / 1000
+                  if i + 1 < len(frames) else 1.2)
+            name = str(frame.resolve()).replace("'", "'\\''")
+            timeline.extend([f"file '{name}'", f"duration {dt:.3f}"])
+            duration += dt
+    timeline.append(timeline[-2])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        (work / "frames.txt").write_text("\n".join(timeline))
+        (work / "font.ttc").symlink_to(font.resolve(strict=True))
+        filters = ["fps=20", "pad=ceil(iw/2)*2:ceil(ih/2)*2+64:0:64:color=0x142940",
+                   "drawbox=x=0:y=0:w=8:h=64:color=0x21B4AA:t=fill",
+                   "drawtext=fontfile=font.ttc:fontsize=19:fontcolor=0x83E1D7:"
+                   "x=28:y=22:text='GMP-ISE    /    P0  B'"]
+        for i, (t, label) in enumerate(labels):
+            end = labels[i + 1][0] if i + 1 < len(labels) else duration + 1
+            (work / f"{i}.txt").write_text(label)
+            filters.append("drawtext=fontfile=font.ttc:fontsize=23:fontcolor=white:"
+                           f"x=255:y=20:textfile={i}.txt:expansion=none:"
+                           f"enable='gte(t,{t})*lt(t,{end})'")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat",
+                        "-safe", "0", "-i", "frames.txt", "-vf", ",".join(filters),
+                        "-an", "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
+                        "-movflags", "+faststart", str(output.resolve())],
+                       cwd=work, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--output", type=Path, default=Path("docs/p0-b/part-ui-tour.mp4"))
+    parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
+    args = parser.parse_args()
+    encode(args.folder, args.output, args.font)

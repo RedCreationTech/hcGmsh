@@ -159,10 +159,38 @@ void MainWindow::refresh_part_tree() {
     for (int j = 0; j < root->childCount(); ++j) {
       auto child = root->child(j);
       auto row = mirror(branch, child);
+      if (kind == "Sections") {
+        const auto refs = params(child).value("block").toString().split(
+            ' ', Qt::SkipEmptyParts);
+        for (const auto &ref : refs) {
+          if (ref.startsWith("cell_") && !mesh_snapshot_.has_group(ref, 3)) {
+            row->setForeground(0, QColor("#b54b19"));
+            row->setText(0, row->text(0) + " · 区域过期");
+            row->setToolTip(0,
+                            ref + " · 请在截面指派管理器中删除过期指派后重选");
+            break;
+          }
+        }
+      }
       if (root != parts)
         continue;
       auto name = child->text(0);
       owners[name] = owners.contains(name) ? nullptr : row;
+      auto cells = params(child)
+                       .value("cell_groups")
+                       .toString()
+                       .split(' ', Qt::SkipEmptyParts);
+      if (!cells.isEmpty()) {
+        auto folder =
+            new Item(row, QStringList{QString("体域 (%1)").arg(cells.size())});
+        for (int k = 0; k < cells.size(); ++k) {
+          auto region =
+              new Item(folder, QStringList{QString("Cell-%1").arg(k + 1)});
+          region->setToolTip(0, cells[k]);
+          region->setData(0, Qt::UserRole + 2, cells[k]);
+          region->setData(0, Qt::UserRole + 3, id(child));
+        }
+      }
       auto ref = params(child).value("sketch").toString();
       if (auto sketch = named(sketches, ref))
         mirror(row, sketch);

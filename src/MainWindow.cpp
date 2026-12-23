@@ -2300,10 +2300,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   connect(sketch_panel_, &SketchPanel::finish_edit_requested,
           viewer_, &VtkViewer::sketch_finish_requested);
   connect(viewer_, &VtkViewer::sketch_finish_requested, this, [this, close_sketch_editor] {
+    if (face_sketch_exit_ && face_sketch_exit_(true)) return;
     if (!draft_part_name_.isEmpty() && !edit_extrusion(nullptr)) return;
     close_sketch_editor();
   });
   connect(viewer_, &VtkViewer::sketch_cancel_requested, this, [this,close_sketch_editor] {
+    if (face_sketch_exit_ && face_sketch_exit_(false)) return;
     if (active_sketch_item_ && active_sketch_doc_)
       active_sketch_doc_->from_yaml_string(sketch_before_edit_);
     close_sketch_editor();
@@ -4829,6 +4831,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   });
 
   setup_part_tree();
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  setup_part_operations(center_layout,stage_toolbar_host_layout);
+#endif
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
   const QByteArray window_geometry =
@@ -8550,7 +8555,47 @@ ModelValidator MainWindow::model_validator() const {
 
 QVariantList MainWindow::collect_workflow_issues() const {
   sync_property_editor_groups_from_snapshot();
-  return model_validator().validate(collect_model_entries());
+  auto entries = collect_model_entries();
+  auto issues = model_validator().validate(entries);
+  // Only check the explicit cell groups of parts processed in the Part UI.
+  // Independent thermal and mechanical material blocks are not primary
+  // sections.
+  QHash<QString, QStringList> owners;
+  for (const auto &entry : entries) {
+    if (entry.kind != "Sections" ||
+        entry.params.value("type") != "SolidSection")
+      continue;
+    for (const auto &group : entry.params.value("block").toString().split(
+             QRegularExpression("\\s+"), Qt::SkipEmptyParts))
+      owners[group].append(entry.name);
+  }
+  for (const auto &entry : entries) {
+    if (entry.kind != "Parts")
+      continue;
+    for (const auto &group : entry.params.value("cell_groups")
+                                 .toString()
+                                 .split(' ', Qt::SkipEmptyParts)) {
+      if (!mesh_snapshot_.has_group(group, 3))
+        continue;
+      const auto names = owners.value(group);
+      if (names.size() == 1)
+        continue;
+      const QString detail =
+          names.isEmpty() ? "未指派实体截面" : "主截面重叠 " + names.join(", ");
+      issues.append(
+          QVariantMap{{"severity", "error"},
+                      {"stage", "model"},
+                      {"root", "Parts"},
+                      {"field", "cell_groups"},
+                      {"object", entry.name},
+                      {"object_id", entry.id},
+                      {"code", names.isEmpty() ? "CELL_SECTION_MISSING"
+                                               : "CELL_SECTION_OVERLAP"},
+                      {"message", group + " · " + detail},
+                      {"remedy", "请在属性模块的截面指派管理器中核对体域"}});
+    }
+  }
+  return issues;
 }
 
 void MainWindow::sync_property_editor_groups_from_snapshot() const {
@@ -22471,6 +22516,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_prism_contract", [this]() { run_native_prism_contract(); }, this});
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  steps.append({"part_ui_b_cut", [this,dir]{run_part_ui_contract(false,dir,1);}, this});
+  steps.append({"part_ui_b_regions", [this,dir]{run_part_ui_contract(false,dir,2);}, this});
+#endif
   steps.append({"part_ui_a_sketch", [this,dir]{run_part_ui_contract(false,dir);}, this});
   steps.append({"part_ui_a_beam", [this,dir]{run_part_ui_contract(true,dir);}, this});
   const QString step_filter =
@@ -22513,7 +22562,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
             // This contract spins nested event loops for loopback MCP calls.
             // Keep its screenshot delay independent of the RPC duration.
             const bool native_test = steps[*state].name.startsWith("native_") ||
-                                     steps[*state].name.startsWith("part_ui_a_");
+                                     steps[*state].name.startsWith("part_ui_");
             if (native_test || steps[*state].name == "main_window_maximize_expands") {
               timer->stop();
             }

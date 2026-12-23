@@ -284,6 +284,8 @@ signals:
   QList<int> sketch_selection_;           // 选中图元 id
   SketchPoint2d sketch_cursor_{};         // 最近一次鼠标世界坐标
   friend class SketchInteraction;
+  friend class PartOperations;
+  friend class MainWindow;
   bool part_presentation_ = false;
   bool sketch_exact_ = false;
   bool sketch_grid_snap_ = false;

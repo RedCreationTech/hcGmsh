@@ -1,0 +1,24 @@
+GMP-ISE 2026-12-23 · P0 B 定向巡览 · macOS Qt 6
+GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=part_ui_b_ GMP_PART_RECORD=1
+
+part_ui_b_cut PASS volume 328584.073464 groups QList(cell_37ccafed_1, cell_37ccafed_2)
+part_ui_b_regions PASS volume 360000.000000 groups QList(cell_b5543501_1, cell_b5543501_2)
+
+第一例在 YZ 端面开半径 10 mm 的贯穿孔，退回无效终止面后选择贯穿。第二例使用无孔长方体，确认前取消切分并重试。
+两个工程均沿 X=0 切分并指派铜、钢材料，检查一个 Part、两个 Cell、两个不同物理体组。
+第二例检查漏配和重叠产生预检错误，删除重叠后再分配，最终不再报这两类错误。
+保存重开后复核截面 block、物理体组和生成的 [Materials] 文本。未进行求解。
+应用内巡览使用 Qt 键鼠事件和部分接口调用，视频记录测试窗口及对话框。未做 Abaqus 实机对照。
+
+以下为独立检查保存网格的结果。长度按草图 mm 计，体积单位为 mm³。
+计算方法为对每个物理组按四面体顶点坐标累加绝对体积。共享面按节点编号相同的三角形统计。
+开孔件每半体解析体积约 164292.036732，直边单元近似圆孔，误差限 0.2%。无孔件每半体应为 180000。
+
+cut
+Copper  block=cell_37ccafed_1  X=[-50, 0]  TET4=6513  V=164386.739721 mm^3
+Steel  block=cell_37ccafed_2  X=[0, 50]  TET4=6432  V=164386.714640 mm^3
+Shared triangles at X=0: 226
+regions
+Copper  block=cell_b5543501_1  X=[-50, 0]  TET4=616  V=180000.000000 mm^3
+Steel  block=cell_b5543501_2  X=[0, 50]  TET4=613  V=180000.000000 mm^3
+Shared triangles at X=0: 68

@@ -20,6 +20,8 @@
 #include "gmp/ModelSession.h"
 
 class QPlainTextEdit;
+class QVBoxLayout;
+#include <functional>
 class QAction;
 class QPushButton;
 class QLineEdit;
@@ -93,7 +95,10 @@ class MainWindow : public QMainWindow {
   void refresh_part_tree();
   void begin_part();
   bool edit_extrusion(QTreeWidgetItem* feature);
-  void run_part_ui_contract(bool beam, const QString& dir);
+  friend class PartOperations;
+  void setup_part_operations(QVBoxLayout* center, QVBoxLayout* tools);
+  std::function<bool(bool)> face_sketch_exit_;
+  void run_part_ui_contract(bool beam, const QString& dir, int batchB = 0);
   QTreeWidget* part_tree_ = nullptr;
   QString draft_part_name_;
   QString sketch_before_edit_;
