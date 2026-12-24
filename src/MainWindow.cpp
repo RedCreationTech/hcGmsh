@@ -1,3 +1,4 @@
+#include <QScopedValueRollback>
 #include "gmp/InputWorkflow.h"
 #include "gmp/ThermalPrism.h"
 #include "gmp/MooseSnapshot.h"
@@ -495,6 +496,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   module_selector_->setObjectName("workContextModule");
   module_selector_->setMinimumWidth(132);
   for (int i = 0; i < module_tabs_->count(); ++i) {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+    if (i == 0 || i == 3 || i == 4 || i == 12) continue;
+#endif
     module_selector_->addItem(module_tabs_->tabText(i), i);
   }
   module_selector_->setToolTip("Select the active work module.");
@@ -1128,7 +1132,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                                        Qt::AlignHCenter);
   stage_toolbar_scroll->setWidget(stage_toolbar_host);
   stage_layout->addWidget(stage_toolbar_scroll);
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  auto* viewportLayout = new QVBoxLayout;
+  viewportLayout->setSpacing(0);
+  auto* title = new QLabel(stage_host);
+  title->setObjectName("caeViewportTitle");
+  title->setTextFormat(Qt::PlainText);
+  title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  title->setStyleSheet("QLabel#caeViewportTitle {background:#50565e; color:white; padding:3px 8px;}");
+  viewportLayout->addWidget(title);
+  viewportLayout->addWidget(center_scroll, 1);
+  stage_layout->addLayout(viewportLayout, 1);
+#else
   stage_layout->addWidget(center_scroll, 1);
+#endif
   center_layout->addWidget(stage_host, 1);
   center_layout->addWidget(viewer_->create_sketch_prompt(center_panel));
 
@@ -1228,7 +1245,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto prism = ThermalPrism::geometry(entries);
     if (prism.isEmpty() || project_path_.isEmpty())
       throw std::runtime_error("Check the saved prism, instance and five region rules.");
-    prism.insert("output_path", QDir(project_case_work_dir(project_path_)).filePath("bar.msh"));
+    prism.insert("output_path", QDir(project_case_work_dir(model_artifact_path())).filePath("bar.msh"));
     return prism;
   });
   mesh_page->set_model_token([this] { return model_session_.mesh_token(); });
@@ -3812,7 +3829,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               if (module_selector_) {
                 const QSignalBlocker selector_blocker(module_selector_);
                 const int selector_index =
-                    module_selector_->findData(sketch_tab);
+                    module_selector_->findData(cae_toolbar_ ? 1 : sketch_tab);
                 module_selector_->setCurrentIndex(selector_index);
               }
               statusBar()->showMessage(
@@ -3900,7 +3917,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               refresh_work_context();
               return;
             }
-            // 选择器是原可见页签的替代入口，保持“主动切换即打开对应工作窗”。
+            // The CAE context selector changes the viewport, not the editor.
+            if (cae_toolbar_) {
+              module_work_window_->hide();
+              job_work_window_->hide();
+              mesh_work_window_->hide();
+              visualization_work_window_->hide();
+              results_work_window_->hide();
+              return;
+            }
             QMetaObject::invokeMethod(module_tabs_, "tabBarClicked",
                                       Qt::DirectConnection,
                                       Q_ARG(int, module_index));
@@ -4799,7 +4824,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           const QVariantMap params =
               item->data(0, PropertyEditor::kParamsRole).toMap();
           const QString path = params.value("path").toString().isEmpty()
-                                   ? default_mesh_output_path(project_path_,
+                                   ? default_mesh_output_path(model_artifact_path(),
                                                               item->text(0))
                                    : params.value("path").toString();
           gmsh_panel_->set_mesh_output_path(path);
@@ -5832,7 +5857,12 @@ void MainWindow::build_menu() {
   connect(action_new_, &QAction::triggered, this, [this]() {
     // 新建项目的清空逻辑（巡览模式保持静默直建，不弹任何对话框）。
     auto create_fresh_project = [this]() {
+      emit modelAboutToChange();
       project_path_.clear();
+      inactive_models_.clear();
+      model_workspace_.clear();
+      active_model_name_ = "Model-1";
+      module_object_memory_.clear();
       schema_version_ = project_schema::kCurrentVersion;
       application_profile_.clear();
       unit_contract_.clear();
@@ -6036,8 +6066,8 @@ void MainWindow::build_menu() {
     if (path.isEmpty()) {
       return;
     }
-    project_path_ = path;
-    if (save_project(project_path_)) {
+    if (save_project(path)) {
+      project_path_ = path;
       gmp::log_operation("project", "Project saved: " + project_path_);
       statusBar()->showMessage(l10n::tr("Project saved as."), 4000);
       add_recent_project(project_path_);
@@ -7309,7 +7339,7 @@ QString MainWindow::context_root_for_module(int module_index) const {
       // Property 直接跟随当前树对象所属根节点。
       auto* current = model_tree_ ? model_tree_->currentItem() : nullptr;
       if (!current || !current->parent()) {
-        return QString();
+        return current ? current->data(0, PropertyEditor::kKindRole).toString() : QString();
       }
       // 根节点显示文本随语言翻译，返回 kind 数据键（无 kind 时回退文本）。
       const QString kind =
@@ -7398,35 +7428,43 @@ void MainWindow::remember_active_object_for_module(int module_index) {
                                    : current_root_kind) != expected_root) {
     return;
   }
-  module_object_memory_.insert(module_index, current->text(0));
+  module_object_memory_.insert(module_index, model_tree_adapter_->id_for_item(current).toString());
 }
 
 void MainWindow::restore_active_object_for_module(int module_index) {
-  if (!model_tree_ || active_ui_context_.synchronizing || module_index == 2) {
-    return;
-  }
-  const QString root_name = context_root_for_module(module_index);
-  auto* root = root_name.isEmpty() ? nullptr : find_root_item(root_name);
-  if (!root) {
+  if (!model_tree_ || active_ui_context_.synchronizing) {
     return;
   }
   auto* current = model_tree_->currentItem();
-  const bool already_in_context =
-      current && (current == root ||
-                  (current->parent() && current->parent() == root));
-  if (already_in_context) {
-    remember_active_object_for_module(module_index);
-    return;
-  }
-
-  QTreeWidgetItem* target = root;
-  const QString remembered = module_object_memory_.value(module_index);
-  for (int row = 0; !remembered.isEmpty() && row < root->childCount(); ++row) {
-    if (root->child(row) && root->child(row)->text(0) == remembered) {
-      target = root->child(row);
-      break;
+  auto* remembered = model_tree_adapter_->item_for_id(
+      core::ObjectId(module_object_memory_.value(module_index)));
+  QTreeWidgetItem* target = nullptr;
+  if (module_index == 2) {
+    // Property shares several object kinds. Do not carry a bare Part root
+    // from the previous module over a remembered material or section.
+    if (current && current->parent() &&
+        current->parent() != find_root_item("Parts") &&
+        current->parent() != find_root_item("Materials") &&
+        current->parent() != find_root_item("Sections") &&
+        current->parent() != find_root_item("Features"))
+      current = nullptr;
+    if (current && current->parent() && current->parent() != find_root_item("Parts"))
+      return;
+    target = remembered && (remembered->parent() == find_root_item("Materials") ||
+                            remembered->parent() == find_root_item("Sections") ||
+                            remembered->parent() == find_root_item("Features"))
+                 ? remembered : find_root_item("Materials");
+  } else {
+    const auto rootName = context_root_for_module(module_index);
+    auto* root = rootName.isEmpty() ? nullptr : find_root_item(rootName);
+    if (!root) return;
+    if (current && current->parent() == root) {
+      remember_active_object_for_module(module_index);
+      return;
     }
+    target = remembered && remembered->parent() == root ? remembered : root;
   }
+  if (!target) return;
   active_ui_context_.synchronizing = true;
   model_tree_->setCurrentItem(target);
   model_tree_->scrollToItem(target);
@@ -7714,21 +7752,23 @@ void MainWindow::update_command_availability() {
 }
 
 void MainWindow::refresh_work_context() {
-  if(auto* model = findChild<QComboBox*>("workContextModel")){
-    if(model->property("source").toString()!=project_path_){
-      QSignalBlocker blocker(model);
+  if (auto* title = findChild<QLabel*>("caeViewportTitle")) {
+    const bool zh = l10n::current_language() == l10n::Language::Chinese;
+    title->setText((zh ? "视口 1   ·   模型 " : "Viewport 1   ·   Model ") + active_model_name_);
+  }
+  if (auto* model = findChild<QComboBox*>("workContextModel")) {
+    const QSignalBlocker blocker(model);
+    const auto names = database_models();
+    bool changed = names.size() != model->count();
+    for (int i = 0; !changed && i < names.size(); ++i)
+      changed = model->itemText(i) != names.at(i);
+    if (changed) {
       model->clear();
-      model->setProperty("source",project_path_);
-      if(project_path_.isEmpty())model->addItem("Model-1");
-      else{
-        QFileInfo source(project_path_);
-        auto folder=source.absoluteDir();
-        for(const auto& file:folder.entryList({"*.gmp.yaml"},QDir::Files,QDir::Name))
-          model->addItem(file.chopped(9),folder.filePath(file));
-        if(model->findData(project_path_)<0)model->addItem(source.completeBaseName(),project_path_);
-        model->setCurrentIndex(model->findData(project_path_));
-      }
+      model->addItems(names);
     }
+    model->setCurrentText(active_model_name_);
+    model->setToolTip(active_model_name_);
+    model->setEnabled(!active_sketch_doc_ && !active_ui_context_.mesh_running);
   }
   const bool chinese =
       l10n::current_language() == l10n::Language::Chinese;
@@ -7745,8 +7785,13 @@ void MainWindow::refresh_work_context() {
 
   if (module_selector_ && module_tabs_) {
     const QSignalBlocker blocker(module_selector_);
-    const int combo_index =
-        module_selector_->findData(module_tabs_->currentIndex());
+    int tab = module_tabs_->currentIndex();
+    if (cae_toolbar_) {
+      if (tab == 0) tab = 1;
+      if (tab == 3 || tab == 4) tab = 2;
+      if (tab == 12) tab = 11;
+    }
+    const int combo_index = module_selector_->findData(tab);
     if (combo_index >= 0) {
       module_selector_->setCurrentIndex(combo_index);
     }
@@ -7966,7 +8011,7 @@ void MainWindow::push_context_to_moose_panel() {
   moose_panel_->set_application_profile(application_profile_);
   moose_panel_->set_unit_contract(unit_contract_);
   moose_panel_->set_physical_group_manifest(mesh_snapshot_);
-  moose_panel_->set_project_context(project_path_);
+  moose_panel_->set_project_context(model_artifact_path());
   // W-03a：材料 CSV 显式来源表（快照 v2 file_sources 生产者）。
   moose_panel_->set_extra_file_sources(collect_material_file_sources());
   // 决策 7：单位换算因子同步给属性表单（MPa 显示 ↔ SI 存储）。
@@ -9250,7 +9295,7 @@ bool MainWindow::build_assembly_model(bool show_error) {
   const QString preview_dir = project_path_.isEmpty()
                                   ? QDir(QDir::tempPath())
                                         .absoluteFilePath("gmp_ise_previews")
-                                  : project_case_work_dir(project_path_);
+                                  : project_case_work_dir(model_artifact_path());
   const QString preview_path =
       QDir(preview_dir).absoluteFilePath("assembly_preview.msh");
   QString preview_error;
@@ -9419,7 +9464,7 @@ void MainWindow::create_thermal_reference_mesh(bool with_pin) {
                          "Save the project before creating its reference mesh.");
     return;
   }
-  const QString dir = project_case_work_dir(project_path_);
+  const QString dir = project_case_work_dir(model_artifact_path());
   if (!QDir().mkpath(dir)) {
     statusBar()->showMessage("Failed to create the project mesh directory.",
                              4000);
@@ -9554,7 +9599,7 @@ void MainWindow::create_mc03_reference_mesh() {
                          "Save the project before creating its reference mesh.");
     return;
   }
-  const QString dir = project_case_work_dir(project_path_);
+  const QString dir = project_case_work_dir(model_artifact_path());
   if (dir.isEmpty() || !QDir().mkpath(dir)) {
     statusBar()->showMessage("Failed to create the project mesh directory.", 4000);
     return;
@@ -11095,7 +11140,7 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
     return false;
   }
   const QString artifact_project_path = project_path_override.isEmpty()
-                                            ? project_path_
+                                            ? model_artifact_path()
                                             : project_path_override;
   if (!artifact_project_path.isEmpty()) {
     if (!moose_panel_->materialize_project_input(artifact_project_path)) {
@@ -12324,27 +12369,38 @@ void MainWindow::migrate_project_mesh_paths(const QString& project_path) {
   }
 }
 
+QStringList MainWindow::database_models() const {
+  auto names = inactive_models_.keys();
+  names.append(active_model_name_);
+  names.sort();
+  return names;
+}
+
+QString MainWindow::model_artifact_path() const {
+  return ProjectStore::workspace_path(project_path_, model_workspace_);
+}
+
 bool MainWindow::load_project(const QString& path) {
+  ProjectData data;
+  QString error;
+  if (!project_store_.load_file(path, &data, &error)) {
+    QMessageBox::warning(this, "Project Load", error);
+    return false;
+  }
+  return apply_model(path, std::move(data), false);
+}
+
+bool MainWindow::apply_model(const QString& path, ProjectData data, bool switching) {
   const bool resume_result_history =
       results_work_tabs_ && results_work_tabs_->currentIndex() == 1;
   try {
-    statusBar()->showMessage("Opening project: " + QFileInfo(path).fileName());
-    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    suppress_dirty_ = true;
-    // TASK-V02-020：YAML 解析、schema 版本闸门与模型条目装配下沉到
-    // ProjectStore；此处只做 Tree/面板应用与 UI 联动。条目名已在
-    // ProjectStore 按 unique_child_name 同款规则去重。
-    ProjectData data;
     core::ProjectDocument loaded_document;
-    QString load_error;
-    if (!project_store_.load_file(path, &data, &load_error,
-                                  &loaded_document)) {
-      suppress_dirty_ = false;
-      statusBar()->showMessage("Project load failed", 3000);
-      QMessageBox::warning(this, "Project Load", load_error);
+    QString error;
+    if (!ProjectStore::make_document(data, &loaded_document, &error)) {
+      statusBar()->showMessage(error, 6000);
       return false;
     }
-
+    suppress_dirty_ = true;
     for (const QVariant& value : loaded_document.to_variant_list()) {
       const QVariantMap entry = value.toMap();
       if (entry.value("parent").toString().isEmpty()) {
@@ -12365,6 +12421,12 @@ bool MainWindow::load_project(const QString& path) {
     }
     active_sketch_item_ = nullptr;
     active_job_item_ = nullptr;
+    emit modelAboutToChange();
+    active_model_name_ = data.model_name;
+    model_workspace_ = data.workspace_id;
+    inactive_models_ = std::move(data.inactive_models);
+    module_object_memory_ = data.module_memory;
+    active_ui_context_.stage_selections.clear();
     if (model_tree_) {
       model_tree_->setCurrentItem(nullptr);
     }
@@ -12375,7 +12437,8 @@ bool MainWindow::load_project(const QString& path) {
       model_tree_adapter_->replace_document(std::move(loaded_document));
     }
     project_path_ = path;
-    gmp::log_operation("project", "Project loaded: " + path);
+    gmp::log_operation("project", (switching ? "Model selected: " + active_model_name_
+                                              : "Project loaded: " + path));
     QVariantMap part_sources;
     if (auto* parts = find_root_item("Parts")) {
       for (int row = 0; row < parts->childCount(); ++row) {
@@ -12396,12 +12459,13 @@ bool MainWindow::load_project(const QString& path) {
       // 老项目没有 gmsh 节点时也必须回到干净状态。
       gmsh_panel_->reset_project_physical_groups();
     }
-    if (!gmsh_settings.isEmpty() && gmsh_panel_) {
-      gmsh_panel_->apply_gmsh_settings(gmsh_settings);
-    }
-    if (gmsh_panel_ && !part_sources.isEmpty()) {
-      gmsh_panel_->restore_external_models(
-          part_sources, gmsh_settings.value("model_source").toString());
+    if (gmsh_panel_) {
+      // Clear the previous geometry before a possible reload of imported CAD.
+      gmsh_panel_->restore_external_models({}, {});
+      if (!gmsh_settings.isEmpty()) gmsh_panel_->apply_gmsh_settings(gmsh_settings);
+      if (!part_sources.isEmpty())
+        gmsh_panel_->restore_external_models(
+            part_sources, gmsh_settings.value("model_source").toString());
     }
     if (gmsh_panel_) {
       gmsh_panel_->set_assembly_instances(assembly_instance_specs());
@@ -12429,7 +12493,7 @@ bool MainWindow::load_project(const QString& path) {
                .toString()
                .trimmed()
                .isEmpty()) {
-        moose_panel_->rebase_project_artifact_paths(path);
+        moose_panel_->rebase_project_artifact_paths(model_artifact_path());
       }
     }
     input_snapshots_.clear();
@@ -12439,14 +12503,8 @@ bool MainWindow::load_project(const QString& path) {
       // 项目打开只恢复当前帧；完整时程留到曲线页在事件循环中构建，
       // 避免大 Exodus 文件让“打开项目”看起来卡死。
       viewer_->set_result_history_enabled(false);
-      // 2026-09-19-027：打开的项目没有保存的舞台文件时清空舞台，避免
-      // 旧项目网格/变量数组残留；有 current_file 时 apply 会加载新文件
-      // 覆盖，无中间态闪存。
-      if (data.viewer_settings.value("current_file").toString()
-              .trimmed()
-              .isEmpty()) {
-        viewer_->clear_stage_data();
-      }
+      // Missing or unreadable files must never leave the previous model visible.
+      viewer_->clear_stage_data();
       if (!data.viewer_settings.isEmpty()) {
         viewer_->apply_viewer_settings(data.viewer_settings);
       }
@@ -12464,7 +12522,7 @@ bool MainWindow::load_project(const QString& path) {
           mesh_snapshot_.to_variant_map());
     }
 
-    migrate_project_mesh_paths(path);
+    migrate_project_mesh_paths(model_artifact_path());
     // 项目保存时 physical groups 已进入 mesh_snapshot；加载后还必须按
     // 网格维度重新喂给 PropertyEditor，否则 BC/Outputs 的边界候选与
     // Section/Physics/Loads 的体组候选只在本次网格生成信号触发后才有值。
@@ -12504,12 +12562,20 @@ bool MainWindow::load_project(const QString& path) {
     refresh_job_table();
     refresh_results_panel();
     refresh_module_pages();
-    add_recent_project(path);
-    set_project_dirty(false);
+    if (!switching) add_recent_project(path);
+    set_project_dirty(switching);
+    if (model_tree_adapter_ && !data.current_object_id.isEmpty()) {
+      QScopedValueRollback<bool> guard(active_ui_context_.synchronizing, true);
+      if (auto item = model_tree_adapter_->item_for_id(core::ObjectId(data.current_object_id)))
+        model_tree_->setCurrentItem(item);
+    }
+    restore_active_object_for_module(module_tabs_->currentIndex());
+    refresh_work_context();
+    if (part_tree_) refresh_part_tree();
     update_window_title();
     update_project_status();
-    statusBar()->showMessage("Project loaded: " + QFileInfo(path).fileName(),
-                             3000);
+    statusBar()->showMessage(switching ? "当前模型 · " + active_model_name_
+                                       : "Project loaded: " + QFileInfo(path).fileName(), 3000);
     if (resume_result_history) {
       QTimer::singleShot(0, this, [this]() {
         if (viewer_ && results_work_tabs_ &&
@@ -12531,41 +12597,57 @@ bool MainWindow::load_project(const QString& path) {
   }
 }
 
+ProjectData MainWindow::capture_model() const {
+  ProjectData data;
+  data.model_name = active_model_name_;
+  data.workspace_id = model_workspace_;
+  data.module_memory = module_object_memory_;
+  if (model_tree_adapter_) {
+    ProjectStore::capture_document(model_tree_adapter_->document(), &data);
+    data.current_object_id =
+        model_tree_adapter_->id_for_item(model_tree_->currentItem()).toString();
+  }
+  data.schema_version = schema_version_;
+  data.native_workflow = model_session_.metadata();
+  data.application_profile = application_profile_;
+  data.unit_contract = unit_contract_;
+  data.mesh_snapshot = mesh_snapshot_;
+  data.input_snapshots = input_snapshots_;
+  if (gmsh_panel_) {
+    data.gmsh_settings = gmsh_panel_->gmsh_settings();
+  }
+  if (moose_panel_) {
+    data.moose_settings = moose_panel_->moose_settings();
+  }
+  if (viewer_) {
+    data.viewer_settings = viewer_->viewer_settings();
+    if (results_plot_widget_) {
+      data.viewer_settings.insert("results_plot_curves",
+                                  results_plot_widget_->settings());
+    }
+  }
+  return data;
+}
+
 bool MainWindow::save_project(const QString& path) {
   try {
-    // 临时项目首次保存时此刻才获得项目目录；在生成输入和序列化前完成
-    // 网格归属迁移，确保 YAML、生成报告与 .i 都写入同一个项目路径。
-    migrate_project_mesh_paths(path);
-    // 工程文件中的 moose.input_text 是模型树的派生产物。保存前统一同步，
-    // 避免 Material/Section 已就绪而工程仍持久化旧输入文本。
-    sync_model_to_input(path);
-
-    // HARD-030：模型段直接从 Document 序列化；ProjectData 只采集
-    // 面板设置、快照等非模型元数据。
-    ProjectData data;
-    data.schema_version = schema_version_;
-    data.native_workflow = model_session_.metadata();
-    data.application_profile = application_profile_;
-    data.unit_contract = unit_contract_;
-    data.mesh_snapshot = mesh_snapshot_;
-    data.input_snapshots = input_snapshots_;
-    if (gmsh_panel_) {
-      data.gmsh_settings = gmsh_panel_->gmsh_settings();
+    const auto target = ProjectStore::workspace_path(path, model_workspace_);
+    // Registering a generated input can select the new Input Cases item.
+    // Save and restore the user's actual context, including a root selection.
+    const auto selection = model_tree_adapter_->id_for_item(model_tree_->currentItem());
+    const auto memory = module_object_memory_;
+    {
+      QScopedValueRollback<bool> guard(active_ui_context_.synchronizing, true);
+      migrate_project_mesh_paths(target);
+      sync_model_to_input(target);
+      model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(selection));
+      module_object_memory_ = memory;
     }
-    if (moose_panel_) {
-      data.moose_settings = moose_panel_->moose_settings();
-    }
-    if (viewer_) {
-      data.viewer_settings = viewer_->viewer_settings();
-      if (results_plot_widget_) {
-        data.viewer_settings.insert("results_plot_curves",
-                                    results_plot_widget_->settings());
-      }
-    }
+    refresh_work_context();
+    ProjectData data = capture_model();
+    data.inactive_models = inactive_models_;
     QString save_error;
-    const core::ProjectDocument* document =
-        model_tree_adapter_ ? &model_tree_adapter_->document() : nullptr;
-    if (!project_store_.save_file(path, data, &save_error, document)) {
+    if (!project_store_.save_file(path, data, &save_error)) {
       QMessageBox::warning(this, "Project Save", save_error);
       return false;
     }
@@ -13556,7 +13638,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                             part->text(0))) {
                       throw std::runtime_error("I-03 Part context was not restored consistently");
                     }
-                    combo = module_selector_->findData(3);
+                    combo = module_selector_->findData(cae_toolbar_ ? 2 : 3);
                     module_selector_->setCurrentIndex(combo);
                     if (model_tree_->currentItem() != material ||
                         context_object_selector_->currentText() !=
@@ -13666,7 +13748,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     const int part_combo = module_selector_->findData(1);
                     module_selector_->setCurrentIndex(part_combo);
                     if (!active_sketch_doc_ || module_tabs_->currentIndex() != 0 ||
-                        module_selector_->currentData().toInt() != 0 ||
+                        module_selector_->currentData().toInt() != (cae_toolbar_ ? 1 : 0) ||
                         module_selector_->isEnabled() || model_tree_->isEnabled()) {
                       throw std::runtime_error("I-03 allowed context switch during Sketch edit");
                     }
@@ -17862,7 +17944,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     }
                     names << added->text(0);
                     const QString expected_path =
-                        default_mesh_output_path(project_path_,
+                        default_mesh_output_path(model_artifact_path(),
                                                  added->text(0));
                     if (gmsh_panel_->gmsh_settings()
                             .value("output_path")

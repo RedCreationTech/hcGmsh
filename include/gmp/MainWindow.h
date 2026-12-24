@@ -2,6 +2,7 @@
 #include "gmp/InputWorkflow.h"
 
 #include <QMainWindow>
+#include <QTemporaryDir>
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -84,6 +85,9 @@ class MainWindow : public QMainWindow {
  bool start_mcp_bridge(quint16 port = 18420, QString* error = nullptr);
  void stop_mcp_bridge();
  quint16 mcp_bridge_port() const;
+
+ signals:
+  void modelAboutToChange();
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -419,6 +423,15 @@ class MainWindow : public QMainWindow {
   QListWidget* module_load_list_ = nullptr;
   QPlainTextEdit* step_sequence_preview_ = nullptr;
   QString project_path_;
+  QString active_model_name_ = "Model-1";
+  QString model_workspace_;
+  QMap<QString, ProjectData> inactive_models_;
+  std::unique_ptr<QTemporaryDir> unsaved_models_;
+  std::function<void(QString)> cae_switch_model_;
+  QStringList database_models() const;
+  QString model_artifact_path() const;
+  ProjectData capture_model() const;
+  bool apply_model(const QString& path, ProjectData data, bool switching);
   bool project_dirty_ = false;
   bool suppress_dirty_ = false;
   QLabel* project_status_label_ = nullptr;

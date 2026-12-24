@@ -896,10 +896,7 @@ class CaeWorkspace : public QObject {
     l->addLayout(f);
     auto name = edit(f, "名称", "caeName",
                      w->unique_child_name(w->find_root_item("Jobs"), "Job-1"));
-    choice(f, "来源", "caeSource",
-           {QFileInfo(w->project_path_).completeBaseName().isEmpty()
-                ? "当前模型"
-                : QFileInfo(w->project_path_).completeBaseName()});
+    choice(f, "来源", "caeSource", {w->active_model_name_});
     auto exec = edit(f, "本地求解器", "caeExec",
                      w->moose_panel_->moose_settings()["exec_path"].toString());
     notice("创建只登记作业，提交时检查模型并保存独立输入与网格。");
@@ -1123,131 +1120,223 @@ class CaeWorkspace : public QObject {
     }
   }
   bool allowSwitch() {
-    if (w->active_sketch_doc_ || !running.isEmpty() || w->active_job_item_) {
-      notice("请先结束草图编辑或等待作业结束");
+    if (w->active_sketch_doc_ || !running.isEmpty() || w->active_job_item_ ||
+        w->active_ui_context_.mesh_running ||
+        w->transaction_manager_.inTransaction() || w->floating_property_form_) {
+      notice("请先完成当前编辑、网格操作或作业");
       return false;
-    }
-    if (w->project_dirty_ || w->project_path_.isEmpty()) {
-      if (QMessageBox::question(w, "保存模型", "继续前保存当前模型？",
-                                QMessageBox::Save | QMessageBox::Cancel) !=
-          QMessageBox::Save)
-        return false;
-      w->action_save_->trigger();
-      if (w->project_dirty_ || w->project_path_.isEmpty())
-        return false;
     }
     return true;
   }
-  void switchModel(QString file) {
+  bool switchModel(QString name, bool removeOld = false) {
+    if (!allowSwitch() || !w->inactive_models_.contains(name))
+      return false;
+    auto next = w->inactive_models_.value(name);
+    next.inactive_models = w->inactive_models_;
+    next.inactive_models.remove(name);
+    if (!removeOld)
+      next.inactive_models.insert(w->active_model_name_, w->capture_model());
+    close();
+    current.clear();
+    return w->apply_model(w->project_path_, std::move(next), true);
+  }
+  void modelChanged() {
+    w->set_project_dirty(true);
+    w->refresh_work_context();
+    w->refresh_part_tree();
+  }
+  enum class ModelAction { Create, Copy, Rename, Delete };
+  void editModel(ModelAction action, QString source, bool fromManager) {
     if (!allowSwitch())
       return;
-    close();
-    QElapsedTimer t;
-    t.start();
-    if (w->load_project(file)) {
-      current.clear();
-      w->refresh_work_context();
-      notice(QString("模型已打开 · %1 ms").arg(t.elapsed()));
+    const auto names = w->database_models();
+    if (!names.contains(source))
+      return;
+    const bool active = source == w->active_model_name_;
+    const auto done = [this, fromManager] {
+      if (fromManager)
+        models();
+      else
+        close();
+    };
+    if (action == ModelAction::Delete) {
+      if (names.size() == 1) {
+        notice("模型库至少需要保留一个模型");
+        return;
+      }
+      if (QMessageBox::question(
+              box ? box.data() : static_cast<QWidget *>(w), "删除模型",
+              QString("删除模型“%1”及其作业记录？").arg(source),
+              QMessageBox::Yes | QMessageBox::No,
+              QMessageBox::No) != QMessageBox::Yes)
+        return;
+      if (active) {
+        if (!switchModel(w->inactive_models_.firstKey(), true))
+          return;
+      } else {
+        w->inactive_models_.remove(source);
+        modelChanged();
+      }
+      done();
+      return;
     }
+    const bool copying = action == ModelAction::Copy;
+    const bool renaming = action == ModelAction::Rename;
+    auto l = window(copying    ? "复制模型"
+                    : renaming ? "重命名模型"
+                               : "编辑模型属性");
+    auto form = new QFormLayout;
+    l->addLayout(form);
+    if (copying || renaming)
+      form->addRow(copying ? "源模型" : "原名称", new QLabel(source));
+    int index = 1;
+    while (names.contains("Model-" + QString::number(index)))
+      ++index;
+    auto field =
+        edit(form, renaming || copying ? "新名称" : "名称", "modelName",
+             renaming ? source : "Model-" + QString::number(index));
+    notice(copying    ? "仅复制模型定义，作业和结果保留在源模型。"
+           : renaming ? "修改模型名称，保留模型数据。"
+                      : "在当前模型库中新建模型。");
+    auto buttons = line(l);
+    button(buttons, "确定", "caeOK", [=] {
+      if (!allowSwitch())
+        return;
+      auto name = field->text().trimmed();
+      if (!QRegularExpression("^[\\p{L}\\p{N}_-]{1,64}$")
+               .match(name)
+               .hasMatch()) {
+        notice("名称限文字、数字、下划线和连字符");
+        return;
+      }
+      if (renaming && name == source)
+        return done();
+      if (w->database_models().contains(name, Qt::CaseInsensitive)) {
+        notice("模型名称已存在，请重新输入");
+        field->selectAll();
+        field->setFocus();
+        return;
+      }
+      if (renaming) {
+        if (active)
+          w->active_model_name_ = name;
+        else {
+          auto data = w->inactive_models_.take(source);
+          data.model_name = name;
+          w->inactive_models_.insert(name, data);
+        }
+        modelChanged();
+      } else {
+        ProjectData data;
+        if (copying) {
+          data =
+              active ? w->capture_model() : w->inactive_models_.value(source);
+        } else {
+          data.application_profile = w->application_profile_;
+          data.unit_contract = w->unit_contract_;
+          data.model_roots = w->capture_model().model_roots;
+        }
+        QString path = w->project_path_;
+        if (path.isEmpty()) {
+          if (!w->unsaved_models_)
+            w->unsaved_models_ = std::make_unique<QTemporaryDir>();
+          if (!w->unsaved_models_->isValid())
+            return notice("无法建立临时模型目录");
+          path = w->unsaved_models_->filePath("unsaved.gmp.yaml");
+        }
+        QString error;
+        if (!ProjectStore::copy_definition(&data, path, &error))
+          return notice(error);
+        data.model_name = name;
+        w->inactive_models_.insert(name, data);
+        if (!switchModel(name)) {
+          w->inactive_models_.remove(name);
+          return;
+        }
+      }
+      done();
+    })->setDefault(true);
+    button(buttons, "取消", "caeCancel", done);
+    show();
+    field->setFocus();
+    field->selectAll();
   }
   void models() {
-    auto l = window("模型管理器", 550);
-    auto src = w->project_path_;
-    auto root = QFileInfo(src).absoluteDir();
-    auto files = src.isEmpty()
-                     ? QStringList()
-                     : root.entryList({"*.gmp.yaml"}, QDir::Files, QDir::Name);
-    grid(l, {"模型", "状态", "文件大小 (KB)"});
-    for (auto f : files) {
-      QFileInfo info(root.filePath(f));
-      append({f.chopped(9),
-              info.absoluteFilePath() == src
-                  ? (w->project_dirty_ ? "当前 · 已修改" : "当前")
-                  : "已保存",
-              QString::number(info.size() / 1024.)});
-      if (info.absoluteFilePath() == src)
+    auto l = window("模型管理器", 525);
+    grid(l, {"名称", "状态", "作业"});
+    for (const auto &name : w->database_models()) {
+      bool active = name == w->active_model_name_;
+      int jobs = active ? rows("Jobs").size() : 0;
+      if (!active) {
+        const auto &entries =
+            w->inactive_models_.constFind(name)->model_entries;
+        for (const auto &e : entries)
+          if (e.kind == "Jobs")
+            ++jobs;
+      }
+      append({name, active ? "当前" : "", QString::number(jobs)});
+      if (active)
         table->selectRow(table->rowCount() - 1);
     }
     auto controls = line(l);
-    button(controls, "切换", "switchModel", [=] {
-      int index = table->currentRow();
-      if (index < 0)
-        return;
-      switchModel(root.filePath(files[index]));
+    auto selected = [this] {
+      auto item = table->item(table->currentRow(), 0);
+      return item ? item->text() : QString();
+    };
+    button(controls, "创建…", "createModel", [=] {
+      editModel(ModelAction::Create, w->active_model_name_, true);
     });
-    button(controls, "保存", "saveModel", [this] {
-      if (!running.isEmpty() || w->active_sketch_doc_) {
-        notice("请先结束当前操作");
-        return;
-      }
-      w->action_save_->trigger();
-      models();
+    button(controls, "复制…", "copyModel",
+           [=] { editModel(ModelAction::Copy, selected(), true); });
+    button(controls, "重命名…", "renameModel",
+           [=] { editModel(ModelAction::Rename, selected(), true); });
+    button(controls, "删除…", "deleteModel", [=] {
+      editModel(ModelAction::Delete, selected(), true);
+    })->setEnabled(table->rowCount() > 1);
+    auto actions = line(l);
+    button(actions, "设为当前", "switchModel", [=] {
+      if (selected() == w->active_model_name_)
+        close();
+      else
+        switchModel(selected());
     });
-    auto copy = button(controls, "复制当前模型…", "copyModel", [=] {
-      if (!allowSwitch() || src != w->project_path_)
-        return;
-      auto form = window("复制模型");
-      auto f = new QFormLayout;
-      form->addLayout(f);
-      f->addRow("源模型", new QLabel(QFileInfo(src).fileName()));
-      auto name = edit(f, "新名称", "modelName",
-                       "Model-" + QString::number(files.size() + 1));
-      name->selectAll();
-      notice("复制已保存的模型定义。作业、快照和结果保留在源模型中。");
-      auto buttons = line(form);
-      button(buttons, "确定", "caeOK", [=] {
-        auto n = name->text().trimmed();
-        if (!QRegularExpression("^[\\p{L}\\p{N}_-]{1,64}$")
-                 .match(n)
-                 .hasMatch()) {
-          notice("名称限文字、数字、下划线和连字符");
-          return;
-        }
-        auto path = root.filePath(n + ".gmp.yaml");
-        if (QFileInfo::exists(path) ||
-            QFileInfo::exists(project_case_work_dir(path))) {
-          notice("同名文件或工作目录已存在");
-          return;
-        }
-        if (src != w->project_path_ || w->project_dirty_) {
-          notice("模型已修改，请先保存后重新复制");
-          return;
-        }
-        ProjectData d;
-        QString err;
-        if (!w->project_store_.load_file(src, &d, &err)) {
-          notice(err);
-          return;
-        }
-        d.model_entries.removeIf([](const ProjectModelEntry &e) {
-          return e.kind == "Jobs" || e.kind == "Results" ||
-                 e.kind == "Input Cases";
-        });
-        w->project_store_.migrate_mesh_paths(path, &d);
-        d.viewer_settings.clear();
-        d.input_snapshots.clear();
-        d.native_workflow.clear();
-        for (auto k :
-             {"workdir", "input_path", "input_text", "last_job_id",
-              "exodus_path", "job_id", "generation_report", "structured_input"})
-          d.moose_settings.remove(k);
-        if (!w->project_store_.save_file(path, d, &err)) {
-          notice(err);
-          return;
-        }
-        switchModel(path);
-      });
-      button(buttons, "取消", "caeCancel", [this] { models(); });
-      show();
-    });
-    copy->setEnabled(!src.isEmpty());
-    button(controls, "工况对比…", "modelCompare", [this] { compareJobs(); });
-    button(controls, "关闭", "caeClose", [this] { close(); });
-    notice(src.isEmpty() ? "先保存工程，再复制或切换模型。"
-                         : "同目录工程 · 复制与切换分别保存各自的模型和作业。");
+    button(actions, "工况对比…", "modelCompare", [this] { compareJobs(); });
+    button(actions, "关闭", "caeClose", [this] { close(); });
+    notice("当前模型库 · " + (w->project_path_.isEmpty()
+                                  ? QString("未命名")
+                                  : QFileInfo(w->project_path_).fileName()));
     show();
   }
-
+  void modelMenu() {
+    auto menu = w->findChild<QMenu *>("modelMenu");
+    if (!menu)
+      return;
+    auto before = menu->actions().first();
+    auto create = new QAction("创建…", menu);
+    connect(create, &QAction::triggered, this, [this] {
+      editModel(ModelAction::Create, w->active_model_name_, false);
+    });
+    menu->insertAction(before, create);
+    auto submenu = [=](QString label, ModelAction action) {
+      auto sub = new QMenu(label, menu);
+      menu->insertMenu(before, sub);
+      connect(sub, &QMenu::aboutToShow, this, [=] {
+        sub->clear();
+        for (auto name : w->database_models())
+          sub->addAction(name, this, [=] { editModel(action, name, false); })
+              ->setEnabled(action != ModelAction::Delete ||
+                           w->database_models().size() > 1);
+      });
+    };
+    submenu("复制模型", ModelAction::Copy);
+    submenu("重命名", ModelAction::Rename);
+    submenu("删除", ModelAction::Delete);
+    auto manager = new QAction("管理器…", menu);
+    manager->setObjectName("modelManagerAction");
+    connect(manager, &QAction::triggered, this, [this] { models(); });
+    menu->insertAction(before, manager);
+    menu->insertSeparator(before);
+  }
   void compareJobs() {
     auto l = window("工况对比", 600);
     auto f = new QFormLayout;
@@ -1550,7 +1639,7 @@ class CaeWorkspace : public QObject {
               if (result["isError"].toBool() || !data["ok"].toBool())
                 return fail("MCP 读取失败，请检查本机桥接和令牌");
               for (auto field : {"session_id", "project_uuid", "model_revision",
-                                 "write_enabled"})
+                                 "write_enabled", "model_name"})
                 if (data[field] != expected[field])
                   return fail("工程、版本或权限已变化，请重新自测");
               if (next == 4) {
@@ -2077,12 +2166,13 @@ public:
     v->array_list_->parentWidget()->hide();
     v->vtk_widget_->installEventFilter(this);
     auto combo = w->findChild<QComboBox *>("workContextModel");
+    modelMenu();
+    w->cae_switch_model_ = [this](QString name) { switchModel(name); };
     connect(combo, &QComboBox::activated, this, [this, combo](int i) {
-      auto file = combo->itemData(i).toString();
-      if (file.isEmpty() || file == w->project_path_)
-        return;
-      combo->setCurrentIndex(combo->findData(w->project_path_));
-      switchModel(file);
+      auto name = combo->itemText(i);
+      if (name == w->active_model_name_) return;
+      combo->setCurrentText(w->active_model_name_);
+      switchModel(name);
     });
     connect(w->findChild<QToolButton *>("caeModels"), &QToolButton::clicked,
             this, [this] { models(); });

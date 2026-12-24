@@ -100,6 +100,13 @@ void MainWindow::setup_part_tree() {
             show_row(tree, id(item));
           });
   connect(tree, &QTreeWidget::itemActivated, this, [this, source](Item *row) {
+    if (row && row->data(0, Qt::UserRole + 4).isValid() && cae_switch_model_) {
+      const auto name = row->data(0, Qt::UserRole + 4).toString();
+      if (name != active_model_name_) {
+        QTimer::singleShot(0, this, [this, name] { cae_switch_model_(name); });
+        return;
+      }
+    }
     if (auto *item = source(row))
       model_tree_->itemDoubleClicked(item, 0);
     else if (row)
@@ -124,13 +131,21 @@ void MainWindow::refresh_part_tree() {
       expanded << (*it)->data(0, Qt::UserRole + 1).toString();
   int scroll = tree->verticalScrollBar()->value();
   tree->clear();
-  auto models = new Item(tree, QStringList{"模型 (1)"});
-  auto name = QFileInfo(project_path_).fileName();
-  if (name.endsWith(".gmp.yaml", Qt::CaseInsensitive))
-    name.chop(9);
-  else
-    name = QFileInfo(name).completeBaseName();
-  auto model = new Item(models, QStringList{name.isEmpty() ? "Model-1" : name});
+  const auto names = database_models();
+  auto models = new Item(tree, QStringList{QString("模型 (%1)").arg(names.size())});
+  Item *model = nullptr;
+  for (const auto &name : names) {
+    auto entry = new Item(models, QStringList{name});
+    entry->setData(0, Qt::UserRole + 4, name);
+    if (name == active_model_name_) {
+      model = entry;
+      auto font = entry->font(0);
+      font.setBold(true);
+      entry->setFont(0, font);
+    } else {
+      entry->setToolTip(0, "双击切换到此模型");
+    }
+  }
   auto analysis = new Item(tree, QStringList{"分析"});
   auto mirror = [&](Item *parent, Item *src) {
     auto row = new Item(parent, QStringList{src->text(0)});
@@ -196,6 +211,9 @@ void MainWindow::refresh_part_tree() {
           region->setData(0, Qt::UserRole + 3, id(child));
         }
       }
+      auto unresolved = params(child).value("unresolved_sketch").toString();
+      if (!unresolved.isEmpty())
+        new Item(row, QStringList{unresolved + " · 草图重名，待关联"});
       auto ref = params(child).value("sketch").toString();
       if (auto sketch = named(sketches, ref))
         mirror(row, sketch);
@@ -209,7 +227,10 @@ void MainWindow::refresh_part_tree() {
       auto data = params(feature);
       auto parent = owners.value(data.value("part").toString());
       auto row = mirror(parent ? parent : unassigned, feature);
-      if (data.value("type").toString() == "Extrude")
+      if (data.contains("unresolved_part")) {
+        row->setToolTip(0, "部件重名，待关联 · " + data["unresolved_part"].toString());
+        row->setForeground(0, QColor("#b54b19"));
+      } else if (data.value("type").toString() == "Extrude")
         row->setToolTip(0, QString("拉伸 %1 mm · %2")
                                .arg(data.value("distance").toString(),
                                     data.value("sketch").toString()));
@@ -235,6 +256,7 @@ void MainWindow::refresh_part_tree() {
   };
   visit(models);
   visit(analysis);
+  if (names.size() > 1 && needle.isEmpty()) models->setExpanded(true);
   tree->verticalScrollBar()->setValue(scroll);
   show_row(tree, id(model_tree_->currentItem()));
 }

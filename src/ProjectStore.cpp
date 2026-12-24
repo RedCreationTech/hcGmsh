@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QUuid>
 
 #include <sstream>
 #include <utility>
@@ -287,7 +288,8 @@ void apply_text_rewrites(QVariantMap* settings,
                          const QList<QPair<QString, QString>>& rewrites);
 
 const QStringList kPortableFileKeys = {QStringLiteral("path"),
-                                       QStringLiteral("brep")};
+                                       QStringLiteral("brep"), QStringLiteral("mesh"),
+                                       QStringLiteral("csv"), QStringLiteral("exodus")};
 
 // 模型条目中带文件语义的 params 键（跨 kind 通用：Mesh/Results/Input
 // Cases 的 path、Parts 的 brep 等）。
@@ -437,7 +439,9 @@ const QSet<QString> kMooseForceString = {"exec_path",   "input_path",
 const QSet<QString> kViewerForceString = {"current_file", "array_key", "preset",
                                           "output_selected"};
 
-bool data_to_document(const ProjectData& data, core::ProjectDocument* document,
+}  // namespace
+
+bool ProjectStore::make_document(const ProjectData& data, core::ProjectDocument* document,
                       QString* error) {
   QVariantList objects;
   for (const QString& kind : data.model_roots) {
@@ -468,7 +472,7 @@ bool data_to_document(const ProjectData& data, core::ProjectDocument* document,
   return true;
 }
 
-void document_to_data(const core::ProjectDocument& document,
+void ProjectStore::capture_document(const core::ProjectDocument& document,
                       ProjectData* data) {
   data->model_roots.clear();
   data->model_entries.clear();
@@ -496,8 +500,6 @@ void document_to_data(const core::ProjectDocument& document,
   }
 }
 
-}  // namespace
-
 bool ProjectStore::load_file(const QString& path, ProjectData* out,
                              QString* error,
                              core::ProjectDocument* document) const {
@@ -522,104 +524,175 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
     const YAML::Node root = YAML::Load(std::string(
         content.constData(), static_cast<std::size_t>(content.size())));
 
-    int loaded_schema_version = project_schema::kCurrentVersion;
-    if (root["schema_version"] && root["schema_version"].IsScalar()) {
-      loaded_schema_version = root["schema_version"].as<int>();
-    } else if (root["version"] && root["version"].IsScalar()) {
-      const int old_version = root["version"].as<int>();
-      if (old_version > 2) {
-        return fail("Unsupported project version.");
+    auto readModel = [&](const YAML::Node& root, ProjectData& data,
+                         core::ProjectDocument& loaded_document) {
+      int loaded_schema_version = project_schema::kCurrentVersion;
+      if (root["schema_version"] && root["schema_version"].IsScalar()) {
+        loaded_schema_version = root["schema_version"].as<int>();
+      } else if (root["version"] && root["version"].IsScalar()) {
+        const int old_version = root["version"].as<int>();
+        if (old_version > 2) {
+          return fail("Unsupported project version.");
+        }
+        loaded_schema_version = project_schema::kCurrentVersion;
       }
-      loaded_schema_version = project_schema::kCurrentVersion;
-    }
-    if (loaded_schema_version < 1 ||
-        loaded_schema_version > project_schema::kCurrentVersion) {
-      return fail(QString("Unsupported schema version: %1")
-                      .arg(loaded_schema_version));
-    }
-
-    ProjectData data;
-    data.schema_version = loaded_schema_version;
-    if (root["native_workflow"]) {
-      data.native_workflow = project_schema::yaml_map_to_variant_map(root["native_workflow"]);
-      if (data.native_workflow.value("version").toInt() != 1)
-        return fail("Unsupported native workflow version");
-    }
-    data.application_profile =
-        project_schema::yaml_map_to_variant_map(root["application_profile"]);
-    data.unit_contract =
-        project_schema::yaml_map_to_variant_map(root["unit_contract"]);
-    data.mesh_snapshot =
-        project_schema::mesh_snapshot_from_yaml(root["mesh_snapshot"]);
-
-    const YAML::Node model = root["model"];
-    if (!model || !model.IsMap()) {
-      return fail("Invalid project file (missing model).");
-    }
-    QMap<QString, QSet<QString>> used_names;
-    QSet<QString> used_ids;
-    for (const auto& it : model) {
-      const QString kind = QString::fromStdString(it.first.as<std::string>());
-      data.model_roots << kind;
-      const YAML::Node list = it.second;
-      if (!list.IsSequence()) {
-        continue;
+      if (loaded_schema_version < 1 ||
+          loaded_schema_version > project_schema::kCurrentVersion) {
+        return fail(QString("Unsupported schema version: %1")
+                        .arg(loaded_schema_version));
       }
-      for (const auto& node : list) {
-        const QString name =
-            QString::fromStdString(node["name"].as<std::string>(""));
-        if (name.isEmpty()) {
+
+      data.model_name =
+          QString::fromStdString(root["model_name"].as<std::string>(""));
+      if (data.model_name.isEmpty()) {
+        auto file = QFileInfo(path).fileName();
+        data.model_name = file.endsWith(".gmp.yaml", Qt::CaseInsensitive)
+                              ? file.chopped(9)
+                              : QFileInfo(file).completeBaseName();
+        if (data.model_name.isEmpty()) data.model_name = "Model-1";
+      }
+      data.workspace_id =
+          QString::fromStdString(root["workspace_id"].as<std::string>(""));
+      if (!data.workspace_id.isEmpty() &&
+          QUuid(data.workspace_id).toString(QUuid::WithoutBraces) !=
+              data.workspace_id)
+        return fail("Invalid model workspace");
+      data.current_object_id =
+          QString::fromStdString(root["current_object"].as<std::string>(""));
+      if (const auto memory = root["module_objects"]) {
+        if (!memory.IsMap()) return fail("Invalid module selection");
+        for (const auto& entry : memory) {
+          const int index = entry.first.as<int>();
+          data.module_memory.insert(
+              index, QString::fromStdString(entry.second.as<std::string>()));
+        }
+      }
+      data.schema_version = loaded_schema_version;
+      if (root["native_workflow"]) {
+        data.native_workflow =
+            project_schema::yaml_map_to_variant_map(root["native_workflow"]);
+        if (data.native_workflow.value("version").toInt() != 1)
+          return fail("Unsupported native workflow version");
+      }
+      data.application_profile =
+          project_schema::yaml_map_to_variant_map(root["application_profile"]);
+      data.unit_contract =
+          project_schema::yaml_map_to_variant_map(root["unit_contract"]);
+      data.mesh_snapshot =
+          project_schema::mesh_snapshot_from_yaml(root["mesh_snapshot"]);
+
+      const YAML::Node model = root["model"];
+      if (!model || !model.IsMap()) {
+        return fail("Invalid project file (missing model).");
+      }
+      QMap<QString, QSet<QString>> used_names;
+      QSet<QString> used_ids;
+      QMap<QString, QMap<QString, QStringList>> originalNames;
+      for (const auto& it : model) {
+        const QString kind = QString::fromStdString(it.first.as<std::string>());
+        data.model_roots << kind;
+        const YAML::Node list = it.second;
+        if (!list.IsSequence()) {
           continue;
         }
-        ProjectModelEntry entry;
-        entry.id = QString::fromStdString(node["id"].as<std::string>(""));
-        if (entry.id.isEmpty()) {
-          do {
-            entry.id = core::ObjectId::generate().toString();
-          } while (used_ids.contains(entry.id));
-        } else if (used_ids.contains(entry.id)) {
-          return fail("Duplicate project object id: " + entry.id);
+        for (const auto& node : list) {
+          const QString name =
+              QString::fromStdString(node["name"].as<std::string>(""));
+          if (name.isEmpty()) {
+            continue;
+          }
+          ProjectModelEntry entry;
+          entry.id = QString::fromStdString(node["id"].as<std::string>(""));
+          if (entry.id.isEmpty()) {
+            do {
+              entry.id = core::ObjectId::generate().toString();
+            } while (used_ids.contains(entry.id));
+          } else if (used_ids.contains(entry.id)) {
+            return fail("Duplicate project object id: " + entry.id);
+          }
+          used_ids.insert(entry.id);
+          entry.kind = kind;
+          entry.parent_id =
+              QString::fromStdString(node["parent"].as<std::string>(""));
+          entry.params =
+              project_schema::yaml_map_to_variant_map(node["params"]);
+          entry.name = unique_entry_name(&used_names[kind], name);
+          entry.status = QString::fromStdString(node["status"].as<std::string>(
+              entry.params.value("status").toString().toStdString()));
+          originalNames[kind][name].append(entry.name);
+          data.model_entries.append(entry);
         }
-        used_ids.insert(entry.id);
-        entry.kind = kind;
-        entry.parent_id =
-            QString::fromStdString(node["parent"].as<std::string>(""));
-        entry.params = project_schema::yaml_map_to_variant_map(node["params"]);
-        entry.name = unique_entry_name(&used_names[kind], name);
-        entry.status = QString::fromStdString(
-            node["status"].as<std::string>(
-                entry.params.value("status").toString().toStdString()));
-        data.model_entries.append(entry);
+      }
+
+      // Resolve references against the original names BEFORE deduplication.
+      // A duplicate must not silently attach to the first part after
+      // save/reopen.
+      for (auto& entry : data.model_entries) {
+        auto resolve = [&](const QString& field, const QString& kind) {
+          const auto name = entry.params.value(field).toString();
+          if (name.isEmpty()) return;
+          const auto matches = originalNames.value(kind).value(name);
+          if (matches.size() == 1) {
+            entry.params[field] = matches.first();
+          } else if (matches.size() > 1 ||
+                     used_names.value(kind).contains(name)) {
+            entry.params["unresolved_" + field] = name;
+            entry.params.remove(field);
+          }
+        };
+        if (entry.kind == "Features" || entry.kind == "Assembly")
+          resolve("part", "Parts");
+        if (entry.kind == "Parts" || entry.kind == "Features")
+          resolve("sketch", "Sketches");
+        if (entry.kind == "Parts") resolve("feature", "Features");
+        if (entry.kind == "Features") resolve("parent_feature", "Features");
+      }
+      data.gmsh_settings = parse_settings_node(root["gmsh"], {});
+      data.moose_settings =
+          parse_settings_node(root["moose"], kMooseForceString);
+      const YAML::Node moose_node = root["moose"];
+      if (moose_node && moose_node.IsMap() && moose_node["input_snapshots"] &&
+          moose_node["input_snapshots"].IsSequence()) {
+        for (const auto& s : moose_node["input_snapshots"]) {
+          data.input_snapshots.append(
+              QString::fromStdString(s.as<std::string>("")));
+        }
+      }
+      data.viewer_settings =
+          parse_settings_node(root["viewer"], kViewerForceString);
+
+      // 项目可移植引用：落盘的相对路径在加载时解析回项目目录绝对路径，
+      // 运行时不出现相对路径（保存端 relativize_project_references 的逆变换）。
+      absolutize_project_references(path, &data);
+
+      if (!make_document(data, &loaded_document, error)) {
+        return false;
+      }
+      return true;
+    };
+    ProjectData data;
+    core::ProjectDocument loaded;
+    if (!readModel(root, data, loaded)) return false;
+    const auto others = root["other_models"];
+    if (others) {
+      if (!others.IsSequence()) return fail("Invalid model database");
+      QSet<QString> workspaces{data.workspace_id};
+      for (const auto& node : others) {
+        ProjectData other;
+        core::ProjectDocument validated;
+        if (!node["model_name"] || node["other_models"])
+          return fail("Invalid model entry");
+        if (!readModel(node, other, validated)) return false;
+        if (other.model_name == data.model_name ||
+            data.inactive_models.contains(other.model_name) ||
+            workspaces.contains(other.workspace_id))
+          return fail("Duplicate model name or workspace: " + other.model_name);
+        workspaces.insert(other.workspace_id);
+        data.inactive_models.insert(other.model_name, other);
       }
     }
-
-    data.gmsh_settings = parse_settings_node(root["gmsh"], {});
-    data.moose_settings =
-        parse_settings_node(root["moose"], kMooseForceString);
-    const YAML::Node moose_node = root["moose"];
-    if (moose_node && moose_node.IsMap() &&
-        moose_node["input_snapshots"] &&
-        moose_node["input_snapshots"].IsSequence()) {
-      for (const auto& s : moose_node["input_snapshots"]) {
-        data.input_snapshots.append(
-            QString::fromStdString(s.as<std::string>("")));
-      }
-    }
-    data.viewer_settings =
-        parse_settings_node(root["viewer"], kViewerForceString);
-
-    // 项目可移植引用：落盘的相对路径在加载时解析回项目目录绝对路径，
-    // 运行时不出现相对路径（保存端 relativize_project_references 的逆变换）。
-    absolutize_project_references(path, &data);
-
-    core::ProjectDocument loaded_document;
-    if (!data_to_document(data, &loaded_document, error)) {
-      return false;
-    }
-    *out = data;
-    if (document) {
-      *document = std::move(loaded_document);
-    }
+    *out = std::move(data);
+    if (document) *document = std::move(loaded);
     return true;
   } catch (const std::exception& e) {
     return fail(QString("Failed to load: %1").arg(e.what()));
@@ -638,75 +711,97 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
   try {
     ProjectData payload = data;
     if (document) {
-      document_to_data(*document, &payload);
+      capture_document(*document, &payload);
     }
-    // 项目可便携化：外部引用文件复制进项目工作目录，全部文件引用以
-    // 项目相对路径落盘（加载端 absolutize 逆变换）。既有 migrate 迁移
-    // 发生在 MainWindow 保存入口，此处覆盖其未涉及的外部用户路径。
-    relativize_project_references(path, &payload);
-    YAML::Node root;
-    root["schema_version"] = payload.schema_version;
-    if (!payload.native_workflow.isEmpty())
-      root["native_workflow"] = project_schema::variant_map_to_yaml(payload.native_workflow);
-    root["version"] = 2;  // 保留旧字段以兼容只读 version 的工具
-    root["saved_at"] =
-        QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
-    root["application_profile"] =
-        project_schema::variant_map_to_yaml(payload.application_profile);
-    root["unit_contract"] =
-        project_schema::variant_map_to_yaml(payload.unit_contract);
-    root["mesh_snapshot"] =
-        project_schema::mesh_snapshot_to_yaml(payload.mesh_snapshot);
+    auto writeModel = [&](ProjectData payload) {
+      // 项目可便携化：外部引用文件复制进项目工作目录，全部文件引用以
+      // 项目相对路径落盘（加载端 absolutize 逆变换）。既有 migrate 迁移
+      // 发生在 MainWindow 保存入口，此处覆盖其未涉及的外部用户路径。
+      const auto target = workspace_path(path, payload.workspace_id);
+      migrate_mesh_paths(target, &payload);
+      relativize_project_references(target, &payload);
+      YAML::Node root;
+      root["model_name"] = payload.model_name.toStdString();
+      if (!payload.workspace_id.isEmpty())
+        root["workspace_id"] = payload.workspace_id.toStdString();
+      if (!payload.current_object_id.isEmpty())
+        root["current_object"] = payload.current_object_id.toStdString();
+      for (auto it = payload.module_memory.cbegin();
+           it != payload.module_memory.cend(); ++it)
+        root["module_objects"][std::to_string(it.key())] =
+            it.value().toStdString();
+      root["schema_version"] = payload.schema_version;
+      if (!payload.native_workflow.isEmpty())
+        root["native_workflow"] =
+            project_schema::variant_map_to_yaml(payload.native_workflow);
+      root["version"] = 2;  // 保留旧字段以兼容只读 version 的工具
+      root["saved_at"] =
+          QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
+      root["application_profile"] =
+          project_schema::variant_map_to_yaml(payload.application_profile);
+      root["unit_contract"] =
+          project_schema::variant_map_to_yaml(payload.unit_contract);
+      root["mesh_snapshot"] =
+          project_schema::mesh_snapshot_to_yaml(payload.mesh_snapshot);
 
-    // 按 model_roots 顺序输出全部根节点（含空根），根内保持条目顺序。
-    QMap<QString, YAML::Node> entries_by_kind;
-    for (const auto& entry : payload.model_entries) {
-      YAML::Node node;
-      if (!entry.id.isEmpty()) {
-        node["id"] = entry.id.toStdString();
-      }
-      if (!entry.parent_id.isEmpty()) {
-        node["parent"] = entry.parent_id.toStdString();
-      }
-      node["name"] = entry.name.toStdString();
-      node["kind"] = entry.kind.toStdString();
-      node["status"] = entry.status.toStdString();
-      node["params"] = project_schema::variant_map_to_yaml(entry.params);
-      if (!entries_by_kind.contains(entry.kind)) {
-        entries_by_kind.insert(entry.kind, YAML::Node(YAML::NodeType::Sequence));
-      }
-      entries_by_kind[entry.kind].push_back(node);
-    }
-    YAML::Node model(YAML::NodeType::Map);
-    for (const QString& root_name : payload.model_roots) {
-      model[root_name.toStdString()] = entries_by_kind.contains(root_name)
-                                           ? entries_by_kind[root_name]
-                                           : YAML::Node(YAML::NodeType::Sequence);
-    }
-    root["model"] = model;
-
-    if (!payload.gmsh_settings.isEmpty()) {
-      YAML::Node gmsh_node(YAML::NodeType::Map);
-      write_settings_node(&gmsh_node, payload.gmsh_settings);
-      root["gmsh"] = gmsh_node;
-    }
-    if (!payload.moose_settings.isEmpty() || !payload.input_snapshots.isEmpty()) {
-      YAML::Node moose_node(YAML::NodeType::Map);
-      write_settings_node(&moose_node, payload.moose_settings);
-      if (!payload.input_snapshots.isEmpty()) {
-        YAML::Node snaps(YAML::NodeType::Sequence);
-        for (const QString& s : payload.input_snapshots) {
-          snaps.push_back(s.toStdString());
+      // 按 model_roots 顺序输出全部根节点（含空根），根内保持条目顺序。
+      QMap<QString, YAML::Node> entries_by_kind;
+      for (const auto& entry : payload.model_entries) {
+        YAML::Node node;
+        if (!entry.id.isEmpty()) {
+          node["id"] = entry.id.toStdString();
         }
-        moose_node["input_snapshots"] = snaps;
+        if (!entry.parent_id.isEmpty()) {
+          node["parent"] = entry.parent_id.toStdString();
+        }
+        node["name"] = entry.name.toStdString();
+        node["kind"] = entry.kind.toStdString();
+        node["status"] = entry.status.toStdString();
+        node["params"] = project_schema::variant_map_to_yaml(entry.params);
+        if (!entries_by_kind.contains(entry.kind)) {
+          entries_by_kind.insert(entry.kind,
+                                 YAML::Node(YAML::NodeType::Sequence));
+        }
+        entries_by_kind[entry.kind].push_back(node);
       }
-      root["moose"] = moose_node;
-    }
-    if (!payload.viewer_settings.isEmpty()) {
-      YAML::Node viewer_node(YAML::NodeType::Map);
-      write_settings_node(&viewer_node, payload.viewer_settings);
-      root["viewer"] = viewer_node;
-    }
+      YAML::Node model(YAML::NodeType::Map);
+      for (const QString& root_name : payload.model_roots) {
+        model[root_name.toStdString()] =
+            entries_by_kind.contains(root_name)
+                ? entries_by_kind[root_name]
+                : YAML::Node(YAML::NodeType::Sequence);
+      }
+      root["model"] = model;
+
+      if (!payload.gmsh_settings.isEmpty()) {
+        YAML::Node gmsh_node(YAML::NodeType::Map);
+        write_settings_node(&gmsh_node, payload.gmsh_settings);
+        root["gmsh"] = gmsh_node;
+      }
+      if (!payload.moose_settings.isEmpty() ||
+          !payload.input_snapshots.isEmpty()) {
+        YAML::Node moose_node(YAML::NodeType::Map);
+        write_settings_node(&moose_node, payload.moose_settings);
+        if (!payload.input_snapshots.isEmpty()) {
+          YAML::Node snaps(YAML::NodeType::Sequence);
+          for (const QString& s : payload.input_snapshots) {
+            snaps.push_back(s.toStdString());
+          }
+          moose_node["input_snapshots"] = snaps;
+        }
+        root["moose"] = moose_node;
+      }
+      if (!payload.viewer_settings.isEmpty()) {
+        YAML::Node viewer_node(YAML::NodeType::Map);
+        write_settings_node(&viewer_node, payload.viewer_settings);
+        root["viewer"] = viewer_node;
+      }
+
+      return root;
+    };
+    YAML::Node root = writeModel(payload);
+    for (const auto& other : data.inactive_models)
+      root["other_models"].push_back(writeModel(other));
 
     std::ostringstream stream;
     stream << root;
@@ -724,6 +819,65 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
   } catch (const std::exception& e) {
     return fail(QString("Failed to save: %1").arg(e.what()));
   }
+}
+
+QString ProjectStore::workspace_path(const QString& project, const QString& workspace) {
+  if (workspace.isEmpty() || project.isEmpty()) return project;
+  const auto info = QFileInfo(project);
+  return info.dir().filePath(info.completeBaseName() + "-" + workspace + ".gmp.yaml");
+}
+
+bool ProjectStore::copy_definition(ProjectData* model, const QString& path, QString* error) {
+  model->workspace_id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  if (!model->native_workflow.isEmpty() || model->model_entries.isEmpty())
+    model->native_workflow = {{"version", 1}, {"project_uuid", model->workspace_id},
+                              {"model_revision", 0}};
+  model->inactive_models.clear();
+  model->model_entries.removeIf([](const ProjectModelEntry& e) {
+    return e.kind == "Jobs" || e.kind == "Results" || e.kind == "Input Cases";
+  });
+  model->input_snapshots.clear();
+  model->viewer_settings.clear();
+  model->current_object_id.clear();
+  model->module_memory.clear();
+  for (auto k : {"workdir", "input_path", "input_text", "last_job_id", "exodus_path",
+                 "job_id", "generation_report", "structured_input"})
+    model->moose_settings.remove(k);
+  // Duplicate mutable assets once even if several objects reference one file.
+  const auto dir = project_case_work_dir(workspace_path(path, model->workspace_id));
+  QHash<QString, QString> copied;
+  auto duplicate = [&](QString& source) {
+    if (source.isEmpty()) return true;
+    if (!copied.contains(source)) {
+      auto base = QFileInfo(source).fileName();
+      auto target = QDir(dir).filePath(base);
+      for (int n = 2; QFileInfo::exists(target); ++n)
+        target = QDir(dir).filePath(QString::number(n) + "-" + base);
+      if (!QDir().mkpath(dir) || !QFile::copy(source, target)) {
+        if (error) *error = "无法复制模型文件 " + source;
+        for (const auto& file : copied) QFile::remove(file);
+        return false;
+      }
+      copied.insert(source, target);
+    }
+    source = copied.value(source);
+    return true;
+  };
+  for (auto& entry : model->model_entries) {
+    for (const auto& key : {"brep", "mesh", "path"}) {
+      if (QString(key) == "path" && entry.kind != "Mesh") continue;
+      auto source = entry.params.value(key).toString();
+      if (!QFileInfo(source).isFile() && QString(key) == "mesh") continue;
+      if (!duplicate(source)) return false;
+      if (!source.isEmpty()) entry.params[key] = source;
+    }
+  }
+  if (!duplicate(model->mesh_snapshot.mesh_path)) return false;
+  model->gmsh_settings["output_path"] = model->mesh_snapshot.mesh_path;
+  model->moose_settings["mesh_path"] = model->mesh_snapshot.mesh_path;
+  if (!model->mesh_snapshot.mesh_path.isEmpty())
+    model->viewer_settings["current_file"] = model->mesh_snapshot.mesh_path;
+  return true;
 }
 
 QString ProjectStore::migrate_mesh_path(const QString& project_path,

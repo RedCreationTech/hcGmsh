@@ -1481,6 +1481,68 @@ void test_project_store_contract(TestContext& test) {
   gmp::ProjectStore store;
   QTemporaryDir workspace;
 
+  // A legacy name that becomes unique only during loading is not an owner.
+  {
+    const auto source = workspace.filePath("legacy.gmp.yaml");
+    QFile old(source);
+    test.expect(old.open(QIODevice::WriteOnly), "create legacy model");
+    old.write(R"(version: 1
+model:
+  Parts:
+    - {name: Beam, params: {sketch: Sketch}}
+    - {name: Beam}
+    - {name: Plate}
+  Sketches:
+    - {name: Sketch}
+    - {name: Sketch}
+  Features:
+    - {name: Ambiguous, params: {part: Beam}}
+    - {name: Unique, params: {part: Plate}}
+)");
+    old.close();
+    gmp::ProjectData db;
+    QString error;
+    test.expect(store.load_file(source, &db, &error), "read legacy: " + error);
+    if (db.model_entries.size() != 7) {
+      test.expect(false, "legacy object count");
+      return;
+    }
+    const auto ids = db.model_entries;
+    const auto target = workspace.filePath("database.gmp.yaml");
+    gmp::ProjectData copy = db;
+    copy.model_name = "Copy";
+    test.expect(store.copy_definition(&copy, target, &error), "copy definition");
+    db.module_memory[1] = ids.first().id;
+    db.inactive_models.insert(copy.model_name, copy);
+    test.expect(store.save_file(target, db, &error), "save database");
+    gmp::ProjectData loaded;
+    test.expect(store.load_file(target, &loaded, &error), "reload database: " + error);
+    test.expect(loaded.model_name == "legacy" && loaded.inactive_models.size() == 1 &&
+                loaded.module_memory == db.module_memory &&
+                loaded.inactive_models.value("Copy").module_memory.isEmpty() &&
+                loaded.inactive_models.value("Copy").workspace_id == copy.workspace_id,
+                "database name independent of file name and workspace retained");
+    for (const auto& snapshot : {loaded, loaded.inactive_models.value("Copy")}) {
+      const auto& entries = snapshot.model_entries;
+      test.expect(entries.size() == ids.size(), "all objects persisted");
+      for (int i = 0; i < entries.size(); ++i)
+        test.expect(entries[i].id == ids.value(i).id, "stable ID on reopen");
+      test.expect(entries.value(0).params.value("unresolved_sketch") == "Sketch" &&
+                      !entries.value(0).params.contains("sketch") &&
+                      entries.value(5).params.value("unresolved_part") == "Beam" &&
+                      !entries.value(5).params.contains("part") &&
+                      entries.value(6).params.value("part") == "Plate",
+                  "unique owner and ambiguous owner remain distinct after reopen");
+    }
+    QFile malformed(workspace.filePath("broken.gmp.yaml"));
+    test.expect(malformed.open(QIODevice::WriteOnly), "open invalid database");
+    malformed.write("model_name: A\nmodel: {}\nother_models: [{model_name: A, model: {}}]\n");
+    malformed.close();
+    test.expect(!store.load_file(malformed.fileName(), &loaded, &error) &&
+                    loaded.inactive_models.size() == 1,
+                "reject duplicate model without replacing previous database");
+  }
+
   // ---- save → load round-trip ----
   gmp::ProjectData data;
   data.schema_version = 2;
@@ -2803,6 +2865,10 @@ void test_result_data_contract(TestContext& test) {
 int main(int argc, char* argv[]) {
   QCoreApplication app(argc, argv);
   TestContext test;
+  if (app.arguments().contains("--project-store")) {
+    test_project_store_contract(test);
+    return test.failures;
+  }
   test_project_schema(test);
   test_sketch_entity_translation(test);
   test_profiles_and_mapping(test);

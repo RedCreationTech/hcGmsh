@@ -3,6 +3,9 @@
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/MoosePanel.h"
+#include "gmp/McpBridgeServer.h"
+#include "gmp/McpServer.h"
+#include <QJsonArray>
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
@@ -143,6 +146,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                             {"csv", src + key + "_out.csv"}}),
             "job");
     }
+    active_model_name_ = "Model-A";
     project_path_ = original;
     check(save_project(original) && load_project(original), "source model");
     set_project_dirty(false);
@@ -187,6 +191,22 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     viewer_->orbit_camera(-12, 5, 1.55);
   }
   wait();
+  auto checkBridge = [&] {
+    const auto revision = model_session_.revision();
+    check(!allow_model_writes_->isChecked(), "self-test must start read only");
+    button("mcpTest");
+    QElapsedTimer deadline;
+    deadline.start();
+    while (!get("mcpTest")->isEnabled() && deadline.elapsed() < 17000)
+      wait(120);
+    auto report = qobject_cast<QLabel *>(get("caeMessage"))->text();
+    check(report.contains("MCP 只读自测通过") &&
+              !allow_model_writes_->isChecked() &&
+              model_session_.revision() == revision,
+          "MCP stdio: " + report);
+    qInfo().noquote() << report;
+    wait(1250);
+  };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
   if (scenario == 0) {
@@ -462,24 +482,78 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     button("caeClose");
     qInfo("cae_p1d_profiles PASS A=200 Ix=1666.67 Iy=6666.67 pipe=36pi");
   } else if (scenario == 4) {
-    mark("复制模型，保留原模型的作业与结果");
+    auto combo = qobject_cast<QComboBox *>(get("workContextModel"));
+    check(combo && combo->count() == 1 && combo->currentText() == "Model-A",
+          "foreign files leaked into database");
+    auto choose = [&](QString name) {
+      int i = combo->findText(name);
+      check(i >= 0, "missing model " + name);
+      combo->showPopup();
+      wait(540);
+      auto list = combo->view();
+      click(list->viewport(),
+            list->visualRect(combo->model()->index(i, 0)).center());
+      wait(750);
+      check(active_model_name_ == name && combo->currentText() == name &&
+                qobject_cast<QLabel *>(get("caeViewportTitle"))->text().endsWith(name),
+            "context " + name);
+    };
+    auto mcp = [&] {
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+    };
+    const bool ownBridge = !action_mcp_bridge_->isChecked();
+    const auto cleanup = qScopeGuard([&] {
+      if (ownBridge)
+        stop_mcp_bridge();
+    });
+    QString reason;
+    check(!ownBridge || start_mcp_bridge(0, &reason), "test bridge " + reason);
+    const auto firstMesh = mesh_snapshot_.mesh_path;
+    const auto oldSession = native_model_rpc("cae_session_get", {});
+    mark("模型管理器仅列出本库模型，拒绝重名并检查取消");
     button("caeModels");
+    check(table()->rowCount() == 1 && !get("deleteModel")->isEnabled(),
+          "manager");
+    button("copyModel");
+    input("modelName", "Model-A");
+    button("caeOK");
+    check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("已存在"),
+          "duplicate name");
+    button("caeCancel");
+    check(combo->count() == 1 && model_session_.session_id() ==
+                                     oldSession["session_id"].toString(),
+          "cancel changed session");
+    mark("在当前库复制 Model-B，保留源模型的作业与结果");
     button("copyModel");
     input("modelName", "Model-B");
     button("caeOK");
-    wait(1100);
-    check(QFileInfo(mesh_snapshot_.mesh_path).isFile() &&
-              mesh_snapshot_.mesh_path.contains("/Model-B/"),
+    wait(900);
+    check(table()->rowCount() == 2, "manager model count");
+    button("caeClose");
+    const auto secondMesh = mesh_snapshot_.mesh_path;
+    check(QFileInfo(secondMesh).isFile() && secondMesh != firstMesh &&
+              secondMesh.startsWith(
+                  project_case_work_dir(model_artifact_path()) + "/"),
           "copy mesh");
-    check(project_path_ == copy && find_root_item("Jobs")->childCount() == 0,
-          "model copy");
+    check(project_path_ == original && !QFileInfo::exists(copy) &&
+              find_root_item("Jobs")->childCount() == 0 &&
+              viewer_->current_file() == secondMesh,
+          "model copy or viewport");
     refresh_part_tree();
-    check(part_tree_->topLevelItem(0)->child(0)->text(0) == "Model-B",
+    auto root = part_tree_->topLevelItem(0);
+    check(root->childCount() == 2 && root->child(1)->text(0) == "Model-B" &&
+              root->child(1)->childCount() > 0 &&
+              combo->currentText() == "Model-B",
           "tree model");
-    check(qobject_cast<QComboBox *>(get("workContextModel"))->currentText() ==
-              "Model-B",
-          "context");
-    mark("修改副本弹性模量，单独保存");
+    check(!allow_model_writes_->isChecked() &&
+              native_model_rpc("cae_model_read", oldSession)["code"] ==
+                  "SESSION_MISMATCH" &&
+              native_model_rpc("cae_model_apply", oldSession)["code"] ==
+                  "SESSION_MISMATCH",
+          "old MCP session retained");
+    mark("修改副本钢材弹性模量为 70 GPa，暂不保存");
     module(2);
     model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
     wait();
@@ -487,24 +561,80 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     input("elasticE", "70000000000");
     button("materialOk");
     check(params("Materials")["youngs_modulus"].toDouble() == 7e10, "copy E");
-    button("caeModels");
-    button("saveModel");
-    cell(0, 0);
-    button("switchModel");
-    wait(900);
+    mark("MCP 独立进程读取 Model-B，核对会话和对象");
+    mcp();
+    mark("上下文栏切回 Model-A，核对钢材 210 GPa 和两份作业");
+    choose("Model-A");
     check(project_path_ == original &&
               params("Materials")["youngs_modulus"].toDouble() == 2.1e11 &&
-              find_root_item("Jobs")->childCount() == 2,
+              find_root_item("Jobs")->childCount() == 2 &&
+              mesh_snapshot_.mesh_path == firstMesh &&
+              model_session_.session_id() !=
+                  oldSession["session_id"].toString() &&
+              model_session_.project_uuid() ==
+                  oldSession["project_uuid"].toString(),
           "isolation");
+    model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+    button("editElastic");
+    wait(1050);
+    button("materialOk");
+    mark("九个模块逐一切换，检查模型、树、对象和视口");
+    check(module_selector_->count() == 9, "unexpected legacy modules");
+    for (int tab : {1, 2, 5, 6, 7, 8, 9, 10, 11}) {
+      int index = module_selector_->findData(tab);
+      check(index >= 0, "missing module");
+      module_selector_->setCurrentIndex(index);
+      wait(780);
+      const auto kind = context_root_for_module(tab);
+      auto item = model_tree_->currentItem();
+      check(module_tabs_->currentIndex() == tab &&
+                combo->currentText() == "Model-A" &&
+                context_object_selector_->property("contextRoot").toString() ==
+                    kind &&
+                item &&
+                item->data(0, PropertyEditor::kKindRole).toString() == kind &&
+                part_tree_->currentItem() &&
+                part_tree_->currentItem()->data(0, Qt::UserRole).toString() ==
+                    item->data(0, PropertyEditor::kObjectIdRole).toString() &&
+                !module_work_window_->isVisible() &&
+                !mesh_work_window_->isVisible() &&
+                !visualization_work_window_->isVisible() &&
+                !results_work_window_->isVisible() &&
+                !job_work_window_->isVisible() &&
+                !viewer_->array_list_->isVisible(),
+            QString("module %1 context %2").arg(tab).arg(kind));
+    }
+    mark("回到副本，未保存的材料参数和对象选择仍在");
+    module_selector_->setCurrentIndex(module_selector_->findData(2));
+    choose("Model-B");
+    check(params("Materials")["youngs_modulus"].toDouble() == 7e10 &&
+              context_object_selector_->currentText() == "Steel",
+          "selection memory");
+    mark("保存并重开同一模型库，检查副本的网格、材料和作业");
+    action_save_->trigger();
+    check(!project_dirty_ && load_project(original), "save database");
+    wait(850);
+    check(combo->count() == 2 && combo->currentText() == "Model-B" &&
+              context_object_selector_->currentText() == "Steel" &&
+              find_root_item("Jobs")->childCount() == 0 &&
+              mesh_snapshot_.mesh_path == secondMesh,
+          "restore active model");
     ProjectData changed;
     QString error;
-    check(project_store_.load_file(copy, &changed, &error), "copy reopen");
+    check(project_store_.load_file(original, &changed, &error) &&
+              changed.inactive_models.contains("Model-A"),
+          "copy reopen");
     bool material = false;
     for (const auto &entry : changed.model_entries)
       if (entry.kind == "Materials")
         material = entry.params["youngs_modulus"].toDouble() == 7e10;
     check(material, "copy saved");
-    mark("重开原模型，比较自由与约束膨胀的端部位移");
+    mark("切回源模型，MCP 核对工程身份，比较原有两份历史工况");
+    choose("Model-A");
+    mcp();
+    check(params("Materials")["youngs_modulus"].toDouble() == 2.1e11 &&
+              find_root_item("Jobs")->childCount() == 2,
+          "source after reopen");
     button("caeModels");
     button("modelCompare");
     select("caseField", 2);
@@ -515,7 +645,173 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
               std::abs(text(1, 3).toDouble() + .0002) < 1e-10,
           "comparison");
     button("caeClose");
-    qInfo("cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002");
+    mark("新建空白模型并重命名，检查未继承网格和作业");
+    button("caeModels");
+    button("createModel");
+    input("modelName", "Draft");
+    button("caeOK");
+    check(table()->rowCount() == 3 && viewer_->current_file().isEmpty() &&
+              !find_root_item("Materials")->childCount() &&
+              !find_root_item("Jobs")->childCount(),
+          "empty model");
+    button("renameModel");
+    input("modelName", "Draft-2");
+    button("caeOK");
+    check(combo->currentText() == "Draft-2", "rename model");
+    // Use an authenticated, isolated loopback bridge while edit permission is
+    // on.
+    if (ownBridge)
+      stop_mcp_bridge();
+    check(!mcp_bridge_->is_listening(), "write test requires isolated bridge");
+    McpBridgeServer bridge;
+    bridge.set_handler([this](const QString &method, const QJsonObject &args) {
+      return handle_mcp_bridge_rpc(method, args);
+    });
+    McpServerConfig config;
+    config.gui_bridge_token = QUuid::createUuid().toString();
+    bridge.set_auth_token(config.gui_bridge_token);
+    check(bridge.start(0), "test bridge start");
+    config.gui_bridge_url = QString("http://127.0.0.1:%1").arg(bridge.port());
+    McpServer client(config);
+    auto call = [&](QString method, QJsonObject args) {
+      bool failed = false;
+      auto reply = client.call_tool(method, args, &failed);
+      check(failed != reply.value("ok").toBool(), "MCP result flag " + method);
+      return reply;
+    };
+    auto state = call("cae_session_get", {});
+    check(state["model_name"] == "Draft-2" && !state["write_enabled"].toBool(),
+          "draft session");
+    QJsonObject scope{{"session_id", state["session_id"]},
+                      {"project_uuid", state["project_uuid"]}};
+    QJsonObject fields{{"type", "ComputeIsotropicElasticityTensor"},
+                       {"youngs_modulus", "30000000000"},
+                       {"poissons_ratio", "0.2"}};
+    QJsonArray ops{QJsonObject{{"op", "create"},
+                               {"kind", "Materials"},
+                               {"name", "MCP_Test"},
+                               {"alias", "mat"},
+                               {"set", fields}}};
+    auto apply = [&](QString id, bool dry = false) {
+      auto args = scope;
+      args.insert("request_id", id);
+      args.insert("expected_revision", state["model_revision"]);
+      args.insert("operations", ops);
+      args.insert("dry_run", dry);
+      return call("cae_model_apply", args);
+    };
+    mark("临时模型执行 MCP 只读拒绝、授权预检、创建与重复提交检查");
+    check(apply("off")["code"] == "READ_ONLY", "read-only guard");
+    allow_model_writes_->trigger();
+    const auto revoke =
+        qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+    check(apply("preview", true)["ok"].toBool() && !child_count("Materials"),
+          "dry run wrote to model");
+    const auto result = apply("create");
+    check(result["ok"].toBool() && apply("create")["replayed"].toBool() &&
+              apply("stale")["code"] == "REVISION_CONFLICT" &&
+              child_count("Materials") == 1,
+          "replay or stale revision");
+    auto objects = call("cae_model_read", scope)["objects"].toArray();
+    check(objects.size() == 1 &&
+              objects.first().toObject()["params"] == fields &&
+              objects.first().toObject()["object_id"] ==
+                  result["aliases"].toObject()["mat"] &&
+              params("Materials") == fields.toVariantMap(),
+          "readback after write");
+    model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+    wait(1550);
+    qInfo("MCP loopback PASS read_only dry_run create replay stale_revision "
+          "readback");
+    mark("确认删除临时模型，返回源模型并复核 MCP 写权限已关闭");
+    QTimer::singleShot(recording ? 940 : 100, this, [] {
+      if (auto msg =
+              qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+        msg->button(QMessageBox::Yes)->click();
+    });
+    button("deleteModel");
+    check(combo->count() == 2 && combo->currentText() == "Model-A" &&
+              !allow_model_writes_->isChecked() &&
+              call("cae_model_read", scope)["code"] == "SESSION_MISMATCH" &&
+              apply("obsolete")["code"] == "SESSION_MISMATCH" &&
+              child_count("Materials") == 1 &&
+              params("Materials")["youngs_modulus"].toDouble() == 2.1e11,
+          "delete draft / invalidate session");
+    button("caeClose");
+    check(save_project(original), "final database");
+    auto legacy = qEnvironmentVariable("GMP_R02_LEGACY");
+    if (!legacy.isEmpty()) {
+      mark("打开上一轮双部件工程，模型改名、另存后复核特征 ID 与归属");
+      check(load_project(legacy), "previous project");
+      auto ids = [&] {
+        QStringList result;
+        for (auto k : {"Parts", "Features", "Sketches"}) {
+          auto root = find_root_item(k);
+          check(root->childCount() == 2, "legacy object count");
+          for (int i = 0; i < 2; ++i)
+            result << root->child(i)
+                          ->data(0, PropertyEditor::kObjectIdRole)
+                          .toString();
+        }
+        return result;
+      };
+      const auto before = ids();
+      check(params("Features")["part"] == "Part-1" &&
+                params("Features", 1)["part"] == "Part-2",
+            "original ownership");
+      button("caeModels");
+      button("renameModel");
+      input("modelName", "Old-Parts");
+      button("caeOK");
+      button("caeClose");
+      auto saved = dir + "/Old-Copy.gmp.yaml";
+      check(save_project(saved) && load_project(saved) &&
+                active_model_name_ == "Old-Parts" && ids() == before &&
+                params("Features")["part"] == "Part-1" &&
+                params("Features", 1)["part"] == "Part-2",
+            "old save as");
+      module(1);
+      model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
+      wait(1350);
+    }
+    mark("旧工程重名部件保留待关联，唯一引用挂回正确部件");
+    QFile fixture(dir + "/Legacy.gmp.yaml");
+    check(fixture.open(QIODevice::WriteOnly), "open legacy fixture");
+    fixture.write("version: 1\nmodel:\n  Parts: [{name: Beam}, {name: Beam}, "
+                  "{name: Plate}]\n"
+                  "  Features:\n    - {name: Base, params: {part: Beam}}\n"
+                  "    - {name: Rib, params: {part: Plate}}\n");
+    fixture.close();
+    check(load_project(fixture.fileName()), "old project");
+    auto verifyOwners = [&] {
+      refresh_part_tree();
+      auto parent = [&](QString name) {
+        auto matches =
+            part_tree_->findItems(name, Qt::MatchRecursive | Qt::MatchExactly);
+        check(matches.size() == 1, "feature not unique " + name);
+        return matches.first()->parent()->text(0);
+      };
+      check(parent("Base") == "待关联特征" && parent("Rib") == "Plate" &&
+                params("Features")["unresolved_part"] == "Beam",
+            "legacy projection");
+      part_tree_->expandAll();
+      part_tree_->scrollToTop();
+      wait(1850);
+    };
+    verifyOwners();
+    mark("另存并重开，歧义未被静默绑定，稳定 ID 保持不变");
+    const auto stable = find_root_item("Features")
+                            ->child(0)
+                            ->data(0, PropertyEditor::kObjectIdRole);
+    const auto saved = dir + "/Legacy-Copy.gmp.yaml";
+    check(save_project(saved) && load_project(saved) && stable.isValid() &&
+              find_root_item("Features")
+                      ->child(0)
+                      ->data(0, PropertyEditor::kObjectIdRole) == stable,
+          "ambiguous ID");
+    verifyOwners();
+    qInfo("cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002 "
+          "modules=9 MCP=2 stale=reject legacy=ok");
   } else if (scenario == 5) {
     mark("查看操作帮助，检查网格不透明度和会话状态");
     button("caeExchange");
@@ -527,23 +823,6 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     slider->setValue(100);
     button("mcpRead");
     check(get("caeMessage")->property("count").toInt() >= 3, "MCP");
-    auto checkBridge = [&] {
-      const auto revision = model_session_.revision();
-      check(!allow_model_writes_->isChecked(),
-            "self-test must start read only");
-      button("mcpTest");
-      QElapsedTimer deadline;
-      deadline.start();
-      while (!get("mcpTest")->isEnabled() && deadline.elapsed() < 17000)
-        wait(120);
-      auto report = qobject_cast<QLabel *>(get("caeMessage"))->text();
-      check(report.contains("MCP 只读自测通过") &&
-                !allow_model_writes_->isChecked() &&
-                model_session_.revision() == revision,
-            "MCP stdio: " + report);
-      qInfo().noquote() << report;
-      wait(1250);
-    };
     const bool ownBridge = !action_mcp_bridge_->isChecked();
     const auto cleanup = qScopeGuard([&] {
       if (ownBridge)

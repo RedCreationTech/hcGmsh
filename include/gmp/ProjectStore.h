@@ -11,6 +11,8 @@
 // 非模型元数据仍由 ProjectData 承载。
 
 #include <QList>
+#include <QHash>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -62,10 +64,20 @@ struct ProjectData {
   QVariantMap moose_settings;
   QStringList input_snapshots;
   QVariantMap viewer_settings;
+  // The active document is kept at the root. Inactive snapshots are flat.
+  QString model_name = "Model-1";
+  QString workspace_id;
+  QString current_object_id;
+  QHash<int, QString> module_memory;
+  QMap<QString, ProjectData> inactive_models;
 };
 
 class ProjectStore {
  public:
+  static bool make_document(const ProjectData&, core::ProjectDocument*, QString*);
+  static void capture_document(const core::ProjectDocument&, ProjectData*);
+  static QString workspace_path(const QString& project, const QString& workspace);
+  static bool copy_definition(ProjectData* model, const QString& path, QString* error);
   // 加载 .gmp.yaml。版本不受支持/缺少 model 段/文件不可读时返回 false
   // 并写 error（文案与既有弹窗一致）。模型条目名按既有
   // unique_child_name 规则（base、base_2、base_3…）去重。

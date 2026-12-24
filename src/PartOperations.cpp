@@ -1801,7 +1801,7 @@ public:
               }
               update();
             });
-    connect(w->action_new_, &QAction::triggered, this, [this] {
+    connect(w, &MainWindow::modelAboutToChange, this, [this] {
       cancel();
       shape.Nullify();
       owner.clear();

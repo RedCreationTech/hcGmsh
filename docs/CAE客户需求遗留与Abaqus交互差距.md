@@ -4,9 +4,9 @@
 
 [逐条验证手册](CAE用户交互逐条验证手册.md) · [打开视频验收页](CAE交互逐条验收.html) · [按任务编号跟踪](CAE交互改造剩余任务清单.md) · [原改造目标](<GMP-ISE 对标 Abaqus 的 CAE 操作改造目标与任务清单.md>)
 
-[逐项对标开发与验收清单](CAE逐项对标开发与验收清单.md) · [R01 切分与 MCP 自测记录](p0-r01/verification.md) · [本批视频](p0-r01/cae-ui-tour.mp4)
+[逐项对标开发与验收清单](CAE逐项对标开发与验收清单.md) · [R01 切分与 MCP 自测记录](p0-r01/verification.md) · [R01 视频](p0-r01/cae-ui-tour.mp4) · [R02 模型库与 MCP 验收记录](p0-r02/verification.md) · [R02 视频](p0-r02/cae-ui-tour.mp4)
 
-**R01 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分和 MCP 的当前操作以 R01 为准。客户新增 MCP 持续兼容和自测要求，已纳入每批回归。两项本机用例通过，未做 Abaqus 同屏实机签收。
+**R02 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库、九模块及 MCP 切换回归看 R02。两批均为本机定向验证，待 Abaqus 实机核对和客户签收。
 
 ## 验收结论
 
@@ -14,7 +14,7 @@
 
 | 尚待回答的问题 | 已有证据 | 完整签收前还差什么 |
 |---|---|---|
-| 工程能否容纳多个模型 | 两个独立文件可切换 | 同一模型库中的复制、依赖与作业归属 |
+| 工程能否容纳多个模型 | R02 同库双模型已验材料、网格、历史作业隔离及重开 | 复杂依赖、多个视口和跨模型结果来源 |
 | 任意特征能否重建 | 针对拉伸、贯穿孔、一次二分的重放 | 删除、抑制、父面重选、下游失效诊断 |
 | 工字梁可以按两个翼缘内面分为三域吗 | 录像只沿梁长二分 | 两次切分、压制恢复、三域指派、网格重检 |
 | 分析流程是否真实闭环 | 有预检和已有结果切换 | 两次实际提交，逐一追溯输入、网格、日志和结果 |
@@ -26,7 +26,7 @@
 
 | 对照点与手册依据 | 当前行为和证据 | 后续验收动作 |
 |---|---|---|
-| [模型与上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) | 明确差异。[V100–102](CAE交互逐条验收.html#V100) 按同目录工程切换。一个项目里显示一个活动模型 | 在同库建立两个模型，切换模块、模型、视口，核对活动对象、模型树、结果来源及选择记忆 |
+| [模型与上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) | [R02](p0-r02/verification.md) 已用同库列表替换 [旧片 V100–102](CAE交互逐条验收.html#V100) 的目录扫描。模型菜单、管理器、上下文栏和单视口标题联动 | 同库并排多视口、跨模型复制对象、完整模型属性、上下文菜单与焦点实机比对 |
 | [创建部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcreatebtn.htm)与[编辑特征](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prthelpeditfeature.htm) | 明确差异。[V001–008](CAE交互逐条验收.html#V001) 主要覆盖三维可变形实体拉伸，确定时自动重建 | 对齐建模空间、类型、基本特征、近似尺寸、参数回显和是否立即重建，补取消及失败后的焦点 |
 | [折线工具](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skelinesbtn.htm)与[约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeconstrainbtn.htm) | 中键结束线链和退出工具有本机证据。[V002–003](CAE交互逐条验收.html#V002) 部分输入由程序调用，方向框选、回车和双击结束属客户要求 | 分开验收默认中键行为和 CAD 快捷操作。逐个核对提示区、图标、过滤和冲突列表 |
 | [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。有效到面与盲孔未演示 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |
@@ -46,8 +46,8 @@
 
 | 原文 | 任务 | 当前证据与边界 | 待完成或补验的操作及判据 |
 |---|---|---|---|
-| §1.1 模型容器 | 001、023 | 部分 [V008](CAE交互逐条验收.html#V008)、[V100–102](CAE交互逐条验收.html#V100) | 同库双模型，逐类核对部件、属性、实例、步、载荷、网格、输出与作业归属。旧工程同名对象应提示歧义，另存后引用不串用 |
-| §1.2 模块组织 | 001 | 部分 [V001](CAE交互逐条验收.html#V001)、[V029](CAE交互逐条验收.html#V029)、[V081–091](CAE交互逐条验收.html#V081) | 九模块逐一切换，检查当前对象、灰显原因、前置提示、菜单与快捷键一致。新建、重开及关闭对话框均无旧浮窗 |
+| §1.1 模型容器 | 001、023 | [R02](p0-r02/verification.md) 已验同库复制、切换、改名、删除、材料与作业隔离、重名待关联和历史双部件另存 | 补客户原始工程、人工重绑、实例、分析步、载荷和输出依赖，验证跨模型结果归属 |
+| §1.2 模块组织 | 001 | [R02](p0-r02/verification.md) 九模块选择器、活动树节点、当前对象和视口联动通过，切换未出现旧工作窗 | 逐模块核对禁用原因、前置提示、快捷键、异常退出和高级菜单入口 |
 | §2.1 连续画线 | 003、021 | 部分 [V002](CAE交互逐条验收.html#V002)、[V037](CAE交互逐条验收.html#V037) | 分别测试鼠标连续点、闭合、回车、双击和中键。连线自动重合，可作裁剪、拉伸、旋转轮廓 |
 | §2.2 框选 | 004 | 部分 [V002–003](CAE交互逐条验收.html#V002)，仅切过滤方式 | 同一区域左右反向拉框，核对包含、相交和虚线预览，多选后一次施加水平、垂直、等长 |
 | §2.3 约束显示 | 004 | 部分 [V003](CAE交互逐条验收.html#V003) | 逐类检查水平、垂直、重合、等长、角度和尺寸符号，悬停关联几何、显示开关及冲突对象列表 |
