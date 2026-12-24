@@ -10,19 +10,21 @@
 
 [R04 草图与 MCP 验收记录](p0-r04/verification.md) · [R04 本地视频](p0-r04/cae-ui-tour.mp4)
 
-**R04 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图及本轮 MCP 回归看 R04。四批均为本机定向验证，待 Abaqus 实机核对和客户签收。
+[R05 面上加工与 MCP 验收记录](p0-r05/verification.md) · [R05 本地视频](p0-r05/cae-ui-tour.mp4)
+
+**R05 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工及本轮 MCP 回归看 R05。五批均为本机定向验证，待 Abaqus 实机核对和客户签收。
 
 ## 验收结论
 
-**还不能签收全部客户改进，也不能宣布已一比一对齐。** 25 个工程任务都有实施记录，每项仍有未验收子项。此前的“0”只统计尚未安排批次的任务。16 条巡览验证了指定样例。108 个录像片段只用于定位操作，不能当作 108 项通过。
+**还不能签收全部客户改进，也不能宣布已一比一对齐。** 25 个工程任务都有实施记录，每项仍有未验收子项。此前的“0”只统计尚未安排批次的任务。早期总片的 16 条巡览验证了指定样例。其 108 个录像片段只用于定位操作，不能当作 108 项通过。
 
 | 尚待回答的问题 | 已有证据 | 完整签收前还差什么 |
 |---|---|---|
 | 工程能否容纳多个模型 | R02 同库双模型已验材料、网格、历史作业隔离及重开 | 复杂依赖、多个视口和跨模型结果来源 |
-| 任意特征能否重建 | R03 已验拉伸、贯穿孔、一次二分的重放、抑制与删除 | 分支依赖、多次切分、父面重选和失效边面定位 |
+| 任意特征能否重建 | R03 已验拉伸、贯穿孔、一次二分的重放、抑制与删除。R05 已验支承面重选、特征 ID 保持 | 分支依赖、多次切分和任意失效边面定位 |
 | 工字梁可以按两个翼缘内面分为三域吗 | 录像只沿梁长二分 | 两次切分、压制恢复、三域指派、网格重检 |
 | 分析流程是否真实闭环 | 有预检和已有结果切换 | 两次实际提交，逐一追溯输入、网格、日志和结果 |
-| 是否完全移除了旧界面 | 网格示例、结果树及 R04 部件和独立草图的视口内入口已验证 | 旧布局、工具菜单、快捷键、异常退出及其他入口逐项回归 |
+| 是否完全移除了旧界面 | 网格示例、结果树、R04 部件和独立草图及 R05 面上加工的视口内入口已验证 | 旧布局、工具菜单、快捷键、异常退出及其他入口逐项回归 |
 
 ## 1. 与 Abaqus 的具体交互差距
 
@@ -33,7 +35,7 @@
 | [模型与上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) | [R02](p0-r02/verification.md) 已用同库列表替换 [旧片 V100–102](CAE交互逐条验收.html#V100) 的目录扫描。模型菜单、管理器、上下文栏和单视口标题联动 | 同库并排多视口、跨模型复制对象、完整模型属性、上下文菜单与焦点实机比对 |
 | [创建部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcreatebtn.htm)与[编辑特征](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prthelpeditfeature.htm) | 明确差异。[V001–008](CAE交互逐条验收.html#V001) 主要覆盖三维可变形实体拉伸，确定时自动重建 | 对齐建模空间、类型、基本特征、近似尺寸、参数回显和是否立即重建，补取消及失败后的焦点 |
 | [折线工具](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skelinesbtn.htm)与[约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeconstrainbtn.htm) | 中键结束线链和退出工具有本机证据。[V002–003](CAE交互逐条验收.html#V002) 部分输入由程序调用，方向框选、回车和双击结束属客户要求 | 分开验收默认中键行为和 CAD 快捷操作。逐个核对提示区、图标、过滤和冲突列表 |
-| [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。有效到面与盲孔未演示 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |
+| [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。[R05](p0-r05/verification.md) 已验有效平行终止面和盲孔 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |
 | [切割平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) | 明确差异。[V014](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) 是历史录像。R01 移除额外的“继续”，新增三点和垂直直边的预览、回退与取消证据。曲边法向和基准轴仍缺 | 分别对单体、多体记录实际点击数、默认目标、切面预览与最终创建 |
 | [截面指派与重叠规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | 明确差异。Abaqus 重叠时后指派优先，本端 [V026](CAE交互逐条验收.html#V026) 黄色提醒并在预检阻止重叠主截面 | 用同一模型验证绿、黄、红三态、指派顺序和最终材料。记录是否保留本端业务限制，未决前标差异 |
 | [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [V030–036](CAE交互逐条验收.html#V030)、[V092–094](CAE交互逐条验收.html#V092) 仅验从属实例、可见边和主轴。圆周例点“完成”，未录像核对中键 | 对比实例类型、方向选取、种子多选、自动偏移、预览取消。生成后按独立成员编辑验收 |
@@ -64,14 +66,14 @@
 | §3.1 特征归属 | 001、002 | [R03](p0-r03/verification.md) 已验四个部件的定义和工字梁父子依赖、抑制及删除影响 | 补重命名传播、复杂依赖分支、多选和删除基体行为 |
 | §3.2 特征改参 | 002、013 | [R03](p0-r03/verification.md) 深度、角度、切削终止条件和切面回显，延迟生成与失败回退 | 补多面重定位、失败边面高亮、实机对照 |
 | §3.3 部件内草图 | 002、021 | [R03](p0-r03/verification.md) 已验内嵌旋转轮廓取消、扫掠路径与截面分步绘制、重开截面确认 | 补复杂路径、回编切削草图、跨部件共享与不同约束组合 |
-| §3.4 面上草图 | 006、013 | 部分 [V010–013](CAE交互逐条验收.html#V010)、[V050](CAE交互逐条验收.html#V050) | 补自选原点、其他定向边与 U/V、基准面和面上加料。父面消失后允许重定位并复核关联 |
-| §3.5 布尔运算 | 007、021 | 部分 [V013](CAE交互逐条验收.html#V013)、[V041](CAE交互逐条验收.html#V041) | 新建与切削已有示例。分别核对合并、求交及旋转、扫掠、放样布尔，树上显示关系，清除重复面、短边、微缝后复核体积 |
-| §3.6 依赖与重建 | 002、013 | [R03](p0-r03/verification.md) 父面丢失回退、选择性恢复、级联删除、实例和体域标识通过 | 补失效边面交互重选、保留部分成功变更、复杂链和跨机复验 |
+| §3.4 面上草图 | 006、013 | [R05](p0-r05/verification.md) YZ 自选原点与会话默认、XY 顶面和偏移基准、边与参考轴定向，失效后重选保留原标识 | 独立任意基准、失效边追踪及复杂拓扑重定位 |
+| §3.5 布尔运算 | 007、021 | [R05](p0-r05/verification.md) 保留内部边界、单体合并、切削和求交，核对体域数、体积及父子关系 | 多体、旋转扫掠放样布尔及短边微缝清理 |
+| §3.6 依赖与重建 | 002、013 | [R03](p0-r03/verification.md) 父面丢失回退、选择性恢复、级联删除、实例和体域标识通过。[R05](p0-r05/verification.md) 已验基体改短后重新选面和定向 | 补失效边交互重选、保留部分成功变更、复杂链和跨机复验 |
 | §3.7 草图复用 | 021、025 | [R04](p0-r04/verification.md) 独立二维另存、默认叠加副本、两件关联拉伸、取消和重开 | 混合特征历史、引用重定位和带参考几何的二维转换 |
-| §4.1 拉伸方向 | 006、007、021 | 部分 [V007](CAE交互逐条验收.html#V007)、[V010](CAE交互逐条验收.html#V010)、[V012](CAE交互逐条验收.html#V012) | 核对 XY→Z、YZ→X 的法向与箭头，反向、单向、对称及双侧拉伸实际成形后可编辑 |
-| §4.2 切削终止 | 007、021 | 部分 [V012–013](CAE交互逐条验收.html#V012)、[V040–041](CAE交互逐条验收.html#V040) | 盲孔、有效到面、到体、下一面、对称逐个量深度。多个轮廓命中不同面时分组或拒绝，非法面不能误提交 |
-| §4.3 切削翻向 | 007 | 部分 [V012](CAE交互逐条验收.html#V012)、[V040](CAE交互逐条验收.html#V040) | 核对翻向前后箭头颜色、双向切削深度和退回后的参数保持 |
-| §4.4 实体与曲面 | 021、022 | 受限 [V007](CAE交互逐条验收.html#V007)、[V095](CAE交互逐条验收.html#V095)，主要为 Solid | Surface、Sheet、薄壁加厚和偏置分别生成，按实体、面和薄片显示兼容截面与方向 |
+| §4.1 拉伸方向 | 006、007、021 | [R05](p0-r05/verification.md) XY→Z、YZ→X、单向、翻向，对称及双侧求交按 BREP 上下界复核 | 任意斜面、参考轴跟随及同语言箭头外观 |
+| §4.2 切削终止 | 007、021 | [R05](p0-r05/verification.md) 12 和 16 mm 盲孔、100 mm 到面、72 mm 到下一面和到单体，拒绝起始面与漏切轮廓 | 多体、斜面和曲面终止、多轮廓不同目标拆分 |
+| §4.3 切削翻向 | 007 | [R05](p0-r05/verification.md) 翻向后空切拒绝，退回保留终止选项，双侧独立深度用于求交 | 双侧切削独立量深、不同投影下的箭头和回退保持 |
+| §4.4 实体与曲面 | 021、022 | [R05](p0-r05/verification.md) 实体加料，开放直线拉伸为壳面，面积 240→300 mm²，体积不变 | 独立薄片、加厚与偏置、混合壳体继续加工与截面方向 |
 
 ### 切分、装配、属性与网格
 

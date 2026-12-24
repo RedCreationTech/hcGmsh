@@ -1,3 +1,5 @@
+#include "SketchSections.h"
+#include <stdexcept>
 #include "gmp/OccBridge.h"
 
 #include <GCS.h>
@@ -564,6 +566,18 @@ FeatureResult sweep_section(const SketchDocument& profile,
     result.error = QString::fromUtf8(e.what());
   }
   return result;
+}
+
+std::vector<TopoDS_Shape> sketch_sections(const SketchDocument& doc, bool shell) {
+  std::vector<TopoDS_Shape> sections;
+  if (shell) {
+    for (const auto& edge : doc.entities()) sections.push_back(edge_from_entity(edge));
+  } else {
+    QString error;
+    for (const auto& face : faces_from_sketch(doc, &error)) sections.push_back(face);
+    if (sections.empty()) throw std::runtime_error(error.toStdString());
+  }
+  return sections;
 }
 
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,

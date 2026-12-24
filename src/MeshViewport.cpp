@@ -145,6 +145,37 @@ int MeshViewport::visible_mesh_entity_count(int dim) const {
 }
 
 
+int MeshViewport::default_mesh_dimension() const {
+  int highest_dim = -1;
+#ifdef GMP_ENABLE_VTK_VIEWER
+  // Lightweight assembly previews may have volumes but only surface cells.
+  if (host_->mesh_grid_ && host_->mesh_grid_->GetCellData()) {
+    if (auto* dims = vtkIntArray::SafeDownCast(
+            host_->mesh_grid_->GetCellData()->GetArray("phys_dim"))) {
+      for (vtkIdType cell = 0; cell < dims->GetNumberOfTuples(); ++cell) {
+        highest_dim = std::max(highest_dim, dims->GetValue(cell));
+      }
+    }
+  }
+  if (highest_dim < 0) {
+    for (const auto& entity : host_->mesh_entities_) {
+      highest_dim = std::max(highest_dim, entity.dim);
+    }
+  }
+  // A Part extruded shell is a separate mesh, not a volume boundary.
+  // Show both on load and after clearing a group filter.
+  if (highest_dim == 3) {
+    bool shell = false, part = false;
+    for (const auto& group : host_->mesh_groups_) {
+      shell |= group.dim == 2 && group.name == "Shell";
+      part |= group.dim == 3 && group.name.startsWith("cell_");
+    }
+    if (shell && part) return -1;
+  }
+#endif
+  return highest_dim;
+}
+
 int MeshViewport::current_mesh_dimension() const {
   return host_->mesh_dim_ ? host_->mesh_dim_->currentData().toInt() : -1;
 }
@@ -334,24 +365,8 @@ void MeshViewport::set_mesh_group_filter(int dim, int tag) {
         host_->mesh_entity_->blockSignals(false);
       }
     }
-    int highest_dim = -1;
-    // 以当前网格实际包含的单元为准。装配轻量预览虽保留 3D 几何实体，
-    // 但只生成 2D 单元；若按几何实体维度恢复会把舞台过滤成空白。
-    if (host_->mesh_grid_ && host_->mesh_grid_->GetCellData()) {
-      if (auto* dims = vtkIntArray::SafeDownCast(
-              host_->mesh_grid_->GetCellData()->GetArray("phys_dim"))) {
-        for (vtkIdType cell = 0; cell < dims->GetNumberOfTuples(); ++cell) {
-          highest_dim = std::max(highest_dim, dims->GetValue(cell));
-        }
-      }
-    }
-    if (highest_dim < 0) {
-      for (const auto& entity : host_->mesh_entities_) {
-        highest_dim = std::max(highest_dim, entity.dim);
-      }
-    }
     if (host_->mesh_dim_) {
-      const int highest_index = host_->mesh_dim_->findData(highest_dim);
+      const int highest_index = host_->mesh_dim_->findData(default_mesh_dimension());
       if (highest_index >= 0) {
         host_->mesh_dim_->blockSignals(true);
         host_->mesh_dim_->setCurrentIndex(highest_index);
@@ -694,25 +709,8 @@ void MeshViewport::update_mesh_controls() {
   }
 
   if (host_->mesh_dim_) {
-    int highest_dim = -1;
-    // OCC may still contain 3-D volume entities when only a lightweight 2-D
-    // surface preview has been meshed.  Derive the default dimension from
-    // cells that actually exist, instead of from the geometric entity list.
-    if (host_->mesh_grid_ && host_->mesh_grid_->GetCellData()) {
-      if (auto* dims = vtkIntArray::SafeDownCast(
-              host_->mesh_grid_->GetCellData()->GetArray("phys_dim"))) {
-        for (vtkIdType cell = 0; cell < dims->GetNumberOfTuples(); ++cell) {
-          highest_dim = std::max(highest_dim, dims->GetValue(cell));
-        }
-      }
-    }
-    if (highest_dim < 0) {
-      for (const auto& ent : host_->mesh_entities_) {
-        highest_dim = std::max(highest_dim, ent.dim);
-      }
-    }
     host_->mesh_dim_->blockSignals(true);
-    const int highest_index = host_->mesh_dim_->findData(highest_dim);
+    const int highest_index = host_->mesh_dim_->findData(default_mesh_dimension());
     host_->mesh_dim_->setCurrentIndex(highest_index >= 0 ? highest_index : 0);
     host_->mesh_dim_->blockSignals(false);
   }

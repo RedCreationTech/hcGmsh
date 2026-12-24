@@ -40,6 +40,7 @@ class MeshViewport {
   void update_selection_pipeline();
 
  private:
+  int default_mesh_dimension() const;
   VtkViewer* host_;
 };
 

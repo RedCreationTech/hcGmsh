@@ -38,7 +38,12 @@
 #include <QTreeWidget>
 #include <stdexcept>
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include <BRepBndLib.hxx>
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <Bnd_Box.hxx>
 #include <QVTKOpenGLNativeWidget.h>
+#include <TopoDS_Shape.hxx>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkDataSetMapper.h>
@@ -62,7 +67,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 6   ? "/interactions"
+  QString clip = dir + (batchB == 8   ? "/cuts"
+                        : batchB == 9 ? "/solids"
+                        : batchB == 6 ? "/interactions"
                         : batchB == 7 ? "/reuse"
                         : batchB == 5 ? "/definitions"
                         : batchB == 3 ? "/instances"
@@ -210,7 +217,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   };
   auto mark = [&](QString label) {
     if (batchB >= 6)
-      qInfo().noquote() << "R04" << label;
+      qInfo().noquote() << (batchB >= 8 ? "R05" : "R04") << label;
     if (!record)
       return;
     QFile file(clip + "/steps.txt");
@@ -244,6 +251,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     wait(1450);
     button("caeClose");
   };
+  if (batchB == 8 || batchB == 9)
+    mark("创建实体部件，进入内嵌草图");
   if (batchB == 4)
     mark("创建工字梁，准备验证特征依赖与重建");
   if (!batchB)
@@ -1259,6 +1268,383 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           .split(" ", Qt::SkipEmptyParts);
     };
     view();
+    if (batchB == 8 || batchB == 9) {
+      auto refresh = [&] {
+        parts = find_root_item("Parts");
+        features = find_root_item("Features");
+        sketches = find_root_item("Sketches");
+      };
+      auto feature = [&](int i) {
+        return find_root_item("Features")->child(i);
+      };
+      auto attrs = [&](int i) {
+        check(feature(i),
+              "missing feature " + QString::number(i) + " · " + hint());
+        return params(feature(i));
+      };
+      auto notice = [&] {
+        return findChild<QLabel *>("rebuildNotice")->text();
+      };
+      auto checkBounds = [&](double lo, double hi) {
+        TopoDS_Shape shape;
+        BRep_Builder builder;
+        check(BRepTools::Read(shape,
+                              prop()["brep"].toString().toUtf8().constData(),
+                              builder),
+              "read BREP");
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(shape, box, false, false);
+        check(std::abs(box.CornerMin().Z() - lo) < .0001 &&
+                  std::abs(box.CornerMax().Z() - hi) < .0001,
+              "unexpected Z bounds");
+      };
+      auto checkShellDisplay = [&](double top) {
+        check(viewer_->actor_->GetVisibility(), "part not visible");
+        viewer_->mapper_->Update();
+        auto visible = viewer_->mapper_->GetInput();
+        check(visible != nullptr, "no displayed mesh");
+        double z = 0;
+        for (vtkIdType cell = 0; cell < visible->GetNumberOfCells(); ++cell) {
+          if (visible->GetCellType(cell) != VTK_TRIANGLE)
+            continue;
+          double box[6];
+          visible->GetCellBounds(cell, box);
+          z = std::max(z, box[5]);
+        }
+        check(std::abs(z - top) < .001, "shell filtered out of viewport");
+      };
+      auto verify = [&](int i, double expected, int cells = 1) {
+        refresh();
+        auto actual = volume();
+        qInfo().noquote() << "R05 volume" << i
+                          << QString::number(actual, 'f', 6) << "expected"
+                          << QString::number(expected, 'f', 6) << hint()
+                          << notice();
+        check(features->childCount() == i + 1 &&
+                  std::abs(actual - expected) < .005 &&
+                  attrs(i)["mesh"] == prop()["mesh"] &&
+                  QFileInfo::exists(prop()["mesh"].toString()) &&
+                  QFileInfo::exists(prop()["brep"].toString()) &&
+                  groups().size() == cells,
+              "incorrect geometry " + hint() + " " + notice());
+        check(!active_sketch_doc_ && !module_work_window_->isVisible(),
+              "unexpected work window");
+        wait(920);
+      };
+      auto number = [&](QString name, double x) {
+        auto spin = qobject_cast<QDoubleSpinBox *>(formChild(name));
+        check(spin && spin->isEnabled(), "missing spin " + name);
+        spin->setValue(x);
+        pointer = mapFromGlobal(spin->mapToGlobal(spin->rect().center()));
+        wait(650);
+      };
+      auto secondEdit = [&](int i, auto modify) {
+        bool matched = false;
+        QTimer timer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, this, [&] {
+          auto dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+          if (!dlg)
+            return;
+          matched =
+              dlg->objectName() == "secondaryFeatureDialog" && modify(dlg);
+          if (!matched) {
+            dlg->reject();
+            return;
+          }
+          auto b = dlg->findChild<QDialogButtonBox *>()->button(
+              QDialogButtonBox::Ok);
+          wait(950);
+          click(b, b->rect().center());
+        });
+        timer.start(record ? 950 : 240);
+        part_tree_->expandAll();
+        openRow(key(feature(i)));
+        wait(650);
+        check(matched, "feature editing: " + hint());
+      };
+      auto axis = [&](int k) {
+        choice("referenceAxis", k);
+        button("useAxis");
+        check(active_sketch_doc_ && viewer_->is_2d_mode() &&
+                  !module_work_window_->isVisible(),
+              "axis " + hint());
+      };
+      auto datum = [&](QString cmd, double z) {
+        button(cmd);
+        choice("supportPlane", 1);
+        number("datumOffset", z);
+        button("usePlane");
+        axis(1);
+      };
+      auto circle = [&](int x, int radius) {
+        tool("circle");
+        coord(x, 0);
+        coord(x + radius, 0);
+      };
+      auto reverseView = [&] {
+        auto cam = viewer_->renderer_->GetActiveCamera();
+        cam->SetPosition(-200, 145, 165);
+        cam->SetFocalPoint(0, 0, 30);
+        cam->SetViewUp(0, 0, 1);
+        viewer_->renderer_->ResetCamera();
+        viewer_->render_window_->Render();
+        wait(720);
+      };
+      auto reload = [&](QString name) {
+        auto path = dir + "/" + name + ".gmp.yaml";
+        auto last = key(feature(features->childCount() - 1));
+        check(save_project(path) && load_project(path), "save/reopen");
+        refresh();
+        check(last == key(feature(features->childCount() - 1)),
+              "reopen changed feature id");
+        model_tree_->setCurrentItem(part());
+        part_tree_->expandAll();
+        wait(1100);
+      };
+      auto location = [&](QString text) {
+        auto edit = qobject_cast<QLineEdit *>(formChild("originCoordinates"));
+        edit->setFocus();
+        edit->setText(text);
+        wait(680);
+        button("confirmOrigin");
+      };
+      auto baseId = key(feature(0));
+      if (batchB == 8) {
+        mark("形状 → 切削 → 拉伸，指定 YZ 右侧面，检查离面坐标被拒绝");
+        button("cutExtrude");
+        choice("sketchOrigin", 1);
+        pick(50, 0, 30);
+        location("49, 0, 30");
+        check(hint().contains("不在"), "invalid origin " + hint());
+        mark("指定原点 (50, 0, 30) 并记为会话默认，按右侧竖边定向");
+        button("saveOrigin");
+        location("50, 0, 30");
+        button("opBack");
+        button("opBack");
+        choice("sketchOrigin", 2);
+        pick(50, 0, 30);
+        pick(50, 30, 30);
+        check(active_sketch_doc_ && !module_work_window_->isVisible(),
+              "enter YZ " + hint());
+        mark("绘制两个圆，第二个在实体外，逐轮廓检查且不提交部分结果");
+        circle(0, 6);
+        circle(45, 4);
+        button("sketchDone");
+        auto old = prop()["mesh"];
+        number("cutDepth", 12);
+        button("cutOk");
+        check(hint().contains("轮廓 2") && prop()["mesh"] == old && !feature(1),
+              "partial cut " + hint());
+        mark("上一步保留草图，删除越界轮廓，核对深度和翻向箭头");
+        button("opBack");
+        check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 2,
+              "lost sketch");
+        tool("delete");
+        pick(49, 0, 0);
+        check(active_sketch_doc_->entity_count() == 1, "remove circle");
+        button("sketchDone");
+        check(qobject_cast<QDoubleSpinBox *>(formChild("cutDepth"))->value() ==
+                  12,
+              "lost depth");
+        button("cutFlip");
+        button("cutOk");
+        check(hint().contains("未穿过") && !feature(1) && prop()["mesh"] == old,
+              "invalid direction " + hint());
+        mark("恢复向内，提交半径 6、深度 12 mm 的盲孔");
+        button("cutFlip");
+        button("cutOk");
+        double section = M_PI * 36;
+        verify(1, 360000 - section * 12);
+        auto id = key(feature(1)), sid = key(sketches->child(1));
+        check(attrs(1)["distance"].toDouble() == -12 &&
+                  attrs(1)["normal"].toList().value(0).toDouble() == 1 &&
+                  attrs(1)["origin"].toList().value(2).toDouble() == 30,
+              "local frame");
+        mark("双击原切削特征，将盲孔改深至 16 mm");
+        secondEdit(1, [](QDialog *d) {
+          auto value = d->findChild<QDoubleSpinBox *>("featureAmount");
+          if (!value || value->value() != 12)
+            return false;
+          value->setValue(16);
+          return true;
+        });
+        verify(1, 360000 - section * 16);
+        mark("回编为到指定面，先确定再拾取，拒绝起始面并退回");
+        secondEdit(1, [](QDialog *d) {
+          auto end = d->findChild<QComboBox *>("featureEnd");
+          if (!end)
+            return false;
+          end->setCurrentIndex(1);
+          return true;
+        });
+        view();
+        old = prop()["mesh"];
+        pick(50, 0, 30);
+        check(hint().contains("终止面") && prop()["mesh"] == old,
+              "bad face " + hint());
+        button("opBack");
+        check(
+            qobject_cast<QComboBox *>(formChild("cutLimit"))->currentIndex() ==
+                1,
+            "lost end");
+        mark("转到背面，选 X = −50 的终止面，量取 100 mm 孔深");
+        button("cutOk");
+        reverseView();
+        pick(-50, 0, 30);
+        verify(1, 360000 - section * 100);
+        check(std::abs(attrs(1)["distance"].toDouble() + 100) < .0001 &&
+                  attrs(1)["end_condition"] == "UpToFace",
+              "up to face depth");
+        mark("缩短基体使父面失效，保留原几何、网格和版本");
+        old = prop()["mesh"];
+        auto rev = model_session_.revision();
+        part_tree_->expandAll();
+        dialog("extrudeDialog", 60, 20, [&] { openRow(baseId); });
+        check(notice().contains("父面") && prop()["mesh"] == old &&
+                  model_session_.revision() == rev,
+              "failed rollback " + notice());
+        wait(1000);
+        mark("在新基体上重选草图平面及 Z 参考轴，确认原轮廓仍在");
+        button("reselectSupport");
+        view();
+        pick(50, 0, 10);
+        axis(2);
+        check(active_sketch_doc_->entity_count() == 1, "repair profile");
+        button("sketchDone");
+        button("cutOk");
+        reverseView();
+        pick(-50, 0, 10);
+        verify(1, 120000 - section * 100);
+        check(key(feature(1)) == id && key(sketches->child(1)) == sid &&
+                  attrs(0)["distance"].toDouble() == 20,
+              "repair identity");
+        mark("保存重开，复核支承面、切削参数及原对象标识");
+        reload("drilled");
+        check(key(feature(1)) == id && key(sketches->child(1)) == sid &&
+                  attrs(1)["end_condition"] == "UpToFace",
+              "reopen cut");
+        mcpCheck();
+        mcpWrite(baseId, 20, 2);
+        qInfo("part_ui_r05_cut PASS origin invalid profiles blind face "
+              "reselect reload MCP");
+      } else {
+        mark("形状 → 实体 → 拉伸，拾取 XY 顶面，设上侧水平定向");
+        button("solidExtrude");
+        pick(0, 0, 60);
+        choice("edgeOrientation", 2);
+        pick(0, 30, 60);
+        check(active_sketch_doc_ && viewer_->is_2d_mode(),
+              "top face " + hint());
+        mark("绘制 30 × 20 mm 矩形，向外拉伸 15 mm，保留内部边界");
+        tool("rect");
+        coord(-15, -10);
+        coord(15, 10);
+        button("sketchDone");
+        number("cutDepth", 15);
+        button("keepInternal");
+        button("cutOk");
+        verify(1, 369000, 2);
+        check(attrs(1)["type"] == "SolidExtrude" &&
+                  attrs(1)["normal"].toList().value(2).toDouble() == 1,
+              "XY direction");
+        mark("凸台回编为 12 mm，取消保留内部边界，检查单体合并");
+        secondEdit(1, [](QDialog *d) {
+          auto spin = d->findChild<QDoubleSpinBox *>("featureAmount");
+          auto keep = d->findChild<QCheckBox *>("keepInternal");
+          if (!keep || !keep->isChecked() || !spin || spin->value() != 15)
+            return false;
+          keep->click();
+          spin->setValue(12);
+          return true;
+        });
+        verify(1, 367200);
+        mark("XY 偏移基准面 72 mm，使用 Y 参考轴，切到下一面");
+        datum("cutExtrude", 72);
+        circle(0, 3);
+        button("sketchDone");
+        choice("cutLimit", 3);
+        button("cutOk");
+        double holes = M_PI * 9;
+        verify(2, 367200 - 72 * holes);
+        check(std::abs(attrs(2)["distance"].toDouble() + 72) < .001,
+              "next boundary");
+        mark("到指定体：偏心圆孔确认后选目标实体，检查贯通深度");
+        datum("cutExtrude", 72);
+        circle(9, 2);
+        button("sketchDone");
+        choice("cutLimit", 4);
+        button("cutOk");
+        view();
+        pick(50, 0, 30);
+        holes += M_PI * 4;
+        verify(3, 367200 - 72 * holes);
+        check(attrs(3)["end_condition"] == "UpToBody", "body");
+        mark("XY 基准面 30 mm，按每侧 10 mm 对称拉伸并求交");
+        datum("solidExtrude", 30);
+        tool("rect");
+        coord(-20, -15);
+        coord(20, 15);
+        button("sketchDone");
+        choice("extrudeBoolean", 1);
+        choice("extrudeExtent", 1);
+        button("cutOk");
+        verify(4, (1200 - holes) * 20);
+        checkBounds(20, 40);
+        mark("回编求交为双侧独立深度，第一侧 8 mm，另一侧 12 mm");
+        secondEdit(4, [](QDialog *d) {
+          auto sides = d->findChild<QComboBox *>("extrudeExtent");
+          if (!sides || sides->currentIndex() != 1)
+            return false;
+          sides->setCurrentIndex(2);
+          d->findChild<QDoubleSpinBox *>("featureAmount")->setValue(8);
+          d->findChild<QDoubleSpinBox *>("secondDepth")->setValue(12);
+          return true;
+        });
+        verify(4, (1200 - holes) * 20);
+        checkBounds(22, 42);
+        check(attrs(4)["extent"].toInt() == 2 &&
+                  attrs(4)["reverse_depth"].toDouble() == 12 &&
+                  attrs(4)["distance"].toDouble() == -8,
+              "dual");
+        mark("壳 → 拉伸，绘制开放直线生成曲面，实体体积保持不变");
+        datum("shellExtrude", 42);
+        tool("line");
+        coord(-10, 8);
+        coord(10, 8);
+        button("sketchDone");
+        number("cutDepth", 12);
+        button("cutOk");
+        verify(5, (1200 - holes) * 20);
+        checkBounds(22, 54);
+        checkShellDisplay(54);
+        check(std::abs(attrs(5)["shell_area"].toDouble() - 240) < .001,
+              "surface area");
+        mark("修改壳拉伸为 15 mm，复核曲面面积 300 mm² 和实体体积");
+        secondEdit(5, [](QDialog *d) {
+          auto spin = d->findChild<QDoubleSpinBox *>("featureAmount");
+          if (!spin)
+            return false;
+          spin->setValue(15);
+          return true;
+        });
+        verify(5, (1200 - holes) * 20);
+        checkBounds(22, 57);
+        checkShellDisplay(57);
+        check(std::abs(attrs(5)["shell_area"].toDouble() - 300) < .001,
+              "shell rebuild");
+        mark("保存重开，复核合并、两孔、求交和壳的父子关系");
+        reload("machined");
+        checkShellDisplay(57);
+        for (int i = 1; i <= 5; ++i)
+          check(attrs(i)["parent_feature"] == feature(i - 1)->text(0),
+                "broken history");
+        mcpCheck();
+        qInfo("part_ui_r05_solid PASS add next body common symmetric dual "
+              "shell edit reload MCP");
+      }
+      return;
+    }
     if (batchB == 1 || integrated) {
       mark(integrated ? "形状 → 切削 → 拉伸，选取腹板平面和竖直参考边"
                       : "形状 → 切削 → 拉伸，选取 YZ 端面和竖直参考边");

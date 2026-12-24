@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "SketchSections.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
@@ -10,6 +11,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -17,6 +19,7 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepGProp.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
@@ -31,6 +34,7 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <gmsh.h>
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
@@ -88,6 +92,7 @@ class PartOperations final : public QWidget {
   enum Phase {
     Idle,
     Face,
+    Origin,
     Edge,
     Sketch,
     Limit,
@@ -116,8 +121,20 @@ class PartOperations final : public QWidget {
   vtkSmartPointer<vtkCamera> saved;
   SketchDocument profile;
   bool flip = false;
+  bool keepInternal = false;
   int limit = 0;
   double depth = 10;
+  QString operation = "CutExtrude", datum, editingId;
+  std::optional<gp_Pnt> sessionOrigin;
+  gp_Pnt supportPoint, targetCenter;
+  int extent = 0, targetIndex = 0, targetKind = 0;
+  double reverseDepth = 10, shellArea = 0;
+  QComboBox *originMode, *planeMode, *referenceAxis;
+  QCheckBox *saveOrigin;
+  QLineEdit *originInput;
+  QDoubleSpinBox *planeOffset;
+  QPushButton *usePlane, *confirmOrigin, *useAxis;
+  QString restoreMesh;
   QList<gp_Pnt> points;
   TopoDS_Edge axis;
   QSet<int> selected;
@@ -167,15 +184,24 @@ class PartOperations final : public QWidget {
     phase = p;
     hover = 0;
     bar->setVisible(p != Idle && p != Sketch);
-    back->setVisible(p == Edge || p == Target || p == Axis || p == OnEdge ||
-                     p == Preview || p == Three || p == Limit || p == Point ||
-                     p == EdgeFirst);
+    back->setVisible(p == Origin || p == Edge || p == Target || p == Axis ||
+                     p == OnEdge || p == Preview || p == Three || p == Limit ||
+                     p == Point || p == EdgeFirst);
     done->setVisible(p == Assign || p == Cells);
     sets->setVisible(p == Assign);
     create->setVisible(p == Preview);
     for (auto b : {pointNormal, three, onEdge})
       b->setVisible(p == Method);
     orientation->setVisible(p == Edge);
+    referenceAxis->setVisible(p == Edge);
+    useAxis->setVisible(p == Edge);
+    originMode->setVisible(p == Face);
+    originInput->setVisible(p == Origin);
+    saveOrigin->setVisible(p == Origin);
+    confirmOrigin->setVisible(p == Origin);
+    planeMode->setVisible(p == Face);
+    planeOffset->setVisible(p == Face && planeMode->currentIndex() > 0);
+    usePlane->setVisible(p == Face && planeMode->currentIndex() > 0);
     if (!message.isEmpty())
       say(message);
     raise();
@@ -183,6 +209,16 @@ class PartOperations final : public QWidget {
   }
   void cancel() {
     dismiss();
+    editingId.clear();
+    replacingFailed = false;
+    if (!restoreMesh.isEmpty()) {
+      auto mesh = restoreMesh;
+      restoreMesh.clear();
+      if (QFileInfo::exists(mesh)) {
+        v->set_mesh_file(mesh);
+        v->set_part_presentation(true);
+      }
+    }
     selected.clear();
     points.clear();
     face.Nullify();
@@ -262,7 +298,7 @@ class PartOperations final : public QWidget {
     auto q = r->GetWorldPoint();
     return {q[0] / q[3], q[1] / q[3], q[2] / q[3]};
   }
-  TopoDS_Face pickFace(QPointF p) const {
+  TopoDS_Face pickFace(QPointF p, gp_Pnt *hit = nullptr) const {
     auto a = unproject(p, 0);
     gp_Lin ray(a, gp_Vec(a, unproject(p, 1)));
     IntCurvesFace_ShapeIntersector pick;
@@ -270,6 +306,8 @@ class PartOperations final : public QWidget {
     pick.Perform(ray, 0, 1e10);
     if (!pick.IsDone() || !pick.NbPnt())
       return {};
+    if (hit)
+      *hit = pick.Pnt(1);
     return pick.Face(1);
   }
   int cellAt(QPointF p) const {
@@ -285,10 +323,7 @@ class PartOperations final : public QWidget {
   TopoDS_Edge edgeAt(QPointF p) const {
     TopoDS_Edge best;
     double dist = 13;
-    for (TopExp_Explorer it(
-             phase == Edge ? static_cast<const TopoDS_Shape &>(face) : shape,
-             TopAbs_EDGE);
-         it.More(); it.Next()) {
+    for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
       auto e = TopoDS::Edge(it.Current());
       BRepAdaptor_Curve c(e);
       if (c.GetType() != GeomAbs_Line)
@@ -372,11 +407,42 @@ class PartOperations final : public QWidget {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     try {
-      if (phase == Sketch || phase == Edge) {
+      if (phase == Sketch || phase == Edge || phase == Origin) {
         p.setPen(QPen(QColor("#f4c754"), 2));
         p.setBrush(QColor(255, 200, 30, 24));
         if (!face.IsNull())
           p.drawPath(outline(face, phase == Sketch));
+        if (phase == Origin) {
+          if (auto pt = pointAt(cursor))
+            p.drawEllipse(project(*pt), 6, 6);
+        } else if (phase == Edge) {
+          p.setBrush(QColor("#ff8833"));
+          p.drawEllipse(project(origin), 5, 5);
+          auto edge = edgeAt(cursor);
+          if (!edge.IsNull()) {
+            BRepAdaptor_Curve c(edge);
+            p.setPen(QPen(QColor("#fa6648"), 4));
+            p.drawLine(project(c.Value(c.FirstParameter())),
+                       project(c.Value(c.LastParameter())));
+          }
+        } else {
+          auto at = project(gp_Pnt());
+          p.setPen(QPen(QColor("#e93527"), 2));
+          p.drawLine(at, at + QPointF(40, 0));
+          p.drawText(at + QPointF(44, 4), "U");
+          p.setPen(QPen(QColor("#98ff99"), 2));
+          p.drawLine(at, at - QPointF(0, 40));
+          p.drawText(at + QPointF(-4, -44), "V");
+          p.setPen(QColor("#fff6ac"));
+          p.drawText(14, 24,
+                     QString("原点 (%1, %2, %3)   法向 (%4, %5, %6)")
+                         .arg(origin.X())
+                         .arg(origin.Y())
+                         .arg(origin.Z())
+                         .arg(n.X())
+                         .arg(n.Y())
+                         .arg(n.Z()));
+        }
         return;
       }
       if (phase == Limit || phase == Target) {
@@ -398,14 +464,30 @@ class PartOperations final : public QWidget {
             p.drawPolyline(poly);
           }
         }
-        QLineF arrow(
-            project(origin),
-            project(origin.Translated(gp_Vec(n) * span * (flip ? .33 : -.33))));
-        p.setPen(QPen(QColor("#ff5346"), 4));
-        p.drawLine(arrow);
-        for (double sign : {-1., 1.})
-          p.drawLine(QLineF::fromPolar(17, arrow.angle() + 180 + sign * 25)
-                         .translated(arrow.p2()));
+        auto arrow = [&](double sense, QColor color) {
+          QLineF line(project(origin), project(origin.Translated(
+                                           gp_Vec(n) * span * .31 * sense)));
+          p.setPen(QPen(color, 4));
+          if (line.length() < 5) {
+            p.drawEllipse(line.p1(), 7, 7);
+            p.drawText(line.p1() + QPointF(12, 0), sense > 0 ? "+N" : "−N");
+            return;
+          }
+          p.drawLine(line);
+          for (double delta : {-25., 25.})
+            p.drawLine(QLineF::fromPolar(16, line.angle() + 180 + delta)
+                           .translated(line.p2()));
+        };
+        arrow(sign(), flip ? QColor("#41e6ff") : QColor("#ff5945"));
+        if (extent)
+          arrow(-sign(), QColor("#98f48d"));
+        if (phase == Target) {
+          auto f = pickFace(cursor);
+          p.setPen(QPen(QColor("#64ffc6"), 2));
+          p.setBrush(QColor(55, 240, 185, 65));
+          if (!f.IsNull())
+            p.drawPath(outline(f));
+        }
         return;
       }
       if (phase == Preview) {
@@ -444,8 +526,9 @@ class PartOperations final : public QWidget {
           p.drawPath(outline(f));
         }
       }
-      if (phase == Preview || phase == Cells || phase == Method || phase == Assign ||
-          phase == Inspect || w->module_tabs_->currentIndex() == 2) {
+      if (phase == Preview || phase == Cells || phase == Method ||
+          phase == Assign || phase == Inspect ||
+          w->module_tabs_->currentIndex() == 2) {
         TopTools_IndexedDataMapOfShapeListOfShape parents;
         TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID,
                                       parents);
@@ -517,7 +600,10 @@ class PartOperations final : public QWidget {
   // Keep the original feature and group IDs. The order of solids returned
   // by the splitter is not a persistent identity.
   struct Replay {
-    Row *target = nullptr, *last = nullptr;
+    Row *target = nullptr, *last = nullptr, *profileOwner = nullptr;
+    const SketchDocument *edited = nullptr;
+    QString parentPreview, repairBase;
+    double repairDistance = 0;
     QHash<Row *, QVariantMap> definitions;
     QMap<int, QString> names;
     QList<ModelEdit> edits;
@@ -552,11 +638,20 @@ class PartOperations final : public QWidget {
             "几何无效，请重新选择");
     TopTools_IndexedMapOfShape map;
     TopExp::MapShapes(result, TopAbs_SOLID, map);
-    const double before = mass(shape), after = mass(result);
+    double before = 0, after = 0;
+    for (int i = 1; i <= solids.Extent(); ++i)
+      before += mass(solids(i));
+    for (int i = 1; i <= map.Extent(); ++i)
+      after += mass(map(i));
     require(after > 1e-9, "操作会移除整个部件");
-    if (cut)
-      require(after < before - 1e-8, "切削未穿过实体，请检查轮廓与方向");
-    else if (!baseFeature)
+    if (cut) {
+      if (shell())
+        require(std::abs(before - after) < 1e-6, "壳拉伸不能更改实体体积");
+      else if (operation == "SolidExtrude")
+        require(after > before + 1e-8, "未增加实体体积，请检查轮廓与方向");
+      else
+        require(after < before - 1e-8, "未移除材料，请检查轮廓与方向");
+    } else if (!baseFeature)
       require(map.Extent() > solids.Extent() &&
                   std::abs(after - before) < before * 1e-7,
               "切面未穿过目标体，或体积不守恒");
@@ -567,6 +662,13 @@ class PartOperations final : public QWidget {
     auto token = QUuid::createUuid().toString(QUuid::Id128);
     auto base = folder.filePath(token);
     auto brep = base + ".brep", mesh = base + ".msh";
+    bool persisted = false;
+    auto clean = qScopeGuard([&] {
+      if (!replay && !persisted) {
+        QFile::remove(brep);
+        QFile::remove(mesh);
+      }
+    });
     if (replay)
       replay->files << brep << mesh;
     require(BRepTools::Write(result, brep.toUtf8().constData()),
@@ -575,8 +677,24 @@ class PartOperations final : public QWidget {
     scope.temporary = token.toStdString();
     gmsh::model::add(scope.temporary);
     gmsh::vectorpair tags;
-    gmsh::model::occ::importShapes(brep.toStdString(), tags, true, "brep");
+    const bool hasShell = cut && shell();
+    gmsh::model::occ::importShapes(brep.toStdString(), tags, !hasShell, "brep");
     gmsh::model::occ::synchronize();
+    if (hasShell) {
+      gmsh::vectorpair surfaces;
+      gmsh::model::getEntities(surfaces, 2);
+      std::vector<int> skin;
+      for (auto [dim, tag] : surfaces) {
+        std::vector<int> parents, children;
+        gmsh::model::getAdjacencies(dim, tag, parents, children);
+        if (parents.empty())
+          skin.push_back(tag);
+      }
+      require(!skin.empty(), "未能生成独立壳面");
+      gmsh::model::addPhysicalGroup(2, skin, -1, "Shell");
+      tags.clear();
+      gmsh::model::getEntities(tags, 3);
+    }
     require(int(tags.size()) == map.Extent(), "实体数量与网格区域不符");
     QVariantList ids;
     QStringList names;
@@ -647,20 +765,27 @@ class PartOperations final : public QWidget {
     hash.addData(&f);
     manifest.mesh_sha256 = hash.result().toHex();
     auto name = w->unique_child_name(
-        root("Features"), cut ? "Cut extrude-1" : "Partition cell-1");
+        root("Features"), !cut                          ? "Partition cell-1"
+                          : shell()                     ? "Shell extrude-1"
+                          : operation == "SolidExtrude" ? "Solid extrude-1"
+                          : operation == "IntersectExtrude"
+                              ? "Intersect extrude-1"
+                              : "Cut extrude-1");
     QVariantMap geo{{"brep", brep},
                     {"mesh", mesh},
                     {"gmsh_volume_tags", ids},
                     {"gmsh_volume_tag", ids.first()},
                     {"cell_groups", names.join(" ")},
-                    {"volume", after}};
+                    {"volume", after},
+                    {"shell_area", hasShell ? shellArea : 0.}};
     QList<ModelEdit> edits;
     if (replay) {
       name = replay->target->text(0);
       if (cut)
-        geo["distance"] = flip ? depth : -depth;
+        replay->edits << patch(replay->target, extrusionParams());
       replay->edits << patch(replay->target, geo);
       if (replay->target != replay->last) {
+        replay->parentPreview = mesh;
         shape = result;
         solids.Clear();
         TopExp::MapShapes(shape, TopAbs_SOLID, solids);
@@ -670,25 +795,21 @@ class PartOperations final : public QWidget {
     } else {
       auto params = geo;
       params["part"] = r->text(0);
-      params["type"] = cut ? "CutExtrude" : "Partition";
+      params["type"] = cut ? operation : QString("Partition");
       params["parent_feature"] = dataOf(r)["feature"];
       auto xyz = [](auto a) { return QVariantList{a.X(), a.Y(), a.Z()}; };
       if (cut) {
         ModelEdit sketch;
         sketch.kind = "Sketches";
-        sketch.name =
-            w->unique_child_name(root("Sketches"), r->text(0) + "-Cut");
+        sketch.name = w->unique_child_name(
+            root("Sketches"),
+            r->text(0) + (operation == "CutExtrude" ? "-Cut" : "-Sketch"));
         sketch.params = {{"type", "Sketch2D"},
                          {"data", profile.to_yaml_string()},
                          {"plane", "XY"}};
         edits << sketch;
         params["sketch"] = sketch.name;
-        params["origin"] = xyz(origin);
-        params["normal"] = xyz(n);
-        params["x_axis"] = xyz(u);
-        params["end_condition"] =
-            QStringList{"Blind", "UpToFace", "ThroughAll"}.at(limit);
-        params["distance"] = flip ? depth : -depth;
+        params.insert(extrusionParams());
       } else {
         params["point"] = xyz(planePoint);
         params["normal"] = xyz(planeNormal);
@@ -704,6 +825,8 @@ class PartOperations final : public QWidget {
     edits << patch(r, geo);
     auto change = w->apply_model_edits(edits, ModelSession::Draft);
     require(change.ok, change.error);
+    persisted = true;
+    restoreMesh.clear();
     scope.keep = true;
     if (replay)
       replay->committed = true;
@@ -732,58 +855,245 @@ class PartOperations final : public QWidget {
     say(QString("%1 · %2 个体 · 体积 %3 mm³")
             .arg(name)
             .arg(map.Extent())
-            .arg(after, 0, 'f', 2));
+            .arg(after, 0, 'f', 2) +
+        (hasShell ? QString(" · 壳面积 %1 mm²").arg(shellArea, 0, 'f', 2)
+                  : QString()));
   }
-  void performCut(TopoDS_Face target = {}) {
-    auto direction = flip ? n : n.Reversed();
-    if (limit == 2)
-      depth = span * 1.1;
-    if (limit == 1) {
-      require(!target.IsNull() &&
-                  BRepAdaptor_Surface(target).GetType() == GeomAbs_Plane &&
-                  normal(target).IsParallel(n, 1e-7),
-              "请选择与草图平行的平面终止面");
-      depth = gp_Vec(origin, center(target)).Dot(direction);
-      require(depth > 1e-7, "终止面不在切削方向上，请重选");
-    }
-    QTemporaryDir tmp;
-    require(tmp.isValid(), "无法创建临时目录");
-    ModelScope tool;
-    auto out = extrude_sketch(profile, flip ? depth : -depth,
-                              tmp.filePath("cut.brep"));
-    tool.temporary = out.gmsh_model_name.toStdString();
-    require(out.ok && !out.brep_path.isEmpty(), out.error);
-    TopoDS_Shape prism;
+  static bool machiningType(QString type) {
+    return type == "CutExtrude" || type == "SolidExtrude" ||
+           type == "ShellExtrude" || type == "IntersectExtrude";
+  }
+  static QString operationName(const QString &type) {
+    if (type == "SolidExtrude")
+      return "实体 · 合并";
+    if (type == "ShellExtrude")
+      return "壳 · 拉伸";
+    if (type == "IntersectExtrude")
+      return "实体 · 求交";
+    return "切削 · 拉伸";
+  }
+  static QStringList endKeys() {
+    return {"Blind", "UpToFace", "ThroughAll", "NextFace", "UpToBody"};
+  }
+  static QStringList endLabels() {
+    return {"给定深度 (Blind)", "到指定面 (Up to Face)", "贯穿 (Through All)",
+            "到下一面", "到指定体"};
+  }
+  bool shell() const { return operation == "ShellExtrude"; }
+  bool subtract() const {
+    return operation == "CutExtrude" || operation == "IntersectExtrude";
+  }
+  double sign() const { return flip == subtract() ? 1. : -1.; }
+  template <class T> static QVariantList xyz(T a) {
+    return {a.X(), a.Y(), a.Z()};
+  }
+  static double area(const TopoDS_Shape &s) {
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(s, props);
+    return props.Mass();
+  }
+  static TopoDS_Shape compound(const QList<TopoDS_Shape> &pieces) {
+    require(!pieces.empty(), "没有可生成的轮廓");
+    if (pieces.size() == 1)
+      return pieces.first();
+    TopoDS_Compound result;
     BRep_Builder builder;
-    require(BRepTools::Read(prism, out.brep_path.toUtf8().constData(), builder),
-            "无法读取切削工具");
-    gp_Trsf tr;
-    tr.SetDisplacement(gp_Ax3(), frame);
-    prism = BRepBuilderAPI_Transform(prism, tr, true).Shape();
-    int index = 0;
-    for (TopExp_Explorer it(prism, TopAbs_SOLID); it.More(); it.Next()) {
-      ++index;
-      BRepAlgoAPI_Common overlap(shape, it.Current());
-      require(overlap.IsDone() && mass(overlap.Shape()) > 1e-9,
-              QString("轮廓 %1 未穿过实体，请翻向或重画").arg(index));
-      if (limit == 1) {
-        BRepAlgoAPI_Common end(target, it.Current());
-        GProp_GProps a;
-        if (end.IsDone())
-          BRepGProp::SurfaceProperties(end.Shape(), a);
-        require(std::abs(a.Mass() - mass(it.Current()) / depth) <
-                    qMax(1e-7, a.Mass() * 1e-6),
-                QString("终止面未完整覆盖轮廓 %1，请重选").arg(index));
-      }
+    builder.MakeCompound(result);
+    for (const auto &piece : pieces)
+      builder.Add(result, piece);
+    return result;
+  }
+  // Split a finite prism with the actual trimmed face. An incomplete or
+  // tangent intersection cannot separate the whole section. Keep only
+  // the side containing the start cap, never extend an infinite plane.
+  TopoDS_Shape clipped(const TopoDS_Shape &prism, const TopoDS_Shape &cap,
+                       const TopoDS_Face &end) const {
+    TopTools_ListOfShape args, tools;
+    args.Append(prism);
+    tools.Append(end);
+    BRepAlgoAPI_Splitter split;
+    split.SetArguments(args);
+    split.SetTools(tools);
+    split.Build();
+    if (!split.IsDone())
+      return {};
+    TopTools_IndexedMapOfShape pieces;
+    TopExp::MapShapes(split.Shape(), shell() ? TopAbs_FACE : TopAbs_SOLID,
+                      pieces);
+    if (pieces.Extent() != 2)
+      return {};
+    for (int i = 1; i <= 2; ++i) {
+      TopTools_IndexedMapOfShape boundary;
+      TopExp::MapShapes(pieces(i), shell() ? TopAbs_EDGE : TopAbs_FACE,
+                        boundary);
+      if (boundary.Contains(cap))
+        return pieces(i);
     }
-    BRepAlgoAPI_Cut operation(shape, prism);
-    require(operation.IsDone(), "切削失败，请检查方向和深度");
-    gmsh::model::setCurrent(tool.temporary);
-    gmsh::model::remove();
-    tool.temporary.clear();
-    gmsh::model::setCurrent(tool.previous);
-    tool.keep = true;
-    commit(operation.Shape(), true);
+    return {};
+  }
+  QVariantMap extrusionParams() const {
+    QVariantMap parameters{
+        {"type", operation},
+        {"origin", xyz(origin)},
+        {"normal", xyz(n)},
+        {"x_axis", xyz(u)},
+        {"support_point", xyz(supportPoint)},
+        {"datum_plane", datum},
+        {"keep_internal", keepInternal && operation == "SolidExtrude"},
+        {"edge_orientation", orientation->currentIndex()},
+        {"end_condition", endKeys().at(limit)},
+        {"extent", extent},
+        {"reverse_depth", reverseDepth},
+        {"distance", sign() * depth},
+        {"target_index", targetIndex},
+        {"target_center", xyz(targetCenter)},
+        {"target_kind", targetKind},
+        {"shell_area", shellArea}};
+    return parameters;
+  }
+  void readExtrusion(const QVariantMap &d) {
+    operation = d["type"].toString();
+    keepInternal = d["keep_internal"].toBool();
+    origin = gp_Pnt(coords(d["origin"]));
+    supportPoint = d.contains("support_point")
+                       ? gp_Pnt(coords(d["support_point"]))
+                       : origin;
+    n = gp_Dir(coords(d["normal"]));
+    u = gp_Dir(coords(d["x_axis"]));
+    frame = gp_Ax3(origin, n, u);
+    up = frame.YDirection();
+    datum = d["datum_plane"].toString();
+    orientation->setCurrentIndex(d.value("edge_orientation", 0).toInt());
+    limit = endKeys().indexOf(d["end_condition"].toString());
+    extent = d["extent"].toInt();
+    reverseDepth = d.value("reverse_depth", 10.).toDouble();
+    require(limit >= 0 && extent >= 0 && extent <= 2, "缺少拉伸终止参数");
+    flip = (d["distance"].toDouble() > 0) == subtract();
+    depth = std::abs(d["distance"].toDouble());
+    targetIndex = d["target_index"].toInt();
+    targetKind = d["target_kind"].toInt();
+    if (d.contains("target_center"))
+      targetCenter = gp_Pnt(coords(d["target_center"]));
+  }
+  void performExtrusion(TopoDS_Face target = {}) {
+    require(solids.Extent() == 1, "请先选择未切分的单实体部件");
+    auto direction = gp_Vec(n) * sign();
+    const double reach = span * 1.2 + origin.Distance(center(shape));
+    const double forward = limit == 0 ? depth : reach;
+    const double behind = limit == 0 ? (extent == 1   ? depth
+                                        : extent == 2 ? reverseDepth
+                                                      : 0)
+                                     : 0;
+    require(forward > 1e-7 && behind >= 0, "拉伸深度无效");
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    if (limit == 1 || limit == 4)
+      require(!target.IsNull(), "请重新选择终止面或目标体");
+    if (limit == 4) {
+      require(faces.Contains(target), "目标体无效");
+      // For a single target body take its first complete boundary in the
+      // direction of travel, independent of which face was clicked.
+      target.Nullify();
+    }
+    targetIndex = 0;
+    gp_Trsf local;
+    local.SetDisplacement(
+        gp_Ax3(), gp_Ax3(origin.Translated(direction * (-behind)), n, u));
+    QList<TopoDS_Shape> pieces;
+    int index = 0;
+    double computedDepth = 0;
+    for (const auto &section : sketch_sections(profile, shell())) {
+      ++index;
+      auto base = BRepBuilderAPI_Transform(section, local, true).Shape();
+      BRepPrimAPI_MakePrism build(base, direction * (forward + behind));
+      require(build.IsDone(), "无法生成拉伸工具");
+      auto piece = build.Shape();
+      if (limit == 1 || limit == 3 || limit == 4) {
+        int best = 0;
+        double length = reach;
+        TopoDS_Shape kept;
+        for (int k = 1; k <= faces.Extent(); ++k) {
+          auto candidate = TopoDS::Face(faces(k));
+          if (!target.IsNull() && !candidate.IsSame(target))
+            continue;
+          auto end = clipped(piece, build.FirstShape(), candidate);
+          if (end.IsNull())
+            continue;
+          auto ratio =
+              shell() ? area(end) / area(piece) : mass(end) / mass(piece);
+          if (ratio > 1e-9 && ratio * reach < length) {
+            length = ratio * reach;
+            kept = end;
+            best = k;
+          }
+        }
+        require(
+            best,
+            QString("终止面未完整覆盖轮廓 %1 或方向无效，请重选").arg(index));
+        require(!targetIndex || targetIndex == best,
+                QString("轮廓 %1 命中不同终止面，请分次加工").arg(index));
+        targetIndex = best;
+        targetCenter = center(faces(best));
+        targetKind =
+            int(BRepAdaptor_Surface(TopoDS::Face(faces(best))).GetType());
+        computedDepth = qMax(computedDepth, length);
+        piece = kept;
+      }
+      if (subtract()) {
+        BRepAlgoAPI_Common overlap(shape, piece);
+        require(overlap.IsDone() && mass(overlap.Shape()) > 1e-9,
+                QString("轮廓 %1 未穿过实体，请翻向或重画").arg(index));
+      }
+      pieces << piece;
+    }
+    if (limit)
+      depth = limit == 2 ? reach : computedDepth;
+    auto prism = compound(pieces);
+    TopoDS_Shape result;
+    shellArea = 0;
+    if (shell()) {
+      shellArea = area(prism);
+      require(shellArea > 1e-8, "曲面面积为零");
+      result = compound({shape, prism});
+    } else if (operation == "SolidExtrude") {
+      BRepAlgoAPI_Fuse fuse(shape, prism);
+      require(fuse.IsDone(), "实体无法合并");
+      fuse.SimplifyResult();
+      result = fuse.Shape();
+      TopTools_IndexedMapOfShape bodies;
+      TopExp::MapShapes(result, TopAbs_SOLID, bodies);
+      require(bodies.Extent() == 1, "加料轮廓未全部连接至目标实体");
+      if (keepInternal) {
+        TopTools_ListOfShape parts;
+        parts.Append(shape);
+        parts.Append(prism);
+        BRepAlgoAPI_Splitter split;
+        split.SetArguments(parts);
+        split.Build();
+        require(split.IsDone(), "无法保留内部边界");
+        result = split.Shape();
+      }
+    } else if (operation == "IntersectExtrude") {
+      BRepAlgoAPI_Common common(shape, prism);
+      require(common.IsDone(), "求交失败");
+      common.SimplifyResult();
+      result = common.Shape();
+    } else {
+      BRepAlgoAPI_Cut cut(shape, prism);
+      require(cut.IsDone(), "切削失败，请检查方向和深度");
+      cut.SimplifyResult();
+      result = cut.Shape();
+    }
+    if (!editingId.isEmpty() && !replay) {
+      auto feature =
+          w->model_tree_adapter_->item_for_id(core::ObjectId(editingId));
+      require(feature, "加工特征已失效");
+      auto changes = extrusionParams();
+      auto editedProfile = profile;
+      rebuild(feature, "edit", changes, &editedProfile);
+      return;
+    }
+    commit(result, true);
   }
   void split() {
     gp_Pln plane(planePoint, planeNormal);
@@ -846,56 +1156,47 @@ class PartOperations final : public QWidget {
                   xyz.at(2).toDouble());
   }
 
-  void replayCut(const QVariantMap &d) {
-    origin = gp_Pnt(coords(d["origin"]));
-    n = gp_Dir(coords(d["normal"]));
-    u = gp_Dir(coords(d["x_axis"]));
-    frame = gp_Ax3(origin, n, u);
-    up = frame.YDirection();
-    int supports = 0;
-    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
-      auto f = TopoDS::Face(it.Current());
-      BRepAdaptor_Surface surface(f);
-      if (surface.GetType() != GeomAbs_Plane || !normal(f).IsEqual(n, 1e-7) ||
-          surface.Plane().Distance(origin) > 1e-6)
-        continue;
-      BRepClass_FaceClassifier classifier(f, origin, 1e-6);
-      if (classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON)
-        ++supports;
-    }
-    require(supports == 1,
-            "切削草图的父面引用失效，请恢复覆盖草图原点的拉伸长度");
+  void replayExtrusion(const QVariantMap &d) {
+    readExtrusion(d);
+    if (datum.isEmpty())
+      require(!findSupport().IsNull(),
+              "草图的父面引用失效，请重新选择草图平面和方向");
     auto sketch = byName("Sketches", d["sketch"].toString());
-    require(sketch, "切削草图已丢失");
-    if (w->editing_feature_id_ == keyOf(replay->target) &&
-        w->active_sketch_doc_) {
-      profile = *w->active_sketch_doc_;
+    require(sketch, "加工草图已丢失");
+    if (replay->profileOwner == replay->target && replay->edited) {
+      profile = *replay->edited;
       replay->edits << patch(sketch, {{"data", profile.to_yaml_string()}});
     } else
       require(profile.from_yaml_string(dataOf(sketch)["data"].toString()),
-              "无法读取切削草图");
-    limit = QStringList{"Blind", "UpToFace", "ThroughAll"}.indexOf(
-        d["end_condition"].toString());
-    require(limit >= 0, "切削终止类型缺失");
-    flip = d["distance"].toDouble() > 0;
-    depth = std::abs(d["distance"].toDouble());
+              "无法读取加工草图");
     TopoDS_Face target;
-    if (limit == 1) {
-      auto point = origin.Translated(gp_Vec(n) * d["distance"].toDouble());
-      for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
-        auto f = TopoDS::Face(it.Current());
-        BRepAdaptor_Surface support(f);
-        if (support.GetType() != GeomAbs_Plane ||
-            !normal(f).IsParallel(n, 1e-7) ||
-            support.Plane().Distance(point) > 1e-6)
-          continue;
+    if (limit == 1 || limit == 4) {
+      TopTools_IndexedMapOfShape faces;
+      TopExp::MapShapes(shape, TopAbs_FACE, faces);
+      for (int i = 1; i <= faces.Extent(); ++i) {
+        auto candidate = TopoDS::Face(faces(i));
+        BRepAdaptor_Surface s(candidate);
+        if (limit == 4) {
+          target = candidate;
+          break;
+        }
+        if (targetIndex > 0) {
+          if (int(s.GetType()) != targetKind ||
+              center(candidate).Distance(targetCenter) > 1e-5)
+            continue;
+        } else {
+          auto point = origin.Translated(gp_Vec(n) * d["distance"].toDouble());
+          if (s.GetType() != GeomAbs_Plane ||
+              !normal(candidate).IsParallel(n, 1e-7) ||
+              s.Plane().Distance(point) > 1e-6)
+            continue;
+        }
         require(target.IsNull(), "存在多个终止面，请重新定位");
-        target = f;
+        target = candidate;
       }
     }
-    performCut(target);
+    performExtrusion(target);
   }
-
   void regenerate(Row *focus, const QString &action, QVariantMap changed,
                   const SketchDocument *source, Replay &plan) {
     auto r = byName("Parts", dataOf(focus)["part"].toString());
@@ -904,6 +1205,11 @@ class PartOperations final : public QWidget {
     int index = chain.indexOf(focus);
     require(index >= 0, "特征不属于当前部件");
     auto base = chain.first();
+    if (source && index > 0) {
+      plan.profileOwner = focus;
+      plan.edited = source;
+      source = nullptr;
+    }
     require(dataOf(base)["type"] == "Extrude" &&
                 dataOf(r).value("base_shape", "Solid") == "Solid",
             "此特征链需要三维实体拉伸基体");
@@ -943,6 +1249,8 @@ class PartOperations final : public QWidget {
       }
       if (focus == f)
         values.insert(changed);
+      if (!plan.repairBase.isEmpty() && keyOf(f) == plan.repairBase)
+        values["distance"] = plan.repairDistance;
       if (!values.isEmpty())
         plan.edits << patch(f, values);
       d.insert(values);
@@ -980,8 +1288,8 @@ class PartOperations final : public QWidget {
     for (int i = 1; i < active.size(); ++i) {
       plan.target = active[i];
       auto d = plan.definitions[plan.target];
-      if (d["type"] == "CutExtrude") {
-        replayCut(d);
+      if (machiningType(d["type"].toString())) {
+        replayExtrusion(d);
       } else {
         require(d["type"] == "Partition" && solids.Extent() == 1,
                 "多体切分需要重新确认所选体");
@@ -1019,14 +1327,38 @@ class PartOperations final : public QWidget {
   QPushButton *retry;
   bool rebuild(Row *focus, QString action, QVariantMap changes = {},
                const SketchDocument *source = nullptr) {
+    bool repair = replacingFailed && failed && keyOf(focus) == failed->feature;
     cancel();
     retryId = keyOf(focus);
     if (!w->active_sketch_doc_)
       w->module_tabs_->setCurrentIndex(1);
     Replay plan;
+    if (repair) {
+      plan.repairBase = failed->base;
+      plan.repairDistance = failed->distance;
+    }
+    failed.reset();
+    relocate->hide();
     QScopedValueRollback<Replay *> guard(replay, &plan);
     safe([&] { regenerate(focus, action, changes, source, plan); });
     if (!plan.committed) {
+      if (plan.target &&
+          machiningType(dataOf(plan.target)["type"].toString()) &&
+          changes.contains("distance") && dataOf(focus)["type"] == "Extrude" &&
+          !w->active_sketch_doc_ && !plan.parentPreview.isEmpty() &&
+          plan.definitions.contains(focus)) {
+        auto recovery = std::make_unique<FailedEdit>();
+        recovery->feature = keyOf(plan.target);
+        recovery->base = keyOf(focus);
+        recovery->revision = w->model_session_.revision();
+        recovery->distance = changes["distance"].toDouble();
+        recovery->parent = shape;
+        if (recovery->files.isValid() &&
+            QFile::copy(plan.parentPreview, recovery->preview())) {
+          failed = std::move(recovery);
+          relocate->show();
+        }
+      }
       auto error = hint->text();
       auto object = plan.target ? plan.target->text(0) : focus->text(0);
       selected.clear();
@@ -1044,11 +1376,110 @@ class PartOperations final : public QWidget {
     return plan.committed;
   }
 
+  struct FailedEdit {
+    QString feature, base;
+    double distance = 0;
+    qint64 revision = 0;
+    TopoDS_Shape parent;
+    QTemporaryDir files;
+    QString preview() const { return files.filePath("support.msh"); }
+  };
+  std::unique_ptr<FailedEdit> failed;
+  QPushButton *relocate;
+  bool replacingFailed = false;
+  void prepareFeature(Row *f, bool repairing = false) {
+    auto d = dataOf(f);
+    if (d["pending"].toBool())
+      d.insert(d["pending_values"].toMap());
+    auto ownerPart = byName("Parts", d["part"].toString());
+    auto parent = byName("Features", d["parent_feature"].toString());
+    auto sketch = byName("Sketches", d["sketch"].toString());
+    require(ownerPart && parent && sketch &&
+                dataOf(parent)["part"] == ownerPart->text(0),
+            "加工特征的父项或草图无效");
+    cancel();
+    w->module_tabs_->setCurrentIndex(1);
+    w->model_tree_->setCurrentItem(ownerPart);
+    require(load() && part() == ownerPart, "无法载入所属部件");
+    readExtrusion(d);
+    require(profile.from_yaml_string(dataOf(sketch)["data"].toString()),
+            "无法恢复加工轮廓");
+    auto old = dataOf(parent);
+    auto preview = old["mesh"].toString();
+    if (repairing) {
+      require(failed && failed->revision == w->model_session_.revision() &&
+                  failed->feature == keyOf(f),
+              "模型已变化，请重新编辑特征");
+      shape = failed->parent;
+      preview = failed->preview();
+    } else {
+      BRep_Builder builder;
+      auto path = old["brep"].toString();
+      require(QFileInfo::exists(path) &&
+                  BRepTools::Read(shape, path.toUtf8().constData(), builder),
+              "父特征几何不可用");
+    }
+    require(QFileInfo::exists(preview), "父特征网格不可用");
+    Bnd_Box bounds;
+    BRepBndLib::Add(shape, bounds);
+    span = bounds.CornerMin().Distance(bounds.CornerMax());
+    solids.Clear();
+    TopExp::MapShapes(shape, TopAbs_SOLID, solids);
+    restoreMesh = v->current_file();
+    editingId = keyOf(f);
+    replacingFailed = repairing;
+    v->set_mesh_file(preview);
+    v->set_part_presentation(true);
+    v->apply_stage_view(4);
+    v->orbit_camera(-17, 9, 1.08);
+    originMode->setCurrentIndex(0);
+    planeMode->setCurrentIndex(0);
+    rebuildLabel->parentWidget()->hide();
+  }
+  void reselect(Row *f, bool repairing = false) {
+    prepareFeature(f, repairing);
+    startPlane();
+    say("重选草图平面 · 原轮廓、深度及终止类型已保留");
+  }
+  void reopenSketch(Row *f) {
+    prepareFeature(f);
+    if (!datum.isEmpty()) {
+      face =
+          BRepBuilderAPI_MakeFace(gp_Pln(origin, n), -span, span, -span, span)
+              .Face();
+    } else {
+      face = findSupport();
+      if (face.IsNull()) {
+        startPlane();
+        say("父面失效，请重新选择平面");
+        return;
+      }
+    }
+    enterSketch();
+  }
+  TopoDS_Face findSupport() const {
+    TopoDS_Face match;
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+      auto candidate = TopoDS::Face(it.Current());
+      BRepAdaptor_Surface surface(candidate);
+      if (surface.GetType() != GeomAbs_Plane ||
+          !normal(candidate).IsEqual(n, 1e-7) ||
+          surface.Plane().Distance(origin) > 1e-6)
+        continue;
+      BRepClass_FaceClassifier classifier(candidate, supportPoint, 1e-6);
+      if (classifier.State() == TopAbs_IN || classifier.State() == TopAbs_ON) {
+        if (!match.IsNull())
+          return {};
+        match = candidate;
+      }
+    }
+    return match;
+  }
   void editSecondary(Row *f) {
     auto d = dataOf(f);
     if (d["pending"].toBool())
       d.insert(d["pending_values"].toMap());
-    const bool cut = d["type"] == "CutExtrude";
+    const bool cut = machiningType(d["type"].toString());
     require(cut || d["type"] == "Partition", "此特征没有可编辑的建模参数");
     QDialog editor(w);
     editor.setWindowTitle("编辑特征");
@@ -1056,7 +1487,8 @@ class PartOperations final : public QWidget {
     QFormLayout layout(&editor);
     layout.addRow("名称", new QLabel(f->text(0)));
     layout.addRow("父特征", new QLabel(d["parent_feature"].toString()));
-    layout.addRow("运算", new QLabel(cut ? "切削 · 拉伸" : "切分 · 平面"));
+    layout.addRow("运算", new QLabel(cut ? operationName(d["type"].toString())
+                                         : "切分 · 平面"));
     auto xyz = [](gp_XYZ p) {
       return QString("(%1, %2, %3)").arg(p.X()).arg(p.Y()).arg(p.Z());
     };
@@ -1064,41 +1496,34 @@ class PartOperations final : public QWidget {
     auto initial = coords(d[cut ? "origin" : "point"]);
     layout.addRow(cut ? "草图原点" : "平面通过点", new QLabel(xyz(initial)));
     layout.addRow("法向", new QLabel(xyz(normal.XYZ())));
-    auto amount = new QDoubleSpinBox(&editor);
-    amount->setObjectName("featureAmount");
-    amount->setDecimals(6);
-    amount->setRange(cut ? 1e-6 : -1e8, 1e8);
-    auto flipBox = new QCheckBox("反向", &editor);
-    auto end = new QComboBox(&editor);
-    QStringList keys{"Blind", "UpToFace", "ThroughAll"};
+    QDoubleSpinBox *amount = nullptr;
     if (cut) {
+      prepareFeature(f);
+      phaseTo(Limit, "编辑加工特征");
       layout.addRow("草图", new QLabel(d["sketch"].toString()));
-      end->setObjectName("featureEnd");
-      end->addItems({"指定深度", "到面", "贯穿所有"});
-      int choice = keys.indexOf(d["end_condition"].toString());
-      require(choice >= 0, "找不到原终止条件");
-      end->setCurrentIndex(choice);
-      if (choice != 1)
-        qobject_cast<QStandardItemModel *>(end->model())
-            ->item(1)
-            ->setEnabled(false);
-      layout.addRow("终止类型", end);
-      amount->setValue(std::abs(d["distance"].toDouble()));
-      amount->setEnabled(!choice);
-      connect(end, &QComboBox::currentIndexChanged, amount,
-              [amount](int i) { amount->setEnabled(!i); });
-      flipBox->setChecked(d["distance"].toDouble() > 0);
-      layout.addRow("深度", amount);
-      layout.addRow(flipBox);
+      extrusionControls(&layout, true);
     } else {
-      flipBox->hide();
-      end->hide();
+      amount = new QDoubleSpinBox(&editor);
+      amount->setObjectName("featureAmount");
+      amount->setDecimals(6);
+      amount->setRange(-1e8, 1e8);
       layout.addRow("沿法向偏移", amount);
     }
     auto regenerate = new QCheckBox("确定时重新生成");
     regenerate->setObjectName("featureRegenerate");
     regenerate->setChecked(true);
     layout.addRow(regenerate);
+    if (cut) {
+      auto end = editor.findChild<QComboBox *>("featureEnd");
+      auto sync = [regenerate](int i) {
+        const bool picking = i == 1 || i == 4;
+        if (picking)
+          regenerate->setChecked(true);
+        regenerate->setEnabled(!picking);
+      };
+      connect(end, &QComboBox::currentIndexChanged, regenerate, sync);
+      sync(limit);
+    }
     auto buttons =
         new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("确定");
@@ -1106,12 +1531,19 @@ class PartOperations final : public QWidget {
     layout.addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &editor, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &editor, &QDialog::reject);
-    if (!editor.exec())
+    if (!editor.exec()) {
+      if (cut)
+        cancel();
       return;
+    }
     QVariantMap changed;
     if (cut) {
-      changed["end_condition"] = keys.at(end->currentIndex());
-      changed["distance"] = amount->value() * (flipBox->isChecked() ? 1 : -1);
+      if (limit == 1 || limit == 4) {
+        phaseTo(Target, limit == 1 ? "重选终止面" : "重选目标体");
+        return;
+      }
+      changed = extrusionParams();
+      cancel();
     } else {
       auto p = initial + normal.XYZ() * amount->value();
       changed["point"] = QVariantList{p.X(), p.Y(), p.Z()};
@@ -1143,6 +1575,12 @@ class PartOperations final : public QWidget {
       say("请先恢复被抑制的特征");
       return;
     }
+    if (machiningType(d["type"].toString())) {
+      if (action == "plane")
+        return reselect(f);
+      if (action == "sketch")
+        return reopenSketch(f);
+    }
     if (action == "sketch" || action == "path" ||
         (action == "edit" && !i &&
          (d["type"] == "Planar" || d["type"] == "Sweep"))) {
@@ -1169,8 +1607,9 @@ class PartOperations final : public QWidget {
       for (int j = 0; j < chain.size(); ++j)
         if (parents ? j < i : j > i)
           names << chain[j]->text(0);
-      QMessageBox info(QMessageBox::Information,parents ? "显示父特征" : "显示子特征",
-                       f->text(0) + "\n" + names.join(" → "), QMessageBox::Ok,w);
+      QMessageBox info(
+          QMessageBox::Information, parents ? "显示父特征" : "显示子特征",
+          f->text(0) + "\n" + names.join(" → "), QMessageBox::Ok, w);
       info.button(QMessageBox::Ok)->setText("确定");
       info.exec();
       return;
@@ -1185,12 +1624,13 @@ class PartOperations final : public QWidget {
                      (remove ? "以上特征将被永久删除，无法恢复。"
                              : "以上特征将同时被抑制。");
       text += "\n将重新生成部件，请复核实例、截面和网格。";
-      QMessageBox confirm(QMessageBox::Question, remove ? "删除特征" : "抑制特征", text,
-                          QMessageBox::Yes | QMessageBox::No,w);
+      QMessageBox confirm(QMessageBox::Question,
+                          remove ? "删除特征" : "抑制特征", text,
+                          QMessageBox::Yes | QMessageBox::No, w);
       confirm.button(QMessageBox::Yes)->setText(remove ? "删除" : "抑制");
       confirm.button(QMessageBox::No)->setText("取消");
       confirm.setDefaultButton(QMessageBox::No);
-      if (confirm.exec()!=QMessageBox::Yes)
+      if (confirm.exec() != QMessageBox::Yes)
         return;
     }
     rebuild(f, action);
@@ -1219,6 +1659,8 @@ class PartOperations final : public QWidget {
     add("编辑…", "edit", !suppressed);
     add("编辑草图…", "sketch",
         !suppressed && !d["sketch"].toString().isEmpty());
+    if (machiningType(d["type"].toString()))
+      add("编辑草图平面…", "plane", !suppressed);
     if (!d["path_sketch"].toString().isEmpty())
       add("编辑路径…", "path", !suppressed);
     add("重命名…", "rename");
@@ -1274,14 +1716,70 @@ class PartOperations final : public QWidget {
     });
     showForm();
   }
-  void enterSketch(TopoDS_Edge edge) {
-    BRepAdaptor_Curve curve(edge);
+  void startPlane() {
+    face.Nullify();
+    datum.clear();
+    phaseTo(Face, "选择草图平面或基准面");
+  }
+  void requestEdge() {
+    phaseTo(Edge, "选择定向直边 · 默认竖直在右，或使用参考轴");
+  }
+  void choosePlane() {
     n = normal(face);
     origin = center(face);
-    up = curve.Line().Direction();
+    if (originMode->currentIndex() == 1) {
+      originInput->clear();
+      phaseTo(Origin, "点选顶点或中点，或输入草图原点 X, Y, Z");
+      originInput->setFocus();
+    } else if (originMode->currentIndex() == 2) {
+      if (!sessionOrigin ||
+          BRepAdaptor_Surface(face).Plane().Distance(*sessionOrigin) > 1e-6) {
+        startPlane();
+        say("会话默认原点不在此平面上，请改用指定原点");
+        return;
+      }
+      origin = *sessionOrigin;
+      requestEdge();
+    } else
+      requestEdge();
+  }
+  void setOrigin(gp_Pnt point) {
+    require(BRepAdaptor_Surface(face).Plane().Distance(point) <= 1e-6,
+            "原点不在草图平面上，请重新输入");
+    origin = point;
+    if (saveOrigin->isChecked())
+      sessionOrigin = origin;
+    requestEdge();
+  }
+  void typedOrigin() {
+    auto pieces = originInput->text().trimmed().split(
+        QRegularExpression("[,，\\s]+"), Qt::SkipEmptyParts);
+    require(pieces.size() == 3, "请输入三个坐标，例如 0, 0, 60");
+    double x[3];
+    for (int i = 0; i < 3; ++i) {
+      bool ok = false;
+      x[i] = pieces[i].toDouble(&ok);
+      require(ok && std::isfinite(x[i]), "原点坐标无效");
+    }
+    setOrigin({x[0], x[1], x[2]});
+  }
+  void datumPlane() {
+    int i = planeMode->currentIndex();
+    require(i > 0, "请选择基准平面");
+    datum = planeMode->currentText();
+    auto dir = i == 1 ? gp::DZ() : i == 2 ? gp::DX() : gp::DY();
+    supportPoint = gp_Pnt(dir.XYZ() * planeOffset->value());
+    face = BRepBuilderAPI_MakeFace(gp_Pln(supportPoint, dir), -span, span,
+                                   -span, span)
+               .Face();
+    choosePlane();
+  }
+  void orient(gp_Dir along, std::optional<gp_Pnt> edgeCenter = {}) {
+    auto vec = gp_Vec(along) - gp_Vec(n) * along.Dot(n);
+    require(vec.Magnitude() > 1e-7, "定向边或参考轴不能垂直于草图平面");
+    up = gp_Dir(vec);
     u = up.Crossed(n);
-    double side = gp_Vec(origin, center(edge)).Dot(u);
-    if (side < 0) {
+    if (edgeCenter && gp_Vec(center(face), *edgeCenter).Dot(u) < 0) {
       up.Reverse();
       u.Reverse();
     }
@@ -1300,13 +1798,16 @@ class PartOperations final : public QWidget {
       }
     }
     frame = gp_Ax3(origin, n, u);
+    enterSketch();
+  }
+  void enterSketch() {
     saved = vtkSmartPointer<vtkCamera>::New();
     saved->DeepCopy(v->renderer_->GetActiveCamera());
     phaseTo(Sketch);
     w->module_tabs_->setCurrentIndex(0);
     w->module_work_window_->hide();
     w->draft_part_name_ = part()->text(0);
-    w->active_sketch_doc_ = new SketchDocument;
+    w->active_sketch_doc_ = new SketchDocument(profile);
     w->active_sketch_item_ = nullptr;
     w->active_sketch_yaml_ = w->active_sketch_doc_->to_yaml_string();
     w->sketch_undo_stack_.clear();
@@ -1318,7 +1819,9 @@ class PartOperations final : public QWidget {
     w->update_command_availability();
     raise();
     update();
-    emit v->sketch_prompt("切削草图 · 在黄色面轮廓内绘制闭合截面");
+    emit v->sketch_prompt(
+        operationName(operation) +
+        (shell() ? " · 绘制开口或闭合曲线" : " · 绘制闭合截面"));
   }
   bool leaveSketch(bool finish) {
     if (phase != Sketch)
@@ -1328,8 +1831,10 @@ class PartOperations final : public QWidget {
       int count = 0;
       for (auto &loop : profile.closed_loops())
         count += loop.size();
-      if (!count || count != profile.entity_count()) {
-        emit v->sketch_prompt("切削需要闭合轮廓，请修复开放边");
+      if (profile.entity_count() == 0 ||
+          (!shell() && (!count || count != profile.entity_count()))) {
+        emit v->sketch_prompt(shell() ? "请绘制壳截面"
+                                      : "实体加工需要闭合轮廓，请修复开放边");
         return true;
       }
     }
@@ -1337,6 +1842,7 @@ class PartOperations final : public QWidget {
     delete w->active_sketch_doc_;
     w->active_sketch_doc_ = nullptr;
     w->draft_part_name_.clear();
+    w->draft_definition_.clear();
     w->sketch_panel_->set_editing(false);
     w->sketch_undo_stack_.clear();
     w->sketch_redo_stack_.clear();
@@ -1351,50 +1857,107 @@ class PartOperations final : public QWidget {
     v->renderer_->GetActiveCamera()->DeepCopy(saved);
     v->render_window_->Render();
     if (finish)
-      editCut();
+      editExtrusion();
     else
       cancel();
     return true;
   }
-  void editCut() {
-    phaseTo(Limit, "核对切削方向与终止条件");
-    auto l = form("编辑切削");
+  // Creation and later parameter edits share the same end and extent rules.
+  void extrusionControls(QFormLayout *layout, bool editing) {
     auto options = new QComboBox;
-    options->setObjectName("cutLimit");
-    options->addItems(
-        {"给定深度 (Blind)", "到指定面 (Up to Face)", "贯穿 (Through All)"});
+    options->setObjectName(editing ? "featureEnd" : "cutLimit");
+    options->addItems(endLabels());
     options->setCurrentIndex(limit);
-    l->addRow("终止条件", options);
-    auto value = new QDoubleSpinBox;
-    value->setDecimals(5);
-    value->setRange(.00001, 1e9);
-    value->setValue(depth);
-    value->setSuffix(" mm");
-    l->addRow("深度", value);
-    l->setRowVisible(value, limit == 0);
-    connect(options, &QComboBox::currentIndexChanged, this,
-            [this, value, l](int i) {
-              limit = i;
-              l->setRowVisible(value, i == 0);
-              dialog->adjustSize();
-            });
+    auto model = qobject_cast<QStandardItemModel *>(options->model());
+    if (!subtract())
+      model->item(2)->setEnabled(false);
+    layout->addRow("终止条件", options);
+    auto sides = new QComboBox;
+    sides->setObjectName("extrudeExtent");
+    sides->addItems({"单向", "对称 · 两侧等深", "双侧 · 独立深度"});
+    sides->setCurrentIndex(extent);
+    layout->addRow("范围", sides);
+    auto field = [&](QString title, QString name, double initial) {
+      auto value = new QDoubleSpinBox;
+      value->setDecimals(6);
+      value->setRange(.000001, 1e9);
+      value->setValue(initial);
+      value->setSuffix(" mm");
+      value->setObjectName(name);
+      layout->addRow(title, value);
+      return value;
+    };
+    auto value = field("深度", editing ? "featureAmount" : "cutDepth", depth);
+    auto second = field("另一侧深度", "secondDepth", reverseDepth);
     auto reverse = new QPushButton("⇄  翻转方向");
     reverse->setObjectName("cutFlip");
     reverse->setCheckable(true);
     reverse->setChecked(flip);
-    connect(reverse, &QPushButton::toggled, this, [this](bool on) {
-      flip = on;
-      update();
-    });
-    l->addRow("方向", reverse);
-    accept(l, "cutOk", [this, value] {
+    layout->addRow("方向", reverse);
+    if (operation == "SolidExtrude" || operation == "IntersectExtrude") {
+      auto keep = new QCheckBox("保留内部边界");
+      keep->setObjectName("keepInternal");
+      keep->setChecked(keepInternal);
+      layout->addRow(keep);
+      keep->setVisible(operation == "SolidExtrude");
+      connect(keep, &QCheckBox::toggled, keep,
+              [this](bool on) { keepInternal = on; });
+      if (auto mode =
+              layout->parentWidget()->findChild<QComboBox *>("extrudeBoolean"))
+        connect(mode, &QComboBox::currentIndexChanged, keep,
+                [keep](int i) { keep->setVisible(i == 0); });
+    }
+    auto updateFields = [this, layout, sides, options, value, second, reverse] {
+      limit = options->currentIndex();
+      extent = limit ? 0 : sides->currentIndex();
       depth = value->value();
-      if (limit == 1) {
+      reverseDepth = second->value();
+      flip = reverse->isChecked();
+      layout->setRowVisible(sides, !limit);
+      layout->setRowVisible(value, !limit);
+      value->setEnabled(!limit);
+      layout->setRowVisible(second, extent == 2);
+      reverse->setEnabled(extent != 1);
+      if (auto label = qobject_cast<QLabel *>(layout->labelForField(value)))
+        label->setText(extent == 1   ? "每侧深度"
+                       : extent == 2 ? "第一侧深度"
+                                     : "深度");
+      layout->parentWidget()->adjustSize();
+      update();
+    };
+    connect(options, &QComboBox::currentIndexChanged, options, updateFields);
+    connect(sides, &QComboBox::currentIndexChanged, options, updateFields);
+    connect(reverse, &QPushButton::toggled, options, updateFields);
+    connect(value, &QDoubleSpinBox::valueChanged, options, updateFields);
+    connect(second, &QDoubleSpinBox::valueChanged, options, updateFields);
+    updateFields();
+  }
+  void editExtrusion() {
+    phaseTo(Limit, "核对轮廓、方向与终止条件 · 上一步返回草图");
+    auto l = form(operation == "CutExtrude" ? "编辑切削"
+                  : shell()                 ? "编辑壳拉伸"
+                                            : "编辑实体拉伸");
+    l->addRow("部件", new QLabel(part()->text(0)));
+    if (operation == "SolidExtrude" || operation == "IntersectExtrude") {
+      auto boolean = new QComboBox;
+      boolean->setObjectName("extrudeBoolean");
+      boolean->addItems({"合并", "求交"});
+      boolean->setCurrentIndex(operation == "IntersectExtrude");
+      l->addRow("运算", boolean);
+      connect(boolean, &QComboBox::currentIndexChanged, boolean, [this](int i) {
+        operation = i ? "IntersectExtrude" : "SolidExtrude";
+        update();
+      });
+    }
+    extrusionControls(l, false);
+    accept(l, "cutOk", [this] {
+      if (limit == 1 || limit == 4) {
         dismiss();
-        phaseTo(Target, "选择切削的终止面");
+        phaseTo(Target, limit == 1 ? "选择完全覆盖轮廓的终止面"
+                                   : "选择目标体，沿拉伸方向到首个完整边界");
         return;
       }
-      performCut();
+      performExtrusion();
     });
   }
   void partitionDialog() {
@@ -1454,15 +2017,20 @@ class PartOperations final : public QWidget {
         phaseTo(Axis, "重选直边作为切面法向");
       break;
     case Target:
-      editCut();
+      editExtrusion();
       break;
     case Limit:
       dismiss();
-      phaseTo(Edge, "重新选择定向边");
+      enterSketch();
       break;
     case Edge:
-      face.Nullify();
-      phaseTo(Face, "选择切削草图所在的平面");
+      if (originMode->currentIndex() == 1)
+        choosePlane();
+      else
+        startPlane();
+      break;
+    case Origin:
+      startPlane();
       break;
     case Axis:
       points.clear();
@@ -1489,21 +2057,28 @@ class PartOperations final : public QWidget {
   void pick(QPointF pos, Qt::KeyboardModifiers mods) {
     switch (phase) {
     case Face: {
-      auto f = pickFace(pos);
+      auto f = pickFace(pos, &supportPoint);
       require(!f.IsNull() && BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane,
-              "请选择实体上的平面");
+              "请选择平面，曲面请使用基准平面");
       face = f;
-      phaseTo(Edge, "选择定向直边 · 默认竖直在右");
+      datum.clear();
+      choosePlane();
+      break;
+    }
+    case Origin: {
+      auto point = pointAt(pos);
+      require(point.has_value(), "请选择顶点或中点，或输入三个坐标");
+      setOrigin(*point);
       break;
     }
     case Edge: {
       auto edge = edgeAt(pos);
-      require(!edge.IsNull(), "请在所选面上选择一条直边");
-      enterSketch(edge);
+      require(!edge.IsNull(), "请选择定向直边或使用参考轴");
+      orient(BRepAdaptor_Curve(edge).Line().Direction(), center(edge));
       break;
     }
     case Target:
-      performCut(pickFace(pos));
+      performExtrusion(pickFace(pos));
       break;
     case Cells:
     case Assign: {
@@ -1986,12 +2561,28 @@ class PartOperations final : public QWidget {
     }
     if (!load())
       return;
-    if (id == "cutExtrude") {
+    const bool extruding =
+        id == "cutExtrude" || id == "solidExtrude" || id == "shellExtrude";
+    if (extruding || id == "cellPartition")
+      require(dataOf(part()).value("shell_area", 0).toDouble() == 0,
+              "混合壳体暂不支持继续加工，请先移除壳特征");
+    if (extruding) {
+      require(solids.Extent() == 1, "请先选择单实体部件");
+      operation = id == "solidExtrude"   ? "SolidExtrude"
+                  : id == "shellExtrude" ? "ShellExtrude"
+                                         : "CutExtrude";
+      profile = SketchDocument();
       limit = 0;
+      extent = 0;
       flip = false;
-      depth = 10;
+      keepInternal = false;
+      depth = reverseDepth = 10;
+      targetIndex = 0;
+      shellArea = 0;
       orientation->setCurrentIndex(0);
-      phaseTo(Face, "选择切削草图所在的平面 · 自动计算原点");
+      originMode->setCurrentIndex(0);
+      planeMode->setCurrentIndex(0);
+      startPlane();
     } else if (id == "cellPartition")
       partitionDialog();
     else if (id == "sectionManager")
@@ -2033,7 +2624,46 @@ public:
     orientation = new QComboBox;
     orientation->addItems(
         {"右侧 · 竖直", "左侧 · 竖直", "顶部 · 水平", "底部 · 水平"});
+    orientation->setObjectName("edgeOrientation");
     line->addWidget(orientation);
+    auto combo = [this](QString id, QStringList entries) {
+      auto box = new QComboBox(bar);
+      box->setObjectName(id);
+      box->addItems(entries);
+      line->addWidget(box);
+      return box;
+    };
+    originMode =
+        combo("sketchOrigin", {"草图原点 · 自动计算", "草图原点 · 指定",
+                               "草图原点 · 会话默认"});
+    planeMode = combo("supportPlane", {"拾取平面", "XY", "YZ", "XZ"});
+    planeOffset = new QDoubleSpinBox(bar);
+    planeOffset->setObjectName("datumOffset");
+    planeOffset->setRange(-1e8, 1e8);
+    planeOffset->setDecimals(6);
+    planeOffset->setPrefix("偏移 ");
+    line->addWidget(planeOffset);
+    usePlane = button("usePlane", "使用基准面", [this] { datumPlane(); });
+    connect(planeMode, &QComboBox::currentIndexChanged, this, [this](int i) {
+      planeOffset->setVisible(phase == Face && i);
+      usePlane->setVisible(phase == Face && i);
+    });
+    originInput = new QLineEdit(bar);
+    originInput->setObjectName("originCoordinates");
+    originInput->setPlaceholderText("X, Y, Z");
+    originInput->setMaximumWidth(175);
+    line->addWidget(originInput);
+    connect(originInput, &QLineEdit::returnPressed, this,
+            [this] { safe([this] { typedOrigin(); }); });
+    saveOrigin = new QCheckBox("设为会话默认", bar);
+    saveOrigin->setObjectName("saveOrigin");
+    line->addWidget(saveOrigin);
+    confirmOrigin = button("confirmOrigin", "确定", [this] { typedOrigin(); });
+    referenceAxis = combo("referenceAxis", {"X 轴", "Y 轴", "Z 轴"});
+    useAxis = button("useAxis", "使用参考轴", [this] {
+      int i = referenceAxis->currentIndex();
+      orient(i == 0 ? gp::DX() : i == 1 ? gp::DY() : gp::DZ());
+    });
     pointNormal = button("pointNormal", "点和法向",
                          [this] { phaseTo(Point, "选择切面上的顶点或中点"); });
     three = button("threePoints", "三点",
@@ -2065,6 +2695,8 @@ public:
       (property ? propTools : partTools) << b;
       return a;
     };
+    command(shapeMenu->addMenu("实体"), "拉伸…", "solidExtrude", false, "加料");
+    command(shapeMenu->addMenu("壳"), "拉伸…", "shellExtrude", false, "壳");
     command(shapeMenu->addMenu("切削"), "拉伸…", "cutExtrude", false, "切削");
     partition = command(w->findChild<QMenu *>("toolsMenu"), "切分…",
                         "cellPartition", false, "切分");
@@ -2082,6 +2714,20 @@ public:
     message->addWidget(label, 1);
     auto repair = new QPushButton("重新编辑拉伸");
     repair->setObjectName("repairFeature");
+    relocate = new QPushButton("重选失效草图平面…");
+    relocate->setObjectName("reselectSupport");
+    message->addWidget(relocate);
+    relocate->hide();
+    connect(relocate, &QPushButton::clicked, this, [this] {
+      safe([this] {
+        require(failed && failed->revision == w->model_session_.revision(),
+                "模型已改变，请重新编辑特征");
+        auto feature = w->model_tree_adapter_->item_for_id(
+            core::ObjectId(failed->feature));
+        require(feature, "加工特征已失效");
+        reselect(feature, true);
+      });
+    });
     message->addWidget(repair);
     rebuildLabel = label;
     retry = repair;
@@ -2093,8 +2739,8 @@ public:
     notice->hide();
     w->regenerate_part_ = [this](Row *f, const SketchDocument &doc,
                                  double distance) {
-      if (dataOf(f)["type"] == "CutExtrude")
-        return rebuild(f, "edit");
+      if (machiningType(dataOf(f)["type"].toString()))
+        return rebuild(f, "edit", {}, &doc);
       return rebuild(f, "edit", {{"distance", distance}}, &doc);
     };
     w->feature_action_ = [this](Row *f, QString action) {
@@ -2150,6 +2796,8 @@ public:
               update();
             });
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
+      failed.reset();
+      restoreMesh.clear();
       cancel();
       shape.Nullify();
       owner.clear();
