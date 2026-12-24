@@ -40,7 +40,8 @@ struct Reference { const char* source; const char* target; const char* key; };
 const Reference references[] = {
     {"Materials", "Sections", "material"}, {"Parts", "Assembly", "part"},
     {"Parts", "Features", "part"}, {"Features", "Parts", "feature"},
-    {"Sketches", "Parts", "sketch"}, {"Functions", "BC", "function"},
+    {"Features", "Features", "parent_feature"}, {"Sketches", "Features", "sketch"},
+    {"Sketches", "Features", "path_sketch"}, {"Sketches", "Parts", "sketch"}, {"Functions", "BC", "function"},
     {"Functions", "Loads", "function"}, {"Variables", "BC", "variable"},
     {"Variables", "Loads", "variable"}, {"Variables", "Materials", "temperature"},
     {"Variables", "VectorPostprocessors", "variable"},

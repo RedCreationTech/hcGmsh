@@ -40,6 +40,12 @@ FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
 // 旋转: 绕 Y 轴 (草图平面内过原点) 转 angle_deg 度
 FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
                              const QString& brep_out_path = QString());
+FeatureResult point_feature(double x, double y, double z, const QString& path);
+FeatureResult sweep_section(const SketchDocument& profile, const SketchDocument& path,
+                            bool solid, const QString& brep);
+// Planar profiles and open sections produce faces or edges, never fake solids.
+FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
+                             const QString& operation, double amount, const QString& path);
 // 放样: 截面序列 (草图, z 抬升), solid=true 生成实体
 FeatureResult loft_sketches(
     const std::vector<std::pair<const SketchDocument*, double>>& sections,

@@ -1493,22 +1493,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (module_tabs_->currentIndex() != part_tab) {
       module_tabs_->setCurrentIndex(part_tab);
     }
-    // currentChanged 在同一页签不会再次发出，显式保证工作窗显示 Part 页面。
-    if (property_stack_->count() > 1) {
-      property_stack_->setCurrentIndex(1);
-    }
     model_tree_->setCurrentItem(target);
-    refresh_module_pages();
-    if (module_part_list_ && target->parent()) {
-      module_part_list_->setCurrentRow(target->parent()->indexOfChild(target));
-    }
-    module_work_window_->setWindowTitle(
-        QString("Part Editor — %1").arg(target->text(0)));
-    module_work_window_->show();
-    module_work_window_->raise();
-    module_work_window_->activateWindow();
-    statusBar()->showMessage(
-        QString("Editing part '%1'.").arg(target->text(0)), 4000);
+    module_work_window_->hide();
+    part_definition(target);
   };
 
   auto* part_menu = menuBar()->addMenu("部件");
@@ -1531,52 +1518,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   create_part_action_->setToolTip("创建部件");
   part_tool->setDefaultAction(create_part_action_);
   // 保留从独立草图导入的次级入口。
-  std::function<void()> create_part_from_sketch =
-      [this, module_tab_index, open_part_editor]() {
-    auto* sketches_root = find_root_item("Sketches");
-    if (!sketches_root || sketches_root->childCount() == 0) {
-      QMessageBox::information(
-          this, "New Part",
-          "No sketches yet. Create a sketch in the Sketch module first.");
-      const int target = module_tab_index("Sketch");
-      if (target >= 0) {
-        module_tabs_->setCurrentIndex(target);
-      }
-      return;
-    }
+  std::function<void()> create_part_from_sketch = [this]() {
+    auto* sketches = find_root_item("Sketches");
     QStringList names;
-    for (int i = 0; i < sketches_root->childCount(); ++i) {
-      if (auto* child = sketches_root->child(i)) {
-        names << child->text(0);
-      }
-    }
-    bool ok = false;
-    const QString chosen =
-        QInputDialog::getItem(this, "New Part", "Select sketch for the new part:",
-                              names, 0, false, &ok);
-    if (!ok || chosen.isEmpty()) {
+    for (int i = 0; sketches && i < sketches->childCount(); ++i)
+      names << sketches->child(i)->text(0);
+    if (names.isEmpty()) {
+      statusBar()->showMessage("请先创建草图", 4000);
       return;
     }
-    if (auto* root = find_root_item("Parts")) {
-      int suffix = root->childCount() + 1;
-      QString name;
-      bool exists = false;
-      do {
-        name = QString("part_%1").arg(suffix++);
-        exists = false;
-        for (int i = 0; i < root->childCount(); ++i) {
-          if (root->child(i) && root->child(i)->text(0) == name) {
-            exists = true;
-            break;
-          }
-        }
-      } while (exists);
-      if (auto* item = add_child_item(
-              root, name, "Parts",
-              {{"type", "Part"}, {"sketch", chosen}})) {
-        open_part_editor(item);
-      }
-    }
+    const auto chosen =
+        QInputDialog::getItem(this, "从已有草图创建", "草图", names, 0, false);
+    if (!chosen.isEmpty()) part_definition(nullptr, chosen);
   };
 
   part_menu->addAction("从已有草图创建…",this,create_part_from_sketch);
@@ -2140,6 +2093,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     active_sketch_item_ = nullptr;
     const bool part_draft = !draft_part_name_.isEmpty();
     draft_part_name_.clear();
+    draft_definition_.clear();
+    editing_feature_id_.clear();
     delete finished_doc;
     sketch_undo_stack_.clear();
     sketch_redo_stack_.clear();
@@ -2329,7 +2284,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           viewer_, &VtkViewer::sketch_finish_requested);
   connect(viewer_, &VtkViewer::sketch_finish_requested, this, [this, close_sketch_editor] {
     if (face_sketch_exit_ && face_sketch_exit_(true)) return;
-    if (!draft_part_name_.isEmpty() && !edit_extrusion(nullptr)) return;
+    if (!draft_part_name_.isEmpty()) {
+      auto* target =
+          model_tree_adapter_->item_for_id(core::ObjectId(editing_feature_id_));
+      if (!editing_feature_id_.isEmpty() && !target) return;
+      if (!edit_extrusion(target)) return;
+    }
     close_sketch_editor();
   });
   connect(viewer_, &VtkViewer::sketch_cancel_requested, this, [this,close_sketch_editor] {
@@ -3959,7 +3919,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (!layout_ready_) {
               return;
             }
-            if (cae_toolbar_ && cae_toolbar_(index,nullptr)) return;
+            if (cae_toolbar_ && (index == 1 || cae_toolbar_(index, nullptr)))
+              return;
             if (index == mesh_tab) {
               mesh_work_window_->hide();
             } else if (index == job_tab) {
@@ -4694,8 +4655,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       } else if (kind == "Parts" || kind == "Datums") {
         tab = part_tab;
       } else if (kind == "Features") {
-        // 特征节点是建模历史记录, 点选后看参数 -> 属性页签
-        tab = property_tab;
+        tab = part_tab;
       } else if (kind == "Materials") {
         tab = cae_toolbar_ ? property_tab : material_tab;
       } else if (kind == "Sections") {
@@ -4795,7 +4755,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             viewer_->set_mesh_group_filter(dim, tag);
           }
         } else if (kind == "Parts" || kind == "Features") {
-          const QString owned_mesh = params.value("mesh").toString();
+          // A tree selection never rolls back to a suppressed feature's mesh.
+          auto* owner = kind == "Features" ? active_part_item() : nullptr;
+          const auto visible =
+              owner ? owner->data(0, PropertyEditor::kParamsRole).toMap()
+                    : params;
+          const QString owned_mesh = visible.value("mesh").toString();
           if (!owned_mesh.isEmpty() && QFileInfo::exists(owned_mesh)) {
             if (QFileInfo(viewer_->current_file()).absoluteFilePath() !=
                 QFileInfo(owned_mesh).absoluteFilePath()) {
@@ -4886,17 +4851,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 module_tabs_->setCurrentIndex(part_tab);
               }
               open_part_editor(item);
-            } else if (kind == "Features" &&
-                       item->data(0,PropertyEditor::kParamsRole).toMap().value("type")=="Extrude") {
-              edit_extrusion(item);
+            } else if (kind == "Features") {
+              if (feature_action_)
+                feature_action_(item, "edit");
+              else
+                edit_extrusion(item);
             } else if (kind == "Assembly") {
               if (instance_command_) instance_command_(item);
               else open_property_form(item);
             } else if (kind == "Mesh" && mesh_work_window_) {
               module_tabs_->setCurrentIndex(9);
               mesh_work_window_->hide();
-            } else if (kind != "Mesh" && kind != "Jobs" &&
-                       kind != "Results") {
+            } else if (kind != "Mesh" && kind != "Jobs" && kind != "Results") {
               open_property_form(item);
             }
           });
@@ -6933,6 +6899,16 @@ void MainWindow::build_model_tree() {
             }
             model_tree_->setCurrentItem(item);
             QMenu menu(this);
+            if (item->parent() == find_root_item("Features") && feature_menu_) {
+              feature_menu_(&menu, item);
+              menu.exec(part_tree_->viewport()->mapToGlobal(pos));
+              return;
+            }
+            if (item == find_root_item("Parts")) {
+              menu.addAction(create_part_action_);
+              menu.exec(part_tree_->viewport()->mapToGlobal(pos));
+              return;
+            }
             if (!item->parent()) {
               const QString kind =
                   item->data(0, PropertyEditor::kKindRole)
@@ -6983,7 +6959,7 @@ void MainWindow::build_model_tree() {
               if (kind == "Sketches") {
                 open_label = "Open Sketch Editor";
               } else if (kind == "Parts") {
-                open_label = "Open Part Editor";
+                open_label = "编辑部件…";
               } else if (kind == "Mesh") {
                 open_label = "进入网格模块";
               } else if (kind == "Jobs") {
@@ -7439,21 +7415,24 @@ void MainWindow::restore_active_object_for_module(int module_index) {
   auto* remembered = model_tree_adapter_->item_for_id(
       core::ObjectId(module_object_memory_.value(module_index)));
   QTreeWidgetItem* target = nullptr;
+  if (module_index == 1 && current &&
+      current->parent() == find_root_item("Features"))
+    return;
   if (module_index == 2) {
     // Property shares several object kinds. Do not carry a bare Part root
     // from the previous module over a remembered material or section.
     if (current && current->parent() &&
         current->parent() != find_root_item("Parts") &&
         current->parent() != find_root_item("Materials") &&
-        current->parent() != find_root_item("Sections") &&
-        current->parent() != find_root_item("Features"))
+        current->parent() != find_root_item("Sections"))
       current = nullptr;
     if (current && current->parent() && current->parent() != find_root_item("Parts"))
       return;
-    target = remembered && (remembered->parent() == find_root_item("Materials") ||
-                            remembered->parent() == find_root_item("Sections") ||
-                            remembered->parent() == find_root_item("Features"))
-                 ? remembered : find_root_item("Materials");
+    target =
+        remembered && (remembered->parent() == find_root_item("Materials") ||
+                       remembered->parent() == find_root_item("Sections"))
+            ? remembered
+            : find_root_item("Materials");
   } else {
     const auto rootName = context_root_for_module(module_index);
     auto* root = rootName.isEmpty() ? nullptr : find_root_item(rootName);
@@ -7804,6 +7783,9 @@ void MainWindow::refresh_work_context() {
       context_root_for_module(module_tabs_->currentIndex());
   auto* root = root_name.isEmpty() ? nullptr : find_root_item(root_name);
   auto* current = model_tree_ ? model_tree_->currentItem() : nullptr;
+  if (root == find_root_item("Parts") && current &&
+      current->parent() == find_root_item("Features"))
+    current = active_part_item();
   int selected_combo_index = 0;
   {
     const QSignalBlocker blocker(context_object_selector_);
@@ -9242,6 +9224,14 @@ QTreeWidgetItem* MainWindow::active_part_item() const {
   }
 
   auto* current = model_tree_ ? model_tree_->currentItem() : nullptr;
+  if (current && current->parent() == find_root_item("Features")) {
+    const auto owner = current->data(0, PropertyEditor::kParamsRole)
+                           .toMap()
+                           .value("part")
+                           .toString();
+    for (int i = 0; i < parts_root->childCount(); ++i)
+      if (parts_root->child(i)->text(0) == owner) return parts_root->child(i);
+  }
   if (current && current->parent() == parts_root &&
       current->data(0, PropertyEditor::kKindRole).toString() == "Parts") {
     return current;
@@ -11734,6 +11724,7 @@ void MainWindow::prompt_new_selection_from_group() {
 }
 
 void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
+  if (root && root == find_root_item("Parts")) return begin_part();
   if (root && cae_editor_ && cae_editor_(root->data(0,PropertyEditor::kKindRole).toString(),{},true)) return;
   if (root && root == find_root_item("Assembly") && instance_command_) {
     instance_command_(nullptr);
@@ -11766,6 +11757,11 @@ void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
 }
 
 void MainWindow::remove_item(QTreeWidgetItem* item, ModelSession::Mode mode) {
+  if (item && item->parent() == find_root_item("Features") &&
+      mode == ModelSession::Confirm && feature_action_) {
+    feature_action_(item, "delete");
+    return;
+  }
   if (!item || !item->parent() || !model_tree_adapter_) {
     return;
   }
@@ -13940,22 +13936,32 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     refresh_module_pages();
                   },
                   this});
-    steps.append({"part_tree_double_click_opens_editor",
-                  [this]() {
-                    if (auto* root = find_root_item("Parts");
-                        root && root->childCount() > 0) {
-                      auto* item = root->child(0);
-                      model_tree_->setCurrentItem(item);
-                      model_tree_->itemDoubleClicked(item, 0);
-                    }
-                    if (!module_work_window_ ||
-                        !module_work_window_->isVisible() ||
-                        !module_work_window_->windowTitle().startsWith(
-                            "Part Editor")) {
-                      throw std::runtime_error("Part tree double-click did not open editor");
-                    }
-                  },
-                  module_work_window_});
+    steps.append(
+        {"part_tree_double_click_opens_editor",
+         [this]() {
+           auto* root = find_root_item("Parts");
+           if (!root || !root->childCount())
+             throw std::runtime_error("missing part");
+           bool shown = false;
+           QTimer timer;
+           timer.setSingleShot(true);
+           connect(&timer, &QTimer::timeout, this, [&shown] {
+             auto* dialog =
+                 qobject_cast<QDialog*>(QApplication::activeModalWidget());
+             if (dialog) {
+               shown = dialog->objectName() == "editPartDialog" &&
+                       dialog->isVisible() &&
+                       dialog->windowTitle() == "编辑部件";
+               dialog->reject();
+             }
+           });
+           timer.start(150);
+           model_tree_->itemDoubleClicked(root->child(0), 0);
+           if (!shown || module_work_window_->isVisible())
+             throw std::runtime_error(
+                 "Part tree double-click did not open the part dialog");
+         },
+         this});
     steps.append({"mesh_tree_double_click_opens_workspace",
                   [this]() {
                     auto* root = find_root_item("Mesh");
@@ -22734,6 +22740,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_r03_base",
+                [this, dir] { run_part_ui_contract(false, dir, 5); }, this});
   steps.append({"part_ui_c_rebuild", [this,dir]{run_part_ui_contract(false,dir,4);}, this});
   steps.append({"part_ui_b_cut", [this,dir]{run_part_ui_contract(false,dir,1);}, this});
   steps.append({"part_ui_b_regions", [this,dir]{run_part_ui_contract(false,dir,2);}, this});

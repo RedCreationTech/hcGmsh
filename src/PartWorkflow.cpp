@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
@@ -21,6 +22,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStatusBar>
@@ -28,6 +32,7 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <QUuid>
+#include <cmath>
 
 namespace gmp {
 namespace {
@@ -107,9 +112,19 @@ void MainWindow::setup_part_tree() {
         return;
       }
     }
-    if (auto *item = source(row))
+    if (auto *item = source(row)) {
+      if (item->parent() == find_root_item("Sketches") && feature_action_) {
+        auto *feature = source(row->parent());
+        if (feature && feature->parent() == find_root_item("Features")) {
+          feature_action_(feature,
+                          params(feature)["path_sketch"] == item->text(0)
+                              ? "path"
+                              : "sketch");
+          return;
+        }
+      }
       model_tree_->itemDoubleClicked(item, 0);
-    else if (row)
+    } else if (row)
       row->setExpanded(!row->isExpanded());
   });
   auto rename = new QShortcut(QKeySequence(Qt::Key_F2), tree);
@@ -215,9 +230,18 @@ void MainWindow::refresh_part_tree() {
       if (!unresolved.isEmpty())
         new Item(row, QStringList{unresolved + " · 草图重名，待关联"});
       auto ref = params(child).value("sketch").toString();
-      if (auto sketch = named(sketches, ref))
-        mirror(row, sketch);
-      else if (!ref.isEmpty())
+      bool owned = false;
+      for (int j = 0; features && j < features->childCount(); ++j) {
+        const auto f = params(features->child(j));
+        if (f["part"] == name && f["sketch"] == ref) {
+          owned = true;
+          break;
+        }
+      }
+      if (auto sketch = named(sketches, ref)) {
+        if (!owned)
+          mirror(row, sketch);
+      } else if (!ref.isEmpty())
         new Item(row, QStringList{ref + " · 草图失效"});
     }
   }
@@ -227,6 +251,18 @@ void MainWindow::refresh_part_tree() {
       auto data = params(feature);
       auto parent = owners.value(data.value("part").toString());
       auto row = mirror(parent ? parent : unassigned, feature);
+      if (parent) {
+        if (data["suppressed"].toBool()) {
+          row->setForeground(0, QColor("#848484"));
+          row->setText(0, row->text(0) + "  · 已抑制");
+        } else if (data["pending"].toBool()) {
+          row->setText(0, row->text(0) + "  · 待重新生成");
+          row->setForeground(0, QColor("#b54b19"));
+        }
+        for (auto field : {"sketch", "path_sketch"})
+          if (auto sketch = named(sketches, data[field].toString()))
+            mirror(row, sketch);
+      }
       if (data.contains("unresolved_part")) {
         row->setToolTip(0, "部件重名，待关联 · " + data["unresolved_part"].toString());
         row->setForeground(0, QColor("#b54b19"));
@@ -261,87 +297,226 @@ void MainWindow::refresh_part_tree() {
   show_row(tree, id(model_tree_->currentItem()));
 }
 
-void MainWindow::begin_part() {
-  if (active_sketch_doc_)
-    return;
+void MainWindow::begin_part() { part_definition(nullptr); }
+
+void MainWindow::part_definition(Item *part, const QString &source) {
   auto root = find_root_item("Parts");
-  if (!root)
+  if (active_sketch_doc_ || !root)
     return;
   module_tabs_->setCurrentIndex(1);
   module_work_window_->hide();
+  const auto saved = part ? params(part) : QVariantMap{};
   QDialog dialog(this);
-  dialog.setWindowTitle("创建部件");
-  dialog.setObjectName("createPartDialog");
+  dialog.setWindowTitle(part ? "编辑部件" : "创建部件");
+  dialog.setObjectName(part ? "editPartDialog" : "createPartDialog");
   auto layout = new QFormLayout(&dialog);
   auto name = new QLineEdit(
-      unique_child_name(root, QString("Part-%1").arg(root->childCount() + 1)),
+      part ? part->text(0)
+           : unique_child_name(root,
+                               QString("Part-%1").arg(root->childCount() + 1)),
       &dialog);
   name->setObjectName("partName");
+  name->setReadOnly(part);
   name->selectAll();
   layout->addRow("名称", name);
-  auto options = [&](QString title, QStringList values,
-                     bool horizontal = false) {
-    auto group = new QGroupBox(title, &dialog);
+  const auto group = [&](QString title, QString field, QStringList keys,
+                         QStringList labels, bool horizontal = false) {
+    auto box = new QGroupBox(title);
     auto row = new QBoxLayout(
-        horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, group);
+        horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, box);
     row->setSpacing(3);
-    for (int i = 0; i < values.size(); ++i) {
-      auto button = new QRadioButton(values[i], group);
-      button->setChecked(!i);
-      button->setEnabled(!i);
-      if (i)
-        button->setToolTip("当前基础特征流程仅支持三维可变形实体拉伸");
+    for (int i = 0; i < keys.size(); ++i) {
+      auto button = new QRadioButton(labels[i], box);
+      button->setObjectName("part" + keys[i]);
+      button->setProperty("code", keys[i]);
+      button->setChecked(saved.value(field, keys.first()).toString() ==
+                         keys[i]);
       row->addWidget(button);
     }
-    return group;
+    return box;
   };
-  layout->addRow(options("模型空间", {"三维", "二维平面", "轴对称"}, true));
-  auto kind = new QHBoxLayout;
-  kind->addWidget(options("类型", {"可变形", "离散刚体", "解析刚体", "欧拉"}));
-  auto extra = new QGroupBox("选项", &dialog);
-  auto extraLayout = new QVBoxLayout(extra);
-  extraLayout->addWidget(new QLabel("没有可用的项", extra));
-  kind->addWidget(extra);
-  layout->addRow(kind);
-  auto baseGroup = new QGroupBox("基本特征", &dialog);
-  auto baseRow = new QHBoxLayout(baseGroup);
-  baseRow->addWidget(options("形状", {"实体", "壳", "线", "点"}));
-  baseRow->addWidget(options("类型", {"拉伸", "旋转", "扫掠"}));
-  layout->addRow(baseGroup);
-  auto size = new QDoubleSpinBox(&dialog);
-  size->setRange(.01, 1e8);
-  size->setValue(200);
-  size->setSuffix(" mm");
-  layout->addRow("大约尺寸", size);
-  auto buttons = new QDialogButtonBox(
-      QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-  buttons->button(QDialogButtonBox::Ok)->setText("继续…");
+  auto space = group("模型空间", "modeling_space", {"3D", "2D", "Axisymmetric"},
+                     {"三维", "二维平面", "轴对称"}, true);
+  layout->addRow(space);
+  auto types = new QHBoxLayout;
+  auto kind =
+      group("类型", "part_type",
+            {"Deformable", "DiscreteRigid", "AnalyticalRigid", "Eulerian"},
+            {"可变形", "离散刚体", "解析刚体", "欧拉"});
+  types->addWidget(kind);
+  auto options = new QGroupBox("选项");
+  auto extras = new QVBoxLayout(options);
+  auto twist = new QCheckBox("包含扭转");
+  twist->setObjectName("partTwist");
+  twist->setChecked(saved.value("include_twist").toBool());
+  auto none = new QLabel("没有可用的项");
+  extras->addWidget(twist);
+  extras->addWidget(none);
+  types->addWidget(options);
+  layout->addRow(types);
+  auto base = new QGroupBox("基本特征");
+  auto row = new QHBoxLayout(base);
+  auto shape = group("形状", "base_shape", {"Solid", "Shell", "Wire", "Point"},
+                     {"实体", "壳", "线", "点"});
+  auto method = group("类型", "base_operation",
+                      {"Extrude", "Revolve", "Sweep", "Planar", "Coordinates"},
+                      {"拉伸", "旋转", "扫掠", "平面", "坐标"});
+  row->addWidget(shape);
+  row->addWidget(method);
+  layout->addRow(base);
+  auto size = new QDoubleSpinBox;
+  size->setObjectName("partApproximateSize");
+  size->setDecimals(3);
+  size->setRange(.001, 10000);
+  size->setValue(saved.value("approximate_size", 200.).toDouble());
+  layout->addRow("近似尺寸", size);
+  auto info = new QLabel;
+  info->setWordWrap(true);
+  info->setMinimumWidth(320);
+  layout->addRow(info);
+  auto buttons =
+      new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  auto ok = buttons->button(QDialogButtonBox::Ok);
+  ok->setText(part ? "确定" : "继续…");
   buttons->button(QDialogButtonBox::Cancel)->setText("取消");
   layout->addRow(buttons);
+  auto selected = [](QGroupBox *box) {
+    for (auto b : box->findChildren<QRadioButton *>())
+      if (b->isChecked())
+        return b->property("code").toString();
+    return QString();
+  };
+  auto enable = [&](QGroupBox *box, QStringList allowed) {
+    QRadioButton *first = nullptr;
+    for (auto b : box->findChildren<QRadioButton *>()) {
+      const bool valid = allowed.contains(b->property("code").toString());
+      b->setEnabled(valid);
+      if (valid && !first)
+        first = b;
+    }
+    if (first && !allowed.contains(selected(box)))
+      first->setChecked(true);
+  };
+  auto update = [&] {
+    const auto dimension = selected(space);
+    const bool three = dimension == "3D";
+    QStringList kinds{"Deformable", "DiscreteRigid", "AnalyticalRigid"};
+    if (three)
+      kinds << "Eulerian";
+    if (part &&
+        (selected(kind) == "Eulerian" || selected(kind) == "AnalyticalRigid"))
+      kinds = {selected(kind)};
+    else if (part && !three && selected(shape) == "Shell")
+      kinds = {"Deformable"};
+    else if (part)
+      kinds = {"Deformable", "DiscreteRigid"};
+    enable(kind, kinds);
+    const auto type = selected(kind);
+    auto analytical = type == "AnalyticalRigid";
+    auto euler = type == "Eulerian";
+    auto axis = dimension == "Axisymmetric" && type == "Deformable";
+    twist->setVisible(axis);
+    none->setVisible(!axis);
+    QStringList shapes;
+    if (three && !analytical)
+      shapes << "Solid";
+    if (!euler && (three || type == "Deformable"))
+      shapes << "Shell";
+    if (!euler && (!analytical || !three))
+      shapes << "Wire";
+    if (!euler && !analytical)
+      shapes << "Point";
+    enable(shape, shapes);
+    QStringList modes;
+    if (selected(shape) == "Point")
+      modes << "Coordinates";
+    else if (three && selected(shape) != "Wire") {
+      modes << "Extrude" << "Revolve";
+      if (!analytical)
+        modes << "Sweep";
+    }
+    if (selected(shape) != "Point" &&
+        ((!analytical && selected(shape) != "Solid") || !three))
+      modes << "Planar";
+    enable(method, modes);
+    base->setEnabled(!part);
+    space->setEnabled(!part);
+    bool valid = !name->text().trimmed().isEmpty() &&
+                 (part || !child_name_exists(root, name->text().trimmed()));
+    ok->setEnabled(valid);
+    info->setText(
+        !valid ? "请输入未使用的部件名称"
+        : type != "Deformable" || !three || selected(shape) != "Solid"
+            ? "支持几何建模与预览。此类型的专用求解定义尚未接入。"
+        : selected(method) == "Sweep"   ? "先绘制开放路径，再绘制闭合截面。"
+        : selected(method) == "Revolve" ? "绕草图 Y 轴旋转，轮廓不可跨越轴线。"
+                                        : "近似尺寸控制草图范围与网格间距。");
+  };
+  for (auto b : dialog.findChildren<QRadioButton *>())
+    connect(b, &QRadioButton::clicked, &dialog, update);
+  connect(name, &QLineEdit::textChanged, &dialog, update);
   connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  connect(name, &QLineEdit::textChanged, &dialog,
-          [this, buttons, root](QString s) {
-            buttons->button(QDialogButtonBox::Ok)
-                ->setEnabled(!s.trimmed().isEmpty() &&
-                             !child_name_exists(root, s.trimmed()));
-          });
+  update();
+  name->setFocus();
   if (!dialog.exec())
     return;
+  QVariantMap settings{{"modeling_space", selected(space)},
+                       {"part_type", selected(kind)},
+                       {"base_shape", selected(shape)},
+                       {"base_operation", selected(method)},
+                       {"include_twist", selected(space) == "Axisymmetric" &&
+                                             selected(kind) == "Deformable" &&
+                                             twist->isChecked()},
+                       {"approximate_size", size->value()}};
+  if (part) {
+    auto data = saved;
+    data.insert(settings);
+    if (data != saved)
+      commit_object_edit(part, part->text(0), data, ModelSession::Confirm);
+    return;
+  }
+  if (selected(shape) == "Point") {
+    QScopedValueRollback<QString> draft(draft_part_name_,
+                                        name->text().trimmed());
+    QScopedValueRollback<QVariantMap> definition(draft_definition_, settings);
+    edit_extrusion(nullptr);
+    return;
+  }
+  auto sketch = named(find_root_item("Sketches"), source);
+  start_part_sketch(name->text().trimmed(), settings,
+                    sketch ? params(sketch)["data"].toString() : QString());
+}
+
+void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
+                                   const QString &yaml,
+                                   const QString &editing) {
+  auto doc = std::make_unique<SketchDocument>();
+  if (!yaml.isEmpty() && !doc->from_yaml_string(yaml)) {
+    statusBar()->showMessage("无法读取特征草图", 5000);
+    return;
+  }
   module_tabs_->setCurrentIndex(0);
   module_work_window_->hide();
-  draft_part_name_ = name->text().trimmed();
-  active_sketch_doc_ = new SketchDocument;
+  draft_part_name_ = name;
+  draft_definition_ = settings;
+  editing_feature_id_ = editing;
+  active_sketch_doc_ = doc.release();
   active_sketch_item_ = nullptr;
   active_sketch_yaml_ = active_sketch_doc_->to_yaml_string();
   sketch_undo_stack_.clear();
   sketch_redo_stack_.clear();
-  sketch_panel_->set_editing(true, draft_part_name_);
+  sketch_panel_->set_editing(true, name);
   viewer_->set_sketch_document(active_sketch_doc_);
-  viewer_->set_sketch_size(size->value());
+  viewer_->set_sketch_size(settings.value("approximate_size", 200).toDouble());
   sync_active_ui_context();
   update_command_availability();
-  emit viewer_->sketch_prompt(draft_part_name_ + " · 绘制闭合轮廓后点击完成");
+  auto operation = settings.value("base_operation").toString();
+  emit viewer_->sketch_prompt(name + (operation == "Sweep" && editing.isEmpty()
+                                          ? " · 绘制开放路径后点击完成"
+                                      : operation == "Revolve"
+                                          ? " · 在 Y 轴一侧绘制旋转截面"
+                                          : " · 绘制轮廓后点击完成"));
 }
 
 bool MainWindow::edit_extrusion(Item *feature) {
@@ -353,8 +528,20 @@ bool MainWindow::edit_extrusion(Item *feature) {
   auto fp = feature ? params(feature) : QVariantMap{};
   QString partName = feature ? fp.value("part").toString() : draft_part_name_;
   auto part = feature ? named(parts, partName) : nullptr;
-  const bool replay =
-      feature && part && params(part).value("feature") != feature->text(0);
+  const auto settings = part ? params(part) : draft_definition_;
+  const auto shape = settings.value("base_shape", "Solid").toString();
+  const auto operation = settings.value("base_operation", "Extrude").toString();
+  const bool revolving = operation == "Revolve";
+  const bool sweep = operation == "Sweep";
+  const bool planar = operation == "Planar";
+  const bool point = operation == "Coordinates";
+  const bool sketchEdit = feature && id(feature) == editing_feature_id_;
+  const bool pathEdit =
+      sketchEdit && draft_definition_.value("editing_path").toBool();
+  const bool cutEdit = sketchEdit && fp["type"] == "CutExtrude";
+  const bool replay = feature && part &&
+                      (params(part).value("feature") != feature->text(0) ||
+                       fp.value("pending").toBool());
   if (feature && (!part || (replay && !regenerate_part_))) {
     QMessageBox::information(
         this, "编辑特征", "该特征未关联到部件或已有后续特征，不能独立重建。");
@@ -365,7 +552,60 @@ bool MainWindow::edit_extrusion(Item *feature) {
                            : unique_child_name(sketches, partName + "-Sketch");
   SketchDocument saved;
   auto doc = active_sketch_doc_;
-  if (feature) {
+  QVariantList position;
+  if (point) {
+    sketchName.clear();
+    doc = &saved;
+    auto xyz = fp["coordinates"].toList();
+    const int dims = settings["modeling_space"] == "3D" ? 3 : 2;
+    QDialog prompt(this, Qt::Dialog | Qt::FramelessWindowHint);
+    prompt.setObjectName("pointPrompt");
+    auto row = new QHBoxLayout(&prompt);
+    row->addWidget(new QLabel(dims == 3 ? "输入点的坐标 (X, Y, Z)"
+                                        : "输入点的坐标 (X, Y)"));
+    auto input = new QLineEdit;
+    input->setObjectName("pointCoordinates");
+    QStringList values;
+    for (int i = 0; i < dims; ++i)
+      values << QString::number(xyz.value(i).toDouble(), 'g', 15);
+    input->setText(values.join(", "));
+    input->selectAll();
+    row->addWidget(input);
+    auto done = new QPushButton("完成");
+    done->setDefault(true);
+    auto cancel = new QPushButton("取消");
+    row->addWidget(done);
+    row->addWidget(cancel);
+    connect(cancel, &QPushButton::clicked, &prompt, &QDialog::reject);
+    connect(done, &QPushButton::clicked, &prompt, [&] {
+      auto fields = input->text().trimmed().split(
+          QRegularExpression("[,，\\s]+"), Qt::SkipEmptyParts);
+      position.clear();
+      for (auto field : fields) {
+        bool ok = false;
+        double v = field.toDouble(&ok);
+        if (!ok || !std::isfinite(v)) {
+          position.clear();
+          break;
+        }
+        position << v;
+      }
+      if (position.size() != dims ||
+          (settings["modeling_space"] == "Axisymmetric" &&
+           position[0].toDouble() < 0)) {
+        input->setStyleSheet("border:1px solid #c33");
+        input->selectAll();
+        return;
+      }
+      if (dims == 2)
+        position << 0.;
+      prompt.accept();
+    });
+    prompt.move(viewer_->mapToGlobal(QPoint(8, viewer_->height() - 65)));
+    if (!prompt.exec())
+      return false;
+  }
+  if (feature && (!sketchEdit || pathEdit) && !point) {
     auto sketch = named(sketches, sketchName);
     if (!sketch ||
         !saved.from_yaml_string(params(sketch).value("data").toString())) {
@@ -376,12 +616,39 @@ bool MainWindow::edit_extrusion(Item *feature) {
   }
   if (!doc)
     return false;
+  if (sweep && !feature && !draft_definition_.contains("path_yaml")) {
+    if (!doc->entity_count() || !doc->closed_loops().empty()) {
+      emit viewer_->sketch_prompt("请绘制一条连续的开放扫掠路径");
+      return false;
+    }
+    draft_definition_["path_yaml"] = doc->to_yaml_string();
+    doc->clear();
+    active_sketch_yaml_ = doc->to_yaml_string();
+    sketch_undo_stack_.clear();
+    sketch_redo_stack_.clear();
+    viewer_->set_sketch_document(doc);
+    emit viewer_->sketch_prompt("绘制垂直于路径起点的闭合截面");
+    return false;
+  }
+  if (!point && settings.value("modeling_space") == "Axisymmetric") {
+    for (const auto &e : doc->entities()) {
+      if (e.type == SketchEntityType::Line
+              ? std::min(e.p1.x, e.p2.x) < 0
+              : e.type == SketchEntityType::Circle && e.center.x < e.radius) {
+        emit viewer_->sketch_prompt("轴对称截面必须在 Y 轴右侧");
+        return false;
+      }
+    }
+  }
+  const bool needsClosed = shape == "Solid" || (shape == "Shell" && planar);
   QSet<int> closed;
   for (auto &loop : doc->closed_loops())
     for (int id : loop)
       closed.insert(id);
-  if (closed.isEmpty() || closed.size() != doc->entity_count()) {
-    if (!feature) {
+  if (!point && (!doc->entity_count() ||
+                 (needsClosed && (closed.isEmpty() ||
+                                  closed.size() != doc->entity_count())))) {
+    if (!feature || sketchEdit) {
       QList<int> open;
       for (const auto &e : doc->entities())
         if (!closed.contains(e.id))
@@ -392,35 +659,53 @@ bool MainWindow::edit_extrusion(Item *feature) {
                          : QString("轮廓未闭合 · 检查标红的 %1 条边及端点")
                                .arg(open.size()));
     }
-    if (feature)
+    if (feature && !sketchEdit)
       QMessageBox::warning(this, "编辑特征", "请先修复开放轮廓 " + sketchName);
     return false;
   }
+  if (cutEdit)
+    return regenerate_part_ &&
+           regenerate_part_(feature, *doc, fp["distance"].toDouble());
   QDialog dialog(this);
-  dialog.setWindowTitle(feature ? "编辑特征" : "编辑基本拉伸");
+  dialog.setWindowTitle(feature     ? "编辑特征"
+                        : revolving ? "编辑基本旋转"
+                                    : "编辑基本拉伸");
   dialog.setObjectName("extrudeDialog");
   auto layout = new QFormLayout(&dialog);
   layout->addRow(new QLabel(dialog.windowTitle(), &dialog));
   layout->addRow("部件", new QLabel(partName, &dialog));
   layout->addRow("草图", new QLabel(sketchName, &dialog));
+  layout->addRow("草图平面", new QLabel("XY"));
+  layout->addRow("运算", new QLabel(revolving ? "旋转 · Y 轴"
+                                    : planar  ? "平面"
+                                    : sweep   ? "扫掠"
+                                              : "拉伸 · 指定深度"));
   auto depth = new QDoubleSpinBox(&dialog);
   depth->setObjectName("extrudeDepth");
   depth->setDecimals(6);
-  depth->setRange(1e-6, 1e9);
-  double old = fp.value("distance", 10.).toDouble();
+  depth->setRange(1e-6, revolving ? 360. : 1e9);
+  double old =
+      fp.value(fp.value("pending").toBool() ? "pending_distance" : "distance",
+               revolving ? 360. : 10.)
+          .toDouble();
   depth->setValue(std::abs(old));
-  depth->setSuffix(" mm");
+  depth->setSuffix(revolving ? " °" : " mm");
   depth->selectAll();
-  layout->addRow("深度", depth);
+  layout->addRow(revolving ? "角度" : "深度", depth);
   auto flip = new QCheckBox("反向", &dialog);
+  flip->setObjectName("featureFlip");
   flip->setChecked(old < 0);
   layout->addRow(flip);
-  if (feature) {
-    auto regenerate = new QCheckBox("确定时重新生成", &dialog);
+  QCheckBox *regenerate = nullptr;
+  if (feature && operation == "Extrude" && shape == "Solid" && !sketchEdit) {
+    regenerate = new QCheckBox("确定时重新生成", &dialog);
+    regenerate->setObjectName("featureRegenerate");
     regenerate->setChecked(true);
-    regenerate->setEnabled(false);
-    regenerate->setToolTip("此流程在确定时同步生成几何");
     layout->addRow(regenerate);
+  }
+  if (planar || sweep) {
+    layout->setRowVisible(depth, false);
+    flip->hide();
   }
   auto buttons = new QDialogButtonBox(
       QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -429,9 +714,15 @@ bool MainWindow::edit_extrusion(Item *feature) {
   layout->addRow(buttons);
   connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  if (!dialog.exec())
+  if (!(point || planar || sweep) && !dialog.exec())
     return false;
   const double distance = depth->value() * (flip->isChecked() ? -1 : 1);
+  if (regenerate && !regenerate->isChecked()) {
+    fp["pending"] = true;
+    fp["pending_distance"] = distance;
+    return commit_object_edit(feature, feature->text(0), fp,
+                              ModelSession::Confirm);
+  }
   if (replay)
     return regenerate_part_(feature, *doc, distance);
   QDir folder(project_path_.isEmpty()
@@ -443,9 +734,38 @@ bool MainWindow::edit_extrusion(Item *feature) {
   }
   QString base =
       folder.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
-  auto result = extrude_sketch(*doc, distance, base + ".brep");
-  if (!result.ok) {
-    QMessageBox::warning(this, "拉伸", result.error);
+  auto brep = base + ".brep";
+  bool committed = false;
+  auto cleanup = qScopeGuard([&] {
+    if (!committed) {
+      QFile::remove(brep);
+      QFile::remove(base + ".msh");
+    }
+  });
+  FeatureResult result;
+  auto pathName = fp.value("path_sketch").toString();
+  if (sweep) {
+    auto pathItem = named(sketches, pathName);
+    SketchDocument path;
+    if (!path.from_yaml_string(pathEdit ? active_sketch_doc_->to_yaml_string()
+                               : pathItem
+                                   ? params(pathItem)["data"].toString()
+                                   : settings.value("path_yaml").toString()))
+      return false;
+    result = sweep_section(*doc, path, shape == "Solid", brep);
+  } else if (point) {
+    result = point_feature(position[0].toDouble(), position[1].toDouble(),
+                           position[2].toDouble(), brep);
+  } else if (shape != "Solid")
+    result = section_sketch(*doc, shape, operation, distance, brep);
+  else if (revolving)
+    result = revolve_sketch(*doc, distance, brep);
+  else
+    result = extrude_sketch(*doc, distance, brep);
+  if (!result.ok || result.brep_path.isEmpty()) {
+    QMessageBox::warning(this, "创建特征",
+                         result.error.isEmpty() ? "无法写入部件几何"
+                                                : result.error);
     return false;
   }
   QString mesh = base + ".msh", error;
@@ -474,20 +794,47 @@ bool MainWindow::edit_extrusion(Item *feature) {
     return e;
   };
   QList<ModelEdit> batch;
-  if (!feature)
+  if (sweep && !feature) {
+    pathName = unique_child_name(sketches, partName + "-Path");
+    batch << make("Sketches", pathName, nullptr,
+                  {{"type", "Sketch2D"},
+                   {"plane", "XY"},
+                   {"data", settings.value("path_yaml")}});
+  }
+  if (sketchEdit) {
+    const auto ref = pathEdit ? pathName : sketchName;
+    auto owner = named(sketches, ref);
+    if (!owner)
+      return false;
+    batch << make("Sketches", ref, owner,
+                  {{"data", active_sketch_doc_->to_yaml_string()}});
+  }
+  if (!feature && !point)
     batch << make("Sketches", sketchName, nullptr,
                   {{"type", "Sketch2D"},
                    {"plane", "XY"},
                    {"data", doc->to_yaml_string()}});
-  QString featureName = feature
-                            ? feature->text(0)
-                            : unique_child_name(features, "Solid extrude-1");
+  QString featureName =
+      feature ? feature->text(0)
+              : unique_child_name(features,
+                                  shape + " " + operation.toLower() + "-1");
   auto pp = geometry;
+  if (!feature) {
+    pp.insert(settings);
+    pp.remove("path_yaml");
+  }
   pp.insert("type", "Part");
   pp.insert("feature", featureName);
   auto data = geometry;
-  data.insert("type", "Extrude");
-  data.insert("distance", distance);
+  data.insert("type", operation);
+  data.insert("plane", "XY");
+  if (sweep)
+    data.insert("path_sketch", pathName);
+  if (point) {
+    pp["coordinates"] = position;
+    data["coordinates"] = position;
+  } else if (!planar && !sweep)
+    data.insert("distance", distance);
   data.insert("part", partName);
   batch << make("Features", featureName, feature, data)
         << make("Parts", partName, part, pp);
@@ -496,6 +843,7 @@ bool MainWindow::edit_extrusion(Item *feature) {
     QMessageBox::warning(this, "拉伸", change.error);
     return false;
   }
+  committed = true;
   if (change.structural)
     model_tree_adapter_->project_document();
   part = named(parts, partName);
@@ -511,8 +859,7 @@ bool MainWindow::edit_extrusion(Item *feature) {
     viewer_->apply_stage_view(4);
     viewer_->orbit_camera(-17, 9, 1.08);
   }
-  statusBar()->showMessage(
-      QString("%1 · 拉伸 %2 mm").arg(partName).arg(distance), 4000);
+  statusBar()->showMessage(partName + " · 特征已生成", 4000);
   return true;
 #else
   return false;

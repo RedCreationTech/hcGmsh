@@ -99,6 +99,13 @@ class MainWindow : public QMainWindow {
   void setup_part_tree();
   void refresh_part_tree();
   void begin_part();
+  void part_definition(QTreeWidgetItem* part, const QString& source = {});
+  void start_part_sketch(const QString& name, QVariantMap settings, const QString& yaml,
+                         const QString& editing = {});
+  QVariantMap draft_definition_;
+  QString editing_feature_id_;
+  std::function<void(QMenu*, QTreeWidgetItem*)> feature_menu_;
+  std::function<void(QTreeWidgetItem*, QString)> feature_action_;
   bool edit_extrusion(QTreeWidgetItem* feature);
   friend class PartOperations;
   friend class AssemblyWorkflow;

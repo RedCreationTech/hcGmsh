@@ -1013,6 +1013,11 @@ void MeshViewport::apply_mesh_visuals() {
   if (host_->mode_ != VtkViewer::DataMode::Mesh) {
     return;
   }
+  // A point base feature has no edges or faces. Enlarge just its marker,
+  // leaving the model coordinates and regular mesh nodes unchanged.
+  const bool pointPart = host_->part_presentation_ && !host_->sketch_doc_ &&
+                         host_->mesh_grid_ && host_->mesh_grid_->GetNumberOfPoints() == 1;
+  host_->actor_->GetProperty()->SetPointSize(pointPart ? 15 : 1);
   // A Part is a geometric preview. Keep mesh display preferences intact.
   if (host_->part_presentation_ && !host_->sketch_doc_ && host_->mapper_) {
     host_->mapper_->ScalarVisibilityOff();
@@ -1025,6 +1030,14 @@ void MeshViewport::apply_mesh_visuals() {
     host_->actor_->VisibilityOn();
     if (host_->scalar_bar_) host_->scalar_bar_->VisibilityOff();
     surface->SetLineWidth(1);
+    if (pointPart) {
+      if (host_->part_edges_) host_->part_edges_->VisibilityOff();
+      surface->SetRepresentationToPoints();
+      surface->SetColor(1., .82, .15);
+      surface->SetAmbient(1.);
+      if (host_->render_window_) host_->render_window_->Render();
+      return;
+    }
     if (host_->mesh_presentation_) {
       surface->SetColor(.39, .71, .92);
       surface->SetAmbient(.40);

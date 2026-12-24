@@ -1,6 +1,7 @@
 #include "UiTourRecording.h"
 #include "gmp/MainWindow.h"
 #include "gmp/PropertyEditor.h"
+#include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
 #include <QAction>
 #include <QApplication>
@@ -13,12 +14,16 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -34,6 +39,9 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include <QVTKOpenGLNativeWidget.h>
 #include <vtkCamera.h>
+#include <vtkActor.h>
+#include <vtkProperty.h>
+#include <vtkUnstructuredGrid.h>
 #include <vtkDataSetMapper.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
@@ -53,7 +61,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 3   ? "/instances"
+  QString clip = dir + (batchB == 5   ? "/definitions"
+                        : batchB == 3 ? "/instances"
                         : batchB == 4 ? "/rebuild"
                         : batchB == 1 ? "/cut"
                         : batchB == 2 ? "/regions"
@@ -152,6 +161,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto params = [](QTreeWidgetItem *i) {
     return i->data(0, PropertyEditor::kParamsRole).toMap();
   };
+  bool defer = false;
   auto dialog = [&](QString name, double expected, double value, auto invoke) {
     bool seen = false, match = true;
     QTimer timer;
@@ -164,6 +174,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       if (auto depth = d->findChild<QDoubleSpinBox *>("extrudeDepth")) {
         match = std::abs(depth->value() - expected) < 1e-8;
         depth->setValue(value);
+        if (defer) {
+          auto toggle = d->findChild<QCheckBox *>("featureRegenerate");
+          if (toggle && toggle->isEnabled())
+            toggle->click();
+          else
+            match = false;
+        }
         pointer = mapFromGlobal(depth->mapToGlobal(depth->rect().center()));
         if (record)
           wait(780);
@@ -194,10 +211,287 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(file.open(QIODevice::Append), "cannot save recording markers");
     QTextStream(&file) << clock.elapsed() << " " << label << "\n";
   };
+  auto mcpCheck = [&] {
+    mark("从独立 MCP 进程核对当前会话、读回对象和只读权限");
+    const bool ownBridge = !action_mcp_bridge_->isChecked();
+    const auto cleanup = qScopeGuard([&] {
+      if (ownBridge)
+        stop_mcp_bridge();
+    });
+    QString reason;
+    check(!ownBridge || start_mcp_bridge(0, &reason), "MCP bridge " + reason);
+    auto revision = model_session_.revision();
+    button("caeExchange");
+    button("mcpTest");
+    QElapsedTimer deadline;
+    deadline.start();
+    while (!findChild<QWidget *>("mcpTest")->isEnabled() &&
+           deadline.elapsed() < 17000)
+      wait(120);
+    auto report =
+        qobject_cast<QLabel *>(findChild<QWidget *>("caeMessage"))->text();
+    check(report.contains("MCP 只读自测通过") &&
+              !allow_model_writes_->isChecked() &&
+              model_session_.revision() == revision,
+          "MCP partition: " + report);
+    qInfo().noquote() << report;
+    wait(1450);
+    button("caeClose");
+  };
+  if (batchB == 4)
+    mark("创建工字梁，准备验证特征依赖与重建");
   if (!batchB)
     mark("创建部件，进入草图编辑器");
   part_tree_->verticalScrollBar()->setValue(0);
   wait(550);
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  if (batchB == 5) {
+    QTimer warningGuard;
+    QString unexpected;
+    connect(&warningGuard, &QTimer::timeout, this, [&] {
+      auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+      if (box) {
+        unexpected = box->text();
+        qInfo().noquote() << unexpected;
+        box->reject();
+      }
+    });
+    warningGuard.start(300);
+    auto partDialog = [&](bool editing, QString choice) {
+      bool matched = false;
+      QTimer timer;
+      timer.setSingleShot(true);
+      connect(&timer, &QTimer::timeout, this, [&] {
+        auto dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dlg)
+          return;
+        auto radio = [dlg](QString code) {
+          return dlg->findChild<QRadioButton *>("part" + code);
+        };
+        auto size = dlg->findChild<QDoubleSpinBox *>("partApproximateSize");
+        if (!size || !radio("3D")) {
+          dlg->reject();
+          return;
+        }
+        matched = size->minimum() == .001 && size->maximum() == 10000;
+        if (editing) {
+          matched &= dlg->objectName() == "editPartDialog" &&
+                     radio("Axisymmetric")->isChecked() &&
+                     radio("Shell")->isChecked() &&
+                     radio("Planar")->isChecked() &&
+                     !radio("Solid")->isEnabled() && size->value() == 320 &&
+                     dlg->findChild<QCheckBox *>("partTwist")->isChecked();
+          size->setValue(400);
+        } else {
+          matched &= size->value() == 200 && radio("3D")->isChecked() &&
+                     radio("Solid")->isChecked() &&
+                     radio("Extrude")->isChecked();
+          if (choice == "Axisymmetric") {
+            radio("2D")->click();
+            matched &=
+                !radio("Eulerian")->isEnabled() && !radio("Solid")->isEnabled();
+            wait(550);
+            radio(choice)->click();
+            auto twist = dlg->findChild<QCheckBox *>("partTwist");
+            matched &= twist->isVisible() && radio("Planar")->isChecked();
+            twist->click();
+            size->setValue(320);
+          } else
+            radio(choice)->click();
+        }
+        wait(950);
+        auto ok =
+            dlg->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        if (choice == "Point") {
+          QTimer::singleShot(record ? 650 : 120, dlg, [&] {
+            auto prompt =
+                qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!prompt)
+              return;
+            auto input = prompt->findChild<QLineEdit *>("pointCoordinates");
+            if (!input) {
+              prompt->reject();
+              return;
+            }
+            input->setText("12, 8, 5");
+            wait(800);
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(input, &enter);
+          });
+        }
+        click(ok, ok->rect().center());
+      });
+      timer.start(record ? 850 : 120);
+      openRow(editing ? key(find_root_item("Parts")->child(0))
+                      : key(find_root_item("Parts")));
+      check(matched && !module_work_window_->isVisible(),
+            "part dialog options " + choice);
+      wait(700);
+    };
+    mark("创建部件，核对空间与类型联动，选择轴对称壳、包含扭转，近似尺寸 320");
+    partDialog(false, "Axisymmetric");
+    check(active_sketch_doc_ && viewer_->sketch_grid_ == 16, "sketch size");
+    mark("绘制轴对称平面截面，完成后直接生成壳");
+    tool("rect");
+    coord(10, -40);
+    coord(60, 40);
+    button("sketchDone");
+    check(parts->childCount() == 1 && features->childCount() == 1 &&
+              params(parts->child(0))["base_shape"] == "Shell" &&
+              params(features->child(0))["type"] == "Planar" &&
+              QFileInfo(params(parts->child(0))["brep"].toString()).isFile(),
+          "shell");
+    mark("双击部件，核对先前设置并将近似尺寸改为 400");
+    partDialog(true, {});
+    check(params(parts->child(0))["approximate_size"].toDouble() == 400,
+          "part edit");
+    mark("创建第二个部件，选择三维可变形实体旋转");
+    partDialog(false, "Revolve");
+    tool("rect");
+    coord(15, -25);
+    coord(40, 25);
+    mark("绕草图 Y 轴旋转 180 度，双击特征再改为 270 度");
+    dialog("extrudeDialog", 360, 180, [&] { button("sketchDone"); });
+    check(features->childCount() == 2 &&
+              params(features->child(1))["type"] == "Revolve",
+          "revolve");
+    auto fid = key(features->child(1));
+    dialog("extrudeDialog", 180, 270, [&] { openRow(fid); });
+    check(key(features->child(1)) == fid &&
+              params(features->child(1))["distance"].toDouble() == 270,
+          "angle");
+    mark("从特征进入内嵌草图，取消后保留几何与对象身份");
+    auto path = params(parts->child(1))["brep"];
+    feature_action_(features->child(1), "sketch");
+    wait(850);
+    check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 4,
+          "profile edit");
+    button("sketchCancel");
+    check(!active_sketch_doc_ && params(parts->child(1))["brep"] == path,
+          "cancel sketch");
+    mark("新建扫掠实体，在部件内依次绘制路径和法向截面");
+    partDialog(false, "Sweep");
+    tool("line");
+    coord(-30, 0);
+    coord(30, 0);
+    doneTool();
+    doneTool();
+    button("sketchDone");
+    check(active_sketch_doc_ && !active_sketch_doc_->entity_count() &&
+              draft_definition_.contains("path_yaml"),
+          "sweep path");
+    tool("rect");
+    coord(-10, -8);
+    coord(10, 8);
+    button("sketchDone");
+    check(parts->childCount() == 3 &&
+              params(features->child(2))["type"] == "Sweep" &&
+              !params(features->child(2))["path_sketch"].toString().isEmpty() &&
+              params(parts->child(2))["gmsh_volume_tag"].toInt() > 0,
+          "sweep solid");
+    wait(750);
+    mark("选择点和坐标，在提示区输入三维坐标");
+    partDialog(false, "Point");
+    check(parts->childCount() == 4 &&
+              params(features->child(3))["coordinates"].toList() ==
+                  QVariantList{12., 8., 5.},
+          "point");
+    check(viewer_->mesh_grid_ && viewer_->mesh_grid_->GetNumberOfPoints() == 1 &&
+              viewer_->actor_->GetVisibility() &&
+              viewer_->actor_->GetProperty()->GetPointSize() >= 10,
+          "point marker not visible");
+    wait(1050);
+    mark("在特征内重开扫掠截面并确认，核对路径与特征 ID");
+    auto sweepId = key(features->child(2));
+    auto pathName = params(features->child(2))["path_sketch"];
+    feature_action_(features->child(2), "sketch");
+    wait(750);
+    check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 4,
+          "reopen profile");
+    button("sketchDone");
+    check(!active_sketch_doc_ && key(features->child(2)) == sweepId &&
+              params(features->child(2))["path_sketch"] == pathName &&
+              features->childCount() == 4,
+          "edit profile");
+    mark("保存重开，复核轴对称设置、尺寸、旋转角度和稳定 ID");
+    auto project = dir + "/definitions.gmp.yaml";
+    check(save_project(project) && load_project(project), "reload parts");
+    auto p = find_root_item("Parts");
+    auto f = find_root_item("Features");
+    check(p->childCount() == 4 && f->childCount() == 4 &&
+              key(f->child(1)) == fid &&
+              params(p->child(0))["include_twist"].toBool() &&
+              params(p->child(0))["approximate_size"].toDouble() == 400 &&
+              params(f->child(1))["distance"].toDouble() == 270,
+          "reload properties");
+    model_tree_->setCurrentItem(p->child(1));
+    wait(900);
+    mcpCheck();
+    mark("隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料");
+    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
+          "isolated MCP test");
+    auto state = native_model_rpc("cae_session_get", {});
+    QJsonObject scope{{"session_id", state["session_id"]},
+                      {"project_uuid", state["project_uuid"]}};
+    auto rev = state["model_revision"].toInteger();
+    auto apply = [&](QString request, qint64 revision, QJsonObject op,
+                     bool dry = false) {
+      auto args = scope;
+      args.insert("request_id", request);
+      args.insert("expected_revision", revision);
+      args.insert("operations", QJsonArray{op});
+      args.insert("dry_run", dry);
+      return native_model_rpc("cae_model_apply", args);
+    };
+    QJsonObject fields{{"type", "ComputeIsotropicElasticityTensor"},
+                       {"youngs_modulus", "30000000000"},
+                       {"poissons_ratio", "0.2"}};
+    QJsonObject create{{"op", "create"},
+                       {"kind", "Materials"},
+                       {"name", "R03_Check"},
+                       {"alias", "test"},
+                       {"set", fields}};
+    check(apply("off", rev, create)["code"] == "READ_ONLY", "MCP read only");
+    allow_model_writes_->trigger();
+    auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+    check(apply("dry", rev, create, true)["ok"].toBool() &&
+              !child_count("Materials"),
+          "MCP dry run");
+    auto result = apply("once", rev, create);
+    auto mid = result["aliases"].toObject()["test"].toString();
+    check(!mid.isEmpty() && apply("once", rev, create)["replayed"].toBool() &&
+              child_count("Materials") == 1 &&
+              apply("late", rev, create)["code"] == "REVISION_CONFLICT",
+          "MCP idempotence");
+    auto material = find_root_item("Materials")->child(0);
+    check(key(material) == mid && params(material) == fields.toVariantMap(),
+          "MCP UI material");
+    model_tree_->setCurrentItem(material);
+    wait(1150);
+    check(apply("remove", rev + 1, {{"op", "delete"}, {"object_id", mid}})["ok"]
+                  .toBool() &&
+              !child_count("Materials"),
+          "MCP cleanup");
+    allow_model_writes_->setChecked(false);
+    scope.insert("kind", "Features");
+    const auto objects =
+        native_model_rpc("cae_model_read", scope)["objects"].toArray();
+    bool found = false;
+    for (const auto &obj : objects) {
+      auto row = obj.toObject();
+      if (row["object_id"] == fid &&
+          row["params"].toObject()["distance"].toVariant().toDouble() == 270)
+        found = true;
+    }
+    check(found && objects.size() == 4, "MCP reread");
+    qInfo("MCP R03 PASS readonly dry_run create replay stale_revision remove "
+          "reread");
+    check(unexpected.isEmpty(), unexpected);
+    qInfo("part_ui_r03_base PASS axisymmetric shell twist size=400 revolve=270 "
+          "sketch_cancel MCP");
+    return;
+  }
+#endif
   start();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   if (batchB) {
@@ -799,35 +1093,141 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 std::abs(viewer_->property("assemblyMaxZ").toDouble() - 240) <
                     .01,
             "rebuilt assembly stale");
-      qInfo().noquote()
-          << "part_ui_c_rebuild PASS depth 200 -> 60 rejected -> 240 volume"
-          << QString::number(volume(), 'f', 6) << groups();
+      module_tabs_->setCurrentIndex(1);
+      wait(550);
+      auto feature = [&](int i) {
+        return find_root_item("Features")->child(i);
+      };
+      auto command = [&](int index, QString name, int answer = -1) {
+        auto item = feature(index);
+        model_tree_->setCurrentItem(item);
+        wait(300);
+        check(context_object_selector_->currentText()==part()->text(0),"feature lost owning part");
+        QMenu menu(this);
+        feature_menu_(&menu, item);
+        auto action = menu.findChild<QAction *>("feature_" + name);
+        check(action && action->isEnabled(), "feature command " + name);
+        if (index == 0)
+          check(!menu.findChild<QAction *>("feature_suppress")->isEnabled(),
+                "base suppression");
+        auto popup = part_tree_->viewport()->mapToGlobal(QPoint(140, 65));
+        menu.move(popup);
+        menu.show();
+        menu.setActiveAction(action);
+        pointer = mapFromGlobal(
+            menu.mapToGlobal(menu.actionGeometry(action).center()));
+        wait(550);
+        QTimer answerTimer;
+        answerTimer.setSingleShot(true);
+        bool seen = false, impact = false;
+        connect(&answerTimer, &QTimer::timeout, this, [&] {
+          if (auto box = qobject_cast<QMessageBox *>(
+                  QApplication::activeModalWidget())) {
+            seen = true;
+            impact = box->text().contains(feature(2)->text(0));
+            auto b = box->button(answer < 0 ? QMessageBox::Ok
+                                 : answer   ? QMessageBox::Yes
+                                            : QMessageBox::No);
+            if (b)
+              b->click();
+            else
+              box->reject();
+          }
+        });
+        answerTimer.start(record ? 1050 : 140);
+        click(&menu,menu.actionGeometry(action).center());
+        if (answer >= 0 || name == "children")
+          check(seen && impact, "missing dependency warning");
+        wait(820);
+      };
+      mark("双击切削与切分，核对父特征、终止条件及平面后取消");
+      for (int i : {1, 2}) {
+        QTimer timer;
+        timer.setSingleShot(true);
+        bool matched = false;
+        connect(&timer, &QTimer::timeout, this, [&] {
+          auto dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+          if (!dlg)
+            return;
+          auto end = dlg->findChild<QComboBox *>("featureEnd");
+          auto amount = dlg->findChild<QDoubleSpinBox *>("featureAmount");
+          matched = dlg->objectName() == "secondaryFeatureDialog" && amount &&
+                    (i == 1 ? (end && end->currentIndex() == 2 &&
+                               !amount->isEnabled())
+                            : amount->value() == 0);
+          dlg->reject();
+        });
+        timer.start(record ? 1150 : 160);
+        openRow(key(feature(i)));
+        check(matched && module_tabs_->currentIndex() == 1 &&
+                  !module_work_window_->isVisible(),
+              "secondary editor");
+      }
+      mark("显示基础特征的子项，确认贯穿孔与切分的依赖顺序");
+      command(0, "children");
+      auto stableMesh = prop()["mesh"];
+      mark("尝试删除切削，核对下游切分受影响，选择取消");
+      command(1, "delete", 0);
+      check(feature(2) && prop()["mesh"] == stableMesh, "delete cancel");
+      mark("抑制切削及其子项，恢复无孔工字梁");
+      command(1, "suppress", 1);
+      check(params(feature(1))["suppressed"].toBool() &&
+                params(feature(2))["suppressed"].toBool() &&
+                std::abs(volume() - 480000) < .01,
+            "cascade suppression " + hint());
+      auto paused = dir + "/suppressed.gmp.yaml";
+      check(save_project(paused) && load_project(paused), "save suppressed");
+      wait(600);
+      check(params(feature(1))["suppressed"].toBool() &&
+                params(feature(2))["suppressed"].toBool(),
+            "suppression persisted");
+      mark("重开后只恢复父特征，孔恢复、切分保持抑制");
+      command(1, "resume");
+      check(!params(feature(1))["suppressed"].toBool() &&
+                params(feature(2))["suppressed"].toBool() &&
+                groups().size() == 1 &&
+                std::abs(volume() - original - 80000) < .01,
+            "resume parent " + hint());
+      mark("再次抑制父项，直接恢复子项，复核父项自动恢复和原体域标识");
+      command(1, "suppress", 1);
+      command(2, "resume");
+      check(!params(feature(1))["suppressed"].toBool() &&
+                !params(feature(2))["suppressed"].toBool() &&
+                groups().size() == 2 && groups().contains(originalGroups[0]) &&
+                groups().contains(originalGroups[1]),
+            "resume chain " + hint());
+      mark("关闭确定时重新生成，暂存 250 mm，原网格保持不变");
+      stableMesh = prop()["mesh"];
+      defer = true;
+      dialog("extrudeDialog", 240, 250, [&] { openRow(parent); });
+      defer = false;
+      check(params(feature(0))["pending"].toBool() &&
+                prop()["mesh"] == stableMesh,
+            "defer");
+      mark("特征 → 重新生成，检查体积和原截面指派");
+      command(0, "regenerate");
+      check(!params(feature(0))["pending"].toBool() &&
+                std::abs(volume() - original - 100000) < .01 &&
+                material == build_materials_block(find_root_item("Materials")),
+            "deferred regeneration " + hint());
+      mcpCheck();
+      mark("在测试副本确认级联删除，核对仅保留基础拉伸");
+      command(1, "delete", 1);
+      check(find_root_item("Features")->childCount() == 1 &&
+                key(feature(0)) == parent &&
+                std::abs(volume() - 500000) < .01 &&
+                prop()["feature"] == feature(0)->text(0),
+            "delete cascade " + hint());
+      wait(1150);
+      qInfo(
+          "R03 PASS parents cascade suppress resume save deferred delete MCP");
+      qInfo().noquote() << "part_ui_c_rebuild PASS depth 200 -> 60 rejected -> "
+                           "240 -> 250 final base volume"
+                        << QString::number(volume(), 'f', 6) << groups();
       return;
     }
-    if (batchB == 2) {
-      mark("重开后通过 MCP 独立进程核对分区工程，保持只读");
-      const bool ownBridge = !action_mcp_bridge_->isChecked();
-      const auto cleanup = qScopeGuard([&] {
-        if (ownBridge) stop_mcp_bridge();
-      });
-      QString reason;
-      check(!ownBridge || start_mcp_bridge(0, &reason), "MCP bridge " + reason);
-      auto revision = model_session_.revision();
-      button("caeExchange");
-      button("mcpTest");
-      QElapsedTimer deadline;
-      deadline.start();
-      while (!formChild("mcpTest")->isEnabled() && deadline.elapsed() < 17000)
-        wait(120);
-      auto report = qobject_cast<QLabel *>(formChild("caeMessage"))->text();
-      check(report.contains("MCP 只读自测通过") &&
-                !allow_model_writes_->isChecked() &&
-                model_session_.revision() == revision,
-            "MCP partition: " + report);
-      qInfo().noquote() << report;
-      wait(1450);
-      button("caeClose");
-    }
+    if (batchB == 2)
+      mcpCheck();
     qInfo().noquote() << "part_ui_b_" + QString(batchB == 1 ? "cut" : "regions")
                       << "PASS" << "volume" << QString::number(volume(), 'f', 6)
                       << "groups" << groups();

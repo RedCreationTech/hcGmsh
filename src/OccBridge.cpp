@@ -1,21 +1,16 @@
 #include "gmp/OccBridge.h"
 
-#include <algorithm>
-#include <atomic>
-#include <cmath>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <utility>
-#include <vector>
-
+#include <GCS.h>
+#include <Geo.h>
 #include <gmsh.h>
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
@@ -31,16 +26,23 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
-
-#include <GCS.h>
-#include <Geo.h>
+#include <sstream>
+#include <utility>
+#include <vector>
 
 #include "gmp/SketchDocument.h"
 
@@ -499,6 +501,107 @@ bool planegcs_smoke() {
 }
 
 // ---- WS3: 草图特征操作 ----
+
+FeatureResult point_feature(double x, double y, double z, const QString& path) {
+  FeatureResult result;
+  try {
+    finalize_feature(BRepBuilderAPI_MakeVertex(gp_Pnt(x, y, z)).Shape(), path,
+                     &result);
+    result.gmsh_volume_tag = 0;
+    result.gmsh_volume_tags.clear();
+  } catch (const Standard_Failure& f) {
+    result.error = occ_error(f, "无法创建点");
+  } catch (const std::exception& e) {
+    result.error = QString::fromUtf8(e.what());
+  }
+  return result;
+}
+
+// The embedded path lies on XY. The next sketch is drawn in the plane
+// normal to the actual tangent at the path's first vertex.
+FeatureResult sweep_section(const SketchDocument& profile,
+                            const SketchDocument& path, bool solid,
+                            const QString& brep) {
+  FeatureResult result;
+  try {
+    std::vector<SketchEntity> chain;
+    if (!order_path_chain(path, &chain, &result.error)) return result;
+    BRepBuilderAPI_MakeWire wire;
+    for (const auto& e : chain) wire.Add(edge_from_entity(e));
+    BRepAdaptor_Curve first(edge_from_entity(chain.front()));
+    gp_Pnt origin;
+    gp_Vec tangent;
+    first.D1(first.FirstParameter(), origin, tangent);
+    gp_Trsf move;
+    move.SetDisplacement(gp_Ax3(),
+                         gp_Ax3(origin, gp_Dir(tangent), gp_Dir(0, 0, 1)));
+    std::vector<TopoDS_Shape> sections, pieces;
+    if (solid) {
+      for (const auto& f : faces_from_sketch(profile, &result.error))
+        sections.push_back(f);
+    } else {
+      for (const auto& e : profile.entities())
+        sections.push_back(edge_from_entity(e));
+    }
+    for (const auto& section : sections) {
+      BRepOffsetAPI_MakePipe pipe(
+          wire.Wire(), BRepBuilderAPI_Transform(section, move, true).Shape());
+      if (!pipe.IsDone() || !BRepCheck_Analyzer(pipe.Shape()).IsValid()) {
+        result.error = "请检查扫掠路径的连续性和截面尺寸";
+        return result;
+      }
+      pieces.push_back(pipe.Shape());
+    }
+    if (!pieces.empty())
+      finalize_feature(combine_shapes(pieces), brep, &result);
+    if (!solid) {
+      result.gmsh_volume_tag = 0;
+      result.gmsh_volume_tags.clear();
+    }
+  } catch (const Standard_Failure& f) {
+    result.error = occ_error(f, "无法扫掠");
+  } catch (const std::exception& e) {
+    result.error = QString::fromUtf8(e.what());
+  }
+  return result;
+}
+
+FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
+                             const QString& operation, double amount,
+                             const QString& path) {
+  FeatureResult result;
+  try {
+    std::vector<TopoDS_Shape> pieces;
+    if (shape == "Shell" && operation == "Planar") {
+      for (const auto& face : faces_from_sketch(doc, &result.error))
+        pieces.push_back(face);
+    } else {
+      for (const auto& entity : doc.entities()) {
+        const auto edge = edge_from_entity(entity);
+        if (operation == "Extrude")
+          pieces.push_back(
+              BRepPrimAPI_MakePrism(edge, gp_Vec(0, 0, amount)).Shape());
+        else if (operation == "Revolve")
+          pieces.push_back(
+              BRepPrimAPI_MakeRevol(edge, gp_Ax1(gp_Pnt(), gp_Dir(0, 1, 0)),
+                                    amount * kTwoPi / 360.)
+                  .Shape());
+        else
+          pieces.push_back(edge);
+      }
+    }
+    if (!pieces.empty()) {
+      finalize_feature(combine_shapes(pieces), path, &result);
+      result.gmsh_volume_tags.clear();
+      result.gmsh_volume_tag = 0;
+    }
+  } catch (const Standard_Failure& f) {
+    result.error = occ_error(f, "无法生成截面");
+  } catch (const std::exception& e) {
+    result.error = QString::fromUtf8(e.what());
+  }
+  return result;
+}
 
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
                              const QString& brep_out_path) {

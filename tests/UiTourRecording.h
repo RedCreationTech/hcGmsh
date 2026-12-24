@@ -13,8 +13,9 @@ inline void recordTourWindow(QWidget *window, QTimer &recorder,
     QPainter paint(&frame);
     paint.drawPixmap(window->rect(), window->grab());
     for (auto w : QApplication::topLevelWidgets()) {
-      if (w->isVisible() && qobject_cast<QDialog *>(w) && w->parentWidget() &&
-          w->windowType() != Qt::Popup) {
+      if (w->isVisible() && w->parentWidget() &&
+          ((qobject_cast<QDialog *>(w) && w->windowType() != Qt::Popup) ||
+           qobject_cast<QMenu *>(w))) {
         auto r =
             QRect(window->mapFromGlobal(w->mapToGlobal(QPoint())), w->size());
         paint.drawPixmap(r, w->grab());
