@@ -147,7 +147,8 @@ void MainWindow::refresh_part_tree() {
   int scroll = tree->verticalScrollBar()->value();
   tree->clear();
   const auto names = database_models();
-  auto models = new Item(tree, QStringList{QString("模型 (%1)").arg(names.size())});
+  auto models =
+      new Item(tree, QStringList{QString("模型 (%1)").arg(names.size())});
   Item *model = nullptr;
   for (const auto &name : names) {
     auto entry = new Item(models, QStringList{name});
@@ -264,7 +265,8 @@ void MainWindow::refresh_part_tree() {
             mirror(row, sketch);
       }
       if (data.contains("unresolved_part")) {
-        row->setToolTip(0, "部件重名，待关联 · " + data["unresolved_part"].toString());
+        row->setToolTip(0, "部件重名，待关联 · " +
+                               data["unresolved_part"].toString());
         row->setForeground(0, QColor("#b54b19"));
       } else if (data.value("type").toString() == "Extrude")
         row->setToolTip(0, QString("拉伸 %1 mm · %2")
@@ -292,7 +294,8 @@ void MainWindow::refresh_part_tree() {
   };
   visit(models);
   visit(analysis);
-  if (names.size() > 1 && needle.isEmpty()) models->setExpanded(true);
+  if (names.size() > 1 && needle.isEmpty())
+    models->setExpanded(true);
   tree->verticalScrollBar()->setValue(scroll);
   show_row(tree, id(model_tree_->currentItem()));
 }
@@ -488,6 +491,118 @@ void MainWindow::part_definition(Item *part, const QString &source) {
                     sketch ? params(sketch)["data"].toString() : QString());
 }
 
+void MainWindow::save_standalone_sketch(const QString &name) {
+  auto root = find_root_item("Sketches");
+  if (!active_sketch_doc_ || !root)
+    return;
+  if (!active_sketch_doc_->entity_count() || name.isEmpty() ||
+      child_name_exists(root, name)) {
+    emit viewer_->sketch_prompt("请绘制二维轮廓并使用未占用的草图名称");
+    return;
+  }
+  // Reacquire tree items after the structural edit.
+  const auto active = id(active_sketch_item_);
+  const auto selected = id(model_tree_->currentItem());
+  auto item = add_child_item(root, name, "Sketches",
+                             {{"type", "Sketch2D"},
+                              {"plane", "XY"},
+                              {"data", active_sketch_doc_->to_yaml_string()}});
+  if (!active.isEmpty())
+    active_sketch_item_ =
+        model_tree_adapter_->item_for_id(core::ObjectId(active));
+  if (auto original =
+          model_tree_adapter_->item_for_id(core::ObjectId(selected)))
+    model_tree_->setCurrentItem(original);
+  emit viewer_->sketch_prompt(item ? "已另存独立草图 · " + name
+                                   : "草图另存失败");
+}
+
+void MainWindow::retrieve_sketch() {
+  auto root = find_root_item("Sketches");
+  if (!active_sketch_doc_ || !root)
+    return;
+  QDialog dialog(this);
+  dialog.setWindowTitle("添加草图");
+  dialog.setObjectName("retrieveSketchDialog");
+  QFormLayout layout(&dialog);
+  auto list = new QComboBox;
+  list->setObjectName("sourceSketch");
+  layout.addRow("草图", list);
+  for (int i = 0; i < root->childCount(); ++i) {
+    auto child = root->child(i);
+    if (child != active_sketch_item_ &&
+        !params(child)["data"].toString().isEmpty() &&
+        params(child).value("plane", "XY") == "XY")
+      list->addItem(child->text(0), id(child));
+  }
+  if (!list->count()) {
+    emit viewer_->sketch_prompt(
+        "没有可添加的二维草图。三维实体不能直接作为草图。");
+    return;
+  }
+  auto shared = new QCheckBox("关联原草图（共享修改）");
+  shared->setObjectName("linkSketch");
+  const bool canLink = active_sketch_doc_->empty() &&
+                       editing_feature_id_.isEmpty() &&
+                       !draft_part_name_.isEmpty() &&
+                       draft_definition_.value("base_operation") == "Extrude" &&
+                       draft_definition_.value("base_shape") == "Solid";
+  shared->setEnabled(canLink);
+  layout.addRow(shared);
+  layout.addRow(
+      new QLabel(canLink ? "默认叠加独立副本。关联时与原草图共用轮廓。"
+                         : "将副本叠加到当前草图。仅空白实体拉伸可建立关联。"));
+  auto buttons =
+      new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  buttons->button(QDialogButtonBox::Ok)->setText("确定");
+  buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+  layout.addRow(buttons);
+  connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  if (!dialog.exec())
+    return;
+  auto source = model_tree_adapter_->item_for_id(
+      core::ObjectId(list->currentData().toString()));
+  SketchDocument doc;
+  if (!source || !doc.from_yaml_string(params(source)["data"].toString()) ||
+      doc.empty()) {
+    emit viewer_->sketch_prompt("草图为空或引用已失效");
+    return;
+  }
+  if (shared->isChecked()) {
+    *active_sketch_doc_ = doc;
+    draft_definition_["linked_profile"] = id(source);
+  } else {
+    QHash<int, int> ids, shapes;
+    auto draft = *active_sketch_doc_;
+    for (auto edge : doc.entities()) {
+      if (!shapes.contains(edge.shape_id))
+        shapes[edge.shape_id] = draft.create_shape_id();
+      edge.shape_id = shapes[edge.shape_id];
+      ids[edge.id] = draft.add_entity(edge);
+    }
+    for (auto c : doc.constraints()) {
+      if (!ids.contains(c.entity1) ||
+          (c.entity2 >= 0 && !ids.contains(c.entity2))) {
+        emit viewer_->sketch_prompt("源草图的约束引用无效");
+        return;
+      }
+      c.entity1 = ids[c.entity1];
+      if (c.entity2 >= 0)
+        c.entity2 = ids[c.entity2];
+      draft.add_constraint(c);
+    }
+    draft_definition_.remove("linked_profile");
+    *active_sketch_doc_ = std::move(draft);
+  }
+  viewer_->restore_sketch_step();
+  emit viewer_->sketch_modified();
+  emit viewer_->sketch_prompt((shared->isChecked()
+                                   ? "已关联，完成后从特征编辑共享草图 · "
+                                   : "已叠加独立副本 · ") +
+                              source->text(0));
+}
+
 void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
                                    const QString &yaml,
                                    const QString &editing) {
@@ -663,6 +778,56 @@ bool MainWindow::edit_extrusion(Item *feature) {
       QMessageBox::warning(this, "编辑特征", "请先修复开放轮廓 " + sketchName);
     return false;
   }
+  const auto linked = settings.value("linked_profile").toString();
+  if (!linked.isEmpty() && !feature) {
+    auto source = model_tree_adapter_->item_for_id(core::ObjectId(linked));
+    SketchDocument original;
+    if (!source ||
+        !original.from_yaml_string(params(source)["data"].toString()) ||
+        original.to_yaml_string() != doc->to_yaml_string()) {
+      emit viewer_->sketch_prompt(
+          "关联轮廓与源草图不同，请撤销修改或重新添加独立副本");
+      return false;
+    }
+    sketchName = source->text(0);
+  }
+  // Only base extrusions can participate in a linked edit. Reject a partial
+  // update before writing any files if a dependent needs a history replay.
+  QList<Item *> siblings;
+  QStringList affected;
+  if ((sketchEdit && !pathEdit && !cutEdit) || !linked.isEmpty()) {
+    for (int i = 0; i < features->childCount(); ++i) {
+      auto f = features->child(i);
+      auto d = params(f);
+      if (f == feature || (d.value("sketch") != sketchName &&
+                           d.value("path_sketch") != sketchName))
+        continue;
+      auto owner = named(parts, d["part"].toString());
+      if (!owner || d["type"] != "Extrude" ||
+          params(owner).value("base_shape", "Solid") != "Solid" ||
+          params(owner)["feature"] != f->text(0) || d["pending"].toBool() ||
+          d["suppressed"].toBool() || d["path_sketch"] == sketchName ||
+          operation != "Extrude" || shape != "Solid" || replay) {
+        emit viewer_->sketch_prompt(
+            "关联草图涉及复杂历史，请先另存独立草图再使用");
+        return false;
+      }
+      siblings << f;
+      affected << owner->text(0) + " / " + f->text(0);
+    }
+  }
+  if (sketchEdit && !siblings.empty()) {
+    affected.prepend(partName + " / " + feature->text(0));
+    QMessageBox confirm(QMessageBox::Question, "编辑共享草图",
+                        "将同时重新生成以下特征：\n" + affected.join("\n"),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+    confirm.setObjectName("sharedSketchImpact");
+    confirm.button(QMessageBox::Ok)->setText("重新生成");
+    confirm.button(QMessageBox::Cancel)->setText("取消");
+    confirm.setDefaultButton(QMessageBox::Cancel);
+    if (confirm.exec() != QMessageBox::Ok)
+      return false;
+  }
   if (cutEdit)
     return regenerate_part_ &&
            regenerate_part_(feature, *doc, fp["distance"].toDouble());
@@ -742,6 +907,46 @@ bool MainWindow::edit_extrusion(Item *feature) {
       QFile::remove(base + ".msh");
     }
   });
+  // Generate the active part last, so the current Gmsh model matches the
+  // viewport. Every dependent and the sketch are committed in one edit batch.
+  QList<ModelEdit> related;
+  QStringList staged;
+  auto cleanupRelated = qScopeGuard([&] {
+    if (!committed)
+      for (const auto &file : staged)
+        QFile::remove(file);
+  });
+  if (sketchEdit)
+    for (auto other : siblings) {
+      auto d = params(other);
+      auto owner = named(parts, d["part"].toString());
+      auto prefix =
+          folder.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
+      staged << prefix + ".brep" << prefix + ".msh";
+      auto built =
+          extrude_sketch(*doc, d["distance"].toDouble(), prefix + ".brep");
+      QString err;
+      if (!built.ok || !mesh_current_model(prefix + ".msh", &err)) {
+        emit viewer_->sketch_prompt("共享草图重建失败 · " + other->text(0) +
+                                    " " + built.error + err);
+        return false;
+      }
+      QVariantList volumes;
+      for (int tag : built.gmsh_volume_tags)
+        volumes << tag;
+      for (auto obj : {owner, other}) {
+        ModelEdit e;
+        e.id = model_tree_adapter_->id_for_item(obj);
+        e.action = ModelEdit::Patch;
+        e.kind = obj == other ? "Features" : "Parts";
+        e.name = obj->text(0);
+        e.params = {{"brep", built.brep_path},
+                    {"mesh", prefix + ".msh"},
+                    {"gmsh_volume_tag", built.gmsh_volume_tag},
+                    {"gmsh_volume_tags", volumes}};
+        related << e;
+      }
+    }
   FeatureResult result;
   auto pathName = fp.value("path_sketch").toString();
   if (sweep) {
@@ -793,7 +998,7 @@ bool MainWindow::edit_extrusion(Item *feature) {
       e.params = normalize_params_for_kind(kind, data);
     return e;
   };
-  QList<ModelEdit> batch;
+  QList<ModelEdit> batch = related;
   if (sweep && !feature) {
     pathName = unique_child_name(sketches, partName + "-Path");
     batch << make("Sketches", pathName, nullptr,
@@ -809,7 +1014,7 @@ bool MainWindow::edit_extrusion(Item *feature) {
     batch << make("Sketches", ref, owner,
                   {{"data", active_sketch_doc_->to_yaml_string()}});
   }
-  if (!feature && !point)
+  if (!feature && !point && linked.isEmpty())
     batch << make("Sketches", sketchName, nullptr,
                   {{"type", "Sketch2D"},
                    {"plane", "XY"},
@@ -822,6 +1027,7 @@ bool MainWindow::edit_extrusion(Item *feature) {
   if (!feature) {
     pp.insert(settings);
     pp.remove("path_yaml");
+    pp.remove("linked_profile");
   }
   pp.insert("type", "Part");
   pp.insert("feature", featureName);

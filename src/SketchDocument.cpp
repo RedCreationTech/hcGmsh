@@ -421,14 +421,28 @@ std::vector<std::vector<int>> SketchDocument::closed_loops(double tol) const {
     for (const int ei : adj[cur]) {
       const Edge& e = edges[ei];
       const int nxt = (e.node_a == cur) ? e.node_b : e.node_a;
-      if (nxt == start && path_edges.size() >= 2) {
-        // 成环 (>=3 条边时才算; 2 边环即往返, 排除)
+      if (nxt == start && !path_edges.empty()) {
+        // A chord and an arc (or two different arcs) can bound a face.
+        // Exclude retracing one edge and coincident copies of the same edge.
+        if (path_edges.size() == 1) {
+          if (ei == path_edges.front()) continue;
+          auto midpoint = [](const SketchEntity& edge) {
+            if (edge.type == SketchEntityType::Line)
+              return SketchPoint2d{(edge.p1.x + edge.p2.x) / 2,
+                                   (edge.p1.y + edge.p2.y) / 2};
+            return arc_point(edge, edge.start_angle +
+                                       norm_angle(edge.end_angle - edge.start_angle) / 2);
+          };
+          const auto& other = edges[path_edges.front()];
+          if (dist(midpoint(*entity(e.entity_id)), midpoint(*entity(other.entity_id))) <= tol)
+            continue;
+        }
         std::multiset<int> key;
         for (const int pe : path_edges) {
           key.insert(edges[pe].entity_id);
         }
         key.insert(e.entity_id);
-        if (key.size() >= 3 && seen.insert(key).second) {
+        if (seen.insert(key).second) {
           std::vector<int> loop;
           for (const int pe : path_edges) {
             loop.push_back(edges[pe].entity_id);
@@ -481,6 +495,9 @@ QString SketchDocument::to_yaml_string() const {
     }
     entities.push_back(n);
   }
+  if (grid_spacing > 0) root["grid_spacing"] = grid_spacing;
+  if (!grid_visible) root["grid_visible"] = false;
+  if (minor_intervals != 5) root["minor_intervals"] = minor_intervals;
   root["entities"] = entities;
 
   YAML::Node constraints(YAML::NodeType::Sequence);
@@ -516,6 +533,11 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
   SketchDocument tmp;
   try {
     const YAML::Node root = YAML::Load(yaml.toStdString());
+    const double spacing = root["grid_spacing"].as<double>(0.);
+    if (std::isfinite(spacing) && spacing >= 1e-6 && spacing <= 1e6)
+      tmp.grid_spacing = spacing;
+    tmp.grid_visible = root["grid_visible"].as<bool>(true);
+    tmp.minor_intervals = std::clamp(root["minor_intervals"].as<int>(5), 1, 20);
     if (!root || !root.IsMap()) {
       if (error) *error = "sketch yaml is not a map";
       return false;

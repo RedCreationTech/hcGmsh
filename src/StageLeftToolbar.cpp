@@ -41,6 +41,8 @@ const QHash<QString, QString>& icon_key_map() {
       {"sketch-rect", "sketch_rectangle"},
       {"sketch-delete", "sketch_delete"},
       {"sketch-trim", "bool_cut"},
+      {"sketch-save", "save_as"},
+      {"sketch-retrieve", "open_project"},
       {"mesh", "open_gmsh_panel"},
       {"mesh-generate", "generate_mesh"},
       {"visualization", "open_in_viewer"},
@@ -183,6 +185,8 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
             }
             emit sketch_tool_requested(tool);
           });
+  sketch->addWidget(add_button(sketch_group_, "sketch-save", "另存为独立草图", false));
+  sketch->addWidget(add_button(sketch_group_, "sketch-retrieve", "添加已有草图", false));
   root->addWidget(sketch_group_);
 
   mesh_group_ = make_group(this);
@@ -256,7 +260,7 @@ void StageLeftToolbar::set_context(const QString& module) {
       tool->setVisible(!sketch_context);
   }
   for (auto* tool : findChildren<QToolButton*>())
-    tool->setFixedSize(36, sketch_context ? 26 : 34);
+    tool->setFixedSize(36, sketch_context ? 24 : 34);
   if (rotate_button_) {
     rotate_button_->setVisible(!sketch_context);
   }

@@ -1,3 +1,4 @@
+#include <QStringList>
 #include "gmp/SketchSolver.h"
 
 #include "gmp/SketchDocument.h"
@@ -299,9 +300,12 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     GCS::VEC_I conflicting;
     sys.getConflicting(conflicting);
     last_conflicts_ = static_cast<int>(conflicting.size());
+    QStringList ids;
+    for (int tag : conflicting)
+      if (tag > 0) ids << QString::number(tag);
     if (error) {
       *error = QStringLiteral("约束矛盾 (冲突约束数: %1)")
-                   .arg(last_conflicts_);
+                   .arg(last_conflicts_) + (ids.isEmpty() ? QString() : " · ID " + ids.join(", "));
     }
     return false;
   }
@@ -314,10 +318,13 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     GCS::VEC_I conflicting;
     sys.getConflicting(conflicting);
     last_conflicts_ = static_cast<int>(conflicting.size());
+    QStringList ids;
+    for (int tag : conflicting)
+      if (tag > 0) ids << QString::number(tag);
     if (error) {
       *error = QStringLiteral(
           "约束求解失败 (矛盾或过约束, 冲突约束数: %1)")
-          .arg(last_conflicts_);
+          .arg(last_conflicts_) + (ids.isEmpty() ? QString() : " · ID " + ids.join(", "));
     }
     return false;
   }

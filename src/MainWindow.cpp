@@ -2149,12 +2149,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     viewer_->set_sketch_preview(&preview);
   };
   // 打开指定草图节点进入编辑会话 (供"打开编辑"按钮与页签切换复用)
-  auto open_sketch_editor = [this, close_sketch_editor](QTreeWidgetItem* target) {
+  auto open_sketch_editor = [this](QTreeWidgetItem* target) {
     if (!target) {
       statusBar()->showMessage("Select a sketch first.", 2000);
       return;
     }
-    close_sketch_editor();  // 先保存并退出正在编辑的草图
+    if (active_sketch_doc_) return;
+    // A referenced profile must go through its feature regeneration transaction.
+    if (auto* root = find_root_item("Features"); root && feature_action_) {
+      for (int i = 0; i < root->childCount(); ++i) {
+        auto* f = root->child(i);
+        const auto data = f->data(0, PropertyEditor::kParamsRole).toMap();
+        for (auto field : {"sketch", "path_sketch"}) {
+          if (data.value(field).toString() != target->text(0)) continue;
+          feature_action_(f, QString(field) == "sketch" ? "sketch" : "path");
+          return;
+        }
+      }
+    }
     auto* doc = new SketchDocument();
     const QVariantMap params =
         target->data(0, PropertyEditor::kParamsRole).toMap();
@@ -2186,18 +2198,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       viewer_->set_sketch_document(doc);  // 自动进入 2D 模式并渲染
     }
     sketch_panel_->set_editing(true, target->text(0));
-    if (module_work_window_) {
-      apply_module_workspace_profile(true);
-      module_work_window_->setWindowTitle(
-          QString("Sketch Editor — %1").arg(target->text(0)));
-      module_work_window_->show();
-      module_work_window_->raise();
-      module_work_window_->activateWindow();
-    }
+    module_work_window_->hide();
+    viewer_->set_sketch_size(200);
+    emit viewer_->sketch_prompt("编辑独立草图 · " + target->text(0));
     sync_active_ui_context();
     update_command_availability();
     statusBar()->showMessage(
-        QString("Editing sketch '%1'.").arg(target->text(0)), 4000);
+        QString("编辑草图 %1").arg(target->text(0)), 4000);
   };
   auto create_and_open_sketch = [this, open_sketch_editor]() {
     auto* root = find_root_item("Sketches");
@@ -3097,6 +3104,27 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   connect(stage_left_toolbar_,
           &StageLeftToolbar::representation_cycle_requested,
           viewer_, &VtkViewer::cycle_stage_representation);
+  connect(viewer_, &VtkViewer::sketch_save_as_requested, this, &MainWindow::save_standalone_sketch);
+  connect(viewer_, &VtkViewer::sketch_retrieve_requested, this, &MainWindow::retrieve_sketch);
+  for (const auto &key : {QString("save"), QString("retrieve")}) {
+    auto button = stage_left_toolbar_->findChild<QToolButton*>("stageTool_sketch-" + key);
+    connect(button, &QToolButton::clicked, this, [this, key] {
+      if (!active_sketch_doc_) {
+        statusBar()->showMessage("请先打开二维草图，三维实体不能直接反存为草图", 5000);
+        return;
+      }
+      viewer_->set_sketch_tool(SketchToolSelect);
+      if (key == "save") {
+        auto name = findChild<QLineEdit*>("sketchSaveName");
+        if (!name) return;
+        emit viewer_->sketch_prompt("输入独立草图名称，按回车保存");
+        name->setText(unique_child_name(find_root_item("Sketches"), "Sketch-1"));
+        name->show();
+        name->setFocus();
+        name->selectAll();
+      } else emit viewer_->sketch_retrieve_requested();
+    });
+  }
   connect(stage_left_toolbar_, &StageLeftToolbar::sketch_tool_requested,
           this, [this, resolve_selected_sketch, open_sketch_editor](int tool) {
             // 只读预览仍显示草图工具栏。用户选择任一修改工具时直接进入
@@ -22740,6 +22768,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_r04_sketch",
+                [this, dir] { run_part_ui_contract(false, dir, 6); }, this});
+  steps.append({"part_ui_r04_reuse",
+                [this, dir] { run_part_ui_contract(false, dir, 7); }, this});
   steps.append({"part_ui_r03_base",
                 [this, dir] { run_part_ui_contract(false, dir, 5); }, this});
   steps.append({"part_ui_c_rebuild", [this,dir]{run_part_ui_contract(false,dir,4);}, this});

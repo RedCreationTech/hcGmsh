@@ -177,6 +177,9 @@ class VtkViewer : public QWidget {
 
 signals:
   void sketch_finish_requested();
+  void sketch_save_as_requested(const QString& name);
+  void sketch_retrieve_requested();
+  void sketch_conflict(const QList<int>& ids, const QString& reason);
   void sketch_cancel_requested();
   void sketch_prompt(const QString& message);
   void sketch_open_edges(const QList<int>& ids);
@@ -293,9 +296,16 @@ signals:
   bool part_presentation_ = false;
   bool mesh_presentation_ = false;
   bool sketch_exact_ = false;
-  bool sketch_grid_snap_ = false;
+  bool sketch_grid_snap_ = true;
+  bool sketch_preselect_ = true;
+  bool sketch_bypass_ = false;
+  int sketch_snap_pixels_ = 10;
+  double sketch_auto_grid_ = 5;
+  QString sketch_snap_label_;
+  double sketch_snap_grid() const;
   double sketch_grid_ = 5;
-  int sketch_chain_last_ = -1;
+  int sketch_chain_first_ = -1;
+  SketchPoint2d sketch_chain_start_{};
   int sketch_stage_ = 0;                  // 绘制进度: 0=待首点 1/2=已定锚点
   SketchPoint2d sketch_anchor1_{};        // 第一个锚点 (线起点/圆心)
   SketchPoint2d sketch_anchor2_{};        // 第二个锚点 (弧起点, 定半径/起始角)

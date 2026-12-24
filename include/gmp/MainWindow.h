@@ -133,6 +133,8 @@ class MainWindow : public QMainWindow {
   void run_part_ui_contract(bool beam, const QString& dir, int batchB = 0);
   QTreeWidget* part_tree_ = nullptr;
   QString draft_part_name_;
+  void save_standalone_sketch(const QString& name);
+  void retrieve_sketch();
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();

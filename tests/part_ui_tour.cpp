@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -38,14 +39,14 @@
 #include <stdexcept>
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include <QVTKOpenGLNativeWidget.h>
-#include <vtkCamera.h>
 #include <vtkActor.h>
-#include <vtkProperty.h>
-#include <vtkUnstructuredGrid.h>
+#include <vtkCamera.h>
 #include <vtkDataSetMapper.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
+#include <vtkUnstructuredGrid.h>
 #endif
 
 namespace gmp {
@@ -61,7 +62,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 5   ? "/definitions"
+  QString clip = dir + (batchB == 6   ? "/interactions"
+                        : batchB == 7 ? "/reuse"
+                        : batchB == 5 ? "/definitions"
                         : batchB == 3 ? "/instances"
                         : batchB == 4 ? "/rebuild"
                         : batchB == 1 ? "/cut"
@@ -193,9 +196,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       click(ok, ok->rect().center());
     });
-    timer.start(record ? 1000 : 180);
+    timer.start(record ? 1000 : (batchB >= 6 ? 420 : 180));
     invoke();
-    check(seen && match, "dialog or initial value differs: " + name);
+    check(seen && match, "dialog or initial value differs: " + name + " / " +
+                             findChild<QLabel *>("sketchHint")->text());
     wait(720);
   };
   auto start = [&] {
@@ -205,6 +209,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "not editing draft");
   };
   auto mark = [&](QString label) {
+    if (batchB >= 6)
+      qInfo().noquote() << "R04" << label;
     if (!record)
       return;
     QFile file(clip + "/steps.txt");
@@ -245,6 +251,573 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   part_tree_->verticalScrollBar()->setValue(0);
   wait(550);
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  auto mcpWrite = [&](QString fid, double depth, int expected) {
+    mark("隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料");
+    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
+          "isolated MCP test");
+    auto state = native_model_rpc("cae_session_get", {});
+    QJsonObject scope{{"session_id", state["session_id"]},
+                      {"project_uuid", state["project_uuid"]}};
+    auto rev = state["model_revision"].toInteger();
+    auto apply = [&](QString request, qint64 revision, QJsonObject op,
+                     bool dry = false) {
+      auto args = scope;
+      args.insert("request_id", request);
+      args.insert("expected_revision", revision);
+      args.insert("operations", QJsonArray{op});
+      args.insert("dry_run", dry);
+      return native_model_rpc("cae_model_apply", args);
+    };
+    QJsonObject fields{{"type", "ComputeIsotropicElasticityTensor"},
+                       {"youngs_modulus", "30000000000"},
+                       {"poissons_ratio", "0.2"}};
+    QJsonObject create{{"op", "create"},
+                       {"kind", "Materials"},
+                       {"name", "Tour_Check"},
+                       {"alias", "test"},
+                       {"set", fields}};
+    check(apply("off", rev, create)["code"] == "READ_ONLY", "MCP read only");
+    allow_model_writes_->trigger();
+    auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+    check(apply("dry", rev, create, true)["ok"].toBool() &&
+              !child_count("Materials"),
+          "MCP dry run");
+    auto result = apply("once", rev, create);
+    auto mid = result["aliases"].toObject()["test"].toString();
+    check(!mid.isEmpty() && apply("once", rev, create)["replayed"].toBool() &&
+              child_count("Materials") == 1 &&
+              apply("late", rev, create)["code"] == "REVISION_CONFLICT",
+          "MCP idempotence");
+    auto material = find_root_item("Materials")->child(0);
+    check(key(material) == mid && params(material) == fields.toVariantMap(),
+          "MCP UI material");
+    model_tree_->setCurrentItem(material);
+    wait(1150);
+    check(apply("remove", rev + 1, {{"op", "delete"}, {"object_id", mid}})["ok"]
+                  .toBool() &&
+              !child_count("Materials"),
+          "MCP cleanup");
+    allow_model_writes_->setChecked(false);
+    scope.insert("kind", "Features");
+    const auto objects =
+        native_model_rpc("cae_model_read", scope)["objects"].toArray();
+    bool found = false;
+    for (const auto &obj : objects) {
+      auto row = obj.toObject();
+      if (row["object_id"] == fid &&
+          row["params"].toObject()["distance"].toVariant().toDouble() == depth)
+        found = true;
+    }
+    check(found && objects.size() == expected, "MCP reread");
+    qInfo("MCP PASS readonly dry_run create replay stale_revision remove "
+          "reread");
+  };
+  if (batchB == 6 || batchB == 7) {
+    auto pressReturn = [&](QWidget *w) {
+      QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      QApplication::sendEvent(w, &enter);
+      wait(580);
+    };
+    auto options = [&](QString id, auto prepare, auto invoke) {
+      bool seen = false;
+      QTimer timer;
+      timer.setSingleShot(true);
+      connect(&timer, &QTimer::timeout, this, [&] {
+        auto d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!d)
+          return;
+        if (d->objectName() != id) {
+          d->reject();
+          return;
+        }
+        seen = prepare(d);
+        wait(850);
+        auto box = d->findChild<QDialogButtonBox *>();
+        auto ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+        if (ok && seen)
+          click(ok, ok->rect().center());
+        else
+          d->reject();
+      });
+      timer.start(record ? 850 : 140);
+      invoke();
+      check(seen, "unexpected dialog: " + id);
+    };
+    auto hoverAt = [&](double x, double y) {
+      mouse(surface, pt(x, y), QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+      wait(650);
+    };
+    auto drawAt = [&](double x, double y) {
+      hoverAt(x, y);
+      click(surface, pt(x, y));
+      wait(500);
+    };
+    auto drag = [&](QPoint a, QPoint b) {
+      mouse(surface, a, QEvent::MouseButtonPress, Qt::LeftButton,
+            Qt::LeftButton);
+      mouse(surface, b, QEvent::MouseMove, Qt::NoButton, Qt::LeftButton);
+      wait(920);
+      mouse(surface, b, QEvent::MouseButtonRelease, Qt::LeftButton,
+            Qt::NoButton);
+      wait(650);
+    };
+    auto choose = [&](QString key, int mode) {
+      auto f = findChild<QComboBox *>(key);
+      check(f && f->isVisible(), "missing " + key);
+      f->setCurrentIndex(mode);
+      wait(340);
+    };
+    auto undo = [&] {
+      action_undo_->trigger();
+      wait(500);
+    };
+    auto redo = [&] {
+      action_redo_->trigger();
+      wait(500);
+    };
+    auto data = [&] { return active_sketch_doc_->to_yaml_string(); };
+    auto count = [&] { return active_sketch_doc_->entity_count(); };
+    auto close = [&](double depth) {
+      dialog("extrudeDialog", 10, depth, [&] { button("sketchDone"); });
+      check(!active_sketch_doc_, "feature not committed");
+    };
+    auto refreshRoots = [&] {
+      sketches = find_root_item("Sketches");
+      parts = find_root_item("Parts");
+      features = find_root_item("Features");
+    };
+    if (batchB == 6) {
+      mark("从创建部件进入视口草图，检查默认网格、几何预选和捕捉");
+      start();
+      check(!module_work_window_->isVisible() && viewer_->sketch_grid_snap_ &&
+                viewer_->sketch_preselect_,
+            "legacy editor or snap defaults");
+      mark("草图选项：主间距 20、次网格二等分，容差 8 像素");
+      options(
+          "sketchOptionsDialog",
+          [&](QDialog *d) {
+            auto automatic = d->findChild<QCheckBox *>("gridAuto");
+            if (!automatic || !automatic->isChecked())
+              return false;
+            automatic->click();
+            d->findChild<QDoubleSpinBox *>("gridSpacing")->setValue(20);
+            d->findChild<QSpinBox *>("gridMinor")->setValue(2);
+            d->findChild<QSpinBox *>("snapPixels")->setValue(8);
+            return true;
+          },
+          [&] { button("sketchOptions"); });
+      check(viewer_->sketch_grid_ == 20 && viewer_->sketch_snap_pixels_ == 8 &&
+                viewer_->sketch_snap_grid() == 10,
+            "grid interval");
+      auto grid = data();
+      undo();
+      check(viewer_->sketch_grid_ == 10, "undo grid");
+      redo();
+      check(data() == grid, "redo grid");
+      mark("连续点击五个网格点，最后吸附首点闭合，检查四个重合约束");
+      tool("line");
+      for (auto p : {QPoint(-60, -30), QPoint(60, -30), QPoint(60, 30),
+                     QPoint(-60, 30), QPoint(-60, -30)})
+        drawAt(p.x(), p.y());
+      auto doc = active_sketch_doc_;
+      check(count() == 4 && doc->closed_loops().size() == 1 &&
+                doc->constraints().size() == 4,
+            "mouse polygon not closed");
+      check(doc->entities()[0].p1 == SketchPoint2d{-60, -30},
+            "grid click precision");
+      mark("中键结束当前线链，再按中键退出画线");
+      doneTool();
+      check(!viewer_->sketch_stage_ &&
+                viewer_->sketch_tool() == SketchToolDrawLine,
+            "end chain");
+      doneTool();
+      check(viewer_->sketch_tool() == SketchToolSelect, "exit line");
+      mark("展开约束列表，定位重合点，删除其中一项后撤销");
+      button("addConstraint");
+      auto tree = findChild<QTreeWidget *>("sketchConstraintTree");
+      check(tree && tree->isVisible() && tree->topLevelItemCount() == 4 &&
+                tree->topLevelItem(0)->text(0).contains("Coincident"),
+            "coincident tree");
+      click(tree->viewport(),
+            tree->visualItemRect(tree->topLevelItem(0)).center());
+      wait(730);
+      button("removeConstraint");
+      check(doc->constraints().size() == 3, "remove coincidence");
+      tree->window()->close();
+      undo();
+      check(doc->constraints().size() == 4, "restore coincidence");
+      mark("拖动重合角点，检查两边共用顶点，撤销再重做");
+      button("stageTool_pan");
+      auto square = data();
+      drag(pt(60, 30), pt(70, 40));
+      auto moved = data();
+      check(square != moved && doc->closed_loops().size() == 1 &&
+                std::hypot(doc->entities()[1].p2.x - 70,
+                           doc->entities()[1].p2.y - 40) < 1e-5,
+            "corner separated");
+      undo();
+      check(data() == square, "undo drag");
+      redo();
+      check(data() == moved, "redo drag");
+      undo();
+      mark("CAD 扩展：双击结束线链，空坐标回车结束下一条线链");
+      tool("line");
+      drawAt(-80, 0);
+      drawAt(80, 0);
+      mouse(surface, pt(80, 0), QEvent::MouseButtonDblClick, Qt::LeftButton,
+            Qt::LeftButton);
+      mouse(surface, pt(80, 0), QEvent::MouseButtonRelease, Qt::LeftButton,
+            Qt::NoButton);
+      check(!viewer_->sketch_stage_ && count() == 5, "double click");
+      coord(10, -50);
+      coord(10, 50);
+      pressReturn(findChild<QLineEdit *>("sketchCoordinates"));
+      check(!viewer_->sketch_stage_ && count() == 6, "empty return");
+      doneTool();
+      mark("CAD 方向框选：向右实线框只选完全包含的四条边");
+      choose("sketchFilter", 5);
+      drag(pt(-70, 40), pt(70, -40));
+      check(viewer_->sketch_selection().size() == 4, "window");
+      mark("反向拉同一区域，虚线框加选两条穿越线");
+      drag(pt(70, -40), pt(-70, 40));
+      check(viewer_->sketch_selection().size() == 6, "crossing");
+      tool("circle");
+      coord(110, 0);
+      coord(130, 0);
+      tool("line");
+      auto snap = [&](QString label, double x, double y) {
+        hoverAt(x, y);
+        auto q = viewer_->sketch_snap({x + .1, y + .1});
+        check(viewer_->sketch_snap_label_ == label &&
+                  std::hypot(q.x - x, q.y - y) <
+                      (label == "最近点" ? .15 : 1e-6),
+              QString("snap %1 got %2 %3 %4")
+                  .arg(label, viewer_->sketch_snap_label_)
+                  .arg(q.x)
+                  .arg(q.y));
+        auto stage = viewer_->sketch_stage_;
+        auto n = count();
+        click(surface, pt(x, y));
+        wait(320);
+        auto clicked = viewer_->sketch_anchor1_;
+        check(viewer_->sketch_stage_ &&
+                  std::hypot(clicked.x - x, clicked.y - y) <
+                      (label == "最近点" ? 1. : 1e-5),
+              "click snap " + label);
+        if (stage) {
+          check(count() == n + 1, "expected new line");
+          undo();
+        } else
+          doneTool();
+        qInfo().noquote() << "R04 snap" << label << q.x << q.y;
+      };
+      mark("捕捉检查：端点、中点、圆心、交点，几何优先于网格");
+      snap("端点", -60, -30);
+      snap("中点", 0, 30);
+      snap("圆心", 110, 0);
+      snap("交点", 10, 0);
+      mark("从已知起点检查垂足、圆切点、最近点和网格点");
+      coord(-32, 60);
+      snap("垂足", -32, 30);
+      doneTool();
+      coord(110, 40);
+      snap("切点", 110 + std::sqrt(300.), 10);
+      doneTool();
+      snap("最近点", -25, -30);
+      snap("网格点", -90, 50);
+      mark("按住 Alt 临时关闭捕捉，检查容差外的点不跳动");
+      QMouseEvent bypass(QEvent::MouseMove, pt(-60, -30),
+                         surface->mapToGlobal(pt(-60, -30)), Qt::NoButton,
+                         Qt::NoButton, Qt::AltModifier);
+      QApplication::sendEvent(surface, &bypass);
+      check(viewer_->sketch_snap({-59.9, -30.1}) == SketchPoint2d{-59.9, -30.1},
+            "snap bypass");
+      wait(600);
+      hoverAt(-85, 55);
+      check(viewer_->sketch_snap({-85, 55}) == SketchPoint2d{-85, 55} &&
+                viewer_->sketch_snap_label_.isEmpty(),
+            "snap tolerance");
+      button("sketchCancel");
+      mark("两条独立线批量施加水平、等长约束并显示符号");
+      start();
+      doc = active_sketch_doc_;
+      tool("line");
+      coord(-40, 25);
+      coord(40, 25);
+      doneTool();
+      coord(-40, -25);
+      coord(40, -25);
+      doneTool();
+      doneTool();
+      auto constrain = [&](int type) {
+        button("addConstraint");
+        choose("constraintType", type);
+        button("applyConstraint");
+        drag(pt(-50, 35), pt(50, -35));
+        wait(550);
+      };
+      constrain(0);
+      check(doc->constraints().size() == 2, "batch horizontal");
+      constrain(2);
+      check(doc->constraints().size() == 3, "equal length");
+      auto constrained = data();
+      mark("尝试批量垂直，品红色标记两处冲突，保持原几何和撤销栈");
+      constrain(1);
+      auto msg = findChild<QLabel *>("sketchHint")->text();
+      check(msg.contains("线 1") && msg.contains("线 2") &&
+                data() == constrained,
+            "conflicts " + msg);
+      wait(950);
+      undo();
+      check(doc->constraints().size() == 2, "undo after conflict");
+      redo();
+      check(data() == constrained, "redo constraint");
+      button("sketchSymbols");
+      button("sketchSymbols");
+      mark("撤销等长和水平，批量垂直后恢复，核对删除与重做");
+      undo();
+      undo();
+      check(doc->constraints().empty(), "undo batch");
+      constrain(1);
+      check(doc->constraints().size() == 2 &&
+                std::abs(doc->entities()[0].p2.y - doc->entities()[0].p1.y) >
+                    79.99,
+            "batch vertical");
+      undo();
+      tool("delete");
+      drawAt(-15, 25);
+      check(count() == 1, "delete one");
+      undo();
+      redo();
+      undo();
+      check(count() == 2, "undo delete");
+      button("sketchCancel");
+      mark("圆与直线相交，悬停上半圆，删除段并验证撤销、重做");
+      start();
+      doc = active_sketch_doc_;
+      tool("circle");
+      coord(0, 0);
+      coord(40, 0);
+      tool("line");
+      coord(-70, 0);
+      coord(70, 0);
+      auto full = data();
+      tool("trim");
+      drawAt(0, 40);
+      check(count() == 2 &&
+                doc->entities().back().type == SketchEntityType::Arc &&
+                doc->hit_test({0, -40}, .01) > 0 &&
+                doc->hit_test({0, 40}, .01) < 0,
+            "trim circle");
+      auto half = data();
+      undo();
+      check(data() == full, "circle undo");
+      redo();
+      check(data() == half, "circle redo");
+      mark("保留直径段，检查半圆闭环和裁剪边界");
+      choose("trimMode", 1);
+      drawAt(0, 0);
+      check(doc->closed_loops().size() == 1 && count() == 2, "retain diameter");
+      auto semi = data();
+      mark("绘制另一条裁剪边界，裁剪圆弧后逐步恢复半圆");
+      tool("line");
+      coord(0, -55);
+      coord(0, 15);
+      tool("trim");
+      choose("trimMode", 0);
+      drawAt(-28, -28);
+      check(doc->hit_test({-28.284, -28.284}, .01) < 0 &&
+                doc->hit_test({28.284, -28.284}, .01) > 0,
+            "trim arc");
+      undo();
+      undo();
+      check(data() == semi, "arc undo");
+      mark("角部裁剪：依次选两条保留侧，再撤销并删除孤边");
+      tool("line");
+      coord(-50, 25);
+      coord(50, 25);
+      doneTool();
+      coord(15, 10);
+      coord(15, 45);
+      auto cross = data();
+      tool("trim");
+      choose("trimMode", 2);
+      drawAt(-30, 25);
+      drawAt(15, 38);
+      check(data() != cross && doc->hit_test({35, 25}, .1) < 0 &&
+                doc->hit_test({15, 15}, .1) < 0,
+            "corner trim");
+      undo();
+      check(data() == cross, "undo corner");
+      undo();
+      tool("trim");
+      choose("trimMode", 0);
+      drawAt(-25, 25);
+      check(count() == 2 && doc->closed_loops().size() == 1, "isolated edge");
+      mark("提交裁剪后的闭合半圆，拉伸 25 mm，回到三维视口");
+      close(25);
+      check(viewer_->current_mesh_dimension() == 3 &&
+                !module_work_window_->isVisible(),
+            "solid from arc");
+      wait(1200);
+      mcpCheck();
+      qInfo("part_ui_r04_sketch PASS chain grid snaps drag conflicts trim undo "
+            "redo MCP");
+      return;
+    }
+    mark("从部件草图另存独立二维截面，取消建件，保留另存结果");
+    start();
+    tool("rect");
+    coord(-50, -30);
+    coord(50, 30);
+    tool("save");
+    auto input = findChild<QLineEdit *>("sketchSaveName");
+    check(input && input->isVisible(), "save sketch field");
+    input->setText("Profile-01");
+    wait(850);
+    pressReturn(input);
+    button("sketchCancel");
+    refreshRoots();
+    check(sketches->childCount() == 1 && !parts->childCount(), "standalone");
+    auto profile = key(sketches->child(0));
+    auto initial = params(sketches->child(0))["data"].toString();
+    auto insert = [&](bool link) {
+      options(
+          "retrieveSketchDialog",
+          [&](QDialog *d) {
+            auto mode = d->findChild<QCheckBox *>("linkSketch");
+            if (!mode || mode->isChecked() || !mode->isEnabled() ||
+                d->findChild<QComboBox *>("sourceSketch")->currentText() !=
+                    "Profile-01")
+              return false;
+            if (link)
+              mode->click();
+            return true;
+          },
+          [&] { tool("retrieve"); });
+      check(count() == 4, "retrieve");
+      wait(750);
+    };
+    mark("从草图树打开独立草图，验证内嵌编辑和取消");
+    part_tree_->expandAll();
+    wait();
+    openRow(profile);
+    wait();
+    check(active_sketch_doc_ && count() == 4 &&
+              !module_work_window_->isVisible(),
+          "standalone editor");
+    tool("circle");
+    coord(0, 0);
+    coord(6, 0);
+    button("sketchCancel");
+    refreshRoots();
+    check(params(sketches->child(0))["data"] == initial, "cancel profile");
+    mark("默认叠加副本，修改、撤销及重做不改变源轮廓");
+    start();
+    insert(false);
+    tool("circle");
+    coord(0, 0);
+    coord(8, 0);
+    undo();
+    undo();
+    check(!count(), "undo insert");
+    redo();
+    check(count() == 4 && params(sketches->child(0))["data"] == initial,
+          "redo insert");
+    button("sketchCancel");
+    for (int depth : {25, 45}) {
+      mark(QString("关联原草图创建 %1 mm 拉伸，保留同一草图引用").arg(depth));
+      start();
+      insert(true);
+      close(depth);
+      refreshRoots();
+      wait(850);
+    }
+    check(sketches->childCount() == 1 && features->childCount() == 2 &&
+              parts->childCount() == 2,
+          "shared counts");
+    auto fid = key(features->child(0));
+    auto before = [&](int index) {
+      return params(parts->child(index))["mesh"].toString();
+    };
+    QString m0 = before(0), m1 = before(1);
+    mark("编辑共享轮廓并增加圆孔，核对受影响的两个部件和特征");
+    feature_action_(features->child(0), "sketch");
+    wait(750);
+    check(active_sketch_doc_ && !module_work_window_->isVisible(),
+          "shared editing");
+    tool("circle");
+    coord(0, 0);
+    coord(10, 0);
+    auto proposed = data();
+    auto impact = [&](bool commit) {
+      bool saw = false, accepted = false;
+      QTimer timer;
+      bool handling = false;
+      connect(&timer, &QTimer::timeout, this, [&] {
+        if (handling)
+          return;
+        QScopedValueRollback<bool> guard(handling, true);
+        auto d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!d)
+          return;
+        if (auto msg = qobject_cast<QMessageBox *>(d)) {
+          saw = msg->objectName() == "sharedSketchImpact" &&
+                msg->text().contains(parts->child(0)->text(0)) &&
+                msg->text().contains(parts->child(1)->text(0));
+          auto b = msg->button(commit ? QMessageBox::Ok : QMessageBox::Cancel);
+          if (!b || !saw) {
+            msg->reject();
+            return;
+          }
+          click(b, b->rect().center());
+        } else if (d->objectName() == "extrudeDialog") {
+          accepted =
+              d->findChild<QDoubleSpinBox *>("extrudeDepth")->value() == 25;
+          auto ok =
+              d->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+          click(ok, ok->rect().center());
+        } else
+          d->reject();
+      });
+      timer.start(record ? 1350 : 150);
+      button("sketchDone");
+      timer.stop();
+      check(saw && accepted == commit,
+            "missing dependents or depth confirmation");
+      refreshRoots();
+    };
+    impact(false);
+    check(active_sketch_doc_ && before(0) == m0 && before(1) == m1 &&
+              params(sketches->child(0))["data"] == initial,
+          "cancel impact");
+    mark("取消不写入，再次确认后两个拉伸同时重新生成");
+    impact(true);
+    check(!active_sketch_doc_ && before(0) != m0 && before(1) != m1 &&
+              QFileInfo::exists(before(0)) && QFileInfo::exists(before(1)),
+          "shared geometry");
+    mark("保存并重开，核对共用 ID、孔、两种深度和关联引用");
+    auto path = dir + "/shared.gmp.yaml";
+    check(save_project(path) && load_project(path), "shared reload");
+    refreshRoots();
+    check(sketches->childCount() == 1 && key(sketches->child(0)) == profile &&
+              params(sketches->child(0))["data"] == proposed,
+          "shared persistence");
+    for (int i : {0, 1}) {
+      auto f = params(features->child(i));
+      check(f["sketch"] == "Profile-01" &&
+                f["distance"].toDouble() == (i ? 45 : 25) &&
+                params(parts->child(i))["mesh"] == f["mesh"],
+            "shared refs");
+      model_tree_->setCurrentItem(parts->child(i));
+      wait(950);
+    }
+    mcpCheck();
+    mcpWrite(fid, 25, 2);
+    qInfo(
+        "part_ui_r04_reuse PASS save copy linked cancel regenerate reload MCP");
+    return;
+  }
   if (batchB == 5) {
     QTimer warningGuard;
     QString unexpected;
@@ -396,7 +969,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               params(features->child(3))["coordinates"].toList() ==
                   QVariantList{12., 8., 5.},
           "point");
-    check(viewer_->mesh_grid_ && viewer_->mesh_grid_->GetNumberOfPoints() == 1 &&
+    check(viewer_->mesh_grid_ &&
+              viewer_->mesh_grid_->GetNumberOfPoints() == 1 &&
               viewer_->actor_->GetVisibility() &&
               viewer_->actor_->GetProperty()->GetPointSize() >= 10,
           "point marker not visible");
@@ -427,65 +1001,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     model_tree_->setCurrentItem(p->child(1));
     wait(900);
     mcpCheck();
-    mark("隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料");
-    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
-          "isolated MCP test");
-    auto state = native_model_rpc("cae_session_get", {});
-    QJsonObject scope{{"session_id", state["session_id"]},
-                      {"project_uuid", state["project_uuid"]}};
-    auto rev = state["model_revision"].toInteger();
-    auto apply = [&](QString request, qint64 revision, QJsonObject op,
-                     bool dry = false) {
-      auto args = scope;
-      args.insert("request_id", request);
-      args.insert("expected_revision", revision);
-      args.insert("operations", QJsonArray{op});
-      args.insert("dry_run", dry);
-      return native_model_rpc("cae_model_apply", args);
-    };
-    QJsonObject fields{{"type", "ComputeIsotropicElasticityTensor"},
-                       {"youngs_modulus", "30000000000"},
-                       {"poissons_ratio", "0.2"}};
-    QJsonObject create{{"op", "create"},
-                       {"kind", "Materials"},
-                       {"name", "R03_Check"},
-                       {"alias", "test"},
-                       {"set", fields}};
-    check(apply("off", rev, create)["code"] == "READ_ONLY", "MCP read only");
-    allow_model_writes_->trigger();
-    auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
-    check(apply("dry", rev, create, true)["ok"].toBool() &&
-              !child_count("Materials"),
-          "MCP dry run");
-    auto result = apply("once", rev, create);
-    auto mid = result["aliases"].toObject()["test"].toString();
-    check(!mid.isEmpty() && apply("once", rev, create)["replayed"].toBool() &&
-              child_count("Materials") == 1 &&
-              apply("late", rev, create)["code"] == "REVISION_CONFLICT",
-          "MCP idempotence");
-    auto material = find_root_item("Materials")->child(0);
-    check(key(material) == mid && params(material) == fields.toVariantMap(),
-          "MCP UI material");
-    model_tree_->setCurrentItem(material);
-    wait(1150);
-    check(apply("remove", rev + 1, {{"op", "delete"}, {"object_id", mid}})["ok"]
-                  .toBool() &&
-              !child_count("Materials"),
-          "MCP cleanup");
-    allow_model_writes_->setChecked(false);
-    scope.insert("kind", "Features");
-    const auto objects =
-        native_model_rpc("cae_model_read", scope)["objects"].toArray();
-    bool found = false;
-    for (const auto &obj : objects) {
-      auto row = obj.toObject();
-      if (row["object_id"] == fid &&
-          row["params"].toObject()["distance"].toVariant().toDouble() == 270)
-        found = true;
-    }
-    check(found && objects.size() == 4, "MCP reread");
-    qInfo("MCP R03 PASS readonly dry_run create replay stale_revision remove "
-          "reread");
+    mcpWrite(fid, 270, 4);
     check(unexpected.isEmpty(), unexpected);
     qInfo("part_ui_r03_base PASS axisymmetric shell twist size=400 revolve=270 "
           "sketch_cancel MCP");
@@ -1102,7 +1618,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         auto item = feature(index);
         model_tree_->setCurrentItem(item);
         wait(300);
-        check(context_object_selector_->currentText()==part()->text(0),"feature lost owning part");
+        check(context_object_selector_->currentText() == part()->text(0),
+              "feature lost owning part");
         QMenu menu(this);
         feature_menu_(&menu, item);
         auto action = menu.findChild<QAction *>("feature_" + name);
@@ -1135,7 +1652,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           }
         });
         answerTimer.start(record ? 1050 : 140);
-        click(&menu,menu.actionGeometry(action).center());
+        click(&menu, menu.actionGeometry(action).center());
         if (answer >= 0 || name == "children")
           check(seen && impact, "missing dependency warning");
         wait(820);

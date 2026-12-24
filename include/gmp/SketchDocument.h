@@ -74,6 +74,11 @@ struct SketchConstraint {
 
 class SketchDocument {
  public:
+  // Sketch-local display settings. Zero spacing follows the part size.
+  double grid_spacing = 0;
+  int minor_intervals = 5;
+  bool grid_visible = true;
+
   // ---- 图元 CRUD ----
   int add_entity(const SketchEntity& e);   // 忽略 e.id, 分配新 id 并返回
   int create_shape_id();                   // 为复合图形预分配共享 shape id
