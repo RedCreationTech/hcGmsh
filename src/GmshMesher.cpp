@@ -641,9 +641,14 @@ MeshJobPlan GmshMesher::prepare(
                 .arg(dim));
       }
     }
-    for (auto it = spec.edge_divisions.cbegin(); it != spec.edge_divisions.cend(); ++it) {
-      worker_directives << QString("Transfinite Curve {%1} = %2 Using Progression 1;")
-                               .arg(it.key()).arg(it.value() + 1);
+    for (auto it = spec.edge_divisions.cbegin();
+         it != spec.edge_divisions.cend(); ++it) {
+      const auto law = spec.spacing.value(it.key(), {"Progression", 1.0});
+      worker_directives << QString("Transfinite Curve {%1} = %2 Using %3 %4;")
+                               .arg(it.key())
+                               .arg(it.value() + 1)
+                               .arg(law.first)
+                               .arg(law.second, 0, 'g', 16);
     }
     if (use_structured_mesh) {
       // OCC models are written as a .geo_unrolled file that only Merge-s an
@@ -668,6 +673,85 @@ MeshJobPlan GmshMesher::prepare(
             ? QString("Transfinite Volume {%1};").arg(volume)
             : QString("Transfinite Volume {%1} = {%2};").arg(volume).arg(tag_list(corners)));
       }
+    }
+    if (!spec.layers.isEmpty()) {
+      // Only change the worker's disposable OCC snapshot. Extrude all source
+      // faces together so adjacent cells share a single lateral mesh.
+      const auto &layer = spec.layers.first();
+      QStringList profiles, volumes, heights, ones;
+      QMap<int, QString> generated;
+      for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
+        profiles << QString::number(it->source);
+        volumes << QString::number(it.key());
+        generated[it.key()] =
+            QString("sweep(%1)").arg(2 * generated.size() + 1);
+      }
+      for (double h : layer.heights) {
+        heights << QString::number(h, 'g', 16);
+        ones << "1";
+      }
+      gmsh::vectorpair groups;
+      gmsh::model::getPhysicalGroups(groups);
+      for (auto group : groups)
+        if (group.first < 3)
+          throw std::runtime_error("平移扫掠无法安全迁移已有面、边或点物理组，"
+                                   "请保留原网格或改用映射划分");
+      worker_directives
+          << "SetFactory(\"OpenCASCADE\");"
+          << "Geometry.ExtrudeReturnLateralEntities = 0;"
+          << "Delete Physicals;"
+          << QString("Delete {Volume{%1};}").arg(volumes.join(","));
+      if (layer.recombine)
+        worker_directives
+            << "Mesh.RecombinationAlgorithm = 0;"
+            << QString("Recombine Surface{%1};").arg(profiles.join(","));
+      worker_directives << QString("sweep() = Extrude {%1,%2,%3} {Surface{%4}; "
+                                   "Layers{{%5},{%6}}; Recombine;};")
+                               .arg(layer.dx, 0, 'g', 16)
+                               .arg(layer.dy, 0, 'g', 16)
+                               .arg(layer.dz, 0, 'g', 16)
+                               .arg(profiles.join(","), ones.join(","),
+                                    heights.join(","));
+      auto bindGroup = [&](QString name, int id,
+                           const std::vector<int> &entities) {
+        if (name.contains('"') || name.contains('\\') || name.contains('\n') ||
+            name.contains('\r'))
+          throw std::runtime_error("物理组名称含不支持的字符");
+        QStringList refs;
+        for (int r : entities)
+          refs << generated.value(r);
+        const auto label = name.isEmpty()
+                               ? QString::number(id)
+                               : QString("\"%1\",%2").arg(name).arg(id);
+        worker_directives << QString("Physical Volume(%1) = {%2};")
+                                 .arg(label, refs.join(","));
+      };
+      for (auto group : top_physical_groups) {
+        std::vector<int> entities;
+        std::string name;
+        gmsh::model::getPhysicalName(3, group.second, name);
+        gmsh::model::getEntitiesForPhysicalGroup(3, group.second, entities);
+        bindGroup(QString::fromStdString(name), group.second, entities);
+      }
+      if (!ungrouped_top_entities.empty())
+        bindGroup("unassigned_3d", next_physical_tag, ungrouped_top_entities);
+    }
+    if (spec.refinement.radius > 0) {
+      const auto &a = spec.refinement;
+      worker_directives << "localSize = newf;" << "Field[localSize] = Ball;";
+      for (const auto &value :
+           std::map<QString, double>{{"XCenter", a.x},
+                                     {"YCenter", a.y},
+                                     {"ZCenter", a.z},
+                                     {"Radius", a.radius},
+                                     {"Thickness", a.radius},
+                                     {"VIn", a.size},
+                                     {"VOut", lc}}) {
+        worker_directives << QString("Field[localSize].%1 = %2;")
+                                 .arg(value.first)
+                                 .arg(value.second, 0, 'g', 16);
+      }
+      worker_directives << "Background Field = localSize;";
     }
     if (!worker_directives.empty()) {
       QFile source_file(plan.source_path);
@@ -768,7 +852,30 @@ MeshJobOutcome GmshMesher::finalize(
         "mesh file.",
         MeshJobError::Kind::Generic);
   }
-  if (spec.thermal_prism) verify_prism(spec);
+  if (spec.thermal_prism)
+    verify_prism(spec);
+  if (!spec.layers.isEmpty()) {
+    std::vector<int> types;
+    std::vector<std::vector<size_t>> tags, nodes;
+    gmsh::model::mesh::getElements(types, tags, nodes, 3);
+    size_t hexes = 0, wedges = 0;
+    for (size_t i = 0; i < types.size(); ++i) {
+      const bool brick = types[i] == (spec.elem_order == 1 ? 5 : 12);
+      const bool wedge = types[i] == (spec.elem_order == 1 ? 6 : 13);
+      if (!brick && !wedge)
+        throw std::runtime_error("扫掠生成了非预期单元，保留原网格");
+      (brick ? hexes : wedges) += tags[i].size();
+      std::vector<double> jac;
+      gmsh::model::mesh::getElementQualities(tags[i], jac, "minDetJac");
+      if (jac.empty() || !std::all_of(jac.begin(), jac.end(), [](double x) {
+            return std::isfinite(x) && x > 0;
+          }))
+        throw std::runtime_error("扫掠出现非正雅可比，保留原网格");
+    }
+    if (types.empty() ||
+        (spec.layers.first().recombine ? hexes <= wedges : hexes != 0))
+      throw std::runtime_error("扫掠形状不匹配，保留原网格");
+  }
   if (plan.use_structured_mesh) {
     std::vector<int> generated_types;
     std::vector<std::vector<std::size_t>> generated_tags;

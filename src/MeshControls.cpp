@@ -68,8 +68,63 @@ class MeshControls final : public QObject {
   Settings saved, draft;
   QString identity;
   bool configured = false, preview = false;
-  QMap<QString, Settings> assignments;
+  QComboBox *bias = nullptr, *constraint = nullptr;
+  QDoubleSpinBox *ratio = nullptr;
+  QCheckBox *reverse = nullptr;
+  QMap<int, bool> fromEnd;
+  QJsonObject assignments() const {
+    return QJsonDocument::fromJson(
+               panel->property("meshControlsJson").toString().toUtf8())
+        .object();
+  }
+  void persist() {
+    auto map = assignments();
+    map[g.key] = saved.json();
+    panel->setProperty(
+        "meshControlsJson",
+        QString::fromUtf8(QJsonDocument(map).toJson(QJsonDocument::Compact)));
+    w->set_project_dirty(true);
+  }
+  QString modelLabel() const {
+    return QFileInfo(panel->model_selector_->currentText()).fileName();
+  }
+  static bool layered(int shape) { return shape == 1 || shape == 3; }
+  int shapeFor(int region, const Settings &s) const {
+    int value = s.shapes.value(region, -1);
+    if (value >= 0)
+      return value;
+    return g.dim == 3 ? (s.methods.value(region) == 2 ? 2 : 0)
+                      : (s.methods.value(region) == 2 ? 5 : 4);
+  }
+  void instanceSeeds(Geometry &geo) {
+    if (!modelLabel().startsWith("assembly: "))
+      return;
+    gmsh::vectorpair groups;
+    gmsh::model::getPhysicalGroups(groups, geo.dim);
+    for (auto group : groups) {
+      std::string name;
+      gmsh::model::getPhysicalName(group.first, group.second, name);
+      for (auto item : panel->assembly_instances_) {
+        auto d = item.toMap();
+        if (!d["independent"].toBool() ||
+            d["name"].toString() != QString::fromStdString(name))
+          continue;
+        double h = d["mesh_size"].toDouble();
+        if (!(h > 0))
+          continue;
+        std::vector<int> regions;
+        gmsh::model::getEntitiesForPhysicalGroup(group.first, group.second,
+                                                 regions);
+        for (int r : regions)
+          for (int e : geo.regionEdges(r))
+            geo.instanceSizes[e] = qMin(h, geo.instanceSizes.value(e, h));
+      }
+    }
+  }
   vtkSmartPointer<vtkCamera> generating;
+  QString lastFile, lastGeometry, previousOutput;
+  MeshJobSpec::LocalSize refinement;
+  bool generatedFree = false;
   enum Task { Idle, Global, Local, Controls, Type, Generate };
   Task task = Idle;
   enum Picking { None, Entities, PathChoice, PathEdge, Source, Target };
@@ -85,7 +140,7 @@ class MeshControls final : public QObject {
                                                      *redefine = nullptr;
   QComboBox *filter, *method = nullptr, *shape = nullptr, *tech = nullptr,
                      *order = nullptr;
-  QSpinBox *count = nullptr;
+  QSpinBox *count = nullptr, *layers = nullptr;
   QDoubleSpinBox *size = nullptr, *deviation = nullptr, *minimum = nullptr;
   QCheckBox *curvature = nullptr;
   QDialog *form = nullptr;
@@ -107,18 +162,18 @@ class MeshControls final : public QObject {
   }
   void load() {
     if (!panel->model_loaded_ || !gmsh::isInitialized() ||
-        panel->model_selector_->currentText().startsWith("assembly: ") ||
         (panel->prism_provider_ && !panel->prism_provider_().isEmpty()))
       throw std::runtime_error(
           "请选择已有几何部件。孤立网格可直接使用“验证”。");
     if (!panel->external_model_name_.isEmpty())
       gmsh::model::setCurrent(panel->external_model_name_.toStdString());
     Geometry next;
-    next.read(owner());
-    if (next.key != g.key) {
+    next.read(modelLabel());
+    instanceSeeds(next);
+    if (next.key != g.key || identity != owner()) {
       close();
       identity = owner();
-      configured = assignments.contains(next.key);
+      configured = !next.instanceSizes.isEmpty();
       saved = Settings{};
       double span = 0;
       for (const auto &e : next.edges)
@@ -126,20 +181,24 @@ class MeshControls final : public QObject {
       saved.size = qBound(1.e-6, span / 12., 1000.);
       for (int r : next.regions.keys())
         saved.methods[r] = next.reason(r).isEmpty() ? 0 : 2;
-      if (configured)
-        saved = assignments.value(next.key);
+      if (next.restore(assignments().value(next.key).toObject(), saved))
+        configured = true;
     }
     g = std::move(next);
   }
   void attributes(MeshJobSpec &spec) {
-    if (!configured || owner() != identity)
+    generatedFree = false;
+    if (!configured || owner() != identity) {
+      if (refinement.radius > 0)
+        throw std::runtime_error("几何已更改，请重新生成网格");
       return;
+    }
     if (spec.configured_dim > 0 && spec.configured_dim != g.dim)
       throw std::runtime_error("当前网格控制的区域维度与生成命令不一致");
     if (!panel->external_model_name_.isEmpty())
       gmsh::model::setCurrent(panel->external_model_name_.toStdString());
     Geometry current;
-    current.read(owner());
+    current.read(modelLabel());
     if (current.key != g.key)
       throw std::runtime_error("部件已变化，请重新指定种子和网格控制");
     QSet<int> conflicts;
@@ -147,18 +206,52 @@ class MeshControls final : public QObject {
     auto problem = g.resolve(saved, counts, conflicts);
     if (!problem.isEmpty())
       throw std::runtime_error(problem.toStdString());
-    const bool mapped = saved.methods.first() != 2;
+    const int firstShape = shapeFor(g.regions.firstKey(), saved);
+    const bool sweep = layered(firstShape);
+    const bool mapped = !sweep && saved.methods.first() != 2;
     spec.elem_order = saved.orders.value(g.regions.firstKey(), 1);
     spec.topology_mode = mapped ? 2 : 1;
     spec.configured_dim = g.dim;
     spec.mesh_size = saved.size;
     double estimate = 0;
     for (int r : g.regions.keys()) {
-      if ((saved.methods.value(r) != 2) != mapped ||
+      if (shapeFor(r, saved) != firstShape ||
           saved.orders.value(r, 1) != spec.elem_order)
         throw std::runtime_error(
             "当前生成器要求同一部件各区形状和阶次一致，请重新选择全部区域。");
-      if (saved.methods[r] == 1) {
+      if (sweep) {
+        const auto path = saved.paths.value(r);
+        auto route = g.extrusion(r, path.edge);
+        if (route.from == path.to)
+          route.flip();
+        if (!route.edge || route.from != path.from || route.to != path.to)
+          throw std::runtime_error("扫掠方向不匹配，请重新指定两平行面");
+        auto delta = g.faceCenters[path.to] - g.faceCenters[path.from];
+        const bool manual = saved.methods[r] == 3;
+        int n = manual ? saved.layers.value(r) : counts[path.edge];
+        if (n < 1 || n > 100000)
+          throw std::runtime_error("扫掠层数无效");
+        QList<double> heights;
+        auto seed = manual ? Seed{} : saved.seeds.value(path.edge);
+        if (Point::dotProduct(delta, g.edges[path.edge].points.last() -
+                                         g.edges[path.edge].points.first()) <
+                0 &&
+            seed.bias == 1)
+          seed.reverse = !seed.reverse;
+        const auto coefficient = seed.coefficient(n);
+        for (int i = 1; i <= n; i++)
+          heights << seed.fraction(i, n, coefficient);
+        if (!spec.layers.empty()) {
+          const auto &other = spec.layers.first();
+          if ((Point(other.dx, other.dy, other.dz) - delta).length() > 1e-5 ||
+              other.heights != heights)
+            throw std::runtime_error(
+                "共用界面的平移扫掠需使用相同方向、层数和偏置");
+        }
+        spec.layers[r] = {path.from, delta.x(), delta.y(),
+                          delta.z(), heights,   firstShape == 1};
+        estimate += g.area[path.from] * n * 2 / (saved.size * saved.size);
+      } else if (saved.methods[r] == 1) {
         auto loop = g.corners(r, saved.paths[r]);
         if (loop.isEmpty())
           throw std::runtime_error("扫掠路径无效，请重新指定源面与目标面");
@@ -176,15 +269,29 @@ class MeshControls final : public QObject {
     if (estimate > spec.max_estimated_elements)
       throw std::runtime_error("局部种子过密，超过生成上限");
     for (int id : counts.keys())
-      if (mapped || saved.seeds.contains(id)) {
+      if (mapped || saved.seeds.contains(id) || g.instanceSizes.contains(id)) {
         if (counts[id] > 100000)
           throw std::runtime_error("边分段数过大，请增大种子尺寸");
         spec.edge_divisions[id] = counts[id];
+        const auto seed = saved.seeds.value(id);
+        if (seed.bias)
+          spec.spacing[id] = {seed.bias == 2 ? "Bump" : "Progression",
+                              seed.coefficient(counts[id])};
       }
+    generatedFree = !mapped && !sweep;
     if (!mapped && saved.curvature) {
       spec.curvature_points =
           int(std::ceil(std::acos(-1.) / (2 * std::atan(2 * saved.deviation))));
       spec.min_size_factor = saved.minimum;
+    }
+    if (refinement.radius > 0) {
+      if (!generatedFree || lastGeometry != g.key)
+        throw std::runtime_error("重划需要原自由网格及几何");
+      spec.refinement = refinement;
+      spec.min_size_factor =
+          qMin(spec.min_size_factor, refinement.size / spec.mesh_size);
+      spec.smoothing = 10;
+      spec.optimize = true;
     }
   }
   void showScene() {
@@ -230,6 +337,15 @@ class MeshControls final : public QObject {
     QSet<int> failures;
     g.resolve(draft, counts, failures);
     int budget = 25000;
+    const auto camera = scene->GetActiveCamera();
+    const auto normal = camera->GetDirectionOfProjection(),
+               vertical = camera->GetViewUp();
+    const Point view(normal[0], normal[1], normal[2]),
+        up(vertical[0], vertical[1], vertical[2]);
+    const auto across = Point::crossProduct(view, up).normalized();
+    const auto height = Point::crossProduct(across, view).normalized();
+    double radius =
+        8 * camera->GetParallelScale() / qMax(1, v->vtk_widget_->height());
     for (auto i = g.edges.cbegin(); i != g.edges.cend(); ++i) {
       int id = i.key();
       const auto &e = i.value();
@@ -241,9 +357,27 @@ class MeshControls final : public QObject {
         continue;
       int n = counts.value(id, g.divisions(id, draft));
       auto &l = draft.seeds.contains(id) ? local : global;
+      const auto edgeSeed = draft.seeds.value(id);
+      const double coefficient = edgeSeed.coefficient(n);
       for (int k = 0; k <= n && budget > 0;
-           k += std::max(1, (n + 399) / 400), --budget)
-        l.dot(e.at(double(k) / n));
+           k += std::max(1, (n + 399) / 400), --budget) {
+        const auto p = e.at(edgeSeed.fraction(k, n, coefficient));
+        if (!draft.seeds.contains(id)) {
+          l.dot(p);
+          continue;
+        }
+        int sides = edgeSeed.constraint == 0   ? 12
+                    : edgeSeed.constraint == 1 ? 3
+                                               : 4;
+        QList<Point> ring;
+        for (int j = 0; j <= sides; ++j) {
+          double theta =
+              (2. * j / sides + (sides == 4 ? .25 : 0.)) * std::acos(-1.);
+          ring << p + radius *
+                          (height * std::cos(theta) + across * std::sin(theta));
+        }
+        l.add(ring, l.lines);
+      }
     }
     if (pick == Entities && task != Local)
       for (auto p : g.centers)
@@ -294,6 +428,7 @@ class MeshControls final : public QObject {
     task = Idle;
     pick = None;
     queue.clear();
+    fromEnd.clear();
     selected.clear();
     bad.clear();
     source = 0;
@@ -386,6 +521,24 @@ class MeshControls final : public QObject {
         int f = closest(p, true);
         for (int e : g.faces.value(f))
           ids << e;
+      } else if (kind == 3) {
+        int vertex = 0;
+        double best = 12.;
+        for (auto i = g.vertices.cbegin(); i != g.vertices.cend(); ++i) {
+          auto d = QLineF(p, screen(i.value())).length();
+          if (d < best) {
+            best = d;
+            vertex = i.key();
+          }
+        }
+        if (vertex)
+          for (int id : g.edges.keys())
+            if (g.edges[id].ends.contains(vertex)) {
+              ids << id;
+              fromEnd[id] =
+                  (g.edges[id].points.last() - g.vertices[vertex]).length() <
+                  (g.edges[id].points.first() - g.vertices[vertex]).length();
+            }
       } else if (int r = closest(p, false)) {
         if (task == Local)
           ids = g.regionEdges(r);
@@ -429,7 +582,8 @@ class MeshControls final : public QObject {
         source = 0;
       } else {
         int e = closestEdge(p);
-        auto path = g.pathFor(r, e);
+        auto path =
+            layered(shapeFor(r, draft)) ? g.extrusion(r, e) : g.pathFor(r, e);
         if (!path.edge) {
           tell("请选择当前高亮区域的扫掠边");
           return;
@@ -619,12 +773,15 @@ class MeshControls final : public QObject {
       if (!ok->isEnabled())
         return;
       saved = draft;
-      assignments[g.key] = saved;
+      persist();
       configured = true;
       panel->mesh_size_->setValue(saved.size);
       panel->mesh_topology_mode_->setCurrentIndex(
-          panel->mesh_topology_mode_->findData(saved.methods.first() == 2 ? 1
-                                                                          : 2));
+          panel->mesh_topology_mode_->findData(
+              saved.methods.first() == 2 ||
+                      layered(shapeFor(g.regions.firstKey(), saved))
+                  ? 1
+                  : 2));
       panel->elem_order_->setCurrentIndex(panel->elem_order_->findData(
           saved.orders.value(g.regions.firstKey(), 1)));
       panel->set_mesh_generation_dim(g.dim);
@@ -654,28 +811,67 @@ class MeshControls final : public QObject {
       auto basic = new QWidget;
       basic->setLayout(grid);
       tabs->addTab(basic, "基本");
-      auto constraints = new QLabel("固定单元数量\n\n局部种子覆盖全局种子。映射"
-                                    "时对边同步分段。\n不支持松弛约束或偏置。");
-      constraints->setWordWrap(true);
+      tabs->setObjectName("mcSeedTabs");
+      auto constraints = new QWidget;
+      auto c = new QVBoxLayout(constraints);
       tabs->addTab(constraints, "约束");
+      constraint =
+          combo("mcConstraint",
+                {"自由 · 允许增减", "部分约束 · 仅可增加", "固定 · 保持数量"});
+      constraint->setCurrentIndex(first.constraint);
+      c->addWidget(constraint);
+      auto explain = new QLabel(
+          "○ 自由，允许增减分段数\n△ 部分约束，只允许加密\n□ "
+          "固定，保持分段数\n\n映射区域的对边统一分段，红色标出冲突。");
+      explain->setWordWrap(true);
+      c->addWidget(explain);
+      c->addStretch();
       method = combo("mcMethod", {"按尺寸", "按数量", "删除局部种子"});
+      for (int id : selected) {
+        auto other = draft.seeds.value(id);
+        if (other.count != first.count || other.size != first.size ||
+            other.ratio != first.ratio || other.bias != first.bias ||
+            other.reverse != first.reverse ||
+            other.constraint != first.constraint) {
+          method->addItem("保持原设置");
+          break;
+        }
+      }
       grid->addRow("方法", method);
-      method->setCurrentIndex(first.count ? 1 : 0);
+      method->setCurrentIndex(method->count() > 3 ? 3 : first.count ? 1 : 0);
       count = new QSpinBox;
       count->setObjectName("mcCount");
       count->setRange(1, 100000);
       count->setValue(g.divisions(*selected.begin(), saved));
       grid->addRow("单元数量", count);
       grid->addRow("近似单元尺寸", size);
-      auto bias = combo("mcBias", {"无"});
-      bias->setEnabled(false);
+      bias = combo("mcBias", {"无", "单向", "双向"});
+      bool vertex = filter->currentIndex() == 3;
+      bias->setCurrentIndex(vertex ? 1 : first.bias);
       grid->addRow("偏置", bias);
+      ratio = spin("mcRatio", vertex ? 4 : qMax(1., first.ratio), 1000);
+      ratio->setMinimum(1);
+      grid->addRow("偏置比", ratio);
+      reverse = new QCheckBox("反向");
+      reverse->setObjectName("mcReverse");
+      reverse->setChecked(!vertex && first.reverse);
+      grid->addRow(reverse);
       auto toggle = [this, grid] {
+        bool enabled = method->currentIndex() < 2;
+        grid->setRowVisible(bias, enabled);
+        grid->setRowVisible(reverse, enabled && bias->currentIndex());
+        grid->setRowVisible(ratio, enabled && bias->currentIndex());
+        reverse->setText(bias->currentIndex() == 2 ? "中心加密" : "反向");
+        constraint->setEnabled(enabled);
         grid->setRowVisible(count, method->currentIndex() == 1);
         grid->setRowVisible(size, method->currentIndex() == 0);
         refreshSeeds();
       };
       connect(method, &QComboBox::currentIndexChanged, form, toggle);
+      connect(bias, &QComboBox::currentIndexChanged, form, toggle);
+      connect(constraint, &QComboBox::currentIndexChanged, form, toggle);
+      connect(ratio, &QDoubleSpinBox::valueChanged, form, toggle);
+      connect(reverse, &QCheckBox::toggled, form, toggle);
       connect(count, &QSpinBox::valueChanged, form, [this] { refreshSeeds(); });
       footer(l, true);
       toggle();
@@ -709,11 +905,23 @@ class MeshControls final : public QObject {
   void refreshSeeds() {
     if (task == Local) {
       for (int e : selected) {
+        if (method->currentIndex() == 3) {
+          draft.seeds = saved.seeds;
+          break;
+        }
         if (method->currentIndex() == 2)
           draft.seeds.remove(e);
-        else
-          draft.seeds[e] = method->currentIndex() ? Seed{count->value(), 0}
-                                                  : Seed{0, size->value()};
+        else {
+          Seed a = method->currentIndex() ? Seed{count->value(), 0}
+                                          : Seed{0, size->value()};
+          a.bias = bias->currentIndex();
+          a.ratio = ratio->value();
+          a.constraint = constraint->currentIndex();
+          a.reverse =
+              reverse->isChecked() ^
+              (a.bias == 1 && filter->currentIndex() == 3 && fromEnd.value(e));
+          draft.seeds[e] = a;
+        }
       }
     } else {
       draft.size = size->value();
@@ -730,6 +938,8 @@ class MeshControls final : public QObject {
           error = "分段过密，请调大尺寸";
     if (!error.isEmpty())
       note(error, false);
+    else if (task == Local && method->currentIndex() == 3)
+      note("保留各边已有的播种方法和约束");
     else if (task == Local && method->currentIndex() == 2)
       note("选中边将恢复为部件种子，按确定生效。");
     else if (task == Local)
@@ -770,6 +980,14 @@ class MeshControls final : public QObject {
     tech = combo("mcTechnique", {"结构化", "扫掠", "自由", "自底向上"});
     grid->addRow("单元形状", shape);
     grid->addRow("技术", tech);
+    layers = new QSpinBox;
+    layers->setObjectName("mcLayers");
+    layers->setRange(1, 10000);
+    layers->setValue(saved.layers.value(*selected.begin(), 4));
+    layers->setPrefix("自底向上 · 拉伸层数  ");
+    l->addWidget(layers);
+    connect(layers, &QSpinBox::valueChanged, form,
+            [this] { refreshControls(); });
     redefine = button(l, "mcRedefine", "重新定义扫掠路径…", [this] {
       form->hide();
       queue = selected.values();
@@ -777,7 +995,7 @@ class MeshControls final : public QObject {
       showPath();
     });
     int t = saved.methods[*selected.begin()];
-    shape->setCurrentIndex(g.dim == 3 ? (t == 2 ? 2 : 0) : (t == 2 ? 5 : 4));
+    shape->setCurrentIndex(shapeFor(*selected.begin(), saved));
     tech->setCurrentIndex(t);
     connect(shape, &QComboBox::currentIndexChanged, form,
             [this] { refreshControls(); });
@@ -800,55 +1018,72 @@ class MeshControls final : public QObject {
           bad = edges;
         break;
       }
-    bool valid = reason.isEmpty(), volume = g.dim == 3;
-    for (int i = 0; i < 6; i++) {
-      bool match = volume ? (i == 0 || i == 2) : (i == 4 || i == 5);
-      bool mapped = i == 0 || i == 4;
-      enableItem(shape, i, match && (!mapped || valid),
-                 !match ? "区域维度不符或未验证的单元组合" : reason);
-    }
-    if (!valid) {
-      QSignalBlocker lockShape(shape);
-      shape->setCurrentIndex(volume ? 2 : 5);
-    }
-    bool free = shape->currentIndex() == 2 || shape->currentIndex() == 5;
-    enableItem(tech, 0, valid && !free,
-               valid ? "当前形状要求自由划分" : reason);
-    enableItem(tech, 1, valid && volume && !free,
-               valid ? "扫掠仅用于可映射六面体" : reason);
+    const bool valid = reason.isEmpty(), volume = g.dim == 3;
+    bool canLayer = volume;
+    for (int r : selected)
+      if (!g.autoPath(r, true).edge)
+        canLayer = false;
+    enableItem(shape, 0, valid && volume, reason);
+    enableItem(shape, 1, canLayer, "需要可沿直线平移的等截面体");
+    enableItem(shape, 2, volume, "需要体区域");
+    enableItem(shape, 3, canLayer, "需要可沿直线平移的等截面体");
+    enableItem(shape, 4, !volume && valid, reason);
+    enableItem(shape, 5, !volume, "需要面区域");
+    int index = shape->currentIndex();
+    const bool layer = layered(index);
+    const bool free = index == 2 || index == 5;
+    enableItem(tech, 0, valid && !free && !layer,
+               "仅适用于可映射的 Hex 或 Quad");
+    enableItem(tech, 1, volume && !free && (valid || layer),
+               "请选择可扫掠的体和形状");
     enableItem(tech, 2, free, "请选择 Tet 或 Tri");
-    enableItem(tech, 3, false, "当前生成器未接入自底向上划分");
+    enableItem(tech, 3, layer,
+               "选择六面体主导或楔形，在等截面体上从源面逐层拉伸");
     QSignalBlocker lock(tech);
     if (free)
       tech->setCurrentIndex(2);
-    else if (tech->currentIndex() == 2)
+    else if (layer) {
+      if (tech->currentIndex() != 3)
+        tech->setCurrentIndex(1);
+    } else if (tech->currentIndex() > 1 || !volume)
       tech->setCurrentIndex(0);
     int t = tech->currentIndex();
-    redefine->setVisible(t == 1);
+    layers->setVisible(t == 3);
+    redefine->setVisible(t == 1 || t == 3);
+    redefine->setText(t == 3 ? "指定拉伸源面与目标面…" : "重新定义扫掠路径…");
     QStringList routes;
+    if (layer)
+      bad.clear();
     for (int r : selected) {
+      draft.shapes[r] = index;
       draft.methods[r] = t;
-      if (t == 1) {
-        auto &p = draft.paths[r];
-        if (!p.edge)
-          for (int e : g.regionEdges(r)) {
-            p = g.pathFor(r, e);
-            if (p.edge)
-              break;
-          }
-        if (!p.edge || g.corners(r, p).empty()) {
-          note("无法确定映射路径，请重选", false);
-          return;
-        }
-        routes << QString("体 %1 · 面 %2 → %3").arg(r).arg(p.from).arg(p.to);
+      if (t != 1 && t != 3)
+        continue;
+      if (t == 3)
+        draft.layers[r] = layers->value();
+      auto &p = draft.paths[r];
+      if (!p.edge ||
+          (layer ? !g.extrusion(r, p.edge).edge : g.corners(r, p).isEmpty()))
+        p = g.autoPath(r, layer);
+      if (!p.edge ||
+          (layer ? !g.extrusion(r, p.edge).edge : g.corners(r, p).isEmpty())) {
+        note("无法确定扫掠路径，请重新选择端面与路径边", false);
+        paint();
+        return;
       }
+      routes << QString("体 %1 · 面 %2 → %3 · 边 %4")
+                    .arg(r)
+                    .arg(p.from)
+                    .arg(p.to)
+                    .arg(p.edge);
     }
     QMap<int, int> counts;
     QString problem = g.resolve(draft, counts, bad);
     if (!problem.isEmpty())
       note(problem, false);
-    else if (!valid)
-      note(reason);
+    else if (!valid && !layer)
+      note(reason +
+           (canLayer ? " 可选择 Hex-dominated 或 Wedge 进行平移扫掠。" : ""));
     else
       note(routes.empty()
                ? QString("已选择 %1 个区域 · %2\n确定后通过“网格 → 部件”生成")
@@ -871,24 +1106,24 @@ class MeshControls final : public QObject {
     grid->addRow("几何阶次", order);
     order->setCurrentIndex(saved.orders.value(*selected.begin(), 1) - 1);
     auto family = combo("mcFamily", {"三维应力", "平面应力", "热传导"});
-    family->setCurrentIndex(g.dim == 3 ? 0 : 1);
+    auto currentFamily = saved.families.value(*selected.begin(), -1);
+    family->setCurrentIndex(currentFamily < 0 ? (g.dim == 3 ? 0 : 1)
+                                              : currentFamily);
     enableItem(family, 0, g.dim == 3, "需要体区域");
     enableItem(family, 1, g.dim == 2, "需要面区域");
-    grid->addRow("分析族（查询）", family);
+    family->setObjectName("mcFamily");
+    grid->addRow("分析族", family);
     auto tabs = new QTabBar;
     tabs->setObjectName("mcShapes");
     l->addWidget(tabs);
     QStringList labels{"Hex", "Wedge", "Tet", "Quad", "Tri"};
-    bool simplex = draft.methods[*selected.begin()] == 2;
-    int idx = g.dim == 3 ? (simplex ? 2 : 0) : (simplex ? 4 : 3);
+    const int currentShape = shapeFor(*selected.begin(), draft);
+    const int idx = QList<int>{0, 0, 2, 1, 3, 4}.at(currentShape);
     for (int i = 0; i < labels.size(); ++i) {
       tabs->addTab(labels[i]);
-      tabs->setTabEnabled(i, i == idx);
-      if (i != idx)
-        tabs->setTabToolTip(i, i == 1 ? "楔形未接入"
-                               : (i < 3) != (g.dim == 3)
-                                   ? "维度不符"
-                                   : "请先修改网格控制中的形状");
+      tabs->setTabEnabled(i, i == idx || (i == 1 && currentShape == 1));
+      if (!tabs->isTabEnabled(i))
+        tabs->setTabToolTip(i, "请先在网格控制中更改单元形状");
     }
     tabs->setCurrentIndex(idx);
     auto options = new QGroupBox("单元控制");
@@ -903,14 +1138,16 @@ class MeshControls final : public QObject {
     }
     l->addWidget(options);
     footer(l);
-    auto update = [this, idx, family, simplex] {
+    auto update = [this, tabs, family, currentShape] {
+      int idx = tabs->currentIndex();
       int degree = order->currentIndex() + 1;
       for (int r : selected) {
-        if ((draft.methods[r] == 2) != simplex) {
+        if (shapeFor(r, draft) != currentShape) {
           note("所选区域形状不同，请按相同形状分别选择", false);
           return;
         }
         draft.orders[r] = degree;
+        draft.families[r] = family->currentIndex();
       }
       const char *names[][2] = {{"HEX8", "HEX27"},
                                 {"WEDGE6", "WEDGE18"},
@@ -920,10 +1157,15 @@ class MeshControls final : public QObject {
       QString tip = family->currentIndex() == 2
                         ? "传热材料及求解输入需另行核对"
                         : "薄板需复核厚度划分，近不可压缩材料需复核体积锁定。";
+      if (idx == 0)
+        tip = degree == 1 ? "与 C3D8 / C3D8R 同为 8 "
+                            "节点。网格不决定积分公式。薄板需复核厚度层数。"
+                          : "27 节点含面心及体心，不能作为 C3D20 或 C3D20R。";
       note(QString("%1 · 可生成 · MSH %2 · 求解未验证\n%3")
                .arg(names[idx][degree - 1], degree == 1 ? "可读" : "仅显示角点",
                     tip));
     };
+    connect(tabs, &QTabBar::currentChanged, form, update);
     connect(order, &QComboBox::currentIndexChanged, form, update);
     connect(family, &QComboBox::currentIndexChanged, form, update);
     update();
@@ -966,7 +1208,7 @@ public:
     center->addWidget(bar);
     auto line = new QHBoxLayout(bar);
     button(line, "mcAbort", "取消", [this] { back(); });
-    filter = combo("mcFilter", {"边", "面", "体"});
+    filter = combo("mcFilter", {"边", "面", "体", "顶点及相连边"});
     line->addWidget(filter);
     hint = new QLabel;
     hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -995,7 +1237,6 @@ public:
     w->end_mesh_controls_ = [this] { close(); };
     w->confirm_part_mesh_ = [this] {
       if (w->module_tabs_->currentIndex() != 9 || !panel->model_loaded_ ||
-          panel->model_selector_->currentText().startsWith("assembly: ") ||
           (panel->prism_provider_ && !panel->prism_provider_().isEmpty()))
         return false;
       start(Generate);
@@ -1044,7 +1285,37 @@ public:
               }
               generating = nullptr;
             });
-    connect(panel, &GmshPanel::mesh_written, this, [this] { close(); });
+    connect(panel, &GmshPanel::mesh_written, this, [this](QString path) {
+      close();
+      lastGeometry = g.key;
+      lastFile = generatedFree ? path : QString();
+    });
+    w->refine_mesh_ = [this](const QString &file, const QVector3D &center,
+                             bool commit) {
+      if (!configured || identity != owner() || lastFile != file ||
+          g.key != lastGeometry || !generatedFree ||
+          saved.methods.first() != 2 || w->active_ui_context_.mesh_running ||
+          w->active_ui_context_.job_running || refinement.radius > 0)
+        return false;
+      if (!commit)
+        return true;
+      previousOutput = panel->output_path_->text();
+      QFileInfo original(file);
+      auto out = original.dir().filePath(
+          original.completeBaseName() + "-refined-" +
+          QUuid::createUuid().toString(QUuid::Id128).left(8) + ".msh");
+      panel->set_mesh_output_path(out);
+      refinement = {center.x(), center.y(), center.z(), saved.size * 2.,
+                    saved.size * .5};
+      panel->generate_mesh();
+      return true;
+    };
+    connect(panel, &GmshPanel::mesh_generation_finished, this,
+            [this](bool success) {
+              if (refinement.radius > 0 && !success)
+                panel->set_mesh_output_path(previousOutput);
+              refinement = {};
+            });
     connect(
         panel->model_selector_, &QComboBox::currentIndexChanged, this,
         [this](int index) {
@@ -1068,9 +1339,17 @@ public:
         });
     connect(w->model_tree_, &QTreeWidget::currentItemChanged, this,
             [this] { close(); });
+    connect(w, &MainWindow::modelAboutToChange, this, [this] {
+      close();
+      g = {};
+      identity.clear();
+      configured = false;
+      lastFile.clear();
+    });
     connect(w->action_new_, &QAction::triggered, this, [this] {
       close();
-      assignments.clear();
+      panel->setProperty("meshControlsJson", QVariant());
+      lastFile.clear();
       g = {};
       configured = false;
     });

@@ -3184,12 +3184,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             }
           });
   connect(stage_left_toolbar_, &StageLeftToolbar::mesh_workspace_requested,
-          this, [this, module_tab_index, show_workspace]() {
-            const int target = module_tab_index("Mesh");
-            if (target >= 0) {
-              module_tabs_->setCurrentIndex(target);
-            }
-            show_workspace(mesh_work_window_);
+          this, [this, mesh_tab]() {
+            module_tabs_->setCurrentIndex(mesh_tab);
+            mesh_work_window_->hide();
           });
   connect(stage_left_toolbar_, &StageLeftToolbar::mesh_generate_requested,
           this, [this]() {
@@ -3376,43 +3373,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                            }},
                        });
 
-  assign_module_actions(mesh_tab,
-                       {
-                           {"Generate Mesh", [this]() {
-                             if (confirm_part_mesh_ && confirm_part_mesh_()) return;
-                             if (gmsh_panel_) {
-                               gmsh_panel_->generate_mesh();
-                             }
-                           }},
-                           {"Generate 2D Mesh", [this]() {
-                             if (gmsh_panel_) {
-                               gmsh_panel_->set_mesh_generation_dim(2);
-                               gmsh_panel_->generate_mesh();
-                             }
-                           }},
-                           {"Generate 3D Mesh", [this]() {
-                             if (gmsh_panel_) {
-                               gmsh_panel_->set_mesh_generation_dim(3);
-                               gmsh_panel_->generate_mesh();
-                             }
-                           }},
-                           {"Open Mesh Root", [this]() {
-                             if (auto* root = find_root_item("Mesh")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"Import Exodus Mesh...", [this]() {
-                             on_import_exodus_mesh();
-                           }},
-                           {"Generate & Submit", [this]() {
-                             if (gmsh_panel_) {
-                               gmsh_panel_->set_mesh_generation_dim(3);
-                               gmsh_panel_->generate_mesh();
-                             }
-                             start_submit_workflow();
-                           }},
-                       });
+  // Commands live in the Seed and Mesh menus and the viewport toolbar.
+  assign_module_actions(mesh_tab, {});
 
   assign_module_actions(job_tab,
                        {
@@ -3582,7 +3544,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     if (cae_toolbar_ && cae_toolbar_(index, command_layout)) return;
     const auto& actions = toolbar_actions[clamped_index];
-    if (actions.empty()) {
+    if (actions.empty() && index != mesh_tab) {
       auto* hint = new QLabel("No quick actions", command_host);
       QFont hint_font = hint->font();
       hint_font.setItalic(true);
@@ -3618,35 +3580,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           gmsh_panel_->select_external_model(part->itemData(row).toString());
         });
         refresh();
-        command_layout->addWidget(new QLabel("部件", command_host));
+        command_layout->addWidget(new QLabel("对象", command_host));
         command_layout->addWidget(part);
       }
     }
-    QMenu* more = nullptr;
-    int shown = 0;
+    if (index == mesh_tab) {
+      command_layout->addStretch(1);
+      return;
+    }
     for (const auto& action : actions) {
       auto* action_btn = new QPushButton(action.first, command_host);
       action_btn->setProperty("moduleAction", action.first);
       action_btn->setMinimumHeight(24);
       connect(action_btn, &QPushButton::clicked, action_btn,
               [action]() { action.second(); });
-      if (index == mesh_tab && ++shown > 1) {
-        if (!more) {
-          auto* button = new QPushButton("更多", command_host);
-          more = new QMenu(button);
-          button->setMenu(more);
-          command_layout->addWidget(button);
-        }
-        auto entry = more->addAction(action.first, action_btn, &QPushButton::click);
-        connect(more, &QMenu::aboutToShow, action_btn, [entry, action_btn] {
-          entry->setText(action_btn->text());
-          entry->setEnabled(action_btn->isEnabled());
-        });
-        action_btn->setParent(more);
-        action_btn->hide();
-      } else {
-        command_layout->addWidget(action_btn);
-      }
+      command_layout->addWidget(action_btn);
     }
     command_layout->addStretch(1);
   };
@@ -3689,11 +3637,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       "Results, Plot and Table use an independent window; the central "
       "viewport remains visible.",
       results_work_window_);
-  auto* mesh_launcher = make_workspace_launcher(
-      "Mesh Workspace",
-      "Mesh generation runs in an independent non-modal window. Closing the "
-      "window does not interrupt an active generation task.",
-      mesh_work_window_);
   // 窗体高度统一处理：模块节点页在进栈时整体包一层页级滚动区
   // (widgetResizable + NoFrame)。工作窗保持记忆尺寸，页面组合超高时页内
   // 滚动，不再压扁控件；滚动区位于栈页外层，页内不再嵌套第二层
@@ -3719,7 +3662,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       wrap_stack_page(interaction_page, "interactionPageScroll"));
   property_stack_->addWidget(wrap_stack_page(load_page, "loadPageScroll"));
   property_stack_->addWidget(sketch_panel_);
-  property_stack_->addWidget(mesh_launcher);
+  property_stack_->addWidget(new QWidget);
   property_stack_->addWidget(job_launcher);
   property_stack_->addWidget(visualization_launcher);
   property_stack_->addWidget(results_launcher);
@@ -22756,6 +22699,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
+  steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, false, true); }, this});
+  steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, true, true); }, this});
   steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1b_free", [this, dir] { run_mesh_controls_contract(dir, true); }, this});
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});

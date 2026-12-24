@@ -18,7 +18,9 @@
 
 [R08 装配、实例变换、阵列与 MCP 验收记录](p0-r08/verification.md) · [R08 本地视频](p0-r08/cae-ui-tour.mp4)
 
-**R08 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换、阵列与本轮 MCP 回归看 R08。八批均为本机定向验证，待 Abaqus 实机核对和客户签收。
+[R09 网格、种子、扫掠、质量与 MCP 验收记录](p0-r09/verification.md) · [R09 本地视频](p0-r09/cae-ui-tour.mp4)
+
+**R09 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换和阵列看 R08，网格与本轮 MCP 回归看 R09。九批均为本机定向验证，待 Abaqus 实机核对和客户签收。
 
 ## 验收结论
 
@@ -45,7 +47,7 @@
 | [切割平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) | 明确差异。[V014](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) 是历史录像。R01 移除额外的“继续”，新增三点和垂直直边的预览、回退与取消证据。[R06](p0-r06/verification.md) 补验曲边法向、基准轴、三点和多体创建 | 分别对单体、多体记录实际点击数、默认目标、切面预览与最终创建 |
 | [截面指派与重叠规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | [R07](p0-r07/verification.md) 已验绿、黄、红及最后生效顺序。抑制后按原顺序回退，恢复不改变优先级 | 项目 §1.4 仍要求 MOOSE 提交前消除主截面重叠。待实机签收 |
 | [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [R08](p0-r08/verification.md) 独立实例、应用、错位、多选及阵列成员编辑已测。主轴、直边和基准轴分别核对 | 同语言实机对照，单独核对客户扩展的镜像、手柄和锁定 |
-| [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [V053–080](CAE交互逐条验收.html#V053) 的验证范围和指标受输入网格限制，局部边种子缺复杂控制，集合按本机文件内容复用 | 同一几何核对选择掩码、默认阈值、异常列表、转集合、重载和退出视角。比较等效指标的定义 |
+| [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [R09](p0-r09/verification.md) 已测三种约束、偏置、范围选择、异常定位、真实加密复查与视角恢复。旧片见 [V053–080](CAE交互逐条验收.html#V053) | 同一网格对照 Abaqus 默认值、指标及集合重载。继续核对强制节点与复杂过渡 |
 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm)与[相互作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) | [V081–086](CAE交互逐条验收.html#V081) 管理器可显示传递，实际只支持一个活动分析步。接触表单的分色和交换不代表接触可求解 | 核对创建与继续、可选步、变量、区域、编辑及取消，验证受限选项有明确原因，已有定义不被静默丢弃 |
 | [作业创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm)与[监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 明确差异。[V087](CAE交互逐条验收.html#V087) 用精简本地创建表单，未逐级核对来源、继续和作业编辑器。[V088–091](CAE交互逐条验收.html#V088) 为历史数据 | 分开验收创建、提交、运行中、失败、取消、完成、结果按钮和新旧结果切换 |
 | [上下文帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm)与[回放](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsfilesreplay.htm) | [V103](CAE交互逐条验收.html#V103)、[V107–108](CAE交互逐条验收.html#V107) 为本端帮助和有限 JSON 创建命令。未证明支持 Abaqus 脚本或回放文件 | 分开验证 F1 定位和本端自动化。标明可读写命令、文件格式和不支持的脚本类型 |
@@ -88,7 +90,7 @@
 | §5.1 切分方式 | 008、015 | [R06](p0-r06/verification.md) 工字梁多体框选和加减选、平面延伸、三点、曲边和直边法向、基准点轴面、分边及平面分面 | 非平面延伸与曲面最短路径、装配级切分、基准图形拾取及关联更新 |
 | §5.2 网格分区 | 008、015、016 | [R06](p0-r06/verification.md) 两翼缘内面连续切分，三域体积守恒，单独及级联抑制、恢复、重开与删除试切特征 | 自动切分或推荐面、复杂拓扑与跨特征撤销 |
 | §5.3 属性分区 | 009、010 | [R07](p0-r07/verification.md) 三域铜钢输入、重叠顺序与管理器反查。R06 已测切分抑制后的引用恢复 | 跨实例、混合拓扑和旧组迁移 |
-| §6.1 初始错位 | 011 | [R08](p0-r08/verification.md) 独立实例、初始位姿、批量错位、原位重合提示和通孔内不偏移 | 壳线、混合维度与近接触公差，独立划网及模型联动 |
+| §6.1 初始错位 | 011 | [R08](p0-r08/verification.md) 独立实例、初始位姿、批量错位、原位重合提示和通孔内不偏移 | 壳线、混合维度与近接触公差，复杂装配划网及模型联动（R09 已验两独立实体） |
 | §6.2 实例编辑 | 011、021 | [R08](p0-r08/verification.md) 位置锁定、正缩放、平面镜像、撤销、未选标识与参数不变 | 非主平面镜像和外部编辑入口 |
 | §6.3 实例阵列 | 012、021 | [R08](p0-r08/verification.md) 双种子、遮挡拒选、直边和基准轴、整圆与部分圆、200 个实例预览、单独编辑和取消 | 极限规模、密集投影和持久引用 |
 | §6.4 装配选择 | 011、012、021 | [R08](p0-r08/verification.md) 框选、名称与颜色过滤、树和视口选中、手柄变换和撤销 | 多视口、复杂层级和同语言快捷键对照 |
@@ -96,12 +98,12 @@
 | §7.2 截面与材料 | 010、022 | [R07](p0-r07/verification.md) 按维度筛选实体、壳、膜、梁和桁架。实体核对 MOOSE，其他核对同名 ELSET 的关键字 | 非实体完整输入、真实求解及往返 |
 | §7.3 梁截面 | 022 | [R07](p0-r07/verification.md) 七轮廓 A、I₁、I₂、J 和直梁方向。箱形及开口薄壁用近似值 | 曲梁沿程方向、厚壁扭转及截面结果 |
 | §7.4 指派粒度 | 009、010 | [R07](p0-r07/verification.md) 面边指派、体域重叠、材料与截面删除修复、抑制恢复和预检 | 多区域批量重选、跨实例、同语言实机对比 |
-| §8.1 结构化网格 | 008、015 | [R06](p0-r06/verification.md) 同一未切分工字梁连续切分，TET4 两界面各 36 个三角面、29 个共用节点。原扫掠样例见 [V068](CAE交互逐条验收.html#V068) | 三域梁结构化六面体、装配切分、旧引用迁移 |
-| §8.2 网格算法 | 016、017 | 受限 [V068–080](CAE交互逐条验收.html#V068) | 独立验证结构化、自底向上、六面体主导和混合网格。补 Wedge、Quad、Tri、二阶生成及回读，逐一核对 C3D8、C3D8R、C3D20、C3D20R 的节点与积分含义 |
-| §8.3 扫掠 | 016 | 部分 [V069–070](CAE交互逐条验收.html#V069)、[V076](CAE交互逐条验收.html#V076) | 多源多目标、非六面块、孔洞和多连通域，自动判定与手动改向均可复核，失败定位不可映射边 |
-| §8.4 播种 | 015 | 部分 [V064–067](CAE交互逐条验收.html#V064)、[V075](CAE交互逐条验收.html#V075) | 补点种子、弧长、偏置、松弛、强制节点和尺寸过渡，核查曲线实际布点、切换部件及保存重开 |
-| §8.5 质量检查 | 014 | 部分 [V053–063](CAE交互逐条验收.html#V053) | 补混合单元、面边和实例、扭曲及正交质量核对，验证真实局部重划、平滑和优化后预检。[V062](CAE交互逐条验收.html#V062) 只替换文件 |
-| §8.6 单元类型与修正 | 017 | 受限 [V071](CAE交互逐条验收.html#V071)、[V077](CAE交互逐条验收.html#V077) | 完全积分、减缩积分、非协调、杂交及二阶需验证生成到实际求解。薄板分层和橡胶近不可压缩材料应有推荐与限制说明 |
+| §8.1 结构化网格 | 008、015 | [R09](p0-r09/verification.md) 七块三域梁结构化 912 个 HEX8，上下界面各 39 个共用节点。原三域 TET4 见 [R06](p0-r06/verification.md) | 任意工字梁自动分块、装配切分和旧引用迁移 |
+| §8.2 网格算法 | 016、017 | [R09](p0-r09/verification.md) 带孔件 824 个 HEX8 和 308 个 WEDGE6。自底向上五层，另验 QUAD4、TRI3、HEX27 | 任意混合拓扑、自底向上其他方法和不同区域独立技术组合 |
+| §8.3 扫掠 | 016 | [R09](p0-r09/verification.md) 双区逐一选面或选边、翻转、识别通孔平移截面，映射失败标记与切换技术 | 曲线和变截面、多源汇合、复杂孔洞、侧面组安全迁移 |
+| §8.4 播种 | 015 | [R09](p0-r09/verification.md) 顶点关联选边、弧长预览、单向反转和双向偏置、自由及部分约束、固定冲突、独立实例尺寸和重开 | 任意中间点强制布点、尺寸过渡与跨部件恢复 |
+| §8.5 质量检查 | 014 | [R09](p0-r09/verification.md) 体组、单元面边邻接、混合统计、扭曲与正交性、定位、局部尺寸场重划、平滑和预检。旧 [V062](CAE交互逐条验收.html#V062) 仅替换文件 | 对照相同网格标定指标与阈值，补独立实例选择、其他类型修复和性能 |
+| §8.6 单元类型与修正 | 017 | [R09](p0-r09/verification.md) 形状与阶次筛选、混合标签、二次 HEX27 生成。保留未验证选项的限制提示 | C3D8、C3D8R、C3D20、C3D20R、非协调、杂交的真求解，薄板及近不可压缩材料验证 |
 
 ### 分析、作业与通用体验
 

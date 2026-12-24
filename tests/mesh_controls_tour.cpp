@@ -4,6 +4,8 @@
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/VtkViewer.h"
+#include <QScopeGuard>
+#include <QtWidgets>
 #include <stdexcept>
 #include <vtkActor.h>
 #include <vtkCamera.h>
@@ -13,10 +15,12 @@
 #include <vtkRenderer.h>
 
 namespace gmp {
-void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole) {
+void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
+                                            bool extended) {
   action_new_->trigger();
-  QString stage = hole ? "free" : "sweep", clip = dir + "/" + stage,
-          path = clip + ".msh";
+  QString stage = extended ? (hole ? "quality" : "seeds")
+                           : (hole ? "free" : "sweep"),
+          clip = dir + "/" + stage, path = clip + ".msh";
   auto check = [&](bool ok, QString message) {
     if (ok)
       return;
@@ -34,6 +38,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole) {
     loop.exec();
   };
   auto mark = [&](QString title) {
+    if (extended)
+      qInfo().noquote() << "R09" << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -143,6 +149,19 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole) {
     done();
     combo("mcMethod", 1);
     qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
+    auto seedTabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
+    seedTabs->setCurrentIndex(1);
+    check(qobject_cast<QComboBox *>(get("mcConstraint"))->currentIndex() == 0,
+          "free by default");
+    combo("mcConstraint", 2);
+    seedTabs->setCurrentIndex(0);
+    if (extended) {
+      mark("单向偏置 4 比 1，反转后核对实际八段节点");
+      combo("mcBias", 1);
+      qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(4);
+      auto reverse = get("mcReverse");
+      click(reverse, {9, reverse->height() / 2});
+    }
     button("mcApply");
     check(message().contains("8"), "seed preview");
     wait();
@@ -153,6 +172,9 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole) {
     done();
     combo("mcMethod", 0);
     qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(3.);
+    seedTabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
+    seedTabs->setCurrentIndex(1);
+    combo("mcConstraint", 2);
     button("mcApply");
     check(message().contains("冲突") && !get("mcOK")->isEnabled(),
           "opposite-edge conflict missing");
@@ -247,61 +269,532 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole) {
                   1.e-5,
           "verification changed mesh presentation");
   }
-  ScopedGmshFileModel file(path);
-  gmsh::vectorpair groups;
-  gmsh::model::getPhysicalGroups(groups, 3);
-  check(groups.size() == (hole ? 1u : 2u), "physical groups");
-  QMap<QString, QSet<size_t>> nodes;
   int count = 0;
-  for (auto [dim, id] : groups) {
-    std::string name;
-    gmsh::model::getPhysicalName(dim, id, name);
-    std::vector<int> entities;
-    gmsh::model::getEntitiesForPhysicalGroup(dim, id, entities);
-    check(entities.size() == 1, "group membership");
+  {
+    ScopedGmshFileModel file(path);
+    gmsh::vectorpair groups;
+    gmsh::model::getPhysicalGroups(groups, 3);
+    check(groups.size() == (hole ? 1u : 2u), "physical groups");
+    QMap<QString, QSet<size_t>> nodes;
+
+    for (auto [dim, id] : groups) {
+      std::string name;
+      gmsh::model::getPhysicalName(dim, id, name);
+      std::vector<int> entities;
+      gmsh::model::getEntitiesForPhysicalGroup(dim, id, entities);
+      check(entities.size() == 1, "group membership");
+      std::vector<int> types;
+      std::vector<std::vector<size_t>> elems, ids;
+      gmsh::model::mesh::getElements(types, elems, ids, dim, entities.front());
+      check(types.size() == 1 && types.front() == (hole ? 4 : 5),
+            "unexpected element shape");
+      auto key = QString::fromStdString(name);
+      nodes[key] = QSet<size_t>(ids.front().begin(), ids.front().end());
+      count += int(elems.front().size());
+      if (!hole)
+        check(elems.front().size() == (key == "Left" ? 64u : 48u),
+              "incorrect edge divisions");
+      std::vector<double> jac;
+      gmsh::model::mesh::getElementQualities(elems.front(), jac, "minDetJac");
+      check(!jac.empty() && *std::min_element(jac.begin(), jac.end()) > 0,
+            "invalid Jacobian");
+    }
+    int common = (nodes["Left"] & nodes["Right"]).size();
+    if (hole)
+      check(nodes.contains("Plate") && count > 0, "plate missing");
+    else {
+      check(common == 15 && count == 112, "shared interface");
+      if (extended) {
+        QList<double> x;
+        for (auto id : nodes["Left"]) {
+          std::vector<double> xyz, uv;
+          int d, tag;
+          gmsh::model::mesh::getNode(id, xyz, uv, d, tag);
+          if (std::abs(xyz[1]) < 1e-5 && std::abs(xyz[2] - 10) < 1e-5)
+            x << xyz[0];
+        }
+        std::sort(x.begin(), x.end());
+        qInfo() << "R09 biased" << x;
+        check(x.size() == 9, "node count");
+        double ratio = (x[1] - x[0]) / (x[8] - x[7]);
+        check(std::abs(qMax(ratio, 1 / ratio) - 4) < .01, "actual bias");
+      }
+      QSet<QString> coordinates;
+      for (auto id : nodes["Left"] & nodes["Right"]) {
+        std::vector<double> xyz, uv;
+        int d, tag;
+        gmsh::model::mesh::getNode(id, xyz, uv, d, tag);
+        check(xyz.size() == 3 && std::abs(xyz[0] - 30) < 1e-6,
+              "shared node outside interface");
+        coordinates << QString("%1,%2").arg(qRound(xyz[1])).arg(qRound(xyz[2]));
+      }
+      for (int y = 0; y <= 20; y += 5)
+        for (int z = 0; z <= 10; z += 5)
+          check(coordinates.contains(QString("%1,%2").arg(y).arg(z)),
+                "interface spacing");
+    }
+    QString summary =
+        hole ? QString("带孔件 · %1 个 TET4 · 无反转单元").arg(count)
+             : "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点";
+    console_->appendPlainText(summary);
+    mark(summary);
+    wait(2100);
+    if (!extended)
+      qInfo("mesh_ui_p1b_%s PASS cells=%d shared=%d minDetJac>0",
+            qPrintable(stage), count, common);
+  }
+  if (!extended)
+    return;
+  auto generate = [&](QString file) {
+    gmsh_panel_->set_mesh_output_path(file);
+    button("mcGenerate");
+    button("mcYes");
+    wait(800);
+    check(viewer_->current_file() == file && QFileInfo(file).size() > 0,
+          "missing mesh " + file);
+    check(!mesh_work_window_->isVisible() &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "legacy mesh display");
+  };
+  auto read = [&](QString file, int dim, QSet<int> allowed) {
+    ScopedGmshFileModel result(file);
     std::vector<int> types;
     std::vector<std::vector<size_t>> elems, ids;
-    gmsh::model::mesh::getElements(types, elems, ids, dim, entities.front());
-    check(types.size() == 1 && types.front() == (hole ? 4 : 5),
-          "unexpected element shape");
-    auto key = QString::fromStdString(name);
-    nodes[key] = QSet<size_t>(ids.front().begin(), ids.front().end());
-    count += int(elems.front().size());
-    if (!hole)
-      check(elems.front().size() == (key == "Left" ? 64u : 48u),
-            "incorrect edge divisions");
-    std::vector<double> jac;
-    gmsh::model::mesh::getElementQualities(elems.front(), jac, "minDetJac");
-    check(!jac.empty() && *std::min_element(jac.begin(), jac.end()) > 0,
-          "invalid Jacobian");
-  }
-  int common = (nodes["Left"] & nodes["Right"]).size();
-  if (hole)
-    check(nodes.contains("Plate") && count > 0, "plate missing");
-  else {
-    check(common == 15 && count == 112, "shared interface");
-    QSet<QString> coordinates;
-    for (auto id : nodes["Left"] & nodes["Right"]) {
-      std::vector<double> xyz, uv;
-      int d, tag;
-      gmsh::model::mesh::getNode(id, xyz, uv, d, tag);
-      check(xyz.size() == 3 && std::abs(xyz[0] - 30) < 1e-6,
-            "shared node outside interface");
-      coordinates << QString("%1,%2").arg(qRound(xyz[1])).arg(qRound(xyz[2]));
+    gmsh::model::mesh::getElements(types, elems, ids, dim);
+    int n = 0;
+    for (int i = 0; i < int(types.size()); i++) {
+      check(allowed.contains(types[i]),
+            "unexpected type " + QString::number(types[i]));
+      std::vector<double> jac;
+      gmsh::model::mesh::getElementQualities(elems[i], jac, "minDetJac");
+      check(!jac.empty() && *std::min_element(jac.begin(), jac.end()) > 0,
+            "invalid mesh");
+      n += elems[i].size();
+      qInfo() << "R09 readback" << QFileInfo(file).fileName() << types[i]
+              << elems[i].size() << *std::min_element(jac.begin(), jac.end());
     }
-    for (int y = 0; y <= 20; y += 5)
-      for (int z = 0; z <= 10; z += 5)
-        check(coordinates.contains(QString("%1,%2").arg(y).arg(z)),
-              "interface spacing");
+    check(n > 0, "empty mesh");
+    return n;
+  };
+  auto mcp = [&] {
+    mark("从独立 MCP 进程核对当前网格工程、对象和版本");
+    QString error;
+    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
+          "isolated tour");
+    check(start_mcp_bridge(0, &error), "MCP bridge " + error);
+    const auto cleanup = qScopeGuard([&] { stop_mcp_bridge(); });
+    auto revision = model_session_.revision();
+    button("caeExchange");
+    QPointer<QWidget> test = get("mcpTest");
+    button("mcpTest");
+    QElapsedTimer time;
+    time.start();
+    while (test && !test->isEnabled() && time.elapsed() < 17000)
+      wait(150);
+    check(test && test->isVisible() && test->isEnabled(), "MCP timeout");
+    auto report = test->window()->findChild<QLabel *>("caeMessage")->text();
+    qInfo().noquote() << report;
+    check(report.contains("MCP 只读自测通过") &&
+              report.endsWith(QString("版本 %1").arg(revision)) &&
+              !allow_model_writes_->isChecked() &&
+              model_session_.revision() == revision,
+          "MCP " + report);
+    wait(1250);
+    button("caeClose");
+  };
+  auto verify = [&](int scope) {
+    button("meshVerify");
+    combo("verifyScope", scope);
+    pick(10, 8, 10);
+    done();
+    button("verifyHighlight");
+    auto label = get("verifySummary");
+    check(label->property("tested").toInt() > 0 &&
+              label->property("errors").toInt() == 0,
+          "verify");
+    return label->property("tested").toInt();
+  };
+  if (hole) {
+    mark("分别拾取单元面和边，检查相连单元");
+    for (int scope : {4, 5}) {
+      int n = verify(scope);
+      check(n < count, "scope");
+      button("verifyDismiss");
+    }
+    mark("验证带孔部件，调低长宽比阈值，高亮并点击结果定位");
+    auto cam = viewer_->renderer_->GetActiveCamera();
+    double pos[3];
+    cam->GetPosition(pos);
+    check(verify(0) == count, "full scan");
+    qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->setValue(1.01);
+    button("verifyHighlight");
+    auto table = qobject_cast<QTableWidget *>(get("verifyResults"));
+    check(table->rowCount() > 0, "empty quality table");
+    click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
+    check(viewer_->property("verifyLocated").toInt() > 0, "failed to locate");
+    mark("确认局部加密和平滑优化，保留原件，自动复查新网格");
+    auto fileHash = [](QString path) {
+      QFile f(path);
+      if (!f.open(QIODevice::ReadOnly))
+        return QByteArray();
+      return QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256);
+    };
+    auto old = fileHash(path);
+    button("verifyRefine");
+    wait(760);
+    button("verifyRefine");
+    wait(850);
+    auto refined = viewer_->current_file();
+    check(refined != path && !old.isEmpty() && fileHash(path) == old &&
+              fileHash(refined) != old,
+          "repair write");
+    int changed = read(refined, 3, {4});
+    check(changed > count &&
+              get("verifySummary")->property("tested").toInt() == changed,
+          "no recheck");
+    check(qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->value() == 1.01,
+          "threshold lost");
+    button("verifyDefaults");
+    button("verifyHighlight");
+    button("verifyDismiss");
+    check(!viewer_->mapper_->GetScalarVisibility() &&
+              std::abs(cam->GetPosition()[0] - pos[0]) < .001,
+          "repair camera");
+    for (int type : {1, 3}) {
+      mark(type == 1 ? "选择六面体主导，沿孔轴扫掠，翻向后确认"
+                     : "选择楔形扫掠，验证三角源面与棱柱单元");
+      button("mcControls");
+      combo("mcShape", type);
+      check(qobject_cast<QComboBox *>(get("mcTechnique"))->currentIndex() == 1,
+            "technique");
+      if (type == 3) {
+        mark("切到自底向上，从所选源面向目标面拉伸五层");
+        combo("mcTechnique", 3);
+        qobject_cast<QSpinBox *>(get("mcLayers"))->setValue(5);
+        wait();
+      }
+      button("mcRedefine");
+      button("mcFlip");
+      button("mcAccept");
+      button("mcOK");
+      button("mcType");
+      check(message().contains(type == 1 ? "HEX8" : "WEDGE6"), "layer family");
+      button("mcOK");
+      QString out = dir + (type == 1 ? "/hex.msh" : "/wedge.msh");
+      generate(out);
+      int cells = read(out, 3, type == 1 ? QSet<int>{5, 6} : QSet<int>{6});
+      check(verify(0) == cells, "sweep audit");
+      if (type == 1) {
+        const auto shapes =
+            qobject_cast<QLabel *>(get("verifySummary"))->text();
+        check(shapes.contains("Hex") && shapes.contains("Wedge"),
+              "mixed audit " + shapes);
+      }
+      if (type == 3) {
+        ScopedGmshFileModel model(out);
+        gmsh::vectorpair physical;
+        gmsh::model::getPhysicalGroups(physical, 3);
+        check(physical.size() == 1, "sweep volume group");
+        std::string name;
+        gmsh::model::getPhysicalName(3, physical.front().second, name);
+        check(name == "Plate", "lost sweep group name");
+        std::vector<size_t> ids;
+        std::vector<double> xyz, uv;
+        gmsh::model::mesh::getNodes(ids, xyz, uv);
+        QSet<int> levels;
+        for (size_t i = 2; i < xyz.size(); i += 3)
+          levels << qRound(xyz[i] * 1000);
+        check(levels == QSet<int>{0, 2000, 4000, 6000, 8000, 10000}, "layers");
+      }
+      button("verifyDismiss");
+    }
+    mark("切回自由四面体，选取上孔口圆边，按数量固定为十六段");
+    button("mcControls");
+    combo("mcShape", 2);
+    button("mcOK");
+    button("mcEdgeSeed");
+    pick(22, 7, 10);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(16);
+    qobject_cast<QTabWidget *>(get("mcSeedTabs"))->setCurrentIndex(1);
+    combo("mcConstraint", 2);
+    wait(850);
+    button("mcOK");
+    const auto circle = dir + "/circle.msh";
+    generate(circle);
+    read(circle, 3, {4});
+    {
+      ScopedGmshFileModel model(circle);
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv, angles;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      for (size_t i = 0; i < xyz.size(); i += 3) {
+        double x = xyz[i] - 22, y = xyz[i + 1] - 12;
+        if (std::abs(x * x + y * y - 25) < 1e-5 &&
+            std::abs(xyz[i + 2] - 10) < 1e-5)
+          angles.push_back(std::atan2(y, x));
+      }
+      qInfo() << "R09 circular segments" << angles.size();
+      check(angles.size() == 16, "circle edge divisions");
+      std::sort(angles.begin(), angles.end());
+      for (size_t i = 1; i < angles.size(); i++)
+        check(std::abs(angles[i] - angles[i - 1] - std::acos(-1.) / 8) < 1e-5,
+              "circle spacing");
+    }
+    mcp();
+  } else {
+    mark("按物理组验证左段，确认仅检查 64 个六面体");
+    check(verify(3) == 64, "physical scope");
+    mark("验证正交性和翘曲角，调节阈值后恢复默认");
+    for (QString name : {"Orthogonal", "Warpage"}) {
+      auto on = get("enable" + name);
+      click(on, {9, on->height() / 2});
+      check(get("verify" + name)->isEnabled(), "metric");
+    }
+    qobject_cast<QDoubleSpinBox *>(get("verifyOrthogonal"))->setValue(.99);
+    button("verifyHighlight");
+    check(get("verifySummary")->property("highlighted").toInt() > 0,
+          "orthogonality");
+    button("verifyDefaults");
+    button("verifyDismiss");
+    mark("设置部分约束和双向偏置，检查固定种子下限冲突，切换自由约束");
+    button("mcEdgeSeed");
+    pick(15, 20, 10);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(10);
+    combo("mcBias", 2);
+    qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(3);
+    auto tabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
+    tabs->setCurrentIndex(1);
+    combo("mcConstraint", 1);
+    check(!get("mcOK")->isEnabled() && message().contains("冲突"),
+          "finer conflict");
+    combo("mcConstraint", 0);
+    check(get("mcOK")->isEnabled(), "free");
+    button("mcCancel");
+    mark("按顶点选取相连边，检查加密方向，取消不改动种子");
+    button("mcEdgeSeed");
+    combo("mcFilter", 3);
+    pick(0, 0, 10);
+    done();
+    combo("mcMethod", 0);
+    check(message().contains("3 条边"), "vertex " + message());
+    button("mcCancel");
+    mark("双向偏置，两端加密，核对对称性和最大最小间距比");
+    button("mcEdgeSeed");
+    pick(15, 20, 10);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
+    combo("mcBias", 2);
+    qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(3);
+    button("mcOK");
+    generate(dir + "/double.msh");
+    {
+      ScopedGmshFileModel dual(dir + "/double.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      QList<double> x;
+      for (size_t i = 0; i < xyz.size(); i += 3)
+        if (xyz[i] < 30.001 && std::abs(xyz[i + 1] - 20) < 1e-6 &&
+            std::abs(xyz[i + 2] - 10) < 1e-6)
+          x << xyz[i];
+      std::sort(x.begin(), x.end());
+      qInfo() << "R09 symmetric" << x;
+      check(x.size() == 9 &&
+                std::abs((x[4] - x[3]) / (x[1] - x[0]) - 3) < .01 &&
+                std::abs(x[1] + x[7] - 30) < .001,
+            "bias ratio");
+    }
+    mark("二次单元，核对 HEX27 与 20 节点单元差异，回读两段网格");
+    button("mcType");
+    both();
+    combo("mcOrder", 1);
+    check(message().contains("C3D20"), "formulation limit");
+    button("mcOK");
+    generate(dir + "/quadratic.msh");
+    check(read(dir + "/quadratic.msh", 3, {12}) == 112, "quadratic");
+    mark("二维面先划分四边形，再切换自由三角形，回读两种单元");
+    QFile sheet(dir + "/sheet.geo");
+    check(sheet.open(QIODevice::WriteOnly), "sheet fixture");
+    sheet.write("SetFactory(\"OpenCASCADE\");\nRectangle(1)={0,0,0,30,20};"
+                "\nPhysical Surface(\"Sheet\")={1};\n");
+    sheet.close();
+    check(gmsh_panel_->import_geometry(sheet.fileName(), false),
+          "sheet import");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(5);
+    button("mcOK");
+    generate(dir + "/quad.msh");
+    check(read(dir + "/quad.msh", 2, {3}) == 24, "quad count");
+    button("mcControls");
+    combo("mcShape", 5);
+    button("mcOK");
+    generate(dir + "/tri.msh");
+    read(dir + "/tri.msh", 2, {2});
+    mark("工字梁三物理域，翼缘沿腹板两侧分成映射块，统一播种");
+    QFile beam(dir + "/beam.geo");
+    check(beam.open(QIODevice::WriteOnly), "beam fixture");
+    beam.write(R"(SetFactory("OpenCASCADE");
+Box(1)={0,0,0,12,4,24}; Box(2)={12,0,0,4,4,24}; Box(3)={16,0,0,12,4,24};
+Box(4)={12,4,0,4,20,24};
+Box(5)={0,24,0,12,4,24}; Box(6)={12,24,0,4,4,24}; Box(7)={16,24,0,12,4,24};
+Coherence;
+Physical Volume("Bottom")={1,2,3};
+Physical Volume("Web")={4};
+Physical Volume("Top")={5,6,7};
+)");
+    beam.close();
+    check(gmsh_panel_->import_geometry(beam.fileName(), false), "beam");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(2);
+    button("mcOK");
+    mark("生成结构化六面体，回读腹板与两侧翼缘的共享节点");
+    auto file = dir + "/beam.msh";
+    generate(file);
+    check(read(file, 3, {5}) == 912, "I-beam element count");
+    {
+      ScopedGmshFileModel beamModel(file);
+      QMap<QString, QSet<size_t>> sets;
+      gmsh::vectorpair groups;
+      gmsh::model::getPhysicalGroups(groups, 3);
+      for (auto group : groups) {
+        std::string name;
+        gmsh::model::getPhysicalName(3, group.second, name);
+        std::vector<size_t> ids;
+        std::vector<double> coords;
+        gmsh::model::mesh::getNodesForPhysicalGroup(3, group.second, ids,
+                                                    coords);
+        sets[QString::fromStdString(name)] =
+            QSet<size_t>(ids.begin(), ids.end());
+      }
+      for (QString title : {"Bottom", "Top"}) {
+        auto shared = sets["Web"] & sets[title];
+        qInfo() << "R09 shared" << title << shared.size();
+        check(shared.size() == 39, "beam shared nodes");
+      }
+    }
+    mark("同一立方体的两个独立实例，分别使用 2 和 4 mm 尺寸");
+    auto cube = dir + "/cube.brep";
+    gmsh::model::add("Cube");
+    gmsh::model::occ::addBox(0, 0, 0, 12, 12, 12);
+    gmsh::model::occ::synchronize();
+    gmsh::write(cube.toStdString());
+    check(add_child_item(find_root_item("Parts"), "Cube", "Parts",
+                         {{"type", "Part"}, {"brep", cube}}),
+          "part fixture");
+    for (int n = 0; n < 2; n++) {
+      auto settings = default_params_for_kind("Assembly");
+      settings["part"] = "Cube";
+      settings["mesh_size"] = n ? 4 : 2;
+      settings["independent"] = true;
+      settings["translate_x"] = 20 * n;
+      settings["order"] = n + 1;
+      check(add_child_item(find_root_item("Assembly"), n ? "Coarse" : "Fine",
+                           "Assembly", settings),
+            "instance fixture");
+    }
+    refresh_module_pages();
+    module_tabs_->setCurrentIndex(5);
+    wait(810);
+    button("instanceBuild");
+    wait(610);
+    module_tabs_->setCurrentIndex(9);
+    wait(750);
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(3);
+    button("mcOK");
+    mark("生成装配网格，分别核对细网格 216 个和粗网格 27 个 HEX8");
+    auto assembly = dir + "/assembly.msh";
+    generate(assembly);
+    check(read(assembly, 3, {5}) == 243, "independent mesh size");
+    {
+      ScopedGmshFileModel model(assembly);
+      gmsh::vectorpair volumes;
+      gmsh::model::getPhysicalGroups(volumes, 3);
+      check(volumes.size() == 2, "assembly groups");
+      for (auto group : volumes) {
+        std::string name;
+        gmsh::model::getPhysicalName(3, group.second, name);
+        std::vector<size_t> ids;
+        std::vector<double> coords;
+        gmsh::model::mesh::getNodesForPhysicalGroup(3, group.second, ids,
+                                                    coords);
+        check((name == "Fine" && ids.size() == 343) ||
+                  (name == "Coarse" && ids.size() == 64),
+              "assembly node count");
+      }
+    }
+    mark("保存并重新打开工程，复核装配种子与实例尺寸");
+    auto project = dir + "/mesh.gmp.yaml";
+    check(save_project(project) && load_project(project), "reopen");
+    wait(900);
+    module_tabs_->setCurrentIndex(9);
+    wait(650);
+    button("mcPartSeed");
+    check(qobject_cast<QDoubleSpinBox *>(get("mcSize"))->value() == 3,
+          "global mesh setting not restored");
+    button("mcCancel");
+    generate(dir + "/reopen.msh");
+    check(read(dir + "/reopen.msh", 3, {5}) == 243, "reopen instance size");
+    mcp();
+    mark("隔离会话自测只读保护、授权预检、幂等和撤权后网格回读");
+    auto state = native_model_rpc("cae_session_get", {});
+    QJsonObject scope{{"session_id", state["session_id"]},
+                      {"project_uuid", state["project_uuid"]}};
+    auto before =
+        native_model_rpc("cae_model_read", scope)["objects"].toArray();
+    auto revision = state["model_revision"].toInteger();
+    auto apply = [&](QString id, qint64 rev, QJsonObject edit,
+                     bool dry = false) {
+      auto args = scope;
+      args["request_id"] = id;
+      args["expected_revision"] = rev;
+      args["operations"] = QJsonArray{edit};
+      args["dry_run"] = dry;
+      return native_model_rpc("cae_model_apply", args);
+    };
+    QJsonObject create{
+        {"op", "create"},
+        {"kind", "Materials"},
+        {"name", "Tour_Check"},
+        {"alias", "test"},
+        {"set", QJsonObject{{"type", "ComputeIsotropicElasticityTensor"},
+                            {"youngs_modulus", "30000000000"},
+                            {"poissons_ratio", "0.2"}}}};
+    check(apply("off", revision, create)["code"] == "READ_ONLY",
+          "MCP permission");
+    allow_model_writes_->trigger();
+    auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+    check(apply("dry", revision, create, true)["ok"].toBool() &&
+              !child_count("Materials"),
+          "dry");
+    auto response = apply("once", revision, create);
+    auto mid = response["aliases"].toObject()["test"].toString();
+    check(!mid.isEmpty() &&
+              apply("once", revision, create)["replayed"].toBool() &&
+              child_count("Materials") == 1 &&
+              apply("late", revision, create)["code"] == "REVISION_CONFLICT",
+          "MCP replay");
+    wait(850);
+    check(apply("remove", revision + 1,
+                {{"op", "delete"}, {"object_id", mid}})["ok"]
+              .toBool(),
+          "MCP delete");
+    allow_model_writes_->setChecked(false);
+    check(native_model_rpc("cae_model_read", scope)["objects"].toArray() ==
+                  before &&
+              !before.empty(),
+          "MCP reread");
+    qInfo("MCP PASS dry_run replay stale_revision remove reread");
+    wait(920);
   }
-  QString summary = hole
-                        ? QString("带孔件 · %1 个 TET4 · 无反转单元").arg(count)
-                        : "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点";
-  console_->appendPlainText(summary);
-  mark(summary);
-  wait(2100);
-  qInfo("mesh_ui_p1b_%s PASS cells=%d shared=%d minDetJac>0", qPrintable(stage),
-        count, common);
+  qInfo("mesh_ui_r09_%s PASS", qPrintable(stage));
 }
 } // namespace gmp
 #endif

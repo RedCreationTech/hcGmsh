@@ -1411,6 +1411,8 @@ void GmshPanel::set_mesh_output_path(const QString& path) {
 
 QVariantMap GmshPanel::gmsh_settings() const {
   QVariantMap map;
+  const QString controls = property("meshControlsJson").toString();
+  if (!controls.isEmpty()) map.insert("mesh_controls_json", controls);
   map.insert("auto_mesh_on_import",
              auto_mesh_on_import_ && auto_mesh_on_import_->isChecked());
   map.insert("auto_reload_geometry",
@@ -1497,6 +1499,7 @@ void GmshPanel::set_physical_group_manifest(const QVariantMap& manifest) {
 }
 
 void GmshPanel::apply_gmsh_settings(const QVariantMap& settings) {
+  setProperty("meshControlsJson", settings.value("mesh_controls_json").toString());
   QString custom_groups_error;
   if (!physical_group_service_.load_json(
           settings.value("custom_physical_groups_json", "[]").toString(),

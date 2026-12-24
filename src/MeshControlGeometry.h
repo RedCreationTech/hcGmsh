@@ -10,10 +10,23 @@ struct Edge {
   QList<int> ends;
   QList<Point> points;
   double length = 0;
+  QVector<double> arc;
+  void parameterize() {
+    arc = {0.};
+    for (int i = 1; i < points.size(); ++i)
+      arc << arc.last() + (points[i] - points[i - 1]).length();
+    if (!(arc.last() > 0))
+      throw std::runtime_error("无法计算边的弧长");
+  }
   Point at(double t) const {
-    double d = t * (points.size() - 1);
-    int i = std::min(int(d), int(points.size()) - 2);
-    return points[i] * (1 - (d - i)) + points[i + 1] * (d - i);
+    const double d = qBound(0., t, 1.) * arc.last();
+    const int i =
+        std::min<int>(std::upper_bound(arc.begin(), arc.end(), d) - arc.begin(),
+                      arc.size() - 1);
+    if (i <= 0 || arc[i] == arc[i - 1])
+      return points[i];
+    return points[i - 1] + (points[i] - points[i - 1]) *
+                               ((d - arc[i - 1]) / (arc[i] - arc[i - 1]));
   }
 };
 struct Path {
@@ -23,6 +36,52 @@ struct Path {
 struct Seed {
   int count = 0;
   double size = 0;
+  int bias = 0; // uniform, single, symmetric
+  double ratio = 1;
+  bool reverse = false;
+  int constraint = 0; // free, finer, fixed
+  double coefficient(int n) const {
+    if (!bias || n < 2 || ratio <= 1)
+      return 1.;
+    if (bias == 1)
+      return std::pow(ratio, (reverse ? -1. : 1.) / (n - 1));
+    if (n < 3)
+      return 1;
+    // Solve for the coefficient giving the requested ratio of actual
+    // intervals. The Bump parameter itself describes continuous density.
+    double lo = 0, hi = 30;
+    for (int i = 0; i < 50; i++) {
+      double a = (lo + hi) * .5, c = std::exp(reverse ? a : -a);
+      double end = bump(1, n, c);
+      int mid = (n - 1) / 2;
+      double central = bump(mid + 1, n, c) - bump(mid, n, c);
+      if ((reverse ? end / central : central / end) < ratio)
+        lo = a;
+      else
+        hi = a;
+    }
+    return std::exp(reverse ? hi : -hi);
+  }
+  double fraction(int k, int n, double c) const {
+    if (k == 0 || k == n || !bias || ratio <= 1 || n < 2)
+      return double(k) / n;
+
+    if (bias == 1)
+      return std::expm1(k * std::log(c)) / std::expm1(n * std::log(c));
+    return bump(k, n, c);
+  }
+  static double bump(int k, int n, double c) {
+    if (c == 1)
+      return double(k) / n;
+    // Gmsh's symmetric Bump law, parametrized by the end/centre density.
+    const double x = 2. * k / n - 1;
+    if (c < 1) {
+      double a = std::sqrt(1 - c);
+      return .5 * (1 + std::tanh(x * std::atanh(a)) / a);
+    }
+    double a = std::sqrt(c - 1);
+    return .5 * (1 + std::tan(x * std::atan(a)) / a);
+  }
 };
 struct Settings {
   double size = 0, deviation = .1, minimum = .1;
@@ -30,7 +89,29 @@ struct Settings {
   QMap<int, Seed> seeds;
   QMap<int, int> methods; // 0 structured, 1 sweep, 2 free
   QMap<int, Path> paths;
-  QMap<int, int> orders;
+  QMap<int, int> orders, shapes, families, layers;
+  QJsonObject json() const {
+    QJsonObject local, regions;
+    for (int e : seeds.keys()) {
+      const auto a = seeds[e];
+      local[QString::number(e)] =
+          QJsonArray{a.count, a.size, a.bias, a.ratio, a.reverse, a.constraint};
+    }
+    for (int r : methods.keys()) {
+      const auto p = paths.value(r);
+      regions[QString::number(r)] = QJsonArray{methods[r],
+                                               shapes.value(r, -1),
+                                               orders.value(r, 1),
+                                               families.value(r, -1),
+                                               p.edge,
+                                               p.from,
+                                               p.to,
+                                               layers.value(r, 1)};
+    }
+    return {{"size", size},       {"deviation", deviation},
+            {"minimum", minimum}, {"curvature", curvature},
+            {"edges", local},     {"regions", regions}};
+  }
 };
 struct Geometry {
   int dim = 0;
@@ -39,6 +120,70 @@ struct Geometry {
   QMap<int, QList<int>> faces, regions;
   QMap<int, QSet<int>> opposite;
   QString key;
+  QMap<int, QString> surfaces;
+  QMap<int, double> area, volume;
+  QMap<int, double> instanceSizes;
+  bool restore(QJsonObject obj, Settings &target) const {
+    Settings s;
+    s.size = obj["size"].toDouble();
+    s.deviation = obj["deviation"].toDouble();
+    s.minimum = obj["minimum"].toDouble();
+    s.curvature = obj["curvature"].toBool();
+    if (s.size < 1e-6 || s.size > 1000 || s.deviation < .001 ||
+        s.deviation > .5 || s.minimum < .01 || s.minimum > 1)
+      return false;
+    auto local = obj["edges"].toObject();
+    for (auto k : local.keys()) {
+      auto a = local[k].toArray();
+      int id = k.toInt();
+      if (a.size() != 6 || !edges.contains(id))
+        return false;
+      Seed v{a[0].toInt(),    a[1].toDouble(), a[2].toInt(),
+             a[3].toDouble(), a[4].toBool(),   a[5].toInt()};
+      if (v.count < 0 || v.count > 100000 || (!v.count && v.size < 1e-6) ||
+          v.bias < 0 || v.bias > 2 || v.ratio < 1 || v.ratio > 1000 ||
+          v.constraint < 0 || v.constraint > 2)
+        return false;
+      s.seeds[id] = v;
+    }
+    for (int r : regions.keys()) {
+      auto a = obj["regions"].toObject().value(QString::number(r)).toArray();
+      if (a.size() != 8)
+        return false;
+      s.layers[r] = a[7].toInt();
+      if (s.layers[r] < 1 || s.layers[r] > 10000)
+        return false;
+      s.methods[r] = a[0].toInt();
+      s.shapes[r] = a[1].toInt();
+      s.orders[r] = a[2].toInt();
+      s.families[r] = a[3].toInt();
+      if (s.methods[r] < 0 || s.methods[r] > 3 || s.shapes[r] < -1 ||
+          s.shapes[r] > 5 || s.orders[r] < 1 || s.orders[r] > 2)
+        return false;
+      int kind = s.shapes[r];
+      if (kind < -1 || s.families[r] < -1 || s.families[r] > 2)
+        return false;
+      if (kind != -1 && ((dim == 3) != (kind <= 3)))
+        return false;
+      if (kind == 1 || kind == 3) {
+        if (s.methods[r] != 1 && s.methods[r] != 3)
+          return false;
+      } else if (s.methods[r] == 3 ||
+                 ((s.methods[r] == 0 || s.methods[r] == 1) &&
+                  !reason(r).isEmpty()))
+        return false;
+      if (s.methods[r] == 1 || s.methods[r] == 3) {
+        auto p = pathFor(r, a[4].toInt());
+        if (p.from == a[6].toInt())
+          p.flip();
+        if (!p.edge || p.from != a[5].toInt() || p.to != a[6].toInt())
+          return false;
+        s.paths[r] = p;
+      }
+    }
+    target = s;
+    return true;
+  }
   static QList<int> children(int d, int tag) {
     gmsh::vectorpair result;
     gmsh::model::getBoundary({{d, tag}}, result, false, false, false);
@@ -63,14 +208,20 @@ struct Geometry {
     stream << identity << dim;
     for (auto [d, r] : top) {
       centers[r] = center(d, r);
+      if (d == 3)
+        gmsh::model::occ::getMass(d, r, volume[r]);
       regions[r] = dim == 3 ? children(3, r) : QList<int>{r};
-      stream << r << centers[r] << regions[r];
+
       for (int f : regions[r]) {
         if (faces.contains(f))
           continue;
         faceCenters[f] = center(2, f);
+        std::string surface;
+        gmsh::model::getType(2, f, surface);
+        surfaces[f] = QString::fromStdString(surface);
+        gmsh::model::occ::getMass(2, f, area[f]);
         faces[f] = children(2, f);
-        stream << f << faces[f];
+
         for (int id : faces[f]) {
           if (edges.contains(id))
             continue;
@@ -85,7 +236,7 @@ struct Geometry {
             throw std::runtime_error("无法读取几何边");
           std::string type;
           gmsh::model::getType(1, id, type);
-          int steps = type == "Line" ? 1 : 64;
+          int steps = type == "Line" ? 1 : 256;
           for (int i = 0; i <= steps; i++)
             t.push_back(a[0] + (b[0] - a[0]) * i / steps);
           gmsh::model::getValue(1, id, t, x);
@@ -93,13 +244,13 @@ struct Geometry {
             throw std::runtime_error("无法读取曲线");
           for (size_t i = 0; i < x.size(); i += 3)
             e.points << Point(x[i], x[i + 1], x[i + 2]);
+          e.parameterize();
           for (int v : e.ends) {
             gmsh::model::getValue(0, v, {}, x);
             if (x.size() != 3)
               throw std::runtime_error("无法读取端点");
             vertices[v] = Point(x[0], x[1], x[2]);
           }
-          stream << id << e.ends << e.length << e.points;
         }
         if (faces[f].size() == 4)
           for (int i : faces[f])
@@ -112,6 +263,36 @@ struct Geometry {
     }
     if (edges.empty())
       throw std::runtime_error("当前对象没有可播种的几何边");
+    // OCC/XAO restores can reorder boundary loops and introduce round-off.
+    // Keep tags, orientation and curve shape, without hashing raw FP bits.
+    auto sorted = [](QList<int> ids) {
+      std::sort(ids.begin(), ids.end());
+      return ids;
+    };
+    auto number = [&](double x) {
+      stream << QString::number(std::abs(x) < 1e-7 ? 0. : x, 'g', 7);
+    };
+    auto point = [&](Point a) {
+      number(a.x());
+      number(a.y());
+      number(a.z());
+    };
+    for (int r : regions.keys()) {
+      stream << r << sorted(regions[r]);
+      point(centers[r]);
+    }
+    for (int f : faces.keys()) {
+      stream << f << sorted(faces[f]) << surfaces[f];
+      point(faceCenters[f]);
+      number(area[f]);
+    }
+    for (int id : edges.keys()) {
+      const auto &edge = edges[id];
+      stream << id << sorted(edge.ends);
+      number(edge.length);
+      for (auto p : edge.points)
+        point(p);
+    }
     key = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
   }
   QSet<int> regionEdges(int r) const {
@@ -159,7 +340,90 @@ struct Geometry {
             .arg(faces[f].size());
     return {};
   }
+  // A translated pair of planar profiles may include holes. Check every
+  // side and rail before allowing the worker to reconstruct the extrusion.
+  Path extrusion(int r, int rail) const {
+    const auto line = edges.value(rail);
+    if (dim != 3 || line.points.size() != 2 || !regionEdges(r).contains(rail))
+      return {};
+    const Point shift = line.points.last() - line.points.first();
+    const double tol = std::max(1e-7, double(shift.length()) * 1e-5);
+    for (int f : regions[r]) {
+      if (surfaces[f] != "Plane" || faces[f].contains(rail))
+        continue;
+      for (int h : regions[r]) {
+        if (f == h || surfaces[h] != "Plane" ||
+            faces[h].size() != faces[f].size() ||
+            (faceCenters[h] - faceCenters[f] - shift).length() > tol ||
+            std::abs(area[f] * shift.length() - volume[r]) > 1e-5 * volume[r])
+          continue;
+        bool valid = true;
+        auto boundary = faces[h];
+        QSet<int> remaining(boundary.begin(), boundary.end());
+        for (int e : faces[f]) {
+          int match = 0;
+          for (int b : remaining) {
+            if (std::abs(edges[e].length - edges[b].length) > tol)
+              continue;
+            bool forward = true, backward = true;
+            for (double t : {0., .25, .5, .75, 1.}) {
+              auto p = edges[e].at(t) + shift;
+              forward &= (p - edges[b].at(t)).length() < tol;
+              backward &= (p - edges[b].at(1 - t)).length() < tol;
+            }
+            if (forward || backward) {
+              match = b;
+              break;
+            }
+          }
+          if (!match) {
+            valid = false;
+            break;
+          }
+          remaining.remove(match);
+        }
+        if (!valid)
+          continue;
+        for (int side : regions[r]) {
+          if (side == f || side == h)
+            continue;
+          if (surfaces[side] != "Plane" && surfaces[side] != "Cylinder") {
+            valid = false;
+            break;
+          }
+          int rails = 0;
+          for (int e : faces[side]) {
+            if (faces[f].contains(e) || faces[h].contains(e))
+              continue;
+            auto pts = edges[e].points;
+            auto d = pts.last() - pts.first();
+            if (pts.size() != 2 ||
+                std::min((shift - d).length(), (shift + d).length()) > tol)
+              valid = false;
+            rails++;
+          }
+          if (!rails)
+            valid = false;
+        }
+        if (valid)
+          return {rail, f, h};
+      }
+    }
+    return {};
+  }
+  Path autoPath(int r, bool layered) const {
+    auto candidates = regionEdges(r).values();
+    std::sort(candidates.begin(), candidates.end());
+    for (int e : candidates) {
+      const auto p = layered ? extrusion(r, e) : pathFor(r, e);
+      if (p.edge)
+        return p;
+    }
+    return {};
+  }
   Path pathFor(int r, int id) const {
+    if (!reason(r).isEmpty())
+      return extrusion(r, id);
     if (dim != 3 || !regionEdges(r).contains(id) || edges[id].ends.size() != 2)
       return {};
     Path path{id};
@@ -215,7 +479,7 @@ struct Geometry {
     auto local = s.seeds.value(e);
     if (local.count)
       return local.count;
-    auto h = local.size > 0 ? local.size : s.size;
+    auto h = local.size > 0 ? local.size : instanceSizes.value(e, s.size);
     double n = std::ceil(edges[e].length / h);
     if (s.curvature && !local.size && edges[e].points.size() > 2) {
       double angle = 0;
@@ -237,7 +501,8 @@ struct Geometry {
                   QSet<int> &bad) const {
     QSet<int> mapped;
     for (int r : regions.keys())
-      if (s.methods.value(r) != 2)
+      if (s.methods.value(r) != 2 && s.shapes.value(r) != 1 &&
+          s.shapes.value(r) != 3)
         mapped.unite(regionEdges(r));
     QSet<int> visited;
     for (int edge : edges.keys()) {
@@ -255,12 +520,18 @@ struct Geometry {
             }
       }
       visited.unite(group);
-      int fixed = 0, source = 0, approx = 1;
+      int fixed = 0, source = 0, approx = 1, finer = 0;
       for (int e : group) {
         int n = divisions(e, s);
         approx = std::max(approx, n);
         if (!s.seeds.contains(e))
           continue;
+        if (s.seeds[e].constraint == 0)
+          continue;
+        if (s.seeds[e].constraint == 1) {
+          finer = std::max(finer, n);
+          continue;
+        }
         if (fixed && fixed != n) {
           bad = {e, source};
           return QString("种子冲突 · 边 %1 为 %2 段，边 %3 为 %4 "
@@ -273,8 +544,20 @@ struct Geometry {
         fixed = n;
         source = e;
       }
-      for (int e : group)
+      if (fixed && fixed < finer) {
+        bad = group;
+        return QString("种子冲突 · 固定 %1 段，小于部分约束下限 %2")
+            .arg(fixed)
+            .arg(finer);
+      }
+      for (int e : group) {
         counts[e] = fixed ? fixed : approx;
+        auto seed = s.seeds.value(e);
+        if (seed.bias && counts[e] <= seed.bias) {
+          bad = {e};
+          return QString("偏置需要至少 %1 段").arg(seed.bias + 1);
+        }
+      }
     }
     return {};
   }

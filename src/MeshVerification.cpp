@@ -37,6 +37,8 @@ enum Metric {
   Longest,
   Skew,
   Orthogonal,
+  Warpage,
+  Condition,
   Count
 };
 struct Limit {
@@ -59,13 +61,15 @@ constexpr Limit limits[] = {
     {"Shortest", "最短边", 0, true, false},
     {"Longest", "最长边", 1, false, false},
     {"Skew", "等角偏斜度", .9, false, false},
-    {"Orthogonal", "中心正交性", .1, true, false}};
+    {"Orthogonal", "中心正交性", .1, true, false},
+    {"Warpage", "四边面翘曲角 (°)", 15, false, false},
+    {"Condition", "最小有符号逆条件数", .1, true, false}};
 static_assert(std::size(limits) == Count);
 QString num(double n) {
   return std::isfinite(n) ? QString::number(n, 'g', 6) : "—";
 }
 struct Element {
-  int tag = 0, region = 0, type = 0;
+  int tag = 0, region = 0, type = 0, physical = 0;
   double jac = missing, volume = missing, sicn = missing;
   std::array<double, Count> values;
   QString shape;
@@ -73,6 +77,22 @@ struct Element {
 };
 void faceAngles(vtkCell *face, Element &e) {
   int n = face->GetNumberOfPoints();
+  if (n == 4) {
+    // Worst angle between triangle normals over both diagonals.
+    double normals[4][3];
+    for (int i = 0; i < 4; i++) {
+      double a[3], b[3], c[3];
+      face->GetPoints()->GetPoint(i, a);
+      face->GetPoints()->GetPoint((i + 1) % 4, b);
+      face->GetPoints()->GetPoint((i + 2) % 4, c);
+      vtkTriangle::ComputeNormal(a, b, c, normals[i]);
+    }
+    for (int i = 0; i < 2; i++)
+      e.values[Warpage] =
+          std::fmax(e.values[Warpage],
+                    vtkMath::DegreesFromRadians(vtkMath::AngleBetweenVectors(
+                        normals[i], normals[i + 2])));
+  }
   int small = n == 3 ? SmallTri : SmallQuad;
   int large = small + 1;
   for (int i = 0; i < n; i++) {
@@ -91,6 +111,7 @@ void faceAngles(vtkCell *face, Element &e) {
 }
 void metrics(vtkCell *cell, Element &e) {
   e.values.fill(missing);
+  e.values[Condition] = e.sicn;
   double minLength = std::numeric_limits<double>::infinity(), maxLength = 0;
   for (int i = 0; i < cell->GetNumberOfEdges(); ++i) {
     auto edge = cell->GetEdge(i);
@@ -288,6 +309,8 @@ Audit inspect(const QString &file, bool detailed) {
         auto cellId = byTag.value(e.tag);
         e.region = int(
             source->GetCellData()->GetArray("entity_tag")->GetTuple1(cellId));
+        if (auto physical = source->GetCellData()->GetArray("phys_id"))
+          e.physical = int(physical->GetTuple1(cellId));
         auto cell = source->GetCell(cellId);
         metrics(cell, e);
         if (!e.bad && e.values[Aspect] > limits[Aspect].value)
@@ -314,6 +337,16 @@ class MeshVerification final : public QObject {
   QToolButton *verify, *recall;
   QDialog *dialog;
   QTableWidget *table;
+  QPushButton *refine;
+  int located = -1;
+  bool armed = false, remeshing = false;
+  vtkNew<vtkCamera> beforeRepair;
+  void resetRepair() {
+    located = -1;
+    armed = false;
+    refine->setEnabled(false);
+    refine->setText("局部重划…");
+  }
   QCheckBox *errors, *warnings, *create;
   QLineEdit *setName;
   QComboBox *saved;
@@ -411,6 +444,10 @@ class MeshVerification final : public QObject {
   void locate(int i) {
     if (!active || i < 0 || i >= data.elements.size())
       return;
+    resetRepair();
+    located = i;
+    refine->setEnabled(w->refine_mesh_ &&
+                       w->refine_mesh_(data.file, {}, false));
     draw(focus, {i}, QColor("#16d5fc"));
     focus->GetProperty()->SetRepresentationToWireframe();
     focus->GetProperty()->SetLineWidth(5);
@@ -446,10 +483,13 @@ class MeshVerification final : public QObject {
     selected.clear();
     dialog->hide();
     bar->show();
-    tell(scope->currentIndex() == 2 ? "选择单元查看质量信息 · 中键结束"
-         : scope->currentIndex() == 1
-             ? "选择几何区域 · Shift 加选，Ctrl 移除，中键完成"
-             : "选择要验证的部件 · 中键完成");
+    if (scope->currentIndex() >= 3)
+      tell("选择" + scope->currentText() + " · 检查相连单元，中键完成");
+    else
+      tell(scope->currentIndex() == 2 ? "选择单元查看质量信息 · 中键结束"
+           : scope->currentIndex() == 1
+               ? "选择几何区域 · Shift 加选，Ctrl 移除，中键完成"
+               : "选择要验证的部件 · 中键完成");
     paint();
   }
   void close() {
@@ -563,7 +603,7 @@ class MeshVerification final : public QObject {
         }
     }
   }
-  void select(int index, Qt::KeyboardModifiers modifiers) {
+  void select(int index, Qt::KeyboardModifiers modifiers, const double *where) {
     if (index < 0 || index >= data.elements.size()) {
       tell("请选择网格上的单元");
       return;
@@ -578,9 +618,49 @@ class MeshVerification final : public QObject {
                .arg(data.elements[index].tag));
       return;
     }
+    QSet<int> adjacent;
+    const int kind = scope->currentIndex();
+    if (kind == 3 && data.elements[index].physical <= 0) {
+      tell("未找到所属物理组");
+      return;
+    }
+    if (kind >= 4) {
+      // Work on top-dimensional cells even when the file has no explicit
+      // surface elements. Collect all cells sharing the picked face/edge.
+      auto cell = data.grid->GetCell(index);
+      const bool edge = kind == 5;
+      vtkNew<vtkIdList> nodes;
+      double best = std::numeric_limits<double>::infinity();
+      for (int i = 0;
+           i < (edge ? cell->GetNumberOfEdges() : cell->GetNumberOfFaces());
+           ++i) {
+        auto part = edge ? cell->GetEdge(i) : cell->GetFace(i);
+        int sub = 0;
+        double point[3], param[3], d = 0, weights[32];
+        if (part->GetNumberOfPoints() > 32)
+          continue;
+        if (part->EvaluatePosition(where, point, sub, param, d, weights) >= 0 &&
+            d < best) {
+          nodes->DeepCopy(part->GetPointIds());
+          best = d;
+        }
+      }
+      adjacent << index;
+      if (nodes->GetNumberOfIds()) {
+        vtkNew<vtkIdList> linked;
+        data.grid->GetCellNeighbors(index, nodes, linked);
+        for (int n = 0; n < linked->GetNumberOfIds(); ++n)
+          adjacent << int(linked->GetId(n));
+      }
+    }
     if (!(modifiers & (Qt::ShiftModifier | Qt::ControlModifier)))
       selected.clear();
     for (int i = 0; i < data.elements.size(); i++) {
+      if (kind >= 4 && !adjacent.contains(i))
+        continue;
+      if (kind == 3 &&
+          data.elements[i].physical != data.elements[index].physical)
+        continue;
       if (scope->currentIndex() == 1 &&
           data.elements[i].region != data.elements[index].region)
         continue;
@@ -629,7 +709,7 @@ class MeshVerification final : public QObject {
     picker->Pick(p.x() * s[0] / v->vtk_widget_->width(),
                  s[1] - 1 - p.y() * s[1] / v->vtk_widget_->height(), 0,
                  v->renderer_);
-    select(int(picker->GetCellId()), e->modifiers());
+    select(int(picker->GetCellId()), e->modifiers(), picker->GetPickPosition());
     return true;
   }
   static bool fails(int j, double value, double threshold) {
@@ -660,6 +740,7 @@ class MeshVerification final : public QObject {
     while (sets().contains("Set-" + QString::number(n)))
       n++;
     setName->setText("Set-" + QString::number(n));
+    resetRepair();
     table->setRowCount(0);
     for (int j = 0; j < Count; j++) {
       bool applicable = false;
@@ -689,6 +770,7 @@ class MeshVerification final : public QObject {
       if (ids.contains(QString::number(data.elements[i].tag)))
         items << i;
     paint({}, items);
+    resetRepair();
     table->setRowCount(0);
     summary->setText(
         QString("%1 · %2 个单元").arg(saved->currentText()).arg(items.size()));
@@ -732,6 +814,7 @@ class MeshVerification final : public QObject {
       }
       settings.setValue("criteria", opts);
     }
+    resetRepair();
     table->setRowCount(0);
     v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
     v->renderer_->ResetCameraClippingRange();
@@ -785,7 +868,13 @@ class MeshVerification final : public QObject {
                            .arg(100. * hits / total, 0, 'f', 1)
                            .arg(errorCount)
                            .arg(warningCount);
-    summary->setText(headline);
+    QMap<QString, int> byShape;
+    for (int i : selected)
+      ++byShape[data.elements[i].shape];
+    QStringList shapes;
+    for (auto i = byShape.begin(); i != byShape.end(); ++i)
+      shapes << i.key() + " " + QString::number(i.value());
+    summary->setText(headline + "\n" + shapes.join(" · "));
     summary->setProperty("tested", total);
     summary->setProperty("errors", errorCount);
     summary->setProperty("warnings", warningCount);
@@ -825,6 +914,33 @@ class MeshVerification final : public QObject {
     if (hits)
       log("红色为错误，黄色为警告 · 点击列表中的编号定位");
   }
+  void repair() {
+    if (located < 0 || !w->refine_mesh_ ||
+        data.hash != fingerprint(data.file) ||
+        !w->refine_mesh_(data.file, {}, false)) {
+      summary->setText("请重新生成自由网格并定位异常单元");
+      resetRepair();
+      return;
+    }
+    if (!armed) {
+      summary->setText(QString("单元 %1 "
+                               "附近尺寸减半，过渡区平滑并优化。重新生成整个自"
+                               "由网格，原文件保留。")
+                           .arg(data.elements[located].tag));
+      refine->setText("确认重划");
+      armed = true;
+      return;
+    }
+    double b[6];
+    data.grid->GetCellBounds(located, b);
+    QVector3D center((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
+    auto path = data.file;
+    beforeRepair->DeepCopy(savedCamera);
+    close();
+    remeshing = true;
+    if (!w->refine_mesh_(path, center, true))
+      remeshing = false;
+  }
   void buildDialog() {
     dialog = new QDialog(w, Qt::Tool);
     dialog->setWindowTitle("验证网格");
@@ -861,6 +977,10 @@ class MeshVerification final : public QObject {
       box->setRange(0, j == Tet || j == Tri || j == Skew || j == Orthogonal ? 1
                        : j >= SmallTri && j <= LargeQuad ? 180
                                                          : 1e10);
+      if (j == Warpage)
+        box->setMaximum(180);
+      if (j == Condition)
+        box->setRange(-1, 1);
       box->setEnabled(false);
       connect(check, &QCheckBox::toggled, box, &QWidget::setEnabled);
       auto page = j == Shortest || j == Longest ? size : shape;
@@ -933,6 +1053,13 @@ class MeshVerification final : public QObject {
     };
     button("verifyHighlight", "高亮", [this] { highlight(); });
     button("verifyReselect", "重新选择", [this] { clearSelection(); });
+    refine = new QPushButton("局部重划…");
+    refine->setObjectName("verifyRefine");
+    refine->setAutoDefault(false);
+    refine->setToolTip(
+        "仅适用于本次生成的自由网格。先点选下方异常列表中的单元。");
+    connect(refine, &QPushButton::clicked, this, [this] { repair(); });
+    bottom->addWidget(refine);
     button("verifyDefaults", "默认值", [this] { defaults(false); });
     button("verifyDismiss", "关闭", [this] { close(); });
     dialog->setMinimumWidth(364);
@@ -955,7 +1082,8 @@ public:
     line->addWidget(new QLabel("选择要验证的区域"));
     scope = new QComboBox;
     scope->setObjectName("verifyScope");
-    scope->addItems({"部件", "几何区域", "单元"});
+    scope->addItems(
+        {"部件", "几何区域", "单元", "实例 / 物理组", "单元面", "单元边"});
     line->addWidget(scope);
     hint = new QLabel;
     hint->setObjectName("verifyPrompt");
@@ -1013,6 +1141,35 @@ public:
             this, [this] { close(); });
     connect(w->stage_left_toolbar_, &StageLeftToolbar::mesh_generate_requested,
             this, [this] { close(); });
+    connect(w->gmsh_panel_, &GmshPanel::mesh_generation_finished, this,
+            [this](bool success) {
+              if (!remeshing)
+                return;
+              remeshing = false;
+              if (!success) {
+                tell("重划失败，原网格已保留");
+                return;
+              }
+              auto path =
+                  w->gmsh_panel_->gmsh_settings()["output_path"].toString();
+              QTimer::singleShot(0, this, [this, path] {
+                if (w->module_tabs_->currentIndex() != 9 ||
+                    v->current_file() != path)
+                  return;
+                v->renderer_->GetActiveCamera()->DeepCopy(beforeRepair);
+                start(path);
+                if (!active)
+                  return;
+                for (int i = 0; i < data.elements.size(); ++i)
+                  selected << i;
+                open();
+                highlight(false);
+                auto issues = preflight(path, true);
+                log(QString("重划后复查 · %1 个单元 · 预检 %2 项")
+                        .arg(data.elements.size())
+                        .arg(issues.size()));
+              });
+            });
     connect(w->gmsh_panel_, &GmshPanel::mesh_written, this, [this] {
       close();
       cached = {};
