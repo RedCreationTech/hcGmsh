@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "SectionProfile.h"
 #include "SketchSections.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -175,10 +176,18 @@ class PartOperations final : public QWidget {
            p == PathPoints;
   }
   bool boxPhase() const {
-    return phase == Cells || phase == PathFaces ||
+    return phase == Assign || phase == Cells || phase == PathFaces ||
            (phase == EdgeSelect && partitionMethod == "EdgeParameter");
   }
   QStringList groups;
+  int regionDim = 3, replaceIndex = -1;
+  bool orienting = false;
+  QVariantList editingRecords;
+  TopTools_IndexedMapOfShape regions;
+  int regionCount() const {
+    return regionDim == 3 ? solids.Extent() : regions.Extent();
+  }
+
   Row *root(QString kind) const { return w->find_root_item(kind); }
   Row *part() const {
     for (auto r : rows(root("Parts")))
@@ -260,6 +269,10 @@ class PartOperations final : public QWidget {
     update();
   }
   void cancel() {
+    replaceIndex = -1;
+    editingRecords.clear();
+    orienting = false;
+    previewAxes.clear();
     dismiss();
     editingId.clear();
     replacingFailed = false;
@@ -322,14 +335,21 @@ class PartOperations final : public QWidget {
     file = path;
     solids.Clear();
     TopExp::MapShapes(shape, TopAbs_SOLID, solids);
-    if (!solids.Extent()) {
-      say("所选部件没有实体");
+    regions.Clear();
+    regionDim = solids.Extent() ? 3 : d.value("region_dim", 3).toInt();
+    if (regionDim != 3)
+      TopExp::MapShapes(shape, regionDim == 2 ? TopAbs_FACE : TopAbs_EDGE,
+                        regions);
+    if (!regionCount() ||
+        (regionDim != 3 && w->module_tabs_->currentIndex() != 2)) {
+      say("所选部件没有可用实体");
       return false;
     }
     Bnd_Box box;
     BRepBndLib::Add(shape, box);
     span = box.CornerMin().Distance(box.CornerMax());
-    groups = tokens(d["cell_groups"].toString());
+    groups =
+        tokens(d[regionDim == 3 ? "cell_groups" : "region_groups"].toString());
     if (v->current_file() != mesh)
       v->set_mesh_file(mesh);
     v->set_part_presentation(true);
@@ -367,6 +387,10 @@ class PartOperations final : public QWidget {
     return pick.Face(1);
   }
   int cellAt(QPointF p) const {
+    if (regionDim == 1)
+      return regions.FindIndex(edgeAt(p));
+    if (regionDim == 2)
+      return regions.FindIndex(pickFace(p));
     auto f = pickFace(p);
     if (f.IsNull())
       return 0;
@@ -391,7 +415,7 @@ class PartOperations final : public QWidget {
     double dist = 13;
     for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
       auto e = TopoDS::Edge(it.Current());
-      if (phase != EdgeFirst && phase != EdgeSelect &&
+      if (phase != Assign && phase != EdgeFirst && phase != EdgeSelect &&
           BRepAdaptor_Curve(e).GetType() != GeomAbs_Line)
         continue;
       auto line = projectedEdge(e);
@@ -470,13 +494,6 @@ class PartOperations final : public QWidget {
       path.closeSubpath();
     }
     return path;
-  }
-  QStringList assignments(QString name) const {
-    QStringList result;
-    for (auto r : rows(root("Sections")))
-      if (tokens(dataOf(r)["block"].toString()).contains(name))
-        result << r->text(0);
-    return result;
   }
   void paintEvent(QPaintEvent *) override {
     if (shape.IsNull() || !v->renderer_ ||
@@ -651,9 +668,9 @@ class PartOperations final : public QWidget {
         TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID,
                                       parents);
         auto cam = v->renderer_->GetActiveCamera()->GetPosition();
-        for (int i = 1; i <= solids.Extent(); ++i) {
+        for (int i = 1; i <= regionCount(); ++i) {
           auto names = assignments(groups.value(i - 1));
-          QColor color = names.isEmpty()    ? QColor(118, 185, 233, 32)
+          QColor color = names.isEmpty()    ? QColor(118, 185, 233, 85)
                          : names.size() > 1 ? QColor(255, 207, 25, 175)
                                             : QColor(23, 194, 100, 160);
           for (auto section : names)
@@ -667,6 +684,16 @@ class PartOperations final : public QWidget {
             color = QColor(255, 215, 49, 110);
           p.setPen(QPen(QColor("#274b5d"), 1.2));
           p.setBrush(color);
+          if (regionDim == 1) {
+            p.setPen(QPen(color, 6));
+            p.drawPolyline(projectedEdge(TopoDS::Edge(regions(i))));
+            drawAxes(p, i);
+            continue;
+          }
+          if (regionDim == 2) {
+            p.drawPath(outline(TopoDS::Face(regions(i))));
+            continue;
+          }
           for (TopExp_Explorer it(solids(i), TopAbs_FACE); it.More();
                it.Next()) {
             auto f = TopoDS::Face(it.Current());
@@ -1427,7 +1454,7 @@ class PartOperations final : public QWidget {
   void split() {
     if (lowerDimension())
       return imprint();
-    require(!selected.isEmpty(), "请至少选择一个体");
+    require(!selected.isEmpty(), "请至少选择一个区域");
     gp_Pln plane(planePoint, planeNormal);
     TopTools_ListOfShape objects, tools;
     tools.Append(BRepBuilderAPI_MakeFace(plane).Face());
@@ -2476,6 +2503,8 @@ class PartOperations final : public QWidget {
       out << item;
   }
   void selectionCount() {
+    if (phase == Assign)
+      say(QString("已选 %1 个区域 · 中键完成").arg(selected.size()));
     if (phase == Cells)
       say(QString("已选 %1 个体 · 中键完成").arg(selected.size()));
     if (phase == PathFaces)
@@ -2486,7 +2515,10 @@ class PartOperations final : public QWidget {
   }
   void boxSelect(QPointF start, Qt::KeyboardModifiers mods) {
     auto box = QRectF(start, cursor).normalized();
-    auto kind = phase == Cells       ? TopAbs_SOLID
+    auto kind = phase == Assign      ? (regionDim == 3   ? TopAbs_SOLID
+                                        : regionDim == 2 ? TopAbs_FACE
+                                                         : TopAbs_EDGE)
+                : phase == Cells     ? TopAbs_SOLID
                 : phase == PathFaces ? TopAbs_FACE
                                      : TopAbs_EDGE;
     TopTools_IndexedMapOfShape objects;
@@ -2515,7 +2547,7 @@ class PartOperations final : public QWidget {
       if (!(cursor.x() >= start.x() ? box.contains(projected.boundingRect())
                                     : projected.intersects(box)))
         continue;
-      if (kind == TopAbs_SOLID) {
+      if (phase == Assign || kind == TopAbs_SOLID) {
         if (mods.testFlag(Qt::ControlModifier))
           selected.remove(i);
         else
@@ -2708,7 +2740,7 @@ class PartOperations final : public QWidget {
     case Cells:
     case Assign: {
       int id = cellAt(pos);
-      require(id > 0, "请在部件上选择体域");
+      require(id > 0, "请在部件上选择区域");
       if (mods.testFlag(Qt::ControlModifier))
         selected.remove(id);
       else {
@@ -2716,7 +2748,7 @@ class PartOperations final : public QWidget {
           selected.clear();
         selected.insert(id);
       }
-      say(QString("已选 %1 个体 · %2 · 中键完成")
+      say(QString("已选 %1 个" + regionLabel() + " · %2 · 中键完成")
               .arg(selected.size())
               .arg(groups.value(id - 1)));
       update();
@@ -2872,8 +2904,10 @@ class PartOperations final : public QWidget {
     if (!existing.isEmpty())
       require(source &&
                   (original["type"] == "ComputeIsotropicElasticityTensor" ||
-                   original["type"] == "ComputeElasticityTensor"),
-              "请选择弹性材料");
+                   original["type"] == "ComputeElasticityTensor" ||
+                   original["type"] == "AbaqusCDP" ||
+                   original["type"] == "AbaqusMaterial"),
+              "请选择属性模块材料");
     auto l = form("编辑材料");
     auto name = field(l, "名称", "materialName",
                       w->unique_child_name(root("Materials"), "Material-1"));
@@ -2881,7 +2915,73 @@ class PartOperations final : public QWidget {
     type->setObjectName("elasticType");
     type->addItem("机械 → 弹性 → 各向同性");
     type->addItem("机械 → 弹性 → 正交各向异性");
+    type->addItems({"机械 → 塑性 → 塑性", "机械 → 弹性 → 超弹性 (Neo Hooke)",
+                    "机械 → 弹性 → 超泡沫 (N=1)", "机械 → 弹性 → 一般各向异性",
+                    "机械 → 塑性 → 混凝土损伤塑性"});
+    auto menus = new QMenuBar;
+    menus->setNativeMenuBar(false);
+    auto general = menus->addMenu("常规");
+    auto mechanical = menus->addMenu("机械");
+    auto thermal = menus->addMenu("热");
+    auto elastic = mechanical->addMenu("弹性");
+    auto plastic = mechanical->addMenu("塑性");
+    for (int i : {0, 1, 5, 3, 4, 2, 6}) {
+      auto action = (i == 2 || i == 6 ? plastic : elastic)
+                        ->addAction(type->itemText(i).section(" → ", -1));
+      action->setEnabled(!source);
+      connect(action, &QAction::triggered, type,
+              [=] { type->setCurrentIndex(i); });
+    }
+    l->addRow(menus);
     l->addRow("材料行为", type);
+    auto props = original["cae_behavior"].toMap();
+    auto legendData = new QLabel;
+    l->addRow(legendData);
+    auto data = new QPlainTextEdit(props["data"].toString());
+    data->setObjectName("materialData");
+    data->setFixedHeight(88);
+    l->addRow(data);
+    auto cdp = new QWidget;
+    auto cdpForm = new QFormLayout(cdp);
+    cdpForm->setContentsMargins(0, 0, 0, 0);
+    QStringList cdpKeys{"dilation_angle",
+                        "eccentricity",
+                        "biaxial_to_uniaxial_compression_ratio",
+                        "tensile_meridian_ratio",
+                        "viscosity",
+                        "compression_hardening_file",
+                        "compression_damage_file",
+                        "tension_stiffening_file",
+                        "tension_damage_file",
+                        "tension_recovery",
+                        "compression_recovery",
+                        "maximum_substeps",
+                        "maximum_strain_increment"};
+    QStringList cdpNames{"膨胀角",       "偏心率",       "fb₀/fc₀",
+                         "Kc",           "黏性参数",     "压缩硬化文件",
+                         "压缩损伤文件", "拉伸刚化文件", "拉伸损伤文件",
+                         "拉伸恢复",     "压缩恢复",     "最大子步数",
+                         "最大应变增量"};
+    QStringList defaults{"36", "0.1", "1.16", "0.667", "0.0005", "",      "",
+                         "",   "",    "0",    "1",     "256",    "2.5e-5"};
+    QList<QLineEdit *> inputs;
+    for (int i = 0; i < cdpKeys.size(); ++i) {
+      auto e = field(cdpForm, cdpNames[i], cdpKeys[i],
+                     original.value(cdpKeys[i], defaults[i]).toString());
+      if (i >= 5 && i <= 8) {
+        auto choose =
+            e->addAction(w->style()->standardIcon(QStyle::SP_DialogOpenButton),
+                         QLineEdit::TrailingPosition);
+        connect(choose, &QAction::triggered, e, [e] {
+          auto path = QFileDialog::getOpenFileName(e, "选择材料数据");
+          if (!path.isEmpty())
+            e->setText(path);
+        });
+      }
+      inputs << e;
+    }
+    l->addRow(cdp);
+
     auto E = field(l, "杨氏模量 (Pa)", "elasticE", "");
     auto nu = field(l, "泊松比", "elasticNu", "");
     auto stiffness = new QTableWidget(3, 3);
@@ -2903,20 +3003,63 @@ class PartOperations final : public QWidget {
                    "C1133\nC2222    C2233    C3333\nC2323    C3131    C1212");
     l->addRow(legend);
     l->addRow(stiffness);
+    auto advanced = new QCheckBox("高级参数");
+    advanced->setObjectName("materialAdvanced");
+    l->addRow(advanced);
+    auto density =
+        field(l, "常规 → 密度", "materialDensity", props["density"].toString());
+    auto alpha = field(l, "机械 → 热膨胀系数", "materialExpansion",
+                       props["expansion"].toString());
+    auto conductivity = field(l, "热 → 热导率", "materialConductivity",
+                              props["conductivity"].toString());
+    auto heat = field(l, "热 → 比热", "materialHeat", props["heat"].toString());
+    auto behaviorAction = [=](QMenu *menu, QString label, QLineEdit *e) {
+      auto action = menu->addAction(label);
+      connect(action, &QAction::triggered, e, [=] {
+        advanced->setChecked(true);
+        e->setFocus();
+        e->selectAll();
+      });
+      connect(type, &QComboBox::currentIndexChanged, action,
+              [=](int k) { action->setEnabled(k != 6); });
+    };
+    behaviorAction(general, "密度", density);
+    behaviorAction(mechanical, "热膨胀", alpha);
+    behaviorAction(thermal, "热导率", conductivity);
+    behaviorAction(thermal, "比热", heat);
     auto toggle = [=](int idx) {
-      l->setRowVisible(E, idx == 0);
-      l->setRowVisible(nu, idx == 0);
+      bool elastic = idx == 0 || idx == 2 || idx == 6;
+      l->setRowVisible(E, elastic);
+      l->setRowVisible(nu, elastic);
+      l->setRowVisible(cdp, idx == 6);
+      for (int i = 9; i < inputs.size(); ++i)
+        cdpForm->setRowVisible(inputs[i], advanced->isChecked());
+      for (auto e : {density, alpha, conductivity, heat})
+        l->setRowVisible(e, advanced->isChecked() && idx != 6);
+      l->setRowVisible(data, idx >= 2 && idx <= 5);
+      legendData->setText(QStringList{
+          "", "", "屈服应力, 塑性应变 · 每行一对，从零应变开始", "C10, D1",
+          "μ₁, α₁, ν₁", "D1111 至 D3333 … D2323 · 按 Abaqus 顺序输入 21 项"}
+                              .value(idx));
+      l->setRowVisible(legendData, idx >= 2 && idx <= 5);
       l->setRowVisible(legend, idx == 1);
       l->setRowVisible(stiffness, idx == 1);
       dialog->adjustSize();
     };
     connect(type, &QComboBox::currentIndexChanged, dialog, toggle);
+    connect(advanced, &QCheckBox::toggled, dialog,
+            [=] { toggle(type->currentIndex()); });
     toggle(0);
     if (source) {
       name->setText(existing);
       name->setReadOnly(true);
-      type->setCurrentIndex(original["type"] == "ComputeElasticityTensor" ? 1
-                                                                          : 0);
+      type->setCurrentIndex(original["type"] == "AbaqusCDP" ? 6
+                            : original["type"] == "ComputeElasticityTensor"
+                                ? 1
+                                : props["kind"].toInt());
+      advanced->setChecked(
+          props.contains("density") || props.contains("expansion") ||
+          props.contains("heat") || props.contains("conductivity"));
       type->setEnabled(false);
       E->setText(original["youngs_modulus"].toString());
       nu->setText(original["poissons_ratio"].toString());
@@ -2931,7 +3074,81 @@ class PartOperations final : public QWidget {
       edit.name = name->text().trimmed();
       if (existing.isEmpty())
         validate(edit.kind, edit.name);
+      int k = type->currentIndex();
+      QVariantMap behavior;
+      if (k >= 2 && k <= 5) {
+        behavior["kind"] = k;
+        auto rows =
+            data->toPlainText().trimmed().split('\n', Qt::SkipEmptyParts);
+        require(!rows.isEmpty(), "请输入材料参数");
+        double last = -1;
+        QStringList normalized;
+        if (k != 2)
+          rows = {rows.join(" ")};
+        for (auto row : rows) {
+          auto items = tokens(row.replace(',', ' '));
+          require(items.size() == (k == 5   ? 21
+                                   : k == 4 ? 3
+                                            : 2),
+                  "参数个数不正确");
+          QList<double> x;
+          for (auto value : items) {
+            bool ok;
+            double n = value.toDouble(&ok);
+            require(ok && std::isfinite(n), "请输入有限数值");
+            x << n;
+          }
+          if (k == 2) {
+            require(x[0] > 0 && (last < 0 ? x[1] == 0 : x[1] > last),
+                    "屈服应力须为正，塑性应变从 0 开始递增");
+            last = x[1];
+          } else if (k == 3)
+            require(x[0] > 0 && x[1] >= 0, "要求 C10 > 0 且 D1 ≥ 0");
+          else if (k == 4)
+            require(x[0] > 0 && x[1] != 0 && x[2] > -1 && x[2] < .5,
+                    "请检查 μ、α 和泊松比");
+          else {
+            // Abaqus gives the upper triangle by columns.
+            double L[6][6] = {};
+            int n = 0;
+            for (int i = 0; i < 6; ++i)
+              for (int j = 0; j <= i; ++j) {
+                double d = x[n++];
+                for (int t = 0; t < j; ++t)
+                  d -= L[i][t] * L[j][t];
+                if (i == j)
+                  require(d > 0 && std::isfinite(d), "刚度矩阵须正定");
+                L[i][j] = i == j ? std::sqrt(d) : d / L[j][j];
+              }
+            normalized << items.mid(0, 8).join(", ")
+                       << items.mid(8, 8).join(", ")
+                       << items.mid(16).join(", ");
+            continue;
+          }
+          normalized << items.join(", ");
+        }
+        behavior["data"] = normalized.join("\n");
+      }
+      if (k != 6) {
+        for (auto e : {density, alpha, conductivity, heat}) {
+          if (e->text().trimmed().isEmpty())
+            continue;
+          bool ok;
+          double n = e->text().toDouble(&ok);
+          require(ok && std::isfinite(n) && (e == alpha || n > 0),
+                  "请检查密度与热参数");
+          behavior[e == density ? "density"
+                   : e == alpha ? "expansion"
+                   : e == heat  ? "heat"
+                                : "conductivity"] = n;
+        }
+      }
       auto commit = [&] {
+        if (!behavior.isEmpty() || original.contains("cae_behavior"))
+          edit.params["cae_behavior"] = behavior;
+        if (existing.isEmpty())
+          edit.params["cae_managed"] = true;
+
         if (existing.isEmpty()) {
           saveEdits({edit});
           return;
@@ -2941,6 +3158,11 @@ class PartOperations final : public QWidget {
                 "材料已变更，请重新打开");
         saveEdits({patch(r, edit.params)});
       };
+      if (k >= 3 && k <= 5) {
+        edit.params["type"] = "AbaqusMaterial";
+        commit();
+        return;
+      }
       if (type->currentIndex() == 1) {
         QStringList values;
         double c[9];
@@ -2976,7 +3198,112 @@ class PartOperations final : public QWidget {
                                                   static_cast<qlonglong>(e))
                                             : QVariant(e)},
                      {"poissons_ratio", p}};
+      if (k == 6) {
+        edit.params["type"] = "AbaqusCDP";
+        for (int i = 0; i < inputs.size(); ++i) {
+          auto value = inputs[i]->text().trimmed();
+          if (i >= 5 && i <= 8)
+            require(QFileInfo(value).isFile(), "请选择" + cdpNames[i]);
+          else {
+            bool ok;
+            double n = value.toDouble(&ok);
+            require(ok && std::isfinite(n) && n >= 0 && (i != 0 || n < 90) &&
+                        (i != 1 || n > 0) && (i != 2 || n > 1) &&
+                        (i != 3 || (n > .5 && n <= 1)) &&
+                        ((i != 9 && i != 10) || n <= 1) &&
+                        (i != 11 || value.toInt() > 0) && (i != 12 || n > 0),
+                    "检查" + cdpNames[i]);
+          }
+          edit.params[cdpKeys[i]] = value;
+        }
+      } else if (k == 2)
+        edit.params["type"] = "AbaqusMaterial";
       commit();
+    });
+  }
+  const QStringList categories{"实体", "壳", "梁", "桁架", "膜"};
+  const QStringList sectionTypes{"SolidSection", "ShellSection", "BeamSection",
+                                 "TrussSection", "MembraneSection"};
+  int dimension(int index) const {
+    return index == 0                 ? 3
+           : index == 1 || index == 4 ? 2
+           : index == 2 || index == 3 ? 1
+                                      : 0;
+  }
+  QString regionLabel() const {
+    return regionDim == 3 ? "体" : regionDim == 2 ? "面" : "边";
+  }
+  int category(Row *r) const {
+    return sectionTypes.indexOf(dataOf(r)["type"].toString());
+  }
+  void sectionEditor(QString title, int index, QString id = {}) {
+    auto section = byName("Sections", title);
+    auto original = dataOf(section);
+    auto l = form("编辑截面");
+    l->addRow("名称", new QLabel(title));
+    l->addRow("类别", new QLabel(categories[index]));
+    auto materials = new QComboBox;
+    materials->setObjectName("sectionChoiceMaterial");
+    for (auto row : rows(root("Materials"))) {
+      auto m = dataOf(row);
+      if (index == 2 && (m["type"] != "ComputeIsotropicElasticityTensor" ||
+                         !m["cae_behavior"].toMap().isEmpty()))
+        continue;
+      materials->addItem(row->text(0));
+    }
+    if (section)
+      materials->setCurrentIndex(
+          materials->findText(original["material"].toString()));
+    l->addRow("材料", materials);
+    QLineEdit *size = nullptr;
+    QComboBox *profile = nullptr;
+    QString parameter = index == 3 ? "area" : "thickness";
+    if (index == 2) {
+      profile = new QComboBox;
+      profile->setObjectName("sectionProfile");
+      QSettings lib(cae_profile::libraryPath(w), QSettings::IniFormat);
+      if (section)
+        profile->addItem(original["profile"].toString() + " (项目)",
+                         original["dimensions"]);
+      for (auto k : lib.childKeys())
+        profile->addItem(k, lib.value(k));
+      l->addRow("轮廓", profile);
+    } else if (index)
+      size = field(l, index == 3 ? "横截面积" : "厚度", "sectionSize",
+                   original.value(parameter, 1).toString());
+    accept(l, "sectionOk", [=] {
+      auto mat = byName("Materials", materials->currentText());
+      require(mat, "请选择有效材料");
+      QVariantMap values{{"type", sectionTypes[index]},
+                         {"material", mat->text(0)},
+                         {"cae_section", true}};
+      if (size) {
+        double n = size->text().toDouble();
+        require(n > 0 && std::isfinite(n), "厚度或面积必须为正数");
+        values[parameter] = n;
+      }
+      if (profile) {
+        auto dims = profile->currentData().toStringList();
+        require(dims.size() == 5, "请先创建梁轮廓");
+        values["profile"] = !id.isEmpty() && profile->currentIndex() == 0
+                                ? original["profile"]
+                                : profile->currentText();
+        values["dimensions"] = dims;
+      }
+      if (id.isEmpty()) {
+        validate("Sections", title);
+        ModelEdit edit;
+        edit.kind = "Sections";
+        edit.name = title;
+        edit.params = values;
+        edit.params["block"] = "";
+        saveEdits({edit});
+      } else {
+        auto r = byName("Sections", title);
+        require(r && keyOf(r) == id && dataOf(r) == original,
+                "截面已改变，请重新打开");
+        saveAssignments(records(), r, values);
+      }
     });
   }
   void sectionDialog() {
@@ -2985,81 +3312,390 @@ class PartOperations final : public QWidget {
                       w->unique_child_name(root("Sections"), "Section-1"));
     auto type = new QComboBox;
     type->setObjectName("sectionCategory");
-    type->addItems({"实体", "壳", "梁", "桁架", "膜"});
+    type->addItems(categories);
     l->addRow("类别", type);
     auto method = new QComboBox;
     l->addRow("类型", method);
     auto support = new QLabel;
-    support->setWordWrap(true);
     l->addRow(support);
+    const bool hasProfile =
+        !QSettings(cae_profile::libraryPath(w), QSettings::IniFormat)
+             .childKeys()
+             .isEmpty();
     auto change = [=](int i) {
       method->clear();
-      method->addItem(
-          QStringList{"均质", "均质壳", "梁轮廓", "桁架面积", "均质膜"}[i]);
-      support->setText(
-          i == 0 ? "体域 · 均质实体"
-                 : QString("%1 · 当前分析接口尚无对应的截面映射，不能指派")
-                       .arg(i == 2 || i == 3 ? "线域" : "面域"));
-      dialog->findChild<QPushButton *>("sectionContinue")->setEnabled(i == 0);
+      method->addItem(QStringList{"均质", "均质壳", "梁", "桁架", "均质膜"}[i]);
+      bool enabled = i != 2 || hasProfile;
+      support->setText(!enabled            ? "请先创建梁轮廓"
+                       : dimension(i) == 3 ? "适用于体域"
+                       : dimension(i) == 2 ? "适用于面域"
+                                           : "适用于边域");
+      dialog->findChild<QPushButton *>("sectionContinue")->setEnabled(enabled);
     };
     accept(
         l, "sectionContinue",
         [=] {
           auto title = name->text().trimmed();
           validate("Sections", title);
-          auto form2 = form("编辑截面");
-          form2->addRow("名称", new QLabel(title));
-          form2->addRow("类型", new QLabel("均质实体"));
-          auto materials = new QComboBox;
-          materials->setObjectName("sectionChoiceMaterial");
-          for (auto row : rows(root("Materials")))
-            materials->addItem(row->text(0));
-          form2->addRow("材料", materials);
-          accept(form2, "sectionOk", [=] {
-            validate("Sections", title);
-            require(byName("Materials", materials->currentText()),
-                    "请先创建材料");
-            ModelEdit edit;
-            edit.kind = "Sections";
-            edit.name = title;
-            edit.params = {{"type", "SolidSection"},
-                           {"material", materials->currentText()},
-                           {"block", ""}};
-            saveEdits({edit});
-          });
+          sectionEditor(title, type->currentIndex());
         },
         "继续…");
     connect(type, &QComboBox::currentIndexChanged, dialog, change);
-    change(0);
+    type->setCurrentIndex(regionDim == 3   ? 0
+                          : regionDim == 2 ? 1
+                          : hasProfile     ? 2
+                                           : 3);
+    change(type->currentIndex());
     dialog->adjustSize();
+  }
+
+  // Preserve creation order separately from the section library. A suppressed
+  // record remains in place, even if its section or its region disappears.
+  QVariantList records(Row *ownerPart = nullptr) const {
+    auto data = dataOf(ownerPart ? ownerPart : part());
+    if (data.contains("section_assignments"))
+      return data["section_assignments"].toList();
+    auto names = tokens(data["cell_groups"].toString()) +
+                 tokens(data["region_groups"].toString());
+    QVariantList result;
+    for (auto s : rows(root("Sections")))
+      for (auto g : tokens(dataOf(s)["block"].toString()))
+        if (names.contains(g))
+          result << record(g, s);
+    return result;
+  }
+  QVariantMap record(QString group, Row *s) const {
+    return {{"region", group},
+            {"section_id", keyOf(s)},
+            {"section", s->text(0)},
+            {"suppressed", false}};
+  }
+  Row *resolve(const QVariantMap &a) const {
+    for (auto r : rows(root("Sections")))
+      if (keyOf(r) == a["section_id"])
+        return r;
+    return nullptr;
+  }
+  QList<int> active(const QVariantList &list, QString group) const {
+    QList<int> ids;
+    for (int i = 0; i < list.size(); i++) {
+      auto a = list[i].toMap();
+      if (a["region"] == group && !a["suppressed"].toBool())
+        ids << i;
+    }
+    return ids;
+  }
+  QStringList assignments(QString group) const {
+    QStringList names;
+    auto list = records();
+    for (int i : active(list, group)) {
+      auto r = resolve(list[i].toMap());
+      names << (r ? r->text(0) : QString());
+    }
+    return names;
+  }
+  void saveAssignments(const QVariantList &next, Row *edited = nullptr,
+                       QVariantMap changes = {}) {
+    QList<ModelEdit> edits;
+    if (!edited) {
+      require(part() && dataOf(part())["brep"] == file, "部件已改变");
+      edits << patch(part(), {{"section_assignments", next}});
+    }
+    // Project all live assignments to Sections (preflight), only the last
+    // active assignment for each volume to Materials (solver input).
+    QHash<Row *, QStringList> sectionBlocks, matBlocks;
+    QSet<QString> touched;
+    QSet<Row *> managed;
+    for (auto p : rows(root("Parts"))) {
+      if (!edited && p != part())
+        continue;
+      auto old = records(p), list = edited ? old : next;
+      for (const auto &v : old + list) {
+        auto a = v.toMap();
+        touched.insert(a["region"].toString());
+        auto r = resolve(a);
+        if (auto m = byName("Materials", dataOf(r)["material"].toString()))
+          managed.insert(m);
+      }
+      for (int i = 0; i < list.size(); i++) {
+        auto a = list[i].toMap();
+        auto r = resolve(a);
+        if (!r || a["suppressed"].toBool())
+          continue;
+        auto g = a["region"].toString();
+        sectionBlocks[r] << g;
+        auto m =
+            byName("Materials",
+                   (r == edited ? changes : dataOf(r))["material"].toString());
+        if (!m)
+          continue;
+        managed.insert(m);
+        if (category(r) == 0 && active(list, g).last() == i)
+          matBlocks[m] << g;
+      }
+    }
+    for (auto kind : {"Sections", "Materials"})
+      for (auto row : rows(root(kind))) {
+        const bool section = row->parent() == root("Sections");
+        auto d = dataOf(row);
+        auto blocks = tokens(d["block"].toString());
+        auto updated = blocks;
+        for (auto g : touched)
+          updated.removeAll(g);
+        updated += section ? sectionBlocks.value(row) : matBlocks.value(row);
+        updated.removeDuplicates();
+        auto delta = row == edited ? changes : QVariantMap{};
+        if (!section && !managed.contains(row) && !d["cae_managed"].toBool())
+          continue;
+        if (!section && managed.contains(row) && !d["cae_managed"].toBool())
+          delta["cae_managed"] = true;
+        if (updated != blocks)
+          delta["block"] = updated.join(" ");
+        if (!delta.isEmpty())
+          edits << patch(row, delta);
+      }
+    saveEdits(edits);
   }
   void assignTo(QString title) {
     auto r = byName("Sections", title);
-    require(r && dataOf(r)["type"] == "SolidSection", "请选择均质实体截面");
-    auto mat = byName("Materials", dataOf(r)["material"].toString());
-    require(mat, "材料引用已失效，请修复截面");
-    require(part() && dataOf(part())["brep"].toString() == file,
-            "部件已改变，请重选区域");
-    QStringList block = tokens(dataOf(r)["block"].toString());
-    auto matBlock = tokens(dataOf(mat)["block"].toString());
-    for (auto id : selected) {
+    require(r && dimension(category(r)) == regionDim,
+            "请选择与所选区域维度一致的截面");
+    require(byName("Materials", dataOf(r)["material"].toString()),
+            "材料引用已失效，请修复截面");
+    auto list = records();
+    require(replaceIndex < 0 ||
+                (list == editingRecords && selected.size() == 1),
+            "编辑指派时请选择一个区域，并检查记录是否已变更");
+    auto ordered = selected.values();
+    std::sort(ordered.begin(), ordered.end());
+    for (int id : ordered) {
       auto g = groups.value(id - 1);
-      require(!g.isEmpty() && w->mesh_snapshot_.has_group(g, 3),
-              "体域引用已过期，请重选");
-      if (!block.contains(g))
-        block << g;
-      if (!matBlock.contains(g))
-        matBlock << g;
+      require(!g.isEmpty(), "区域引用已过期，请重选");
+      auto a = record(g, r);
+      if (replaceIndex >= 0) {
+        a["suppressed"] = list[replaceIndex].toMap()["suppressed"];
+        list[replaceIndex] = a;
+      } else
+        list << a;
     }
-    for (auto g : block)
-      require(w->mesh_snapshot_.has_group(g, 3),
-              "截面已有过期引用，请在管理器中重新指定");
-    QList<ModelEdit> changes{patch(r, {{"block", block.join(" ")}})};
-    if (dataOf(mat)["type"] == "ComputeIsotropicElasticityTensor" ||
-        dataOf(mat)["type"] == "ComputeElasticityTensor")
-      changes << patch(mat, {{"block", matBlock.join(" ")}});
-    saveEdits(changes);
-    say("已指派 " + title + " · " + block.join(", "));
+    saveAssignments(list);
+    say("已指派 " + title);
+  }
+  QVariantMap previewAxes;
+  gp_Vec tangent(int i, gp_Pnt &pt) const {
+    auto e = TopoDS::Edge(regions(i));
+    BRepAdaptor_Curve c(e);
+    gp_Vec t;
+    c.D1((c.FirstParameter() + c.LastParameter()) / 2, pt, t);
+    if (e.Orientation() == TopAbs_REVERSED)
+      t.Reverse();
+    return t.Normalized();
+  }
+  void directionDialog() {
+    auto list = records();
+    for (int i : selected) {
+      auto ids = active(list, groups[i - 1]);
+      require(!ids.isEmpty() &&
+                  category(resolve(list[ids.last()].toMap())) == 2,
+              "请先为所选边指派梁截面");
+    }
+    phaseTo(Inspect, "输入近似 n₁ 方向并确认局部轴");
+    auto l = form("指派梁截面方向");
+    auto input = field(l, "近似 n₁ 方向", "beamDirection", "0, 0, -1");
+    accept(
+        l, "directionOk",
+        [=] {
+          auto values = tokens(input->text().replace(',', ' '));
+          require(values.size() == 3, "请输入三个分量");
+          QVariantList components;
+          for (const auto &value : values) {
+            bool ok;
+            double d = value.toDouble(&ok);
+            require(ok && std::isfinite(d), "方向分量无效");
+            components << d;
+          }
+          gp_Vec n(coords(components));
+          QVariantMap axes;
+          for (int i : selected) {
+            gp_Pnt pt;
+            auto t = tangent(i, pt);
+            auto v = n - t * n.Dot(t);
+            require(v.Magnitude() > 1e-9, "方向不能为零或平行于边");
+            axes[groups[i - 1]] = xyz(v.Normalized());
+          }
+          previewAxes = axes;
+          update();
+          auto confirm = form("确认梁截面方向");
+          confirm->addRow(new QLabel("请核对局部 1、2 轴方向"));
+          accept(
+              confirm, "directionConfirm",
+              [=] {
+                require(part() && records() == list &&
+                            dataOf(part())["brep"] == file,
+                        "部件或截面已改变");
+                auto saved = dataOf(part())["beam_axes"].toMap();
+                saved.insert(axes);
+                saveEdits({patch(part(), {{"beam_axes", saved}})});
+              },
+              "确定");
+        },
+        "继续…");
+  }
+  gp_Vec beamAxis(int i, const QVariantMap &section, const QVariant &value) {
+    gp_Pnt pt;
+    auto t = tangent(i, pt);
+    auto angle = section["dimensions"].toStringList().value(4).toDouble();
+    return gp_Vec(coords(value))
+        .Rotated(gp_Ax1(pt, gp_Dir(t)), angle * std::acos(-1.) / 180.);
+  }
+  void drawAxes(QPainter &p, int i) {
+    auto g = groups.value(i - 1);
+    auto list = records();
+    auto ids = active(list, g);
+    if (ids.isEmpty())
+      return;
+    auto r = resolve(list[ids.last()].toMap());
+    if (category(r) != 2)
+      return;
+    auto value =
+        previewAxes.value(g, dataOf(part())["beam_axes"].toMap().value(g));
+    if (value.toList().size() != 3)
+      return;
+    gp_Pnt pt;
+    auto t = tangent(i, pt), axis = beamAxis(i, dataOf(r), value);
+    auto origin = project(pt);
+    for (int k = 1; k <= 2; ++k) {
+      auto end = project(
+          pt.Translated((k == 1 ? axis : t.Crossed(axis)) * span * .15));
+      p.setPen(QPen(QColor(k == 1 ? "#ff6347" : "#7cfc64"), 2));
+      p.drawLine(origin, end);
+      p.drawText(end + QPointF(4, -2), "n" + QString::number(k));
+      if (QLineF(origin, end).length() < 3)
+        p.drawEllipse(origin, 4, 4);
+    }
+  }
+  QString materialKeywords(QString name, QVariantMap m) {
+    auto props = m["cae_behavior"].toMap();
+    int k = props["kind"].toInt();
+    QStringList lines{"*MATERIAL, NAME=" + name};
+    if (m["type"] == "ComputeElasticityTensor") {
+      auto c = tokens(m["C_ijkl"].toString());
+      require(c.size() == 9 && m["fill_method"] == "symmetric9",
+              "请使用正交各向异性刚度");
+      lines << "*ELASTIC, TYPE=ORTHOTROPIC"
+            << QStringList{c[0], c[1], c[3], c[2], c[4], c[5], c[8], c[7]}.join(
+                   ", ")
+            << c[6];
+    } else if (k == 0 || k == 2) {
+      require(m["type"] == "ComputeIsotropicElasticityTensor" || k == 2,
+              "该材料请在 MOOSE 输入中检查");
+      lines << "*ELASTIC"
+            << m["youngs_modulus"].toString() + ", " +
+                   m["poissons_ratio"].toString();
+    }
+    if (k >= 2 && k <= 5)
+      lines << QStringList{"*PLASTIC", "*HYPERELASTIC, NEO HOOKE",
+                           "*HYPERFOAM, N=1",
+                           "*ELASTIC, TYPE=ANISOTROPIC"}[k - 2]
+            << props["data"].toString();
+    for (auto key : QStringList{"density", "expansion", "conductivity", "heat"})
+      if (props.contains(key))
+        lines << (key == "heat" ? "*SPECIFIC HEAT" : "*" + key.toUpper())
+              << props[key].toString();
+    return lines.join("\n");
+  }
+  QString keywords() {
+    auto list = records();
+    for (auto entry : list) {
+      auto a = entry.toMap();
+      require(a["suppressed"].toBool() ||
+                  groups.contains(a["region"].toString()),
+              "存在过期指派，请先在管理器中修复");
+    }
+    QStringList definitions, sections, seen;
+    for (int i = 0; i < groups.size(); ++i) {
+      auto g = groups[i];
+      auto ids = active(list, g);
+      if (ids.isEmpty()) {
+        sections << "** 未指派 " + g;
+        continue;
+      }
+      auto r = resolve(list[ids.last()].toMap());
+      require(r && dimension(category(r)) == regionDim,
+              "截面引用失效，请检查管理器");
+      auto d = dataOf(r);
+      auto name = d["material"].toString();
+      auto mat = byName("Materials", name);
+      require(mat, "材料失效，请先修复");
+      auto m = dataOf(mat);
+      if (ids.size() > 1)
+        sections << "** 重叠 · 仅显示生效项";
+      sections << "** " + r->text(0);
+      if (category(r) == 2) {
+        auto dims = d["dimensions"].toStringList();
+        require(dims.size() == 5 &&
+                    m["type"] == "ComputeIsotropicElasticityTensor" &&
+                    m["cae_behavior"].toMap().isEmpty(),
+                "一般梁截面需要有效轮廓与各向同性弹性材料");
+        auto value = dataOf(part())["beam_axes"].toMap().value(g);
+        require(value.toList().size() == 3, "请先指派梁截面方向");
+        auto n = beamAxis(i + 1, d, value);
+        auto p = cae_profile::calculate(dims[0].toInt(), dims[1].toDouble(),
+                                        dims[2].toDouble(), dims[3].toDouble());
+        auto numbers = [](std::initializer_list<double> seq) {
+          QStringList s;
+          for (auto x : seq)
+            s << QString::number(x, 'g', 14);
+          return s.join(", ");
+        };
+        double E = m["youngs_modulus"].toDouble(),
+               G = E / (2 * (1 + m["poissons_ratio"].toDouble()));
+        if (dims[0].toInt() >= 3)
+          sections << "** J 采用薄壁近似";
+        sections << "*BEAM GENERAL SECTION, SECTION=GENERAL, ELSET=" + g
+                 << numbers({p.A, p.ix, p.ixy, p.iy, p.J})
+                 << numbers({n.X(), n.Y(), n.Z()}) << numbers({E, G});
+        continue;
+      }
+      if (!seen.contains(name)) {
+        definitions << materialKeywords(name, m);
+        seen << name;
+      }
+      QString kind = category(r) == 1   ? "SHELL"
+                     : category(r) == 4 ? "MEMBRANE"
+                                        : "SOLID";
+      sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name
+               << d[category(r) == 3 ? "area" : "thickness"].toString();
+    }
+    require(!sections.empty(), "当前部件没有物理区域");
+    return (definitions + sections).join("\n") + "\n";
+  }
+  void previewInput() {
+    auto text = keywords();
+    auto l = form("属性关键字");
+    l->addRow(
+        new QLabel("当前部件 · 仅供匹配同名 ELSET 的 Abaqus 输入片段使用"));
+    auto output = new QPlainTextEdit(text);
+    output->setReadOnly(true);
+    output->setObjectName("propertyInput");
+    output->setMinimumSize(570, 275);
+    l->addRow(output);
+    auto save = new QPushButton("另存为…");
+    l->addRow(save);
+    connect(save, &QPushButton::clicked, dialog, [=] {
+      safe([&] {
+        auto path = QFileDialog::getSaveFileName(dialog, "保存属性片段",
+                                                 "properties.inp");
+        if (path.isEmpty())
+          return;
+        QSaveFile file(path);
+        auto bytes = text.toUtf8();
+        require(file.open(QIODevice::WriteOnly) &&
+                    file.write(bytes) == bytes.size() && file.commit(),
+                "写入失败");
+      });
+    });
+    accept(l, "previewClose", [this] { cancel(); }, "关闭");
   }
   void completeSelection() {
     if (phase == PathFaces) {
@@ -3074,12 +3710,16 @@ class PartOperations final : public QWidget {
     }
     if (phase != Cells && phase != Assign)
       return;
-    require(!selected.isEmpty(), "请至少选择一个体");
+    require(!selected.isEmpty(), "请至少选择一个区域");
     if (phase == Cells) {
       beginPartition();
       return;
     }
-    phaseTo(Inspect, "核对体域和截面");
+    if (orienting) {
+      directionDialog();
+      return;
+    }
+    phaseTo(Inspect, "核对区域和截面");
     auto l = form("编辑截面指派");
     QStringList names;
     for (int i : selected)
@@ -3088,9 +3728,15 @@ class PartOperations final : public QWidget {
     auto c = new QComboBox;
     c->setObjectName("assignChoice");
     for (auto r : rows(root("Sections")))
-      if (dataOf(r)["type"] == "SolidSection" &&
+      if (dimension(category(r)) == regionDim &&
           byName("Materials", dataOf(r)["material"].toString()))
         c->addItem(r->text(0), dataOf(r)["material"]);
+    if (replaceIndex >= 0)
+      c->setCurrentText(
+          editingRecords.value(replaceIndex).toMap()["section"].toString());
+    if (!c->count())
+      l->addRow(
+          new QLabel("没有匹配的截面，请先创建" + regionLabel() + "域截面"));
     l->addRow("截面", c);
     auto material = new QLabel(c->currentData().toString());
     l->addRow("材料", material);
@@ -3103,107 +3749,166 @@ class PartOperations final : public QWidget {
     auto list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list->addItems(groups);
-    l->addRow("物理体组", list);
+    list->setObjectName("regionSets");
+    l->addRow(regionLabel() + "域", list);
     accept(l, "chooseSetOk", [=] {
       selected.clear();
       for (auto r : list->selectedItems())
         selected << list->row(r) + 1;
-      require(!selected.empty(), "请选择体组");
+      require(!selected.empty(), "请选择区域");
       completeSelection();
     });
   }
+  void beginAssign() {
+    require(groups.size() == regionCount() && !groups.isEmpty(),
+            "区域与几何不一致，请重新生成部件");
+    phaseTo(Assign,
+            "选择" + regionLabel() + " · Shift 加选 / Ctrl 减选 · 中键完成");
+  }
   void manager() {
-    phaseTo(Inspect, "选择表格中的行定位区域");
+    phaseTo(Inspect, "选择行定位区域 · 单击左侧图标抑制或恢复指派");
     auto l = form("截面指派管理器");
-    auto table = new QTableWidget(0, 4);
+    auto table = new QTableWidget(0, 6);
     table->setObjectName("assignmentTable");
     table->setSelectionMode(QAbstractItemView::SingleSelection);
-    table->setFocusPolicy(Qt::ClickFocus);
-    table->setHorizontalHeaderLabels({"体域", "截面", "材料", "状态"});
+    table->setHorizontalHeaderLabels(
+        {"区域", "截面", "材料", "状态", "", "类型"});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    auto add = [&](QString group, QString section, QString mat,
-                   QString status) {
-      int i = table->rowCount();
-      table->insertRow(i);
+    table->horizontalHeader()->moveSection(4, 0);
+    table->horizontalHeader()->moveSection(2, 1);
+    table->horizontalHeader()->moveSection(5, 2);
+    table->horizontalHeader()->moveSection(4, 3);
+    auto list = records();
+    for (int i = 0; i < list.size() + groups.size(); ++i) {
+      bool empty = i >= list.size();
+      auto a = list.value(i).toMap();
+      QString g = empty ? groups[i - list.size()] : a["region"].toString();
+      auto ids = active(list, g);
+      if (empty && !ids.isEmpty())
+        continue;
+      auto r = resolve(a);
+      auto mat = dataOf(r)["material"].toString();
+      bool off = a["suppressed"].toBool();
+      bool bad =
+          !empty && (!groups.contains(g) || !r || !byName("Materials", mat) ||
+                     dimension(category(r)) != regionDim);
+      QString status = empty                       ? "未指派"
+                       : off                       ? "已抑制"
+                       : !groups.contains(g)       ? "区域过期"
+                       : !r                        ? "截面失效"
+                       : !byName("Materials", mat) ? "材料失效"
+                       : bad                       ? "维度不符"
+                       : ids.size() == 1           ? "已指派"
+                       : ids.last() == i           ? "重叠 · 生效"
+                                                   : "重叠 · 被覆盖";
+      int row = table->rowCount();
+      table->insertRow(row);
       int col = 0;
-      for (auto s : {group, section, mat, status})
-        table->setItem(i, col++, new QTableWidgetItem(s));
-    };
-    for (auto g : groups) {
-      auto assigned = assignments(g);
-      if (assigned.isEmpty())
-        add(g, "", "", "未指派");
-      for (auto s : assigned) {
-        auto m = dataOf(byName("Sections", s))["material"].toString();
-        add(g, s, m,
-            !byName("Materials", m) ? "材料失效"
-            : assigned.size() > 1   ? "重叠 · 需处理"
-                                    : "已指派");
-        if (assigned.size() > 1)
-          table->item(table->rowCount() - 1, 3)
-              ->setBackground(QColor("#ffd653"));
-      }
+      for (auto s :
+           QStringList{g, r ? r->text(0) : a["section"].toString(), mat, status,
+                       empty ? ""
+                       : off ? "✕"
+                             : "✓",
+                       categories.value(category(r))})
+        table->setItem(row, col++, new QTableWidgetItem(s));
+      table->item(row, 4)->setForeground(QColor(off ? "#bd3434" : "#12824c"));
+      if (!empty)
+        table->item(row, 4)->setToolTip(off ? "恢复" : "抑制");
+      table->item(row, 3)->setBackground(QColor(empty            ? "#d6e8fa"
+                                                : off            ? "#dedede"
+                                                : bad            ? "#ffa595"
+                                                : ids.size() > 1 ? "#ffd653"
+                                                                 : "#9ee4b1"));
     }
-    for (auto r : rows(root("Sections")))
-      for (auto g : tokens(dataOf(r)["block"].toString()))
-        if (!w->mesh_snapshot_.has_group(g, 3))
-          add(g, r->text(0), dataOf(r)["material"].toString(), "区域过期");
     table->horizontalHeader()->setSectionResizeMode(
         QHeaderView::ResizeToContents);
     table->horizontalHeader()->setStretchLastSection(true);
-    table->setMinimumWidth(510);
-    table->setMaximumHeight(148);
+    table->setMinimumWidth(615);
+    table->setMaximumHeight(215);
     l->addRow(table);
-    auto remove = new QPushButton("删除所选指派");
-    remove->setObjectName("unassign");
-    remove->setEnabled(false);
-    l->addRow(remove);
-    connect(table, &QTableWidget::currentCellChanged, this,
-            [this, table, remove](int row, int, int, int) {
+    l->addRow(new QLabel(
+        "绿色 已指派    蓝色 未指派    红色 引用失效\n黄色 "
+        "重叠时最后一条有效指派生效。MOOSE 提交前须消除主截面重叠。"));
+    auto actions = new QHBoxLayout;
+    l->addRow(actions);
+    auto action = [&](QString title, QString id) {
+      auto b = new QPushButton(title);
+      b->setObjectName(id);
+      actions->addWidget(b);
+      return b;
+    };
+    auto create = action("创建…", "managerCreate");
+    auto change = action("编辑…", "managerEdit");
+    auto move = action("编辑区域…", "managerRegion");
+    auto remove = action("删除", "unassign");
+    auto close = action("关闭", "managerClose");
+    for (auto b : {change, move, remove})
+      b->setEnabled(false);
+    connect(table, &QTableWidget::currentCellChanged, dialog,
+            [=](int row, int, int, int) {
               if (row < 0)
                 return;
               selected.clear();
               int id = groups.indexOf(table->item(row, 0)->text());
               if (id >= 0)
                 selected.insert(id + 1);
-              remove->setEnabled(!table->item(row, 1)->text().isEmpty());
+              remove->setEnabled(row < list.size());
+              move->setEnabled(remove->isEnabled());
+              change->setEnabled(remove->isEnabled() && id >= 0);
               update();
             });
-    connect(remove, &QPushButton::clicked, this, [=] {
+    auto modify = [=](bool erase) {
       safe([&] {
         int row = table->currentRow();
-        if (row < 0)
-          return;
-        auto g = table->item(row, 0)->text();
-        auto s = byName("Sections", table->item(row, 1)->text());
-        require(s, "截面已改变，请重新打开管理器");
-        auto d = dataOf(s);
-        auto blocks = tokens(d["block"].toString());
-        blocks.removeAll(g);
-        auto material = d["material"].toString();
-        auto m = byName("Materials", material);
-        QList<ModelEdit> edits{patch(s, {{"block", blocks.join(" ")}})};
-        bool shared = false;
-        for (auto r : rows(root("Sections")))
-          if (r != s && dataOf(r)["material"] == material &&
-              tokens(dataOf(r)["block"].toString()).contains(g))
-            shared = true;
-        if (!shared && m &&
-            (dataOf(m)["type"] == "ComputeIsotropicElasticityTensor" ||
-             dataOf(m)["type"] == "ComputeElasticityTensor")) {
-          auto existing = tokens(dataOf(m)["block"].toString());
-          existing.removeAll(g);
-          edits << patch(m, {{"block", existing.join(" ")}});
+        require(list == records() && row >= 0 && row < list.size(),
+                "请重新选择指派");
+        auto changed = list;
+        if (erase)
+          changed.removeAt(row);
+        else {
+          auto a = changed[row].toMap();
+          a["suppressed"] = !a["suppressed"].toBool();
+          changed[row] = a;
         }
-        saveEdits(edits);
+        saveAssignments(changed);
         manager();
       });
+    };
+    connect(table, &QTableWidget::cellClicked, dialog, [=](int row, int col) {
+      if (col == 4 && row < list.size())
+        modify(false);
     });
-    auto close = new QPushButton("关闭");
-    close->setObjectName("managerClose");
-    l->addRow(close);
-    connect(close, &QPushButton::clicked, this, [this] { cancel(); });
+    connect(remove, &QPushButton::clicked, dialog, [=] { modify(true); });
+    connect(create, &QPushButton::clicked, dialog, [this] {
+      safe([&] {
+        cancel();
+        beginAssign();
+      });
+    });
+    auto edit = [=](bool repick) {
+      safe([&] {
+        replaceIndex = table->currentRow();
+        editingRecords = list;
+        require(list == records() && replaceIndex >= 0 &&
+                    replaceIndex < list.size(),
+                "请重新选择指派");
+        dismiss();
+        beginAssign();
+        if (repick) {
+          selected.clear();
+          update();
+        } else
+          completeSelection();
+      });
+    };
+    connect(change, &QPushButton::clicked, dialog, [=] { edit(false); });
+    connect(move, &QPushButton::clicked, dialog, [=] { edit(true); });
+    connect(table, &QTableWidget::cellDoubleClicked, dialog, [=](int, int col) {
+      if (col != 4 && change->isEnabled())
+        edit(false);
+    });
+    connect(close, &QPushButton::clicked, dialog, [this] { cancel(); });
     showForm();
   }
   void start(QString id) {
@@ -3221,12 +3926,32 @@ class PartOperations final : public QWidget {
       materialDialog();
       return;
     }
+    if (id == "editSection") {
+      auto r = w->model_tree_->currentItem();
+      require(r && r->parent() == root("Sections") && category(r) >= 0,
+              "请选择截面");
+      sectionEditor(r->text(0), category(r), keyOf(r));
+      return;
+    }
     if (id == "newSection") {
+      if (w->active_part_item())
+        regionDim =
+            dataOf(w->active_part_item()).value("region_dim", 3).toInt();
       sectionDialog();
       return;
     }
     if (!load())
       return;
+    if (id == "previewInput") {
+      previewInput();
+      return;
+    }
+    if (id == "beamOrientation") {
+      require(regionDim == 1, "请选择线部件");
+      orienting = true;
+      beginAssign();
+      return;
+    }
     if (id == "createDatum") {
       datumDialog();
       return;
@@ -3257,11 +3982,8 @@ class PartOperations final : public QWidget {
       partitionDialog();
     else if (id == "sectionManager")
       manager();
-    else {
-      require(groups.size() == solids.Extent(),
-              "该部件没有可用的实体物理组，请先创建体组");
-      phaseTo(Assign, "选择体域 · Shift 加选 / Ctrl 减选 · 中键完成");
-    }
+    else
+      beginAssign();
   }
 
 public:
@@ -3403,10 +4125,16 @@ public:
             [this] { safe([&] { start("createDatum"); }); });
     partition = command(toolsMenu, "切分…", "cellPartition", false, "切分");
     command(matMenu, "创建…", "newMaterial", true, "材料");
-    command(matMenu, "编辑选中弹性材料…", "editElastic", true, "编辑");
+    command(matMenu, "编辑选中材料…", "editElastic", true, "编辑");
     command(secMenu, "创建…", "newSection", true, "截面");
+    auto editSection = secMenu->addAction("编辑选中截面…");
+    editSection->setObjectName("editSection");
+    connect(editSection, &QAction::triggered, this,
+            [this] { safe([&] { start("editSection"); }); });
     command(assignMenu, "截面…", "assignSection", true, "指派");
-    command(assignMenu, "截面指派管理器…", "sectionManager", true, "管理");
+    command(secMenu, "指派管理器…", "sectionManager", true, "管理");
+    command(assignMenu, "梁截面方向…", "beamOrientation", true, "方向");
+    command(assignMenu, "属性关键字…", "previewInput", true, "输入");
     auto notice = new QWidget;
     centerLayout->addWidget(notice);
     auto message = new QHBoxLayout(notice);

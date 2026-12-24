@@ -14,7 +14,9 @@
 
 [R06 复杂切分与 MCP 验收记录](p0-r06/verification.md) · [R06 本地视频](p0-r06/cae-ui-tour.mp4)
 
-**R06 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分、共节点与本轮 MCP 回归看 R06。六批均为本机定向验证，待 Abaqus 实机核对和客户签收。
+[R07 区域、材料、截面与 MCP 验收记录](p0-r07/verification.md) · [R07 本地视频](p0-r07/cae-ui-tour.mp4)
+
+**R07 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派和本轮 MCP 回归看 R07。七批均为本机定向验证，待 Abaqus 实机核对和客户签收。
 
 ## 验收结论
 
@@ -24,7 +26,7 @@
 |---|---|---|
 | 工程能否容纳多个模型 | R02 同库双模型已验材料、网格、历史作业隔离及重开 | 复杂依赖、多个视口和跨模型结果来源 |
 | 任意特征能否重建 | R03 已验拉伸、贯穿孔、一次二分的重放、抑制与删除。R05 已验支承面重选、特征 ID 保持。R06 已验连续切分、抑制恢复、八域重建 | 分支依赖和任意失效边面定位 |
-| 工字梁可以按两个翼缘内面分为三域吗 | [R06](p0-r06/verification.md) 已沿上、下翼缘内面切为三域，复核抑制恢复、腹板截面和两处共享网格 | 三域多材料、装配级切分与求解输入 |
+| 工字梁可以按两个翼缘内面分为三域吗 | [R06](p0-r06/verification.md) 已沿上、下翼缘内面切为三域，复核抑制恢复、腹板截面和两处共享网格 | R07 已验三域双材料输入。待装配级切分与求解 |
 | 分析流程是否真实闭环 | 有预检和已有结果切换 | 两次实际提交，逐一追溯输入、网格、日志和结果 |
 | 是否完全移除了旧界面 | 网格示例、结果树、R04 部件和独立草图及 R05 面上加工的视口内入口已验证 | 旧布局、工具菜单、快捷键、异常退出及其他入口逐项回归 |
 
@@ -39,7 +41,7 @@
 | [折线工具](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skelinesbtn.htm)与[约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeconstrainbtn.htm) | 中键结束线链和退出工具有本机证据。[V002–003](CAE交互逐条验收.html#V002) 部分输入由程序调用，方向框选、回车和双击结束属客户要求 | 分开验收默认中键行为和 CAD 快捷操作。逐个核对提示区、图标、过滤和冲突列表 |
 | [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。[R05](p0-r05/verification.md) 已验有效平行终止面和盲孔 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |
 | [切割平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) | 明确差异。[V014](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) 是历史录像。R01 移除额外的“继续”，新增三点和垂直直边的预览、回退与取消证据。[R06](p0-r06/verification.md) 补验曲边法向、基准轴、三点和多体创建 | 分别对单体、多体记录实际点击数、默认目标、切面预览与最终创建 |
-| [截面指派与重叠规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | 明确差异。Abaqus 重叠时后指派优先，本端 [V026](CAE交互逐条验收.html#V026) 黄色提醒并在预检阻止重叠主截面 | 用同一模型验证绿、黄、红三态、指派顺序和最终材料。记录是否保留本端业务限制，未决前标差异 |
+| [截面指派与重叠规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | [R07](p0-r07/verification.md) 已验绿、黄、红及最后生效顺序。抑制后按原顺序回退，恢复不改变优先级 | 项目 §1.4 仍要求 MOOSE 提交前消除主截面重叠。待实机签收 |
 | [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [V030–036](CAE交互逐条验收.html#V030)、[V092–094](CAE交互逐条验收.html#V092) 仅验从属实例、可见边和主轴。圆周例点“完成”，未录像核对中键 | 对比实例类型、方向选取、种子多选、自动偏移、预览取消。生成后按独立成员编辑验收 |
 | [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [V053–080](CAE交互逐条验收.html#V053) 的验证范围和指标受输入网格限制，局部边种子缺复杂控制，集合按本机文件内容复用 | 同一几何核对选择掩码、默认阈值、异常列表、转集合、重载和退出视角。比较等效指标的定义 |
 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm)与[相互作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) | [V081–086](CAE交互逐条验收.html#V081) 管理器可显示传递，实际只支持一个活动分析步。接触表单的分色和交换不代表接触可求解 | 核对创建与继续、可选步、变量、区域、编辑及取消，验证受限选项有明确原因，已有定义不被静默丢弃 |
@@ -83,16 +85,16 @@
 |---|---|---|---|
 | §5.1 切分方式 | 008、015 | [R06](p0-r06/verification.md) 工字梁多体框选和加减选、平面延伸、三点、曲边和直边法向、基准点轴面、分边及平面分面 | 非平面延伸与曲面最短路径、装配级切分、基准图形拾取及关联更新 |
 | §5.2 网格分区 | 008、015、016 | [R06](p0-r06/verification.md) 两翼缘内面连续切分，三域体积守恒，单独及级联抑制、恢复、重开与删除试切特征 | 自动切分或推荐面、复杂拓扑与跨特征撤销 |
-| §5.3 属性分区 | 009、010 | [R06](p0-r06/verification.md) 腹板钢截面，抑制后管理器显示区域过期，恢复后原组重新有效 | 三域不同材料、面边点兼容、重叠优先级及双向定位 |
+| §5.3 属性分区 | 009、010 | [R07](p0-r07/verification.md) 三域铜钢输入、重叠顺序与管理器反查。R06 已测切分抑制后的引用恢复 | 跨实例、混合拓扑和旧组迁移 |
 | §6.1 初始错位 | 011 | 部分 [V029–031](CAE交互逐条验收.html#V029) | 包围盒错位之外，测复杂形体重叠、初始手输平移旋转、批量摆放、原位放置、独立实例和应用后继续创建 |
 | §6.2 实例编辑 | 011、021 | 部分 [V034–036](CAE交互逐条验收.html#V034) | 复核锁定后拖动、缩放和镜像，比较局部更新前后未选实例的变换和标识。当前负缩放不能替代镜像 |
 | §6.3 实例阵列 | 012、021 | 部分 [V032–034](CAE交互逐条验收.html#V032)、[V048](CAE交互逐条验收.html#V048)、[V092–094](CAE交互逐条验收.html#V092) | 多种子、遮挡边、自选轴、整圆和部分圆、大阵列预览，确认后各成员可独立编辑，取消不新增 |
 | §6.4 装配选择 | 011、012、021 | 部分 [V035](CAE交互逐条验收.html#V035) | 补框选、颜色及部件名和实例名筛选，树与视口双向高亮，拖动轴手柄平移旋转及撤销 |
-| §7.1 材料组织 | 010、022 | 部分 [V016](CAE交互逐条验收.html#V016)、[V095–096](CAE交互逐条验收.html#V095) | 归类一般各向异性、弹塑性、超弹性、泡沫、热、密度。补混凝土损伤塑性、热膨胀及常用与高级参数切换，检查输入映射 |
-| §7.2 截面与材料 | 010、022 | 受限 [V016–018](CAE交互逐条验收.html#V016)、[V095](CAE交互逐条验收.html#V095) | 当前只演示均质实体。按体、面、线推荐兼容截面。对壳、梁、桁架、膜验证创建至指派和输入，不能靠灰显签收 |
-| §7.3 梁截面 | 022 | 受限 [V097–099](CAE交互逐条验收.html#V097) | 七种截面逐一复算面积、惯性矩和扭转常数，重点是非圆截面。定义梁局部方向、指派到边并检查结果 |
-| §7.4 指派粒度 | 009、010 | 部分 [V025–028](CAE交互逐条验收.html#V025) | 补面边指派、不兼容维度、材料删除、失效与恢复，核对未指派高亮和提交报告。明确重叠规则 |
-| §8.1 结构化网格 | 008、015 | [R06](p0-r06/verification.md) 同一未切分工字梁连续切分，TET4 两界面各 36 个三角面、29 个共用节点。原扫掠样例见 [V068](CAE交互逐条验收.html#V068) | 三域梁结构化六面体、装配切分、三域材料指派与旧引用迁移 |
+| §7.1 材料组织 | 010、022 | [R07](p0-r07/verification.md) 弹塑性、Neo Hooke、超泡沫、一般各向异性、密度、热参数、CDP 文件与高级参数 | 更多组合、温度依赖、多行编辑体验和非线性求解 |
+| §7.2 截面与材料 | 010、022 | [R07](p0-r07/verification.md) 按维度筛选实体、壳、膜、梁和桁架。实体核对 MOOSE，其他核对同名 ELSET 的关键字 | 非实体完整输入、真实求解及往返 |
+| §7.3 梁截面 | 022 | [R07](p0-r07/verification.md) 七轮廓 A、I₁、I₂、J 和直梁方向。箱形及开口薄壁用近似值 | 曲梁沿程方向、厚壁扭转及截面结果 |
+| §7.4 指派粒度 | 009、010 | [R07](p0-r07/verification.md) 面边指派、体域重叠、材料与截面删除修复、抑制恢复和预检 | 多区域批量重选、跨实例、同语言实机对比 |
+| §8.1 结构化网格 | 008、015 | [R06](p0-r06/verification.md) 同一未切分工字梁连续切分，TET4 两界面各 36 个三角面、29 个共用节点。原扫掠样例见 [V068](CAE交互逐条验收.html#V068) | 三域梁结构化六面体、装配切分、旧引用迁移 |
 | §8.2 网格算法 | 016、017 | 受限 [V068–080](CAE交互逐条验收.html#V068) | 独立验证结构化、自底向上、六面体主导和混合网格。补 Wedge、Quad、Tri、二阶生成及回读，逐一核对 C3D8、C3D8R、C3D20、C3D20R 的节点与积分含义 |
 | §8.3 扫掠 | 016 | 部分 [V069–070](CAE交互逐条验收.html#V069)、[V076](CAE交互逐条验收.html#V076) | 多源多目标、非六面块、孔洞和多连通域，自动判定与手动改向均可复核，失败定位不可映射边 |
 | §8.4 播种 | 015 | 部分 [V064–067](CAE交互逐条验收.html#V064)、[V075](CAE交互逐条验收.html#V075) | 补点种子、弧长、偏置、松弛、强制节点和尺寸过渡，核查曲线实际布点、切换部件及保存重开 |

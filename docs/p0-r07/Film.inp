@@ -1,0 +1,7 @@
+*MATERIAL, NAME=Rubber
+*HYPERELASTIC, NEO HOOKE
+2.5, 0.01
+** 重叠 · 仅显示生效项
+** Film
+*MEMBRANE SECTION, ELSET=Face_b27a4d650732_1, MATERIAL=Rubber
+0.4

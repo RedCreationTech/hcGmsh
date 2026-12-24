@@ -1364,6 +1364,29 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Output out;
   Input input = source;
   input.entries = step_view::project(source.entries, &out.errors);
+  // Property definitions without an effective region must never become
+  // global materials. Abaqus-only behaviors have no implicit MOOSE equivalent.
+  for (auto it = input.entries.begin(); it != input.entries.end();) {
+    auto& params = it->params;
+    if (it->kind == "Materials") {
+      const bool managed = params.take("cae_managed").toBool();
+      const auto behavior = params.take("cae_behavior").toMap();
+      if (managed && params.value("block").toString().trimmed().isEmpty()) {
+        it = input.entries.erase(it);
+        continue;
+      }
+      if (!behavior.isEmpty() || params.value("type") == "AbaqusMaterial") {
+        out.errors << it->name + " · 当前 MOOSE 接口不支持此材料行为，请核对属性关键字";
+        it = input.entries.erase(it);
+        continue;
+      }
+    } else if (it->kind == "Sections" && params.value("cae_section").toBool() &&
+               params.value("type") != "SolidSection" &&
+               !params.value("block").toString().isEmpty()) {
+      out.errors << it->name + " · 当前 MOOSE 接口不支持此截面类型";
+    }
+    ++it;
+  }
   QStringList provenance;
   // Limit the new projection to the native prism. Keep legacy advanced parameters intact.
   const auto parts = entries_of(source.entries, "Parts");

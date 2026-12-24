@@ -1,0 +1,7 @@
+*MATERIAL, NAME=Foam
+*HYPERFOAM, N=1
+0.5, 2, 0.1
+** 重叠 · 仅显示生效项
+** FoamLayer
+*SHELL SECTION, ELSET=Face_b27a4d650732_1, MATERIAL=Foam
+1.2

@@ -32,6 +32,9 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <QUuid>
+#ifdef GMP_ENABLE_GMSH_GUI
+#include <gmsh.h>
+#endif
 #include <cmath>
 
 namespace gmp {
@@ -212,16 +215,24 @@ void MainWindow::refresh_part_tree() {
         continue;
       auto name = child->text(0);
       owners[name] = owners.contains(name) ? nullptr : row;
+      const int dim = params(child).value("region_dim", 3).toInt();
       auto cells = params(child)
-                       .value("cell_groups")
+                       .value(dim == 3 ? "cell_groups" : "region_groups")
                        .toString()
                        .split(' ', Qt::SkipEmptyParts);
       if (!cells.isEmpty()) {
-        auto folder =
-            new Item(row, QStringList{QString("体域 (%1)").arg(cells.size())});
+        auto folder = new Item(row, QStringList{QString("%1 (%2)")
+                                                    .arg(dim == 3   ? "体域"
+                                                         : dim == 2 ? "面域"
+                                                                    : "边域")
+                                                    .arg(cells.size())});
         for (int k = 0; k < cells.size(); ++k) {
           auto region =
-              new Item(folder, QStringList{QString("Cell-%1").arg(k + 1)});
+              new Item(folder, QStringList{QString("%1-%2")
+                                               .arg(dim == 3   ? "Cell"
+                                                    : dim == 2 ? "Face"
+                                                               : "Edge")
+                                               .arg(k + 1)});
           region->setToolTip(0, cells[k]);
           region->setData(0, Qt::UserRole + 2, cells[k]);
           region->setData(0, Qt::UserRole + 3, id(child));
@@ -973,6 +984,29 @@ bool MainWindow::edit_extrusion(Item *feature) {
                                                 : result.error);
     return false;
   }
+  const int dim = shape == "Solid" ? 3 : shape == "Shell" ? 2 : 1;
+  QStringList regionNames;
+#ifdef GMP_ENABLE_GMSH_GUI
+  if (!point) {
+    gmsh::vectorpair entities;
+    gmsh::model::getEntities(entities, dim);
+    const QString prefix = (dim == 3   ? "Cell_"
+                            : dim == 2 ? "Face_"
+                                       : "Edge_") +
+                           QFileInfo(base).fileName().remove('-').left(12);
+    try {
+      for (const auto &entity : entities) {
+        auto group = prefix + "_" + QString::number(regionNames.size() + 1);
+        gmsh::model::addPhysicalGroup(dim, {entity.second}, -1,
+                                      group.toStdString());
+        regionNames << group;
+      }
+    } catch (...) {
+      QMessageBox::warning(this, "创建特征", "无法建立部件物理区域");
+      return false;
+    }
+  }
+#endif
   QString mesh = base + ".msh", error;
   if (!mesh_current_model(mesh, &error)) {
     QMessageBox::warning(this, "拉伸预览", error);
@@ -986,6 +1020,11 @@ bool MainWindow::edit_extrusion(Item *feature) {
                        {"mesh", mesh},
                        {"gmsh_volume_tag", result.gmsh_volume_tag},
                        {"gmsh_volume_tags", tags}};
+  if (!regionNames.isEmpty()) {
+    geometry["region_dim"] = dim;
+    geometry[dim == 3 ? "cell_groups" : "region_groups"] =
+        regionNames.join(" ");
+  }
   auto make = [&](QString kind, QString name, Item *item, QVariantMap data) {
     ModelEdit e;
     e.kind = kind;

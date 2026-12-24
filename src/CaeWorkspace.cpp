@@ -1,3 +1,4 @@
+#include "SectionProfile.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
@@ -1935,12 +1936,8 @@ class CaeWorkspace : public QObject {
     auto l = window("编辑轮廓", 410);
     auto f = new QFormLayout;
     l->addLayout(f);
-    auto folder = w->property("profileDirectory").toString();
-    if (folder.isEmpty())
-      folder =
-          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     auto library =
-        new QSettings(folder + "/profiles.ini", QSettings::IniFormat, box);
+        new QSettings(cae_profile::libraryPath(w), QSettings::IniFormat, box);
     auto pick = choice(f, "本机轮廓库", "profileLibrary",
                        QStringList{"新建…"} + library->childKeys());
     auto name = edit(f, "名称", "profileName",
@@ -1983,7 +1980,7 @@ class CaeWorkspace : public QObject {
       if (pick->findText(key) < 0)
         pick->addItem(key);
       pick->setCurrentText(key);
-      notice("已保存到本机轮廓库 · 未指派线域");
+      notice("轮廓已保存 · 在梁截面中选用");
     });
     button(buttons, "关闭", "caeClose", [this] { close(); });
     auto update = [=] {
@@ -2001,6 +1998,7 @@ class CaeWorkspace : public QObject {
       view->clear();
       result->clear();
       result->setProperty("area", QVariant());
+      result->setProperty("j", QVariant());
       if (!ok || !std::isfinite(theta) ||
           !(B > 0 && H > 0 && B <= 1e10 && H <= 1e10) ||
           (wall && !(T > 0 && T * (k == 3 || k == 2 ? 2 : 1) < B &&
@@ -2008,43 +2006,7 @@ class CaeWorkspace : public QObject {
         notice("检查外形尺寸、壁厚及局部转角");
         return;
       }
-      double A = 0, ix = 0, iy = 0, x = 0, y = 0;
-      QPainterPath path;
-      path.setFillRule(Qt::WindingFill);
-      auto rect = [&](double u, double v, double a, double z) {
-        double area = a * z;
-        A += area;
-        x += area * (u + a / 2);
-        y += area * (v + z / 2);
-        ix += area * (z * z / 12 + std::pow(v + z / 2, 2));
-        iy += area * (a * a / 12 + std::pow(u + a / 2, 2));
-        path.addRect(u, v, a, z);
-      };
-      if (round) {
-        double d = k == 2 ? B - 2 * T : 0;
-        A = std::acos(-1.) * (B * B - d * d) / 4;
-        ix = iy = A * (B * B + d * d) / 16;
-        x = y = B / 2;
-        path.setFillRule(Qt::OddEvenFill);
-        path.addEllipse(QRectF(0, 0, B, B));
-        if (d > 0)
-          path.addEllipse(QRectF(T, T, d, d));
-      } else {
-        if (k == 0)
-          rect(0, 0, B, H);
-        else {
-          rect(0, 0, B, T);
-          if (k != 6)
-            rect(0, H - T, B, T);
-          rect(k == 4 ? (B - T) / 2 : 0, T, T, H - (k == 6 ? 1 : 2) * T);
-          if (k == 3)
-            rect(B - T, T, T, H - 2 * T);
-        }
-        x /= A;
-        y /= A;
-        ix -= A * y * y;
-        iy -= A * x * x;
-      }
+      auto [A, ix, iy, ixy, J, x, y, path] = cae_profile::calculate(k, B, H, T);
       if (!(A > 0 && ix > 0 && iy > 0)) {
         notice("轮廓尺寸超出计算精度");
         return;
@@ -2070,14 +2032,16 @@ class CaeWorkspace : public QObject {
       p.end();
       view->setPixmap(img);
       result->setProperty("area", A);
+      result->setProperty("j", J);
       result->setProperty("ix", ix);
       result->setProperty("iy", iy);
-      result->setText(QString("A = %1    I₁ = %2    I₂ = %3\n扭转常数 J = %4")
-                          .arg(A)
-                          .arg(ix)
-                          .arg(iy)
-                          .arg(round ? QString::number(ix + iy) : "未校核"));
-      notice("形心局部轴 · 尺寸采用一致单位制 · 梁截面尚无求解映射");
+      result->setText(
+          QString("A = %1    I₁ = %2    I₂ = %3\n扭转常数 J = %4")
+              .arg(A)
+              .arg(ix)
+              .arg(iy)
+              .arg(QString::number(J) + (k >= 3 ? " (薄壁近似)" : "")));
+      notice("形心局部轴 · 请采用一致单位制");
       save->setEnabled(true);
       box->adjustSize();
     };
@@ -2170,7 +2134,8 @@ public:
     w->cae_switch_model_ = [this](QString name) { switchModel(name); };
     connect(combo, &QComboBox::activated, this, [this, combo](int i) {
       auto name = combo->itemText(i);
-      if (name == w->active_model_name_) return;
+      if (name == w->active_model_name_)
+        return;
       combo->setCurrentText(w->active_model_name_);
       switchModel(name);
     });
@@ -2182,6 +2147,29 @@ public:
       return toolbar(tab, l);
     };
     w->cae_editor_ = [this](QString k, QString name, bool add) {
+      if (k == "Materials" || k == "Sections") {
+        auto item = add ? nullptr : row(k, name);
+        auto type = item ? data(item)["type"].toString() : QString();
+        if (add || k == "Sections" ||
+            type == "ComputeIsotropicElasticityTensor" ||
+            type == "ComputeElasticityTensor" || type == "AbaqusCDP" ||
+            type == "AbaqusMaterial") {
+          w->module_tabs_->setCurrentIndex(2);
+          if (item)
+            w->model_tree_->setCurrentItem(item);
+          if (k == "Sections" && !add) {
+            if (auto action = w->findChild<QAction *>("editSection"))
+              action->trigger();
+          } else {
+            auto id = k == "Sections" ? "newSection"
+                      : add           ? "newMaterial"
+                                      : "editElastic";
+            if (auto button = w->findChild<QToolButton *>(id))
+              button->click();
+          }
+          return true;
+        }
+      }
       if (k == "Results" || k == "ResultFile") {
         auto path =
             k == "Results" ? data(row(k, name))["path"].toString() : name;

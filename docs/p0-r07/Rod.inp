@@ -1,0 +1,7 @@
+*MATERIAL, NAME=Aluminium
+*ELASTIC
+70000000000, 0.3
+** 重叠 · 仅显示生效项
+** Rod
+*SOLID SECTION, ELSET=Edge_6cfdf4d2ecfe_1, MATERIAL=Aluminium
+12.5

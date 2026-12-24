@@ -8729,7 +8729,9 @@ QVariantList MainWindow::collect_workflow_issues() const {
   // Independent thermal and mechanical material blocks are not primary
   // sections.
   QHash<QString, QStringList> owners;
+  QHash<QString, QString> sections;
   for (const auto &entry : entries) {
+    if (entry.kind == "Sections") sections.insert(entry.id, entry.name);
     if (entry.kind != "Sections" ||
         entry.params.value("type") != "SolidSection")
       continue;
@@ -8740,12 +8742,32 @@ QVariantList MainWindow::collect_workflow_issues() const {
   for (const auto &entry : entries) {
     if (entry.kind != "Parts")
       continue;
+    QHash<QString, QStringList> assigned;
+    for (const auto& value : entry.params.value("section_assignments").toList()) {
+      const auto record = value.toMap();
+      if (record.value("suppressed").toBool()) continue;
+      const auto id = record.value("section_id").toString();
+      const auto group = record.value("region").toString();
+      if (!sections.contains(id)) {
+        issues.append(QVariantMap{{"severity", "error"}, {"stage", "model"},
+            {"root", "Parts"}, {"field", "section_assignments"},
+            {"object", entry.name}, {"object_id", entry.id},
+            {"code", "SECTION_REFERENCE_INVALID"},
+            {"message", group + " · 截面已删除"},
+            {"remedy", "请在截面指派管理器中编辑或删除失效指派"}});
+      } else {
+        assigned[group].append(sections.value(id));
+      }
+    }
     for (const auto &group : entry.params.value("cell_groups")
                                  .toString()
                                  .split(' ', Qt::SkipEmptyParts)) {
-      if (!mesh_snapshot_.has_group(group, 3))
+      if (!mesh_snapshot_.has_group(group, 3) && !entry.params.contains("region_dim"))
         continue;
-      const auto names = owners.value(group);
+      // Section.block is a set, so two assignments of the same section
+      // to one region must be counted from the ordered records.
+      const auto names = assigned.value(group).size() > owners.value(group).size()
+                             ? assigned.value(group) : owners.value(group);
       if (names.size() == 1)
         continue;
       const QString detail =
@@ -22768,6 +22790,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_r07_regions",
+                [this, dir] { run_part_ui_contract(false, dir, 12); }, this});
+  steps.append({"part_ui_r07_properties",
+                [this, dir] { run_part_ui_contract(false, dir, 13); }, this});
   steps.append({"part_ui_r06_beam",
                 [this, dir] { run_part_ui_contract(false, dir, 10); }, this});
   steps.append({"part_ui_r06_method",

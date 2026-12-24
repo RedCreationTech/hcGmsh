@@ -1,0 +1,9 @@
+*MATERIAL, NAME=Crystal
+*ELASTIC, TYPE=ANISOTROPIC
+10, 1, 10, 1, 1, 10, 0, 0
+0, 3, 0, 0, 0, 0, 3, 0
+0, 0, 0, 0, 3
+** 重叠 · 仅显示生效项
+** CrystalLayer
+*SHELL SECTION, ELSET=Face_b27a4d650732_1, MATERIAL=Crystal
+1.2

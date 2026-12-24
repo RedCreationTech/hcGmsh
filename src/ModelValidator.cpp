@@ -530,6 +530,9 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
       }
       names.insert(name);
       const QVariantMap params = entry.params;
+      if (root_name == "Materials" && params.value("cae_managed").toBool() &&
+          params.value("block").toString().trimmed().isEmpty())
+        continue;
       {
         const QStringList fields = fields_context.validate(root_name, params);
         for (const auto& field : fields) {
@@ -568,18 +571,26 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
   QSet<QString> material_names;
   for (const ProjectModelEntry& entry : entries_by_kind.value("Materials")) {
     material_names.insert(entry.name);
+    if (!entry.params.value("cae_behavior").toMap().isEmpty() &&
+        !entry.params.value("block").toString().isEmpty())
+      add_issue("error", "Materials", entry.name, "type",
+                "当前 MOOSE 接口不支持此材料行为，请在属性关键字中核对");
   }
 
   for (const ProjectModelEntry& entry : entries_by_kind.value("Sections")) {
       const QVariantMap params = entry.params;
       const QStringList groups = params.value("block").toString().split(
           QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-      if (groups.isEmpty()) {
+      if (groups.isEmpty() && !params.value("cae_section").toBool()) {
         add_issue("error", "Sections", entry.name, "block",
                   "Select at least one physical volume and apply it.");
       }
       for (const auto& group : groups) {
-        check_group("Sections", entry.name, "block", group, volume_dim);
+        if (params.value("cae_section").toBool() && params.value("type") != "SolidSection")
+          add_issue("error", "Sections", entry.name, "type",
+                    group + " · 当前 MOOSE 接口不支持此面或线截面，请在属性关键字中核对");
+        else
+          check_group("Sections", entry.name, "block", group, volume_dim);
       }
       const QString material = params.value("material").toString().trimmed();
       if (!material.isEmpty() && !material_names.contains(material)) {

@@ -23,6 +23,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScopeGuard>
@@ -78,7 +79,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 10   ? "/beams"
+  QString clip = dir + (batchB == 12   ? "/regions"
+                        : batchB == 13 ? "/properties"
+                        : batchB == 10 ? "/beams"
                         : batchB == 11 ? "/methods"
                         : batchB == 8  ? "/cuts"
                         : batchB == 9  ? "/solids"
@@ -230,9 +233,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   };
   auto mark = [&](QString label) {
     if (batchB >= 6)
-      qInfo().noquote() << (batchB >= 10  ? "R06"
-                            : batchB >= 8 ? "R05"
-                                          : "R04")
+      qInfo().noquote() << (batchB >= 12   ? "R07"
+                            : batchB >= 10 ? "R06"
+                            : batchB >= 8  ? "R05"
+                                           : "R04")
                         << label;
     if (!record)
       return;
@@ -257,8 +261,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     while (!findChild<QWidget *>("mcpTest")->isEnabled() &&
            deadline.elapsed() < 17000)
       wait(120);
+    auto testButton = findChild<QWidget *>("mcpTest");
     auto report =
-        qobject_cast<QLabel *>(findChild<QWidget *>("caeMessage"))->text();
+        testButton->window()->findChild<QLabel *>("caeMessage")->text();
     check(report.contains("MCP 只读自测通过") &&
               !allow_model_writes_->isChecked() &&
               model_session_.revision() == revision,
@@ -267,7 +272,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     wait(1450);
     button("caeClose");
   };
-  if (batchB >= 8)
+  if (batchB >= 8 && batchB != 13)
     mark("创建实体部件，进入内嵌草图");
   if (batchB == 4)
     mark("创建工字梁，准备验证特征依赖与重建");
@@ -843,7 +848,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         "part_ui_r04_reuse PASS save copy linked cancel regenerate reload MCP");
     return;
   }
-  if (batchB == 5) {
+  if (batchB == 5 || batchB == 13) {
     QTimer warningGuard;
     QString unexpected;
     connect(&warningGuard, &QTimer::timeout, this, [&] {
@@ -894,8 +899,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             matched &= twist->isVisible() && radio("Planar")->isChecked();
             twist->click();
             size->setValue(320);
-          } else
+          } else {
             radio(choice)->click();
+            if (batchB == 13)
+              radio("Planar")->click();
+          }
         }
         wait(950);
         auto ok =
@@ -926,6 +934,224 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "part dialog options " + choice);
       wait(700);
     };
+    if (batchB == 13) {
+      auto prior = property("profileDirectory");
+      setProperty("profileDirectory", dir);
+      auto restore =
+          qScopeGuard([&] { setProperty("profileDirectory", prior); });
+      auto widget = [&](QString id) -> QWidget * {
+        for (auto w : findChildren<QWidget *>(id))
+          if (w->isVisible())
+            return w;
+        throw std::runtime_error(("missing " + id + " " +
+                                  findChild<QLabel *>("operationHint")->text() +
+                                  " " + unexpected)
+                                     .toStdString());
+      };
+      auto field = [&](QString id, QString v) {
+        qobject_cast<QLineEdit *>(widget(id))->setText(v);
+      };
+      auto combo = [&](QString id) {
+        return qobject_cast<QComboBox *>(widget(id));
+      };
+      auto select = [&](QString id, int i) {
+        combo(id)->setCurrentIndex(i);
+        wait(540);
+      };
+      auto createPart = [&](QString shape) {
+        module_tabs_->setCurrentIndex(1);
+        wait();
+        partDialog(false, shape);
+        if (shape == "Shell") {
+          tool("rect");
+          coord(-50, -30);
+          coord(50, 30);
+        } else {
+          tool("line");
+          coord(-50, 0);
+          coord(50, 0);
+          doneTool();
+          doneTool();
+        }
+        button("sketchDone");
+        wait(850);
+        auto root = find_root_item("Parts");
+        check(root->childCount() == (shape == "Shell" ? 1 : 2),
+              "part " + shape + " " + unexpected);
+        auto p = root->child(root->childCount() - 1);
+        check(!params(p)["region_groups"].toString().isEmpty(), "empty groups");
+        model_tree_->setCurrentItem(p);
+        module_tabs_->setCurrentIndex(2);
+        wait();
+      };
+      mark("创建三维平面壳，进入属性模块");
+      createPart("Shell");
+      mark("编辑材料，检查塑性应变从零起算，添加密度、热膨胀与热参数");
+      button("newMaterial");
+      field("materialName", "Plastic");
+      select("elasticType", 2);
+      field("elasticE", "210000000000");
+      field("elasticNu", "0.3");
+      auto data = qobject_cast<QPlainTextEdit *>(widget("materialData"));
+      data->setPlainText("250, 0.01");
+      button("materialOk");
+      check(!child_count("Materials"), "initial plastic strain");
+      data->setPlainText("250000000, 0\n320000000, 0.02");
+      button("materialAdvanced");
+      field("materialDensity", "7850");
+      field("materialExpansion", "0.000012");
+      field("materialConductivity", "52");
+      field("materialHeat", "460");
+      wait(1050);
+      button("materialOk");
+      auto section = [&](QString name, int i, int material, QString value) {
+        button("newSection");
+        field("sectionName", name);
+        select("sectionCategory", i);
+        button("sectionContinue");
+        select("sectionChoiceMaterial", material);
+        if (i != 2)
+          field("sectionSize", value);
+        wait(580);
+        button("sectionOk");
+      };
+      auto set = [&] {
+        button("chooseSets");
+        auto list = qobject_cast<QListWidget *>(widget("regionSets"));
+        check(list->count() == 1, "set count");
+        click(list->viewport(), list->visualItemRect(list->item(0)).center());
+        wait(550);
+        button("chooseSetOk");
+      };
+      auto assign = [&](QString name) {
+        button("assignSection");
+        if (name == "Girder" || name == "Film") {
+          auto r = viewer_->renderer_;
+          r->SetWorldPoint(0, 0, 0, 1);
+          r->WorldToDisplay();
+          auto q = r->GetDisplayPoint();
+          auto size = viewer_->render_window_->GetSize();
+          QPoint point(
+              qRound(q[0] * surface->width() / size[0]),
+              qRound((size[1] - 1 - q[1]) * surface->height() / size[1]));
+          click(surface, point);
+          wait(650);
+          doneTool();
+        } else
+          set();
+        auto c = combo("assignChoice");
+        check(c->findText(name) >= 0 && ((name == "Girder" || name == "Rod")
+                                             ? c->findText("Skin") == -1
+                                             : c->findText("Skin") >= 0),
+              "dimension mismatch");
+        c->setCurrentText(name);
+        wait(620);
+        button("assignOk");
+        wait(580);
+      };
+      auto preview = [&](QString label, QStringList expected) {
+        button("previewInput");
+        auto text = qobject_cast<QPlainTextEdit *>(widget("propertyInput"))
+                        ->toPlainText();
+        for (auto key : expected)
+          check(text.contains(key), "missing " + key + " in " + text);
+        QFile f(dir + "/" + label + ".inp");
+        check(f.open(QIODevice::WriteOnly), "save fragment");
+        f.write(text.toUtf8());
+        f.close();
+        wait(1400);
+        button("previewClose");
+      };
+      mark("创建均质壳并从集选择面，核对厚度、塑性和热参数关键字");
+      section("Skin", 1, 0, "2.5");
+      assign("Skin");
+      preview("Skin",
+              {"*SHELL SECTION", "\n2.5", "*PLASTIC", "320000000, 0.02",
+               "*DENSITY", "*EXPANSION", "*CONDUCTIVITY", "*SPECIFIC HEAT"});
+      mark("切换超弹性材料，指派膜截面并核对最后生效的属性");
+      button("newMaterial");
+      field("materialName", "Rubber");
+      select("elasticType", 3);
+      qobject_cast<QPlainTextEdit *>(widget("materialData"))
+          ->setPlainText("2.5, 0.01");
+      wait(710);
+      button("materialOk");
+      section("Film", 4, 1, "0.4");
+      assign("Film");
+      preview("Film",
+              {"*MEMBRANE SECTION", "*HYPERELASTIC, NEO HOOKE", "\n0.4"});
+      mark("检查一阶超泡沫与一般各向异性，按顺序核对 21 个刚度分量");
+      auto behavior = [&](QString name, int k, QString data, int index,
+                          QString keyword) {
+        button("newMaterial");
+        field("materialName", name);
+        select("elasticType", k);
+        qobject_cast<QPlainTextEdit *>(widget("materialData"))
+            ->setPlainText(data);
+        wait(730);
+        button("materialOk");
+        section(name + "Layer", 1, index, "1.2");
+        assign(name + "Layer");
+        preview(name, {keyword});
+      };
+      behavior("Foam", 4, "0.5, 2, 0.1", 2, "*HYPERFOAM, N=1");
+      behavior("Crystal", 5, "10 1 10 1 1 10 0 0 0 3 0 0 0 0 3 0 0 0 0 0 3", 3,
+               "*ELASTIC, TYPE=ANISOTROPIC");
+      mark("创建线部件及弹性材料，复核七种轮廓的面积、惯性矩和扭转常数");
+      createPart("Wire");
+      button("newMaterial");
+      field("materialName", "Aluminium");
+      field("elasticE", "70000000000");
+      field("elasticNu", "0.3");
+      button("materialOk");
+      button("caeProfiles");
+      const double reference[][4] = {
+          {200, 1666.666667, 6666.666667, 4573.633542},
+          {314.159265, 7853.981634, 7853.981634, 15707.963268},
+          {59.690260, 2700.984284, 2700.984284, 5401.968568},
+          {56, 898.666667, 2778.666667, 2088.642857},
+          {48, 856, 1334, 16},
+          {48, 856, 1935.666667, 16},
+          {29, 217.589080, 1227.589080, 9.666667}};
+      for (int i = 0; i < 7; ++i) {
+        select("profileShape", i);
+        int j = 0;
+        for (auto key : {"area", "ix", "iy", "j"})
+          check(std::abs(widget("profileResult")->property(key).toDouble() -
+                         reference[i][j++]) < 1e-5,
+                QString("profile %1 %2").arg(i).arg(key));
+      }
+      mark("保存工字形轮廓，创建梁截面，检查边域只提供兼容截面");
+      select("profileShape", 4);
+      field("profileName", "I20");
+      button("profileSave");
+      button("caeClose");
+      section("Girder", 2, 0, {});
+      assign("Girder");
+      mark("指派梁截面方向，拒绝平行向量，再确认局部轴并核对输入");
+      button("beamOrientation");
+      set();
+      field("beamDirection", "1,0,0");
+      button("directionOk");
+      field("beamDirection", "0,1,0");
+      button("directionOk");
+      wait(900);
+      button("directionConfirm");
+      preview("Girder", {"*BEAM GENERAL SECTION", "48, 856, 0, 1334, 16",
+                         "0, 1, 0", "70000000000, 26923"});
+      mark("创建桁架截面，检查截面积和材料，确认 MOOSE 不会降级套用实体截面");
+      section("Rod", 3, 4, "12.5");
+      assign("Rod");
+      preview("Rod", {"*SOLID SECTION", "MATERIAL=Aluminium", "\n12.5"});
+      check(build_materials_block(find_root_item("Materials"))
+                .trimmed()
+                .isEmpty(),
+            "global material leak");
+      mcpCheck();
+      qInfo("part_ui_r07_properties PASS shell membrane beam truss profiles "
+            "orientation keywords MCP");
+      return;
+    }
     mark("创建部件，核对空间与类型联动，选择轴对称壳、包含扭转，近似尺寸 320");
     partDialog(false, "Axisymmetric");
     check(active_sketch_doc_ && viewer_->sketch_grid_ == 16, "sketch size");
@@ -1036,7 +1262,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   start();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   if (batchB) {
-    const bool integrated = batchB == 4 || batchB == 10;
+    const bool integrated = batchB == 4 || batchB == 10 || batchB == 12;
     const double original = 400000 - M_PI * 100 * 10;
     auto instances = [&] { return find_root_item("Assembly"); };
     auto formChild = [&](QString id) -> QWidget * {
@@ -1294,7 +1520,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           .split(" ", Qt::SkipEmptyParts);
     };
     view();
-    if (batchB == 10 || batchB == 11) {
+    if (batchB == 10 || batchB == 11 || batchB == 12) {
       auto feature = [&](int i) {
         return find_root_item("Features")->child(i);
       };
@@ -1513,6 +1739,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         beamView(1);
         wait(1200);
         module_tabs_->setCurrentIndex(1);
+        if (batchB == 12)
+          mcpWrite(id, 200, 3);
         mark("给腹板指派钢截面，记录下翼缘切分后的区域引用");
         module_tabs_->setCurrentIndex(2);
         wait();
@@ -1541,6 +1769,172 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         auto web = ref();
         check(stable.contains(web) && !first.contains(web),
               "web region " + web);
+        if (batchB == 12) {
+          auto has = [&](QString code) {
+            for (auto i : collect_workflow_issues())
+              if (i.toMap()["code"] == code)
+                return true;
+            return false;
+          };
+          check(has("CELL_SECTION_MISSING"), "missing preflight");
+          auto materials = [&] { return find_root_item("Materials"); };
+          auto section = [&](int i) {
+            return find_root_item("Sections")->child(i);
+          };
+          auto copper = [&] {
+            button("newMaterial");
+            field("materialName", "Copper");
+            field("elasticE", "110000000000");
+            field("elasticNu", "0.34");
+            wait(600);
+            button("materialOk");
+          };
+          mark("创建铜材料与实体截面，分别选中上、下翼缘");
+          copper();
+          button("newSection");
+          field("sectionName", "FlangeCopper");
+          button("sectionContinue");
+          choice("sectionChoiceMaterial", 1);
+          button("sectionOk");
+          auto assign = [&](int y, int index) {
+            button("assignSection");
+            pick(y ? 30 : 5, y, 100);
+            finishSelection();
+            choice("assignChoice", index);
+            button("assignOk");
+            wait(620);
+          };
+          assign(45, 1);
+          assign(-45, 1);
+          check(!has("CELL_SECTION_MISSING") && !has("CELL_SECTION_OVERLAP"),
+                "three regions " + hint());
+          auto block = [&](int i) {
+            return params(materials()->child(i))["block"].toString();
+          };
+          check(block(0) == web && block(1).split(' ').size() == 2 &&
+                    !block(1).contains(web),
+                "two materials");
+          mark("腹板追加铜截面，核对黄色重叠与 MOOSE 预检拦截");
+          assign(0, 1);
+          check(has("CELL_SECTION_OVERLAP") && block(0).isEmpty() &&
+                    block(1).contains(web),
+                "overlap precedence");
+          auto input = [&] { return build_materials_block(materials()); };
+          check(!input().contains("Steel") && !input().contains("cae_") &&
+                    input().contains(web),
+                "global material leak");
+          auto table = [&] {
+            return qobject_cast<QTableWidget *>(formChild("assignmentTable"));
+          };
+          button("sectionManager");
+          auto cell = [&](int r, int c) {
+            auto t = table();
+            auto target = t->item(r, c);
+            check(target, "missing assignment");
+            t->scrollToItem(target);
+            click(t->viewport(), t->visualItemRect(target).center());
+            wait(850);
+          };
+          check(table()->rowCount() == 4 &&
+                    table()->item(3, 3)->text() == "重叠 · 生效",
+                "manager precedence");
+          mark("单击勾号抑制末条指派，腹板恢复钢材，红叉恢复后再删除覆盖项");
+          cell(3, 4);
+          check(table()->item(3, 3)->text() == "已抑制" && block(0) == web &&
+                    !has("CELL_SECTION_OVERLAP"),
+                "suppress");
+          cell(3, 4);
+          check(block(0).isEmpty() && has("CELL_SECTION_OVERLAP"), "resume");
+          cell(3, 1);
+          button("unassign");
+          button("managerClose");
+          check(block(0) == web && !block(1).contains(web) &&
+                    !has("CELL_SECTION_OVERLAP"),
+                "delete");
+          mark("删除铜材料，核对两个红色失效区域与管理器提示");
+          remove_item(materials()->child(1), ModelSession::Draft);
+          wait(950);
+          button("sectionManager");
+          check(table()->item(1, 3)->text() == "材料失效" &&
+                    table()->item(2, 3)->text() == "材料失效",
+                "broken reference");
+          wait(850);
+          button("managerClose");
+          mark("重建材料并在截面编辑器中恢复引用，保存后重新打开项目");
+          copper();
+          model_tree_->setCurrentItem(section(1));
+          findChild<QAction *>("editSection")->trigger();
+          wait(620);
+          button("sectionOk");
+          check(block(1).split(' ').size() == 2, "material recovery");
+          reload("regions");
+          module_tabs_->setCurrentIndex(2);
+          beamView(1);
+          button("sectionManager");
+          check(table()->rowCount() == 3 && block(0) == web &&
+                    input().contains("Copper") && input().contains("Steel") &&
+                    !input().contains("cae_"),
+                "round trip");
+          for (int i = 0; i < 3; ++i)
+            check(table()->item(i, 3)->text() == "已指派", "reloaded status");
+          wait(1050);
+          button("managerClose");
+          QFile file(dir + "/materials.i");
+          check(file.open(QIODevice::WriteOnly), "write input");
+          file.write(input().toUtf8());
+          file.close();
+          mark("混凝土损伤塑性，核对四份曲线引用和 MOOSE 应力更新输入");
+          button("newMaterial");
+          field("materialName", "Concrete");
+          choice("elasticType", 6);
+          field("elasticE", "30000000000");
+          field("elasticNu", "0.2");
+          for (QString key :
+               {"compression_hardening_file", "compression_damage_file",
+                "tension_stiffening_file", "tension_damage_file"}) {
+            QFile f(dir + "/" + key + ".csv");
+            check(f.open(QIODevice::WriteOnly), "test fixture");
+            f.write("0,0\n0.01,0.1\n");
+            f.close();
+            field(key, f.fileName());
+          }
+          wait(850);
+          button("materialOk");
+          button("newSection");
+          field("sectionName", "ConcreteSolid");
+          button("sectionContinue");
+          choice("sectionChoiceMaterial", 2);
+          button("sectionOk");
+          assign(0, 2);
+          check(input().contains("AbaqusCDPStressUpdate") &&
+                    input().contains("compression_hardening_file.csv") &&
+                    input().contains(web) && !input().contains("cae_"),
+                "CDP " + input());
+          button("sectionManager");
+          cell(3, 1);
+          button("unassign");
+          button("managerClose");
+          check(block(0) == web && !input().contains("AbaqusCDPStressUpdate"),
+                "CDP unassign");
+          mark("删除已指派截面，核对失效拦截，在管理器中重新指定腹板截面");
+          remove_item(section(0), ModelSession::Draft);
+          check(has("SECTION_REFERENCE_INVALID"),
+                "deleted section not blocked");
+          button("sectionManager");
+          check(table()->item(0, 3)->text() == "截面失效", "section missing");
+          cell(0, 1);
+          button("managerEdit");
+          choice("assignChoice", 0);
+          button("assignOk");
+          check(!has("SECTION_REFERENCE_INVALID") &&
+                    !has("CELL_SECTION_MISSING") && block(1).contains(web) &&
+                    block(0).isEmpty(),
+                "assignment edit");
+          mcpCheck();
+          qInfo("part_ui_r07_regions PASS 3 regions 2 materials overlap "
+                "suppression recovery reload MOOSE MCP");
+          return;
+        }
         auto referenceStatus = [&](bool valid) {
           module_tabs_->setCurrentIndex(2);
           wait();
