@@ -126,6 +126,7 @@ class MainWindow : public QMainWindow {
   std::function<QVariantList(bool)> mesh_quality_issues_;
   std::function<void(const QVariantMap&)> locate_mesh_issue_;
   void setup_assembly_workflow(QVBoxLayout* center, QVBoxLayout* tools);
+  void open_instance_command(QTreeWidgetItem* item);
   std::function<void(QTreeWidgetItem*)> instance_command_;
   std::function<bool(QTreeWidgetItem*, const SketchDocument&, double)> regenerate_part_;
   void setup_part_operations(QVBoxLayout* center, QVBoxLayout* tools);
@@ -426,7 +427,6 @@ class MainWindow : public QMainWindow {
   QListWidget* module_part_list_ = nullptr;
   QListWidget* module_material_list_ = nullptr;
   QListWidget* module_section_list_ = nullptr;
-  QListWidget* module_assembly_list_ = nullptr;
   QListWidget* module_step_list_ = nullptr;
   QListWidget* module_interaction_list_ = nullptr;
   QListWidget* module_load_list_ = nullptr;

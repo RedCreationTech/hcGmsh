@@ -1,19 +1,26 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "AssemblySources.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_GTransform.hxx>
+#include <BRepGProp.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Eigen/Geometry>
+#include <GProp_GProps.hxx>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <optional>
 #include <vtkActor.h>
 #include <vtkAxesActor.h>
 #include <vtkCamera.h>
@@ -21,6 +28,7 @@
 #include <vtkCleanPolyData.h>
 #include <vtkFeatureEdges.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkMatrix4x4.h>
 #include <vtkNew.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
@@ -37,6 +45,7 @@ struct Instance {
   Fields fields;
 };
 struct Surface {
+  TopoDS_Shape shape;
   vtkSmartPointer<vtkPolyDataMapper> faces, edges;
   QList<QPair<gp_Pnt, gp_Pnt>> lines;
 };
@@ -54,11 +63,14 @@ const QStringList axes{"x", "y", "z"};
 
 // Tessellate the actual source once for all its instances. A preview must
 // neither switch the current Gmsh model nor invalidate an analysis mesh.
-Surface tessellate(const QString &file) {
+TopoDS_Shape readShape(const QString &file) {
   TopoDS_Shape shape;
   BRep_Builder builder;
   check(BRepTools::Read(shape, file.toUtf8().constData(), builder),
         "部件几何读取失败");
+  return shape;
+}
+Surface tessellate(TopoDS_Shape shape) {
   Bnd_Box box;
   BRepBndLib::Add(shape, box);
   BRepMesh_IncrementalMesh mesh(
@@ -96,6 +108,7 @@ Surface tessellate(const QString &file) {
   edges->ManifoldEdgesOff();
   edges->SetFeatureAngle(30);
   Surface s;
+  s.shape = shape;
   for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
     BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
     if (curve.GetType() == GeomAbs_Line)
@@ -117,6 +130,8 @@ vtkSmartPointer<vtkTransform> placement(const Fields &d) {
   t->PostMultiply();
   t->Scale(d.value("scale_x", 1).toDouble(), d.value("scale_y", 1).toDouble(),
            d.value("scale_z", 1).toDouble());
+  if (d["mirror_x"].toBool())
+    t->Scale(-1, 1, 1);
   t->RotateX(d["rotate_x"].toDouble());
   t->RotateY(d["rotate_y"].toDouble());
   t->RotateZ(d["rotate_z"].toDouble());
@@ -124,6 +139,103 @@ vtkSmartPointer<vtkTransform> placement(const Fields &d) {
                d["translate_z"].toDouble());
   return t;
 }
+using Vec = Eigen::Vector3d;
+using Mat = Eigen::Matrix3d;
+const double rad = std::acos(-1.) / 180.;
+Vec position(const Fields &d) {
+  return Vec(d["translate_x"].toDouble(), d["translate_y"].toDouble(),
+             d["translate_z"].toDouble());
+}
+Mat rotation(const Fields &d) {
+  Mat r = Mat::Identity();
+  for (int i = 2; i >= 0; --i)
+    r = r * Eigen::AngleAxisd(d["rotate_" + axes[i]].toDouble() * rad,
+                              Vec::Unit(i));
+  return r;
+}
+// Store an improper rigid motion as a proper rotation and a reflection in
+// local X. This also composes a world mirror with an already rotated instance.
+void moveInstance(Fields &d, const Mat &turn, const Vec &pivot,
+                  const Vec &delta = Vec::Zero()) {
+  Vec p = turn * (position(d) - pivot) + pivot + delta;
+  Mat r = turn * rotation(d);
+  if (r.determinant() < 0) {
+    r.col(0) *= -1;
+    d["mirror_x"] = !d["mirror_x"].toBool();
+  }
+#if EIGEN_VERSION_AT_LEAST(5, 0, 0)
+  Vec e = r.canonicalEulerAngles(2, 1, 0) / rad;
+#else
+  Vec e = r.eulerAngles(2, 1, 0) / rad;
+#endif
+  for (int j = 0; j < 3; j++) {
+    d["translate_" + axes[j]] = p[j];
+    if (!turn.isIdentity())
+      d["rotate_" + axes[j]] = e[2 - j];
+  }
+}
+TopoDS_Shape transformed(const TopoDS_Shape &s, const Fields &d) {
+  auto t = placement(d);
+  gp_GTrsf g;
+  for (int i = 0; i < 3; i++)
+    for (int j = 0; j < 4; j++)
+      g.SetValue(i + 1, j + 1, t->GetMatrix()->GetElement(i, j));
+  return BRepBuilderAPI_GTransform(s, g, true).Shape();
+}
+bool intersects(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+  BRepAlgoAPI_Common cut(a, b);
+  check(cut.IsDone(), "无法计算重叠体积");
+  GProp_GProps props;
+  BRepGProp::VolumeProperties(cut.Shape(), props);
+  return std::abs(props.Mass()) > 1e-10;
+}
+struct Handles : QWidget {
+  std::array<QPointF, 6> grips;
+  QPointF center;
+  bool shown = false;
+  std::optional<QRectF> box;
+  std::optional<QLineF> arrow;
+  explicit Handles(QWidget *parent) : QWidget(parent) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setObjectName("assemblyHandles");
+  }
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (box) {
+      p.setPen(QPen(QColor("#ffdb55"), 1.5, Qt::DashLine));
+      p.setBrush(QColor(255, 205, 0, 30));
+      p.drawRect(*box);
+    }
+    if (arrow && arrow->length() > 1) {
+      p.save();
+      p.setPen(QPen(QColor("#ffdc30"), 3));
+      p.drawLine(*arrow);
+      p.translate(arrow->p2());
+      p.rotate(-arrow->angle());
+      p.drawLine(0, 0, -13, 6);
+      p.drawLine(0, 0, -13, -6);
+      p.restore();
+    }
+    if (!shown)
+      return;
+    for (int i = 0; i < 3; ++i) {
+      const QColor ink[] = {QColor("#f2453d"), QColor("#39e590"),
+                            QColor("#3685ff")};
+      p.setPen(QPen(ink[i], 3));
+      p.drawLine(center, grips[i]);
+      p.setBrush(ink[i]);
+      p.drawEllipse(grips[i], 5, 5);
+      p.setPen(QPen(ink[i], 2.5));
+      p.setBrush(QColor("#172f47"));
+      p.drawEllipse(grips[i + 3], 11, 11);
+      p.setPen(Qt::white);
+      p.drawText(QRectF(grips[i + 3] - QPointF(10, 10), QSizeF(20, 20)),
+                 Qt::AlignCenter, axes[i].toUpper());
+    }
+  }
+};
 } // namespace
 class AssemblyWorkflow final : public QObject {
   MainWindow *w;
@@ -140,8 +252,33 @@ class AssemblyWorkflow final : public QObject {
   QPointer<QLabel> feedback;
   QMenu *menu;
   QList<QToolButton *> buttons;
-  bool radial = false, active = false, choosing = false, busy = false;
+  bool active = false, choosing = false, busy = false;
   QString isolated;
+  Handles *overlay;
+  enum Mode { None, Linear, Radial, Translate, Rotate, Mirror };
+  Mode mode = None;
+  QLineEdit *entry, *filter;
+  QComboBox *colors;
+  QPushButton *previous, *accept, *reverse;
+  QList<Vec> points;
+  std::optional<QPointF> press;
+  int drag = -1;
+  bool byEdge = false;
+  Vec pivot = Vec::Zero();
+  qint64 baseline = 0;
+  QList<QList<ModelEdit>> history;
+  qint64 historyVersion = -1;
+  bool matches(const Instance &m) const {
+    auto text = filter->text().trimmed();
+    return (text.isEmpty() || m.name.contains(text, Qt::CaseInsensitive) ||
+            m.fields["part"].toString().contains(text, Qt::CaseInsensitive) ||
+            m.fields["model"].toString().contains(text, Qt::CaseInsensitive)) &&
+           (colors->currentIndex() == 0 ||
+            m.fields.value("color", 0).toInt() == colors->currentIndex() - 1);
+  }
+  const QList<QColor> palette{QColor("#3894e6"), QColor("#e35e53"),
+                              QColor("#46b870"), QColor("#af79cd")};
+
   QSet<QString> selected;
   QList<Instance> draft;
   QString project;
@@ -165,6 +302,25 @@ class AssemblyWorkflow final : public QObject {
     return result;
   }
   Surface surface(const Fields &d) {
+    if (d["type"] == "ModelInstance") {
+      auto key = "model:" + d["model_workspace"].toString() + "/" +
+                 d["model"].toString();
+      if (!cache.contains(key)) {
+        auto components = assemblyComponents(w->inactive_models_, d);
+        check(!components.isEmpty(), "源模型缺失、装配为空或含嵌套模型实例");
+        BRep_Builder builder;
+        TopoDS_Compound compound;
+        builder.MakeCompound(compound);
+        for (auto source : components) {
+          auto child = source.toMap();
+          builder.Add(
+              compound,
+              transformed(readShape(child["source_path"].toString()), child));
+        }
+        cache.insert(key, tessellate(compound));
+      }
+      return cache.value(key);
+    }
     auto parts = w->find_root_item("Parts");
     QString name = d["part"].toString();
     for (int i = 0; parts && i < parts->childCount(); i++) {
@@ -175,15 +331,21 @@ class AssemblyWorkflow final : public QObject {
       check(QFileInfo::exists(file),
             name + " · 找不到部件几何，请先重建源部件");
       if (!cache.contains(file))
-        cache.insert(file, tessellate(file));
+        cache.insert(file, tessellate(readShape(file)));
       return cache.value(file);
     }
     throw std::runtime_error(
         (name + " · 找不到源部件，请重新关联").toStdString());
   }
   void say(QString s, bool error = false) {
+    syncUndo();
     done->setVisible(choosing);
-    cancel->setVisible(choosing || pickDirection);
+    previous->setVisible(!choosing && mode >= Translate);
+    entry->setVisible(!choosing && (mode == Translate || mode == Rotate) &&
+                      draft.empty());
+    accept->setVisible(!choosing && mode >= Translate && !draft.empty());
+    reverse->setVisible(!choosing && mode <= Rotate && byEdge);
+    cancel->setVisible(choosing || pickDirection || mode >= Translate);
     hint->setText(s);
     hint->setToolTip(s);
     if (feedback) {
@@ -223,7 +385,8 @@ class AssemblyWorkflow final : public QObject {
     for (auto m : list) {
       if (!isolated.isEmpty() && m.id != isolated)
         continue;
-      if (!m.fields.value("visible", true).toBool())
+      if ((!matches(m) && !changed.contains(m.name)) ||
+          !m.fields.value("visible", true).toBool())
         continue;
       auto s = surface(m.fields);
       auto t = placement(m.fields);
@@ -234,7 +397,9 @@ class AssemblyWorkflow final : public QObject {
       b->SetUserTransform(t);
       auto paint = a->GetProperty();
       paint->SetAmbient(.30);
-      paint->SetColor(.22, .58, .90);
+      auto color =
+          palette.value(m.fields.value("color", 0).toInt(), palette.first());
+      paint->SetColor(color.redF(), color.greenF(), color.blueF());
       b->PickableOff();
       b->GetProperty()->SetColor(.03, .12, .21);
       b->GetProperty()->SetLineWidth(1.5);
@@ -272,6 +437,7 @@ class AssemblyWorkflow final : public QObject {
     v->setProperty("assemblyActorCount", int(actors.size()));
     v->setProperty("assemblyMaxZ", maxZ);
     v->render_window_->Render();
+    handles();
   }
   void closeForm() {
     if (form) {
@@ -279,6 +445,14 @@ class AssemblyWorkflow final : public QObject {
       form->deleteLater();
       form = nullptr;
     }
+    mode = None;
+    drag = -1;
+    points.clear();
+    byEdge = false;
+    press.reset();
+    overlay->box.reset();
+    entry->clear();
+    baseline = w->model_session_.revision();
     draft.clear();
     pickDirection = nullptr;
     feedback = nullptr;
@@ -310,7 +484,10 @@ class AssemblyWorkflow final : public QObject {
       return;
     active = on;
     isolated.clear();
+    overlay->setVisible(on);
+    overlay->setGeometry(v->vtk_widget_->rect());
     closeForm();
+    syncUndo();
     if (!v->render_window_ || !v->renderer_)
       return;
     if (on) {
@@ -367,6 +544,9 @@ class AssemblyWorkflow final : public QObject {
   }
   void storeDraft() {
     check(!draft.empty(), "请先选择对象");
+    check(baseline == w->model_session_.revision(),
+          "装配已改变，请取消后重新选择");
+    QList<ModelEdit> undo;
     check(project == w->model_session_.session_id(),
           "工程已切换，请取消后重试");
     QList<ModelEdit> edits;
@@ -383,6 +563,10 @@ class AssemblyWorkflow final : public QObject {
         check(row(m.id) != nullptr, "实例已删除，请重新选择");
         e.action = ModelEdit::Patch;
         e.id = core::ObjectId(m.id);
+        auto inverse = e;
+        inverse.action = ModelEdit::Replace;
+        inverse.params = params(row(m.id));
+        undo << inverse;
       } else {
         check(!used.contains(m.name) && !m.name.isEmpty(), "实例名重复或为空");
         used << m.name;
@@ -394,6 +578,21 @@ class AssemblyWorkflow final : public QObject {
     check(result.ok, result.error);
     if (result.structural)
       w->model_tree_adapter_->project_document();
+    for (int i = 0; i < edits.size(); ++i)
+      if (edits[i].action == ModelEdit::Create) {
+        ModelEdit inverse;
+        inverse.action = ModelEdit::Remove;
+        inverse.id = core::ObjectId(
+            uid(root()->child(root()->childCount() - edits.size() + i)));
+        undo.prepend(inverse);
+      }
+    if (historyVersion != baseline)
+      history.clear();
+    history << undo;
+    if (history.size() > 32)
+      history.removeFirst();
+    historyVersion = baseline = w->model_session_.revision();
+    syncUndo();
     auto target = draft.back();
     auto item = target.id.isEmpty() ? root()->child(root()->childCount() - 1)
                                     : row(target.id);
@@ -409,6 +608,39 @@ class AssemblyWorkflow final : public QObject {
     draft.clear();
     selected.clear();
     render();
+  }
+  void syncUndo() {
+    if (w->active_sketch_doc_)
+      return;
+    if (project != w->model_session_.session_id() ||
+        historyVersion != w->model_session_.revision())
+      history.clear();
+    if (w->action_undo_)
+      w->action_undo_->setEnabled(active && !history.isEmpty() && !form &&
+                                  !choosing && mode == None);
+  }
+  void undo() {
+    if (!active || w->active_sketch_doc_ || history.empty())
+      return;
+    check(!form && !choosing && mode == None &&
+              historyVersion == w->model_session_.revision() &&
+              project == w->model_session_.session_id(),
+          "装配已改变，请取消当前操作");
+    QScopedValueRollback<bool> guard(busy, true);
+    auto r = w->apply_model_edits(history.last(), ModelSession::Draft);
+    check(r.ok, r.error);
+    history.removeLast();
+    historyVersion = w->model_session_.revision();
+    if (r.structural) {
+      // The property editor holds a raw tree item until explicitly detached.
+      w->property_editor_->set_item(nullptr);
+      w->model_tree_adapter_->project_document(
+          w->model_tree_adapter_->id_for_item(root()));
+    }
+    w->refresh_module_pages();
+    w->refresh_part_tree();
+    isolated.clear();
+    idle();
   }
   QString unique(QString base) const {
     QSet<QString> names;
@@ -436,6 +668,7 @@ class AssemblyWorkflow final : public QObject {
     render();
     auto l = window("创建实例");
     auto name = new QLineEdit;
+    name->setObjectName("instanceName");
     name->setPlaceholderText("名称（自动）");
     l->addWidget(name);
     auto from = new QGroupBox("创建实例从");
@@ -444,7 +677,7 @@ class AssemblyWorkflow final : public QObject {
     parts->setChecked(true);
     type->addWidget(parts);
     auto models = new QRadioButton("模型");
-    models->setEnabled(false);
+    models->setObjectName("fromModels");
     type->addWidget(models);
     l->addWidget(from);
     auto list = new QListWidget;
@@ -461,17 +694,56 @@ class AssemblyWorkflow final : public QObject {
     dependent->setChecked(true);
     types->addWidget(dependent);
     auto independent = new QRadioButton("独立（网格在实例上）");
-    independent->setEnabled(false);
-    independent->setToolTip("当前工程使用源部件网格");
+    independent->setObjectName("instanceIndependent");
+    dependent->setObjectName("instanceDependent");
     types->addWidget(independent);
     l->addWidget(box);
+    auto seed = number("instanceSeed", 5);
+    seed->setPrefix("实例网格尺寸  ");
+    seed->setMinimum(.00001);
+    l->addWidget(seed);
+    seed->hide();
+    connect(independent, &QRadioButton::toggled, seed, &QWidget::setVisible);
+    connect(models, &QRadioButton::toggled, form, [=](bool on) {
+      list->clear();
+      box->setVisible(!on);
+      dependent->setChecked(true);
+      if (on)
+        list->addItems(w->inactive_models_.keys());
+      else {
+        auto parts = w->find_root_item("Parts");
+        for (int i = 0; parts && i < parts->childCount(); ++i)
+          list->addItem(parts->child(i)->text(0));
+      }
+      form->adjustSize();
+    });
     auto offset = new QCheckBox("从其他实例自动偏移");
     offset->setObjectName("instanceOffset");
     l->addWidget(offset);
+    auto initial = new QGroupBox("初始位置");
+    initial->setCheckable(true);
+    initial->setChecked(false);
+    initial->setObjectName("initialPlacement");
+    auto grid = new QGridLayout(initial);
+    l->addWidget(initial);
+    QList<QDoubleSpinBox *> inputs;
+    for (int i = 0; i < 2; ++i) {
+      grid->addWidget(new QLabel(i ? "旋转 (°)" : "平移 (mm)"), i, 0);
+      for (int j = 0; j < 3; ++j) {
+        auto b = number((i ? "rotate_" : "translate_") + axes[j], 0);
+        b->setPrefix(axes[j].toUpper() + " ");
+        b->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        b->setMaximumWidth(98);
+        inputs << b;
+        grid->addWidget(b, i, j + 1);
+      }
+    }
     auto preview = [=] {
       draft.clear();
       bool overlap = false;
       auto chosen = list->selectedItems();
+      std::sort(chosen.begin(), chosen.end(),
+                [list](auto a, auto b) { return list->row(a) < list->row(b); });
       QSet<QString> names;
       for (auto m : instances())
         names << m.name;
@@ -479,26 +751,57 @@ class AssemblyWorkflow final : public QObject {
       for (auto entry : chosen) {
         auto source = entry->text();
         auto d = w->default_params_for_kind("Assembly");
-        d["part"] = source;
-        d["order"] = root()->childCount() + draft.size() + 1;
-        auto b = bounds(d);
-        double dx = 0;
-        QList<std::array<double, 6>> occupied;
-        for (auto m : instances() + draft)
-          if (m.fields.value("visible", true).toBool())
-            occupied << bounds(m.fields);
-        std::sort(occupied.begin(), occupied.end(),
-                  [](auto a, auto b) { return a[0] < b[0]; });
-        for (auto a : occupied) {
-          if (b[0] + dx >= a[1] || b[1] + dx <= a[0] || b[2] >= a[3] ||
-              b[3] <= a[2] || b[4] >= a[5] || b[5] <= a[4])
-            continue;
-          if (offset->isChecked())
-            dx = a[1] - b[0] + .1 * (b[1] - b[0]);
-          else
-            overlap = true;
+        if (models->isChecked()) {
+          d.remove("part");
+          d["type"] = "ModelInstance";
+          d["model"] = source;
+          d["model_workspace"] = w->inactive_models_.value(source).workspace_id;
+        } else {
+          d["part"] = source;
+          for (const auto &m : instances())
+            if (m.fields["part"] == source)
+              check(independent->isChecked() ==
+                        m.fields["independent"].toBool(),
+                    "同一部件不能混用独立和非独立实例，请先复制部件");
+          d["independent"] = independent->isChecked();
+          if (independent->isChecked())
+            d["mesh_size"] = seed->value();
         }
-        d["translate_x"] = dx;
+        if (initial->isChecked())
+          for (auto b : inputs)
+            d[b->objectName()] = b->value();
+        d["order"] = root()->childCount() + draft.size() + 1;
+        auto occupied = instances() + draft;
+        // Repeat after each shift because a later collision can move the
+        // candidate into a previously tested instance.
+        for (int pass = 0; pass <= occupied.size(); ++pass) {
+          auto b = bounds(d);
+          bool shifted = false;
+          for (const auto &m : occupied) {
+            if (!m.fields.value("visible", true).toBool())
+              continue;
+            auto a = bounds(m.fields);
+            if (b[0] >= a[1] || b[1] <= a[0] || b[2] >= a[3] || b[3] <= a[2] ||
+                b[4] >= a[5] || b[5] <= a[4])
+              continue;
+            auto first = surface(d).shape, second = surface(m.fields).shape;
+            if (TopExp_Explorer(first, TopAbs_SOLID).More() &&
+                TopExp_Explorer(second, TopAbs_SOLID).More() &&
+                !intersects(transformed(first, d),
+                            transformed(second, m.fields)))
+              continue;
+            if (!offset->isChecked()) {
+              overlap = true;
+              break;
+            }
+            d["translate_x"] =
+                d["translate_x"].toDouble() + a[1] - b[0] + .1 * (b[1] - b[0]);
+            shifted = true;
+            break;
+          }
+          if (!shifted)
+            break;
+        }
         auto title = name->text().trimmed();
         if (!title.isEmpty() && !draft.empty())
           title += "-" + QString::number(draft.size());
@@ -521,7 +824,22 @@ class AssemblyWorkflow final : public QObject {
       if (renamed)
         say("名称重复，已自动生成新名称", true);
     };
-    auto update = [=] { safe(preview); };
+    auto update = [=] {
+      safe([&] {
+        try {
+          preview();
+        } catch (...) {
+          draft.clear();
+          render(false);
+          throw;
+        }
+      });
+    };
+    for (auto b : inputs)
+      connect(b, &QDoubleSpinBox::valueChanged, form, update);
+    connect(seed, &QDoubleSpinBox::valueChanged, form, update);
+    connect(initial, &QGroupBox::toggled, form, update);
+    connect(independent, &QRadioButton::toggled, form, update);
     connect(list, &QListWidget::itemSelectionChanged, form, update);
     connect(name, &QLineEdit::textEdited, form, update);
     connect(offset, &QCheckBox::toggled, form, update);
@@ -568,22 +886,40 @@ class AssemblyWorkflow final : public QObject {
     l->addLayout(grid);
     grid->addWidget(new QLabel("平移 (mm)"), 0, 1);
     grid->addWidget(new QLabel("旋转 (°)"), 0, 2);
+    grid->addWidget(new QLabel("缩放"), 0, 3);
     QList<QDoubleSpinBox *> inputs;
     for (int i = 0; i < 3; i++) {
       grid->addWidget(new QLabel(axes[i].toUpper()), i + 1, 0);
-      for (int j = 0; j < 2; j++) {
-        auto key = (j ? "rotate_" : "translate_") + axes[i];
-        auto b = number(key, m.fields.value(key).toDouble());
+      for (int j = 0; j < 3; j++) {
+        auto key = (j == 2 ? "scale_" : j ? "rotate_" : "translate_") + axes[i];
+        auto b = number(key, m.fields.value(key, j == 2 ? 1 : 0).toDouble());
+        if (j == 2)
+          b->setMinimum(.00001);
+        b->setProperty("initialValue", b->value());
         inputs << b;
         grid->addWidget(b, i + 1, j + 1);
         b->setEnabled(!lock->isChecked());
         connect(lock, &QCheckBox::toggled, b, &QWidget::setDisabled);
       }
     }
+    auto color = new QComboBox;
+    color->setObjectName("instanceColor");
+    color->addItems({"蓝色", "红色", "绿色", "紫色"});
+    color->setCurrentIndex(m.fields["color"].toInt());
+    l->addWidget(color);
+    auto seed =
+        number("instanceSeed", m.fields.value("mesh_size", 5).toDouble());
+    seed->setMinimum(.00001);
+    seed->setPrefix("实例网格尺寸  ");
+    l->addWidget(seed);
+    seed->setVisible(m.fields["independent"].toBool());
     auto update = [=] {
       auto item = m;
+      item.fields["color"] = color->currentIndex();
+      if (item.fields["independent"].toBool())
+        item.fields["mesh_size"] = seed->value();
       for (auto b : inputs)
-        if (b->value() != m.fields.value(b->objectName()).toDouble())
+        if (b->value() != b->property("initialValue").toDouble())
           item.fields[b->objectName()] = b->value();
       item.fields["locked"] = lock->isChecked();
       draft = {item};
@@ -594,6 +930,9 @@ class AssemblyWorkflow final : public QObject {
     for (auto b : inputs)
       connect(b, &QDoubleSpinBox::valueChanged, form, [=] { safe(update); });
     connect(lock, &QCheckBox::toggled, form, [=] { safe(update); });
+    connect(color, &QComboBox::currentIndexChanged, form,
+            [=] { safe(update); });
+    connect(seed, &QDoubleSpinBox::valueChanged, form, [=] { safe(update); });
     finish(l, [=](bool) {
       update();
       storeDraft();
@@ -603,6 +942,300 @@ class AssemblyWorkflow final : public QObject {
     });
     update();
   }
+  QPointF projectPoint(Vec p) const {
+    auto size = v->render_window_->GetSize();
+    scene->SetWorldPoint(p.x(), p.y(), p.z(), 1);
+    scene->WorldToDisplay();
+    auto q = scene->GetDisplayPoint();
+    return {q[0] * v->vtk_widget_->width() / size[0],
+            (size[1] - 1 - q[1]) * v->vtk_widget_->height() / size[1]};
+  }
+  Vec world(const Fields &d, gp_Pnt p) {
+    auto tr = placement(d);
+    auto q = tr->TransformPoint(p.X(), p.Y(), p.Z());
+    return {q[0], q[1], q[2]};
+  }
+  QList<Instance> selection(bool moving = false) {
+    QList<Instance> list;
+    for (auto m : instances())
+      if (selected.contains(m.id) && matches(m) &&
+          m.fields.value("visible", true).toBool()) {
+        if (moving)
+          check(!m.fields["locked"].toBool(), m.name + " 已锁定位置，请先解锁");
+        list << m;
+      }
+    check(!list.empty(), "请选择可见实例");
+    return list;
+  }
+  void handles() {
+    overlay->shown = false;
+    overlay->arrow.reset();
+    if (!choosing && mode >= Translate && points.size() == 2)
+      overlay->arrow = QLineF(projectPoint(points[0]), projectPoint(points[1]));
+    if (!form && !choosing && mode == None && selected.size() == 1 &&
+        drag < 0) {
+      auto r = row(*selected.begin());
+      if (r && !params(r)["locked"].toBool() &&
+          hits.values().contains(uid(r))) {
+        auto b = bounds(params(r));
+        pivot = Vec((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
+        auto c = overlay->center = projectPoint(pivot);
+        overlay->shown = true;
+        for (int i = 0; i < 3; i++) {
+          auto d = projectPoint(pivot + Vec::Unit(i)) - c;
+          auto len = std::hypot(d.x(), d.y());
+          if (len < 1e-6)
+            d = QPointF(0, -1);
+          else
+            d /= len;
+          overlay->grips[i] = c + 64 * d;
+          overlay->grips[i + 3] = c + 92 * d;
+        }
+      }
+    }
+    overlay->update();
+    overlay->raise();
+    v->setProperty("assemblySelected", int(selected.size()));
+  }
+  void selectBox(QRectF rect, Qt::KeyboardModifiers mods, bool inside) {
+    if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+      selected.clear();
+    for (auto it = hits.cbegin(); it != hits.cend(); ++it) {
+      auto b = it.key()->GetBounds();
+      QPolygonF projected;
+      for (int k = 0; k < 8; k++)
+        projected << projectPoint(
+            Vec(b[k & 1], b[2 + ((k >> 1) & 1)], b[4 + ((k >> 2) & 1)]));
+      auto box = projected.boundingRect();
+      if (inside ? rect.contains(box) : rect.intersects(box)) {
+        if (mods & Qt::ControlModifier)
+          selected.remove(it.value());
+        else
+          selected.insert(it.value());
+      }
+    }
+    selectedMessage();
+  }
+  void selectedMessage() {
+    if (!selected.empty()) {
+      QScopedValueRollback<bool> guard(busy, true);
+      w->model_tree_->setCurrentItem(row(*selected.begin()));
+    }
+    {
+      QSignalBlocker guard(w->part_tree_);
+      w->part_tree_->clearSelection();
+      for (QTreeWidgetItemIterator it(w->part_tree_); *it; ++it) {
+        if (selected.contains((*it)->data(0, Qt::UserRole).toString()))
+          (*it)->setSelected(true);
+      }
+    }
+    say(QString("已选 %1 个实例 · Shift 加选，Ctrl 减选").arg(selected.size()) +
+        (choosing ? " · 中键完成" : " · 实心端点平移，圆环旋转"));
+    render(false);
+  }
+  void previewDrag(QPointF cursor) {
+    auto list = selection(true);
+    int i = drag % 3;
+    Vec axis = Vec::Unit(i);
+    auto d = projectPoint(pivot + axis) - projectPoint(pivot);
+    auto a = *press - overlay->center, b = cursor - overlay->center;
+    double angle =
+        std::atan2(a.y() * b.x() - a.x() * b.y(), QPointF::dotProduct(a, b));
+    double len = QPointF::dotProduct(d, d);
+    check(drag >= 3 || len > 1e-12, "请先转动视图");
+    double amount =
+        drag < 3 ? QPointF::dotProduct(cursor - *press, d) / len : angle / rad;
+    for (auto &m : list) {
+      if (drag < 3)
+        moveInstance(m.fields, Mat::Identity(), pivot, axis * amount);
+      else
+        moveInstance(m.fields,
+                     Eigen::AngleAxisd(angle, axis).toRotationMatrix(), pivot);
+    }
+    draft = list;
+    render(false);
+    say(QString("%1 %2 %3 %4 · 松开确认，Esc 取消")
+            .arg(axes[i].toUpper(), drag < 3 ? "平移" : "旋转",
+                 QString::number(amount, 'f', 3), drag < 3 ? "mm" : "°"));
+  }
+  void begin(Mode command) {
+    auto prior = selected;
+    closeForm();
+    selected = prior;
+    isolated.clear();
+    mode = command;
+    choosing = true;
+    render(false);
+    say("选择实例 · 单击或框选，Shift 加选，Ctrl 减选 · 中键完成");
+  }
+  void stepPrompt() {
+    bool amount = points.size() == 2;
+    entry->clear();
+    entry->setPlaceholderText(
+        amount ? (mode == Rotate ? "角度 (°)" : "距离 (mm)") : "X, Y, Z");
+    say(amount ? (mode == Rotate ? "输入旋转角度" : "输入平移距离")
+        : points.empty()
+            ? (mode == Rotate ? "选旋转轴、直边或输入轴起点"
+                              : "选直边或输入平移起点")
+            : (mode == Rotate ? "选择或输入轴终点" : "选择或输入平移终点"));
+    handles();
+    entry->setFocus();
+  }
+  void previewMove(double value = 0) {
+    auto list = selection(true);
+    Vec dir = points[1] - points[0];
+    check(dir.norm() > 1e-8, "起点与终点不能相同");
+    Mat turn = Mat::Identity();
+    Vec delta = Vec::Zero();
+    if (mode == Rotate)
+      turn =
+          Eigen::AngleAxisd(value * rad, dir.normalized()).toRotationMatrix();
+    else
+      delta = byEdge ? Vec(dir.normalized() * value) : dir;
+    for (auto &m : list)
+      moveInstance(m.fields, turn, points.first(), delta);
+    draft = list;
+    render(false);
+    say("检查临时位置 · 确定、上一步或取消");
+  }
+  void addPoint(Vec pt) {
+    if (!points.empty())
+      check((points[0] - pt).norm() > 1e-8, "起点与终点不能相同");
+    points << pt;
+    if (mode == Translate && points.size() == 2)
+      previewMove();
+    else
+      stepPrompt();
+  }
+  void input() {
+    auto text = entry->text().trimmed();
+    if (points.size() == 2) {
+      bool ok;
+      double x = text.toDouble(&ok);
+      check(ok && std::isfinite(x) && x != 0 && std::abs(x) <= 1e8,
+            "请输入非零距离或角度");
+      previewMove(x);
+      return;
+    }
+    auto parts =
+        text.split(QRegularExpression("[,，\\s]+"), Qt::SkipEmptyParts);
+    check(parts.size() == 3, "请按 X, Y, Z 输入三个坐标");
+    Vec result;
+    for (int i = 0; i < 3; ++i) {
+      bool ok;
+      result[i] = parts[i].toDouble(&ok);
+      check(ok && std::isfinite(result[i]) && std::abs(result[i]) <= 1e8,
+            "坐标无效");
+    }
+    addPoint(result);
+  }
+  void back() {
+    if (!draft.empty()) {
+      draft.clear();
+      if (mode == Translate && !byEdge)
+        points.removeLast();
+    } else if (byEdge || points.isEmpty()) {
+      byEdge = false;
+      points.clear();
+      choosing = true;
+      say("重新选择实例 · 中键完成");
+      render(false);
+      return;
+    } else
+      points.removeLast();
+    render(false);
+    stepPrompt();
+  }
+  void mirrorDialog() {
+    auto seeds = selection(true);
+    auto l = window("镜像实例");
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto plane = new QComboBox;
+    plane->setObjectName("mirrorPlane");
+    plane->addItems({"YZ", "XZ", "XY"});
+    auto offset = number("mirrorOffset", 0);
+    auto copy = new QCheckBox("保留原实例");
+    copy->setObjectName("mirrorCopy");
+    copy->setChecked(true);
+    f->addRow("镜像平面", plane);
+    f->addRow("沿法向偏移", offset);
+    f->addRow(copy);
+    auto update = [=] {
+      draft.clear();
+      Vec n = Vec::Unit(plane->currentIndex());
+      for (auto m : seeds) {
+        moveInstance(m.fields, Mat::Identity() - 2 * n * n.transpose(),
+                     offset->value() * n);
+        if (copy->isChecked()) {
+          m.id.clear();
+          m.name = unique(m.name + "-mir");
+          m.fields["order"] = root()->childCount() + draft.size() + 1;
+        }
+        draft << m;
+      }
+      render();
+      say(copy->isChecked() ? "预览镜像副本" : "预览原位镜像");
+    };
+    auto refresh = [=] { safe(update); };
+    connect(plane, &QComboBox::currentIndexChanged, form, refresh);
+    connect(offset, &QDoubleSpinBox::valueChanged, form, refresh);
+    connect(copy, &QCheckBox::toggled, form, refresh);
+    finish(l, [=](bool) {
+      update();
+      storeDraft();
+      idle();
+    });
+    update();
+  }
+  void complete() {
+    selection(mode >= Translate);
+    if (mode == Radial || mode == Linear) {
+      patternDialog();
+      return;
+    }
+    choosing = false;
+    if (mode == Mirror) {
+      mode = None;
+      mirrorDialog();
+      return;
+    }
+    stepPrompt();
+    render(false);
+  }
+  void axisOptions(QComboBox *box) {
+    auto datums = w->find_root_item("Datums");
+    for (auto m : instances()) {
+      if (!matches(m) || !m.fields.value("visible", true).toBool())
+        continue;
+      for (int j = 0; datums && j < datums->childCount(); ++j) {
+        auto r = datums->child(j);
+        auto d = params(r);
+        if (d["type"] != "Axis" || d["part"] != m.fields["part"])
+          continue;
+        auto direction = d["direction"].toList(), point = d["point"].toList();
+        if (direction.size() != 3 || point.size() != 3)
+          continue;
+        auto x = placement(m.fields);
+        auto p = x->TransformPoint(point[0].toDouble(), point[1].toDouble(),
+                                   point[2].toDouble());
+        QVector3D o(p[0], p[1], p[2]);
+        auto q =
+            x->TransformVector(direction[0].toDouble(), direction[1].toDouble(),
+                               direction[2].toDouble());
+        box->addItem(m.name + " / " + r->text(0),
+                     QVector3D(q[0], q[1], q[2]).normalized());
+        box->setItemData(box->count() - 1, o, Qt::UserRole + 1);
+      }
+    }
+  }
+  QVector3D axisVector(QComboBox *axis) const {
+    QVector3D v;
+    if (axis->currentIndex() >= 3)
+      return axis->currentData().value<QVector3D>();
+    v[axis->currentIndex()] = 1;
+    return v;
+  }
   void radialDialog(QList<Instance> seeds) {
     auto l = window("圆周阵列");
     auto f = new QFormLayout;
@@ -610,7 +1243,21 @@ class AssemblyWorkflow final : public QObject {
     auto axis = new QComboBox;
     axis->addItems({"X", "Y", "Z"});
     axis->setCurrentIndex(2);
-    f->addRow("旋转轴", axis);
+    axis->setObjectName("radialAxis");
+    axisOptions(axis);
+    auto choose = new QHBoxLayout;
+    choose->addWidget(axis);
+    auto pick = new QPushButton("选择直边");
+    pick->setObjectName("pickAxis");
+    choose->addWidget(pick);
+    connect(pick, &QPushButton::clicked, form, [=] {
+      pickDirection = axis;
+      form->hide();
+      render(false, false);
+      v->vtk_widget_->setFocus();
+      say("选择旋转轴上的可见直边，Esc 返回");
+    });
+    f->addRow("旋转轴", choose);
     QList<QDoubleSpinBox *> origin;
     for (auto a : axes) {
       auto s = number("center_" + a, 0);
@@ -619,7 +1266,7 @@ class AssemblyWorkflow final : public QObject {
     }
     auto count = new QSpinBox;
     count->setObjectName("radialCount");
-    count->setRange(2, 100);
+    count->setRange(2, 1000);
     count->setValue(4);
     f->addRow("数量（含原实例）", count);
     auto angle = number("radialAngle", 360);
@@ -630,39 +1277,28 @@ class AssemblyWorkflow final : public QObject {
     flip->setObjectName("radialReverse");
     auto preview = new QCheckBox("预览");
     preview->setChecked(true);
+    preview->setObjectName("radialPreview");
     f->addRow(flip, preview);
     auto update = [=] {
       draft.clear();
       double total = angle->value() * (flip->isChecked() ? -1 : 1);
       int n = count->value();
-      if (total == 0 || n * seeds.size() > 300) {
+      if (total == 0 || n * seeds.size() > 1000) {
         render();
-        say("总角度不能为零，实例总量不能超过 300", true);
+        say("总角度不能为零，实例总量不能超过 1000", true);
         return;
       }
       double step = total / (std::abs(total) == 360 ? n : n - 1);
       Eigen::Vector3d center(origin[0]->value(), origin[1]->value(),
                              origin[2]->value());
-      const double deg = std::acos(-1.) / 180.;
-      for (int i = 1; i < n; i++) {
-        Eigen::AngleAxisd turn(i * step * deg,
-                               Eigen::Vector3d::Unit(axis->currentIndex()));
+      auto direction = axisVector(axis);
+      Vec nAxis(direction.x(), direction.y(), direction.z());
+      for (int i = 1; i < n; ++i) {
+        auto turn = Eigen::AngleAxisd(i * step * rad, nAxis.normalized())
+                        .toRotationMatrix();
         for (auto seed : seeds) {
           auto d = seed.fields;
-          Eigen::Vector3d pos;
-          Eigen::Matrix3d rot = turn.toRotationMatrix();
-          for (int j = 2; j >= 0; j--) {
-            pos[j] = d["translate_" + axes[j]].toDouble();
-            rot =
-                rot * Eigen::AngleAxisd(deg * d["rotate_" + axes[j]].toDouble(),
-                                        Eigen::Vector3d::Unit(j));
-          }
-          pos = (center + turn * (pos - center)).eval();
-          Eigen::Vector3d angles = rot.eulerAngles(2, 1, 0) / deg;
-          for (int j = 0; j < 3; j++) {
-            d["translate_" + axes[j]] = pos[j];
-            d["rotate_" + axes[j]] = angles[2 - j];
-          }
+          moveInstance(d, turn, center);
           d["order"] = root()->childCount() + draft.size() + 1;
           draft << Instance{{}, unique(seed.name + "-rad"), d};
         }
@@ -674,7 +1310,15 @@ class AssemblyWorkflow final : public QObject {
     for (auto s : origin)
       connect(s, &QDoubleSpinBox::valueChanged, form, refresh);
     connect(angle, &QDoubleSpinBox::valueChanged, form, refresh);
-    connect(axis, &QComboBox::currentIndexChanged, form, refresh);
+    connect(axis, &QComboBox::currentIndexChanged, form, [=](int i) {
+      auto pt = axis->currentData(Qt::UserRole + 1).value<QVector3D>();
+      for (int j = 0; j < 3; j++) {
+        QSignalBlocker guard(origin[j]);
+        origin[j]->setValue(pt[j]);
+        origin[j]->setEnabled(i < 3);
+      }
+      refresh();
+    });
     connect(count, &QSpinBox::valueChanged, form, refresh);
     for (auto c : {flip, preview})
       connect(c, &QCheckBox::toggled, form, refresh);
@@ -690,12 +1334,9 @@ class AssemblyWorkflow final : public QObject {
   void patternDialog() {
     check(!selected.empty(), "请先在视口中选择实例");
     choosing = false;
-    QList<Instance> seeds;
-    for (auto m : instances())
-      if (selected.contains(m.id))
-        seeds << m;
+    auto seeds = selection();
     check(!seeds.empty(), "实例已删除，请重新选择");
-    if (radial)
+    if (mode == Radial)
       return radialDialog(seeds);
     auto l = window("线性阵列");
     struct Direction {
@@ -716,6 +1357,7 @@ class AssemblyWorkflow final : public QObject {
       axis->setObjectName("direction" + n);
       axis->addItems({"X", "Y", "Z"});
       axis->setCurrentIndex(i);
+      axisOptions(axis);
       dir->addWidget(axis);
       auto pick = new QToolButton;
       pick->setText("选边");
@@ -724,6 +1366,8 @@ class AssemblyWorkflow final : public QObject {
       connect(pick, &QToolButton::clicked, form, [=] {
         pickDirection = axis;
         form->hide();
+        render(false, false);
+        v->vtk_widget_->setFocus();
         say("点选实例上的直边确定方向，Esc 返回");
       });
       auto flip = new QToolButton;
@@ -750,18 +1394,10 @@ class AssemblyWorkflow final : public QObject {
     auto update = [=] {
       draft.clear();
       int nx = controls[0].count->value(), ny = controls[1].count->value();
-      auto vector = [](QComboBox *axis) {
-        QVector3D d;
-        int idx = axis->currentIndex();
-        if (idx == 3)
-          return axis->currentData().value<QVector3D>();
-        d[idx] = 1;
-        return d;
-      };
       if (nx * ny <= 1 || nx * ny * seeds.size() > 1000 ||
           (nx > 1 && ny > 1 &&
-           QVector3D::crossProduct(vector(controls[0].axis),
-                                   vector(controls[1].axis))
+           QVector3D::crossProduct(axisVector(controls[0].axis),
+                                   axisVector(controls[1].axis))
                    .length() < 1e-6)) {
         render();
         say("请选择不同的方向，总数应在 2 至 1000 之间", true);
@@ -774,7 +1410,7 @@ class AssemblyWorkflow final : public QObject {
               auto d = seed.fields;
               for (int i = 0; i < 2; i++) {
                 auto c = controls.at(i);
-                auto dir = vector(c.axis);
+                auto dir = axisVector(c.axis);
                 auto length = (i ? y : x) * c.spacing->value() *
                               (c.flip->isChecked() ? -1 : 1);
                 for (int a = 0; a < 3; a++) {
@@ -807,117 +1443,201 @@ class AssemblyWorkflow final : public QObject {
     });
     update();
   }
-  // Only use analytic straight edges. Tessellation diagonals and arcs
-  // must not be offered as directions.
-  void pickLine(QPointF cursor) {
+  QString hit(QPointF p, Vec *location = nullptr) {
     auto size = v->render_window_->GetSize();
-    auto project = [&](QVector3D p) {
-      scene->SetWorldPoint(p.x(), p.y(), p.z(), 1);
-      scene->WorldToDisplay();
-      auto q = scene->GetDisplayPoint();
-      return QPointF(q[0] * v->vtk_widget_->width() / size[0],
-                     (size[1] - 1 - q[1]) * v->vtk_widget_->height() / size[1]);
-    };
-    double best = 9;
-    QVector3D direction;
-    for (auto m : instances()) {
-      if (!m.fields.value("visible", true).toBool())
-        continue;
-      auto tr = placement(m.fields);
-      auto world = [&](gp_Pnt p) {
-        auto q = tr->TransformPoint(p.X(), p.Y(), p.Z());
-        return QVector3D(q[0], q[1], q[2]);
-      };
-      auto source = surface(m.fields);
-      for (auto line : source.lines) {
-        auto a = world(line.first), b = world(line.second);
-        auto p = project(a), delta = project(b) - p;
-        double len = QPointF::dotProduct(delta, delta);
-        if (len < 1)
-          continue;
-        double t = qBound(0., QPointF::dotProduct(cursor - p, delta) / len, 1.);
-        double dist = QLineF(cursor, p + t * delta).length();
-        if (dist < best) {
-          best = dist;
-          direction = (b - a).normalized();
-        }
-      }
-    }
-    check(!direction.isNull(), "请选择可见的直边，Esc 返回");
-    auto box = pickDirection.data();
-    pickDirection = nullptr;
-    if (box->count() > 3)
-      box->removeItem(3);
-    box->addItem("直边", direction);
-    box->setCurrentIndex(3);
-    form->show();
-    form->raise();
-  }
-  bool eventFilter(QObject *obj, QEvent *event) override {
-    if (active && obj == v->vtk_widget_ && pickDirection) {
-      if (event->type() == QEvent::KeyPress &&
-          static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-        pickDirection = nullptr;
-        form->show();
-        say("保留原方向");
-        return true;
-      }
-      if (event->type() == QEvent::MouseButtonPress &&
-          static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
-        safe([&] { pickLine(static_cast<QMouseEvent *>(event)->position()); });
-        return true;
-      }
-      return false;
-    }
-    if (!active || form || obj != v->vtk_widget_)
-      return false;
-    if (choosing && event->type() == QEvent::KeyPress &&
-        static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-      idle();
-      return true;
-    }
-    if (event->type() != QEvent::MouseButtonPress &&
-        event->type() != QEvent::MouseButtonDblClick)
-      return false;
-    auto e = static_cast<QMouseEvent *>(event);
-    if (choosing && e->button() == Qt::MiddleButton) {
-      safe([&] { patternDialog(); });
-      return true;
-    }
-    if (e->button() != Qt::LeftButton)
-      return false;
-    auto size = v->render_window_->GetSize();
-    auto p = e->position();
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(.001);
     picker->Pick(p.x() * size[0] / v->vtk_widget_->width(),
                  size[1] - 1 - p.y() * size[1] / v->vtk_widget_->height(), 0,
                  scene);
-    auto id = hits.value(picker->GetActor());
-    if (id.isEmpty())
+    if (location) {
+      auto q = picker->GetPickPosition();
+      *location = {q[0], q[1], q[2]};
+    }
+    return hits.value(picker->GetActor());
+  }
+  void pickLine(QPointF cursor) {
+    Vec a, b, vertex;
+    double best = 9, nearest = 10;
+    auto cam = scene->GetActiveCamera();
+    auto normal = cam->GetDirectionOfProjection();
+    Vec view(normal[0], normal[1], normal[2]);
+    auto visible = [&](Vec p) {
+      Vec front;
+      auto id = hit(projectPoint(p), &front);
+      return id.isEmpty() ||
+             (p - front).dot(view) < cam->GetParallelScale() * .003;
+    };
+    for (auto m : instances()) {
+      if (!matches(m) || !m.fields.value("visible", true).toBool())
+        continue;
+      auto source = surface(m.fields);
+      if (!pickDirection)
+        for (TopExp_Explorer it(source.shape, TopAbs_VERTEX); it.More();
+             it.Next()) {
+          auto p =
+              world(m.fields, BRep_Tool::Pnt(TopoDS::Vertex(it.Current())));
+          double dist = QLineF(cursor, projectPoint(p)).length();
+          if (dist < nearest && visible(p)) {
+            nearest = dist;
+            vertex = p;
+          }
+        }
+      if (points.size())
+        continue;
+      for (auto line : source.lines) {
+        auto u = world(m.fields, line.first), v = world(m.fields, line.second);
+        auto p = projectPoint(u), d = projectPoint(v) - p;
+        double len = QPointF::dotProduct(d, d);
+        if (len < 1)
+          continue;
+        double t = qBound(0., QPointF::dotProduct(cursor - p, d) / len, 1.);
+        double dist = QLineF(cursor, p + t * d).length();
+        if (dist < best && visible(u + t * (v - u))) {
+          a = u;
+          b = v;
+          best = dist;
+        }
+      }
+    }
+    if (nearest < 10) {
+      addPoint(vertex);
+      return;
+    }
+    check(best < 9, "请选择未遮挡的直边或顶点");
+    if (!pickDirection) {
+      points = {a, b};
+      byEdge = true;
+      stepPrompt();
+      return;
+    }
+    auto box = pickDirection.data();
+    pickDirection = nullptr;
+    Vec d = (b - a).normalized();
+    auto index = box->findText("直边");
+    if (index < 0) {
+      index = box->count();
+      box->addItem("直边");
+    }
+    box->setItemData(index, QVector3D(d.x(), d.y(), d.z()));
+    box->setItemData(index, QVector3D(a.x(), a.y(), a.z()), Qt::UserRole + 1);
+    if (box->currentIndex() == index)
+      box->currentIndexChanged(index);
+    else
+      box->setCurrentIndex(index);
+    form->show();
+    form->raise();
+  }
+  void cancelStep() {
+    if (!pickDirection) {
+      idle();
+      return;
+    }
+    pickDirection = nullptr;
+    form->show();
+    form->raise();
+    render(false);
+    say("保留原方向");
+  }
+  bool eventFilter(QObject *obj, QEvent *event) override {
+    if (!active || obj != v->vtk_widget_)
       return false;
+    if (event->type() == QEvent::Resize) {
+      overlay->setGeometry(v->vtk_widget_->rect());
+      QTimer::singleShot(0, this, [this] {
+        if (active)
+          handles();
+      });
+      return false;
+    }
+    if (event->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+      safe([&] { cancelStep(); });
+      return true;
+    }
+    auto e = dynamic_cast<QMouseEvent *>(event);
+    if (!e)
+      return false;
+    if (pickDirection || (!choosing && mode >= Translate)) {
+      if (e->type() == QEvent::MouseButtonPress &&
+          e->button() == Qt::LeftButton && (pickDirection || draft.empty()))
+        safe([&] { pickLine(e->position()); });
+      if (e->type() == QEvent::MouseButtonPress &&
+          e->button() == Qt::MiddleButton && !pickDirection && !draft.empty())
+        accept->click();
+      return true;
+    }
+    if (form || e->modifiers().testFlag(Qt::AltModifier))
+      return false;
+    if (choosing && e->type() == QEvent::MouseButtonPress &&
+        e->button() == Qt::MiddleButton) {
+      safe([&] { complete(); });
+      return true;
+    }
+    if (e->type() == QEvent::MouseMove && press) {
+      safe([&] {
+        if (drag >= 0)
+          previewDrag(e->position());
+        else {
+          overlay->box = QRectF(*press, e->position()).normalized();
+          overlay->update();
+        }
+      });
+      return true;
+    }
+    if (e->button() != Qt::LeftButton)
+      return false;
+    if (e->type() == QEvent::MouseButtonDblClick && !choosing) {
+      auto r = row(hit(e->position()));
+      if (r)
+        safe([&] { edit(r); });
+      return true;
+    }
+    if (e->type() == QEvent::MouseButtonPress) {
+      press = e->position();
+      drag = -1;
+      baseline = w->model_session_.revision();
+      if (overlay->shown)
+        for (int i = 0; i < 6; i++)
+          if (QLineF(*press, overlay->grips[i]).length() < 12)
+            drag = i;
+      return true;
+    }
+    if (e->type() != QEvent::MouseButtonRelease || !press)
+      return false;
+    auto start = *press;
+    auto end = e->position();
     safe([&] {
-      if (choosing) {
-        if (e->modifiers() & Qt::ControlModifier)
-          selected.remove(id);
-        else if (e->modifiers() & Qt::ShiftModifier)
-          selected.insert(id);
-        else
-          selected = {id};
-        say(QString("已选 %1 个实例 · Shift 加选，Ctrl 移除，中键完成")
-                .arg(selected.size()));
-        render(false);
-      } else {
-        auto item = row(id);
-        if (!item)
-          return;
-        w->model_tree_->setCurrentItem(item);
-        selected = {id};
-        render(false);
-        if (event->type() == QEvent::MouseButtonDblClick)
-          edit(item);
+      auto moved = QLineF(start, end).length() > 4;
+      if (drag >= 0) {
+        if (moved) {
+          previewDrag(end);
+          auto keep = selected;
+          storeDraft();
+          selected = keep;
+        } else
+          draft.clear();
+      } else if (moved)
+        selectBox(QRectF(start, end).normalized(), e->modifiers(),
+                  start.x() <= end.x());
+      else {
+        auto id = hit(end);
+        if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)))
+          selected.clear();
+        if (!id.isEmpty()) {
+          if (e->modifiers() & Qt::ControlModifier)
+            selected.remove(id);
+          else
+            selected.insert(id);
+        }
+        selectedMessage();
       }
     });
+    press.reset();
+    overlay->box.reset();
+    drag = -1;
+    draft.clear();
+    safe([&] { render(false); });
     return true;
   }
 
@@ -931,21 +1651,81 @@ public:
     cam->ParallelProjectionOn();
     cam->SetPosition(1, -1, .8);
     cam->SetViewUp(0, 0, 1);
+    overlay = new Handles(v->vtk_widget_);
+    overlay->hide();
     v->vtk_widget_->installEventFilter(this);
     prompt = new QWidget;
     auto line = new QHBoxLayout(prompt);
+    filter = new QLineEdit;
+    filter->setPlaceholderText("部件或实例名");
+    filter->setObjectName("assemblyFilter");
+    filter->setMaximumWidth(143);
+    line->addWidget(filter);
+    colors = new QComboBox;
+    colors->setObjectName("assemblyColor");
+    colors->addItems({"全部颜色", "蓝色", "红色", "绿色", "紫色"});
+    line->addWidget(colors);
+    auto filterChanged = [this] {
+      safe([&] {
+        if (form || mode != None)
+          closeForm();
+        isolated.clear();
+        selected.clear();
+        render();
+        say(QString("显示 %1 个实例").arg(hits.size()));
+      });
+    };
+    connect(filter, &QLineEdit::textChanged, this, filterChanged);
+    connect(colors, &QComboBox::currentIndexChanged, this, filterChanged);
     hint = new QLabel;
+    hint->setObjectName("assemblyHint");
+    hint->setWordWrap(true);
     line->addWidget(hint, 1);
+    entry = new QLineEdit;
+    entry->setMaximumWidth(164);
+    entry->setObjectName("assemblyInput");
+    line->addWidget(entry);
+    connect(entry, &QLineEdit::returnPressed, this,
+            [this] { safe([&] { input(); }); });
+    auto esc = new QShortcut(QKeySequence(Qt::Key_Escape), prompt);
+    connect(esc, &QShortcut::activated, this,
+            [this] { safe([&] { cancelStep(); }); });
+    auto command = [&](QString text, QString id, auto fn) {
+      auto b = new QPushButton(text);
+      b->setObjectName(id);
+      line->addWidget(b);
+      connect(b, &QPushButton::clicked, this, [this, fn] { safe(fn); });
+      return b;
+    };
+    previous = command("上一步", "assemblyPrevious", [this] { back(); });
+    accept = command("确定", "assemblyAccept", [this] {
+      storeDraft();
+      idle();
+    });
+    reverse = command("反向", "assemblyFlip", [this] {
+      if (byEdge && points.size() == 2) {
+        if (mode == Translate)
+          points[1] = 2 * points[0] - points[1];
+        else
+          points.swapItemsAt(0, 1);
+        if (!draft.empty())
+          input();
+        else
+          stepPrompt();
+      }
+    });
     done = new QPushButton("完成");
     done->setObjectName("instanceDone");
     line->addWidget(done);
     cancel = new QPushButton("取消");
+    cancel->setObjectName("assemblyCancel");
     line->addWidget(cancel);
     connect(done, &QPushButton::clicked, this, [this] {
       if (choosing)
-        safe([&] { patternDialog(); });
+        safe([&] { complete(); });
     });
-    connect(cancel, &QPushButton::clicked, this, [this] { idle(); });
+    connect(cancel, &QPushButton::clicked, this,
+            [this] { safe([&] { cancelStep(); }); });
     center->addWidget(prompt);
     menu = w->menuBar()->addMenu("实例");
     auto tool = [&](QString id, QString title, QString label, auto fn) {
@@ -963,18 +1743,27 @@ public:
       connect(a, &QAction::triggered, this, [this, fn] { safe(fn); });
     };
     tool("instanceCreate", "创建实例…", "创建", [this] { create(); });
-    auto pattern = [this](bool circular) {
-      auto previous = selected;
+    tool("instanceTranslate", "平移…", "平移", [this] { begin(Translate); });
+    tool("instanceRotate", "旋转…", "旋转", [this] { begin(Rotate); });
+    tool("instanceMirror", "镜像…", "镜像", [this] { begin(Mirror); });
+    tool("instanceLinear", "线性阵列…", "阵列", [this] { begin(Linear); });
+    tool("instanceRadial", "圆周阵列…", "圆周", [this] { begin(Radial); });
+    tool("instanceBuild", "构建装配", "构建", [this] {
+      idle();
+      check(w->build_assembly_model(false), "装配构建失败，请检查源部件");
+      say("装配构建完成 · 已更新实例物理组");
+    });
+    connect(w->action_undo_, &QAction::triggered, this,
+            [this] { safe([&] { undo(); }); });
+    connect(w, &MainWindow::modelAboutToChange, this, [this] {
+      history.clear();
+      cache.clear();
       closeForm();
-      selected = previous;
-      radial = circular;
+      QSignalBlocker textGuard(filter), colorGuard(colors);
+      filter->clear();
+      colors->setCurrentIndex(0);
       isolated.clear();
-      choosing = true;
-      render();
-      say("请选择要阵列的实例 · 中键完成选择");
-    };
-    tool("instanceLinear", "线性阵列…", "阵列", [=] { pattern(false); });
-    tool("instanceRadial", "圆周阵列…", "圆周", [=] { pattern(true); });
+    });
     tool("instanceIsolate", "隔离或恢复实例", "隔离", [this] {
       if (isolated.isEmpty()) {
         auto id = uid(w->model_tree_->currentItem());
@@ -993,6 +1782,22 @@ public:
           create();
       });
     };
+    connect(w->part_tree_, &QTreeWidget::itemClicked, this,
+            [this](Row *r, int) {
+              if (!active || form || !choosing)
+                return;
+              auto id = r->data(0, Qt::UserRole).toString();
+              if (!row(id) || !hits.values().contains(id))
+                return;
+              auto mods = QApplication::keyboardModifiers();
+              if (mods & Qt::ControlModifier)
+                selected.remove(id);
+              else if (mods & Qt::ShiftModifier)
+                selected.insert(id);
+              else
+                selected = {id};
+              safe([&] { selectedMessage(); });
+            });
     connect(w->module_tabs_, &QTabBar::currentChanged, this,
             [this](int i) { change(i); });
     connect(w->model_tree_, &QTreeWidget::currentItemChanged, this,

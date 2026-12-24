@@ -46,6 +46,7 @@ AssemblyBuildResult AssemblyGeometryService::build(
       QString name;
       int dim = -1;
       std::vector<int> tags;
+      double seed = 0;
     };
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
@@ -56,57 +57,62 @@ AssemblyBuildResult AssemblyGeometryService::build(
         continue;
       }
       const QString name = instance.value("name").toString().trimmed();
-      const QString source =
-          instance.value("source_path").toString().trimmed();
-      if (name.isEmpty() || source.isEmpty() || !QFileInfo::exists(source)) {
-        throw std::runtime_error(
-            QString("Instance '%1' has no readable Part BREP source.")
-                .arg(name.isEmpty() ? QString("(unnamed)") : name)
-                .toStdString());
-      }
+      auto place = [&](const QVariantMap& instance, const gmsh::vectorpair& imported) {
+        const double sx = instance.value("scale_x", "1").toDouble();
+        const double sy = instance.value("scale_y", "1").toDouble();
+        const double sz = instance.value("scale_z", "1").toDouble();
+        if (sx <= 0.0 || sy <= 0.0 || sz <= 0.0) {
+          throw std::runtime_error(
+              QString("Instance '%1' scale must be positive.").arg(name).toStdString());
+        }
+        if (sx != 1.0 || sy != 1.0 || sz != 1.0) {
+          gmsh::model::occ::dilate(imported, 0.0, 0.0, 0.0, sx, sy, sz);
+        }
+        if (instance.value("mirror_x").toBool())
+          gmsh::model::occ::mirror(imported, 1, 0, 0, 0);
+        const double pi = 3.14159265358979323846;
+        const double rx = instance.value("rotate_x", "0").toDouble() * pi / 180.0;
+        const double ry = instance.value("rotate_y", "0").toDouble() * pi / 180.0;
+        const double rz = instance.value("rotate_z", "0").toDouble() * pi / 180.0;
+        if (rx != 0.0) {
+          gmsh::model::occ::rotate(imported, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, rx);
+        }
+        if (ry != 0.0) {
+          gmsh::model::occ::rotate(imported, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, ry);
+        }
+        if (rz != 0.0) {
+          gmsh::model::occ::rotate(imported, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, rz);
+        }
+        gmsh::model::occ::translate(
+            imported, instance.value("translate_x", "0").toDouble(),
+            instance.value("translate_y", "0").toDouble(),
+            instance.value("translate_z", "0").toDouble());
 
+      };
+      const bool model = instance.value("type") == "ModelInstance";
+      const auto sources = model ? instance.value("components").toList() : QVariantList{instance};
+      if (sources.isEmpty()) throw std::runtime_error("Source model missing, empty or nested.");
       gmsh::vectorpair imported;
-      gmsh::model::occ::importShapes(source.toStdString(), imported, true,
-                                     "brep");
-      if (imported.empty()) {
-        throw std::runtime_error(
-            QString("Instance '%1' produced no geometry.").arg(name).toStdString());
+      for (const auto& value : sources) {
+        const auto child = value.toMap();
+        const auto source = child.value("source_path").toString();
+        if (name.isEmpty() || !QFileInfo(source).isFile())
+          throw std::runtime_error(QString("Instance '%1' has no readable Part BREP source.").arg(name).toStdString());
+        gmsh::vectorpair entities;
+        gmsh::model::occ::importShapes(source.toStdString(), entities, true, "brep");
+        if (entities.empty()) throw std::runtime_error("No geometry in assembly instance.");
+        if (model) place(child, entities);
+        imported.insert(imported.end(), entities.begin(), entities.end());
       }
-
-      const double sx = instance.value("scale_x", "1").toDouble();
-      const double sy = instance.value("scale_y", "1").toDouble();
-      const double sz = instance.value("scale_z", "1").toDouble();
-      if (sx <= 0.0 || sy <= 0.0 || sz <= 0.0) {
-        throw std::runtime_error(
-            QString("Instance '%1' scale must be positive.").arg(name).toStdString());
-      }
-      if (sx != 1.0 || sy != 1.0 || sz != 1.0) {
-        gmsh::model::occ::dilate(imported, 0.0, 0.0, 0.0, sx, sy, sz);
-      }
-      const double pi = 3.14159265358979323846;
-      const double rx = instance.value("rotate_x", "0").toDouble() * pi / 180.0;
-      const double ry = instance.value("rotate_y", "0").toDouble() * pi / 180.0;
-      const double rz = instance.value("rotate_z", "0").toDouble() * pi / 180.0;
-      if (rx != 0.0) {
-        gmsh::model::occ::rotate(imported, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, rx);
-      }
-      if (ry != 0.0) {
-        gmsh::model::occ::rotate(imported, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, ry);
-      }
-      if (rz != 0.0) {
-        gmsh::model::occ::rotate(imported, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, rz);
-      }
-      gmsh::model::occ::translate(
-          imported, instance.value("translate_x", "0").toDouble(),
-          instance.value("translate_y", "0").toDouble(),
-          instance.value("translate_z", "0").toDouble());
-
+      place(instance, imported);
       int top_dim = -1;
       for (const auto& entity : imported) {
         top_dim = std::max(top_dim, entity.first);
       }
       InstanceEntities group;
       group.name = name;
+      if (instance.value("independent").toBool())
+        group.seed = instance.value("mesh_size").toDouble();
       group.dim = top_dim;
       for (const auto& entity : imported) {
         if (entity.first == top_dim) {
@@ -133,6 +139,11 @@ AssemblyBuildResult AssemblyGeometryService::build(
       gmsh::vectorpair top_entities;
       for (int tag : group.tags) {
         top_entities.emplace_back(group.dim, tag);
+      }
+      if (group.seed > 0) {
+        gmsh::vectorpair vertices;
+        gmsh::model::getBoundary(top_entities, vertices, false, false, true);
+        gmsh::model::mesh::setSize(vertices, group.seed);
       }
       gmsh::vectorpair boundary;
       gmsh::model::getBoundary(top_entities, boundary, true, false, false);

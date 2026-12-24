@@ -364,9 +364,10 @@ QStringList FieldContext::validate(const QString& kind,
     require_key("num_points");
     require_key("sort_by");
   } else if (kind == "Assembly") {
-    require_key("part");
+    const bool model = params.value("type") == "ModelInstance";
+    require_key(model ? "model" : "part");
     const QString part = params.value("part").toString().trimmed();
-    if (!part.isEmpty() && !parts.contains(part)) {
+    if (!model && !part.isEmpty() && !parts.contains(part)) {
       missing << "part reference";
     }
     for (const QString& key : {"translate_x", "translate_y", "translate_z",

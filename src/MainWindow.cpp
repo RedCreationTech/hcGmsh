@@ -1,5 +1,6 @@
 #include <QScopedValueRollback>
 #include "gmp/InputWorkflow.h"
+#include "AssemblySources.h"
 #include "gmp/ThermalPrism.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/MainWindow.h"
@@ -1908,30 +1909,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
            }},
       });
 
-  auto* assembly_page = make_module_node_page(
-      "Assembly",
-      "Combine and instantiate parts into assembly-level units, then map mesh/topology for job-level binding.",
-      "Assembly",
-      module_assembly_list_,
-      "No assembly instances yet. Click 'Create Instance' above to create one.",
-      "Assembly Instance",
-      {
-          {"Open Assembly Root", [this]() {
-             if (auto* root = find_root_item("Assembly")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"Create Instance", [this]() {
-             if (instance_command_) { instance_command_(nullptr); return; }
-             if (auto* root = find_root_item("Assembly")) {
-               add_child_item(root, "instance_1", "Assembly",
-                              default_params_for_kind("Assembly"));
-             }
-           }},
-          {"Build Assembly", [this]() { build_assembly_model(); }},
-      });
-
   auto* step_page = make_module_node_page(
       "Step",
       "Create analysis steps, control time integration and execution options in the current model setup.",
@@ -3308,27 +3285,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                            }},
                        });
 
-  assign_module_actions(assembly_tab,
-                       {
-                           {"Open Assembly Root", [this]() {
-                             if (auto* root = find_root_item("Assembly")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"Create Instance", [this]() {
-                             if (instance_command_) { instance_command_(nullptr); return; }
-                             if (auto* root = find_root_item("Assembly")) {
-                               add_child_item(root, "instance_1", "Assembly",
-                                              default_params_for_kind(
-                                                  "Assembly"));
-                             }
-                           }},
-                           {"Build Assembly", [this]() {
-                             build_assembly_model();
-                           }},
-                       });
-
   assign_module_actions(step_tab,
                        {
                            {"Open Steps Root", [this]() {
@@ -3591,6 +3547,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   apply_toolbar_actions = [this,
                           command_layout,
                           command_host,
+                          assembly_tab,
                           mesh_tab,
                           job_tab,
                           viz_tab,
@@ -3619,6 +3576,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       return;
     }
 
+    if (index == assembly_tab) {
+      command_layout->addStretch(1);
+      return;
+    }
     if (cae_toolbar_ && cae_toolbar_(index, command_layout)) return;
     const auto& actions = toolbar_actions[clamped_index];
     if (actions.empty()) {
@@ -3751,8 +3712,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   property_stack_->addWidget(
       wrap_stack_page(material_page, "materialPageScroll"));
   property_stack_->addWidget(wrap_stack_page(section_page, "sectionPageScroll"));
-  property_stack_->addWidget(
-      wrap_stack_page(assembly_page, "assemblyPageScroll"));
+  // Keep the saved stack indices stable. Assembly lives in the 3D viewport.
+  property_stack_->addWidget(new QWidget);
   property_stack_->addWidget(wrap_stack_page(step_page, "stepPageScroll"));
   property_stack_->addWidget(
       wrap_stack_page(interaction_page, "interactionPageScroll"));
@@ -3943,10 +3904,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             model_tree_->scrollToItem(item);
           });
   connect(module_tabs_, &QTabBar::tabBarClicked, this,
-          [this, mesh_tab, job_tab, viz_tab, results_tab, show_workspace](int index) {
+          [this, assembly_tab, mesh_tab, job_tab, viz_tab, results_tab, show_workspace](int index) {
             if (!layout_ready_) {
               return;
             }
+            if (index == assembly_tab) return;
             if (cae_toolbar_ && (index == 1 || cae_toolbar_(index, nullptr)))
               return;
             if (index == mesh_tab) {
@@ -4885,8 +4847,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               else
                 edit_extrusion(item);
             } else if (kind == "Assembly") {
-              if (instance_command_) instance_command_(item);
-              else open_property_form(item);
+              open_property_form(item);
             } else if (kind == "Mesh" && mesh_work_window_) {
               module_tabs_->setCurrentIndex(9);
               mesh_work_window_->hide();
@@ -7072,6 +7033,10 @@ void MainWindow::open_property_form(QTreeWidgetItem* item,
   if (!item || !item->parent()) {
     return;
   }
+  if (item->parent() == find_root_item("Assembly")) {
+    open_instance_command(item);
+    return;
+  }
   if (cae_editor_ && cae_editor_(item->data(0,PropertyEditor::kKindRole).toString(),item->text(0),false)) return;
   sync_property_editor_groups_from_snapshot();
   if (floating_property_form_) {
@@ -7254,8 +7219,6 @@ void MainWindow::refresh_module_pages() {
                            "No materials yet. Click 'New Material' above to create one.");
   refresh_module_node_list(module_section_list_, "Sections",
                            "No sections yet. Click 'New Solid Section' above to create one.");
-  refresh_module_node_list(module_assembly_list_, "Assembly",
-                           "No assembly instances yet. Click 'Create Instance' above to create one.");
   refresh_module_node_list(module_step_list_, "Steps",
                            "No steps yet. Click 'Add Static Step' above to create one.");
   refresh_module_node_list(module_interaction_list_, "Interactions",
@@ -7673,7 +7636,7 @@ void MainWindow::update_command_availability() {
         has_stage_selection ? tt("Clear the active stage selection.", "清除当前舞台选择。")
                             : tt("No stage selection to clear.", "没有可清除的舞台选择。"));
   }
-  if (!active_sketch_doc_) {
+  if (!active_sketch_doc_ && !(instance_command_ && module_tabs_->currentIndex() == 5)) {
     if (action_undo_) {
       action_undo_->setEnabled(false);
     }
@@ -9299,6 +9262,11 @@ QVariantList MainWindow::assembly_instance_specs() const {
     }
     QVariantMap spec = instance.params;
     spec.insert("name", instance.name);
+    if (spec.value("type") == "ModelInstance") {
+      spec.insert("components", assemblyComponents(inactive_models_, spec));
+      specs.append(spec);
+      continue;
+    }
     const QString part_name = spec.value("part").toString().trimmed();
     for (const ProjectModelEntry& part : entries) {
       if (part.kind != "Parts" || part.name != part_name) {
@@ -9371,11 +9339,6 @@ bool MainWindow::build_assembly_model(bool show_error) {
     for (int row = 0; row < root->childCount(); ++row) {
       set_object_status(root->child(row), "Ready");
     }
-  }
-  if (mesh_work_window_) {
-    mesh_work_window_->show();
-    mesh_work_window_->raise();
-    mesh_work_window_->activateWindow();
   }
   set_project_dirty(true);
   refresh_module_pages();
@@ -11773,11 +11736,19 @@ void MainWindow::prompt_new_selection_from_group() {
                               dim_combo->currentData().toInt());
 }
 
+void MainWindow::open_instance_command(QTreeWidgetItem* item) {
+  if (instance_command_) {
+    instance_command_(item);
+  } else {
+    statusBar()->showMessage(tr("Assembly requires the Gmsh and VTK viewport."), 5000);
+  }
+}
+
 void MainWindow::add_item_under_root(QTreeWidgetItem* root) {
   if (root && root == find_root_item("Parts")) return begin_part();
   if (root && cae_editor_ && cae_editor_(root->data(0,PropertyEditor::kKindRole).toString(),{},true)) return;
-  if (root && root == find_root_item("Assembly") && instance_command_) {
-    instance_command_(nullptr);
+  if (root && root == find_root_item("Assembly")) {
+    open_instance_command(nullptr);
     return;
   }
   if (root && (root == find_root_item("Parts") || root == find_root_item("Sketches"))) {
@@ -22790,6 +22761,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_r08_placement",
+                [this, dir] { run_part_ui_contract(false, dir, 14); }, this});
+  steps.append({"part_ui_r08_patterns",
+                [this, dir] { run_part_ui_contract(false, dir, 15); }, this});
   steps.append({"part_ui_r07_regions",
                 [this, dir] { run_part_ui_contract(false, dir, 12); }, this});
   steps.append({"part_ui_r07_properties",

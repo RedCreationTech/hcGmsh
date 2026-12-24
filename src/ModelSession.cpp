@@ -193,7 +193,18 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
       auto params = object->properties().to_variant_map();
       if (edit.action == ModelEdit::Patch) params.insert(edit.params);
       else params = edit.params;
-      if (params != object->properties().to_variant_map()) {
+      const auto original = object->properties().to_variant_map();
+      if (kind == "Assembly" && original.value("locked").toBool() &&
+          params.value("locked", true).toBool()) {
+        for (const auto& key : original.keys() + params.keys()) {
+          if ((key.startsWith("translate_") || key.startsWith("rotate_") ||
+               key.startsWith("scale_") || key == "mirror_x" || key == "part" ||
+               key == "model" || key == "model_workspace") &&
+              params.value(key) != original.value(key))
+            return abort("INSTANCE_LOCKED", "请先解锁实例位置");
+        }
+      }
+      if (params != original) {
         if (!execute(std::make_unique<SetPropertiesCommand>(doc, id, params)))
           return abort("COMMAND_FAILED", error);
         note(id, kind);

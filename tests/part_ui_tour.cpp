@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QGroupBox>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
@@ -48,6 +49,7 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS_Shape.hxx>
 #include <array>
+#include <gmsh.h>
 #include <map>
 #include <set>
 #include <vtkActor.h>
@@ -79,7 +81,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 12   ? "/regions"
+  QString clip = dir + (batchB == 14   ? "/placement"
+                        : batchB == 15 ? "/patterns"
+                        : batchB == 12 ? "/regions"
                         : batchB == 13 ? "/properties"
                         : batchB == 10 ? "/beams"
                         : batchB == 11 ? "/methods"
@@ -136,7 +140,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         area->ensureWidgetVisible(w);
     }
     auto point = w->rect().center();
-    if (qobject_cast<QCheckBox *>(w))
+    if (qobject_cast<QCheckBox *>(w) || qobject_cast<QRadioButton *>(w))
       point.setX(9);
     click(w, point);
     wait();
@@ -233,7 +237,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   };
   auto mark = [&](QString label) {
     if (batchB >= 6)
-      qInfo().noquote() << (batchB >= 12   ? "R07"
+      qInfo().noquote() << (batchB >= 14   ? "R08"
+                            : batchB >= 12 ? "R07"
                             : batchB >= 10 ? "R06"
                             : batchB >= 8  ? "R05"
                                            : "R04")
@@ -255,16 +260,25 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(!ownBridge || start_mcp_bridge(0, &reason), "MCP bridge " + reason);
     auto revision = model_session_.revision();
     button("caeExchange");
+    // Closing a tool window can leave it pending deferred deletion during
+    // the tour. Check the same visible window that receives the click.
+    QPointer<QAbstractButton> testButton;
+    for (auto widget : findChildren<QAbstractButton *>("mcpTest"))
+      if (widget->isVisible()) {
+        testButton = widget;
+        break;
+      }
     button("mcpTest");
     QElapsedTimer deadline;
     deadline.start();
-    while (!findChild<QWidget *>("mcpTest")->isEnabled() &&
-           deadline.elapsed() < 17000)
+    while (testButton && !testButton->isEnabled() && deadline.elapsed() < 17000)
       wait(120);
-    auto testButton = findChild<QWidget *>("mcpTest");
+    check(testButton && testButton->isVisible() && testButton->isEnabled(),
+          "MCP window closed or timed out");
     auto report =
         testButton->window()->findChild<QLabel *>("caeMessage")->text();
     check(report.contains("MCP 只读自测通过") &&
+              report.endsWith(QString("版本 %1").arg(revision)) &&
               !allow_model_writes_->isChecked() &&
               model_session_.revision() == revision,
           "MCP partition: " + report);
@@ -1298,6 +1312,454 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       throw std::runtime_error("missing assembly viewport");
     };
+    if (batchB == 14 || batchB == 15) {
+      check(!findChild<QWidget *>("assemblyPageScroll"),
+            "legacy assembly workspace");
+      mark("创建偏心矩形部件，拉伸 48 mm");
+      tool("rect");
+      coord(0, -15);
+      coord(40, 15);
+      if (batchB == 15) {
+        tool("rect");
+        coord(8, -10);
+        coord(32, 10);
+      }
+      dialog("extrudeDialog", 10, 48, [&] { button("sketchDone"); });
+      auto id = key(find_root_item("Features")->child(0));
+      auto count = [&] { return instances()->childCount(); };
+      auto item = [&](int i) {
+        check(i >= 0 && i < count(), "instance " + QString::number(i));
+        return instances()->child(i);
+      };
+      auto data = [&](int i) { return params(item(i)); };
+      auto numeric = [&](QString name, double value) {
+        qobject_cast<QDoubleSpinBox *>(formChild(name))->setValue(value);
+        wait(450);
+      };
+      auto spin = [&](QString name, int value) {
+        qobject_cast<QSpinBox *>(formChild(name))->setValue(value);
+        wait(520);
+      };
+      auto combo = [&](QString name) {
+        return qobject_cast<QComboBox *>(formChild(name));
+      };
+      auto input = [&](QString s) {
+        auto edit = qobject_cast<QLineEdit *>(formChild("assemblyInput"));
+        edit->setText(s);
+        wait(520);
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(edit, &enter);
+        wait(680);
+      };
+      auto hint = [&] { return findChild<QLabel *>("assemblyHint")->text(); };
+      auto selected = [&] {
+        return viewer_->property("assemblySelected").toInt();
+      };
+      auto pick = [&](double x, double y, double z) {
+        click(surface, assemblyPoint(x, y, z));
+        wait(560);
+      };
+      auto drag = [&](QPoint from, QPoint to) {
+        mouse(surface, from, QEvent::MouseButtonPress, Qt::LeftButton,
+              Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i) {
+          mouse(surface, from + (to - from) * i / 6, QEvent::MouseMove,
+                Qt::NoButton, Qt::LeftButton);
+          wait(100);
+        }
+        wait(510);
+        mouse(surface, to, QEvent::MouseButtonRelease, Qt::LeftButton,
+              Qt::NoButton);
+        wait(700);
+      };
+      auto undo = [&] {
+        check(action_undo_->isEnabled(), "undo unavailable " + hint());
+        action_undo_->trigger();
+        wait(700);
+      };
+      auto reload = [&](QString name) {
+        auto file = dir + "/" + name + ".gmp.yaml";
+        check(save_project(file) && load_project(file), "assembly reload");
+        module_tabs_->setCurrentIndex(5);
+        wait(1150);
+      };
+      auto selectPart = [&] {
+        auto l = qobject_cast<QListWidget *>(formChild("instanceParts"));
+        check(l->count() > 0, "source list");
+        click(l->viewport(), l->visualItemRect(l->item(0)).center());
+        wait(750);
+      };
+      auto group = [&] {
+        auto g = qobject_cast<QGroupBox *>(formChild("initialPlacement"));
+        click(g, QPoint(11, 12));
+        if (!g->isChecked())
+          g->setChecked(true);
+        wait(410);
+      };
+      auto feedback = [&] {
+        return qobject_cast<QLabel *>(formChild("instanceFeedback"))->text();
+      };
+      if (batchB == 14) {
+        mark("创建独立实例，设置实例网格尺寸并应用，窗口继续保留");
+        beginInstance();
+        button("instanceIndependent");
+        numeric("instanceSeed", 4);
+        button("instanceApply");
+        check(count() == 1 && data(0)["independent"].toBool() &&
+                  data(0)["mesh_size"].toDouble() == 4,
+              "independent " + feedback());
+        mark("原位放置核对重合提示，指定初始旋转和平移，再自动偏移");
+        selectPart();
+        check(feedback().contains("重合"), "overlap " + feedback());
+        group();
+        numeric("rotate_z", 90);
+        numeric("translate_y", 5);
+        numeric("instanceSeed", 8);
+        button("instanceOffset");
+        wait(850);
+        button("instanceOk");
+        check(count() == 2 &&
+                  std::abs(data(1)["translate_x"].toDouble() - 58) < .001 &&
+                  data(1)["rotate_z"].toDouble() == 90,
+              "initial offset " + hint());
+        auto second = data(1);
+        auto first = key(item(0));
+        mark("平移，选择实例后按中键，输入两点，回退修改终点再确认");
+        button("instanceTranslate");
+        pick(20, -15, 22);
+        doneTool();
+        input("0, 0, 0");
+        input("0, 0, 15");
+        check(data(0)["translate_z"].toDouble() == 0, "preview wrote");
+        button("assemblyPrevious");
+        input("0, 0, 10");
+        button("assemblyAccept");
+        check(data(0)["translate_z"].toDouble() == 10, "translation " + hint());
+        mark("选取可见直边作为平移方向，反向输入距离，预览后取消");
+        button("instanceTranslate");
+        pick(20, -15, 25);
+        doneTool();
+        pick(20, -15, 58);
+        button("assemblyFlip");
+        input("8");
+        check(formChild("assemblyAccept")->isVisible(),
+              "edge preview " + hint());
+        button("assemblyCancel");
+        check(data(0)["translate_z"].toDouble() == 10 &&
+                  data(0)["translate_x"].toDouble() == 0,
+              "edge cancel");
+        mark("旋转，输入轴上两点和角度，核对预览、确认与撤销");
+        button("instanceRotate");
+        pick(20, -15, 25);
+        doneTool();
+        input("0,0,0");
+        input("0,0,1");
+        input("90");
+        button("assemblyAccept");
+        check(std::abs(data(0)["rotate_z"].toDouble() - 90) < .001,
+              "rotation " + hint());
+        undo();
+        check(data(0)["rotate_z"].toDouble() == 0, "undo rotation");
+        mark("双击编辑，设置颜色与正缩放，锁定后检查拖动及模型层保护");
+        openRow(first);
+        wait();
+        combo("instanceColor")->setCurrentIndex(1);
+        numeric("scale_x", 1.15);
+        button("instanceLock");
+        check(!formChild("scale_x")->isEnabled() &&
+                  !formChild("rotate_z")->isEnabled(),
+              "locked fields");
+        button("instanceOk");
+        auto locked = data(0);
+        check(locked["locked"].toBool(), "lock state");
+        ModelEdit forbidden;
+        forbidden.kind = "Assembly";
+        forbidden.action = ModelEdit::Patch;
+        forbidden.id = core::ObjectId(first);
+        forbidden.params = {{"translate_x", 77}};
+        auto blocked = apply_model_edits({forbidden}, ModelSession::Draft);
+        check(!blocked.ok && blocked.code == "INSTANCE_LOCKED" &&
+                  data(0) == locked,
+              "lock bypass");
+        button("instanceTranslate");
+        pick(23, -15, 29);
+        doneTool();
+        check(hint().contains("锁定"), "locked picking " + hint());
+        button("assemblyCancel");
+        openRow(first);
+        wait();
+        button("instanceLock");
+        button("instanceOk");
+        mark("拖动 X 轴端点平移，拖动 Z 轴圆环旋转，分别撤销");
+        auto handle = [&](bool ring) {
+          auto center = assemblyPoint(23, 0, 34);
+          auto dir =
+              (ring ? assemblyPoint(23, 0, 54) : assemblyPoint(43, 0, 34)) -
+              center;
+          double len = std::hypot(dir.x(), dir.y());
+          auto start = center + dir * ((ring ? 92. : 64.) / len);
+          drag(start, start + (ring ? QPoint(55, 18) : dir * (-.6)));
+        };
+        handle(false);
+        check(std::abs(data(0)["translate_x"].toDouble()) > 5,
+              "drag move " + hint());
+        undo();
+        pick(20, -15, 30);
+        handle(true);
+        check(std::abs(data(0)["rotate_z"].toDouble()) > 5,
+              "drag turn " + hint());
+        undo();
+        check(data(1) == second && key(item(0)) == first, "unselected changed");
+        mark("镜像到 YZ 平面，保留原实例，取消预览后再确认");
+        for (int i = 0; i < 2; ++i) {
+          button("instanceMirror");
+          pick(20, -15, 29);
+          doneTool();
+          numeric("mirrorOffset", -5);
+          wait(760);
+          check(displayCount() == 3 && count() == 2, "mirror preview");
+          button(i ? "instanceOk" : "instanceCancel");
+          check(count() == 2 + i, "mirror cancel or commit");
+        }
+        check(data(2)["mirror_x"].toBool() && data(2)["scale_x"].toDouble() > 0,
+              "mirror parity");
+        mark("构建装配，核对镜像实体位置、实例网格尺寸和原件标识");
+        button("instanceBuild");
+        wait(750);
+        check(hint().contains("构建完成"), "build " + hint());
+        gmsh::vectorpair volumes;
+        gmsh::model::getEntities(volumes, 3);
+        check(volumes.size() == 3, "volume count");
+        bool mirrored = false;
+        QSet<int> sizes;
+        for (auto volume : volumes) {
+          double x, y, z;
+          gmsh::model::occ::getCenterOfMass(3, volume.second, x, y, z);
+          mirrored |= std::abs(x + 33) < .001;
+          gmsh::vectorpair vertices;
+          gmsh::model::getBoundary({volume}, vertices, false, false, true);
+          std::vector<double> values;
+          gmsh::model::mesh::getSizes(vertices, values);
+          for (double v : values)
+            sizes.insert(qRound(v));
+        }
+        check(mirrored && sizes.contains(4) && sizes.contains(8),
+              "backend mirror or seed");
+        mark("保存重开，核对三个实例的位置、颜色、网格尺寸及镜像");
+        reload("placement");
+        check(count() == 3 && displayCount() == 3 && key(item(0)) == first &&
+                  data(2)["mirror_x"].toBool() &&
+                  data(0)["color"].toInt() == 1 &&
+                  data(1)["mesh_size"].toDouble() == 8,
+              "reopen");
+        mcpCheck();
+        mcpWrite(id, 48, 1);
+        qInfo("part_ui_r08_placement PASS independent offset handles lock undo "
+              "mirror physical mesh sizes reload MCP");
+        return;
+      }
+      mark("在首个部件上建立 Z 基准轴，再创建第二个部件");
+      auto datumMenu = findChild<QAction *>("createDatum");
+      check(datumMenu, "datum menu");
+      datumMenu->trigger();
+      wait(480);
+      combo("datumKind")->setCurrentIndex(1);
+      combo("datumPrincipal")->setCurrentIndex(2);
+      wait(850);
+      button("datumCreate");
+      start();
+      tool("rect");
+      coord(0, -8);
+      coord(20, 8);
+      dialog("extrudeDialog", 10, 32, [&] { button("sketchDone"); });
+      mark("创建实例，按住 Shift 选择两个部件，指定初始平移并自动错位");
+      beginInstance();
+      auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+      check(list->count() == 2, "part count");
+      list->setFocus();
+      QKeyEvent extend(QEvent::KeyPress, Qt::Key_Down, Qt::ShiftModifier);
+      QApplication::sendEvent(list, &extend);
+      check(list->selectedItems().size() == 2, "shift range " + feedback());
+      wait(640);
+      group();
+      numeric("translate_x", 40);
+      button("instanceOffset");
+      wait(680);
+      button("instanceOk");
+      check(count() == 2 && data(0)["translate_x"].toDouble() == 40 &&
+                std::abs(data(1)["translate_x"].toDouble() - 82) < .001,
+            "batch placement " + hint());
+      mark("将小部件放入通孔，开启自动错位，核对实体无交叠时保留原位");
+      button("instanceCreate");
+      list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+      click(list->viewport(), list->visualItemRect(list->item(1)).center());
+      wait(430);
+      group();
+      numeric("translate_x", 50);
+      button("instanceOffset");
+      check(feedback().contains("50 mm") && count() == 2,
+            "hole placement " + feedback());
+      button("instanceCancel");
+      mark("用部件名、实例名及颜色筛选，检查树与视口选中同步");
+      auto original = key(item(0));
+      openRow(original);
+      wait(520);
+      combo("instanceColor")->setCurrentIndex(2);
+      button("instanceOk");
+      auto filter = qobject_cast<QLineEdit *>(formChild("assemblyFilter"));
+      filter->setText(data(1)["part"].toString());
+      wait(730);
+      check(displayCount() == 1, "part filter");
+      filter->setText(item(0)->text(0));
+      wait(710);
+      check(displayCount() == 1, "name filter");
+      filter->clear();
+      combo("assemblyColor")->setCurrentIndex(3);
+      wait(680);
+      check(displayCount() == 1, "color filter");
+      pick(60, -15, 22);
+      check(key(model_tree_->currentItem()) == original && selected() == 1,
+            "pick tree");
+      combo("assemblyColor")->setCurrentIndex(0);
+      wait(480);
+      auto box = [&] {
+        drag(QPoint(3, 3), QPoint(surface->width() - 4, surface->height() - 4));
+        check(selected() == 2 && part_tree_->selectedItems().size() == 2,
+              "box select " + hint() + " tree " +
+                  QString::number(part_tree_->selectedItems().size()));
+        doneTool();
+      };
+      mark("框选双种子，沿直边及基准轴设置线性阵列，反向预览后取消");
+      button("instanceLinear");
+      box();
+      button("patternPreview");
+      check(displayCount() == 2, "preview off");
+      button("pickLine1");
+      pick(54, 15, 0);
+      check(hint().contains("未遮挡"), "hidden edge " + hint());
+      pick(60, -15, 48);
+      auto line = combo("direction1");
+      check(line->currentText() == "直边" &&
+                std::abs(line->currentData().value<QVector3D>().x()) > .999,
+            "selected edge");
+      auto axis = combo("direction2");
+      check(axis->count() > 3, "datum missing");
+      axis->setCurrentIndex(3);
+      numeric("spacing1", 100);
+      numeric("spacing2", 65);
+      spin("count2", 3);
+      button("reverse2");
+      button("patternPreview");
+      check(displayCount() == 12 && count() == 2,
+            "two seeds preview " + feedback());
+      wait(900);
+      button("instanceCancel");
+      check(count() == 2 && displayCount() == 2, "cancel");
+      mark("双种子 10 × 10 预览 200 个实例，再修改为 2 × 2 并提交");
+      button("instanceLinear");
+      box();
+      numeric("spacing1", 100);
+      numeric("spacing2", 75);
+      spin("count1", 10);
+      spin("count2", 10);
+      wait(980);
+      check(displayCount() == 200 && count() == 2, "200 preview");
+      spin("count1", 2);
+      spin("count2", 2);
+      button("reverse2");
+      button("instanceOk");
+      check(count() == 8 && data(2)["translate_x"].toDouble() == 140 &&
+                data(4)["translate_y"].toDouble() == -75,
+            "matrix");
+      mark("单独移动一个阵列成员，检查其余七项和所有对象标识");
+      QList<QVariantMap> before;
+      QSet<QString> identities;
+      for (int i = 0; i < count(); i++) {
+        before << data(i);
+        identities << key(item(i));
+      }
+      check(identities.size() == 8, "unique ids");
+      openRow(key(item(7)));
+      wait();
+      numeric("translate_z", 12);
+      button("instanceOk");
+      for (int i = 0; i < 7; ++i)
+        check(data(i) == before[i], "matrix sibling");
+      check(data(7)["translate_z"].toDouble() == 12, "member edit");
+      undo();
+      undo();
+      check(count() == 2, "matrix undo " + hint());
+      mark("圆周阵列，拾取可见直边作为旋转轴，检查轴上点后取消");
+      button("instanceRadial");
+      box();
+      button("radialPreview");
+      button("pickAxis");
+      pick(80, -15, 24);
+      check(combo("radialAxis")->currentText() == "直边" &&
+                std::abs(
+                    combo("radialAxis")->currentData().value<QVector3D>().z()) >
+                    .999,
+            "radial pick");
+      check(std::abs(
+                qobject_cast<QDoubleSpinBox *>(formChild("center_x"))->value() -
+                80) < .01,
+            "picked center");
+      button("radialPreview");
+      wait(650);
+      button("instanceCancel");
+      mark("双种子整圆四等分，改为 180° 反向三等位，检查端点和中间角度");
+      button("instanceRadial");
+      box();
+      check(displayCount() == 8, "full circle");
+      wait(850);
+      spin("radialCount", 3);
+      numeric("radialAngle", 180);
+      button("radialReverse");
+      wait(680);
+      check(count() == 2 && displayCount() == 6, "radial preview");
+      button("instanceOk");
+      check(count() == 6 &&
+                std::abs(data(2)["translate_y"].toDouble() + 40) < 1e-5 &&
+                std::abs(data(4)["translate_x"].toDouble() + 40) < 1e-5,
+            "partial");
+      mark("保存重开，复核六个实例、反转角度与源部件引用");
+      reload("patterns");
+      check(count() == 6 && displayCount() == 6 && key(item(0)) == original &&
+                std::abs(data(5)["translate_x"].toDouble() + 82) < 1e-5,
+            "radial reload");
+      mcpCheck();
+      mark("同库新建模型，在装配中引用上个模型的六个实例");
+      button("caeModels");
+      button("createModel");
+      qobject_cast<QLineEdit *>(formChild("modelName"))->setText("Upper");
+      button("caeOK");
+      wait(800);
+      button("caeClose");
+      module_tabs_->setCurrentIndex(5);
+      wait();
+      button("instanceCreate");
+      button("fromModels");
+      selectPart();
+      wait(630);
+      button("instanceOk");
+      check(count() == 1 && data(0)["type"] == "ModelInstance" &&
+                displayCount() == 1,
+            "model instance " + hint());
+      button("instanceBuild");
+      wait(850);
+      gmsh::vectorpair entities;
+      gmsh::model::getEntities(entities, 3);
+      check(entities.size() == 6 && hint().contains("构建完成"),
+            "model geometry " + hint());
+      reload("upper");
+      check(count() == 1 && displayCount() == 1 &&
+                data(0)["type"] == "ModelInstance",
+            "model instance reload");
+      mcpCheck();
+      qInfo("part_ui_r08_patterns PASS batch filters box datum edge linear "
+            "radial independent edits model instance reload MCP");
+      return;
+    }
     if (batchB == 3) {
       mark("建立源部件，切换到装配模块");
       tool("rect");
