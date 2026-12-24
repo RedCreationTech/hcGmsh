@@ -2,23 +2,29 @@
 #include "UiTourRecording.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
-#include "gmp/MoosePanel.h"
 #include "gmp/McpBridgeServer.h"
 #include "gmp/McpServer.h"
-#include <QJsonArray>
+#include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
+#include <QJsonArray>
+#include <QVTKOpenGLNativeWidget.h>
+#include <vtkActor.h>
+#include <vtkDataSetMapper.h>
+#include <vtkProperty.h>
 
 #include <QScopeGuard>
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage = QStringList{"steps",    "jobs",   "pattern",
-                              "profiles", "models", "exchange"}[scenario],
+  QString stage =
+              QStringList{
+                  "steps",  "jobs",     "pattern",  "profiles",
+                  "models", "exchange", "analysis", "contact"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -40,6 +46,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     loop.exec();
   };
   auto mark = [&](QString title) {
+    if (scenario >= 6)
+      qInfo().noquote() << "R10" << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -101,6 +109,59 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   auto mesh = src + "bar.msh";
   setProperty("profileDirectory", dir);
 
+  if (scenario == 7) {
+    mesh = dir + "/pair.msh";
+    QFile pair(mesh);
+    check(pair.open(QIODevice::WriteOnly), "mesh");
+    pair.write(R"($MeshFormat
+2.2 0 8
+$EndMeshFormat
+$PhysicalNames
+7
+1 7 "Rebar"
+2 1 "Main"
+2 2 "Outer"
+2 3 "Secondary"
+3 4 "Host"
+3 5 "Cap"
+1 8 "Outside"
+$EndPhysicalNames
+$Nodes
+20
+1 0 0 0
+2 30 0 0
+3 30 20 0
+4 0 20 0
+5 0 0 10
+6 30 0 10
+7 30 20 10
+8 0 20 10
+9 0 0 10.2
+10 30 0 10.2
+11 30 20 10.2
+12 0 20 10.2
+13 0 0 16
+14 30 0 16
+15 30 20 16
+16 0 20 16
+17 1 10 5
+18 29 10 5
+19 1 10 12
+20 29 10 12
+$EndNodes
+$Elements
+7
+1 1 2 7 1 17 18
+2 1 2 8 2 19 20
+3 3 2 1 1 5 6 7 8
+4 3 2 2 2 13 14 15 16
+5 3 2 3 3 9 12 11 10
+6 5 2 4 1 1 2 3 4 5 6 7 8
+7 5 2 5 2 9 10 11 12 13 14 15 16
+$EndElements
+)");
+    pair.close();
+  }
   if (scenario == 2 || scenario == 3) {
     auto file = dir + "/Block.brep";
     check(BRepTools::Write(BRepPrimAPI_MakeBox(24, 10, 10).Shape(),
@@ -121,14 +182,32 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     mesh_snapshot_ = {};
     mesh_snapshot_.mesh_path = mesh;
     mesh_snapshot_.mesh_dim = 3;
-    int tag = 2;
-    for (QString name : {"left", "right", "ysym", "zsym", "concrete"}) {
-      PhysicalGroupEntry e;
-      e.name = name;
-      e.dim = name == "concrete" ? 3 : 2;
-      e.tags = {e.dim == 3 ? 1 : tag++};
-      e.entity_count = 1;
-      mesh_snapshot_.groups << e;
+    if (scenario == 7) {
+      auto add = [&](QString name, int dim, int tag) {
+        PhysicalGroupEntry e;
+        e.name = name;
+        e.dim = dim;
+        e.tags = {tag};
+        e.entity_count = 1;
+        mesh_snapshot_.groups << e;
+      };
+      add("Main", 2, 1);
+      add("Outer", 2, 2);
+      add("Secondary", 2, 3);
+      add("Host", 3, 4);
+      add("Cap", 3, 5);
+      add("Rebar", 1, 7);
+      add("Outside", 1, 8);
+    } else {
+      int tag = 2;
+      for (QString name : {"left", "right", "ysym", "zsym", "concrete"}) {
+        PhysicalGroupEntry e;
+        e.name = name;
+        e.dim = name == "concrete" ? 3 : 2;
+        e.tags = {e.dim == 3 ? 1 : tag++};
+        e.entity_count = 1;
+        mesh_snapshot_.groups << e;
+      }
     }
   }
   auto original = dir + "/Model-A.gmp.yaml", copy = dir + "/Model-B.gmp.yaml";
@@ -180,13 +259,15 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 0                    ? 6
+  module(scenario == 6                    ? 6
+         : scenario == 7                  ? 7
+         : scenario == 0                  ? 6
          : scenario == 1                  ? 10
          : scenario == 2                  ? 5
          : scenario == 3 || scenario == 4 ? 2
          : scenario == 5                  ? 9
                                           : 1);
-  if (scenario < 2) {
+  if (scenario < 2 || scenario >= 6) {
     viewer_->apply_stage_view(4);
     viewer_->orbit_camera(-12, 5, 1.55);
   }
@@ -209,11 +290,470 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
+  if (scenario == 6 || scenario == 7) {
+    auto msg = [&] {
+      return qobject_cast<QLabel *>(get("caeMessage"))->text();
+    };
+    auto tabs = [&](QString key, int i) {
+      qobject_cast<QTabWidget *>(get(key))->setCurrentIndex(i);
+      wait();
+    };
+    auto gen = [&] { return MooseInputGenerator::generate(generator_input()); };
+    auto next = [&] { button("caeContinue"); };
+    auto number = [&](QString key) {
+      return qobject_cast<QComboBox *>(get(key))->currentText();
+    };
+    auto choose = [&](QString key, QString name) {
+      auto i = qobject_cast<QComboBox *>(get(key))->findText(name);
+      check(i >= 0, "missing " + name);
+      select(key, i);
+    };
+    auto fresh = [&](QString k, QString n) {
+      button("cae" + k);
+      button("caeNew");
+      input("caeName", n);
+    };
+    auto close = [&] { button("caeClose"); };
+    auto ok = [&] { button("caeOK"); };
+    auto reopen = [&] {
+      auto file = dir + "/" + stage + ".gmp.yaml";
+      check(save_project(file) && load_project(file), "save and reopen");
+      wait(780);
+      viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+      viewer_->apply_stage_view(4);
+      viewer_->orbit_camera(-12, 5, 1.55);
+      wait();
+    };
+    check(!module_work_window_->isVisible() &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "legacy entry");
+    if (scenario == 6) {
+      mark("分析步管理器，从 Initial 创建通用静力步");
+      wait();
+      fresh("Steps", "Loading");
+      select("caeCategory", 1);
+      next();
+      check(msg().contains("尚无"), "perturbation guard");
+      select("caeCategory", 0);
+      next();
+      mark("自动增量，定位最小增量冲突，修改后检查迭代参数");
+      input("caePeriod", "2");
+      tabs("caeStepTabs", 1);
+      select("caeIncrement", 0);
+      input("caeDt", "0.1");
+      input("caeMin", "0.2");
+      ok();
+      check(msg().contains("最小增量"), "increments");
+      input("caeMin", "0.001");
+      input("caeMaxDt", "0.5");
+      tabs("caeStepTabs", 2);
+      input("caeIterations", "32");
+      ok();
+      auto initial = gen();
+      check(text(1, 0) == "Loading" &&
+                initial.executioner.contains("nl_max_its = 32") &&
+                initial.executioner.contains("dtmin = 0.001") &&
+                !initial.executioner.contains("_cae"),
+            "executioner " + initial.executioner);
+      close();
+      module(8);
+      mark("创建表格幅值，检查重复时间，输入三组线性插值数据");
+      fresh("Functions", "Ramp");
+      next();
+      button("caeAddRow");
+      table()->item(2, 0)->setText("1");
+      table()->item(2, 1)->setText("0.5");
+      ok();
+      check(msg().contains("递增"), "time order");
+      table()->item(2, 0)->setText("2");
+      wait(840);
+      ok();
+      close();
+      mark("创建体力，选择实体区域，大小设为 12 并绑定 Ramp");
+      fresh("Loads", "Weight");
+      next();
+      auto viewport = viewer_->vtk_widget_;
+      auto center = viewport->rect().center();
+      click(viewport, center);
+      check(msg().contains("已选 concrete"), "viewport hit " + msg());
+      for (auto event :
+           {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent middle(
+            event, center, viewport->mapToGlobal(center), Qt::MiddleButton,
+            event == QEvent::MouseButtonPress ? Qt::MiddleButton : Qt::NoButton,
+            Qt::NoModifier);
+        QApplication::sendEvent(viewport, &middle);
+      }
+      wait();
+      input("caeVariable", "disp_z");
+      input("caeValue", "12");
+      choose("caeAmplitude", "Ramp");
+      ok();
+      check(text(0, 3) == "已创建", "load");
+      close();
+      mark("Initial 创建左端固支，确认三个实体位移分量传递");
+      fresh("BC", "Fixed");
+      select("caeStep", 0);
+      select("caeKind", 1);
+      next();
+      choose("caeRegion", "left");
+      next();
+      ok();
+      check(text(0, 3) == "已传递", "fixed propagation");
+      close();
+      mark("右端位移指定相对幅值，检查原曲线与缩放曲线");
+      fresh("BC", "Pull");
+      select("caeStep", 1);
+      next();
+      choose("caeRegion", "right");
+      next();
+      input("caeVariable", "disp_x");
+      input("caeValue", "2");
+      choose("caeAmplitude", "Ramp");
+      ok();
+      close();
+      mark("创建全分量面压力，重新选择边界并复查载荷表");
+      fresh("Loads", "Press");
+      select("caeKind", 3);
+      next();
+      choose("caeRegion", "ysym");
+      next();
+      input("caeValue", "3.5");
+      ok();
+      close();
+      auto load = gen();
+      check(load.loads.contains("function = Ramp") &&
+                load.loads.contains("value = 12") &&
+                load.bcs.contains("factor = 3.5") &&
+                load.bcs.contains("[Fixed_x]") &&
+                load.bcs.contains("[Fixed_z]") &&
+                load.bcs.contains("function = cae_scaled_Pull") &&
+                load.functions.contains("y = '0 2 1'") &&
+                load.functions.contains("y = '0 1 0.5'"),
+            "load mapping " + load.bcs + load.functions);
+      module(6);
+      mark("场输出选择体区域，按每 0.25 时间单位请求材料变量");
+      fresh("field", "Damage");
+      next();
+      select("caeDomain", 1);
+      input("caeValue", "0.25");
+      input("caeVariable", "DamageC");
+      ok();
+      close();
+      mark("第二个场请求检查间隔冲突，统一间隔后复核两个变量");
+      fresh("field", "Tension");
+      next();
+      select("caeDomain", 1);
+      input("caeValue", "0.5");
+      input("caeVariable", "DamageT");
+      ok();
+      check(gen().errors.join("").contains("相同时间间隔"), "cadence guard");
+      button("caeEdit");
+      input("caeValue", "0.25");
+      ok();
+      close();
+      check(gen().aux_kernels.contains("DamageT") &&
+                gen().aux_kernels.contains("DamageC"),
+            "field requests");
+      mark("独立创建右端反力和左端平均位移历史请求，核对两个区域");
+      fresh("history", "Force");
+      next();
+      choose("caeRegion", "right");
+      ok();
+      button("caeNew");
+      input("caeName", "Motion");
+      next();
+      select("caeKind", 1);
+      choose("caeRegion", "left");
+      input("caeVariable", "disp_x");
+      ok();
+      close();
+      auto out = gen();
+      check(out.errors.isEmpty() && out.times.contains("0.25") &&
+                out.aux_kernels.contains("block = 'concrete'") &&
+                out.postprocessors.contains("right_reaction_x") &&
+                out.postprocessors.contains("left_disp_avg"),
+            "requests " + out.errors.join(",") + out.postprocessors +
+                out.aux_kernels);
+      qInfo() << "R10 INPUT" << out.executioner << out.bcs << out.loads
+              << out.functions << out.times << out.aux_kernels
+              << out.postprocessors;
+      mark("复制为 Holding，检查多活动步提交限制");
+      button("caeSteps");
+      button("caeCopy");
+      input("caeName", "Holding");
+      ok();
+      check(text(2, 0) == "Holding" &&
+                gen().errors.join("").contains("一个活动"),
+            "multiple steps");
+      close();
+      module(8);
+      mark("只在 Holding 把体力改为 24，取消幅值，核对原始步不变");
+      button("caeLoads");
+      cell(0, 4);
+      button("caeEdit");
+      input("caeValue", "24");
+      select("caeAmplitude", 0);
+      ok();
+      check(text(0, 4) == "已修改" && params("Loads")["value"] == "12",
+            "override");
+      close();
+      module(6);
+      button("caeSteps");
+      cell(2, 0);
+      button("caeUp");
+      check(msg().contains("早于"), "order conflict");
+      cell(1, 0);
+      button("caeSuppress");
+      check(gen().loads.contains("value = 24") &&
+                !gen().loads.contains("function = Ramp"),
+            "active projection");
+      close();
+      module(8);
+      mark("停用并恢复当前步体力，再恢复传递，检查生成输入");
+      button("caeLoads");
+      cell(0, 4);
+      button("caeDisable");
+      check(text(0, 4) == "已停用" && !gen().loads.contains("Weight"),
+            "deactivate");
+      button("caeDisable");
+      check(gen().loads.contains("24"), "resume");
+      button("caeReset");
+      check(text(0, 4) == "已传递" && gen().loads.contains("value = 12"),
+            "reset");
+      close();
+      mark("按稳定标识上移与下移，取消删除，再确认迁移到 Holding");
+      module(6);
+      button("caeSteps");
+      cell(2, 0);
+      button("caeUp");
+      check(text(1, 0) == "Holding", "move up");
+      button("caeDown");
+      check(text(2, 0) == "Holding", "move down");
+      cell(1, 0);
+      button("caeDelete");
+      button("caeCancel");
+      check(child_count("Steps") == 2, "cancel delete");
+      button("caeDelete");
+      check(number("caeRebind") == "Holding", "target");
+      ok();
+      check(child_count("Steps") == 1 && gen().errors.empty() &&
+                gen().loads.contains("12"),
+            "rebind");
+      close();
+      mark("保存并重开，复核步标识、幅值、输出区域与状态格");
+      reopen();
+      module(8);
+      button("caeLoads");
+      check(text(0, 3) == "已创建" &&
+                gen().functions.contains("cae_scaled_Pull") &&
+                gen().postprocessors.contains("left_disp_avg") &&
+                gen().errors.empty(),
+            "reopen analysis " + gen().errors.join(","));
+      close();
+    } else {
+      mark("相互作用管理器，检查通用接触限制并创建面面接触");
+      wait();
+      auto opacity = viewer_->actor_->GetProperty()->GetOpacity();
+      fresh("Interactions", "Pair");
+      select("caeKind", 1);
+      next();
+      check(msg().contains("不支持"), "general contact");
+      select("caeKind", 0);
+      next();
+      mark("选择主面和从面，拒绝同面后重新指定");
+      check(viewer_->actor_->GetProperty()->GetOpacity() < opacity,
+            "interior visibility");
+      choose("caePrimary", "Main");
+      next();
+      choose("caeSecondary", "Main");
+      next();
+      check(msg().contains("不同"), "same face");
+      choose("caeSecondary", "Outer");
+      next();
+      tabs("caeContactTabs", 1);
+      mark("搜索间隙，从 0.1 放宽至 0.25，定位相距 0.2 的从面");
+      input("caeSearchDistance", "0.1");
+      button("caeDetect");
+      check(qobject_cast<QLabel *>(get("caeGap"))->text().contains("没有找到"),
+            "gap lower");
+      input("caeSearchDistance", "0.25");
+      button("caeDetect");
+      check(number("caeSecondary") == "Secondary",
+            "detection " + qobject_cast<QLabel *>(get("caeGap"))->text());
+      mark("交换主从面后复原，校验摩擦系数、罚刚度及切向容差");
+      button("caeSwap");
+      check(number("caePrimary") == "Secondary", "swap");
+      button("caeSwap");
+      tabs("caeContactTabs", 0);
+      select("caeLaw", 1);
+      select("caeFormulation", 1);
+      input("caeFriction", "-0.1");
+      ok();
+      check(msg().contains("摩擦"), "negative friction");
+      input("caeFriction", "0.28");
+      input("caePenalty", "0");
+      ok();
+      check(msg().contains("罚刚度"), "penalty");
+      input("caePenalty", "1e8");
+      input("caeTolerance", "0.002");
+      select("caeSliding", 1);
+      ok();
+      check(msg().contains("小滑移"), "sliding");
+      select("caeSliding", 0);
+      ok();
+      auto out = gen();
+      qInfo() << "R10 CONTACT" << out.interactions;
+      check(out.interactions.contains("primary = Main") &&
+                out.interactions.contains("secondary = Secondary") &&
+                out.interactions.contains("penalty = 1e8") &&
+                out.interactions.contains("friction_coefficient = 0.28") &&
+                out.interactions.contains("tangential_tolerance = 0.002"),
+            "contact " + out.interactions);
+      mark("编辑接触，取消交换，再切换无摩擦并回读输入");
+      button("caeEdit");
+      button("caePickMain");
+      wait();
+      button("caePickSecond");
+      wait();
+      button("caeSwap");
+      button("caeCancel");
+      check(gen().interactions == out.interactions, "cancel");
+      check(viewer_->actor_->GetProperty()->GetOpacity() == opacity,
+            "restore opacity");
+      button("caeEdit");
+      select("caeLaw", 0);
+      ok();
+      check(!gen().interactions.contains("friction_coefficient") &&
+                gen().interactions.contains("frictionless"),
+            "frictionless");
+      close();
+      mark("约束管理器中检查未映射类型，创建绑定并指定位置容差");
+      fresh("Constraints", "Bond");
+      select("caeKind", 2);
+      next();
+      check(msg().contains("不支持"), "unsupported constraint");
+      select("caeKind", 0);
+      next();
+      choose("caePrimary", "Main");
+      next();
+      choose("caeSecondary", "Secondary");
+      next();
+      select("caeToleranceMode", 1);
+      input("caeTolerance", "0.21");
+      ok();
+      check(params("Constraints")["tolerance"] == "0.21" &&
+                gen().errors.join("").contains("Bond"),
+            "tie guard");
+      auto notices = model_validator().validate(collect_model_entries());
+      check(QJsonDocument::fromVariant(notices).toJson().contains("Bond"),
+            "submission guard");
+      mark("抑制绑定解除阻断，先选内嵌线，再指定实体宿主");
+      button("caeSuppress");
+      check(gen().errors.empty(), "suppress");
+      button("caeNew");
+      input("caeName", "SteelBar");
+      select("caeKind", 1);
+      next();
+      choose("caeSecondary", "Outside");
+      next();
+      choose("caePrimary", "Host");
+      next();
+      mark("检查宿主外节点，重选内部钢筋并核对距离");
+      tabs("caeContactTabs", 1);
+      button("caeDetect");
+      check(qobject_cast<QLabel *>(get("caeGap"))->text().contains("宿主外"),
+            "outside " + qobject_cast<QLabel *>(get("caeGap"))->text());
+      choose("caeSecondary", "Rebar");
+      button("caeDetect");
+      check(
+          qobject_cast<QLabel *>(get("caeGap"))->text().contains("宿主容差内"),
+          "inside");
+      ok();
+      check(gen().errors.join("").contains("SteelBar"), "embedded guard");
+      close();
+      mark("重开模型，核对约束引用与阻断，抑制后复查接触输入");
+      reopen();
+      module(7);
+      button("caeConstraints");
+      check(text(1, 2) == "Host" && text(1, 3) == "Rebar" &&
+                gen().errors.join("").contains("SteelBar"),
+            "reopen constraints " + gen().errors.join(""));
+      button("caeSuppress");
+      check(gen().errors.empty() && gen().interactions.contains("Secondary"),
+            "reopen projection");
+      close();
+    }
+    mark("启动独立 MCP 进程，核对工具、会话、对象和版本");
+    QString reason;
+    check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason),
+          "bridge " + reason);
+    const auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    close();
+    if (scenario == 6) {
+      mark("隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读");
+      auto state = native_model_rpc("cae_session_get", {});
+      QJsonObject scope{{"session_id", state["session_id"]},
+                        {"project_uuid", state["project_uuid"]}};
+      auto before =
+          native_model_rpc("cae_model_read", scope)["objects"].toArray();
+      auto revision = state["model_revision"].toInteger();
+      auto apply = [&](QString id, qint64 rev, QJsonObject edit,
+                       bool dry = false) {
+        auto args = scope;
+        args["request_id"] = id;
+        args["expected_revision"] = rev;
+        args["operations"] = QJsonArray{edit};
+        args["dry_run"] = dry;
+        return native_model_rpc("cae_model_apply", args);
+      };
+      QJsonObject create{
+          {"op", "create"},
+          {"kind", "Materials"},
+          {"name", "Tour_Check"},
+          {"alias", "test"},
+          {"set", QJsonObject{{"type", "ComputeIsotropicElasticityTensor"},
+                              {"youngs_modulus", "30000000000"},
+                              {"poissons_ratio", "0.2"}}}};
+      check(apply("off", revision, create)["code"] == "READ_ONLY",
+            "MCP permission");
+      allow_model_writes_->trigger();
+      auto revoke =
+          qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+      check(apply("dry", revision, create, true)["ok"].toBool() &&
+                !child_count("Materials"),
+            "dry");
+      auto response = apply("once", revision, create);
+      auto mid = response["aliases"].toObject()["test"].toString();
+      check(!mid.isEmpty() &&
+                apply("once", revision, create)["replayed"].toBool() &&
+                child_count("Materials") == 1 &&
+                apply("late", revision, create)["code"] == "REVISION_CONFLICT",
+            "MCP replay");
+      wait(850);
+      check(apply("remove", revision + 1,
+                  {{"op", "delete"}, {"object_id", mid}})["ok"]
+                .toBool(),
+            "MCP delete");
+      allow_model_writes_->setChecked(false);
+      check(native_model_rpc("cae_model_read", scope)["objects"].toArray() ==
+                    before &&
+                !before.empty(),
+            "MCP reread");
+      qInfo("MCP PASS dry_run replay stale_revision remove reread");
+      wait(920);
+    }
+    qInfo("cae_ui_r10_%s PASS", qPrintable(stage));
+    return;
+  }
   if (scenario == 0) {
     mark("创建分析步，核对周期与增量");
     button("caeSteps");
     button("caeNew");
     input("caeName", "Loading");
+    button("caeContinue");
     button("caeOK");
     check(text(1, 0) == "Loading", "step");
     button("caeClose");
@@ -221,6 +761,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     module(8);
     button("caeLoads");
     button("caeNew");
+    button("caeContinue");
+    button("caeContinue");
     input("caeValue", "12");
     button("caeOK");
     check(text(0, 3) == "已创建", "load");
@@ -228,6 +770,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     button("caeBC");
     button("caeNew");
     select("caeStep", 0);
+    button("caeContinue");
+    button("caeContinue");
     button("caeOK");
     check(text(0, 3) == "已传递", "BC propagation");
     button("caeClose");
@@ -235,11 +779,13 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     module(6);
     button("caefield");
     button("caeNew");
+    button("caeContinue");
     input("caeValue", "0.25");
     button("caeOK");
     button("caeClose");
     button("caehistory");
     button("caeNew");
+    button("caeContinue");
     select("caeRegion", 1);
     button("caeOK");
     button("caeClose");
@@ -283,18 +829,21 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     module(7);
     button("caeInteractions");
     button("caeNew");
+    button("caeContinue");
+    button("caeContinue");
     select("caeSecondary", 0);
-    button("caeOK");
+    button("caeContinue");
     check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("不同"),
           "duplicate");
     select("caeSecondary", 1);
+    button("caeContinue");
     button("caeSwap");
     button("caeOK");
     check(params("Interactions")["primary"] == "right", "swap");
     button("caeEdit");
-    select("caeKind", 1);
+    button("caeSwap");
     wait();
-    select("caeKind", 2);
+    select("caeLaw", 0);
     wait();
     button("caeCancel");
     check(params("Interactions")["type"] == "Contact", "cancel");
@@ -495,7 +1044,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
             list->visualRect(combo->model()->index(i, 0)).center());
       wait(750);
       check(active_model_name_ == name && combo->currentText() == name &&
-                qobject_cast<QLabel *>(get("caeViewportTitle"))->text().endsWith(name),
+                qobject_cast<QLabel *>(get("caeViewportTitle"))
+                    ->text()
+                    .endsWith(name),
             "context " + name);
     };
     auto mcp = [&] {

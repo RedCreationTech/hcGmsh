@@ -7,7 +7,7 @@
 namespace gmp {
 
 struct ModelEdit {
-  enum Action { Create, Patch, Replace, Rename, Remove };
+  enum Action { Create, Patch, Replace, Rename, Remove, MoveStep };
   Action action = Create;
   core::ObjectId id;
   QString kind;

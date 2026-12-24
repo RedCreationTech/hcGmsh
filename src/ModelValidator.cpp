@@ -770,7 +770,9 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
         check_group("Outputs", entry.name, "hist_boundary", boundary,
                     boundary_dim);
       }
-      if (params.value("hist_disp_avg").toString() == "true") {
+      const auto region = params.value("field_block").toString();
+      if (!region.isEmpty()) check_group("Outputs", entry.name, "field_block", region, mesh.mesh_dim);
+      if (params.value("hist_displacement_avg").toBool() || params.value("hist_disp_avg").toBool()) {
         const QString variable = params.value("hist_disp_variable").toString();
         if (!variable.isEmpty() && !variable_names.contains(variable)) {
           add_issue("error", "Outputs", entry.name,

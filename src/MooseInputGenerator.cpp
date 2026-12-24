@@ -965,10 +965,10 @@ QString build_aux_kernels_block(const QVariantMap& cfg,
   if (field_vars.isEmpty()) {
     return QString();
   }
-  const QString block =
-      physics_block_group(physics_items, material_items, section_items,
-                          warnings);
-  if (block.isEmpty() && warnings) {
+  const auto regions = cfg.value("field_regions").toMap();
+  const QString block = regions.size() == field_vars.size() ? QString() :
+      physics_block_group(physics_items, material_items, section_items, warnings);
+  if (block.isEmpty() && regions.size() != field_vars.size() && warnings) {
     warnings->append(
         "Warning: field output AuxKernels have no block (no Physics block "
         "or CDP section assignment); emitting an empty block parameter.");
@@ -984,7 +984,7 @@ QString build_aux_kernels_block(const QVariantMap& cfg,
     out += "    type = MaterialRealAux\n";
     out += QString("    variable = %1\n").arg(var);
     out += QString("    property = %1\n").arg(property);
-    out += QString("    block = '%1'\n").arg(block);
+    out += QString("    block = '%1'\n").arg(regions.value(var, block).toString());
     out += "    execute_on = 'initial timestep_end'\n";
     out += "  []\n";
   }
@@ -1467,7 +1467,22 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
       build_materials_block(materials, sections, &out.console_warnings);
   out.bcs = build_bcs_block(bcs, loads);
   out.loads = build_loads_block(loads);
-  const QVariantMap outputs_cfg = outputs_package_config(outputs);
+  QVariantMap outputs_cfg = outputs_package_config(outputs);
+  QVariantMap regions;
+  EntryView histories;
+  for (auto* request : outputs) {
+    const auto& p = request->params;
+    const auto region = p.value("field_block").toString();
+    if (!region.isEmpty()) {
+      if (!input.mesh_snapshot.group_names(input.mesh_snapshot.mesh_dim).contains(region))
+        out.errors << request->name + " · 输出区域已失效 " + region;
+      for (const auto& var : p.value("field_outputs").toString().simplified().split(' ', Qt::SkipEmptyParts))
+        regions[var] = region;
+    }
+    if (p.value("hist_displacement_avg").toBool() || p.value("hist_reaction_force").toBool())
+      histories << request;
+  }
+  outputs_cfg["field_regions"] = regions;
   out.outputs = build_outputs_block(outputs, outputs_cfg);
   out.executioner = build_executioner_block(steps, input.chinese_ui,
                                             &out.console_warnings,
@@ -1487,12 +1502,26 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   out.aux_variables = build_aux_variables_block(outputs_cfg, physics);
   out.aux_kernels = build_aux_kernels_block(outputs_cfg, physics, materials,
                                             sections, &out.console_warnings);
-  out.postprocessors =
-      build_postprocessors_block(outputs_cfg, &out.console_warnings);
+
   auto merge = [](QString& root, const QString& extra) {
     if (extra.isEmpty()) return;
     root = root.isEmpty() ? extra : root.left(root.lastIndexOf("[]")) + extra.mid(extra.indexOf('\n') + 1);
   };
+  // A request owns its region and displacement variable. Retain legacy
+  // package output for single requests and custom CDP history profiles.
+  if (histories.size() > 1 && outputs_cfg.value("history_profile") != "cdp_uniaxial_z") {
+    auto shared = outputs_cfg;
+    shared["hist_reaction_force"] = shared["hist_displacement_avg"] = false;
+    out.postprocessors = build_postprocessors_block(shared, &out.console_warnings);
+    for (auto* request : histories) {
+      auto cfg = outputs_package_config({request});
+      cfg["hist_extremum"] = false;
+      merge(out.postprocessors, build_postprocessors_block(cfg, &out.console_warnings));
+    }
+  } else {
+    if (histories.size() > 1) out.errors << "专用 CDP 历史套餐不能混用其他历史请求";
+    out.postprocessors = build_postprocessors_block(outputs_cfg, &out.console_warnings);
+  }
   merge(out.aux_variables, build_variables_block(auxiliary, "AuxVariables"));
   for (auto* stat : statistics) {
     const bool side = stat->params.value("type") == "SideAverageValue";

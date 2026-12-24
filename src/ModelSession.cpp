@@ -145,6 +145,23 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
       continue;
     }
 
+    if (edit.action == ModelEdit::MoveStep) {
+      // Keep the persistent ID and all propagation references. Both commands
+      // participate in the same reversible transaction.
+      if (kind != "Steps" || !doc.children(id).empty() || edit.index < 0 ||
+          edit.index >= doc.children(parent).size())
+        return abort("INVALID_STEP_POSITION", name);
+      if (doc.children(parent).indexOf(id) == edit.index) continue;
+      auto step = std::make_unique<ProjectObject>(kind, name, id);
+      step->properties() = PropertyBag::from_variant_map(object->properties().to_variant_map());
+      step->setStatusText(object->statusText());
+      if (!execute(std::make_unique<DeleteObjectCommand>(doc, id)) ||
+          !execute(std::make_unique<CreateObjectCommand>(doc, std::move(step), parent, edit.index)))
+        return abort("COMMAND_FAILED", error);
+      note(id, kind);
+      out.structural = true;
+      continue;
+    }
     const bool remove = edit.action == ModelEdit::Remove;
     if (remove || name != object->name()) {
       const QString old_name = object->name();

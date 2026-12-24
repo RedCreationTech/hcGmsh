@@ -1909,123 +1909,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
            }},
       });
 
-  auto* step_page = make_module_node_page(
-      "Step",
-      "Create analysis steps, control time integration and execution options in the current model setup.",
-      "Steps",
-      module_step_list_,
-      "No steps yet. Click 'Add Static Step' above to create one.",
-      "step",
-      {
-          {"Open Steps Root", [this]() {
-             if (auto* root = find_root_item("Steps")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"Add Static Step", [this]() {
-             if (auto* root = find_root_item("Steps")) {
-               const QVariantMap preset{{"type", "Static"},
-                                       {"dt", "0.0"},
-                                       {"end_time", "1.0"}};
-               add_child_item(root, "Static", "Steps", preset);
-             }
-           }},
-          {"Add Transient Step", [this]() {
-             if (auto* root = find_root_item("Steps")) {
-               const QVariantMap preset{{"type", "Transient"},
-                                       {"dt", "0.1"},
-                                       {"end_time", "1.0"}};
-               add_child_item(root, "Transient", "Steps", preset);
-             }
-           }},
-          {"Add Step Preset: steady",
-           [this]() {
-             if (auto* root = find_root_item("Steps")) {
-               const QVariantMap preset{{"type", "Steady"},
-                                       {"dt", "1.0"},
-                                       {"end_time", "1.0"}};
-               add_child_item(root, "steady", "Steps", preset);
-             }
-           }},
-      });
-
-  auto* interaction_page = make_module_node_page(
-      "Interaction",
-      "Setup contact, ties, and other coupling behaviors between sets/parts.",
-      "Interactions",
-      module_interaction_list_,
-      "No interactions yet. Click 'Add Interaction' above to create one.",
-      "interaction",
-      {
-          {"Open Interactions Root", [this]() {
-             if (auto* root = find_root_item("Interactions")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"Add Interaction", [this]() {
-             if (auto* root = find_root_item("Interactions")) {
-               add_item_under_root(root);
-             }
-           }},
-          {"Add Surface Contact", [this]() {
-             if (auto* root = find_root_item("Interactions")) {
-               add_child_item(root, "contact_1", "Interactions",
-                              default_params_for_kind("Interactions"));
-             }
-           }},
-      });
-
-  auto* load_page = make_module_node_page(
-      "Load",
-      "Create loads, body forces, pressure and thermal sources and map them to mesh groups.",
-      "Loads",
-      module_load_list_,
-      "No loads yet. Click 'Add Generic Load' above to create one.",
-      "load",
-      {
-          {"Open Loads Root", [this]() {
-             if (auto* root = find_root_item("Loads")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"Add Generic Load", [this]() {
-             if (auto* root = find_root_item("Loads")) {
-               add_child_item(root, "load_1", "Loads",
-                             { {"type", "BodyForce"},
-                               {"variable", "u"},
-                               {"value", "0"} });
-             }
-           }},
-          {"Add Surface Pressure", [this]() {
-             if (auto* root = find_root_item("Loads")) {
-               QVariantMap params = default_params_for_kind("Loads");
-               params.insert("type", "Pressure");
-               params.insert("variable", "disp_z");
-               params.insert("factor", "1.0");
-               params.insert("component", "2");
-               params.insert("use_displaced_mesh", "true");
-               add_child_item(root, "surface_pressure", "Loads", params);
-             }
-           }},
-          {"Open BC Root", [this]() {
-             if (auto* root = find_root_item("BC")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"Add Thermal Source", [this]() {
-             if (auto* root = find_root_item("Loads")) {
-               add_child_item(root, "thermal_source", "Loads",
-                             {{"type", "BodyForce"},
-                              {"variable", "temperature"},
-                              {"value", "1.0"}});
-             }
-           }},
-      });
-
   // 草图模块页: v1 骨架, 行为接线到模型树 Sketches 根与视口 2D 模式
   sketch_panel_ = new SketchPanel(property_stack_);
   // 列表行号与 Sketches 根下子节点一一对应
@@ -2367,20 +2250,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           [resolve_selected_sketch, open_sketch_editor](QListWidgetItem*) {
             open_sketch_editor(resolve_selected_sketch());
           });
-
-  auto* step_preview_label = new QLabel(
-      "Step sequence preview (Executioner uses first step; remaining shown for check):",
-      step_page);
-  step_preview_label->setWordWrap(true);
-  step_sequence_preview_ = new QPlainTextEdit(step_page);
-  step_sequence_preview_->setReadOnly(true);
-  step_sequence_preview_->setLineWrapMode(QPlainTextEdit::NoWrap);
-  step_sequence_preview_->setPlaceholderText("No steps yet.");
-  step_sequence_preview_->setMinimumHeight(96);
-  if (auto* page_layout = qobject_cast<QVBoxLayout*>(step_page->layout())) {
-    page_layout->addWidget(step_preview_label);
-    page_layout->addWidget(step_sequence_preview_);
-  }
 
   auto* visualization_page = make_module_page(
       "Visualization",
@@ -3282,84 +3151,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                            }},
                        });
 
-  assign_module_actions(step_tab,
-                       {
-                           {"Open Steps Root", [this]() {
-                             if (auto* root = find_root_item("Steps")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"Add Steady Step", [this]() {
-                             if (auto* root = find_root_item("Steps")) {
-                               const QVariantMap preset{{"type", "Steady"},
-                                                       {"dt", "1.0"},
-                                                       {"end_time", "1.0"}};
-                               add_child_item(root, "steady", "Steps", preset);
-                             }
-                           }},
-                           {"Add Static Step", [this]() {
-                             if (auto* root = find_root_item("Steps")) {
-                               const QVariantMap preset{{"type", "Static"},
-                                                       {"dt", "0.0"},
-                                                       {"end_time", "1.0"}};
-                               add_child_item(root, "static", "Steps", preset);
-                             }
-                           }},
-                       });
-
-  assign_module_actions(interaction_tab,
-                       {
-                           {"Open Interactions Root", [this]() {
-                             if (auto* root = find_root_item("Interactions")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"Add Interaction", [this]() {
-                             if (auto* root = find_root_item("Interactions")) {
-                               add_item_under_root(root);
-                             }
-                           }},
-                       });
-
-  assign_module_actions(load_tab,
-                       {
-                           {"Open Loads Root", [this]() {
-                             if (auto* root = find_root_item("Loads")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"Add Body Force", [this]() {
-                             if (auto* root = find_root_item("Loads")) {
-                               add_child_item(root, "load_body_force", "Loads",
-                                             {{"type", "BodyForce"},
-                                              {"variable", "u"},
-                                              {"value", "0"}});
-                             }
-                           }},
-                           {"Add Surface Pressure", [this]() {
-                             if (auto* root = find_root_item("Loads")) {
-                               QVariantMap params =
-                                   default_params_for_kind("Loads");
-                               params.insert("type", "Pressure");
-                               params.insert("variable", "disp_z");
-                               params.insert("factor", "1.0");
-                               params.insert("component", "2");
-                               params.insert("use_displaced_mesh", "true");
-                               add_child_item(root, "surface_pressure",
-                                              "Loads", params);
-                             }
-                           }},
-                           {"Open BC Root", [this]() {
-                             if (auto* root = find_root_item("BC")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                       });
-
   assign_module_actions(sketch_tab,
                        {
                            {"New Sketch", [create_and_open_sketch]() {
@@ -3657,10 +3448,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   property_stack_->addWidget(wrap_stack_page(section_page, "sectionPageScroll"));
   // Keep the saved stack indices stable. Assembly lives in the 3D viewport.
   property_stack_->addWidget(new QWidget);
-  property_stack_->addWidget(wrap_stack_page(step_page, "stepPageScroll"));
-  property_stack_->addWidget(
-      wrap_stack_page(interaction_page, "interactionPageScroll"));
-  property_stack_->addWidget(wrap_stack_page(load_page, "loadPageScroll"));
+  // Analysis dialogs are owned by CaeWorkspace. Reserve the module indices.
+  for (int i = 0; i < 3; ++i) property_stack_->addWidget(new QWidget);
   property_stack_->addWidget(sketch_panel_);
   property_stack_->addWidget(new QWidget);
   property_stack_->addWidget(job_launcher);
@@ -4595,9 +4384,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         tab = cae_toolbar_ ? property_tab : section_tab;
       } else if (kind == "Steps") {
         tab = step_tab;
-      } else if (kind == "Interactions") {
+      } else if (kind == "Interactions" || kind == "Constraints") {
         tab = interaction_tab;
-      } else if (kind == "Loads" || kind == "BC") {
+      } else if (kind == "Loads" || kind == "BC" || kind == "Functions") {
         tab = load_tab;
       } else if (kind == "Outputs") {
         tab = step_tab;
@@ -4607,9 +4396,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         tab = job_tab;
       } else if (kind == "Results") {
         tab = results_tab;
-      } else if (kind == "BC" || kind == "Functions" || kind == "Variables" || kind == "VectorPostprocessors" ||
-                 kind == "Outputs" || kind == "Physics" ||
-                 kind == "Constraints" || kind == "Selections" ||
+      } else if (kind == "Variables" || kind == "VectorPostprocessors" ||
+                 kind == "Physics" || kind == "Selections" ||
                  kind == "Input Cases") {
         tab = property_tab;
       } else if (kind == "Assembly") {
@@ -7121,40 +6909,6 @@ void MainWindow::refresh_module_node_list(QListWidget* list,
   }
 }
 
-QString MainWindow::build_step_sequence_preview() const {
-  const bool chinese =
-      l10n::current_language() == l10n::Language::Chinese;
-  auto* root = find_root_item("Steps");
-  if (!root || root->childCount() == 0) {
-    return chinese ? QString::fromUtf8("暂无分析步。")
-                   : QString("No step blocks yet.");
-  }
-  QStringList lines;
-  lines << (chinese ? QString::fromUtf8("执行器只使用第一个分析步；其余仅供检查")
-                    : QString("Executioner uses the first step only."));
-  lines << (chinese ? QString::fromUtf8("已配置的序列:")
-                    : QString("Configured sequence:"));
-  for (int i = 0; i < root->childCount(); ++i) {
-    auto* child = root->child(i);
-    if (!child) {
-      continue;
-    }
-    const QVariantMap params =
-        child->data(0, PropertyEditor::kParamsRole).toMap();
-    const QString type = params.value("type", "Transient").toString();
-    const QString dt = params.value("dt", "default").toString();
-    const QString end_time = params.value("end_time", "default").toString();
-    lines << QString(chinese ? QString::fromUtf8("%1) %2 | 类型=%3 时间步=%4 结束时间=%5")
-                             : "%1) %2 | type=%3 dt=%4 end_time=%5")
-                 .arg(i + 1)
-                 .arg(child->text(0))
-                 .arg(type)
-                 .arg(dt)
-                 .arg(end_time);
-  }
-  return lines.join('\n');
-}
-
 void MainWindow::refresh_module_pages() {
   refresh_module_node_list(module_part_list_, "Parts",
                            "No parts yet. Click 'New Part' above to create one.");
@@ -7162,12 +6916,6 @@ void MainWindow::refresh_module_pages() {
                            "No materials yet. Click 'New Material' above to create one.");
   refresh_module_node_list(module_section_list_, "Sections",
                            "No sections yet. Click 'New Solid Section' above to create one.");
-  refresh_module_node_list(module_step_list_, "Steps",
-                           "No steps yet. Click 'Add Static Step' above to create one.");
-  refresh_module_node_list(module_interaction_list_, "Interactions",
-                           "No interactions yet. Click 'Add Interaction' above to create one.");
-  refresh_module_node_list(module_load_list_, "Loads",
-                           "No loads yet. Click 'Add Generic Load' above to create one.");
   if (sketch_panel_) {
     refresh_module_node_list(sketch_panel_->sketch_list(), "Sketches",
                             "No sketches yet. Click 'New Sketch' above to create one.");
@@ -7209,9 +6957,6 @@ void MainWindow::refresh_module_pages() {
     auto* root = find_root_item("Parts");
     module_part_list_->setCurrentRow(part && root ? root->indexOfChild(part)
                                                   : -1);
-  }
-  if (step_sequence_preview_) {
-    step_sequence_preview_->setPlainText(build_step_sequence_preview());
   }
   refresh_workflow_status();
   refresh_work_context();
@@ -11732,6 +11477,11 @@ void MainWindow::remove_item(QTreeWidgetItem* item, ModelSession::Mode mode) {
   const QString kind =
       item->data(0, PropertyEditor::kKindRole).toString();
   const QString name = item->text(0);
+  if (mode == ModelSession::Confirm && cae_delete_ &&
+      (kind == "Steps" || kind == "Functions")) {
+    cae_delete_(kind, name);
+    return;
+  }
   const QVariantMap removed_params =
       item->data(0, PropertyEditor::kParamsRole).toMap();
   const QString removed_id =
@@ -22697,6 +22447,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p2a_exchange", [this,dir]{run_cae_contract(dir,5);}, this});
   steps.append({"cae_p1d_pattern", [this,dir]{run_cae_contract(dir,2);}, this});
   steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
+  steps.append({"cae_ui_r10_analysis", [this,dir]{run_cae_contract(dir,6);}, this});
+  steps.append({"cae_ui_r10_contact", [this,dir]{run_cae_contract(dir,7);}, this});
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
   steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, false, true); }, this});

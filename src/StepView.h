@@ -1,6 +1,8 @@
 #pragma once
 #include "gmp/ProjectStore.h"
 #include <QJsonDocument>
+#include <QSet>
+#include <cmath>
 
 namespace gmp::step_view {
 // Only the UI needs the propagation history. Never pass UI keys to MOOSE.
@@ -53,40 +55,119 @@ inline QList<ProjectModelEntry> project(const QList<ProjectModelEntry> &entries,
                                         QStringList *issues = nullptr) {
   QStringList steps{"Initial"}, active;
   bool managed = false;
-  for (const auto &e : entries)
-    if (e.kind == "Steps") {
-      steps << e.id;
-      if (!e.params.value("_cae_disabled").toBool())
-        active << e.id;
-      managed |= e.params.contains("_cae_disabled");
-    }
+  QMap<QString, QVariantMap> functions, periods;
+  for (const auto &e : entries) {
+    if (e.kind == "Functions")
+      functions[e.name] = e.params;
+    if (e.kind != "Steps")
+      continue;
+    steps << e.id;
+    periods[e.id] = e.params;
+    if (!e.params.value("_cae_disabled").toBool())
+      active << e.id;
+    managed |= e.params.contains("_cae_disabled");
+  }
   if (issues && managed && active.size() != 1)
     *issues << "当前求解器只接受一个活动分析步，请恢复一个步骤或抑制其余步骤。";
+  auto step = active.value(0, "Initial");
   QList<ProjectModelEntry> result;
-  int histories = 0, fields = 0;
+  QString interval;
+  QSet<QString> variables;
   for (auto e : entries) {
-    if (e.kind == "Steps") {
-      if (e.params.take("_cae_disabled").toBool())
+    auto &p = e.params;
+    if ((e.kind == "Steps" || e.kind == "Constraints" ||
+         e.kind == "Interactions") &&
+        p.take("_cae_disabled").toBool())
+      continue;
+    if (e.kind == "Steps")
+      p.remove("_cae_procedure");
+    if (p.contains("_cae_start")) {
+      auto origin = p.value("_cae_start").toString();
+      if (!steps.contains(origin)) {
+        if (issues)
+          *issues << e.name + " 的创建步已删除，请重新指定。";
         continue;
+      }
+      auto role = key(p);
+      p = at(p, steps, step);
+      if (p.isEmpty())
+        continue;
+      if (role == "history") {
+        for (auto key :
+             {"times_start", "times_end", "times_name", "times_interval"})
+          p.remove(key);
+      }
+      if (role == "field") {
+        auto period = periods.value(step);
+        if (!period.isEmpty()) {
+          if (issues && period.value("type") == "Steady")
+            *issues << e.name + " · 稳态过程不能使用等时间间隔输出";
+          p["times_end"] = period.value("end_time", "1");
+          p["times_start"] = period.value("start_time", "0");
+        }
+        auto dt = p.value("times_interval").toString();
+        if (issues && !interval.isEmpty() &&
+            dt.toDouble() != interval.toDouble())
+          *issues << e.name +
+                         " · 同一个 Exodus 文件的场请求必须使用相同时间间隔";
+        interval = dt;
+        for (auto v : p.value("field_outputs")
+                          .toString()
+                          .simplified()
+                          .split(' ', Qt::SkipEmptyParts)) {
+          if (issues && variables.contains(v))
+            *issues << e.name + " · 场变量重复 " + v;
+          variables << v;
+        }
+      }
+      if (e.kind == "BC" && p.contains("amplitude_scale")) {
+        double scale = p.take("amplitude_scale").toDouble();
+        auto source = p.value("function").toString();
+        if (scale != 1) {
+          auto fn = functions.value(source);
+          auto name = "cae_scaled_" + e.name;
+          if (fn.value("type") != "PiecewiseLinear" ||
+              functions.contains(name)) {
+            if (issues)
+              *issues << e.name + " · 仅可缩放表格幅值，且派生函数名不能重复";
+          } else {
+            auto y = fn.value("y").toString().simplified().split(
+                ' ', Qt::SkipEmptyParts);
+            for (auto &v : y) {
+              bool valid = false;
+              double z = v.toDouble(&valid) * scale;
+              if (issues && (!valid || !std::isfinite(z)))
+                *issues << e.name + " · 缩放幅值无效或超出范围";
+              v = QString::number(z, 'g', 16);
+            }
+            fn["y"] = y.join(" ");
+            result << ProjectModelEntry{e.id + "/scaled", {}, name,
+                                        "Functions",      {}, fn};
+            p["function"] = name;
+          }
+        }
+      }
+      if (e.kind == "BC" && p.value("type") == "Encastre") {
+        for (auto axis : {"x", "y", "z"}) {
+          auto part = e;
+          part.name += "_" + QString(axis);
+          part.id += "/" + QString(axis);
+          part.params["type"] = "DirichletBC";
+          part.params["variable"] = "disp_" + QString(axis);
+          result << part;
+        }
+        continue;
+      }
     }
-    if (e.params.contains("_cae_start")) {
-      auto origin = e.params.value("_cae_start").toString();
-      if (issues && !steps.contains(origin))
-        *issues << e.name + " 的创建步已删除，请重新指定。";
-      auto role = key(e.params);
-      e.params = at(e.params, steps, active.value(0, "Initial"));
-      if (e.params.isEmpty())
-        continue;
-      if (role == "history")
-        ++histories;
-      if (role == "field")
-        ++fields;
+    if (e.kind == "Constraints" ||
+        (e.kind == "Interactions" && p.value("type") != "Contact")) {
+      if (issues)
+        *issues << e.name + " · " + p.value("type").toString() +
+                       " 仅保存定义，当前求解映射不支持。请抑制或删除后提交。";
+      continue;
     }
     result << e;
   }
-  if (issues && (histories > 1 || fields > 1))
-    *issues
-        << "当前输出映射只支持一组活动场输出和一组历史输出，请停用多余请求。";
   return result;
 }
 } // namespace gmp::step_view

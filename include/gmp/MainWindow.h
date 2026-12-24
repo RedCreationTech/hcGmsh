@@ -114,6 +114,7 @@ class MainWindow : public QMainWindow {
   void run_cae_contract(const QString& dir, int scenario);
   std::function<bool(int, QHBoxLayout*)> cae_toolbar_;
   std::function<bool(QString, QString, bool)> cae_editor_;
+  std::function<void(QString, QString)> cae_delete_;
   QString cae_job_;
   friend class MeshControls;
   friend class MeshVerification;
@@ -348,7 +349,6 @@ class MainWindow : public QMainWindow {
   void sync_active_ui_context();
   void update_command_availability();
   QString context_root_for_module(int module_index) const;
-  QString build_step_sequence_preview() const;
   void refresh_workflow_status();
   int child_count(const QString& root_name) const;
 
@@ -428,10 +428,6 @@ class MainWindow : public QMainWindow {
   QListWidget* module_part_list_ = nullptr;
   QListWidget* module_material_list_ = nullptr;
   QListWidget* module_section_list_ = nullptr;
-  QListWidget* module_step_list_ = nullptr;
-  QListWidget* module_interaction_list_ = nullptr;
-  QListWidget* module_load_list_ = nullptr;
-  QPlainTextEdit* step_sequence_preview_ = nullptr;
   QString project_path_;
   QString active_model_name_ = "Model-1";
   QString model_workspace_;
