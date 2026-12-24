@@ -11,6 +11,11 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#ifdef GMP_ENABLE_VTK_VIEWER
+#include <vtkSmartPointer.h>
+class vtkPolyData;
+#endif
+
 namespace gmp {
 
 class VtkViewer;
@@ -41,6 +46,9 @@ class MeshViewport {
 
  private:
   int default_mesh_dimension() const;
+#ifdef GMP_ENABLE_VTK_VIEWER
+  vtkSmartPointer<vtkPolyData> part_topology_;
+#endif
   VtkViewer* host_;
 };
 

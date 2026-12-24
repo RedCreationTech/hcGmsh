@@ -14,7 +14,9 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -23,7 +25,10 @@
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <GProp_GProps.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <QScopeGuard>
 #include <QVTKOpenGLNativeWidget.h>
@@ -38,6 +43,7 @@
 #include <gmsh.h>
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
+#include <unordered_set>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkGenericOpenGLRenderWindow.h>
@@ -104,6 +110,14 @@ class PartOperations final : public QWidget {
     Three,
     EdgeFirst,
     OnEdge,
+    ExtendFace,
+    DatumCut,
+    PathFaces,
+    PathPoints,
+    EdgeSelect,
+    EdgePoint,
+    Parameter,
+    ImprintPreview,
     Preview,
     Assign,
     Inspect
@@ -148,7 +162,22 @@ class PartOperations final : public QWidget {
   QPointer<QDialog> dialog;
   QList<QToolButton *> partTools, propTools;
   QMenu *shapeMenu, *assignMenu, *matMenu, *secMenu;
-  QAction *partition;
+  QAction *partition, *datumAction;
+  QComboBox *datumList;
+  QPushButton *pickDatum;
+  QDoubleSpinBox *fraction;
+  std::optional<QPointF> dragStart;
+  QList<TopoDS_Face> pathFaces;
+  QList<TopoDS_Edge> splitEdges;
+  QList<gp_Pnt> marks;
+  static bool hasPoint(Phase p) {
+    return p == Point || p == Three || p == EdgePoint || p == OnEdge ||
+           p == PathPoints;
+  }
+  bool boxPhase() const {
+    return phase == Cells || phase == PathFaces ||
+           (phase == EdgeSelect && partitionMethod == "EdgeParameter");
+  }
   QStringList groups;
   Row *root(QString kind) const { return w->find_root_item(kind); }
   Row *part() const {
@@ -187,9 +216,32 @@ class PartOperations final : public QWidget {
     back->setVisible(p == Origin || p == Edge || p == Target || p == Axis ||
                      p == OnEdge || p == Preview || p == Three || p == Limit ||
                      p == Point || p == EdgeFirst);
-    done->setVisible(p == Assign || p == Cells);
+    if (p == ExtendFace || p == DatumCut || p == PathPoints || p == EdgePoint ||
+        p == Parameter || p == ImprintPreview ||
+        (p == Method && solids.Extent() > 1))
+      back->show();
+    dragStart.reset();
+    done->setVisible(p == Assign || boxPhase());
+    fraction->setVisible(p == Parameter);
+    datumList->clear();
+    if (p == DatumCut || p == Axis || hasPoint(p)) {
+      QString type = p == DatumCut ? "Plane" : p == Axis ? "Axis" : "Point";
+      for (auto row : rows(root("Datums"))) {
+        auto data = dataOf(row);
+        if (data["type"] == type && data["owner_id"] == owner)
+          datumList->addItem(row->text(0), data);
+      }
+      if (p == Axis)
+        for (auto name : {"X", "Y", "Z"})
+          datumList->addItem(QString(name) + " 轴");
+      if (p == DatumCut)
+        for (auto name : {"XY", "YZ", "XZ"})
+          datumList->addItem(QString(name) + " 基准面");
+    }
+    datumList->setVisible(datumList->count());
+    pickDatum->setVisible(datumList->count());
     sets->setVisible(p == Assign);
-    create->setVisible(p == Preview);
+    create->setVisible(p == Preview || p == ImprintPreview || p == Parameter);
     for (auto b : {pointNormal, three, onEdge})
       b->setVisible(p == Method);
     orientation->setVisible(p == Edge);
@@ -223,6 +275,10 @@ class PartOperations final : public QWidget {
     points.clear();
     face.Nullify();
     axis.Nullify();
+    dragStart.reset();
+    pathFaces.clear();
+    splitEdges.clear();
+    marks.clear();
     phaseTo(Idle);
   }
   bool load() {
@@ -320,24 +376,36 @@ class PartOperations final : public QWidget {
           return i;
     return 0;
   }
+  QPolygonF projectedEdge(const TopoDS_Edge &e) const {
+    QPolygonF poly;
+    BRepAdaptor_Curve c(e);
+    int steps = c.GetType() == GeomAbs_Line ? 1 : 64;
+    for (int i = 0; i <= steps; ++i)
+      poly << project(
+          c.Value(c.FirstParameter() +
+                  (c.LastParameter() - c.FirstParameter()) * i / steps));
+    return poly;
+  }
   TopoDS_Edge edgeAt(QPointF p) const {
     TopoDS_Edge best;
     double dist = 13;
     for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
       auto e = TopoDS::Edge(it.Current());
-      BRepAdaptor_Curve c(e);
-      if (c.GetType() != GeomAbs_Line)
+      if (phase != EdgeFirst && phase != EdgeSelect &&
+          BRepAdaptor_Curve(e).GetType() != GeomAbs_Line)
         continue;
-      auto a = project(c.Value(c.FirstParameter())),
-           b = project(c.Value(c.LastParameter()));
-      double t = qBound(0.,
-                        QPointF::dotProduct(p - a, b - a) /
-                            qMax(1e-12, QPointF::dotProduct(b - a, b - a)),
-                        1.);
-      double d = QLineF(p, a + (b - a) * t).length();
-      if (d < dist) {
-        dist = d;
-        best = e;
+      auto line = projectedEdge(e);
+      for (int i = 1; i < line.size(); ++i) {
+        auto a = line[i - 1], b = line[i];
+        double t = qBound(0.,
+                          QPointF::dotProduct(p - a, b - a) /
+                              qMax(1e-12, QPointF::dotProduct(b - a, b - a)),
+                          1.);
+        double d = QLineF(p, a + (b - a) * t).length();
+        if (d < dist) {
+          dist = d;
+          best = e;
+        }
       }
     }
     return best;
@@ -345,13 +413,25 @@ class PartOperations final : public QWidget {
   std::optional<gp_Pnt> pointAt(QPointF p) const {
     std::optional<gp_Pnt> best;
     double dist = 14;
-    for (TopExp_Explorer it(
-             phase == OnEdge ? static_cast<const TopoDS_Shape &>(axis) : shape,
-             TopAbs_EDGE);
+    for (TopExp_Explorer it((phase == OnEdge || phase == EdgePoint)
+                                ? static_cast<const TopoDS_Shape &>(axis)
+                                : shape,
+                            TopAbs_EDGE);
          it.More(); it.Next()) {
+      if (BRep_Tool::Degenerated(TopoDS::Edge(it.Current())))
+        continue;
       BRepAdaptor_Curve c(TopoDS::Edge(it.Current()));
+      if (c.GetType() == GeomAbs_Circle && phase != OnEdge &&
+          phase != EdgePoint && phase != Origin) {
+        auto pt = c.Circle().Location();
+        auto d = QLineF(project(pt), p).length();
+        if (d < dist) {
+          dist = d;
+          best = pt;
+        }
+      }
       for (double f : {0., .5, 1.}) {
-        auto pt = c.Value(c.FirstParameter() * (1 - f) + c.LastParameter() * f);
+        auto pt = curvePoint(TopoDS::Edge(it.Current()), f);
         auto d = QLineF(project(pt), p).length();
         if (d < dist) {
           dist = d;
@@ -504,27 +584,65 @@ class PartOperations final : public QWidget {
         p.setBrush(QColor(255, 210, 60, 80));
         p.drawPolygon(poly);
       }
-      if (phase == Point || phase == Three || phase == OnEdge ||
-          phase == Axis || phase == EdgeFirst) {
-        p.setPen(QPen(QColor("#fff59c"), 3));
-        for (auto q : points)
-          p.drawEllipse(project(q), 5, 5);
-        if (phase == Axis || phase == EdgeFirst) {
-          auto e = edgeAt(cursor);
-          if (!e.IsNull()) {
-            BRepAdaptor_Curve c(e);
-            p.drawLine(project(c.Value(c.FirstParameter())),
-                       project(c.Value(c.LastParameter())));
+      if (hasPoint(phase) || phase == Axis || phase == EdgeFirst ||
+          phase == EdgeSelect || phase == Parameter || phase == PathFaces ||
+          phase == ImprintPreview) {
+        p.setPen(QPen(QColor("#ffff6c"), 3));
+        p.setBrush(Qt::NoBrush);
+        for (const auto &f : pathFaces)
+          p.drawPath(outline(f));
+        for (const auto &e : splitEdges) {
+          auto poly = projectedEdge(e);
+          p.drawPolyline(poly);
+          QLineF tip(poly.last(), poly[poly.size() - 2]);
+          if (tip.length() > 0) {
+            tip.setLength(10);
+            auto angle = QLineF(poly[poly.size() - 2], poly.last()).angle();
+            for (int s : {-1, 1}) {
+              tip.setAngle(angle + 180 + s * 26);
+              p.drawLine(tip);
+            }
           }
-        } else if (auto pt = pointAt(cursor))
-          p.drawEllipse(project(*pt), 6, 6);
+        }
+        if (phase == OnEdge || phase == EdgePoint)
+          p.drawPolyline(projectedEdge(axis));
+        if (phase == PathFaces) {
+          auto f = pickFace(cursor);
+          if (!f.IsNull())
+            p.drawPath(outline(f));
+        }
+        if (phase == Axis || phase == EdgeFirst || phase == EdgeSelect) {
+          auto e = edgeAt(cursor);
+          if (!e.IsNull())
+            p.drawPolyline(projectedEdge(e));
+        } else if (hasPoint(phase)) {
+          if (auto pt = pointAt(cursor))
+            p.drawEllipse(project(*pt), 6, 6);
+        }
+        p.setPen(QPen(QColor("#f04724"), 3));
+        for (auto pt : points)
+          p.drawEllipse(project(pt), 5, 5);
+        if (phase == Parameter)
+          for (auto e : splitEdges)
+            p.drawEllipse(project(curvePoint(e, fraction->value())), 6, 6);
+        if (phase == ImprintPreview) {
+          for (auto pt : marks)
+            p.drawEllipse(project(pt), 5, 5);
+          if (marks.size() == 2)
+            p.drawLine(project(marks[0]), project(marks[1]));
+        }
       }
-      if (phase == Face) {
+      if (phase == Face || phase == ExtendFace) {
         auto f = pickFace(cursor);
         if (!f.IsNull()) {
           p.setPen(QPen(Qt::yellow, 2));
           p.drawPath(outline(f));
         }
+      }
+      if (dragStart) {
+        p.setPen(QPen(QColor("#fff59c"), 1.5, Qt::DashLine));
+        p.setBrush(QColor(245, 221, 75, 45));
+        p.drawRect(QRectF(*dragStart, cursor).normalized());
       }
       if (phase == Preview || phase == Cells || phase == Method ||
           phase == Assign || phase == Inspect ||
@@ -605,7 +723,7 @@ class PartOperations final : public QWidget {
     QString parentPreview, repairBase;
     double repairDistance = 0;
     QHash<Row *, QVariantMap> definitions;
-    QMap<int, QString> names;
+    QStringList parentGroups;
     QList<ModelEdit> edits;
     QStringList files;
     bool committed = false;
@@ -617,6 +735,112 @@ class PartOperations final : public QWidget {
   };
   Replay *replay = nullptr;
   QString retryId;
+  QVariantMap partitionSpec;
+  QString partitionMethod;
+  bool lowerDimension() const {
+    return partitionMethod.startsWith("Edge") ||
+           partitionMethod == "ShortestPath";
+  }
+  QStringList parentGroups() const {
+    return replay ? replay->parentGroups : groups;
+  }
+  static int countShapes(const TopoDS_Shape &s, TopAbs_ShapeEnum type) {
+    TopTools_IndexedMapOfShape map;
+    TopExp::MapShapes(s, type, map);
+    return map.Extent();
+  }
+  // Name a child by its parent region and side, not OCC's traversal order.
+  // An imprint can change a neighbour's boundary without dividing its volume.
+  QStringList partitionKeys(const TopTools_IndexedMapOfShape &result) {
+    auto parents = parentGroups();
+    require(solids.Extent() == 1 || parents.size() == solids.Extent(),
+            "原体域标识缺失");
+    QStringList keys;
+    for (int i = 1; i <= result.Extent(); ++i) {
+      const auto &body = result(i);
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(body, props);
+      int parent = 0;
+      if (solids.Extent() == 1)
+        parent = 1;
+      else
+        for (int j = 1; j <= solids.Extent(); ++j) {
+          if (body.IsSame(solids(j))) {
+            parent = j;
+            break;
+          }
+          BRepAlgoAPI_Common common(body, solids(j));
+          require(common.IsDone(), "无法核对体域来源");
+          if (std::abs(mass(common.Shape()) - props.Mass()) <
+              props.Mass() * 1e-7) {
+            require(!parent, "体域来源不唯一");
+            parent = j;
+          }
+        }
+      require(parent, "体域失去父项");
+      QString key =
+          solids.Extent() == 1 ? QString("root") : parents[parent - 1];
+      if (std::abs(mass(solids(parent)) - props.Mass()) > props.Mass() * 1e-7) {
+        require(selected.contains(parent) && !lowerDimension(),
+                "非目标体被切开");
+        key += side(props.CentreOfMass()) > 0 ? ":+" : ":-";
+      }
+      require(!keys.contains(key), "同一侧产生多个不连通体，请分次切分");
+      keys << key;
+    }
+    return keys;
+  }
+  QStringList oldPartitionKeys(const QVariantMap &d) {
+    auto keys = tokens(d["partition_keys"].toString());
+    if (!keys.isEmpty())
+      return keys;
+    // Earlier projects stored just one binary split and its BREP.
+    TopoDS_Shape previous;
+    BRep_Builder builder;
+    require(BRepTools::Read(previous, d["brep"].toString().toUtf8().constData(),
+                            builder),
+            "找不到原切分几何");
+    TopTools_IndexedMapOfShape bodies;
+    TopExp::MapShapes(previous, TopAbs_SOLID, bodies);
+    require(bodies.Extent() == 2, "旧切分缺少体域来源，请重新选择");
+    for (int j = 1; j <= 2; ++j) {
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(bodies(j), props);
+      auto delta = gp_Vec(gp_Pnt(coords(d["point"])), props.CentreOfMass())
+                       .Dot(gp_Dir(coords(d["normal"])));
+      require(std::abs(delta) > 1e-7, "旧体域位置不明确");
+      keys << (delta > 0 ? "root:+" : "root:-");
+    }
+    return keys;
+  }
+  // Count actual interface nodes in both volume connectivities. Coincident
+  // coordinates with different node tags are not a conforming mesh.
+  static int
+  sharedInterfaces(const QMap<int, std::unordered_set<size_t>> &connectivity) {
+    gmsh::vectorpair faces;
+    gmsh::model::getEntities(faces, 2);
+    int count = 0;
+    for (const auto &face : faces) {
+      std::vector<int> parents, boundary;
+      gmsh::model::getAdjacencies(2, face.second, parents, boundary);
+      if (parents.size() < 2)
+        continue;
+      require(parents.size() == 2, "非流形共享面");
+      std::vector<size_t> nodes;
+      std::vector<double> coord, param;
+      gmsh::model::mesh::getNodes(nodes, coord, param, 2, face.second, true,
+                                  false);
+      require(nodes.size() >= 3, "共享面缺少网格");
+      for (int tag : parents) {
+        auto found = connectivity.constFind(tag);
+        require(found != connectivity.cend(), "共享面体域缺失");
+        for (auto node : nodes)
+          require(found.value().count(node), "相邻体域未共用界面节点");
+      }
+      ++count;
+    }
+    return count;
+  }
   int side(gp_Pnt p) {
     auto offset = gp_Vec(planePoint, p).Dot(planeNormal);
     require(std::abs(offset) > 1e-7, "体域位置不明确，无法恢复指派");
@@ -644,6 +868,19 @@ class PartOperations final : public QWidget {
     for (int i = 1; i <= map.Extent(); ++i)
       after += mass(map(i));
     require(after > 1e-9, "操作会移除整个部件");
+    const bool partitioning = !cut && !baseFeature;
+    QStringList keys, oldKeys, oldGroups;
+    if (partitioning) {
+      keys = partitionKeys(map);
+      if (replay) {
+        auto previous = dataOf(replay->target);
+        oldKeys = oldPartitionKeys(previous);
+        oldGroups = tokens(previous["cell_groups"].toString());
+        require(keys.size() == oldKeys.size() &&
+                    oldKeys.size() == oldGroups.size(),
+                "切分拓扑改变，请复核原体域");
+      }
+    }
     if (cut) {
       if (shell())
         require(std::abs(before - after) < 1e-6, "壳拉伸不能更改实体体积");
@@ -652,7 +889,8 @@ class PartOperations final : public QWidget {
       else
         require(after < before - 1e-8, "未移除材料，请检查轮廓与方向");
     } else if (!baseFeature)
-      require(map.Extent() > solids.Extent() &&
+      require((lowerDimension() ? map.Extent() == solids.Extent()
+                                : map.Extent() > solids.Extent()) &&
                   std::abs(after - before) < before * 1e-7,
               "切面未穿过目标体，或体积不守恒");
     QDir folder(w->project_path_.isEmpty()
@@ -717,10 +955,17 @@ class PartOperations final : public QWidget {
             tokens(dataOf(replay->target)["cell_groups"].toString());
         if (existing.size() == 1 && map.Extent() == 1)
           name = existing.first();
-      } else if (replay) {
-        name = replay->names.value(side(props.CentreOfMass()));
-        require(map.Extent() == 2 && !name.isEmpty() && !names.contains(name),
-                "无法确认切分两侧的体域，请检查切面");
+      } else if (partitioning) {
+        auto key = keys[i];
+        if (replay) {
+          int index = oldKeys.indexOf(key);
+          require(index >= 0, "无法确认原体域，请检查切面");
+          name = oldGroups[index];
+        } else if (parentGroups().contains(key))
+          name = key;
+        else if (key == "root" && parentGroups().size() == 1)
+          name = parentGroups().first();
+        require(!names.contains(name), "重复体域标识");
       }
       names << name;
       int group =
@@ -748,10 +993,16 @@ class PartOperations final : public QWidget {
     std::vector<double> coords, uv;
     gmsh::model::mesh::getNodes(nodes, coords, uv);
     manifest.node_count = nodes.size();
+    QMap<int, std::unordered_set<size_t>> connectivity;
     for (int i = 0; i < ids.size(); i++) {
       std::vector<int> types;
       std::vector<std::vector<size_t>> elems, indices;
       gmsh::model::mesh::getElements(types, elems, indices, 3, ids[i].toInt());
+      if (partitioning && map.Extent() > 1) {
+        auto &used = connectivity[ids[i].toInt()];
+        for (const auto &block : indices)
+          used.insert(block.begin(), block.end());
+      }
       for (auto &el : elems)
         manifest.groups[i].element_count += el.size();
       require(manifest.groups[i].is_valid(), "体域网格为空，未提交特征");
@@ -759,33 +1010,45 @@ class PartOperations final : public QWidget {
       if (!types.empty() && types.front() == 4)
         manifest.element_type = "TET4";
     }
+    int interfaces =
+        connectivity.isEmpty() ? 0 : sharedInterfaces(connectivity);
+    if (partitioning && !lowerDimension())
+      require(interfaces >= map.Extent() - solids.Extent(),
+              "切分后缺少共享面，请调整切面");
     QFile f(mesh);
     require(f.open(QIODevice::ReadOnly), "无法读取预览网格");
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(&f);
     manifest.mesh_sha256 = hash.result().toHex();
     auto name = w->unique_child_name(
-        root("Features"), !cut                          ? "Partition cell-1"
-                          : shell()                     ? "Shell extrude-1"
-                          : operation == "SolidExtrude" ? "Solid extrude-1"
-                          : operation == "IntersectExtrude"
-                              ? "Intersect extrude-1"
-                              : "Cut extrude-1");
+        root("Features"),
+        !cut      ? (partitionMethod.startsWith("Edge")  ? "Partition edge-1"
+                     : partitionMethod == "ShortestPath" ? "Partition face-1"
+                                                         : "Partition cell-1")
+        : shell() ? "Shell extrude-1"
+        : operation == "SolidExtrude"     ? "Solid extrude-1"
+        : operation == "IntersectExtrude" ? "Intersect extrude-1"
+                                          : "Cut extrude-1");
     QVariantMap geo{{"brep", brep},
                     {"mesh", mesh},
                     {"gmsh_volume_tags", ids},
                     {"gmsh_volume_tag", ids.first()},
                     {"cell_groups", names.join(" ")},
                     {"volume", after},
-                    {"shell_area", hasShell ? shellArea : 0.}};
+                    {"shell_area", hasShell ? shellArea : 0.},
+                    {"shared_interfaces", interfaces}};
     QList<ModelEdit> edits;
     if (replay) {
       name = replay->target->text(0);
       if (cut)
         replay->edits << patch(replay->target, extrusionParams());
+      if (partitioning)
+        geo["partition_keys"] = keys.join(" ");
       replay->edits << patch(replay->target, geo);
+      geo.remove("partition_keys");
       if (replay->target != replay->last) {
         replay->parentPreview = mesh;
+        replay->parentGroups = names;
         shape = result;
         solids.Clear();
         TopExp::MapShapes(shape, TopAbs_SOLID, solids);
@@ -811,6 +1074,16 @@ class PartOperations final : public QWidget {
         params["sketch"] = sketch.name;
         params.insert(extrusionParams());
       } else {
+        params.insert(partitionSpec);
+        params["partition_method"] = partitionMethod;
+        params["partition_keys"] = keys.join(" ");
+        if (solids.Extent() > 1 && !lowerDimension()) {
+          QStringList targets;
+          for (int i = 1; i <= solids.Extent(); ++i)
+            if (selected.contains(i))
+              targets << groups.value(i - 1);
+          params["partition_targets"] = targets.join(" ");
+        }
         params["point"] = xyz(planePoint);
         params["normal"] = xyz(planeNormal);
       }
@@ -856,6 +1129,8 @@ class PartOperations final : public QWidget {
             .arg(name)
             .arg(map.Extent())
             .arg(after, 0, 'f', 2) +
+        (interfaces ? QString(" · %1 个共节点界面").arg(interfaces)
+                    : QString()) +
         (hasShell ? QString(" · 壳面积 %1 mm²").arg(shellArea, 0, 'f', 2)
                   : QString()));
   }
@@ -1095,7 +1370,64 @@ class PartOperations final : public QWidget {
     }
     commit(result, true);
   }
+  static gp_Pnt curvePoint(const TopoDS_Edge &edge, double fraction) {
+    BRepAdaptor_Curve c(edge);
+    if (fraction <= 0)
+      return c.Value(c.FirstParameter());
+    if (fraction >= 1)
+      return c.Value(c.LastParameter());
+    GCPnts_AbscissaPoint at(c, GCPnts_AbscissaPoint::Length(c) * fraction,
+                            c.FirstParameter());
+    if (!at.IsDone())
+      return c.Value(c.FirstParameter() * (1. - fraction) +
+                     c.LastParameter() * fraction);
+    return c.Value(at.Parameter());
+  }
+  static std::optional<double> onCurve(const TopoDS_Edge &edge, gp_Pnt p) {
+    double lo, hi;
+    auto curve = BRep_Tool::Curve(edge, lo, hi);
+    if (curve.IsNull())
+      return {};
+    GeomAPI_ProjectPointOnCurve projected(p, curve, lo, hi);
+    if (projected.NbPoints() && projected.LowerDistance() < 1e-6)
+      return projected.LowerDistanceParameter();
+    BRepAdaptor_Curve c(edge);
+    for (auto t : {lo, hi})
+      if (c.Value(t).Distance(p) < 1e-6)
+        return t;
+    return {};
+  }
+  void imprint() {
+    const bool path = partitionMethod == "ShortestPath";
+    TopTools_ListOfShape objects, tools;
+    for (int i = 1; i <= solids.Extent(); ++i)
+      objects.Append(solids(i));
+    if (path) {
+      auto end = gp_Pnt(coords(partitionSpec["path_end"]));
+      require(planePoint.Distance(end) > 1e-6, "起止点不能相同");
+      tools.Append(BRepBuilderAPI_MakeEdge(planePoint, end).Edge());
+    } else {
+      for (auto value : partitionSpec["split_points"].toList())
+        tools.Append(BRepBuilderAPI_MakeVertex(gp_Pnt(coords(value))).Vertex());
+    }
+    require(!tools.IsEmpty(), "切分位置无效");
+    BRepAlgoAPI_Splitter op;
+    op.SetArguments(objects);
+    op.SetTools(tools);
+    op.Build();
+    require(op.IsDone(), "边面切分失败");
+    auto result = op.Shape();
+    auto kind = path ? TopAbs_FACE : TopAbs_EDGE;
+    require(countShapes(result, kind) - countShapes(shape, kind) ==
+                (path ? partitionSpec["face_count"].toInt() : tools.Extent()),
+            path ? "路径未完整切开目标面，请选择边界上的两点"
+                 : "切分点必须位于边的内部");
+    commit(result, false);
+  }
   void split() {
+    if (lowerDimension())
+      return imprint();
+    require(!selected.isEmpty(), "请至少选择一个体");
     gp_Pln plane(planePoint, planeNormal);
     TopTools_ListOfShape objects, tools;
     tools.Append(BRepBuilderAPI_MakeFace(plane).Face());
@@ -1291,34 +1623,24 @@ class PartOperations final : public QWidget {
       if (machiningType(d["type"].toString())) {
         replayExtrusion(d);
       } else {
-        require(d["type"] == "Partition" && solids.Extent() == 1,
-                "多体切分需要重新确认所选体");
+        require(d["type"] == "Partition", "不支持的后继特征");
+        partitionMethod = d.value("partition_method", "Plane").toString();
+        partitionSpec = d;
         planePoint = gp_Pnt(coords(d["point"]));
         planeNormal = gp_Dir(coords(d["normal"]));
-        auto old = dataOf(plan.target);
-        auto names = tokens(old["cell_groups"].toString());
-        require(names.size() == 2, "原体域标识缺失");
-        TopoDS_Shape previous;
-        BRep_Builder builder;
-        require(BRepTools::Read(previous,
-                                old["brep"].toString().toUtf8().constData(),
-                                builder),
-                "找不到原切分几何，无法确认指派");
-        TopTools_IndexedMapOfShape oldSolids;
-        TopExp::MapShapes(previous, TopAbs_SOLID, oldSolids);
-        require(oldSolids.Extent() == 2, "旧体域数量有变化");
-        plan.names.clear();
-        for (int j = 1; j <= 2; ++j) {
-          GProp_GProps props;
-          BRepGProp::VolumeProperties(oldSolids(j), props);
-          auto delta =
-              gp_Vec(gp_Pnt(coords(old["point"])), props.CentreOfMass())
-                  .Dot(gp_Dir(coords(old["normal"])));
-          require(std::abs(delta) > 1e-7, "旧体域位置不明确");
-          plan.names[delta > 0 ? 1 : -1] = names[j - 1];
+        selected.clear();
+        auto targets = tokens(d["partition_targets"].toString());
+        if (!lowerDimension()) {
+          if (targets.isEmpty()) {
+            require(solids.Extent() == 1, "多体切分缺少所选体");
+            selected.insert(1);
+          } else
+            for (const auto &name : targets) {
+              int index = plan.parentGroups.indexOf(name);
+              require(index >= 0, "切分目标体失效，请重新选择");
+              selected.insert(index + 1);
+            }
         }
-        require(plan.names.size() == 2, "旧体域不在切面两侧");
-        selected = {1};
         split();
       }
     }
@@ -1575,6 +1897,12 @@ class PartOperations final : public QWidget {
       say("请先恢复被抑制的特征");
       return;
     }
+    if (action == "edit" && d["type"] == "Partition" &&
+        (d["partition_method"].toString().startsWith("Edge") ||
+         d["partition_method"] == "ShortestPath")) {
+      say("此切分由所选几何定义，可抑制或删除后重新选取");
+      return;
+    }
     if (machiningType(d["type"].toString())) {
       if (action == "plane")
         return reselect(f);
@@ -1656,7 +1984,9 @@ class PartOperations final : public QWidget {
       a->setObjectName("feature_" + action);
       a->setEnabled(r && enabled);
     };
-    add("编辑…", "edit", !suppressed);
+    add("编辑…", "edit",
+        !suppressed && !d["partition_method"].toString().startsWith("Edge") &&
+            d["partition_method"] != "ShortestPath");
     add("编辑草图…", "sketch",
         !suppressed && !d["sketch"].toString().isEmpty());
     if (machiningType(d["type"].toString()))
@@ -1960,45 +2290,308 @@ class PartOperations final : public QWidget {
       performExtrusion();
     });
   }
+  void datumDialog() {
+    auto l = form("创建基准");
+    auto kind = new QComboBox;
+    kind->setObjectName("datumKind");
+    kind->addItems({"点 · 输入坐标", "轴 · 主轴", "平面 · 主平面偏移"});
+    l->addRow("类型", kind);
+    auto point = field(l, "坐标 X, Y, Z", "datumXYZ", "0, 0, 0");
+    auto principal = new QComboBox;
+    principal->setObjectName("datumPrincipal");
+    auto offset = new QDoubleSpinBox;
+    offset->setObjectName("datumDistance");
+    offset->setDecimals(6);
+    offset->setRange(-1e8, 1e8);
+    offset->setSuffix(" mm");
+    l->addRow("方向", principal);
+    l->addRow("偏移", offset);
+    auto refresh = [=](int i) {
+      principal->clear();
+      if (i == 1)
+        principal->addItems({"X", "Y", "Z"});
+      else
+        principal->addItems({"XY", "YZ", "XZ"});
+      l->setRowVisible(point, !i);
+      l->setRowVisible(principal, i != 0);
+      l->setRowVisible(offset, i == 2);
+      l->parentWidget()->adjustSize();
+    };
+    connect(kind, &QComboBox::currentIndexChanged, kind, refresh);
+    refresh(0);
+    accept(
+        l, "datumCreate",
+        [=] {
+          int i = kind->currentIndex(), j = principal->currentIndex();
+          QString type = QStringList{"Point", "Axis", "Plane"}.at(i);
+          gp_Pnt location;
+          gp_Dir direction = gp::DZ();
+          if (!i) {
+            auto parts = point->text().split(QRegularExpression("[,，\\s]+"),
+                                             Qt::SkipEmptyParts);
+            require(parts.size() == 3, "请填写三个坐标");
+            for (int k = 0; k < 3; ++k) {
+              bool ok;
+              double val = parts[k].toDouble(&ok);
+              require(ok && std::isfinite(val), "无效坐标");
+              location.SetCoord(k + 1, val);
+            }
+          } else if (i == 1)
+            direction = j == 0 ? gp::DX() : j == 1 ? gp::DY() : gp::DZ();
+          else {
+            direction = j == 0 ? gp::DZ() : j == 1 ? gp::DX() : gp::DY();
+            location = gp_Pnt(direction.XYZ() * offset->value());
+          }
+          ModelEdit edit;
+          edit.kind = "Datums";
+          edit.name =
+              w->unique_child_name(root("Datums"), "Datum " + type + "-1");
+          edit.params = {{"type", type},
+                         {"part", part()->text(0)},
+                         {"owner_id", owner},
+                         {"point", xyz(location)},
+                         {"direction", xyz(direction)}};
+          auto change = w->apply_model_edits({edit}, ModelSession::Draft);
+          require(change.ok, change.error);
+          cancel();
+          w->model_tree_adapter_->project_document();
+          w->model_tree_->setCurrentItem(part());
+          say("已创建 " + edit.name + " · 在切分提示区选取");
+        },
+        "创建");
+  }
+  void useDatum() {
+    auto data = datumList->currentData().toMap();
+    if (hasPoint(phase)) {
+      require(!data.isEmpty(), "请选择基准点");
+      usePoint(gp_Pnt(coords(data["point"])));
+      return;
+    }
+    if (!data.isEmpty()) {
+      planeNormal = gp_Dir(coords(data["direction"]));
+      if (phase == DatumCut)
+        planePoint = gp_Pnt(coords(data["point"]));
+    } else {
+      auto name = datumList->currentText().section(' ', 0, 0);
+      planeNormal = name == "X" || name == "YZ"   ? gp::DX()
+                    : name == "Y" || name == "XZ" ? gp::DY()
+                                                  : gp::DZ();
+      if (phase == DatumCut)
+        planePoint = gp_Pnt();
+    }
+    preview();
+  }
+  void beginPartition() {
+    if (partitionMethod == "ExtendFace")
+      phaseTo(ExtendFace, "请选择要延伸的平面面片");
+    else if (partitionMethod == "DatumPlane")
+      phaseTo(DatumCut, "选择与待切分体相交的基准面");
+    else
+      phaseTo(Method, "选择切割平面的定义方式");
+  }
   void partitionDialog() {
+    selected.clear();
+    partitionSpec.clear();
+    points.clear();
+    marks.clear();
+    splitEdges.clear();
+    pathFaces.clear();
+    axis.Nullify();
+    planeNormal = gp::DZ();
+    phaseTo(Idle);
     auto l = form("创建切分");
     auto type = new QHBoxLayout;
-    for (auto s : {"边", "面", "体"}) {
-      auto b = new QRadioButton(s);
-      bool cell = b->text() == "体";
-      b->setEnabled(cell);
-      b->setChecked(cell);
+    auto list = new QListWidget;
+    list->setMaximumHeight(112);
+    list->setObjectName("partitionMethods");
+    auto change = [list](int i) {
+      list->clear();
+      auto add = [list](QString label, QString key) {
+        auto item = new QListWidgetItem(label, list);
+        item->setData(Qt::UserRole, key);
+      };
+      if (i == 0) {
+        add("输入参数", "EdgeParameter");
+        add("选择中点或基准点", "EdgePoint");
+      }
+      if (i == 1)
+        add("两点间最短路径", "ShortestPath");
+      if (i == 2) {
+        add("定义切割平面", "Plane");
+        add("使用基准面", "DatumPlane");
+        add("延伸面", "ExtendFace");
+      }
+      list->setCurrentRow(0);
+    };
+    for (int i = 0; i < 3; ++i) {
+      auto b = new QRadioButton(QStringList{"边", "面", "体"}.at(i));
+      b->setObjectName("partitionType" + QString::number(i));
+      b->setChecked(i == 2);
+      connect(b, &QRadioButton::clicked, b, [=] { change(i); });
       type->addWidget(b);
     }
     l->addRow("类型", type);
-    auto list = new QListWidget;
-    list->setMaximumHeight(112);
-    list->addItems({"定义切割平面", "使用基准面", "拉伸或扫掠边", "延伸面"});
-    for (int i = 1; i < list->count(); ++i)
-      list->item(i)->setFlags(Qt::NoItemFlags);
-    list->setCurrentRow(0);
     l->addRow("方法", list);
-    list->setObjectName("partitionMethods");
+    change(2);
     auto choose = [this, list](QListWidgetItem *item) {
-      if (!dialog || list->window() != dialog || item != list->item(0))
+      if (!dialog || list->window() != dialog || !item)
         return;
+      partitionMethod = item->data(Qt::UserRole).toString();
       dismiss();
-      if (solids.Extent() > 1)
-        phaseTo(Cells, "选择待切分的体 · Shift 加选 / Ctrl 减选 · 中键完成");
+      if (partitionMethod == "ShortestPath")
+        phaseTo(PathFaces, "选择待切分的平面 · 中键完成");
+      else if (partitionMethod.startsWith("Edge"))
+        phaseTo(EdgeSelect, partitionMethod == "EdgePoint"
+                                ? "选择一条待切分的边"
+                                : "选择待切分的边 · 中键完成");
+      else if (solids.Extent() > 1)
+        phaseTo(Cells, "框选或点选体 · Shift 加选 / Ctrl 减选 · 中键完成");
       else {
         selected = {1};
-        phaseTo(Method, "选择切割平面的定义方式");
+        beginPartition();
       }
       v->vtk_widget_->setFocus();
     };
     connect(list, &QListWidget::itemClicked, dialog, choose);
     connect(list, &QListWidget::itemActivated, dialog, choose);
-    auto cancelBox = new QDialogButtonBox(QDialogButtonBox::Cancel);
-    cancelBox->button(QDialogButtonBox::Cancel)->setText("取消");
-    connect(cancelBox, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    l->addRow(cancelBox);
+    auto close = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    close->button(QDialogButtonBox::Cancel)->setText("取消");
+    connect(close, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    l->addRow(close);
     showForm();
     list->setFocus();
+  }
+  template <class Shape>
+  static void selectGeometry(QList<Shape> &out, const Shape &item,
+                             Qt::KeyboardModifiers mods) {
+    if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+      out.clear();
+    for (int i = 0; i < out.size(); ++i)
+      if (item.IsSame(out[i])) {
+        if (mods.testFlag(Qt::ControlModifier))
+          out.removeAt(i);
+        return;
+      }
+    if (!mods.testFlag(Qt::ControlModifier))
+      out << item;
+  }
+  void selectionCount() {
+    if (phase == Cells)
+      say(QString("已选 %1 个体 · 中键完成").arg(selected.size()));
+    if (phase == PathFaces)
+      say(QString("已选 %1 个面 · 中键完成").arg(pathFaces.size()));
+    if (phase == EdgeSelect)
+      say(QString("已选 %1 条边 · 中键完成").arg(splitEdges.size()));
+    update();
+  }
+  void boxSelect(QPointF start, Qt::KeyboardModifiers mods) {
+    auto box = QRectF(start, cursor).normalized();
+    auto kind = phase == Cells       ? TopAbs_SOLID
+                : phase == PathFaces ? TopAbs_FACE
+                                     : TopAbs_EDGE;
+    TopTools_IndexedMapOfShape objects;
+    TopExp::MapShapes(shape, kind, objects);
+    if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier))) {
+      selected.clear();
+      pathFaces.clear();
+      splitEdges.clear();
+    }
+    mods |= Qt::ShiftModifier;
+    for (int i = 1; i <= objects.Extent(); ++i) {
+      auto object = objects(i);
+      QPainterPath projected;
+      if (kind == TopAbs_EDGE)
+        projected.addPolygon(projectedEdge(TopoDS::Edge(object)));
+      else if (kind == TopAbs_FACE) {
+        if (BRepAdaptor_Surface(TopoDS::Face(object)).GetType() !=
+            GeomAbs_Plane)
+          continue;
+        projected = outline(TopoDS::Face(object));
+      } else {
+        projected.setFillRule(Qt::WindingFill);
+        for (TopExp_Explorer it(object, TopAbs_FACE); it.More(); it.Next())
+          projected.addPath(outline(TopoDS::Face(it.Current())));
+      }
+      if (!(cursor.x() >= start.x() ? box.contains(projected.boundingRect())
+                                    : projected.intersects(box)))
+        continue;
+      if (kind == TopAbs_SOLID) {
+        if (mods.testFlag(Qt::ControlModifier))
+          selected.remove(i);
+        else
+          selected.insert(i);
+      } else if (kind == TopAbs_FACE)
+        selectGeometry(pathFaces, TopoDS::Face(object), mods);
+      else
+        selectGeometry(splitEdges, TopoDS::Edge(object), mods);
+    }
+    selectionCount();
+  }
+  void usePoint(gp_Pnt pt) {
+    if (phase == Point) {
+      points = {pt};
+      planePoint = pt;
+      phaseTo(Axis, "选择一条直边或基准轴作为切面法向");
+    } else if (phase == OnEdge || phase == EdgePoint) {
+      auto t = onCurve(axis, pt);
+      require(t.has_value(), "请选择该边上的点");
+      planePoint = pt;
+      if (phase == EdgePoint) {
+        require(pt.Distance(curvePoint(axis, 0)) > 1e-7 &&
+                    pt.Distance(curvePoint(axis, 1)) > 1e-7,
+                "不能在端点分边，请选择内部点");
+        marks = {pt};
+        partitionSpec["split_points"] = QVariantList{QVariant(xyz(pt))};
+        phaseTo(ImprintPreview, "检查分割点后创建切分");
+        return;
+      }
+      gp_Vec tangent;
+      gp_Pnt position;
+      BRepAdaptor_Curve(axis).D1(*t, position, tangent);
+      require(tangent.Magnitude() > 1e-9, "该点切向不唯一");
+      planeNormal = gp_Dir(tangent);
+      preview();
+    } else if (phase == PathPoints) {
+      if (points.empty()) {
+        points << pt;
+        say("选择路径终点");
+        update();
+        return;
+      }
+      auto start = points.first();
+      require(start.Distance(pt) > 1e-6, "请选不同的点");
+      auto edge = BRepBuilderAPI_MakeEdge(start, pt).Edge();
+      double covered = 0;
+      for (const auto &f : pathFaces) {
+        BRepAlgoAPI_Common overlap(f, edge);
+        require(overlap.IsDone(), "无法计算最短路径");
+        GProp_GProps props;
+        BRepGProp::LinearProperties(overlap.Shape(), props);
+        require(props.Mass() > 1e-7, "路径未穿过所选面");
+        covered += props.Mass();
+      }
+      require(std::abs(covered - start.Distance(pt)) < 1e-6,
+              "两点间的路径必须完全位于所选平面上");
+      planePoint = start;
+      marks = {start, pt};
+      partitionSpec["path_end"] = xyz(pt);
+      partitionSpec["face_count"] = pathFaces.size();
+      phaseTo(ImprintPreview, "检查最短路径后创建切分");
+    } else if (phase == Three) {
+      for (auto &other : points)
+        require(other.Distance(pt) > 1e-7, "请选不同的点");
+      if (points.size() == 2) {
+        auto d = gp_Vec(points[0], points[1]).Crossed(gp_Vec(points[0], pt));
+        require(d.Magnitude() > 1e-7, "三点不能共线，请重选第三点");
+        planeNormal = gp_Dir(d);
+        planePoint = points.first();
+        preview();
+      } else {
+        points << pt;
+        say(QString("选择第 %1 个点").arg(points.size() + 1));
+        update();
+      }
+    }
   }
   void preview() {
     previewSource = phase;
@@ -2009,12 +2602,44 @@ class PartOperations final : public QWidget {
   void backStep() {
     switch (phase) {
     case Preview:
-      if (previewSource == Three)
+      if (previewSource == DatumCut || previewSource == ExtendFace)
+        beginPartition();
+      else if (previewSource == Three)
         phaseTo(Three, "重选第三个点");
       else if (previewSource == OnEdge)
         phaseTo(OnEdge, "重选该边上的顶点或中点");
       else
         phaseTo(Axis, "重选直边作为切面法向");
+      break;
+    case Method:
+    case DatumCut:
+    case ExtendFace:
+      if (solids.Extent() > 1)
+        phaseTo(Cells, "重新选择待切分的体");
+      else
+        partitionDialog();
+      break;
+    case EdgePoint:
+    case Parameter:
+      splitEdges.clear();
+      axis.Nullify();
+      phaseTo(EdgeSelect, "重新选择边");
+      break;
+    case PathPoints:
+      if (points.isEmpty())
+        phaseTo(PathFaces, "重新选择待切分的面");
+      else {
+        points.clear();
+        say("选择路径起点");
+        update();
+      }
+      break;
+    case ImprintPreview:
+      marks.clear();
+      if (partitionMethod == "ShortestPath")
+        phaseTo(PathPoints, "重新选择路径终点");
+      else
+        phaseTo(EdgePoint, "重新选择边中点或基准点");
       break;
     case Target:
       editExtrusion();
@@ -2038,7 +2663,7 @@ class PartOperations final : public QWidget {
       break;
     case OnEdge:
       axis.Nullify();
-      phaseTo(EdgeFirst, "选择直边");
+      phaseTo(EdgeFirst, "选择一条直边或曲边");
       break;
     case Three:
       if (!points.empty()) {
@@ -2097,44 +2722,55 @@ class PartOperations final : public QWidget {
       update();
       break;
     }
+    case PathFaces: {
+      auto f = pickFace(pos);
+      require(!f.IsNull() && BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane,
+              "请选择平面面片");
+      selectGeometry(pathFaces, f, mods);
+      selectionCount();
+      break;
+    }
+    case ExtendFace: {
+      auto f = pickFace(pos);
+      require(!f.IsNull() && BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane,
+              "请选择可延伸的平面");
+      planePoint = center(f);
+      planeNormal = normal(f);
+      preview();
+      break;
+    }
+    case EdgeSelect: {
+      auto e = edgeAt(pos);
+      require(!e.IsNull(), "请选择边");
+      if (partitionMethod == "EdgePoint") {
+        axis = e;
+        phaseTo(EdgePoint, "选择边中点或该边上的基准点");
+      } else {
+        selectGeometry(splitEdges, e, mods);
+        selectionCount();
+      }
+      break;
+    }
+    case PathPoints:
+    case EdgePoint:
     case Point:
     case Three:
     case OnEdge: {
-      auto p = pointAt(pos);
-      require(p.has_value(), "请选择顶点或边中点");
-      if (phase == Point) {
-        points = {*p};
-        planePoint = *p;
-        phaseTo(Axis, "选择一条直边作为切面法向");
-      } else if (phase == OnEdge) {
-        planePoint = *p;
-        preview();
-      } else {
-        for (auto &other : points)
-          require(other.Distance(*p) > 1e-7, "请选不同的点");
-        if (points.size() == 2) {
-          gp_Vec d =
-              gp_Vec(points[0], points[1]).Crossed(gp_Vec(points[0], *p));
-          require(d.Magnitude() > 1e-7, "三点不能共线，请重选第三点");
-          planeNormal = d;
-          planePoint = points[0];
-          preview();
-        } else {
-          points << *p;
-          say(QString("选择第 %1 个点").arg(points.size() + 1));
-        }
-      }
+      auto pt = pointAt(pos);
+      require(pt.has_value(), "请选择顶点、中点、圆心或基准点");
+      usePoint(*pt);
       break;
     }
     case Axis:
     case EdgeFirst: {
       axis = edgeAt(pos);
-      require(!axis.IsNull(), "请选择直边");
-      planeNormal = BRepAdaptor_Curve(axis).Line().Direction();
+      require(!axis.IsNull(), "请选择有效的边");
       if (phase == EdgeFirst)
-        phaseTo(OnEdge, "选择该边上的顶点或中点");
-      else
+        phaseTo(OnEdge, "选择该边上的点");
+      else {
+        planeNormal = BRepAdaptor_Curve(axis).Line().Direction();
         preview();
+      }
       break;
     }
     default:
@@ -2162,6 +2798,10 @@ class PartOperations final : public QWidget {
       return false;
     cursor = m->position();
     if (e->type() == QEvent::MouseMove) {
+      if (dragStart) {
+        update();
+        return true;
+      }
       if (phase == Assign || phase == Cells)
         safe([&] { hover = cellAt(cursor); });
       update();
@@ -2169,6 +2809,22 @@ class PartOperations final : public QWidget {
     }
     if (m->button() != Qt::LeftButton && m->button() != Qt::MiddleButton)
       return false;
+    if (m->button() == Qt::LeftButton && boxPhase()) {
+      if (e->type() == QEvent::MouseButtonPress)
+        dragStart = cursor;
+      else if (e->type() == QEvent::MouseButtonRelease && dragStart) {
+        auto first = *dragStart;
+        dragStart.reset();
+        safe([&] {
+          if (QLineF(first, cursor).length() < 5)
+            pick(cursor, m->modifiers());
+          else
+            boxSelect(first, m->modifiers());
+        });
+        update();
+      }
+      return true;
+    }
     if (e->type() == QEvent::MouseButtonPress)
       safe([&] {
         if (m->button() == Qt::MiddleButton)
@@ -2406,11 +3062,21 @@ class PartOperations final : public QWidget {
     say("已指派 " + title + " · " + block.join(", "));
   }
   void completeSelection() {
+    if (phase == PathFaces) {
+      require(!pathFaces.empty(), "请选择待切分的平面");
+      phaseTo(PathPoints, "选择路径起点");
+      return;
+    }
+    if (phase == EdgeSelect && partitionMethod == "EdgeParameter") {
+      require(!splitEdges.empty(), "请选择待切分的边");
+      phaseTo(Parameter, "输入 0 与 1 之间的边参数后创建切分");
+      return;
+    }
     if (phase != Cells && phase != Assign)
       return;
     require(!selected.isEmpty(), "请至少选择一个体");
     if (phase == Cells) {
-      phaseTo(Method, "选择切割平面的定义方式");
+      beginPartition();
       return;
     }
     phaseTo(Inspect, "核对体域和截面");
@@ -2561,6 +3227,10 @@ class PartOperations final : public QWidget {
     }
     if (!load())
       return;
+    if (id == "createDatum") {
+      datumDialog();
+      return;
+    }
     const bool extruding =
         id == "cutExtrude" || id == "solidExtrude" || id == "shellExtrude";
     if (extruding || id == "cellPartition")
@@ -2664,13 +3334,41 @@ public:
       int i = referenceAxis->currentIndex();
       orient(i == 0 ? gp::DX() : i == 1 ? gp::DY() : gp::DZ());
     });
-    pointNormal = button("pointNormal", "点和法向",
-                         [this] { phaseTo(Point, "选择切面上的顶点或中点"); });
-    three = button("threePoints", "三点",
-                   [this] { phaseTo(Three, "选择第一个点"); });
-    onEdge = button("normalToEdge", "垂直于边",
-                    [this] { phaseTo(EdgeFirst, "选择一条直边"); });
-    create = button("createPartition", "创建切分", [this] { split(); });
+    datumList = combo("partitionDatum", {});
+    pickDatum = button("pickDatum", "选取基准", [this] { useDatum(); });
+    fraction = new QDoubleSpinBox(bar);
+    fraction->setObjectName("edgeParameter");
+    fraction->setDecimals(6);
+    fraction->setRange(.000001, .999999);
+    fraction->setSingleStep(.05);
+    fraction->setValue(.5);
+    fraction->setPrefix("边参数 ");
+    line->addWidget(fraction);
+    connect(fraction, &QDoubleSpinBox::valueChanged, this,
+            [this] { update(); });
+    pointNormal = button("pointNormal", "点和法向", [this] {
+      partitionMethod = "PointNormal";
+      phaseTo(Point, "选择顶点、中点、圆心或基准点");
+    });
+    three = button("threePoints", "三点", [this] {
+      partitionMethod = "ThreePoints";
+      phaseTo(Three, "选择第一个点");
+    });
+    onEdge = button("normalToEdge", "垂直于边", [this] {
+      partitionMethod = "NormalToEdge";
+      phaseTo(EdgeFirst, "选择一条直边或曲边");
+    });
+    create = button("createPartition", "创建切分", [this] {
+      if (phase == Parameter) {
+        QVariantList values;
+        for (auto e : splitEdges)
+          values << QVariant(xyz(curvePoint(e, fraction->value())));
+        partitionSpec["split_points"] = values;
+        partitionSpec["parameter"] = fraction->value();
+        planePoint = gp_Pnt(coords(values.first()));
+      }
+      split();
+    });
     sets = button("chooseSets", "集…", [this] { chooseSet(); });
     done = button("opDone", "完成", [this] { completeSelection(); });
     shapeMenu = w->menuBar()->addMenu("形状");
@@ -2698,8 +3396,12 @@ public:
     command(shapeMenu->addMenu("实体"), "拉伸…", "solidExtrude", false, "加料");
     command(shapeMenu->addMenu("壳"), "拉伸…", "shellExtrude", false, "壳");
     command(shapeMenu->addMenu("切削"), "拉伸…", "cutExtrude", false, "切削");
-    partition = command(w->findChild<QMenu *>("toolsMenu"), "切分…",
-                        "cellPartition", false, "切分");
+    auto toolsMenu = w->findChild<QMenu *>("toolsMenu");
+    datumAction = toolsMenu->addAction("基准…");
+    datumAction->setObjectName("createDatum");
+    connect(datumAction, &QAction::triggered, this,
+            [this] { safe([&] { start("createDatum"); }); });
+    partition = command(toolsMenu, "切分…", "cellPartition", false, "切分");
     command(matMenu, "创建…", "newMaterial", true, "材料");
     command(matMenu, "编辑选中弹性材料…", "editElastic", true, "编辑");
     command(secMenu, "创建…", "newSection", true, "截面");
@@ -2773,6 +3475,7 @@ public:
       for (auto b : propTools)
         b->setVisible(tab == 2);
       partition->setVisible(tab == 1);
+      datumAction->setVisible(tab == 1);
       shapeMenu->menuAction()->setVisible(tab == 1);
       for (auto m : {matMenu, secMenu, assignMenu})
         m->menuAction()->setVisible(tab == 2);

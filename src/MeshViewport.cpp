@@ -2,7 +2,6 @@
 
 #include "gmp/VtkViewer.h"
 #include "ViewportInternal.h"
-#include "ViewportInternal.h"
 #include "gmp/ViewportCamera.h"
 #include "gmp/ViewportSelection.h"
 #include <QCheckBox>
@@ -94,7 +93,62 @@
 #include <vtkCommand.h>
 #include <gmsh.h>
 
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
+#include <BRep_Tool.hxx>
+#include <QRegularExpression>
+#endif
+
 namespace gmp {
+
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+// The Part writer stores a UUID-named BREP and MSH together. The triangle
+// feature-angle filter cannot recover an imprint between coplanar faces.
+static vtkSmartPointer<vtkPolyData> readPartTopology(const QString& mesh) {
+  const QFileInfo file(mesh);
+  const auto stem = file.completeBaseName();
+  if (!stem.contains(QRegularExpression("^[a-fA-F0-9]{32}$")))
+    return {};
+  const auto path = file.dir().filePath(stem + ".brep");
+  if (!QFileInfo::exists(path)) return {};
+  try {
+    TopoDS_Shape shape;
+    BRep_Builder builder;
+    if (!BRepTools::Read(shape, path.toUtf8().constData(), builder)) return {};
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    vtkNew<vtkPoints> points;
+    vtkNew<vtkCellArray> lines;
+    vtkNew<vtkCellArray> vertices;
+    for (int i = 1; i <= edges.Extent(); ++i) {
+      const auto edge = TopoDS::Edge(edges(i));
+      if (BRep_Tool::Degenerated(edge)) continue;
+      BRepAdaptor_Curve curve(edge);
+      const int steps = curve.GetType() == GeomAbs_Line ? 1 : 64;
+      lines->InsertNextCell(steps + 1);
+      for (int j = 0; j <= steps; ++j) {
+        const auto p = curve.Value(curve.FirstParameter() +
+            (curve.LastParameter() - curve.FirstParameter()) * j / steps);
+        vtkIdType id = points->InsertNextPoint(p.X(), p.Y(), p.Z());
+        lines->InsertCellPoint(id);
+        if (!j || j == steps) vertices->InsertNextCell(1, &id);
+      }
+    }
+    auto poly = vtkSmartPointer<vtkPolyData>::New();
+    poly->SetPoints(points);
+    poly->SetLines(lines);
+    poly->SetVerts(vertices);
+    return poly;
+  } catch (const Standard_Failure&) {
+    return {};
+  }
+}
+#endif
 
 bool MeshViewport::stage_data_visible() const {
 #ifdef GMP_ENABLE_VTK_VIEWER
@@ -221,6 +275,7 @@ void MeshViewport::set_mesh_file_impl(const QString& path,
   }
 
 #ifdef GMP_ENABLE_GMSH_GUI
+  part_topology_ = nullptr;
   host_->mesh_quality_ready_ = false;
   host_->mesh_groups_.clear();
   host_->mesh_elem_types_.clear();
@@ -244,6 +299,12 @@ void MeshViewport::set_mesh_file_impl(const QString& path,
       gmsh::model::getPhysicalName(pg.first, pg.second, name);
       host_->mesh_groups_.push_back(
           {pg.first, pg.second, QString::fromStdString(name)});
+    }
+    if (std::any_of(host_->mesh_groups_.begin(), host_->mesh_groups_.end(),
+                    [](const auto& group) {
+                      return group.dim == 3 && group.name.startsWith("cell_");
+                    })) {
+      part_topology_ = readPartTopology(path);
     }
     std::vector<int> element_types;
     std::vector<std::vector<std::size_t>> element_tags;
@@ -1061,7 +1122,13 @@ void MeshViewport::apply_mesh_visuals() {
     edges->FeatureEdgesOn();
     edges->SetFeatureAngle(35);
     vtkNew<vtkPolyDataMapper> contours;
-    contours->SetInputConnection(edges->GetOutputPort());
+    const bool topology = part_topology_ && host_->selection_.group_id_ < 0 &&
+                          host_->selection_.entity_tag_ < 0 && !(host_->slice_enable_ && host_->slice_enable_->isChecked());
+    if (topology)
+      contours->SetInputData(part_topology_);
+    else
+      contours->SetInputConnection(edges->GetOutputPort());
+    host_->part_edges_->GetProperty()->SetPointSize(topology ? 4 : 1);
     contours->ScalarVisibilityOff();
     host_->part_edges_->SetMapper(contours);
     host_->part_edges_->VisibilityOn();

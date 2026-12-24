@@ -43,14 +43,25 @@
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
 #include <QVTKOpenGLNativeWidget.h>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS_Shape.hxx>
+#include <array>
+#include <map>
+#include <set>
 #include <vtkActor.h>
 #include <vtkCamera.h>
+#include <vtkCellData.h>
+#include <vtkDataArray.h>
 #include <vtkDataSetMapper.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkIdList.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
+#include <vtkTetra.h>
 #include <vtkUnstructuredGrid.h>
 #endif
 
@@ -67,17 +78,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 8   ? "/cuts"
-                        : batchB == 9 ? "/solids"
-                        : batchB == 6 ? "/interactions"
-                        : batchB == 7 ? "/reuse"
-                        : batchB == 5 ? "/definitions"
-                        : batchB == 3 ? "/instances"
-                        : batchB == 4 ? "/rebuild"
-                        : batchB == 1 ? "/cut"
-                        : batchB == 2 ? "/regions"
-                        : beam        ? "/beam"
-                                      : "/sketch");
+  QString clip = dir + (batchB == 10   ? "/beams"
+                        : batchB == 11 ? "/methods"
+                        : batchB == 8  ? "/cuts"
+                        : batchB == 9  ? "/solids"
+                        : batchB == 6  ? "/interactions"
+                        : batchB == 7  ? "/reuse"
+                        : batchB == 5  ? "/definitions"
+                        : batchB == 3  ? "/instances"
+                        : batchB == 4  ? "/rebuild"
+                        : batchB == 1  ? "/cut"
+                        : batchB == 2  ? "/regions"
+                        : beam         ? "/beam"
+                                       : "/sketch");
   QTimer recorder;
   QElapsedTimer clock;
   QPoint pointer;
@@ -217,7 +230,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   };
   auto mark = [&](QString label) {
     if (batchB >= 6)
-      qInfo().noquote() << (batchB >= 8 ? "R05" : "R04") << label;
+      qInfo().noquote() << (batchB >= 10  ? "R06"
+                            : batchB >= 8 ? "R05"
+                                          : "R04")
+                        << label;
     if (!record)
       return;
     QFile file(clip + "/steps.txt");
@@ -251,7 +267,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     wait(1450);
     button("caeClose");
   };
-  if (batchB == 8 || batchB == 9)
+  if (batchB >= 8)
     mark("创建实体部件，进入内嵌草图");
   if (batchB == 4)
     mark("创建工字梁，准备验证特征依赖与重建");
@@ -1020,7 +1036,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   start();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   if (batchB) {
-    const bool integrated = batchB == 4;
+    const bool integrated = batchB == 4 || batchB == 10;
     const double original = 400000 - M_PI * 100 * 10;
     auto instances = [&] { return find_root_item("Assembly"); };
     auto formChild = [&](QString id) -> QWidget * {
@@ -1216,6 +1232,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       tool("rect");
       coord(-50, -30);
       coord(50, 30);
+      if (batchB == 11) {
+        mark("在截面中心画半径 10 mm 的圆，拉伸带孔试件");
+        tool("circle");
+        coord(0, 0);
+        coord(10, 0);
+      }
       dialog("extrudeDialog", 10, 60, [&] { button("sketchDone"); });
     }
     check(parts->childCount() == 1, "missing test part");
@@ -1233,7 +1255,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       viewer_->render_window_->Render();
       wait();
     };
-    auto pick = [&](double x, double y, double z) {
+    auto surfacePoint = [&](double x, double y, double z) {
       auto r = viewer_->renderer_;
       r->SetWorldPoint(x, y, z, 1);
       r->WorldToDisplay();
@@ -1242,6 +1264,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto point =
           QPoint(qRound(q[0] * surface->width() / size[0]),
                  qRound((size[1] - 1 - q[1]) * surface->height() / size[1]));
+      return point;
+    };
+    auto pick = [&](double x, double y, double z) {
+      auto point = surfacePoint(x, y, z);
       mouse(surface, point, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
       wait(320);
       click(surface, point);
@@ -1268,6 +1294,472 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           .split(" ", Qt::SkipEmptyParts);
     };
     view();
+    if (batchB == 10 || batchB == 11) {
+      auto feature = [&](int i) {
+        return find_root_item("Features")->child(i);
+      };
+      auto id = key(feature(0));
+      auto choose = [&](int type, int row) {
+        button("cellPartition");
+        if (type != 2) {
+          auto b = qobject_cast<QRadioButton *>(
+              formChild("partitionType" + QString::number(type)));
+          click(b, QPoint(8, b->height() / 2));
+          wait();
+          check(b->isChecked(), "partition type");
+        }
+        auto list = qobject_cast<QListWidget *>(formChild("partitionMethods"));
+        check(list && list->item(row), "partition methods");
+        click(list->viewport(), list->visualItemRect(list->item(row)).center());
+        wait(650);
+      };
+      auto visible = [&](QString name) {
+        return findChild<QPushButton *>(name)->isVisible();
+      };
+      auto commit = [&](int n, int cells) {
+        check(visible("createPartition"), "preview " + hint());
+        wait(620);
+        button("createPartition");
+        qInfo().noquote() << "R06 result" << hint() << groups() << volume();
+        check(feature(n) && !feature(n + 1) && groups().size() == cells &&
+                  std::abs(volume() -
+                           (integrated ? 400000 : 360000 - 6000 * M_PI)) <
+                      .01 &&
+                  !module_work_window_->isVisible(),
+              "partition " + hint());
+        wait(850);
+      };
+      auto selectAll = [&] {
+        auto a = QPoint(6, 6), b = surface->rect().bottomRight() - QPoint(6, 6);
+        mouse(surface, a, QEvent::MouseButtonPress, Qt::LeftButton,
+              Qt::LeftButton);
+        for (int i = 1; i <= 8; ++i) {
+          mouse(surface, a + (b - a) * i / 8, QEvent::MouseMove, Qt::NoButton,
+                Qt::LeftButton);
+          wait(70);
+        }
+        wait(430);
+        mouse(surface, b, QEvent::MouseButtonRelease, Qt::LeftButton,
+              Qt::NoButton);
+        wait(580);
+      };
+      auto finishSelection = [&] {
+        click(surface, surface->rect().center(), Qt::MiddleButton);
+        wait(600);
+      };
+      auto reload = [&](QString name) {
+        QString path = dir + "/" + name + ".gmp.yaml";
+        check(save_project(path) && load_project(path), "partition save");
+        model_tree_->setCurrentItem(part());
+        part_tree_->expandAll();
+        wait(1000);
+      };
+      auto featureCommand = [&](int index, QString action) {
+        auto f = feature(index);
+        model_tree_->setCurrentItem(f);
+        wait();
+        QMenu menu(this);
+        feature_menu_(&menu, f);
+        auto item = menu.findChild<QAction *>("feature_" + action);
+        check(item && item->isEnabled(), "feature action " + action);
+        menu.move(part_tree_->viewport()->mapToGlobal(QPoint(120, 70)));
+        menu.show();
+        menu.setActiveAction(item);
+        wait(650);
+        QTimer timer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, this, [&] {
+          if (auto box = qobject_cast<QMessageBox *>(
+                  QApplication::activeModalWidget()))
+            box->button(QMessageBox::Yes)->click();
+        });
+        if (action == "suppress" || action == "delete")
+          timer.start(record ? 900 : 180);
+        click(&menu, menu.actionGeometry(item).center());
+        wait(900);
+        qInfo().noquote() << "R06" << action << hint()
+                          << findChild<QLabel *>("rebuildNotice")->text();
+      };
+      if (integrated) {
+        // Inspect the reloaded mesh, independently of the OCC volume and
+        // of Gmsh's live entity table. Compare full triangles by node ID.
+        auto verify = [&] {
+          auto grid = viewer_->mesh_grid_;
+          check(grid && grid->GetNumberOfCells() > 0 && groups().size() == 3,
+                "mesh missing " + hint());
+          auto ids = grid->GetCellData()->GetArray("phys_id");
+          check(ids, "physical groups");
+          std::map<int, double> volumes;
+          using Triangle = std::array<vtkIdType, 3>;
+          std::map<int, std::map<Triangle, std::set<int>>> seams;
+          vtkNew<vtkIdList> nodes;
+          for (vtkIdType cell = 0; cell < grid->GetNumberOfCells(); ++cell) {
+            if (grid->GetCellType(cell) != VTK_TETRA)
+              continue;
+            grid->GetCellPoints(cell, nodes);
+            double p[4][3];
+            for (int j = 0; j < 4; ++j)
+              grid->GetPoint(nodes->GetId(j), p[j]);
+            int tag = int(ids->GetTuple1(cell));
+            volumes[tag] +=
+                std::abs(vtkTetra::ComputeVolume(p[0], p[1], p[2], p[3]));
+            for (int y : {-40, 40}) {
+              Triangle tri{};
+              int count = 0;
+              for (int j = 0; j < 4; ++j)
+                if (std::abs(p[j][1] - y) < 1e-6 &&
+                    std::abs(p[j][0]) <= 5.000001 && count < 3)
+                  tri[count++] = nodes->GetId(j);
+              if (count == 3) {
+                std::sort(tri.begin(), tri.end());
+                seams[y][tri].insert(tag);
+              }
+            }
+          }
+          std::vector<double> sorted;
+          for (auto &entry : volumes)
+            sorted.push_back(entry.second);
+          std::sort(sorted.begin(), sorted.end());
+          check(sorted.size() == 3 && std::abs(sorted[0] - 120000) < .01 &&
+                    std::abs(sorted[1] - 120000) < .01 &&
+                    std::abs(sorted[2] - 160000) < .01,
+                "tetra volume");
+          check(seams.size() == 2 && prop()["shared_interfaces"].toInt() == 2,
+                "missing interfaces");
+          for (auto &[y, tris] : seams) {
+            std::set<vtkIdType> shared;
+            double area = 0;
+            for (auto &[tri, regions] : tris) {
+              check(regions.size() == 2, "nonmatching triangles");
+              shared.insert(tri.begin(), tri.end());
+              double a[3], b[3], c[3];
+              grid->GetPoint(tri[0], a);
+              grid->GetPoint(tri[1], b);
+              grid->GetPoint(tri[2], c);
+              area += .5 * std::abs((b[0] - a[0]) * (c[2] - a[2]) -
+                                    (c[0] - a[0]) * (b[2] - a[2]));
+            }
+            qInfo() << "R06 shared" << y << "triangles" << tris.size()
+                    << "nodes" << shared.size() << "area" << area;
+            check(std::abs(area - 2000) < .001 && shared.size() > 3,
+                  "interface area");
+          }
+        };
+        auto beamView = [&](int side) {
+          auto cam = viewer_->renderer_->GetActiveCamera();
+          cam->SetFocalPoint(0, 0, 100);
+          cam->SetPosition(400, side * 180, 380);
+          cam->SetViewUp(0, 1, 0);
+          viewer_->renderer_->ResetCamera();
+          viewer_->render_window_->Render();
+          wait(720);
+        };
+        mark("工具 → 切分 → 体 → 延伸面，单体直接进入选面");
+        beamView(-1);
+        choose(2, 2);
+        check(!visible("opDone"), "single cell");
+        mark("试选外表面，拒绝无效切分。上一步重选上翼缘内表面");
+        auto oldMesh = prop()["mesh"];
+        auto rev = model_session_.revision();
+        pick(18, -50, 100);
+        button("createPartition");
+        check(!feature(1) && oldMesh == prop()["mesh"] &&
+                  model_session_.revision() == rev &&
+                  visible("createPartition"),
+              "invalid partition committed");
+        button("opBack");
+        pick(18, 40, 100);
+        mark("预览 Y = 40 mm，创建第一处切分，核对体积与共享面");
+        commit(1, 2);
+        auto first = groups();
+        auto firstId = key(feature(1));
+        check(prop()["shared_interfaces"].toInt() == 1, "upper interface");
+        mark("继续切分，拖框选中两个体域，Ctrl 减选、Shift 加选");
+        beamView(1);
+        choose(2, 2);
+        selectAll();
+        check(hint().contains("2 个体"), "box " + hint());
+        auto modify = [&](Qt::KeyboardModifiers mods, int n) {
+          auto pt = surfacePoint(20, 50, 100);
+          for (auto t :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            pointer = mapFromGlobal(surface->mapToGlobal(pt));
+            QMouseEvent ev(t, pt, surface->mapToGlobal(pt), Qt::LeftButton,
+                           t == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                         : Qt::NoButton,
+                           mods);
+            QApplication::sendEvent(surface, &ev);
+          }
+          wait(750);
+          check(hint().contains(QString("%1 个体").arg(n)),
+                "selection " + hint());
+        };
+        modify(Qt::ControlModifier, 1);
+        modify(Qt::ShiftModifier, 2);
+        mark("减去上翼缘，中键完成，选择下翼缘内面 Y = −40 mm");
+        modify(Qt::ControlModifier, 1);
+        finishSelection();
+        pick(18, -40, 100);
+        mark("创建第二处切分，核对上翼缘、腹板、下翼缘与共节点界面");
+        commit(2, 3);
+        verify();
+        auto stable = groups();
+        stable.sort();
+        auto secondId = key(feature(2));
+        check(stable.contains(first[0]) != stable.contains(first[1]),
+              "unchanged group");
+        mark("切换网格模块，检查三域及两条分区边界");
+        module_tabs_->setCurrentIndex(9);
+        beamView(1);
+        wait(1200);
+        module_tabs_->setCurrentIndex(1);
+        mark("给腹板指派钢截面，记录下翼缘切分后的区域引用");
+        module_tabs_->setCurrentIndex(2);
+        wait();
+        auto field = [&](QString name, QString value) {
+          qobject_cast<QLineEdit *>(formChild(name))->setText(value);
+        };
+        button("newMaterial");
+        field("materialName", "Steel");
+        field("elasticE", "210000000000");
+        field("elasticNu", "0.3");
+        wait(520);
+        button("materialOk");
+        button("newSection");
+        field("sectionName", "WebSteel");
+        button("sectionContinue");
+        button("sectionOk");
+        beamView(1);
+        button("assignSection");
+        pick(5, 0, 100);
+        finishSelection();
+        button("assignOk");
+        auto ref = [&] {
+          return params(find_root_item("Sections")->child(0))["block"]
+              .toString();
+        };
+        auto web = ref();
+        check(stable.contains(web) && !first.contains(web),
+              "web region " + web);
+        auto referenceStatus = [&](bool valid) {
+          module_tabs_->setCurrentIndex(2);
+          wait();
+          button("sectionManager");
+          auto table =
+              qobject_cast<QTableWidget *>(formChild("assignmentTable"));
+          bool found = false;
+          for (int r = 0; r < table->rowCount(); ++r)
+            if (table->item(r, 0)->text() == web) {
+              found =
+                  table->item(r, 3)->text() == (valid ? "已指派" : "区域过期");
+              table->selectRow(r);
+              table->scrollToItem(table->item(r, 0));
+            }
+          check(ref() == web && found &&
+                    mesh_snapshot_.has_group(web, 3) == valid,
+                "assignment status");
+          wait(1100);
+          button("managerClose");
+          module_tabs_->setCurrentIndex(1);
+          wait();
+        };
+        module_tabs_->setCurrentIndex(1);
+        wait();
+        mark("只抑制第二处切分，核对两域和管理器中的过期引用");
+        featureCommand(2, "suppress");
+        check(groups().size() == 2, "second suppress");
+        referenceStatus(false);
+        mark("恢复第二处切分，核对腹板原指派自动恢复");
+        featureCommand(2, "resume");
+        verify();
+        referenceStatus(true);
+        mark("抑制第一处切分，确认两处同时抑制，恢复单体");
+        featureCommand(1, "suppress");
+        check(groups().size() == 1 && params(feature(2))["suppressed"].toBool(),
+              "cascade");
+        mark("保存重开，恢复第二处切分，自动恢复父特征");
+        reload("paused");
+        featureCommand(2, "resume");
+        verify();
+        auto identity = [&] {
+          auto current = groups();
+          current.sort();
+          check(current == stable && key(feature(1)) == firstId &&
+                    key(feature(2)) == secondId,
+                "partition identity");
+        };
+        identity();
+        mark("另存并重开三域工字梁，逐个三角面核对两侧节点与体域标识");
+        reload("beam");
+        identity();
+        verify();
+        beamView(1);
+        check(ref() == web, "reopened section");
+        mcpCheck();
+        qInfo("part_ui_r06_beam PASS three cells matching facets suppression "
+              "reload MCP");
+      } else {
+        auto count = [&](TopAbs_ShapeEnum type) {
+          TopoDS_Shape shape;
+          BRep_Builder builder;
+          check(BRepTools::Read(shape,
+                                prop()["brep"].toString().toUtf8().constData(),
+                                builder),
+                "read BREP");
+          TopTools_IndexedMapOfShape objects;
+          TopExp::MapShapes(shape, type, objects);
+          return objects.Extent();
+        };
+        auto checkTopology = [&] {
+          auto mapper = vtkPolyDataMapper::SafeDownCast(
+              viewer_->part_edges_->GetMapper());
+          check(mapper && viewer_->part_edges_->GetVisibility(),
+                "missing topology");
+          mapper->Update();
+          check(mapper->GetInput()->GetNumberOfLines() == count(TopAbs_EDGE) &&
+                    mapper->GetInput()->GetNumberOfVerts() > 0,
+                "invisible imprint");
+        };
+        auto datumMenu = findChild<QAction *>("createDatum");
+        check(datumMenu, "datum action");
+        auto createDatum = [&](int i) {
+          auto menu = findChild<QMenu *>("toolsMenu");
+          menu->popup(mapToGlobal(QPoint(160, 40)));
+          menu->setActiveAction(datumMenu);
+          wait(550);
+          click(menu, menu->actionGeometry(datumMenu).center());
+          wait();
+          choice("datumKind", i);
+          if (i == 0)
+            qobject_cast<QLineEdit *>(formChild("datumXYZ"))
+                ->setText("12, 0, 20");
+          if (i == 1)
+            choice("datumPrincipal", 2);
+          if (i == 2)
+            qobject_cast<QDoubleSpinBox *>(formChild("datumDistance"))
+                ->setValue(30);
+          wait(620);
+          button("datumCreate");
+          check(find_root_item("Datums")->childCount() == i + 1,
+                "create datum " + hint());
+        };
+        int edges = count(TopAbs_EDGE), faces = count(TopAbs_FACE);
+        mark("工具 → 切分 → 边，选择直边和中点，创建后核对边数");
+        choose(0, 1);
+        pick(20, 30, 60);
+        pick(50, 30, 60);
+        check(!visible("createPartition") && hint().contains("端点"),
+              "invalid endpoint");
+        pick(0, 30, 60);
+        commit(1, 1);
+        check(count(TopAbs_EDGE) == edges + 1, "edge split");
+        mark("面 → 两点间最短路径，选择右侧面，中键完成");
+        view();
+        choose(1, 0);
+        pick(50, 10, 30);
+        finishSelection();
+        mark("选择上下边中点，预览并切分右侧面，保持单体");
+        pick(50, 0, 60);
+        pick(50, 0, 0);
+        commit(2, 1);
+        check(count(TopAbs_FACE) == faces + 1, "face split");
+        checkTopology();
+        mark("重开后核对同一平面上的路径仍可见。沿底边参数 0.25 切分");
+        reload("imprints");
+        checkTopology();
+        int oldEdges = count(TopAbs_EDGE);
+        view();
+        choose(0, 0);
+        pick(20, 30, 0);
+        finishSelection();
+        qobject_cast<QDoubleSpinBox *>(formChild("edgeParameter"))
+            ->setValue(.25);
+        commit(3, 1);
+        check(count(TopAbs_EDGE) == oldEdges + 1, "parameter");
+        mark("删除参数分边，保留中点分边和右侧面路径");
+        featureCommand(3, "delete");
+        check(!feature(3) && count(TopAbs_EDGE) == oldEdges, "delete edge");
+        mark("垂直于直边，拾取侧棱和中点，提交后复核二分并删除本次切分");
+        view();
+        choose(2, 0);
+        button("normalToEdge");
+        pick(50, 30, 15);
+        pick(50, 30, 30);
+        commit(3, 2);
+        featureCommand(3, "delete");
+        check(groups().size() == 1, "delete plane");
+        mark("创建坐标基准点 (12, 0, 20) 和 Z 向基准轴");
+        createDatum(0);
+        createDatum(1);
+        mark("点和法向，依次选取已建基准点和轴，创建 Z = 20 mm 切面");
+        view();
+        choose(2, 0);
+        button("pointNormal");
+        button("pickDatum");
+        button("pickDatum");
+        commit(3, 2);
+        check(params(feature(3))["point"].toList().value(2).toDouble() == 20 &&
+                  params(feature(3))["normal"].toList().value(2).toDouble() ==
+                      1,
+              "datum normal");
+        mark("删除本次切分，保留基准几何，返回未分区实体");
+        featureCommand(3, "delete");
+        check(groups().size() == 1, "delete datum plane");
+        mark("垂直于边，拾取圆孔上缘和弧中点，按局部切线作法向");
+        view();
+        choose(2, 0);
+        button("normalToEdge");
+        pick(0, 10, 60);
+        pick(-10, 0, 60);
+        commit(3, 2);
+        check(
+            std::abs(
+                std::abs(
+                    params(feature(3))["normal"].toList().value(1).toDouble()) -
+                1) < 1e-6 &&
+                params(feature(3))["partition_method"] == "NormalToEdge",
+            "curve tangent");
+        mark("框选两体，中键完成。用三个非共线点定义第二张切面");
+        view();
+        choose(2, 0);
+        selectAll();
+        finishSelection();
+        button("threePoints");
+        pick(0, 30, 60);
+        pick(0, -30, 60);
+        pick(0, 30, 0);
+        commit(4, 4);
+        mark("工具 → 基准，创建距 XY 主平面 30 mm 的基准面");
+        createDatum(2);
+        mark("使用基准面，框选四个体，中键完成后选取基准并创建八域");
+        view();
+        choose(2, 1);
+        selectAll();
+        finishSelection();
+        button("pickDatum");
+        commit(5, 8);
+        mark("重开工程并重新生成，核对边、面、体切分顺序与八个区域");
+        auto before = groups();
+        before.sort();
+        reload("methods");
+        check(find_root_item("Datums")->childCount() == 3 &&
+                  params(feature(4))["partition_method"] == "ThreePoints" &&
+                  params(feature(5))["partition_method"] == "DatumPlane",
+              "saved datums and methods");
+        featureCommand(5, "regenerate");
+        auto after = groups();
+        after.sort();
+        check(before == after && after.size() == 8 &&
+                  findChild<QLabel *>("rebuildNotice")->text().contains("成功"),
+              "method replay " + hint());
+        mcpCheck();
+        checkTopology();
+        mcpWrite(id, 60, 6);
+        qInfo("part_ui_r06_method PASS edge face curved normal three datum "
+              "multi reload MCP");
+      }
+      return;
+    }
     if (batchB == 8 || batchB == 9) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
