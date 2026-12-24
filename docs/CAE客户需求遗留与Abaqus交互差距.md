@@ -22,7 +22,9 @@
 
 [R10 分析步、载荷、边界、接触、约束与 MCP 验收记录](p0-r10/verification.md) · [R10 本地视频](p0-r10/cae-ui-tour.mp4)
 
-**R10 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换和阵列看 R08，网格看 R09，分析、相互作用和本轮 MCP 回归看 R10。十批均为本机定向验证，待 Abaqus 实机核对和客户签收。
+[R11 作业、后处理与 MCP 验收记录](p0-r11/verification.md) · [R11 本地视频](p0-r11/cae-ui-tour.mp4)
+
+**R11 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换和阵列看 R08，网格看 R09，分析和相互作用看 R10，作业、结果和本轮 MCP 回归看 R11。十一批已做定向验证，待 Abaqus 实机核对和客户签收。
 
 ## 验收结论
 
@@ -51,7 +53,7 @@
 | [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [R08](p0-r08/verification.md) 独立实例、应用、错位、多选及阵列成员编辑已测。主轴、直边和基准轴分别核对 | 同语言实机对照，单独核对客户扩展的镜像、手柄和锁定 |
 | [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [R09](p0-r09/verification.md) 已测三种约束、偏置、范围选择、异常定位、真实加密复查与视角恢复。旧片见 [V053–080](CAE交互逐条验收.html#V053) | 同一网格对照 Abaqus 默认值、指标及集合重载。继续核对强制节点与复杂过渡 |
 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm)与[相互作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) | [R10](p0-r10/verification.md) 已测创建、继续、状态覆盖和恢复、两个场请求与不同边界的两项历史输出、主从面选择和接触参数回读。旧片见 [V081–086](CAE交互逐条验收.html#V081) | 比对同语言实机的菜单、选区、默认值、确认和取消。继续验证多步求解、接触和约束后端 |
-| [作业创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm)与[监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 明确差异。[V087](CAE交互逐条验收.html#V087) 用精简本地创建表单，未逐级核对来源、继续和作业编辑器。[V088–091](CAE交互逐条验收.html#V088) 为历史数据 | 分开验收创建、提交、运行中、失败、取消、完成、结果按钮和新旧结果切换 |
+| [作业创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm)与[监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | [R11](p0-r11/verification.md) 按模型来源、继续、编辑器、管理器、提交、监控和结果复核，原片 V087～091 为历史记录 | 待同版本实机对照提交选项、作业编辑器各页、监控标签、重启动和 ODB 结果浏览 |
 | [上下文帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm)与[回放](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsfilesreplay.htm) | [V103](CAE交互逐条验收.html#V103)、[V107–108](CAE交互逐条验收.html#V107) 为本端帮助和有限 JSON 创建命令。未证明支持 Abaqus 脚本或回放文件 | 分开验证 F1 定位和本端自动化。标明可读写命令、文件格式和不支持的脚本类型 |
 
 ## 2. 按客户原文逐条核对
@@ -116,8 +118,8 @@
 | §9.3 输出请求 | 018 | [R10](p0-r10/verification.md) 场请求 DamageC、DamageT 按体组输出，检查间隔冲突。历史请求分别生成右端反力、左端平均位移 | 场请求共用时间间隔。待 U、S、E、PEEQ、RF、TEMP、SENER、ENER 等实际结果、反力–位移、能量和节点时程核验 |
 | §10.1 边界和载荷 | 018 | [R10](p0-r10/verification.md) 按步选类型、视口点选物理组与中键完成，表格幅值、固支、位移、体力、全分量压力与停用复查 | 待几何选区、热载荷及对称实算、转角、反对称、重力、集中力、离心与力矩，补独立时间轴 |
 | §10.2 相互作用 | 019 | [R10](p0-r10/verification.md) 两实体与线组检查主次面、交换取消、间隙、罚刚度、摩擦、宿主内外节点。绑定与内嵌仅定义，活动时阻止提交 | 真实钢筋混凝土接触与约束求解、一般接触、小滑移、耦合、刚体、连接器和方程约束，复杂面探测与容差标定 |
-| §11 作业 | 020、025 | 部分 [V087–088](CAE交互逐条验收.html#V087) | 实际创建两次作业，修改载荷后重提，监控队列、日志、终止、失败与重启，核对输入和结果互不覆盖。本地、远程、云端分别验证 |
-| §11 结果 | 020、023 | 部分 [V089–091](CAE交互逐条验收.html#V089)、[V102](CAE交互逐条验收.html#V102) | 核对变形放大、矢量、等值线、路径、探针、时程、能量、接触压力及单元质量。补 ODB 类结果索引、跨模型来源与单位、异步加载及取消 |
+| §11 作业 | 020、025 | [R11](p0-r11/verification.md) 两组温升独立提交和回传。本地失败、终止、重提、归档，远端成功状态和日志已验 | 远端取消、网络中断、检查点续算、云端及多队列调度待验 |
+| §11 结果 | 020、023 | [R11](p0-r11/verification.md) 已验两模型重开、场和历史切换、矢量和放大、探针和路径、时程、单位及差值 | 扩展能量、接触压力、质量叠加、多步结果索引、单位换算、异步和取消，待原生 ODB 能力和实机对照 |
 | §11 互通 | 025 | 受限 [V104–106](CAE交互逐条验收.html#V104) | 对主流 CAD/CAE 格式逐项记录支持方向、导入前后几何与单位、缺失字段及失败恢复。现有 BREP 只传几何 |
 | §12.1 操作入口 | 001、024 | 部分 [V001](CAE交互逐条验收.html#V001)、[V095](CAE交互逐条验收.html#V095)、[V103](CAE交互逐条验收.html#V103) | 逐模块核对入口和禁用原因。F1 跳到当前命令对应主题，每个高频动作可从产品帮助找到演示 |
 | §12.2 选择与显示 | 009、011、024 | 部分 [V035](CAE交互逐条验收.html#V035)、[V053–059](CAE交互逐条验收.html#V053)、[V103](CAE交互逐条验收.html#V103) | 几何、网格、节点、单元、实例可分层，按部件、实例、体、面、边、点过滤。悬停显示类型，验证多选同步与透明、隔离、恢复 |

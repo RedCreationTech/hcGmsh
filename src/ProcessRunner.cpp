@@ -10,6 +10,12 @@ ProcessRunner::ProcessRunner(QObject* parent) : Runner(parent) {
   connect(&proc_, &QProcess::readyReadStandardError, this, [this]() {
     emit std_err(QString::fromUtf8(proc_.readAllStandardError()));
   });
+  // A failed exec never sends QProcess::finished.
+  connect(&proc_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart) return;
+    emit std_err(proc_.errorString());
+    emit finished(-1, QProcess::CrashExit);
+  });
   connect(&proc_, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
           this, &Runner::finished);
 }

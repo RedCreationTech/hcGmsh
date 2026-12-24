@@ -39,6 +39,7 @@ if(GMP_ENABLE_VTK_VIEWER)
     FiltersGeneral
     FiltersGeometry
     FiltersModeling
+    FiltersSources
     FiltersVerdict
     GUISupportQt
     IOExodus

@@ -4126,7 +4126,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             gmp::log_operation("job", QString("Job started: %1 (input=%2)")
                                           .arg(name, input_path));
             statusBar()->showMessage("Job running...", 2000);
-            QVariantMap params = info;
+            QVariantMap params = active_job_item_->data(0, PropertyEditor::kParamsRole).toMap();
+            params.insert(info);
             params.insert("status", "Running");
             params.insert("start_time",
                           QDateTime::currentDateTime().toString(Qt::ISODate));
@@ -4171,7 +4172,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                                params);
             const QString job_name = active_job_item_->text(0);
             const QString exodus = info.value("exodus").toString();
-            if (!exodus.isEmpty()) {
+            if (!exodus.isEmpty() && !params.contains("units")) {
               upsert_result_item(exodus, job_name);
             }
             if (active_job_row_ >= 0) {
@@ -22448,6 +22449,11 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p1d_pattern", [this,dir]{run_cae_contract(dir,2);}, this});
   steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
   steps.append({"cae_ui_r10_analysis", [this,dir]{run_cae_contract(dir,6);}, this});
+  // Remote submissions are opt-in, even during a full tour.
+  if (qEnvironmentVariableIsSet("GMP_R11_LIMS"))
+    steps.append({"cae_ui_r11_dispatch", [this,dir]{run_cae_contract(dir,8);}, this});
+  if (qEnvironmentVariableIsSet("GMP_R11_PROJECT") || qEnvironmentVariableIsSet("GMP_R11_LIMS"))
+    steps.append({"cae_ui_r11_post", [this,dir]{run_cae_contract(dir,9);}, this});
   steps.append({"cae_ui_r10_contact", [this,dir]{run_cae_contract(dir,7);}, this});
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});

@@ -2003,7 +2003,7 @@ void MoosePanel::on_insert_bcs_block() {
   }
 }
 
-void MoosePanel::run_task(bool check_only) {
+void MoosePanel::run_task(bool check_only, const QVariantMap& paths) {
   if (!check_only && !mesh_preflight_passed()) return;
   if (external_busy_) {
     append_log("Job commands are unavailable while mesh generation is running.");
@@ -2014,27 +2014,31 @@ void MoosePanel::run_task(bool check_only) {
     return;
   }
 
-  if (exec_path_->currentText().isEmpty()) {
+  const bool frozen = !paths.isEmpty();
+  const QString exec_path = paths.value("exec", exec_path_->currentText()).toString();
+  const bool mpi = paths.value("use_mpi", use_mpi_->isChecked()).toBool();
+  const int ranks = paths.value("mpi_ranks", mpi_ranks_->value()).toInt();
+  if (exec_path.isEmpty()) {
     append_log("Executable is empty.");
     return;
   }
 
-  const QString input_path = input_path_->text();
+  const QString input_path = paths.value("input", input_path_->text()).toString();
   if (input_path.isEmpty()) {
     append_log("Input file path is empty.");
     return;
   }
 
   if (!QFileInfo::exists(input_path)) {
+    if (frozen) return;
     on_write_input();
   }
 
   RunSpec spec;
-  const QString exec_path = exec_path_->currentText();
-  const QStringList extra = QProcess::splitCommand(extra_args_->text());
-  if (use_mpi_->isChecked()) {
+  const QStringList extra = QProcess::splitCommand(paths.value("extra_args", extra_args_->text()).toString());
+  if (mpi) {
     spec.program = "mpiexec";
-    spec.args << "-n" << QString::number(mpi_ranks_->value())
+    spec.args << "-n" << QString::number(ranks)
               << exec_path << "-i" << input_path;
   } else {
     spec.program = exec_path;
@@ -2044,9 +2048,9 @@ void MoosePanel::run_task(bool check_only) {
   if (check_only) {
     spec.args << "--check-input";
   }
-  spec.working_dir = workdir_path_->text();
+  spec.working_dir = paths.value("workdir", workdir_path_->text()).toString();
 
-  const RunnerKind kind = RunnerKindFromIndex(runner_kind_->currentIndex());
+  const RunnerKind kind = frozen ? RunnerKind::kLocal : RunnerKindFromIndex(runner_kind_->currentIndex());
   runner_ = CreateRunner(kind);
   if (!runner_) {
     append_log("Failed to create runner.");
@@ -2057,9 +2061,9 @@ void MoosePanel::run_task(bool check_only) {
   start_info.insert("exec", exec_path);
   start_info.insert("input", input_path);
   start_info.insert("workdir", spec.working_dir);
-  start_info.insert("mesh", mesh_path_ ? mesh_path_->currentText() : QString());
-  start_info.insert("use_mpi", use_mpi_->isChecked());
-  start_info.insert("mpi_ranks", mpi_ranks_->value());
+  start_info.insert("mesh", paths.value("mesh", mesh_path_ ? mesh_path_->currentText() : QString()));
+  start_info.insert("use_mpi", mpi);
+  start_info.insert("mpi_ranks", ranks);
   start_info.insert("check_only", check_only);
   start_info.insert("launcher", spec.program);
   start_info.insert("args", spec.args.join(" "));
@@ -2074,18 +2078,18 @@ void MoosePanel::run_task(bool check_only) {
     set_running(true);
   });
   connect(runner_.get(), &Runner::finished, this,
-          [this](int code, QProcess::ExitStatus status) {
+          [this, spec, input_path, paths, frozen](int code, QProcess::ExitStatus status) {
             flush_output();
             append_log(QString("Run finished. exit=%1 status=%2")
                            .arg(code)
                            .arg(status == QProcess::NormalExit ? "Normal" : "Crash"));
-            runner_.reset();
+            runner_.release()->deleteLater();
             set_running(false);
 
-            const QString workdir = workdir_path_->text().isEmpty()
+            const QString workdir = spec.working_dir.isEmpty()
                                         ? QDir::currentPath()
-                                        : workdir_path_->text();
-            const QString input_dir = QFileInfo(input_path_->text()).absolutePath();
+                                        : spec.working_dir;
+            const QString input_dir = QFileInfo(input_path).absolutePath();
             QStringList dirs;
             if (!workdir.isEmpty()) {
               dirs << workdir;
@@ -2093,12 +2097,16 @@ void MoosePanel::run_task(bool check_only) {
             if (!input_dir.isEmpty() && input_dir != workdir) {
               dirs << input_dir;
             }
-            const QStringList history = collect_exodus_files(dirs);
+            QStringList history = collect_exodus_files(dirs);
+            if (frozen) {
+              history.removeAll(paths.value("mesh").toString());
+              if (code || status != QProcess::NormalExit) history.clear();
+            }
             const QString exodus = pick_latest_exodus(history);
-            if (!history.isEmpty()) {
+            if (!frozen && !history.isEmpty()) {
               emit exodus_history(history);
             }
-            if (!exodus.isEmpty()) {
+            if (!frozen && !exodus.isEmpty()) {
               maybe_emit_exodus(exodus);
             }
 
@@ -2114,6 +2122,7 @@ void MoosePanel::run_task(bool check_only) {
 
   append_log("Launching: " + spec.program + " " + spec.args.join(" "));
   runner_->start(spec);
+  if (frozen) return;
   update_exec_history(exec_path);
   save_settings();
 }

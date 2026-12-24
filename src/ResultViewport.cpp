@@ -157,6 +157,8 @@ void ResultViewport::set_exodus_file(const QString& path) {
   if (host_->actor_) {
     host_->actor_->SetVisibility(1);
   }
+  // Deformation is applied exactly once by update_deformation_pipeline().
+  host_->reader_->ApplyDisplacementsOff();
   host_->reader_->SetFileName(path.toUtf8().constData());
   host_->reader_->UpdateInformation();
   host_->reader_->SetAllArrayStatus(vtkExodusIIReader::NODAL, 1);

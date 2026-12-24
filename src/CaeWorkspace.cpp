@@ -1,5 +1,6 @@
 #include "SectionProfile.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeRemoteJob.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -7,6 +8,7 @@
 #include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
+#include "gmp/SnapshotService.h"
 #include "gmp/VtkViewer.h"
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
@@ -16,11 +18,13 @@
 #include <limits>
 #include <optional>
 #include <vtkActor.h>
+#include <vtkArrowSource.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
 #include <vtkDataSetMapper.h>
 #include <vtkGenericCell.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkGlyph3DMapper.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkStaticCellLocator.h>
@@ -194,6 +198,8 @@ class CaeWorkspace : public QObject {
     picking = nullptr;
     clearActors();
     if (box) {
+      if (box->property("caeVisualization").toBool())
+        v->probe_enable_->setChecked(false);
       box->hide();
       box->deleteLater();
       box = nullptr;
@@ -595,13 +601,13 @@ class CaeWorkspace : public QObject {
         return;
       }
       if (k == "Jobs")
-        monitor(name);
+        jobEditor(name);
       else
         editor(k, name);
     };
     connect(table, &QTableWidget::cellDoubleClicked, box,
             [modify] { modify(); });
-    button(actions, k == "Jobs" ? "监控…" : "编辑…", "caeEdit", modify);
+    button(actions, "编辑…", "caeEdit", modify);
     if (k == "Steps") {
       button(actions, "复制…", "caeCopy", [this] {
         if (row("Steps", selected()))
@@ -649,10 +655,51 @@ class CaeWorkspace : public QObject {
       notice("当前分析步  " + stepName() +
              "  ·  选择状态格修改、停用或恢复传递");
     } else if (k == "Jobs") {
-      button(actions, "提交", "caeSubmit", [this] { submit(selected()); });
-      button(actions, "结果", "caeResults", [this] { results(selected()); });
-      button(actions, "写入输入", "caeWrite", [this] { snapshot(selected()); });
-      notice("创建后单独提交。写入输入保存本次输入和网格副本。");
+      box->setProperty("jobManager", true);
+      auto submitBtn =
+          button(actions, "提交", "caeSubmit", [this] { submit(selected()); });
+      auto write = button(actions, "写入输入", "caeWrite", [this] {
+        auto n = selected();
+        if (snapshot(n))
+          monitor(n);
+      });
+      button(actions, "监控…", "caeMonitorJob",
+             [this] { monitor(selected()); });
+      auto kill =
+          button(actions, "终止…", "caeKill", [this] { killJob(selected()); });
+      auto result = button(actions, "结果", "caeResults",
+                           [this] { results(selected()); });
+      auto update = [=] {
+        if (!table || !box || !box->property("jobManager").toBool())
+          return;
+        auto n = selected();
+        auto d = data(row("Jobs", n));
+        bool ready = !d.empty() && running.isEmpty() &&
+                     !d["archived"].toBool() && !pendingRemote(d);
+        write->setEnabled(ready);
+        submitBtn->setEnabled(ready);
+        kill->setEnabled(!running.isEmpty() && running == n &&
+                         (!remote || !d["job_id"].toString().isEmpty()));
+        result->setEnabled(d["status"] == "Completed" &&
+                           QFileInfo(d["exodus"].toString()).isFile());
+        notice(w->active_model_name_ + "  ·  " + d["description"].toString() +
+               "  " + d["job_id"].toString() + "  " + d["reason"].toString());
+      };
+      connect(table, &QTableWidget::currentCellChanged, box, update);
+      update();
+      if (!running.isEmpty()) {
+        auto timer = new QTimer(box);
+        connect(timer, &QTimer::timeout, box, [=] {
+          if (!box || !box->property("jobManager").toBool())
+            return;
+          for (int i = 0; i < table->rowCount(); ++i)
+            if (table->item(i, 0)->text() == running)
+              table->item(i, 2)->setText(
+                  data(row("Jobs", running))["status"].toString());
+          update();
+        });
+        timer->start(400);
+      }
     } else
       notice("选择对象后编辑，取消操作不写入模型。");
     if (k != "Jobs")
@@ -1776,33 +1823,118 @@ class CaeWorkspace : public QObject {
   }
   QString running;
   int logStart = 0;
-  Data previousPaths;
-  void jobEditor() {
-    auto l = window("创建作业");
-    auto f = new QFormLayout;
-    l->addLayout(f);
-    auto name = edit(f, "名称", "caeName",
-                     w->unique_child_name(w->find_root_item("Jobs"), "Job-1"));
-    choice(f, "来源", "caeSource", {w->active_model_name_});
-    auto exec = edit(f, "本地求解器", "caeExec",
-                     w->moose_panel_->moose_settings()["exec_path"].toString());
-    notice("创建只登记作业，提交时检查模型并保存独立输入与网格。");
+  bool terminating = false;
+  QPointer<CaeRemoteJob> remote;
+
+  bool pendingRemote(const Data &p) const {
+    return p.value("queue").toBool() &&
+           !p.value("job_id").toString().isEmpty() &&
+           QStringList{"Submitted", "Running", "Downloading", "Disconnected"}
+               .contains(p.value("status").toString());
+  }
+  void jobEditor(QString old = {}, QString proposed = {}) {
+    auto p = data(row("Jobs", old));
+    if (!old.isEmpty() &&
+        (old == running || pendingRemote(p) || p["archived"].toBool())) {
+      notice("运行中或已归档的作业不能修改");
+      return;
+    }
+    if (old.isEmpty() && proposed.isEmpty()) {
+      auto l = window("创建作业");
+      auto f = new QFormLayout;
+      l->addLayout(f);
+      auto name =
+          edit(f, "名称", "caeName",
+               w->unique_child_name(w->find_root_item("Jobs"), "Job-1"));
+      auto models = w->inactive_models_.keys();
+      models.prepend(w->active_model_name_);
+      auto model = choice(f, "来源 · 模型", "caeSource", models);
+      notice("选择模型后继续设置分析作业。");
+      auto a = line(l);
+      button(a, "继续…", "caeContinue", [=] {
+        auto n = name->text().trimmed();
+        auto m = model->currentText();
+        if (n.isEmpty() || (m == w->active_model_name_ && row("Jobs", n))) {
+          notice("请输入未使用的作业名称");
+          return;
+        }
+        if (m != w->active_model_name_ && !switchModel(m))
+          return;
+        jobEditor({}, n);
+      });
+      button(a, "取消", "caeCancel", [this] { manager("Jobs"); });
+      show();
+      return;
+    }
+    auto n = old.isEmpty() ? proposed : old;
+    auto l = window("编辑作业 · " + n, 510);
+    auto settings = w->moose_panel_->moose_settings();
+    auto tabs = new QTabWidget;
+    tabs->setObjectName("caeJobTabs");
+    l->addWidget(tabs);
+    auto page = [&](QString title) {
+      auto tab = new QWidget;
+      tabs->addTab(tab, title);
+      return new QFormLayout(tab);
+    };
+    auto f = page("提交");
+    auto desc = edit(f, "描述", "caeDescription", p["description"].toString());
+    auto location = choice(f, "提交目标", "caeTarget", {"本机", "队列 · LIMS"});
+    location->setCurrentIndex(p["queue"].toBool() ? 1 : 0);
+    auto server = edit(f, "服务器", "caeServer",
+                       p.value("server", SimClient().base_url()).toString());
+    auto exec = edit(f, "可执行文件", "caeExec",
+                     p.value("exec", settings["exec_path"]).toString());
+    auto args = edit(f, "附加参数", "caeArgs",
+                     p.value("extra_args", settings["extra_args"]).toString());
+    auto parallel = page("并行化");
+    auto ranks = new QSpinBox;
+    ranks->setRange(1, 1024);
+    ranks->setValue(p.value("mpi_ranks", 1).toInt());
+    parallel->addRow("使用处理器数（MPI）", ranks);
+    auto change = [=] {
+      bool local = location->currentIndex() == 0;
+      f->setRowVisible(server, !local);
+      f->setRowVisible(exec, local);
+      f->setRowVisible(args, local);
+      tabs->setTabEnabled(1, local);
+      notice(w->active_model_name_ + "  ·  完整分析  ·  " +
+             (local ? "本地立即提交" : "计算节点和资源由 LIMS 调度"));
+    };
+    connect(location, &QComboBox::currentIndexChanged, box, change);
+    change();
     auto a = line(l);
-    button(a, "确定", "caeOK", [=] {
-      auto n = name->text().trimmed();
-      if (save("Jobs", {}, n,
-               {{"type", "本地分析"},
-                {"status", "Created"},
-                {"exec", exec->text()}}))
+    button(a, "确定", "caeOK", [=]() mutable {
+      auto url = QUrl(server->text().trimmed());
+      if (location->currentIndex() &&
+          (url.host().isEmpty() || !url.userInfo().isEmpty() ||
+           (url.scheme() != "http" && url.scheme() != "https"))) {
+        notice("请填写不带凭据的 LIMS HTTP 或 HTTPS 地址");
+        return;
+      }
+      p["queue"] = location->currentIndex() == 1;
+      p["type"] = p["queue"].toBool() ? "队列" : "本地";
+      p["server"] = server->text().trimmed();
+      p["description"] = desc->text();
+      p["exec"] = exec->text().trimmed();
+      p["extra_args"] = args->text();
+      p["mpi_ranks"] = ranks->value();
+      p["use_mpi"] = ranks->value() > 1;
+      if (old.isEmpty())
+        p["status"] = "Created";
+      if (save("Jobs", old, n, p))
         manager("Jobs", n);
     });
-    button(a, "取消", "caeCancel", [this] { manager("Jobs"); });
+    button(a, "取消", "caeCancel", [=] { manager("Jobs", old); });
     show();
   }
   bool snapshot(QString job) {
     auto r = row("Jobs", job);
-    if (!r || data(r)["status"] != "Created") {
-      notice("请新建作业，以保留已有运行记录");
+    auto p = data(r);
+    if (!r || p["archived"].toBool() || pendingRemote(p) ||
+        !running.isEmpty() || w->active_ui_context_.job_running ||
+        w->active_ui_context_.mesh_running) {
+      notice("请选择可提交作业并等待当前任务结束");
       return false;
     }
     if (!w->validate_workflow_for_submit(false))
@@ -1813,167 +1945,491 @@ class CaeWorkspace : public QObject {
     }
     if (!w->sync_model_to_input())
       return false;
-    auto p = data(row("Jobs", job));
-    auto settings = w->moose_panel_->moose_settings();
-    auto mesh = settings["mesh_path"].toString();
-    QDir folder(QFileInfo(w->project_path_).absolutePath() + "/.work/jobs/" +
-                QUuid::createUuid().toString(QUuid::Id128));
-    auto dest = folder.filePath(QFileInfo(mesh).fileName());
-    auto input = folder.filePath("model.i");
-    if (mesh.isEmpty() || !folder.mkpath(".") || !QFile::copy(mesh, dest)) {
-      notice("无法保存网格副本");
+    auto panel = w->moose_panel_;
+    SnapshotExportRequest req;
+    req.dest_parent =
+        QFileInfo(w->project_path_).absoluteDir().filePath(".work/jobs");
+    req.project_path = w->project_path_;
+    req.input_path_text = "model.i";
+    req.input_text = panel->input_text();
+    req.profile = panel->snapshot_profile();
+    req.unit_contract = w->unit_contract_;
+    req.input_mode = panel->moose_settings()["input_mode"].toString();
+    req.physical_groups = w->mesh_snapshot_;
+    req.mesh_path_text = req.physical_groups.mesh_path;
+    auto error =
+        SnapshotService::preflight_error(req.profile, req.physical_groups);
+    if (error.isEmpty())
+      error = SnapshotService::normalize_refs(
+          req.mesh_path_text, w->collect_material_file_sources(),
+          &req.input_text, &req.file_sources, &req.file_roles);
+    if (!error.isEmpty()) {
+      notice(error);
       return false;
     }
-    auto text = w->moose_panel_->input_text();
-    text.replace(mesh, dest);
-    QSaveFile out(input);
-    auto bytes = text.toUtf8();
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() ||
-        !out.commit()) {
-      notice("无法写入输入");
+    auto mesh = QFileInfo(req.mesh_path_text).fileName();
+    req.file_sources.insert(mesh, req.mesh_path_text);
+    auto out = SnapshotService::export_snapshot(req);
+    if (!out.ok || !out.result.mesh_files.contains(mesh)) {
+      notice("快照失败 · " + out.error);
       return false;
     }
-    p["mesh"] = dest;
-    p["input"] = input;
+    QDir folder(out.result.dir);
+    if (!p["start_time"].toString().isEmpty()) {
+      auto history = p;
+      auto original = QJsonDocument::fromJson(
+                          history.take("submitted_settings").toByteArray())
+                          .toVariant()
+                          .toMap();
+      history.insert(original);
+      history["archived"] = true;
+      history["type"] = "历史";
+      auto key = w->unique_child_name(w->find_root_item("Jobs"), job + ".run");
+      if (!save("Jobs", {}, key, history))
+        return false;
+    }
+    for (auto k :
+         {"start_time", "duration", "exodus", "csv", "log", "job_id", "state",
+          "reason", "exit_code", "history", "args", "solver_id"})
+      p.remove(k);
+    p.remove("submitted_settings");
+    p["status"] = "Created";
+    p["mesh"] = folder.filePath(mesh);
+    p["input"] = folder.filePath(out.result.input_file);
     p["workdir"] = folder.path();
+    p["units"] = QString::fromUtf8(QJsonDocument::fromVariant(req.unit_contract)
+                                       .toJson(QJsonDocument::Compact));
+    p["model"] = w->active_model_name_;
     if (!save("Jobs", job, job, p))
       return false;
-    notice("已写入 " + input);
+    notice("已写入 " + p["input"].toString());
     return true;
   }
-  void submit(QString job) {
-    if (w->active_ui_context_.job_running ||
-        w->active_ui_context_.mesh_running) {
-      notice("已有任务运行中");
+  void refreshJob(QString name) {
+    if (!box)
       return;
+    if (box->property("jobMonitor") == name)
+      monitor(name);
+    else if (box->property("jobManager").toBool())
+      manager("Jobs", name);
+  }
+  void submit(QString name, bool reconnect = false) {
+    if (!running.isEmpty())
+      return;
+    if (reconnect && !pendingRemote(data(row("Jobs", name))))
+      return;
+    if (!reconnect && !snapshot(name))
+      return;
+    auto r = row("Jobs", name);
+    auto p = data(r);
+    if (!r)
+      return;
+    if (!reconnect) {
+      Data config;
+      for (auto key : {"server", "queue", "description", "exec", "extra_args",
+                       "use_mpi", "mpi_ranks"})
+        config[key] = p.value(key);
+      p["submitted_settings"] = QString::fromUtf8(
+          QJsonDocument::fromVariant(config).toJson(QJsonDocument::Compact));
+      p["start_time"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+      p["status"] = "Submitted";
+      if (!save("Jobs", name, name, p))
+        return;
     }
-    if (!snapshot(job))
-      return;
-    auto p = data(row("Jobs", job));
-    auto m = w->moose_panel_;
-    auto exec = p["exec"].toString();
-    if (!QFileInfo(exec).isExecutable() &&
-        QStandardPaths::findExecutable(exec).isEmpty()) {
-      notice("找不到本地求解器，未启动作业");
-      return;
+    running = name;
+    terminating = false;
+    auto sid = w->model_session_.session_id();
+    auto identity = id(r);
+    auto report = [=](Data patch, bool done) {
+      auto item = row("Jobs", name);
+      if (w->model_session_.session_id() != sid || id(item) != identity ||
+          !item) {
+        if (remote)
+          remote->deleteLater();
+        remote = nullptr;
+        running.clear();
+        return;
+      }
+      auto old = data(item), d = old;
+      d.insert(patch);
+      if (done) {
+        running.clear();
+        remote = nullptr;
+        auto start =
+            QDateTime::fromString(d["start_time"].toString(), Qt::ISODate);
+        d["duration"] =
+            QString::number(start.secsTo(QDateTime::currentDateTime())) + "s";
+        if (d["log"].toString().isEmpty()) {
+          QFile file(QFileInfo(d["input"].toString())
+                         .absoluteDir()
+                         .filePath("run.log"));
+          if (file.open(QIODevice::WriteOnly)) {
+            file.write(d["reason"].toString().toUtf8());
+            d["log"] = file.fileName();
+          }
+        }
+      }
+      if (d != old && !w->commit_object_edit(item, name, d)) {
+        notice("无法更新作业记录，请核对工程状态");
+        return;
+      }
+      // Register output without activating the hidden file list or switching
+      // modules.
+      QSignalBlocker treeGuard(w->model_tree_);
+      QSignalBlocker listGuard(w->results_list_);
+      if (done && d["status"] == "Completed")
+        for (auto key : {"exodus", "csv"})
+          if (QFileInfo(d[key].toString()).isFile())
+            w->upsert_result_item(d[key].toString(), name);
+      if (done) {
+        w->refresh_results_navigation();
+        refreshJob(name);
+      }
+    };
+    if (p["queue"].toBool()) {
+      remote = new CaeRemoteJob(this, p, report);
+      monitor(name);
+      remote->start();
+    } else {
+      auto m = w->moose_panel_;
+      logStart = m->log_text().size();
+      w->cae_job_ = name;
+      m->run_snapshot(p);
+      w->cae_job_.clear();
+      if (!w->active_ui_context_.job_running && !running.isEmpty())
+        report({{"status", "Failed"},
+                {"reason", "启动失败，请检查本地程序与网格。"}},
+               true);
+      monitor(name);
     }
-    auto before = m->moose_settings();
-    for (auto key :
-         {"input_path", "workdir", "mesh_path", "exec_path", "runner_kind"})
-      previousPaths[key] = before[key];
-    m->apply_moose_settings({{"input_path", p["input"]},
-                             {"workdir", p["workdir"]},
-                             {"mesh_path", p["mesh"]},
-                             {"exec_path", exec},
-                             {"runner_kind", 0}});
-    logStart = m->log_text().size();
-    w->cae_job_ = job;
-    running = job;
-    m->run_job();
-    w->cae_job_.clear();
-    if (!w->active_ui_context_.job_running) {
-      running.clear();
-      m->apply_moose_settings(previousPaths);
-      notice("未启动，请检查预检和本地配置");
+  }
+  void killJob(QString name) {
+    if (name.isEmpty() || name != running)
       return;
+    if (QMessageBox::question(box, "终止作业", "确定终止 " + name + "？",
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No) != QMessageBox::Yes ||
+        name != running)
+      return;
+    if (remote)
+      remote->cancel();
+    else {
+      terminating = true;
+      w->moose_panel_->stop_job();
     }
-    monitor(job);
   }
   void monitor(QString name) {
     auto item = row("Jobs", name);
     if (!item)
       return;
     auto p = data(item);
-    auto l = window("监控作业 · " + name, 520);
-    notice(QString("状态  %1     耗时  %2")
-               .arg(p["status"].toString(), p["duration"].toString()));
+    auto l = window("监控作业 · " + name, 650);
+    box->setProperty("jobMonitor", name);
+    auto progress = grid(l, {"分析步", "增量", "步时间", "非线性迭代", "残差"});
+    progress->setFixedHeight(106);
     auto tabs = new QTabWidget;
     tabs->setObjectName("caeMonitor");
     l->addWidget(tabs);
-    for (auto key : {"log", "input", "mesh", "exodus"}) {
-      QString path = p[key].toString();
-      auto text = new QPlainTextEdit;
-      text->setReadOnly(true);
-      text->setFixedHeight(205);
-      text->setPlainText(
-          QString(key) == "exodus" ? path : path + "\n" + readText(path));
-      if (QString(key) == "log" && running == name) {
-        auto timer = new QTimer(text);
-        connect(timer, &QTimer::timeout, text, [this, text, name] {
-          if (name == running)
-            text->setPlainText(w->moose_panel_->log_text().mid(logStart));
-        });
-        timer->start(700);
-      }
-      tabs->addTab(text, QStringList{"日志", "输入文件", "网格", "结果文件"}.at(
-                             tabs->count()));
-    }
+    auto page = [=](QString key, QString value = {}) {
+      auto t = new QPlainTextEdit(value);
+      t->setReadOnly(true);
+      t->setFixedHeight(200);
+      tabs->addTab(t, key);
+      return t;
+    };
+    auto log = page("日志"), errors = page("错误"), warnings = page("警告");
+    auto input = p["input"].toString(), mesh = p["mesh"].toString();
+    page("输入文件", input + "\n" + readText(input));
+    page("数据", QString("网格  %1\n%2 bytes\n场结果  %3\n历史结果  %4")
+                     .arg(mesh)
+                     .arg(QFileInfo(mesh).size())
+                     .arg(p["exodus"].toString(), p["csv"].toString()));
     auto a = line(l);
-    button(a, "终止", "caeKill", [this] {
-      w->moose_panel_->stop_job();
-    })->setEnabled(running == name);
-    button(a, "结果", "caeResults", [=] { results(name); });
-    button(a, "返回", "caeBack", [=] { manager("Jobs", name); });
+    auto kill = button(a, "终止…", "caeKill", [=] { killJob(name); });
+    bool resume = pendingRemote(p);
+    auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
+                        [=] { submit(name, resume); });
+    retry->setEnabled(running.isEmpty() && !p["archived"].toBool());
+    button(a, "结果", "caeResults", [=] { results(name); })
+        ->setEnabled(p["status"] == "Completed" &&
+                     QFileInfo(p["exodus"].toString()).isFile());
+    button(a, "关闭", "caeBack", [=] { manager("Jobs", name); });
+    auto refresh = [=] {
+      if (!box || box->property("jobMonitor") != name || progress != table)
+        return;
+      auto d = data(row("Jobs", name));
+      bool live = running == name;
+      auto state = d["status"].toString();
+      kill->setEnabled(live && (!remote || !d["job_id"].toString().isEmpty()) &&
+                       state != "Downloading");
+      notice(QString("%1   %2   %3   %4\n%5")
+                 .arg(state, d["state"].toString(), d["job_id"].toString(),
+                      d["duration"].toString(), d["reason"].toString()));
+      auto text = live ? (remote ? remote->liveLog()
+                                 : w->moose_panel_->log_text().mid(logStart))
+                       : readText(d["log"].toString());
+      text.remove(QRegularExpression("\\x1b\\[[0-9;]*m"));
+      if (log->toPlainText() == text && !text.isEmpty())
+        return;
+      log->setPlainText(text);
+      log->moveCursor(QTextCursor::End);
+      progress->setRowCount(0);
+      QStringList err, warn;
+      if (!d["reason"].toString().isEmpty())
+        err << d["reason"].toString();
+      static const QRegularExpression step(
+          R"(Time Step\s+(\d+).*?time\s*=\s*([\d.eE+-]+))",
+          QRegularExpression::CaseInsensitiveOption);
+      static const QRegularExpression residual(
+          R"(^\s*(\d+) Nonlinear \|R\| = ([\d.eE+-]+))");
+      QString inc = "—", time = "—";
+      for (auto s : text.split('\n')) {
+        if (s.contains("error", Qt::CaseInsensitive) ||
+            s.contains("fail", Qt::CaseInsensitive) ||
+            s.contains("status=Crash"))
+          err << s;
+        if (s.contains("warn", Qt::CaseInsensitive))
+          warn << s;
+        auto match = step.match(s);
+        if (match.hasMatch()) {
+          inc = match.captured(1);
+          time = match.captured(2);
+          append({"1", inc, time, "—", "—"});
+        }
+        auto res = residual.match(s);
+        if (res.hasMatch())
+          append({"1", inc, time, res.captured(1), res.captured(2)});
+      }
+      progress->scrollToBottom();
+      errors->setPlainText(err.join('\n'));
+      warnings->setPlainText(warn.join('\n'));
+      tabs->setTabText(1, QString("错误 (%1)").arg(err.size()));
+      tabs->setTabText(2, QString("警告 (%1)").arg(warn.size()));
+    };
+    refresh();
+    if (running == name) {
+      auto timer = new QTimer(box);
+      connect(timer, &QTimer::timeout, box, refresh);
+      timer->start(300);
+    }
     show();
   }
   void results(QString name) {
     auto p = data(row("Jobs", name));
     QString file = p["exodus"].toString();
-    if (!QFileInfo::exists(file) || file.isEmpty()) {
+    if (!QFileInfo(file).isFile() || p["status"] != "Completed") {
       notice("该作业没有可用的场结果");
       return;
     }
     close();
     w->module_tabs_->setCurrentIndex(11);
+    v->deform_enable_->setChecked(false);
+    v->probe_enable_->setChecked(false);
     v->set_exodus_file(file);
+    v->set_time_step_index(v->time_step_count() - 1);
     v->apply_stage_view(4);
-    v->orbit_camera(-12, 5, 1.55);
-    auto l = window("可视化 · " + name, 360);
-    notice(QFileInfo(file).fileName() + "  ·  原始结果单位");
+    v->orbit_camera(-12, 5, 1.5);
+    auto l = window("可视化 · " + name, 385);
+    box->setProperty("caeVisualization", true);
     auto f = new QFormLayout;
     l->addLayout(f);
+    QStringList available;
+    QList<ResultSource> cases;
+    for (auto src : sources()) {
+      if (!QFileInfo(src.params["exodus"].toString()).isFile())
+        continue;
+      available << src.label();
+      cases << src;
+    }
+    auto index = choice(f, "结果数据库", "caeDatabase", available,
+                        w->active_model_name_ + " / " + name);
+    index->setToolTip(file);
+    connect(index, &QComboBox::currentIndexChanged, box, [=](int i) {
+      if (i < 0)
+        return;
+      auto src = cases[i];
+      if (src.model != w->active_model_name_ && !switchModel(src.model))
+        return;
+      results(src.name);
+    });
+    auto current = ResultSource{w->active_model_name_, name, p};
+    auto units = current.contract();
+    notice(QString("%1  ·  %2  %3 %4 %5")
+               .arg(p.value("job_id", QFileInfo(file).fileName()).toString(),
+                    units["name"].toString("单位未声明"),
+                    units["length"].toString(), units["pressure"].toString(),
+                    units["temperature"].toString()));
+    QStringList frames;
+    for (double t : v->time_steps_)
+      frames
+          << QString("帧 %1     t = %2").arg(frames.size()).arg(t, 0, 'g', 8);
+    auto frame = choice(f, "步 / 帧", "caeFrame", frames);
+    frame->setCurrentIndex(v->current_time_step_index());
+    connect(frame, &QComboBox::currentIndexChanged, v,
+            &VtkViewer::set_time_step_index);
+    connect(v->time_slider_, &QSlider::valueChanged, frame,
+            &QComboBox::setCurrentIndex);
     auto a = line(l);
-    for (auto pair : QList<QPair<QString, QCheckBox *>>{
-             {"变形", v->deform_enable_}, {"探针", v->probe_enable_}}) {
-      auto b = new QCheckBox(pair.first);
-      b->setChecked(pair.second->isChecked());
-      b->setEnabled(pair.second->isEnabled());
-      a->addWidget(b);
-      connect(b, &QCheckBox::toggled, pair.second, &QCheckBox::setChecked);
-    }
-    auto scale = edit(f, "变形系数", "caeScale",
-                      QString::number(v->deform_scale_->value()));
-    connect(scale, &QLineEdit::editingFinished, box,
-            [=] { v->deform_scale_->setValue(scale->text().toDouble()); });
-    auto csv = p["csv"].toString();
-    if (csv.isEmpty())
-      csv = QFileInfo(file).absolutePath() + "/" +
-            QFileInfo(file).completeBaseName() + ".csv";
-    if (QFileInfo::exists(csv)) {
-      auto lines = readText(csv).split('\n', Qt::SkipEmptyParts);
-      if (!lines.isEmpty()) {
-        auto fields = lines.takeFirst().trimmed().split(',');
-        auto col = choice(f, "时程", "caeCurve", fields.mid(1));
-        auto curve = new Curve;
-        l->addWidget(curve);
-        auto update = [=] {
-          QList<QPointF> points;
-          for (auto line : lines) {
-            auto parts = line.split(',');
-            bool okX, okY;
-            double x = parts.value(0).toDouble(&okX),
-                   y = parts.value(col->currentIndex() + 1).toDouble(&okY);
-            if (okX && okY)
-              points << QPointF(x, y);
-          }
-          curve->set(points);
-          curve->setProperty("samples", points.size());
-        };
-        connect(col, &QComboBox::currentIndexChanged, box, update);
-        update();
+    auto deformation = new QCheckBox("变形");
+    deformation->setObjectName("caeDeform");
+    deformation->setFixedWidth(deformation->sizeHint().width());
+    auto vectors = new QComboBox;
+    vectors->setObjectName("caeVector");
+    vectors->setModel(v->deform_vector_->model());
+    vectors->setCurrentIndex(v->deform_vector_->currentIndex());
+    a->addWidget(deformation);
+    a->addWidget(vectors);
+    auto scale = new QDoubleSpinBox;
+    scale->setObjectName("caeScale");
+    scale->setRange(v->deform_scale_->minimum(), v->deform_scale_->maximum());
+    scale->setValue(v->deform_scale_->value());
+    scale->setPrefix("× ");
+    a->addWidget(scale);
+    deformation->setEnabled(vectors->count() > 0);
+    connect(deformation, &QCheckBox::toggled, v->deform_enable_,
+            &QCheckBox::setChecked);
+    connect(vectors, &QComboBox::activated, v->deform_vector_,
+            &QComboBox::setCurrentIndex);
+    connect(scale, &QDoubleSpinBox::valueChanged, v->deform_scale_,
+            &QDoubleSpinBox::setValue);
+    auto arrows = new QCheckBox("矢量");
+    arrows->setObjectName("caeArrows");
+    arrows->setFixedWidth(arrows->sizeHint().width());
+    arrows->setEnabled(vectors->count() > 0);
+    a->addWidget(arrows);
+    auto glyph = vtkSmartPointer<vtkGlyph3DMapper>::New();
+    vtkNew<vtkArrowSource> arrow;
+    glyph->SetSourceConnection(arrow->GetOutputPort());
+    glyph->SetScaleModeToScaleByMagnitude();
+    glyph->ScalarVisibilityOff();
+    auto actor = vtkSmartPointer<vtkActor>::New();
+    actor->SetMapper(glyph);
+    actor->PickableOff();
+    actor->GetProperty()->SetColor(.97, .74, .12);
+    actor->SetVisibility(false);
+    v->renderer_->AddActor(actor);
+    overlays << actor;
+    auto updateArrows = [=] {
+      auto key = vectors->currentData().toString().toUtf8();
+      actor->SetVisibility(arrows->isChecked() && !key.isEmpty());
+      if (actor->GetVisibility()) {
+        glyph->SetInputConnection(v->mapper_->GetInputConnection(0, 0));
+        glyph->SetOrientationArray(key.constData());
+        glyph->SetScaleArray(key.constData());
+        glyph->SetScaleFactor(scale->value());
       }
-    }
-    button(l, "返回作业管理器", "caeBack", [=] {
+      v->render_window_->Render();
+    };
+    connect(arrows, &QCheckBox::toggled, box, updateArrows);
+    connect(scale, &QDoubleSpinBox::valueChanged, box, updateArrows);
+    connect(vectors, &QComboBox::activated, box, updateArrows);
+    connect(deformation, &QCheckBox::toggled, box, updateArrows);
+    auto tabs = new QTabWidget;
+    tabs->setObjectName("caeXY");
+    l->addWidget(tabs);
+    auto history = new QWidget;
+    tabs->addTab(history, "历史输出");
+    auto h = new QVBoxLayout(history);
+    auto csv = current.csv();
+    auto lines = QFileInfo(csv).isFile()
+                     ? readText(csv).split('\n', Qt::SkipEmptyParts)
+                     : QStringList{};
+    if (!lines.empty()) {
+      auto fields = lines.takeFirst().trimmed().split(',');
+      auto col = new QComboBox;
+      col->setObjectName("caeCurve");
+      col->addItems(fields.mid(1));
+      h->addWidget(col);
+      auto curve = new Curve;
+      h->addWidget(curve);
+      auto summary = new QLabel;
+      summary->setObjectName("caeCurveValue");
+      h->addWidget(summary);
+      auto update = [=] {
+        QList<QPointF> points;
+        for (auto line : lines) {
+          auto parts = line.split(',');
+          bool okX, okY;
+          double x = parts.value(0).toDouble(&okX),
+                 y = parts.value(col->currentIndex() + 1).toDouble(&okY);
+          if (okX && okY && std::isfinite(x) && std::isfinite(y))
+            points << QPointF(x, y);
+        }
+        curve->set(points);
+        curve->setProperty("samples", points.size());
+        summary->setText(
+            points.empty()
+                ? QString("无有效样本")
+                : QString("%1 = %2 %3   ·   %4 = %5")
+                      .arg(col->currentText())
+                      .arg(points.last().y(), 0, 'g', 8)
+                      .arg(current.unit(col->currentText()), fields.value(0))
+                      .arg(points.last().x()));
+      };
+      connect(col, &QComboBox::currentIndexChanged, box, update);
+      update();
+    } else
+      h->addWidget(new QLabel("未找到配套 CSV"));
+    auto query = new QWidget;
+    tabs->addTab(query, "探针 / 路径");
+    auto q = new QVBoxLayout(query);
+    auto modes = line(q);
+    auto mode = new QComboBox;
+    mode->setObjectName("caeProbeMode");
+    mode->addItems({"节点", "单元", "路径点"});
+    modes->addWidget(mode);
+    v->probe_mode_->setCurrentIndex(0);
+    connect(mode, &QComboBox::currentIndexChanged, v->probe_mode_,
+            &QComboBox::setCurrentIndex);
+    auto info = new QLabel;
+    info->setWordWrap(true);
+    info->setObjectName("caeProbeInfo");
+    q->addWidget(info);
+    auto graph = new Curve;
+    graph->setObjectName("caePathPlot");
+    q->addWidget(graph);
+    auto caption = new QLabel;
+    q->addWidget(caption);
+    button(modes, "清除", "caeProbeClear",
+           [this] { v->probe_clear_->click(); });
+    button(modes, "绘制 XY", "caePlot", [=] {
+      if (v->result_probe_id_ < 0 ||
+          (mode->currentIndex() == 2 && v->result_path_point_ids_.size() < 2)) {
+        caption->setText("请先拾取对象，路径至少需要两个节点");
+        return;
+      }
+      bool prev = v->result_history_enabled_;
+      v->set_result_history_enabled(true);
+      auto plot = v->plot_snapshot();
+      v->set_result_history_enabled(prev);
+      auto series = plot["series"].toList().value(0).toMap();
+      QList<QPointF> pts;
+      for (auto p : series["points"].toList()) {
+        auto pair = p.toList();
+        if (pair.size() == 2)
+          pts << QPointF(pair.first().toDouble(), pair.last().toDouble());
+      }
+      graph->set(pts);
+      graph->setProperty("samples", pts.size());
+      caption->setText(
+          QString("%1  ·  %2  ·  %3 点")
+              .arg(plot["x_label"].toString(), plot["y_label"].toString())
+              .arg(pts.size()));
+    });
+    auto ticker = new QTimer(query);
+    connect(ticker, &QTimer::timeout, query, [=] {
+      if (query->isVisible() && info->text() != v->probe_info_->text()) {
+        info->setText(v->probe_info_->text());
+        graph->set({});
+        caption->clear();
+      }
+    });
+    ticker->start(120);
+    connect(tabs, &QTabWidget::currentChanged, box,
+            [=](int i) { v->probe_enable_->setChecked(i == 1); });
+    auto buttons = line(l);
+    button(buttons, "工况对比…", "caeCompare", [this] { compareJobs(); });
+    button(buttons, "返回作业管理器", "caeBack", [=] {
       close();
       w->module_tabs_->setCurrentIndex(10);
       manager("Jobs", name);
@@ -2227,22 +2683,56 @@ class CaeWorkspace : public QObject {
     menu->insertAction(before, manager);
     menu->insertSeparator(before);
   }
+  struct ResultSource {
+    QString model, name;
+    Data params;
+    QString csv() const {
+      auto file = params.value("csv").toString();
+      if (file.isEmpty() && !params.value("exodus").toString().isEmpty()) {
+        QFileInfo e(params.value("exodus").toString());
+        file = e.absoluteDir().filePath(e.completeBaseName() + ".csv");
+      }
+      return file;
+    }
+    QString label() const { return model + " / " + name; }
+    QJsonObject contract() const {
+      return QJsonDocument::fromJson(params.value("units").toByteArray())
+          .object();
+    }
+    QString unit(QString field) const {
+      static const QMap<QString, QString> dimensions{{"ux_right", "length"},
+                                                     {"sxx_mean", "pressure"},
+                                                     {"T_mean", "temperature"}};
+      return contract()[dimensions.value(field)].toString();
+    }
+  };
+  QList<ResultSource> sources() const {
+    QList<ResultSource> list;
+    for (auto item : rows("Jobs"))
+      if (data(item)["status"] == "Completed")
+        list.append({w->active_model_name_, item->text(0), data(item)});
+    for (auto m = w->inactive_models_.cbegin(); m != w->inactive_models_.cend();
+         ++m)
+      for (auto &e : m->model_entries)
+        if (e.kind == "Jobs" && e.params.value("status") == "Completed")
+          list.append({m.key(), e.name, e.params});
+    std::stable_partition(list.begin(), list.end(), [](const auto &src) {
+      return !src.params.value("archived").toBool();
+    });
+    return list;
+  }
   void compareJobs() {
     auto l = window("工况对比", 600);
     auto f = new QFormLayout;
     l->addLayout(f);
     QStringList labels, paths;
-    for (auto job : rows("Jobs")) {
-      auto p = data(job);
-      auto csv = p["csv"].toString();
-      if (csv.isEmpty() && !p["exodus"].toString().isEmpty()) {
-        QFileInfo e(p["exodus"].toString());
-        csv = e.absolutePath() + "/" + e.completeBaseName() + ".csv";
-      }
-      if (!QFileInfo(csv).isFile())
+    QList<ResultSource> cases;
+    for (auto src : sources()) {
+      if (!QFileInfo(src.csv()).isFile())
         continue;
-      labels << job->text(0) + " · " + QFileInfo(csv).fileName();
-      paths << csv;
+      labels << src.label() + " · " + QFileInfo(src.csv()).fileName();
+      paths << src.csv();
+      cases << src;
     }
     auto a = choice(f, "工况 A", "caseA", labels),
          b = choice(f, "工况 B", "caseB", labels);
@@ -2257,6 +2747,20 @@ class CaeWorkspace : public QObject {
           a->currentIndex() == b->currentIndex()) {
         notice("请选择不同工况的共有变量并确认单位一致，数值不作换算");
         return;
+      }
+      auto first = cases[a->currentIndex()], second = cases[b->currentIndex()];
+      if (first.model != second.model &&
+          (first.contract().isEmpty() ||
+           first.contract() != second.contract())) {
+        notice("跨模型单位合同缺失或不一致，已停止对比");
+        return;
+      }
+      for (auto src : {first, second}) {
+        auto expected = src.unit(field->currentText());
+        if (!expected.isEmpty() && unit->text().trimmed() != expected) {
+          notice(src.label() + " 单位应为 " + expected + "，未执行换算");
+          return;
+        }
       }
       QList<QMap<double, double>> series;
       for (auto combo : {a, b}) {
@@ -2311,7 +2815,7 @@ class CaeWorkspace : public QObject {
       unit->clear();
       field->clear();
       if (paths.size() < 2) {
-        notice("当前模型需有至少两个带 CSV 的作业");
+        notice("当前模型库需有至少两个带 CSV 的已完成作业");
         compare->setEnabled(false);
         return;
       }
@@ -2327,7 +2831,7 @@ class CaeWorkspace : public QObject {
       for (auto key : first)
         if (second.contains(key))
           field->addItem(key);
-      notice("只比较当前模型中两个作业。悬停工况可查看 CSV 路径。");
+      notice("同库工况 · 悬停查看 CSV 来源。跨模型比较须具有相同的单位合同。");
     };
     for (auto combo : {a, b})
       connect(combo, &QComboBox::currentIndexChanged, box, reset);
@@ -3128,12 +3632,54 @@ public:
         auto m = k == "Jobs" ? w->findChild<QMenu *>("jobMenu") : nullptr;
         if (!m)
           m = w->menuBar()->addMenu(label(k));
+        if (k == "Jobs") {
+          for (auto action : m->actions())
+            m->removeAction(action);
+        }
         if (k != "Jobs") {
           m->menuAction()->setVisible(false);
           menus[k] = m;
         }
         m->addAction("创建…", this, [=] { create(k); });
         m->addAction("管理器…", this, [=] { manager(k); });
+        if (k == "Jobs") {
+          for (QString title : {"编辑", "提交", "监控", "终止", "结果"}) {
+            auto sub = m->addMenu(title);
+            connect(sub, &QMenu::aboutToShow, this, [=] {
+              sub->clear();
+              for (auto r : rows("Jobs")) {
+                auto name = r->text(0);
+                auto p = data(r);
+                auto action = sub->addAction(name, this, [=] {
+                  if (title == "监控")
+                    monitor(name);
+                  else if (title == "编辑")
+                    jobEditor(name);
+                  else if (title == "提交")
+                    submit(name);
+                  else if (title == "终止")
+                    killJob(name);
+                  else
+                    results(name);
+                });
+                if (title == "终止")
+                  action->setEnabled(
+                      running == name &&
+                      (!remote || !p["job_id"].toString().isEmpty()));
+                if (title == "结果")
+                  action->setEnabled(
+                      p["status"] == "Completed" &&
+                      QFileInfo(p["exodus"].toString()).isFile());
+                if (title == "编辑" || title == "提交")
+                  action->setEnabled(running.isEmpty() &&
+                                     !p["archived"].toBool() &&
+                                     !pendingRemote(p));
+              }
+            });
+          }
+          m->addAction(w->findChild<QAction *>("validateWorkflowAction"));
+          m->addAction(w->action_check_);
+        }
       }
     auto change = [this](int tab) {
       if (tab == 11 || tab == 12) {
@@ -3155,23 +3701,38 @@ public:
       current.clear();
     });
     connect(w->moose_panel_, &MoosePanel::job_finished, this, [this] {
-      if (running.isEmpty())
+      if (running.isEmpty() || remote)
         return;
       auto name = running;
       running.clear();
       auto r = row("Jobs", name);
+      if (!r)
+        return;
       auto p = data(r);
-      QString file = QDir(p["workdir"].toString()).filePath("run.log");
-      QFile log(file);
-      if (r && log.open(QIODevice::WriteOnly)) {
+      auto dir = QFileInfo(p["input"].toString()).absoluteDir();
+      QFile log(dir.filePath("run.log"));
+      if (log.open(QIODevice::WriteOnly)) {
         log.write(w->moose_panel_->log_text().mid(logStart).toUtf8());
-        p["log"] = file;
-        w->commit_object_edit(r, name, p);
+        log.close();
+        p["log"] = log.fileName();
       }
-      w->moose_panel_->apply_moose_settings(previousPaths);
-      previousPaths.clear();
-      if (box && box->windowTitle().contains(name))
-        monitor(name);
+      if (terminating)
+        p["status"] = "Terminated";
+      if (p["status"] == "Completed") {
+        auto files = dir.entryList({"model_*.csv"}, QDir::Files, QDir::Time);
+        if (!files.empty())
+          p["csv"] = dir.filePath(files.first());
+      }
+      w->commit_object_edit(r, name, p);
+      if (p["status"] == "Completed") {
+        QSignalBlocker treeGuard(w->model_tree_);
+        QSignalBlocker listGuard(w->results_list_);
+        for (auto key : {"exodus", "csv"})
+          if (QFileInfo(p[key].toString()).isFile())
+            w->upsert_result_item(p[key].toString(), name);
+        w->refresh_results_navigation();
+      }
+      refreshJob(name);
     });
   }
 };

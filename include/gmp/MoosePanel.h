@@ -74,6 +74,7 @@ class MoosePanel : public QWidget {
   void apply_moose_settings(const QVariantMap& settings);
   void set_template_by_key(const QString& key, bool apply_now = true);
   void run_job();
+  void run_snapshot(const QVariantMap& paths) { run_task(false, paths); }
   void check_input();
   void stop_job();
   void set_external_busy(bool busy);
@@ -126,6 +127,9 @@ class MoosePanel : public QWidget {
   // G0 提交门禁：MainWindow 注入只读预检结果。UI 禁用只是提示层，
   // 导出/提交槽函数仍会重复检查，避免程序化调用绕过门禁。
   void set_workflow_preflight(bool ready, const QStringList& blockers);
+  // W-00c：由注入的 application_profile_map_ 组装档案；单位合同缺省时回落
+  // unit_contract_map_ 的标量键。
+  ApplicationProfile snapshot_profile() const;
   // 将模型树装配后的当前输入物化为项目专属 .i 文件，并同步“输入文件”
   // 与“工作目录”。返回 false 表示项目尚未保存或文件写出失败。
   bool materialize_project_input(const QString& project_path);
@@ -174,7 +178,7 @@ class MoosePanel : public QWidget {
   QStringList list_exodus_files(const QString& dir_path) const;
   QString pick_latest_exodus(const QStringList& files) const;
   QStringList collect_exodus_files(const QStringList& dirs) const;
-  void run_task(bool check_only);
+  void run_task(bool check_only, const QVariantMap& paths = {});
   QString upsert_block(const QString& input,
                        const QString& block_name,
                        const QString& block_text) const;
@@ -186,9 +190,6 @@ class MoosePanel : public QWidget {
                            QString* merged,
                            QString* error) const;
   QString expert_diff_preview(const QString& custom_blocks) const;
-  // W-00c：由注入的 application_profile_map_ 组装档案；单位合同缺省时回落
-  // unit_contract_map_ 的标量键。
-  ApplicationProfile snapshot_profile() const;
   // W-00c/TASK-V02-031：.i 引用归一化与快照导出编排已下沉到
   // gmp::SnapshotService（见 include/gmp/SnapshotService.h）。
   void load_settings();

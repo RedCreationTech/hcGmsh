@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "UiTourRecording.h"
+#include "gmp/FloatingPropertyForm.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/McpBridgeServer.h"
@@ -15,16 +16,16 @@
 #include <vtkActor.h>
 #include <vtkDataSetMapper.h>
 #include <vtkProperty.h>
+#include <vtkRenderer.h>
 
 #include <QScopeGuard>
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage =
-              QStringList{
-                  "steps",  "jobs",     "pattern",  "profiles",
-                  "models", "exchange", "analysis", "contact"}[scenario],
+  QString stage = QStringList{"steps",    "jobs",     "pattern",  "profiles",
+                              "models",   "exchange", "analysis", "contact",
+                              "dispatch", "post"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -41,13 +42,22 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   QPoint pointer;
   QElapsedTimer clock;
   auto wait = [&](int ms = 610) {
+    if (scenario >= 8) {
+      QElapsedTimer elapsed;
+      elapsed.start();
+      while (elapsed.elapsed() < (recording ? ms : 100)) {
+        qApp->processEvents(QEventLoop::AllEvents, 12);
+        QThread::msleep(4);
+      }
+      return;
+    }
     QEventLoop loop;
     QTimer::singleShot(recording ? ms : 110, &loop, &QEventLoop::quit);
     loop.exec();
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << "R10" << title;
+      qInfo().noquote() << (scenario >= 8 ? "R11" : "R10") << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -162,7 +172,37 @@ $EndElements
 )");
     pair.close();
   }
-  if (scenario == 2 || scenario == 3) {
+  auto scope = [&] {
+    auto state = native_model_rpc("cae_session_get", {});
+    return QJsonObject{{"session_id", state["session_id"]},
+                       {"project_uuid", state["project_uuid"]}};
+  };
+  if (scenario == 8) {
+    project_path_ = dir + "/R11.gmp.yaml";
+    active_model_name_ = "Model-A";
+    check(save_project(project_path_), "empty project");
+    allow_model_writes_->setChecked(true);
+    auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+    for (QString tool :
+         {"cae_thermal_prism", "cae_mesh_generate", "cae_input"}) {
+      auto req = scope();
+      req["request_id"] = tool;
+      req["expected_revision"] = model_session_.revision();
+      if (tool == "cae_input")
+        req["action"] = "generate";
+      auto result = native_model_rpc(tool, req);
+      check(result["ok"].toBool(), tool + " " + result["error"].toString());
+    }
+    viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+    for (auto issue : collect_workflow_issues())
+      if (issue.toMap()["severity"] == "error")
+        qInfo() << "R11 blocker" << issue;
+  } else if (scenario == 9) {
+    check(load_project(
+              qEnvironmentVariable("GMP_R11_PROJECT", dir + "/R11.gmp.yaml")),
+          "R11 reopen");
+    viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+  } else if (scenario == 2 || scenario == 3) {
     auto file = dir + "/Block.brep";
     check(BRepTools::Write(BRepPrimAPI_MakeBox(24, 10, 10).Shape(),
                            QFile::encodeName(file).constData()),
@@ -259,7 +299,8 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 6                    ? 6
+  module(scenario >= 8                    ? 10
+         : scenario == 6                  ? 6
          : scenario == 7                  ? 7
          : scenario == 0                  ? 6
          : scenario == 1                  ? 10
@@ -290,6 +331,340 @@ $EndElements
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
+  if (scenario >= 8) {
+    auto read = [&](QString path) {
+      QFile f(path);
+      check(f.open(QIODevice::ReadOnly), "read " + path);
+      return QString::fromUtf8(f.readAll());
+    };
+    auto until = [&](auto condition, QString why) {
+      QElapsedTimer deadline;
+      deadline.start();
+      while (!condition() && deadline.elapsed() < 90000)
+        wait(120);
+      check(condition(), why);
+    };
+    auto bridge = [&] {
+      mark("独立启动 MCP，核对工具、工程会话、作业及模型版本");
+      QString reason;
+      check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason),
+            "bridge " + reason);
+      auto guard = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      auto readJobs = scope();
+      readJobs["kind"] = "Jobs";
+      auto jobs =
+          native_model_rpc("cae_model_read", readJobs)["objects"].toArray();
+      check(!jobs.empty() &&
+                jobs.first()
+                        .toObject()["params"]
+                        .toObject()["job_id"]
+                        .toString() == params("Jobs")["job_id"].toString(),
+            "MCP job");
+      button("caeClose");
+    };
+    if (scenario == 8) {
+      auto create = [&](QString name) {
+        button("caeJobs");
+        button("caeNew");
+        input("caeName", name);
+        button("caeContinue");
+      };
+      auto target = [&] {
+        select("caeTarget", 1);
+        input("caeServer", qEnvironmentVariable("GMP_R11_LIMS"));
+        button("caeOK");
+      };
+      auto complete = [&](double tip) {
+        QString last;
+        until(
+            [&] {
+              auto state = params("Jobs")["status"].toString();
+              if (state != last) {
+                last = state;
+                qInfo() << "R11 state" << state
+                        << statusBar()->currentMessage();
+              }
+              return QStringList{"Completed", "Failed", "Disconnected",
+                                 "Terminated"}
+                  .contains(state);
+            },
+            "job timeout");
+        auto d = params("Jobs");
+        qInfo() << "R11" << d["job_id"] << d["status"] << d["reason"]
+                << d["solver_id"] << d["input"];
+        check(d["status"] == "Completed" && d["solver_id"] == "hc_moose-opt",
+              "remote solve");
+        for (auto key : {"mesh", "input", "log", "csv", "exodus"})
+          check(QFileInfo(d[key].toString()).size() > 0,
+                "missing " + QString(key));
+        auto rows = read(d["csv"].toString()).trimmed().split('\n');
+        auto idx = rows.first().split(',').indexOf("ux_right");
+        check(idx > 0 && qAbs(rows.last().split(',').value(idx).toDouble() -
+                              tip) < 1e-10,
+              "displacement");
+        qInfo() << "R11 CSV" << rows.last();
+        wait(1000);
+        return d;
+      };
+      mark("创建 Heat-20，继续进入作业编辑器，检查本地启动失败");
+      create("Heat-20");
+      input("caeDescription", "自由热膨胀 · 20 K");
+      input("caeExec", dir + "/missing-solver");
+      button("caeOK");
+      check(text(0, 2) == "Created" && !job_work_window_->isVisible(),
+            "job create");
+      button("caeSubmit");
+      until([&] { return params("Jobs")["status"] == "Failed"; },
+            "local failure");
+      check(!get("caeResults")->isEnabled(), "failed results");
+      wait(810);
+      button("caeBack");
+      auto solver = qEnvironmentVariable("GMP_R11_SOLVER");
+      if (!solver.isEmpty()) {
+        mark("编辑运行程序，监控本地进程，确认终止并保留日志");
+        button("caeEdit");
+        input("caeExec", solver);
+        input("caeArgs", "");
+        button("caeOK");
+        button("caeSubmit");
+        check(active_job_item_ && get("caeKill")->isEnabled(), "job running");
+        QTimer::singleShot(recording ? 620 : 55, this, [] {
+          if (auto b = qobject_cast<QMessageBox *>(
+                  QApplication::activeModalWidget()))
+            b->button(QMessageBox::Yes)->click();
+        });
+        button("caeKill");
+        until([&] { return !active_job_item_; }, "stop");
+        check(params("Jobs")["status"] == "Terminated", "terminate");
+        wait(690);
+        mark("重新提交本地参考算例，检查四面体解与端部解析位移");
+        button("caeRetry");
+        until([&] { return !active_job_item_; }, "local retry");
+        auto local = params("Jobs");
+        check(local["status"] == "Completed" &&
+                  QFileInfo(local["exodus"].toString()).size() > 0,
+              "local solve " + read(local["log"].toString()));
+        auto tip = read(local["csv"].toString())
+                       .trimmed()
+                       .split('\n')
+                       .last()
+                       .split(',')
+                       .value(1)
+                       .toDouble();
+        check(std::abs(tip - .0002) < 1.e-10, "reference tip");
+        qInfo() << "R11 local tip" << tip;
+        wait(900);
+        button("caeBack");
+      }
+      mark("改用 LIMS 队列，重新提交 20 K 作业，关闭并重开监控");
+      button("caeEdit");
+      target();
+      button("caeMonitorJob");
+      button("caeRetry");
+      button("caeBack");
+      button("caeMonitorJob");
+      auto first = complete(.0002);
+      check(table()->rowCount() >= 2, "missing residuals");
+      check(params("Jobs", 1)["status"] == "Failed" &&
+                QFileInfo(params("Jobs", 1)["log"].toString()).isFile(),
+            "failed archive");
+      mark("核对求解日志、输入文件和独立网格、场与历史输出");
+      auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+      for (int i : {3, 4})
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(i).center());
+      button("caeBack");
+      button("caeClose");
+      check(save_project(project_path_), "save A");
+      mark("复制模型，隔离原作业，将第二模型的温升改为 40 K");
+      button("caeModels");
+      button("copyModel");
+      input("modelName", "Model-B");
+      button("caeOK");
+      button("caeClose");
+      check(active_model_name_ == "Model-B" && !child_count("Jobs"),
+            "copy jobs");
+      auto t = find_root_item("Variables");
+      check(t && t->childCount() > 0, "T");
+      auto temp = t->child(0);
+      for (int j = 0; j < t->childCount(); j++)
+        if (t->child(j)->text(0) == "T")
+          temp = t->child(j);
+      auto request = scope();
+      request["expected_revision"] = model_session_.revision();
+      request["request_id"] = "r11-load";
+      request["operations"] = QJsonArray{
+          QJsonObject{{"op", "update"},
+                      {"object_id",
+                       temp->data(0, PropertyEditor::kObjectIdRole).toString()},
+                      {"set", QJsonObject{{"initial_condition", "333.15"}}}}};
+      auto apply = [&](auto req) {
+        return native_model_rpc("cae_model_apply", req);
+      };
+      check(apply(request)["code"] == "READ_ONLY", "permission");
+      allow_model_writes_->setChecked(true);
+      auto revoke =
+          qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+      auto dry = request;
+      dry["dry_run"] = true;
+      dry["request_id"] = "dry";
+      check(apply(dry)["ok"].toBool() &&
+                model_session_.revision() ==
+                    request["expected_revision"].toInteger(),
+            "dry run");
+      auto response = apply(request);
+      check(response["ok"].toBool() && apply(request)["replayed"].toBool(),
+            "apply " + QString::fromUtf8(QJsonDocument(response).toJson()));
+      request["request_id"] = "stale";
+      check(apply(request)["code"] == "REVISION_CONFLICT", "conflict");
+      allow_model_writes_->setChecked(false);
+      qInfo(
+          "R11 MCP PASS read_only dry_run apply replay stale_revision revoke");
+      model_tree_->setCurrentItem(temp);
+      model_tree_->itemDoubleClicked(temp, 0);
+      wait();
+      check(floating_property_form_, "temperature");
+      floating_property_form_->findChild<QTabWidget *>("propertyEditorTabs")
+          ->setCurrentIndex(1);
+      wait(1200);
+      check(qobject_cast<QLineEdit *>(get("temperatureRiseK"))
+                    ->text()
+                    .toDouble() == 40,
+            "rise");
+      floating_property_form_->reject();
+      module(10);
+      mark("写入 Heat-40 输入，提交第二次远端分析，核对位移加倍");
+      create("Heat-40");
+      target();
+      button("caeWrite");
+      wait(900);
+      button("caeBack");
+      button("caeSubmit");
+      auto second = complete(.0004);
+      for (auto key : {"mesh", "input", "log", "csv", "exodus", "job_id"})
+        check(first[key] != second[key], "collision " + QString(key));
+      check(read(first["input"].toString()).contains("313.15") &&
+                read(second["input"].toString()).contains("333.15"),
+            "input collision");
+      button("caeBack");
+      button("caeClose");
+      check(save_project(project_path_), "save B");
+      bridge();
+    } else {
+      mark("重开工程，从作业管理器打开 Heat-40，核对场结果来源");
+      auto d = params("Jobs");
+      check(active_model_name_ == "Model-B" && d["status"] == "Completed",
+            "B reopen");
+      for (auto key : {"log", "input", "exodus", "mesh", "csv"})
+        check(QFileInfo(d[key].toString()).isFile(), "reopen " + QString(key));
+      button("caeJobs");
+      button("caeResults");
+      check(viewer_->current_file() == d["exodus"].toString() &&
+                !results_work_window_->isVisible() &&
+                !visualization_work_window_->isVisible() &&
+                !viewer_->array_list_->isVisible(),
+            "result UI");
+      auto combo = [&](QString key) {
+        return qobject_cast<QComboBox *>(get(key));
+      };
+      auto series = [&](double expected) {
+        int idx = combo("caeCurve")->findText("ux_right");
+        check(idx >= 0, "ux_right");
+        select("caeCurve", idx);
+        auto value = qobject_cast<QLabel *>(get("caeCurveValue"))->text();
+        check(value.contains(QString::number(expected) + " m"),
+              "history " + value);
+        qInfo() << "R11 curve" << value;
+        wait(840);
+      };
+      mark("切换初始帧、末帧和位移等值线，查看末帧变形及右端位移时程");
+      auto fields = combo("caePrimaryField");
+      int idx = -1;
+      for (int i = 0; i < fields->count(); ++i) {
+        qInfo() << "R11 field" << fields->itemText(i);
+        if (fields->itemText(i).contains("disp", Qt::CaseInsensitive))
+          idx = i;
+      }
+      check(idx >= 0 && combo("caeFrame")->count() == 2, "frames");
+      fields->setCurrentIndex(idx);
+      fields->activated(idx);
+      select("caeFrame", 0);
+      check(viewer_->current_time_step_index() == 0, "first");
+      select("caeFrame", 1);
+      check(viewer_->current_time_step_index() == 1 &&
+                viewer_->current_scalar_array().contains("disp",
+                                                         Qt::CaseInsensitive),
+            "last");
+      auto scale = qobject_cast<QDoubleSpinBox *>(get("caeScale"));
+      scale->setValue(150);
+      button("caeDeform");
+      check(viewer_->deform_enable_->isChecked() &&
+                viewer_->deform_scale_->value() == 150,
+            "deformation");
+      series(.0004);
+      mark("叠加位移矢量箭头，关闭后恢复未变形轮廓");
+      button("caeArrows");
+      check(qobject_cast<QCheckBox *>(get("caeArrows"))->isChecked(),
+            "vectors");
+      wait(870);
+      button("caeArrows");
+      button("caeDeform");
+      mark("在视口拾取节点、选取路径两点并绘制沿程 XY 曲线");
+      auto tabs = qobject_cast<QTabWidget *>(get("caeXY"));
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+      auto pick = [&](double x) {
+        auto r = viewer_->renderer_;
+        r->SetWorldPoint(x, 0.025, 0.025, 1);
+        r->WorldToDisplay();
+        auto pt = r->GetDisplayPoint();
+        auto widget = viewer_->vtk_widget_;
+        double scale = widget->devicePixelRatioF();
+        click(widget, QPoint(qRound(pt[0] / scale),
+                             widget->height() - 1 - qRound(pt[1] / scale)));
+      };
+      pick(.48);
+      check(viewer_->result_probe_id_ >= 0, "point probe");
+      select("caeProbeMode", 2);
+      pick(.45);
+      pick(.70);
+      button("caePlot");
+      check(get("caePathPlot")->property("samples").toInt() == 2, "path");
+      wait(980);
+      button("caeProbeClear");
+      check(viewer_->result_path_point_ids_.empty(), "clear");
+      mark("切换至 Model-A 的 Heat-20，检查数据库、场文件和时程同步");
+      auto db = combo("caeDatabase");
+      int a = db->findText("Model-A / Heat-20");
+      check(a >= 0, "A index");
+      select("caeDatabase", a);
+      check(active_model_name_ == "Model-A" &&
+                viewer_->current_file() ==
+                    params("Jobs")["exodus"].toString() &&
+                viewer_->current_file() != d["exodus"].toString(),
+            "A file");
+      series(.0002);
+      mark("跨模型比较，拒绝错误单位，再以米核对共同时间点与差值");
+      button("caeCompare");
+      int field = combo("caseField")->findText("ux_right");
+      check(field >= 0, "comparison field");
+      select("caseField", field);
+      input("caseUnit", "mm");
+      button("compareNow");
+      check(!table()->rowCount(), "incorrect units");
+      input("caseUnit", "m");
+      button("compareNow");
+      check(table()->rowCount() == 2 &&
+                std::abs(text(1, 3).toDouble() - .0002) < 1e-10,
+            "delta");
+      wait(1350);
+      button("caeClose");
+
+      bridge();
+    }
+    qInfo("cae_ui_r11_%s PASS", qPrintable(stage));
+    return;
+  }
   if (scenario == 6 || scenario == 7) {
     auto msg = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
@@ -855,6 +1230,7 @@ $EndElements
     button("caeJobs");
     button("caeNew");
     input("caeName", "Case-1");
+    button("caeContinue");
     button("caeOK");
     check(text(0, 2) == "Created" && !active_job_item_, "created job ran");
     bool blocked = false;
@@ -890,7 +1266,7 @@ $EndElements
       mark(i == 1 ? "自由膨胀，检查输入、网格与场结果"
                   : "约束膨胀，切换结果与时程，保留当前模型");
       cell(i, 0);
-      button("caeEdit");
+      button("caeMonitorJob");
       auto t = qobject_cast<QTabWidget *>(get("caeMonitor"));
       for (int j : {1, 2})
         click(t->tabBar(), t->tabBar()->tabRect(j).center());

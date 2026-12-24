@@ -1,0 +1,172 @@
+#pragma once
+#include "gmp/SimClient.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QJsonDocument>
+#include <QTimer>
+#include <functional>
+
+namespace gmp {
+// One client per submission. Closing the monitor must not interrupt polling.
+// A disconnected client can reattach by job id without submitting again.
+class CaeRemoteJob final : public QObject {
+  SimClient client;
+  QDir folder;
+  QString id, tail, finalState;
+  struct Artifact {
+    QString path, key;
+    qint64 size;
+  };
+  QList<Artifact> pending;
+  QVariantMap files;
+  using Report = std::function<void(QVariantMap, bool)>;
+  Report report;
+  int errors = 0;
+  bool done = false;
+
+  void finish(QString state, QString reason = {}) {
+    if (done)
+      return;
+    done = true;
+    files["status"] = state;
+    files["reason"] = reason;
+    report(files, true);
+    deleteLater();
+  }
+  void poll() {
+    if (!done)
+      client.fetch_job(id);
+  }
+  void nextFile() {
+    if (pending.isEmpty()) {
+      finish(finalState, files["reason"].toString());
+      return;
+    }
+    const auto &file = pending.first();
+    client.download_job_file(id, file.path,
+                             folder.filePath(QFileInfo(file.path).fileName()));
+  }
+
+public:
+  void cancel() {
+    if (!id.isEmpty() && finalState.isEmpty())
+      client.cancel_job(id);
+  }
+  QString liveLog() const { return tail; }
+  CaeRemoteJob(QObject *parent, const QVariantMap &p, Report onChange)
+      : QObject(parent),
+        folder(QFileInfo(p.value("input").toString()).absoluteDir()),
+        id(p.value("job_id").toString()), report(std::move(onChange)) {
+    client.set_base_url(p.value("server").toString());
+    connect(&client, &SimClient::submit_finished, this,
+            [this](bool ok, QJsonObject body, QString error) {
+              id = body["job_id"].toString();
+              if (!ok || id.isEmpty()) {
+                finish("Failed", error.isEmpty()
+                                     ? "服务器未返回作业编号，请核对队列"
+                                     : error);
+                return;
+              }
+              report({{"job_id", id}, {"status", "Submitted"}}, false);
+              poll();
+            });
+    connect(&client, &SimClient::job_cancel_finished, this,
+            [this](bool ok, QJsonObject, QString error) {
+              if (!done)
+                report(
+                    {{"reason",
+                      ok ? QString("终止请求已发送，等待服务器确认") : error}},
+                    false);
+            });
+    connect(&client, &SimClient::job_log_fetched, this,
+            [this](bool ok, QString log, QString) {
+              if (ok)
+                tail = log;
+            });
+    connect(&client, &SimClient::job_fetched, this,
+            [this](bool ok, QJsonObject body, QString error) {
+              if (!ok || body["job_id"].toString() != id) {
+                if (++errors >= 3) {
+                  finish("Disconnected",
+                         error.isEmpty() ? "作业编号不匹配" : error);
+                  return;
+                }
+              } else {
+                errors = 0;
+                auto state = body["state"].toString();
+                if (state == "succeeded" || state == "failed" ||
+                    state == "cancelled" || state == "canceled") {
+                  finalState = state == "succeeded" ? "Completed"
+                               : state == "failed"  ? "Failed"
+                                                    : "Terminated";
+                  auto failure = body["failure"].toObject();
+                  if (!failure.isEmpty())
+                    files["reason"] = QString::fromUtf8(
+                        QJsonDocument(failure).toJson(QJsonDocument::Compact));
+                  files["solver_id"] =
+                      body["solver_identity"].toObject()["id"].toString();
+                  report({{"status", "Downloading"}, {"state", state}}, false);
+                  client.fetch_job_files(id);
+                  return;
+                }
+                report(
+                    {{"status", state == "running" ? "Running" : "Submitted"},
+                     {"state", state}},
+                    false);
+                client.fetch_job_log(id);
+              }
+              QTimer::singleShot(750, this, [this] { poll(); });
+            });
+    connect(&client, &SimClient::job_files_fetched, this,
+            [this](bool ok, QJsonObject body, QString error) {
+              if (!ok || body["job_id"].toString() != id) {
+                finish("Disconnected",
+                       error.isEmpty() ? "文件清单不匹配" : error);
+                return;
+              }
+              QMap<QString, Artifact> selected;
+              for (auto item : body["files"].toArray()) {
+                auto entry = item.toObject();
+                auto path = entry["path"].toString(),
+                     base = QFileInfo(path).fileName();
+                QString key;
+                if (path == "logs/solve.log" || path == "logs/agent.log")
+                  key = "log";
+                else if (finalState == "Completed" && path == "input/" + base &&
+                         base.contains(QRegularExpression(
+                             "^model_[a-zA-Z0-9_.-]+[.](csv|e|exo)$")) &&
+                         !base.contains('\\') && !base.contains(':'))
+                  key = base.endsWith(".csv") ? "csv" : "exodus";
+                if (key.isEmpty())
+                  continue;
+                if (!selected.contains(key) || base == "solve.log" ||
+                    base == "model_field_exodus.e" ||
+                    base == "model_history_csv.csv" || base == "model_out.e" ||
+                    base == "model_out.csv")
+                  selected[key] = {path, key, entry["size"].toInteger(-1)};
+              }
+              pending = selected.values();
+              nextFile();
+            });
+    connect(&client, &SimClient::job_file_downloaded, this,
+            [this](bool ok, QString dest, QString path, QString error) {
+              auto file = pending.takeFirst();
+              if (!ok || path != file.path ||
+                  QFileInfo(dest).size() != file.size) {
+                finish("Disconnected",
+                       error.isEmpty() ? "文件大小不匹配，请重新获取" : error);
+                return;
+              }
+              files[file.key] = dest;
+              nextFile();
+            });
+  }
+  void start() {
+    if (id.isEmpty())
+      client.submit_snapshot(folder.path(), "gmp-cae");
+    else
+      poll();
+  }
+};
+} // namespace gmp

@@ -291,6 +291,11 @@ const QStringList kPortableFileKeys = {QStringLiteral("path"),
                                        QStringLiteral("brep"), QStringLiteral("mesh"),
                                        QStringLiteral("csv"), QStringLiteral("exodus")};
 
+QStringList portable_keys(const ProjectModelEntry& entry) {
+  if (entry.kind != "Jobs") return kPortableFileKeys;
+  return kPortableFileKeys + QStringList{"log", "input"};
+}
+
 // 模型条目中带文件语义的 params 键（跨 kind 通用：Mesh/Results/Input
 // Cases 的 path、Parts 的 brep 等）。
 void relativize_project_references(const QString& project_path,
@@ -300,7 +305,7 @@ void relativize_project_references(const QString& project_path,
   }
   QList<QPair<QString, QString>> rewrites;  // (旧引用, 项目相对)
   for (ProjectModelEntry& entry : payload->model_entries) {
-    for (const QString& key : kPortableFileKeys) {
+    for (const QString& key : portable_keys(entry)) {
       const QString value = entry.params.value(key).toString();
       if (value.trimmed().isEmpty()) {
         continue;
@@ -311,6 +316,10 @@ void relativize_project_references(const QString& project_path,
         entry.params.insert(key, rel);
       }
     }
+  }
+  for (auto& entry : payload->model_entries) {
+    if (entry.kind == "Jobs" && entry.params.contains("units"))
+      entry.params.remove("workdir"); // Derived from the portable input path.
   }
   auto rewrite_field = [&](QVariantMap* map, const QString& key,
                            const QString& fallback) {
@@ -371,7 +380,7 @@ void absolutize_project_references(const QString& project_path,
     rewrites.append(qMakePair(stored, abs));
   };
   for (ProjectModelEntry& entry : data->model_entries) {
-    for (const QString& key : kPortableFileKeys) {
+    for (const QString& key : portable_keys(entry)) {
       const QString stored = entry.params.value(key).toString();
       const QString abs = resolve_project_file(project_dir, stored);
       append_rewrite(stored, abs);
@@ -379,6 +388,10 @@ void absolutize_project_references(const QString& project_path,
         entry.params.insert(key, abs);
       }
     }
+  }
+  for (auto& entry : data->model_entries) {
+    if (entry.kind == "Jobs" && entry.params.contains("units") && entry.params.contains("input"))
+      entry.params.insert("workdir", QFileInfo(entry.params.value("input").toString()).absolutePath());
   }
   auto resolve_field = [&](QVariantMap* map, const QString& key) {
     const QString stored = map->value(key).toString();
