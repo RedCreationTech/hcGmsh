@@ -19,6 +19,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
@@ -500,9 +501,25 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       const double expected = integrated    ? original
                               : batchB == 1 ? 360000 - M_PI * 100 * 100
                                             : 360000;
+      const auto initialPart = prop();
+      auto readShape = [&] {
+        QFile shape(prop()["brep"].toString());
+        check(shape.open(QIODevice::ReadOnly), "cannot read BREP");
+        return shape.readAll();
+      };
+      const auto initialShape = readShape();
       mark("工具 → 切分 → 体，使用点和法向定义平面");
-      button("cellPartition");
-      button("planeMethod");
+      auto choosePlane = [&] {
+        button("cellPartition");
+        auto list = qobject_cast<QListWidget *>(formChild("partitionMethods"));
+        check(list && list->item(0)->text() == "定义切割平面", "plane method");
+        click(list->viewport(), list->visualItemRect(list->item(0)).center());
+        wait(850);
+        check(findChild<QPushButton *>("pointNormal")->isVisible() &&
+                  !findChild<QPushButton *>("opDone")->isVisible(),
+              "single cell should go directly to plane definition");
+      };
+      choosePlane();
       button("pointNormal");
       if (integrated) {
         pick(30, 50, 100);
@@ -514,15 +531,63 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       check(features->childCount() == prior, "premature partition");
       wait(600);
       if (batchB == 2) {
+        auto preview = findChild<QPushButton *>("createPartition");
+        check(preview && preview->isVisible(), "missing initial preview");
         mark("预览切面，取消后核对原实体，再重新创建");
         button("opCancel");
-        check(parts->childCount() == 1 && features->childCount() == 1,
+        check(parts->childCount() == 1 && features->childCount() == 1 &&
+                  prop() == initialPart && readShape() == initialShape,
               "cancelled partition changed model");
-        button("cellPartition");
-        button("planeMethod");
+        mark("三点法：重复点与共线点均应被拒绝");
+        choosePlane();
+        button("threePoints");
+        pick(-50, 30, 60);
+        pick(-50, 30, 60);
+        check(hint().contains("不同"), "duplicate point accepted");
+        pick(0, 30, 60);
+        pick(50, 30, 60);
+        check(hint().contains("共线"), "collinear points accepted");
+        mark("退回重选，用三个中点定义切面，预览后重选第三点");
+        button("opBack");
+        button("opBack");
+        pick(0, 30, 60);
+        pick(0, -30, 60);
+        pick(0, 30, 0);
+        check(preview->isVisible(), "three-point preview missing");
+        button("opBack");
+        check(!preview->isVisible() && hint().contains("第三"),
+              "lost first two points");
+        pick(0, 30, 0);
+        check(preview->isVisible(), "three-point retry failed");
+        button("opCancel");
+        check(features->childCount() == 1 && prop() == initialPart &&
+                  readShape() == initialShape,
+              "cancelled three-point plane modified geometry");
+        mark("垂直于边：选直边，拒绝边外点，改选边中点");
+        choosePlane();
+        button("normalToEdge");
+        pick(24, 30, 60);
+        pick(0, -30, 60);
+        check(!preview->isVisible(), "off-edge point accepted");
+        pick(0, 30, 60);
+        check(preview->isVisible(), "normal-to-edge preview missing");
+        button("opBack");
+        check(!preview->isVisible() && hint().contains("该边"), "edge lost");
+        pick(0, 30, 60);
+        check(preview->isVisible(), "normal-to-edge retry failed");
+        button("opCancel");
+        check(features->childCount() == 1 && prop() == initialPart &&
+                  readShape() == initialShape,
+              "cancelled normal-to-edge modified part");
+        mark("点和法向：选中点和直边，回退后重新选择法向");
+        choosePlane();
         button("pointNormal");
         pick(0, 30, 60);
         pick(24, 30, 60);
+        button("opBack");
+        check(!preview->isVisible() && hint().contains("法向"), "point lost");
+        pick(24, 30, 60);
+        check(preview->isVisible(), "point and normal retry failed");
       }
       mark("创建切分，核对一个部件中的两个独立体域");
       button("createPartition");
@@ -738,6 +803,30 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           << "part_ui_c_rebuild PASS depth 200 -> 60 rejected -> 240 volume"
           << QString::number(volume(), 'f', 6) << groups();
       return;
+    }
+    if (batchB == 2) {
+      mark("重开后通过 MCP 独立进程核对分区工程，保持只读");
+      const bool ownBridge = !action_mcp_bridge_->isChecked();
+      const auto cleanup = qScopeGuard([&] {
+        if (ownBridge) stop_mcp_bridge();
+      });
+      QString reason;
+      check(!ownBridge || start_mcp_bridge(0, &reason), "MCP bridge " + reason);
+      auto revision = model_session_.revision();
+      button("caeExchange");
+      button("mcpTest");
+      QElapsedTimer deadline;
+      deadline.start();
+      while (!formChild("mcpTest")->isEnabled() && deadline.elapsed() < 17000)
+        wait(120);
+      auto report = qobject_cast<QLabel *>(formChild("caeMessage"))->text();
+      check(report.contains("MCP 只读自测通过") &&
+                !allow_model_writes_->isChecked() &&
+                model_session_.revision() == revision,
+            "MCP partition: " + report);
+      qInfo().noquote() << report;
+      wait(1450);
+      button("caeClose");
     }
     qInfo().noquote() << "part_ui_b_" + QString(batchB == 1 ? "cut" : "regions")
                       << "PASS" << "volume" << QString::number(volume(), 'f', 6)

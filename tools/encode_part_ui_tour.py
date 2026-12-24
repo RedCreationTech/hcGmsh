@@ -9,7 +9,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"A": (("sketch", "草图"), ("beam", "工字梁")),
+    stages = {"R01": (("regions", "单体切分"), ("exchange", "交换与 MCP")),
+              "A": (("sketch", "草图"), ("beam", "工字梁")),
               "B": (("cut", "开孔件"), ("regions", "无孔件")),
               "C": (("instances", "装配"), ("rebuild", "工字梁")),
               "P1C": (("steps", "分析设置"), ("jobs", "作业与结果")),
@@ -18,6 +19,8 @@ def encode(root, output, font, batch):
               "P1B": (("sweep", "直梁扫掠"), ("free", "带孔件")),
               "P1A": (("verify", "网格验证"), ("repair", "提交预检"))}
     heading = f"{batch[:2]}  {batch[-1]}" if batch.startswith("P") else f"P0  {batch}"
+    if batch == "R01":
+        heading = "R01"
     for stage, title in stages[batch]:
         folder = root / stage
         frames = sorted(folder.glob("*.jpg"), key=lambda p: int(p.stem))
@@ -60,7 +63,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()
@@ -69,4 +72,6 @@ if __name__ == "__main__":
         output = Path(f"docs/p1-{args.batch[-1].lower()}/mesh-ui-tour.mp4")
     if args.batch in ("P1C", "P1D", "P2A") and not args.output:
         output = Path(f"docs/{args.batch[:2].lower()}-{args.batch[-1].lower()}/cae-ui-tour.mp4")
+    if args.batch == "R01" and not args.output:
+        output = Path("docs/p0-r01/cae-ui-tour.mp4")
     encode(args.folder, output, args.font, args.batch)

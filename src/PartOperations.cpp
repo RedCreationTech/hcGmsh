@@ -104,6 +104,7 @@ class PartOperations final : public QWidget {
     Inspect
   };
   Phase phase = Idle;
+  Phase previewSource = Method;
   QString owner, file;
   TopoDS_Shape shape;
   TopTools_IndexedMapOfShape solids;
@@ -443,7 +444,7 @@ class PartOperations final : public QWidget {
           p.drawPath(outline(f));
         }
       }
-      if (phase == Preview || phase == Cells || phase == Assign ||
+      if (phase == Preview || phase == Cells || phase == Method || phase == Assign ||
           phase == Inspect || w->module_tabs_->currentIndex() == 2) {
         TopTools_IndexedDataMapOfShapeListOfShape parents;
         TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID,
@@ -1068,27 +1069,44 @@ class PartOperations final : public QWidget {
       list->item(i)->setFlags(Qt::NoItemFlags);
     list->setCurrentRow(0);
     l->addRow("方法", list);
-    accept(
-        l, "planeMethod",
-        [this] {
-          dismiss();
-          if (solids.Extent() > 1)
-            phaseTo(Cells,
-                    "选择待切分的体 · Shift 加选 / Ctrl 减选 · 中键完成");
-          else {
-            selected = {1};
-            phaseTo(Method, "选择切割平面的定义方式");
-          }
-        },
-        "继续…");
+    list->setObjectName("partitionMethods");
+    auto choose = [this, list](QListWidgetItem *item) {
+      if (!dialog || list->window() != dialog || item != list->item(0))
+        return;
+      dismiss();
+      if (solids.Extent() > 1)
+        phaseTo(Cells, "选择待切分的体 · Shift 加选 / Ctrl 减选 · 中键完成");
+      else {
+        selected = {1};
+        phaseTo(Method, "选择切割平面的定义方式");
+      }
+      v->vtk_widget_->setFocus();
+    };
+    connect(list, &QListWidget::itemClicked, dialog, choose);
+    connect(list, &QListWidget::itemActivated, dialog, choose);
+    auto cancelBox = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    cancelBox->button(QDialogButtonBox::Cancel)->setText("取消");
+    connect(cancelBox, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    l->addRow(cancelBox);
+    showForm();
+    list->setFocus();
   }
   void preview() {
+    previewSource = phase;
     phaseTo(
         Preview,
         QString("已选择 %1 个体 · 检查切面后创建切分").arg(selected.size()));
   }
   void backStep() {
     switch (phase) {
+    case Preview:
+      if (previewSource == Three)
+        phaseTo(Three, "重选第三个点");
+      else if (previewSource == OnEdge)
+        phaseTo(OnEdge, "重选该边上的顶点或中点");
+      else
+        phaseTo(Axis, "重选直边作为切面法向");
+      break;
     case Target:
       editCut();
       break;
@@ -1105,6 +1123,7 @@ class PartOperations final : public QWidget {
       phaseTo(Point, "选择切面上的点");
       break;
     case OnEdge:
+      axis.Nullify();
       phaseTo(EdgeFirst, "选择直边");
       break;
     case Three:

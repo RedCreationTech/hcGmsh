@@ -9,6 +9,7 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
 
+#include <QScopeGuard>
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
@@ -526,6 +527,42 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     slider->setValue(100);
     button("mcpRead");
     check(get("caeMessage")->property("count").toInt() >= 3, "MCP");
+    auto checkBridge = [&] {
+      const auto revision = model_session_.revision();
+      check(!allow_model_writes_->isChecked(),
+            "self-test must start read only");
+      button("mcpTest");
+      QElapsedTimer deadline;
+      deadline.start();
+      while (!get("mcpTest")->isEnabled() && deadline.elapsed() < 17000)
+        wait(120);
+      auto report = qobject_cast<QLabel *>(get("caeMessage"))->text();
+      check(report.contains("MCP 只读自测通过") &&
+                !allow_model_writes_->isChecked() &&
+                model_session_.revision() == revision,
+            "MCP stdio: " + report);
+      qInfo().noquote() << report;
+      wait(1250);
+    };
+    const bool ownBridge = !action_mcp_bridge_->isChecked();
+    const auto cleanup = qScopeGuard([&] {
+      if (ownBridge)
+        stop_mcp_bridge();
+    });
+    if (ownBridge) {
+      mark("桥接关闭时提示操作入口，保持只读");
+      button("mcpTest");
+      check(!action_mcp_bridge_->isChecked() &&
+                qobject_cast<QLabel *>(get("caeMessage"))
+                    ->text()
+                    .contains("Live Bridge"),
+            "self-test started a listener");
+      wait(850);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "test bridge: " + reason);
+    }
+    mark("测试夹具连接本机桥接，独立 MCP 进程核对工具和工程");
+    checkBridge();
     mark("导出矩形草图，预览后取消，确认没有新增对象");
     auto dest = dir + "/Rect-B.yaml";
     input("exchangePath", dest);
@@ -591,6 +628,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     check(!get("runScript")->isEnabled() &&
               params("Materials")["youngs_modulus"].toDouble() == 2.1e11,
           "script response");
+    button("caeClose");
+    mark("撤回编辑授权，再次从独立进程读回新增材料与版本");
+    button("caeExchange");
+    checkBridge();
     button("caeClose");
     qInfo("cae_p2a_exchange PASS YAML=4 BREP=6 MCP=read+dry+create cancel=1 "
           "bad=1");

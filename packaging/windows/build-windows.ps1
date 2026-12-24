@@ -97,13 +97,16 @@ cmake --build (Join-Path $RepoRoot $BuildDir) --config $BuildType -j $env:NUMBER
 if ($LASTEXITCODE -ne 0) { throw "CMake 编译或链接失败，退出码 $LASTEXITCODE" }
 
 $exe = Join-Path $RepoRoot "$BuildDir\$BuildType\gmp_ise.exe"
-if (-not (Test-Path $exe)) { throw "未找到构建产物: $exe" }
+$mcpExe = Join-Path $RepoRoot "$BuildDir\$BuildType\gmp_mcp.exe"
+foreach ($binary in @($exe, $mcpExe)) {
+  if (-not (Test-Path $binary -PathType Leaf)) { throw "未找到构建产物: $binary" }
+}
 
 Write-Host "==> 收集运行时到 $DistDir"
 $dist = Join-Path $RepoRoot $DistDir
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory -Path $dist | Out-Null
-Copy-Item $exe $dist
+Copy-Item -Path @($exe, $mcpExe) -Destination $dist
 
 # 运行时数据：MOOSE 模板 / 应用档案 / 映射注册表。
 # 应用按 appDir 候选路径解析 templates/moose（ApplicationProfile.cpp /
@@ -208,7 +211,7 @@ $runtimeSearchDirs = @($dllDir)
 if ($CondaPrefix) { $runtimeSearchDirs += $CondaPrefix }
 if ($QtDir) { $runtimeSearchDirs += (Join-Path $QtDir "bin") }
 
-$dependencyRoots = @((Join-Path $dist "gmp_ise.exe"))
+$dependencyRoots = @((Join-Path $dist "gmp_ise.exe"), (Join-Path $dist "gmp_mcp.exe"))
 foreach ($pluginDir in @("platforms", "styles", "imageformats")) {
   $path = Join-Path $dist $pluginDir
   if (Test-Path $path) {

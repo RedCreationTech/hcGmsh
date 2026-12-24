@@ -1461,6 +1461,147 @@ class CaeWorkspace : public QObject {
     show();
   }
 
+  // Exercise the distributed stdio server and its loopback bridge. Never
+  // grant write access or start a listener on behalf of the user.
+  void testMcp() {
+    const auto port = w->mcp_bridge_port();
+    if (!w->action_mcp_bridge_->isChecked() || !port) {
+      notice("请在工具菜单启用 MCP Live Bridge，再运行只读自测");
+      return;
+    }
+    const auto expected = w->native_model_rpc("cae_session_get", {});
+    QPointer<QPushButton> start = box->findChild<QPushButton *>("mcpTest");
+    auto process = new QProcess(box);
+    start->setEnabled(false);
+    notice("正在检查 MCP 握手、工具列表和当前工程…");
+    auto finish = [this, process, start](QString message) {
+      if (start && box && start->window() == box) {
+        start->setEnabled(true);
+        notice(message);
+      }
+      process->deleteLater();
+    };
+    connect(process, &QProcess::errorOccurred, process,
+            [=](QProcess::ProcessError error) {
+              if (error == QProcess::FailedToStart)
+                finish("无法启动同目录的 gmp_mcp，请检查程序和运行库");
+            });
+    QTimer::singleShot(15000, process, [=] {
+      if (process->state() != QProcess::NotRunning) {
+        process->setProperty("timedOut", true);
+        process->kill();
+      }
+    });
+    auto send = [process](int id, QString method, QJsonObject params) {
+      QJsonObject req{
+          {"jsonrpc", "2.0"}, {"method", method}, {"params", params}};
+      if (id)
+        req.insert("id", id);
+      process->write(QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n');
+    };
+    connect(process, &QProcess::started, process, [=] {
+      send(
+          1, "initialize",
+          {{"protocolVersion", "2025-03-26"},
+           {"capabilities", QJsonObject{}},
+           {"clientInfo", QJsonObject{{"name", "GMP-ISE"}, {"version", "1"}}}});
+    });
+    connect(
+        process, &QProcess::readyReadStandardOutput, process,
+        [=, next = 1]() mutable {
+          while (process->canReadLine()) {
+            const auto reply =
+                QJsonDocument::fromJson(process->readLine()).object();
+            const auto result = reply["result"].toObject();
+            auto fail = [process](QString cause) {
+              process->setProperty("failure", cause);
+              process->closeWriteChannel();
+            };
+            if (reply["jsonrpc"] != "2.0" || reply["id"].toInt() != next ||
+                result.isEmpty())
+              return fail("MCP 响应格式或序号错误");
+            switch (next++) {
+            case 1:
+              if (result["protocolVersion"] != "2025-03-26" ||
+                  !result["capabilities"].toObject().contains("tools"))
+                return fail("MCP 握手失败");
+              send(0, "notifications/initialized", {});
+              send(2, "tools/list", {});
+              break;
+            case 2: {
+              QStringList names;
+              for (auto tool : result["tools"].toArray())
+                names << tool.toObject()["name"].toString();
+              for (auto required : expected["capabilities"].toArray())
+                if (!names.contains(required.toString()))
+                  return fail("MCP 缺少工具 " + required.toString());
+              send(3, "tools/call",
+                   {{"name", "cae_session_get"}, {"arguments", QJsonObject{}}});
+              break;
+            }
+            case 3:
+            case 4: {
+              auto text = result["content"]
+                              .toArray()
+                              .at(0)
+                              .toObject()["text"]
+                              .toString();
+              auto data = QJsonDocument::fromJson(text.toUtf8()).object();
+              if (result["isError"].toBool() || !data["ok"].toBool())
+                return fail("MCP 读取失败，请检查本机桥接和令牌");
+              for (auto field : {"session_id", "project_uuid", "model_revision",
+                                 "write_enabled"})
+                if (data[field] != expected[field])
+                  return fail("工程、版本或权限已变化，请重新自测");
+              if (next == 4) {
+                QJsonObject args{{"session_id", data["session_id"]},
+                                 {"project_uuid", data["project_uuid"]}};
+                send(4, "tools/call",
+                     {{"name", "cae_model_read"}, {"arguments", args}});
+              } else {
+                process->setProperty("objects", data["objects"].toArray());
+                if (!data["objects"].isArray())
+                  return fail("MCP 未返回对象列表");
+                process->closeWriteChannel();
+              }
+              break;
+            }
+            default:
+              return fail("MCP 返回了多余的响应");
+            }
+          }
+        });
+    connect(process, &QProcess::finished, process,
+            [=](int code, QProcess::ExitStatus exit) {
+              if (process->property("timedOut").toBool())
+                return finish("MCP 自测超时，请检查桥接后重试");
+              if (process->property("failure").isValid())
+                return finish(process->property("failure").toString());
+              if (code || exit != QProcess::NormalExit ||
+                  !process->property("objects").isValid())
+                return finish("MCP 进程异常退出，请检查程序和运行库");
+              if (!start || !box || start->window() != box)
+                return;
+              auto local = w->native_model_rpc("cae_model_read", expected);
+              if (!local["ok"].toBool() ||
+                  local["model_revision"] != expected["model_revision"] ||
+                  local["write_enabled"] != expected["write_enabled"] ||
+                  local["objects"].toArray() !=
+                      process->property("objects").toJsonArray())
+                return finish("MCP 与当前工程不一致，请重新自测");
+              finish(QString("MCP 只读自测通过 · 握手、工具清单、会话和 %1 "
+                             "个对象一致 · 版本 %2")
+                         .arg(local["objects"].toArray().size())
+                         .arg(local["model_revision"].toInteger()));
+            });
+    QString exe = QCoreApplication::applicationDirPath() + "/gmp_mcp";
+#ifdef Q_OS_WIN
+    exe += ".exe";
+#endif
+    process->start(exe, {"--stdio", "--gui-bridge",
+                         QString("http://127.0.0.1:%1").arg(port)});
+  }
+
   void exchange() {
     if (w->active_sketch_doc_) {
       notice("请先完成或取消当前草图");
@@ -1672,7 +1813,9 @@ class CaeWorkspace : public QObject {
               .arg(w->module_tabs_->tabText(w->module_tabs_->currentIndex())));
     });
     button(tools, "运行脚本…", "caeReplay", [this] { replay(); });
-    button(tools, "读取 MCP 状态", "mcpRead", [=] {
+    auto mcp = line(l);
+    button(mcp, "MCP 只读自测", "mcpTest", [this] { testMcp(); });
+    button(mcp, "读取 MCP 状态", "mcpRead", [=] {
       auto state = w->native_model_rpc("cae_session_get", {});
       auto reply = w->native_model_rpc("cae_model_read", state);
       if (!reply["ok"].toBool()) {

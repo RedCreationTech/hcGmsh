@@ -4,6 +4,10 @@
 
 [逐条验证手册](CAE用户交互逐条验证手册.md) · [打开视频验收页](CAE交互逐条验收.html) · [按任务编号跟踪](CAE交互改造剩余任务清单.md) · [原改造目标](<GMP-ISE 对标 Abaqus 的 CAE 操作改造目标与任务清单.md>)
 
+[逐项对标开发与验收清单](CAE逐项对标开发与验收清单.md) · [R01 切分与 MCP 自测记录](p0-r01/verification.md) · [本批视频](p0-r01/cae-ui-tour.mp4)
+
+**R01 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分和 MCP 的当前操作以 R01 为准。客户新增 MCP 持续兼容和自测要求，已纳入每批回归。两项本机用例通过，未做 Abaqus 同屏实机签收。
+
 ## 验收结论
 
 **还不能签收全部客户改进，也不能宣布已一比一对齐。** 25 个工程任务都有实施记录，每项仍有未验收子项。此前的“0”只统计尚未安排批次的任务。16 条巡览验证了指定样例。108 个录像片段只用于定位操作，不能当作 108 项通过。
@@ -26,7 +30,7 @@
 | [创建部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcreatebtn.htm)与[编辑特征](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prthelpeditfeature.htm) | 明确差异。[V001–008](CAE交互逐条验收.html#V001) 主要覆盖三维可变形实体拉伸，确定时自动重建 | 对齐建模空间、类型、基本特征、近似尺寸、参数回显和是否立即重建，补取消及失败后的焦点 |
 | [折线工具](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skelinesbtn.htm)与[约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeconstrainbtn.htm) | 中键结束线链和退出工具有本机证据。[V002–003](CAE交互逐条验收.html#V002) 部分输入由程序调用，方向框选、回车和双击结束属客户要求 | 分开验收默认中键行为和 CAD 快捷操作。逐个核对提示区、图标、过滤和冲突列表 |
 | [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。有效到面与盲孔未演示 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |
-| [切割平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) | 明确差异。[V014](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) 的点和法向流程多一次“继续”，未覆盖多体及三点等路径 | 分别对单体、多体记录实际点击数、默认目标、切面预览与最终创建 |
+| [切割平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) | 明确差异。[V014](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) 是历史录像。R01 移除额外的“继续”，新增三点和垂直直边的预览、回退与取消证据。曲边法向和基准轴仍缺 | 分别对单体、多体记录实际点击数、默认目标、切面预览与最终创建 |
 | [截面指派与重叠规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | 明确差异。Abaqus 重叠时后指派优先，本端 [V026](CAE交互逐条验收.html#V026) 黄色提醒并在预检阻止重叠主截面 | 用同一模型验证绿、黄、红三态、指派顺序和最终材料。记录是否保留本端业务限制，未决前标差异 |
 | [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [V030–036](CAE交互逐条验收.html#V030)、[V092–094](CAE交互逐条验收.html#V092) 仅验从属实例、可见边和主轴。圆周例点“完成”，未录像核对中键 | 对比实例类型、方向选取、种子多选、自动偏移、预览取消。生成后按独立成员编辑验收 |
 | [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [V053–080](CAE交互逐条验收.html#V053) 的验证范围和指标受输入网格限制，局部边种子缺复杂控制，集合按本机文件内容复用 | 同一几何核对选择掩码、默认阈值、异常列表、转集合、重载和退出视角。比较等效指标的定义 |
@@ -69,7 +73,7 @@
 
 | 原文 | 任务 | 当前证据与边界 | 待完成或补验的操作及判据 |
 |---|---|---|---|
-| §5.1 切分方式 | 008、015 | 部分 [V014–015](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) | 依次验证点分边、线分面、平面切体。三点、点及法线、点及边法线、已有面各测一次，切分后部件数不变 |
+| §5.1 切分方式 | 008、015 | 部分 [V014–015](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) | [R01](p0-r01/verification.md) 已验单体三种入口和点法向提交。待验三点与边法向提交、基准面、多体和曲边，另补点分边、线分面 |
 | §5.2 网格分区 | 008、015、016 | 部分 [V042–043](CAE交互逐条验收.html#V042)、[V076](CAE交互逐条验收.html#V076) | 工字梁沿上下翼缘内侧各切一次，确认三个体域。补自动切分或推荐面，核对切分历史、撤销、压制、恢复和删除 |
 | §5.3 属性分区 | 009、010 | 部分 [V017–019](CAE交互逐条验收.html#V017)、[V025–028](CAE交互逐条验收.html#V025) | 补面、边、点的兼容操作或说明，树中区域和指派双向定位，几何变更后标识失效引用 |
 | §6.1 初始错位 | 011 | 部分 [V029–031](CAE交互逐条验收.html#V029) | 包围盒错位之外，测复杂形体重叠、初始手输平移旋转、批量摆放、原位放置、独立实例和应用后继续创建 |
@@ -118,3 +122,7 @@
 | P2 | ④ 格式互通 §11　⑤ 统一调度 §11　⑥ 脚本与二次开发 §13 | 每种格式的往返及损失报告、各调度方式实测、组合操作重放与失败恢复。[V107–108](CAE交互逐条验收.html#V107) 只验单材料创建 |
 
 **复验方式**　分别记录客户功能和 Abaqus 交互两项结论。用同语言、同起点、同视角实际操作，记录默认焦点、点击数、中键、Esc、导航、提示、返回和重开。保留两边截图或时间段、版本、实测人和问题单。只完成 UI 且缺少求解映射时，标明“界面已验，计算受限”。不因项目扩展与 Abaqus 有意不同而擅自变更客户规则。
+
+## 4. 客户新增 MCP 保留与自测
+
+[独立进程实测与自测操作](p0-r01/verification.md)覆盖桥接未启动提示、握手、工具发现、会话、对象和权限核对，包含切分工程重开以及创建材料前后两次复核。桌面内部回放和外部写入分开验收。原有能力和接口均须保留，后续批次按[持续验收项](CAE逐项对标开发与验收清单.md)跟踪 Windows、HTTP、外部写入、权限和过期会话。
