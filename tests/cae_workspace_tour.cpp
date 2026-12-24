@@ -13,6 +13,9 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <QJsonArray>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
 #include <QVTKOpenGLNativeWidget.h>
 #include <TopoDS_Compound.hxx>
 #include <vtkActor.h>
@@ -31,11 +34,10 @@
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage =
-              QStringList{
-                  "steps",    "jobs",     "pattern",  "profiles",
-                  "models",   "exchange", "analysis", "contact",
-                  "dispatch", "post",     "display",  "recovery"}[scenario],
+  QString stage = QStringList{"steps",    "jobs",     "pattern",  "profiles",
+                              "models",   "exchange", "analysis", "contact",
+                              "dispatch", "post",     "display",  "recovery",
+                              "transfer", "schedule"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -67,9 +69,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario >= 10  ? "R12"
-                            : scenario >= 8 ? "R11"
-                                            : "R10")
+      qInfo().noquote() << (scenario >= 12   ? "R13"
+                            : scenario >= 10 ? "R12"
+                            : scenario >= 8  ? "R11"
+                                             : "R10")
                         << title;
     if (!recording)
       return;
@@ -190,8 +193,8 @@ $EndElements
     return QJsonObject{{"session_id", state["session_id"]},
                        {"project_uuid", state["project_uuid"]}};
   };
-  if (scenario == 8) {
-    project_path_ = dir + "/R11.gmp.yaml";
+  if (scenario == 8 || scenario == 13) {
+    project_path_ = dir + (scenario == 13 ? "/R13.gmp.yaml" : "/R11.gmp.yaml");
     active_model_name_ = "Model-A";
     check(save_project(project_path_), "empty project");
     allow_model_writes_->setChecked(true);
@@ -215,7 +218,13 @@ $EndElements
               qEnvironmentVariable("GMP_R11_PROJECT", dir + "/R11.gmp.yaml")),
           "R11 reopen");
     viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
-  } else if (scenario == 2 || scenario == 3 || scenario == 10) {
+  } else if (scenario == 2 || scenario == 3 || scenario == 10 ||
+             scenario == 12) {
+    if (scenario == 12) {
+      project_path_ = dir + "/Transfer.gmp.yaml";
+      viewer_->set_mesh_file(mesh);
+      upsert_mesh_item(mesh);
+    }
     auto file = dir + "/Block.brep";
     check(BRepTools::Write(BRepPrimAPI_MakeBox(24, 10, 10).Shape(),
                            QFile::encodeName(file).constData()),
@@ -321,7 +330,8 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario >= 10                   ? 9
+  module(scenario == 13                   ? 10
+         : scenario >= 10                 ? 9
          : scenario >= 8                  ? 10
          : scenario == 6                  ? 6
          : scenario == 7                  ? 7
@@ -419,6 +429,501 @@ $EndElements
     qInfo("MCP PASS dry_run replay stale_revision remove reread");
     wait(920);
   };
+  if (scenario == 12 || scenario == 13) {
+    auto action = [&](QString key) {
+      auto a = findChild<QAction *>(key);
+      check(a && a->isEnabled() && a->isVisible(), "action " + key);
+      a->trigger();
+      wait();
+    };
+    auto message = [&] {
+      return qobject_cast<QLabel *>(get("caeMessage"))->text();
+    };
+    auto until = [&](auto done, QString why) {
+      QElapsedTimer deadline;
+      deadline.start();
+      while (!done() && deadline.elapsed() < 90000)
+        wait(85);
+      check(done(), why);
+    };
+    if (scenario == 12) {
+      auto report = [&] {
+        return qobject_cast<QLabel *>(get("lossReport"))->text();
+      };
+      for (int k : {2, 3, 4}) {
+        auto ext = QStringList{"", "", "step", "igs", "inp"}[k];
+        auto path = dir + "/Copy." + ext;
+        mark("文件 → 导出部件 · " + ext.toUpper() +
+             " 转换后回读并核对损失报告");
+        action("exportPart");
+        select("exchangeKind", k);
+        input("exchangePath", path);
+        button("exportFile");
+        check(QFileInfo(path).size() > 0 && report().contains("回读"),
+              "export " + message() + report());
+        qInfo().noquote() << "R13 export" << ext << report();
+        if (k == 4)
+          check(report().contains("805") && report().contains("360"),
+                "mesh losses");
+        button("caeClose");
+        mark("文件 → 导入部件 · " + ext.toUpper() + " 校验、命名和确认");
+        action("importPart");
+        auto dialog = qobject_cast<QFileDialog *>(get("partFileDialog"));
+        dialog->setDirectory(dir);
+        dialog->selectNameFilter(dialog->nameFilters().at(k - 1));
+        dialog->selectFile(path);
+        wait(750);
+        check(QMetaObject::invokeMethod(dialog, "accept"), "open CAD");
+        wait();
+        check(qobject_cast<QComboBox *>(get("exchangeKind"))->currentIndex() ==
+                  k,
+              "filter");
+        auto options = qobject_cast<QTabWidget *>(get("transferOptions"));
+        if (k == 4) {
+          auto bad = dir + "/unsupported.inp";
+          QFile f(bad);
+          check(f.open(QIODevice::WriteOnly), "bad INP");
+          f.write("*Node\n1,0,0,0\n*Element, type=C3D20\n");
+          f.close();
+          input("exchangePath", bad);
+          button("inspectFile");
+          check(message().contains("C3D20") &&
+                    !get("acceptImport")->isEnabled() &&
+                    child_count("Mesh") == 1,
+                "unsupported INP");
+        }
+        if (k == 2) {
+          auto broken = dir + "/broken.step";
+          QFile b(broken);
+          check(b.open(QIODevice::WriteOnly), "invalid step");
+          b.write("wrong-format");
+          b.close();
+          input("exchangePath", broken);
+          button("inspectFile");
+          check(!get("acceptImport")->isEnabled() &&
+                    get("exchangePath")->isEnabled() &&
+                    child_count("Parts") == 1,
+                "failed import");
+        }
+        input("exchangePath", path);
+        input("transferName", "Copy_" + ext);
+        if (k != 4) {
+          qobject_cast<QCheckBox *>(get("transferRepair"))->setChecked(true);
+          options->setCurrentIndex(1);
+          wait();
+          options->setCurrentIndex(2);
+          wait();
+          if (k == 3) {
+            qobject_cast<QCheckBox *>(get("transferMultiply"))
+                ->setChecked(true);
+            qobject_cast<QDoubleSpinBox *>(get("transferScale"))->setValue(0.5);
+            wait();
+          }
+        }
+        button("inspectFile");
+        check(get("saveTransferReport")->isEnabled(), "import report");
+        check(get("acceptImport")->isEnabled() && report().contains("回读"),
+              "read " + message());
+        qInfo().noquote() << "R13 import" << ext << report();
+        if (k == 2)
+          check(report().contains("1 体 · 6 面 · 24 × 10 × 10"),
+                "STEP dimensions");
+        if (k == 3)
+          check(report().contains("12 × 5 × 5"), "IGES scale");
+        button("acceptImport");
+        check(message().contains("已导入"), "accept " + message());
+        button("caeClose");
+      }
+      mark("重开工程，检查转换后的独立部件和网格文件");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reopen");
+      check(child_count("Parts") == 3 && child_count("Mesh") == 2, "counts");
+      for (int i : {1, 2})
+        check(QFileInfo(params("Parts", i)["brep"].toString()).size() > 0,
+              "reopen brep");
+      check(QFileInfo(params("Mesh", 1)["path"].toString()).size() > 0,
+            "reopen msh");
+      module(2);
+      mark("文件 → 宏管理器，录制手工材料和截面定义");
+      action("macroManager");
+      input("macroName", "ElasticPair");
+      button("macroCreate");
+      button("newMaterial");
+      input("elasticE", "210000000000");
+      input("elasticNu", "0.3");
+      button("materialOk");
+      button("newSection");
+      button("sectionContinue");
+      button("sectionOk");
+      check(child_count("Materials") == 1 && child_count("Sections") == 1,
+            "record material and section");
+      action("macroStop");
+      check(message().contains("2 个"), "macro " + message());
+      button("caeClose");
+      mark("在同一工程回放，拒绝只读写入和重名冲突");
+      action("macroManager");
+      button("macroReload");
+      button("macroRun");
+      auto script = qobject_cast<QPlainTextEdit *>(get("caeScript"));
+      auto original = script->toPlainText();
+      auto ops = QJsonDocument::fromJson(original.toUtf8()).array();
+      check(ops.size() == 2, "macro saved");
+      button("checkScript");
+      check(!get("runScript")->isEnabled() && message().contains("只读"),
+            "read only");
+      allow_model_writes_->trigger();
+      auto before = model_session_.revision();
+      button("checkScript");
+      check(!get("runScript")->isEnabled() &&
+                message().contains("DUPLICATE_NAME"),
+            "conflict " + message());
+      auto fix = original;
+      auto mat = find_root_item("Materials")->child(0)->text(0),
+           sec = find_root_item("Sections")->child(0)->text(0);
+      fix.replace("\"" + mat + "\"", "\"Alloy\"");
+      script->setPlainText(fix);
+      button("checkScript");
+      check(!get("runScript")->isEnabled() && child_count("Materials") == 1 &&
+                model_session_.revision() == before,
+            "partial rollback");
+      mark("修正引用和名称，预检两项，整批回放后撤销");
+      fix.replace("\"" + sec + "\"", "\"Core\"");
+      script->setPlainText(fix);
+      button("checkScript");
+      check(get("runScript")->isEnabled() &&
+                model_session_.revision() == before,
+            "preflight " + message());
+      button("runScript");
+      check(child_count("Materials") == 2 &&
+                params("Sections", 1)["material"] == "Alloy",
+            "batch " + message());
+      button("undoScript");
+      check(child_count("Materials") == 1 && child_count("Sections") == 1,
+            "undo " + message());
+      button("checkScript");
+      button("runScript");
+      button("caeClose");
+      mark("按对象 ID 更新、重命名，核对回放结果和引用传播");
+      action("runCaeScript");
+      auto id = find_root_item("Materials")
+                    ->child(1)
+                    ->data(0, PropertyEditor::kObjectIdRole)
+                    .toString();
+      QJsonArray edits{
+          QJsonObject{{"op", "update"},
+                      {"object_id", id},
+                      {"set", QJsonObject{{"youngs_modulus", "70000000000"}}}},
+          QJsonObject{
+              {"op", "rename"}, {"object_id", id}, {"name", "Aluminium"}}};
+      qobject_cast<QPlainTextEdit *>(get("caeScript"))
+          ->setPlainText(QJsonDocument(edits).toJson());
+      button("checkScript");
+      check(get("runScript")->isEnabled(), "edit " + message());
+      button("runScript");
+      check(params("Materials", 1)["youngs_modulus"].toDouble() == 7.e10 &&
+                params("Sections", 1)["material"] == "Aluminium",
+            "propagation");
+      allow_model_writes_->setChecked(false);
+      button("caeClose");
+    } else {
+      mark("创建作业并选择云端队列，拦截非 HTTPS 地址与过期时间");
+      button("caeJobs");
+      button("caeNew");
+      input("caeName", "Heat-Queue");
+      button("caeContinue");
+      select("caeTarget", 2);
+      input("caeServer", "http://example.invalid");
+      button("caeOK");
+      check(message().contains("HTTPS") && !child_count("Jobs"), "cloud guard");
+      select("caeTarget", 0);
+      select("caeWhen", 2);
+      auto at = qobject_cast<QDateTimeEdit *>(get("caeAt"));
+      at->setDateTime(QDateTime::currentDateTime().addSecs(-300));
+      button("caeOK");
+      check(message().contains("晚于") && !child_count("Jobs"),
+            "schedule guard");
+      mark("等待提交，核对快照并在启动前取消");
+      select("caeWhen", 1);
+      qobject_cast<QSpinBox *>(get("caeDelay"))->setValue(60);
+      input("caeExec", dir + "/missing-solver");
+      button("caeOK");
+      button("caeSubmit");
+      check(params("Jobs")["status"] == "Waiting" && !active_job_item_ &&
+                QFileInfo(params("Jobs")["input"].toString()).size() > 0,
+            "waiting " + message());
+      auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+      auto log = tabs ? qobject_cast<QPlainTextEdit *>(tabs->widget(0)) : nullptr;
+      check(log && log->toPlainText().contains("尚未启动"), "waiting log");
+      QTimer::singleShot(recording ? 480 : 65, this, [] {
+        if (auto b =
+                qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+          b->button(QMessageBox::Yes)->click();
+      });
+      button("caeKill");
+      check(params("Jobs")["status"] == "Terminated" && !active_job_item_,
+            "stop before start");
+      mark("短时延迟后启动失败，保留输入和失败记录");
+      button("caeBack");
+      button("caeEdit");
+      qobject_cast<QSpinBox *>(get("caeDelay"))->setValue(2);
+      button("caeOK");
+      button("caeSubmit");
+      check(params("Jobs")["status"] == "Waiting", "delay");
+      until([&] { return params("Jobs")["status"] == "Failed"; },
+            "delayed submission");
+      qInfo() << "R13 PASS schedule waiting cancelled failed";
+      wait(840);
+      auto solver = qEnvironmentVariable("GMP_R13_SOLVER");
+      auto checkResult = [&] {
+        auto d = params("Jobs");
+        QFile csv(d["csv"].toString());
+        check(d["status"] == "Completed" && csv.open(QIODevice::ReadOnly) &&
+                  QFileInfo(d["exodus"].toString()).size() > 0,
+              "job failed " + d["reason"].toString());
+        auto lines = QString::fromUtf8(csv.readAll()).trimmed().split('\n');
+        auto col = lines.first().split(',').indexOf("ux_right");
+        double tip = lines.last().split(',').value(col).toDouble();
+        check(col >= 0 && qAbs(tip - .0002) < 1.e-10, "tip " + lines.last());
+        qInfo() << "R13 solve" << d["type"] << d["job_id"] << d["solver_id"]
+                << tip;
+      };
+      if (!solver.isEmpty()) {
+        mark("修复运行程序，指定时间启动本地参考计算并核对结果");
+        button("caeBack");
+        button("caeEdit");
+        input("caeExec", solver);
+        input("caeArgs", "");
+        select("caeWhen", 2);
+        qobject_cast<QDateTimeEdit *>(get("caeAt"))
+            ->setDateTime(QDateTime::currentDateTime().addSecs(5));
+        button("caeOK");
+        button("caeSubmit");
+        check(params("Jobs")["status"] == "Waiting", "specific time");
+        until(
+            [&] {
+              return QStringList{"Failed", "Completed"}.contains(
+                  params("Jobs")["status"].toString());
+            },
+            "local recovery");
+        checkResult();
+        wait(880);
+      }
+      auto lims = qEnvironmentVariable("GMP_R13_LIMS");
+      if (!lims.isEmpty()) {
+        mark("改用 LIMS 队列立即提交，取得作业编号后断开监控");
+        button("caeBack");
+        button("caeEdit");
+        select("caeTarget", 1);
+        select("caeWhen", 0);
+        auto queues = qobject_cast<QComboBox *>(get("caeQueue"));
+        if (queues->findData(lims) > 0)
+          select("caeQueue", queues->findData(lims));
+        else
+          input("caeServer", lims);
+        button("caeOK");
+        auto b = qobject_cast<QPushButton *>(get("caeSubmit"));
+        check(b->isEnabled(), "queue readiness");
+        b->click();
+        until(
+            [&] {
+              return !params("Jobs")["job_id"].toString().isEmpty() ||
+                     params("Jobs")["status"] == "Failed";
+            },
+            "queue id");
+        auto job = params("Jobs")["job_id"].toString();
+        check(!job.isEmpty(), "remote submit " + message());
+        qInfo() << "R13 remote id" << job << "queue"
+                << params("Jobs")["queue_name"];
+        until([&] { return get("caeDetach")->isEnabled(); }, "detach enabled");
+        button("caeDetach");
+        check(params("Jobs")["status"] == "Disconnected",
+              "disconnected " + message());
+        int count = child_count("Jobs");
+        wait(950);
+        mark("按原编号重新连接，下载场与历史结果，核对未重复提交");
+        button("caeRetry");
+        until(
+            [&] {
+              return QStringList{"Disconnected", "Failed", "Completed"}
+                  .contains(params("Jobs")["status"].toString());
+            },
+            "remote recovery");
+        check(params("Jobs")["job_id"] == job && child_count("Jobs") == count,
+              "id and history");
+        checkResult();
+        wait(1200);
+      }
+      button("caeBack");
+      button("caeClose");
+      check(save_project(project_path_), "save scheduled job");
+    }
+    mark("启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限");
+    QString reason;
+    check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason),
+          "bridge " + reason);
+    auto guard = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    if (scenario == 12) {
+      mark("独立 HTTP MCP 进程，令牌拒绝与握手、工具及工程身份");
+      auto token = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+      auto port = mcp_bridge_port();
+      QProcess client;
+      auto env = QProcessEnvironment::systemEnvironment();
+      auto bridgeToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
+      auto restoreToken = qScopeGuard([&] {
+        mcp_bridge_->set_auth_token(
+            qEnvironmentVariable("GMP_MCP_BRIDGE_TOKEN"));
+      });
+      mcp_bridge_->set_auth_token(QUuid::createUuid().toString());
+      env.insert("GMP_MCP_BRIDGE_TOKEN", bridgeToken);
+      env.insert("GMP_MCP_TOKEN", QString::fromLatin1(token));
+      client.setProcessEnvironment(env);
+      auto exe = QCoreApplication::applicationDirPath() + "/gmp_mcp";
+#ifdef Q_OS_WIN
+      exe += ".exe";
+#endif
+      client.start(exe, {"--http", "127.0.0.1:0", "--gui-bridge",
+                         QString("http://127.0.0.1:%1").arg(port)});
+      auto halt = qScopeGuard([&] {
+        client.kill();
+        client.waitForFinished(3000);
+      });
+      check(client.waitForStarted(4000), "HTTP server");
+      QByteArray stderrData;
+      until(
+          [&] {
+            stderrData += client.readAllStandardError();
+            return stderrData.contains("/mcp");
+          },
+          "MCP endpoint");
+      auto match = QRegularExpression("127[.]0[.]0[.]1:([0-9]+)/mcp")
+                       .match(QString::fromUtf8(stderrData));
+      check(match.hasMatch(), "url");
+      QNetworkAccessManager network;
+      network.setProxy(QNetworkProxy::NoProxy);
+      int sequence = 0;
+      auto rpc = [&](QString method, QJsonObject args,
+                     bool authenticated = true) {
+        QNetworkRequest request(
+            QUrl("http://127.0.0.1:" + match.captured(1) + "/mcp"));
+        request.setHeader(QNetworkRequest::ContentTypeHeader,
+                          "application/json");
+        request.setTransferTimeout(12000);
+        if (authenticated)
+          request.setRawHeader("Authorization", "Bearer " + token);
+        auto r =
+            network.post(request, QJsonDocument(QJsonObject{{"jsonrpc", "2.0"},
+                                                            {"id", ++sequence},
+                                                            {"method", method},
+                                                            {"params", args}})
+                                      .toJson(QJsonDocument::Compact));
+        until([&] { return r->isFinished(); }, "HTTP " + method);
+        int status =
+            r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        auto reply = QJsonDocument::fromJson(r->readAll()).object();
+        check(authenticated ? status == 200 && reply["id"] == sequence
+                            : status == 401,
+              "MCP HTTP " + QString::number(status));
+        r->deleteLater();
+        return reply["result"].toObject();
+      };
+      rpc("tools/list", {}, false);
+      check(rpc("initialize",
+                {{"protocolVersion", "2025-03-26"},
+                 {"capabilities", QJsonObject{}},
+                 {"clientInfo", QJsonObject{{"name", "gmp-tour"},
+                                            {"version", "1"}}}})["capabilities"]
+                .toObject()
+                .contains("tools"),
+            "http init");
+      auto tools = rpc("tools/list", {})["tools"].toArray();
+      check(tools.size() >= 6, "tools");
+      auto call = [&](QString method, QJsonObject args) {
+        auto res = rpc("tools/call", {{"name", method}, {"arguments", args}});
+        auto content = res["content"].toArray();
+        check(!content.empty(), "tool response");
+        return QJsonDocument::fromJson(
+                   content.first().toObject()["text"].toString().toUtf8())
+            .object();
+      };
+      check(!call("cae_session_get", {})["ok"].toBool(), "bridge auth");
+      mcp_bridge_->set_auth_token(bridgeToken);
+      auto state = call("cae_session_get", {});
+      auto original = call("cae_model_read", scope());
+      check(original["objects"] ==
+                    native_model_rpc("cae_model_read", scope())["objects"] &&
+                state["session_id"] == scope()["session_id"],
+            "http read");
+      qInfo() << "R13 HTTP PASS 401 bridge_token initialize tools"
+              << tools.size() << "identity";
+      statusBar()->showMessage(
+          QString("MCP HTTP · 已核对 %1 个工具、会话、对象及桥接令牌")
+              .arg(tools.size()));
+      wait(825);
+      mark("HTTP 客户端写入预检、幂等与旧版本拒绝，删除测试材料并撤权");
+      auto request = scope();
+      request["request_id"] = "r13-http";
+      request["expected_revision"] = state["model_revision"];
+      request["operations"] = QJsonArray{QJsonObject{
+          {"op", "create"},
+          {"name", "HttpSteel"},
+          {"kind", "Materials"},
+          {"alias", "test"},
+          {"set", QJsonObject{{"type", "ComputeIsotropicElasticityTensor"},
+                              {"youngs_modulus", "70000000000"},
+                              {"poissons_ratio", "0.25"}}}}};
+      auto apply = [&] { return call("cae_model_apply", request); };
+      check(apply()["code"] == "READ_ONLY", "http read-only");
+      check(call("cae_model_read",
+                 {{"session_id", "expired"},
+                  {"project_uuid", state["project_uuid"]}})["code"] ==
+                "SESSION_MISMATCH",
+            "http session");
+      allow_model_writes_->trigger();
+      request["dry_run"] = true;
+      request["request_id"] = "http-dry";
+      check(apply()["ok"].toBool() && child_count("Materials") == 2,
+            "http dry");
+      request["dry_run"] = false;
+      request["request_id"] = "http-write";
+      auto written = apply();
+      wait(730);
+      check(written["ok"].toBool() && apply()["replayed"].toBool() &&
+                child_count("Materials") == 3,
+            "http replay");
+      request["request_id"] = "http-stale";
+      check(apply()["code"] == "REVISION_CONFLICT", "http stale");
+      request["request_id"] = "http-delete";
+      request["expected_revision"] = written["model_revision"];
+      request["operations"] = QJsonArray{
+          QJsonObject{{"op", "delete"},
+                      {"object_id", written["aliases"].toObject()["test"]}}};
+      check(apply()["ok"].toBool(), "http delete");
+      allow_model_writes_->setChecked(false);
+      check(apply()["code"] == "READ_ONLY" &&
+                call("cae_model_read", scope())["objects"] ==
+                    original["objects"],
+            "http restore");
+      qInfo("R13 HTTP PASS read_only dry_run create replay stale_revision "
+            "delete revoke reread");
+      mark("关闭桥接拒绝访问，同端口重连并复核会话");
+      stop_mcp_bridge();
+      check(call("cae_session_get", {})["code"] == "GUI_REQUIRED",
+            "bridge closed");
+      check(start_mcp_bridge(port, &reason) &&
+                call("cae_session_get", {})["session_id"] ==
+                    state["session_id"],
+            "bridge restart");
+      qInfo("R13 HTTP PASS bridge stop reconnect");
+      statusBar()->showMessage("MCP HTTP 自测通过 · 权限已恢复只读");
+      wait(1100);
+    }
+
+    qInfo("cae_ui_r13_%s PASS", qPrintable(stage));
+    return;
+  }
   if (scenario >= 10) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();

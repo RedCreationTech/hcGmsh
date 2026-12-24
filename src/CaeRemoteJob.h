@@ -2,8 +2,8 @@
 #include "gmp/SimClient.h"
 #include <QDir>
 #include <QFileInfo>
-#include <QRegularExpression>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QTimer>
 #include <functional>
 
@@ -49,6 +49,13 @@ class CaeRemoteJob final : public QObject {
   }
 
 public:
+  void detach() {
+    if (!id.isEmpty() && !done && finalState.isEmpty()) {
+      client.disconnect(this);
+      finish("Disconnected",
+             "监控已断开 · 服务器作业未终止，可按原编号重新连接");
+    }
+  }
   void cancel() {
     if (!id.isEmpty() && finalState.isEmpty())
       client.cancel_job(id);
@@ -69,7 +76,7 @@ public:
                 return;
               }
               report({{"job_id", id}, {"status", "Submitted"}}, false);
-              poll();
+              QTimer::singleShot(750, this, [this] { poll(); });
             });
     connect(&client, &SimClient::job_cancel_finished, this,
             [this](bool ok, QJsonObject, QString error) {

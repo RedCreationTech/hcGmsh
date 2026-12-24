@@ -1,0 +1,33 @@
+{
+  "job_id": "job_20261224_191304_otj8w5",
+  "state": "succeeded",
+  "created_at": "2026-12-24T11:13:04Z",
+  "finished_at": "2026-12-24T11:13:08Z",
+  "solver_identity": {
+    "id": "hc_moose-opt",
+    "application": "HcMooseApp",
+    "binary_sha256": "7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6"
+  },
+  "files": {
+    "model.i": {
+      "bytes": 1823,
+      "sha256": "babd0ff4a9d00d74268ee349608e1f57db58374d7794eac9f1bc7520d2f63baa"
+    },
+    "bar.msh": {
+      "bytes": 41619,
+      "sha256": "32cf3e550c6e63191a8ce67a6a58b5b4551f45509459d1dac067bbce23293d6e"
+    },
+    "model_history_csv.csv": {
+      "bytes": 88,
+      "sha256": "79e798b13ca77bfbffc1c0c707753b041fa27b326d03f92644769d026dee2dfa"
+    },
+    "model_field_exodus.e": {
+      "bytes": 166544,
+      "sha256": "5efc27a1f9273ab2c7ee6b46e501f8f097111e474c2f47ce27ca46123d55709b"
+    },
+    "solve.log": {
+      "bytes": 3310,
+      "sha256": "48f186b8941a2839eb36bc98eff502482ac6c5b6c333f67110fb88c6efff43d5"
+    }
+  }
+}

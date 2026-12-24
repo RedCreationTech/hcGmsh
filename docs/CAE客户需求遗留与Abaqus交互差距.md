@@ -26,7 +26,9 @@
 
 [R12 显示组、恢复、性能及 MCP 验收](p0-r12/verification.md) · [R12 本地视频](p0-r12/cae-ui-tour.mp4)
 
-**R12 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换和阵列看 R08，网格看 R09，分析和相互作用看 R10，作业与结果看 R11，帮助、选择、恢复、性能及本轮 MCP 看 R12。十二批已做定向验证，待 Abaqus 实机核对和客户签收。
+[R13 互通、调度、宏和 MCP 复测](p0-r13/verification.md) · [R13 本地视频](p0-r13/cae-ui-tour.mp4) · [R01～R13 总片及逐秒索引](p0-r13/combined.md)
+
+**R13 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换和阵列看 R08，网格看 R09，分析和相互作用看 R10，作业与结果看 R11，帮助、选择、恢复和性能看 R12，互通、调度、宏及本轮 MCP 看 R13。十三批已有定向验证，待 Abaqus 实机核对和客户签收。
 
 ## 验收结论
 
@@ -56,7 +58,7 @@
 | [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [R09](p0-r09/verification.md) 已测三种约束、偏置、范围选择、异常定位、真实加密复查与视角恢复。旧片见 [V053–080](CAE交互逐条验收.html#V053) | 同一网格对照 Abaqus 默认值、指标及集合重载。继续核对强制节点与复杂过渡 |
 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm)与[相互作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) | [R10](p0-r10/verification.md) 已测创建、继续、状态覆盖和恢复、两个场请求与不同边界的两项历史输出、主从面选择和接触参数回读。旧片见 [V081–086](CAE交互逐条验收.html#V081) | 比对同语言实机的菜单、选区、默认值、确认和取消。继续验证多步求解、接触和约束后端 |
 | [作业创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm)与[监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | [R11](p0-r11/verification.md) 按模型来源、继续、编辑器、管理器、提交、监控和结果复核，原片 V087～091 为历史记录 | 待同版本实机对照提交选项、作业编辑器各页、监控标签、重启动和 ODB 结果浏览 |
-| [上下文帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm)与[回放](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsfilesreplay.htm) | [V103](CAE交互逐条验收.html#V103)、[V107–108](CAE交互逐条验收.html#V107) 为本端帮助和有限 JSON 创建命令。未证明支持 Abaqus 脚本或回放文件 | 分开验证 F1 定位和本端自动化。标明可读写命令、文件格式和不支持的脚本类型 |
+| [上下文帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm)与[回放](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsfilesreplay.htm) | [R13](p0-r13/verification.md) 录制新增对象、读入 JSON、检查、组合回放及撤销创建，帮助见 R12 | 不支持 Abaqus Python 或 .rpy。待扩展修改录制、脚本命令和完整回放 |
 
 ## 2. 按客户原文逐条核对
 
@@ -120,9 +122,9 @@
 | §9.3 输出请求 | 018 | [R10](p0-r10/verification.md) 场请求 DamageC、DamageT 按体组输出，检查间隔冲突。历史请求分别生成右端反力、左端平均位移 | 场请求共用时间间隔。待 U、S、E、PEEQ、RF、TEMP、SENER、ENER 等实际结果、反力–位移、能量和节点时程核验 |
 | §10.1 边界和载荷 | 018 | [R10](p0-r10/verification.md) 按步选类型、视口点选物理组与中键完成，表格幅值、固支、位移、体力、全分量压力与停用复查 | 待几何选区、热载荷及对称实算、转角、反对称、重力、集中力、离心与力矩，补独立时间轴 |
 | §10.2 相互作用 | 019 | [R10](p0-r10/verification.md) 两实体与线组检查主次面、交换取消、间隙、罚刚度、摩擦、宿主内外节点。绑定与内嵌仅定义，活动时阻止提交 | 真实钢筋混凝土接触与约束求解、一般接触、小滑移、耦合、刚体、连接器和方程约束，复杂面探测与容差标定 |
-| §11 作业 | 020、025 | [R11](p0-r11/verification.md) 两组温升独立提交和回传。本地失败、终止、重提、归档，远端成功状态和日志已验 | 远端取消、网络中断、检查点续算、云端及多队列调度待验 |
+| §11 作业 | 020、025 | [R13](p0-r13/verification.md) 等待取消、失败修正、指定时间本地运行、LIMS 断开监控再接入，原编号回传 | 云端、多队列、意外断网、远端终止和检查点恢复待验 |
 | §11 结果 | 020、023 | [R11](p0-r11/verification.md) 已验两模型重开、场和历史切换、矢量和放大、探针和路径、时程、单位及差值 | 扩展能量、接触压力、质量叠加、多步结果索引、单位换算、异步和取消，待原生 ODB 能力和实机对照 |
-| §11 互通 | 025 | 受限 [V104–106](CAE交互逐条验收.html#V104) | 对主流 CAD/CAE 格式逐项记录支持方向、导入前后几何与单位、缺失字段及失败恢复。现有 BREP 只传几何 |
+| §11 互通 | 025 | [R13](p0-r13/verification.md) STEP、IGES、独立 INP 网格已验回读和失败拦截，YAML 与 BREP 见原片 | 多体与多实例装配、二次单元、完整模型及单位元数据待验 |
 | §12.1 操作入口 | 001、024 | [R12](p0-r12/verification.md) F1 跳转、图文手册和本机录像入口，逐模块切换核对五个旧工作窗及其菜单 | 逐命令禁用原因、全部高频动作录像、无 Qt Help 包及同版本实机核对 |
 | §12.2 选择与显示 | 009、011、024 | [R12](p0-r12/verification.md) 已验部件、体、面、边、点、节点、单元及实例，悬停、增减选、透明度、隔离和恢复 | 命名组持久化、跨类型布尔组合及复杂装配可见性待验 |
 | §12.3 重建与性能 | 013、024 | [R12](p0-r12/verification.md) 同一工程导入、几何显示重建、保存、重开及场结果读取计时，四种操作中断与重试 | 原生全特征链重建、任意规模渲染卡顿和长时压力测试待验。保存等待完整写入 |
@@ -139,7 +141,7 @@
 | P1 | ① 结构化、扫掠与六面体主导 §8.1–8.3　② 播种和质量 §8.4–8.5　③ 单元类型及修正 §8.6 | 原始网格、回读统计、局部修复前后预检、分析映射 |
 | P1 | ④ 步、相互作用、载荷与输出 §9–10　⑤ 作业和监控 §11 | 两次真实作业的网格、输入、日志及场和历史结果，分别可重开 |
 | P2 | ① 引导短视频 §12.1　② 大模型性能 §12.3　③ 多模型多工况 §1.1、11 | 帮助入口、性能对比、工程副本、跨模型工况对比 |
-| P2 | ④ 格式互通 §11　⑤ 统一调度 §11　⑥ 脚本与二次开发 §13 | 每种格式的往返及损失报告、各调度方式实测、组合操作重放与失败恢复。[V107–108](CAE交互逐条验收.html#V107) 只验单材料创建 |
+| P2 | ④ 格式互通 §11　⑤ 统一调度 §11　⑥ 脚本与二次开发 §13 | 每种格式的往返及损失报告、各调度方式实测、组合操作重放与失败恢复。旧片只验单材料，见 [R13](p0-r13/verification.md) 组合回放与恢复 |
 
 **复验方式**　分别记录客户功能和 Abaqus 交互两项结论。用同语言、同起点、同视角实际操作，记录默认焦点、点击数、中键、Esc、导航、提示、返回和重开。保留两边截图或时间段、版本、实测人和问题单。只完成 UI 且缺少求解映射时，标明“界面已验，计算受限”。不因项目扩展与 Abaqus 有意不同而擅自变更客户规则。
 

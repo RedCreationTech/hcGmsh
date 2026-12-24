@@ -1,0 +1,22 @@
+[
+    {
+        "kind": "Materials",
+        "name": "Material-1",
+        "op": "create",
+        "set": {
+            "poissons_ratio": 0.3,
+            "type": "ComputeIsotropicElasticityTensor",
+            "youngs_modulus": 210000000000
+        }
+    },
+    {
+        "kind": "Sections",
+        "name": "Section-1",
+        "op": "create",
+        "set": {
+            "block": "",
+            "material": "Material-1",
+            "type": "SolidSection"
+        }
+    }
+]

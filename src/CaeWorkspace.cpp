@@ -2,6 +2,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeDisplayGroup.h"
 #include "CaeGeometry.h"
+#include "CaeInterchange.h"
 #include "CaeRemoteJob.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
@@ -1952,6 +1953,14 @@ class CaeWorkspace : public QObject {
   bool terminating = false;
   QPointer<CaeRemoteJob> remote;
 
+  QTimer dispatchTimer;
+  bool validServer(QString address, bool cloud) const {
+    auto url = QUrl(address, QUrl::StrictMode);
+    return url.isValid() && (url.path().isEmpty() || url.path() == "/") &&
+           !url.host().isEmpty() && url.userInfo().isEmpty() &&
+           !url.hasQuery() && !url.hasFragment() &&
+           (url.scheme() == "https" || (!cloud && url.scheme() == "http"));
+  }
   bool pendingRemote(const Data &p) const {
     return p.value("queue").toBool() &&
            !p.value("job_id").toString().isEmpty() &&
@@ -2005,10 +2014,56 @@ class CaeWorkspace : public QObject {
     };
     auto f = page("提交");
     auto desc = edit(f, "描述", "caeDescription", p["description"].toString());
-    auto location = choice(f, "提交目标", "caeTarget", {"本机", "队列 · LIMS"});
-    location->setCurrentIndex(p["queue"].toBool() ? 1 : 0);
+    auto location = choice(f, "运行模式", "caeTarget",
+                           {"后台 · 本机", "队列 · LIMS", "队列 · 云端 LIMS"});
+    location->setCurrentIndex(p["cloud"].toBool()   ? 2
+                              : p["queue"].toBool() ? 1
+                                                    : 0);
     auto server = edit(f, "服务器", "caeServer",
                        p.value("server", SimClient().base_url()).toString());
+    auto queues = choice(f, "队列", "caeQueue", {});
+    auto endpoints =
+        QJsonDocument::fromJson(qgetenv("GMP_CAE_QUEUES")).object();
+    queues->addItem("自定义地址", QString());
+    for (auto it = endpoints.begin(); it != endpoints.end(); ++it)
+      if (validServer(it.value().toString(), false))
+        queues->addItem(it.key(), it.value().toString());
+    auto destinations = std::make_shared<QStringList>(QStringList{
+        "", SimClient().base_url(), qEnvironmentVariable("GMP_CAE_CLOUD_URL")});
+    (*destinations)[location->currentIndex()] = server->text();
+    connect(location, &QComboBox::currentIndexChanged, box,
+            [=, last = location->currentIndex()](int n) mutable {
+              (*destinations)[last] = server->text();
+              last = n;
+              server->setText(destinations->at(n));
+            });
+    auto syncQueue = [=] {
+      queues->setCurrentIndex(qMax(0, queues->findData(server->text())));
+    };
+    syncQueue();
+    connect(location, &QComboBox::currentIndexChanged, box, syncQueue);
+    connect(queues, &QComboBox::currentIndexChanged, box, [=](int i) {
+      if (i > 0)
+        server->setText(queues->currentData().toString());
+    });
+    connect(server, &QLineEdit::textChanged, box, syncQueue);
+    auto timing =
+        choice(f, "提交时间", "caeWhen", {"立即", "等待", "指定时间"});
+    auto delay = new QSpinBox;
+    delay->setObjectName("caeDelay");
+    delay->setRange(1, 604800);
+    delay->setSuffix(" 秒");
+    delay->setValue(p.value("wait_seconds", 60).toInt());
+    f->addRow("等待时长", delay);
+    auto at = new QDateTimeEdit(QDateTime::currentDateTime().addSecs(300));
+    at->setDisplayFormat("yyyy-MM-dd HH:mm:ss");
+    at->setCalendarPopup(true);
+    at->setObjectName("caeAt");
+    auto saved = QDateTime::fromString(p["submit_at"].toString(), Qt::ISODate);
+    if (saved.isValid())
+      at->setDateTime(saved);
+    f->addRow("本机时间", at);
+    timing->setCurrentIndex(qBound(0, p["timing"].toInt(), 2));
     auto exec = edit(f, "可执行文件", "caeExec",
                      p.value("exec", settings["exec_path"]).toString());
     auto args = edit(f, "附加参数", "caeArgs",
@@ -2020,27 +2075,44 @@ class CaeWorkspace : public QObject {
     parallel->addRow("使用处理器数（MPI）", ranks);
     auto change = [=] {
       bool local = location->currentIndex() == 0;
+      f->setRowVisible(delay, timing->currentIndex() == 1);
+      f->setRowVisible(at, timing->currentIndex() == 2);
+      f->setRowVisible(queues, !local);
       f->setRowVisible(server, !local);
       f->setRowVisible(exec, local);
       f->setRowVisible(args, local);
       tabs->setTabEnabled(1, local);
       notice(w->active_model_name_ + "  ·  完整分析  ·  " +
-             (local ? "本地立即提交" : "计算节点和资源由 LIMS 调度"));
+             (timing->currentIndex() ? "等待期间请保持当前工程打开"
+              : local                ? "本地立即提交"
+                                     : "每个队列使用独立的 LIMS 服务地址"));
     };
+    connect(timing, &QComboBox::currentIndexChanged, box, change);
     connect(location, &QComboBox::currentIndexChanged, box, change);
     change();
     auto a = line(l);
     button(a, "确定", "caeOK", [=]() mutable {
-      auto url = QUrl(server->text().trimmed());
+      bool cloud = location->currentIndex() == 2;
       if (location->currentIndex() &&
-          (url.host().isEmpty() || !url.userInfo().isEmpty() ||
-           (url.scheme() != "http" && url.scheme() != "https"))) {
-        notice("请填写不带凭据的 LIMS HTTP 或 HTTPS 地址");
+          !validServer(server->text().trimmed(), cloud)) {
+        notice(cloud ? "云端队列需要不含凭据的 HTTPS 服务地址"
+                     : "请输入不含凭据的 HTTP 或 HTTPS 服务地址");
         return;
       }
-      p["queue"] = location->currentIndex() == 1;
-      p["type"] = p["queue"].toBool() ? "队列" : "本地";
-      p["server"] = server->text().trimmed();
+      if (timing->currentIndex() == 2 &&
+          at->dateTime() <= QDateTime::currentDateTime()) {
+        notice("指定时间必须晚于当前时间");
+        return;
+      }
+      p["timing"] = timing->currentIndex();
+      p["wait_seconds"] = delay->value();
+      p["submit_at"] = at->dateTime().toString(Qt::ISODate);
+      p["queue"] = location->currentIndex() != 0;
+      p["cloud"] = cloud;
+      p["queue_name"] =
+          location->currentIndex() ? queues->currentText() : QString();
+      p["type"] = cloud ? "云端" : p["queue"].toBool() ? "队列" : "本地";
+      p["server"] = p["queue"].toBool() ? server->text().trimmed() : QString();
       p["description"] = desc->text();
       p["exec"] = exec->text().trimmed();
       p["extra_args"] = args->text();
@@ -2114,9 +2186,9 @@ class CaeWorkspace : public QObject {
       if (!save("Jobs", {}, key, history))
         return false;
     }
-    for (auto k :
-         {"start_time", "duration", "exodus", "csv", "log", "job_id", "state",
-          "reason", "exit_code", "history", "args", "solver_id"})
+    for (auto k : {"start_time", "scheduled_at", "duration", "exodus", "csv",
+                   "log", "job_id", "state", "reason", "exit_code", "history",
+                   "args", "solver_id"})
       p.remove(k);
     p.remove("submitted_settings");
     p["status"] = "Created";
@@ -2144,6 +2216,19 @@ class CaeWorkspace : public QObject {
       return;
     if (reconnect && !pendingRemote(data(row("Jobs", name))))
       return;
+    auto config = data(row("Jobs", name));
+    if (config["queue"].toBool() &&
+        !validServer(config["server"].toString(), config["cloud"].toBool())) {
+      notice("请先在作业编辑器中核对服务地址");
+      return;
+    }
+    int mode = reconnect ? 0 : config["timing"].toInt();
+    auto due =
+        QDateTime::fromString(config["submit_at"].toString(), Qt::ISODate);
+    if (mode == 2 && (!due.isValid() || due <= QDateTime::currentDateTime())) {
+      notice("指定时间已过，请编辑提交时间");
+      return;
+    }
     if (!reconnect && !snapshot(name))
       return;
     auto r = row("Jobs", name);
@@ -2152,16 +2237,66 @@ class CaeWorkspace : public QObject {
       return;
     if (!reconnect) {
       Data config;
-      for (auto key : {"server", "queue", "description", "exec", "extra_args",
-                       "use_mpi", "mpi_ranks"})
+      for (auto key : {"server", "queue", "queue_name", "cloud", "timing",
+                       "wait_seconds", "submit_at", "description", "exec",
+                       "extra_args", "use_mpi", "mpi_ranks"})
         config[key] = p.value(key);
       p["submitted_settings"] = QString::fromUtf8(
           QJsonDocument::fromVariant(config).toJson(QJsonDocument::Compact));
-      p["start_time"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+      if (mode == 1)
+        due = QDateTime::currentDateTime().addSecs(p["wait_seconds"].toInt());
+      p["status"] = mode ? "Waiting" : "Submitted";
+      if (mode)
+        p["scheduled_at"] = due.toString(Qt::ISODateWithMs);
+      else
+        p["start_time"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    } else {
       p["status"] = "Submitted";
-      if (!save("Jobs", name, name, p))
-        return;
+      p.remove("reason");
+      p.remove("duration");
     }
+    if (!save("Jobs", name, name, p))
+      return;
+    if (mode) {
+      auto key = id(row("Jobs", name));
+      auto sid = w->model_session_.session_id();
+      running = name;
+      dispatchTimer.disconnect();
+      connect(&dispatchTimer, &QTimer::timeout, this, [=] {
+        auto item = row("Jobs", name);
+        if (sid != w->model_session_.session_id() || !item || id(item) != key ||
+            running != name) {
+          dispatchTimer.stop();
+          running.clear();
+          return;
+        }
+        if (QDateTime::currentDateTime() < due ||
+            QApplication::activeModalWidget() ||
+            w->active_ui_context_.mesh_running ||
+            w->active_ui_context_.job_running)
+          return;
+        dispatchTimer.stop();
+        running.clear();
+        auto state = data(item);
+        if (state["status"] != "Waiting") {
+          refreshJob(name);
+          return;
+        }
+        state["status"] = "Submitted";
+        state["start_time"] =
+            QDateTime::currentDateTime().toString(Qt::ISODate);
+        if (save("Jobs", name, name, state))
+          dispatch(name);
+      });
+      dispatchTimer.start(250);
+      monitor(name);
+      return;
+    }
+    dispatch(name);
+  }
+  void dispatch(QString name) {
+    auto r = row("Jobs", name);
+    auto p = data(r);
     running = name;
     terminating = false;
     auto sid = w->model_session_.session_id();
@@ -2237,6 +2372,16 @@ class CaeWorkspace : public QObject {
                               QMessageBox::No) != QMessageBox::Yes ||
         name != running)
       return;
+    if (dispatchTimer.isActive()) {
+      dispatchTimer.stop();
+      running.clear();
+      auto state = data(row("Jobs", name));
+      state["status"] = "Terminated";
+      state["reason"] = "已取消等待，尚未提交";
+      save("Jobs", name, name, state);
+      refreshJob(name);
+      return;
+    }
     if (remote)
       remote->cancel();
     else {
@@ -2272,6 +2417,10 @@ class CaeWorkspace : public QObject {
                      .arg(p["exodus"].toString(), p["csv"].toString()));
     auto a = line(l);
     auto kill = button(a, "终止…", "caeKill", [=] { killJob(name); });
+    auto detach = button(a, "断开监控", "caeDetach", [this, name] {
+      if (remote && running == name)
+        remote->detach();
+    });
     bool resume = pendingRemote(p);
     auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
                         [=] { submit(name, resume); });
@@ -2286,14 +2435,26 @@ class CaeWorkspace : public QObject {
       auto d = data(row("Jobs", name));
       bool live = running == name;
       auto state = d["status"].toString();
+      detach->setVisible(live && remote);
+      detach->setEnabled(!d["job_id"].toString().isEmpty() &&
+                         state != "Downloading");
       kill->setEnabled(live && (!remote || !d["job_id"].toString().isEmpty()) &&
                        state != "Downloading");
-      notice(QString("%1   %2   %3   %4\n%5")
-                 .arg(state, d["state"].toString(), d["job_id"].toString(),
-                      d["duration"].toString(), d["reason"].toString()));
-      auto text = live ? (remote ? remote->liveLog()
-                                 : w->moose_panel_->log_text().mid(logStart))
-                       : readText(d["log"].toString());
+      if (state == "Waiting")
+        notice(live ? "等待提交 · " + d["scheduled_at"].toString()
+                    : "等待已中断，请核对时间后重新提交");
+      else
+        notice(QString("%1   %2   %3   %4\n%5")
+                   .arg(state, d["state"].toString(), d["job_id"].toString(),
+                        d["duration"].toString(), d["reason"].toString()));
+      QString text;
+      if (state == "Waiting")
+        text = "输入快照已就绪，尚未启动求解。";
+      else if (live)
+        text = remote ? remote->liveLog()
+                      : w->moose_panel_->log_text().mid(logStart);
+      else
+        text = readText(d["log"].toString());
       text.remove(QRegularExpression("\\x1b\\[[0-9;]*m"));
       if (log->toPlainText() == text && !text.isEmpty())
         return;
@@ -2979,14 +3140,164 @@ class CaeWorkspace : public QObject {
     show();
   }
 
-  void replay() {
-    auto l = window("运行建模脚本", 550);
+  QJsonObject recordStart;
+  QString recordingName;
+  QAction *stopRecording = nullptr;
+  QDir macroDir() const {
+    auto path = w->property("profileDirectory").toString();
+    if (path.isEmpty())
+      path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return QDir(path + "/macros");
+  }
+  void macroManager(QString note = {}) {
+    auto l = window("宏管理器", 500);
+    box->setProperty("helpTopic", 12);
+    auto files = new QListWidget;
+    files->setObjectName("macroFiles");
+    l->addWidget(files);
+    auto reload = [=] {
+      files->clear();
+      files->addItems(macroDir().entryList(
+          {"*.json"}, QDir::Files | QDir::NoSymLinks, QDir::Name));
+      files->setCurrentRow(0);
+    };
+    reload();
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    int number = 1;
+    while (macroDir().exists(QString("Macro-%1.json").arg(number)))
+      ++number;
+    auto name = edit(f, "名称", "macroName", QString("Macro-%1").arg(number));
+    auto actions = line(l);
+    button(actions, "创建…", "macroCreate", [=] {
+      auto n = name->text().trimmed();
+      if (!QRegularExpression("^[A-Za-z0-9_-]{1,64}$").match(n).hasMatch() ||
+          macroDir().exists(n + ".json")) {
+        notice("请用字母、数字、下划线或短横线指定新名称");
+        return;
+      }
+      auto state = w->native_model_rpc("cae_session_get", {});
+      auto start = w->native_model_rpc("cae_model_read", state);
+      if (!start["ok"].toBool()) {
+        notice("无法读取模型");
+        return;
+      }
+      recordStart = start;
+      recordingName = n;
+      stopRecording->setVisible(true);
+      close();
+      w->statusBar()->showMessage("正在记录新增对象 · 文件 → 停止录制");
+    });
+    button(actions, "运行…", "macroRun", [=] {
+      if (!files->currentItem())
+        return;
+      QFile in(macroDir().filePath(files->currentItem()->text()));
+      if (!in.open(QIODevice::ReadOnly) || in.size() > 256 * 1024) {
+        notice("无法读取宏，请重新加载");
+        return;
+      }
+      replay(QString::fromUtf8(in.readAll()));
+    });
+    button(actions, "删除…", "macroDelete", [=] {
+      if (!files->currentItem())
+        return;
+      auto n = files->currentItem()->text();
+      if (QMessageBox::question(box, "删除宏", "确定删除 " + n + "？") ==
+          QMessageBox::Yes) {
+        if (!macroDir().remove(n)) {
+          notice("删除失败，请检查文件权限");
+          return;
+        }
+        reload();
+      }
+    });
+    button(actions, "重新加载", "macroReload", reload);
+    button(actions, "关闭", "caeClose", [this] { close(); });
+    notice(note.isEmpty()
+               ? "录制同一模型新增对象的 MCP 可写字段，按“文件 → 停止录制”保存 "
+                 "JSON。现有对象修改、删除和视口动作不录制。"
+               : note);
+    show();
+  }
+  void finishMacro() {
+    if (recordStart.isEmpty())
+      return;
+    auto before = recordStart;
+    recordStart = {};
+    stopRecording->setVisible(false);
+    w->statusBar()->clearMessage();
+    auto current = w->native_model_rpc("cae_session_get", {});
+    auto after = w->native_model_rpc("cae_model_read", before);
+    if (!after["ok"].toBool()) {
+      macroManager("模型会话已切换，未保存跨模型录制");
+      return;
+    }
+    QSet<QString> ids;
+    for (auto entry : before["objects"].toArray())
+      ids.insert(entry.toObject()["object_id"].toString());
+    QJsonArray ops;
+    QStringList ignored;
+    for (auto item : after["objects"].toArray()) {
+      auto object = item.toObject();
+      if (ids.contains(object["object_id"].toString()))
+        continue;
+      QString kind = object["kind"].toString();
+      auto keys = current["writable_fields"].toObject()[kind].toArray();
+      if (keys.empty() || kind == "Parts" ||
+          !object["parent_id"].toString().isEmpty()) {
+        ignored << object["name"].toString();
+        continue;
+      }
+      auto source = object["params"].toObject();
+      QJsonObject fields;
+      for (auto key : keys) {
+        auto v = source.value(key.toString());
+        if (v.isBool() || v.isString() || v.isDouble())
+          fields.insert(key.toString(), v);
+      }
+      ops.append(QJsonObject{{"op", "create"},
+                             {"kind", kind},
+                             {"name", object["name"]},
+                             {"set", fields}});
+    }
+    auto bytes = QJsonDocument(ops).toJson();
+    if (ops.isEmpty() || ops.size() > 64 || bytes.size() > 256 * 1024) {
+      macroManager("没有可记录的新增对象，或超过 64 条 / 256 KiB 限制");
+      return;
+    }
+    auto folder = macroDir();
+    QFile file(folder.filePath(recordingName + ".json"));
+    if (!folder.mkpath(".") ||
+        !file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+      macroManager("未保存宏，请检查文件名或目录权限");
+      return;
+    }
+    if (file.write(bytes) != bytes.size() || !file.flush()) {
+      file.remove();
+      macroManager("宏文件写入失败");
+      return;
+    }
+    file.close();
+    macroManager(QString("已记录 %1 个新增对象的可写字段 · %2")
+                     .arg(ops.size())
+                     .arg(recordingName) +
+                 (ignored.isEmpty() ? "" : " · 未记录 " + ignored.join("、")));
+  }
+
+  void replay(QString initial = {}) {
+    auto l = window("运行脚本", 610);
+    box->setProperty("helpTopic", 12);
     auto script = new QPlainTextEdit;
     script->setObjectName("caeScript");
     script->setFixedHeight(226);
     script->setPlaceholderText(
         "粘贴 cae_model_apply 的 operations 数组，或打开本地 JSON 文件");
     l->addWidget(script);
+    auto history = new QPlainTextEdit;
+    history->setObjectName("scriptHistory");
+    history->setReadOnly(true);
+    history->setFixedHeight(72);
+    l->addWidget(history);
     auto actions = line(l);
     button(actions, "打开…", "openScript", [=] {
       auto loc = QFileDialog::getOpenFileName(box, "打开建模脚本", {},
@@ -3019,10 +3330,23 @@ class CaeWorkspace : public QObject {
         notice("需要 1～64 条操作组成的 JSON 数组");
         return;
       }
-      for (auto op : doc.array()) {
-        if (op.toObject()["op"] != "create") {
-          notice("此入口仅回放创建操作");
+      if (script->toPlainText().toUtf8().size() > 256 * 1024) {
+        notice("脚本超过 256 KiB");
+        return;
+      }
+      auto ops = doc.array();
+      for (int i = 0; i < ops.size(); ++i) {
+        auto op = ops.at(i).toObject();
+        auto action = op["op"].toString();
+        if (!QStringList{"create", "update", "rename", "delete"}.contains(
+                action)) {
+          notice(
+              QString("第 %1 项 · 未支持的操作，请修改后重新检查").arg(i + 1));
           return;
+        }
+        if (action == "create" && op["alias"].toString().isEmpty()) {
+          op["alias"] = QString("new_%1").arg(i);
+          ops[i] = op;
         }
       }
       auto state = w->native_model_rpc("cae_session_get", {});
@@ -3035,19 +3359,41 @@ class CaeWorkspace : public QObject {
                           {"expected_revision", state["model_revision"]},
                           {"request_id", QUuid::createUuid().toString()},
                           {"dry_run", true},
-                          {"operations", doc.array()}};
+                          {"operations", ops}};
       auto result = w->native_model_rpc("cae_model_apply", request);
       if (!result["ok"].toBool()) {
-        notice(result["code"].toString() + " · " + result["error"].toString());
+        auto reason = result["code"].toString() + " · " +
+                      result["field"].toString() + " " +
+                      result["error"].toString();
+        notice("预检未通过 · " + reason + " · 请修正后重试");
+        history->appendPlainText("未写入 · " + reason);
         return;
       }
       *checked = request;
       run->setEnabled(true);
-      notice(QString("检查通过 · 将创建 %1 个对象 · 版本 %2 · 尚未写入")
+      notice(QString("检查通过 · 将执行 %1 项操作 · 版本 %2 · 尚未写入")
                  .arg(doc.array().size())
                  .arg(state["model_revision"].toInteger()));
     });
     actions->addWidget(run);
+    auto undo = new QPushButton("撤销本次创建");
+    undo->setObjectName("undoScript");
+    undo->setEnabled(false);
+    actions->addWidget(undo);
+    auto inverse = std::make_shared<QJsonObject>();
+    connect(undo, &QPushButton::clicked, box, [=] {
+      QScopedValueRollback<bool> guard(changing, true);
+      auto result = w->native_model_rpc("cae_model_apply", *inverse);
+      if (!result["ok"].toBool()) {
+        notice("撤销未执行 · " + result["code"].toString());
+        return;
+      }
+      undo->setEnabled(false);
+      run->setEnabled(false);
+      *checked = {};
+      history->appendPlainText("已撤销本批新增对象");
+      notice("已撤销创建 · 已失效的派生输入仍需重新生成");
+    });
     connect(run, &QPushButton::clicked, box, [=] {
       run->setEnabled(false);
       if (checked->isEmpty())
@@ -3063,15 +3409,37 @@ class CaeWorkspace : public QObject {
         notice(result["code"].toString() + " · 请重新检查");
         return;
       }
-      auto text = QString("已创建 %1 个对象 · 版本 %2 · 请求 %3")
+      QJsonArray reverse;
+      bool reversible = true;
+      for (auto item : request["operations"].toArray()) {
+        auto op = item.toObject();
+        auto key =
+            result["aliases"].toObject()[op["alias"].toString()].toString();
+        if (op["op"] != "create" || key.isEmpty()) {
+          reversible = false;
+          break;
+        }
+        reverse.prepend(QJsonObject{{"op", "delete"}, {"object_id", key}});
+      }
+      *inverse = request;
+      (*inverse)["operations"] = reverse;
+      (*inverse)["request_id"] = QUuid::createUuid().toString();
+      (*inverse)["expected_revision"] = result["model_revision"];
+      undo->setEnabled(reversible);
+      auto text = QString("成功 · %1 项变更 · 版本 %2")
                       .arg(result["changed"].toArray().size())
-                      .arg(result["model_revision"].toInteger())
-                      .arg(request["request_id"].toString());
+                      .arg(result["model_revision"].toInteger());
+      history->appendPlainText(text + " · " + request["request_id"].toString());
+      for (auto id : result["changed"].toArray())
+        history->appendPlainText(id.toString());
       notice(text);
       qInfo().noquote() << text;
     });
     button(actions, "关闭", "caeClose", [this] { close(); });
-    notice("仅支持本地 MCP 建模命令中的创建操作。检查通过后可执行。");
+    script->setPlainText(initial);
+    notice(
+        "MCP JSON · "
+        "创建、更新、重命名和删除。整批检查后提交，仅纯创建批次可直接撤销。");
     show();
   }
 
@@ -3216,38 +3584,120 @@ class CaeWorkspace : public QObject {
                          QString("http://127.0.0.1:%1").arg(port)});
   }
 
-  void exchange() {
+  const QStringList transferFilters = {
+      "Sketch (*.yaml *.yml)", "BREP (*.brep)", "STEP (*.step *.stp)",
+      "IGES (*.iges *.igs)", "Abaqus Input File (*.inp)"};
+  void importPart() {
     if (w->active_sketch_doc_) {
       notice("请先完成或取消当前草图");
       return;
     }
-    auto l = window("导入与导出", 510);
+    close();
+    auto dialog = new QFileDialog(w, "导入部件");
+    dialog->setObjectName("partFileDialog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setOption(QFileDialog::DontUseNativeDialog);
+    dialog->setNameFilters(transferFilters.mid(1));
+    dialog->selectNameFilter(transferFilters[2]);
+    dialog->setFileMode(QFileDialog::ExistingFile);
+    connect(dialog, &QFileDialog::accepted, this, [=] {
+      int k = transferFilters.indexOf(dialog->selectedNameFilter());
+      if (k >= 1 && !dialog->selectedFiles().isEmpty())
+        exchange(1, k, dialog->selectedFiles().first());
+    });
+    dialog->open();
+  }
+  void exchange(int direction = 0, int initial = 0, QString selectedFile = {}) {
+    if (w->active_sketch_doc_) {
+      notice("请先完成或取消当前草图");
+      return;
+    }
+    auto l = window(direction == 1   ? "导入部件"
+                    : direction == 2 ? "导出部件"
+                                     : "导入与导出",
+                    545);
+    box->setProperty("helpTopic", 12);
     auto f = new QFormLayout;
     l->addLayout(f);
-    auto format =
-        choice(f, "对象", "exchangeKind", {"草图 · YAML", "部件 · BREP"});
+    auto format = choice(f, "对象", "exchangeKind",
+                         {"草图 · YAML", "部件 · BREP", "部件 · STEP",
+                          "部件 · IGES", "独立网格 · Abaqus INP"});
     auto list = choice(f, "导出源", "exchangeSource", names("Sketches"));
     auto path = edit(f, "文件", "exchangePath", "");
+    const auto filters = transferFilters;
+    auto options = new QTabWidget;
+    options->setObjectName("transferOptions");
+    l->addWidget(options);
+    auto page = [&](QString label) {
+      auto tab = new QWidget;
+      options->addTab(tab, label);
+      return new QFormLayout(tab);
+    };
+    auto namesPage = page("名称与修复");
+    auto nameField = edit(namesPage, "名称", "transferName", "");
+    auto repair = new QCheckBox("修复几何并检查有效性");
+    repair->setObjectName("transferRepair");
+    namesPage->addRow(repair);
+    auto attributes = page("部件属性");
+    attributes->addRow("建模空间", new QLabel("三维"));
+    attributes->addRow("类型", new QLabel("可变形 · 单个部件"));
+    auto scaling = page("缩放");
+    auto multiply = new QCheckBox("所有长度乘以");
+    multiply->setObjectName("transferMultiply");
+    auto scale = new QDoubleSpinBox;
+    scale->setObjectName("transferScale");
+    scale->setDecimals(8);
+    scale->setRange(.00000001, 1.e8);
+    scale->setValue(1);
+    scaling->addRow(multiply, scale);
+    scale->setEnabled(false);
+    connect(multiply, &QCheckBox::toggled, scale, &QWidget::setEnabled);
     auto group = line(l);
     button(group, "浏览…", "exchangeBrowse", [=] {
+      if (direction == 2) {
+        auto dest =
+            QFileDialog::getSaveFileName(box, "导出部件", list->currentText(),
+                                         filters.at(format->currentIndex()));
+        if (!dest.isEmpty())
+          path->setText(dest);
+        return;
+      }
       auto file = QFileDialog::getOpenFileName(
-          box, "导入", {},
-          format->currentIndex() ? "BREP (*.brep)" : "Sketch (*.yaml *.yml)");
+          box, "导入", {}, filters.at(format->currentIndex()));
       if (!file.isEmpty())
         path->setText(file);
     });
     auto scope = new QLabel;
     scope->setWordWrap(true);
     l->addWidget(scope);
+    scope->setObjectName("lossReport");
+    connect(path, &QLineEdit::textChanged, box, [=](QString text) {
+      nameField->setText(QFileInfo(text).completeBaseName());
+    });
     auto explain = [=] {
       int k = format->currentIndex();
       list->clear();
-      list->addItems(names(k ? "Parts" : "Sketches"));
-      scope->setText(
-          k ? "仅传递几何拓扑。材料、集合、载荷与特征历史不随 BREP 传递。"
-            : "仅传递二维图元和约束。导入为独立 XY 草图，不含父面或特征关联。");
+      list->addItems(names(k == 4 ? "Mesh" : k ? "Parts" : "Sketches"));
+      f->setRowVisible(list, direction != 1);
+      options->setVisible(direction != 2 && k >= 2);
+      repair->setVisible(k != 4);
+      options->setTabVisible(1, k != 4);
+      options->setTabVisible(2, k != 4);
+      options->setCurrentIndex(0);
+      if (direction == 1)
+        box->setWindowTitle("从 " + format->currentText().section(" · ", 1) +
+                            " 文件创建部件");
+      scope->setText(k == 4 ? "仅支持独立 C3D4、C3D8 体网格与 MSH 2.2 "
+                              "ASCII。保留编号与坐标原值，忽略分组及边界。"
+                     : k ? "仅传递几何拓扑。CAD 按 mm "
+                           "交换，请核对工程单位、比例和拓扑变化。"
+                         : "仅传递二维图元和约束。导入为独立 XY "
+                           "草图，不含父面或特征关联。");
       path->clear();
+      if (!selectedFile.isEmpty() && k == initial)
+        path->setText(selectedFile);
     };
+    format->setCurrentIndex(initial);
     connect(format, &QComboBox::currentIndexChanged, box, explain);
     explain();
     auto progress = new QProgressBar;
@@ -3255,8 +3705,8 @@ class CaeWorkspace : public QObject {
     progress->setRange(0, 100);
     progress->setValue(0);
     auto fields = line(l);
-    auto clear = button(fields, "取消导入", "stopImport", [this] {
-      exchange();
+    auto clear = button(fields, "取消导入", "stopImport", [=] {
+      exchange(direction, format->currentIndex());
       notice("已取消，模型未改变");
     });
     clear->setEnabled(false);
@@ -3265,16 +3715,20 @@ class CaeWorkspace : public QObject {
     ok->setEnabled(false);
     fields->addWidget(ok);
     auto exportFile = button(group, "导出…", "exportFile", [=] {
-      bool part = format->currentIndex();
-      auto p = data(row(part ? "Parts" : "Sketches", list->currentText()));
+      int k = format->currentIndex();
+      bool part = k != 0;
+      auto p = data(row(k == 4 ? "Mesh"
+                        : part ? "Parts"
+                               : "Sketches",
+                        list->currentText()));
       if (p.isEmpty()) {
         notice("请先选择导出源");
         return;
       }
       auto dest = path->text().trimmed();
       if (dest.isEmpty())
-        dest = QFileDialog::getSaveFileName(
-            box, "导出", list->currentText() + (part ? ".brep" : ".yaml"));
+        dest = QFileDialog::getSaveFileName(box, "导出", list->currentText(),
+                                            filters.at(k));
       if (dest.isEmpty())
         return;
       if (QFileInfo::exists(dest)) {
@@ -3284,7 +3738,20 @@ class CaeWorkspace : public QObject {
       QElapsedTimer timer;
       timer.start();
       bool saved = false;
-      if (part)
+      if (k >= 2) {
+        CaeInterchange transfer;
+        CaeProgress task;
+        auto src = p.value(k == 4 ? "path" : "brep").toString();
+        if (!task.run(box, "导出并回读", list->currentText(),
+                      [&] { transfer.convert(src, k, true, 1, task); })) {
+          notice(task.stop ? "已取消导出"
+                           : task.error + " · 请核对源和目标格式后重试");
+          return;
+        }
+        saved = QFile::copy(transfer.output, dest);
+        if (saved)
+          scope->setText(transfer.report);
+      } else if (part)
         saved = QFile::copy(p["brep"].toString(), dest);
       else {
         auto content = p["data"].toByteArray();
@@ -3340,7 +3807,29 @@ class CaeWorkspace : public QObject {
           notice(info.fileName() + " · 导入失败 · " + reason +
                  "。请核对格式或重新导出后重试");
         };
-        if (format->currentIndex()) {
+        std::shared_ptr<CaeInterchange> converted;
+        int k = format->currentIndex();
+        if (k >= 2) {
+          converted = std::make_shared<CaeInterchange>();
+          CaeProgress task;
+          auto factor = multiply->isChecked() ? scale->value() : 1.;
+          bool fix = repair->isChecked() && k != 4;
+          if (!task.run(active, "导入并校验", info.fileName(), [&] {
+                converted->convert(file, k, false, factor, task, fix);
+              })) {
+            retry(task.stop ? "已取消读取" : task.error);
+            return;
+          }
+          multiply->setEnabled(false);
+          scale->setEnabled(false);
+          repair->setEnabled(false);
+          kind = k == 4 ? "Mesh" : "Parts";
+          p["type"] = k == 4 ? "Mesh" : "Part";
+          p["transfer_report"] = converted->report;
+          p["source_format"] = format->currentText();
+          scope->setText(converted->report);
+          description = format->currentText();
+        } else if (format->currentIndex()) {
           CaeGeometry geometry;
           CaeProgress task;
           bool parsed = task.run(active, "读取 BREP", info.fileName(),
@@ -3389,14 +3878,14 @@ class CaeWorkspace : public QObject {
                    .arg(timer->elapsed()));
         progress->setValue(80);
         ok->setEnabled(true);
-        connect(ok, &QPushButton::clicked, box, [=] {
+        connect(ok, &QPushButton::clicked, box, [=]() mutable {
           if (session != w->model_session_.session_id() ||
               w->active_sketch_doc_) {
             close();
             notice("请在当前模型重新读取");
             return;
           }
-          if (kind == "Parts" &&
+          if (kind != "Sketches" &&
               (info.lastModified() != QFileInfo(file).lastModified() ||
                info.size() != QFileInfo(file).size())) {
             notice("文件已改变，请重新读取");
@@ -3404,15 +3893,42 @@ class CaeWorkspace : public QObject {
           }
           QElapsedTimer elapsed;
           elapsed.start();
-          auto created = w->add_child_item(w->find_root_item(kind),
-                                           info.completeBaseName(), kind, p);
+          QString target =
+              converted ? nameField->text().trimmed() : info.completeBaseName();
+          QString stored;
+          if (converted) {
+            if (target.isEmpty() || row(kind, target)) {
+              notice("请输入不重复的名称");
+              return;
+            }
+            QString base = w->project_path_.isEmpty()
+                               ? QStandardPaths::writableLocation(
+                                     QStandardPaths::AppLocalDataLocation)
+                               : project_case_work_dir(w->project_path_);
+            QDir folder(base + "/imports");
+            stored = folder.filePath(
+                QUuid::createUuid().toString(QUuid::WithoutBraces) +
+                (k == 4 ? ".msh" : ".brep"));
+            if (base.isEmpty() || !folder.mkpath(".") ||
+                !QFile::copy(converted->output, stored)) {
+              notice("无法保存转换结果，请检查目录权限");
+              return;
+            }
+            p[k == 4 ? "path" : "brep"] = stored;
+          }
+          auto created =
+              w->add_child_item(w->find_root_item(kind), target, kind, p);
           if (!created) {
+            if (!stored.isEmpty())
+              QFile::remove(stored);
             notice("创建失败，请复核模型");
             return;
           }
           auto name = created->text(0);
           w->model_tree_->setCurrentItem(created);
-          exchange();
+          exchange(direction, converted ? k : 0);
+          if (converted)
+            box->findChild<QLabel *>("lossReport")->setText(converted->report);
           box->findChild<QProgressBar *>()->setValue(100);
           notice(QString("已导入 %1 · %2 · 写入 %3 ms")
                      .arg(name, description)
@@ -3420,11 +3936,38 @@ class CaeWorkspace : public QObject {
         });
       });
     });
-    Q_UNUSED(inspect);
+    auto report = button(group, "保存报告…", "saveTransferReport", [=] {
+      auto file =
+          QFileDialog::getSaveFileName(box, "保存转换报告", {}, "Text (*.txt)");
+      if (file.isEmpty())
+        return;
+      QSaveFile out(file);
+      auto content = (format->currentText() + "\n" + path->text() + "\n" +
+                      scope->text() + "\n")
+                         .toUtf8();
+      if (!out.open(QIODevice::WriteOnly) ||
+          out.write(content) != content.size() || !out.commit())
+        notice("无法保存报告，请核对路径和权限");
+      else
+        notice("已保存 " + file);
+    });
+    auto enableReport = [=] {
+      report->setEnabled(scope->text().contains("回读") &&
+                         !path->text().isEmpty());
+    };
+    connect(path, &QLineEdit::textChanged, box,
+            [=] { report->setEnabled(false); });
+    connect(exportFile, &QPushButton::clicked, box, enableReport);
+    connect(progress, &QProgressBar::valueChanged, box, enableReport);
+    report->setEnabled(false);
+    exportFile->setVisible(direction != 1);
+    for (QWidget *item : QList<QWidget *>{inspect, clear, ok})
+      item->setVisible(direction != 2);
     auto tools = line(l);
     button(tools, "操作帮助", "exchangeHelp", [=] { help(box); });
     button(tools, "重建显示…", "exchangeRebuild", [=] {
-      if (!format->currentIndex() || list->currentText().isEmpty()) {
+      if (!format->currentIndex() || format->currentIndex() == 4 ||
+          list->currentText().isEmpty()) {
         notice("请选择已有 BREP 部件");
         return;
       }
@@ -3458,7 +4001,13 @@ class CaeWorkspace : public QObject {
     f->addRow("网格不透明度", opacity);
     connect(opacity, &QSlider::valueChanged, box,
             [this](int pct) { v->mesh_opacity_->setValue(pct / 100.); });
-    notice("选择文件，读取并核对内容后确认导入");
+    if (direction) {
+      for (auto key : {"exchangeRebuild", "caeReplay", "mcpTest", "mcpRead"})
+        box->findChild<QPushButton *>(key)->hide();
+      f->setRowVisible(opacity, false);
+    }
+    notice(direction == 2 ? "选择导出源和目标格式，导出后核对回读报告"
+                          : "选择文件，读取并核对内容后确认导入");
     show();
   }
 
@@ -3673,7 +4222,13 @@ public:
     v->array_list_->parentWidget()->hide();
     qApp->installEventFilter(this);
     v->vtk_widget_->setMouseTracking(true);
-    connect(w, &MainWindow::modelAboutToChange, this, [this] { close(); });
+    connect(w, &MainWindow::modelAboutToChange, this, [this] {
+      if (dispatchTimer.isActive()) {
+        dispatchTimer.stop();
+        running.clear();
+      }
+      close();
+    });
     connect(w->findChild<QToolButton *>("caeDisplayGroups"),
             &QToolButton::clicked, this, [this] {
               if (w->module_tabs_->currentIndex() != 5)
@@ -3682,6 +4237,32 @@ public:
     connect(w->action_user_manual_, &QAction::triggered, this,
             [this] { help(QApplication::focusWidget()); });
     auto combo = w->findChild<QComboBox *>("workContextModel");
+    auto file = w->findChild<QMenu *>("fileMenu");
+    for (int i : {1, 2}) {
+      auto menu = file->addMenu(i == 1 ? "导入" : "导出");
+      auto action = menu->addAction("部件…");
+      action->setObjectName(i == 1 ? "importPart" : "exportPart");
+      connect(action, &QAction::triggered, this, [this, i] {
+        if (i == 1)
+          importPart();
+        else
+          exchange(i, 2);
+      });
+    }
+    auto macros = file->addAction("宏管理器…");
+    macros->setObjectName("macroManager");
+    stopRecording = file->addAction("停止录制");
+    stopRecording->setObjectName("macroStop");
+    stopRecording->setVisible(false);
+    connect(macros, &QAction::triggered, this, [this] { macroManager(); });
+    connect(stopRecording, &QAction::changed, this, [this, macros] {
+      macros->setEnabled(!stopRecording->isVisible());
+    });
+    connect(stopRecording, &QAction::triggered, this,
+            [this] { finishMacro(); });
+    auto run = file->addAction("运行脚本…");
+    run->setObjectName("runCaeScript");
+    connect(run, &QAction::triggered, this, [this] { replay(); });
     modelMenu();
     w->cae_switch_model_ = [this](QString name) { switchModel(name); };
     connect(combo, &QComboBox::activated, this, [this, combo](int i) {
@@ -3847,7 +4428,7 @@ public:
       current.clear();
     });
     connect(w->moose_panel_, &MoosePanel::job_finished, this, [this] {
-      if (running.isEmpty() || remote)
+      if (running.isEmpty() || remote || dispatchTimer.isActive())
         return;
       auto name = running;
       running.clear();

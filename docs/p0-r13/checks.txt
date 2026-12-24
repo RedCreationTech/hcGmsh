@@ -1,0 +1,61 @@
+[transfer]
+R13 文件 → 导出部件 · STEP 转换后回读并核对损失报告
+CAE task 导出并回读 Block-A 174 ms ok
+R13 export step 转换前 1 体 · 6 面 · 24 × 10 × 10
+回读后 1 体 · 6 面 · 24 × 10 × 10
+CAD 按 mm 读取，倍率 1。不传递材料、集合、载荷、装配关系和特征历史。
+R13 文件 → 导入部件 · STEP 校验、命名和确认
+CAE task 导入并校验 broken.step 60 ms failed
+CAE task 导入并校验 Copy.step 83 ms ok
+R13 import step 修复后 转换前 1 体 · 6 面 · 24 × 10 × 10
+回读后 1 体 · 6 面 · 24 × 10 × 10
+CAD 按 mm 读取，倍率 1。不传递材料、集合、载荷、装配关系和特征历史。
+R13 文件 → 导出部件 · IGS 转换后回读并核对损失报告
+CAE task 导出并回读 Block-A 114 ms ok
+R13 export igs 转换前 1 体 · 6 面 · 24 × 10 × 10
+回读后 1 体 · 6 面 · 24 × 10 × 10
+CAD 按 mm 读取，倍率 1。不传递材料、集合、载荷、装配关系和特征历史。
+R13 文件 → 导入部件 · IGS 校验、命名和确认
+CAE task 导入并校验 Copy.igs 64 ms ok
+R13 import igs 修复后 转换前 1 体 · 6 面 · 24 × 10 × 10
+回读后 1 体 · 6 面 · 12 × 5 × 5
+CAD 按 mm 读取，倍率 0.5。尺寸或拓扑统计有变化。不传递材料、集合、载荷、装配关系和特征历史。
+R13 文件 → 导出部件 · INP 转换后回读并核对损失报告
+CAE task 导出并回读 bar 101 ms ok
+R13 export inp 回读一致 · 351 节点 · 805 体单元 · 坐标原值，无单位转换。未传递 360 个低维单元、集合、分组、材料与边界条件。
+R13 文件 → 导入部件 · INP 校验、命名和确认
+CAE task 导入并校验 unsupported.inp 59 ms failed
+CAE task 导入并校验 Copy.inp 76 ms ok
+R13 import inp 回读一致 · 351 节点 · 805 体单元 · 坐标原值，无单位转换。未传递 0 个低维单元、集合、分组、材料与边界条件。
+R13 重开工程，检查转换后的独立部件和网格文件
+R13 文件 → 宏管理器，录制手工材料和截面定义
+R13 在同一工程回放，拒绝只读写入和重名冲突
+R13 修正引用和名称，预检两项，整批回放后撤销
+成功 · 2 项变更 · 版本 6
+成功 · 2 项变更 · 版本 8
+R13 按对象 ID 更新、重命名，核对回放结果和引用传播
+成功 · 2 项变更 · 版本 9
+R13 启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 9
+R13 独立 HTTP MCP 进程，令牌拒绝与握手、工具及工程身份
+R13 HTTP PASS 401 bridge_token initialize tools 45 identity
+R13 HTTP 客户端写入预检、幂等与旧版本拒绝，删除测试材料并撤权
+R13 HTTP PASS read_only dry_run create replay stale_revision delete revoke reread
+R13 关闭桥接拒绝访问，同端口重连并复核会话
+R13 HTTP PASS bridge stop reconnect
+cae_ui_r13_transfer PASS
+
+[schedule]
+R13 创建作业并选择云端队列，拦截非 HTTPS 地址与过期时间
+R13 等待提交，核对快照并在启动前取消
+R13 短时延迟后启动失败，保留输入和失败记录
+R13 PASS schedule waiting cancelled failed
+R13 修复运行程序，指定时间启动本地参考计算并核对结果
+R13 solve QVariant(QString, "本地") QVariant(Invalid) QVariant(Invalid) 0.0002
+R13 改用 LIMS 队列立即提交，取得作业编号后断开监控
+R13 remote id "job_20261224_191304_otj8w5" queue QVariant(QString, "C06")
+R13 按原编号重新连接，下载场与历史结果，核对未重复提交
+R13 solve QVariant(QString, "队列") QVariant(QString, "job_20261224_191304_otj8w5") QVariant(QString, "hc_moose-opt") 0.0002
+R13 启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限
+MCP 只读自测通过 · 握手、工具清单、会话和 30 个对象一致 · 版本 1
+cae_ui_r13_schedule PASS
