@@ -1,0 +1,86 @@
+[display]
+R12 逐模块切换，检查旧工作窗和菜单入口
+R12 网格显示组，按单元和节点选择，移除、添加和透明度
+R12 按 F1 直达显示组指导，返回当前操作
+R12 切换部件、体、点、边和面，核对拓扑数量
+CAE task 重建几何显示 Block-A 104 ms ok
+R12 视口悬停预选，Shift 加选，Ctrl 减选，中键完成
+R12 隔离面，撤销、重做、恢复全部并退出
+R12 装配三个实例，隔离两个，移除一个并恢复
+R12 启动独立 MCP 客户端，核对只读工具和工程会话
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 4
+cae_ui_r12_display PASS
+
+[recovery]
+R12 错误 BREP，核对文件、动作、原因和修复提示
+CAE task 读取 BREP broken.brep 59 ms failed
+R12 读取 1024 个实体时取消，原工程可继续编辑
+R12 cancel "BREP" 69 135
+CAE task 读取 BREP Array.brep 169 ms cancelled
+R12 重新读取 6144 个面，预览通过后确认导入
+CAE task 读取 BREP Array.brep 278 ms ok
+R12 PERF import 302 ms gap 63 ticks 8
+R12 中断几何显示重建，核对原部件未被替换
+R12 cancel "rebuild" 35 989
+CAE task 重建几何显示 Array 1176 ms cancelled
+R12 重新生成几何显示，核对 6144 个可选面
+CAE task 重建几何显示 Array 1805 ms ok
+R12 PERF rebuild 1886 ms gap 75 ticks 64
+R12 同一工程保存并重开，核对装配副本与结果引用
+CAE task 读取场结果 Height.e 166 ms ok
+CAE task 保存工程 R12.gmp.yaml 1109 ms ok
+R12 PERF save 1558 ms gap 307 ticks 28
+R12 sizes 723781 3627213 5500312
+R12 cancel "open" -1 177
+CAE task 打开工程 R12.gmp.yaml 184 ms cancelled
+CAE task 打开工程 R12.gmp.yaml 1089 ms ok
+CAE task 读取场结果 Height.e 275 ms ok
+R12 PERF open 2305 ms gap 857 ticks 41
+R12 后台读取 80000 个六面体的 Exodus 场数据
+R12 cancel "field" -1 114
+CAE task 读取场结果 Height.e 151 ms cancelled
+CAE task 读取场结果 Height.e 186 ms ok
+R12 PERF field 414 ms gap 202 ticks 2
+R12 启动独立 MCP 客户端，核对只读工具和工程会话
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 1
+R12 隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读
+R12 MCP PASS invalidated Input Cases only
+MCP PASS dry_run replay stale_revision remove reread
+cae_ui_r12_recovery PASS
+
+[perfonly]
+R12 错误 BREP，核对文件、动作、原因和修复提示
+CAE task 读取 BREP broken.brep 56 ms failed
+R12 读取 1024 个实体时取消，原工程可继续编辑
+R12 cancel "BREP" 33 111
+CAE task 读取 BREP Array.brep 87 ms cancelled
+R12 重新读取 6144 个面，预览通过后确认导入
+CAE task 读取 BREP Array.brep 255 ms ok
+R12 PERF import 289 ms gap 94 ticks 11
+R12 中断几何显示重建，核对原部件未被替换
+R12 cancel "rebuild" 33 883
+CAE task 重建几何显示 Array 988 ms cancelled
+R12 重新生成几何显示，核对 6144 个可选面
+CAE task 重建几何显示 Array 1692 ms ok
+R12 PERF rebuild 1772 ms gap 67 ticks 104
+R12 同一工程保存并重开，核对装配副本与结果引用
+CAE task 读取场结果 Height.e 123 ms ok
+CAE task 保存工程 R12.gmp.yaml 1085 ms ok
+R12 PERF save 1437 ms gap 241 ticks 60
+R12 sizes 723781 3627213 5500312
+R12 cancel "open" 3 194
+CAE task 打开工程 R12.gmp.yaml 197 ms cancelled
+CAE task 打开工程 R12.gmp.yaml 1143 ms ok
+CAE task 读取场结果 Height.e 143 ms ok
+R12 PERF open 1950 ms gap 548 ticks 71
+R12 后台读取 80000 个六面体的 Exodus 场数据
+R12 cancel "field" -1 94
+CAE task 读取场结果 Height.e 93 ms cancelled
+CAE task 读取场结果 Height.e 121 ms ok
+R12 PERF field 510 ms gap 374 ticks 5
+R12 启动独立 MCP 客户端，核对只读工具和工程会话
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 1
+R12 隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读
+R12 MCP PASS invalidated Input Cases only
+MCP PASS dry_run replay stale_revision remove reread
+cae_ui_r12_recovery PASS

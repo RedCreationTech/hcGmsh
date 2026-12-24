@@ -254,6 +254,120 @@ class AssemblyWorkflow final : public QObject {
   QList<QToolButton *> buttons;
   bool active = false, choosing = false, busy = false;
   QString isolated;
+  QSet<QString> hidden;
+  QPointer<QDialog> group;
+  QPointer<QListWidget> items;
+  double opacity = 1.;
+  void resetGroup() {
+    hidden.clear();
+    isolated.clear();
+    opacity = 1.;
+    if (group) {
+      group->hide();
+      group->deleteLater();
+      group = nullptr;
+      items = nullptr;
+    }
+  }
+  void syncGroup() {
+    if (!items)
+      return;
+    QSignalBlocker block(items);
+    for (int i = 0; i < items->count(); ++i) {
+      auto item = items->item(i);
+      auto id = item->data(Qt::UserRole).toString();
+      if (auto r = row(id))
+        item->setText(r->text(0) +
+                      (hidden.contains(id) ? "   ·   已隐藏" : ""));
+      item->setSelected(selected.contains(id));
+    }
+  }
+  void displayGroup() {
+    if (!active)
+      return;
+    if (form || choosing) {
+      say("请先完成或取消当前实例操作");
+      return;
+    }
+    if (group) {
+      group->raise();
+      return;
+    }
+    if (!isolated.isEmpty()) {
+      for (auto m : instances())
+        if (m.id != isolated)
+          hidden.insert(m.id);
+      isolated.clear();
+    }
+    group = new QDialog(w, Qt::Tool);
+    group->setWindowTitle("创建显示组 · 实例");
+    auto layout = new QVBoxLayout(group);
+    layout->addWidget(new QLabel("实例 · Shift 加选，Ctrl 减选"));
+    items = new QListWidget;
+    items->setObjectName("instanceItems");
+    items->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    for (auto m : instances()) {
+      auto it = new QListWidgetItem(m.name, items);
+      it->setData(Qt::UserRole, m.id);
+    }
+    layout->addWidget(items);
+    syncGroup();
+    connect(items, &QListWidget::itemSelectionChanged, group, [this] {
+      selected.clear();
+      for (auto item : items->selectedItems())
+        selected.insert(item->data(Qt::UserRole).toString());
+      safe([&] { selectedMessage(); });
+    });
+    auto slider = new QSlider(Qt::Horizontal);
+    slider->setRange(5, 100);
+    slider->setValue(100);
+    layout->addWidget(new QLabel("不透明度"));
+    layout->addWidget(slider);
+    connect(slider, &QSlider::valueChanged, group, [this](int n) {
+      opacity = n * .01;
+      safe([&] { render(false); });
+    });
+    auto line = new QHBoxLayout;
+    layout->addLayout(line);
+    QStringList keys = {"Remove", "Replace", "Add", "All"},
+                labels = {"移除", "替换 / 隔离", "添加", "全部"};
+    for (int i = 0; i < keys.size(); ++i) {
+      auto b = new QPushButton(labels[i]);
+      b->setObjectName("instance" + keys[i]);
+      line->addWidget(b);
+      connect(b, &QPushButton::clicked, group, [this, i] {
+        if (i != 3 && selected.empty()) {
+          say("请选择实例");
+          return;
+        }
+        if (i == 0)
+          hidden.unite(selected);
+        if (i == 1) {
+          hidden.clear();
+          for (auto m : instances())
+            if (!selected.contains(m.id))
+              hidden.insert(m.id);
+        }
+        if (i == 2)
+          hidden.subtract(selected);
+        if (i == 3)
+          hidden.clear();
+        selected.clear();
+        safe([&] { selectedMessage(); });
+      });
+    }
+    auto done = new QPushButton("关闭并恢复");
+    done->setObjectName("instanceDisplayClose");
+    layout->addWidget(done);
+    connect(done, &QPushButton::clicked, group, &QDialog::reject);
+    connect(group, &QDialog::rejected, this, [this] {
+      resetGroup();
+      safe([&] { render(false); });
+    });
+    group->move(w->mapToGlobal(QPoint(20, 145)));
+    group->show();
+  }
+
   Handles *overlay;
   enum Mode { None, Linear, Radial, Translate, Rotate, Mirror };
   Mode mode = None;
@@ -383,7 +497,7 @@ class AssemblyWorkflow final : public QObject {
     QHash<vtkActor *, QString> next;
     double maxZ = -1e100;
     for (auto m : list) {
-      if (!isolated.isEmpty() && m.id != isolated)
+      if (hidden.contains(m.id) || (!isolated.isEmpty() && m.id != isolated))
         continue;
       if ((!matches(m) && !changed.contains(m.name)) ||
           !m.fields.value("visible", true).toBool())
@@ -397,6 +511,7 @@ class AssemblyWorkflow final : public QObject {
       b->SetUserTransform(t);
       auto paint = a->GetProperty();
       paint->SetAmbient(.30);
+      paint->SetOpacity(opacity);
       auto color =
           palette.value(m.fields.value("color", 0).toInt(), palette.first());
       paint->SetColor(color.redF(), color.greenF(), color.blueF());
@@ -483,7 +598,7 @@ class AssemblyWorkflow final : public QObject {
     if (on == active)
       return;
     active = on;
-    isolated.clear();
+    resetGroup();
     overlay->setVisible(on);
     overlay->setGeometry(v->vtk_widget_->rect());
     closeForm();
@@ -1017,6 +1132,7 @@ class AssemblyWorkflow final : public QObject {
     selectedMessage();
   }
   void selectedMessage() {
+    syncGroup();
     if (!selected.empty()) {
       QScopedValueRollback<bool> guard(busy, true);
       w->model_tree_->setCurrentItem(row(*selected.begin()));
@@ -1574,6 +1690,11 @@ class AssemblyWorkflow final : public QObject {
       safe([&] { complete(); });
       return true;
     }
+    if (e->type() == QEvent::MouseMove && !press && group) {
+      auto r = row(hit(e->position()));
+      hint->setText(r ? "预选 · 实例 " + r->text(0)
+                      : "选择实例 · Shift 加选，Ctrl 减选");
+    }
     if (e->type() == QEvent::MouseMove && press) {
       safe([&] {
         if (drag >= 0)
@@ -1740,7 +1861,11 @@ public:
       b->setToolButtonStyle(Qt::ToolButtonTextOnly);
       buttons << b;
       tools->insertWidget(tools->count() - 1, b, 0, Qt::AlignHCenter);
-      connect(a, &QAction::triggered, this, [this, fn] { safe(fn); });
+      connect(a, &QAction::triggered, this, [this, fn] {
+        if (group)
+          group->reject();
+        safe(fn);
+      });
     };
     tool("instanceCreate", "创建实例…", "创建", [this] { create(); });
     tool("instanceTranslate", "平移…", "平移", [this] { begin(Translate); });
@@ -1756,6 +1881,7 @@ public:
     connect(w->action_undo_, &QAction::triggered, this,
             [this] { safe([&] { undo(); }); });
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
+      resetGroup();
       history.clear();
       cache.clear();
       closeForm();
@@ -1764,6 +1890,8 @@ public:
       colors->setCurrentIndex(0);
       isolated.clear();
     });
+    connect(w->findChild<QToolButton *>("caeDisplayGroups"),
+            &QToolButton::clicked, this, [this] { displayGroup(); });
     tool("instanceIsolate", "隔离或恢复实例", "隔离", [this] {
       if (isolated.isEmpty()) {
         auto id = uid(w->model_tree_->currentItem());
@@ -1805,6 +1933,7 @@ public:
               if (active && !busy && !form && !choosing && r &&
                   r->parent() == root()) {
                 selected = {uid(r)};
+                syncGroup();
                 safe([&] { render(false); });
               }
             });
@@ -1818,7 +1947,7 @@ public:
           scene->RemoveAllViewProps();
           hits.clear();
           project = w->model_session_.session_id();
-          isolated.clear();
+          resetGroup();
           cache.clear();
           idle();
         } else if (!form && !choosing) {

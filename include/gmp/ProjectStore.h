@@ -10,6 +10,7 @@
 // 模型数据直接产出/消费 ProjectDocument；面板设置与网格快照等
 // 非模型元数据仍由 ProjectData 承载。
 
+#include <functional>
 #include <QList>
 #include <QHash>
 #include <QMap>
@@ -82,7 +83,8 @@ class ProjectStore {
   // 并写 error（文案与既有弹窗一致）。模型条目名按既有
   // unique_child_name 规则（base、base_2、base_3…）去重。
   bool load_file(const QString& path, ProjectData* out, QString* error,
-                 core::ProjectDocument* document = nullptr) const;
+                 core::ProjectDocument* document = nullptr,
+                 const std::function<bool(int)>& progress = {}) const;
   // 保存为 schema v2（saved_at 由本层写入当前 UTC 时间）。
   // document 非空时，模型段以 Document 为准，ProjectData 只提供元数据。
   bool save_file(const QString& path, const ProjectData& data,

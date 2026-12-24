@@ -281,7 +281,8 @@ if(Python3_Interpreter_FOUND)
   file(GLOB GMP_MANUAL_MD CONFIGURE_DEPENDS
        "${CMAKE_CURRENT_SOURCE_DIR}/doc/manual/src/*.md")
   file(GLOB GMP_MANUAL_IMAGES CONFIGURE_DEPENDS
-       "${CMAKE_CURRENT_SOURCE_DIR}/doc/manual/images/*.png")
+       "${CMAKE_CURRENT_SOURCE_DIR}/doc/manual/images/*.png"
+       "${CMAKE_CURRENT_SOURCE_DIR}/docs/p0-r*/*.jpg")
   add_custom_command(
     OUTPUT "${GMP_MANUAL_QCH}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_manual.py"
@@ -313,7 +314,7 @@ endif()
 # manual.qrc 生成到构建目录并以构建目录相对路径引用 qch（不依赖构建目录
 # 名；Windows CI 使用 build-windows/）。AUTORCC 从构建目录侧加载。
 configure_file(resources/manual.qrc
-               "${CMAKE_CURRENT_BINARY_DIR}/gmp-manual.qrc" COPYONLY)
+               "${CMAKE_CURRENT_BINARY_DIR}/gmp-manual.qrc" @ONLY)
 target_sources(gmp_ise PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gmp-manual.qrc")
 
 # TASK-E2E-10: MOOSE 模板库根目录（templates/moose/），运行期可被

@@ -9,7 +9,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"R11": (("dispatch", "作业与监控"), ("post", "结果与对比")),
+    stages = {"R12": (("display", "显示组与帮助"), ("recovery", "恢复与性能")),
+              "R11": (("dispatch", "作业与监控"), ("post", "结果与对比")),
               "R10": (("analysis", "分析定义"), ("contact", "接触与约束")),
               "R09": (("seeds", "网格播种"), ("quality", "扫掠与验证")),
               "R08": (("placement", "实例变换"), ("patterns", "装配阵列")),
@@ -73,7 +74,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()

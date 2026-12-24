@@ -1,6 +1,7 @@
 #include <QScopedValueRollback>
 #include "gmp/InputWorkflow.h"
 #include "AssemblySources.h"
+#include "CaeProgress.h"
 #include "gmp/ThermalPrism.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/MainWindow.h"
@@ -168,7 +169,29 @@ class HelpBrowser : public QTextBrowser {
     document()->setDocumentMargin(16);
   }
 
-  QVariant loadResource(int type, const QUrl& url) override {
+  void doSetSource(const QUrl &url, QTextDocument::ResourceType type) override {
+    if (url.scheme() != "gmp-tour") {
+      QTextBrowser::doSetSource(url, type);
+      return;
+    }
+    const auto batch = url.path();
+    if (!QRegularExpression("^[0-9]{2}$").match(batch).hasMatch())
+      return;
+    const QString relative = "docs/p0-r" + batch + "/cae-ui-tour.mp4";
+    for (const auto &dir : {QCoreApplication::applicationDirPath(),
+                            QCoreApplication::applicationDirPath() + "/.."}) {
+      QFileInfo video(QDir(dir), relative);
+      if (video.isFile() && QDesktopServices::openUrl(
+                                QUrl::fromLocalFile(video.absoluteFilePath())))
+        return;
+    }
+    QMessageBox::information(
+        this, "操作录像",
+        "未找到可播放的本机演示。可将录像放到程序目录下的 " + relative +
+            "，或参照手册图文操作。");
+  }
+
+  QVariant loadResource(int type, const QUrl &url) override {
     const QString scheme = url.scheme();
     if (scheme == QLatin1String("http") ||
         scheme == QLatin1String("https")) {
@@ -562,6 +585,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   module_bar_layout->addWidget(object_label);
   module_bar_layout->addWidget(context_object_selector_);
   module_bar_layout->addWidget(module_toolbar, 1);
+  auto* display = new QToolButton(module_bar);
+  display->setObjectName("caeDisplayGroups");
+  display->setText("显示组…");
+  display->setToolTip("按对象类型选择、隐藏或隔离 · F1 查看帮助");
+  module_bar_layout->addWidget(display);
   auto* exchange=new QToolButton(module_bar);
   exchange->setText("交换…");
   exchange->setObjectName("caeExchange");
@@ -1018,7 +1046,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                   viewer_->set_mesh_file(path);
                 }
               }
-              if (results_work_window_) {
+              if (!cae_editor_ && results_work_window_) {
                 results_work_window_->show();
                 results_work_window_->raise();
                 results_work_window_->activateWindow();
@@ -2261,24 +2289,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
              }
            }},
           {"Show Plot Preview", [this]() {
-             if (results_work_tabs_) {
-               results_work_tabs_->setCurrentIndex(1);
-             }
-             if (results_work_window_) {
-               results_work_window_->show();
-               results_work_window_->raise();
-               results_work_window_->activateWindow();
-             }
+             if (cae_editor_) cae_editor_("Results", {}, false);
            }},
           {"Show Table Preview", [this]() {
-             if (results_work_tabs_) {
-               results_work_tabs_->setCurrentIndex(2);
-             }
-             if (results_work_window_) {
-               results_work_window_->show();
-               results_work_window_->raise();
-               results_work_window_->activateWindow();
-             }
+             if (cae_editor_) cae_editor_("Results", {}, false);
            }},
       });
 
@@ -2910,6 +2924,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       return;
     }
     if (cae_editor_) {
+      if (workspace == module_work_window_) return;
       if (workspace == mesh_work_window_) { module_tabs_->setCurrentIndex(9); return; }
       if (workspace == visualization_work_window_) { module_tabs_->setCurrentIndex(11); return; }
       if (workspace == results_work_window_ || workspace == job_work_window_) {
@@ -3169,7 +3184,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
   assign_module_actions(job_tab,
                        {
-                           {"Open Job Workspace", [this, show_workspace]() {
+                           {"作业管理器…", [this, show_workspace]() {
                              if (cae_editor_) cae_editor_("Jobs",{},false); else show_workspace(job_work_window_);
                            }},
                            {"Validate Workflow",
@@ -3470,13 +3485,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   console_->setPlaceholderText("Job/Message Console");
   vertical_split->addWidget(console_);
   // 操作日志同步进控制台：文件持久化 + UI 可见，一处埋点两处留痕。
-  gmp::set_operation_log_console_hook([this](const QString& line) {
-    if (console_) {
-      console_->appendPlainText(line);
-      if (auto* sb = console_->verticalScrollBar()) {
-        sb->setValue(sb->maximum());
-      }
-    }
+  gmp::set_operation_log_console_hook([this](const QString &line) {
+    QMetaObject::invokeMethod(
+        this,
+        [this, line] {
+          if (console_) {
+            console_->appendPlainText(line);
+            if (auto *sb = console_->verticalScrollBar()) {
+              sb->setValue(sb->maximum());
+            }
+          }
+        },
+        Qt::QueuedConnection);
   });
 
   vertical_split->setStretchFactor(0, 4);
@@ -4448,7 +4468,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         } else if (kind == "Results") {
           const QString path = params.value("path").toString();
           const QString ext = QFileInfo(path).suffix().toLower();
-          if (!path.isEmpty() && QFileInfo::exists(path)) {
+          if (!path.isEmpty() && QFileInfo::exists(path) && viewer_->current_file() != path) {
             if (ext == "e" || ext == "exo" || ext == "exodus") {
               viewer_->set_exodus_file(path);
             } else if (ext == "msh") {
@@ -4689,6 +4709,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     reset_tool_group_layout(false);
   }
   layout_ready_ = true;
+  if (cae_editor_) module_work_window_->toggleViewAction()->setVisible(false);
   if (!cae_editor_ && layout_settings.value("ui/layout/v2/module_workspace_visible", false)
           .toBool()) {
     module_work_window_->show();
@@ -4757,6 +4778,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
 MainWindow::~MainWindow() {
   teardown_ = true;
+  gmp::set_operation_log_console_hook({});
   // 独立顶层工作窗没有 QWidget 父对象，显式释放；否则 QApplication
   // 退出前仍会保留这些窗口及其内容树。
   qDeleteAll(results_compare_windows_);
@@ -5899,14 +5921,12 @@ void MainWindow::build_help_work_window() {
   splitter->setChildrenCollapsible(false);
 
   auto add_placeholder = [this, splitter]() {
-    auto* placeholder = new QLabel(
-        l10n::tr("The user manual is not available in this build "
-                 "(Qt Help missing or manual not generated)."),
-        splitter);
-    placeholder->setObjectName("helpPlaceholder");
-    placeholder->setAlignment(Qt::AlignCenter);
-    placeholder->setWordWrap(true);
-    splitter->addWidget(placeholder);
+    help_browser_ = new QTextBrowser(splitter);
+    help_browser_->setObjectName("helpGuide");
+    QFile guide(":/guide.md");
+    if (guide.open(QIODevice::ReadOnly))
+      help_browser_->setMarkdown(QString::fromUtf8(guide.readAll()));
+    splitter->addWidget(help_browser_);
   };
 
 #ifdef GMP_ENABLE_QT_HELP
@@ -6638,20 +6658,12 @@ void MainWindow::build_model_tree() {
                       ? item->text(0)
                       : item->data(0, PropertyEditor::kKindRole).toString();
               if (kind == "Jobs" || kind == "Results") {
-                auto* open_action = menu.addAction(
-                    kind == "Jobs" ? "Open Job Workspace"
-                                   : "Open Results Workspace");
-                connect(open_action, &QAction::triggered, this,
-                        [this, kind]() {
-                          QDockWidget* workspace =
-                              kind == "Jobs" ? job_work_window_
-                                             : results_work_window_;
-                          if (workspace) {
-                            workspace->show();
-                            workspace->raise();
-                            workspace->activateWindow();
-                          }
-                        });
+                auto *open_action = menu.addAction(
+                    kind == "Jobs" ? "作业管理器…" : "作业结果…");
+                connect(open_action, &QAction::triggered, this, [this, kind] {
+                  if (cae_editor_)
+                    cae_editor_(kind, {}, false);
+                });
                 menu.addSeparator();
               }
               auto* add_action =
@@ -6684,7 +6696,7 @@ void MainWindow::build_model_tree() {
               } else if (kind == "Mesh") {
                 open_label = "进入网格模块";
               } else if (kind == "Jobs") {
-                open_label = "Open Job Workspace";
+                open_label = "监控作业…";
               } else if (kind == "Results") {
                 open_label = "Open Result";
               }
@@ -6709,7 +6721,7 @@ void MainWindow::build_model_tree() {
                   if (cae_editor_) cae_editor_("Jobs",item->text(0),false);
                 } else if (kind == "Results") {
                   if (cae_editor_ && cae_editor_("Results",item->text(0),false)) return;
-                  if (results_work_window_) {
+                  if (!cae_editor_ && results_work_window_) {
                     results_work_window_->show();
                     results_work_window_->raise();
                   }
@@ -8097,7 +8109,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
   if (!item->parent()) {
     // 根节点：工作窗入口 + 根级操作 + 展开/折叠。
     if (kind == "Jobs") {
-      auto* open_ws = menu->addAction("Open Job Workspace");
+      auto* open_ws = menu->addAction("作业管理器…");
       connect(open_ws, &QAction::triggered, this,
               [this, show_workspace]() { if (cae_editor_) cae_editor_("Jobs",{},false); else show_workspace(job_work_window_); });
       auto* refresh = menu->addAction("Refresh Remote Jobs");
@@ -8139,7 +8151,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
       model_item ? model_item->data(0, PropertyEditor::kParamsRole).toMap()
                  : QVariantMap();
   if (kind == "Jobs") {
-    auto* open_ws = menu->addAction("Open Job Workspace");
+    auto* open_ws = menu->addAction("作业管理器…");
     const QString job_name = item->text(0);
     connect(open_ws, &QAction::triggered, this,
             [this, show_workspace, job_name]() {
@@ -9807,6 +9819,8 @@ void MainWindow::refresh_results_panel() {
   if (!results_list_ || !results_preview_) {
     return;
   }
+  // A hidden legacy list must never open a result or change the active tree item.
+  QSignalBlocker listSignals(cae_editor_ ? results_list_ : nullptr);
   QString saved_path;
   if (const auto* current = results_list_->currentItem()) {
     saved_path = current->data(Qt::UserRole).toString();
@@ -12094,7 +12108,27 @@ QString MainWindow::model_artifact_path() const {
 bool MainWindow::load_project(const QString& path) {
   ProjectData data;
   QString error;
-  if (!project_store_.load_file(path, &data, &error)) {
+  if (QFileInfo(path).size() >= 512 * 1024) {
+    CaeProgress task;
+    if (!task.run(this, "打开工程", QFileInfo(path).fileName(), [&] {
+          if (!ProjectStore().load_file(path, &data, &task.error, nullptr,
+                                        [&](int n) {
+                                          task.percent = n;
+                                          return !task.stop.load();
+                                        }) &&
+              task.error.isEmpty())
+            task.error = "无法读取工程";
+        })) {
+      if (task.stop) {
+        statusBar()->showMessage("已取消打开，保留当前模型", 5000);
+        return false;
+      }
+      QMessageBox::warning(this, "打开工程",
+                           path + "\n" + task.error +
+                               "\n请检查工程版本及文件内容后重试。");
+      return false;
+    }
+  } else if (!project_store_.load_file(path, &data, &error)) {
     QMessageBox::warning(this, "Project Load", error);
     return false;
   }
@@ -12358,6 +12392,24 @@ bool MainWindow::save_project(const QString& path) {
     ProjectData data = capture_model();
     data.inactive_models = inactive_models_;
     QString save_error;
+    // Wait for the complete write before acknowledging a save.
+    qsizetype entries = data.model_entries.size();
+    for (const auto &model : std::as_const(data.inactive_models))
+      entries += model.model_entries.size();
+    if (entries >= 500 || QFileInfo(path).size() >= 512 * 1024) {
+      CaeProgress task;
+      if (task.run(
+              this, "保存工程", QFileInfo(path).fileName(),
+              [&] {
+                if (!ProjectStore().save_file(path, data, &task.error) &&
+                    task.error.isEmpty())
+                  task.error = "无法保存工程";
+              },
+              false))
+        return true;
+      QMessageBox::warning(this, "保存工程", task.error);
+      return false;
+    }
     if (!project_store_.save_file(path, data, &save_error)) {
       QMessageBox::warning(this, "Project Save", save_error);
       return false;
@@ -17154,7 +17206,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     QMenu menu;
                     build_results_navigation_menu(&menu, jobs_root);
                     const QStringList texts = action_texts(menu);
-                    if (!texts.contains("Open Job Workspace") ||
+                    if (!texts.contains("作业管理器…") ||
                         !texts.contains("Refresh Remote Jobs") ||
                         !texts.contains("Expand All")) {
                       throw std::runtime_error("Jobs root menu contract failed");
@@ -17189,7 +17241,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     QMenu menu;
                     build_results_navigation_menu(&menu, jobs_root->child(0));
                     const QStringList texts = action_texts(menu);
-                    if (!texts.contains("Open Job Workspace") ||
+                    if (!texts.contains("作业管理器…") ||
                         !texts.contains("Rename") ||
                         !texts.contains("Remove")) {
                       throw std::runtime_error("Jobs child menu contract failed");
@@ -22448,6 +22500,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p2a_exchange", [this,dir]{run_cae_contract(dir,5);}, this});
   steps.append({"cae_p1d_pattern", [this,dir]{run_cae_contract(dir,2);}, this});
   steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
+  steps.append(
+      {"cae_ui_r12_display", [this, dir] { run_cae_contract(dir, 10); }, this});
+  steps.append({"cae_ui_r12_recovery",
+                [this, dir] { run_cae_contract(dir, 11); }, this});
   steps.append({"cae_ui_r10_analysis", [this,dir]{run_cae_contract(dir,6);}, this});
   // Remote submissions are opt-in, even during a full tour.
   if (qEnvironmentVariableIsSet("GMP_R11_LIMS"))

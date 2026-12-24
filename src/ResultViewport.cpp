@@ -98,9 +98,62 @@
 #include <vtkCommand.h>
 #include <gmsh.h>
 
+#include "CaeProgress.h"
 namespace gmp {
 
 void ResultViewport::set_exodus_file(const QString& path) {
+#ifdef GMP_ENABLE_VTK_VIEWER
+  if (!path.isEmpty()) {
+    auto reader = vtkSmartPointer<vtkExodusIIReader>::New();
+    auto prepare = [&] {
+      reader->ApplyDisplacementsOff();
+      reader->SetFileName(path.toUtf8().constData());
+      reader->UpdateInformation();
+      reader->SetAllArrayStatus(vtkExodusIIReader::NODAL, 1);
+      reader->SetAllArrayStatus(vtkExodusIIReader::ELEM_BLOCK, 1);
+      reader->SetAllArrayStatus(vtkExodusIIReader::GLOBAL, 1);
+      const int n_points = reader->GetNumberOfPointResultArrays();
+      for (int i = 0; i < n_points; ++i) {
+        reader->SetPointResultArrayStatus(reader->GetPointResultArrayName(i),
+                                          1);
+      }
+      const int n_elems = reader->GetNumberOfElementResultArrays();
+      for (int i = 0; i < n_elems; ++i) {
+        reader->SetElementResultArrayStatus(
+            reader->GetElementResultArrayName(i), 1);
+      }
+    };
+    if (QFileInfo(path).size() >= 1024 * 1024) {
+      CaeProgress task;
+      if (!task.run(host_, "读取场结果", QFileInfo(path).fileName(), [&] {
+            vtkNew<vtkCallbackCommand> observer;
+            observer->SetClientData(&task);
+            observer->SetCallback([](vtkObject *source, unsigned long,
+                                     void *arg, void *) {
+              auto progress = static_cast<CaeProgress *>(arg);
+              auto alg = vtkAlgorithm::SafeDownCast(source);
+              if (progress->stop)
+                alg->AbortExecuteOn();
+              progress->percent = qBound(1, int(100 * alg->GetProgress()), 99);
+            });
+            auto tag = reader->AddObserver(vtkCommand::ProgressEvent, observer);
+            prepare();
+            if (!task.stop)
+              reader->Update();
+            reader->RemoveObserver(tag);
+            if (reader->GetErrorCode() || !reader->GetOutput() ||
+                !reader->GetOutput()->GetNumberOfPoints())
+              task.error = "无可读取的场数据，请核对 Exodus 文件";
+          })) {
+        emit host_->stage_command_feedback(
+            task.stop ? "已取消读取，保留上一视图" : task.error);
+        return;
+      }
+    } else
+      prepare();
+    host_->reader_ = reader;
+  }
+#endif
   host_->current_file_ = path;
   history_cache_.clear();
   host_->result_probe_id_ = -1;
@@ -114,9 +167,6 @@ void ResultViewport::set_exodus_file(const QString& path) {
     return;
   }
 
-  if (!host_->reader_) {
-    host_->reader_ = vtkSmartPointer<vtkExodusIIReader>::New();
-  }
   if (!host_->geom_) {
     host_->geom_ = vtkSmartPointer<vtkCompositeDataGeometryFilter>::New();
   }
@@ -156,23 +206,6 @@ void ResultViewport::set_exodus_file(const QString& path) {
   host_->mode_ = VtkViewer::DataMode::Exodus;
   if (host_->actor_) {
     host_->actor_->SetVisibility(1);
-  }
-  // Deformation is applied exactly once by update_deformation_pipeline().
-  host_->reader_->ApplyDisplacementsOff();
-  host_->reader_->SetFileName(path.toUtf8().constData());
-  host_->reader_->UpdateInformation();
-  host_->reader_->SetAllArrayStatus(vtkExodusIIReader::NODAL, 1);
-  host_->reader_->SetAllArrayStatus(vtkExodusIIReader::ELEM_BLOCK, 1);
-  host_->reader_->SetAllArrayStatus(vtkExodusIIReader::GLOBAL, 1);
-  const int n_points = host_->reader_->GetNumberOfPointResultArrays();
-  for (int i = 0; i < n_points; ++i) {
-    host_->reader_->SetPointResultArrayStatus(
-        host_->reader_->GetPointResultArrayName(i), 1);
-  }
-  const int n_elems = host_->reader_->GetNumberOfElementResultArrays();
-  for (int i = 0; i < n_elems; ++i) {
-    host_->reader_->SetElementResultArrayStatus(
-        host_->reader_->GetElementResultArrayName(i), 1);
   }
   host_->update_time_steps_from_reader(false);
   host_->update_mesh_controls();

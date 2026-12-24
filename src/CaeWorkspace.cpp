@@ -1,5 +1,7 @@
 #include "SectionProfile.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeDisplayGroup.h"
+#include "CaeGeometry.h"
 #include "CaeRemoteJob.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
@@ -116,6 +118,112 @@ class CaeWorkspace : public QObject {
   MainWindow *w;
   VtkViewer *v;
   QPointer<QDialog> box;
+  std::unique_ptr<CaeDisplayGroup> groupView;
+  void displayGroup(QString part = {}) {
+    if (w->module_tabs_->currentIndex() == 5)
+      return;
+    if (w->active_sketch_doc_) {
+      notice("请先完成或取消草图，再选择几何");
+      return;
+    }
+    auto mesh = v->mode_ == VtkViewer::DataMode::Mesh
+                    ? v->mesh_grid_
+                    : vtkSmartPointer<vtkUnstructuredGrid>();
+    auto parts = names("Parts");
+    if (part.isEmpty() && (!mesh || w->module_tabs_->currentIndex() == 1)) {
+      auto active = w->active_part_item();
+      if (active && !data(active)["brep"].toString().isEmpty())
+        part = active->text(0);
+      else
+        for (auto item : rows("Parts"))
+          if (!data(item)["brep"].toString().isEmpty()) {
+            part = item->text(0);
+            break;
+          }
+    }
+    auto l = window("创建显示组", 347);
+    box->setProperty("helpTopic", 10);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto source = choice(f, "来源", "groupSource", {});
+    if (mesh)
+      source->addItem("网格 · " + QFileInfo(v->current_file()).fileName(),
+                      QString());
+    for (auto n : parts)
+      if (!data(row("Parts", n))["brep"].toString().isEmpty())
+        source->addItem("部件 · " + n, n);
+    if (!part.isEmpty() && part != "#mesh")
+      source->setCurrentIndex(source->findData(part));
+    connect(source, &QComboBox::activated, box, [=] {
+      auto n = source->currentData().toString();
+      displayGroup(n.isEmpty() ? QStringLiteral("#mesh") : n);
+    });
+    if (part == "#mesh") {
+      part.clear();
+      source->setCurrentIndex(0);
+    }
+    auto setup = [=](vtkSmartPointer<vtkUnstructuredGrid> grid, bool geo) {
+      groupView =
+          std::make_unique<CaeDisplayGroup>(v->renderer_, grid, l, status, geo);
+    };
+    if (!part.isEmpty()) {
+      auto path = data(row("Parts", part))["brep"].toString();
+      CaeGeometry geometry;
+      CaeProgress task;
+      if (task.run(w, "重建几何显示", part,
+                   [&] { geometry.read(path, task, true); }) &&
+          geometry.grid) {
+        setup(geometry.grid, true);
+      } else {
+        notice(task.stop ? "已取消重建 · 已保留原视图"
+                         : part + " · 重建显示失败 · " + task.error +
+                               "。请修复 BREP 后重试");
+      }
+      button(l, "重新生成几何显示", "groupRebuild",
+             [=] { displayGroup(part); });
+    } else if (mesh && mesh->GetNumberOfCells())
+      setup(mesh, false);
+    else
+      notice("当前无可选几何或网格，请先打开部件或网格。装配实例请在装配模块选"
+             "择。");
+    button(l, "关闭并恢复", "caeClose", [this] { close(); });
+    show();
+  }
+  void help(QWidget *target) {
+    int tab = w->module_tabs_->currentIndex();
+    const QList<int> topics = {1, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9, 11, 11};
+    int topic = topics.value(tab, 1);
+    QString title;
+    if (box && box->isVisible()) {
+      title = box->windowTitle();
+      if (box->property("helpTopic").isValid())
+        topic = box->property("helpTopic").toInt();
+      if (title.contains("导入与导出"))
+        topic = 12;
+      if (title.contains("作业"))
+        topic = 9;
+      if (title.contains("可视化") || title.contains("工况对比"))
+        topic = 11;
+      if (title.contains("模型管理"))
+        topic = 13;
+    }
+    if (target && target->objectName() == "caeDisplayGroups" && tab != 5)
+      topic = 10;
+    if (w->active_sketch_doc_)
+      topic = 1;
+    if (w->help_browser_ && w->help_browser_->objectName() == "helpGuide") {
+      QFile guide(":/guide.md");
+      if (guide.open(QIODevice::ReadOnly))
+        w->help_browser_->setMarkdown("## " +
+                                      QString::fromUtf8(guide.readAll())
+                                          .section("\n## ", topic, topic)
+                                          .section("\n[播放", 0, 0));
+    } else if (w->help_browser_)
+      w->help_browser_->setSource(
+          QUrl(QString("qthelp://gmp-ise.manual/manual/ch10-guide.html#s%1")
+                   .arg(topic)));
+    w->show_user_manual();
+  }
   QLabel *status = nullptr;
   QTableWidget *table = nullptr;
   QString session;
@@ -195,6 +303,7 @@ class CaeWorkspace : public QObject {
     }
   }
   void close() {
+    groupView.reset();
     picking = nullptr;
     clearActors();
     if (box) {
@@ -1453,7 +1562,24 @@ class CaeWorkspace : public QObject {
     v->render_window_->Render();
   }
   bool eventFilter(QObject *o, QEvent *e) override {
-    if (!picking || o != v->vtk_widget_ || !box)
+    if ((e->type() == QEvent::ShortcutOverride ||
+         e->type() == QEvent::KeyPress) &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_F1) {
+      auto target = qobject_cast<QWidget *>(o);
+      if (target && target->window() != w->help_work_window_ &&
+          (target == w || w->isAncestorOf(target) ||
+           target->window()->parentWidget() == w)) {
+        e->accept();
+        if (e->type() == QEvent::KeyPress)
+          help(target);
+        return true;
+      }
+    }
+    if (o != v->vtk_widget_)
+      return false;
+    if (groupView && box && box->isVisible())
+      return groupView->eventOnView(v->vtk_widget_, e);
+    if (!picking || !box)
       return false;
     if (e->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
@@ -2226,6 +2352,11 @@ class CaeWorkspace : public QObject {
     v->deform_enable_->setChecked(false);
     v->probe_enable_->setChecked(false);
     v->set_exodus_file(file);
+    if (v->current_file() != file) {
+      manager("Jobs", name);
+      notice(name + " · 未加载新结果，请检查文件后重试");
+      return;
+    }
     v->set_time_step_index(v->time_step_count() - 1);
     v->apply_stage_view(4);
     v->orbit_camera(-12, 5, 1.5);
@@ -3179,8 +3310,8 @@ class CaeWorkspace : public QObject {
       auto file = path->text().trimmed();
       QFileInfo info(file);
       if (!info.isFile() || info.size() <= 0 ||
-          info.size() > 32 * 1024 * 1024) {
-        notice("请选取非空文件，本入口限制 32 MiB");
+          (!format->currentIndex() && info.size() > 32 * 1024 * 1024)) {
+        notice("请选取非空文件，草图 YAML 限制 32 MiB");
         return;
       }
       auto timer = std::make_shared<QElapsedTimer>();
@@ -3199,34 +3330,37 @@ class CaeWorkspace : public QObject {
           return;
         Data p;
         QString kind, description;
+        auto retry = [&](QString reason) {
+          progress->setValue(0);
+          path->setEnabled(true);
+          exportFile->setEnabled(true);
+          format->setEnabled(true);
+          box->findChild<QPushButton *>("inspectFile")->setEnabled(true);
+          box->findChild<QPushButton *>("exchangeBrowse")->setEnabled(true);
+          notice(info.fileName() + " · 导入失败 · " + reason +
+                 "。请核对格式或重新导出后重试");
+        };
         if (format->currentIndex()) {
-          BRep_Builder builder;
-          TopoDS_Shape s;
-          try {
-            if (!BRepTools::Read(s, QFile::encodeName(file).constData(),
-                                 builder) ||
-                s.IsNull()) {
-              notice("无法读取 BREP 几何");
-              return;
-            }
-          } catch (const Standard_Failure &) {
-            notice("几何解析失败");
+          CaeGeometry geometry;
+          CaeProgress task;
+          bool parsed = task.run(active, "读取 BREP", info.fileName(),
+                                 [&] { geometry.read(file, task, false); });
+          if (!active || box != active)
+            return;
+          if (!parsed) {
+            retry(task.error);
+            if (task.stop)
+              notice("已取消读取 · 模型未改变，可以重新选取文件");
             return;
           }
-          int faces = 0;
-          for (TopExp_Explorer it(s, TopAbs_FACE); it.More(); it.Next())
-            ++faces;
-          if (!faces) {
-            notice("仅支持有面的部件");
-            return;
-          }
+          int faces = geometry.faces;
           kind = "Parts";
           description = QString("%1 个面").arg(faces);
           p = {{"type", "Part"}, {"brep", info.absoluteFilePath()}};
         } else {
           QFile source(file);
           if (!source.open(QIODevice::ReadOnly)) {
-            notice("文件读取失败");
+            retry("文件读取失败");
             return;
           }
           auto bytes = source.readAll();
@@ -3234,12 +3368,12 @@ class CaeWorkspace : public QObject {
           QString error;
           if (!doc.from_yaml_string(QString::fromUtf8(bytes), &error) ||
               doc.entity_count() == 0) {
-            notice("无有效草图图元 · " + error);
+            retry("无有效草图图元 · " + error);
             return;
           }
           if (doc.to_yaml_string().trimmed() !=
               QString::fromUtf8(bytes).trimmed()) {
-            notice("草图字段无法无损往返，导入已阻止，请使用本机导出的 YAML");
+            retry("草图字段无法无损往返，导入已阻止，请使用本机导出的 YAML");
             return;
           }
           description = QString("%1 个图元，%2 条约束")
@@ -3288,12 +3422,15 @@ class CaeWorkspace : public QObject {
     });
     Q_UNUSED(inspect);
     auto tools = line(l);
-    button(tools, "操作帮助", "exchangeHelp", [=] {
-      notice(
-          QString(
-              "当前模块 %1 · 先选对象，再浏览文件并预览。取消不写入工程。F1 "
-              "打开用户手册。")
-              .arg(w->module_tabs_->tabText(w->module_tabs_->currentIndex())));
+    button(tools, "操作帮助", "exchangeHelp", [=] { help(box); });
+    button(tools, "重建显示…", "exchangeRebuild", [=] {
+      if (!format->currentIndex() || list->currentText().isEmpty()) {
+        notice("请选择已有 BREP 部件");
+        return;
+      }
+      auto name = list->currentText();
+      w->module_tabs_->setCurrentIndex(1);
+      displayGroup(name);
     });
     button(tools, "运行脚本…", "caeReplay", [this] { replay(); });
     auto mcp = line(l);
@@ -3534,7 +3671,16 @@ public:
   CaeWorkspace(MainWindow *host) : QObject(host), w(host), v(host->viewer_) {
     v->setProperty("usesPrimaryField", true);
     v->array_list_->parentWidget()->hide();
-    v->vtk_widget_->installEventFilter(this);
+    qApp->installEventFilter(this);
+    v->vtk_widget_->setMouseTracking(true);
+    connect(w, &MainWindow::modelAboutToChange, this, [this] { close(); });
+    connect(w->findChild<QToolButton *>("caeDisplayGroups"),
+            &QToolButton::clicked, this, [this] {
+              if (w->module_tabs_->currentIndex() != 5)
+                displayGroup();
+            });
+    connect(w->action_user_manual_, &QAction::triggered, this,
+            [this] { help(QApplication::focusWidget()); });
     auto combo = w->findChild<QComboBox *>("workContextModel");
     modelMenu();
     w->cae_switch_model_ = [this](QString name) { switchModel(name); };

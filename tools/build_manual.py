@@ -326,6 +326,11 @@ def main():
     for entry in catalog["chapters"]:
         md_path = manual_dir / "src" / entry["file"]
         md_text = md_path.read_text(encoding="utf-8")
+        # Package only the referenced stills. Videos remain local.
+        for src in re.findall(r"!\[[^]]*\]\(images/(p0-r[0-9]{2}/[a-z0-9-]+\.jpg)\)", md_text):
+            dest = out_dir / "images" / src
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / "docs" / src, dest)
         body, sections = render_markdown(md_text)
         html_name = re.sub(r"\.md$", ".html", entry["file"])
         (out_dir / html_name).write_text(

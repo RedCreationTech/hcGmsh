@@ -13,9 +13,11 @@ inline void recordTourWindow(QWidget *window, QTimer &recorder,
     QPainter paint(&frame);
     paint.drawPixmap(window->rect(), window->grab());
     for (auto w : QApplication::topLevelWidgets()) {
-      if (w->isVisible() && w->parentWidget() &&
-          ((qobject_cast<QDialog *>(w) && w->windowType() != Qt::Popup) ||
-           qobject_cast<QMenu *>(w))) {
+      if (w->isVisible() &&
+          (w->objectName() == "helpWorkspaceWindow" ||
+           (w->parentWidget() &&
+            ((qobject_cast<QDialog *>(w) && w->windowType() != Qt::Popup) ||
+             qobject_cast<QMenu *>(w))))) {
         auto r =
             QRect(window->mapFromGlobal(w->mapToGlobal(QPoint())), w->size());
         paint.drawPixmap(r, w->grab());

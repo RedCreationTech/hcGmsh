@@ -1712,7 +1712,7 @@ class PartOperations final : public QWidget {
       auto object = plan.target ? plan.target->text(0) : focus->text(0);
       selected.clear();
       safe([this] { load(); });
-      rebuildLabel->setText(QString("%1 重建失败 · %2。已保留上次几何与网格。")
+      rebuildLabel->setText(QString("%1 重建失败 · %2。已保留上次几何与网格，请检查父特征、支承面和尺寸后重试。")
                                 .arg(object, error));
       rebuildLabel->setStyleSheet("color:#b74619");
     } else {

@@ -11,21 +11,31 @@
 #include "gmp/VtkViewer.h"
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
 #include <QJsonArray>
 #include <QVTKOpenGLNativeWidget.h>
+#include <TopoDS_Compound.hxx>
 #include <vtkActor.h>
 #include <vtkDataSetMapper.h>
+#include <vtkDoubleArray.h>
+#include <vtkExodusIIReader.h>
+#include <vtkExodusIIWriter.h>
+#include <vtkMultiBlockDataSet.h>
+#include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
+#include <vtkUnstructuredGrid.h>
 
 #include <QScopeGuard>
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage = QStringList{"steps",    "jobs",     "pattern",  "profiles",
-                              "models",   "exchange", "analysis", "contact",
-                              "dispatch", "post"}[scenario],
+  QString stage =
+              QStringList{
+                  "steps",    "jobs",     "pattern",  "profiles",
+                  "models",   "exchange", "analysis", "contact",
+                  "dispatch", "post",     "display",  "recovery"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -57,7 +67,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario >= 8 ? "R11" : "R10") << title;
+      qInfo().noquote() << (scenario >= 10  ? "R12"
+                            : scenario >= 8 ? "R11"
+                                            : "R10")
+                        << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -202,7 +215,7 @@ $EndElements
               qEnvironmentVariable("GMP_R11_PROJECT", dir + "/R11.gmp.yaml")),
           "R11 reopen");
     viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
-  } else if (scenario == 2 || scenario == 3) {
+  } else if (scenario == 2 || scenario == 3 || scenario == 10) {
     auto file = dir + "/Block.brep";
     check(BRepTools::Write(BRepPrimAPI_MakeBox(24, 10, 10).Shape(),
                            QFile::encodeName(file).constData()),
@@ -212,6 +225,15 @@ $EndElements
     auto d = default_params_for_kind("Assembly");
     d["part"] = find_root_item("Parts")->child(0)->text(0);
     d["translate_x"] = 40;
+    if (scenario == 10) {
+      for (int i = 0; i < 3; i++) {
+        d["translate_x"] = i * 32;
+        add_child_item(find_root_item("Assembly"),
+                       QString("Block-%1").arg(i + 1), "Assembly", d);
+      }
+      viewer_->set_mesh_file(mesh);
+      upsert_mesh_item(mesh);
+    }
     if (scenario == 2)
       add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
     model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
@@ -299,7 +321,8 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario >= 8                    ? 10
+  module(scenario >= 10                   ? 9
+         : scenario >= 8                  ? 10
          : scenario == 6                  ? 6
          : scenario == 7                  ? 7
          : scenario == 0                  ? 6
@@ -331,6 +354,429 @@ $EndElements
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
+  auto testMcpEdits = [&] {
+    mark("隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读");
+    auto state = native_model_rpc("cae_session_get", {});
+    QJsonObject scope{{"session_id", state["session_id"]},
+                      {"project_uuid", state["project_uuid"]}};
+    auto before =
+        native_model_rpc("cae_model_read", scope)["objects"].toArray();
+    auto revision = state["model_revision"].toInteger();
+    auto apply = [&](QString id, qint64 rev, QJsonObject edit,
+                     bool dry = false) {
+      auto args = scope;
+      args["request_id"] = id;
+      args["expected_revision"] = rev;
+      args["operations"] = QJsonArray{edit};
+      args["dry_run"] = dry;
+      return native_model_rpc("cae_model_apply", args);
+    };
+    QJsonObject create{
+        {"op", "create"},
+        {"kind", "Materials"},
+        {"name", "Tour_Check"},
+        {"alias", "test"},
+        {"set", QJsonObject{{"type", "ComputeIsotropicElasticityTensor"},
+                            {"youngs_modulus", "30000000000"},
+                            {"poissons_ratio", "0.2"}}}};
+    check(apply("off", revision, create)["code"] == "READ_ONLY",
+          "MCP permission");
+    allow_model_writes_->trigger();
+    auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
+    check(apply("dry", revision, create, true)["ok"].toBool() &&
+              !child_count("Materials"),
+          "dry");
+    auto response = apply("once", revision, create);
+    auto mid = response["aliases"].toObject()["test"].toString();
+    check(!mid.isEmpty() &&
+              apply("once", revision, create)["replayed"].toBool() &&
+              child_count("Materials") == 1 &&
+              apply("late", revision, create)["code"] == "REVISION_CONFLICT",
+          "MCP replay");
+    wait(850);
+    check(apply("remove", revision + 1,
+                {{"op", "delete"}, {"object_id", mid}})["ok"]
+              .toBool(),
+          "MCP delete");
+    allow_model_writes_->setChecked(false);
+    auto after = native_model_rpc("cae_model_read", scope)["objects"].toArray();
+    if (scenario == 11) {
+      QJsonArray invalidated;
+      for (int i = 0; i < before.size(); ++i) {
+        auto obj = before[i].toObject();
+        if (obj["kind"] == "Input Cases" && obj["status"] == "Generated") {
+          invalidated.append(obj["object_id"]);
+          obj["status"] = "Stale";
+          before[i] = obj;
+        }
+      }
+      check(invalidated.size() == 1 &&
+                response["invalidated"].toArray() == invalidated,
+            "derived input invalidation");
+      qInfo("R12 MCP PASS invalidated Input Cases only");
+    }
+    check(after == before && !before.empty(), "MCP reread");
+    qInfo("MCP PASS dry_run replay stale_revision remove reread");
+    wait(920);
+  };
+  if (scenario >= 10) {
+    auto message = [&] {
+      return qobject_cast<QLabel *>(get("caeMessage"))->text();
+    };
+    auto count = [&](const char *key = "visibleCount") {
+      return get("caeMessage")->property(key).toInt();
+    };
+    if (scenario == 10) {
+      mark("逐模块切换，检查旧工作窗和菜单入口");
+      for (int tab : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 9}) {
+        module_tabs_->setCurrentIndex(tab);
+        wait(240);
+        for (auto dock :
+             {module_work_window_, mesh_work_window_, job_work_window_,
+              results_work_window_, visualization_work_window_})
+          check(!dock || (!dock->isVisible() &&
+                          !dock->toggleViewAction()->isVisible()),
+                "legacy dock " + QString::number(tab) +
+                    (dock ? dock->objectName() : ""));
+      }
+      viewer_->set_mesh_file(mesh);
+      auto revision = model_session_.revision();
+      mark("网格显示组，按单元和节点选择，移除、添加和透明度");
+      button("caeDisplayGroups");
+      auto layer = [&](QString name) {
+        auto box = qobject_cast<QComboBox *>(get("displayType"));
+        check(box->findText(name) >= 0, "layer " + name);
+        select("displayType", box->findText(name));
+        check(count() > 0, "empty " + name);
+      };
+      auto pickRow = [&](int i) {
+        auto l = qobject_cast<QListView *>(get("displayItems"));
+        click(l->viewport(), l->visualRect(l->model()->index(i, 0)).center());
+        check(count("selectedCount") == 1, "list pick");
+      };
+      layer("单元");
+      pickRow(0);
+      auto total = count();
+      button("groupRemove");
+      check(count() == total - 1, "remove");
+      pickRow(0);
+      button("groupAdd");
+      check(count() == total, "add");
+      qobject_cast<QSlider *>(get("groupOpacity"))->setValue(38);
+      wait();
+      layer("节点");
+      pickRow(1);
+      mark("按 F1 直达显示组指导，返回当前操作");
+      QKeyEvent f1(QEvent::KeyPress, Qt::Key_F1, Qt::NoModifier);
+      help_work_window_->move(mapToGlobal(QPoint(145, 95)));
+      QApplication::sendEvent(get("displayType"), &f1);
+      wait(1800);
+      check(help_work_window_->isVisible() && help_browser_ &&
+                (help_browser_->source().fragment() == "s10" ||
+                 help_browser_->objectName() == "helpGuide") &&
+                help_browser_->toPlainText().contains("显示组与分层选择"),
+            "guide");
+      help_work_window_->hide();
+      wait();
+      check(count("selectedCount") == 1, "selection after help");
+      mark("切换部件、体、点、边和面，核对拓扑数量");
+      auto source = qobject_cast<QComboBox *>(get("groupSource"));
+      check(source->count() == 2, "source count");
+      source->setCurrentIndex(1);
+      emit source->activated(1);
+      wait();
+      for (auto name : QStringList{"部件", "体", "点", "边", "面"}) {
+        layer(name);
+        check(count() == (name == "点"   ? 8
+                          : name == "边" ? 12
+                          : name == "面" ? 6
+                                         : 1),
+              "box " + name + " " + message());
+      }
+      mark("视口悬停预选，Shift 加选，Ctrl 减选，中键完成");
+      auto view = viewer_->vtk_widget_;
+      viewer_->orbit_camera(-24, 18, 1.05);
+      wait();
+      auto mouse = [&](QPoint pt, Qt::KeyboardModifiers mods,
+                       Qt::MouseButton key) {
+        auto global = view->mapToGlobal(pt);
+        pointer = mapFromGlobal(global);
+        for (auto type : {QEvent::MouseMove, QEvent::MouseButtonPress,
+                          QEvent::MouseButtonRelease}) {
+          QMouseEvent event(
+              type, pt, global, type == QEvent::MouseMove ? Qt::NoButton : key,
+              type == QEvent::MouseButtonPress ? key : Qt::NoButton, mods);
+          QApplication::sendEvent(view, &event);
+          if (key == Qt::NoButton)
+            break;
+        }
+      };
+      QList<QPoint> points;
+      QSet<QString> seen;
+      for (int y = 2; y < 9 && points.size() < 2; ++y)
+        for (int x = 3; x < 9 && points.size() < 2; ++x) {
+          QPoint pt(view->width() * x / 10, view->height() * y / 10);
+          mouse(pt, Qt::NoModifier, Qt::NoButton);
+          auto tag = message().section("已选", 0, 0);
+          if (tag.startsWith("预选 面") && !seen.contains(tag)) {
+            seen.insert(tag);
+            points << pt;
+          }
+        }
+      check(points.size() == 2, "hover " + message());
+      wait();
+      mouse(points[0], Qt::NoModifier, Qt::LeftButton);
+      wait();
+      mouse(points[1], Qt::ShiftModifier, Qt::LeftButton);
+      wait();
+      check(count("selectedCount") == 2, "shift " + message());
+      mouse(points[0], Qt::ControlModifier, Qt::LeftButton);
+      wait();
+      mouse(points[0], Qt::NoModifier, Qt::MiddleButton);
+      wait();
+      check(count("selectedCount") == 1 &&
+                qobject_cast<QListView *>(get("displayItems"))
+                        ->selectionModel()
+                        ->selectedRows()
+                        .size() == 1,
+            "ctrl");
+      mark("隔离面，撤销、重做、恢复全部并退出");
+      button("groupReplace");
+      check(count() == 1, "isolate");
+      button("groupUndo");
+      check(count() == 6, "undo");
+      button("groupRedo");
+      check(count() == 1, "redo");
+      button("groupAll");
+      check(count() == 6, "all");
+      button("caeClose");
+      mark("装配三个实例，隔离两个，移除一个并恢复");
+      module(5);
+      button("caeDisplayGroups");
+      auto list = qobject_cast<QListWidget *>(get("instanceItems"));
+      auto actors = [&] {
+        return viewer_->property("assemblyActorCount").toInt();
+      };
+      check(list->count() == 3 && actors() == 3, "instances");
+      click(list->viewport(), list->visualItemRect(list->item(0)).center());
+      list->item(1)->setSelected(true);
+      wait();
+      button("instanceReplace");
+      check(actors() == 2, "instance replace");
+      click(list->viewport(), list->visualItemRect(list->item(0)).center());
+      button("instanceRemove");
+      check(actors() == 1, "instance remove");
+      button("instanceAll");
+      check(actors() == 3, "instance all");
+      button("instanceDisplayClose");
+      module(9);
+      check(model_session_.revision() == revision, "display changed model");
+    } else {
+      auto part = dir + "/Array.brep", field = dir + "/Height.e";
+      {
+        BRep_Builder builder;
+        TopoDS_Compound shape;
+        builder.MakeCompound(shape);
+        for (int y = 0; y < 32; ++y)
+          for (int x = 0; x < 32; ++x)
+            builder.Add(
+                shape,
+                BRepPrimAPI_MakeBox(gp_Pnt(x, y, 0), .88, .88, .8).Shape());
+        check(BRepTools::Write(shape, QFile::encodeName(part).constData()),
+              "array BREP");
+        vtkNew<vtkUnstructuredGrid> grid;
+        vtkNew<vtkPoints> xyz;
+        vtkNew<vtkDoubleArray> height;
+        height->SetName("height");
+        constexpr int width = 101, plane = width * width;
+        for (int z = 0; z <= 8; z++)
+          for (int y = 0; y < width; y++)
+            for (int x = 0; x < width; x++) {
+              auto i = xyz->InsertNextPoint(.32 * x, .32 * y, .1 * z);
+              height->InsertNextValue(.1 * z);
+              if (x && y && z) {
+                vtkIdType ids[] = {i - plane - width - 1,
+                                   i - plane - width,
+                                   i - plane,
+                                   i - plane - 1,
+                                   i - width - 1,
+                                   i - width,
+                                   i,
+                                   i - 1};
+                grid->InsertNextCell(VTK_HEXAHEDRON, 8, ids);
+              }
+            }
+        grid->SetPoints(xyz);
+        grid->GetPointData()->AddArray(height);
+        vtkNew<vtkExodusIIWriter> writer;
+        writer->SetInputData(grid);
+        writer->SetFileName(QFile::encodeName(field).constData());
+        check(writer->Write() && QFileInfo(field).size() > 1024 * 1024,
+              "large field");
+      }
+      auto measure = [&](QString name, auto work) {
+        QElapsedTimer elapsed;
+        QTimer heartbeat;
+        qint64 last = 0, gap = 0;
+        int ticks = 0;
+        auto beat = [&] {
+          auto now = elapsed.elapsed();
+          gap = qMax(gap, now - last);
+          last = now;
+        };
+        connect(&heartbeat, &QTimer::timeout, &heartbeat, [&] {
+          beat();
+          ++ticks;
+        });
+        elapsed.start();
+        heartbeat.start(16);
+        work();
+        beat();
+        heartbeat.stop();
+        qInfo().noquote() << "R12 PERF" << name << last << "ms gap" << gap
+                          << "ticks" << ticks;
+      };
+      auto cancelDuring = [&](QString name, auto work) {
+        bool cancelled = false;
+        QTimer cancel;
+        cancel.setInterval(5);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        connect(&cancel, &QTimer::timeout, &cancel, [&] {
+          auto d = QApplication::activeModalWidget();
+          if (cancelled || !d || d->objectName() != "caeProgress")
+            return;
+          auto value = d->findChild<QProgressBar *>()->value();
+          if (name == "rebuild" && value < 32)
+            return;
+          if (name == "BREP" && value < 10 && elapsed.elapsed() < 115)
+            return;
+          if (name == "open" && elapsed.elapsed() < 155)
+            return;
+          qInfo() << "R12 cancel" << name << value << elapsed.elapsed();
+          cancelled = true;
+          d->findChild<QPushButton *>("caeCancelTask")->click();
+        });
+        cancel.start();
+        work();
+        cancel.stop();
+        check(cancelled, "missed cancel " + name);
+      };
+      mark("错误 BREP，核对文件、动作、原因和修复提示");
+      button("caeExchange");
+      select("exchangeKind", 1);
+      QFile bad(dir + "/broken.brep");
+      check(bad.open(QIODevice::WriteOnly), "broken");
+      bad.write("bad geometry");
+      bad.close();
+      input("exchangePath", bad.fileName());
+      button("inspectFile");
+      check(message().contains("broken.brep") && message().contains("重试") &&
+                get("exchangePath")->isEnabled() &&
+                !get("acceptImport")->isEnabled(),
+            "diagnostic " + message());
+      wait(1100);
+      mark("读取 1024 个实体时取消，原工程可继续编辑");
+      auto revision = model_session_.revision();
+      input("exchangePath", part);
+      auto inspect = [&] {
+        qobject_cast<QPushButton *>(get("inspectFile"))->click();
+        qApp->processEvents();
+      };
+      cancelDuring("BREP", inspect);
+      wait();
+      check(message().contains("已取消") && !child_count("Parts") &&
+                model_session_.revision() == revision,
+            "cancel import " + message());
+      mark("重新读取 6144 个面，预览通过后确认导入");
+      measure("import", inspect);
+      wait(1150);
+      check(message().contains("6144"), "array face count " + message());
+      button("acceptImport");
+      check(child_count("Parts") == 1, "array import");
+      select("exchangeKind", 1);
+      mark("中断几何显示重建，核对原部件未被替换");
+      revision = model_session_.revision();
+      cancelDuring("rebuild", [&] { button("exchangeRebuild"); });
+      check(message().contains("已取消") &&
+                model_session_.revision() == revision,
+            "rebuild aborted " + message());
+      wait();
+      mark("重新生成几何显示，核对 6144 个可选面");
+      measure("rebuild", [&] {
+        qobject_cast<QPushButton *>(get("groupRebuild"))->click();
+      });
+      check(count() == 6144 && model_session_.revision() == revision,
+            "rebuild " + message());
+      wait(1250);
+      button("caeClose");
+      module(9);
+      mark("同一工程保存并重开，核对装配副本与结果引用");
+      {
+        QSignalBlocker treeGuard(model_tree_), listGuard(results_list_);
+        upsert_result_item(field, "");
+      }
+      auto duplicate = capture_model();
+      duplicate.model_name = "Assembly-Array";
+      duplicate.workspace_id =
+          QUuid::createUuid().toString(QUuid::WithoutBraces);
+      auto settings = default_params_for_kind("Assembly");
+      settings["part"] = find_root_item("Parts")->child(0)->text(0);
+      for (int i = 0; i < 1600; ++i) {
+        settings["translate_x"] = (i % 40) * 33;
+        settings["translate_y"] = (i / 40) * 33;
+        duplicate.model_entries.append({QString("array-%1").arg(i),
+                                        {},
+                                        QString("Block-%1").arg(i),
+                                        "Assembly",
+                                        "ready",
+                                        settings});
+      }
+      inactive_models_.insert(duplicate.model_name, duplicate);
+      project_path_ = dir + "/R12.gmp.yaml";
+      measure("save", [&] { check(save_project(project_path_), "save"); });
+      qInfo() << "R12 sizes" << QFileInfo(project_path_).size()
+              << QFileInfo(part).size() << QFileInfo(field).size();
+      check(QFileInfo(project_path_).size() >= 512 * 1024, "project size");
+      set_project_dirty(false);
+      wait();
+      cancelDuring("open",
+                   [&] { check(!load_project(project_path_), "cancel open"); });
+      check(child_count("Parts") == 1 && child_count("Results") == 1,
+            "cancel state");
+      measure("open", [&] { check(load_project(project_path_), "load"); });
+      check(child_count("Parts") == 1 && child_count("Results") == 1 &&
+                inactive_models_.value("Assembly-Array").model_entries.size() ==
+                    duplicate.model_entries.size(),
+            "reload");
+      wait();
+      mark("后台读取 80000 个六面体的 Exodus 场数据");
+      auto previous = viewer_->current_file();
+      if (previous == field) {
+        viewer_->set_mesh_file(mesh);
+        previous = viewer_->current_file();
+      }
+      cancelDuring("field", [&] { viewer_->set_exodus_file(field); });
+      check(viewer_->current_file() == previous, "result rollback");
+      measure("field", [&] { viewer_->set_exodus_file(field); });
+      check(viewer_->current_file() == field && viewer_->reader_ &&
+                viewer_->reader_->GetOutput()->GetNumberOfCells() == 80000,
+            "field data");
+      wait(1550);
+    }
+    mark("启动独立 MCP 客户端，核对只读工具和工程会话");
+    QString reason;
+    check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason),
+          "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    if (scenario == 11)
+      testMcpEdits();
+    qInfo("cae_ui_r12_%s PASS", qPrintable(stage));
+    return;
+  }
   if (scenario >= 8) {
     auto read = [&](QString path) {
       QFile f(path);
@@ -1068,57 +1514,7 @@ $EndElements
     checkBridge();
     close();
     if (scenario == 6) {
-      mark("隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读");
-      auto state = native_model_rpc("cae_session_get", {});
-      QJsonObject scope{{"session_id", state["session_id"]},
-                        {"project_uuid", state["project_uuid"]}};
-      auto before =
-          native_model_rpc("cae_model_read", scope)["objects"].toArray();
-      auto revision = state["model_revision"].toInteger();
-      auto apply = [&](QString id, qint64 rev, QJsonObject edit,
-                       bool dry = false) {
-        auto args = scope;
-        args["request_id"] = id;
-        args["expected_revision"] = rev;
-        args["operations"] = QJsonArray{edit};
-        args["dry_run"] = dry;
-        return native_model_rpc("cae_model_apply", args);
-      };
-      QJsonObject create{
-          {"op", "create"},
-          {"kind", "Materials"},
-          {"name", "Tour_Check"},
-          {"alias", "test"},
-          {"set", QJsonObject{{"type", "ComputeIsotropicElasticityTensor"},
-                              {"youngs_modulus", "30000000000"},
-                              {"poissons_ratio", "0.2"}}}};
-      check(apply("off", revision, create)["code"] == "READ_ONLY",
-            "MCP permission");
-      allow_model_writes_->trigger();
-      auto revoke =
-          qScopeGuard([&] { allow_model_writes_->setChecked(false); });
-      check(apply("dry", revision, create, true)["ok"].toBool() &&
-                !child_count("Materials"),
-            "dry");
-      auto response = apply("once", revision, create);
-      auto mid = response["aliases"].toObject()["test"].toString();
-      check(!mid.isEmpty() &&
-                apply("once", revision, create)["replayed"].toBool() &&
-                child_count("Materials") == 1 &&
-                apply("late", revision, create)["code"] == "REVISION_CONFLICT",
-            "MCP replay");
-      wait(850);
-      check(apply("remove", revision + 1,
-                  {{"op", "delete"}, {"object_id", mid}})["ok"]
-                .toBool(),
-            "MCP delete");
-      allow_model_writes_->setChecked(false);
-      check(native_model_rpc("cae_model_read", scope)["objects"].toArray() ==
-                    before &&
-                !before.empty(),
-            "MCP reread");
-      qInfo("MCP PASS dry_run replay stale_revision remove reread");
-      wait(920);
+      testMcpEdits();
     }
     qInfo("cae_ui_r10_%s PASS", qPrintable(stage));
     return;

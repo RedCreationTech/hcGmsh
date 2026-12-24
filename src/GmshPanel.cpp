@@ -1311,6 +1311,14 @@ void GmshPanel::restore_external_models(const QVariantMap& sources,
     index = 0;
   }
   model_selector_->setCurrentIndex(index);
+  // Register large, previously inactive parts without importing the first
+  // one into the global Gmsh kernel merely because a project was opened.
+  if (index >= 0 && selected_label.isEmpty() &&
+      QFileInfo(model_selector_->itemData(index, Qt::UserRole + 1).toString()).size() >= 1024*1024) {
+    external_model_name_ = model_selector_->itemData(index).toString();
+    geo_path_->setText(model_selector_->itemText(index));
+    return;
+  }
   if (index < 0 || !activate_model(index)) {
     update_entity_summary();
     update_entity_list();
@@ -1951,6 +1959,9 @@ void GmshPanel::on_generate() {
                                      : 2000000.0;
 
     const auto log = [this](const QString& line) { append_log(line); };
+    if (!spec.thermal_prism && !model_loaded_ && !spec.external_model_name.isEmpty() &&
+        !activate_model(model_selector_->currentIndex()))
+      throw std::runtime_error("无法加载网格源，请重新关联部件文件");
     if (!spec.thermal_prism && apply_mesh_controls_) apply_mesh_controls_(spec);
     gmp::MeshJobPlan plan = gmp::GmshMesher::prepare(spec, log);
     if (plan.box_created) {

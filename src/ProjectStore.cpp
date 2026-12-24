@@ -515,7 +515,8 @@ void ProjectStore::capture_document(const core::ProjectDocument& document,
 
 bool ProjectStore::load_file(const QString& path, ProjectData* out,
                              QString* error,
-                             core::ProjectDocument* document) const {
+                             core::ProjectDocument* document,
+                             const std::function<bool(int)>& progress) const {
   if (!out) {
     return false;
   }
@@ -530,12 +531,32 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
     if (!input.open(QIODevice::ReadOnly)) {
       return fail(QString("Failed to load: cannot open %1").arg(path));
     }
-    const QByteArray content = input.readAll();
+    // Feed yaml-cpp in chunks. An interrupted prefix may be valid YAML, so
+    // always check cancellation before validating or publishing the document.
+    struct Input : std::streambuf {
+      QFile& file;
+      const std::function<bool(int)>& report;
+      char buffer[16384];
+      bool stopped = false;
+      Input(QFile& f, const std::function<bool(int)>& callback)
+          : file(f), report(callback) {}
+      int_type underflow() override {
+        if (report && !report(int(80 * file.pos() / qMax<qint64>(1, file.size())))) {
+          stopped = true;
+          return traits_type::eof();
+        }
+        auto count = file.read(buffer, sizeof(buffer));
+        if (count <= 0) return traits_type::eof();
+        setg(buffer, buffer, buffer + count);
+        return traits_type::to_int_type(*gptr());
+      }
+    } bytes(input, progress);
+    std::istream stream(&bytes);
+    const YAML::Node root = YAML::Load(stream);
+    if (bytes.stopped || (progress && !progress(80))) return fail("Cancelled");
     if (input.error() != QFileDevice::NoError) {
       return fail(QString("Failed to load: cannot read %1").arg(path));
     }
-    const YAML::Node root = YAML::Load(std::string(
-        content.constData(), static_cast<std::size_t>(content.size())));
 
     auto readModel = [&](const YAML::Node& root, ProjectData& data,
                          core::ProjectDocument& loaded_document) {
@@ -609,6 +630,7 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
           continue;
         }
         for (const auto& node : list) {
+          if (progress && !progress(85)) return fail("Cancelled");
           const QString name =
               QString::fromStdString(node["name"].as<std::string>(""));
           if (name.isEmpty()) {
