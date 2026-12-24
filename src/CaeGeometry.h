@@ -8,8 +8,10 @@
 #include <Bnd_Box.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <Message_ProgressIndicator.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <vtkCellData.h>
 #include <vtkIntArray.h>
@@ -47,7 +49,8 @@ public:
     }
     if (task.stop)
       return;
-    TopTools_IndexedMapOfShape faceMap, edgeMap, vertexMap, solids;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faceMap,
+        edgeMap, vertexMap, solids;
     TopExp::MapShapes(shape, TopAbs_FACE, faceMap);
     faces = faceMap.Extent();
     if (!faces) {

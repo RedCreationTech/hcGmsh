@@ -5,13 +5,16 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
+#include <Bnd_Box.hxx>
 #include <IGESControl_Reader.hxx>
 #include <IGESControl_Writer.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <QtCore>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <TopExp.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <cmath>
 #include <stdexcept>
 namespace gmp {
@@ -153,7 +156,7 @@ class CaeInterchange {
   };
   static QString stats(const TopoDS_Shape &shape) {
     require(!shape.IsNull(), "几何为空");
-    TopTools_IndexedMapOfShape faces, solids;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces, solids;
     TopExp::MapShapes(shape, TopAbs_FACE, faces);
     TopExp::MapShapes(shape, TopAbs_SOLID, solids);
     require(faces.Extent() > 0 && BRepCheck_Analyzer(shape).IsValid(),
