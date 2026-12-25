@@ -120,7 +120,7 @@ class MainWindow : public QMainWindow {
   friend class MeshVerification;
   void setup_mesh_controls(QVBoxLayout* center, QVBoxLayout* tools);
   void run_mesh_controls_contract(const QString& dir, bool free_mesh, bool extended = false);
-  std::function<void()> end_mesh_controls_, end_mesh_verification_;
+  std::function<void()> end_mesh_controls_, end_mesh_verification_, end_display_group_;
   std::function<bool()> confirm_part_mesh_;
   std::function<bool(const QString&, const QVector3D&, bool)> refine_mesh_;
   void setup_mesh_verification(QVBoxLayout* center, QVBoxLayout* tools);
@@ -431,6 +431,7 @@ class MainWindow : public QMainWindow {
   QString project_path_;
   QString active_model_name_ = "Model-1";
   QString model_workspace_;
+  QJsonObject display_groups_;
   QMap<QString, ProjectData> inactive_models_;
   std::unique_ptr<QTemporaryDir> unsaved_models_;
   std::function<void(QString)> cae_switch_model_;

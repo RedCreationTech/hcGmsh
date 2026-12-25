@@ -1,0 +1,64 @@
+R14 · macOS 26.7.3 x86_64 · Qt 6.11.1 · 中文
+cmake --build build -j4 --target gmp_ise gmp_mcp
+GMP_PART_RECORD=1 GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=<step> GMP_SCREENSHOT_DIR=<dir> ./build/gmp_ise
+以下按用例节选巡览原始日志，去除临时路径和系统字体消息。
+
+mesh_ui_r09_quality
+R09 种子 → 部件，预览白色全局种子
+R09 网格 → 控制，定位孔洞导致的映射限制
+R09 网格 → 单元类型，复核形状、阶次与分析限制
+R09 网格 → 部件，确认后才生成网格
+R09 进入验证，再退出，检查网格视图和当前方向
+R09 带孔件 · 4143 个 TET4 · 无反转单元
+R09 分别拾取单元面和边，检查相连单元
+R09 旋转带孔件，菜单进入验证，取消并用 Esc 再次退出
+R09 验证带孔部件，调低长宽比阈值，高亮并点击结果定位
+R09 关闭定位结果，检查原视角、模型树、着色、焦点及提示区
+R09 确认局部加密和平滑优化，保留原件，自动复查新网格
+R09 readback "quality-refined-c00dd50c.msh" 4 5346 0.673104
+R09 选择六面体主导，沿孔轴扫掠，翻向后确认
+R09 readback "hex.msh" 5 824 0.28576
+R09 readback "hex.msh" 6 308 1.5168
+R09 选择楔形扫掠，验证三角源面与棱柱单元
+R09 切到自底向上，从所选源面向目标面拉伸五层
+R09 readback "wedge.msh" 6 2445 1.05239
+R09 切回自由四面体，选取上孔口圆边，按数量固定为十六段
+R09 readback "circle.msh" 4 3966 0.691108
+R09 circular segments 16
+R09 验证中切换属性，回到网格，保存并重开工程
+R09 从独立 MCP 进程核对当前网格工程、对象和版本
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+mesh_ui_r09_quality PASS
+
+cae_ui_r12_display
+R12 逐模块切换，检查旧工作窗和菜单入口
+R12 操作前用独立 MCP 客户端只读核对模型和引用
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 4
+R12 网格显示组，按单元和节点选择，移除、添加和透明度
+R12 按 F1 直达显示组指导，返回当前操作
+R12 切换部件、体、点、边和面，核对拓扑数量
+CAE task 重建几何显示 Block-A 48 ms ok
+R12 视口悬停预选，Shift 加选，Ctrl 减选，中键完成
+R12 隔离面，撤销、重做、恢复全部并退出
+R12 命名单面显示组，切换到边再应用，关闭后保留隔离
+R12 装配三个实例，隔离两个，移除一个并恢复
+R12 预选实例，Shift 追加、Ctrl 减选，F1 返回后中键完成
+R12 沿轴向查看重叠实例，上下切换候选，中键确认
+R12 从右向左框选三个实例，Esc 取消选择，列表隔离两个
+R12 移除、撤销、重做，再恢复全部，核对实例数量
+R12 保存重开，应用实例组，确认显示两个且模型保留三个
+R12 重开单面显示组，删除名称，核对当前可见面不变
+CAE task 重建几何显示 Block-A 79 ms ok
+R12 切换空白模型检查隔离，回原模型恢复显示组
+R14 readback PASS objects 6 revision 4
+R12 启动独立 MCP 客户端，核对只读工具和工程会话
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 4
+cae_ui_r12_display PASS
+
+ffprobe
+codec_name=h264
+width=1368
+height=804
+avg_frame_rate=20/1
+duration=168.400000
+nb_frames=3368

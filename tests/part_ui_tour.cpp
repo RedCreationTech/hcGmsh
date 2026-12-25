@@ -3651,25 +3651,25 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             params(parts->child(1))["mesh"] != params(parts->child(0))["mesh"],
         "wrong mesh owner");
     wait(1250);
-    auto variables = surface->window()->findChild<QWidget *>("viewerArrays");
-    check(variables && !variables->isVisible(), "Part must hide mesh arrays");
+    auto variables = [&] { return surface->window()->findChild<QWidget *>("viewerArrays") != nullptr; };
+    check(!variables(), "Part must hide mesh arrays");
     module_tabs_->setCurrentIndex(9);
     wait(820);
-    check(!variables->isVisible(), "Mesh must start without scalar arrays");
+    check(!variables(), "Mesh must start without scalar arrays");
     check(!findChild<QAction *>("meshDataArrays"), "old viewport toggle");
     module_tabs_->setCurrentIndex(11);
     wait(850);
     auto field = findChild<QComboBox *>("caePrimaryField");
-    check(!variables->isVisible() && field && field->isVisible() &&
+    check(!variables() && field && field->isVisible() &&
               field->count() > 0,
           QString("Visualization primary field selector: legacy=%1 visible=%2 "
                   "entries=%3")
-              .arg(variables->isVisible())
+              .arg(variables())
               .arg(field && field->isVisible())
               .arg(field ? field->count() : -1));
     module_tabs_->setCurrentIndex(1);
     wait(1100);
-    check(!variables->isVisible() && viewer_->stage_data_visible(),
+    check(!variables() && viewer_->stage_data_visible(),
           "Part view restore failed");
   }
   qInfo("part_ui_a_%s PASS", beam ? "beam" : "sketch");

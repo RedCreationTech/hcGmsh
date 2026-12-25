@@ -247,6 +247,7 @@ void MeshViewport::set_mesh_file_from_current_model(const QString& path) {
 
 void MeshViewport::set_mesh_file_impl(const QString& path,
                                    bool use_current_gmsh_model) {
+  emit host_->viewportSourceChanging();
   host_->current_file_ = path;
   if (!host_->file_label_) {
     return;

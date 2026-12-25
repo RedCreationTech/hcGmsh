@@ -1,5 +1,5 @@
 #pragma once
-#include <QtWidgets>
+#include "CaeDisplaySets.h"
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkCamera.h>
@@ -34,6 +34,12 @@ class CaeDisplayGroup : public QAbstractListModel {
   QHash<vtkIdType, int> lookup;
   QSet<vtkIdType> hidden, selected;
   QList<QSet<vtkIdType>> past, future;
+  struct ViewState {
+    QSet<vtkIdType> hidden;
+    QList<QSet<vtkIdType>> past, future;
+  };
+  QHash<int, ViewState> layers;
+  int previousLayer = -1;
   bool changing = false;
   vtkIdType hot = -1;
   enum Layer { Part, Solid, Face, Edge, Vertex, Node, Element };
@@ -221,12 +227,17 @@ class CaeDisplayGroup : public QAbstractListModel {
   }
   void resetLayer() {
     changing = true;
-    hidden.clear();
-    past.clear();
-    future.clear();
+    bool first = previousLayer < 0;
+    if (!first)
+      layers.insert(previousLayer, {hidden, past, future});
+    previousLayer = layer();
+    auto state = layers.take(previousLayer);
+    hidden = state.hidden;
+    past = state.past;
+    future = state.future;
     selected.clear();
     indexGrid();
-    refresh(true);
+    refresh(first);
   }
 
 public:
@@ -278,7 +289,7 @@ public:
     list->setAlternatingRowColors(true);
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list->setModel(this);
-    list->setFixedHeight(196);
+    list->setFixedHeight(142);
     layout->addWidget(list);
     auto tip = new QLabel(
         "单击选择 · Shift 追加 · Ctrl 移除\n中键完成选择，Esc 清除选择");
@@ -313,6 +324,46 @@ public:
     });
     resetLayer();
   }
+  bool filtered() const { return !hidden.empty() || opacity->value() != 100; }
+  void clearPick() {
+    list->clearSelection();
+    mark();
+  }
+  bool cancelPick() {
+    if (selected.empty())
+      return false;
+    clearPick();
+    return true;
+  }
+  QJsonObject capture() const {
+    QJsonArray visible;
+    for (auto id : ids)
+      if (!hidden.contains(id))
+        visible.append(QString::number(id));
+    return {{"layer", layer()}, {"ids", visible}};
+  }
+  bool apply(const QJsonObject &record) {
+    int target = kind->findData(record.value("layer").toInt(-1));
+    auto members = record.value("ids").toArray();
+    if (target < 0 || members.empty())
+      return false;
+    int old = kind->currentIndex();
+    kind->setCurrentIndex(target);
+    QSet<vtkIdType> keep;
+    for (auto value : members) {
+      bool ok = false;
+      auto id = value.toString().toLongLong(&ok);
+      if (!ok || !lookup.contains(id)) {
+        kind->setCurrentIndex(old);
+        return false;
+      }
+      keep.insert(id);
+    }
+    selected = keep;
+    change(1);
+    clearPick();
+    return true;
+  }
   ~CaeDisplayGroup() override {
     changing = true;
     if (list)
@@ -329,7 +380,7 @@ public:
   bool eventOnView(QWidget *view, QEvent *event) {
     if (event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-      list->clearSelection();
+      clearPick();
       return true;
     }
     if (event->type() == QEvent::Leave) {

@@ -170,42 +170,8 @@ VtkViewer::VtkViewer(QWidget* parent) : QWidget(parent) {
     top_bar_layout->addLayout(output_row);
   }
 
-  auto* main_split = new QSplitter(Qt::Horizontal, this);
-  main_split->setChildrenCollapsible(false);
-  main_split->setStretchFactor(0, 0);
-  main_split->setStretchFactor(1, 1);
-  layout->addWidget(main_split, 1);
-
-  auto* left_panel = new QWidget(main_split);
-  left_panel->setObjectName("viewerArrays");
-  left_panel->setMaximumWidth(220);  // Variables 列表限宽, 让 3D 场景占更大比例
-  auto* left_layout = new QVBoxLayout(left_panel);
-  left_layout->setContentsMargins(0, 0, 0, 0);
-  left_layout->setSpacing(6);
-  array_filter_ = new QComboBox(left_panel);
-  array_filter_->addItem("All", "all");
-  array_filter_->addItem("Point", "P");
-  array_filter_->addItem("Cell", "C");
-  AttachComboPopupFix(array_filter_);
-  connect(array_filter_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, [this](int) { update_array_list(); });
-  left_layout->addWidget(array_filter_);
-  array_list_ = new QListWidget(left_panel);
-  array_list_->setSelectionMode(QAbstractItemView::SingleSelection);
-  connect(array_list_, &QListWidget::currentItemChanged, this,
-          [this](QListWidgetItem* current, QListWidgetItem*) {
-            if (!current || !array_combo_) {
-              return;
-            }
-            const QString key = current->data(Qt::UserRole).toString();
-            const int idx = array_combo_->findData(key);
-            if (idx >= 0 && array_combo_->currentIndex() != idx) {
-              array_combo_->setCurrentIndex(idx);
-            }
-          });
-  left_layout->addWidget(array_list_, 1);
-
-  auto* right_panel = new QWidget(main_split);
+  auto* right_panel = new QWidget(this);
+  layout->addWidget(right_panel, 1);
   auto* right_layout = new QVBoxLayout(right_panel);
   right_layout->setContentsMargins(0, 0, 0, 0);
   right_layout->setSpacing(6);
@@ -778,6 +744,7 @@ VtkViewer::VtkViewer(QWidget* parent) : QWidget(parent) {
 }
 
 void VtkViewer::clear_stage_data() {
+  emit viewportSourceChanging();
   current_file_.clear();
   result_probe_id_ = -1;
   result_path_point_ids_.clear();
@@ -836,9 +803,6 @@ void VtkViewer::clear_stage_data() {
   if (array_combo_) {
     const QSignalBlocker blocker(array_combo_);
     array_combo_->clear();
-  }
-  if (array_list_) {
-    array_list_->clear();
   }
   if (time_slider_) {
     const QSignalBlocker blocker(time_slider_);
@@ -911,8 +875,6 @@ QVariantMap VtkViewer::viewer_settings() const {
   map.insert("view_preset", view_combo_ ? view_combo_->currentData().toInt() : 0);
   map.insert("output_selected",
              output_combo_ ? output_combo_->currentData().toString() : "");
-  map.insert("array_filter",
-             array_filter_ ? array_filter_->currentData().toString() : "");
   map.insert("probe_enable", probe_enable_ && probe_enable_->isChecked());
   map.insert("probe_mode",
              probe_mode_ ? probe_mode_->currentData().toInt() : 0);
@@ -1096,15 +1058,6 @@ void VtkViewer::apply_viewer_settings(const QVariantMap& settings) {
       const int idx = output_combo_->findData(output);
       if (idx >= 0) {
         output_combo_->setCurrentIndex(idx);
-      }
-    }
-  }
-  if (array_filter_) {
-    const QString filter = settings.value("array_filter").toString();
-    if (!filter.isEmpty()) {
-      const int idx = array_filter_->findData(filter);
-      if (idx >= 0) {
-        array_filter_->setCurrentIndex(idx);
       }
     }
   }
@@ -1941,9 +1894,6 @@ void VtkViewer::on_array_changed(int index) {
 void VtkViewer::populate_arrays() {
   result_viewport_->populate_arrays();
 }
-void VtkViewer::update_array_list() {
-  result_viewport_->update_array_list();
-}
 void VtkViewer::update_vector_tab() {
   result_viewport_->update_vector_tab();
 }
@@ -2001,8 +1951,6 @@ void VtkViewer::update_mesh_pipeline() {
 void VtkViewer::set_part_presentation(bool enabled, bool mesh) {
   mesh_presentation_ = enabled && mesh;
   if (!enabled && !part_presentation_) return;
-  if (array_list_) array_list_->parentWidget()->setVisible(
-      !property("usesPrimaryField").toBool() && !enabled && !sketch_doc_);
 #ifdef GMP_ENABLE_VTK_VIEWER
   if (renderer_) {
     renderer_->SetBackground(.79, .86, .93);

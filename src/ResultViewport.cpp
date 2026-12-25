@@ -154,6 +154,7 @@ void ResultViewport::set_exodus_file(const QString& path) {
     host_->reader_ = reader;
   }
 #endif
+  emit host_->viewportSourceChanging();
   host_->current_file_ = path;
   history_cache_.clear();
   host_->result_probe_id_ = -1;
@@ -471,7 +472,6 @@ void ResultViewport::on_array_changed(int index) {
 #else
   Q_UNUSED(index);
 #endif
-  host_->update_array_list();
 }
 
 
@@ -545,36 +545,7 @@ void ResultViewport::populate_arrays() {
   } else {
     host_->mapper_->ScalarVisibilityOff();
   }
-  host_->update_array_list();
 #endif
-}
-
-
-void ResultViewport::update_array_list() {
-  if (!host_->array_list_ || !host_->array_combo_) {
-    return;
-  }
-  const QString filter =
-      host_->array_filter_ ? host_->array_filter_->currentData().toString() : "all";
-  const QString current = host_->array_combo_->currentData().toString();
-  host_->array_list_->blockSignals(true);
-  host_->array_list_->clear();
-  for (int i = 0; i < host_->array_combo_->count(); ++i) {
-    const QString key = host_->array_combo_->itemData(i).toString();
-    if (filter == "P" && !key.startsWith("P:")) {
-      continue;
-    }
-    if (filter == "C" && !key.startsWith("C:")) {
-      continue;
-    }
-    auto* item = new QListWidgetItem(host_->array_combo_->itemText(i), host_->array_list_);
-    item->setData(Qt::UserRole, key);
-    if (key == current) {
-      host_->array_list_->setCurrentItem(item);
-      item->setSelected(true);
-    }
-  }
-  host_->array_list_->blockSignals(false);
 }
 
 

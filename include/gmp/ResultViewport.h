@@ -37,7 +37,6 @@ class ResultViewport {
   void on_time_changed(int index);
   void on_array_changed(int index);
   void populate_arrays();
-  void update_array_list();
   void update_vector_tab();
   void update_plot_view();
   void update_table_view();

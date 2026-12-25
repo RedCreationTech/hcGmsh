@@ -5,6 +5,7 @@
 #include "gmp/MainWindow.h"
 #include "gmp/VtkViewer.h"
 #include <QScopeGuard>
+#include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <stdexcept>
 #include <vtkActor.h>
@@ -124,7 +125,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
   check(!viewer_->renderer_->GetDraw() &&
             viewer_->renderer_->GetGradientBackground() &&
             !get("sketchSurface")->isHidden() &&
-            !viewer_->findChild<QWidget *>("viewerArrays")->isVisible(),
+            !viewer_->findChild<QWidget *>("viewerArrays"),
         "legacy entry");
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
@@ -254,7 +255,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
   check(QFileInfo(path).size() > 0 && viewer_->current_file() == path,
         "generation failed");
   check(!viewer_->mapper_->GetScalarVisibility() &&
-            !viewer_->findChild<QWidget *>("viewerArrays")->isVisible(),
+            !viewer_->findChild<QWidget *>("viewerArrays"),
         "old data view after generation");
   {
     // Opening and cancelling Verify must never restore the legacy scalar view.
@@ -264,7 +265,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     check(viewer_->actor_->GetVisibility() &&
               viewer_->actor_->GetProperty()->GetEdgeVisibility() &&
               !viewer_->mapper_->GetScalarVisibility() &&
-              !viewer_->findChild<QWidget *>("viewerArrays")->isVisible() &&
+              !viewer_->findChild<QWidget *>("viewerArrays") &&
               std::abs(cam->GetDirectionOfProjection()[0] - direction[0]) <
                   1.e-5,
           "verification changed mesh presentation");
@@ -421,6 +422,36 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
       check(n < count, "scope");
       button("verifyDismiss");
     }
+    mark("旋转带孔件，菜单进入验证，取消并用 Esc 再次退出");
+    auto tree = model_tree_->currentItem();
+    viewer_->orbit_camera(-7, 4, 1.);
+    wait();
+    auto clean = [&] {
+      check(!viewer_->findChild<QWidget *>("viewerArrays") &&
+                !mesh_work_window_->isVisible() &&
+                !module_work_window_->isVisible() &&
+                findChildren<QToolButton *>("meshVerify").size() == 1 &&
+                viewer_->property("verifyHighlighted").toStringList().isEmpty() &&
+                viewer_->property("verifyLocated").toInt() == -1 &&
+                !findChild<QLabel *>("verifyPrompt")->isVisible() &&
+                findChild<QLabel *>("verifyPrompt")->text().isEmpty(),
+            "legacy UI or stale verify state");
+    };
+    auto action = findChild<QAction *>("actionMeshVerify");
+    check(action && action == findChild<QToolButton *>("meshVerify")->defaultAction(),
+          "different mesh verify commands");
+    action->trigger();
+    wait();
+    combo("verifyScope", 2);
+    button("verifyCancel");
+    clean();
+    button("meshVerify");
+    check(qobject_cast<QComboBox *>(get("verifyScope"))->currentIndex() == 0,
+          "stale verify scope");
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(viewer_->vtk_widget_, &esc);
+    wait();
+    clean();
     mark("验证带孔部件，调低长宽比阈值，高亮并点击结果定位");
     auto cam = viewer_->renderer_->GetActiveCamera();
     double pos[3];
@@ -432,6 +463,24 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     check(table->rowCount() > 0, "empty quality table");
     click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
     check(viewer_->property("verifyLocated").toInt() > 0, "failed to locate");
+    mark("关闭定位结果，检查原视角、模型树、着色、焦点及提示区");
+    button("verifyDismiss");
+    clean();
+    check(model_tree_->currentItem() == tree &&
+              viewer_->actor_->GetVisibility() &&
+              viewer_->actor_->GetProperty()->GetEdgeVisibility() &&
+              !viewer_->mapper_->GetScalarVisibility() &&
+              !viewer_->scalar_bar_->GetVisibility() &&
+              focusWidget() == viewer_->vtk_widget_,
+          "mesh exit presentation, tree or focus " +
+              QString(focusWidget() ? focusWidget()->metaObject()->className() : "none"));
+    for (int i = 0; i < 3; ++i)
+      check(std::abs(cam->GetPosition()[i] - pos[i]) < .001, "exit camera");
+    wait();
+    check(verify(0) == count, "verify again");
+    check(qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->value() == 1.01,
+          "lost criteria");
+    click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
     mark("确认局部加密和平滑优化，保留原件，自动复查新网格");
     auto fileHash = [](QString path) {
       QFile f(path);
@@ -542,6 +591,21 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
         check(std::abs(angles[i] - angles[i - 1] - std::acos(-1.) / 8) < 1e-5,
               "circle spacing");
     }
+    mark("验证中切换属性，回到网格，保存并重开工程");
+    button("meshVerify");
+    module_tabs_->setCurrentIndex(2);
+    wait();
+    clean();
+    module_tabs_->setCurrentIndex(9);
+    wait();
+    clean();
+    project_path_ = dir + "/Plate.gmp.yaml";
+    check(save_project(project_path_) && load_project(project_path_), "reopen plate");
+    module_tabs_->setCurrentIndex(9);
+    wait();
+    clean();
+    check(viewer_->actor_ && viewer_->actor_->GetVisibility() &&
+              !viewer_->mapper_->GetScalarVisibility(), "reopen shading");
     mcp();
   } else {
     mark("按物理组验证左段，确认仅检查 64 个六面体");

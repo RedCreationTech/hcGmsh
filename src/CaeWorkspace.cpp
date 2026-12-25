@@ -120,6 +120,15 @@ class CaeWorkspace : public QObject {
   VtkViewer *v;
   QPointer<QDialog> box;
   std::unique_ptr<CaeDisplayGroup> groupView;
+  void dismissGroup() {
+    if (groupView && groupView->filtered()) {
+      groupView->clearPick();
+      box->hide();
+      notice("已保留当前显示组 · 重新打开显示组可恢复全部");
+    } else
+      close();
+    v->vtk_widget_->setFocus();
+  }
   void displayGroup(QString part = {}) {
     if (w->module_tabs_->currentIndex() == 5)
       return;
@@ -127,6 +136,14 @@ class CaeWorkspace : public QObject {
       notice("请先完成或取消草图，再选择几何");
       return;
     }
+    if (part.isEmpty() && groupView && box) {
+      show();
+      return;
+    }
+    if (w->end_mesh_controls_)
+      w->end_mesh_controls_();
+    if (w->end_mesh_verification_)
+      w->end_mesh_verification_();
     auto mesh = v->mode_ == VtkViewer::DataMode::Mesh
                     ? v->mesh_grid_
                     : vtkSmartPointer<vtkUnstructuredGrid>();
@@ -143,6 +160,7 @@ class CaeWorkspace : public QObject {
           }
     }
     auto l = window("创建显示组", 347);
+    l->setSpacing(5);
     box->setProperty("helpTopic", 10);
     auto f = new QFormLayout;
     l->addLayout(f);
@@ -166,6 +184,18 @@ class CaeWorkspace : public QObject {
     auto setup = [=](vtkSmartPointer<vtkUnstructuredGrid> grid, bool geo) {
       groupView =
           std::make_unique<CaeDisplayGroup>(v->renderer_, grid, l, status, geo);
+      QFile file(geo ? data(row("Parts", part))["brep"].toString() : v->current_file());
+      QCryptographicHash digest(QCryptographicHash::Sha256);
+      QString key;
+      if (file.open(QIODevice::ReadOnly) && digest.addData(&file))
+        key = (geo ? "part/" + part : QString("mesh")) + "/" + digest.result().toHex();
+      displaySetControls(l, w->display_groups_, key,
+                         [this] { return groupView->capture(); },
+                         [this](QJsonObject set) { return groupView->apply(set); },
+                         [this](QString s) { notice(s); },
+                         [this] { w->set_project_dirty(true); });
+      if (key.isEmpty())
+        notice("来源文件不可读，暂不能保存显示组");
     };
     if (!part.isEmpty()) {
       auto path = data(row("Parts", part))["brep"].toString();
@@ -187,7 +217,7 @@ class CaeWorkspace : public QObject {
     else
       notice("当前无可选几何或网格，请先打开部件或网格。装配实例请在装配模块选"
              "择。");
-    button(l, "关闭并恢复", "caeClose", [this] { close(); });
+    button(l, "关闭", "caeClose", [this] { dismissGroup(); });
     show();
   }
   void help(QWidget *target) {
@@ -208,7 +238,9 @@ class CaeWorkspace : public QObject {
       if (title.contains("模型管理"))
         topic = 13;
     }
-    if (target && target->objectName() == "caeDisplayGroups" && tab != 5)
+    if (target && (target->objectName() == "caeDisplayGroups" ||
+                   target->window()->objectName() == "instanceDisplayDialog" ||
+                   (tab == 5 && w->findChild<QDialog *>("instanceDisplayDialog"))))
       topic = 10;
     if (w->active_sketch_doc_)
       topic = 1;
@@ -336,12 +368,18 @@ class CaeWorkspace : public QObject {
     status->setStyleSheet("color:#325676;background:#edf4fc;padding:5px");
     l->addWidget(status);
     box->setFixedWidth(width);
-    connect(box, &QDialog::rejected, this, [this] { close(); });
+    connect(box, &QDialog::rejected, this, [this] {
+      if (groupView)
+        dismissGroup();
+      else
+        close();
+    });
     return l;
   }
   void show() {
     box->adjustSize();
-    box->move(w->mapToGlobal(QPoint(13, 99)));
+    int top = groupView ? qBound(36, w->height() - box->height() - 36, 99) : 99;
+    box->move(w->mapToGlobal(QPoint(13, top)));
     box->show();
     box->raise();
   }
@@ -1575,6 +1613,13 @@ class CaeWorkspace : public QObject {
           help(target);
         return true;
       }
+    }
+    if (groupView && box && box->isVisible() && e->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape &&
+        (o == v->vtk_widget_ || o == box || box->isAncestorOf(qobject_cast<QWidget *>(o)))) {
+      if (!groupView->cancelPick())
+        dismissGroup();
+      return true;
     }
     if (o != v->vtk_widget_)
       return false;
@@ -4218,9 +4263,17 @@ class CaeWorkspace : public QObject {
 
 public:
   CaeWorkspace(MainWindow *host) : QObject(host), w(host), v(host->viewer_) {
-    v->setProperty("usesPrimaryField", true);
-    v->array_list_->parentWidget()->hide();
     qApp->installEventFilter(this);
+    w->end_display_group_ = [this] {
+      if (groupView)
+        close();
+    };
+    connect(v, &VtkViewer::viewportSourceChanging, this, w->end_display_group_);
+    auto display = w->findChild<QToolButton *>("caeDisplayGroups");
+    auto tools = w->findChild<QMenu *>("toolsMenu");
+    auto createGroup = tools->addMenu("显示组")->addAction("创建…");
+    createGroup->setObjectName("actionCreateDisplayGroup");
+    connect(createGroup, &QAction::triggered, display, &QToolButton::click);
     v->vtk_widget_->setMouseTracking(true);
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
       if (dispatchTimer.isActive()) {
@@ -4229,11 +4282,10 @@ public:
       }
       close();
     });
-    connect(w->findChild<QToolButton *>("caeDisplayGroups"),
-            &QToolButton::clicked, this, [this] {
-              if (w->module_tabs_->currentIndex() != 5)
-                displayGroup();
-            });
+    connect(display, &QToolButton::clicked, this, [this] {
+      if (w->module_tabs_->currentIndex() != 5)
+        displayGroup();
+    });
     connect(w->action_user_manual_, &QAction::triggered, this,
             [this] { help(QApplication::focusWidget()); });
     auto combo = w->findChild<QComboBox *>("workContextModel");

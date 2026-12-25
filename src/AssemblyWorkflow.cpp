@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "AssemblySources.h"
+#include "CaeDisplaySets.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/PropertyEditor.h"
@@ -22,6 +23,7 @@
 #include <TopoDS_Compound.hxx>
 #include <optional>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkAxesActor.h>
 #include <vtkCamera.h>
 #include <vtkCellPicker.h>
@@ -255,10 +257,96 @@ class AssemblyWorkflow final : public QObject {
   bool active = false, choosing = false, busy = false;
   QString isolated;
   QSet<QString> hidden;
+  QList<QSet<QString>> pastGroups, futureGroups;
+  QStringList preselected, candidates;
+  int candidate = 0;
+  Qt::KeyboardModifiers pickMods;
+  QWidget *cycleBar;
+  void hoverInstances(const QStringList &ids) {
+    if (preselected == ids)
+      return;
+    for (auto a = hits.cbegin(); a != hits.cend(); ++a) {
+      bool hot = ids.contains(a.value());
+      auto p = a.key()->GetProperty();
+      p->SetEdgeVisibility(hot);
+      p->SetEdgeColor(1., .92, .14);
+      p->SetLineWidth(2.5);
+      p->SetOpacity(candidates.isEmpty() || hot ? opacity : .12);
+    }
+    preselected = ids;
+    if (group)
+      group->setProperty("preselected", ids.value(0));
+    v->render_window_->Render();
+  }
+  void clearCandidates() {
+    candidates.clear();
+    cycleBar->hide();
+  }
+  void cycle(int direction) {
+    if (candidates.empty())
+      return;
+    candidate = (candidate + direction + candidates.size()) % candidates.size();
+    auto id = candidates[candidate];
+    hoverInstances({id});
+    if (auto r = row(id))
+      say(QString("候选 %1 / %2 · %3 · 中键确认")
+              .arg(candidate + 1)
+              .arg(candidates.size())
+              .arg(r->text(0)));
+  }
+  void selectInstance(QString id, Qt::KeyboardModifiers mods) {
+    if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+      selected.clear();
+    if (!id.isEmpty()) {
+      if (mods & Qt::ControlModifier)
+        selected.remove(id);
+      else
+        selected.insert(id);
+    }
+    selectedMessage();
+  }
+  void confirmCandidate() {
+    if (!candidates.empty())
+      selectInstance(candidates[candidate], pickMods);
+  }
+  void rememberGroup(QSet<QString> next) {
+    if (next != hidden) {
+      pastGroups.append(hidden);
+      if (pastGroups.size() > 20)
+        pastGroups.removeFirst();
+      futureGroups.clear();
+      hidden = next;
+    }
+    selected.clear();
+    safe([&] { selectedMessage(); });
+  }
+  void endPick() {
+    press.reset();
+    drag = -1;
+    overlay->box.reset();
+    overlay->update();
+    clearCandidates();
+    hoverInstances({});
+  }
+  void escapeGroup() {
+    if (!candidates.empty()) {
+      endPick();
+      return selectedMessage();
+    }
+    if (!press && selected.empty())
+      return group->reject();
+    endPick();
+    selected.clear();
+    safe([&] { selectedMessage(); });
+  }
   QPointer<QDialog> group;
   QPointer<QListWidget> items;
   double opacity = 1.;
   void resetGroup() {
+    clearCandidates();
+    pastGroups.clear();
+    futureGroups.clear();
+    preselected.clear();
     hidden.clear();
     isolated.clear();
     opacity = 1.;
@@ -272,6 +360,10 @@ class AssemblyWorkflow final : public QObject {
   void syncGroup() {
     if (!items)
       return;
+    if (auto b = group->findChild<QPushButton *>("instanceUndo"))
+      b->setEnabled(!pastGroups.empty());
+    if (auto b = group->findChild<QPushButton *>("instanceRedo"))
+      b->setEnabled(!futureGroups.empty());
     QSignalBlocker block(items);
     for (int i = 0; i < items->count(); ++i) {
       auto item = items->item(i);
@@ -300,7 +392,11 @@ class AssemblyWorkflow final : public QObject {
       isolated.clear();
     }
     group = new QDialog(w, Qt::Tool);
+    group->setObjectName("instanceDisplayDialog");
     group->setWindowTitle("创建显示组 · 实例");
+    auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), group);
+    connect(escape, &QShortcut::activated, group, [this] { escapeGroup(); });
+    handles();
     auto layout = new QVBoxLayout(group);
     layout->addWidget(new QLabel("实例 · Shift 加选，Ctrl 减选"));
     items = new QListWidget;
@@ -320,7 +416,7 @@ class AssemblyWorkflow final : public QObject {
     });
     auto slider = new QSlider(Qt::Horizontal);
     slider->setRange(5, 100);
-    slider->setValue(100);
+    slider->setValue(qRound(100 * opacity));
     layout->addWidget(new QLabel("不透明度"));
     layout->addWidget(slider);
     connect(slider, &QSlider::valueChanged, group, [this](int n) {
@@ -329,40 +425,88 @@ class AssemblyWorkflow final : public QObject {
     });
     auto line = new QHBoxLayout;
     layout->addLayout(line);
-    QStringList keys = {"Remove", "Replace", "Add", "All"},
-                labels = {"移除", "替换 / 隔离", "添加", "全部"};
+    QStringList keys = {"Remove", "Replace", "Add", "All", "Undo", "Redo"},
+                labels = {"移除", "替换 / 隔离", "添加",
+                          "全部", "撤销",        "重做"};
     for (int i = 0; i < keys.size(); ++i) {
       auto b = new QPushButton(labels[i]);
+      if (i == 3) {
+        line = new QHBoxLayout;
+        layout->addLayout(line);
+      }
       b->setObjectName("instance" + keys[i]);
       line->addWidget(b);
       connect(b, &QPushButton::clicked, group, [this, i] {
+        if (i >= 4) {
+          auto &from = i == 4 ? pastGroups : futureGroups;
+          if (from.empty())
+            return;
+          (i == 4 ? futureGroups : pastGroups).append(hidden);
+          hidden = from.takeLast();
+          selected.clear();
+          safe([&] { selectedMessage(); });
+          return;
+        }
         if (i != 3 && selected.empty()) {
           say("请选择实例");
           return;
         }
+        auto next = hidden;
         if (i == 0)
-          hidden.unite(selected);
+          next.unite(selected);
         if (i == 1) {
-          hidden.clear();
+          next.clear();
           for (auto m : instances())
             if (!selected.contains(m.id))
-              hidden.insert(m.id);
+              next.insert(m.id);
         }
         if (i == 2)
-          hidden.subtract(selected);
+          next.subtract(selected);
         if (i == 3)
-          hidden.clear();
-        selected.clear();
-        safe([&] { selectedMessage(); });
+          next.clear();
+        rememberGroup(next);
       });
     }
-    auto done = new QPushButton("关闭并恢复");
+    syncGroup();
+    displaySetControls(
+        layout, w->display_groups_, "instances",
+        [this] {
+          QJsonArray ids;
+          for (auto id : hits)
+            ids.append(id);
+          return QJsonObject{{"ids", ids}};
+        },
+        [this](QJsonObject record) {
+          QSet<QString> next;
+          for (auto m : instances())
+            next.insert(m.id);
+          auto ids = record.value("ids").toArray();
+          for (auto id : ids)
+            if (!next.remove(id.toString()))
+              return false;
+          if (ids.empty())
+            return false;
+          QSignalBlocker textGuard(filter), colorGuard(colors);
+          filter->clear();
+          colors->setCurrentIndex(0);
+          rememberGroup(next);
+          return true;
+        },
+        [this](QString s) { say(s); }, [this] { w->set_project_dirty(true); });
+    auto done = new QPushButton("关闭");
     done->setObjectName("instanceDisplayClose");
     layout->addWidget(done);
     connect(done, &QPushButton::clicked, group, &QDialog::reject);
     connect(group, &QDialog::rejected, this, [this] {
-      resetGroup();
-      safe([&] { render(false); });
+      endPick();
+      group->deleteLater();
+      group = nullptr;
+      items = nullptr;
+      selected.clear();
+      safe([&] { selectedMessage(); });
+      say(QString("装配 · 可见 %1 个实例 · 显示组 → 全部可恢复")
+              .arg(hits.size()));
+      v->vtk_widget_->setFocus();
     });
     group->move(w->mapToGlobal(QPoint(20, 145)));
     group->show();
@@ -533,6 +677,10 @@ class AssemblyWorkflow final : public QObject {
     }
     scene->RemoveAllViewProps();
     hits = next;
+    clearCandidates();
+    preselected.clear();
+    if (group)
+      group->setProperty("preselected", QString());
     for (auto pair : actors) {
       scene->AddActor(pair.first);
       scene->AddActor(pair.second);
@@ -1087,7 +1235,7 @@ class AssemblyWorkflow final : public QObject {
     overlay->arrow.reset();
     if (!choosing && mode >= Translate && points.size() == 2)
       overlay->arrow = QLineF(projectPoint(points[0]), projectPoint(points[1]));
-    if (!form && !choosing && mode == None && selected.size() == 1 &&
+    if (!group && !form && !choosing && mode == None && selected.size() == 1 &&
         drag < 0) {
       auto r = row(*selected.begin());
       if (r && !params(r)["locked"].toBool() &&
@@ -1146,7 +1294,7 @@ class AssemblyWorkflow final : public QObject {
       }
     }
     say(QString("已选 %1 个实例 · Shift 加选，Ctrl 减选").arg(selected.size()) +
-        (choosing ? " · 中键完成" : " · 实心端点平移，圆环旋转"));
+        ((choosing || group) ? " · 中键完成" : " · 实心端点平移，圆环旋转"));
     render(false);
   }
   void previewDrag(QPointF cursor) {
@@ -1559,7 +1707,7 @@ class AssemblyWorkflow final : public QObject {
     });
     update();
   }
-  QString hit(QPointF p, Vec *location = nullptr) {
+  QString hit(QPointF p, Vec *location = nullptr, QStringList *all = nullptr) {
     auto size = v->render_window_->GetSize();
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(.001);
@@ -1570,7 +1718,18 @@ class AssemblyWorkflow final : public QObject {
       auto q = picker->GetPickPosition();
       *location = {q[0], q[1], q[2]};
     }
-    return hits.value(picker->GetActor());
+    auto front = hits.value(picker->GetActor());
+    if (all && !front.isEmpty()) {
+      all->append(front);
+      auto actors = picker->GetActors();
+      actors->InitTraversal();
+      while (auto actor = actors->GetNextActor()) {
+        auto id = hits.value(actor);
+        if (!id.isEmpty() && id != front)
+          all->append(id);
+      }
+    }
+    return front;
   }
   void pickLine(QPointF cursor) {
     Vec a, b, vertex;
@@ -1668,8 +1827,12 @@ class AssemblyWorkflow final : public QObject {
     }
     if (event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-      safe([&] { cancelStep(); });
+      safe([&] { group ? escapeGroup() : cancelStep(); });
       return true;
+    }
+    if (group && candidates.empty() && event->type() == QEvent::Leave) {
+      hoverInstances({});
+      say("选择实例 · Shift 加选，Ctrl 减选，中键完成");
     }
     auto e = dynamic_cast<QMouseEvent *>(event);
     if (!e)
@@ -1690,8 +1853,36 @@ class AssemblyWorkflow final : public QObject {
       safe([&] { complete(); });
       return true;
     }
+    if (group && e->type() == QEvent::MouseButtonPress &&
+        e->button() == Qt::MiddleButton) {
+      if (!candidates.empty()) {
+        safe([&] { confirmCandidate(); });
+        return true;
+      }
+      endPick();
+      items->setFocus();
+      say("已完成选择 · 请选择移除、替换或添加");
+      return true;
+    }
+    if (group && !candidates.empty()) {
+      if (e->type() == QEvent::MouseButtonPress &&
+          e->button() == Qt::RightButton) {
+        QMenu options;
+        for (auto b : cycleBar->findChildren<QPushButton *>())
+          options.addAction(b->text(), b, &QPushButton::click);
+        options.exec(e->globalPosition().toPoint());
+      }
+      return true;
+    }
     if (e->type() == QEvent::MouseMove && !press && group) {
-      auto r = row(hit(e->position()));
+      QStringList ids;
+      auto r = row(hit(e->position(), nullptr, &ids));
+      hoverInstances(ids);
+      if (ids.size() > 1) {
+        hint->setText(
+            QString("预选 … %1 个候选实例 · 单击逐个确认").arg(ids.size()));
+        return true;
+      }
       hint->setText(r ? "预选 · 实例 " + r->text(0)
                       : "选择实例 · Shift 加选，Ctrl 减选");
     }
@@ -1709,6 +1900,8 @@ class AssemblyWorkflow final : public QObject {
     if (e->button() != Qt::LeftButton)
       return false;
     if (e->type() == QEvent::MouseButtonDblClick && !choosing) {
+      if (group)
+        return true;
       auto r = row(hit(e->position()));
       if (r)
         safe([&] { edit(r); });
@@ -1742,23 +1935,24 @@ class AssemblyWorkflow final : public QObject {
         selectBox(QRectF(start, end).normalized(), e->modifiers(),
                   start.x() <= end.x());
       else {
-        auto id = hit(end);
-        if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)))
-          selected.clear();
-        if (!id.isEmpty()) {
-          if (e->modifiers() & Qt::ControlModifier)
-            selected.remove(id);
-          else
-            selected.insert(id);
-        }
-        selectedMessage();
+        QStringList matches;
+        auto id = hit(end, nullptr, group ? &matches : nullptr);
+        if (matches.size() > 1) {
+          candidates = matches;
+          pickMods = e->modifiers();
+          candidate = 0;
+          cycleBar->show();
+          cycle(0);
+        } else
+          selectInstance(id, e->modifiers());
       }
     });
     press.reset();
     overlay->box.reset();
     drag = -1;
     draft.clear();
-    safe([&] { render(false); });
+    if (candidates.empty())
+      safe([&] { render(false); });
     return true;
   }
 
@@ -1792,6 +1986,7 @@ public:
           closeForm();
         isolated.clear();
         selected.clear();
+        syncGroup();
         render();
         say(QString("显示 %1 个实例").arg(hits.size()));
       });
@@ -1802,6 +1997,20 @@ public:
     hint->setObjectName("assemblyHint");
     hint->setWordWrap(true);
     line->addWidget(hint, 1);
+    cycleBar = new QWidget;
+    auto cycleLayout = new QHBoxLayout(cycleBar);
+    cycleLayout->setContentsMargins(0, 0, 0, 0);
+    auto addChoice = [&](QString title, QString id, auto action) {
+      auto b = new QPushButton(title);
+      b->setObjectName(id);
+      cycleLayout->addWidget(b);
+      connect(b, &QPushButton::clicked, this, [this, action] { safe(action); });
+    };
+    addChoice("上一个", "candidatePrevious", [this] { cycle(-1); });
+    addChoice("下一个", "candidateNext", [this] { cycle(1); });
+    addChoice("确定", "candidateAccept", [this] { confirmCandidate(); });
+    cycleBar->hide();
+    line->addWidget(cycleBar);
     entry = new QLineEdit;
     entry->setMaximumWidth(164);
     entry->setObjectName("assemblyInput");

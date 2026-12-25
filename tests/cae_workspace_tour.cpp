@@ -27,6 +27,9 @@
 #include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
+#include <vtkCamera.h>
+#include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkRendererCollection.h>
 #include <vtkUnstructuredGrid.h>
 
 #include <QScopeGuard>
@@ -946,6 +949,33 @@ $EndElements
       }
       viewer_->set_mesh_file(mesh);
       auto revision = model_session_.revision();
+      project_path_ = dir + "/R14.gmp.yaml";
+      // Compare two opened projects so portable paths are resolved on both
+      // sides.
+      check(save_project(project_path_) && load_project(project_path_),
+            "baseline project");
+      module(9);
+      revision = model_session_.revision();
+      auto bar = findChild<QWidget *>("moduleBar");
+      for (auto text :
+           bar->findChildren<QLabel *>(QString(), Qt::FindDirectChildrenOnly))
+        if (text->isVisible() && text != context_project_label_)
+          check(
+              !text->geometry().intersects(context_project_label_->geometry()),
+              "overlapping context " + text->text());
+      mark("操作前用独立 MCP 客户端只读核对模型和引用");
+      auto before =
+          native_model_rpc("cae_model_read", scope())["objects"].toArray();
+      check(!before.empty(), "empty object snapshot");
+      {
+        QString error;
+        check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &error),
+              "MCP " + error);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        button("caeClose");
+      }
       mark("网格显示组，按单元和节点选择，移除、添加和透明度");
       button("caeDisplayGroups");
       auto layer = [&](QString name) {
@@ -1052,6 +1082,33 @@ $EndElements
       check(count() == 6, "undo");
       button("groupRedo");
       check(count() == 1, "redo");
+      auto saveGroup = [&](QString name) {
+        auto combo = qobject_cast<QComboBox *>(get("displayGroupName"));
+        combo->setEditText(name);
+        wait();
+        button("groupSaveAs");
+        check(combo->findText(name) >= 0, "save " + name);
+      };
+      mark("命名单面显示组，切换到边再应用，关闭后保留隔离");
+      saveGroup("Face-A");
+      button("groupSaveAs");
+      check(message().contains("已存在"), "overwrote named set");
+      layer("边");
+      check(count() == 12, "edge filter");
+      layer("面");
+      check(count() == 1, "lost masks");
+      layer("边");
+      button("groupApply");
+      check(count() == 1 &&
+                qobject_cast<QComboBox *>(get("displayType"))->currentText() ==
+                    "面",
+            "apply saved layer");
+      button("caeClose");
+      auto menu = findChild<QAction *>("actionCreateDisplayGroup");
+      check(menu && menu->isEnabled(), "display group menu");
+      menu->trigger();
+      wait();
+      check(count() == 1, "dismiss lost display");
       button("groupAll");
       check(count() == 6, "all");
       button("caeClose");
@@ -1063,19 +1120,183 @@ $EndElements
         return viewer_->property("assemblyActorCount").toInt();
       };
       check(list->count() == 3 && actors() == 3, "instances");
+      mark("预选实例，Shift 追加、Ctrl 减选，F1 返回后中键完成");
+      points.clear();
+      seen.clear();
+      auto dialog = list->window();
+      for (int y : {5, 4, 6, 3, 7, 2, 8})
+        for (int x = 2; x < 19 && points.size() < 2; ++x) {
+          QPoint pt(view->width() * x / 20, view->height() * y / 10);
+          mouse(pt, Qt::NoModifier, Qt::NoButton);
+          auto tag = dialog->property("preselected").toString();
+          if (!tag.isEmpty() && !seen.contains(tag)) {
+            points << pt;
+            seen << tag;
+          }
+        }
+      check(points.size() == 2, "assembly hover");
+      wait();
+      mouse(points.first(), Qt::NoModifier, Qt::LeftButton);
+      wait();
+      mouse(points.last(), Qt::ShiftModifier, Qt::LeftButton);
+      wait();
+      check(list->selectedItems().size() == 2, "append instances");
+      mouse(points.first(), Qt::ControlModifier, Qt::LeftButton);
+      wait();
+      QApplication::sendEvent(list, &f1);
+      wait(1100);
+      check(help_work_window_->isVisible() &&
+                help_browser_->toPlainText().contains("显示组与分层选择"),
+            "instance guide");
+      help_work_window_->hide();
+      mouse(points.last(), Qt::NoModifier, Qt::MiddleButton);
+      wait();
+      check(list->selectedItems().size() == 1, "middle or help lost selection");
+      mark("沿轴向查看重叠实例，上下切换候选，中键确认");
+      auto scenes = viewer_->render_window_->GetRenderers();
+      scenes->InitTraversal();
+      vtkRenderer *assembly = nullptr;
+      while (auto next = scenes->GetNextItem())
+        if (next != viewer_->renderer_ && next->GetDraw() &&
+            next->GetLayer() == 0)
+          assembly = next;
+      check(assembly, "missing assembly scene");
+      auto camera = assembly->GetActiveCamera();
+      vtkNew<vtkCamera> saved;
+      saved->DeepCopy(camera);
+      camera->SetPosition(200, 5, 5);
+      camera->SetFocalPoint(44, 5, 5);
+      camera->SetViewUp(0, 0, 1);
+      camera->SetParallelScale(12);
+      assembly->ResetCameraClippingRange();
+      viewer_->render_window_->Render();
+      wait();
+      auto center = view->rect().center();
+      mouse(center, Qt::NoModifier, Qt::LeftButton);
+      wait();
+      auto front = dialog->property("preselected").toString();
+      check(
+          qobject_cast<QLabel *>(get("assemblyHint"))->text().contains("1 / 3"),
+          "three candidates");
+      button("candidateNext");
+      auto next = dialog->property("preselected").toString();
+      check(!next.isEmpty() && next != front, "candidate unchanged");
+      button("candidatePrevious");
+      check(dialog->property("preselected").toString() == front,
+            "candidate back");
+      button("candidateNext");
+      mouse(center, Qt::NoModifier, Qt::MiddleButton);
+      wait();
+      check(list->selectedItems().size() == 1 &&
+                list->selectedItems().first()->data(Qt::UserRole).toString() ==
+                    next,
+            "wrong candidate");
+      camera->DeepCopy(saved);
+      viewer_->render_window_->Render();
+      mark("从右向左框选三个实例，Esc 取消选择，列表隔离两个");
+      for (auto t : {QEvent::MouseButtonPress, QEvent::MouseMove,
+                     QEvent::MouseButtonRelease}) {
+        auto p = t == QEvent::MouseButtonPress
+                     ? view->rect().bottomRight() - QPoint(3, 3)
+                     : QPoint(3, 3);
+        pointer = mapFromGlobal(view->mapToGlobal(p));
+        QMouseEvent e(t, p, view->mapToGlobal(p),
+                      t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                      t == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                      : Qt::LeftButton,
+                      Qt::NoModifier);
+        QApplication::sendEvent(view, &e);
+        wait(420);
+      }
+      check(list->selectedItems().size() == 3, "assembly box");
+      QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QApplication::sendEvent(view, &escape);
+      wait();
+      check(list->isVisible() && list->selectedItems().empty(),
+            "escape selection");
       click(list->viewport(), list->visualItemRect(list->item(0)).center());
       list->item(1)->setSelected(true);
       wait();
       button("instanceReplace");
       check(actors() == 2, "instance replace");
+      saveGroup("Block-Pair");
+      mark("移除、撤销、重做，再恢复全部，核对实例数量");
       click(list->viewport(), list->visualItemRect(list->item(0)).center());
       button("instanceRemove");
       check(actors() == 1, "instance remove");
+      button("instanceUndo");
+      check(actors() == 2, "instance undo");
+      button("instanceRedo");
+      check(actors() == 1, "instance redo");
       button("instanceAll");
       check(actors() == 3, "instance all");
+      button("groupApply");
+      button("instanceDisplayClose");
+      check(actors() == 2, "dismiss reset instance visibility");
+      check(model_session_.revision() == revision &&
+                native_model_rpc("cae_model_read", scope())["objects"]
+                        .toArray() == before,
+            "display changed model");
+      mark("保存重开，应用实例组，确认显示两个且模型保留三个");
+      // Saving regenerates the Input Cases timestamp and input digest. Compare
+      // the entire RPC payload before save, then again from save through
+      // reopen.
+      check(save_project(project_path_), "display save");
+      const auto savedObjects =
+          native_model_rpc("cae_model_read", scope())["objects"].toArray();
+      check(savedObjects.size() == before.size(), "object count changed");
+      for (int i = 0; i < before.size(); ++i) {
+        auto object = before[i].toObject();
+        auto savedObject = savedObjects[i].toObject();
+        if (object["kind"] == "Input Cases") {
+          auto fields = object["params"].toObject();
+          for (auto key : {"generated_at", "input_sha256"})
+            fields.insert(key, savedObject["params"].toObject().value(key));
+          object.insert("params", fields);
+        }
+        check(object == savedObject, "save changed object or reference");
+      }
+      check(load_project(project_path_), "display reload");
+      module(5);
+      button("caeDisplayGroups");
+      button("groupApply");
+      check(actors() == 2 && find_root_item("Assembly")->childCount() == 3,
+            "lost saved instances");
+      button("instanceAll");
+      button("instanceDisplayClose");
+      mark("重开单面显示组，删除名称，核对当前可见面不变");
+      module(1);
+      button("caeDisplayGroups");
+      button("groupApply");
+      check(count() == 1, "lost named face");
+      button("groupDelete");
+      check(count() == 1 &&
+                qobject_cast<QComboBox *>(get("displayGroupName"))->count() ==
+                    0,
+            "deleting group modified view");
+      button("groupAll");
+      button("caeClose");
+      mark("切换空白模型检查隔离，回原模型恢复显示组");
+      auto original = active_model_name_;
+      button("caeModels");
+      button("createModel");
+      input("modelName", "Draft");
+      button("caeOK");
+      check(active_model_name_ == "Draft" && display_groups_.isEmpty(),
+            "model leak");
+      button("caeClose");
+      cae_switch_model_(original);
+      module(5);
+      button("caeDisplayGroups");
+      button("groupApply");
+      check(actors() == 2, "model lost groups");
+      button("instanceAll");
       button("instanceDisplayClose");
       module(9);
-      check(model_session_.revision() == revision, "display changed model");
+      check(!viewer_->findChild<QWidget *>("viewerArrays"), "old UI");
+      auto after = native_model_rpc("cae_model_read", scope())["objects"].toArray();
+      check(after == savedObjects, "object references changed after reopen");
+      qInfo() << "R14 readback PASS objects" << after.size() << "revision" << revision;
     } else {
       auto part = dir + "/Array.brep", field = dir + "/Height.e";
       {
@@ -1514,7 +1735,7 @@ $EndElements
       check(viewer_->current_file() == d["exodus"].toString() &&
                 !results_work_window_->isVisible() &&
                 !visualization_work_window_->isVisible() &&
-                !viewer_->array_list_->isVisible(),
+                !viewer_->findChild<QWidget *>("viewerArrays"),
             "result UI");
       auto combo = [&](QString key) {
         return qobject_cast<QComboBox *>(get(key));
@@ -2175,7 +2396,7 @@ $EndElements
       wait(1200);
       check(viewer_->current_file() == params("Jobs", i)["exodus"].toString(),
             "result source");
-      check(!viewer_->findChild<QWidget *>("viewerArrays")->isVisible() &&
+      check(!viewer_->findChild<QWidget *>("viewerArrays") &&
                 get("caePrimaryField"),
             "legacy result UI");
       select("caeCurve", 2);
@@ -2429,7 +2650,7 @@ $EndElements
                 !visualization_work_window_->isVisible() &&
                 !results_work_window_->isVisible() &&
                 !job_work_window_->isVisible() &&
-                !viewer_->array_list_->isVisible(),
+                !viewer_->findChild<QWidget *>("viewerArrays"),
             QString("module %1 context %2").arg(tab).arg(kind));
     }
     mark("回到副本，未保存的材料参数和对象选择仍在");

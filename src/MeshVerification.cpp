@@ -357,7 +357,7 @@ class MeshVerification final : public QObject {
   std::array<Rule, Count> rules;
   QSettings settings{"gmp-ise", "MeshVerification"};
   Audit data, cached;
-  bool active = false, oldActor = false;
+  bool active = false, oldActor = false, oldLegend = false;
   QSet<int> selected;
   QStringList highlighted;
   vtkNew<vtkActor> base, red, yellow, focus;
@@ -497,6 +497,9 @@ class MeshVerification final : public QObject {
       return;
     active = false;
     bar->hide();
+    if (w->statusBar()->currentMessage() == hint->text())
+      w->statusBar()->clearMessage();
+    hint->clear();
     dialog->hide();
     selected.clear();
     for (vtkActor *actor : {base.GetPointer(), red.GetPointer(),
@@ -507,6 +510,11 @@ class MeshVerification final : public QObject {
     if (v->current_file() == data.file) {
       if (v->actor_ && w->module_tabs_->currentIndex() == 9)
         v->actor_->SetVisibility(oldActor);
+      if (w->module_tabs_->currentIndex() == 9) {
+        if (v->scalar_bar_)
+          v->scalar_bar_->SetVisibility(oldLegend);
+        v->vtk_widget_->setFocus(Qt::OtherFocusReason);
+      }
       v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
     }
     data = Audit{};
@@ -536,6 +544,8 @@ class MeshVerification final : public QObject {
     }
     if (w->end_mesh_controls_)
       w->end_mesh_controls_();
+    if (w->end_display_group_)
+      w->end_display_group_();
     auto audit = inspect(file, true);
     if (!audit.failure.isEmpty()) {
       tell(audit.failure);
@@ -559,6 +569,7 @@ class MeshVerification final : public QObject {
     data = std::move(audit);
     active = true;
     oldActor = v->actor_->GetVisibility();
+    oldLegend = v->scalar_bar_ && v->scalar_bar_->GetVisibility();
     savedCamera->DeepCopy(v->renderer_->GetActiveCamera());
     v->actor_->VisibilityOff();
     if (v->scalar_bar_)
@@ -761,6 +772,7 @@ class MeshVerification final : public QObject {
     dialog->adjustSize();
     dialog->move(w->mapToGlobal(QPoint(10, 60)));
     dialog->raise();
+    dialog->findChild<QPushButton *>("verifyHighlight")->setFocus();
   }
   void showSet() {
     auto tags = sets().value(saved->currentText()).toStringList();
@@ -1077,6 +1089,7 @@ public:
     center->addWidget(bar);
     auto line = new QHBoxLayout(bar);
     auto cancel = new QPushButton("取消");
+    cancel->setObjectName("verifyCancel");
     line->addWidget(cancel);
     connect(cancel, &QPushButton::clicked, this, [this] { close(); });
     line->addWidget(new QLabel("选择要验证的区域"));
@@ -1132,7 +1145,8 @@ public:
             [this] { close(); });
     connect(w->stage_left_toolbar_, &StageLeftToolbar::picking_toggled, this,
             [this] { close(); });
-    connect(w->action_new_, &QAction::triggered, this, [this] {
+    connect(v, &VtkViewer::viewportSourceChanging, this, [this] { close(); });
+    connect(w, &MainWindow::modelAboutToChange, this, [this] {
       close();
       cached = {};
       recall->hide();

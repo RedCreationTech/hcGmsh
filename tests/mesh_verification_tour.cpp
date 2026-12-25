@@ -127,7 +127,7 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
   wait(350);
   auto checkMeshView = [&] {
     check(viewer_->renderer_->GetGradientBackground() &&
-              !viewer_->findChild<QWidget *>("viewerArrays")->isVisible() &&
+              !viewer_->findChild<QWidget *>("viewerArrays") &&
               !viewer_->mapper_->GetScalarVisibility() &&
               !viewer_->scalar_bar_->GetVisibility() &&
               viewer_->actor_->GetVisibility() &&
@@ -139,7 +139,7 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
   module_tabs_->setCurrentIndex(11);
   check(viewer_->renderer_->GetGradientBackground() &&
             viewer_->mapper_->GetScalarVisibility() &&
-            !viewer_->findChild<QWidget *>("viewerArrays")->isVisible() &&
+            !viewer_->findChild<QWidget *>("viewerArrays") &&
             findChild<QComboBox*>("caePrimaryField") && findChild<QComboBox*>("caePrimaryField")->count()>0,
         "mesh data unavailable");
   module_tabs_->setCurrentIndex(1);

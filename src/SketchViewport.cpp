@@ -255,8 +255,6 @@ void SketchViewport::set_sketch_document(SketchDocument* doc) {
   host_->sketch_auto_grid_ = 10;
   host_->sketch_grid_ = doc && doc->grid_spacing > 0 ? doc->grid_spacing
                                                      : host_->sketch_auto_grid_;
-  if (host_->array_list_) host_->array_list_->parentWidget()->setVisible(
-      !host_->property("usesPrimaryField").toBool() && !doc && !host_->part_presentation_);
   host_->sketch_selection_.clear();
   host_->sketch_stage_ = 0;
 #ifdef GMP_ENABLE_VTK_VIEWER

@@ -638,6 +638,8 @@ class MeshControls final : public QObject {
     }
     if (w->end_mesh_verification_)
       w->end_mesh_verification_();
+    if (w->end_display_group_)
+      w->end_display_group_();
     cancel();
     try {
       load();

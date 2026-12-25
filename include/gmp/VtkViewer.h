@@ -176,6 +176,7 @@ class VtkViewer : public QWidget {
   void cycle_stage_representation();
 
 signals:
+  void viewportSourceChanging();
   void sketch_finish_requested();
   void sketch_save_as_requested(const QString& name);
   void sketch_retrieve_requested();
@@ -252,7 +253,6 @@ signals:
   void update_scene_extras();
   void apply_scalar_bar_pos();
   void apply_view_preset(int preset);
-  void update_array_list();
   void update_vector_list();
   void update_deformation_pipeline();
   void update_vector_tab();
@@ -364,8 +364,6 @@ signals:
   QPushButton* reload_btn_ = nullptr;
   QComboBox* output_combo_ = nullptr;
   QPushButton* output_pick_ = nullptr;
-  QComboBox* array_filter_ = nullptr;
-  QListWidget* array_list_ = nullptr;
   QCheckBox* probe_enable_ = nullptr;
   QComboBox* probe_mode_ = nullptr;
   QPushButton* probe_clear_ = nullptr;

@@ -518,7 +518,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   auto* module_label = new QLabel("Module:", module_bar);
   module_selector_ = new QComboBox(module_bar);
   module_selector_->setObjectName("workContextModule");
-  module_selector_->setMinimumWidth(132);
+  module_selector_->setMinimumWidth(94);
   for (int i = 0; i < module_tabs_->count(); ++i) {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
     if (i == 0 || i == 3 || i == 4 || i == 12) continue;
@@ -530,14 +530,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   auto* project_label = new QLabel("Project:", module_bar);
   context_project_label_ = new QLabel("Untitled", module_bar);
   context_project_label_->setObjectName("workContextProject");
-  context_project_label_->setMinimumWidth(100);
-  context_project_label_->setMaximumWidth(180);
+  context_project_label_->setFixedWidth(110);
   context_project_label_->setToolTip("Current project (read-only).");
 
   auto* app_label = new QLabel("App:", module_bar);
   app_profile_selector_ = new QComboBox(module_bar);
   app_profile_selector_->setObjectName("workContextAppProfile");
-  app_profile_selector_->setMinimumWidth(150);
+  app_profile_selector_->setMinimumWidth(115);
   app_profile_selector_->setMaximumWidth(220);
   app_profile_selector_->setToolTip(
       "Select the active MOOSE application profile.");
@@ -545,7 +544,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   auto* object_label = new QLabel("Object:", module_bar);
   context_object_selector_ = new QComboBox(module_bar);
   context_object_selector_->setObjectName("workContextObject");
-  context_object_selector_->setMinimumWidth(150);
+  context_object_selector_->setMinimumWidth(96);
+  for (auto *selector : {app_profile_selector_, context_object_selector_}) {
+    selector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    selector->setMinimumContentsLength(13);
+    connect(selector, &QComboBox::currentTextChanged, selector, [selector](const QString &name) {
+      selector->setToolTip(name);
+    });
+  }
   context_object_selector_->setMaximumWidth(220);
   context_object_selector_->setToolTip(
       "Select the active object for the current module.");
@@ -5571,6 +5577,7 @@ void MainWindow::build_menu() {
       inactive_models_.clear();
       model_workspace_.clear();
       active_model_name_ = "Model-1";
+      display_groups_ = {};
       module_object_memory_.clear();
       schema_version_ = project_schema::kCurrentVersion;
       application_profile_.clear();
@@ -7448,7 +7455,8 @@ void MainWindow::refresh_work_context() {
                                 ? (chinese ? QString::fromUtf8("未命名")
                                            : QString("Untitled"))
                                 : QFileInfo(project_path_).fileName();
-    context_project_label_->setText(display);
+    context_project_label_->setText(context_project_label_->fontMetrics().elidedText(
+        display, Qt::ElideMiddle, context_project_label_->width() - 4));
     context_project_label_->setToolTip(
         project_path_.isEmpty() ? QString("Current project: Untitled")
                                 : project_path_);
@@ -12168,6 +12176,8 @@ bool MainWindow::apply_model(const QString& path, ProjectData data, bool switchi
     active_job_item_ = nullptr;
     emit modelAboutToChange();
     active_model_name_ = data.model_name;
+    display_groups_ = QJsonDocument::fromJson(
+        data.viewer_settings.value("display_groups").toString().toUtf8()).object();
     model_workspace_ = data.workspace_id;
     inactive_models_ = std::move(data.inactive_models);
     module_object_memory_ = data.module_memory;
@@ -12366,6 +12376,9 @@ ProjectData MainWindow::capture_model() const {
   }
   if (viewer_) {
     data.viewer_settings = viewer_->viewer_settings();
+    if (!display_groups_.isEmpty())
+      data.viewer_settings.insert("display_groups", QString::fromUtf8(
+          QJsonDocument(display_groups_).toJson(QJsonDocument::Compact)));
     if (results_plot_widget_) {
       data.viewer_settings.insert("results_plot_curves",
                                   results_plot_widget_->settings());
