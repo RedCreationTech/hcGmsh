@@ -3,7 +3,9 @@
 #include "CaeDisplayGroup.h"
 #include "CaeGeometry.h"
 #include "CaeInterchange.h"
+#include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
+#include "CaeViewports.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -15,6 +17,7 @@
 #include "gmp/VtkViewer.h"
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
+#include <QScopeGuard>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
@@ -118,6 +121,7 @@ public:
 class CaeWorkspace : public QObject {
   MainWindow *w;
   VtkViewer *v;
+  CaeViewports *panes;
   QPointer<QDialog> box;
   std::unique_ptr<CaeDisplayGroup> groupView;
   void dismissGroup() {
@@ -235,13 +239,18 @@ class CaeWorkspace : public QObject {
         topic = 9;
       if (title.contains("可视化") || title.contains("工况对比"))
         topic = 11;
-      if (title.contains("模型管理"))
+      if (title.contains("模型管理") || title.contains("模型属性") ||
+          title.contains("复制对象") || title.contains("修复模型引用"))
         topic = 13;
     }
     if (target && (target->objectName() == "caeDisplayGroups" ||
                    target->window()->objectName() == "instanceDisplayDialog" ||
                    (tab == 5 && w->findChild<QDialog *>("instanceDisplayDialog"))))
       topic = 10;
+    if (target &&
+        QStringList{"caeViewportTitle", "caePeerTitle", "viewportTile"}
+            .contains(target->objectName()))
+      topic = 13;
     if (w->active_sketch_doc_)
       topic = 1;
     if (w->help_browser_ && w->help_browser_->objectName() == "helpGuide") {
@@ -2814,6 +2823,8 @@ class CaeWorkspace : public QObject {
   bool switchModel(QString name, bool removeOld = false) {
     if (!allowSwitch() || !w->inactive_models_.contains(name))
       return false;
+    if (!removeOld && panes->activatePinned(name))
+      return w->active_model_name_ == name;
     auto next = w->inactive_models_.value(name);
     next.inactive_models = w->inactive_models_;
     next.inactive_models.remove(name);
@@ -2828,7 +2839,298 @@ class CaeWorkspace : public QObject {
     w->refresh_work_context();
     w->refresh_part_tree();
   }
-  enum class ModelAction { Create, Copy, Rename, Delete };
+  ProjectData modelSnapshot(const QString &name) const {
+    return name == w->active_model_name_ ? w->capture_model()
+                                         : w->inactive_models_.value(name);
+  }
+  // Model attributes belong to the model, not the active solver profile.
+  std::function<bool(Data &)> attributeForm(QVBoxLayout *l,
+                                            const Data &initial) {
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto type = choice(f, "模型类型", "modelType", {"Standard & Explicit"});
+    type->setEnabled(false);
+    auto description =
+        new QPlainTextEdit(initial.value("description").toString());
+    description->setMaximumHeight(74);
+    description->setObjectName("modelDescription");
+    f->addRow("模型说明", description);
+    auto constants = new QGroupBox("物理常数");
+    l->addWidget(constants);
+    auto form = new QFormLayout(constants);
+    QMap<QString, QLineEdit *> fields;
+    auto add = [&](QString name, QString title) {
+      auto field = edit(form, title, name, initial.value(name).toString());
+      field->setPlaceholderText("未指定");
+      fields.insert(name, field);
+    };
+    add("absolute_zero", "绝对零度");
+    add("stefan_boltzmann", "斯忒藩–玻尔兹曼常数");
+    add("gas_constant", "通用气体常数");
+    return [=](Data &values) {
+      values = initial;
+      values.insert("description", description->toPlainText().trimmed());
+      for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
+        auto text = it.value()->text().trimmed();
+        if (text.isEmpty()) {
+          values.remove(it.key());
+          continue;
+        }
+        bool ok = false;
+        double value = text.toDouble(&ok);
+        if (!ok || !qIsFinite(value) ||
+            (it.key() != "absolute_zero" && value <= 0)) {
+          notice("请输入有限数值，辐射常数和气体常数必须为正");
+          it.value()->setFocus();
+          it.value()->selectAll();
+          return false;
+        }
+        values.insert(it.key(), value);
+      }
+      return true;
+    };
+  }
+  void copyObjects() {
+    if (!allowSwitch())
+      return;
+    auto names = w->database_models();
+    if (names.size() < 2)
+      return notice("请先创建另一个模型");
+    auto l = window("复制对象", 488);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto from = choice(f, "从模型", "copyFrom", names, w->active_model_name_);
+    auto tree = new QTreeWidget;
+    tree->setObjectName("copyTree");
+    tree->setHeaderHidden(true);
+    tree->setMaximumHeight(200);
+    l->addWidget(tree);
+    auto bottom = new QFormLayout;
+    l->addLayout(bottom);
+    auto to = choice(bottom, "复制到", "copyTo", {});
+    auto prefix = edit(bottom, "新名称前缀", "copyPrefix", "");
+    prefix->setPlaceholderText("可选，关联对象一同改名");
+    auto actions = line(l);
+    auto ok = new QPushButton("确定");
+    ok->setObjectName("copyObjectsOK");
+    actions->addWidget(ok);
+    button(actions, "取消", "caeCancel", [this] { close(); });
+    auto plan = [=] {
+      CaeModelTransfer transfer;
+      QSet<QString> keys;
+      for (QTreeWidgetItemIterator it(tree); *it; ++it)
+        if ((*it)->parent() && (*it)->checkState(0) == Qt::Checked)
+          keys.insert((*it)->data(0, Qt::UserRole).toString());
+      QString pre = prefix->text().trimmed();
+      if (!QRegularExpression("^[\\p{L}\\p{N}_-]{0,40}$").match(pre).hasMatch())
+        transfer.error = "前缀限文字、数字、下划线和连字符";
+      else if (keys.empty())
+        transfer.error = "展开类别并勾选需要复制的对象";
+      else if (from->currentText() == to->currentText() ||
+               to->currentText().isEmpty())
+        transfer.error = "请选择另一目标模型";
+      else
+        transfer.plan(modelSnapshot(from->currentText()),
+                      modelSnapshot(to->currentText()), keys, pre);
+      return transfer;
+    };
+    auto preview = [=] {
+      auto batch = plan();
+      ok->setEnabled(batch.error.isEmpty() && !batch.edits.isEmpty());
+      QString msg = batch.error;
+      if (msg.isEmpty())
+        msg = QString("将复制 %1 项").arg(batch.edits.size());
+      if (!batch.dependencies.isEmpty())
+        msg += " · 依赖 " + batch.dependencies.join("、");
+      status->setToolTip(msg);
+      notice(msg.left(130));
+    };
+    auto fill = [=] {
+      QSignalBlocker block(tree), guard(to);
+      to->clear();
+      for (auto name : names)
+        if (name != from->currentText())
+          to->addItem(name);
+      tree->clear();
+      auto data = modelSnapshot(from->currentText());
+      const QList<QPair<QString, QString>> kinds = {
+          {"Parts", "部件"},    {"Assembly", "实例"}, {"Materials", "材料"},
+          {"Sections", "截面"}, {"Sketches", "草图"}, {"Functions", "幅值"}};
+      for (auto k : kinds) {
+        auto category = new Row(tree, {k.second});
+        category->setFlags(category->flags() | Qt::ItemIsAutoTristate |
+                           Qt::ItemIsUserCheckable);
+        category->setCheckState(0, Qt::Unchecked);
+        for (const auto &entry : std::as_const(data.model_entries)) {
+          if (entry.kind != k.first)
+            continue;
+          auto item = new Row(category, {entry.name});
+          item->setData(0, Qt::UserRole, CaeModelTransfer::key(entry));
+          item->setCheckState(0, Qt::Unchecked);
+        }
+        category->setDisabled(!category->childCount());
+      }
+      preview();
+    };
+    connect(from, &QComboBox::currentIndexChanged, box, fill);
+    connect(to, &QComboBox::currentIndexChanged, box, preview);
+    connect(tree, &QTreeWidget::itemChanged, box, preview);
+    connect(prefix, &QLineEdit::textChanged, box, preview);
+    connect(ok, &QPushButton::clicked, box, [=] {
+      if (!allowSwitch() || session != w->model_session_.session_id())
+        return;
+      auto batch = plan();
+      if (!batch.error.isEmpty() || batch.edits.empty())
+        return preview();
+      auto target = to->currentText();
+      auto snapshot = modelSnapshot(target);
+      auto path = w->project_path_;
+      if (path.isEmpty()) {
+        if (!w->unsaved_models_)
+          w->unsaved_models_ = std::make_unique<QTemporaryDir>();
+        if (!w->unsaved_models_->isValid())
+          return notice("无法建立临时模型目录");
+        path = w->unsaved_models_->filePath("unsaved.gmp.yaml");
+      }
+      auto dir = project_case_work_dir(
+          ProjectStore::workspace_path(path, snapshot.workspace_id));
+      auto cleanup = qScopeGuard([&] { batch.discard(); });
+      if (!batch.stage(dir))
+        return notice(batch.error);
+      if (target == w->active_model_name_) {
+        if (!applyEdits(batch.edits))
+          return;
+      } else {
+        core::ProjectDocument doc;
+        QString error;
+        if (!ProjectStore::make_document(snapshot, &doc, &error))
+          return notice(error);
+        core::TransactionManager tx;
+        ModelSession destination;
+        destination.reset(snapshot.native_workflow,
+                          snapshot.native_workflow.isEmpty());
+        auto result = destination.apply(doc, tx, batch.edits, ModelValidator{},
+                                        ModelSession::Draft);
+        if (!result.ok)
+          return notice(result.error);
+        ProjectStore::capture_document(doc, &snapshot);
+        snapshot.native_workflow = destination.metadata();
+        w->inactive_models_.insert(target, snapshot);
+      }
+      cleanup.dismiss();
+      close();
+      modelChanged();
+      notice(QString("已复制 %1 项到 %2").arg(batch.edits.size()).arg(target));
+    });
+    fill();
+    show();
+  }
+  void resolveReferences() {
+    if (!allowSwitch())
+      return;
+    auto l = window("修复模型引用", 474);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto source = choice(f, "待关联对象", "referenceSource", {});
+    auto target = choice(f, "候选对象", "referenceTarget", {});
+    const QMap<QString, QString> types = {{"part", "Parts"},
+                                          {"sketch", "Sketches"},
+                                          {"feature", "Features"},
+                                          {"parent_feature", "Features"}};
+    auto locate = [this](QString uid) -> Row * {
+      return w->model_tree_adapter_->item_for_id(core::ObjectId(uid));
+    };
+    for (auto kind : {"Features", "Parts", "Assembly"})
+      for (auto r : rows(kind))
+        for (auto key : types.keys()) {
+          auto name = data(r).value("unresolved_" + key).toString();
+          if (!name.isEmpty())
+            source->addItem(r->text(0) + " · " + key + " → " + name,
+                            QStringList{id(r), key});
+        }
+    if (auto currentItem = w->model_tree_->currentItem())
+      for (int i = 0; i < source->count(); ++i)
+        if (source->itemData(i).toStringList().value(0) == id(currentItem)) {
+          source->setCurrentIndex(i);
+          break;
+        }
+    auto actions = line(l);
+    auto find = button(actions, "定位", "referenceLocate", [=] {
+      if (auto r = locate(target->currentData().toString())) {
+        QScopedValueRollback<bool> guard(changing, true);
+        w->model_tree_->setCurrentItem(r);
+        for (QTreeWidgetItemIterator it(w->part_tree_); *it; ++it)
+          if ((*it)->data(0, Qt::UserRole).toString() == id(r)) {
+            w->part_tree_->setCurrentItem(*it);
+            w->part_tree_->scrollToItem(*it);
+            break;
+          }
+        notice("已定位 " + r->text(0) + " · 尚未修改引用");
+      }
+    });
+    auto confirm = button(actions, "确定", "referenceBind", [=] {
+      if (!allowSwitch())
+        return;
+      auto ref = source->currentData().toStringList();
+      Row *object = locate(ref.value(0)),
+          *chosen = locate(target->currentData().toString());
+      auto key = ref.value(1);
+      if (!object || !chosen || object == chosen ||
+          !data(object).contains("unresolved_" + key))
+        return notice("候选已失效，请重新打开");
+      auto p = data(object);
+      p.remove("unresolved_" + key);
+      p.remove("candidates_" + key);
+      p.insert(key, chosen->text(0));
+      ModelEdit update;
+      update.action = ModelEdit::Replace;
+      update.id = core::ObjectId(id(object));
+      update.name = object->text(0);
+      update.params = p;
+      if (!applyEdits({update}))
+        return;
+      close();
+      modelChanged();
+      notice("已重新关联，请复核后续特征");
+    });
+    button(actions, "取消", "caeCancel", [this] { close(); });
+    auto enable = [=] {
+      bool available = target->currentIndex() >= 0;
+      find->setEnabled(available);
+      confirm->setEnabled(available);
+    };
+    auto fill = [=] {
+      target->clear();
+      auto ref = source->currentData().toStringList();
+      auto key = ref.value(1);
+      if (ref.empty()) {
+        notice("当前模型没有待关联引用");
+        enable();
+        return;
+      }
+      auto p = data(locate(ref.first()));
+      auto candidates = p.value("candidates_" + key)
+                            .toString()
+                            .split(',', Qt::SkipEmptyParts);
+      for (auto r : rows(types.value(key))) {
+        if (id(r) == ref.first() ||
+            (!candidates.empty() && !candidates.contains(id(r))))
+          continue;
+        target->addItem(r->text(0) + "   ·   " + id(r).left(8), id(r));
+      }
+      target->setCurrentIndex(-1);
+      target->setPlaceholderText("请手动选择，不自动匹配");
+      notice(candidates.isEmpty()
+                 ? "旧库未保存候选编号，请从同类对象中选择"
+                 : "先选候选并定位，再点确定。取消保留待关联状态。");
+      enable();
+    };
+    connect(source, &QComboBox::currentIndexChanged, box, fill);
+    connect(target, &QComboBox::currentIndexChanged, box, enable);
+    fill();
+    show();
+  }
+  enum class ModelAction { Create, Copy, Rename, Delete, Attributes };
   void editModel(ModelAction action, QString source, bool fromManager) {
     if (!allowSwitch())
       return;
@@ -2860,9 +3162,11 @@ class CaeWorkspace : public QObject {
         w->inactive_models_.remove(source);
         modelChanged();
       }
+      panes->rename(source, {});
       done();
       return;
     }
+    const bool attributes = action == ModelAction::Attributes;
     const bool copying = action == ModelAction::Copy;
     const bool renaming = action == ModelAction::Rename;
     auto l = window(copying    ? "复制模型"
@@ -2878,13 +3182,33 @@ class CaeWorkspace : public QObject {
     auto field =
         edit(form, renaming || copying ? "新名称" : "名称", "modelName",
              renaming ? source : "Model-" + QString::number(index));
-    notice(copying    ? "仅复制模型定义，作业和结果保留在源模型。"
+    std::function<bool(Data &)> read;
+    if (attributes || action == ModelAction::Create) {
+      field->setEnabled(!attributes);
+      if (attributes)
+        field->setText(source);
+      read = attributeForm(
+          l, attributes ? modelSnapshot(source).model_attributes : Data{});
+    }
+    notice(read       ? "说明与常数保存到模型库。求解输入仍由当前应用档案定义。"
+           : copying  ? "仅复制模型定义，作业和结果保留在源模型。"
            : renaming ? "修改模型名称，保留模型数据。"
                       : "在当前模型库中新建模型。");
     auto buttons = line(l);
     button(buttons, "确定", "caeOK", [=] {
       if (!allowSwitch())
         return;
+      Data attrs;
+      if (read && !read(attrs))
+        return;
+      if (attributes) {
+        if (active)
+          w->model_attributes_ = attrs;
+        else
+          w->inactive_models_[source].model_attributes = attrs;
+        modelChanged();
+        return done();
+      }
       auto name = field->text().trimmed();
       if (!QRegularExpression("^[\\p{L}\\p{N}_-]{1,64}$")
                .match(name)
@@ -2908,6 +3232,7 @@ class CaeWorkspace : public QObject {
           data.model_name = name;
           w->inactive_models_.insert(name, data);
         }
+        panes->rename(source, name);
         modelChanged();
       } else {
         ProjectData data;
@@ -2915,6 +3240,7 @@ class CaeWorkspace : public QObject {
           data =
               active ? w->capture_model() : w->inactive_models_.value(source);
         } else {
+          data.model_attributes = attrs;
           data.application_profile = w->application_profile_;
           data.unit_contract = w->unit_contract_;
           data.model_roots = w->capture_model().model_roots;
@@ -2973,6 +3299,8 @@ class CaeWorkspace : public QObject {
            [=] { editModel(ModelAction::Copy, selected(), true); });
     button(controls, "重命名…", "renameModel",
            [=] { editModel(ModelAction::Rename, selected(), true); });
+    button(controls, "编辑属性…", "modelAttributes",
+           [=] { editModel(ModelAction::Attributes, selected(), true); });
     button(controls, "删除…", "deleteModel", [=] {
       editModel(ModelAction::Delete, selected(), true);
     })->setEnabled(table->rowCount() > 1);
@@ -2983,6 +3311,11 @@ class CaeWorkspace : public QObject {
       else
         switchModel(selected());
     });
+    button(actions, "复制对象…", "copyObjects", [this] {
+      copyObjects();
+    })->setEnabled(table->rowCount() > 1);
+    button(actions, "修复引用…", "repairReferences",
+           [this] { resolveReferences(); });
     button(actions, "工况对比…", "modelCompare", [this] { compareJobs(); });
     button(actions, "关闭", "caeClose", [this] { close(); });
     notice("当前模型库 · " + (w->project_path_.isEmpty()
@@ -3011,6 +3344,15 @@ class CaeWorkspace : public QObject {
                            w->database_models().size() > 1);
       });
     };
+    submenu("编辑属性", ModelAction::Attributes);
+    auto transfer = new QAction("复制对象…", menu);
+    transfer->setObjectName("modelCopyObjects");
+    connect(transfer, &QAction::triggered, this, [this] { copyObjects(); });
+    menu->insertAction(before, transfer);
+    auto repair = new QAction("修复引用…", menu);
+    repair->setObjectName("modelRepairReferences");
+    connect(repair, &QAction::triggered, this, [this] { resolveReferences(); });
+    menu->insertAction(before, repair);
     submenu("复制模型", ModelAction::Copy);
     submenu("重命名", ModelAction::Rename);
     submenu("删除", ModelAction::Delete);
@@ -4315,6 +4657,13 @@ public:
     auto run = file->addAction("运行脚本…");
     run->setObjectName("runCaeScript");
     connect(run, &QAction::triggered, this, [this] { replay(); });
+    panes = new CaeViewports(w, [this](QString name) {
+      if (!allowSwitch())
+        return false;
+      if (name == w->active_model_name_)
+        return true;
+      return switchModel(name);
+    });
     modelMenu();
     w->cae_switch_model_ = [this](QString name) { switchModel(name); };
     connect(combo, &QComboBox::activated, this, [this, combo](int i) {
@@ -4322,7 +4671,7 @@ public:
       if (name == w->active_model_name_)
         return;
       combo->setCurrentText(w->active_model_name_);
-      switchModel(name);
+      w->cae_switch_model_(name);
     });
     connect(w->findChild<QToolButton *>("caeModels"), &QToolButton::clicked,
             this, [this] { models(); });

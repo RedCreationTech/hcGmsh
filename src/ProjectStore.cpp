@@ -602,6 +602,10 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
         }
       }
       data.schema_version = loaded_schema_version;
+      if (root["model_attributes"])
+        data.model_attributes = project_schema::yaml_map_to_variant_map(root["model_attributes"]);
+      if (root["viewport_layout"])
+        data.viewport_layout = project_schema::yaml_map_to_variant_map(root["viewport_layout"]);
       if (root["native_workflow"]) {
         data.native_workflow =
             project_schema::yaml_map_to_variant_map(root["native_workflow"]);
@@ -672,6 +676,12 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
           } else if (matches.size() > 1 ||
                      used_names.value(kind).contains(name)) {
             entry.params["unresolved_" + field] = name;
+            QStringList ids;
+            for (const auto& candidate : std::as_const(data.model_entries))
+              if (candidate.kind == kind && matches.contains(candidate.name))
+                ids.append(candidate.id);
+            if (!ids.isEmpty())
+              entry.params["candidates_" + field] = ids.join(',');
             entry.params.remove(field);
           }
         };
@@ -757,6 +767,10 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
       relativize_project_references(target, &payload);
       YAML::Node root;
       root["model_name"] = payload.model_name.toStdString();
+      if (!payload.model_attributes.isEmpty())
+        root["model_attributes"] = project_schema::variant_map_to_yaml(payload.model_attributes);
+      if (!payload.viewport_layout.isEmpty())
+        root["viewport_layout"] = project_schema::variant_map_to_yaml(payload.viewport_layout);
       if (!payload.workspace_id.isEmpty())
         root["workspace_id"] = payload.workspace_id.toStdString();
       if (!payload.current_object_id.isEmpty())
@@ -873,6 +887,7 @@ bool ProjectStore::copy_definition(ProjectData* model, const QString& path, QStr
   });
   model->input_snapshots.clear();
   model->viewer_settings.clear();
+  model->viewport_layout.clear();
   model->current_object_id.clear();
   model->module_memory.clear();
   for (auto k : {"workdir", "input_path", "input_text", "last_job_id", "exodus_path",

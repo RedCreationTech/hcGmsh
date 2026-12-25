@@ -110,6 +110,7 @@ class MainWindow : public QMainWindow {
   friend class PartOperations;
   friend class AssemblyWorkflow;
   friend class CaeWorkspace;
+  friend class CaeViewports;
   void setup_cae_workspace();
   void run_cae_contract(const QString& dir, int scenario);
   std::function<bool(int, QHBoxLayout*)> cae_toolbar_;
@@ -432,6 +433,10 @@ class MainWindow : public QMainWindow {
   QString active_model_name_ = "Model-1";
   QString model_workspace_;
   QJsonObject display_groups_;
+  QVariantMap model_attributes_;
+  std::function<QVariantMap()> capture_viewports_;
+  std::function<void(const QVariantMap&)> restore_viewports_;
+  std::function<void()> refresh_viewport_titles_;
   QMap<QString, ProjectData> inactive_models_;
   std::unique_ptr<QTemporaryDir> unsaved_models_;
   std::function<void(QString)> cae_switch_model_;

@@ -28,6 +28,8 @@
 
 [R13 互通、调度、宏和 MCP 复测](p0-r13/verification.md) · [R13 本地视频](p0-r13/cae-ui-tour.mp4) · [R01～R13 总片及逐秒索引](p0-r13/combined.md)
 
+**[R15 进度](p0-r15/verification.md)**　双视口、对象依赖复制和旧库人工重绑已作本机定向验证。待客户旧工程、复杂引用与双端签收。
+
 **[R14 进度](p0-r14/verification.md)**　§12.1、§12.2 已补工作区恢复和选择验收。R14 独立计时，旧总片中的显示组关闭行为已更新。详见[新版任务清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 **R13 进度**　原文和 V 编号继续对应 2026-12-23 的旧总片。切分看 R01，模型库和九模块看 R02，部件与特征看 R03，草图看 R04，面上加工看 R05，复杂切分和共节点看 R06，材料、截面指派看 R07，装配、实例变换和阵列看 R08，网格看 R09，分析和相互作用看 R10，作业与结果看 R11，帮助、选择、恢复和性能看 R12，互通、调度、宏及本轮 MCP 看 R13。十三批已有定向验证，待 Abaqus 实机核对和客户签收。
@@ -50,7 +52,7 @@
 
 | 对照点与手册依据 | 当前行为和证据 | 后续验收动作 |
 |---|---|---|
-| [模型与上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) | [R02](p0-r02/verification.md) 已用同库列表替换 [旧片 V100–102](CAE交互逐条验收.html#V100) 的目录扫描。模型菜单、管理器、上下文栏和单视口标题联动 | 同库并排多视口、跨模型复制对象、完整模型属性、上下文菜单与焦点实机比对 |
+| [模型与上下文栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-topcontextbar.htm) | [R02](p0-r02/verification.md) 已用同库列表替换 [旧片 V100–102](CAE交互逐条验收.html#V100) 的目录扫描。[R15](p0-r15/verification.md) 双视口标题和上下文联动、跨模型复制、说明及物理常数、同名候选定位和手动重绑 | 更多布局、复杂装配依赖、完整模型属性、上下文菜单与焦点实机比对 |
 | [创建部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcreatebtn.htm)与[编辑特征](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prthelpeditfeature.htm) | 明确差异。[V001–008](CAE交互逐条验收.html#V001) 主要覆盖三维可变形实体拉伸，确定时自动重建 | 对齐建模空间、类型、基本特征、近似尺寸、参数回显和是否立即重建，补取消及失败后的焦点 |
 | [折线工具](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skelinesbtn.htm)与[约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeconstrainbtn.htm) | 中键结束线链和退出工具有本机证据。[V002–003](CAE交互逐条验收.html#V002) 部分输入由程序调用，方向框选、回车和双击结束属客户要求 | 分开验收默认中键行为和 CAD 快捷操作。逐个核对提示区、图标、过滤和冲突列表 |
 | [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。[R05](p0-r05/verification.md) 已验有效平行终止面和盲孔 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |

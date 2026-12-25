@@ -1168,7 +1168,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   stage_toolbar_scroll->setWidget(stage_toolbar_host);
   stage_layout->addWidget(stage_toolbar_scroll);
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
-  auto* viewportLayout = new QVBoxLayout;
+  auto* canvas = new QSplitter(Qt::Horizontal, stage_host);
+  canvas->setObjectName("caeCanvas");
+  canvas->setChildrenCollapsible(false);
+  auto* activePane = new QWidget(canvas);
+  activePane->setObjectName("caeActivePane");
+  activePane->setMinimumWidth(100);
+  auto* viewportLayout = new QVBoxLayout(activePane);
+  viewportLayout->setContentsMargins(0, 0, 0, 0);
   viewportLayout->setSpacing(0);
   auto* title = new QLabel(stage_host);
   title->setObjectName("caeViewportTitle");
@@ -1177,7 +1184,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   title->setStyleSheet("QLabel#caeViewportTitle {background:#50565e; color:white; padding:3px 8px;}");
   viewportLayout->addWidget(title);
   viewportLayout->addWidget(center_scroll, 1);
-  stage_layout->addLayout(viewportLayout, 1);
+  canvas->addWidget(activePane);
+  stage_layout->addWidget(canvas, 1);
 #else
   stage_layout->addWidget(center_scroll, 1);
 #endif
@@ -5578,6 +5586,8 @@ void MainWindow::build_menu() {
       model_workspace_.clear();
       active_model_name_ = "Model-1";
       display_groups_ = {};
+      model_attributes_.clear();
+      if (restore_viewports_) restore_viewports_({});
       module_object_memory_.clear();
       schema_version_ = project_schema::kCurrentVersion;
       application_profile_.clear();
@@ -6647,6 +6657,11 @@ void MainWindow::build_model_tree() {
             }
             model_tree_->setCurrentItem(item);
             QMenu menu(this);
+            const auto fields = item->data(0, PropertyEditor::kParamsRole).toMap();
+            if (!fields.keys().filter(QRegularExpression("^unresolved_")).isEmpty()) {
+              if (auto repair = findChild<QAction*>("modelRepairReferences"))
+                menu.addAction(repair);
+            }
             if (item->parent() == find_root_item("Features") && feature_menu_) {
               feature_menu_(&menu, item);
               menu.exec(part_tree_->viewport()->mapToGlobal(pos));
@@ -7430,7 +7445,8 @@ void MainWindow::update_command_availability() {
 }
 
 void MainWindow::refresh_work_context() {
-  if (auto* title = findChild<QLabel*>("caeViewportTitle")) {
+  if (refresh_viewport_titles_) refresh_viewport_titles_();
+  else if (auto* title = findChild<QLabel*>("caeViewportTitle")) {
     const bool zh = l10n::current_language() == l10n::Language::Chinese;
     title->setText((zh ? "视口 1   ·   模型 " : "Viewport 1   ·   Model ") + active_model_name_);
   }
@@ -12176,6 +12192,7 @@ bool MainWindow::apply_model(const QString& path, ProjectData data, bool switchi
     active_job_item_ = nullptr;
     emit modelAboutToChange();
     active_model_name_ = data.model_name;
+    model_attributes_ = data.model_attributes;
     display_groups_ = QJsonDocument::fromJson(
         data.viewer_settings.value("display_groups").toString().toUtf8()).object();
     model_workspace_ = data.workspace_id;
@@ -12317,7 +12334,10 @@ bool MainWindow::apply_model(const QString& path, ProjectData data, bool switchi
     refresh_job_table();
     refresh_results_panel();
     refresh_module_pages();
-    if (!switching) add_recent_project(path);
+    if (!switching) {
+      add_recent_project(path);
+      if (restore_viewports_) restore_viewports_(data.viewport_layout);
+    }
     set_project_dirty(switching);
     if (model_tree_adapter_ && !data.current_object_id.isEmpty()) {
       QScopedValueRollback<bool> guard(active_ui_context_.synchronizing, true);
@@ -12357,6 +12377,7 @@ ProjectData MainWindow::capture_model() const {
   data.model_name = active_model_name_;
   data.workspace_id = model_workspace_;
   data.module_memory = module_object_memory_;
+  data.model_attributes = model_attributes_;
   if (model_tree_adapter_) {
     ProjectStore::capture_document(model_tree_adapter_->document(), &data);
     data.current_object_id =
@@ -12404,6 +12425,7 @@ bool MainWindow::save_project(const QString& path) {
     refresh_work_context();
     ProjectData data = capture_model();
     data.inactive_models = inactive_models_;
+    if (capture_viewports_) data.viewport_layout = capture_viewports_();
     QString save_error;
     // Wait for the complete write before acknowledging a save.
     qsizetype entries = data.model_entries.size();

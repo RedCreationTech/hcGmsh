@@ -317,13 +317,12 @@ class PartOperations final : public QWidget {
     auto d = dataOf(active);
     QString path = d["brep"].toString();
     auto mesh = d["mesh"].toString();
-    if (!QFileInfo::exists(mesh) && !w->project_path_.isEmpty()) {
+    if (!mesh.isEmpty() && !QFileInfo(mesh).isFile() && !w->project_path_.isEmpty()) {
       auto owned = QFileInfo(path).dir().filePath(QFileInfo(mesh).fileName());
-      if (QFileInfo::exists(owned))
+      if (QFileInfo(owned).isFile())
         mesh = owned;
     }
-    if (path.isEmpty() || !QFileInfo::exists(path) ||
-        !QFileInfo::exists(mesh)) {
+    if (!QFileInfo(path).isFile() || !QFileInfo(mesh).isFile()) {
       say("缺少部件几何或预览网格，请先重建部件");
       return false;
     }

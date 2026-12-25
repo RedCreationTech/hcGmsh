@@ -291,6 +291,16 @@ $EndElements
                           {"youngs_modulus", "210000000000"},
                           {"poissons_ratio", "0.3"}}),
           "steel");
+    auto plate = dir + "/Plate.brep";
+    check(BRepTools::Write(BRepPrimAPI_MakeBox(20, 10, 4).Shape(),
+                           QFile::encodeName(plate).constData()),
+          "same part");
+    check(add_child_item(find_root_item("Parts"), "Plate", "Parts",
+                         {{"type", "Part"}, {"brep", plate}}),
+          "plate");
+    check(add_child_item(find_root_item("Sections"), "Web", "Sections",
+                         {{"type", "SolidSection"}, {"material", "Steel"}}),
+          "section");
     for (QString key : {"free", "restrained"}) {
       check(add_child_item(find_root_item("Jobs"), key, "Jobs",
                            {{"type", "历史算例"},
@@ -1831,7 +1841,33 @@ $EndElements
             "delta");
       wait(1350);
       button("caeClose");
-
+      mark("垂直平铺 Heat-20 与 Heat-40，交替激活并检查结果文件和旧会话");
+      auto heat20 = viewer_->current_file();
+      button("viewportTile");
+      auto peer = get("caePeerTitle");
+      check(peer->property("model") == "Model-B" &&
+                peer->property("source") == d["exodus"] &&
+                peer->property("job") == "Heat-40",
+            "paired result B");
+      for (auto name : {"Model-B", "Model-A"}) {
+        auto previous = scope();
+        click(peer, peer->rect().center());
+        auto current = get("caeViewportTitle");
+        check(
+            active_model_name_ == name && current->property("model") == name &&
+                viewer_->current_file() == (active_model_name_ == "Model-B"
+                                                ? d["exodus"].toString()
+                                                : heat20) &&
+                viewer_->current_file() !=
+                    peer->property("source").toString() &&
+                current->property("job") ==
+                    (active_model_name_ == "Model-B" ? "Heat-40" : "Heat-20") &&
+                native_model_rpc("cae_model_read", previous)["code"] ==
+                    "SESSION_MISMATCH",
+            "viewport result source");
+      }
+      button("viewportTile");
+      qInfo("R15 PASS paired Exodus Heat-20 Heat-40");
       bridge();
     }
     qInfo("cae_ui_r11_%s PASS", qPrintable(stage));
@@ -2371,6 +2407,16 @@ $EndElements
     button("caeClose");
     mark("载入两次既有热膨胀分析记录");
     auto before = moose_panel_->moose_settings()["mesh_path"];
+    auto plate = dir + "/Plate.brep";
+    check(BRepTools::Write(BRepPrimAPI_MakeBox(20, 10, 4).Shape(),
+                           QFile::encodeName(plate).constData()),
+          "same part");
+    check(add_child_item(find_root_item("Parts"), "Plate", "Parts",
+                         {{"type", "Part"}, {"brep", plate}}),
+          "plate");
+    check(add_child_item(find_root_item("Sections"), "Web", "Sections",
+                         {{"type", "SolidSection"}, {"material", "Steel"}}),
+          "section");
     for (QString key : {"free", "restrained"}) {
 
       QVariantMap p{{"type", "历史算例"},
@@ -2602,6 +2648,70 @@ $EndElements
               native_model_rpc("cae_model_apply", oldSession)["code"] ==
                   "SESSION_MISMATCH",
           "old MCP session retained");
+    mark("垂直平铺同名 Plate，标题栏切换模型，核对树、网格和会话");
+    module(9);
+    button("viewportTile");
+    auto activeTitle = get("caeViewportTitle"), peerTitle = get("caePeerTitle");
+    auto checkPane = [&](VtkViewer *view) {
+      check(view && view->actor_ && view->renderer_->HasViewProp(view->actor_),
+            "pane renderer missing mesh actor");
+      auto center = view->actor_->GetCenter();
+      auto renderer = view->renderer_;
+      renderer->SetWorldPoint(center[0], center[1], center[2], 1);
+      renderer->WorldToDisplay();
+      auto point = renderer->GetDisplayPoint();
+      auto size = renderer->GetSize();
+      check(point[0] > 0 && point[0] < size[0] && point[1] > 0 && point[1] < size[1],
+            "mesh center outside viewport");
+    };
+    auto checkPair = [&] {
+      checkPane(viewer_);
+      checkPane(findChild<VtkViewer *>("caePeerViewer"));
+    };
+    checkPair();
+    auto activateOther = [&] {
+      auto old = scope();
+      click(peerTitle, peerTitle->rect().center());
+      checkPair();
+      check(native_model_rpc("cae_model_read", old)["code"] ==
+                "SESSION_MISMATCH",
+            "old session after pane");
+      check(combo->currentText() == active_model_name_ &&
+                activeTitle->property("model").toString() ==
+                    active_model_name_ &&
+                part_tree_->topLevelItem(0)->childCount() == 2 &&
+                find_root_item("Parts")->child(0)->text(0) == "Plate",
+            "pane context");
+    };
+    check(peerTitle->property("model") == "Model-A" &&
+              peerTitle->property("source") == firstMesh &&
+              activeTitle->property("source") == secondMesh,
+          "pair sources " + peerTitle->property("source").toString() + " / " +
+              firstMesh + " | " + activeTitle->property("source").toString() +
+              " / " + secondMesh);
+    activateOther();
+    check(active_model_name_ == "Model-A" &&
+              viewer_->current_file() == firstMesh,
+          "pane A");
+    activateOther();
+    check(active_model_name_ == "Model-B" &&
+              viewer_->current_file() == secondMesh,
+          "pane B");
+    mark("模型属性校验物理常数，录入副本说明，MCP 回读");
+    button("caeModels");
+    button("modelAttributes");
+    qobject_cast<QPlainTextEdit *>(get("modelDescription"))
+        ->setPlainText("Plate · 低模量工况");
+    input("gas_constant", "-1");
+    button("caeOK");
+    check(model_attributes_.isEmpty() && get("caeMessage"), "invalid constant");
+    input("gas_constant", "8.314");
+    button("caeOK");
+    button("caeClose");
+    check(native_model_rpc("cae_session_get", {})["model_attributes"]
+                  .toObject()["gas_constant"]
+                  .toDouble() == 8.314,
+          "attribute MCP");
     mark("修改副本钢材弹性模量为 70 GPa，暂不保存");
     module(2);
     model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
@@ -2612,6 +2722,36 @@ $EndElements
     check(params("Materials")["youngs_modulus"].toDouble() == 7e10, "copy E");
     mark("MCP 独立进程读取 Model-B，核对会话和对象");
     mcp();
+    mark("在两个视口间切换，核对同名材料分别为 210 与 70 GPa");
+    activateOther();
+    check(params("Materials")["youngs_modulus"].toDouble() == 2.1e11 &&
+              model_attributes_.isEmpty(),
+          "pane source material");
+    activateOther();
+    check(params("Materials")["youngs_modulus"].toDouble() == 7e10 &&
+              model_attributes_["description"] == "Plate · 低模量工况",
+          "pane edited material");
+    mark("水平平铺再切回垂直，保存双视口布局并重开");
+    findChild<QAction *>("tileHorizontally")->trigger();
+    wait();
+    check(findChild<QSplitter *>("caeCanvas")->orientation() == Qt::Vertical,
+          "tile horizontal");
+    findChild<QAction *>("tileVertically")->trigger();
+    wait();
+    check(save_project(original) && load_project(original), "reopen split");
+    wait();
+    check(get("caePeerTitle")->property("model") == "Model-A" &&
+              activeTitle->property("model") == "Model-B" &&
+              model_attributes_["description"] == "Plate · 低模量工况" &&
+              module_tabs_->currentIndex() == 2,
+          "restore pair");
+    choose("Model-A");
+    check(peerTitle->property("model") == "Model-B" &&
+              activeTitle->property("model") == "Model-A",
+          "switch via context");
+    choose("Model-B");
+    button("viewportTile");
+    check(!peerTitle->isVisible(), "maximize");
     mark("上下文栏切回 Model-A，核对钢材 210 GPa 和两份作业");
     choose("Model-A");
     check(project_path_ == original &&
@@ -2694,6 +2834,70 @@ $EndElements
               std::abs(text(1, 3).toDouble() + .0002) < 1e-10,
           "comparison");
     button("caeClose");
+    mark("从副本选择 Web 截面，提示材料依赖并拦截同名覆盖");
+    button("caeModels");
+    button("copyObjects");
+    auto srcModel = qobject_cast<QComboBox *>(get("copyFrom"));
+    select("copyFrom", srcModel->findText("Model-B"));
+    auto copyTree = qobject_cast<QTreeWidget *>(get("copyTree"));
+    auto section =
+        copyTree->findItems("Web", Qt::MatchRecursive | Qt::MatchExactly);
+    check(section.size() == 1, "copy source");
+    section[0]->parent()->setExpanded(true);
+    section[0]->setCheckState(0, Qt::Checked);
+    wait();
+    check(
+        !get("copyObjectsOK")->isEnabled() &&
+            qobject_cast<QLabel *>(get("caeMessage"))->text().contains("Steel"),
+        "conflict");
+    mark("添加前缀，一次复制截面和材料，核对引用与独立 ID");
+    input("copyPrefix", "B_");
+    button("copyObjectsOK");
+    check(find_root_item("Sections")->childCount() == 2 &&
+              params("Sections", 1)["material"] == "B_Steel" &&
+              params("Materials", 1)["youngs_modulus"].toDouble() == 7e10 &&
+              params("Materials")["youngs_modulus"].toDouble() == 2.1e11,
+          "dependency copy");
+    check(find_root_item("Materials")
+                  ->child(0)
+                  ->data(0, PropertyEditor::kObjectIdRole) !=
+              find_root_item("Materials")
+                  ->child(1)
+                  ->data(0, PropertyEditor::kObjectIdRole),
+          "copy ID");
+    mark("双视口另存为独立工程，重开后核对目标和来源");
+    button("viewportTile");
+    auto another = dir + "/View-Copy.gmp.yaml";
+    check(save_project(another) && load_project(another), "save as pair");
+    wait();
+    check(get("caePeerTitle")->property("model") == "Model-B" &&
+              params("Sections", 1)["material"] == "B_Steel",
+          "save as context");
+    button("viewportTile");
+    mcp();
+    mark("反向复制 Plate 到非当前模型，检查几何文件独立");
+    button("caeModels");
+    button("copyObjects");
+    copyTree = qobject_cast<QTreeWidget *>(get("copyTree"));
+    auto partCopy =
+        copyTree->findItems("Plate", Qt::MatchRecursive | Qt::MatchExactly);
+    check(partCopy.size() == 1, "copy part source");
+    partCopy[0]->parent()->setExpanded(true);
+    partCopy[0]->setCheckState(0, Qt::Checked);
+    input("copyPrefix", "Trial_");
+    button("copyObjectsOK");
+    QString copiedFile;
+    for (const auto &e : inactive_models_.constFind("Model-B")->model_entries)
+      if (e.kind == "Parts" && e.name == "Trial_Plate")
+        copiedFile = e.params.value("brep").toString();
+    check(QFileInfo(copiedFile).isFile() &&
+              copiedFile != params("Parts")["brep"].toString() &&
+              find_root_item("Parts")->childCount() == 1,
+          "detached part");
+    check(load_project(original), "return to original database");
+    choose("Model-A");
+    check(find_root_item("Materials")->childCount() == 1,
+          "save as changed source");
     mark("新建空白模型并重命名，检查未继承网格和作业");
     button("caeModels");
     button("createModel");
@@ -2859,8 +3063,40 @@ $EndElements
                       ->data(0, PropertyEditor::kObjectIdRole) == stable,
           "ambiguous ID");
     verifyOwners();
+    mark("列出两个 Beam 候选，定位第二项后取消，不允许自动关联");
+    auto repair = [&] {
+      button("caeModels");
+      button("repairReferences");
+      auto target = qobject_cast<QComboBox *>(get("referenceTarget"));
+      check(target->count() == 2 && target->currentIndex() == -1 &&
+                !get("referenceBind")->isEnabled(),
+            "automatic rebind");
+      select("referenceTarget", 1);
+      button("referenceLocate");
+      check(model_tree_->currentItem() == find_root_item("Parts")->child(1),
+            "locate candidate");
+    };
+    repair();
+    button("caeCancel");
+    verifyOwners();
+    mark("人工重绑并重开，核对特征 ID 和唯一引用保持不变");
+    repair();
+    auto owner = find_root_item("Parts")->child(1)->text(0);
+    button("referenceBind");
+    check(save_project(saved) && load_project(saved) &&
+              params("Features")["part"] == owner &&
+              !params("Features").contains("unresolved_part") &&
+              params("Features", 1)["part"] == "Plate" &&
+              find_root_item("Features")
+                      ->child(0)
+                      ->data(0, PropertyEditor::kObjectIdRole) == stable,
+          "rebind persisted");
+    refresh_part_tree();
+    part_tree_->expandAll();
+    wait(1100);
+    qInfo("R15 PASS tile attributes copy dependency save-as manual-rebind");
     qInfo("cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002 "
-          "modules=9 MCP=2 stale=reject legacy=ok");
+          "modules=9 MCP=3 stale=reject legacy=ok");
   } else if (scenario == 5) {
     mark("查看操作帮助，检查网格不透明度和会话状态");
     button("caeExchange");

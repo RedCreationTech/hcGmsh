@@ -1,0 +1,14 @@
+cae_p2a_models
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 1
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 3
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 4
+MCP loopback PASS read_only dry_run create replay stale_revision readback
+R15 PASS tile attributes copy dependency save-as manual-rebind
+cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002 modules=9 MCP=3 stale=reject legacy=ok
+
+cae_ui_r11_post
+R11 curve "ux_right = 0.0004 m   ·   time = 1"
+R11 curve "ux_right = 0.0002 m   ·   time = 1"
+R15 PASS paired Exodus Heat-20 Heat-40
+MCP 只读自测通过 · 握手、工具清单、会话和 31 个对象一致 · 版本 1
+cae_ui_r11_post PASS

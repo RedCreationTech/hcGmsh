@@ -67,6 +67,8 @@ struct ProjectData {
   QVariantMap viewer_settings;
   // The active document is kept at the root. Inactive snapshots are flat.
   QString model_name = "Model-1";
+  QVariantMap model_attributes;
+  QVariantMap viewport_layout;  // Database-level layout, stored only at the root.
   QString workspace_id;
   QString current_object_id;
   QHash<int, QString> module_memory;

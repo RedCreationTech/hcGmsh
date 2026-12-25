@@ -912,7 +912,7 @@ QVariantMap VtkViewer::viewer_settings() const {
 
 void VtkViewer::apply_viewer_settings(const QVariantMap& settings) {
   const QString file = settings.value("current_file").toString();
-  if (!file.isEmpty()) {
+  if (QFileInfo(file).isFile()) {
     load_file(file);
   }
   if (settings.contains("scalar_bar_pos")) {
@@ -1154,7 +1154,8 @@ bool VtkViewer::save_screenshot(const QString& path) {
 
 void VtkViewer::init_vtk() {
 #ifdef GMP_ENABLE_VTK_VIEWER
-  if (!vtk_widget_) {
+  // Tiled viewports can load data before the queued first-show callback.
+  if (!vtk_widget_ || render_window_) {
     return;
   }
   render_window_ = vtkSmartPointer<vtkGenericOpenGLRenderWindow>::New();

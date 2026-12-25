@@ -29,6 +29,8 @@
 
 ### 1.1　先打开目标桌面窗口
 
+**并排视口共用一个桌面桥接端口。** 单击目标视口后先调用 `cae_session_get`，检查 `model_name` 和 `model_attributes`（说明及已填物理常数，旧工程可为空）。切到另一个模型会更新会话，即使工程路径相同也要重取 `session_id`、`project_uuid` 和 `model_revision`，再读回模型。遇到 `SESSION_MISMATCH` 时先确认当前模型，禁止直接重放旧写请求。见 [R15 双视口示例](p0-r15/verification.md)。
+
 1. Windows 解压整个安装包，确认 `gmp_ise.exe`、`gmp_mcp.exe` 和运行库在同一目录。macOS 源码构建产物位于 `build/`。用同一版本的两个程序。
 2. 打开工程并保存，确认当前模型名称。选择 **工具 → MCP Live Bridge**，记下菜单显示的实际端口。首次连接保持 **允许本机 MCP 编辑当前模型** 未勾选。
 3. 点击上方 **交换… → MCP 只读自测**。出现“只读自测通过”并显示对象数量和版本后，再配置 AI 客户端。“读取 MCP 状态”只看桌面内部状态，不能替代独立进程自测。

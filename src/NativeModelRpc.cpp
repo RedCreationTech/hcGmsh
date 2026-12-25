@@ -55,7 +55,9 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                        {"session_id", model_session_.session_id()},
                        {"model_revision", model_session_.revision()},
                        {"profile", application_profile_.value("id").toString()},
-                       {"model_name", active_model_name_}, {"project_path", project_path_}, {"dirty", project_dirty_},
+                       {"model_name", active_model_name_},
+                       {"model_attributes", QJsonObject::fromVariantMap(model_attributes_)},
+                       {"project_path", project_path_}, {"dirty", project_dirty_},
                        {"legacy", !model_session_.native()}, {"editor_busy", busy},
                        {"write_enabled", writable_session}};
   };
