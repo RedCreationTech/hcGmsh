@@ -1,0 +1,285 @@
+# GMP-ISE MCP 跨 AI 会话使用手册
+
+适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，基线 `6be4ddb`，2026-12-25。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+
+[连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
+
+**第一次使用**　先按第 1 节接入，再把下方提示词发给 AI。**已接入的会话**　直接复制下方提示词即可。将方括号内内容换成实际值，保留原工程备份。聊天中粘贴文档不会自动安装或连接 MCP 服务。
+
+## 先复制这一段，验证新会话能否看到目标工程
+
+```text
+请通过 GMP-ISE MCP 只读接手工程。
+目标工程绝对路径为 [路径]，活动模型为 [模型名]。这次只做检查。
+1. 确认能调用 cae_session_get、cae_model_read。工具名有客户端前缀时按后缀匹配。
+   如果工具缺失，报告缺什么并停止，不要改文件、模拟鼠标、猜测模型数据或调用求解器。
+2. 调用 cae_session_get，核对 project_path、model_name、profile、legacy、
+   editor_busy、write_enabled、model_revision。若路径或模型不符，停止并报告。
+3. 用刚读到的 session_id 和 project_uuid 调用 cae_model_read。
+   按 kind 汇总对象数量，列出材料、截面、边界条件、作业及 diagnostics 中的阻断项。
+4. 返回工程、模型、版本、主要对象名称和需要处理的问题。若没有实测结果，明确说明。
+   不写入、不生成文件、不提交作业，不输出令牌。
+```
+
+**接通判据**　AI 返回的路径、模型名与桌面一致，能读取具体对象和诊断。空工程可以没有材料。只看到工具清单仅能证明服务端已启动。若返回 `GUI_REQUIRED`，先查第 6 节。
+
+<a id="connect"></a>
+
+## 1　连接自己的 AI 客户端
+
+### 1.1　先打开目标桌面窗口
+
+1. Windows 解压整个安装包，确认 `gmp_ise.exe`、`gmp_mcp.exe` 和运行库在同一目录。macOS 源码构建产物位于 `build/`。用同一版本的两个程序。
+2. 打开工程并保存，确认当前模型名称。选择 **工具 → MCP Live Bridge**，记下菜单显示的实际端口。首次连接保持 **允许本机 MCP 编辑当前模型** 未勾选。
+3. 点击上方 **交换… → MCP 只读自测**。出现“只读自测通过”并显示对象数量和版本后，再配置 AI 客户端。“读取 MCP 状态”只看桌面内部状态，不能替代独立进程自测。
+4. 两个工程窗口同时打开时，分别指定端口，例如 18420 和 18421。让 AI 连接对应窗口，并再次核对路径。可用以下启动方式代替手动开启桥接。
+
+Windows PowerShell 示例，按实际安装位置调整路径。
+
+```powershell
+& 'C:\GMP-ISE\gmp_ise.exe' --mcp-bridge=18420
+```
+
+macOS 示例，在仓库根目录运行。
+
+```bash
+./build/gmp_ise --mcp-bridge=18420
+```
+
+### 1.2　推荐用 stdio
+
+在支持本地 MCP 的 AI 客户端中添加服务，名称可用 `gmp-ise`。客户端负责启动 `gmp_mcp`。下面是支持 `mcpServers` 格式的客户端配置示例。已有其他服务时只合并对应条目。若使用表单，分别填写程序路径和每个参数，不要把整行命令填到程序路径中。
+
+```json
+{
+  "mcpServers": {
+    "gmp-ise": {
+      "command": "C:\\GMP-ISE\\gmp_mcp.exe",
+      "args": ["--stdio", "--gui-bridge", "http://127.0.0.1:18420"]
+    }
+  }
+}
+```
+
+macOS 将 `command` 改成绝对路径，例如 `/Users/a123/Desktop/code/Gmsh-moose-parview/build/gmp_mcp`。参数不变。保存后重连该服务或重启客户端，在新会话运行开头的只读提示词。
+
+### 1.3　可选 HTTP 与无界面模式
+
+| 用途 | 连接方法 |
+|---|---|
+| 桌面桥接 | 默认 `http://127.0.0.1:18420`，由 `gmp_ise` 提供，供 `gmp_mcp --gui-bridge` 使用。不要把它当作客户端 MCP 地址。 |
+| 本机 HTTP 客户端 | 单独启动下方命令。AI 的 MCP 地址填 `http://127.0.0.1:18430/mcp`，使用 HTTP POST。当前不提供 GET 事件流。 |
+| 健康检查 | 浏览器访问 `http://127.0.0.1:18430/healthz`。返回成功只说明服务存活，仍要测试授权及工程读取。 |
+| 无界面生成 | 用 `--stdio --headless --workspace <独立目录>` 启动服务。可列模板、生成试样文件。当前工程的六个 `cae_*` 工具需要桌面桥接，不能在此模式下操作。 |
+
+Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保持终端运行。
+
+```powershell
+& 'C:\GMP-ISE\gmp_mcp.exe' --http 127.0.0.1:18430 --gui-bridge http://127.0.0.1:18420
+```
+
+**授权范围**　建议在启动前通过本机环境或客户端的私密配置注入令牌。桌面和 MCP 进程使用相同的 `GMP_MCP_BRIDGE_TOKEN`。HTTP 服务另用 `GMP_MCP_TOKEN`，客户端通过 `Authorization: Bearer <令牌>` 发送。两个令牌用途不同。不要把真实值放进聊天、截图或仓库。仅监听本机回环地址。远程托管的 AI 服务不能直接访问你电脑的 127.0.0.1，需有本机运行的连接器或客户端。
+
+桌面编辑开关控制原生模型写入。开启后，连接该桥的客户端都可能修改当前模型。试样生成、文件导出、GUI 同步、求解是独立动作，不受这个开关统一保护。需要只读时限制 AI 只调用读取工具。工作结束撤权、关闭桥接和独立 HTTP 服务。
+
+<a id="choose"></a>
+
+## 2　按需求选择工具
+
+| 我希望 AI 做什么 | 选用的工具和边界 |
+|---|---|
+| 继续编辑眼前的工程 | `cae_session_get` → `cae_model_read` → `cae_model_apply`。先预检、再提交、最后读回。修改内存中的模型后在桌面保存。 |
+| 从中文要求创建标准复杂试样 | `list_specimen_templates` → `estimate_virtual_specimen`（可选）→ `create_specimen_simulation`。会生成独立工程，`sync_gui:true` 可能切换当前桌面工程。只需网格用 `build_specimen_mesh`。 |
+| 在空工程建立热膨胀模型 | `cae_thermal_prism` → `cae_mesh_generate` → `cae_input`。后两项目前限定原生自由热膨胀棱柱。 |
+| 建任意草图、切分、布尔或阵列 | 当前六个原生工具没有覆盖任意几何特征的创建。核对模板及可写字段，未覆盖部分回到 GUI 完成，再读取对象交接。 |
+| 提交已有作业或分析结果 | 新建计算、读取既有作业、下载文件分开授权。显式指定本次输入、快照、服务地址、作业号和目标目录。不要依赖前一聊天的“最近一次”。 |
+
+## 3　可复制的操作实例
+
+<a id="material"></a>
+
+### A　给已有模型新增材料和截面
+
+先做只读检查，核实目标工程后再在“工具”菜单启用编辑。下面提示词只允许做一次预检。预检也需要写权限。
+
+```text
+接续只读检查。在已经核对的原生工程中，拟新增 Steel_Demo 材料和 Solid_Demo 实体截面。
+弹性模量 210 GPa，泊松比 0.30。截面引用 Steel_Demo，不给任何区域指派。
+重新获取会话。若工程或模型改变、legacy 为真、编辑器忙、无写权限或已有同名对象，停止并报告。
+读取 writable_fields，以当前 model_revision 为 expected_revision，生成全新 request_id。
+只调用一次 cae_model_apply，使用 dry_run=true 和下面两项 operations。
+再读回确认对象数量和版本没变。列出变更计划、失效项及诊断，等待我确认。
+```
+
+把下面数组与提示词一起发送。它是 `operations` 的值。
+
+```json
+[
+  {"op":"create","kind":"Materials","name":"Steel_Demo","alias":"steel","set":{"type":"ComputeIsotropicElasticityTensor","youngs_modulus":210000000000,"poissons_ratio":0.3}},
+  {"op":"create","kind":"Sections","name":"Solid_Demo","alias":"section","set":{"type":"SolidSection","material":"Steel_Demo"}}
+]
+```
+
+确认预检结果后发送第二段。
+
+```text
+允许提交刚才预检的两项操作一次。先确认工程、会话、模型、版本均与预检时一致。
+如果有变化，停止并重新列出差异。使用新的 request_id 和 dry_run=false，整批提交。
+读回两个对象的 object_id、模量、泊松比、截面引用和版本，列出 invalidated 与 diagnostics。
+不要指派区域、删除对象或提交求解。提醒我在桌面保存并撤回写权限。
+```
+
+**核对**　材料参数为 210000000000 Pa 和 0.3，截面 `material` 为 `Steel_Demo`。创建截面后仍需单独指派。需要测试人工修改、同一请求重试与版本冲突时，见 [M1 交接测试提示词](M1-MCP与人工建模交接测试提示词.md)。
+
+<a id="ct"></a>
+
+### B　自然语言建立双销孔、尖缺口试样
+
+[第 14 章视频与实际参数](p0-guide/index.html#mcp)从 29:59 开始。AI 将中文需求转换为模板和结构化参数。请使用空白测试窗口，先保存其他工作。首次可用 `sync_gui:false` 只生成文件。
+
+```text
+请在 [独立输出目录] 新建三维紧凑拉伸试样 CT-25。只做建模，禁止提交求解。
+先用 list_specimen_templates 确认 ct_fracture 支持三维。确认目标目录没有同名工程。
+宽度参数 W 为 50 mm，厚度 12 mm，裂纹长度 25 mm，两个销孔直径均为 12 mm。
+全局网格 4 mm，裂尖局部尺寸 0.9 mm。使用米传参，生成工程、网格和输入文件。
+本次允许同步到已保存的空白测试窗口。返回 project_path、mesh_path、input_path、
+resolved_geometry、physical_groups、node_count、element_count 和 gui_synced。
+若没有同步成功，保留已生成文件并报告原因，不要重复创建。
+```
+
+对应 `create_specimen_simulation` 的参数示例。按实际可写目录替换 `workspace_dir`，已有工程时换用新名称。
+
+```json
+{
+  "case_name": "CT-25",
+  "template_id": "ct_fracture",
+  "dim": 3,
+  "geometry": {"width_W": 0.05, "thickness_B": 0.012, "crack_length_a": 0.025, "pin_diameter": 0.012},
+  "mesh_size": 0.004,
+  "refined_mesh_size": 0.0009,
+  "workspace_dir": "C:/GMP-Examples/CT",
+  "sync_gui": true
+}
+```
+
+```text
+保留 CT-25，另建 CT-30。只把 crack_length_a 改为 0.030 m，其他尺寸和网格设定不变。
+同样允许同步到测试窗口。对照两个独立工程的路径、裂纹长度比 a/W、节点数、单元数、
+裂纹前缘和两个销孔物理组。确认当前工程为 CT-30。不要提交求解。
+```
+
+录像回执为 CT-25 的 a/W = 0.50、2329 节点、9678 单元，CT-30 为 0.60、2358 节点、9786 单元。不同网格版本可能产生不同计数。优先核对尺寸、两份独立工程、`crack_front`、`pin_top` 和 `pin_bottom`。本例未计算断裂参量。
+
+<a id="heat"></a>
+
+### C　从热膨胀模型到结果
+
+[第 15 章](p0-guide/index.html#solve)从 31:11.50 开始。另建空白**结构化**工程，先保存，再开启原生模型编辑。不要沿用 A 或 B 的工程。
+
+```text
+在已保存的空工程 [路径] / [模型名] 建立混凝土自由热膨胀棱柱。仅允许建模、划网和生成输入。
+每步重新获取会话及版本，核对目标与写权限，使用独立 request_id，遇错停止并列出诊断。
+先用 cae_thermal_prism 创建 20 K 算例，读回部件、材料、温度和约束。
+用 cae_mesh_generate 生成 TET4 网格，核对 manifest 和物理组。
+依次调用 cae_input，action 分别是 validate、preview、generate。核对 mesh_sha256、
+输入文件和 input_case。提醒我保存工程并关闭写权限。禁止启动本地和远程求解。
+```
+
+桌面接手后进入作业管理器，建立 Heat-20，核对运行程序、输入和网格，提交并监控，从该作业打开末帧位移与 `ux_right` 历史。录像用仓库内的[专用参考求解程序](../tests/r11_prism_solver.py)，需要 Python、NumPy、SciPy、meshio 和 netCDF4，不能假定 Windows 包自带该程序或 MOOSE。长度 1 m、线膨胀系数 0.00001/K、温升 20 K，右端理论伸长为 0.0002 m，即 0.200 mm。显示放大倍数不改变读数。
+
+<a id="job"></a>
+
+### D　新会话接手既有远端作业
+
+```text
+仅查询 [LIMS 服务根地址] 上已有的作业 [job_id]。
+使用 get_job_status，显式传 lims_base_url 和 job_id，返回状态、日志尾部和可用结果。
+若找不到该编号、权限不足或连接失败，请停止并报告原始错误。
+禁止调用 submit_remote_job、run_local_moose_job，禁止重提、终止、下载或更改当前工程。
+```
+
+若另有下载授权，调用 `fetch_job_results` 并指定同一服务、编号、新的 `dest_dir` 和 `sync_gui:false`。先核对输出来源，再决定是否切换视图。服务地址应指向 LIMS Facade，不要把 C06 Agent 地址直接当作 Facade。
+
+<a id="handoff"></a>
+
+## 4　写入、保存和跨会话交接
+
+| 场景 | 执行规则 |
+|---|---|
+| 身份与版本 | 每轮先取 `cae_session_get`。读对象传本次 `session_id`、`project_uuid`，必要时用 `kind` 或 `object_id` 过滤。原生写入另带整数 `expected_revision` 和非空 `request_id`（最多 128 字符）。人工修改、重开或切换模型后重新读取。 |
+| 预检和提交 | 仅 `cae_model_apply` 使用 `dry_run`。每批 1～64 项，先显式传 true，再用新请求号传 false。检查 `ok`、`changed`、`invalidated`、`aliases` 和读回对象。其他原生工具不要附加 `dry_run`。 |
+| 修改与命名 | `create` 传 kind、name、set，可加 alias。已有对象用稳定 object_id 执行 `update` 加 set、`rename` 加 name 或 `delete`。名称以英文字母或下划线开头，后续允许数字和连字符。先核对 `writable_fields`。Parts 当前仅支持更新 ThermalPrism，不支持通用特征创建。 |
+| 超时与重试 | 先查对象和版本。同一原生会话内，仅对原样请求用同一请求号重试，命中缓存时 `replayed=true`。改任何参数要换号并重新核对。远端作业提交没有这项保障，超时先查服务器，不要重提。 |
+| 作业授权 | `cae_input` 只处理输入。若用户明确要求实际求解，先核对后端、文件与资源范围。远端用 `validate_simulation_workflow` 核对项目或快照，按需 `export_job_snapshot`，指定 `snapshot_dir`、`project_id`、`lims_base_url` 和 `confirm_submit:true` 才实投。记录返回编号。本地工具 `run_local_moose_job` 默认实际运行，`check_only:true` 也会启动求解程序做输入检查。 |
+| 保存和交接 | 原生编辑后在 GUI 保存，确认当前模型和路径，再撤权。试样模板的输出和原生内存编辑分别核对。换客户端或重启进程时不要依赖服务缓存的上个工程或作业。 |
+
+**给客户端开发者的请求示例**　以下是一次只读 `tools/call` 的 JSON-RPC 消息。已接入的 AI 客户端会自行封装调用。两个占位值都来自同一次 `cae_session_get`，不要把完整会话响应原样填入写请求。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "cae_model_read",
+    "arguments": {
+      "session_id": "<本次会话ID>",
+      "project_uuid": "<本次工程UUID>",
+      "kind": "Materials"
+    }
+  }
+}
+```
+
+**复制给下一会话的交接卡**
+
+```text
+工程绝对路径 = [...]
+当前模型 / 应用档案 = [...]
+上次保存时间 / 当时版本 = [...]
+已完成动作 / 关键对象 ID 和名称 = [...]
+网格、输入、快照、结果路径 = [...]
+LIMS 服务与已存在的 job_id = [没有则填无]
+允许的下一步 = [默认只读]。禁止的动作 = [...]
+先重新获取会话，核对工程、模型、对象和版本差异。不要沿用旧会话 ID 或请求号。
+```
+
+<a id="tools"></a>
+
+## 5　工具速查
+
+基线版本实际通过 stdio 返回 45 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
+
+| 目的 | 工具名 |
+|---|---|
+| 原生桌面工程 | `cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
+| 模板、材料与预估 | `list_specimen_templates`、`list_material_presets`、`estimate_virtual_specimen`、`check_simulation_backend` |
+| 试样、网格与输入 | `create_specimen_simulation`、`build_specimen_mesh`、`create_fracture_propagation_simulation`、`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot` |
+| 实际运行与结果 | `submit_remote_job`、`run_local_moose_job`、`get_job_status`、`fetch_job_results`、`interact_live_moose_control` |
+| 视口与录制 | `capture_viewport_snapshot`、`control_gui_viewport`、`record_gui_video` |
+| 数据分析与报告 | `extract_test_metrics`、`compare_with_experiment_csv`、`generate_test_report`、`analyze_cyclic_fatigue_hysteresis`、`correct_machine_compliance` |
+| 试验设计与标定 | `analyze_specimen_identifiability`、`calibrate_material_from_csv`、`auto_calibrate_digital_twin`、`run_specimen_doe_sweep`、`compute_virtual_allowables`、`update_bayesian_allowables_active_learning` |
+| 设备与联仿 | `recommend_testing_machine`、`generate_test_procedure`、`simulate_servo_pid_tracking`、`export_fmu_hsrc_package`、`export_sinomach_lims_bundle`、`run_hsrc_hybrid_iteration` |
+| 专项材料模型 | `compute_biaxial_yield_locus`、`simulate_creep_rupture`、`simulate_hydrogen_embrittlement`、`simulate_chaboche_ratcheting` |
+
+试样模板为狗骨拉伸 `tensile_dogbone`、紧凑拉伸 `ct_fracture`、三点弯曲 `senb_bending`、十字双轴 `cruciform_biaxial`、圆柱压缩 `compression_cylinder`、缺口板 `mt20_notched_plate` 和高温热机械 `tmf_high_temp`。创建前按模板核对可用维度和字段名。原生字段按 SI 值读取。带 `_mm`、`_c` 等单位后缀的工具参数按对应单位传入。
+
+<a id="help"></a>
+
+## 6　故障排查
+
+| 现象或错误码 | 下一步 |
+|---|---|
+| 无法找到工具或启动服务 | 检查绝对路径、可执行权限、Windows 同目录 DLL、客户端是否启用了该服务。重启服务后重新列工具。工具清单缺少 `cae_*` 时核对两端版本。 |
+| HTTP 401 或 GET /mcp 失败 | 检查客户端 HTTP 令牌和 POST 地址。若客户端只支持 GET 事件流，改用 stdio。不要将 HTTP 端口填到桌面桥接地址。 |
+| `GUI_REQUIRED` 或自测超时 | 核对窗口、端口和桥接令牌，去掉 `--headless`，确保桌面窗口可响应。先在“交换…”中自测，再用 AI 读工程。 |
+| `READ_ONLY` / `EDITOR_BUSY` | 先确认需要写入的目标，只有用户允许时才开启编辑。关闭属性编辑器、模态框，等待划网或当前事务结束，再获取最新会话。 |
+| `SESSION_MISMATCH` / `REVISION_CONFLICT` | 工程、会话或版本变化。停止旧操作，重读对象并比较差异，再做预检。不要只把版本号强行换成新值。 |
+| `REQUEST_CONFLICT` | 请求号相同但参数不同。先核对原操作是否执行，再为新操作分配新号。 |
+| `UNSUPPORTED_KIND` / `UNSUPPORTED_FIELD` / `UNSUPPORTED_OPERATION` / `INVALID_FIELD` | 查当前会话的可写清单、对象类型、名称、单位和允许范围。返回不支持时不要自行替换为改工程文件。 |
+| `OBJECT_NOT_FOUND` / `OBJECT_REFERENCED` / `OBJECT_HAS_CHILDREN` | 从当前模型重新取 ID，列出父子项和引用。先处理依赖，不要尝试级联强删。 |
+| `EMPTY_PROJECT_REQUIRED` / `PROJECT_NOT_EMPTY` | 棱柱示例需要已保存的原生空白结构化工程。另建工程，保留原有内容。 |
+| `THERMAL_PRISM_REQUIRED` / `MESH_FAILED` / `INPUT_INVALID` | 核对算例类型、网格、物理组及诊断，修正后再验证输入。不要直接进入提交。 |
+| 服务调用有返回，但任务未完成 | 同时检查 MCP 的 `isError`、返回内容的 `ok`、错误字段、`gui_synced` 和实际对象或文件。拿到作业号只代表提交，最终检查终态和结果来源。 |
+
+**维护与验收依据**　[命令行选项](../src/mcp_main.cpp) · [工具注册与调用](../src/McpServer.cpp) · [原生工程接口](../src/NativeModelRpc.cpp) · [R13 联调记录](p0-r13/checks.txt) · [R13 录制定向验收](p0-r13/verification.md)。本手册核对了工具发现与无界面试样生成。原生写入、HTTP、远程计算引用各批已有记录，换客户端、系统或服务后需重新验证。
