@@ -118,7 +118,7 @@ function follow(){
   if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
     v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
   }
-  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t)));
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
 }
 v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
 v.onseeked=follow;v.ontimeupdate=follow;

@@ -1,0 +1,438 @@
+{
+  "movie": "MCP-45.mp4",
+  "sha256": "b0f4aca479aa2437c3fde7f86c6ab0ca74762b140f66139e12019389922d2e8d",
+  "groups": [
+    {
+      "id": "MCP-1",
+      "title": "原生建模与人工交接",
+      "start": 0.0
+    },
+    {
+      "id": "MCP-2",
+      "title": "模板与工程",
+      "start": 55.35
+    },
+    {
+      "id": "MCP-3",
+      "title": "作业与回传",
+      "start": 112.95
+    },
+    {
+      "id": "MCP-4",
+      "title": "网格与标定",
+      "start": 148.95
+    },
+    {
+      "id": "MCP-5",
+      "title": "试验与联仿",
+      "start": 199.35
+    },
+    {
+      "id": "MCP-6",
+      "title": "专项模型与交付",
+      "start": 264.15
+    }
+  ],
+  "rows": [
+    {
+      "id": "TEST-001",
+      "group": "MCP-1",
+      "title": "01  cae_session_get    启动独立客户端，核对工程、版本、权限和六项原生能力",
+      "start": 0.0,
+      "end": 2.4,
+      "doc": "TEST-001"
+    },
+    {
+      "id": "TEST-002",
+      "group": "MCP-1",
+      "title": "02  cae_model_read    读取已保存的空白工程，记录对象数和模型版本",
+      "start": 2.4,
+      "end": 4.8,
+      "doc": "TEST-002"
+    },
+    {
+      "id": "TEST-003",
+      "group": "MCP-1",
+      "title": "03  cae_thermal_prism    创建自由热膨胀棱柱，重复创建应被拒绝",
+      "start": 4.8,
+      "end": 7.45,
+      "doc": "TEST-003"
+    },
+    {
+      "id": "TEST-004",
+      "group": "MCP-1",
+      "title": "04  cae_mesh_generate    划分三维网格，核对五个物理组和网格指纹",
+      "start": 7.45,
+      "end": 11.25,
+      "doc": "TEST-004"
+    },
+    {
+      "id": "TEST-005",
+      "group": "MCP-1",
+      "title": "05  cae_input    验证、预览与生成，核对 313.15 K 以及重复生成的输入编号",
+      "start": 11.25,
+      "end": 13.8,
+      "doc": "TEST-005"
+    },
+    {
+      "id": "TEST-022",
+      "group": "MCP-1",
+      "title": "22  capture_viewport_snapshot    请求当前视口并验证 PNG 内容",
+      "start": 13.8,
+      "end": 17.05,
+      "doc": "TEST-022"
+    },
+    {
+      "id": "TEST-031",
+      "group": "MCP-1",
+      "title": "31  record_gui_video    通过 MCP 开始录制测试窗口",
+      "start": 17.05,
+      "end": 19.85,
+      "doc": "TEST-031"
+    },
+    {
+      "id": "TEST-030",
+      "group": "MCP-1",
+      "title": "30  control_gui_viewport    让镜头逐步旋转，再按等轴视图复位",
+      "start": 19.85,
+      "end": 24.25,
+      "doc": "TEST-030"
+    },
+    {
+      "id": "FLOW-09",
+      "group": "MCP-1",
+      "title": "输入保护    对调物理组，确认指纹检查阻止错误输入",
+      "start": 24.25,
+      "end": 26.65,
+      "doc": "FLOW-09"
+    },
+    {
+      "id": "FLOW-10",
+      "group": "MCP-1",
+      "title": "人工接手    在变量编辑器中试改温升，取消后读回原对象",
+      "start": 26.65,
+      "end": 37.85,
+      "doc": "FLOW-10"
+    },
+    {
+      "id": "FLOW-11",
+      "group": "MCP-1",
+      "title": "人工确认    温升由 20 改为 30 K，检查初始温度变为 323.15 K",
+      "start": 37.85,
+      "end": 41.35,
+      "doc": "FLOW-11"
+    },
+    {
+      "id": "TEST-006",
+      "group": "MCP-1",
+      "title": "06  cae_model_apply    以对象 ID 更新温度，核对人工与 MCP 输入一致",
+      "start": 41.35,
+      "end": 44.85,
+      "doc": "TEST-006"
+    },
+    {
+      "id": "FLOW-13",
+      "group": "MCP-1",
+      "title": "重划网格    更改长度使旧网格失效，重新生成并保存重开",
+      "start": 44.85,
+      "end": 51.1,
+      "doc": "FLOW-13"
+    },
+    {
+      "id": "FLOW-14",
+      "group": "MCP-1",
+      "title": "交接完成    新建手工工程核对同温升输入，无远端提交",
+      "start": 51.1,
+      "end": 55.35,
+      "doc": "FLOW-14"
+    },
+    {
+      "id": "TEST-007",
+      "group": "MCP-2",
+      "title": "07  list_specimen_templates    试样模板",
+      "start": 55.35,
+      "end": 62.55,
+      "doc": "TEST-007"
+    },
+    {
+      "id": "TEST-008",
+      "group": "MCP-2",
+      "title": "08  list_material_presets    预设材料",
+      "start": 62.55,
+      "end": 69.75,
+      "doc": "TEST-008"
+    },
+    {
+      "id": "TEST-009",
+      "group": "MCP-2",
+      "title": "09  check_simulation_backend    运行环境",
+      "start": 69.75,
+      "end": 76.95,
+      "doc": "TEST-009"
+    },
+    {
+      "id": "TEST-010",
+      "group": "MCP-2",
+      "title": "10  estimate_virtual_specimen    试样估算",
+      "start": 76.95,
+      "end": 84.15,
+      "doc": "TEST-010"
+    },
+    {
+      "id": "TEST-011",
+      "group": "MCP-2",
+      "title": "11  create_specimen_simulation    双销孔试样 CT-25",
+      "start": 84.15,
+      "end": 91.35,
+      "doc": "TEST-011"
+    },
+    {
+      "id": "TEST-013",
+      "group": "MCP-2",
+      "title": "13  get_moose_input_preview    输入预览",
+      "start": 91.35,
+      "end": 98.55,
+      "doc": "TEST-013"
+    },
+    {
+      "id": "TEST-014",
+      "group": "MCP-2",
+      "title": "14  validate_simulation_workflow    工作流校验",
+      "start": 98.55,
+      "end": 105.75,
+      "doc": "TEST-014"
+    },
+    {
+      "id": "TEST-015",
+      "group": "MCP-2",
+      "title": "15  export_job_snapshot    快照导出",
+      "start": 105.75,
+      "end": 112.95,
+      "doc": "TEST-015"
+    },
+    {
+      "id": "TEST-016",
+      "group": "MCP-3",
+      "title": "16  submit_remote_job    远端提交保护",
+      "start": 112.95,
+      "end": 120.15,
+      "doc": "TEST-016"
+    },
+    {
+      "id": "TEST-017",
+      "group": "MCP-3",
+      "title": "17  run_local_moose_job    本地求解失败保护",
+      "start": 120.15,
+      "end": 127.35,
+      "doc": "TEST-017"
+    },
+    {
+      "id": "TEST-018",
+      "group": "MCP-3",
+      "title": "18  get_job_status    按编号查作业",
+      "start": 127.35,
+      "end": 134.55,
+      "doc": "TEST-018"
+    },
+    {
+      "id": "TEST-019",
+      "group": "MCP-3",
+      "title": "19  fetch_job_results    结果回传",
+      "start": 134.55,
+      "end": 141.75,
+      "doc": "TEST-019"
+    },
+    {
+      "id": "TEST-028",
+      "group": "MCP-3",
+      "title": "28  export_fmu_hsrc_package    联仿工程包",
+      "start": 141.75,
+      "end": 148.95,
+      "doc": "TEST-028"
+    },
+    {
+      "id": "TEST-012",
+      "group": "MCP-4",
+      "title": "12  build_specimen_mesh    独立网格",
+      "start": 148.95,
+      "end": 156.15,
+      "doc": "TEST-012"
+    },
+    {
+      "id": "TEST-020",
+      "group": "MCP-4",
+      "title": "20  extract_test_metrics    测试指标",
+      "start": 156.15,
+      "end": 163.35,
+      "doc": "TEST-020"
+    },
+    {
+      "id": "TEST-021",
+      "group": "MCP-4",
+      "title": "21  compare_with_experiment_csv    曲线对照",
+      "start": 163.35,
+      "end": 170.55,
+      "doc": "TEST-021"
+    },
+    {
+      "id": "TEST-023",
+      "group": "MCP-4",
+      "title": "23  analyze_specimen_identifiability    参数可辨识性",
+      "start": 170.55,
+      "end": 177.75,
+      "doc": "TEST-023"
+    },
+    {
+      "id": "TEST-024",
+      "group": "MCP-4",
+      "title": "24  calibrate_material_from_csv    材料拟合",
+      "start": 177.75,
+      "end": 184.95,
+      "doc": "TEST-024"
+    },
+    {
+      "id": "TEST-025",
+      "group": "MCP-4",
+      "title": "25  create_fracture_propagation_simulation    相场断裂",
+      "start": 184.95,
+      "end": 192.15,
+      "doc": "TEST-025"
+    },
+    {
+      "id": "TEST-026",
+      "group": "MCP-4",
+      "title": "26  compute_virtual_allowables    虚拟许用值",
+      "start": 192.15,
+      "end": 199.35,
+      "doc": "TEST-026"
+    },
+    {
+      "id": "TEST-027",
+      "group": "MCP-5",
+      "title": "27  interact_live_moose_control    在线控制保护",
+      "start": 199.35,
+      "end": 206.55,
+      "doc": "TEST-027"
+    },
+    {
+      "id": "TEST-029",
+      "group": "MCP-5",
+      "title": "29  generate_test_report    试验报告",
+      "start": 206.55,
+      "end": 213.75,
+      "doc": "TEST-029"
+    },
+    {
+      "id": "TEST-032",
+      "group": "MCP-5",
+      "title": "32  correct_machine_compliance    柔度修正",
+      "start": 213.75,
+      "end": 220.95,
+      "doc": "TEST-032"
+    },
+    {
+      "id": "TEST-033",
+      "group": "MCP-5",
+      "title": "33  run_specimen_doe_sweep    参数扫描",
+      "start": 220.95,
+      "end": 228.15,
+      "doc": "TEST-033"
+    },
+    {
+      "id": "TEST-034",
+      "group": "MCP-5",
+      "title": "34  analyze_cyclic_fatigue_hysteresis    循环滞回",
+      "start": 228.15,
+      "end": 235.35,
+      "doc": "TEST-034"
+    },
+    {
+      "id": "TEST-035",
+      "group": "MCP-5",
+      "title": "35  recommend_testing_machine    试验机建议",
+      "start": 235.35,
+      "end": 242.55,
+      "doc": "TEST-035"
+    },
+    {
+      "id": "TEST-036",
+      "group": "MCP-5",
+      "title": "36  generate_test_procedure    试验流程文件",
+      "start": 242.55,
+      "end": 249.75,
+      "doc": "TEST-036"
+    },
+    {
+      "id": "TEST-037",
+      "group": "MCP-5",
+      "title": "37  simulate_servo_pid_tracking    伺服跟踪模拟",
+      "start": 249.75,
+      "end": 256.95,
+      "doc": "TEST-037"
+    },
+    {
+      "id": "TEST-038",
+      "group": "MCP-5",
+      "title": "38  auto_calibrate_digital_twin    自动标定",
+      "start": 256.95,
+      "end": 264.15,
+      "doc": "TEST-038"
+    },
+    {
+      "id": "TEST-039",
+      "group": "MCP-6",
+      "title": "39  compute_biaxial_yield_locus    双轴屈服",
+      "start": 264.15,
+      "end": 271.35,
+      "doc": "TEST-039"
+    },
+    {
+      "id": "TEST-040",
+      "group": "MCP-6",
+      "title": "40  export_sinomach_lims_bundle    LIMS 交付包",
+      "start": 271.35,
+      "end": 278.55,
+      "doc": "TEST-040"
+    },
+    {
+      "id": "TEST-041",
+      "group": "MCP-6",
+      "title": "41  simulate_creep_rupture    蠕变模拟",
+      "start": 278.55,
+      "end": 285.75,
+      "doc": "TEST-041"
+    },
+    {
+      "id": "TEST-042",
+      "group": "MCP-6",
+      "title": "42  simulate_hydrogen_embrittlement    氢环境模拟",
+      "start": 285.75,
+      "end": 292.95,
+      "doc": "TEST-042"
+    },
+    {
+      "id": "TEST-043",
+      "group": "MCP-6",
+      "title": "43  simulate_chaboche_ratcheting    棘轮效应",
+      "start": 292.95,
+      "end": 300.15,
+      "doc": "TEST-043"
+    },
+    {
+      "id": "TEST-044",
+      "group": "MCP-6",
+      "title": "44  update_bayesian_allowables_active_learning    贝叶斯更新",
+      "start": 300.15,
+      "end": 307.35,
+      "doc": "TEST-044"
+    },
+    {
+      "id": "TEST-045",
+      "group": "MCP-6",
+      "title": "45  run_hsrc_hybrid_iteration    混合迭代",
+      "start": 307.35,
+      "end": 314.55,
+      "doc": "TEST-045"
+    }
+  ]
+}

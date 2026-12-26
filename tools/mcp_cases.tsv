@@ -1,0 +1,45 @@
+cae_session_get	工程会话	请确认正在操作哪份工程，返回模型版本和编辑许可。	核实项目与会话身份、六项原生能力、写权限。身份改变须重新读取，禁止复用旧请求。
+cae_model_read	对象与引用	请列出当前模型对象及其引用，检查人工取消前后的差异。	空白工程允许登记输入算例。建模后读回对象身份、参数和诊断，取消编辑前后对象数组相同。
+cae_thermal_prism	热膨胀棱柱	在已保存的空模型建立自由热膨胀棱柱，重复调用时不覆盖原模型。	创建 21 个别名、3 个材料、5 个区域。再次创建应返回 PROJECT_NOT_EMPTY。
+cae_mesh_generate	三维网格	请给棱柱划分三维网格，核对五个物理组和文件指纹。	检查体组 concrete 及四个面组。绑定真实网格，确认重划后摘要变化。
+cae_input	输入与预检	按顺序验证、预览、生成输入文件，检查初始温度和重复登记。	缺网格时拒绝。预览与生成相同，温度含 313.15 K，重复生成后仍只有一个输入算例。交换物理组必须拒绝。
+cae_model_apply	事务与人工交接	把变量 T 的初始值改成 323.15 K，并与人工输入温升 30 K 比较。	用刚读取的对象 ID 和版本提交，核对温度与人工结果相同且网格不变。错误边界会阻止生成。
+list_specimen_templates	试样模板	请列出所有试样模板，确认紧凑拉伸模板可用。	返回 7 种模板，模板 ID 可用于后续建模。
+list_material_presets	预设材料	请列出可用材料，找到 45 号钢和钛合金。	返回 6 种预设，核对材料标识和单位。
+check_simulation_backend	运行环境	检查 Gmsh 和 LIMS 可用性，不要创建作业。	核对 Gmsh 可用、无界面桥接关闭，另读 LIMS 状态。可达性不代表求解成功。
+estimate_virtual_specimen	试样估算	预估 45 号钢狗骨试样的截面积和弹性刚度。	面积和刚度大于零，核对毫米及千牛单位。
+create_specimen_simulation	双销孔试样 CT-25	建立宽 50、厚 12、裂纹长 25、销孔直径 12 毫米的三维紧凑拉伸试样，生成网格和输入，不提交。	裂纹比 a/W 为 0.5，核对裂尖、两个销孔物理组、项目、输入和非空网格。尺寸传入米。
+build_specimen_mesh	独立网格	生成二维狗骨试样的网格，不同步桌面。	网格为二维，文件存在，节点数和单元数大于零。
+get_moose_input_preview	输入预览	预览刚创建的 CT-25 输入，列出行数和摘要。	行数大于零，记录输入摘要。保持在创建工程的同一测试进程内。
+validate_simulation_workflow	工作流校验	检查 CT-25 的工程和作业快照，列出错误。	错误数组为空，维度为三维，核对物理组和工程对象数。
+export_job_snapshot	快照导出	把 CT-25 的本次输入及网格导出成一份独立快照。	返回清单及输入摘要，快照目录存在，不发起远端调用。
+submit_remote_job	远端提交保护	不要授权提交，用未确认参数验证能否阻止误投。	预期拒绝，错误明确包含 confirm_submit。不得产生新作业。正向实投需另行授权、工程 ID 和快照。
+run_local_moose_job	本地求解失败保护	用缺失的程序路径执行仅检查模式，不启动实际求解器。	预期返回找不到求解器，修正为授权的本机求解器绝对路径后才可复测正向启动。
+get_job_status	按编号查作业	只查询 R24 已完成的 Heat-Queue，不要重新提交。	核对返回编号和服务端 succeeded，不能把连接成功当作作业完成。
+fetch_job_results	结果回传	将上述原编号的历史和场结果下载到独立目录。	返回相同编号，CSV 和 Exodus 文件可读且非空。不要加载到当前用户模型。
+extract_test_metrics	测试指标	读取合成拉伸数据，提取峰值力和样本数。	51 个采样点，峰值力为正。合成数值只用于测试。
+compare_with_experiment_csv	曲线对照	用同一份合成 CSV 做两次输入，核对对齐误差。	存在对齐点，力的均方根误差为零。
+capture_viewport_snapshot	视口截图	抓取棱柱工程的当前视口，检查返回图片能否打开。	图像内容类型为 image/png，解码后非空。另验无桥接时按预期拒绝。
+analyze_specimen_identifiability	参数可辨识性	分析狗骨试样能够区分哪些材料参数。	返回条件数和非空参数诊断。高条件数提示拟合风险。
+calibrate_material_from_csv	材料拟合	用生成的拉伸曲线拟合 Voce 参数。	返回拟合参数及应力误差，本组合成数据的拟合优度大于 0.999。
+create_fracture_propagation_simulation	相场断裂	创建二维紧凑拉伸相场断裂工程，检查输入与网格。	返回 phase_field，节点、单元及输入文件非空。未求解裂纹扩展。
+compute_virtual_allowables	虚拟许用值	对钛合金试样做 1500 次虚拟抽样。	检查样本数和可靠性字段。随机结果不作实际材料许用值。
+interact_live_moose_control	在线控制保护	只读请求未启动的本地控制端，不更新任何参数。	预期等待接口失败。另用 CTest 测试服务验证读取与继续。未控制生产求解器。
+export_fmu_hsrc_package	联仿工程包	将 CT-25 导成 FMU 与混合仿真脚本。	生成文件列表非空，核对构建脚本与驱动文件。未执行生成的脚本。
+generate_test_report	试验报告	把当前进程的试验数据导出到临时 HTML。	报告可读且大小大于零。示例标题不代表所有数据来自同一算例。
+control_gui_viewport	镜头控制	每次水平旋转 9 度并抬高 2 度，重复 6 次，恢复等轴。	窗口随调用改变，视图复位。无桥接请求应返回拒绝。
+record_gui_video	窗口录像	在独立测试窗口开始录屏，完成镜头操作后停止。	停止回执帧数和文件大小大于零。实际视频可解码，无界面模式不能录屏。
+correct_machine_compliance	柔度修正	把机架刚度设为 200 kN/mm，模拟横梁位移并修正。	校正模量恢复到约 195 GPa，保留输出 CSV。
+run_specimen_doe_sweep	参数扫描	扫描 4、6、8 毫米三种厚度，比较估算峰值力。	返回 3 点及峰值范围，使用解析模式，不表示已完成三次有限元求解。
+analyze_cyclic_fatigue_hysteresis	循环滞回	分析一圈带相位差的合成循环应力应变曲线。	滞回能为正，记录最大应变，寿命估计不用于设计。
+recommend_testing_machine	试验机建议	为狗骨试样估算所需设备量程。	返回候选、设备标识及正量程。仅核验软件输出。
+generate_test_procedure	试验流程文件	为示例试样生成操作流程文档，不下发设备。	步骤非空，JSON 和 Markdown 写入独立目录。
+simulate_servo_pid_tracking	伺服跟踪模拟	模拟 1 Hz 输入的 PID 跟踪误差。	记录超调及最大跟踪误差，仅计算虚拟响应。
+auto_calibrate_digital_twin	自动标定	读取合成曲线自动标定数字孪生，导出材料卡。	标定后误差小于基准误差，材料卡存在。
+compute_biaxial_yield_locus	双轴屈服	计算不锈钢的 Hill48 双轴屈服轨迹。	返回轨迹点和双轴比，检查非空。
+export_sinomach_lims_bundle	LIMS 交付包	在临时目录生成试验资料包，禁止上传。	清单存在，核对列出的文件数与实物。
+simulate_creep_rupture	蠕变模拟	模拟 650 摄氏度、520 MPa 下的示例蠕变响应。	核对输入应力和 Larson–Miller 参数。只验证计算流程。
+simulate_hydrogen_embrittlement	氢环境模拟	比较同一虚拟试样在空气和氢环境的强度。	本例氢环境强度低于空气强度，核对两项输出。
+simulate_chaboche_ratcheting	棘轮效应	计算 8 周期的 Chaboche 响应。	返回 8 周期及末周期应变。
+update_bayesian_allowables_active_learning	贝叶斯更新	用给定的五组合成批次更新屈服强度统计。	计入 5 批，返回后验均值和候选实验。
+run_hsrc_hybrid_iteration	混合迭代	设定最多 8 次迭代和 1.5% 容差，查看虚拟混合试验收敛。	核对收敛标记、迭代数和最终误差。没有实体设备参与。

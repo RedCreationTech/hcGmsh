@@ -1,0 +1,49 @@
+M2 mesh 353 nodes, 1177 elements, 32cf3e550c6e63191a8ce67a6a58b5b4551f45509459d1dac067bbce23293d6e
+PASS MCP PNG control recording 47
+CAE editor BC/left_x 编辑边界条件
+CAE editor BC/sym_y 编辑边界条件
+CAE editor BC/sym_z 编辑边界条件
+CAE editor Materials/elasticity 编辑材料
+CAE editor Outputs/files 编辑场输出请求
+CAE editor Sections/concrete_section 编辑截面
+CAE editor Steps/steady 编辑分析步
+M2 native prism contract passed: stdio MCP, Gmsh, manual forms, R20/R30, remesh, reopen.
+PASS list_specimen_templates positive
+PASS list_material_presets positive
+PASS check_simulation_backend positive
+PASS estimate_virtual_specimen positive
+PASS create_specimen_simulation positive
+PASS get_moose_input_preview positive
+PASS validate_simulation_workflow positive
+PASS export_job_snapshot positive
+PASS submit_remote_job negative
+PASS run_local_moose_job negative
+PASS get_job_status positive
+PASS fetch_job_results positive
+PASS export_fmu_hsrc_package positive
+PASS build_specimen_mesh positive
+PASS extract_test_metrics positive
+PASS compare_with_experiment_csv positive
+PASS capture_viewport_snapshot negative
+PASS analyze_specimen_identifiability positive
+PASS calibrate_material_from_csv positive
+PASS create_fracture_propagation_simulation positive
+PASS compute_virtual_allowables positive
+PASS interact_live_moose_control negative
+PASS generate_test_report positive
+PASS control_gui_viewport negative
+PASS record_gui_video negative
+PASS correct_machine_compliance positive
+PASS run_specimen_doe_sweep positive
+PASS analyze_cyclic_fatigue_hysteresis positive
+PASS recommend_testing_machine positive
+PASS generate_test_procedure positive
+PASS simulate_servo_pid_tracking positive
+PASS auto_calibrate_digital_twin positive
+PASS compute_biaxial_yield_locus positive
+PASS export_sinomach_lims_bundle positive
+PASS simulate_creep_rupture positive
+PASS simulate_hydrogen_embrittlement positive
+PASS simulate_chaboche_ratcheting positive
+PASS update_bayesian_allowables_active_learning positive
+PASS run_hsrc_hybrid_iteration positive

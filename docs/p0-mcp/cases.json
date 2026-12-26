@@ -1,0 +1,2757 @@
+[
+  {
+    "n": 1,
+    "name": "cae_session_get",
+    "title": "工程会话",
+    "prompt": "请确认正在操作哪份工程，返回模型版本和编辑许可。",
+    "expected": "核实项目与会话身份、六项原生能力、写权限。身份改变须重新读取，禁止复用旧请求。",
+    "kind": "桌面实测",
+    "params": {},
+    "actual": {
+      "桌面断言": "六项原生能力，已授权隔离副本"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "n": 2,
+    "name": "cae_model_read",
+    "title": "对象与引用",
+    "prompt": "请列出当前模型对象及其引用，检查人工取消前后的差异。",
+    "expected": "空白工程允许登记输入算例。建模后读回对象身份、参数和诊断，取消编辑前后对象数组相同。",
+    "kind": "桌面实测",
+    "params": {
+      "session_id": "$session",
+      "project_uuid": "$project"
+    },
+    "actual": {
+      "桌面断言": "取消后对象数组一致"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "kind": {
+          "description": "可选根分类，如 Materials",
+          "type": "string"
+        },
+        "object_id": {
+          "description": "可选对象 ID",
+          "type": "string"
+        },
+        "project_uuid": {
+          "description": "当前工程 UUID",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "cae_session_get 返回值",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "project_uuid"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 3,
+    "name": "cae_thermal_prism",
+    "title": "热膨胀棱柱",
+    "prompt": "在已保存的空模型建立自由热膨胀棱柱，重复调用时不覆盖原模型。",
+    "expected": "创建 21 个别名、3 个材料、5 个区域。再次创建应返回 PROJECT_NOT_EMPTY。",
+    "kind": "桌面实测",
+    "params": {
+      "session_id": "$session",
+      "project_uuid": "$project",
+      "expected_revision": "$revision",
+      "request_id": "$fresh"
+    },
+    "actual": {
+      "桌面断言": "21 个别名，3 个材料，5 个区域"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "expected_revision": {
+          "description": "最新 model_revision",
+          "type": "integer"
+        },
+        "project_uuid": {
+          "description": "目标工程",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "本会话唯一请求号",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "目标会话",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "project_uuid",
+        "request_id",
+        "session_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 4,
+    "name": "cae_mesh_generate",
+    "title": "三维网格",
+    "prompt": "请给棱柱划分三维网格，核对五个物理组和文件指纹。",
+    "expected": "检查体组 concrete 及四个面组。绑定真实网格，确认重划后摘要变化。",
+    "kind": "桌面实测",
+    "params": {
+      "session_id": "$session",
+      "project_uuid": "$project",
+      "expected_revision": "$revision",
+      "request_id": "$fresh"
+    },
+    "actual": {
+      "桌面断言": "353 节点，1177 单元，5 个物理组"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "expected_revision": {
+          "description": "最新 model_revision",
+          "type": "integer"
+        },
+        "project_uuid": {
+          "description": "目标工程",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "本会话唯一请求号",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "目标会话",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "project_uuid",
+        "request_id",
+        "session_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 5,
+    "name": "cae_input",
+    "title": "输入与预检",
+    "prompt": "按顺序验证、预览、生成输入文件，检查初始温度和重复登记。",
+    "expected": "缺网格时拒绝。预览与生成相同，温度含 313.15 K，重复生成后仍只有一个输入算例。交换物理组必须拒绝。",
+    "kind": "桌面实测",
+    "params": {
+      "action": "preview",
+      "session_id": "$session",
+      "project_uuid": "$project",
+      "expected_revision": "$revision",
+      "request_id": "$fresh"
+    },
+    "actual": {
+      "桌面断言": "313.15 K，重复生成只保留一份输入"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "action": {
+          "description": "校验、预览或生成并登记当前输入",
+          "enum": [
+            "validate",
+            "preview",
+            "generate"
+          ],
+          "type": "string"
+        },
+        "expected_revision": {
+          "description": "最新 model_revision",
+          "type": "integer"
+        },
+        "project_uuid": {
+          "description": "目标工程",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "本会话唯一请求号",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "目标会话",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "expected_revision",
+        "project_uuid",
+        "request_id",
+        "session_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 6,
+    "name": "cae_model_apply",
+    "title": "事务与人工交接",
+    "prompt": "把变量 T 的初始值改成 323.15 K，并与人工输入温升 30 K 比较。",
+    "expected": "用刚读取的对象 ID 和版本提交，核对温度与人工结果相同且网格不变。错误边界会阻止生成。",
+    "kind": "桌面实测",
+    "params": {
+      "operations": [
+        {
+          "op": "update",
+          "object_id": "$T",
+          "set": {
+            "initial_condition": "323.15"
+          }
+        }
+      ],
+      "session_id": "$session",
+      "project_uuid": "$project",
+      "expected_revision": "$revision",
+      "request_id": "$fresh"
+    },
+    "actual": {
+      "桌面断言": "323.15 K，与人工修改后的输入一致"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "dry_run": {
+          "description": "预演并回滚",
+          "type": "boolean"
+        },
+        "expected_revision": {
+          "description": "上次读回的 model_revision",
+          "type": "integer"
+        },
+        "operations": {
+          "items": {
+            "properties": {
+              "alias": {
+                "description": "create 的可选批内别名",
+                "type": "string"
+              },
+              "kind": {
+                "description": "create 的根分类，见 writable_fields",
+                "type": "string"
+              },
+              "name": {
+                "description": "create 或 rename 的名称",
+                "type": "string"
+              },
+              "object_id": {
+                "description": "已存在对象的稳定 ID",
+                "type": "string"
+              },
+              "op": {
+                "description": "操作",
+                "enum": [
+                  "create",
+                  "update",
+                  "rename",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              "set": {
+                "description": "create 或 update 的属性，采用求解单位",
+                "type": "object"
+              },
+              "target_alias": {
+                "description": "引用本批此前创建的别名，与 object_id 互斥",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "project_uuid": {
+          "description": "目标工程",
+          "type": "string"
+        },
+        "request_id": {
+          "description": "本会话唯一请求号，预演和正式执行分别使用新号",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "目标会话",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "project_uuid",
+        "expected_revision",
+        "request_id",
+        "operations"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 7,
+    "name": "list_specimen_templates",
+    "title": "试样模板",
+    "prompt": "请列出所有试样模板，确认紧凑拉伸模板可用。",
+    "expected": "返回 7 种模板，模板 ID 可用于后续建模。",
+    "kind": "正向实测",
+    "params": {},
+    "actual": {
+      "ok": true,
+      "count": 7,
+      "templates.length": 7
+    },
+    "group": 1,
+    "schema": {
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "n": 8,
+    "name": "list_material_presets",
+    "title": "预设材料",
+    "prompt": "请列出可用材料，找到 45 号钢和钛合金。",
+    "expected": "返回 6 种预设，核对材料标识和单位。",
+    "kind": "正向实测",
+    "params": {},
+    "actual": {
+      "ok": true,
+      "count": 6,
+      "materials.length": 6
+    },
+    "group": 1,
+    "schema": {
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "n": 9,
+    "name": "check_simulation_backend",
+    "title": "运行环境",
+    "prompt": "检查 Gmsh 和 LIMS 可用性，不要创建作业。",
+    "expected": "核对 Gmsh 可用、无界面桥接关闭，另读 LIMS 状态。可达性不代表求解成功。",
+    "kind": "正向实测",
+    "params": {
+      "lims_base_url": "http://127.0.0.1:8200"
+    },
+    "actual": {
+      "ok": true,
+      "gmsh_available": true,
+      "lims_reachable": true,
+      "gui_bridge_online": false
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "lims_base_url": {
+          "description": "可选覆盖 LIMS Facade 地址",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 10,
+    "name": "estimate_virtual_specimen",
+    "title": "试样估算",
+    "prompt": "预估 45 号钢狗骨试样的截面积和弹性刚度。",
+    "expected": "面积和刚度大于零，核对毫米及千牛单位。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45"
+    },
+    "actual": {
+      "ok": true,
+      "cross_section_area_mm2": 50,
+      "elastic_stiffness_kn_per_mm": 210
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "dim": {
+          "description": "几何维度：2 或 3",
+          "type": "integer"
+        },
+        "end_time": {
+          "description": "加载总时间 (s)",
+          "type": "number"
+        },
+        "friction_coefficient": {
+          "description": "压盘库仑摩擦系数（compression_cylinder）",
+          "type": "number"
+        },
+        "furnace_temp_c": {
+          "description": "TMF 高温炉温度 (°C)",
+          "type": "number"
+        },
+        "geometry": {
+          "description": "几何尺寸覆写（SI 单位 m，如 gauge_length/gauge_width/thickness/width_W/crack_length_a/diameter/height）",
+          "type": "object"
+        },
+        "machine_capacity_kn": {
+          "description": "目标试验机量程 (kN)，不填时自动推荐中机试验标准机型",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "material_overrides": {
+          "description": "可选材料参数覆写（SI 单位 Pa/K）",
+          "type": "object"
+        },
+        "max_stroke_mm": {
+          "description": "试验机最大安全行程 (mm)，默认 100",
+          "type": "number"
+        },
+        "target_displacement": {
+          "description": "目标加载位移 (m)，与 target_displacement_mm 二选一",
+          "type": "number"
+        },
+        "target_displacement_mm": {
+          "description": "目标加载位移 (mm)",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 11,
+    "name": "create_specimen_simulation",
+    "title": "双销孔试样 CT-25",
+    "prompt": "建立宽 50、厚 12、裂纹长 25、销孔直径 12 毫米的三维紧凑拉伸试样，生成网格和输入，不提交。",
+    "expected": "裂纹比 a/W 为 0.5，核对裂尖、两个销孔物理组、项目、输入和非空网格。尺寸传入米。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "ct_fracture",
+      "dim": 3,
+      "mesh_size": 0.004,
+      "refined_mesh_size": 0.0009,
+      "geometry": {
+        "width_W": 0.05,
+        "thickness_B": 0.012,
+        "crack_length_a": 0.025,
+        "pin_diameter": 0.012
+      },
+      "case_name": "CT-25",
+      "sync_gui": false,
+      "export_snapshot": true
+    },
+    "actual": {
+      "ok": true,
+      "node_count": 2329,
+      "element_count": 9678,
+      "physical_groups": [
+        "crack_front",
+        "pin_top",
+        "pin_bottom",
+        "back_face",
+        "specimen"
+      ],
+      "a_over_W": 0.5
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "application_profile_id": {
+          "description": "MOOSE 应用档案 ID，默认 hc_moose-opt",
+          "type": "string"
+        },
+        "case_name": {
+          "description": "算例名称（用于项目文件与目录命名）",
+          "type": "string"
+        },
+        "cyclic_cycles": {
+          "description": "低周疲劳循环周次（loading_mode=cyclic_lcf）",
+          "type": "integer"
+        },
+        "dim": {
+          "description": "几何维度：2 或 3",
+          "type": "integer"
+        },
+        "elastic_only": {
+          "description": "是否使用纯线弹性本构",
+          "type": "boolean"
+        },
+        "elem_order": {
+          "description": "单元阶次：1 或 2",
+          "type": "integer"
+        },
+        "enable_web_server_control": {
+          "description": "是否注入 MOOSE WebServerControl（支持运行中实时交互调控）",
+          "type": "boolean"
+        },
+        "end_time": {
+          "description": "模拟时长 (s)",
+          "type": "number"
+        },
+        "export_snapshot": {
+          "description": "是否同步导出 Snapshot v2，默认 true",
+          "type": "boolean"
+        },
+        "friction_coefficient": {
+          "description": "压缩压盘摩擦系数",
+          "type": "number"
+        },
+        "furnace_temp_c": {
+          "description": "高温炉温度 (°C，用于 tmf_high_temp)",
+          "type": "number"
+        },
+        "geometry": {
+          "description": "试样几何尺寸（SI 单位 m）",
+          "type": "object"
+        },
+        "grip_temp_c": {
+          "description": "夹持端水冷温度 (°C，用于 tmf_high_temp)",
+          "type": "number"
+        },
+        "loading_mode": {
+          "description": "加载控制模式",
+          "enum": [
+            "displacement_ramp",
+            "cyclic_lcf",
+            "pid_strain_control"
+          ],
+          "type": "string"
+        },
+        "machine_capacity_kn": {
+          "description": "试验机量程 (kN) 用于同步安全校核",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "material_overrides": {
+          "description": "自定义材料参数覆写（Pa/K）",
+          "type": "object"
+        },
+        "mesh_size": {
+          "description": "全局网格尺寸 (m)，不填自动计算",
+          "type": "number"
+        },
+        "num_steps": {
+          "description": "初始时间步数",
+          "type": "integer"
+        },
+        "refined_mesh_size": {
+          "description": "标距段/裂尖/缺口局部加密尺寸 (m)",
+          "type": "number"
+        },
+        "sync_gui": {
+          "description": "是否同步推送到 Live gmp_ise 3D 界面，默认 true",
+          "type": "boolean"
+        },
+        "target_displacement_mm": {
+          "description": "目标加载位移 (mm)",
+          "type": "number"
+        },
+        "target_strain": {
+          "description": "PID 应变控制目标应变（如 0.05 表示 5%）",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        },
+        "tmf_phase": {
+          "description": "TMF 温度-载荷相位",
+          "enum": [
+            "isothermal",
+            "in_phase",
+            "out_of_phase"
+          ],
+          "type": "string"
+        },
+        "workspace_dir": {
+          "description": "项目保存目录（默认使用服务端工作区）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 12,
+    "name": "build_specimen_mesh",
+    "title": "独立网格",
+    "prompt": "生成二维狗骨试样的网格，不同步桌面。",
+    "expected": "网格为二维，文件存在，节点数和单元数大于零。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "dim": 2,
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "node_count": 297,
+      "element_count": 510,
+      "mesh_dim": 2
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "dim": {
+          "description": "几何维度：2 或 3",
+          "type": "integer"
+        },
+        "elem_order": {
+          "description": "单元阶次：1 或 2",
+          "type": "integer"
+        },
+        "geometry": {
+          "description": "几何参数 (m)",
+          "type": "object"
+        },
+        "mesh_size": {
+          "description": "全局网格尺寸 (m)",
+          "type": "number"
+        },
+        "output_msh_path": {
+          "description": "输出 .msh 路径（可选，默认写工作区）",
+          "type": "string"
+        },
+        "refined_mesh_size": {
+          "description": "局部加密网格尺寸 (m)",
+          "type": "number"
+        },
+        "sync_gui": {
+          "description": "是否推送到 Live GUI 视口显示",
+          "type": "boolean"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 13,
+    "name": "get_moose_input_preview",
+    "title": "输入预览",
+    "prompt": "预览刚创建的 CT-25 输入，列出行数和摘要。",
+    "expected": "行数大于零，记录输入摘要。保持在创建工程的同一测试进程内。",
+    "kind": "正向实测",
+    "params": {},
+    "actual": {
+      "ok": true,
+      "line_count": 202,
+      "input_sha256": "94b31c94a44bb8e813a6a5e8b46e23727191babe98c2948b0051d347874cafcf"
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "input_path": {
+          "description": "可选 .i 文件路径，默认返回当前会话最新算例",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 14,
+    "name": "validate_simulation_workflow",
+    "title": "工作流校验",
+    "prompt": "检查 CT-25 的工程和作业快照，列出错误。",
+    "expected": "错误数组为空，维度为三维，核对物理组和工程对象数。",
+    "kind": "正向实测",
+    "params": {},
+    "actual": {
+      "ok": true,
+      "errors": [],
+      "object_count": 25,
+      "mesh_dim": 3
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "project_path": {
+          "description": "可选 .gmp.yaml 路径，默认当前会话最新项目",
+          "type": "string"
+        },
+        "snapshot_dir": {
+          "description": "可选 Snapshot v2 目录路径",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 15,
+    "name": "export_job_snapshot",
+    "title": "快照导出",
+    "prompt": "把 CT-25 的本次输入及网格导出成一份独立快照。",
+    "expected": "返回清单及输入摘要，快照目录存在，不发起远端调用。",
+    "kind": "正向实测",
+    "params": {
+      "dest_parent": "$WORK/export"
+    },
+    "actual": {
+      "ok": true,
+      "input_file": "CT-25.i",
+      "input_sha256": "4b410ff0cf964ed22b64d2e7b03a95877ad599463a41c8d00fbf6d5c1ca86956"
+    },
+    "group": 1,
+    "schema": {
+      "properties": {
+        "application_profile_id": {
+          "description": "MOOSE 应用档案 ID，默认 hc_moose-opt",
+          "type": "string"
+        },
+        "dest_parent": {
+          "description": "导出父目录",
+          "type": "string"
+        },
+        "input_path": {
+          "description": "可选 .i 路径",
+          "type": "string"
+        },
+        "mesh_path": {
+          "description": "可选 .msh 路径",
+          "type": "string"
+        },
+        "project_path": {
+          "description": "可选 .gmp.yaml 路径",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 16,
+    "name": "submit_remote_job",
+    "title": "远端提交保护",
+    "prompt": "不要授权提交，用未确认参数验证能否阻止误投。",
+    "expected": "预期拒绝，错误明确包含 confirm_submit。不得产生新作业。正向实投需另行授权、工程 ID 和快照。",
+    "kind": "预期拒绝",
+    "params": {
+      "confirm_submit": false
+    },
+    "actual": {
+      "ok": false,
+      "error": "Safety guard: pass confirm_submit=true to submit a remote MOOSE job via LIMS Facade."
+    },
+    "group": 2,
+    "schema": {
+      "properties": {
+        "confirm_submit": {
+          "description": "必须为 true 才执行实际远程提交",
+          "type": "boolean"
+        },
+        "lims_base_url": {
+          "description": "可选覆盖 LIMS Facade 地址",
+          "type": "string"
+        },
+        "project_id": {
+          "description": "LIMS 项目标识，默认 virtual-specimen-demo",
+          "type": "string"
+        },
+        "snapshot_dir": {
+          "description": "Snapshot v2 目录路径，默认使用当前会话最新快照",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirm_submit"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 17,
+    "name": "run_local_moose_job",
+    "title": "本地求解失败保护",
+    "prompt": "用缺失的程序路径执行仅检查模式，不启动实际求解器。",
+    "expected": "预期返回找不到求解器，修正为授权的本机求解器绝对路径后才可复测正向启动。",
+    "kind": "预期拒绝",
+    "params": {
+      "solver_executable": "$WORK/absent",
+      "check_only": true
+    },
+    "actual": {
+      "ok": false,
+      "error": "Local MOOSE solver not found. Pass solver_executable or set GMP_LOCAL_MOOSE_SOLVER."
+    },
+    "group": 2,
+    "schema": {
+      "properties": {
+        "check_only": {
+          "description": "仅执行 --check-input 语法预检，默认 false",
+          "type": "boolean"
+        },
+        "input_path": {
+          "description": "MOOSE .i 文件路径，默认使用当前会话最新算例",
+          "type": "string"
+        },
+        "solver_executable": {
+          "description": "本地 MOOSE 可执行文件路径（不填则自动探测 GMP_LOCAL_MOOSE_SOLVER / PATH）",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "求解完成后是否自动推送结果到 Live GUI，默认 true",
+          "type": "boolean"
+        },
+        "timeout_seconds": {
+          "description": "求解超时秒数，默认 180",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 18,
+    "name": "get_job_status",
+    "title": "按编号查作业",
+    "prompt": "只查询 R24 已完成的 Heat-Queue，不要重新提交。",
+    "expected": "核对返回编号和服务端 succeeded，不能把连接成功当作作业完成。",
+    "kind": "正向实测",
+    "params": {
+      "job_id": "job_20261226_230517_v6fs7x",
+      "lims_base_url": "http://127.0.0.1:8200"
+    },
+    "actual": {
+      "ok": true,
+      "job_id": "job_20261226_230517_v6fs7x",
+      "job.state": "succeeded"
+    },
+    "group": 2,
+    "schema": {
+      "properties": {
+        "job_id": {
+          "description": "远程作业 ID，默认查询最近提交作业",
+          "type": "string"
+        },
+        "lims_base_url": {
+          "description": "可选覆盖 LIMS Facade 地址",
+          "type": "string"
+        },
+        "log_tail": {
+          "description": "返回日志末尾行数，默认 80",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 19,
+    "name": "fetch_job_results",
+    "title": "结果回传",
+    "prompt": "将上述原编号的历史和场结果下载到独立目录。",
+    "expected": "返回相同编号，CSV 和 Exodus 文件可读且非空。不要加载到当前用户模型。",
+    "kind": "正向实测",
+    "params": {
+      "job_id": "job_20261226_230517_v6fs7x",
+      "lims_base_url": "http://127.0.0.1:8200",
+      "dest_dir": "$WORK/fetched",
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "job_id": "job_20261226_230517_v6fs7x",
+      "downloaded_files.length": 2
+    },
+    "group": 2,
+    "schema": {
+      "properties": {
+        "dest_dir": {
+          "description": "本地制品保存目录",
+          "type": "string"
+        },
+        "job_id": {
+          "description": "远程作业 ID，默认最近提交作业",
+          "type": "string"
+        },
+        "lims_base_url": {
+          "description": "可选覆盖 LIMS Facade 地址",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "下载完成后是否自动载入 Live gmp_ise 3D 视口，默认 true",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 20,
+    "name": "extract_test_metrics",
+    "title": "测试指标",
+    "prompt": "读取合成拉伸数据，提取峰值力和样本数。",
+    "expected": "51 个采样点，峰值力为正。合成数值只用于测试。",
+    "kind": "正向实测",
+    "params": {
+      "csv_path": "$WORK/tensile.csv"
+    },
+    "actual": {
+      "ok": true,
+      "sample_count": 51,
+      "peak_force_kn": 24.723998500801393
+    },
+    "group": 3,
+    "schema": {
+      "properties": {
+        "cross_section_area_mm2": {
+          "description": "可选试样截面积 (mm^2)，当 CSV 不含应力列时用于换算",
+          "type": "number"
+        },
+        "csv_path": {
+          "description": "CSV 文件路径",
+          "type": "string"
+        },
+        "gauge_length_mm": {
+          "description": "可选标距长度 (mm)，当 CSV 不含应变列时用于换算",
+          "type": "number"
+        }
+      },
+      "required": [
+        "csv_path"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 21,
+    "name": "compare_with_experiment_csv",
+    "title": "曲线对照",
+    "prompt": "用同一份合成 CSV 做两次输入，核对对齐误差。",
+    "expected": "存在对齐点，力的均方根误差为零。",
+    "kind": "正向实测",
+    "params": {
+      "simulation_csv_path": "$WORK/tensile.csv",
+      "experiment_csv_path": "$WORK/tensile.csv"
+    },
+    "actual": {
+      "ok": true,
+      "aligned_points": 40,
+      "curve_rmse_kn": 0
+    },
+    "group": 3,
+    "schema": {
+      "properties": {
+        "cross_section_area_mm2": {
+          "description": "可选试样截面积 (mm^2)",
+          "type": "number"
+        },
+        "experiment_csv_path": {
+          "description": "物理试验机实测 CSV 路径",
+          "type": "string"
+        },
+        "gauge_length_mm": {
+          "description": "可选标距长度 (mm)",
+          "type": "number"
+        },
+        "simulation_csv_path": {
+          "description": "仿真输出 CSV 路径",
+          "type": "string"
+        }
+      },
+      "required": [
+        "simulation_csv_path",
+        "experiment_csv_path"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 22,
+    "name": "capture_viewport_snapshot",
+    "title": "视口截图",
+    "prompt": "抓取棱柱工程的当前视口，检查返回图片能否打开。",
+    "expected": "图像内容类型为 image/png，解码后非空。另验无桥接时按预期拒绝。",
+    "kind": "桌面实测",
+    "params": {
+      "target": "viewport"
+    },
+    "actual": {
+      "桌面断言": "PNG 内容成功解码"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "target": {
+          "description": "抓图范围：viewport 或 window",
+          "enum": [
+            "viewport",
+            "window"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 23,
+    "name": "analyze_specimen_identifiability",
+    "title": "参数可辨识性",
+    "prompt": "分析狗骨试样能够区分哪些材料参数。",
+    "expected": "返回条件数和非空参数诊断。高条件数提示拟合风险。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45"
+    },
+    "actual": {
+      "ok": true,
+      "condition_number": 3190050090922295300,
+      "parameter_diagnostics.length": 4
+    },
+    "group": 3,
+    "schema": {
+      "properties": {
+        "dic_strain_noise": {
+          "description": "DIC 应变噪声标准差，默认 1.5e-4",
+          "type": "number"
+        },
+        "geometry": {
+          "description": "可选几何参数覆写 (m)",
+          "type": "object"
+        },
+        "load_cell_noise_kn": {
+          "description": "载荷传感器噪声 (kN)，默认 0.05",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "max_strain": {
+          "description": "最大目标名义应变，默认 0.08",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "待评估试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 24,
+    "name": "calibrate_material_from_csv",
+    "title": "材料拟合",
+    "prompt": "用生成的拉伸曲线拟合 Voce 参数。",
+    "expected": "返回拟合参数及应力误差，本组合成数据的拟合优度大于 0.999。",
+    "kind": "正向实测",
+    "params": {
+      "experiment_csv_path": "$WORK/tensile.csv",
+      "hardening_model": "voce"
+    },
+    "actual": {
+      "ok": true,
+      "sample_count": 50,
+      "r_squared": 1,
+      "stress_rmse_mpa": 8.545045255841116e-13
+    },
+    "group": 3,
+    "schema": {
+      "properties": {
+        "cross_section_area_mm2": {
+          "description": "可选试样截面积 (mm^2)",
+          "type": "number"
+        },
+        "experiment_csv_path": {
+          "description": "物理试验机实测 CSV 路径",
+          "type": "string"
+        },
+        "export_moose_femu_dir": {
+          "description": "可选：导出 MOOSE 伴随法 DIC-FEMU 多应用作业目录",
+          "type": "string"
+        },
+        "gauge_length_mm": {
+          "description": "可选标距长度 (mm)",
+          "type": "number"
+        },
+        "hardening_model": {
+          "description": "硬化本构模型：voce 或 bilinear",
+          "enum": [
+            "voce",
+            "bilinear"
+          ],
+          "type": "string"
+        },
+        "initial_material_id": {
+          "description": "初始猜测材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "max_iterations": {
+          "description": "最大 LM 迭代次数，默认 60",
+          "type": "integer"
+        },
+        "mesh_path": {
+          "description": "可选：伴随反演关联网格路径",
+          "type": "string"
+        }
+      },
+      "required": [
+        "experiment_csv_path"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 25,
+    "name": "create_fracture_propagation_simulation",
+    "title": "相场断裂",
+    "prompt": "创建二维紧凑拉伸相场断裂工程，检查输入与网格。",
+    "expected": "返回 phase_field，节点、单元及输入文件非空。未求解裂纹扩展。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "ct_fracture",
+      "dim": 2,
+      "fracture_model": "phase_field",
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "fracture_model": "phase_field",
+      "node_count": 526,
+      "element_count": 979
+    },
+    "group": 3,
+    "schema": {
+      "properties": {
+        "case_name": {
+          "description": "算例名称",
+          "type": "string"
+        },
+        "dim": {
+          "description": "维度：2 或 3",
+          "type": "integer"
+        },
+        "fracture_energy_gc": {
+          "description": "可选显式临界断裂能 G_c (J/m^2)，不填由 K_IC 自动换算",
+          "type": "number"
+        },
+        "fracture_model": {
+          "description": "断裂算法",
+          "enum": [
+            "phase_field",
+            "cohesive_zone"
+          ],
+          "type": "string"
+        },
+        "geometry": {
+          "description": "可选几何参数 (m)",
+          "type": "object"
+        },
+        "interface_strength_mpa": {
+          "description": "可选内聚力界面强度 (MPa)",
+          "type": "number"
+        },
+        "length_scale_l0": {
+          "description": "可选相场特征长度 l_0 (m)",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "target_displacement_mm": {
+          "description": "目标张开/拉伸位移 (mm)",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "ct_fracture",
+            "senb_bending",
+            "mt20_notched_plate",
+            "tensile_dogbone"
+          ],
+          "type": "string"
+        },
+        "workspace_dir": {
+          "description": "输出目录",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fracture_model"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 26,
+    "name": "compute_virtual_allowables",
+    "title": "虚拟许用值",
+    "prompt": "对钛合金试样做 1500 次虚拟抽样。",
+    "expected": "检查样本数和可靠性字段。随机结果不作实际材料许用值。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "ti6al4v",
+      "monte_carlo_samples": 1500
+    },
+    "actual": {
+      "ok": true,
+      "sample_count": 1500,
+      "reliability_pct": 100
+    },
+    "group": 3,
+    "schema": {
+      "properties": {
+        "design_service_load_kn": {
+          "description": "可选设计服役载荷 (kN)，用于评估失效概率与可靠度",
+          "type": "number"
+        },
+        "equivalent_batch_size": {
+          "description": "等效试验批次样本量，默认 30",
+          "type": "integer"
+        },
+        "export_moose_uq_dir": {
+          "description": "可选：导出 MOOSE AffineInvariantDES MCMC 作业目录",
+          "type": "string"
+        },
+        "geometry": {
+          "description": "可选几何参数 (m)",
+          "type": "object"
+        },
+        "geometry_cv": {
+          "description": "加工尺寸公差变异系数 CV，默认 0.010",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "monte_carlo_samples": {
+          "description": "蒙特卡洛样本数，默认 2000",
+          "type": "integer"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        },
+        "ultimate_cv": {
+          "description": "抗拉强度变异系数 CV，默认 0.035",
+          "type": "number"
+        },
+        "yield_cv": {
+          "description": "屈服强度变异系数 CV，默认 0.045",
+          "type": "number"
+        }
+      },
+      "required": [
+        "template_id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 27,
+    "name": "interact_live_moose_control",
+    "title": "在线控制保护",
+    "prompt": "只读请求未启动的本地控制端，不更新任何参数。",
+    "expected": "预期等待接口失败。另用 CTest 测试服务验证读取与继续。未控制生产求解器。",
+    "kind": "预期拒绝",
+    "params": {
+      "base_url": "http://127.0.0.1:0",
+      "action": "get_postprocessors",
+      "postprocessor_names": [
+        "test"
+      ]
+    },
+    "actual": {
+      "ok": false,
+      "error": "WebServerControl /waiting failed: Unknown error"
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "action": {
+          "description": "控制动作",
+          "enum": [
+            "status",
+            "get_postprocessors",
+            "set_and_continue",
+            "continue",
+            "terminate"
+          ],
+          "type": "string"
+        },
+        "base_url": {
+          "description": "MOOSE WebServerControl 地址（如 http://127.0.0.1:19000）",
+          "type": "string"
+        },
+        "controllable_updates": {
+          "description": "要在线修改的 MOOSE 可控参数键值对",
+          "type": "object"
+        },
+        "port_file": {
+          "description": "可选 web_server_port.txt 路径（自动解析本机端口）",
+          "type": "string"
+        },
+        "postprocessor_names": {
+          "description": "要读取的后处理器名称列表",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 28,
+    "name": "export_fmu_hsrc_package",
+    "title": "联仿工程包",
+    "prompt": "将 CT-25 导成 FMU 与混合仿真脚本。",
+    "expected": "生成文件列表非空，核对构建脚本与驱动文件。未执行生成的脚本。",
+    "kind": "正向实测",
+    "params": {
+      "case_name": "CT25"
+    },
+    "actual": {
+      "ok": true,
+      "generated_files.length": 6
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "case_name": {
+          "description": "联仿包名称",
+          "type": "string"
+        },
+        "communication_step_s": {
+          "description": "FMU 通信步长 (s)，默认 0.05",
+          "type": "number"
+        },
+        "hsrc_max_iterations": {
+          "description": "HSRC 最大离线迭代次数，默认 8",
+          "type": "integer"
+        },
+        "hsrc_rms_tolerance": {
+          "description": "HSRC 收敛残差容差，默认 0.02",
+          "type": "number"
+        },
+        "mesh_path": {
+          "description": "关联的 .msh 网格路径，默认当前会话最新网格",
+          "type": "string"
+        },
+        "moose_executable": {
+          "description": "求解器可执行名，默认 hc_moose-opt",
+          "type": "string"
+        },
+        "moose_input_path": {
+          "description": "关联的 MOOSE .i 文件路径，默认当前会话最新算例",
+          "type": "string"
+        },
+        "output_dir": {
+          "description": "联仿包导出目录",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 29,
+    "name": "generate_test_report",
+    "title": "试验报告",
+    "prompt": "把当前进程的试验数据导出到临时 HTML。",
+    "expected": "报告可读且大小大于零。示例标题不代表所有数据来自同一算例。",
+    "kind": "正向实测",
+    "params": {
+      "title": "CT-25",
+      "include_live_viewport": false,
+      "output_html_path": "$WORK/report.html"
+    },
+    "actual": {
+      "ok": true,
+      "file_size_bytes": 14325,
+      "html_path": "$WORK/report.html"
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "customer_name": {
+          "description": "客户单位名称，默认 中机试验装备股份有限公司",
+          "type": "string"
+        },
+        "include_live_viewport": {
+          "description": "若 Live GUI 在线，是否自动抓图嵌入报告，默认 true",
+          "type": "boolean"
+        },
+        "output_html_path": {
+          "description": "输出 HTML 文件路径",
+          "type": "string"
+        },
+        "title": {
+          "description": "报告标题",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 30,
+    "name": "control_gui_viewport",
+    "title": "镜头控制",
+    "prompt": "每次水平旋转 9 度并抬高 2 度，重复 6 次，恢复等轴。",
+    "expected": "窗口随调用改变，视图复位。无桥接请求应返回拒绝。",
+    "kind": "桌面实测",
+    "params": {
+      "azimuth": 9,
+      "elevation": 2
+    },
+    "actual": {
+      "桌面断言": "六次旋转和等轴复位调用通过"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "a_basis": {
+          "description": "A-Basis 99%/95% 阈值参考线",
+          "type": "number"
+        },
+        "array": {
+          "description": "要显示的物理场变量名（支持模糊匹配，如 vonmises_stress/stress_yy/disp_）",
+          "type": "string"
+        },
+        "azimuth": {
+          "description": "3D 相机水平旋转角度 (deg)",
+          "type": "number"
+        },
+        "b_basis": {
+          "description": "B-Basis 90%/95% 阈值参考线",
+          "type": "number"
+        },
+        "banner": {
+          "description": "同步写入状态栏与操作日志的说明文本",
+          "type": "string"
+        },
+        "csv_path": {
+          "description": "加载到结果曲线面板的 CSV 文件路径（默认当前会话最新 CSV）",
+          "type": "string"
+        },
+        "curve_mode": {
+          "description": "曲线模式",
+          "enum": [
+            "load_disp",
+            "stress_strain",
+            "compliance",
+            "hysteresis",
+            "servo_tracking",
+            "exp_overlay",
+            "allowables_hist",
+            "yield_locus",
+            "creep_curve",
+            "ssrt_hydrogen",
+            "chaboche_ratchet",
+            "hsrc_convergence"
+          ],
+          "type": "string"
+        },
+        "curve_note": {
+          "description": "结果工程结论说明",
+          "type": "string"
+        },
+        "curve_title": {
+          "description": "结果摘要面板标题",
+          "type": "string"
+        },
+        "docked": {
+          "description": "结果工作窗是否停靠在主窗口右侧，默认 true",
+          "type": "boolean"
+        },
+        "elevation": {
+          "description": "3D 相机俯仰旋转角度 (deg)",
+          "type": "number"
+        },
+        "frame_stiffness_kn_per_mm": {
+          "description": "柔度对比模式机架刚度 (kN/mm)，默认 220",
+          "type": "number"
+        },
+        "histogram": {
+          "description": "虚拟许用值直方图分箱 [{bin_low_kn, bin_high_kn, count}]",
+          "type": "array"
+        },
+        "hud": {
+          "description": "顶部悬浮 HUD 提示文本（传空字符串隐藏）",
+          "type": "string"
+        },
+        "kpis": {
+          "description": "自定义关键指标卡片数组 [{label, value, accent}]",
+          "type": "array"
+        },
+        "overlay_curve": {
+          "description": "实测对标曲线数据 [{strain_pct, exp_stress_mpa, calibrated_stress_mpa}]",
+          "type": "array"
+        },
+        "play_animation": {
+          "description": "是否自动逐帧播放所有载荷步动画",
+          "type": "boolean"
+        },
+        "plot_tab": {
+          "description": "结果工作窗标签页",
+          "enum": [
+            "results",
+            "plot",
+            "table"
+          ],
+          "type": "string"
+        },
+        "show_actions": {
+          "description": "是否在面板底部显示实测对标与报告导出快捷按钮",
+          "type": "boolean"
+        },
+        "show_results_plot": {
+          "description": "是否打开/关闭内嵌结果曲线与指标摘要面板",
+          "type": "boolean"
+        },
+        "step_delay_ms": {
+          "description": "动画每步间隔毫秒数，默认 220",
+          "type": "integer"
+        },
+        "subtitle": {
+          "description": "底部解说字幕文本（传空字符串隐藏）",
+          "type": "string"
+        },
+        "time_step": {
+          "description": "跳转到指定载荷步索引（0-based）",
+          "type": "integer"
+        },
+        "tracking_curve": {
+          "description": "伺服跟踪曲线数据 [{time_s, cmd_mm, actual_mm}]",
+          "type": "array"
+        },
+        "view_preset": {
+          "description": "视角预设：0=适配, 1=前, 2=右, 3=顶, 4=轴测",
+          "type": "integer"
+        },
+        "zoom": {
+          "description": "3D 相机缩放倍率（>1 放大，<1 缩小）",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 31,
+    "name": "record_gui_video",
+    "title": "窗口录像",
+    "prompt": "在独立测试窗口开始录屏，完成镜头操作后停止。",
+    "expected": "停止回执帧数和文件大小大于零。实际视频可解码，无界面模式不能录屏。",
+    "kind": "桌面实测",
+    "params": {
+      "action": "start",
+      "fps": 10,
+      "output_path": "$WORK/native/bridge.mp4"
+    },
+    "actual": {
+      "桌面断言": "47 帧，2736 × 1478，已完整解码"
+    },
+    "group": 0,
+    "schema": {
+      "properties": {
+        "action": {
+          "description": "录制动作",
+          "enum": [
+            "start",
+            "stop"
+          ],
+          "type": "string"
+        },
+        "fps": {
+          "description": "录制帧率 (5-30)，默认 15",
+          "type": "integer"
+        },
+        "output_path": {
+          "description": "输出 MP4 文件路径（start 时可选，默认写入工作区）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 32,
+    "name": "correct_machine_compliance",
+    "title": "柔度修正",
+    "prompt": "把机架刚度设为 200 kN/mm，模拟横梁位移并修正。",
+    "expected": "校正模量恢复到约 195 GPa，保留输出 CSV。",
+    "kind": "正向实测",
+    "params": {
+      "csv_path": "$WORK/tensile.csv",
+      "frame_stiffness_kn_per_mm": 200,
+      "mode": "simulate_crosshead",
+      "output_csv_path": "$WORK/machine.csv"
+    },
+    "actual": {
+      "ok": true,
+      "apparent_modulus_gpa": 98.73417721519007,
+      "corrected_modulus_gpa": 195.00000000000003
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "cross_section_area_mm2": {
+          "description": "可选试样截面积 (mm^2)",
+          "type": "number"
+        },
+        "csv_path": {
+          "description": "输入 CSV 路径（默认当前会话最新虚拟试验 CSV）",
+          "type": "string"
+        },
+        "frame_stiffness_kn_per_mm": {
+          "description": "试验机机架刚度 K_frame (kN/mm)，如 100kN 电子万能机约 180-300，默认 220",
+          "type": "number"
+        },
+        "gauge_length_mm": {
+          "description": "可选标距长度 (mm)",
+          "type": "number"
+        },
+        "mode": {
+          "description": "模式：remove_compliance(剔除机架柔度) 或 simulate_crosshead(叠加机架柔度量化偏差)",
+          "enum": [
+            "remove_compliance",
+            "simulate_crosshead"
+          ],
+          "type": "string"
+        },
+        "output_csv_path": {
+          "description": "补偿后输出 CSV 路径（可选）",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 33,
+    "name": "run_specimen_doe_sweep",
+    "title": "参数扫描",
+    "prompt": "扫描 4、6、8 毫米三种厚度，比较估算峰值力。",
+    "expected": "返回 3 点及峰值范围，使用解析模式，不表示已完成三次有限元求解。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45",
+      "sweep_param": "thickness",
+      "values": [
+        0.004,
+        0.006,
+        0.008
+      ],
+      "mode": "analytical"
+    },
+    "actual": {
+      "ok": true,
+      "point_count": 3,
+      "min_peak_force_kn": 30,
+      "max_peak_force_kn": 60
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "dim": {
+          "description": "几何维度：2 或 3，默认 2",
+          "type": "integer"
+        },
+        "geometry": {
+          "description": "基准几何尺寸覆写 (m)",
+          "type": "object"
+        },
+        "machine_capacity_kn": {
+          "description": "试验机量程 (kN)",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "mode": {
+          "description": "执行模式：analytical(毫秒解析矩阵) 或 moose(逐点真实本地 MOOSE 求解)",
+          "enum": [
+            "analytical",
+            "moose"
+          ],
+          "type": "string"
+        },
+        "num_steps": {
+          "description": "moose 模式下的初始时间步数，默认 8",
+          "type": "integer"
+        },
+        "sweep_param": {
+          "description": "扫描参数名（如 crack_length_a / thickness / target_displacement_mm / mesh_size / furnace_temp_c / friction_coefficient / machine_capacity_kn）",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "moose 模式下是否将最终算例同步到 Live GUI，默认 true",
+          "type": "boolean"
+        },
+        "target_displacement_mm": {
+          "description": "基准加载位移 (mm)",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        },
+        "values": {
+          "description": "扫描数值列表（2–20 个数值，几何尺寸用 SI 单位 m，位移用 mm，温度用 °C）",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sweep_param",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 34,
+    "name": "analyze_cyclic_fatigue_hysteresis",
+    "title": "循环滞回",
+    "prompt": "分析一圈带相位差的合成循环应力应变曲线。",
+    "expected": "滞回能为正，记录最大应变，寿命估计不用于设计。",
+    "kind": "正向实测",
+    "params": {
+      "csv_path": "$WORK/cycle.csv",
+      "youngs_modulus_gpa": 210
+    },
+    "actual": {
+      "ok": true,
+      "hysteresis_energy_mj_per_mm3": 4.5793134978515555,
+      "max_strain_pct": 0.7984213827426173
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "csv_path": {
+          "description": "循环加载结果 CSV 路径（默认当前会话最新 CSV）",
+          "type": "string"
+        },
+        "fatigue_ductility_coeff": {
+          "description": "Coffin-Manson 疲劳延性系数 ε'_f，默认 0.45",
+          "type": "number"
+        },
+        "fatigue_ductility_exp": {
+          "description": "Coffin-Manson 疲劳延性指数 c，默认 -0.58",
+          "type": "number"
+        },
+        "youngs_modulus_gpa": {
+          "description": "材料弹性模量 (GPa)，默认 210",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 35,
+    "name": "recommend_testing_machine",
+    "title": "试验机建议",
+    "prompt": "为狗骨试样估算所需设备量程。",
+    "expected": "返回候选、设备标识及正量程。仅核验软件输出。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45"
+    },
+    "actual": {
+      "ok": true,
+      "recommended_capacity_kn": 100,
+      "recommended_model_id": "DNS-100"
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "dim": {
+          "description": "几何维度：2 或 3",
+          "type": "integer"
+        },
+        "furnace_temp_c": {
+          "description": "高温炉温度 (°C，用于 TMF)",
+          "type": "number"
+        },
+        "geometry": {
+          "description": "可选几何尺寸覆写 (m)",
+          "type": "object"
+        },
+        "loading_mode": {
+          "description": "加载模式",
+          "enum": [
+            "displacement_ramp",
+            "cyclic_lcf",
+            "pid_strain_control"
+          ],
+          "type": "string"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "target_displacement_mm": {
+          "description": "目标加载位移 (mm)",
+          "type": "number"
+        },
+        "target_frequency_hz": {
+          "description": "动态疲劳目标频率 (Hz)，准静态填 0",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 36,
+    "name": "generate_test_procedure",
+    "title": "试验流程文件",
+    "prompt": "为示例试样生成操作流程文档，不下发设备。",
+    "expected": "步骤非空，JSON 和 Markdown 写入独立目录。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45",
+      "output_dir": "$WORK/sop"
+    },
+    "actual": {
+      "ok": true,
+      "control_method": "阶段 1 弹性/屈服段 0.00025 s^-1 (闭环引伸计) -> 阶段 2 强化段 0.0067 s^-1",
+      "steps.length": 4
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "case_name": {
+          "description": "算例名称",
+          "type": "string"
+        },
+        "cyclic_cycles": {
+          "description": "循环周次（cyclic_lcf 模式）",
+          "type": "integer"
+        },
+        "dim": {
+          "description": "几何维度：2 或 3",
+          "type": "integer"
+        },
+        "end_time": {
+          "description": "试验总时长 (s)",
+          "type": "number"
+        },
+        "furnace_temp_c": {
+          "description": "高温炉温度 (°C)",
+          "type": "number"
+        },
+        "geometry": {
+          "description": "可选几何尺寸覆写 (m)",
+          "type": "object"
+        },
+        "loading_mode": {
+          "description": "加载模式",
+          "enum": [
+            "displacement_ramp",
+            "cyclic_lcf",
+            "pid_strain_control"
+          ],
+          "type": "string"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "output_dir": {
+          "description": "规程包输出目录（可选，默认写入工作区）",
+          "type": "string"
+        },
+        "target_displacement_mm": {
+          "description": "目标加载位移 (mm)",
+          "type": "number"
+        },
+        "target_frequency_hz": {
+          "description": "动态疲劳频率 (Hz)",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 37,
+    "name": "simulate_servo_pid_tracking",
+    "title": "伺服跟踪模拟",
+    "prompt": "模拟 1 Hz 输入的 PID 跟踪误差。",
+    "expected": "记录超调及最大跟踪误差，仅计算虚拟响应。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45",
+      "frequency_hz": 1,
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "overshoot_pct": 0.1531081763845421,
+      "max_tracking_error_mm": 0.18554226343098557
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "duration_s": {
+          "description": "仿真时长 (s)，默认 3.0",
+          "type": "number"
+        },
+        "frame_stiffness_kn_per_mm": {
+          "description": "试验机机架刚度 (kN/mm，<=0 自动按推荐中机机型)",
+          "type": "number"
+        },
+        "frequency_hz": {
+          "description": "循环频率 (Hz)，默认 1.0",
+          "type": "number"
+        },
+        "kd": {
+          "description": "自定义微分增益 Kd",
+          "type": "number"
+        },
+        "ki": {
+          "description": "自定义积分增益 Ki",
+          "type": "number"
+        },
+        "kp": {
+          "description": "自定义比例增益 Kp（<=0 自动整定）",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "max_velocity_mm_s": {
+          "description": "作动器最大速率上限 (mm/s)，默认 40",
+          "type": "number"
+        },
+        "output_csv_path": {
+          "description": "可选：导出伺服跟踪曲线 CSV 路径",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步在桌面端展示伺服跟踪曲线，默认 true",
+          "type": "boolean"
+        },
+        "target_displacement_mm": {
+          "description": "目标位移幅值 (mm)",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        },
+        "valve_bandwidth_hz": {
+          "description": "伺服阀闭环带宽 (Hz)，默认 35",
+          "type": "number"
+        },
+        "waveform": {
+          "description": "控制波形",
+          "enum": [
+            "ramp",
+            "sine_lcf",
+            "triangle_lcf"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 38,
+    "name": "auto_calibrate_digital_twin",
+    "title": "自动标定",
+    "prompt": "读取合成曲线自动标定数字孪生，导出材料卡。",
+    "expected": "标定后误差小于基准误差，材料卡存在。",
+    "kind": "正向实测",
+    "params": {
+      "experiment_csv_path": "$WORK/tensile.csv",
+      "template_id": "tensile_dogbone",
+      "initial_material_id": "steel_45",
+      "hardening_model": "voce",
+      "output_dir": "$WORK/twin",
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "baseline_rmse_mpa": 34.83208514836201,
+      "calibrated_rmse_mpa": 8.545045255841116e-13
+    },
+    "group": 4,
+    "schema": {
+      "properties": {
+        "cross_section_area_mm2": {
+          "description": "试样截面积 (mm^2，CSV 仅含载荷时必填)",
+          "type": "number"
+        },
+        "experiment_csv_path": {
+          "description": "物理试验机实测应力-应变或载荷-位移 CSV 路径",
+          "type": "string"
+        },
+        "gauge_length_mm": {
+          "description": "引伸计标距 (mm，CSV 仅含位移时必填)",
+          "type": "number"
+        },
+        "hardening_model": {
+          "description": "硬化本构模型",
+          "enum": [
+            "voce",
+            "bilinear"
+          ],
+          "type": "string"
+        },
+        "initial_material_id": {
+          "description": "初始名义材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "monte_carlo_samples": {
+          "description": "虚拟许用值蒙特卡洛样本数，默认 1500",
+          "type": "integer"
+        },
+        "output_dir": {
+          "description": "标定结果与材料卡输出目录（可选）",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步在桌面端展示虚实叠图曲线，默认 true",
+          "type": "boolean"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        },
+        "yield_cv": {
+          "description": "批次屈服离散系数 CV，默认 0.04",
+          "type": "number"
+        }
+      },
+      "required": [
+        "experiment_csv_path"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "n": 39,
+    "name": "compute_biaxial_yield_locus",
+    "title": "双轴屈服",
+    "prompt": "计算不锈钢的 Hill48 双轴屈服轨迹。",
+    "expected": "返回轨迹点和双轴比，检查非空。",
+    "kind": "正向实测",
+    "params": {
+      "material_id": "ss304",
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "equibiaxial_ratio": 1.1980887557550428,
+      "hill48_locus.length": 73
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "arm_width_mm": {
+          "description": "十字试样臂宽 (mm)，默认 30",
+          "type": "number"
+        },
+        "machine_axis_capacity_kn": {
+          "description": "双轴试验机单轴额定载荷 (kN)，默认 100 (SDS-100-BIAX)",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "output_csv_path": {
+          "description": "可选：导出屈服面曲线 CSV 路径",
+          "type": "string"
+        },
+        "r0": {
+          "description": "0° 轧制方向 Lankford 系数 r0，默认 1.65",
+          "type": "number"
+        },
+        "r45": {
+          "description": "45° Lankford 系数 r45，默认 1.25",
+          "type": "number"
+        },
+        "r90": {
+          "description": "90° 横向 Lankford 系数 r90，默认 1.95",
+          "type": "number"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步在桌面端展示双轴屈服面曲线，默认 true",
+          "type": "boolean"
+        },
+        "thickness_mm": {
+          "description": "十字试样厚度 (mm)，默认 3",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 40,
+    "name": "export_sinomach_lims_bundle",
+    "title": "LIMS 交付包",
+    "prompt": "在临时目录生成试验资料包，禁止上传。",
+    "expected": "清单存在，核对列出的文件数与实物。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45",
+      "include_live_viewport": false,
+      "output_dir": "$WORK/bundle"
+    },
+    "actual": {
+      "ok": true,
+      "file_count": 6,
+      "files.length": 6
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "case_name": {
+          "description": "交付算例名称",
+          "type": "string"
+        },
+        "customer_name": {
+          "description": "客户单位名称，默认中机试验装备股份有限公司",
+          "type": "string"
+        },
+        "dim": {
+          "description": "几何维度：2 或 3",
+          "type": "integer"
+        },
+        "include_live_viewport": {
+          "description": "Live 模式下是否自动抓取当前 3D 云图嵌入白标报告，默认 true",
+          "type": "boolean"
+        },
+        "loading_mode": {
+          "description": "加载模式",
+          "enum": [
+            "displacement_ramp",
+            "cyclic_lcf",
+            "pid_strain_control"
+          ],
+          "type": "string"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "steel_q235",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v",
+            "inconel_718"
+          ],
+          "type": "string"
+        },
+        "output_dir": {
+          "description": "交付包输出目录（可选，默认写入工作区）",
+          "type": "string"
+        },
+        "target_displacement_mm": {
+          "description": "目标加载位移 (mm)",
+          "type": "number"
+        },
+        "target_frequency_hz": {
+          "description": "动态频率 (Hz)",
+          "type": "number"
+        },
+        "template_id": {
+          "description": "试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "ct_fracture",
+            "senb_bending",
+            "cruciform_biaxial",
+            "compression_cylinder",
+            "mt20_notched_plate",
+            "tmf_high_temp"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 41,
+    "name": "simulate_creep_rupture",
+    "title": "蠕变模拟",
+    "prompt": "模拟 650 摄氏度、520 MPa 下的示例蠕变响应。",
+    "expected": "核对输入应力和 Larson–Miller 参数。只验证计算流程。",
+    "kind": "正向实测",
+    "params": {
+      "material_id": "inconel_718",
+      "temperature_c": 650,
+      "applied_stress_mpa": 520,
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "applied_stress_mpa": 520,
+      "larson_miller_p": 20.89
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "applied_stress_mpa": {
+          "description": "恒定持久应力 (MPa)，默认 520",
+          "type": "number"
+        },
+        "duration_hours": {
+          "description": "仿真时长 (小时，<=0 自动推进至持久断裂)",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "inconel_718",
+            "ti6al4v",
+            "ss304",
+            "steel_45",
+            "steel_q235",
+            "al_6061_t6"
+          ],
+          "type": "string"
+        },
+        "output_csv_path": {
+          "description": "可选：导出蠕变曲线 CSV 路径",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步渲染蠕变三阶段曲线，默认 true",
+          "type": "boolean"
+        },
+        "temperature_c": {
+          "description": "高温炉试验温度 (°C)，默认 650",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 42,
+    "name": "simulate_hydrogen_embrittlement",
+    "title": "氢环境模拟",
+    "prompt": "比较同一虚拟试样在空气和氢环境的强度。",
+    "expected": "本例氢环境强度低于空气强度，核对两项输出。",
+    "kind": "正向实测",
+    "params": {
+      "material_id": "steel_45",
+      "hydrogen_pressure_mpa": 35,
+      "strain_rate_per_s": 1e-05,
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "air_uts_mpa": 595.5,
+      "h2_uts_mpa": 519.2
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "hydrogen_pressure_mpa": {
+          "description": "氢气压力 (MPa)，如 35 或 70，默认 35",
+          "type": "number"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "ss304",
+            "inconel_718",
+            "ti6al4v",
+            "steel_q235",
+            "al_6061_t6"
+          ],
+          "type": "string"
+        },
+        "output_csv_path": {
+          "description": "可选：导出空气 vs 临氢对比 CSV 路径",
+          "type": "string"
+        },
+        "strain_rate_per_s": {
+          "description": "慢应变速率 (1/s)，默认 1e-5",
+          "type": "number"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步渲染临氢对比曲线，默认 true",
+          "type": "boolean"
+        },
+        "temperature_c": {
+          "description": "环境温度 (°C)，默认 25",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 43,
+    "name": "simulate_chaboche_ratcheting",
+    "title": "棘轮效应",
+    "prompt": "计算 8 周期的 Chaboche 响应。",
+    "expected": "返回 8 周期及末周期应变。",
+    "kind": "正向实测",
+    "params": {
+      "material_id": "ss304",
+      "num_cycles": 8,
+      "mean_stress_mpa": 95,
+      "stress_amplitude_mpa": 235,
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "num_cycles": 8,
+      "final_peak_strain_pct": 1.955
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "ss304",
+            "steel_45",
+            "inconel_718",
+            "ti6al4v",
+            "al_6061_t6"
+          ],
+          "type": "string"
+        },
+        "mean_stress_mpa": {
+          "description": "平均应力 σ_m (MPa)，默认 95",
+          "type": "number"
+        },
+        "num_cycles": {
+          "description": "循环周次 (2-30)，默认 8",
+          "type": "integer"
+        },
+        "output_csv_path": {
+          "description": "可选：导出多周棘轮 CSV 路径",
+          "type": "string"
+        },
+        "stress_amplitude_mpa": {
+          "description": "应力幅 σ_a (MPa)，默认 235",
+          "type": "number"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步渲染棘轮漂移曲线，默认 true",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 44,
+    "name": "update_bayesian_allowables_active_learning",
+    "title": "贝叶斯更新",
+    "prompt": "用给定的五组合成批次更新屈服强度统计。",
+    "expected": "计入 5 批，返回后验均值和候选实验。",
+    "kind": "正向实测",
+    "params": {
+      "material_id": "ti6al4v",
+      "observed_batches": [
+        {
+          "batch_id": "B1",
+          "yield_mpa": 888,
+          "temp_c": 25
+        },
+        {
+          "batch_id": "B2",
+          "yield_mpa": 879,
+          "temp_c": 25
+        },
+        {
+          "batch_id": "B3",
+          "yield_mpa": 894,
+          "temp_c": 25
+        },
+        {
+          "batch_id": "B4",
+          "yield_mpa": 884,
+          "temp_c": 25
+        },
+        {
+          "batch_id": "B5",
+          "yield_mpa": 891,
+          "temp_c": 25
+        }
+      ]
+    },
+    "actual": {
+      "ok": true,
+      "observed_count": 5,
+      "posterior_mean_mpa": 884.5
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "ti6al4v",
+            "inconel_718",
+            "steel_45",
+            "ss304",
+            "al_6061_t6"
+          ],
+          "type": "string"
+        },
+        "observed_batches": {
+          "description": "多批次实测样本 [{batch_id, yield_mpa, temp_c, strain_rate}]",
+          "type": "array"
+        },
+        "prior_yield_mean_mpa": {
+          "description": "先验屈服均值 (MPa，<=0 使用材料库名义值)",
+          "type": "number"
+        },
+        "prior_yield_std_mpa": {
+          "description": "先验标准差 (MPa)",
+          "type": "number"
+        },
+        "target_ci_half_width_mpa": {
+          "description": "目标置信半宽 (MPa)，默认 15",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "n": 45,
+    "name": "run_hsrc_hybrid_iteration",
+    "title": "混合迭代",
+    "prompt": "设定最多 8 次迭代和 1.5% 容差，查看虚拟混合试验收敛。",
+    "expected": "核对收敛标记、迭代数和最终误差。没有实体设备参与。",
+    "kind": "正向实测",
+    "params": {
+      "template_id": "tensile_dogbone",
+      "material_id": "steel_45",
+      "max_iterations": 8,
+      "rms_tolerance_pct": 1.5,
+      "enable_mac_compensator": true,
+      "sync_gui": false
+    },
+    "actual": {
+      "ok": true,
+      "converged": true,
+      "iterations_run": 3,
+      "final_rms_error_pct": 0.46
+    },
+    "group": 5,
+    "schema": {
+      "properties": {
+        "actuator_lag_ms": {
+          "description": "物理作动器等效时滞 (ms)，默认 18",
+          "type": "number"
+        },
+        "case_name": {
+          "description": "混合试验算例名称",
+          "type": "string"
+        },
+        "enable_mac_compensator": {
+          "description": "是否启用 MAC 前馈逆补偿器，默认 true",
+          "type": "boolean"
+        },
+        "material_id": {
+          "description": "材料预设 ID",
+          "enum": [
+            "steel_45",
+            "ss304",
+            "al_6061_t6",
+            "ti6al4v"
+          ],
+          "type": "string"
+        },
+        "max_iterations": {
+          "description": "最大迭代轮次 (2-20)，默认 8",
+          "type": "integer"
+        },
+        "output_csv_path": {
+          "description": "可选：导出混合试验界面时程 CSV 路径",
+          "type": "string"
+        },
+        "rms_tolerance_pct": {
+          "description": "界面收敛 RMS 容限 (%)，默认 1.5",
+          "type": "number"
+        },
+        "sync_gui": {
+          "description": "Live 模式下是否同步渲染 HSRC 收敛曲线，默认 true",
+          "type": "boolean"
+        },
+        "template_id": {
+          "description": "子结构试样模板 ID",
+          "enum": [
+            "tensile_dogbone",
+            "cruciform_biaxial",
+            "mt20_notched_plate",
+            "compression_cylinder"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  }
+]
