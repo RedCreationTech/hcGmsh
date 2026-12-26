@@ -1,0 +1,22 @@
+1/2 Test #2: gmp_native_session ...............   Passed    1.13 sec
+2/2 Test #4: gmp_project_store ................   Passed    1.52 sec
+100% tests passed out of 2
+
+placement
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 15
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R20 PASS independent update mirror redo ID OriginalOnly group MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 20 个对象一致 · 版本 25
+R20 PASS shell and vertical wire offset build reload
+part_ui_r08_placement PASS independent offset handles lock undo mirror physical mesh sizes reload MCP
+
+patterns
+R20 1000 preview ms 363
+R20 PASS 1000 preview overflow member redo IDs dense candidate cancel
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 19
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 1
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+R20 PASS radial member redo MCP three models cycle rejection source update 6 solids
+part_ui_r08_patterns PASS batch filters box datum edge linear radial independent edits model instance reload MCP
+
+R20 MP4 decoded and checked · 43 chapters · max timestamp deviation 0.018 s

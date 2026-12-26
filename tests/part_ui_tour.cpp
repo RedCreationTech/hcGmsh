@@ -256,7 +256,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
       qInfo().noquote() << (batchB >= 16   ? "R18B"
-                            : batchB >= 14 ? "R08"
+                            : batchB >= 14 ? "R20"
                             : batchB >= 12 ? "R19B"
                             : batchB >= 10 ? "R06"
                             : batchB >= 8  ? "R05"
@@ -2125,6 +2125,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         action_undo_->trigger();
         wait(700);
       };
+      auto redo = [&] {
+        check(action_redo_->isEnabled(), "redo unavailable " + hint());
+        action_redo_->trigger();
+        wait(700);
+      };
+      auto updatePart = [&] {
+        model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
+        module_tabs_->setCurrentIndex(1);
+        wait(550);
+        dialog("extrudeDialog", 48, 64, [&] { openRow(id); });
+        module_tabs_->setCurrentIndex(5);
+        wait(950);
+      };
       auto reload = [&](QString name) {
         auto file = dir + "/" + name + ".gmp.yaml";
         check(save_project(file) && load_project(file), "assembly reload");
@@ -2367,6 +2380,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         }
         check(data(2)["mirror_x"].toBool() && data(2)["scale_x"].toDouble() > 0,
               "mirror parity");
+        mark("撤销、重做镜像副本，核对原件及副本标识");
+        const auto mirror = key(item(2));
+        undo();
+        check(count() == 2, "mirror undo");
+        redo();
+        check(count() == 3 && key(item(2)) == mirror &&
+                  data(2)["mirror_source_id"] == first,
+              "mirror redo");
         mark("构建装配，核对镜像实体位置、实例网格尺寸和原件标识");
         button("instanceBuild");
         wait(750);
@@ -2398,6 +2419,110 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "reopen");
         mcpCheck();
         mcpWrite(id, 48, 1);
+        module_tabs_->setCurrentIndex(5);
+        wait(750);
+        mark("为原实例创建集合，源部件从 48 改为 64 mm，复核独立实例与镜像");
+        button("instanceSet");
+        pick(20, -15, 30);
+        doneTool();
+        qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+            ->setText("OriginalOnly");
+        button("instanceOk");
+        updatePart();
+        check(std::abs(viewer_->property("assemblyMaxZ").toDouble() - 74) < .01,
+              "independent update " + hint());
+        reload("source-update");
+        button("instanceBuild");
+        gmsh::model::getEntities(volumes, 3);
+        check(volumes.size() == 3 && data(1)["mesh_size"].toDouble() == 8 &&
+                  key(item(2)) == mirror,
+              "updated build " + hint());
+        gmsh::vectorpair groups;
+        gmsh::model::getPhysicalGroups(groups, 3);
+        bool member = false;
+        for (auto [dim, tag] : groups) {
+          std::string label;
+          gmsh::model::getPhysicalName(dim, tag, label);
+          if (label != "OriginalOnly")
+            continue;
+          std::vector<int> refs;
+          gmsh::model::getEntitiesForPhysicalGroup(dim, tag, refs);
+          check(refs.size() == 1, "mirror inherited source set");
+          double x, y, z;
+          gmsh::model::occ::getCenterOfMass(dim, refs.front(), x, y, z);
+          member = std::abs(x - 23) < .01 && std::abs(z - 42) < .01;
+        }
+        check(member &&
+                  rpcFields("Assembly", mirror)["mirror_source_id"] == first,
+              "source set and mirror MCP");
+        qInfo("R20 PASS independent update mirror redo ID OriginalOnly group "
+              "MCP");
+        auto planar = [&](QString kind) {
+          module_tabs_->setCurrentIndex(1);
+          wait();
+          QTimer::singleShot(record ? 700 : 120, this, [&] {
+            auto dlg =
+                qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dlg)
+              return;
+            dlg->findChild<QRadioButton *>("part" + kind)->click();
+            dlg->findChild<QRadioButton *>("partPlanar")->click();
+            wait(720);
+            auto ok = dlg->findChild<QDialogButtonBox *>()->button(
+                QDialogButtonBox::Ok);
+            click(ok, ok->rect().center());
+          });
+          openRow(key(find_root_item("Parts")));
+          wait(700);
+          if (kind == "Shell") {
+            tool("rect");
+            coord(0, 0);
+            coord(50, 25);
+          } else {
+            tool("line");
+            coord(0, -25);
+            coord(0, 25);
+            doneTool();
+            doneTool();
+          }
+          button("sketchDone");
+          wait(850);
+          module_tabs_->setCurrentIndex(5);
+          wait(550);
+          int base = count();
+          button("instanceCreate");
+          auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+          auto last = list->item(list->count() - 1);
+          auto choose = [&] {
+            click(list->viewport(), list->visualItemRect(last).center());
+            wait(600);
+          };
+          choose();
+          group();
+          numeric("translate_x", 200. * base);
+          button("instanceApply");
+          check(count() == base + 1, "first " + kind + feedback());
+          choose();
+          check(feedback().contains("重合"), "coincident " + kind + feedback());
+          button("instanceOffset");
+          wait(800);
+          button("instanceOk");
+          check(count() == base + 2 &&
+                    std::abs(data(base + 1)["translate_x"].toDouble() -
+                             200. * base - (kind == "Shell" ? 55. : 5.)) < .01,
+                "offset " + kind + hint());
+        };
+        mark("创建平面壳，先验证重合提示，再自动错开 55 mm");
+        planar("Shell");
+        mark("创建竖直线部件，沿零宽度方向自动留出 5 mm 间隙");
+        planar("Wire");
+        reload("non-solid");
+        check(displayCount() == 7 && count() == 7,
+              "non-solid reopen " + hint());
+        button("instanceBuild");
+        check(hint().contains("构建完成"), "mixed build " + hint());
+        mcpCheck();
+        qInfo("R20 PASS shell and vertical wire offset build reload");
         qInfo("part_ui_r08_placement PASS independent offset handles lock undo "
               "mirror physical mesh sizes reload MCP");
         return;
@@ -2508,6 +2633,18 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       spin("count2", 10);
       wait(980);
       check(displayCount() == 200 && count() == 2, "200 preview");
+      mark("双种子预览 1000 件，越界时清除草稿，再缩减到 2 × 2");
+      QElapsedTimer elapsed;
+      elapsed.start();
+      auto n = qobject_cast<QSpinBox *>(formChild("count1"));
+      n->setValue(50);
+      qInfo() << "R20 1000 preview ms" << elapsed.elapsed();
+      check(displayCount() == 1000 && count() == 2, "1000 preview");
+      wait(1150);
+      spin("count1", 51);
+      check(displayCount() == 2 && count() == 2 && feedback().contains("1000"),
+            "limit");
+      wait(750);
       spin("count1", 2);
       spin("count2", 2);
       button("reverse2");
@@ -2533,6 +2670,36 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       undo();
       undo();
       check(count() == 2, "matrix undo " + hint());
+      mark("连续重做阵列及单成员移动，逐个比对八个对象标识");
+      redo();
+      redo();
+      check(count() == 8 && data(7)["translate_z"].toDouble() == 12,
+            "linear redo");
+      for (int i = 0; i < 8; i++)
+        check(identities.contains(key(item(i))), "identity changed");
+      undo();
+      undo();
+      mark("密集线性阵列，沿视线切换重叠候选，确认后取消");
+      button("instanceLinear");
+      box();
+      numeric("spacing1", 4);
+      spin("count1", 4);
+      button("instanceOk");
+      check(count() == 8 && !action_redo_->isEnabled(), "redo branch");
+      button("instanceRadial");
+      pick(60, -15, 22);
+      check(hint().contains("候选"), "dense candidate " + hint());
+      auto oldHint = hint();
+      button("candidateNext");
+      check(oldHint != hint(), "cycle");
+      doneTool();
+      check(selected() == 1, "confirm candidate");
+      doneTool();
+      button("instanceCancel");
+      undo();
+      check(count() == 2, "undo dense");
+      qInfo("R20 PASS 1000 preview overflow member redo IDs dense candidate "
+            "cancel");
       mark("圆周阵列，拾取可见直边作为旋转轴，检查轴上点后取消");
       button("instanceRadial");
       box();
@@ -2566,6 +2733,21 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 std::abs(data(2)["translate_y"].toDouble() + 40) < 1e-5 &&
                 std::abs(data(4)["translate_x"].toDouble() + 40) < 1e-5,
             "partial");
+      mark("编辑一个圆周成员，撤销再重做，核对种子和相邻成员");
+      auto radial = key(item(5));
+      const auto adjacent = data(4);
+      openRow(radial);
+      wait();
+      numeric("translate_z", 5);
+      button("instanceOk");
+      undo();
+      check(data(5)["translate_z"].toDouble() == 0, "radial undo");
+      redo();
+      check(data(4) == adjacent && key(item(5)) == radial &&
+                data(5)["translate_z"].toDouble() == 5 &&
+                rpcFields("Assembly", radial)["pattern_source_id"] ==
+                    key(item(1)),
+            "radial MCP edit");
       mark("保存重开，复核六个实例、反转角度与源部件引用");
       reload("patterns");
       check(count() == 6 && displayCount() == 6 && key(item(0)) == original &&
@@ -2600,6 +2782,87 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 data(0)["type"] == "ModelInstance",
             "model instance reload");
       mcpCheck();
+      mark("将 Upper 子装配整体上移 11 mm，在第三层模型引用它");
+      openRow(key(item(0)));
+      wait();
+      numeric("translate_z", 11);
+      button("instanceOk");
+      const auto baseName = data(0)["model"].toString();
+      button("caeModels");
+      button("createModel");
+      qobject_cast<QLineEdit *>(formChild("modelName"))->setText("Top");
+      button("caeOK");
+      wait(750);
+      button("caeClose");
+      auto chooseModel = [&](QString name) {
+        module_tabs_->setCurrentIndex(5);
+        wait();
+        button("instanceCreate");
+        button("fromModels");
+        auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+        auto matches = list->findItems(name, Qt::MatchExactly);
+        check(matches.size() == 1, "referenced model " + name);
+        click(list->viewport(), list->visualItemRect(matches.first()).center());
+        wait(720);
+      };
+      chooseModel("Upper");
+      group();
+      numeric("translate_z", 13);
+      numeric("rotate_z", 90);
+      button("instanceOk");
+      auto nested = [&](double depth) {
+        check(displayCount() == 1 && count() == 1 &&
+                  std::abs(viewer_->property("assemblyMaxZ").toDouble() -
+                           (depth + 24)) < .01,
+              "nested preview " + hint());
+        button("instanceBuild");
+        gmsh::model::getEntities(entities, 3);
+        check(entities.size() == 6, "nested build " + hint());
+        bool found = false;
+        for (auto [dim, tag] : entities) {
+          double x, y, z;
+          gmsh::model::occ::getCenterOfMass(dim, tag, x, y, z);
+          found |= std::abs(x) < .01 && std::abs(y - 60) < .01 &&
+                   std::abs(z - (depth / 2 + 24)) < .01;
+        }
+        check(found, "nested center");
+      };
+      mark("顶层绕 Z 旋转 90° 并上移 13 mm，重开后核对六体质心");
+      reload("nested");
+      nested(48);
+      auto switchTo = [&](QString name) {
+        auto model = findChild<QComboBox *>("workContextModel");
+        int index = model->findText(name);
+        check(index >= 0, "model switch " + name + " available " +
+                              database_models().join(","));
+        model->showPopup();
+        wait(550);
+        auto view = model->view();
+        click(view->viewport(),
+              view->visualRect(model->model()->index(index, 0)).center());
+        wait(950);
+        check(active_model_name_ == name, "wrong model");
+      };
+      mark("回到源模型，阻止反向循环引用，确认原阵列保持六件");
+      switchTo(baseName);
+      chooseModel("Top");
+      check(feedback().contains("循环") && count() == 6, "cycle " + feedback());
+      button("instanceCancel");
+      mark("源部件加长至 64 mm，回到顶层检查从属实例与两层定位");
+      updatePart();
+      check(key(item(5)) == radial && data(5)["translate_z"].toDouble() == 5,
+            "member after regeneration");
+      switchTo("Top");
+      module_tabs_->setCurrentIndex(5);
+      wait(750);
+      nested(64);
+      reload("regenerated");
+      nested(64);
+      check(rpcFields("Assembly", key(item(0)))["model"] == "Upper",
+            "nested MCP");
+      mcpCheck();
+      qInfo("R20 PASS radial member redo MCP three models cycle rejection "
+            "source update 6 solids");
       qInfo("part_ui_r08_patterns PASS batch filters box datum edge linear "
             "radial independent edits model instance reload MCP");
       return;

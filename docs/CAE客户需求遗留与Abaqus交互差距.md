@@ -28,6 +28,8 @@
 
 [R13 互通、调度、宏和 MCP 复测](p0-r13/verification.md) · [R13 本地视频](p0-r13/cae-ui-tour.mp4) · [R01～R13 总片及逐秒索引](p0-r13/combined.md)
 
+**[R20 定向验证](p0-r20/verification.md)**　§6 的壳线错位、三级装配和双种子阵列已做定向测试。[操作录像](p0-r20/cae-ui-tour.mp4)保留本机。
+
 **[R19 补充验证](p0-r19b/verification.md)**　已复验三域旧网格、双腹板局部集、批量重选、圆柱壳与空间梁。另附截面扭转独立比较及梁、杆、壳的外部线性复算。
 
 **[R19 定向验证](p0-r19/verification.md)**　§5.3、§7.3、§7.4 新增体面筛选、跨实例集、单域旧库恢复、截面诊断重绑、局部轴和厚壁扭转。仍待双端与客户工程验证。
@@ -72,7 +74,7 @@
 | [自动裁剪](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeautotrimbtn.htm)与[面上切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | [V006](CAE交互逐条验收.html#V006)、[V010–013](CAE交互逐条验收.html#V010) 可见直线裁剪、面定向和非法目标回退。[R05](p0-r05/verification.md) 已验有效平行终止面和盲孔 | 给同一面依次选不同定向边，核对方向、深度框、拾取时机、返回上一步与再次编辑 |
 | [切割平面切体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-parsptcellplanebtn.htm) | 明确差异。[V014](CAE交互逐条验收.html#V014)、[V021–023](CAE交互逐条验收.html#V021) 是历史录像。R01 移除额外的“继续”，新增三点和垂直直边的预览、回退与取消证据。[R06](p0-r06/verification.md) 补验曲边法向、基准轴、三点和多体创建 | 分别对单体、多体记录实际点击数、默认目标、切面预览与最终创建 |
 | [截面指派与重叠规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | [R07](p0-r07/verification.md) 已验绿、黄、红及最后生效顺序。抑制后按原顺序回退，恢复不改变优先级 | 项目 §1.4 仍要求 MOOSE 提交前消除主截面重叠。待实机签收 |
-| [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [R08](p0-r08/verification.md) 独立实例、应用、错位、多选及阵列成员编辑已测。主轴、直边和基准轴分别核对 | 同语言实机对照，单独核对客户扩展的镜像、手柄和锁定 |
+| [实例创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmcreateinstancebtn.htm)、[线性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmlinearpatternbtn.htm)与[圆周阵列](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-asmradialpatternbtn.htm) | [R08](p0-r08/verification.md) 独立实例、应用、错位、多选及阵列成员编辑已测。主轴、直边和基准轴分别核对。R20 已补密集候选和子装配整体定位 | 同语言实机对照，单独核对客户扩展的镜像、手柄和锁定 |
 | [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [R09](p0-r09/verification.md) 已测三种约束、偏置、范围选择、异常定位、真实加密复查与视角恢复。旧片见 [V053–080](CAE交互逐条验收.html#V053) | 同一网格对照 Abaqus 默认值、指标及集合重载。继续核对强制节点与复杂过渡 |
 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm)与[相互作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) | [R10](p0-r10/verification.md) 已测创建、继续、状态覆盖和恢复、两个场请求与不同边界的两项历史输出、主从面选择和接触参数回读。旧片见 [V081–086](CAE交互逐条验收.html#V081) | 比对同语言实机的菜单、选区、默认值、确认和取消。继续验证多步求解、接触和约束后端 |
 | [作业创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm)与[监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | [R11](p0-r11/verification.md) 按模型来源、继续、编辑器、管理器、提交、监控和结果复核，原片 V087～091 为历史记录 | 待同版本实机对照提交选项、作业编辑器各页、监控标签、重启动和 ODB 结果浏览 |
@@ -116,9 +118,9 @@
 | §5.1 切分方式 | 008、015 | [R06](p0-r06/verification.md) 工字梁多体框选和加减选、平面延伸、三点、曲边和直边法向、基准点轴面、分边及平面分面 | R18 已验圆柱面延伸与独立实例切分。已补圆锥延伸、装配全局面跨独立实例切分。待球面实测、曲面最短路径、基准图形拾取及关联更新 |
 | §5.2 网格分区 | 008、015、016 | [R06](p0-r06/verification.md) 两翼缘内面连续切分，三域体积守恒，单独及级联抑制、恢复、重开与删除试切特征 | R18 已验推荐中面和连续撤销切分、盲孔。待复杂拓扑及跨会话恢复 |
 | §5.3 属性分区 | 009、010 | [R07](p0-r07/verification.md) 三域铜钢输入、重叠顺序与管理器反查。R06 已测切分抑制后的引用恢复 | R19 已验整实例集、混合部件体面筛选、单面无组迁移。已补三域迁移、重叠组拒绝与局部集。待客户库、相同几何范围和实例切分后的局部区域 |
-| §6.1 初始错位 | 011 | [R08](p0-r08/verification.md) 独立实例、初始位姿、批量错位、原位重合提示和通孔内不偏移 | 壳线、混合维度与近接触公差，复杂装配划网及模型联动（R09 已验两独立实体） |
-| §6.2 实例编辑 | 011、021 | [R08](p0-r08/verification.md) 位置锁定、正缩放、平面镜像、撤销、未选标识与参数不变 | 非主平面镜像和外部编辑入口 |
-| §6.3 实例阵列 | 012、021 | [R08](p0-r08/verification.md) 双种子、遮挡拒选、直边和基准轴、整圆与部分圆、200 个实例预览、单独编辑和取消 | 极限规模、密集投影和持久引用 |
+| §6.1 初始错位 | 011 | [R08](p0-r08/verification.md) 独立实例、初始位姿、批量错位、原位重合提示和通孔内不偏移 | R20 已测同面壳和竖直线偏移及三级模型源更新。待曲面与近接触公差、复杂装配划网 |
+| §6.2 实例编辑 | 011、021 | [R08](p0-r08/verification.md) 位置锁定、正缩放、平面镜像、撤销、未选标识与参数不变 | R20 已验镜像引用、原件集合及重做。待非主平面镜像和外部编辑入口 |
+| §6.3 实例阵列 | 012、021 | [R08](p0-r08/verification.md) 双种子、遮挡拒选、直边和基准轴、整圆与部分圆、200 个实例预览、单独编辑和取消 | R20 已测千件预览、密集候选与成员标识。待千件提交重开与双端对照 |
 | §6.4 装配选择 | 011、012、021 | [R08](p0-r08/verification.md) 框选、名称与颜色过滤、树和视口选中、手柄变换和撤销 | 多视口、复杂层级和同语言快捷键对照 |
 | §7.1 材料组织 | 010、022 | [R07](p0-r07/verification.md) 弹塑性、Neo Hooke、超泡沫、一般各向异性、密度、热参数、CDP 文件与高级参数 | 更多组合、温度依赖、多行编辑体验和非线性求解 |
 | §7.2 截面与材料 | 010、022 | [R07](p0-r07/verification.md) 按维度筛选实体、壳、膜、梁和桁架。实体核对 MOOSE，其他核对同名 ELSET 的关键字 | 非实体完整输入、真实求解及往返 |

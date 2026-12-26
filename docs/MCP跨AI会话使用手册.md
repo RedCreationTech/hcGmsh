@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R19 补充接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R20 接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -28,6 +28,12 @@
 ## 1　连接自己的 AI 客户端
 
 ### 1.1　先打开目标桌面窗口
+
+**装配交接（R20）**　可把下面的只读请求交给新会话。
+
+> 先调用 cae_session_get，记录当前工程、会话及版本。用 cae_model_read 读取 Assembly 和 Selections，按 object_id 建索引。列出每个实例的部件或源模型、位姿、independent 和 mesh_size。按 pattern_source_id 和 mirror_source_id 找出阵列种子及镜像原件，按 instance_ids 核对 OriginalOnly 的成员。来源未找到时单列，不按名称猜测，不提交修改。
+
+[复验样例](p0-r20/verification.md) 中，镜像副本和原件 ID 不同，OriginalOnly 只含原件。pattern_index 为从零开始的阵列位置，线性用两项，圆周用一项。来源字段记录创建关系，单成员移动不会重排其余成员。旧工程缺少字段时按未知处理。模型实例的 model_workspace 指向源模型，当前模型读回一条模型实例不等于只有一个几何体。切换模型后重新获取会话再查询。本轮没有扩大写入权限。
 
 **区域与截面交接（R19）**　可把下面这段交给新会话。使用已有的读取接口，操作范围限定在当前模型。
 

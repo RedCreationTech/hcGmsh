@@ -1125,6 +1125,9 @@ void translate_widget(QWidget* w, Language lang) {
   if (!w) {
     return;
   }
+  // These controls contain user identifiers. "Top" can be a model name.
+  if (w->objectName() == "workContextModel" || w->objectName() == "instanceParts")
+    return;
   if (auto* btn = qobject_cast<QAbstractButton*>(w)) {
     btn->setText(translate_text(btn->text(), lang));
     btn->setToolTip(translate_text(btn->toolTip(), lang));

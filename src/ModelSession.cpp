@@ -111,8 +111,14 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
   };
 
   for (const ModelEdit& edit : edits) {
-    const bool create = edit.action == ModelEdit::Create;
-    ObjectId id = create ? ObjectId::generate() : edit.id;
+    // Internal assembly redo must restore the same object ID (sets and
+    // subsequent member edits reference it). Normal creates always allocate.
+    const bool restore = edit.action == ModelEdit::RestoreAssembly;
+    if (restore && (edit.kind != "Assembly" || !edit.id.isValid() ||
+                    edit.parent.isValid() || doc.contains(edit.id)))
+      return abort("INVALID_RESTORE", "Cannot restore this assembly instance.");
+    const bool create = edit.action == ModelEdit::Create || restore;
+    ObjectId id = edit.action == ModelEdit::Create ? ObjectId::generate() : edit.id;
     out.object_id = id.toString();
     const auto* object = doc.object(id);
     if (!create && (!object || !doc.parentOf(id).isValid()))

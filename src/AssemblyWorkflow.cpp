@@ -16,6 +16,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Eigen/Geometry>
+#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
@@ -100,10 +101,26 @@ Surface tessellate(TopoDS_Shape shape) {
       cells->InsertNextCell(3, ids);
     }
   }
-  check(cells->GetNumberOfCells() > 0, "部件没有可显示的表面");
+  vtkNew<vtkCellArray> wires;
+  // Free edges have no triangulated faces. Keep them in the pickable mapper.
+  for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More();
+       it.Next()) {
+    BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
+    GCPnts_QuasiUniformDeflection samples(
+        curve, box.CornerMin().Distance(box.CornerMax()) * .0006);
+    check(samples.IsDone() && samples.NbPoints() >= 2, "无法离散线部件");
+    wires->InsertNextCell(samples.NbPoints());
+    for (int j = 1; j <= samples.NbPoints(); ++j) {
+      auto p = samples.Value(j);
+      wires->InsertCellPoint(pts->InsertNextPoint(p.X(), p.Y(), p.Z()));
+    }
+  }
+  check(cells->GetNumberOfCells() || wires->GetNumberOfCells(),
+        "部件没有可显示的面或线");
   vtkNew<vtkPolyData> data;
   data->SetPoints(pts);
   data->SetPolys(cells);
+  data->SetLines(wires);
   vtkNew<vtkCleanPolyData> clean;
   clean->SetInputData(data);
   vtkNew<vtkFeatureEdges> edges;
@@ -187,9 +204,16 @@ TopoDS_Shape transformed(const TopoDS_Shape &s, const Fields &d) {
 }
 bool intersects(const TopoDS_Shape &a, const TopoDS_Shape &b) {
   BRepAlgoAPI_Common cut(a, b);
-  check(cut.IsDone(), "无法计算重叠体积");
+  check(cut.IsDone(), "无法计算重叠区域");
   GProp_GProps props;
-  BRepGProp::VolumeProperties(cut.Shape(), props);
+  if (TopExp_Explorer(a, TopAbs_SOLID).More() &&
+      TopExp_Explorer(b, TopAbs_SOLID).More())
+    BRepGProp::VolumeProperties(cut.Shape(), props);
+  else if (TopExp_Explorer(a, TopAbs_FACE).More() &&
+           TopExp_Explorer(b, TopAbs_FACE).More())
+    BRepGProp::SurfaceProperties(cut.Shape(), props);
+  else
+    BRepGProp::LinearProperties(cut.Shape(), props);
   return std::abs(props.Mass()) > 1e-10;
 }
 struct Handles : QWidget {
@@ -527,7 +551,10 @@ class AssemblyWorkflow final : public QObject {
   bool byEdge = false;
   Vec pivot = Vec::Zero();
   qint64 baseline = 0;
-  QList<QList<ModelEdit>> history;
+  struct Change {
+    QList<ModelEdit> backward, forward;
+  };
+  QList<Change> history, future;
   qint64 historyVersion = -1;
   bool matches(const Instance &m) const {
     auto text = filter->text().trimmed();
@@ -569,18 +596,20 @@ class AssemblyWorkflow final : public QObject {
                  d["model"].toString();
       if (!cache.contains(key)) {
         auto components = assemblyComponents(w->inactive_models_, d);
-        check(!components.isEmpty(), "源模型缺失、装配为空或含嵌套模型实例");
+        check(!components.isEmpty(),
+              "源模型或部件缺失、装配为空或模型循环引用");
         BRep_Builder builder;
         TopoDS_Compound compound;
         builder.MakeCompound(compound);
         for (auto source : components) {
           auto child = source.toMap();
-          builder.Add(
-              compound,
-              transformed(
-                  partitionInstance(readShape(child["source_path"].toString()),
-                                    child["instance_planes"].toList()),
-                  child));
+          auto shape = transformed(
+              partitionInstance(readShape(child["source_path"].toString()),
+                                child["instance_planes"].toList()),
+              child);
+          for (const auto &pose : child["parent_poses"].toList())
+            shape = transformed(shape, pose.toMap());
+          builder.Add(compound, shape);
         }
         cache.insert(key, tessellate(compound));
       }
@@ -712,6 +741,7 @@ class AssemblyWorkflow final : public QObject {
       b->SetUserTransform(t);
       auto paint = a->GetProperty();
       paint->SetAmbient(.30);
+      paint->SetLineWidth(3.);
       paint->SetOpacity(opacity);
       auto color =
           palette.value(m.fields.value("color", 0).toInt(), palette.first());
@@ -912,10 +942,13 @@ class AssemblyWorkflow final : public QObject {
         inverse.id = core::ObjectId(
             uid(root()->child(root()->childCount() - edits.size() + i)));
         undo.prepend(inverse);
+        edits[i].action = ModelEdit::RestoreAssembly;
+        edits[i].id = inverse.id;
       }
     if (historyVersion != baseline)
       history.clear();
-    history << undo;
+    future.clear();
+    history.append(Change{undo, edits});
     if (history.size() > 32)
       history.removeFirst();
     historyVersion = baseline = w->model_session_.revision();
@@ -940,23 +973,33 @@ class AssemblyWorkflow final : public QObject {
     if (w->active_sketch_doc_)
       return;
     if (project != w->model_session_.session_id() ||
-        historyVersion != w->model_session_.revision())
+        historyVersion != w->model_session_.revision()) {
       history.clear();
+      future.clear();
+    }
     if (w->action_undo_)
       w->action_undo_->setEnabled(active && !history.isEmpty() && !form &&
                                   !choosing && mode == None);
+    if (w->action_redo_)
+      w->action_redo_->setEnabled(active && !future.isEmpty() && !form &&
+                                  !choosing && mode == None);
   }
-  void undo() {
-    if (!active || w->active_sketch_doc_ || history.empty())
+  void replay(bool redo) {
+    auto &from = redo ? future : history;
+    auto &to = redo ? history : future;
+    if (!active || w->active_sketch_doc_ || from.empty())
       return;
     check(!form && !choosing && mode == None &&
               historyVersion == w->model_session_.revision() &&
               project == w->model_session_.session_id(),
           "装配已改变，请取消当前操作");
     QScopedValueRollback<bool> guard(busy, true);
-    auto r = w->apply_model_edits(history.last(), ModelSession::Draft);
+    auto change = from.last();
+    auto r = w->apply_model_edits(redo ? change.forward : change.backward,
+                                  ModelSession::Draft);
     check(r.ok, r.error);
-    history.removeLast();
+    from.removeLast();
+    to.append(change);
     historyVersion = w->model_session_.revision();
     if (r.structural) {
       // The property editor holds a raw tree item until explicitly detached.
@@ -968,6 +1011,22 @@ class AssemblyWorkflow final : public QObject {
     w->refresh_part_tree();
     isolated.clear();
     idle();
+  }
+  // Reserve one suffix per copy, without rescanning the draft per member.
+  auto patternNames(QString suffix) const {
+    QSet<QString> used;
+    for (const auto &m : instances())
+      used.insert(m.name);
+    return [used, suffix,
+            next = QHash<QString, int>()](const QString &source) mutable {
+      auto &index = next[source];
+      QString name;
+      do {
+        name = source + suffix + QString::number(++index);
+      } while (used.contains(name));
+      used.insert(name);
+      return name;
+    };
   }
   QString unique(QString base) const {
     QSet<QString> names;
@@ -1119,21 +1178,22 @@ class AssemblyWorkflow final : public QObject {
             if (!m.fields.value("visible", true).toBool())
               continue;
             auto a = bounds(m.fields);
-            if (b[0] >= a[1] || b[1] <= a[0] || b[2] >= a[3] || b[3] <= a[2] ||
-                b[4] >= a[5] || b[5] <= a[4])
+            if (b[0] > a[1] || b[1] < a[0] || b[2] > a[3] || b[3] < a[2] ||
+                b[4] > a[5] || b[5] < a[4])
               continue;
             auto first = surface(d).shape, second = surface(m.fields).shape;
-            if (TopExp_Explorer(first, TopAbs_SOLID).More() &&
-                TopExp_Explorer(second, TopAbs_SOLID).More() &&
-                !intersects(transformed(first, d),
+            if (!intersects(transformed(first, d),
                             transformed(second, m.fields)))
               continue;
             if (!offset->isChecked()) {
               overlap = true;
               break;
             }
+            const auto width = b[1] - b[0];
+            const auto span =
+                width > 1.e-7 ? width : std::max(b[3] - b[2], b[5] - b[4]);
             d["translate_x"] =
-                d["translate_x"].toDouble() + a[1] - b[0] + .1 * (b[1] - b[0]);
+                d["translate_x"].toDouble() + a[1] - b[0] + .1 * span;
             shifted = true;
             break;
           }
@@ -1216,6 +1276,20 @@ class AssemblyWorkflow final : public QObject {
     isolated.clear();
     Instance m{uid(r), r->text(0), params(r)};
     auto l = window("编辑实例 · " + m.name);
+    for (const auto &field :
+         {QString("pattern_source_id"), QString("mirror_source_id")}) {
+      const auto id = m.fields.value(field).toString();
+      if (id.isEmpty())
+        continue;
+      auto source = row(id);
+      auto label =
+          new QLabel((field == "pattern_source_id" ? QString("阵列种子　")
+                                                   : QString("镜像原件　")) +
+                     (source ? source->text(0) : QString("已删除")));
+      label->setTextFormat(Qt::PlainText);
+      label->setObjectName(field);
+      l->addWidget(label);
+    }
     auto lock = new QCheckBox("锁定位置");
     lock->setObjectName("instanceLock");
     lock->setChecked(m.fields.value("locked").toBool());
@@ -1526,6 +1600,7 @@ class AssemblyWorkflow final : public QObject {
         moveInstance(m.fields, Mat::Identity() - 2 * n * n.transpose(),
                      offset->value() * n);
         if (copy->isChecked()) {
+          m.fields["mirror_source_id"] = m.id;
           m.id.clear();
           m.name = unique(m.name + "-mir");
           m.fields["order"] = root()->childCount() + draft.size() + 1;
@@ -1895,6 +1970,7 @@ class AssemblyWorkflow final : public QObject {
                              origin[2]->value());
       auto direction = axisVector(axis);
       Vec nAxis(direction.x(), direction.y(), direction.z());
+      auto nextName = patternNames("-rad-");
       for (int i = 1; i < n; ++i) {
         auto turn = Eigen::AngleAxisd(i * step * rad, nAxis.normalized())
                         .toRotationMatrix();
@@ -1902,7 +1978,9 @@ class AssemblyWorkflow final : public QObject {
           auto d = seed.fields;
           moveInstance(d, turn, center);
           d["order"] = root()->childCount() + draft.size() + 1;
-          draft << Instance{{}, unique(seed.name + "-rad"), d};
+          d["pattern_source_id"] = seed.id;
+          d["pattern_index"] = QVariantList{i};
+          draft << Instance{{}, nextName(seed.name), d};
         }
       }
       render(true, preview->isChecked());
@@ -2005,6 +2083,7 @@ class AssemblyWorkflow final : public QObject {
         say("请选择不同的方向，总数应在 2 至 1000 之间", true);
         return;
       }
+      auto nextName = patternNames("-lin-");
       for (int y = 0; y < ny; y++)
         for (int x = 0; x < nx; x++)
           if (x || y)
@@ -2021,7 +2100,9 @@ class AssemblyWorkflow final : public QObject {
                 }
               }
               d["order"] = root()->childCount() + draft.size() + 1;
-              draft << Instance{{}, unique(seed.name + "-lin"), d};
+              d["pattern_source_id"] = seed.id;
+              d["pattern_index"] = QVariantList{x, y};
+              draft << Instance{{}, nextName(seed.name), d};
             }
       render(true, preview->isChecked());
       say(QString("共 %1 个实例（含 %2 个原实例）")
@@ -2168,7 +2249,14 @@ class AssemblyWorkflow final : public QObject {
     }
     if (event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-      safe([&] { group ? escapeGroup() : cancelStep(); });
+      if (!candidates.empty()) {
+        clearCandidates();
+        safe([&] {
+          render(false);
+          say("已取消候选 · 继续选择实例");
+        });
+      } else
+        safe([&] { group ? escapeGroup() : cancelStep(); });
       return true;
     }
     if (group && candidates.empty() && event->type() == QEvent::Leave) {
@@ -2215,6 +2303,11 @@ class AssemblyWorkflow final : public QObject {
     }
     if ((form && !partitionTargets) || e->modifiers().testFlag(Qt::AltModifier))
       return false;
+    if (!candidates.empty() && e->type() == QEvent::MouseButtonPress &&
+        e->button() == Qt::MiddleButton) {
+      safe([&] { confirmCandidate(); });
+      return true;
+    }
     if (choosing && e->type() == QEvent::MouseButtonPress &&
         e->button() == Qt::MiddleButton) {
       safe([&] { complete(); });
@@ -2222,16 +2315,12 @@ class AssemblyWorkflow final : public QObject {
     }
     if (group && e->type() == QEvent::MouseButtonPress &&
         e->button() == Qt::MiddleButton) {
-      if (!candidates.empty()) {
-        safe([&] { confirmCandidate(); });
-        return true;
-      }
       endPick();
       items->setFocus();
       say("已完成选择 · 请选择移除、替换或添加");
       return true;
     }
-    if (group && !candidates.empty()) {
+    if (!candidates.empty()) {
       if (e->type() == QEvent::MouseButtonPress &&
           e->button() == Qt::RightButton) {
         QMenu options;
@@ -2305,7 +2394,7 @@ class AssemblyWorkflow final : public QObject {
                   start.x() <= end.x());
       else {
         QStringList matches;
-        auto id = hit(end, nullptr, group ? &matches : nullptr);
+        auto id = hit(end, nullptr, (group || choosing) ? &matches : nullptr);
         if (matches.size() > 1) {
           candidates = matches;
           pickMods = e->modifiers();
@@ -2459,10 +2548,13 @@ public:
       say("装配构建完成 · 已更新实例物理组");
     });
     connect(w->action_undo_, &QAction::triggered, this,
-            [this] { safe([&] { undo(); }); });
+            [this] { safe([&] { replay(false); }); });
+    connect(w->action_redo_, &QAction::triggered, this,
+            [this] { safe([&] { replay(true); }); });
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
       resetGroup();
       history.clear();
+      future.clear();
       cache.clear();
       closeForm();
       QSignalBlocker textGuard(filter), colorGuard(colors);

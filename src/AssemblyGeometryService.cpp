@@ -61,6 +61,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
     };
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
+    QList<QPair<gmsh::vectorpair, double>> childSeeds;
     QSet<QString> localInstances;
     for (const auto &set : sets) {
       const auto members = set.toMap().value("instance_regions").toMap();
@@ -108,7 +109,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
       };
       const bool model = instance.value("type") == "ModelInstance";
       const auto sources = model ? instance.value("components").toList() : QVariantList{instance};
-      if (sources.isEmpty()) throw std::runtime_error("Source model missing, empty or nested.");
+      if (sources.isEmpty())
+        throw std::runtime_error("Source model missing, empty or cyclic.");
       gmsh::vectorpair imported;
       for (const auto& value : sources) {
         const auto child = value.toMap();
@@ -136,7 +138,14 @@ AssemblyGeometryService::build(const QVariantList &instances,
           gmsh::model::occ::importShapes(file, entities, true, "brep");
         }
         if (entities.empty()) throw std::runtime_error("No geometry in assembly instance.");
-        if (model) place(child, entities);
+        if (model) {
+          place(child, entities);
+          for (const auto &pose : child.value("parent_poses").toList())
+            place(pose.toMap(), entities);
+          if (child.value("independent").toBool() &&
+              child.value("mesh_size").toDouble() > 0)
+            childSeeds.append({entities, child.value("mesh_size").toDouble()});
+        }
         imported.insert(imported.end(), entities.begin(), entities.end());
       }
       // Match the source geometry before placement. The same part can be
@@ -211,6 +220,11 @@ AssemblyGeometryService::build(const QVariantList &instances,
     }
 
     gmsh::model::occ::synchronize();
+    for (const auto &source : childSeeds) {
+      gmsh::vectorpair vertices;
+      gmsh::model::getBoundary(source.first, vertices, false, false, true);
+      gmsh::model::mesh::setSize(vertices, source.second);
+    }
     for (const auto& group : instance_groups) {
       if (group.dim < 0 || group.tags.empty()) {
         continue;
