@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，基线 `6be4ddb`，2026-12-25。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R16 接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -28,6 +28,8 @@
 ## 1　连接自己的 AI 客户端
 
 ### 1.1　先打开目标桌面窗口
+
+**特征重建期间先检查忙碌状态。** 若 `cae_session_get` 返回 `editor_busy=true`，等待桌面结束编辑，再重新读取版本和对象。重建取消会保留已暂存的参数。读到 `pending=true` 时需确认是否已重新生成。核对 `suppressed` 和 `regeneration_failed` 可区分手动抑制与重建失败导致的抑制。见 [R16 工字梁示例](p0-r16/verification.md)。
 
 **并排视口共用一个桌面桥接端口。** 单击目标视口后先调用 `cae_session_get`，检查 `model_name` 和 `model_attributes`（说明及已填物理常数，旧工程可为空）。切到另一个模型会更新会话，即使工程路径相同也要重取 `session_id`、`project_uuid` 和 `model_revision`，再读回模型。遇到 `SESSION_MISMATCH` 时先确认当前模型，禁止直接重放旧写请求。见 [R15 双视口示例](p0-r15/verification.md)。
 

@@ -41,6 +41,7 @@
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <exception>
 #include <gmsh.h>
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
@@ -142,6 +143,7 @@ class PartOperations final : public QWidget {
   QString operation = "CutExtrude", datum, editingId;
   std::optional<gp_Pnt> sessionOrigin;
   gp_Pnt supportPoint, targetCenter;
+  QVariantList referenceEdge;
   int extent = 0, targetIndex = 0, targetKind = 0;
   double reverseDepth = 10, shellArea = 0;
   QComboBox *originMode, *planeMode, *referenceAxis;
@@ -275,6 +277,8 @@ class PartOperations final : public QWidget {
     previewAxes.clear();
     dismiss();
     editingId.clear();
+    if (replacingFailed && failed && rebuildLabel)
+      displayRebuild(true);
     replacingFailed = false;
     if (!restoreMesh.isEmpty()) {
       auto mesh = restoreMesh;
@@ -495,14 +499,37 @@ class PartOperations final : public QWidget {
     return path;
   }
   void paintEvent(QPaintEvent *) override {
+    const bool markFailure =
+        phase == Idle && failed && w->module_tabs_->currentIndex() == 1 &&
+        failed->owner == owner &&
+        failed->session == w->model_session_.session_id() &&
+        failed->revision == w->model_session_.revision() &&
+        rebuildLabel->isVisible();
     if (shape.IsNull() || !v->renderer_ ||
-        (w->module_tabs_->currentIndex() != 2 && phase == Idle))
+        (w->module_tabs_->currentIndex() != 2 && phase == Idle && !markFailure))
       return;
     if (!part() || dataOf(part())["brep"].toString() != file)
       return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     try {
+      if (markFailure) {
+        const auto at = project(failed->point);
+        p.setPen(QPen(QColor("#ff6347"), 3));
+        p.drawEllipse(at, 9, 9);
+        p.drawLine(at - QPointF(15, 0), at + QPointF(15, 0));
+        p.drawLine(at - QPointF(0, 15), at + QPointF(0, 15));
+        if (!failed->edge.IsNull())
+          p.drawPolyline(projectedEdge(failed->edge));
+        const QString text = failed->edgeFailure ? "原定向边" : "原支承位置";
+        QRectF tag(at + QPointF(14, -34), QSizeF(100, 25));
+        tag.moveLeft(qBound(0., tag.left(), qMax(0., width() - tag.width())));
+        tag.moveTop(qBound(0., tag.top(), qMax(0., height() - tag.height())));
+        p.fillRect(tag, QColor("#a23620"));
+        p.setPen(Qt::white);
+        p.drawText(tag, Qt::AlignCenter, text);
+        return;
+      }
       if (phase == Sketch || phase == Edge || phase == Origin) {
         p.setPen(QPen(QColor("#f4c754"), 2));
         p.setBrush(QColor(255, 200, 30, 24));
@@ -743,6 +770,37 @@ class PartOperations final : public QWidget {
   }
   // Keep the original feature and group IDs. The order of solids returned
   // by the splitter is not a persistent identity.
+  class ReplayProgress final : public QDialog {
+    QLabel *label;
+    QProgressBar *bar;
+    QPushButton *stop;
+    bool stopped = false;
+
+  public:
+    explicit ReplayProgress(QWidget *parent) : QDialog(parent) {
+      setObjectName("featureProgress");
+      setWindowTitle("重新生成部件");
+      setWindowModality(Qt::ApplicationModal);
+      setMinimumWidth(340);
+      auto l = new QVBoxLayout(this);
+      l->addWidget(label = new QLabel("准备重新生成…"));
+      l->addWidget(bar = new QProgressBar);
+      stop = new QPushButton("取消");
+      stop->setObjectName("cancelRegeneration");
+      l->addWidget(stop, 0, Qt::AlignRight);
+      connect(stop, &QPushButton::clicked, this, &ReplayProgress::reject);
+    }
+    void reject() override {
+      stopped = true;
+      label->setText("正在取消，等待当前计算结束…");
+      stop->setEnabled(false);
+    }
+    bool wasCanceled() const { return stopped; }
+    void setRange(int a, int b) { bar->setRange(a, b); }
+    int maximum() const { return bar->maximum(); }
+    void setLabelText(QString s) { label->setText(s); }
+    void setValue(int i) { bar->setValue(i); }
+  };
   struct Replay {
     Row *target = nullptr, *last = nullptr, *profileOwner = nullptr;
     const SketchDocument *edited = nullptr;
@@ -752,6 +810,12 @@ class PartOperations final : public QWidget {
     QStringList parentGroups;
     QList<ModelEdit> edits;
     QStringList files;
+    QSet<Row *> affected;
+    ReplayProgress *progress = nullptr;
+    QString session;
+    qint64 revision = 0;
+    enum Reference { None, Support, Direction } broken = None;
+    bool cancelled = false;
     bool committed = false;
     ~Replay() {
       if (!committed)
@@ -760,6 +824,50 @@ class PartOperations final : public QWidget {
     }
   };
   Replay *replay = nullptr;
+  // The GUI owns the transaction and tree. Only the isolated kernel call
+  // runs off-thread; wait for its return before destroying staged files.
+  void checkReplay() {
+    if (!replay)
+      return;
+    replay->cancelled = replay->progress->wasCanceled();
+    require(!replay->cancelled, "已取消重新生成");
+    require(replay->session == w->model_session_.session_id() &&
+                replay->revision == w->model_session_.revision(),
+            "模型已改变，已停止重建");
+  }
+  void checkpoint(int i, Row *item) {
+    auto p = replay->progress;
+    p->setLabelText(QString("正在重新生成 %1 / %2 · %3")
+                        .arg(i + 1)
+                        .arg(p->maximum())
+                        .arg(item->text(0)));
+    p->setValue(i);
+    checkReplay();
+  }
+  template <class Work> void kernel(Work work) {
+    if (!replay) {
+      work();
+      return;
+    }
+    checkReplay();
+    std::exception_ptr error;
+    std::unique_ptr<QThread> worker(QThread::create([&] {
+      try {
+        work();
+      } catch (...) {
+        error = std::current_exception();
+      }
+    }));
+    // A modal tool or timer may run a nested event loop while the worker
+    // finishes. Check the thread itself so completion cannot be lost.
+    worker->start();
+    do {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 8);
+    } while (!worker->wait(8));
+    checkReplay();
+    if (error)
+      std::rethrow_exception(error);
+  }
   QString retryId;
   QVariantMap partitionSpec;
   QString partitionMethod;
@@ -880,8 +988,7 @@ class PartOperations final : public QWidget {
       for (auto f : rows(root("Features"))) {
         auto d = dataOf(f);
         if (d["part"] == r->text(0))
-          require(!d["suppressed"].toBool() && !d["pending"].toBool(),
-                  "请先恢复抑制项并重新生成部件");
+          require(!d["pending"].toBool(), "请先重新生成待更新的特征");
       }
     }
     require(!result.IsNull() && BRepCheck_Analyzer(result).IsValid(),
@@ -1013,7 +1120,8 @@ class PartOperations final : public QWidget {
     // part.
     gmsh::option::setNumber("Mesh.MeshSizeFromCurvature",
                             qMax(28., savedCurvature));
-    bool ok = mesh_current_model(mesh, &err);
+    bool ok = false;
+    kernel([&] { ok = mesh_current_model(mesh, &err); });
     require(ok, err);
     std::vector<size_t> nodes;
     std::vector<double> coords, uv;
@@ -1080,6 +1188,7 @@ class PartOperations final : public QWidget {
         TopExp::MapShapes(shape, TopAbs_SOLID, solids);
         return;
       }
+      checkpoint(replay->progress->maximum() - 1, replay->target);
       edits = replay->edits;
     } else {
       auto params = geo;
@@ -1239,6 +1348,7 @@ class PartOperations final : public QWidget {
         {"normal", xyz(n)},
         {"x_axis", xyz(u)},
         {"support_point", xyz(supportPoint)},
+        {"orientation_edge", referenceEdge},
         {"datum_plane", datum},
         {"keep_internal", keepInternal && operation == "SolidExtrude"},
         {"edge_orientation", orientation->currentIndex()},
@@ -1255,6 +1365,7 @@ class PartOperations final : public QWidget {
   void readExtrusion(const QVariantMap &d) {
     operation = d["type"].toString();
     keepInternal = d["keep_internal"].toBool();
+    referenceEdge = d["orientation_edge"].toList();
     origin = gp_Pnt(coords(d["origin"]));
     supportPoint = d.contains("support_point")
                        ? gp_Pnt(coords(d["support_point"]))
@@ -1481,30 +1592,68 @@ class PartOperations final : public QWidget {
     commit(result, false);
   }
 
-  // Follow explicit parents. Reject a missing link, a cycle or an ambiguous
-  // branch before producing any replacement geometry.
+  // Stable topological order: two children of one parent may coexist. The
+  // replay order of independent operations follows their creation order.
   QList<Row *> history(Row *r) {
     QList<Row *> remaining, ordered;
-    for (auto f : rows(root("Features")))
-      if (dataOf(f)["part"] == r->text(0))
-        remaining << f;
-    QString parent;
-    while (!remaining.isEmpty()) {
-      Row *next = nullptr;
-      for (auto f : remaining) {
-        auto d = dataOf(f);
-        if (d["parent_feature"].toString() != parent)
-          continue;
-        require(!next && !d.contains("unresolved_parent_feature"),
-                "父特征引用不唯一");
-        next = f;
-      }
-      require(next, "特征链缺少父项或存在循环");
-      ordered << next;
-      remaining.removeOne(next);
-      parent = next->text(0);
+    QSet<QString> names, emitted;
+    for (auto f : rows(root("Features"))) {
+      auto d = dataOf(f);
+      if (d["part"] != r->text(0))
+        continue;
+      require(!names.contains(f->text(0)) &&
+                  !d.contains("unresolved_parent_feature"),
+              "父特征引用不唯一，请先修复引用");
+      names.insert(f->text(0));
+      remaining << f;
+    }
+    while (!remaining.empty()) {
+      auto it = std::find_if(remaining.begin(), remaining.end(), [&](Row *f) {
+        auto parent = dataOf(f)["parent_feature"].toString();
+        return parent.isEmpty() || emitted.contains(parent);
+      });
+      require(it != remaining.end(), "特征缺少父项或存在循环，请检查父特征");
+      auto f = *it;
+      require(ordered.empty() ||
+                  !dataOf(f)["parent_feature"].toString().isEmpty(),
+              "部件存在多个基本特征");
+      ordered << f;
+      emitted.insert(f->text(0));
+      remaining.erase(it);
     }
     return ordered;
+  }
+
+  QSet<Row *> relatives(const QList<Row *> &chain, QSet<Row *> chosen,
+                        bool parents = false) {
+    QHash<QString, Row *> index;
+    for (auto f : chain)
+      index.insert(f->text(0), f);
+    for (int i = 0; i < chain.size(); ++i) {
+      auto f = chain[parents ? chain.size() - 1 - i : i];
+      auto parent = index.value(dataOf(f)["parent_feature"].toString());
+      if (!parent)
+        continue;
+      if (parents && chosen.contains(f))
+        chosen.insert(parent);
+      if (!parents && chosen.contains(parent))
+        chosen.insert(f);
+    }
+    return chosen;
+  }
+  QSet<Row *> featureSelection(Row *focus, const QList<Row *> &chain) {
+    QSet<Row *> picked;
+    for (auto item : w->part_tree_->selectedItems()) {
+      auto f = w->model_tree_adapter_->item_for_id(
+          core::ObjectId(item->data(0, Qt::UserRole).toString()));
+      if (f && f->parent() == root("Features"))
+        picked.insert(f);
+    }
+    if (!picked.contains(focus))
+      return {focus};
+    for (auto f : picked)
+      require(chain.contains(f), "批量操作仅支持同一部件内的特征");
+    return picked;
   }
 
   gp_XYZ coords(QVariant value) {
@@ -1514,11 +1663,40 @@ class PartOperations final : public QWidget {
                   xyz.at(2).toDouble());
   }
 
+  TopoDS_Edge findReferenceEdge() const {
+    if (referenceEdge.size() != 2)
+      return {};
+    const auto point = referenceEdge[0].toList(),
+               direction = referenceEdge[1].toList();
+    if (point.size() != 3 || direction.size() != 3)
+      return {};
+    gp_Pnt at(point[0].toDouble(), point[1].toDouble(), point[2].toDouble());
+    gp_Vec along(direction[0].toDouble(), direction[1].toDouble(),
+                 direction[2].toDouble());
+    if (!(along.Magnitude() > 1e-9))
+      return {};
+    for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
+      auto edge = TopoDS::Edge(it.Current());
+      if (BRep_Tool::Degenerated(edge))
+        continue;
+      BRepAdaptor_Curve curve(edge);
+      if (curve.GetType() == GeomAbs_Line &&
+          curve.Line().Direction().IsParallel(gp_Dir(along), 1e-7) &&
+          onCurve(edge, at))
+        return edge;
+    }
+    return {};
+  }
   void replayExtrusion(const QVariantMap &d) {
     readExtrusion(d);
-    if (datum.isEmpty())
-      require(!findSupport().IsNull(),
-              "草图的父面引用失效，请重新选择草图平面和方向");
+    if (datum.isEmpty() && findSupport().IsNull()) {
+      replay->broken = Replay::Support;
+      require(false, "草图的父面引用失效，请重新选择草图平面和方向");
+    }
+    if (!referenceEdge.empty() && findReferenceEdge().IsNull()) {
+      replay->broken = Replay::Direction;
+      require(false, "定向边失效，请重选支承面及定向边或参考轴");
+    }
     auto sketch = byName("Sketches", d["sketch"].toString());
     require(sketch, "加工草图已丢失");
     if (replay->profileOwner == replay->target && replay->edited) {
@@ -1568,34 +1746,53 @@ class PartOperations final : public QWidget {
       plan.edited = source;
       source = nullptr;
     }
-    require(dataOf(base)["type"] == "Extrude" &&
+    const auto operation = dataOf(base)["type"].toString();
+    require(QStringList{"Extrude", "Revolve", "Sweep"}.contains(operation) &&
                 dataOf(r).value("base_shape", "Solid") == "Solid",
-            "此特征链需要三维实体拉伸基体");
+            "重新生成需要三维实体基体");
     w->model_tree_->setCurrentItem(r);
     require(load() && part() == r, "无法读取上一次保存的部件");
     if (action == "delete") {
-      require(index > 0, "请从部件菜单删除包含基本特征的整个部件");
-      while (chain.size() > index) {
-        auto remove = patch(chain.takeLast(), {});
+      require(!plan.affected.contains(base),
+              "请从部件菜单删除包含基本特征的整个部件");
+      for (int j = chain.size() - 1; j >= 0; --j) {
+        if (!plan.affected.contains(chain[j]))
+          continue;
+        auto remove = patch(chain.takeAt(j), {});
         remove.action = ModelEdit::Remove;
         plan.edits << remove;
       }
     }
     QList<Row *> active;
+    QSet<QString> enabled;
     for (int i = 0; i < chain.size(); ++i) {
       auto f = chain[i];
       auto d = dataOf(f);
       bool disabled = d["suppressed"].toBool();
-      if (action == "suppress" && i >= index)
+      const bool autoSuppressed = d["regeneration_failed"].toBool();
+      if ((action == "edit" || action == "regenerate") && autoSuppressed &&
+          (!i || enabled.contains(d["parent_feature"].toString())))
+        disabled = false;
+      if ((action == "suppress" || action == "keep") &&
+          plan.affected.contains(f))
         disabled = true;
-      if ((action == "resume" && i <= index) || action == "all")
+      if ((action == "resume" && plan.affected.contains(f)) || action == "all")
         disabled = false;
       require(i || !disabled, "不能抑制基本特征");
-      if (disabled != d["suppressed"].toBool())
-        plan.edits << patch(f, {{"suppressed", disabled}});
+      // Explicitly suppressed siblings remain suppressed after a repair.
+      const bool failedNow = action == "keep" && plan.affected.contains(f) &&
+                             !d["suppressed"].toBool();
+      const bool retryLater =
+          disabled && (failedNow || autoSuppressed) &&
+          !(action == "suppress" && plan.affected.contains(f));
+      if (disabled != d["suppressed"].toBool() || autoSuppressed != retryLater)
+        plan.edits << patch(
+            f, {{"suppressed", disabled}, {"regeneration_failed", retryLater}});
       if (disabled)
         continue;
-      require(i == active.size(), "请先恢复父特征");
+      require(!i || enabled.contains(d["parent_feature"].toString()),
+              "请先恢复父特征");
+      enabled.insert(f->text(0));
       active << f;
       QVariantMap values;
       if (d["pending"].toBool()) {
@@ -1618,12 +1815,24 @@ class PartOperations final : public QWidget {
     plan.target = base;
     auto sketch = byName("Sketches", dataOf(base)["sketch"].toString());
     require(sketch, "找不到基础草图");
-    SketchDocument original;
+    SketchDocument original, path;
+    const bool pathEdit = operation == "Sweep" &&
+                          w->editing_feature_id_ == keyOf(base) &&
+                          w->draft_definition_["editing_path"].toBool();
+    if (operation == "Sweep") {
+      auto route = byName("Sketches", dataOf(base)["path_sketch"].toString());
+      require(route && path.from_yaml_string(
+                           pathEdit ? w->active_sketch_doc_->to_yaml_string()
+                                    : dataOf(route)["data"].toString()),
+              "找不到扫掠路径");
+      if (pathEdit)
+        plan.edits << patch(route, {{"data", path.to_yaml_string()}});
+    }
     if (!source) {
       require(original.from_yaml_string(dataOf(sketch)["data"].toString()),
               "无法读取基础草图");
       source = &original;
-    } else if (w->editing_feature_id_ == keyOf(base)) {
+    } else if (!pathEdit && w->editing_feature_id_ == keyOf(base)) {
       plan.edits << patch(sketch, {{"data", source->to_yaml_string()}});
     }
     const double distance = plan.definitions[base]["distance"].toDouble();
@@ -1632,8 +1841,18 @@ class PartOperations final : public QWidget {
     auto brep = temporary.filePath("base.brep");
     {
       ModelScope scope;
-      auto out = extrude_sketch(*source, distance, brep);
-      scope.temporary = out.gmsh_model_name.toStdString();
+      plan.progress->setRange(0, active.size() + 1);
+      checkpoint(0, base);
+      FeatureResult out;
+      kernel([&] {
+        if (operation == "Revolve")
+          out = revolve_sketch(*source, distance, brep);
+        else if (operation == "Sweep")
+          out = sweep_section(*source, path, true, brep);
+        else
+          out = extrude_sketch(*source, distance, brep);
+        scope.temporary = out.gmsh_model_name.toStdString();
+      });
       require(out.ok, out.error);
       BRep_Builder builder;
       require(BRepTools::Read(shape, brep.toUtf8().constData(), builder),
@@ -1645,6 +1864,7 @@ class PartOperations final : public QWidget {
     commit(shape, false, true);
     for (int i = 1; i < active.size(); ++i) {
       plan.target = active[i];
+      checkpoint(i, plan.target);
       auto d = plan.definitions[plan.target];
       if (machiningType(d["type"].toString())) {
         replayExtrusion(d);
@@ -1672,32 +1892,132 @@ class PartOperations final : public QWidget {
     }
   }
   QLabel *rebuildLabel;
-  QPushButton *retry;
+  QPushButton *keepChanges;
+  QDialog *failureDialog;
+  QWidget *summaryBar;
+  QString failedSession, failedStep;
+  qint64 failedRevision = 0;
+  QVariantMap failedChanges;
+  void handleFailure(bool keep) {
+    require(failedSession == w->model_session_.session_id() &&
+                failedRevision == w->model_session_.revision(),
+            "模型已改变，请重新编辑");
+    auto base = w->model_tree_adapter_->item_for_id(core::ObjectId(retryId));
+    auto target =
+        w->model_tree_adapter_->item_for_id(core::ObjectId(failedStep));
+    require(base && target, "特征已失效");
+    auto part = byName("Parts", dataOf(base)["part"].toString());
+    require(part, "找不到所属部件");
+    auto chain = history(part);
+    if (keep) {
+      require(chain.contains(target) && target != chain.first(),
+              "无法抑制基本特征");
+      rebuild(base, "keep", failedChanges, nullptr, relatives(chain, {target}));
+      return;
+    }
+    QList<ModelEdit> rollback;
+    for (auto entry : chain) {
+      auto fields = dataOf(entry);
+      if (!fields["pending"].toBool())
+        continue;
+      fields.remove("pending");
+      fields.remove("pending_values");
+      fields.remove("pending_distance");
+      auto reset = patch(entry, fields);
+      reset.action = ModelEdit::Replace;
+      reset.name = entry->text(0);
+      rollback << reset;
+    }
+    if (!rollback.empty()) {
+      auto res = w->apply_model_edits(rollback, ModelSession::Draft);
+      require(res.ok, res.error);
+    }
+    failureDialog->hide();
+    failed.reset();
+    rebuildLabel->setProperty("failedReference", QVariant());
+    update();
+    say("已撤销更改，保留上次成功生成的部件");
+  }
+  void displayRebuild(bool error) {
+    summaryBar->hide();
+    failureDialog->hide();
+    if (error) {
+      static_cast<QVBoxLayout *>(failureDialog->layout())
+          ->insertWidget(0, rebuildLabel);
+      rebuildLabel->show();
+      failureDialog->adjustSize();
+      failureDialog->move(w->mapToGlobal(QPoint(12, 110)));
+      failureDialog->show();
+      failureDialog->raise();
+    } else {
+      summaryBar->layout()->addWidget(rebuildLabel);
+      rebuildLabel->show();
+      summaryBar->show();
+    }
+  }
   bool rebuild(Row *focus, QString action, QVariantMap changes = {},
-               const SketchDocument *source = nullptr) {
+               const SketchDocument *source = nullptr,
+               QSet<Row *> affected = {}) {
+    require(!replay, "请等待当前重建结束");
     bool repair = replacingFailed && failed && keyOf(focus) == failed->feature;
     cancel();
+    failureDialog->hide();
+    summaryBar->hide();
     retryId = keyOf(focus);
     if (!w->active_sketch_doc_)
       w->module_tabs_->setCurrentIndex(1);
     Replay plan;
+    plan.affected = affected;
+    plan.session = w->model_session_.session_id();
+    plan.revision = w->model_session_.revision();
+    ReplayProgress progress(w);
+    progress.show();
+    plan.progress = &progress;
     if (repair) {
       plan.repairBase = failed->base;
       plan.repairDistance = failed->distance;
     }
     failed.reset();
+    rebuildLabel->setProperty("failedReference", QVariant());
     relocate->hide();
     QScopedValueRollback<Replay *> guard(replay, &plan);
     safe([&] { regenerate(focus, action, changes, source, plan); });
+    progress.hide();
+    if (plan.session != w->model_session_.session_id() ||
+        (!plan.committed && plan.revision != w->model_session_.revision()))
+      return false;
+    if (plan.cancelled) {
+      selected.clear();
+      safe([this] { load(); });
+      rebuildLabel->setText("已取消重新生成 · 原几何、网格和特征定义保持不变");
+      rebuildLabel->setStyleSheet("");
+      displayRebuild(false);
+      return false;
+    }
     if (!plan.committed) {
-      if (plan.target &&
+      failedStep = keyOf(plan.target ? plan.target : focus);
+      failedSession = plan.session;
+      failedRevision = plan.revision;
+      failedChanges = changes;
+      keepChanges->setEnabled(
+          plan.target &&
+          !dataOf(plan.target)["parent_feature"].toString().isEmpty() &&
+          !w->active_sketch_doc_ &&
+          (action == "regenerate" ||
+           (action == "edit" && changes.contains("distance") &&
+            dataOf(focus)["parent_feature"].toString().isEmpty())));
+      if (plan.target && plan.broken != Replay::None &&
           machiningType(dataOf(plan.target)["type"].toString()) &&
-          changes.contains("distance") && dataOf(focus)["type"] == "Extrude" &&
           !w->active_sketch_doc_ && !plan.parentPreview.isEmpty() &&
-          plan.definitions.contains(focus)) {
+          plan.definitions.contains(plan.target) &&
+          (changes.contains("distance") || action == "regenerate")) {
         auto recovery = std::make_unique<FailedEdit>();
         recovery->feature = keyOf(plan.target);
-        recovery->base = keyOf(focus);
+        recovery->base = action == "regenerate" ? QString() : keyOf(focus);
+        recovery->session = plan.session;
+        recovery->owner = owner;
+        recovery->point = supportPoint;
+        recovery->edgeFailure = plan.broken == Replay::Direction;
         recovery->revision = w->model_session_.revision();
         recovery->distance = changes["distance"].toDouble();
         recovery->parent = shape;
@@ -1711,21 +2031,39 @@ class PartOperations final : public QWidget {
       auto object = plan.target ? plan.target->text(0) : focus->text(0);
       selected.clear();
       safe([this] { load(); });
+      if (plan.target)
+        w->model_tree_->setCurrentItem(plan.target);
+      if (failed && failed->edgeFailure && referenceEdge.size() == 2) {
+        safe([this] {
+          failed->point = gp_Pnt(coords(referenceEdge[0]));
+          failed->edge = findReferenceEdge();
+        });
+      }
+      rebuildLabel->setProperty("failedReference",
+                                failed ? (failed->edgeFailure ? "edge" : "face")
+                                       : "feature");
       rebuildLabel->setText(QString("%1 重建失败 · %2。已保留上次几何与网格，请检查父特征、支承面和尺寸后重试。")
                                 .arg(object, error));
       rebuildLabel->setStyleSheet("color:#b74619");
     } else {
       rebuildLabel->setText(
-          "重建成功 · 已更新几何与网格，请复核截面和分析输入");
+          action == "keep"
+              ? "已保留更改 · "
+                "失败特征及相关子项已抑制，修正后重新生成将自动恢复"
+              : "重建成功 · 已更新几何与网格，请复核截面和分析输入");
       rebuildLabel->setStyleSheet("color:#146746");
     }
-    retry->setVisible(!plan.committed);
-    rebuildLabel->parentWidget()->show();
+    displayRebuild(!plan.committed);
+    raise();
+    update();
     return plan.committed;
   }
 
   struct FailedEdit {
-    QString feature, base;
+    QString feature, base, session, owner;
+    gp_Pnt point;
+    TopoDS_Edge edge;
+    bool edgeFailure = false;
     double distance = 0;
     qint64 revision = 0;
     TopoDS_Shape parent;
@@ -1755,7 +2093,8 @@ class PartOperations final : public QWidget {
     auto old = dataOf(parent);
     auto preview = old["mesh"].toString();
     if (repairing) {
-      require(failed && failed->revision == w->model_session_.revision() &&
+      require(failed && failed->session == w->model_session_.session_id() &&
+                  failed->revision == w->model_session_.revision() &&
                   failed->feature == keyOf(f),
               "模型已变化，请重新编辑特征");
       shape = failed->parent;
@@ -1955,29 +2294,42 @@ class PartOperations final : public QWidget {
         editSecondary(f);
       return;
     }
+    auto picked = featureSelection(f, chain);
+    const bool upstream = action == "resume" || action == "parents";
+    auto affected = relatives(chain, picked, upstream);
+    QStringList impact;
+    for (auto item : chain) {
+      if (!affected.contains(item))
+        continue;
+      const auto parent = dataOf(item)["parent_feature"].toString();
+      impact << item->text(0) +
+                    (parent.isEmpty() ? QString() : "   ←   " + parent);
+    }
     if (action == "parents" || action == "children") {
-      const bool parents = action == "parents";
-      QStringList names;
-      for (int j = 0; j < chain.size(); ++j)
-        if (parents ? j < i : j > i)
-          names << chain[j]->text(0);
-      QMessageBox info(
-          QMessageBox::Information, parents ? "显示父特征" : "显示子特征",
-          f->text(0) + "\n" + names.join(" → "), QMessageBox::Ok, w);
+      QMessageBox info(QMessageBox::Information,
+                       upstream ? "显示父特征" : "显示子特征",
+                       impact.join("\n"), QMessageBox::Ok, w);
       info.button(QMessageBox::Ok)->setText("确定");
       info.exec();
       return;
     }
     if (action == "delete" || action == "suppress") {
-      require(i > 0, "不能抑制或单独删除基本特征");
+      require(!affected.contains(chain.first()),
+              "基本特征不能单独删除或抑制，请在部件节点检查整个部件的删除影响");
       const bool remove = action == "delete";
-      QStringList affected;
-      for (auto child : chain.mid(i))
-        affected << child->text(0);
-      QString text = affected.join(" → ") + "\n" +
-                     (remove ? "以上特征将被永久删除，无法恢复。"
-                             : "以上特征将同时被抑制。");
-      text += "\n将重新生成部件，请复核实例、截面和网格。";
+      QString text = QString("已选 %1 项，影响 %2 项\n")
+                         .arg(picked.size())
+                         .arg(affected.size()) +
+                     impact.join("\n") +
+                     (remove ? "\n以上特征将被永久删除，无法恢复。"
+                             : "\n以上特征将同时被抑制。");
+      QStringList instances;
+      for (auto row : rows(root("Assembly")))
+        if (dataOf(row)["part"] == r->text(0))
+          instances << row->text(0);
+      if (!instances.empty())
+        text += "\n关联实例：" + instances.join("、");
+      text += "\n将重新生成部件，请复核截面和网格。";
       QMessageBox confirm(QMessageBox::Question,
                           remove ? "删除特征" : "抑制特征", text,
                           QMessageBox::Yes | QMessageBox::No, w);
@@ -1987,7 +2339,7 @@ class PartOperations final : public QWidget {
       if (confirm.exec() != QMessageBox::Yes)
         return;
     }
-    rebuild(f, action);
+    rebuild(f, action, {}, nullptr, affected);
   }
 
   void featureMenu(QMenu *menu, Row *f) {
@@ -2025,12 +2377,19 @@ class PartOperations final : public QWidget {
     add("显示子特征", "children", children);
     menu->addSeparator();
     bool solid = r && dataOf(r).value("base_shape", "Solid") == "Solid" &&
-                 dataOf(r).value("base_operation", "Extrude") == "Extrude";
+                 QStringList{"Extrude", "Revolve", "Sweep"}.contains(
+                     dataOf(r).value("base_operation", "Extrude").toString());
+
     add("抑制…", "suppress", solid && !base && !suppressed);
     add("恢复", "resume", solid && suppressed);
     add("恢复全部", "all", solid);
     add("重新生成", "regenerate", solid);
     add("删除…", "delete", solid && !base);
+    if (base) {
+      for (const auto &key : {"suppress", "delete"})
+        menu->findChild<QAction *>("feature_" + QString(key))
+            ->setStatusTip("基本特征不能单独删除或抑制，请操作所属部件");
+    }
   }
   QFormLayout *form(QString title) {
     dismiss();
@@ -2153,6 +2512,9 @@ class PartOperations final : public QWidget {
         up.Reverse();
       }
     }
+    referenceEdge.clear();
+    if (edgeCenter)
+      referenceEdge = {xyz(*edgeCenter), xyz(along)};
     frame = gp_Ax3(origin, n, u);
     enterSketch();
   }
@@ -2812,7 +3174,7 @@ class PartOperations final : public QWidget {
     if (e->type() == QEvent::Resize)
       setGeometry(parentWidget()->rect());
     if (e->type() == QEvent::Wheel || e->type() == QEvent::MouseMove)
-      if (phase != Idle || w->module_tabs_->currentIndex() == 2)
+      if (phase != Idle || failed || w->module_tabs_->currentIndex() == 2)
         update();
     if (phase == Sketch || phase == Idle || phase == Inspect || phase == Limit)
       return false;
@@ -4135,21 +4497,46 @@ public:
     command(assignMenu, "梁截面方向…", "beamOrientation", true, "方向");
     command(assignMenu, "属性关键字…", "previewInput", true, "输入");
     auto notice = new QWidget;
+    summaryBar = notice;
     centerLayout->addWidget(notice);
-    auto message = new QHBoxLayout(notice);
+    new QHBoxLayout(notice);
+    failureDialog = new QDialog(w, Qt::Tool);
+    failureDialog->setObjectName("regenerationFailure");
+    failureDialog->setWindowTitle("重新生成失败");
+    failureDialog->setFixedWidth(402);
+    auto layout = new QVBoxLayout(failureDialog);
+    connect(failureDialog, &QDialog::rejected, this, [this] { update(); });
+    auto options = new QHBoxLayout;
+    auto undo = new QPushButton("撤销更改");
+    undo->setObjectName("discardRebuild");
+    undo->setDefault(true);
+    keepChanges = new QPushButton("保留更改");
+    keepChanges->setObjectName("keepRebuild");
+    keepChanges->setToolTip(
+        "抑制失败特征及其子项并继续重新生成，修复后自动恢复");
+    options->addWidget(undo);
+    options->addWidget(keepChanges);
+    layout->addLayout(options);
+    connect(undo, &QPushButton::clicked, this,
+            [this] { safe([this] { handleFailure(false); }); });
+    connect(keepChanges, &QPushButton::clicked, this,
+            [this] { safe([this] { handleFailure(true); }); });
+    auto message = new QHBoxLayout;
+    layout->addLayout(message);
     auto label = new QLabel;
     label->setObjectName("rebuildNotice");
     label->setWordWrap(true);
-    message->addWidget(label, 1);
-    auto repair = new QPushButton("重新编辑拉伸");
+    notice->layout()->addWidget(label);
+    auto repair = new QPushButton("重新编辑特征");
     repair->setObjectName("repairFeature");
-    relocate = new QPushButton("重选失效草图平面…");
+    relocate = new QPushButton("重选支承面和定向边…");
     relocate->setObjectName("reselectSupport");
     message->addWidget(relocate);
     relocate->hide();
     connect(relocate, &QPushButton::clicked, this, [this] {
       safe([this] {
-        require(failed && failed->revision == w->model_session_.revision(),
+        require(failed && failed->session == w->model_session_.session_id() &&
+                    failed->revision == w->model_session_.revision(),
                 "模型已改变，请重新编辑特征");
         auto feature = w->model_tree_adapter_->item_for_id(
             core::ObjectId(failed->feature));
@@ -4159,8 +4546,6 @@ public:
     });
     message->addWidget(repair);
     rebuildLabel = label;
-    retry = repair;
-    repair->setText("重新编辑特征");
     connect(repair, &QPushButton::clicked, this, [this] {
       if (auto f = w->model_tree_adapter_->item_for_id(core::ObjectId(retryId)))
         w->feature_action_(f, "edit");
@@ -4191,12 +4576,15 @@ public:
         features->addAction("请先在模型树中选择特征")->setEnabled(false);
     });
     connect(w, &MainWindow::modelAboutToChange, notice, &QWidget::hide);
+    connect(w, &MainWindow::modelAboutToChange, failureDialog, &QWidget::hide);
     auto context = [this, notice, features](int tab) {
       features->menuAction()->setVisible(tab == 1);
-      if (tab != 1)
-        notice->hide();
       if (phase != Sketch)
         cancel();
+      if (tab != 1) {
+        notice->hide();
+        failureDialog->hide();
+      }
       for (auto b : partTools)
         b->setVisible(tab == 1);
       for (auto b : propTools)

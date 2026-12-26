@@ -1020,6 +1020,14 @@ class AssemblyWorkflow final : public QObject {
           d["model"] = source;
           d["model_workspace"] = w->inactive_models_.value(source).workspace_id;
         } else {
+          auto partsRoot = w->find_root_item("Parts");
+          auto item = partsRoot ? partsRoot->child(list->row(entry)) : nullptr;
+          check(item && item->text(0) == source, "部件列表已变化，请重新选择");
+          const auto fields =
+              item->data(0, PropertyEditor::kParamsRole).toMap();
+          check(fields["part_type"] != "DiscreteRigid" ||
+                    fields["base_shape"] != "Solid",
+                "离散刚体实体不能创建实例，请先将实体面转换为壳。");
           d["part"] = source;
           for (const auto &m : instances())
             if (m.fields["part"] == source)

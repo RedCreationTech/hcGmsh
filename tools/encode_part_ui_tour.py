@@ -1,5 +1,6 @@
 """Encode the CAE Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
 import argparse
+from bisect import bisect_left
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,7 +10,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"R15": (("models", "模型库与视口"), ("post", "结果与会话")),
+    stages = {"R16": (("definitions", "基体与刚体"), ("rebuild", "特征与恢复")),
+              "R15": (("models", "模型库与视口"), ("post", "结果与会话")),
               "R14": (("quality", "退出验证"), ("display", "分层选择")),
               "R13": (("transfer", "格式与宏"), ("schedule", "调度与 MCP")),
               "R12": (("display", "显示组与帮助"), ("recovery", "恢复与性能")),
@@ -40,14 +42,25 @@ def encode(root, output, font, batch):
         frames = sorted(folder.glob("*.jpg"), key=lambda p: int(p.stem))
         if not frames:
             raise ValueError(f"No frames in {folder}")
-        start = int(frames[0].stem)
+        stamps = [int(frame.stem) for frame in frames]
+        start = stamps[0]
+        holds = [0.0] * len(frames)
+        previous = delay = 0.0
         for number, line in enumerate((folder / "steps.txt").read_text().splitlines()):
             stamp, message = line.split(" ", 1)
             t = max(0, int(stamp) - start) / 1000 if number else 0
-            labels.append((duration + t, f"{title}    {message}"))
+            # Fast operations can finish between two captured frames. Hold the
+            # last available frame so every R16 caption stays readable.
+            if number and batch == "R16":
+                extra = max(0.0, 2.4 - (t - previous))
+                holds[max(0, bisect_left(stamps, int(stamp)) - 1)] += extra
+                delay += extra
+            previous = t
+            labels.append((duration + t + delay, f"{title}    {message}"))
         for i, frame in enumerate(frames):
             dt = ((int(frames[i + 1].stem) - int(frame.stem)) / 1000
                   if i + 1 < len(frames) else 1.2)
+            dt += holds[i]
             name = str(frame.resolve()).replace("'", "'\\''")
             timeline.extend([f"file '{name}'", f"duration {dt:.3f}"])
             duration += dt
@@ -77,7 +90,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()

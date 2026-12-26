@@ -63,7 +63,10 @@ void show_row(QTreeWidget *tree, QString key) {
     return;
   for (QTreeWidgetItemIterator it(tree); *it; ++it) {
     if ((*it)->data(0, Qt::UserRole) == key && !(*it)->isHidden()) {
-      tree->setCurrentItem(*it);
+      if ((*it)->isSelected())
+        tree->setCurrentItem(*it, 0, QItemSelectionModel::NoUpdate);
+      else
+        tree->setCurrentItem(*it);
       tree->scrollToItem(*it);
       return;
     }
@@ -76,6 +79,7 @@ void show_row(QTreeWidget *tree, QString key) {
 void MainWindow::setup_part_tree() {
   auto tree = part_tree_;
   tree->setObjectName("partModelTree");
+  tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
   tree->setHeaderHidden(true);
   tree->setIndentation(15);
   tree->setUniformRowHeights(true);
@@ -266,7 +270,9 @@ void MainWindow::refresh_part_tree() {
       if (parent) {
         if (data["suppressed"].toBool()) {
           row->setForeground(0, QColor("#848484"));
-          row->setText(0, row->text(0) + "  · 已抑制");
+          row->setText(0, row->text(0) + (data["regeneration_failed"].toBool()
+                                              ? "  · 重建失败，已抑制"
+                                              : "  · 已抑制"));
         } else if (data["pending"].toBool()) {
           row->setText(0, row->text(0) + "  · 待重新生成");
           row->setForeground(0, QColor("#b54b19"));
@@ -283,6 +289,9 @@ void MainWindow::refresh_part_tree() {
         row->setToolTip(0, QString("拉伸 %1 mm · %2")
                                .arg(data.value("distance").toString(),
                                     data.value("sketch").toString()));
+      auto dependency = data.value("parent_feature").toString();
+      if (!dependency.isEmpty())
+        row->setToolTip(0, row->toolTip(0) + "\n父特征 · " + dependency);
     }
     unassigned->setText(0, "待关联特征");
     unassigned->setHidden(!unassigned->childCount());
@@ -460,6 +469,8 @@ void MainWindow::part_definition(Item *part, const QString &source) {
     ok->setEnabled(valid);
     info->setText(
         !valid ? "请输入未使用的部件名称"
+        : type == "DiscreteRigid" && selected(shape) == "Solid"
+            ? "创建实例前，请将离散刚体实体的面转换为壳。"
         : type != "Deformable" || !three || selected(shape) != "Solid"
             ? "支持几何建模与预览。此类型的专用求解定义尚未接入。"
         : selected(method) == "Sweep"   ? "先绘制开放路径，再绘制闭合截面。"
@@ -665,9 +676,16 @@ bool MainWindow::edit_extrusion(Item *feature) {
   const bool pathEdit =
       sketchEdit && draft_definition_.value("editing_path").toBool();
   const bool cutEdit = sketchEdit && fp["type"] == "CutExtrude";
-  const bool replay = feature && part &&
-                      (params(part).value("feature") != feature->text(0) ||
-                       fp.value("pending").toBool());
+  bool replay = feature && part &&
+                (params(part).value("feature") != feature->text(0) ||
+                 fp.value("pending").toBool());
+  // A failed child can be suppressed while the base is the last active
+  // operation. Editing the base must still retry that child.
+  for (int i = 0; feature && part && !replay && i < features->childCount();
+       ++i) {
+    auto child = params(features->child(i));
+    replay = child["part"] == partName && child["regeneration_failed"].toBool();
+  }
   if (feature && (!part || (replay && !regenerate_part_))) {
     QMessageBox::information(
         this, "编辑特征", "该特征未关联到部件或已有后续特征，不能独立重建。");
@@ -873,7 +891,8 @@ bool MainWindow::edit_extrusion(Item *feature) {
   flip->setChecked(old < 0);
   layout->addRow(flip);
   QCheckBox *regenerate = nullptr;
-  if (feature && operation == "Extrude" && shape == "Solid" && !sketchEdit) {
+  if (feature && (operation == "Extrude" || revolving) && shape == "Solid" &&
+      !sketchEdit) {
     regenerate = new QCheckBox("确定时重新生成", &dialog);
     regenerate->setObjectName("featureRegenerate");
     regenerate->setChecked(true);

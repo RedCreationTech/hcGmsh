@@ -1,5 +1,6 @@
 #include "UiTourRecording.h"
 #include "gmp/MainWindow.h"
+#include "gmp/ModelTreeAdapter.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
@@ -236,6 +237,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "not editing draft");
   };
   auto mark = [&](QString label) {
+    if (batchB == 4 || batchB == 5)
+      qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
       qInfo().noquote() << (batchB >= 14   ? "R08"
                             : batchB >= 12 ? "R07"
@@ -904,6 +907,24 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                      radio("Solid")->isChecked() &&
                      radio("Extrude")->isChecked();
           if (choice == "Axisymmetric") {
+            mark("三维解析刚体只允许拉伸或旋转壳，二维改为平面线");
+            radio("AnalyticalRigid")->click();
+            matched &=
+                radio("Shell")->isChecked() && !radio("Solid")->isEnabled() &&
+                !radio("Sweep")->isEnabled() && radio("Revolve")->isEnabled();
+            wait(940);
+            radio("2D")->click();
+            matched &= radio("Wire")->isChecked() &&
+                       radio("Planar")->isChecked() &&
+                       !radio("Point")->isEnabled();
+            wait(810);
+            mark("切换离散刚体，检查线和点选项，再恢复可变形轴对称壳");
+            radio("DiscreteRigid")->click();
+            matched &=
+                radio("Point")->isEnabled() && !radio("Shell")->isEnabled();
+            wait(850);
+            radio("Deformable")->click();
+            radio("Shell")->click();
             radio("2D")->click();
             matched &=
                 !radio("Eulerian")->isEnabled() && !radio("Solid")->isEnabled();
@@ -1263,10 +1284,89 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               params(p->child(0))["approximate_size"].toDouble() == 400 &&
               params(f->child(1))["distance"].toDouble() == 270,
           "reload properties");
+    mark("旋转体延迟修改为 300 度，手动重新生成后改回 270 度");
+    auto before = params(p->child(1))["brep"];
+    part_tree_->expandAll();
+    defer = true;
+    dialog("extrudeDialog", 270, 300, [&] { openRow(fid); });
+    defer = false;
+    check(params(f->child(1))["pending"].toBool() &&
+              params(p->child(1))["brep"] == before,
+          "deferred revolution");
+    feature_action_(f->child(1), "regenerate");
+    check(!params(f->child(1))["pending"].toBool() &&
+              params(f->child(1))["distance"].toDouble() == 300 &&
+              params(p->child(1))["brep"] != before && key(f->child(1)) == fid,
+          "revolve replay " + findChild<QLabel *>("rebuildNotice")->text());
+    wait(900);
+    dialog("extrudeDialog", 300, 270, [&] { openRow(fid); });
+    mark("重放扫掠基体，核对原路径、实体文件和稳定标识");
+    before = params(p->child(2))["brep"];
+    feature_action_(f->child(2), "regenerate");
+    check(key(f->child(2)) == sweepId &&
+              params(f->child(2))["path_sketch"] == pathName &&
+              params(p->child(2))["brep"] != before &&
+              params(p->child(2))["volume"].toDouble() > 0,
+          "sweep replay " + findChild<QLabel *>("rebuildNotice")->text());
     model_tree_->setCurrentItem(p->child(1));
     wait(900);
+    qInfo("R16 PASS rigid matrix revolve sweep replay");
     mcpCheck();
     mcpWrite(fid, 270, 4);
+    mark("选择旋转体，用 XZ 基准面切分，再把旋转角度从 270 改为 300 度");
+    module_tabs_->setCurrentIndex(1);
+    model_tree_->setCurrentItem(p->child(1));
+    wait(600);
+    button("cellPartition");
+    auto methods = findChild<QListWidget *>("partitionMethods");
+    check(methods && methods->count() >= 2, "partition methods");
+    click(methods->viewport(),
+          methods->visualItemRect(methods->item(1)).center());
+    wait(500);
+    auto planes = findChild<QComboBox *>("partitionDatum");
+    check(planes && planes->findText("XZ 基准面") >= 0, "principal plane");
+    planes->setCurrentIndex(planes->findText("XZ 基准面"));
+    button("pickDatum");
+    wait(800);
+    button("createPartition");
+    check(f->childCount() == 5 &&
+              params(f->child(4))["parent_feature"] == f->child(1)->text(0),
+          "revolve partition");
+    auto split = key(f->child(4));
+    auto tags = params(f->child(4))["cell_groups"];
+    auto previous = params(f->child(4))["brep"];
+    part_tree_->expandAll();
+    dialog("extrudeDialog", 270, 300, [&] { openRow(fid); });
+    check(key(f->child(4)) == split &&
+              params(f->child(4))["cell_groups"] == tags &&
+              params(f->child(4))["brep"] != previous &&
+              params(f->child(1))["distance"].toDouble() == 300,
+          "revolve downstream " + findChild<QLabel *>("rebuildNotice")->text());
+    qInfo("R16 PASS downstream revolve partition");
+    mark("创建离散刚体实体，装配时检查转壳提示并取消");
+    module_tabs_->setCurrentIndex(1);
+    partDialog(false, "DiscreteRigid");
+    tool("rect");
+    coord(-20, -15);
+    coord(20, 15);
+    dialog("extrudeDialog", 10, 30, [&] { button("sketchDone"); });
+    check(p->childCount() == 5 &&
+              params(p->child(4))["part_type"] == "DiscreteRigid",
+          "rigid solid");
+    module_tabs_->setCurrentIndex(5);
+    wait(600);
+    button("instanceCreate");
+    auto sources = findChild<QListWidget *>("instanceParts");
+    check(sources && sources->count() == 5, "instance sources");
+    sources->setCurrentRow(4);
+    wait(1100);
+    button("instanceOk");
+    auto feedback = findChild<QLabel *>("instanceFeedback");
+    check(feedback && feedback->text().contains("转换为壳") &&
+              !find_root_item("Assembly")->childCount(),
+          "invalid rigid instance");
+    button("instanceCancel");
+    qInfo("R16 PASS discrete rigid instance rejected");
     check(unexpected.isEmpty(), unexpected);
     qInfo("part_ui_r03_base PASS axisymmetric shell twist size=400 revolve=270 "
           "sketch_cancel MCP");
@@ -3371,11 +3471,15 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         QTimer answerTimer;
         answerTimer.setSingleShot(true);
         bool seen = false, impact = false;
+        const bool multiple = part_tree_->selectedItems().size() > 1;
         connect(&answerTimer, &QTimer::timeout, this, [&] {
           if (auto box = qobject_cast<QMessageBox *>(
                   QApplication::activeModalWidget())) {
             seen = true;
             impact = box->text().contains(feature(2)->text(0));
+            if (multiple && answer >= 0)
+              impact &= box->text().contains("已选 2 项") &&
+                        box->text().contains("关联实例");
             auto b = box->button(answer < 0 ? QMessageBox::Ok
                                  : answer   ? QMessageBox::Yes
                                             : QMessageBox::No);
@@ -3455,12 +3559,207 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       check(params(feature(0))["pending"].toBool() &&
                 prop()["mesh"] == stableMesh,
             "defer");
+      mark("重建中取消，核对临时结果丢弃、原网格与待生成参数保留");
+      auto revision = model_session_.revision();
+      auto originalHash = mesh_snapshot_.mesh_sha256;
+      bool cancelled = false, busyDuringReplay = false;
+      QTimer tick;
+      connect(&tick, &QTimer::timeout, this, [&] {
+        if (auto stop = findChild<QPushButton *>("cancelRegeneration");
+            stop && stop->isVisible()) {
+          tick.stop();
+          cancelled = true;
+          auto state = native_model_rpc("cae_session_get", {});
+          busyDuringReplay = state["editor_busy"].toBool() &&
+                             state["model_revision"].toInteger() == revision;
+          if (record)
+            wait(780);
+          stop->click();
+        }
+      });
+      tick.start(1);
+      feature_action_(feature(0), "regenerate");
+      tick.stop();
+      check(cancelled && busyDuringReplay &&
+                params(feature(0))["pending"].toBool() &&
+                model_session_.revision() == revision &&
+                prop()["mesh"] == stableMesh &&
+                mesh_snapshot_.mesh_sha256 == originalHash &&
+                findChild<QLabel *>("rebuildNotice")->text().contains("已取消"),
+            "rebuild cancel");
+      wait(800);
+      qInfo("R16 PASS MCP editor_busy and unchanged revision during "
+            "cancellation");
       mark("特征 → 重新生成，检查体积和原截面指派");
       command(0, "regenerate");
       check(!params(feature(0))["pending"].toBool() &&
                 std::abs(volume() - original - 100000) < .01 &&
                 material == build_materials_block(find_root_item("Materials")),
             "deferred regeneration " + hint());
+      const auto chainPath = dir + "/chain250.gmp.yaml";
+      check(save_project(chainPath), "save checkpoint");
+      auto holeId = key(feature(1)), splitId = key(feature(2));
+      mark("在测试副本中载入同父分支，孔与切分分别依赖基本拉伸");
+      ModelEdit branch;
+      branch.kind = "Features";
+      branch.id = core::ObjectId(splitId);
+      branch.action = ModelEdit::Patch;
+      branch.params = {{"parent_feature", feature(0)->text(0)}};
+      ModelEdit archive;
+      archive.kind = "Jobs";
+      archive.name = "Beam-250";
+      archive.params = {{"status", "Completed"},
+                        {"input_text", "beam250 snapshot"},
+                        {"mesh_sha256", mesh_snapshot_.mesh_sha256}};
+      check(apply_model_edits({branch, archive}, ModelSession::Draft).ok,
+            "branch fixture");
+      model_tree_adapter_->project_document();
+      check(find_root_item("Jobs")->childCount() == 1, "missing job snapshot");
+      auto archived = params(find_root_item("Jobs")->child(0));
+      auto jobId = key(find_root_item("Jobs")->child(0));
+      auto preserved = [&] {
+        auto job = find_root_item("Jobs")->child(0);
+        check(job && key(job) == jobId && params(job) == archived &&
+                  key(feature(0)) == parent && key(feature(1)) == holeId &&
+                  key(feature(2)) == splitId &&
+                  key(instances()->child(0)) == id &&
+                  key(instances()->child(1)) == other &&
+                  material ==
+                      build_materials_block(find_root_item("Materials")),
+              "history or stable identity changed");
+      };
+      auto pair = [&] {
+        model_tree_->setCurrentItem(feature(1));
+        part_tree_->expandAll();
+        wait(300);
+        part_tree_->clearSelection();
+        for (QTreeWidgetItemIterator i(part_tree_); *i; ++i) {
+          auto ref = (*i)->data(0, Qt::UserRole).toString();
+          if (ref == holeId || ref == splitId)
+            (*i)->setSelected(true);
+        }
+        check(part_tree_->selectedItems().size() == 2, "feature multi-select");
+        wait(550);
+      };
+      mark("同时选中孔与切分，预览删除影响和关联实例，再取消");
+      pair();
+      stableMesh = prop()["mesh"];
+      command(1, "delete", 0);
+      check(prop()["mesh"] == stableMesh, "multi delete cancelled");
+      preserved();
+      mark("批量抑制两个分支，仅恢复切分，检查孔仍被抑制");
+      pair();
+      command(1, "suppress", 1);
+      check(params(feature(1))["suppressed"].toBool() &&
+                params(feature(2))["suppressed"].toBool(),
+            "multi suppress");
+      command(2, "resume");
+      check(params(feature(1))["suppressed"].toBool() &&
+                !params(feature(2))["suppressed"].toBool() &&
+                groups().size() == 2 && std::abs(volume() - 500000) < .01,
+            "sibling restored incorrectly " +
+                findChild<QLabel *>("rebuildNotice")->text());
+      preserved();
+      mark("恢复切削并抑制另一分支，准备检查失效引用");
+      command(1, "resume");
+      command(2, "suppress", 1);
+      mark("测试原定向边锚点在 220 mm 的分支，缩短至 150 mm，仅定向边失效");
+      ModelEdit edge;
+      edge.kind = "Features";
+      edge.id = core::ObjectId(holeId);
+      edge.action = ModelEdit::Patch;
+      auto edgeRef = params(feature(1))["orientation_edge"].toList();
+      check(edgeRef.size() == 2, "reference edge missing");
+      edgeRef[0] = QVariantList{5., 40., 220.};
+      edge.params = {{"orientation_edge", edgeRef}};
+      check(apply_model_edits({edge}, ModelSession::Draft).ok,
+            "orientation fixture");
+      stableMesh = prop()["mesh"];
+      revision = model_session_.revision();
+      dialog("extrudeDialog", 250, 150, [&] { openRow(parent); });
+      auto edgeNote = findChild<QLabel *>("rebuildNotice");
+      check(edgeNote->property("failedReference") == "edge" &&
+                edgeNote->text().contains("定向边失效") &&
+                prop()["mesh"] == stableMesh &&
+                model_session_.revision() == revision,
+            "edge marker " + edgeNote->text());
+      wait(1300);
+      mark("保留 150 mm 更改，自动抑制失败项，手工抑制的分支仍保持原状");
+      button("keepRebuild");
+      check(params(feature(0))["distance"].toDouble() == 150 &&
+                params(feature(1))["regeneration_failed"].toBool() &&
+                params(feature(2))["suppressed"].toBool() &&
+                !params(feature(2))["regeneration_failed"].toBool(),
+            "keep failure");
+      preserved();
+      mark("改回 250 mm，自动恢复孔，保留手工抑制的切分");
+      dialog("extrudeDialog", 150, 250, [&] { openRow(parent); });
+      check(!params(feature(1))["suppressed"].toBool() &&
+                params(feature(2))["suppressed"].toBool(),
+            "automatic resume");
+      preserved();
+      mark("延迟提交 150 mm 失败，撤销更改并清除未生成参数");
+      defer = true;
+      dialog("extrudeDialog", 250, 150, [&] { openRow(parent); });
+      defer = false;
+      command(0, "regenerate");
+      button("discardRebuild");
+      check(!params(feature(0))["pending"].toBool() &&
+                params(feature(0))["distance"].toDouble() == 250,
+            "undo delayed change");
+      stableMesh = prop()["mesh"];
+      revision = model_session_.revision();
+      preserved();
+      qInfo("R16 PASS undo keep changes automatic resume");
+      mark("缩短至 60 mm，定位失效特征和原支承点，保持上次成功几何");
+      dialog("extrudeDialog", 250, 60, [&] { openRow(parent); });
+      auto note = findChild<QLabel *>("rebuildNotice");
+      check(note->text().contains("父面引用失效") &&
+                note->property("failedReference") == "face" &&
+                model_tree_->currentItem() == feature(1),
+            "failure location " + note->text());
+      wait(1050);
+      mark("预览短梁并取消重选，核对原文件、模型版本和作业快照");
+      button("reselectSupport");
+      wait(700);
+      button("opCancel");
+      check(model_session_.revision() == revision &&
+                prop()["mesh"] == stableMesh && note->isVisible(),
+            "cancel repair");
+      preserved();
+      mark("重新拾取腹板与竖边，保留原孔草图，确认重建 60 mm 短梁");
+      button("reselectSupport");
+      view();
+      pick(5, 0, 30);
+      pick(5, 40, 30);
+      check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 1,
+            "recovered sketch " + hint());
+      button("sketchDone");
+      button("cutOk");
+      check(params(feature(0))["distance"].toDouble() == 60 &&
+                prop()["mesh"] != stableMesh &&
+                std::abs(volume() - (original - 280000)) < .01 &&
+                note->text().contains("成功"),
+            "short beam " + note->text() + hint());
+      preserved();
+      wait(900);
+      mark("另存重开，复核分支、旧作业快照及未改实例的标识");
+      auto repaired = dir + "/repaired.gmp.yaml";
+      check(save_project(repaired) && load_project(repaired),
+            "repaired reload");
+      preserved();
+      check(params(feature(2))["parent_feature"] == feature(0)->text(0) &&
+                params(feature(2))["suppressed"].toBool(),
+            "branch persistence");
+      wait(750);
+      mcpCheck();
+      qInfo("R16 PASS cancellation siblings multi-select edge face repair "
+            "stable IDs job snapshot MCP");
+      mark("重开 250 mm 链式模型，核对旧分支未写回原工程");
+      check(load_project(chainPath) && !find_root_item("Jobs")->childCount() &&
+                params(feature(2))["parent_feature"] == feature(1)->text(0),
+            "restore chain");
+      module_tabs_->setCurrentIndex(1);
       mcpCheck();
       mark("在测试副本确认级联删除，核对仅保留基础拉伸");
       command(1, "delete", 1);

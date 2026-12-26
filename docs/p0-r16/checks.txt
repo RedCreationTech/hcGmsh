@@ -1,0 +1,16 @@
+part_ui_r03_base
+R16 PASS rigid matrix revolve sweep replay
+MCP 只读自测通过 · 握手、工具清单、会话和 15 个对象一致 · 版本 11
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R16 PASS downstream revolve partition
+R16 PASS discrete rigid instance rejected
+part_ui_r03_base PASS axisymmetric shell twist size=400 revolve=270 sketch_cancel MCP
+
+part_ui_c_rebuild
+R16 PASS MCP editor_busy and unchanged revision during cancellation
+R16 PASS undo keep changes automatic resume
+MCP 只读自测通过 · 握手、工具清单、会话和 30 个对象一致 · 版本 29
+R16 PASS cancellation siblings multi-select edge face repair stable IDs job snapshot MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 18
+R03 PASS parents cascade suppress resume save deferred delete MCP
+part_ui_c_rebuild PASS depth 200 -> 60 rejected -> 240 -> 250 final base volume 500000.000000
