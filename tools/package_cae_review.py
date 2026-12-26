@@ -1,0 +1,103 @@
+"""Build the offline review portal and a portable archive. Run after the three films."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
+
+from render_cae_review import markdown
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs"
+PORTAL = DOCS / "CAE交互与MCP验收.html"
+VOLUMES = [
+    ("p0-r14-r24", "R14 – R24", "工作区到作业调度",
+     "11 批历史实录，含特征、加工、属性补充。画面对应当时版本，最新的宏与视口操作请看第二卷。"),
+    ("p0-r26", "R25 – R26", "宏、视口与队列",
+     "从新建宏、撤销、保存视图到两份计算结果同步切换。两张清单的本机判据已验证，仍需双端实机验收。"),
+    ("p0-mcp", "MCP / 45", "接口与人工交接",
+     "48 个用例与 5 段交接检查。桌面实录后展示请求和实测回执。第七章使用隔离测试端与参考程序。"),
+]
+STYLE = """
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
+header{background:#102d44;color:white;padding:32px 0 30px}main,header>div{width:min(1160px,92%);margin:auto}
+header small{letter-spacing:3px;color:#88dbd4;font-weight:650}h1{font-size:clamp(28px,4vw,46px);margin:6px 0}
+section{margin:28px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+article,details{background:#fff;border:1px solid #dbe2e7;border-radius:12px;padding:20px}
+article{border-top:4px solid #087369;display:flex;flex-direction:column}
+article>span{color:#066960;font:600 15px monospace}h2{margin:10px 0 2px;font-size:23px}
+p{color:#42586a}article p{flex:1}a{color:#006562;text-underline-offset:3px}
+article>a{font-weight:650;margin:4px 0 10px}ol{padding-left:26px}li{margin-bottom:6px}
+details{margin:14px 0;overflow:auto}summary{cursor:pointer;font-size:18px;font-weight:650}
+table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;border:1px solid #dbe2e7;text-align:left}
+th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
+@media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}}
+"""
+
+
+def build():
+    files = set()
+    cards = ""
+    links = set()
+    for folder, code, title, summary in VOLUMES:
+        base = DOCS / folder
+        data = json.loads((base / "timeline.json").read_text(encoding="utf-8"))
+        assert hashlib.sha256((base / data["movie"]).read_bytes()).hexdigest() == data["sha256"]
+        m, s = divmod(round(data["rows"][-1]["end"]), 60)
+        cards += f"""<article><span>{code}</span><h2>{title}</h2>
+        <small>{len(data['groups'])} 章　·　{len(data['rows'])} 段　·　约 {m:02d}:{s:02d}</small>
+        <p>{summary}</p><a href="{folder}/index.html">打开逐项手册 →</a>
+        <small><a href="{folder}/{data['movie']}">整片播放</a>　<a href="{folder}/timeline.json">时间索引</a></small></article>"""
+        files.update(f for f in base.iterdir() if f.suffix in {".jpg",".txt",".json",".md",".html",".mp4"})
+        html = (base / "index.html").read_text(encoding="utf-8")
+        embedded = json.JSONDecoder().raw_decode(html.split(", docs=", 1)[1])[0]
+        for content in embedded.values():
+            for url in re.findall(r'(?:href|src)="([^"]+)"', content):
+                if not url.startswith(("http", "#")):
+                    links.add((base / url.split("#")[0]).resolve())
+
+    page = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>CAE 交互与 MCP 验收</title><style>{STYLE}</style>
+<header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
+解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
+<main><section>{cards}</section>
+<h2>建议复验顺序</h2>
+<ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
+<li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
+<a href="p0-r26/index.html#MAC-20">混合撤销</a>、
+<a href="p0-r26/index.html#VUE-30">联动设置</a>、
+<a href="p0-r26/index.html#VUE-32">保存视图</a>、
+<a href="p0-r26/index.html#JOB-58">队列切换</a>和
+<a href="p0-r26/index.html#RES-17">双结果联动</a>。对照下方两张清单。</li>
+<li>第三卷从 <a href="p0-mcp/index.html#TEST-003">热膨胀棱柱</a> 到
+<a href="p0-mcp/index.html#TEST-006">人工接手</a>。再看
+<a href="p0-mcp/index.html#TEST-016">拒绝未确认提交</a> 与
+<a href="p0-mcp/index.html#TEST-046">隔离成功用例</a>。自然语言为提示示例，回执由 JSON-RPC 客户端实测。</li></ol>"""
+    for name in ["CAE现有交互补齐清单.md","CAE手册交互实施清单.md"]:
+        source = DOCS / name
+        title, rest = source.read_text(encoding="utf-8").split("\n", 1)
+        page += f"<details><summary>{title[2:]}</summary>{markdown(rest)}</details>"
+        files.add(source)
+    page += """<footer>复核记录保存在当前浏览器。迁移前请导出 JSON。历史附件中指向其他批次的原片与开发环境路径需回仓库查阅。手册链接需联网。<br>
+<a href="p0-mcp/README.md">MCP 用例原文</a>　<a href="MCP跨AI会话使用手册.md">跨会话配置</a>　
+<a href="p0-r26/checks.txt">交互测试记录</a>　<a href="p0-mcp/checks.txt">接口测试记录</a></footer></main></html>"""
+    PORTAL.write_text(page + "\n", encoding="utf-8")
+    files.update(links)
+    files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md"])
+    archive = DOCS / "GMP-ISE-Review.zip"
+    with ZipFile(archive, "w") as out:
+        out.writestr("index.html", page.replace("<title>", '<base href="docs/"><title>', 1))
+        for f in sorted(files):
+            key = f.relative_to(ROOT).as_posix()
+            if key == "docs/p0-week-20261225/README.md":
+                out.writestr(key, subprocess.check_output(["git","show","HEAD:"+key],cwd=ROOT))
+            else:
+                out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
+    with ZipFile(archive) as saved:
+        assert saved.testzip() is None
+        print(archive, len(saved.namelist()), "files")
+
+
+if __name__ == "__main__":
+    build()

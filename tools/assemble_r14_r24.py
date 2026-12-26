@@ -22,7 +22,6 @@ def build():
     OUT.mkdir(exist_ok=True)
     total = 0
     rows, groups, sources = [], [], []
-    meta = [";FFMETADATA1"]
     for batch in BATCHES:
         key = "R" + batch.upper()
         path = OUT.parent / ("p0-r" + batch)
@@ -44,17 +43,26 @@ def build():
             if code != f"{key}-{n:02d}" or cursor != start or end <= start:
                 raise ValueError(f"Discontinuous timestamp: {code}")
             rows.append(dict(id=code, group=key, title=text, start=start/20, end=end/20))
-            escaped = re.sub(r'([\\;#=])', r'\\\1', text)
-            meta += ["[CHAPTER]", "TIMEBASE=1/20", f"START={start}", f"END={end}", f"title={code}  {escaped}"]
             cursor = end
         total += int(info["nb_frames"])
         if total != cursor:
             raise ValueError(f"Incomplete index for {key}: {total} vs {cursor}")
-    with tempfile.TemporaryDirectory(dir=OUT) as temp:
+    assemble(OUT, FILM, groups, rows, sources)
+
+
+def assemble(out, film, groups, rows, sources):
+    total = round(rows[-1]["end"] * 20)
+    meta = [";FFMETADATA1"]
+    for row in rows:
+        start, end = (round(row[k] * 20) for k in ("start", "end"))
+        code, text = row["id"], row["title"]
+        escaped = re.sub(r'([\\;#=])', r'\\\1', text)
+        meta += ["[CHAPTER]", "TIMEBASE=1/20", f"START={start}", f"END={end}", f"title={code}  {escaped}"]
+    with tempfile.TemporaryDirectory(dir=out) as temp:
         temp = Path(temp)
         (temp/"list").write_text("\n".join(sources)+"\n",encoding="utf-8")
         (temp/"meta").write_text("\n".join(meta)+"\n",encoding="utf-8")
-        movie = temp / FILM.name
+        movie = temp / film.name
         sp.run(["ffmpeg","-v","error","-f","concat","-safe","0","-i",str(temp/"list"),
                 "-f","ffmetadata","-i",str(temp/"meta"),"-map","0:v:0","-map_chapters","1",
                 "-c:v","copy","-movflags","+faststart",str(movie)],check=True)
@@ -66,10 +74,11 @@ def build():
                 any(abs(float(chap[k+"_time"])-row[k]) > .001 for k in ("start","end"))):
                 raise ValueError(row)
         sp.run(["ffmpeg","-v","error","-xerror","-i",str(movie),"-f","null","-"],check=True)
-        movie.replace(FILM)
+        movie.replace(film)
     print(len(groups),len(rows),total,total/20)
-    data = dict(movie=FILM.name, sha256=digest(FILM), groups=groups, rows=rows)
-    (OUT/"timeline.json").write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    data = dict(movie=film.name, sha256=digest(film), groups=groups, rows=rows)
+    (out/"timeline.json").write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    return data
 
 
 if __name__ == "__main__":

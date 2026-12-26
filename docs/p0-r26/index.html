@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宏、视口与队列实测 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / R25 – R26</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>宏、视口与队列实测</h1><span id="stat" class="hint"></span></div>
+<p class="hint">复核两份工作清单的新增操作。目录使用合片时间，说明里的链接按两段原片定位。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "CAE-R25-R26.mp4", "sha256": "90b0ee5a905b91016303e9d289c506d69aefe722ce059226430ae32af43785b6", "groups": [{"id": "MAC", "title": "宏与撤销", "start": 0.0}, {"id": "VUE", "title": "视图与模型库", "start": 114.0}, {"id": "JOB", "title": "队列与调度", "start": 236.7}, {"id": "RES", "title": "后处理与双结果联动", "start": 272.95}], "rows": [{"id": "MAC-01", "group": "MAC", "title": "文件 → 导出部件 · STEP 转换后回读并核对损失报告", "start": 0.0, "end": 2.95}, {"id": "MAC-02", "group": "MAC", "title": "文件 → 导入部件 · STEP 校验、命名和确认", "start": 2.95, "end": 10.65}, {"id": "MAC-03", "group": "MAC", "title": "文件 → 导出部件 · IGS 转换后回读并核对损失报告", "start": 10.65, "end": 13.7}, {"id": "MAC-04", "group": "MAC", "title": "文件 → 导入部件 · IGS 校验、命名和确认", "start": 13.7, "end": 20.95}, {"id": "MAC-05", "group": "MAC", "title": "文件 → 导出部件 · INP 转换后回读并核对损失报告", "start": 20.95, "end": 24.05}, {"id": "MAC-06", "group": "MAC", "title": "文件 → 导入部件 · INP 校验、命名和确认", "start": 24.05, "end": 30.55}, {"id": "MAC-07", "group": "MAC", "title": "重开工程，检查转换后的独立部件和网格文件", "start": 30.55, "end": 32.95}, {"id": "MAC-08", "group": "MAC", "title": "导出含两个实体的 STEP，核对尺寸、复合层级与文件单位", "start": 32.95, "end": 37.35}, {"id": "MAC-09", "group": "MAC", "title": "读取 STEP，选择每个实体创建独立部件，重名时整批不写入", "start": 37.35, "end": 49.05}, {"id": "MAC-10", "group": "MAC", "title": "导入二次网格，核对三个集合与未传递定义，明确确认后写入", "start": 49.05, "end": 55.1}, {"id": "MAC-11", "group": "MAC", "title": "重开工程并回写 INP，检查二次单元中间节点次序和集合成员", "start": 55.1, "end": 60.55}, {"id": "MAC-12", "group": "MAC", "title": "文件 → 宏管理器，录制手工材料和截面定义", "start": 60.55, "end": 66.9}, {"id": "MAC-13", "group": "MAC", "title": "录制期间重新打开管理器，禁止覆盖、运行、删除或重新加载", "start": 66.9, "end": 69.3}, {"id": "MAC-14", "group": "MAC", "title": "在同一工程回放，拒绝只读写入和重名冲突", "start": 69.3, "end": 73.1}, {"id": "MAC-15", "group": "MAC", "title": "修正引用和名称，预检两项，整批回放后撤销", "start": 73.1, "end": 77.0}, {"id": "MAC-16", "group": "MAC", "title": "按对象 ID 更新、重命名，核对回放结果和引用传播", "start": 77.0, "end": 79.6}, {"id": "MAC-17", "group": "MAC", "title": "录制创建、修改、重命名、删除和现有对象更新，保留操作顺序", "start": 79.6, "end": 89.45}, {"id": "MAC-18", "group": "MAC", "title": "故意让第二条命令重名，检查第一条创建和版本均已回滚", "start": 89.45, "end": 91.85}, {"id": "MAC-19", "group": "MAC", "title": "恢复操作顺序，按批内别名回放，检查临时材料未残留", "start": 91.85, "end": 94.25}, {"id": "MAC-20", "group": "MAC", "title": "撤销混合宏，核对原材料模量、对象数量和引用", "start": 94.25, "end": 96.85}, {"id": "MAC-21", "group": "MAC", "title": "创建同名宏被拒绝，多选禁用运行，取消删除不改文件", "start": 96.85, "end": 100.95}, {"id": "MAC-22", "group": "MAC", "title": "只删除测试副本，检查管理器重新加载后原宏仍在", "start": 100.95, "end": 103.35}, {"id": "MAC-23", "group": "MAC", "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限", "start": 103.35, "end": 106.75}, {"id": "MAC-24", "group": "MAC", "title": "独立 HTTP MCP 进程，令牌拒绝与握手、工具及工程身份", "start": 106.75, "end": 109.15}, {"id": "MAC-25", "group": "MAC", "title": "HTTP 客户端写入预检、幂等与旧版本拒绝，删除测试材料并撤权", "start": 109.15, "end": 111.55}, {"id": "MAC-26", "group": "MAC", "title": "关闭桥接拒绝访问，同端口重连并复核会话", "start": 111.55, "end": 114.0}, {"id": "VUE-27", "group": "VUE", "title": "模型管理器仅列出本库模型，拒绝重名并检查取消", "start": 114.0, "end": 116.85}, {"id": "VUE-28", "group": "VUE", "title": "在当前库复制 Model-B，保留源模型的作业与结果", "start": 116.85, "end": 120.35}, {"id": "VUE-29", "group": "VUE", "title": "垂直平铺同名 Plate，标题栏切换模型，核对树、网格和会话", "start": 120.35, "end": 122.75}, {"id": "VUE-30", "group": "VUE", "title": "打开联动视口管理器，取消后保持两个视角独立", "start": 122.75, "end": 126.25}, {"id": "VUE-31", "group": "VUE", "title": "全选联动选项，旋转并缩放，核对两份模型的相机", "start": 126.25, "end": 130.4}, {"id": "VUE-32", "group": "VUE", "title": "保存视图到用户 1，指定第二视口，保留当前缩放和位置", "start": 130.4, "end": 133.2}, {"id": "VUE-33", "group": "VUE", "title": "从视图工具栏应用顶视图，再用用户 1 恢复两窗视角", "start": 133.2, "end": 135.6}, {"id": "VUE-34", "group": "VUE", "title": "用户 2 仅保存朝向，放大后按当前对象重新适配", "start": 135.6, "end": 139.4}, {"id": "VUE-35", "group": "VUE", "title": "排除视口 2，独立应用等轴视图，Esc 放弃下一次视口选择", "start": 139.4, "end": 147.95}, {"id": "VUE-36", "group": "VUE", "title": "模型属性校验物理常数，录入副本说明，MCP 回读", "start": 147.95, "end": 152.05}, {"id": "VUE-37", "group": "VUE", "title": "修改副本钢材弹性模量为 70 GPa，暂不保存", "start": 152.05, "end": 155.1}, {"id": "VUE-38", "group": "VUE", "title": "MCP 独立进程读取 Model-B，核对会话和对象", "start": 155.1, "end": 158.4}, {"id": "VUE-39", "group": "VUE", "title": "在两个视口间切换，核对同名材料分别为 210 与 70 GPa", "start": 158.4, "end": 160.8}, {"id": "VUE-40", "group": "VUE", "title": "水平平铺再切回垂直，保存双视口布局并重开", "start": 160.8, "end": 168.3}, {"id": "VUE-41", "group": "VUE", "title": "上下文栏切回 Model-A，核对钢材 210 GPa 和两份作业", "start": 168.3, "end": 172.9}, {"id": "VUE-42", "group": "VUE", "title": "九个模块逐一切换，检查模型、树、对象和视口", "start": 172.9, "end": 180.7}, {"id": "VUE-43", "group": "VUE", "title": "回到副本，未保存的材料参数和对象选择仍在", "start": 180.7, "end": 183.1}, {"id": "VUE-44", "group": "VUE", "title": "保存并重开同一模型库，检查副本的网格、材料和作业", "start": 183.1, "end": 185.5}, {"id": "VUE-45", "group": "VUE", "title": "切回源模型，MCP 核对工程身份，比较原有两份历史工况", "start": 185.5, "end": 196.15}, {"id": "VUE-46", "group": "VUE", "title": "从副本选择 Web 截面，提示材料依赖并拦截同名覆盖", "start": 196.15, "end": 198.75}, {"id": "VUE-47", "group": "VUE", "title": "添加前缀，一次复制截面和材料，核对引用与独立 ID", "start": 198.75, "end": 201.15}, {"id": "VUE-48", "group": "VUE", "title": "双视口另存为独立工程，重开后核对目标和来源", "start": 201.15, "end": 207.0}, {"id": "VUE-49", "group": "VUE", "title": "反向复制 Plate 到非当前模型，检查几何文件独立", "start": 207.0, "end": 211.85}, {"id": "VUE-50", "group": "VUE", "title": "新建空白模型并重命名，检查未继承网格和作业", "start": 211.85, "end": 216.1}, {"id": "VUE-51", "group": "VUE", "title": "临时模型执行 MCP 只读拒绝、授权预检、创建与重复提交检查", "start": 216.1, "end": 218.5}, {"id": "VUE-52", "group": "VUE", "title": "确认删除临时模型，返回源模型并复核 MCP 写权限已关闭", "start": 218.5, "end": 221.05}, {"id": "VUE-53", "group": "VUE", "title": "旧工程重名部件保留待关联，唯一引用挂回正确部件", "start": 221.05, "end": 223.45}, {"id": "VUE-54", "group": "VUE", "title": "另存并重开，歧义未被静默绑定，稳定 ID 保持不变", "start": 223.45, "end": 225.85}, {"id": "VUE-55", "group": "VUE", "title": "列出两个 Beam 候选，定位第二项后取消，不允许自动关联", "start": 225.85, "end": 230.95}, {"id": "VUE-56", "group": "VUE", "title": "人工重绑并重开，核对特征 ID 和唯一引用保持不变", "start": 230.95, "end": 236.7}, {"id": "JOB-57", "group": "JOB", "title": "创建作业并选择云端队列，拦截非 HTTPS 地址与过期时间", "start": 236.7, "end": 239.6}, {"id": "JOB-58", "group": "JOB", "title": "同地址从云端切到 LIMS 队列，清除旧探测状态并定位新队列", "start": 239.6, "end": 245.7}, {"id": "JOB-59", "group": "JOB", "title": "等待提交，核对快照并在启动前取消", "start": 245.7, "end": 249.3}, {"id": "JOB-60", "group": "JOB", "title": "短时延迟后启动失败，保留输入和失败记录", "start": 249.3, "end": 254.7}, {"id": "JOB-61", "group": "JOB", "title": "修复运行程序，指定时间启动本地参考计算并核对结果", "start": 254.7, "end": 268.45}, {"id": "JOB-62", "group": "JOB", "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限", "start": 268.45, "end": 272.95}, {"id": "RES-01", "group": "RES", "title": "新进程重开工程，禁止重复提交，按原编号重新连接", "start": 272.95, "end": 278.3}, {"id": "RES-02", "group": "RES", "title": "重开工程，从作业管理器打开 Heat-40，核对场结果来源", "start": 278.3, "end": 281.3}, {"id": "RES-03", "group": "RES", "title": "切换初始帧、末帧和位移等值线，查看末帧变形及右端位移时程", "start": 281.3, "end": 284.95}, {"id": "RES-04", "group": "RES", "title": "叠加位移矢量箭头，关闭后恢复未变形轮廓", "start": 284.95, "end": 287.9}, {"id": "RES-05", "group": "RES", "title": "在 Heat-40 场上叠加低质量单元，调节缩放雅可比阈值", "start": 287.9, "end": 290.3}, {"id": "RES-06", "group": "RES", "title": "在视口拾取节点、选取路径两点并绘制沿程 XY 曲线", "start": 290.3, "end": 295.8}, {"id": "RES-07", "group": "RES", "title": "切换至 Model-A 的 Heat-20，检查数据库、场文件和时程同步", "start": 295.8, "end": 298.55}, {"id": "RES-08", "group": "RES", "title": "同模型平铺远端与本地结果，追溯两份输入并核对末帧", "start": 298.55, "end": 301.95}, {"id": "RES-09", "group": "RES", "title": "切到本地参考解，检查应变能历史与焦耳单位", "start": 301.95, "end": 305.35}, {"id": "RES-10", "group": "RES", "title": "跨模型比较，拒绝错误单位，再以米核对共同时间点与差值", "start": 305.35, "end": 310.25}, {"id": "RES-11", "group": "RES", "title": "米换算到毫米，比较两次实算位移 0.200 与 0.400 mm", "start": 310.25, "end": 312.65}, {"id": "RES-12", "group": "RES", "title": "温度从 K 转为摄氏度，检查温差仍为 20 度", "start": 312.65, "end": 315.05}, {"id": "RES-13", "group": "RES", "title": "合成时程 100001 点，接触压力换算至 MPa 并翻到末页", "start": 315.05, "end": 319.7}, {"id": "RES-14", "group": "RES", "title": "合成能量换算到 kJ，检查尾行重复时间被拒绝", "start": 319.7, "end": 324.5}, {"id": "RES-15", "group": "RES", "title": "垂直平铺 Heat-20 与 Heat-40，交替激活并检查结果文件和旧会话", "start": 324.5, "end": 326.9}, {"id": "RES-16", "group": "RES", "title": "核对两个视口的温度变量、开尔文单位与相同末帧", "start": 326.9, "end": 329.3}, {"id": "RES-17", "group": "RES", "title": "联动视口，选择共同变量并回到首帧，两份结果仍各自独立", "start": 329.3, "end": 331.7}, {"id": "RES-18", "group": "RES", "title": "关闭联动，另一窗口保留首帧，再联动切回末帧与温度", "start": 331.7, "end": 339.55}, {"id": "RES-19", "group": "RES", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 339.55, "end": 343.95}]}, docs={"MAC": "<h1 id=\"r25r26-宏视口与队列验收\">R25、R26 宏、视口与队列验收<\/h1>\n<p><a href=\"cae-ui-tour.mp4\">本机视频<\/a> · <a href=\"checks.txt\">定向记录<\/a> · <a href=\"../CAE现有交互补齐清单.md\">既有差距<\/a> · <a href=\"../CAE手册交互实施清单.md\">手册排期<\/a><\/p>\n<p>本片是 <a href=\"../p0-r14-r24/index.html\">R14～R24 总片<\/a> 之后的补充。共 62 个操作片段，272.95 秒。原总片保留当时的控件，验收新交互请看本片。MP4 仅在本机，已按顺序核对字幕标题并完整解码。<\/p>\n<table>\n<thead>\n<tr>\n<th>需求<\/th>\n<th>关键动作与判据<\/th>\n<th>画面<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>U01、A01、A02<\/td>\n<td>创建宏后在独立对话框命名，继续。录制中再次打开管理器，四个动作禁用。停止后可多选，运行禁用，取消删除后文件数不变。确认只删除两份临时副本。<\/td>\n<td><a href=\"67.jpg\">录制中<\/a><\/td>\n<\/tr>\n<tr>\n<td>U02<\/td>\n<td>对五条操作执行预检、冲突回退、回放。撤销恢复 70 GPa 和截面引用，再执行恢复 71 GPa。删除原有对象、原字段不存在等无法生成反向操作的批次不启用撤销。版本改变后按既有接口校验。<\/td>\n<td><a href=\"cae-ui-tour.mp4#t=94.25,96.85\">混合回放<\/a><\/td>\n<\/tr>\n<tr>\n<td>U03、A03<\/td>\n<td>视口 → 联动视口管理器。取消不联动，全选确定后旋转同步，排除另一视口后独立。<a href=\"results.mp4#t=51.55,66.60\">结果专项<\/a>核验同名场和帧号同步，解除联动后可独立切换。<\/td>\n<td><a href=\"128.jpg\">管理器<\/a><\/td>\n<\/tr>\n<tr>\n<td>A04、A05<\/td>\n<td>视图 → 工具栏 → 视图。保存时选目标，用户 1 保存当前位置，用户 2 自动适配。恢复方向，Esc 取消待选。视图槽随程序退出释放。<\/td>\n<td><a href=\"132.jpg\">保存<\/a><\/td>\n<\/tr>\n<tr>\n<td>U04<\/td>\n<td>打开总片 HTML，展开记录双端差异，填写两端版本与操作，刷新后导出 JSON。已用浏览器逐条查索引，未用模拟值代替客户签收。<\/td>\n<td><a href=\"../p0-r14-r24/index.html\">总片<\/a><\/td>\n<\/tr>\n<tr>\n<td>U05<\/td>\n<td>队列同地址切换，注入旧提示并检查清除状态与悬停信息。测试地址仅用于选项切换，未向其提交。<\/td>\n<td><a href=\"cae-ui-tour.mp4#t=239.60,245.70\">切换<\/a><\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n", "VUE": "<h1 id=\"r25r26-宏视口与队列验收\">R25、R26 宏、视口与队列验收<\/h1>\n<p><a href=\"cae-ui-tour.mp4\">本机视频<\/a> · <a href=\"checks.txt\">定向记录<\/a> · <a href=\"../CAE现有交互补齐清单.md\">既有差距<\/a> · <a href=\"../CAE手册交互实施清单.md\">手册排期<\/a><\/p>\n<p>本片是 <a href=\"../p0-r14-r24/index.html\">R14～R24 总片<\/a> 之后的补充。共 62 个操作片段，272.95 秒。原总片保留当时的控件，验收新交互请看本片。MP4 仅在本机，已按顺序核对字幕标题并完整解码。<\/p>\n<table>\n<thead>\n<tr>\n<th>需求<\/th>\n<th>关键动作与判据<\/th>\n<th>画面<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>U01、A01、A02<\/td>\n<td>创建宏后在独立对话框命名，继续。录制中再次打开管理器，四个动作禁用。停止后可多选，运行禁用，取消删除后文件数不变。确认只删除两份临时副本。<\/td>\n<td><a href=\"67.jpg\">录制中<\/a><\/td>\n<\/tr>\n<tr>\n<td>U02<\/td>\n<td>对五条操作执行预检、冲突回退、回放。撤销恢复 70 GPa 和截面引用，再执行恢复 71 GPa。删除原有对象、原字段不存在等无法生成反向操作的批次不启用撤销。版本改变后按既有接口校验。<\/td>\n<td><a href=\"cae-ui-tour.mp4#t=94.25,96.85\">混合回放<\/a><\/td>\n<\/tr>\n<tr>\n<td>U03、A03<\/td>\n<td>视口 → 联动视口管理器。取消不联动，全选确定后旋转同步，排除另一视口后独立。<a href=\"results.mp4#t=51.55,66.60\">结果专项<\/a>核验同名场和帧号同步，解除联动后可独立切换。<\/td>\n<td><a href=\"128.jpg\">管理器<\/a><\/td>\n<\/tr>\n<tr>\n<td>A04、A05<\/td>\n<td>视图 → 工具栏 → 视图。保存时选目标，用户 1 保存当前位置，用户 2 自动适配。恢复方向，Esc 取消待选。视图槽随程序退出释放。<\/td>\n<td><a href=\"132.jpg\">保存<\/a><\/td>\n<\/tr>\n<tr>\n<td>U04<\/td>\n<td>打开总片 HTML，展开记录双端差异，填写两端版本与操作，刷新后导出 JSON。已用浏览器逐条查索引，未用模拟值代替客户签收。<\/td>\n<td><a href=\"../p0-r14-r24/index.html\">总片<\/a><\/td>\n<\/tr>\n<tr>\n<td>U05<\/td>\n<td>队列同地址切换，注入旧提示并检查清除状态与悬停信息。测试地址仅用于选项切换，未向其提交。<\/td>\n<td><a href=\"cae-ui-tour.mp4#t=239.60,245.70\">切换<\/a><\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n", "JOB": "<h1 id=\"r25r26-宏视口与队列验收\">R25、R26 宏、视口与队列验收<\/h1>\n<p><a href=\"cae-ui-tour.mp4\">本机视频<\/a> · <a href=\"checks.txt\">定向记录<\/a> · <a href=\"../CAE现有交互补齐清单.md\">既有差距<\/a> · <a href=\"../CAE手册交互实施清单.md\">手册排期<\/a><\/p>\n<p>本片是 <a href=\"../p0-r14-r24/index.html\">R14～R24 总片<\/a> 之后的补充。共 62 个操作片段，272.95 秒。原总片保留当时的控件，验收新交互请看本片。MP4 仅在本机，已按顺序核对字幕标题并完整解码。<\/p>\n<table>\n<thead>\n<tr>\n<th>需求<\/th>\n<th>关键动作与判据<\/th>\n<th>画面<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>U01、A01、A02<\/td>\n<td>创建宏后在独立对话框命名，继续。录制中再次打开管理器，四个动作禁用。停止后可多选，运行禁用，取消删除后文件数不变。确认只删除两份临时副本。<\/td>\n<td><a href=\"67.jpg\">录制中<\/a><\/td>\n<\/tr>\n<tr>\n<td>U02<\/td>\n<td>对五条操作执行预检、冲突回退、回放。撤销恢复 70 GPa 和截面引用，再执行恢复 71 GPa。删除原有对象、原字段不存在等无法生成反向操作的批次不启用撤销。版本改变后按既有接口校验。<\/td>\n<td><a href=\"cae-ui-tour.mp4#t=94.25,96.85\">混合回放<\/a><\/td>\n<\/tr>\n<tr>\n<td>U03、A03<\/td>\n<td>视口 → 联动视口管理器。取消不联动，全选确定后旋转同步，排除另一视口后独立。<a href=\"results.mp4#t=51.55,66.60\">结果专项<\/a>核验同名场和帧号同步，解除联动后可独立切换。<\/td>\n<td><a href=\"128.jpg\">管理器<\/a><\/td>\n<\/tr>\n<tr>\n<td>A04、A05<\/td>\n<td>视图 → 工具栏 → 视图。保存时选目标，用户 1 保存当前位置，用户 2 自动适配。恢复方向，Esc 取消待选。视图槽随程序退出释放。<\/td>\n<td><a href=\"132.jpg\">保存<\/a><\/td>\n<\/tr>\n<tr>\n<td>U04<\/td>\n<td>打开总片 HTML，展开记录双端差异，填写两端版本与操作，刷新后导出 JSON。已用浏览器逐条查索引，未用模拟值代替客户签收。<\/td>\n<td><a href=\"../p0-r14-r24/index.html\">总片<\/a><\/td>\n<\/tr>\n<tr>\n<td>U05<\/td>\n<td>队列同地址切换，注入旧提示并检查清除状态与悬停信息。测试地址仅用于选项切换，未向其提交。<\/td>\n<td><a href=\"cae-ui-tour.mp4#t=239.60,245.70\">切换<\/a><\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n", "RES": "<h2 id=\"双结果联动专项\">双结果联动专项<\/h2>\n<p><a href=\"results.mp4\">后处理实录<\/a> · <a href=\"linked.jpg\">首帧截图<\/a> · <a href=\"../p0-r23/verification.md\">原作业及数据来源<\/a><\/p>\n<p>使用 Heat-20、Heat-40 两个独立 Exodus 文件。51.55 秒进入双窗，56.35 秒切换到共同的位移变量和首帧。58.75 秒解除联动，只修改当前窗，另一窗保留首帧。再次联动后两窗均显示温度 T、单位 K、末帧 F1，切换活动视口后作业和文件仍独立。脚本通过 Qt 动作、下拉控件与帧接口驱动，并核对两窗状态。此次复用已有结果，未重新提交。<\/p>\n<p>复现时使用 R23 的含两个结果的工作副本，保留配套 .work 和可读作业地址。设置 <code>GMP_R11_PROJECT<\/code> 为工程路径，<code>GMP_R23_RELAY=post<\/code>、<code>GMP_TOUR_STEP_FILTER=cae_ui_r11_post<\/code>，其余录制环境同下。在 post 的上级目录执行 <code>python3 tools/encode_part_ui_tour.py 目录 --batch R26B --output docs/p0-r26/results.mp4<\/code>。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const initial=Math.max(0,rows.findIndex(r=>location.hash==='#'+r.id));
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

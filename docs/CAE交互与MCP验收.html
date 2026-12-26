@@ -1,0 +1,186 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>CAE 交互与 MCP 验收</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
+header{background:#102d44;color:white;padding:32px 0 30px}main,header>div{width:min(1160px,92%);margin:auto}
+header small{letter-spacing:3px;color:#88dbd4;font-weight:650}h1{font-size:clamp(28px,4vw,46px);margin:6px 0}
+section{margin:28px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+article,details{background:#fff;border:1px solid #dbe2e7;border-radius:12px;padding:20px}
+article{border-top:4px solid #087369;display:flex;flex-direction:column}
+article>span{color:#066960;font:600 15px monospace}h2{margin:10px 0 2px;font-size:23px}
+p{color:#42586a}article p{flex:1}a{color:#006562;text-underline-offset:3px}
+article>a{font-weight:650;margin:4px 0 10px}ol{padding-left:26px}li{margin-bottom:6px}
+details{margin:14px 0;overflow:auto}summary{cursor:pointer;font-size:18px;font-weight:650}
+table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;border:1px solid #dbe2e7;text-align:left}
+th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
+@media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}}
+</style>
+<header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
+解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
+<main><section><article><span>R14 – R24</span><h2>工作区到作业调度</h2>
+        <small>14 章　·　626 段　·　约 53:10</small>
+        <p>11 批历史实录，含特征、加工、属性补充。画面对应当时版本，最新的宏与视口操作请看第二卷。</p><a href="p0-r14-r24/index.html">打开逐项手册 →</a>
+        <small><a href="p0-r14-r24/CAE-R14-R24.mp4">整片播放</a>　<a href="p0-r14-r24/timeline.json">时间索引</a></small></article><article><span>R25 – R26</span><h2>宏、视口与队列</h2>
+        <small>4 章　·　81 段　·　约 05:44</small>
+        <p>从新建宏、撤销、保存视图到两份计算结果同步切换。两张清单的本机判据已验证，仍需双端实机验收。</p><a href="p0-r26/index.html">打开逐项手册 →</a>
+        <small><a href="p0-r26/CAE-R25-R26.mp4">整片播放</a>　<a href="p0-r26/timeline.json">时间索引</a></small></article><article><span>MCP / 45</span><h2>接口与人工交接</h2>
+        <small>7 章　·　53 段　·　约 05:36</small>
+        <p>48 个用例与 5 段交接检查。桌面实录后展示请求和实测回执。第七章使用隔离测试端与参考程序。</p><a href="p0-mcp/index.html">打开逐项手册 →</a>
+        <small><a href="p0-mcp/MCP-45.mp4">整片播放</a>　<a href="p0-mcp/timeline.json">时间索引</a></small></article></section>
+<h2>建议复验顺序</h2>
+<ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
+<li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
+<a href="p0-r26/index.html#MAC-20">混合撤销</a>、
+<a href="p0-r26/index.html#VUE-30">联动设置</a>、
+<a href="p0-r26/index.html#VUE-32">保存视图</a>、
+<a href="p0-r26/index.html#JOB-58">队列切换</a>和
+<a href="p0-r26/index.html#RES-17">双结果联动</a>。对照下方两张清单。</li>
+<li>第三卷从 <a href="p0-mcp/index.html#TEST-003">热膨胀棱柱</a> 到
+<a href="p0-mcp/index.html#TEST-006">人工接手</a>。再看
+<a href="p0-mcp/index.html#TEST-016">拒绝未确认提交</a> 与
+<a href="p0-mcp/index.html#TEST-046">隔离成功用例</a>。自然语言为提示示例，回执由 JSON-RPC 客户端实测。</li></ol><details><summary>现有交互补齐与验收清单</summary><p>从 <a href="p0-r14-r24/index.html">R14～R24 逐功能实录</a> 和 <a href="CAE交互改造剩余任务清单.md">25 项客户追踪表</a> 反查。编号 U 追踪现有功能的补齐，新增入口按<a href="CAE手册交互实施清单.md">手册排期</a>管理。完成一个本机用例只关闭该行的验证范围。</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>原任务</th>
+<th>操作、缺口和验收判据</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>U01</td>
+<td>R24 / 025</td>
+<td>录制中重开管理器不能清空先前动作。停录后列表定位新宏，重名不得覆盖。</td>
+<td>R25 本机通过 · cae_ui_r13_transfer</td>
+</tr>
+<tr>
+<td>U02</td>
+<td>R24 / 025</td>
+<td>录制创建、修改、改名、删除临时对象并更新既有对象。回放后按一次撤销，恢复旧值，拒绝过期版本。</td>
+<td>R25 本机通过 · cae_ui_r13_transfer</td>
+</tr>
+<tr>
+<td>U03</td>
+<td>R15、R23 / 001、023</td>
+<td>切换视口时分离独立视角和联动视角，核验相机、当前会话、数据源，取消设置无副作用。</td>
+<td><a href="p0-r26/verification.md">相机、场变量和帧通过</a></td>
+</tr>
+<tr>
+<td>U04</td>
+<td>R14 / 024</td>
+<td>给逐项复核补齐入口、焦点、点击数、按键、提示、取消落点和结果记录。未取得双端证据时不得填写一致。</td>
+<td>本机通过 · 626 条可逐项填写并导出</td>
+</tr>
+<tr>
+<td>U05</td>
+<td>R24 / 025</td>
+<td>多队列切到同地址也要清除旧状态，确认服务地址、队列和下拉项一致。</td>
+<td><a href="p0-r26/verification.md">同地址切换通过</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="工程与验收依赖">工程与验收依赖</h2>
+<p>以下独立追踪，不计入上述界面通过数。每项细目和已有证据见<a href="CAE下一阶段Abaqus交互优化清单.md">原计划第二节</a>。</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>批次</th>
+<th>待补能力或待验数据</th>
+<th>验证方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E01</td>
+<td>R14～15</td>
+<td>Windows 包、客户旧库及多视口</td>
+<td>解压包启动两个 EXE，复测入口与模型切换，对照同语言 Abaqus</td>
+</tr>
+<tr>
+<td>E02</td>
+<td>R16～18</td>
+<td>分支拓扑重绑、多解草图与样条内部约束、空间路径与自由曲面</td>
+<td>长特征链、退化相切、非平行放样及拐点样件逐项读回</td>
+</tr>
+<tr>
+<td>E03</td>
+<td>R19～20</td>
+<td>嵌套局部集、混合维度装配与非主平面镜像</td>
+<td>重开后查稳定 ID、材料轴、跨实例引用、网格和真实提交</td>
+</tr>
+<tr>
+<td>E04</td>
+<td>R21</td>
+<td>曲边与多点播种、多源扫掠、百万单元及双端质量指标</td>
+<td>量测强制点、连通性、质量和峰值内存</td>
+</tr>
+<tr>
+<td>E05</td>
+<td>R22</td>
+<td>连续多步、集中力与力矩、接触映射及部分重合域冲突</td>
+<td>查输入、状态传递及真实场和时程</td>
+</tr>
+<tr>
+<td>E06</td>
+<td>R23</td>
+<td>生产检查点、ODB、大场读取取消及混合单位</td>
+<td>中断后恢复，与同输入完整求解逐帧比对</td>
+</tr>
+<tr>
+<td>E07</td>
+<td>R24</td>
+<td>客户多实例文件、完整 INP、独立多服务及授权云端</td>
+<td>客户样件往返，查队列资源、唯一编号、终态及文件</td>
+</tr>
+</tbody>
+</table>
+</details><details><summary>Abaqus/CAE 手册交互实施清单</summary><p>按 2025 英文版操作手册核对<a href="CAE现有交互补齐清单.md">已有实现</a>。先补两处已有工具的操作差异，再加联动和自定义视图。手册路径用于确定控件和操作，双端视觉及按键一致性另行验收。</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>排期与依据</th>
+<th>实施与验收</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A01</td>
+<td>P0 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsmanagemacros.htm">宏管理器</a></td>
+<td>文件 → 宏管理器 → 创建 → 新名称 → 继续。出现非模态录制提示，停止录制返回列表。</td>
+<td>R25 本机通过 · cae_ui_r13_transfer</td>
+</tr>
+<tr>
+<td>A02</td>
+<td>P0 同上</td>
+<td>多选时禁用运行，批量删除需确认，取消保留，重新加载不关闭管理器。</td>
+<td>R25 本机通过 · cae_ui_r13_transfer</td>
+</tr>
+<tr>
+<td>A03</td>
+<td>P0 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm">联动视口</a></td>
+<td>视口菜单直接开关或管理器设置。选择参与视口、视图操作、变量和帧，测试全选、清空、确定与取消。</td>
+<td><a href="p0-r26/verification.md">相机、场变量和帧通过</a></td>
+</tr>
+<tr>
+<td>A04</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwuserviewsavebtn.htm">保存视图</a></td>
+<td>视图 → 保存，指定目标视口，自动适配与保留当前位置，四个会话级用户视图。</td>
+<td><a href="p0-r26/verification.md">保存与恢复通过</a></td>
+</tr>
+<tr>
+<td>A05</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwcustombtn.htm">应用视图</a></td>
+<td>视图 → 工具栏 → 视图。六面与等轴、用户视图、双窗点选和联动应用。</td>
+<td><a href="p0-r26/verification.md">保存与恢复通过</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="后续核验范围">后续核验范围</h2>
+<p>联动中的动画、剖切、截面点、XY 历史、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。应用已有两视口的水平与垂直平铺，参见<a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm">平铺操作</a>。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。</p>
+</details><footer>复核记录保存在当前浏览器。迁移前请导出 JSON。历史附件中指向其他批次的原片与开发环境路径需回仓库查阅。手册链接需联网。<br>
+<a href="p0-mcp/README.md">MCP 用例原文</a>　<a href="MCP跨AI会话使用手册.md">跨会话配置</a>　
+<a href="p0-r26/checks.txt">交互测试记录</a>　<a href="p0-mcp/checks.txt">接口测试记录</a></footer></main></html>
