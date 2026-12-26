@@ -2425,7 +2425,52 @@ $EndElements
         mark("核对两个视口的温度变量、开尔文单位与相同末帧");
         auto temp = viewer_->array_combo_->findData("P:T");
         check(temp >= 0, "temperature field");
+        auto other = findChild<VtkViewer *>("caePeerViewer");
+        auto linked = findChild<QAction *>("linkViewports");
+        check(other && linked && !linked->isChecked(), "linked result setup");
+        auto variables = viewer_->array_combo_;
+        int alternate = -1;
+        for (int k = 0; k < variables->count(); ++k) {
+          auto key = variables->itemData(k).toString();
+          if (k != temp && key.contains(':') &&
+              other->array_combo_->findData(key) >= 0) {
+            alternate = k;
+            break;
+          }
+        }
+        check(alternate >= 0 && other->time_step_count() == 2,
+              "second field and frames");
+        mark("联动视口，选择共同变量并回到首帧，两份结果仍各自独立");
+        linked->trigger();
+        variables->setCurrentIndex(temp);
+        variables->setCurrentIndex(alternate);
+        viewer_->set_time_step_index(1);
+        viewer_->set_time_step_index(0);
+        wait(1050);
+        check(other->array_combo_->currentData() == variables->currentData() &&
+                  other->current_time_step_index() == 0 &&
+                  other->current_file() != viewer_->current_file(),
+              "linked primary field and first frame");
+        mark("关闭联动，另一窗口保留首帧，再联动切回末帧与温度");
+        linked->trigger();
+        viewer_->set_time_step_index(1);
+        variables->setCurrentIndex(temp);
+        wait(820);
+        check(other->current_time_step_index() == 0 &&
+                  other->array_combo_->currentData() !=
+                      variables->currentData(),
+              "independent field frame");
+        linked->trigger();
+        viewer_->set_time_step_index(0);
+        viewer_->set_time_step_index(1);
+        variables->setCurrentIndex(alternate);
         viewer_->array_combo_->setCurrentIndex(temp);
+        wait(850);
+        check(other->current_time_step_index() == 1 &&
+                  other->array_combo_->currentData() == "P:T",
+              "linked final frame");
+        linked->trigger();
+        qInfo("R26 PASS linked independent field frame T and separate sources");
         wait(750);
       }
       for (auto name : {"Model-B", "Model-A"}) {

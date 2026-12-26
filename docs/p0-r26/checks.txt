@@ -23,3 +23,8 @@ R25 PASS same address queue refresh
 R13 PASS schedule waiting cancelled failed
 MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 1
 cae_ui_r13_schedule PASS
+post
+R26 PASS linked independent field frame T and separate sources
+R23 PASS paired Heat-20 Heat-40 both T K F1
+MCP 只读自测通过 · 握手、工具清单、会话和 34 个对象一致 · 版本 1
+cae_ui_r11_post PASS
