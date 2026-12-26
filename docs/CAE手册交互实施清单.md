@@ -1,0 +1,15 @@
+# Abaqus/CAE 手册交互实施清单
+
+按 2025 英文版操作手册核对[已有实现](CAE现有交互补齐清单.md)。先补两处已有工具的操作差异，再加联动和自定义视图。手册路径用于确定控件和操作，双端视觉及按键一致性另行验收。
+
+| 编号 | 排期与依据 | 实施与验收 | 状态 |
+|---|---|---|---|
+| A01 | P0 [宏管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsmanagemacros.htm) | 文件 → 宏管理器 → 创建 → 新名称 → 继续。出现非模态录制提示，停止录制返回列表。 | 开发中 |
+| A02 | P0 同上 | 多选时禁用运行，批量删除需确认，取消保留，重新加载不关闭管理器。 | 开发中 |
+| A03 | P0 [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 视口菜单直接开关或管理器设置。选择参与视口、视图操作、变量和帧，测试全选、清空、确定与取消。 | 开发中 |
+| A04 | P1 [保存视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwuserviewsavebtn.htm) | 视图 → 保存，指定目标视口，自动适配与保留当前位置，四个会话级用户视图。 | 待做 |
+| A05 | P1 [应用视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwcustombtn.htm) | 视图 → 工具栏 → 视图。六面与等轴、用户视图、双窗点选和联动应用。 | 待做 |
+
+## 后续核验范围
+
+联动中的动画、剖切、截面点、XY 历史、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。应用已有两视口的水平与垂直平铺，参见[平铺操作](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm)。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。
