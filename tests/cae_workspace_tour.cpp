@@ -890,6 +890,24 @@ $EndElements
               "cloud queue isolation");
         select("caeQueue", choices->findText("Cloud-Test"));
       }
+      if (qEnvironmentVariableIsSet("GMP_TEST_QUEUE_SWITCH")) {
+        mark("同地址从云端切到 LIMS 队列，清除旧探测状态并定位新队列");
+        auto queue = qobject_cast<QComboBox *>(get("caeQueue"));
+        auto health = qobject_cast<QLabel *>(get("queueStatus"));
+        input("caeServer", "https://example.invalid");
+        select("caeTarget", 1);
+        input("caeServer", "https://example.invalid");
+        select("caeTarget", 2);
+        check(queue->currentText() == "Cloud", "cloud name");
+        health->setText("old");
+        health->setToolTip("stale");
+        select("caeTarget", 1);
+        check(queue->currentText() == "Local" && health->text().isEmpty() &&
+                  health->toolTip().isEmpty(),
+              "same address stale status");
+        qInfo("R25 PASS same address queue refresh");
+        select("caeTarget", 2);
+      }
       input("caeServer", "http://example.invalid");
       button("caeOK");
       check(message().contains("HTTPS") && !child_count("Jobs"), "cloud guard");
@@ -3437,6 +3455,114 @@ $EndElements
       checkPane(findChild<VtkViewer *>("caePeerViewer"));
     };
     checkPair();
+    mark("打开联动视口管理器，取消后保持两个视角独立");
+    auto triggerView = [&](QString key) {
+      auto action = findChild<QAction *>(key);
+      check(action && action->isEnabled(), "view action " + key);
+      action->trigger();
+      wait(360);
+    };
+    auto peerView = findChild<VtkViewer *>("caePeerViewer");
+    auto cameraOf = [](VtkViewer *view) {
+      return view->renderer_->GetActiveCamera();
+    };
+    auto angle = [&](VtkViewer *view) {
+      auto c = cameraOf(view);
+      return QVector3D(c->GetDirectionOfProjection()[0],
+                       c->GetDirectionOfProjection()[1],
+                       c->GetDirectionOfProjection()[2]);
+    };
+    auto toggleOption = [&](QString key) {
+      auto b = qobject_cast<QAbstractButton *>(get(key));
+      check(b && b->isEnabled(), "missing toggle " + key);
+      bool old = b->isChecked();
+      click(b, QPoint(9, b->height() / 2));
+      check(old != b->isChecked(), "toggle " + key);
+    };
+    auto originalPose = angle(peerView);
+    auto link = findChild<QAction *>("linkViewports");
+    auto bar = findChild<QToolBar *>("caeViewsBar");
+    check(link && !link->isChecked() && bar, "default view actions");
+    auto menu = findChild<QMenu *>("toolbarVisibilityMenu");
+    check(menu && menu->actions().contains(bar->toggleViewAction()),
+          "views toolbar entry");
+    if (!bar->isVisible())
+      bar->toggleViewAction()->trigger();
+    wait();
+    check(bar->isVisible(), "visible views toolbar");
+    triggerView("linkManager");
+    toggleOption("linkEnabled");
+    button("linkCancel");
+    viewer_->orbit_camera(18, 5);
+    wait();
+    check(!link->isChecked() &&
+              (originalPose - angle(peerView)).length() < 1e-5,
+          "cancel link");
+    mark("全选联动选项，旋转并缩放，核对两份模型的相机");
+    triggerView("linkManager");
+    toggleOption("linkEnabled");
+    button("linkNone");
+    check(!qobject_cast<QCheckBox *>(get("linkCamera"))->isChecked(),
+          "link none");
+    button("linkAll");
+    button("linkOK");
+    viewer_->orbit_camera(12, 6, 1.12);
+    wait();
+    check(link->isChecked() &&
+              (angle(viewer_) - angle(peerView)).length() < 1e-5 &&
+              qAbs(cameraOf(peerView)->GetParallelScale() -
+                   cameraOf(viewer_)->GetParallelScale()) < 1e-6,
+          "camera linked");
+    mark("保存视图到用户 1，指定第二视口，保留当前缩放和位置");
+    triggerView("saveView");
+    click(peerTitle, peerTitle->rect().center());
+    auto list = qobject_cast<QListWidget *>(get("viewNames"));
+    check(list->count() == 11 && list->currentRow() == 7, "views list");
+    toggleOption("saveCurrent");
+    button("saveViewOK");
+    auto savedPose = angle(peerView);
+    mark("从视图工具栏应用顶视图，再用用户 1 恢复两窗视角");
+    auto applyView = [&](int index, QLabel *target) {
+      triggerView("customView" + QString::number(index));
+      click(target, target->rect().center());
+    };
+    applyView(2, qobject_cast<QLabel *>(activeTitle));
+    check((angle(peerView) - QVector3D(0, -1, 0)).length() < 1e-5, "top");
+    applyView(7, qobject_cast<QLabel *>(peerTitle));
+    check((savedPose - angle(viewer_)).length() < 1e-5, "user view");
+    mark("用户 2 仅保存朝向，放大后按当前对象重新适配");
+    triggerView("saveView");
+    click(activeTitle, activeTitle->rect().center());
+    qobject_cast<QListWidget *>(get("viewNames"))->setCurrentRow(8);
+    button("saveViewOK");
+    viewer_->orbit_camera(15, 0, 1.6);
+    wait();
+    applyView(8, qobject_cast<QLabel *>(activeTitle));
+    check((savedPose - angle(viewer_)).length() < 1e-5, "auto fit orientation");
+    checkPair();
+    mark("排除视口 2，独立应用等轴视图，Esc 放弃下一次视口选择");
+    triggerView("linkManager");
+    toggleOption("linkSecond");
+    button("linkOK");
+    applyView(6, qobject_cast<QLabel *>(activeTitle));
+    check((savedPose - angle(peerView)).length() < 1e-5, "independent");
+    triggerView("customView0");
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(this, &esc);
+    check(!get("caePeerTitle")->isHidden() &&
+              findChild<QSplitter *>("caeCanvas")->cursor().shape() !=
+                  Qt::CrossCursor,
+          "cancel view pick");
+    triggerView("linkManager");
+    toggleOption("linkSecond");
+    button("linkOK");
+    triggerView("linkViewports");
+    bar->hide();
+    viewer_->apply_stage_view(0);
+    peerView->apply_stage_view(0);
+    wait();
+    checkPair();
+    qInfo("R26 PASS manager cancel link camera save restore exclude escape");
     auto activateOther = [&] {
       auto old = scope();
       click(peerTitle, peerTitle->rect().center());

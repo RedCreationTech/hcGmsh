@@ -2,6 +2,8 @@
 
 2026-12-26 · R24 开发基线 `3fc4785` · 对标 Abaqus/CAE 2025 · [MCP 跨会话使用手册](MCP跨AI会话使用手册.md)
 
+**R25～R26 进度**　[操作总片与逐项查验](p0-r14-r24/index.html) · [现有交互清单](CAE现有交互补齐清单.md) · [手册实施清单](CAE手册交互实施清单.md) · [宏、视口与队列验收](p0-r26/verification.md)。原批次保留当时证据，宏混合回放与视图联动以新记录为准。
+
 **R24 文件、宏与调度**　[R24 定向验收](p0-r24/verification.md) · [本机录像](p0-r24/cae-ui-tour.mp4) · [测试与 MCP](p0-r24/checks.txt)
 
 **R23 作业、恢复与后处理**　[R23 定向验收](p0-r23/verification.md) · [本机录像](p0-r23/cae-ui-tour.mp4) · [测试与 MCP](p0-r23/checks.txt)

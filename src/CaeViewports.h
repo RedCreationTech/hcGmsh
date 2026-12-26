@@ -127,7 +127,236 @@ class CaeViewports final : public QObject {
     if (label->styleSheet() != style)
       label->setStyleSheet(style);
   }
+  QAction *link = nullptr;
+  QTimer mirror;
+  vtkMTimeType observed = 0;
+  bool both[2] = {true, true};
+  bool shareCamera = true, shareField = true, shareFrame = true;
+
+  bool linked() const {
+    return link && link->isChecked() && both[0] && both[1] &&
+           !pinned.isEmpty() && !busy && !w->teardown_ &&
+           !w->viewer_->is_2d_mode() && !peer->is_2d_mode();
+  }
+  void watchActiveCamera() {
+    if (!linked() || !shareCamera || !w->viewer_->renderer_ || !peer->renderer_)
+      return;
+    auto from = w->viewer_->renderer_->GetActiveCamera();
+    if (observed == from->GetMTime())
+      return;
+    observed = from->GetMTime();
+    auto to = peer->renderer_->GetActiveCamera();
+    to->DeepCopy(from);
+    peer->renderer_->ResetCameraClippingRange();
+    peer->render_window_->Render();
+  }
+  void linkDialog() {
+    auto dialog = new QDialog(w);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("联动视口管理器");
+    auto layout = new QVBoxLayout(dialog);
+    auto choice = [](QLayout *layout, QString text, QString name,
+                     bool checked) {
+      auto b = new QCheckBox(text);
+      b->setChecked(checked);
+      b->setObjectName(name);
+      layout->addWidget(b);
+      return b;
+    };
+    auto enabled = choice(layout, "联动视口", "linkEnabled", link->isChecked());
+    auto list = new QGroupBox("参与联动的视口");
+    layout->addWidget(list);
+    auto panes = new QHBoxLayout(list);
+    auto a = choice(panes, "视口 1", "linkFirst", both[0]);
+    auto b = choice(panes, "视口 2", "linkSecond", both[1]);
+    b->setEnabled(!pinned.isEmpty());
+    auto group = new QGroupBox("选项");
+    layout->addWidget(group);
+    auto options = new QVBoxLayout(group);
+    auto view =
+        choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
+    auto field = choice(options, "场输出", "linkField", shareField);
+    auto frame = choice(options, "帧选择", "linkFrame", shareFrame);
+    auto tools = new QHBoxLayout;
+    options->addLayout(tools);
+    for (bool all : {true, false}) {
+      auto toggle = new QPushButton(all ? "全选" : "全部取消");
+      toggle->setObjectName(all ? "linkAll" : "linkNone");
+      toggle->setAutoDefault(false);
+      tools->addWidget(toggle);
+      connect(toggle, &QPushButton::clicked, dialog, [=] {
+        for (auto option : {view, field, frame})
+          option->setChecked(all);
+      });
+    }
+    layout->addWidget(new QLabel("场输出与帧仅在对方有相应变量或帧时联动。"));
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("linkOK");
+    buttons->button(QDialogButtonBox::Cancel)->setObjectName("linkCancel");
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      both[0] = a->isChecked();
+      both[1] = b->isChecked();
+      shareCamera = view->isChecked();
+      shareField = field->isChecked();
+      shareFrame = frame->isChecked();
+      observed = 0;
+      link->setChecked(enabled->isChecked());
+      dialog->accept();
+    });
+    dialog->open();
+  }
+
+  struct SavedView {
+    QString pose;
+    double angle = 30;
+    bool fit = true;
+  };
+  QMap<int, SavedView> views;
+  QList<QAction *> viewActions;
+  int pickingView = -1;
+  void saveView(VtkViewer *source) {
+    auto dialog = new QDialog(w);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("保存视图");
+    auto layout = new QVBoxLayout(dialog);
+    auto group = new QGroupBox("缩放与位置");
+    layout->addWidget(group);
+    auto options = new QVBoxLayout(group);
+    auto fit = new QRadioButton("自动适配");
+    auto current = new QRadioButton("保存当前位置");
+    current->setObjectName("saveCurrent");
+    fit->setChecked(true);
+    options->addWidget(fit);
+    options->addWidget(current);
+    auto list = new QListWidget;
+    list->setObjectName("viewNames");
+    layout->addWidget(new QLabel("视图名称"));
+    layout->addWidget(list);
+    for (auto a : viewActions)
+      list->addItem(a->text());
+    list->setCurrentRow(7);
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("saveViewOK");
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    const SavedView snap{camera(source),
+                         source->renderer_->GetActiveCamera()->GetViewAngle(),
+                         true};
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      auto i = list->currentRow();
+      if (i < 0)
+        return;
+      views[i] = snap;
+      views[i].fit = fit->isChecked();
+      viewActions[i]->setEnabled(true);
+      dialog->accept();
+    });
+    dialog->open();
+  }
+  void chooseView(VtkViewer *target, int i) {
+    if (!target->renderer_ || target->is_2d_mode()) {
+      w->statusBar()->showMessage("请在三维视口使用视图工具", 3500);
+      return;
+    }
+    if (i == 11) {
+      saveView(target);
+      return;
+    }
+    auto apply = [&](VtkViewer *dest) {
+      auto renderer = dest->renderer_;
+      auto c = renderer->GetActiveCamera();
+      if (views.contains(i)) {
+        auto saved = views.value(i);
+        restoreCamera(dest, saved.pose);
+        c->SetViewAngle(saved.angle);
+        if (saved.fit)
+          renderer->ResetCamera();
+      } else {
+        static const double from[][3] = {{0, 0, 1},  {0, 0, -1}, {0, 1, 0},
+                                         {0, -1, 0}, {-1, 0, 0}, {1, 0, 0},
+                                         {1, 1, 1}};
+        const auto &p = from[i];
+        c->SetFocalPoint(0, 0, 0);
+        c->SetPosition(p[0], p[1], p[2]);
+        c->SetViewUp(0, p[1] != 0 && p[0] == 0 ? 0 : 1, p[0] == 0 ? -p[1] : 0);
+        c->OrthogonalizeViewUp();
+        renderer->ResetCamera();
+      }
+      renderer->ResetCameraClippingRange();
+      dest->render_window_->Render();
+    };
+    apply(target);
+    if (linked() && shareCamera) {
+      apply(target == peer ? w->viewer_ : peer);
+      observed = w->viewer_->renderer_->GetActiveCamera()->GetMTime();
+    }
+  }
+  void toolbar() {
+    auto bar = new QToolBar("视图", w);
+    bar->setObjectName("caeViewsBar");
+    w->addToolBar(bar);
+    bar->hide();
+    if (auto menu = w->findChild<QMenu *>("toolbarVisibilityMenu"))
+      menu->addAction(bar->toggleViewAction());
+    auto save = w->view_menu_->addAction("保存视图…");
+    save->setObjectName("saveView");
+    const QStringList labels = {"前",     "后",     "顶",    "底",
+                                "左",     "右",     "等轴",  "用户 1",
+                                "用户 2", "用户 3", "用户 4"};
+    for (int i = 0; i <= labels.size(); ++i) {
+      QAction *a = save;
+      if (i < labels.size()) {
+        a = bar->addAction(labels[i]);
+        a->setObjectName("customView" + QString::number(i));
+        a->setEnabled(i < 7);
+        viewActions << a;
+      } else
+        bar->addAction(save);
+      connect(a, &QAction::triggered, this, [this, i] {
+        if (pinned.isEmpty())
+          chooseView(w->viewer_, i);
+        else {
+          pickingView = i;
+          canvas->setCursor(Qt::CrossCursor);
+          w->statusBar()->showMessage("单击目标视口，Esc 取消");
+        }
+      });
+    }
+    bar->addSeparator();
+    bar->addAction(link);
+  }
+  void clearPick() {
+    if (pickingView < 0)
+      return;
+    pickingView = -1;
+    canvas->unsetCursor();
+    w->statusBar()->clearMessage();
+  }
+
   void watch(VtkViewer *viewer) {
+    if (viewer == w->viewer_) {
+      connect(viewer->time_slider_, &QSlider::valueChanged, this,
+              [this](int frame) {
+                if (linked() && shareFrame &&
+                    w->module_tabs_->currentIndex() == 11 && peerModule == 11 &&
+                    frame >= 0 && frame < peer->time_step_count())
+                  peer->set_time_step_index(frame);
+              });
+      connect(viewer->array_combo_, &QComboBox::currentIndexChanged, this,
+              [this, viewer] {
+                if (!linked() || !shareField ||
+                    w->module_tabs_->currentIndex() != 11 || peerModule != 11)
+                  return;
+                auto value = viewer->array_combo_->currentData();
+                int i = peer->array_combo_->findData(value);
+                if (value.isValid() && i >= 0)
+                  peer->array_combo_->setCurrentIndex(i);
+              });
+    }
     auto changed = [this] {
       if (!busy && !pinned.isEmpty())
         refresh();
@@ -243,6 +472,7 @@ class CaeViewports final : public QObject {
     w->viewer_->vtk_widget_->setFocus();
   }
   void single() {
+    clearPick();
     if (other) {
       other->hide();
       peer->clear_stage_data();
@@ -308,6 +538,26 @@ class CaeViewports final : public QObject {
   bool eventFilter(QObject *o, QEvent *e) override {
     if (busy || w->teardown_)
       return false;
+    if (pickingView >= 0) {
+      if (e->type() == QEvent::KeyPress &&
+          static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        clearPick();
+        return true;
+      }
+      if (e->type() == QEvent::MouseButtonPress &&
+          static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton) {
+        VtkViewer *target =
+            (o == w->viewer_->vtk_widget_ || o == title)         ? w->viewer_
+            : peer && (o == peer->vtk_widget_ || o == secondary) ? peer
+                                                                 : nullptr;
+        const int selection = pickingView;
+        clearPick();
+        if (target) {
+          chooseView(target, selection);
+          return true;
+        }
+      }
+    }
     if (e->type() == QEvent::Resize && (o == title || o == secondary))
       QTimer::singleShot(0, this, [this] { refresh(); });
     if (e->type() == QEvent::MouseButtonPress &&
@@ -369,6 +619,22 @@ public:
              });
     auto maximize =
         action("最大化当前视口", "viewportMaximize", [this] { single(); });
+    menu->addSeparator();
+    link = menu->addAction("联动视口");
+    link->setObjectName("linkViewports");
+    link->setCheckable(true);
+    connect(&mirror, &QTimer::timeout, this, [this] { watchActiveCamera(); });
+    connect(link, &QAction::toggled, this, [this](bool on) {
+      observed = 0;
+      if (on)
+        mirror.start(33);
+      else
+        mirror.stop();
+    });
+    auto manager = menu->addAction("联动视口管理器…");
+    manager->setObjectName("linkManager");
+    connect(manager, &QAction::triggered, this, [this] { linkDialog(); });
+    toolbar();
     toggle = new QToolButton(title->parentWidget());
     toggle->setObjectName("viewportTile");
     toggle->setToolTip("垂直平铺或最大化当前视口");

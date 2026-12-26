@@ -1,0 +1,25 @@
+transfer
+R24 PASS STEP 转换前 2 体 · 12 面 · 20 × 6 × 7
+R24 PASS INP losses 回读一致 · 30 节点 · 2 体单元 (C3D10/C3D20) · 3 个集合。坐标原值，INP 无单位。未传递 0 个低维单元、未命名分组及求解定义。
+R24 PASS C3D10 C3D20 order and 3 sets after reopen
+R24 PASS create update rename delete update alias rollback replay
+R25 PASS busy duplicate multi-delete cancel mixed undo replay
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 17
+R13 HTTP PASS 401 bridge_token initialize tools 45 identity
+R24 PASS HTTP target_alias create update
+R13 HTTP PASS read_only dry_run create replay stale_revision delete revoke reread
+R13 HTTP PASS bridge stop reconnect
+cae_ui_r13_transfer PASS
+models
+R26 PASS manager cancel link camera save restore exclude escape
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 1
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 3
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 4
+MCP loopback PASS read_only dry_run create replay stale_revision readback
+R15 PASS tile attributes copy dependency save-as manual-rebind
+cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002 modules=9 MCP=3 stale=reject legacy=ok
+schedule
+R25 PASS same address queue refresh
+R13 PASS schedule waiting cancelled failed
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 1
+cae_ui_r13_schedule PASS
