@@ -3,6 +3,7 @@
 #include "gmp/ModelValidator.h"
 #include "gmp/ProjectDocument.h"
 #include "gmp/TransactionManager.h"
+#include <functional>
 
 namespace gmp {
 
@@ -17,6 +18,7 @@ struct ModelEdit {
   int index = -1;
   QString status;
   QString alias;
+  QString target_alias;
 };
 
 struct ModelChange {
@@ -32,6 +34,8 @@ struct ModelChange {
 class ModelSession {
  public:
   ModelSession();
+  // Optional in-memory recorder. Only successful, non-preview transactions emit.
+  std::function<void(const QList<ModelEdit>&)> on_committed;
   void reset(const QVariantMap& metadata = {}, bool legacy = false);
   QVariantMap metadata() const;
   QString session_id() const { return session_; }

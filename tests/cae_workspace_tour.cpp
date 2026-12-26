@@ -556,6 +556,112 @@ $EndElements
               "reopen brep");
       check(QFileInfo(params("Mesh", 1)["path"].toString()).size() > 0,
             "reopen msh");
+      mark("导出含两个实体的 STEP，核对尺寸、复合层级与文件单位");
+      TopoDS_Compound pair;
+      BRep_Builder builder;
+      builder.MakeCompound(pair);
+      builder.Add(pair, BRepPrimAPI_MakeBox(5, 6, 7).Shape());
+      builder.Add(pair, BRepPrimAPI_MakeBox(gp_Pnt(15, 0, 0), 5, 6, 7).Shape());
+      auto multi = dir + "/Pair.brep";
+      check(BRepTools::Write(pair, QFile::encodeName(multi).constData()),
+            "pair brep");
+      check(add_child_item(find_root_item("Parts"), "Pair", "Parts",
+                           {{"type", "Part"}, {"brep", multi}}),
+            "pair source");
+      module(9);
+      auto exportSource = [&](int kind, QString name, QString path) {
+        action("exportPart");
+        select("exchangeKind", kind);
+        auto list = qobject_cast<QComboBox *>(get("exchangeSource"));
+        int idx = list->findText(name);
+        check(idx >= 0, "export source " + name);
+        select("exchangeSource", idx);
+        input("exchangePath", path);
+        button("exportFile");
+        check(QFileInfo(path).size() > 0, "export " + message());
+      };
+      auto fileText = [&](QString path) {
+        QFile f(path);
+        check(f.open(QIODevice::ReadOnly), "read " + path);
+        return QString::fromUtf8(f.readAll());
+      };
+      auto step = dir + "/Pair.step";
+      exportSource(2, "Pair", step);
+      check(report().contains("2 体") && report().contains("20 × 6 × 7"),
+            "STEP pair " + report());
+      qInfo().noquote() << "R24 PASS STEP" << report();
+      button("caeClose");
+      mark("读取 STEP，选择每个实体创建独立部件，重名时整批不写入");
+      auto importSource = [&](int kind, QString file) {
+        action("importPart");
+        auto dialog = qobject_cast<QFileDialog *>(get("partFileDialog"));
+        dialog->setDirectory(QFileInfo(file).absolutePath());
+        dialog->selectNameFilter(dialog->nameFilters().at(kind - 1));
+        wait();
+        input("fileNameEdit", QFileInfo(file).fileName());
+        check(dialog->selectedFiles().size() == 1 &&
+                  QFileInfo(dialog->selectedFiles().first()) == QFileInfo(file),
+              "file selection " + file);
+        check(QMetaObject::invokeMethod(dialog, "accept"), "import");
+        wait();
+      };
+      importSource(2, step);
+      select("transferBodies", 1);
+      input("transferName", "Panel");
+      button("inspectFile");
+      check(get("acceptImport")->isEnabled() && report().contains("拆成 2") &&
+                report().contains("STEP 文件单位"),
+            "split " + message() + report());
+      auto beforeParts = child_count("Parts");
+      button("acceptImport");
+      check(child_count("Parts") == beforeParts + 2 &&
+                find_root_item("Parts")->child(beforeParts)->text(0) ==
+                    "Panel-1",
+            "split count " + message());
+      button("caeClose");
+      importSource(2, step);
+      select("transferBodies", 1);
+      input("transferName", "Panel");
+      button("inspectFile");
+      button("acceptImport");
+      check(child_count("Parts") == beforeParts + 2 &&
+                message().contains("不重复"),
+            "atomic names");
+      button("caeClose");
+      mark("导入二次网格，核对三个集合与未传递定义，明确确认后写入");
+      importSource(4, src + "r24-quadratic.inp");
+      input("transferName", "SecondOrder");
+      button("inspectFile");
+      check(!get("acceptImport")->isEnabled() && report().contains("C3D20") &&
+                report().contains("C3D10") && report().contains("*BOUNDARY") &&
+                report().contains("3 个集合"),
+            "sets " + message() + report());
+      qInfo().noquote() << "R24 PASS INP losses" << report();
+      button("transferMeshOnly");
+      button("acceptImport");
+      check(message().contains("已导入"), "accept " + message());
+      button("caeClose");
+      check(save_project(project_path_) && load_project(project_path_),
+            "R24 reopen");
+      auto meshData = params("Mesh", 2);
+      auto data = fileText(meshData["path"].toString());
+      check(data.contains("101 11 2 1 1 1 2 3 4 5 6 7 8 10 9") &&
+                data.contains("202 17 2 1 1 11 12 13 14 15 16 17 18 19 22 27 "
+                              "20 28 21 29 30 23 26 24 25"),
+            "mid-edge order");
+      mark("重开工程并回写 INP，检查二次单元中间节点次序和集合成员");
+      auto round = dir + "/Round.inp";
+      exportSource(4, "SecondOrder", round);
+      auto inp = fileText(round);
+      check(inp.contains("11, 12, 13, 14") &&
+                inp.contains("*Elset, elset=BODY\n101, 202") &&
+                inp.contains("*Nset, nset=BASE\n11, 12, 13, 14") &&
+                inp.contains("25,\n26, 27, 28, 29, 30") &&
+                !inp.contains("*Material"),
+            "roundtrip");
+      qInfo("R24 PASS C3D10 C3D20 order and 3 sets after reopen");
+      wait(1200);
+      button("caeClose");
       module(2);
       mark("文件 → 宏管理器，录制手工材料和截面定义");
       action("macroManager");
@@ -636,6 +742,82 @@ $EndElements
       check(params("Materials", 1)["youngs_modulus"].toDouble() == 7.e10 &&
                 params("Sections", 1)["material"] == "Aluminium",
             "propagation");
+      button("caeClose");
+      mark("录制创建、修改、重命名、删除和现有对象更新，保留操作顺序");
+      module(2);
+      action("macroManager");
+      input("macroName", "A_Order");
+      button("macroCreate");
+      button("newMaterial");
+      input("materialName", "Trial");
+      input("elasticE", "41000000000");
+      input("elasticNu", "0.22");
+      button("materialOk");
+      auto trial = find_root_item("Materials")->child(2);
+      check(trial && trial->text(0) == "Trial", "trial material");
+      auto trialId = trial->data(0, PropertyEditor::kObjectIdRole).toString();
+      QJsonArray retouch{
+          QJsonObject{{"op", "update"},
+                      {"object_id", trialId},
+                      {"set", QJsonObject{{"youngs_modulus", "53000000000"}}}},
+          QJsonObject{
+              {"op", "rename"}, {"object_id", trialId}, {"name", "TrialB"}},
+          QJsonObject{{"op", "delete"}, {"object_id", trialId}},
+          QJsonObject{{"op", "update"},
+                      {"object_id", id},
+                      {"set", QJsonObject{{"youngs_modulus", "71000000000"}}}}};
+      action("runCaeScript");
+      qobject_cast<QPlainTextEdit *>(get("caeScript"))
+          ->setPlainText(QJsonDocument(retouch).toJson());
+      button("checkScript");
+      button("runScript");
+      button("caeClose");
+      action("macroStop");
+      check(message().contains("5 个操作"), "ordered macro " + message());
+      auto recorded = QJsonDocument::fromJson(
+                          fileText(dir + "/macros/A_Order.json").toUtf8())
+                          .array();
+      QStringList order;
+      for (auto value : recorded)
+        order << value.toObject()["op"].toString();
+      check(order.join(",") == "create,update,rename,delete,update" &&
+                recorded.at(3).toObject()["target_alias"] == "new_0",
+            "order");
+      button("macroReload");
+      auto list = qobject_cast<QListWidget *>(get("macroFiles"));
+      list->setCurrentItem(
+          list->findItems("A_Order.json", Qt::MatchExactly).first());
+      button("macroRun");
+      mark("故意让第二条命令重名，检查第一条创建和版本均已回滚");
+      auto code = qobject_cast<QPlainTextEdit *>(get("caeScript"));
+      auto broken = recorded;
+      broken[1] = QJsonObject{
+          {"op", "rename"}, {"target_alias", "new_0"}, {"name", "Aluminium"}};
+      code->setPlainText(QJsonDocument(broken).toJson());
+      auto reset = params("Materials", 1);
+      reset["youngs_modulus"] = "70000000000";
+      check(commit_object_edit(find_root_item("Materials")->child(1),
+                               "Aluminium", reset),
+            "reset modulus");
+      auto version = model_session_.revision();
+      button("checkScript");
+      check(message().contains("DUPLICATE_NAME") &&
+                !get("runScript")->isEnabled() &&
+                child_count("Materials") == 2 &&
+                model_session_.revision() == version,
+            "alias rollback " + message());
+      wait(900);
+      mark("恢复操作顺序，按批内别名回放，检查临时材料未残留");
+      code->setPlainText(QJsonDocument(recorded).toJson());
+      button("checkScript");
+      check(get("runScript")->isEnabled(), "alias check " + message());
+      button("runScript");
+      check(child_count("Materials") == 2 &&
+                params("Materials", 1)["youngs_modulus"].toDouble() == 7.1e10 &&
+                message().contains("成功"),
+            "alias run " + message());
+      qInfo(
+          "R24 PASS create update rename delete update alias rollback replay");
       allow_model_writes_->setChecked(false);
       button("caeClose");
     } else {
@@ -644,7 +826,15 @@ $EndElements
       button("caeNew");
       input("caeName", "Heat-Queue");
       button("caeContinue");
+      auto stopUrl = qEnvironmentVariable("GMP_R24_STOP");
       select("caeTarget", 2);
+      if (!stopUrl.isEmpty()) {
+        auto choices = qobject_cast<QComboBox *>(get("caeQueue"));
+        check(choices->findText("Cloud-Test") > 0 &&
+                  choices->findText("C06") == -1,
+              "cloud queue isolation");
+        select("caeQueue", choices->findText("Cloud-Test"));
+      }
       input("caeServer", "http://example.invalid");
       button("caeOK");
       check(message().contains("HTTPS") && !child_count("Jobs"), "cloud guard");
@@ -729,6 +919,29 @@ $EndElements
         select("caeTarget", 1);
         select("caeWhen", 0);
         auto queues = qobject_cast<QComboBox *>(get("caeQueue"));
+        if (!stopUrl.isEmpty()) {
+          mark("核对队列地址与服务健康状态，切换目标后清除旧检查结果");
+          check(queues->findText("Cloud-Test") == -1 &&
+                    queues->findData(stopUrl) > 0 && queues->findData(lims) > 0,
+                "local queues");
+          select("caeQueue", queues->findData(stopUrl));
+          button("queueCheck");
+          until([&] { return get("queueCheck")->isEnabled(); },
+                "check timeout");
+          auto health = qobject_cast<QLabel *>(get("queueStatus"));
+          check(health->text().contains("在线"),
+                "test service " + health->text());
+          select("caeQueue", queues->findData(lims));
+          check(health->text().isEmpty(), "stale health");
+          button("queueCheck");
+          until([&] { return get("queueCheck")->isEnabled(); }, "check C06");
+          check(health->text().contains("在线") &&
+                    health->toolTip().contains("hc_moose-opt"),
+                "solver roster");
+          qInfo() << "R24 PASS endpoints" << health->text();
+          wait(850);
+          mark("向 C06 上传作业快照，取得编号后断开监控");
+        }
         if (queues->findData(lims) > 0)
           select("caeQueue", queues->findData(lims));
         else
@@ -765,6 +978,57 @@ $EndElements
               "id and history");
         checkResult();
         wait(1200);
+        if (!stopUrl.isEmpty()) {
+          check(params("Jobs")["queue_name"] == "C06" &&
+                    qobject_cast<QLabel *>(get("jobEndpoint"))
+                        ->text()
+                        .contains(lims),
+                "queue source");
+          auto csv = params("Jobs")["csv"].toString();
+          mark("切到同一 LIMS 的隔离测试入口，另建作业并核对目标");
+          button("caeBack");
+          button("caeNew");
+          input("caeName", "CancelTrial");
+          button("caeContinue");
+          select("caeTarget", 1);
+          auto queue = qobject_cast<QComboBox *>(get("caeQueue"));
+          select("caeQueue", queue->findData(stopUrl));
+          button("caeOK");
+          button("caeSubmit");
+          until([&] { return get("caeKill")->isEnabled(); }, "cancel enable");
+          int cancelRow = child_count("Jobs") - 1;
+          check(find_root_item("Jobs")->child(cancelRow)->text(0) ==
+                    "CancelTrial",
+                "cancellation target");
+          auto trial = params("Jobs", cancelRow);
+          check(trial["queue_name"] == "Cancel-Test" &&
+                    trial["server"] == stopUrl &&
+                    !trial["job_id"].toString().isEmpty() &&
+                    trial["job_id"] != job,
+                "cancel id");
+          mark("确认终止独立作业，等待服务器终态，保留第一份结果");
+          QTimer::singleShot(recording ? 410 : 65, this, [] {
+            if (auto dialog = qobject_cast<QMessageBox *>(
+                    QApplication::activeModalWidget()))
+              dialog->button(QMessageBox::Yes)->click();
+          });
+          button("caeKill");
+          until(
+              [&] {
+                return QStringList{"Terminated", "Failed", "Completed",
+                                   "Disconnected"}
+                    .contains(params("Jobs", cancelRow)["status"].toString());
+              },
+              "termination");
+          check(params("Jobs", cancelRow)["status"] == "Terminated" &&
+                    !get("caeResults")->isEnabled() &&
+                    params("Jobs")["job_id"] == job &&
+                    QFileInfo(csv).size() > 0,
+                "isolated cancellation " + message());
+          qInfo() << "R24 PASS cancelled" << trial["job_id"] << "preserved"
+                  << job;
+          wait(1000);
+        }
       }
       button("caeBack");
       button("caeClose");
@@ -896,6 +1160,12 @@ $EndElements
             "http session");
       allow_model_writes_->trigger();
       request["dry_run"] = true;
+      auto ordered = request["operations"].toArray();
+      ordered.append(
+          QJsonObject{{"op", "update"},
+                      {"target_alias", "test"},
+                      {"set", QJsonObject{{"youngs_modulus", "82000000000"}}}});
+      request["operations"] = ordered;
       request["request_id"] = "http-dry";
       check(apply()["ok"].toBool() && child_count("Materials") == 2,
             "http dry");
@@ -906,6 +1176,9 @@ $EndElements
       check(written["ok"].toBool() && apply()["replayed"].toBool() &&
                 child_count("Materials") == 3,
             "http replay");
+      check(params("Materials", 2)["youngs_modulus"].toDouble() == 8.2e10,
+            "HTTP alias patch");
+      qInfo("R24 PASS HTTP target_alias create update");
       request["request_id"] = "http-stale";
       check(apply()["code"] == "REVISION_CONFLICT", "http stale");
       request["request_id"] = "http-delete";

@@ -180,6 +180,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
 
   const auto& doc = model_tree_adapter_->document();
   QList<ModelEdit> edits;
+  QMap<QString, QString> createdKinds;
   for (const auto& operation : operations) {
     const QJsonObject data = operation.toObject();
     const QString op = data.value("op").toString();
@@ -191,12 +192,20 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       edit.kind = data.value("kind").toString();
       edit.alias = data.value("alias").toString();
       keys << "kind" << "name" << "alias" << "set";
+      if (!edit.alias.isEmpty()) createdKinds.insert(edit.alias, edit.kind);
     } else {
-      keys << "object_id";
-      const auto* target = doc.object(edit.id);
-      if (!target || doc.parentOf(edit.id) != core::ObjectId::root(target->kind()))
-        return failure("OBJECT_NOT_FOUND");
-      edit.kind = target->kind();
+      if (data.contains("target_alias")) {
+        keys << "target_alias";
+        edit.target_alias = data.value("target_alias").toString();
+        if (!createdKinds.contains(edit.target_alias)) return failure("UNKNOWN_ALIAS");
+        edit.kind = createdKinds.value(edit.target_alias);
+      } else {
+        keys << "object_id";
+        const auto* target = doc.object(edit.id);
+        if (!target || doc.parentOf(edit.id) != core::ObjectId::root(target->kind()))
+          return failure("OBJECT_NOT_FOUND");
+        edit.kind = target->kind();
+      }
       if (op == "update") {
         edit.action = ModelEdit::Patch;
         keys << "set";
@@ -204,7 +213,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         edit.action = ModelEdit::Rename;
         keys << "name";
       } else if (op == "delete") {
-        if (!doc.children(edit.id).isEmpty()) return failure("OBJECT_HAS_CHILDREN");
+        if (edit.target_alias.isEmpty() && !doc.children(edit.id).isEmpty()) return failure("OBJECT_HAS_CHILDREN");
         edit.action = ModelEdit::Remove;
       } else return failure("INVALID_OPERATION");
     }

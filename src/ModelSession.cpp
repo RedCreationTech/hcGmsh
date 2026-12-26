@@ -110,6 +110,7 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
     sources.insert(kind);
   };
 
+  QList<ModelEdit> journal;
   for (const ModelEdit& edit : edits) {
     // Internal assembly redo must restore the same object ID (sets and
     // subsequent member edits reference it). Normal creates always allocate.
@@ -119,6 +120,11 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
       return abort("INVALID_RESTORE", "Cannot restore this assembly instance.");
     const bool create = edit.action == ModelEdit::Create || restore;
     ObjectId id = edit.action == ModelEdit::Create ? ObjectId::generate() : edit.id;
+    if (!edit.target_alias.isEmpty()) {
+      if (create || edit.id.isValid() || !out.aliases.contains(edit.target_alias))
+        return abort("UNKNOWN_ALIAS", edit.target_alias);
+      id = ObjectId(out.aliases.value(edit.target_alias).toString());
+    }
     out.object_id = id.toString();
     const auto* object = doc.object(id);
     if (!create && (!object || !doc.parentOf(id).isValid()))
@@ -129,6 +135,28 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
     if (!doc.contains(parent)) return abort("INVALID_PARENT", kind);
     const bool rename = edit.action == ModelEdit::Rename || edit.action == ModelEdit::Replace;
     const QString name = (create || rename) ? edit.name.trimmed() : object->name();
+    if (on_committed) {
+      ModelEdit event = edit;
+      event.kind = kind;
+      event.parent = parent;
+      event.id = id;
+      event.name = name;
+      if (create || edit.action == ModelEdit::Remove || edit.action == ModelEdit::MoveStep)
+        journal << event;
+      if (rename && name != object->name()) {
+        event.action = ModelEdit::Rename;
+        journal << event;
+      }
+      if (edit.action == ModelEdit::Patch || edit.action == ModelEdit::Replace) {
+        event.action = ModelEdit::Patch;
+        const auto old = object->properties().to_variant_map();
+        for (auto it = event.params.begin(); it != event.params.end();) {
+          if (old.value(it.key()) == it.value()) it = event.params.erase(it);
+          else ++it;
+        }
+        if (!event.params.isEmpty()) journal << event;
+      }
+    }
     if (create || rename) {
       if (name.isEmpty()) return abort("INVALID_FIELD", "Name is required.", "name");
       for (const auto& sibling : doc.children(parent)) {
@@ -298,6 +326,7 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
     if (!tx.commit()) return abort("COMMAND_FAILED", "Cannot commit batch.");
     if (model_changed) ++revision_;
     if (geometry_changed) ++geometry_revision_;
+    if (on_committed) on_committed(journal);
   }
   out.ok = true;
   return out;

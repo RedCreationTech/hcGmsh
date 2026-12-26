@@ -1,0 +1,33 @@
+1/2 Test #2: gmp_native_session ...............   Passed    0.86 sec
+2/2 Test #4: gmp_project_store ................   Passed    0.43 sec
+100% tests passed out of 2
+
+transfer
+R24 PASS STEP 转换前 2 体 · 12 面 · 20 × 6 × 7
+R24 PASS INP losses 回读一致 · 30 节点 · 2 体单元 (C3D10/C3D20) · 3 个集合。坐标原值，INP 无单位。未传递 0 个低维单元、未命名分组及求解定义。
+R24 PASS C3D10 C3D20 order and 3 sets after reopen
+R24 PASS create update rename delete update alias rollback replay
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 15
+R13 HTTP PASS 401 bridge_token initialize tools 45 identity
+R24 PASS HTTP target_alias create update
+R13 HTTP PASS read_only dry_run create replay stale_revision delete revoke reread
+R13 HTTP PASS bridge stop reconnect
+cae_ui_r13_transfer PASS
+
+schedule
+R13 PASS schedule waiting cancelled failed
+R24 PASS endpoints "在线 · 84 个求解器 · hc_moose-opt 可用"
+R24 PASS cancelled QVariant(QString, "job_20261226_230528_fqq7hc") preserved "job_20261226_230517_v6fs7x"
+MCP 只读自测通过 · 握手、工具清单、会话和 31 个对象一致 · 版本 1
+cae_ui_r13_schedule PASS
+
+R24 PASS job_20261226_230528_fqq7hc submits=1 cancels=1
+
+tetra10 [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+hexahedron20 [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+meshio 5.3.5 PASS 30 nodes, 2 elements, BASE BODY TIP
+
+job_20261226_230517_v6fs7x succeeded
+PASS history CSV 88 bytes
+job_20261226_230528_fqq7hc canceled
+R24 MP4 decoded and checked · 33 chapters · max timestamp deviation 0.001 s

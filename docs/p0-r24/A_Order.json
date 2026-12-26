@@ -1,0 +1,36 @@
+[
+    {
+        "alias": "new_0",
+        "kind": "Materials",
+        "name": "Trial",
+        "op": "create",
+        "set": {
+            "poissons_ratio": 0.22,
+            "type": "ComputeIsotropicElasticityTensor",
+            "youngs_modulus": 41000000000
+        }
+    },
+    {
+        "op": "update",
+        "set": {
+            "youngs_modulus": "53000000000"
+        },
+        "target_alias": "new_0"
+    },
+    {
+        "name": "TrialB",
+        "op": "rename",
+        "target_alias": "new_0"
+    },
+    {
+        "op": "delete",
+        "target_alias": "new_0"
+    },
+    {
+        "object_id": "be2f67c5-1e2c-4a18-bfb6-b875137af1d4",
+        "op": "update",
+        "set": {
+            "youngs_modulus": "71000000000"
+        }
+    }
+]

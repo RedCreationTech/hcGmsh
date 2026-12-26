@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R23 接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R24 接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -28,6 +28,19 @@
 ## 1　连接自己的 AI 客户端
 
 ### 1.1　先打开目标桌面窗口
+
+**在同一批次修改刚创建的对象（R24）**
+
+> 请先读取当前工程与版本，确认 HttpSteel 没有重名。在允许写模型后，只用 cae_model_apply 预检下面的 operations，设置 dry_run=true。报告预计的最终弹性模量。未经确认不提交，也不运行作业。
+
+```json
+[
+  {"op":"create","kind":"Materials","name":"HttpSteel","alias":"test","set":{"type":"ComputeIsotropicElasticityTensor","youngs_modulus":"70000000000","poissons_ratio":"0.25"}},
+  {"op":"update","target_alias":"test","set":{"youngs_modulus":"82000000000"}}
+]
+```
+
+同批次后续 update、rename、delete 可用 target_alias 指向前面 create 的 alias。已有对象用 object_id，二者互斥。别名不跨请求传递。预检通过后若获准提交，重新核对版本，使用新的 request_id 正式执行并读回 82000000000。任何一步失败都应重新读模型和版本。[R24 验收](p0-r24/verification.md) 含 HTTP、stdio、重名回滚与权限检查。文件、队列、求解和取消权限保持原有边界。
 
 **作业与结果交接（R23）**　可在新会话使用以下要求。
 

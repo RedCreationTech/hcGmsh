@@ -61,6 +61,36 @@ int main(int argc, char** argv) {
   auto apply = [&](const QList<ModelEdit>& edits, bool dry_run = false) {
     return session.apply(doc, tx, edits, rules, ModelSession::Confirm, dry_run);
   };
+  {
+    ModelSession isolated;
+    ProjectDocument scratch;
+    TransactionManager transactions;
+    scratch.addObject(std::make_unique<ProjectObject>("Variables", "Variables", ObjectId::root("Variables")));
+    auto exercise = [&](const QList<ModelEdit>& edits, bool dry = false) {
+      return isolated.apply(scratch, transactions, edits, rules, ModelSession::Confirm, dry);
+    };
+    QList<ModelEdit> journal;
+    isolated.on_committed = [&](const QList<ModelEdit>& events) { journal.append(events); };
+    auto create = add("Variables", "Temp", {{"initial_condition", "2"}});
+    ModelEdit patch;
+    patch.action = ModelEdit::Patch;
+    patch.target_alias = create.alias;
+    patch.params.insert("initial_condition", "5");
+    auto bad = patch;
+    bad.target_alias = "absent";
+    CHECK(exercise({create, bad}).code == "UNKNOWN_ALIAS");
+    CHECK(exercise({create, patch}, true).ok && journal.isEmpty() && isolated.revision() == 0);
+    CHECK(scratch.children(ObjectId::root("Variables")).isEmpty());
+    auto done = exercise({create, patch});
+    CHECK(done.ok && journal.size() == 2 && journal[0].id == journal[1].id);
+    auto id = journal[0].id;
+    CHECK(scratch.object(id)->properties().to_variant_map().value("initial_condition") == "5");
+    ModelEdit remove;
+    remove.action = ModelEdit::Remove;
+    remove.id = id;
+    CHECK(exercise({remove}).ok && journal.size() == 3 && !scratch.contains(id));
+    isolated.on_committed = {};
+  }
   auto first = apply({
       add("Materials", "elasticity", {{"type", "ComputeIsotropicElasticityTensor"},
                                       {"youngs_modulus", "3e10"}, {"poissons_ratio", "0.2"}}),

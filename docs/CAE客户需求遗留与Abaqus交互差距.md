@@ -28,6 +28,8 @@
 
 [R13 互通、调度、宏和 MCP 复测](p0-r13/verification.md) · [R13 本地视频](p0-r13/cae-ui-tour.mp4) · [R01～R13 总片及逐秒索引](p0-r13/combined.md)
 
+**[R24 定向验证](p0-r24/verification.md)**　§11 已验多体拆分、二次单元与集合回写、队列检查、回传与终止。§13 已验顺序录制、批内别名与失败回滚。待混合撤销及更多命令。
+
 **[R23 定向验证](p0-r23/verification.md)**　§11 已补实算与终止、断线重启重连、参考检查点、结果平铺、单位换算、质量叠加与大时程。
 
 **[R22 定向验证](p0-r22/verification.md)**　§9～10 已补分步输入核对、输出频率、重力和接触约束检查。[生成输入](p0-r22/input-blocks.md)与可定义、待实算范围分别记录。
@@ -84,7 +86,7 @@
 | [局部种子](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm)与[质量指标](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | [R09](p0-r09/verification.md) 已测三种约束、偏置、范围选择、异常定位、真实加密复查与视角恢复。旧片见 [V053–080](CAE交互逐条验收.html#V053) | 同一网格对照 Abaqus 默认值、指标及集合重载。继续核对强制节点与复杂过渡 |
 | [输出请求](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-simodbcreatebtn.htm)与[相互作用区域](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpeditreg.htm) | [R10](p0-r10/verification.md) 已测创建、继续、状态覆盖和恢复、两个场请求与不同边界的两项历史输出、主从面选择和接触参数回读。旧片见 [V081–086](CAE交互逐条验收.html#V081) | 比对同语言实机的菜单、选区、默认值、确认和取消。继续验证多步求解、接触和约束后端 |
 | [作业创建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobmancreatebtn.htm)与[监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | [R11](p0-r11/verification.md) 按模型来源、继续、编辑器、管理器、提交、监控和结果复核，原片 V087～091 为历史记录 | 待同版本实机对照提交选项、作业编辑器各页、监控标签、重启动和 ODB 结果浏览 |
-| [上下文帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm)与[回放](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsfilesreplay.htm) | [R13](p0-r13/verification.md) 录制新增对象、读入 JSON、检查、组合回放及撤销创建，帮助见 R12 | 不支持 Abaqus Python 或 .rpy。待扩展修改录制、脚本命令和完整回放 |
+| [上下文帮助](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-intdialogkbd.htm)与[回放](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsfilesreplay.htm) | [R13](p0-r13/verification.md) 录制新增对象、读入 JSON、检查、组合回放及撤销创建，帮助见 R12 | [R24](p0-r24/verification.md) 已验顺序更新、改名、删除、批内别名与第二项重名回退。待混合撤销、视口命令及完整回放，不支持 Abaqus Python 或 .rpy |
 
 ## 2. 按客户原文逐条核对
 
@@ -148,9 +150,9 @@
 | §9.3 输出请求 | 018 | [R10](p0-r10/verification.md) 场请求 DamageC、DamageT 按体组输出，检查间隔冲突。历史请求分别生成右端反力、左端平均位移 | R22 同一文件已验每个增量和等时间间隔两种频率，禁止混用。待 U、S、E、PEEQ、RF、TEMP、SENER、ENER 等实际结果、反力–位移、能量和节点时程核验 |
 | §10.1 边界和载荷 | 018 | [R10](p0-r10/verification.md) 按步选类型、视口点选物理组与中键完成，表格幅值、固支、位移、体力、全分量压力与停用复查 | R22 已生成单分量重力输入。待重力实算、几何选区、热载荷及对称实算、转角、反对称、集中力、离心与力矩，补独立时间轴 |
 | §10.2 相互作用 | 019 | [R10](p0-r10/verification.md) 两实体与线组检查主次面、交换取消、间隙、罚刚度、摩擦、宿主内外节点。绑定与内嵌仅定义，活动时阻止提交 | R22 已验通用接触、小滑移定义、重复绑定与宿主外节点定位。待真实钢筋混凝土接触与约束求解、一般接触与小滑移输入映射、耦合、刚体、连接器和方程约束，复杂面探测与容差标定 |
-| §11 作业 | 020、025 | [R13](p0-r13/verification.md) 等待取消、失败修正、指定时间本地运行、LIMS 断开监控再接入，原编号回传 | R23 已验 LIMS 终止、注入断线后保存重开及本地参考续算。待云端、多队列、未保存崩溃、生产及远端检查点 |
+| §11 作业 | 020、025 | [R13](p0-r13/verification.md) 等待取消、失败修正、指定时间本地运行、LIMS 断开监控再接入，原编号回传 | R23 已验 LIMS 终止、注入断线后保存重开及本地参考续算。R24 已验同一 LIMS 双入口与终态。待云端、独立多服务、未保存崩溃、生产及远端检查点 |
 | §11 结果 | 020、023 | [R11](p0-r11/verification.md) 已验两模型重开、场和历史切换、矢量和放大、探针和路径、时程、单位及差值 | R23 已验同模型结果平铺、换算、应变能、质量线框与合成压力长时程。待真实接触与能量场、多步索引、异步和取消、原生 ODB 和实机对照 |
-| §11 互通 | 025 | [R13](p0-r13/verification.md) STEP、IGES、独立 INP 网格已验回读和失败拦截，YAML 与 BREP 见原片 | 多体与多实例装配、二次单元、完整模型及单位元数据待验 |
+| §11 互通 | 025 | [R13](p0-r13/verification.md) STEP、IGES、独立 INP 网格已验回读和失败拦截，YAML 与 BREP 见原片 | [R24](p0-r24/verification.md) 已验双实体 STEP、毫米标注、C3D10、C3D20 与数字集合。待客户多实例装配、非毫米与完整求解模型 |
 | §12.1 操作入口 | 001、024 | [R12](p0-r12/verification.md) F1 跳转、图文手册和本机录像入口，逐模块切换核对五个旧工作窗及其菜单。[R14](p0-r14/verification.md) 已移除字段侧栏，实测验证退出与重开 | 逐命令禁用原因、全部高频动作录像、无 Qt Help 包及同版本实机核对 |
 | §12.2 选择与显示 | 009、011、024 | [R12](p0-r12/verification.md) 已验部件、体、面、边、点、节点、单元及实例，悬停、增减选、透明度、隔离和恢复。[R14](p0-r14/verification.md) 已验面与实例命名组重开、实例候选及撤销恢复 | 几何与网格多候选、跨类型布尔组合及复杂装配可见性待验 |
 | §12.3 重建与性能 | 013、024 | [R12](p0-r12/verification.md) 同一工程导入、几何显示重建、保存、重开及场结果读取计时，四种操作中断与重试 | 原生全特征链重建、任意规模渲染卡顿和长时压力测试待验。保存等待完整写入 |

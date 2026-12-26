@@ -345,7 +345,8 @@ QJsonObject McpServer::handle_tools_list() {
           {"kind", prop_str("create 的根分类，见 writable_fields")},
           {"name", prop_str("create 或 rename 的名称")},
           {"object_id", prop_str("已存在对象的稳定 ID")},
-          {"alias", prop_str("create 的可选回执别名")},
+          {"alias", prop_str("create 的可选批内别名")},
+          {"target_alias", prop_str("引用本批此前创建的别名，与 object_id 互斥")},
           {"set", prop_obj("create 或 update 的属性，采用求解单位")}}}};
   tools.append(make_tool_def(
       "cae_model_apply",
