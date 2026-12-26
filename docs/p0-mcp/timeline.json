@@ -1,6 +1,6 @@
 {
   "movie": "MCP-45.mp4",
-  "sha256": "b0f4aca479aa2437c3fde7f86c6ab0ca74762b140f66139e12019389922d2e8d",
+  "sha256": "981362619d3c772b778e00129b00f39fe0c73133a86593dc6c54974765eae7a9",
   "groups": [
     {
       "id": "MCP-1",
@@ -31,6 +31,11 @@
       "id": "MCP-6",
       "title": "专项模型与交付",
       "start": 264.15
+    },
+    {
+      "id": "MCP-7",
+      "title": "隔离环境成功路径",
+      "start": 314.55
     }
   ],
   "rows": [
@@ -433,6 +438,30 @@
       "start": 307.35,
       "end": 314.55,
       "doc": "TEST-045"
+    },
+    {
+      "id": "TEST-046",
+      "group": "MCP-7",
+      "title": "46  submit_remote_job    本机测试接收端",
+      "start": 314.55,
+      "end": 321.75,
+      "doc": "TEST-046"
+    },
+    {
+      "id": "TEST-047",
+      "group": "MCP-7",
+      "title": "47  interact_live_moose_control    本机模拟控制端",
+      "start": 321.75,
+      "end": 328.95,
+      "doc": "TEST-047"
+    },
+    {
+      "id": "TEST-048",
+      "group": "MCP-7",
+      "title": "48  run_local_moose_job    本地参考计算",
+      "start": 328.95,
+      "end": 336.15,
+      "doc": "TEST-048"
     }
   ]
 }

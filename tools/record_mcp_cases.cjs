@@ -39,14 +39,15 @@ footer b{flex-shrink:0;font-size:19px;color:#046457}
     await page.setContent(html);
     const steps=[];
     let index=0;
-    for (const name of order) {
-      const c=cases.find(c=>c.name===name);
+    const slides=order.map(name=>cases.find(c=>c.name===name)).concat(cases.slice(45));
+    for (const c of slides) {
+      const name=c.name;
       if(c.kind==='桌面实测')continue;
       const t=index*7200;
       steps.push(t+' '+String(c.n).padStart(2,'0')+'  '+c.name+'    '+c.title);
       await page.evaluate(({c,index})=>{
         const find=s=>document.querySelector(s);
-        find('#bar').style.width=((index+1)/36*100)+'%';
+        find('#bar').style.width=((index+1)/39*100)+'%';
         find('#id').textContent='TEST-'+String(c.n).padStart(3,'0')+'　/　'+c.title;
         find('h1').textContent=c.name;
         find('p').textContent=c.prompt;
@@ -70,7 +71,7 @@ footer b{flex-shrink:0;font-size:19px;color:#046457}
         '-frames:v','1','-q:v','2',path.join(out,t+'.jpg')],{input:capture});
       index++;
     }
-    assert.equal(index,36);
+    assert.equal(index,39);
     fs.copyFileSync(path.join(out,(index-1)*7200+'.jpg'),path.join(out,(index*7200-1200)+'.jpg'));
     fs.writeFileSync(path.join(out,'steps.txt'),steps.join('\n')+'\n');
   }finally{await browser.close()}

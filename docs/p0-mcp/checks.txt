@@ -47,3 +47,6 @@ PASS simulate_hydrogen_embrittlement positive
 PASS simulate_chaboche_ratcheting positive
 PASS update_bayesian_allowables_active_learning positive
 PASS run_hsrc_hybrid_iteration positive
+PASS submit_remote_job isolated
+PASS interact_live_moose_control isolated
+PASS run_local_moose_job isolated

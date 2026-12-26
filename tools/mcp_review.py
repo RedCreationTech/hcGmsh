@@ -27,6 +27,7 @@ GROUPS = [
     "网格与标定",
     "试验与联仿",
     "专项模型与交付",
+    "隔离环境成功路径",
 ]
 SPECIAL = [1, 2, 3, 4, 5, 6, 22, 30, 31]
 EXTRA = {
@@ -61,7 +62,7 @@ def chapter(n):
         return 3
     if n <= 38:
         return 4
-    return 5
+    return 5 if n <= 45 else 6
 
 
 def fmt(obj, indent=2):
@@ -150,6 +151,21 @@ def prepare(cli, gui):
                 schema=schema,
             )
         )
+    isolated = json.loads((cli / "isolated.json").read_text())
+    for n, (original, title, prompt, expected) in enumerate([
+        (16, "本机测试接收端", "仅向测试脚本本机临时端口上传 CT-25 快照，核对输入、网格及返回的模拟编号。",
+         "测试服务校验清单、两份文件内容和工程 ID 后返回 HTTP 201。不得使用生产地址。"),
+        (27, "本机模拟控制端", "读取模拟控制端的等待状态及载荷传感器数值，不改变求解状态。",
+         "等待状态为真，读到测试端预设的 18450.5。未访问生产控制端。"),
+        (17, "本地参考计算", "用仓库参考程序计算独立的 Heat-40 热膨胀算例，并检查 CSV 和 Exodus。",
+         "进程退出码为 0，共 9 帧，末帧 333.15 K、0.400 mm。使用参考程序，未调用生产 MOOSE。"),
+    ], 46):
+        source = cases[original - 1]
+        name = source["name"]
+        sample = isolated[name]
+        assert set(source["schema"].get("required", [])) <= set(sample["params"])
+        cases.append(dict(n=n, name=name, title=title, prompt=prompt, expected=expected,
+                          kind="隔离正向", group=chapter(n), schema=source["schema"], **sample))
     OUT.mkdir(exist_ok=True)
     (OUT / "cases.json").write_text(fmt(cases) + "\n")
     (OUT / "checks.txt").write_text(
@@ -169,6 +185,7 @@ def prepare(cli, gui):
             + ("negative" if name in CONFIG["EXPECTED_ERRORS"] else "positive")
             for name in passed
         )
+        + "".join("\nPASS " + name + " isolated" for name in isolated)
         + "\n"
     )
 
@@ -215,7 +232,7 @@ def finish(gui):
     start = 0
     first = len((gui / "native/steps.txt").read_text().splitlines())
     captions = film["chapters"]
-    assert len(captions) == first + 36
+    assert len(captions) == first + 39
     bycase = {}
     last = -1
     for i, item in enumerate(captions):
@@ -247,7 +264,7 @@ def finish(gui):
                 + title
                 + "\n\n检查棱柱示例在人工编辑、网格校验和保存重开时的行为。详见 TEST-001～006。"
             )
-    assert set(bycase) == set(range(1, 46))
+    assert set(bycase) == set(range(1, 49))
     data = dict(
         movie=MOVIE.name,
         sha256=hashlib.sha256(MOVIE.read_bytes()).hexdigest(),
@@ -277,7 +294,7 @@ def finish(gui):
         OUT,
         "MCP 功能与测试手册",
         "MCP / 45",
-        "45 个工具，含 3 项失败保护与 5 段交接检查。前段为桌面实录，随后逐项展示实测请求与回执。搜索工具名或编号，向下查看参数和判据。",
+        "45 个工具，48 个用例，另有 5 段交接检查。第七章用本地测试服务及参考程序复测成功路径。前段为桌面实录，随后逐项展示实测请求与回执。搜索工具名或编号，向下查看参数和判据。",
         data,
         {k: intro_html + v for k, v in docs.items()},
     )

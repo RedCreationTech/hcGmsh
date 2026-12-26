@@ -659,7 +659,7 @@
       "element_count": 510,
       "mesh_dim": 2
     },
-    "group": 1,
+    "group": 3,
     "schema": {
       "properties": {
         "dim": {
@@ -721,7 +721,7 @@
     "actual": {
       "ok": true,
       "line_count": 202,
-      "input_sha256": "94b31c94a44bb8e813a6a5e8b46e23727191babe98c2948b0051d347874cafcf"
+      "input_sha256": "2844615f3329808c16e118143875d8228e5b6881eb41d1db0d6b5227c9cfe125"
     },
     "group": 1,
     "schema": {
@@ -1456,7 +1456,7 @@
       "ok": true,
       "generated_files.length": 6
     },
-    "group": 4,
+    "group": 2,
     "schema": {
       "properties": {
         "case_name": {
@@ -2752,6 +2752,155 @@
         }
       },
       "type": "object"
+    }
+  },
+  {
+    "n": 46,
+    "name": "submit_remote_job",
+    "title": "本机测试接收端",
+    "prompt": "仅向测试脚本本机临时端口上传 CT-25 快照，核对输入、网格及返回的模拟编号。",
+    "expected": "测试服务校验清单、两份文件内容和工程 ID 后返回 HTTP 201。不得使用生产地址。",
+    "kind": "隔离正向",
+    "group": 6,
+    "schema": {
+      "properties": {
+        "confirm_submit": {
+          "description": "必须为 true 才执行实际远程提交",
+          "type": "boolean"
+        },
+        "lims_base_url": {
+          "description": "可选覆盖 LIMS Facade 地址",
+          "type": "string"
+        },
+        "project_id": {
+          "description": "LIMS 项目标识，默认 virtual-specimen-demo",
+          "type": "string"
+        },
+        "snapshot_dir": {
+          "description": "Snapshot v2 目录路径，默认使用当前会话最新快照",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirm_submit"
+      ],
+      "type": "object"
+    },
+    "params": {
+      "confirm_submit": true,
+      "project_id": "test-loopback",
+      "snapshot_dir": "$WORK/export/case-20261226-235507",
+      "lims_base_url": "$LOOPBACK"
+    },
+    "actual": {
+      "job_id": "mock-ct25",
+      "files": [
+        "CT-25.i",
+        "CT-25.msh"
+      ]
+    }
+  },
+  {
+    "n": 47,
+    "name": "interact_live_moose_control",
+    "title": "本机模拟控制端",
+    "prompt": "读取模拟控制端的等待状态及载荷传感器数值，不改变求解状态。",
+    "expected": "等待状态为真，读到测试端预设的 18450.5。未访问生产控制端。",
+    "kind": "隔离正向",
+    "group": 6,
+    "schema": {
+      "properties": {
+        "action": {
+          "description": "控制动作",
+          "enum": [
+            "status",
+            "get_postprocessors",
+            "set_and_continue",
+            "continue",
+            "terminate"
+          ],
+          "type": "string"
+        },
+        "base_url": {
+          "description": "MOOSE WebServerControl 地址（如 http://127.0.0.1:19000）",
+          "type": "string"
+        },
+        "controllable_updates": {
+          "description": "要在线修改的 MOOSE 可控参数键值对",
+          "type": "object"
+        },
+        "port_file": {
+          "description": "可选 web_server_port.txt 路径（自动解析本机端口）",
+          "type": "string"
+        },
+        "postprocessor_names": {
+          "description": "要读取的后处理器名称列表",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "params": {
+      "base_url": "$LOOPBACK",
+      "action": "get_postprocessors",
+      "postprocessor_names": [
+        "load_cell_force"
+      ]
+    },
+    "actual": {
+      "waiting": true,
+      "load_cell_force": 18450.5
+    }
+  },
+  {
+    "n": 48,
+    "name": "run_local_moose_job",
+    "title": "本地参考计算",
+    "prompt": "用仓库参考程序计算独立的 Heat-40 热膨胀算例，并检查 CSV 和 Exodus。",
+    "expected": "进程退出码为 0，共 9 帧，末帧 333.15 K、0.400 mm。使用参考程序，未调用生产 MOOSE。",
+    "kind": "隔离正向",
+    "group": 6,
+    "schema": {
+      "properties": {
+        "check_only": {
+          "description": "仅执行 --check-input 语法预检，默认 false",
+          "type": "boolean"
+        },
+        "input_path": {
+          "description": "MOOSE .i 文件路径，默认使用当前会话最新算例",
+          "type": "string"
+        },
+        "solver_executable": {
+          "description": "本地 MOOSE 可执行文件路径（不填则自动探测 GMP_LOCAL_MOOSE_SOLVER / PATH）",
+          "type": "string"
+        },
+        "sync_gui": {
+          "description": "求解完成后是否自动推送结果到 Live GUI，默认 true",
+          "type": "boolean"
+        },
+        "timeout_seconds": {
+          "description": "求解超时秒数，默认 180",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "params": {
+      "solver_executable": "$REPO/tests/r11_prism_solver.py",
+      "input_path": "$WORK/thermal/Heat-40.i",
+      "sync_gui": false
+    },
+    "actual": {
+      "exit_code": 0,
+      "frames": 9,
+      "T_K": 333.15,
+      "ux_mm": 0.4
     }
   }
 ]

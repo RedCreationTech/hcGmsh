@@ -4,13 +4,13 @@
 
 ## 证据与使用方法
 
-当前 `tools/list` 返回 45 项工具。用例从 TEST-001 编到 TEST-045，检索英文工具名也可定位。视频按实际调用顺序排列，另有五段人工接手、错误保护和重开检查。首段为 Qt 测试窗口操作实录，其余 36 个片段展示独立进程的实际请求和回执摘要。自然语言为给其他 AI 客户端的示例提示，脚本直接调用 JSON-RPC。未测试特定第三方模型的语义解析。
+当前 `tools/list` 返回 45 项工具。用例从 TEST-001 编到 TEST-048，最后三例复测有保护条件的工具，检索英文工具名也可定位。视频按实际调用顺序排列，另有五段人工接手、错误保护和重开检查。首段为 Qt 测试窗口操作实录，其余 39 个片段展示独立进程的实际请求和回执摘要。自然语言为给其他 AI 客户端的示例提示，脚本直接调用 JSON-RPC。未测试特定第三方模型的语义解析。
 
 | 测试层 | 验收结果 |
 |---|---|
 | 独立 stdio 客户端与桌面 | 6 个原生模型工具、截图、旋转和录像共 9 项正向验证。真实输入对照和重开通过。 |
 | 独立无界面进程 | 39 项调用，33 项正向通过，6 项按预期拒绝。后三项 GUI 工具在此复核无桥接保护，计数与上一行重叠。 |
-| 互不重复的覆盖 | 42 项有正向实测。016 为未授权提交保护，017 为求解器缺失保护，027 为离线控制端保护。未验证这三项的生产正向路径。 |
+| 互不重复的覆盖 | 45 项均有正向用例。016、017、027 验证未授权、程序缺失和控制端离线。046～048 分别通过本地测试接收端、模拟控制端和参考程序，未验证对应生产服务。 |
 | HTTP | gmp_mcp_specimen 定向 CTest 通过，含测试桥接与控制服务。另见 [R25 HTTP 实录](../p0-r26/verification.md) 的令牌、权限、旧版本、幂等与重连验证。 |
 
 在空白副本中逐项执行。点击手册的具体条目可看入参、实测值和断言，回执中的 `.length` 表示列表长度。模拟的试验数据、许用值、寿命与设备参数仅用于验证程序流程。未连接物理设备。无界面示例使用合成数据，作业查询和下载单独复用已完成的 R24 热膨胀作业，与 CT-25 没有求解关联。
@@ -28,7 +28,7 @@
 
 ## 复测与录制
 
-环境需要 Python 3、Gmsh、FFmpeg、本机 Qt 构建。下面的命令在仓库根目录运行。JOB 设置为有读取权限且含 CSV 和 Exodus 的已完成测试作业。省略 --job 时跳过 TEST-018、019。测试脚本不会发起新求解。原始日志可能包含内部路径，使用独立目录保存。
+环境需要 Python 3、Gmsh、FFmpeg、本机 Qt 构建。下面的命令在仓库根目录运行。JOB 设置为有读取权限且含 CSV 和 Exodus 的已完成测试作业。省略 --job 时跳过 TEST-018、019。默认不启动新求解。加 --isolated 时只在本机临时目录执行参考程序，需可执行的 tests/r11_prism_solver.py 和安装 meshio、numpy、scipy、netCDF4 的 Python。$LOOPBACK 由脚本创建并关闭，禁止替换为生产地址。$REPO 是仓库根目录。原始日志可能包含内部路径，使用独立目录保存。
 
 ```bash
 cmake --build build -j4 --target gmp_ise gmp_mcp gmp_mcp_specimen_test
@@ -36,10 +36,10 @@ ctest --test-dir build -R '^gmp_mcp_specimen$' --output-on-failure
 T="$(mktemp -d)"
 mkdir "$T/gui"
 GMP_PART_RECORD=1 GMP_TOUR_REAL_CLICKS=1 GMP_SCREENSHOT_DIR="$T/gui" GMP_TOUR_STEP_FILTER=native_prism_contract ./build/gmp_ise
-python3 tests/mcp_acceptance.py --output "$T/cli" --job "$JOB" --lims http://127.0.0.1:8200
+python3 tests/mcp_acceptance.py --isolated --output "$T/cli" --job "$JOB" --lims http://127.0.0.1:8200
 ```
 
-重建手册需 Pandoc，录制回执页需 Node、playwright-core 和 Chromium。将 CLI 设为上面脚本输出的首行目录。CHROME 可指向已安装的浏览器。仅完整 39 条无界面调用和 GUI 巡览都通过后生成。
+重建手册需 Pandoc，录制回执页需 Node、playwright-core 和 Chromium。将 CLI 设为上面脚本输出的首行目录。CHROME 可指向已安装的浏览器。仅完整 39 条无界面调用、3 条隔离测试和 GUI 巡览都通过后生成。
 
 ```bash
 python3 tools/mcp_review.py prepare "$CLI" "$T/gui"
@@ -97,6 +97,9 @@ python3 tools/mcp_review.py finish "$CLI" "$T/gui"
 | TEST-043 | [`simulate_chaboche_ratcheting`](index.html#TEST-043) | 正向实测 | [292.95–300.15](MCP-45.mp4#t=292.95,300.15) |
 | TEST-044 | [`update_bayesian_allowables_active_learning`](index.html#TEST-044) | 正向实测 | [300.15–307.35](MCP-45.mp4#t=300.15,307.35) |
 | TEST-045 | [`run_hsrc_hybrid_iteration`](index.html#TEST-045) | 正向实测 | [307.35–314.55](MCP-45.mp4#t=307.35,314.55) |
+| TEST-046 | [`submit_remote_job`](index.html#TEST-046) | 隔离正向 | [314.55–321.75](MCP-45.mp4#t=314.55,321.75) |
+| TEST-047 | [`interact_live_moose_control`](index.html#TEST-047) | 隔离正向 | [321.75–328.95](MCP-45.mp4#t=321.75,328.95) |
+| TEST-048 | [`run_local_moose_job`](index.html#TEST-048) | 隔离正向 | [328.95–336.15](MCP-45.mp4#t=328.95,336.15) |
 
 ## TEST-001　工程会话 · 桌面实测
 
@@ -541,7 +544,7 @@ python3 tools/mcp_review.py finish "$CLI" "$T/gui"
 {
   "ok": true,
   "line_count": 202,
-  "input_sha256": "94b31c94a44bb8e813a6a5e8b46e23727191babe98c2948b0051d347874cafcf"
+  "input_sha256": "2844615f3329808c16e118143875d8228e5b6881eb41d1db0d6b5227c9cfe125"
 }
 ```
 
@@ -1748,3 +1751,109 @@ python3 tools/mcp_review.py finish "$CLI" "$T/gui"
 | `rms_tolerance_pct` | number | 否 | 界面收敛 RMS 容限 (%)，默认 1.5 |
 | `sync_gui` | boolean | 否 | Live 模式下是否同步渲染 HSRC 收敛曲线，默认 true |
 | `template_id` | string | 否 | 子结构试样模板 ID |
+
+## TEST-046　本机测试接收端 · 隔离正向
+
+工具 `submit_remote_job`
+
+> 仅向测试脚本本机临时端口上传 CT-25 快照，核对输入、网格及返回的模拟编号。
+
+**预期**　测试服务校验清单、两份文件内容和工程 ID 后返回 HTTP 201。不得使用生产地址。
+
+**调用参数**　
+```json
+{
+  "confirm_submit": true,
+  "project_id": "test-loopback",
+  "snapshot_dir": "$WORK/export/case-20261226-235507",
+  "lims_base_url": "$LOOPBACK"
+}
+```
+
+**实测摘要**　
+```json
+{
+  "job_id": "mock-ct25",
+  "files": [
+    "CT-25.i",
+    "CT-25.msh"
+  ]
+}
+```
+
+| 字段 | 类型 | 必填 | 用途 |
+|---|---|---|---|
+| `confirm_submit` | boolean | 是 | 必须为 true 才执行实际远程提交 |
+| `lims_base_url` | string | 否 | 可选覆盖 LIMS Facade 地址 |
+| `project_id` | string | 否 | LIMS 项目标识，默认 virtual-specimen-demo |
+| `snapshot_dir` | string | 否 | Snapshot v2 目录路径，默认使用当前会话最新快照 |
+
+## TEST-047　本机模拟控制端 · 隔离正向
+
+工具 `interact_live_moose_control`
+
+> 读取模拟控制端的等待状态及载荷传感器数值，不改变求解状态。
+
+**预期**　等待状态为真，读到测试端预设的 18450.5。未访问生产控制端。
+
+**调用参数**　
+```json
+{
+  "base_url": "$LOOPBACK",
+  "action": "get_postprocessors",
+  "postprocessor_names": [
+    "load_cell_force"
+  ]
+}
+```
+
+**实测摘要**　
+```json
+{
+  "waiting": true,
+  "load_cell_force": 18450.5
+}
+```
+
+| 字段 | 类型 | 必填 | 用途 |
+|---|---|---|---|
+| `action` | string | 是 | 控制动作 |
+| `base_url` | string | 否 | MOOSE WebServerControl 地址（如 http://127.0.0.1:19000） |
+| `controllable_updates` | object | 否 | 要在线修改的 MOOSE 可控参数键值对 |
+| `port_file` | string | 否 | 可选 web_server_port.txt 路径（自动解析本机端口） |
+| `postprocessor_names` | array | 否 | 要读取的后处理器名称列表 |
+
+## TEST-048　本地参考计算 · 隔离正向
+
+工具 `run_local_moose_job`
+
+> 用仓库参考程序计算独立的 Heat-40 热膨胀算例，并检查 CSV 和 Exodus。
+
+**预期**　进程退出码为 0，共 9 帧，末帧 333.15 K、0.400 mm。使用参考程序，未调用生产 MOOSE。
+
+**调用参数**　
+```json
+{
+  "solver_executable": "$REPO/tests/r11_prism_solver.py",
+  "input_path": "$WORK/thermal/Heat-40.i",
+  "sync_gui": false
+}
+```
+
+**实测摘要**　
+```json
+{
+  "exit_code": 0,
+  "frames": 9,
+  "T_K": 333.15,
+  "ux_mm": 0.4
+}
+```
+
+| 字段 | 类型 | 必填 | 用途 |
+|---|---|---|---|
+| `check_only` | boolean | 否 | 仅执行 --check-input 语法预检，默认 false |
+| `input_path` | string | 否 | MOOSE .i 文件路径，默认使用当前会话最新算例 |
+| `solver_executable` | string | 否 | 本地 MOOSE 可执行文件路径（不填则自动探测 GMP_LOCAL_MOOSE_SOLVER / PATH） |
+| `sync_gui` | boolean | 否 | 求解完成后是否自动推送结果到 Live GUI，默认 true |
+| `timeout_seconds` | integer | 否 | 求解超时秒数，默认 180 |

@@ -1,4 +1,4 @@
-"""Reproducible stdio contract tests in an empty workspace. Never submits jobs."""
+"""Reproducible stdio contract tests in an empty workspace. No production submissions."""
 
 import hashlib
 import argparse
@@ -315,12 +315,104 @@ def verify(name, req, result, data):
             assert data[value[0]] == value[1], name
 
 
+def isolated_paths(root, rpc):
+    """Only the embedded loopback receiver can accept this submission."""
+    import csv
+    import shutil
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    snap = next((root / "export").glob("*/manifest.json")).parent
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def reply(self, payload, status=200):
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/waiting":
+                self.reply(dict(waiting=True, execute_on_flag="TIMESTEP_END"))
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/api/sim/jobs":
+                if not all(x in body for x in [b'name="manifest"', b"test-loopback",
+                        (snap / "CT-25.i").read_bytes(), (snap / "CT-25.msh").read_bytes()]):
+                    return self.send_error(400)
+                received.append(self.path)
+                self.reply(dict(job_id="mock-ct25"), 201)
+            elif self.path == "/get/postprocessor" and json.loads(body)["name"] == "load_cell_force":
+                received.append(self.path)
+                self.reply(dict(value=18450.5))
+            else:
+                self.send_error(404)
+
+    records = {}
+
+    def positive(name, **params):
+        res = rpc("tools/call", dict(name=name, arguments=params))
+        data = json.loads(res["content"][0]["text"])
+        assert not res.get("isError") and data["ok"], data
+        records[name] = dict(params=params)
+        return data
+
+    with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+        url = f"http://127.0.0.1:{server.server_port}"
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            name = "submit_remote_job"
+            job = positive(name, confirm_submit=True, project_id="test-loopback",
+                           snapshot_dir=str(snap), lims_base_url=url)
+            assert job["job_id"] == "mock-ct25"
+            records[name]["actual"] = dict(job_id=job["job_id"], files=["CT-25.i", "CT-25.msh"])
+            name = "interact_live_moose_control"
+            control = positive(name, base_url=url, action="get_postprocessors",
+                               postprocessor_names=["load_cell_force"])
+            assert control["waiting"] and control["postprocessors"]["load_cell_force"] == 18450.5
+            assert received == ["/api/sim/jobs", "/get/postprocessor"]
+            records[name]["actual"] = dict(waiting=True, load_cell_force=18450.5)
+        finally:
+            server.shutdown()
+            worker.join()
+
+    base = Path(__file__).resolve().parents[1]
+    target = root / "thermal"
+    target.mkdir()
+    for f in ("Heat-40.i", "bar.msh"):
+        shutil.copyfile(base / "docs/p0-r11" / f, target / f)
+    name = "run_local_moose_job"
+    result = positive(name, solver_executable=str(base / "tests/r11_prism_solver.py"),
+                      input_path=str(target / "Heat-40.i"), sync_gui=False)
+    assert result["exit_code"] == 0 and Path(result["exodus_file"]).stat().st_size > 0
+    with Path(result["csv_file"]).open() as f:
+        series = list(csv.DictReader(f))
+    assert len(series) == 9
+    end = series[-1]
+    assert math.isclose(float(end["T_mean"]), 333.15)
+    assert math.isclose(float(end["ux_right"]), 0.0004)
+    records[name]["actual"] = dict(exit_code=result["exit_code"], frames=len(series),
+                                    T_K=float(end["T_mean"]), ux_mm=round(float(end["ux_right"])*1000, 6))
+    safe = json.dumps(records, indent=2).replace(url, "$LOOPBACK").replace(str(root), "$WORK").replace(str(base), "$REPO")
+    (root / "isolated.json").write_text(safe + "\n")
+    for tool in records:
+        print("PASS", tool, "isolated")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--job", default="")
     p.add_argument("--lims", default="http://127.0.0.1:8200")
     p.add_argument("--server", default="build/gmp_mcp")
+    p.add_argument("--isolated", action="store_true", help="Also test loopback upload, control and local reference solve")
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(dir=args.output.resolve()))
@@ -388,6 +480,8 @@ def main():
                 "negative" if name in EXPECTED_ERRORS else "positive",
                 flush=True,
             )
+        if args.isolated:
+            isolated_paths(root, rpc)
         proc.stdin.close()
 
 
