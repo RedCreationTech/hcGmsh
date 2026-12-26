@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "../src/CaeModelTransfer.h"
+#include "../src/SketchSpline.h"
+#include "../src/SketchJunctions.h"
 #include "gmp/ApplicationProfile.h"
 #include "gmp/AssemblyGeometryService.h"
 #include "gmp/GmshMesher.h"
@@ -166,6 +168,51 @@ physical_groups: []
 )");
   test.expect(mesh_snapshot_from_yaml(legacy_flat).mesh_dim == 2,
               "early flat mesh summary remains readable");
+}
+
+void test_sketch_profile(TestContext& test) {
+  using namespace gmp;
+  auto curve = spline::interpolate({{-40, 0}, {-10, 20}, {20, -5}, {50, 10}});
+  auto cut = spline::slice(curve, .25, 2.5);
+  SketchDocument doc;
+  int id = doc.add_entity(cut);
+  SketchEntity chord;
+  chord.p1 = cut.poles.back();
+  chord.p2 = cut.poles.front();
+  SketchConstraint length;
+  length.entity1 = doc.add_entity(chord);
+  length.type = SketchConstraintType::Distance;
+  length.value = std::hypot(chord.p2.x - chord.p1.x, chord.p2.y - chord.p1.y);
+  length.placed = true;
+  length.label = {10, -15};
+  doc.add_constraint(length);
+  SketchDocument copy;
+  test.expect(copy.from_yaml_string(doc.to_yaml_string()) && copy.entity(id) &&
+                  copy.entity(id)->trimmed && copy.constraints().size() == 1 &&
+                  copy.constraints()[0].placed && copy.constraints()[0].label == length.label,
+              "persist trimmed curve and dimension placement");
+  if (!copy.entity(id)) return;
+  test.expect(copy.closed_loops().size() == 1 && sketch_junctions(copy).empty(),
+              "trimmed spline and chord form a closed loop");
+  auto repeated = spline::slice(cut, .2, 2.8);
+  for (int k = 0; k <= 90; ++k) {
+    double t = k / 30.;
+    double prior = t < 1 ? .2 + .8 * t : t < 2 ? t : 2 + .8 * (t - 2);
+    auto delta = spline::at(repeated, t) - spline::at(cut, prior);
+    test.expect(std::hypot(delta.x(), delta.y()) < 1e-8, "repeated trim preserves shape");
+    double original = t < 1 ? .25 + t * .75 : t < 2 ? t : 2 + (t - 2) * .5;
+    auto d = spline::at(*copy.entity(id), t) - spline::at(curve, original);
+    test.expect(std::hypot(d.x(), d.y()) < 1e-8, "trim preserves the cubic locus");
+  }
+  chord.p1 = chord.p2;
+  chord.p2 = {0, -50};
+  copy.add_entity(chord);
+  const auto nodes = sketch_junctions(copy);
+  test.expect(nodes.size() == 2 && nodes.first().degree == 3 && nodes.last().degree == 1,
+              "distinguish branch from open end");
+  SketchEntity invalid;
+  invalid.type = SketchEntityType::Spline;
+  test.expect(copy.add_entity(invalid) < 0, "reject missing spline poles");
 }
 
 void test_sketch_entity_translation(TestContext& test) {
@@ -2910,11 +2957,17 @@ void test_result_data_contract(TestContext& test) {
 int main(int argc, char* argv[]) {
   QCoreApplication app(argc, argv);
   TestContext test;
+  if (app.arguments().contains("--sketch-profile")) {
+    test_sketch_profile(test);
+    test_sketch_entity_translation(test);
+    return test.failures;
+  }
   if (app.arguments().contains("--project-store")) {
     test_project_store_contract(test);
     return test.failures;
   }
   test_project_schema(test);
+  test_sketch_profile(test);
   test_sketch_entity_translation(test);
   test_profiles_and_mapping(test);
   test_physical_groups(test);

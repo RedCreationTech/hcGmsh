@@ -1,4 +1,5 @@
 #include "SketchGeometry.h"
+#include "SketchJunctions.h"
 #include "gmp/SketchSolver.h"
 #include "gmp/VtkViewer.h"
 #include <QApplication>
@@ -10,7 +11,6 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -52,14 +52,19 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
   auto e = doc.entity(doc.hit_test(p, tol));
   if (!e)
     return t;
+  const bool smooth = e->type == SketchEntityType::Spline;
   const bool line = e->type == SketchEntityType::Line;
   const bool circle = e->type == SketchEntityType::Circle;
   const auto l = segment(*e);
-  const double length = line ? l.length() : e->radius * sweep(*e);
+  const double length = smooth ? spline::spans(*e)
+                        : line ? l.length()
+                               : e->radius * sweep(*e);
   if (length <= eps)
     return t;
   const double start = circle ? 0 : e->start_angle;
   auto param = [&](QPointF q) {
+    if (smooth)
+      return spline::closest(*e, q) / length;
     if (line)
       return qBound(0.,
                     QPointF::dotProduct(q - l.p1(), l.p2() - l.p1()) /
@@ -71,6 +76,8 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
     return a / sweep(*e);
   };
   auto piece = [&](double a, double b) {
+    if (smooth)
+      return spline::slice(*e, a * length, b * length);
     auto r = *e;
     if (line) {
       r.p1 = world(l.pointAt(a));
@@ -129,36 +136,101 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
   return {};
 }
 
-// For a corner the picks specify the two portions to keep. Intersect their
-// supporting lines, including when an edge has to be extended.
+// The picks indicate which sides survive. Curves may have two intersections.
+// Use the one nearest the picked portions; a spline may only be shortened.
 QList<Trim> corner(const SketchDocument &doc, int first, SketchPoint2d pick,
-                   SketchPoint2d second, double tol) {
-  const auto a = doc.entity(first), b = doc.entity(doc.hit_test(second, tol));
-  if (!a || !b || a == b || a->type != SketchEntityType::Line ||
-      b->type != SketchEntityType::Line)
+                   SketchPoint2d second, double tol, bool extend) {
+  using namespace sketch_geometry;
+  using E = SketchEntityType;
+  auto a = doc.entity(first), b = doc.entity(doc.hit_test(second, tol));
+  if (!a || !b || a == b || a->type == E::Circle ||
+      (!extend && b->type == E::Circle))
     return {};
-  QPointF q;
-  if (segment(*a).intersects(segment(*b), &q) == QLineF::NoIntersection)
+  auto support = [](SketchEntity e) {
+    if (e.type == E::Arc)
+      e.type = E::Circle;
+    return e;
+  };
+  auto x = support(*a), y = support(*b);
+  QList<QPointF> candidates;
+  if (x.type == E::Line && y.type == E::Line) {
+    QPointF q;
+    if (segment(x).intersects(segment(y), &q) != QLineF::NoIntersection)
+      candidates << q;
+  } else {
+    // Extend linear supports only as far as the other curve's bounds.
+    auto stretch = [](SketchEntity &line, const SketchEntity &curve) {
+      if (line.type != E::Line)
+        return;
+      auto l = segment(line);
+      if (l.length() < eps)
+        return;
+      double reach =
+          QLineF(l.p1(), xy(curve.center)).length() + curve.radius + 1;
+      for (auto p : curve.poles)
+        reach = qMax(reach, QLineF(l.p1(), xy(p)).length() + 1);
+      auto d = (l.p2() - l.p1()) * (reach / l.length());
+      line.p1 = world(l.p1() - d);
+      line.p2 = world(l.p1() + d);
+    };
+    stretch(x, y);
+    stretch(y, x);
+    candidates = intersections(x, y);
+  }
+  auto cost = [&](QPointF q) {
+    return QLineF(q, xy(pick)).length() + QLineF(q, xy(second)).length();
+  };
+  if (candidates.isEmpty())
     return {};
+  auto q = *std::min_element(candidates.begin(), candidates.end(),
+                             [&](auto l, auto r) { return cost(l) < cost(r); });
   QList<Trim> result;
   for (auto e : {a, b}) {
-    auto l = segment(*e);
-    double side =
-        QPointF::dotProduct(xy(e == a ? pick : second) - q, l.p2() - l.p1());
-    if (std::abs(side) < 1e-8)
-      return {};
-    auto keep = *e, delta = *e;
-    if (side < 0) {
-      keep.p2 = world(q);
-      delta.p1 = world(q);
-    } else {
-      keep.p1 = world(q);
-      delta.p2 = world(q);
+    auto clicked = xy(e == a ? pick : second);
+    if (e->type == E::Circle)
+      continue;
+    auto parameter = [&](QPointF p) {
+      if (e->type == E::Spline)
+        return spline::closest(*e, p) / spline::spans(*e);
+      if (e->type == E::Line) {
+        auto d = xy(e->p2) - xy(e->p1);
+        return QPointF::dotProduct(p - xy(e->p1), d) /
+               qMax(1e-20, QPointF::dotProduct(d, d));
+      }
+      double v = positive(angle(*e, p) - e->start_angle);
+      if (v > (tau + sweep(*e)) / 2)
+        v -= tau;
+      return v / sweep(*e);
+    };
+    auto piece = [&](double l, double r) {
+      if (e->type == E::Spline)
+        return spline::slice(*e, l * spline::spans(*e), r * spline::spans(*e));
+      auto part = *e;
+      if (e->type == E::Line) {
+        part.p1 = world(segment(*e).pointAt(l));
+        part.p2 = world(segment(*e).pointAt(r));
+      } else {
+        part.start_angle = positive(e->start_angle + l * sweep(*e));
+        part.end_angle = positive(e->start_angle + r * sweep(*e));
+      }
+      return part;
+    };
+    double t = parameter(q), side = parameter(clicked);
+    if (extend && e == b) {
+      if (t > eps && t < 1 - eps)
+        result << Trim{e->id, *e, {piece(0, t), piece(t, 1)}};
+      continue;
     }
-    if (segment(keep).length() < 1e-7)
+    if (std::abs(side - t) < eps)
       return {};
-    if (segment(delta).length() > 1e-7)
-      result << Trim{e->id, delta, {keep}};
+    bool left = side < t;
+    if ((left && t <= eps) || (!left && t >= 1 - eps))
+      return {};
+    double end = left ? 1 : 0;
+    if (std::abs(t - end) < eps)
+      continue;
+    auto keep = left ? piece(0, t) : piece(t, 1);
+    result << Trim{e->id, piece(qMin(t, end), qMax(t, end)), {keep}};
   }
   return result;
 }
@@ -187,6 +259,16 @@ int apply_trim(SketchDocument &doc, const Trim &t) {
         if ((c.entity1 == t.id && !same(c.role1)) ||
             (c.entity2 == t.id && !same(c.role2)))
           continue;
+      } else if (c.type == C::Distance) {
+        if (c.entity2 >= 0) {
+          if ((c.entity1 == t.id && !same(c.role1)) ||
+              (c.entity2 == t.id && !same(c.role2)))
+            continue;
+        } else {
+          if (before.type != SketchEntityType::Line)
+            continue;
+          c.value = segment(*doc.entity(id)).length();
+        }
       } else if (c.type != C::Horizontal && c.type != C::Vertical &&
                  c.type != C::Radius && c.type != C::EqualRadius &&
                  c.type != C::Parallel && c.type != C::Perpendicular &&
@@ -220,6 +302,20 @@ class SketchInteraction final : public QWidget {
   bool boxing = false, hover = false;
   int pending = -1;
   QList<int> openEdges, conflicts;
+  QList<SketchJunction> junctions;
+  QSet<int> fixed;
+  void diagnose() {
+    fixed.clear();
+    if (!v->sketch_doc_ || v->sketch_doc_->constraints().empty())
+      return;
+    auto trial = *v->sketch_doc_;
+    SketchSolver solver;
+    if (solver.solve(trial))
+      fixed = solver.fully_constrained();
+    else
+      conflicts = solver.conflicting_entities().values();
+    update();
+  }
   QLineEdit *saveName;
   int cornerId = -1;
   SketchPoint2d cornerPoint;
@@ -321,7 +417,12 @@ class SketchInteraction final : public QWidget {
   }
   QPainterPath path(const SketchEntity &e) const {
     QPainterPath path;
-    if (e.type == SketchEntityType::Line) {
+    if (e.type == SketchEntityType::Spline) {
+      path.moveTo(screen(e.poles.front()));
+      for (size_t i = 1; i + 2 < e.poles.size(); i += 3)
+        path.cubicTo(screen(e.poles[i]), screen(e.poles[i + 1]),
+                     screen(e.poles[i + 2]));
+    } else if (e.type == SketchEntityType::Line) {
       path.moveTo(screen(e.p1));
       path.lineTo(screen(e.p2));
     } else {
@@ -374,9 +475,9 @@ class SketchInteraction final : public QWidget {
   }
   QList<Trim> trims() const {
     auto q = world(toWorld(cursor));
-    if (trimMode->currentIndex() == 2)
+    if (trimMode->currentIndex() >= 2)
       return corner(*v->sketch_doc_, cornerId, cornerPoint, q,
-                    v->sketch_pick_tol());
+                    v->sketch_pick_tol(), trimMode->currentIndex() == 3);
     auto t = trim_at(*v->sketch_doc_, q, v->sketch_pick_tol(),
                      trimMode->currentIndex());
     return t.id < 0 ? QList<Trim>{} : QList<Trim>{t};
@@ -427,6 +528,21 @@ class SketchInteraction final : public QWidget {
         if (inBox(e))
           p.drawPath(path(e));
     }
+    if (v->sketch_tool_ == SketchToolSpline) {
+      auto draft = samples;
+      if (hover)
+        draft.push_back(v->sketch_snap(world(toWorld(cursor))));
+      p.setPen(QPen(QColor("#ffe064"), 2));
+      if (draft.size() > 1)
+        p.drawPath(path(spline::interpolate(draft)));
+      for (auto pt : samples)
+        p.drawEllipse(screen(pt), 4, 4);
+    }
+    p.setPen(QPen(QColor("#54e788"), 2.5));
+    for (int id : fixed)
+      if (!v->sketch_selection_.contains(id))
+        if (auto e = v->sketch_doc_->entity(id))
+          p.drawPath(path(*e));
     if (hover && v->sketch_tool_ == SketchToolTrim) {
       if (auto first = v->sketch_doc_->entity(cornerId)) {
         p.setPen(QPen(QColor("#ffe064"), 3));
@@ -467,26 +583,24 @@ class SketchInteraction final : public QWidget {
       if (!e)
         continue;
       p.drawPath(path(*e));
-      for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {
-        SketchPoint2d pt;
-        if (!SketchDocument::point_at_role(*e, role, &pt))
-          continue;
-        bool joined = false;
-        for (const auto &other : v->sketch_doc_->entities()) {
-          if (other.id == id)
-            continue;
-          for (auto end : {SketchPointRole::Start, SketchPointRole::End}) {
-            SketchPoint2d q;
-            if (SketchDocument::point_at_role(other, end, &q) &&
-                QLineF(xy(pt), xy(q)).length() <= 1e-6)
-              joined = true;
-          }
-          if (joined)
-            break;
-        }
-        if (!joined)
-          p.drawEllipse(screen(pt), 6, 6);
-      }
+    }
+    for (const auto &issue : junctions) {
+      auto pos = screen(issue.point);
+      auto color = issue.degree == 1 ? QColor("#ff7359") : QColor("#ffca31");
+      p.setPen(QPen(color, 3));
+      p.drawEllipse(pos, 7, 7);
+      p.drawText(pos + QPointF(8, -8),
+                 issue.degree == 1 ? QString("开口")
+                                   : QString("分支 ×%1").arg(issue.degree));
+    }
+    if (sizing && previewOK) {
+      p.setPen(QPen(QColor("#6bf7f4"), 2.5, Qt::DashLine));
+      for (auto &e : preview.entities())
+        p.drawPath(path(e));
+      p.drawText(screen(dimension.label),
+                 amount->text() + (dimension.type == SketchConstraintType::Angle
+                                       ? "°"
+                                       : " mm"));
     }
     if (!symbols->isChecked())
       return;
@@ -510,6 +624,11 @@ class SketchInteraction final : public QWidget {
         label += QString::number(c.value * 180 / (sketch_geometry::tau / 2),
                                  'g', 4) +
                  "°";
+      if (c.placed) {
+        p.setPen(QPen(QColor("#b6ecff"), 1));
+        p.drawLine(center, screen(c.label));
+        center = screen(c.label);
+      }
       int dy = c.type == SketchConstraintType::Coincident
                    ? 0
                    : offsets[e->id]++ * 18;
@@ -532,6 +651,140 @@ class SketchInteraction final : public QWidget {
       p.drawText(badge, Qt::AlignCenter, label);
     }
   }
+  bool sizing = false, previewOK = false;
+  QLineEdit *amount;
+  QPushButton *alternate;
+  QPushButton *previous;
+  SketchConstraint dimension;
+  SketchDocument preview;
+  void cancelDimension() {
+    if (sizing)
+      conflicts.clear();
+    sizing = previewOK = false;
+    amount->hide();
+    alternate->hide();
+    preview.clear();
+    update();
+  }
+  void previewDimension() {
+    if (!sizing || !amount->isVisible() || !v->sketch_doc_)
+      return;
+    using C = SketchConstraintType;
+    bool angle = dimension.type == C::Angle;
+    bool ok = false;
+    double value = amount->text().toDouble(&ok);
+    previewOK = false;
+    update();
+    if (!ok || !std::isfinite(value) || value <= 0 || value > 1e8 ||
+        (angle && value >= 360)) {
+      hint->setText(angle ? "请输入 0 到 360 之间的角度" : "请输入正数");
+      return;
+    }
+    dimension.value = angle ? (alternate->isChecked() ? 360 - value : value) *
+                                  sketch_geometry::tau / 360
+                            : value;
+    preview = *v->sketch_doc_;
+    if (dimension.id) {
+      auto c = preview.constraint(dimension.id);
+      if (!c)
+        return;
+      *c = dimension;
+    } else
+      preview.add_constraint(dimension);
+    SketchSolver solver;
+    QString error;
+    if (!solver.solve(preview, &error)) {
+      conflicts = solver.conflicting_entities().values();
+      if (conflicts.empty())
+        conflicts = v->sketch_selection();
+      hint->setText("尺寸冲突 · " + error);
+      return;
+    }
+    conflicts.clear();
+    previewOK = true;
+    hint->setText(QString("%1 · 自由度 %2 · 回车或中键确认，Esc 取消")
+                      .arg(angle                         ? "夹角 (°)"
+                           : dimension.type == C::Radius ? "半径"
+                                                         : "长度")
+                      .arg(solver.last_dof()));
+  }
+  void commitDimension() {
+    if (!previewOK || !sizing)
+      return;
+    *v->sketch_doc_ = preview;
+    cancelDimension();
+    v->refresh_sketch();
+    emit v->sketch_modified();
+    prompt();
+  }
+  void pickDimension() {
+    if (amount->isVisible())
+      return;
+    using C = SketchConstraintType;
+    using E = SketchEntityType;
+    auto doc = v->sketch_doc_;
+    auto ids = v->sketch_selection();
+    auto point = world(toWorld(cursor));
+    auto target = doc->hit_test(point, v->sketch_pick_tol());
+    if (target > 0 && !ids.contains(target)) {
+      if (doc->entity(target)->type == E::Spline) {
+        hint->setText("请选择直线、圆或圆弧");
+        return;
+      }
+      if (ids.size() != 1 || doc->entity(ids.first())->type != E::Line ||
+          doc->entity(target)->type != E::Line)
+        ids.clear();
+      ids << target;
+      v->set_sketch_selection(ids);
+      hint->setText(ids.size() == 2 ? "单击放置角度尺寸"
+                                    : "单击放置尺寸，或选择第二条直线");
+      return;
+    }
+    if (ids.empty() || ids.size() > 2)
+      return;
+    auto e = doc->entity(ids[0]);
+    if (!e || e->type == E::Spline)
+      return;
+    dimension = {};
+    dimension.entity1 = e->id;
+    dimension.type = e->type == E::Line ? C::Distance : C::Radius;
+    double value =
+        dimension.type == C::Distance ? segment(*e).length() : e->radius;
+    if (ids.size() == 2) {
+      auto b = doc->entity(ids[1]);
+      if (!b || e->type != E::Line || b->type != E::Line) {
+        hint->setText("角度尺寸需要两条直线");
+        return;
+      }
+      dimension.entity2 = b->id;
+      dimension.type = C::Angle;
+      value = sketch_geometry::positive(
+                  std::atan2(segment(*b).dy(), segment(*b).dx()) -
+                  std::atan2(segment(*e).dy(), segment(*e).dx())) *
+              360 / sketch_geometry::tau;
+    }
+    for (auto c : doc->constraints()) {
+      if (c.type != dimension.type || !c.driving)
+        continue;
+      if ((c.entity1 == dimension.entity1 && c.entity2 == dimension.entity2) ||
+          (c.type == C::Angle && c.entity1 == dimension.entity2 &&
+           c.entity2 == dimension.entity1)) {
+        dimension = c;
+        value =
+            c.type == C::Angle ? c.value * 360 / sketch_geometry::tau : c.value;
+        break;
+      }
+    }
+    dimension.placed = true;
+    dimension.label = point;
+    alternate->setChecked(false);
+    alternate->setVisible(dimension.type == C::Angle);
+    amount->show();
+    amount->setText(QString::number(value, 'g', 10));
+    amount->selectAll();
+    amount->setFocus();
+    previewDimension();
+  }
   void prompt() {
     int tool = v->sketch_tool_;
     bool edit = v->sketch_doc_ && !v->is_sketch_preview();
@@ -543,11 +796,14 @@ class SketchInteraction final : public QWidget {
     }
     setGeometry(parentWidget()->rect());
     raise();
-    input->setVisible(
-        tool == SketchToolDrawLine || tool == SketchToolDrawRectangle ||
-        tool == SketchToolDrawCircle || tool == SketchToolDrawArc);
+    input->setVisible(tool == SketchToolDrawLine ||
+                      tool == SketchToolDrawRectangle ||
+                      tool == SketchToolDrawCircle ||
+                      tool == SketchToolDrawArc || tool == SketchToolSpline);
     filter->setVisible(tool == SketchToolSelect);
     trimMode->setVisible(tool == SketchToolTrim);
+    previous->setVisible(tool == SketchToolSpline);
+    previous->setEnabled(!samples.empty());
     QStringList hints = {"选择图元 · Shift 加选 / Ctrl 减选",
                          v->sketch_stage_ ? "下一点 · 中键结束线链"
                                           : "选择起点 · 中键退出",
@@ -556,17 +812,47 @@ class SketchInteraction final : public QWidget {
                          "选择要删除的图元",
                          "指定矩形的两个对角点",
                          "拖动图形",
-                         "自动裁剪"};
+                         "自动裁剪",
+                         "选择样条通过点 · 中键完成，再按中键退出"};
     if (tool == SketchToolTrim)
-      hints[tool] = trimMode->currentIndex() == 2
-                        ? "依次选择要保留的两条直线侧"
+      hints[tool] = trimMode->currentIndex() >= 2
+                        ? (trimMode->currentIndex() == 3
+                               ? "选择第一条边的保留侧，再选择边界"
+                               : "依次选择两条曲线的保留侧")
                         : "悬停预览，单击裁剪 · 中键退出";
     if (tool == SketchToolSelect && direction())
       hints[tool] = "向右全包，向左相交 · Shift 加选 / Ctrl 减选";
     hint->setText(hints.value(tool));
     update();
   }
+  std::vector<SketchPoint2d> samples;
+  void drawPoint(SketchPoint2d p, bool shift = false) {
+    if (v->sketch_tool_ != SketchToolSpline) {
+      v->sketch_press(p, shift, v->sketch_bypass_);
+      return;
+    }
+    auto q = v->sketch_snap(p);
+    if (samples.empty() || QLineF(xy(samples.back()), xy(q)).length() > 1e-7)
+      samples.push_back(q);
+    previous->setEnabled(!samples.empty());
+    update();
+  }
   void finishTool() {
+    if (sizing) {
+      cancelDimension();
+      prompt();
+      return;
+    }
+    if (v->sketch_tool_ == SketchToolSpline && !samples.empty()) {
+      if (samples.size() > 1) {
+        v->sketch_doc_->add_entity(spline::interpolate(samples));
+        v->refresh_sketch();
+        emit v->sketch_modified();
+      }
+      samples.clear();
+      prompt();
+      return;
+    }
     if (cornerId >= 0) {
       cornerId = -1;
       prompt();
@@ -673,6 +959,15 @@ class SketchInteraction final : public QWidget {
     return true;
   }
   bool eventFilter(QObject *obj, QEvent *event) override {
+    if (obj == amount) {
+      if (event->type() == QEvent::KeyPress &&
+          static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+        cancelDimension();
+        prompt();
+        return true;
+      }
+      return false;
+    }
     if (obj == saveName) {
       if (event->type() == QEvent::KeyPress &&
           static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
@@ -689,6 +984,20 @@ class SketchInteraction final : public QWidget {
       return false;
     if (event->type() == QEvent::KeyPress) {
       auto k = static_cast<QKeyEvent *>(event);
+      if (sizing &&
+          (k->key() == Qt::Key_Escape || k->key() == Qt::Key_Return)) {
+        if (k->key() == Qt::Key_Escape) {
+          cancelDimension();
+          prompt();
+        } else
+          commitDimension();
+        return true;
+      }
+      if (k->key() == Qt::Key_Escape && !samples.empty()) {
+        samples.clear();
+        prompt();
+        return true;
+      }
       if (vertex >= 0 && k->key() == Qt::Key_Escape) {
         *v->sketch_doc_ = original;
         vertex = -1;
@@ -735,12 +1044,23 @@ class SketchInteraction final : public QWidget {
         m->modifiers().testFlag(Qt::ControlModifier))
       return false;
     bool press = event->type() == QEvent::MouseButtonPress;
+    if (sizing) {
+      if (press && m->button() == Qt::MiddleButton) {
+        if (amount->isVisible())
+          commitDimension();
+        else {
+          cancelDimension();
+          prompt();
+        }
+      } else if (press && m->button() == Qt::LeftButton)
+        pickDimension();
+      return true;
+    }
     if (press && m->button() == Qt::LeftButton && input->isVisible()) {
       // Use the same logical-to-display conversion as the preselection cursor.
       auto q = world(toWorld(cursor));
       v->sketch_cursor_ = q;
-      v->sketch_press(q, m->modifiers().testFlag(Qt::ShiftModifier),
-                      v->sketch_bypass_);
+      drawPoint(q, m->modifiers().testFlag(Qt::ShiftModifier));
       parentWidget()->setFocus();
       prompt();
       return true;
@@ -753,13 +1073,15 @@ class SketchInteraction final : public QWidget {
     }
     if (v->sketch_tool_ == SketchToolTrim) {
       if (press && m->button() == Qt::LeftButton) {
-        if (trimMode->currentIndex() == 2 && cornerId < 0) {
+        if (trimMode->currentIndex() >= 2 && cornerId < 0) {
           cornerPoint = world(toWorld(cursor));
           auto e = v->sketch_doc_->entity(
               v->sketch_doc_->hit_test(cornerPoint, v->sketch_pick_tol()));
-          if (e && e->type == SketchEntityType::Line) {
+          if (e && e->type != SketchEntityType::Circle) {
             cornerId = e->id;
-            hint->setText("选择第二条直线的保留侧");
+            hint->setText(trimMode->currentIndex() == 3
+                              ? "选择裁剪或延伸的边界"
+                              : "选择第二条边的保留侧");
           }
           return true;
         }
@@ -773,6 +1095,12 @@ class SketchInteraction final : public QWidget {
         for (const auto &t : edits)
           lost += apply_trim(draft, t);
         cornerId = -1;
+        SketchSolver solver;
+        QString problem;
+        if (!draft.constraints().empty() && !solver.solve(draft, &problem)) {
+          emit v->sketch_prompt("裁剪与现有约束冲突 · " + problem);
+          return true;
+        }
         *v->sketch_doc_ = std::move(draft);
         v->set_sketch_selection({});
         v->refresh_sketch();
@@ -813,7 +1141,8 @@ class SketchInteraction final : public QWidget {
     v->set_sketch_selection(ids);
     if (pending >= 0 && !ids.empty() && !add && !minus) {
       bool single = pending == int(SketchConstraintType::Horizontal) ||
-                    pending == int(SketchConstraintType::Vertical);
+                    pending == int(SketchConstraintType::Vertical) ||
+                    pending == int(SketchConstraintType::Fixed);
       if (single || ids.size() > 1)
         finishTool();
     }
@@ -839,6 +1168,12 @@ public:
             &VtkViewer::sketch_cancel_requested);
     connect(button("sketchEnd", "结束工具"), &QPushButton::clicked, this,
             [this] { finishTool(); });
+    previous = button("splinePrevious", "上一步");
+    connect(previous, &QPushButton::clicked, this, [this] {
+      if (!samples.empty())
+        samples.pop_back();
+      prompt();
+    });
     hint = new QLabel(row);
     hint->setObjectName("sketchHint");
     hint->setMinimumWidth(90);
@@ -880,7 +1215,7 @@ public:
       }
       QScopedValueRollback<bool> exact(v->sketch_exact_, true);
       v->sketch_cursor_ = {x, y};
-      v->sketch_press({x, y}, false, false);
+      drawPoint({x, y});
       input->clear();
       prompt();
     });
@@ -891,7 +1226,7 @@ public:
     layout->addWidget(filter);
     trimMode = new QComboBox(row);
     trimMode->setObjectName("trimMode");
-    trimMode->addItems({"删除段", "保留段", "角部"});
+    trimMode->addItems({"自动裁剪", "保留段", "角部", "裁剪 / 延伸"});
     layout->addWidget(trimMode);
     connect(trimMode, &QComboBox::currentIndexChanged, this, [this] {
       cornerId = -1;
@@ -911,9 +1246,22 @@ public:
     auto col = new QVBoxLayout(constraints);
     auto type = new QComboBox(constraints);
     type->setObjectName("constraintType");
-    type->addItems({"水平", "垂直", "等长", "平行", "垂直相交", "重合"});
+    type->addItems(
+        {"水平", "垂直", "等长", "平行", "垂直相交", "重合", "固定", "等半径"});
     col->addWidget(type);
     auto summary = new QLabel;
+    summary->setObjectName("constraintState");
+    auto locate = new QComboBox;
+    locate->setObjectName("constraintLocate");
+    col->addWidget(locate);
+    connect(locate, &QComboBox::activated, this, [this, locate](int index) {
+      if (index < 1 || !v->sketch_doc_)
+        return;
+      auto ids = conflicts;
+      v->set_sketch_selection({locate->itemData(index).toInt()});
+      conflicts = ids;
+      update();
+    });
     auto list = new QTreeWidget;
     list->setObjectName("sketchConstraintTree");
     list->setHeaderLabels({"约束", "图元"});
@@ -926,11 +1274,20 @@ public:
     auto remove = new QPushButton("删除选中约束");
     remove->setObjectName("removeConstraint");
     col->addWidget(remove);
-    auto populate = [this, list, remove, summary] {
+    auto populate = [this, list, remove, summary, locate] {
       auto doc = v->sketch_doc_;
       if (!doc || v->is_sketch_preview())
         return;
       list->clear();
+      locate->clear();
+      locate->addItem("定位图元…");
+      for (auto &e : doc->entities()) {
+        auto status = conflicts.contains(e.id)             ? "冲突"
+                      : fixed.contains(e.id)               ? "完全约束"
+                      : e.type == SketchEntityType::Spline ? "样条端点"
+                                                           : "欠约束";
+        locate->addItem(QString("图元 %1 · %2").arg(e.id).arg(status), e.id);
+      }
       remove->setEnabled(false);
       const QStringList types = {"重合 (Coincident)",
                                  "水平",
@@ -957,7 +1314,10 @@ public:
       SketchSolver solver;
       auto trial = *doc;
       QString error;
-      if (!solver.solve(trial, &error))
+      if (!conflicts.empty())
+        summary->setText(
+            QString("冲突 · %1 个图元 · 原几何保留").arg(conflicts.size()));
+      else if (!solver.solve(trial, &error))
         summary->setText(error);
       else
         summary->setText(
@@ -1003,12 +1363,13 @@ public:
               using C = SketchConstraintType;
               const C choices[] = {C::Horizontal,    C::Vertical,
                                    C::EqualLength,   C::Parallel,
-                                   C::Perpendicular, C::Coincident};
+                                   C::Perpendicular, C::Coincident,
+                                   C::Fixed,         C::EqualRadius};
               v->set_sketch_tool(SketchToolSelect);
               pending = int(choices[type->currentIndex()]);
               constraints->hide();
               v->set_sketch_selection({});
-              hint->setText("选择需要约束的线 · Shift 加选后按中键完成");
+              hint->setText("选择需要约束的图元 · Shift 加选后按中键完成");
             });
     connect(button("addConstraint", "添加约束…"), &QPushButton::clicked, this,
             [this, populate] {
@@ -1016,48 +1377,42 @@ public:
               constraints->show();
               constraints->raise();
             });
+    amount = new QLineEdit(row);
+    amount->setObjectName("sketchDimensionValue");
+    amount->setMaximumWidth(105);
+    amount->installEventFilter(this);
+    layout->addWidget(amount);
+    alternate = button("sketchAlternate", "切换方向");
+    alternate->setCheckable(true);
+    amount->hide();
+    alternate->hide();
+    connect(alternate, &QPushButton::clicked, this,
+            [this] { previewDimension(); });
+    connect(amount, &QLineEdit::textChanged, this,
+            [this] { previewDimension(); });
+    connect(amount, &QLineEdit::returnPressed, this,
+            [this] { commitDimension(); });
     connect(
-        button("sketchDimension", "尺寸…"), &QPushButton::clicked, this,
-        [this] {
-          using C = SketchConstraintType;
-          auto ids = v->sketch_selection();
-          if (ids.isEmpty() || ids.size() > 2) {
-            hint->setText("请选择一条直线、圆、圆弧或两条夹角线");
-            return;
-          }
-          auto e = v->sketch_doc_->entity(ids[0]);
-          if (!e)
-            return;
-          C kind = e->type == SketchEntityType::Line ? C::Distance : C::Radius;
-          double value = kind == C::Distance ? segment(*e).length() : e->radius;
-          if (ids.size() == 2) {
-            auto b = v->sketch_doc_->entity(ids[1]);
-            if (!b || kind != C::Distance ||
-                b->type != SketchEntityType::Line) {
-              hint->setText("角度尺寸需要两条直线");
-              return;
-            }
-            kind = C::Angle;
-            value = sketch_geometry::positive(
-                        std::atan2(segment(*b).dy(), segment(*b).dx()) -
-                        std::atan2(segment(*e).dy(), segment(*e).dx())) *
-                    180 / (sketch_geometry::tau / 2);
-          }
-          bool ok = false;
-          double x = QInputDialog::getDouble(
-              v, "编辑尺寸",
-              kind == C::Angle      ? "夹角 (°)"
-              : kind == C::Distance ? "长度"
-                                    : "半径",
-              value, 1e-6, kind == C::Angle ? 360. : 1e8, 6, &ok);
-          if (ok)
-            v->add_dimension_for_selection(
-                int(kind),
-                kind == C::Angle ? x * (sketch_geometry::tau / 2) / 180 : x);
+        button("sketchDimension", "尺寸"), &QPushButton::clicked, this, [this] {
+          auto prior = v->sketch_selection();
+          v->set_sketch_tool(SketchToolSelect);
+          constraints->hide();
+          sizing = true;
+          v->set_sketch_selection(prior);
+          filter->hide();
+          hint->setText("选择直线或圆弧，再单击放置尺寸 · 两条直线标注夹角");
         });
-    connect(button("sketchDone", "完成"), &QPushButton::clicked, v,
-            &VtkViewer::sketch_finish_requested);
+    connect(button("sketchDone", "完成"), &QPushButton::clicked, this, [this] {
+      if (sizing && amount->isVisible())
+        commitDimension();
+      else if (sizing || !samples.empty())
+        finishTool();
+      else
+        emit v->sketch_finish_requested();
+    });
     connect(v, &VtkViewer::sketch_tool_changed, this, [this] {
+      cancelDimension();
+      samples.clear();
       pending = -1;
       cornerId = -1;
       vertex = -1;
@@ -1070,9 +1425,18 @@ public:
     auto clearErrors = [this] {
       conflicts.clear();
       openEdges.clear();
+      junctions.clear();
       update();
     };
+    connect(v, &VtkViewer::sketch_modified, this, [this] {
+      if (sizing) {
+        cancelDimension();
+        prompt();
+      }
+    });
     connect(v, &VtkViewer::sketch_modified, this, clearErrors);
+    connect(v, &VtkViewer::sketch_modified, this, [this] { diagnose(); });
+    connect(v, &VtkViewer::sketch_tool_changed, this, [this] { diagnose(); });
     connect(v, &VtkViewer::sketch_modified, this, [this] { cornerId = -1; });
     connect(v, &VtkViewer::sketch_tool_changed, this, clearErrors);
     connect(v, &VtkViewer::sketch_selection_changed, this, clearErrors);
@@ -1086,6 +1450,7 @@ public:
             [this](const QList<int> &ids) {
               v->set_sketch_selection(ids);
               openEdges = ids;
+              junctions = sketch_junctions(*v->sketch_doc_);
               update();
             });
     connect(v, &VtkViewer::sketch_prompt, this, [this](QString s) {
@@ -1153,5 +1518,6 @@ void VtkViewer::restore_sketch_step() {
   }
   set_sketch_selection({});
   refresh_sketch();
+  emit sketch_tool_changed(sketch_tool_);
 }
 } // namespace gmp

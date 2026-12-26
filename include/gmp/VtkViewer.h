@@ -63,16 +63,17 @@ namespace gmp {
 struct PhysicalGroupManifest;
 
 // 草图绘制工具 (VtkViewer::set_sketch_tool 参数,
-// 与 SketchPanel::tool_selected 信号的 int 值一一对应)
+// 与 StageLeftToolbar::sketch_tool_requested 信号的 int 值一一对应)
 enum SketchTool {
-  SketchToolSelect = 0,     // 选择 (点击单选, Shift+点击切换多选)
-  SketchToolDrawLine = 1,   // 连续直线，中键结束
-  SketchToolDrawCircle = 2, // 圆心 + 半径点
-  SketchToolDrawArc = 3,    // 三点式: 圆心 + 起点(定半径/起始角) + 终点角
-  SketchToolDelete = 4,     // 点击删除图元
-  SketchToolDrawRectangle = 5,  // 两对角点轴对齐矩形 (生成 4 线 + 角点重合约束)
-  SketchToolMove = 6,        // 默认移动完整图形；Alt/Option 移动子图元
-  SketchToolTrim = 7
+  SketchToolSelect = 0,        // 选择 (点击单选, Shift+点击切换多选)
+  SketchToolDrawLine = 1,      // 连续直线，中键结束
+  SketchToolDrawCircle = 2,    // 圆心 + 半径点
+  SketchToolDrawArc = 3,       // 三点式: 圆心 + 起点(定半径/起始角) + 终点角
+  SketchToolDelete = 4,        // 点击删除图元
+  SketchToolDrawRectangle = 5, // 两对角点轴对齐矩形 (生成 4 线 + 角点重合约束)
+  SketchToolMove = 6,          // 默认移动完整图形；Alt/Option 移动子图元
+  SketchToolTrim = 7,
+  SketchToolSpline = 8
 };
 
 class SketchViewport;

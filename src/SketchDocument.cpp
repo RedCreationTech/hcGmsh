@@ -1,4 +1,5 @@
 #include "gmp/SketchDocument.h"
+#include "SketchSpline.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -62,13 +63,19 @@ const char* entity_type_str(SketchEntityType t) {
     case SketchEntityType::Line: return "line";
     case SketchEntityType::Circle: return "circle";
     case SketchEntityType::Arc: return "arc";
-  }
+    case SketchEntityType::Spline:
+      return "spline";
+    }
   return "line";
 }
 
 bool entity_type_from_str(const std::string& s, SketchEntityType* out) {
   if (s == "line") { *out = SketchEntityType::Line; return true; }
   if (s == "circle") { *out = SketchEntityType::Circle; return true; }
+  if (s == "spline") {
+    *out = SketchEntityType::Spline;
+    return true;
+  }
   if (s == "arc") { *out = SketchEntityType::Arc; return true; }
   return false;
 }
@@ -155,6 +162,8 @@ bool operator!=(const SketchPoint2d& a, const SketchPoint2d& b) {
 }
 
 int SketchDocument::add_entity(const SketchEntity& e) {
+  if (e.type == SketchEntityType::Spline && !spline::valid(e))
+    return -1;
   SketchEntity copy = e;
   copy.id = next_entity_id_++;
   if (copy.shape_id <= 0) {
@@ -254,28 +263,52 @@ bool SketchDocument::point_at_role(const SketchEntity& e, SketchPointRole role,
     return false;
   }
   switch (e.type) {
-    case SketchEntityType::Line:
-      if (role == SketchPointRole::Start) { *out = e.p1; return true; }
-      if (role == SketchPointRole::End) { *out = e.p2; return true; }
-      if (role == SketchPointRole::Center) {
-        *out = {(e.p1.x + e.p2.x) / 2.0, (e.p1.y + e.p2.y) / 2.0};
-        return true;
-      }
+  case SketchEntityType::Spline:
+    if (!spline::valid(e))
       return false;
-    case SketchEntityType::Circle:
-      if (role == SketchPointRole::Center) { *out = e.center; return true; }
-      return false;
-    case SketchEntityType::Arc:
-      if (role == SketchPointRole::Start) {
-        *out = arc_point(e, e.start_angle);
-        return true;
-      }
-      if (role == SketchPointRole::End) {
-        *out = arc_point(e, e.end_angle);
-        return true;
-      }
-      if (role == SketchPointRole::Center) { *out = e.center; return true; }
-      return false;
+    if (role == SketchPointRole::Start) {
+      *out = e.poles.front();
+      return true;
+    }
+    if (role == SketchPointRole::End) {
+      *out = e.poles.back();
+      return true;
+    }
+    return false;
+  case SketchEntityType::Line:
+    if (role == SketchPointRole::Start) {
+      *out = e.p1;
+      return true;
+    }
+    if (role == SketchPointRole::End) {
+      *out = e.p2;
+      return true;
+    }
+    if (role == SketchPointRole::Center) {
+      *out = {(e.p1.x + e.p2.x) / 2.0, (e.p1.y + e.p2.y) / 2.0};
+      return true;
+    }
+    return false;
+  case SketchEntityType::Circle:
+    if (role == SketchPointRole::Center) {
+      *out = e.center;
+      return true;
+    }
+    return false;
+  case SketchEntityType::Arc:
+    if (role == SketchPointRole::Start) {
+      *out = arc_point(e, e.start_angle);
+      return true;
+    }
+    if (role == SketchPointRole::End) {
+      *out = arc_point(e, e.end_angle);
+      return true;
+    }
+    if (role == SketchPointRole::Center) {
+      *out = e.center;
+      return true;
+    }
+    return false;
   }
   return false;
 }
@@ -285,6 +318,9 @@ double SketchDocument::distance_to_entity(const SketchEntity& e,
   switch (e.type) {
     case SketchEntityType::Line:
       return dist_to_segment(pt, e.p1, e.p2);
+    case SketchEntityType::Spline:
+      return dist(pt, spline::coord(spline::at(
+                          e, spline::closest(e, spline::point(pt)))));
     case SketchEntityType::Circle:
       return std::fabs(dist(pt, e.center) - e.radius);
     case SketchEntityType::Arc: {
@@ -344,6 +380,11 @@ bool SketchDocument::translate_entities(const std::vector<int>& ids,
       e->p1.y += dy;
       e->p2.x += dx;
       e->p2.y += dy;
+    } else if (e->type == SketchEntityType::Spline) {
+      for (auto &p : e->poles) {
+        p.x += dx;
+        p.y += dy;
+      }
     } else {
       e->center.x += dx;
       e->center.y += dy;
@@ -388,6 +429,10 @@ std::vector<std::vector<int>> SketchDocument::closed_loops(double tol) const {
       a = e.p1;
       b = e.p2;
       ok = true;
+    } else if (e.type == SketchEntityType::Spline) {
+      a = e.poles.front();
+      b = e.poles.back();
+      ok = true;
     } else if (e.type == SketchEntityType::Arc) {
       a = arc_point(e, e.start_angle);
       b = arc_point(e, e.end_angle);
@@ -426,7 +471,9 @@ std::vector<std::vector<int>> SketchDocument::closed_loops(double tol) const {
         // Exclude retracing one edge and coincident copies of the same edge.
         if (path_edges.size() == 1) {
           if (ei == path_edges.front()) continue;
-          auto midpoint = [](const SketchEntity& edge) {
+          auto midpoint = [](const SketchEntity &edge) {
+            if (edge.type == SketchEntityType::Spline)
+              return spline::coord(spline::at(edge, spline::spans(edge) * .5));
             if (edge.type == SketchEntityType::Line)
               return SketchPoint2d{(edge.p1.x + edge.p2.x) / 2,
                                    (edge.p1.y + edge.p2.y) / 2};
@@ -485,6 +532,14 @@ QString SketchDocument::to_yaml_string() const {
     if (e.type == SketchEntityType::Line) {
       write_point(n, "p1", e.p1);
       write_point(n, "p2", e.p2);
+    } else if (e.type == SketchEntityType::Spline) {
+      for (auto p : e.poles) {
+        YAML::Node pair;
+        pair.push_back(p.x);
+        pair.push_back(p.y);
+        n["poles"].push_back(pair);
+      }
+      n["trimmed"] = e.trimmed;
     } else {
       write_point(n, "center", e.center);
       n["radius"] = e.radius;
@@ -518,6 +573,8 @@ QString SketchDocument::to_yaml_string() const {
         c.type == SketchConstraintType::Angle) {
       n["value"] = c.value;
       n["driving"] = c.driving;
+      if (c.placed)
+        write_point(n, "label", c.label);
     }
     constraints.push_back(n);
   }
@@ -556,6 +613,16 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
           if (!read_point(n["p1"], &e.p1) || !read_point(n["p2"], &e.p2)) {
             continue;
           }
+        } else if (e.type == SketchEntityType::Spline) {
+          for (auto pair : n["poles"]) {
+            SketchPoint2d p;
+            if (!read_point(pair, &p))
+              return false;
+            e.poles.push_back(p);
+          }
+          if (!spline::valid(e))
+            return false;
+          e.trimmed = n["trimmed"].as<bool>(false);
         } else {
           if (!read_point(n["center"], &e.center)) {
             continue;
@@ -588,6 +655,7 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
         c.role2 = role_from_str(n["role2"].as<std::string>("none"));
         c.value = n["value"].as<double>(0.0);
         c.driving = n["driving"].as<bool>(true);
+        c.placed = read_point(n["label"], &c.label);
         tmp.constraints_.push_back(c);
         tmp.next_constraint_id_ = std::max(tmp.next_constraint_id_, c.id + 1);
       }

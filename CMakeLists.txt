@@ -372,6 +372,7 @@ target_link_libraries(gmp_native_session_test PRIVATE hc_workflow)
 add_test(NAME gmp_native_session COMMAND gmp_native_session_test)
 set_tests_properties(gmp_native_session PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_test(NAME gmp_sketch_profile COMMAND gmp_ise_phase0_test --sketch-profile)
 add_test(NAME gmp_project_store COMMAND gmp_ise_phase0_test --project-store)
 set_tests_properties(gmp_project_store PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME gmp_ise_phase0 COMMAND gmp_ise_phase0_test)

@@ -6,6 +6,7 @@
 // 注意: planegcs 的 System::solve() 不写回调用内存,
 // 必须再调 applySolution() 才能拿到解 (WS0-A 已验证, 见 src/OccBridge.cpp)。
 
+#include <QSet>
 #include <QString>
 
 namespace gmp {
@@ -33,7 +34,11 @@ class SketchSolver {
   int last_dof() const { return last_dof_; }
   int last_conflict_count() const { return last_conflicts_; }
 
- private:
+  const QSet<int> &fully_constrained() const { return fixed_; }
+  const QSet<int> &conflicting_entities() const { return conflicts_; }
+
+private:
+  QSet<int> fixed_, conflicts_;
   int last_dof_ = -1;
   int last_conflicts_ = 0;
 };

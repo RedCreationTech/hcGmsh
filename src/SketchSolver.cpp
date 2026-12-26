@@ -73,6 +73,12 @@ struct SolveContext {
     g.id = e.id;
     g.type = e.type;
     switch (e.type) {
+    case SketchEntityType::Spline: {
+      auto a = e.poles.front(), b = e.poles.back();
+      g.line.p1 = GCS::Point(alloc(a.x), alloc(a.y));
+      g.line.p2 = GCS::Point(alloc(b.x), alloc(b.y));
+      break;
+    }
       case SketchEntityType::Line:
         g.line.p1 = GCS::Point(alloc(e.p1.x), alloc(e.p1.y));
         g.line.p2 = GCS::Point(alloc(e.p2.x), alloc(e.p2.y));
@@ -114,18 +120,37 @@ struct SolveContext {
     if (it == by_id.end() || !out) return false;
     GcsEntity& g = *it->second;
     switch (g.type) {
-      case SketchEntityType::Line:
-        if (role == SketchPointRole::Start) { *out = g.line.p1; return true; }
-        if (role == SketchPointRole::End) { *out = g.line.p2; return true; }
-        return false;
-      case SketchEntityType::Circle:
-        if (role == SketchPointRole::Center) { *out = g.circle.center; return true; }
-        return false;
-      case SketchEntityType::Arc:
-        if (role == SketchPointRole::Start) { *out = g.arc.start; return true; }
-        if (role == SketchPointRole::End) { *out = g.arc.end; return true; }
-        if (role == SketchPointRole::Center) { *out = g.arc.center; return true; }
-        return false;
+    case SketchEntityType::Spline:
+    case SketchEntityType::Line:
+      if (role == SketchPointRole::Start) {
+        *out = g.line.p1;
+        return true;
+      }
+      if (role == SketchPointRole::End) {
+        *out = g.line.p2;
+        return true;
+      }
+      return false;
+    case SketchEntityType::Circle:
+      if (role == SketchPointRole::Center) {
+        *out = g.circle.center;
+        return true;
+      }
+      return false;
+    case SketchEntityType::Arc:
+      if (role == SketchPointRole::Start) {
+        *out = g.arc.start;
+        return true;
+      }
+      if (role == SketchPointRole::End) {
+        *out = g.arc.end;
+        return true;
+      }
+      if (role == SketchPointRole::Center) {
+        *out = g.arc.center;
+        return true;
+      }
+      return false;
     }
     return false;
   }
@@ -189,7 +214,9 @@ struct SolveContext {
       case SketchConstraintType::EqualRadius: {
         GcsEntity* g1 = find(c.entity1);
         GcsEntity* g2 = find(c.entity2);
-        if (!g1 || !g2 || g1->type == SketchEntityType::Line ||
+        if (!g1 || !g2 || g1->type == SketchEntityType::Spline ||
+            g2->type == SketchEntityType::Spline ||
+            g1->type == SketchEntityType::Line ||
             g2->type == SketchEntityType::Line)
           return false;
         // Arc 继承自 Circle, 圆/弧任意组合都可走 (Circle, Circle) 重载
@@ -231,7 +258,9 @@ struct SolveContext {
       case SketchConstraintType::Radius: {
         if (!c.driving) return true;  // 参考尺寸: 跳过
         GcsEntity* g = find(c.entity1);
-        if (!g || g->type == SketchEntityType::Line) return false;
+        if (!g || g->type == SketchEntityType::Spline ||
+            g->type == SketchEntityType::Line)
+          return false;
         if (g->type == SketchEntityType::Arc)
           sys.addConstraintArcRadius(g->arc, alloc_fixed(c.value), tag);
         else
@@ -257,6 +286,8 @@ SketchSolver::SketchSolver() = default;
 SketchSolver::~SketchSolver() = default;
 
 bool SketchSolver::solve(SketchDocument& doc, QString* error) {
+  fixed_.clear();
+  conflicts_.clear();
   last_dof_ = -1;
   last_conflicts_ = 0;
   // 求解发生在鼠标/按钮事件处理链路上, 异常若逃逸进 Qt/AppKit 事件循环
@@ -267,8 +298,10 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
 
   // 1) 图元 -> GCS (参数内存全部在 ctx 内)
   const std::vector<SketchEntity> ents = doc.entities();
+  std::vector<int> owners;
   for (const SketchEntity& e : ents) {
     GcsEntity& g = ctx.add_entity(e);
+    owners.resize(ctx.unknowns.size(), e.id);
     if (e.type == SketchEntityType::Arc) {
       // 弧的内部规则: 起/止点钉在 Value(startAngle/endAngle) 上;
       // tag=-1 使其不参与自由度/冲突诊断
@@ -292,6 +325,17 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   sys.initSolution();
   sys.diagnose();  // 填充 dofs/conflicting 诊断
   last_dof_ = sys.dofsNumber();
+  GCS::VEC_pD moving;
+  sys.getDependentParams(moving);
+  if (!ctx.skipped && (last_dof_ == 0 || !moving.empty())) {
+    QSet<double *> freeParams(moving.begin(), moving.end());
+    for (const auto &e : ents)
+      if (e.type != SketchEntityType::Spline)
+        fixed_.insert(e.id);
+    for (size_t i = 0; i < ctx.unknowns.size(); ++i)
+      if (freeParams.contains(ctx.unknowns[i]))
+        fixed_.remove(owners[i]);
+  }
 
   // 诊断出矛盾约束 (如同一线长驱动到两个值): 直接判失败, 不回写
   // (tag=0 的约束被 planegcs 视为高优先级不参与冲突检测, 我们的用户约束
@@ -299,6 +343,12 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   if (sys.hasConflicting()) {
     GCS::VEC_I conflicting;
     sys.getConflicting(conflicting);
+    for (int tag : conflicting)
+      if (auto c = doc.constraint(tag)) {
+        conflicts_.insert(c->entity1);
+        if (c->entity2 > 0)
+          conflicts_.insert(c->entity2);
+      }
     last_conflicts_ = static_cast<int>(conflicting.size());
     QStringList ids;
     for (int tag : conflicting)
@@ -317,6 +367,12 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     sys.diagnose();
     GCS::VEC_I conflicting;
     sys.getConflicting(conflicting);
+    for (int tag : conflicting)
+      if (auto c = doc.constraint(tag)) {
+        conflicts_.insert(c->entity1);
+        if (c->entity2 > 0)
+          conflicts_.insert(c->entity2);
+      }
     last_conflicts_ = static_cast<int>(conflicting.size());
     QStringList ids;
     for (int tag : conflicting)
@@ -337,6 +393,19 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     SketchEntity* me = doc.entity(e.id);
     if (!g || !me) continue;
     switch (g->type) {
+    case SketchEntityType::Spline: {
+      // Moving an end moves the adjacent tangent handle by the same delta.
+      auto move = [&](int i, int step, GCS::Point pt) {
+        auto &a = me->poles[i];
+        auto &b = me->poles[i + step];
+        b.x += *pt.x - a.x;
+        b.y += *pt.y - a.y;
+        a = {*pt.x, *pt.y};
+      };
+      move(0, 1, g->line.p1);
+      move(int(me->poles.size()) - 1, -1, g->line.p2);
+      break;
+    }
       case SketchEntityType::Line:
         me->p1 = {*g->line.p1.x, *g->line.p1.y};
         me->p2 = {*g->line.p2.x, *g->line.p2.y};

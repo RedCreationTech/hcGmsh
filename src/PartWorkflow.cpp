@@ -1,9 +1,9 @@
+#include "SketchJunctions.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/OccBridge.h"
 #include "gmp/PropertyEditor.h"
-#include "gmp/SketchPanel.h"
 #include "gmp/VtkViewer.h"
 #include <QAction>
 #include <QCheckBox>
@@ -646,7 +646,6 @@ void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
   active_sketch_yaml_ = active_sketch_doc_->to_yaml_string();
   sketch_undo_stack_.clear();
   sketch_redo_stack_.clear();
-  sketch_panel_->set_editing(true, name);
   viewer_->set_sketch_document(active_sketch_doc_);
   viewer_->set_sketch_size(settings.value("approximate_size", 200).toDouble());
   sync_active_ui_context();
@@ -792,7 +791,9 @@ bool MainWindow::edit_extrusion(Item *feature) {
   for (auto &loop : doc->closed_loops())
     for (int id : loop)
       closed.insert(id);
-  if (!point && (!doc->entity_count() ||
+  const auto junctions =
+      needsClosed ? sketch_junctions(*doc) : QList<SketchJunction>{};
+  if (!point && (!junctions.empty() || !doc->entity_count() ||
                  (needsClosed && (closed.isEmpty() ||
                                   closed.size() != doc->entity_count())))) {
     if (!feature || sketchEdit) {
@@ -800,11 +801,21 @@ bool MainWindow::edit_extrusion(Item *feature) {
       for (const auto &e : doc->entities())
         if (!closed.contains(e.id))
           open << e.id;
+      int branches = 0;
+      for (auto &j : junctions) {
+        if (j.degree > 2)
+          ++branches;
+        for (int id : j.edges)
+          if (!open.contains(id))
+            open << id;
+      }
       emit viewer_->sketch_open_edges(open);
       emit viewer_->sketch_prompt(
-          open.isEmpty() ? "请先绘制闭合轮廓"
-                         : QString("轮廓未闭合 · 检查标红的 %1 条边及端点")
-                               .arg(open.size()));
+          open.isEmpty()
+              ? "请先绘制闭合轮廓"
+              : QString("轮廓未闭合 · 开口 %1 · 分支 %2 · 检查标记点")
+                    .arg(junctions.size() - branches)
+                    .arg(branches));
     }
     if (feature && !sketchEdit)
       QMessageBox::warning(this, "编辑特征", "请先修复开放轮廓 " + sketchName);

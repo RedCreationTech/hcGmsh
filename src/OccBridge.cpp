@@ -1,6 +1,8 @@
-#include "SketchSections.h"
-#include <stdexcept>
 #include "gmp/OccBridge.h"
+#include "SketchSections.h"
+#include "SketchSpline.h"
+#include <Geom_BSplineCurve.hxx>
+#include <stdexcept>
 
 #include <GCS.h>
 #include <Geo.h>
@@ -69,6 +71,21 @@ TopoDS_Edge edge_from_entity(const SketchEntity& e) {
       GC_MakeSegment seg(gp_Pnt(e.p1.x, e.p1.y, 0.0),
                          gp_Pnt(e.p2.x, e.p2.y, 0.0));
       return BRepBuilderAPI_MakeEdge(seg.Value());
+    }
+    case SketchEntityType::Spline: {
+      int n = spline::spans(e);
+      TColgp_Array1OfPnt poles(1, 3 * n + 1);
+      TColStd_Array1OfReal knots(1, n + 1);
+      TColStd_Array1OfInteger mult(1, n + 1);
+      for (int i = 0; i <= 3 * n; ++i)
+        poles(i + 1) = gp_Pnt(e.poles[i].x, e.poles[i].y, 0.);
+      for (int i = 0; i <= n; ++i) {
+        knots(i + 1) = i;
+        mult(i + 1) = (i == 0 || i == n) ? 4 : 3;
+      }
+      Handle(Geom_BSplineCurve) curve =
+          new Geom_BSplineCurve(poles, knots, mult, 3);
+      return BRepBuilderAPI_MakeEdge(curve);
     }
     case SketchEntityType::Circle: {
       const gp_Circ circ(
@@ -145,7 +162,13 @@ std::vector<SketchPoint2d> sample_loop_polygon(const SketchDocument& doc,
         poly.push_back({e->center.x + e->radius * std::cos(a),
                         e->center.y + e->radius * std::sin(a)});
       }
-    } else {  // Arc: 起止角之间采样 (含端点, 便于与相邻图元链式匹配)
+    } else if (e->type == SketchEntityType::Spline) {
+      const int n = spline::spans(*e);
+      bool reverse = !poly.empty() && near_pt(poly.back(), e->poles.back());
+      for (int j = 0; j <= 24 * n; ++j)
+        poly.push_back(
+            spline::coord(spline::at(*e, reverse ? n - j / 24. : j / 24.)));
+    } else { // Arc: 起止角之间采样 (含端点, 便于与相邻图元链式匹配)
       double span = std::fmod(e->end_angle - e->start_angle, kTwoPi);
       if (span <= 0.0) {
         span += kTwoPi;

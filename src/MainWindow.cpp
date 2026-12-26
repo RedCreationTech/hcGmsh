@@ -1988,9 +1988,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (viewer_) {
       viewer_->set_sketch_preview(finished_doc);
     }
-    if (sketch_panel_) {
-      sketch_panel_->set_editing(false);
-    }
     active_sketch_doc_ = nullptr;
     active_sketch_item_ = nullptr;
     const bool part_draft = !draft_part_name_.isEmpty();
@@ -2088,7 +2085,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     sketch_redo_stack_.clear();
     active_sketch_yaml_ = doc->to_yaml_string();
     sketch_before_edit_ = active_sketch_yaml_;
-    sketch_panel_->set_undo_redo_state(false, false);
     if (action_undo_) {
       action_undo_->setEnabled(false);
     }
@@ -2099,7 +2095,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (viewer_) {
       viewer_->set_sketch_document(doc);  // 自动进入 2D 模式并渲染
     }
-    sketch_panel_->set_editing(true, target->text(0));
     module_work_window_->hide();
     viewer_->set_sketch_size(200);
     emit viewer_->sketch_prompt("编辑独立草图 · " + target->text(0));
@@ -2161,36 +2156,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       }
     });
   }
-  // 编辑工具区接线: 工具/约束/尺寸 -> 视口; 视口回调 -> 面板/持久化
-  connect(sketch_panel_, &SketchPanel::tool_selected, this, [this](int tool) {
-    if (viewer_) {
-      viewer_->set_sketch_tool(tool);
-    }
-  });
-  // viewer 是草图工具状态的唯一事实源。面板、舞台工具栏和顶部拾取动作
-  // 均只消费该状态，避免任一入口的回写再次把其他入口重置成 Select。
+  // 草图编辑只使用视口、左侧工具栏及提示区。
   connect(viewer_, &VtkViewer::sketch_tool_changed, this, [this](int tool) {
     if (stage_left_toolbar_) {
       stage_left_toolbar_->set_sketch_tool_checked(tool);
     }
-    if (sketch_panel_) {
-      sketch_panel_->set_tool_checked(tool);
-    }
   });
-  connect(sketch_panel_, &SketchPanel::constraint_requested, this,
-          [this](int type) {
-            if (viewer_) {
-              viewer_->add_constraint_for_selection(type);
-            }
-          });
-  connect(sketch_panel_, &SketchPanel::dimension_requested, this,
-          [this](int type, double value) {
-            if (viewer_) {
-              viewer_->add_dimension_for_selection(type, value);
-            }
-          });
-  connect(sketch_panel_, &SketchPanel::finish_edit_requested,
-          viewer_, &VtkViewer::sketch_finish_requested);
   connect(viewer_, &VtkViewer::sketch_finish_requested, this, [this, close_sketch_editor] {
     if (face_sketch_exit_ && face_sketch_exit_(true)) return;
     if (!draft_part_name_.isEmpty()) {
@@ -2209,10 +2180,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   });
   // 撤销/重做: 以 YAML 快照为步进单位, 每次修改信号 = 一步
   auto update_ur_state = [this]() {
-    if (sketch_panel_) {
-      sketch_panel_->set_undo_redo_state(!sketch_undo_stack_.isEmpty(),
-                                         !sketch_redo_stack_.isEmpty());
-    }
     if (action_undo_) {
       action_undo_->setEnabled(active_sketch_doc_ &&
                                !sketch_undo_stack_.isEmpty());
@@ -2254,8 +2221,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     update_ur_state();
   };
-  connect(sketch_panel_, &SketchPanel::undo_requested, this, sketch_undo);
-  connect(sketch_panel_, &SketchPanel::redo_requested, this, sketch_redo);
   if (action_undo_) {
     connect(action_undo_, &QAction::triggered, this, sketch_undo);
   }
@@ -2274,18 +2239,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             active_sketch_yaml_ = active_sketch_doc_->to_yaml_string();
             update_ur_state();
           });
-  connect(viewer_, &VtkViewer::sketch_cursor_moved, this,
-          [this](double x, double y) {
-            if (sketch_panel_) {
-              sketch_panel_->set_cursor_pos(x, y);
-            }
-          });
   connect(viewer_, &VtkViewer::sketch_selection_changed, this, [this]() {
-    if (sketch_panel_ && viewer_) {
-      const int n = viewer_->sketch_selection().size();
-      sketch_panel_->set_status_text(n > 0 ? QString("Selected: %1").arg(n)
-                                           : QString());
-    }
     update_command_availability();
   });
   connect(sketch_panel_->sketch_list(), &QListWidget::itemDoubleClicked, this,
@@ -2957,10 +2911,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (viewer_) {
               viewer_->set_stage_interaction_mode(mode);
             }
-            if (mode != 0 && viewer_ && viewer_->sketch_document() &&
-                sketch_panel_) {
-              sketch_panel_->set_tool_checked(-1);
-            }
           });
   connect(stage_left_toolbar_, &StageLeftToolbar::view_preset_requested,
           viewer_, &VtkViewer::apply_stage_view);
@@ -3032,9 +2982,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (enabled && viewer_ && viewer_->sketch_document() &&
                 stage_left_toolbar_) {
               stage_left_toolbar_->set_sketch_tool_checked(SketchToolSelect);
-              if (sketch_panel_) {
-                sketch_panel_->set_tool_checked(SketchToolSelect);
-              }
             }
             if (!action_stage_pick_) {
               return;
@@ -13804,40 +13751,28 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                       button->click();
                     }
                     qApp->processEvents();
-                    auto* rectangle = sketch_panel_
-                                          ? sketch_panel_->findChild<QPushButton*>(
-                                                "sketchTool_5")
-                                          : nullptr;
-                    auto* tool_status = sketch_panel_
-                                            ? sketch_panel_->findChild<QLabel*>(
-                                                  "sketchCurrentTool")
-                                            : nullptr;
-                    auto* finish = sketch_panel_
-                                       ? sketch_panel_->findChild<QPushButton*>(
-                                             "finishSketchEditButton")
-                                       : nullptr;
-                    if (!module_work_window_ || !rectangle || !tool_status ||
-                        !finish ||
-                        module_work_window_->property("gmpWorkspaceProfile")
-                                .toString() != "sketch" ||
-                        module_work_window_->minimumSize() != QSize(680, 320) ||
-                        finish->maximumWidth() > 160) {
+                    auto* rectangle = findChild<QToolButton*>("stageTool_sketch-rect");
+                    auto* tool_status = findChild<QLabel*>("sketchHint");
+                    auto* finish = findChild<QPushButton*>("sketchDone");
+                    if (!module_work_window_ || module_work_window_->isVisible() ||
+                        !rectangle || !rectangle->isVisible() || !tool_status ||
+                        !tool_status->isVisible() || !finish || !finish->isVisible() ||
+                        finish->width() > 160 || !viewer_->sketch_document() ||
+                        viewer_->is_sketch_preview() ||
+                        findChild<QPushButton*>("finishSketchEditButton")) {
                       throw std::runtime_error(
-                          "Sketch editor compact window profile is not active");
+                          "Sketch editor must use the compact viewport prompt only");
                     }
                     rectangle->click();
                     qApp->processEvents();
-                    if (!rectangle->isChecked() ||
-                        !rectangle->property("gmpSketchTool").toBool() ||
+                    if (!rectangle->isChecked() || !rectangle->isCheckable() ||
                         viewer_->sketch_tool() != SketchToolDrawRectangle ||
-                        (!tool_status->text().contains("Rectangle") &&
-                         !tool_status->text().contains(
-                             QString::fromUtf8("矩形")))) {
+                        !tool_status->text().contains("矩形")) {
                       throw std::runtime_error(
                           "Sketch drawing tool has no persistent visual state");
                     }
                   },
-                  module_work_window_});
+                  this});
     steps.append({"sketch_add_preview_fixture",
                   [this]() {
                     if (!viewer_ || !viewer_->sketch_document() ||
@@ -13919,9 +13854,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   this});
     steps.append({"sketch_close_editor",
                   [this]() {
-                    if (module_work_window_) {
-                      module_work_window_->close();
-                    }
+                    auto* finish = findChild<QPushButton*>("sketchDone");
+                    if (!finish || !finish->isVisible())
+                      throw std::runtime_error("Missing sketch Done in viewport");
+                    finish->click();
                   },
                   this});
     steps.append({"sketch_preview_after_finish",
@@ -13942,16 +13878,9 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     auto* pan = findChild<QToolButton*>("stageTool_pan");
                     auto* select = findChild<QToolButton*>(
                         "stageTool_sketch-select");
-                    auto* panel_select = sketch_panel_
-                                             ? sketch_panel_->findChild<QPushButton*>(
-                                                   "sketchTool_0")
-                                             : nullptr;
-                    auto* panel_move = sketch_panel_
-                                           ? sketch_panel_->findChild<QPushButton*>(
-                                                 "sketchTool_6")
-                                           : nullptr;
-                    if (!pan || !select || !panel_select || !panel_move ||
-                        !action_stage_pick_) {
+                    auto* prompt = findChild<QLabel*>("sketchHint");
+                    if (!pan || !select || !prompt || !action_stage_pick_ ||
+                        findChild<QPushButton*>("sketchTool_6")) {
                       throw std::runtime_error(
                           "Sketch tool synchronization controls are unavailable");
                     }
@@ -13961,38 +13890,39 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                     if (!active_sketch_doc_ || viewer_->is_sketch_preview() ||
                         viewer_->sketch_tool() != SketchToolMove ||
                         !pan->isChecked() || select->isChecked() ||
-                        !panel_move->isChecked() ||
+                        !prompt->isVisible() || !prompt->text().contains("拖动") ||
                         action_stage_pick_->isChecked()) {
                       throw std::runtime_error(
                           "Preview Move did not enter editing with synchronized state");
                     }
 
-                    // 顶部 Pick、左侧 Select 和面板 Select 必须同步回同一状态。
+                    // 顶部 Pick、左侧 Select 和提示区 必须同步回同一状态。
                     action_stage_pick_->trigger();
                     if (viewer_->sketch_tool() != SketchToolSelect ||
                         pan->isChecked() || !select->isChecked() ||
-                        !panel_select->isChecked() ||
+                        !prompt->isVisible() || !prompt->text().contains("选择") ||
                         !action_stage_pick_->isChecked()) {
                       throw std::runtime_error(
                           "Top Pick did not synchronize all Sketch tool surfaces");
                     }
 
-                    // 再从编辑面板切回 Move，三个入口不能残留双重高亮。
-                    panel_move->click();
+                    // 再从工具栏切回 Move，提示区同步更新。
+                    pan->click();
                     if (viewer_->sketch_tool() != SketchToolMove ||
                         !pan->isChecked() || select->isChecked() ||
-                        !panel_move->isChecked() ||
+                        !prompt->isVisible() || !prompt->text().contains("拖动") ||
                         action_stage_pick_->isChecked()) {
                       throw std::runtime_error(
-                          "Sketch panel Move did not synchronize all tool surfaces");
+                          "Sketch viewport Move did not synchronize all tool surfaces");
                     }
                   },
-                  module_work_window_});
+                  this});
     steps.append({"sketch_close_after_tool_sync",
                   [this]() {
-                    if (module_work_window_) {
-                      module_work_window_->close();
-                    }
+                    auto* finish = findChild<QPushButton*>("sketchDone");
+                    if (!finish || !finish->isVisible())
+                      throw std::runtime_error("Missing sketch Done in viewport");
+                    finish->click();
                   },
                   this});
     steps.append({"sketch_tree_double_click_opens_editor",
@@ -14004,12 +13934,13 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                       model_tree_->itemDoubleClicked(item, 0);
                     }
                   },
-                  module_work_window_});
+                  this});
     steps.append({"sketch_finish_editor",
                   [this]() {
-                    if (module_work_window_) {
-                      module_work_window_->close();
-                    }
+                    auto* finish = findChild<QPushButton*>("sketchDone");
+                    if (!finish || !finish->isVisible())
+                      throw std::runtime_error("Missing sketch Done in viewport");
+                    finish->click();
                   },
                   this});
     steps.append({"part_new_opens_editor",

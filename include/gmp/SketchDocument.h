@@ -28,7 +28,7 @@ struct SketchPoint2d {
 bool operator==(const SketchPoint2d& a, const SketchPoint2d& b);
 bool operator!=(const SketchPoint2d& a, const SketchPoint2d& b);
 
-enum class SketchEntityType { Line, Circle, Arc };
+enum class SketchEntityType { Line, Circle, Arc, Spline };
 
 // 图元上特征点的角色, 约束通过 (entity, role) 引用点
 enum class SketchPointRole { None, Start, End, Center };
@@ -44,6 +44,8 @@ struct SketchEntity {
   SketchPoint2d center;    // Circle/Arc: 圆心
   double radius = 0.0;     // Circle/Arc: 半径
   double start_angle = 0.0;  // Arc: 起始角 (弧度, 相对 +X 轴)
+  std::vector<SketchPoint2d> poles; // Spline: 3n+1 cubic Bezier poles
+  bool trimmed = false;
   double end_angle = 0.0;    // Arc: 终止角 (弧度, 逆时针为正)
 };
 
@@ -69,6 +71,8 @@ struct SketchConstraint {
   SketchPointRole role1 = SketchPointRole::None;
   SketchPointRole role2 = SketchPointRole::None;
   double value = 0.0;                  // 尺寸类约束 (Distance/Radius/Angle) 的目标值
+  bool placed = false;
+  SketchPoint2d label;
   bool driving = true;                 // true=驱动尺寸(改值改图); false=参考尺寸(只读)
 };
 

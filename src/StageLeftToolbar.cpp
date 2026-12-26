@@ -4,6 +4,8 @@
 #include <QFrame>
 #include <QHash>
 #include <QIcon>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPair>
 #include <QSignalBlocker>
 #include <QToolButton>
@@ -159,11 +161,13 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
       {"sketch-line", SketchToolDrawLine},
       {"sketch-circle", SketchToolDrawCircle},
       {"sketch-arc", SketchToolDrawArc},
+      {"sketch-spline", SketchToolSpline},
       {"sketch-rect", SketchToolDrawRectangle},
       {"sketch-delete", SketchToolDelete},
       {"sketch-trim", SketchToolTrim}};
-  const QStringList sketch_tips = {"草图选择", "绘制直线", "绘制圆",
-                                   "绘制圆弧", "绘制矩形", "删除图元", "自动裁剪"};
+  const QStringList sketch_tips = {"草图选择", "绘制直线",     "绘制圆",
+                                   "绘制圆弧", "绘制样条曲线", "绘制矩形",
+                                   "删除图元", "自动裁剪"};
   for (int i = 0; i < sketch_tools.size(); ++i) {
     auto* button = add_button(sketch_group_, sketch_tools.at(i).first,
                               sketch_tips.at(i), true);
@@ -240,8 +244,23 @@ QToolButton* StageLeftToolbar::add_button(QWidget* host, const QString& icon_key
                                           bool checkable) {
   auto* button = new QToolButton(host);
   button->setObjectName("stageTool_" + icon_key);
-  button->setIcon(
-      icons::toolbar(icon_key_map().value(icon_key, icon_key)));
+  if (icon_key == "sketch-spline") {
+    QPixmap icon(40, 40);
+    icon.fill(Qt::transparent);
+    QPainter p(&icon);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath path(QPointF(4, 29));
+    path.cubicTo(13, -29, 22, 69, 36, 10);
+    p.setPen(QPen(QColor("#125580"), 3));
+    p.drawPath(path);
+    p.setPen(QPen(QColor("#cc6c15"), 6, Qt::SolidLine, Qt::RoundCap));
+    p.drawPoint(4, 29);
+    p.drawPoint(36, 10);
+    p.end();
+    button->setIcon(QIcon(icon));
+  } else {
+    button->setIcon(icons::toolbar(icon_key_map().value(icon_key, icon_key)));
+  }
   button->setIconSize(QSize(20, 20));
   button->setAccessibleName(tooltip);
   button->setToolTip(tooltip.contains("键") ? tooltip

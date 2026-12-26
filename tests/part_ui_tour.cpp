@@ -235,6 +235,16 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(active_sketch_doc_ &&
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
+    if (batchB == 6 || batchB == 7) {
+      auto *done = findChild<QPushButton *>("sketchDone");
+      check(!findChild<QPushButton *>("finishSketchEditButton") &&
+                !findChild<QPushButton *>("gmpIcon_dim_distance") &&
+                !findChild<QPushButton *>("sketchTool_5") &&
+                done && done->isVisible() && module_work_window_ &&
+                !module_work_window_->isVisible(),
+            "viewport-only sketch controls");
+      qInfo("R17 PASS viewport-only sketch controls");
+    }
   };
   auto mark = [&](QString label) {
     if (batchB == 4 || batchB == 5)
@@ -244,7 +254,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             : batchB >= 12 ? "R07"
                             : batchB >= 10 ? "R06"
                             : batchB >= 8  ? "R05"
-                                           : "R04")
+                                           : "R17")
                         << label;
     if (!record)
       return;
@@ -433,6 +443,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       parts = find_root_item("Parts");
       features = find_root_item("Features");
     };
+    auto valueInput = [&] {
+      auto field = findChild<QLineEdit *>("sketchDimensionValue");
+      check(field && field->isVisible(),
+            "missing dimension prompt " +
+                findChild<QLabel *>("sketchHint")->text());
+      return field;
+    };
     if (batchB == 6) {
       mark("从创建部件进入视口草图，检查默认网格、几何预选和捕捉");
       start();
@@ -507,6 +524,51 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       redo();
       check(data() == moved, "redo drag");
       undo();
+      for (int zoom : {1, 2}) {
+        mark(
+            QString("缩放 %1 倍，检查 8 像素容差内外，框选矩形并拖动角点后撤销")
+                .arg(zoom));
+        viewer_->set_sketch_size(200. / zoom);
+        wait(440);
+        const double unit = 248. / (surface->height() * zoom);
+        auto at = [&](double x, double y) { return pt(x * zoom, y * zoom); };
+        tool("line");
+        auto inside = viewer_->sketch_snap({60., 30. + 7 * unit});
+        auto outside = viewer_->sketch_snap({60., 30. + 9 * unit});
+        check(inside == SketchPoint2d{60, 30} && outside.y > 30 + 8 * unit,
+              "logical snap tolerance " + QString::number(zoom));
+        mouse(surface, at(60, 30) + QPoint(0, -7), QEvent::MouseMove,
+              Qt::NoButton, Qt::NoButton);
+        wait(480);
+        tool("select");
+        choose("sketchFilter", 5);
+        drag(at(-66, 36), at(66, -36));
+        check(viewer_->sketch_selection().size() == 4, "scaled window");
+        button("stageTool_pan");
+        drag(at(60, 30), at(70, 40));
+        check(doc->closed_loops().size() == 1 &&
+                  doc->entities()[1].p2 == SketchPoint2d{70, 40},
+              "scaled drag");
+        undo();
+        check(data() == square, "scaled undo");
+      }
+      viewer_->set_sketch_size(200);
+      qInfo("R17 PASS snap zoom 1x 2x box drag undo");
+      mark("给矩形接一条支线，完成时区分开口与分支，撤销支线");
+      tool("line");
+      coord(60, 30);
+      coord(90, 60);
+      doneTool();
+      doneTool();
+      button("sketchDone");
+      auto issue = findChild<QLabel *>("sketchHint")->text();
+      check(active_sketch_doc_ && issue.contains("开口 1") &&
+                issue.contains("分支 1"),
+            "branch marker " + issue);
+      wait(1200);
+      undo();
+      check(data() == square, "branch undo");
+      qInfo("R17 PASS open and branch location");
       mark("CAD 扩展：双击结束线链，空坐标回车结束下一条线链");
       tool("line");
       drawAt(-80, 0);
@@ -615,6 +677,16 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 data() == constrained,
             "conflicts " + msg);
       wait(950);
+      mark("打开约束列表，按冲突状态定位第二条线；关闭后撤销、重做");
+      button("addConstraint");
+      auto locate = findChild<QComboBox *>("constraintLocate");
+      check(locate && locate->itemText(2).contains("冲突"),
+            "conflicting entity");
+      locate->setCurrentIndex(2);
+      emit locate->activated(2);
+      wait(950);
+      check(viewer_->sketch_selection() == QList<int>{2}, "locate conflict");
+      locate->window()->close();
       undo();
       check(doc->constraints().size() == 2, "undo after conflict");
       redo();
@@ -638,6 +710,67 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       redo();
       undo();
       check(count() == 2, "undo delete");
+      button("sketchCancel");
+      mark("固定一条线，检查绿色完全约束与另一条线的剩余自由度");
+      start();
+      doc = active_sketch_doc_;
+      tool("line");
+      coord(-60, -20);
+      coord(20, -20);
+      doneTool();
+      coord(-60, 20);
+      coord(0, 50);
+      doneTool();
+      doneTool();
+      button("addConstraint");
+      choose("constraintType", 6);
+      button("applyConstraint");
+      drawAt(-20, -20);
+      button("addConstraint");
+      auto state = findChild<QLabel *>("constraintState");
+      check(locate->itemText(1).contains("完全约束") &&
+                locate->itemText(2).contains("欠约束") &&
+                state->text().contains("自由度 4"),
+            "dof " + state->text() + locate->itemText(1) + locate->itemText(2));
+      wait(1050);
+      locate->window()->close();
+      mark("选择两条直线，放置角度尺寸，预览两种方向并取消");
+      click(surface, pt(90, 40));
+      button("sketchDimension");
+      drawAt(-20, -20);
+      drawAt(-30, 35);
+      drawAt(25, 40);
+      auto originalAngle = data();
+      auto field = valueInput();
+      field->setText("45");
+      wait(850);
+      auto *hint = findChild<QLabel *>("sketchHint");
+      check(hint && hint->text().contains("自由度"), "angle preview");
+      button("sketchAlternate");
+      wait(900);
+      check(hint->text().contains("自由度") && data() == originalAngle,
+            "alternate angle preview");
+      QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QApplication::sendEvent(field, &esc);
+      check(!field->isVisible() && data() == originalAngle,
+            "angle preview leaked");
+      mark("在提示区输入 45 度并按回车确认，撤销和重做后核对角度");
+      button("sketchDimension");
+      drawAt(25, 40);
+      field = valueInput();
+      field->setText("45");
+      wait(600);
+      pressReturn(field);
+      check(!field->isVisible() && doc->constraints().size() == 3 &&
+                std::abs(doc->constraints().back().value - M_PI / 4) < 1e-6,
+            "angle commit " + findChild<QLabel *>("sketchHint")->text());
+      auto withAngle = data();
+      undo();
+      check(data() == originalAngle, "angle undo");
+      redo();
+      check(data() == withAngle, "angle redo");
+      qInfo("R17 PASS conflict locator fixed free dof angle preview cancel "
+            "commit undo redo");
       button("sketchCancel");
       mark("圆与直线相交，悬停上半圆，删除段并验证撤销、重做");
       start();
@@ -861,6 +994,133 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     }
     mcpCheck();
     mcpWrite(fid, 25, 2);
+    mark("在新草图中绘制半圆弧，放置半径尺寸并在提示区确认");
+    module_tabs_->setCurrentIndex(1);
+    refreshRoots();
+    start();
+    tool("arc");
+    coord(0, 0);
+    coord(40, 0);
+    coord(-40, 0);
+    doneTool();
+    button("sketchDimension");
+    drawAt(0, 40);
+    drawAt(55, 55);
+    auto field = valueInput();
+    field->setText("40");
+    pressReturn(field);
+    check(active_sketch_doc_->constraints().size() == 1, "radius dimension");
+    tool("line");
+    coord(0, -20);
+    coord(0, 60);
+    doneTool();
+    doneTool();
+    auto beforeCorner = data();
+    mark("角部工具选择圆弧右侧和直线下段，检查半径迁移再撤销");
+    tool("trim");
+    choose("trimMode", 2);
+    drawAt(28, 28);
+    drawAt(0, 10);
+    auto arcDoc = active_sketch_doc_;
+    check(data() != beforeCorner && arcDoc->constraints().size() == 1 &&
+              arcDoc->entity(arcDoc->constraints().front().entity1)->type ==
+                  SketchEntityType::Arc &&
+              arcDoc->hit_test({-28.284, 28.284}, .1) < 0 &&
+              arcDoc->hit_test({0, 52}, .1) < 0,
+          "curve corner");
+    undo();
+    check(data() == beforeCorner, "corner restore");
+    mark("裁剪或延伸只改变第一条边，并在交点切开第二条边");
+    tool("trim");
+    choose("trimMode", 3);
+    drawAt(28, 28);
+    drawAt(0, 10);
+    check(count() == 3 && arcDoc->constraints().size() == 1,
+          "trim extend boundary");
+    undo();
+    button("sketchCancel");
+    qInfo("R17 PASS arc line corner radius trim extend split");
+    mark("用上一步退回误放点，输入五个通过点，中键完成样条，再按中键退出");
+    start();
+    tool("spline");
+    coord(-80, -30);
+    coord(-40, 0);
+    coord(0, 32);
+    coord(26, 12);
+    button("splinePrevious");
+    coord(40, 0);
+    coord(80, -30);
+    doneTool();
+    doneTool();
+    auto curve = active_sketch_doc_;
+    check(count() == 1 && curve->entities()[0].type == SketchEntityType::Spline &&
+              curve->entities()[0].poles.size() == 13,
+          "draw spline");
+    mark("绘制 120 mm 弦线并标注驱动尺寸，中键确认");
+    tool("line");
+    coord(-60, 0);
+    coord(60, 0);
+    doneTool();
+    doneTool();
+    button("sketchDimension");
+    drawAt(0, 0);
+    drawAt(0, -20);
+    field = valueInput();
+    field->setText("120");
+    doneTool();
+    check(curve->constraints().size() == 1, "length placed");
+    auto untrimmed = data();
+    mark("自动裁剪样条左尾与右尾，保留原拱形，检查撤销与重做");
+    tool("trim");
+    choose("trimMode", 0);
+    drawAt(-79, -29);
+    drawAt(79, -29);
+    auto clipped = data();
+    check(count() == 2 && curve->hit_test({0, 32}, .001) > 0 &&
+              curve->hit_test({-80, -30}, .01) < 0 &&
+              curve->hit_test({80, -30}, .01) < 0,
+          "spline trim");
+    undo();
+    undo();
+    check(data() == untrimmed, "spline undo");
+    redo();
+    redo();
+    check(data() == clipped, "spline redo");
+    mark("保留两交点间的弦线，核对闭合与驱动尺寸迁移至 80 mm");
+    tool("trim");
+    choose("trimMode", 1);
+    drawAt(0, 0);
+    check(
+        curve->closed_loops().size() == 1 && curve->constraints().size() == 1 &&
+            std::abs(curve->constraints()[0].value - 80) < 1e-5 &&
+            curve->entity(curve->constraints()[0].entity1),
+        "migrate trimmed length " + findChild<QLabel *>("sketchHint")->text());
+    auto curveYaml = data();
+    mark("将闭合样条截面拉伸 20 mm，保存并重新打开工程核对几何和尺寸");
+    close(20);
+    refreshRoots();
+    auto splinePath = dir + "/spline.gmp.yaml";
+    check(save_project(splinePath) && load_project(splinePath),
+          "spline reload");
+    refreshRoots();
+    check(parts->childCount() == 3 &&
+              params(sketches->child(1))["data"] == curveYaml &&
+              viewer_->current_mesh_dimension() == 3,
+          "spline extrusion reload");
+    auto curvedId = key(features->child(2));
+    mark("将关联拉伸深度改为 30 mm，重放样条并确认标识和原尺寸");
+    module_tabs_->setCurrentIndex(1);
+    model_tree_->setCurrentItem(parts->child(2));
+    part_tree_->expandAll();
+    dialog("extrudeDialog", 20, 30, [&] { openRow(curvedId); });
+    refreshRoots();
+    check(key(features->child(2)) == curvedId &&
+              params(features->child(2))["distance"].toDouble() == 30 &&
+              params(sketches->child(1))["data"] == curveYaml,
+          "spline regenerate");
+    qInfo("R17 PASS spline exact trim length migrate closed extrusion reopen "
+          "regenerate");
+    mcpCheck();
     qInfo(
         "part_ui_r04_reuse PASS save copy linked cancel regenerate reload MCP");
     return;

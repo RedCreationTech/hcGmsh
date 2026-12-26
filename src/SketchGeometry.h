@@ -1,5 +1,12 @@
 #pragma once
-#include "gmp/SketchDocument.h"
+#include "SketchSpline.h"
+#ifdef GMP_ENABLE_GMSH_GUI
+#include <GCE2d_MakeSegment.hxx>
+#include <Geom2dAPI_InterCurveCurve.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_Circle.hxx>
+#include <Standard_Failure.hxx>
+#endif
 #include <QLineF>
 #include <QList>
 #include <cmath>
@@ -34,6 +41,27 @@ inline QPointF projection(const SketchEntity &e, QPointF p) {
   return point(e.p1) + u * (QPointF::dotProduct(p - point(e.p1), u) /
                             qMax(1e-30, QPointF::dotProduct(u, u)));
 }
+#ifdef GMP_ENABLE_GMSH_GUI
+inline Handle(Geom2d_Curve) curve(const SketchEntity &e) {
+  if (e.type == SketchEntityType::Line)
+    return GCE2d_MakeSegment(gp_Pnt2d(e.p1.x, e.p1.y), gp_Pnt2d(e.p2.x, e.p2.y))
+        .Value();
+  if (e.type != SketchEntityType::Spline)
+    return new Geom2d_Circle(
+        gp_Ax2d(gp_Pnt2d(e.center.x, e.center.y), gp_Dir2d(1, 0)), e.radius);
+  int n = spline::spans(e);
+  TColgp_Array1OfPnt2d poles(1, 3 * n + 1);
+  TColStd_Array1OfReal knots(1, n + 1);
+  TColStd_Array1OfInteger mult(1, n + 1);
+  for (int i = 0; i <= 3 * n; ++i)
+    poles(i + 1) = gp_Pnt2d(e.poles[i].x, e.poles[i].y);
+  for (int i = 0; i <= n; ++i) {
+    knots(i + 1) = i;
+    mult(i + 1) = (i == 0 || i == n) ? 4 : 3;
+  }
+  return new Geom2d_BSplineCurve(poles, knots, mult, 3);
+}
+#endif
 inline QList<QPointF> intersections(const SketchEntity &a,
                                     const SketchEntity &b) {
   QList<QPointF> out;
@@ -42,6 +70,21 @@ inline QList<QPointF> intersections(const SketchEntity &a,
         (out.empty() || QLineF(q, out.first()).length() > eps))
       out << q;
   };
+  if (a.type == SketchEntityType::Spline ||
+      b.type == SketchEntityType::Spline) {
+#ifdef GMP_ENABLE_GMSH_GUI
+    try {
+      Geom2dAPI_InterCurveCurve hits(curve(a), curve(b), 1e-9);
+      for (int i = 1; i <= hits.NbPoints(); ++i) {
+        auto p = hits.Point(i);
+        offer({p.X(), p.Y()});
+      }
+    } catch (const Standard_Failure &) {
+      return {};
+    }
+#endif
+    return out;
+  }
   if (a.type == SketchEntityType::Line) {
     QLineF l(point(a.p1), point(a.p2));
     if (l.length() < eps)

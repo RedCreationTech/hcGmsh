@@ -1,0 +1,18 @@
+1/1 Test #3: gmp_sketch_profile ...............   Passed    1.06 sec
+
+part_ui_r04_sketch
+R17 PASS viewport-only sketch controls
+R17 PASS snap zoom 1x 2x box drag undo
+R17 PASS open and branch location
+R17 PASS conflict locator fixed free dof angle preview cancel commit undo redo
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_r04_sketch PASS chain grid snaps drag conflicts trim undo redo MCP
+
+part_ui_r04_reuse
+R17 PASS viewport-only sketch controls
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 6
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R17 PASS arc line corner radius trim extend split
+R17 PASS spline exact trim length migrate closed extrusion reopen regenerate
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 10
+part_ui_r04_reuse PASS save copy linked cancel regenerate reload MCP

@@ -1,5 +1,6 @@
-#include "SketchGeometry.h"
 #include "gmp/SketchViewport.h"
+#include "SketchGeometry.h"
+#include "SketchSpline.h"
 
 #include "gmp/VtkViewer.h"
 #include "ViewportInternal.h"
@@ -175,6 +176,15 @@ void append_sketch_entity(const SketchEntity& e, vtkPoints* pts,
     add_vertex(e.p2);
     return;
   }
+  if (e.type == SketchEntityType::Spline) {
+    const int n = 32 * spline::spans(e);
+    lines->InsertNextCell(n + 1);
+    for (int i = 0; i <= n; ++i)
+      lines->InsertCellPoint(add_point(spline::coord(spline::at(e, i / 32.))));
+    add_vertex(e.poles.front());
+    add_vertex(e.poles.back());
+    return;
+  }
   // Circle/Arc 离散为折线段
   constexpr double kTwoPi = 6.28318530717958647692;
   double start = 0.0;
@@ -215,13 +225,14 @@ void append_sketch_entity(const SketchEntity& e, vtkPoints* pts,
 // 图元可用于 Coincident 约束的角色点集合
 std::vector<SketchPointRole> snap_roles_for(const SketchEntity& e) {
   switch (e.type) {
-    case SketchEntityType::Line:
-      return {SketchPointRole::Start, SketchPointRole::End};
-    case SketchEntityType::Arc:
-      return {SketchPointRole::Start, SketchPointRole::End,
-              SketchPointRole::Center};
-    case SketchEntityType::Circle:
-      return {SketchPointRole::Center};
+  case SketchEntityType::Spline:
+  case SketchEntityType::Line:
+    return {SketchPointRole::Start, SketchPointRole::End};
+  case SketchEntityType::Arc:
+    return {SketchPointRole::Start, SketchPointRole::End,
+            SketchPointRole::Center};
+  case SketchEntityType::Circle:
+    return {SketchPointRole::Center};
   }
   return {};
 }
@@ -331,6 +342,16 @@ void SketchViewport::set_sketch_document(SketchDocument* doc) {
           x1 = e.center.x + e.radius;
           y0 = e.center.y - e.radius;
           y1 = e.center.y + e.radius;
+          if (e.type == SketchEntityType::Spline) {
+            x0 = x1 = e.poles.front().x;
+            y0 = y1 = e.poles.front().y;
+            for (auto p : e.poles) {
+              x0 = std::min(x0, p.x);
+              x1 = std::max(x1, p.x);
+              y0 = std::min(y0, p.y);
+              y1 = std::max(y1, p.y);
+            }
+          }
         }
         if (!has) {
           b[0] = x0; b[1] = x1; b[2] = y0; b[3] = y1;
@@ -410,7 +431,7 @@ void SketchViewport::set_sketch_tool(int tool) {
     return;
   }
   host_->sketch_tool_ = qBound(static_cast<int>(SketchToolSelect), tool,
-                        static_cast<int>(SketchToolTrim));
+                               static_cast<int>(SketchToolSpline));
   host_->sketch_chain_first_ = -1;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_dragging_ = false;
@@ -477,7 +498,13 @@ double SketchViewport::sketch_pick_tol() const {
   if (host_->renderer_) {
     // 10 像素对应的世界长度作为容差 (平行投影下与位置无关)
     SketchPoint2d a, b;
-    if (host_->sketch_display_to_world(0, 0, &a) && host_->sketch_display_to_world(10, 0, &b)) {
+    auto widget = host_->vtk_widget_;
+    double ratio =
+        widget && widget->width() > 0
+            ? double(host_->render_window_->GetSize()[0]) / widget->width()
+            : 1.;
+    if (host_->sketch_display_to_world(0, 0, &a) &&
+        host_->sketch_display_to_world(qRound(10 * ratio), 0, &b)) {
       const double d = dist2d(a, b);
       if (d > 0.0) {
         return d;
@@ -529,6 +556,10 @@ SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
       for (auto prev : nearEdges)
         for (auto q : intersections(e, *prev)) offer(q, 0, "交点");
       nearEdges << &e;
+      if (e.type == SketchEntityType::Spline) {
+        offer(spline::at(e, spline::closest(e, point(pt))), 2, "最近点");
+        continue;
+      }
       if (drawing) {
         if (line) {
           auto q = projection(e, anchor);
@@ -1006,6 +1037,7 @@ void SketchViewport::sketch_release() {
                                 "移动已回退 · " + error);
   } else {
     *host_->sketch_doc_ = std::move(draft);
+    host_->set_sketch_selection({});
     host_->rebuild_sketch_actors();
     emit host_->sketch_modified();
   }
@@ -1136,11 +1168,51 @@ void SketchViewport::add_constraint_for_selection(int type) {
       return;
     }
     *host_->sketch_doc_ = std::move(draft);
+    host_->set_sketch_selection({});
     host_->rebuild_sketch_actors();
     emit host_->sketch_modified();
     emit host_->sketch_prompt(QString("已约束 %1 条线 · 剩余自由度 %2")
                                   .arg(targets.size())
                                   .arg(solver.last_dof()));
+    return;
+  }
+  if (c.type == SketchConstraintType::Fixed) {
+    auto draft = *host_->sketch_doc_;
+    for (int id : sel) {
+      auto e = draft.entity(id);
+      if (!e)
+        continue;
+      for (auto role : snap_roles_for(*e)) {
+        c.entity1 = id;
+        c.role1 = role;
+        for (const auto &prior : draft.constraints())
+          if (prior.entity1 == id && prior.type == c.type &&
+              prior.role1 == role) {
+            emit host_->sketch_conflict({id}, "重复固定约束，未应用");
+            return;
+          }
+        draft.add_constraint(c);
+      }
+      if (e->type == SketchEntityType::Circle) {
+        SketchConstraint radius;
+        radius.entity1 = id;
+        radius.type = SketchConstraintType::Radius;
+        radius.value = e->radius;
+        draft.add_constraint(radius);
+      }
+    }
+    SketchSolver solver;
+    QString error;
+    if (!solver.solve(draft, &error)) {
+      emit host_->sketch_conflict(sel, error);
+      return;
+    }
+    *host_->sketch_doc_ = std::move(draft);
+    host_->set_sketch_selection({});
+    host_->rebuild_sketch_actors();
+    emit host_->sketch_modified();
+    emit host_->sketch_prompt(
+        QString("固定完成 · 剩余自由度 %1").arg(solver.last_dof()));
     return;
   }
   switch (c.type) {

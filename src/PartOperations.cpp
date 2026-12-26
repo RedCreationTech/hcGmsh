@@ -1,12 +1,13 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "SectionProfile.h"
+#include "SketchJunctions.h"
 #include "SketchSections.h"
+#include "SketchSpline.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/OccBridge.h"
 #include "gmp/PropertyEditor.h"
-#include "gmp/SketchPanel.h"
 #include "gmp/VtkViewer.h"
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -595,7 +596,14 @@ class PartOperations final : public QWidget {
           if (e.type == SketchEntityType::Line)
             p.drawLine(project(world(e.p1.x, e.p1.y)),
                        project(world(e.p2.x, e.p2.y)));
-          else {
+          else if (e.type == SketchEntityType::Spline) {
+            QPolygonF poly;
+            for (int i = 0; i <= 24 * spline::spans(e); ++i) {
+              auto pt = spline::at(e, i / 24.);
+              poly << project(world(pt.x(), pt.y()));
+            }
+            p.drawPolyline(poly);
+          } else {
             QPolygonF poly;
             double a = e.start_angle, b = e.end_angle;
             if (b <= a)
@@ -2766,7 +2774,6 @@ class PartOperations final : public QWidget {
     w->active_sketch_yaml_ = w->active_sketch_doc_->to_yaml_string();
     w->sketch_undo_stack_.clear();
     w->sketch_redo_stack_.clear();
-    w->sketch_panel_->set_editing(true, w->draft_part_name_);
     v->set_sketch_document(w->active_sketch_doc_);
     v->set_sketch_size(span * .82);
     w->sync_active_ui_context();
@@ -2785,6 +2792,15 @@ class PartOperations final : public QWidget {
       int count = 0;
       for (auto &loop : profile.closed_loops())
         count += loop.size();
+      const auto issues = sketch_junctions(profile);
+      if (!shell() && !issues.empty()) {
+        QList<int> ids;
+        for (const auto &issue : issues)
+          ids += issue.edges;
+        emit v->sketch_open_edges(ids);
+        emit v->sketch_prompt("实体加工需要闭合轮廓，请检查开口与分支");
+        return true;
+      }
       if (profile.entity_count() == 0 ||
           (!shell() && (!count || count != profile.entity_count()))) {
         emit v->sketch_prompt(shell() ? "请绘制壳截面"
@@ -2797,7 +2813,6 @@ class PartOperations final : public QWidget {
     w->active_sketch_doc_ = nullptr;
     w->draft_part_name_.clear();
     w->draft_definition_.clear();
-    w->sketch_panel_->set_editing(false);
     w->sketch_undo_stack_.clear();
     w->sketch_redo_stack_.clear();
     w->active_sketch_yaml_.clear();
