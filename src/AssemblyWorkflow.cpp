@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "AssemblySources.h"
 #include "CaeDisplaySets.h"
+#include "InstancePartition.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/PropertyEditor.h"
@@ -573,7 +574,10 @@ class AssemblyWorkflow final : public QObject {
           auto child = source.toMap();
           builder.Add(
               compound,
-              transformed(readShape(child["source_path"].toString()), child));
+              transformed(
+                  partitionInstance(readShape(child["source_path"].toString()),
+                                    child["instance_planes"].toList()),
+                  child));
         }
         cache.insert(key, tessellate(compound));
       }
@@ -588,9 +592,15 @@ class AssemblyWorkflow final : public QObject {
       auto file = params(source)["brep"].toString();
       check(QFileInfo::exists(file),
             name + " · 找不到部件几何，请先重建源部件");
-      if (!cache.contains(file))
-        cache.insert(file, tessellate(readShape(file)));
-      return cache.value(file);
+      auto planes = d["instance_planes"].toList();
+      auto key = file;
+      if (!planes.isEmpty())
+        key += QString::fromUtf8(
+            QJsonDocument::fromVariant(planes).toJson(QJsonDocument::Compact));
+      if (!cache.contains(key))
+        cache.insert(key,
+                     tessellate(partitionInstance(readShape(file), planes)));
+      return cache.value(key);
     }
     throw std::runtime_error(
         (name + " · 找不到源部件，请重新关联").toStdString());
@@ -1511,6 +1521,69 @@ class AssemblyWorkflow final : public QObject {
     v[axis->currentIndex()] = 1;
     return v;
   }
+  void partitionDialog() {
+    auto prior = uid(w->model_tree_->currentItem());
+    idle();
+    auto l = window("创建切分 · 体");
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto list = new QComboBox;
+    list->setObjectName("partitionInstance");
+    for (const auto &item : instances())
+      if (item.fields["independent"].toBool() &&
+          item.fields["type"] != "ModelInstance")
+        list->addItem(item.name, item.id);
+    if (list->findData(prior) >= 0)
+      list->setCurrentIndex(list->findData(prior));
+    f->addRow("独立实例", list);
+    auto plane = new QComboBox;
+    plane->setObjectName("instancePlane");
+    plane->addItems({"XY", "YZ", "XZ"});
+    f->addRow("实例基准面", plane);
+    auto offset = new QDoubleSpinBox;
+    offset->setObjectName("instancePlaneOffset");
+    offset->setRange(-1e8, 1e8);
+    offset->setDecimals(6);
+    offset->setSuffix(" mm");
+    f->addRow("法向偏移", offset);
+    auto preview = new QPushButton("预览切分");
+    preview->setObjectName("previewInstanceCut");
+    l->addWidget(preview);
+    auto prepare = [=] {
+      auto id = list->currentData().toString();
+      auto obj = row(id);
+      check(obj, "请先创建独立实例。从属实例请在部件模块切分");
+      auto d = params(obj);
+      check(!d["locked"].toBool(), "实例已锁定");
+      auto planes = d["instance_planes"].toList();
+      planes << QVariantMap{{"axis", plane->currentIndex()},
+                            {"offset", offset->value()}};
+      d["instance_planes"] = planes;
+      auto result = surface(d);
+      TopTools_IndexedMapOfShape cells;
+      TopExp::MapShapes(result.shape, TopAbs_SOLID, cells);
+      draft = {Instance{id, obj->text(0), d}};
+      render(false);
+      feedback->setText(
+          QString("切分后 %1 个体 · 源部件不变").arg(cells.Extent()));
+    };
+    connect(preview, &QPushButton::clicked, form, [=] { safe(prepare); });
+    auto clear = [this] {
+      draft.clear();
+      feedback->clear();
+      safe([this] { render(false); });
+    };
+    connect(offset, &QDoubleSpinBox::valueChanged, form, clear);
+    connect(plane, &QComboBox::currentIndexChanged, form, clear);
+    connect(list, &QComboBox::currentIndexChanged, form, clear);
+    finish(l, [=](bool) {
+      prepare();
+      storeDraft();
+      idle();
+    });
+    if (!list->count())
+      feedback->setText("请先创建独立实例。从属实例请在部件模块切分");
+  }
   void radialDialog(QList<Instance> seeds) {
     auto l = window("圆周阵列");
     auto f = new QFormLayout;
@@ -2093,6 +2166,7 @@ public:
     tool("instanceMirror", "镜像…", "镜像", [this] { begin(Mirror); });
     tool("instanceLinear", "线性阵列…", "阵列", [this] { begin(Linear); });
     tool("instanceRadial", "圆周阵列…", "圆周", [this] { begin(Radial); });
+    tool("instancePartition", "切分…", "切分", [this] { partitionDialog(); });
     tool("instanceBuild", "构建装配", "构建", [this] {
       idle();
       check(w->build_assembly_model(false), "装配构建失败，请检查源部件");

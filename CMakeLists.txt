@@ -161,6 +161,7 @@ target_include_directories(hc_mesh PUBLIC include)
 target_link_libraries(hc_mesh PUBLIC Qt6::Core yaml-cpp)
 if(GMP_ENABLE_GMSH_GUI)
   target_compile_definitions(hc_mesh PRIVATE GMP_ENABLE_GMSH_GUI)
+  target_link_libraries(hc_mesh PRIVATE TKernel TKMath TKBRep TKBO TKTopAlgo)
   if(TARGET gmsh::shared)
     target_link_libraries(hc_mesh PUBLIC gmsh::shared)
   endif()
@@ -204,8 +205,8 @@ add_executable(gmp_ise
   tests/mesh_verification_tour.cpp
   src/SketchPanel.cpp
   include/gmp/SketchPanel.h
-  src/PartFeaturePanel.cpp
-  include/gmp/PartFeaturePanel.h
+  src/MachiningProfile.h
+  src/InstancePartition.h
   src/L10n.cpp
   src/MoosePanel.cpp
   src/SketchViewport.cpp

@@ -333,27 +333,34 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                        {"name", "Tour_Check"},
                        {"alias", "test"},
                        {"set", fields}};
+    const auto materialsBefore = child_count("Materials");
+    QStringList originalMaterials;
+    for (int i = 0; i < materialsBefore; ++i)
+      originalMaterials << key(find_root_item("Materials")->child(i));
     check(apply("off", rev, create)["code"] == "READ_ONLY", "MCP read only");
     allow_model_writes_->trigger();
     auto revoke = qScopeGuard([&] { allow_model_writes_->setChecked(false); });
     check(apply("dry", rev, create, true)["ok"].toBool() &&
-              !child_count("Materials"),
+              child_count("Materials") == materialsBefore,
           "MCP dry run");
     auto result = apply("once", rev, create);
     auto mid = result["aliases"].toObject()["test"].toString();
     check(!mid.isEmpty() && apply("once", rev, create)["replayed"].toBool() &&
-              child_count("Materials") == 1 &&
+              child_count("Materials") == materialsBefore + 1 &&
               apply("late", rev, create)["code"] == "REVISION_CONFLICT",
           "MCP idempotence");
-    auto material = find_root_item("Materials")->child(0);
+    auto material = find_root_item("Materials")->child(materialsBefore);
     check(key(material) == mid && params(material) == fields.toVariantMap(),
           "MCP UI material");
     model_tree_->setCurrentItem(material);
     wait(1150);
     check(apply("remove", rev + 1, {{"op", "delete"}, {"object_id", mid}})["ok"]
                   .toBool() &&
-              !child_count("Materials"),
+              child_count("Materials") == materialsBefore,
           "MCP cleanup");
+    for (int i = 0; i < materialsBefore; ++i)
+      check(key(find_root_item("Materials")->child(i)) == originalMaterials[i],
+            "MCP material identity");
     allow_model_writes_->setChecked(false);
     scope.insert("kind", "Features");
     const auto objects =
@@ -2617,6 +2624,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           viewer_->render_window_->Render();
           wait(720);
         };
+        mark("按最长方向推荐中面，检查预览后上一步退出，保持原实体");
+        choose(2, 0);
+        button("suggestPlane");
+        check(visible("createPartition") && hint().contains("推荐"),
+              "midplane preview");
+        button("opBack");
+        check(visible("suggestPlane") && !feature(1), "midplane undo");
+        button("opCancel");
         mark("工具 → 切分 → 体 → 延伸面，单体直接进入选面");
         beamView(-1);
         choose(2, 2);
@@ -2926,6 +2941,133 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         verify();
         beamView(1);
         check(ref() == web, "reopened section");
+        mark("建立过点 (15,45,100) 的斜基准面，拒绝零法向，修正为 (0,1,0.2)");
+        auto create = findChild<QAction *>("createDatum");
+        auto menu = findChild<QMenu *>("toolsMenu");
+        menu->popup(mapToGlobal(QPoint(160, 40)));
+        menu->setActiveAction(create);
+        wait(580);
+        click(menu, menu->actionGeometry(create).center());
+        wait();
+        choice("datumKind", 3);
+        qobject_cast<QLineEdit *>(formChild("datumXYZ"))->setText("15,45,100");
+        auto direction = qobject_cast<QLineEdit *>(formChild("datumNormal"));
+        direction->setText("0,0,0");
+        button("datumCreate");
+        check(hint().contains("零") && direction->isVisible(), "zero normal");
+        direction->setText("0,1,0.2");
+        wait(570);
+        button("datumCreate");
+        mark("形状 → 切削 → 拉伸，选择新基准面和 X 参考轴，绘制半径 3 mm 的孔");
+        button("cutExtrude");
+        choice("supportPlane", 4);
+        button("usePlane");
+        choice("referenceAxis", 0);
+        button("useAxis");
+        check(active_sketch_doc_, "datum sketch " + hint());
+        tool("circle");
+        coord(0, 0);
+        coord(3, 0);
+        button("sketchDone");
+        mark("选择双侧独立深度 12 和 9 mm，翻转方向后确认");
+        choice("extrudeExtent", 2);
+        qobject_cast<QDoubleSpinBox *>(formChild("cutDepth"))->setValue(12);
+        qobject_cast<QDoubleSpinBox *>(formChild("secondDepth"))->setValue(9);
+        button("cutFlip");
+        wait(650);
+        button("cutOk");
+        beamView(1);
+        mark("误选下翼缘后按上一步，确认空选不可提交，原工程版本不变");
+        auto before = model_session_.revision();
+        pick(30, -45, 100);
+        check(hint().contains("1 个体"), "wrong target " + hint());
+        button("opBack");
+        finishSelection();
+        check(model_session_.revision() == before && !feature(3) &&
+                  hint().contains("至少"),
+              "target rollback " + hint());
+        mark("只选上翼缘，中键完成，核对斜孔体积、原三域和两处共享界面");
+        pick(30, 45, 100);
+        finishSelection();
+        auto verifyHole = [&] {
+          auto d = params(feature(3));
+          qInfo().noquote() << "R18 beam" << volume() << hint() << groups();
+          check(feature(3) && d["extent"].toInt() == 2 &&
+                    d["distance"].toDouble() == 12 &&
+                    d["reverse_depth"].toDouble() == 9 &&
+                    !d["machining_targets"].toString().isEmpty() &&
+                    d["machining_targets"] != web &&
+                    std::abs(volume() -
+                             (400000 - 90 * M_PI * std::sqrt(1.04))) < .02 &&
+                    prop()["shared_interfaces"].toInt() == 2 && ref() == web,
+                "oblique targeted cut " + hint());
+          identity();
+        };
+        verifyHole();
+        auto holeId = key(feature(3));
+        mark("抑制斜孔还原三域工字梁，恢复后保存重开，核对特征和截面引用");
+        featureCommand(3, "suppress");
+        verify();
+        featureCommand(3, "resume");
+        verifyHole();
+        reload("oblique");
+        check(key(feature(3)) == holeId, "machining id");
+        verifyHole();
+        qInfo("R18 PASS datum normal rollback dual depth flip selected cell "
+              "shared interfaces suppress resume reload");
+        mcpCheck();
+        mcpWrite(id, 200, 4);
+        mark("进入装配模块，创建独立实例。选择切分，预览超出范围的基准面");
+        beginInstance();
+        button("instanceIndependent");
+        button("instanceOk");
+        auto inst = [&] { return find_root_item("Assembly")->child(0); };
+        check(inst() && params(inst())["independent"].toBool(),
+              "beam instance");
+        auto original = prop()["brep"];
+        button("instancePartition");
+        auto offset =
+            qobject_cast<QDoubleSpinBox *>(formChild("instancePlaneOffset"));
+        offset->setValue(300);
+        button("previewInstanceCut");
+        auto feedback = qobject_cast<QLabel *>(formChild("instanceFeedback"));
+        check(feedback->text().contains("未贯穿") &&
+                  !params(inst()).contains("instance_planes"),
+              "assembly invalid plane " + feedback->text());
+        mark("将实例 XY 基准面偏移改为 100 mm，预览六域，取消并检查源部件");
+        offset->setValue(100);
+        button("previewInstanceCut");
+        check(feedback->text().contains("6 个体"),
+              "instance preview " + feedback->text());
+        button("instanceCancel");
+        check(!params(inst()).contains("instance_planes") &&
+                  prop()["brep"] == original,
+              "preview leak");
+        mark("再次预览并提交，构建装配，检查六个实体和三域源部件互不影响");
+        button("instancePartition");
+        qobject_cast<QDoubleSpinBox *>(formChild("instancePlaneOffset"))
+            ->setValue(100);
+        button("previewInstanceCut");
+        button("instanceOk");
+        button("instanceBuild");
+        gmsh::vectorpair volumes;
+        gmsh::model::getEntities(volumes, 3);
+        check(volumes.size() == 6 &&
+                  params(inst())["instance_planes"].toList().size() == 1 &&
+                  prop()["brep"] == original && groups().size() == 3,
+              "assembly split " + findChild<QLabel *>("assemblyHint")->text());
+        auto instanceId = key(inst());
+        mark("保存重开并再构建，核对实例标识、六个体和原切分面");
+        reload("assembly-cut");
+        module_tabs_->setCurrentIndex(5);
+        wait(500);
+        button("instanceBuild");
+        gmsh::model::getEntities(volumes, 3);
+        check(volumes.size() == 6 && key(inst()) == instanceId &&
+                  groups().size() == 3,
+              "assembly replay");
+        qInfo("R18 PASS independent assembly partition preview cancel six "
+              "volumes rebuild reload");
         mcpCheck();
         qInfo("part_ui_r06_beam PASS three cells matching facets suppression "
               "reload MCP");
@@ -3349,6 +3491,169 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "reopen cut");
         mcpCheck();
         mcpWrite(baseId, 20, 2);
+        module_tabs_->setCurrentIndex(1);
+        refresh();
+        model_tree_->setCurrentItem(part());
+        wait(600);
+        mark("在带孔件顶面另开深 6 mm 的盲孔，准备延伸圆柱面");
+        datum("cutExtrude", 20);
+        tool("circle");
+        coord(22, 17);
+        coord(27, 17);
+        button("sketchDone");
+        number("cutDepth", 6);
+        button("cutOk");
+        double drilled = 120000 - section * 100 - 150 * M_PI;
+        verify(2, drilled);
+        auto camera = viewer_->renderer_->GetActiveCamera();
+        camera->SetPosition(0, -95, 260);
+        camera->SetFocalPoint(0, 0, 10);
+        camera->SetViewUp(0, 1, 0);
+        viewer_->renderer_->ResetCamera();
+        viewer_->render_window_->Render();
+        wait(800);
+        mark("工具 → 切分 → 体 → 延伸面，拾取盲孔圆柱壁，检查曲面预览");
+        button("cellPartition");
+        auto methods =
+            qobject_cast<QListWidget *>(formChild("partitionMethods"));
+        click(methods->viewport(),
+              methods->visualItemRect(methods->item(2)).center());
+        wait(600);
+        pick(22, 22, 17);
+        check(findChild<QPushButton *>("createPartition")->isVisible(),
+              "cylinder selection " + hint());
+        button("createPartition");
+        verify(3, drilled, 2);
+        check(attrs(3)["surface_kind"] == "Cylinder" &&
+                  prop()["shared_interfaces"].toInt() >= 1,
+              "cylinder interface");
+        auto ids = groups();
+        auto archive = dir + "/extended.gmp.yaml";
+        check(save_project(archive), "save extended");
+        mark("连续撤销圆柱切分和盲孔，核对几何、草图、特征与网格一起恢复");
+        check(action_undo_->isEnabled(), "undo partition");
+        action_undo_->trigger();
+        verify(2, drilled);
+        check(action_undo_->isEnabled(), "undo across features " + hint());
+        action_undo_->trigger();
+        verify(1, 120000 - section * 100);
+        check(sketches->childCount() == 2 && !action_undo_->isEnabled(),
+              "rollback sketch count");
+        qInfo("R18 PASS feature undo partition and blind cut");
+        const double baseline = 120000 - section * 100;
+        const QStringList modes = {"拔模 5°",    "扭转，螺距 48 mm",
+                                   "旋转 90°",   "直线扫掠，偏移 3 mm",
+                                   "两截面放样", "薄壁，厚度 1 mm"};
+        for (int m = 1; m <= 6; ++m) {
+          mark("切削 → " + modes[m - 1] + "，核对体积后撤销，恢复带孔基体");
+          if (m >= 3 && m <= 5) {
+            auto id = QStringList{"cutRevolve", "cutSweep", "cutLoft"}[m - 3];
+            auto action = findChild<QAction *>(id);
+            auto menu =
+                action ? qobject_cast<QMenu *>(action->parent()) : nullptr;
+            check(menu && !findChild<QTabWidget *>("partFeatureTabs"),
+                  "legacy part tabs or missing Shape menu");
+            menu->popup(mapToGlobal(QPoint(120, 45)));
+            menu->setActiveAction(action);
+            wait(700);
+            click(menu, menu->actionGeometry(action).center());
+            wait();
+            choice("supportPlane", 1);
+            number("datumOffset", 20);
+            button("usePlane");
+            axis(1);
+          } else
+            datum("cutExtrude", 20);
+          if (m == 3 || m == 2 || m == 6) {
+            tool("rect");
+            coord(m == 3 ? 8 : -28, m == 3 ? 17 : 15);
+            coord(m == 3 ? 12 : -18, 21);
+          } else {
+            tool("circle");
+            coord(-23, 18);
+            coord(-19, 18);
+          }
+          button("sketchDone");
+          if (m != 3)
+            number("cutDepth", 4);
+          if (m >= 3 && m <= 5)
+            check(qobject_cast<QComboBox *>(formChild("profileMode"))
+                          ->currentIndex() == m,
+                  "shape operation");
+          else
+            choice("profileMode", m);
+          if (m == 2 || m == 5) {
+            if (m == 2)
+              number("profileValue", 48);
+            else
+              choice("loftSection", 2);
+            number("profileX", -23);
+            number("profileY", 18);
+          }
+          if (m == 4)
+            number("profileX", 3);
+          wait(680);
+          button("cutOk");
+          refresh();
+          double endRadius = 4 + 4 * std::tan(5 * M_PI / 180);
+          double removed =
+              m == 1
+                  ? 4 * M_PI * (16 + 4 * endRadius + endRadius * endRadius) / 3
+              : m == 2 ? 240
+              : m == 3 ? 80 * M_PI
+              : m == 4 ? 64 * M_PI
+              : m == 5 ? 4 * M_PI * (16 + 24 + 36) / 3
+                       : 112;
+          qInfo().noquote() << "R18 profile" << m << baseline - volume()
+                            << "expected" << removed << hint();
+          check(feature(2) && attrs(2)["profile_mode"].toInt() == m &&
+                    std::abs(baseline - volume() - removed) < .04,
+                "profile " + QString::number(m) + " " + hint());
+          wait(750);
+          action_undo_->trigger();
+          verify(1, baseline);
+        }
+        qInfo("R18 PASS draft twist revolve sweep loft wall volume undo");
+        mark("切削到指定曲面，沿视线按 Tab 越过顶面，选择横孔内壁");
+        datum("cutExtrude", 20);
+        circle(0, 3);
+        button("sketchDone");
+        choice("cutLimit", 1);
+        button("cutOk");
+        camera = viewer_->renderer_->GetActiveCamera();
+        camera->SetPosition(0, 0, 260);
+        camera->SetFocalPoint(0, 0, 10);
+        camera->SetViewUp(0, 1, 0);
+        viewer_->renderer_->ResetCamera();
+        viewer_->render_window_->Render();
+        wait(640);
+        auto hit = surfacePoint(0, 2, 20);
+        mouse(surface, hit, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+        wait(520);
+        QKeyEvent cycle(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+        QApplication::sendEvent(surface, &cycle);
+        check(hint().contains("候选"), "Tab selection " + hint());
+        wait(850);
+        click(surface, hit);
+        wait(600);
+        double removed = 0;
+        for (int i = 0; i < 12000; ++i) {
+          double y = (i + .5) / 2000. - 3.;
+          removed += std::sqrt(9 - y * y) * (10 - std::sqrt(36 - y * y)) / 1000;
+        }
+        verify(2, baseline - removed);
+        check(attrs(2)["target_kind"].toInt() == 1, "cylindrical termination");
+        action_undo_->trigger();
+        verify(1, baseline);
+        qInfo("R18 PASS occluded Tab cylindrical limit volume");
+        mark("重开已保存的盲孔与延伸面切分，复核体积和稳定分区标识");
+        check(load_project(archive), "reload extended");
+        refresh();
+        verify(3, drilled, 2);
+        check(groups() == ids, "partition ids");
+        qInfo("R18 PASS blind cylinder extension two cells volume shared "
+              "interface reload");
+        mcpCheck();
         qInfo("part_ui_r05_cut PASS origin invalid profiles blind face "
               "reselect reload MCP");
       } else {

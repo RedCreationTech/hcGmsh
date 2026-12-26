@@ -8,6 +8,8 @@
 
 #ifdef GMP_ENABLE_GMSH_GUI
 #include <gmsh.h>
+#include <QTemporaryDir>
+#include "InstancePartition.h"
 #endif
 
 #include "gmp/PhysicalGroupService.h"
@@ -99,7 +101,25 @@ AssemblyBuildResult AssemblyGeometryService::build(
         if (name.isEmpty() || !QFileInfo(source).isFile())
           throw std::runtime_error(QString("Instance '%1' has no readable Part BREP source.").arg(name).toStdString());
         gmsh::vectorpair entities;
-        gmsh::model::occ::importShapes(source.toStdString(), entities, true, "brep");
+        auto planes = child.value("instance_planes").toList();
+        if (planes.empty()) {
+          gmsh::model::occ::importShapes(source.toStdString(), entities, true, "brep");
+        } else {
+          QTemporaryDir temp;
+          auto file = temp.filePath("partition.brep").toStdString();
+          TopoDS_Shape base;
+          BRep_Builder builder;
+          if (!child.value("independent").toBool() || !temp.isValid() ||
+              !BRepTools::Read(base, source.toUtf8().constData(), builder))
+            throw std::runtime_error("无法读取独立实例的源几何");
+          try {
+            if (!BRepTools::Write(partitionInstance(base, planes), file.c_str()))
+              throw std::runtime_error("无法写入实例切分几何");
+          } catch (const Standard_Failure&) {
+            throw std::runtime_error("实例切分失败，请复核源部件");
+          }
+          gmsh::model::occ::importShapes(file, entities, true, "brep");
+        }
         if (entities.empty()) throw std::runtime_error("No geometry in assembly instance.");
         if (model) place(child, entities);
         imported.insert(imported.end(), entities.begin(), entities.end());

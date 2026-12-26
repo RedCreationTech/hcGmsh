@@ -125,7 +125,6 @@
 #include "gmp/PropertyBag.h"
 #include "gmp/OccBridge.h"
 #include "gmp/OperationLog.h"
-#include "gmp/PartFeaturePanel.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/ProjectSchema.h"
 #include "gmp/ResultsWidgets.h"
@@ -1606,17 +1605,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
            }},
       });
 
-  // 特征操作区 (WS3): 在模块页的说明/主操作之后、部件列表之前显示。
-  // PartFeaturePanel 自身使用操作页签，避免四组长表单纵向堆叠。
-  part_feature_panel_ = new PartFeaturePanel(part_page);
-  if (auto* page_layout = qobject_cast<QVBoxLayout*>(part_page->layout())) {
-    if (auto* node_content =
-            part_page->findChild<QWidget*>("moduleNodeContent")) {
-      const int node_index = page_layout->indexOf(node_content);
-      page_layout->insertWidget(qMax(0, node_index), part_feature_panel_);
-    }
-  }
-
   // Part 的列表双击改为“打开部件编辑工作窗”，不沿用其他模块跳到属性页
   // 的默认语义。
   connect(module_part_list_, &QListWidget::itemDoubleClicked, this,
@@ -1651,244 +1639,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       break;
     }
   }
-
-  // 按草图名从模型树加载草图文档 (params["data"] 为 YAML 字符串)
-  auto load_sketch_doc = [this](const QString& name, SketchDocument* out,
-                                QString* error) -> bool {
-    auto* root = find_root_item("Sketches");
-    for (int i = 0; root && i < root->childCount(); ++i) {
-      auto* child = root->child(i);
-      if (child && child->text(0) == name) {
-        const QVariantMap params =
-            child->data(0, PropertyEditor::kParamsRole).toMap();
-        const QString data = params.value("data").toString();
-        if (data.trimmed().isEmpty()) {
-          if (error) {
-            *error = QString("Sketch '%1' is empty.").arg(name);
-          }
-          return false;
-        }
-        return out->from_yaml_string(data, error);
-      }
-    }
-    if (error) {
-      *error = QString("Sketch '%1' not found.").arg(name);
-    }
-    return false;
-  };
-
-  // 特征 brep 落盘目录: 项目已保存则放项目旁 features/, 否则用临时目录
-  auto feature_out_dir = [this]() -> QString {
-    QDir base(project_path_.isEmpty()
-                  ? QDir::tempPath() + "/gmp_features"
-                  : QFileInfo(project_path_).absoluteDir().absoluteFilePath(
-                        "features"));
-    base.mkpath(".");
-    return base.absolutePath();
-  };
-
-  const auto require_part_target = [this](const QString& operation) {
-    auto* part = active_part_item();
-    if (!part) {
-      QMessageBox::information(
-          this, operation,
-          "Select an existing Part, or create a new Part, before adding a "
-          "feature.");
-    }
-    return part;
-  };
-
-  // 特征结果统一处理: 失败弹框; 成功挂 Features 根、写回当前 Part、自动划分网格显示
-  auto handle_feature_result = [this, feature_out_dir](
-                                   QTreeWidgetItem* target_part,
-                                   const QString& type,
-                                   const QVariantMap& params,
-                                   const FeatureResult& res) {
-    if (!res.ok) {
-      QMessageBox::warning(this, type, res.error);
-      return;
-    }
-#ifdef GMP_ENABLE_GMSH_GUI
-    // 文件预览会临时切换 Gmsh current model；始终显式恢复到本次特征，
-    // 避免连续创建特征后误用同名旧模型或上一轮离散模型。
-    if (!res.gmsh_model_name.isEmpty()) {
-      gmsh::model::setCurrent(res.gmsh_model_name.toStdString());
-    }
-#endif
-    QList<int> volume_tags;
-    for (const int tag : res.gmsh_volume_tags) {
-      if (tag > 0) {
-        volume_tags.append(tag);
-      }
-    }
-    auto* feature_item = attach_feature_to_part(
-        target_part, type, params, res.gmsh_volume_tag, volume_tags,
-        res.brep_path);
-    if (!feature_item) {
-      QMessageBox::warning(
-          this, type,
-          "The target Part is no longer available. Select a Part and retry.");
-      return;
-    }
-    // 即时可视化: 对刚导入的模型划分网格并加载到视口
-    QString msh;
-    if (!res.brep_path.isEmpty() && res.brep_path.endsWith(".brep")) {
-      msh = res.brep_path;
-      msh.chop(5);
-      msh += ".msh";
-    } else {
-      msh = QString("%1/feature_%2.msh")
-                .arg(feature_out_dir())
-                .arg(QDateTime::currentMSecsSinceEpoch());
-    }
-    QStringList volume_labels;
-    for (const int tag : volume_tags) {
-      volume_labels.append(QString::number(tag));
-    }
-    const QString volume_label = volume_labels.isEmpty()
-                                     ? QString::number(res.gmsh_volume_tag)
-                                     : volume_labels.join(", ");
-    QString mesh_err;
-    // 特征几何已导入 Gmsh 模型：同步网格面板状态，否则面板“生成网格”
-    // 会按空模型清空模型改画示例盒，吞掉刚生成的部件几何。
-    if (gmsh_panel_) {
-      gmsh_panel_->note_external_model_loaded(
-          QString("part: %1").arg(target_part->text(0)), res.brep_path);
-    }
-    QString msg =
-        QString("%1 ok: updated Part '%2' via %3; imported to gmsh as "
-                "volume(s) %4 (brep: %5).")
-            .arg(type)
-            .arg(target_part->text(0))
-            .arg(feature_item->text(0))
-            .arg(volume_label)
-            .arg(res.brep_path.isEmpty() ? "-" : res.brep_path);
-    if (mesh_current_model(msh, &mesh_err)) {
-      for (auto* item : {target_part, feature_item}) {
-        if (!item) {
-          continue;
-        }
-        QVariantMap item_params =
-            item->data(0, PropertyEditor::kParamsRole).toMap();
-        item_params.insert("mesh", msh);
-        commit_object_edit(item, item->text(0), item_params);
-      }
-      if (viewer_) {
-        viewer_->set_mesh_file_from_current_model(msh);
-      }
-      msg += QString(" Meshed and shown in viewport (mesh: %1).").arg(msh);
-    } else {
-      msg += QString(" Auto mesh failed (%1); mesh it manually in the Mesh "
-                     "module to visualize.")
-                 .arg(mesh_err);
-    }
-    gmp::log_operation("part", msg);
-    statusBar()->showMessage(msg, 5000);
-  };
-
-#ifdef GMP_ENABLE_GMSH_GUI
-  connect(part_feature_panel_, &PartFeaturePanel::extrude_requested, this,
-          [this, load_sketch_doc, feature_out_dir, require_part_target,
-           handle_feature_result](const QString& sketch, double distance) {
-            auto* target_part = require_part_target("Extrude");
-            if (!target_part) {
-              return;
-            }
-            SketchDocument doc;
-            QString err;
-            if (!load_sketch_doc(sketch, &doc, &err)) {
-              QMessageBox::warning(this, "Extrude", err);
-              return;
-            }
-            const QString brep =
-                QString("%1/extrude_%2.brep")
-                    .arg(feature_out_dir())
-                    .arg(QDateTime::currentMSecsSinceEpoch());
-            handle_feature_result(
-                target_part, "Extrude",
-                {{"sketch", sketch}, {"distance", distance}},
-                extrude_sketch(doc, distance, brep));
-          });
-  connect(part_feature_panel_, &PartFeaturePanel::revolve_requested, this,
-          [this, load_sketch_doc, feature_out_dir, require_part_target,
-           handle_feature_result](const QString& sketch, double angle_deg) {
-            auto* target_part = require_part_target("Revolve");
-            if (!target_part) {
-              return;
-            }
-            SketchDocument doc;
-            QString err;
-            if (!load_sketch_doc(sketch, &doc, &err)) {
-              QMessageBox::warning(this, "Revolve", err);
-              return;
-            }
-            const QString brep =
-                QString("%1/revolve_%2.brep")
-                    .arg(feature_out_dir())
-                    .arg(QDateTime::currentMSecsSinceEpoch());
-            handle_feature_result(
-                target_part, "Revolve",
-                {{"sketch", sketch}, {"angle_deg", angle_deg}},
-                revolve_sketch(doc, angle_deg, brep));
-          });
-  connect(part_feature_panel_, &PartFeaturePanel::loft_requested, this,
-          [this, load_sketch_doc, feature_out_dir, require_part_target,
-           handle_feature_result](const QStringList& sketches) {
-            if (sketches.size() != 2) {
-              return;
-            }
-            auto* target_part = require_part_target("Loft");
-            if (!target_part) {
-              return;
-            }
-            SketchDocument doc1, doc2;
-            QString err;
-            if (!load_sketch_doc(sketches.at(0), &doc1, &err) ||
-                !load_sketch_doc(sketches.at(1), &doc2, &err)) {
-              QMessageBox::warning(this, "Loft", err);
-              return;
-            }
-            const double z2 = part_feature_panel_->loft_second_z();
-            const QString brep =
-                QString("%1/loft_%2.brep")
-                    .arg(feature_out_dir())
-                    .arg(QDateTime::currentMSecsSinceEpoch());
-            const std::vector<std::pair<const SketchDocument*, double>>
-                sections{{&doc1, 0.0}, {&doc2, z2}};
-            handle_feature_result(
-                target_part, "Loft",
-                {{"sketch", sketches.at(0)},
-                 {"sketch2", sketches.at(1)},
-                 {"z2", z2}},
-                loft_sketches(sections, /*solid=*/true, brep));
-          });
-  connect(part_feature_panel_, &PartFeaturePanel::sweep_requested, this,
-          [this, load_sketch_doc, feature_out_dir, require_part_target,
-           handle_feature_result](const QString& profile, const QString& path) {
-            auto* target_part = require_part_target("Sweep");
-            if (!target_part) {
-              return;
-            }
-            SketchDocument prof_doc, path_doc;
-            QString err;
-            if (!load_sketch_doc(profile, &prof_doc, &err) ||
-                !load_sketch_doc(path, &path_doc, &err)) {
-              QMessageBox::warning(this, "Sweep", err);
-              return;
-            }
-            const QString brep =
-                QString("%1/sweep_%2.brep")
-                    .arg(feature_out_dir())
-                    .arg(QDateTime::currentMSecsSinceEpoch());
-            handle_feature_result(
-                target_part, "Sweep",
-                {{"sketch", profile}, {"path", path}},
-                sweep_sketch(prof_doc, path_doc, brep));
-          });
-#else
-  // 无 Gmsh/OCC 构建下特征不可用
-  part_feature_panel_->setEnabled(false);
-#endif
 
   auto* material_page = make_module_node_page(
       "Material",
@@ -4409,15 +4159,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
       }
 
-      if (kind == "Parts" && item->parent() && part_feature_panel_) {
-        const QString source_sketch =
-            item->data(0, PropertyEditor::kParamsRole)
-                .toMap()
-                .value("sketch")
-                .toString();
-        part_feature_panel_->set_selected_sketch(source_sketch);
-      }
-
       if (item->parent() && viewer_) {
         const QVariantMap params =
             item->data(0, PropertyEditor::kParamsRole).toMap();
@@ -6902,17 +6643,6 @@ void MainWindow::refresh_module_pages() {
     refresh_module_node_list(sketch_panel_->sketch_list(), "Sketches",
                             "No sketches yet. Click 'New Sketch' above to create one.");
   }
-  if (part_feature_panel_) {
-    QStringList sketch_names;
-    if (auto* root = find_root_item("Sketches")) {
-      for (int i = 0; i < root->childCount(); ++i) {
-        if (auto* child = root->child(i)) {
-          sketch_names << child->text(0);
-        }
-      }
-    }
-    part_feature_panel_->set_sketch_names(sketch_names);
-  }
   if (moose_panel_) {
     QStringList mesh_paths;
     if (auto* root = find_root_item("Mesh")) {
@@ -7308,7 +7038,8 @@ void MainWindow::update_command_availability() {
   }
   if (!active_sketch_doc_ && !(instance_command_ && module_tabs_->currentIndex() == 5)) {
     if (action_undo_) {
-      action_undo_->setEnabled(false);
+      action_undo_->setEnabled(module_tabs_->currentIndex() == 1 &&
+                               can_undo_feature_ && can_undo_feature_());
     }
     if (action_redo_) {
       action_redo_->setEnabled(false);
@@ -12903,14 +12634,11 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                         !content->isVisible()) {
                       throw std::runtime_error("Phase 2 material workspace layout contract failed");
                     }
-                    auto* part_page = property_stack_->widget(1);
-                    auto* feature_tabs = part_page
-                                             ? part_page->findChild<QTabWidget*>(
-                                                   "partFeatureTabs")
-                                             : nullptr;
-                    if (!feature_tabs || feature_tabs->count() != 4) {
-                      throw std::runtime_error("Phase 2 part feature tabs contract failed");
-                    }
+                    if (findChild<QTabWidget*>("partFeatureTabs"))
+                      throw std::runtime_error("Legacy Part feature tabs still exist");
+                    for (auto id : {"solidExtrude", "solidRevolve", "solidLoft", "solidSweep"})
+                      if (!findChild<QAction*>(id))
+                        throw std::runtime_error("Missing Shape menu operation");
                     if (!gmsh_panel_ || !mesh_work_window_ ||
                         property_stack_->indexOf(gmsh_panel_) >= 0) {
                       throw std::runtime_error("I-04 mesh workspace ownership contract failed");
@@ -20306,7 +20034,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   auto* sketches = find_root_item("Sketches");
                   auto* assembly = find_root_item("Assembly");
                   if (!parts || !sketches || !assembly || !property_editor_ ||
-                      !part_feature_panel_ || !gmsh_panel_) {
+                      !findChild<QAction*>("solidExtrude") || !gmsh_panel_) {
                     throw std::runtime_error(
                         "Assembly instance fixture is missing");
                   }
@@ -20365,10 +20093,11 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   refresh_module_pages();
                   model_tree_->setCurrentItem(plate_part);
                   qApp->processEvents();
-                  if (part_feature_panel_->selected_sketch() !=
-                      plate_sketch->text(0)) {
+                  if (active_part_item() != plate_part ||
+                      plate_part->data(0, PropertyEditor::kParamsRole).toMap()
+                              .value("sketch").toString() != plate_sketch->text(0)) {
                     throw std::runtime_error(
-                        "Part feature sketch selector did not follow the active Part");
+                        "Active Part does not reference the selected sketch");
                   }
                   QVariantMap first = default_params_for_kind("Assembly");
                   first.insert("part", concrete_part->text(0));
@@ -22231,14 +21960,18 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                                     "audit_part_loft", "audit_part_sweep"};
     for (int i = 0; i < 4; ++i) {
       steps.append({QString::fromLatin1(part_tab_steps[i]),
-                    [this, reveal, i, tabs_of]() {
-                      reveal(module_work_window_);
-                      property_stack_->setCurrentIndex(1);
-                      tabs_of(property_stack_->widget(1), "partFeatureTabs")
-                          ->setCurrentIndex(i);
+                    [this, i]() {
+                      module_work_window_->hide();
+                      module_tabs_->setCurrentIndex(1);
+                      const QStringList ids{"solidExtrude", "solidRevolve", "solidLoft", "solidSweep"};
+                      auto* action = findChild<QAction*>(ids[i]);
+                      auto* menu = action ? qobject_cast<QMenu*>(action->parent()) : nullptr;
+                      if (!menu) throw std::runtime_error("Missing Shape menu");
+                      menu->popup(mapToGlobal(QPoint(100, 100)));
+                      menu->setActiveAction(action);
                       qApp->processEvents();
                     },
-                    module_work_window_});
+                    this});
     }
     const char* property_tab_steps[] = {
         "audit_property_general", "audit_property_parameters",

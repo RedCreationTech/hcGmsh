@@ -1,0 +1,31 @@
+1/1 Test #4: gmp_project_store ................   Passed    1.14 sec
+
+part_ui_r05_cut
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 5
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R05 volume 3 108219.027549 expected 108219.027549 Partition cell-1 · 2 个体 · 体积 108219.03 mm³ · 1 个共节点界面 重建成功 · 已更新几何与网格，请复核截面和分析输入
+R18 PASS feature undo partition and blind cut
+R18 profile 1 219.166 expected 219.166 Cut extrude-1_2 · 1 个体 · 体积 108471.10 mm³
+R18 profile 2 240 expected 240 Cut extrude-1_2 · 1 个体 · 体积 108450.27 mm³
+R18 profile 3 251.327 expected 251.327 Cut revolve-1 · 1 个体 · 体积 108438.94 mm³
+R18 profile 4 201.062 expected 201.062 Cut sweep-1 · 1 个体 · 体积 108489.20 mm³
+R18 profile 5 318.348 expected 318.348 Cut loft-1 · 1 个体 · 体积 108371.92 mm³
+R18 profile 6 112 expected 112 Cut extrude-1_2 · 1 个体 · 体积 108578.27 mm³
+R18 PASS draft twist revolve sweep loft wall volume undo
+R05 volume 2 108571.689329 expected 108571.687395 Cut extrude-1_2 · 1 个体 · 体积 108571.69 mm³ 重建成功 · 已更新几何与网格，请复核截面和分析输入
+R18 PASS occluded Tab cylindrical limit volume
+R05 volume 3 108219.027549 expected 108219.027549 已撤销特征并恢复之前的体域和网格 重建成功 · 已更新几何与网格，请复核截面和分析输入
+R18 PASS blind cylinder extension two cells volume shared interface reload
+MCP 只读自测通过 · 握手、工具清单、会话和 16 个对象一致 · 版本 9
+part_ui_r05_cut PASS origin invalid profiles blind face reselect reload MCP
+
+part_ui_r06_beam
+R06 shared -40 triangles 36 nodes 29 area 2000
+R06 shared 40 triangles 36 nodes 29 area 2000
+R18 beam 399712 Cut extrude-1 · 3 个体 · 体积 399711.66 mm³ · 2 个共节点界面
+R18 PASS datum normal rollback dual depth flip selected cell shared interfaces suppress resume reload
+MCP 只读自测通过 · 握手、工具清单、会话和 19 个对象一致 · 版本 14
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R18 PASS independent assembly partition preview cancel six volumes rebuild reload
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 18
+part_ui_r06_beam PASS three cells matching facets suppression reload MCP

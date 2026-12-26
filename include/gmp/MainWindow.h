@@ -61,7 +61,6 @@ class VtkViewer;
 class PropertyEditor;
 class GmshPanel;
 class SketchPanel;
-class PartFeaturePanel;
 class SketchDocument;
 class StageLeftToolbar;
 class FloatingPropertyForm;
@@ -105,6 +104,7 @@ class MainWindow : public QMainWindow {
   QVariantMap draft_definition_;
   QString editing_feature_id_;
   std::function<void(QMenu*, QTreeWidgetItem*)> feature_menu_;
+  std::function<bool()> can_undo_feature_;
   std::function<void(QTreeWidgetItem*, QString)> feature_action_;
   bool edit_extrusion(QTreeWidgetItem* feature);
   friend class PartOperations;
@@ -457,7 +457,6 @@ class MainWindow : public QMainWindow {
   MoosePanel* moose_panel_ = nullptr;
   GmshPanel* gmsh_panel_ = nullptr;
   SketchPanel* sketch_panel_ = nullptr;
-  PartFeaturePanel* part_feature_panel_ = nullptr;
   // 草图编辑会话状态: 正在编辑的文档 (拥有) 与对应模型树节点
   SketchDocument* active_sketch_doc_ = nullptr;
   QTreeWidgetItem* active_sketch_item_ = nullptr;
