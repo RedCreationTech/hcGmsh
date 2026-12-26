@@ -174,7 +174,7 @@ class HelpBrowser : public QTextBrowser {
       return;
     }
     const auto batch = url.path();
-    if (!QRegularExpression("^[0-9]{2}$").match(batch).hasMatch())
+    if (!QRegularExpression("^[0-9]{2}b?$").match(batch).hasMatch())
       return;
     const QString relative = "docs/p0-r" + batch + "/cae-ui-tour.mp4";
     for (const auto &dir : {QCoreApplication::applicationDirPath(),
@@ -8570,7 +8570,7 @@ QVariantList MainWindow::assembly_instance_specs(QVariantList* sets) const {
     }
     QVariantMap spec = instance.params;
     spec.insert("name", instance.name);
-    spec["instance_id"]=instance.id;
+    spec["instance_id"] = instance.id;
     if (spec.value("type") == "ModelInstance") {
       spec.insert("components", assemblyComponents(inactive_models_, spec));
       specs.append(spec);
@@ -8582,6 +8582,9 @@ QVariantList MainWindow::assembly_instance_specs(QVariantList* sets) const {
         continue;
       }
       spec.insert("source_path", part.params.value("brep").toString());
+      spec.insert("source_id", part.id);
+      spec.insert("source_regions", part.params.value(
+          part.params.value("region_dim", 3).toInt() == 3 ? "cell_groups" : "region_groups"));
       break;
     }
     specs.append(spec);

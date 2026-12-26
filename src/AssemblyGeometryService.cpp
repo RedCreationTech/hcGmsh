@@ -1,15 +1,18 @@
 #include "gmp/AssemblyGeometryService.h"
 
 #include <QFileInfo>
+#include <QMap>
+#include <QSet>
 
 #include <algorithm>
 #include <set>
 #include <stdexcept>
 
 #ifdef GMP_ENABLE_GMSH_GUI
-#include <gmsh.h>
-#include <QTemporaryDir>
 #include "InstancePartition.h"
+#include <QTemporaryDir>
+#include <TopExp_Explorer.hxx>
+#include <gmsh.h>
 #endif
 
 #include "gmp/PhysicalGroupService.h"
@@ -49,6 +52,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
 
     struct InstanceEntities {
       QString id;
+      QString source;
+      QMap<QString, int> regions;
       QString name;
       int dim = -1;
       std::vector<int> tags;
@@ -56,6 +61,12 @@ AssemblyGeometryService::build(const QVariantList &instances,
     };
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
+    QSet<QString> localInstances;
+    for (const auto &set : sets) {
+      const auto members = set.toMap().value("instance_regions").toMap();
+      for (auto i = members.cbegin(); i != members.cend(); ++i)
+        localInstances.insert(i.key());
+    }
     for (const QVariantMap& instance : sorted_instances) {
       const QString visible =
           instance.value("visible", "true").toString().trimmed().toLower();
@@ -128,13 +139,61 @@ AssemblyGeometryService::build(const QVariantList &instances,
         if (model) place(child, entities);
         imported.insert(imported.end(), entities.begin(), entities.end());
       }
+      // Match the source geometry before placement. The same part can be
+      // imported many times, each time with a different set of numeric tags.
+      InstanceEntities group;
+      group.id = instance.value("instance_id").toString();
+      group.source = instance.value("source_id").toString();
+      if (localInstances.contains(group.id)) {
+        const auto names = instance.value("source_regions")
+                               .toString()
+                               .split(' ', Qt::SkipEmptyParts);
+        TopoDS_Shape base;
+        BRep_Builder builder;
+        if (model || !instance.value("instance_planes").toList().isEmpty() ||
+            !BRepTools::Read(
+                base,
+                instance.value("source_path").toString().toUtf8().constData(),
+                builder))
+          throw std::runtime_error("局部集源几何已改变，请重新选区");
+        TopTools_IndexedMapOfShape shapes;
+        const int dim = TopExp_Explorer(base, TopAbs_SOLID).More() ? 3 : 2;
+        TopExp::MapShapes(base, dim == 3 ? TopAbs_SOLID : TopAbs_FACE, shapes);
+        if (shapes.Extent() != names.size() ||
+            names.size() != int(imported.size()))
+          throw std::runtime_error("局部集区域数量不符，请核对源部件");
+        for (int i = 0; i < names.size(); ++i) {
+          GProp_GProps props;
+          if (dim == 3)
+            BRepGProp::VolumeProperties(shapes(i + 1), props);
+          else
+            BRepGProp::SurfaceProperties(shapes(i + 1), props);
+          int match = -1;
+          for (auto [d, tag] : imported) {
+            if (d != dim)
+              continue;
+            double x, y, z, mass;
+            gmsh::model::occ::getCenterOfMass(d, tag, x, y, z);
+            gmsh::model::occ::getMass(d, tag, mass);
+            if (std::abs(mass - props.Mass()) > 1e-7 * std::abs(mass) ||
+                props.CentreOfMass().Distance(gp_Pnt(x, y, z)) >
+                    1e-7 * std::max(1., std::pow(std::abs(mass), 1. / dim)))
+              continue;
+            if (match >= 0)
+              throw std::runtime_error("局部区域存在多个匹配项");
+            match = tag;
+          }
+          if (match < 0 || group.regions.contains(names.at(i)) ||
+              group.regions.values().contains(match))
+            throw std::runtime_error("无法唯一匹配局部区域");
+          group.regions.insert(names.at(i), match);
+        }
+      }
       place(instance, imported);
       int top_dim = -1;
       for (const auto& entity : imported) {
         top_dim = std::max(top_dim, entity.first);
       }
-      InstanceEntities group;
-      group.id = instance.value("instance_id").toString();
       group.name = name;
       if (instance.value("independent").toBool())
         group.seed = instance.value("mesh_size").toDouble();
@@ -204,7 +263,19 @@ AssemblyGeometryService::build(const QVariantList &instances,
                                [&](const auto &g) { return g.id == id; });
         if (it == instance_groups.cend() || it->dim != dim)
           fail("集合成员缺失、隐藏或维度已改变，请检查实例");
-        tags.insert(it->tags.begin(), it->tags.end());
+        if (fields.contains("instance_regions")) {
+          auto names =
+              fields["instance_regions"].toMap().value(id).toStringList();
+          if (names.isEmpty() || it->source.isEmpty() ||
+              it->source != fields["region_parts"].toMap().value(id))
+            fail("集合的源部件已改变");
+          for (const auto &g : names) {
+            if (!it->regions.contains(g))
+              fail("集合区域已失效 " + g);
+            tags.insert(it->regions[g]);
+          }
+        } else
+          tags.insert(it->tags.begin(), it->tags.end());
       }
       if (tags.empty())
         fail("集合没有有效成员");

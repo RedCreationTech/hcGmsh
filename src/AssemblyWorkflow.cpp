@@ -246,6 +246,8 @@ class AssemblyWorkflow final : public QObject {
   vtkNew<vtkRenderer> scene;
   QHash<QString, Surface> cache;
   QHash<vtkActor *, QString> hits;
+  QPointer<QListWidget> localList;
+  QHash<vtkActor *, int> localRows;
   QPointer<QDialog> form;
   QPointer<QComboBox> pickDirection;
   QPushButton *done, *cancel;
@@ -633,6 +635,21 @@ class AssemblyWorkflow final : public QObject {
       say("部件几何无效，已保留原装配", true);
     }
   }
+  void showLocalSelection() {
+    for (auto it = localRows.cbegin(); it != localRows.cend(); ++it) {
+      bool chosen = localList->item(it.value())->isSelected();
+      auto paint = it.key()->GetProperty();
+      if (chosen)
+        paint->SetColor(1., .58, .08);
+      else
+        paint->SetColor(.29, .57, .82);
+      paint->SetOpacity(chosen ? 1. : .28);
+    }
+    v->render_window_->Render();
+    w->statusBar()->clearMessage();
+    say(QString("已选 %1 个区域 · Shift 加选，Ctrl 减选 · 中键完成")
+            .arg(localList->selectedItems().size()));
+  }
   void render(bool fit = true, bool showDraft = true) {
     if (!active)
       return;
@@ -650,6 +667,7 @@ class AssemblyWorkflow final : public QObject {
       }
     QList<QPair<Actor, Actor>> actors;
     QHash<vtkActor *, QString> next;
+    QHash<vtkActor *, int> rowsForActors;
     double maxZ = -1e100;
     for (auto m : list) {
       if (hidden.contains(m.id) || (!isolated.isEmpty() && m.id != isolated))
@@ -659,6 +677,34 @@ class AssemblyWorkflow final : public QObject {
         continue;
       auto s = surface(m.fields);
       auto t = placement(m.fields);
+      if (localList && selected.contains(m.id)) {
+        // Use the same source topology order as AssemblyGeometryService.
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(s.shape, TopAbs_SOLID, map);
+        if (!map.Extent())
+          TopExp::MapShapes(s.shape, TopAbs_FACE, map);
+        int idx = 0;
+        for (int row = 0; row < localList->count(); ++row) {
+          if (localList->item(row)->data(Qt::UserRole).toString() != m.id)
+            continue;
+          check(++idx <= map.Extent(), "源区域已改变");
+          auto sub = tessellate(map(idx));
+          Actor a = Actor::New(), b = Actor::New();
+          a->SetMapper(sub.faces);
+          b->SetMapper(sub.edges);
+          a->SetUserTransform(t);
+          b->SetUserTransform(t);
+          a->GetProperty()->SetAmbient(.30);
+          b->PickableOff();
+          b->GetProperty()->SetColor(.03, .12, .21);
+          actors.append({a, b});
+          next.insert(a, m.id);
+          rowsForActors.insert(a, row);
+          maxZ = qMax(maxZ, a->GetBounds()[5]);
+        }
+        check(idx == map.Extent(), "区域数量不符，请重新生成部件");
+        continue;
+      }
       Actor a = Actor::New(), b = Actor::New();
       a->SetMapper(s.faces);
       b->SetMapper(s.edges);
@@ -688,6 +734,7 @@ class AssemblyWorkflow final : public QObject {
     }
     scene->RemoveAllViewProps();
     hits = next;
+    localRows = rowsForActors;
     clearCandidates();
     preselected.clear();
     if (group)
@@ -710,10 +757,15 @@ class AssemblyWorkflow final : public QObject {
     scene->ResetCameraClippingRange();
     v->setProperty("assemblyActorCount", int(actors.size()));
     v->setProperty("assemblyMaxZ", maxZ);
-    v->render_window_->Render();
+    if (localList)
+      showLocalSelection();
+    else
+      v->render_window_->Render();
     handles();
   }
   void closeForm() {
+    localList = nullptr;
+    localRows.clear();
     partitionTargets = nullptr;
     if (form) {
       form->hide();
@@ -1521,6 +1573,58 @@ class AssemblyWorkflow final : public QObject {
       fields->addRow(dim == 3 ? "体实例" : "面实例",
                      new QLabel(labels.join("、")));
       l->addLayout(fields);
+      auto local = new QCheckBox("选择局部区域");
+      local->setObjectName("instanceLocal");
+      auto regions = new QListWidget;
+      regions->setObjectName("instanceRegions");
+      regions->setSelectionMode(QAbstractItemView::ExtendedSelection);
+      regions->setMinimumSize(385, 150);
+      QVariantMap partIds;
+      auto parts = w->find_root_item("Parts");
+      for (const auto &m : chosen) {
+        if (m.fields["type"] == "ModelInstance" ||
+            !m.fields["instance_planes"].toList().isEmpty())
+          continue;
+        for (int i = 0; parts && i < parts->childCount(); ++i) {
+          auto p = parts->child(i);
+          if (p->text(0) != m.fields["part"])
+            continue;
+          auto d = params(p);
+          auto groups =
+              d[dim == 3 ? "cell_groups" : "region_groups"].toString().split(
+                  ' ', Qt::SkipEmptyParts);
+          if (groups.isEmpty())
+            continue;
+          partIds[m.id] = uid(p);
+          for (const auto &g : groups) {
+            auto item = new QListWidgetItem(m.name + "  /  " + g, regions);
+            item->setData(Qt::UserRole, m.id);
+            item->setData(Qt::UserRole + 1, g);
+          }
+        }
+      }
+      l->addWidget(local);
+      l->addWidget(regions);
+      regions->hide();
+      local->setEnabled(partIds.size() == chosen.size());
+      local->setToolTip(local->isEnabled()
+                            ? "按住 Ctrl 多选，每个实例至少选择一个区域"
+                            : "局部集需要带命名区域且未在装配中切分的部件实例");
+      connect(local, &QCheckBox::toggled, form, [=](bool on) {
+        regions->setVisible(on);
+        form->adjustSize();
+        localList = on ? regions : nullptr;
+        safe([&] {
+          render(false);
+          if (!on)
+            say("已选择整个实例");
+        });
+      });
+      connect(regions, &QListWidget::itemSelectionChanged, form,
+              [this, regions] {
+                if (localList == regions)
+                  showLocalSelection();
+              });
       finish(l, [=](bool) {
         auto title = name->text().trimmed();
         check(QRegularExpression("^[A-Za-z_][A-Za-z_0-9-]*$")
@@ -1542,6 +1646,21 @@ class AssemblyWorkflow final : public QObject {
                     {"instance_ids", members},
                     {"group_dim", dim},
                     {"group_name", title}};
+        if (local->isChecked()) {
+          QVariantMap subset;
+          for (const auto &member : members) {
+            QStringList names;
+            for (int i = 0; i < regions->count(); ++i) {
+              auto item = regions->item(i);
+              if (item->isSelected() && item->data(Qt::UserRole) == member)
+                names << item->data(Qt::UserRole + 1).toString();
+            }
+            check(!names.isEmpty(), "请为每个实例至少选择一个区域");
+            subset[member] = names;
+          }
+          e.params["instance_regions"] = subset;
+          e.params["region_parts"] = partIds;
+        }
         auto result = w->apply_model_edits({e}, ModelSession::Draft);
         check(result.ok, result.error);
         w->model_tree_adapter_->project_document();
@@ -1926,7 +2045,8 @@ class AssemblyWorkflow final : public QObject {
     });
     update();
   }
-  QString hit(QPointF p, Vec *location = nullptr, QStringList *all = nullptr) {
+  QString hit(QPointF p, Vec *location = nullptr, QStringList *all = nullptr,
+              int *localRow = nullptr) {
     auto size = v->render_window_->GetSize();
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(.001);
@@ -1937,6 +2057,8 @@ class AssemblyWorkflow final : public QObject {
       auto q = picker->GetPickPosition();
       *location = {q[0], q[1], q[2]};
     }
+    if (localRow)
+      *localRow = localRows.value(picker->GetActor(), -1);
     auto front = hits.value(picker->GetActor());
     if (all && !front.isEmpty()) {
       all->append(front);
@@ -2056,6 +2178,27 @@ class AssemblyWorkflow final : public QObject {
     auto e = dynamic_cast<QMouseEvent *>(event);
     if (!e)
       return false;
+    if (localList && !(e->modifiers() & Qt::AltModifier)) {
+      if (e->type() == QEvent::MouseButtonPress &&
+          e->button() == Qt::MiddleButton) {
+        form->findChild<QPushButton *>("instanceOk")->click();
+        return true;
+      }
+      if (e->button() == Qt::LeftButton) {
+        if (e->type() == QEvent::MouseButtonPress) {
+          int row = -1;
+          hit(e->position(), nullptr, nullptr, &row);
+          if (row >= 0) {
+            auto item = localList->item(row);
+            if (!(e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)))
+              localList->clearSelection();
+            item->setSelected(!(e->modifiers() & Qt::ControlModifier));
+            localList->scrollToItem(item);
+          }
+        }
+        return true;
+      }
+    }
     if (pickDirection || (!choosing && mode >= Translate)) {
       if (e->type() == QEvent::MouseButtonPress &&
           e->button() == Qt::LeftButton && (pickDirection || draft.empty()))

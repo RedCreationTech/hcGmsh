@@ -9,8 +9,8 @@ namespace cae_profile {
 // Continuous linear warping, free boundaries (including the hole in a box).
 // Put grid lines on every wall edge, integrate the polar term exactly.
 double torsion(int k, double b, double h, double t, double polar, double cx,
-               double cy) {
-  const double step = std::max(b, h) / 64;
+               double cy, int divisions) {
+  const double step = std::max(b, h) / divisions;
   auto grid = [&](std::vector<double> breaks) {
     std::sort(breaks.begin(), breaks.end());
     std::vector<double> points{0};

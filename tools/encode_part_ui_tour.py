@@ -1,5 +1,6 @@
 """Encode the CAE Qt tour from a fresh GMP_SCREENSHOT_DIR (FFmpeg with drawtext)."""
 import argparse
+from math import ceil
 from bisect import bisect_left
 from pathlib import Path
 import subprocess
@@ -10,7 +11,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"R19": (("regions", "区域与截面指派"), ("properties", "材料与局部方向")),
+    stages = {"R19B": (("regions", "多域恢复与局部集"), ("properties", "截面与沿程方向")),
+              "R19": (("regions", "区域与截面指派"), ("properties", "材料与局部方向")),
               "R18B": (("cuts", "曲线加工与放样"), ("beams", "跨实例切分")),
               "R18": (("cuts", "面上加工与曲面切分"), ("beams", "三域梁定向加工")),
               "R17": (("interactions", "草图约束"), ("reuse", "曲线编辑")),
@@ -56,7 +58,7 @@ def encode(root, output, font, batch):
             t = max(0, int(stamp) - start) / 1000 if number else 0
             # Fast operations can finish between two captured frames. Hold the
             # last available frame so every R16 caption stays readable.
-            if number and batch in ("R16", "R16B", "R17", "R18", "R18B", "R19"):
+            if number and batch in ("R16", "R16B", "R17", "R18", "R18B", "R19", "R19B"):
                 extra = max(0.0, 2.4 - (t - previous))
                 holds[max(0, bisect_left(stamps, int(stamp)) - 1)] += extra
                 delay += extra
@@ -79,15 +81,33 @@ def encode(root, output, font, batch):
                    "drawbox=x=0:y=0:w=8:h=64:color=0x21B4AA:t=fill",
                    "drawtext=fontfile=font.ttc:fontsize=19:fontcolor=0x83E1D7:"
                    f"x=28:y=22:text='GMP-ISE    /    {heading}'"]
+        chapters = [";FFMETADATA1"]
         for i, (t, label) in enumerate(labels):
             end = labels[i + 1][0] if i + 1 < len(labels) else duration + 1
+            if batch == "R19B":
+                # Match the first visible 20 fps frame of each caption.
+                title = label.split("    ", 1)[-1]
+                for char in "\\=;#":
+                    title = title.replace(char, "\\" + char)
+                start_ms = ceil(round(t * 1000) / 50) * 50
+                stop_ms = (ceil(round(end * 1000) / 50) * 50
+                           if i + 1 < len(labels) else round(duration * 1000))
+                chapters.extend(["[CHAPTER]", "TIMEBASE=1/1000", f"START={start_ms}",
+                                 f"END={stop_ms}", f"title={i+1:02d}  {title}"])
             (work / f"{i}.txt").write_text(label)
             filters.append("drawtext=fontfile=font.ttc:fontsize=23:fontcolor=white:"
                            f"x=255:y=20:textfile={i}.txt:expansion=none:"
                            f"enable='gte(t,{t})*lt(t,{end})'")
+        metadata = []
+        limit = []
+        if len(chapters) > 1:
+            (work / "chapters.txt").write_text("\n".join(chapters) + "\n", encoding="utf-8")
+            # The repeated final concat entry can extend the last hold twice.
+            limit = ["-frames:v", str(round(duration * 20))]
+            metadata = ["-f", "ffmetadata", "-i", "chapters.txt", "-map_chapters", "1"]
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat",
-                        "-safe", "0", "-i", "frames.txt", "-vf", ",".join(filters),
-                        "-an", "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
+                        "-safe", "0", "-i", "frames.txt", *metadata, "-vf", ",".join(filters),
+                        *limit, "-an", "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
                         "-movflags", "+faststart", str(output.resolve())],
                        cwd=work, check=True)
 
@@ -95,7 +115,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("R19", "R18B", "R18", "R17", "R16B", "R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("R19B", "R19", "R18B", "R18", "R17", "R16B", "R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()

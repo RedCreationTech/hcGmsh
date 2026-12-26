@@ -41,6 +41,7 @@
 #include <QTreeWidget>
 #include <stdexcept>
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "../src/SectionProfile.h"
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
@@ -256,7 +257,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB >= 6)
       qInfo().noquote() << (batchB >= 16   ? "R18B"
                             : batchB >= 14 ? "R08"
-                            : batchB >= 12 ? "R19"
+                            : batchB >= 12 ? "R19B"
                             : batchB >= 10 ? "R06"
                             : batchB >= 8  ? "R05"
                                            : "R17")
@@ -1219,6 +1220,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             matched &= twist->isVisible() && radio("Planar")->isChecked();
             twist->click();
             size->setValue(320);
+          } else if (choice == "Cylinder") {
+            radio("Shell")->click();
+            radio("Extrude")->click();
           } else {
             radio(choice)->click();
             if (batchB == 13)
@@ -1517,6 +1521,28 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       qInfo() << "R19 torsion box t4" << thickJ << "t4.999" << j()
               << "reference" << reference[0][3];
       check(std::abs(j() / reference[0][3] - 1) < .003, "solid limit");
+      mark("工字、槽形和角形厚壁截面，核对两级网格的扭转常数");
+      field("profileT", "4");
+      QFile convergence(dir + "/torsion.txt");
+      check(convergence.open(QIODevice::WriteOnly), "torsion output");
+      for (int k = 4; k <= 6; ++k) {
+        select("profileShape", k);
+        double coarse = cae_profile::calculate(k, 20, 10, 4, 64).J;
+        double fine = j();
+        auto line = QString("%1 %2 %3")
+                        .arg(QString("ICL").mid(k - 4, 1))
+                        .arg(coarse, 0, 'g', 12)
+                        .arg(fine, 0, 'g', 12);
+        qInfo().noquote() << "R19B torsion" << line;
+        check(std::abs(coarse / fine - 1) < .02 &&
+                  std::abs(fine / QList<double>{940.61345, 879.48191,
+                                                518.94268}[k - 4] -
+                           1) < .01,
+              "torsion convergence " + line);
+        convergence.write(line.toUtf8() + "\n");
+        wait(740);
+      }
+      convergence.close();
       field("profileT", "1");
       mark("保存工字形轮廓，创建梁截面，检查边域只提供兼容截面");
       select("profileShape", 4);
@@ -1574,6 +1600,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       button("directionOk");
       check(findChild<QLabel *>("operationHint")->text().contains("切向"),
             "end tangent");
+      field("beamDirection", "1,0.45,0");
+      button("directionOk");
+      check(widget("beamDirection")->isVisible() &&
+                findChild<QLabel *>("operationHint")->text().contains("切向"),
+            "interior tangent " + findChild<QLabel *>("operationHint")->text());
       mark("沿程五处预览局部轴，确认方向后保存重开，核对梁关键字");
       field("beamDirection", "0,0,1");
       button("directionOk");
@@ -1593,6 +1624,97 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "MCP beam axes");
       qInfo("R19 PASS MCP beam_axes");
       qInfo("R19 PASS curved beam end tangent rejection reload truss axial");
+      mark("用半圆草图拉伸圆柱壳，指派壳截面");
+      module_tabs_->setCurrentIndex(1);
+      partDialog(false, "Cylinder");
+      tool("arc");
+      coord(0, 0);
+      coord(40, 0);
+      coord(-40, 0);
+      dialog("extrudeDialog", 10, 60, [&] { button("sketchDone"); });
+      wait(700);
+      auto openPart = [&](int index) {
+        module_tabs_->setCurrentIndex(1);
+        auto p = find_root_item("Parts")->child(index);
+        check(p, "missing part " + QString::number(index) + " " + unexpected);
+        model_tree_->setCurrentItem(p);
+        module_tabs_->setCurrentIndex(2);
+        wait(700);
+        return key(p);
+      };
+      auto shellId = openPart(3);
+      assign("Skin");
+      mark("圆柱壳拒绝与局部法向平行的参考向量，改用轴向并附加旋转 25°");
+      button("materialOrientation");
+      set();
+      field("beamDirection", "0,1,0");
+      button("directionOk");
+      check(findChild<QLabel *>("operationHint")->text().contains("面法向"),
+            "cylinder normal");
+      field("beamDirection", "0,0,1");
+      qobject_cast<QDoubleSpinBox *>(widget("materialAngle"))->setValue(25);
+      wait(860);
+      button("directionOk");
+      wait(1500);
+      button("directionConfirm");
+      preview("Cylinder", {"*SHELL SECTION", "ORIENTATION=Ori_1", "3, 25"});
+      mark("载入三维样条线夹具，在空间曲梁上指派工字形截面");
+      module_tabs_->setCurrentIndex(1);
+      auto mesh = dir + "/spatial.msh", brep = dir + "/spatial.brep";
+      gmsh::model::add("spatial");
+      std::vector<int> poles;
+      for (const auto &p : std::vector<std::array<double, 3>>{{0, 0, 0},
+                                                              {22, 36, 5},
+                                                              {40, -12, 32},
+                                                              {66, 19, 48},
+                                                              {85, -10, 3}})
+        poles.push_back(gmsh::model::occ::addPoint(p[0], p[1], p[2], 3));
+      int edgeTag = gmsh::model::occ::addBSpline(poles);
+      gmsh::model::occ::synchronize();
+      gmsh::write(brep.toStdString());
+      gmsh::model::addPhysicalGroup(1, {edgeTag}, -1, "SpatialEdge");
+      gmsh::model::mesh::generate(1);
+      gmsh::write(mesh.toStdString());
+      ModelEdit wire;
+      wire.kind = "Parts";
+      wire.name = "Spatial";
+      wire.params = {{"region_dim", 1},
+                     {"region_groups", "SpatialEdge"},
+                     {"base_shape", "Wire"},
+                     {"mesh", mesh},
+                     {"brep", brep}};
+      check(apply_model_edits({wire}, ModelSession::Draft).ok,
+            "spatial fixture");
+      model_tree_adapter_->project_document();
+      refresh_part_tree();
+      auto beamId = openPart(4);
+      button("assignSection");
+      set();
+      combo("assignChoice")->setCurrentText("Girder");
+      button("assignOk");
+      mark("沿三维曲线预览局部轴，保存重开核对曲面附加转角与梁参考方向");
+      button("beamOrientation");
+      set();
+      field("beamDirection", "0,0,1");
+      button("directionOk");
+      wait(1450);
+      button("directionConfirm");
+      auto path = dir + "/axes.gmp.yaml";
+      check(save_project(path) && load_project(path), "spatial reload");
+      check(openPart(4) == beamId, "spatial id");
+      preview("Spatial",
+              {"*BEAM GENERAL SECTION", "ELSET=SpatialEdge", "0, 0, 1"});
+      check(openPart(3) == shellId, "cylinder id");
+      preview("Cylinder", {"*SHELL SECTION", "ORIENTATION=Ori_1", "3, 25"});
+      auto angles = rpcFields("Parts", shellId)["material_angles"].toObject();
+      check(angles.size() == 1 && angles.begin().value().toDouble() == 25 &&
+                rpcFields("Parts", beamId)["beam_axes"]
+                        .toObject()["SpatialEdge"]
+                        .toArray()
+                        .size() == 3,
+            "MCP orientations");
+      qInfo("R19B PASS cylinder shell rotation spatial spline beam interior "
+            "tangent rejection reload MCP");
       mcpCheck();
       qInfo("part_ui_r07_properties PASS shell membrane beam truss profiles "
             "orientation keywords MCP");
@@ -3161,6 +3283,69 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     !has("CELL_SECTION_MISSING") && block(1).contains(web) &&
                     block(0).isEmpty(),
                 "assignment edit");
+          auto originalGroups = groups();
+          auto clearGroups = [&](QString path, bool ambiguous = false) {
+            ModelEdit edit;
+            edit.action = ModelEdit::Patch;
+            edit.kind = "Parts";
+            edit.id = model_tree_adapter_->id_for_item(part());
+            edit.name = part()->text(0);
+            edit.params = {{"mesh", path}, {"cell_groups", ""}};
+            check(apply_model_edits({edit}, ModelSession::Draft).ok,
+                  "legacy solid");
+            model_tree_->setCurrentItem(part());
+            module_tabs_->setCurrentIndex(2);
+            wait(520);
+            button("assignSection");
+            wait(740);
+            auto revision = model_session_.revision();
+            button("migrateRegions");
+            wait(680);
+            if (ambiguous) {
+              check(hint().contains("重叠组") && groups().isEmpty() &&
+                        prop()["mesh"] == path &&
+                        revision == model_session_.revision(),
+                    "ambiguous recovery " + hint());
+              qobject_cast<QDialog *>(formChild("migrateRegions")->window())
+                  ->reject();
+              wait(380);
+              qInfo("R19B PASS ambiguous physical group rejected without "
+                    "writing");
+              return;
+            }
+            check(groups() == originalGroups, "recovered groups " + hint());
+            for (auto g : originalGroups)
+              check(mesh_snapshot_.has_group(g, 3), "missing " + g);
+            button("opCancel");
+          };
+          mark("旧工程只有网格组名，重建三域对应关系，保留已有指派");
+          clearGroups(prop()["mesh"].toString());
+          mark("故意让两个物理组指向同一体，验证拒绝迁移且不写入工程");
+          auto bare = dir + "/bare.msh", ambiguous = dir + "/ambiguous.msh";
+          std::string previous;
+          gmsh::model::getCurrent(previous);
+          gmsh::model::add("bare");
+          gmsh::merge(prop()["mesh"].toString().toStdString());
+          gmsh::vectorpair volumes;
+          gmsh::model::getEntities(volumes, 3);
+          check(volumes.size() == 3, "solid fixture");
+          gmsh::model::addPhysicalGroup(3, {volumes.front().second}, -1,
+                                        "Duplicate");
+          gmsh::write(ambiguous.toStdString());
+          gmsh::model::removePhysicalName("Duplicate");
+          for (auto g : originalGroups)
+            gmsh::model::removePhysicalName(g.toStdString());
+          gmsh::model::removePhysicalGroups();
+          gmsh::write(bare.toStdString());
+          gmsh::model::remove();
+          gmsh::model::setCurrent(previous);
+          clearGroups(ambiguous, true);
+          mark("三域网格缺少全部物理组，按几何逐域核对，恢复源特征名称");
+          clearGroups(bare);
+          check(block(1).contains(web) && !has("CELL_SECTION_MISSING"),
+                "restored assignments");
+          qInfo("R19B PASS three regions existing names and ungrouped mesh "
+                "recover");
           mark("上翼缘转壳，在同一个部件内切换体、面筛选");
           auto backup = dir + "/solid.gmp.yaml";
           check(save_project(backup), "solid snapshot");
@@ -3249,6 +3434,122 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     members.contains(key(instances()->child(0))) &&
                     members.contains(key(instances()->child(1))),
                 "MCP assembly members");
+          mark("建立局部集 TwinWeb，视口点选腹板，在列表补选另一根梁的腹板");
+          button("instanceSet");
+          mouse(surface, from, QEvent::MouseButtonPress, Qt::LeftButton,
+                Qt::LeftButton);
+          mouse(surface, to, QEvent::MouseMove, Qt::NoButton, Qt::LeftButton);
+          wait(550);
+          mouse(surface, to, QEvent::MouseButtonRelease, Qt::LeftButton,
+                Qt::NoButton);
+          wait(600);
+          doneTool();
+          field("instanceSetName", "TwinWeb");
+          button("instanceLocal");
+          auto partsList =
+              qobject_cast<QListWidget *>(formChild("instanceRegions"));
+          check(partsList->count() == 6, "instance candidates");
+          auto webItems = partsList->findItems(web, Qt::MatchEndsWith);
+          check(webItems.size() == 2, "two web candidates");
+          click(surface, assemblyPoint(0, 0, 200));
+          wait(580);
+          check(partsList->selectedItems().size() == 1 &&
+                    webItems.contains(partsList->selectedItems().first()),
+                "web viewport");
+          button("instanceOk");
+          check(qobject_cast<QLabel *>(formChild("instanceFeedback"))
+                    ->text()
+                    .contains("每个实例"),
+                "partial selection accepted");
+          for (auto item : webItems)
+            item->setSelected(true);
+          wait(950);
+          check(qobject_cast<QLabel *>(formChild("instanceFeedback"))
+                    ->text()
+                    .contains("已选 2 个区域"),
+                "stale feedback");
+          doneTool();
+          auto verifyWeb = [&] {
+            verifySet();
+            gmsh::vectorpair pairs;
+            gmsh::model::getPhysicalGroups(pairs, 3);
+            int count = 0;
+            for (auto [dim, tag] : pairs) {
+              std::string name;
+              gmsh::model::getPhysicalName(dim, tag, name);
+              if (name != "TwinWeb")
+                continue;
+              std::vector<int> cells;
+              gmsh::model::getEntitiesForPhysicalGroup(dim, tag, cells);
+              count = cells.size();
+              for (auto cell : cells) {
+                double x, y, z;
+                gmsh::model::occ::getCenterOfMass(dim, cell, x, y, z);
+                check(std::abs(y) < 1e-5, "wrong flange");
+              }
+            }
+            check(count == 2, "two web cells");
+          };
+          verifyWeb();
+          mark("保存重开，重建装配并复核两个腹板的质心与 MCP 区域标识");
+          reload("subset");
+          module_tabs_->setCurrentIndex(5);
+          wait(600);
+          verifyWeb();
+          sets = find_root_item("Selections");
+          auto subset =
+              rpcFields("Selections", key(sets->child(sets->childCount() -
+                                                      1)))["instance_regions"]
+                  .toObject();
+          check(subset.size() == 2, "MCP subset");
+          for (auto refs : subset)
+            check(refs.toArray() == QJsonArray{web}, "MCP web");
+          mark("从局部集回到源部件重选腹板，两个实例共用一条截面指派");
+          model_tree_->setCurrentItem(part());
+          module_tabs_->setCurrentIndex(2);
+          wait(700);
+          button("sectionManager");
+          cell(0, 1);
+          button("managerRegion");
+          button("chooseSets");
+          auto refs = qobject_cast<QListWidget *>(formChild("regionSets"));
+          check(refs->count() == 4 && refs->item(3)->text().contains("TwinWeb"),
+                "projected set");
+          click(refs->viewport(), refs->visualItemRect(refs->item(3)).center());
+          wait(720);
+          button("chooseSetOk");
+          button("assignOk");
+          check(prop()["section_assignments"].toList().size() == 3 &&
+                    !has("CELL_SECTION_OVERLAP"),
+                "dedup");
+          mark("删除一条翼缘指派，编辑另一条的区域，批量重选两个翼缘");
+          button("sectionManager");
+          cell(2, 1);
+          button("unassign");
+          button("managerClose");
+          check(has("CELL_SECTION_MISSING"), "flange missing");
+          button("sectionManager");
+          cell(1, 1);
+          button("managerRegion");
+          button("chooseSets");
+          refs = qobject_cast<QListWidget *>(formChild("regionSets"));
+          for (int i = 2; i >= 0; --i)
+            if (refs->item(i)->text() != web)
+              refs->item(i)->setSelected(true);
+          wait(820);
+          button("chooseSetOk");
+          button("assignOk");
+          auto list = prop()["section_assignments"].toList();
+          auto ordered = originalGroups;
+          ordered.removeAll(web);
+          check(list.size() == 3 && list[0].toMap()["region"] == web &&
+                    list[1].toMap()["region"] == ordered[0] &&
+                    list[2].toMap()["region"] == ordered[1] &&
+                    !has("CELL_SECTION_MISSING") &&
+                    !has("CELL_SECTION_OVERLAP"),
+                "batch reselect order");
+          qInfo("R19B PASS TwinWeb centroids reload MCP instance_regions batch "
+                "reselect stable order");
           qInfo("R19 PASS MCP instance_ids");
           qInfo("R19 PASS overlap winner color, diagnose rebind, BothBeams 6 "
                 "solids before and after reload");

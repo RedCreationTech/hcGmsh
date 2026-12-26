@@ -1,0 +1,32 @@
+1/1 Test #4: gmp_project_store ................   Passed    1.19 sec
+
+part_ui_r07_regions
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R19B PASS ambiguous physical group rejected without writing
+R19B PASS three regions existing names and ungrouped mesh recover
+R19 PASS mixed solid and free face selection filter
+R19B PASS TwinWeb centroids reload MCP instance_regions batch reselect stable order
+R19 PASS MCP instance_ids
+R19 PASS overlap winner color, diagnose rebind, BothBeams 6 solids before and after reload
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 37
+part_ui_r07_regions PASS 3 regions 2 materials overlap suppression recovery reload MOOSE MCP
+
+part_ui_r07_properties
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+R19 PASS shell membrane material axes normal rejected keyword projection
+R19 torsion box t4 4480.53 t4.999 4562.02 reference 4573.63
+R19B torsion I 954.418454643 946.153729906
+R19B torsion C 888.096228889 882.616265748
+R19B torsion L 523.695236464 520.62399656
+R19 PASS MCP beam_axes
+R19 PASS curved beam end tangent rejection reload truss axial
+R19B PASS cylinder shell rotation spatial spline beam interior tangent rejection reload MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 25 个对象一致 · 版本 32
+part_ui_r07_properties PASS shell membrane beam truss profiles orientation keywords MCP
+
+I FEM 954.418454643 -> 946.153729906, Prandtl 938.48384 -> 940.61345 mm^4, relative difference 0.589%
+C FEM 888.096228889 -> 882.616265748, Prandtl 878.18620 -> 879.48191 mm^4, relative difference 0.356%
+L FEM 523.695236464 -> 520.62399656, Prandtl 518.21313 -> 518.94268 mm^4, relative difference 0.324%
+OpenSees 3.4.0 Rod u=0.0001142857143 m, expected=0.0001142857143 m, R=-100 N
+OpenSees 3.4.0 Girder u=0.00356964375 m, expected=0.00356964375 m, R=-1 N
+OpenSees 3.4.0 Skin u=3.174603175e-07 m, expected=3.174603175e-07 m, R=-100 N

@@ -14,12 +14,14 @@ inline QString libraryPath(QObject *w) {
 inline bool thick(int k, double b, double h, double t) {
   return k >= 3 && t >= .2 * std::min(b, h);
 }
-double torsion(int, double, double, double, double, double, double);
+double torsion(int, double, double, double, double, double, double,
+               int divisions);
 struct Properties {
   double A, ix, iy, ixy, J, x, y;
   QPainterPath path;
 };
-inline Properties calculate(int k, double B, double H, double T) {
+inline Properties calculate(int k, double B, double H, double T,
+                            int divisions = 0) {
   bool round = k == 1 || k == 2;
   double A = 0, ix = 0, iy = 0, ixy = 0, x = 0, y = 0;
   QPainterPath path;
@@ -72,7 +74,9 @@ inline Properties calculate(int k, double B, double H, double T) {
       sum += std::tanh(n * pi * a / (2 * b)) / std::pow(n, 5);
     J = a * b * b * b / 3 * (1 - 192 * b * sum / (std::pow(pi, 5) * a));
   } else if (thick(k, B, H, T)) {
-    J = torsion(k, B, H, T, ix + iy, x, y);
+    // Keep the validated closed-box mesh. Open corners need finer resolution.
+    J = torsion(k, B, H, T, ix + iy, x, y,
+                divisions > 0 ? divisions : (k == 3 ? 64 : 128));
   } else if (k == 3) {
     // Bredt's closed thin wall formula along the median line.
     J = 2 * std::pow((B - T) * (H - T), 2) * T / (B + H - 2 * T);
