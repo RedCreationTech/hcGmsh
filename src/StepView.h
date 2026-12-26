@@ -1,6 +1,7 @@
 #pragma once
 #include "gmp/ProjectStore.h"
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSet>
 #include <cmath>
 
@@ -51,8 +52,9 @@ inline QVariantMap at(QVariantMap p, const QStringList &steps, QString step,
       p.remove(k);
   return p;
 }
-inline QList<ProjectModelEntry> project(const QList<ProjectModelEntry> &entries,
-                                        QStringList *issues = nullptr) {
+inline QList<ProjectModelEntry>
+project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
+        QMap<qsizetype, ProjectModelEntry> *sources = nullptr) {
   QStringList steps{"Initial"}, active;
   bool managed = false;
   QMap<QString, QVariantMap> functions, periods;
@@ -71,9 +73,19 @@ inline QList<ProjectModelEntry> project(const QList<ProjectModelEntry> &entries,
     *issues << "当前求解器只接受一个活动分析步，请恢复一个步骤或抑制其余步骤。";
   auto step = active.value(0, "Initial");
   QList<ProjectModelEntry> result;
-  QString interval;
+  QString interval, fieldFrequency;
+  QMap<QString, QString> constrained;
   QSet<QString> variables;
-  for (auto e : entries) {
+  for (const auto &source : entries) {
+    // Associate validation diagnostics with their tree object, even for
+    // unsupported objects that must be excluded from the solver projection.
+    auto first = issues ? issues->size() : 0;
+    auto collect = qScopeGuard([&] {
+      if (sources && issues)
+        for (auto i = first; i < issues->size(); ++i)
+          sources->insert(i, source);
+    });
+    auto e = source;
     auto &p = e.params;
     if ((e.kind == "Steps" || e.kind == "Constraints" ||
          e.kind == "Interactions") &&
@@ -98,15 +110,25 @@ inline QList<ProjectModelEntry> project(const QList<ProjectModelEntry> &entries,
           p.remove(key);
       }
       if (role == "field") {
+        const bool timed = p.value("times_enabled", true).toBool();
+        const QString frequency = timed ? "interval" : "increment";
+        if (issues && !fieldFrequency.isEmpty() && frequency != fieldFrequency)
+          *issues << e.name + " · 同一 Exodus 文件不能混用每个增量与等时间间隔";
+        fieldFrequency = frequency;
+        if (!timed) {
+          for (auto key :
+               {"times_start", "times_end", "times_interval", "times_name"})
+            p.remove(key);
+        }
         auto period = periods.value(step);
-        if (!period.isEmpty()) {
+        if (timed && !period.isEmpty()) {
           if (issues && period.value("type") == "Steady")
             *issues << e.name + " · 稳态过程不能使用等时间间隔输出";
           p["times_end"] = period.value("end_time", "1");
           p["times_start"] = period.value("start_time", "0");
         }
         auto dt = p.value("times_interval").toString();
-        if (issues && !interval.isEmpty() &&
+        if (issues && timed && !interval.isEmpty() &&
             dt.toDouble() != interval.toDouble())
           *issues << e.name +
                          " · 同一个 Exodus 文件的场请求必须使用相同时间间隔";
@@ -158,6 +180,22 @@ inline QList<ProjectModelEntry> project(const QList<ProjectModelEntry> &entries,
         }
         continue;
       }
+    }
+    if (e.kind == "Constraints") {
+      auto region = p.value("secondary").toString();
+      if (!region.isEmpty()) {
+        if (issues && constrained.contains(region))
+          *issues << e.name + " · 区域 " + region + " 与约束 " +
+                         constrained.value(region) + " 重复";
+        constrained[region] = e.name;
+      }
+    }
+    if (e.kind == "Interactions" && p.value("sliding") == "small") {
+      if (issues)
+        *issues << e.name + " · "
+                            "小滑移仅保存定义，当前求解映射不支持。请抑制或改为"
+                            "有限滑移。";
+      continue;
     }
     if (e.kind == "Constraints" ||
         (e.kind == "Interactions" && p.value("type") != "Contact")) {

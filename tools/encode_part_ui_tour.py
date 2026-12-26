@@ -11,7 +11,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"R21": (("seeds", "播种与扫掠"), ("quality", "验证与修复")),
+    stages = {"R22": (("analysis", "分析与载荷"), ("contact", "接触与约束")),
+              "R21": (("seeds", "播种与扫掠"), ("quality", "验证与修复")),
               "R20": (("placement", "定位与镜像"), ("patterns", "阵列与模型实例")),
               "R19B": (("regions", "多域恢复与局部集"), ("properties", "截面与沿程方向")),
               "R19": (("regions", "区域与截面指派"), ("properties", "材料与局部方向")),
@@ -60,7 +61,7 @@ def encode(root, output, font, batch):
             t = max(0, int(stamp) - start) / 1000 if number else 0
             # Fast operations can finish between two captured frames. Hold the
             # last available frame so every R16 caption stays readable.
-            if number and batch in ("R16", "R16B", "R17", "R18", "R18B", "R19", "R19B", "R20", "R21"):
+            if number and batch in ("R16", "R16B", "R17", "R18", "R18B", "R19", "R19B", "R20", "R21", "R22"):
                 extra = max(0.0, 2.4 - (t - previous))
                 holds[max(0, bisect_left(stamps, int(stamp)) - 1)] += extra
                 delay += extra
@@ -86,7 +87,7 @@ def encode(root, output, font, batch):
         chapters = [";FFMETADATA1"]
         for i, (t, label) in enumerate(labels):
             end = labels[i + 1][0] if i + 1 < len(labels) else duration + 1
-            if batch in ("R19B", "R20", "R21"):
+            if batch in ("R19B", "R20", "R21", "R22"):
                 # Match the first visible 20 fps frame of each caption.
                 title = label.split("    ", 1)[-1]
                 for char in "\\=;#":
@@ -117,7 +118,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("R21", "R20", "R19B", "R19", "R18B", "R18", "R17", "R16B", "R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("R22", "R21", "R20", "R19B", "R19", "R18B", "R18", "R17", "R16B", "R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()

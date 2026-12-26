@@ -243,7 +243,16 @@ QStringList FieldContext::validate(const QString& kind,
     if (type != "TensorMechanics" && type != "PressureAction") {
       require_key("variable");
     }
-    if (type == "BodyForce" || type == "HeatSource") {
+    if (type == "Gravity") {
+      bool ok;
+      const double acceleration =
+          params.value("value").toString().toDouble(&ok);
+      if (!ok || !std::isfinite(acceleration))
+        missing << "value must be a finite acceleration";
+      if (!QStringList{"disp_x", "disp_y", "disp_z"}.contains(
+              params.value("variable").toString()))
+        missing << "variable must reference a displacement component";
+    } else if (type == "BodyForce" || type == "HeatSource") {
       if (params.value("value").toString().trimmed().isEmpty() &&
           params.value("function").toString().trimmed().isEmpty()) {
         missing << "value or function";
@@ -387,7 +396,8 @@ QStringList FieldContext::validate(const QString& kind,
 
 QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) const {
   QStringList step_issues;
-  const auto entries = step_view::project(source, &step_issues);
+  QMap<qsizetype, ProjectModelEntry> step_sources;
+  const auto entries = step_view::project(source, &step_issues, &step_sources);
   const auto fields_context = field_context(entries);
   QMap<QString, QList<ProjectModelEntry>> entries_by_kind;
   for (const ProjectModelEntry& entry : entries) {
@@ -806,7 +816,16 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
         }
       }
   }
-  for(const auto& issue:step_issues) add_issue("error","Steps",{},"sequence",issue);
+  for (qsizetype i = 0; i < step_issues.size(); ++i) {
+    auto object = step_sources.value(i);
+    add_issue("error", object.kind.isEmpty() ? QString("Steps") : object.kind,
+              object.name, "sequence", step_issues[i]);
+    if (!object.id.isEmpty()) {
+      auto issue = issues.last().toMap();
+      issue["object_id"] = object.id;
+      issues.last() = issue;
+    }
+  }
   return issues;
 }
 

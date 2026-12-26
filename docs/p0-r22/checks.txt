@@ -1,0 +1,20 @@
+1/2 Test #1: gmp_native_input .................   Passed    0.70 sec
+2/2 Test #4: gmp_project_store ................   Passed    1.23 sec
+100% tests passed out of 2
+
+analysis
+MCP 只读自测通过 · 握手、工具清单、会话和 13 个对象一致 · 版本 27
+MCP PASS dry_run replay stale_revision remove reread
+cae_ui_r10_analysis PASS
+
+contact
+R22 PASS small and general contact blocked, exclusion rollback
+R22 PASS duplicate 重复约束 · 区域 Secondary 已由 Bond 使用，请重选或先抑制原约束。
+R22 PASS outside 存在宿主外节点 · 共 2 个，节点 19 (1, 10, 12)、节点 20 (29, 10, 12) 最大节点距离 2 · 容差 1（按宿主平均边长）
+R22 PASS embedded Rebar Host tolerance 0.2 fraction 0.03, general exclusion reopened
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 10
+cae_ui_r10_contact PASS
+
+R22 MP4 decoded and checked · 37 chapters · max timestamp deviation 0.014 s
+YAML PASS Holding stable ID for BC / Loads / Outputs, Initial preserved, Weight 12, field interval 0.25
+YAML PASS Main / Secondary, excluded Main / Outer, suppressed Bond, Host / Rebar, 0.03 and 0.2, roundoff 1e-6

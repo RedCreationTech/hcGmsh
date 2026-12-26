@@ -75,7 +75,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       qInfo().noquote() << (scenario >= 12   ? "R13"
                             : scenario >= 10 ? "R12"
                             : scenario >= 8  ? "R11"
-                                             : "R10")
+                                             : "R22")
                         << title;
     if (!recording)
       return;
@@ -1881,6 +1881,11 @@ $EndElements
       qobject_cast<QTabWidget *>(get(key))->setCurrentIndex(i);
       wait();
     };
+    auto toggle = [&](QString key) {
+      auto c = qobject_cast<QCheckBox *>(get(key));
+      check(c && c->isEnabled(), "checkbox " + key);
+      click(c, {9, c->height() / 2});
+    };
     auto gen = [&] { return MooseInputGenerator::generate(generator_input()); };
     auto next = [&] { button("caeContinue"); };
     auto number = [&](QString key) {
@@ -2061,6 +2066,32 @@ $EndElements
       qInfo() << "R10 INPUT" << out.executioner << out.bcs << out.loads
               << out.functions << out.times << out.aux_kernels
               << out.postprocessors;
+      mark("场输出改为每个增量，检查不同请求混用频率的冲突");
+      button("caefield");
+      cell(0, 3);
+      button("caeEdit");
+      select("caeFrequency", 1);
+      ok();
+      check(gen().errors.join("").contains("混用"), "mixed cadence");
+      cell(1, 3);
+      button("caeEdit");
+      select("caeFrequency", 1);
+      ok();
+      auto every = gen();
+      check(every.errors.empty() && every.times.isEmpty() &&
+                !every.outputs.contains("sync_only") &&
+                every.outputs.contains("timestep_end") &&
+                every.aux_kernels.contains("DamageC"),
+            "per increment " + every.outputs + every.errors.join(""));
+      qInfo() << "R22 PASS every increment" << every.outputs;
+      for (int i : {0, 1}) {
+        cell(i, 3);
+        button("caeEdit");
+        select("caeFrequency", 0);
+        input("caeValue", "0.25");
+        ok();
+      }
+      close();
       mark("复制为 Holding，检查多活动步提交限制");
       button("caeSteps");
       button("caeCopy");
@@ -2086,6 +2117,39 @@ $EndElements
       cell(2, 0);
       button("caeUp");
       check(msg().contains("早于"), "order conflict");
+      mark("逐步输入预览，Loading 保留 12 和 Ramp，Holding 单独改为 24");
+      auto rev = model_session_.revision();
+      button("caePreviewSteps");
+      auto readPage = [&](int index) {
+        return qobject_cast<QPlainTextEdit *>(
+                   get("caePreview" + QString::number(index)))
+            ->toPlainText();
+      };
+      select("caePreviewStep", 0);
+      auto loading = readPage(0);
+      check(loading.contains("value = 12") &&
+                loading.contains("function = Ramp"),
+            "preview Loading " + loading);
+      wait(950);
+      select("caePreviewStep", 1);
+      auto holding = readPage(0);
+      check(holding.contains("value = 24") &&
+                !holding.contains("function = Ramp"),
+            "preview Holding " + holding);
+      qInfo() << "R22 PASS Loading" << loading;
+      qInfo() << "R22 PASS Holding" << holding;
+      mark("切到输出请求，核对材料变量、反力和平均位移，再返回管理器");
+      tabs("caePreviewTabs", 1);
+      check(readPage(1).contains("DamageC") &&
+                readPage(1).contains("DamageT") &&
+                readPage(1).contains("right_reaction_x") &&
+                readPage(1).contains("left_disp_avg"),
+            "preview outputs " + readPage(1));
+      wait(1060);
+      button("caePreviewBack");
+      check(rev == model_session_.revision() &&
+                gen().errors.join("").contains("一个活动"),
+            "preview changed model");
       cell(1, 0);
       button("caeSuppress");
       check(gen().loads.contains("value = 24") &&
@@ -2134,6 +2198,43 @@ $EndElements
                 gen().errors.empty(),
             "reopen analysis " + gen().errors.join(","));
       close();
+      mark("选择实体施加 Z 向重力，拦截错误分量，再设加速度为 −9.81");
+      fresh("Loads", "GravityZ");
+      select("caeKind", 4);
+      next();
+      choose("caeRegion", "concrete");
+      next();
+      input("caeVariable", "T");
+      ok();
+      check(msg().contains("重力分量"), "gravity guard");
+      input("caeVariable", "disp_z");
+      input("caeValue", "-9.81");
+      ok();
+      check(gen().loads.contains("type = Gravity") &&
+                gen().loads.contains("value = -9.81"),
+            "gravity input " + gen().loads);
+      qInfo() << "R22 PASS gravity" << gen().loads;
+      close();
+      module(6);
+      mark("建立瞬态热传导步，核对时间周期与执行器，不自动补建物理场");
+      fresh("Steps", "Heating");
+      select("caeProcedure", 4);
+      next();
+      input("caePeriod", "3");
+      ok();
+      button("caePreviewSteps");
+      choose("caePreviewStep", "Heating");
+      tabs("caePreviewTabs", 3);
+      check(readPage(3).contains("type = Transient") &&
+                readPage(3).contains("end_time = 3"),
+            "heat step " + readPage(3));
+      qInfo() << "R22 PASS thermal" << readPage(3);
+      wait(820);
+      button("caePreviewBack");
+      button("caeSuppress");
+      check(gen().errors.empty(),
+            "suppressed Heating " + gen().errors.join(""));
+      close();
     } else {
       mark("相互作用管理器，检查通用接触限制并创建面面接触");
       wait();
@@ -2142,6 +2243,7 @@ $EndElements
       select("caeKind", 1);
       next();
       check(msg().contains("不支持"), "general contact");
+      button("caeBack");
       select("caeKind", 0);
       next();
       mark("选择主面和从面，拒绝同面后重新指定");
@@ -2211,6 +2313,42 @@ $EndElements
                 gen().interactions.contains("frictionless"),
             "frictionless");
       close();
+      mark("小滑移仅保存定义，检查输入阻断，改回有限滑移");
+      button("caeInteractions");
+      button("caeEdit");
+      select("caeSliding", 1);
+      toggle("caeDefinition");
+      ok();
+      check(gen().errors.join("").contains("小滑移") &&
+                gen().interactions.isEmpty(),
+            "silent sliding fallback " + gen().interactions);
+      button("caeEdit");
+      check(number("caeSliding").contains("小滑移"), "small edit");
+      select("caeSliding", 0);
+      ok();
+      check(gen().errors.empty() && gen().interactions.contains("Secondary"),
+            "finite restore");
+      close();
+      mark("通用接触包含所有外表面，排除 Main 与 Outer，抑制后复核输入");
+      fresh("Interactions", "Exterior");
+      select("caeKind", 1);
+      next();
+      toggle("caeExclude");
+      choose("caePrimary", "Main");
+      choose("caeSecondary", "Outer");
+      ok();
+      check(gen().errors.join("").contains("Exterior") &&
+                params("Interactions", 1)["exclude"].toBool(),
+            "general guard " + gen().errors.join(""));
+      button("caeEdit");
+      check(number("caeSecondary") == "Outer", "excluded face");
+      select("caeContactDomain", 1);
+      button("caeCancel");
+      check(params("Interactions", 1)["domain"] == "exterior", "cancel domain");
+      button("caeSuppress");
+      check(gen().errors.empty(), "suppress general");
+      close();
+      qInfo("R22 PASS small and general contact blocked, exclusion rollback");
       mark("约束管理器中检查未映射类型，创建绑定并指定位置容差");
       fresh("Constraints", "Bond");
       select("caeKind", 2);
@@ -2231,6 +2369,29 @@ $EndElements
       auto notices = model_validator().validate(collect_model_entries());
       check(QJsonDocument::fromVariant(notices).toJson().contains("Bond"),
             "submission guard");
+      bool linked = false;
+      for (const auto &issue : notices) {
+        auto m = issue.toMap();
+        if (m["root"] == "Constraints" && m["object"] == "Bond" &&
+            !m["object_id"].toString().isEmpty())
+          linked = true;
+      }
+      check(linked, "missing constraint id");
+      mark("同一从面再次绑定，提示原约束 Bond，取消后保留原件");
+      button("caeNew");
+      input("caeName", "Repeat");
+      next();
+      choose("caePrimary", "Outer");
+      next();
+      choose("caeSecondary", "Secondary");
+      next();
+      ok();
+      check(msg().contains("重复") && msg().contains("Bond") &&
+                child_count("Constraints") == 1,
+            "duplicate guard " + msg());
+      qInfo().noquote() << "R22 PASS duplicate" << msg();
+      wait(920);
+      button("caeCancel");
       mark("抑制绑定解除阻断，先选内嵌线，再指定实体宿主");
       button("caeSuppress");
       check(gen().errors.empty(), "suppress");
@@ -2242,16 +2403,37 @@ $EndElements
       next();
       choose("caePrimary", "Host");
       next();
-      mark("检查宿主外节点，重选内部钢筋并核对距离");
+      mark("定位两个宿主外节点，拦截超差内嵌区域");
       tabs("caeContactTabs", 1);
       button("caeDetect");
       check(qobject_cast<QLabel *>(get("caeGap"))->text().contains("宿主外"),
             "outside " + qobject_cast<QLabel *>(get("caeGap"))->text());
+      ok();
+      check(msg().contains("节点 19") && msg().contains("节点 20") &&
+                msg().contains("宿主外") && child_count("Constraints") == 1,
+            "outside save " + msg());
+      qInfo().noquote() << "R22 PASS outside" << msg().simplified();
+      mark("指定绝对容差和比例，使用较小容差，检查权重舍入范围");
+      tabs("caeContactTabs", 0);
+      select("caeToleranceMode", 1);
+      input("caeTolerance", "0.2");
+      input("caeFraction", "0.03");
+      input("caeRoundoff", "1");
+      ok();
+      check(msg().contains("权重"), "roundoff");
+      input("caeRoundoff", "1e-6");
+      ok();
+      check(msg().contains("容差 0.2"), "absolute bound " + msg());
+      mark("重选宿主内的钢筋 Rebar，检查通过后保存");
       choose("caeSecondary", "Rebar");
       button("caeDetect");
       check(
           qobject_cast<QLabel *>(get("caeGap"))->text().contains("宿主容差内"),
           "inside");
+      check(msg() == qobject_cast<QLabel *>(get("caeGap"))->text() &&
+                !msg().contains("宿主外"),
+            "stale host warning " + msg());
+      wait(840);
       ok();
       check(gen().errors.join("").contains("SteelBar"), "embedded guard");
       close();
@@ -2262,6 +2444,12 @@ $EndElements
       check(text(1, 2) == "Host" && text(1, 3) == "Rebar" &&
                 gen().errors.join("").contains("SteelBar"),
             "reopen constraints " + gen().errors.join(""));
+      check(params("Constraints", 1)["fraction"] == "0.03" &&
+                params("Constraints", 1)["tolerance"] == "0.2" &&
+                params("Interactions", 1)["exclude"].toBool(),
+            "contact reopen");
+      qInfo("R22 PASS embedded Rebar Host tolerance 0.2 fraction 0.03, general "
+            "exclusion reopened");
       button("caeSuppress");
       check(gen().errors.empty() && gen().interactions.contains("Secondary"),
             "reopen projection");

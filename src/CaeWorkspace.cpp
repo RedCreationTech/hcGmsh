@@ -31,6 +31,7 @@
 #include <vtkGenericCell.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkGlyph3DMapper.h>
+#include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkStaticCellLocator.h>
@@ -331,7 +332,16 @@ class CaeWorkspace : public QObject {
     w->statusBar()->showMessage(s, 6000);
   }
   std::optional<double> surfaceOpacity;
+  vtkSmartPointer<vtkActor> exteriorNodes;
+  void clearExteriorNodes() {
+    if (!exteriorNodes)
+      return;
+    v->renderer_->RemoveActor(exteriorNodes);
+    exteriorNodes = nullptr;
+    v->render_window_->Render();
+  }
   void clearActors() {
+    clearExteriorNodes();
     if (surfaceOpacity && v->actor_) {
       v->actor_->GetProperty()->SetOpacity(*surfaceOpacity);
       surfaceOpacity.reset();
@@ -652,6 +662,54 @@ class CaeWorkspace : public QObject {
     selector->addItems(QStringList{"Initial"} + names("Steps"));
     selector->setCurrentText(stepName());
   }
+  void previewStep(QString focus) {
+    auto steps = names("Steps");
+    if (steps.empty()) {
+      notice("请先创建分析步");
+      return;
+    }
+    if (!steps.contains(focus))
+      focus = steps.first();
+    auto layout = window("逐步输入预览", 605);
+    auto form = new QFormLayout;
+    layout->addLayout(form);
+    auto step = choice(form, "分析步", "caePreviewStep", steps, focus);
+    auto tabs = new QTabWidget;
+    tabs->setObjectName("caePreviewTabs");
+    QList<QPlainTextEdit *> pages;
+    for (auto title : {"载荷与边界", "输出请求", "相互作用", "分析过程"}) {
+      auto page = new QPlainTextEdit;
+      page->setReadOnly(true);
+      page->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+      page->setObjectName("caePreview" + QString::number(pages.size()));
+      pages << page;
+      tabs->addTab(page, title);
+    }
+    tabs->setMinimumHeight(305);
+    layout->addWidget(tabs);
+    auto refresh = [=] {
+      // Project the selected step on a copy. Keep the entire ordered history.
+      auto in = w->generator_input();
+      auto sid = stepId(step->currentText());
+      for (auto &e : in.entries)
+        if (e.kind == "Steps")
+          e.params["_cae_disabled"] = e.id != sid;
+      auto out = MooseInputGenerator::generate(in);
+      pages[0]->setPlainText(out.loads + out.bcs + out.functions);
+      pages[1]->setPlainText(out.times + out.aux_kernels + out.postprocessors +
+                             out.outputs);
+      pages[2]->setPlainText(out.interactions);
+      pages[3]->setPlainText(out.executioner);
+      notice(out.errors.empty()
+                 ? "按单步生成输入片段 · 不改变抑制状态，未执行求解或传递结果。"
+                 : "不可生成完整输入 · " + out.errors.join(" / "));
+    };
+    connect(step, &QComboBox::currentIndexChanged, box, refresh);
+    button(layout, "返回分析步管理器", "caePreviewBack",
+           [=] { manager("Steps", step->currentText()); });
+    refresh();
+    show();
+  }
   void manager(QString k, QString focus = {}) {
     stepSelector();
     auto l = window(label(k) + "管理器", k == "Jobs" ? 665 : 605);
@@ -701,6 +759,8 @@ class CaeWorkspace : public QObject {
         values[1] = p["hist_reaction_force"].toBool() ? "反力" : "平均位移";
       static const QMap<QString, QString> titles{
           {"Contact", "面面接触"},
+          {"Gravity", "重力"},
+          {"GeneralContact", "通用接触 · 仅定义"},
           {"Tie", "绑定"},
           {"Embedded", "内嵌区域"},
           {"PiecewiseLinear", "表格"},
@@ -711,7 +771,11 @@ class CaeWorkspace : public QObject {
           {"FunctionDirichletBC", "幅值边界"},
           {"Encastre", "固支"}};
       values[1] = titles.value(values[1], values[1]);
-      if (k == "Constraints" && p["_cae_disabled"].toBool())
+      if (k == "Interactions" &&
+          step_view::at(p, keys, current).value("sliding") == "small")
+        values[1] = "小滑移 · 仅定义";
+      if ((k == "Constraints" || k == "Interactions") &&
+          p["_cae_disabled"].toBool())
         values[1] += "（抑制）";
       if (k == "Steps")
         values[1] = p.value("_cae_procedure", values[1]).toString();
@@ -731,9 +795,11 @@ class CaeWorkspace : public QObject {
                 stepSelector();
                 notice("当前分析步  " + stepName() + "  ·  双击状态格编辑");
               });
-    if (k == "Steps" || k == "Constraints") {
+    if (k == "Steps" || k == "Constraints" || k == "Interactions") {
       auto more = line(l);
       if (k == "Steps") {
+        button(more, "逐步输入预览…", "caePreviewSteps",
+               [this] { previewStep(selected()); });
         button(more, "上移", "caeUp", [this] { moveStep(-1); });
         button(more, "下移", "caeDown", [this] { moveStep(1); });
       } else {
@@ -744,6 +810,9 @@ class CaeWorkspace : public QObject {
             return;
           auto p = data(r);
           p["_cae_disabled"] = !p.value("_cae_disabled").toBool();
+          if (k == "Constraints" && !p["_cae_disabled"].toBool() &&
+              conflictingConstraint(name, p))
+            return;
           if (save(k, name, name, p))
             manager(k, name);
         });
@@ -946,11 +1015,14 @@ class CaeWorkspace : public QObject {
       tabs->setTabEnabled(1, transient);
       for (auto x : {low, high})
         inc->setRowVisible(x, mode->currentIndex() == 0);
-      notice(type->currentIndex() > 2 ? "当前过程尚无求解映射。请改选其他过程。"
-             : type->currentIndex() == 0
-                 ? "采用准静态伪时间增量，需搭配 QuasiStatic 物理场。"
-             : transient ? "映射 Transient。增量须在最小值和最大值之间。"
-                         : "映射 Steady，不使用时间增量。");
+      notice(
+          type->currentIndex() == 4
+              ? "瞬态热传导 · 使用 Transient。需另配温度变量、热传导与热容项。"
+          : type->currentIndex() > 2 ? "当前过程尚无求解映射。请改选其他过程。"
+          : type->currentIndex() == 0
+              ? "采用准静态伪时间增量，需搭配 QuasiStatic 物理场。"
+          : transient ? "映射 Transient。增量须在最小值和最大值之间。"
+                      : "映射 Steady，不使用时间增量。");
     };
     connect(mode, &QComboBox::currentIndexChanged, box, display);
     connect(type, &QComboBox::currentIndexChanged, box, display);
@@ -978,7 +1050,7 @@ class CaeWorkspace : public QObject {
         double z = x->text().toDouble();
         return z > 0 && std::isfinite(z);
       };
-      if (type->currentIndex() > 2)
+      if (type->currentIndex() > 2 && type->currentIndex() != 4)
         return;
       p["type"] = type->currentIndex() == 2 ? "Steady" : "Transient";
       p["_cae_procedure"] = type->currentText();
@@ -1026,7 +1098,7 @@ class CaeWorkspace : public QObject {
     });
     button(a, "取消", "caeCancel", [this] { manager("Steps"); });
     auto advance = [=] {
-      if (type->currentIndex() > 2) {
+      if (type->currentIndex() > 2 && type->currentIndex() != 4) {
         display();
         return;
       }
@@ -1251,16 +1323,25 @@ class CaeWorkspace : public QObject {
         auto zone = choice(f, "区域", "caeDomain",
                            QStringList{"整个模型"} + boundaries(true),
                            p.value("field_block", "整个模型").toString());
-        choice(f, "频率", "caeFrequency", {"等时间间隔"});
+        auto frequency =
+            choice(f, "频率", "caeFrequency", {"等时间间隔", "每个增量"});
+        frequency->setCurrentIndex(p.contains("times_enabled") &&
+                                   !p["times_enabled"].toBool() &&
+                                   !old.isEmpty());
         auto value = edit(f, "时间间隔", "caeValue",
                           p.value("times_interval", "0.1").toString());
+        auto cadence = [=] {
+          f->setRowVisible(value, frequency->currentIndex() == 0);
+        };
+        connect(frequency, &QComboBox::currentIndexChanged, box, cadence);
+        cadence();
         auto variable = edit(f, "材料变量", "caeVariable",
                              p.value("field_outputs").toString());
         connect(zone, &QComboBox::currentIndexChanged, box, [=](int i) {
           colorRegions(i > 0 ? zone->currentText() : "", "", true);
         });
         notice("Exodus 输出模型变量。所选体组只限制附加材料变量，如 "
-               "DamageC、DamageT。多个场请求共用一个时间间隔。");
+               "DamageC、DamageT。同一个文件的场请求须统一频率。");
         auto a = line(l);
         button(a, "确定", "caeOK", [=] {
           if (step->currentIndex() < 0 || zone->currentIndex() < 0) {
@@ -1268,7 +1349,8 @@ class CaeWorkspace : public QObject {
             return;
           }
           auto vars = variable->text().simplified();
-          if (!(value->text().toDouble() > 0 &&
+          if (!frequency->currentIndex() &&
+              !(value->text().toDouble() > 0 &&
                 std::isfinite(value->text().toDouble()))) {
             notice("间隔必须为有限正数");
             return;
@@ -1282,13 +1364,16 @@ class CaeWorkspace : public QObject {
             notice("请选择附加材料变量，用空格分隔");
             return;
           }
-          Data patch{{"times_enabled", "true"},
-                     {"times_interval", value->text()},
-                     {"field_outputs", vars},
-                     {"output_exodus", "true"},
-                     {"field_block", zone->currentIndex()
-                                         ? QVariant(zone->currentText())
-                                         : QVariant()}};
+          Data patch{
+              {"times_enabled", frequency->currentIndex() ? "false" : "true"},
+              {"times_interval", frequency->currentIndex()
+                                     ? QVariant()
+                                     : QVariant(value->text())},
+              {"field_outputs", vars},
+              {"output_exodus", "true"},
+              {"field_block", zone->currentIndex()
+                                  ? QVariant(zone->currentText())
+                                  : QVariant()}};
           storeAt(k, old, n->text().trimmed(), base, patch,
                   stepId(step->currentText()));
         });
@@ -1416,6 +1501,11 @@ class CaeWorkspace : public QObject {
       auto variable = var->text().trimmed();
       if (type == "Temperature")
         type = "DirichletBC";
+      if (type == "Gravity" &&
+          !QStringList{"disp_x", "disp_y", "disp_z"}.contains(variable)) {
+        notice("重力分量须为 disp_x、disp_y 或 disp_z");
+        return;
+      }
       if (type.endsWith("sym")) {
         variable = "disp_" + type.left(1).toLower();
         type = "DirichletBC";
@@ -1506,7 +1596,7 @@ class CaeWorkspace : public QObject {
           zone->addItems(boundaries(!surface()));
           if (type == "Temperature" || type == "HeatSource")
             var->setText("T");
-          else if (type == "Pressure")
+          else if (type == "Pressure" || type == "Gravity")
             var->setText("disp_z");
         }
         picking = zone;
@@ -1520,8 +1610,10 @@ class CaeWorkspace : public QObject {
               zone->findText(p[surface() ? "boundary" : "block"].toString()));
         }
         paint();
-        notice(fixed ? "所选位移分量固定为零。"
-                     : "修改仅作用于当前步及继承此设置的后续步。");
+        notice(type == "Gravity"
+                   ? "输入带符号的加速度。须有密度材料属性，单位与模型一致。"
+               : fixed ? "所选位移分量固定为零。"
+                       : "修改仅作用于当前步及继承此设置的后续步。");
       }
       box->findChild<QLabel *>()->setText((i == 2   ? "编辑"
                                            : i == 1 ? "选择区域 · "
@@ -1534,7 +1626,7 @@ class CaeWorkspace : public QObject {
         notice("请先创建分析步");
         return;
       }
-      if (kind->currentIndex() > (bc ? 6 : 3)) {
+      if (kind->currentIndex() > (bc ? 6 : 4)) {
         notice("当前求解器没有此类型的输入映射，无法继续");
         return;
       }
@@ -1679,7 +1771,9 @@ class CaeWorkspace : public QObject {
   // Distance from nodes of the secondary group to actual primary cells.
   // For embedded regions the entire node set must lie inside the host
   // tolerance.
-  double separation(QString main, QString other, bool embedded) const {
+  double separation(QString main, QString other, bool embedded,
+                    QList<QPair<vtkIdType, double>> *distances = nullptr,
+                    double *meanSize = nullptr) const {
     auto cells = [&](QString name) -> vtkDataSet * {
       for (auto a : overlays)
         if (targets.value(a) == name)
@@ -1690,6 +1784,24 @@ class CaeWorkspace : public QObject {
     if (!host || !candidate)
       return -1;
     vtkNew<vtkStaticCellLocator> locator;
+    if (meanSize) {
+      double sum = 0;
+      int count = 0;
+      for (vtkIdType i = 0; i < host->GetNumberOfCells(); ++i) {
+        auto cell = host->GetCell(i);
+        for (int j = 0; j < cell->GetNumberOfEdges(); ++j) {
+          auto edge = cell->GetEdge(j);
+          double a[3], b[3];
+          edge->GetPoints()->GetPoint(0, a);
+          edge->GetPoints()->GetPoint(1, b);
+          sum += std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+          ++count;
+        }
+      }
+      if (!count)
+        return -1;
+      *meanSize = sum / count;
+    }
     locator->SetDataSet(host);
     locator->BuildLocator();
     vtkNew<vtkGenericCell> scratch;
@@ -1709,10 +1821,26 @@ class CaeWorkspace : public QObject {
         locator->FindClosestPoint(p, closest, scratch, hit, sub, dist);
         if (hit < 0)
           return -1;
+        if (distances)
+          distances->append({id, std::sqrt(dist)});
         d = embedded ? qMax(d, dist) : qMin(d, dist);
       }
     }
     return seen.isEmpty() ? -1 : std::sqrt(d);
+  }
+  bool conflictingConstraint(QString old, const Data &patch) {
+    for (auto item : rows("Constraints")) {
+      const auto other = data(item);
+      if (item->text(0) == old || other.value("_cae_disabled").toBool())
+        continue;
+      if (other.value("secondary") == patch.value("secondary")) {
+        notice(
+            QString("重复约束 · 区域 %1 已由 %2 使用，请重选或先抑制原约束。")
+                .arg(patch.value("secondary").toString(), item->text(0)));
+        return true;
+      }
+    }
+    return false;
   }
   void interaction(QString k, QString old) {
     bool constraint = k == "Constraints";
@@ -1723,7 +1851,8 @@ class CaeWorkspace : public QObject {
     auto p = constraint ? base : step_view::at(base, keys, current);
     if (!old.isEmpty() &&
         ((constraint && p["type"] != "Tie" && p["type"] != "Embedded") ||
-         (!constraint && !p.empty() && p["type"] != "Contact"))) {
+         (!constraint && !p.empty() && p["type"] != "Contact" &&
+          p["type"] != "GeneralContact"))) {
       manager(k, old);
       notice("不支持编辑此类型，已保留原始定义");
       return;
@@ -1749,7 +1878,18 @@ class CaeWorkspace : public QObject {
                        constraint ? QStringList{"绑定", "内嵌区域", "耦合",
                                                 "刚体", "方程", "连接器"}
                                   : QStringList{"表面与表面接触", "通用接触"});
-    kind->setCurrentIndex(constraint && p["type"] == "Embedded" ? 1 : 0);
+    kind->setCurrentIndex((constraint && p["type"] == "Embedded") ||
+                                  p["type"] == "GeneralContact"
+                              ? 1
+                              : 0);
+    auto general = [=] { return !constraint && kind->currentIndex() == 1; };
+    auto domain = choice(f, "包含的表面", "caeContactDomain",
+                         {"所有外表面", "指定表面对"});
+    domain->setCurrentIndex(p["domain"] == "pair");
+    auto exclude = new QCheckBox("排除一对表面");
+    exclude->setObjectName("caeExclude");
+    exclude->setChecked(p.value("exclude").toBool());
+    f->addRow(exclude);
     auto embedded = [=] { return constraint && kind->currentIndex() == 1; };
     auto a = choice(f, "主面", "caePrimary", {});
     auto b = choice(f, "从面", "caeSecondary", {});
@@ -1786,8 +1926,13 @@ class CaeWorkspace : public QObject {
     mode->setCurrentIndex(p["formulation"] == "penalty");
     auto penalty = edit(options, "罚刚度", "caePenalty",
                         p.value("penalty", "1e12").toString());
-    auto slide = choice(options, "滑移", "caeSliding",
-                        {"有限滑移 · 当前接触映射", "小滑移 · 不支持"});
+    auto slide =
+        choice(options, "滑移", "caeSliding", {"有限滑移", "小滑移 · 仅定义"});
+    slide->setCurrentIndex(p["sliding"] == "small");
+    auto definition = new QCheckBox("仅保存小滑移定义，暂停求解提交");
+    definition->setObjectName("caeDefinition");
+    definition->setChecked(slide->currentIndex());
+    options->addRow(definition);
     auto tolMode = choice(options, "位置容差", "caeToleranceMode",
                           {"使用计算默认值", "指定距离"});
     tolMode->setCurrentIndex(p.contains("tolerance"));
@@ -1795,6 +1940,10 @@ class CaeWorkspace : public QObject {
         edit(options, constraint ? "容差距离" : "切向容差", "caeTolerance",
              p.value(constraint ? "tolerance" : "tangential_tolerance", "0.001")
                  .toString());
+    auto roundoff = edit(options, "权重舍入容差", "caeRoundoff",
+                         p.value("roundoff", "1e-6").toString());
+    auto fraction = edit(options, "外部容差比例", "caeFraction",
+                         p.value("fraction", "0.05").toString());
     auto adjust = new QCheckBox("调整从面初始位置");
     adjust->setObjectName("caeAdjust");
     adjust->setChecked(p.value("adjust", true).toBool());
@@ -1810,20 +1959,36 @@ class CaeWorkspace : public QObject {
     report->setWordWrap(true);
     report->setObjectName("caeGap");
     searchForm->addRow(report);
+    auto pairNeeded = [=] {
+      return !general() || domain->currentIndex() || exclude->isChecked();
+    };
     auto fields = [=] {
       options->setRowVisible(law, !constraint);
       options->setRowVisible(friction, !constraint && law->currentIndex());
-      options->setRowVisible(mode, !constraint);
-      options->setRowVisible(penalty, !constraint && mode->currentIndex());
-      options->setRowVisible(slide, !constraint);
+      options->setRowVisible(mode, !constraint && !general());
+      options->setRowVisible(penalty,
+                             !constraint && !general() && mode->currentIndex());
+      options->setRowVisible(slide, !constraint && !general());
+      options->setRowVisible(definition, !constraint && !general() &&
+                                             slide->currentIndex());
+      options->setRowVisible(fraction, embedded());
+      options->setRowVisible(roundoff, embedded());
+      searchForm->setRowVisible(gap, !embedded());
+      qobject_cast<QLabel *>(options->labelForField(tolerance))
+          ->setText(embedded()   ? "绝对外部容差"
+                    : constraint ? "容差距离"
+                                 : "切向容差");
       options->setRowVisible(tolMode, constraint);
-      options->setRowVisible(tolerance, !constraint || tolMode->currentIndex());
+      options->setRowVisible(
+          tolerance, !general() && (!constraint || tolMode->currentIndex()));
       options->setRowVisible(adjust, constraint && !embedded());
       detect->setText(embedded() ? "检查内嵌节点与宿主" : "查找邻近从面");
     };
-    for (auto c : {law, mode, tolMode})
+    for (auto c : {law, mode, tolMode, slide})
       connect(c, &QComboBox::currentIndexChanged, box, fields);
     auto paint = [=] {
+      if (embedded() && !report->text().isEmpty())
+        notice("区域已更新，请重新检查内嵌节点与宿主。");
       report->clear();
       auto main = a->isHidden() ? QString() : a->currentText();
       auto other = b->isHidden() ? QString() : b->currentText();
@@ -1831,20 +1996,114 @@ class CaeWorkspace : public QObject {
     };
     for (auto c : {a, b})
       connect(c, &QComboBox::currentIndexChanged, box, paint);
+    auto updateDomain = [=] {
+      if (!general() || !tabs->isVisible())
+        return;
+      bool pair = pairNeeded();
+      f->setRowVisible(exclude, !domain->currentIndex());
+      f->setRowVisible(a, pair);
+      f->setRowVisible(b, pair);
+      auto prefix = domain->currentIndex() ? QString("包含") : QString("排除");
+      qobject_cast<QLabel *>(f->labelForField(a))->setText(prefix + "面 1");
+      qobject_cast<QLabel *>(f->labelForField(b))->setText(prefix + "面 2");
+      if (pair)
+        paint();
+      else
+        clearActors();
+      show();
+    };
+    connect(domain, &QComboBox::currentIndexChanged, box, updateDomain);
+    connect(exclude, &QCheckBox::toggled, box, updateDomain);
+    auto hostCheck = [=] {
+      clearExteriorNodes();
+      bool ok;
+      double relative = fraction->text().toDouble(&ok);
+      if (!ok || !std::isfinite(relative) || relative < 0) {
+        report->setText("外部容差比例须为非负数");
+        return false;
+      }
+      double absolute =
+          tolMode->currentIndex() ? tolerance->text().toDouble(&ok) : 0;
+      if (!ok || !std::isfinite(absolute) || absolute < 0) {
+        report->setText("绝对外部容差须为非负数");
+        return false;
+      }
+      QList<QPair<vtkIdType, double>> distances;
+      double size = 0;
+      double d = separation(a->currentText(), b->currentText(), true,
+                            &distances, &size);
+      if (d < 0) {
+        report->setText("请加载匹配的网格");
+        return false;
+      }
+      double limit = relative * size;
+      if (absolute > 0)
+        limit = std::min(limit, absolute);
+      bool inside = d <= limit;
+      QString node;
+      if (!inside) {
+        auto mesh = v->mesh_grid_;
+        auto tags = mesh->GetPointData()->GetArray("node_tag");
+        vtkNew<vtkUnstructuredGrid> points;
+        points->SetPoints(mesh->GetPoints());
+        points->Allocate();
+        QStringList labels;
+        for (auto [id, distance] : distances) {
+          if (distance <= limit)
+            continue;
+          points->InsertNextCell(VTK_VERTEX, 1, &id);
+          if (labels.size() < 3) {
+            double xyz[3];
+            mesh->GetPoint(id, xyz);
+            labels << QString("节点 %1 (%2, %3, %4)")
+                          .arg(tags ? QString::number(tags->GetTuple1(id), 'g',
+                                                      15)
+                                    : QString("—"))
+                          .arg(xyz[0])
+                          .arg(xyz[1])
+                          .arg(xyz[2]);
+          }
+        }
+        node = QString("共 %1 个，").arg(points->GetNumberOfCells()) +
+               labels.join("、");
+        vtkNew<vtkDataSetMapper> mapper;
+        mapper->SetInputData(points);
+        exteriorNodes = vtkSmartPointer<vtkActor>::New();
+        exteriorNodes->SetMapper(mapper);
+        exteriorNodes->PickableOff();
+        exteriorNodes->GetProperty()->SetPointSize(14);
+        exteriorNodes->GetProperty()->SetColor(1, .75, 0);
+        v->renderer_->AddActor(exteriorNodes);
+        v->render_window_->Render();
+      } else
+        node = "无超差节点";
+      report->setText(
+          QString("%1 · %2\n最大节点距离 %3 · 容差 %4（按宿主平均边长）")
+              .arg(inside ? "在宿主容差内" : "存在宿主外节点", node)
+              .arg(d)
+              .arg(limit));
+      return inside;
+    };
+    auto resetCheck = [=] {
+      if (embedded() && !report->text().isEmpty())
+        notice("容差已更新，请重新检查内嵌节点与宿主。");
+      clearExteriorNodes();
+      report->clear();
+    };
+    for (auto x : {fraction, tolerance, gap})
+      connect(x, &QLineEdit::textChanged, box, resetCheck);
+    connect(tolMode, &QComboBox::currentIndexChanged, box, resetCheck);
     connect(detect, &QPushButton::clicked, box, [=] {
+      if (embedded()) {
+        hostCheck();
+        notice(report->text());
+        show();
+        return;
+      }
       bool valid;
       double limit = gap->text().toDouble(&valid);
       if (!valid || !std::isfinite(limit) || limit < 0) {
         report->setText("搜索距离须为有限非负数");
-        return;
-      }
-      if (embedded()) {
-        double d = separation(a->currentText(), b->currentText(), true);
-        report->setText(
-            d < 0 ? "请加载匹配的网格"
-                  : QString("最大节点距离 %1 · %2")
-                        .arg(d)
-                        .arg(d <= limit ? "在宿主容差内" : "存在宿主外节点"));
         return;
       }
       double best = std::numeric_limits<double>::infinity();
@@ -1872,8 +2131,8 @@ class CaeWorkspace : public QObject {
     auto back = button(actions, "上一步", "caeBack", [] {});
     auto next = button(actions, "继续…", "caeContinue", [] {});
     auto ok = button(actions, "确定", "caeOK", [=] {
-      if (a->currentIndex() < 0 || b->currentIndex() < 0 ||
-          a->currentText() == b->currentText()) {
+      if (pairNeeded() && (a->currentIndex() < 0 || b->currentIndex() < 0 ||
+                           a->currentText() == b->currentText())) {
         notice("请指定两个不同的区域");
         return;
       }
@@ -1882,6 +2141,25 @@ class CaeWorkspace : public QObject {
         auto v = x->text().toDouble(&ok);
         return ok && std::isfinite(v) && (positive ? v > 0 : v >= 0);
       };
+      if (general()) {
+        if (law->currentIndex() && !valid(friction)) {
+          notice("摩擦系数必须是非负数");
+          return;
+        }
+        Data gc{
+            {"type", "GeneralContact"},
+            {"domain", domain->currentIndex() ? "pair" : "exterior"},
+            {"exclude", !domain->currentIndex() && exclude->isChecked()},
+            {"primary", pairNeeded() ? QVariant(a->currentText()) : QVariant()},
+            {"secondary",
+             pairNeeded() ? QVariant(b->currentText()) : QVariant()},
+            {"model", law->currentIndex() ? "coulomb" : "frictionless"},
+            {"friction_coefficient",
+             law->currentIndex() ? QVariant(friction->text()) : QVariant()}};
+        storeAt(k, old, name->text().trimmed(), base, gc,
+                stepId(step->currentText()));
+        return;
+      }
       if ((!constraint || tolMode->currentIndex()) && !valid(tolerance)) {
         notice("容差必须是非负数");
         return;
@@ -1890,6 +2168,23 @@ class CaeWorkspace : public QObject {
                  {"secondary", b->currentText()}};
       QString n = name->text().trimmed();
       if (constraint) {
+        if (embedded()) {
+          if (!valid(roundoff) || roundoff->text().toDouble() >= 1) {
+            notice("权重舍入容差应在 [0, 1) 内");
+            return;
+          }
+          if (!hostCheck()) {
+            tabs->setCurrentIndex(1);
+            notice(report->text());
+            show();
+            return;
+          }
+          patch["roundoff"] = roundoff->text();
+          patch["fraction"] = fraction->text();
+        }
+        if (!p.value("_cae_disabled").toBool() &&
+            conflictingConstraint(old, patch))
+          return;
         patch["type"] = embedded() ? "Embedded" : "Tie";
         if (tolMode->currentIndex())
           patch["tolerance"] = tolerance->text();
@@ -1900,8 +2195,8 @@ class CaeWorkspace : public QObject {
           manager(k, n);
         return;
       }
-      if (slide->currentIndex()) {
-        notice("小滑移接触暂无求解映射，无法保存");
+      if (slide->currentIndex() && !definition->isChecked()) {
+        notice("小滑移接触暂无求解映射，请确认仅保存定义或改为有限滑移");
         return;
       }
       if (law->currentIndex() && !valid(friction)) {
@@ -1913,6 +2208,7 @@ class CaeWorkspace : public QObject {
         return;
       }
       patch["type"] = "Contact";
+      patch["sliding"] = slide->currentIndex() ? QVariant("small") : QVariant();
       patch["formulation"] = mode->currentIndex() ? "penalty" : "kinematic";
       patch["model"] = law->currentIndex() ? "coulomb" : "frictionless";
       patch["tangential_tolerance"] = tolerance->text();
@@ -1931,14 +2227,17 @@ class CaeWorkspace : public QObject {
       *stage = i;
       kind->setEnabled(!i);
       step->setEnabled(!i);
+      f->setRowVisible(domain, i == 3 && general());
+      f->setRowVisible(exclude, i == 3 && general() && !domain->currentIndex());
+      tabs->setTabVisible(1, !general());
       back->setVisible(i > 0 && old.isEmpty());
       next->setVisible(i < 3);
       next->setText(i == 0 ? "继续…" : "完成");
       ok->setVisible(i == 3);
       tabs->setVisible(i == 3);
-      first->setVisible(i == 3);
-      second->setVisible(i == 3);
-      swap->setVisible(i == 3 && !embedded());
+      first->setVisible(i == 3 && !general());
+      second->setVisible(i == 3 && !general());
+      swap->setVisible(i == 3 && !general() && !embedded());
       f->setRowVisible(a, i == 3 || i == (embedded() ? 2 : 1));
       f->setRowVisible(b, i == 3 || i == (embedded() ? 1 : 2));
       qobject_cast<QLabel *>(f->labelForField(a))
@@ -1971,7 +2270,9 @@ class CaeWorkspace : public QObject {
         paint();
         if (i == 3) {
           picking = nullptr;
-          notice(constraint
+          notice(general() ? "通用接触仅保存定义，当前求解映射不支持，提交前请"
+                             "抑制或删除。"
+                 : constraint
                      ? "约束仅保存定义。当前求解器不支持，提交前需抑制或删除。"
                      : "主面为红色，从面为品红色。提交前按应用档案校验。");
         } else {
@@ -1987,7 +2288,12 @@ class CaeWorkspace : public QObject {
       show();
     };
     auto advance = [=] {
-      if (kind->currentIndex() > (constraint ? 1 : 0)) {
+      if (general()) {
+        display(3);
+        updateDomain();
+        return;
+      }
+      if (kind->currentIndex() > 1) {
         notice("当前求解映射不支持此类型，无法继续");
         return;
       }
@@ -1999,8 +2305,11 @@ class CaeWorkspace : public QObject {
       display(*stage + 1);
     };
     connect(next, &QPushButton::clicked, box, advance);
-    connect(back, &QPushButton::clicked, box, [=] { display(*stage - 1); });
+    connect(back, &QPushButton::clicked, box,
+            [=] { display(general() ? 0 : *stage - 1); });
     display(old.isEmpty() ? 0 : 3);
+    if (!old.isEmpty())
+      updateDomain();
   }
   QString running;
   int logStart = 0;
