@@ -4,8 +4,8 @@
 
 | 编号 | 排期与依据 | 实施与验收 | 状态 |
 |---|---|---|---|
-| A01 | P0 [宏管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsmanagemacros.htm) | 文件 → 宏管理器 → 创建 → 新名称 → 继续。出现非模态录制提示，停止录制返回列表。 | 开发中 |
-| A02 | P0 同上 | 多选时禁用运行，批量删除需确认，取消保留，重新加载不关闭管理器。 | 开发中 |
+| A01 | P0 [宏管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsmanagemacros.htm) | 文件 → 宏管理器 → 创建 → 新名称 → 继续。出现非模态录制提示，停止录制返回列表。 | R25 本机通过 · cae_ui_r13_transfer |
+| A02 | P0 同上 | 多选时禁用运行，批量删除需确认，取消保留，重新加载不关闭管理器。 | R25 本机通过 · cae_ui_r13_transfer |
 | A03 | P0 [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 视口菜单直接开关或管理器设置。选择参与视口、视图操作、变量和帧，测试全选、清空、确定与取消。 | 开发中 |
 | A04 | P1 [保存视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwuserviewsavebtn.htm) | 视图 → 保存，指定目标视口，自动适配与保留当前位置，四个会话级用户视图。 | 待做 |
 | A05 | P1 [应用视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwcustombtn.htm) | 视图 → 工具栏 → 视图。六面与等轴、用户视图、双窗点选和联动应用。 | 待做 |

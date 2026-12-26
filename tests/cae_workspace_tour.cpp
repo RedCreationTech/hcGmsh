@@ -665,8 +665,9 @@ $EndElements
       module(2);
       mark("文件 → 宏管理器，录制手工材料和截面定义");
       action("macroManager");
-      input("macroName", "ElasticPair");
       button("macroCreate");
+      input("macroName", "ElasticPair");
+      button("macroContinue");
       button("newMaterial");
       input("elasticE", "210000000000");
       input("elasticNu", "0.3");
@@ -676,7 +677,12 @@ $EndElements
       button("sectionOk");
       check(child_count("Materials") == 1 && child_count("Sections") == 1,
             "record material and section");
-      action("macroStop");
+      mark("录制期间重新打开管理器，禁止覆盖、运行、删除或重新加载");
+      action("macroManager");
+      for (const auto &key :
+           {"macroCreate", "macroDelete", "macroReload", "macroRun"})
+        check(!get(key)->isEnabled(), "busy macro");
+      button("macroFinish");
       check(message().contains("2 个"), "macro " + message());
       button("caeClose");
       mark("在同一工程回放，拒绝只读写入和重名冲突");
@@ -746,8 +752,9 @@ $EndElements
       mark("录制创建、修改、重命名、删除和现有对象更新，保留操作顺序");
       module(2);
       action("macroManager");
-      input("macroName", "A_Order");
       button("macroCreate");
+      input("macroName", "A_Order");
+      button("macroContinue");
       button("newMaterial");
       input("materialName", "Trial");
       input("elasticE", "41000000000");
@@ -818,6 +825,54 @@ $EndElements
             "alias run " + message());
       qInfo(
           "R24 PASS create update rename delete update alias rollback replay");
+      mark("撤销混合宏，核对原材料模量、对象数量和引用");
+      button("undoScript");
+      check(child_count("Materials") == 2 &&
+                params("Materials", 1)["youngs_modulus"].toDouble() == 7e10 &&
+                params("Sections", 1)["material"] == "Aluminium" &&
+                !get("undoScript")->isEnabled(),
+            "undo mixed");
+      button("checkScript");
+      button("runScript");
+      check(params("Materials", 1)["youngs_modulus"].toDouble() == 7.1e10,
+            "repeat mixed");
+      button("caeClose");
+      mark("创建同名宏被拒绝，多选禁用运行，取消删除不改文件");
+      action("macroManager");
+      button("macroCreate");
+      input("macroName", "ElasticPair");
+      button("macroContinue");
+      check(message().contains("新名称"), "duplicate macro");
+      button("macroCancel");
+      auto files = qobject_cast<QListWidget *>(get("macroFiles"));
+      check(files->count() == 2, "macro count");
+      files->selectAll();
+      check(!get("macroRun")->isEnabled(), "multi macro run");
+      auto confirm = [&](QMessageBox::StandardButton answer) {
+        QTimer::singleShot(recording ? 450 : 40, this, [answer] {
+          if (auto dlg = qobject_cast<QMessageBox *>(
+                  QApplication::activeModalWidget()))
+            dlg->button(answer)->click();
+        });
+        button("macroDelete");
+      };
+      confirm(QMessageBox::Cancel);
+      check(files->count() == 2, "cancel delete");
+      mark("只删除测试副本，检查管理器重新加载后原宏仍在");
+      for (const auto &name : {"ElasticPair", "A_Order"})
+        check(QFile::copy(dir + "/macros/" + name + ".json",
+                          dir + "/macros/copy_" + name + ".json"),
+              "duplicate for deletion");
+      button("macroReload");
+      files->clearSelection();
+      for (auto item : files->findItems("copy_", Qt::MatchStartsWith))
+        item->setSelected(true);
+      check(files->selectedItems().size() == 2, "copy selection");
+      confirm(QMessageBox::Ok);
+      check(files->count() == 2 &&
+                files->findItems("copy_", Qt::MatchStartsWith).empty(),
+            "delete copies");
+      qInfo("R25 PASS busy duplicate multi-delete cancel mixed undo replay");
       allow_model_writes_->setChecked(false);
       button("caeClose");
     } else {

@@ -2449,6 +2449,7 @@ class CaeWorkspace : public QObject {
         server->setText(queues->currentData().toString());
     });
     connect(server, &QLineEdit::textChanged, box, syncQueue);
+    connect(location, &QComboBox::currentIndexChanged, box, syncQueue);
     connect(probe, &QPushButton::clicked, box, [=] {
       QString address = server->text().trimmed();
       if (!validServer(address, location->currentIndex() == 2)) {
@@ -4200,6 +4201,7 @@ class CaeWorkspace : public QObject {
       recorded.append(op);
     }
   }
+  QPointer<QDialog> recordingBanner;
   QString recordingName;
   QAction *stopRecording = nullptr;
   QDir macroDir() const {
@@ -4214,69 +4216,119 @@ class CaeWorkspace : public QObject {
     auto files = new QListWidget;
     files->setObjectName("macroFiles");
     l->addWidget(files);
+    files->setSelectionMode(QAbstractItemView::ExtendedSelection);
     auto reload = [=] {
+      const auto previous = files->currentItem() ? files->currentItem()->text()
+                                                 : recordingName + ".json";
       files->clear();
       files->addItems(macroDir().entryList(
           {"*.json"}, QDir::Files | QDir::NoSymLinks, QDir::Name));
-      files->setCurrentRow(0);
+      const auto matches = files->findItems(previous, Qt::MatchExactly);
+      if (!matches.empty())
+        files->setCurrentItem(matches.first());
+      else
+        files->setCurrentRow(0);
     };
-    reload();
-    auto f = new QFormLayout;
-    l->addLayout(f);
-    int number = 1;
-    while (macroDir().exists(QString("Macro-%1.json").arg(number)))
-      ++number;
-    auto name = edit(f, "名称", "macroName", QString("Macro-%1").arg(number));
     auto actions = line(l);
-    button(actions, "创建…", "macroCreate", [=] {
-      auto n = name->text().trimmed();
-      if (!QRegularExpression("^[A-Za-z0-9_-]{1,64}$").match(n).hasMatch() ||
-          macroDir().exists(n + ".json")) {
-        notice("请用字母、数字、下划线或短横线指定新名称");
-        return;
-      }
-      auto state = w->native_model_rpc("cae_session_get", {});
-      auto start = w->native_model_rpc("cae_model_read", state);
-      if (!start["ok"].toBool()) {
-        notice("无法读取模型");
-        return;
-      }
-      recorded = {};
-      recordAliases.clear();
-      skipped.clear();
-      recordSession = state["session_id"].toString();
-      w->model_session_.on_committed =
-          [this, fields = state["writable_fields"].toObject()](
-              const QList<ModelEdit> &edits) { captureMacro(edits, fields); };
-      recordingName = n;
-      stopRecording->setVisible(true);
-      close();
-      w->statusBar()->showMessage("正在录制模型操作 · 文件 → 停止录制");
+    auto create = button(actions, "创建…", "macroCreate", [this] {
+      auto l = window("创建宏");
+      auto f = new QFormLayout;
+      l->addLayout(f);
+      int number = 1;
+      while (macroDir().exists(QString("Macro-%1.json").arg(number)))
+        ++number;
+      auto name = edit(f, "名称", "macroName", QString("Macro-%1").arg(number));
+      auto actions = line(l);
+      auto startButton = button(actions, "继续…", "macroContinue", [=] {
+        auto n = name->text().trimmed();
+        if (!QRegularExpression("^[A-Za-z0-9_-]{1,64}$").match(n).hasMatch() ||
+            macroDir().exists(n + ".json")) {
+          notice("请用字母、数字、下划线或短横线指定新名称");
+          return;
+        }
+        auto state = w->native_model_rpc("cae_session_get", {});
+        auto start = w->native_model_rpc("cae_model_read", state);
+        if (!start["ok"].toBool()) {
+          notice("无法读取模型");
+          return;
+        }
+        recorded = {};
+        recordAliases.clear();
+        skipped.clear();
+        recordSession = state["session_id"].toString();
+        w->model_session_.on_committed =
+            [this, fields = state["writable_fields"].toObject()](
+                const QList<ModelEdit> &edits) { captureMacro(edits, fields); };
+        recordingName = n;
+        stopRecording->setVisible(true);
+        close();
+        auto banner = new QDialog(w, Qt::Tool | Qt::CustomizeWindowHint |
+                                         Qt::WindowTitleHint);
+        recordingBanner = banner;
+        banner->setWindowTitle("正在录制宏");
+        auto row = new QHBoxLayout(banner);
+        row->addWidget(new QLabel("●  " + n));
+        auto stop = new QPushButton("停止录制");
+        stop->setObjectName("macroFinish");
+        row->addWidget(stop);
+        connect(stop, &QPushButton::clicked, this, [this] { finishMacro(); });
+        connect(banner, &QDialog::rejected, this, [this] { finishMacro(); });
+        banner->adjustSize();
+        banner->move(w->mapToGlobal(
+            QPoint(qMax(0, w->width() - banner->width() - 25), 110)));
+        banner->show();
+      });
+      startButton->setDefault(true);
+      button(actions, "取消", "macroCancel", [this] { macroManager(); });
+      notice("请输入新的宏名称，不能覆盖已有宏。");
+      show();
+      name->setFocus();
+      name->selectAll();
     });
-    button(actions, "运行…", "macroRun", [=] {
-      if (!files->currentItem())
+    auto run = button(actions, "运行…", "macroRun", [=] {
+      const auto selected = files->selectedItems();
+      if (selected.size() != 1)
         return;
-      QFile in(macroDir().filePath(files->currentItem()->text()));
+      QFile in(macroDir().filePath(selected.first()->text()));
       if (!in.open(QIODevice::ReadOnly) || in.size() > 256 * 1024) {
         notice("无法读取宏，请重新加载");
         return;
       }
       replay(QString::fromUtf8(in.readAll()));
     });
-    button(actions, "删除…", "macroDelete", [=] {
-      if (!files->currentItem())
+    auto remove = button(actions, "删除…", "macroDelete", [=] {
+      QStringList names;
+      for (auto item : files->selectedItems())
+        names << item->text();
+      if (names.empty() ||
+          QMessageBox::question(box, "删除宏",
+                                "删除后无法恢复。确定删除以下宏？\n" +
+                                    names.join("\n"),
+                                QMessageBox::Ok | QMessageBox::Cancel,
+                                QMessageBox::Cancel) != QMessageBox::Ok)
         return;
-      auto n = files->currentItem()->text();
-      if (QMessageBox::question(box, "删除宏", "确定删除 " + n + "？") ==
-          QMessageBox::Yes) {
-        if (!macroDir().remove(n)) {
-          notice("删除失败，请检查文件权限");
-          return;
-        }
-        reload();
-      }
+      QStringList failed;
+      for (const auto &n : names)
+        if (!macroDir().remove(n))
+          failed << n;
+      reload();
+      notice(failed.empty() ? QString("已删除 %1 个宏").arg(names.size())
+                            : "删除失败 · " + failed.join("、"));
     });
-    button(actions, "重新加载", "macroReload", reload);
+    auto refresh = button(actions, "重新加载", "macroReload", reload);
+    auto sync = [=] {
+      bool idle = recordSession.isEmpty();
+      auto count = files->selectedItems().size();
+      create->setEnabled(idle);
+      refresh->setEnabled(idle);
+      run->setEnabled(idle && count == 1);
+      remove->setEnabled(idle && count > 0);
+    };
+    connect(files, &QListWidget::itemSelectionChanged, box, sync);
+    reload();
+    sync();
+    if (!recordSession.isEmpty())
+      note = "正在录制 " + recordingName + "，请先停止录制";
     button(actions, "关闭", "caeClose", [this] { close(); });
     notice(note.isEmpty() ? "按顺序记录同一模型的创建、更新、重命名和删除。按“"
                             "文件 → 停止录制”保存 "
@@ -4287,6 +4339,11 @@ class CaeWorkspace : public QObject {
   void finishMacro() {
     if (recordSession.isEmpty())
       return;
+    if (recordingBanner) {
+      recordingBanner->hide();
+      recordingBanner->deleteLater();
+      recordingBanner = nullptr;
+    }
     w->model_session_.on_committed = {};
     stopRecording->setVisible(false);
     w->statusBar()->clearMessage();
@@ -4416,7 +4473,7 @@ class CaeWorkspace : public QObject {
                  .arg(state["model_revision"].toInteger()));
     });
     actions->addWidget(run);
-    auto undo = new QPushButton("撤销本次创建");
+    auto undo = new QPushButton("撤销本次执行");
     undo->setObjectName("undoScript");
     undo->setEnabled(false);
     actions->addWidget(undo);
@@ -4431,8 +4488,8 @@ class CaeWorkspace : public QObject {
       undo->setEnabled(false);
       run->setEnabled(false);
       *checked = {};
-      history->appendPlainText("已撤销本批新增对象");
-      notice("已撤销创建 · 已失效的派生输入仍需重新生成");
+      history->appendPlainText("已撤销本次执行");
+      notice("已撤销执行 · 已失效的派生输入仍需重新生成");
     });
     connect(run, &QPushButton::clicked, box, [=] {
       run->setEnabled(false);
@@ -4443,29 +4500,69 @@ class CaeWorkspace : public QObject {
       request["request_id"] =
           QUuid::createUuid().toString(QUuid::WithoutBraces);
       request["dry_run"] = false;
+      const auto before = w->collect_model_entries();
       QScopedValueRollback<bool> guard(changing, true);
       auto result = w->native_model_rpc("cae_model_apply", request);
       if (!result["ok"].toBool()) {
         notice(result["code"].toString() + " · 请重新检查");
         return;
       }
+      // Reconstruct scalar edits from the pre-commit document. Objects created
+      // and deleted within this transaction never need a compensating edit.
       QJsonArray reverse;
       bool reversible = true;
-      for (auto item : request["operations"].toArray()) {
-        auto op = item.toObject();
-        auto key =
-            result["aliases"].toObject()[op["alias"].toString()].toString();
-        if (op["op"] != "create" || key.isEmpty()) {
+      auto ops = request["operations"].toArray();
+      QSet<QString> discarded;
+      for (const auto &item : ops) {
+        const auto op = item.toObject();
+        if (op["op"] == "delete")
+          discarded.insert(op["target_alias"].toString());
+      }
+      for (const auto &item : ops) {
+        const auto op = item.toObject();
+        if (op["op"] == "create") {
+          auto alias = op["alias"].toString();
+          if (discarded.contains(alias))
+            continue;
+          auto key = result["aliases"].toObject()[alias].toString();
+          if (key.isEmpty()) {
+            reversible = false;
+            break;
+          }
+          reverse.prepend(QJsonObject{{"op", "delete"}, {"object_id", key}});
+          continue;
+        }
+        if (op.contains("target_alias"))
+          continue;
+        const auto id = op["object_id"].toString();
+        auto old = std::find_if(before.cbegin(), before.cend(),
+                                [&](const auto &e) { return e.id == id; });
+        if (old == before.cend() || op["op"] == "delete") {
           reversible = false;
           break;
         }
-        reverse.prepend(QJsonObject{{"op", "delete"}, {"object_id", key}});
+        if (op["op"] == "rename") {
+          reverse.prepend(QJsonObject{
+              {"op", "rename"}, {"object_id", id}, {"name", old->name}});
+        } else {
+          QJsonObject restore;
+          for (const auto &field : op["set"].toObject().keys()) {
+            auto value = QJsonValue::fromVariant(old->params.value(field));
+            if (!value.isString() && !value.isDouble() && !value.isBool()) {
+              reversible = false;
+              break;
+            }
+            restore[field] = value;
+          }
+          reverse.prepend(QJsonObject{
+              {"op", "update"}, {"object_id", id}, {"set", restore}});
+        }
       }
       *inverse = request;
       (*inverse)["operations"] = reverse;
       (*inverse)["request_id"] = QUuid::createUuid().toString();
       (*inverse)["expected_revision"] = result["model_revision"];
-      undo->setEnabled(reversible);
+      undo->setEnabled(reversible && !reverse.empty());
       auto text = QString("成功 · %1 项变更 · 版本 %2")
                       .arg(result["changed"].toArray().size())
                       .arg(result["model_revision"].toInteger());
@@ -4477,9 +4574,9 @@ class CaeWorkspace : public QObject {
     });
     button(actions, "关闭", "caeClose", [this] { close(); });
     script->setPlainText(initial);
-    notice(
-        "MCP JSON · "
-        "创建、更新、重命名和删除。整批检查后提交，仅纯创建批次可直接撤销。");
+    notice("MCP JSON · "
+           "创建、更新、重命名和删除。整批检查后提交，可撤销创建和已有标量修改"
+           "，删除既有对象不可撤销。");
     show();
   }
 
@@ -5368,9 +5465,6 @@ public:
     stopRecording->setObjectName("macroStop");
     stopRecording->setVisible(false);
     connect(macros, &QAction::triggered, this, [this] { macroManager(); });
-    connect(stopRecording, &QAction::changed, this, [this, macros] {
-      macros->setEnabled(!stopRecording->isVisible());
-    });
     connect(stopRecording, &QAction::triggered, this,
             [this] { finishMacro(); });
     auto run = file->addAction("运行脚本…");
