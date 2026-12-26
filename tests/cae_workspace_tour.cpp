@@ -1546,6 +1546,15 @@ $EndElements
             "MCP job");
       button("caeClose");
     };
+    auto relay = qEnvironmentVariable("GMP_R23_RELAY");
+    auto confirmAction = [&](QString key) {
+      QTimer::singleShot(recording ? 470 : 55, this, [] {
+        if (auto b =
+                qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+          b->button(QMessageBox::Yes)->click();
+      });
+      button(key);
+    };
     if (scenario == 8) {
       auto create = [&](QString name) {
         button("caeJobs");
@@ -1637,6 +1646,42 @@ $EndElements
                        .toDouble();
         check(std::abs(tip - .0002) < 1.e-10, "reference tip");
         qInfo() << "R11 local tip" << tip;
+        if (!relay.isEmpty()) {
+          mark("本地算例写出位移检查点后中断，核实失败状态与恢复入口");
+          button("caeBack");
+          button("caeEdit");
+          input("caeArgs", "--interrupt");
+          button("caeOK");
+          button("caeSubmit");
+          until([&] { return !active_job_item_; }, "checkpoint");
+          auto before = params("Jobs");
+          check(before["status"] == "Failed" && get("caeRecover")->isEnabled(),
+                "checkpoint missing");
+          auto path = before["input"].toString();
+          QFile changed(path);
+          check(changed.open(QIODevice::Append), "test snapshot");
+          auto size = changed.size();
+          changed.write("# drift");
+          changed.close();
+          button("caeRecover");
+          check(!active_job_item_ && params("Jobs")["status"] == "Failed",
+                "changed input accepted");
+          check(changed.resize(size), "restore snapshot");
+          mark("恢复分析沿用原目录与检查点，核对位移和独立恢复日志");
+          confirmAction("caeRecover");
+          until([&] { return !active_job_item_; }, "recover timeout");
+          auto after = params("Jobs");
+          check(after["status"] == "Completed" && after["input"] == path &&
+                    after["recoveries"].toInt() == 1 &&
+                    read(after["log"].toString())
+                        .contains("Recovered displacement") &&
+                    after["log"] != before["log"] &&
+                    read(after["csv"].toString()) ==
+                        read(local["csv"].toString()),
+                "recover results");
+          qInfo("R23 PASS snapshot drift rejected, checkpoint resumed, "
+                "identical CSV");
+        }
         wait(900);
         button("caeBack");
       }
@@ -1731,16 +1776,99 @@ $EndElements
             "input collision");
       button("caeBack");
       button("caeClose");
+      if (!relay.isEmpty()) {
+        mark("提交独立作业 Stop，按编号确认终止，等待服务端回执");
+        module(10);
+        create("Stop");
+        select("caeTarget", 1);
+        input("caeServer", relay);
+        button("caeOK");
+        button("caeSubmit");
+        until([&] { return get("caeKill")->isEnabled(); }, "cancel enable");
+        auto id = params("Jobs", 1)["job_id"].toString();
+        check(!id.isEmpty() && id != second["job_id"], "stop id");
+        confirmAction("caeKill");
+        mark("中断测试作业的查询连接，三次失败后保存原编号并退出");
+        until([&] { return params("Jobs", 1)["status"] == "Disconnected"; },
+              "disconnect");
+        check(!get("caeKill")->isEnabled() && params("Jobs", 1)["job_id"] == id,
+              "stop offline");
+        qInfo() << "R23 disconnected" << id;
+        button("caeBack");
+        button("caeClose");
+      }
       check(save_project(project_path_), "save B");
       bridge();
     } else {
+      if (!relay.isEmpty()) {
+        mark("新进程重开工程，禁止重复提交，按原编号重新连接");
+        auto stop = params("Jobs", 1);
+        check(stop["status"] == "Disconnected", "lost offline state");
+        module(10);
+        button("caeJobs");
+        cell(1, 0);
+        check(!get("caeSubmit")->isEnabled(), "resubmit allowed");
+        button("caeMonitorJob");
+        button("caeRetry");
+        until(
+            [&] {
+              return QStringList{"Terminated", "Failed", "Completed",
+                                 "Disconnected"}
+                  .contains(params("Jobs", 1)["status"].toString());
+            },
+            "termination timeout");
+        check(params("Jobs", 1)["status"] == "Terminated",
+              "server did not confirm termination");
+        check(params("Jobs", 1)["job_id"] == stop["job_id"] &&
+                  !get("caeResults")->isEnabled(),
+              "wrong termination");
+        qInfo() << "R23 PASS confirmed termination" << stop["job_id"];
+        auto readJobs = scope();
+        readJobs["kind"] = "Jobs";
+        auto jobs =
+            native_model_rpc("cae_model_read", readJobs)["objects"].toArray();
+        bool confirmed = false;
+        for (auto obj : jobs) {
+          auto p = obj.toObject()["params"].toObject();
+          if (p["job_id"].toString() == stop["job_id"].toString() &&
+              p["status"] == "Terminated")
+            confirmed = true;
+        }
+        check(confirmed, "MCP termination");
+        qInfo("R23 PASS MCP read terminal state by job id");
+        wait(900);
+        button("caeBack");
+        button("caeClose");
+      }
       mark("重开工程，从作业管理器打开 Heat-40，核对场结果来源");
       auto d = params("Jobs");
       check(active_model_name_ == "Model-B" && d["status"] == "Completed",
             "B reopen");
+      if (!relay.isEmpty()) {
+        for (int k : {1, 2}) {
+          QString name = QString("Fixture-%1").arg(k),
+                  path = dir + "/" + name + ".csv";
+          QFile file(path);
+          check(file.open(QIODevice::WriteOnly), "fixture open");
+          QTextStream out(&file);
+          out << "time,CPRESS,ALLSE\n";
+          for (int i = 0; i <= 100000; ++i)
+            out << i << "," << k * 10 * i << "," << k * i << "\n";
+          out.flush();
+          file.close();
+          check(add_child_item(find_root_item("Jobs"), name, "Jobs",
+                               {{"archived", true},
+                                {"status", "Completed"},
+                                {"units", params("Jobs")["units"]},
+                                {"csv", path}}),
+                "fixture job");
+        }
+      }
+      module(10);
       for (auto key : {"log", "input", "exodus", "mesh", "csv"})
         check(QFileInfo(d[key].toString()).isFile(), "reopen " + QString(key));
       button("caeJobs");
+      cell(0, 0);
       button("caeResults");
       check(viewer_->current_file() == d["exodus"].toString() &&
                 !results_work_window_->isVisible() &&
@@ -1792,6 +1920,20 @@ $EndElements
       wait(870);
       button("caeArrows");
       button("caeDeform");
+      if (!relay.isEmpty()) {
+        mark("在 Heat-40 场上叠加低质量单元，调节缩放雅可比阈值");
+        auto limit = qobject_cast<QDoubleSpinBox *>(get("caeQualityLimit"));
+        limit->setValue(.7);
+        button("caeResultQuality");
+        auto count = get("caeQualityCount");
+        int n = count->property("count").toInt();
+        check(n > 0, "quality missing");
+        wait(850);
+        limit->setValue(-1);
+        check(count->property("count").toInt() == 0, "quality threshold");
+        qInfo() << "R23 PASS quality" << n;
+        button("caeResultQuality");
+      }
       mark("在视口拾取节点、选取路径两点并绘制沿程 XY 曲线");
       auto tabs = qobject_cast<QTabWidget *>(get("caeXY"));
       click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
@@ -1826,6 +1968,41 @@ $EndElements
                 viewer_->current_file() != d["exodus"].toString(),
             "A file");
       series(.0002);
+      if (!relay.isEmpty()) {
+        mark("同模型平铺远端与本地结果，追溯两份输入并核对末帧");
+        auto peer = combo("caePeerResult");
+        check(peer->count() >= 2, "same model sources");
+        select("caePeerResult", 1);
+        auto title = get("caePeerTitle");
+        check(title->property("model") == "Model-A" &&
+                  title->property("frame").toInt() == 8 &&
+                  title->property("source") == params("Jobs", 3)["exodus"] &&
+                  title->toolTip().contains(
+                      params("Jobs", 3)["input"].toString()) &&
+                  get("caeViewportTitle")
+                      ->toolTip()
+                      .contains(params("Jobs")["input"].toString()),
+              "same model provenance");
+        qInfo() << "R23 PASS same-model" << title->property("job")
+                << title->property("field") << title->property("unit");
+        wait(1150);
+        button("viewportTile");
+        mark("切到本地参考解，检查应变能历史与焦耳单位");
+        auto db = combo("caeDatabase");
+        int local = db->findText("Model-A / " +
+                                 find_root_item("Jobs")->child(3)->text(0));
+        check(local >= 0, "local DB");
+        select("caeDatabase", local);
+        int energy = combo("caeCurve")->findText("strain_energy");
+        check(energy >= 0, "energy field");
+        select("caeCurve", energy);
+        check(
+            qobject_cast<QLabel *>(get("caeCurveValue"))->text().contains(" J"),
+            "energy unit");
+        wait(860);
+        select("caeDatabase",
+               combo("caeDatabase")->findText("Model-A / Heat-20"));
+      }
       mark("跨模型比较，拒绝错误单位，再以米核对共同时间点与差值");
       button("caeCompare");
       int field = combo("caseField")->findText("ux_right");
@@ -1840,6 +2017,55 @@ $EndElements
                 std::abs(text(1, 3).toDouble() - .0002) < 1e-10,
             "delta");
       wait(1350);
+      if (!relay.isEmpty()) {
+        auto choose = [&](QString key, QString text) {
+          auto idx = combo(key)->findText(text, Qt::MatchStartsWith);
+          check(idx >= 0, "choice " + key + " " + text);
+          select(key, idx);
+        };
+        mark("米换算到毫米，比较两次实算位移 0.200 与 0.400 mm");
+        choose("caseOutput", "mm");
+        button("compareNow");
+        check(text(1, 1).toDouble() == .2 && text(1, 2).toDouble() == .4 &&
+                  text(1, 3).toDouble() == .2,
+              "mm");
+        wait(650);
+        mark("温度从 K 转为摄氏度，检查温差仍为 20 度");
+        choose("caseField", "T_mean");
+        choose("caseOutput", "°C");
+        button("compareNow");
+        check(text(1, 1).toDouble() == 40 && text(1, 2).toDouble() == 60 &&
+                  text(1, 3).toDouble() == 20,
+              "temperature");
+        mark("合成时程 100001 点，接触压力换算至 MPa 并翻到末页");
+        choose("caseA", "Model-B / Fixture-1");
+        choose("caseB", "Model-B / Fixture-2");
+        choose("caseField", "CPRESS");
+        choose("caseOutput", "MPa");
+        button("compareNow");
+        auto page = qobject_cast<QSpinBox *>(get("casePage"));
+        check(table()->rowCount() == 500 && page->maximum() == 201, "paging");
+        page->setValue(201);
+        wait(1000);
+        check(table()->rowCount() == 1 && text(0, 0) == "100000" &&
+                  text(0, 3) == "1",
+              "last page");
+        mark("合成能量换算到 kJ，检查尾行重复时间被拒绝");
+        choose("caseField", "ALLSE");
+        choose("caseOutput", "kJ");
+        button("compareNow");
+        page->setValue(201);
+        wait(850);
+        check(text(0, 3) == "100", "energy kJ");
+        QFile file(dir + "/Fixture-2.csv");
+        check(file.open(QIODevice::Append), "tail");
+        file.write("100000,0,0\n");
+        file.close();
+        button("compareNow");
+        check(!table()->rowCount(), "duplicate tail");
+        qInfo("R23 PASS m-mm K-C pressure energy 100001 rows 201 pages "
+              "duplicate rejected");
+      }
       button("caeClose");
       mark("垂直平铺 Heat-20 与 Heat-40，交替激活并检查结果文件和旧会话");
       auto heat20 = viewer_->current_file();
@@ -1849,6 +2075,13 @@ $EndElements
                 peer->property("source") == d["exodus"] &&
                 peer->property("job") == "Heat-40",
             "paired result B");
+      if (!relay.isEmpty()) {
+        mark("核对两个视口的温度变量、开尔文单位与相同末帧");
+        auto temp = viewer_->array_combo_->findData("P:T");
+        check(temp >= 0, "temperature field");
+        viewer_->array_combo_->setCurrentIndex(temp);
+        wait(750);
+      }
       for (auto name : {"Model-B", "Model-A"}) {
         auto previous = scope();
         click(peer, peer->rect().center());
@@ -1865,7 +2098,26 @@ $EndElements
                 native_model_rpc("cae_model_read", previous)["code"] ==
                     "SESSION_MISMATCH",
             "viewport result source");
+        if (!relay.isEmpty()) {
+          auto fields = combo("caePrimaryField");
+          int temperature = fields->findData("P:T");
+          check(temperature >= 0, "temperature source");
+          fields->setCurrentIndex(temperature);
+          fields->activated(temperature);
+          wait(920);
+          for (auto title : {current, peer}) {
+            qInfo() << "R23 frame" << title->property("job")
+                    << title->property("frame") << title->property("field")
+                    << title->property("unit");
+            check(title->property("frame").toInt() == 1 &&
+                      title->property("field") == "T" &&
+                      title->property("unit") == "K",
+                  "paired field/frame");
+          }
+        }
       }
+      if (!relay.isEmpty())
+        qInfo("R23 PASS paired Heat-20 Heat-40 both T K F1");
       button("viewportTile");
       qInfo("R15 PASS paired Exodus Heat-20 Heat-40");
       bridge();

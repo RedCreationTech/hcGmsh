@@ -1,0 +1,133 @@
+#pragma once
+#include <QFile>
+#include <QJsonObject>
+#include <QPointF>
+#include <QStringList>
+#include <cmath>
+
+namespace gmp::history {
+inline QString unit(const QJsonObject &contract, QString field) {
+  field = field.toLower();
+  if (field == "strain_energy" || field == "allse" || field == "allie" ||
+      field == "allke" || field == "etotal") {
+    if (!contract["energy"].toString().isEmpty())
+      return contract["energy"].toString();
+    if (contract["force"] == "N") {
+      if (contract["length"] == "m")
+        return "J";
+      if (contract["length"] == "mm")
+        return "mJ";
+    }
+  }
+  if (field == "ux_right")
+    return contract["length"].toString();
+  if (field == "t_mean")
+    return contract["temperature"].toString();
+  if (field == "sxx_mean" || field == "cpress" || field == "contact_pressure")
+    return contract["pressure"].toString();
+  return {};
+}
+
+struct Unit {
+  QString name;
+  double scale, offset = 0;
+};
+inline QList<Unit> compatible(QString name) {
+  static const QList<QList<Unit>> groups{
+      {{"m", 1}, {"mm", 1e-3}, {"µm", 1e-6}},
+      {{"Pa", 1}, {"kPa", 1e3}, {"MPa", 1e6}, {"GPa", 1e9}},
+      {{"K", 1}, {"°C", 1, 273.15}},
+      {{"J", 1}, {"kJ", 1e3}, {"mJ", 1e-3}}};
+  for (const auto &group : groups)
+    for (const auto &u : group)
+      if (u.name == name)
+        return group;
+  return {};
+}
+
+// Monotonically ordered numeric solver CSV. Consume to EOF so a bad tail
+// cannot silently validate a partial plot or comparison.
+struct Reader {
+  QFile file;
+  int column;
+  QPointF point;
+  bool valid = false, started = false;
+  QString error;
+  Reader(QString path, QString field) : file(path) {
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      error = "无法读取 CSV";
+      return;
+    }
+    auto fields = QString::fromUtf8(file.readLine()).trimmed().split(',');
+    column = fields.indexOf(field);
+    if (column < 1 || fields.first() != "time" || fields.count(field) != 1) {
+      error = "要求 time 为首列且变量唯一";
+      return;
+    }
+    next();
+  }
+  void next() {
+    valid = false;
+    while (!file.atEnd()) {
+      auto line = file.readLine().trimmed();
+      if (line.isEmpty())
+        continue;
+      auto cells = line.split(',');
+      bool a, b;
+      double x = cells.first().toDouble(&a),
+             y = cells.value(column).toDouble(&b);
+      if (!a || !b || !std::isfinite(x) || !std::isfinite(y) ||
+          (started && x <= point.x())) {
+        error = "数据无效或时间未严格递增";
+        return;
+      }
+      point = {x, y};
+      valid = started = true;
+      return;
+    }
+    if (file.error() != QFileDevice::NoError)
+      error = "读取 CSV 失败";
+  }
+  QList<QPointF> plot() {
+    QList<QPointF> points;
+    // Keep extrema in file order per byte range, and preserve both endpoints.
+    const auto width = qMax<qint64>(1, file.size() / 1024);
+    qint64 bucket = -1;
+    QPointF lo, hi;
+    auto push = [&](QPointF p) {
+      if (points.empty() || points.last().x() < p.x())
+        points << p;
+    };
+    auto flush = [&] {
+      if (lo.x() < hi.x()) {
+        push(lo);
+        push(hi);
+      } else {
+        push(hi);
+        push(lo);
+      }
+    };
+    while (valid) {
+      auto group = file.pos() / width;
+      if (bucket != group) {
+        if (bucket < 0)
+          push(point);
+        else
+          flush();
+        lo = hi = point;
+        bucket = group;
+      }
+      if (point.y() < lo.y())
+        lo = point;
+      if (point.y() > hi.y())
+        hi = point;
+      next();
+    }
+    if (!error.isEmpty() || bucket < 0)
+      return {};
+    flush();
+    push(point);
+    return points;
+  }
+};
+} // namespace gmp::history

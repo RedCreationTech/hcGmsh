@@ -37,8 +37,11 @@
 | R20 · 装配与阵列 | §6 / 011、012、021 | 壳线偏移、镜像引用、密集拾取、阵列重做、三级装配和源几何更新 | [两例、MCP 与章节](p0-r20/verification.md)，待复杂装配和实机对照 |
 | R21 · 网格播种、扫掠与质量 | §8 / 014～017 | 直边定位、变截面弯管、失败域回选、质量分页与验证集迁移 | [两例、MCP 与章节](p0-r21/verification.md)，待曲边多点、分叉与双端标定 |
 | R22 · 分析步、载荷、接触与约束 | §9～10 / 018、019 | 逐步输入预览、重力、场输出频率、通用接触与内嵌检查 | [两例、MCP 与章节](p0-r22/verification.md)，待多步求解、接触映射与实际结果 |
+| R23 · 作业、恢复与后处理 | §11 / 020、023 | 终止与重连、参考续算、结果平铺、质量与时程换算 | [两例、MCP 与章节](p0-r23/verification.md)，待生产检查点、真实接触、超大场与双端核验 |
 
-## R22 后的进度
+## R23 后的进度
+
+[R23 定向验收](p0-r23/verification.md) · [本机录像](p0-r23/cae-ui-tour.mp4) · [测试与 MCP](p0-r23/checks.txt)
 
 [R22 定向验收](p0-r22/verification.md) · [本机录像](p0-r22/cae-ui-tour.mp4) · [测试与 MCP](p0-r22/checks.txt)
 
@@ -48,7 +51,7 @@
 
 [R19 补充录像](p0-r19b/cae-ui-tour.mp4) · [复验步骤和秒数表](p0-r19b/verification.md) · [MCP 与独立计算记录](p0-r19b/checks.txt)。
 
-[R19 本机录像](p0-r19/cae-ui-tour.mp4) · [逐步时间表与关键帧](p0-r19/verification.md)。R23、R24 尚有 2 批，下一批为作业、恢复与后处理。
+[R19 本机录像](p0-r19/cae-ui-tour.mp4) · [逐步时间表与关键帧](p0-r19/verification.md)。尚有 1 批未开始，下一批为 R24 文件、宏与调度。
 
 [R18 补充录像](p0-r18b/cae-ui-tour.mp4) · [逐步时间表与关键帧](p0-r18b/verification.md)。
 
@@ -86,7 +89,7 @@ R05 从选面、原点、定向到同视口草图、拉伸和重选失效支承�
 
 R04 采用视口内草图编辑。已验证鼠标闭合、两次中键、方向框选、八类捕捉、网格参数、约束冲突回退、圆弧裁剪、逐步撤销、独立草图及两件关联拉伸。客户要求的 CAD 扩展和 Abaqus 默认操作分别列在 [R04 操作与证据](p0-r04/verification.md) 中。两次独立 MCP 读回和一次隔离 RPC 写入回归均通过。
 
-R01～R22 均有定向验证记录。25 个 TASK 均有待签收子项，按[剩余任务清单](CAE交互改造剩余任务清单.md)跟踪。R02 按[模型管理手册](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsmodelmanager.htm)实现同库列表及当前视口切换，旧总片 V100～102 仅保留历史记录。复核请用 [R02 秒数表](p0-r02/verification.md)和[本地视频](p0-r02/cae-ui-tour.mp4)。
+R01～R23 均有定向验证记录。25 个 TASK 均有待签收子项，按[剩余任务清单](CAE交互改造剩余任务清单.md)跟踪。R02 按[模型管理手册](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dbsmodelmanager.htm)实现同库列表及当前视口切换，旧总片 V100～102 仅保留历史记录。复核请用 [R02 秒数表](p0-r02/verification.md)和[本地视频](p0-r02/cae-ui-tour.mp4)。
 
 R03 对照[创建部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcreatebtn.htm)和[特征编辑](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeatureeditbtn.htm)。轴对称壳、旋转体、扫掠体和坐标点使用同一创建入口。工字梁验证了重建失败回退、延迟生成、抑制与恢复、删除影响及稳定 ID。材料临时写入在隔离会话中验证，跨进程验证覆盖只读自测。见 [R03 秒数表](p0-r03/verification.md)和[本地视频](p0-r03/cae-ui-tour.mp4)。
 

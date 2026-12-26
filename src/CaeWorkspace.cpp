@@ -2,6 +2,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeDisplayGroup.h"
 #include "CaeGeometry.h"
+#include "CaeHistory.h"
 #include "CaeInterchange.h"
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
@@ -27,10 +28,14 @@
 #include <vtkArrowSource.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
+#include <vtkCompositeDataIterator.h>
 #include <vtkDataSetMapper.h>
+#include <vtkExodusIIReader.h>
 #include <vtkGenericCell.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkGlyph3DMapper.h>
+#include <vtkMeshQuality.h>
+#include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
@@ -905,7 +910,7 @@ class CaeWorkspace : public QObject {
         write->setEnabled(ready);
         submitBtn->setEnabled(ready);
         kill->setEnabled(!running.isEmpty() && running == n &&
-                         (!remote || !d["job_id"].toString().isEmpty()));
+                         (!remote || remote->canCancel()));
         result->setEnabled(d["status"] == "Completed" &&
                            QFileInfo(d["exodus"].toString()).isFile());
         notice(w->active_model_name_ + "  ·  " + d["description"].toString() +
@@ -2551,7 +2556,7 @@ class CaeWorkspace : public QObject {
     }
     for (auto k : {"start_time", "scheduled_at", "duration", "exodus", "csv",
                    "log", "job_id", "state", "reason", "exit_code", "history",
-                   "args", "solver_id"})
+                   "args", "solver_id", "snapshot_hash", "recoveries"})
       p.remove(k);
     p.remove("submitted_settings");
     p["status"] = "Created";
@@ -2573,6 +2578,70 @@ class CaeWorkspace : public QObject {
       monitor(name);
     else if (box->property("jobManager").toBool())
       manager("Jobs", name);
+  }
+  static QString snapshotHash(const Data &p) {
+    QStringList hashes;
+    for (auto key : {"input", "mesh"}) {
+      QFile file(p.value(key).toString());
+      QCryptographicHash hash(QCryptographicHash::Sha256);
+      if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file))
+        return {};
+      hashes << QString::fromLatin1(hash.result().toHex());
+    }
+    return hashes.join('/');
+  }
+  static QString checkpoint(const Data &p) {
+    auto dir = QFileInfo(p.value("input").toString()).absoluteDir();
+    for (const auto &name :
+         dir.entryList({"*_cp"}, QDir::Dirs | QDir::NoSymLinks)) {
+      QDir cp(dir.filePath(name));
+      if (!cp.entryList({"*.rd*", "*.cpr", "*.cpa"},
+                        QDir::AllEntries | QDir::NoSymLinks)
+               .isEmpty())
+        return cp.path();
+    }
+    return {};
+  }
+  void recoverJob(QString name) {
+    auto item = row("Jobs", name);
+    const auto original = data(item);
+    auto p = original;
+    auto settings =
+        QJsonDocument::fromJson(p["submitted_settings"].toByteArray())
+            .object()
+            .toVariantMap();
+    auto cp = checkpoint(p);
+    if (!running.isEmpty() || w->active_ui_context_.job_running ||
+        w->active_ui_context_.mesh_running || p["archived"].toBool() ||
+        settings.isEmpty() || settings["queue"].toBool() ||
+        p["queue"].toBool() ||
+        (p["status"] != "Failed" && p["status"] != "Terminated") ||
+        cp.isEmpty() || p["snapshot_hash"].toString().isEmpty() ||
+        snapshotHash(p) != p["snapshot_hash"] ||
+        QProcess::splitCommand(settings["extra_args"].toString())
+            .contains("--recover")) {
+      notice("无法续算，请核查原输入、网格、检查点与提交设置。");
+      return;
+    }
+    if (QMessageBox::question(box, "从检查点恢复分析",
+                              QString("%1 · %2\n%3\n使用原程序和原输入执行 "
+                                      "--recover，继续写入原目录。")
+                                  .arg(name, settings["exec"].toString(), cp),
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No) != QMessageBox::Yes)
+      return;
+    if (!running.isEmpty() || row("Jobs", name) != item ||
+        data(item) != original || snapshotHash(p) != p["snapshot_hash"] ||
+        checkpoint(p) != cp)
+      return;
+    p.insert(settings);
+    p["workdir"] = QFileInfo(p["input"].toString()).absolutePath();
+    p["recoveries"] = p["recoveries"].toInt() + 1;
+    p["status"] = "Submitted";
+    for (auto k : {"exit_code", "reason", "duration", "log", "exodus", "csv"})
+      p.remove(k);
+    if (save("Jobs", name, name, p))
+      dispatch(name, true);
   }
   void submit(QString name, bool reconnect = false) {
     if (!running.isEmpty())
@@ -2604,6 +2673,8 @@ class CaeWorkspace : public QObject {
                        "wait_seconds", "submit_at", "description", "exec",
                        "extra_args", "use_mpi", "mpi_ranks"})
         config[key] = p.value(key);
+      if (!p["queue"].toBool())
+        p["snapshot_hash"] = snapshotHash(p);
       p["submitted_settings"] = QString::fromUtf8(
           QJsonDocument::fromVariant(config).toJson(QJsonDocument::Compact));
       if (mode == 1)
@@ -2657,7 +2728,7 @@ class CaeWorkspace : public QObject {
     }
     dispatch(name);
   }
-  void dispatch(QString name) {
+  void dispatch(QString name, bool recover = false) {
     auto r = row("Jobs", name);
     auto p = data(r);
     running = name;
@@ -2718,6 +2789,8 @@ class CaeWorkspace : public QObject {
       auto m = w->moose_panel_;
       logStart = m->log_text().size();
       w->cae_job_ = name;
+      if (recover)
+        p["extra_args"] = p["extra_args"].toString() + " --recover";
       m->run_snapshot(p);
       w->cae_job_.clear();
       if (!w->active_ui_context_.job_running && !running.isEmpty())
@@ -2728,11 +2801,16 @@ class CaeWorkspace : public QObject {
     }
   }
   void killJob(QString name) {
-    if (name.isEmpty() || name != running)
+    if (name.isEmpty() || name != running || (remote && !remote->canCancel()))
       return;
-    if (QMessageBox::question(box, "终止作业", "确定终止 " + name + "？",
-                              QMessageBox::Yes | QMessageBox::No,
-                              QMessageBox::No) != QMessageBox::Yes ||
+    if (QMessageBox::question(
+            box, "终止作业",
+            "确定终止 " + name + "？" +
+                (remote ? "\n" + data(row("Jobs", name))["job_id"].toString() +
+                              "\n关闭监控不会终止计算。"
+                        : QString{}),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No) != QMessageBox::Yes ||
         name != running)
       return;
     if (dispatchTimer.isActive()) {
@@ -2784,6 +2862,16 @@ class CaeWorkspace : public QObject {
       if (remote && running == name)
         remote->detach();
     });
+    if (!p["queue"].toBool() && !p["archived"].toBool() &&
+        (p["status"] == "Failed" || p["status"] == "Terminated")) {
+      auto recover =
+          button(a, "恢复分析…", "caeRecover", [=] { recoverJob(name); });
+      auto cp = checkpoint(p);
+      recover->setEnabled(running.isEmpty() && !cp.isEmpty() &&
+                          !p["snapshot_hash"].toString().isEmpty());
+      recover->setToolTip(cp.isEmpty() ? "未找到本地检查点，重新提交将从头计算"
+                                       : cp);
+    }
     bool resume = pendingRemote(p);
     auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
                         [=] { submit(name, resume); });
@@ -2801,7 +2889,7 @@ class CaeWorkspace : public QObject {
       detach->setVisible(live && remote);
       detach->setEnabled(!d["job_id"].toString().isEmpty() &&
                          state != "Downloading");
-      kill->setEnabled(live && (!remote || !d["job_id"].toString().isEmpty()) &&
+      kill->setEnabled(live && (!remote || remote->canCancel()) &&
                        state != "Downloading");
       if (state == "Waiting")
         notice(live ? "等待提交 · " + d["scheduled_at"].toString()
@@ -2864,6 +2952,92 @@ class CaeWorkspace : public QObject {
     }
     show();
   }
+  void qualityOverlay(QVBoxLayout *layout, QCheckBox *deform,
+                      QComboBox *frame) {
+    auto row = line(layout);
+    auto enable = new QCheckBox("质量叠加 · 缩放雅可比 <");
+    enable->setObjectName("caeResultQuality");
+    row->addWidget(enable);
+    auto limit = new QDoubleSpinBox;
+    limit->setObjectName("caeQualityLimit");
+    limit->setRange(-1, 1);
+    limit->setSingleStep(.05);
+    limit->setValue(.4);
+    row->addWidget(limit);
+    auto info = new QLabel;
+    info->setObjectName("caeQualityCount");
+    row->addWidget(info);
+    auto actor = vtkSmartPointer<vtkActor>::New();
+    actor->GetProperty()->SetRepresentationToWireframe();
+    actor->GetProperty()->SetColor(1, .3, .05);
+    actor->GetProperty()->SetLineWidth(2);
+    actor->PickableOff();
+    actor->VisibilityOff();
+    v->renderer_->AddActor(actor);
+    overlays << actor;
+    auto update = [=] {
+      actor->VisibilityOff();
+      info->clear();
+      if (enable->isChecked() && v->reader_) {
+        vtkNew<vtkUnstructuredGrid> bad;
+        vtkNew<vtkPoints> points;
+        bad->SetPoints(points);
+        vtkIdType total = 0;
+        vtkSmartPointer<vtkCompositeDataIterator> it;
+        it.TakeReference(v->reader_->GetOutput()->NewIterator());
+        for (it->InitTraversal(); !it->IsDoneWithTraversal();
+             it->GoToNextItem()) {
+          auto grid =
+              vtkUnstructuredGrid::SafeDownCast(it->GetCurrentDataObject());
+          if (!grid)
+            continue;
+          for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+            int type = grid->GetCellType(i);
+            if (type != VTK_TETRA && type != VTK_HEXAHEDRON)
+              continue;
+            auto cell = grid->GetCell(i);
+            ++total;
+            double value = type == VTK_TETRA
+                               ? vtkMeshQuality::TetScaledJacobian(cell)
+                               : vtkMeshQuality::HexScaledJacobian(cell);
+            if (value >= limit->value())
+              continue;
+            vtkIdType ids[8];
+            for (int j = 0; j < cell->GetNumberOfPoints(); ++j)
+              ids[j] = points->InsertNextPoint(cell->GetPoints()->GetPoint(j));
+            bad->InsertNextCell(type, cell->GetNumberOfPoints(), ids);
+          }
+        }
+        auto n = bad->GetNumberOfCells();
+        info->setProperty("count", n);
+        info->setText(total ? QString("%1 / %2").arg(n).arg(total)
+                            : "无适用单元");
+        info->setToolTip("橙色线框为当前帧低于阈值的 TET4 / HEX8 单元");
+        if (n) {
+          vtkNew<vtkDataSetMapper> mapper;
+          mapper->SetInputData(bad);
+          mapper->ScalarVisibilityOff();
+          actor->SetMapper(mapper);
+          actor->VisibilityOn();
+        }
+      }
+      v->render_window_->Render();
+    };
+    connect(enable, &QCheckBox::toggled, box, update);
+    connect(limit, &QDoubleSpinBox::valueChanged, box, [=] {
+      if (enable->isChecked())
+        update();
+    });
+    connect(frame, &QComboBox::currentIndexChanged, box, [=] {
+      if (enable->isChecked())
+        update();
+    });
+    connect(deform, &QCheckBox::toggled, box, [=](bool on) {
+      if (on)
+        enable->setChecked(false);
+      enable->setEnabled(!on);
+    });
+  }
   void results(QString name) {
     auto p = data(row("Jobs", name));
     QString file = p["exodus"].toString();
@@ -2907,6 +3081,20 @@ class CaeWorkspace : public QObject {
         return;
       results(src.name);
     });
+    auto comparePane = new QComboBox;
+    comparePane->setObjectName("caePeerResult");
+    comparePane->addItem("选择本模型的另一结果…");
+    for (auto &src : cases)
+      if (src.model == w->active_model_name_ && src.params["exodus"] != file)
+        comparePane->addItem(src.name, src.params["exodus"]);
+    if (comparePane->count() > 1) {
+      f->addRow("垂直平铺", comparePane);
+      connect(comparePane, &QComboBox::currentIndexChanged, box, [=](int i) {
+        if (i > 0 && !panes->tileResult(comparePane->itemData(i).toString()))
+          notice("无法载入第二个结果文件");
+      });
+    } else
+      delete comparePane;
     auto current = ResultSource{w->active_model_name_, name, p};
     auto units = current.contract();
     notice(QString("%1  ·  %2  %3 %4 %5")
@@ -2952,6 +3140,7 @@ class CaeWorkspace : public QObject {
     arrows->setFixedWidth(arrows->sizeHint().width());
     arrows->setEnabled(vectors->count() > 0);
     a->addWidget(arrows);
+    qualityOverlay(l, deformation, frame);
     auto glyph = vtkSmartPointer<vtkGlyph3DMapper>::New();
     vtkNew<vtkArrowSource> arrow;
     glyph->SetSourceConnection(arrow->GetOutputPort());
@@ -2986,11 +3175,11 @@ class CaeWorkspace : public QObject {
     tabs->addTab(history, "历史输出");
     auto h = new QVBoxLayout(history);
     auto csv = current.csv();
-    auto lines = QFileInfo(csv).isFile()
-                     ? readText(csv).split('\n', Qt::SkipEmptyParts)
-                     : QStringList{};
-    if (!lines.empty()) {
-      auto fields = lines.takeFirst().trimmed().split(',');
+    QFile historyFile(csv);
+    if (!csv.isEmpty() &&
+        historyFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      auto fields =
+          QString::fromUtf8(historyFile.readLine()).trimmed().split(',');
       auto col = new QComboBox;
       col->setObjectName("caeCurve");
       col->addItems(fields.mid(1));
@@ -3001,20 +3190,14 @@ class CaeWorkspace : public QObject {
       summary->setObjectName("caeCurveValue");
       h->addWidget(summary);
       auto update = [=] {
-        QList<QPointF> points;
-        for (auto line : lines) {
-          auto parts = line.split(',');
-          bool okX, okY;
-          double x = parts.value(0).toDouble(&okX),
-                 y = parts.value(col->currentIndex() + 1).toDouble(&okY);
-          if (okX && okY && std::isfinite(x) && std::isfinite(y))
-            points << QPointF(x, y);
-        }
+        history::Reader reader(csv, col->currentText());
+        auto points = reader.plot();
         curve->set(points);
         curve->setProperty("samples", points.size());
         summary->setText(
             points.empty()
-                ? QString("无有效样本")
+                ? (reader.error.isEmpty() ? QString("无有效样本")
+                                          : reader.error)
                 : QString("%1 = %2 %3   ·   %4 = %5")
                       .arg(col->currentText())
                       .arg(points.last().y(), 0, 'g', 8)
@@ -3688,10 +3871,7 @@ class CaeWorkspace : public QObject {
           .object();
     }
     QString unit(QString field) const {
-      static const QMap<QString, QString> dimensions{{"ux_right", "length"},
-                                                     {"sxx_mean", "pressure"},
-                                                     {"T_mean", "temperature"}};
-      return contract()[dimensions.value(field)].toString();
+      return history::unit(contract(), field);
     }
   };
   QList<ResultSource> sources() const {
@@ -3727,13 +3907,19 @@ class CaeWorkspace : public QObject {
     if (labels.size() > 1)
       b->setCurrentIndex(1);
     auto field = choice(f, "共同变量", "caseField", {});
-    auto unit = edit(f, "共同单位（手动确认）", "caseUnit", "");
+    auto unit = edit(f, "源单位（核对）", "caseUnit", "");
+    auto output = choice(f, "显示单位", "caseOutput", {});
+    auto page = new QSpinBox;
+    page->setObjectName("casePage");
+    page->setMinimum(1);
+    page->setMaximum(1);
+    f->addRow("页码（每页 500 点）", page);
     grid(l, {"时间", "A", "B", "B − A"});
     auto compare = button(l, "比较相同时间点", "compareNow", [=] {
       table->setRowCount(0);
       if (unit->text().trimmed().isEmpty() || field->currentIndex() < 0 ||
           a->currentIndex() == b->currentIndex()) {
-        notice("请选择不同工况的共有变量并确认单位一致，数值不作换算");
+        notice("请选择不同工况的共有变量并核对源单位");
         return;
       }
       auto first = cases[a->currentIndex()], second = cases[b->currentIndex()];
@@ -3750,54 +3936,76 @@ class CaeWorkspace : public QObject {
           return;
         }
       }
-      QList<QMap<double, double>> series;
-      for (auto combo : {a, b}) {
-        QFile source(paths[combo->currentIndex()]);
-        if (!source.open(QIODevice::ReadOnly | QIODevice::Text)) {
-          notice("无法读取 CSV");
+      auto source = unit->text().trimmed();
+      auto dest = output->currentText();
+      double factor = 1, offset = 0;
+      if (!dest.isEmpty() && dest != source) {
+        if (first.unit(field->currentText()) != source ||
+            second.unit(field->currentText()) != source) {
+          notice("未知的变量单位，无法换算");
           return;
         }
-        auto header = QString::fromUtf8(source.readLine()).trimmed().split(',');
-        int idx = header.indexOf(field->currentText());
-        if (idx < 1 || header.first() != "time" ||
-            header.count(field->currentText()) != 1) {
-          notice("要求 time 为首列且变量唯一");
+        history::Unit from, to;
+        for (auto u : history::compatible(source)) {
+          if (u.name == source)
+            from = u;
+          if (u.name == dest)
+            to = u;
+        }
+        if (from.name.isEmpty() || to.name.isEmpty()) {
+          notice("不兼容的单位");
           return;
         }
-        QMap<double, double> values;
-        while (!source.atEnd()) {
-          auto line = QString::fromUtf8(source.readLine()).trimmed();
-          if (line.isEmpty())
-            continue;
-          auto cells = line.split(',');
-          bool ok, xok;
-          double x = cells.first().toDouble(&xok),
-                 y = cells.value(idx).toDouble(&ok);
-          if (!ok || !xok || !std::isfinite(x) || !std::isfinite(y) ||
-              values.contains(x)) {
-            notice("无效数据或重复时间，请核查来源");
-            return;
-          }
-          if (values.size() >= 10000) {
-            notice("单次对比限一万条记录，请先选取较短时程");
-            return;
-          }
-          values[x] = y;
-        }
-        series << values;
+        factor = from.scale / to.scale;
+        offset = (from.offset - to.offset) / to.scale;
       }
-      for (auto x : series[0].keys()) {
-        if (!series[1].contains(x))
+      history::Reader x(first.csv(), field->currentText()),
+          y(second.csv(), field->currentText());
+      auto fmt = [](double val) { return QString::number(val, 'g', 10); };
+      auto label = dest.isEmpty() ? source : dest;
+      table->setHorizontalHeaderLabels({"时间", "A (" + label + ")",
+                                        "B (" + label + ")",
+                                        "B − A (" + label + ")"});
+      int count = 0;
+      while (x.valid || y.valid) {
+        if (!y.valid || (x.valid && x.point.x() < y.point.x())) {
+          x.next();
           continue;
-        auto fmt = [](double val) { return QString::number(val, 'g', 10); };
-        auto y = series[0][x], z = series[1][x];
-        append({fmt(x), fmt(y), fmt(z), fmt(z - y)});
+        }
+        if (!x.valid || y.point.x() < x.point.x()) {
+          y.next();
+          continue;
+        }
+        double av = x.point.y() * factor + offset,
+               bv = y.point.y() * factor + offset;
+        if (!std::isfinite(av) || !std::isfinite(bv) ||
+            !std::isfinite(bv - av)) {
+          table->setRowCount(0);
+          notice("换算溢出");
+          return;
+        }
+        if (count / 500 == page->value() - 1)
+          append({fmt(x.point.x()), fmt(av), fmt(bv), fmt(bv - av)});
+        ++count;
+        x.next();
+        y.next();
       }
-      notice(QString("%1 · %2 (%3) · %4 个共同时间点 · 仅对齐，不插值")
-                 .arg(QFileInfo(w->project_path_).fileName(),
-                      field->currentText(), unit->text().trimmed())
-                 .arg(table->rowCount()));
+      if (!x.error.isEmpty() || !y.error.isEmpty()) {
+        table->setRowCount(0);
+        notice(!x.error.isEmpty() ? x.error : y.error);
+        return;
+      }
+      QSignalBlocker guard(page);
+      page->setMaximum(qMax(1, (count + 499) / 500));
+      notice(QString("%1 · %2 → %3 · %4 个共同时间点 · 第 %5 / %6 页 · 不插值")
+                 .arg(field->currentText(), source, label)
+                 .arg(count)
+                 .arg(page->value())
+                 .arg(page->maximum()));
     });
+    connect(page, &QSpinBox::valueChanged, box, [=] { compare->click(); });
+    connect(output, &QComboBox::currentIndexChanged, box,
+            [=] { table->setRowCount(0); });
     auto reset = [=] {
       table->setRowCount(0);
       unit->clear();
@@ -3826,9 +4034,22 @@ class CaeWorkspace : public QObject {
     connect(field, &QComboBox::currentIndexChanged, box, [=] {
       table->setRowCount(0);
       unit->clear();
+      output->clear();
+      if (field->currentIndex() < 0)
+        return;
+      auto src = cases[a->currentIndex()].unit(field->currentText());
+      if (src.isEmpty() ||
+          src != cases[b->currentIndex()].unit(field->currentText()))
+        return;
+      unit->setText(src);
+      for (auto u : history::compatible(src))
+        output->addItem(u.name);
+      output->setCurrentText(src);
     });
     connect(unit, &QLineEdit::textChanged, box, [=] {
       table->setRowCount(0);
+      QSignalBlocker guard(page);
+      page->setMaximum(1);
       notice("实际单位由输入模型确定，比较前请核对");
     });
     button(l, "关闭", "caeClose", [this] { close(); });
@@ -4972,8 +5193,11 @@ public:
     panes = new CaeViewports(w, [this](QString name) {
       if (!allowSwitch())
         return false;
-      if (name == w->active_model_name_)
+      if (name == w->active_model_name_) {
+        if (box && box->property("caeVisualization").toBool())
+          close();
         return true;
+      }
       return switchModel(name);
     });
     modelMenu();
@@ -5103,9 +5327,8 @@ public:
                     results(name);
                 });
                 if (title == "终止")
-                  action->setEnabled(
-                      running == name &&
-                      (!remote || !p["job_id"].toString().isEmpty()));
+                  action->setEnabled(running == name &&
+                                     (!remote || remote->canCancel()));
                 if (title == "结果")
                   action->setEnabled(
                       p["status"] == "Completed" &&
@@ -5150,7 +5373,9 @@ public:
         return;
       auto p = data(r);
       auto dir = QFileInfo(p["input"].toString()).absoluteDir();
-      QFile log(dir.filePath("run.log"));
+      auto count = p["recoveries"].toInt();
+      QFile log(dir.filePath(count ? QString("recover-%1.log").arg(count)
+                                   : "run.log"));
       if (log.open(QIODevice::WriteOnly)) {
         log.write(w->moose_panel_->log_text().mid(logStart).toUtf8());
         log.close();

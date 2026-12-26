@@ -23,7 +23,7 @@ class CaeRemoteJob final : public QObject {
   using Report = std::function<void(QVariantMap, bool)>;
   Report report;
   int errors = 0;
-  bool done = false;
+  bool done = false, cancelling = false;
 
   void finish(QString state, QString reason = {}) {
     if (done)
@@ -57,8 +57,14 @@ public:
     }
   }
   void cancel() {
-    if (!id.isEmpty() && finalState.isEmpty())
-      client.cancel_job(id);
+    if (!canCancel())
+      return;
+    cancelling = true;
+    report({{"reason", "终止请求发送中…"}}, false);
+    client.cancel_job(id);
+  }
+  bool canCancel() const {
+    return !done && !cancelling && !id.isEmpty() && finalState.isEmpty();
   }
   QString liveLog() const { return tail; }
   CaeRemoteJob(QObject *parent, const QVariantMap &p, Report onChange)
@@ -80,11 +86,12 @@ public:
             });
     connect(&client, &SimClient::job_cancel_finished, this,
             [this](bool ok, QJsonObject, QString error) {
-              if (!done)
-                report(
-                    {{"reason",
-                      ok ? QString("终止请求已发送，等待服务器确认") : error}},
-                    false);
+              if (done || !finalState.isEmpty())
+                return;
+              cancelling = ok;
+              report({{"reason",
+                       ok ? QString("终止请求已发送，等待服务器确认") : error}},
+                     false);
             });
     connect(&client, &SimClient::job_log_fetched, this,
             [this](bool ok, QString log, QString) {
@@ -94,12 +101,23 @@ public:
     connect(&client, &SimClient::job_fetched, this,
             [this](bool ok, QJsonObject body, QString error) {
               if (!ok || body["job_id"].toString() != id) {
+                auto why = error.isEmpty() ? QString("作业编号不匹配") : error;
                 if (++errors >= 3) {
-                  finish("Disconnected",
-                         error.isEmpty() ? "作业编号不匹配" : error);
+                  finish(
+                      "Disconnected",
+                      QString(
+                          "监控中断 · 请按原编号重新连接，核实服务器状态 · %1")
+                          .arg(why));
                   return;
                 }
+                report({{"reason", QString("查询失败 %1/3 · 正在重试 · %2")
+                                       .arg(errors)
+                                       .arg(why)}},
+                       false);
               } else {
+                if (errors)
+                  report({{"reason", cancelling ? "正在等待终止确认" : ""}},
+                         false);
                 errors = 0;
                 auto state = body["state"].toString();
                 if (state == "succeeded" || state == "failed" ||
@@ -109,8 +127,10 @@ public:
                                                     : "Terminated";
                   auto failure = body["failure"].toObject();
                   if (!failure.isEmpty())
-                    files["reason"] = QString::fromUtf8(
-                        QJsonDocument(failure).toJson(QJsonDocument::Compact));
+                    files["reason"] = (failure["code"].toString() + "  " +
+                                       failure["message"].toString())
+                                          .trimmed()
+                                          .left(240);
                   files["solver_id"] =
                       body["solver_identity"].toObject()["id"].toString();
                   report({{"status", "Downloading"}, {"state", state}}, false);

@@ -8,7 +8,10 @@ import time
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("-i", type=Path, required=True)
-source = parser.parse_args().i.read_text()
+parser.add_argument("--interrupt", action="store_true")
+parser.add_argument("--recover", action="store_true")
+args = parser.parse_args()
+source = args.i.read_text()
 import meshio
 import numpy as np
 from netCDF4 import Dataset
@@ -64,7 +67,18 @@ f = np.bincount(dofs.ravel(), (bt @ thermal).ravel(), minlength=points.size)
 fixed = np.r_[3 * nodes("left"), 3 * nodes("ysym") + 1, 3 * nodes("zsym") + 2]
 free = np.setdiff1d(np.arange(points.size), fixed)
 u = np.zeros(points.size)
-u[free] = spsolve(K[free][:, free], f[free])
+checkpoint = Path("model_out_cp/0001.rd")
+if args.recover:
+    with checkpoint.open("rb") as stream:
+        u[:] = np.load(stream, allow_pickle=False)
+    print("Recovered displacement from", checkpoint, flush=True)
+else:
+    u[free] = spsolve(K[free][:, free], f[free])
+    if args.interrupt:
+        checkpoint.parent.mkdir(exist_ok=True)
+        with checkpoint.open("wb") as stream:
+            np.save(stream, u)
+        raise SystemExit("Stopped after solving, before result export")
 strain = np.einsum("ijk,ik->ij", B, u[dofs]) - thermal
 stress = strain @ D
 energy = vol @ (strain * stress).sum(axis=1) / 2

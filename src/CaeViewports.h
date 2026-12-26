@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeHistory.h"
 #include "gmp/L10n.h"
 #include "gmp/MainWindow.h"
 #include "gmp/PropertyEditor.h"
@@ -66,6 +67,7 @@ class CaeViewports final : public QObject {
             .arg(pos + 1)
             .arg(model);
     QString job;
+    QVariantMap result;
     if (!file.isEmpty() && other && other->isVisible()) {
       if (model == w->active_model_name_) {
         if (auto root = w->find_root_item("Jobs"))
@@ -75,6 +77,7 @@ class CaeViewports final : public QObject {
                     .toMap()
                     .value("exodus") == file) {
               job = row->text(0);
+              result = row->data(0, PropertyEditor::kParamsRole).toMap();
               break;
             }
           }
@@ -84,6 +87,7 @@ class CaeViewports final : public QObject {
           for (const auto &e : m->model_entries)
             if (e.kind == "Jobs" && e.params.value("exodus") == file) {
               job = e.name;
+              result = e.params;
               break;
             }
       }
@@ -92,11 +96,29 @@ class CaeViewports final : public QObject {
     label->setProperty("job", job);
     label->setProperty("model", model);
     label->setProperty("source", file);
-    label->setToolTip(name + "\n" + file);
+    auto field = view->array_combo_->currentData().toString().section(':', -1);
+    auto contract =
+        QJsonDocument::fromJson(result.value("units").toByteArray()).object();
+    auto unit = history::unit(contract, field);
+    if (field == "T")
+      unit = contract["temperature"].toString();
+    if (field.startsWith("disp", Qt::CaseInsensitive))
+      unit = contract["length"].toString();
+    label->setProperty("unit", unit);
+    label->setProperty("field", field);
+    label->setProperty("frame", view->current_time_step_index());
+    label->setToolTip(QStringList{name, job, result.value("job_id").toString(),
+                                  result.value("input").toString(), file,
+                                  result.value("units").toString()}
+                          .join("\n"));
     auto text = name;
     if (!source.isEmpty() && other && other->isVisible())
       text = QString(zh ? "视口 %1   ·   %2   ·   模型 %3" : "Viewport %1   ·   %2   ·   Model %3")
                  .arg(pos + 1).arg(source, model);
+    if (!job.isEmpty())
+      text += QString("  ·  %1 %2  ·  F%3")
+                  .arg(field, unit)
+                  .arg(view->current_time_step_index());
     label->setText(label->fontMetrics().elidedText(
         text, Qt::ElideMiddle, qMax(80, label->width() - 22)));
     auto bg = current ? (selected ? "#1068a7" : "#50565e") : "#d7dce2";
@@ -104,6 +126,15 @@ class CaeViewports final : public QObject {
                            .arg(bg, current ? "white" : "#233649");
     if (label->styleSheet() != style)
       label->setStyleSheet(style);
+  }
+  void watch(VtkViewer *viewer) {
+    auto changed = [this] {
+      if (!busy && !pinned.isEmpty())
+        refresh();
+    };
+    connect(viewer->time_slider_, &QSlider::valueChanged, this, changed);
+    connect(viewer->array_combo_, &QComboBox::currentIndexChanged, this,
+            changed);
   }
   void ensurePeer() {
     if (peer)
@@ -121,6 +152,7 @@ class CaeViewports final : public QObject {
     layout->addWidget(secondary);
     peer = new VtkViewer(other);
     peer->setObjectName("caePeerViewer");
+    watch(peer);
     peer->control_nav_->parentWidget()->hide();
     peer->set_result_history_enabled(false);
     peer->setMinimumSize(0, 0);
@@ -165,6 +197,19 @@ class CaeViewports final : public QObject {
           QFileInfo(model.mesh_snapshot.mesh_path).isFile())
         settings["current_file"] = model.mesh_snapshot.mesh_path;
       loadPeer(settings, pose);
+      // When opening a new pair, align by output time, never by frame
+      // number. Restoring a saved layout still honors both saved frames.
+      auto source = w->viewer_;
+      int frame = source->current_time_step_index();
+      if (peerModule == 11 && frame >= 0 &&
+          frame < int(source->time_steps_.size())) {
+        for (int i = 0; i < int(peer->time_steps_.size()); ++i) {
+          if (peer->time_steps_[i] != source->time_steps_[frame])
+            continue;
+          peer->set_time_step_index(i);
+          break;
+        }
+      }
     }
     refresh();
   }
@@ -211,6 +256,8 @@ class CaeViewports final : public QObject {
     if (pinned.isEmpty())
       return {};
     return {{"other_model", pinned},
+            {"other_job", secondary->property("job")},
+            {"other_array", peer->array_combo_->currentData()},
             {"active_side", slot},
             {"horizontal", canvas->orientation() == Qt::Vertical},
             {"camera", camera(w->viewer_)},
@@ -234,6 +281,26 @@ class CaeViewports final : public QObject {
     tile(layout.value("horizontal").toBool() ? Qt::Vertical : Qt::Horizontal,
          name, layout.value("active_side").toInt() == 1,
          layout.value("other_camera").toString());
+    if (name == w->active_model_name_ &&
+        !layout.value("other_job").toString().isEmpty()) {
+      auto root = w->find_root_item("Jobs");
+      QString file;
+      for (int i = 0; root && i < root->childCount(); ++i) {
+        auto r = root->child(i);
+        if (r->text(0) == layout.value("other_job").toString())
+          file = r->data(0, PropertyEditor::kParamsRole)
+                     .toMap()
+                     .value("exodus")
+                     .toString();
+      }
+      if (!QFileInfo(file).isFile()) {
+        single();
+        return;
+      }
+      loadPeer(
+          {{"current_file", file}, {"array_key", layout.value("other_array")}},
+          layout.value("other_camera").toString());
+    }
     peer->set_time_step_index(layout.value("other_time").toInt());
     w->viewer_->set_time_step_index(layout.value("time").toInt());
     restoreCamera(w->viewer_, layout.value("camera").toString());
@@ -265,6 +332,7 @@ public:
     canvas = w->findChild<QSplitter *>("caeCanvas");
     active = canvas->widget(0);
     title = active->findChild<QLabel *>("caeViewportTitle");
+    watch(w->viewer_);
     auto menu = new QMenu("视口", w);
     menu->setObjectName("viewportMenu");
     w->menuBar()->insertMenu(w->view_menu_->menuAction(), menu);
@@ -336,6 +404,22 @@ public:
     caption(title, slot, w->active_model_name_, w->viewer_, true);
     if (!pinned.isEmpty())
       caption(secondary, 1 - slot, pinned, peer, false);
+  }
+  bool tileResult(QString file) {
+    if (!QFileInfo(file).isFile())
+      return false;
+    tile(Qt::Horizontal, w->active_model_name_);
+    loadPeer({{"current_file", file},
+              {"array_key", w->viewer_->array_combo_->currentData()}},
+             camera(w->viewer_));
+    if (peer->current_file() != file) {
+      single();
+      return false;
+    }
+    peer->set_time_step_index(peer->time_step_count() - 1);
+    w->set_project_dirty(true);
+    refresh();
+    return true;
   }
   bool activatePinned(const QString &name) {
     if (busy || name != pinned || name == w->active_model_name_)

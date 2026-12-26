@@ -1,0 +1,26 @@
+1/2 Test #4: gmp_project_store ................   Passed    0.50 sec
+2/2 Test #6: gmp_job_progress .................   Passed    0.05 sec
+100% tests passed out of 2
+
+dispatch
+R23 PASS snapshot drift rejected, checkpoint resumed, identical CSV
+R11 MCP PASS read_only dry_run apply replay stale_revision revoke
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 1
+cae_ui_r11_dispatch PASS
+
+post
+R23 PASS confirmed termination QVariant(QString, "job_20261226_224436_6duo3i")
+R23 PASS MCP read terminal state by job id
+R23 PASS quality 594
+R23 PASS same-model QVariant(QString, "Heat-20.run_3") QVariant(QString, "T") QVariant(QString, "K")
+R23 PASS m-mm K-C pressure energy 100001 rows 201 pages duplicate rejected
+R23 PASS paired Heat-20 Heat-40 both T K F1
+R15 PASS paired Exodus Heat-20 Heat-40
+MCP 只读自测通过 · 握手、工具清单、会话和 34 个对象一致 · 版本 1
+cae_ui_r11_post PASS
+
+127.0.0.1 - - [26/Dec/2026 22:44:39] state at cancellation: running
+127.0.0.1 - - [26/Dec/2026 22:44:40] cancel status 202
+R23 PASS job_20261226_224436_6duo3i submits=1 cancels=1 dropped=5
+Isolated Sanic GET regression: old Content-Length 0: 1/1 body not consumed; relay without body: 0/3. All HTTP 200.
+R23 MP4 decoded and checked · 29 chapters · max timestamp deviation 0.003 s
