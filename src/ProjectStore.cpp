@@ -690,7 +690,18 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
         if (entry.kind == "Parts" || entry.kind == "Features")
           resolve("sketch", "Sketches");
         if (entry.kind == "Parts") resolve("feature", "Features");
-        if (entry.kind == "Features") resolve("parent_feature", "Features");
+        if (entry.kind == "Features") {
+          resolve("parent_feature", "Features");
+          auto parents = entry.params.value("additional_parents").toStringList();
+          for (auto& parent : parents) {
+            const auto matches = originalNames.value("Features").value(parent);
+            if (matches.size() == 1)
+              parent = matches.first();
+            else
+              entry.params["unresolved_additional_parents"] = parent;
+          }
+          if (!parents.isEmpty()) entry.params["additional_parents"] = parents;
+        }
       }
       data.gmsh_settings = parse_settings_node(root["gmsh"], {});
       data.moose_settings =

@@ -31,6 +31,8 @@
 
 **特征重建期间先检查忙碌状态。** 若 `cae_session_get` 返回 `editor_busy=true`，等待桌面结束编辑，再重新读取版本和对象。重建取消会保留已暂存的参数。读到 `pending=true` 时需确认是否已重新生成。核对 `suppressed` 和 `regeneration_failed` 可区分手动抑制与重建失败导致的抑制。见 [R16 工字梁示例](p0-r16/verification.md)。
 
+**读回特征链时检查所有父项。** 在对象参数中，`parent_feature` 是主父项，`additional_parents` 列出其余直接父项。旧项目缺少这个列表时按空列表处理。`ShellFromSolid` 表示从实体生成壳，`shell_targets` 记录转换前的目标体域。检查部件的 `region_dim` 与 `gmsh_volume_tags` 是否仍表示有实体，避免把局部转壳当作整个部件转壳。见[刚体与工字梁读回示例](p0-r16b/verification.md)。
+
 **并排视口共用一个桌面桥接端口。** 单击目标视口后先调用 `cae_session_get`，检查 `model_name` 和 `model_attributes`（说明及已填物理常数，旧工程可为空）。切到另一个模型会更新会话，即使工程路径相同也要重取 `session_id`、`project_uuid` 和 `model_revision`，再读回模型。遇到 `SESSION_MISMATCH` 时先确认当前模型，禁止直接重放旧写请求。见 [R15 双视口示例](p0-r15/verification.md)。
 
 1. Windows 解压整个安装包，确认 `gmp_ise.exe`、`gmp_mcp.exe` 和运行库在同一目录。macOS 源码构建产物位于 `build/`。用同一版本的两个程序。

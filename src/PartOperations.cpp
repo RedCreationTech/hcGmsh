@@ -227,9 +227,9 @@ class PartOperations final : public QWidget {
     back->setVisible(p == Origin || p == Edge || p == Target || p == Axis ||
                      p == OnEdge || p == Preview || p == Three || p == Limit ||
                      p == Point || p == EdgeFirst);
-    if (p == ExtendFace || p == DatumCut || p == PathPoints || p == EdgePoint ||
-        p == Parameter || p == ImprintPreview ||
-        (p == Method && solids.Extent() > 1))
+    if ((p == Cells && shellSelection) || p == ExtendFace || p == DatumCut ||
+        p == PathPoints || p == EdgePoint || p == Parameter ||
+        p == ImprintPreview || (p == Method && solids.Extent() > 1))
       back->show();
     dragStart.reset();
     done->setVisible(p == Assign || boxPhase());
@@ -270,7 +270,21 @@ class PartOperations final : public QWidget {
     raise();
     update();
   }
+  bool showingRelations = false;
+  QList<TopoDS_Edge> relatedEdges;
+  void clearRelations() {
+    if (!showingRelations)
+      return;
+    showingRelations = false;
+    relatedEdges.clear();
+    update();
+  }
+  bool shellSelection = false;
+  QList<QSet<int>> selectionHistory;
   void cancel() {
+    clearRelations();
+    shellSelection = false;
+    selectionHistory.clear();
     replaceIndex = -1;
     editingRecords.clear();
     orienting = false;
@@ -298,7 +312,7 @@ class PartOperations final : public QWidget {
     marks.clear();
     phaseTo(Idle);
   }
-  bool load() {
+  bool load(bool forReplay = false) {
     auto active = w->active_part_item();
     auto parts = rows(root("Parts"));
     if (!active) {
@@ -343,8 +357,8 @@ class PartOperations final : public QWidget {
     if (regionDim != 3)
       TopExp::MapShapes(shape, regionDim == 2 ? TopAbs_FACE : TopAbs_EDGE,
                         regions);
-    if (!regionCount() ||
-        (regionDim != 3 && w->module_tabs_->currentIndex() != 2)) {
+    if (!regionCount() || (!forReplay && regionDim != 3 &&
+                           w->module_tabs_->currentIndex() != 2)) {
       say("所选部件没有可用实体");
       return false;
     }
@@ -506,13 +520,20 @@ class PartOperations final : public QWidget {
         failed->revision == w->model_session_.revision() &&
         rebuildLabel->isVisible();
     if (shape.IsNull() || !v->renderer_ ||
-        (w->module_tabs_->currentIndex() != 2 && phase == Idle && !markFailure))
+        (w->module_tabs_->currentIndex() != 2 && phase == Idle &&
+         !markFailure && !showingRelations))
       return;
     if (!part() || dataOf(part())["brep"].toString() != file)
       return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     try {
+      if (showingRelations) {
+        p.setPen(QPen(QColor("#ffab32"), 2));
+        for (const auto &edge : relatedEdges)
+          p.drawPolyline(projectedEdge(edge));
+        return;
+      }
       if (markFailure) {
         const auto at = project(failed->point);
         p.setPen(QPen(QColor("#ff6347"), 3));
@@ -980,7 +1001,49 @@ class PartOperations final : public QWidget {
     require(std::abs(offset) > 1e-7, "体域位置不明确，无法恢复指派");
     return offset > 0 ? 1 : -1;
   }
-  void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false) {
+  void checkSolidInstances(Row *r) const {
+    if (dataOf(r)["part_type"] != "DiscreteRigid")
+      return;
+    for (auto instance : rows(root("Assembly")))
+      require(dataOf(instance)["part"] != r->text(0),
+              "离散刚体仍被实例 " + instance->text(0) +
+                  " 引用，请先移除该实例");
+  }
+  // Retain unselected cells and their boundaries. Each remaining free face
+  // occurs once, including an interface between two removed cells.
+  void fromSolid(const QStringList &targets) {
+    const auto parents = parentGroups();
+    require(!targets.isEmpty() && !targets.contains(QString()) &&
+                parents.size() == solids.Extent() &&
+                QSet<QString>(parents.begin(), parents.end()).size() ==
+                    parents.size(),
+            "无法确认原体域，请检查父特征");
+    for (const auto &target : targets)
+      require(parents.contains(target), "转壳目标体失效：" + target);
+    BRep_Builder builder;
+    TopoDS_Compound result;
+    builder.MakeCompound(result);
+    TopTools_IndexedMapOfShape retained, faces;
+    for (int i = 1; i <= solids.Extent(); ++i) {
+      if (targets.contains(parents[i - 1]))
+        continue;
+      builder.Add(result, solids(i));
+      TopExp::MapShapes(solids(i), TopAbs_FACE, retained);
+    }
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    shellArea = 0;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      if (retained.Contains(faces(i)))
+        continue;
+      builder.Add(result, faces(i));
+      shellArea += area(faces(i));
+    }
+    require(shellArea > 1e-8, "所选体没有可转换的独立面");
+    commit(result, false, false, targets);
+  }
+  void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false,
+              const QStringList &shellTargets = {}) {
+    const bool converting = !shellTargets.isEmpty();
     auto r = part();
     require(r && dataOf(r)["brep"].toString() == file,
             "部件已改变，请取消并重新选择");
@@ -1000,8 +1063,11 @@ class PartOperations final : public QWidget {
       before += mass(solids(i));
     for (int i = 1; i <= map.Extent(); ++i)
       after += mass(map(i));
-    require(after > 1e-9, "操作会移除整个部件");
-    const bool partitioning = !cut && !baseFeature;
+    require(converting || after > 1e-9, "操作会移除整个部件");
+    const bool partitioning = !cut && !baseFeature && !converting;
+    const bool surfaceOnly = converting && map.IsEmpty();
+    if ((!replay || replay->last == replay->target) && !surfaceOnly)
+      checkSolidInstances(r);
     QStringList keys, oldKeys, oldGroups;
     if (partitioning) {
       keys = partitionKeys(map);
@@ -1021,7 +1087,7 @@ class PartOperations final : public QWidget {
         require(after > before + 1e-8, "未增加实体体积，请检查轮廓与方向");
       else
         require(after < before - 1e-8, "未移除材料，请检查轮廓与方向");
-    } else if (!baseFeature)
+    } else if (partitioning)
       require((lowerDimension() ? map.Extent() == solids.Extent()
                                 : map.Extent() > solids.Extent()) &&
                   std::abs(after - before) < before * 1e-7,
@@ -1048,13 +1114,14 @@ class PartOperations final : public QWidget {
     scope.temporary = token.toStdString();
     gmsh::model::add(scope.temporary);
     gmsh::vectorpair tags;
-    const bool hasShell = cut && shell();
+    const bool hasShell = converting || (cut && shell());
+    std::vector<int> skin;
     gmsh::model::occ::importShapes(brep.toStdString(), tags, !hasShell, "brep");
     gmsh::model::occ::synchronize();
     if (hasShell) {
       gmsh::vectorpair surfaces;
       gmsh::model::getEntities(surfaces, 2);
-      std::vector<int> skin;
+
       for (auto [dim, tag] : surfaces) {
         std::vector<int> parents, children;
         gmsh::model::getAdjacencies(dim, tag, parents, children);
@@ -1062,7 +1129,8 @@ class PartOperations final : public QWidget {
           skin.push_back(tag);
       }
       require(!skin.empty(), "未能生成独立壳面");
-      gmsh::model::addPhysicalGroup(2, skin, -1, "Shell");
+      if (!converting)
+        gmsh::model::addPhysicalGroup(2, skin, -1, "Shell");
       tags.clear();
       gmsh::model::getEntities(tags, 3);
     }
@@ -1071,7 +1139,12 @@ class PartOperations final : public QWidget {
     QStringList names;
     PhysicalGroupManifest manifest;
     manifest.mesh_path = mesh;
-    manifest.mesh_dim = 3;
+    manifest.mesh_dim = surfaceOnly ? 2 : 3;
+    auto retainedGroups = converting ? parentGroups() : QStringList{};
+    for (const auto &target : shellTargets)
+      retainedGroups.removeAll(target);
+    require(!converting || retainedGroups.size() == map.Extent(),
+            "保留体域与原实体不匹配");
     for (int i = 0; i < map.Extent(); i++) {
       auto [dim, tag] = tags.at(i);
       require(dim == 3, "区域不是实体");
@@ -1083,7 +1156,9 @@ class PartOperations final : public QWidget {
               "体域顺序不明确，请重新切分");
       ids << tag;
       auto name = QString("cell_%1_%2").arg(token.left(8)).arg(i + 1);
-      if (replay && (baseFeature || cut)) {
+      if (converting)
+        name = retainedGroups.at(i);
+      else if (replay && (baseFeature || cut)) {
         auto existing =
             tokens(dataOf(replay->target)["cell_groups"].toString());
         if (existing.size() == 1 && map.Extent() == 1)
@@ -1110,6 +1185,37 @@ class PartOperations final : public QWidget {
       entry.entity_count = 1;
       manifest.groups << entry;
     }
+    QStringList shellGroups;
+    if (converting) {
+      const auto previous =
+          replay ? tokens(dataOf(replay->target)["shell_groups"].toString())
+                 : QStringList{};
+      require(!replay || previous.size() == int(skin.size()),
+              "转壳面数量改变，请复核原面域");
+      TopTools_IndexedMapOfShape freeFaces;
+      for (TopExp_Explorer it(result, TopAbs_FACE, TopAbs_SOLID); it.More();
+           it.Next())
+        freeFaces.Add(it.Current());
+      require(freeFaces.Extent() == int(skin.size()), "壳面与网格区域数量不符");
+      for (int i = 0; i < freeFaces.Extent(); ++i) {
+        double x, y, z;
+        gmsh::model::occ::getCenterOfMass(2, skin[i], x, y, z);
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(freeFaces(i + 1), props);
+        require(props.CentreOfMass().Distance(gp_Pnt(x, y, z)) < span * 1e-6,
+                "壳面顺序不明确，请检查所选体");
+        PhysicalGroupEntry entry;
+        entry.name = replay
+                         ? previous.at(i)
+                         : QString("face_%1_%2").arg(token.left(8)).arg(i + 1);
+        entry.dim = 2;
+        entry.tags = {gmsh::model::addPhysicalGroup(2, {skin[i]}, -1,
+                                                    entry.name.toStdString())};
+        entry.entity_count = 1;
+        manifest.groups << entry;
+        shellGroups << entry.name;
+      }
+    }
     QString err;
     double savedCurvature = 0;
     gmsh::option::getNumber("Mesh.MeshSizeFromCurvature", savedCurvature);
@@ -1128,10 +1234,13 @@ class PartOperations final : public QWidget {
     gmsh::model::mesh::getNodes(nodes, coords, uv);
     manifest.node_count = nodes.size();
     QMap<int, std::unordered_set<size_t>> connectivity;
-    for (int i = 0; i < ids.size(); i++) {
+    for (int i = 0; i < manifest.groups.size(); i++) {
       std::vector<int> types;
       std::vector<std::vector<size_t>> elems, indices;
-      gmsh::model::mesh::getElements(types, elems, indices, 3, ids[i].toInt());
+      const bool faceGroup = i >= ids.size();
+      gmsh::model::mesh::getElements(types, elems, indices, faceGroup ? 2 : 3,
+                                     faceGroup ? skin.at(i - ids.size())
+                                               : ids[i].toInt());
       if (partitioning && map.Extent() > 1) {
         auto &used = connectivity[ids[i].toInt()];
         for (const auto &block : indices)
@@ -1143,6 +1252,8 @@ class PartOperations final : public QWidget {
       manifest.element_count += manifest.groups[i].element_count;
       if (!types.empty() && types.front() == 4)
         manifest.element_type = "TET4";
+      if (surfaceOnly && !types.empty() && types.front() == 2)
+        manifest.element_type = "TRI3";
     }
     int interfaces =
         connectivity.isEmpty() ? 0 : sharedInterfaces(connectivity);
@@ -1156,21 +1267,27 @@ class PartOperations final : public QWidget {
     manifest.mesh_sha256 = hash.result().toHex();
     auto name = w->unique_child_name(
         root("Features"),
-        !cut      ? (partitionMethod.startsWith("Edge")  ? "Partition edge-1"
-                     : partitionMethod == "ShortestPath" ? "Partition face-1"
-                                                         : "Partition cell-1")
-        : shell() ? "Shell extrude-1"
+        converting ? "Shell from solid-1"
+        : !cut     ? (partitionMethod.startsWith("Edge")  ? "Partition edge-1"
+                      : partitionMethod == "ShortestPath" ? "Partition face-1"
+                                                          : "Partition cell-1")
+        : shell()  ? "Shell extrude-1"
         : operation == "SolidExtrude"     ? "Solid extrude-1"
         : operation == "IntersectExtrude" ? "Intersect extrude-1"
                                           : "Cut extrude-1");
-    QVariantMap geo{{"brep", brep},
-                    {"mesh", mesh},
-                    {"gmsh_volume_tags", ids},
-                    {"gmsh_volume_tag", ids.first()},
-                    {"cell_groups", names.join(" ")},
-                    {"volume", after},
-                    {"shell_area", hasShell ? shellArea : 0.},
-                    {"shared_interfaces", interfaces}};
+    QVariantMap geo{
+        {"brep", brep},
+        {"mesh", mesh},
+        {"gmsh_volume_tags", ids},
+        {"gmsh_volume_tag", ids.value(0, 0)},
+        {"region_dim", surfaceOnly ? 2 : 3},
+        {"region_groups", surfaceOnly ? shellGroups.join(" ") : QString()},
+        {"shell_groups", shellGroups.join(" ")},
+        {"solid_to_shell", converting},
+        {"cell_groups", names.join(" ")},
+        {"volume", after},
+        {"shell_area", hasShell ? shellArea : 0.},
+        {"shared_interfaces", interfaces}};
     QList<ModelEdit> edits;
     if (replay) {
       name = replay->target->text(0);
@@ -1193,8 +1310,24 @@ class PartOperations final : public QWidget {
     } else {
       auto params = geo;
       params["part"] = r->text(0);
-      params["type"] = cut ? operation : QString("Partition");
+      params["type"] = converting ? QString("ShellFromSolid")
+                       : cut      ? operation
+                                  : QString("Partition");
       params["parent_feature"] = dataOf(r)["feature"];
+      // A new operation consumes the combined result of every live branch.
+      // Keep the current tip as primary support for sketch-plane editing.
+      QStringList tips;
+      for (auto node : history(r)) {
+        auto fields = dataOf(node);
+        if (fields["suppressed"].toBool())
+          continue;
+        for (auto name : parentNames(fields))
+          tips.removeAll(name);
+        tips << node->text(0);
+      }
+      tips.removeAll(params["parent_feature"].toString());
+      if (!tips.isEmpty())
+        params["additional_parents"] = tips;
       auto xyz = [](auto a) { return QVariantList{a.X(), a.Y(), a.Z()}; };
       if (cut) {
         ModelEdit sketch;
@@ -1208,6 +1341,8 @@ class PartOperations final : public QWidget {
         edits << sketch;
         params["sketch"] = sketch.name;
         params.insert(extrusionParams());
+      } else if (converting) {
+        params["shell_targets"] = shellTargets.join(" ");
       } else {
         params.insert(partitionSpec);
         params["partition_method"] = partitionMethod;
@@ -1241,7 +1376,11 @@ class PartOperations final : public QWidget {
     cancel();
     shape = result;
     file = brep;
-    groups = names;
+    groups = surfaceOnly ? shellGroups : names;
+    regionDim = manifest.mesh_dim;
+    regions.Clear();
+    if (surfaceOnly)
+      TopExp::MapShapes(shape, TopAbs_FACE, regions);
     solids.Clear();
     TopExp::MapShapes(shape, TopAbs_SOLID, solids);
     w->model_tree_adapter_->project_document();
@@ -1249,7 +1388,7 @@ class PartOperations final : public QWidget {
     w->refresh_module_pages();
     w->gmsh_panel_->note_external_model_loaded("part: " + part()->text(0),
                                                brep);
-    emit w->gmsh_panel_->volume_groups(names);
+    emit w->gmsh_panel_->volume_groups(groups);
     emit w->gmsh_panel_->mesh_written(mesh);
     emit w->gmsh_panel_->mesh_manifest(manifest.to_variant_map());
     w->module_tabs_->setCurrentIndex(1);
@@ -1592,6 +1731,20 @@ class PartOperations final : public QWidget {
     commit(result, false);
   }
 
+  static QStringList parentNames(const QVariantMap &fields) {
+    auto names = fields.value("additional_parents").toStringList();
+    auto primary = fields.value("parent_feature").toString();
+    if (!primary.isEmpty())
+      names.prepend(primary);
+    return names;
+  }
+  static bool parentsReady(const QVariantMap &fields,
+                           const QSet<QString> &enabled) {
+    for (const auto &name : parentNames(fields))
+      if (!enabled.contains(name))
+        return false;
+    return true;
+  }
   // Stable topological order: two children of one parent may coexist. The
   // replay order of independent operations follows their creation order.
   QList<Row *> history(Row *r) {
@@ -1602,15 +1755,15 @@ class PartOperations final : public QWidget {
       if (d["part"] != r->text(0))
         continue;
       require(!names.contains(f->text(0)) &&
-                  !d.contains("unresolved_parent_feature"),
+                  !d.contains("unresolved_parent_feature") &&
+                  !d.contains("unresolved_additional_parents"),
               "父特征引用不唯一，请先修复引用");
       names.insert(f->text(0));
       remaining << f;
     }
     while (!remaining.empty()) {
       auto it = std::find_if(remaining.begin(), remaining.end(), [&](Row *f) {
-        auto parent = dataOf(f)["parent_feature"].toString();
-        return parent.isEmpty() || emitted.contains(parent);
+        return parentsReady(dataOf(f), emitted);
       });
       require(it != remaining.end(), "特征缺少父项或存在循环，请检查父特征");
       auto f = *it;
@@ -1631,13 +1784,13 @@ class PartOperations final : public QWidget {
       index.insert(f->text(0), f);
     for (int i = 0; i < chain.size(); ++i) {
       auto f = chain[parents ? chain.size() - 1 - i : i];
-      auto parent = index.value(dataOf(f)["parent_feature"].toString());
-      if (!parent)
-        continue;
-      if (parents && chosen.contains(f))
-        chosen.insert(parent);
-      if (!parents && chosen.contains(parent))
-        chosen.insert(f);
+      for (const auto &name : parentNames(dataOf(f))) {
+        auto parent = index.value(name);
+        if (parents && chosen.contains(f))
+          chosen.insert(parent);
+        if (!parents && chosen.contains(parent))
+          chosen.insert(f);
+      }
     }
     return chosen;
   }
@@ -1751,7 +1904,7 @@ class PartOperations final : public QWidget {
                 dataOf(r).value("base_shape", "Solid") == "Solid",
             "重新生成需要三维实体基体");
     w->model_tree_->setCurrentItem(r);
-    require(load() && part() == r, "无法读取上一次保存的部件");
+    require(load(true) && part() == r, "无法读取上一次保存的部件");
     if (action == "delete") {
       require(!plan.affected.contains(base),
               "请从部件菜单删除包含基本特征的整个部件");
@@ -1771,7 +1924,7 @@ class PartOperations final : public QWidget {
       bool disabled = d["suppressed"].toBool();
       const bool autoSuppressed = d["regeneration_failed"].toBool();
       if ((action == "edit" || action == "regenerate") && autoSuppressed &&
-          (!i || enabled.contains(d["parent_feature"].toString())))
+          (!i || parentsReady(d, enabled)))
         disabled = false;
       if ((action == "suppress" || action == "keep") &&
           plan.affected.contains(f))
@@ -1790,8 +1943,7 @@ class PartOperations final : public QWidget {
             f, {{"suppressed", disabled}, {"regeneration_failed", retryLater}});
       if (disabled)
         continue;
-      require(!i || enabled.contains(d["parent_feature"].toString()),
-              "请先恢复父特征");
+      require(!i || parentsReady(d, enabled), "请先恢复父特征");
       enabled.insert(f->text(0));
       active << f;
       QVariantMap values;
@@ -1812,6 +1964,12 @@ class PartOperations final : public QWidget {
       plan.definitions.insert(f, d);
     }
     plan.last = active.last();
+    // Attribute an invalid assembly to the requested change, before
+    // replaying the base or producing any temporary geometry.
+    if (plan.definitions[plan.last]["type"] != "ShellFromSolid") {
+      plan.target = focus;
+      checkSolidInstances(r);
+    }
     plan.target = base;
     auto sketch = byName("Sketches", dataOf(base)["sketch"].toString());
     require(sketch, "找不到基础草图");
@@ -1866,7 +2024,9 @@ class PartOperations final : public QWidget {
       plan.target = active[i];
       checkpoint(i, plan.target);
       auto d = plan.definitions[plan.target];
-      if (machiningType(d["type"].toString())) {
+      if (d["type"] == "ShellFromSolid") {
+        fromSolid(tokens(d["shell_targets"].toString()));
+      } else if (machiningType(d["type"].toString())) {
         replayExtrusion(d);
       } else {
         require(d["type"] == "Partition", "不支持的后继特征");
@@ -1988,7 +2148,7 @@ class PartOperations final : public QWidget {
       return false;
     if (plan.cancelled) {
       selected.clear();
-      safe([this] { load(); });
+      safe([this] { load(true); });
       rebuildLabel->setText("已取消重新生成 · 原几何、网格和特征定义保持不变");
       rebuildLabel->setStyleSheet("");
       displayRebuild(false);
@@ -2030,7 +2190,7 @@ class PartOperations final : public QWidget {
       auto error = hint->text();
       auto object = plan.target ? plan.target->text(0) : focus->text(0);
       selected.clear();
-      safe([this] { load(); });
+      safe([this] { load(true); });
       if (plan.target)
         w->model_tree_->setCurrentItem(plan.target);
       if (failed && failed->edgeFailure && referenceEdge.size() == 2) {
@@ -2086,7 +2246,7 @@ class PartOperations final : public QWidget {
     cancel();
     w->module_tabs_->setCurrentIndex(1);
     w->model_tree_->setCurrentItem(ownerPart);
-    require(load() && part() == ownerPart, "无法载入所属部件");
+    require(load(true) && part() == ownerPart, "无法载入所属部件");
     readExtrusion(d);
     require(profile.from_yaml_string(dataOf(sketch)["data"].toString()),
             "无法恢复加工轮廓");
@@ -2173,7 +2333,7 @@ class PartOperations final : public QWidget {
     editor.setObjectName("secondaryFeatureDialog");
     QFormLayout layout(&editor);
     layout.addRow("名称", new QLabel(f->text(0)));
-    layout.addRow("父特征", new QLabel(d["parent_feature"].toString()));
+    layout.addRow("父特征", new QLabel(parentNames(d).join("、")));
     layout.addRow("运算", new QLabel(cut ? operationName(d["type"].toString())
                                          : "切分 · 平面"));
     auto xyz = [](gp_XYZ p) {
@@ -2245,6 +2405,11 @@ class PartOperations final : public QWidget {
     }
   }
 
+  void featureMessage(const QString &message) {
+    w->console_->appendPlainText(message);
+    auto scroll = w->console_->verticalScrollBar();
+    scroll->setValue(scroll->maximum());
+  }
   void featureAction(Row *f, QString action) {
     if (!f || w->active_sketch_doc_ || w->active_ui_context_.mesh_running ||
         w->active_job_item_)
@@ -2255,11 +2420,40 @@ class PartOperations final : public QWidget {
     int i = chain.indexOf(f);
     require(i >= 0, "未找到此特征");
     auto d = dataOf(f);
+    if (action == "query") {
+      QStringList children;
+      for (auto child : chain)
+        if (parentNames(dataOf(child)).contains(f->text(0)))
+          children << child->text(0);
+      QStringList info{f->text(0), d["type"].toString(),
+                       d["suppressed"].toBool() ? "已抑制"
+                       : d["pending"].toBool()  ? "待重新生成"
+                                                : "活动",
+                       "父特征 · " + parentNames(d).join("、"),
+                       "子特征 · " + children.join("、")};
+      const QMap<QString, QString> parameters{
+          {"distance", d["type"] == "Revolve" ? "角度" : "距离"},
+          {"depth", "深度"},
+          {"partition_method", "切分方法"},
+          {"shell_targets", "转壳目标体"},
+          {"volume", "体积 (mm³)"},
+          {"shell_area", "壳面积 (mm²)"}};
+      for (auto it = parameters.cbegin(); it != parameters.cend(); ++it)
+        if (d.contains(it.key()))
+          info << it.value() + " = " + d[it.key()].toString();
+      featureMessage(info.join("  /  "));
+      say("已在消息区显示特征信息 · " + f->text(0));
+      return;
+    }
     if (action == "rename")
       return w->rename_item(f);
     if (d["suppressed"].toBool() &&
         (action == "edit" || action == "sketch" || action == "path")) {
       say("请先恢复被抑制的特征");
+      return;
+    }
+    if (action == "edit" && d["type"] == "ShellFromSolid") {
+      say("此壳由所选体生成，可抑制或删除后重新选取");
       return;
     }
     if (action == "edit" && d["type"] == "Partition" &&
@@ -2301,16 +2495,56 @@ class PartOperations final : public QWidget {
     for (auto item : chain) {
       if (!affected.contains(item))
         continue;
-      const auto parent = dataOf(item)["parent_feature"].toString();
+      const auto parent = parentNames(dataOf(item)).join("、");
       impact << item->text(0) +
                     (parent.isEmpty() ? QString() : "   ←   " + parent);
     }
     if (action == "parents" || action == "children") {
-      QMessageBox info(QMessageBox::Information,
-                       upstream ? "显示父特征" : "显示子特征",
-                       impact.join("\n"), QMessageBox::Ok, w);
-      info.button(QMessageBox::Ok)->setText("确定");
-      info.exec();
+      QSet<QString> ids;
+      for (auto node : affected)
+        if (!picked.contains(node))
+          ids.insert(keyOf(node));
+      auto tree = w->part_tree_;
+      cancel();
+      const bool visible = load(true) && part() == r;
+      QSignalBlocker block(tree);
+      tree->clearSelection();
+      for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+        auto row = *it;
+        if (!ids.contains(row->data(0, Qt::UserRole).toString()))
+          continue;
+        for (auto parent = row->parent(); parent; parent = parent->parent())
+          parent->setExpanded(true);
+        row->setSelected(true);
+        tree->scrollToItem(row);
+      }
+      showingRelations = true;
+      if (visible) {
+        for (auto node : chain) {
+          if (!ids.contains(keyOf(node)))
+            continue;
+          const auto fields = dataOf(node);
+          auto path = fields["brep"].toString();
+          if (fields["suppressed"].toBool() || !QFileInfo(path).isFile())
+            continue;
+          TopoDS_Shape snapshot;
+          BRep_Builder builder;
+          if (BRepTools::Read(snapshot, path.toUtf8().constData(), builder)) {
+            TopTools_IndexedMapOfShape edges;
+            TopExp::MapShapes(snapshot, TopAbs_EDGE, edges);
+            for (int j = 1; j <= edges.Extent(); ++j)
+              if (!BRep_Tool::Degenerated(TopoDS::Edge(edges(j))))
+                relatedEdges << TopoDS::Edge(edges(j));
+          }
+        }
+      }
+      featureMessage((upstream ? "父特征 · " : "子特征 · ") +
+                     impact.join("  /  "));
+      say(QString("已选 %1 个%2特征")
+              .arg(ids.size())
+              .arg(upstream ? "父" : "子"));
+      raise();
+      update();
       return;
     }
     if (action == "delete" || action == "suppress") {
@@ -2350,7 +2584,7 @@ class PartOperations final : public QWidget {
     bool base = d["parent_feature"].toString().isEmpty();
     bool children = false;
     for (auto child : rows(root("Features")))
-      if (dataOf(child)["parent_feature"] == f->text(0))
+      if (parentNames(dataOf(child)).contains(f->text(0)))
         children = true;
     bool suppressed = d["suppressed"].toBool();
     auto add = [&](QString text, QString action, bool enabled = true) {
@@ -2363,7 +2597,8 @@ class PartOperations final : public QWidget {
       a->setEnabled(r && enabled);
     };
     add("编辑…", "edit",
-        !suppressed && !d["partition_method"].toString().startsWith("Edge") &&
+        !suppressed && d["type"] != "ShellFromSolid" &&
+            !d["partition_method"].toString().startsWith("Edge") &&
             d["partition_method"] != "ShortestPath");
     add("编辑草图…", "sketch",
         !suppressed && !d["sketch"].toString().isEmpty());
@@ -2375,6 +2610,7 @@ class PartOperations final : public QWidget {
     menu->addSeparator();
     add("显示父特征", "parents", !base);
     add("显示子特征", "children", children);
+    add("查询", "query");
     menu->addSeparator();
     bool solid = r && dataOf(r).value("base_shape", "Solid") == "Solid" &&
                  QStringList{"Extrude", "Revolve", "Sweep"}.contains(
@@ -2993,6 +3229,12 @@ class PartOperations final : public QWidget {
         QString("已选择 %1 个体 · 检查切面后创建切分").arg(selected.size()));
   }
   void backStep() {
+    if (phase == Cells && shellSelection) {
+      selected = selectionHistory.isEmpty() ? QSet<int>{}
+                                            : selectionHistory.takeLast();
+      selectionCount();
+      return;
+    }
     switch (phase) {
     case Preview:
       if (previewSource == DatumCut || previewSource == ExtendFace)
@@ -3209,10 +3451,13 @@ class PartOperations final : public QWidget {
         auto first = *dragStart;
         dragStart.reset();
         safe([&] {
+          auto prior = selected;
           if (QLineF(first, cursor).length() < 5)
             pick(cursor, m->modifiers());
           else
             boxSelect(first, m->modifiers());
+          if (shellSelection && prior != selected)
+            selectionHistory << prior;
         });
         update();
       }
@@ -4072,6 +4317,14 @@ class PartOperations final : public QWidget {
     if (phase != Cells && phase != Assign)
       return;
     require(!selected.isEmpty(), "请至少选择一个区域");
+    if (phase == Cells && shellSelection) {
+      QStringList targets;
+      for (int i = 1; i <= solids.Extent(); ++i)
+        if (selected.contains(i))
+          targets << groups.value(i - 1);
+      fromSolid(targets);
+      return;
+    }
     if (phase == Cells) {
       beginPartition();
       return;
@@ -4319,6 +4572,14 @@ class PartOperations final : public QWidget {
     }
     const bool extruding =
         id == "cutExtrude" || id == "solidExtrude" || id == "shellExtrude";
+    if (id == "shellFromSolid") {
+      require(solids.Extent() &&
+                  dataOf(part()).value("base_shape", "Solid") == "Solid",
+              "请选择三维实体部件");
+      shellSelection = true;
+      phaseTo(Cells, "选择要转换为壳的体 · Shift 加选 / Ctrl 减选 · 中键完成");
+      return;
+    }
     if (extruding || id == "cellPartition")
       require(dataOf(part()).value("shell_area", 0).toDouble() == 0,
               "混合壳体暂不支持继续加工，请先移除壳特征");
@@ -4477,7 +4738,9 @@ public:
       return a;
     };
     command(shapeMenu->addMenu("实体"), "拉伸…", "solidExtrude", false, "加料");
-    command(shapeMenu->addMenu("壳"), "拉伸…", "shellExtrude", false, "壳");
+    auto shells = shapeMenu->addMenu("壳");
+    command(shells, "拉伸…", "shellExtrude", false, "壳");
+    command(shells, "从实体", "shellFromSolid", false, "转壳");
     command(shapeMenu->addMenu("切削"), "拉伸…", "cutExtrude", false, "切削");
     auto toolsMenu = w->findChild<QMenu *>("toolsMenu");
     datumAction = toolsMenu->addAction("基准…");
@@ -4599,8 +4862,18 @@ public:
       update();
     };
     connect(w->module_tabs_, &QTabBar::currentChanged, this, context);
+    connect(w->part_tree_, &QTreeWidget::itemSelectionChanged, this,
+            [this] { clearRelations(); });
     connect(w->model_tree_, &QTreeWidget::currentItemChanged, this,
             [this](Row *item) {
+              if (showingRelations) {
+                clearRelations();
+                auto tree = w->part_tree_;
+                QSignalBlocker block(tree);
+                tree->clearSelection();
+                if (auto row = tree->currentItem())
+                  row->setSelected(true);
+              }
               if (phase == Sketch)
                 return;
               if (item && item->parent() == root("Parts") &&

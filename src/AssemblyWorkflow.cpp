@@ -1026,7 +1026,10 @@ class AssemblyWorkflow final : public QObject {
           const auto fields =
               item->data(0, PropertyEditor::kParamsRole).toMap();
           check(fields["part_type"] != "DiscreteRigid" ||
-                    fields["base_shape"] != "Solid",
+                    fields["base_shape"] != "Solid" ||
+                    (fields["solid_to_shell"].toBool() &&
+                     fields["region_dim"].toInt() == 2 &&
+                     fields["gmsh_volume_tags"].toList().isEmpty()),
                 "离散刚体实体不能创建实例，请先将实体面转换为壳。");
           d["part"] = source;
           for (const auto &m : instances())

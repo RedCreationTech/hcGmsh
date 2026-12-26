@@ -1367,6 +1367,121 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "invalid rigid instance");
     button("instanceCancel");
     qInfo("R16 PASS discrete rigid instance rejected");
+    mark("形状 → 壳 → 从实体，点选后退回上一步，取消并检查原实体");
+    module_tabs_->setCurrentIndex(1);
+    auto rigid = [&] { return find_root_item("Parts")->child(4); };
+    auto conversion = [&] { return find_root_item("Features")->child(6); };
+    auto hint = [&] { return findChild<QLabel *>("operationHint")->text(); };
+    auto notice = [&] { return findChild<QLabel *>("rebuildNotice")->text(); };
+    model_tree_->setCurrentItem(rigid());
+    wait(700);
+    auto solid = params(rigid())["brep"];
+    auto revision = model_session_.revision();
+    auto selectCell = [&] {
+      button("shellFromSolid");
+      wait(700);
+      click(surface, surface->rect().center());
+      wait(820);
+      check(hint().contains("已选 1"), "select solid " + hint());
+    };
+    selectCell();
+    button("opBack");
+    check(hint().contains("已选 0"), "back from shell selection");
+    button("opCancel");
+    check(model_session_.revision() == revision &&
+              params(rigid())["brep"] == solid,
+          "shell cancel");
+    mark("重新点选，按中键完成转换，核对六个壳面和零实体");
+    selectCell();
+    doneTool();
+    wait(900);
+    auto checkShell = [&] {
+      auto props = params(rigid());
+      check(conversion() && params(conversion())["type"] == "ShellFromSolid" &&
+                props["region_dim"].toInt() == 2 &&
+                props["gmsh_volume_tags"].toList().isEmpty() &&
+                props["cell_groups"].toString().isEmpty() &&
+                props["region_groups"].toString().split(' ').size() == 6 &&
+                std::abs(props["shell_area"].toDouble() - 6600.) < .01,
+            "shell topology " + hint() + " " + notice());
+      BRep_Builder builder;
+      TopoDS_Shape result;
+      check(BRepTools::Read(
+                result, props["brep"].toString().toUtf8().constData(), builder),
+            "read shell");
+      TopTools_IndexedMapOfShape bodies, faces;
+      TopExp::MapShapes(result, TopAbs_SOLID, bodies);
+      TopExp::MapShapes(result, TopAbs_FACE, faces);
+      check(bodies.IsEmpty() && faces.Extent() == 6, "shell BREP");
+    };
+    checkShell();
+    auto shellId = key(conversion());
+    auto faces = params(rigid())["region_groups"];
+    auto suppress = [&] {
+      warningGuard.stop();
+      bool confirmed = false;
+      QTimer timer;
+      connect(&timer, &QTimer::timeout, this, [&] {
+        if (auto box = qobject_cast<QMessageBox *>(
+                QApplication::activeModalWidget())) {
+          confirmed = box->text().contains(conversion()->text(0));
+          box->button(QMessageBox::Yes)->click();
+        }
+      });
+      timer.start(record ? 950 : 140);
+      feature_action_(conversion(), "suppress");
+      warningGuard.start();
+      check(confirmed, "shell suppression dialog");
+      wait(900);
+    };
+    mark("抑制转壳特征，检查实体体积恢复为 36 000 mm³");
+    suppress();
+    check(params(conversion())["suppressed"].toBool() &&
+              params(rigid())["region_dim"].toInt() == 3 &&
+              std::abs(params(rigid())["volume"].toDouble() - 36000) < .01,
+          "solid recovery " + notice());
+    mark("保存并重开，再恢复转壳特征，检查特征标识和面域");
+    auto shellPath = dir + "/shell.gmp.yaml";
+    check(save_project(shellPath) && load_project(shellPath), "shell reopen");
+    module_tabs_->setCurrentIndex(1);
+    model_tree_->setCurrentItem(rigid());
+    wait(750);
+    feature_action_(conversion(), "resume");
+    wait(1100);
+    checkShell();
+    check(key(conversion()) == shellId &&
+              params(rigid())["region_groups"] == faces,
+          "shell identity");
+    mark("装配 → 创建实例，选择同一个离散刚体，检查实例创建成功");
+    module_tabs_->setCurrentIndex(5);
+    wait(700);
+    button("instanceCreate");
+    auto source = findChild<QListWidget *>("instanceParts");
+    check(source && source->count() == 5, "rigid instance sources");
+    source->setCurrentRow(4);
+    wait(1200);
+    button("instanceOk");
+    wait(900);
+    auto assembly = find_root_item("Assembly");
+    check(assembly->childCount() == 1 &&
+              params(assembly->child(0))["part"] == rigid()->text(0),
+          "shell instance");
+    mark("已有实例时尝试抑制转壳，检查引用提示，撤销更改");
+    module_tabs_->setCurrentIndex(1);
+    model_tree_->setCurrentItem(rigid());
+    wait(700);
+    revision = model_session_.revision();
+    suppress();
+    check(notice().contains(conversion()->text(0)) &&
+              notice().contains(assembly->child(0)->text(0)) &&
+              model_session_.revision() == revision,
+          "instance protection " + notice());
+    button("discardRebuild");
+    checkShell();
+    qInfo("R16B PASS shell cancel topology suppress resume reopen instance "
+          "guard");
+    mcpCheck();
+
     check(unexpected.isEmpty(), unexpected);
     qInfo("part_ui_r03_base PASS axisymmetric shell twist size=400 revolve=270 "
           "sketch_cancel MCP");
@@ -3448,7 +3563,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto feature = [&](int i) {
         return find_root_item("Features")->child(i);
       };
-      auto command = [&](int index, QString name, int answer = -1) {
+      auto command = [&](int index, QString name, int answer = -1,
+                         int expected = 2) {
         auto item = feature(index);
         model_tree_->setCurrentItem(item);
         wait(300);
@@ -3476,7 +3592,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           if (auto box = qobject_cast<QMessageBox *>(
                   QApplication::activeModalWidget())) {
             seen = true;
-            impact = box->text().contains(feature(2)->text(0));
+            impact = box->text().contains(feature(expected)->text(0));
             if (multiple && answer >= 0)
               impact &= box->text().contains("已选 2 项") &&
                         box->text().contains("关联实例");
@@ -3491,7 +3607,17 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         });
         answerTimer.start(record ? 1050 : 140);
         click(&menu, menu.actionGeometry(action).center());
-        if (answer >= 0 || name == "children")
+        if (name == "parents" || name == "children") {
+          const auto message = console_->toPlainText().section('\n', -1);
+          check(
+              !seen && message.contains(feature(expected)->text(0)) &&
+                  part_tree_->selectedItems().size() ==
+                      (name == "parents" ? 3 : 2) &&
+                  (name != "parents" || message.contains(feature(1)->text(0))),
+              "dependency highlight " + message);
+          wait(1350);
+        }
+        if (answer >= 0)
           check(seen && impact, "missing dependency warning");
         wait(820);
       };
@@ -3660,8 +3786,64 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "sibling restored incorrectly " +
                 findChild<QLabel *>("rebuildNotice")->text());
       preserved();
-      mark("恢复切削并抑制另一分支，准备检查失效引用");
+      mark("恢复切削，在两条分支汇合后将其中一个体转为壳，保留另一实体");
       command(1, "resume");
+      button("shellFromSolid");
+      view();
+      pick(5, 0, 30);
+      doneTool();
+      wait(750);
+      auto hasBoth = [&] {
+        return feature(3) &&
+               params(feature(3))["parent_feature"] == feature(2)->text(0) &&
+               params(feature(3))["additional_parents"].toStringList() ==
+                   QStringList{feature(1)->text(0)} &&
+               groups().size() == 1 && prop()["shell_area"].toDouble() > 0 &&
+               prop()["volume"].toDouble() > 0;
+      };
+      check(hasBoth(), "two parents " + hint() + " " +
+                           findChild<QLabel *>("rebuildNotice")->text());
+      auto joinId = key(feature(3));
+      auto retained = groups();
+      mark("测试副本重命名切削，保存重开，显示转壳的父特征并检查树中高亮");
+      ModelEdit rename;
+      rename.id = core::ObjectId(holeId);
+      rename.kind = "Features";
+      rename.action = ModelEdit::Rename;
+      rename.name = "Web-hole";
+      check(apply_model_edits({rename}, ModelSession::Draft).ok,
+            "rename support");
+      model_tree_adapter_->project_document();
+      auto merged = dir + "/joined.gmp.yaml";
+      check(hasBoth() && save_project(merged) && load_project(merged) &&
+                hasBoth() && feature(1)->text(0) == rename.name,
+            "joined reload");
+      module_tabs_->setCurrentIndex(1);
+      command(3, "query");
+      auto scroll = console_->verticalScrollBar();
+      check(scroll->value() == scroll->maximum(), "query not visible");
+      check(console_->toPlainText().section('\n', -1).contains("Web-hole"),
+            "feature query");
+      command(3, "parents");
+      mark("抑制切削，检查转壳随之抑制，另一条切分分支仍有效");
+      command(1, "suppress", 1, 3);
+      check(params(feature(3))["suppressed"].toBool() &&
+                !params(feature(2))["suppressed"].toBool() &&
+                groups().size() == 2,
+            "joined suppression " +
+                findChild<QLabel *>("rebuildNotice")->text());
+      mark("直接恢复转壳，自动恢复父项，检查保留的体域和历史作业");
+      command(3, "resume");
+      check(hasBoth() && groups() == retained && key(feature(3)) == joinId &&
+                !params(feature(1))["suppressed"].toBool(),
+            "joined resume " + findChild<QLabel *>("rebuildNotice")->text());
+      preserved();
+      qInfo("R16B PASS mixed shell dual parents rename save reopen tree "
+            "cascade retained ID");
+      mcpCheck();
+      mark("删除转壳，核对两个体域恢复，抑制切分准备检查失效引用");
+      command(3, "delete", 1, 3);
+      check(!feature(3) && groups().size() == 2, "remove conversion");
       command(2, "suppress", 1);
       mark("测试原定向边锚点在 220 mm 的分支，缩短至 150 mm，仅定向边失效");
       ModelEdit edge;

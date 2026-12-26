@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 #include <vector>
 
+#include "../src/CaeModelTransfer.h"
 #include "gmp/ApplicationProfile.h"
 #include "gmp/AssemblyGeometryService.h"
 #include "gmp/GmshMesher.h"
@@ -1480,6 +1481,50 @@ void test_unit_display_contract(TestContext& test) {
 void test_project_store_contract(TestContext& test) {
   gmp::ProjectStore store;
   QTemporaryDir workspace;
+
+  // A join may have several direct parents. Ambiguity in any branch
+  // must survive deduplication and another save/reopen.
+  {
+    QFile input(workspace.filePath("branches.gmp.yaml"));
+    test.expect(input.open(QIODevice::WriteOnly), "create feature branches");
+    input.write(R"(version: 1
+model:
+  Features:
+    - {name: Base}
+    - {name: Hole}
+    - {name: Hole}
+    - {name: Split}
+    - {name: Skin, params: {parent_feature: Split, additional_parents: [Hole]}}
+    - {name: Valid, params: {parent_feature: Split, additional_parents: [Base]}}
+)");
+    input.close();
+    gmp::ProjectData model;
+    QString error;
+    const auto target = workspace.filePath("saved-branches.gmp.yaml");
+    test.expect(store.load_file(input.fileName(), &model, &error) &&
+                store.save_file(target, model, &error) &&
+                store.load_file(target, &model, &error), "round trip feature branches");
+    const auto skin = model.model_entries.value(4).params;
+    const auto valid = model.model_entries.value(5).params;
+    test.expect(skin.value("unresolved_additional_parents") == "Hole" &&
+                skin.value("parent_feature") == "Split" &&
+                !valid.contains("unresolved_additional_parents") &&
+                valid.value("additional_parents").toStringList() == QStringList{"Base"},
+                "ambiguous secondary support must not bind to a deduplicated feature");
+    gmp::CaeModelTransfer transfer;
+    test.expect(transfer.plan(model, {}, {"Features/Valid"}, "Copy-") &&
+                    transfer.edits.size() == 3,
+                "copy includes primary and additional support");
+    const auto joined = transfer.edits.value(2);
+    test.expect(joined.name == "Copy-Valid" &&
+                    joined.params.value("parent_feature") == "Copy-Split" &&
+                    joined.params.value("additional_parents").toStringList() ==
+                        QStringList{"Copy-Base"},
+                "prefix both direct parents when transferring a feature");
+    gmp::CaeModelTransfer rejected;
+    test.expect(!rejected.plan(model, {}, {"Features/Skin"}, "Copy-"),
+                "do not copy unresolved secondary support");
+  }
 
   // A legacy name that becomes unique only during loading is not an owner.
   {

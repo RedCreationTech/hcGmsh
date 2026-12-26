@@ -48,6 +48,9 @@ struct CaeModelTransfer {
           dependencies.append(ref);
         }
       };
+      if (entry.kind == "Features")
+        for (const auto &parent : entry.params.value("additional_parents").toStringList())
+          add(key("Features", parent));
       if (entry.kind == "Parts")
         for (const auto &child : from.model_entries)
           if (child.kind == "Features" &&
@@ -85,6 +88,13 @@ struct CaeModelTransfer {
         QString value = edit.params.value(it.key()).toString();
         if (wanted.contains(key(it.value(), value)))
           edit.params[it.key()] = prefix + value;
+      }
+      if (entry.kind == "Features") {
+        auto parents = edit.params.value("additional_parents").toStringList();
+        for (auto &parent : parents)
+          parent.prepend(prefix);
+        if (!parents.isEmpty())
+          edit.params["additional_parents"] = parents;
       }
       auto target = key(entry.kind, edit.name);
       if (destination.contains(target)) {

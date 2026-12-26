@@ -289,7 +289,10 @@ void MainWindow::refresh_part_tree() {
         row->setToolTip(0, QString("拉伸 %1 mm · %2")
                                .arg(data.value("distance").toString(),
                                     data.value("sketch").toString()));
-      auto dependency = data.value("parent_feature").toString();
+      auto parents = data.value("additional_parents").toStringList();
+      if (!data.value("parent_feature").toString().isEmpty())
+        parents.prepend(data.value("parent_feature").toString());
+      auto dependency = parents.join("、");
       if (!dependency.isEmpty())
         row->setToolTip(0, row->toolTip(0) + "\n父特征 · " + dependency);
     }

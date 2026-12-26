@@ -169,6 +169,17 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
         const ObjectId target(entry.id);
         if (target == id || !doc.contains(target)) continue;
         auto params = entry.params;
+        if (kind == "Features" && entry.kind == "Features") {
+          auto parents = params.value("additional_parents").toStringList();
+          if (parents.contains(old_name)) {
+            if (remove) {
+              if (mode == Confirm) out.references << entry.id;
+            } else {
+              parents.replace(parents.indexOf(old_name), name);
+              params.insert("additional_parents", parents);
+            }
+          }
+        }
         for (const auto& ref : references) {
           if (kind != ref.source || entry.kind != ref.target ||
               params.value(ref.key).toString() != old_name) continue;
