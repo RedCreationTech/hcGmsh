@@ -58,7 +58,7 @@ class GmshPanel : public QWidget {
   // Phase 5 / W-01d: configure and build an assembly model from persisted
   // Part-instance records. Each record contains name/source_path plus
   // translation, Euler rotation (degrees), scale, visibility, and order.
-  void set_assembly_instances(const QVariantList& instances);
+  void set_assembly_instances(const QVariantList& instances, const QVariantList& sets = {});
   bool build_assembly(QString* error = nullptr);
   // 新建项目时清除上一个项目持有的 Assembly 专用 Physical Group 定义。
   void reset_project_physical_groups();
@@ -169,6 +169,7 @@ class GmshPanel : public QWidget {
   // 临时切换 Gmsh current model，正式生成前后必须按名称恢复。
   QString external_model_name_;
   QVariantList assembly_instances_;
+  QVariantList assembly_sets_;
   // TASK-V02-040：自定义组定义/恢复/校验下沉到 PhysicalGroupService。
   PhysicalGroupService physical_group_service_;
   QHash<QString, int> physical_group_element_counts_;

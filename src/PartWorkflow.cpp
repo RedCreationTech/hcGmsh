@@ -219,29 +219,32 @@ void MainWindow::refresh_part_tree() {
         continue;
       auto name = child->text(0);
       owners[name] = owners.contains(name) ? nullptr : row;
-      const int dim = params(child).value("region_dim", 3).toInt();
-      auto cells = params(child)
-                       .value(dim == 3 ? "cell_groups" : "region_groups")
-                       .toString()
-                       .split(' ', Qt::SkipEmptyParts);
-      if (!cells.isEmpty()) {
-        auto folder = new Item(row, QStringList{QString("%1 (%2)")
-                                                    .arg(dim == 3   ? "体域"
-                                                         : dim == 2 ? "面域"
-                                                                    : "边域")
-                                                    .arg(cells.size())});
-        for (int k = 0; k < cells.size(); ++k) {
-          auto region =
-              new Item(folder, QStringList{QString("%1-%2")
-                                               .arg(dim == 3   ? "Cell"
-                                                    : dim == 2 ? "Face"
-                                                               : "Edge")
-                                               .arg(k + 1)});
-          region->setToolTip(0, cells[k]);
-          region->setData(0, Qt::UserRole + 2, cells[k]);
-          region->setData(0, Qt::UserRole + 3, id(child));
+      auto showRegions = [&](int dim, QString field) {
+        auto cells = params(child).value(field).toString().split(
+            ' ', Qt::SkipEmptyParts);
+        if (!cells.isEmpty()) {
+          auto folder = new Item(row, QStringList{QString("%1 (%2)")
+                                                      .arg(dim == 3   ? "体域"
+                                                           : dim == 2 ? "面域"
+                                                                      : "边域")
+                                                      .arg(cells.size())});
+          for (int k = 0; k < cells.size(); ++k) {
+            auto region =
+                new Item(folder, QStringList{QString("%1-%2")
+                                                 .arg(dim == 3   ? "Cell"
+                                                      : dim == 2 ? "Face"
+                                                                 : "Edge")
+                                                 .arg(k + 1)});
+            region->setToolTip(0, cells[k]);
+            region->setData(0, Qt::UserRole + 2, cells[k]);
+            region->setData(0, Qt::UserRole + 3, id(child));
+          }
         }
-      }
+      };
+      const int dim = params(child).value("region_dim", 3).toInt();
+      showRegions(dim, dim == 3 ? "cell_groups" : "region_groups");
+      if (dim == 3)
+        showRegions(2, "shell_groups");
       auto unresolved = params(child).value("unresolved_sketch").toString();
       if (!unresolved.isEmpty())
         new Item(row, QStringList{unresolved + " · 草图重名，待关联"});

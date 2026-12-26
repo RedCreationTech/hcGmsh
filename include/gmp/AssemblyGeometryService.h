@@ -29,7 +29,8 @@ class AssemblyGeometryService {
   // 在当前进程内重建 "assembly" 模型。instances 为装配实例参数表
   // （name/source_path/visible/order/translate_*/rotate_*/scale_*）。
   static AssemblyBuildResult build(const QVariantList& instances,
-                                   PhysicalGroupService* groups);
+                                   PhysicalGroupService* groups,
+                                   const QVariantList& sets = {});
 };
 
 }  // namespace gmp

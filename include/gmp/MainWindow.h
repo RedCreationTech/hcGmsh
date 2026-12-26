@@ -127,7 +127,7 @@ class MainWindow : public QMainWindow {
   void setup_mesh_verification(QVBoxLayout* center, QVBoxLayout* tools);
   void run_mesh_verification_contract(const QString& dir, bool repair);
   std::function<QVariantList(bool)> mesh_quality_issues_;
-  std::function<void(const QVariantMap&)> locate_mesh_issue_;
+  std::function<void(const QVariantMap&)> locate_mesh_issue_, locate_assignment_issue_;
   void setup_assembly_workflow(QVBoxLayout* center, QVBoxLayout* tools);
   void open_instance_command(QTreeWidgetItem* item);
   std::function<void(QTreeWidgetItem*)> instance_command_;
@@ -193,7 +193,8 @@ class MainWindow : public QMainWindow {
                                   const QVariantMap& params,
                                   int index = -1);
   QTreeWidgetItem* active_part_item() const;
-  QVariantList assembly_instance_specs() const;
+  QVariantList assembly_instance_specs(QVariantList* sets = nullptr) const;
+  int sync_assembly_instances();
   bool build_assembly_model(bool show_error = true);
   QTreeWidgetItem* attach_feature_to_part(QTreeWidgetItem* part,
                                           const QString& type,
@@ -427,8 +428,6 @@ class MainWindow : public QMainWindow {
   QPlainTextEdit* results_preview_ = nullptr;
   QComboBox* results_type_filter_ = nullptr;
   QListWidget* module_part_list_ = nullptr;
-  QListWidget* module_material_list_ = nullptr;
-  QListWidget* module_section_list_ = nullptr;
   QString project_path_;
   QString active_model_name_ = "Model-1";
   QString model_workspace_;

@@ -1339,7 +1339,8 @@ void GmshPanel::select_external_model(const QString& label) {
   }
 }
 
-void GmshPanel::set_assembly_instances(const QVariantList& instances) {
+void GmshPanel::set_assembly_instances(const QVariantList& instances, const QVariantList& sets) {
+  assembly_sets_ = sets;
   assembly_instances_ = instances;
 }
 
@@ -1362,7 +1363,7 @@ bool GmshPanel::build_assembly(QString* error) {
   // 已完成组恢复，之后才是选择器与 note_external_model_loaded）。
   ensure_gmsh();
   const gmp::AssemblyBuildResult result = gmp::AssemblyGeometryService::build(
-      assembly_instances_, &physical_group_service_);
+      assembly_instances_, &physical_group_service_, assembly_sets_);
   for (const QString& line : result.log_lines) {
     append_log(line);
   }

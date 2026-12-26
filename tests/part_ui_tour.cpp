@@ -256,7 +256,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB >= 6)
       qInfo().noquote() << (batchB >= 16   ? "R18B"
                             : batchB >= 14 ? "R08"
-                            : batchB >= 12 ? "R07"
+                            : batchB >= 12 ? "R19"
                             : batchB >= 10 ? "R06"
                             : batchB >= 8  ? "R05"
                                            : "R17")
@@ -313,6 +313,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   part_tree_->verticalScrollBar()->setValue(0);
   wait(550);
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  auto rpcFields = [&](QString kind, QString id) {
+    auto state = native_model_rpc("cae_session_get", {});
+    auto read = native_model_rpc("cae_model_read",
+                                 {{"session_id", state["session_id"]},
+                                  {"project_uuid", state["project_uuid"]},
+                                  {"kind", kind}});
+    for (auto item : read["objects"].toArray()) {
+      auto row = item.toObject();
+      if (row["object_id"] == id)
+        return row["params"].toObject();
+    }
+    throw std::runtime_error(("MCP missing " + kind).toStdString());
+  };
   auto mcpWrite = [&](QString fid, double depth, int expected) {
     mark("隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料");
     check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
@@ -1291,8 +1304,56 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         module_tabs_->setCurrentIndex(2);
         wait();
       };
+      check(!findChild<QWidget *>("materialPageScroll") &&
+                !findChild<QWidget *>("sectionPageScroll"),
+            "legacy property pages");
       mark("创建三维平面壳，进入属性模块");
       createPart("Shell");
+      mark("打开无物理组的旧壳网格，确认恢复面域，保留原文件");
+      auto shellPart = [&] { return find_root_item("Parts")->child(0); };
+      auto legacy = dir + "/legacy.msh";
+      std::string previous;
+      gmsh::model::getCurrent(previous);
+      gmsh::model::add("legacy");
+      gmsh::merge(params(shellPart())["mesh"].toString().toStdString());
+      gmsh::model::removePhysicalName(
+          params(shellPart())["region_groups"].toString().toStdString());
+      gmsh::model::removePhysicalGroups();
+      gmsh::write(legacy.toStdString());
+      gmsh::model::remove();
+      gmsh::model::setCurrent(previous);
+      auto readMesh = [](QString path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+      };
+      auto before = readMesh(legacy);
+      ModelEdit old;
+      old.kind = "Parts";
+      old.action = ModelEdit::Patch;
+      old.id = model_tree_adapter_->id_for_item(shellPart());
+      old.name = shellPart()->text(0);
+      old.params = {{"mesh", legacy}, {"region_groups", ""}};
+      check(!before.isEmpty() &&
+                apply_model_edits({old}, ModelSession::Draft).ok,
+            "legacy fixture");
+      model_tree_->setCurrentItem(shellPart());
+      module_tabs_->setCurrentIndex(2);
+      wait(500);
+      button("assignSection");
+      wait(770);
+      button("migrateRegions");
+      wait(700);
+      auto migrated = params(shellPart());
+      auto name = migrated["region_groups"].toString();
+      check(!name.isEmpty() && migrated["mesh"] != legacy &&
+                readMesh(legacy) == before &&
+                mesh_snapshot_.has_group(name, 2) &&
+                readMesh(migrated["mesh"].toString()).contains(name.toUtf8()),
+            "legacy migration " + name + " " +
+                findChild<QLabel *>("operationHint")->text());
+      button("opCancel");
+      qInfo("R19 PASS legacy shell migrated into a separate mesh, original "
+            "unchanged");
       mark("编辑材料，检查塑性应变从零起算，添加密度、热膨胀与热参数");
       button("newMaterial");
       field("materialName", "Plastic");
@@ -1372,8 +1433,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       mark("创建均质壳并从集选择面，核对厚度、塑性和热参数关键字");
       section("Skin", 1, 0, "2.5");
       assign("Skin");
+      mark("指派 → 材料方向，拒绝面法线后输入平面内对角线，预览并确认");
+      button("materialOrientation");
+      set();
+      field("beamDirection", "0,0,1");
+      button("directionOk");
+      check(findChild<QLabel *>("operationHint")->text().contains("面法向"),
+            "parallel normal");
+      field("beamDirection", "1,1,0");
+      button("directionOk");
+      wait(1150);
+      button("directionConfirm");
       preview("Skin",
-              {"*SHELL SECTION", "\n2.5", "*PLASTIC", "320000000, 0.02",
+              {"*ORIENTATION, NAME=Ori_1", "ORIENTATION=Ori_1", "0.70710678",
+               "*SHELL SECTION", "\n2.5", "*PLASTIC", "320000000, 0.02",
                "*DENSITY", "*EXPANSION", "*CONDUCTIVITY", "*SPECIFIC HEAT"});
       mark("切换超弹性材料，指派膜截面并核对最后生效的属性");
       button("newMaterial");
@@ -1385,8 +1458,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       button("materialOk");
       section("Film", 4, 1, "0.4");
       assign("Film");
-      preview("Film",
-              {"*MEMBRANE SECTION", "*HYPERELASTIC, NEO HOOKE", "\n0.4"});
+      preview("Film", {"*MEMBRANE SECTION", "ORIENTATION=Ori_1",
+                       "*HYPERELASTIC, NEO HOOKE", "\n0.4"});
       mark("检查一阶超泡沫与一般各向异性，按顺序核对 21 个刚度分量");
       auto behavior = [&](QString name, int k, QString data, int index,
                           QString keyword) {
@@ -1428,6 +1501,23 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                          reference[i][j++]) < 1e-5,
                 QString("profile %1 %2").arg(i).arg(key));
       }
+      qInfo("R19 PASS shell membrane material axes normal rejected keyword "
+            "projection");
+      mark("箱形轮廓加厚至 4 mm，再逼近实心矩形，校核扭转常数");
+      select("profileShape", 3);
+      field("profileT", "4");
+      wait(850);
+      auto j = [&] {
+        return widget("profileResult")->property("j").toDouble();
+      };
+      double thickJ = j();
+      check(thickJ > 2088.64 && thickJ < 4573.64, "thick box torsion");
+      field("profileT", "4.999");
+      wait(950);
+      qInfo() << "R19 torsion box t4" << thickJ << "t4.999" << j()
+              << "reference" << reference[0][3];
+      check(std::abs(j() / reference[0][3] - 1) < .003, "solid limit");
+      field("profileT", "1");
       mark("保存工字形轮廓，创建梁截面，检查边域只提供兼容截面");
       select("profileShape", 4);
       field("profileName", "I20");
@@ -1454,6 +1544,55 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 .trimmed()
                 .isEmpty(),
             "global material leak");
+      mark("桁架只显示杆轴，尝试指派梁方向应被拒绝");
+      button("beamOrientation");
+      set();
+      check(findChild<QLabel *>("operationHint")->text().contains("桁架"),
+            "truss axis");
+      button("opCancel");
+      module_tabs_->setCurrentIndex(1);
+      mark("创建半圆曲梁，沿整条边检查方向，不能只看中点");
+      partDialog(false, "Wire");
+      tool("arc");
+      coord(0, 0);
+      coord(40, 0);
+      coord(-40, 0);
+      button("sketchDone");
+      wait(750);
+      auto curved = find_root_item("Parts")->child(2);
+      check(curved, "curved part");
+      model_tree_->setCurrentItem(curved);
+      module_tabs_->setCurrentIndex(2);
+      wait(680);
+      button("assignSection");
+      set();
+      combo("assignChoice")->setCurrentText("Girder");
+      button("assignOk");
+      button("beamOrientation");
+      set();
+      field("beamDirection", "0,1,0");
+      button("directionOk");
+      check(findChild<QLabel *>("operationHint")->text().contains("切向"),
+            "end tangent");
+      mark("沿程五处预览局部轴，确认方向后保存重开，核对梁关键字");
+      field("beamDirection", "0,0,1");
+      button("directionOk");
+      wait(1400);
+      button("directionConfirm");
+      auto saved = dir + "/curved.gmp.yaml";
+      auto curveId = key(find_root_item("Parts")->child(2));
+      check(save_project(saved) && load_project(saved), "curved reload");
+      module_tabs_->setCurrentIndex(1);
+      model_tree_->setCurrentItem(find_root_item("Parts")->child(2));
+      module_tabs_->setCurrentIndex(2);
+      wait(850);
+      check(key(find_root_item("Parts")->child(2)) == curveId,
+            "curve identity");
+      preview("Curved", {"*BEAM GENERAL SECTION", "0, 0, 1"});
+      check(!rpcFields("Parts", curveId)["beam_axes"].toObject().isEmpty(),
+            "MCP beam axes");
+      qInfo("R19 PASS MCP beam_axes");
+      qInfo("R19 PASS curved beam end tangent rejection reload truss axial");
       mcpCheck();
       qInfo("part_ui_r07_properties PASS shell membrane beam truss profiles "
             "orientation keywords MCP");
@@ -2891,6 +3030,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(table()->rowCount() == 4 &&
                     table()->item(3, 3)->text() == "重叠 · 生效",
                 "manager precedence");
+          cell(3, 1);
+          auto reason =
+              qobject_cast<QLabel *>(formChild("assignmentReason"))->text();
+          check(reason.contains("FlangeCopper") &&
+                    reason.contains("提交受阻") &&
+                    table()->item(3, 3)->background().color() ==
+                        QColor("#ffd653"),
+                "winner " + reason);
           mark("单击勾号抑制末条指派，腹板恢复钢材，红叉恢复后再删除覆盖项");
           cell(3, 4);
           check(table()->item(3, 3)->text() == "已抑制" && block(0) == web &&
@@ -2907,17 +3054,48 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           mark("删除铜材料，核对两个红色失效区域与管理器提示");
           remove_item(materials()->child(1), ModelSession::Draft);
           wait(950);
-          button("sectionManager");
+          QVariantMap issue;
+          for (auto v : collect_workflow_issues())
+            if (v.toMap()["code"] == "SECTION_MATERIAL_INVALID") {
+              issue = v.toMap();
+              break;
+            }
+          check(!issue.isEmpty(), "material preflight");
+          QTimer::singleShot(record ? 1400 : 300, this, [&] {
+            auto dlg = QApplication::activeModalWidget();
+            if (!dlg)
+              return;
+            auto tree =
+                dlg->findChild<QTreeWidget *>("workflowValidationIssues");
+            if (!tree)
+              return;
+            tree->setCurrentItem(tree->topLevelItem(0));
+            dlg->findChild<QPushButton *>("workflowValidationLocateButton")
+                ->click();
+          });
+          show_workflow_validation_report({issue});
+          wait(750);
+          check(module_tabs_->currentIndex() == 2 && table()->currentRow() >= 1 &&
+                    formChild("repairMaterial")->isEnabled(),
+                "locate");
           check(table()->item(1, 3)->text() == "材料失效" &&
                     table()->item(2, 3)->text() == "材料失效",
                 "broken reference");
           wait(850);
-          button("managerClose");
+          mark("从诊断定位到指派，重新关联钢材，同时修复两处失效");
+          button("repairMaterial");
+          choice("sectionChoiceMaterial", 0);
+          wait(1000);
+          button("sectionOk");
+          check(!has("SECTION_MATERIAL_INVALID") &&
+                    block(0).split(' ').size() == 3,
+                "rebind");
           mark("重建材料并在截面编辑器中恢复引用，保存后重新打开项目");
           copper();
           model_tree_->setCurrentItem(section(1));
           findChild<QAction *>("editSection")->trigger();
           wait(620);
+          choice("sectionChoiceMaterial", 1);
           button("sectionOk");
           check(block(1).split(' ').size() == 2, "material recovery");
           reload("regions");
@@ -2983,6 +3161,97 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     !has("CELL_SECTION_MISSING") && block(1).contains(web) &&
                     block(0).isEmpty(),
                 "assignment edit");
+          mark("上翼缘转壳，在同一个部件内切换体、面筛选");
+          auto backup = dir + "/solid.gmp.yaml";
+          check(save_project(backup), "solid snapshot");
+          module_tabs_->setCurrentIndex(1);
+          model_tree_->setCurrentItem(part());
+          beamView(1);
+          button("shellFromSolid");
+          pick(30, 45, 100);
+          finishSelection();
+          auto faces =
+              prop()["shell_groups"].toString().split(' ', Qt::SkipEmptyParts);
+          check(groups().size() == 2 && faces.size() > 1, "mixed " + hint());
+          module_tabs_->setCurrentIndex(2);
+          wait(520);
+          button("assignSection");
+          choice("regionTopology", 1);
+          button("chooseSets");
+          auto faceSets = qobject_cast<QListWidget *>(formChild("regionSets"));
+          check(faceSets->count() == faces.size() &&
+                    faces.contains(faceSets->item(0)->text()),
+                "face sets");
+          click(faceSets->viewport(),
+                faceSets->visualItemRect(faceSets->item(0)).center());
+          wait(650);
+          button("chooseSetOk");
+          check(!qobject_cast<QComboBox *>(formChild("assignChoice"))->count(),
+                "solid section offered on shell");
+          wait(650);
+          button("opCancel");
+          check(load_project(backup), "restore solid");
+          model_tree_->setCurrentItem(part());
+          wait(650);
+          qInfo("R19 PASS mixed solid and free face selection filter");
+          mark("装配两个工字梁实例，自动偏移后框选，创建跨实例集");
+          beginInstance();
+          button("instanceIndependent");
+          button("instanceApply");
+          auto l = qobject_cast<QListWidget *>(formChild("instanceParts"));
+          click(l->viewport(), l->visualItemRect(l->item(0)).center());
+          wait(720);
+          button("instanceOffset");
+          wait(880);
+          button("instanceOk");
+          check(instances()->childCount() == 2, "two instances");
+          button("instanceSet");
+          QPoint from(surface->width() - 2, surface->height() - 2), to(2, 2);
+          mouse(surface, from, QEvent::MouseButtonPress, Qt::LeftButton,
+                Qt::LeftButton);
+          mouse(surface, to, QEvent::MouseMove, Qt::NoButton, Qt::LeftButton);
+          wait(600);
+          mouse(surface, to, QEvent::MouseButtonRelease, Qt::LeftButton,
+                Qt::NoButton);
+          wait(680);
+          doneTool();
+          field("instanceSetName", "BothBeams");
+          wait(670);
+          button("instanceOk");
+          auto verifySet = [&] {
+            button("instanceBuild");
+            gmsh::vectorpair pairs;
+            gmsh::model::getPhysicalGroups(pairs, 3);
+            int count = 0;
+            for (auto [dim, tag] : pairs) {
+              std::string name;
+              gmsh::model::getPhysicalName(dim, tag, name);
+              if (name == "BothBeams") {
+                std::vector<int> tags;
+                gmsh::model::getEntitiesForPhysicalGroup(dim, tag, tags);
+                count = tags.size();
+              }
+            }
+            check(count == 6, "assembly set " + QString::number(count) + " " +
+                                  findChild<QLabel *>("assemblyHint")->text());
+          };
+          verifySet();
+          mark("保存重开并重新构建装配，核对同名物理组仍包含六个体");
+          reload("assembly-set");
+          module_tabs_->setCurrentIndex(5);
+          wait(720);
+          verifySet();
+          auto sets = find_root_item("Selections");
+          auto both =
+              rpcFields("Selections", key(sets->child(sets->childCount() - 1)));
+          auto members = both["instance_ids"].toArray();
+          check(both["group_name"] == "BothBeams" && members.size() == 2 &&
+                    members.contains(key(instances()->child(0))) &&
+                    members.contains(key(instances()->child(1))),
+                "MCP assembly members");
+          qInfo("R19 PASS MCP instance_ids");
+          qInfo("R19 PASS overlap winner color, diagnose rebind, BothBeams 6 "
+                "solids before and after reload");
           mcpCheck();
           qInfo("part_ui_r07_regions PASS 3 regions 2 materials overlap "
                 "suppression recovery reload MOOSE MCP");

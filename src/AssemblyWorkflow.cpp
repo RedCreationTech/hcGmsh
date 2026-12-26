@@ -514,7 +514,7 @@ class AssemblyWorkflow final : public QObject {
   }
 
   Handles *overlay;
-  enum Mode { None, Linear, Radial, Translate, Rotate, Mirror };
+  enum Mode { None, Linear, Radial, InstanceSet, Translate, Rotate, Mirror };
   Mode mode = None;
   QLineEdit *entry, *filter;
   QComboBox *colors;
@@ -1495,6 +1495,63 @@ class AssemblyWorkflow final : public QObject {
     update();
   }
   void complete() {
+    if (mode == InstanceSet) {
+      auto chosen = selection();
+      QStringList members, labels;
+      int dim = 0;
+      for (const auto &m : chosen) {
+        auto s = surface(m.fields);
+        int current = TopExp_Explorer(s.shape, TopAbs_SOLID).More() ? 3 : 2;
+        check(current == 3 || TopExp_Explorer(s.shape, TopAbs_FACE).More(),
+              "请选择体或面实例");
+        check(!dim || dim == current, "集合内请选择同一维度的实例");
+        dim = current;
+        members << m.id;
+        labels << m.name;
+      }
+      auto target = w->find_root_item("Selections");
+      check(target, "未找到选择集");
+      choosing = false;
+      mode = None;
+      auto l = window("创建集");
+      auto name = new QLineEdit(w->unique_child_name(target, "Set-1"));
+      name->setObjectName("instanceSetName");
+      auto fields = new QFormLayout;
+      fields->addRow("名称", name);
+      fields->addRow(dim == 3 ? "体实例" : "面实例",
+                     new QLabel(labels.join("、")));
+      l->addLayout(fields);
+      finish(l, [=](bool) {
+        auto title = name->text().trimmed();
+        check(QRegularExpression("^[A-Za-z_][A-Za-z_0-9-]*$")
+                  .match(title)
+                  .hasMatch(),
+              "请输入有效集合名");
+        check(project == w->model_session_.session_id() &&
+                  baseline == w->model_session_.revision(),
+              "模型已改变，请重新选择");
+        check(!w->child_name_exists(w->find_root_item("Selections"), title),
+              "集合名重复");
+        for (auto m : instances())
+          check(title != m.name && title != m.name + "_surface",
+                "名称与实例物理组重复");
+        ModelEdit e;
+        e.kind = "Selections";
+        e.name = title;
+        e.params = {{"type", "InstanceSet"},
+                    {"instance_ids", members},
+                    {"group_dim", dim},
+                    {"group_name", title}};
+        auto result = w->apply_model_edits({e}, ModelSession::Draft);
+        check(result.ok, result.error);
+        w->model_tree_adapter_->project_document();
+        w->refresh_module_pages();
+        w->refresh_part_tree();
+        idle();
+        say(title + " · 已建立跨实例集合，请构建装配");
+      });
+      return;
+    }
     selection(mode >= Translate);
     if (mode == Radial || mode == Linear) {
       patternDialog();
@@ -2251,6 +2308,7 @@ public:
     tool("instanceMirror", "镜像…", "镜像", [this] { begin(Mirror); });
     tool("instanceLinear", "线性阵列…", "阵列", [this] { begin(Linear); });
     tool("instanceRadial", "圆周阵列…", "圆周", [this] { begin(Radial); });
+    tool("instanceSet", "创建集…", "集", [this] { begin(InstanceSet); });
     tool("instancePartition", "切分…", "切分", [this] { partitionDialog(); });
     tool("instanceBuild", "构建装配", "构建", [this] {
       idle();

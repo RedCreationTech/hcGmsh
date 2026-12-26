@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R18 补充接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R19 接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -28,6 +28,12 @@
 ## 1　连接自己的 AI 客户端
 
 ### 1.1　先打开目标桌面窗口
+
+**区域与截面交接（R19）**　可把下面这段交给新会话。使用已有的读取接口，操作范围限定在当前模型。
+
+> 只读检查当前工程。先调用 `cae_session_get`，再用 `cae_model_read` 分别读 Parts、Sections、Materials、Assembly 和 Selections。按部件的 `section_assignments` 原顺序排除已抑制项，按 region 列出最后一条记录和重叠项。用 section_id 对应截面对象，标明材料缺失。列出 `beam_axes` 和 `material_axes` 的方向。对名为 BothBeams 的 InstanceSet 核对 `instance_ids` 与装配对象 ID，列出缺失成员。报告模型版本，不修改工程，不提交作业。
+
+集合记录表示成员关系，实际物理组要在构建装配后核对。材料重绑需从属性模块确认，同一截面的多处指派会一起更新。[本轮自测](p0-r19/verification.md)覆盖集成员与梁轴读回、独立进程只读测试及隔离会话材料写入。沿用既有接口，未增加视口点选命令。
 
 **面上加工与装配切分。** 用 `cae_session_get` 确认当前模型和版本，再通过 `cae_model_read` 核对 Features 中的 `machining_targets`、`distance`、`reverse_depth`、`profile_mode`，以及 Assembly 中独立实例的 `instance_planes`。负深度表示沿草图法向反向加工。撤销、重开或重新生成后请重新读回标识与版本。见 [R18 复验](p0-r18/verification.md)。本轮沿用现有接口，未新增代替鼠标拾取或生成几何的 MCP 指令。
 

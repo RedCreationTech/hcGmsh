@@ -196,6 +196,7 @@ add_executable(gmp_ise
   src/SketchInteraction.cpp
   src/PartWorkflow.cpp
   src/PartOperations.cpp
+  src/SectionTorsion.cpp
   src/AssemblyWorkflow.cpp
   src/MeshVerification.cpp
   src/CaeWorkspace.cpp

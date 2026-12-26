@@ -624,8 +624,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
   const auto part_tab = module_tab_index("Part");
   const auto property_tab = module_tab_index("Property");
-  const auto material_tab = module_tab_index("Material");
-  const auto section_tab = module_tab_index("Section");
   const auto assembly_tab = module_tab_index("Assembly");
   const auto step_tab = module_tab_index("Step");
   const auto interaction_tab = module_tab_index("Interaction");
@@ -645,27 +643,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       };
 
   // W-03a：新建 AbaqusCDP 材料（v01 验收基线默认值，params 存 SI 求解值）。
-  auto create_cdp_material = [this]() {
-    if (auto* root = find_root_item("Materials")) {
-      const QVariantMap preset{
-          {"type", "AbaqusCDP"},
-          {"youngs_modulus", "29791500000"},
-          {"poissons_ratio", "0.2"},
-          {"dilation_angle", "36"},
-          {"eccentricity", "0.1"},
-          {"biaxial_to_uniaxial_compression_ratio", "1.16"},
-          {"tensile_meridian_ratio", "0.667"},
-          {"viscosity", "5e-4"},
-          {"tension_recovery", "0"},
-          {"compression_recovery", "1"},
-          {"maximum_substeps", "256"},
-          {"maximum_strain_increment", "2.5e-5"},
-          {"enable_performance_diagnostics", "true"},
-          {"unit_factor_stress", "1000000"}};
-      add_child_item(root, "cdp_material_1", "Materials", preset);
-    }
-  };
-
   auto make_module_page = [](const QString& title,
                             const QString& description,
                             const std::vector<std::pair<QString, std::function<void()>>> &buttons) {
@@ -1640,68 +1617,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
   }
 
-  auto* material_page = make_module_node_page(
-      "Material",
-      "Create material definitions, tune constitutive laws, and keep properties ready for sections.",
-      "Materials",
-      module_material_list_,
-      "No materials yet. Click 'New Material' above to create one.",
-      "material",
-      {
-          {"Open Materials Root", [this]() {
-             if (auto* root = find_root_item("Materials")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"New Material", [this]() {
-             if (auto* root = find_root_item("Materials")) {
-               const QVariantMap preset{{"type", "GenericConstantMaterial"},
-                                       {"prop_names", "density"},
-                                       {"prop_values", "1.0"}};
-               add_child_item(root, "material_1", "Materials", preset);
-             }
-           }},
-          {"New CDP Material", create_cdp_material},
-          {"Open Property Editor", [this, module_tab_index]() {
-             const int prop_tab = module_tab_index("Property");
-             if (prop_tab >= 0) {
-               module_tabs_->setCurrentIndex(prop_tab);
-             }
-           }},
-      });
-
-  auto* section_page = make_module_node_page(
-      "Section",
-      "Create section assignments to bind materials and options to part regions or sets.",
-      "Sections",
-      module_section_list_,
-      "No sections yet. Click 'New Solid Section' above to create one.",
-      "section",
-      {
-          {"Open Sections Root", [this]() {
-             if (auto* root = find_root_item("Sections")) {
-               model_tree_->setCurrentItem(root);
-               root->setExpanded(true);
-             }
-           }},
-          {"New Solid Section", [this]() {
-             if (auto* root = find_root_item("Sections")) {
-               const QVariantMap preset{{"type", "SolidSection"},
-                                       {"material", "material_1"},
-                                       {"block", "solid"}};
-               add_child_item(root, "section_1", "Sections", preset);
-             }
-           }},
-          {"Open Property Editor", [this, module_tab_index]() {
-             const int prop_tab = module_tab_index("Property");
-             if (prop_tab >= 0) {
-               module_tabs_->setCurrentIndex(prop_tab);
-             }
-           }},
-      });
-
-  // 草图模块页: v1 骨架, 行为接线到模型树 Sketches 根与视口 2D 模式
   sketch_panel_ = new SketchPanel(property_stack_);
   // 列表行号与 Sketches 根下子节点一一对应
   auto resolve_selected_sketch = [this]() -> QTreeWidgetItem* {
@@ -2840,43 +2755,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                            }},
                        });
 
-  assign_module_actions(material_tab,
-                       {
-                           {"Open Materials Root", [this]() {
-                             if (auto* root = find_root_item("Materials")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"New Material", [this]() {
-                             if (auto* root = find_root_item("Materials")) {
-                               const QVariantMap preset{{"type", "GenericConstantMaterial"},
-                                                       {"prop_names", "density"},
-                                                       {"prop_values", "1.0"}};
-                               add_child_item(root, "material_1", "Materials", preset);
-                             }
-                           }},
-                           {"New CDP Material", create_cdp_material},
-                       });
-
-  assign_module_actions(section_tab,
-                       {
-                           {"Open Sections Root", [this]() {
-                             if (auto* root = find_root_item("Sections")) {
-                               model_tree_->setCurrentItem(root);
-                               root->setExpanded(true);
-                             }
-                           }},
-                           {"New Solid Section", [this]() {
-                             if (auto* root = find_root_item("Sections")) {
-                               const QVariantMap preset{{"type", "SolidSection"},
-                                                       {"material", "material_1"},
-                                                       {"block", "solid"}};
-                               add_child_item(root, "section_1", "Sections", preset);
-                             }
-                           }},
-                       });
-
   assign_module_actions(sketch_tab,
                        {
                            {"New Sketch", [create_and_open_sketch]() {
@@ -3154,11 +3032,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       "Results, Plot and Table use an independent window; the central "
       "viewport remains visible.",
       results_work_window_);
-  // 窗体高度统一处理：模块节点页在进栈时整体包一层页级滚动区
-  // (widgetResizable + NoFrame)。工作窗保持记忆尺寸，页面组合超高时页内
-  // 滚动，不再压扁控件；滚动区位于栈页外层，页内不再嵌套第二层
-  // QScrollArea（p2 合同要求 material_page 内部无滚动区，findChildren
-  // 不含栈页自身，因此包在外层兼容）。
   auto wrap_stack_page = [this](QWidget* page, const QString& object_name) {
     auto* scroll = new QScrollArea(property_stack_);
     scroll->setObjectName(object_name);
@@ -3169,9 +3042,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   };
   property_stack_->addWidget(property_editor_);
   property_stack_->addWidget(wrap_stack_page(part_page, "partPageScroll"));
-  property_stack_->addWidget(
-      wrap_stack_page(material_page, "materialPageScroll"));
-  property_stack_->addWidget(wrap_stack_page(section_page, "sectionPageScroll"));
+  // Preserve saved tab numbers. Property tools operate on the viewport.
+  for (int i = 0; i < 2; ++i) property_stack_->addWidget(new QWidget);
   // Keep the saved stack indices stable. Assembly lives in the 3D viewport.
   property_stack_->addWidget(new QWidget);
   // Analysis dialogs are owned by CaeWorkspace. Reserve the module indices.
@@ -4092,7 +3964,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   job_auto_refresh_timer_->start();
 
   connect(model_tree_, &QTreeWidget::itemSelectionChanged, this,
-          [this, sketch_tab, part_tab, property_tab, material_tab, section_tab,
+          [this, sketch_tab, part_tab, property_tab,
            assembly_tab,
            step_tab, interaction_tab, load_tab, mesh_tab, job_tab,
            results_tab, preview_sketch]() {
@@ -4111,9 +3983,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       } else if (kind == "Features") {
         tab = part_tab;
       } else if (kind == "Materials") {
-        tab = cae_toolbar_ ? property_tab : material_tab;
+        tab = property_tab;
       } else if (kind == "Sections") {
-        tab = cae_toolbar_ ? property_tab : section_tab;
+        tab = property_tab;
       } else if (kind == "Steps") {
         tab = step_tab;
       } else if (kind == "Interactions" || kind == "Constraints") {
@@ -6635,10 +6507,6 @@ void MainWindow::refresh_module_node_list(QListWidget* list,
 void MainWindow::refresh_module_pages() {
   refresh_module_node_list(module_part_list_, "Parts",
                            "No parts yet. Click 'New Part' above to create one.");
-  refresh_module_node_list(module_material_list_, "Materials",
-                           "No materials yet. Click 'New Material' above to create one.");
-  refresh_module_node_list(module_section_list_, "Sections",
-                           "No sections yet. Click 'New Solid Section' above to create one.");
   if (sketch_panel_) {
     refresh_module_node_list(sketch_panel_->sketch_list(), "Sketches",
                             "No sketches yet. Click 'New Sketch' above to create one.");
@@ -6660,7 +6528,7 @@ void MainWindow::refresh_module_pages() {
     moose_panel_->set_mesh_paths(mesh_paths);
   }
   if (gmsh_panel_) {
-    gmsh_panel_->set_assembly_instances(assembly_instance_specs());
+    sync_assembly_instances();
     gmsh_panel_->show_prism_settings(ThermalPrism::geometry(collect_model_entries()));
   }
   if (module_part_list_) {
@@ -8095,9 +7963,16 @@ QVariantList MainWindow::collect_workflow_issues() const {
   // Independent thermal and mechanical material blocks are not primary
   // sections.
   QHash<QString, QStringList> owners;
-  QHash<QString, QString> sections;
+  QHash<QString, QString> sections, sectionMaterials;
+  QSet<QString> availableMaterials;
   for (const auto &entry : entries) {
-    if (entry.kind == "Sections") sections.insert(entry.id, entry.name);
+    if (entry.kind == "Materials")
+      availableMaterials.insert(entry.name);
+    if (entry.kind == "Sections") {
+      sections.insert(entry.id, entry.name);
+      sectionMaterials.insert(entry.id,
+                              entry.params.value("material").toString());
+    }
     if (entry.kind != "Sections" ||
         entry.params.value("type") != "SolidSection")
       continue;
@@ -8114,13 +7989,26 @@ QVariantList MainWindow::collect_workflow_issues() const {
       if (record.value("suppressed").toBool()) continue;
       const auto id = record.value("section_id").toString();
       const auto group = record.value("region").toString();
-      if (!sections.contains(id)) {
-        issues.append(QVariantMap{{"severity", "error"}, {"stage", "model"},
-            {"root", "Parts"}, {"field", "section_assignments"},
-            {"object", entry.name}, {"object_id", entry.id},
-            {"code", "SECTION_REFERENCE_INVALID"},
-            {"message", group + " · 截面已删除"},
-            {"remedy", "请在截面指派管理器中编辑或删除失效指派"}});
+      const bool missing = !sections.contains(id);
+      const auto material = sectionMaterials.value(id);
+      if (missing || !availableMaterials.contains(material)) {
+        issues.append(QVariantMap{
+            {"severity", "error"},
+            {"stage", "model"},
+            {"root", "Parts"},
+            {"field", "section_assignments"},
+            {"object", entry.name},
+            {"object_id", entry.id},
+            {"code", missing ? "SECTION_REFERENCE_INVALID"
+                             : "SECTION_MATERIAL_INVALID"},
+            {"assignment_region", group},
+            {"assignment_section", id},
+            {"message", group + (missing ? QString(" · 截面已删除")
+                                         : " · " + sections.value(id) +
+                                               " · 材料失效 " + material)},
+            {"remedy", missing
+                           ? "定位到截面指派管理器后编辑或删除失效指派"
+                           : "定位后选择重新关联材料，复核同截面的所有区域"}});
       } else {
         assigned[group].append(sections.value(id));
       }
@@ -8145,6 +8033,7 @@ QVariantList MainWindow::collect_workflow_issues() const {
                       {"field", "cell_groups"},
                       {"object", entry.name},
                       {"object_id", entry.id},
+                      {"assignment_region", group},
                       {"code", names.isEmpty() ? "CELL_SECTION_MISSING"
                                                : "CELL_SECTION_OVERLAP"},
                       {"message", group + " · " + detail},
@@ -8181,6 +8070,10 @@ void MainWindow::sync_property_editor_groups_from_snapshot() const {
 
 void MainWindow::focus_workflow_issue(const QVariantMap& issue,
                                       QWidget* transient_parent) {
+  if (issue.contains("assignment_region") && locate_assignment_issue_) {
+    locate_assignment_issue_(issue);
+    return;
+  }
   if (issue.contains("verify_mesh") && locate_mesh_issue_) {
     locate_mesh_issue_(issue);
     return;
@@ -8656,15 +8549,28 @@ QTreeWidgetItem* MainWindow::active_part_item() const {
   return nullptr;
 }
 
-QVariantList MainWindow::assembly_instance_specs() const {
+int MainWindow::sync_assembly_instances() {
+  QVariantList sets;
+  const auto specs = assembly_instance_specs(&sets);
+  gmsh_panel_->set_assembly_instances(specs, sets);
+  return specs.size();
+}
+
+QVariantList MainWindow::assembly_instance_specs(QVariantList* sets) const {
   QVariantList specs;
   const QList<ProjectModelEntry> entries = collect_model_entries();
   for (const ProjectModelEntry& instance : entries) {
+    if (sets && instance.kind == "Selections" && instance.params.value("type") == "InstanceSet") {
+      auto fields = instance.params;
+      fields["name"] = instance.name;
+      sets->append(fields);
+    }
     if (instance.kind != "Assembly") {
       continue;
     }
     QVariantMap spec = instance.params;
     spec.insert("name", instance.name);
+    spec["instance_id"]=instance.id;
     if (spec.value("type") == "ModelInstance") {
       spec.insert("components", assemblyComponents(inactive_models_, spec));
       specs.append(spec);
@@ -8687,8 +8593,7 @@ bool MainWindow::build_assembly_model(bool show_error) {
   if (!gmsh_panel_) {
     return false;
   }
-  const QVariantList specs = assembly_instance_specs();
-  gmsh_panel_->set_assembly_instances(specs);
+  const int instance_count = sync_assembly_instances();
   QString error;
   if (!gmsh_panel_->build_assembly(&error)) {
     if (show_error) {
@@ -8746,7 +8651,7 @@ bool MainWindow::build_assembly_model(bool show_error) {
   set_project_dirty(true);
   refresh_module_pages();
   statusBar()->showMessage(
-      QString("Assembly built from %1 instance(s).").arg(specs.size()), 3000);
+      QString("Assembly built from %1 instance(s).").arg(instance_count), 3000);
   return true;
 }
 
@@ -11918,7 +11823,7 @@ bool MainWindow::apply_model(const QString& path, ProjectData data, bool switchi
             part_sources, gmsh_settings.value("model_source").toString());
     }
     if (gmsh_panel_) {
-      gmsh_panel_->set_assembly_instances(assembly_instance_specs());
+      sync_assembly_instances();
       if (gmsh_settings.value("model_source")
               .toString()
               .startsWith("assembly: ")) {
@@ -12611,28 +12516,16 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                         }
                       }
                     }
-                    module_tabs_->setCurrentIndex(3);
-                    module_tabs_->tabBarClicked(3);
-                    auto* material_page = property_stack_->currentWidget();
-                    auto* actions = material_page
-                                        ? material_page->findChild<QWidget*>(
-                                              "modulePrimaryActions")
-                                        : nullptr;
-                    auto* content = material_page
-                                        ? material_page->findChild<QWidget*>(
-                                              "moduleNodeContent")
-                                        : nullptr;
-                    const auto buttons =
-                        actions ? actions->findChildren<QPushButton*>()
-                                : QList<QPushButton*>();
-                    if (!material_page || !actions || !content ||
-                        !material_page->findChildren<QScrollArea*>().isEmpty() ||
-                        buttons.size() < 2 ||
-                        qAbs(buttons.at(0)->geometry().center().y() -
-                             buttons.at(1)->geometry().center().y()) > 2 ||
-                        module_work_window_->minimumWidth() < 620 ||
-                        !content->isVisible()) {
-                      throw std::runtime_error("Phase 2 material workspace layout contract failed");
+                    module_tabs_->setCurrentIndex(2);
+                    auto* materials = findChild<QPushButton*>("caeMaterial");
+                    auto* sections = findChild<QPushButton*>("caeSection");
+                    if (findChild<QWidget*>("materialPageScroll") ||
+                        findChild<QWidget*>("sectionPageScroll") || !materials || !sections ||
+                        !materials->isVisible() || !sections->isVisible() ||
+                        qAbs(materials->mapToGlobal(materials->rect().center()).y() -
+                             sections->mapToGlobal(sections->rect().center()).y()) > 2 ||
+                        module_work_window_->minimumWidth() < 620 || module_work_window_->isVisible()) {
+                      throw std::runtime_error("Property viewport toolbar layout contract failed");
                     }
                     if (findChild<QTabWidget*>("partFeatureTabs"))
                       throw std::runtime_error("Legacy Part feature tabs still exist");

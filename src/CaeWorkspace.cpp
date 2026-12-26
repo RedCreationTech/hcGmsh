@@ -4473,7 +4473,7 @@ class CaeWorkspace : public QObject {
         return;
       }
       auto [A, ix, iy, ixy, J, x, y, path] = cae_profile::calculate(k, B, H, T);
-      if (!(A > 0 && ix > 0 && iy > 0)) {
+      if (!(A > 0 && ix > 0 && iy > 0 && J > 0 && std::isfinite(J))) {
         notice("轮廓尺寸超出计算精度");
         return;
       }
@@ -4506,7 +4506,10 @@ class CaeWorkspace : public QObject {
               .arg(A)
               .arg(ix)
               .arg(iy)
-              .arg(QString::number(J) + (k >= 3 ? " (薄壁近似)" : "")));
+              .arg(QString::number(J) + (cae_profile::thick(k, B, H, T)
+                                             ? " (厚壁 · 截面有限元)"
+                                         : k >= 3 ? " (薄壁近似)"
+                                                  : "")));
       notice("形心局部轴 · 请采用一致单位制");
       save->setEnabled(true);
       box->adjustSize();

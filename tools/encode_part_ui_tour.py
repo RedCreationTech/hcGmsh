@@ -10,7 +10,8 @@ def encode(root, output, font, batch):
     timeline = []
     labels = []
     duration = 0.0
-    stages = {"R18B": (("cuts", "曲线加工与放样"), ("beams", "跨实例切分")),
+    stages = {"R19": (("regions", "区域与截面指派"), ("properties", "材料与局部方向")),
+              "R18B": (("cuts", "曲线加工与放样"), ("beams", "跨实例切分")),
               "R18": (("cuts", "面上加工与曲面切分"), ("beams", "三域梁定向加工")),
               "R17": (("interactions", "草图约束"), ("reuse", "曲线编辑")),
               "R16B": (("definitions", "实体转壳"), ("rebuild", "依赖与恢复")),
@@ -55,7 +56,7 @@ def encode(root, output, font, batch):
             t = max(0, int(stamp) - start) / 1000 if number else 0
             # Fast operations can finish between two captured frames. Hold the
             # last available frame so every R16 caption stays readable.
-            if number and batch in ("R16", "R16B", "R17", "R18", "R18B"):
+            if number and batch in ("R16", "R16B", "R17", "R18", "R18B", "R19"):
                 extra = max(0.0, 2.4 - (t - previous))
                 holds[max(0, bisect_left(stamps, int(stamp)) - 1)] += extra
                 delay += extra
@@ -94,7 +95,7 @@ def encode(root, output, font, batch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--batch", choices=("R18B", "R18", "R17", "R16B", "R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
+    parser.add_argument("--batch", choices=("R19", "R18B", "R18", "R17", "R16B", "R16", "R15", "R14", "R13", "R12", "R11", "R10", "R09", "R08", "R07", "R06", "R05", "R04", "R03", "R02", "R01", "A", "B", "C", "P1A", "P1B", "P1C", "P1D", "P2A"), default="B")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--font", type=Path, default=Path("/System/Library/Fonts/STHeiti Medium.ttc"))
     args = parser.parse_args()

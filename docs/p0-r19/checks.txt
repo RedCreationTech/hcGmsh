@@ -1,0 +1,18 @@
+1/1 Test #4: gmp_project_store ................   Passed    1.36 sec
+
+part_ui_r07_regions
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R19 PASS mixed solid and free face selection filter
+R19 PASS MCP instance_ids
+R19 PASS overlap winner color, diagnose rebind, BothBeams 6 solids before and after reload
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 29
+part_ui_r07_regions PASS 3 regions 2 materials overlap suppression recovery reload MOOSE MCP
+
+part_ui_r07_properties
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+R19 PASS shell membrane material axes normal rejected keyword projection
+R19 torsion box t4 4480.53 t4.999 4562.02 reference 4573.63
+R19 PASS MCP beam_axes
+R19 PASS curved beam end tangent rejection reload truss axial
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 26
+part_ui_r07_properties PASS shell membrane beam truss profiles orientation keywords MCP

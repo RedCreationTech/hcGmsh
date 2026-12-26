@@ -16,12 +16,15 @@
 
 namespace gmp {
 
-AssemblyBuildResult AssemblyGeometryService::build(
-    const QVariantList& instances, PhysicalGroupService* groups) {
+AssemblyBuildResult
+AssemblyGeometryService::build(const QVariantList &instances,
+                               PhysicalGroupService *groups,
+                               const QVariantList &sets) {
   AssemblyBuildResult result;
 #ifndef GMP_ENABLE_GMSH_GUI
   Q_UNUSED(instances);
   Q_UNUSED(groups);
+  Q_UNUSED(sets);
   result.error = "Gmsh is not enabled in this build.";
   return result;
 #else
@@ -45,6 +48,7 @@ AssemblyBuildResult AssemblyGeometryService::build(
     gmsh::model::add("assembly");
 
     struct InstanceEntities {
+      QString id;
       QString name;
       int dim = -1;
       std::vector<int> tags;
@@ -130,6 +134,7 @@ AssemblyBuildResult AssemblyGeometryService::build(
         top_dim = std::max(top_dim, entity.first);
       }
       InstanceEntities group;
+      group.id = instance.value("instance_id").toString();
       group.name = name;
       if (instance.value("independent").toBool())
         group.seed = instance.value("mesh_size").toDouble();
@@ -180,6 +185,32 @@ AssemblyBuildResult AssemblyGeometryService::build(
         gmsh::model::setPhysicalName(group.dim - 1, surface_group,
                                      (group.name + "_surface").toStdString());
       }
+    }
+
+    // Resolve every member against this build, never reuse numeric Gmsh tags.
+    for (const auto &set : sets) {
+      auto fields = set.toMap();
+      auto label = fields.value("name").toString();
+      int dim = fields["group_dim"].toInt();
+      std::set<int> tags;
+      auto fail = [&](QString reason) {
+        throw std::runtime_error((label + " · " + reason).toStdString());
+      };
+      for (auto &g : instance_groups)
+        if (g.name == label || g.name + "_surface" == label)
+          fail("集合与实例物理组重名");
+      for (const auto &id : fields["instance_ids"].toStringList()) {
+        auto it = std::find_if(instance_groups.cbegin(), instance_groups.cend(),
+                               [&](const auto &g) { return g.id == id; });
+        if (it == instance_groups.cend() || it->dim != dim)
+          fail("集合成员缺失、隐藏或维度已改变，请检查实例");
+        tags.insert(it->tags.begin(), it->tags.end());
+      }
+      if (tags.empty())
+        fail("集合没有有效成员");
+      gmsh::model::addPhysicalGroup(dim,
+                                    std::vector<int>(tags.begin(), tags.end()),
+                                    -1, label.toStdString());
     }
 
     // 用户定义的接触/固定/加载专用面组在默认实例组之后恢复。恢复逻辑

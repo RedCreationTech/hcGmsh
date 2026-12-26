@@ -2,6 +2,7 @@
 #include <QPainterPath>
 #include <QStandardPaths>
 #include <QVariant>
+#include <algorithm>
 #include <cmath>
 namespace cae_profile {
 inline QString libraryPath(QObject *w) {
@@ -10,6 +11,10 @@ inline QString libraryPath(QObject *w) {
     folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   return folder + "/profiles.ini";
 }
+inline bool thick(int k, double b, double h, double t) {
+  return k >= 3 && t >= .2 * std::min(b, h);
+}
+double torsion(int, double, double, double, double, double, double);
 struct Properties {
   double A, ix, iy, ixy, J, x, y;
   QPainterPath path;
@@ -66,6 +71,8 @@ inline Properties calculate(int k, double B, double H, double T) {
     for (int n = 1; n < 100; n += 2)
       sum += std::tanh(n * pi * a / (2 * b)) / std::pow(n, 5);
     J = a * b * b * b / 3 * (1 - 192 * b * sum / (std::pow(pi, 5) * a));
+  } else if (thick(k, B, H, T)) {
+    J = torsion(k, B, H, T, ix + iy, x, y);
   } else if (k == 3) {
     // Bredt's closed thin wall formula along the median line.
     J = 2 * std::pow((B - T) * (H - T), 2) * T / (B + H - 2 * T);
