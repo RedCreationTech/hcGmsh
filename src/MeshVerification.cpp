@@ -18,6 +18,7 @@
 #include <vtkMeshQuality.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
+#include <vtkStaticCellLocator.h>
 #include <vtkTetra.h>
 #include <vtkTriangle.h>
 
@@ -337,6 +338,17 @@ class MeshVerification final : public QObject {
   QToolButton *verify, *recall;
   QDialog *dialog;
   QTableWidget *table;
+  struct ResultRow {
+    int index;
+    QString severity, reason;
+  };
+  QList<ResultRow> rows;
+  QSpinBox *page;
+  static constexpr int perPage = 200;
+  QCheckBox *transfer;
+  QMap<QString, QVariantMap> tourSets;
+  Audit original;
+  QVariantMap pendingSets;
   QPushButton *refine;
   int located = -1;
   bool armed = false, remeshing = false;
@@ -517,13 +529,77 @@ class MeshVerification final : public QObject {
       }
       v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
     }
+    rows.clear();
+    transfer->setChecked(false);
     data = Audit{};
     v->setProperty("verifyHighlighted", QStringList());
     v->setProperty("verifyLocated", -1);
     v->render_window_->Render();
   }
   QVariantMap sets() const {
+    if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
+      return tourSets.value(data.hash);
     return settings.value("sets/" + data.hash).toMap();
+  }
+  void storeSets(const QVariantMap &list) {
+    if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
+      tourSets[data.hash] = list;
+    else
+      settings.setValue("sets/" + data.hash, list);
+    saved->clear();
+    saved->addItems(list.keys());
+    recall->setVisible(!list.empty());
+    saved->setVisible(!list.empty());
+    transfer->setVisible(!list.empty());
+  }
+  // IDs are not stable across remeshing. Classify new centroids in the old
+  // mesh, retaining the CAD region and physical group as additional guards.
+  void migrate(const Audit &old, const QVariantMap &prior) {
+    if (!old.grid || prior.empty() || old.dim != data.dim ||
+        old.hash == data.hash)
+      return;
+    vtkNew<vtkStaticCellLocator> locator;
+    locator->SetDataSet(old.grid);
+    locator->BuildLocator();
+    QHash<int, QStringList> members;
+    for (auto it = prior.begin(); it != prior.end(); ++it)
+      for (auto tag : it.value().toStringList())
+        members[tag.toInt()] << it.key();
+    QMap<QString, QStringList> matched;
+    int missed = 0;
+    for (int i = 0; i < data.elements.size(); ++i) {
+      auto cell = data.grid->GetCell(i);
+      double p[3] = {};
+      const int n = cell->GetNumberOfPoints();
+      for (int k = 0; k < n; ++k) {
+        const auto pt = cell->GetPoints()->GetPoint(k);
+        for (int a = 0; a < 3; a++)
+          p[a] += pt[a] / n;
+      }
+      auto j = locator->FindCell(p);
+      auto &e = data.elements.at(i);
+      if (j < 0 || old.elements.at(j).region != e.region ||
+          old.elements.at(j).physical != e.physical) {
+        ++missed;
+        continue;
+      }
+      for (const auto &name : members.value(old.elements.at(j).tag))
+        matched[name] << QString::number(e.tag);
+    }
+    auto list = sets();
+    int added = 0;
+    for (auto it = matched.cbegin(); it != matched.cend(); ++it) {
+      if (list.contains(it.key()))
+        continue;
+      list.insert(it.key(), it.value());
+      ++added;
+    }
+    storeSets(list);
+    log(QString("按新单元中心迁移 %1/%2 个集，%3 "
+                "个单元无可靠归属。空集与同名集跳过，原集保留。")
+            .arg(added)
+            .arg(prior.size())
+            .arg(missed));
   }
   void start(QString file = {}, QString reportCode = {},
              bool recallSet = false) {
@@ -752,7 +828,9 @@ class MeshVerification final : public QObject {
       n++;
     setName->setText("Set-" + QString::number(n));
     resetRepair();
+    rows.clear();
     table->setRowCount(0);
+    page->hide();
     for (int j = 0; j < Count; j++) {
       bool applicable = false;
       for (int i : selected)
@@ -768,6 +846,7 @@ class MeshVerification final : public QObject {
                          .arg(selected.size()));
     dialog->findChild<QTabWidget *>()->setCurrentIndex(0);
     saved->setVisible(saved->count() > 0);
+    transfer->setVisible(saved->count() > 0);
     dialog->show();
     dialog->adjustSize();
     dialog->move(w->mapToGlobal(QPoint(10, 60)));
@@ -783,11 +862,34 @@ class MeshVerification final : public QObject {
         items << i;
     paint({}, items);
     resetRepair();
+    rows.clear();
     table->setRowCount(0);
+    page->hide();
     summary->setText(
         QString("%1 · %2 个单元").arg(saved->currentText()).arg(items.size()));
     for (int i : items)
-      addRow(i, "集合", saved->currentText());
+      rows.append({i, "集合", saved->currentText()});
+    resetPages();
+  }
+  void resetPages() {
+    QSignalBlocker guard(page);
+    int pages = std::max(1, (int(rows.size()) + perPage - 1) / perPage);
+    page->setRange(1, pages);
+    page->setSuffix(QString(" / %1 页").arg(pages));
+    page->setValue(1);
+    page->setVisible(pages > 1);
+    fillPage();
+  }
+  void fillPage() {
+    table->setUpdatesEnabled(false);
+    table->setRowCount(0);
+    int first = (page->value() - 1) * perPage;
+    for (int j = first; j < rows.size() && j < first + perPage; ++j) {
+      const auto &r = rows.at(j);
+      addRow(r.index, r.severity, r.reason);
+    }
+    table->setUpdatesEnabled(true);
+    table->scrollToTop();
   }
   void addRow(int i, QString severity, QString reason) {
     auto row = table->rowCount();
@@ -827,7 +929,9 @@ class MeshVerification final : public QObject {
       settings.setValue("criteria", opts);
     }
     resetRepair();
+    rows.clear();
     table->setRowCount(0);
+    page->hide();
     v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
     v->renderer_->ResetCameraClippingRange();
     struct Stat {
@@ -870,8 +974,9 @@ class MeshVerification final : public QObject {
         continue;
       bool isError = e.bad && errors->isChecked();
       (isError ? bad : warn) << i;
-      addRow(i, isError ? "错误" : "警告", reason.join(" · "));
+      rows.append({i, isError ? "错误" : "警告", reason.join(" · ")});
     }
+    resetPages();
     paint(bad, warn);
     const int total = selected.size(), hits = bad.size() + warn.size();
     QString headline = QString("已检查 %1 · 高亮 %2 (%3%) · 错误 %4 · 警告 %5")
@@ -888,6 +993,9 @@ class MeshVerification final : public QObject {
       shapes << i.key() + " " + QString::number(i.value());
     summary->setText(headline + "\n" + shapes.join(" · "));
     summary->setProperty("tested", total);
+    summary->setProperty("worstAspect", stats[Aspect].worst);
+    summary->setProperty("smallQuad", stats[SmallQuad].worst);
+    summary->setProperty("largeQuad", stats[LargeQuad].worst);
     summary->setProperty("errors", errorCount);
     summary->setProperty("warnings", warningCount);
     summary->setProperty("highlighted", hits);
@@ -915,9 +1023,7 @@ class MeshVerification final : public QObject {
     log(where + " · " + headline + "\n" + report.join("\n"));
     if (create->isChecked() && hits) {
       list.insert(name, highlighted);
-      settings.setValue("sets/" + data.hash, list);
-      saved->addItem(name);
-      saved->show();
+      storeSets(list);
       saved->setCurrentText(name);
       recall->show();
       create->setChecked(false);
@@ -947,11 +1053,17 @@ class MeshVerification final : public QObject {
     data.grid->GetCellBounds(located, b);
     QVector3D center((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
     auto path = data.file;
+    pendingSets = transfer->isChecked() ? sets() : QVariantMap{};
+    if (!pendingSets.empty())
+      original = data;
     beforeRepair->DeepCopy(savedCamera);
     close();
     remeshing = true;
-    if (!w->refine_mesh_(path, center, true))
+    if (!w->refine_mesh_(path, center, true)) {
       remeshing = false;
+      original = {};
+      pendingSets.clear();
+    }
   }
   void buildDialog() {
     dialog = new QDialog(w, Qt::Tool);
@@ -1027,10 +1139,12 @@ class MeshVerification final : public QObject {
     create->setObjectName("verifyCreateSet");
     setsLine->addWidget(create);
     setName = new QLineEdit;
+    setName->setObjectName("verifySetName");
     setName->setEnabled(false);
     setsLine->addWidget(setName);
     connect(create, &QCheckBox::toggled, setName, &QWidget::setEnabled);
     saved = new QComboBox;
+    saved->setObjectName("verifySets");
     saved->setMinimumContentsLength(6);
     saved->setToolTip("查看当前网格的本地单元集");
     setsLine->addWidget(saved);
@@ -1051,6 +1165,18 @@ class MeshVerification final : public QObject {
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     layout->addWidget(table);
+    auto navigation = new QHBoxLayout;
+    layout->addLayout(navigation);
+    page = new QSpinBox;
+    page->setObjectName("verifyPage");
+    page->setPrefix("第 ");
+    navigation->addWidget(page);
+    connect(page, &QSpinBox::valueChanged, this, [this] { fillPage(); });
+    transfer = new QCheckBox("重划时按单元中心迁移集");
+    transfer->setObjectName("verifyTransfer");
+    transfer->setToolTip(
+        "仅限相同几何区域和物理组，保留旧集。边界可能变化，请复核。");
+    navigation->addWidget(transfer);
     connect(table, &QTableWidget::cellClicked, this, [this](int row, int) {
       locate(table->item(row, 0)->data(Qt::UserRole).toInt());
     });
@@ -1160,13 +1286,15 @@ public:
               if (!remeshing)
                 return;
               remeshing = false;
+              auto old = std::move(original);
+              auto prior = std::move(pendingSets);
               if (!success) {
                 tell("重划失败，原网格已保留");
                 return;
               }
               auto path =
                   w->gmsh_panel_->gmsh_settings()["output_path"].toString();
-              QTimer::singleShot(0, this, [this, path] {
+              QTimer::singleShot(0, this, [this, path, old, prior] {
                 if (w->module_tabs_->currentIndex() != 9 ||
                     v->current_file() != path)
                   return;
@@ -1174,6 +1302,7 @@ public:
                 start(path);
                 if (!active)
                   return;
+                migrate(old, prior);
                 for (int i = 0; i < data.elements.size(); ++i)
                   selected << i;
                 open();

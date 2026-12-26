@@ -132,6 +132,10 @@ class MeshControls final : public QObject {
   QSet<int> selected, bad;
   QList<int> queue;
   int source = 0;
+  QCheckBox *pin = nullptr;
+  QDoubleSpinBox *fraction = nullptr, *growth = nullptr;
+  QPushButton *propagate = nullptr, *allRegions = nullptr, *retry = nullptr;
+  int failedRegion = 0;
   vtkNew<vtkRenderer> scene;
   vtkNew<vtkCamera> previous;
   QWidget *bar;
@@ -274,6 +278,14 @@ class MeshControls final : public QObject {
           throw std::runtime_error("边分段数过大，请增大种子尺寸");
         spec.edge_divisions[id] = counts[id];
         const auto seed = saved.seeds.value(id);
+        if (seed.anchor) {
+          if (sweep)
+            throw std::runtime_error(
+                "分层拉伸会重建路径边，请改用映射扫掠或删除强制节点");
+          auto p = g.edges[id].at(seed.anchor);
+          spec.required_nodes[id] = {p.x(), p.y(), p.z(),
+                                     std::max(1e-6, g.edges[id].length * 1e-5)};
+        }
         if (seed.bias)
           spec.spacing[id] = {seed.bias == 2 ? "Bump" : "Progression",
                               seed.coefficient(counts[id])};
@@ -358,6 +370,10 @@ class MeshControls final : public QObject {
       int n = counts.value(id, g.divisions(id, draft));
       auto &l = draft.seeds.contains(id) ? local : global;
       const auto edgeSeed = draft.seeds.value(id);
+      if (edgeSeed.anchor) {
+        handles.dot(e.at(edgeSeed.anchor));
+        handles.dot(e.points.first());
+      }
       const double coefficient = edgeSeed.coefficient(n);
       for (int k = 0; k <= n && budget > 0;
            k += std::max(1, (n + 399) / 400), --budget) {
@@ -392,6 +408,19 @@ class MeshControls final : public QObject {
         error.dot(g.faceCenters[source]);
       if (path.edge) {
         auto a = g.faceCenters[path.from], b = g.faceCenters[path.to];
+        // Trace the actual rail, including curved and twisted sweeps.
+        auto rail = g.edges[path.edge].points;
+        if ((rail.first() - a).length() > (rail.last() - a).length())
+          std::reverse(rail.begin(), rail.end());
+        if (rail.size() > 2) {
+          const Point startDelta = a - rail.first(), endDelta = b - rail.last();
+          for (int i = 0; i < rail.size(); ++i) {
+            const float t = float(i) / (rail.size() - 1);
+            rail[i] += (1 - t) * startDelta + t * endDelta;
+          }
+          direction.add(rail, direction.lines);
+          a = rail[rail.size() * 3 / 4];
+        }
         Point vec = b - a;
         auto side = Point::crossProduct(vec, Point(0, 0, 1)).normalized();
         if (side.isNull())
@@ -624,6 +653,10 @@ class MeshControls final : public QObject {
     bool path = !queue.empty();
     filter->setVisible(task == Local);
     done->setVisible(!path);
+    propagate->setVisible(path && queue.size() > 1 &&
+                          !layered(shapeFor(queue.first(), draft)));
+    allRegions->setVisible(pick == Entities &&
+                           (task == Controls || task == Type));
     done->setText(task == Generate ? "是" : "完成");
     done->setObjectName(task == Generate ? "mcYes" : "mcDone");
     for (auto b : {accept, flip, fresh, faces})
@@ -831,7 +864,8 @@ class MeshControls final : public QObject {
       method = combo("mcMethod", {"按尺寸", "按数量", "删除局部种子"});
       for (int id : selected) {
         auto other = draft.seeds.value(id);
-        if (other.count != first.count || other.size != first.size ||
+        if ((selected.size() > 1 && (other.anchor || first.anchor)) ||
+            other.count != first.count || other.size != first.size ||
             other.ratio != first.ratio || other.bias != first.bias ||
             other.reverse != first.reverse ||
             other.constraint != first.constraint) {
@@ -858,8 +892,35 @@ class MeshControls final : public QObject {
       reverse->setObjectName("mcReverse");
       reverse->setChecked(!vertex && first.reverse);
       grid->addRow(reverse);
+      pin = new QCheckBox("在直边上指定节点");
+      pin->setObjectName("mcPin");
+      pin->setEnabled(selected.size() == 1 &&
+                      g.edges[*selected.begin()].points.size() == 2);
+      for (int r : g.regions.keys())
+        if (pin->isEnabled() && layered(shapeFor(r, draft)) &&
+            g.regionEdges(r).contains(*selected.begin()))
+          pin->setEnabled(false);
+      pin->setToolTip(
+          pin->isEnabled()
+              ? "从黄色起点量取百分比。自动固定段数并调整相邻间距。"
+              : "请选择单条直边。分层拉伸会重建边，不支持指定节点。");
+      pin->setChecked(pin->isEnabled() && first.anchor > 0);
+      grid->addRow(pin);
+      fraction =
+          spin("mcFraction", first.anchor ? first.anchor * 100 : 50, 99.999999);
+      fraction->setSuffix(" %");
+      grid->addRow("距起点", fraction);
+      growth = spin("mcGrowth", first.maxGrowth, 1000);
+      growth->setMinimum(1);
+      grid->addRow("相邻尺寸比上限", growth);
       auto toggle = [this, grid] {
         bool enabled = method->currentIndex() < 2;
+        const bool byCount = method->currentIndex() == 1;
+        const bool fixed = byCount && pin->isChecked();
+        grid->setRowVisible(pin, byCount);
+        grid->setRowVisible(fraction, fixed);
+        grid->setRowVisible(growth, fixed);
+        enabled &= !fixed;
         grid->setRowVisible(bias, enabled);
         grid->setRowVisible(reverse, enabled && bias->currentIndex());
         grid->setRowVisible(ratio, enabled && bias->currentIndex());
@@ -869,6 +930,9 @@ class MeshControls final : public QObject {
         grid->setRowVisible(size, method->currentIndex() == 0);
         refreshSeeds();
       };
+      connect(pin, &QCheckBox::toggled, form, toggle);
+      connect(fraction, &QDoubleSpinBox::valueChanged, form, toggle);
+      connect(growth, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(method, &QComboBox::currentIndexChanged, form, toggle);
       connect(bias, &QComboBox::currentIndexChanged, form, toggle);
       connect(constraint, &QComboBox::currentIndexChanged, form, toggle);
@@ -922,6 +986,22 @@ class MeshControls final : public QObject {
           a.reverse =
               reverse->isChecked() ^
               (a.bias == 1 && filter->currentIndex() == 3 && fromEnd.value(e));
+          if (method->currentIndex() == 1 && pin->isChecked()) {
+            a.maxGrowth = growth->value();
+            if (!a.fitAnchor(fraction->value() / 100.) ||
+                std::pow(a.ratio, 1. / (a.count - 1)) >
+                    growth->value() + 1.e-9) {
+              bad = {e};
+              draft.seeds = saved.seeds;
+              paint();
+              note(QString(
+                       "边 %1 "
+                       "无法满足节点位置和过渡限制，请增加段数或放宽相邻尺寸比")
+                       .arg(e),
+                   false);
+              return;
+            }
+          }
           draft.seeds[e] = a;
         }
       }
@@ -940,7 +1020,16 @@ class MeshControls final : public QObject {
           error = "分段过密，请调大尺寸";
     if (!error.isEmpty())
       note(error, false);
-    else if (task == Local && method->currentIndex() == 3)
+    else if (task == Local && method->currentIndex() == 1 && pin->isChecked()) {
+      const auto a = draft.seeds.value(*selected.begin());
+      auto p = g.edges[*selected.begin()].at(a.anchor);
+      note(QString("固定 %1 段 · 相邻尺寸比 %2\n节点 (%3, %4, %5)")
+               .arg(a.count)
+               .arg(std::pow(a.ratio, 1. / (a.count - 1)), 0, 'g', 5)
+               .arg(p.x())
+               .arg(p.y())
+               .arg(p.z()));
+    } else if (task == Local && method->currentIndex() == 3)
       note("保留各边已有的播种方法和约束");
     else if (task == Local && method->currentIndex() == 2)
       note("选中边将恢复为部件种子，按确定生效。");
@@ -954,7 +1043,69 @@ class MeshControls final : public QObject {
               .arg(counts.size()));
     paint();
   }
+  void propagatePath() {
+    if (pick != PathChoice || queue.empty())
+      return;
+    auto paths = draft.paths;
+    QSet<int> pending(queue.begin() + 1, queue.end());
+    // Earlier accepted regions and the current one are independent sources.
+    // Only publish when all their shared rails agree on the direction.
+    QList<int> ready;
+    for (int r : selected)
+      if (!pending.contains(r))
+        ready.append(r);
+    std::sort(ready.begin(), ready.end());
+    QHash<int, int> starts;
+    while (!ready.empty()) {
+      int r = ready.takeFirst();
+      auto path = paths.value(r);
+      for (int edge : g.regionEdges(r)) {
+        auto ends = g.edges[edge].ends;
+        if (ends.size() != 2)
+          continue;
+        const auto from = g.faceLoop(path.from), to = g.faceLoop(path.to);
+        if (!from.contains(ends.first()))
+          std::swap(ends.first(), ends.last());
+        if (!from.contains(ends.first()) || !to.contains(ends.last()))
+          continue;
+        if (starts.contains(edge) && starts.value(edge) != ends.first()) {
+          bad = {edge};
+          paint();
+          tell(QString("共享边 %1 方向冲突，请反向或重新指定两面").arg(edge));
+          return;
+        }
+        starts[edge] = ends.first();
+        for (int next : pending.values()) {
+          auto p = g.pathFor(next, edge);
+          if (!p.edge)
+            continue;
+          if (!g.faceLoop(p.from).contains(ends.first()))
+            p.flip();
+          if (!g.faceLoop(p.from).contains(ends.first()) ||
+              !g.faceLoop(p.to).contains(ends.last()) ||
+              g.corners(next, p).isEmpty())
+            continue;
+          paths[next] = p;
+          pending.remove(next);
+          ready << next;
+        }
+      }
+    }
+    if (!pending.empty()) {
+      int failed = *pending.begin();
+      bad = g.regionEdges(failed);
+      paint();
+      tell(QString("体 %1 没有共用的扫掠边，已标红。请逐区指定路径")
+               .arg(failed));
+      return;
+    }
+    bad.clear();
+    draft.paths = paths;
+    queue = {queue.first()};
+    complete();
+  }
   void showPath() {
+    bad.clear();
     int r = queue.first();
     auto &p = draft.paths[r];
     if (!p.edge)
@@ -996,6 +1147,16 @@ class MeshControls final : public QObject {
       std::sort(queue.begin(), queue.end());
       showPath();
     });
+    retry = button(l, "mcRetry", "回选失败区域…", [this] {
+      const int region = failedRegion;
+      cancel();
+      task = Controls;
+      selected = {region};
+      pick = Entities;
+      prompt();
+      paint();
+      tell(QString("已回选区域 %1 · 可重新选择，中键返回网格控制").arg(region));
+    });
     int t = saved.methods[*selected.begin()];
     shape->setCurrentIndex(shapeFor(*selected.begin(), saved));
     tech->setCurrentIndex(t);
@@ -1009,9 +1170,11 @@ class MeshControls final : public QObject {
   }
   void refreshControls() {
     QString reason;
+    failedRegion = 0;
     bad.clear();
     for (int r : selected)
       if (!(reason = g.reason(r)).isEmpty()) {
+        failedRegion = r;
         const auto edges = g.regionEdges(r);
         for (int e : edges)
           if (g.edges[e].points.size() > 2)
@@ -1033,6 +1196,7 @@ class MeshControls final : public QObject {
     enableItem(shape, 5, !volume, "需要面区域");
     int index = shape->currentIndex();
     const bool layer = layered(index);
+    retry->setVisible(!valid && !layer);
     const bool free = index == 2 || index == 5;
     enableItem(tech, 0, valid && !free && !layer,
                "仅适用于可映射的 Hex 或 Quad");
@@ -1061,6 +1225,17 @@ class MeshControls final : public QObject {
       draft.methods[r] = t;
       if (t != 1 && t != 3)
         continue;
+      if (layer) {
+        for (int e : g.regionEdges(r)) {
+          if (draft.seeds.value(e).anchor) {
+            bad = {e};
+            paint();
+            note(QString("边 %1 有强制节点，请删除该节点或改用映射扫掠").arg(e),
+                 false);
+            return;
+          }
+        }
+      }
       if (t == 3)
         draft.layers[r] = layers->value();
       auto &p = draft.paths[r];
@@ -1069,7 +1244,11 @@ class MeshControls final : public QObject {
         p = g.autoPath(r, layer);
       if (!p.edge ||
           (layer ? !g.extrusion(r, p.edge).edge : g.corners(r, p).isEmpty())) {
-        note("无法确定扫掠路径，请重新选择端面与路径边", false);
+        failedRegion = r;
+        retry->show();
+        bad = g.regionEdges(r);
+        note(QString("区域 %1 无法确定扫掠路径，请重新选择端面与路径边").arg(r),
+             false);
         paint();
         return;
       }
@@ -1215,6 +1394,15 @@ public:
     hint = new QLabel;
     hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     line->addWidget(hint, 1);
+    allRegions = button(line, "mcAll", "全选", [this] {
+      selected.clear();
+      for (int r : g.regions.keys())
+        selected.insert(r);
+      tell(QString("已选择 %1 个区域 · 中键完成").arg(selected.size()));
+      paint();
+    });
+    propagate = button(line, "mcPropagate", "沿共享边传递",
+                       [this] { propagatePath(); });
     done = button(line, "mcDone", "完成", [this] { complete(); });
     accept = button(line, "mcAccept", "接受高亮", [this] { complete(); });
     flip = button(line, "mcFlip", "反向", [this] {

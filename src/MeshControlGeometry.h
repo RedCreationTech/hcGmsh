@@ -40,6 +40,37 @@ struct Seed {
   double ratio = 1;
   bool reverse = false;
   int constraint = 0; // free, finer, fixed
+  double maxGrowth = 1.5;
+  double anchor = 0; // Fraction from the curve start. Zero means no pin.
+  // Place the nearest interior seed at the requested fraction using a
+  // geometric progression. Bound the total ratio like the manual bias UI.
+  bool fitAnchor(double t) {
+    if (count < 2 || !(t > 0 && t < 1))
+      return false;
+    const int k = qBound(1, qRound(count * t), count - 1);
+    auto at = [&](double exponent) {
+      if (std::abs(exponent) < 1e-12)
+        return double(k) / count;
+      const double r = exponent / (count - 1);
+      return std::expm1(k * r) / std::expm1(count * r);
+    };
+    double hi = std::log(1000.), lo = -hi;
+    if (at(lo) < t || at(hi) > t)
+      return false;
+    for (int j = 0; j < 54; ++j) {
+      double mid = (lo + hi) * .5;
+      if (at(mid) > t)
+        lo = mid;
+      else
+        hi = mid;
+    }
+    anchor = t;
+    reverse = lo < 0;
+    ratio = std::abs(lo) < 1.e-10 ? 1. : std::exp(std::abs(lo));
+    bias = 1;
+    constraint = 2;
+    return true;
+  }
   double coefficient(int n) const {
     if (!bias || n < 2 || ratio <= 1)
       return 1.;
@@ -66,6 +97,8 @@ struct Seed {
     if (k == 0 || k == n || !bias || ratio <= 1 || n < 2)
       return double(k) / n;
 
+    if (bias == 1 && c == 1)
+      return double(k) / n;
     if (bias == 1)
       return std::expm1(k * std::log(c)) / std::expm1(n * std::log(c));
     return bump(k, n, c);
@@ -94,8 +127,13 @@ struct Settings {
     QJsonObject local, regions;
     for (int e : seeds.keys()) {
       const auto a = seeds[e];
-      local[QString::number(e)] =
-          QJsonArray{a.count, a.size, a.bias, a.ratio, a.reverse, a.constraint};
+      QJsonArray values{a.count, a.size,    a.bias,
+                        a.ratio, a.reverse, a.constraint};
+      if (a.anchor > 0) {
+        values.append(a.anchor);
+        values.append(a.maxGrowth);
+      }
+      local[QString::number(e)] = values;
     }
     for (int r : methods.keys()) {
       const auto p = paths.value(r);
@@ -136,7 +174,7 @@ struct Geometry {
     for (auto k : local.keys()) {
       auto a = local[k].toArray();
       int id = k.toInt();
-      if (a.size() != 6 || !edges.contains(id))
+      if ((a.size() != 6 && a.size() != 8) || !edges.contains(id))
         return false;
       Seed v{a[0].toInt(),    a[1].toDouble(), a[2].toInt(),
              a[3].toDouble(), a[4].toBool(),   a[5].toInt()};
@@ -144,6 +182,13 @@ struct Geometry {
           v.bias < 0 || v.bias > 2 || v.ratio < 1 || v.ratio > 1000 ||
           v.constraint < 0 || v.constraint > 2)
         return false;
+      if (a.size() == 8) {
+        v.maxGrowth = a[7].toDouble();
+        if (v.maxGrowth < 1 || v.maxGrowth > 1000 ||
+            edges[id].points.size() != 2 || !v.fitAnchor(a[6].toDouble()) ||
+            std::pow(v.ratio, 1. / (v.count - 1)) > v.maxGrowth + 1.e-9)
+          return false;
+      }
       s.seeds[id] = v;
     }
     for (int r : regions.keys()) {
@@ -520,7 +565,7 @@ struct Geometry {
             }
       }
       visited.unite(group);
-      int fixed = 0, source = 0, approx = 1, finer = 0;
+      int fixed = 0, source = 0, approx = 1, finer = 0, lowerEdge = 0;
       for (int e : group) {
         int n = divisions(e, s);
         approx = std::max(approx, n);
@@ -529,7 +574,10 @@ struct Geometry {
         if (s.seeds[e].constraint == 0)
           continue;
         if (s.seeds[e].constraint == 1) {
-          finer = std::max(finer, n);
+          if (n > finer) {
+            finer = n;
+            lowerEdge = e;
+          }
           continue;
         }
         if (fixed && fixed != n) {
@@ -545,9 +593,11 @@ struct Geometry {
         source = e;
       }
       if (fixed && fixed < finer) {
-        bad = group;
-        return QString("种子冲突 · 固定 %1 段，小于部分约束下限 %2")
+        bad = {source, lowerEdge};
+        return QString("种子冲突 · 边 %1 固定 %2 段，小于边 %3 部分约束下限 %4")
+            .arg(source)
             .arg(fixed)
+            .arg(lowerEdge)
             .arg(finer);
       }
       for (int e : group) {

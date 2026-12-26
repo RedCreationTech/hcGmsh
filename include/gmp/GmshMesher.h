@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -44,6 +45,9 @@ struct MeshJobSpec {
   bool chinese_ui = false;
   // Per-job Gmsh attributes from the Mesh module. Never persisted as CAD.
   QMap<int, int> edge_divisions;
+  // Requested edge points (XYZ and geometric tolerance), verified before
+  // publish.
+  QMap<int, std::array<double, 4>> required_nodes;
   // Curve tag -> spacing law and Gmsh coefficient.
   QMap<int, QPair<QString, double>> spacing;
   struct Sweep {
@@ -80,6 +84,7 @@ struct MeshJobPlan {
   double lc = 0.0;
   double estimated_elements = 0.0;
   bool use_structured_mesh = false;
+  bool preserve_cad_tags = false;
   QString structured_fallback_reason;
   QString source_path;
   QString restore_path;

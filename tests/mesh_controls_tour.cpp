@@ -40,7 +40,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << "R09" << title;
+      qInfo().noquote() << "R21" << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -68,7 +68,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
   auto button = [&](QString id) {
     auto b = get(id);
     check(b->isEnabled(), "disabled " + id);
-    click(b, b->rect().center());
+    click(b, qobject_cast<QCheckBox *>(b) ? QPoint(9, b->height() / 2)
+                                          : b->rect().center());
   };
   auto combo = [&](QString id, int index) {
     auto box = qobject_cast<QComboBox *>(get(id));
@@ -222,6 +223,13 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
                .testFlag(Qt::ItemIsEnabled),
           "invalid sweep enabled");
     wait(1350);
+    if (extended) {
+      mark("回选失败区域，保留高亮，中键返回控制，改选自由四面体");
+      button("mcRetry");
+      wait(750);
+      done();
+      check(message().contains("切分"), "retry region");
+    }
     combo("mcShape", 2);
     wait();
     button("mcOK");
@@ -481,6 +489,26 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     check(qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->value() == 1.01,
           "lost criteria");
     click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
+    mark("创建高长宽比单元集，分页查看并启用按单元中心迁移");
+    qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->setValue(1.8);
+    button("verifyCreateSet");
+    qobject_cast<QLineEdit *>(get("verifySetName"))->setText("PlateAspect");
+    button("verifyHighlight");
+    int originalSet =
+        viewer_->property("verifyHighlighted").toStringList().size();
+    check(originalSet > 200 && originalSet < count && table->rowCount() == 200,
+          "paged quality rows " + QString::number(originalSet));
+    auto page = qobject_cast<QSpinBox *>(get("verifyPage"));
+    page->setValue(2);
+    wait();
+    auto tag = table->item(0, 0)->text().toInt();
+    click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
+    check(viewer_->property("verifyLocated").toInt() == tag, "page location");
+    qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->setValue(1.01);
+    button("verifyHighlight");
+    page->setValue(2);
+    click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
+    button("verifyTransfer");
     mark("确认局部加密和平滑优化，保留原件，自动复查新网格");
     auto fileHash = [](QString path) {
       QFile f(path);
@@ -503,6 +531,15 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
           "no recheck");
     check(qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->value() == 1.01,
           "threshold lost");
+    mark("重划后回选 PlateAspect，核对迁移成员并复查质量");
+    auto sets = qobject_cast<QComboBox *>(get("verifySets"));
+    check(sets->currentText() == "PlateAspect", "lost verification set");
+    sets->activated(0);
+    wait(920);
+    auto migrated = viewer_->property("verifyHighlighted").toStringList();
+    check(!migrated.empty() && migrated.size() < changed, "empty migration");
+    qInfo() << "R21 PASS migrated" << migrated.size() << "of" << changed
+            << "original" << originalSet << "of" << count << "page tag" << tag;
     button("verifyDefaults");
     button("verifyHighlight");
     button("verifyDismiss");
@@ -556,6 +593,18 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
         check(levels == QSet<int>{0, 2000, 4000, 6000, 8000, 10000}, "layers");
       }
       button("verifyDismiss");
+      if (type == 3) {
+        mark("五层楔形切换二次阶次，回读 WEDGE18，再恢复线性");
+        button("mcType");
+        combo("mcOrder", 1);
+        check(message().contains("WEDGE18"), "WEDGE18 label");
+        button("mcOK");
+        generate(dir + "/wedge18.msh");
+        read(dir + "/wedge18.msh", 3, {13});
+        button("mcType");
+        combo("mcOrder", 0);
+        button("mcOK");
+      }
     }
     mark("切回自由四面体，选取上孔口圆边，按数量固定为十六段");
     button("mcControls");
@@ -591,6 +640,13 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
         check(std::abs(angles[i] - angles[i - 1] - std::acos(-1.) / 8) < 1e-5,
               "circle spacing");
     }
+    mark("切换二次四面体，回读 TET10 并检查最小雅可比");
+    button("mcType");
+    combo("mcOrder", 1);
+    check(message().contains("TET10"), "TET10 label");
+    button("mcOK");
+    generate(dir + "/tet10.msh");
+    read(dir + "/tet10.msh", 3, {11});
     mark("验证中切换属性，回到网格，保存并重开工程");
     button("meshVerify");
     module_tabs_->setCurrentIndex(2);
@@ -695,11 +751,168 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     button("mcOK");
     generate(dir + "/quad.msh");
     check(read(dir + "/quad.msh", 2, {3}) == 24, "quad count");
+    mark("标定 24 个正方形，长宽比为 1，最小和最大角均为 90°");
+    check(verify(0) == 24, "square quality");
+    auto metric = get("verifySummary");
+    for (auto key : {"worstAspect", "smallQuad", "largeQuad"}) {
+      auto val = metric->property(key).toDouble();
+      check(std::abs(val - (QString(key) == "worstAspect" ? 1. : 90.)) < .0001,
+            "calibration " + QString(key) + " " + QString::number(val));
+      qInfo() << "R21 PASS calibration" << key << val;
+    }
+    button("verifyDismiss");
+    mark("底边按数量播种，指定 37% 节点，先收紧过渡上限检查冲突");
+    button("mcEdgeSeed");
+    pick(15, 0, 0);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(6);
+    button("mcPin");
+    qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(37);
+    auto growth = qobject_cast<QDoubleSpinBox *>(get("mcGrowth"));
+    growth->setValue(1.001);
+    wait(720);
+    check(!get("mcOK")->isEnabled() && message().contains("过渡"),
+          "growth limit " + message());
+    mark("放宽相邻尺寸比为 1.25，复核黄色定位点与实际网格坐标");
+    growth->setValue(1.25);
+    wait(950);
+    check(get("mcOK")->isEnabled() && message().contains("节点"),
+          "pin " + message());
+    button("mcOK");
+    generate(dir + "/pin.msh");
+    check(read(dir + "/pin.msh", 2, {3}) == 24, "pin count");
+    {
+      ScopedGmshFileModel result(dir + "/pin.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      std::vector<double> xs;
+      for (size_t i = 0; i < xyz.size(); i += 3)
+        if (std::abs(xyz[i + 1]) < 1.e-6)
+          xs.push_back(xyz[i]);
+      std::sort(xs.begin(), xs.end());
+      check(xs.size() == 7 && (std::abs(xs[2] - 11.1) < .0001 ||
+                               std::abs(xs[4] - 18.9) < .0001),
+            "pin position");
+      for (size_t i = 2; i < xs.size(); ++i) {
+        auto q = (xs[i] - xs[i - 1]) / (xs[i - 1] - xs[i - 2]);
+        check(q >= .79999 && q <= 1.25001, "seed transition");
+      }
+      qInfo() << "R21 PASS pin positions" << xs;
+    }
+    button("mcEdgeSeed");
+    pick(15, 0, 0);
+    done();
+    check(qobject_cast<QCheckBox *>(get("mcPin"))->isChecked() &&
+              qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->value() ==
+                  1.25 &&
+              qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->value() == 37,
+          "pin recovery");
+    button("mcCancel");
+    mark("切换二次四边形，核对 QUAD9 节点类型和分段");
+    button("mcType");
+    combo("mcOrder", 1);
+    button("mcOK");
+    generate(dir + "/quad9.msh");
+    read(dir + "/quad9.msh", 2, {10});
+    button("mcType");
+    combo("mcOrder", 0);
+    button("mcOK");
     button("mcControls");
     combo("mcShape", 5);
     button("mcOK");
     generate(dir + "/tri.msh");
     read(dir + "/tri.msh", 2, {2});
+    mark("自由三角形切换二次阶次，回读 TRI6");
+    button("mcType");
+    combo("mcOrder", 1);
+    button("mcOK");
+    generate(dir + "/tri6.msh");
+    read(dir + "/tri6.msh", 2, {9});
+    mark("导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm");
+    const auto duct =
+        QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/r21_bent_duct.geo";
+    check(gmsh_panel_->import_geometry(duct, false), "duct geometry");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(1.2);
+    button("mcOK");
+    button("mcControls");
+    button("mcAll");
+    done();
+    combo("mcTechnique", 1);
+    button("mcRedefine");
+    mark("指定入口和出口，沿共用曲边向其余分区传递扫掠方向");
+    button("mcFaces");
+    pick(0, -7.42857, 0);
+    pick(12, -7.14286, 36);
+    wait(800);
+    button("mcAccept");
+    mark("第二区反向指定两面，检查汇合处的共享边冲突");
+    button("mcFaces");
+    pick(23.142857, 4, 36);
+    pick(7.42857, 0, 0);
+    button("mcPropagate");
+    check(statusBar()->currentMessage().contains("方向冲突"),
+          "opposing sources");
+    wait(900);
+    mark("反向修正，沿共享边传递，复核四个分区的源面与目标面");
+    button("mcFlip");
+    button("mcPropagate");
+    check(message().count("→") == 4 && message().contains("面 21 → 41") &&
+              message().contains("面 22 → 42"),
+          "propagation " + message());
+    wait(800);
+    button("mcOK");
+    mark("生成变截面六面体，回读四个接合面的共用节点与雅可比");
+    auto bent = dir + "/duct.msh";
+    generate(bent);
+    int cells = read(bent, 3, {5});
+    {
+      ScopedGmshFileModel model(bent);
+      gmsh::vectorpair blocks;
+      gmsh::model::getEntities(blocks, 3);
+      check(blocks.size() == 4, "four regions");
+      QList<QSet<size_t>> nodes;
+      for (auto [dim, id] : blocks) {
+        std::vector<int> types;
+        std::vector<std::vector<size_t>> tags, conn;
+        gmsh::model::mesh::getElements(types, tags, conn, dim, id);
+        check(types.size() == 1 && types.front() == 5, "block type");
+        nodes.append(QSet<size_t>(conn.front().begin(), conn.front().end()));
+      }
+      int joins = 0;
+      for (int i = 0; i < 4; i++)
+        for (int j = 0; j < i; j++) {
+          auto shared = (nodes[i] & nodes[j]).size();
+          if (shared > 0) {
+            ++joins;
+            check(shared == 432, "partial joint");
+          }
+          qInfo() << "R21 joint" << i << j << shared;
+        }
+      check(joins == 4, "four shared interfaces");
+    }
+    mark("验证整件弯管，检查长宽比与分页定位，退出保持视角");
+    check(verify(0) == cells && cells > 10000, "duct quality");
+    qobject_cast<QDoubleSpinBox *>(get("verifyAspect"))->setValue(1.01);
+    button("verifyHighlight");
+    auto pages = qobject_cast<QSpinBox *>(get("verifyPage"));
+    pages->setValue(pages->maximum());
+    wait(820);
+    auto results = qobject_cast<QTableWidget *>(get("verifyResults"));
+    check(pages->maximum() > 50 && results->rowCount() > 0 &&
+              results->rowCount() <= 200,
+          "last page");
+    click(results->viewport(),
+          results->visualItemRect(results->item(0, 0)).center());
+    check(viewer_->property("verifyLocated").toInt() ==
+              results->item(0, 0)->text().toInt(),
+          "last page location");
+    qInfo() << "R21 PASS duct HEX8" << cells << "pages" << pages->maximum();
+    button("verifyDefaults");
+    button("verifyDismiss");
     mark("工字梁三物理域，翼缘沿腹板两侧分成映射块，统一播种");
     QFile beam(dir + "/beam.geo");
     check(beam.open(QIODevice::WriteOnly), "beam fixture");

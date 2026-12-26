@@ -18,7 +18,7 @@
 #include <set>
 
 #ifdef GMP_ENABLE_GMSH_GUI
-#include <gmsh.h>
+#include "ScopedGmshFileModel.h"
 #endif
 
 namespace gmp {
@@ -110,7 +110,8 @@ struct StructuredMeshEligibility {
 // structured brick mesh.
 StructuredMeshEligibility CheckStructuredMeshEligibility(
     int dim, double target_size,
-    const std::vector<std::pair<int, int>>& top_entities, bool chinese) {
+    const std::vector<std::pair<int, int>> &top_entities, bool chinese,
+    const QMap<int, int> &divisions) {
   StructuredMeshEligibility result;
   if (dim != 2 && dim != 3) {
     result.reason = chinese
@@ -184,8 +185,10 @@ StructuredMeshEligibility CheckStructuredMeshEligibility(
           double length = 0.0;
           gmsh::model::occ::getMass(1, curve.second, length);
           const int nodes =
-              std::max(2, static_cast<int>(std::ceil(length / target_size)) +
-                              1);
+              divisions.value(curve.second,
+                              std::max(1, static_cast<int>(std::ceil(
+                                              length / target_size)))) +
+              1;
           result.curve_nodes[curve.second] = nodes;
           face_node_counts.push_back(nodes);
         }
@@ -211,7 +214,10 @@ StructuredMeshEligibility CheckStructuredMeshEligibility(
         double length = 0.0;
         gmsh::model::occ::getMass(1, curve.second, length);
         const int nodes =
-            std::max(2, static_cast<int>(std::ceil(length / target_size)) + 1);
+            divisions.value(curve.second,
+                            std::max(1, static_cast<int>(
+                                            std::ceil(length / target_size)))) +
+            1;
         result.curve_nodes[curve.second] = nodes;
         face_node_counts.push_back(nodes);
       }
@@ -427,8 +433,8 @@ MeshJobPlan GmshMesher::prepare(
     gmsh::model::getEntities(top_entities, dim);
     const StructuredMeshEligibility structured =
         prefer_structured
-            ? CheckStructuredMeshEligibility(dim, lc, top_entities,
-                                             spec.chinese_ui)
+            ? CheckStructuredMeshEligibility(
+                  dim, lc, top_entities, spec.chinese_ui, spec.edge_divisions)
             : StructuredMeshEligibility{};
     const bool use_structured_mesh = prefer_structured && structured.eligible;
     if (require_structured && !structured.eligible) {
@@ -596,10 +602,60 @@ MeshJobPlan GmshMesher::prepare(
           MeshJobError::Kind::Generic);
     }
     QStringList worker_directives;
-    auto tag_list = [](const auto& tags) {
+    // XAO assigns new tags in topology traversal order. Resolve constraints
+    // against the exact worker snapshot without replacing the live OCC model.
+    QMap<QPair<int, int>, int> remap;
+    if ((!spec.edge_divisions.empty() || !spec.sweep_corners.empty() ||
+         !spec.layers.empty()) &&
+        QFileInfo::exists(plan.source_path + ".xao")) {
+      auto signatures = [] {
+        QMap<QPair<int, int>, QString> result;
+        gmsh::vectorpair entities;
+        gmsh::model::getEntities(entities);
+        for (auto [d, id] : entities) {
+          double a, b, c, x, y, z;
+          gmsh::model::getBoundingBox(d, id, a, b, c, x, y, z);
+          QString key = QString::number(d);
+          auto append = [&](double v) {
+            key += "/" + QString::number(std::abs(v) < 1.e-9 ? 0. : v, 'g', 10);
+          };
+          for (double v : {a, b, c, x, y, z})
+            append(v);
+          if (d) {
+            gmsh::model::occ::getCenterOfMass(d, id, x, y, z);
+            for (double v : {x, y, z})
+              append(v);
+          }
+          result[{d, id}] = key;
+        }
+        return result;
+      };
+      const auto cad = signatures();
+      ScopedGmshFileModel snapshot(plan.source_path + ".xao");
+      const auto worker = signatures();
+      if (worker != cad) {
+        QMultiMap<QString, int> byKey;
+        for (auto it = worker.cbegin(); it != worker.cend(); ++it)
+          byKey.insert(it.value(), it.key().second);
+        for (auto it = cad.cbegin(); it != cad.cend(); ++it) {
+          if (byKey.count(it.value()) != 1)
+            throw MeshJobError(
+                QString("无法唯一匹配几何快照中的 %1 维实体 %2，已停止划分")
+                    .arg(it.key().first)
+                    .arg(it.key().second),
+                MeshJobError::Kind::Generic);
+          remap[it.key()] = byKey.value(it.value());
+        }
+        plan.preserve_cad_tags = true;
+      }
+    }
+    auto workerTag = [&](int dim, int tag) {
+      return remap.value({dim, tag}, tag);
+    };
+    auto tag_list = [&](int dim, const auto &tags) {
       QStringList values;
       for (const auto tag : tags) {
-        values << QString::number(tag);
+        values << QString::number(workerTag(dim, tag));
       }
       return values.join(", ");
     };
@@ -628,12 +684,12 @@ MeshJobPlan GmshMesher::prepare(
     if (!ungrouped_top_entities.empty()) {
       const QString physical_kind =
           dim == 3 ? "Volume" : (dim == 2 ? "Surface" : "Curve");
-      worker_directives
-          << QString("Physical %1(\"unassigned_%2d\", %3) = {%4};")
-                 .arg(physical_kind)
-                 .arg(dim)
-                 .arg(next_physical_tag)
-                 .arg(tag_list(ungrouped_top_entities));
+      worker_directives << QString(
+                               "Physical %1(\"unassigned_%2d\", %3) = {%4};")
+                               .arg(physical_kind)
+                               .arg(dim)
+                               .arg(next_physical_tag)
+                               .arg(tag_list(dim, ungrouped_top_entities));
       if (log) {
         log(QString("Worker mesh group added for %1 unassigned %2D "
                     "entity/entities.")
@@ -645,7 +701,7 @@ MeshJobPlan GmshMesher::prepare(
          it != spec.edge_divisions.cend(); ++it) {
       const auto law = spec.spacing.value(it.key(), {"Progression", 1.0});
       worker_directives << QString("Transfinite Curve {%1} = %2 Using %3 %4;")
-                               .arg(it.key())
+                               .arg(workerTag(1, it.key()))
                                .arg(it.value() + 1)
                                .arg(law.first)
                                .arg(law.second, 0, 'g', 16);
@@ -658,11 +714,11 @@ MeshJobPlan GmshMesher::prepare(
         if (spec.edge_divisions.contains(curve_tag)) continue;
         worker_directives
             << QString("Transfinite Curve {%1} = %2 Using Progression 1;")
-                   .arg(curve_tag)
+                   .arg(workerTag(1, curve_tag))
                    .arg(node_count);
       }
       if (!structured.surface_tags.empty()) {
-        const QString surfaces = tag_list(structured.surface_tags);
+        const QString surfaces = tag_list(2, structured.surface_tags);
         worker_directives
             << QString("Transfinite Surface {%1};").arg(surfaces)
             << QString("Recombine Surface {%1};").arg(surfaces);
@@ -670,8 +726,11 @@ MeshJobPlan GmshMesher::prepare(
       for (const int volume : structured.volume_tags) {
         const auto corners = spec.sweep_corners.value(volume);
         worker_directives << (corners.empty()
-            ? QString("Transfinite Volume {%1};").arg(volume)
-            : QString("Transfinite Volume {%1} = {%2};").arg(volume).arg(tag_list(corners)));
+                                  ? QString("Transfinite Volume {%1};")
+                                        .arg(workerTag(3, volume))
+                                  : QString("Transfinite Volume {%1} = {%2};")
+                                        .arg(workerTag(3, volume))
+                                        .arg(tag_list(0, corners)));
       }
     }
     if (!spec.layers.isEmpty()) {
@@ -681,8 +740,8 @@ MeshJobPlan GmshMesher::prepare(
       QStringList profiles, volumes, heights, ones;
       QMap<int, QString> generated;
       for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
-        profiles << QString::number(it->source);
-        volumes << QString::number(it.key());
+        profiles << QString::number(workerTag(2, it->source));
+        volumes << QString::number(workerTag(3, it.key()));
         generated[it.key()] =
             QString("sweep(%1)").arg(2 * generated.size() + 1);
       }
@@ -835,8 +894,14 @@ MeshJobOutcome GmshMesher::finalize(
 #ifdef GMP_ENABLE_GMSH_GUI
   MeshJobOutcome outcome;
   // 后处理暂时切到生成网格 model；作用域结束自动恢复原 OCC model。
-  ScopedGeneratedMeshModel generated_model(plan.generated_path,
-                                           plan.restore_path);
+  // Reopening XAO would invalidate the user's selections if tags changed.
+  std::unique_ptr<ScopedGmshFileModel> isolated;
+  std::unique_ptr<ScopedGeneratedMeshModel> generated;
+  if (plan.preserve_cad_tags)
+    isolated = std::make_unique<ScopedGmshFileModel>(plan.generated_path);
+  else
+    generated = std::make_unique<ScopedGeneratedMeshModel>(plan.generated_path,
+                                                           plan.restore_path);
   const int dim = plan.dim;
   const int boundary_dim = std::max(0, dim - 1);
 
@@ -876,12 +941,41 @@ MeshJobOutcome GmshMesher::finalize(
         (spec.layers.first().recombine ? hexes <= wedges : hexes != 0))
       throw std::runtime_error("扫掠形状不匹配，保留原网格");
   }
+  for (auto i = spec.required_nodes.cbegin(); i != spec.required_nodes.cend();
+       ++i) {
+    const auto &p = i.value();
+    bool found = false;
+    for (size_t j = 0; j + 2 < node_coords.size(); j += 3)
+      if (std::hypot(node_coords[j] - p[0], node_coords[j + 1] - p[1],
+                     node_coords[j + 2] - p[2]) <= p[3]) {
+        found = true;
+        break;
+      }
+    if (!found)
+      throw MeshJobError(
+          QString("边 %1 强制节点未生成，已保留原网格").arg(i.key()),
+          MeshJobError::Kind::Generic);
+  }
   if (plan.use_structured_mesh) {
     std::vector<int> generated_types;
     std::vector<std::vector<std::size_t>> generated_tags;
     std::vector<std::vector<std::size_t>> generated_nodes;
     gmsh::model::mesh::getElements(generated_types, generated_tags,
                                    generated_nodes, dim);
+    if (!spec.sweep_corners.isEmpty()) {
+      if (generated_tags.empty())
+        throw MeshJobError("扫掠结果为空", MeshJobError::Kind::Generic);
+      for (const auto &tags : generated_tags) {
+        std::vector<double> jac;
+        gmsh::model::mesh::getElementQualities(tags, jac, "minDetJac");
+        if (jac.size() != tags.size() ||
+            std::any_of(jac.begin(), jac.end(),
+                        [](double x) { return !std::isfinite(x) || x <= 0; }))
+          throw MeshJobError(
+              "扫掠产生退化或翻转单元，请检查路径、过渡及分区。原网格已保留",
+              MeshJobError::Kind::Generic);
+      }
+    }
     const QString expected = dim == 3 ? "Hexahedron" : "Quadrilateral";
     for (const int element_type : generated_types) {
       std::string type_name;

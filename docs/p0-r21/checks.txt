@@ -1,0 +1,51 @@
+1/2 Test #2: gmp_native_session ...............   Passed    0.16 sec
+2/2 Test #4: gmp_project_store ................   Passed    1.30 sec
+100% tests passed out of 2
+
+seeds
+R09 biased QList(0, 6.78051, 12.3428, 16.9058, 20.6489, 23.7195, 26.2385, 28.3049, 30)
+R21 左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点
+R09 symmetric QList(0, 1.85447, 4.92726, 9.4366, 15, 20.5634, 25.0727, 28.1455, 30)
+R09 readback "quadratic.msh" 12 112 5.29728
+R09 readback "quad.msh" 3 24 6.25
+R21 PASS calibration worstAspect 1
+R21 PASS calibration smallQuad 90
+R21 PASS calibration largeQuad 90
+R09 readback "pin.msh" 3 24 5.43567
+R21 PASS pin positions std::vector(0, 5.70018, 11.1, 16.2153, 21.061, 25.6515, 30)
+R09 readback "quad9.msh" 10 24 5.43567
+R09 readback "tri.msh" 2 64 9.14602
+R09 readback "tri6.msh" 9 64 9.14602
+R09 readback "duct.msh" 5 38500 0.0216978
+R21 joint 1 0 432
+R21 joint 2 0 0
+R21 joint 2 1 432
+R21 joint 3 0 432
+R21 joint 3 1 0
+R21 joint 3 2 432
+R21 PASS duct HEX8 38500 pages 193
+R09 readback "beam.msh" 5 912 1
+R09 shared "Bottom" 39
+R09 shared "Top" 39
+R09 readback "assembly.msh" 5 243 1
+R09 readback "reopen.msh" 5 243 1
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 3
+MCP PASS dry_run replay stale_revision remove reread
+mesh_ui_r09_seeds PASS
+
+quality
+R21 带孔件 · 4143 个 TET4 · 无反转单元
+R09 readback "quality-refined-87eb154a.msh" 4 5298 0.673302
+R21 PASS migrated 2031 of 5298 original 1761 of 4143 page tag 418
+R09 readback "hex.msh" 5 824 0.28576
+R09 readback "hex.msh" 6 308 1.5168
+R09 readback "wedge.msh" 6 2445 1.05239
+R09 readback "wedge18.msh" 13 2445 0.923608
+R09 readback "circle.msh" 4 3966 0.691108
+R09 circular segments 16
+R09 readback "tet10.msh" 11 3966 0.607323
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+mesh_ui_r09_quality PASS
+
+Gmsh centroid cross-check: old 1761 new 2031 of 5298 unmatched 0
+R21 MP4 decoded and checked · 59 chapters · max timestamp deviation 0.007 s
