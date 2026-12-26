@@ -540,6 +540,7 @@ class AssemblyWorkflow final : public QObject {
 
   QSet<QString> selected;
   QList<Instance> draft;
+  QListWidget *partitionTargets = nullptr;
   QString project;
   Row *root() const { return w->find_root_item("Assembly"); }
   Row *row(QString id) const {
@@ -713,6 +714,7 @@ class AssemblyWorkflow final : public QObject {
     handles();
   }
   void closeForm() {
+    partitionTargets = nullptr;
     if (form) {
       form->hide();
       form->deleteLater();
@@ -1301,6 +1303,25 @@ class AssemblyWorkflow final : public QObject {
     selectedMessage();
   }
   void selectedMessage() {
+    if (partitionTargets) {
+      auto ids = selected;
+      QSignalBlocker guard(partitionTargets);
+      selected.clear();
+      for (int i = 0; i < partitionTargets->count(); ++i) {
+        auto entry = partitionTargets->item(i);
+        auto id = entry->data(Qt::UserRole).toString();
+        entry->setSelected(ids.contains(id));
+        if (ids.contains(id))
+          selected.insert(id);
+      }
+      draft.clear();
+      feedback->setText(
+          selected.isEmpty()
+              ? "请选择独立实例"
+              : QString("已选 %1 个实例 · 中键预览").arg(selected.size()));
+      render(false);
+      return;
+    }
     syncGroup();
     if (!selected.empty()) {
       QScopedValueRollback<bool> guard(busy, true);
@@ -1522,24 +1543,38 @@ class AssemblyWorkflow final : public QObject {
     return v;
   }
   void partitionDialog() {
-    auto prior = uid(w->model_tree_->currentItem());
+    auto prior = selected;
+    if (prior.isEmpty())
+      prior.insert(uid(w->model_tree_->currentItem()));
     idle();
-    auto l = window("创建切分 · 体");
+    auto l = window("创建切分 · 体 · 基准面");
     auto f = new QFormLayout;
     l->addLayout(f);
-    auto list = new QComboBox;
+    auto list = new QListWidget;
+    partitionTargets = list;
     list->setObjectName("partitionInstance");
-    for (const auto &item : instances())
-      if (item.fields["independent"].toBool() &&
-          item.fields["type"] != "ModelInstance")
-        list->addItem(item.name, item.id);
-    if (list->findData(prior) >= 0)
-      list->setCurrentIndex(list->findData(prior));
+    list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    list->setMaximumHeight(100);
+    for (const auto &item : instances()) {
+      if (!item.fields["independent"].toBool() ||
+          item.fields["type"] == "ModelInstance")
+        continue;
+      auto entry = new QListWidgetItem(item.name, list);
+      entry->setData(Qt::UserRole, item.id);
+      entry->setSelected(prior.contains(item.id));
+    }
+    if (list->count() == 1)
+      list->item(0)->setSelected(true);
     f->addRow("独立实例", list);
+    auto space = new QComboBox;
+    space->setObjectName("partitionSpace");
+    space->addItems({"实例局部", "装配全局"});
+    space->setCurrentIndex(list->selectedItems().size() > 1);
+    f->addRow("坐标系", space);
     auto plane = new QComboBox;
     plane->setObjectName("instancePlane");
     plane->addItems({"XY", "YZ", "XZ"});
-    f->addRow("实例基准面", plane);
+    f->addRow("基准面", plane);
     auto offset = new QDoubleSpinBox;
     offset->setObjectName("instancePlaneOffset");
     offset->setRange(-1e8, 1e8);
@@ -1550,22 +1585,56 @@ class AssemblyWorkflow final : public QObject {
     preview->setObjectName("previewInstanceCut");
     l->addWidget(preview);
     auto prepare = [=] {
-      auto id = list->currentData().toString();
-      auto obj = row(id);
-      check(obj, "请先创建独立实例。从属实例请在部件模块切分");
-      auto d = params(obj);
-      check(!d["locked"].toBool(), "实例已锁定");
-      auto planes = d["instance_planes"].toList();
-      planes << QVariantMap{{"axis", plane->currentIndex()},
-                            {"offset", offset->value()}};
-      d["instance_planes"] = planes;
-      auto result = surface(d);
-      TopTools_IndexedMapOfShape cells;
-      TopExp::MapShapes(result.shape, TopAbs_SOLID, cells);
-      draft = {Instance{id, obj->text(0), d}};
+      auto chosen = list->selectedItems();
+      check(!chosen.isEmpty(), "请先选择独立实例。从属实例请在部件模块切分");
+      QList<Instance> pending;
+      int count = 0;
+      for (auto entry : chosen) {
+        auto id = entry->data(Qt::UserRole).toString();
+        auto obj = row(id);
+        check(obj, "实例已删除，请重新选择");
+        auto d = params(obj);
+        check(d["independent"].toBool() && !d["locked"].toBool(),
+              "实例已锁定或非独立实例");
+        int axis = plane->currentIndex();
+        QVariantMap spec{{"axis", axis}, {"offset", offset->value()}};
+        if (space->currentIndex() == 1) {
+          // x_world = A x_local + t. Pull the plane back with A^T,
+          // including mirror and nonuniform scale, before splitting the BREP.
+          auto transform = placement(d);
+          auto matrix = transform->GetMatrix();
+          int rowIndex = (axis + 2) % 3;
+          Vec n(matrix->GetElement(rowIndex, 0),
+                matrix->GetElement(rowIndex, 1),
+                matrix->GetElement(rowIndex, 2));
+          double length = n.norm();
+          check(length > 1e-12, "实例变换无效");
+          n /= length;
+          spec["normal"] = QVariantList{n.x(), n.y(), n.z()};
+          spec["offset"] =
+              (offset->value() - matrix->GetElement(rowIndex, 3)) / length;
+          spec["assembly_offset"] = offset->value();
+        }
+        auto planes = d["instance_planes"].toList();
+        planes << spec;
+        d["instance_planes"] = planes;
+        try {
+          auto result = surface(d);
+          TopTools_IndexedMapOfShape cells;
+          TopExp::MapShapes(result.shape, TopAbs_SOLID, cells);
+          count += cells.Extent();
+        } catch (const std::exception &e) {
+          throw std::runtime_error(
+              (entry->text() + " · " + QString::fromUtf8(e.what()))
+                  .toStdString());
+        }
+        pending << Instance{id, obj->text(0), d};
+      }
+      draft = pending;
       render(false);
-      feedback->setText(
-          QString("切分后 %1 个体 · 源部件不变").arg(cells.Extent()));
+      feedback->setText(QString("%1 个实例 · 切分后 %2 个体 · 源部件不变")
+                            .arg(pending.size())
+                            .arg(count));
     };
     connect(preview, &QPushButton::clicked, form, [=] { safe(prepare); });
     auto clear = [this] {
@@ -1575,12 +1644,21 @@ class AssemblyWorkflow final : public QObject {
     };
     connect(offset, &QDoubleSpinBox::valueChanged, form, clear);
     connect(plane, &QComboBox::currentIndexChanged, form, clear);
-    connect(list, &QComboBox::currentIndexChanged, form, clear);
+    connect(space, &QComboBox::currentIndexChanged, form, clear);
+    auto syncTargets = [this, list, clear] {
+      selected.clear();
+      for (auto entry : list->selectedItems())
+        selected.insert(entry->data(Qt::UserRole).toString());
+      clear();
+    };
+    connect(list, &QListWidget::itemSelectionChanged, form, syncTargets);
     finish(l, [=](bool) {
       prepare();
       storeDraft();
       idle();
     });
+    syncTargets();
+    say("选择独立实例 · 拖框或 Shift 加选，Ctrl 减选 · 中键预览");
     if (!list->count())
       feedback->setText("请先创建独立实例。从属实例请在部件模块切分");
   }
@@ -1930,7 +2008,12 @@ class AssemblyWorkflow final : public QObject {
         accept->click();
       return true;
     }
-    if (form || e->modifiers().testFlag(Qt::AltModifier))
+    if (partitionTargets && e->button() == Qt::MiddleButton &&
+        e->type() == QEvent::MouseButtonPress) {
+      form->findChild<QPushButton *>("previewInstanceCut")->click();
+      return true;
+    }
+    if ((form && !partitionTargets) || e->modifiers().testFlag(Qt::AltModifier))
       return false;
     if (choosing && e->type() == QEvent::MouseButtonPress &&
         e->button() == Qt::MiddleButton) {
@@ -1983,7 +2066,8 @@ class AssemblyWorkflow final : public QObject {
     }
     if (e->button() != Qt::LeftButton)
       return false;
-    if (e->type() == QEvent::MouseButtonDblClick && !choosing) {
+    if (e->type() == QEvent::MouseButtonDblClick && !choosing &&
+        !partitionTargets) {
       if (group)
         return true;
       auto r = row(hit(e->position()));
@@ -1994,7 +2078,8 @@ class AssemblyWorkflow final : public QObject {
     if (e->type() == QEvent::MouseButtonPress) {
       press = e->position();
       drag = -1;
-      baseline = w->model_session_.revision();
+      if (!partitionTargets)
+        baseline = w->model_session_.revision();
       if (overlay->shown)
         for (int i = 0; i < 6; i++)
           if (QLineF(*press, overlay->grips[i]).length() < 12)

@@ -153,9 +153,17 @@ class PartOperations final : public QWidget {
   double reverseDepth = 10, shellArea = 0;
   int toolMode = machining::Straight;
   double toolValue = 5, toolX = 0, toolY = 0;
-  QString loftSection;
+  QString loftSection, sweepPath;
+  QVariantList loftMiddle, contourLimits;
+  double axisAngle = 0;
+  bool fixedProfile = false;
+  QComboBox *pathMode;
+  bool drawingPath = false;
+  TopoDS_Wire previewSpine;
+  bool openSection() const { return shell() || toolMode == machining::Thicken; }
   static QStringList modes() {
-    return {"常截面", "拔模", "扭转", "旋转", "直线扫掠", "放样", "薄壁"};
+    return {"常截面", "拔模", "扭转",     "旋转",  "直线扫掠",
+            "放样",   "薄壁", "路径扫掠", "壳加厚"};
   }
   QComboBox *originMode, *planeMode, *referenceAxis;
   QCheckBox *saveOrigin;
@@ -271,6 +279,8 @@ class PartOperations final : public QWidget {
     orientation->setVisible(p == Edge);
     referenceAxis->setVisible(p == Edge);
     useAxis->setVisible(p == Edge);
+    pathMode->setVisible(p == Face && (toolMode == machining::Guided ||
+                                       toolMode == machining::Sweep));
     originMode->setVisible(p == Face);
     originInput->setVisible(p == Origin);
     saveOrigin->setVisible(p == Origin);
@@ -652,6 +662,21 @@ class PartOperations final : public QWidget {
             p.drawLine(QLineF::fromPolar(16, line.angle() + 180 + delta)
                            .translated(line.p2()));
         };
+        if (toolMode == machining::Revolve) {
+          auto axis = frame.YDirection().Rotated(
+              frame.Axis(), axisAngle * machining::radians);
+          auto point = world(toolX, toolY);
+          auto reach = gp_Vec(axis) * span * .42;
+          p.setPen(QPen(QColor("#6effea"), 2, Qt::DashDotLine));
+          p.drawLine(project(point.Translated(-reach)),
+                     project(point.Translated(reach)));
+        }
+        if (toolMode == machining::Guided && !previewSpine.IsNull()) {
+          p.setPen(QPen(QColor("#6effea"), 3, Qt::DashLine));
+          for (TopExp_Explorer it(previewSpine, TopAbs_EDGE); it.More();
+               it.Next())
+            p.drawPolyline(projectedEdge(TopoDS::Edge(it.Current())));
+        }
         arrow(sign(), flip ? QColor("#41e6ff") : QColor("#ff5945"));
         if (extent)
           arrow(-sign(), QColor("#98f48d"));
@@ -1427,8 +1452,9 @@ class PartOperations final : public QWidget {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(&f);
     manifest.mesh_sha256 = hash.result().toHex();
-    auto specialized =
-        QStringList{"", "", "", "revolve", "sweep", "loft", ""}.value(toolMode);
+    auto specialized = QStringList{"",     "", "",      "revolve", "sweep",
+                                   "loft", "", "sweep", "thicken"}
+                           .value(toolMode);
     auto name = w->unique_child_name(
         root("Features"),
         cut && !specialized.isEmpty()
@@ -1694,6 +1720,11 @@ class PartOperations final : public QWidget {
         {"profile_x", toolX},
         {"profile_y", toolY},
         {"loft_section", loftSection},
+        {"loft_middle", loftMiddle},
+        {"sweep_path", sweepPath},
+        {"fixed_profile", fixedProfile},
+        {"axis_angle", axisAngle},
+        {"contour_limits", contourLimits},
         {"target_index", targetIndex},
         {"target_center", xyz(targetCenter)},
         {"target_kind", targetKind},
@@ -1727,6 +1758,11 @@ class PartOperations final : public QWidget {
     toolX = d["profile_x"].toDouble();
     toolY = d["profile_y"].toDouble();
     loftSection = d["loft_section"].toString();
+    loftMiddle = d["loft_middle"].toList();
+    contourLimits = d["contour_limits"].toList();
+    sweepPath = d["sweep_path"].toString();
+    fixedProfile = d["fixed_profile"].toBool();
+    axisAngle = d["axis_angle"].toDouble();
     targetIndex = d["target_index"].toInt();
     targetKind = d["target_kind"].toInt();
     if (d.contains("target_center"))
@@ -1780,23 +1816,41 @@ class PartOperations final : public QWidget {
       target.Nullify();
     }
     targetIndex = 0;
+    contourLimits.clear();
     gp_Trsf local;
     local.SetDisplacement(
         gp_Ax3(), gp_Ax3(origin.Translated(direction * (-behind)), n, u));
     QList<TopoDS_Shape> pieces;
     int index = 0;
     double computedDepth = 0;
-    auto sections = sketch_sections(profile, shell());
-    TopoDS_Shape last;
+    auto sections = sketch_sections(profile, openSection());
+    std::vector<TopoDS_Shape> loftSections;
+    TopoDS_Wire path;
+    if (toolMode == machining::Guided) {
+      SketchDocument doc;
+      require(doc.from_yaml_string(sweepPath), "请绘制扫掠路径");
+      path = machining::spine(sketch_sections(doc, true));
+      GProp_GProps props;
+      BRepGProp::LinearProperties(path, props);
+      depth = props.Mass();
+    }
+    if (toolMode == machining::Thicken)
+      require(sections.size() == 1, "请选择一条连续曲线加厚");
     if (toolMode != machining::Straight)
       require(!shell() && !limit && !extent, "变截面加工请选择单向指定深度");
     if (toolMode == machining::Loft) {
-      SketchDocument doc;
-      require(doc.from_yaml_string(loftSection), "请选择终止截面");
-      auto other = sketch_sections(doc, false);
-      require(sections.size() == 1 && other.size() == 1,
-              "放样的两端各需一个封闭外轮廓");
-      last = BRepBuilderAPI_Transform(other.front(), local, true).Shape();
+      auto append = [&](const QString &yaml) {
+        SketchDocument doc;
+        require(doc.from_yaml_string(yaml), "请选择有效的放样截面");
+        auto other = sketch_sections(doc, false);
+        require(sections.size() == 1 && other.size() == 1,
+                "每个放样截面须为单一封闭外轮廓");
+        loftSections.push_back(
+            BRepBuilderAPI_Transform(other.front(), local, true).Shape());
+      };
+      for (const auto &item : loftMiddle)
+        append(item.toMap()["data"].toString());
+      append(loftSection);
     }
     for (const auto &section : sections) {
       ++index;
@@ -1805,8 +1859,11 @@ class PartOperations final : public QWidget {
       require(build.IsDone(), "无法生成拉伸工具");
       auto piece = build.Shape();
       if (toolMode != machining::Straight) {
-        piece = machining::tool(toolMode, base, frame, sign() * depth,
-                                toolValue, toolX, toolY, last);
+        piece = toolMode == machining::Guided
+                    ? machining::sweep(base, path, frame, sign(), fixedProfile)
+                    : machining::tool(toolMode, base, frame, sign() * depth,
+                                      toolValue, toolX, toolY, loftSections,
+                                      axisAngle);
         require(!piece.IsNull() && BRepCheck_Analyzer(piece).IsValid() &&
                     countShapes(piece, TopAbs_SOLID) > 0 && mass(piece) > 1e-8,
                 "加工工具无效，请检查截面和参数");
@@ -1833,12 +1890,24 @@ class PartOperations final : public QWidget {
         require(
             best,
             QString("终止面未完整覆盖轮廓 %1 或方向无效，请重选").arg(index));
-        require(!targetIndex || targetIndex == best,
-                QString("轮廓 %1 命中不同终止面，请分次加工").arg(index));
-        targetIndex = best;
-        targetCenter = center(faces(best));
-        targetKind =
+        // Next Face resolves each profile independently. Explicit face/body
+        // modes retain their common reference for subsequent regeneration.
+        auto kind =
             int(BRepAdaptor_Surface(TopoDS::Face(faces(best))).GetType());
+        auto location = center(faces(best));
+        if (limit == 3)
+          contourLimits << QVariantMap{{"index", index},
+                                       {"depth", length},
+                                       {"kind", kind},
+                                       {"center", xyz(location)}};
+        else
+          require(!targetIndex || targetIndex == best,
+                  "指定目标不能完整终止所有轮廓");
+        if (index == 1) {
+          targetIndex = best;
+          targetCenter = location;
+          targetKind = kind;
+        }
         computedDepth = qMax(computedDepth, length);
         piece = kept;
       }
@@ -2595,6 +2664,10 @@ class PartOperations final : public QWidget {
     v->orbit_camera(-17, 9, 1.08);
     originMode->setCurrentIndex(0);
     planeMode->setCurrentIndex(0);
+    {
+      QSignalBlocker guard(pathMode);
+      pathMode->setCurrentIndex(toolMode == machining::Sweep);
+    }
     rebuildLabel->parentWidget()->hide();
   }
   void reselect(Row *f, bool repairing = false) {
@@ -2602,7 +2675,7 @@ class PartOperations final : public QWidget {
     startPlane();
     say("重选草图平面 · 原轮廓、深度及终止类型已保留");
   }
-  void reopenSketch(Row *f) {
+  void reopenSketch(Row *f, bool path = false) {
     prepareFeature(f);
     if (!datum.isEmpty()) {
       face =
@@ -2616,7 +2689,7 @@ class PartOperations final : public QWidget {
         return;
       }
     }
-    enterSketch();
+    enterSketch(path);
   }
   TopoDS_Face findSupport() const {
     TopoDS_Face match;
@@ -2781,8 +2854,9 @@ class PartOperations final : public QWidget {
     if (machiningType(d["type"].toString())) {
       if (action == "plane")
         return reselect(f);
-      if (action == "sketch")
-        return reopenSketch(f);
+      if (action == "sketch" ||
+          (action == "path" && !d["sweep_path"].toString().isEmpty()))
+        return reopenSketch(f, action == "path");
     }
     if (action == "sketch" || action == "path" ||
         (action == "edit" && !i &&
@@ -2920,7 +2994,9 @@ class PartOperations final : public QWidget {
         !suppressed && !d["sketch"].toString().isEmpty());
     if (machiningType(d["type"].toString()))
       add("编辑草图平面…", "plane", !suppressed);
-    if (!d["path_sketch"].toString().isEmpty())
+    if (!d["path_sketch"].toString().isEmpty() ||
+        (d["profile_mode"].toInt() == machining::Guided &&
+         !d["sweep_path"].toString().isEmpty()))
       add("编辑路径…", "path", !suppressed);
     add("重命名…", "rename");
     menu->addSeparator();
@@ -3080,16 +3156,20 @@ class PartOperations final : public QWidget {
     if (edgeCenter)
       referenceEdge = {xyz(*edgeCenter), xyz(along)};
     frame = gp_Ax3(origin, n, u);
-    enterSketch();
+    enterSketch(toolMode == machining::Guided && sweepPath.isEmpty());
   }
-  void enterSketch() {
+  void enterSketch(bool path = false) {
+    drawingPath = path;
     saved = vtkSmartPointer<vtkCamera>::New();
     saved->DeepCopy(v->renderer_->GetActiveCamera());
     phaseTo(Sketch);
     w->module_tabs_->setCurrentIndex(0);
     w->module_work_window_->hide();
     w->draft_part_name_ = part()->text(0);
-    w->active_sketch_doc_ = new SketchDocument(profile);
+    w->active_sketch_doc_ =
+        new SketchDocument(path ? SketchDocument() : profile);
+    if (path && !sweepPath.isEmpty())
+      w->active_sketch_doc_->from_yaml_string(sweepPath);
     w->active_sketch_item_ = nullptr;
     w->active_sketch_yaml_ = w->active_sketch_doc_->to_yaml_string();
     w->sketch_undo_stack_.clear();
@@ -3101,19 +3181,34 @@ class PartOperations final : public QWidget {
     raise();
     update();
     emit v->sketch_prompt(
-        operationName(operation) +
-        (shell() ? " · 绘制开口或闭合曲线" : " · 绘制闭合截面"));
+        path ? "扫掠 · 先绘制连续开放路径，起点切向对应加工方向"
+        : toolMode == machining::Guided
+            ? "扫掠 · 在路径起点法平面绘制闭合截面，原点为路径起点"
+            : operationName(operation) + (openSection()
+                                              ? " · 绘制开口或闭合曲线"
+                                              : " · 绘制闭合截面"));
   }
   bool leaveSketch(bool finish) {
     if (phase != Sketch)
       return false;
-    if (finish) {
+    if (finish && drawingPath) {
+      try {
+        machining::spine(sketch_sections(*w->active_sketch_doc_, true));
+      } catch (const Standard_Failure &) {
+        emit v->sketch_prompt("扫掠路径无效，请检查曲线连接");
+        return true;
+      } catch (const std::exception &e) {
+        emit v->sketch_prompt(QString::fromUtf8(e.what()));
+        return true;
+      }
+      sweepPath = w->active_sketch_doc_->to_yaml_string();
+    } else if (finish) {
       profile = *w->active_sketch_doc_;
       int count = 0;
       for (auto &loop : profile.closed_loops())
         count += loop.size();
       const auto issues = sketch_junctions(profile);
-      if (!shell() && !issues.empty()) {
+      if (!openSection() && !issues.empty()) {
         QList<int> ids;
         for (const auto &issue : issues)
           ids += issue.edges;
@@ -3122,9 +3217,10 @@ class PartOperations final : public QWidget {
         return true;
       }
       if (profile.entity_count() == 0 ||
-          (!shell() && (!count || count != profile.entity_count()))) {
-        emit v->sketch_prompt(shell() ? "请绘制壳截面"
-                                      : "实体加工需要闭合轮廓，请修复开放边");
+          (!openSection() && (!count || count != profile.entity_count()))) {
+        emit v->sketch_prompt(openSection()
+                                  ? "请绘制壳截面"
+                                  : "实体加工需要闭合轮廓，请修复开放边");
         return true;
       }
     }
@@ -3145,7 +3241,9 @@ class PartOperations final : public QWidget {
     v->set_part_presentation(true);
     v->renderer_->GetActiveCamera()->DeepCopy(saved);
     v->render_window_->Render();
-    if (finish)
+    if (finish && drawingPath)
+      enterSketch();
+    else if (finish)
       editExtrusion();
     else
       cancel();
@@ -3201,7 +3299,28 @@ class PartOperations final : public QWidget {
     mode->addItems(modes());
     mode->setCurrentIndex(toolMode);
     layout->addRow("截面方式", mode);
-    layout->setRowVisible(mode, !shell());
+    layout->setRowVisible(mode, !shell() && toolMode < machining::Guided);
+    for (int i = machining::Guided; i < mode->count(); ++i)
+      qobject_cast<QStandardItemModel *>(mode->model())
+          ->item(i)
+          ->setEnabled(false);
+    if (toolMode == machining::Guided) {
+      auto fixed = new QCheckBox("保持截面方向不变");
+      fixed->setObjectName("fixedProfile");
+      fixed->setChecked(fixedProfile);
+      layout->addRow(fixed);
+      connect(fixed, &QCheckBox::toggled, fixed,
+              [this](bool b) { fixedProfile = b; });
+      if (!editing) {
+        auto redraw = new QPushButton("编辑路径…");
+        redraw->setObjectName("editSweepPath");
+        layout->addRow(redraw);
+        connect(redraw, &QPushButton::clicked, redraw, [this] {
+          dismiss();
+          enterSketch(true);
+        });
+      }
+    }
     auto parameter = field("拔模角", "profileValue", 0);
     auto x = field("X", "profileX", 0), y = field("Y", "profileY", 0);
     for (auto spin : {parameter, x, y})
@@ -3209,6 +3328,14 @@ class PartOperations final : public QWidget {
     parameter->setValue(toolValue);
     x->setValue(toolX);
     y->setValue(toolY);
+    auto angle = field("轴相对 Y 轴", "revolveAxisAngle", 0);
+    angle->setRange(-180, 180);
+    angle->setSuffix(" °");
+    angle->setValue(axisAngle);
+    connect(angle, &QDoubleSpinBox::valueChanged, angle, [this](double a) {
+      axisAngle = a;
+      update();
+    });
     auto end = new QComboBox;
     end->setObjectName("loftSection");
     end->addItem("请选择已有草图");
@@ -3218,15 +3345,69 @@ class PartOperations final : public QWidget {
       end->addItem(row->text(0), dataOf(row)["data"]);
     if (!loftSection.isEmpty())
       end->setCurrentIndex(1);
+    auto middle = new QWidget;
+    auto rowsLayout = new QVBoxLayout(middle);
+    rowsLayout->setContentsMargins(0, 0, 0, 0);
+    auto list = new QListWidget;
+    list->setObjectName("loftSections");
+    list->setMaximumHeight(76);
+    auto refreshSections = [this, list](int current) {
+      list->clear();
+      for (auto item : loftMiddle)
+        list->addItem(item.toMap()["name"].toString());
+      list->setCurrentRow(current);
+    };
+    refreshSections(loftMiddle.size() - 1);
+    auto source = new QComboBox;
+    source->setObjectName("loftSource");
+    for (auto row : rows(root("Sketches")))
+      source->addItem(row->text(0), dataOf(row)["data"]);
+    auto buttons = new QHBoxLayout;
+    for (int i = 0; i < 3; i++) {
+      auto b = new QPushButton(QStringList{"前插", "后插", "移除"}[i]);
+      b->setObjectName(
+          QStringList{"insertBefore", "insertAfter", "removeSection"}[i]);
+      buttons->addWidget(b);
+      connect(b, &QPushButton::clicked, b, [=] {
+        int at = list->currentRow();
+        if (i == 2) {
+          if (at < 0)
+            return;
+          loftMiddle.removeAt(at);
+          at = std::min(at, int(loftMiddle.size()) - 1);
+        } else {
+          if (source->currentIndex() < 0)
+            return;
+          at = at < 0 ? loftMiddle.size() : at + i;
+          loftMiddle.insert(at, QVariantMap{{"name", source->currentText()},
+                                            {"data", source->currentData()}});
+        }
+        refreshSections(at);
+      });
+    }
+    rowsLayout->addWidget(source);
+    rowsLayout->addLayout(buttons);
+    rowsLayout->addWidget(list);
+    layout->addRow("中间截面（等距）", middle);
     layout->addRow("终止截面", end);
     connect(end, &QComboBox::currentIndexChanged, end,
             [this, end] { loftSection = end->currentData().toString(); });
-    connect(x, &QDoubleSpinBox::valueChanged, x,
-            [this](double a) { toolX = a; });
-    connect(y, &QDoubleSpinBox::valueChanged, y,
-            [this](double a) { toolY = a; });
+    connect(x, &QDoubleSpinBox::valueChanged, x, [this](double a) {
+      toolX = a;
+      update();
+    });
+    connect(y, &QDoubleSpinBox::valueChanged, y, [this](double a) {
+      toolY = a;
+      update();
+    });
     connect(parameter, &QDoubleSpinBox::valueChanged, parameter,
             [this](double a) { toolValue = a; });
+    TopoDS_Wire guide;
+    if (toolMode == machining::Guided) {
+      SketchDocument doc;
+      require(doc.from_yaml_string(sweepPath), "扫掠路径已失效");
+      guide = machining::spine(sketch_sections(doc, true));
+    }
     auto updateFields = [=] {
       using namespace machining;
       const int m = mode->currentIndex();
@@ -3246,30 +3427,39 @@ class PartOperations final : public QWidget {
       }
       layout->setRowVisible(options, m == Straight);
       layout->setRowVisible(parameter, m == Twist || m == Draft ||
-                                           m == Revolve || m == Wall);
+                                           m == Revolve || m == Wall ||
+                                           m == Thicken);
+      layout->setRowVisible(angle, m == Revolve);
+      layout->setRowVisible(middle, m == Loft);
       parameter->setSuffix(m == Draft || m == Revolve ? " °" : " mm");
       qobject_cast<QLabel *>(layout->labelForField(parameter))
           ->setText(m == Twist     ? "螺距"
                     : m == Revolve ? "旋转角"
+                    : m == Thicken ? "加厚量（带符号）"
                     : m == Wall    ? "壁厚"
                                    : "拔模角");
       layout->setRowVisible(x, m == Twist || m == Revolve || m == Sweep ||
                                    m == Loft);
-      layout->setRowVisible(y, m == Twist || m == Sweep || m == Loft);
+      layout->setRowVisible(y, m == Twist || m == Sweep || m == Loft ||
+                                   m == Revolve);
       layout->setRowVisible(end, m == Loft);
       qobject_cast<QLabel *>(layout->labelForField(x))
           ->setText(m == Twist     ? "中心 X"
-                    : m == Revolve ? "旋转轴 X（平行 Y）"
+                    : m == Revolve ? "轴通过点 X"
                                    : "末端偏移 X");
       qobject_cast<QLabel *>(layout->labelForField(y))
-          ->setText(m == Twist ? "中心 Y" : "末端偏移 Y");
+          ->setText(m == Twist     ? "中心 Y"
+                    : m == Revolve ? "轴通过点 Y"
+                                   : "末端偏移 Y");
       limit = options->currentIndex();
       extent = limit ? 0 : sides->currentIndex();
       depth = value->value();
       reverseDepth = second->value();
       flip = reverse->isChecked();
+      if (!guide.IsNull())
+        safe([&] { previewSpine = worldSpine(guide, frame, sign()); });
       layout->setRowVisible(sides, !limit && m == Straight);
-      layout->setRowVisible(value, !limit && m != Revolve);
+      layout->setRowVisible(value, !limit && m != Revolve && m != Guided);
       value->setEnabled(!limit);
       layout->setRowVisible(second, extent == 2);
       reverse->setEnabled(extent != 1);
@@ -3294,7 +3484,7 @@ class PartOperations final : public QWidget {
                    : shell()                 ? QString("编辑壳")
                                              : QString("编辑实体")) +
                   " · " +
-                  (toolMode >= machining::Revolve && toolMode <= machining::Loft
+                  (toolMode >= machining::Revolve && toolMode != machining::Wall
                        ? modes().at(toolMode)
                        : "拉伸"));
     l->addRow("部件", new QLabel(part()->text(0)));
@@ -5080,13 +5270,25 @@ class PartOperations final : public QWidget {
               "混合壳体暂不支持继续加工，请先移除壳特征");
     if (extruding) {
       bodyTargets.clear();
-      toolMode = id.endsWith("Revolve") ? machining::Revolve
-                 : id.endsWith("Sweep") ? machining::Sweep
-                 : id.endsWith("Loft")  ? machining::Loft
-                                        : machining::Straight;
+      toolMode = id.endsWith("Revolve")   ? machining::Revolve
+                 : id.endsWith("Sweep")   ? machining::Guided
+                 : id.endsWith("Thicken") ? machining::Thicken
+                 : id.endsWith("Loft")    ? machining::Loft
+                                          : machining::Straight;
       toolX = toolY = 0;
       toolValue = toolMode == machining::Revolve ? 90 : 5;
       loftSection.clear();
+      loftMiddle.clear();
+      contourLimits.clear();
+      fixedProfile = false;
+      sweepPath.clear();
+      axisAngle = 0;
+      if (toolMode == machining::Thicken)
+        toolValue = 1;
+      {
+        QSignalBlocker guard(pathMode);
+        pathMode->setCurrentIndex(0);
+      }
       operation = id.startsWith("solid") ? "SolidExtrude"
                   : id == "shellExtrude" ? "ShellExtrude"
                                          : "CutExtrude";
@@ -5149,6 +5351,10 @@ public:
       line->addWidget(box);
       return box;
     };
+    pathMode = combo("sweepPathMode", {"绘制路径", "直线路径"});
+    connect(pathMode, &QComboBox::currentIndexChanged, this, [this](int index) {
+      toolMode = index ? machining::Sweep : machining::Guided;
+    });
     originMode =
         combo("sketchOrigin", {"草图原点 · 自动计算", "草图原点 · 指定",
                                "草图原点 · 会话默认"});
@@ -5268,6 +5474,13 @@ public:
       }
     };
     variants(solidMenu, "solid");
+    for (auto menu : {solidMenu, cutMenu}) {
+      auto action = menu->addAction("壳加厚…");
+      QString id = menu == solidMenu ? "solidThicken" : "cutThicken";
+      action->setObjectName(id);
+      connect(action, &QAction::triggered, this,
+              [this, id] { safe([&] { start(id); }); });
+    }
     auto shells = shapeMenu->addMenu("壳");
     command(shells, "拉伸…", "shellExtrude", false, "壳");
     command(shells, "从实体", "shellFromSolid", false, "转壳");

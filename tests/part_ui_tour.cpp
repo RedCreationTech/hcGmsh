@@ -42,9 +42,11 @@
 #include <stdexcept>
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
 #include <QVTKOpenGLNativeWidget.h>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -82,7 +84,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 14   ? "/placement"
+  QString clip = dir + (batchB == 16   ? "/cuts"
+                        : batchB == 17 ? "/beams"
+                        : batchB == 14 ? "/placement"
                         : batchB == 15 ? "/patterns"
                         : batchB == 12 ? "/regions"
                         : batchB == 13 ? "/properties"
@@ -250,7 +254,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB >= 14   ? "R08"
+      qInfo().noquote() << (batchB >= 16   ? "R18B"
+                            : batchB >= 14 ? "R08"
                             : batchB >= 12 ? "R07"
                             : batchB >= 10 ? "R06"
                             : batchB >= 8  ? "R05"
@@ -1794,7 +1799,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       throw std::runtime_error("missing assembly viewport");
     };
-    if (batchB == 14 || batchB == 15) {
+    if (batchB == 14 || batchB == 15 || batchB == 17) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
       mark("创建偏心矩形部件，拉伸 48 mm");
@@ -1881,6 +1886,102 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto feedback = [&] {
         return qobject_cast<QLabel *>(formChild("instanceFeedback"))->text();
       };
+      if (batchB == 17) {
+        mark("创建独立实例，保留源部件和第一个实例的位置");
+        beginInstance();
+        button("instanceIndependent");
+        button("instanceApply");
+        check(count() == 1 && data(0)["independent"].toBool(), "independent");
+        mark("再创建一个独立实例，绕 Y 旋转 90°，平移至 X=65、Z=50");
+        selectPart();
+        group();
+        numeric("rotate_y", 90);
+        numeric("translate_x", 65);
+        numeric("translate_z", 50);
+        button("instanceOk");
+        check(count() == 2 && data(1)["rotate_y"].toDouble() == 90,
+              "second " + hint());
+        auto first = key(item(0)), second = key(item(1));
+        auto chooseAll = [&] {
+          button("instancePartition");
+          auto list =
+              qobject_cast<QListWidget *>(formChild("partitionInstance"));
+          drag(QPoint(surface->width() - 2, surface->height() - 2),
+               QPoint(2, 2));
+          check(list->selectedItems().size() == 2, "box select both instances");
+          combo("partitionSpace")->setCurrentIndex(1);
+          wait(650);
+        };
+        auto splitAll = [&] {
+          numeric("instancePlaneOffset", 24);
+          click(surface, surface->rect().center(), Qt::MiddleButton);
+          wait(650);
+          check(feedback().contains("4 个体"), "preview " + feedback());
+          wait(1200);
+        };
+        auto unchanged = [&] {
+          for (int i = 0; i < 2; ++i)
+            check(data(i)["instance_planes"].toList().isEmpty(),
+                  "partial result");
+        };
+        mark("切分 → 体 → 装配全局，框选两个实例。Z=8 只穿过首件，整组拒绝");
+        chooseAll();
+        numeric("instancePlaneOffset", 8);
+        button("instanceOk");
+        check(feedback().contains("未贯穿"), "invalid " + feedback());
+        unchanged();
+        mark("改为 Z=24，中键预览四个体。取消后检查两个实例均未写入");
+        splitAll();
+        button("instanceCancel");
+        unchanged();
+        mark("提交同一切面，撤销一次，同时恢复两个实例");
+        chooseAll();
+        splitAll();
+        button("instanceOk");
+        undo();
+        unchanged();
+        mark("再次提交并构建，验证两侧切口都落在装配坐标 Z=24");
+        chooseAll();
+        splitAll();
+        button("instanceOk");
+        auto verifyBuild = [&] {
+          check(key(item(0)) == first && key(item(1)) == second, "id");
+          for (int i = 0; i < 2; ++i)
+            check(data(i)["instance_planes"].toList().size() == 1,
+                  "plane count");
+          button("instanceBuild");
+          gmsh::vectorpair solids;
+          gmsh::model::getEntities(solids, 3);
+          check(solids.size() == 4, "assembly build " + hint());
+          int left = 0, right = 0;
+          double total = 0;
+          for (auto [dim, tag] : solids) {
+            double a, b, c, x, y, z, vol;
+            gmsh::model::getBoundingBox(dim, tag, a, b, c, x, y, z);
+            gmsh::model::occ::getMass(dim, tag, vol);
+            total += vol;
+            check(std::min(std::abs(c - 24), std::abs(z - 24)) < .001,
+                  "world plane");
+            if (a < 50)
+              ++left;
+            else
+              ++right;
+          }
+          check(left == 2 && right == 2 && std::abs(total - 115200) < .01 &&
+                    find_root_item("Features")->childCount() == 1,
+                "mass or source");
+        };
+        verifyBuild();
+        mark("保存重开，按实例标识恢复各自的局部切面，重新构建并校验总体积");
+        reload("world");
+        verifyBuild();
+        qInfo("R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 "
+              "cancel atomic undo reload");
+        mcpCheck();
+        mcpWrite(id, 48, 1);
+        qInfo("part_ui_r18_assembly PASS");
+        return;
+      }
       if (batchB == 14) {
         mark("创建独立实例，设置实例网格尺寸并应用，窗口继续保留");
         beginInstance();
@@ -3233,7 +3334,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    if (batchB == 8 || batchB == 9) {
+    if (batchB == 8 || batchB == 9 || batchB == 16) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -3375,6 +3476,211 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
+      if (batchB == 16) {
+        auto shapeAction = [&](QString name, double z) {
+          auto action = findChild<QAction *>(name);
+          auto menu =
+              action ? qobject_cast<QMenu *>(action->parent()) : nullptr;
+          check(menu && !findChild<QTabWidget *>("partFeatureTabs"),
+                "Shape " + name);
+          menu->popup(mapToGlobal(QPoint(140, 60)));
+          menu->setActiveAction(action);
+          wait(900);
+          click(menu, menu->actionGeometry(action).center());
+          wait(560);
+          choice("supportPlane", 1);
+          number("datumOffset", z);
+          button("usePlane");
+          axis(1);
+        };
+        auto originalPart = prop();
+        auto undo = [&] {
+          check(action_undo_->isEnabled(), "undo " + hint());
+          action_undo_->trigger();
+          refresh();
+          TopoDS_Shape shape;
+          BRep_Builder builder;
+          check(BRepTools::Read(shape,
+                                prop()["brep"].toString().toUtf8().constData(),
+                                builder),
+                "original BREP");
+          GProp_GProps g;
+          BRepGProp::VolumeProperties(shape, g);
+          check(std::abs(g.Mass() - 360000) < .005 &&
+                    prop()["mesh"] == originalPart["mesh"] &&
+                    features->childCount() == 1 &&
+                    sketches->childCount() == 1 && key(feature(0)) == baseId,
+                "original part undo");
+          wait(580);
+        };
+        mark("形状 → 切削 → 扫掠，选择顶面基准并先绘制路径");
+        shapeAction("cutSweep", 60);
+        mark(
+            "试用闭合圆，确认停留在路径草图。撤销后改画半径 15 的四分之一圆弧");
+        circle(0, 8);
+        button("sketchDone");
+        check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 1,
+              "closed path accepted");
+        action_undo_->trigger();
+        wait(650);
+        check(active_sketch_doc_->entity_count() == 0, "path undo");
+        tool("arc");
+        coord(0, 0);
+        coord(15, 0);
+        coord(0, 15);
+        button("sketchDone");
+        check(active_sketch_doc_ && !active_sketch_doc_->entity_count(),
+              "path to profile");
+        mark("沿起点法平面绘制半径 3 的截面，回编路径，核对两个草图各自保留");
+        circle(0, 3);
+        button("sketchDone");
+        button("editSweepPath");
+        check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 1,
+              "path lost");
+        button("sketchDone");
+        check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 1,
+              "profile lost");
+        button("sketchDone");
+        mark("保持截面与路径法线的夹角，完成弯孔。按弧长与截面积核算去料量");
+        button("cutOk");
+        verify(1, 360000 - 67.5 * M_PI * M_PI);
+        check(!attrs(1)["sweep_path"].toString().isEmpty(), "path not stored");
+        qInfo("R18B PASS arc sweep closed rejection edit volume");
+        undo();
+        mark("切削 → 旋转，绕相对 Y 轴偏转 90° 的水平轴切去四分之一圆环");
+        shapeAction("cutRevolve", 60);
+        tool("rect");
+        coord(17, 8);
+        coord(21, 12);
+        button("sketchDone");
+        number("revolveAxisAngle", 90);
+        button("cutOk");
+        verify(1, 360000 - 80 * M_PI);
+        qInfo("R18B PASS horizontal revolve");
+        undo();
+        mark("实体 → 壳加厚，画半径 10 的半圆弧，向上拉伸 6 mm");
+        shapeAction("solidThicken", 60);
+        tool("arc");
+        coord(0, 0);
+        coord(10, 0);
+        coord(-10, 0);
+        button("sketchDone");
+        number("cutDepth", 6);
+        number("profileValue", 0);
+        button("cutOk");
+        check(!feature(1) && hint().contains("非零"),
+              "zero thickness " + hint());
+        mark("零厚度被拒绝，改为 2 mm，创建曲面薄壁后检查体积并撤销");
+        number("profileValue", 2);
+        button("cutOk");
+        verify(1, 360000 + 132 * M_PI);
+        qInfo("R18B PASS curved thickening zero rollback volume");
+        undo();
+        mark("切削 → 拉伸，设置负 5° 拔模，制作深 6 mm 的锥形盲孔");
+        datum("cutExtrude", 60);
+        circle(0, 6);
+        button("sketchDone");
+        number("cutDepth", 6);
+        choice("profileMode", 1);
+        number("profileValue", -5);
+        button("cutOk");
+        double r = 6 - 6 * std::tan(5 * M_PI / 180);
+        double bore = 360000 - 2 * M_PI * (36 + 6 * r + r * r);
+        verify(1, bore);
+        auto camera = viewer_->renderer_->GetActiveCamera();
+        camera->SetPosition(0, -100, 220);
+        camera->SetFocalPoint(0, 0, 30);
+        camera->SetViewUp(0, 1, 0);
+        viewer_->renderer_->ResetCamera();
+        viewer_->render_window_->Render();
+        wait(850);
+        mark("工具 → 切分 → 体 → 延伸面，选择圆锥孔壁并核对分区");
+        button("cellPartition");
+        auto methods =
+            qobject_cast<QListWidget *>(formChild("partitionMethods"));
+        click(methods->viewport(),
+              methods->visualItemRect(methods->item(2)).center());
+        wait(600);
+        pick(0, (6 + r) / 2, 57);
+        check(findChild<QPushButton *>("createPartition")->isVisible(),
+              "cone selection " + hint());
+        button("createPartition");
+        verify(2, bore, 2);
+        check(attrs(2)["surface_kind"] == "Cone" &&
+                  prop()["shared_interfaces"].toInt() > 0,
+              "cone interface");
+        mark("确认两域共享界面与体积守恒，连续撤销切分和盲孔");
+        action_undo_->trigger();
+        verify(1, bore);
+        undo();
+        qInfo("R18B PASS cone extension shared interface undo");
+        mark("建立两个同轴圆形凸台，分别保留半径 6 与 5 的截面");
+        for (int i = 0; i < 2; ++i) {
+          datum("solidExtrude", 60 + 4 * i);
+          circle(0, 6 - i);
+          button("sketchDone");
+          number("cutDepth", 4);
+          button("cutOk");
+          verify(i + 1, 360000 + 4 * M_PI * (36 + i * 25));
+        }
+        mark("从底面画两个圆并翻向，终止方式选到下一面，各自寻找最近有效面");
+        datum("cutExtrude", 0);
+        circle(0, 2);
+        circle(20, 2);
+        button("sketchDone");
+        button("cutFlip");
+        choice("cutLimit", 3);
+        button("cutOk");
+        verify(3, 360000 + M_PI * (244 - 4 * 128));
+        auto ends = attrs(3)["contour_limits"].toList();
+        QSet<int> depths;
+        for (auto item : ends)
+          depths.insert(qRound(item.toMap()["depth"].toDouble()));
+        check(ends.size() == 2 && depths == QSet<int>{60, 68},
+              "profile limits");
+        mark("中心孔终止于 68 mm，偏心孔终止于 60 mm。撤销后恢复两级凸台");
+        action_undo_->trigger();
+        verify(2, 360000 + 244 * M_PI);
+        qInfo("R18B PASS two contour next faces 60 68");
+        mark("实体 → 放样，起始半径 4，终止半径 6，插入中间截面");
+        shapeAction("solidLoft", 68);
+        circle(0, 4);
+        button("sketchDone");
+        number("cutDepth", 8);
+        choice("loftSection", 2);
+        choice("loftSource", 2);
+        button("insertAfter");
+        mark("在列表前插另一截面后移除，保留半径 5 的等距中间截面");
+        choice("loftSource", 1);
+        button("insertBefore");
+        button("removeSection");
+        check(qobject_cast<QListWidget *>(formChild("loftSections"))->count() ==
+                  1,
+              "loft list");
+        button("cutOk");
+        auto expected = [](double h) {
+          return 360000 + M_PI * (244 + h * 76 / 3);
+        };
+        verify(3, expected(8));
+        check(attrs(3)["loft_middle"].toList().size() == 1, "loft data");
+        mark("保存重开，双击放样特征，将高度由 8 改为 12 "
+             "mm，核对三个截面和再生体积");
+        reload("loft");
+        secondEdit(3, [](QDialog *d) {
+          auto mid = d->findChild<QListWidget *>("loftSections");
+          auto h = d->findChild<QDoubleSpinBox *>("featureAmount");
+          if (!mid || mid->count() != 1 || !h || h->value() != 8)
+            return false;
+          h->setValue(12);
+          return true;
+        });
+        verify(3, expected(12));
+        qInfo("R18B PASS 3 sections insert remove reload edit volume");
+        mcpCheck();
+        mcpWrite(baseId, 60, 4);
+        qInfo("part_ui_r18_profiles PASS");
+        return;
+      }
       if (batchB == 8) {
         mark("形状 → 切削 → 拉伸，指定 YZ 右侧面，检查离面坐标被拒绝");
         button("cutExtrude");
@@ -3558,6 +3864,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             wait(700);
             click(menu, menu->actionGeometry(action).center());
             wait();
+            if (m == 4)
+              choice("sweepPathMode", 1);
             choice("supportPlane", 1);
             number("datumOffset", 20);
             button("usePlane");

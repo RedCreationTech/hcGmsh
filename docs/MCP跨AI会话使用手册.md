@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R18 接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+适用于 GMP-ISE 桌面程序和同版 `gmp_mcp`，R18 补充接口复核于 2026-12-26。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -30,6 +30,8 @@
 ### 1.1　先打开目标桌面窗口
 
 **面上加工与装配切分。** 用 `cae_session_get` 确认当前模型和版本，再通过 `cae_model_read` 核对 Features 中的 `machining_targets`、`distance`、`reverse_depth`、`profile_mode`，以及 Assembly 中独立实例的 `instance_planes`。负深度表示沿草图法向反向加工。撤销、重开或重新生成后请重新读回标识与版本。见 [R18 复验](p0-r18/verification.md)。本轮沿用现有接口，未新增代替鼠标拾取或生成几何的 MCP 指令。
+
+**复核曲线加工和全局切分。** 在 `cae_model_read` 结果中按对象标识核对 `params`。路径扫掠的 `profile_mode=7`，`sweep_path` 是路径草图快照，`fixed_profile` 控制截面方向。放样的 `loft_middle` 按列表顺序保存中间截面，`loft_section` 是末截面。旋转的 `axis_angle` 为从草图 Y 轴旋转的角度。壳加厚的 `profile_mode=8`，`profile_value` 为带符号厚度。“到下一面”按 `contour_limits` 检查每个轮廓的深度，`distance` 记录带符号的最大深度。全局切面在提交时转为每个实例局部的 `normal` 和 `offset`，`assembly_offset` 记录创建时的全局偏移，后续移动时切面随实例移动。字段用于[复验](p0-r18b/verification.md)，请勿把直接改快照当作几何重建。
 
 **草图编辑后交接。** 在桌面完成草图并确认拉伸后，重新读取会话版本及对象。保存重开或修改深度后，再核对特征标识与新参数。R17 测试覆盖独立进程读回、隔离写入、重放与旧版本拒绝，见[自测记录](p0-r17/verification.md)。这次没有增加按样条通过点或裁剪位置操作视口的 MCP 工具。
 

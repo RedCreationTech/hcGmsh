@@ -1,0 +1,30 @@
+1/1 Test #4: gmp_project_store ................   Passed    1.20 sec
+
+part_ui_r18_profiles
+R05 volume 1 359333.801703 expected 359333.801703 Cut sweep-1 · 1 个体 · 体积 359333.80 mm³
+R18B PASS arc sweep closed rejection edit volume
+R05 volume 1 359748.672588 expected 359748.672588 Cut revolve-1 · 1 个体 · 体积 359748.67 mm³
+R18B PASS horizontal revolve
+R05 volume 1 360414.690231 expected 360414.690230 Solid thicken-1 · 1 个体 · 体积 360414.69 mm³
+R18B PASS curved thickening zero rollback volume
+R05 volume 1 359379.053041 expected 359379.053041 Cut extrude-1 · 1 个体 · 体积 359379.05 mm³
+R05 volume 2 359379.053041 expected 359379.053041 Partition cell-1 · 2 个体 · 体积 359379.05 mm³ · 1 个共节点界面
+R05 volume 1 359379.053041 expected 359379.053041 已撤销特征并恢复之前的体域和网格
+R18B PASS cone extension shared interface undo
+R05 volume 1 360452.389342 expected 360452.389342 Solid extrude-1_2 · 1 个体 · 体积 360452.39 mm³
+R05 volume 2 360766.548607 expected 360766.548607 Solid extrude-1_3 · 1 个体 · 体积 360766.55 mm³
+R05 volume 3 359158.053169 expected 359158.053169 Cut extrude-1 · 1 个体 · 体积 359158.05 mm³
+R05 volume 2 360766.548607 expected 360766.548607 已撤销特征并恢复之前的体域和网格
+R18B PASS two contour next faces 60 68
+R05 volume 3 361403.244718 expected 361403.244719 Solid loft-1 · 1 个体 · 体积 361403.24 mm³
+R05 volume 3 361721.592774 expected 361721.592774 Solid loft-1 · 1 个体 · 体积 361721.59 mm³ 重建成功 · 已更新几何与网格，请复核截面和分析输入
+R18B PASS 3 sections insert remove reload edit volume
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 17
+MCP PASS readonly dry_run create replay stale_revision remove reread
+part_ui_r18_profiles PASS
+
+part_ui_r18_assembly
+R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 cancel atomic undo reload
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 6
+MCP PASS readonly dry_run create replay stale_revision remove reread
+part_ui_r18_assembly PASS

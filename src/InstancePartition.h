@@ -34,7 +34,20 @@ inline TopoDS_Shape partitionInstance(TopoDS_Shape shape,
     double distance = d.value("offset").toDouble(&ok);
     if (!ok || !std::isfinite(distance))
       throw std::runtime_error("实例切分偏移无效");
-    auto normal = axis == 0 ? gp::DZ() : axis == 1 ? gp::DX() : gp::DY();
+    gp_Dir normal = axis == 0 ? gp::DZ() : axis == 1 ? gp::DX() : gp::DY();
+    if (d.contains("normal")) {
+      auto values = d["normal"].toList();
+      double coordinates[3];
+      for (int i = 0; i < 3; ++i) {
+        coordinates[i] = values.value(i).toDouble(&ok);
+        if (!ok || !std::isfinite(coordinates[i]))
+          throw std::runtime_error("实例切面法向无效");
+      }
+      gp_Vec v(coordinates[0], coordinates[1], coordinates[2]);
+      if (v.Magnitude() < 1e-12)
+        throw std::runtime_error("切面法向不能为零");
+      normal = gp_Dir(v);
+    }
     TopTools_ListOfShape args, tools;
     args.Append(shape);
     tools.Append(
