@@ -102,5 +102,128 @@ int main(int argc, char** argv) {
   const auto cleaned = InputWorkflow::assemble(model, generate(), text);
   CHECK(!cleaned.contains("[Postprocessors]") && !cleaned.contains("[Outputs]") &&
         !cleaned.contains("[AuxVariables]"));
+  MooseInputGenerator::Input stages;
+  auto addStage = [&](QString id, QString kind, QVariantMap params) {
+    stages.entries << ProjectModelEntry{id, {}, id, kind, {}, params};
+  };
+  for (auto id : QStringList{"A", "B", "C"})
+    addStage(id, "Steps",
+             {{"type", "Transient"},
+              {"_cae_join", id == "A"},
+              {"_cae_switch", id == "A"},
+              {"_cae_disabled", false},
+              {"end_time", "2"},
+              {"num_steps", "10"},
+              {"dt", "1"}});
+  // Executable three-step case using the same TET4 mesh and HC materials.
+  auto bar = stages;
+  bar.displacements = model.displacements;
+  bar.mesh_path = "bar.msh";
+  for (auto &step : bar.entries) {
+    step.params["solve_type"] = "PJFNK";
+    step.params["nl_abs_tol"] = "1e-6";
+    step.params["nl_rel_tol"] = "1e-10";
+    step.params["petsc_options_iname"] = "-pc_type";
+    step.params["petsc_options_value"] = "lu";
+  }
+  for (auto edit : ThermalPrism::recipe()) {
+    if (QStringList{"Materials", "BC", "Variables", "Physics", "Outputs"}
+            .contains(edit.kind)) {
+      if (edit.kind == "Materials") {
+        edit.params.remove("region_section");
+        edit.params["block"] = "concrete";
+      }
+      bar.entries << ProjectModelEntry{edit.name, {}, edit.name,
+                                       edit.kind, {}, edit.params};
+    }
+  }
+  bar.entries
+      << ProjectModelEntry{"R",
+                           {},
+                           "Axial",
+                           "Functions",
+                           {},
+                           {{"type", "PiecewiseLinear"},
+                            {"x", "0 2"},
+                            {"y", "0 0.0004"},
+                            {"_cae_time", "step"}}}
+      << ProjectModelEntry{
+             "P",
+             {},
+             "tip",
+             "BC",
+             {},
+             {{"_cae_start", "A"},
+              {"type", "FunctionDirichletBC"},
+              {"function", "Axial"},
+              {"boundary", "right"},
+              {"variable", "disp_x"},
+              {"_cae_updates",
+               R"({"B":{"type":"DirichletBC","function":null,"value":"0.0001"},"C":{"_active":false}})"}}};
+  auto job = InputWorkflow::preview(bar, {}, {});
+  auto jobFields = parse(job.text);
+  CHECK(job.errors.isEmpty() && jobFields["Executioner/end_time"] == "6" &&
+        jobFields["BCs/gmp_load_2/function"] == "gmp_curve_1" &&
+        jobFields["BCs/gmp_load_3/value"] == "0.0001");
+  CHECK(jobFields["Controls/gmp_period_1/enable_objects"] == "*::gmp_load_2" &&
+        jobFields["Controls/gmp_period_2/enable_objects"] == "*::gmp_load_3");
+  if (app.arguments().size() == 3 && app.arguments()[1] == "--write-e05") {
+    QFile deck(app.arguments()[2]);
+    CHECK(deck.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+    auto bytes = job.text.toUtf8();
+    CHECK(deck.write(bytes) == bytes.size() && deck.flush());
+  }
+  addStage("Ramp", "Functions",
+           {{"type", "PiecewiseLinear"},
+            {"x", "0 1 3"},
+            {"y", "0 2 4"},
+            {"_cae_time", "step"}});
+  addStage("Heat", "Loads",
+           {{"type", "BodyForce"},
+            {"variable", "T"},
+            {"value", "12"},
+            {"block", "concrete"},
+            {"function", "Ramp"},
+            {"_cae_start", "A"},
+            {"_cae_updates",
+             R"({"B":{"value":"24","function":null},"C":{"_active":false}})"}});
+  addStage("Moved", "BC",
+           {{"type", "FunctionDirichletBC"},
+            {"variable", "disp_x"},
+            {"boundary", "left"},
+            {"function", "Ramp"},
+            {"amplitude_scale", "2"},
+            {"_cae_start", "B"}});
+  auto staged = InputWorkflow::preview(stages, "", {});
+  CHECK(staged.errors.empty() && !staged.text.contains("_cae"));
+  auto result = parse(staged.text);
+  CHECK(result["Executioner/end_time"] == "6" &&
+        result["Executioner/num_steps"] == "30");
+  CHECK(result["Functions/gmp_curve_1/y"] == "0 2 3");
+  CHECK(result["Kernels/gmp_load_2/value"] == "12" &&
+        result["Kernels/gmp_load_3/value"] == "24");
+  CHECK(!result.contains("Kernels/gmp_load_3/function"));
+  CHECK(result["Functions/cae_scaled_gmp_load_5/x"] == "2 3 4" &&
+        result["Functions/cae_scaled_gmp_load_5/y"] == "0 4 6");
+  CHECK(result["Controls/gmp_period_1/start_time"] == "0" &&
+        result["Controls/gmp_period_1/end_time"] == "2");
+  CHECK(result["Controls/gmp_period_2/start_time"] == "2" &&
+        result["Controls/gmp_period_2/end_time"] == "4");
+  CHECK(result["Controls/gmp_period_3/start_time"] == "2" &&
+        result["Controls/gmp_period_3/end_time"] == "6");
+  CHECK(parse(InputWorkflow::preview(stages, staged.text, {}).text) == result);
+  stages.entries[3].params["_cae_time"] = "total";
+  auto total = InputWorkflow::preview(stages, staged.text, {});
+  CHECK(total.errors.empty() && total.text.contains("x = '0 1 3'") &&
+        !total.text.contains("gmp_curve_"));
+  stages.entries[1].params["type"] = "Steady";
+  CHECK(!InputWorkflow::preview(stages, {}, {}).errors.empty());
+  stages.entries[1].params["type"] = "Transient";
+  stages.entries[0].params["_cae_disabled"] = true;
+  stages.entries[2].params["_cae_disabled"] = true;
+  auto single = InputWorkflow::preview(stages, staged.text, {});
+  CHECK(single.errors.empty() && !single.text.contains("Controls/gmp_period_"));
+  qInfo("E05B PASS changed, disabled, delayed, clamped, total time, repeated "
+        "generation and cleanup");
   qInfo("Native prism semantic input contract passed.");
 }

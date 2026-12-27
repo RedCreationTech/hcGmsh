@@ -180,6 +180,10 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   const QString kernels = generated.loads;
   const QString outputs = generated.outputs;
   QString executioner = generated.executioner;
+  // Remove only time controls emitted by this workflow. Preserve user controls.
+  for (const auto &header :
+       Generator::generated_headers_with_prefix(input, "Controls/gmp_period_"))
+    input = Generator::upsert_generated_block(input, header, {});
   // Replace preconditioners as independent top-level blocks.
   for (const auto& header : MooseInputGenerator::generated_headers_with_prefix(input, "Preconditioning/"))
     input = MooseInputGenerator::upsert_generated_block(input, header, {});

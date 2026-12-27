@@ -2689,6 +2689,11 @@ $EndElements
       mark("创建表格幅值，检查重复时间，输入三组线性插值数据");
       fresh("Functions", "Ramp");
       next();
+      check(get("caeSpan")->isEnabled() && number("caeSpan") == "分析步时间",
+            "step time selector");
+      select("caeSpan", 1);
+      check(number("caeSpan") == "总时间", "total time selector");
+      select("caeSpan", 0);
       button("caeAddRow");
       table()->item(2, 0)->setText("1");
       table()->item(2, 1)->setText("0.5");
@@ -2903,6 +2908,43 @@ $EndElements
       mark("两步体力不同时拦截直接合并，保留各步独立设置");
       toggle("caeJoin");
       check(gen().errors.join("").contains("有效定义"), "changed load guard");
+      mark("按管理器切换载荷，核对 Loading 使用幅值、Holding 使用 "
+           "24，保留同一执行器");
+      toggle("caeSwitchSteps");
+      auto staged = gen();
+      check(staged.errors.empty() &&
+                staged.executioner.count("type = TimePeriod") == 2 &&
+                staged.executioner.contains("end_time = 4") &&
+                staged.loads.contains("value = 24") &&
+                staged.loads.contains("value = 12") &&
+                !staged.functions.contains("_cae"),
+            "switching " + staged.errors.join(",") + staged.executioner +
+                staged.loads + staged.functions);
+      button("caePreviewSteps");
+      toggle("caePreviewCombined");
+      check(!get("caePreviewStep")->isEnabled() &&
+                readPage(0).contains("function = gmp_curve_") &&
+                readPage(0).contains("value = 24"),
+            "combined preview " + readPage(0));
+      mark("在分析过程页核对时间 2 切换、步边界同步和总时长 4");
+      tabs("caePreviewTabs", 3);
+      check(readPage(3).contains("start_time = 2") &&
+                readPage(3).count("set_sync_times = true") == 2,
+            "control preview");
+      qInfo() << "E05B PASS changed load" << staged.executioner << staged.loads;
+      wait(950);
+      button("caePreviewBack");
+      mark("保存并重开，检查连续求解输入完全一致，回到单步检查");
+      close();
+      reopen();
+      module(6);
+      button("caeSteps");
+      check(gen().executioner == staged.executioner &&
+                gen().loads == staged.loads &&
+                gen().functions == staged.functions,
+            "step reload " + gen().errors.join(","));
+      qInfo("E05B PASS time span and step reload");
+      toggle("caeSwitchSteps");
       toggle("caeJoin");
       cell(1, 0);
       button("caeSuppress");

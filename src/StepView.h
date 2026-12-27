@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QScopeGuard>
 #include <QSet>
+#include <algorithm>
 #include <cmath>
 
 namespace gmp::step_view {
@@ -119,18 +120,32 @@ inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
   return result;
 }
 inline QList<ProjectModelEntry>
-project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
-        QMap<qsizetype, ProjectModelEntry> *sources = nullptr) {
+projectSingle(const QList<ProjectModelEntry> &entries,
+              QStringList *issues = nullptr,
+              QMap<qsizetype, ProjectModelEntry> *sources = nullptr) {
   QStringList steps{"Initial"}, active;
   bool managed = false;
   QMap<QString, QVariantMap> functions, periods;
   for (const auto &e : entries) {
-    if (e.kind == "Functions")
+    if (e.kind == "Functions") {
       functions[e.name] = e.params;
+      functions[e.name].remove("_cae_time");
+    }
     if (e.kind != "Steps")
       continue;
     steps << e.id;
-    periods[e.id] = e.params;
+    auto &period = periods[e.id];
+    period = e.params;
+    // YAML restores numeric form fields as numbers. Compare and serialize
+    // identical tolerances the same way before and after a round trip.
+    if (e.params.contains("_cae_disabled")) {
+      for (auto key : {"nl_rel_tol", "nl_abs_tol"}) {
+        bool ok = false;
+        auto tol = period.value(key).toDouble(&ok);
+        if (ok && std::isfinite(tol))
+          period[key] = tol;
+      }
+    }
     if (!e.params.value("_cae_disabled").toBool())
       active << e.id;
     managed |= e.params.contains("_cae_disabled");
@@ -146,6 +161,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     for (const auto &id : active) {
       auto config = periods.value(id);
       config.remove("_cae_join");
+      config.remove("_cae_switch");
       double span = config.take("end_time").toDouble();
       int count = config.take("num_steps").toInt();
       if (settings.empty())
@@ -202,6 +218,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     });
     auto e = source;
     auto &p = e.params;
+    if (e.kind == "Functions")
+      p.remove("_cae_time");
     if ((e.kind == "Steps" || e.kind == "Constraints" ||
          e.kind == "Interactions") &&
         p.take("_cae_disabled").toBool())
@@ -214,6 +232,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         p.remove("_cae_disabled");
       }
       p.remove("_cae_join");
+      p.remove("_cae_switch");
       p.remove("_cae_procedure");
     }
     if (p.contains("_cae_start")) {
@@ -344,6 +363,184 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       continue;
     }
     result << e;
+  }
+  return result;
+}
+// Turn a step-local table into total-time coordinates. At the end of its
+// defining step Abaqus holds the final value until the condition is modified.
+inline bool localTable(QVariantMap &table, double start, double end) {
+  auto x =
+      table.value("x").toString().simplified().split(' ', Qt::SkipEmptyParts);
+  auto y =
+      table.value("y").toString().simplified().split(' ', Qt::SkipEmptyParts);
+  if (x.size() != y.size() || x.size() < 2)
+    return false;
+  QStringList times, values;
+  double prev = -1, last = 0;
+  for (int k = 0; k < x.size(); ++k) {
+    bool validT, validV;
+    double t = x[k].toDouble(&validT), value = y[k].toDouble(&validV);
+    if (!validT || !validV || !std::isfinite(t) || !std::isfinite(value) ||
+        t < 0 || t <= prev)
+      return false;
+    if (t <= end - start) {
+      if (!times.isEmpty() && start + t <= times.last().toDouble())
+        return false;
+      times << QString::number(start + t, 'g', 17);
+      values << y[k];
+    } else if (prev < end - start) {
+      if (times.empty() || times.first().toDouble() > start) {
+        times.prepend(QString::number(start, 'g', 17));
+        values.prepend(y.first());
+      }
+      double v = prev < 0 ? value
+                          : last + (value - last) *
+                                       ((end - start - prev) / (t - prev));
+      if (!std::isfinite(v) || end <= times.last().toDouble())
+        return false;
+      times << QString::number(end, 'g', 17);
+      values << QString::number(v, 'g', 17);
+    }
+    prev = t;
+    last = value;
+  }
+  table["x"] = times.join(' ');
+  table["y"] = values.join(' ');
+  return true;
+}
+
+struct StepRange {
+  double start, end;
+};
+inline QList<ProjectModelEntry>
+project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
+        QMap<qsizetype, ProjectModelEntry> *sources = nullptr,
+        QString *controls = nullptr) {
+  if (controls)
+    controls->clear();
+  QStringList all{"Initial"}, live;
+  QMap<QString, QVariantMap> functions;
+  QSet<QString> used;
+  QList<double> time{0.};
+  bool switchObjects = false;
+  for (const auto &e : entries) {
+    used.insert(e.name);
+    if (e.kind == "Functions")
+      functions[e.name] = e.params;
+    if (e.kind != "Steps")
+      continue;
+    all << e.id;
+    if (e.params.value("_cae_disabled").toBool())
+      continue;
+    if (live.empty())
+      switchObjects = e.params.value("_cae_join").toBool() &&
+                      e.params.value("_cae_switch").toBool();
+    live << e.id;
+    time << time.last() + e.params.value("end_time").toDouble();
+  }
+  if (!switchObjects || live.size() < 2)
+    return projectSingle(entries, issues, sources);
+  QList<ProjectModelEntry> expanded;
+  QMap<QString, StepRange> windows;
+  int serial = 0;
+  auto unique = [&](QString prefix) {
+    QString name;
+    do {
+      name = prefix + QString::number(++serial);
+    } while (used.contains(name));
+    used.insert(name);
+    return name;
+  };
+  for (auto e : entries) {
+    if ((e.kind != "Loads" && e.kind != "BC") ||
+        !e.params.contains("_cae_start") ||
+        !all.contains(e.params.value("_cae_start").toString())) {
+      expanded << e;
+      continue;
+    }
+    auto updates = changes(e.params);
+    for (int i = 0; i < live.size();) {
+      auto p = at(e.params, all, live[i]);
+      if (p.empty()) {
+        ++i;
+        continue;
+      }
+      auto fn = p.value("function").toString();
+      auto table = functions.value(fn);
+      bool local = table.value("_cae_time").toString() == "step";
+      int j = i + 1;
+      // One object per uninterrupted period. An explicit edit replays a
+      // step-time curve, even when all values are numerically identical.
+      while (j < live.size() && at(e.params, all, live[j]) == p &&
+             !(local && updates.contains(live[j])))
+        ++j;
+      auto part = e;
+      bool gated = i != 0 || j != live.size();
+      if (gated && p.value("type") == "PressureAction") {
+        if (issues)
+          *issues << e.name +
+                         " · 全分量压力动作不能按步切换，请分别定义压力分量";
+        break;
+      }
+      if (!fn.isEmpty() && table.empty()) {
+        if (issues)
+          *issues << e.name + " · 找不到幅值 " + fn;
+        break;
+      }
+      if (local) {
+        if (!localTable(table, time[i], time[i + 1])) {
+          if (issues)
+            *issues << e.name + " · 分析步幅值无效或时间精度不足";
+          break;
+        }
+        table.remove("_cae_time");
+        auto name = unique("gmp_curve_");
+        expanded << ProjectModelEntry{e.id + "/" + name, {}, name,
+                                      "Functions",       {}, table};
+        p["function"] = name;
+      }
+      if (gated) {
+        part.name = unique("gmp_load_");
+        part.id = e.id + "/" + part.name;
+        windows.insert(part.id, {time[i], time[j]});
+      }
+      p["_cae_start"] = live.first();
+      part.params = p;
+      expanded << part;
+      i = j;
+    }
+  }
+  auto result = projectSingle(expanded, issues, sources);
+  if (controls && (!issues || issues->empty())) {
+    int index = 0;
+    QMap<QString, int> names;
+    for (const auto &item : result)
+      ++names[item.name];
+    for (const auto &item : result) {
+      auto it = windows.constFind(item.id);
+      if (it == windows.cend() && item.kind == "BC")
+        it = windows.constFind(item.id.section('/', 0, -2));
+      if (it == windows.cend())
+        continue;
+      if (names.value(item.name) > 1) {
+        if (issues)
+          *issues << "跨步派生对象重名 " + item.name;
+        continue;
+      }
+
+      // Initial and end-of-increment execution sets the objects for the
+      // NEXT increment. MOOSE inserts the exact transition into its time grid.
+      *controls +=
+          QString(
+              "[Controls/gmp_period_%1]\n  type = TimePeriod\n"
+              "  enable_objects = '*::%2'\n  start_time = %3\n  end_time = %4\n"
+              "  execute_on = 'INITIAL TIMESTEP_END'\n  reverse_on_false = "
+              "true\n"
+              "  set_sync_times = true\n[]\n")
+              .arg(++index)
+              .arg(item.name, QString::number(it->start, 'g', 17),
+                   QString::number(it->end, 'g', 17));
+    }
   }
   return result;
 }

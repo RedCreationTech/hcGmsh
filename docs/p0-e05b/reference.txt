@@ -1,0 +1,10 @@
+
+E05B TET4 351 nodes, 805 elements
+t=1  ux_right=0.2000 mm  sxx_mean=0.0000 MPa
+t=2  ux_right=0.4000 mm  sxx_mean=6.0000 MPa
+t=3  ux_right=0.1000 mm  sxx_mean=-3.0000 MPa
+t=4  ux_right=0.1000 mm  sxx_mean=-3.0000 MPa
+t=5  ux_right=0.2000 mm  sxx_mean=0.0000 MPa
+t=6  ux_right=0.2000 mm  sxx_mean=0.0000 MPa
+Solver CSV matches the six independent increments
+Exodus 6 increments: max displacement error 1.419e-14 m, max normal stress error 0.02278 Pa

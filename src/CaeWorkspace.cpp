@@ -681,6 +681,14 @@ class CaeWorkspace : public QObject {
     auto form = new QFormLayout;
     layout->addLayout(form);
     auto step = choice(form, "分析步", "caePreviewStep", steps, focus);
+    auto combined = new QCheckBox("预览连续求解输入");
+    combined->setObjectName("caePreviewCombined");
+    int active = 0;
+    for (auto r : rows("Steps"))
+      if (!data(r).value("_cae_disabled").toBool())
+        ++active;
+    combined->setEnabled(active > 1);
+    layout->addWidget(combined);
     auto tabs = new QTabWidget;
     tabs->setObjectName("caePreviewTabs");
     QList<QPlainTextEdit *> pages;
@@ -698,9 +706,11 @@ class CaeWorkspace : public QObject {
       // Project the selected step on a copy. Keep the entire ordered history.
       auto in = w->generator_input();
       auto sid = stepId(step->currentText());
-      for (auto &e : in.entries)
-        if (e.kind == "Steps")
-          e.params["_cae_disabled"] = e.id != sid;
+      step->setEnabled(!combined->isChecked());
+      if (!combined->isChecked())
+        for (auto &e : in.entries)
+          if (e.kind == "Steps")
+            e.params["_cae_disabled"] = e.id != sid;
       auto out = MooseInputGenerator::generate(in);
       pages[0]->setPlainText(out.loads + out.bcs + out.functions);
       pages[1]->setPlainText(out.times + out.aux_kernels + out.postprocessors +
@@ -708,9 +718,13 @@ class CaeWorkspace : public QObject {
       pages[2]->setPlainText(out.interactions);
       pages[3]->setPlainText(out.executioner);
       notice(out.errors.empty()
-                 ? "按单步生成输入片段 · 不改变抑制状态，未执行求解或传递结果。"
+                 ? combined->isChecked()
+                       ? "连续输入 · 在分析过程页核对步边界和对象启停时间。"
+                       : "按单步生成输入片段 · "
+                         "不改变抑制状态，未执行求解或传递结果。"
                  : "不可生成完整输入 · " + out.errors.join(" / "));
     };
+    connect(combined, &QCheckBox::toggled, box, refresh);
     connect(step, &QComboBox::currentIndexChanged, box, refresh);
     button(layout, "返回分析步管理器", "caePreviewBack",
            [=] { manager("Steps", step->currentText()); });
@@ -864,11 +878,23 @@ class CaeWorkspace : public QObject {
           live << r;
       if (live.size() > 1) {
         auto first = live.first();
-        auto join = new QCheckBox(
-            "连续求解 · 幅值按总时间，要求过程、增量控制和有效定义一致");
+        auto join = new QCheckBox("连续求解 · 使用相同分析过程和增量控制");
         join->setObjectName("caeJoin");
         join->setChecked(data(first).value("_cae_join").toBool());
         l->addWidget(join);
+        auto change =
+            new QCheckBox("按管理器切换载荷与边界条件，使用幅值的时间跨度");
+        change->setObjectName("caeSwitchSteps");
+        change->setEnabled(join->isChecked());
+        change->setChecked(data(first).value("_cae_switch").toBool());
+        l->addWidget(change);
+        connect(change, &QCheckBox::clicked, box, [=](bool on) {
+          auto p = data(first);
+          p["_cae_switch"] = on;
+          auto name = first->text(0);
+          if (save("Steps", name, name, p))
+            manager("Steps", name);
+        });
         connect(join, &QCheckBox::clicked, box, [=](bool on) {
           auto p = data(first);
           p["_cae_join"] = on;
@@ -1172,7 +1198,8 @@ class CaeWorkspace : public QObject {
     type->setCurrentIndex(p["type"] == "ParsedFunction");
     type->setEnabled(old.isEmpty());
     auto span = choice(f, "时间跨度", "caeSpan", {"分析步时间", "总时间"});
-    span->setEnabled(false);
+    span->setCurrentIndex(
+        p.value("_cae_time", old.isEmpty() ? "step" : "total") == "total");
     auto expression = edit(f, "表达式", "caeExpression",
                            p.value("expression", "1").toString());
     auto t = grid(l, {"时间", "幅值"});
@@ -1220,6 +1247,7 @@ class CaeWorkspace : public QObject {
             }
             (j ? y : x) << v;
           }
+        result["_cae_time"] = span->currentIndex() ? "total" : "step";
         result["type"] = "PiecewiseLinear";
         result["x"] = x.join(" ");
         result["y"] = y.join(" ");
@@ -1237,7 +1265,8 @@ class CaeWorkspace : public QObject {
       next->setVisible(!ready);
       ok->setVisible(ready);
       type->setEnabled(!ready);
-      notice("表格按时间线性插值。当前单执行器支持从零开始的分析步时间。");
+      notice("分析步时间从创建或修改步起算，传递时保持步末值。总时间从分析起点"
+             "连续计时。");
       show();
     };
     connect(next, &QPushButton::clicked, box, [=] { page(true); });

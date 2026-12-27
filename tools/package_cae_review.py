@@ -24,6 +24,7 @@ VOLUMES = [
     ("p0-e03", "E03", "装配与实例", "点法向镜像、三级装配局部集和源件变更。"),
     ("p0-e04", "E04", "播种与扫掠", "直边多点、按弧长定位和四分区共享网格。"),
     ("p0-e05", "E05", "载荷与相互作用", "兼容时段连续求解、恒力与力偶输入、共享从节点。"),
+    ("p0-e05b", "E05B", "跨步载荷与幅值", "载荷与边界切换、连续输入预览、三步杆件实算与六帧场值核对。"),
     ("p0-e06", "E06", "结果与恢复核对", "大场取消、混合单位、真实历史结果的双视口联动。"),
     ("p0-e07", "E07", "文件与调度", "实例变换、INP 原件、队列隔离及 MCP 桥接。"),
 ]
@@ -57,7 +58,7 @@ def build():
         <small>{len(data['groups'])} 章　·　{len(data['rows'])} 段　·　约 {m:02d}:{s:02d}</small>
         <p>{summary}</p><a href="{folder}/index.html">打开逐项手册 →</a>
         <small><a href="{folder}/{data['movie']}">整片播放</a>　<a href="{folder}/timeline.json">时间索引</a></small></article>"""
-        files.update(f for f in base.iterdir() if f.suffix in {".jpg",".txt",".json",".md",".html",".mp4"})
+        files.update(f for f in base.iterdir() if f.suffix in {".jpg",".txt",".json",".md",".html",".mp4",".i",".csv",".e"})
         html = (base / "index.html").read_text(encoding="utf-8")
         embedded = json.JSONDecoder().raw_decode(html.split(", docs=", 1)[1])[0]
         for content in embedded.values():
@@ -70,7 +71,7 @@ def build():
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
 <main><h2>先核对交付环境</h2>
-<p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷仅展示通过的本机用例，真实客户数据、生产求解及授权云端仍需单独验收。</p>
+<p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary>{markdown((DOCS / "E01-Windows与Abaqus双端验收.md").read_text(encoding="utf-8"))}
 <a href="../tools/e01_package_check.py">下载只读检查脚本</a></details>
 <section>{cards}</section>
@@ -100,6 +101,7 @@ def build():
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
+                  ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

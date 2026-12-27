@@ -17,7 +17,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
 <main><h2>先核对交付环境</h2>
-<p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷仅展示通过的本机用例，真实客户数据、生产求解及授权云端仍需单独验收。</p>
+<p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
 <p>目标是排查只有交付包或客户工程才会暴露的差异，包括缺 DLL、中文路径、缩放截断、旧窗口回退、模型串用与桥接丢失。本机为 macOS，未运行 Windows 或 Abaqus。下列 Windows 结果均待实测。入口见<a href="CAE现有交互补齐清单.md">清单</a>。</p>
 <h2 id="1-准备与启动">1　准备与启动</h2>
@@ -126,7 +126,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E05</span><h2>载荷与相互作用</h2>
         <small>2 章　·　42 段　·　约 04:07</small>
         <p>兼容时段连续求解、恒力与力偶输入、共享从节点。</p><a href="p0-e05/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05/E05.mp4">整片播放</a>　<a href="p0-e05/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
+        <small><a href="p0-e05/E05.mp4">整片播放</a>　<a href="p0-e05/timeline.json">时间索引</a></small></article><article><span>E05B</span><h2>跨步载荷与幅值</h2>
+        <small>1 章　·　29 段　·　约 02:48</small>
+        <p>载荷与边界切换、连续输入预览、三步杆件实算与六帧场值核对。</p><a href="p0-e05b/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05b/E05B.mp4">整片播放</a>　<a href="p0-e05b/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
         <small>1 章　·　20 段　·　约 01:13</small>
         <p>大场取消、混合单位、真实历史结果的双视口联动。</p><a href="p0-e06/index.html">打开逐项手册 →</a>
         <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E07</span><h2>文件与调度</h2>
@@ -285,6 +288,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>同设置连续总时间、集中力和等效力偶输入、共享从节点拦截通过。异构步骤、接触求解及生产场时程待验。</td>
 </tr>
 <tr>
+<td>E05</td>
+<td><a href="p0-e05b/index.html">E05B 实录</a> · <a href="p0-e05b/verification.md">复测</a></td>
+<td>同过程跨步启停、幅值时间、三步热膨胀杆件在 138 实算通过，已逐增量核对 CSV 和 Exodus。非线性状态、异构过程与接触仍待验。</td>
+</tr>
+<tr>
 <td>E06</td>
 <td><a href="p0-e06/index.html">E06 实录</a> · <a href="p0-e06/verification.md">复测</a></td>
 <td>大场取消、Pa 与 kPa 对比、参考检查点 9 帧通过。ODB 仅测适配合同，真实 ODB 与生产检查点待验。</td>
@@ -329,8 +337,8 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>异构步骤状态切换、转角与随动载荷、接触和约束求解映射</td>
-<td>生产求解的收敛、步间状态、平衡反力和接触场时程</td>
+<td>不同分析过程切换、非线性历史变量、转角与随动载荷、接触和约束求解映射</td>
+<td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
 <td>E06</td>

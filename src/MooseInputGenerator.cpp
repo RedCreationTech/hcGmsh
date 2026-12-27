@@ -1370,7 +1370,9 @@ QStringList MooseInputGenerator::generated_headers_with_prefix(
 MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Output out;
   Input input = source;
-  input.entries = step_view::project(source.entries, &out.errors);
+  QString controls;
+  input.entries =
+      step_view::project(source.entries, &out.errors, nullptr, &controls);
   // Property definitions without an effective region must never become
   // global materials. Abaqus-only behaviors have no implicit MOOSE equivalent.
   for (auto it = input.entries.begin(); it != input.entries.end();) {
@@ -1494,6 +1496,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   out.executioner = build_executioner_block(steps, input.chinese_ui,
                                             &out.console_warnings,
                                             &out.status_warning);
+  out.executioner += controls;
   if (!physics.isEmpty()) {
     out.global_params = QString("[GlobalParams]\n  displacements = '%1'\n[]\n")
                             .arg(input.displacements);
