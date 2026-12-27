@@ -1,0 +1,104 @@
+{
+  "movie": "E07L.mp4",
+  "sha256": "4b390d9db0d5a6ffa6a83a5be0dff02d32875ec2abbc161347c401be2c34cbe6",
+  "groups": [
+    {
+      "id": "analytic",
+      "title": "周期、调制与衰减",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07L-01",
+      "group": "analytic",
+      "title": "导入 e07-analytic.inp，源弹性模量选 MPa。核对周期、调制和指数衰减三条幅值",
+      "start": 0.0,
+      "end": 6.35
+    },
+    {
+      "id": "E07L-02",
+      "group": "analytic",
+      "title": "工具 → 幅值 → 管理器。编辑 Wave，检查两阶 A、B 系数。新增一行，缺少系数应阻止保存",
+      "start": 6.35,
+      "end": 11.55
+    },
+    {
+      "id": "E07L-03",
+      "group": "analytic",
+      "title": "重新打开 Wave，第一阶正弦系数 B 改为 0.5。保持步每节点 CF1 变为 90 N",
+      "start": 11.55,
+      "end": 14.95
+    },
+    {
+      "id": "E07L-04",
+      "group": "analytic",
+      "title": "编辑 Beat，确认总时间。试填零圆频率后恢复，幅值从 0.5 改为 1",
+      "start": 14.95,
+      "end": 19.4
+    },
+    {
+      "id": "E07L-05",
+      "group": "analytic",
+      "title": "编辑 Fade。起始时间 0.25 秒，试填零衰减时间，改为 1 秒并保存",
+      "start": 19.4,
+      "end": 24.15
+    },
+    {
+      "id": "E07L-06",
+      "group": "analytic",
+      "title": "工具 → 幅值 → 创建。试填 1Check，按提示改为 Check，选择周期并继续",
+      "start": 24.15,
+      "end": 28.2
+    },
+    {
+      "id": "E07L-07",
+      "group": "analytic",
+      "title": "切换到总时间，圆频率填 2。输入两阶余弦和正弦系数，保存后重新打开核对",
+      "start": 28.2,
+      "end": 34.65
+    },
+    {
+      "id": "E07L-08",
+      "group": "analytic",
+      "title": "载荷管理器 → 编辑 Push 的 CF1。将 Wave 临时改为 Check，核对总时间周期载荷",
+      "start": 34.65,
+      "end": 39.05
+    },
+    {
+      "id": "E07L-09",
+      "group": "analytic",
+      "title": "将 Push 的 CF1 重新指派给 Wave，核对 Hold 仍传递，Unload 单独修改",
+      "start": 39.05,
+      "end": 43.4
+    },
+    {
+      "id": "E07L-10",
+      "group": "analytic",
+      "title": "逐步预览 Hold。CF1 保持 90 N，CF3 按总时间继续调制",
+      "start": 43.4,
+      "end": 46.9
+    },
+    {
+      "id": "E07L-11",
+      "group": "analytic",
+      "title": "切换连续输入。卸载步从总时间 2 秒起计时，2.25 秒起指数衰减",
+      "start": 46.9,
+      "end": 50.6
+    },
+    {
+      "id": "E07L-12",
+      "group": "analytic",
+      "title": "保存重开，核对时间窗、载荷、曲线和修改后的第一阶正弦系数",
+      "start": 50.6,
+      "end": 55.65
+    },
+    {
+      "id": "E07L-13",
+      "group": "analytic",
+      "title": "交换 → MCP 只读自测。由独立进程核对会话、幅值与载荷对象",
+      "start": 55.65,
+      "end": 60.05
+    }
+  ]
+}

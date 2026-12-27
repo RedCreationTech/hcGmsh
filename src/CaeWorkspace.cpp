@@ -496,7 +496,7 @@ class CaeWorkspace : public QObject {
     auto cell = table->item(table->currentRow(), 0);
     return cell ? cell->text() : QString();
   }
-  bool save(QString kind, QString old, QString name, Data p, int index = -1) {
+  bool validObjectName(const QString &name) {
     if (!QRegularExpression("^[\\p{L}_][\\p{L}\\p{N}_.-]*$")
              .match(name)
              .hasMatch() ||
@@ -504,6 +504,11 @@ class CaeWorkspace : public QObject {
       notice("名称须以字母或下划线开头，不能使用 Initial");
       return false;
     }
+    return true;
+  }
+  bool save(QString kind, QString old, QString name, Data p, int index = -1) {
+    if (!validObjectName(name))
+      return false;
     QString k = rootName(kind);
     auto item = row(k, old);
     if ((!old.isEmpty() && !item) || (old != name && row(k, name))) {
@@ -908,6 +913,9 @@ class CaeWorkspace : public QObject {
         values[1] = "等间隔";
       if (k == "Functions" && p.value("_cae_smooth_step").toBool())
         values[1] = "平滑阶跃";
+      if (k == "Functions" && p.contains("_cae_definition"))
+        values[1] =
+            AnalyticAmplitude::title(p.value("_cae_definition").toString());
       if (k == "Interactions" &&
           step_view::at(p, keys, current).value("sliding") == "small")
         values[1] = "小滑移 · 仅定义";
@@ -1270,8 +1278,116 @@ class CaeWorkspace : public QObject {
     display();
     show();
   }
+  void analyticEditor(QString old, QString name, AnalyticAmplitude curve,
+                      bool total) {
+    const bool periodic = curve.kind == "PERIODIC";
+    const bool decay = curve.kind == "DECAY";
+    auto l = window("编辑幅值", 460);
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    edit(f, "名称", "caeName", name)->setReadOnly(true);
+    choice(f, "类型", "caeKind", {AnalyticAmplitude::title(curve.kind)})
+        ->setEnabled(false);
+    auto span = choice(f, "时间跨度", "caeSpan", {"分析步时间", "总时间"});
+    span->setCurrentIndex(total ? 1 : 0);
+    QList<QLineEdit *> fields;
+    auto field = [&](QString label, QString id, int i, double fallback = 0) {
+      auto e = edit(f, label, id,
+                    QString::number(curve.values.value(i, fallback), 'g', 17));
+      fields << e;
+    };
+    QTableWidget *coeff = nullptr;
+    if (periodic) {
+      field("圆频率 ω", "caeOmega", 1, 1);
+      field("起始时间", "caeStartTime", 2);
+      field("初始幅值", "caeInitialAmplitude", 3);
+      coeff = grid(l, {"A（余弦系数）", "B（正弦系数）"});
+      coeff->verticalHeader()->show();
+      coeff->setEditTriggers(QAbstractItemView::AllEditTriggers);
+      for (int i = 4; i + 1 < curve.values.size(); i += 2)
+        append({AnalyticAmplitude::number(curve.values[i]),
+                AnalyticAmplitude::number(curve.values[i + 1])});
+      if (!coeff->rowCount())
+        append({"0", "0"});
+      auto actions = line(l);
+      button(actions, "添加行", "caeAddRow", [=] {
+        append({"", ""});
+        coeff->setCurrentCell(coeff->rowCount() - 1, 0);
+      });
+      button(actions, "删除行", "caeRemoveRow", [=] {
+        if (coeff->currentRow() >= 0)
+          coeff->removeRow(coeff->currentRow());
+      });
+      notice("圆频率用弧度/时间表示。按谐波阶次逐行填写 A 和 B，首行为基频。");
+    } else {
+      field("初始幅值", "caeInitialAmplitude", 0);
+      field("幅值", "caeMagnitude", 1, 1);
+      field("起始时间", "caeStartTime", 2);
+      if (decay) {
+        field("衰减时间", "caeDecayTime", 3, 1);
+        notice("到达起始时间时加上幅值，此后按指定时间常数指数衰减。");
+      } else {
+        field("圆频率 1", "caeOmega1", 3, 1);
+        field("圆频率 2", "caeOmega2", 4, 1);
+        notice("按两个正弦项的乘积调制幅值。圆频率用弧度/时间表示。");
+      }
+    }
+    auto actions = line(l);
+    button(actions, "确定", "caeOK", [=] {
+      AnalyticAmplitude result{curve.kind, {}};
+      if (periodic)
+        result.values << double(coeff->rowCount());
+      for (auto e : fields) {
+        bool ok;
+        auto x = e->text().toDouble(&ok);
+        if (!ok || !std::isfinite(x)) {
+          notice("请填写有限数值");
+          e->setFocus();
+          return;
+        }
+        result.values << x;
+      }
+      if (periodic)
+        for (int i = 0; i < coeff->rowCount(); ++i)
+          for (int j = 0; j < 2; ++j) {
+            bool ok;
+            auto x = coeff->item(i, j)->text().toDouble(&ok);
+            if (!ok || !std::isfinite(x)) {
+              notice("每一阶必须同时填写有限的 A、B 系数");
+              coeff->setCurrentCell(i, j);
+              return;
+            }
+            result.values << x;
+          }
+      auto problem = result.error();
+      if (!problem.isEmpty()) {
+        notice(problem);
+        return;
+      }
+      if (save("Functions", old, name,
+               result.parameters(span->currentIndex() == 1)))
+        manager("Functions", name);
+    });
+    button(actions, "取消", "caeCancel", [=] { manager("Functions", old); });
+    if (coeff) {
+      box->layout()->activate();
+      const int extra = box->sizeHint().height() + 105 - w->height();
+      if (extra > 0)
+        coeff->setFixedHeight(qMax(76, coeff->height() - extra));
+    }
+    show(true);
+  }
   void amplitudeEditor(QString old) {
     auto p = data(row("Functions", old));
+    if (p.contains("_cae_definition")) {
+      auto curve = AnalyticAmplitude::read(p);
+      if (!curve.error().isEmpty()) {
+        notice(curve.error());
+        return;
+      }
+      analyticEditor(old, old, curve, p.value("_cae_time") == "total");
+      return;
+    }
     auto l = window(old.isEmpty() ? "创建幅值" : "编辑幅值", 460);
     if (!old.isEmpty() && p["type"] != "PiecewiseLinear" &&
         p["type"] != "ParsedFunction") {
@@ -1289,11 +1405,14 @@ class CaeWorkspace : public QObject {
                  : old);
     name->setReadOnly(!old.isEmpty());
     auto type = choice(f, "类型", "caeKind",
-                       {"表格", "解析表达式", "等间隔", "平滑阶跃"});
-    type->setCurrentIndex(p.value("_cae_smooth_step").toBool() ? 3
-                          : p.contains("_cae_interval")        ? 2
-                          : p["type"] == "ParsedFunction"      ? 1
-                                                               : 0);
+                       {"表格", "等间隔", "周期", "调制", "指数衰减",
+                        "平滑阶跃", "解析表达式"});
+    type->setCurrentText(p.value("_cae_smooth_step").toBool() ? "平滑阶跃"
+                         : p.contains("_cae_interval")        ? "等间隔"
+                         : p["type"] == "ParsedFunction"      ? "解析表达式"
+                                                              : "表格");
+    for (QString key : {"PERIODIC", "MODULATED", "DECAY"})
+      type->setItemData(type->findText(AnalyticAmplitude::title(key)), key);
     type->setEnabled(old.isEmpty());
     auto span = choice(f, "时间跨度", "caeSpan", {"分析步时间", "总时间"});
     span->setCurrentIndex(
@@ -1330,7 +1449,7 @@ class CaeWorkspace : public QObject {
     for (int i = 0; i < xs.size(); ++i)
       append({xs[i], ys.value(i)});
     auto updateTimes = [=] {
-      if (type->currentIndex() != 2 || !t->rowCount())
+      if (type->currentText() != "等间隔" || !t->rowCount())
         return;
       QSignalBlocker block(t);
       bool valid;
@@ -1352,7 +1471,7 @@ class CaeWorkspace : public QObject {
     });
     auto tools = line(dataLayout);
     button(tools, "添加行", "caeAddRow", [=] {
-      const bool spaced = type->currentIndex() == 2;
+      const bool spaced = type->currentText() == "等间隔";
       append({spaced && !t->rowCount() ? "0" : "", ""});
       updateTimes();
       t->setCurrentCell(t->rowCount() - 1, spaced ? 1 : 0);
@@ -1367,7 +1486,7 @@ class CaeWorkspace : public QObject {
     auto next = button(a, "继续…", "caeContinue", [] {});
     auto ok = button(a, "确定", "caeOK", [=] {
       Data result = p;
-      if (type->currentIndex() == 1) {
+      if (type->currentText() == "解析表达式") {
         if (expression->text().trimmed().isEmpty()) {
           notice("请输入表达式");
           return;
@@ -1375,7 +1494,7 @@ class CaeWorkspace : public QObject {
         result["type"] = "ParsedFunction";
         result["expression"] = expression->text();
       } else {
-        if (type->currentIndex() == 2) {
+        if (type->currentText() == "等间隔") {
           const double delta = interval->text().toDouble();
           if (!std::isfinite(delta) || delta <= 0) {
             notice("固定间隔必须为有限正数");
@@ -1386,7 +1505,7 @@ class CaeWorkspace : public QObject {
           updateTimes();
         }
         result.remove("_cae_smooth");
-        if (type->currentIndex() == 3)
+        if (type->currentText() == "平滑阶跃")
           result["_cae_smooth_step"] = true;
         else if (smoothing->currentIndex() == 1) {
           bool valid;
@@ -1428,11 +1547,11 @@ class CaeWorkspace : public QObject {
     connect(smoothing, &QComboBox::currentIndexChanged, box,
             [=](int index) { fraction->setVisible(index == 1); });
     auto page = [=](bool ready) {
-      const bool numeric = type->currentIndex() != 1;
-      const bool spaced = type->currentIndex() == 2;
+      const bool numeric = type->currentText() != "解析表达式";
+      const bool spaced = type->currentText() == "等间隔";
       f->setRowVisible(expression, ready && !numeric);
       f->setRowVisible(span, ready && numeric);
-      const bool smoothStep = type->currentIndex() == 3;
+      const bool smoothStep = type->currentText() == "平滑阶跃";
       f->setRowVisible(smoothRow, ready && numeric && !smoothStep);
       fraction->setVisible(ready && numeric && !smoothStep &&
                            smoothing->currentIndex() == 1);
@@ -1463,7 +1582,27 @@ class CaeWorkspace : public QObject {
       }
       show(true);
     };
-    connect(next, &QPushButton::clicked, box, [=] { page(true); });
+    connect(next, &QPushButton::clicked, box, [=] {
+      auto title = name->text().trimmed();
+      if (!validObjectName(title)) {
+        name->setFocus();
+        name->selectAll();
+        return;
+      }
+      if (row("Functions", title)) {
+        notice("请输入未使用的幅值名称");
+        return;
+      }
+      auto kind = type->currentData().toString();
+      if (!kind.isEmpty()) {
+        analyticEditor({}, title, {kind, {}}, false);
+        return;
+      }
+      box->setWindowTitle("编辑幅值");
+      box->findChild<QLabel *>()->setText("编辑幅值");
+      name->setReadOnly(true);
+      page(true);
+    });
     button(a, "取消", "caeCancel", [=] { manager("Functions", old); });
     page(!old.isEmpty());
   }
@@ -1966,14 +2105,14 @@ class CaeWorkspace : public QObject {
         } else if (amp->currentIndex() > 0) {
           auto fn = amp->currentText();
           if (pointLoad() &&
-              data(row("Functions", fn))["type"] != "PiecewiseLinear") {
-            notice("集中力和力矩请选择表格幅值、线性斜坡或恒定");
+              !step_view::scalableAmplitude(data(row("Functions", fn)))) {
+            notice("集中力和力矩暂不支持自定义解析表达式");
             return;
           }
           patch["function"] = fn;
           if (bc) {
             if (magnitude != 1 &&
-                data(row("Functions", fn))["type"] != "PiecewiseLinear") {
+                !step_view::scalableAmplitude(data(row("Functions", fn)))) {
               notice("解析幅值只接受单位大小，请直接编辑表达式");
               return;
             }
@@ -5899,6 +6038,15 @@ class CaeWorkspace : public QObject {
             auto label = QString("%1 · %2 · %3 个时间点")
                              .arg(amp.name, amp.total ? "总时间" : "分析步时间")
                              .arg(amp.times.size());
+            if (!amp.analytic.kind.isEmpty()) {
+              label = amp.name +
+                      (amp.total ? " · 总时间 · " : " · 分析步时间 · ") +
+                      AnalyticAmplitude::title(amp.analytic.kind);
+              if (amp.analytic.kind == "PERIODIC")
+                label += QString(" · %1 阶").arg(amp.analytic.values.first());
+              label +=
+                  QString(" · 起始 %1").arg(amp.analytic.values[2], 0, 'g', 16);
+            }
             if (amp.smoothStep)
               label += " · 平滑阶跃";
             if (amp.interval > 0)
@@ -7156,6 +7304,16 @@ public:
     for (int tab : {6, 7, 8, 10})
       for (auto k : kinds(tab)) {
         auto m = k == "Jobs" ? w->findChild<QMenu *>("jobMenu") : nullptr;
+        if (k == "Functions") {
+          auto a = tools->addMenu(label(k));
+          a->addAction("创建…", this, [this] {
+             create("Functions");
+           })->setObjectName("actionCreateAmplitude");
+          a->addAction("管理器…", this, [this] {
+             manager("Functions");
+           })->setObjectName("actionAmplitudeManager");
+          continue;
+        }
         if (!m)
           m = w->menuBar()->addMenu(label(k));
         if (k == "Jobs") {

@@ -1,0 +1,18 @@
+cae_ui_e07_analytic_amplitude
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 6
+E07L PASS periodic, modulated, decay, tools menu, validation, cancel, create, edit, propagation, reload and MCP
+cae_ui_e07_analytic_amplitude PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.27 sec
+E07L before gmp_cf_1 Wave PASS 145 formula samples
+E07L before gmp_cf_2 Fade PASS 145 formula samples
+E07L before gmp_cf_3 Beat PASS 145 formula samples
+E07L swapped gmp_cf_1 Assigned PASS 145 formula samples
+E07L swapped gmp_cf_2 Fade PASS 145 formula samples
+E07L swapped gmp_cf_3 Beat PASS 145 formula samples
+E07L swapped Check Check PASS 145 formula samples
+E07L combined gmp_cf_1 Wave PASS 145 formula samples
+E07L combined gmp_cf_2 Fade PASS 145 formula samples
+E07L combined gmp_cf_3 Beat PASS 145 formula samples
+E07L combined Check Check PASS 145 formula samples
+E07L hold gmp_cf_2 Beat PASS 145 formula samples
+E07L hold Check Check PASS 145 formula samples

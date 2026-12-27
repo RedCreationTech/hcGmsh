@@ -278,6 +278,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07k/index.html#E07K-01">E07K 00:00.00～00:42.95</a> 导入<a href="../tests/fixtures/cae/e07-smooth.inp">平滑阶跃算例</a>，检查时间跨度和表格，试填重复时间，取消后改 Rise 末点为 2 秒，创建 Check</td>
 <td>按<a href="p0-e07k/verification.md">每节点分量表</a>复核保持、总时间和分段卸载，记录两端时间列、错误提示及重开差异，附 MCP 回执</td>
 </tr>
+<tr>
+<td>47</td>
+<td>按 <a href="p0-e07l/index.html#E07L-01">E07L 00:00.00～01:00.05</a> 导入<a href="../tests/fixtures/cae/e07-analytic.inp">四步算例</a>，编辑 Wave、Beat、Fade，工具菜单创建周期幅值 Check，切换 CF1 指派并恢复</td>
+<td>核对三个编辑器的字段顺序、系数行、无效输入与取消，按<a href="p0-e07l/verification.md">每节点载荷表</a>检查起始瞬间、跨步保持、总时间、保存重开及 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -294,7 +299,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～46 逐行复制</td>
+<td>01～47 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -469,7 +474,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07j/E07J.mp4">整片播放</a>　<a href="p0-e07j/timeline.json">时间索引</a></small></article><article><span>E07K</span><h2>平滑阶跃幅值</h2>
         <small>1 章　·　9 段　·　约 00:43</small>
         <p>编辑四步模型的时间与幅值，核对五次插值、跨步保持与连续变化、重开和 MCP。</p><a href="p0-e07k/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07k/E07K.mp4">整片播放</a>　<a href="p0-e07k/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07k/E07K.mp4">整片播放</a>　<a href="p0-e07k/timeline.json">时间索引</a></small></article><article><span>E07L</span><h2>周期、调制和指数衰减</h2>
+        <small>1 章　·　13 段　·　约 01:00</small>
+        <p>从工具菜单创建周期幅值，编辑三类参数，切换集中力指派，核对传递、时间偏移、重开和 MCP。</p><a href="p0-e07l/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07l/E07L.mp4">整片播放</a>　<a href="p0-e07l/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -852,6 +860,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07k/index.html">E07K 实录</a> · <a href="p0-e07k/verification.md">复测</a></td>
 <td>平滑阶跃相对幅值导入、创建、编辑、重复时间拦截与取消。核对五次插值、步末保持、总时间传递、重开和 MCP。仅验证静力输入，未提交求解。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07l/index.html">E07L 实录</a> · <a href="p0-e07l/verification.md">复测</a></td>
+<td>周期、调制、指数衰减相对幅值。工具菜单、谐波系数、非法值、集中力换绑与恢复、时间跨度、保存重开及 MCP 已做本机复测。附四组输入片段和公式核算脚本，未提交求解。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -925,7 +938,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、非线性材料、其他分析过程、局部方向、周期、调制、指数衰减等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

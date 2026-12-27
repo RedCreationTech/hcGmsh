@@ -959,6 +959,61 @@ int main(int argc, char** argv) {
           "unsupported NEW");
   }
   {
+    QFile deck("tests/fixtures/cae/e07-analytic.inp");
+    CHECK(deck.open(QIODevice::ReadOnly));
+    auto analysis = InpAnalysis::read(deck.readAll());
+    CHECK(analysis.warning.isEmpty() && analysis.amplitudes.size() == 3 &&
+          analysis.steps.size() == 4);
+    const auto wave = analysis.amplitudes["WAVE"],
+               beat = analysis.amplitudes["BEAT"],
+               fade = analysis.amplitudes["FADE"];
+    CHECK(!wave.total && beat.total && !fade.total);
+    auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
+    CHECK(wave.sample(.49) == .25 && wave.sample(.5) == .75 &&
+          near(wave.sample(.75), .375 + .75 * std::sqrt(.5)) &&
+          near(wave.sample(1), .5));
+    CHECK(beat.sample(0) == .25 && beat.sample(.5) == .25 &&
+          near(beat.sample(1), .25 + .5 * std::sqrt(.5)) &&
+          near(beat.sample(2), .25 - .5 * std::sqrt(.5)));
+    CHECK(fade.sample(.24) == 0 && fade.sample(.25) == 1 &&
+          near(fade.sample(.75), std::exp(-1.)));
+    for (auto curve : {wave, beat, fade}) {
+      auto p = curve.parameters();
+      auto a = AnalyticAmplitude::read(p);
+      CHECK(a.error().isEmpty() && a.values == curve.analytic.values &&
+            a.expression() == p["expression"]);
+      QVariantMap bc{{"type", "FunctionDirichletBC"}, {"function", "A"},
+                     {"_cae_start", "step"},          {"amplitude_scale", -.5},
+                     {"variable", "disp_x"},          {"boundary", "TOP"}};
+      double end;
+      CHECK(step_view::displacementEnd(bc, {{"A", p}}, 1, 2, end) &&
+            near(end, -.5 * curve.sample(curve.total ? 2 : 1)));
+      QStringList errors;
+      auto results = step_view::projectSingle(
+          {{"step", {}, "Push", "Steps", {}, analysis.steps.first().params},
+           {"fn", {}, "A", "Functions", {}, p},
+           {"bc", {}, "Move", "BC", {}, bc}},
+          &errors);
+      CHECK(errors.empty() && results.size() == 4 &&
+            results[2].params.size() == 2 &&
+            results[2].params["expression"] == a.expression("t", -.5));
+    }
+    const QByteArray prefix = "*Amplitude,name=A,definition=";
+    auto multi =
+        InpAnalysis::read(prefix + "periodic\n5,1D0,0,0\n1,0,2,0,3,0,4,0\n5,0");
+    CHECK(multi.warning.isEmpty() && multi.amplitudes["A"].sample(0) == 15);
+    for (auto bad :
+         {"periodic\n1,2,0,0", "periodic\n1.5,1,0,0\n1,0",
+          "periodic\n1,0,0,0\n1,0", "periodic\n2,1,0,0\n1,0\n2,1",
+          "periodic\n1,1,0,0\n1,2,3", "decay\n0,1,0,0",
+          "decay\n0,1,0,1\n0,1,0,1", "decay,smooth=.1\n0,1,0,1",
+          "modulated\n0,1,0,1", "modulated\n0,1,0,1,-1",
+          "modulated\n0,1,0,1,nan", "modulated,time=OTHER\n0,1,0,1,1"})
+      CHECK(!InpAnalysis::read(prefix + bad).warning.isEmpty());
+    qInfo("E07L PASS periodic harmonic pairs, modulation, decay, onset, time "
+          "bases, displacement scaling and malformed cards");
+  }
+  {
     QFile deck("tests/fixtures/cae/e07-smooth.inp");
     CHECK(deck.open(QIODevice::ReadOnly));
     auto imported = InpAnalysis::read(deck.readAll());

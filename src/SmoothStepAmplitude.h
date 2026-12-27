@@ -9,7 +9,9 @@ inline double weight(double u) { return u * u * u * (10 + u * (-15 + 6 * u)); }
 // Generate only numeric literals and known operators. Keep the original
 // intervals even if a step ends inside one: truncating the knot vector
 // would change both the shape and the derivatives before that point.
-inline QString expression(const QVariantMap &table) {
+inline QString expression(const QVariantMap &table, const QString &time = "t") {
+  if (time.isEmpty())
+    return {};
   auto x = table.value("x").toString().simplified().split(' ');
   auto y = table.value("y").toString().simplified().split(' ');
   if (x.size() < 2 || x.size() != y.size())
@@ -25,18 +27,6 @@ inline QString expression(const QVariantMap &table) {
     previous = t;
     x[i] = number(t);
     y[i] = number(v);
-  }
-  QString time = "t";
-  double origin = table.value("_cae_origin").toDouble();
-  if (!std::isfinite(origin))
-    return {};
-  if (origin != 0)
-    time = "(t-(" + number(origin) + "))";
-  if (table.contains("_cae_limit")) {
-    double limit = table.value("_cae_limit").toDouble();
-    if (!(limit > 0) || !std::isfinite(limit))
-      return {};
-    time = "min(" + time + "," + number(limit) + ")";
   }
   // Balanced branches keep parser nesting logarithmic in the point count.
   auto segment = [&](auto &&self, int lo, int hi) -> QString {

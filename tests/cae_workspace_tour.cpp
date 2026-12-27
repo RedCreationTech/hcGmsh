@@ -15,6 +15,7 @@
 #include <BRep_Builder.hxx>
 #include <QCryptographicHash>
 #include <QJsonArray>
+#include <QMenu>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
 #include <QNetworkReply>
@@ -75,7 +76,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "tet10nodes",
                               "hex20nodes",
                               "equalinterval",
-                              "smoothstep"}[scenario],
+                              "smoothstep",
+                              "analytic"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -107,7 +109,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 29   ? "E07K"
+      qInfo().noquote() << (scenario == 30   ? "E07L"
+                            : scenario == 29 ? "E07K"
                             : scenario == 28 ? "E07J"
                             : scenario >= 26 ? "E05O"
                             : scenario == 25 ? "E05N"
@@ -605,7 +608,7 @@ $EndElements
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
-      scenario == 29) {
+      scenario == 29 || scenario == 30) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1778,6 +1781,236 @@ $EndElements
       qInfo("cae_ui_e05_force_amplitude PASS");
       return;
     }
+    if (scenario == 30) {
+      mark("导入 e07-analytic.inp，源弹性模量选 "
+           "MPa。核对周期、调制和指数衰减三条幅值");
+      importDeck(src, "e07-analytic.inp");
+      select("inpModelE", 2);
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(
+          report->toPlainText().contains("Wave · 分析步时间 · 周期 · 2 阶") &&
+              report->toPlainText().contains("Fade · 分析步时间 · 指数衰减") &&
+              report->find("Beat · 总时间 · 调制"),
+          report->toPlainText());
+      wait(960);
+      button("inpModelOk");
+      wait(920);
+      check(child_count("Steps") == 4 && child_count("Functions") == 3 &&
+                child_count("Loads") == 2,
+            "tree");
+      auto capture = [&](QString file, QString data) {
+        QFile f(dir + "/" + file + ".i");
+        auto bytes = data.toUtf8();
+        check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+              "capture " + file);
+      };
+      auto verify = [&]() {
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.empty() && !out.functions.contains("_cae_") &&
+                  !out.functions.contains("PiecewiseLinear") &&
+                  out.functions.contains("exp(") &&
+                  out.functions.contains("cos(") &&
+                  out.functions.contains("sin(") &&
+                  out.functions.contains("min((t-(2)),1)") &&
+                  out.loads.count("type = FunctionDiracSource") == 9 &&
+                  out.loads.count("type = ConstantPointSource") == 3 &&
+                  out.executioner.count("type = TimePeriod") == 12,
+              "projection " + out.errors.join(",") + out.functions + out.loads);
+        return out;
+      };
+      auto before = verify();
+      capture("analytic-before", before.functions);
+      module(8);
+      auto action = [&](QString key) {
+        auto menu = findChild<QMenu *>("toolsMenu");
+        auto command = menu ? menu->findChild<QAction *>(key) : nullptr;
+        check(command && command->isEnabled(), "tools " + key);
+        command->trigger();
+        wait();
+      };
+      auto openCurve = [&](QString name, QString title) {
+        int i = 0;
+        while (i < table()->rowCount() && text(i, 0) != name)
+          ++i;
+        check(i < table()->rowCount() && text(i, 1) == title,
+              "missing " + name);
+        cell(i, 0);
+        button("caeEdit");
+        check(qobject_cast<QComboBox *>(get("caeKind"))->currentText() ==
+                      title &&
+                  !get("caeKind")->isEnabled(),
+              "editor");
+        for (auto key : {"caeOK", "caeCancel"}) {
+          auto action = get(key);
+          check(rect().contains(
+                    QRect(mapFromGlobal(action->mapToGlobal(QPoint())),
+                          action->size())),
+                "clipped action");
+        }
+        wait(760);
+      };
+      auto value = [&](QString key) {
+        return qobject_cast<QLineEdit *>(get(key))->text().toDouble();
+      };
+      auto message = [&]() {
+        return qobject_cast<QLabel *>(get("caeMessage"))->text();
+      };
+      mark("工具 → 幅值 → 管理器。编辑 Wave，检查两阶 A、B "
+           "系数。新增一行，缺少系数应阻止保存");
+      action("actionAmplitudeManager");
+      openCurve("Wave", "周期");
+      check(table()->rowCount() == 2 && text(1, 1) == "0.125" &&
+                value("caeStartTime") == .5 &&
+                value("caeInitialAmplitude") == .25,
+            "wave");
+      button("caeAddRow");
+      table()->item(2, 0)->setText("1");
+      button("caeOK");
+      check(message().contains("系数"), "empty coefficient");
+      button("caeRemoveRow");
+      check(table()->rowCount() == 2, "remove");
+      button("caeCancel");
+      check(verify().functions == before.functions, "cancel");
+      mark("重新打开 Wave，第一阶正弦系数 B 改为 0.5。保持步每节点 CF1 变为 90 "
+           "N");
+      openCurve("Wave", "周期");
+      table()->item(0, 1)->setText("0.5");
+      wait(710);
+      button("caeOK");
+      mark("编辑 Beat，确认总时间。试填零圆频率后恢复，幅值从 0.5 改为 1");
+      openCurve("Beat", "调制");
+      check(qobject_cast<QComboBox *>(get("caeSpan"))->currentIndex() == 1 &&
+                value("caeMagnitude") == .5,
+            "beat");
+      input("caeOmega2", "0");
+      button("caeOK");
+      check(message().contains("圆频率"), "bad frequency");
+      input("caeOmega2", "3.141592653589793");
+      input("caeMagnitude", "1");
+      button("caeOK");
+      mark("编辑 Fade。起始时间 0.25 秒，试填零衰减时间，改为 1 秒并保存");
+      openCurve("Fade", "指数衰减");
+      check(value("caeStartTime") == .25 && value("caeDecayTime") == .5,
+            "fade");
+      input("caeDecayTime", "0");
+      button("caeOK");
+      check(message().contains("衰减时间"), "bad decay");
+      input("caeDecayTime", "1");
+      button("caeOK");
+      button("caeClose");
+      auto edited = verify();
+      check(edited.functions != before.functions, "edits");
+      mark("工具 → 幅值 → 创建。试填 1Check，按提示改为 Check，选择周期并继续");
+      action("actionCreateAmplitude");
+      input("caeName", "1Check");
+      button("caeContinue");
+      check(message().contains("名称") &&
+                !qobject_cast<QLineEdit *>(get("caeName"))->isReadOnly(),
+            "invalid name should remain editable");
+      wait(730);
+      input("caeName", "Check");
+      auto types = qobject_cast<QComboBox *>(get("caeKind"));
+      check(types->findText("周期") == 2 && types->findText("调制") == 3 &&
+                types->findText("指数衰减") == 4,
+            "choices");
+      select("caeKind", 2);
+      button("caeContinue");
+      mark("切换到总时间，圆频率填 "
+           "2。输入两阶余弦和正弦系数，保存后重新打开核对");
+      select("caeSpan", 1);
+      input("caeOmega", "2");
+      table()->item(0, 0)->setText("1");
+      button("caeAddRow");
+      table()->item(1, 0)->setText("-0.25");
+      table()->item(1, 1)->setText("0.5");
+      wait(810);
+      button("caeOK");
+      openCurve("Check", "周期");
+      check(table()->rowCount() == 2 && text(1, 0) == "-0.25" &&
+                qobject_cast<QComboBox *>(get("caeSpan"))->currentIndex() == 1,
+            "creation");
+      button("caeCancel");
+      button("caeClose");
+      auto saved = verify();
+      check(saved.loads == edited.loads && saved.functions.contains("[Check]"),
+            "unassigned");
+      mark("载荷管理器 → 编辑 Push 的 CF1。将 Wave 临时改为 "
+           "Check，核对总时间周期载荷");
+      button("caeLoads");
+      auto assign = [&](QString prior, QString target) {
+        table()->scrollToItem(table()->item(0, 3));
+        wait(380);
+        cell(0, 3);
+        button("caeEdit");
+        auto amp = qobject_cast<QComboBox *>(get("caeAmplitude"));
+        check(amp->currentText() == prior && amp->findText(target) > 0,
+              "assignment " + prior);
+        select("caeAmplitude", amp->findText(target));
+        wait(700);
+        button("caeOK");
+      };
+      assign("Wave", "Check");
+      auto swapped = verify();
+      check(swapped.functions != saved.functions &&
+                swapped.functions.contains("(120)*cos(2*"),
+            "scaled user periodic curve " + swapped.functions);
+      capture("analytic-swapped", swapped.functions);
+      mark("将 Push 的 CF1 重新指派给 Wave，核对 Hold 仍传递，Unload 单独修改");
+      assign("Check", "Wave");
+      check(text(0, 4) == "已传递" && text(0, 5) == "已修改",
+            "after reassignment");
+      button("caeClose");
+      auto restored = verify();
+      check(restored.functions == saved.functions &&
+                restored.loads == saved.loads &&
+                restored.executioner == saved.executioner,
+            "restored wave");
+      capture("analytic-combined", saved.functions);
+      mark("逐步预览 Hold。CF1 保持 90 N，CF3 按总时间继续调制");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 1);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      capture("analytic-hold", view->toPlainText());
+      check(view->toPlainText().contains("(t-(-1))") &&
+                view->find("y = '90 90'"),
+            "hold " + view->toPlainText());
+      wait(910);
+      mark("切换连续输入。卸载步从总时间 2 秒起计时，2.25 秒起指数衰减");
+      auto combined = get("caePreviewCombined");
+      click(combined, {9, combined->height() / 2});
+      wait(650);
+      check(view->find("min((t-(2)),1)"), "unload");
+      wait(1080);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存重开，核对时间窗、载荷、曲线和修改后的第一阶正弦系数");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      auto loaded = verify();
+      check(loaded.functions == saved.functions &&
+                loaded.loads == saved.loads &&
+                loaded.executioner == saved.executioner,
+            "reloaded");
+      module(8);
+      button("caeFunctions");
+      openCurve("Wave", "周期");
+      check(text(0, 1) == "0.5", "reopened");
+      button("caeCancel");
+      button("caeClose");
+      mark("交换 → MCP 只读自测。由独立进程核对会话、幅值与载荷对象");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E07L PASS periodic, modulated, decay, tools menu, validation, "
+            "cancel, create, edit, propagation, reload and MCP");
+      qInfo("cae_ui_e07_analytic_amplitude PASS");
+      return;
+    }
     if (scenario == 29) {
       mark("导入四步模型 e07-smooth.inp，弹性模量选 MPa。检查三条平滑阶跃幅值");
       importDeck(src, "e07-smooth.inp");
@@ -1873,7 +2106,8 @@ $EndElements
            "−1");
       button("caeNew");
       input("caeName", "Check");
-      select("caeKind", 3);
+      select("caeKind",
+             qobject_cast<QComboBox *>(get("caeKind"))->findText("平滑阶跃"));
       button("caeContinue");
       button("caeAddRow");
       table()->item(2, 0)->setText("2");
@@ -2039,7 +2273,8 @@ $EndElements
            "0.5");
       button("caeNew");
       input("caeName", "Check");
-      select("caeKind", 2);
+      select("caeKind",
+             qobject_cast<QComboBox *>(get("caeKind"))->findText("等间隔"));
       button("caeContinue");
       input("caeFixedInterval", "0.125");
       button("caeAddRow");

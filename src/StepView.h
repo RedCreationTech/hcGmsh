@@ -1,4 +1,5 @@
 #pragma once
+#include "AnalyticAmplitude.h"
 #include "SmoothStepAmplitude.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include "gmp/ProjectStore.h"
@@ -210,6 +211,61 @@ pointSources(const QVariantMap &p, QString *error,
     *error = "等效力偶低于数值精度";
   return result;
 }
+inline QString curveTime(const QVariantMap &table) {
+  QString time = "t";
+  double origin = table.value("_cae_origin").toDouble();
+  if (!std::isfinite(origin))
+    return {};
+  if (origin != 0)
+    time = "(t-(" + AnalyticAmplitude::number(origin) + "))";
+  if (table.contains("_cae_limit")) {
+    double limit = table.value("_cae_limit").toDouble();
+    if (!(limit > 0) || !std::isfinite(limit))
+      return {};
+    time = "min(" + time + "," + AnalyticAmplitude::number(limit) + ")";
+  }
+  return time;
+}
+inline bool scalableAmplitude(const QVariantMap &table) {
+  return table.value("type") == "PiecewiseLinear" ||
+         table.contains("_cae_definition");
+}
+inline bool curvedAmplitude(const QVariantMap &table) {
+  return table.value("_cae_smooth_step").toBool() ||
+         table.contains("_cae_definition");
+}
+inline bool scaleAmplitude(QVariantMap &table, double scale) {
+  if (!std::isfinite(scale))
+    return false;
+  if (table.contains("_cae_definition")) {
+    table["_cae_scale"] = scale;
+    return true;
+  }
+  auto y =
+      table.value("y").toString().simplified().split(' ', Qt::SkipEmptyParts);
+  const auto x =
+      table.value("x").toString().simplified().split(' ', Qt::SkipEmptyParts);
+  if (table.value("type") != "PiecewiseLinear" || y.size() < 2 ||
+      x.size() != y.size())
+    return false;
+  double last = -1;
+  for (const auto &sample : x) {
+    bool ok;
+    const double t = sample.toDouble(&ok);
+    if (!ok || !std::isfinite(t) || t < 0 || t <= last)
+      return false;
+    last = t;
+  }
+  for (auto &value : y) {
+    bool ok;
+    auto product = scale * value.toDouble(&ok);
+    if (!ok || !std::isfinite(product))
+      return false;
+    value = QString::number(product, 'g', 16);
+  }
+  table["y"] = y.join(" ");
+  return true;
+}
 inline void stripAmplitudeMetadata(QVariantMap &fields) {
   for (auto key : {"_cae_time", "_cae_interval", "_cae_smooth"})
     fields.remove(key);
@@ -389,21 +445,10 @@ projectSingle(const QList<ProjectModelEntry> &entries,
         if (scale != 1) {
           auto fn = functions.value(source);
           auto name = "cae_scaled_" + e.name;
-          if (fn.value("type") != "PiecewiseLinear" ||
-              functions.contains(name)) {
+          if (functions.contains(name) || !scaleAmplitude(fn, scale)) {
             if (issues)
-              *issues << e.name + " · 仅可缩放表格幅值，且派生函数名不能重复";
+              *issues << e.name + " · 幅值缩放无效或派生函数名重复";
           } else {
-            auto y = fn.value("y").toString().simplified().split(
-                ' ', Qt::SkipEmptyParts);
-            for (auto &v : y) {
-              bool valid = false;
-              double z = v.toDouble(&valid) * scale;
-              if (issues && (!valid || !std::isfinite(z)))
-                *issues << e.name + " · 缩放幅值无效或超出范围";
-              v = QString::number(z, 'g', 16);
-            }
-            fn["y"] = y.join(" ");
             result << ProjectModelEntry{e.id + "/scaled", {}, name,
                                         "Functions",      {}, fn};
             p["function"] = name;
@@ -442,40 +487,16 @@ projectSingle(const QList<ProjectModelEntry> &entries,
           if (!scaled.contains(key)) {
             auto table = ramps.isEmpty() ? functions.value(amplitude)
                                          : ramps.value(axis).toMap();
-            auto y = table.value("y").toString().simplified().split(
-                ' ', Qt::SkipEmptyParts);
-            const auto x = table.value("x").toString().simplified().split(
-                ' ', Qt::SkipEmptyParts);
-            bool valid = table.value("type") == "PiecewiseLinear" &&
-                         y.size() >= 2 && x.size() == y.size();
-            double last = -1;
-            for (const auto &sample : x) {
-              bool ok;
-              const double t = sample.toDouble(&ok);
-              valid &= ok && std::isfinite(t) && t >= 0 && t > last;
-              last = t;
-            }
-            for (auto &value : y) {
-              bool ok;
-              auto product = coefficient.toDouble() * value.toDouble(&ok);
-              valid &= ok && std::isfinite(product);
-              value = QString::number(product, 'g', 16);
-            }
-            if (!valid) {
+            if (!scaleAmplitude(table, coefficient.toDouble())) {
               if (issues)
-                *issues
-                    << e.name +
-                           " · "
-                           "集中力或力矩幅值无效或缩放超出范围，请选择有效表格 "
-                           "· " +
-                           amplitude;
+                *issues << e.name + " · 集中力或力矩幅值无效或缩放超出范围 · " +
+                               amplitude;
               break;
             }
             QString name;
             do
               name = "gmp_cf_" + QString::number(++cfSerial);
             while (functions.contains(name));
-            table["y"] = y.join(" ");
             result << ProjectModelEntry{e.id + "/" + name, {}, name,
                                         "Functions",       {}, table};
             scaled[key] = name;
@@ -519,12 +540,17 @@ projectSingle(const QList<ProjectModelEntry> &entries,
   }
   // Scale the editable points before compiling both source and derived curves.
   for (auto &entry : result) {
-    if (entry.kind != "Functions" ||
-        !entry.params.value("_cae_smooth_step").toBool())
+    if (entry.kind != "Functions" || !curvedAmplitude(entry.params))
       continue;
-    auto formula = smooth_step::expression(entry.params);
+    auto time = curveTime(entry.params);
+    auto formula =
+        entry.params.contains("_cae_definition")
+            ? AnalyticAmplitude::read(entry.params)
+                  .expression(time,
+                              entry.params.value("_cae_scale", 1.).toDouble())
+            : smooth_step::expression(entry.params, time);
     if (formula.isEmpty() && issues)
-      *issues << entry.name + " · 平滑阶跃幅值的时间或数值无效";
+      *issues << entry.name + " · 幅值的参数、时间或缩放无效";
     entry.params = {{"type", "ParsedFunction"}, {"expression", formula}};
   }
   return result;
@@ -573,6 +599,18 @@ inline bool localTable(QVariantMap &table, double start, double end) {
   return true;
 }
 
+inline bool amplitudeAt(QVariantMap table, double t, double &value) {
+  if (!(t > 0) || !std::isfinite(t))
+    return false;
+  if (table.contains("_cae_definition")) {
+    value = AnalyticAmplitude::read(table).sample(t);
+  } else {
+    if (table.value("type") != "PiecewiseLinear" || !localTable(table, 0, t))
+      return false;
+    value = table.value("y").toString().section(' ', -1).toDouble();
+  }
+  return std::isfinite(value);
+}
 // Evaluate the last prescribed value at a change of displacement.
 // Local curves hold their last value from the defining step. Total-time
 // curves keep advancing during propagated steps. No extrapolated slope.
@@ -589,13 +627,9 @@ inline bool displacementEnd(const QVariantMap &p,
     return false;
   auto table = functions.value(p.value("function").toString());
   auto end = table.value("_cae_time") == "step" ? localDuration : totalTime;
-  if (table.value("type") != "PiecewiseLinear" || !(end > 0) ||
-      !localTable(table, 0, end))
+  if (!amplitudeAt(table, end, out))
     return false;
-  double scale = p.value("amplitude_scale", 1).toDouble(&ok);
-  if (!ok)
-    return false;
-  out = table.value("y").toString().section(' ', -1).toDouble(&ok) * scale;
+  out *= p.value("amplitude_scale", 1).toDouble(&ok);
   return ok && std::isfinite(out);
 }
 
@@ -619,10 +653,8 @@ inline bool forceRamp(QVariantMap &target, const QVariantMap &prior,
   if (!carried && prior.contains("function")) {
     auto table = functions.value(prior.value("function").toString());
     double t = table.value("_cae_time") == "step" ? previousDuration : elapsed;
-    if (table.value("type") != "PiecewiseLinear" || !(t > 0) ||
-        !localTable(table, 0, t))
+    if (!amplitudeAt(table, t, scale))
       return false;
-    scale = table.value("y").toString().section(' ', -1).toDouble();
   }
   const auto zero = QStringLiteral("0 0 0");
   auto before =
@@ -878,8 +910,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       if (!p.contains("function"))
         continue;
       auto table = functions.value(p.value("function").toString());
-      bool smooth = table.value("_cae_smooth_step").toBool();
-      if (e.kind == "BC" ? (!smooth || p.value("type") != "FunctionDirichletBC")
+      bool curved = curvedAmplitude(table);
+      if (e.kind == "BC" ? (!curved || p.value("type") != "FunctionDirichletBC")
                          : !pointLoadType(p.value("type")))
         continue;
       bool local = table.value("_cae_time") == "step";
@@ -894,18 +926,17 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
               edits.contains(prior.first))
             end = prior.second;
       }
-      auto past = table;
-      if (table.value("type") != "PiecewiseLinear" || !(end > 0) ||
-          !localTable(past, 0, end) || !(time.last() > 0) ||
+      double last;
+      if (!amplitudeAt(table, end, last) || !(time.last() > 0) ||
           !std::isfinite(time.last())) {
         if (issues)
-          *issues << e.name + " · 无法确定前一步集中力或力矩幅值";
+          *issues << e.name + " · 无法确定前一步幅值";
         continue;
       }
-      if (smooth && !local) {
+      if (curved && !local) {
         table["_cae_origin"] = -elapsed;
       } else {
-        QStringList x{"0"}, y{past.value("y").toString().section(' ', -1)};
+        QStringList x{"0"}, y{QString::number(last, 'g', 17)};
         if (!local) {
           auto tx = table.value("x").toString().simplified().split(' ');
           auto ty = table.value("y").toString().simplified().split(' ');
@@ -919,9 +950,9 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
           x << QString::number(time.last(), 'g', 17);
           y << y.first();
         }
-        table.remove("_cae_smooth_step");
-        table["x"] = x.join(" ");
-        table["y"] = y.join(" ");
+        table = {{"type", "PiecewiseLinear"},
+                 {"x", x.join(" ")},
+                 {"y", y.join(" ")}};
         if (!localTable(table, 0, time.last())) {
           if (issues)
             *issues << e.name + " · 选中步的集中力或力矩幅值时间无效";
@@ -1002,7 +1033,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         break;
       }
       if (local) {
-        if (table.value("_cae_smooth_step").toBool()) {
+        if (curvedAmplitude(table)) {
           table["_cae_origin"] = time[i];
           table["_cae_limit"] = time[i + 1] - time[i];
         } else if (!localTable(table, time[i], time[i + 1])) {

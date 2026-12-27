@@ -446,6 +446,20 @@ Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载�
 
 应有四条曲线。Rise 末点为 2 秒，Drift 按总时间从 0 到 4 秒，Release 在步内 0.5 秒时为 0.25，Check 未指派。表格的存储类型沿用 PiecewiseLinear，判断插值时须先检查平滑阶跃标记。三个时刻的 CF1 应分别为 12.421875、60 和 15 N，CF3 见每节点载荷核算表。
 
+### X　核对周期、调制与指数衰减
+
+按 [E07L 三类幅值](p0-e07l/verification.md)完成换绑并恢复 Wave，保存重开。在已连接同一项目的会话输入以下指令。
+
+> 用 cae_session_get 确认项目，再通过 cae_model_read 只读查看 Functions、Steps 和 Loads。按 _cae_definition 识别类型，按 _cae_time 区分分析步时间和总时间。列出 Wave 前两阶系数和 Check 当前引用，计算 JOINT 每个节点在总时间 0.25、0.5、1.5、2.25 和 2.5 秒的 CF1 与 CF3。不要写入、运行外部命令或提交作业。
+
+| _cae_definition | _cae_parameters 的字段顺序 |
+|---|---|
+| PERIODIC | 项数、圆频率、起始时间、初始幅值、逐阶 A 和 B |
+| MODULATED | 初始幅值、幅值、起始时间、圆频率 1、圆频率 2 |
+| DECAY | 初始幅值、幅值、起始时间、衰减时间 |
+
+预期 Wave 两阶系数为 (0.5, 0.5) 和 (0, 0.125)。Check 已解除指派，Hold 中 CF1 保持 90 N。Fade 在总时间 2.25 秒达到 60 N。以复测表核对其他分量。模型内的 expression 是由数值参数派生的未缩放表达式，计算每节点力时还要乘载荷分量并考虑生效时间窗。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

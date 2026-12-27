@@ -1,4 +1,5 @@
 #pragma once
+#include "AnalyticAmplitude.h"
 #include "SmoothStepAmplitude.h"
 
 #include <QList>
@@ -37,6 +38,12 @@ struct InpAnalysis {
     bool total = false;
     double interval = 0, begin = 0, smooth = -1;
     bool smoothStep = false;
+    AnalyticAmplitude analytic;
+    bool valid() const {
+      return analytic.kind.isEmpty()
+                 ? times.size() >= 2 && times.size() == values.size()
+                 : analytic.error().isEmpty();
+    }
     // Always compute from the first sample, avoiding cumulative drift.
     static QString timeAt(double first, double delta, qsizetype i) {
       const double t = std::fma(double(i), delta, first);
@@ -46,6 +53,8 @@ struct InpAnalysis {
       return QString::number(t, 'g', 17);
     }
     QVariantMap parameters() const {
+      if (!analytic.kind.isEmpty())
+        return analytic.parameters(total);
       QVariantMap fields{{"type", "PiecewiseLinear"},
                          {"x", times.join(' ')},
                          {"y", values.join(' ')},
@@ -61,6 +70,8 @@ struct InpAnalysis {
     // Tables have already passed the strict ordering and length checks
     // in read(). Use the end values beyond their tabulated time range.
     double sample(double t) const {
+      if (!analytic.kind.isEmpty())
+        return analytic.sample(t);
       auto upper = std::lower_bound(
           times.cbegin(), times.cend(), t,
           [](const QString &a, double b) { return a.toDouble() < b; });
@@ -228,8 +239,7 @@ struct InpAnalysis {
                   double factor = 1;
                   if (!term.key().isEmpty()) {
                     auto curve = amplitudes.constFind(term.key().toUpper());
-                    if (curve == amplitudes.cend() || curve->times.size() < 2 ||
-                        curve->times.size() != curve->values.size())
+                    if (curve == amplitudes.cend() || !curve->valid())
                       return fail("集中力幅值无效 · " + term.key());
                     factor = curve->sample(curve->total ? ends[k] : span);
                   }
@@ -511,6 +521,9 @@ struct InpAnalysis {
               spaced = true;
             else if (table && key == "DEFINITION" && value == "SMOOTHSTEP")
               curve.smoothStep = true;
+            else if (table && key == "DEFINITION" &&
+                     !AnalyticAmplitude::title(value).isEmpty())
+              curve.analytic.kind = value;
             else if (table && key == "FIXEDINTERVAL") {
               if (!scalar(rawValue, curve.interval) || curve.interval <= 0)
                 return unsupported("固定间隔必须为有限正数");
@@ -534,6 +547,8 @@ struct InpAnalysis {
               return unsupported("未映射的选项 " + card + " " + option);
           }
           if (table) {
+            if (!curve.analytic.kind.isEmpty() && keys.contains("SMOOTH"))
+              return unsupported("周期、调制和指数衰减不使用平滑系数");
             if (curve.smoothStep && keys.contains("SMOOTH"))
               return unsupported("平滑阶跃幅值不使用平滑系数");
             if (spaced && !keys.contains("FIXEDINTERVAL"))
@@ -574,6 +589,26 @@ struct InpAnalysis {
             value, forceTable, !instantaneous && forceTable.isEmpty()});
       } else if (card == "*AMPLITUDE") {
         auto &curve = result.amplitudes[tableKey];
+        if (!curve.analytic.kind.isEmpty()) {
+          auto &a = curve.analytic;
+          if (a.values.empty()) {
+            if (fields.size() != (a.kind == "MODULATED" ? 5 : 4))
+              return unsupported("幅值参数个数不正确 · " + curve.name);
+          } else if (a.kind != "PERIODIC" || fields.empty() ||
+                     fields.size() > 8 || fields.size() % 2 ||
+                     (priorWidth && priorWidth != 8)) {
+            return unsupported(
+                "调制和衰减限一行，周期系数每行四对，仅末行可少于四对");
+          } else
+            priorWidth = fields.size();
+          for (const auto &field : fields) {
+            double v;
+            if (!scalar(field, v))
+              return unsupported("幅值参数须为有限数值");
+            a.values << v;
+          }
+          continue;
+        }
         if (curve.interval > 0) {
           // One sample per line, or eight except on the final line.
           if (!amplitudeWidth)
@@ -632,8 +667,11 @@ struct InpAnalysis {
     if (active)
       return unsupported("缺少 End Step");
     for (const auto &curve : result.amplitudes)
-      if (curve.times.size() < 2)
-        return unsupported("幅值至少需要两个时间点 · " + curve.name);
+      if (!curve.valid())
+        return unsupported((curve.analytic.kind.isEmpty()
+                                ? QString("幅值至少需要两个时间点")
+                                : curve.analytic.error()) +
+                           " · " + curve.name);
     for (const auto &bc : result.restraints)
       if (!bc.amplitude.isEmpty() && !result.amplitudes.contains(bc.amplitude))
         return unsupported("找不到位移幅值 " + bc.amplitude);
