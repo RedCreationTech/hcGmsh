@@ -1,6 +1,6 @@
 {
   "movie": "E07B.mp4",
-  "sha256": "a51b4a192303f0f566921415f149af29fcdd6d850dc36c212d69b26a25d12ad5",
+  "sha256": "4409376e388eedbe4e483a726216f4d183a98fc3fd5314d4ec3e0ee3897913b7",
   "groups": [
     {
       "id": "transfer",
@@ -14,41 +14,41 @@
       "group": "transfer",
       "title": "文件 → 导出部件 · STEP 转换后回读并核对损失报告",
       "start": 0.0,
-      "end": 2.95
+      "end": 2.9
     },
     {
       "id": "E07B-02",
       "group": "transfer",
       "title": "文件 → 导入部件 · STEP 校验、命名和确认",
-      "start": 2.95,
-      "end": 10.65
+      "start": 2.9,
+      "end": 10.5
     },
     {
       "id": "E07B-03",
       "group": "transfer",
       "title": "文件 → 导出部件 · IGS 转换后回读并核对损失报告",
-      "start": 10.65,
-      "end": 13.75
+      "start": 10.5,
+      "end": 13.5
     },
     {
       "id": "E07B-04",
       "group": "transfer",
       "title": "文件 → 导入部件 · IGS 校验、命名和确认",
-      "start": 13.75,
-      "end": 20.95
+      "start": 13.5,
+      "end": 20.75
     },
     {
       "id": "E07B-05",
       "group": "transfer",
       "title": "文件 → 导出部件 · INP 转换后回读并核对损失报告",
-      "start": 20.95,
-      "end": 24.0
+      "start": 20.75,
+      "end": 23.8
     },
     {
       "id": "E07B-06",
       "group": "transfer",
       "title": "文件 → 导入部件 · INP 校验、命名和确认",
-      "start": 24.0,
+      "start": 23.8,
       "end": 30.4
     },
     {
@@ -63,13 +63,13 @@
       "group": "transfer",
       "title": "导出含两个实体的 STEP，核对尺寸、复合层级与文件单位",
       "start": 32.8,
-      "end": 37.2
+      "end": 37.15
     },
     {
       "id": "E07B-09",
       "group": "transfer",
       "title": "读取 STEP，选择每个实体创建独立部件，重名时整批不写入",
-      "start": 37.2,
+      "start": 37.15,
       "end": 49.0
     },
     {
@@ -77,161 +77,161 @@
       "group": "transfer",
       "title": "导入二次网格，核对三个集合与未传递定义，明确确认后写入",
       "start": 49.0,
-      "end": 55.35
+      "end": 55.4
     },
     {
       "id": "E07B-11",
       "group": "transfer",
       "title": "重开工程并回写 INP，检查二次单元中间节点次序和集合成员",
-      "start": 55.35,
-      "end": 60.2
+      "start": 55.4,
+      "end": 60.35
     },
     {
       "id": "E07B-12",
       "group": "transfer",
       "title": "导入两个共享局部编号的实体实例，检查平移后旋转与实例集合",
-      "start": 60.2,
-      "end": 66.4
+      "start": 60.35,
+      "end": 66.75
     },
     {
       "id": "E07B-13",
       "group": "transfer",
       "title": "重开后导出展开网格，核对右侧节点坐标及作用域不同的同名集合",
-      "start": 66.4,
-      "end": 70.0
+      "start": 66.75,
+      "end": 70.35
     },
     {
       "id": "E07B-14",
       "group": "transfer",
       "title": "选择导出导入时的 INP 原件，核对材料、分析步和边界定义逐字节一致",
-      "start": 70.0,
-      "end": 74.75
+      "start": 70.35,
+      "end": 75.1
     },
     {
       "id": "E07B-15",
       "group": "transfer",
       "title": "文件 → 宏管理器，录制手工材料和截面定义",
-      "start": 74.75,
-      "end": 81.15
+      "start": 75.1,
+      "end": 81.55
     },
     {
       "id": "E07B-16",
       "group": "transfer",
       "title": "录制期间重新打开管理器，禁止覆盖、运行、删除或重新加载",
-      "start": 81.15,
-      "end": 83.55
+      "start": 81.55,
+      "end": 83.95
     },
     {
       "id": "E07B-17",
       "group": "transfer",
       "title": "在同一工程回放，拒绝只读写入和重名冲突",
-      "start": 83.55,
-      "end": 87.45
+      "start": 83.95,
+      "end": 87.9
     },
     {
       "id": "E07B-18",
       "group": "transfer",
       "title": "修正引用和名称，预检两项，整批回放后撤销",
-      "start": 87.45,
-      "end": 91.4
+      "start": 87.9,
+      "end": 91.85
     },
     {
       "id": "E07B-19",
       "group": "transfer",
       "title": "按对象 ID 更新、重命名，核对回放结果和引用传播",
-      "start": 91.4,
-      "end": 93.95
+      "start": 91.85,
+      "end": 94.45
     },
     {
       "id": "E07B-20",
       "group": "transfer",
       "title": "录制创建、修改、重命名、删除和现有对象更新，保留操作顺序",
-      "start": 93.95,
-      "end": 103.95
+      "start": 94.45,
+      "end": 104.35
     },
     {
       "id": "E07B-21",
       "group": "transfer",
       "title": "故意让第二条命令重名，检查第一条创建和版本均已回滚",
-      "start": 103.95,
-      "end": 106.35
+      "start": 104.35,
+      "end": 106.75
     },
     {
       "id": "E07B-22",
       "group": "transfer",
       "title": "恢复操作顺序，按批内别名回放，检查临时材料未残留",
-      "start": 106.35,
-      "end": 108.75
+      "start": 106.75,
+      "end": 109.15
     },
     {
       "id": "E07B-23",
       "group": "transfer",
       "title": "撤销混合宏，核对原材料模量、对象数量和引用",
-      "start": 108.75,
-      "end": 111.45
+      "start": 109.15,
+      "end": 111.85
     },
     {
       "id": "E07B-24",
       "group": "transfer",
       "title": "创建同名宏被拒绝，多选禁用运行，取消删除不改文件",
-      "start": 111.45,
-      "end": 115.55
+      "start": 111.85,
+      "end": 115.9
     },
     {
       "id": "E07B-25",
       "group": "transfer",
       "title": "只删除测试副本，检查管理器重新加载后原宏仍在",
-      "start": 115.55,
-      "end": 117.95
+      "start": 115.9,
+      "end": 118.3
     },
     {
       "id": "E07B-26",
       "group": "transfer",
       "title": "重读双实例 INP，选择可编辑材料和截面，缺少模量单位时禁止写入",
-      "start": 117.95,
-      "end": 125.25
+      "start": 118.3,
+      "end": 126.1
     },
     {
       "id": "E07B-27",
       "group": "transfer",
       "title": "属性模块打开 Steel，确认 210000 MPa 已转为 Pa，修改泊松比并保存重开",
-      "start": 125.25,
-      "end": 128.7
+      "start": 126.1,
+      "end": 129.65
     },
     {
       "id": "E07B-28",
       "group": "transfer",
-      "title": "再次导入，材料重名时整批拒绝，网格、材料、截面和模型版本不变",
-      "start": 128.7,
-      "end": 135.95
+      "title": "副本新增密度，补选 g/cm³ 后确认。材料重名时整批拒绝，模型不变",
+      "start": 129.65,
+      "end": 137.9
     },
     {
       "id": "E07B-29",
       "group": "transfer",
       "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限",
-      "start": 135.95,
-      "end": 139.25
+      "start": 137.9,
+      "end": 141.2
     },
     {
       "id": "E07B-30",
       "group": "transfer",
       "title": "独立 HTTP MCP 进程，令牌拒绝与握手、工具及工程身份",
-      "start": 139.25,
-      "end": 141.65
+      "start": 141.2,
+      "end": 143.6
     },
     {
       "id": "E07B-31",
       "group": "transfer",
       "title": "HTTP 客户端写入预检、幂等与旧版本拒绝，删除测试材料并撤权",
-      "start": 141.65,
-      "end": 144.05
+      "start": 143.6,
+      "end": 146.0
     },
     {
       "id": "E07B-32",
       "group": "transfer",
       "title": "关闭桥接拒绝访问，同端口重连并复核会话",
-      "start": 144.05,
-      "end": 146.5
+      "start": 146.0,
+      "end": 148.45
     }
   ]
 }

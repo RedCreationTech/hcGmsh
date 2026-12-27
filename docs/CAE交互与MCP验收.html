@@ -73,6 +73,16 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>打开两份不同结果。视口 → 联动视口管理器，先取消，再全选确定，切换视角、共同变量和帧。关闭联动再改其中一窗</td>
 <td>来源始终独立。联动只同步被选选项，关闭后另一窗保持原帧。保存并恢复用户视图、Esc 放弃目标选择</td>
 </tr>
+<tr>
+<td>07</td>
+<td>打开有三个分析步的两组时程。对照 <a href="p0-e06b/index.html#E06B-15">E06B 第 15 段</a>，在“工况对比”分别选择 Hold 与 Load，再切换总时间</td>
+<td>A、B 步选择器与“比较相同时间点”“关闭”须同时完整可见，Tab 能到达。记录同一时程在 Abaqus 的步选择、时间基准和读数，分开记录入口差异</td>
+</tr>
+<tr>
+<td>08</td>
+<td>用 <a href="../tests/fixtures/cae/e07-instances.inp">双实例 INP</a> 的副本，按 <a href="p0-e07b/index.html#E07B-28">E07B 第 28 段</a> 补密度行，导入并滚到报告末行，先不选密度单位再补选</td>
+<td>检查缺单位禁用、补齐后确认及关闭可达。记录 Abaqus 模型导入与本端部件导入的入口、材料、实例、截面指派和步差异。单位选择是本端保护措施，单独记录</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -89,7 +99,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～06 逐行复制</td>
+<td>01～08 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -148,7 +158,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small>2 章　·　36 段　·　约 02:49</small>
         <p>实例变换、INP 原件、队列隔离及 MCP 桥接。</p><a href="p0-e07/index.html">打开逐项手册 →</a>
         <small><a href="p0-e07/E07.mp4">整片播放</a>　<a href="p0-e07/timeline.json">时间索引</a></small></article><article><span>E07B</span><h2>可编辑 INP 属性</h2>
-        <small>1 章　·　32 段　·　约 02:26</small>
+        <small>1 章　·　32 段　·　约 02:28</small>
         <p>钢材模量单位、实体截面定义、重开和同名冲突回滚。</p><a href="p0-e07b/index.html">打开逐项手册 →</a>
         <small><a href="p0-e07b/E07B.mp4">整片播放</a>　<a href="p0-e07b/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
@@ -330,7 +340,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <tr>
 <td>E06</td>
 <td><a href="p0-e06b/index.html">E06B 实录</a> · <a href="p0-e06b/verification.md">复测</a></td>
-<td>时程按总时间与分析步时间比较，138 两组实算数据按秒、毫秒对齐。旧记录无步信息时只显示总时间。已复验小窗口内两个分析步选择器和比较、关闭按钮全部可见。</td>
+<td>时程按总时间与分析步时间比较，138 两组实算数据按秒、毫秒对齐。旧记录无步信息时只显示总时间。已复验小窗口内两个分析步选择器和比较、关闭按钮全部可见。已复验小窗口内两个分析步选择器和比较、关闭按钮全部可见。</td>
 </tr>
 <tr>
 <td>E07</td>
@@ -340,7 +350,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <tr>
 <td>E07</td>
 <td><a href="p0-e07b/index.html">E07B 实录</a> · <a href="p0-e07b/verification.md">复测</a></td>
-<td>双实例 INP 中导入可编辑弹性材料与未指派实体截面，显式指定单位、编辑重开和重名整批拒绝。其余分析定义待补。</td>
+<td>双实例 INP 中导入可编辑弹性材料与未指派实体截面，显式指定模量和密度单位、长报告滚动、编辑重开和重名整批拒绝。其余分析定义待补。</td>
 </tr>
 </tbody>
 </table>

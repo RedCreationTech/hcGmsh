@@ -21,6 +21,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QScopeGuard>
+#include <QScrollArea>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
@@ -5174,7 +5175,19 @@ class CaeWorkspace : public QObject {
     });
     auto scope = new QLabel;
     scope->setWordWrap(true);
-    l->addWidget(scope);
+    scope->setTextFormat(Qt::PlainText);
+    if (direction == 1) {
+      // Imported names and loss reports can be longer than the viewport.
+      auto reportView = new QScrollArea;
+      reportView->setObjectName("importReportView");
+      reportView->setWidgetResizable(true);
+      reportView->setFixedHeight(132);
+      reportView->setWidget(scope);
+      scope->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+      scope->setMargin(4);
+      l->addWidget(reportView);
+    } else
+      l->addWidget(scope);
     scope->setObjectName("lossReport");
     connect(path, &QLineEdit::textChanged, box, [=](QString text) {
       nameField->setText(QFileInfo(text).completeBaseName());
@@ -5441,6 +5454,10 @@ class CaeWorkspace : public QObject {
               else
                 notice("包含未传递的定义，请确认导入范围");
               box->adjustSize();
+              auto overflow = box->frameGeometry().bottom() -
+                              w->mapToGlobal(w->rect().bottomLeft()).y() + 12;
+              if (overflow > 0)
+                box->move(box->pos() - QPoint(0, overflow));
             };
             auto exclusive = [=](QCheckBox *option, QCheckBox *other) {
               connect(option, &QCheckBox::toggled, ok, [=](bool on) {

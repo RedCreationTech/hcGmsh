@@ -17,6 +17,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
 #include <QNetworkReply>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QVTKOpenGLNativeWidget.h>
 #include <TopoDS_Compound.hxx>
 #include <vtkActor.h>
@@ -926,21 +928,40 @@ $EndElements
       allow_model_writes_->setChecked(false);
       button("caeClose");
       mark("重读双实例 INP，选择可编辑材料和截面，缺少模量单位时禁止写入");
-      auto importElastic = [&](QString meshName) {
-        importSource(4, pairInp);
+      auto importElastic = [&](QString meshName, QString file, bool density) {
+        importSource(4, file);
         input("transferName", meshName);
         button("inspectFile");
         check(report().contains("1 个材料") &&
                   report().contains("1 个实体截面"),
               "material preview " + report());
+        auto view = qobject_cast<QScrollArea *>(get("importReportView"));
+        auto bar = view->verticalScrollBar();
+        bar->setValue(bar->maximum());
+        wait(460);
+        check(bar->value() == bar->maximum() &&
+                  view->widget()->geometry().bottom() <=
+                      view->viewport()->rect().bottom() + 1,
+              "report last line");
         button("transferElastic");
         check(!get("acceptImport")->isEnabled(), "unknown INP units");
         select("transferModulus", 2);
+        if (density) {
+          check(!get("acceptImport")->isEnabled(), "unknown density units");
+          select("transferDensity", 3);
+        }
+        check(get("acceptImport")->isEnabled(), "import units selected");
+        for (auto key : {"acceptImport", "caeClose"}) {
+          auto control = get(key);
+          check(rect().contains(mapFromGlobal(
+                    control->mapToGlobal(control->rect().bottomRight()))),
+                QString("clipped import control ") + key);
+        }
         wait(800);
         button("acceptImport");
       };
       int meshCount = child_count("Mesh");
-      importElastic("PairElastic");
+      importElastic("PairElastic", pairInp, false);
       check(message().contains("已导入") && child_count("Materials") == 3 &&
                 child_count("Sections") == 3 &&
                 child_count("Mesh") == meshCount + 1 &&
@@ -971,9 +992,18 @@ $EndElements
                 params("Materials", 2)["poissons_ratio"].toDouble() == .29 &&
                 params("Sections", 2)["material"] == "Steel",
             "material persistence");
-      mark("再次导入，材料重名时整批拒绝，网格、材料、截面和模型版本不变");
+      mark("副本新增密度，补选 g/cm³ 后确认。材料重名时整批拒绝，模型不变");
+      QFile duplicate(dir + "/Density.inp");
+      auto deck =
+          fileText(pairInp).replace("*Step", "*Density\n7.85\n*Step").toUtf8();
+      check(duplicate.open(QIODevice::NewOnly | QIODevice::WriteOnly) &&
+                duplicate.write(deck) == deck.size(),
+            "density fixture");
+      duplicate.close();
       auto beforeDuplicate = model_session_.revision();
-      importElastic("PairDuplicate");
+      importElastic("PairDuplicate", duplicate.fileName(), true);
+      qInfo() << "E07B PASS density unit guard and visible import buttons"
+              << size();
       check(message().contains("重名") &&
                 model_session_.revision() == beforeDuplicate &&
                 child_count("Mesh") == meshCount + 1 &&
