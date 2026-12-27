@@ -1,6 +1,8 @@
 #pragma once
 #include "RateTable.h"
+#include <QMap>
 #include <QPointF>
+#include <QStringList>
 #include <algorithm>
 #include <limits>
 
@@ -27,6 +29,21 @@ struct Series {
       return "请至少输入一对 X、Y 数值";
     points = std::move(draft);
     return {};
+  }
+};
+
+// Each viewport selects its own series from the same session repository.
+struct Plots {
+  QStringList current, peer;
+  void rename(const QString &from, const QString &to) {
+    for (auto names : {&current, &peer})
+      for (auto &name : *names)
+        if (name == from)
+          name = to;
+  }
+  void prune(const QMap<QString, Series> &data) {
+    for (auto names : {&current, &peer})
+      names->removeIf([&](const QString &key) { return !data.contains(key); });
   }
 };
 

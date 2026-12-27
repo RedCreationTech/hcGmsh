@@ -18,7 +18,13 @@ class CaeXYWorkspace final : public QObject {
   QPointer<QDialog> manager;
   QListWidget *list = nullptr;
   QMap<QString, xy::Series> curves;
-  QStringList plotted;
+  friend class CaeViewports;
+  xy::Plots plots;
+  QWidget *peerView = nullptr, *peerChart = nullptr;
+  bool exchanging = false;
+  int slot = 0;
+  void attachPeer(QWidget *model);
+  void renderPlots();
   QString nextName() const;
   QStringList selected() const;
   void sync(QStringList select);

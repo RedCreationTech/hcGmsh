@@ -1,0 +1,9 @@
+cae_ui_e07_dual
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07U PASS independent XY panes, current selection, tiling, maximize, restore, shared rename, deletion, mixed view and MCP
+cae_ui_e07_dual PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07T PASS ordered XY pairs, incomplete and nonfinite rejection, atomic capture, constant and extreme axes
+E07U PASS independent plot selection, shared rename and removal
+Test Passed.

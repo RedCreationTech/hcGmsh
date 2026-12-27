@@ -134,7 +134,7 @@ public:
     back->setObjectName("xyBack");
     top->addWidget(back);
   }
-  void display(const QStringList &keys,
+  void display(int slot, const QStringList &keys,
                const QMap<QString, xy::Series> &source) {
     curves.clear();
     names = keys;
@@ -151,7 +151,8 @@ public:
         y.include(p.y());
       }
     }
-    caption->setText("XYPlot-1    " + names.join("  /  "));
+    caption->setText(QString("XYPlot-%1    ").arg(slot + 1) +
+                     names.join("  /  "));
     caption->setToolTip(Qt::convertFromPlainText(names.join("\n")));
     setProperty("curves", names);
     update();
@@ -246,13 +247,37 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   connect(host->viewer_, &VtkViewer::viewportSourceChanging, this,
           &CaeXYWorkspace::restoreView);
 }
+void CaeXYWorkspace::attachPeer(QWidget *model) {
+  peerView = model;
+  auto view = new XYChart;
+  peerChart = view;
+  view->setObjectName("xyPeerChart");
+  view->back->setObjectName("xyPeerBack");
+  view->back->hide();
+  view->caption->setAttribute(Qt::WA_TransparentForMouseEvents);
+  view->hide();
+  static_cast<QVBoxLayout *>(model->parentWidget()->layout())
+      ->addWidget(view, 1);
+}
+void CaeXYWorkspace::renderPlots() {
+  auto render = [this](QWidget *view, QWidget *plot, int side,
+                       const QStringList &names) {
+    if (!plot || (names.empty() && plot->isHidden()))
+      return;
+    static_cast<XYChart *>(plot)->display(side, names, curves);
+    view->setVisible(names.empty());
+    plot->setVisible(!names.empty());
+  };
+  render(modelView, chart, slot, plots.current);
+  render(peerView, peerChart, 1 - slot, plots.peer);
+  if (host->refresh_viewport_titles_)
+    host->refresh_viewport_titles_();
+}
 void CaeXYWorkspace::restoreView() {
-  if (chart->isHidden() && plotted.empty())
+  if (exchanging || plots.current.empty())
     return;
-  plotted.clear();
-  chart->hide();
-  static_cast<XYChart *>(chart)->display({}, {});
-  modelView->show();
+  plots.current.clear();
+  renderPlots();
 }
 QString CaeXYWorkspace::nextName() const {
   int n = 1;
@@ -329,10 +354,8 @@ void CaeXYWorkspace::plot(QStringList names) {
   if (host->module_tabs_->currentIndex() != 11 &&
       host->module_tabs_->currentIndex() != 12)
     return;
-  plotted = names;
-  static_cast<XYChart *>(chart)->display(names, curves);
-  modelView->hide();
-  chart->show();
+  plots.current = std::move(names);
+  renderPlots();
 }
 QStringList CaeXYWorkspace::selected() const {
   QStringList result;
@@ -360,16 +383,8 @@ void CaeXYWorkspace::sync(QStringList select) {
       item->setSelected(select.contains(name));
     }
   }
-  if (!plotted.empty()) {
-    plotted.erase(
-        std::remove_if(plotted.begin(), plotted.end(),
-                       [&](const QString &n) { return !curves.contains(n); }),
-        plotted.end());
-    if (plotted.empty())
-      restoreView();
-    else
-      plot(plotted);
-  }
+  plots.prune(curves);
+  renderPlots();
 }
 void CaeXYWorkspace::manage(QString focus) {
   if (host->module_tabs_->currentIndex() != 12)
@@ -431,14 +446,14 @@ void CaeXYWorkspace::manage(QString focus) {
     connect(list, &QListWidget::itemSelectionChanged, d, update);
     connect(list, &QListWidget::itemDoubleClicked, d,
             [this](QListWidgetItem *i) { plot({i->text()}); });
-    sync(focus.isEmpty() ? plotted : QStringList{focus});
+    sync(focus.isEmpty() ? plots.current : QStringList{focus});
     update();
     d->resize(316, 300);
     d->move(host->mapToGlobal(QPoint(16, 127)));
-  } else if (!focus.isEmpty()) {
-    auto items = list->findItems(focus, Qt::MatchExactly);
-    if (!items.empty())
-      list->setCurrentItem(items.first(), QItemSelectionModel::ClearAndSelect);
+  } else if (!focus.isEmpty() || !plots.current.empty()) {
+    const auto selection = focus.isEmpty() ? plots.current : QStringList{focus};
+    for (int i = 0; i < list->count(); ++i)
+      list->item(i)->setSelected(selection.contains(list->item(i)->text()));
   }
   manager->show();
   manager->raise();
@@ -491,9 +506,7 @@ void CaeXYWorkspace::duplicate(QString name, bool rename) {
     curves.insert(key, curves.value(name));
     if (rename) {
       curves.remove(name);
-      for (auto &n : plotted)
-        if (n == name)
-          n = key;
+      plots.rename(name, key);
     }
     sync({key});
     return {};

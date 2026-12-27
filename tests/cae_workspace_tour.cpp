@@ -87,7 +87,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "keywords",
                               "buffers",
                               "fields",
-                              "xy"}[scenario],
+                              "xy",
+                              "dual"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -119,7 +120,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 38   ? "E07T"
+      qInfo().noquote() << (scenario == 39   ? "E07U"
+                            : scenario == 38 ? "E07T"
                             : scenario == 37 ? "E07S"
                             : scenario == 36 ? "E07R"
                             : scenario == 35 ? "E07Q"
@@ -628,7 +630,7 @@ $EndElements
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
-      scenario == 37 || scenario == 38) {
+      scenario == 37 || scenario == 38 || scenario == 39) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1801,7 +1803,7 @@ $EndElements
       qInfo("cae_ui_e05_force_amplitude PASS");
       return;
     }
-    if (scenario == 38) {
+    if (scenario == 38 || scenario == 39) {
       mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
            "点硬化表");
       importDeck(src, "e07-xy.inp");
@@ -1960,6 +1962,133 @@ $EndElements
       check(data["Steel-B"].points == other &&
                 data["Steel-A"].points == expected,
             "independent edits");
+      if (scenario == 39) {
+        button("xyClose");
+        mark("视口 → 创建 → 垂直平铺。新视口 2 继承 "
+             "Steel-A，深色标题指示当前视口");
+        auto views = findChild<QMenu *>("viewportMenu");
+        auto command = [&](QString key) {
+          auto action = views->findChild<QAction *>(key);
+          check(action && action->isEnabled(), key);
+          open(views, action);
+        };
+        command("viewportCreate");
+        auto peer = get("xyPeerChart");
+        auto canvas = qobject_cast<QSplitter *>(get("caeCanvas"));
+        QFile log(dir + "/xy-views.csv");
+        check(log.open(QIODevice::WriteOnly), "write view trace");
+        QTextStream trace(&log);
+        trace << "step,current,orientation,active,peer,peer_visible\n";
+        auto state = [&](QString step, int side, QStringList here,
+                         QStringList there, bool hidden = false) {
+          auto otherTitle = findChild<QLabel *>("caePeerTitle");
+          auto title = qobject_cast<QLabel *>(get("caeViewportTitle"));
+          check(canvas && canvas->widget(side)->isAncestorOf(chart) &&
+                    canvas->widget(1 - side)->isAncestorOf(peer) &&
+                    shown() == here &&
+                    peer->property("curves").toStringList() == there &&
+                    chart->isVisible() == !here.empty() &&
+                    viewer_->isVisible() == here.empty() &&
+                    peer->isVisible() == (!hidden && !there.empty()) &&
+                    otherTitle->isVisible() != hidden &&
+                    title->text().startsWith(QString("视口 %1").arg(side + 1)),
+                step);
+          trace << step << "," << side + 1 << ","
+                << (canvas->orientation() == Qt::Horizontal ? "columns"
+                                                            : "rows")
+                << "," << here.join("+") << "," << there.join("+") << ","
+                << int(!hidden) << "\n";
+          wait(950);
+        };
+        const QStringList a{"Steel-A"}, b{"Steel-B"}, ab{"Steel-A", "Steel-B"};
+        state("create", 1, a, a);
+        command("tileVertically");
+        check(canvas->orientation() == Qt::Horizontal, "vertical tiling");
+        mark("工具 → XY 数据 → 绘制 → Steel-B。核对右侧首点为 220 "
+             "MPa，左侧仍为 250 MPa");
+        open(plots, plots->actions().last());
+        state("separate", 1, b, a);
+        mark("点击左侧标题栏。管理器全选并绘制，左侧叠图，右侧保留 Steel-B");
+        button("caePeerTitle");
+        state("select", 0, a, b);
+        open(menu, menu->findChild<QAction *>("xyManagerAction"));
+        check(list->selectedItems().size() == 1 &&
+                  list->selectedItems().first()->text() == "Steel-A",
+              "selection follows current");
+        list->selectAll();
+        wait(700);
+        button("xyPlot");
+        button("xyClose");
+        state("overlay", 0, ab, b);
+        mark("视口 → 水平平铺。最大化上方视口，再点还原。两幅图及排列顺序保持");
+        command("tileHorizontally");
+        check(canvas->orientation() == Qt::Vertical, "horizontal tiling");
+        state("rows", 0, ab, b);
+        button("viewportTile");
+        state("maximize", 0, ab, b, true);
+        button("viewportTile");
+        state("restore", 0, ab, b);
+        check(canvas->orientation() == Qt::Vertical, "restore order");
+        mark("切回垂直平铺，点击右侧曲线图。把共享数据 Steel-B 改名为 "
+             "Steel-C，两侧同时更新");
+        command("tileVertically");
+        button("xyPeerChart");
+        state("switch", 1, b, ab);
+        open(menu, menu->findChild<QAction *>("xyManagerAction"));
+        button("xyRename");
+        input("xyNewName", "Steel-C");
+        button("xyNameOk");
+        button("xyClose");
+        state("rename", 1, {"Steel-C"}, {"Steel-A", "Steel-C"});
+        mark("右侧返回模型视图，左侧保留叠图。重新绘制 "
+             "Steel-C，删除该数据后检查左侧仍有 Steel-A");
+        button("xyBack");
+        state("mixed", 1, {}, {"Steel-A", "Steel-C"});
+        open(plots, plots->actions().last());
+        open(menu, menu->findChild<QAction *>("xyManagerAction"));
+        button("xyDelete");
+        button("xyDeleteOk");
+        button("xyClose");
+        state("remove", 1, {}, a);
+        button("caePeerTitle");
+        state("reactivate", 0, a, {});
+        mark("视口 → "
+             "删除当前视口。恢复单视口模型，最后一个视口禁止删除，Steel-A "
+             "留在管理器中");
+        command("viewportDeleteCurrent");
+        check(viewer_->isVisible() && !chart->isVisible() &&
+                  !peer->isVisible() &&
+                  !findChild<QLabel *>("caePeerTitle")->isVisible() &&
+                  !views->findChild<QAction *>("viewportDeleteCurrent")
+                       ->isEnabled(),
+              "delete current");
+        open(menu, menu->findChild<QAction *>("xyManagerAction"));
+        check(list->count() == 1 && list->item(0)->text() == "Steel-A",
+              "remaining XY data");
+        wait(740);
+        button("xyClose");
+        check(data.size() == 1 && data["Steel-A"].points == expected,
+              "remaining series");
+        trace.flush();
+        log.close();
+        unchanged();
+        mark("交换 → MCP 只读自测。核对 Steel "
+             "原始六行应力与塑性应变、两实例指派和模型修订号");
+        module(8);
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        unchanged();
+        check(params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+              "material assignment");
+        button("caeClose");
+        qInfo("E07U PASS independent XY panes, current selection, tiling, "
+              "maximize, restore, shared rename, deletion, mixed view and MCP");
+        qInfo("cae_ui_e07_dual PASS");
+        return;
+      }
       mark("多选两条曲线并绘制。两组应力相差 30 "
            "MPa，横坐标相同。关闭管理器保留叠图");
       list->selectAll();
@@ -7419,6 +7548,20 @@ $EndElements
               "duplicate rejected");
       }
       button("caeClose");
+      if (!relay.isEmpty()) {
+        mark("还原同模型双视口，选中本地参考解并删除该视口，保留 Heat-20");
+        button("viewportTile");
+        check(get("caePeerTitle")->property("source") ==
+                  params("Jobs", 3)["exodus"],
+              "restore reference");
+        button("caePeerTitle");
+        findChild<QAction *>("viewportDeleteCurrent")->trigger();
+        wait();
+        check(!findChild<QLabel *>("caePeerTitle")->isVisible() &&
+                  viewer_->current_file() ==
+                      params("Jobs")["exodus"].toString(),
+              "close reference only");
+      }
       mark("垂直平铺 Heat-20 与 Heat-40，交替激活并检查结果文件和旧会话");
       auto heat20 = viewer_->current_file();
       button("viewportTile");

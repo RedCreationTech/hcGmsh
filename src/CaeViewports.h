@@ -1,5 +1,6 @@
 #pragma once
 #include "CaeHistory.h"
+#include "CaeXYWorkspace.h"
 #include "gmp/L10n.h"
 #include "gmp/MainWindow.h"
 #include "gmp/PropertyEditor.h"
@@ -20,9 +21,12 @@ class CaeViewports final : public QObject {
   QLabel *title, *secondary = nullptr;
   VtkViewer *peer = nullptr;
   QToolButton *toggle;
+  QAction *maximize, *restoreAction, *deleteCurrent;
   std::function<bool(QString)> activate;
   QString pinned;
   int slot = 0;
+  bool maximized = false;
+  QList<int> previousSizes;
   bool selected = false, busy = false;
   int peerModule = 9;
 
@@ -119,6 +123,16 @@ class CaeViewports final : public QObject {
       text += QString("  ·  %1 %2  ·  F%3")
                   .arg(field, unit)
                   .arg(view->current_time_step_index());
+    if (auto xy = w->cae_xy_) {
+      const auto &names = current ? xy->plots.current : xy->plots.peer;
+      if (!names.empty()) {
+        text = QString(zh ? "视口 %1   ·   XYPlot-%1   ·   "
+                          : "Viewport %1   ·   XYPlot-%1   ·   ")
+                   .arg(pos + 1) +
+               names.join(" / ");
+        label->setToolTip(Qt::convertFromPlainText(text));
+      }
+    }
     label->setText(label->fontMetrics().elidedText(
         text, Qt::ElideMiddle, qMax(80, label->width() - 22)));
     auto bg = current ? (selected ? "#1068a7" : "#50565e") : "#d7dce2";
@@ -134,7 +148,10 @@ class CaeViewports final : public QObject {
   bool shareCamera = true, shareField = true, shareFrame = true;
 
   bool linked() const {
-    return link && link->isChecked() && both[0] && both[1] &&
+    return !maximized &&
+           (!w->cae_xy_ || (w->cae_xy_->plots.current.empty() &&
+                            w->cae_xy_->plots.peer.empty())) &&
+           link && link->isChecked() && both[0] && both[1] &&
            !pinned.isEmpty() && !busy && !w->teardown_ &&
            !w->viewer_->is_2d_mode() && !peer->is_2d_mode();
   }
@@ -387,6 +404,7 @@ class CaeViewports final : public QObject {
     peer->setMinimumSize(0, 0);
     peer->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     layout->addWidget(peer, 1);
+    w->cae_xy_->attachPeer(peer);
     canvas->addWidget(other);
   }
   void loadPeer(const QVariantMap &settings, const QString &pose) {
@@ -405,7 +423,12 @@ class CaeViewports final : public QObject {
     if (!w->database_models().contains(name))
       return;
     ensurePeer();
+    maximized = false;
     slot = side;
+    auto xy = w->cae_xy_;
+    xy->slot = side;
+    xy->plots.peer.clear();
+    xy->renderPlots();
     pinned = name;
     canvas->setOrientation(axis);
     canvas->insertWidget(slot, active);
@@ -442,10 +465,36 @@ class CaeViewports final : public QObject {
     }
     refresh();
   }
+  void createViewport(Qt::Orientation axis) {
+    auto xy = w->cae_xy_;
+    if (!w->database_models().contains(w->active_model_name_))
+      return;
+    tile(axis, w->active_model_name_, 1);
+    xy->plots.peer = xy->plots.current;
+    xy->renderPlots();
+  }
+  void setMaximized(bool on) {
+    if (pinned.isEmpty() || maximized == on)
+      return;
+    clearPick();
+    maximized = on;
+    if (on) {
+      previousSizes = canvas->sizes();
+      other->hide();
+    } else {
+      other->show();
+      canvas->setSizes(previousSizes);
+    }
+    refresh();
+  }
   void changePane() {
     if (busy || pinned.isEmpty())
       return;
     QScopedValueRollback<bool> lock(busy, true);
+    auto xy = w->cae_xy_;
+    // Moving the editable VTK pipeline emits transient model and source
+    // changes.
+    QScopedValueRollback<bool> exchange(xy->exchanging, true);
     auto old = w->active_model_name_;
     auto file = peer->current_file();
     auto time = peer->current_time_step_index();
@@ -468,8 +517,13 @@ class CaeViewports final : public QObject {
     w->viewer_->set_time_step_index(time);
     restoreCamera(w->viewer_, nextPose);
     selected = true;
-    refresh();
-    w->viewer_->vtk_widget_->setFocus();
+    xy->slot = slot;
+    xy->plots.current.swap(xy->plots.peer);
+    xy->renderPlots();
+    if (xy->plots.current.empty())
+      w->viewer_->vtk_widget_->setFocus();
+    else
+      xy->chart->setFocus();
   }
   void single() {
     clearPick();
@@ -480,7 +534,13 @@ class CaeViewports final : public QObject {
     slot = 0;
     selected = false;
     pinned.clear();
-    refresh();
+    maximized = false;
+    if (auto xy = w->cae_xy_) {
+      xy->slot = 0;
+      xy->plots.peer.clear();
+      xy->renderPlots();
+    } else
+      refresh();
   }
   QVariantMap capture() const {
     if (pinned.isEmpty())
@@ -489,6 +549,7 @@ class CaeViewports final : public QObject {
             {"other_job", secondary->property("job")},
             {"other_array", peer->array_combo_->currentData()},
             {"active_side", slot},
+            {"maximized", maximized},
             {"horizontal", canvas->orientation() == Qt::Vertical},
             {"camera", camera(w->viewer_)},
             {"other_camera", camera(peer)},
@@ -499,6 +560,8 @@ class CaeViewports final : public QObject {
   }
   void restore(const QVariantMap &layout) {
     single();
+    if (w->cae_xy_)
+      w->cae_xy_->restoreView();
     auto name = layout.value("other_model").toString();
     if (name.isEmpty() || !w->database_models().contains(name))
       return;
@@ -534,6 +597,7 @@ class CaeViewports final : public QObject {
     peer->set_time_step_index(layout.value("other_time").toInt());
     w->viewer_->set_time_step_index(layout.value("time").toInt());
     restoreCamera(w->viewer_, layout.value("camera").toString());
+    setMaximized(layout.value("maximized").toBool());
   }
   bool eventFilter(QObject *o, QEvent *e) override {
     if (busy || w->teardown_)
@@ -562,8 +626,8 @@ class CaeViewports final : public QObject {
       QTimer::singleShot(0, this, [this] { refresh(); });
     if (e->type() == QEvent::MouseButtonPress &&
         static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton) {
-      if (!pinned.isEmpty() &&
-          (o == secondary || o == peer->vtk_widget_ || o == other)) {
+      if (!pinned.isEmpty() && (o == secondary || o == peer->vtk_widget_ ||
+                                o == other || o == w->cae_xy_->peerChart)) {
         changePane();
         return true;
       }
@@ -599,7 +663,7 @@ public:
     };
     auto create = action("创建", "viewportCreate", [this] {
       if (pinned.isEmpty())
-        tile(Qt::Horizontal, w->active_model_name_);
+        createViewport(Qt::Horizontal);
       else
         w->statusBar()->showMessage("当前支持两个视口", 3500);
     });
@@ -608,8 +672,13 @@ public:
              axis == Qt::Horizontal ? "tileVertically" : "tileHorizontally",
              [this, axis] {
                if (!pinned.isEmpty()) {
+                 setMaximized(false);
                  canvas->setOrientation(axis);
                  canvas->setSizes({500, 500});
+                 return;
+               }
+               if (!w->cae_xy_->plots.current.empty()) {
+                 createViewport(axis);
                  return;
                }
                peerModule = w->module_tabs_->currentIndex();
@@ -617,8 +686,18 @@ public:
                               ? w->active_model_name_
                               : w->inactive_models_.firstKey());
              });
-    auto maximize =
-        action("最大化当前视口", "viewportMaximize", [this] { single(); });
+    maximize = action("最大化当前视口", "viewportMaximize",
+                      [this] { setMaximized(true); });
+    restoreAction = action("还原当前视口", "viewportRestore",
+                           [this] { setMaximized(false); });
+    deleteCurrent = action("删除当前视口", "viewportDeleteCurrent", [this] {
+      if (pinned.isEmpty())
+        return;
+      const int before = slot;
+      changePane();
+      if (slot != before)
+        single();
+    });
     menu->addSeparator();
     link = menu->addAction("联动视口");
     link->setObjectName("linkViewports");
@@ -637,7 +716,6 @@ public:
     toolbar();
     toggle = new QToolButton(title->parentWidget());
     toggle->setObjectName("viewportTile");
-    toggle->setToolTip("垂直平铺或最大化当前视口");
     auto head = new QHBoxLayout;
     head->setSpacing(0);
     auto layout = qobject_cast<QVBoxLayout *>(active->layout());
@@ -645,15 +723,16 @@ public:
     layout->insertLayout(0, head);
     head->addWidget(title, 1);
     head->addWidget(toggle);
-    connect(toggle, &QToolButton::clicked, this, [this, menu, maximize] {
+    connect(toggle, &QToolButton::clicked, this, [this, menu] {
       if (pinned.isEmpty())
         menu->findChild<QAction *>("tileVertically")->trigger();
+      else if (maximized)
+        restoreAction->trigger();
       else
         maximize->trigger();
     });
     connect(menu, &QMenu::aboutToShow, this, [=] {
       create->setEnabled(pinned.isEmpty());
-      maximize->setEnabled(!pinned.isEmpty());
     });
     w->capture_viewports_ = [this] { return capture(); };
     w->restore_viewports_ = [this](const QVariantMap &m) { restore(m); };
@@ -666,7 +745,13 @@ public:
   void refresh() {
     if (w->teardown_)
       return;
-    toggle->setText(pinned.isEmpty() ? "平铺" : "最大化");
+    toggle->setText(pinned.isEmpty() ? "平铺" : maximized ? "还原" : "最大化");
+    toggle->setToolTip(pinned.isEmpty() ? "垂直平铺"
+                       : maximized      ? "还原当前视口"
+                                        : "最大化当前视口");
+    maximize->setEnabled(!pinned.isEmpty() && !maximized);
+    restoreAction->setEnabled(maximized);
+    deleteCurrent->setEnabled(!pinned.isEmpty());
     caption(title, slot, w->active_model_name_, w->viewer_, true);
     if (!pinned.isEmpty())
       caption(secondary, 1 - slot, pinned, peer, false);

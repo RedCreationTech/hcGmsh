@@ -1136,6 +1136,19 @@ int main(int argc, char** argv) {
     qInfo("E07T PASS ordered XY pairs, incomplete and nonfinite rejection, "
           "atomic capture, constant and extreme axes");
   }
+  {
+    xy::Plots p;
+    p.current = {"A"};
+    p.peer = p.current;
+    p.current.append("B");
+    p.current.swap(p.peer);
+    CHECK(p.current == QStringList{"A"} && p.peer.size() == 2);
+    p.rename("A", "C");
+    CHECK(p.current.first() == "C" && p.peer.first() == "C");
+    p.prune({{"B", {}}});
+    CHECK(p.current.empty() && p.peer == QStringList{"B"});
+    qInfo("E07U PASS independent plot selection, shared rename and removal");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};

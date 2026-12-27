@@ -1,0 +1,13 @@
+step,current,orientation,active,peer,peer_visible
+create,2,columns,Steel-A,Steel-A,1
+separate,2,columns,Steel-B,Steel-A,1
+select,1,columns,Steel-A,Steel-B,1
+overlay,1,columns,Steel-A+Steel-B,Steel-B,1
+rows,1,rows,Steel-A+Steel-B,Steel-B,1
+maximize,1,rows,Steel-A+Steel-B,Steel-B,0
+restore,1,rows,Steel-A+Steel-B,Steel-B,1
+switch,2,columns,Steel-B,Steel-A+Steel-B,1
+rename,2,columns,Steel-C,Steel-A+Steel-C,1
+mixed,2,columns,,Steel-A+Steel-C,1
+remove,2,columns,,Steel-A,1
+reactivate,1,columns,Steel-A,,1

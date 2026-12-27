@@ -540,6 +540,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 应读取一个 Steel。cae_behavior.data 的第 2 列依次为 0、0.01、0.02、0.04、0.06、0.08，第 1 列换算成 MPa 为 250、290、310、325、335、340。两实例均应使用 Steel。XY 数据是界面会话对象，cae_model_read 仅用于检查原模型。核对副本请查看管理器和[叠图点对](p0-e07t/xy-pairs.csv)，Steel-B 的每个值比 Steel-A 低 30 MPa。
 
+### AI　双视口与原始材料
+
+按 [E07U 双视口绘图](p0-e07u/verification.md)导入试件。分别在创建曲线前和删除视口后向 AI 发出同一请求。
+
+> 只读检查当前模型。调用 cae_session_get 记录模型和修订号，再用 cae_model_read 核对 Materials 中 Steel 的六组数据及指派。比较两次输出，列明是否出现了名为 Steel-A、Steel-B 或 Steel-C 的材料。不要开启写权限或提交作业。
+
+两次应有相同的模型、修订号和 AH 节列出的原始数据，只有一份 Steel。XY 曲线属于图形会话，视口编号、曲线组合和显示状态请与[巡览记录](p0-e07u/xy-views.csv)比对，不能从材料接口推断。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

@@ -1,0 +1,118 @@
+{
+  "movie": "E07U.mp4",
+  "sha256": "d6097e51e676139c68632ebe0f142fb40cda634b2174b562148b6ab9b3c83ef5",
+  "groups": [
+    {
+      "id": "dual",
+      "title": "双视口独立绘图",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07U-01",
+      "group": "dual",
+      "title": "文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 点硬化表",
+      "start": 0.0,
+      "end": 7.0
+    },
+    {
+      "id": "E07U-02",
+      "group": "dual",
+      "title": "右键 → 创建 XY 数据。名称输入 Steel-A，先让 X 和 Y 都取第 2 列，核对提示",
+      "start": 7.0,
+      "end": 11.2
+    },
+    {
+      "id": "E07U-03",
+      "group": "dual",
+      "title": "X 取第 2 列塑性应变，Y 取第 1 列屈服应力。确定后检查 6 组数据",
+      "start": 11.2,
+      "end": 14.0
+    },
+    {
+      "id": "E07U-04",
+      "group": "dual",
+      "title": "再次创建同名曲线，检查重名拦截。取消创建和材料窗口，已保存的 XY 数据保留在会话中",
+      "start": 14.0,
+      "end": 19.65
+    },
+    {
+      "id": "E07U-05",
+      "group": "dual",
+      "title": "切换可视化。工具 → XY 数据 → 绘制 → Steel-A，查看应力与塑性应变曲线",
+      "start": 19.65,
+      "end": 24.9
+    },
+    {
+      "id": "E07U-06",
+      "group": "dual",
+      "title": "工具 → XY 数据 → 管理器。复制 Steel-A，重命名副本为 Steel-B",
+      "start": 24.9,
+      "end": 30.8
+    },
+    {
+      "id": "E07U-07",
+      "group": "dual",
+      "title": "编辑 Steel-B。将首点的 Y 留空，检查行号。按原行序输入另一组应力，确定",
+      "start": 30.8,
+      "end": 36.05
+    },
+    {
+      "id": "E07U-08",
+      "group": "dual",
+      "title": "视口 → 创建 → 垂直平铺。新视口 2 继承 Steel-A，深色标题指示当前视口",
+      "start": 36.05,
+      "end": 40.45
+    },
+    {
+      "id": "E07U-09",
+      "group": "dual",
+      "title": "工具 → XY 数据 → 绘制 → Steel-B。核对右侧首点为 220 MPa，左侧仍为 250 MPa",
+      "start": 40.45,
+      "end": 42.85
+    },
+    {
+      "id": "E07U-10",
+      "group": "dual",
+      "title": "点击左侧标题栏。管理器全选并绘制，左侧叠图，右侧保留 Steel-B",
+      "start": 42.85,
+      "end": 49.0
+    },
+    {
+      "id": "E07U-11",
+      "group": "dual",
+      "title": "视口 → 水平平铺。最大化上方视口，再点还原。两幅图及排列顺序保持",
+      "start": 49.0,
+      "end": 54.55
+    },
+    {
+      "id": "E07U-12",
+      "group": "dual",
+      "title": "切回垂直平铺，点击右侧曲线图。把共享数据 Steel-B 改名为 Steel-C，两侧同时更新",
+      "start": 54.55,
+      "end": 63.2
+    },
+    {
+      "id": "E07U-13",
+      "group": "dual",
+      "title": "右侧返回模型视图，左侧保留叠图。重新绘制 Steel-C，删除该数据后检查左侧仍有 Steel-A",
+      "start": 63.2,
+      "end": 73.0
+    },
+    {
+      "id": "E07U-14",
+      "group": "dual",
+      "title": "视口 → 删除当前视口。恢复单视口模型，最后一个视口禁止删除，Steel-A 留在管理器中",
+      "start": 73.0,
+      "end": 77.6
+    },
+    {
+      "id": "E07U-15",
+      "group": "dual",
+      "title": "交换 → MCP 只读自测。核对 Steel 原始六行应力与塑性应变、两实例指派和模型修订号",
+      "start": 77.6,
+      "end": 82.65
+    }
+  ]
+}

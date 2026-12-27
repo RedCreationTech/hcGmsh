@@ -333,6 +333,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07t/index.html#E07T-01">E07T 00:00.00～00:56.00</a> 导入<a href="../tests/fixtures/cae/e07-xy.inp">硬化表</a>。右键按第 2、1 列创建 Steel-A，转可视化，复制后修改副本，叠图和单独绘制。分别在同一会话和重启后打开工程</td>
 <td>按<a href="p0-e07t/verification.md">点对清单</a>核对两条曲线的应变及 30 MPa 差值、原表、管理器与结果树。记录同列和同名校验、取消和删除落点、重开与重启差异，附两端图例和 MCP 原材料回读</td>
 </tr>
+<tr>
+<td>58</td>
+<td>按 <a href="p0-e07u/index.html#E07U-01">E07U 00:00.00～01:22.65</a> 创建第二视口，在右侧单绘 Steel-B、左侧叠图。水平平铺，最大化并还原。改名、切回模型、删除数据及当前视口</td>
+<td>逐行核对<a href="p0-e07u/xy-views.csv">两侧显示与当前编号</a>，附两端标题栏、图例、坐标轴、最后一个视口的删除限制及 <a href="p0-e07u/verification.md">MCP 回读</a></td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -349,7 +354,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～57 逐行复制</td>
+<td>01～58 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -557,7 +562,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07s/E07S.mp4">整片播放</a>　<a href="p0-e07s/timeline.json">时间索引</a></small></article><article><span>E07T</span><h2>材料表生成 XY 曲线</h2>
         <small>1 章　·　11 段　·　约 00:56</small>
         <p>从应力应变表创建会话数据，在可视化模块复制、编辑、叠图，核对结果树、保存边界及 MCP。</p><a href="p0-e07t/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07t/E07T.mp4">整片播放</a>　<a href="p0-e07t/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07t/E07T.mp4">整片播放</a>　<a href="p0-e07t/timeline.json">时间索引</a></small></article><article><span>E07U</span><h2>双视口独立绘图</h2>
+        <small>1 章　·　15 段　·　约 01:23</small>
+        <p>创建第二视口，分别绘制、叠图并切换模型显示，检查最大化还原、共享改名与删除及 MCP。</p><a href="p0-e07u/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07u/E07U.mp4">整片播放</a>　<a href="p0-e07u/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -995,6 +1003,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07t/index.html">E07T 实录</a> · <a href="p0-e07t/verification.md">复测</a></td>
 <td>材料表右键创建 XY 数据，工具菜单单图、管理器复制改名与编辑、双曲线叠图、结果树重绘、删除恢复及 MCP 原材料核对。仅本机会话，未提交作业。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07u/index.html">E07U 实录</a> · <a href="p0-e07u/verification.md">复测</a></td>
+<td>双视口独立绘图，创建、激活、平铺、叠图、最大化还原和删除，核对共享曲线改名、混合显示及 MCP 原材料。限本机双视口。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -1068,7 +1081,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨视口独立绘图、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、多于两个视口的绘图、最小化与级联、各视口坐标轴和图例独立定制、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
