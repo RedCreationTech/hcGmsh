@@ -452,6 +452,24 @@ class CaeViewports final : public QObject {
   bool hasComplex(VtkViewer *v) const;
   struct ScalePlot;
   QHash<VtkViewer *, std::shared_ptr<ScalePlot>> scaled;
+  using Members = QSet<QString>;
+  struct GroupPlot {
+    // Unnamed viewport content plus any plotted named group instances.
+    bool all = true;
+    Members items;
+    QStringList names;
+  };
+  using GroupLibrary = QMap<QString, Members>;
+  GroupLibrary resultGroups;
+  QHash<VtkViewer *, GroupPlot> groupPlots;
+  QPointer<QDialog> groupEditor, groupManager, sessionDialog;
+  QStringList blockKeys(VtkViewer *) const;
+  Members resolved(const GroupPlot &, const QStringList &) const;
+  bool displayResultGroup(VtkViewer *, const GroupPlot &);
+  void manageResultGroups();
+  void transferResultGroups(bool);
+  void updateGroupPlots();
+
   struct SymbolStyle {
     int size = 6, intervals = 12, thickness = 0, head = 1, density = 100,
         spectrum = 0;
@@ -1025,6 +1043,8 @@ class CaeViewports final : public QObject {
     if (w->module_tabs_->currentIndex() == 11) {
       auto duplicate = peers[old].viewer;
       duplicate->set_time_step_index(w->viewer_->current_time_step_index());
+      if (groupPlots.contains(w->viewer_))
+        displayResultGroup(duplicate, groupPlots.value(w->viewer_));
       restoreSymbols(duplicate, symbolSpecs.value(w->viewer_));
     }
     positions[old] = placement;
@@ -1069,6 +1089,8 @@ class CaeViewports final : public QObject {
     const auto settings = w->viewer_->viewer_settings();
     int tab = w->module_tabs_->currentIndex();
     const auto targetSettings = peer->viewer_settings();
+    auto oldGroup = groupPlots.value(w->viewer_),
+         newGroup = groupPlots.value(peer);
     auto currentSymbols = symbolSpecs.value(w->viewer_),
          targetSymbols = symbolSpecs.value(peer);
     if (p.module == 11 && !file.isEmpty() && !QFileInfo(file).isFile()) {
@@ -1102,6 +1124,10 @@ class CaeViewports final : public QObject {
     loadPeer(p, settings, pose);
     peer->set_time_step_index(oldTime);
     w->viewer_->set_time_step_index(time);
+    if (!oldGroup.all)
+      displayResultGroup(peer, oldGroup);
+    if (!newGroup.all)
+      displayResultGroup(w->viewer_, newGroup);
     restoreSymbols(peer, currentSymbols);
     restoreSymbols(w->viewer_, targetSymbols);
     syncFieldBar();
@@ -1395,6 +1421,8 @@ private:
 public:
   // Temporary, read-only databases never become editable Jobs.
   QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
+  void setupResultGroups(QMenu *, QMenu *);
+  void editResultGroup(QString name = {});
   void closeOdbDialog(std::function<void(QString)> detach);
   history::ActiveFrames selection() const;
   void editFrames();

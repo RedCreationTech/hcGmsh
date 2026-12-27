@@ -720,6 +720,7 @@ def convert(odb, target, deck=None):
                 angular_fields=[k for k, v in specs.items()
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
                 systems=datum_systems(odb.rootAssembly),
+                block_instances=[owner for owner, _ in blocks],
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))
 

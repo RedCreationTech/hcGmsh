@@ -262,6 +262,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
                 });
           });
   connect(v, &QObject::destroyed, this, [this, v] {
+    groupPlots.remove(v);
     displays.remove(v);
     scaled.remove(v);
     symbolSpecs.remove(v);
@@ -270,6 +271,11 @@ void CaeViewports::watchScale(VtkViewer *v) {
     originalProperties.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
+    if (v == w->viewer_ && groupEditor)
+      groupEditor->reject();
+    if (v == w->viewer_ && groupManager)
+      groupManager->reject();
+    groupPlots.remove(v);
     clearAxes(v);
     displays.remove(v);
     if (scaled.contains(v))

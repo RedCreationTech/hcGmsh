@@ -151,6 +151,11 @@ class CaeWorkspace : public QObject {
       notice("请先完成或取消草图，再选择几何");
       return;
     }
+    if (part.isEmpty() && w->module_tabs_->currentIndex() == 11) {
+      close();
+      panes->editResultGroup();
+      return;
+    }
     if (part.isEmpty() && groupView && box) {
       show();
       return;
@@ -7485,7 +7490,8 @@ public:
     connect(v, &VtkViewer::viewportSourceChanging, this, w->end_display_group_);
     auto display = w->findChild<QToolButton *>("caeDisplayGroups");
     auto tools = w->findChild<QMenu *>("toolsMenu");
-    auto createGroup = tools->addMenu("显示组")->addAction("创建…");
+    auto groupMenu = tools->addMenu("显示组");
+    auto createGroup = groupMenu->addAction("创建…");
     createGroup->setObjectName("actionCreateDisplayGroup");
     connect(createGroup, &QAction::triggered, display, &QToolButton::click);
     v->vtk_widget_->setMouseTracking(true);
@@ -7541,6 +7547,7 @@ public:
       }
       return switchModel(name);
     });
+    panes->setupResultGroups(groupMenu, file);
     closeOdb = new QAction("关闭 ODB…", file);
     closeOdb->setObjectName("closeOdbAction");
     file->insertAction(w->action_save_, closeOdb);

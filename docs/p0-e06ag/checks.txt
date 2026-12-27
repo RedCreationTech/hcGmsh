@@ -1,0 +1,7 @@
+cae_ui_e06_groups
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+E06AG PASS saved display groups, Boolean operations, views, XML, project, reversed instances and MCP
+cae_ui_e06_groups PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.41 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AG PASS 22 states, 224 points, TEMP/U3, three named groups, XML and reversed instance order

@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06af/E06AF.mp4">E06AF　符号限值与标签</a><small><a href="p0-e06af/index.html" aria-label="E06AF 分章播放">分章播放</a></small></span><span><a href="p0-e06ae/E06AE.mp4">E06AE　分文件节点变换</a><small><a href="p0-e06ae/index.html" aria-label="E06AE 分章播放">分章播放</a></small></span><span><a href="p0-e06ad/E06AD.mp4">E06AD　节点局部方向</a><small><a href="p0-e06ad/index.html" aria-label="E06AD 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06ag/E06AG.mp4">E06AG　结果显示组与会话保存</a><small><a href="p0-e06ag/index.html" aria-label="E06AG 分章播放">分章播放</a></small></span><span><a href="p0-e06af/E06AF.mp4">E06AF　符号限值与标签</a><small><a href="p0-e06af/index.html" aria-label="E06AF 分章播放">分章播放</a></small></span><span><a href="p0-e06ae/E06AE.mp4">E06AE　分文件节点变换</a><small><a href="p0-e06ae/index.html" aria-label="E06AE 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -536,6 +536,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06af/index.html#E06AF-01">E06AF 00:00.00～01:12.70</a> 使用具备已知位移和形心应力的双帧模型。视频使用合成场</td>
 <td><a href="p0-e06af/verification.md">复测与数值</a>核对指定下限排除等值、上限含等值、负值箭头、三种数字格式和独立视口。两档缩放下记录字体、标签重叠、图例与换帧差异</td>
 </tr>
+<tr>
+<td>98</td>
+<td>按 <a href="p0-e06ag/index.html#E06AG-01">E06AG 00:00.00～01:52.35</a> 使用两个已知场值的实例和顺序相反的同名库。视频使用模拟库</td>
+<td><a href="p0-e06ag/verification.md">操作与复算</a>核对保存当前视口和列表选择、布尔运算、换帧及编辑取消。分别在两端保存并重新加载各自的会话对象，核对成员、重排后场值与关闭后文件占用。两端 XML 各自使用</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -552,7 +557,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～97 逐行复制</td>
+<td>01～98 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -880,7 +885,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06ae/E06AE.mp4">整片播放</a>　<a href="p0-e06ae/timeline.json">时间索引</a></small></article><article><span>E06AF</span><h2>符号限值与标签</h2>
         <small>1 章　·　17 段　·　约 01:13</small>
         <p>按矢量和张量独立筛选箭头，核对标签、图例、换帧、视口继承与取消。</p><a href="p0-e06af/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06af/E06AF.mp4">整片播放</a>　<a href="p0-e06af/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06af/E06AF.mp4">整片播放</a>　<a href="p0-e06af/timeline.json">时间索引</a></small></article><article><span>E06AG</span><h2>结果显示组与会话保存</h2>
+        <small>1 章　·　16 段　·　约 01:52</small>
+        <p>按实例筛选场结果，核对布尔运算、视口独立显示、XML 与工程重开。</p><a href="p0-e06ag/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06ag/E06AG.mp4">整片播放</a>　<a href="p0-e06ag/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1389,6 +1397,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>矢量与张量独立设置范围和标签。合成场复核 14 个视口状态、1,632 条记录、354 个数值标签、取消、换帧、视口继承和 MCP。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06ag/index.html">E06AG 实录</a> · <a href="p0-e06ag/verification.md">复测</a></td>
+<td>按部件实例创建、编辑和绘制结果显示组，保存到 GMP 工程或 XML。模拟双实例复算 22 个状态、224 条节点记录，核对重排后按名称加载、异常恢复、视口切换与 MCP。</td>
+</tr>
+<tr>
 <td>E07</td>
 <td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
 <td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
@@ -1586,7 +1599,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向、积分点与截面点、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、持久化显示组、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向、积分点与截面点、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组复测及节点单元集合与表面选择、分组样式和视口拾取、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -1739,6 +1752,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-symvectortensorlimits.htm">符号限值</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-symvectortensorlabels.htm">数值标签</a></td>
 <td>选项 → 符号。矢量与张量独立设置自动或指定上下限、数值格式、字体和颜色。</td>
 <td><a href="p0-e06af/verification.md">E06AF 复测</a> · 合成场通过，密集标注与真实双端待核</td>
+</tr>
+<tr>
+<td>A23</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dgphlpcreate.htm">显示组</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbssessionobjectssave.htm">会话对象</a></td>
+<td>工具 → 显示组，区分保存当前视口和列表所选。文件菜单保存到 GMP 工程或自有 XML，再加载和绘制。</td>
+<td><a href="p0-e06ag/verification.md">E06AG 复测</a> · 模拟双实例通过，细粒度选择、分组样式和真实双端待核</td>
 </tr>
 </tbody>
 </table>

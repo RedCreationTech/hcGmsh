@@ -1,0 +1,720 @@
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeViewports.h"
+#include <vtkCompositeDataGeometryFilter.h>
+#include <vtkExodusIIReader.h>
+#include <vtkMultiBlockDataSet.h>
+#include <vtkPolyData.h>
+
+namespace gmp {
+namespace {
+using Sets = QMap<QString, QSet<QString>>;
+QPushButton *control(QBoxLayout *row, QString label, QString id,
+                     std::function<void()> run) {
+  auto b = new QPushButton(label);
+  b->setObjectName(id);
+  b->setAutoDefault(false);
+  row->addWidget(b);
+  QObject::connect(b, &QPushButton::clicked, b, std::move(run));
+  return b;
+}
+QDialog *resultGroupPanel(QWidget *host, QString title, QString id) {
+  auto d = new QDialog(host);
+  d->setAttribute(Qt::WA_DeleteOnClose);
+  d->setWindowTitle(title);
+  d->setObjectName(id);
+  d->move(host->mapToGlobal(QPoint(10, 92)));
+  return d;
+}
+QListWidget *items(QString name) {
+  auto l = new QListWidget;
+  l->setObjectName(name);
+  l->setSelectionMode(QAbstractItemView::ExtendedSelection);
+  return l;
+}
+QStringList chosen(QListWidget *list) {
+  QStringList values;
+  for (auto row : list->selectedItems())
+    if (!row->isHidden())
+      values << row->text();
+  return values;
+}
+bool validName(QString name) {
+  return !name.isEmpty() && name.size() <= 80 && name.trimmed() == name &&
+         !name.contains(QRegularExpression("[\\x00-\\x1f]"));
+}
+void nameGroup(QDialog *owner, const Sets &library, QString title,
+               QString initial, std::function<void(QString)> accept) {
+  auto d = resultGroupPanel(owner, title, "groupNameDialog");
+  d->setWindowModality(Qt::WindowModal);
+  auto l = new QVBoxLayout(d);
+  auto field = new QLineEdit(initial);
+  field->setObjectName("resultGroupName");
+  field->setMaxLength(80);
+  l->addWidget(new QLabel("名称"));
+  l->addWidget(field);
+  auto error = new QLabel;
+  error->setObjectName("groupNameError");
+  l->addWidget(error);
+  auto buttons = new QHBoxLayout;
+  l->addLayout(buttons);
+  control(buttons, "确定", "groupNameOK", [=, &library] {
+    auto name = field->text().trimmed();
+    if (!validName(name) || library.contains(name)) {
+      error->setText("请输入未使用的显示组名称");
+      field->selectAll();
+      return;
+    }
+    accept(name);
+    d->accept();
+  })->setDefault(true);
+  control(buttons, "取消", "groupNameCancel", [=] { d->reject(); });
+  d->resize(300, d->sizeHint().height());
+  d->open();
+  field->selectAll();
+}
+} // namespace
+
+// Persist instance names, not transient file paths, flattened point indices or
+// block offsets. An ODB instance can span several element families.
+QStringList CaeViewports::blockKeys(VtkViewer *v) const {
+  QStringList keys;
+  if (!v || v->mode_ != VtkViewer::DataMode::Exodus || !v->reader_)
+    return keys;
+  auto r = v->reader_.GetPointer();
+  const auto odb = odbFiles.value(v->current_file());
+  auto owners =
+      odb ? odb->params.value("block_instances").toStringList() : QStringList{};
+  for (int i = 0; i < r->GetNumberOfElementBlockArrays(); ++i) {
+    int id = r->GetObjectId(vtkExodusIIReader::ELEM_BLOCK, i);
+    if (odb) {
+      if (id < 1 || id > owners.size() || owners[id - 1].isEmpty())
+        return {};
+      keys << "I:" + owners[id - 1];
+    } else {
+      const char *name = r->GetElementBlockArrayName(i);
+      keys << QString("B:%1:%2").arg(id).arg(
+          QString::fromUtf8(name ? name : ""));
+    }
+  }
+  return keys;
+}
+
+CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
+                                             const QStringList &keys) const {
+  Members available(keys.begin(), keys.end());
+  if (plot.all)
+    return available;
+  auto members = plot.items;
+  for (auto id : plot.names)
+    members.unite(resultGroups.value(id));
+  return members.intersect(available);
+}
+
+bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
+  auto keys = blockKeys(v);
+  auto selected = resolved(plot, keys);
+  if (selected.isEmpty())
+    return false;
+  auto r = v->reader_.GetPointer();
+  constexpr int block = vtkExodusIIReader::ELEM_BLOCK;
+  Members before;
+  for (int i = 0; i < keys.size(); ++i)
+    if (r->GetObjectStatus(block, i))
+      before.insert(keys[i]);
+  if (before != selected) {
+    // The Exodus reader supplies geometry, cell tensors and animation. Filter
+    // here so all consumers see exactly the same subset on the next frame.
+    auto change = [&](const Members &members) {
+      for (int i = 0; i < keys.size(); ++i)
+        r->SetObjectStatus(block, i, members.contains(keys[i]));
+      v->update_pipeline();
+    };
+    v->result_probe_id_ = -1;
+    v->result_path_point_ids_.clear();
+    change(selected);
+    if (!v->geom_->GetOutput()->GetNumberOfPoints()) {
+      change(before);
+      return false;
+    }
+    refreshCoordinateSystem(v);
+    drawSymbols(v);
+    v->renderer_->ResetCameraClippingRange();
+    v->render_window_->Render();
+    if (v == w->viewer_)
+      syncFieldBar();
+  }
+  if (plot.all)
+    groupPlots.remove(v);
+  else
+    groupPlots.insert(v, plot);
+  return true;
+}
+
+void CaeViewports::updateGroupPlots() {
+  for (auto v : groupPlots.keys()) {
+    auto p = groupPlots.value(v);
+    if (!displayResultGroup(v, p))
+      displayResultGroup(v, {});
+  }
+}
+
+void CaeViewports::editResultGroup(QString editing) {
+  auto v = w->viewer_;
+  auto keys = blockKeys(v);
+  if (keys.empty() || w->cae_xy_->plotting()) {
+    w->statusBar()->showMessage("请先打开场结果。", 4000);
+    return;
+  }
+  if (groupEditor) {
+    groupEditor->raise();
+    return;
+  }
+  endMovie();
+  const bool edit = !editing.isEmpty();
+  auto original = groupPlots.value(v);
+  if (edit && !displayResultGroup(v, {false, {}, {editing}})) {
+    w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
+    return;
+  }
+  if (groupManager)
+    groupManager->hide();
+  auto d = resultGroupPanel(w, edit ? "编辑显示组 · " + editing : "创建显示组",
+                            "resultGroupEditor");
+  groupEditor = d;
+  auto layout = new QVBoxLayout(d);
+  auto split = new QHBoxLayout;
+  layout->addLayout(split);
+  auto left = new QVBoxLayout, right = new QVBoxLayout;
+  split->addLayout(left, 2);
+  split->addLayout(right, 3);
+  auto kind = items("resultGroupKind");
+  kind->setSelectionMode(QAbstractItemView::SingleSelection);
+  kind->addItems({"全部", keys.first().startsWith("I:") ? "部件实例" : "单元块",
+                  "显示组"});
+  kind->setFixedHeight(105);
+  left->addWidget(new QLabel("项目"));
+  left->addWidget(kind);
+  left->addWidget(new QLabel("方法"));
+  auto method = new QListWidget;
+  left->addWidget(method);
+  auto filter = new QLineEdit;
+  filter->setObjectName("resultGroupFilter");
+  filter->setPlaceholderText("过滤器  *  ?");
+  right->addWidget(filter);
+  auto list = items("resultGroupItems");
+  right->addWidget(list);
+  auto status = new QLabel;
+  status->setObjectName("resultGroupStatus");
+  status->setWordWrap(true);
+  layout->addWidget(status);
+  auto summary = [=] {
+    status->setText(QString("当前视口 · %1 / %2")
+                        .arg(resolved(groupPlots.value(v), keys).size())
+                        .arg(resolved({}, keys).size()));
+  };
+  auto refresh = [=] {
+    filter->clear();
+    list->clear();
+    method->clear();
+    int row = kind->currentRow();
+    filter->setEnabled(row > 0);
+    if (row > 0) {
+      method->addItem("从列表中选择");
+      method->setCurrentRow(0);
+      if (row == 1) {
+        QSet<QString> seen;
+        for (auto key : keys)
+          if (!seen.contains(key)) {
+            list->addItem(key.mid(2));
+            seen.insert(key);
+          }
+      } else
+        list->addItems(resultGroups.keys());
+    }
+  };
+  connect(kind, &QListWidget::currentRowChanged, d, refresh);
+  connect(filter, &QLineEdit::textChanged, d, [=](QString s) {
+    auto pattern = QRegularExpression::fromWildcard(s, Qt::CaseInsensitive);
+    for (int i = 0; i < list->count(); ++i) {
+      auto row = list->item(i);
+      row->setHidden(!s.isEmpty() && !pattern.match(row->text()).hasMatch());
+      if (row->isHidden())
+        row->setSelected(false);
+    }
+  });
+  kind->setCurrentRow(1);
+  auto selection = [=] {
+    if (!kind->currentRow())
+      return resolved({}, keys);
+    Members pick;
+    for (auto id : chosen(list)) {
+      if (kind->currentRow() == 1)
+        pick.insert(keys.first().left(2) + id);
+      else
+        pick.unite(resultGroups.value(id));
+    }
+    return pick.intersect(resolved({}, keys));
+  };
+  auto ops = new QHBoxLayout;
+  layout->addLayout(ops);
+  for (QString op : {"替换", "添加", "移除", "相交", "异或"}) {
+    control(ops, op, "resultGroupOp" + QString::number(ops->count()), [=] {
+      auto set = selection();
+      if (set.empty()) {
+        status->setText("请选择当前结果中可用的对象");
+        return;
+      }
+      auto now = resolved(groupPlots.value(v), keys);
+      if (op == "添加")
+        set.unite(now);
+      if (op == "移除")
+        set = now - set;
+      if (op == "相交")
+        set.intersect(now);
+      if (op == "异或")
+        set = (now - set) | (set - now);
+      if (!displayResultGroup(v, {false, set, {}})) {
+        status->setText("运算后没有可显示的对象，已保留原视图");
+        return;
+      }
+      summary();
+    });
+  }
+  auto line = new QHBoxLayout;
+  layout->addLayout(line);
+  if (edit) {
+    control(line, "确定", "resultGroupOK", [=] {
+      auto members = resolved(groupPlots.value(v), keys);
+      if (members.empty())
+        return;
+      resultGroups[editing] = members;
+      displayResultGroup(v, {false, {}, {editing}});
+      updateGroupPlots();
+      d->accept();
+    });
+  } else {
+    auto save = [=](bool onlySelected) {
+      auto members =
+          onlySelected ? selection() : resolved(groupPlots.value(v), keys);
+      if (members.empty()) {
+        status->setText("请先选择对象");
+        return;
+      }
+      nameGroup(d, resultGroups, onlySelected ? "选择另存为" : "显示组另存为",
+                {}, [=](QString name) {
+                  resultGroups.insert(name, members);
+                  if (kind->currentRow() == 2)
+                    refresh();
+                  status->setText("已保存到当前会话 · " + name);
+                });
+    };
+    control(line, "另存为…", "resultGroupSave", [=] { save(false); });
+    auto selected = control(line, "选择另存为…", "resultGroupSaveSelection",
+                            [=] { save(true); });
+    selected->setEnabled(false);
+    connect(list, &QListWidget::itemSelectionChanged, d,
+            [=] { selected->setEnabled(!chosen(list).isEmpty()); });
+  }
+  control(line, edit ? "取消" : "关闭", "resultGroupDismiss",
+          [=] { d->reject(); });
+  connect(d, &QDialog::finished, this, [=](int code) {
+    groupEditor = nullptr;
+    if (edit && code != QDialog::Accepted)
+      displayResultGroup(v, original);
+    if (groupManager) {
+      groupManager->reject();
+      manageResultGroups();
+    }
+  });
+  summary();
+  d->resize(448, 400);
+  d->show();
+}
+
+void CaeViewports::manageResultGroups() {
+  if (groupManager) {
+    groupManager->raise();
+    return;
+  }
+  if (groupEditor) {
+    groupEditor->raise();
+    return;
+  }
+  auto v = w->viewer_;
+  if (blockKeys(v).empty() || w->cae_xy_->plotting()) {
+    w->statusBar()->showMessage("请先打开场结果。", 4000);
+    return;
+  }
+  endMovie();
+  auto d = resultGroupPanel(w, "ODB 显示组管理器", "resultGroupManager");
+  groupManager = d;
+  connect(d, &QDialog::finished, this, [this] { groupManager = nullptr; });
+  auto l = new QVBoxLayout(d);
+  l->addWidget(new QLabel("显示组"));
+  auto top = new QHBoxLayout;
+  l->addLayout(top);
+  auto saved = items("savedResultGroups");
+  auto plotted = items("plottedResultGroups");
+  top->addWidget(saved);
+  auto controls = new QVBoxLayout;
+  top->addLayout(controls);
+  auto status = new QLabel;
+  status->setWordWrap(true);
+  status->setObjectName("groupManagerStatus");
+  auto refresh = [=](QString focus = {}) {
+    saved->clear();
+    saved->addItems(resultGroups.keys());
+    if (!focus.isEmpty())
+      saved->setCurrentRow(resultGroups.keys().indexOf(focus));
+    plotted->clear();
+    plotted->addItems(groupPlots.value(v).names);
+    status->setText(QString("已保存 %1 个显示组 · 当前视口 %2 个组实例")
+                        .arg(saved->count())
+                        .arg(plotted->count()));
+  };
+  auto plot = [=](bool add) {
+    auto names = chosen(saved);
+    if (names.empty())
+      return;
+    auto state = add ? groupPlots.value(v) : GroupPlot{false, {}, {}};
+    if (state.all)
+      state.all = false;
+    for (auto name : names)
+      if (!state.names.contains(name) &&
+          !resolved({false, {}, {name}}, blockKeys(v)).empty())
+        state.names << name;
+    if (state.names.isEmpty() || !displayResultGroup(v, state)) {
+      status->setText("当前结果没有匹配的成员");
+      return;
+    }
+    refresh();
+  };
+  control(controls, "绘制", "resultGroupPlot", [=] { plot(false); });
+  control(controls, "添加", "resultGroupAdd", [=] { plot(true); });
+  control(controls, "创建…", "resultGroupCreate", [=] { editResultGroup(); });
+  auto edit = [=] {
+    if (chosen(saved).size() == 1)
+      editResultGroup(chosen(saved).first());
+  };
+  connect(saved, &QListWidget::itemDoubleClicked, d, edit);
+  auto modify = control(controls, "编辑…", "resultGroupEdit", edit);
+  auto duplicate = [=](bool rename) {
+    auto names = chosen(saved);
+    if (names.size() != 1)
+      return;
+    auto old = names.first();
+    nameGroup(d, resultGroups, rename ? "重命名显示组" : "复制显示组", old,
+              [=](QString name) {
+                resultGroups[name] = resultGroups.value(old);
+                if (rename) {
+                  resultGroups.remove(old);
+                  for (auto &state : groupPlots)
+                    for (auto &item : state.names)
+                      if (item == old)
+                        item = name;
+                }
+                refresh(name);
+              });
+  };
+  auto copy =
+      control(controls, "复制…", "resultGroupCopy", [=] { duplicate(false); });
+  auto rename = control(controls, "重命名…", "resultGroupRename",
+                        [=] { duplicate(true); });
+  auto remove = control(controls, "删除…", "resultGroupDelete", [=] {
+    auto names = chosen(saved);
+    if (names.empty())
+      return;
+    auto confirm = resultGroupPanel(d, "删除显示组", "deleteResultGroups");
+    auto layout = new QVBoxLayout(confirm);
+    auto label = new QLabel("删除所选的 " + QString::number(names.size()) +
+                            " 个会话显示组？");
+    layout->addWidget(label);
+    auto buttons = new QHBoxLayout;
+    layout->addLayout(buttons);
+    control(buttons, "是", "deleteGroupsYes", [=] {
+      for (auto name : names) {
+        resultGroups.remove(name);
+        for (auto &state : groupPlots)
+          state.names.removeAll(name);
+      }
+      updateGroupPlots();
+      refresh();
+      confirm->accept();
+    });
+    control(buttons, "否", "deleteGroupsNo", [=] { confirm->reject(); });
+    confirm->open();
+  });
+  auto update = [=] {
+    int count = chosen(saved).size();
+    for (auto b : {modify, copy, rename})
+      b->setEnabled(count == 1);
+    remove->setEnabled(count > 0);
+  };
+  connect(saved, &QListWidget::itemSelectionChanged, d, update);
+  update();
+  l->addWidget(new QLabel("当前视口中的显示组实例"));
+  plotted->setMaximumHeight(94);
+  l->addWidget(plotted);
+  l->addWidget(status);
+  auto row = new QHBoxLayout;
+  l->addLayout(row);
+  control(row, "移除", "resultGroupRemove", [=] {
+    auto state = groupPlots.value(v);
+    for (auto name : chosen(plotted))
+      state.names.removeAll(name);
+    if (!displayResultGroup(v, state))
+      displayResultGroup(v, {});
+    refresh();
+  });
+  control(row, "关闭", "resultManagerClose", [=] { d->reject(); });
+  refresh();
+  d->resize(400, 460);
+  d->show();
+}
+
+namespace {
+QString groupsXml(const Sets &groups) {
+  QString text;
+  QXmlStreamWriter xml(&text);
+  xml.setAutoFormatting(true);
+  xml.writeStartDocument();
+  xml.writeStartElement("gmp-display-groups");
+  xml.writeAttribute("version", "1");
+  for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+    xml.writeStartElement("group");
+    xml.writeAttribute("name", it.key());
+    auto members = it.value().values();
+    std::sort(members.begin(), members.end());
+    for (const auto &key : members)
+      xml.writeTextElement("member", key);
+    xml.writeEndElement();
+  }
+  xml.writeEndElement();
+  xml.writeEndDocument();
+  return xml.hasError() ? QString() : text;
+}
+bool readGroups(const QByteArray &text, Sets &groups) {
+  QXmlStreamReader xml(text);
+  QString name;
+  bool root = false, closed = false;
+  while (!xml.atEnd()) {
+    auto token = xml.readNext();
+    if (token == QXmlStreamReader::DTD ||
+        token == QXmlStreamReader::EntityReference)
+      return false;
+    if (xml.isCharacters() && !xml.isWhitespace())
+      return false;
+    if (xml.isStartElement()) {
+      if (!root) {
+        if (xml.name() != u"gmp-display-groups" ||
+            xml.attributes().value("version") != u"1")
+          return false;
+        root = true;
+      } else if (xml.name() == u"group" && name.isEmpty()) {
+        name = xml.attributes().value("name").toString();
+        if (!validName(name) || groups.contains(name))
+          return false;
+        groups.insert(name, {});
+      } else if (xml.name() == u"member" && !name.isEmpty()) {
+        auto key = xml.readElementText();
+        if (key.size() < 3 || !(key.startsWith("I:") || key.startsWith("B:")))
+          return false;
+        groups[name].insert(key);
+      } else
+        return false;
+    } else if (xml.isEndElement()) {
+      if (xml.name() == u"group") {
+        if (groups.value(name).isEmpty())
+          return false;
+        name.clear();
+      } else if (xml.name() == u"gmp-display-groups")
+        closed = true;
+    }
+  }
+  return !xml.hasError() && closed && !groups.empty();
+}
+} // namespace
+
+void CaeViewports::transferResultGroups(bool save) {
+  if (sessionDialog) {
+    sessionDialog->raise();
+    return;
+  }
+  if (groupEditor) {
+    groupEditor->raise();
+    return;
+  }
+  if (groupManager)
+    groupManager->reject();
+  auto d =
+      resultGroupPanel(w, save ? "保存会话对象与选项" : "加载会话对象与选项",
+                       "resultSessionDialog");
+  sessionDialog = d;
+  connect(d, &QDialog::finished, this, [this] { sessionDialog = nullptr; });
+  auto layout = new QVBoxLayout(d);
+  auto target = new QGroupBox(save ? "目标" : "来源");
+  auto options = new QVBoxLayout(target);
+  layout->addWidget(target);
+  auto file = new QRadioButton("文件（XML）");
+  file->setObjectName("sessionFile");
+  options->addWidget(file);
+  auto line = new QHBoxLayout;
+  options->addLayout(line);
+  auto path = new QLineEdit;
+  path->setObjectName("sessionFilePath");
+  path->setPlaceholderText("GMP 显示组设置文件");
+  line->addWidget(path);
+  auto browse = control(line, "浏览…", "sessionBrowse", [=] {
+    auto f = new QFileDialog(d, save ? "保存设置" : "加载设置",
+                             QFileInfo(w->project_path_).absolutePath(),
+                             "XML (*.xml)");
+    f->setOption(QFileDialog::DontUseNativeDialog);
+    f->setAttribute(Qt::WA_DeleteOnClose);
+    f->setAcceptMode(save ? QFileDialog::AcceptSave : QFileDialog::AcceptOpen);
+    f->setFileMode(save ? QFileDialog::AnyFile : QFileDialog::ExistingFile);
+    f->setDefaultSuffix("xml");
+    f->setOption(QFileDialog::DontConfirmOverwrite);
+    connect(f, &QFileDialog::fileSelected, path, &QLineEdit::setText);
+    f->open();
+  });
+  auto model = new QRadioButton("模型数据库（当前 GMP 工程）");
+  model->setObjectName("sessionModel");
+  options->addWidget(model);
+  auto odb = new QRadioButton("ODB（只读）");
+  odb->setEnabled(false);
+  options->addWidget(odb);
+  connect(file, &QRadioButton::toggled, path, &QWidget::setEnabled);
+  connect(file, &QRadioButton::toggled, browse, &QWidget::setEnabled);
+  file->setChecked(true);
+  auto tree = new QTreeWidget;
+  tree->setObjectName("sessionObjects");
+  tree->setHeaderHidden(true);
+  tree->setMaximumHeight(91);
+  auto root = new QTreeWidgetItem(tree, QStringList{"对象"});
+  root->setFlags(root->flags() | Qt::ItemIsUserCheckable |
+                 Qt::ItemIsAutoTristate);
+  auto category = new QTreeWidgetItem(root, QStringList{"显示组"});
+  category->setCheckState(0, Qt::Unchecked);
+  root->setExpanded(true);
+  layout->addWidget(tree);
+  auto replace = new QCheckBox("替换当前会话中的同名显示组");
+  replace->setObjectName("sessionReplace");
+  replace->setVisible(!save);
+  layout->addWidget(replace);
+  auto status =
+      new QLabel(save ? "按类别保存所有结果显示组。保存至模型后还需保存工程。"
+                      : "加载后可在显示组管理器中绘制。");
+  status->setWordWrap(true);
+  status->setObjectName("sessionNotice");
+  layout->addWidget(status);
+  auto row = new QHBoxLayout;
+  layout->addLayout(row);
+  control(row, "确定", "sessionOK", [=] {
+    if (category->checkState(0) != Qt::Checked) {
+      status->setText("请选择显示组");
+      return;
+    }
+    auto name = path->text().trimmed();
+    if (file->isChecked() && (!name.endsWith(".xml", Qt::CaseInsensitive) ||
+                              QFileInfo(name).isDir())) {
+      status->setText("请指定 XML 文件");
+      return;
+    }
+    const QString storage = "visualization/v1";
+    if (save) {
+      auto text = groupsXml(resultGroups);
+      if (text.isEmpty() || resultGroups.empty()) {
+        status->setText("当前没有可保存的显示组");
+        return;
+      }
+      if (file->isChecked()) {
+        if (QFileInfo::exists(name) &&
+            QMessageBox::question(d, "保存会话对象", "替换已有设置文件？",
+                                  QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
+          return;
+        QSaveFile output(name);
+        auto bytes = text.toUtf8();
+        if (!output.open(QIODevice::WriteOnly) ||
+            output.write(bytes) != bytes.size() || !output.commit()) {
+          status->setText("保存失败，请检查文件路径和权限");
+          return;
+        }
+      } else {
+        w->display_groups_.insert(storage, text);
+        w->set_project_dirty(true);
+      }
+    } else {
+      QByteArray bytes;
+      if (file->isChecked()) {
+        QFile input(name);
+        if (!input.open(QIODevice::ReadOnly)) {
+          status->setText("无法打开设置文件");
+          return;
+        }
+        bytes = input.readAll();
+      } else
+        bytes = w->display_groups_.value(storage).toString().toUtf8();
+      Sets imported;
+      if (!readGroups(bytes, imported)) {
+        status->setText("未找到有效的 GMP 显示组定义，保留原会话");
+        return;
+      }
+      for (auto name : imported.keys())
+        if (resultGroups.contains(name) && !replace->isChecked()) {
+          status->setText("存在同名显示组，未加载。请确认是否替换。");
+          return;
+        }
+      resultGroups.insert(imported);
+      updateGroupPlots();
+    }
+    w->statusBar()->showMessage(save ? "显示组已保存" : "显示组已加载", 4000);
+    d->accept();
+  });
+  control(row, "取消", "sessionCancel", [=] { d->reject(); });
+  d->resize(400, d->sizeHint().height());
+  d->open();
+}
+
+void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
+  auto edit = menu->addMenu("编辑");
+  auto plot = menu->addMenu("绘制");
+  auto manager = menu->addAction("管理器…");
+  manager->setObjectName("actionManageResultGroups");
+  connect(manager, &QAction::triggered, this,
+          &CaeViewports::manageResultGroups);
+  auto update = [=] {
+    bool visible = w->module_tabs_->currentIndex() == 11;
+    edit->menuAction()->setVisible(visible);
+    plot->menuAction()->setVisible(visible);
+    manager->setVisible(visible);
+    for (auto m : {edit, plot}) {
+      m->clear();
+      m->setEnabled(!resultGroups.empty());
+      for (const auto &id : resultGroups.keys()) {
+        auto a = m->addAction(QString(id).replace("&", "&&"));
+        connect(a, &QAction::triggered, this, [=] {
+          if (m == edit)
+            editResultGroup(id);
+          else if (!displayResultGroup(w->viewer_, {false, {}, {id}}))
+            w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
+        });
+      }
+    }
+  };
+  connect(menu, &QMenu::aboutToShow, this, update);
+  connect(w->module_tabs_, &QTabBar::currentChanged, this, [=] {
+    if (groupEditor)
+      groupEditor->reject();
+    if (groupManager)
+      groupManager->reject();
+  });
+  for (bool save : {true, false}) {
+    auto action = file->addAction(save ? "保存会话对象…" : "加载会话对象…");
+    action->setObjectName(save ? "saveSessionObjects" : "loadSessionObjects");
+    connect(action, &QAction::triggered, this,
+            [=] { transferResultGroups(save); });
+  }
+}
+} // namespace gmp
+#endif

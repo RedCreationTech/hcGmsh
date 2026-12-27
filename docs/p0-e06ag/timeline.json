@@ -1,0 +1,125 @@
+{
+  "movie": "E06AG.mp4",
+  "sha256": "30029a08ebb2fc631f9d0b31b17dbf7094f86957d18d71b141cc33f5cdac5762",
+  "groups": [
+    {
+      "id": "groups",
+      "title": "结果显示组",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AG-01",
+      "group": "groups",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.8
+    },
+    {
+      "id": "E06AG-02",
+      "group": "groups",
+      "title": "选 Load 步 0.5 和 TEMP。工具 → 显示组 → 创建，按部件实例过滤 West-1",
+      "start": 3.8,
+      "end": 8.1
+    },
+    {
+      "id": "E06AG-03",
+      "group": "groups",
+      "title": "替换为 West-1。另存为保存当前视口，命名为 West",
+      "start": 8.1,
+      "end": 11.7
+    },
+    {
+      "id": "E06AG-04",
+      "group": "groups",
+      "title": "列表改选 East-1。选择另存为只保存所选实例，视口仍为西侧",
+      "start": 11.7,
+      "end": 15.75
+    },
+    {
+      "id": "E06AG-05",
+      "group": "groups",
+      "title": "添加东侧，再与东侧相交。切到 Load 步末帧，检查只显示东侧温度",
+      "start": 15.75,
+      "end": 19.9
+    },
+    {
+      "id": "E06AG-06",
+      "group": "groups",
+      "title": "项目选全部，异或反转到西侧。添加东侧后移除西侧，核对东侧",
+      "start": 19.9,
+      "end": 26.65
+    },
+    {
+      "id": "E06AG-07",
+      "group": "groups",
+      "title": "显示组管理器 → 绘制 West。添加 East，在下方实例列表移除 East",
+      "start": 26.65,
+      "end": 33.75
+    },
+    {
+      "id": "E06AG-08",
+      "group": "groups",
+      "title": "复制 West 并重命名为 Pair。编辑副本，添加东侧后确定",
+      "start": 33.75,
+      "end": 44.55
+    },
+    {
+      "id": "E06AG-09",
+      "group": "groups",
+      "title": "再次编辑 Pair，移除 West-1 后取消。组定义和视口应恢复",
+      "start": 44.55,
+      "end": 51.25
+    },
+    {
+      "id": "E06AG-10",
+      "group": "groups",
+      "title": "新建视口并单独绘制 East。来回切换，左侧保留 West，右侧保留 East",
+      "start": 51.25,
+      "end": 61.5
+    },
+    {
+      "id": "E06AG-11",
+      "group": "groups",
+      "title": "文件 → 保存会话对象。勾选对象下的显示组，保存本轮全部三组到 XML",
+      "start": 61.5,
+      "end": 64.95
+    },
+    {
+      "id": "E06AG-12",
+      "group": "groups",
+      "title": "加载同名设置时提示冲突，取消。再试损坏的文件，当前定义不变",
+      "start": 64.95,
+      "end": 73.8
+    },
+    {
+      "id": "E06AG-13",
+      "group": "groups",
+      "title": "删除会话显示组，再从 XML 加载，重新绘制 East",
+      "start": 73.8,
+      "end": 84.3
+    },
+    {
+      "id": "E06AG-14",
+      "group": "groups",
+      "title": "保存会话对象到模型数据库，再保存工程。清空会话组后重开工程",
+      "start": 84.3,
+      "end": 92.55
+    },
+    {
+      "id": "E06AG-15",
+      "group": "groups",
+      "title": "从模型数据库加载会话组。打开实例顺序相反的模拟库，按名称重新绘制 West",
+      "start": 92.55,
+      "end": 107.3
+    },
+    {
+      "id": "E06AG-16",
+      "group": "groups",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 107.3,
+      "end": 112.35
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="East">
+        <member>I:East-1</member>
+    </group>
+    <group name="Pair">
+        <member>I:East-1</member>
+        <member>I:West-1</member>
+    </group>
+    <group name="West">
+        <member>I:West-1</member>
+    </group>
+</gmp-display-groups>

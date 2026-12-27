@@ -140,7 +140,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pick_axes",
                               "nodal",
                               "deck",
-                              "symbol_limits"}[scenario],
+                              "symbol_limits",
+                              "groups"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -172,7 +173,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 74   ? "E06AF"
+      qInfo().noquote() << (scenario == 75   ? "E06AG"
+                            : scenario == 74 ? "E06AF"
                             : scenario == 73 ? "E06AE"
                             : scenario == 72 ? "E06AD"
                             : scenario == 71 ? "E06AC"
@@ -624,7 +626,8 @@ $EndElements
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
-      scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73) {
+      scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
+      scenario == 75) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -739,6 +742,247 @@ $EndElements
       checkBridge();
       button("caeClose");
     };
+    if (scenario == 75) {
+      const auto xml = dir + "/groups.xml";
+      QFile trace(dir + "/groups.csv");
+      check(trace.open(QIODevice::WriteOnly), "group trace");
+      QTextStream csv(&trace);
+      csv.setRealNumberPrecision(16);
+      csv << "stage,frame,x,y,z,u3,temp\n";
+      auto sample = [&](QString stage, int mask) {
+        auto mesh = viewer_->geom_->GetOutput();
+        auto u = mesh->GetPointData()->GetArray("U");
+        auto t = mesh->GetPointData()->GetArray("TEMP");
+        auto n = mesh->GetNumberOfPoints();
+        check(n == (mask == 3 ? 16 : 8) && u && t &&
+                  mesh->GetNumberOfCells() == n * 6 / 8,
+              stage + " points " + QString::number(n));
+        for (vtkIdType i = 0; i < n; ++i) {
+          double p[3];
+          mesh->GetPoint(i, p);
+          check(mask & (p[0] < 2.2 ? 1 : 2), stage + " wrong instance");
+          csv << stage << ',' << viewer_->current_time_step_index() << ','
+              << p[0] << ',' << p[1] << ',' << p[2] << ','
+              << u->GetComponent(i, 2) << ',' << t->GetComponent(i, 0) << '\n';
+        }
+        csv.flush();
+        wait(660);
+      };
+      auto chooseList = [&](QString id, QString name) {
+        auto list = qobject_cast<QListWidget *>(get(id));
+        auto values = list->findItems(name, Qt::MatchExactly);
+        check(values.size() == 1 && !values.first()->isHidden(),
+              id + " " + name);
+        click(list->viewport(), list->visualItemRect(values.first()).center());
+      };
+      auto pick = [&](QString name) { chooseList("resultGroupItems", name); };
+      auto saved = [&](QString name) { chooseList("savedResultGroups", name); };
+      auto name = [&](QString value) {
+        input("resultGroupName", value);
+        button("groupNameOK");
+      };
+      auto manager = [&] { action("actionManageResultGroups"); };
+      auto closeManager = [&] { button("resultManagerClose"); };
+      auto transfer = [&](bool save, QString file) {
+        action(save ? "saveSessionObjects" : "loadSessionObjects");
+        if (file.isEmpty()) {
+          auto b = get("sessionModel");
+          click(b, {9, b->height() / 2});
+        } else
+          input("sessionFilePath", file);
+        auto tree = qobject_cast<QTreeWidget *>(get("sessionObjects"));
+        auto item = tree->topLevelItem(0)->child(0);
+        auto rect = tree->visualItemRect(item);
+        click(tree->viewport(), {rect.x() + 10, rect.center().y()});
+        check(item->checkState(0) == Qt::Checked, "display group category");
+        wait(550);
+        button("sessionOK");
+      };
+      auto drop = [&] {
+        manager();
+        auto list = qobject_cast<QListWidget *>(get("savedResultGroups"));
+        list->selectAll();
+        wait();
+        button("resultGroupDelete");
+        button("deleteGroupsYes");
+        check(!list->count() &&
+                  viewer_->geom_->GetOutput()->GetNumberOfPoints() == 16,
+              "delete all groups and restore both instances");
+        closeManager();
+      };
+      mark("选 Load 步 0.5 和 TEMP。工具 → 显示组 → 创建，按部件实例过滤 "
+           "West-1");
+      select("caePrimaryField", primary->findData("P:TEMP"));
+      select("caeFrame", 1);
+      button("caeBack");
+      sample("all", 3);
+      action("actionCreateDisplayGroup");
+      input("resultGroupFilter", "W*");
+      pick("West-1");
+      mark("替换为 West-1。另存为保存当前视口，命名为 West");
+      button("resultGroupOp0");
+      sample("west", 1);
+      button("resultGroupSave");
+      name("West");
+      mark("列表改选 East-1。选择另存为只保存所选实例，视口仍为西侧");
+      input("resultGroupFilter", "");
+      pick("East-1");
+      button("resultGroupSaveSelection");
+      name("East");
+      sample("selection", 1);
+      mark("添加东侧，再与东侧相交。切到 Load 步末帧，检查只显示东侧温度");
+      button("resultGroupOp1");
+      sample("union", 3);
+      button("resultGroupOp3");
+      sample("intersection", 2);
+      viewer_->set_time_step_index(2);
+      wait();
+      sample("frame", 2);
+      mark("项目选全部，异或反转到西侧。添加东侧后移除西侧，核对东侧");
+      chooseList("resultGroupKind", "全部");
+      button("resultGroupOp4");
+      sample("invert", 1);
+      chooseList("resultGroupKind", "部件实例");
+      pick("East-1");
+      button("resultGroupOp1");
+      pick("West-1");
+      button("resultGroupOp2");
+      sample("remove", 2);
+      button("resultGroupDismiss");
+      mark("显示组管理器 → 绘制 West。添加 East，在下方实例列表移除 East");
+      manager();
+      saved("West");
+      button("resultGroupPlot");
+      sample("plot", 1);
+      saved("East");
+      button("resultGroupAdd");
+      sample("add", 3);
+      chooseList("plottedResultGroups", "East");
+      button("resultGroupRemove");
+      sample("detach", 1);
+      mark("复制 West 并重命名为 Pair。编辑副本，添加东侧后确定");
+      saved("West");
+      button("resultGroupCopy");
+      name("Copy");
+      saved("Copy");
+      button("resultGroupRename");
+      name("Pair");
+      saved("Pair");
+      button("resultGroupEdit");
+      pick("East-1");
+      button("resultGroupOp1");
+      button("resultGroupOK");
+      saved("Pair");
+      button("resultGroupPlot");
+      sample("edit", 3);
+      mark("再次编辑 Pair，移除 West-1 后取消。组定义和视口应恢复");
+      saved("Pair");
+      button("resultGroupEdit");
+      pick("West-1");
+      button("resultGroupOp2");
+      sample("preview", 2);
+      button("resultGroupDismiss");
+      sample("cancel", 3);
+      saved("West");
+      button("resultGroupPlot");
+      closeManager();
+      mark("新建视口并单独绘制 East。来回切换，左侧保留 West，右侧保留 East");
+      action("viewportCreate");
+      sample("inherited", 1);
+      manager();
+      saved("East");
+      button("resultGroupPlot");
+      closeManager();
+      action("selectViewport1");
+      sample("left", 1);
+      action("selectViewport2");
+      sample("right", 2);
+      action("viewportDeleteCurrent");
+      sample("leftAgain", 1);
+      mark("文件 → 保存会话对象。勾选对象下的显示组，保存本轮全部三组到 XML");
+      transfer(true, xml);
+      check(fileText(xml).contains("West-1") &&
+                fileText(xml).contains("East-1"),
+            "xml groups");
+      mark("加载同名设置时提示冲突，取消。再试损坏的文件，当前定义不变");
+      transfer(false, xml);
+      check(
+          qobject_cast<QLabel *>(get("sessionNotice"))->text().contains("同名"),
+          "conflict");
+      button("sessionCancel");
+      QFile bad(dir + "/bad.xml");
+      check(bad.open(QIODevice::WriteOnly), "invalid XML");
+      bad.write(fileText(xml).toUtf8().left(140));
+      bad.close();
+      transfer(false, bad.fileName());
+      check(
+          qobject_cast<QLabel *>(get("sessionNotice"))->text().contains("有效"),
+          "invalid XML rejected");
+      button("sessionCancel");
+      sample("error", 1);
+      mark("删除会话显示组，再从 XML 加载，重新绘制 East");
+      drop();
+      transfer(false, xml);
+      manager();
+      saved("East");
+      button("resultGroupPlot");
+      closeManager();
+      sample("xml", 2);
+      mark("保存会话对象到模型数据库，再保存工程。清空会话组后重开工程");
+      transfer(true, {});
+      check(display_groups_.contains("visualization/v1") &&
+                readJobs() == initial && model_session_.revision() == rev,
+            "stage groups");
+      auto project = project_path_;
+      check(save_project(project), "save groups");
+      drop();
+      display_groups_.remove("visualization/v1");
+      check(load_project(project) &&
+                display_groups_.contains("visualization/v1"),
+            "restore project");
+      // Reopening a project starts a new model session.
+      args = scope();
+      args["kind"] = "Jobs";
+      const auto reopened = readJobs();
+      check(initial.size() == 1 && reopened.size() == 1 &&
+                reopened.first()["id"] == initial.first()["id"] &&
+                reopened.first()["params"] == initial.first()["params"] &&
+                reopened.first()["params"]["job_id"] == "example_domains",
+            "archived job after reload");
+      initial = reopened;
+      rev = model_session_.revision();
+      wait();
+      mark("从模型数据库加载会话组。打开实例顺序相反的模拟库，按名称重新绘制 "
+           "West");
+      transfer(false, {});
+      auto reversed = dir + "/Reversed.odb";
+      QFile reverse(reversed);
+      auto raw = fileText(fixture);
+      check(raw.contains("\"West-1\",\"East-1\"") &&
+                reverse.open(QIODevice::WriteOnly),
+            "reverse fixture");
+      reverse.write(
+          raw.replace("\"West-1\",\"East-1\"", "\"East-1\",\"West-1\"")
+              .toUtf8());
+      reverse.close();
+      open("Reversed.odb");
+      select("caeFrame", 1);
+      button("caeBack");
+      manager();
+      saved("West");
+      button("resultGroupPlot");
+      sample("reversed", 2);
+      saved("Pair");
+      button("resultGroupPlot");
+      sample("restored", 3);
+      closeManager();
+      check(fileText(path) == fileText(fixture), "read only ODB");
+      checkMcpFrame();
+      qInfo("E06AG PASS saved display groups, Boolean operations, views, XML, "
+            "project, reversed instances and MCP");
+      qInfo("cae_ui_e06_groups PASS");
+      return;
+    }
     if (scenario == 73) {
       const auto source = QFileInfo(path).fileName();
       const auto anglePath = dir + "/axes/Angle.inp";
