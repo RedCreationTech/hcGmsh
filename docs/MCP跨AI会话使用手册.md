@@ -588,6 +588,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 源模型的原件侧壁和顶面都是 Front，镜像件侧壁是 Back。顶层 LocalPair 反选后，原件的两张面均为 Back，镜像件侧壁为 Front。继承表面的定义保留在源模型。两组是否使用同一批单元请运行复测手册中的网格脚本核对。
 
+### AO　核对同一表面中的壳面和实体外表面
+
+按 [E03L 共选](p0-e03l/verification.md)分别停在选择双侧后、改成紫色后和重开取消后。每次重开先获取当前会话。
+
+> 只读调用 cae_session_get 和 cae_model_read，读取 Assembly 与 Selections。找出 Mixed，将 instance_regions 中的实例 ID 对应到实例名，逐项列出面引用、是否有 @shell: 标记，以及 surface_sides 中同一实例、同一面的值。检查实体顶面没有选侧字段、壳面有且只有一条方向记录。不要修改模型，也不要提交作业。
+
+预期第一次为 Both，后两次为 Back。实体顶面方向固定，仍计入两个选中面。切换 Top 后重新查询 Assembly，确认引用源模型。继承表面的几何成员请用复测页的网格脚本检查，方向以源模型中的 Mixed 为准。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

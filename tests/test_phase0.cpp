@@ -2197,6 +2197,31 @@ void test_project_store_contract(TestContext& test) {
     test.expect(gmp::surfaceSummary(mirrored) ==
                     "几何表面 · 3 个面 · 源面正侧 1，反侧 1，双侧 1",
                 "count the same surface independently for each instance");
+    auto mixed = params;
+    const QString outerFace = "@boundary:2:outer",
+                  innerFace = "@boundary:2:inner@inner:F";
+    mixed["instance_regions"] =
+        QVariantMap{{"a", QStringList{skin, outerFace}}};
+    auto invalid = [&] {
+      return gmp::assemblyGroupSpecs(mixed).first().toMap().contains(
+          "inheritance_error");
+    };
+    test.expect(!invalid() &&
+                    gmp::surfaceSummary(mixed).contains("实体外表面 1"),
+                "keep fixed exterior on mixed surfaces");
+    for (auto face : {outerFace, innerFace, cap}) {
+      mixed["surface_sides"] =
+          QVariantMap{{"a", QVariantMap{{skin, "Both"}, {face, "Both"}}}};
+      test.expect(invalid(), "reject side for fixed or unselected face");
+    }
+    mixed["instance_regions"] =
+        QVariantMap{{"a", QStringList{skin, innerFace}}};
+    mixed["surface_sides"] =
+        QVariantMap{{"a", QVariantMap{{skin, "Both"}, {innerFace, "Both"}}}};
+    test.expect(invalid(), "reject both sides of internal face");
+    mixed["surface_sides"] = params["surface_sides"];
+    test.expect(invalid(), "reject missing internal side");
+    qInfo("E03L PASS mixed surface exterior count and invalid side rejection");
     params.remove("surface_sides");
     test.expect(gmp::surfaceSummary(params).contains("1 个面需重新选侧"),
                 "report a lost surface side");

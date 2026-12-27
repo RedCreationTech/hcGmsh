@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E03L　椭圆柱壳与实体顶面的组合选侧 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E03L</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E03L　椭圆柱壳与实体顶面的组合选侧</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E03L.mp4", "sha256": "6c2ab34d7615cf1067534a67395015968d643671f657a144b39971efbf1ab41d", "groups": [{"id": "mixedsides", "title": "壳体共选", "start": 0.0}], "rows": [{"id": "E03L-01", "group": "mixedsides", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E03L-02", "group": "mixedsides", "title": "绘制半径 20 mm 的圆，拉伸 48 mm", "start": 2.4, "end": 8.1}, {"id": "E03L-03", "group": "mixedsides", "title": "从实体生成壳，检查圆柱侧面和两个平端面", "start": 8.1, "end": 11.75}, {"id": "E03L-04", "group": "mixedsides", "title": "新建 30 × 30 mm 的方形截面，拉伸 48 mm 作为实体", "start": 11.75, "end": 19.1}, {"id": "E03L-05", "group": "mixedsides", "title": "创建独立壳实例。沿 X、Y、Z 分别缩放 1.5、0.75、1.25", "start": 19.1, "end": 25.15}, {"id": "E03L-06", "group": "mixedsides", "title": "装入独立实体，向 X 正向平移 70 mm", "start": 25.15, "end": 29.55}, {"id": "E03L-07", "group": "mixedsides", "title": "工具 → 表面 → 创建 Mixed。选椭圆柱侧面，Shift 加选方块顶面", "start": 29.55, "end": 32.55}, {"id": "E03L-08", "group": "mixedsides", "title": "中键完成。棕紫两色只用于壳面，橙色实体外表面方向固定", "start": 32.55, "end": 35.9}, {"id": "E03L-09", "group": "mixedsides", "title": "保存重开，双击 Mixed。把壳面从两侧改为紫色一侧", "start": 35.9, "end": 41.15}, {"id": "E03L-10", "group": "mixedsides", "title": "再次重开。确认上次选侧已恢复，取消编辑并复核 MCP", "start": 41.15, "end": 46.6}, {"id": "E03L-11", "group": "mixedsides", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 46.6, "end": 49.6}, {"id": "E03L-12", "group": "mixedsides", "title": "在 Top 引用源模型，上移 12 mm，绕 Z 轴旋转 90°", "start": 49.6, "end": 57.7}, {"id": "E03L-13", "group": "mixedsides", "title": "构建装配，生成三维网格。核对椭圆柱侧壁和实体顶面节点", "start": 57.7, "end": 60.75}, {"id": "E03L-14", "group": "mixedsides", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 60.75, "end": 64.75}]}, docs={"mixedsides": "<h1 id=\"e03l-椭圆柱壳与实体顶面的组合选侧\">E03L　椭圆柱壳与实体顶面的组合选侧<\/h1>\n<p><a href=\"index.html\">分步实录<\/a> · <a href=\"checks.txt\">测试回执<\/a> · <a href=\"mixed.msh\">三维网格<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端第 64 项<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余清单<\/a><\/p>\n<p>对照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-sethelpcreatesurf.htm\">创建几何表面<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-picconcside.htm\">选择表面的一侧<\/a>。本例关注同一几何表面包含壳面与实体外表面时，用户能否辨别哪些面需要选侧。<\/p>\n<h2 id=\"按录像复测\">按录像复测<\/h2>\n<ol type=\"1\">\n<li>以原点为圆心绘制半径 20 mm 的圆，拉伸 48 mm。从实体生成壳。另建方块，截面从 (−15, −15) 到 (15, 15)，拉伸 48 mm。<\/li>\n<li>分别创建独立实例，种子设为 4 mm。把壳实例沿 X、Y、Z 分别缩放到 1.5、0.75、1.25 倍。方块沿 X 正向平移 70 mm。<\/li>\n<li>选择工具 → 表面 → 创建。输入 Mixed，选择几何并继续。点击椭圆柱侧壁，按住 Shift 加选方块顶面。中键结束选面，检查棕紫选侧按钮和方向固定的橙色顶面。返回上一步应保留两个面，再按中键，选两侧。<\/li>\n<li>保存重开。双击 Mixed，按中键，选紫色。再次保存重开，检查壳面上次保留的一侧显示为棕色。取消后构建装配，按 <a href=\"../MCP跨AI会话使用手册.md\">MCP 手册 AO 节<\/a>回读源模型。<\/li>\n<li>新建 Top 并引用源模型，沿 Z 正向平移 12 mm，绕 Z 轴转 90°。保存重开，构建装配并生成三维网格。检查继承的 Model-1-1.Mixed 组及顶层 MCP 会话。<\/li>\n<\/ol>\n<h2 id=\"核对依据\">核对依据<\/h2>\n<ul>\n<li>源模型中有两个实例各一张面。只有壳面记录方向，依次为 Both、Back，取消编辑后仍为 Back。顶层引用路径仍指向两个不同实例。<\/li>\n<li>旋转后侧壁满足 (x/15)² + (y/30)² = 1，高度 12～72 mm。方块顶面在 z = 60 mm，x 为 −15～15 mm，y 为 55～85 mm。复查侧壁的 1400 个三角形和顶面的 64 个四边形，排除端盖、侧边和底面。网格本身只证明选区归属，方向另由模型记录核对。<\/li>\n<li>工程定向测试拒绝遗漏选侧、给固定面或已移除的面附加方向，以及内部面选择双侧。<\/li>\n<\/ul>\n<p>在仓库或解压后的验收包根目录执行以下命令。视频检查需要 FFmpeg。<\/p>\n<pre class=\"sh\"><code>python3 -B tests/verify_mixed_sides.py --video<\/code><\/pre>\n<p>在已构建的开发目录复跑定向测试。<\/p>\n<pre class=\"sh\"><code>ctest --test-dir build -R &#39;^gmp_project_store$&#39; --output-on-failure\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=part_ui_e03_mixed_sides GMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot; ./build/gmp_ise<\/code><\/pre>\n<p>橙色固定面提示和实例缩放是本机实现。双端复核时可直接创建同尺寸的椭圆柱壳，记录 Abaqus 版本、混合选择限制、两侧选项是否可用及实际颜色。双侧在 Abaqus 中有适用条件。本轮未验证 Windows 与 Abaqus 实机表现、任意自由曲面或有向压力及接触求解，也未提交计算作业。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

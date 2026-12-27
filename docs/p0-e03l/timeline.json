@@ -1,0 +1,111 @@
+{
+  "movie": "E03L.mp4",
+  "sha256": "6c2ab34d7615cf1067534a67395015968d643671f657a144b39971efbf1ab41d",
+  "groups": [
+    {
+      "id": "mixedsides",
+      "title": "壳体共选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03L-01",
+      "group": "mixedsides",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E03L-02",
+      "group": "mixedsides",
+      "title": "绘制半径 20 mm 的圆，拉伸 48 mm",
+      "start": 2.4,
+      "end": 8.1
+    },
+    {
+      "id": "E03L-03",
+      "group": "mixedsides",
+      "title": "从实体生成壳，检查圆柱侧面和两个平端面",
+      "start": 8.1,
+      "end": 11.75
+    },
+    {
+      "id": "E03L-04",
+      "group": "mixedsides",
+      "title": "新建 30 × 30 mm 的方形截面，拉伸 48 mm 作为实体",
+      "start": 11.75,
+      "end": 19.1
+    },
+    {
+      "id": "E03L-05",
+      "group": "mixedsides",
+      "title": "创建独立壳实例。沿 X、Y、Z 分别缩放 1.5、0.75、1.25",
+      "start": 19.1,
+      "end": 25.15
+    },
+    {
+      "id": "E03L-06",
+      "group": "mixedsides",
+      "title": "装入独立实体，向 X 正向平移 70 mm",
+      "start": 25.15,
+      "end": 29.55
+    },
+    {
+      "id": "E03L-07",
+      "group": "mixedsides",
+      "title": "工具 → 表面 → 创建 Mixed。选椭圆柱侧面，Shift 加选方块顶面",
+      "start": 29.55,
+      "end": 32.55
+    },
+    {
+      "id": "E03L-08",
+      "group": "mixedsides",
+      "title": "中键完成。棕紫两色只用于壳面，橙色实体外表面方向固定",
+      "start": 32.55,
+      "end": 35.9
+    },
+    {
+      "id": "E03L-09",
+      "group": "mixedsides",
+      "title": "保存重开，双击 Mixed。把壳面从两侧改为紫色一侧",
+      "start": 35.9,
+      "end": 41.15
+    },
+    {
+      "id": "E03L-10",
+      "group": "mixedsides",
+      "title": "再次重开。确认上次选侧已恢复，取消编辑并复核 MCP",
+      "start": 41.15,
+      "end": 46.6
+    },
+    {
+      "id": "E03L-11",
+      "group": "mixedsides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 46.6,
+      "end": 49.6
+    },
+    {
+      "id": "E03L-12",
+      "group": "mixedsides",
+      "title": "在 Top 引用源模型，上移 12 mm，绕 Z 轴旋转 90°",
+      "start": 49.6,
+      "end": 57.7
+    },
+    {
+      "id": "E03L-13",
+      "group": "mixedsides",
+      "title": "构建装配，生成三维网格。核对椭圆柱侧壁和实体顶面节点",
+      "start": 57.7,
+      "end": 60.75
+    },
+    {
+      "id": "E03L-14",
+      "group": "mixedsides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 60.75,
+      "end": 64.75
+    }
+  ]
+}

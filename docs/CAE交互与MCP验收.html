@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e03k/E03K.mp4">E03K　镜像圆柱壳与平端面选侧</a><small><a href="p0-e03k/index.html" aria-label="E03K 分章播放">分章播放</a></small></span><span><a href="p0-e03j/E03J.mp4">E03J　壳面与内部面选侧</a><small><a href="p0-e03j/index.html" aria-label="E03J 分章播放">分章播放</a></small></span><span><a href="p0-e07x/E07X.mp4">E07X　XY 曲线样式与自动配色</a><small><a href="p0-e07x/index.html" aria-label="E07X 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e03l/E03L.mp4">E03L　椭圆柱壳与实体顶面的组合选侧</a><small><a href="p0-e03l/index.html" aria-label="E03L 分章播放">分章播放</a></small></span><span><a href="p0-e03k/E03K.mp4">E03K　镜像圆柱壳与平端面选侧</a><small><a href="p0-e03k/index.html" aria-label="E03K 分章播放">分章播放</a></small></span><span><a href="p0-e03j/E03J.mp4">E03J　壳面与内部面选侧</a><small><a href="p0-e03j/index.html" aria-label="E03J 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -366,6 +366,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e03k/index.html#E03K-01">E03K 00:00.00～01:12.10</a> 镜像圆柱壳，选择两侧壁和原件顶面，翻转镜像侧壁。顶层新建本地表面并反选</td>
 <td>对照<a href="p0-e03k/verification.md">方向表</a>和<a href="p0-e03k/curves.msh">导出网格</a>，核对 22.15、24.23、52.75、54.58、63.80 秒的颜色、重开后模型树及 MCP 方向记录。记录两端镜像、翻转及面成员差异</td>
 </tr>
+<tr>
+<td>64</td>
+<td>按 <a href="p0-e03l/index.html#E03L-01">E03L 00:00.00～01:04.75</a> 加选椭圆柱侧壁和实体顶面，壳面从两侧改为紫色，重开取消编辑并在 Top 旋转装配</td>
+<td>对照<a href="p0-e03l/verification.md">复测步骤</a>和<a href="p0-e03l/mixed.msh">三维网格</a>，对比 33.30 秒及 44.95 秒两帧，记录双端组合选面限制和可选颜色。核对实体顶面方向保持固定，侧壁与顶面单元均完整，MCP 只为壳面记录方向</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -382,7 +387,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～63 逐行复制</td>
+<td>01～64 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -608,7 +613,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e03j/E03J.mp4">整片播放</a>　<a href="p0-e03j/timeline.json">时间索引</a></small></article><article><span>E03K</span><h2>镜像圆柱壳与平端面选侧</h2>
         <small>1 章　·　15 段　·　约 01:12</small>
         <p>翻转镜像圆柱侧面，在顶层反选本地表面，复核两层引用后的颜色、网格节点、面单元和 MCP。</p><a href="p0-e03k/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e03k/E03K.mp4">整片播放</a>　<a href="p0-e03k/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e03k/E03K.mp4">整片播放</a>　<a href="p0-e03k/timeline.json">时间索引</a></small></article><article><span>E03L</span><h2>椭圆柱壳与实体顶面的组合选侧</h2>
+        <small>1 章　·　14 段　·　约 01:05</small>
+        <p>区分待选侧壳面和方向固定的实体外表面，切换双侧与单侧，重开后核对顶层混合网格及 MCP。</p><a href="p0-e03l/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e03l/E03L.mp4">整片播放</a>　<a href="p0-e03l/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -840,6 +848,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E03</td>
 <td><a href="p0-e03k/index.html">E03K 实录</a> · <a href="p0-e03k/verification.md">复测</a></td>
 <td>镜像圆柱侧面与平端面混选、翻转和两层装配重开。反选后的本地表面与继承表面具有相同的 1143 个节点和 2188 个面单元，颜色与 MCP 复核通过。</td>
+</tr>
+<tr>
+<td>E03</td>
+<td><a href="p0-e03l/index.html">E03L 实录</a> · <a href="p0-e03l/verification.md">复测</a></td>
+<td>非等比缩放圆柱壳与实体顶面共选。核对壳面双侧改反侧、固定外表面提示、取消与重开、MCP 及顶层 1400 个三角形和 64 个四边形。</td>
 </tr>
 <tr>
 <td>E04</td>
@@ -1129,7 +1142,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E03</td>
-<td>自由曲面、非等比缩放与壳体和实体共选的双端对照、有向接触与压力求解映射、网格表面与孤立网格集的继承、多次修改源形状后的选区迁移、同一子实例内的重合项消歧</td>
+<td>自由曲面、壳面与内部面共选、非等比缩放壳面与实体外表面共选的双端限制及颜色对照、有向接触与压力求解映射、网格表面与孤立网格集的继承、多次修改源形状后的选区迁移、同一子实例内的重合项消歧</td>
 <td>客户嵌套装配重开，核对材料轴、网格、跨实例载荷及真实求解</td>
 </tr>
 <tr>

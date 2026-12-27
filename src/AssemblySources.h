@@ -36,6 +36,9 @@ inline QString surfaceSummary(const QVariantMap &params) {
                   .arg(front)
                   .arg(back)
                   .arg(both);
+  int exterior = total - front - back - both - missing;
+  if (exterior && exterior != total)
+    result += QString(" · 实体外表面 %1").arg(exterior);
   if (missing)
     result += QString(" · %1 个面需重新选侧").arg(missing);
   return result;
@@ -50,6 +53,30 @@ inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
 // Resolve a mixed geometry set to dimension-specific Gmsh physical groups.
 // The persisted set remains a single selection in the model tree.
 inline QVariantList assemblyGroupSpecs(const QVariantMap &fields) {
+  if (fields.value("type") == "InstanceSurface") {
+    const auto members = fields.value("instance_regions").toMap();
+    auto sides = fields.value("surface_sides").toMap();
+    bool valid = true;
+    for (auto it = members.cbegin(); it != members.cend(); ++it) {
+      auto byFace = sides.take(it.key()).toMap();
+      for (const auto &ref : it.value().toStringList()) {
+        const bool shell = ref.contains("@shell:");
+        if (!shell && !ref.contains("@inner:"))
+          continue;
+        const auto side = byFace.take(ref).toString();
+        if (side != "Front" && side != "Back" && !(side == "Both" && shell))
+          valid = false;
+      }
+      if (!byFace.isEmpty())
+        valid = false;
+    }
+    if (!valid || !sides.isEmpty()) {
+      auto invalid = fields;
+      invalid["inheritance_error"] = fields.value("name").toString() +
+                                     " · 面与选侧记录不匹配，请重新编辑表面";
+      return {invalid};
+    }
+  }
   if (!fields.contains("regions_by_dim"))
     return {fields};
   QVariantList groups;
@@ -233,9 +260,6 @@ inheritedAssemblyGroups(const QVariantMap &instance,
                                       .toMap()
                                       .value(ref)
                                       .toString();
-                if (side != "Front" && side != "Back" &&
-                    !(side == "Both" && ref.contains("@shell:")))
-                  valid = false;
                 sides[keys.last()] = side;
               }
             } else {

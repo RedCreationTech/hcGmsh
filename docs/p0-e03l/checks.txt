@@ -1,0 +1,18 @@
+part_ui_e03_mixed_sides
+E03L PASS MCP shell Both and fixed solid exterior
+E03L PASS MCP shell Both and fixed solid exterior
+E03L PASS MCP shell Back and fixed solid exterior
+E03L PASS MCP shell Back and fixed solid exterior
+MCP 只读自测通过 · 握手、工具清单、会话和 13 个对象一致 · 版本 8
+E03L PASS nested mixed mesh, wall nodes 737 top nodes 81
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_e03_mixed_sides PASS
+1/1 Test #4: gmp_project_store ................   Passed    0.44 sec
+
+ctest --test-dir build -R '^gmp_project_store$' --output-on-failure
+E03L PASS mixed surface exterior count and invalid side rejection
+Test Passed.
+Mixed mesh PASS 1400 polygons of size 3, 737 nodes
+Mixed mesh PASS 64 polygons of size 4, 81 nodes
+Mixed capture PASS E03L-08 at 33.30s brown purple orange
+Mixed capture PASS E03L-10 at 44.95s purple brown orange

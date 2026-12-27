@@ -746,8 +746,16 @@ class AssemblyWorkflow final : public QObject {
           tint(back, !reverse);
           it.key()->SetBackfaceProperty(back);
         } else {
-          paint->SetColor(.46, .64, .75);
-          paint->SetOpacity(chosen ? .28 : .09);
+          if (chosen) {
+            // Keep fixed exterior faces distinct from the brown side at grazing
+            // angles.
+            paint->LightingOff();
+            paint->SetColor(1., .62, .06);
+            paint->SetOpacity(.78);
+          } else {
+            paint->SetColor(.46, .64, .75);
+            paint->SetOpacity(.09);
+          }
         }
         continue;
       }
@@ -764,14 +772,28 @@ class AssemblyWorkflow final : public QObject {
     }
     v->render_window_->Render();
     w->statusBar()->clearMessage();
+    int selectedCount = 0, exterior = 0, shells = 0;
+    for (int i = 0; i < localList->count(); ++i) {
+      auto row = localList->item(i);
+      if (!row->isSelected())
+        continue;
+      ++selectedCount;
+      if (row->data(FaceOwners) == 1)
+        ++exterior;
+      else if (row->data(FaceOwners) == 0)
+        ++shells;
+    }
     if (pickingSide()) {
-      say(flipSide->isChecked() ? "点选要翻转的面，再选择颜色"
-                                : "选择表面的一侧");
+      QString message = flipSide->isChecked() ? "点选要翻转的面，再选择颜色"
+                                              : "选择表面的一侧";
+      if (exterior) {
+        if (!flipSide->isChecked() && shells + exterior == selectedCount)
+          message = "选择壳面的一侧";
+        message += QString(" · %1 个橙色实体外表面方向固定").arg(exterior);
+      }
+      say(message);
       return;
     }
-    int selectedCount = 0;
-    for (int i = 0; i < localList->count(); ++i)
-      selectedCount += localList->item(i)->isSelected();
     say((localList->property("exteriorFaces").toBool()
              ? QString("请选择几何面 · 已选 %1 个面 · Shift 加选，Ctrl "
                        "减选 · 中键完成")
@@ -1959,6 +1981,7 @@ class AssemblyWorkflow final : public QObject {
     auto brown = sideButton("Brown", "棕色", "#a45124");
     auto purple = sideButton("Purple", "紫色", "#8834b8");
     auto both = sideButton("Both", "两侧");
+    both->setToolTip("仅壳面采用两侧，实体外表面方向保持不变");
     auto back = sideButton("Back", "上一步");
     connect(back, &QPushButton::clicked, form, [this] {
       sideBar->hide();

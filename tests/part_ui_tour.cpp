@@ -92,7 +92,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 29   ? "/mirrorsides"
+  QString clip = dir + (batchB == 30   ? "/mixedsides"
+                        : batchB == 29 ? "/mirrorsides"
                         : batchB == 28 ? "/surfacesides"
                         : batchB == 27 ? "/bulkconstraints"
                         : batchB == 26 ? "/foldtangent"
@@ -275,7 +276,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 29   ? "E03K"
+      qInfo().noquote() << (batchB == 30   ? "E03L"
+                            : batchB == 29 ? "E03K"
                             : batchB == 28 ? "E03J"
                             : batchB == 27 ? "E02K"
                             : batchB == 26 ? "E02J"
@@ -3427,10 +3429,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     };
     if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
         batchB == 23 || batchB == 24 || batchB == 25 || batchB == 28 ||
-        batchB == 29) {
+        batchB == 29 || batchB == 30) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
-      if (batchB == 29) {
+      if (batchB == 29 || batchB == 30) {
         mark("绘制半径 20 mm 的圆，拉伸 48 mm");
         tool("circle");
         coord(0, 0);
@@ -3572,7 +3574,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(950);
         check(active_model_name_ == name, "wrong model");
       };
-      if (batchB == 29) {
+      if (batchB == 29 || batchB == 30) {
         const auto base = active_model_name_;
         mark("从实体生成壳，检查圆柱侧面和两个平端面");
         module_tabs_->setCurrentIndex(1);
@@ -3590,6 +3592,193 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           .split(' ', Qt::SkipEmptyParts)
                           .size() == 3,
               "cylindrical shell");
+        auto sets = [&] { return find_root_item("Selections"); };
+        auto faces = [&] {
+          return qobject_cast<QListWidget *>(formChild("surfaceFaces"));
+        };
+        auto addFace = [&](QPoint p) {
+          const auto global = surface->mapToGlobal(p);
+          pointer = mapFromGlobal(global);
+          for (auto type :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, p, global, Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                           : Qt::NoButton,
+                          Qt::ShiftModifier);
+            QApplication::sendEvent(surface, &e);
+          }
+          wait(700);
+        };
+        if (batchB == 30) {
+          mark("新建 30 × 30 mm 的方形截面，拉伸 48 mm 作为实体");
+          start();
+          tool("rect");
+          coord(-15, -15);
+          coord(15, 15);
+          dialog("extrudeDialog", 10, 48, [&] { button("sketchDone"); });
+          mark("创建独立壳实例。沿 X、Y、Z 分别缩放 1.5、0.75、1.25");
+          beginInstance();
+          button("instanceIndependent");
+          numeric("instanceSeed", 4);
+          button("instanceOk");
+          const auto shell = key(item(0));
+          openRow(shell);
+          wait(580);
+          numeric("scale_x", 1.5);
+          numeric("scale_y", .75);
+          numeric("scale_z", 1.25);
+          button("instanceOk");
+          check(data(0)["scale_y"].toDouble() == .75, "shell scale " + hint());
+          mark("装入独立实体，向 X 正向平移 70 mm");
+          button("instanceCreate");
+          auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+          check(list->count() == 2, "two parts");
+          click(list->viewport(), list->visualItemRect(list->item(1)).center());
+          wait(680);
+          button("instanceIndependent");
+          numeric("instanceSeed", 4);
+          group();
+          numeric("translate_x", 70);
+          button("instanceOk");
+          const auto solid = key(item(1));
+          mark("工具 → 表面 → 创建 Mixed。选椭圆柱侧面，Shift 加选方块顶面");
+          auto action = findChild<QAction *>("createAssemblySurface");
+          check(action && action->isEnabled(), "surface command");
+          action->trigger();
+          wait(480);
+          qobject_cast<QLineEdit *>(formChild("surfaceName"))->setText("Mixed");
+          wait(510);
+          button("instanceOk");
+          check(faces()->count() == 9,
+                "nine faces " + QString::number(faces()->count()));
+          auto wallPoint = [&] {
+            return assemblyPoint(30 / std::sqrt(2.), -15 / std::sqrt(2.), 30);
+          };
+          click(surface, wallPoint());
+          wait(600);
+          addFace(assemblyPoint(70, 0, 48));
+          check(faces()->selectedItems().size() == 2, "joint pick " + hint());
+          auto choose = [&] {
+            doneTool();
+            wait(640);
+            check(hint().contains("壳面") &&
+                      hint().contains("1 个橙色实体外表面方向固定"),
+                  "mixed prompt " + hint());
+            check(formChild("surfaceBoth")->isVisible(), "both on shell");
+          };
+          mark("中键完成。棕紫两色只用于壳面，橙色实体外表面方向固定");
+          choose();
+          button("surfaceBack");
+          check(faces()->selectedItems().size() == 2, "back lost faces");
+          choose();
+          button("surfaceBoth");
+          check(sets()->childCount() == 1, "save mixed " + hint());
+          auto uid = key(sets()->child(0));
+          auto verify = [&](QString side) {
+            auto fields = rpcFields("Selections", uid);
+            auto members = fields["instance_regions"].toObject(),
+                 sides = fields["surface_sides"].toObject();
+            auto refs = members[shell].toArray();
+            check(members.size() == 2 && refs.size() == 1 &&
+                      refs.first().toString().contains("@shell:") &&
+                      members[solid].toArray().size() == 1 &&
+                      sides.size() == 1 &&
+                      sides[shell].toObject().size() == 1 &&
+                      sides[shell].toObject()[refs.first().toString()] == side,
+                  "mixed MCP " + QString::fromUtf8(QJsonDocument(fields).toJson(
+                                     QJsonDocument::Compact)));
+            qInfo().noquote()
+                << "E03L PASS MCP shell" << side << "and fixed solid exterior";
+          };
+          verify("Both");
+          auto edit = [&] {
+            part_tree_->expandAll();
+            wait(410);
+            openRow(uid);
+            wait(600);
+            check(faces()->selectedItems().size() == 2, "restore two faces");
+            choose();
+          };
+          mark("保存重开，双击 Mixed。把壳面从两侧改为紫色一侧");
+          reload("both");
+          verify("Both");
+          edit();
+          button("surfacePurple");
+          verify("Back");
+          mark("再次重开。确认上次选侧已恢复，取消编辑并复核 MCP");
+          reload("back");
+          edit();
+          button("assemblyCancel");
+          verify("Back");
+          button("instanceBuild");
+          check(hint().contains("构建完成"), "mixed build " + hint());
+          mcpCheck();
+          mark("在 Top 引用源模型，上移 12 mm，绕 Z 轴旋转 90°");
+          subassembly("Top", base, 12, 90);
+          reload("top");
+          QVariantList groups;
+          assembly_instance_specs(&groups);
+          check(groups.size() == 1, "one inherited surface");
+          auto mixed = groups.first().toMap();
+          auto outer = key(item(0));
+          auto members =
+              mixed["instance_regions"].toMap()[outer].toStringList();
+          auto sides = mixed["surface_sides"].toMap()[outer].toMap();
+          check(members.size() == 2 &&
+                    members.join("|").contains("@component:" + solid + "/") &&
+                    sides.size() == 1 &&
+                    sides.firstKey().contains("@component:" + shell + "/") &&
+                    sides.first() == "Back" &&
+                    members.contains(sides.firstKey()),
+                "nested shell and solid paths");
+          mark("构建装配，生成三维网格。核对椭圆柱侧壁和实体顶面节点");
+          button("instanceBuild");
+          check(hint().contains("构建完成"), "top build " + hint());
+          auto settings = gmsh_panel_->gmsh_settings();
+          settings["mesh_size"] = 4.;
+          gmsh_panel_->apply_gmsh_settings(settings);
+          const auto file = dir + "/mixed.msh";
+          gmsh_panel_->set_mesh_output_path(file);
+          gmsh_panel_->set_mesh_generation_dim(3);
+          gmsh_panel_->generate_mesh();
+          wait(910);
+          {
+            ScopedGmshFileModel mesh(file);
+            gmsh::vectorpair physical;
+            gmsh::model::getPhysicalGroups(physical, 2);
+            int walls = 0, tops = 0;
+            for (auto [dim, tag] : physical) {
+              std::string label;
+              gmsh::model::getPhysicalName(dim, tag, label);
+              if (!QString::fromStdString(label).endsWith(".Mixed"))
+                continue;
+              std::vector<size_t> ids;
+              std::vector<double> xyz;
+              gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids, xyz);
+              check(xyz.size() == 3 * ids.size(), "node coordinates");
+              for (size_t j = 0; j < ids.size(); ++j) {
+                double x = xyz[3 * j], y = xyz[3 * j + 1], z = xyz[3 * j + 2];
+                if (std::abs(std::hypot(x / 15., y / 30.) - 1) < 1.e-5 &&
+                    z >= 12 - 1.e-5 && z <= 72 + 1.e-5)
+                  ++walls;
+                else if (std::abs(z - 60) < 1.e-5 &&
+                         std::abs(x) <= 15 + 1.e-5 &&
+                         std::abs(y - 70) <= 15 + 1.e-5)
+                  ++tops;
+                else
+                  check(
+                      false,
+                      QString("unexpected node %1 %2 %3").arg(x).arg(y).arg(z));
+              }
+            }
+            check(walls && tops, "both regions meshed");
+            qInfo() << "E03L PASS nested mixed mesh, wall nodes" << walls
+                    << "top nodes" << tops;
+          }
+          mcpCheck();
+          qInfo("part_ui_e03_mixed_sides PASS");
+          return;
+        }
         mark("装配独立壳件，种子 4 mm。沿 X=35 镜像并保留原件");
         beginInstance();
         button("instanceIndependent");
@@ -3609,10 +3798,6 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           return nested ? assemblyPoint(a, 70 * i - a, 48)
                         : assemblyPoint(70 * i + a, -a, 24);
         };
-        auto sets = [&] { return find_root_item("Selections"); };
-        auto faces = [&] {
-          return qobject_cast<QListWidget *>(formChild("surfaceFaces"));
-        };
         auto beginSurface = [&](QString name) {
           auto action = findChild<QAction *>("createAssemblySurface");
           check(action && action->isEnabled(), "surface action");
@@ -3624,19 +3809,6 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           combo("surfaceFilter")->setCurrentIndex(3);
           check(faces()->count() == 6, "six faces");
           wait(540);
-        };
-        auto addFace = [&](QPoint p) {
-          const auto global = surface->mapToGlobal(p);
-          pointer = mapFromGlobal(global);
-          for (auto type :
-               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-            QMouseEvent e(type, p, global, Qt::LeftButton,
-                          type == QEvent::MouseButtonPress ? Qt::LeftButton
-                                                           : Qt::NoButton,
-                          Qt::ShiftModifier);
-            QApplication::sendEvent(surface, &e);
-          }
-          wait(700);
         };
         auto colors = [&](QString label, bool nested = false) {
           wait(650);
