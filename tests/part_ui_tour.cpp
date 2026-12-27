@@ -2279,6 +2279,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           pick(20, 0, 48);
           doneTool();
           button("instanceLocal");
+          if (name == "AfterCut") {
+            auto scope = combo("instanceRegionScope");
+            check(scope->currentIndex() == 0, "cut cells by default");
+            scope->setCurrentIndex(1);
+            wait(710);
+          }
           auto list = qobject_cast<QListWidget *>(formChild("instanceRegions"));
           check(list && list->count() == 1, "source regions " + hint());
           click(list->viewport(), list->visualItemRect(list->item(0)).center());
@@ -2304,6 +2310,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               double x, y, z;
               gmsh::model::occ::getCenterOfMass(dim, t, x, y, z);
               check(std::abs(x - 20) < 1.e-6, "other instance leaked");
+              if (name == "Upper") {
+                check(z > 24 && (expected == 1
+                                     ? std::abs(z - 36) < 1e-6
+                                     : std::abs(std::abs(z - 36) - 6) < 1e-6),
+                      "wrong child " + QString::number(z));
+              }
+              if (name == "TopSlice")
+                check(std::abs(z - 42) < 1e-6, "wrong slice");
               ++n;
             }
           }
@@ -2395,6 +2409,121 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "children, no other instance, reload");
         qInfo("R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 "
               "cancel atomic undo reload");
+        auto currentCell = [&](QString name, int expected) {
+          button("instanceSet");
+          pick(20, 0, 48);
+          doneTool();
+          button("instanceLocal");
+          auto list = qobject_cast<QListWidget *>(formChild("instanceCells"));
+          check(list->count() == expected && list->selectedItems().empty(),
+                "cut cell list");
+          pick(20, 0, 46);
+          check(list->selectedItems().size() == 1, "one cell picked " + hint());
+          auto scope = combo("instanceRegionScope");
+          scope->setCurrentIndex(1);
+          wait(510);
+          scope->setCurrentIndex(0);
+          wait(510);
+          check(list->selectedItems().empty(), "stale selection");
+          pick(20, 0, 46);
+          check(list->selectedItems().size() == 1,
+                "one cell repicked " + hint());
+          qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+              ->setText(name);
+          wait(1080);
+          click(surface, surface->rect().center(), Qt::MiddleButton);
+          wait(910);
+          button("instanceBuild");
+        };
+        mark("在首件上点选上半体，切换选区清空旧选择。重选并中键完成 Upper");
+        currentCell("Upper", 2);
+        regionCount("Upper", 1);
+        auto cutAgain = [&] {
+          button("instancePartition");
+          auto list =
+              qobject_cast<QListWidget *>(formChild("partitionInstance"));
+          click(list->viewport(), list->visualItemRect(list->item(0)).center());
+          check(list->selectedItems().size() == 1, "one instance");
+          combo("partitionSpace")->setCurrentIndex(0);
+          numeric("instancePlaneOffset", 36);
+          button("previewInstanceCut");
+          check(feedback().contains("3 个体"), "second preview " + feedback());
+          wait(720);
+          button("instanceOk");
+          button("instanceBuild");
+          regionCount("BeforeCut", 3);
+          regionCount("AfterCut", 3);
+          regionCount("Upper", 2);
+        };
+        mark("仅在首件 Z=36 处再次切分。Upper 继承两块，源区域包含三块");
+        cutAgain();
+        mark("撤销第二刀，检查上半体恢复为单体，再次提交同一切面");
+        undo();
+        button("instanceBuild");
+        regionCount("Upper", 1);
+        cutAgain();
+        mark("点选最高的一块，单独建立 TopSlice，检查质心 Z=42 mm");
+        currentCell("TopSlice", 3);
+        regionCount("TopSlice", 1);
+        mark("保存重开并构建，逐体核对首件的集合与第二件互不串用");
+        reload("twice");
+        button("instanceBuild");
+        regionCount("BeforeCut", 3);
+        regionCount("AfterCut", 3);
+        regionCount("Upper", 2);
+        regionCount("TopSlice", 1);
+        check(data(0)["instance_planes"].toList().size() == 2 &&
+                  data(1)["instance_planes"].toList().size() == 1,
+              "reloaded cuts");
+        qInfo("E03C PASS viewport cell, selection reset, two cuts, undo, "
+              "reopen, source=3 upper=2 top=1");
+        mark("核对 MCP 中两次选体的引用，并回读三维网格的实际节点范围");
+        auto sets = find_root_item("Selections");
+        int checked = 0;
+        for (int i = 0; i < sets->childCount(); ++i) {
+          auto row = sets->child(i);
+          if (row->text(0) != "Upper" && row->text(0) != "TopSlice")
+            continue;
+          auto regions =
+              rpcFields("Selections", key(row))["instance_regions"].toObject();
+          auto selected = regions.value(first).toArray();
+          check(regions.size() == 1 && selected.size() == 1 &&
+                    selected.first().toString().contains(
+                        row->text(0) == "Upper" ? "@cell:1:" : "@cell:2:"),
+                "MCP cell reference");
+          ++checked;
+        }
+        check(checked == 2, "MCP cell sets");
+        gmsh::model::mesh::generate(3);
+        gmsh::vectorpair groups;
+        gmsh::model::getPhysicalGroups(groups, 3);
+        int validated = 0;
+        for (auto [dim, tag] : groups) {
+          std::string name;
+          gmsh::model::getPhysicalName(dim, tag, name);
+          if (name != "BeforeCut" && name != "AfterCut" && name != "Upper" &&
+              name != "TopSlice")
+            continue;
+          std::vector<std::size_t> ids;
+          std::vector<double> xyz;
+          gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids, xyz);
+          check(!ids.empty() && xyz.size() == 3 * ids.size(), "empty mesh set");
+          double low = 1e20, high = -1e20;
+          for (size_t i = 0; i < xyz.size(); i += 3) {
+            check(xyz[i] >= -1e-6 && xyz[i] <= 40 + 1e-6, "mesh instance leak");
+            low = std::min(low, xyz[i + 2]);
+            high = std::max(high, xyz[i + 2]);
+          }
+          double bottom = name == "TopSlice" ? 36. : name == "Upper" ? 24. : 0.;
+          check(std::abs(low - bottom) < 1e-6 && std::abs(high - 48) < 1e-6,
+                "mesh extent");
+          ++validated;
+          qInfo() << "E03C PASS mesh nodes" << QString::fromStdString(name)
+                  << ids.size() << low << high;
+        }
+        check(validated == 4, "missing mesh groups");
+        qInfo("E03C PASS MCP two instance cell keys and four 3D mesh sets");
+        wait(840);
         mcpCheck();
         mcpWrite(id, 48, 1);
         qInfo("part_ui_r18_assembly PASS");

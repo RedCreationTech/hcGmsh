@@ -6,6 +6,8 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
+#include <QSet>
+#include <QStringList>
 #include <QVariantList>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -14,17 +16,24 @@
 #include <stdexcept>
 
 namespace gmp {
+// A later cut inherits the source region and all previously selected cells.
+// Names are local to one source instance, never Gmsh entity numbers.
+struct InstanceCell {
+  int origin = -1;
+  QStringList ancestors;
+  gp_Pnt centre;
+};
 // Instance cuts are expressed in local coordinates before placement. Build
 // and preview use the same operation and never overwrite the source BREP.
 inline TopoDS_Shape partitionInstance(TopoDS_Shape shape,
                                       const QVariantList &planes,
-                                      QList<int> *origins = nullptr) {
+                                      QList<InstanceCell> *origins = nullptr) {
   if (origins) {
     TopTools_IndexedMapOfShape original;
     TopExp::MapShapes(shape, TopAbs_SOLID, original);
     origins->clear();
     for (int i = 0; i < original.Extent(); i++)
-      origins->append(i);
+      origins->append(InstanceCell{i, {}, {}});
   }
   auto measure = [](const TopoDS_Shape &s) {
     TopTools_IndexedMapOfShape bodies;
@@ -33,7 +42,9 @@ inline TopoDS_Shape partitionInstance(TopoDS_Shape shape,
     BRepGProp::VolumeProperties(s, props);
     return std::make_pair(bodies.Extent(), props.Mass());
   };
+  int depth = 0;
   for (auto &item : planes) {
+    ++depth;
     auto d = item.toMap();
     bool ok = false;
     int axis = d.value("axis").toInt(&ok);
@@ -77,11 +88,11 @@ inline TopoDS_Shape partitionInstance(TopoDS_Shape shape,
       TopTools_IndexedMapOfShape from, to;
       TopExp::MapShapes(shape, TopAbs_SOLID, from);
       TopExp::MapShapes(splitter.Shape(), TopAbs_SOLID, to);
-      QList<int> next(to.Extent(), -1);
+      QList<InstanceCell> next(to.Extent());
       for (int i = 1; i <= from.Extent(); ++i) {
         auto bind = [&](const TopoDS_Shape &part) {
           int k = to.FindIndex(part) - 1;
-          if (k < 0 || next[k] != -1)
+          if (k < 0 || next[k].origin != -1)
             throw std::runtime_error("切分后局部区域归属不唯一");
           next[k] = origins->at(i - 1);
         };
@@ -93,8 +104,26 @@ inline TopoDS_Shape partitionInstance(TopoDS_Shape shape,
             if (piece.ShapeType() == TopAbs_SOLID)
               bind(piece);
       }
-      if (next.contains(-1))
-        throw std::runtime_error("无法追踪切分后的局部区域");
+      QSet<QString> assigned;
+      for (int i = 0; i < next.size(); ++i) {
+        auto &cell = next[i];
+        if (cell.origin < 0)
+          throw std::runtime_error("无法追踪切分后的局部区域");
+        GProp_GProps props;
+        BRepGProp::VolumeProperties(to(i + 1), props);
+        cell.centre = props.CentreOfMass();
+        const auto &centre = cell.centre;
+        // Match in part coordinates before placement. Include the cut depth
+        // so that another split cannot silently reuse the original cell.
+        QString key = QString("@cell:%1").arg(depth);
+        for (double v : {props.Mass(), centre.X(), centre.Y(), centre.Z()})
+          key += ":" + QString::number(std::abs(v) < 1e-10 ? 0. : v, 'g', 11);
+        auto scoped = QString::number(cell.origin) + key;
+        if (assigned.contains(scoped))
+          throw std::runtime_error("切分子体体积与质心重合，无法唯一定位");
+        assigned.insert(scoped);
+        cell.ancestors << key;
+      }
       *origins = next;
     }
     shape = splitter.Shape();

@@ -49,6 +49,7 @@ struct Instance {
   Fields fields;
 };
 struct Surface {
+  QList<InstanceCell> cells;
   TopoDS_Shape shape;
   vtkSmartPointer<vtkPolyDataMapper> faces, edges;
   QList<QPair<gp_Pnt, gp_Pnt>> lines;
@@ -632,9 +633,13 @@ class AssemblyWorkflow final : public QObject {
       if (!planes.isEmpty())
         key += QString::fromUtf8(
             QJsonDocument::fromVariant(planes).toJson(QJsonDocument::Compact));
-      if (!cache.contains(key))
-        cache.insert(key,
-                     tessellate(partitionInstance(readShape(file), planes)));
+      if (!cache.contains(key)) {
+        QList<InstanceCell> cells;
+        auto s = tessellate(partitionInstance(
+            readShape(file), planes, planes.empty() ? nullptr : &cells));
+        s.cells = cells;
+        cache.insert(key, s);
+      }
       return cache.value(key);
     }
     throw std::runtime_error(
@@ -707,7 +712,9 @@ class AssemblyWorkflow final : public QObject {
       if ((!matches(m) && !changed.contains(m.name)) ||
           !m.fields.value("visible", true).toBool())
         continue;
-      auto s = surface(m.fields, localList && selected.contains(m.id));
+      auto s = surface(m.fields,
+                       localList && !localList->property("cutCells").toBool() &&
+                           selected.contains(m.id));
       auto t = placement(m.fields);
       if (localList && selected.contains(m.id)) {
         // Use the same source topology order as AssemblyGeometryService.
@@ -1733,28 +1740,89 @@ class AssemblyWorkflow final : public QObject {
           }
         }
       }
+      auto cells = new QListWidget;
+      cells->setObjectName("instanceCells");
+      cells->setProperty("cutCells", true);
+      cells->setSelectionMode(QAbstractItemView::ExtendedSelection);
+      cells->setMinimumSize(385, 150);
+      bool cellMode =
+          dim == 3 &&
+          std::any_of(chosen.cbegin(), chosen.cend(), [](const Instance &m) {
+            return !m.fields.value("instance_planes").toList().empty();
+          });
+      for (const auto &m : chosen) {
+        if (!cellMode || m.fields["type"] == "ModelInstance") {
+          cellMode = false;
+          break;
+        }
+        auto s = surface(m.fields);
+        QStringList names;
+        for (int i = 0; i < regions->count(); ++i)
+          if (regions->item(i)->data(Qt::UserRole) == m.id)
+            names << regions->item(i)->data(Qt::UserRole + 1).toString();
+        TopTools_IndexedMapOfShape solids;
+        TopExp::MapShapes(s.shape, TopAbs_SOLID, solids);
+        for (int i = 0; i < solids.Extent(); ++i) {
+          const int origin = s.cells.empty() ? i : s.cells.at(i).origin;
+          if (origin < 0 || origin >= names.size()) {
+            cellMode = false;
+            break;
+          }
+          auto key = names.at(origin);
+          auto label = m.name + "  /  " + key;
+          if (!s.cells.empty()) {
+            key += s.cells.at(i).ancestors.last();
+            auto c = s.cells.at(i).centre;
+            label += QString("  /  体 %1  (%2, %3, %4)")
+                         .arg(i + 1)
+                         .arg(c.X())
+                         .arg(c.Y())
+                         .arg(c.Z());
+          }
+          auto item = new QListWidgetItem(label, cells);
+          item->setToolTip("源部件坐标系下的体质心，单位 mm");
+          item->setData(Qt::UserRole, m.id);
+          item->setData(Qt::UserRole + 1, key);
+        }
+      }
+      auto scope = new QComboBox;
+      scope->setObjectName("instanceRegionScope");
+      scope->addItems({"体", "源区域（含全部子体）"});
+      scope->setCurrentIndex(cellMode ? 0 : 1);
       l->addWidget(local);
+      l->addWidget(scope);
       l->addWidget(regions);
+      l->addWidget(cells);
+      scope->hide();
+      cells->hide();
       regions->hide();
       local->setEnabled(partIds.size() == chosen.size());
-      local->setToolTip(local->isEnabled()
-                            ? "按源区域多选，实例切分后保留选中区域的所有子体"
-                            : "局部集需要带命名区域的部件实例");
-      connect(local, &QCheckBox::toggled, form, [=](bool on) {
-        regions->setVisible(on);
+      local->setToolTip(local->isEnabled() ? "在视口中选择当前体或源区域"
+                                           : "局部集需要带命名区域的部件实例");
+      auto updateScope = [=] {
+        bool on = local->isChecked(), byCell = scope->currentIndex() == 0;
+        localList = nullptr;
+        cells->clearSelection();
+        regions->clearSelection();
+        scope->setVisible(on && cellMode);
+        regions->setVisible(on && !byCell);
+        cells->setVisible(on && byCell);
         form->adjustSize();
-        localList = on ? regions : nullptr;
+        if (on)
+          localList = byCell ? cells : regions;
         safe([&] {
           render(false);
           if (!on)
             say("已选择整个实例");
         });
-      });
-      connect(regions, &QListWidget::itemSelectionChanged, form,
-              [this, regions] {
-                if (localList == regions)
-                  showLocalSelection();
-              });
+      };
+      connect(local, &QCheckBox::toggled, form, updateScope);
+      connect(scope, &QComboBox::currentIndexChanged, form, updateScope);
+      for (auto list : {regions, cells})
+        connect(list, &QListWidget::itemSelectionChanged, form, [this, list] {
+          if (localList == list)
+            showLocalSelection();
+        });
       finish(l, [=](bool) {
         auto title = name->text().trimmed();
         check(QRegularExpression("^[A-Za-z_][A-Za-z_0-9-]*$")
@@ -1780,8 +1848,8 @@ class AssemblyWorkflow final : public QObject {
           QVariantMap subset;
           for (const auto &member : members) {
             QStringList names;
-            for (int i = 0; i < regions->count(); ++i) {
-              auto item = regions->item(i);
+            for (int i = 0; i < localList->count(); ++i) {
+              auto item = localList->item(i);
               if (item->isSelected() && item->data(Qt::UserRole) == member)
                 names << item->data(Qt::UserRole + 1).toString();
             }

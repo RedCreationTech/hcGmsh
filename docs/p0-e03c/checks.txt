@@ -1,0 +1,21 @@
+part_ui_r18_assembly
+E03B PASS before and after partition, one original solid, two children, no other instance, reload
+R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 cancel atomic undo reload
+E03C PASS viewport cell, selection reset, two cuts, undo, reopen, source=3 upper=2 top=1
+E03C PASS mesh nodes "BeforeCut" 723 0 48
+E03C PASS mesh nodes "AfterCut" 723 0 48
+E03C PASS mesh nodes "Upper" 410 24 48
+E03C PASS mesh nodes "TopSlice" 244 36 48
+E03C PASS MCP two instance cell keys and four 3D mesh sets
+MCP 只读自测通过 · 握手、工具清单、会话和 11 个对象一致 · 版本 13
+MCP PASS readonly dry_run create replay stale_revision remove reread
+part_ui_r18_assembly PASS
+
+part_ui_r08_patterns · 独立回归测试，操作示例见 E03
+R20 PASS 1000 preview overflow member redo IDs dense candidate cancel
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 19
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 1
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 2
+E03 PASS nested local single group source edit save reload
+R20 PASS radial member redo MCP three models cycle rejection source update 6 solids
+part_ui_r08_patterns PASS batch filters box datum edge linear radial independent edits model instance reload MCP

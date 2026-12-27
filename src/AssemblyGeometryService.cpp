@@ -120,7 +120,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
         group.source = instance.value("model_workspace").toString();
       auto bindRegions = [&](const QVariantMap &leaf,
                              const gmsh::vectorpair &entities,
-                             TopoDS_Shape base, const QList<int> &origins) {
+                             TopoDS_Shape base,
+                             const QList<InstanceCell> &origins) {
         if (!localInstances.contains(group.id) ||
             (model && leaf.value("source_dim").toInt() !=
                           localInstances.value(group.id)))
@@ -144,7 +145,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
           throw std::runtime_error("局部集源几何已改变，请重新选区");
         if (!origins.empty()) {
           QStringList inherited;
-          for (int index : origins) {
+          for (const auto &cell : origins) {
+            int index = cell.origin;
             if (index < 0 || index >= names.size())
               throw std::runtime_error("切分前局部区域数量已改变");
             inherited << names[index];
@@ -183,6 +185,9 @@ AssemblyGeometryService::build(const QVariantList &instances,
             throw std::runtime_error("无法唯一匹配局部区域");
           claimed.insert(match);
           group.regions[names[i]].push_back(match);
+          if (!origins.empty())
+            for (const auto &key : origins[i].ancestors)
+              group.regions[names[i] + key].push_back(match);
         }
       };
       gmsh::vectorpair imported;
@@ -196,7 +201,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
                   .toStdString());
         gmsh::vectorpair entities;
         TopoDS_Shape partitioned;
-        QList<int> origins;
+        QList<InstanceCell> origins;
         auto planes = child.value("instance_planes").toList();
         if (planes.empty()) {
           gmsh::model::occ::importShapes(source.toStdString(), entities, true,

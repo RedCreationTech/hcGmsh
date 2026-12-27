@@ -34,6 +34,7 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 | 08 | 用 [双实例 INP](../tests/fixtures/cae/e07-instances.inp) 的副本，按 [E07B 第 28 段](p0-e07b/index.html#E07B-28) 补密度行，导入并滚到报告末行，先不选密度单位再补选 | 检查缺单位禁用、补齐后确认及关闭可达。记录 Abaqus 模型导入与本端部件导入的入口、材料、实例、截面指派和步差异。单位选择是本端保护措施，单独记录 |
 | 09 | 两端都使用“文件 → 导入 → 模型”，选择同一双实例 INP。按 [E07C 第 4 段](p0-e07c/index.html#E07C-04) 打开指派管理器，定位两个区域并抑制、恢复和重选 | 记录上下文模型名、单位确认、原始实例与独立网格的差异、左右体高亮、求解输入失效及重开状态。E07C 为历史录像，当前版本按下一行核对分析步与边界 |
 | 10 | 按 [E07D 第 8 段](p0-e07d/index.html#E07D-08) 检查 JOINT 节点集与边界。再导入[双支座样例](../tests/fixtures/cae/e07-supported.inp)，本端选 MPa。在 Abaqus 以 m、N、Pa 求解时把副本中的模量改为 2.1e11，按[说明](p0-e07d/verification.md)补输出 | 记录两端的步增量、集合成员、U1～U3 与 CF3、重开和 MCP 结果。核对右端 U3 约 2.12245e-7 m，左右支座 RF3 各为 0 和 −10000 N。标出约束拆分、实例展开和单位确认差异 |
+| 11 | 按 [E03C 00:45.75～01:13.35](p0-e03c/index.html#E03C-12) 选首件的上半体，在 Z=36 mm 处再次切分，撤销、重做切分并单独选顶层 | 记录两端创建几何集、切换选择过滤器与中键结束的顺序。重开后按[判据](p0-e03c/verification.md)核对体数、质心、节点范围和无关实例。不同网格密度下节点总数可不同 |
 
 ## 3　交付记录
 
@@ -41,4 +42,4 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～10 逐行复制 | | | | 待验 |
+| 01～11 逐行复制 | | | | 待验 |

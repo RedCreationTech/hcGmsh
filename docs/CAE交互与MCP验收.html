@@ -93,6 +93,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07d/index.html#E07D-08">E07D 第 8 段</a> 检查 JOINT 节点集与边界。再导入<a href="../tests/fixtures/cae/e07-supported.inp">双支座样例</a>，本端选 MPa。在 Abaqus 以 m、N、Pa 求解时把副本中的模量改为 2.1e11，按<a href="p0-e07d/verification.md">说明</a>补输出</td>
 <td>记录两端的步增量、集合成员、U1～U3 与 CF3、重开和 MCP 结果。核对右端 U3 约 2.12245e-7 m，左右支座 RF3 各为 0 和 −10000 N。标出约束拆分、实例展开和单位确认差异</td>
 </tr>
+<tr>
+<td>11</td>
+<td>按 <a href="p0-e03c/index.html#E03C-12">E03C 00:45.75～01:13.35</a> 选首件的上半体，在 Z=36 mm 处再次切分，撤销、重做切分并单独选顶层</td>
+<td>记录两端创建几何集、切换选择过滤器与中键结束的顺序。重开后按<a href="p0-e03c/verification.md">判据</a>核对体数、质心、节点范围和无关实例。不同网格密度下节点总数可不同</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -109,7 +114,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～10 逐行复制</td>
+<td>01～11 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -143,7 +148,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E03B</span><h2>切分与局部集</h2>
         <small>1 章　·　13 段　·　约 01:12</small>
         <p>独立实例、切分前后选区、撤销与子体归属。</p><a href="p0-e03b/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e03b/E03B.mp4">整片播放</a>　<a href="p0-e03b/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
+        <small><a href="p0-e03b/E03B.mp4">整片播放</a>　<a href="p0-e03b/timeline.json">时间索引</a></small></article><article><span>E03C</span><h2>连续切分与体选择</h2>
+        <small>1 章　·　19 段　·　约 01:19</small>
+        <p>视口单选子体，重开复核集合继承、网格节点范围和 MCP 引用。</p><a href="p0-e03c/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e03c/E03C.mp4">整片播放</a>　<a href="p0-e03c/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
         <small>1 章　·　40 段　·　约 03:20</small>
         <p>直边多点、按弧长定位和四分区共享网格。</p><a href="p0-e04/index.html">打开逐项手册 →</a>
         <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E04B</span><h2>高曲率边播种</h2>
@@ -324,6 +332,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>独立实例切分前后均可按源区域建立集合，两个集合在重开后均仅含目标实例的两个子体。混维、连续切分仍待验。</td>
 </tr>
 <tr>
+<td>E03</td>
+<td><a href="p0-e03c/index.html">E03C 实录</a> · <a href="p0-e03c/verification.md">复测</a></td>
+<td>视口点选独立实例单个子体，二次切分、撤销与重开后，源区域、上半体和顶层分别为 3、2、1 个体。网格节点范围及 MCP 引用均已核对。</td>
+</tr>
+<tr>
 <td>E04</td>
 <td><a href="p0-e04/index.html">E04 实录</a> · <a href="p0-e04/verification.md">复测</a></td>
 <td>双定位点、圆弧坐标、四分区弯管共节点及百万 QUAD4 文件回读通过。双端质量对照待验。</td>
@@ -431,7 +444,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E03</td>
-<td>混维局部集、多次切分后单个子体的引用传递</td>
+<td>混维局部集、嵌套模型内子体、多次修改源形状后的选区迁移</td>
 <td>客户嵌套装配重开，核对材料轴、网格、跨实例载荷及真实求解</td>
 </tr>
 <tr>
