@@ -1758,6 +1758,11 @@ class CaeWorkspace : public QObject {
           patch["displacement_ramp"] = true;
         } else if (amp->currentIndex() > 0) {
           auto fn = amp->currentText();
+          if (type == "Concentrated" &&
+              data(row("Functions", fn))["type"] != "PiecewiseLinear") {
+            notice("集中力请选择表格幅值，或选择恒定");
+            return;
+          }
           patch["function"] = fn;
           if (bc) {
             if (magnitude != 1 &&
@@ -1855,8 +1860,8 @@ class CaeWorkspace : public QObject {
                                   : "大小");
       }
       f->setRowVisible(value, i == 2 && !fixed);
-      f->setRowVisible(amp,
-                       i == 2 && !fixed && type != "NeumannBC" && !pointLoad());
+      f->setRowVisible(amp, i == 2 && !fixed && type != "NeumannBC" &&
+                                type != "Moment");
       f->setRowVisible(firstNode, i > 0 && pointLoad() && !usingSet());
       f->setRowVisible(secondNode, i > 0 && type == "Moment");
       if (bc) {
@@ -1867,7 +1872,7 @@ class CaeWorkspace : public QObject {
         if (!showRamp && amp->currentData().toString() == "ramp")
           amp->setCurrentIndex(0);
       }
-      if (pointLoad())
+      if (type == "Moment")
         amp->setCurrentIndex(0);
       back->setVisible(i > 0 && (i == 2 || old.isEmpty()));
       next->setVisible(i != 2);
@@ -1907,20 +1912,21 @@ class CaeWorkspace : public QObject {
               zone->findText(p[surface() ? "boundary" : "block"].toString()));
         }
         paint();
-        notice(type == "Moment"
-                   ? "全局 CM1、CM2、CM3 · "
-                     "力矩须垂直于两节点力臂。空白为零，按恒定等效力偶施加。"
-               : usingSet()
-                   ? QString("对集合内每个节点分别施加 CF1、CF2、CF3，共 %1 "
-                             "个节点。空白为零。")
-                         .arg(w->mesh_snapshot_.group(setPicker->currentText())
-                                  .element_count)
-               : type == "Concentrated"
-                   ? "全局 CF1、CF2、CF3 · 空白为零，按恒定集中力施加。"
-               : type == "Gravity"
-                   ? "输入带符号的加速度。须有密度材料属性，单位与模型一致。"
-               : fixed ? "所选位移分量固定为零。"
-                       : "修改仅作用于当前步及继承此设置的后续步。");
+        notice(
+            type == "Moment"
+                ? "全局 CM1、CM2、CM3 · "
+                  "力矩须垂直于两节点力臂。空白为零，按恒定等效力偶施加。"
+            : usingSet()
+                ? QString("对集合内每个节点分别施加 CF1、CF2、CF3，共 %1 "
+                          "个节点。空白为零。")
+                      .arg(w->mesh_snapshot_.group(setPicker->currentText())
+                               .element_count)
+            : type == "Concentrated"
+                ? "全局 CF1、CF2、CF3 · 空白为零，所选幅值同时作用于三个分量。"
+            : type == "Gravity"
+                ? "输入带符号的加速度。须有密度材料属性，单位与模型一致。"
+            : fixed ? "所选位移分量固定为零。"
+                    : "修改仅作用于当前步及继承此设置的后续步。");
       }
       box->findChild<QLabel *>()->setText((i == 2   ? "编辑"
                                            : i == 1 ? "选择区域 · "
@@ -5544,7 +5550,7 @@ class CaeWorkspace : public QObject {
         if (!analysis.forces.empty() || !analysis.resetForces.empty()) {
           ignored.removeAll("*CLOAD");
           lines << QString("%1 "
-                           "个节点集中力，按恒定分量导入。节点集内每个节点施加"
+                           "个节点集中力。节点集内每个节点施加"
                            "相同的分量。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
           lines << source->forceSummary;

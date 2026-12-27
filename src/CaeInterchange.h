@@ -767,34 +767,40 @@ public:
               else if (region.value(node) != tag)
                 region[node] = -1;
             }
-          for (auto step = vectors.cbegin(); step != vectors.cend(); ++step)
-            for (auto it = step->cbegin(); it != step->cend(); ++it) {
-              QVariantMap targets;
-              for (int node : mesh.sets.value("N:" + it.key())) {
-                int tag = region.value(node);
-                require(tag > 0, "集中力节点缺少唯一的实体区域 · " +
-                                     QString::number(node));
-                QStringList coords;
-                for (auto coordinate : mesh.xyz.value(node))
-                  coords << QString::number(coordinate, 'g', 17);
-                targets.insert(
-                    QString::number(node),
-                    QVariantMap{{"point", coords.join(" ")},
-                                {"block", assignment.groups[tag - 1]}});
-              }
-              require(!targets.empty(), "集中力节点集为空 · " + it.key());
-              QVariantMap params{{"type", "Concentrated"},
-                                 {"components", it.value().join(" ")}};
-              if (targets.size() == 1) {
-                params.insert(targets.first().toMap());
-                params["node_a"] = targets.firstKey();
-              } else {
-                params["node_set"] = it.key();
-                params["node_targets"] = targets;
-              }
-              nodalLoads.append({step.key(), params,
-                                 plan.changes.value({step.key(), it.key()})});
+          auto placeForce = [&](const QString &target, QVariantMap params) {
+            QVariantMap targets;
+            for (int node : mesh.sets.value("N:" + target)) {
+              int tag = region.value(node);
+              require(tag > 0, "集中力节点缺少唯一的实体区域 · " +
+                                   QString::number(node));
+              QStringList coords;
+              for (auto coordinate : mesh.xyz.value(node))
+                coords << QString::number(coordinate, 'g', 17);
+              targets.insert(
+                  QString::number(node),
+                  QVariantMap{{"point", coords.join(" ")},
+                              {"block", assignment.groups[tag - 1]}});
             }
+            require(!targets.empty(), "集中力节点集为空 · " + target);
+            params["type"] = "Concentrated";
+            if (targets.size() == 1) {
+              params.insert(targets.first().toMap());
+              params["node_a"] = targets.firstKey();
+            } else {
+              params["node_set"] = target;
+              params["node_targets"] = targets;
+            }
+            return params;
+          };
+          for (auto step = vectors.cbegin(); step != vectors.cend(); ++step)
+            for (auto it = step->cbegin(); it != step->cend(); ++it)
+              nodalLoads.append(
+                  {step.key(),
+                   placeForce(it.key(), {{"components", it.value().join(" ")}}),
+                   plan.changes.value({step.key(), it.key()})});
+          for (const auto &row : plan.timed)
+            nodalLoads.append(
+                {row.step, placeForce(row.set, row.params), row.changes});
         }
         if (assignment.unassigned) {
           auto &rest = mesh.sets["E:" + assignment.groups.last()];

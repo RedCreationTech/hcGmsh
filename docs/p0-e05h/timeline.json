@@ -1,0 +1,83 @@
+{
+  "movie": "E05H.mp4",
+  "sha256": "90af4880ff6fa398433ff1dadbebd1773e6931b27a1a872ccdd05c6d580ee50b",
+  "groups": [
+    {
+      "id": "forceamplitude",
+      "title": "集中力幅值",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05H-01",
+      "group": "forceamplitude",
+      "title": "文件 → 导入 → 模型，选四步集中力试件。载荷分两个方向，源弹性模量选 MPa",
+      "start": 0.0,
+      "end": 2.75
+    },
+    {
+      "id": "E05H-02",
+      "group": "forceamplitude",
+      "title": "核对 JOINT 的 CF1 按步加载，CF3 随总时间变化，末步切回恒定值",
+      "start": 2.75,
+      "end": 6.05
+    },
+    {
+      "id": "E05H-03",
+      "group": "forceamplitude",
+      "title": "载荷管理器 → 查看 Hold 的传递状态。Unload 只修改 CF1，Reset 停用 CF1 并修改 CF3",
+      "start": 6.05,
+      "end": 9.3
+    },
+    {
+      "id": "E05H-04",
+      "group": "forceamplitude",
+      "title": "打开 Push 的 CF3，试换为 Rise 后取消，确认原总时间幅值未变",
+      "start": 9.3,
+      "end": 14.5
+    },
+    {
+      "id": "E05H-05",
+      "group": "forceamplitude",
+      "title": "编辑 Push，将每个节点的 CF1 参考力改为 160 N。Rise 在本步末只达到一半",
+      "start": 14.5,
+      "end": 19.35
+    },
+    {
+      "id": "E05H-06",
+      "group": "forceamplitude",
+      "title": "编辑 Unload 的 CF1 为 80 N，选 Release，半秒后降到 20 N，步末为零",
+      "start": 19.35,
+      "end": 25.4
+    },
+    {
+      "id": "E05H-07",
+      "group": "forceamplitude",
+      "title": "Reset 的 CF3 已改为恒定 10 N，核对没有沿用上一分析步的幅值",
+      "start": 25.4,
+      "end": 29.7
+    },
+    {
+      "id": "E05H-08",
+      "group": "forceamplitude",
+      "title": "逐步输入预览 → Hold。每个节点 CF1 保持 80 N，CF3 从 −10 N 继续下降",
+      "start": 29.7,
+      "end": 33.75
+    },
+    {
+      "id": "E05H-09",
+      "group": "forceamplitude",
+      "title": "切换连续求解输入，核对卸载曲线的总时间 2、2.5、3 秒以及三个节点的启停时间",
+      "start": 33.75,
+      "end": 39.7
+    },
+    {
+      "id": "E05H-10",
+      "group": "forceamplitude",
+      "title": "保存并重开，核对三条幅值、十二个点源和时间窗。通过 MCP 只读检查模型",
+      "start": 39.7,
+      "end": 49.85
+    }
+  ]
+}

@@ -201,9 +201,12 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   // matching our point-source template, leaving hand-written sources alone.
   static const QRegularExpression generatedPoints(
       R"((?m)^\[DiracKernels\]\r?\n(?:  \[[^\r\n]+\]\r?\n)"
-      R"(    type = ConstantPointSource\r?\n(?:    block = [^\r\n]+\r?\n)?)"
+      R"((?:    type = ConstantPointSource\r?\n(?:    block = [^\r\n]+\r?\n)?)"
       R"(    point = [^\r\n]+\r?\n(?:    point_not_found_behavior = ERROR\r?\n)?)"
-      R"(    value = [^\r\n]+\r?\n    variable = disp_[xyz]\r?\n  \[\]\r?\n)+)"
+      R"(    value = [^\r\n]+\r?\n|    type = FunctionDiracSource\r?\n)"
+      R"((?:    block = [^\r\n]+\r?\n)?    function = gmp_cf_[0-9]+\r?\n)"
+      R"(    point = [^\r\n]+\r?\n    point_not_found_behavior = ERROR\r?\n))"
+      R"(    variable = disp_[xyz]\r?\n  \[\]\r?\n)+)"
       R"(\[\]\r?(?:\n|$))");
   input.remove(generatedPoints);
   if (!dirac.isEmpty())

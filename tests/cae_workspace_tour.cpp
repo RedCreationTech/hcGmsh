@@ -60,7 +60,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "forcehistory",
                               "displacementhistory",
                               "repeatsection",
-                              "ramphistory"}[scenario],
+                              "ramphistory",
+                              "forceamplitude"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -92,7 +93,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 18   ? "E07I"
+      qInfo().noquote() << (scenario == 19   ? "E05H"
+                            : scenario == 18 ? "E07I"
                             : scenario == 17 ? "E07H"
                             : scenario == 16 ? "E07G"
                             : scenario == 15 ? "E05F"
@@ -577,7 +579,7 @@ $EndElements
     qInfo("cae_ui_e07_repeat_section PASS");
     return;
   }
-  if (scenario == 16 || scenario == 18) {
+  if (scenario == 16 || scenario == 18 || scenario == 19) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -589,6 +591,151 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    if (scenario == 19) {
+      mark("文件 → 导入 → 模型，选四步集中力试件。载荷分两个方向，源弹性模量选 "
+           "MPa");
+      importDeck(src, "e05-amplitude.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      auto info = report->toPlainText();
+      check(info.contains("JOINT CF1 = 120 × Rise") &&
+                info.contains("CF3 = -40 × Drift") &&
+                info.contains("CF1 = 60 × Release") &&
+                info.contains("Drift · 总时间"),
+            info);
+      select("inpModelE", 2);
+      mark("核对 JOINT 的 CF1 按步加载，CF3 随总时间变化，末步切回恒定值");
+      check(report->find("JOINT CF1"), "concentrated report");
+      wait(1400);
+      button("inpModelOk");
+      wait(900);
+      check(child_count("Steps") == 4 && child_count("Functions") == 3 &&
+                child_count("Loads") == 2,
+            "amplitude counts");
+      auto verify = [&](int peak) {
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.isEmpty() &&
+                  out.loads.count("type = FunctionDiracSource") == 9 &&
+                  out.loads.count("type = ConstantPointSource") == 3 &&
+                  out.loads.count("value = 10\n") == 3 &&
+                  out.functions.contains("y = '0 " + QString::number(peak) +
+                                         "'") &&
+                  out.functions.contains("y = '" + QString::number(peak) + " " +
+                                         QString::number(peak / 4) + " 0'") &&
+                  out.functions.contains("x = '2 2.5 3'") &&
+                  out.functions.contains("y = '0 -40'") &&
+                  out.executioner.count("type = TimePeriod") == 12 &&
+                  out.executioner.count("start_time = 0\n  end_time = 2\n") ==
+                      3 &&
+                  out.executioner.count("start_time = 0\n  end_time = 3\n") ==
+                      3 &&
+                  out.executioner.count("start_time = 2\n  end_time = 3\n") ==
+                      3 &&
+                  out.executioner.count("start_time = 3\n  end_time = 4\n") ==
+                      3,
+              "force amplitude projection " + out.errors.join(",") +
+                  out.functions + out.loads + out.executioner);
+        return out;
+      };
+      auto before = verify(60);
+      mark("载荷管理器 → 查看 Hold 的传递状态。Unload 只修改 CF1，Reset 停用 "
+           "CF1 并修改 CF3");
+      module(8);
+      button("caeLoads");
+      auto focus = [&](int row, int col) {
+        table()->scrollToItem(table()->item(row, col));
+        wait(300);
+        cell(row, col);
+        wait(620);
+        check(table()->currentRow() == row && table()->currentColumn() == col,
+              "force focus");
+      };
+      focus(0, 4);
+      check(text(0, 4) == "已传递" && text(0, 5) == "已修改" &&
+                table()->item(0, 6)->toolTip() == "已停用" &&
+                text(1, 5) == "已传递" && text(1, 6) == "已修改",
+            "amplitude history");
+      auto editor = [&](int row, int col, QString expected) {
+        focus(row, col);
+        button("caeEdit");
+        wait(680);
+        auto amp = qobject_cast<QComboBox *>(get("caeAmplitude"));
+        check(amp->isVisible() && amp->currentText() == expected,
+              "expected " + expected + " found " + amp->currentText());
+        return amp;
+      };
+      mark("打开 Push 的 CF3，试换为 Rise 后取消，确认原总时间幅值未变");
+      auto amp = editor(1, 3, "Drift");
+      select("caeAmplitude", amp->findText("Rise"));
+      wait(850);
+      button("caeCancel");
+      check(verify(60).functions == before.functions, "cancel changed force");
+      mark("编辑 Push，将每个节点的 CF1 参考力改为 160 N。Rise "
+           "在本步末只达到一半");
+      editor(0, 3, "Rise");
+      input("caeC1", "160");
+      wait(740);
+      button("caeOK");
+      mark("编辑 Unload 的 CF1 为 80 N，选 Release，半秒后降到 20 N，步末为零");
+      amp = editor(0, 5, "Release");
+      input("caeC1", "80");
+      select("caeAmplitude", 0);
+      select("caeAmplitude", amp->findText("Release"));
+      wait(850);
+      button("caeOK");
+      mark("Reset 的 CF3 已改为恒定 10 N，核对没有沿用上一分析步的幅值");
+      editor(1, 6, "恒定");
+      check(qobject_cast<QLineEdit *>(get("caeValue"))->text().toDouble() == 10,
+            "reset magnitude");
+      button("caeCancel");
+      button("caeClose");
+      auto after = verify(80);
+      mark(
+          "逐步输入预览 → Hold。每个节点 CF1 保持 80 N，CF3 从 −10 N 继续下降");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 1);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      check(view->toPlainText().contains("y = '-10 -20'") &&
+                view->find("y = '80 80'"),
+            "hold " + view->toPlainText());
+      wait(1450);
+      mark("切换连续求解输入，核对卸载曲线的总时间 2、2.5、3 "
+           "秒以及三个节点的启停时间");
+      auto combined = get("caePreviewCombined");
+      click(combined, {9, combined->height() / 2});
+      wait(730);
+      check(view->find("y = '80 20 0'"), "unload");
+      wait(1350);
+      qobject_cast<QTabWidget *>(get("caePreviewTabs"))->setCurrentIndex(3);
+      check(qobject_cast<QPlainTextEdit *>(get("caePreview3"))
+                ->find("start_time = 3"),
+            "constant time");
+      wait(1380);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存并重开，核对三条幅值、十二个点源和时间窗。通过 MCP "
+           "只读检查模型");
+      check(save_project(project_path_) && load_project(project_path_),
+            "force reload");
+      auto loaded = verify(80);
+      check(loaded.functions == after.functions &&
+                loaded.loads == after.loads &&
+                loaded.executioner == after.executioner,
+            "reloaded force");
+      qInfo(
+          "E05H PASS 4 steps, 2 loads, 3 amplitudes, 9 function and 3 constant "
+          "point sources, edit, cancel, hold, unload, reset and reload");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      module(8);
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
     if (scenario == 18) {
       mark("文件 → 导入 → 模型，打开四步双实体算例，源弹性模量选 MPa");
       importDeck(src, "e07-ramp.inp");

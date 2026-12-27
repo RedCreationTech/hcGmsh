@@ -26,6 +26,7 @@ struct InpAnalysis {
     QString set;
     int step, axis;
     double value;
+    QString amplitude;
   };
   struct Table {
     QString name;
@@ -53,6 +54,15 @@ struct InpAnalysis {
     QMap<QPair<int, QString>, QMap<int, QVariantMap>> changes;
     QStringList summary;
     QString error;
+    // CAE assigns a single amplitude per load. Keep separate rows for
+    // directions that may use different amplitude histories on the same set.
+    struct Component {
+      int step;
+      QString set;
+      QVariantMap params;
+      QMap<int, QVariantMap> changes;
+    };
+    QList<Component> timed;
   };
 
   ForcePlan resolveForces(const QMap<QString, QSet<int>> &sets,
@@ -61,7 +71,9 @@ struct InpAnalysis {
     struct Sum {
       int count = 0;
       double value = 0;
+      QString amplitude;
     };
+    QSet<QString> timedSets;
     using Directions = QMap<int, Sum>;
     using Loads = QMap<QString, Directions>;
     QMap<int, Loads> grouped;
@@ -76,6 +88,11 @@ struct InpAnalysis {
       if (steps.at(f.step).params.isEmpty())
         return fail("跨步载荷缺少分析步参数 · " + f.set);
       auto &axis = grouped[f.step][f.set][f.axis];
+      if (axis.count && axis.amplitude != f.amplitude)
+        return fail("同一步同一方向的重复集中力幅值不同 · " + f.set);
+      axis.amplitude = f.amplitude;
+      if (!f.amplitude.isEmpty())
+        timedSets.insert(f.set);
       axis.value += f.value;
       ++axis.count;
       if (!std::isfinite(axis.value))
@@ -84,6 +101,7 @@ struct InpAnalysis {
     ForcePlan plan;
     Loads active;
     QMap<QString, int> created;
+    QMap<QPair<QString, int>, int> components;
     int overlapCount = 0;
     QStringList samples;
     for (auto step = grouped.cbegin(); step != grouped.cend(); ++step) {
@@ -94,7 +112,10 @@ struct InpAnalysis {
         plan.summary << name + (step->isEmpty()
                                     ? " · OP=NEW 清除全部集中力"
                                     : " · OP=NEW 先清除，再按本步重新施加");
-        for (auto prior = active.cbegin(); prior != active.cend(); ++prior)
+        for (int row : components)
+          plan.timed[row].changes[index] = {{"_active", false}};
+        components.clear();
+        for (auto prior = created.cbegin(); prior != created.cend(); ++prior)
           plan.changes[{created.value(prior.key()), prior.key()}][index] = {
               {"_active", false}};
         active.clear();
@@ -112,6 +133,36 @@ struct InpAnalysis {
                 QString("跨步修改重复集中力请用 OP=NEW 重新指定 · %1 CF%2")
                     .arg(target)
                     .arg(direction));
+          if (timedSets.contains(target)) {
+            const auto key = qMakePair(target, direction);
+            if (axis->value == 0) {
+              if (components.contains(key))
+                plan.timed[components.take(key)].changes[index] = {
+                    {"_active", false}};
+            } else {
+              QStringList values{"0", "0", "0"};
+              values[direction - 1] = QString::number(axis->value, 'g', 16);
+              QVariantMap fields{{"components", values.join(" ")}};
+              if (!axis->amplitude.isEmpty())
+                fields["function"] = axis->amplitude;
+              if (components.contains(key)) {
+                if (axis->amplitude.isEmpty())
+                  fields["function"] = QVariant();
+                plan.timed[components.value(key)].changes[index] = fields;
+              } else {
+                components[key] = plan.timed.size();
+                plan.timed.append(
+                    ForcePlan::Component{index, target, fields, {}});
+              }
+              plan.summary << QString("%1 · %2 CF%3 = %4 × %5")
+                                  .arg(name, target)
+                                  .arg(direction)
+                                  .arg(values[direction - 1],
+                                       axis->amplitude.isEmpty()
+                                           ? "恒定"
+                                           : axis->amplitude);
+            }
+          }
           mask |= 1 << (direction - 1);
           if (axis->value == 0)
             state.remove(direction);
@@ -126,6 +177,8 @@ struct InpAnalysis {
           plan.summary << name + " · " + target + " 分量为零或抵消，本步不施加";
           continue;
         }
+        if (timedSets.contains(target))
+          continue;
         QStringList vector;
         for (int dir = 1; dir <= 3; ++dir)
           vector << QString::number(state.value(dir).value, 'g', 16);
@@ -152,6 +205,8 @@ struct InpAnalysis {
             if (restrained.value(node) & (1 << axis.key()))
               return fail("集中力与节点约束重复 · " + set.key());
             auto &sum = totals[{node, axis.key()}];
+            if (!axis->amplitude.isEmpty())
+              sum.amplitude = axis->amplitude;
             sum.value += axis->value;
             if (!std::isfinite(sum.value))
               return fail("共享节点合力超出范围 · " + set.key());
@@ -166,7 +221,9 @@ struct InpAnalysis {
                          .arg(name)
                          .arg(i.key().first)
                          .arg(i.key().second)
-                         .arg(i->value, 0, 'g', 16);
+                         .arg(i->amplitude.isEmpty()
+                                  ? QString::number(i->value, 'g', 16)
+                                  : QString("按各自幅值逐时叠加"));
       }
     }
     if (overlapCount) {
@@ -190,7 +247,7 @@ struct InpAnalysis {
       return omitted;
     };
     bool active = false, direct = false;
-    QString card, tableKey, boundaryTable, forceOp;
+    QString card, tableKey, boundaryTable, forceOp, forceTable;
     auto scalar = [](QString text, double &value) {
       bool ok = false;
       value = text.trimmed().toUpper().replace('D', 'E').toDouble(&ok);
@@ -290,13 +347,26 @@ struct InpAnalysis {
             return unsupported("仅支持常规静力步");
           active = false;
         } else if (card == "*CLOAD") {
-          if (!active || !instantaneous)
-            return unsupported("集中力需指定 Step 的 AMPLITUDE=STEP");
-          QString mode = options.empty()
-                             ? "OP=MOD"
-                             : options.first().toUpper().remove(' ');
-          if (options.size() > 1 || (mode != "OP=MOD" && mode != "OP=NEW"))
-            return unsupported("仅支持集中力 OP=MOD 或 OP=NEW");
+          if (!active)
+            return unsupported("集中力必须定义在分析步内");
+          forceTable.clear();
+          QString mode = "OP=MOD";
+          QSet<QString> keys;
+          for (const auto &option : options) {
+            auto key = option.section('=', 0, 0).trimmed().toUpper();
+            auto value = option.section('=', 1).trimmed().toUpper();
+            if (keys.contains(key))
+              return unsupported("重复集中力选项 " + key);
+            keys << key;
+            if (key == "OP" && (value == "NEW" || value == "MOD"))
+              mode = "OP=" + value;
+            else if (key == "AMPLITUDE" && !value.isEmpty())
+              forceTable = value;
+            else
+              return unsupported("未映射的集中力选项 " + option);
+          }
+          if (!instantaneous && forceTable.isEmpty())
+            return unsupported("集中力需指定表格幅值或 Step 的 AMPLITUDE=STEP");
           if (!forceOp.isEmpty() && forceOp != mode)
             return unsupported("同一步的所有集中力必须使用相同 OP");
           forceOp = mode;
@@ -360,7 +430,8 @@ struct InpAnalysis {
             !std::isfinite(value))
           return unsupported("仅支持有限的三个平移力分量");
         result.forces.append(Force{fields[0].trimmed().toUpper(),
-                                   int(result.steps.size() - 1), axis, value});
+                                   int(result.steps.size() - 1), axis, value,
+                                   forceTable});
       } else if (card == "*AMPLITUDE") {
         auto &curve = result.amplitudes[tableKey];
         if (fields.empty() || fields.size() % 2 || fields.size() > 8)
@@ -397,6 +468,13 @@ struct InpAnalysis {
     for (const auto &bc : result.restraints)
       if (!bc.amplitude.isEmpty() && !result.amplitudes.contains(bc.amplitude))
         return unsupported("找不到位移幅值 " + bc.amplitude);
+    for (auto &force : result.forces) {
+      if (force.amplitude.isEmpty())
+        continue;
+      if (!result.amplitudes.contains(force.amplitude))
+        return unsupported("找不到集中力幅值 " + force.amplitude);
+      force.amplitude = result.amplitudes.value(force.amplitude).name;
+    }
     QString ramp;
     for (auto &bc : result.restraints) {
       // Keep a target value, including return-to-zero, in the editable

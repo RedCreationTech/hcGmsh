@@ -330,6 +330,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 编辑后的 U2 应为 0、0.003、0.003、−0.001、0。U3 应为 0、−0.001、−0.002、0、0。最后一格仍有位移约束。这里只复核输入，实算结果需另验。
 
+### K　核对同一节点集两个方向的集中力幅值
+
+按 [E05H 集中力](p0-e05h/verification.md)完成编辑并重开工程。向另一个会话发送下面的指令。
+
+> 用 cae_session_get 确认模型为 e05-amplitude，通过 cae_model_read 只读检查 Steps、Loads 和 Functions。核对 JOINT 两条载荷的 node_targets 是否是同三个节点。分别读取 components、function，按分析步 ID 解析 _cae_updates，空字段表示清除旧引用，_active 为 false 表示停用。按 _cae_time 区分步时间与总时间，插值计算 0、1、2、2.5、3、4 秒每个节点的 CF1 和 CF3，给出整个集合的合力。交界点取前一步终值，并另列 Reset 开始后的力。不修改模型、不提交作业，缺证据时说明缺哪一项。
+
+应读到四个分析步、两条载荷、三条用户幅值。编辑后 Hold 结束时每个节点的 CF1 为 80 N，CF3 为 −20 N，集合合力为 (240, 0, −60) N。2.5 秒合力为 (60, 0, −75) N，Reset 开始后为 (0, 0, 30) N。以上是按输入计算的外力。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

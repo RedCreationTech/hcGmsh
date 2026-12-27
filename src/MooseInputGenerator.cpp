@@ -244,12 +244,17 @@ QString build_bcs_block(const EntryView& items,
   return out;
 }
 
+bool is_point_source(const QVariantMap &p) {
+  return p.value("type") == "ConstantPointSource" ||
+         p.value("type") == "FunctionDiracSource";
+}
+
 QString build_loads_block(const EntryView& items) {
   QString blocks;
   for (bool point : {false, true}) {
     QString out;
     for (const auto *child : items) {
-      if ((child->params.value("type") == "ConstantPointSource") != point)
+      if (is_point_source(child->params) != point)
         continue;
       if (child->params.value("type").toString() == "Pressure" ||
           child->params.value("type").toString() == "PressureAction") {
@@ -1233,9 +1238,8 @@ QString build_generation_report(const MooseInputGenerator::Input& input) {
                           ? "BCs/Pressure"
                       : child->params.value("type").toString() == "Pressure"
                           ? "BCs"
-                      : child->params.value("type") == "ConstantPointSource"
-                          ? "DiracKernels"
-                          : "Kernels",
+                      : is_point_source(child->params) ? "DiracKernels"
+                                                       : "Kernels",
                       child->name, child->params.value("boundary").toString());
   }
   for (const auto* child : entries_of(input.entries, "Interactions")) {

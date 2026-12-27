@@ -310,6 +310,79 @@ int main(int argc, char** argv) {
         setDeck.text.count("type = TimePeriod") == 4);
   CHECK(parse(InputWorkflow::preview(grouped, setDeck.text, {}).text) ==
         parse(setDeck.text));
+  {
+    QFile file("tests/fixtures/cae/e05-amplitude.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = file.readAll();
+    auto model = InpAnalysis::read(deck);
+    QMap<QString, QSet<int>> sets{{"N:JOINT", {1, 2, 3}}};
+    auto plan = model.resolveForces(sets, {});
+    CHECK(model.warning.isEmpty() && model.steps.size() == 4 &&
+          plan.error.isEmpty() && plan.timed.size() == 2 &&
+          plan.vectors.empty());
+    CHECK(plan.timed[0].params["function"] == "Rise" &&
+          plan.timed[0].changes[2]["function"] == "Release" &&
+          plan.timed[0].changes[3]["_active"] == false &&
+          plan.timed[1].params["function"] == "Drift" &&
+          plan.timed[1].changes[3].contains("function") &&
+          plan.timed[1].changes[3]["function"].isNull());
+    CHECK(!model.resolveForces(sets, {{2, 1 << 3}}).error.isEmpty());
+    for (auto invalid :
+         {"amplitude=Missing", "amplitude=Drift, amplitude=Rise", "follower"})
+      CHECK(!InpAnalysis::read(
+                 QByteArray(deck).replace("amplitude=rise", invalid))
+                 .warning.isEmpty());
+    auto repeated = InpAnalysis::read(
+        QByteArray(deck).replace("Joint,3,-40", "Joint,1,-40"));
+    CHECK(!repeated.resolveForces(sets, {}).error.isEmpty());
+    auto reset = InpAnalysis::read(QByteArray(deck).replace("op=mod", "op=new"))
+                     .resolveForces(sets, {});
+    CHECK(reset.error.isEmpty() && reset.timed.size() == 4 &&
+          reset.timed[0].changes[2]["_active"] == false &&
+          reset.timed[1].changes[2]["_active"] == false);
+    auto example = grouped;
+    auto &load = example.entries.last().params;
+    load["function"] = "RampForce";
+    load["_cae_updates"] = R"({"B":{"function":null},"C":{"_active":false}})";
+    example.entries << ProjectModelEntry{"Amp",
+                                         {},
+                                         "RampForce",
+                                         "Functions",
+                                         {},
+                                         {{"type", "PiecewiseLinear"},
+                                          {"_cae_time", "step"},
+                                          {"x", "0 4"},
+                                          {"y", "0 1"}}};
+    auto preview = InputWorkflow::preview(example, {}, {});
+    const auto props = parse(preview.text);
+    CHECK(preview.errors.empty() && !props.empty() &&
+          preview.text.count("type = FunctionDiracSource") == 4 &&
+          preview.text.count("type = ConstantPointSource") == 4 &&
+          preview.text.count("type = TimePeriod") == 8 &&
+          props["Functions/gmp_cf_1/y"] == "0 60" &&
+          props["Functions/gmp_cf_2/y"] == "0 -15" &&
+          preview.text.count("function = gmp_cf_1\n") == 2 &&
+          preview.text.count("function = gmp_cf_2\n") == 2);
+    CHECK(parse(InputWorkflow::preview(example, preview.text, {}).text) ==
+          props);
+    auto replaced = InputWorkflow::preview(grouped, preview.text + manual, {});
+    CHECK(replaced.text.contains(manual) &&
+          replaced.text.count("type = FunctionDiracSource") == 1 &&
+          !replaced.text.contains("gmp_cf_"));
+    for (auto bad : {"0 1e308", "0 inf", "1"}) {
+      example.entries.last().params["y"] = bad;
+      CHECK(!InputWorkflow::preview(example, {}, {}).errors.empty());
+    }
+    example.entries.last().params["y"] = "0 1";
+    example.entries.last().params["_cae_time"] = "total";
+    for (auto invalid : {"0 0", "1 0", "0 nan", "-1 2"}) {
+      example.entries.last().params["x"] = invalid;
+      CHECK(!InputWorkflow::preview(example, {}, {}).errors.empty());
+    }
+    qInfo("E05H PASS independent step and total amplitudes, scaled vector and "
+          "set, MOD, NEW, reset to constant, regeneration, overflow and "
+          "missing curve");
+  }
   for (const QVariantMap &broken : QList<QVariantMap>{
            {{"node_mesh_sha256", "stale"}},
            {{"node_set", "unknown"}},

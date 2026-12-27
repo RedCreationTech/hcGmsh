@@ -1,0 +1,8 @@
+cae_ui_e05_force_amplitude
+E05H PASS 4 steps, 2 loads, 3 amplitudes, 9 function and 3 constant point sources, edit, cancel, hold, unload, reset and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 20 个对象一致 · 版本 2
+cae_ui_e05_force_amplitude PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05H PASS independent step and total amplitudes, scaled vector and set, MOD, NEW, reset to constant, regeneration, overflow and missing curve
+Test Passed.

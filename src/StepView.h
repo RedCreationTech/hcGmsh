@@ -77,8 +77,9 @@ pointSources(const QVariantMap &p, QString *error,
   QStringList axes = {"disp_x", "disp_y", "disp_z"};
   bool ok = false;
   double vector[3] = {};
-  if (!p.value("function").toString().isEmpty()) {
-    *error = "集中力和力偶只支持恒定分量";
+  if (p.value("type") == "Moment" &&
+      !p.value("function").toString().isEmpty()) {
+    *error = "力偶只支持恒定分量";
     return {};
   }
   QStringList parts = p.value("components").toString().simplified().split(' ');
@@ -286,6 +287,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
   auto step = active.value(0, "Initial");
   QList<ProjectModelEntry> result;
   QString interval, fieldFrequency;
+  int cfSerial = 0;
   QMap<QString, QString> constrained;
   QSet<QString> variables;
   for (const auto &source : entries) {
@@ -410,8 +412,56 @@ projectSingle(const QList<ProjectModelEntry> &entries,
       auto parts = pointSources(p, &error, mesh);
       if (issues && !error.isEmpty())
         *issues << e.name + " · " + error;
+      const auto amplitude = p.value("function").toString();
+      QMap<QString, QString> scaled;
       int index = 0;
       for (auto source : parts) {
+        if (!amplitude.isEmpty()) {
+          // FunctionDiracSource expects the actual force, not a relative
+          // amplitude. Share a scaled function across nodes of the same set.
+          auto coefficient = source.take("value").toString();
+          if (!scaled.contains(coefficient)) {
+            auto table = functions.value(amplitude);
+            auto y = table.value("y").toString().simplified().split(
+                ' ', Qt::SkipEmptyParts);
+            const auto x = table.value("x").toString().simplified().split(
+                ' ', Qt::SkipEmptyParts);
+            bool valid = table.value("type") == "PiecewiseLinear" &&
+                         y.size() >= 2 && x.size() == y.size();
+            double last = -1;
+            for (const auto &sample : x) {
+              bool ok;
+              const double t = sample.toDouble(&ok);
+              valid &= ok && std::isfinite(t) && t >= 0 && t > last;
+              last = t;
+            }
+            for (auto &value : y) {
+              bool ok;
+              auto product = coefficient.toDouble() * value.toDouble(&ok);
+              valid &= ok && std::isfinite(product);
+              value = QString::number(product, 'g', 16);
+            }
+            if (!valid) {
+              if (issues)
+                *issues
+                    << e.name +
+                           " · 集中力幅值无效或缩放超出范围，请选择有效表格 "
+                           "· " +
+                           amplitude;
+              break;
+            }
+            QString name;
+            do
+              name = "gmp_cf_" + QString::number(++cfSerial);
+            while (functions.contains(name));
+            table["y"] = y.join(" ");
+            result << ProjectModelEntry{e.id + "/" + name, {}, name,
+                                        "Functions",       {}, table};
+            scaled[coefficient] = name;
+          }
+          source["type"] = "FunctionDiracSource";
+          source["function"] = scaled.value(coefficient);
+        }
         auto item = e;
         item.params = source;
         if (parts.size() > 1)
@@ -644,6 +694,70 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       }
       last = p;
       duration = span;
+    }
+  }
+  // Rebase total-time point loads and hold propagated step-time amplitudes
+  // in the per-step input preview. Never modify a shared source table.
+  if (live.size() == 1 && !priorSteps.empty()) {
+    const auto id = live.first();
+    double elapsed = 0;
+    for (const auto &prior : priorSteps)
+      elapsed += prior.second;
+    for (int n = 0; n < originalCount; ++n) {
+      const auto &e = entries[n];
+      if (e.kind != "Loads" || !e.params.contains("_cae_start"))
+        continue;
+      auto p = at(e.params, all, id);
+      if (p.value("type") != "Concentrated" || !p.contains("function"))
+        continue;
+      auto table = functions.value(p.value("function").toString());
+      bool local = table.value("_cae_time") == "step";
+      const auto edits = changes(e.params);
+      if (local && (e.params.value("_cae_start") == id || edits.contains(id)))
+        continue;
+      double end = elapsed;
+      if (local) {
+        end = 0;
+        for (const auto &prior : priorSteps)
+          if (e.params.value("_cae_start") == prior.first ||
+              edits.contains(prior.first))
+            end = prior.second;
+      }
+      auto past = table;
+      if (table.value("type") != "PiecewiseLinear" || !(end > 0) ||
+          !localTable(past, 0, end) || !(time.last() > 0) ||
+          !std::isfinite(time.last())) {
+        if (issues)
+          *issues << e.name + " · 无法确定前一步集中力幅值";
+        continue;
+      }
+      QStringList x{"0"}, y{past.value("y").toString().section(' ', -1)};
+      if (!local) {
+        auto tx = table.value("x").toString().simplified().split(' ');
+        auto ty = table.value("y").toString().simplified().split(' ');
+        for (int k = 0; k < tx.size(); ++k)
+          if (tx[k].toDouble() > elapsed) {
+            x << QString::number(tx[k].toDouble() - elapsed, 'g', 17);
+            y << ty[k];
+          }
+      }
+      if (x.size() == 1) {
+        x << QString::number(time.last(), 'g', 17);
+        y << y.first();
+      }
+      auto name = unique("gmp_preview_");
+      table["x"] = x.join(" ");
+      table["y"] = y.join(" ");
+      if (!localTable(table, 0, time.last())) {
+        if (issues)
+          *issues << e.name + " · 选中步的集中力幅值时间无效";
+        continue;
+      }
+      prepared << ProjectModelEntry{e.id + "/" + name, {}, name,
+                                    "Functions",       {}, table};
+      p["function"] = name;
+      p["_cae_start"] = id;
+      prepared[n].params = p;
     }
   }
   if (!switchObjects || live.size() < 2)
