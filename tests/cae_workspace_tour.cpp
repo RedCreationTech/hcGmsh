@@ -23,6 +23,7 @@
 #include <QVTKOpenGLNativeWidget.h>
 #include <TopoDS_Compound.hxx>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkCamera.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
@@ -64,7 +65,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "forceamplitude",
                               "forceramp",
                               "momentamplitude",
-                              "multipleamplitudes"}[scenario],
+                              "multipleamplitudes",
+                              "viewportnodes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -96,7 +98,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 22   ? "E05K"
+      qInfo().noquote() << (scenario == 23   ? "E05L"
+                            : scenario == 22 ? "E05K"
                             : scenario == 21 ? "E05J"
                             : scenario == 20 ? "E05I"
                             : scenario == 19 ? "E05H"
@@ -586,7 +589,7 @@ $EndElements
     return;
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
-      scenario == 21 || scenario == 22) {
+      scenario == 21 || scenario == 22 || scenario == 23) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -598,6 +601,178 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    if (scenario == 23) {
+      mark("文件 → 导入模型，打开双四面体，源模量选 MPa。顶端节点没有预建集合");
+      importDeck(src, "e05-moment.inp");
+      select("inpModelE", 2);
+      button("inpModelOk");
+      wait(930);
+      auto groups = mesh_snapshot_.group_names(0);
+      check(groups == QStringList{"BASE"} && !child_count("Loads"),
+            "node fixture " + groups.join(","));
+      mark("分析步管理器 → 启用连续求解，四个静力步依次传递同一载荷");
+      module(6);
+      button("caeSteps");
+      auto join = get("caeJoin");
+      click(join, {9, join->height() / 2});
+      button("caeClose");
+      module(8);
+      button("caeLoads");
+      auto createForce = [&] {
+        button("caeNew");
+        input("caeName", "TipPair");
+        select("caeStep", 0);
+        select("caeKind", 7);
+        button("caeContinue");
+      };
+      mark("载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成");
+      createForce();
+      auto view = viewer_->vtk_widget_;
+      auto field = [&] {
+        return qobject_cast<QLineEdit *>(get("caeFirstNode"))->text();
+      };
+      auto message = [&] {
+        return qobject_cast<QLabel *>(get("caeMessage"))->text();
+      };
+      auto event = [&](QEvent::Type t, QPoint pos, Qt::MouseButton btn,
+                       Qt::KeyboardModifiers mods) {
+        auto global = view->mapToGlobal(pos);
+        pointer = mapFromGlobal(global);
+        QMouseEvent e(
+            t, pos, global, t == QEvent::MouseMove ? Qt::NoButton : btn,
+            t == QEvent::MouseButtonRelease ? Qt::NoButton : btn, mods);
+        QApplication::sendEvent(view, &e);
+      };
+      auto pick = [&](QPoint pos, Qt::KeyboardModifiers mods = Qt::NoModifier,
+                      Qt::MouseButton btn = Qt::LeftButton) {
+        event(QEvent::MouseButtonPress, pos, btn, mods);
+        event(QEvent::MouseButtonRelease, pos, btn, mods);
+        wait(680);
+      };
+      auto done = [&] {
+        pick(view->rect().center(), Qt::NoModifier, Qt::MiddleButton);
+      };
+      auto project = [&](double y) {
+        auto r = viewer_->renderer_;
+        r->SetWorldPoint(0, y, 1, 1);
+        r->WorldToDisplay();
+        auto p = r->GetDisplayPoint();
+        auto size = r->GetSize();
+        QPoint pt(qRound(p[0] * view->width() / size[0]),
+                  qRound((size[1] - 1 - p[1]) * view->height() / size[1]));
+        check(view->rect().contains(pt), "tip projection");
+        return pt;
+      };
+      done();
+      check(message().contains("节点") && field().isEmpty(),
+            "empty selection " + message());
+      auto a = project(0), b = project(.5);
+      mark("点选节点 4，按住 Shift 追加节点 5。重复追加同一节点不重复计力");
+      pick(a);
+      check(field() == "4", "pick a " + field() + " " + message());
+      pick(b, Qt::ShiftModifier);
+      pick(b, Qt::ShiftModifier);
+      check(field() == "4 5", "add " + field());
+      mark("按住 Ctrl 移除节点 4。普通单击替换选区。取消后确认未创建载荷");
+      pick(a, Qt::ControlModifier);
+      check(field() == "5", "remove " + field());
+      pick(a);
+      check(field() == "4", "replace " + field());
+      button("caeCancel");
+      check(!child_count("Loads"), "cancel");
+      mark("重新创建，拖框选中节点 4 和 5，检查两个高亮标记");
+      createForce();
+      check(field().isEmpty(), "leaked selection");
+      auto rect =
+          QRect(project(0), project(.5)).normalized().adjusted(-7, -7, 7, 7);
+      event(QEvent::MouseButtonPress, rect.topLeft(), Qt::LeftButton, {});
+      event(QEvent::MouseMove, rect.bottomRight(), Qt::LeftButton, {});
+      wait(1100);
+      event(QEvent::MouseButtonRelease, rect.bottomRight(), Qt::LeftButton, {});
+      wait(1070);
+      check(field() == "4 5", "box " + field());
+      auto highlights = [&] {
+        auto actors = viewer_->renderer_->GetActors();
+        actors->InitTraversal();
+        vtkIdType count = 0;
+        while (auto actor = actors->GetNextActor())
+          if (actor->GetVisibility() && !actor->GetPickable() &&
+              actor->GetProperty()->GetRenderPointsAsSpheres() &&
+              actor->GetProperty()->GetPointSize() == 15)
+            count += actor->GetMapper()->GetInput()->GetNumberOfCells();
+        return count;
+      };
+      check(highlights() == 2, "highlight pair");
+      mark("切换到集合，查看 BASE，再返回视口，保留临时选择。中键完成");
+      button("caeLoadSets");
+      select("caeLoadNodeSet", 0);
+      wait(720);
+      button("caeLoadSets");
+      check(field() == "4 5", "set return " + field());
+      done();
+      check(get("caeC1")->isVisible() && message().contains("2 个节点"),
+            "pick done " + message());
+      mark("每个节点施加 CF1 为 12、CF3 为 −3，幅值选恒定。返回上一步复核选区");
+      select("caeAmplitude", 0);
+      input("caeC1", "12");
+      input("caeValue", "-3");
+      button("caeBack");
+      check(field() == "4 5", "back");
+      done();
+      button("caeOK");
+      auto verify = [&] {
+        auto p = params("Loads");
+        auto targets = p["node_targets"].toMap();
+        check(child_count("Loads") == 1 && p["node_selection"] == "viewport" &&
+                  !p.contains("node_set") &&
+                  p["node_mesh_sha256"] == mesh_snapshot_.mesh_sha256 &&
+                  targets.keys() == QStringList{"4", "5"} &&
+                  targets["4"].toMap()["point"] == "0 0 1" &&
+                  targets["5"].toMap()["point"] == "0 0.5 1" &&
+                  mesh_snapshot_.group_names(0) == groups,
+              "viewport record " +
+                  QString::fromUtf8(QJsonDocument::fromVariant(p).toJson()));
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.empty() &&
+                  out.loads.count("type = ConstantPointSource") == 4 &&
+                  out.loads.count("value = 12") == 2 &&
+                  out.loads.count("value = -3") == 2,
+              "sources " + out.errors.join(",") + out.loads);
+        return out.loads;
+      };
+      auto before = verify();
+      button("caeClose");
+      mark("保存重开，载荷管理器中编辑 TipPair。核对四个点源，试改选区后取消");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      check(verify() == before, "reopen sources");
+      module(8);
+      button("caeLoads");
+      cell(0, 3);
+      button("caeEdit");
+      check(field() == "4 5", "edit selection");
+      button("caeBack");
+      pick(project(.5), Qt::ControlModifier);
+      check(field() == "4" && highlights() == 1,
+            "remove after reload " + field());
+      done();
+      button("caeCancel");
+      check(verify() == before && highlights() == 0, "cancel sources");
+      button("caeClose");
+      mark("交换 → MCP 只读自测。核对临时节点、分量和网格指纹，命名集合仍只有 "
+           "BASE");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      module(8);
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E05L PASS viewport click, Shift/add, Ctrl/remove, drag, named "
+            "switch, back, cancel, reload, four point sources and MCP");
+      qInfo("cae_ui_e05_viewport_nodes PASS");
+      return;
+    }
     if (scenario == 22) {
       mark("文件 → "
            "导入模型，选择同一节点集、同一方向的双幅值试件。源弹性模量选 MPa");

@@ -1,0 +1,8 @@
+cae_ui_e05_viewport_nodes
+MCP 只读自测通过 · 握手、工具清单、会话和 15 个对象一致 · 版本 2
+E05L PASS viewport click, Shift/add, Ctrl/remove, drag, named switch, back, cancel, reload, four point sources and MCP
+cae_ui_e05_viewport_nodes PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05L PASS viewport and named sets give identical sources, stale mesh, malformed and mixed regions rejected
+Test Passed.

@@ -530,6 +530,31 @@ int main(int argc, char** argv) {
           "three step totals, mixed ramp, invalid MOD and NEW replacement, "
           "conflict and overflow");
   }
+  {
+    auto picked = grouped;
+    auto &force = picked.entries.last().params;
+    force.remove("node_set");
+    force["node_selection"] = "viewport";
+    picked.mesh_snapshot.groups.removeLast();
+    auto input = InputWorkflow::preview(picked, {}, {});
+    CHECK(input.errors.empty() && parse(input.text) == parse(setDeck.text));
+    for (const auto &bad : QList<QVariantMap>{
+             {{"node_selection", "other"}},
+             {{"node_set", "Edge"}},
+             {{"node_mesh_sha256", "stale"}},
+             {{"node_targets", QVariantMap{}}},
+             {{"node_a", "5"}},
+             {{"point", "0 0 0"}},
+             {{"type", "Moment"}},
+             {{"node_targets", QVariantMap{{"05", targets["5"]}}}}}) {
+      auto invalid = picked;
+      invalid.entries.last().params.insert(bad);
+      auto out = MooseInputGenerator::generate(invalid);
+      CHECK(!out.errors.empty() && !out.loads.contains("ConstantPointSource"));
+    }
+    qInfo("E05L PASS viewport and named sets give identical sources, stale "
+          "mesh, malformed and mixed regions rejected");
+  }
   for (const QVariantMap &broken : QList<QVariantMap>{
            {{"node_mesh_sha256", "stale"}},
            {{"node_set", "unknown"}},

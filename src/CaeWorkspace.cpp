@@ -4,6 +4,7 @@
 #include "CaeGeometry.h"
 #include "CaeHistory.h"
 #include "CaeInterchange.h"
+#include "CaeLoadNodes.h"
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
 #include "CaeViewports.h"
@@ -284,6 +285,7 @@ class CaeWorkspace : public QObject {
   QMap<vtkActor *, QString> targets;
   QPointer<QComboBox> picking;
   QPointer<QLineEdit> pickNode;
+  std::unique_ptr<CaeLoadNodes> loadNodes;
   QMap<QString, QMenu *> menus;
   QList<Row *> rows(QString kind) const {
     QList<Row *> result;
@@ -350,6 +352,10 @@ class CaeWorkspace : public QObject {
     v->render_window_->Render();
   }
   void clearActors() {
+    if (loadNodes) {
+      v->renderer_->RemoveActor(loadNodes->actor());
+      loadNodes.reset();
+    }
     clearExteriorNodes();
     if (surfaceOpacity && v->actor_) {
       v->actor_->GetProperty()->SetOpacity(*surfaceOpacity);
@@ -1662,6 +1668,34 @@ class CaeWorkspace : public QObject {
     auto usingSet = [=] {
       return *setMode && types[kind->currentIndex()] == "Concentrated";
     };
+    auto viewportNodes = [=] {
+      return types.value(kind->currentIndex()) == "Concentrated" && !usingSet();
+    };
+    const auto meshHash = w->mesh_snapshot_.mesh_sha256;
+    auto selectedNodes = [=](bool highlight = false) {
+      if (!loadNodes ||
+          !loadNodes->matches(v->mesh_grid_, w->mesh_snapshot_.mesh_sha256) ||
+          QFileInfo(v->current_file()) !=
+              QFileInfo(w->mesh_snapshot_.mesh_path))
+        return QVariantMap{};
+      return loadNodes->resolve(firstNode->text(), highlight);
+    };
+    firstNode->setMaxLength(std::numeric_limits<int>::max());
+    if (p.contains("node_selection") &&
+        p.value("node_mesh_sha256") == meshHash) {
+      auto labels = p.value("node_targets").toMap().keys();
+      std::sort(labels.begin(), labels.end(),
+                [](const QString &a, const QString &b) {
+                  return a.toLongLong() < b.toLongLong();
+                });
+      firstNode->setText(labels.join(' '));
+    }
+    connect(firstNode, &QLineEdit::textChanged, box, [=] {
+      if (loadNodes && viewportNodes()) {
+        selectedNodes(true);
+        v->render_window_->Render();
+      }
+    });
     auto nodePosition = [=](QString text) {
       bool valid = false;
       auto tag = text.toLongLong(&valid);
@@ -1700,11 +1734,28 @@ class CaeWorkspace : public QObject {
       auto items = boundaries(!surface());
       if (nodal())
         items << w->mesh_snapshot_.group_names(0);
+      if (types.value(kind->currentIndex()) == "Concentrated" &&
+          items.size() > 1)
+        items.prepend("全部实体");
       return items;
     };
     auto paint = [=] {
       if (usingSet()) {
         colorRegions(setPicker->currentText(), "", true, false, false, true);
+        return;
+      }
+      if (viewportNodes()) {
+        colorRegions({}, {}, true);
+        if (!targets.empty() && v->mesh_grid_) {
+          auto block = zone->count() > 1 && zone->currentIndex() == 0
+                           ? QString()
+                           : zone->currentText();
+          loadNodes = std::make_unique<CaeLoadNodes>(v->mesh_grid_, targets,
+                                                     block, meshHash);
+          selectedNodes(true);
+          v->renderer_->AddActor(loadNodes->actor());
+          v->render_window_->Render();
+        }
         return;
       }
       colorRegions(zone->currentText(), "", !surface(), false, false, nodal());
@@ -1810,7 +1861,20 @@ class CaeWorkspace : public QObject {
         patch.remove("variable");
         patch.remove("value");
         patch["components"] = vector.join(" ");
-        if (usingSet()) {
+        if (viewportNodes()) {
+          auto members = selectedNodes();
+          if (members.empty()) {
+            notice(
+                "节点编号无效、重复或网格已变更，请返回上一步重选实体与节点");
+            return;
+          }
+          patch.remove("block");
+          patch["node_selection"] = "viewport";
+          patch["node_targets"] = members;
+          patch["node_mesh_sha256"] = meshHash;
+          if (zone->count() > 1 && zone->currentIndex() > 0)
+            patch["node_filter"] = zone->currentText();
+        } else if (usingSet()) {
           patch.remove("block");
           patch["node_set"] = setPicker->currentText();
           patch["node_targets"] = nodeSetTargets(setPicker->currentText());
@@ -1838,11 +1902,26 @@ class CaeWorkspace : public QObject {
         }
         patch["component"] = QString::number(i);
       }
-      for (auto key :
-           {"components", "node_set", "node_targets", "node_mesh_sha256",
-            "node_a", "node_b", "point", "point_b", "block", "boundary",
-            "variable", "value", "factor", "function", "amplitude_scale",
-            "component", "displacement_ramp", "force_ramp"})
+      for (auto key : {"components",
+                       "node_set",
+                       "node_selection",
+                       "node_filter",
+                       "node_targets",
+                       "node_mesh_sha256",
+                       "node_a",
+                       "node_b",
+                       "point",
+                       "point_b",
+                       "block",
+                       "boundary",
+                       "variable",
+                       "value",
+                       "factor",
+                       "function",
+                       "amplitude_scale",
+                       "component",
+                       "displacement_ramp",
+                       "force_ramp"})
         if (!patch.contains(key))
           patch[key] = QVariant();
       storeAt(k, old, n->text().trimmed(), base, patch,
@@ -1897,9 +1976,13 @@ class CaeWorkspace : public QObject {
         notice("选择分析步、类别和类型，单击继续选择区域。");
       }
       if (i == 1) {
-        if (old.isEmpty()) {
+        if (old.isEmpty() && !usingSet()) {
+          QSignalBlocker blocker(zone);
+          const auto previous = zone->currentText();
           zone->clear();
           zone->addItems(regions());
+          if (viewportNodes() && !previous.isEmpty())
+            zone->setCurrentText(previous);
           if (type == "Temperature" || type == "HeatSource")
             var->setText("T");
           else if (type == "Pressure" || type == "Gravity" || pointLoad())
@@ -1915,15 +1998,23 @@ class CaeWorkspace : public QObject {
           pickNode = firstNode;
           notice(type == "Moment"
                      ? "依次点取两个节点作为力臂，中键完成。也可输入编号。"
-                     : "在视口点取受力节点，中键完成。也可输入编号。");
+                     : "点选或拖框选择受力节点。Shift 追加，Ctrl "
+                       "移除，中键完成。编号用空格分隔。");
         } else
           notice("在视口选择区域，中键完成，或从现有物理组选择后单击完成。");
       }
       if (i == 2) {
         if (zone->count() == 0) {
+          QSignalBlocker blocker(zone);
           zone->addItems(regions());
-          zone->setCurrentIndex(
-              zone->findText(p[surface() ? "boundary" : "block"].toString()));
+          auto region = p[surface() ? "boundary" : "block"].toString();
+          if (types.value(kind->currentIndex()) == "Concentrated") {
+            region = p.value("node_filter", p.value("block", zone->itemText(0)))
+                         .toString();
+            if (zone->findText(region) < 0)
+              region = zone->itemText(0);
+          }
+          zone->setCurrentIndex(zone->findText(region));
         }
         paint();
         notice(
@@ -1936,7 +2027,9 @@ class CaeWorkspace : public QObject {
                       .arg(w->mesh_snapshot_.group(setPicker->currentText())
                                .element_count)
             : type == "Concentrated"
-                ? "全局 CF1、CF2、CF3 · 空白为零，所选幅值同时作用于三个分量。"
+                ? QString("视口选区 · %1 个节点。每节点分别施加 "
+                          "CF1、CF2、CF3，空白为零。")
+                      .arg(selectedNodes().size())
             : type == "Gravity"
                 ? "输入带符号的加速度。须有密度材料属性，单位与模型一致。"
             : fixed ? "所选位移分量固定为零。"
@@ -1959,6 +2052,10 @@ class CaeWorkspace : public QObject {
       }
       if (*phase == 1 && (usingSet() ? setPicker : zone)->currentIndex() < 0) {
         notice(usingSet() ? "请选择有效节点集" : "没有有效区域");
+        return;
+      }
+      if (*phase == 1 && viewportNodes() && selectedNodes().empty()) {
+        notice("请先选择有效节点。共享节点须指定实体，编号不能重复。");
         return;
       }
       page(*phase + 1);
@@ -2148,17 +2245,35 @@ class CaeWorkspace : public QObject {
       return false;
     if (e->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+      if (loadNodes) {
+        box->findChild<QPushButton *>("caeCancel")->click();
+        return true;
+      }
       picking = nullptr;
       pickNode = nullptr;
       notice("已退出选取");
       return true;
     }
+    if (loadNodes && pickNode &&
+        (e->type() == QEvent::MouseButtonPress ||
+         e->type() == QEvent::MouseMove ||
+         e->type() == QEvent::MouseButtonRelease)) {
+      QString message;
+      if (loadNodes->handle(v->vtk_widget_, v->renderer_,
+                            static_cast<QMouseEvent *>(e), pickNode, message)) {
+        if (!message.isEmpty())
+          notice(message);
+        return true;
+      }
+    }
     if (e->type() != QEvent::MouseButtonPress)
       return false;
     auto event = static_cast<QMouseEvent *>(e);
     if (event->button() == Qt::MiddleButton) {
-      picking = nullptr;
-      pickNode = nullptr;
+      if (!loadNodes) {
+        picking = nullptr;
+        pickNode = nullptr;
+      }
       auto next = box->findChild<QPushButton *>("caeContinue");
       if (next && next->isVisible())
         next->click();

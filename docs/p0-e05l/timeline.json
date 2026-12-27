@@ -1,0 +1,83 @@
+{
+  "movie": "E05L.mp4",
+  "sha256": "80b092793c95cbfc2d7b2cd15599e7a9ea7adc29a5a1820bea0d00987e5f4888",
+  "groups": [
+    {
+      "id": "viewportnodes",
+      "title": "受力节点",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05L-01",
+      "group": "viewportnodes",
+      "title": "文件 → 导入模型，打开双四面体，源模量选 MPa。顶端节点没有预建集合",
+      "start": 0.0,
+      "end": 4.55
+    },
+    {
+      "id": "E05L-02",
+      "group": "viewportnodes",
+      "title": "分析步管理器 → 启用连续求解，四个静力步依次传递同一载荷",
+      "start": 4.55,
+      "end": 8.45
+    },
+    {
+      "id": "E05L-03",
+      "group": "viewportnodes",
+      "title": "载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成",
+      "start": 8.45,
+      "end": 12.15
+    },
+    {
+      "id": "E05L-04",
+      "group": "viewportnodes",
+      "title": "点选节点 4，按住 Shift 追加节点 5。重复追加同一节点不重复计力",
+      "start": 12.15,
+      "end": 14.55
+    },
+    {
+      "id": "E05L-05",
+      "group": "viewportnodes",
+      "title": "按住 Ctrl 移除节点 4。普通单击替换选区。取消后确认未创建载荷",
+      "start": 14.55,
+      "end": 16.95
+    },
+    {
+      "id": "E05L-06",
+      "group": "viewportnodes",
+      "title": "重新创建，拖框选中节点 4 和 5，检查两个高亮标记",
+      "start": 16.95,
+      "end": 22.15
+    },
+    {
+      "id": "E05L-07",
+      "group": "viewportnodes",
+      "title": "切换到集合，查看 BASE，再返回视口，保留临时选择。中键完成",
+      "start": 22.15,
+      "end": 25.55
+    },
+    {
+      "id": "E05L-08",
+      "group": "viewportnodes",
+      "title": "每个节点施加 CF1 为 12、CF3 为 −3，幅值选恒定。返回上一步复核选区",
+      "start": 25.55,
+      "end": 29.65
+    },
+    {
+      "id": "E05L-09",
+      "group": "viewportnodes",
+      "title": "保存重开，载荷管理器中编辑 TipPair。核对四个点源，试改选区后取消",
+      "start": 29.65,
+      "end": 36.15
+    },
+    {
+      "id": "E05L-10",
+      "group": "viewportnodes",
+      "title": "交换 → MCP 只读自测。核对临时节点、分量和网格指纹，命名集合仍只有 BASE",
+      "start": 36.15,
+      "end": 41.3
+    }
+  ]
+}

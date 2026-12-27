@@ -72,6 +72,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 34 | 按 [E05I 00:00.00～00:40.20](p0-e05i/index.html#E05I-01) 导入[集中力斜坡试件](../tests/fixtures/cae/e05-force-ramp.inp)，修改加载值，激活后再次停用 | 按[逐步分量表](p0-e05i/verification.md)核对反向起点、卸载中点和最终值，复核连续输入、重开和 MCP |
 | 35 | 按 [E05J 00:00.00～00:48.00](p0-e05j/index.html#E05J-01) 导入[力偶试件](../tests/fixtures/cae/e05-moment.inp)，创建力矩、换幅值、反向和停用 | 记录两端选区与转动自由度差异，按[力矩与力分量表](p0-e05j/verification.md)核对合力、力矩、时间窗、重开和 MCP |
 | 36 | 按 [E05K 00:00.00～00:47.25](p0-e05k/index.html#E05K-01) 导入[同方向双幅值试件](../tests/fixtures/cae/e05-add-curves.inp)，单改 Short 的参考力并重开 | 按[合力表](p0-e05k/verification.md)核对两种时间、两条载荷的独立修改、整批卸载和拒绝歧义修改后的会话，另验 MCP |
+| 37 | 按 [E05L 00:00.00～00:41.30](p0-e05l/index.html#E05L-01) 在[双四面体](../tests/fixtures/cae/e05-moment.inp)上选择节点 4 和 5 并创建集中力 | 按[步骤](p0-e05l/verification.md)核对点选、组合键、框选、中键、集合切换、重开及取消改选，复查四个点源和 MCP |
 
 ## 3　交付记录
 
@@ -79,4 +80,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～36 逐行复制 | | | | 待验 |
+| 01～37 逐行复制 | | | | 待验 |

@@ -102,17 +102,21 @@ pointSources(const QVariantMap &p, QString *error,
     *error = "至少一个分量须为非零值";
     return {};
   }
-  if (p.contains("node_set") || p.contains("node_targets") ||
-      p.contains("node_mesh_sha256")) {
+  if (p.contains("node_selection") || p.contains("node_set") ||
+      p.contains("node_targets") || p.contains("node_mesh_sha256")) {
     const auto name = p.value("node_set").toString();
     const auto targets = p.value("node_targets").toMap();
+    const bool picked = p.contains("node_selection");
     if (!mesh || mesh->mesh_sha256.isEmpty() ||
-        p.value("node_mesh_sha256") != mesh->mesh_sha256 || name.isEmpty() ||
-        !mesh->has_group(name, 0) || targets.empty() ||
-        targets.size() != mesh->group(name).element_count ||
+        p.value("node_mesh_sha256") != mesh->mesh_sha256 || targets.empty() ||
         p.value("type") != "Concentrated" || p.contains("node_a") ||
-        p.contains("point")) {
-      *error = "节点集或网格已失效，请重新选择节点集 · " + name;
+        p.contains("point") ||
+        (picked
+             ? p.value("node_selection") != "viewport" || p.contains("node_set")
+             : name.isEmpty() || !mesh->has_group(name, 0) ||
+                   targets.size() != mesh->group(name).element_count)) {
+      *error = picked ? "视口节点或网格已失效，请重新选择节点"
+                      : "节点集或网格已失效，请重新选择节点集 · " + name;
       return {};
     }
     for (auto it = targets.cbegin(); it != targets.cend(); ++it) {
