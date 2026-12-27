@@ -583,6 +583,11 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
   QSet<QString> material_names;
   for (const ProjectModelEntry& entry : entries_by_kind.value("Materials")) {
     material_names.insert(entry.name);
+    if (entry.params.value("cae_behavior")
+            .toMap()
+            .contains("keyword_conflicts"))
+      add_issue("error", "Materials", entry.name, "cae_behavior",
+                "存在 *Conflicts，请先在模型菜单中解决关键字冲突");
     if (!entry.params.value("cae_behavior").toMap().isEmpty() &&
         !entry.params.value("block").toString().isEmpty())
       add_issue("error", "Materials", entry.name, "type",

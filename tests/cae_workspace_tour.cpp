@@ -82,7 +82,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "cyclic",
                               "johnson",
                               "rate",
-                              "keywords"}[scenario],
+                              "keywords",
+                              "buffers"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -114,7 +115,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 35   ? "E07Q"
+      qInfo().noquote() << (scenario == 36   ? "E07R"
+                            : scenario == 35 ? "E07Q"
                             : scenario == 34 ? "E07P"
                             : scenario == 33 ? "E07O"
                             : scenario == 32 ? "E07N"
@@ -619,7 +621,7 @@ $EndElements
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
-      scenario == 33 || scenario == 34 || scenario == 35) {
+      scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1790,6 +1792,216 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 36) {
+      mark("文件 → 导入模型。打开 e07-buffers.inp。Steel 含 25 "
+           "条速率曲线，源单位选 MPa");
+      importDeck(src, "e07-buffers.inp");
+      select("inpModelE", 2);
+      wait(840);
+      button("inpModelOk");
+      wait(890);
+      module(2);
+      auto inspect = [&](int zero, int middle, int last,
+                         bool conflict = false) {
+        const auto mat = params("Materials");
+        const auto law = mat["cae_behavior"].toMap();
+        const auto rows = law["data"].toString().split('\n');
+        check(mat["block"] == "LEFT.BODY RIGHT.BODY" && rows.size() == 50 &&
+                  rows[0] == QString::number(zero * 1000000) + ", 0, 0" &&
+                  rows[24] == QString::number(middle * 1000000) + ", 0, 12" &&
+                  rows[48] == QString::number(last * 1000000) + ", 0, 24" &&
+                  law.contains("keyword_conflicts") == conflict,
+              "rates " + rows.value(0) + " | " + rows.value(24) + " | " +
+                  rows.value(48));
+        auto request = scope();
+        request["kind"] = "Materials";
+        auto objects =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects.first()
+                          .toObject()["params"]
+                          .toObject()["cae_behavior"]
+                          .toObject() == QJsonObject::fromVariantMap(law),
+              "MCP keyword merge");
+        auto input = MooseInputGenerator::generate(generator_input());
+        check(input.errors.join(" ").contains(conflict ? "*Conflicts"
+                                                       : "MOOSE 接口不支持") &&
+                  !input.materials.contains("ComputeIsotropicElasticityTensor"),
+              "solver guard");
+      };
+      auto keywords = [&] {
+        auto menu = findChild<QMenu *>("modelKeywords");
+        check(menu != nullptr, "keyword menu");
+        menu->popup(mapToGlobal(QPoint(120, 125)));
+        wait(740);
+        QAction *action = nullptr;
+        for (auto a : menu->actions())
+          if (a->text() == active_model_name_)
+            action = a;
+        check(action != nullptr, "active model");
+        click(menu, menu->actionGeometry(action).center());
+        wait(620);
+        auto n = qobject_cast<QSpinBox *>(get("keywordBuffer"));
+        check(n && n->maximum() == 3, "buffer count");
+        return n;
+      };
+      auto current = [&] {
+        auto grid = qobject_cast<QPlainTextEdit *>(get("keywordBlock"));
+        check(grid != nullptr, "buffer content");
+        return grid->toPlainText();
+      };
+      auto fill = [&](QString text) {
+        auto e = qobject_cast<QPlainTextEdit *>(get("keywordBlock"));
+        click(e->viewport(), {16, 12});
+        e->selectAll();
+        e->insertPlainText(text);
+        e->moveCursor(QTextCursor::Start);
+        wait(830);
+      };
+      auto property = [&](int row, QString value) {
+        model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+        wait(520);
+        button("editElastic");
+        auto grid = qobject_cast<QTableWidget *>(get("plasticTable"));
+        check(grid->rowCount() == 50 &&
+                  grid->item(0, 0)->text() == "250000000" &&
+                  grid->item(48, 0)->text() == "274000000" &&
+                  get("materialKeywordHint")->isVisible(),
+              "model values");
+        auto item = grid->item(row, 0);
+        grid->scrollToItem(item);
+        wait(790);
+        click(grid->viewport(), grid->visualItemRect(item).center());
+        item->setText(value);
+        wait(820);
+        button("materialOk");
+      };
+      inspect(250, 262, 274);
+      mark("模型 → 编辑关键字。缓冲区 1 将零速率屈服应力由 250 改为 252 MPa");
+      auto n = keywords();
+      check(n->value() == 1 && !get("keywordFirst")->isEnabled(), "first page");
+      const auto original = current();
+      const auto start = QString(original).replace("250000000", "252000000");
+      fill(start);
+      mark("跳到末页。将速率 24 的屈服应力从 274 改成 276 "
+           "MPa，再回到首页核对草稿");
+      button("keywordLast");
+      check(n->value() == 3 && current().contains("RATE=24") &&
+                !get("keywordLast")->isEnabled(),
+            "last page");
+      const auto end = current().replace("274000000", "276000000");
+      fill(end);
+      button("keywordFirst");
+      check(current() == start, "retained first");
+      wait(640);
+      mark(
+          "输入缓冲区 2，试填负应力。切到末页点确定，应自动定位错误的第 13 块");
+      n->setFocus();
+      n->selectAll();
+      QKeyEvent two(QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, "2");
+      QApplication::sendEvent(n, &two);
+      wait(370);
+      QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+      QApplication::sendEvent(n, &enter);
+      wait(680);
+      check(current().contains("RATE=12") && n->value() == 2, "middle page");
+      inspect(250, 262, 274);
+      auto middle = current();
+      fill(QString(middle).replace("262000000", "-1"));
+      button("keywordLast");
+      check(current() == end, "retained last");
+      button("keywordOk");
+      check(n->value() == 2 && qobject_cast<QLabel *>(get("caeMessage"))
+                                   ->text()
+                                   .contains("第 13 块"),
+            "redirect to error");
+      inspect(250, 262, 274);
+      wait(800);
+      mark("放弃第 13 块修改，保留首页和末页两条曲线。确定后检查 MCP 回读");
+      button("keywordDiscard");
+      check(current() == middle, "discard one");
+      button("keywordOk");
+      inspect(252, 262, 276);
+      mark("属性 → 编辑 Steel。模型生成值与关键字修改分开显示。将速率 12 "
+           "的应力改成 265 MPa，自动合并");
+      property(24, "265000000");
+      inspect(252, 265, 276);
+      mark("再次编辑材料，将速率 24 的应力改成 278 MPa。与已保存的 276 MPa "
+           "发生冲突");
+      property(48, "278000000");
+      wait(1070);
+      button("keywordWarningOk");
+      inspect(250, 265, 278, true);
+      mark("保存并重开。编辑关键字自动定位末页。对照两个版本，未清除冲突标记时"
+           "不可确认");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload conflict");
+      inspect(250, 265, 278, true);
+      module(2);
+      n = keywords();
+      check(n->value() == 3 && current().count("*Conflicts") == 2 &&
+                current().contains("278000000") && current().contains(end),
+            "marked conflict");
+      wait(1350);
+      button("keywordOk");
+      check(qobject_cast<QLabel *>(get("caeMessage"))
+                ->text()
+                .contains("*Conflicts"),
+            "unresolved");
+      wait(720);
+      mark("保留 276 MPa 版本并删除标记。首页仍为 252 "
+           "MPa。确认后核对属性关键字");
+      fill(end);
+      button("keywordFirst");
+      check(current() == start, "first carried");
+      wait(720);
+      button("keywordOk");
+      inspect(252, 265, 276);
+      button("previewInput");
+      auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+      auto cards = preview->toPlainText();
+      check(cards.count("*PLASTIC") == 25 && cards.contains(start) &&
+                cards.contains(end) && cards.contains("265000000, 0") &&
+                !cards.contains("*Conflicts") && preview->find("276000000"),
+            cards);
+      QFile f(dir + "/buffer-preview.inp");
+      auto bytes = cards.trimmed().toUtf8() + "\n";
+      check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+            "preview");
+      f.close();
+      wait(1240);
+      button("previewClose");
+      mark("再保存重开。放弃全部编辑可恢复模型值 250、265 和 278 "
+           "MPa。取消操作，保留合并结果");
+      check(save_project(project_path_) && load_project(project_path_),
+            "resolved reload");
+      module(2);
+      n = keywords();
+      button("keywordReset");
+      check(current() == original, "reset first");
+      n->setValue(2);
+      wait(720);
+      check(current().contains("265000000"), "reset middle");
+      button("keywordLast");
+      check(current().contains("278000000"), "reset last");
+      wait(740);
+      button("keywordCancel");
+      inspect(252, 265, 276);
+      mark("交换 → MCP 只读自测。检查 25 条曲线和两实例指派，确认无遗留冲突");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      inspect(252, 265, 276);
+      button("caeClose");
+      qInfo("E07R PASS 3 buffers, 25 rate curves, cross-buffer validation, "
+            "property merge, conflict persistence, resolution, reset, solver "
+            "guard and MCP");
+      qInfo("cae_ui_e07_buffers PASS");
       return;
     }
     if (scenario == 35) {

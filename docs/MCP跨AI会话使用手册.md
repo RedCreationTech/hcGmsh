@@ -516,6 +516,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 检查 cae_behavior 中的 plastic_static_recovery 为 true，plastic_backstresses 为 2。data 依次存初始屈服应力、两组各五个参数和温度。第一组 R̄ 从 90 改为 95 MPa，第二组仍为 60 MPa。rate_dependent.type 为 CHABOCHE，data 为 `1, 120000000, 5, 300`，其中 K 为 120 MPa。keyword_base 用于放弃编辑，只代表恢复基线。两条实体截面应仍对应 LEFT.BODY 和 RIGHT.BODY。
 
+### AF　核对跨页材料修改与冲突处理
+
+按 [E07R 缓冲区与冲突处理](p0-e07r/verification.md)操作，在冲突保存重开和解决后各执行一次。
+
+> 先用 cae_session_get 核对工程和会话。只读调用 cae_model_read 查看 Materials 和 Sections。找到 Steel，检查 cae_behavior.keyword_conflicts 是否有待处理版本。分别列出速率 0、12、24 在零塑性应变处的应力及其来源，以 MPa 显示。核对 LEFT.BODY、RIGHT.BODY 的材料指派。不要写入、保存或提交作业。
+
+存在冲突时，data 只包含模型生成值。检查 keyword_conflicts 中速率 24 的两个版本分别为 278 和 276 MPa，等用户选定后再报告最终值。按实录解决后，keyword_conflicts 应消失，25 条曲线共 50 行。data 第 1、25、49 行的应力从 Pa 换算后依次为 252、265、276 MPa。keyword_base 中恢复基线为 250、265、278 MPa。两条实体截面均应使用 Steel。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

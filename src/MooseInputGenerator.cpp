@@ -1388,6 +1388,12 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
     if (it->kind == "Materials") {
       const bool managed = params.take("cae_managed").toBool();
       const auto behavior = params.take("cae_behavior").toMap();
+      if (behavior.contains("keyword_conflicts")) {
+        out.errors << it->name +
+                          " · 存在 *Conflicts，请先在模型菜单中解决关键字冲突";
+        it = input.entries.erase(it);
+        continue;
+      }
       if (managed && params.value("block").toString().trimmed().isEmpty()) {
         it = input.entries.erase(it);
         continue;

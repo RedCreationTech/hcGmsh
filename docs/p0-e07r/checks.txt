@@ -1,0 +1,10 @@
+cae_ui_e07_buffers
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 4
+E07R PASS 3 buffers, 25 rate curves, cross-buffer validation, property merge, conflict persistence, resolution, reset, solver guard and MCP
+cae_ui_e07_buffers PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07Q PASS static recovery, ten backstresses, Chaboche units, continuation, keyword guards, discard and round trips
+E07R PASS rate-keyed merge, independent and overlapping changes, inserted and removed curves, conflict guard, resolution and reset
+Test Passed.
+*PLASTIC PASS 25 rates, 100 numbers, two Steel assignments, no conflicts

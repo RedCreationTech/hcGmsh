@@ -90,6 +90,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 52 | 按 [E07O 00:00.00～00:51.00](p0-e07o/index.html#E07O-01) 导入 [Johnson-Cook 试件](../tests/fixtures/cae/e07-johnson-cook.inp)，编辑 Steel 的硬化与应变率子选项，分别取消、移除与保存 | 按[参数表](p0-e07o/verification.md)核对 A、B 单位、温度顺序、C、参考应变率、两层取消及重开。记录双端菜单和提示差异，留存关键字及 MCP 数据 |
 | 53 | 按 [E07P 00:00.00～00:53.75](p0-e07p/index.html#E07P-01) 导入[幂律试件](../tests/fixtures/cae/e07-rate.inp)，检查子选项和分速率曲线是否互斥，切换幂律、Johnson-Cook 与表格（屈服比），保存后重开 | 按[参数表](p0-e07p/verification.md)核对 D、n、屈服比、应变率、温度和场变量。记录重复速率、零速率及取消时的双端差异，留存关键字和 MCP 回读 |
 | 54 | 按 [E07Q 00:00.00～00:42.35](p0-e07q/index.html#E07Q-01) 导入[静态回复试件](../tests/fixtures/cae/e07-recovery.inp)，从模型菜单编辑关键字，试改、放弃、插入、移除、保存重开 | 对照[参数表](p0-e07q/verification.md)检查两组背应力、Chaboche 的 K 和温度。记录两端导入器对不支持字段的处理、块颜色及放弃行为，留存关键字与 MCP 回读 |
+| 55 | 按 [E07R 00:00.00～00:53.90](p0-e07r/index.html#E07R-01) 导入[25 条曲线试件](../tests/fixtures/cae/e07-buffers.inp)，修改速率 0、24 的关键字，再在属性窗口修改速率 12、24，保存重开并解决冲突 | 对照[三条曲线应力表](p0-e07r/verification.md)核对独立修改及冲突双方。记录两端缓冲区数、回车行为、错误位置和冲突标记。若未分页请记录实际行为。留存解决后的关键字和 MCP 回读 |
 
 ## 3　交付记录
 
@@ -97,4 +98,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～54 逐行复制 | | | | 待验 |
+| 01～55 逐行复制 | | | | 待验 |

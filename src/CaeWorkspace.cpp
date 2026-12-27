@@ -5012,20 +5012,25 @@ class CaeWorkspace : public QObject {
     l->addWidget(editor);
     auto actions = line(l);
     actions->addStretch();
-    const auto revision = w->model_session_.revision();
     button(actions, "确定", "keywordOk", [=] {
-      if (name != w->active_model_name_ ||
-          revision != w->model_session_.revision())
-        return notice("模型已变更，请取消并重新打开关键字编辑器");
-      QMap<QString, Data> changes;
-      auto why = editor->changes(changes);
+      if (name != w->active_model_name_)
+        return notice("模型已切换，请重新打开");
+      QMap<QString, Data> live, changes;
+      for (auto r : rows("Materials")) {
+        const auto key = r->text(0);
+        const auto behavior = data(r).value("cae_behavior").toMap();
+        if (identity.value(key) == id(r) && materials.contains(key) &&
+            behavior.value("kind").toInt() == 2)
+          live.insert(key, behavior);
+      }
+      auto why = editor->changes(live, changes);
       if (!why.isEmpty())
         return notice(why);
       QList<ModelEdit> edits;
       for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
         auto r = row("Materials", it.key());
         if (!r || id(r) != identity.value(it.key()) ||
-            data(r).value("cae_behavior").toMap() != materials.value(it.key()))
+            data(r).value("cae_behavior").toMap() != live.value(it.key()))
           return notice("材料已变更，请重新打开");
         ModelEdit change;
         change.action = ModelEdit::Patch;
@@ -5041,6 +5046,9 @@ class CaeWorkspace : public QObject {
         modelChanged();
     });
     button(actions, "取消", "keywordCancel", [this] { close(); });
+    // Return in the buffer spin box navigates without accepting the dialog.
+    for (auto b : box->findChildren<QPushButton *>())
+      b->setAutoDefault(false);
     show(true);
   }
   void modelMenu() {

@@ -4431,12 +4431,22 @@ class PartOperations final : public QWidget {
     menus->show();
     l->addRow("材料行为", type);
     const auto props = original["cae_behavior"].toMap();
-    const bool keywordManaged = PlasticKeywords::managed(props);
+    QVariantMap generated;
+    auto reason = PlasticKeywords::generated(props, generated);
+    require(reason.isEmpty(), reason);
+    const bool keywordManaged = PlasticKeywords::managed(generated);
+    const bool withEdits = props.contains("keyword_base");
     auto plasticEditor = new PlasticEditor(
-        !keywordManaged && props["kind"].toInt() == 2 ? props : QVariantMap{});
+        !keywordManaged && props["kind"].toInt() == 2 ? generated
+                                                      : QVariantMap{});
     l->addRow(plasticEditor);
     auto keywordHint = new QLabel(
         "塑性参数由关键字管理。请从模型 → 编辑关键字 → 当前模型修改。");
+    if (PlasticKeywords::hasConflicts(props))
+      keywordHint->setText("存在 *Conflicts，请从模型 → 编辑关键字解决冲突。");
+    else if (withEdits && !keywordManaged)
+      keywordHint->setText(
+          "此处显示模型生成值。修改后将与关键字编辑器中的内容合并。");
     keywordHint->setObjectName("materialKeywordHint");
     l->addRow(keywordHint);
     auto legendData = new QLabel;
@@ -4558,7 +4568,7 @@ class PartOperations final : public QWidget {
       for (auto e : {density, alpha, conductivity, heat})
         l->setRowVisible(e, advanced->isChecked() && idx != 6);
       l->setRowVisible(plasticEditor, idx == 2 && !keywordManaged);
-      l->setRowVisible(keywordHint, idx == 2 && keywordManaged);
+      l->setRowVisible(keywordHint, idx == 2 && (keywordManaged || withEdits));
       l->setRowVisible(data, idx >= 3 && idx <= 5);
       legendData->setText(
           QStringList{"", "", "", "C10, D1", "μ₁, α₁, ν₁",
@@ -4606,6 +4616,9 @@ class PartOperations final : public QWidget {
       } else if (k == 2) {
         auto why = plasticEditor->read(behavior);
         require(why.isEmpty(), why);
+        why = PlasticKeywords::mergeProperty(props, behavior);
+        require(why.isEmpty(),
+                "关键字无法合并，请先在模型菜单中核对修改。" + why);
       } else if (k >= 3 && k <= 5) {
         behavior["kind"] = k;
         auto rows =
@@ -4681,6 +4694,18 @@ class PartOperations final : public QWidget {
         require(r && keyOf(r) == identity && original == dataOf(r),
                 "材料已变更，请重新打开");
         saveEdits({patch(r, edit.params)});
+        if (PlasticKeywords::hasConflicts(behavior) &&
+            !PlasticKeywords::hasConflicts(props)) {
+          auto warning = new QMessageBox(
+              QMessageBox::Warning, "关键字冲突",
+              "模型和关键字编辑器修改了同一关键字。两个版本均已保留。请从模型 "
+              "→ 编辑关键字中删除不需要的版本和 *Conflicts 标记。",
+              QMessageBox::Ok, w);
+          warning->setAttribute(Qt::WA_DeleteOnClose);
+          warning->button(QMessageBox::Ok)->setObjectName("keywordWarningOk");
+          warning->button(QMessageBox::Ok)->setText("确定");
+          warning->open();
+        }
       };
       if (k >= 3 && k <= 5) {
         edit.params["type"] = "AbaqusMaterial";
@@ -5276,7 +5301,7 @@ class PartOperations final : public QWidget {
                    m["poissons_ratio"].toString();
     }
     if (k == 2) {
-      auto cards = PlasticKeywords::blocks(props);
+      auto cards = PlasticKeywords::display(props);
       require(!cards.empty(), "请检查塑性数据与子选项");
       lines << cards;
     } else if (k >= 3 && k <= 5)

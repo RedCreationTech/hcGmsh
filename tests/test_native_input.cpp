@@ -983,6 +983,68 @@ int main(int argc, char** argv) {
     qInfo("E07Q PASS static recovery, ten backstresses, Chaboche units, "
           "continuation, keyword guards, discard and round trips");
   }
+  {
+    QFile file("tests/fixtures/cae/e07-buffers.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto b = deck.materials["STEEL"]
+                 .parameters("MPa", "kg/m³")["cae_behavior"]
+                 .toMap();
+    auto original = PlasticKeywords::blocks(b);
+    CHECK(original.size() == 25 && original[0].contains("250000000, 0") &&
+          original[24].contains("274000000, 0"));
+    auto draft = original;
+    draft[0].replace("250000000", "252000000");
+    draft[24].replace("274000000", "276000000");
+    QVariantMap edited, generated;
+    CHECK(PlasticKeywords::parse(draft, b, edited).isEmpty());
+    CHECK(PlasticKeywords::generated(edited, generated).isEmpty() &&
+          generated == b);
+    auto m = original;
+    m[12].replace("262000000", "265000000");
+    auto property = [&](const QStringList &rows) {
+      auto result =
+          InpProperties::read(elasticInput + rows.join("\n").toUtf8());
+      return result.materials["STEEL"].plastic.behavior();
+    };
+    generated = property(m);
+    CHECK(PlasticKeywords::mergeProperty(edited, generated).isEmpty() &&
+          !PlasticKeywords::hasConflicts(generated));
+    auto combined = draft;
+    combined[12] = m[12];
+    CHECK(PlasticKeywords::blocks(generated) == combined &&
+          PlasticKeywords::base(generated) == m);
+    m[24].replace("274000000", "278000000");
+    auto collision = property(m);
+    CHECK(PlasticKeywords::mergeProperty(generated, collision).isEmpty() &&
+          PlasticKeywords::hasConflicts(collision));
+    auto marked = PlasticKeywords::display(collision);
+    CHECK(marked.size() == 25 && marked[0] == draft[0] && marked[12] == m[12] &&
+          marked[24].contains(m[24]) && marked[24].contains(draft[24]) &&
+          marked[24].count("*Conflicts") == 2);
+    QVariantMap resolved;
+    CHECK(!PlasticKeywords::parse(marked, collision, resolved).isEmpty());
+    marked[24] = draft[24];
+    CHECK(PlasticKeywords::parse(marked, collision, resolved).isEmpty() &&
+          !PlasticKeywords::hasConflicts(resolved) &&
+          PlasticKeywords::blocks(resolved) == combined);
+    CHECK(PlasticKeywords::base(resolved) == m);
+    QVariantMap reset;
+    CHECK(PlasticKeywords::parse(m, collision, reset).isEmpty() &&
+          reset == property(m));
+    CHECK(PlasticKeywords::merge(original, draft, draft) == draft);
+    auto extra = original;
+    extra.insert(1, "*PLASTIC, RATE=0.5\n251000000, 0");
+    auto moved = PlasticKeywords::merge(original, extra, m);
+    CHECK(moved.size() == 26 && moved[1] == extra[1] && moved[13] == m[12] &&
+          moved[25] == m[24]);
+    m.removeLast();
+    auto deleted = PlasticKeywords::merge(original, draft, m);
+    CHECK(deleted.size() == 25 && PlasticKeywords::conflict(deleted.last()));
+    qInfo("E07R PASS rate-keyed merge, independent and overlapping changes, "
+          "inserted and removed curves, conflict guard, resolution and reset");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};

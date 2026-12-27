@@ -1,0 +1,109 @@
+*Heading
+Isotropic hardening at 25 strain rates (illustrative values)
+*Part, name=Block
+*Node
+10,0,0,0
+20,1,0,0
+30,0,1,0
+40,0,0,1
+*Element,type=C3D4,elset=Body
+7,10,20,30,40
+*Nset,nset=Tip
+20
+*Solid Section, elset=Body, material=Steel
+,
+*End Part
+*Assembly,name=Pair
+*Instance,name=Left,part=Block
+*End Instance
+*Instance,name=Right,part=Block
+2,0,0
+0,0,0,0,0,1,90
+*End Instance
+*Nset,nset=Joint,instance=Right,generate
+10,30,10
+*End Assembly
+*Material,name=Steel
+*Elastic
+210000,0.3
+*Plastic, rate=0
+250,0
+280,.1
+*Plastic, rate=1
+251,0
+281,.1
+*Plastic, rate=2
+252,0
+282,.1
+*Plastic, rate=3
+253,0
+283,.1
+*Plastic, rate=4
+254,0
+284,.1
+*Plastic, rate=5
+255,0
+285,.1
+*Plastic, rate=6
+256,0
+286,.1
+*Plastic, rate=7
+257,0
+287,.1
+*Plastic, rate=8
+258,0
+288,.1
+*Plastic, rate=9
+259,0
+289,.1
+*Plastic, rate=10
+260,0
+290,.1
+*Plastic, rate=11
+261,0
+291,.1
+*Plastic, rate=12
+262,0
+292,.1
+*Plastic, rate=13
+263,0
+293,.1
+*Plastic, rate=14
+264,0
+294,.1
+*Plastic, rate=15
+265,0
+295,.1
+*Plastic, rate=16
+266,0
+296,.1
+*Plastic, rate=17
+267,0
+297,.1
+*Plastic, rate=18
+268,0
+298,.1
+*Plastic, rate=19
+269,0
+299,.1
+*Plastic, rate=20
+270,0
+300,.1
+*Plastic, rate=21
+271,0
+301,.1
+*Plastic, rate=22
+272,0
+302,.1
+*Plastic, rate=23
+273,0
+303,.1
+*Plastic, rate=24
+274,0
+304,.1
+*Step, name=Press
+*Static
+1.,1.
+*Boundary
+Joint,1,3
+*End Step
