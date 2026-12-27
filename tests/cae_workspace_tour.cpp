@@ -62,7 +62,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "repeatsection",
                               "ramphistory",
                               "forceamplitude",
-                              "forceramp"}[scenario],
+                              "forceramp",
+                              "momentamplitude"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -94,7 +95,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 20   ? "E05I"
+      qInfo().noquote() << (scenario == 21   ? "E05J"
+                            : scenario == 20 ? "E05I"
                             : scenario == 19 ? "E05H"
                             : scenario == 18 ? "E07I"
                             : scenario == 17 ? "E07H"
@@ -581,7 +583,8 @@ $EndElements
     qInfo("cae_ui_e07_repeat_section PASS");
     return;
   }
-  if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20) {
+  if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
+      scenario == 21) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -593,6 +596,186 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    if (scenario == 21) {
+      mark("文件 → 导入模型，选择双四面体试件。检查四个静力步、按步幅值 Short "
+           "和总时间幅值 Drift");
+      importDeck(src, "e05-moment.inp");
+      auto info =
+          qobject_cast<QPlainTextEdit *>(get("inpModelReport"))->toPlainText();
+      check(info.contains("Drift · 总时间") &&
+                info.contains("Short · 分析步时间"),
+            info);
+      select("inpModelE", 2);
+      button("inpModelOk");
+      wait(980);
+      check(child_count("Steps") == 4 && child_count("Functions") == 2 &&
+                !child_count("Loads"),
+            "moment setup");
+      auto toggle = [&](QString name) {
+        auto w = get(name);
+        click(w, {9, w->height() / 2});
+      };
+      mark("分析步管理器，启用连续求解和按步切换，使用相同增量控制");
+      module(6);
+      button("caeSteps");
+      toggle("caeJoin");
+      toggle("caeSwitchSteps");
+      button("caeClose");
+      mark("载荷模块 → 载荷管理器 → 创建。选 Push、力学、力矩，命名为 Twist");
+      module(8);
+      button("caeLoads");
+      button("caeNew");
+      input("caeName", "Twist");
+      select("caeStep", 0);
+      select("caeKind", 5);
+      button("caeContinue");
+      mark("选择实体区域，用节点 4 和 5 组成 0.5 m 的力臂，单击完成");
+      select("caeRegion", 0);
+      input("caeFirstNode", "4");
+      input("caeSecondNode", "5");
+      button("caeContinue");
+      auto amplitude = [&] {
+        return qobject_cast<QComboBox *>(get("caeAmplitude"));
+      };
+      auto setAmp = [&](QString name) {
+        int index = amplitude()->findText(name);
+        check(index >= 0, "missing amplitude " + name);
+        select("caeAmplitude", index);
+      };
+      check(amplitude()->currentText() == "线性斜坡", "static ramp default");
+      mark("填 CM1 为 2、CM3 为 4 N·m，选总时间曲线 Drift。试填平行分量 "
+           "CM2，检查提示");
+      input("caeC1", "2");
+      input("caeC2", "1");
+      input("caeValue", "4");
+      setAmp("Drift");
+      button("caeOK");
+      check(
+          qobject_cast<QLabel *>(get("caeMessage"))->text().contains("垂直") &&
+              !child_count("Loads"),
+          "invalid lever rejected");
+      wait(1030);
+      mark("清空 CM2 后确定，检查 Hold 传递。试换 Short 后取消，Drift 不变");
+      input("caeC2", "");
+      button("caeOK");
+      check(child_count("Loads") == 1 &&
+                params("Loads")["function"] == "Drift" &&
+                params("Loads")["components"] == "2 0 4",
+            "moment created");
+      auto focus = [&](int c) {
+        table()->scrollToItem(table()->item(0, c));
+        wait(260);
+        cell(0, c);
+        wait(500);
+        check(table()->currentColumn() == c, "moment focus");
+      };
+      auto generated = [&] {
+        return MooseInputGenerator::generate(generator_input());
+      };
+      auto initial = generated();
+      check(initial.errors.empty() &&
+                initial.loads.count("type = FunctionDiracSource") == 4 &&
+                initial.functions.contains("y = '0 8'") &&
+                initial.functions.contains("y = '0 -8'") &&
+                initial.functions.contains("y = '0 4'") &&
+                initial.functions.contains("y = '0 -4'"),
+            "moment " + initial.errors.join(",") + initial.loads +
+                initial.functions);
+      focus(4);
+      check(text(0, 4) == "已传递", "moment carried");
+      button("caeEdit");
+      check(amplitude()->currentText() == "Drift", "moment inherited");
+      setAmp("Short");
+      button("caeCancel");
+      check(generated().functions == initial.functions &&
+                text(0, 4) == "已传递",
+            "cancel changed moment");
+      mark("编辑 Reverse。CM1 改为零，CM3 改为 −3 N·m，选线性斜坡，从 Drift "
+           "的步末值接入");
+      focus(5);
+      button("caeEdit");
+      input("caeC1", "0");
+      input("caeValue", "-3");
+      setAmp("线性斜坡");
+      wait(990);
+      button("caeOK");
+      check(text(0, 5) == "已修改", "moment modified");
+      mark("在 Off "
+           "停用，两个节点的等效力同时卸载。检查激活后恢复传递，再次停用");
+      focus(6);
+      button("caeDisable");
+      check(generated().loads.count("type = FunctionDiracSource") == 10,
+            "release");
+      button("caeActivate");
+      check(text(0, 6) == "已传递" &&
+                generated().loads.count("type = FunctionDiracSource") == 8,
+            "moment reactivated");
+      button("caeDisable");
+      wait(1100);
+      button("caeClose");
+      auto after = generated();
+      check(after.errors.empty() &&
+                after.loads.count("type = FunctionDiracSource") == 10 &&
+                after.executioner.count("type = TimePeriod") == 10 &&
+                after.executioner.count("start_time = 0\n  end_time = 2\n") ==
+                    4 &&
+                after.executioner.count("start_time = 2\n  end_time = 3\n") ==
+                    4 &&
+                after.executioner.count("start_time = 3\n  end_time = 4\n") ==
+                    2 &&
+                after.functions.contains("y = '4 -6'") &&
+                after.functions.contains("y = '-4 6'") &&
+                after.functions.contains("y = '-2 0'") &&
+                after.functions.contains("y = '2 0'") &&
+                after.functions.contains("y = '-6 0'") &&
+                after.functions.contains("y = '6 0'"),
+            "moment histories " + after.errors.join(",") + after.functions +
+                after.executioner);
+      mark("逐步输入预览 → Hold。等效力成对变化，两个节点 X 分量的终值分别为 4 "
+           "和 −4 N");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 1);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      check(view->toPlainText().contains("y = '-2 -4'") &&
+                view->find("y = '2 4'"),
+            "hold " + view->toPlainText());
+      wait(1240);
+      mark("Reverse 的 X 分量由 4 变为 −6 N，另一端与之相反。连续输入检查第 3 "
+           "至第 4 秒回零");
+      select("caePreviewStep", 2);
+      check(view->toPlainText().contains("y = '-4 6'") &&
+                view->find("y = '4 -6'"),
+            "reverse " + view->toPlainText());
+      wait(1300);
+      toggle("caePreviewCombined");
+      wait(690);
+      check(view->find("y = '-6 0'"), "unload preview");
+      wait(1280);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存重开，核对力矩、两端点源和十个时间窗。运行独立 MCP 只读自测");
+      check(save_project(project_path_) && load_project(project_path_),
+            "moment reload");
+      auto reopened = generated();
+      check(reopened.errors.empty() && reopened.functions == after.functions &&
+                reopened.loads == after.loads &&
+                reopened.executioner == after.executioner,
+            "moment reload deck");
+      qInfo("E05J PASS 4 steps, moment amplitude, invalid axis, cancel, signed "
+            "force pairs, reversal, activation and removal, 10 time windows, "
+            "preview and reload");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      module(8);
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("cae_ui_e05_moment_amplitude PASS");
+      return;
+    }
     if (scenario == 20) {
       mark("文件 → 导入 → 模型。选择四步集中力斜坡试件，源弹性模量选 MPa");
       importDeck(src, "e05-force-ramp.inp");
@@ -5048,6 +5231,7 @@ $EndElements
       next();
       input("caeFirstNode", "5");
       input("caeSecondNode", "6");
+      select("caeAmplitude", 0);
       input("caeValue", "20");
       ok();
       check(msg().contains("垂直"), "parallel lever " + msg());

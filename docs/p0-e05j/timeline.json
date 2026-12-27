@@ -1,0 +1,90 @@
+{
+  "movie": "E05J.mp4",
+  "sha256": "b4329d67b94e10a4e4cf0817c0b3e5333e2b2c008d0fd665ed39df2af1e96f33",
+  "groups": [
+    {
+      "id": "momentamplitude",
+      "title": "力矩幅值",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05J-01",
+      "group": "momentamplitude",
+      "title": "文件 → 导入模型，选择双四面体试件。检查四个静力步、按步幅值 Short 和总时间幅值 Drift",
+      "start": 0.0,
+      "end": 4.65
+    },
+    {
+      "id": "E05J-02",
+      "group": "momentamplitude",
+      "title": "分析步管理器，启用连续求解和按步切换，使用相同增量控制",
+      "start": 4.65,
+      "end": 7.95
+    },
+    {
+      "id": "E05J-03",
+      "group": "momentamplitude",
+      "title": "载荷模块 → 载荷管理器 → 创建。选 Push、力学、力矩，命名为 Twist",
+      "start": 7.95,
+      "end": 12.25
+    },
+    {
+      "id": "E05J-04",
+      "group": "momentamplitude",
+      "title": "选择实体区域，用节点 4 和 5 组成 0.5 m 的力臂，单击完成",
+      "start": 12.25,
+      "end": 14.65
+    },
+    {
+      "id": "E05J-05",
+      "group": "momentamplitude",
+      "title": "填 CM1 为 2、CM3 为 4 N·m，选总时间曲线 Drift。试填平行分量 CM2，检查提示",
+      "start": 14.65,
+      "end": 18.1
+    },
+    {
+      "id": "E05J-06",
+      "group": "momentamplitude",
+      "title": "清空 CM2 后确定，检查 Hold 传递。试换 Short 后取消，Drift 不变",
+      "start": 18.1,
+      "end": 22.6
+    },
+    {
+      "id": "E05J-07",
+      "group": "momentamplitude",
+      "title": "编辑 Reverse。CM1 改为零，CM3 改为 −3 N·m，选线性斜坡，从 Drift 的步末值接入",
+      "start": 22.6,
+      "end": 27.8
+    },
+    {
+      "id": "E05J-08",
+      "group": "momentamplitude",
+      "title": "在 Off 停用，两个节点的等效力同时卸载。检查激活后恢复传递，再次停用",
+      "start": 27.8,
+      "end": 32.95
+    },
+    {
+      "id": "E05J-09",
+      "group": "momentamplitude",
+      "title": "逐步输入预览 → Hold。等效力成对变化，两个节点 X 分量的终值分别为 4 和 −4 N",
+      "start": 32.95,
+      "end": 36.8
+    },
+    {
+      "id": "E05J-10",
+      "group": "momentamplitude",
+      "title": "Reverse 的 X 分量由 4 变为 −6 N，另一端与之相反。连续输入检查第 3 至第 4 秒回零",
+      "start": 36.8,
+      "end": 42.65
+    },
+    {
+      "id": "E05J-11",
+      "group": "momentamplitude",
+      "title": "保存重开，核对力矩、两端点源和十个时间窗。运行独立 MCP 只读自测",
+      "start": 42.65,
+      "end": 48.0
+    }
+  ]
+}

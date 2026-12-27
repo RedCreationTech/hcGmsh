@@ -283,6 +283,90 @@ int main(int argc, char** argv) {
   CHECK(InputWorkflow::preview(cantilever, {}, {})
             .text.count("type = ConstantPointSource") == 7);
   qInfo("E05C PASS vector forces, moments, regeneration and removal");
+  {
+    // Reconstruct both resultant and torque from the actual point sources
+    // (including their signs and lever), independently of the projection.
+    auto m = unloaded;
+    auto couple = cantilever.entries.last();
+    couple.params["components"] = "2 0 4";
+    couple.params["_cae_start"] = "A";
+    couple.params["function"] = "Pulse";
+    couple.params["_cae_updates"] =
+        R"({"B":{"components":"0 0 -3","force_ramp":true,"function":null},"C":{"_active":false,"_cf_unload":true}})";
+    m.entries << couple
+              << ProjectModelEntry{"Pulse",
+                                   {},
+                                   "Pulse",
+                                   "Functions",
+                                   {},
+                                   {{"type", "PiecewiseLinear"},
+                                    {"_cae_time", "total"},
+                                    {"x", "0 4"},
+                                    {"y", "0 1"}}};
+    auto dynamic = InputWorkflow::preview(m, {}, {});
+    const auto fields = parse(dynamic.text);
+    CHECK(dynamic.errors.empty() && !fields.empty() &&
+          dynamic.text.count("type = FunctionDiracSource") == 10 &&
+          dynamic.text.count("type = TimePeriod") == 10 &&
+          !dynamic.text.contains("force_profiles") &&
+          !dynamic.text.contains("force_ramp"));
+    int counts[3] = {};
+    double net[3][2][3] = {}, torque[3][2][3] = {};
+    for (int i = 1; i <= 10; i++) {
+      const auto window = QString("Controls/gmp_period_%1/").arg(i);
+      auto obj = fields.value(window + "enable_objects").section("::", 1);
+      auto block = "DiracKernels/" + obj + "/";
+      auto fn = "Functions/" + fields.value(block + "function") + "/";
+      auto x = fields.value(fn + "x").split(' '),
+           y = fields.value(fn + "y").split(' ');
+      auto point = fields.value(block + "point").split(' ');
+      auto axis = QStringList{"disp_x", "disp_y", "disp_z"}.indexOf(
+          fields.value(block + "variable"));
+      int k = fields.value(window + "start_time").toInt() / 2;
+      CHECK(k >= 0 && k <= 2 && axis >= 0 && point.size() == 3 &&
+            x.size() == 2 && y.size() == 2 && x[0].toDouble() == 2 * k &&
+            x[1].toDouble() == (k ? 2 * k + 2 : 4) &&
+            fields.value(window + "end_time").toInt() == 2 * k + 2);
+      ++counts[k];
+      for (int j = 0; j < 2; ++j) {
+        double t = 2 * (k + j);
+        double force =
+            y[0].toDouble() + (t - x[0].toDouble()) /
+                                  (x[1].toDouble() - x[0].toDouble()) *
+                                  (y[1].toDouble() - y[0].toDouble());
+        net[k][j][axis] += force;
+        torque[k][j][(axis + 1) % 3] +=
+            point[(axis + 2) % 3].toDouble() * force;
+        torque[k][j][(axis + 2) % 3] -=
+            point[(axis + 1) % 3].toDouble() * force;
+      }
+    }
+    CHECK(counts[0] == 4 && counts[1] == 4 && counts[2] == 2);
+    const double expected[4][3] = {{0, 0, 0}, {1, 0, 2}, {0, 0, -3}, {0, 0, 0}};
+    for (int k = 0; k < 3; k++)
+      for (int j = 0; j < 2; j++)
+        for (int d = 0; d < 3; d++) {
+          CHECK(std::abs(net[k][j][d]) < 1e-10);
+          CHECK(std::abs(torque[k][j][d] - expected[k + j][d]) < 1e-10);
+        }
+    CHECK(parse(InputWorkflow::preview(m, dynamic.text, {}).text) == fields);
+    auto bad = m;
+    bad.entries[bad.entries.size() - 2].params["_cae_updates"] =
+        R"({"B":{"components":"0 0 -3","force_ramp":true,"function":null,"point_b":"1 -1 0.05"}})";
+    CHECK(!InputWorkflow::preview(bad, {}, {}).errors.empty());
+    m.entries.last().params["_cae_time"] = "step";
+    m.entries.last().params["x"] = "0 8";
+    auto local = InputWorkflow::preview(m, {}, {});
+    CHECK(local.errors.empty() && local.text.contains("y = '-20 60'") &&
+          local.text.contains("y = '20 -60'") &&
+          local.text.contains("y = '10 0'") &&
+          local.text.contains("y = '-10 0'"));
+    m.entries.last().params["type"] = "ParsedFunction";
+    CHECK(!InputWorkflow::preview(m, {}, {}).errors.empty());
+    qInfo("E05J PASS resultant zero and torque at all 6 interval endpoints, "
+          "step and total curves, reversal, removal, changed lever and invalid "
+          "curve rejection");
+  }
   auto grouped = unloaded;
   grouped.mesh_snapshot.mesh_dim = 3;
   grouped.mesh_snapshot.mesh_sha256 = "test-mesh";

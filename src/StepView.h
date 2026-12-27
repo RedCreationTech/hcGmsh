@@ -69,20 +69,19 @@ inline QVariantMap at(QVariantMap p, const QStringList &steps, QString step,
       p.remove(k);
   return p;
 }
+inline bool pointLoadType(const QVariant &type) {
+  return type == "Moment" || type == "Concentrated";
+}
 // F = M cross (A-B) / |A-B|^2 at A and -F at B for a perpendicular lever.
 inline QList<QVariantMap>
 pointSources(const QVariantMap &p, QString *error,
-             const PhysicalGroupManifest *mesh = nullptr) {
+             const PhysicalGroupManifest *mesh = nullptr,
+             bool resolvedCouple = false) {
   error->clear();
   QList<QVariantMap> result;
   QStringList axes = {"disp_x", "disp_y", "disp_z"};
   bool ok = false;
   double vector[3] = {};
-  if (p.value("type") == "Moment" &&
-      !p.value("function").toString().isEmpty()) {
-    *error = "力偶只支持恒定分量";
-    return {};
-  }
   QStringList parts = p.value("components").toString().simplified().split(' ');
   if (!p.contains("components")) {
     // Existing scalar loads retain their original direction on edit.
@@ -161,10 +160,15 @@ pointSources(const QVariantMap &p, QString *error,
                               {"value", QString::number(value, 'g', 16)},
                               {"block", p.value("block")}});
   };
-  if (!moment) {
+  if (!moment || resolvedCouple) {
+    // A pre-resolved ramp already contains the signed force on A.
+    // Its mask requests the same directions with opposite sign at B.
     for (int k = 0; k < 3; k++)
-      if (vector[k] != 0)
+      if (vector[k] != 0) {
         add(0, k, vector[k]);
+        if (moment)
+          add(1, k, -vector[k]);
+      }
     return result;
   }
   double r[3];
@@ -409,14 +413,13 @@ projectSingle(const QList<ProjectModelEntry> &entries,
         continue;
       }
     }
-    if (e.kind == "Loads" &&
-        (p.value("type") == "Concentrated" || p.value("type") == "Moment")) {
+    if (e.kind == "Loads" && pointLoadType(p.value("type"))) {
       QString error;
-      auto parts = pointSources(p, &error, mesh);
+      const auto ramps = p.value("force_profiles").toMap();
+      auto parts = pointSources(p, &error, mesh, !ramps.empty());
       if (issues && !error.isEmpty())
         *issues << e.name + " · " + error;
       const auto amplitude = p.value("function").toString();
-      const auto ramps = p.value("force_profiles").toMap();
       QMap<QString, QString> scaled;
       int index = 0;
       for (auto source : parts) {
@@ -424,11 +427,12 @@ projectSingle(const QList<ProjectModelEntry> &entries,
           // FunctionDiracSource expects the actual force, not a relative
           // amplitude. Share a scaled function across nodes of the same set.
           auto coefficient = source.take("value").toString();
-          auto key = ramps.isEmpty() ? coefficient
-                                     : source.value("variable").toString();
+          const auto axis = source.value("variable").toString();
+          const auto key =
+              ramps.isEmpty() ? coefficient : axis + "/" + coefficient;
           if (!scaled.contains(key)) {
             auto table = ramps.isEmpty() ? functions.value(amplitude)
-                                         : ramps.value(key).toMap();
+                                         : ramps.value(axis).toMap();
             auto y = table.value("y").toString().simplified().split(
                 ' ', Qt::SkipEmptyParts);
             const auto x = table.value("x").toString().simplified().split(
@@ -452,7 +456,8 @@ projectSingle(const QList<ProjectModelEntry> &entries,
               if (issues)
                 *issues
                     << e.name +
-                           " · 集中力幅值无效或缩放超出范围，请选择有效表格 "
+                           " · "
+                           "集中力或力矩幅值无效或缩放超出范围，请选择有效表格 "
                            "· " +
                            amplitude;
               break;
@@ -588,7 +593,7 @@ inline bool forceRamp(QVariantMap &target, const QVariantMap &prior,
     return true;
   if (unloading)
     target = prior;
-  if (target.value("type") != "Concentrated")
+  if (!pointLoadType(target.value("type")))
     return false;
   double scale = 1;
   if (!carried && prior.contains("function")) {
@@ -609,6 +614,33 @@ inline bool forceRamp(QVariantMap &target, const QVariantMap &prior,
     return false;
   QVariantMap profiles;
   QStringList axes{"disp_x", "disp_y", "disp_z"}, mask;
+  if (target.value("type") == "Moment") {
+    // The linear map from moment to equivalent force uses the same
+    // lever at both ends of the interval. Resolve before interpolating:
+    // a ramp may change direction or remove a component altogether.
+    auto resolve = [&](const QVariantMap &definition, QStringList &values) {
+      if (definition.value("type") != "Moment")
+        return false;
+      for (auto field : {"point", "point_b", "block", "node_a", "node_b"})
+        if (definition.value(field).toString() !=
+            target.value(field).toString())
+          return false;
+      QString error;
+      const auto pair = pointSources(definition, &error);
+      if (!error.isEmpty() || pair.empty())
+        return false;
+      values = zero.split(' ');
+      for (int i = 0; i < pair.size(); i += 2) {
+        const auto &a = pair.at(i);
+        values[axes.indexOf(a.value("variable").toString())] =
+            a.value("value").toString();
+      }
+      return true;
+    };
+    if ((!prior.empty() && !carried && !resolve(prior, before)) ||
+        (!unloading && !resolve(target, after)))
+      return false;
+  }
   for (int i = 0; i < 3; ++i) {
     bool validA, validB;
     double a = before[i].toDouble(&validA) * scale,
@@ -800,7 +832,12 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     if (!forceRamp(p, prior, functions, duration, elapsed, time[i], time[i + 1],
                    carried)) {
       if (issues)
-        *issues << e.name + " · 集中力斜坡的前值、目标或时间无效";
+        *issues
+            << e.name +
+                   (p.value("type") == "Moment"
+                        ? " · "
+                          "力矩斜坡需要固定且垂直的两节点力臂、有效的幅值与时间"
+                        : " · 集中力斜坡的前值、目标或时间无效");
       p.clear();
     }
     return true;
@@ -817,7 +854,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       if (e.kind != "Loads" || !e.params.contains("_cae_start"))
         continue;
       auto p = at(e.params, all, id);
-      if (p.value("type") != "Concentrated" || !p.contains("function"))
+      if (!pointLoadType(p.value("type")) || !p.contains("function"))
         continue;
       auto table = functions.value(p.value("function").toString());
       bool local = table.value("_cae_time") == "step";
@@ -837,7 +874,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
           !localTable(past, 0, end) || !(time.last() > 0) ||
           !std::isfinite(time.last())) {
         if (issues)
-          *issues << e.name + " · 无法确定前一步集中力幅值";
+          *issues << e.name + " · 无法确定前一步集中力或力矩幅值";
         continue;
       }
       QStringList x{"0"}, y{past.value("y").toString().section(' ', -1)};
@@ -859,7 +896,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       table["y"] = y.join(" ");
       if (!localTable(table, 0, time.last())) {
         if (issues)
-          *issues << e.name + " · 选中步的集中力幅值时间无效";
+          *issues << e.name + " · 选中步的集中力或力矩幅值时间无效";
         continue;
       }
       prepared << ProjectModelEntry{e.id + "/" + name, {}, name,
@@ -891,7 +928,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         if (e.kind == "Loads" &&
             (e.params.value("force_ramp").toBool() ||
              e.params.value("_cae_updates").toString().contains("_cf_unload")))
-          *issues << e.name + " · 多步集中力斜坡需要开启连续求解与按步切换";
+          *issues << e.name +
+                         " · 多步集中力或力矩斜坡需要开启连续求解与按步切换";
     return projectSingle(prepared, issues, sources, mesh);
   }
   for (auto e : prepared) {

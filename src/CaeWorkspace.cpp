@@ -768,7 +768,7 @@ class CaeWorkspace : public QObject {
         for (auto j = i; j < keys.size(); ++j)
           updates.remove(keys[j]);
         Data off{{"_active", false}};
-        if (k == "Loads" && p.value("type") == "Concentrated" &&
+        if (k == "Loads" && step_view::pointLoadType(p.value("type")) &&
             data(row("Steps", stepName())).value("_cae_force_ramp").toBool())
           off["_cf_unload"] = true;
         updates[current] = off;
@@ -1622,24 +1622,25 @@ class CaeWorkspace : public QObject {
     amp->addItem("线性斜坡", "ramp");
     if (p.value(bc ? "displacement_ramp" : "force_ramp").toBool())
       amp->setCurrentIndex(amp->count() - 1);
-    if (!bc && old.isEmpty())
-      connect(kind, &QComboBox::currentIndexChanged, box, [=](int i) {
-        if (types.value(i) == "Concentrated" &&
-            data(row("Steps", step->currentText()))
-                .value("_cae_force_ramp")
-                .toBool())
+    auto pointLoad = [=] {
+      return step_view::pointLoadType(types.value(kind->currentIndex()));
+    };
+    if (!bc && old.isEmpty()) {
+      auto defaultAmplitude = [=] {
+        if (pointLoad() && data(row("Steps", step->currentText()))
+                               .value("_cae_force_ramp")
+                               .toBool())
           amp->setCurrentIndex(amp->count() - 1);
         else if (amp->currentData().toString() == "ramp")
           amp->setCurrentIndex(0);
-      });
+      };
+      connect(kind, &QComboBox::currentIndexChanged, box, defaultAmplitude);
+      connect(step, &QComboBox::currentIndexChanged, box, defaultAmplitude);
+    }
     auto firstNode =
         edit(f, "节点编号", "caeFirstNode", p["node_a"].toString());
     auto secondNode =
         edit(f, "力偶第二节点", "caeSecondNode", p["node_b"].toString());
-    auto pointLoad = [=] {
-      auto t = types[kind->currentIndex()];
-      return t == "Concentrated" || t == "Moment";
-    };
     QList<QLineEdit *> components{c1, c2, value};
     if (pointLoad()) {
       auto parts = p["components"].toString().simplified().split(' ');
@@ -1763,7 +1764,7 @@ class CaeWorkspace : public QObject {
           notice("引用的幅值已失效，请重选");
           return;
         }
-        if (type == "Concentrated" && amp->currentData().toString() == "ramp") {
+        if (pointLoad() && amp->currentData().toString() == "ramp") {
           patch["force_ramp"] = true;
         } else if (bc && amp->currentData().toString() == "ramp") {
           if (types[kind->currentIndex()] != "DirichletBC" ||
@@ -1774,9 +1775,9 @@ class CaeWorkspace : public QObject {
           patch["displacement_ramp"] = true;
         } else if (amp->currentIndex() > 0) {
           auto fn = amp->currentText();
-          if (type == "Concentrated" &&
+          if (pointLoad() &&
               data(row("Functions", fn))["type"] != "PiecewiseLinear") {
-            notice("集中力请选择表格幅值，或选择恒定");
+            notice("集中力和力矩请选择表格幅值、线性斜坡或恒定");
             return;
           }
           patch["function"] = fn;
@@ -1876,21 +1877,17 @@ class CaeWorkspace : public QObject {
                                   : "大小");
       }
       f->setRowVisible(value, i == 2 && !fixed);
-      f->setRowVisible(amp, i == 2 && !fixed && type != "NeumannBC" &&
-                                type != "Moment");
+      f->setRowVisible(amp, i == 2 && !fixed && type != "NeumannBC");
       f->setRowVisible(firstNode, i > 0 && pointLoad() && !usingSet());
       f->setRowVisible(secondNode, i > 0 && type == "Moment");
       {
-        bool showRamp =
-            type == "Concentrated" ||
-            (type == "DirichletBC" && step->currentText() != "Initial");
+        bool showRamp = pointLoad() || (type == "DirichletBC" &&
+                                        step->currentText() != "Initial");
         if (auto list = qobject_cast<QListView *>(amp->view()))
           list->setRowHidden(amp->count() - 1, !showRamp);
         if (!showRamp && amp->currentData().toString() == "ramp")
           amp->setCurrentIndex(0);
       }
-      if (type == "Moment")
-        amp->setCurrentIndex(0);
       back->setVisible(i > 0 && (i == 2 || old.isEmpty()));
       next->setVisible(i != 2);
       ok->setVisible(i == 2);
@@ -1932,7 +1929,7 @@ class CaeWorkspace : public QObject {
         notice(
             type == "Moment"
                 ? "全局 CM1、CM2、CM3 · "
-                  "力矩须垂直于两节点力臂。空白为零，按恒定等效力偶施加。"
+                  "力矩须垂直于两节点力臂。空白为零，幅值同时作用于两端等效力。"
             : usingSet()
                 ? QString("对集合内每个节点分别施加 CF1、CF2、CF3，共 %1 "
                           "个节点。空白为零。")

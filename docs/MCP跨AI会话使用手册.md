@@ -346,6 +346,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 编辑后 Reverse 的 CF1 从 160 N 开始，CF3 从 −20 N 开始。卸载到一半时单个节点为 (−15, 0, 25) N，JOINT 合力为 (−45, 0, 75) N，步末为零。
 
+### M　反算实体力偶的合力和力矩
+
+按 [E05J 力矩](p0-e05j/verification.md)完成重开。可把以下要求交给另一个会话。
+
+> 用 cae_session_get 确认模型为 e05-moment，通过 cae_model_read 读取 Steps、Loads、Functions。核对 Twist 的类型、node_a、node_b、point、point_b 和 components。按分析步 ID 解析 _cae_updates，检查总时间曲线 Drift、Reverse 线性斜坡和 Off 卸载标记。列出 1、2、2.5、3、3.5、4 秒的目标力矩。令 r 为 point 减 point_b，检查 r 与力矩垂直。节点 A 的力为力矩与 r 的叉积除以 r 的长度平方，节点 B 的力相反。列出两端的力，独立反算合力和力矩。证据缺失时标记待核对。只读会话，不写入，不提交求解。
+
+应得到 A 为节点 4，B 为节点 5。2.5 秒时 A 的力为 (−1, 0, −1) N，B 的力为 (1, 0, 1) N，合力为零，力矩为 (0.5, 0, −0.5) N·m。这里复算输入，实际反力须另验。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

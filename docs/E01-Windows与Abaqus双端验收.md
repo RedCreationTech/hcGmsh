@@ -70,6 +70,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 32 | 按 [E07I 00:00.00～00:33.45](p0-e07i/index.html#E07I-01) 导入[四步位移](../tests/fixtures/cae/e07-ramp.inp)，取消回零步修改，编辑 Push 的 U2 为 0.003 | 按[四步终值表](p0-e07i/verification.md)核对保持、反向和回零、U3 曲线交接，复查单步与连续输入、重开及 MCP |
 | 33 | 按 [E05H 00:00.00～00:49.85](p0-e05h/index.html#E05H-01) 导入[集中力试件](../tests/fixtures/cae/e05-amplitude.inp)，试换 CF3 幅值后取消，编辑 CF1 加载和卸载 | 对照[每节点分量表](p0-e05h/verification.md)核对两类幅值的时间、保持与末步恒定切换，另验重开与 MCP |
 | 34 | 按 [E05I 00:00.00～00:40.20](p0-e05i/index.html#E05I-01) 导入[集中力斜坡试件](../tests/fixtures/cae/e05-force-ramp.inp)，修改加载值，激活后再次停用 | 按[逐步分量表](p0-e05i/verification.md)核对反向起点、卸载中点和最终值，复核连续输入、重开和 MCP |
+| 35 | 按 [E05J 00:00.00～00:48.00](p0-e05j/index.html#E05J-01) 导入[力偶试件](../tests/fixtures/cae/e05-moment.inp)，创建力矩、换幅值、反向和停用 | 记录两端选区与转动自由度差异，按[力矩与力分量表](p0-e05j/verification.md)核对合力、力矩、时间窗、重开和 MCP |
 
 ## 3　交付记录
 
@@ -77,4 +78,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～34 逐行复制 | | | | 待验 |
+| 01～35 逐行复制 | | | | 待验 |

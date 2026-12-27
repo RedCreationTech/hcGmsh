@@ -1,0 +1,8 @@
+cae_ui_e05_moment_amplitude
+E05J PASS 4 steps, moment amplitude, invalid axis, cancel, signed force pairs, reversal, activation and removal, 10 time windows, preview and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 15 个对象一致 · 版本 7
+cae_ui_e05_moment_amplitude PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05J PASS resultant zero and torque at all 6 interval endpoints, step and total curves, reversal, removal, changed lever and invalid curve rejection
+Test Passed.
