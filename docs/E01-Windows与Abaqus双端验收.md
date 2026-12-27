@@ -58,6 +58,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 20 | 按 [E03E 00:00.00～00:44.75](p0-e03e/index.html#E03E-01) 在独立实例上混选腹板体、右侧实体面、末端竖边及上端顶点，减选后加回并重开 | 核对[四项位置](p0-e03e/verification.md)、选中数量、按类型使用集合及壳截面筛选。Gmsh 分组和 MCP 为本端附加检查 |
 | 21 | 按 [E05E 00:00.00～00:21.50](p0-e05e/index.html#E05E-01) 导入[叠加试件](../tests/fixtures/cae/e05-add.inp)，核对四个共享自由度，再把 PAIRLOAD 的 CF1 改为 −120，保存重开 | 按[分量表](p0-e05e/verification.md)记录两端的集合选择入口、节点高亮、分量值、载荷计数。检查两节点抵消，第三节点不变。十个点源及 MCP 为本端附加检查 |
 | 22 | 按 [E07F 00:00.00～00:30.20](p0-e07f/index.html#E07F-01) 导入[重叠试件](../tests/fixtures/cae/e07-overlap.inp)，检查指派顺序、抑制恢复、保存重开 | 核对[三个单元的生效材料](p0-e07f/verification.md)、重叠颜色及定位。另记本端分区名、预检与 MCP |
+| 23 | 按 [E04E 00:00.00～00:17.00](p0-e04e/index.html#E04E-01) 载入[回折几何](../tests/fixtures/cae/e04-fold.brep)，选下边，按数量播种 125 段 | 记录是否自动拆边。核对局部种子、四个折角与[内部节点坐标](p0-e04e/coordinates.csv)。本端黄色定位标记单独记录，详见[判据](p0-e04e/verification.md) |
 
 ## 3　交付记录
 
@@ -65,4 +66,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～22 逐行复制 | | | | 待验 |
+| 01～23 逐行复制 | | | | 待验 |

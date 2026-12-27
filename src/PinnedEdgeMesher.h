@@ -25,7 +25,8 @@ struct ArcPanel {
 };
 
 inline std::vector<double> parameters(int edge, const QJsonArray &distances,
-                                      double begin, double end) {
+                                      double begin, double end,
+                                      int initial = 16) {
   if (!(std::isfinite(begin) && std::isfinite(end) && end > begin))
     throw std::runtime_error("Invalid curve bounds");
   std::vector<double> fractions;
@@ -58,7 +59,6 @@ inline std::vector<double> parameters(int edge, const QJsonArray &distances,
     }
     return values;
   };
-  constexpr int initial = 16;
   double span = end - begin;
   std::vector<double> grid;
   for (int i = 0; i < 2 * initial; i++)
@@ -134,6 +134,20 @@ inline std::vector<double> parameters(int edge, const QJsonArray &distances,
     length.push_back(length.back() + p.length());
   if (!(length.back() > 0 && std::isfinite(length.back())))
     throw std::runtime_error("Invalid curve length");
+  // An entire hairpin can fit between the derivative samples and
+  // return to the original chord. OCC integrates over the spline knots,
+  // so use its length as an independent check before moving any nodes.
+  if (type == "BSpline") {
+    double reference = 0;
+    gmsh::model::occ::getMass(1, edge, reference);
+    if (!(reference > 0 && std::isfinite(reference)))
+      throw std::runtime_error("Invalid spline reference length");
+    if (std::abs(reference - length.back()) > reference * 1e-5) {
+      if (initial >= 4096)
+        throw std::runtime_error("Spline arc length could not be verified");
+      return parameters(edge, distances, begin, end, initial * 4);
+    }
+  }
   std::vector<double> target;
   for (double fraction : fractions) {
     double d = length.back() * fraction;

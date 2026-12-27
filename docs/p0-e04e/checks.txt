@@ -1,0 +1,18 @@
+mesh_ui_r09_seeds
+R21 PASS calibration worstAspect 1
+R21 PASS calibration smallQuad 90
+R21 PASS calibration largeQuad 90
+R21 PASS pin positions std::vector(0, 5.70018, 11.1, 16.2153, 21.061, 25.6515, 30)
+E04 PASS two anchors std::vector(0, 5.55, 11.1, 16.05, 21, 25.5, 30)
+E04 PASS R20 arc 27 and 63 degrees
+E04B PASS ellipse anchor max distance (mm) 1.85719e-13
+E04C PASS single C0 B-spline 9 nodes, max distance (mm) 1.1771e-14
+E04D PASS preview corner distances (mm) 6.40929e-07 0
+E04D PASS double knot span 24 nodes, max distance (mm) 3.8849e-13
+E04E PASS four corner markers, maximum distance (mm) 2.23453e-06
+E04E PASS narrow return 124 internal nodes, max distance (mm) 2.41585e-13
+R21 PASS duct HEX8 38500 pages 193
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 3
+MCP PASS dry_run replay stale_revision remove reread
+mesh_ui_r09_seeds PASS
+E04E PASS connected boundary, 124 nodes, max error 2.41585e-13 mm

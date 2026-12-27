@@ -1016,8 +1016,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     qobject_cast<QLineEdit *>(get("mcMorePins"))->setText("56");
     wait(1050);
     check(get("mcOK")->isEnabled(), "short span pins " + message());
-    {
-      double first = 1e6, second = 1e6;
+    auto markerDistance = [&](double x, double y) {
+      double closest = 1e6;
       auto renderers = viewer_->render_window_->GetRenderers();
       renderers->InitTraversal();
       while (auto r = renderers->GetNextItem()) {
@@ -1033,11 +1033,14 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
           for (vtkIdType i = 0; i < markers->GetNumberOfPoints(); ++i) {
             double p[3];
             markers->GetPoint(i, p);
-            first = std::min(first, std::hypot(p[0] - 9, p[1], p[2]));
-            second = std::min(second, std::hypot(p[0] - 12, p[1] - 4, p[2]));
+            closest = std::min(closest, std::hypot(p[0] - x, p[1] - y, p[2]));
           }
         }
       }
+      return closest;
+    };
+    {
+      double first = markerDistance(9, 0), second = markerDistance(12, 4);
       check(std::max(first, second) < 1e-4,
             QString("preview corner errors %1 %2").arg(first).arg(second));
       qInfo() << "E04D PASS preview corner distances (mm)" << first << second;
@@ -1045,8 +1048,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     button("mcOK");
     mark("回读 24 个内部节点，核对 5 mm 斜段的两个折点和中间 4 个节点");
     generate(dir + "/short-span.msh");
-    {
-      ScopedGmshFileModel mesh(dir + "/short-span.msh");
+    auto lowerNodes = [&](const QString &path, double width) {
+      ScopedGmshFileModel mesh(path);
       std::vector<size_t> ids;
       std::vector<double> xyz, uv;
       // MSH 2.2 exports the surface physical group only. Recover the
@@ -1069,9 +1072,13 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
         int dim, tag;
         std::vector<double> pt;
         gmsh::model::mesh::getNode(node, pt, uv, dim, tag);
-        if (pt[0] > 1.e-7 && pt[0] < 23 - 1.e-7 && pt[1] < 19 - 1.e-7)
+        if (pt[0] > 1.e-7 && pt[0] < width - 1.e-7 && pt[1] < 19 - 1.e-7)
           xyz.insert(xyz.end(), pt.begin(), pt.end());
       }
+      return xyz;
+    };
+    {
+      auto xyz = lowerNodes(dir + "/short-span.msh", 23);
       check(xyz.size() == 72,
             "short span size " + QString::number(xyz.size() / 3));
       // Lengths 9, 5 and 11 mm. The middle span occupies just 0.001
@@ -1090,6 +1097,62 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
       qInfo() << "E04D PASS double knot span 24 nodes, max distance (mm)"
               << maximum;
       wait(1250);
+    }
+    mark("导入回折样条，按 1 mm 全局播种。点取底边，中键完成");
+    const auto fold =
+        QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/e04-fold.brep";
+    check(gmsh_panel_->import_geometry(fold, false), "fold import");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(1);
+    button("mcOK");
+    button("mcEdgeSeed");
+    pick(5, 0, 0);
+    done();
+    mark("底边分 125 段，指定四个折角，检查相距 0.2 mm 的两侧预览");
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(125);
+    button("mcPin");
+    qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(38.4);
+    qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(2);
+    qobject_cast<QLineEdit *>(get("mcMorePins"))->setText("54.4,55.2,71.2");
+    wait(1500);
+    check(get("mcOK")->isEnabled(), "fold pins " + message());
+    double markerError = 0;
+    for (auto x : {9.6, 9.8})
+      for (auto y : {0., -4.})
+        markerError = std::max(markerError, markerDistance(x, y));
+    check(markerError < 1.e-4, "fold preview " + QString::number(markerError));
+    qInfo() << "E04E PASS four corner markers, maximum distance (mm)"
+            << markerError;
+    button("mcOK");
+    mark("网格控制 → 自由三角形，生成并回读网格，核对 124 个内部节点");
+    // A transfinite quadrilateral map folds over this nonconvex face.
+    button("mcControls");
+    combo("mcShape", 5);
+    check(qobject_cast<QComboBox *>(get("mcTechnique"))->currentIndex() == 2,
+          "free technique for narrow return");
+    wait(800);
+    button("mcOK");
+    generate(dir + "/fold.msh");
+    {
+      auto xyz = lowerNodes(dir + "/fold.msh", 17);
+      check(xyz.size() == 372, "fold nodes " + QString::number(xyz.size() / 3));
+      double maximum = 0;
+      for (int j = 1; j < 125; ++j) {
+        double d = j / 5.;
+        double x = j <= 48 ? d : j <= 68 ? 9.6 : j <= 89 ? 9.8 : d - 8;
+        double y = j <= 48 ? 0 : j <= 68 ? 9.6 - d : j <= 89 ? d - 17.8 : 0;
+        double error = 1e6;
+        for (size_t k = 0; k < xyz.size(); k += 3)
+          error = std::min(error,
+                           std::hypot(x - xyz[k], y - xyz[k + 1], xyz[k + 2]));
+        maximum = std::max(maximum, error);
+      }
+      check(maximum < 1e-9, "fold distance " + QString::number(maximum));
+      qInfo() << "E04E PASS narrow return 124 internal nodes, max distance (mm)"
+              << maximum;
+      wait(1400);
     }
     mark("导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm");
     const auto duct =
