@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E04C · 在带折点的同一条边上播种 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E04C</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E04C · 在带折点的同一条边上播种</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E04C.mp4", "sha256": "c2b9cbad37e783e5ccc87f4f260b8aeb669efebcca48a6d15e7c6e8631df1a69", "groups": [{"id": "seeds", "title": "折边播种与扫掠复核", "start": 0.0}], "rows": [{"id": "E04C-01", "group": "seeds", "title": "种子 → 部件，预览白色全局种子", "start": 0.0, "end": 3.45}, {"id": "E04C-02", "group": "seeds", "title": "选择左段长边，中键完成，按数量播种", "start": 3.45, "end": 7.05}, {"id": "E04C-03", "group": "seeds", "title": "单向偏置 4 比 1，反转后核对实际八段节点", "start": 7.05, "end": 10.55}, {"id": "E04C-04", "group": "seeds", "title": "对边按尺寸播种产生冲突，取消保留原来的 8 段", "start": 10.55, "end": 16.65}, {"id": "E04C-05", "group": "seeds", "title": "再选原边，预览删除局部种子后取消", "start": 16.65, "end": 20.25}, {"id": "E04C-06", "group": "seeds", "title": "网格 → 控制，Shift 选择两个分区，指定六面体扫掠", "start": 20.25, "end": 24.45}, {"id": "E04C-07", "group": "seeds", "title": "为第一段指定源面和目标面，翻转后复核方向", "start": 24.45, "end": 28.65}, {"id": "E04C-08", "group": "seeds", "title": "第二段另选扫掠边，接受高亮路径", "start": 28.65, "end": 32.15}, {"id": "E04C-09", "group": "seeds", "title": "网格 → 单元类型，复核形状、阶次与分析限制", "start": 32.15, "end": 38.75}, {"id": "E04C-10", "group": "seeds", "title": "网格 → 部件，确认后才生成网格", "start": 38.75, "end": 42.25}, {"id": "E04C-11", "group": "seeds", "title": "进入验证，再退出，检查网格视图和当前方向", "start": 42.25, "end": 44.65}, {"id": "E04C-12", "group": "seeds", "title": "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点", "start": 44.65, "end": 47.05}, {"id": "E04C-13", "group": "seeds", "title": "按物理组验证左段，确认仅检查 64 个六面体", "start": 47.05, "end": 50.6}, {"id": "E04C-14", "group": "seeds", "title": "验证正交性和翘曲角，调节阈值后恢复默认", "start": 50.6, "end": 54.1}, {"id": "E04C-15", "group": "seeds", "title": "设置部分约束和双向偏置，检查固定种子下限冲突，切换自由约束", "start": 54.1, "end": 59.75}, {"id": "E04C-16", "group": "seeds", "title": "按顶点选取相连边，检查加密方向，取消不改动种子", "start": 59.75, "end": 64.0}, {"id": "E04C-17", "group": "seeds", "title": "双向偏置，两端加密，核对对称性和最大最小间距比", "start": 64.0, "end": 71.05}, {"id": "E04C-18", "group": "seeds", "title": "二次单元，核对 HEX27 与 20 节点单元差异，回读两段网格", "start": 71.05, "end": 78.25}, {"id": "E04C-19", "group": "seeds", "title": "二维面先划分四边形，再切换自由三角形，回读两种单元", "start": 78.25, "end": 83.4}, {"id": "E04C-20", "group": "seeds", "title": "标定 24 个正方形，长宽比为 1，最小和最大角均为 90°", "start": 83.4, "end": 87.7}, {"id": "E04C-21", "group": "seeds", "title": "底边按数量播种，指定 37% 节点，先收紧过渡上限检查冲突", "start": 87.7, "end": 92.05}, {"id": "E04C-22", "group": "seeds", "title": "放宽相邻尺寸比为 1.25，复核黄色定位点与实际网格坐标", "start": 92.05, "end": 98.8}, {"id": "E04C-23", "group": "seeds", "title": "同边追加 37% 重复点，拒绝后改为 70%，核对两个指定节点", "start": 98.8, "end": 107.2}, {"id": "E04C-24", "group": "seeds", "title": "切换二次四边形，核对 QUAD9 节点类型和分段", "start": 107.2, "end": 121.5}, {"id": "E04C-25", "group": "seeds", "title": "自由三角形切换二次阶次，回读 TRI6", "start": 121.5, "end": 127.55}, {"id": "E04C-26", "group": "seeds", "title": "导入四分之一圆盘，选择半径 20 mm 的圆弧，按弧长指定 30% 和 70%", "start": 127.55, "end": 135.0}, {"id": "E04C-27", "group": "seeds", "title": "生成圆盘网格，读回边界节点的半径和极角 27°、63°", "start": 135.0, "end": 138.8}, {"id": "E04C-28", "group": "seeds", "title": "选择椭圆弧，长短半轴 20 和 2 mm，在高曲率端附近追加定位点", "start": 138.8, "end": 146.1}, {"id": "E04C-29", "group": "seeds", "title": "回读 3%、30%、43%、70% 四个弧长位置，与独立积分结果逐点对比", "start": 146.1, "end": 150.0}, {"id": "E04C-30", "group": "seeds", "title": "导入带折点的单条 B 样条，选择下方折边，按数量播种 10 段", "start": 150.0, "end": 155.0}, {"id": "E04C-31", "group": "seeds", "title": "指定弧长 40% 和 70%，第一个定位点在折角，第二个在斜段", "start": 155.0, "end": 157.4}, {"id": "E04C-32", "group": "seeds", "title": "生成网格，回读折边内部 9 个节点，折角应在 (10, 0) mm", "start": 157.4, "end": 161.2}, {"id": "E04C-33", "group": "seeds", "title": "导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm", "start": 161.2, "end": 167.95}, {"id": "E04C-34", "group": "seeds", "title": "指定入口和出口，沿共用曲边向其余分区传递扫掠方向", "start": 167.95, "end": 171.55}, {"id": "E04C-35", "group": "seeds", "title": "第二区反向指定两面，检查汇合处的共享边冲突", "start": 171.55, "end": 175.25}, {"id": "E04C-36", "group": "seeds", "title": "反向修正，沿共享边传递，复核四个分区的源面与目标面", "start": 175.25, "end": 178.15}, {"id": "E04C-37", "group": "seeds", "title": "生成变截面六面体，回读四个接合面的共用节点与雅可比", "start": 178.15, "end": 183.9}, {"id": "E04C-38", "group": "seeds", "title": "验证整件弯管，检查长宽比与分页定位，退出保持视角", "start": 183.9, "end": 193.45}, {"id": "E04C-39", "group": "seeds", "title": "工字梁三物理域，翼缘沿腹板两侧分成映射块，统一播种", "start": 193.45, "end": 195.85}, {"id": "E04C-40", "group": "seeds", "title": "生成结构化六面体，回读腹板与两侧翼缘的共享节点", "start": 195.85, "end": 198.85}, {"id": "E04C-41", "group": "seeds", "title": "同一立方体的两个独立实例，分别使用 2 和 4 mm 尺寸", "start": 198.85, "end": 203.75}, {"id": "E04C-42", "group": "seeds", "title": "生成装配网格，分别核对细网格 216 个和粗网格 27 个 HEX8", "start": 203.75, "end": 206.65}, {"id": "E04C-43", "group": "seeds", "title": "保存并重新打开工程，复核装配种子与实例尺寸", "start": 206.65, "end": 212.95}, {"id": "E04C-44", "group": "seeds", "title": "从独立 MCP 进程核对当前网格工程、对象和版本", "start": 212.95, "end": 216.35}, {"id": "E04C-45", "group": "seeds", "title": "隔离会话自测只读保护、授权预检、幂等和撤权后网格回读", "start": 216.35, "end": 219.5}]}, docs={"seeds": "<h1 id=\"e04c--在带折点的同一条边上播种\">E04C · 在带折点的同一条边上播种<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"checks.txt\">定向与 MCP 记录<\/a> · <a href=\"../../tests/fixtures/cae/e04-kink.brep\">下载几何<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余清单<\/a><\/p>\n<h2 id=\"操作\">操作<\/h2>\n<ol type=\"1\">\n<li>在网格模块导入 e04-kink.brep。设全局尺寸 2.5 mm，选择“种子 → 边”。在底边左侧点选约 (5, 0) mm 处，确认整条折边高亮，中键完成选取。它是一条二次 B 样条，在折角不能分别选两条直线。<\/li>\n<li>在局部种子中按数量设为 10 段。双端请按 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebynobtn.htm\">Abaqus 边播种手册<\/a> 记录选择、完成、输入数量、确认与局部种子显示。若对照端导入后自动拆边，请记录边数，另用同一条连续边对照。<\/li>\n<li>本端另有定位点选项。第一处填 40%，附加位置填 70，相邻尺寸比上限填 2。确认后生成二维网格。检查折角处有节点，斜段第二个指定点位于 (16, 4.5) mm。不要把定位点输入框计作 Abaqus 同名控件。<\/li>\n<\/ol>\n<h2 id=\"从网格文件核对\">从网格文件核对<\/h2>\n<p>下边界起点为 (0, 0)，经过 (10, 0)，终点为 (22, 9)，Z 均为零，单位 mm。折点的样条参数为 0.37，实际弧长比例为 10 / (10 + 15) = 40%。十等分时每段长 2.5 mm。<\/p>\n<table>\n<thead>\n<tr>\n<th>内部节点序号<\/th>\n<th style=\"text-align: right;\">X<\/th>\n<th style=\"text-align: right;\">Y<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>1～3<\/td>\n<td style=\"text-align: right;\">2.5、5、7.5<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<\/tr>\n<tr>\n<td>4<\/td>\n<td style=\"text-align: right;\">10<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<\/tr>\n<tr>\n<td>5～6<\/td>\n<td style=\"text-align: right;\">12、14<\/td>\n<td style=\"text-align: right;\">1.5、3<\/td>\n<\/tr>\n<tr>\n<td>7<\/td>\n<td style=\"text-align: right;\">16<\/td>\n<td style=\"text-align: right;\">4.5<\/td>\n<\/tr>\n<tr>\n<td>8～9<\/td>\n<td style=\"text-align: right;\">18、20<\/td>\n<td style=\"text-align: right;\">6、7.5<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>测试逐点查找最近的网格节点，要求三维距离小于 1e−9 mm。旧版全边均匀加密在这个试件上报 Curve arc length did not converge。现在按区间检查整段和半段弧长，仅在局部继续细分。工作进程和界面生成的文件均通过，最大误差 1.18e−14 mm。<a href=\"../p0-e04b/verification.md\">椭圆四点<\/a>同轮最大误差 1.86e−13 mm。误差限仅用于这两个解析试件。非有限导数、无法继续细分、参数不递增和反转单元仍会阻止输出。<\/p>\n<h2 id=\"复测范围\">复测范围<\/h2>\n<p>定向巡览 mesh_ui_r09_seeds 覆盖直边、圆弧、椭圆、本例、四分区扫掠和工字梁。实录含 Qt 输入，数值由网格文件回读。独立 MCP 核对会话和对象，隔离会话检查只读保护、写前预检、幂等、版本冲突和清理。本轮未新增远端作业。导数不存在的尖点、极短跨距和多重折点仍需客户曲线验证。跨部件分叉扫掠与同版双端质量对照另列。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -12,10 +12,17 @@
 #include <stdexcept>
 
 namespace gmp::edge_worker {
-// Integrate CAD speed over each panel. The integral of the local quadratic
-// through the two endpoints and midpoint gives both Simpson's rule and an
-// inverse for a requested partial length. Refine until the requested positions
-// AND total arc length stabilize, not just the endpoints of a curved edge.
+// Integral of the quadratic through endpoint and midpoint speeds. At
+// t=1 this is Simpson's rule. Use the same integral for partial lengths.
+struct ArcPanel {
+  double lo, hi, a, m, b;
+  double arc(double t) const {
+    return (hi - lo) * t *
+           (a + t * ((4 * m - 3 * a - b) / 2 + t * (2. / 3) * (a - 2 * m + b)));
+  }
+  double length() const { return (hi - lo) * (a + 4 * m + b) / 6; }
+};
+
 inline std::vector<double> parameters(int edge, const QJsonArray &distances,
                                       double begin, double end) {
   if (!(std::isfinite(begin) && std::isfinite(end) && end > begin))
@@ -34,62 +41,98 @@ inline std::vector<double> parameters(int edge, const QJsonArray &distances,
       f = begin + (end - begin) * f;
     return fractions;
   }
-  std::vector<double> previous;
-  double lastLength = 0;
-  for (int count = 16; count <= 65536; count *= 2) {
-    double h = (end - begin) / count;
-    std::vector<double> grid(2 * count + 1), derivative;
-    for (int j = 0; j < 2 * count; j++)
-      grid[j] = begin + h * (j * .5);
-    grid.back() = end;
+  // Batch calls across each level of the subdivision. A repeated knot
+  // can cause a jump in speed. Uniform refinement wastes samples on the
+  // smooth spans without resolving the panel containing that jump.
+  auto speeds = [edge](const std::vector<double> &grid) {
+    std::vector<double> derivative, values;
     gmsh::model::getDerivative(1, edge, grid, derivative);
-    std::vector<double> speed;
-    for (size_t j = 0; j < grid.size(); j++) {
+    values.reserve(grid.size());
+    for (size_t j = 0; j < grid.size(); ++j) {
       double v = std::hypot(derivative.at(3 * j), derivative.at(3 * j + 1),
                             derivative.at(3 * j + 2));
       if (!std::isfinite(v))
         throw std::runtime_error("Invalid curve derivative");
-      speed.push_back(v);
+      values.push_back(v);
     }
-    std::vector<double> length{0};
-    for (int j = 0; j < 2 * count; j += 2)
-      length.push_back(length.back() +
-                       h * (speed[j] + 4 * speed[j + 1] + speed[j + 2]) / 6);
-    double total = length.back();
-    if (!(total > 0 && std::isfinite(total)))
-      throw std::runtime_error("Invalid curve length");
-    std::vector<double> target;
-    double error = std::abs(lastLength - total);
-    for (double fraction : fractions) {
-      double d = total * fraction;
-      auto it = std::lower_bound(length.begin() + 1, length.end(), d);
-      int k = int(it - length.begin()) - 1;
-      double a = speed[2 * k], m = speed[2 * k + 1], b = speed[2 * k + 2];
-      double low = 0, high = 1;
-      for (int i = 0; i < 48; i++) {
-        double t = (low + high) * .5;
-        double arc = h * t *
-                     (a + t * ((4 * m - 3 * a - b) / 2 +
-                               t * (2. / 3) * (a - 2 * m + b)));
-        if (arc < d - length[k])
-          low = t;
-        else
-          high = t;
-      }
-      double u = grid[2 * k] + h * ((low + high) * .5);
-      if (!previous.empty())
-        error = std::max(error, std::abs(previous[target.size()] - u) *
-                                    std::max({a, b, m}));
-      if (!(u > begin && u < end && (target.empty() || u > target.back())))
-        throw std::runtime_error("Non-monotone curve parameters");
-      target.push_back(u);
-    }
-    if (error <= 1e-11 * total)
-      return target;
-    previous = std::move(target);
-    lastLength = total;
+    return values;
+  };
+  constexpr int initial = 16;
+  double span = end - begin;
+  std::vector<double> grid;
+  for (int i = 0; i < 2 * initial; i++)
+    grid.push_back(begin + span * (i / (2. * initial)));
+  grid.push_back(end);
+  auto v = speeds(grid);
+  std::vector<ArcPanel> pending, panels;
+  double scale = 0;
+  for (int i = 0; i < 2 * initial; i += 2) {
+    pending.push_back({grid[i], grid[i + 2], v[i], v[i + 1], v[i + 2]});
+    scale += pending.back().length();
   }
-  throw std::runtime_error("Curve arc length did not converge");
+  if (!(scale > 0 && std::isfinite(scale)))
+    throw std::runtime_error("Invalid curve length");
+  for (int level = 0; !pending.empty(); ++level) {
+    if (level >= 52 || panels.size() + pending.size() > 65536)
+      throw std::runtime_error("Curve arc length did not converge");
+    grid.clear();
+    for (const auto &p : pending) {
+      double h = p.hi - p.lo;
+      grid.push_back(p.lo + .25 * h);
+      grid.push_back(p.lo + .75 * h);
+    }
+    v = speeds(grid);
+    std::vector<ArcPanel> next;
+    for (size_t j = 0; j < pending.size(); ++j) {
+      const auto &p = pending[j];
+      double h = p.hi - p.lo, mid = p.lo + .5 * h;
+      ArcPanel left{p.lo, mid, p.a, v[2 * j], p.m},
+          right{mid, p.hi, p.m, v[2 * j + 1], p.b};
+      // A correct total alone does not guarantee correct seed positions.
+      // Bound the error in the partial integral independently, and stop
+      // refining isolated jumps once the whole panel is negligible.
+      double error = std::abs(left.length() + right.length() - p.length());
+      double tiny = scale * 1.e-13;
+      if ((error <= 1.e-12 * scale * (h / span) &&
+           std::abs(left.length() - p.arc(.5)) <= tiny) ||
+          h * std::max({p.a, p.m, p.b, left.m, right.m}) <= tiny) {
+        panels.push_back(p);
+      } else {
+        if (!(mid > p.lo && mid < p.hi))
+          throw std::runtime_error("Insufficient curve parameter resolution");
+        next.push_back(left);
+        next.push_back(right);
+      }
+    }
+    pending = std::move(next);
+  }
+  std::sort(panels.begin(), panels.end(),
+            [](const ArcPanel &a, const ArcPanel &b) { return a.lo < b.lo; });
+  std::vector<double> length{0};
+  for (const auto &p : panels)
+    length.push_back(length.back() + p.length());
+  if (!(length.back() > 0 && std::isfinite(length.back())))
+    throw std::runtime_error("Invalid curve length");
+  std::vector<double> target;
+  for (double fraction : fractions) {
+    double d = length.back() * fraction;
+    auto it = std::lower_bound(length.begin() + 1, length.end(), d);
+    size_t k = it - length.begin() - 1;
+    const auto &p = panels[k];
+    double low = 0, high = 1;
+    for (int i = 0; i < 48; i++) {
+      double t = (low + high) * .5;
+      if (p.arc(t) < d - length[k])
+        low = t;
+      else
+        high = t;
+    }
+    double u = p.lo + (p.hi - p.lo) * ((low + high) * .5);
+    if (!(u > begin && u < end && (target.empty() || u > target.back())))
+      throw std::runtime_error("Non-monotone curve parameters");
+    target.push_back(u);
+  }
+  return target;
 }
 
 inline void relocate(int edge, const QJsonArray &distances,

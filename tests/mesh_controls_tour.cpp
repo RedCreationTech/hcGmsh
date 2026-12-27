@@ -950,6 +950,50 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
       check(maximum < 1e-9, "ellipse error " + QString::number(maximum));
       qInfo() << "E04B PASS ellipse anchor max distance (mm)" << maximum;
     }
+    mark("导入带折点的单条 B 样条，选择下方折边，按数量播种 10 段");
+    const auto kink =
+        QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/e04-kink.brep";
+    check(gmsh_panel_->import_geometry(kink, false), "kink import");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(2.5);
+    button("mcOK");
+    button("mcEdgeSeed");
+    pick(5, 0, 0);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(10);
+    mark("指定弧长 40% 和 70%，第一个定位点在折角，第二个在斜段");
+    button("mcPin");
+    qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(40);
+    qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(2);
+    qobject_cast<QLineEdit *>(get("mcMorePins"))->setText("70");
+    wait(900);
+    check(get("mcOK")->isEnabled(), "kink pins " + message());
+    button("mcOK");
+    mark("生成网格，回读折边内部 9 个节点，折角应在 (10, 0) mm");
+    generate(dir + "/kink.msh");
+    {
+      ScopedGmshFileModel mesh(dir + "/kink.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      // Two straight spans of length 10 and 15. The double knot is at
+      // parameter 0.37 but corresponds to 40% of the total arc length.
+      double maximum = 0;
+      for (int j = 1; j < 10; ++j) {
+        double x = j <= 4 ? 2.5 * j : 10 + 2 * (j - 4);
+        double y = j <= 4 ? 0 : 1.5 * (j - 4);
+        double error = 1e6;
+        for (size_t i = 0; i < xyz.size(); i += 3)
+          error = std::min(error,
+                           std::hypot(x - xyz[i], y - xyz[i + 1], xyz[i + 2]));
+        maximum = std::max(maximum, error);
+      }
+      check(maximum < 1e-9, "kink error " + QString::number(maximum));
+      qInfo() << "E04C PASS single C0 B-spline 9 nodes, max distance (mm)"
+              << maximum;
+    }
     mark("导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm");
     const auto duct =
         QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/r21_bent_duct.geo";

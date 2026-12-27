@@ -103,6 +103,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e03d/index.html#E03D-25">E03D 01:56.75～02:36.75</a> 建立 Hybrid，切换面和体，再按<a href="p0-e03d/index.html#E03D-60">三级装配 04:44.70～05:05.25</a> 选择顶层子体</td>
 <td>核对跨筛选加选、减选与中键完成，重开后截面按维度筛选。按<a href="p0-e03d/verification.md">判据</a>核对两个物理组和 NestedTip 的唯一成员、体积与质心</td>
 </tr>
+<tr>
+<td>13</td>
+<td>打开<a href="../tests/fixtures/cae/e04-kink.brep">折边试件</a>，按 <a href="p0-e04c/index.html#E04C-30">E04C 02:30.00～02:41.20</a> 选择整条边，按数量播种 10 段</td>
+<td>两端核对导入边数、选择和完成、局部种子与网格。另验本端 40% 和 70% 定位点，按<a href="p0-e04c/verification.md">九点坐标</a>量测。若导入自动拆边，请记录差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -119,7 +124,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～12 逐行复制</td>
+<td>01～13 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -165,7 +170,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E04B</span><h2>高曲率边播种</h2>
         <small>1 章　·　42 段　·　约 03:47</small>
         <p>椭圆弧长反求、四点坐标复测、扫掠接合面复查。</p><a href="p0-e04b/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04b/E04B.mp4">整片播放</a>　<a href="p0-e04b/timeline.json">时间索引</a></small></article><article><span>E05</span><h2>载荷与相互作用</h2>
+        <small><a href="p0-e04b/E04B.mp4">整片播放</a>　<a href="p0-e04b/timeline.json">时间索引</a></small></article><article><span>E04C</span><h2>非光滑边播种</h2>
+        <small>1 章　·　45 段　·　约 03:40</small>
+        <p>同一条样条的折角与斜段定位、九点实测、椭圆与扫掠复验。</p><a href="p0-e04c/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04c/E04C.mp4">整片播放</a>　<a href="p0-e04c/timeline.json">时间索引</a></small></article><article><span>E05</span><h2>载荷与相互作用</h2>
         <small>2 章　·　42 段　·　约 04:07</small>
         <p>兼容时段连续求解、恒力与力偶输入、共享从节点。</p><a href="p0-e05/index.html">打开逐项手册 →</a>
         <small><a href="p0-e05/E05.mp4">整片播放</a>　<a href="p0-e05/timeline.json">时间索引</a></small></article><article><span>E05B</span><h2>跨步载荷与幅值</h2>
@@ -360,6 +368,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>根据 CAD 导数自适应积分，长短轴比 10∶1 的椭圆四点最大误差 2.44e−12 mm。保留四分区共节点和正雅可比检查。</td>
 </tr>
 <tr>
+<td>E04</td>
+<td><a href="p0-e04c/index.html">E04C 实录</a> · <a href="p0-e04c/verification.md">复测</a></td>
+<td>单边折点参数 0.37 对应弧长 40%，折角与斜段播种成功。网格九个内部节点最大误差 1.18e−14 mm。</td>
+</tr>
+<tr>
 <td>E05</td>
 <td><a href="p0-e05/index.html">E05 实录</a> · <a href="p0-e05/verification.md">复测</a></td>
 <td>同设置连续总时间、集中力和等效力偶输入、共享从节点拦截通过。异构步骤、接触求解及生产场时程待验。</td>
@@ -462,7 +475,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、非光滑样条与质量阈值校准</td>
+<td>任意多源汇合、极短跨距与多重折点样条、质量阈值校准</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>

@@ -36,6 +36,7 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 | 10 | 按 [E07D 第 8 段](p0-e07d/index.html#E07D-08) 检查 JOINT 节点集与边界。再导入[双支座样例](../tests/fixtures/cae/e07-supported.inp)，本端选 MPa。在 Abaqus 以 m、N、Pa 求解时把副本中的模量改为 2.1e11，按[说明](p0-e07d/verification.md)补输出 | 记录两端的步增量、集合成员、U1～U3 与 CF3、重开和 MCP 结果。核对右端 U3 约 2.12245e-7 m，左右支座 RF3 各为 0 和 −10000 N。标出约束拆分、实例展开和单位确认差异 |
 | 11 | 按 [E03C 00:45.75～01:13.35](p0-e03c/index.html#E03C-12) 选首件的上半体，在 Z=36 mm 处再次切分，撤销、重做切分并单独选顶层 | 记录两端创建几何集、切换选择过滤器与中键结束的顺序。重开后按[判据](p0-e03c/verification.md)核对体数、质心、节点范围和无关实例。不同网格密度下节点总数可不同 |
 | 12 | 按 [E03D 01:56.75～02:36.75](p0-e03d/index.html#E03D-25) 建立 Hybrid，切换面和体，再按[三级装配 04:44.70～05:05.25](p0-e03d/index.html#E03D-60) 选择顶层子体 | 核对跨筛选加选、减选与中键完成，重开后截面按维度筛选。按[判据](p0-e03d/verification.md)核对两个物理组和 NestedTip 的唯一成员、体积与质心 |
+| 13 | 打开[折边试件](../tests/fixtures/cae/e04-kink.brep)，按 [E04C 02:30.00～02:41.20](p0-e04c/index.html#E04C-30) 选择整条边，按数量播种 10 段 | 两端核对导入边数、选择和完成、局部种子与网格。另验本端 40% 和 70% 定位点，按[九点坐标](p0-e04c/verification.md)量测。若导入自动拆边，请记录差异 |
 
 ## 3　交付记录
 
@@ -43,4 +44,4 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～12 逐行复制 | | | | 待验 |
+| 01～13 逐行复制 | | | | 待验 |
