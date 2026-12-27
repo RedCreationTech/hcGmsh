@@ -1,0 +1,47 @@
+*Heading
+Node set editor fixture, per-node components (N)
+*Part, name=Block
+*Node
+10,0,0,0
+20,1,0,0
+30,0,1,0
+40,0,0,1
+*Element,type=C3D4,elset=Body
+7,10,20,30,40
+*Nset,nset=Tip
+20
+*Solid Section, elset=Body, material=Steel
+,
+*End Part
+*Assembly,name=Pair
+*Instance,name=Left,part=Block
+*End Instance
+*Instance,name=Right,part=Block
+2,0,0
+0,0,0,0,0,1,90
+*End Instance
+*Nset,nset=Joint,instance=Right,generate
+10,30,10
+*Nset,nset=BASE,instance=Left,generate
+10,30,10
+*Nset,nset=TOP,instance=Right
+40
+*Nset,nset=PairLoad,instance=Right
+10,20
+*End Assembly
+*Material,name=Steel
+*Elastic
+210000,0.3
+*Step,name=Push,amplitude=STEP
+*Static,direct
+0.25,1.
+*Boundary
+TOP,1,3
+BASE,1,3
+*Cload
+Joint,1,100.
+Joint,1,20.
+Joint,3,-30.
+PairLoad,1,10.
+PairLoad,3,30.
+*End Step

@@ -36,6 +36,7 @@ VOLUMES = [
     ("p0-e05b", "E05B", "跨步载荷与幅值", "载荷与边界切换、连续输入预览、三步杆件实算与六帧场值核对。"),
     ("p0-e05c", "E05C", "节点集中力与力矩", "视口点选、三分量编辑、支座反力与力矩平衡。"),
     ("p0-e05d", "E05D", "节点集集中力", "重叠节点集选择、逐节点分量、编辑重开和 MCP 对照。"),
+    ("p0-e05e", "E05E", "共享节点集中力叠加", "同一步重合载荷分量相加，修改其中一组后检查抵消、重开与 MCP。"),
     ("p0-e06", "E06", "结果与恢复核对", "大场取消、混合单位、真实历史结果的双视口联动。"),
     ("p0-e06b", "E06B", "时程对齐", "用 138 两份实算结果复核总时间、分析步时间和毫秒换算。"),
     ("p0-e06c", "E06C", "步与场结果帧", "选择分析步和帧，核对步初、步末、总时间和三步位移场。"),
@@ -122,6 +123,7 @@ def build():
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",
+                  ROOT / "tests/fixtures/cae/e05-add.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

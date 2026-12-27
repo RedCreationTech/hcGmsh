@@ -1031,6 +1031,92 @@ $EndElements
     checkBridge();
     button("caeClose");
     qInfo("E05D PASS read-only MCP");
+    mark("导入 e05-add.inp，检查 Push 步四个共享自由度的合力");
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e05-add.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"), "choose shared forces");
+    wait(950);
+    report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    auto details = report->toPlainText();
+    check(details.contains("2 个节点集中力") &&
+              details.contains("4 个共享节点自由度") &&
+              details.count("CF1 = 130") == 2 && details.count("CF3 = 0") == 2,
+          "force totals " + details);
+    report->moveCursor(QTextCursor::End);
+    select("inpModelE", 2);
+    wait(2400);
+    button("inpModelOk");
+    wait(950);
+    check(active_model_name_ == "e05-add" && child_count("Loads") == 2 &&
+              params("Loads")["node_set"] == "JOINT" &&
+              params("Loads")["components"] == "120 0 -30" &&
+              params("Loads", 1)["node_set"] == "PAIRLOAD" &&
+              params("Loads", 1)["components"] == "10 0 30",
+          "editable vectors");
+    auto verifySum = [&](double shared) {
+      auto out = MooseInputGenerator::generate(generator_input());
+      check(out.errors.empty() &&
+                out.loads.count("type = ConstantPointSource") == 10,
+            "shared sources " + out.errors.join(" "));
+      QMap<QString, QMap<QString, double>> sum;
+      for (auto block : out.loads.split("  []")) {
+        if (!block.contains("type = ConstantPointSource"))
+          continue;
+        auto field = [&](QString key) {
+          return block.section("    " + key + " = ", 1, 1)
+              .section('\n', 0, 0)
+              .trimmed()
+              .remove('\'');
+        };
+        sum[field("point")][field("variable")] += field("value").toDouble();
+      }
+      int pairs = 0, single = 0;
+      for (const auto &vector : sum) {
+        check(vector.size() == 2 && vector.contains("disp_x") &&
+                  vector.contains("disp_z"),
+              "shared directions");
+        if (vector.value("disp_z") == 0 && vector.value("disp_x") == shared)
+          ++pairs;
+        if (vector.value("disp_z") == -30 && vector.value("disp_x") == 120)
+          ++single;
+      }
+      check(pairs == 2 && single == 1, "shared point sums " + out.loads);
+      qInfo() << "E05E PASS shared nodes" << pairs << "CF1" << shared
+              << "CF3 0, third node CF1 120 CF3 -30";
+    };
+    verifySum(130);
+    mark("载荷管理器 → 编辑 Force-1，核对 JOINT 的两条 CF1 已相加为 120");
+    module(8);
+    button("caeLoads");
+    cell(0, 3);
+    button("caeEdit");
+    check(loadSet()->currentText() == "JOINT" &&
+              qobject_cast<QLineEdit *>(get("caeC1"))->text() == "120",
+          "added component");
+    wait(1500);
+    button("caeCancel");
+    mark(
+        "编辑 Force-2，将 PAIRLOAD 的 CF1 改为 −120，两个共享节点的力完全抵消");
+    cell(1, 3);
+    button("caeEdit");
+    check(loadSet()->currentText() == "PAIRLOAD", "independent shared set");
+    input("caeC1", "-120");
+    wait(1400);
+    button("caeOK");
+    button("caeClose");
+    verifySum(0);
+    mark("保存重开，核对两条独立载荷、第三个节点的力和 MCP 只读会话");
+    check(save_project(project_path_) && load_project(project_path_),
+          "shared force reload");
+    verifySum(0);
+    module(8);
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E05E PASS shared DOFs, editable loads, reload and read-only MCP");
     qInfo("cae_ui_e07_model_import PASS");
     return;
   }

@@ -290,6 +290,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 若缺少字段或模型不符，报告实际回执中的差异。禁止写入和提交作业。
 ```
 
+### F　复算共享节点合力
+
+使用 [E05E 试件](p0-e05e/verification.md)，在导入和修改后分别执行。
+
+> 只读调用 cae_session_get 和 cae_model_read。核对当前模型为 e05-add，读取 Loads 的 node_set、node_targets、components 和 _cae_start。确认两条载荷属于 Push，均未被抑制，且本例没有额外的后续修改。按网格摘要和节点编号连接两组成员，检查重合节点的坐标和实体组一致。各方向分别相加，列出每个节点的合力和总力。若前提不成立，请报告差异，不写入也不提交求解。
+
+两个共享节点各自的 CF1 初值应为 130 N，编辑后为 0。第三个节点保持 (120, 0, −30) N。不要把一组的分量平均分给各节点。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

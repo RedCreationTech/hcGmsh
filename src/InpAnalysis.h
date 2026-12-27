@@ -36,6 +36,93 @@ struct InpAnalysis {
   QList<Step> steps;
   QList<Restraint> restraints;
   QString warning;
+  struct ForcePlan {
+    QMap<int, QMap<QString, QStringList>> vectors;
+    QStringList summary;
+    QString error;
+  };
+
+  // Repeated components of one set form a single editable vector. Distinct
+  // sets keep independent records and superpose only at their common nodes.
+  ForcePlan resolveForces(const QMap<QString, QSet<int>> &sets,
+                          const QMap<int, int> &restrained) const {
+    auto fail = [](QString message) { return ForcePlan{{}, {}, message}; };
+    struct Sum {
+      int step = -1;
+      int count = 0;
+      double value = 0;
+    };
+    QMap<QPair<int, int>, Sum> totals;
+    QMap<int, QMap<QString, QMap<int, double>>> grouped;
+    for (const auto &f : forces) {
+      const auto members = sets.constFind("N:" + f.set);
+      if (members == sets.cend() || members->isEmpty())
+        return fail("集中力节点集不存在或为空 · " + f.set);
+      if (f.axis < 1 || f.axis > 3 || f.step < 0 || f.step >= steps.size())
+        return fail("集中力的步或方向无效 · " + f.set);
+      auto &component = grouped[f.step][f.set][f.axis];
+      component += f.value;
+      if (!std::isfinite(component))
+        return fail("集中力分量相加超出范围 · " + f.set);
+    }
+    ForcePlan plan;
+    int overlaps = 0;
+    for (auto step = grouped.cbegin(); step != grouped.cend(); ++step) {
+      for (auto set = step->cbegin(); set != step->cend(); ++set) {
+        QStringList vector{"0", "0", "0"};
+        bool nonzero = false;
+        const auto members = sets.constFind("N:" + set.key());
+        for (auto axis = set->cbegin(); axis != set->cend(); ++axis) {
+          const int direction = axis.key();
+          for (int node : *members) {
+            if (restrained.value(node) & (1 << direction))
+              return fail("集中力与节点约束重复 · " + set.key());
+            auto &sum = totals[{node, direction}];
+            if (sum.step >= 0 && sum.step != step.key())
+              return fail("暂不支持跨步重定义同一节点的集中力 · " + set.key());
+            sum.step = step.key();
+            if (!axis.value())
+              continue;
+            sum.value += axis.value();
+            if (!std::isfinite(sum.value))
+              return fail("共享节点合力超出范围 · " + set.key());
+            if (++sum.count == 2)
+              ++overlaps;
+          }
+          if (axis.value()) {
+            vector[direction - 1] = QString::number(axis.value(), 'g', 16);
+            nonzero = true;
+          }
+        }
+        if (nonzero)
+          plan.vectors[step.key()][set.key()] = vector;
+        else
+          plan.summary << QString("%1 · %2 分量完全抵消，未创建零载荷")
+                              .arg(steps.at(step.key()).name, set.key());
+      }
+    }
+    if (overlaps) {
+      plan.summary
+          << QString("同一步叠加 · %1 个共享节点自由度，保留各集合的独立载荷。")
+                 .arg(overlaps);
+      int displayed = 0;
+      for (auto i = totals.cbegin(); i != totals.cend(); ++i) {
+        if (i->count < 2)
+          continue;
+        if (displayed++ == 12) {
+          plan.summary << QString("另有 %1 项未列出").arg(overlaps - 12);
+          break;
+        }
+        plan.summary << QString("%1 · 节点 %2 · CF%3 = %4")
+                            .arg(steps.at(i->step).name)
+                            .arg(i.key().first)
+                            .arg(i.key().second)
+                            .arg(i->value, 0, 'g', 16);
+      }
+    }
+    return plan;
+  }
+
   static InpAnalysis read(const QByteArray &deck) {
     InpAnalysis result;
     int line = 0;

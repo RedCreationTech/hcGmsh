@@ -649,6 +649,7 @@ public:
     QVariantMap params;
   };
   QList<NodalLoad> nodalLoads;
+  QStringList forceSummary;
   InpAnalysis analysis;
   InpProperties properties;
   InpProperties::Assignment assignment;
@@ -723,21 +724,10 @@ public:
             }
         }
         if (!analysis.forces.empty()) {
-          QMap<int, QMap<QString, QStringList>> vectors;
-          for (const auto &force : analysis.forces) {
-            auto ns = mesh.sets.constFind("N:" + force.set);
-            require(ns != mesh.sets.cend(),
-                    "集中力引用不存在的节点集 · " + force.set);
-            for (auto node : *ns) {
-              require(!(dofs[node] & (1 << force.axis)),
-                      "集中力与节点约束或同向集中力重复 · " + force.set);
-              dofs[node] |= 1 << force.axis;
-            }
-            auto &vector = vectors[force.step][force.set];
-            if (vector.empty())
-              vector = {"0", "0", "0"};
-            vector[force.axis - 1] = QString::number(force.value, 'g', 16);
-          }
+          const auto plan = analysis.resolveForces(mesh.sets, dofs);
+          require(plan.error.isEmpty(), plan.error);
+          forceSummary = plan.summary;
+          const auto &vectors = plan.vectors;
           QMap<int, int> region;
           for (auto it = mesh.elements.cbegin(); it != mesh.elements.cend();
                ++it)

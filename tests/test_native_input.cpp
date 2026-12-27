@@ -459,6 +459,35 @@ int main(int argc, char** argv) {
         thrust.forces.first().value == -2 && thrust.forces.last().axis == 3 &&
         thrust.forces.last().step == 0 && thrust.forces.last().value == 10000 &&
         thrust.forces.last().set == "TOP");
+  {
+    auto analysis = InpAnalysis::read(
+        "*Step,name=Push,amplitude=STEP\n*Static\n*Cload\nJOINT,1,100\n"
+        "JOINT,1,20\nJOINT,3,-30\nPAIRLOAD,1,10\nPAIRLOAD,3,30\n*End Step");
+    QMap<QString, QSet<int>> sets{{"N:JOINT", {1, 2, 3}},
+                                  {"N:PAIRLOAD", {1, 2}}};
+    auto plan = analysis.resolveForces(sets, {});
+    CHECK(plan.error.isEmpty() && plan.vectors.size() == 1 &&
+          plan.vectors[0]["JOINT"].join(" ") == "120 0 -30" &&
+          plan.vectors[0]["PAIRLOAD"].join(" ") == "10 0 30" &&
+          plan.summary.join(" ").count("CF1 = 130") == 2 &&
+          plan.summary.join(" ").count("CF3 = 0") == 2);
+    CHECK(!analysis.resolveForces(sets, {{2, 1 << 3}}).error.isEmpty());
+    CHECK(!analysis.resolveForces({}, {}).error.isEmpty());
+    auto later = analysis;
+    later.steps << InpAnalysis::Step{"Hold", {}};
+    later.forces.last().step = 1;
+    CHECK(later.resolveForces(sets, {}).error.contains("跨步"));
+    analysis.forces = {{"JOINT", 0, 1, -1}, {"JOINT", 0, 1, 1}};
+    auto zero = analysis.resolveForces(sets, {});
+    CHECK(zero.error.isEmpty() && zero.vectors.isEmpty() &&
+          zero.summary.join(" ").contains("抵消"));
+    analysis.forces = {{"JOINT", 0, 1, 1e308}, {"PAIRLOAD", 0, 1, 1e308}};
+    CHECK(!analysis.resolveForces(sets, {}).error.isEmpty());
+    analysis.forces = {{"JOINT", 0, 1, 1e308}, {"JOINT", 0, 1, 1e308}};
+    CHECK(!analysis.resolveForces(sets, {}).error.isEmpty());
+    qInfo("E05E PASS same-step superposition, cancellation, restrained DOF, "
+          "missing set, overflow and later step rejection");
+  }
   for (auto unsupported :
        {"*Step\n*Static\n*Cload\nTOP,1,10\n*End Step",
         "*Step,amplitude=STEP\n*Static\n*Cload\nTOP,4,10\n*End Step",

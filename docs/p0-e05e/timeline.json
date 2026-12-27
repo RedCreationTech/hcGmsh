@@ -1,0 +1,41 @@
+{
+  "movie": "E05E.mp4",
+  "sha256": "bd9e3eff81f8a43f2c4f2150038e860179f225372f667240964c14b9c683e827",
+  "groups": [
+    {
+      "id": "modelimport",
+      "title": "共享节点集中力叠加",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05E-01",
+      "group": "modelimport",
+      "title": "导入 e05-add.inp，检查 Push 步四个共享自由度的合力",
+      "start": 0.0,
+      "end": 7.0
+    },
+    {
+      "id": "E05E-02",
+      "group": "modelimport",
+      "title": "载荷管理器 → 编辑 Force-1，核对 JOINT 的两条 CF1 已相加为 120",
+      "start": 7.0,
+      "end": 11.7
+    },
+    {
+      "id": "E05E-03",
+      "group": "modelimport",
+      "title": "编辑 Force-2，将 PAIRLOAD 的 CF1 改为 −120，两个共享节点的力完全抵消",
+      "start": 11.7,
+      "end": 16.15
+    },
+    {
+      "id": "E05E-04",
+      "group": "modelimport",
+      "title": "保存重开，核对两条独立载荷、第三个节点的力和 MCP 只读会话",
+      "start": 16.15,
+      "end": 21.5
+    }
+  ]
+}

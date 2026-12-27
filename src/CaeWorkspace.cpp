@@ -5445,12 +5445,13 @@ class CaeWorkspace : public QObject {
                               step.params.value("end_time").toString(),
                               step.params.value("dt").toString());
         }
-        if (!source->nodalLoads.empty()) {
+        if (!analysis.forces.empty()) {
           ignored.removeAll("*CLOAD");
           lines << QString("%1 "
                            "个节点集中力，按恒定分量导入。节点集内每个节点施加"
                            "相同的分量。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
+          lines << source->forceSummary;
         }
         if (!analysis.amplitudes.empty()) {
           ignored.removeAll("*AMPLITUDE");

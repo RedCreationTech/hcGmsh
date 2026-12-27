@@ -1,0 +1,11 @@
+cae_ui_e07_model_import
+E05E PASS shared nodes 2 CF1 130 CF3 0, third node CF1 120 CF3 -30
+E05E PASS shared nodes 2 CF1 0 CF3 0, third node CF1 120 CF3 -30
+E05E PASS shared nodes 2 CF1 0 CF3 0, third node CF1 120 CF3 -30
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 1
+E05E PASS shared DOFs, editable loads, reload and read-only MCP
+cae_ui_e07_model_import PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05E PASS same-step superposition, cancellation, restrained DOF, missing set, overflow and later step rejection
+Test Passed.
