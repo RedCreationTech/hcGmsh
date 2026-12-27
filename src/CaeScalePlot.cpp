@@ -282,7 +282,14 @@ void CaeViewports::watchScale(VtkViewer *v) {
       superDialog->reject();
     removeShape(v);
     removeSymbols(v);
-    symbolSpecs.remove(v);
+    // Symbols are selected per field, their formatting belongs to the viewport.
+    if (symbolSpecs.contains(v)) {
+      auto &spec = symbolSpecs[v];
+      SymbolSpec fresh;
+      fresh.style = spec.style;
+      fresh.tensorStyle = spec.tensorStyle;
+      spec = fresh;
+    }
     if (v->property("caeOdbSource").toBool())
       v->result_viewport_->release_odb_pipeline();
   });

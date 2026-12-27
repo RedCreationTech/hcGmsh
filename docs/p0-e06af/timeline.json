@@ -1,0 +1,132 @@
+{
+  "movie": "E06AF.mp4",
+  "sha256": "8038ce5e82772557cf06a05b19ebaf9012c226ba77f881e466bf20571653b90f",
+  "groups": [
+    {
+      "id": "symbol_limits",
+      "title": "符号限值与标签",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AF-01",
+      "group": "symbol_limits",
+      "title": "作业管理器 → Response → 结果。读取 27 个六面体，节点和形心均含应力 S",
+      "start": 0.0,
+      "end": 2.85
+    },
+    {
+      "id": "E06AF-02",
+      "group": "symbol_limits",
+      "title": "选择总帧 1，打开变形，位移系数为 1。保留单独的 disp 变形变量",
+      "start": 2.85,
+      "end": 5.45
+    },
+    {
+      "id": "E06AF-03",
+      "group": "symbol_limits",
+      "title": "绘图 → 符号 → 在变形形状上。结果 → 场输出 → 符号变量，按存储位置筛选",
+      "start": 5.45,
+      "end": 8.65
+    },
+    {
+      "id": "E06AF-04",
+      "group": "symbol_limits",
+      "title": "形心 S → 全部主分量，应用。27 个单元各三对箭头，受拉向外、受压向内",
+      "start": 8.65,
+      "end": 11.05
+    },
+    {
+      "id": "E06AF-05",
+      "group": "symbol_limits",
+      "title": "选项 → 通用 → 其他 → 半透明，不透明度设为 0.14，查看内部单元的拉压箭头",
+      "start": 11.05,
+      "end": 14.85
+    },
+    {
+      "id": "E06AF-06",
+      "group": "symbol_limits",
+      "title": "符号变量选全部直接分量。检查默认图例和全部 162 支箭头",
+      "start": 14.85,
+      "end": 18.2
+    },
+    {
+      "id": "E06AF-07",
+      "group": "symbol_limits",
+      "title": "选项 → 符号 → 限值 → 张量。指定范围后应用，保留大于 2 且不超过 4 的值",
+      "start": 18.2,
+      "end": 23.0
+    },
+    {
+      "id": "E06AF-08",
+      "group": "symbol_limits",
+      "title": "标签 → 张量，勾选显示数值。检查默认黄色、科学计数法和两位小数",
+      "start": 23.0,
+      "end": 25.85
+    },
+    {
+      "id": "E06AF-09",
+      "group": "symbol_limits",
+      "title": "改为定点小数，保留一位。通过设置字体修改字号，应用后核对每对箭头的数值",
+      "start": 25.85,
+      "end": 30.75
+    },
+    {
+      "id": "E06AF-10",
+      "group": "symbol_limits",
+      "title": "把下限误填为 5，确定时应停留在限值页。检查图例不变，取消未应用的修改",
+      "start": 30.75,
+      "end": 34.85
+    },
+    {
+      "id": "E06AF-11",
+      "group": "symbol_limits",
+      "title": "切到总帧 0。应力减半，上下限保持不变，值为 2 的箭头被排除",
+      "start": 34.85,
+      "end": 37.25
+    },
+    {
+      "id": "E06AF-12",
+      "group": "symbol_limits",
+      "title": "返回总帧 1，改用上限 −8、自动下限，查看受压符号与负值标签",
+      "start": 37.25,
+      "end": 41.85
+    },
+    {
+      "id": "E06AF-13",
+      "group": "symbol_limits",
+      "title": "切换到 disp 合量。矢量仍用自动范围，不继承张量的限值和标签",
+      "start": 41.85,
+      "end": 44.25
+    },
+    {
+      "id": "E06AF-14",
+      "group": "symbol_limits",
+      "title": "矢量限值设为 0.15 至 0.25，标签选工程计数法。用文字颜色对话框改为青色",
+      "start": 44.25,
+      "end": 53.85
+    },
+    {
+      "id": "E06AF-15",
+      "group": "symbol_limits",
+      "title": "新建视口，检查两个视口继承相同限值与工程标签。右侧关闭绘图选项联动",
+      "start": 53.85,
+      "end": 60.8
+    },
+    {
+      "id": "E06AF-16",
+      "group": "symbol_limits",
+      "title": "右侧恢复自动限值、关闭标签，左侧应保留原图。最后回读归档作业",
+      "start": 60.8,
+      "end": 67.2
+    },
+    {
+      "id": "E06AF-17",
+      "group": "symbol_limits",
+      "title": "交换 → MCP 只读自测，回读当前会话、工具清单和归档作业",
+      "start": 67.2,
+      "end": 72.7
+    }
+  ]
+}

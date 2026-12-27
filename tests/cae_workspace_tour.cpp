@@ -30,6 +30,7 @@
 #include <TopoDS_Compound.hxx>
 #include <cmath>
 #include <vtkActor.h>
+#include <vtkActor2D.h>
 #include <vtkActorCollection.h>
 #include <vtkAxesActor.h>
 #include <vtkBillboardTextActor3D.h>
@@ -43,6 +44,8 @@
 #include <vtkExodusIIWriter.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkGlyph3DMapper.h>
+#include <vtkImageData.h>
+#include <vtkImageMapper.h>
 #include <vtkLookupTable.h>
 #include <vtkMath.h>
 #include <vtkMatrix4x4.h>
@@ -54,6 +57,7 @@
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
 #include <vtkScalarBarActor.h>
+#include <vtkStringArray.h>
 #include <vtkUnstructuredGrid.h>
 #include <vtkWeakPointer.h>
 
@@ -135,7 +139,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "rigid",
                               "pick_axes",
                               "nodal",
-                              "deck"}[scenario],
+                              "deck",
+                              "symbol_limits"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -167,7 +172,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 73   ? "E06AE"
+      qInfo().noquote() << (scenario == 74   ? "E06AF"
+                            : scenario == 73 ? "E06AE"
                             : scenario == 72 ? "E06AD"
                             : scenario == 71 ? "E06AC"
                             : scenario == 70 ? "E06AB"
@@ -3236,7 +3242,7 @@ $EndElements
     qInfo("cae_ui_e06_domains PASS");
     return;
   }
-  if (scenario >= 58 && scenario <= 62) {
+  if ((scenario >= 58 && scenario <= 62) || scenario == 74) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);
       check(a && a->isEnabled(), "action " + key);
@@ -3439,7 +3445,177 @@ $EndElements
       wait();
       button("superApply");
       button("superCancel");
-      if (phasors) {
+      if (scenario == 74) {
+        QFile report(dir + "/limits.csv");
+        check(report.open(QIODevice::WriteOnly), "limits trace");
+        QTextStream csv(&report);
+        csv.setRealNumberPrecision(16);
+        csv << "stage,view,frame,x,y,z,value,shown,low,high,label,pixels\n";
+        auto inspect = [&](QString key, int expected, bool labels, int id = 0) {
+          auto v = view(id);
+          check(v && glyph(v), key + " glyph");
+          v->render_window_->Render();
+          auto g = glyph(v);
+          auto data = vtkPolyData::SafeDownCast(g->GetInput());
+          auto pd = data->GetPointData();
+          auto val = pd->GetArray("SymbolValue");
+          auto mask = pd->GetArray("SymbolMask");
+          auto text =
+              vtkStringArray::SafeDownCast(pd->GetAbstractArray("SymbolLabel"));
+          check(val && mask && bool(text) == labels, key + " arrays");
+          double *range = g->GetLookupTable()->GetRange();
+          auto props = v->renderer_->GetViewProps();
+          props->InitTraversal();
+          int pixels = 0;
+          while (auto prop = props->GetNextProp()) {
+            auto actor = vtkActor2D::SafeDownCast(prop);
+            auto image = actor && actor->GetVisibility()
+                             ? vtkImageMapper::SafeDownCast(actor->GetMapper())
+                             : nullptr;
+            if (!image)
+              continue;
+            auto input = image->GetInput();
+            auto rgba = static_cast<unsigned char *>(input->GetScalarPointer());
+            check(rgba && input->GetNumberOfScalarComponents() == 4,
+                  "label layer");
+            for (vtkIdType j = 0; j < input->GetNumberOfPoints(); ++j)
+              if (rgba[4 * j + 3] && rgba[4 * j + 1] > 150)
+                ++pixels;
+          }
+          int shown = 0;
+          for (vtkIdType i = 0; i < data->GetNumberOfPoints(); ++i) {
+            auto p = data->GetPoint(i);
+            bool on = mask->GetComponent(i, 0);
+            shown += on;
+            QString str =
+                text ? QString::fromStdString(text->GetValue(i)) : QString();
+            check(!str.isEmpty() == (on && labels), key + " label mask");
+            csv << key << ',' << id << ',' << v->current_time_step_index()
+                << ',' << p[0] << ',' << p[1] << ',' << p[2] << ','
+                << val->GetComponent(i, 0) << ',' << int(on) << ',' << range[0]
+                << ',' << range[1] << ',' << str << ',' << pixels << '\n';
+          }
+          csv.flush();
+          check(shown == expected && (pixels > 0) == (labels && shown > 0),
+                key + " shown " + QString::number(shown) + " pixels " +
+                    QString::number(pixels));
+          wait(900);
+        };
+        auto tab = [&](QString id, int index) {
+          auto b = qobject_cast<QTabWidget *>(get(id))->tabBar();
+          click(b, b->tabRect(index).center());
+        };
+        auto on = [&](QString id) {
+          return qobject_cast<QAbstractButton *>(get(id))->isChecked();
+        };
+        auto options = [&] { action("symbolOptionsAction"); };
+        mark("符号变量选全部直接分量。检查默认图例和全部 162 支箭头");
+        activate("fieldType", 2);
+        activate("fieldRefinement", 5);
+        inspect("direct", 162, false);
+        mark("选项 → 符号 → 限值 → 张量。指定范围后应用，保留大于 2 且不超过 4 "
+             "的值");
+        options();
+        check(qobject_cast<QTabWidget *>(get("symbolStyleTabs"))->count() == 2,
+              "two styles");
+        qobject_cast<QSlider *>(get("arrowSize"))->setValue(14);
+        tab("symbolTabs", 1);
+        check(on("tensorMaxAuto") && on("tensorMinAuto"), "defaults");
+        radio("tensorMaxSpecify");
+        input("tensorMax", "4");
+        radio("tensorMinSpecify");
+        input("tensorMin", "2");
+        button("symbolApply");
+        inspect("band", 54, false);
+        mark("标签 → 张量，勾选显示数值。检查默认黄色、科学计数法和两位小数");
+        tab("symbolTabs", 2);
+        check(!on("tensorLabels") && !get("tensorFormat")->isEnabled() &&
+                  get("tensorTextColor")->property("color").value<QColor>() ==
+                      QColor(Qt::yellow) &&
+                  qobject_cast<QSpinBox *>(get("tensorDigits"))->value() == 2,
+              "default labels");
+        radio("tensorLabels");
+        button("symbolApply");
+        inspect("scientific", 54, true);
+        mark("改为定点小数，保留一位。通过设置字体修改字号，应用后核对每对箭头"
+             "的数值");
+        select("tensorFormat", 1);
+        qobject_cast<QSpinBox *>(get("tensorDigits"))->setValue(1);
+        button("tensorFont");
+        auto picker = qobject_cast<QFontDialog *>(get("tensorFontPicker"));
+        picker->setCurrentFont(QFont("Arial", 11, QFont::Bold));
+        wait(880);
+        picker->accept();
+        wait();
+        button("symbolApply");
+        inspect("fixed", 54, true);
+        mark("把下限误填为 "
+             "5，确定时应停留在限值页。检查图例不变，取消未应用的修改");
+        tab("symbolTabs", 1);
+        input("tensorMin", "5");
+        button("symbolOK");
+        check(get("symbolWarning")->isVisible(), "invalid limits");
+        inspect("invalid", 54, true);
+        button("symbolCancel");
+        inspect("cancel", 54, true);
+        mark("切到总帧 0。应力减半，上下限保持不变，值为 2 的箭头被排除");
+        viewer_->set_time_step_index(0);
+        wait();
+        inspect("half", 36, true);
+        mark("返回总帧 1，改用上限 −8、自动下限，查看受压符号与负值标签");
+        viewer_->set_time_step_index(1);
+        wait();
+        options();
+        tab("symbolTabs", 1);
+        radio("tensorMinAuto");
+        input("tensorMax", "-8");
+        button("symbolOK");
+        inspect("compression", 54, true);
+        mark("切换到 disp 合量。矢量仍用自动范围，不继承张量的限值和标签");
+        auto box = qobject_cast<QComboBox *>(get("fieldVector"));
+        activate("fieldVector", box->findData("disp"));
+        inspect("disp", 40, false);
+        mark("矢量限值设为 0.15 至 "
+             "0.25，标签选工程计数法。用文字颜色对话框改为青色");
+        options();
+        tab("symbolTabs", 1);
+        radio("vectorMaxSpecify");
+        input("vectorMax", "0.25");
+        radio("vectorMinSpecify");
+        input("vectorMin", "0.15");
+        tab("symbolTabs", 2);
+        radio("vectorLabels");
+        select("vectorFormat", 2);
+        button("vectorTextColor");
+        auto color = qobject_cast<QColorDialog *>(get("vectorTextColorPicker"));
+        color->setCurrentColor(Qt::cyan);
+        wait(780);
+        color->accept();
+        wait();
+        button("symbolOK");
+        inspect("engineering", 12, true);
+        mark("新建视口，检查两个视口继承相同限值与工程标签。右侧关闭绘图选项联"
+             "动");
+        action("viewportCreate");
+        inspect("copy", 12, true, 0);
+        inspect("copy", 12, true, 1);
+        action("linkManager");
+        if (!on("linkEnabled"))
+          radio("linkEnabled");
+        button("linkAll");
+        radio("linkPlotOptions");
+        button("linkOK");
+        mark("右侧恢复自动限值、关闭标签，左侧应保留原图。最后回读归档作业");
+        options();
+        tab("symbolTabs", 1);
+        radio("vectorMinAuto");
+        radio("vectorMaxAuto");
+        tab("symbolTabs", 2);
+        radio("vectorLabels");
+        button("symbolOK");
+        inspect("independent", 12, true, 0);
+        inspect("independent", 40, false, 1);
+      } else if (phasors) {
         sample("real", 162);
         auto form = [&](int mode, double angle = 0.) {
           action("resultOptionsAction");
@@ -3616,6 +3792,12 @@ $EndElements
       button("caeExchange");
       checkBridge();
       button("caeClose");
+      if (scenario == 74) {
+        qInfo("E06AF PASS symbol limits and labels, validation, frame, "
+              "viewport inheritance and MCP");
+        qInfo("cae_ui_e06_symbol_limits PASS");
+        return;
+      }
       if (phasors) {
         qInfo("E06T PASS complex stress, eight forms, nodal and centroid, "
               "harmonic rotation, restore, frame change and MCP");

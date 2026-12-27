@@ -1,0 +1,7 @@
+cae_ui_e06_symbol_limits
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AF PASS symbol limits and labels, validation, frame, viewport inheritance and MCP
+cae_ui_e06_symbol_limits PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.44 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AF PASS 14 viewport states, 1632 glyphs, 650 visible, 354 formatted labels, masks, LUT and text layer

@@ -457,6 +457,11 @@ class CaeViewports final : public QObject {
         spectrum = 0;
     bool screen = false, uniform = false, constant = false;
     QColor color = Qt::red;
+    std::optional<double> minimum, maximum;
+    bool labels = false;
+    QColor textColor = Qt::yellow;
+    QFont font{"Verdana", 10};
+    xy::NumberLabel number{xy::NumberLabel::Scientific, 2};
   };
   // Adjacent bits distinguish undeformed and deformed placement per plot type.
   enum PlotState {

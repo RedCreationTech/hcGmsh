@@ -4,6 +4,7 @@
 #include "gmp/ResultViewport.h"
 #include <cmath>
 #include <vtkActor.h>
+#include <vtkActor2D.h>
 #include <vtkArrowSource.h>
 #include <vtkBitArray.h>
 #include <vtkCellArray.h>
@@ -12,12 +13,17 @@
 #include <vtkDoubleArray.h>
 #include <vtkExodusIIReader.h>
 #include <vtkGlyph3DMapper.h>
+#include <vtkImageData.h>
+#include <vtkImageMapper.h>
 #include <vtkLookupTable.h>
 #include <vtkMultiBlockDataSet.h>
+#include <vtkPlane.h>
+#include <vtkPlaneCollection.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkProperty.h>
 #include <vtkScalarBarActor.h>
+#include <vtkStringArray.h>
 #include <vtkTextProperty.h>
 
 namespace gmp {
@@ -37,6 +43,124 @@ struct CaeViewports::SymbolLayer {
   vtkWeakPointer<vtkRenderer> renderer;
   unsigned long observer = 0;
   double fraction = 0.;
+  // One transparent Qt text layer per viewport, not one VTK actor per arrow.
+  // Reproject after camera changes, including screen-relative symbol scaling.
+  vtkNew<vtkActor2D> textActor;
+  vtkNew<vtkImageMapper> textMapper;
+  vtkNew<vtkImageData> image;
+  vtkNew<vtkStringArray> strings;
+  QPointer<QWidget> widget;
+  QFont font;
+  QColor ink;
+  vtkMTimeType lastCamera = 0;
+  void paintLabels() {
+    if (!textActor->GetVisibility())
+      return;
+    auto camera = renderer->GetActiveCamera();
+    const int *size = renderer->GetSize();
+    if (!size[0] || !size[1])
+      return;
+    if (lastCamera == camera->GetMTime() &&
+        image->GetDimensions()[0] == size[0] &&
+        image->GetDimensions()[1] == size[1])
+      return;
+    lastCamera = camera->GetMTime();
+    image->SetDimensions(size[0], size[1], 1);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, 4);
+    QImage canvas(static_cast<uchar *>(image->GetScalarPointer()), size[0],
+                  size[1], QImage::Format_RGBA8888);
+    canvas.fill(Qt::transparent);
+    QPainter painter(&canvas);
+    auto scaledFont = font;
+    if (widget && widget->width() > 0)
+      scaledFont.setPixelSize(
+          std::max(1, qRound(double(QFontInfo(font).pixelSize()) * size[0] /
+                             widget->width())));
+    painter.setFont(scaledFont);
+    auto metrics = painter.fontMetrics();
+    auto project = [&](double p[3]) {
+      renderer->SetWorldPoint(p[0], p[1], p[2], 1.);
+      renderer->WorldToDisplay();
+      auto pt = renderer->GetDisplayPoint();
+      return QPointF(pt[0] - renderer->GetOrigin()[0],
+                     pt[1] - renderer->GetOrigin()[1]);
+    };
+    // A coarse occupancy grid keeps placement bounded on dense models.
+    const int cell = std::max(1, metrics.height() / 2);
+    const int columns = size[0] / cell + 1;
+    QBitArray occupied(columns * (size[1] / cell + 1));
+    auto reserve = [&](QRect area) {
+      if (!canvas.rect().contains(area))
+        return false;
+      for (bool mark : {false, true})
+        for (int y = area.top() / cell; y <= area.bottom() / cell; ++y)
+          for (int x = area.left() / cell; x <= area.right() / cell; ++x) {
+            if (mark)
+              occupied.setBit(y * columns + x);
+            else if (occupied.testBit(y * columns + x))
+              return false;
+          }
+      return true;
+    };
+    auto planes = glyph->GetClippingPlanes();
+    for (vtkIdType i = 0; i < data->GetNumberOfPoints(); ++i) {
+      if (!mask->GetValue(i))
+        continue;
+      double p[3], d[3];
+      data->GetPoint(i, p);
+      arrows->GetTuple(i, d);
+      double norm = std::hypot(d[0], d[1], d[2]);
+      if (!(norm > 0.))
+        continue;
+      auto start = project(p);
+      for (int j = 0; j < 3; ++j)
+        p[j] += glyph->GetScaleFactor() * lengths->GetValue(i) * (d[j] / norm);
+      bool clipped = false;
+      if (planes)
+        for (int j = 0; j < planes->GetNumberOfItems(); ++j)
+          if (planes->GetItem(j)->EvaluateFunction(p) < 0.)
+            clipped = true;
+      if (clipped)
+        continue;
+      auto end = project(p);
+      auto depth = renderer->GetDisplayPoint()[2];
+      if (depth < 0. || depth > 1. || !canvas.rect().contains(end.toPoint()))
+        continue;
+      auto label = QString::fromStdString(strings->GetValue(i));
+      int width = metrics.horizontalAdvance(label);
+      QPoint offset;
+      for (int k = 0; k < 4; ++k) {
+        bool left = (end.x() < start.x()) != bool(k & 2);
+        bool below = (end.y() < start.y()) != bool(k & 1);
+        QPoint candidate(left ? -width - 3 : 3,
+                         below ? -metrics.ascent() - 1 : metrics.descent() + 1);
+        if (!k)
+          offset = candidate;
+        if (reserve(
+                QRect(end.toPoint() + candidate - QPoint(0, metrics.descent()),
+                      QSize(width, metrics.height())))) {
+          offset = candidate;
+          break;
+        }
+      }
+      double dx = offset.x(), dy = offset.y();
+      painter.save();
+      painter.translate(end);
+      painter.scale(1, -1);
+      painter.setPen(QColor(0, 0, 0, 180));
+      painter.drawText(QPointF(dx + 1, 1 - dy), label);
+      painter.setPen(ink);
+      painter.drawText(QPointF(dx, -dy), label);
+      painter.restore();
+    }
+    painter.end();
+    image->Modified();
+  }
+  void refresh() {
+    if (fraction > 0.)
+      screenScale();
+    paintLabels();
+  }
   void screenScale() {
     auto camera = renderer->GetActiveCamera();
     double span = 2 * camera->GetParallelScale();
@@ -47,20 +171,38 @@ struct CaeViewports::SymbolLayer {
   }
   void basis(vtkRenderer *r, const SymbolStyle &style, double model,
              double peak) {
-    if (observer && !style.screen) {
+    const bool showText = style.labels && style.size > 0;
+    textActor->SetVisibility(showText);
+    strings->Initialize();
+    if (showText) {
+      lastCamera = 0;
+      font = style.font;
+      ink = style.textColor;
+      for (vtkIdType i = 0; i < data->GetNumberOfPoints(); ++i)
+        strings->InsertNextValue(
+            mask->GetValue(i)
+                ? style.number.text(values->GetValue(i)).toStdString()
+                : std::string{});
+      data->GetPointData()->AddArray(strings);
+    } else {
+      data->GetPointData()->RemoveArray("SymbolLabel");
+      image->Initialize();
+    }
+    if (observer && !style.screen && !showText) {
       renderer->RemoveObserver(observer);
       observer = 0;
     }
-    fraction = peak > 0 ? .01 * style.size / peak : 0.;
-    if (style.screen) {
-      if (!observer) {
-        renderer = r;
-        observer = renderer->AddObserver(vtkCommand::StartEvent, this,
-                                         &SymbolLayer::screenScale);
-      }
+    if (!observer && (style.screen || showText)) {
+      renderer = r;
+      observer = renderer->AddObserver(vtkCommand::StartEvent, this,
+                                       &SymbolLayer::refresh);
+    }
+    const double ratio = peak > 0 ? .01 * style.size / peak : 0.;
+    fraction = style.screen ? ratio : 0.;
+    if (style.screen && fraction > 0.)
       screenScale();
-    } else
-      glyph->SetScaleFactor(model * fraction);
+    else
+      glyph->SetScaleFactor(model * ratio);
   }
   ~SymbolLayer() {
     if (observer && renderer)
@@ -122,6 +264,13 @@ struct CaeViewports::SymbolLayer {
     colors->Build();
   }
   SymbolLayer() {
+    strings->SetName("SymbolLabel");
+    textMapper->SetInputData(image);
+    textMapper->SetColorWindow(255);
+    textMapper->SetColorLevel(127.5);
+    textActor->SetMapper(textMapper);
+    textActor->PickableOff();
+    textActor->VisibilityOff();
     mask->SetName("SymbolMask");
     glyph->SetMaskArray(mask->GetName());
     glyph->MaskingOn();
@@ -176,6 +325,7 @@ void CaeViewports::removeSymbols(VtkViewer *v) {
 
     v->renderer_->RemoveActor(layer->actor);
     v->renderer_->RemoveViewProp(layer->legend);
+    v->renderer_->RemoveViewProp(layer->textActor);
   }
   if (v == w->viewer_ && arrowToggle) {
     QSignalBlocker lock(arrowToggle);
@@ -215,7 +365,9 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto &ptr = layers[v];
   if (!ptr) {
     ptr = std::make_shared<SymbolLayer>();
+    ptr->widget = v->vtk_widget_;
     v->renderer_->AddActor(ptr->actor);
+    v->renderer_->AddViewProp(ptr->textActor);
     v->renderer_->AddViewProp(ptr->legend);
   }
   auto &layer = *ptr;
@@ -387,6 +539,8 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
       index = i % surface->GetNumberOfPoints();
     quint32 sample = quint32(index + 1) * 2654435761u;
     layer.mask->SetValue(i, std::isfinite(value) && value != 0. &&
+                                (!style.minimum || value > *style.minimum) &&
+                                (!style.maximum || value <= *style.maximum) &&
                                 (sample >> 16) * 100u <
                                     quint32(style.density) * 65536u);
   }
@@ -408,8 +562,17 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
       range[1] = 1;
     }
   }
-  layer.colors->SetRange(range);
+  if (style.minimum)
+    range[0] = *style.minimum;
+  if (style.maximum)
+    range[1] = *style.maximum;
+  // A one-sided bound can exclude a whole frame. Never invert the LUT.
+  const bool validRange = range[0] < range[1];
+  if (validRange)
+    layer.colors->SetRange(range);
   layer.appearance(style);
+  if (!validRange)
+    layer.legend->VisibilityOff();
   double b[6];
   base->GetBounds(b);
   const auto model = std::max({b[1] - b[0], b[3] - b[2], b[5] - b[4]});
@@ -445,8 +608,12 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   }
 }
 void CaeViewports::restoreSymbols(VtkViewer *v, SymbolSpec spec) {
-  if (!spec.name.isEmpty() && !symbolNames(v).contains(spec.name))
-    spec = {};
+  if (!spec.name.isEmpty() && !symbolNames(v).contains(spec.name)) {
+    SymbolSpec cleared;
+    cleared.style = spec.style;
+    cleared.tensorStyle = spec.tensorStyle;
+    spec = cleared;
+  }
   symbolSpecs[v] = spec;
   if (v == w->viewer_)
     updatePlotActions();

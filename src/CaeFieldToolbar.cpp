@@ -2,6 +2,7 @@
 #include "CaeComplexField.h"
 #include "CaeViewports.h"
 #include "gmp/ResultViewport.h"
+#include <cmath>
 #include <vtkCellData.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
@@ -247,82 +248,222 @@ void CaeViewports::symbolOptions() {
   outer->addWidget(tabs);
   auto fields = new QTabWidget;
   tabs->addTab(fields, "颜色与样式");
-  auto page = new QWidget;
+  tabs->setObjectName("symbolTabs");
+  auto limits = new QTabWidget;
+  auto labels = new QTabWidget;
+  fields->setObjectName("symbolStyleTabs");
+  limits->setObjectName("symbolLimitTabs");
+  labels->setObjectName("symbolLabelTabs");
+  tabs->addTab(limits, "限值");
+  tabs->addTab(labels, "标签");
+  auto error = new QLabel;
+  error->setObjectName("symbolWarning");
+  error->setWordWrap(true);
+  error->hide();
+  outer->addWidget(error);
+  auto swatch = [dialog](QString id, QColor initial) {
+    auto sample = new QPushButton;
+    sample->setObjectName(id);
+    auto paint = [sample](QColor c) {
+      sample->setProperty("color", c);
+      sample->setText(c.name().toUpper());
+      sample->setStyleSheet(
+          QString("background:%1;color:%2")
+              .arg(c.name(), qGray(c.rgb()) > 128 ? "black" : "white"));
+    };
+    paint(initial);
+    connect(sample, &QPushButton::clicked, dialog, [=] {
+      auto picker =
+          new QColorDialog(sample->property("color").value<QColor>(), dialog);
+      picker->setOption(QColorDialog::DontUseNativeDialog);
+      picker->setAttribute(Qt::WA_DeleteOnClose);
+      picker->setObjectName(id + "Picker");
+      connect(picker, &QColorDialog::colorSelected, sample, paint);
+      picker->open();
+    });
+    return sample;
+  };
   const auto current = symbolSpecs.value(v);
   const bool tensorPlot = tensor::isTensor(current.name);
-  fields->addTab(page, tensorPlot ? "张量" : "矢量");
-  auto form = new QFormLayout(page);
-  auto style = tensorPlot ? current.tensorStyle : current.style;
-  auto combo = [&](QString title, QString id, QStringList names, int selected) {
-    auto box = new QComboBox;
-    box->setObjectName(id);
-    box->addItems(names);
-    box->setCurrentIndex(selected);
-    form->addRow(title, box);
-    return box;
+  auto editor = [&](bool isTensor, const SymbolStyle &style) {
+    auto title = isTensor ? QStringLiteral("张量") : QStringLiteral("矢量");
+    auto prefix =
+        isTensor ? QStringLiteral("tensor") : QStringLiteral("vector");
+    auto page = new QWidget;
+    fields->addTab(page, title);
+    auto form = new QFormLayout(page);
+    auto combo = [&](QString title, QString id, QStringList names,
+                     int selected) {
+      auto box = new QComboBox;
+      box->setObjectName(id);
+      box->addItems(names);
+      box->setCurrentIndex(selected);
+      form->addRow(title, box);
+      return box;
+    };
+    auto slider = [&](QString title, QString id, int lo, int hi, int initial) {
+      auto line = new QHBoxLayout;
+      auto bar = new QSlider(Qt::Horizontal);
+      bar->setRange(lo, hi);
+      bar->setObjectName(id);
+      bar->setValue(initial);
+      auto value = new QSpinBox;
+      value->setRange(lo, hi);
+      value->setValue(initial);
+      value->setObjectName(id + "Value");
+      connect(bar, &QSlider::valueChanged, value, &QSpinBox::setValue);
+      connect(value, &QSpinBox::valueChanged, bar, &QSlider::setValue);
+      line->addWidget(bar);
+      line->addWidget(value);
+      form->addRow(title, line);
+      return bar;
+    };
+    auto color =
+        combo("颜色类型", "arrowColorMode", {"色谱", "统一"}, style.uniform);
+    auto sample = swatch("arrowColor", style.color);
+    form->addRow("颜色", sample);
+    auto spectrum = combo("色谱名称", "arrowSpectrum",
+                          {"Rainbow", "反向 Rainbow", "灰度"}, style.spectrum);
+    auto intervals = slider("区间数", "arrowIntervals", 2, 24, style.intervals);
+    auto colorMode = [=](int index) {
+      sample->setEnabled(index == 1);
+      spectrum->setEnabled(index == 0);
+      intervals->setEnabled(index == 0);
+      page->findChild<QSpinBox *>("arrowIntervalsValue")
+          ->setEnabled(index == 0);
+    };
+    connect(color, &QComboBox::currentIndexChanged, dialog, colorMode);
+    colorMode(color->currentIndex());
+    auto size = slider("尺寸", "arrowSize", 0, 30, style.size);
+    auto basis =
+        combo("基准", "arrowBasis", {"模型尺寸", "屏幕尺寸"}, style.screen);
+    auto width = combo("粗细", "arrowWidth", {"极细", "细", "中", "粗"},
+                       style.thickness);
+    auto head = combo("箭头", "arrowHead", {"无", "线框", "填充"}, style.head);
+    auto density =
+        slider("符号密度 (%)", "arrowDensity", 1, 100, style.density);
+    auto constant = new QCheckBox("等长箭头");
+    constant->setObjectName("arrowConstant");
+    constant->setChecked(style.constant);
+    form->addRow(constant);
+    auto bounds = new QWidget;
+    limits->addTab(bounds, title);
+    auto column = new QVBoxLayout(bounds);
+    auto bound = [&](QString label, QString key,
+                     std::optional<double> initial) {
+      auto group = new QGroupBox(label);
+      column->addWidget(group);
+      auto grid = new QGridLayout(group);
+      auto automatic = new QRadioButton("自动计算");
+      auto manual = new QRadioButton("指定");
+      auto value = new QLineEdit;
+      automatic->setObjectName(prefix + key + "Auto");
+      manual->setObjectName(prefix + key + "Specify");
+      value->setObjectName(prefix + key);
+      grid->addWidget(automatic, 0, 0, 1, 2);
+      grid->addWidget(manual, 1, 0);
+      grid->addWidget(value, 1, 1);
+      connect(manual, &QRadioButton::toggled, value, &QLineEdit::setEnabled);
+      if (initial)
+        value->setText(QString::number(*initial, 'g', 17));
+      value->setEnabled(initial.has_value());
+      (initial ? manual : automatic)->setChecked(true);
+      return value;
+    };
+    auto high = bound("最大值", "Max", style.maximum);
+    auto low = bound("最小值", "Min", style.minimum);
+    column->addStretch();
+
+    auto text = new QWidget;
+    labels->addTab(text, title);
+    auto layout = new QVBoxLayout(text);
+    auto draw = new QCheckBox("在" + title + "符号旁显示数值");
+    draw->setObjectName(prefix + "Labels");
+    draw->setChecked(style.labels);
+    layout->addWidget(draw);
+    auto details = new QWidget;
+    layout->addWidget(details);
+    layout->addStretch();
+    auto options = new QFormLayout(details);
+    auto ink = swatch(prefix + "TextColor", style.textColor);
+    options->addRow("文字颜色", ink);
+    auto font = new QPushButton("设置字体…");
+    font->setObjectName(prefix + "Font");
+    auto preview = new QLabel;
+    auto updateFont = [=](const QFont &f) {
+      font->setProperty("chosenFont", f);
+      preview->setText(f.family() + "  " + QString::number(f.pointSizeF()) +
+                       " pt");
+    };
+    updateFont(style.font);
+    options->addRow(preview, font);
+    connect(font, &QPushButton::clicked, dialog, [=] {
+      auto picker =
+          new QFontDialog(font->property("chosenFont").value<QFont>(), dialog);
+      picker->setOption(QFontDialog::DontUseNativeDialog);
+      picker->setAttribute(Qt::WA_DeleteOnClose);
+      picker->setObjectName(prefix + "FontPicker");
+      connect(picker, &QFontDialog::fontSelected, font, updateFont);
+      picker->open();
+    });
+    auto format = new QComboBox;
+    format->setObjectName(prefix + "Format");
+    format->addItem("科学计数法", int(xy::NumberLabel::Scientific));
+    format->addItem("定点小数", int(xy::NumberLabel::Decimal));
+    format->addItem("工程计数法", int(xy::NumberLabel::Engineering));
+    format->setCurrentIndex(format->findData(int(style.number.format)));
+    options->addRow("数字格式", format);
+    auto digits = new QSpinBox;
+    digits->setRange(0, 12);
+    digits->setObjectName(prefix + "Digits");
+    digits->setValue(style.number.digits);
+    options->addRow("小数位数", digits);
+    details->setEnabled(style.labels);
+    connect(draw, &QCheckBox::toggled, details, &QWidget::setEnabled);
+
+    return [=](SymbolStyle &next) {
+      auto fail = [=](QLineEdit *field, QString message) {
+        tabs->setCurrentWidget(limits);
+        limits->setCurrentWidget(bounds);
+        error->setText(title + " · " + message);
+        error->show();
+        field->setFocus();
+        field->selectAll();
+        return false;
+      };
+      for (auto edit : {high, low}) {
+        if (!edit->isEnabled())
+          continue;
+        bool ok;
+        double n = edit->text().toDouble(&ok);
+        if (!ok || !std::isfinite(n))
+          return fail(edit, "请输入有限数值");
+        (edit == high ? next.maximum : next.minimum) = n;
+      }
+      if (next.maximum && next.minimum && *next.maximum <= *next.minimum)
+        return fail(low, "最小值必须小于最大值");
+      next.labels = draw->isChecked();
+      next.textColor = ink->property("color").value<QColor>();
+      next.font = font->property("chosenFont").value<QFont>();
+      next.number = {xy::NumberLabel::Format(format->currentData().toInt()),
+                     digits->value()};
+      next.size = size->value();
+      next.screen = basis->currentIndex() == 1;
+      next.color = sample->property("color").value<QColor>();
+      next.uniform = color->currentIndex() == 1;
+      next.spectrum = spectrum->currentIndex();
+      next.intervals = intervals->value();
+      next.thickness = width->currentIndex();
+      next.head = head->currentIndex();
+      next.density = density->value();
+      next.constant = constant->isChecked();
+      return true;
+    };
   };
-  auto slider = [&](QString title, QString id, int lo, int hi, int initial) {
-    auto line = new QHBoxLayout;
-    auto bar = new QSlider(Qt::Horizontal);
-    bar->setRange(lo, hi);
-    bar->setObjectName(id);
-    bar->setValue(initial);
-    auto value = new QSpinBox;
-    value->setRange(lo, hi);
-    value->setValue(initial);
-    value->setObjectName(id + "Value");
-    connect(bar, &QSlider::valueChanged, value, &QSpinBox::setValue);
-    connect(value, &QSpinBox::valueChanged, bar, &QSlider::setValue);
-    line->addWidget(bar);
-    line->addWidget(value);
-    form->addRow(title, line);
-    return bar;
-  };
-  auto color =
-      combo("颜色类型", "arrowColorMode", {"色谱", "统一"}, style.uniform);
-  auto sample = new QPushButton;
-  sample->setObjectName("arrowColor");
-  form->addRow("颜色", sample);
-  auto setColor = [sample](QColor c) {
-    sample->setProperty("color", c);
-    sample->setText(c.name().toUpper());
-    sample->setStyleSheet(
-        QString("background:%1;color:%2")
-            .arg(c.name(), c.lightness() > 128 ? "black" : "white"));
-  };
-  setColor(style.color);
-  connect(sample, &QPushButton::clicked, dialog, [=] {
-    auto picker =
-        new QColorDialog(sample->property("color").value<QColor>(), dialog);
-    picker->setOption(QColorDialog::DontUseNativeDialog);
-    picker->setAttribute(Qt::WA_DeleteOnClose);
-    picker->setObjectName("arrowColorPicker");
-    connect(picker, &QColorDialog::colorSelected, sample, setColor);
-    picker->open();
-  });
-  auto spectrum = combo("色谱名称", "arrowSpectrum",
-                        {"Rainbow", "反向 Rainbow", "灰度"}, style.spectrum);
-  auto intervals = slider("区间数", "arrowIntervals", 2, 24, style.intervals);
-  auto colorMode = [=](int index) {
-    sample->setEnabled(index == 1);
-    spectrum->setEnabled(index == 0);
-    intervals->setEnabled(index == 0);
-    dialog->findChild<QSpinBox *>("arrowIntervalsValue")
-        ->setEnabled(index == 0);
-  };
-  connect(color, &QComboBox::currentIndexChanged, dialog, colorMode);
-  colorMode(color->currentIndex());
-  auto size = slider("尺寸", "arrowSize", 0, 30, style.size);
-  auto basis =
-      combo("基准", "arrowBasis", {"模型尺寸", "屏幕尺寸"}, style.screen);
-  auto width =
-      combo("粗细", "arrowWidth", {"极细", "细", "中", "粗"}, style.thickness);
-  auto head = combo("箭头", "arrowHead", {"无", "线框", "填充"}, style.head);
-  auto density = slider("符号密度 (%)", "arrowDensity", 1, 100, style.density);
-  auto constant = new QCheckBox("等长箭头");
-  constant->setObjectName("arrowConstant");
-  constant->setChecked(style.constant);
-  form->addRow(constant);
+  auto vectorSettings = editor(false, current.style);
+  auto tensorSettings = editor(true, current.tensorStyle);
+  for (auto group : {fields, limits, labels})
+    group->setCurrentIndex(tensorPlot ? 1 : 0);
   auto buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel);
@@ -337,20 +478,14 @@ void CaeViewports::symbolOptions() {
   cancel->setText("取消");
   cancel->setObjectName("symbolCancel");
   auto commit = [=] {
-    SymbolStyle next;
-    next.size = size->value();
-    next.screen = basis->currentIndex() == 1;
-    next.color = sample->property("color").value<QColor>();
-    next.uniform = color->currentIndex() == 1;
-    next.spectrum = spectrum->currentIndex();
-    next.intervals = intervals->value();
-    next.thickness = width->currentIndex();
-    next.head = head->currentIndex();
-    next.density = density->value();
-    next.constant = constant->isChecked();
+    SymbolStyle vector, tensor;
+    if (!vectorSettings(vector) || !tensorSettings(tensor))
+      return false;
+    error->hide();
     auto update = [&](VtkViewer *target) {
       auto spec = symbolSpecs.value(target);
-      (tensorPlot ? spec.tensorStyle : spec.style) = next;
+      spec.style = vector;
+      spec.tensorStyle = tensor;
       restoreSymbols(target, spec);
     };
     update(v);
@@ -358,15 +493,18 @@ void CaeViewports::symbolOptions() {
       for (int id : peers.keys())
         if (linked(id) && peers[id].module == 11)
           update(peers[id].viewer);
+    return true;
   };
   connect(apply, &QPushButton::clicked, dialog, commit);
   connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
-    commit();
-    dialog->accept();
+    if (commit())
+      dialog->accept();
   });
   connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
   connect(w->module_tabs_, &QTabBar::currentChanged, dialog, &QDialog::reject);
-  dialog->resize(412, 440);
+  dialog->resize(395, std::max(440, dialog->sizeHint().height()));
+  dialog->move(w->mapToGlobal(
+      QPoint(10, std::clamp(w->height() - dialog->height() - 42, 10, 112))));
   dialog->show();
 }
 } // namespace gmp
