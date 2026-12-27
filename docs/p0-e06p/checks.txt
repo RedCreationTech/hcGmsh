@@ -1,0 +1,9 @@
+cae_ui_e06_symbols
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06P PASS two plot states, independent Flux and disp, component, linked harmonic and scale, swap, restore and MCP
+cae_ui_e06_symbols PASS
+E06G PASS displacement glyph endpoints 0 and 0.0004 at 500x
+E06G PASS Release F6 source Ux=0.0002, displayed Ux=-0.0002 and time history restored
+E06G PASS two views half/full, one active frame, coordinates, displacement and scalar, exclusions, restore and MCP
+cae_ui_e06_scale PASS
+E06P PASS 15 states, two viewports, 1080 arrow origins, directions and color values

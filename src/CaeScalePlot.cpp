@@ -6,7 +6,6 @@
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
-#include <vtkGlyph3DMapper.h>
 #include <vtkLookupTable.h>
 #include <vtkOutlineFilter.h>
 #include <vtkPointData.h>
@@ -45,8 +44,6 @@ struct CaeViewports::ScalePlot {
   }
 };
 
-void CaeViewports::bindSymbols(vtkGlyph3DMapper *glyph) { symbols = glyph; }
-
 void CaeViewports::drawScale(VtkViewer *v) {
   if (!v->geom_ || !v->actor_ || !v->mapper_ || !v->lut_)
     return;
@@ -77,6 +74,12 @@ void CaeViewports::drawScale(VtkViewer *v) {
       ScalePlot::multiply(fields, name, plot.primary, factor);
     if (!vector.isEmpty() && (!point || name != vector))
       ScalePlot::multiply(points, vector, plot.vector, factor);
+    const auto spec = symbolSpecs.value(v);
+    if (spec.visible && spec.name.toUtf8() != vector &&
+        (!point || name != spec.name.toUtf8())) {
+      vtkNew<vtkDoubleArray> extra;
+      ScalePlot::multiply(points, spec.name.toUtf8(), extra, factor);
+    }
   }
   auto u = points->GetArray(vector.constData());
   if (v->deform_enable_->isChecked() && u && u->GetNumberOfComponents() == 3) {
@@ -120,9 +123,8 @@ void CaeViewports::drawScale(VtkViewer *v) {
   v->actor_->SetMapper(plot.mapper);
   v->scalar_bar_->SetLookupTable(plot.colors);
   v->scalar_bar_->SetNumberOfLabels(hi > lo ? 5 : 1);
-  if (v == w->viewer_ && symbols)
-    symbols->SetInputConnection(plot.mapper->GetInputConnection(0, 0));
   plot.mapper->Update();
+  drawSymbols(v);
   if (v->outline_filter_)
     v->outline_filter_->SetInputData(plot.mapper->GetInput());
   v->renderer_->ResetCameraClippingRange();
@@ -136,9 +138,8 @@ void CaeViewports::restoreScale(VtkViewer *v) {
   v->scalar_bar_->SetLookupTable(v->lut_);
   v->scalar_bar_->SetNumberOfLabels(v->lut_->GetNumberOfTableValues() == 1 ? 1
                                                                            : 5);
-  if (v == w->viewer_ && symbols)
-    symbols->SetInputConnection(v->mapper_->GetInputConnection(0, 0));
   v->mapper_->Update();
+  drawSymbols(v);
   v->update_scene_extras();
   v->renderer_->ResetCameraClippingRange();
   v->render_window_->Render();
@@ -179,6 +180,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
                   v->update_pipeline();
                   if (scaled.contains(v))
                     drawScale(v);
+                  else
+                    drawSymbols(v);
                   if (v == w->viewer_ &&
                       geometry->form.mode == history::NumericForm::Phase &&
                       !harmonic)
@@ -186,14 +189,26 @@ void CaeViewports::watchScale(VtkViewer *v) {
                         "相位角适用于标量。三分量向量保持实部。", 4000);
                 });
           });
-  connect(v, &QObject::destroyed, this, [this, v] { scaled.remove(v); });
+  connect(v, &QObject::destroyed, this, [this, v] {
+    scaled.remove(v);
+    symbolSpecs.remove(v);
+    layers.remove(v);
+  });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
     if (scaled.contains(v))
       endMovie();
+    if (v == w->viewer_ && fieldDialog)
+      fieldDialog->reject();
+    removeSymbols(v);
+    symbolSpecs.remove(v);
   });
   auto refreshScale = [this, v] {
     if (scaling && movieActive && !seeking && scaled.contains(v))
       drawScale(v);
+    else if (!scaled.contains(v) && symbolSpecs.value(v).visible) {
+      drawSymbols(v);
+      v->render_window_->Render();
+    }
   };
   connect(v->array_combo_, &QComboBox::currentIndexChanged, this, refreshScale);
   connect(v->deform_enable_, &QCheckBox::toggled, this, refreshScale);

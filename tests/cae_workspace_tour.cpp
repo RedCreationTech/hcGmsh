@@ -113,7 +113,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "numeric",
                               "harmonic",
                               "domains",
-                              "odb"}[scenario],
+                              "odb",
+                              "symbols"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -145,7 +146,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 57   ? "E06O"
+      qInfo().noquote() << (scenario == 58   ? "E06P"
+                            : scenario == 57 ? "E06O"
                             : scenario == 56 ? "E06N"
                             : scenario == 55 ? "E06M"
                             : scenario == 54 ? "E06L"
@@ -1066,6 +1068,232 @@ $EndElements
     qInfo("E06N PASS modal, frequency, Riks, base state, 8 field sequences and "
           "MCP");
     qInfo("cae_ui_e06_domains PASS");
+    return;
+  }
+  if (scenario == 58) {
+    auto action = [&](QString key) {
+      auto a = findChild<QAction *>(key);
+      check(a && a->isEnabled(), "action " + key);
+      a->trigger();
+      wait();
+    };
+    auto radio = [&](QString id) {
+      auto b = get(id);
+      click(b, {9, b->height() / 2});
+    };
+    mark("作业管理器 → Response → 结果。读取本地合成梁，两帧均含实部和虚部");
+    QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06p/";
+    for (QString file : {"symbols.gmp.yaml", "symbols.e"})
+      check(QFile::copy(docs + file, dir + "/" + file), "copy " + file);
+    check(load_project(dir + "/symbols.gmp.yaml"), "symbols project");
+    auto args = scope();
+    args["kind"] = "Jobs";
+    auto readJobs = [&] {
+      return native_model_rpc("cae_model_read", args)["objects"].toArray();
+    };
+    auto initial = readJobs();
+    auto rev = model_session_.revision();
+    check(initial.size() == 1 &&
+              initial.at(0)["params"]["job_id"] == "example_symbols",
+          "job id");
+    module(10);
+    button("caeJobs");
+    cell(0, 0);
+    button("caeResults");
+    auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    auto field = [&](QString key) {
+      auto i = primary->findData(key);
+      check(i >= 0 && primary->itemText(i).contains('*'),
+            "paired field " + key);
+      primary->setCurrentIndex(i);
+      primary->activated(i);
+      wait(620);
+    };
+    field("P:S");
+    check(primary->findData("P:orphan.real") >= 0 &&
+              primary->findData("P:S.real") < 0,
+          "unpaired scalar");
+    mark("固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部");
+    select("caeFrame", 1);
+    if (!viewer_->deform_enable_->isChecked())
+      button("caeDeform");
+    qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(1);
+    wait(750);
+    check(viewer_->deform_vector_->currentData() == "disp",
+          "deformation vector");
+    get("caeDialog")->close();
+    wait();
+    auto view = [&](int id) {
+      for (auto pane : get("viewportDesktop")->findChildren<QWidget *>())
+        if (pane->property("viewportNumber").toInt() == id + 1 &&
+            pane->isVisible())
+          return pane->objectName() == "caeActivePane"
+                     ? viewer_
+                     : pane->findChild<VtkViewer *>("caePeerViewer");
+      return static_cast<VtkViewer *>(nullptr);
+    };
+    auto glyph = [&](VtkViewer *v) {
+      auto actors = v->renderer_->GetActors();
+      actors->InitTraversal();
+      vtkGlyph3DMapper *found = nullptr;
+      while (auto actor = actors->GetNextActor())
+        if (auto g = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+            g && actor->GetVisibility()) {
+          check(!found, "duplicate glyphs");
+          found = g;
+        }
+      return found;
+    };
+    auto choose = [&](QString name, int component) {
+      action("resultFieldOutput");
+      auto tabs = qobject_cast<QTabWidget *>(get("fieldOutputTabs"));
+      if (tabs->currentIndex() != 2)
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+      auto names = qobject_cast<QTreeWidget *>(get("symbolNames"));
+      auto matches = names->findItems(name, Qt::MatchExactly);
+      check(matches.size() == 1 && matches.first()->text(1).contains("*"),
+            "complex " + name);
+      click(names->viewport(), names->visualItemRect(matches.first()).center());
+      if (component < 0)
+        radio("symbolResultant");
+      else {
+        radio("symbolSelected");
+        auto list = qobject_cast<QListWidget *>(get("symbolComponents"));
+        click(list->viewport(),
+              list->visualItemRect(list->item(component)).center());
+      }
+      wait(740);
+    };
+    mark("绘图 → 符号 → 在变形形状上。结果 → 场输出，切到符号变量，应用 Flux "
+         "合量");
+    action("symbolDeformed");
+    choose("Flux", -1);
+    button("fieldApply");
+    button("fieldCancel");
+    check(glyph(viewer_) && viewer_->deform_vector_->currentData() == "disp",
+          "symbol independent");
+    mark("创建视口，联动视口管理器中保留动画与场输出，关闭绘图状态和帧联动");
+    action("viewportCreate");
+    check(view(1) == viewer_ && view(0) && glyph(view(0)), "duplicate plot");
+    action("linkManager");
+    if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+      radio("linkEnabled");
+    button("linkAll");
+    radio("linkPlotState");
+    radio("linkFrame");
+    button("linkOK");
+    mark("右图切到未变形形状。两图保持同一符号变量，左图的箭头仍从变形后节点出"
+         "发");
+    action("symbolUndeformed");
+    QFile trace(dir + "/symbols.csv");
+    check(trace.open(QIODevice::WriteOnly), "trace");
+    QTextStream out(&trace);
+    out.setRealNumberPrecision(17);
+    out << "state,view,raw,x,dx,dy,dz,vx,vy,vz,value\n";
+    auto sample = [&](QString state, bool bothDeformed = false) {
+      for (int id : {0, 1}) {
+        auto v = view(id);
+        auto g = glyph(v);
+        check(g && v->current_time_step_index() == 1 &&
+                  v->deform_enable_->isChecked() == (id == 0 || bothDeformed) &&
+                  !v->scalar_bar_->GetVisibility(),
+              state + " symbol state " + QString::number(id));
+        auto data = vtkDataSet::SafeDownCast(g->GetInputDataObject(0, 0));
+        auto raw = v->geom_->GetOutput();
+        check(data && data->GetNumberOfPoints() == 36 &&
+                  v->deform_vector_->currentData() == "disp" &&
+                  g->GetScaleFactor() == 1.,
+              state + " input " + QString::number(id));
+        auto arrows = data->GetPointData()->GetArray("SymbolDirection");
+        auto values = data->GetPointData()->GetArray("SymbolValue");
+        check(arrows && values &&
+                  raw->GetPointData()->GetArray("SymbolDirection") == nullptr,
+              "private vectors");
+        for (int i = 0; i < 36; ++i) {
+          double x[3], y[3];
+          raw->GetPoint(i, x);
+          data->GetPoint(i, y);
+          out << state << ',' << id << ',' << v->current_time_step_index()
+              << ',' << x[0];
+          for (int j = 0; j < 3; ++j)
+            out << ',' << y[j] - x[j];
+          for (int j = 0; j < 3; ++j)
+            out << ',' << arrows->GetComponent(i, j);
+          out << ',' << values->GetComponent(i, 0) << '\n';
+        }
+      }
+      out.flush();
+      wait(440);
+    };
+    sample("initial");
+    mark("动画 → "
+         "谐波。首帧暂停，逐帧前进。相位相同，左图同步变形，右图只改变矢量");
+    action("animateHarmonic");
+    for (int i = 0; i <= 6; ++i) {
+      button(i ? "movieNext" : "movieFirst");
+      sample(QString("phase%1").arg(i * 30));
+    }
+    mark("暂停在 90°。选定 Flux3 "
+         "分量并应用，两图箭头仅沿第三轴，原位移变量不变");
+    button("movieFirst");
+    for (int i = 0; i < 3; ++i)
+      button("movieNext");
+    choose("Flux", 2);
+    button("fieldOK");
+    sample("component");
+    mark("关闭动画和场输出联动。左图恢复静态，右图切回合量。取消试选，保留已应"
+         "用值");
+    action("linkManager");
+    radio("linkAnimation");
+    radio("linkField");
+    button("linkOK");
+    choose("Flux", -1);
+    button("fieldApply");
+    radio("symbolSelected");
+    button("fieldCancel");
+    sample("independent");
+    mark(
+        "完成动画并恢复全部联动。两图同时切回变形形状，符号变量改为 Flux 合量");
+    button("movieDone");
+    action("linkManager");
+    button("linkAll");
+    button("linkOK");
+    action("symbolDeformed");
+    choose("Flux", -1);
+    button("fieldOK");
+    sample("linked", true);
+    mark("比例因子动画。首帧、中帧和末帧同步缩放位移与独立的 Flux 箭头");
+    action("animateScale");
+    button("movieFirst");
+    sample("zero", true);
+    for (int i = 0; i < 3; ++i)
+      button("movieNext");
+    sample("half", true);
+    button("movieLast");
+    sample("one", true);
+    button("movieDone");
+    mark("切换活动视口，再切回云图。确认两个视口都撤去箭头，恢复主变量与图例");
+    action("viewportPrevious");
+    check(view(0) == viewer_, "switched");
+    sample("switched", true);
+    action("contourDeformed");
+    for (int i : {0, 1})
+      check(!glyph(view(i)) && view(i)->scalar_bar_->GetVisibility() &&
+                view(i)->mapper_->GetScalarVisibility(),
+            "restore contours");
+    mark("回读作业与模型版本，进入交换执行 MCP 只读自测");
+    check(readJobs() == initial && model_session_.revision() == rev,
+          "immutable MCP job");
+    module(8);
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E06P PASS two plot states, independent Flux and disp, component, "
+          "linked harmonic and scale, swap, restore and MCP");
+    qInfo("cae_ui_e06_symbols PASS");
     return;
   }
   if (scenario == 55) {

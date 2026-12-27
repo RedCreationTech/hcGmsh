@@ -92,6 +92,7 @@
 | E06 | [E06M 实录](p0-e06m/index.html) · [复测](p0-e06m/verification.md) | Exodus 配对节点场与单元场、三分量变形、谐波半周期和全周期、探针与静态幅值恢复。核对合成梁的 576 行读数和 MCP。 |
 | E06 | [E06N 实录](p0-e06n/index.html) · [复测](p0-e06n/verification.md) | 混合步的基态、同频模态和扫频筛选、Riks 总弧长编辑、载荷比例因子及 MCP 帧坐标。核对八组 40 个场值。 |
 | E06 | [E06O 实录](p0-e06o/index.html) · [复测](p0-e06o/verification.md) | 本机 Abaqus Python 只读入口。以模拟接口核对两个实例、6 帧、步边界重复时间、取消、缺失值和 MCP 定位。真实 ODB 待验。 |
+| E06 | [E06P 实录](p0-e06p/index.html) · [复测](p0-e06p/verification.md) | 两个视口的符号合量、选定分量、变形与未变形形状、联动和独立谐波及同步缩放。核对 1080 组箭头起点、方向和着色值。 |
 | E07 | [E07 实录](p0-e07/index.html) · [复测](p0-e07/verification.md) | 双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。 |
 | E07 | [E07B 实录](p0-e07b/index.html) · [复测](p0-e07b/verification.md) | 双实例 INP 中导入可编辑弹性材料与未指派实体截面，显式指定模量和密度单位、长报告滚动、编辑重开和[重名整批拒绝（02:09.65～02:17.90）](p0-e07b/index.html#E07B-28)。其余分析定义待补。 |
 | E07 | [E07C 实录](p0-e07c/index.html) · [复测](p0-e07c/verification.md) | 文件 → 导入 → 模型。双实例 INP 生成命名物理组、截面指派和材料作用域，已验证高亮、视口重选、抑制恢复、重开、模型与 MCP 会话隔离。 |

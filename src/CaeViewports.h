@@ -17,7 +17,6 @@
 #include <vtkRenderer.h>
 #include <vtkWeakPointer.h>
 
-class vtkGlyph3DMapper;
 namespace gmp {
 // Only the current pane can issue model edits. Each peer has its own
 // VTK pipeline, camera and file, never a screenshot or a second model session.
@@ -439,7 +438,23 @@ class CaeViewports final : public QObject {
   bool hasComplex(VtkViewer *v) const;
   struct ScalePlot;
   QHash<VtkViewer *, std::shared_ptr<ScalePlot>> scaled;
-  vtkWeakPointer<vtkGlyph3DMapper> symbols;
+  struct SymbolSpec {
+    QString name;
+    int component = -1;
+    bool visible = false;
+  };
+  struct SymbolLayer;
+  QHash<VtkViewer *, SymbolSpec> symbolSpecs;
+  QHash<VtkViewer *, std::shared_ptr<SymbolLayer>> layers;
+  QPointer<QCheckBox> arrowToggle;
+  QPointer<QDialog> fieldDialog;
+  bool sharePlotState = true;
+  void symbolMenu();
+  void setSymbolPlot(bool visible, std::optional<bool> deformed = {});
+  void drawSymbols(VtkViewer *);
+  void removeSymbols(VtkViewer *);
+  void restoreSymbols(VtkViewer *, SymbolSpec);
+  QStringList symbolNames(VtkViewer *) const;
   QLabel *movieTitle = nullptr;
   void drawScale(VtkViewer *);
   void restoreScale(VtkViewer *);
@@ -587,6 +602,7 @@ class CaeViewports final : public QObject {
     auto view =
         choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
     auto field = choice(options, "场输出", "linkField", shareField);
+    auto states = choice(options, "绘图状态", "linkPlotState", sharePlotState);
     auto frame = choice(options, "帧", "linkFrame", shareFrame);
     auto frameOptions = new QHBoxLayout;
     frameOptions->setContentsMargins(20, 0, 0, 0);
@@ -610,7 +626,8 @@ class CaeViewports final : public QObject {
       toggle->setAutoDefault(false);
       tools->addWidget(toggle);
       connect(toggle, &QPushButton::clicked, dialog, [=] {
-        for (auto option : {anim, view, field, frame, navigation, selection})
+        for (auto option :
+             {anim, view, field, states, frame, navigation, selection})
           option->setChecked(all);
       });
     }
@@ -637,6 +654,7 @@ class CaeViewports final : public QObject {
           excluded.insert(id);
       shareCamera = view->isChecked();
       shareField = field->isChecked();
+      sharePlotState = states->isChecked();
       shareFrame = frame->isChecked();
       shareSelection = selection->isChecked();
       shareNavigation = navigation->isChecked();
@@ -928,6 +946,11 @@ class CaeViewports final : public QObject {
     xy->plots.byView[slot] = xy->plots.byView.value(old);
     const auto placement = positions[old];
     addPeer(old, w->active_model_name_, w->module_tabs_->currentIndex());
+    if (w->module_tabs_->currentIndex() == 11) {
+      auto duplicate = peers[old].viewer;
+      duplicate->set_time_step_index(w->viewer_->current_time_step_index());
+      restoreSymbols(duplicate, symbolSpecs.value(w->viewer_));
+    }
     positions[old] = placement;
     selected = false;
     arrange(false, axis);
@@ -968,6 +991,8 @@ class CaeViewports final : public QObject {
     const auto settings = w->viewer_->viewer_settings();
     int tab = w->module_tabs_->currentIndex();
     const auto targetSettings = peer->viewer_settings();
+    auto currentSymbols = symbolSpecs.value(w->viewer_),
+         targetSymbols = symbolSpecs.value(peer);
     if (p.module == 11 && !file.isEmpty() && !QFileInfo(file).isFile()) {
       w->statusBar()->showMessage("该视口的场结果文件已不可用", 4000);
       return;
@@ -996,6 +1021,8 @@ class CaeViewports final : public QObject {
     loadPeer(p, settings, pose);
     peer->set_time_step_index(oldTime);
     w->viewer_->set_time_step_index(time);
+    restoreSymbols(peer, currentSymbols);
+    restoreSymbols(w->viewer_, targetSymbols);
     restoreCamera(w->viewer_, nextPose);
     selected = true;
     xy->renderPlots();
@@ -1273,7 +1300,8 @@ public:
     historyJob = name;
     historyOutput();
   }
-  void bindSymbols(vtkGlyph3DMapper *);
+  void fieldOutput();
+  void bindSymbols(QCheckBox *);
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)
       : QObject(host), w(host), activate(std::move(fn)) {
     canvas = w->findChild<QSplitter *>("caeCanvas");
@@ -1355,6 +1383,7 @@ public:
     toolbar();
     w->findChild<QToolBar *>("caeViewsBar")->addAction(cascade);
     primary = controls(active, title, true);
+    symbolMenu();
     animationTools();
     w->navigate_result_frames_ = [this](int delta) { navigate(delta); };
     w->capture_viewports_ = [this] { return capture(); };

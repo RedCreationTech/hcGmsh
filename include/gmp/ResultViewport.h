@@ -24,6 +24,7 @@ struct PhysicalGroupManifest;
 class ResultViewport {
  public:
   explicit ResultViewport(VtkViewer* host) : host_(host) {}
+  void set_symbol_plot(bool enabled) { symbol_plot_ = enabled; }
   void set_exodus_file(const QString& path);
   void set_exodus_history(const QStringList& paths);
   PhysicalGroupManifest read_exodus_mesh_manifest(const QString& path) const;
@@ -76,6 +77,7 @@ class ResultViewport {
   void load_file(const QString& path);
 
  private:
+  bool symbol_plot_ = false;
   FrameAxis frame_axis_;
   VtkViewer* host_;
   double field_range_[2] = {0., 1.};

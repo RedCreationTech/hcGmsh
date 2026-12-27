@@ -32,7 +32,6 @@
 #include <limits>
 #include <optional>
 #include <vtkActor.h>
-#include <vtkArrowSource.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
 #include <vtkCompositeDataIterator.h>
@@ -40,7 +39,6 @@
 #include <vtkExodusIIReader.h>
 #include <vtkGenericCell.h>
 #include <vtkGenericOpenGLRenderWindow.h>
-#include <vtkGlyph3DMapper.h>
 #include <vtkMeshQuality.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
@@ -4559,35 +4557,9 @@ class CaeWorkspace : public QObject {
     arrows->setEnabled(vectors->count() > 0);
     a->addWidget(arrows);
     qualityOverlay(l, deformation, frame);
-    auto glyph = vtkSmartPointer<vtkGlyph3DMapper>::New();
-    vtkNew<vtkArrowSource> arrow;
-    glyph->SetSourceConnection(arrow->GetOutputPort());
-    glyph->SetScaleModeToScaleByMagnitude();
-    panes->bindSymbols(glyph);
-    glyph->ScalarVisibilityOff();
-    auto actor = vtkSmartPointer<vtkActor>::New();
-    actor->SetMapper(glyph);
-    actor->PickableOff();
-    actor->GetProperty()->SetColor(.97, .74, .12);
-    actor->SetVisibility(false);
-    v->renderer_->AddActor(actor);
-    overlays << actor;
-    auto updateArrows = [=] {
-      auto key = vectors->currentData().toString().toUtf8();
-      actor->SetVisibility(arrows->isChecked() && !key.isEmpty());
-      if (actor->GetVisibility()) {
-        glyph->SetInputConnection(
-            v->actor_->GetMapper()->GetInputConnection(0, 0));
-        glyph->SetOrientationArray(key.constData());
-        glyph->SetScaleArray(key.constData());
-        glyph->SetScaleFactor(scale->value());
-      }
-      v->render_window_->Render();
-    };
-    connect(arrows, &QCheckBox::toggled, box, updateArrows);
-    connect(scale, &QDoubleSpinBox::valueChanged, box, updateArrows);
-    connect(vectors, &QComboBox::activated, box, updateArrows);
-    connect(deformation, &QCheckBox::toggled, box, updateArrows);
+    panes->bindSymbols(arrows);
+    connect(v->deform_enable_, &QCheckBox::toggled, deformation,
+            &QCheckBox::setChecked);
     auto tabs = new QTabWidget;
     tabs->setObjectName("caeXY");
     l->addWidget(tabs);
@@ -7563,6 +7535,9 @@ public:
     auto frameAction = resultMenu->addAction("步 / 帧…");
     frameAction->setObjectName("resultStepFrameAction");
     connect(frameAction, &QAction::triggered, this, [this] { stepFrame(); });
+    auto fields = resultMenu->addAction("场输出…");
+    fields->setObjectName("resultFieldOutput");
+    connect(fields, &QAction::triggered, panes, &CaeViewports::fieldOutput);
     auto historyAction = resultMenu->addAction("历史输出…");
     historyAction->setObjectName("resultHistoryAction");
     connect(historyAction, &QAction::triggered, panes,
@@ -7576,6 +7551,7 @@ public:
     connect(options, &QAction::triggered, this,
             [this] { w->cae_xy_->resultOptions(); });
     auto updateMenu = [=](int tab) {
+      fields->setVisible(tab == 11);
       resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);
     };
     connect(w->module_tabs_, &QTabBar::currentChanged, this, updateMenu);
