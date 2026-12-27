@@ -33,11 +33,22 @@ inline QVariantList assemblyGroupSpecs(const QVariantMap &fields) {
   return groups;
 }
 
+// An inherited set is a read-only projection. Its identity belongs to the
+// source model. Keep display paths and stable component paths separate.
+struct InheritedAssemblySet {
+  QString model;
+  QStringList path;
+  QString prefix;
+  ProjectModelEntry entry;
+  QMap<QString, QString> owners;
+};
+
 // Expand only live models. A missing child or a cycle invalidates the whole
 // reference. Siblings can legally reuse the same model.
-inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
-                                       const QVariantMap &instance,
-                                       QSet<QString> ancestors = {}) {
+inline QVariantList
+assemblyComponents(const QMap<QString, ProjectData> &models,
+                   const QVariantMap &instance, QSet<QString> ancestors = {},
+                   QList<InheritedAssemblySet> *sets = nullptr) {
   auto model = models.constFind(instance.value("model").toString());
   const QString workspace = instance.value("model_workspace").toString();
   if (!workspace.isEmpty()) {
@@ -53,11 +64,21 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
     if (e.kind == "Parts")
       parts[e.name] = e;
   QVariantList components;
+  QMap<QString, QString> owners;
+  QList<InheritedAssemblySet> inherited;
   for (const auto &e : model->model_entries) {
     if (e.kind != "Assembly" || !e.params.value("visible", true).toBool())
       continue;
     if (e.params.value("type") == "ModelInstance") {
-      const auto children = assemblyComponents(models, e.params, ancestors);
+      QList<InheritedAssemblySet> nested;
+      const auto children = assemblyComponents(models, e.params, ancestors,
+                                               sets ? &nested : nullptr);
+      owners.insert(e.id, e.params.value("model_workspace").toString());
+      for (auto &selection : nested) {
+        selection.path.prepend(e.name);
+        selection.prefix.prepend(e.id + "/");
+        inherited.append(selection);
+      }
       if (children.isEmpty())
         return {};
       for (const auto &child : children) {
@@ -79,6 +100,8 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
     d["source_path"] = part.params.value("brep").toString();
     d["component_path"] = e.id + "/" + part.id;
     assemblySourceRegions(d, part.params);
+    owners.insert(e.id, part.id);
+    d["original_regions"] = d.value("source_regions");
     // A single-region part can regenerate with a new generated Cell_* name.
     // Keep the stable instance and part IDs, and verify cardinality at build.
     if (d["source_regions"].toString().simplified().count(' ') == 0)
@@ -88,6 +111,112 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
     d["name"] = e.name;
     components << d;
   }
+  if (sets) {
+    for (const auto &e : model->model_entries)
+      if (e.kind == "Selections" && e.params.value("type") == "InstanceSet")
+        inherited.append(InheritedAssemblySet{model.key(), {}, {}, e, owners});
+    sets->append(inherited);
+  }
   return components;
+}
+// Resolve each inherited member through the same leaf paths used by picking.
+// Never insert editable duplicates into the active document.
+inline QVariantList
+inheritedAssemblyGroups(const QVariantMap &instance,
+                        const QList<InheritedAssemblySet> &sets) {
+  QVariantList groups;
+  const auto outer = instance.value("instance_id").toString();
+  const auto source = instance.value("model_workspace").toString();
+  // Index each leaf at each assembly level. A large whole-assembly set
+  // should not rescan every sibling for each of its members.
+  QMap<QString, QVariantList> descendants;
+  if (sets.isEmpty())
+    return groups;
+  for (const auto &component : instance.value("components").toList()) {
+    const auto path = component.toMap().value("component_path").toString();
+    for (auto end = path.indexOf('/'); end >= 0;
+         end = path.indexOf('/', end + 1))
+      descendants[path.left(end + 1)].append(component);
+  }
+  for (const auto &set : sets) {
+    auto fields = set.entry.params;
+    auto names = set.path;
+    names.prepend(instance.value("name").toString());
+    names.append(set.entry.name);
+    fields["name"] = names.join('.');
+    for (const auto &group : assemblyGroupSpecs(fields)) {
+      auto spec = group.toMap();
+      const int dim = spec.value("group_dim").toInt();
+      const auto local = spec.value("instance_regions").toMap();
+      QStringList keys;
+      bool valid = true;
+      for (const auto &member : spec.value("instance_ids").toStringList()) {
+        const auto prefix = set.prefix + member + "/";
+        const auto owner = set.owners.value(member);
+        const auto refs = local.value(member).toStringList();
+        const bool whole = !spec.contains("instance_regions");
+        if (!set.owners.contains(member) ||
+            (!whole &&
+             (refs.empty() || owner.isEmpty() ||
+              spec.value("region_parts").toMap().value(member).toString() !=
+                  owner))) {
+          valid = false;
+          break;
+        }
+        int added = 0;
+        for (const auto &component : descendants.value(prefix)) {
+          const auto leaf = component.toMap();
+          const auto path = leaf.value("component_path").toString();
+          const auto names = leaf.value(dim == leaf.value("source_dim").toInt()
+                                            ? "source_regions"
+                                            : "source_shells")
+                                 .toString()
+                                 .split(' ', Qt::SkipEmptyParts);
+          if (whole) {
+            for (const auto &name : names) {
+              keys << path + "/" + name;
+              ++added;
+            }
+            continue;
+          }
+          const bool direct = path == prefix + owner;
+          for (auto ref : refs) {
+            if (ref.startsWith("@boundary:")) {
+              // Only prefix a nested reference if it names this exact leaf.
+              if (direct
+                      ? ref.contains("@component:")
+                      : !ref.endsWith("@component:" + path.mid(prefix.size())))
+                continue;
+              keys << ref.section("@component:", 0, 0) + "@component:" + path;
+            } else {
+              if (!direct) {
+                if (!ref.startsWith(path.mid(prefix.size()) + "/"))
+                  continue;
+                ref.remove(0, path.size() - prefix.size() + 1);
+              } else if (names == QStringList{"whole"} &&
+                         ref.section("@cell:", 0, 0) ==
+                             leaf.value("original_regions")
+                                 .toString()
+                                 .trimmed()) {
+                ref.replace(0, ref.section("@cell:", 0, 0).size(), "whole");
+              }
+              keys << path + "/" + ref;
+            }
+            ++added;
+          }
+        }
+        if (whole ? !added : added != refs.size())
+          valid = false;
+      }
+      if (!valid || keys.empty())
+        spec["inheritance_error"] =
+            "引用集的源区域已失效，请检查源模型 " + set.model;
+      spec["instance_ids"] = QStringList{outer};
+      spec["region_parts"] = QVariantMap{{outer, source}};
+      spec["instance_regions"] = QVariantMap{{outer, keys}};
+      groups << spec;
+    }
+  }
+  return groups;
 }
 } // namespace gmp

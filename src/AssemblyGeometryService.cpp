@@ -489,6 +489,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
       auto fail = [&](QString reason) {
         throw std::runtime_error((label + " · " + reason).toStdString());
       };
+      if (fields.contains("inheritance_error"))
+        fail(fields.value("inheritance_error").toString());
       if (groupNames.contains(label))
         fail("集合与现有物理组重名");
       groupNames.insert(label);

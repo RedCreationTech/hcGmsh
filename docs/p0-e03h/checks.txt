@@ -1,0 +1,13 @@
+part_ui_e03_inherited_sets
+E03H PASS inherited Both and MirrorRim Z 72
+E03H PASS inherited Both and MirrorRim Z 72
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 1
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 5
+E03H PASS mesh "Middle-1.Model-1-1.MirrorRim_vertices" 1 82
+E03H PASS mesh "Middle-1.Model-1-1.MirrorRim_edges" 8 82
+E03H PASS mesh "Middle-1.Model-1-1.MirrorRim_faces" 59 82
+E03H PASS inherited Both and MirrorRim Z 82
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+E03H PASS readonly tree paths, source switch, four derived groups, movement, reload and MCP
+part_ui_e03_inherited_sets PASS
+1/1 Test #4: gmp_project_store ................   Passed    0.44 sec

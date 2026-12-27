@@ -1,3 +1,4 @@
+#include "AssemblySources.h"
 #include "SketchJunctions.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -202,6 +203,48 @@ void MainWindow::refresh_part_tree() {
     for (int j = 0; j < root->childCount(); ++j) {
       auto child = root->child(j);
       auto row = mirror(branch, child);
+      if (kind == "Assembly" &&
+          params(child).value("type") == "ModelInstance" &&
+          params(child).value("visible", true).toBool()) {
+        QList<InheritedAssemblySet> inherited;
+        assemblyComponents(inactive_models_, params(child), {}, &inherited);
+        QMap<QString, Item *> folders;
+        for (const auto &set : inherited) {
+          auto parent = row;
+          QString path = id(child);
+          for (const auto &name : set.path + QStringList{"集"}) {
+            path += "/" + name;
+            if (!folders.contains(path)) {
+              auto folder = new Item(parent, QStringList{name});
+              folder->setData(0, Qt::UserRole + 5, path);
+              folders.insert(path, folder);
+            }
+            parent = folders.value(path);
+          }
+          auto entry = new Item(parent, QStringList{set.entry.name});
+          entry->setData(0, Qt::UserRole + 4, set.model);
+          entry->setData(0, Qt::UserRole + 5, path + "/" + set.entry.id);
+          entry->setToolTip(
+              0,
+              QString("来自 %1 的只读装配集，双击切换到源模型").arg(set.model));
+          auto fields = set.entry.params;
+          fields["name"] = set.entry.name;
+          for (const auto &group : assemblyGroupSpecs(fields)) {
+            auto name = group.toMap().value("name").toString();
+            auto labels = set.path;
+            labels.prepend(child->text(0));
+            labels << name;
+            const auto fullName = labels.join('.');
+            const int dim = group.toMap().value("group_dim", -1).toInt();
+            const auto title =
+                QStringList{"顶点", "边", "面", "体"}.value(dim, "区域");
+            auto detail = new Item(entry, QStringList{title});
+            detail->setData(0, Qt::UserRole + 6, fullName);
+            detail->setToolTip(0, fullName);
+            detail->setData(0, Qt::AccessibleDescriptionRole, fullName);
+          }
+        }
+      }
       if (kind == "Sections") {
         const auto refs = params(child).value("block").toString().split(
             ' ', Qt::SkipEmptyParts);
@@ -306,9 +349,14 @@ void MainWindow::refresh_part_tree() {
   std::function<bool(Item *)> visit = [&](Item *row) {
     auto key = row->data(0, Qt::UserRole).toString();
     if (key.isEmpty())
+      key = row->data(0, Qt::UserRole + 5).toString();
+    if (key.isEmpty())
       key = row->text(0);
     row->setData(0, Qt::UserRole + 1, key);
-    bool match = row->text(0).contains(needle, Qt::CaseInsensitive);
+    bool match = row->text(0).contains(needle, Qt::CaseInsensitive) ||
+                 row->data(0, Qt::UserRole + 6)
+                     .toString()
+                     .contains(needle, Qt::CaseInsensitive);
     for (int i = 0; i < row->childCount(); ++i)
       match = visit(row->child(i)) || match;
     if (!needle.isEmpty())

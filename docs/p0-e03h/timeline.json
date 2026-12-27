@@ -1,0 +1,132 @@
+{
+  "movie": "E03H.mp4",
+  "sha256": "b2fca471f683430ab592a5099599fc5f853c2492c4d5afb1ce8ea347b11a1c28",
+  "groups": [
+    {
+      "id": "inheritedsets",
+      "title": "模型实例的只读集合",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03H-01",
+      "group": "inheritedsets",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E03H-02",
+      "group": "inheritedsets",
+      "title": "创建偏心矩形部件，拉伸 48 mm",
+      "start": 2.4,
+      "end": 7.7
+    },
+    {
+      "id": "E03H-03",
+      "group": "inheritedsets",
+      "title": "创建独立实例，网格尺寸为 6 mm。以点和法向定义镜像平面",
+      "start": 7.7,
+      "end": 12.75
+    },
+    {
+      "id": "E03H-04",
+      "group": "inheritedsets",
+      "title": "通过点 (−40, 0, 0)，法向 (1, 1, 0)。保留原实例并确认斜面镜像",
+      "start": 12.75,
+      "end": 15.45
+    },
+    {
+      "id": "E03H-05",
+      "group": "inheritedsets",
+      "title": "装配 → 创建集。选中镜像实例，中键完成，命名为 MirrorRim",
+      "start": 15.45,
+      "end": 18.4
+    },
+    {
+      "id": "E03H-06",
+      "group": "inheritedsets",
+      "title": "几何范围 → 面。选择顶面，在装配与局部坐标之间切换，检查选区不变",
+      "start": 18.4,
+      "end": 21.25
+    },
+    {
+      "id": "E03H-07",
+      "group": "inheritedsets",
+      "title": "切换到边，按 Shift 加选顶面的长边。核对装配坐标 (−25, −60, 48)",
+      "start": 21.25,
+      "end": 24.15
+    },
+    {
+      "id": "E03H-08",
+      "group": "inheritedsets",
+      "title": "切换到顶点，按 Shift 加选端点。局部 (0, −15, 48) 映射到 (−25, −40, 48)",
+      "start": 24.15,
+      "end": 28.5
+    },
+    {
+      "id": "E03H-09",
+      "group": "inheritedsets",
+      "title": "新建 Middle 引用源模型，上移 11 mm。为整个子装配创建体集 Both",
+      "start": 28.5,
+      "end": 37.5
+    },
+    {
+      "id": "E03H-10",
+      "group": "inheritedsets",
+      "title": "在 Top 中引用 Middle，绕 Z 转 90°，上移 13 mm。展开装配实例下的集",
+      "start": 37.5,
+      "end": 45.9
+    },
+    {
+      "id": "E03H-11",
+      "group": "inheritedsets",
+      "title": "构建并重开。Both 含两个实体，MirrorRim 的三个边界组仅来自镜像件",
+      "start": 45.9,
+      "end": 51.95
+    },
+    {
+      "id": "E03H-12",
+      "group": "inheritedsets",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 51.95,
+      "end": 54.85
+    },
+    {
+      "id": "E03H-13",
+      "group": "inheritedsets",
+      "title": "在模型树搜索 MirrorRim。双击只读集合，切回拥有它的源模型",
+      "start": 54.85,
+      "end": 57.5
+    },
+    {
+      "id": "E03H-14",
+      "group": "inheritedsets",
+      "title": "只在源模型把镜像件上移 10 mm，核对原集合引用和 MCP 会话",
+      "start": 57.5,
+      "end": 59.9
+    },
+    {
+      "id": "E03H-15",
+      "group": "inheritedsets",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 59.9,
+      "end": 62.7
+    },
+    {
+      "id": "E03H-16",
+      "group": "inheritedsets",
+      "title": "返回 Top，重开并划网格。继承的面、边、顶点都移到 Z=82",
+      "start": 62.7,
+      "end": 69.95
+    },
+    {
+      "id": "E03H-17",
+      "group": "inheritedsets",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 69.95,
+      "end": 73.95
+    }
+  ]
+}

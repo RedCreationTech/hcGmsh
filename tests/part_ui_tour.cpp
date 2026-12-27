@@ -87,7 +87,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 23   ? "/nestedboundary"
+  QString clip = dir + (batchB == 24   ? "/inheritedsets"
+                        : batchB == 23 ? "/nestedboundary"
                         : batchB == 22 ? "/mirroredset"
                         : batchB == 21 ? "/slidingtangent"
                         : batchB == 20 ? "/splinetangent"
@@ -264,7 +265,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 23   ? "E03G"
+      qInfo().noquote() << (batchB == 24   ? "E03H"
+                            : batchB == 23 ? "E03G"
                             : batchB == 22 ? "E03F"
                             : batchB == 21 ? "E02I"
                             : batchB == 20 ? "E02H"
@@ -3130,7 +3132,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       throw std::runtime_error("missing assembly viewport");
     };
     if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
-        batchB == 23) {
+        batchB == 23 || batchB == 24) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
       mark("创建偏心矩形部件，拉伸 48 mm");
@@ -3486,7 +3488,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         qInfo("part_ui_e03_nested_boundary PASS");
         return;
       }
-      if (batchB == 22) {
+      if (batchB == 22 || batchB == 24) {
         mark("创建独立实例，网格尺寸为 6 mm。以点和法向定义镜像平面");
         beginInstance();
         button("instanceIndependent");
@@ -3573,6 +3575,185 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         auto sets = find_root_item("Selections");
         check(sets && sets->childCount() == 1, "selection created " + hint());
         auto setId = key(sets->child(0));
+        if (batchB == 24) {
+          const auto baseName = active_model_name_;
+          const auto sourceRefs =
+              rpcFields("Selections", setId)["regions_by_dim"].toObject();
+          check(sourceRefs.size() == 3, "source set");
+          mark("新建 Middle 引用源模型，上移 11 mm。为整个子装配创建体集 Both");
+          subassembly("Middle", baseName, 11, 0);
+          const auto innerName = item(0)->text(0);
+          button("instanceSet");
+          pick(20, 0, 59);
+          doneTool();
+          qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+              ->setText("Both");
+          wait(710);
+          button("instanceOk");
+          check(find_root_item("Selections")->childCount() == 1,
+                "own selection");
+          mark("在 Top 中引用 Middle，绕 Z 转 90°，上移 13 "
+               "mm。展开装配实例下的集");
+          subassembly("Top", "Middle", 13, 90);
+          auto parentName = item(0)->text(0);
+          auto prefix = parentName + "." + innerName + ".MirrorRim_";
+          auto inherited = [&](QString title, QString source, int groups) {
+            auto rows = part_tree_->findItems(title, Qt::MatchExactly |
+                                                         Qt::MatchRecursive);
+            check(rows.size() == 1,
+                  "tree count " + title + " " + QString::number(rows.size()));
+            auto row = rows.front();
+            check(row->parent()->text(0) == "集" &&
+                      row->data(0, Qt::UserRole + 4) == source &&
+                      row->data(0, Qt::UserRole).toString().isEmpty() &&
+                      row->childCount() == groups,
+                  "readonly " + title);
+            for (auto r = row; r; r = r->parent())
+              r->setExpanded(true);
+            part_tree_->scrollToItem(row, QAbstractItemView::PositionAtCenter);
+            return row;
+          };
+          auto inspect = [&] {
+            check(!find_root_item("Selections")->childCount(),
+                  "inherited sets copied");
+            auto both = inherited("Both", "Middle", 1);
+            check(both->child(0)->text(0) == "体" &&
+                      both->child(0)->toolTip(0) == parentName + ".Both",
+                  "whole path");
+            auto rim = inherited("MirrorRim", baseName, 3);
+            check(rim->parent()->parent()->text(0) == innerName &&
+                      rim->child(0)->text(0) == "面" &&
+                      rim->child(1)->text(0) == "边" &&
+                      rim->child(2)->text(0) == "顶点" &&
+                      rim->child(0)->toolTip(0) == prefix + "faces",
+                  "nested path");
+            part_tree_->scrollToItem(rim->child(0),
+                                     QAbstractItemView::PositionAtCenter);
+            auto where = part_tree_->visualItemRect(rim->child(0)).center();
+            check(part_tree_->viewport()->rect().contains(where),
+                  "tree detail is clipped");
+            click(part_tree_->viewport(), where);
+            wait(920);
+            check(hint().contains(prefix + "faces"),
+                  "group path status " + hint());
+          };
+          auto verify = [&](int height, bool mesh) {
+            button("instanceBuild");
+            wait(780);
+            check(hint().contains("构建完成"), "inherited build " + hint());
+            gmsh::vectorpair physical;
+            gmsh::model::getPhysicalGroups(physical);
+            if (mesh)
+              gmsh::model::mesh::generate(3);
+            QSet<int> seen;
+            for (auto [dim, tag] : physical) {
+              std::string raw;
+              gmsh::model::getPhysicalName(dim, tag, raw);
+              auto label = QString::fromStdString(raw);
+              if (!label.startsWith(prefix) && label != parentName + ".Both")
+                continue;
+              std::vector<int> members;
+              gmsh::model::getEntitiesForPhysicalGroup(dim, tag, members);
+              check(!seen.contains(dim), "duplicate group");
+              seen << dim;
+              if (dim == 3) {
+                check(label == parentName + ".Both" && members.size() == 2,
+                      "inherited whole");
+                continue;
+              }
+              check(
+                  members.size() == 1 &&
+                      label ==
+                          prefix +
+                              QStringList{"vertices", "edges", "faces"}.at(dim),
+                  "inherited dimensional name");
+              double x, y, z;
+              if (dim)
+                gmsh::model::occ::getCenterOfMass(dim, members.front(), x, y,
+                                                  z);
+              else {
+                std::vector<double> p;
+                gmsh::model::getValue(0, members.front(), {}, p);
+                x = p.at(0);
+                y = p.at(1);
+                z = p.at(2);
+              }
+              check(std::hypot(x - (dim ? 60 : 40), y + (dim == 2 ? 40 : 25),
+                               z - height) < 1.e-5,
+                    "wrong nested centre");
+              if (!mesh)
+                continue;
+              std::vector<size_t> ids;
+              std::vector<double> xyz;
+              gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids, xyz);
+              check(!ids.empty() && ids.size() * 3 == xyz.size() &&
+                        (dim || ids.size() == 1),
+                    "missing inherited nodes");
+              for (size_t i = 0; i < xyz.size(); i += 3)
+                check(std::abs(xyz[i + 2] - height) < 1.e-5 &&
+                          xyz[i] > 39.9999 && xyz[i] < 80.0001 &&
+                          xyz[i + 1] > -55.0001 && xyz[i + 1] < -24.9999 &&
+                          (dim == 2 || std::abs(xyz[i + 1] + 25) < 1.e-5) &&
+                          (dim || std::abs(xyz[i] - 40) < 1.e-5),
+                      "inherited node leak");
+              qInfo() << "E03H PASS mesh" << label << ids.size() << height;
+            }
+            check(seen.size() == 4, "inherited groups");
+            qInfo() << "E03H PASS inherited Both and MirrorRim Z" << height;
+          };
+          wait(700);
+          inspect();
+          mark("构建并重开。Both 含两个实体，MirrorRim "
+               "的三个边界组仅来自镜像件");
+          verify(72, false);
+          reload("inherited");
+          inspect();
+          verify(72, false);
+          mcpCheck();
+          mark("在模型树搜索 MirrorRim。双击只读集合，切回拥有它的源模型");
+          model_tree_filter_->setText("MirrorRim");
+          wait(790);
+          auto rim = inherited("MirrorRim", baseName, 3);
+          auto pos = part_tree_->visualItemRect(rim).center();
+          auto tree = part_tree_->viewport();
+          click(tree, pos);
+          mouse(tree, pos, QEvent::MouseButtonDblClick, Qt::LeftButton,
+                Qt::LeftButton);
+          mouse(tree, pos, QEvent::MouseButtonRelease, Qt::LeftButton,
+                Qt::NoButton);
+          wait(1100);
+          check(
+              active_model_name_ == baseName &&
+                  rpcFields("Selections", setId)["regions_by_dim"].toObject() ==
+                      sourceRefs,
+              "source context");
+          model_tree_filter_->clear();
+          module_tabs_->setCurrentIndex(5);
+          wait(720);
+          mark("只在源模型把镜像件上移 10 mm，核对原集合引用和 MCP 会话");
+          openRow(reflected);
+          wait(520);
+          numeric("translate_z", 10);
+          button("instanceOk");
+          check(
+              data(1)["translate_z"].toDouble() == 10 &&
+                  rpcFields("Selections", setId)["regions_by_dim"].toObject() ==
+                      sourceRefs,
+              "source motion");
+          mcpCheck();
+          mark("返回 Top，重开并划网格。继承的面、边、顶点都移到 Z=82");
+          switchTo("Top");
+          module_tabs_->setCurrentIndex(5);
+          wait(720);
+          reload("inherited-moved");
+          inspect();
+          verify(82, true);
+          mcpCheck();
+          qInfo("E03H PASS readonly tree paths, source switch, four derived "
+                "groups, movement, reload and MCP");
+          qInfo("part_ui_e03_inherited_sets PASS");
+          return;
+        }
         auto buildRim = [&](int z, bool mesh) {
           auto ref = rpcFields("Selections", setId);
           auto by = ref["regions_by_dim"].toObject();

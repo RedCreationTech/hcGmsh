@@ -2997,8 +2997,14 @@ public:
     };
     connect(w->part_tree_, &QTreeWidget::itemClicked, this,
             [this](Row *r, int) {
-              if (!active || form || !choosing)
+              if (!active || form)
                 return;
+              if (!choosing) {
+                const auto name = r->data(0, Qt::UserRole + 6).toString();
+                if (mode == None && !name.isEmpty())
+                  say("装配物理组 · " + name);
+                return;
+              }
               auto id = r->data(0, Qt::UserRole).toString();
               if (!row(id) || !hits.values().contains(id))
                 return;

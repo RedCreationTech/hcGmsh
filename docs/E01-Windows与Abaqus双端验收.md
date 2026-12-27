@@ -77,6 +77,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 39 | 按 [E05N 00:00.00～00:54.35](p0-e05n/index.html#E05N-01) 在[立方体](../tests/fixtures/cae/e05-depth.inp)中心切换视角、内外筛选和最近优先 | 按[节点表](p0-e05n/verification.md)核对 23、14、5 三层候选、方向和容差，验证右键、中键、放弃、重开及 MCP |
 | 40 | 按 [E03F 00:00.00～00:45.90](p0-e03f/index.html#E03F-01) 在镜像副本创建 MirrorRim，切换坐标并再次镜像 | 按[坐标表](p0-e03f/verification.md)核对顶点查询、面与边、撤销重做、重开、节点范围和 MCP，单独记录两端镜像入口差异 |
 | 41 | 按 [E03G 00:00.00～01:00.55](p0-e03g/index.html#E03G-01) 建立三级装配，筛选镜像子实例创建 MirrorJoint，回源模型移动副本 | 对照[位置与归属](p0-e03g/verification.md)检查贴合时只选一侧，移开后重开核对 Y=60、网格和 MCP，记录路径筛选与刷新差异 |
+| 42 | 按 [E03H 00:00.00～01:13.95](p0-e03h/index.html#E03H-01) 引用已有装配集的模型，展开层级、搜索 MirrorRim、切回源模型 | 按[物理组表](p0-e03h/verification.md)核对 Both 双体和 MirrorRim 三组边界、Z 从 72 到 82、只读权限、重开与 MCP，记录切换方式差异 |
 
 ## 3　交付记录
 
@@ -84,4 +85,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～41 逐行复制 | | | | 待验 |
+| 01～42 逐行复制 | | | | 待验 |

@@ -394,6 +394,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 三个维度应指向同一顶层实例。每条路径依次包含中间模型中的实例 ID、镜像件 ID 和源部件 ID。副本移开后这些标识与局部引用保持不变。当前会话若未列出源模型对象，需切回源模型核对镜像件 ID。几何归属与节点坐标另查定向回执。
 
+### S　确认顶层和源模型分别拥有的集合
+
+按 [E03H 只读集合](p0-e03h/verification.md)分别在 Top、Middle 和源模型停留。每次切换后重新发送以下请求。
+
+> 每次都重新调用 cae_session_get，使用返回的会话和项目标识调用 cae_model_read，读取 Assembly、Selections。列出本模型拥有的集合名、实例标识和成员维度，注明引用的模型。不要复制集合、编辑或提交作业。
+
+本例中 Top 引用 Middle，本地选择集为空。Middle 拥有 Both，源模型拥有 MirrorRim。Top 树中的只读条目来自下层模型，不能据此重复创建同名对象。最终网格用验收手册中的完整物理组路径另行复核。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

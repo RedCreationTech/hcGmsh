@@ -1878,6 +1878,89 @@ void test_project_store_contract(TestContext& test) {
     qInfo("E03E PASS boundary-only selection expands into two groups");
   }
 
+  // Sibling model instances share model and set IDs, but not their paths.
+  {
+    gmp::ProjectData base, parent;
+    base.workspace_id = "base-db";
+    parent.workspace_id = "parent-db";
+    gmp::ProjectModelEntry part, leaf, selected, sub;
+    part.kind = "Parts";
+    part.id = "p";
+    part.name = "Part";
+    part.params = {{"brep", "part.brep"}, {"cell_groups", "Cell_1"}};
+    leaf.kind = "Assembly";
+    leaf.name = "One";
+    leaf.id = "a";
+    leaf.params = {{"part", "Part"}};
+    selected.kind = "Selections";
+    selected.id = "pick";
+    selected.name = "End";
+    selected.params = {{"type", "InstanceSet"},
+                       {"group_dim", 3},
+                       {"instance_ids", QStringList{"a"}},
+                       {"region_parts", QVariantMap{{"a", "p"}}},
+                       {"instance_regions",
+                        QVariantMap{{"a", QStringList{"Cell_1@cell:1:top"}}}}};
+    base.model_entries = {part, leaf, selected};
+    sub.kind = "Assembly";
+    sub.params = {{"type", "ModelInstance"},
+                  {"model_workspace", "base-db"},
+                  {"model", "prior-name"}};
+    sub.name = "Left";
+    sub.id = "l";
+    parent.model_entries << sub;
+    sub.name = "Right";
+    sub.id = "r";
+    parent.model_entries << sub;
+    auto project = [&]() {
+      QVariantMap top{{"name", "Main"},
+                      {"instance_id", "t"},
+                      {"model_workspace", "parent-db"}};
+      QList<gmp::InheritedAssemblySet> sets;
+      top["components"] = gmp::assemblyComponents(
+          {{"base", base}, {"parent", parent}}, top, {}, &sets);
+      return gmp::inheritedAssemblyGroups(top, sets);
+    };
+    const auto groups = project();
+    auto matches = [&](int i, QString name, QString path) {
+      auto g = groups.value(i).toMap();
+      return !g.contains("inheritance_error") && g["name"] == name &&
+             g["instance_regions"].toMap()["t"].toStringList() ==
+                 QStringList{path};
+    };
+    test.expect(groups.size() == 2 &&
+                    matches(0, "Main.Left.End", "l/a/p/whole@cell:1:top") &&
+                    matches(1, "Main.Right.End", "r/a/p/whole@cell:1:top"),
+                "reuse the same model without merging inherited sets");
+    auto boundary = selected;
+    boundary.name = "Rim";
+    boundary.id = "nested-rim";
+    boundary.params = {
+        {"type", "InstanceSet"},
+        {"group_dim", 1},
+        {"instance_ids", QStringList{"r"}},
+        {"region_parts", QVariantMap{{"r", "base-db"}}},
+        {"instance_regions",
+         QVariantMap{{"r", QStringList{"@boundary:1:test@component:a/p"}}}}};
+    parent.model_entries << boundary;
+    const auto withRim = project();
+    test.expect(withRim.size() == 3 &&
+                    withRim.last().toMap()["name"] == "Main.Rim" &&
+                    withRim.last()
+                            .toMap()["instance_regions"]
+                            .toMap()["t"]
+                            .toStringList() ==
+                        QStringList{"@boundary:1:test@component:r/a/p"},
+                "prefix nested edges only with the right component path");
+    parent.model_entries.removeLast();
+    base.model_entries[0].id = "replacement";
+    const auto stale = project();
+    test.expect(stale.size() == 2 &&
+                    stale.at(0).toMap().contains("inheritance_error") &&
+                    stale.at(1).toMap().contains("inheritance_error"),
+                "reject substituted part even with identical names");
+  }
+
   // A join may have several direct parents. Ambiguity in any branch
   // must survive deduplication and another save/reopen.
   {
