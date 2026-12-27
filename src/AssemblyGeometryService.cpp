@@ -53,7 +53,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
     struct InstanceEntities {
       QString id;
       QString source;
-      QMap<QString, int> regions;
+      QMap<QString, std::vector<int>> regions;
       QString name;
       int dim = -1;
       std::vector<int> tags;
@@ -62,11 +62,11 @@ AssemblyGeometryService::build(const QVariantList &instances,
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
     QList<QPair<gmsh::vectorpair, double>> childSeeds;
-    QSet<QString> localInstances;
+    QMap<QString, int> localInstances;
     for (const auto &set : sets) {
       const auto members = set.toMap().value("instance_regions").toMap();
       for (auto i = members.cbegin(); i != members.cend(); ++i)
-        localInstances.insert(i.key());
+        localInstances.insert(i.key(), set.toMap().value("group_dim").toInt());
     }
     for (const QVariantMap& instance : sorted_instances) {
       const QString visible =
@@ -119,8 +119,11 @@ AssemblyGeometryService::build(const QVariantList &instances,
       if (model)
         group.source = instance.value("model_workspace").toString();
       auto bindRegions = [&](const QVariantMap &leaf,
-                             const gmsh::vectorpair &entities) {
-        if (!localInstances.contains(group.id))
+                             const gmsh::vectorpair &entities,
+                             TopoDS_Shape base, const QList<int> &origins) {
+        if (!localInstances.contains(group.id) ||
+            (model && leaf.value("source_dim").toInt() !=
+                          localInstances.value(group.id)))
           return;
         const QString prefix =
             model ? leaf.value("component_path").toString() + "/" : QString();
@@ -131,19 +134,30 @@ AssemblyGeometryService::build(const QVariantList &instances,
           names << "whole";
         for (auto &name : names)
           name.prepend(prefix);
-        TopoDS_Shape base;
+        if (QSet<QString>(names.begin(), names.end()).size() != names.size())
+          throw std::runtime_error("局部区域名称重复");
         BRep_Builder builder;
-        if (!leaf.value("instance_planes").toList().isEmpty() ||
+        if (base.IsNull() &&
             !BRepTools::Read(
                 base, leaf.value("source_path").toString().toUtf8().constData(),
                 builder))
           throw std::runtime_error("局部集源几何已改变，请重新选区");
+        if (!origins.empty()) {
+          QStringList inherited;
+          for (int index : origins) {
+            if (index < 0 || index >= names.size())
+              throw std::runtime_error("切分前局部区域数量已改变");
+            inherited << names[index];
+          }
+          names = inherited;
+        }
         TopTools_IndexedMapOfShape shapes;
         const int dim = TopExp_Explorer(base, TopAbs_SOLID).More() ? 3 : 2;
         TopExp::MapShapes(base, dim == 3 ? TopAbs_SOLID : TopAbs_FACE, shapes);
         if (shapes.Extent() != names.size() ||
             names.size() != int(entities.size()))
           throw std::runtime_error("局部集区域数量不符，请核对源部件");
+        QSet<int> claimed;
         for (int i = 0; i < names.size(); ++i) {
           GProp_GProps props;
           if (dim == 3)
@@ -165,10 +179,10 @@ AssemblyGeometryService::build(const QVariantList &instances,
               throw std::runtime_error("局部区域存在多个匹配项");
             match = tag;
           }
-          if (match < 0 || group.regions.contains(names.at(i)) ||
-              group.regions.values().contains(match))
+          if (match < 0 || claimed.contains(match))
             throw std::runtime_error("无法唯一匹配局部区域");
-          group.regions.insert(names.at(i), match);
+          claimed.insert(match);
+          group.regions[names[i]].push_back(match);
         }
       };
       gmsh::vectorpair imported;
@@ -181,6 +195,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
                   .arg(name)
                   .toStdString());
         gmsh::vectorpair entities;
+        TopoDS_Shape partitioned;
+        QList<int> origins;
         auto planes = child.value("instance_planes").toList();
         if (planes.empty()) {
           gmsh::model::occ::importShapes(source.toStdString(), entities, true,
@@ -194,8 +210,10 @@ AssemblyGeometryService::build(const QVariantList &instances,
               !BRepTools::Read(base, source.toUtf8().constData(), builder))
             throw std::runtime_error("无法读取独立实例的源几何");
           try {
-            if (!BRepTools::Write(partitionInstance(base, planes),
-                                  file.c_str()))
+            partitioned = partitionInstance(
+                base, planes,
+                localInstances.contains(group.id) ? &origins : nullptr);
+            if (!BRepTools::Write(partitioned, file.c_str()))
               throw std::runtime_error("无法写入实例切分几何");
           } catch (const Standard_Failure &) {
             throw std::runtime_error("实例切分失败，请复核源部件");
@@ -204,7 +222,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
         }
         if (entities.empty())
           throw std::runtime_error("No geometry in assembly instance.");
-        bindRegions(child, entities);
+        bindRegions(child, entities, partitioned, origins);
         if (model) {
           place(child, entities);
           for (const auto &pose : child.value("parent_poses").toList())
@@ -303,7 +321,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
           for (const auto &g : names) {
             if (!it->regions.contains(g))
               fail("集合区域已失效 " + g);
-            tags.insert(it->regions[g]);
+            const auto &pieces = it->regions[g];
+            tags.insert(pieces.begin(), pieces.end());
           }
         } else
           tags.insert(it->tags.begin(), it->tags.end());

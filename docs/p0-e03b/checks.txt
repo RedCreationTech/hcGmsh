@@ -1,0 +1,6 @@
+part_ui_r18_assembly
+E03B PASS before and after partition, one original solid, two children, no other instance, reload
+R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 cancel atomic undo reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 8
+MCP PASS readonly dry_run create replay stale_revision remove reread
+part_ui_r18_assembly PASS

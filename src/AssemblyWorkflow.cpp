@@ -590,10 +590,10 @@ class AssemblyWorkflow final : public QObject {
     }
     return result;
   }
-  Surface surface(const Fields &d) {
+  Surface surface(const Fields &d, bool sourceRegions = false) {
     if (d["type"] == "ModelInstance") {
-      auto key = "model:" + d["model_workspace"].toString() + "/" +
-                 d["model"].toString();
+      auto key = (sourceRegions ? "source:" : "model:") +
+                 d["model_workspace"].toString() + "/" + d["model"].toString();
       if (!cache.contains(key)) {
         auto components = assemblyComponents(w->inactive_models_, d);
         check(!components.isEmpty(),
@@ -605,7 +605,9 @@ class AssemblyWorkflow final : public QObject {
           auto child = source.toMap();
           auto shape = transformed(
               partitionInstance(readShape(child["source_path"].toString()),
-                                child["instance_planes"].toList()),
+                                sourceRegions
+                                    ? QVariantList{}
+                                    : child["instance_planes"].toList()),
               child);
           for (const auto &pose : child["parent_poses"].toList())
             shape = transformed(shape, pose.toMap());
@@ -624,7 +626,8 @@ class AssemblyWorkflow final : public QObject {
       auto file = params(source)["brep"].toString();
       check(QFileInfo::exists(file),
             name + " · 找不到部件几何，请先重建源部件");
-      auto planes = d["instance_planes"].toList();
+      auto planes =
+          sourceRegions ? QVariantList{} : d["instance_planes"].toList();
       auto key = file;
       if (!planes.isEmpty())
         key += QString::fromUtf8(
@@ -704,7 +707,7 @@ class AssemblyWorkflow final : public QObject {
       if ((!matches(m) && !changed.contains(m.name)) ||
           !m.fields.value("visible", true).toBool())
         continue;
-      auto s = surface(m.fields);
+      auto s = surface(m.fields, localList && selected.contains(m.id));
       auto t = placement(m.fields);
       if (localList && selected.contains(m.id)) {
         // Use the same source topology order as AssemblyGeometryService.
@@ -1693,11 +1696,8 @@ class AssemblyWorkflow final : public QObject {
                        !m.fields["model_workspace"].toString().isEmpty();
           for (const auto &leaf : components) {
             auto child = leaf.toMap();
-            if (child["source_dim"].toInt() != dim ||
-                !child["instance_planes"].toList().empty()) {
-              valid = false;
-              break;
-            }
+            if (child["source_dim"].toInt() != dim)
+              continue;
             auto names = child["source_regions"].toString().split(
                 ' ', Qt::SkipEmptyParts);
             if (names.empty())
@@ -1715,8 +1715,6 @@ class AssemblyWorkflow final : public QObject {
             partIds[m.id] = m.fields["model_workspace"];
           continue;
         }
-        if (!m.fields["instance_planes"].toList().isEmpty())
-          continue;
         for (int i = 0; parts && i < parts->childCount(); ++i) {
           auto p = parts->child(i);
           if (p->text(0) != m.fields["part"])
@@ -1740,8 +1738,8 @@ class AssemblyWorkflow final : public QObject {
       regions->hide();
       local->setEnabled(partIds.size() == chosen.size());
       local->setToolTip(local->isEnabled()
-                            ? "按住 Ctrl 多选，每个实例至少选择一个区域"
-                            : "局部集需要带命名区域且未在装配中切分的部件实例");
+                            ? "按源区域多选，实例切分后保留选中区域的所有子体"
+                            : "局部集需要带命名区域的部件实例");
       connect(local, &QCheckBox::toggled, form, [=](bool on) {
         regions->setVisible(on);
         form->adjustSize();

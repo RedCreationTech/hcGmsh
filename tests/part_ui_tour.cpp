@@ -2274,6 +2274,42 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         check(count() == 2 && data(1)["rotate_y"].toDouble() == 90,
               "second " + hint());
         auto first = key(item(0)), second = key(item(1));
+        auto localSet = [&](QString name) {
+          button("instanceSet");
+          pick(20, 0, 48);
+          doneTool();
+          button("instanceLocal");
+          auto list = qobject_cast<QListWidget *>(formChild("instanceRegions"));
+          check(list && list->count() == 1, "source regions " + hint());
+          click(list->viewport(), list->visualItemRect(list->item(0)).center());
+          qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+              ->setText(name);
+          wait(670);
+          button("instanceOk");
+        };
+        mark("仅选首个实例的源区域建立 BeforeCut，第二个实例不加入集合");
+        localSet("BeforeCut");
+        auto regionCount = [&](QString name, int expected) {
+          gmsh::vectorpair groups;
+          gmsh::model::getPhysicalGroups(groups, 3);
+          int n = 0;
+          for (auto [dim, g] : groups) {
+            std::string title;
+            gmsh::model::getPhysicalName(dim, g, title);
+            if (title != name.toStdString())
+              continue;
+            std::vector<int> tags;
+            gmsh::model::getEntitiesForPhysicalGroup(dim, g, tags);
+            for (int t : tags) {
+              double x, y, z;
+              gmsh::model::occ::getCenterOfMass(dim, t, x, y, z);
+              check(std::abs(x - 20) < 1.e-6, "other instance leaked");
+              ++n;
+            }
+          }
+          check(n == expected, name + " expected " + QString::number(expected) +
+                                   " got " + QString::number(n) + " " + hint());
+        };
         auto chooseAll = [&] {
           button("instancePartition");
           auto list =
@@ -2312,6 +2348,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("instanceOk");
         undo();
         unchanged();
+        button("instanceBuild");
+        regionCount("BeforeCut", 1);
         mark("再次提交并构建，验证两侧切口都落在装配坐标 Z=24");
         chooseAll();
         splitAll();
@@ -2343,10 +2381,18 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     find_root_item("Features")->childCount() == 1,
                 "mass or source");
         };
+        mark("切分后按原区域建立 AfterCut，构建后核对两个集各含首件的两个子体");
+        localSet("AfterCut");
         verifyBuild();
+        regionCount("BeforeCut", 2);
+        regionCount("AfterCut", 2);
         mark("保存重开，按实例标识恢复各自的局部切面，重新构建并校验总体积");
         reload("world");
         verifyBuild();
+        regionCount("BeforeCut", 2);
+        regionCount("AfterCut", 2);
+        qInfo("E03B PASS before and after partition, one original solid, two "
+              "children, no other instance, reload");
         qInfo("R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 "
               "cancel atomic undo reload");
         mcpCheck();
