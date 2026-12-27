@@ -101,9 +101,8 @@ void CaeXYWorkspace::resultOptions(
   systems->setObjectName("transformSystems");
   box->addWidget(filter);
   box->addWidget(systems);
-  auto details =
-      new QLabel("默认使用单元局部方向和节点全局方向"
-                 "。指定直角轴变换节点矢量和三维张量。星号表示数据库坐标系。");
+  auto details = new QLabel;
+  details->setObjectName("transformDescription");
   details->setWordWrap(true);
   box->addWidget(details);
   auto warning = new QLabel;
@@ -135,6 +134,22 @@ void CaeXYWorkspace::resultOptions(
   include->setObjectName("transformDeformation");
   include->setChecked(saved.includeDeformation);
   box->insertWidget(box->indexOf(systems) + 1, include);
+  auto describe = [=] {
+    const auto item = systems->currentItem();
+    auto key = item ? item->data(Qt::UserRole).toString() : QString();
+    const auto frame =
+        local.contains(key) ? local.value(key) : available.value(key);
+    QString label =
+        "默认使用单元局部方向和节点全局方向。星号表示数据库坐标系。";
+    if (user->isChecked() && frame.system != tensor::System::Cartesian)
+      label = frame.typeName() + "坐标系 · 1、2、3 分量对应 " +
+              (frame.system == tensor::System::Cylindrical ? "R、θ、Z"
+                                                           : "R、θ、φ") +
+              "。按节点或形心位置投影，极轴处采用零角方向。";
+    details->setText(label);
+  };
+  connect(systems, &QListWidget::currentRowChanged, d, describe);
+  connect(user, &QRadioButton::toggled, d, describe);
   systems->setCurrentRow(selected);
   user->setChecked(saved.target.has_value());
   defaults->setChecked(!user->isChecked());

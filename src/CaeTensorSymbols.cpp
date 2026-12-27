@@ -253,7 +253,95 @@ bool project(const Six &a, const Six &b, vtkIdType index, const Options &opts,
   return frame.solve(c, direct);
 }
 } // namespace
-void transformSurface(vtkPolyData *surface, const Target &target) {
+Basis Spatial::at(const double *p, bool *singular) const {
+  std::array<double, 3> r;
+  for (int j = 0; j < 3; ++j)
+    r[j] = p[j] - origin[j];
+  const auto &z = reference[2];
+  auto theta = reference[1];
+  vtkMath::Cross(z.data(), r.data(), theta.data());
+  const double distance = vtkMath::Norm(r.data());
+  // On the polar axis the azimuth is undefined. Use the zero-angle
+  // meridian of the datum, keeping a right-handed frame at both poles.
+  if (vtkMath::Normalize(theta.data()) <= 1.e-12 * distance) {
+    theta = reference[1];
+    if (singular)
+      *singular = true;
+  }
+  if (system == System::Cylindrical) {
+    vtkMath::Cross(theta.data(), z.data(), r.data());
+    return {r, theta, z};
+  }
+  if (!distance)
+    return reference;
+  for (auto &v : r)
+    v /= distance;
+  auto phi = z;
+  vtkMath::Cross(r.data(), theta.data(), phi.data());
+  return {r, theta, phi};
+}
+
+namespace {
+constexpr auto centersName = "__gmp_centroid";
+vtkDataArray *displacements(vtkDataSet *grid) {
+  auto u = grid->GetPointData()->GetArray("U");
+  return u && u->GetNumberOfComponents() == 3 &&
+                 u->GetNumberOfTuples() == grid->GetNumberOfPoints()
+             ? u
+             : nullptr;
+}
+void translate(double *p, vtkDataArray *u, vtkIdType i, vtkCell *cell,
+               const double *weights) {
+  if (!u)
+    return;
+  for (vtkIdType k = 0; k < (cell ? cell->GetNumberOfPoints() : 1); ++k) {
+    auto node = cell ? cell->GetPointId(k) : i;
+    for (int j = 0; j < 3; ++j)
+      p[j] += (cell ? weights[k] : 1.) * u->GetComponent(node, j);
+  }
+}
+} // namespace
+// Surface extraction duplicates each solid's tensor onto exterior facets.
+// Carry the physical center through extraction, never rotate per facet.
+void attachCenters(vtkDataSet *grid, bool deformed) {
+  auto data = grid->GetCellData();
+  bool tensors = false;
+  for (int k = 0; k < data->GetNumberOfArrays(); ++k) {
+    const QByteArray name(data->GetArrayName(k));
+    if (name.startsWith("__gmp_Ea.") || name.startsWith("__gmp_Ta.")) {
+      tensors = true;
+      break;
+    }
+  }
+  if (!tensors)
+    return;
+  auto u = deformed ? displacements(grid) : nullptr;
+  vtkNew<vtkDoubleArray> centers;
+  centers->SetName(centersName);
+  centers->SetNumberOfComponents(3);
+  centers->SetNumberOfTuples(grid->GetNumberOfCells());
+  std::vector<double> weights;
+  for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+    auto cell = grid->GetCell(i);
+    if (!cell || !cell->GetNumberOfPoints())
+      return;
+    weights.resize(cell->GetNumberOfPoints());
+    double natural[3], p[3];
+    int sub = cell->GetParametricCenter(natural);
+    cell->EvaluateLocation(sub, natural, p, weights.data());
+    translate(p, u, i, cell, weights.data());
+    centers->SetTuple(i, p);
+  }
+  data->AddArray(centers);
+}
+
+void transformSurface(vtkPolyData *surface, const Target &target,
+                      const std::optional<Spatial> &space,
+                      const std::vector<Basis> &nodes, bool &singular) {
+  auto centers = surface->GetCellData()->GetArray(centersName);
+  if (centers && (centers->GetNumberOfComponents() != 3 ||
+                  centers->GetNumberOfTuples() != surface->GetNumberOfCells()))
+    centers = nullptr;
   for (bool nodal : {false, true}) {
     vtkDataSetAttributes *data = surface->GetPointData();
     if (!nodal)
@@ -288,7 +376,15 @@ void transformSurface(vtkPolyData *surface, const Target &target) {
           Coeff c;
           for (int k = 0; k < 6; ++k)
             c[k] = input[k]->GetComponent(j, 0);
-          c = rotate(c, local.axes(j), display, local.engineering);
+          auto destination = display;
+          if (space && nodal)
+            destination = nodes[j];
+          if (space && !nodal && centers) {
+            double p[3];
+            centers->GetTuple(j, p);
+            destination = space->at(p, &singular);
+          }
+          c = rotate(c, local.axes(j), destination, local.engineering);
           for (int k = 0; k < 6; ++k)
             result[k]->SetValue(j,
                                 c[k] * (local.engineering && k >= 3 ? 2. : 1.));
@@ -297,6 +393,8 @@ void transformSurface(vtkPolyData *surface, const Target &target) {
           data->AddArray(a);
       }
     }
+    if (!nodal && centers && !hidden.isEmpty())
+      data->RemoveArray(centersName);
     for (const auto &key : hidden)
       data->RemoveArray(key.toUtf8().constData());
   }
@@ -374,11 +472,31 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
     auto u = vector(""), re = vector(".real"), im = vector(".imag");
     if (opts.warped && !u && !(re && im))
       return false;
+    auto positionU =
+        opts.space && opts.space->deformed ? displacements(grid) : nullptr;
     std::vector<double> weights;
     auto form = opts.form;
     if (form.mode == history::NumericForm::Phase)
       form.mode = history::NumericForm::Real;
     for (vtkIdType i = 0; i < count; ++i) {
+      double p[3], delta[3] = {};
+      vtkCell *cell = nullptr;
+      if (nodal)
+        grid->GetPoint(i, p);
+      else {
+        cell = grid->GetCell(i);
+        if (!cell || !cell->GetNumberOfPoints())
+          continue;
+        weights.resize(cell->GetNumberOfPoints());
+        double natural[3];
+        int sub = cell->GetParametricCenter(natural);
+        cell->EvaluateLocation(sub, natural, p, weights.data());
+      }
+      if (opts.space) {
+        double position[] = {p[0], p[1], p[2]};
+        translate(position, positionU, i, cell, weights.data());
+        target = opts.space->at(position);
+      }
       Frame frame;
       const auto source = local.axes(i);
       if (!project(arrays, imag, i, opts, frame, cycleBound, source, target,
@@ -402,19 +520,6 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
         if (first < 0 || first > 2)
           return false;
         last = first + 1;
-      }
-      double p[3], delta[3] = {};
-      vtkCell *cell = nullptr;
-      if (nodal)
-        grid->GetPoint(i, p);
-      else {
-        cell = grid->GetCell(i);
-        if (!cell || !cell->GetNumberOfPoints())
-          continue;
-        weights.resize(cell->GetNumberOfPoints());
-        double natural[3];
-        int sub = cell->GetParametricCenter(natural);
-        cell->EvaluateLocation(sub, natural, p, weights.data());
       }
       if (opts.warped) {
         for (int j = 0; j < (nodal ? 1 : cell->GetNumberOfPoints()); ++j) {

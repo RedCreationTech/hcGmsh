@@ -3,7 +3,9 @@
 #include <QStringList>
 #include <array>
 #include <optional>
+#include <vector>
 class vtkMultiBlockDataSet;
+class vtkDataSet;
 class vtkPolyData;
 
 namespace gmp::tensor {
@@ -39,8 +41,20 @@ QStringList fields(vtkMultiBlockDataSet *mesh);
 using Basis = std::array<std::array<double, 3>, 3>;
 inline constexpr Basis globalAxes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
 using Target = std::optional<Basis>;
-void transformSurface(vtkPolyData *surface, const Target &target);
+enum class System { Cartesian, Cylindrical, Spherical };
+struct Spatial {
+  System system;
+  std::array<double, 3> origin;
+  Basis reference;
+  bool deformed;
+  Basis at(const double *point, bool *singular = nullptr) const;
+};
+void attachCenters(vtkDataSet *grid, bool deformed);
+void transformSurface(vtkPolyData *surface, const Target &target,
+                      const std::optional<Spatial> &space,
+                      const std::vector<Basis> &nodes, bool &singular);
 struct Options {
+  std::optional<Spatial> space;
   Target target;
   QString field, displacement;
   int quantity = AllPrincipal;

@@ -59,8 +59,8 @@ void CaeViewports::appendAxes(QTreeWidget *tree) {
           folder, QStringList{it.key(), motionName(it->motion)}, AxesItem);
       row->setData(0, SourceRole, source);
       row->setData(0, LocalRole, local);
-      row->setToolTip(0,
-                      it.key() + " · 直角坐标系 · " + motionName(it->motion));
+      row->setToolTip(0, it.key() + " · " + it->typeName() + "坐标系 · " +
+                             motionName(it->motion));
     }
     folder->setExpanded(true);
   }
@@ -145,7 +145,7 @@ void CaeViewports::populateManager(QString focus) {
       local ? w->cae_xy_->sessionFrames.value(source) : db->datums;
   for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
     auto row = new QTreeWidgetItem(
-        tree, QStringList{it.key(), "直角", motionName(it->motion)});
+        tree, QStringList{it.key(), it->typeName(), motionName(it->motion)});
     if (it.key() == focus)
       tree->setCurrentItem(row);
   }

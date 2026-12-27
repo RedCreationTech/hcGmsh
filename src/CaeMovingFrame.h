@@ -10,6 +10,17 @@ struct SessionFrame {
     Point origin{};
     tensor::Basis basis = tensor::globalAxes;
   };
+  tensor::System system = tensor::System::Cartesian;
+  QString typeName() const {
+    switch (system) {
+    case tensor::System::Cylindrical:
+      return "圆柱";
+    case tensor::System::Spherical:
+      return "球";
+    default:
+      return "直角";
+    }
+  }
   Motion motion = Fixed;
   Pose reference;
   // The read-only ODB cache uses one immutable mesh for all frames. Bind

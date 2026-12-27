@@ -128,7 +128,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "vectors",
                               "motion",
                               "axes_manager",
-                              "close_odb"}[scenario],
+                              "close_odb",
+                              "curved"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -160,7 +161,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 67   ? "E06Y"
+      qInfo().noquote() << (scenario == 68   ? "E06Z"
+                            : scenario == 67 ? "E06Y"
                             : scenario == 66 ? "E06X"
                             : scenario == 65 ? "E06W"
                             : scenario == 64 ? "E06V"
@@ -604,7 +606,7 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
-      scenario == 66 || scenario == 67) {
+      scenario == 66 || scenario == 67 || scenario == 68) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -635,7 +637,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 67   ? "/../docs/p0-e06y/close.odb.mock.json"
+        root + (scenario == 68   ? "/../docs/p0-e06z/curved.odb.mock.json"
+                : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
                 : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
                 : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
                 : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
@@ -878,7 +881,8 @@ $EndElements
       qInfo("cae_ui_e06_close_odb PASS");
       return;
     }
-    if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66) {
+    if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66 ||
+        scenario == 68) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -893,7 +897,78 @@ $EndElements
         box->activated(i);
         wait();
       };
-      if (scenario == 64 || scenario == 65 || scenario == 66) {
+      auto transparency = [&] {
+        mark("选项 → "
+             "通用，调低不透明度。符号选项中加长箭头，观察实体内部的张量符号");
+        action("commonPlotOptions");
+        auto common = qobject_cast<QTabWidget *>(get("superTabs"))->tabBar();
+        click(common, common->tabRect(2).center());
+        if (!qobject_cast<QCheckBox *>(get("superTranslucent"))->isChecked())
+          radio("superTranslucent");
+        qobject_cast<QSlider *>(get("opacitySlider"))->setValue(14);
+        wait();
+        button("superApply");
+        button("superCancel");
+        action("symbolOptionsAction");
+        qobject_cast<QSlider *>(get("arrowSize"))->setValue(16);
+        wait();
+        button("symbolOK");
+      };
+      auto tensorSample = [&](QTextStream &out, QString stage, int n) {
+        auto actors = viewer_->renderer_->GetActors();
+        actors->InitTraversal();
+        vtkDataSet *data = nullptr;
+        while (auto actor = actors->GetNextActor())
+          if (auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+              glyph && actor->GetVisibility() && glyph->GetSourceIndexing())
+            data = vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+        check(std::abs(viewer_->actor_->GetProperty()->GetOpacity() - .14) <
+                  1e-6,
+              stage + " opacity");
+        check(data && data->GetNumberOfPoints() == n,
+              stage + " count " +
+                  QString::number(data ? data->GetNumberOfPoints() : -1));
+        auto dirs = data->GetPointData()->GetArray("SymbolDirection"),
+             vals = data->GetPointData()->GetArray("SymbolValue");
+        auto surf = viewer_->geom_->GetOutput();
+        check(dirs && vals && surf->GetNumberOfCells() == 12,
+              stage + " cell count");
+        for (int i = 0; i < n; ++i) {
+          double x[3], v[3];
+          data->GetPoint(i, x);
+          dirs->GetTuple(i, v);
+          out << stage << ',' << viewer_->current_time_step_index();
+          for (double a : x)
+            out << ',' << a;
+          for (double a : v)
+            out << ',' << a;
+          out << ',' << vals->GetComponent(i, 0);
+          for (auto name : {"E11", "E22", "E12", "S11", "S12"}) {
+            auto arr = surf->GetCellData()->GetArray(name);
+            check(arr, QString("component ") + name);
+            int count = 0;
+            double first = 0;
+            for (vtkIdType j = 0; j < surf->GetNumberOfCells(); ++j) {
+              double bounds[6];
+              surf->GetCellBounds(j, bounds);
+              if ((bounds[0] < 2.2) != (x[0] < 2.2))
+                continue;
+              double a = arr->GetComponent(j, 0);
+              if (!count)
+                first = a;
+              check(a == first, "surface disagreement");
+              ++count;
+            }
+            check(count == 6, "cell sides");
+            out << ',' << first;
+          }
+          out << '\n';
+        }
+        out.flush();
+        wait(950);
+      };
+      if (scenario == 64 || scenario == 65 || scenario == 66 ||
+          scenario == 68) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -1009,6 +1084,144 @@ $EndElements
           checkBridge();
           button("caeClose");
         };
+        if (scenario == 68) {
+          for (int i = 0; i < primary->count(); ++i)
+            check(!primary->itemText(i).contains("__gmp_"), "hidden metadata");
+          auto create = [&](QString name, QString type, QStringList points) {
+            action("createSessionAxes");
+            input("sessionAxesName", name);
+            radio(type);
+            button("sessionAxesNext");
+            for (int i = 0; i < 3; i++) {
+              auto label = qobject_cast<QLabel *>(get("sessionAxesPrompt"));
+              check(label && label->text().contains(
+                                 QStringList{"原点", "R 轴", "R–θ"}[i]),
+                    "polar prompt");
+              input("sessionAxesPoint", points[i]);
+              button("sessionAxesNext");
+            }
+            auto props = viewer_->renderer_->GetViewProps();
+            props->InitTraversal();
+            bool found = false;
+            while (auto prop = props->GetNextProp()) {
+              auto a = vtkAxesActor::SafeDownCast(prop);
+              if (a && a->GetUserMatrix() && a->GetVisibility() &&
+                  QString::fromUtf8(a->GetXAxisLabelText()) == "R" &&
+                  QString::fromUtf8(a->GetYAxisLabelText()) == "θ" &&
+                  QString::fromUtf8(a->GetZAxisLabelText()) ==
+                      (type == "axesSpherical" ? "φ" : "Z"))
+                found = true;
+            }
+            check(found, "polar labels");
+          };
+          sample("default");
+          mark("工具 → 坐标系 → 创建。固定圆柱坐标系 Ring，输入原点、R 轴点和 "
+               "R–θ 面点");
+          create("Ring", "axesCylindrical", {"0,0,0", "1,0,0", "0,1,0"});
+          mark("结果 → 选项 → 变换。关闭变形影响，按原位置投影 "
+               "U1。极轴处采用零角方向");
+          transform(4, "Ring", false);
+          sample("ringRest");
+          mark("勾选变形影响。方向按真实位移更新，箭头起点仍在四倍变形图上");
+          transform(4, "Ring");
+          sample("ring");
+          mark("切换到 U2，观察各节点沿本地圆周切线的分量");
+          combo("fieldRefinement", 2);
+          sample("hoop");
+          mark("创建球坐标系 Ball，球心取两实例之间。第三轴标记为 φ");
+          action("hideSessionAxes");
+          create("Ball", "axesSpherical",
+                 {"2.15,.5,.25", "3.15,.5,.25", "2.15,1.5,.25"});
+          mark("坐标系管理器核对会话中的球和圆柱类型。切到当前 ODB "
+               "查看已存类型");
+          action("manageSessionAxes");
+          auto list = qobject_cast<QTreeWidget *>(get("axesList"));
+          auto types = [&](QStringList expected) {
+            QStringList actual;
+            for (int i = 0; i < list->topLevelItemCount(); ++i)
+              actual << list->topLevelItem(i)->text(0) + "/" +
+                            list->topLevelItem(i)->text(1);
+            check(actual == expected, "types " + actual.join(","));
+            wait(720);
+          };
+          types({"Ball/球", "Ring/圆柱"});
+          radio("axesDatabase");
+          types({"Plate-45/直角", "Sphere/球", "Tube/圆柱"});
+          button("axesClose");
+          mark("选择 Ball。查看球面第三分量 U3，再排除变形影响作比较");
+          transform(4, "Ball");
+          combo("fieldRefinement", 3);
+          sample("ball");
+          transform(4, "Ball", false);
+          sample("ballRest");
+          mark("选择跟随单个节点的球坐标系 "
+               "Track。拾取原坐标 (0,0,1) 节点，球心按真实位移移动");
+          action("hideSessionAxes");
+          action("createSessionAxes");
+          input("sessionAxesName", "Track");
+          radio("axesSingle");
+          radio("axesSpherical");
+          button("sessionAxesNext");
+          auto renderer = viewer_->renderer_;
+          auto widget = viewer_->vtk_widget_;
+          auto size = viewer_->render_window_->GetSize();
+          renderer->SetWorldPoint(.2, -.1, 1.16, 1);
+          renderer->WorldToDisplay();
+          auto q = renderer->GetDisplayPoint();
+          QPoint pixel(qRound(q[0] * widget->width() / size[0]),
+                       widget->height() - 1 -
+                           qRound(q[1] * widget->height() / size[1]));
+          check(widget->rect().contains(pixel), "Track node on screen");
+          click(widget, pixel);
+          transform(6, "Track");
+          sample("track");
+          mark("选择库内圆柱系 Tube。极轴转向全局 X，U3 应等于全局 X 分量");
+          transform(3, "* Tube");
+          sample("tube");
+          mark("切换至库内球坐标系 Sphere 和第二帧。查看复反力 RF 的径向实部");
+          transform(2, "* Sphere");
+          viewer_->set_time_step_index(1);
+          wait();
+          combo("fieldVector", variables->findData("RF"));
+          combo("fieldRefinement", 1);
+          sample("sphere");
+          mark("谐波动画推进到 90°。核对局部反力负虚部与世界坐标箭头");
+          action("animateHarmonic");
+          button("movieFirst");
+          for (int i = 0; i < 3; ++i)
+            button("movieNext");
+          sample("harmonic");
+          button("movieDone");
+          mark("切到未变形形状上的工程应变 "
+               "E，显示三个直接分量。降低不透明度观察单元内部");
+          action("symbolUndeformed");
+          combo("fieldType", 2);
+          combo("fieldVector", variables->findData("tensor:C:E"));
+          combo("fieldRefinement", 5);
+          transparency();
+          QFile tensorFile(dir + "/centers.csv");
+          check(tensorFile.open(QIODevice::WriteOnly), "centers");
+          QTextStream trace(&tensorFile);
+          trace.setRealNumberPrecision(16);
+          trace << "stage,frame,x,y,z,nx,ny,nz,value,E11,E22,E12,S11,S12\n";
+          tensorSample(trace, "sphere", 12);
+          mark("切换至 Ring。按单元形心变换张量，检查同一实体六个面的 E 与 S "
+               "分量一致");
+          transform(5, "Ring");
+          tensorSample(trace, "ring", 12);
+          mark("切换至会话球坐标，排除变形后再恢复默认单元方向");
+          transform(4, "Ball", false);
+          tensorSample(trace, "ballRest", 12);
+          transform(-1, {});
+          tensorSample(trace, "default", 12);
+          check(fileText(path) == fileText(fixture), "preserved input");
+          checkMcpFrame();
+          qInfo("E06Z PASS cylindrical and spherical results, pole, actual "
+                "displacement, vector projection, harmonic RF, centroid "
+                "tensors and MCP");
+          qInfo("cae_ui_e06_curved PASS");
+          return;
+        }
         if (scenario == 66) {
           QFile file(dir + "/display.csv");
           check(file.open(QIODevice::WriteOnly), "display trace");
@@ -1547,77 +1760,14 @@ $EndElements
         combo("fieldVector", variables->findData(name));
       };
       variable("tensor:C:E");
-      mark("选项 → 通用，调低不透明度。符号选项中加长箭头，观察实体内部的主轴");
-      action("commonPlotOptions");
-      auto common = qobject_cast<QTabWidget *>(get("superTabs"))->tabBar();
-      click(common, common->tabRect(2).center());
-      if (!qobject_cast<QCheckBox *>(get("superTranslucent"))->isChecked())
-        radio("superTranslucent");
-      qobject_cast<QSlider *>(get("opacitySlider"))->setValue(14);
-      wait();
-      button("superApply");
-      button("superCancel");
-      action("symbolOptionsAction");
-      qobject_cast<QSlider *>(get("arrowSize"))->setValue(16);
-      wait();
-      button("symbolOK");
+      transparency();
       QFile file(dir + "/bases.csv");
       check(file.open(QIODevice::WriteOnly), "trace");
       QTextStream out(&file);
       out.setRealNumberPrecision(16);
       out << "stage,frame,x,y,z,nx,ny,nz,value,E11,E22,E12,S11,S12\n";
       auto sample = [&](QString stage, int n = 12) {
-        auto actors = viewer_->renderer_->GetActors();
-        actors->InitTraversal();
-        vtkDataSet *data = nullptr;
-        while (auto actor = actors->GetNextActor())
-          if (auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
-              glyph && actor->GetVisibility() && glyph->GetSourceIndexing())
-            data = vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
-        check(std::abs(viewer_->actor_->GetProperty()->GetOpacity() - .14) <
-                  1e-6,
-              stage + " opacity");
-        check(data && data->GetNumberOfPoints() == n,
-              stage + " count " +
-                  QString::number(data ? data->GetNumberOfPoints() : -1));
-        auto dirs = data->GetPointData()->GetArray("SymbolDirection"),
-             vals = data->GetPointData()->GetArray("SymbolValue");
-        auto surf = viewer_->geom_->GetOutput();
-        check(dirs && vals && surf->GetNumberOfCells() == 12,
-              stage + " cell count");
-        for (int i = 0; i < n; ++i) {
-          double x[3], v[3];
-          data->GetPoint(i, x);
-          dirs->GetTuple(i, v);
-          out << stage << ',' << viewer_->current_time_step_index();
-          for (double a : x)
-            out << ',' << a;
-          for (double a : v)
-            out << ',' << a;
-          out << ',' << vals->GetComponent(i, 0);
-          for (auto name : {"E11", "E22", "E12", "S11", "S12"}) {
-            auto arr = surf->GetCellData()->GetArray(name);
-            check(arr, QString("component ") + name);
-            int count = 0;
-            double first = 0;
-            for (vtkIdType j = 0; j < surf->GetNumberOfCells(); ++j) {
-              double bounds[6];
-              surf->GetCellBounds(j, bounds);
-              if ((bounds[0] < 2.2) != (x[0] < 2.2))
-                continue;
-              double a = arr->GetComponent(j, 0);
-              if (!count)
-                first = a;
-              check(a == first, "surface disagreement");
-              ++count;
-            }
-            check(count == 6, "cell sides");
-            out << ',' << first;
-          }
-          out << '\n';
-        }
-        out.flush();
-        wait(950);
+        tensorSample(out, stage, n);
       };
       sample("principal");
       mark("选择全部直接分量。默认沿两实例各自的局部方向，左侧转 30°，右侧转 "

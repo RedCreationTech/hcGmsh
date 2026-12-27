@@ -180,15 +180,19 @@ void CaeViewports::watchScale(VtkViewer *v) {
             v->setProperty("caeOdbSource",
                            odbFiles.contains(v->current_file()));
             geometry->form = repo->numericForm();
-            auto configure = [v, repo](ComplexGeometry *geometry) {
+            auto configure = [this, v, repo](ComplexGeometry *geometry) {
               const auto source = v->current_file();
               const auto selection = repo->displayFrames.value(source);
-              const auto frame =
+              auto frame =
                   repo->sessionFrames.value(source).value(selection.name);
+              if (auto odb = odbFiles.value(source);
+                  odb && odb->datums.contains(selection.name))
+                frame = odb->datums.value(selection.name);
               geometry->displayAxes = selection.target;
               geometry->includeDeformation = selection.includeDeformation;
               geometry->movingFrame.reset();
-              if (frame.motion != SessionFrame::Fixed)
+              if (frame.motion != SessionFrame::Fixed ||
+                  frame.system != tensor::System::Cartesian)
                 geometry->movingFrame = frame;
             };
             configure(geometry);

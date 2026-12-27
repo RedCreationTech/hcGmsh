@@ -1,9 +1,13 @@
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include "CaeComplexField.h"
 #include <vtkCellData.h>
+#include <vtkCompositeDataIterator.h>
 #include <vtkDoubleArray.h>
 #include <vtkFieldData.h>
+#include <vtkInformation.h>
+#include <vtkInformationVector.h>
 #include <vtkMath.h>
+#include <vtkMultiBlockDataSet.h>
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
@@ -90,8 +94,8 @@ double ComplexGeometry::project(vtkPolyData *frame, const QString &key,
                             rotated ? real[j] * c + imag[j] * s
                                     : numeric.value({real[j], imag[j]}));
       // For magnitude and envelopes, projection and rotation do not commute.
-      toLocal(*displayAxes, real);
-      toLocal(*displayAxes, imag);
+      toLocal(nodeAxes(i), real);
+      toLocal(nodeAxes(i), imag);
     }
     for (int j = 0; j < n; ++j) {
       double re = real[j], im = imag[j];
@@ -113,16 +117,74 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
                                           vtkInformationVector **in,
                                           vtkInformationVector *out) {
   pairs.clear();
-  if (!Superclass::RequestCompositeData(request, in, out))
+  int extracted = 0;
+#ifdef GMP_ENABLE_GMSH_GUI
+  // Stage centroid coordinates only for position-dependent transforms.
+  // Keep reader data immutable and release volume metadata after extraction.
+  if (movingFrame && movingFrame->system != tensor::System::Cartesian) {
+    auto source = vtkMultiBlockDataSet::GetData(in[0], 0);
+    if (!source)
+      return 0;
+    vtkNew<vtkMultiBlockDataSet> staged;
+    staged->CopyStructure(source);
+    staged->GetFieldData()->ShallowCopy(source->GetFieldData());
+    auto it =
+        vtkSmartPointer<vtkCompositeDataIterator>::Take(source->NewIterator());
+    for (it->InitTraversal(); !it->IsDoneWithTraversal(); it->GoToNextItem()) {
+      auto grid = vtkDataSet::SafeDownCast(it->GetCurrentDataObject());
+      if (!grid)
+        continue;
+      auto copy = vtkSmartPointer<vtkDataSet>::Take(grid->NewInstance());
+      copy->ShallowCopy(grid);
+      tensor::attachCenters(copy, includeDeformation);
+      staged->SetDataSet(it, copy);
+    }
+    vtkNew<vtkInformation> info;
+    info->Copy(in[0]->GetInformationObject(0));
+    info->Set(vtkDataObject::DATA_OBJECT(), staged);
+    vtkNew<vtkInformationVector> vector;
+    vector->SetInformationObject(0, info);
+    vtkInformationVector *input[] = {vector.GetPointer()};
+    extracted = Superclass::RequestCompositeData(request, input, out);
+  } else
+#endif
+  {
+    extracted = Superclass::RequestCompositeData(request, in, out);
+  }
+  if (!extracted)
     return 0;
   auto surface = vtkPolyData::GetData(out);
 #ifdef GMP_ENABLE_GMSH_GUI
+  space.reset();
+  nodes.clear();
+  if (!movingFrame || movingFrame->system == tensor::System::Cartesian)
+    nodes.shrink_to_fit();
+  singular = false;
   if (movingFrame) {
     const auto pose =
         movingFrame->locate(surface, includeDeformation ? 1. : 0., false);
     displayAxes = pose ? tensor::Target(pose->basis) : std::nullopt;
+    if (pose && movingFrame->system != tensor::System::Cartesian) {
+      space = tensor::Spatial{movingFrame->system, pose->origin, pose->basis,
+                              includeDeformation};
+      const auto count = surface->GetNumberOfPoints();
+      auto u =
+          includeDeformation ? surface->GetPointData()->GetArray("U") : nullptr;
+      if (u &&
+          (u->GetNumberOfComponents() != 3 || u->GetNumberOfTuples() != count))
+        u = nullptr;
+      nodes.reserve(count);
+      for (vtkIdType i = 0; i < count; ++i) {
+        double p[3];
+        surface->GetPoint(i, p);
+        if (u)
+          for (int j = 0; j < 3; ++j)
+            p[j] += u->GetComponent(i, j);
+        nodes.push_back(space->at(p, &singular));
+      }
+    }
   }
-  tensor::transformSurface(surface, displayAxes);
+  tensor::transformSurface(surface, displayAxes, space, nodes, singular);
 #endif
   auto collect = [&](vtkDataSetAttributes *fields, QString prefix) {
     QStringList bases;
@@ -164,7 +226,7 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
       for (vtkIdType k = 0; k < input->GetNumberOfTuples(); ++k) {
         double v[3];
         input->GetTuple(k, v);
-        toLocal(*displayAxes, v);
+        toLocal(nodeAxes(k), v);
         projected->SetTuple(k, v);
       }
       points->AddArray(projected);

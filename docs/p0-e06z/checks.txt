@@ -1,0 +1,7 @@
+cae_ui_e06_curved
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06Z PASS cylindrical and spherical results, pole, actual displacement, vector projection, harmonic RF, centroid tensors and MCP
+cae_ui_e06_curved PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.41 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06Z PASS 10 vector states, 160 nodal samples, 48 centroid glyphs and 4 tensor states

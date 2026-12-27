@@ -134,6 +134,10 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
     const auto origin = datum["origin"].toArray(),
                axes = datum["axes"].toArray();
     SessionFrame frame;
+    if (datum["type"] == "CYLINDRICAL")
+      frame.system = tensor::System::Cylindrical;
+    if (datum["type"] == "SPHERICAL")
+      frame.system = tensor::System::Spherical;
     for (int j = 0; j < 3; ++j) {
       const auto row = axes.at(j).toArray();
       if (origin.size() != 3 || axes.size() != 3 || row.size() != 3) {

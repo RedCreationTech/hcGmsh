@@ -67,6 +67,14 @@ void CaeViewports::renderAxes(VtkViewer *v) {
     if (!db->datums.contains(name) && !local.contains(name))
       continue;
     vtkNew<vtkAxesActor> actor;
+    const auto frame =
+        local.contains(name) ? local.value(name) : db->datums.value(name);
+    if (frame.system != tensor::System::Cartesian) {
+      actor->SetXAxisLabelText("R");
+      actor->SetYAxisLabelText("θ");
+      if (frame.system == tensor::System::Spherical)
+        actor->SetZAxisLabelText("φ");
+    }
     const double length = .16 * v->geom_->GetOutput()->GetLength();
     actor->SetTotalLength(length, length, length);
     actor->PickableOff();
@@ -78,6 +86,18 @@ void CaeViewports::renderAxes(VtkViewer *v) {
       label->GetTextActor()->SetTextScaleModeToNone();
       auto style = label->GetCaptionTextProperty();
       style->SetFontSize(15);
+      if (frame.system != tensor::System::Cartesian) {
+        for (const auto &path : QStringList{
+                 QDir::fromNativeSeparators(qEnvironmentVariable("WINDIR")) +
+                     "/Fonts/arial.ttf",
+                 "/System/Library/Fonts/Supplemental/Arial.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"})
+          if (QFileInfo::exists(path)) {
+            style->SetFontFamily(VTK_FONT_FILE);
+            style->SetFontFile(path.toUtf8().constData());
+            break;
+          }
+      }
       style->ItalicOff();
       if (highlighted)
         style->SetColor(1., 0., 0.);
@@ -132,9 +152,13 @@ void CaeViewports::refreshCoordinateSystem(VtkViewer *v, double factor) {
     return;
   if (v == w->viewer_) {
     const QString warning = "当前帧随动坐标系不可用，结果按默认方向显示。";
-    if (geom->movingFrame && !geom->displayAxes)
+    const QString pole = "极轴上的方位角未定义，采用坐标系的零角方向。";
+    if (geom->singular)
+      w->statusBar()->showMessage(pole, 5000);
+    else if (geom->movingFrame && !geom->displayAxes)
       w->statusBar()->showMessage(warning, 5000);
-    else if (w->statusBar()->currentMessage() == warning)
+    else if (w->statusBar()->currentMessage() == warning ||
+             w->statusBar()->currentMessage() == pole)
       w->statusBar()->clearMessage();
   }
   const auto db = odbFiles.value(v->current_file());
@@ -220,14 +244,25 @@ void CaeViewports::createCoordinateSystem() {
   option(SessionFrame::Three, "跟随三个节点", "axesThree");
   option(SessionFrame::Circle, "跟随圆弧上的三个节点", "axesCircle");
   option(SessionFrame::Single, "跟随单个节点", "axesSingle");
-  auto kind = new QComboBox;
-  kind->addItem("直角坐标系");
-  form->addRow("类型", kind);
+  auto kinds = new QButtonGroup(setup);
+  auto types = new QHBoxLayout;
+  auto addType = [&](tensor::System type, QString key, QString label) {
+    auto button = new QRadioButton(label);
+    button->setObjectName(key);
+    kinds->addButton(button, static_cast<int>(type));
+    button->setChecked(type == tensor::System::Cartesian);
+    types->addWidget(button);
+  };
+  addType(tensor::System::Cartesian, "axesCartesian", "直角");
+  addType(tensor::System::Cylindrical, "axesCylindrical", "圆柱");
+  addType(tensor::System::Spherical, "axesSpherical", "球");
+  form->addRow("类型", types);
   auto prompt = new QWidget;
   layout->addWidget(prompt);
   auto row = new QHBoxLayout(prompt);
   row->setContentsMargins(0, 0, 0, 0);
   auto text = new QLabel;
+  text->setObjectName("sessionAxesPrompt");
   row->addWidget(text);
   auto xyz = new QLineEdit;
   xyz->setPlaceholderText("X, Y, Z");
@@ -261,6 +296,7 @@ void CaeViewports::createCoordinateSystem() {
   auto frame = std::make_shared<SessionFrame>();
   auto advance = [=] {
     static const QStringList labels{"原点", "X 轴上的点", "XY 平面上的点"};
+    static const QStringList polar{"原点", "R 轴上的点", "R–θ 平面上的点"};
     bool fixedMode = frame->motion == SessionFrame::Fixed;
     if (frame->motion == SessionFrame::Circle)
       text->setText(
@@ -268,9 +304,11 @@ void CaeViewports::createCoordinateSystem() {
     else if (frame->motion == SessionFrame::Single)
       text->setText("选择随动坐标系的原点节点");
     else
-      text->setText((fixedMode ? QString("选择节点或输入")
-                               : QString("在视口中选择节点作为")) +
-                    labels.at(points->size()));
+      text->setText(
+          (fixedMode ? QString("选择节点或输入")
+                     : QString("在视口中选择节点作为")) +
+          (frame->system == tensor::System::Cartesian ? labels : polar)
+              .at(points->size()));
     xyz->clear();
     xyz->setVisible(fixedMode);
     next->setVisible(fixedMode);
@@ -328,6 +366,7 @@ void CaeViewports::createCoordinateSystem() {
         return;
       }
       frame->motion = static_cast<SessionFrame::Motion>(motion->checkedId());
+      frame->system = static_cast<tensor::System>(kinds->checkedId());
       if (frame->motion != SessionFrame::Fixed) {
         auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
         if (geometry && (geometry->contains("P:U") ||

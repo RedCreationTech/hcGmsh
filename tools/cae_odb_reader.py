@@ -205,18 +205,31 @@ def check_axes(matrix, label):
     return matrix
 
 
-def cartesian_systems(assembly):
+def datum_systems(assembly):
     systems = {}
     for name, system in getattr(assembly, "datumCsyses", {}).items():
-        if str(system.coordSysType) != "CARTESIAN":
+        kind = str(system.coordSysType)
+        if kind == "CARTESIAN":
+            origin = system.localToGlobal((0., 0., 0.))
+            axes = [[a-b for a, b in zip(system.localToGlobal(e), origin)] for e in IDENTITY]
+        elif kind in ("CYLINDRICAL", "SPHERICAL"):
+            # localToGlobal for angular coordinates is not a linear rotation.
+            # The datum members are points on the reference axes.
+            if not all(hasattr(system, key) for key in ("origin", "xAxis", "yAxis", "zAxis")):
+                continue
+            origin = system.origin
+            axes = []
+            for point in (system.xAxis, system.yAxis, system.zAxis):
+                delta = [x-y for x, y in zip(point, origin)]
+                length = math.sqrt(sum(v*v for v in delta))
+                if not length:
+                    raise ValueError("Invalid datum axis at " + str(name))
+                axes.append([v/length for v in delta])
+        else:
             continue
-        # Use differences of points, so translated datums do not rotate
-        # stresses around the model origin. Only the reference axes are used.
-        origin = system.localToGlobal((0., 0., 0.))
-        axes = [[a-b for a, b in zip(system.localToGlobal(e), origin)] for e in IDENTITY]
         if len(origin) != 3 or not all(map(math.isfinite, origin)):
             raise ValueError("Invalid datum origin at " + str(name))
-        systems[name] = dict(origin=origin, axes=check_axes(axes, name))
+        systems[name] = dict(origin=origin, axes=check_axes(axes, name), type=kind)
     return systems
 
 
@@ -374,7 +387,7 @@ def convert(odb, target):
         db.write(f, records())
     return dict(steps=steps, tensor_fields=[k for k, v in specs.items() if v[4]],
                 nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
-                systems=cartesian_systems(odb.rootAssembly),
+                systems=datum_systems(odb.rootAssembly),
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))
 

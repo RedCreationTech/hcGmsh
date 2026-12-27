@@ -102,12 +102,19 @@ def open_odb(path, readOnly):
             origin = data.get("reference_origin", (8., 8., 8.))
             return tuple(origin[i] + sum(v * axis[i] for v, axis in zip(point, axes)) for i in range(3))
         systems["Plate-45"] = Obj(coordSysType="CARTESIAN", localToGlobal=to_world)
-        systems["Polar"] = Obj(coordSysType="CYLINDRICAL")
+        if "curved" in data:
+            for name, kind in data["curved"].items():
+                systems[name] = Obj(coordSysType=kind, origin=(1., -.5, .25),
+                                    xAxis=(1., 1.5, .25), yAxis=(1., -.5, 3.25),
+                                    zAxis=(5., -.5, .25))
+        else:
+            systems["Polar"] = Obj(coordSysType="CYLINDRICAL")
         frames = [frame for step in steps.values() for frame in step.frames]
         for i, f in enumerate(frames):
             if "tensor_angles" in data:
                 add_tensors(f, instances, data["tensor_angles"][i], i+1, "Broken" in source.name and i == 4)
-                continue
+                if "curved" not in data:
+                    continue
             if "rotation_degrees" in data:
                 rotations, reactions = [], []
                 for u in f.fieldOutputs["U"].values:

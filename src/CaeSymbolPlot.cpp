@@ -223,6 +223,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     if (auto geom = ComplexGeometry::SafeDownCast(v->geom_)) {
       opts.form = geom->form;
       opts.target = geom->displayAxes;
+      opts.space = geom->space;
     }
     if (scaled.contains(v)) {
       if (harmonic)
@@ -319,7 +320,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
             a[c] = 0.;
       }
       if (geometry && geometry->displayAxes) {
-        const auto &axes = *geometry->displayAxes;
+        const auto &axes = geometry->nodeAxes(i % size);
         const double local[] = {a[0], a[1], a[2]};
         for (int j = 0; j < 3; ++j)
           a[j] = local[0] * axes[0][j] + local[1] * axes[1][j] +

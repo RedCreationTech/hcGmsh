@@ -16,6 +16,11 @@ public:
   tensor::Target displayAxes;
   std::optional<SessionFrame> movingFrame;
   bool includeDeformation = true;
+  bool singular = false;
+  std::optional<tensor::Spatial> space;
+  const tensor::Basis &nodeAxes(vtkIdType i) const {
+    return space ? nodes[i] : *displayAxes;
+  }
   // Projected components are point data. The shape always uses world
   // vectors from the same frame, kept separate from the field selector.
   static int warpAssociation(vtkPolyData *frame, const char *name);
@@ -37,6 +42,7 @@ private:
     double bound = 0;
     mutable double componentBounds[3] = {};
   };
+  std::vector<tensor::Basis> nodes;
   QHash<QString, Pair> pairs;
 };
 } // namespace gmp
