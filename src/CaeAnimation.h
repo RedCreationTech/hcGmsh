@@ -36,31 +36,36 @@ struct Sequence {
     return fullCycle ? 2. * t - 1. : t;
   }
   double angle(bool fullCycle) const { return 180. * factor(fullCycle); }
-  bool prepare(const Options &o,
-               const std::vector<const std::vector<double> *> &tracks) {
+  struct Track {
+    const std::vector<double> *samples;
+    double scale;
+    Track(const std::vector<double> *data, double factor = 1.)
+        : samples(data), scale(factor) {}
+  };
+  bool prepare(const Options &o, const std::vector<Track> &tracks) {
     if (tracks.empty())
       return false;
     int count = 0;
     double lo = std::numeric_limits<double>::infinity(), hi = -lo, spacing = lo;
-    for (auto track : tracks) {
+    for (auto [track, scale] : tracks) {
       if (!track || track->empty())
         return false;
       count = std::max(count, int(track->size()));
       if (!o.byTime)
         continue;
       for (size_t i = 0; i < track->size(); ++i) {
-        double t = (*track)[i];
+        double t = (*track)[i] * scale;
         if (!std::isfinite(t))
           return false;
         if (i) {
-          double gap = t - (*track)[i - 1];
+          double gap = t - (*track)[i - 1] * scale;
           if (!(gap > 0))
             return false;
           spacing = std::min(spacing, gap);
         }
       }
-      lo = std::min(lo, track->front());
-      hi = std::max(hi, track->back());
+      lo = std::min(lo, track->front() * scale);
+      hi = std::max(hi, track->back() * scale);
     }
     if (count < 2)
       return false;
@@ -97,10 +102,11 @@ struct Sequence {
     int i = std::min(last - 1, int((t - firstTime) / step));
     return t - time(i) <= time(i + 1) - t ? i : i + 1;
   }
-  int frame(const std::vector<double> &times, bool byTime) const {
+  int frame(const std::vector<double> &times, bool byTime,
+            double scale = 1.) const {
     if (!byTime)
       return std::min(index, int(times.size()) - 1);
-    double t = time(index);
+    double t = time(index) / scale;
     auto it = std::lower_bound(times.begin(), times.end(), t);
     if (it == times.begin())
       return 0;

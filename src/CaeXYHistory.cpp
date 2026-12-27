@@ -674,6 +674,8 @@ void CaeViewports::historyOutput() {
           order << key;
         auto &s = draft[key];
         s.timeAxis = !frequency;
+        if (!frequency)
+          s.timeUnit = unit;
         s.temporary = !saveAs;
         s.xLabel = basis->currentText() + " " + unit;
         s.yLabel =

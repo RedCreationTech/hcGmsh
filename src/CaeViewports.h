@@ -464,7 +464,12 @@ class CaeViewports final : public QObject {
 
   bool shareAnimation = true, shareGroups = true;
   animation::Options movieOptions;
-  animation::Sequence sequence;
+  struct MovieSequence : animation::Sequence {
+    QHash<VtkViewer *, double> fields;
+    QHash<int, double> charts;
+    QString unit;
+  } sequence;
+  bool movieClock(MovieSequence &) const;
   QWidget *player = nullptr, *prompt = nullptr;
   QToolButton *playButton = nullptr;
   QLabel *counter = nullptr;
@@ -603,7 +608,7 @@ class CaeViewports final : public QObject {
   xy::Tracker tracker;
   QPointer<QDialog> historyWindow;
   QString historyJob;
-  bool prepareMovie(const animation::Options &, animation::Sequence &) const;
+  bool prepareMovie(const animation::Options &, MovieSequence &) const;
   bool movieEvent(MainWindow::PlaybackEvent);
   void movieFrame(int);
   void rebuildMovie();

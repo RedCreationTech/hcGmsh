@@ -1,0 +1,7 @@
+state,seconds,unit,cursor,field_frame,stored_ms,stored_s,x,y,width,height,highlight
+start,1,ms,1000,1,1000,1,937,170,257,370,#ae1670
+millis,2.75,ms,2750,3,3000,3,937,170,257,370,#ae1670
+last,5,ms,5000,5,5000,5,937,170,257,370,#ae1670
+mixed,1,s,1,1,1000,1,937,170,257,370,#ae1670
+overlay,3.25,s,3.25,3,3000,3,937,170,257,370,#ae1670
+peer,4.25,ms,4250,4,4000,4,937,170,257,370,#ae1670

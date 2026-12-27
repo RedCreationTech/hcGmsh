@@ -5,7 +5,6 @@
 namespace gmp {
 using animation::Mode;
 using animation::Options;
-using animation::Sequence;
 
 QList<int> CaeViewports::movieCharts() const {
   QList<int> ids;
@@ -51,7 +50,42 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
   return result;
 }
 
-bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
+// Read the submitted unit contract once per rebuild, never on a timer tick.
+// An unlabelled database can retain its native clock but cannot be combined
+// with a different or known time unit.
+bool CaeViewports::movieClock(MovieSequence &next) const {
+  QSet<QString> units;
+  auto factor = [&](const QString &unit) {
+    units.insert(unit);
+    double scale = history::timeScale(unit);
+    return scale ? scale : 1.;
+  };
+  QHash<VtkViewer *, QString> models;
+  for (const auto &p : peers)
+    models.insert(p.viewer, p.model);
+  for (auto v : movieViews()) {
+    const auto params =
+        lookup(models.value(v, w->active_model_name_), v->current_file())
+            .params;
+    auto contract =
+        QJsonDocument::fromJson(params.value("units").toByteArray()).object();
+    next.fields.insert(v, factor(contract.value("time").toString()));
+  }
+  for (int id : movieCharts())
+    next.charts.insert(id, factor(w->cae_xy_->timelineUnit(id)));
+  for (const auto &unit : std::as_const(units)) {
+    if (!history::timeScale(unit)) {
+      next.unit = unit;
+      return units.size() == 1;
+    }
+  }
+  if (!units.empty())
+    next.unit = "s";
+  return true;
+}
+
+bool CaeViewports::prepareMovie(const Options &options,
+                                MovieSequence &next) const {
   auto repo = w->cae_xy_;
   if (!repo)
     return false;
@@ -61,14 +95,16 @@ bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
   if (repo->plotting() ? repo->timeline(slot).size() < 2
                        : !movieViews().contains(w->viewer_))
     return false;
-  std::vector<const std::vector<double> *> tracks;
+  if (options.byTime && !movieClock(next))
+    return false;
+  std::vector<MovieSequence::Track> tracks;
   for (auto v : movieViews()) {
     if (options.byTime && !v->result_viewport_->time_based())
       return false;
-    tracks.push_back(&v->playback_times());
+    tracks.emplace_back(&v->playback_times(), next.fields.value(v, 1.));
   }
   for (int id : movieCharts())
-    tracks.push_back(&repo->timeline(id));
+    tracks.emplace_back(&repo->timeline(id), next.charts.value(id, 1.));
   return next.prepare(options, tracks);
 }
 
@@ -112,7 +148,8 @@ void CaeViewports::movieFrame(int position) {
   }
   for (auto v : views)
     v->set_time_step_index(
-        v->frame_at(sequence.frame(v->playback_times(), movieOptions.byTime)));
+        v->frame_at(sequence.frame(v->playback_times(), movieOptions.byTime,
+                                   sequence.fields.value(v, 1.))));
   auto repo = w->cae_xy_;
   for (auto it = repo->plots.byView.cbegin(); it != repo->plots.byView.cend();
        ++it) {
@@ -120,8 +157,9 @@ void CaeViewports::movieFrame(int position) {
     std::optional<double> time;
     if (charts.contains(id)) {
       auto &track = repo->timeline(id);
-      time = movieOptions.byTime ? sequence.time(sequence.index)
-                                 : track[sequence.frame(track, false)];
+      time = movieOptions.byTime
+                 ? sequence.time(sequence.index) / sequence.charts.value(id, 1.)
+                 : track[sequence.frame(track, false)];
     }
     repo->track(id, time, tracker);
   }
@@ -130,7 +168,10 @@ void CaeViewports::movieFrame(int position) {
       w->viewer_->frame_position(w->viewer_->current_time_step_index()));
   counter->setText(
       movieOptions.byTime
-          ? QString("时间  %1").arg(sequence.time(sequence.index), 0, 'g', 10)
+          ? QString("时间  %1 %2")
+                .arg(sequence.time(sequence.index), 0, 'g', 10)
+                .arg(sequence.unit)
+                .trimmed()
           : QString("帧  %1 / %2").arg(sequence.index).arg(sequence.last));
   counter->setProperty("index", sequence.index);
   refresh();
@@ -168,7 +209,7 @@ void CaeViewports::beginMovie(bool scale, bool phase) {
     for (auto view : movieViews())
       if (!view->result_viewport_->time_based())
         movieOptions.byTime = false;
-  Sequence next;
+  MovieSequence next;
   if (!prepareMovie(movieOptions, next)) {
     resetScale();
     w->statusBar()->showMessage("请检查场结果、时间范围和时间增量。", 4000);
@@ -351,7 +392,7 @@ void CaeViewports::animationTools() {
 void CaeViewports::rebuildMovie() {
   if (!movieActive)
     return;
-  Sequence next;
+  MovieSequence next;
   if (!prepareMovie(movieOptions, next)) {
     endMovie();
     w->statusBar()->showMessage("当前视口范围已改变，请重新设置时间历程。",
@@ -380,7 +421,10 @@ void CaeViewports::frameSelector() {
   d->setWindowTitle("帧选择器");
   auto layout = new QGridLayout(d);
   auto timed = !scaling && movieOptions.byTime;
-  layout->addWidget(new QLabel(timed ? "时间" : "帧"), 0, 0);
+  layout->addWidget(
+      new QLabel(timed ? QString("时间 %1").arg(sequence.unit).trimmed()
+                       : QString("帧")),
+      0, 0);
   auto input = new QLineEdit;
   input->setObjectName("moviePosition");
   input->setMaximumWidth(108);
@@ -472,6 +516,9 @@ void CaeViewports::animationOptions() {
   bool timed = true;
   for (auto view : movieViews())
     timed &= view->result_viewport_->time_based();
+  MovieSequence clock;
+  const bool compatible = movieClock(clock);
+  timed &= compatible;
   time->setEnabled(timed);
   frame->setChecked(!timed || !movieOptions.byTime);
   time->setChecked(timed && movieOptions.byTime);
@@ -511,8 +558,14 @@ void CaeViewports::animationOptions() {
   auto step = setting("时间增量", "movieIncrement", movieOptions.increment);
   auto lo = setting("最小时间", "movieMin", movieOptions.minimum);
   auto hi = setting("最大时间", "movieMax", movieOptions.maximum);
-  auto note = new QLabel(timed ? "按时间播放时显示最接近的已保存帧。"
-                               : "活动帧包含非时间坐标，请按帧播放。");
+  auto note = new QLabel(
+      !compatible
+          ? QString("时间单位缺失或无法换算，请按帧播放或排除相关视口。")
+      : !timed
+          ? QString("活动帧包含非时间坐标，请按帧播放。")
+          : QString("共同时间轴（%1），显示最接近的已保存帧。")
+                .arg(clock.unit.isEmpty() ? QString("原始单位") : clock.unit));
+  note->setObjectName("movieTimeNote");
   note->setWordWrap(true);
   form->addRow(note);
   auto scaleTab = new QWidget;
@@ -656,7 +709,7 @@ void CaeViewports::animationOptions() {
     opts.fullCycle = full->isChecked();
     opts.scaleFrames = count->value();
     opts.byTime = time->isChecked();
-    Sequence next;
+    MovieSequence next;
     if ((opts.byTime &&
          (!step(opts.increment) || !lo(opts.minimum) || !hi(opts.maximum))) ||
         ((movieActive ||

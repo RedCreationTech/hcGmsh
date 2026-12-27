@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeXYWorkspace.h"
+#include "CaeHistory.h"
 #include "CaeXYAxisEditor.h"
 #include "CaeXYChartEditor.h"
 #include "CaeXYCurveEditor.h"
@@ -386,8 +387,13 @@ class XYChart final : public QWidget {
     // A narrow tile still has its viewport title and the main menu commands.
     bool tools = objectName() == "xyChart" && width() >= 470 && height() >= 150;
     for (int i = 0; i < layout()->count(); ++i) {
-      if (auto widget = layout()->itemAt(i)->widget())
-        widget->setVisible(widget == caption ? height() >= 150 : tools);
+      if (auto widget = layout()->itemAt(i)->widget()) {
+        const bool showBack = widget == back && objectName() == "xyChart" &&
+                              width() >= back->sizeHint().width() + 80 &&
+                              height() >= 150;
+        widget->setVisible(widget == caption ? height() >= 150
+                                             : tools || showBack);
+      }
     }
   }
   void drawTracker(QPainter &p) {
@@ -571,6 +577,7 @@ public:
     back->setObjectName("xyBack");
     top->addWidget(back);
   }
+  QString timeUnit;
   std::vector<double> times;
   std::optional<double> cursor;
   xy::Tracker tracker;
@@ -583,10 +590,38 @@ public:
     extremes.clear();
     dragging = false;
     names = keys;
+    // Normalize a mixed plot only in its display copies. Saved XY data,
+    // including the acquisition times of parametric curves, stay untouched.
+    QSet<QString> units;
     for (const auto &name : names) {
-      const auto &s = source.constFind(name).value();
+      const auto &series = source.constFind(name).value();
+      if (series.timed())
+        units.insert(series.timeUnit);
+    }
+    bool mixed = units.size() > 1;
+    bool incompatible = mixed && std::any_of(units.cbegin(), units.cend(),
+                                             [](const QString &u) {
+                                               return !history::timeScale(u);
+                                             });
+    timeUnit = units.empty() ? QString()
+               : mixed       ? QString("s")
+                             : *units.cbegin();
+    for (const auto &name : names) {
+      auto s = source.constFind(name).value();
+      if (mixed && !incompatible && s.timed() && s.timeUnit != timeUnit) {
+        const double factor = history::timeScale(s.timeUnit);
+        if (s.timeAxis) {
+          for (auto &p : s.points)
+            p.rx() *= factor;
+          s.xLabel = s.xLabel.chopped(s.timeUnit.size()) + timeUnit;
+        } else {
+          for (auto &t : s.sampleTimes)
+            t *= factor;
+        }
+        s.timeUnit = timeUnit;
+      }
       if (curves.empty()) {
-        auto first = s.points.first();
+        auto first = s.points.constFirst();
         bounds[0] = {first.x(), first.x()};
         bounds[1] = {first.y(), first.y()};
         labels[0] = s.xLabel;
@@ -600,19 +635,23 @@ public:
       extremes.append(xy::Extremes(s.points));
       if (!s.timeAxis && s.timed())
         times.insert(times.end(), s.sampleTimes.cbegin(), s.sampleTimes.cend());
-      for (auto p : s.points) {
+      for (auto p : std::as_const(s.points)) {
         if (s.timeAxis)
           times.push_back(p.x());
         bounds[0].include(p.x());
         bounds[1].include(p.y());
       }
     }
+    if (incompatible)
+      times.clear();
     if (!times.empty()) {
       std::sort(times.begin(), times.end());
       times.erase(std::unique(times.begin(), times.end()), times.end());
     }
-    caption->setText(QString("XYPlot-%1    ").arg(slot + 1) +
-                     names.join("  /  "));
+    caption->setText(
+        (incompatible ? QString("时间单位无法换算，无法同步播放 · ")
+                      : QString()) +
+        QString("XYPlot-%1    ").arg(slot + 1) + names.join("  /  "));
     caption->setToolTip(Qt::convertFromPlainText(names.join("\n")));
     setProperty("curves", names);
     if (!names.empty())
@@ -829,6 +868,10 @@ void CaeXYWorkspace::editAutoColors() {
     optionsEditor->close();
   optionsEditor = new xy::AutoColors(host, palette);
   optionsEditor->open();
+}
+QString CaeXYWorkspace::timelineUnit(int id) const {
+  auto plot = id == slot ? chart : peers.value(id).plot;
+  return plot ? static_cast<XYChart *>(plot)->timeUnit : QString();
 }
 const std::vector<double> &CaeXYWorkspace::timeline(int id) const {
   auto plot = id == slot ? chart : peers.value(id).plot;

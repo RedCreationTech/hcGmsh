@@ -129,6 +129,7 @@ VOLUMES = [
     ("p0-e06al", "E06AL", "从视口拾取显示组", "点选、穿透框选与列表编辑，对照同号对象、正背面、裁剪后单元与独立节点。"),
     ("p0-e06am", "E06AM", "跨库联动显示组", "对比两份库中的同名集合和缺失标签，核对公共项、高亮、拾取、独立撤销和取消编辑。"),
     ("p0-e07aa", "E07AA", "联动视口的公共变量", "按三份归档筛选历史和场变量，检查交集、排除、重新应用、异常恢复和多选曲线。"),
+    ("p0-e07ab", "E07AB", "跨单位时间历程动画", "用秒制与毫秒制结果对照按帧和按时间播放，检查视口排除、单图与叠图的时间线和采样标记。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -286,6 +287,7 @@ def build():
                   ROOT / "tests/verify_picked_groups.py", DOCS / "p0-e06al/groups.xml",
                   ROOT / "tests/verify_linked_groups.py", DOCS / "p0-e06am/groups.xml",
                   ROOT / "tests/verify_common_outputs.py",
+                  ROOT / "tests/verify_time_units.py", DOCS / "p0-e07ab/clocks.gmp.yaml",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

@@ -16,6 +16,8 @@ struct Series {
   bool timeAxis = false, temporary = false;
   // Parametric histories retain acquisition order even when X reverses.
   QList<double> sampleTimes;
+  // Acquisition unit survives an axis swap or a parametric combine.
+  QString timeUnit;
   bool timed() const {
     return timeAxis ||
            (!sampleTimes.empty() && sampleTimes.size() == points.size());

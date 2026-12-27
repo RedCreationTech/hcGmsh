@@ -148,7 +148,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "boolean",
                               "picking",
                               "linked_groups",
-                              "common_outputs"}[scenario],
+                              "common_outputs",
+                              "time_units"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -180,7 +181,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 82   ? "E07AA"
+      qInfo().noquote() << (scenario == 83   ? "E07AB"
+                            : scenario == 82 ? "E07AA"
                             : scenario == 81 ? "E06AM"
                             : scenario == 80 ? "E06AL"
                             : scenario == 79 ? "E06AK"
@@ -6381,22 +6383,31 @@ $EndElements
   }
   if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
       scenario == 50 || scenario == 51 || scenario == 52 || scenario == 53 ||
-      scenario == 82) {
+      scenario == 82 || scenario == 83) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
                           "138 已完成的三个作业");
     QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/";
-    for (QString batch : {"p0-e05b", "p0-e05c", "p0-e07d", "p0-e06d"}) {
+    QStringList batches{"p0-e05b", "p0-e07d"};
+    if (scenario == 83)
+      batches << "p0-e07ab";
+    else
+      batches << "p0-e05c" << "p0-e06d";
+    for (QString batch : batches) {
       auto path = dir + "/" + batch + "/";
       check(QDir().mkpath(path), "fixture folder");
-      for (QString name : batch == "p0-e06d"
-                              ? QStringList{"linked.gmp.yaml"}
-                              : QStringList{"field.e", "history.csv"})
+      for (QString name :
+           batch == "p0-e06d" ? QStringList{"linked.gmp.yaml"}
+           : batch == "p0-e07ab"
+               ? QStringList{"clocks.gmp.yaml", "field.e", "history.csv"}
+               : QStringList{"field.e", "history.csv"})
         check(QFile::copy(docs + batch + "/" + name, path + name),
               "archive copy");
     }
-    check(load_project(dir + "/p0-e06d/linked.gmp.yaml"), "linked archive");
+    check(load_project(dir + (scenario == 83 ? "/p0-e07ab/clocks.gmp.yaml"
+                                             : "/p0-e06d/linked.gmp.yaml")),
+          "linked archive");
     module(10);
     button("caeJobs");
     cell(0, 0);
@@ -6499,9 +6510,11 @@ $EndElements
       button("caeArrows");
       qInfo("E06G PASS displacement glyph endpoints 0 and 0.0004 at 500x");
     }
-    if (scenario < 48 || scenario == 82) {
-      mark("垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
-           "Push。区分两个同名 Run 和不同的帧数");
+    if (scenario < 48 || scenario == 82 || scenario == 83) {
+      mark(scenario == 83
+               ? "垂直平铺。加入 Mechanical 的 Run 和 Push，检查作业名与帧数"
+               : "垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
+                 "Push。区分两个同名 Run 和不同的帧数");
       add("Run");
       add("Push");
     }
@@ -8123,6 +8136,226 @@ $EndElements
       button("stageTool_fit");
     };
     verify("initial", 0, 6, 6, 4);
+    if (scenario == 83) {
+      auto options = [&] {
+        button("movieOptions");
+        auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+        return qobject_cast<QLabel *>(get("movieTimeNote"))->text();
+      };
+      auto seek = [&](double at) {
+        button("movieSelector");
+        input("moviePosition", QString::number(at));
+        qobject_cast<QLineEdit *>(get("moviePosition"))->editingFinished();
+        wait(560);
+        auto actual = qobject_cast<QLineEdit *>(get("moviePosition"))->text();
+        check(actual.toDouble() == at, "selector " + actual);
+        button("movieSelectorClose");
+      };
+      auto counter = [&](double at) {
+        auto label = qobject_cast<QLabel *>(get("movieCounter"));
+        check(label->text().endsWith(" s") &&
+                  label->text().simplified().section(' ', 1, 1).toDouble() ==
+                      at &&
+                  !playback_timer_->isActive(),
+              "paused " + label->text());
+      };
+      mark("动画 → 时间历程。按帧前进一步。两份 Run 到 F1，分别对应 1 秒和 "
+           "1000 毫秒");
+      command("animateHistory");
+      button("movieFirst");
+      button("movieNext");
+      verify("by-frame", 0, 1, 1, 1);
+      mark("动画选项 → 时间历程。Push "
+           "归档缺少时间单位，按时间不可选，按帧仍可用");
+      check(options().contains("单位缺失") &&
+                !get("movieTimeBased")->isEnabled() &&
+                get("movieFrameBased")->isEnabled(),
+            "missing unit");
+      wait(1100);
+      button("movieCancel");
+      mark("联动视口管理器开启联动，保留动画，排除视口三。Push 保持 F1");
+      command("linkManager");
+      toggle("linkEnabled");
+      toggle("linkPane3");
+      button("linkOK");
+      mark("动画选项选择按时间。共同时间轴以秒为单位，自动增量为 1 秒");
+      check(options().contains("（s）") && get("movieTimeBased")->isEnabled(),
+            "seconds clock");
+      toggle("movieTimeBased");
+      button("movieApply");
+      button("movieOK");
+      button("movieNext");
+      counter(1);
+      verify("auto", 0, 1, 1, 1);
+      mark(
+          "使用帧选择器定位 6 秒。两份结果都到达末帧，毫秒库的原始时间为 6000");
+      seek(6);
+      counter(6);
+      verify("end", 0, 6, 6, 1);
+      mark("指定时间增量 0.25 秒，最小 1 秒，最大 5 秒。应用后检查首尾");
+      options();
+      for (auto key : QStringList{"movieIncrement", "movieMin", "movieMax"}) {
+        toggle(key + "Auto");
+        input(key, key == "movieIncrement" ? "0.25"
+                   : key == "movieMin"     ? "1"
+                                           : "5");
+      }
+      button("movieOK");
+      button("movieFirst");
+      counter(1);
+      verify("minimum", 0, 1, 1, 1);
+      button("movieLast");
+      counter(5);
+      verify("maximum", 0, 5, 5, 1);
+      mark("定位 2.5 秒。场图选取较早的等距采样点，两库都显示 F2");
+      seek(2.5);
+      counter(2.5);
+      verify("tie", 0, 2, 2, 1);
+      mark("下一帧到 2.75 秒。两个场图同时切换到 F3，不生成插值场");
+      button("movieNext");
+      counter(2.75);
+      verify("nearest", 0, 3, 3, 1);
+      mark("排除毫秒库后跳到 5 秒。重新纳入，同步到 5000 毫秒");
+      auto exclude = [&] {
+        command("linkManager");
+        toggle("linkSecond");
+        button("linkOK");
+      };
+      exclude();
+      button("movieLast");
+      verify("frozen", 0, 5, 3, 1);
+      exclude();
+      counter(5);
+      verify("rejoined", 0, 5, 5, 1);
+      button("movieDone");
+      auto historyCurve = [&](QString key) {
+        command("resultHistoryAction");
+        input("historyFilter", "ux_right");
+        button("historySave");
+        input("xySaveName", key);
+        button("xySaveOK");
+        button("historyClose");
+        check(cae_xy_->data().contains(key), "save " + key);
+      };
+      mark("结果 → 历史输出。保存 Thermal 右端位移为 Seconds，保留秒制采样");
+      historyCurve("Seconds");
+      mark("激活第二视口。保存同名历史量为 Millis，保留七个毫秒制样本");
+      choose(1);
+      verifyJobs();
+      auto revision = model_session_.revision();
+      historyCurve("Millis");
+      auto &data = cae_xy_->data();
+      check(data.value("Seconds").timeUnit == "s" &&
+                data.value("Millis").timeUnit == "ms" &&
+                data.value("Millis").points.at(3).x() == 3000,
+            "time metadata");
+      auto plot = [&](bool both) {
+        command("xyManagerAction");
+        pickXY("xyList", "Millis");
+        if (both)
+          pickXY("xyList", "Seconds", true);
+        button("xyPlot");
+        button("xyClose");
+        wait(700);
+      };
+      mark("绘制 Millis。窄视口点击返回模型视图。关闭已排除的 Push 视口后重绘");
+      plot(false);
+      button("xyBack");
+      check(!cae_xy_->plotting(), "narrow return");
+      auto closePush = pane(2)->findChild<QToolButton *>("peerDelete");
+      check(closePush && closePush->isVisible(), "close push");
+      click(closePush, closePush->rect().center());
+      plot(false);
+      auto chart = get("xyChart");
+      command("animateHistory");
+      button("movieFirst");
+      options();
+      auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(3).center());
+      toggle("trackerHighlight");
+      button("movieOK");
+      QFile recordXY(dir + "/tracker.csv");
+      check(recordXY.open(QIODevice::WriteOnly), "tracker file");
+      QTextStream xyLog(&recordXY);
+      xyLog << "state,seconds,unit,cursor,field_frame,stored_ms,stored_s,x,y,"
+               "width,height,highlight\n";
+      auto tracking = [&](QString state, double at, bool mixed, int expected) {
+        counter(at);
+        auto raw = chart->property("trackerTime");
+        auto image = chart->grab();
+        auto area = chart->property("plotArea").toRectF();
+        auto pt = chart->mapTo(this, QPoint(0, 0));
+        auto color = QString("#ae1670");
+        QString unit = mixed ? "s" : "ms";
+        auto ms = data.value("Millis").points.at(expected);
+        auto sec = data.value("Seconds").points.at(expected);
+        check(raw.isValid() && raw.toDouble() == at * (mixed ? 1 : 1000) &&
+                  chart->property("xTitle").toString().endsWith(" " + unit) &&
+                  !image.isNull() && area.isValid() &&
+                  view(0)->current_time_step_index() == expected &&
+                  ms.x() == 1000 * expected && sec.x() == expected,
+              state + " " + raw.toString() + " " +
+                  chart->property("xTitle").toString());
+        xyLog << state << "," << at << "," << unit << "," << raw.toDouble()
+              << "," << view(0)->current_time_step_index() << "," << ms.x()
+              << "," << sec.x() << "," << pt.x() + area.x() << ","
+              << pt.y() + area.y() << "," << area.width() << ","
+              << area.height() << "," << color << "\n";
+        xyLog.flush();
+        wait(930);
+      };
+      tracking("start", 1, false, 1);
+      mark("定位 2.75 秒。右图时间线为 2750 毫秒，点标记在 3000 毫秒，左图为 "
+           "F3");
+      seek(2.75);
+      tracking("millis", 2.75, false, 3);
+      mark("前进至上限。5 秒对应 5000 毫秒。完成后清除标记");
+      button("movieLast");
+      tracking("last", 5, false, 5);
+      button("movieDone");
+      check(!chart->property("trackerTime").isValid(), "clear cursor");
+      mark("多选 Millis 和 Seconds "
+           "同图绘制。显示副本统一为秒，源曲线保留原单位");
+      plot(true);
+      check(cae_xy_->plotted().size() == 2 &&
+                chart->property("xTitle").toString().endsWith(" s"),
+            "combined axis " + chart->property("xTitle").toString());
+      command("animateHistory");
+      button("movieFirst");
+      tracking("mixed", 1, true, 1);
+      mark("定位 3.25 秒。两条曲线的符号取 3 秒样本，两个来源仍为 3 和 3000");
+      seek(3.25);
+      tracking("overlay", 3.25, true, 3);
+      button("movieDone");
+      mark("单独重绘 Millis，恢复毫秒横轴。激活第一视口，用场图反向驱动曲线");
+      plot(false);
+      choose(0);
+      chart = pane(1)->findChild<QWidget *>("xyPeerChart");
+      check(chart && chart->isVisible(), "peer chart");
+      command("animateHistory");
+      button("movieFirst");
+      seek(4.25);
+      tracking("peer", 4.25, false, 4);
+      button("movieDone");
+      check(!chart->property("trackerTime").isValid(), "peer cleanup");
+      mark("切回第二视口并返回模型视图。MCP 核对作业编号和只读接口");
+      choose(1);
+      button("xyBack");
+      verifyJobs();
+      check(model_session_.revision() == revision, "model revision");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E07AB PASS mixed time units, missing metadata, range, exclusion, "
+            "nearest samples, XY clocks, source preservation and MCP");
+      qInfo("cae_ui_e07_time_units PASS");
+      return;
+    }
     if (scenario == 82) {
       auto box = [&](QString key) {
         return qobject_cast<QCheckBox *>(get(key));

@@ -182,6 +182,7 @@ int main(int argc, char** argv) {
   {
     xy::Series a, b, out;
     a.timeAxis = b.timeAxis = true;
+    a.timeUnit = b.timeUnit = "ms";
     a.points = {{0, 0}, {1, 1}, {3, 9}};
     b.points = {{1, 4}, {2, 6}, {4, 10}};
     QMap<QString, xy::Series> data{{"a", a}, {"b", b}, {"k\\\"", a}};
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
     CHECK(eval(R"(combine("a","b"))"));
     CHECK((out.points ==
            QList<QPointF>{{0, 4}, {1, 4}, {5, 6}, {9, 8}, {9, 10}}));
+    CHECK(out.timeUnit == "ms");
     CHECK(!out.timeAxis && out.nearest(3.65) == 4 && out.nearest(2.5) == 2);
     CHECK((out.sampleTimes == QList<double>{0, 1, 2, 3, 4}));
     data.insert("curve", out);
@@ -434,6 +436,31 @@ int main(int argc, char** argv) {
       }
     }
     qInfo("E06M PASS half/full cycles, ten phase projections");
+  }
+  {
+    animation::Sequence clock;
+    animation::Options options;
+    options.byTime = true;
+    const std::vector<double> sec{0, 1, 3}, ms{0, 500, 3000}, min{0, 1},
+        hr{0, .025};
+    CHECK(clock.prepare(options, {{&sec},
+                                  {&ms, history::timeScale("ms")},
+                                  {&min, history::timeScale("min")},
+                                  {&hr, history::timeScale("h")}}));
+    CHECK(clock.last == 180 && clock.step == .5 && clock.endTime == 90);
+    clock.index = 3;
+    CHECK(clock.frame(ms, true, .001) == 1);
+    clock.index = 4;
+    CHECK(clock.frame(ms, true, .001) == 2 && clock.frame(sec, true) == 1);
+    clock.index = 61;
+    CHECK(clock.frame(min, true, 60) == 1 && clock.frame(hr, true, 3600) == 0);
+    CHECK(!clock.prepare(options, {{&hr, 0.}}));
+    CHECK(!clock.prepare(options, {{&ms, std::numeric_limits<double>::max()}}));
+    options.byTime = false;
+    CHECK(clock.prepare(options, {{&ms, .001}, {&hr, 3600}}) &&
+          clock.last == 2);
+    qInfo("E07AB PASS seconds, milliseconds, minutes, hours, nearest frames, "
+          "invalid scales and independent frame mode");
   }
   {
     xy::Series samples;

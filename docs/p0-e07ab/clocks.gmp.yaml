@@ -1,0 +1,63 @@
+# Derived fixture. Mechanical Run uses ms. Push intentionally lacks an archived time unit.
+# Each Run has a separate job ID and result file. Keep the adjacent field archives.
+schema_version: 2
+version: 2
+model_name: Thermal
+unit_contract:
+  name: SI
+  length: m
+  force: N
+  mass: kg
+  pressure: Pa
+  temperature: K
+  time: s
+model:
+  Jobs:
+    - name: Run
+      kind: Jobs
+      status: ready
+      params:
+        archived: true
+        status: Completed
+        job_id: job_20261227_091143_ng3w2k
+        exodus: ../p0-e05b/field.e
+        csv: ../p0-e05b/history.csv
+        units: '{"name":"SI","time":"s","length":"m","pressure":"Pa","temperature":"K","history_units":{"ux_right":"m","T_mean":"K","sxx_mean":"Pa"}}'
+        step_times: '[{"name":"Load","begin":0,"end":2},{"name":"Hold","begin":2,"end":4},{"name":"Release","begin":4,"end":6}]'
+other_models:
+  - model_name: Mechanical
+    workspace_id: 81ea642c-13ed-4fb6-aba3-8b40f49bc7e0
+    schema_version: 2
+    version: 2
+    unit_contract:
+      name: SI
+      length: m
+      force: N
+      mass: kg
+      pressure: Pa
+      temperature: K
+      time: ms
+    model:
+      Jobs:
+        - name: Run
+          kind: Jobs
+          status: ready
+          params:
+            archived: true
+            status: Completed
+            job_id: job_20261227_091642_wn6urh
+            exodus: ./field.e
+            csv: ./history.csv
+            units: '{"name":"SI","time":"ms","length":"m","pressure":"Pa","temperature":"K","history_units":{"ux_right":"m","T_mean":"K","sxx_mean":"Pa","left_reaction_x":"N","left_reaction_y":"N","left_reaction_z":"N"}}'
+            step_times: '[{"name":"Force","begin":0,"end":2000},{"name":"Couple","begin":2000,"end":4000},{"name":"Release","begin":4000,"end":6000}]'
+        - name: Push
+          kind: Jobs
+          status: ready
+          params:
+            archived: true
+            status: Completed
+            job_id: job_20261227_102200_nplhgo
+            exodus: ../p0-e07d/field.e
+            csv: ../p0-e07d/history.csv
+            units: '{"name":"SI","length":"m","pressure":"Pa","force":"N","history_units":{"tip_z":"m","left_reaction":"N","right_reaction":"N"}}'
+            step_times: '[{"name":"Push","begin":0,"end":1}]'

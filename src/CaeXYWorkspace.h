@@ -115,6 +115,7 @@ class CaeXYWorkspace final : public QObject {
   bool exchanging = false;
   int slot = 0;
   QWidget *attachPeer(QWidget *model);
+  QString timelineUnit(int id) const;
   const std::vector<double> &timeline(int id) const;
   void track(int id, std::optional<double> time, const xy::Tracker &style);
   void renderPlots();

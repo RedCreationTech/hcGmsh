@@ -1,0 +1,11 @@
+cae_ui_e07_time_units
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+E07AB PASS mixed time units, missing metadata, range, exclusion, nearest samples, XY clocks, source preservation and MCP
+cae_ui_e07_time_units PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.38 sec
+E07AB PASS seconds, milliseconds, minutes, hours, nearest frames, invalid scales and independent frame mode
+E07AB PASS 30 field readings, original nodal arrays and history samples
+E07AB PASS 6 XY clocks, individual and overlay units, original sample times
+E07AB PASS millis clip 79.50s, cursor 2.75s, 1 markers at F3
+E07AB PASS overlay clip 92.75s, cursor 3.25s, 2 markers at F3
+E07AB PASS peer clip 104.65s, cursor 4.25s, 1 markers at F4

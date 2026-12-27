@@ -1,0 +1,153 @@
+{
+  "movie": "E07AB.mp4",
+  "sha256": "62032bb0f98565c38da28f167e7d003886cad52aa8dc74ac80b5cd7fe4bb7bb6",
+  "groups": [
+    {
+      "id": "time_units",
+      "title": "跨单位动画",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07AB-01",
+      "group": "time_units",
+      "title": "打开归档，在作业管理器查看 Thermal / Run 的场结果",
+      "start": 0.0,
+      "end": 3.45
+    },
+    {
+      "id": "E07AB-02",
+      "group": "time_units",
+      "title": "垂直平铺。加入 Mechanical 的 Run 和 Push，检查作业名与帧数",
+      "start": 3.45,
+      "end": 9.8
+    },
+    {
+      "id": "E07AB-03",
+      "group": "time_units",
+      "title": "动画 → 时间历程。按帧前进一步。两份 Run 到 F1，分别对应 1 秒和 1000 毫秒",
+      "start": 9.8,
+      "end": 13.1
+    },
+    {
+      "id": "E07AB-04",
+      "group": "time_units",
+      "title": "动画选项 → 时间历程。Push 归档缺少时间单位，按时间不可选，按帧仍可用",
+      "start": 13.1,
+      "end": 16.7
+    },
+    {
+      "id": "E07AB-05",
+      "group": "time_units",
+      "title": "联动视口管理器开启联动，保留动画，排除视口三。Push 保持 F1",
+      "start": 16.7,
+      "end": 19.8
+    },
+    {
+      "id": "E07AB-06",
+      "group": "time_units",
+      "title": "动画选项选择按时间。共同时间轴以秒为单位，自动增量为 1 秒",
+      "start": 19.8,
+      "end": 25.25
+    },
+    {
+      "id": "E07AB-07",
+      "group": "time_units",
+      "title": "使用帧选择器定位 6 秒。两份结果都到达末帧，毫秒库的原始时间为 6000",
+      "start": 25.25,
+      "end": 28.95
+    },
+    {
+      "id": "E07AB-08",
+      "group": "time_units",
+      "title": "指定时间增量 0.25 秒，最小 1 秒，最大 5 秒。应用后检查首尾",
+      "start": 28.95,
+      "end": 37.45
+    },
+    {
+      "id": "E07AB-09",
+      "group": "time_units",
+      "title": "定位 2.5 秒。场图选取较早的等距采样点，两库都显示 F2",
+      "start": 37.45,
+      "end": 41.35
+    },
+    {
+      "id": "E07AB-10",
+      "group": "time_units",
+      "title": "下一帧到 2.75 秒。两个场图同时切换到 F3，不生成插值场",
+      "start": 41.35,
+      "end": 43.75
+    },
+    {
+      "id": "E07AB-11",
+      "group": "time_units",
+      "title": "排除毫秒库后跳到 5 秒。重新纳入，同步到 5000 毫秒",
+      "start": 43.75,
+      "end": 51.6
+    },
+    {
+      "id": "E07AB-12",
+      "group": "time_units",
+      "title": "结果 → 历史输出。保存 Thermal 右端位移为 Seconds，保留秒制采样",
+      "start": 51.6,
+      "end": 55.45
+    },
+    {
+      "id": "E07AB-13",
+      "group": "time_units",
+      "title": "激活第二视口。保存同名历史量为 Millis，保留七个毫秒制样本",
+      "start": 55.45,
+      "end": 61.5
+    },
+    {
+      "id": "E07AB-14",
+      "group": "time_units",
+      "title": "绘制 Millis。窄视口点击返回模型视图。关闭已排除的 Push 视口后重绘",
+      "start": 61.5,
+      "end": 76.3
+    },
+    {
+      "id": "E07AB-15",
+      "group": "time_units",
+      "title": "定位 2.75 秒。右图时间线为 2750 毫秒，点标记在 3000 毫秒，左图为 F3",
+      "start": 76.3,
+      "end": 80.1
+    },
+    {
+      "id": "E07AB-16",
+      "group": "time_units",
+      "title": "前进至上限。5 秒对应 5000 毫秒。完成后清除标记",
+      "start": 80.1,
+      "end": 82.5
+    },
+    {
+      "id": "E07AB-17",
+      "group": "time_units",
+      "title": "多选 Millis 和 Seconds 同图绘制。显示副本统一为秒，源曲线保留原单位",
+      "start": 82.5,
+      "end": 89.6
+    },
+    {
+      "id": "E07AB-18",
+      "group": "time_units",
+      "title": "定位 3.25 秒。两条曲线的符号取 3 秒样本，两个来源仍为 3 和 3000",
+      "start": 89.6,
+      "end": 94.0
+    },
+    {
+      "id": "E07AB-19",
+      "group": "time_units",
+      "title": "单独重绘 Millis，恢复毫秒横轴。激活第一视口，用场图反向驱动曲线",
+      "start": 94.0,
+      "end": 105.9
+    },
+    {
+      "id": "E07AB-20",
+      "group": "time_units",
+      "title": "切回第二视口并返回模型视图。MCP 核对作业编号和只读接口",
+      "start": 105.9,
+      "end": 113.75
+    }
+  ]
+}

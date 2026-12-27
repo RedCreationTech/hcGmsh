@@ -219,6 +219,7 @@ Series filterSeries(const QString &name, const Series &source,
     std::reverse(values.begin(), values.end());
   }
   Series out;
+  out.timeUnit = grid.timeUnit;
   out.timeAxis = grid.timeAxis;
   out.xLabel = grid.xLabel;
   out.yLabel = grid.yLabel;

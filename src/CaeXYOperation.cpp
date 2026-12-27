@@ -209,6 +209,7 @@ Value applyOp(const QString &op, const QList<Value> &args) {
   }
   if (op == "append") {
     Series out;
+    out.timeUnit = base->timeUnit;
     out.xLabel = base->xLabel;
     out.yLabel = base->yLabel;
     bool time = true;
@@ -252,11 +253,13 @@ Value applyOp(const QString &op, const QList<Value> &args) {
       combine ? args[1].data.yLabel
               : (count == 2 && (a.number() || args[1].number()) ? base->yLabel
                                                                 : op + "(Y)");
+  out.timeUnit = base->timeUnit;
   out.timeAxis = timed && !combine;
   if (same && !base->sampleTimes.isEmpty()) {
     out.sampleTimes = base->sampleTimes;
     for (const auto &v : args)
-      if (!v.number() && v.data.sampleTimes != base->sampleTimes)
+      if (!v.number() && (v.data.sampleTimes != base->sampleTimes ||
+                          v.data.timeUnit != base->timeUnit))
         out.sampleTimes.clear();
   }
   const int n = same ? base->points.size() : grid.size();
