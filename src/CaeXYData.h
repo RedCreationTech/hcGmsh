@@ -14,16 +14,29 @@ struct Series {
   QList<QPointF> points;
   // Only an explicitly timed source may drive the animation clock.
   bool timeAxis = false, temporary = false;
+  // Parametric histories retain acquisition order even when X reverses.
+  QList<double> sampleTimes;
+  bool timed() const {
+    return timeAxis ||
+           (!sampleTimes.empty() && sampleTimes.size() == points.size());
+  }
+  double timeAt(int i) const {
+    return timeAxis ? points.at(i).x() : sampleTimes.at(i);
+  }
   int nearest(double t) const {
-    if (!timeAxis || points.empty() || !std::isfinite(t))
+    if (!timed() || points.empty() || !std::isfinite(t))
       return -1;
-    auto it =
-        std::lower_bound(points.cbegin(), points.cend(), t,
-                         [](const QPointF &p, double x) { return p.x() < x; });
-    if (it != points.cbegin() &&
-        (it == points.cend() || t - it[-1].x() <= it->x() - t))
-      --it;
-    return int(it - points.cbegin());
+    int lo = 0, hi = points.size();
+    while (lo < hi) {
+      int i = lo + (hi - lo) / 2;
+      if (timeAt(i) < t)
+        lo = i + 1;
+      else
+        hi = i;
+    }
+    if (lo && (lo == points.size() || t - timeAt(lo - 1) <= timeAt(lo) - t))
+      --lo;
+    return lo;
   }
   template <class Cell> QString read(int count, int x, int y, Cell cell) {
     if (x == y)
@@ -42,6 +55,8 @@ struct Series {
     }
     if (draft.empty())
       return "请至少输入一对 X、Y 数值";
+    if (!sampleTimes.empty() && points != draft)
+      sampleTimes.clear();
     points = std::move(draft);
     return {};
   }

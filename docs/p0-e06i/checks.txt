@@ -1,0 +1,14 @@
+cae_ui_e06_combine
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06I PASS history integral, ordered combine, nested arithmetic, duplicate/division rejection, 8 cyclic tracker captures, MCP F5
+cae_ui_e06_combine PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.42 sec
+E06I PASS union, interpolation, constant endpoints, cyclic timing, parser, calculus, envelopes and atomic rejection
+E06I PASS clip 45.50s, F1, U 0.0002 m, combined S 3e+06 Pa, 1 marker(s), line True
+E06I PASS clip 47.90s, F2, U 0.0004 m, combined S 6e+06 Pa, 1 marker(s), line True
+E06I PASS clip 50.30s, F3, U 0.0001 m, combined S 1.5e+06 Pa, 1 marker(s), line True
+E06I PASS clip 52.70s, F4, U 0.0001 m, combined S -3e+06 Pa, 1 marker(s), line True
+E06I PASS clip 55.10s, F5, U 0.0002 m, combined S -1.5e+06 Pa, 1 marker(s), line True
+E06I PASS clip 57.50s, F6, U 0.0002 m, combined S -2.58283e-09 Pa, 1 marker(s), line True
+E06I PASS clip 65.40s, F1, U 0.0002 m, combined S 3e+06 Pa, 2 marker(s), line False
+E06I PASS clip 69.75s, F5, U 0.0002 m, combined S -1.5e+06 Pa, 2 marker(s), line False

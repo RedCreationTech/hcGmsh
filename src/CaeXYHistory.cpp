@@ -72,6 +72,17 @@ void CaeViewports::historyOutput() {
   list->setObjectName("historyVariables");
   list->setSelectionMode(QAbstractItemView::ExtendedSelection);
   list->addItems(fields);
+  auto orderOfSelection = std::make_shared<QStringList>();
+  connect(list, &QListWidget::itemSelectionChanged, d, [=] {
+    QStringList selected;
+    for (auto item : list->selectedItems())
+      selected << item->text();
+    orderOfSelection->removeIf(
+        [&](const QString &key) { return !selected.contains(key); });
+    for (const auto &key : selected)
+      if (!orderOfSelection->contains(key))
+        *orderOfSelection << key;
+  });
   list->setCurrentRow(0);
   form->addRow(list);
   connect(filter, &QLineEdit::textChanged, d, [=](QString key) {
@@ -126,10 +137,7 @@ void CaeViewports::historyOutput() {
   auto close = add("关闭", "historyClose");
   connect(close, &QPushButton::clicked, d, &QDialog::accept);
   auto read = [=](bool saveAs) {
-    QStringList names;
-    for (auto item : list->selectedItems())
-      if (!item->isHidden())
-        names << item->text();
+    auto names = *orderOfSelection;
     if (names.isEmpty()) {
       info->setText("请选择历史输出变量");
       return;
@@ -138,6 +146,7 @@ void CaeViewports::historyOutput() {
     auto unit = contract["time"].toString();
     auto timed = basis->currentIndex() == 1;
     QMap<QString, xy::Series> draft;
+    QStringList order;
     for (auto name : names) {
       history::Reader reader(csv, name);
       QList<QPointF> values;
@@ -160,6 +169,8 @@ void CaeViewports::historyOutput() {
           continue;
         const auto &r = data->steps[k].range;
         auto key = timed ? name + " / " + r.name : name;
+        if (!draft.contains(key))
+          order << key;
         auto &s = draft[key];
         s.timeAxis = true;
         s.temporary = !saveAs;
@@ -178,50 +189,12 @@ void CaeViewports::historyOutput() {
       info->setText("请至少选择一个分析步");
       return;
     }
-    auto store = [=](QString prefix) {
-      QStringList keys;
-      QMap<QString, xy::Series> pending;
-      for (auto it = draft.cbegin(); it != draft.cend(); ++it) {
-        auto key = prefix.isEmpty()    ? it.key()
-                   : draft.size() == 1 ? prefix
-                                       : prefix + " / " + it.key();
-        if (!saveAs) {
-          key = "Temp-1";
-          int count = 1;
-          while (repo->curves.contains(key) || pending.contains(key))
-            key = "Temp-" + QString::number(++count);
-        } else if (repo->curves.contains(key)) {
-          info->setText("名称已存在，请换一个名称");
-          return;
-        }
-        keys << key;
-        pending.insert(key, it.value());
-      }
-      repo->curves.insert(pending);
-      if (saveAs)
-        repo->sync(keys);
-      else
-        repo->plot(keys);
-      info->setText(
-          QString(saveAs ? "已保存 %1 条会话曲线" : "已绘制 %1 条临时曲线")
-              .arg(keys.size()));
-    };
-    if (!saveAs) {
-      store({});
-      return;
+    if (saveAs)
+      repo->saveXY(d, draft, order, true);
+    else {
+      repo->preview(draft, order);
+      info->setText(QString("已绘制 %1 条临时曲线").arg(order.size()));
     }
-    auto ask = new QInputDialog(d);
-    ask->setAttribute(Qt::WA_DeleteOnClose);
-    ask->setWindowTitle("XY 数据另存为");
-    ask->setLabelText(draft.size() == 1 ? "名称" : "名称前缀");
-    ask->setTextValue(repo->nextName());
-    ask->setOkButtonText("确定");
-    ask->setCancelButtonText("取消");
-    connect(ask, &QInputDialog::textValueSelected, d, [store](QString text) {
-      if (!text.trimmed().isEmpty())
-        store(text.trimmed());
-    });
-    ask->open();
   };
   connect(plot, &QPushButton::clicked, d, [=] { read(false); });
   connect(save, &QPushButton::clicked, d, [=] { read(true); });

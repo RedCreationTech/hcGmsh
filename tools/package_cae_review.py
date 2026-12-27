@@ -97,6 +97,7 @@ VOLUMES = [
     ("p0-e06f", "E06F", "活动步、帧筛选与周期", "用归档场数据筛出四帧，调整显示周期，核对两个视口、X–Y 时程和 MCP 的原始帧号。"),
     ("p0-e06g", "E06G", "比例因子动画", "从单个实数场生成半周期和全周期，检查逐点变形、标量、两视口独立播放和求解帧切换。"),
     ("p0-e06h", "E06H", "时变 XY 曲线与场结果联动", "对照两套真实位移样本、当前时间线与原始求解帧。核对不同采样频率、步时间和多视口播放。"),
+    ("p0-e06i", "E06I", "历史运算与 XY 组合曲线", "根据两种采样间隔生成位移与应力组合曲线，检查回折、单图与双曲线时间标记，并区分插值和原始应力。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -222,6 +223,7 @@ def build():
                   ROOT / "tests/verify_active_frames.py",
                   ROOT / "tests/verify_scale_animation.py",
                   ROOT / "tests/verify_xy_tracker.py",
+                  ROOT / "tests/verify_xy_combine.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

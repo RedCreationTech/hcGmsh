@@ -78,7 +78,12 @@ class CaeXYWorkspace final : public QObject {
   friend class CaeViewports;
   xy::Plots plots;
   QMap<int, xy::ChartStyle> styles;
-  QPointer<QDialog> optionsEditor;
+  QPointer<QDialog> optionsEditor, operationDialog;
+  void operate();
+  void updateOperands();
+  void saveXY(QDialog *, const QMap<QString, xy::Series> &, const QStringList &,
+              bool history);
+  void preview(const QMap<QString, xy::Series> &, const QStringList &);
   QAction *axisAction, *chartAction, *legendAction, *curveAction;
   QStringList palette{"#135cb2", "#c53a20", "#007b65",
                       "#793bb1", "#a8630a", "#0d869b"};

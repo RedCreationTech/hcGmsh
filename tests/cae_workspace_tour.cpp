@@ -18,7 +18,6 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <QCryptographicHash>
-#include <QInputDialog>
 #include <QJsonArray>
 #include <QListWidget>
 #include <QMenu>
@@ -107,7 +106,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "animation",
                               "active",
                               "scale",
-                              "tracker"}[scenario],
+                              "tracker",
+                              "combine"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -139,7 +139,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 50   ? "E06H"
+      qInfo().noquote() << (scenario == 51   ? "E06I"
+                            : scenario == 50 ? "E06H"
                             : scenario == 49 ? "E06G"
                             : scenario == 48 ? "E06F"
                             : scenario == 47 ? "E06E"
@@ -566,7 +567,7 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
-      scenario == 50) {
+      scenario == 50 || scenario == 51) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
@@ -712,6 +713,291 @@ $EndElements
       auto widget = get(name);
       click(widget, {9, widget->height() / 2});
     };
+    if (scenario == 51) {
+      const auto rev = model_session_.revision();
+      const auto &repo = cae_xy_->data();
+      auto tab = [&](QString name, int n) {
+        auto t = qobject_cast<QTabWidget *>(get(name));
+        click(t->tabBar(), t->tabBar()->tabRect(n).center());
+      };
+      auto history = [&](QString key) {
+        command("resultHistoryAction");
+        input("historyFilter", key);
+        auto list = qobject_cast<QListWidget *>(get("historyVariables"));
+        check(list->selectedItems().size() == 1 &&
+                  list->selectedItems().first()->text() == key,
+              "variable " + key);
+      };
+      auto save = [&](QString name, bool plot = false) {
+        input("xySaveName", name);
+        if (plot)
+          toggle("xySavePlot");
+        button("xySaveOK");
+        check(repo.contains(name), "saved " + name);
+      };
+      mark("新建第二视口。结果 → 历史输出，另存右端位移 ux_right 为 U");
+      command("viewportCreate");
+      history("ux_right");
+      button("historySave");
+      save("U");
+      button("historyClose");
+      mark("选择平均应力 sxx_mean。帧增量设为 2，保留三个分析步，另存为 S");
+      history("sxx_mean");
+      tab("historyTabs", 1);
+      qobject_cast<QSpinBox *>(get("historyStride"))->setValue(2);
+      wait();
+      button("historySave");
+      save("S");
+      auto u = repo.value("U"), s = repo.value("S");
+      check(u.points.size() == 7 && s.points.size() == 4, "source history");
+      mark("历史输出另存时选择 integrate，生成应力随时间的累计积分 Area");
+      button("historySave");
+      auto functions = qobject_cast<QComboBox *>(get("xySaveOperation"));
+      check(functions->findText("integrate") > 0, "save operation list");
+      functions->showPopup();
+      wait(700);
+      auto popup = functions->view();
+      auto index =
+          functions->model()->index(functions->findText("integrate"), 0);
+      popup->scrollTo(index);
+      wait();
+      click(popup->viewport(), popup->visualRect(index).center());
+      save("Area");
+      check(repo.value("Area").points.size() == 4 &&
+                std::abs(repo.value("Area").points[1].y() - s.points[1].y()) <
+                    1.e-7,
+            "trapezoid");
+      button("historyClose");
+      mark("在结果树双击 XYData，选择对 XY 数据进行运算，点继续");
+      navigation_tabs_->setCurrentIndex(1);
+      wait();
+      auto found =
+          results_navigation_tree_->findItems("XYData", Qt::MatchExactly);
+      check(found.size() == 1, "XYData root");
+      auto root = found.first();
+      results_navigation_tree_->scrollToItem(root);
+      wait();
+      auto tree = results_navigation_tree_->viewport();
+      auto center = results_navigation_tree_->visualItemRect(root).center();
+      click(tree, center);
+      QMouseEvent twice(QEvent::MouseButtonDblClick, center,
+                        tree->mapToGlobal(center), Qt::LeftButton,
+                        Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(tree, &twice);
+      QMouseEvent release(QEvent::MouseButtonRelease, center,
+                          tree->mapToGlobal(center), Qt::LeftButton,
+                          Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent(tree, &release);
+      wait();
+      toggle("xyOperateSource");
+      button("xyContinue");
+      auto expression = qobject_cast<QPlainTextEdit *>(get("xyExpression"));
+      auto operands = qobject_cast<QListWidget *>(get("xyOperands"));
+      auto pick = [&](QString name, QString label, bool additional = false) {
+        auto list = qobject_cast<QListWidget *>(get(name));
+        auto rows = list->findItems(label, Qt::MatchExactly);
+        check(rows.size() == 1, "missing " + label);
+        auto item = rows.first();
+        list->scrollToItem(item);
+        wait(340);
+        if (additional) {
+          item->setSelected(true);
+          wait();
+        } else
+          click(list->viewport(), list->visualItemRect(item).center());
+      };
+      mark("点 combine(X,X)，先选 U 再加选 "
+           "S。点添加到表达式，检查顺序为位移、应力");
+      pick("xyOperators", "combine(X,X)");
+      pick("xyOperands", "U");
+      pick("xyOperands", "S", true);
+      button("xyAddToExpression");
+      check(expression->toPlainText() == R"(combine("U","S"))",
+            "ordered " + expression->toPlainText());
+      mark("绘制表达式得到临时曲线。按时间对齐 7 个点，原应力曲线仍为 4 点");
+      button("xyPlotExpression");
+      auto temp = cae_xy_->plotted().value(0);
+      check(temp == "Temp-1" && repo.value(temp).temporary &&
+                operands->count() == 3,
+            "only saved objects");
+      auto loop = repo.value(temp);
+      check(!loop.timeAxis && loop.points.size() == 7 &&
+                loop.sampleTimes.size() == 7 && loop.xLabel == u.yLabel &&
+                loop.yLabel == s.yLabel,
+            "parametric labels");
+      for (int i = 0; i < 7; ++i) {
+        auto a = s.points[i / 2].y(), b = s.points[(i + 1) / 2].y();
+        check(loop.points[i].x() == u.points[i].y() &&
+                  loop.sampleTimes[i] == i &&
+                  std::abs(loop.points[i].y() - (a + b) / 2) < 1.e-7,
+              "time union");
+      }
+      mark("试用已有名称 U，确认拒绝覆盖。改为 Loop，勾选确定时绘制曲线");
+      button("xySaveExpression");
+      input("xySaveName", "U");
+      button("xySaveOK");
+      check(!qobject_cast<QLabel *>(get("xySaveError"))->text().isEmpty() &&
+                repo.value("U").points == u.points,
+            "overwrite guard");
+      save("Loop", true);
+      check(!repo.contains(temp) && repo.value("Loop").points == loop.points &&
+                operands->count() == 4,
+            "save plot");
+      mark("清空后试算除以零，保留原图。再输入嵌套运算，将应力缩放一半");
+      button("xyClearExpression");
+      check(expression->toPlainText().isEmpty(), "cleared");
+      expression->setPlainText(R"("U"/0)");
+      button("xyPlotExpression");
+      check(qobject_cast<QLabel *>(get("xyExpressionMessage"))
+                    ->text()
+                    .contains("零") &&
+                cae_xy_->plotted() == QStringList{"Loop"} && repo.size() == 4,
+            "division rejection");
+      wait(850);
+      expression->setPlainText(R"(combine("U","S" * 0.5))");
+      wait(950);
+      button("xySaveExpression");
+      save("Half");
+      check(repo.value("Half").sampleTimes == loop.sampleTimes,
+            "nested operation");
+      button("xyExpressionCancel");
+      auto chart = get("xyChart");
+      mark("动画选项 → XY，取消高亮方式。选择粗细 3 的实线和大小 15 的实心圆");
+      command("animateOptions");
+      tab("movieTabs", 3);
+      toggle("trackerHighlight");
+      select("trackerLineSize", 2);
+      select("trackerSymbolSize", 14);
+      button("movieOK");
+      mark("动画 → 时间历程。点首帧再前进。第 1 秒位移 0.0002 米，插值应力约 3 "
+           "MPa");
+      command("animateHistory");
+      button("movieFirst");
+      button("movieNext");
+      QFile trace(dir + "/combine.csv");
+      check(trace.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&trace);
+      out.setRealNumberPrecision(17);
+      out << "t,ux,stress,half,field,x,y,w,h,curves,num_line_pixels\n";
+      auto capture = [&](int t, bool pair = false) {
+        auto position = chart->property("trackerTime");
+        auto frame = view(0)->current_time_step_index();
+        check(position.isValid() && position.toDouble() == t && frame == t,
+              "tracker " + QString::number(t) + " got " + position.toString());
+        auto image = chart->grab().toImage();
+        auto a = chart->property("plotArea").toRectF();
+        auto p = loop.points[t];
+        auto dpr = image.devicePixelRatio();
+        auto x = qRound((a.left() + p.x() / .0004 * a.width()) * dpr);
+        auto count = [&](double y, int radius) {
+          int n = 0;
+          auto center =
+              qRound((a.bottom() - (y + 3.e6) / 9.e6 * a.height()) * dpr);
+          for (int i = -radius; i <= radius; ++i)
+            for (int j = -radius; j <= radius; ++j)
+              if (image.valid(x + i, center + j) &&
+                  image.pixelColor(x + i, center + j).name() == "#ae1670")
+                ++n;
+          return n;
+        };
+        int vertical = 0;
+        for (int i = 0; i < 60; ++i)
+          vertical += count(-2.5e6 + i * 130000, 1);
+        check((pair ? vertical < 110 : vertical > 120) &&
+                  count(p.y(), 4) > 10 && (!pair || count(p.y() / 2, 4) > 10),
+              QString("pixels %1 line %2 symbol %3")
+                  .arg(t)
+                  .arg(vertical)
+                  .arg(count(p.y(), 4)));
+        auto offset = chart->mapTo(this, QPoint());
+        out << t << "," << p.x() << "," << p.y() << ","
+            << repo.value("Half").points[t].y() << "," << frame << ","
+            << offset.x() + a.x() << "," << offset.y() + a.y() << ","
+            << a.width() << "," << a.height() << "," << (pair ? 2 : 1) << ","
+            << vertical << "\n";
+        wait(1500);
+      };
+      capture(1);
+      mark("第 2 秒，位移到达峰值 0.0004 米，应力约 6 MPa");
+      button("movieNext");
+      capture(2);
+      mark("第 3 秒曲线开始回折。位移降到 0.0001 米，插值应力约 1.5 MPa");
+      button("movieNext");
+      capture(3);
+      mark("第 4 秒位移仍为 0.0001 米，标记沿同一横坐标下降到约 −3 MPa");
+      button("movieNext");
+      capture(4);
+      mark("第 5 秒又回到 0.0002 米。插值应力约 −1.5 MPa，区别于第 1 秒");
+      button("movieNext");
+      capture(5);
+      mark("到末帧，位移与上一帧相同。应力回到接近零");
+      button("movieLast");
+      capture(6);
+      mark("完成动画。XY 数据管理器中多选 Loop 和 Half 后绘制");
+      button("movieDone");
+      command("xyManagerAction");
+      pick("xyList", "Loop");
+      pick("xyList", "Half", true);
+      button("xyPlot");
+      button("xyClose");
+      check(cae_xy_->plotted().size() == 2, "multi plot");
+      mark("两条组合曲线同时播放。第 1 秒显示两个符号，隐藏非时间横轴上的竖线");
+      command("animateHistory");
+      button("movieFirst");
+      button("movieNext");
+      capture(1, true);
+      mark("帧选择器跳到第 5 秒。两个标记同步移到下方，左图定位到 F5");
+      button("movieSelector");
+      input("moviePosition", "5");
+      qobject_cast<QLineEdit *>(get("moviePosition"))->editingFinished();
+      button("movieSelectorClose");
+      capture(5, true);
+      button("movieDone");
+      check(!chart->property("trackerTime").isValid() &&
+                repo.value("U").points == u.points &&
+                repo.value("S").points == s.points,
+            "sources and tracker");
+      mark("历史输出中先选位移，再加选应力。直接用 combine 另存全采样曲线 Raw");
+      history("ux_right");
+      input("historyFilter", "");
+      auto vars = qobject_cast<QListWidget *>(get("historyVariables"));
+      vars->findItems("sxx_mean", Qt::MatchExactly).first()->setSelected(true);
+      wait();
+      button("historySave");
+      auto operations = qobject_cast<QComboBox *>(get("xySaveOperation"));
+      check(!get("xySaveName")->isEnabled() &&
+                operations->findText("combine") > 0,
+            "multi save choices");
+      select("xySaveOperation", operations->findText("combine"));
+      save("Raw", true);
+      button("historyClose");
+      const auto raw = repo.value("Raw");
+      check(raw.sampleTimes == loop.sampleTimes &&
+                raw.points[1].x() == u.points[1].y() &&
+                std::abs(raw.points[1].y()) < .001 &&
+                std::abs(raw.points[5].y()) < .001,
+            "original stress values");
+      mark("第 1 秒全采样应力接近零。与隔帧插值结果对照，读数时注意采样间隔");
+      wait(1700);
+      mark("激活左图核对 F5 和作业编号，进入交换运行 MCP 只读自测");
+      command("viewportNext");
+      verifyJobs();
+      auto state = handle_mcp_bridge_rpc("get_state", {});
+      check(state["current_time_step"] == 5 && state["time_step_count"] == 7 &&
+                model_session_.revision() == rev,
+            "MCP original job and frame");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06I PASS history integral, ordered combine, nested arithmetic, "
+            "duplicate/division rejection, 8 cyclic tracker captures, MCP F5");
+      qInfo("cae_ui_e06_combine PASS");
+      return;
+    }
     if (scenario == 50) {
       const auto revision = model_session_.revision();
       auto tab = [&](QString key, int n) {
@@ -733,12 +1019,10 @@ $EndElements
       history();
       auto saveCurve = [&](QString name) {
         button("historySave");
-        auto ask = findChild<QInputDialog *>();
-        check(ask && ask->isVisible(), "save as");
-        ask->setTextValue(name);
-        wait(740);
-        ask->accept();
-        wait();
+        check(get("xySaveName")->isVisible(), "save as");
+        input("xySaveName", name);
+        wait(380);
+        button("xySaveOK");
       };
       saveCurve("All");
       button("historyClose");

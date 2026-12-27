@@ -6,10 +6,10 @@
 |---|---|---|---|
 | A01 | P0 [宏管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsmanagemacros.htm) | 文件 → 宏管理器 → 创建 → 新名称 → 继续。出现非模态录制提示，停止录制返回列表。 | R25 本机通过 · cae_ui_r13_transfer |
 | A02 | P0 同上 | 多选时禁用运行，批量删除需确认，取消保留，重新加载不关闭管理器。 | R25 本机通过 · cae_ui_r13_transfer |
-| A03 | P0 [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 视口菜单直接开关或管理器设置。选择参与视口、视图操作、变量和帧，测试全选、清空、确定与取消。 | [相机、场变量和帧](p0-r26/verification.md) · [三视口帧导航与帧选择](p0-e06d/verification.md) · [时间历程动画](p0-e06e/verification.md) · [活动步和帧](p0-e06f/verification.md) · [比例因子动画](p0-e06g/verification.md) · [时变 XY 联动](p0-e06h/verification.md) |
+| A03 | P0 [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 视口菜单直接开关或管理器设置。选择参与视口、视图操作、变量和帧，测试全选、清空、确定与取消。 | [相机、场变量和帧](p0-r26/verification.md) · [三视口帧导航与帧选择](p0-e06d/verification.md) · [时间历程动画](p0-e06e/verification.md) · [活动步和帧](p0-e06f/verification.md) · [比例因子动画](p0-e06g/verification.md) · [时变 XY 联动](p0-e06h/verification.md) · [历史运算与 XY 组合曲线](p0-e06i/verification.md) |
 | A04 | P1 [保存视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwuserviewsavebtn.htm) | 视图 → 保存，指定目标视口，自动适配与保留当前位置，四个会话级用户视图。 | [保存与恢复通过](p0-r26/verification.md) |
 | A05 | P1 [应用视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwcustombtn.htm) | 视图 → 工具栏 → 视图。六面与等轴、用户视图、双窗点选和联动应用。 | [保存与恢复通过](p0-r26/verification.md) |
 
 ## 后续核验范围
 
-联动中的谐波动画和比例因子符号图、频率与模态步、Riks 及基态帧、剖切、截面点、非时间轴组合曲线与历史运算、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。[四视口布局](p0-e07z/verification.md)覆盖水平、垂直平铺及级联，参见[平铺操作](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm)。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。
+联动中的谐波动画和比例因子符号图、频率与模态步、Riks 及基态帧、剖切、截面点、XY 拟合与滤波、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。[四视口布局](p0-e07z/verification.md)覆盖水平、垂直平铺及级联，参见[平铺操作](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm)。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。

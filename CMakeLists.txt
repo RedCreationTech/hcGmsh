@@ -205,6 +205,8 @@ add_executable(gmp_ise
   src/CaeScalePlot.cpp
   src/CaeFrameSelection.cpp
   src/CaeXYWorkspace.cpp
+  src/CaeXYOperation.cpp
+  src/CaeXYExpressionDialog.cpp
   tests/cae_workspace_tour.cpp
   src/MeshControls.cpp
   tests/mesh_controls_tour.cpp
@@ -374,7 +376,7 @@ target_compile_definitions(gmp_ise_phase0_test PRIVATE
   GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
 
 enable_testing()
-add_executable(gmp_native_input_test tests/test_native_input.cpp)
+add_executable(gmp_native_input_test tests/test_native_input.cpp src/CaeXYOperation.cpp)
 target_link_libraries(gmp_native_input_test PRIVATE hc_workflow)
 add_test(NAME gmp_native_input COMMAND gmp_native_input_test)
 set_tests_properties(gmp_native_input PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

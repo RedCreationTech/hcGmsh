@@ -3,6 +3,7 @@
 #include "../src/CaeHistory.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
+#include "../src/CaeXYOperation.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
 #include "../src/PlasticKeywords.h"
@@ -177,6 +178,52 @@ int main(int argc, char** argv) {
   CHECK(history::fieldSteps(frozen.toUtf8(), {0, 1, 1}).isEmpty() &&
         history::fieldSteps(frozen.toUtf8(), {0, 7}).isEmpty() &&
         history::fieldSteps("invalid", {0, 2}).isEmpty());
+  {
+    xy::Series a, b, out;
+    a.timeAxis = b.timeAxis = true;
+    a.points = {{0, 0}, {1, 1}, {3, 9}};
+    b.points = {{1, 4}, {2, 6}, {4, 10}};
+    QMap<QString, xy::Series> data{{"a", a}, {"b", b}, {"k\\\"", a}};
+    auto eval = [&](QString expr) {
+      return xy::evaluate(expr, data, out).isEmpty();
+    };
+    CHECK(eval(R"(combine("a","b"))"));
+    CHECK((out.points ==
+           QList<QPointF>{{0, 4}, {1, 4}, {5, 6}, {9, 8}, {9, 10}}));
+    CHECK(!out.timeAxis && out.nearest(3.65) == 4 && out.nearest(2.5) == 2);
+    CHECK((out.sampleTimes == QList<double>{0, 1, 2, 3, 4}));
+    data.insert("curve", out);
+    CHECK(eval(R"(-"curve" * 2 + 1e-1)") && out.nearest(4) == 4 &&
+          out.points[4] == QPointF(9, -19.9));
+    CHECK(eval(R"(integrate("a"))") && out.timeAxis &&
+          out.points[2].y() == 10.5);
+    CHECK(eval(R"(differentiate("a"))") && out.points[0].y() == 0 &&
+          out.points[1].y() == 2 && out.points[2].y() == 6);
+    CHECK(eval(R"(avg("a","b"))") && out.points[2] == QPointF(2, 5.5));
+    CHECK(eval(R"(maxEnvelope("a","b",7))") && out.points[2].y() == 7);
+    CHECK(eval(R"(minEnvelope("a","b",7))") && out.points[3].y() == 7);
+    CHECK(eval(R"(currentRng(-"a"))") && out.points[2].y() == 9);
+    CHECK(eval(R"(rng("a","b"))") && out.points[3].y() == 1);
+    CHECK(eval(R"(srss("a","a","a","a"))") && out.points[2].y() == 18);
+    CHECK(eval(R"(vectorMagnitude("a","a","a"))") &&
+          std::abs(out.points[1].y() - std::sqrt(3.)) < 1e-13);
+    CHECK(eval(R"(sqrt(power("a",2)))") && out.points == a.points);
+    CHECK(eval(R"(append("a","b"))") && !out.timed() && out.points.size() == 6);
+    CHECK(eval(R"(swap("a"))") && out.timed() &&
+          out.points[2] == QPointF(9, 3));
+    CHECK(eval(xy::quoteName("k\\\"")) && out.points == a.points);
+    data["tmp"] = a;
+    data["tmp"].temporary = true;
+    for (auto text : {"\"tmp\"", "combine()", "combine(\"a\")", "\"a\" / 0",
+                      "\"a\" / \"a\"", "foo(\"a\")", "\"a\"+", "1e400 * \"a\"",
+                      "log(\"a\")", "sqrt(-\"b\")", "1", "\"a\" + \"curve\"",
+                      "\"missing\"", "\"a\".clear()"})
+      CHECK(!eval(text) && out.points == a.points);
+    CHECK(!eval(QString(90, '-') + "\"a\""));
+    CHECK(data["a"].points == a.points && data["b"].points == b.points);
+    qInfo("E06I PASS union, interpolation, constant endpoints, cyclic timing, "
+          "parser, calculus, envelopes and atomic rejection");
+  }
   {
     xy::Series samples;
     samples.points = {{0, 0}, {1, 5}, {3, 4}};

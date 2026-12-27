@@ -670,6 +670,14 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 
 归档编号为 job_20261227_091143_ng3w2k。GUI 桥的 current_time_step 应为 3，time_step_count 应为 7。接口给出当前场图帧，不能据此推断另一视口的两条曲线都在 3 秒取样。曲线另查[历史输出](p0-e05b/history.csv)和[分段录像](p0-e06h/index.html#E06H-09)。[自测回执](p0-e06h/checks.txt)覆盖模型只读访问、GUI 帧号和独立 stdio 握手。
 
+### AY　区分组合曲线和原始作业应力
+
+按 [E06I 组合曲线](p0-e06i/verification.md)激活左侧 Thermal / Run 的第 5 帧。将原始历史输出和组合曲线读数提供给下一会话。
+
+> 用 cae_session_get 和 cae_model_read 只读核对 Thermal / Run 作业编号和版本。若可用，查 GUI 桥 get_state 的原始帧号。用附带的 history.csv 与 combine.csv 比较第 5 秒的原始平均应力和隔帧线性插值，保留单位并说明来源。不要重新求解。
+
+应读到 job_20261227_091143_ng3w2k、F5、总帧数 7。原始 sxx_mean 约 −2.58×10⁻⁹ Pa。隔帧曲线用第 4、6 秒的均值，约 −1.5×10⁶ Pa。GUI 桥只核验场图帧号，组合曲线为会话数据。参见[原始文件](p0-e05b/history.csv)、[曲线读数](p0-e06i/combine.csv)和[自测回执](p0-e06i/checks.txt)。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

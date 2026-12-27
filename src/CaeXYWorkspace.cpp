@@ -395,7 +395,14 @@ class XYChart final : public QWidget {
       return;
     const auto &s = tracker;
     auto accent = palette().color(QPalette::Highlight);
-    auto x = map({*cursor, curves.first().points.first().y()}).x();
+    const auto &first = curves.constFirst();
+    const auto nearest = first.nearest(*cursor);
+    bool timeAxis = std::all_of(curves.cbegin(), curves.cend(),
+                                [](const auto &s) { return s.timeAxis; });
+    auto x = timeAxis ? map({*cursor, first.points.first().y()}).x()
+             : curves.size() == 1 && nearest >= 0
+                 ? map(first.points[nearest]).x()
+                 : std::numeric_limits<double>::quiet_NaN();
     p.save();
     p.setClipRect(area.adjusted(-.5, -.5, .5, .5));
     if (s.line && std::isfinite(x)) {
@@ -591,6 +598,8 @@ public:
         labels[1] = "Y";
       curves << s;
       extremes.append(xy::Extremes(s.points));
+      if (!s.timeAxis && s.timed())
+        times.insert(times.end(), s.sampleTimes.cbegin(), s.sampleTimes.cend());
       for (auto p : s.points) {
         if (s.timeAxis)
           times.push_back(p.x());
@@ -685,12 +694,20 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
     auto radio = new QRadioButton("结果数据库历史输出");
     radio->setChecked(true);
     form->addRow("来源", radio);
+    auto operations = new QRadioButton("对 XY 数据进行运算");
+    operations->setObjectName("xyOperateSource");
+    form->addRow("", operations);
     auto next = new QPushButton("继续…");
     next->setObjectName("xyContinue");
     auto cancel = new QPushButton("取消");
     form->addRow(next, cancel);
-    connect(next, &QPushButton::clicked, d, [this, d] {
+    connect(next, &QPushButton::clicked, d, [this, d, operations] {
+      bool calc = operations->isChecked();
       d->accept();
+      if (calc) {
+        operate();
+        return;
+      }
       host->findChild<QAction *>("resultHistoryAction")->trigger();
     });
     connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
@@ -972,6 +989,7 @@ QStringList CaeXYWorkspace::selected() const {
   return result;
 }
 void CaeXYWorkspace::sync(QStringList select) {
+  updateOperands();
   host->refresh_results_navigation();
   plotMenu->clear();
   plotMenu->setEnabled(std::any_of(curves.cbegin(), curves.cend(),
@@ -1089,6 +1107,8 @@ void CaeXYWorkspace::edit(QString name) {
                    new QTableWidgetItem(formatMaterialNumber(s.points[i].y())));
   }
   form->addRow(table);
+  if (!s.sampleTimes.empty())
+    form->addRow(new QLabel("修改坐标后将解除与原始时间的关联。"));
   finish(d, "xyEdit", [=]() -> QString {
     auto data = s;
     auto why = data.read(table->rowCount(), 0, 1,

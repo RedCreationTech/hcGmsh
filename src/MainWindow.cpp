@@ -1017,9 +1017,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           });
   connect(results_navigation_tree_, &QTreeWidget::itemDoubleClicked, this,
           [this](QTreeWidgetItem* item, int) {
-            if (!item || !item->parent()) {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+            if (item && !item->parent() && cae_xy_ && item->data(0, kNavigationKindRole) == "XYData") {
+              findChild<QAction*>("xyCreateAction")->trigger();
               return;
             }
+#endif
+            if (!item || !item->parent()) return;
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
             if (cae_xy_ && item->data(0, kNavigationKindRole) == "XYData") {
               cae_xy_->plot({item->text(0)});
@@ -7669,7 +7673,7 @@ void MainWindow::refresh_results_navigation() {
     nav_root->setExpanded(true);
   }
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
-  if (cae_xy_ && !cae_xy_->data().isEmpty()) {
+  if (cae_xy_) {
     auto* root = new QTreeWidgetItem(results_navigation_tree_, {"XYData", "会话"});
     root->setData(0, kNavigationKindRole, "XYData");
     const auto& data = cae_xy_->data();
@@ -22280,6 +22284,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
   steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
   steps.append({"cae_ui_e06_active", [this, dir] { run_cae_contract(dir, 48); }, this});
+  steps.append({"cae_ui_e06_combine", [this, dir] { run_cae_contract(dir, 51); }, this});
   steps.append({"cae_ui_e06_tracker", [this, dir] { run_cae_contract(dir, 50); }, this});
   steps.append({"cae_ui_e06_scale", [this, dir] { run_cae_contract(dir, 49); }, this});
   steps.append({"cae_ui_e06_linked", [this, dir] { run_cae_contract(dir, 46); }, this});
