@@ -1,11 +1,13 @@
 #pragma once
 
+#include "PlasticTable.h"
 #include <QBuffer>
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantMap>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace gmp {
@@ -15,6 +17,7 @@ struct InpProperties {
   struct Elastic {
     QString name;
     double modulus = 0, nu = 0, density = 0;
+    PlasticTable plastic;
     QVariantMap parameters(const QString &stressUnit,
                            const QString &densityUnit) const {
       static const QMap<QString, double> stress{
@@ -30,8 +33,24 @@ struct InpProperties {
                        {"cae_managed", true},
                        {"youngs_modulus", e},
                        {"poissons_ratio", nu}};
-      if (density > 0)
-        data["cae_behavior"] = QVariantMap{{"density", rho}};
+      QVariantMap behavior;
+      if (!plastic.rows.empty()) {
+        behavior = plastic.behavior(stress.value(stressUnit));
+        if (behavior.isEmpty())
+          return {};
+        data["type"] = "AbaqusMaterial";
+      }
+      if (density > 0) {
+        // Remove the single rounding step from a decimal unit conversion.
+        const double whole = std::round(rho);
+        behavior["density"] =
+            whole > 0 && std::abs(rho - whole) <=
+                             std::numeric_limits<double>::epsilon() * rho
+                ? whole
+                : rho;
+      }
+      if (!behavior.isEmpty())
+        data["cae_behavior"] = behavior;
       return data;
     }
   };
@@ -44,6 +63,24 @@ struct InpProperties {
   QList<Solid> sections;
   QString error;
   bool hasDensity = false;
+  QStringList plasticSummary() const {
+    QStringList lines;
+    for (const auto &m : materials) {
+      const auto &t = m.plastic;
+      if (t.rows.empty())
+        continue;
+      lines << QString("%1 · 各向同性硬化 · %2 行%3%4 · 场变量 %5")
+                   .arg(m.name)
+                   .arg(t.rows.size())
+                   .arg(t.rate ? " · 应变率" : "")
+                   .arg(t.temperature ? " · 温度" : "")
+                   .arg(t.fields);
+    }
+    if (!lines.empty())
+      lines << "屈服应力与模量使用相同源单位，均转为 "
+               "Pa。塑性可编辑并预览关键字，当前 MOOSE 接口不支持此行为。";
+    return lines;
+  }
   bool available() const { return error.isEmpty() && !materials.empty(); }
 
   struct Assignment {
@@ -180,6 +217,7 @@ struct InpProperties {
     QString part, current, card;
     int line = 0;
     bool pending = false;
+    double rate = 0;
     auto fail = [&](QString why) {
       result.error = QString("第 %1 行 · %2").arg(line).arg(why);
       return result;
@@ -221,7 +259,37 @@ struct InpProperties {
             return fail("仅支持常数各向同性弹性与常数密度");
           pending = true;
         } else if (card == "*PLASTIC") {
-          return fail("含塑性定义，不能降级为弹性材料");
+          if (current.isEmpty() ||
+              (options.contains("HARDENING") &&
+               options.take("HARDENING").toUpper() != "ISOTROPIC"))
+            return fail("仅支持各向同性硬化");
+          auto &t = result.materials[current].plastic;
+          bool ok;
+          int fields = options.value("DEPENDENCIES", "0").toInt(&ok);
+          options.remove("DEPENDENCIES");
+          if (!ok || fields < 0 || fields > 5 ||
+              (!t.rows.empty() && fields != t.fields))
+            return fail("各应变率须使用相同数量的场变量，支持 0 至 5 个");
+          t.fields = fields;
+          bool explicitRate = options.contains("RATE");
+          if (!PlasticTable::number(options.value("RATE", "0"), rate) ||
+              rate < 0)
+            return fail("无效的塑性应变率");
+          options.remove("RATE");
+          if (options.contains("EXTRAPOLATION") &&
+              options.take("EXTRAPOLATION").toUpper() != "CONSTANT")
+            return fail("仅支持常数外推");
+          if (!options.empty())
+            return fail("不支持的塑性参数 " + options.firstKey());
+          if (!t.rows.empty()) {
+            if (rate <= (t.rate ? t.rows.last()[2].toDouble() : 0))
+              return fail("重复塑性定义或应变率未递增");
+            if (!t.rate)
+              for (auto &row : t.rows)
+                row.insert(2, "0");
+          }
+          t.rate = explicitRate;
+          pending = true;
         } else if (card == "*SOLIDSECTION") {
           auto set = options.value("ELSET");
           if (options.size() != 2 || !name.match(set).hasMatch() ||
@@ -238,6 +306,25 @@ struct InpProperties {
       }
       if (card == "*SOLIDSECTION" && !raw.remove(',').trimmed().isEmpty())
         return fail("不支持附加截面数据");
+      if (card == "*PLASTIC") {
+        pending = false;
+        auto &t = result.materials[current].plastic;
+        auto values = raw.split(',');
+        while (!values.empty() && values.last().trimmed().isEmpty())
+          values.removeLast();
+        bool temp = !values.value(2).trimmed().isEmpty();
+        if (!t.rows.empty() && temp != t.temperature)
+          return fail("塑性表的温度列须一致");
+        t.temperature = temp;
+        if (t.fields && !temp && values.size() > 2)
+          values.removeAt(2);
+        if (t.rate && values.size() >= 2)
+          values.insert(2, PlasticTable::format(rate));
+        auto error = t.append(values);
+        if (!error.isEmpty())
+          return fail(error);
+        continue;
+      }
       if (card != "*ELASTIC" && card != "*DENSITY")
         continue;
       if (!pending)

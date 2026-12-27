@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MachiningProfile.h"
+#include "PlasticEditor.h"
 #include "SectionProfile.h"
 #include "SketchJunctions.h"
 #include "SketchSections.h"
@@ -3163,8 +3164,10 @@ class PartOperations final : public QWidget {
     ok->setObjectName(id);
     ok->setText(label);
     box->button(QDialogButtonBox::Cancel)->setText("取消");
+    box->button(QDialogButtonBox::Cancel)->setObjectName(id + "Cancel");
     layout->addRow(box);
     auto error = new QLabel;
+    error->setObjectName(id + "Error");
     error->setWordWrap(true);
     error->setStyleSheet("color:#ad341a;");
     layout->addRow(error);
@@ -4391,6 +4394,7 @@ class PartOperations final : public QWidget {
                    original["type"] == "AbaqusMaterial"),
               "请选择属性模块材料");
     auto l = form("编辑材料");
+    l->setVerticalSpacing(3);
     auto name = field(l, "名称", "materialName",
                       w->unique_child_name(root("Materials"), "Material-1"));
     auto type = new QComboBox;
@@ -4400,8 +4404,10 @@ class PartOperations final : public QWidget {
     type->addItems({"机械 → 塑性 → 塑性", "机械 → 弹性 → 超弹性 (Neo Hooke)",
                     "机械 → 弹性 → 超泡沫 (N=1)", "机械 → 弹性 → 一般各向异性",
                     "机械 → 塑性 → 混凝土损伤塑性"});
-    auto menus = new QMenuBar;
+    auto menus = new QMenuBar(dialog);
     menus->setNativeMenuBar(false);
+    menus->setObjectName("materialMenus");
+    menus->setMinimumHeight(28);
     auto general = menus->addMenu("常规");
     auto mechanical = menus->addMenu("机械");
     auto thermal = menus->addMenu("热");
@@ -4410,16 +4416,27 @@ class PartOperations final : public QWidget {
     for (int i : {0, 1, 5, 3, 4, 2, 6}) {
       auto action = (i == 2 || i == 6 ? plastic : elastic)
                         ->addAction(type->itemText(i).section(" → ", -1));
-      action->setEnabled(!source);
+      if (i == 2)
+        action->setObjectName("materialPlasticAction");
+      action->setEnabled(
+          !source ||
+          (i == 2 && (original["cae_behavior"].toMap()["kind"].toInt() == 2 ||
+                      (original["type"] == "ComputeIsotropicElasticityTensor" &&
+                       original["cae_managed"].toBool()))));
       connect(action, &QAction::triggered, type,
               [=] { type->setCurrentIndex(i); });
     }
     l->addRow(menus);
+    menus->show();
     l->addRow("材料行为", type);
     auto props = original["cae_behavior"].toMap();
+    auto plasticEditor =
+        new PlasticEditor(props["kind"].toInt() == 2 ? props : QVariantMap{});
+    l->addRow(plasticEditor);
     auto legendData = new QLabel;
     l->addRow(legendData);
-    auto data = new QPlainTextEdit(props["data"].toString());
+    auto data = new QPlainTextEdit(
+        props["kind"].toInt() == 2 ? QString() : props["data"].toString());
     data->setObjectName("materialData");
     data->setFixedHeight(88);
     l->addRow(data);
@@ -4509,6 +4526,20 @@ class PartOperations final : public QWidget {
     behaviorAction(mechanical, "热膨胀", alpha);
     behaviorAction(thermal, "热导率", conductivity);
     behaviorAction(thermal, "比热", heat);
+    auto fitMaterial = [this] {
+      dialog->adjustSize();
+      if (!dialog->isVisible())
+        return;
+      auto room =
+          QRect(w->mapToGlobal(QPoint()), w->size()).adjusted(6, 6, -6, -6);
+      if (auto screen = dialog->screen())
+        room = room.intersected(screen->availableGeometry());
+      const auto frame = dialog->frameGeometry();
+      int top =
+          std::max(room.top(),
+                   std::min(frame.top(), room.bottom() - frame.height() + 1));
+      dialog->move(frame.left(), top);
+    };
     auto toggle = [=](int idx) {
       bool elastic = idx == 0 || idx == 2 || idx == 6;
       l->setRowVisible(E, elastic);
@@ -4518,15 +4549,16 @@ class PartOperations final : public QWidget {
         cdpForm->setRowVisible(inputs[i], advanced->isChecked());
       for (auto e : {density, alpha, conductivity, heat})
         l->setRowVisible(e, advanced->isChecked() && idx != 6);
-      l->setRowVisible(data, idx >= 2 && idx <= 5);
-      legendData->setText(QStringList{
-          "", "", "屈服应力, 塑性应变 · 每行一对，从零应变开始", "C10, D1",
-          "μ₁, α₁, ν₁", "D1111 至 D3333 … D2323 · 按 Abaqus 顺序输入 21 项"}
-                              .value(idx));
-      l->setRowVisible(legendData, idx >= 2 && idx <= 5);
+      l->setRowVisible(plasticEditor, idx == 2);
+      l->setRowVisible(data, idx >= 3 && idx <= 5);
+      legendData->setText(
+          QStringList{"", "", "", "C10, D1", "μ₁, α₁, ν₁",
+                      "D1111 至 D3333 … D2323 · 按 Abaqus 顺序输入 21 项"}
+              .value(idx));
+      l->setRowVisible(legendData, idx >= 3 && idx <= 5);
       l->setRowVisible(legend, idx == 1);
       l->setRowVisible(stiffness, idx == 1);
-      dialog->adjustSize();
+      fitMaterial();
     };
     connect(type, &QComboBox::currentIndexChanged, dialog, toggle);
     connect(advanced, &QCheckBox::toggled, dialog,
@@ -4558,15 +4590,16 @@ class PartOperations final : public QWidget {
         validate(edit.kind, edit.name);
       int k = type->currentIndex();
       QVariantMap behavior;
-      if (k >= 2 && k <= 5) {
+      if (k == 2) {
+        auto why = plasticEditor->read(behavior);
+        require(why.isEmpty(), why);
+      } else if (k >= 3 && k <= 5) {
         behavior["kind"] = k;
         auto rows =
             data->toPlainText().trimmed().split('\n', Qt::SkipEmptyParts);
         require(!rows.isEmpty(), "请输入材料参数");
-        double last = -1;
         QStringList normalized;
-        if (k != 2)
-          rows = {rows.join(" ")};
+        rows = {rows.join(" ")};
         for (auto row : rows) {
           auto items = tokens(row.replace(',', ' '));
           require(items.size() == (k == 5   ? 21
@@ -4580,11 +4613,7 @@ class PartOperations final : public QWidget {
             require(ok && std::isfinite(n), "请输入有限数值");
             x << n;
           }
-          if (k == 2) {
-            require(x[0] > 0 && (last < 0 ? x[1] == 0 : x[1] > last),
-                    "屈服应力须为正，塑性应变从 0 开始递增");
-            last = x[1];
-          } else if (k == 3)
+          if (k == 3)
             require(x[0] > 0 && x[1] >= 0, "要求 C10 > 0 且 D1 ≥ 0");
           else if (k == 4)
             require(x[0] > 0 && x[1] != 0 && x[2] > -1 && x[2] < .5,
@@ -4702,6 +4731,7 @@ class PartOperations final : public QWidget {
         edit.params["type"] = "AbaqusMaterial";
       commit();
     });
+    fitMaterial();
   }
   const QStringList categories{"实体", "壳", "梁", "桁架", "膜"};
   const QStringList sectionTypes{"SolidSection", "ShellSection", "BeamSection",
@@ -5232,10 +5262,13 @@ class PartOperations final : public QWidget {
             << m["youngs_modulus"].toString() + ", " +
                    m["poissons_ratio"].toString();
     }
-    if (k >= 2 && k <= 5)
-      lines << QStringList{"*PLASTIC", "*HYPERELASTIC, NEO HOOKE",
-                           "*HYPERFOAM, N=1",
-                           "*ELASTIC, TYPE=ANISOTROPIC"}[k - 2]
+    if (k == 2) {
+      auto cards = PlasticTable::fromBehavior(props).keywords();
+      require(!cards.isEmpty(), "请检查塑性数据表");
+      lines << cards;
+    } else if (k >= 3 && k <= 5)
+      lines << QStringList{"*HYPERELASTIC, NEO HOOKE", "*HYPERFOAM, N=1",
+                           "*ELASTIC, TYPE=ANISOTROPIC"}[k - 3]
             << props["data"].toString();
     for (auto key : QStringList{"density", "expansion", "conductivity", "heat"})
       if (props.contains(key))

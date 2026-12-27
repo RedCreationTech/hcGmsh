@@ -77,7 +77,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "hex20nodes",
                               "equalinterval",
                               "smoothstep",
-                              "analytic"}[scenario],
+                              "analytic",
+                              "plastic"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -109,7 +110,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 30   ? "E07L"
+      qInfo().noquote() << (scenario == 31   ? "E07M"
+                            : scenario == 30 ? "E07L"
                             : scenario == 29 ? "E07K"
                             : scenario == 28 ? "E07J"
                             : scenario >= 26 ? "E05O"
@@ -608,7 +610,7 @@ $EndElements
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
-      scenario == 29 || scenario == 30) {
+      scenario == 29 || scenario == 30 || scenario == 31) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1779,6 +1781,166 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 31) {
+      mark("文件 → 导入模型。选择 "
+           "e07-plastic.inp，检查钢材的应变率、温度和硬化表");
+      importDeck(src, "e07-plastic.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(report->find("各向同性硬化 · 8 行") &&
+                report->toPlainText().contains("MOOSE 接口不支持"),
+            report->toPlainText());
+      wait(1150);
+      mark("应力单位选 MPa，密度选 t/mm³。两项均确认后才可写入模型库");
+      select("inpModelE", 2);
+      check(!get("inpModelOk")->isEnabled(), "missing density unit");
+      select("inpModelRho", 2);
+      button("inpModelOk");
+      wait(850);
+      auto verify = [&](QString stress) {
+        auto m = params("Materials");
+        auto b = m["cae_behavior"].toMap();
+        check(m["type"] == "AbaqusMaterial" &&
+                  m["youngs_modulus"].toDouble() == 2.1e11 &&
+                  std::abs(b["density"].toDouble() - 7850) < 1.e-6 &&
+                  m["block"] == "LEFT.BODY RIGHT.BODY" &&
+                  params("Sections")["material"] == "Steel" &&
+                  b["plastic_rate"].toBool() &&
+                  b["plastic_temperature"].toBool() &&
+                  b["data"].toString().split('\n').size() == 8 &&
+                  b["data"].toString().contains(stress + ", 0.02, 10, 200"),
+              "plastic material " + b["data"].toString() + " block " +
+                  m["block"].toString());
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.join(" ").contains("MOOSE 接口不支持") &&
+                  !out.materials.contains("ComputeIsotropicElasticityTensor"),
+              "elastic downgrade");
+      };
+      verify("305000000");
+      module(2);
+      auto visibleControl = [&](QString id) {
+        auto item = get(id);
+        auto area =
+            QRect(mapFromGlobal(item->mapToGlobal(QPoint())), item->size());
+        check(rect().contains(area) && area.height() > 10,
+              QString("%1 outside window at %2+%3")
+                  .arg(id)
+                  .arg(area.y())
+                  .arg(area.height()));
+      };
+      mark("新建材料 → 机械 → 塑性 → "
+           "塑性。切换应变率、温度和场变量列，取消试建");
+      button("newMaterial");
+      auto bar = qobject_cast<QMenuBar *>(get("materialMenus"));
+      auto action = bar->findChild<QAction *>("materialPlasticAction");
+      check(action && action->isEnabled(), "mechanical menu");
+      action->trigger();
+      wait(550);
+      auto grid = qobject_cast<QTableWidget *>(get("plasticTable"));
+      check(grid->isColumnHidden(2) && grid->isColumnHidden(3), "plain");
+      for (auto id : {"plasticRate", "plasticTemperature"}) {
+        auto box = get(id);
+        click(box, {9, box->height() / 2});
+      }
+      qobject_cast<QSpinBox *>(get("plasticFields"))->setValue(1);
+      wait(830);
+      check(!grid->isColumnHidden(2) && !grid->isColumnHidden(3) &&
+                !grid->isColumnHidden(4),
+            "columns");
+      button("materialOkCancel");
+      check(child_count("Materials") == 1, "cancel new");
+      auto editSteel = [&] {
+        model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+        wait(530);
+        button("editElastic");
+        for (auto id : {"materialMenus", "plasticTable", "materialOk",
+                        "materialOkCancel"})
+          visibleControl(id);
+        auto t = qobject_cast<QTableWidget *>(get("plasticTable"));
+        check(t && t->rowCount() == 8 && t->item(0, 0)->text() == "250000000" &&
+                  t->item(4, 2)->text() == "10" &&
+                  t->item(7, 3)->text() == "200" && !t->isColumnHidden(3) &&
+                  t->isColumnHidden(4),
+              "table");
+        return t;
+      };
+      mark("属性 → 编辑 Steel。硬化选各向同性，检查 250 MPa 转为 250000000 Pa");
+      auto t = editSteel();
+      wait(1300);
+      auto entry = [&](int r, int c, QString value) {
+        t->scrollToItem(t->item(r, c));
+        t->setCurrentCell(r, c);
+        t->item(r, c)->setText(value);
+        wait(690);
+      };
+      mark("把第一组起始塑性应变改为 0.01，确定时定位错误行。取消后原表不变");
+      entry(0, 1, "0.01");
+      button("materialOk");
+      check(t->isVisible() && qobject_cast<QLabel *>(get("materialOkError"))
+                                  ->text()
+                                  .contains("从 0"),
+            "bad strain");
+      visibleControl("materialOkError");
+      wait(850);
+      button("materialOkCancel");
+      verify("305000000");
+      mark("重开钢材表，暂时隐藏并恢复温度列。原来的温度值应保留");
+      t = editSteel();
+      auto temp = get("plasticTemperature");
+      click(temp, {9, temp->height() / 2});
+      check(t->isColumnHidden(3), "hide temperature");
+      click(temp, {9, temp->height() / 2});
+      check(!t->isColumnHidden(3) && t->item(4, 3)->text() == "20",
+            "restore temperature");
+      mark("应变率 10、温度 200 的末行，屈服应力从 305 MPa 调到 310 MPa");
+      entry(7, 0, "310000000");
+      mark("插入一行，留空时不能保存。删除空行后确认修改");
+      button("plasticAdd");
+      button("materialOk");
+      check(t->isVisible() && t->rowCount() == 9, "empty row");
+      button("plasticRemove");
+      check(t->rowCount() == 8, "remove");
+      button("materialOk");
+      verify("310000000");
+      mark("查看属性关键字。按应变率分为两张塑性卡，温度在数据行第三列");
+      button("previewInput");
+      auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+      auto cards = preview->toPlainText();
+      check(
+          cards.count("*PLASTIC") == 2 && cards.contains("*PLASTIC, RATE=0") &&
+              cards.contains("*PLASTIC, RATE=10") &&
+              preview->find("310000000, 0.02, 200") &&
+              cards.contains("*DENSITY") && cards.count("*SOLID SECTION") == 2,
+          cards);
+      QFile f(dir + "/plastic-preview.inp");
+      check(f.open(QIODevice::WriteOnly) &&
+                f.write(cards.toUtf8()) == cards.toUtf8().size(),
+            "preview file");
+      f.close();
+      wait(1450);
+      button("previewClose");
+      mark("保存重开，检查两个实体区域仍使用 Steel。当前求解接口拦截塑性材料");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      verify("310000000");
+      module(2);
+      t = editSteel();
+      t->scrollToItem(t->item(7, 0));
+      check(t->item(7, 0)->text() == "310000000", "reload data");
+      wait(1040);
+      button("materialOkCancel");
+      mark("交换 → MCP 只读自测。核对材料、截面、模型对象和会话");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E07M PASS Steel 8 rows, 2 rates, 2 temperatures, 2 blocks, "
+            "cancel, edit, keywords, solver guard, reopen and MCP");
+      qInfo("cae_ui_e07_plastic_material PASS");
       return;
     }
     if (scenario == 30) {

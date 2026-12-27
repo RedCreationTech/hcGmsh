@@ -293,6 +293,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e02k/index.html#E02K-01">E02K 00:00.00～00:50.50</a> 准备<a href="p0-e02k/verification.md">120 组线段与相切圆</a>，框选取消、完成、重复执行、撤销重做并重开</td>
 <td>记录每端的约束数量、几何误差和按完成后的耗时，留存配置、版本及是否录屏。用 MCP 读回 Grid-120</td>
 </tr>
+<tr>
+<td>50</td>
+<td>按 <a href="p0-e07m/index.html#E07M-01">E07M 00:00.00～00:35.55</a> 导入<a href="../tests/fixtures/cae/e07-plastic.inp">双实例塑性算例</a>，打开机械 → 塑性 → 塑性，切换应变率和温度，检查非法首行、取消、末行修改与重开</td>
+<td>按<a href="p0-e07m/verification.md">分组数据</a>统一单位，核对两端各 8 行。记录表头、按钮位置、分卡内容和求解限制。用 MCP 查两个体域对应的 Steel</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -309,7 +314,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～49 逐行复制</td>
+<td>01～50 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -493,7 +498,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07k/E07K.mp4">整片播放</a>　<a href="p0-e07k/timeline.json">时间索引</a></small></article><article><span>E07L</span><h2>周期、调制和指数衰减</h2>
         <small>1 章　·　13 段　·　约 01:00</small>
         <p>从工具菜单创建周期幅值，编辑三类参数，切换集中力指派，核对传递、时间偏移、重开和 MCP。</p><a href="p0-e07l/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07l/E07L.mp4">整片播放</a>　<a href="p0-e07l/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07l/E07L.mp4">整片播放</a>　<a href="p0-e07l/timeline.json">时间索引</a></small></article><article><span>E07M</span><h2>金属塑性与各向同性硬化</h2>
+        <small>1 章　·　11 段　·　约 00:36</small>
+        <p>导入双实例钢材，切换温度与应变率列，修改硬化表，检查错误定位、分卡预览、重开与 MCP。</p><a href="p0-e07m/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07m/E07M.mp4">整片播放</a>　<a href="p0-e07m/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -891,6 +899,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07l/index.html">E07L 实录</a> · <a href="p0-e07l/verification.md">复测</a></td>
 <td>周期、调制、指数衰减相对幅值。工具菜单、谐波系数、非法值、集中力换绑与恢复、时间跨度、保存重开及 MCP 已做本机复测。附四组输入片段和公式核算脚本，未提交求解。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07m/index.html">E07M 实录</a> · <a href="p0-e07m/verification.md">复测</a></td>
+<td>双实例实体截面、金属塑性各向同性硬化表。已验证两档应变率、两档温度、插删行、错误提示、保存重开、MCP 及属性关键字。当前求解接口拦截此行为，未提交作业。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -964,7 +977,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、其他硬化模型和非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07M　金属塑性与各向同性硬化表 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07M</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07M　金属塑性与各向同性硬化表</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07M.mp4", "sha256": "1b2797465f93c1efa1f60a9cb106c360ba7426f067ebcf5af196d368cf17f42b", "groups": [{"id": "plastic", "title": "各向同性硬化", "start": 0.0}], "rows": [{"id": "E07M-01", "group": "plastic", "title": "文件 → 导入模型。选择 e07-plastic.inp，检查钢材的应变率、温度和硬化表", "start": 0.0, "end": 3.35}, {"id": "E07M-02", "group": "plastic", "title": "应力单位选 MPa，密度选 t/mm³。两项均确认后才可写入模型库", "start": 3.35, "end": 7.0}, {"id": "E07M-03", "group": "plastic", "title": "新建材料 → 机械 → 塑性 → 塑性。切换应变率、温度和场变量列，取消试建", "start": 7.0, "end": 10.95}, {"id": "E07M-04", "group": "plastic", "title": "属性 → 编辑 Steel。硬化选各向同性，检查 250 MPa 转为 250000000 Pa", "start": 10.95, "end": 13.6}, {"id": "E07M-05", "group": "plastic", "title": "把第一组起始塑性应变改为 0.01，确定时定位错误行。取消后原表不变", "start": 13.6, "end": 16.55}, {"id": "E07M-06", "group": "plastic", "title": "重开钢材表，暂时隐藏并恢复温度列。原来的温度值应保留", "start": 16.55, "end": 19.0}, {"id": "E07M-07", "group": "plastic", "title": "应变率 10、温度 200 的末行，屈服应力从 305 MPa 调到 310 MPa", "start": 19.0, "end": 21.4}, {"id": "E07M-08", "group": "plastic", "title": "插入一行，留空时不能保存。删除空行后确认修改", "start": 21.4, "end": 23.9}, {"id": "E07M-09", "group": "plastic", "title": "查看属性关键字。按应变率分为两张塑性卡，温度在数据行第三列", "start": 23.9, "end": 26.65}, {"id": "E07M-10", "group": "plastic", "title": "保存重开，检查两个实体区域仍使用 Steel。当前求解接口拦截塑性材料", "start": 26.65, "end": 30.55}, {"id": "E07M-11", "group": "plastic", "title": "交换 → MCP 只读自测。核对材料、截面、模型对象和会话", "start": 30.55, "end": 35.55}]}, docs={"plastic": "<h1 id=\"e07m-金属塑性与各向同性硬化表\">E07M　金属塑性与各向同性硬化表<\/h1>\n<p><a href=\"index.html\">逐段实录<\/a> · <a href=\"../../tests/fixtures/cae/e07-plastic.inp\">双实例 INP<\/a> · <a href=\"plastic-preview.inp\">编辑后的关键字片段<\/a> · <a href=\"checks.txt\">定向测试和 MCP 记录<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余工作<\/a><\/p>\n<p>参照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpmechanicalplasticplasticisotropic.htm\">各向同性硬化<\/a>与 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-plastic.htm\">PLASTIC 关键字<\/a>。材料编辑器将应变率显示在单独一列。关键字预览按应变率分卡，数据行第三列留给温度。未启用温度但使用场变量时，第三列留空。<\/p>\n<h2 id=\"对照操作\">对照操作<\/h2>\n<ol type=\"1\">\n<li>文件 → 导入 → 模型，选 e07-plastic.inp。报告应显示 Steel 有 8 行，包含应变率和温度。应力单位选 MPa，密度选 t/mm³。缺一项时不能确定。网格坐标保持原值，屈服应力和杨氏模量转为 Pa，密度转为 kg/m³。<\/li>\n<li>属性 → 新建材料 → 机械 → 塑性 → 塑性，硬化方式为各向同性。打开应变率、温度并将场变量数设为 1。检查表头，取消后材料树中仍只有 Steel。<\/li>\n<li>在树中选中 Steel 并编辑。核对杨氏模量 210000000000 Pa、泊松比 0.3、密度 7850 kg/m³。把第一行塑性应变从 0 改成 0.01，点击确定。错误应指出第 1 行且定位到该行。取消后重开，数据不变。<\/li>\n<li>关闭再开启温度列，原值应保留。滚动到末行，将屈服应力改为 310000000。在末行后插入空行，确定时应拒绝。删除空行再确定。<\/li>\n<li>指派 → 属性关键字，查看两张塑性卡和两条实体截面。核对 LEFT.BODY 和 RIGHT.BODY 均引用 Steel。保存重开后检查末行和两个区域。交换 → MCP 只读自测，检查会话、工具和对象一致。<\/li>\n<\/ol>\n<h2 id=\"预期数据\">预期数据<\/h2>\n<p>各组第一行塑性应变均为零，下一行为 0.02。下表应力单位为 Pa，数值取自修改后的预览。<\/p>\n<table>\n<thead>\n<tr>\n<th style=\"text-align: right;\">应变率<\/th>\n<th style=\"text-align: right;\">温度<\/th>\n<th style=\"text-align: right;\">初始屈服应力<\/th>\n<th style=\"text-align: right;\">塑性应变 0.02 时的屈服应力<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">20<\/td>\n<td style=\"text-align: right;\">250000000<\/td>\n<td style=\"text-align: right;\">320000000<\/td>\n<\/tr>\n<tr>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">200<\/td>\n<td style=\"text-align: right;\">210000000<\/td>\n<td style=\"text-align: right;\">285000000<\/td>\n<\/tr>\n<tr>\n<td style=\"text-align: right;\">10<\/td>\n<td style=\"text-align: right;\">20<\/td>\n<td style=\"text-align: right;\">275000000<\/td>\n<td style=\"text-align: right;\">345000000<\/td>\n<\/tr>\n<tr>\n<td style=\"text-align: right;\">10<\/td>\n<td style=\"text-align: right;\">200<\/td>\n<td style=\"text-align: right;\">230000000<\/td>\n<td style=\"text-align: right;\">310000000<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>原文件最后一个应力为 305 MPa。属性片段使用换算后的单位和最新编辑值，独立网格的原始 INP 快照保持不变。不要把预览片段当作完整的求解文件。<\/p>\n<h2 id=\"验证范围\">验证范围<\/h2>\n<p>本机运行 gmp_native_input 与 cae_ui_e07_plastic_material。巡览用 Qt 菜单动作、点击和表格设值。定向单测另查无应变率的两列表、空温度列、场变量、数值溢出、重复分组、负应变率和关键字回读。<\/p>\n<p>本次支持常数各向同性弹性、常数密度和各向同性硬化，使用常数外推，支持 0 到 5 个场变量。其他硬化模型、线性外推及更多场变量暂不支持。当前 MOOSE 接口会拒绝此材料的求解输入，避免丢失塑性后按弹性求解。未提交作业。双端界面、真实材料曲线与应力响应仍待核验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

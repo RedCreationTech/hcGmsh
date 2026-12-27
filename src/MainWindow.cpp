@@ -22115,6 +22115,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_displacement_ramp", [this, dir] { run_cae_contract(dir, 18); }, this});
   steps.append({"cae_ui_e07_equal_interval", [this, dir] { run_cae_contract(dir, 28); }, this});
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
+  steps.append({"cae_ui_e07_plastic_material", [this, dir] { run_cae_contract(dir, 31); }, this});
   steps.append({"cae_ui_e07_analytic_amplitude", [this, dir] { run_cae_contract(dir, 30); }, this});
   steps.append({"cae_ui_e07_displacement_history", [this, dir] { run_cae_contract(dir, 16); }, this});
   steps.append({"cae_ui_e05_multiple_amplitudes", [this, dir] { run_cae_contract(dir, 22); }, this});

@@ -5960,7 +5960,7 @@ class CaeWorkspace : public QObject {
       auto f = new QFormLayout;
       l->addLayout(f);
       auto name = edit(f, "模型名称", "inpModelName", file.completeBaseName());
-      auto modulus = choice(f, "源杨氏模量单位", "inpModelE",
+      auto modulus = choice(f, "源应力单位（含模量）", "inpModelE",
                             {"请选择", "Pa", "MPa", "GPa"});
       auto rho = choice(f, "源密度单位", "inpModelRho",
                         {"请选择", "kg/m³", "t/mm³", "g/cm³"});
@@ -5991,7 +5991,9 @@ class CaeWorkspace : public QObject {
                          "个单元。最后一条指派生效，提交前请在截面指派管理器中"
                          "处理黄色重叠区域。")
                      .arg(source->assignment.overlapElements);
+      lines << props.plasticSummary();
       auto ignored = source->losses;
+      ignored.removeAll("*PLASTIC");
       for (auto key : {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
                        "*ASSEMBLY（展开为独立网格）"})
         ignored.removeAll(key);
@@ -6116,7 +6118,7 @@ class CaeWorkspace : public QObject {
         };
         auto report = summary->toPlainText();
         if (source->properties.available())
-          report += "\n源模量单位 " + modulus->currentText();
+          report += "\n源应力单位 " + modulus->currentText();
         if (source->properties.hasDensity)
           report += " · 源密度单位 " + rho->currentText();
         add("Parts", target,
@@ -6335,10 +6337,10 @@ class CaeWorkspace : public QObject {
     meshOnly->setObjectName("transferMeshOnly");
     namesPage->addRow(meshOnly);
     auto elastic =
-        new QCheckBox("同时导入弹性材料与实体截面定义，忽略其余分析定义");
+        new QCheckBox("同时导入材料与实体截面定义，忽略其余分析定义");
     elastic->setObjectName("transferElastic");
     namesPage->addRow(elastic);
-    auto modulus = choice(namesPage, "源杨氏模量单位", "transferModulus",
+    auto modulus = choice(namesPage, "源应力单位（含模量）", "transferModulus",
                           {"请选择", "Pa", "MPa", "GPa"});
     auto rho = choice(namesPage, "源密度单位", "transferDensity",
                       {"请选择", "kg/m³", "t/mm³", "g/cm³"});
@@ -6670,7 +6672,8 @@ class CaeWorkspace : public QObject {
             exclusive(meshOnly, elastic);
             for (auto unit : {modulus, rho})
               connect(unit, &QComboBox::currentIndexChanged, ok, update);
-            scope->setText(converted->report +
+            scope->setText(converted->report + "\n" +
+                           props.plasticSummary().join("\n") +
                            QString("\n另可导入 %1 个材料、%2 "
                                    "个实体截面定义，不传递指派、分析步与边界。")
                                .arg(props.materials.size())
@@ -6779,7 +6782,7 @@ class CaeWorkspace : public QObject {
             mesh.name = target;
             p["transfer_report"] =
                 converted->report + QString("\n此次同时导入 %1 个材料和 %2 "
-                                            "个未指派实体截面，源模量单位 %3。")
+                                            "个未指派实体截面，源应力单位 %3。")
                                         .arg(props.materials.size())
                                         .arg(props.sections.size())
                                         .arg(modulus->currentText());
@@ -6825,7 +6828,7 @@ class CaeWorkspace : public QObject {
             exchange(direction, k);
             box->findChild<QLabel *>("lossReport")
                 ->setText(
-                    QString("已创建 %1 个弹性材料、%2 "
+                    QString("已创建 %1 个材料、%2 "
                             "个实体截面。未指派截面，未导入其他分析定义。")
                         .arg(props.materials.size())
                         .arg(props.sections.size()));

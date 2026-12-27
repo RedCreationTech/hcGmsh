@@ -476,6 +476,14 @@ Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载�
 
 应有 120 条线段、120 个圆，平行与等半径各 119 条，线圆相切 120 条。最大绝对误差小于 0.0000001 mm。如果数据不全，请报告缺失对象或字段。
 
+### AA　核对金属塑性分组和截面
+
+按 [E07M 金属塑性](p0-e07m/verification.md)导入试件，修改最后一行并重开，向已连接的 AI 会话输入以下指令。
+
+> 先用 cae_session_get 确认工程和会话，通过 cae_model_read 只读查看 Materials 和 Sections。找 Steel，列出模量、密度、作用域及引用它的截面。解析 cae_behavior.data，按应变率和温度分组，检查每组塑性应变是否从零开始并严格递增，给出各组末行屈服应力。不要写入或提交作业。
+
+应有 LEFT.BODY 与 RIGHT.BODY 两个体域。cae_behavior.kind 为 2，plastic_rate 与 plastic_temperature 均开启，列顺序为屈服应力、塑性应变、应变率、温度。若存在 plastic_fields，其数值为后续场变量列数。表中共 8 行，最后一行为 310000000, 0.02, 10, 200。密度约 7850 kg/m³。材料已读回并不表示当前 MOOSE 接口能计算此行为。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

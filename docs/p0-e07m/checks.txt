@@ -1,0 +1,8 @@
+cae_ui_e07_plastic_material
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+E07M PASS Steel 8 rows, 2 rates, 2 temperatures, 2 blocks, cancel, edit, keywords, solver guard, reopen and MCP
+cae_ui_e07_plastic_material PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07M PASS isotropic hardening, rate, temperature, field, conversion, keyword roundtrip and invalid groups
+Test Passed.

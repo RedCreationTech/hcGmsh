@@ -85,6 +85,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 47 | 按 [E07L 00:00.00～01:00.05](p0-e07l/index.html#E07L-01) 导入[四步算例](../tests/fixtures/cae/e07-analytic.inp)，编辑 Wave、Beat、Fade，工具菜单创建周期幅值 Check，切换 CF1 指派并恢复 | 核对三个编辑器的字段顺序、系数行、无效输入与取消，按[每节点载荷表](p0-e07l/verification.md)检查起始瞬间、跨步保持、总时间、保存重开及 MCP |
 | 48 | 按 [E02J 00:00.00～00:44.55](p0-e02j/index.html#E02J-01) 创建[对称回折样条](p0-e02j/verification.md)，点选左右峰及线段，测试取消、换序、框选、Shift 加选和保存重开 | 记录两端优先采用的分支、切点坐标、图元移动方向、提示和取消行为。用 MCP 读回 Fold-G1，核对重开后的图元和参数 |
 | 49 | 按 [E02K 00:00.00～00:50.50](p0-e02k/index.html#E02K-01) 准备[120 组线段与相切圆](p0-e02k/verification.md)，框选取消、完成、重复执行、撤销重做并重开 | 记录每端的约束数量、几何误差和按完成后的耗时，留存配置、版本及是否录屏。用 MCP 读回 Grid-120 |
+| 50 | 按 [E07M 00:00.00～00:35.55](p0-e07m/index.html#E07M-01) 导入[双实例塑性算例](../tests/fixtures/cae/e07-plastic.inp)，打开机械 → 塑性 → 塑性，切换应变率和温度，检查非法首行、取消、末行修改与重开 | 按[分组数据](p0-e07m/verification.md)统一单位，核对两端各 8 行。记录表头、按钮位置、分卡内容和求解限制。用 MCP 查两个体域对应的 Steel |
 
 ## 3　交付记录
 
@@ -92,4 +93,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～49 逐行复制 | | | | 待验 |
+| 01～50 逐行复制 | | | | 待验 |

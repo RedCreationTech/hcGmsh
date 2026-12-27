@@ -651,6 +651,51 @@ int main(int argc, char** argv) {
   CHECK(converted["youngs_modulus"].toDouble() == 2.1e11 &&
         qAbs(converted["cae_behavior"].toMap()["density"].toDouble() - 7850) <
             1.e-8);
+  {
+    QFile file("tests/fixtures/cae/e07-plastic.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto m = deck.materials["STEEL"].parameters("MPa", "t/mm³");
+    auto b = m["cae_behavior"].toMap();
+    CHECK(m["type"] == "AbaqusMaterial" &&
+          m["youngs_modulus"].toDouble() == 2.1e11 &&
+          std::abs(b["density"].toDouble() - 7850) < 1.e-8 &&
+          b["kind"].toInt() == 2);
+    auto table = PlasticTable::fromBehavior(b);
+    CHECK(table.rows.size() == 8 && table.rate && table.temperature &&
+          !table.fields);
+    CHECK(table.rows[4].join(",") == "275000000,0,10,20");
+    auto cards = table.keywords().join("\n");
+    CHECK(cards.count("*PLASTIC") == 2 &&
+          cards.contains("*PLASTIC, RATE=10\n275000000, 0, 20"));
+    auto reread = InpProperties::read(elasticInput + cards.toUtf8());
+    CHECK(reread.available() &&
+          reread.materials["STEEL"].plastic.rows == table.rows);
+    for (auto tail : {"*Plastic", "*Plastic,hardening=COMBINED\n1,0",
+                      "*Plastic, dependencies=6\n1,0", "*Plastic,rate=-1\n1,0",
+                      "*Plastic\n1,0\n2,0", "*Plastic\n1,0,10\n2,0,5",
+                      "*Plastic\n1,0\n*Plastic\n1,0", "*Plastic\n1,0\n2,0.5,20",
+                      "*Plastic\n1,0,20\n2,.1,30", "*Plastic\nNaN,0",
+                      "*Plastic,extrapolation=linear\n1,0",
+                      "*Plastic,dependencies=1\n1,0,2"})
+      CHECK(!InpProperties::read(elasticInput + tail).available());
+    auto plain = InpProperties::read(elasticInput + "*Plastic\n250,0\n320,.02");
+    CHECK(plain.available() && plain.materials["STEEL"].plastic.keywords().join(
+                                   "|") == "*PLASTIC|250, 0|320, 0.02");
+    auto multi = InpProperties::read(
+        elasticInput + "*Plastic,dependencies=1\n2D2,0,,1\n180,0,,2\n*Plastic,"
+                       "dependencies=1,rate=2\n220,0,,1");
+    CHECK(multi.available());
+    auto t = multi.materials["STEEL"].plastic;
+    CHECK(t.fields == 1 && !t.temperature && t.rate && t.rows[0][2] == "0" &&
+          t.keywords()[1] == "200, 0, , 1");
+    auto overflow = InpProperties::read(elasticInput + "*Plastic\n1e305,0");
+    CHECK(overflow.available() &&
+          overflow.materials["STEEL"].parameters("GPa", "kg/m³").empty());
+    qInfo("E07M PASS isotropic hardening, rate, temperature, field, "
+          "conversion, keyword roundtrip and invalid groups");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};

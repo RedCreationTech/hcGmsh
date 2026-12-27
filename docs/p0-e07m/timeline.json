@@ -1,0 +1,90 @@
+{
+  "movie": "E07M.mp4",
+  "sha256": "1b2797465f93c1efa1f60a9cb106c360ba7426f067ebcf5af196d368cf17f42b",
+  "groups": [
+    {
+      "id": "plastic",
+      "title": "各向同性硬化",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07M-01",
+      "group": "plastic",
+      "title": "文件 → 导入模型。选择 e07-plastic.inp，检查钢材的应变率、温度和硬化表",
+      "start": 0.0,
+      "end": 3.35
+    },
+    {
+      "id": "E07M-02",
+      "group": "plastic",
+      "title": "应力单位选 MPa，密度选 t/mm³。两项均确认后才可写入模型库",
+      "start": 3.35,
+      "end": 7.0
+    },
+    {
+      "id": "E07M-03",
+      "group": "plastic",
+      "title": "新建材料 → 机械 → 塑性 → 塑性。切换应变率、温度和场变量列，取消试建",
+      "start": 7.0,
+      "end": 10.95
+    },
+    {
+      "id": "E07M-04",
+      "group": "plastic",
+      "title": "属性 → 编辑 Steel。硬化选各向同性，检查 250 MPa 转为 250000000 Pa",
+      "start": 10.95,
+      "end": 13.6
+    },
+    {
+      "id": "E07M-05",
+      "group": "plastic",
+      "title": "把第一组起始塑性应变改为 0.01，确定时定位错误行。取消后原表不变",
+      "start": 13.6,
+      "end": 16.55
+    },
+    {
+      "id": "E07M-06",
+      "group": "plastic",
+      "title": "重开钢材表，暂时隐藏并恢复温度列。原来的温度值应保留",
+      "start": 16.55,
+      "end": 19.0
+    },
+    {
+      "id": "E07M-07",
+      "group": "plastic",
+      "title": "应变率 10、温度 200 的末行，屈服应力从 305 MPa 调到 310 MPa",
+      "start": 19.0,
+      "end": 21.4
+    },
+    {
+      "id": "E07M-08",
+      "group": "plastic",
+      "title": "插入一行，留空时不能保存。删除空行后确认修改",
+      "start": 21.4,
+      "end": 23.9
+    },
+    {
+      "id": "E07M-09",
+      "group": "plastic",
+      "title": "查看属性关键字。按应变率分为两张塑性卡，温度在数据行第三列",
+      "start": 23.9,
+      "end": 26.65
+    },
+    {
+      "id": "E07M-10",
+      "group": "plastic",
+      "title": "保存重开，检查两个实体区域仍使用 Steel。当前求解接口拦截塑性材料",
+      "start": 26.65,
+      "end": 30.55
+    },
+    {
+      "id": "E07M-11",
+      "group": "plastic",
+      "title": "交换 → MCP 只读自测。核对材料、截面、模型对象和会话",
+      "start": 30.55,
+      "end": 35.55
+    }
+  ]
+}
