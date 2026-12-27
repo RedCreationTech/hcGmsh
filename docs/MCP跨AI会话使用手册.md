@@ -378,6 +378,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 应读到 14 (1,1,1) 和 23 (1,1,2)，各自受力 (0,0,−8) N，合力 (0,0,−16) N。顶视图中这两个节点投影重合，验收以编号和三维坐标为准。
 
+### Q　复查第二次镜像后边界集的归属
+
+按 [E03F 镜像几何集](p0-e03f/verification.md)保存重开，再向另一会话发送指令。
+
+> 先用 cae_session_get 确认当前工程，再用 cae_model_read 只读查找 Selections 中的 MirrorRim。列出 instance_ids、regions_by_dim 下 2、1、0 各维的实例标识与局部引用，和两个装配实例逐一比对。指出是否有原件误入，缺少依据时列出待核对项。不要改模型或提交作业。
+
+应仅引用副本，每维各一个成员。实例变换后集合继续使用同一局部引用。不要用临时 Gmsh 编号跨次匹配，也不要把局部引用读作全局坐标。网格节点位置另按实录及定向回执确认。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

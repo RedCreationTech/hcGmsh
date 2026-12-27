@@ -1,0 +1,7 @@
+part_ui_e03_mirrored_set
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 7
+E03F PASS oblique reflected copy, local and assembly coordinates, in-place second mirror, undo, redo, reload, 3 mesh groups and MCP
+part_ui_e03_mirrored_set PASS
+E03F nodes 0 1 -25 -40 12
+E03F nodes 1 8 -25 -60 12
+E03F nodes 2 59 -40 -60 12

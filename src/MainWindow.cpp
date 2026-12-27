@@ -22151,6 +22151,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 [this, dir] { run_part_ui_contract(false, dir, 8); }, this});
   steps.append({"part_ui_r05_solid",
                 [this, dir] { run_part_ui_contract(false, dir, 9); }, this});
+  steps.append({"part_ui_e03_mirrored_set",
+                [this, dir] { run_part_ui_contract(false, dir, 22); }, this});
   steps.append({"part_ui_e02_sliding_tangent",
                 [this, dir] { run_part_ui_contract(false, dir, 21); }, this});
   steps.append({"part_ui_e02_spline_tangent",

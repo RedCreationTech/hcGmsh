@@ -75,6 +75,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 37 | 按 [E05L 00:00.00～00:41.30](p0-e05l/index.html#E05L-01) 在[双四面体](../tests/fixtures/cae/e05-moment.inp)上选择节点 4 和 5 并创建集中力 | 按[步骤](p0-e05l/verification.md)核对点选、组合键、框选、中键、集合切换、重开及取消改选，复查四个点源和 MCP |
 | 38 | 按 [E05M 00:00.00～00:56.40](p0-e05m/index.html#E05M-01) 圈选和多边形选择顶端节点，用同一矩形依次测试五种范围 | 对照[节点表](p0-e05m/verification.md)记录各范围的节点、边界误差和缩放，验证空白清空、Esc 放弃、两次中键的区别及 MCP |
 | 39 | 按 [E05N 00:00.00～00:54.35](p0-e05n/index.html#E05N-01) 在[立方体](../tests/fixtures/cae/e05-depth.inp)中心切换视角、内外筛选和最近优先 | 按[节点表](p0-e05n/verification.md)核对 23、14、5 三层候选、方向和容差，验证右键、中键、放弃、重开及 MCP |
+| 40 | 按 [E03F 00:00.00～00:45.90](p0-e03f/index.html#E03F-01) 在镜像副本创建 MirrorRim，切换坐标并再次镜像 | 按[坐标表](p0-e03f/verification.md)核对顶点查询、面与边、撤销重做、重开、节点范围和 MCP，单独记录两端镜像入口差异 |
 
 ## 3　交付记录
 
@@ -82,4 +83,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～39 逐行复制 | | | | 待验 |
+| 01～40 逐行复制 | | | | 待验 |

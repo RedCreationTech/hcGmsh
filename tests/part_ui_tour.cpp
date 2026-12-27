@@ -87,7 +87,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 21   ? "/slidingtangent"
+  QString clip = dir + (batchB == 22   ? "/mirroredset"
+                        : batchB == 21 ? "/slidingtangent"
                         : batchB == 20 ? "/splinetangent"
                         : batchB == 19 ? "/auto-constraints"
                         : batchB == 18 ? "/inference"
@@ -262,7 +263,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 21   ? "E02I"
+      qInfo().noquote() << (batchB == 22   ? "E03F"
+                            : batchB == 21 ? "E02I"
                             : batchB == 20 ? "E02H"
                             : batchB == 19 ? "E02G"
                             : batchB == 18 ? "E02F"
@@ -3125,7 +3127,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       throw std::runtime_error("missing assembly viewport");
     };
-    if (batchB == 14 || batchB == 15 || batchB == 17) {
+    if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
       mark("创建偏心矩形部件，拉伸 48 mm");
@@ -3225,6 +3227,196 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto feedback = [&] {
         return qobject_cast<QLabel *>(formChild("instanceFeedback"))->text();
       };
+      if (batchB == 22) {
+        mark("创建独立实例，网格尺寸为 6 mm。以点和法向定义镜像平面");
+        beginInstance();
+        button("instanceIndependent");
+        numeric("instanceSeed", 6);
+        button("instanceOk");
+        check(count() == 1, "instance count " + hint());
+        auto originalId = key(item(0));
+        button("instanceMirror");
+        pick(20, 0, 48);
+        doneTool();
+        mark("通过点 (−40, 0, 0)，法向 (1, 1, 0)。保留原实例并确认斜面镜像");
+        combo("mirrorPlane")->setCurrentIndex(3);
+        numeric("mirrorPoint_x", -40);
+        numeric("mirrorNormal_y", 1);
+        wait(920);
+        button("instanceOk");
+        check(count() == 2 && data(1)["mirror_source_id"] == originalId &&
+                  data(1)["mirror_x"].toBool(),
+              "mirror " + hint());
+        auto reflected = key(item(1));
+        mark("装配 → 创建集。选中镜像实例，中键完成，命名为 MirrorRim");
+        button("instanceSet");
+        pick(-40, -60, 48);
+        doneTool();
+        qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+            ->setText("MirrorRim");
+        button("instanceLocal");
+        combo("instanceRegionScope")->setCurrentIndex(2);
+        wait(740);
+        auto list = qobject_cast<QListWidget *>(formChild("instanceTopology"));
+        auto coordinates = combo("instanceRegionCoordinates");
+        auto selectBoundary = [&](int dim, double x, double y, QString expected,
+                                  QString local) {
+          combo("instanceRegionFilter")->setCurrentIndex(4 - dim);
+          wait(520);
+          auto where = assemblyPoint(x, y, 48);
+          auto global = surface->mapToGlobal(where);
+          pointer = mapFromGlobal(global);
+          for (auto t :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(t, where, global, Qt::LeftButton,
+                          t == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                        : Qt::NoButton,
+                          dim == 2 ? Qt::NoModifier : Qt::ShiftModifier);
+            QApplication::sendEvent(surface, &e);
+          }
+          wait(800);
+          QListWidgetItem *picked = nullptr;
+          for (int i = 0; i < list->count(); ++i) {
+            auto r = list->item(i);
+            if (r->isSelected() && r->data(Qt::UserRole + 2).toInt() == dim)
+              picked = r;
+          }
+          check(picked && picked->data(Qt::UserRole) == reflected &&
+                    picked->text().contains(expected),
+                "assembly coordinates " + expected + " got " +
+                    (picked ? picked->text() : hint()));
+          auto signature = picked->data(Qt::UserRole + 1).toString();
+          coordinates->setCurrentIndex(1);
+          wait(780);
+          check(picked->isSelected() && picked->text().contains(local) &&
+                    picked->data(Qt::UserRole + 1) == signature,
+                "local coordinates " + picked->text());
+          coordinates->setCurrentIndex(0);
+          wait(700);
+          check(picked->isSelected() && picked->text().contains(expected),
+                "restore world");
+          return signature;
+        };
+        mark("几何范围 → 面。选择顶面，在装配与局部坐标之间切换，检查选区不变");
+        auto face =
+            selectBoundary(2, -40, -60, "(-40, -60, 48)", "(20, 0, 48)");
+        mark("切换到边，按 Shift 加选顶面的长边。核对装配坐标 (−25, −60, 48)");
+        auto edge =
+            selectBoundary(1, -25, -60, "(-25, -60, 48)", "(20, -15, 48)");
+        mark("切换到顶点，按 Shift 加选端点。局部 (0, −15, 48) 映射到 (−25, "
+             "−40, 48)");
+        auto vertex =
+            selectBoundary(0, -25, -40, "(-25, -40, 48)", "(0, -15, 48)");
+        combo("instanceRegionFilter")->setCurrentIndex(0);
+        wait(680);
+        check(list->selectedItems().size() == 3, "selected boundary count");
+        doneTool();
+        auto sets = find_root_item("Selections");
+        check(sets && sets->childCount() == 1, "selection created " + hint());
+        auto setId = key(sets->child(0));
+        auto buildRim = [&](int z, bool mesh) {
+          auto ref = rpcFields("Selections", setId);
+          auto by = ref["regions_by_dim"].toObject();
+          check(
+              count() == 2 && key(item(0)) == originalId &&
+                  key(item(1)) == reflected &&
+                  ref["group_name"] == "MirrorRim" &&
+                  ref["instance_ids"].toArray() == QJsonArray{reflected} &&
+                  by.size() == 3 &&
+                  by["2"].toObject()[reflected].toArray() == QJsonArray{face} &&
+                  by["1"].toObject()[reflected].toArray() == QJsonArray{edge} &&
+                  by["0"].toObject()[reflected].toArray() == QJsonArray{vertex},
+              "MCP mirrored references " +
+                  QString::fromUtf8(QJsonDocument(ref).toJson()));
+          button("instanceBuild");
+          wait(620);
+          gmsh::vectorpair groups;
+          gmsh::model::getPhysicalGroups(groups);
+          check(!groups.empty(), "mirror build " + hint());
+          if (mesh)
+            gmsh::model::mesh::generate(3);
+          QSet<int> seen;
+          for (auto [dim, tag] : groups) {
+            std::string group;
+            gmsh::model::getPhysicalName(dim, tag, group);
+            if (group.rfind("MirrorRim_", 0) != 0)
+              continue;
+            check(dim <= 2 &&
+                      QString::fromStdString(group) ==
+                          "MirrorRim_" +
+                              QStringList{"vertices", "edges", "faces"}.at(dim),
+                  "boundary dim");
+            std::vector<int> tags;
+            gmsh::model::getEntitiesForPhysicalGroup(dim, tag, tags);
+            check(tags.size() == 1, "wrong number of entities");
+            double x, y, h;
+            if (dim)
+              gmsh::model::occ::getCenterOfMass(dim, tags.front(), x, y, h);
+            else {
+              std::vector<double> coord;
+              gmsh::model::getValue(0, tags.front(), {}, coord);
+              x = coord.at(0);
+              y = coord.at(1);
+              h = coord.at(2);
+            }
+            check(std::hypot(x + (dim == 2 ? 40 : 25), y + (dim == 0 ? 40 : 60),
+                             h - z) < 1.e-6,
+                  QString("wrong mirror %1 %2 %3 %4")
+                      .arg(dim)
+                      .arg(x)
+                      .arg(y)
+                      .arg(h));
+            seen << dim;
+            if (mesh) {
+              std::vector<size_t> ids;
+              std::vector<double> points;
+              gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids,
+                                                          points);
+              check(!ids.empty() && (dim != 0 || ids.size() == 1) &&
+                        points.size() == 3 * ids.size(),
+                    "empty group");
+              for (size_t i = 0; i < points.size(); i += 3)
+                check(std::abs(points[i + 2] - z) < 1.e-6 &&
+                          points[i] < -24.9999 && points[i] > -55.0001 &&
+                          points[i + 1] < -39.9999 &&
+                          points[i + 1] > -80.0001 &&
+                          (dim == 2 || std::abs(points[i] + 25) < 1.e-6) &&
+                          (dim || std::abs(points[i + 1] + 40) < 1.e-6),
+                      "node leaked to original");
+              qInfo() << "E03F nodes" << dim << ids.size() << x << y << h;
+            }
+          }
+          check(seen.size() == 3, "missing dimension " + hint());
+        };
+        mark("构建装配。核对三个物理组均属于副本，原件没有加入 MirrorRim");
+        buildRim(48, false);
+        mark("再次镜像副本，选 XY 平面、偏移 30 mm，取消保留原实例");
+        button("instanceMirror");
+        pick(-40, -60, 48);
+        doneTool();
+        combo("mirrorPlane")->setCurrentIndex(2);
+        numeric("mirrorOffset", 30);
+        button("mirrorCopy");
+        wait(710);
+        button("instanceOk");
+        check(count() == 2 && !data(1)["mirror_x"].toBool(),
+              "second reflection " + hint());
+        buildRim(12, false);
+        mark("原顶面翻至 Z=12。撤销后 Z=48，重做后回到 Z=12，集合标识不变");
+        undo();
+        buildRim(48, false);
+        redo();
+        buildRim(12, false);
+        mark("保存重开，生成三维网格。逐节点检查面、边和顶点，复核稳定引用");
+        reload("mirror-rim");
+        buildRim(12, true);
+        mcpCheck();
+        qInfo("E03F PASS oblique reflected copy, local and assembly "
+              "coordinates, in-place second mirror, undo, redo, reload, 3 mesh "
+              "groups and MCP");
+        qInfo("part_ui_e03_mirrored_set PASS");
+        return;
+      }
       if (batchB == 17) {
         mark("创建独立实例，保留源部件和第一个实例的位置");
         beginInstance();

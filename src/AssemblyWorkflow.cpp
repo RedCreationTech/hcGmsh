@@ -1881,12 +1881,32 @@ class AssemblyWorkflow final : public QObject {
         scope->setItemText(1, "源区域");
       }
       scope->setCurrentIndex(cellMode ? 0 : 1);
+      auto coordinates = new QComboBox;
+      coordinates->setObjectName("instanceRegionCoordinates");
+      coordinates->setAccessibleName("显示面、边和顶点的坐标系");
+      coordinates->addItems({"装配坐标 · mm", "实例局部坐标 · mm"});
+      coordinates->setToolTip(
+          "面与边显示质心，顶点显示位置。切换坐标系不改变选区。");
+      coordinates->hide();
       auto topology = new QListWidget;
       topology->setObjectName("instanceTopology");
       topology->setProperty("cutCells", true);
       topology->setProperty("topology", true);
       topology->setSelectionMode(QAbstractItemView::ExtendedSelection);
       topology->setMinimumSize(385, 150);
+      // Position labels are presentation only. Keep the source key and
+      // traversal index unchanged when switching the frame of reference.
+      auto showCoordinates = [=] {
+        QSignalBlocker blocker(topology);
+        for (int i = 0; i < topology->count(); ++i) {
+          auto item = topology->item(i);
+          auto pair = item->data(Qt::UserRole + 4).toStringList();
+          if (pair.size() == 2)
+            item->setText(pair.at(coordinates->currentIndex()));
+        }
+      };
+      connect(coordinates, &QComboBox::currentIndexChanged, form,
+              showCoordinates);
       auto buildTopology = [=] {
         if (topology->count())
           return;
@@ -1896,6 +1916,10 @@ class AssemblyWorkflow final : public QObject {
           topology->addItem(cells->item(i)->clone());
         for (const auto &m : chosen) {
           auto s = surface(m.fields);
+          auto transform = placement(m.fields);
+          auto scale = m.fields.value("scale_x", 1).toDouble();
+          bool uniform = scale == m.fields.value("scale_y", 1).toDouble() &&
+                         scale == m.fields.value("scale_z", 1).toDouble();
           for (int d : {2, 1, 0}) {
             TopTools_IndexedMapOfShape shapes;
             instance_boundary::map(s.shape, d, shapes);
@@ -1905,24 +1929,42 @@ class AssemblyWorkflow final : public QObject {
                 continue;
               auto pt = instance_boundary::measure(shape, d).center;
               QString kind = d == 2 ? "实体面" : d == 1 ? "边" : "顶点";
-              auto label = QString("%1 / %2 %3 (%4, %5, %6)")
-                               .arg(m.name, kind)
-                               .arg(i)
-                               .arg(pt.X())
-                               .arg(pt.Y())
-                               .arg(pt.Z());
-              auto item = new QListWidgetItem(label, topology);
+              // Rigid placements (including mirrors) preserve centroids.
+              // For nonuniform scale measure the transformed shape itself.
+              double xyz[3] = {pt.X(), pt.Y(), pt.Z()}, placed[3];
+              transform->TransformPoint(xyz, placed);
+              auto world = gp_Pnt(placed[0], placed[1], placed[2]);
+              if (!uniform && d > 0)
+                world = instance_boundary::measure(
+                            instance_boundary::place(shape, m.fields), d)
+                            .center;
+              auto label = [&](const gp_Pnt &point) {
+                auto number = [](double x) {
+                  return QString::number(std::abs(x) < 1.e-8 ? 0 : x, 'g', 10);
+                };
+                return QString("%1 / %2 %3 (%4, %5, %6)")
+                    .arg(m.name, kind)
+                    .arg(i)
+                    .arg(number(point.X()), number(point.Y()),
+                         number(point.Z()));
+              };
+              const QStringList text{label(world), label(pt)};
+              auto item = new QListWidgetItem(
+                  text.at(coordinates->currentIndex()), topology);
+              item->setData(Qt::UserRole + 4, text);
               item->setData(Qt::UserRole, m.id);
               item->setData(Qt::UserRole + 1, instance_boundary::key(shape, d));
               item->setData(Qt::UserRole + 2, d);
               item->setData(Qt::UserRole + 3, i);
-              item->setToolTip("实例局部坐标系，单位 mm");
+              item->setToolTip("装配坐标 · mm   " + text[0] +
+                               "\n实例局部坐标 · mm   " + text[1]);
             }
           }
         }
         rollback.dismiss();
       };
       l->addWidget(scope);
+      l->addWidget(coordinates);
       l->addWidget(regions);
       l->addWidget(cells);
       l->addWidget(topology);
@@ -1955,6 +1997,7 @@ class AssemblyWorkflow final : public QObject {
         regions->setVisible(on && !byCell && !detail);
         cells->setVisible(on && byCell);
         topology->setVisible(on && detail);
+        coordinates->setVisible(on && detail);
         form->adjustSize();
         safe([&] {
           auto rollback = qScopeGuard([this] { localList = nullptr; });
@@ -2451,6 +2494,30 @@ class AssemblyWorkflow final : public QObject {
     }
     if (localRow)
       *localRow = localRows.value(picker->GetActor(), -1);
+    // A transformed VTK_VERTEX has zero extent. A ray through the painted
+    // dot can miss the cell after rounding to Qt logical pixels.
+    if (localRow && *localRow < 0 && !picker->GetActor() && localList &&
+        localList->property("topology").toBool()) {
+      double best = 6., depth = 1.;
+      for (auto it = localRows.cbegin(); it != localRows.cend(); ++it) {
+        auto actor = it.key();
+        if (!actor->GetPickable() || !actor->GetVisibility() ||
+            localList->item(it.value())->data(Qt::UserRole + 2).toInt() != 0)
+          continue;
+        auto center = actor->GetCenter();
+        auto pixel = projectPoint({center[0], center[1], center[2]});
+        double z = scene->GetDisplayPoint()[2];
+        double distance = std::hypot(pixel.x() - p.x(), pixel.y() - p.y());
+        if (z >= 0 && z <= 1 && distance <= 6. &&
+            (distance < best - .01 || (distance <= best + .01 && z < depth))) {
+          best = distance;
+          depth = z;
+          *localRow = it.value();
+        }
+      }
+      if (*localRow >= 0)
+        return localList->item(*localRow)->data(Qt::UserRole).toString();
+    }
     auto front = hits.value(picker->GetActor());
     if (all && !front.isEmpty()) {
       all->append(front);

@@ -243,6 +243,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e05n/index.html#E05N-01">E05N 00:00.00～00:54.35</a> 在<a href="../tests/fixtures/cae/e05-depth.inp">立方体</a>中心切换视角、内外筛选和最近优先</td>
 <td>按<a href="p0-e05n/verification.md">节点表</a>核对 23、14、5 三层候选、方向和容差，验证右键、中键、放弃、重开及 MCP</td>
 </tr>
+<tr>
+<td>40</td>
+<td>按 <a href="p0-e03f/index.html#E03F-01">E03F 00:00.00～00:45.90</a> 在镜像副本创建 MirrorRim，切换坐标并再次镜像</td>
+<td>按<a href="p0-e03f/verification.md">坐标表</a>核对顶点查询、面与边、撤销重做、重开、节点范围和 MCP，单独记录两端镜像入口差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -259,7 +264,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～39 逐行复制</td>
+<td>01～40 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -320,7 +325,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e03d/E03D.mp4">整片播放</a>　<a href="p0-e03d/timeline.json">时间索引</a></small></article><article><span>E03E</span><h2>装配几何混选</h2>
         <small>1 章　·　16 段　·　约 02:09</small>
         <p>在工字梁上混选体、面、边和顶点，重开后核对物理组、节点和截面范围。</p><a href="p0-e03e/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e03e/E03E.mp4">整片播放</a>　<a href="p0-e03e/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
+        <small><a href="p0-e03e/E03E.mp4">整片播放</a>　<a href="p0-e03e/timeline.json">时间索引</a></small></article><article><span>E03F</span><h2>镜像几何集与装配坐标</h2>
+        <small>1 章　·　13 段　·　约 00:46</small>
+        <p>斜面镜像后混选面、边与顶点，切换局部和装配坐标。再次镜像，核对撤销、重开、网格与 MCP。</p><a href="p0-e03f/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e03f/E03F.mp4">整片播放</a>　<a href="p0-e03f/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
         <small>1 章　·　40 段　·　约 03:20</small>
         <p>直边多点、按弧长定位和四分区共享网格。</p><a href="p0-e04/index.html">打开逐项手册 →</a>
         <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E04B</span><h2>高曲率边播种</h2>
@@ -607,6 +615,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>腹板体、实体外表面、端边和顶点混选。重开后四个物理组的几何位置和网格节点通过，壳截面排除实体边界面，MCP 读回一致。</td>
 </tr>
 <tr>
+<td>E03</td>
+<td><a href="p0-e03f/index.html">E03F 实录</a> · <a href="p0-e03f/verification.md">复测</a></td>
+<td>斜面镜像副本混选面、边和顶点，切换局部与装配坐标。原位再次镜像后复核撤销、重做、重开、物理组、网格节点和 MCP。</td>
+</tr>
+<tr>
 <td>E04</td>
 <td><a href="p0-e04/index.html">E04 实录</a> · <a href="p0-e04/verification.md">复测</a></td>
 <td>双定位点、圆弧坐标、四分区弯管共节点及百万 QUAD4 文件回读通过。双端质量对照待验。</td>
@@ -814,7 +827,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E03</td>
-<td>镜像及嵌套装配边界集、多次修改源形状后的选区迁移和重合项消歧</td>
+<td>嵌套装配边界集和跨实例镜像引用、多次修改源形状后的选区迁移和重合项消歧</td>
 <td>客户嵌套装配重开，核对材料轴、网格、跨实例载荷及真实求解</td>
 </tr>
 <tr>

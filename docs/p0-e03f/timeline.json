@@ -1,0 +1,104 @@
+{
+  "movie": "E03F.mp4",
+  "sha256": "171f74cba15dd867145d968153f01b24c545e52f5ba86b3521d2d3655a37ae7a",
+  "groups": [
+    {
+      "id": "mirroredset",
+      "title": "镜像几何集",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03F-01",
+      "group": "mirroredset",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E03F-02",
+      "group": "mirroredset",
+      "title": "创建偏心矩形部件，拉伸 48 mm",
+      "start": 2.4,
+      "end": 7.6
+    },
+    {
+      "id": "E03F-03",
+      "group": "mirroredset",
+      "title": "创建独立实例，网格尺寸为 6 mm。以点和法向定义镜像平面",
+      "start": 7.6,
+      "end": 12.45
+    },
+    {
+      "id": "E03F-04",
+      "group": "mirroredset",
+      "title": "通过点 (−40, 0, 0)，法向 (1, 1, 0)。保留原实例并确认斜面镜像",
+      "start": 12.45,
+      "end": 14.9
+    },
+    {
+      "id": "E03F-05",
+      "group": "mirroredset",
+      "title": "装配 → 创建集。选中镜像实例，中键完成，命名为 MirrorRim",
+      "start": 14.9,
+      "end": 17.65
+    },
+    {
+      "id": "E03F-06",
+      "group": "mirroredset",
+      "title": "几何范围 → 面。选择顶面，在装配与局部坐标之间切换，检查选区不变",
+      "start": 17.65,
+      "end": 20.55
+    },
+    {
+      "id": "E03F-07",
+      "group": "mirroredset",
+      "title": "切换到边，按 Shift 加选顶面的长边。核对装配坐标 (−25, −60, 48)",
+      "start": 20.55,
+      "end": 23.45
+    },
+    {
+      "id": "E03F-08",
+      "group": "mirroredset",
+      "title": "切换到顶点，按 Shift 加选端点。局部 (0, −15, 48) 映射到 (−25, −40, 48)",
+      "start": 23.45,
+      "end": 27.45
+    },
+    {
+      "id": "E03F-09",
+      "group": "mirroredset",
+      "title": "构建装配。核对三个物理组均属于副本，原件没有加入 MirrorRim",
+      "start": 27.45,
+      "end": 29.85
+    },
+    {
+      "id": "E03F-10",
+      "group": "mirroredset",
+      "title": "再次镜像副本，选 XY 平面、偏移 30 mm，取消保留原实例",
+      "start": 29.85,
+      "end": 34.65
+    },
+    {
+      "id": "E03F-11",
+      "group": "mirroredset",
+      "title": "原顶面翻至 Z=12。撤销后 Z=48，重做后回到 Z=12，集合标识不变",
+      "start": 34.65,
+      "end": 39.05
+    },
+    {
+      "id": "E03F-12",
+      "group": "mirroredset",
+      "title": "保存重开，生成三维网格。逐节点检查面、边和顶点，复核稳定引用",
+      "start": 39.05,
+      "end": 41.85
+    },
+    {
+      "id": "E03F-13",
+      "group": "mirroredset",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 41.85,
+      "end": 45.9
+    }
+  ]
+}
