@@ -153,6 +153,7 @@ inheritedAssemblyGroups(const QVariantMap &instance,
       const int dim = spec.value("group_dim").toInt();
       const auto local = spec.value("instance_regions").toMap();
       QStringList keys;
+      QVariantMap sides;
       bool valid = true;
       for (const auto &member : spec.value("instance_ids").toStringList()) {
         const auto prefix = set.prefix + member + "/";
@@ -192,6 +193,18 @@ inheritedAssemblyGroups(const QVariantMap &instance,
                       : !ref.endsWith("@component:" + path.mid(prefix.size())))
                 continue;
               keys << ref.section("@component:", 0, 0) + "@component:" + path;
+              if (ref.contains("@shell:") || ref.contains("@inner:")) {
+                const auto side = spec.value("surface_sides")
+                                      .toMap()
+                                      .value(member)
+                                      .toMap()
+                                      .value(ref)
+                                      .toString();
+                if (side != "Front" && side != "Back" &&
+                    !(side == "Both" && ref.contains("@shell:")))
+                  valid = false;
+                sides[keys.last()] = side;
+              }
             } else {
               if (!direct) {
                 if (!ref.startsWith(path.mid(prefix.size()) + "/"))
@@ -218,6 +231,8 @@ inheritedAssemblyGroups(const QVariantMap &instance,
       spec["instance_ids"] = QStringList{outer};
       spec["region_parts"] = QVariantMap{{outer, source}};
       spec["instance_regions"] = QVariantMap{{outer, keys}};
+      if (spec.contains("surface_sides"))
+        spec["surface_sides"] = QVariantMap{{outer, sides}};
       groups << spec;
     }
   }

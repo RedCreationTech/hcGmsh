@@ -292,15 +292,10 @@ AssemblyGeometryService::build(const QVariantList &instances,
             const auto wanted = byPath.value(owner);
             for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
               int dim = it.key();
-              TopTools_IndexedMapOfShape shapes;
-              instance_boundary::map(sourceShape, dim, shapes);
-              for (int i = 1; i <= shapes.Extent(); ++i) {
-                const auto &part = shapes(i);
-                if (dim == 1 && BRep_Tool::Degenerated(TopoDS::Edge(part)))
-                  continue;
-                auto key = instance_boundary::reference(part, dim, owner);
+              auto resolveOne = [&](const TopoDS_Shape &part,
+                                    const QString &key) {
                 if (!it->contains(key))
-                  continue;
+                  return;
                 if (group.boundaries[dim].contains(key))
                   throw std::runtime_error("实例边界存在重合项，请重新选取");
                 auto placed = owner.isEmpty()
@@ -308,6 +303,30 @@ AssemblyGeometryService::build(const QVariantList &instances,
                                   : instance_boundary::inModel(part, child);
                 group.boundaries[dim][key] = instance_boundary::measure(
                     instance_boundary::place(placed, instance), dim);
+              };
+              if (dim == 2) {
+                TopTools_IndexedDataMapOfShapeListOfShape faces;
+                TopExp::MapShapesAndAncestors(sourceShape, TopAbs_FACE,
+                                              TopAbs_SOLID, faces);
+                for (int i = 1; i <= faces.Extent(); ++i) {
+                  const auto &part = faces.FindKey(i);
+                  if (!faces(i).IsEmpty())
+                    resolveOne(part,
+                               instance_boundary::reference(part, 2, owner));
+                  if (faces(i).Extent() != 1 && faces(i).Extent() <= 2)
+                    resolveOne(part, instance_boundary::sidedReference(faces, i,
+                                                                       owner));
+                }
+                continue;
+              }
+              TopTools_IndexedMapOfShape shapes;
+              instance_boundary::map(sourceShape, dim, shapes);
+              for (int i = 1; i <= shapes.Extent(); ++i) {
+                const auto &part = shapes(i);
+                if (dim == 1 && BRep_Tool::Degenerated(TopoDS::Edge(part)))
+                  continue;
+                resolveOne(part,
+                           instance_boundary::reference(part, dim, owner));
               }
             }
           };
@@ -366,7 +385,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
       // Descend from the exact leaf's roots after placement, once per leaf.
       using Levels = QMap<int, QSet<int>>;
       QMap<QString, Levels> cached;
-      auto candidatesFor = [&](const QString &path, int dim) {
+      QMap<QString, QSet<int>> freeFaces;
+      auto candidatesFor = [&](const QString &path, int dim, bool shell) {
         if (!cached.contains(path)) {
           auto &levels = cached[path];
           if (path.isEmpty()) {
@@ -378,7 +398,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
             for (auto [d, tag] : group.componentRoots.value(path))
               levels[d].insert(tag);
           }
-          const auto freeFaces = levels.value(2);
+          freeFaces[path] = levels.value(2);
           for (int d = group.dim; d > 0; --d) {
             gmsh::vectorpair roots, children;
             for (int tag : levels.value(d))
@@ -388,9 +408,9 @@ AssemblyGeometryService::build(const QVariantList &instances,
             for (auto [childDim, tag] : children)
               levels[childDim].insert(std::abs(tag));
           }
-          levels[2].subtract(freeFaces);
+          levels[2].subtract(freeFaces.value(path));
         }
-        return cached[path].value(dim);
+        return shell ? freeFaces.value(path) : cached[path].value(dim);
       };
       // Transformations can renumber lower-dimensional OCC entities.
       // Search the placed instance only, including shared interior faces.
@@ -402,8 +422,14 @@ AssemblyGeometryService::build(const QVariantList &instances,
         QMap<QString, QSet<int>> claimedByPath;
         for (auto req = it->cbegin(); req != it->cend(); ++req) {
           const auto path = instance_boundary::component(req.key());
-          auto &claimed = claimedByPath[path];
-          const auto candidates = candidatesFor(path, dim);
+          // Ordinary boundary sets can intentionally name the very same
+          // interface as an oriented surface.
+          const auto signature = req.key().section("@component:", 0, 0);
+          const bool shell = signature.contains("@shell:");
+          const bool internal = signature.contains("@inner:");
+          auto &claimed =
+              claimedByPath[(internal ? "interface:" : "geometry:") + path];
+          const auto candidates = candidatesFor(path, dim, shell);
           int match = -1;
           for (int tag : candidates) {
             double x, y, z, mass = 0;

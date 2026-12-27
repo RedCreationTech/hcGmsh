@@ -10477,11 +10477,26 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
       }
     }
   }
+  QSet<QString> oriented_surfaces;
+  if (child_count("Interactions") || child_count("Loads")) {
+    QVariantList groups;
+    assembly_instance_specs(&groups);
+    for (const auto& row : groups) {
+      const auto fields = row.toMap();
+      if (fields.value("type") == "InstanceSurface" &&
+          fields.value("surface_side") == "Oriented")
+        oriented_surfaces.insert(fields.value("name").toString());
+    }
+  }
   if (const auto* interactions = find_root_item("Interactions")) {
     for (int i = 0; i < interactions->childCount(); ++i) {
       const auto* child = interactions->child(i);
       const QVariantMap params =
           child->data(0, PropertyEditor::kParamsRole).toMap();
+      for (const auto& role : {"primary", "secondary"}) {
+        if (oriented_surfaces.contains(params.value(role).toString().trimmed()))
+          return block_sync("当前接触映射不能保留表面选侧 · " + params.value(role).toString());
+      }
       const QString type = params.value("type").toString();
       if (type != "Contact" ||
           !active_profile_supports_block("Contact") ||
@@ -10507,6 +10522,10 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
       if (type != "Pressure" && type != "PressureAction") {
         continue;
       }
+      for (const auto& boundary : params.value("boundary").toString()
+                                      .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts))
+        if (oriented_surfaces.contains(boundary))
+          return block_sync("当前压力映射不能保留表面选侧 · " + boundary);
       if (!active_profile_supports_block("BCs") ||
           !mapping_registry_.has_object_type("BCs", type)) {
         return block_sync(
@@ -22257,6 +22276,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 [this, dir] { run_part_ui_contract(false, dir, 8); }, this});
   steps.append({"part_ui_r05_solid",
                 [this, dir] { run_part_ui_contract(false, dir, 9); }, this});
+  steps.append({"part_ui_e03_surface_sides",
+                [this, dir] { run_part_ui_contract(false, dir, 28); }, this});
   steps.append({"part_ui_e03_contact_surfaces",
                 [this, dir] { run_part_ui_contract(false, dir, 25); }, this});
   steps.append({"part_ui_e03_inherited_sets",

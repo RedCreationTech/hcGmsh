@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <cmath>
@@ -83,6 +84,31 @@ inline TopoDS_Shape place(const TopoDS_Shape &s, const QVariantMap &d) {
 inline QString reference(const TopoDS_Shape &s, int dim, const QString &path) {
   auto ref = key(s, dim);
   return path.isEmpty() ? ref : ref + "@component:" + path;
+}
+// The side refers to the oriented source face, before assembly transforms.
+// Do not silently reuse an exterior face after it becomes an interface or
+// a shell. In particular, the first owner supplies the interface normal.
+inline QString
+sidedReference(const TopTools_IndexedDataMapOfShapeListOfShape &faces, int i,
+               const QString &path) {
+  const auto &face = faces.FindKey(i);
+  const auto &owners = faces(i);
+  if (owners.Extent() == 1)
+    return reference(face, 2, path);
+  QString suffix;
+  if (owners.IsEmpty())
+    suffix = "@shell:";
+  else {
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(owners.First(), props);
+    const auto c = props.CentreOfMass();
+    suffix = "@inner:";
+    for (double v : {c.X(), c.Y(), c.Z(), props.Mass()})
+      suffix += QString::number(std::abs(v) < 1.e-8 ? 0 : v, 'g', 11) + ":";
+  }
+  suffix += face.Orientation() == TopAbs_REVERSED ? "R" : "F";
+  return key(face, 2) + suffix +
+         (path.isEmpty() ? QString() : "@component:" + path);
 }
 inline QString component(const QString &ref) {
   return ref.section("@component:", 1);

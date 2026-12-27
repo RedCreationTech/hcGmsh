@@ -2172,6 +2172,26 @@ void test_project_store_contract(TestContext& test) {
         walls.size() == 4 && wall(1, "Main.Left.Wall", "l/a/p") &&
             wall(3, "Main.Right.Wall", "r/a/p"),
         "preserve contact surfaces and separate repeated subassemblies");
+    auto &params = base.model_entries.last().params;
+    const QString skin = "@boundary:2:face@shell:F";
+    params["instance_regions"] = QVariantMap{{"a", QStringList{skin}}};
+    params["surface_side"] = "Oriented";
+    params["surface_sides"] = QVariantMap{{"a", QVariantMap{{skin, "Back"}}}};
+    const auto oriented = project();
+    for (int i : {1, 3}) {
+      QString ref = skin + "@component:" + (i == 1 ? "l" : "r") + "/a/p";
+      auto g = oriented.value(i).toMap();
+      test.expect(
+          !g.contains("inheritance_error") &&
+              g["surface_sides"].toMap()["t"].toMap() ==
+                  QVariantMap{{ref, "Back"}},
+          "remap each oriented shell side to the corresponding nested leaf");
+    }
+    params.remove("surface_sides");
+    test.expect(
+        project().value(1).toMap().contains("inheritance_error"),
+        "a missing oriented side must invalidate the inherited surface");
+    qInfo("E03J PASS nested side remapping and missing side rejection");
     base.model_entries.removeLast();
     base.model_entries[0].id = "replacement";
     const auto stale = project();

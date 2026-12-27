@@ -36,6 +36,7 @@
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -62,6 +63,7 @@
 #include <map>
 #include <set>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkCamera.h>
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
@@ -90,7 +92,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 27   ? "/bulkconstraints"
+  QString clip = dir + (batchB == 28   ? "/surfacesides"
+                        : batchB == 27 ? "/bulkconstraints"
                         : batchB == 26 ? "/foldtangent"
                         : batchB == 25 ? "/contactsurfaces"
                         : batchB == 24 ? "/inheritedsets"
@@ -271,7 +274,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 27   ? "E02K"
+      qInfo().noquote() << (batchB == 28   ? "E03J"
+                            : batchB == 27 ? "E02K"
                             : batchB == 26 ? "E02J"
                             : batchB == 25 ? "E03I"
                             : batchB == 24 ? "E03H"
@@ -3420,7 +3424,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       throw std::runtime_error("missing assembly viewport");
     };
     if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
-        batchB == 23 || batchB == 24 || batchB == 25) {
+        batchB == 23 || batchB == 24 || batchB == 25 || batchB == 28) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
       mark("创建偏心矩形部件，拉伸 48 mm");
@@ -3558,6 +3562,324 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(950);
         check(active_model_name_ == name, "wrong model");
       };
+      if (batchB == 28) {
+        auto sets = [&] { return find_root_item("Selections"); };
+        auto baseName = active_model_name_;
+        const QString raw = dir + "/before.gmp.yaml";
+        check(save_project(raw), "solid snapshot");
+        mark("创建独立实例，在 Z=24 mm 预览并切成两个实体");
+        beginInstance();
+        button("instanceIndependent");
+        numeric("instanceSeed", 6);
+        button("instanceOk");
+        auto original = key(item(0));
+        button("instancePartition");
+        auto targets =
+            qobject_cast<QListWidget *>(formChild("partitionInstance"));
+        click(targets->viewport(),
+              targets->visualItemRect(targets->item(0)).center());
+        numeric("instancePlaneOffset", 24);
+        button("previewInstanceCut");
+        check(feedback().contains("2 个体"), "preview " + feedback());
+        button("instanceOk");
+        auto faces = [&] {
+          return qobject_cast<QListWidget *>(formChild("surfaceFaces"));
+        };
+        auto create = [&](QString name, int filter) {
+          auto a = findChild<QAction *>("createAssemblySurface");
+          check(a && a->isEnabled(), "tools surface action");
+          a->trigger();
+          wait(480);
+          qobject_cast<QLineEdit *>(formChild("surfaceName"))->setText(name);
+          wait(560);
+          button("instanceOk");
+          combo("surfaceFilter")->setCurrentIndex(filter);
+          wait(600);
+        };
+        auto saved = [&](QString id, QString member) {
+          auto obj = rpcFields("Selections", id);
+          check(obj["surface_side"] == "Oriented", "missing orientation");
+          return obj["surface_sides"].toObject()[member].toObject();
+        };
+        auto edit = [&](QString id) {
+          part_tree_->expandAll();
+          wait(430);
+          openRow(id);
+          wait(540);
+          check(!faces()->selectedItems().empty(), "restore selection");
+          doneTool();
+          wait(600);
+        };
+        auto checkPaint = [&](int expected) {
+          auto scenes = viewer_->render_window_->GetRenderers();
+          scenes->InitTraversal();
+          int colored = 0;
+          while (auto r = scenes->GetNextItem()) {
+            if (r == viewer_->renderer_ || !r->GetInteractive() ||
+                !r->GetDraw())
+              continue;
+            auto actors = r->GetActors();
+            actors->InitTraversal();
+            while (auto a = actors->GetNextActor()) {
+              if (!a->GetPickable() || !a->GetBackfaceProperty())
+                continue;
+              const auto f = a->GetProperty()->GetColor()[2];
+              const auto b = a->GetBackfaceProperty()->GetColor()[2];
+              check(std::abs(f - b) > .5, "identical side colors");
+              ++colored;
+            }
+          }
+          check(colored == expected,
+                "colored faces " + QString::number(colored) + " " + hint());
+        };
+        mark("工具 → 表面 → 创建 Interface。筛选内部面，点选切面后按中键");
+        create("Interface", 2);
+        pick(20, 0, 24);
+        check(faces()->selectedItems().size() == 1, "pick internal " + hint());
+        doneTool();
+        checkPaint(1);
+        check(!findChild<QPushButton *>("surfaceBoth")->isVisible(),
+              "internal both");
+        mark("退回上一步，检查选面保留。中键完成后选紫色，保存单侧");
+        button("surfaceBack");
+        check(faces()->selectedItems().size() == 1, "back");
+        doneTool();
+        wait(700);
+        button("surfacePurple");
+        check(sets()->childCount() == 1, "interface saved " + hint());
+        auto id = key(sets()->child(0));
+        auto first = saved(id, original);
+        check(first.size() == 1 && first.keys().first().contains("@inner:") &&
+                  first.begin().value() == "Back",
+              "interface purple");
+        mark("双击表面。原侧改为棕色，再选棕色应保持同一侧");
+        edit(id);
+        button("surfaceBrown");
+        check(first == saved(id, original),
+              "editing brown preserves old purple");
+        mark("再次编辑，选紫色切到另一侧，保存重开并构建装配");
+        edit(id);
+        button("surfacePurple");
+        reload("internal");
+        check(saved(id, original)[first.keys().first()] == "Front",
+              "reverse interface");
+        button("instanceBuild");
+        check(hint().contains("构建完成"), "internal build " + hint());
+        auto checkGroup = [&](QString name, int n, int owners) {
+          gmsh::vectorpair groups;
+          gmsh::model::getPhysicalGroups(groups, 2);
+          for (auto [d, t] : groups) {
+            std::string label;
+            gmsh::model::getPhysicalName(d, t, label);
+            if (QString::fromStdString(label) != name)
+              continue;
+            std::vector<int> members;
+            gmsh::model::getEntitiesForPhysicalGroup(d, t, members);
+            check(int(members.size()) == n, "group count " + name);
+            for (auto tag : members) {
+              std::vector<int> up, down;
+              gmsh::model::getAdjacencies(2, tag, up, down);
+              check(int(up.size()) == owners, "surface owners " + name);
+            }
+            qInfo() << "E03J PASS physical group" << name << "faces" << n
+                    << "owners per face" << owners;
+            return;
+          }
+          check(false, "missing surface " + name);
+        };
+        checkGroup("Interface", 1, 2);
+        mcpCheck();
+        mark("重开切分前副本。形状 → 壳 → 从实体，点选并中键完成");
+        check(load_project(raw), "reload source");
+        module_tabs_->setCurrentIndex(1);
+        model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
+        wait(750);
+        button("shellFromSolid");
+        wait(600);
+        click(surface, surface->rect().center());
+        wait(700);
+        doneTool();
+        wait(830);
+        check(params(find_root_item("Parts")->child(0))["region_dim"].toInt() ==
+                  2,
+              "shell conversion");
+        mark("装配壳件，创建 Skin。点选顶面，按 Shift 加选右侧面");
+        beginInstance();
+        button("instanceIndependent");
+        numeric("instanceSeed", 6);
+        button("instanceOk");
+        auto shell = key(item(0));
+        auto choosePair = [&] {
+          pick(20, 0, 48);
+          auto point = assemblyPoint(40, 0, 24);
+          auto global = surface->mapToGlobal(point);
+          pointer = mapFromGlobal(global);
+          for (auto type :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, point, global, Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                               : Qt::NoButton,
+                              Qt::ShiftModifier);
+            QApplication::sendEvent(surface, &event);
+          }
+          wait(680);
+          check(faces()->selectedItems().size() == 2,
+                "two shell faces " + hint());
+          doneTool();
+          wait(780);
+          checkPaint(2);
+        };
+        create("Skin", 3);
+        choosePair();
+        mark("点翻转一个面，再点右侧面。核对双色预览，选棕色");
+        button("surfaceFlip");
+        pick(40, 0, 24);
+        wait(850);
+        button("surfaceBrown");
+        check(sets()->childCount() == 1, "skin created " + hint());
+        auto skin = key(sets()->child(0));
+        const auto pair = saved(skin, shell);
+        check(pair.size() == 2, "shell pair");
+        for (auto it = pair.begin(); it != pair.end(); ++it) {
+          const bool top = it.key().startsWith("@boundary:2:20:0:48:");
+          check((top || it.key().startsWith("@boundary:2:40:0:24:")) &&
+                    it.value().toString() == (top ? "Front" : "Back"),
+                "flipped wrong face");
+          qInfo().noquote() << "E03J PASS" << it.key() << it.value().toString();
+        }
+        mark("双击 Skin，预览后取消。再次编辑并选棕色，原成员和方向均应保留");
+        edit(skin);
+        button("assemblyCancel");
+        check(pair == saved(skin, shell), "cancel edit");
+        edit(skin);
+        button("surfaceBrown");
+        check(pair == saved(skin, shell), "keep flipped pair");
+        mark("新建 DoubleSkin，翻转顶面后选两侧，核对两面均为双侧");
+        create("DoubleSkin", 3);
+        choosePair();
+        button("surfaceFlip");
+        pick(20, 0, 48);
+        button("surfaceBoth");
+        check(sets()->childCount() == 2, "double sided " + hint());
+        auto dual = key(sets()->child(1));
+        auto values = saved(dual, shell);
+        check(values.keys() == pair.keys() &&
+                  values.begin().value() == "Both" &&
+                  (values.begin() + 1).value() == "Both",
+              "both ignores flip");
+        reload("shells");
+        check(saved(skin, shell) == pair && saved(dual, shell) == values,
+              "reopened sides");
+        mcpCheck();
+        mark("模型实例上移 11 mm，再绕 Z 轴转 90°。顶层保存并重开");
+        subassembly("Middle", baseName, 11, 0);
+        subassembly("Top", "Middle", 13, 90);
+        reload("top");
+        const auto outer = key(item(0));
+        QVariantList specs;
+        assembly_instance_specs(&specs);
+        check(specs.size() == 2, "nested surface count");
+        mark("构建装配。核对两份只读表面、四项方向和网格面归属");
+        part_tree_->expandAll();
+        button("instanceBuild");
+        check(hint().contains("构建完成"), "shell build " + hint());
+        QStringList names;
+        for (const auto &row : specs) {
+          auto spec = row.toMap();
+          auto name = spec["name"].toString();
+          names << name;
+          auto sides = spec["surface_sides"].toMap()[outer].toMap();
+          check(sides.size() == 2 && !spec.contains("inheritance_error"),
+                "inherit sides");
+          for (auto it = sides.cbegin(); it != sides.cend(); ++it) {
+            auto k = it.key().section("@component:", 0, 0);
+            check(it.key().contains("@component:") &&
+                      it.value().toString() ==
+                          (name.endsWith(".DoubleSkin") ? values : pair)[k]
+                              .toString(),
+                  "nested side " + name);
+          }
+          checkGroup(name, 2, 0);
+        }
+        auto settings = gmsh_panel_->gmsh_settings();
+        settings["mesh_size"] = 6.;
+        gmsh_panel_->apply_gmsh_settings(settings);
+        gmsh_panel_->set_mesh_output_path(dir + "/sides.msh");
+        gmsh_panel_->set_mesh_generation_dim(2);
+        gmsh_panel_->generate_mesh();
+        wait(850);
+        check(mesh_snapshot_.mesh_dim == 2 &&
+                  mesh_snapshot_.has_group(names[0], 2) &&
+                  mesh_snapshot_.has_group(names[1], 2),
+              "shell groups on mesh");
+        {
+          ScopedGmshFileModel mesh(dir + "/sides.msh");
+          gmsh::vectorpair groups;
+          gmsh::model::getPhysicalGroups(groups, 2);
+          int verified = 0;
+          for (auto [d, t] : groups) {
+            std::string label;
+            gmsh::model::getPhysicalName(d, t, label);
+            if (!names.contains(QString::fromStdString(label)))
+              continue;
+            std::vector<size_t> ids;
+            std::vector<double> xyz;
+            gmsh::model::mesh::getNodesForPhysicalGroup(d, t, ids, xyz);
+            check(!ids.empty() && xyz.size() == ids.size() * 3,
+                  "empty shell mesh");
+            bool top = false, right = false;
+            for (size_t i = 0; i < ids.size(); ++i) {
+              const bool onTop = std::abs(xyz[3 * i + 2] - 72) < 1.e-5;
+              const bool onRight = std::abs(xyz[3 * i + 1] - 40) < 1.e-5;
+              check(onTop || onRight, "wrong shell node plane");
+              top |= onTop && !onRight;
+              right |= onRight && !onTop;
+            }
+            check(top && right, "missing shell plane");
+            ++verified;
+            qInfo() << "E03J PASS" << QString::fromStdString(label)
+                    << "nodes on Z=72 or Y=40" << ids.size();
+          }
+          check(verified == 2, "mesh group count");
+        }
+        qInfo() << "E03J PASS shell mesh nodes" << mesh_snapshot_.node_count;
+        mcpCheck();
+        mark("测试夹具引用有向面。检查接触和压力输入均拦截，移除夹具");
+        auto reject = [&](QString kind, QVariantMap values, QString message) {
+          ModelEdit e;
+          e.kind = kind;
+          e.name = "CheckSide";
+          e.params = values;
+          auto result = apply_model_edits({e}, ModelSession::Draft);
+          check(result.ok, "create guard fixture " + result.error);
+          model_tree_adapter_->project_document();
+          statusBar()->clearMessage();
+          bool synced = sync_model_to_input();
+          const auto reason = statusBar()->currentMessage();
+          check(!synced && reason.contains(message) &&
+                    reason.contains(names[0]),
+                "missing side rejection " + reason);
+          wait(1450);
+          e.action = ModelEdit::Remove;
+          e.id =
+              model_tree_adapter_->id_for_item(find_root_item(kind)->child(0));
+          check(apply_model_edits({e}, ModelSession::Draft).ok, "remove guard");
+          model_tree_adapter_->project_document();
+          check(!child_count(kind), "fixture retained");
+          qInfo().noquote() << "E03J PASS" << reason;
+        };
+        reject("Interactions",
+               {{"type", "Contact"},
+                {"primary", "Outside"},
+                {"secondary", names[0]}},
+               "接触映射");
+        reject("Loads", {{"type", "PressureAction"}, {"boundary", names[0]}},
+               "压力映射");
+        qInfo("E03J PASS internal side, Brown preserves Purple, shell face "
+              "flip, cancel, both sides, nested references and MCP");
+        qInfo("part_ui_e03_surface_sides PASS");
+        return;
+      }
       if (batchB == 23 || batchB == 25) {
         const auto baseName = active_model_name_;
         mark("创建独立实例，种子 6 mm。保留原件，沿 X=40 的平面镜像");

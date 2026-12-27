@@ -572,6 +572,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 应有 6 行，首尾为 250 和 340 MPa，区域为 LEFT.BODY 和 RIGHT.BODY。第 1、3、5 点的应变为 0、0.02 和 0.06。符号位置由源表推算，界面上还需对照[两视口记录](p0-e07x/xy-curves.csv)检查左右图例和标记数，模型只读回执不能证明图形显示正确。
 
+### AM　核对壳面选侧与双侧定义
+
+按 [E03J 壳面](p0-e03j/verification.md)创建 Skin 与 DoubleSkin，保存重开后，在源模型中发出以下请求。
+
+> 通过 cae_session_get 获取当前会话和项目标识。用 cae_model_read 只读查询 Selections，找到 Skin 和 DoubleSkin。逐个 instance_ids 比对 instance_regions 和 surface_sides，以面引用为键报告方向，标出缺失项。不要按数组下标配对，不要修改模型或提交作业。
+
+两者均为 InstanceSurface，surface_side 为 Oriented。Skin 的顶面为 Front，右侧面为 Back，DoubleSkin 的两个方向均为 Both。另在内部面模型核对 Interface，第一次选紫色保存为 Back，重编选棕色保持 Back，再选紫色变为 Front。Top 中的下层定义通过实例引用，返回源模型后重新获取会话再核对。网格面组只能核对成员，无法单凭节点推出选侧。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

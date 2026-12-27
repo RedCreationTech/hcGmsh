@@ -1,0 +1,25 @@
+part_ui_e03_surface_sides
+E03J PASS physical group "Interface" faces 1 owners per face 2
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 5
+E03J PASS @boundary:2:20:0:48:1200:0:-15:48:40:15:48@shell:F Front
+E03J PASS @boundary:2:40:0:24:1440:40:-15:0:40:15:48@shell:R Back
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 5
+E03J PASS physical group "Middle-1.Model-1-1.Skin" faces 2 owners per face 0
+E03J PASS physical group "Middle-1.Model-1-1.DoubleSkin" faces 2 owners per face 0
+E03J PASS "Middle-1.Model-1-1.Skin" nodes on Z=72 or Y=40 96
+E03J PASS "Middle-1.Model-1-1.DoubleSkin" nodes on Z=72 or Y=40 96
+E03J PASS shell mesh nodes 264
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+E03J PASS Model sync blocked: 当前接触映射不能保留表面选侧 · Middle-1.Model-1-1.Skin
+E03J PASS Model sync blocked: 当前压力映射不能保留表面选侧 · Middle-1.Model-1-1.Skin
+E03J PASS internal side, Brown preserves Purple, shell face flip, cancel, both sides, nested references and MCP
+part_ui_e03_surface_sides PASS
+1/1 Test #4: gmp_project_store ................   Passed    0.44 sec
+
+ctest --test-dir build -R '^gmp_project_store$' --output-on-failure
+E03J PASS nested side remapping and missing side rejection
+Test Passed.
+Surface capture PASS E03J-04 at 15.95s ('interface', 'brown')
+Surface capture PASS E03J-06 at 20.20s ('interface', 'purple')
+Surface capture PASS E03J-10 at 40.90s ('top', 'brown') ('right', 'brown')
+Surface capture PASS E03J-11 at 42.85s ('top', 'brown') ('right', 'purple')

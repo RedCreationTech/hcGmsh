@@ -307,6 +307,16 @@ class AssemblyWorkflow final : public QObject {
   QHash<QString, Surface> cache;
   QHash<vtkActor *, QString> hits;
   QPointer<QListWidget> localList;
+  QPointer<QWidget> sideBar;
+  QPointer<QPushButton> flipSide;
+  enum { FaceOwners = Qt::UserRole + 6, ReverseSide, MirrorSide };
+  bool pickingSide() const { return sideBar && !sideBar->isHidden(); }
+  void flipSurface(QListWidgetItem *item) {
+    if (!item || !item->isSelected() || item->data(FaceOwners) == 1)
+      return;
+    item->setData(ReverseSide, !item->data(ReverseSide).toBool());
+    showLocalSelection();
+  }
   QHash<vtkActor *, int> localRows;
   QPointer<QDialog> form;
   QPointer<QComboBox> pickDirection;
@@ -687,7 +697,8 @@ class AssemblyWorkflow final : public QObject {
                       draft.empty());
     accept->setVisible(!choosing && mode >= Translate && !draft.empty());
     reverse->setVisible(!choosing && mode <= Rotate && byEdge);
-    cancel->setVisible(choosing || pickDirection || mode >= Translate);
+    cancel->setVisible(choosing || pickDirection || mode >= Translate ||
+                       pickingSide());
     hint->setText(s);
     hint->setToolTip(s);
     if (feedback) {
@@ -714,6 +725,34 @@ class AssemblyWorkflow final : public QObject {
       const bool boundary = item->data(Qt::UserRole + 3).isValid();
       it.key()->SetVisibility(!boundary || !item->isHidden() || chosen);
       auto paint = it.key()->GetProperty();
+      if (pickingSide()) {
+        const bool sided = chosen && item->data(FaceOwners) != 1;
+        it.key()->SetVisibility(true);
+        it.key()->SetPickable(sided);
+        if (sided) {
+          // VTK classifies the triangles after applying the actor transform.
+          bool reverse = item->data(ReverseSide).toBool() !=
+                         item->data(MirrorSide).toBool();
+          vtkNew<vtkProperty> back;
+          auto tint = [](vtkProperty *p, bool purple) {
+            p->LightingOff();
+            p->SetOpacity(1.);
+            if (purple)
+              p->SetColor(.63, .26, .83);
+            else
+              p->SetColor(.68, .34, .14);
+          };
+          tint(paint, reverse);
+          tint(back, !reverse);
+          it.key()->SetBackfaceProperty(back);
+        } else {
+          paint->SetColor(.46, .64, .75);
+          paint->SetOpacity(chosen ? .28 : .09);
+        }
+        continue;
+      }
+      it.key()->SetBackfaceProperty(nullptr);
+      paint->LightingOn();
       if (chosen)
         paint->SetColor(1., .58, .08);
       else
@@ -725,11 +764,16 @@ class AssemblyWorkflow final : public QObject {
     }
     v->render_window_->Render();
     w->statusBar()->clearMessage();
+    if (pickingSide()) {
+      say(flipSide->isChecked() ? "点选要翻转的面，再选择颜色"
+                                : "选择表面的一侧");
+      return;
+    }
     int selectedCount = 0;
     for (int i = 0; i < localList->count(); ++i)
       selectedCount += localList->item(i)->isSelected();
     say((localList->property("exteriorFaces").toBool()
-             ? QString("请选择实体外表面 · 已选 %1 个面 · Shift 加选，Ctrl "
+             ? QString("请选择几何面 · 已选 %1 个面 · Shift 加选，Ctrl "
                        "减选 · 中键完成")
              : QString("已选 %1 个区域 · Shift 加选，Ctrl 减选 · 中键完成"))
             .arg(selectedCount));
@@ -868,6 +912,12 @@ class AssemblyWorkflow final : public QObject {
     handles();
   }
   void closeForm() {
+    if (sideBar) {
+      sideBar->hide();
+      sideBar->deleteLater();
+      sideBar = nullptr;
+      flipSide = nullptr;
+    }
     localList = nullptr;
     localRows.clear();
     partitionTargets = nullptr;
@@ -1774,6 +1824,10 @@ class AssemblyWorkflow final : public QObject {
     owner->setObjectName("surfaceOwner");
     owner->addItem("全部可见实例");
     l->addWidget(owner);
+    auto filterFace = new QComboBox;
+    filterFace->setObjectName("surfaceFilter");
+    filterFace->addItems({"全部面", "实体外表面", "内部面", "壳面"});
+    l->addWidget(filterFace);
     auto faces = new QListWidget;
     faces->setObjectName("surfaceFaces");
     faces->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -1818,15 +1872,16 @@ class AssemblyWorkflow final : public QObject {
           label += " / " + leaf["name"].toString();
         int index = owner->count();
         for (int i = 1; i <= owners.Extent(); ++i) {
-          // Internal faces and shell skins require an explicit side choice.
-          if (owners(i).Extent() != 1)
+          const int count = owners(i).Extent();
+          if (count > 2)
             continue;
           if (owner->count() == index)
             owner->addItem(label);
           selected.insert(m.id);
           const auto &part = owners.FindKey(i);
-          const auto key = instance_boundary::reference(
-              part, 2, nested ? leaf["component_path"].toString() : QString());
+          const auto key = instance_boundary::sidedReference(
+              owners, i,
+              nested ? leaf["component_path"].toString() : QString());
           if (seen.contains(key))
             ambiguous[m.id].insert(key);
           seen.insert(key);
@@ -1842,8 +1897,18 @@ class AssemblyWorkflow final : public QObject {
               QString("面 %1 (%2, %3, %4) · %5")
                   .arg(i)
                   .arg(number(c.X()), number(c.Y()), number(c.Z()), label);
+          if (count != 1)
+            text.prepend(count == 0 ? "壳" : "内部");
           auto row = new QListWidgetItem(text, faces);
           row->setToolTip(text);
+          row->setData(FaceOwners, count);
+          row->setData(MirrorSide, m.fields["mirror_x"].toBool());
+          row->setData(ReverseSide, previous.value(m.id) == source &&
+                                        old.value("surface_sides")
+                                                .toMap()
+                                                .value(m.id)
+                                                .toMap()
+                                                .value(key) == "Back");
           row->setData(Qt::UserRole, m.id);
           row->setData(Qt::UserRole + 1, key);
           row->setData(Qt::UserRole + 2, 2);
@@ -1855,27 +1920,61 @@ class AssemblyWorkflow final : public QObject {
         }
       }
     }
-    check(faces->count() > 0, "未找到可见的实体外表面");
+    check(faces->count() > 0, "未找到可见的几何面");
     localList = faces;
     render(false);
-    auto refresh = [this, faces, owner] {
+    auto refresh = [this, faces, owner, filterFace] {
       for (int i = 0; i < faces->count(); ++i) {
         auto row = faces->item(i);
-        row->setHidden(owner->currentIndex() > 0 &&
-                       row->data(Qt::UserRole + 5) != owner->currentIndex());
+        const int count = row->data(FaceOwners).toInt();
+        row->setHidden((owner->currentIndex() > 0 &&
+                        row->data(Qt::UserRole + 5) != owner->currentIndex()) ||
+                       (filterFace->currentIndex() != 0 &&
+                        filterFace->currentIndex() != (count ? count : 3)));
       }
       showLocalSelection();
     };
+    connect(filterFace, &QComboBox::currentIndexChanged, form, refresh);
     connect(owner, &QComboBox::currentIndexChanged, form, refresh);
     connect(faces, &QListWidget::itemSelectionChanged, form, [this, faces] {
       if (localList == faces)
         showLocalSelection();
     });
-    finish(l, [=](bool) {
+    sideBar = new QWidget(prompt);
+    auto bar = new QHBoxLayout(sideBar);
+    bar->setContentsMargins(0, 0, 0, 0);
+    prompt->layout()->addWidget(sideBar);
+    sideBar->hide();
+    auto sideButton = [&](QString id, QString title, QString color = {}) {
+      auto b = new QPushButton(title);
+      b->setObjectName("surface" + id);
+      if (!color.isEmpty())
+        b->setStyleSheet("background:" + color +
+                         ";color:white;padding:5px 10px;border-radius:3px");
+      bar->addWidget(b);
+      return b;
+    };
+    flipSide = sideButton("Flip", "翻转一个面");
+    flipSide->setCheckable(true);
+    auto brown = sideButton("Brown", "棕色", "#a45124");
+    auto purple = sideButton("Purple", "紫色", "#8834b8");
+    auto both = sideButton("Both", "两侧");
+    auto back = sideButton("Back", "上一步");
+    connect(back, &QPushButton::clicked, form, [this] {
+      sideBar->hide();
+      flipSide->setChecked(false);
+      form->show();
+      form->raise();
+      showLocalSelection();
+    });
+    connect(flipSide, &QPushButton::clicked, form,
+            [this] { showLocalSelection(); });
+    auto commit = [=](QString choice) {
       check(project == w->model_session_.session_id() &&
                 baseline == w->model_session_.revision(),
             "模型已改变，请重新选择");
-      QVariantMap refs, parts;
+      QVariantMap refs, parts, sides;
+      int sided = 0, shells = 0;
       for (int i = 0; i < faces->count(); ++i) {
         auto row = faces->item(i);
         if (!row->isSelected())
@@ -1888,8 +1987,28 @@ class AssemblyWorkflow final : public QObject {
         names << key;
         refs[id] = names;
         parts[id] = sources.value(id);
+        const int count = row->data(FaceOwners).toInt();
+        if (count != 1) {
+          ++sided;
+          if (!count)
+            ++shells;
+          const bool reverse =
+              row->data(ReverseSide).toBool() != (choice == "Purple");
+          auto values = sides.value(id).toMap();
+          values[key] = choice == "Both" ? "Both" : reverse ? "Back" : "Front";
+          sides[id] = values;
+        }
       }
-      check(!refs.empty(), "请至少选择一个实体外表面");
+      check(!refs.empty(), "请至少选择一个几何面");
+      if (sided && choice.isEmpty()) {
+        form->hide();
+        flipSide->setVisible(sided > 1);
+        both->setVisible(sided == shells);
+        sideBar->show();
+        showLocalSelection();
+        return;
+      }
+      check(choice != "Both" || sided == shells, "内部面必须选择一侧");
       ModelEdit e;
       e.kind = "Selections";
       e.name = name;
@@ -1899,15 +2018,25 @@ class AssemblyWorkflow final : public QObject {
       }
       e.params = {{"type", "InstanceSurface"},
                   {"surface_kind", "Geometry"},
-                  {"surface_side", "Exterior"},
+                  {"surface_side", sided ? "Oriented" : "Exterior"},
+                  {"surface_sides", sides},
                   {"instance_ids", refs.keys()},
                   {"instance_regions", refs},
                   {"region_parts", parts},
                   {"group_dim", 2},
                   {"group_name", name}};
       saveRegion(e);
-      say(name + " · 已保存几何表面，请构建装配并更新网格");
-    });
+      say(name + (sided ? " · 已保存选侧，当前求解映射不支持有向接触和压力"
+                        : " · 已保存几何表面，请构建装配并更新网格"));
+    };
+    auto selectSide = [=](QPushButton *b, QString side) {
+      connect(b, &QPushButton::clicked, form,
+              [=] { safe([&] { commit(side); }); });
+    };
+    selectSide(brown, "Brown");
+    selectSide(purple, "Purple");
+    selectSide(both, "Both");
+    finish(l, [=](bool) { commit({}); });
     form->findChild<QPushButton *>("instanceOk")->setText("完成");
     showLocalSelection();
     int expected = 0;
@@ -1939,7 +2068,7 @@ class AssemblyWorkflow final : public QObject {
     form->findChild<QPushButton *>("instanceOk")->setText("继续…");
     name->selectAll();
     name->setFocus();
-    say("输入表面名称，继续选择实体外表面");
+    say("输入表面名称，继续选择几何面");
   }
   void complete() {
     if (mode == InstanceSet) {
@@ -2878,6 +3007,16 @@ class AssemblyWorkflow final : public QObject {
     auto e = dynamic_cast<QMouseEvent *>(event);
     if (!e)
       return false;
+    if (pickingSide() && !(e->modifiers() & Qt::AltModifier)) {
+      if (e->type() == QEvent::MouseButtonPress &&
+          e->button() == Qt::LeftButton && flipSide->isChecked()) {
+        int row = -1;
+        hit(e->position(), nullptr, nullptr, &row);
+        if (row >= 0)
+          flipSurface(localList->item(row));
+      }
+      return e->button() == Qt::LeftButton || e->button() == Qt::MiddleButton;
+    }
     if (localList && !(e->modifiers() & Qt::AltModifier)) {
       if (e->type() == QEvent::MouseButtonPress &&
           e->button() == Qt::MiddleButton) {

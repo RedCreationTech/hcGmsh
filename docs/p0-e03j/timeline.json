@@ -1,0 +1,139 @@
+{
+  "movie": "E03J.mp4",
+  "sha256": "bdad2a194db6a19a60b152de693ab55bb0d3d4cc4fb7091bb8d3d2123bb45a9f",
+  "groups": [
+    {
+      "id": "surfacesides",
+      "title": "表面选侧",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03J-01",
+      "group": "surfacesides",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E03J-02",
+      "group": "surfacesides",
+      "title": "创建偏心矩形部件，拉伸 48 mm",
+      "start": 2.4,
+      "end": 7.6
+    },
+    {
+      "id": "E03J-03",
+      "group": "surfacesides",
+      "title": "创建独立实例，在 Z=24 mm 预览并切成两个实体",
+      "start": 7.6,
+      "end": 12.9
+    },
+    {
+      "id": "E03J-04",
+      "group": "surfacesides",
+      "title": "工具 → 表面 → 创建 Interface。筛选内部面，点选切面后按中键",
+      "start": 12.9,
+      "end": 16.15
+    },
+    {
+      "id": "E03J-05",
+      "group": "surfacesides",
+      "title": "退回上一步，检查选面保留。中键完成后选紫色，保存单侧",
+      "start": 16.15,
+      "end": 18.55
+    },
+    {
+      "id": "E03J-06",
+      "group": "surfacesides",
+      "title": "双击表面。原侧改为棕色，再选棕色应保持同一侧",
+      "start": 18.55,
+      "end": 21.15
+    },
+    {
+      "id": "E03J-07",
+      "group": "surfacesides",
+      "title": "再次编辑，选紫色切到另一侧，保存重开并构建装配",
+      "start": 21.15,
+      "end": 25.9
+    },
+    {
+      "id": "E03J-08",
+      "group": "surfacesides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 25.9,
+      "end": 28.7
+    },
+    {
+      "id": "E03J-09",
+      "group": "surfacesides",
+      "title": "重开切分前副本。形状 → 壳 → 从实体，点选并中键完成",
+      "start": 28.7,
+      "end": 33.1
+    },
+    {
+      "id": "E03J-10",
+      "group": "surfacesides",
+      "title": "装配壳件，创建 Skin。点选顶面，按 Shift 加选右侧面",
+      "start": 33.1,
+      "end": 41.3
+    },
+    {
+      "id": "E03J-11",
+      "group": "surfacesides",
+      "title": "点翻转一个面，再点右侧面。核对双色预览，选棕色",
+      "start": 41.3,
+      "end": 43.7
+    },
+    {
+      "id": "E03J-12",
+      "group": "surfacesides",
+      "title": "双击 Skin，预览后取消。再次编辑并选棕色，原成员和方向均应保留",
+      "start": 43.7,
+      "end": 48.75
+    },
+    {
+      "id": "E03J-13",
+      "group": "surfacesides",
+      "title": "新建 DoubleSkin，翻转顶面后选两侧，核对两面均为双侧",
+      "start": 48.75,
+      "end": 56.9
+    },
+    {
+      "id": "E03J-14",
+      "group": "surfacesides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 56.9,
+      "end": 59.9
+    },
+    {
+      "id": "E03J-15",
+      "group": "surfacesides",
+      "title": "模型实例上移 11 mm，再绕 Z 轴转 90°。顶层保存并重开",
+      "start": 59.9,
+      "end": 74.1
+    },
+    {
+      "id": "E03J-16",
+      "group": "surfacesides",
+      "title": "构建装配。核对两份只读表面、四项方向和网格面归属",
+      "start": 74.1,
+      "end": 76.5
+    },
+    {
+      "id": "E03J-17",
+      "group": "surfacesides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 76.5,
+      "end": 79.4
+    },
+    {
+      "id": "E03J-18",
+      "group": "surfacesides",
+      "title": "测试夹具引用有向面。检查接触和压力输入均拦截，移除夹具",
+      "start": 79.4,
+      "end": 83.75
+    }
+  ]
+}
