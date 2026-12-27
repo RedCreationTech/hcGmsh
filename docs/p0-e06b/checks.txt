@@ -1,0 +1,14 @@
+cae_ui_r11_post
+R23 PASS confirmed termination QVariant(QString, "job_20261226_224436_6duo3i")
+R23 PASS MCP read terminal state by job id
+E06 PASS large field cancel 57600928
+R23 PASS quality 594
+R23 PASS same-model QVariant(QString, "Heat-20.run_3") QVariant(QString, "T") QVariant(QString, "K")
+E06B PASS real E05B/E05C s-ms, total=7 local=3 overlap=1 release=3
+E06 PASS Pa and kPa to MPa
+R23 PASS m-mm K-C pressure energy 100001 rows 201 pages duplicate rejected
+R26 PASS linked independent field frame T and separate sources
+R23 PASS paired Heat-20 Heat-40 both T K F1
+R15 PASS paired Exodus Heat-20 Heat-40
+MCP 只读自测通过 · 握手、工具清单、会话和 34 个对象一致 · 版本 1
+cae_ui_r11_post PASS

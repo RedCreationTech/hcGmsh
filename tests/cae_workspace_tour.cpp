@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "../src/CaeHistory.h"
 #include "UiTourRecording.h"
 #include "gmp/FloatingPropertyForm.h"
 #include "gmp/GmshPanel.h"
@@ -19,16 +20,16 @@
 #include <QVTKOpenGLNativeWidget.h>
 #include <TopoDS_Compound.hxx>
 #include <vtkActor.h>
+#include <vtkCamera.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
 #include <vtkExodusIIReader.h>
 #include <vtkExodusIIWriter.h>
+#include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
-#include <vtkCamera.h>
-#include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRendererCollection.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -2279,6 +2280,50 @@ $EndElements
                 "fixture job");
         }
       }
+      if (!relay.isEmpty()) {
+        // Actual E05B and E05C solver histories. Express B's timestamps in
+        // milliseconds to exercise mixed time bases without resubmitting.
+        for (int k : {0, 1}) {
+          QString folder = k ? "p0-e05c" : "p0-e05b";
+          QString path = QFileInfo(__FILE__).absolutePath() + "/../docs/" +
+                         folder + "/history.csv";
+          auto units =
+              QJsonDocument::fromJson(d["units"].toByteArray()).object();
+          if (k) {
+            units["time"] = "ms";
+            QFile file(path);
+            check(file.open(QIODevice::ReadOnly), "E05C csv");
+            path = dir + "/Point-ms.csv";
+            QFile converted(path);
+            check(converted.open(QIODevice::WriteOnly), "ms output");
+            converted.write(file.readLine());
+            while (!file.atEnd()) {
+              auto row = file.readLine();
+              int comma = row.indexOf(',');
+              check(comma > 0, "history row");
+              converted.write(
+                  QByteArray::number(row.left(comma).toInt() * 1000) +
+                  row.mid(comma));
+            }
+          }
+          QList<QPair<QString, QVariantMap>> steps;
+          for (auto name : QStringList{"Load", "Hold", "Release"})
+            steps.append({name,
+                          {{"_cae_disabled", false},
+                           {"_cae_join", true},
+                           {"type", "Transient"},
+                           {"end_time", k ? 2000 : 2}}});
+          check(add_child_item(
+                    find_root_item("Jobs"), k ? "Point-ms" : "Beam-s", "Jobs",
+                    {{"archived", true},
+                     {"status", "Completed"},
+                     {"units", QString::fromUtf8(QJsonDocument(units).toJson(
+                                   QJsonDocument::Compact))},
+                     {"step_times", history::stepTimes(steps)},
+                     {"csv", path}}),
+                "step history");
+        }
+      }
       module(10);
       for (auto key : {"log", "input", "exodus", "mesh", "csv"})
         check(QFileInfo(d[key].toString()).isFile(), "reopen " + QString(key));
@@ -2476,6 +2521,48 @@ $EndElements
         check(text(1, 1).toDouble() == 40 && text(1, 2).toDouble() == 60 &&
                   text(1, 3).toDouble() == 20,
               "temperature");
+        auto msg = [&] {
+          return qobject_cast<QLabel *>(get("caeMessage"))->text();
+        };
+        mark("打开 138 杆件与集中力时程，B 的毫秒换算为秒，核对七个共同时间点");
+        choose("caseA", "Model-B / Beam-s");
+        choose("caseB", "Model-B / Point-ms");
+        choose("caseField", "ux_right");
+        choose("caseOutput", "mm");
+        button("compareNow");
+        check(table()->rowCount() == 7 && text(2, 1).toDouble() == .4 &&
+                  text(6, 0) == "6",
+              "E06B total " + msg());
+        wait(900);
+        mark("选择分析步时间，未选步骤先拒绝，再将 A 的保持段与 B "
+             "的加载段按步起点对齐");
+        choose("caseClock", "分析步时间");
+        button("compareNow");
+        check(!table()->rowCount() && msg().contains("分别选择"),
+              "missing steps");
+        choose("caseStepA", "Hold");
+        choose("caseStepB", "Load");
+        button("compareNow");
+        check(table()->rowCount() == 3 && text(0, 0) == "0" &&
+                  text(0, 1).toDouble() == .4 && text(2, 1).toDouble() == .1 &&
+                  std::abs(text(2, 2).toDouble() - .00159777920546) < 1e-10,
+              "step comparison " + msg());
+        wait(960);
+        mark("切回总时间，只保留两个区间重合的端点 2 s，再单独检查卸载段");
+        choose("caseClock", "总时间");
+        check(!table()->rowCount(), "stale rows");
+        button("compareNow");
+        check(table()->rowCount() == 1 && text(0, 0) == "2", "intersection");
+        wait(750);
+        choose("caseStepA", "Release");
+        choose("caseStepB", "Release");
+        button("compareNow");
+        check(table()->rowCount() == 3 && text(2, 0) == "6" &&
+                  std::abs(text(2, 3).toDouble() + .2) < 1e-9,
+              "release");
+        qInfo("E06B PASS real E05B/E05C s-ms, total=7 local=3 overlap=1 "
+              "release=3");
+        wait(850);
         mark("合成时程 100001 点，A 为 Pa，B 为 kPa，统一到 MPa 后翻至末页");
         choose("caseA", "Model-B / Fixture-1");
         choose("caseB", "Model-B / Fixture-2");

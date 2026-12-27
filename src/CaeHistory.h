@@ -1,11 +1,61 @@
 #pragma once
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointF>
 #include <QStringList>
+#include <QVariantMap>
 #include <cmath>
 
 namespace gmp::history {
+inline double timeScale(QString unit) {
+  if (unit == "s")
+    return 1.;
+  if (unit == "ms")
+    return .001;
+  if (unit == "min")
+    return 60.;
+  if (unit == "h")
+    return 3600.;
+  return 0.;
+}
+
+// Store the step boundaries with the submitted inputs. Later model edits
+// must not change the time origin of archived results.
+inline QString stepTimes(const QList<QPair<QString, QVariantMap>> &steps) {
+  QJsonArray intervals;
+  double begin = 0;
+  bool continuous = false;
+  for (const auto &item : steps) {
+    const auto &p = item.second;
+    if (p.value("_cae_disabled").toBool())
+      continue;
+    if (intervals.empty())
+      continuous = p.value("_cae_join").toBool();
+    else if (!continuous)
+      return {};
+    if (!p.contains("_cae_disabled") || p.value("type") != "Transient" ||
+        p.value("start_time").toDouble() != 0)
+      return {};
+    double end = begin + p.value("end_time").toDouble();
+    if (!(end > begin && std::isfinite(end)))
+      return {};
+    intervals.append(
+        QJsonObject{{"name", item.first}, {"begin", begin}, {"end", end}});
+    begin = end;
+  }
+  return QString::fromUtf8(
+      QJsonDocument(intervals).toJson(QJsonDocument::Compact));
+}
+
+struct TimeWindow {
+  double start = 0, end = 0, scale = 1;
+  bool local = false;
+  bool contains(double t) const { return end == 0 || (t >= start && t <= end); }
+  double time(double t) const { return (t - (local ? start : 0)) * scale; }
+};
+
 inline QString unit(const QJsonObject &contract, QString field) {
   field = field.toLower();
   if (field == "strain_energy" || field == "allse" || field == "allie" ||

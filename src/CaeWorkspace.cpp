@@ -2851,6 +2851,15 @@ class CaeWorkspace : public QObject {
     p["workdir"] = folder.path();
     p["units"] = QString::fromUtf8(QJsonDocument::fromVariant(req.unit_contract)
                                        .toJson(QJsonDocument::Compact));
+    p.remove("step_times");
+    if (req.input_mode == "structured") {
+      QList<QPair<QString, Data>> steps;
+      for (auto step : rows("Steps"))
+        steps.append({step->text(0), data(step)});
+      auto times = history::stepTimes(steps);
+      if (!times.isEmpty())
+        p["step_times"] = times;
+    }
     p["model"] = w->active_model_name_;
     if (!save("Jobs", job, job, p))
       return false;
@@ -4203,6 +4212,9 @@ class CaeWorkspace : public QObject {
          b = choice(f, "工况 B", "caseB", labels);
     if (labels.size() > 1)
       b->setCurrentIndex(1);
+    auto timeMode = choice(f, "横坐标", "caseClock", {"总时间", "分析步时间"});
+    auto stepA = choice(f, "分析步 A", "caseStepA", {});
+    auto stepB = choice(f, "分析步 B", "caseStepB", {});
     auto field = choice(f, "共同变量", "caseField", {});
     auto unit = edit(f, "A 源单位（核对）", "caseUnit", "");
     auto unitB = edit(f, "B 源单位（核对）", "caseUnitB", "");
@@ -4224,11 +4236,28 @@ class CaeWorkspace : public QObject {
       auto key = field->currentText();
       auto u = first.unit(key), v = second.unit(key);
       auto source = unit->text().trimmed(), other = unitB->text().trimmed();
-      if (first.contract().value("time") != second.contract().value("time") ||
-          (first.model != second.model && (u.isEmpty() || v.isEmpty()))) {
-        notice("时间基准不一致或缺少跨模型单位，已停止对比");
+      auto timeA = first.contract()["time"].toString(),
+           timeB = second.contract()["time"].toString();
+      auto sa = history::timeScale(timeA), sb = history::timeScale(timeB);
+      if ((!sa || !sb) && (timeA != timeB || first.model != second.model)) {
+        notice("缺少可换算的时间单位，已停止对比");
         return;
       }
+      if (first.model != second.model && (u.isEmpty() || v.isEmpty())) {
+        notice("缺少跨模型单位，已停止对比");
+        return;
+      }
+      const bool local = timeMode->currentIndex() == 1;
+      if (local && (stepA->currentIndex() < 1 || stepB->currentIndex() < 1)) {
+        notice("按分析步时间比较时，请分别选择两个作业的分析步");
+        return;
+      }
+      auto window = [&](QComboBox *step, double factor) {
+        auto obj = step->currentData().toJsonObject();
+        return history::TimeWindow{obj["begin"].toDouble(),
+                                   obj["end"].toDouble(), factor, local};
+      };
+      auto wa = window(stepA, 1.), wb = window(stepB, sa ? sb / sa : 1.);
       if (other.isEmpty() || (!u.isEmpty() && source != u) ||
           (!v.isEmpty() && other != v)) {
         notice("源单位与作业声明不符，请分别核对 A 和 B");
@@ -4268,7 +4297,9 @@ class CaeWorkspace : public QObject {
       auto pathA = first.csv(), pathB = second.csv();
       auto fmt = [](double val) { return QString::number(val, 'g', 10); };
       auto label = dest.isEmpty() ? source : dest;
-      table->setHorizontalHeaderLabels({"时间", "A (" + label + ")",
+      auto timeLabel = QString(local ? "分析步时间" : "总时间") +
+                       (timeA.isEmpty() ? QString() : " (" + timeA + ")");
+      table->setHorizontalHeaderLabels({timeLabel, "A (" + label + ")",
                                         "B (" + label + ")",
                                         "B − A (" + label + ")"});
       int count = 0;
@@ -4277,11 +4308,29 @@ class CaeWorkspace : public QObject {
       auto scan = [&] {
         history::Reader x(pathA, key), y(pathB, key);
         while (!task.stop && (x.valid || y.valid)) {
-          if (!y.valid || (x.valid && x.point.x() < y.point.x())) {
+          if (x.valid && !wa.contains(x.point.x())) {
             x.next();
             continue;
           }
-          if (!x.valid || y.point.x() < x.point.x()) {
+          if (y.valid && !wb.contains(y.point.x())) {
+            y.next();
+            continue;
+          }
+          auto tx = wa.time(x.point.x()), ty = wb.time(y.point.x());
+          if (!std::isfinite(tx) || !std::isfinite(ty)) {
+            task.error = "时间换算溢出";
+            return;
+          }
+          bool same =
+              tx == ty ||
+              ((local || wb.scale != 1.) &&
+               std::abs(tx - ty) <= 8 * std::numeric_limits<double>::epsilon() *
+                                        std::max(std::abs(tx), std::abs(ty)));
+          if (!y.valid || (x.valid && !same && tx < ty)) {
+            x.next();
+            continue;
+          }
+          if (!x.valid || !same) {
             y.next();
             continue;
           }
@@ -4293,8 +4342,7 @@ class CaeWorkspace : public QObject {
             return;
           }
           if (count / 500 == selectedPage - 1)
-            rows.append(
-                QStringList{fmt(x.point.x()), fmt(av), fmt(bv), fmt(bv - av)});
+            rows.append(QStringList{fmt(tx), fmt(av), fmt(bv), fmt(bv - av)});
           ++count;
           x.next();
           y.next();
@@ -4325,6 +4373,13 @@ class CaeWorkspace : public QObject {
     connect(page, &QSpinBox::valueChanged, box, [=] { compare->click(); });
     connect(output, &QComboBox::currentIndexChanged, box,
             [=] { table->setRowCount(0); });
+    auto invalidate = [=]() {
+      table->setRowCount(0);
+      QSignalBlocker guard(page);
+      page->setMaximum(1);
+    };
+    for (auto selector : {stepA, stepB, timeMode})
+      connect(selector, &QComboBox::currentIndexChanged, box, invalidate);
     auto reset = [=] {
       table->setRowCount(0);
       unit->clear();
@@ -4334,6 +4389,35 @@ class CaeWorkspace : public QObject {
         compare->setEnabled(false);
         return;
       }
+      auto populate = [&](QComboBox *step, const ResultSource &src) {
+        step->clear();
+        step->addItem("全部");
+        double last = 0;
+        auto intervals = QJsonDocument::fromJson(
+                             src.params.value("step_times").toByteArray())
+                             .array();
+        for (auto item : intervals) {
+          auto obj = item.toObject();
+          double start = obj["begin"].toDouble(-1), end = obj["end"].toDouble();
+          auto name = obj["name"].toString();
+          if (name.isEmpty() || start != last || !(end > start)) {
+            while (step->count() > 1)
+              step->removeItem(1);
+            break;
+          }
+          step->addItem(QString("%1  [%2, %3] %4")
+                            .arg(name, QString::number(start),
+                                 QString::number(end),
+                                 src.contract()["time"].toString()),
+                        obj);
+          last = end;
+        }
+        f->setRowVisible(step, step->count() > 1);
+      };
+      populate(stepA, cases[a->currentIndex()]);
+      populate(stepB, cases[b->currentIndex()]);
+      timeMode->setCurrentIndex(0);
+      f->setRowVisible(timeMode, stepA->count() > 1 && stepB->count() > 1);
       auto headers = [&](QComboBox *c) {
         auto path = paths[c->currentIndex()];
         c->setToolTip(path);

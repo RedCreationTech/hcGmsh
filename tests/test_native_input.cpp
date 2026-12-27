@@ -1,6 +1,7 @@
+#include "../src/CaeHistory.h"
 #include "gmp/InputWorkflow.h"
-#include "gmp/ThermalPrism.h"
 #include "gmp/MooseMappingRegistry.h"
+#include "gmp/ThermalPrism.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QSet>
@@ -115,6 +116,27 @@ int main(int argc, char** argv) {
               {"end_time", "2"},
               {"num_steps", "10"},
               {"dt", "1"}});
+  QList<QPair<QString, QVariantMap>> timeline;
+  for (auto &step : stages.entries)
+    timeline.append({step.name, step.params});
+  auto frozen = history::stepTimes(timeline);
+  timeline[1].second["_cae_disabled"] = true;
+  auto active =
+      QJsonDocument::fromJson(history::stepTimes(timeline).toUtf8()).array();
+  CHECK(active.size() == 2 && active.at(1).toObject()["name"] == "C" &&
+        active.at(1).toObject()["begin"] == 2 &&
+        active.at(1).toObject()["end"] == 4);
+  CHECK(QJsonDocument::fromJson(frozen.toUtf8())
+            .array()
+            .last()
+            .toObject()["end"] == 6);
+  timeline.front().second["_cae_join"] = false;
+  CHECK(history::stepTimes(timeline).isEmpty());
+  history::TimeWindow window{2000, 4000, history::timeScale("ms"), true};
+  CHECK(window.contains(2000) && window.contains(4000) &&
+        !window.contains(4010) && window.time(3000) == 1 &&
+        history::timeScale("frames") == 0);
+  qInfo("E06B PASS snapshot, suppressed step, mixed-unit local time");
   // Executable three-step case using the same TET4 mesh and HC materials.
   auto bar = stages;
   bar.displacements = model.displacements;
