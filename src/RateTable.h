@@ -4,6 +4,8 @@
 #include <cmath>
 
 namespace gmp {
+// Local bound on the number of dynamic columns shared by import and editors.
+inline constexpr int maxMaterialFields = 256;
 inline bool parseMaterialNumber(QString text, double &out) {
   bool ok;
   out = text.trimmed().toUpper().replace('D', 'E').toDouble(&ok);
@@ -48,7 +50,10 @@ struct RateTable {
       return "该硬化模型不支持此应变率子选项";
     if (direct)
       return "不能同时使用分速率曲线和应变率子选项";
-    if (fields < 0 || fields > 5 || (johnson() && (temperature || fields)))
+    if (fields < 0 || fields > maxMaterialFields)
+      return QString("应变率场变量个数须在 0 到 %1 之间")
+          .arg(maxMaterialFields);
+    if (johnson() && (temperature || fields))
       return "应变率的温度或场变量设置无效";
     return {};
   }

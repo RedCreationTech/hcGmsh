@@ -83,7 +83,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "johnson",
                               "rate",
                               "keywords",
-                              "buffers"}[scenario],
+                              "buffers",
+                              "fields"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -115,7 +116,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 36   ? "E07R"
+      qInfo().noquote() << (scenario == 37   ? "E07S"
+                            : scenario == 36 ? "E07R"
                             : scenario == 35 ? "E07Q"
                             : scenario == 34 ? "E07P"
                             : scenario == 33 ? "E07O"
@@ -621,7 +623,8 @@ $EndElements
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
-      scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36) {
+      scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
+      scenario == 37) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1792,6 +1795,226 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 37) {
+      mark("文件 → 导入模型。选择 e07-fields.inp。核对塑性和幂律各 14 "
+           "个场变量，源单位选 MPa");
+      importDeck(src, "e07-fields.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(report->toPlainText().count("场变量 14") == 2 &&
+                report->find("场变量 14"),
+            report->toPlainText());
+      select("inpModelE", 2);
+      wait(900);
+      button("inpModelOk");
+      wait(890);
+      module(2);
+      auto inspect = [&](bool changed) {
+        auto mat = params("Materials");
+        const auto law = mat["cae_behavior"].toMap(),
+                   child = law["rate_dependent"].toMap();
+        auto base = law["data"].toString().split('\n'),
+             rate = child["data"].toString().split('\n');
+        QString tail = ", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14";
+        if (changed)
+          tail += ", 15";
+        QString values =
+            ", 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, ";
+        check(mat["block"] == "LEFT.BODY RIGHT.BODY" &&
+                  law["plastic_fields"].toInt() == (changed ? 15 : 14) &&
+                  !law["plastic_temperature"].toBool() &&
+                  base == QStringList{"250000000, 0" + tail,
+                                      "280000000, 0.1" + tail} &&
+                  child["fields"].toInt() == 14 &&
+                  child["temperature"].toBool() &&
+                  rate == QStringList{"40, 5, 20" + values + "24",
+                                      "60, 4, 200" + values +
+                                          (changed ? "25" : "24")},
+              "field values " + base.join("|") + " / " + rate.join("|"));
+        auto request = scope();
+        request["kind"] = "Materials";
+        auto objects =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects.first()
+                          .toObject()["params"]
+                          .toObject()["cae_behavior"]
+                          .toObject() == QJsonObject::fromVariantMap(law),
+              "MCP field values");
+        auto in = MooseInputGenerator::generate(generator_input());
+        check(in.errors.join(" ").contains("MOOSE 接口不支持") &&
+                  !in.materials.contains("ComputeIsotropicElasticityTensor"),
+              "solver guard");
+      };
+      inspect(false);
+      auto edit = [&] {
+        model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+        wait(540);
+        button("editElastic");
+        return qobject_cast<QTableWidget *>(get("plasticTable"));
+      };
+      auto locate = [&](QTableWidget *t, int row, int visual) {
+        int c = t->horizontalHeader()->logicalIndex(visual - 1);
+        check(c >= 0 && !t->isColumnHidden(c),
+              "visible column " + QString::number(visual));
+        auto idx = t->model()->index(row, c);
+        t->scrollTo(idx);
+        wait(400);
+        click(t->viewport(), t->visualRect(idx).center());
+        return c;
+      };
+      auto context = [&](QTableWidget *t, QString action) {
+        auto pos = t->visualRect(t->currentIndex()).center();
+        QContextMenuEvent e(QContextMenuEvent::Mouse, pos,
+                            t->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(t->viewport(), &e);
+        wait(820);
+        auto m = qobject_cast<QMenu *>(get("materialTableMenu"));
+        auto a = m->findChild<QAction *>(action);
+        check(a && a->isEnabled(), action);
+        click(m, m->actionGeometry(a).center());
+      };
+      mark("属性 → 编辑 Steel。定位第 14 个场变量。把场变量数暂减至 5，再输入 "
+           "15，检查原值保留");
+      auto grid = edit();
+      auto fields = qobject_cast<QSpinBox *>(get("plasticFields"));
+      auto last = locate(grid, 0, 16);
+      check(grid->item(0, last)->text() == "14" && fields->value() == 14,
+            "last imported field");
+      fields->setValue(5);
+      wait(730);
+      check(grid->isColumnHidden(last), "hidden tail");
+      fields->setFocus();
+      fields->selectAll();
+      for (int k : {1, 5}) {
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_0 + k, Qt::NoModifier,
+                      QString::number(k));
+        QApplication::sendEvent(fields, &key);
+      }
+      QKeyEvent commitFields(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier,
+                             "\r");
+      QApplication::sendEvent(fields, &commitFields);
+      wait(720);
+      check(fields->value() == 15 && !grid->isColumnHidden(last) &&
+                grid->item(0, last)->text() == "14",
+            "field drafts " + fields->text() + " / " +
+                QString::number(fields->value()) + " / " +
+                QString::number(last));
+      mark("右键第 1 行第 16 列 → 从文件读取。起点默认取所点单元格，选择 "
+           "e07-fields.txt");
+      locate(grid, 0, 16);
+      context(grid, "materialReadFile");
+      auto col = qobject_cast<QSpinBox *>(get("asciiColumn"));
+      check(col->value() == 16 &&
+                qobject_cast<QSpinBox *>(get("asciiRow"))->value() == 1,
+            "ASCII start");
+      input("asciiPath", src + "e07-fields.txt");
+      wait(830);
+      mark("试从第 17 列读两列，检查越界拦截。改回第 16 列，向两行写入 14 和 "
+           "15");
+      col->stepUp();
+      button("asciiOk");
+      int added = grid->horizontalHeader()->logicalIndex(16);
+      check(
+          qobject_cast<QLabel *>(get("asciiError"))->text().contains("超出") &&
+              !grid->item(0, added),
+          "atomic read");
+      wait(710);
+      col->stepDown();
+      button("asciiOk");
+      locate(grid, 1, 17);
+      check(grid->item(1, added) && grid->item(1, added)->text() == "15",
+            "ASCII tail");
+      wait(770);
+      mark("子选项 → 应变率相关。幂律仍为 14 "
+           "个场变量。用箭头增减一列，检查原列未覆盖");
+      auto tool = qobject_cast<QToolButton *>(get("plasticOptions"));
+      auto menu = tool->menu();
+      auto action = menu->findChild<QAction *>("plasticRateDependent");
+      menu->popup(tool->mapToGlobal(QPoint(0, tool->height())));
+      wait(700);
+      click(menu, menu->actionGeometry(action).center());
+      auto rate = qobject_cast<QTableWidget *>(get("rateTable"));
+      auto n = qobject_cast<QSpinBox *>(get("rateFields"));
+      check(n->value() == 14, "rate fields");
+      n->stepUp();
+      wait(640);
+      n->stepDown();
+      int finalCol = locate(rate, 1, 17);
+      check(rate->isColumnHidden(17) && rate->item(1, finalCol)->text() == "24",
+            "rate draft");
+      mark("将第 2 行最后一个场变量改成 "
+           "25，按回车追加空行。右键删除新行，确认子选项");
+      rate->editItem(rate->item(1, finalCol));
+      wait(450);
+      auto box = rate->findChild<QLineEdit *>();
+      check(box && box->isVisible(), "rate editor");
+      box->selectAll();
+      box->insert("25");
+      QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+      QApplication::sendEvent(box, &enter);
+      wait(850);
+      check(rate->rowCount() == 3 && rate->currentRow() == 2 &&
+                rate->currentColumn() == 0 &&
+                rate->item(1, finalCol)->text() == "25",
+            "advance last cell");
+      context(rate, "materialDeleteRows");
+      check(rate->rowCount() == 2, "delete appended row");
+      button("rateOk");
+      button("materialOk");
+      inspect(true);
+      mark("指派 → 属性关键字。每行最多 8 "
+           "项。塑性温度占位留空，幂律保留温度，核对最后一行");
+      button("previewInput");
+      auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+      auto cards = preview->toPlainText();
+      check(cards.contains("*PLASTIC, DEPENDENCIES=15\n250000000, 0, , 1, 2, "
+                           "3, 4, 5\n6, 7, 8, 9, 10, 11, 12, 13\n14, 15") &&
+                cards.contains(
+                    "*RATE DEPENDENT, TYPE=POWER LAW, DEPENDENCIES=14") &&
+                cards.contains("60, 4, 200, 11, 12, 13, 14, 15\n16, 17, 18, "
+                               "19, 20, 21, 22, 23\n25") &&
+                cards.count("*SOLID SECTION") == 2,
+            cards);
+      QFile f(dir + "/fields-preview.inp");
+      auto bytes = cards.trimmed().toUtf8() + "\n";
+      check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+            "fields preview");
+      f.close();
+      wait(1420);
+      preview->find("POWER LAW");
+      wait(1310);
+      button("previewClose");
+      mark("保存重开。核对场变量 6 和 15。试将列数改为 1 后取消，保留原表");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      module(2);
+      grid = edit();
+      auto sixth = locate(grid, 0, 8);
+      check(sixth != 9 && grid->item(0, sixth)->text() == "6" &&
+                grid->isColumnHidden(9),
+            "range isolation");
+      locate(grid, 0, 17);
+      check(grid->item(0, added)->text() == "15", "reopen");
+      qobject_cast<QSpinBox *>(get("plasticFields"))->setValue(1);
+      wait(840);
+      button("materialOkCancel");
+      inspect(true);
+      mark("交换 → MCP 只读自测。核对两实例、塑性 15 个场变量和幂律 14 "
+           "个场变量");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      inspect(true);
+      button("caeClose");
+      qInfo(
+          "E07S PASS 14/15 fields, numeric input, ASCII offset and overflow, "
+          "Enter and delete, preview, reopen, rollback, solver guard and MCP");
+      qInfo("cae_ui_e07_fields PASS");
       return;
     }
     if (scenario == 36) {

@@ -83,16 +83,18 @@ struct InpProperties {
                    .arg(t.temperature ? " · 温度" : "")
                    .arg(t.fields);
       if (!t.rateLaw.empty())
-        lines << QString("%1 · 应变率相关 · %2 · %3 行")
+        lines << QString("%1 · 应变率相关 · %2 · %3 行 · 场变量 %4")
                      .arg(m.name, t.rateLaw.label())
-                     .arg(t.rateLaw.rows.size());
+                     .arg(t.rateLaw.rows.size())
+                     .arg(t.rateLaw.fields);
       if (t.recovery || t.rateLaw.chaboche())
         lines << "静态回复与 Chaboche 请通过模型 → 编辑关键字修改，应力量转为 "
                  "Pa。";
       if (!m.cyclic.rows.empty())
-        lines << QString("%1 · %2 · %3 行")
+        lines << QString("%1 · %2 · %3 行 · 场变量 %4")
                      .arg(m.name, m.cyclic.label())
-                     .arg(m.cyclic.rows.size());
+                     .arg(m.cyclic.rows.size())
+                     .arg(m.cyclic.fields);
     }
     if (!lines.empty())
       lines << "屈服应力与模量使用相同源单位，均转为 "

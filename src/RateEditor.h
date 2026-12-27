@@ -1,4 +1,5 @@
 #pragma once
+#include "MaterialDataTable.h"
 #include "RateTable.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -15,13 +16,20 @@
 namespace gmp {
 class RateEditor final : public QDialog {
   class Sheet final : public QWidget {
-    QTableWidget *grid = new QTableWidget;
+    QTableWidget *grid;
     QCheckBox *temp = new QCheckBox("使用温度相关数据");
-    QSpinBox *fields = new QSpinBox;
+    QSpinBox *fields = new MaterialFieldCount;
     QString method;
     void columns() {
       grid->setColumnHidden(2, !temp->isChecked());
-      for (int i = 0; i < 5; ++i)
+      if (3 + fields->value() > grid->columnCount()) {
+        int first = grid->columnCount();
+        grid->setColumnCount(3 + fields->value());
+        for (int c = first; c < grid->columnCount(); ++c)
+          grid->setHorizontalHeaderItem(
+              c, new QTableWidgetItem(QString("场变量 %1").arg(c - 2)));
+      }
+      for (int i = 0; i < grid->columnCount() - 3; ++i)
         grid->setColumnHidden(3 + i, i >= fields->value());
     }
 
@@ -31,13 +39,13 @@ class RateEditor final : public QDialog {
       form->setContentsMargins(0, 0, 0, 0);
       temp->setObjectName("rateTemperature");
       fields->setObjectName("rateFields");
-      fields->setRange(0, 5);
       temp->setChecked(law.temperature);
       fields->setValue(law.fields);
       form->addRow(temp);
       form->addRow("场变量个数", fields);
       form->setRowVisible(temp, !law.johnson());
       form->setRowVisible(fields, !law.johnson());
+      grid = law.johnson() ? new QTableWidget : new MaterialDataTable(8);
       grid->setObjectName(law.johnson() ? "johnsonRateTable" : "rateTable");
       grid->setColumnCount(8);
       grid->setRowCount(law.rows.empty() ? 1 : law.rows.size());
@@ -96,7 +104,7 @@ class RateEditor final : public QDialog {
         QStringList row;
         for (int j = 0; j < grid->columnCount(); ++j)
           if (!grid->isColumnHidden(j))
-            row << grid->item(i, j)->text();
+            row << (grid->item(i, j) ? grid->item(i, j)->text() : QString());
         auto why = out.append(row);
         if (!why.isEmpty()) {
           grid->selectRow(i);

@@ -65,7 +65,9 @@ struct PlasticTable {
       return why;
     if (rate && model != "ISOTROPIC" && !(cyclic() && !parameters()))
       return "仅各向同性和表格形式的循环硬化支持分速率曲线";
-    if (fields < 0 || fields > 5 || (model == "KINEMATIC" && fields))
+    if (fields < 0 || fields > maxMaterialFields)
+      return QString("场变量个数须在 0 到 %1 之间").arg(maxMaterialFields);
+    if (model == "KINEMATIC" && fields)
       return "请检查场变量个数，线性随动硬化仅支持温度";
     if (range && !stabilized())
       return "仅稳定循环支持应变范围";

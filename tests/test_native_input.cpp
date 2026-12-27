@@ -1045,6 +1045,66 @@ int main(int argc, char** argv) {
     qInfo("E07R PASS rate-keyed merge, independent and overlapping changes, "
           "inserted and removed curves, conflict guard, resolution and reset");
   }
+  {
+    QFile file("tests/fixtures/cae/e07-fields.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto &plastic = deck.materials["STEEL"].plastic;
+    CHECK(plastic.rows.size() == 2 && plastic.fields == 14 &&
+          !plastic.temperature && plastic.rows.last().size() == 16 &&
+          plastic.rows.first().last() == "14");
+    CHECK(plastic.rateLaw.fields == 14 && plastic.rateLaw.temperature &&
+          plastic.rateLaw.rows.size() == 2 &&
+          plastic.rateLaw.rows.last().size() == 17 &&
+          plastic.rateLaw.rows.last().last() == "24");
+    for (int n : {5, 6, 12, 13, 14, 21, 22, 37, 256}) {
+      auto deps = ", DEPENDENCIES=" + QByteArray::number(n) + "\n";
+      auto line = [n](QByteArray data) {
+        for (int i = 1; i <= n; ++i)
+          data += "," + QByteArray::number(i);
+        auto cols = data.split(',');
+        QByteArray out;
+        for (int i = 0; i < cols.size(); i += 8)
+          out += cols.mid(i, 8).join(',') + "\n";
+        return out;
+      };
+      QByteArray iso = "*Plastic" + deps + line("250,0,") + line("280,.1,");
+      QByteArray combo = "*Plastic,hardening=combined,data type=stabilized" +
+                         deps + line("250,0,0.2,300") + line("280,.1,0.2,300");
+      for (auto cards :
+           {iso + "*Rate Dependent" + deps + line("20,5,"),
+            iso + "*Rate Dependent,type=Chaboche" + deps + line("1,30,4,400"),
+            iso + "*Rate Dependent,type=yield ratio" + deps + line("1,0,"),
+            combo + "*Cyclic Hardening,parameters" + deps + line("230,40,1,"),
+            combo + "*Cyclic Hardening" + deps + line("230,0,310")}) {
+        auto read = InpProperties::read(elasticInput + cards);
+        CHECK(read.available());
+        auto behavior = read.materials["STEEL"]
+                            .parameters("MPa", "kg/m³")["cae_behavior"]
+                            .toMap();
+        auto blocks = PlasticKeywords::blocks(behavior);
+        CHECK(blocks.size() == 2);
+        for (const auto &s : blocks.join("\n").split('\n'))
+          CHECK(s.startsWith('*') || s.split(',').size() <= 8);
+        QVariantMap roundtrip;
+        CHECK(PlasticKeywords::parse(blocks, behavior, roundtrip).isEmpty() &&
+              roundtrip == behavior);
+      }
+    }
+    QByteArray first =
+        "*Plastic,dependencies=14\n250,0,,1,2,3,4,5\n6,7,8,9,10,11,12,13\n";
+    for (auto suffix :
+         {"", "14,15", "bad", "*Density\n9",
+          "14\n*Rate "
+          "Dependent,dependencies=14\n20,5,,1,2,3,4,5\n6,7,8,9,10,11,12,13\n"})
+      CHECK(!InpProperties::read(elasticInput + first + suffix).available());
+    CHECK(
+        !InpProperties::read(elasticInput + "*Plastic,dependencies=257\n250,0")
+             .available());
+    qInfo("E07S PASS 5 to 256 fields, three hardening/rate cards, units, blank "
+          "temperature, full continuation lines, invalid tails and round trip");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};

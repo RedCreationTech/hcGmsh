@@ -78,9 +78,9 @@ public:
       values.removeLast();
     if (values.size() > 8)
       return "应变率每行最多八项";
-    if (pending.empty() && values.size() == 8 && t.fields &&
-        t.baseWidth() + 1 + t.fields > 8) {
-      pending = values;
+    if (values.size() == 8 &&
+        pending.size() + values.size() < t.baseWidth() + 1 + t.fields) {
+      pending += values;
       return {};
     }
     values = pending + values;

@@ -1,0 +1,11 @@
+cae_ui_e07_fields
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+E07S PASS 14/15 fields, numeric input, ASCII offset and overflow, Enter and delete, preview, reopen, rollback, solver guard and MCP
+cae_ui_e07_fields PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07R PASS rate-keyed merge, independent and overlapping changes, inserted and removed curves, conflict guard, resolution and reset
+E07S PASS 5 to 256 fields, three hardening/rate cards, units, blank temperature, full continuation lines, invalid tails and round trip
+Test Passed.
+*PLASTIC PASS 2 rows x 18 entries including empty temperatures, 2 MPa conversions, 2 assignments
+*RATE DEPENDENT PASS 2 rows x 17 entries including temperatures, 3 physical lines each

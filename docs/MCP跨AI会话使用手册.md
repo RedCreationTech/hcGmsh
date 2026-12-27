@@ -524,6 +524,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 存在冲突时，data 只包含模型生成值。检查 keyword_conflicts 中速率 24 的两个版本分别为 278 和 276 MPa，等用户选定后再报告最终值。按实录解决后，keyword_conflicts 应消失，25 条曲线共 50 行。data 第 1、25、49 行的应力从 Pa 换算后依次为 252、265、276 MPa。keyword_base 中恢复基线为 250、265、278 MPa。两条实体截面均应使用 Steel。
 
+### AG　核对多场变量和数据续行
+
+完成 [E07S 多场变量录入](p0-e07s/verification.md)后，保存并重开。向已连接的 AI 会话发送以下指令。
+
+> 请先用 cae_session_get 确认是 e07-fields 模型，再用 cae_model_read 只读查看 Materials 和 Sections。对 Steel，分别列出塑性和幂律的行数、场变量个数、温度、最后两个场变量及原始应力单位。确认 LEFT.BODY 和 RIGHT.BODY 的材料指派，逐行说明与预览关键字的对应关系。不要修改工程或提交作业。
+
+核对 cae_behavior.plastic_fields 为 15，data 每行 17 项，应力分别为 250000000 和 280000000 Pa，最后两项均为 14、15。温度未启用，INP 的空占位不计入 MCP 数据项。rate_dependent.fields 为 14，temperature 为 true，data 每行也有 17 项。两行温度为 20、200，末两项分别为 23、24 和 23、25。两实例均使用 Steel。与[预览](p0-e07s/fields-preview.inp)比对时，每三行拼成一个数据点。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

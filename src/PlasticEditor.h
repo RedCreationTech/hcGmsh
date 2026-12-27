@@ -1,4 +1,5 @@
 #pragma once
+#include "MaterialDataTable.h"
 #include "PlasticTable.h"
 #include "RateEditor.h"
 #include <QCheckBox>
@@ -21,7 +22,7 @@ class PlasticEditor final : public QWidget {
   QHBoxLayout *modelRow = new QHBoxLayout, *controls = new QHBoxLayout;
   QHBoxLayout *details = new QHBoxLayout;
   QComboBox *hardening = new QComboBox, *mode = new QComboBox;
-  QSpinBox *count = new QSpinBox, *fields = new QSpinBox;
+  QSpinBox *count = new QSpinBox, *fields = new MaterialFieldCount;
   QCheckBox *rate = new QCheckBox("使用应变率相关数据"),
             *temp = new QCheckBox("使用温度相关数据"),
             *range = new QCheckBox("使用应变范围相关数据"),
@@ -30,7 +31,7 @@ class PlasticEditor final : public QWidget {
   QVariantMap law;
   QMap<QString, RateTable> rateLaws;
   QTableWidget *constants = new QTableWidget(1, 6);
-  QTableWidget *table = new QTableWidget(0, 30);
+  QTableWidget *table = new MaterialDataTable(30);
   // Stable logical columns preserve cell values while dependencies and
   // backstresses are toggled. Only these visible columns are committed.
   QList<int> active;
@@ -99,9 +100,12 @@ class PlasticEditor final : public QWidget {
       labels << "温度";
     }
     for (int i = 0; i < t.fields; ++i) {
-      active << 4 + i;
+      // Columns 9 and 10..29 hold strain range and ten backstress pairs.
+      active << (i < 5 ? 4 + i : 30 + i - 5);
       labels << QString("场变量 %1").arg(i + 1);
     }
+    if (t.fields > 5 && table->columnCount() < 30 + t.fields - 5)
+      table->setColumnCount(30 + t.fields - 5);
     auto header = table->horizontalHeader();
     for (int c = 0; c < table->columnCount(); ++c)
       table->setColumnHidden(c, !active.contains(c));
@@ -252,7 +256,6 @@ public:
     switches->addStretch();
     layout->addRow(switches);
     fields->setObjectName(prefix + "Fields");
-    fields->setRange(0, 5);
     fields->setValue(t.fields);
     layout->addRow("场变量个数", fields);
     layout->addRow(useParameters);
