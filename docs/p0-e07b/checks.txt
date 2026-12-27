@@ -1,0 +1,15 @@
+cae_ui_r13_transfer
+R24 PASS STEP 转换前 2 体 · 12 面 · 20 × 6 × 7
+R24 PASS INP losses 回读一致 · 30 节点 · 2 体单元 (C3D10/C3D20) · 3 个集合。坐标原值，INP 无单位。未传递 0 个低维单元及未命名分组。
+R24 PASS C3D10 C3D20 order and 3 sets after reopen
+E07 PASS rotated translated instances, 7 sets, full original bytes
+R24 PASS create update rename delete update alias rollback replay
+R25 PASS busy duplicate multi-delete cancel mixed undo replay
+E07B PASS INP elastic MPa to Pa, unassigned section, editable, reload and collision rollback
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 19
+R13 HTTP PASS 401 bridge_token initialize tools 45 identity
+R24 PASS HTTP target_alias create update
+E07B HTTP PASS invalidated Input Cases only
+R13 HTTP PASS read_only dry_run create replay stale_revision delete revoke reread
+R13 HTTP PASS bridge stop reconnect
+cae_ui_r13_transfer PASS

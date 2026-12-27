@@ -1,5 +1,6 @@
 #pragma once
 #include "CaeProgress.h"
+#include "InpProperties.h"
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -592,6 +593,7 @@ class CaeInterchange {
   }
 
 public:
+  InpProperties properties;
   QTemporaryDir folder;
   QString output, report, setData, meshDigest, originalDeck;
   QStringList losses, parts;
@@ -616,6 +618,7 @@ public:
         require(src.open(QIODevice::ReadOnly), "无法读取 INP");
         auto bytes = src.readAll();
         require(bytes.size() == src.size(), "INP 读取不完整");
+        properties = InpProperties::read(bytes);
         originalDeck = QString::fromLatin1(bytes.toBase64());
         file = folder.filePath("source.inp");
         QFile snapshot(file);
@@ -655,7 +658,7 @@ public:
       report =
           QString(
               "回读一致 · %1 节点 · %2 体单元 (%3) · %4 个集合。坐标原值，INP "
-              "无单位。未传递 %5 个低维单元、未命名分组及求解定义。")
+              "无单位。未传递 %5 个低维单元及未命名分组。")
               .arg(mesh.xyz.size())
               .arg(mesh.elements.size())
               .arg(types.join("/"))
@@ -669,7 +672,7 @@ public:
                       ? "\n超过 16 MiB，工程不保留原文件，请自行留存。"
                       : "\n保留 INP 原件，可单独导出。编辑不会写回原件。";
       if (!losses.empty())
-        report += "\n仅导入网格，忽略 " + losses.join("、");
+        report += "\n仅导入网格时将忽略 " + losses.join("、");
       return;
     }
     auto cad = [&](QString path) {

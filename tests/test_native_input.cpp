@@ -1,4 +1,5 @@
 #include "../src/CaeHistory.h"
+#include "../src/InpProperties.h"
 #include "gmp/InputWorkflow.h"
 #include "gmp/MooseMappingRegistry.h"
 #include "gmp/ThermalPrism.h"
@@ -321,5 +322,20 @@ int main(int argc, char** argv) {
   CHECK(single.errors.empty() && !single.text.contains("Controls/gmp_period_"));
   qInfo("E05B PASS changed, disabled, delayed, clamped, total time, repeated "
         "generation and cleanup");
+  QByteArray elasticInput =
+      "*Solid "
+      "Section,elset=A,material=Steel\n,\n*Material,name=Steel\n*Density\n7."
+      "85D-9,\n*Elastic,type=ISOTROPIC\n210000,.3,\n";
+  auto elastic = InpProperties::read(elasticInput);
+  CHECK(elastic.available() && elastic.hasDensity &&
+        elastic.materials["STEEL"].density == 7.85e-9 &&
+        elastic.sections.first().material == "STEEL");
+  for (auto tail :
+       {"*Plastic\n1,2", "*Material,name=steel",
+        "*Solid Section,elset=B,material=Missing", "10,0.2", "*Elastic\n10,0.3",
+        "*Elastic,type=ENGINEERING CONSTANTS\n10,0.3"})
+    CHECK(!InpProperties::read(elasticInput + tail).available());
+  qInfo("E07B PASS density, isotropic, incompatible cards, duplicate and "
+        "missing materials");
   qInfo("Native prism semantic input contract passed.");
 }

@@ -1,0 +1,127 @@
+#pragma once
+
+#include <QBuffer>
+#include <QMap>
+#include <QRegularExpression>
+#include <QVariantMap>
+#include <cmath>
+
+namespace gmp {
+// A deliberately small subset. Never silently discard plasticity, temperature
+// dependence or orientation while presenting an editable elastic material.
+struct InpProperties {
+  struct Elastic {
+    QString name;
+    double modulus = 0, nu = 0, density = 0;
+  };
+  struct Solid {
+    QString part, set, material;
+  };
+  QMap<QString, Elastic> materials;
+  QList<Solid> sections;
+  QString error;
+  bool hasDensity = false;
+  bool available() const { return error.isEmpty() && !materials.empty(); }
+
+  static InpProperties read(QByteArray deck) {
+    InpProperties result;
+    QBuffer file(&deck);
+    file.open(QIODevice::ReadOnly);
+    QString part, current, card;
+    int line = 0;
+    bool pending = false;
+    auto fail = [&](QString why) {
+      result.error = QString("第 %1 行 · %2").arg(line).arg(why);
+      return result;
+    };
+    const QRegularExpression name("^[A-Za-z_][A-Za-z_0-9.-]*$");
+    while (!file.atEnd()) {
+      ++line;
+      auto raw = QString::fromUtf8(file.readLine()).trimmed();
+      if (raw.isEmpty() || raw.startsWith("**"))
+        continue;
+      if (raw.startsWith('*')) {
+        if (pending)
+          return fail("缺少材料参数");
+        auto args = raw.split(',');
+        card = args.takeFirst().simplified().toUpper().remove(' ');
+        QMap<QString, QString> options;
+        for (auto arg : args) {
+          auto key = arg.section('=', 0, 0).trimmed().toUpper();
+          if (options.contains(key))
+            return fail("重复选项 " + key);
+          options.insert(key, arg.section('=', 1).trimmed());
+        }
+        if (card == "*PART")
+          part = options.value("NAME");
+        if (card == "*ENDPART")
+          part.clear();
+        if (card == "*MATERIAL") {
+          QString label = options.value("NAME");
+          current = label.toUpper();
+          if (options.size() != 1 || !name.match(label).hasMatch() ||
+              result.materials.contains(current))
+            return fail("材料名称无效、重复或含额外选项");
+          result.materials.insert(current, Elastic{label});
+        } else if (card == "*ELASTIC" || card == "*DENSITY") {
+          if (current.isEmpty() ||
+              (!options.empty() &&
+               !(card == "*ELASTIC" && options.size() == 1 &&
+                 options.value("TYPE").toUpper() == "ISOTROPIC")))
+            return fail("仅支持常数各向同性弹性与常数密度");
+          pending = true;
+        } else if (card == "*PLASTIC") {
+          return fail("含塑性定义，不能降级为弹性材料");
+        } else if (card == "*SOLIDSECTION") {
+          auto set = options.value("ELSET");
+          if (options.size() != 2 || !name.match(set).hasMatch() ||
+              !options.contains("MATERIAL") ||
+              (!part.isEmpty() && !name.match(part).hasMatch()))
+            return fail(
+                "实体截面需要有效的单元集和材料，暂不映射方向等附加选项");
+          result.sections.append({part, set, options["MATERIAL"].toUpper()});
+          current.clear();
+        } else
+          current.clear();
+        continue;
+      }
+      if (card == "*SOLIDSECTION" && !raw.remove(',').trimmed().isEmpty())
+        return fail("不支持附加截面数据");
+      if (card != "*ELASTIC" && card != "*DENSITY")
+        continue;
+      if (!pending)
+        return fail("不支持材料参数表");
+      pending = false;
+      auto values = raw.toUpper().replace('D', 'E').split(',');
+      while (!values.empty() && values.last().trimmed().isEmpty())
+        values.removeLast();
+      bool ok = false;
+      auto number = values.value(0).toDouble(&ok);
+      if (!ok || !std::isfinite(number) || number <= 0)
+        return fail("需要有限正数");
+      auto &m = result.materials[current];
+      if (card == "*DENSITY") {
+        if (values.size() != 1 || m.density)
+          return fail("密度数据重复或含附加变量");
+        m.density = number;
+        result.hasDensity = true;
+      } else {
+        auto nu = values.value(1).toDouble(&ok);
+        if (values.size() != 2 || m.modulus || !ok || !(nu > -1 && nu < .5))
+          return fail("弹性参数无效或重复");
+        m.modulus = number;
+        m.nu = nu;
+      }
+    }
+    if (pending)
+      return fail("缺少材料参数");
+    for (auto &m : result.materials)
+      if (!m.modulus)
+        return fail("缺少弹性参数 " + m.name);
+    for (auto &s : result.sections)
+      if (!result.materials.contains(s.material))
+        return fail("找不到截面引用的材料 " + s.material);
+    return result;
+  }
+};
+} // namespace gmp

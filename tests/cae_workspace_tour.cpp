@@ -381,6 +381,23 @@ $EndElements
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
+  // Saving regenerates the input deck. A subsequent material write invalidates
+  // exactly that deck even when the temporary material is deleted afterwards.
+  auto expectInputInvalidation = [&](QJsonArray &before,
+                                     const QJsonObject &response) {
+    QJsonArray invalidated;
+    for (int i = 0; i < before.size(); ++i) {
+      auto obj = before[i].toObject();
+      if (obj["kind"] == "Input Cases" && obj["status"] == "Generated") {
+        invalidated.append(obj["object_id"]);
+        obj["status"] = "Stale";
+        before[i] = obj;
+      }
+    }
+    check(invalidated.size() == 1 &&
+              response["invalidated"].toArray() == invalidated,
+          "derived input invalidation");
+  };
   auto testMcpEdits = [&] {
     mark("隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读");
     auto state = native_model_rpc("cae_session_get", {});
@@ -428,18 +445,7 @@ $EndElements
     allow_model_writes_->setChecked(false);
     auto after = native_model_rpc("cae_model_read", scope)["objects"].toArray();
     if (scenario == 11) {
-      QJsonArray invalidated;
-      for (int i = 0; i < before.size(); ++i) {
-        auto obj = before[i].toObject();
-        if (obj["kind"] == "Input Cases" && obj["status"] == "Generated") {
-          invalidated.append(obj["object_id"]);
-          obj["status"] = "Stale";
-          before[i] = obj;
-        }
-      }
-      check(invalidated.size() == 1 &&
-                response["invalidated"].toArray() == invalidated,
-            "derived input invalidation");
+      expectInputInvalidation(before, response);
       qInfo("R12 MCP PASS invalidated Input Cases only");
     }
     check(after == before && !before.empty(), "MCP reread");
@@ -919,6 +925,63 @@ $EndElements
       qInfo("R25 PASS busy duplicate multi-delete cancel mixed undo replay");
       allow_model_writes_->setChecked(false);
       button("caeClose");
+      mark("重读双实例 INP，选择可编辑材料和截面，缺少模量单位时禁止写入");
+      auto importElastic = [&](QString meshName) {
+        importSource(4, pairInp);
+        input("transferName", meshName);
+        button("inspectFile");
+        check(report().contains("1 个材料") &&
+                  report().contains("1 个实体截面"),
+              "material preview " + report());
+        button("transferElastic");
+        check(!get("acceptImport")->isEnabled(), "unknown INP units");
+        select("transferModulus", 2);
+        wait(800);
+        button("acceptImport");
+      };
+      int meshCount = child_count("Mesh");
+      importElastic("PairElastic");
+      check(message().contains("已导入") && child_count("Materials") == 3 &&
+                child_count("Sections") == 3 &&
+                child_count("Mesh") == meshCount + 1 &&
+                params("Sections", 2)["material"] == "Steel" &&
+                params("Sections", 2)["block"].toString().isEmpty(),
+            "material transaction " + message() + report());
+      button("caeClose");
+      mark("属性模块打开 Steel，确认 210000 MPa 已转为 "
+           "Pa，修改泊松比并保存重开");
+      module(2);
+      auto steel = find_root_item("Materials")->child(2);
+      check(steel->text(0) == "Steel", "imported steel");
+      model_tree_->setCurrentItem(steel);
+      wait(700);
+      button("editElastic");
+      check(
+          qobject_cast<QLineEdit *>(get("elasticE"))->text().toDouble() ==
+                  2.1e11 &&
+              qobject_cast<QLineEdit *>(get("elasticNu"))->text().toDouble() ==
+                  .3,
+          "steel values");
+      input("elasticNu", "0.29");
+      button("materialOk");
+      check(save_project(project_path_) && load_project(project_path_),
+            "properties reload");
+      check(params("Mesh", meshCount)["transfer_report"].toString().contains(
+                "MPa") &&
+                params("Materials", 2)["poissons_ratio"].toDouble() == .29 &&
+                params("Sections", 2)["material"] == "Steel",
+            "material persistence");
+      mark("再次导入，材料重名时整批拒绝，网格、材料、截面和模型版本不变");
+      auto beforeDuplicate = model_session_.revision();
+      importElastic("PairDuplicate");
+      check(message().contains("重名") &&
+                model_session_.revision() == beforeDuplicate &&
+                child_count("Mesh") == meshCount + 1 &&
+                child_count("Materials") == 3 && child_count("Sections") == 3,
+            "duplicate material " + message());
+      button("caeClose");
+      qInfo("E07B PASS INP elastic MPa to Pa, unassigned section, editable, "
+            "reload and collision rollback");
     } else {
       mark("创建作业并选择云端队列，拦截非 HTTPS 地址与过期时间");
       button("caeJobs");
@@ -1301,16 +1364,18 @@ $EndElements
                       {"set", QJsonObject{{"youngs_modulus", "82000000000"}}}});
       request["operations"] = ordered;
       request["request_id"] = "http-dry";
-      check(apply()["ok"].toBool() && child_count("Materials") == 2,
-            "http dry");
+      auto dry = apply();
+      check(dry["ok"].toBool() && child_count("Materials") == 3 &&
+                params("Materials", 2)["poissons_ratio"].toDouble() == .29,
+            "http dry " + dry["code"].toString());
       request["dry_run"] = false;
       request["request_id"] = "http-write";
       auto written = apply();
       wait(730);
       check(written["ok"].toBool() && apply()["replayed"].toBool() &&
-                child_count("Materials") == 3,
+                child_count("Materials") == 4,
             "http replay");
-      check(params("Materials", 2)["youngs_modulus"].toDouble() == 8.2e10,
+      check(params("Materials", 3)["youngs_modulus"].toDouble() == 8.2e10,
             "HTTP alias patch");
       qInfo("R24 PASS HTTP target_alias create update");
       request["request_id"] = "http-stale";
@@ -1322,10 +1387,12 @@ $EndElements
                       {"object_id", written["aliases"].toObject()["test"]}}};
       check(apply()["ok"].toBool(), "http delete");
       allow_model_writes_->setChecked(false);
-      check(apply()["code"] == "READ_ONLY" &&
-                call("cae_model_read", scope())["objects"] ==
-                    original["objects"],
+      check(apply()["code"] == "READ_ONLY", "http revoke");
+      auto expected = original["objects"].toArray();
+      expectInputInvalidation(expected, written);
+      check(call("cae_model_read", scope())["objects"].toArray() == expected,
             "http restore");
+      qInfo("E07B HTTP PASS invalidated Input Cases only");
       qInfo("R13 HTTP PASS read_only dry_run create replay stale_revision "
             "delete revoke reread");
       mark("关闭桥接拒绝访问，同端口重连并复核会话");

@@ -5115,6 +5115,17 @@ class CaeWorkspace : public QObject {
     auto meshOnly = new QCheckBox("仅导入网格与集合，忽略报告中的分析定义");
     meshOnly->setObjectName("transferMeshOnly");
     namesPage->addRow(meshOnly);
+    auto elastic =
+        new QCheckBox("同时导入弹性材料与实体截面定义，忽略其余分析定义");
+    elastic->setObjectName("transferElastic");
+    namesPage->addRow(elastic);
+    auto modulus = choice(namesPage, "源杨氏模量单位", "transferModulus",
+                          {"请选择", "Pa", "MPa", "GPa"});
+    auto rho = choice(namesPage, "源密度单位", "transferDensity",
+                      {"请选择", "kg/m³", "t/mm³", "g/cm³"});
+    namesPage->setRowVisible(elastic, false);
+    namesPage->setRowVisible(modulus, false);
+    namesPage->setRowVisible(rho, false);
     auto scaling = page("缩放");
     auto multiply = new QCheckBox("所有长度乘以");
     multiply->setObjectName("transferMultiply");
@@ -5393,7 +5404,50 @@ class CaeWorkspace : public QObject {
         if (converted && !converted->losses.isEmpty()) {
           meshOnly->setChecked(false);
           notice("包含未传递的定义，请查看报告并确认仅导入网格");
-          connect(meshOnly, &QCheckBox::toggled, ok, &QPushButton::setEnabled);
+          if (converted->properties.available()) {
+            const auto &props = converted->properties;
+            namesPage->setRowVisible(elastic, true);
+            auto update = [=] {
+              bool extra = elastic->isChecked(),
+                   density = converted->properties.hasDensity;
+              namesPage->setRowVisible(modulus, extra);
+              namesPage->setRowVisible(rho, extra && density);
+              ok->setEnabled(meshOnly->isChecked() ||
+                             (extra && modulus->currentIndex() > 0 &&
+                              (!density || rho->currentIndex() > 0)));
+              if (extra)
+                notice("核对源单位。模量转为 Pa，密度转为 "
+                       "kg/m³。网格坐标保持原值，截面需重新指派。");
+              else
+                notice("包含未传递的定义，请确认导入范围");
+              box->adjustSize();
+            };
+            auto exclusive = [=](QCheckBox *option, QCheckBox *other) {
+              connect(option, &QCheckBox::toggled, ok, [=](bool on) {
+                if (on) {
+                  QSignalBlocker guard(other);
+                  other->setChecked(false);
+                }
+                update();
+              });
+            };
+            exclusive(elastic, meshOnly);
+            exclusive(meshOnly, elastic);
+            for (auto unit : {modulus, rho})
+              connect(unit, &QComboBox::currentIndexChanged, ok, update);
+            scope->setText(converted->report +
+                           QString("\n另可导入 %1 个材料、%2 "
+                                   "个实体截面定义，不传递指派、分析步与边界。")
+                               .arg(props.materials.size())
+                               .arg(props.sections.size()));
+            update();
+          } else {
+            if (!converted->properties.error.isEmpty())
+              scope->setText(converted->report + "\n材料不支持编辑导入 · " +
+                             converted->properties.error);
+            connect(meshOnly, &QCheckBox::toggled, ok,
+                    &QPushButton::setEnabled);
+          }
         } else
           ok->setEnabled(true);
         connect(ok, &QPushButton::clicked, box, [=]() mutable {
@@ -5475,6 +5529,87 @@ class CaeWorkspace : public QObject {
               return;
             }
             p[k == 4 ? "path" : "brep"] = stored;
+          }
+          if (k == 4 && converted && elastic->isChecked()) {
+            auto rollback = qScopeGuard([&] { QFile::remove(stored); });
+            const auto &props = converted->properties;
+            if (!props.available() || modulus->currentIndex() <= 0 ||
+                (props.hasDensity && rho->currentIndex() <= 0)) {
+              notice("请核对材料和源单位");
+              return;
+            }
+            QList<ModelEdit> batch;
+            ModelEdit mesh;
+            mesh.kind = kind;
+            mesh.name = target;
+            p["transfer_report"] =
+                converted->report + QString("\n此次同时导入 %1 个材料和 %2 "
+                                            "个未指派实体截面，源模量单位 %3。")
+                                        .arg(props.materials.size())
+                                        .arg(props.sections.size())
+                                        .arg(modulus->currentText());
+            if (props.hasDensity)
+              p["transfer_report"] = p["transfer_report"].toString() +
+                                     "  密度单位 " + rho->currentText();
+            mesh.params = w->normalize_params_for_kind(kind, p);
+            batch << mesh;
+            auto scaleE =
+                QList<double>{0, 1, 1e6, 1e9}.value(modulus->currentIndex());
+            auto scaleRho =
+                QList<double>{0, 1, 1e12, 1e3}.value(rho->currentIndex());
+            for (const auto &m : props.materials) {
+              if (names("Materials").contains(m.name, Qt::CaseInsensitive)) {
+                notice("材料重名，整批未写入 · " + m.name);
+                return;
+              }
+              if (!std::isfinite(m.modulus * scaleE) ||
+                  !std::isfinite(m.density * scaleRho)) {
+                notice("材料参数换算溢出");
+                return;
+              }
+              ModelEdit mat;
+              mat.kind = "Materials";
+              mat.name = m.name;
+              mat.params = {{"type", "ComputeIsotropicElasticityTensor"},
+                            {"cae_managed", true},
+                            {"youngs_modulus", m.modulus * scaleE},
+                            {"poissons_ratio", m.nu}};
+              if (m.density > 0)
+                mat.params["cae_behavior"] =
+                    Data{{"density", m.density * scaleRho}};
+              batch << mat;
+            }
+            QStringList used = names("Sections");
+            for (const auto &s : props.sections) {
+              ModelEdit section;
+              section.kind = "Sections";
+              section.name = target + "-" +
+                             (s.part.isEmpty() ? QString() : s.part + "-") +
+                             s.set;
+              if (used.contains(section.name, Qt::CaseInsensitive)) {
+                notice("截面重名，整批未写入 · " + section.name);
+                return;
+              }
+              used << section.name;
+              section.params = {
+                  {"type", "SolidSection"},
+                  {"cae_section", true},
+                  {"material", props.materials.value(s.material).name},
+                  {"block", ""}};
+              batch << section;
+            }
+            if (!applyEdits(batch))
+              return;
+            rollback.dismiss();
+            exchange(direction, k);
+            box->findChild<QLabel *>("lossReport")
+                ->setText(
+                    QString("已创建 %1 个弹性材料、%2 "
+                            "个实体截面。未指派截面，未导入其他分析定义。")
+                        .arg(props.materials.size())
+                        .arg(props.sections.size()));
+            notice("已导入 " + target + " · 请在属性模块复核材料、截面与单位");
+            return;
           }
           auto created =
               w->add_child_item(w->find_root_item(kind), target, kind, p);
