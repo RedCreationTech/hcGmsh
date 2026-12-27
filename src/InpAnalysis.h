@@ -1,4 +1,5 @@
 #pragma once
+#include "SmoothStepAmplitude.h"
 
 #include <QList>
 #include <QMap>
@@ -35,6 +36,7 @@ struct InpAnalysis {
     QStringList times, values;
     bool total = false;
     double interval = 0, begin = 0, smooth = -1;
+    bool smoothStep = false;
     // Always compute from the first sample, avoiding cumulative drift.
     static QString timeAt(double first, double delta, qsizetype i) {
       const double t = std::fma(double(i), delta, first);
@@ -48,6 +50,8 @@ struct InpAnalysis {
                          {"x", times.join(' ')},
                          {"y", values.join(' ')},
                          {"_cae_time", total ? "total" : "step"}};
+      if (smoothStep)
+        fields["_cae_smooth_step"] = true;
       if (interval > 0)
         fields["_cae_interval"] = interval;
       if (smooth >= 0)
@@ -67,6 +71,8 @@ struct InpAnalysis {
       int i = int(upper - times.cbegin());
       double left = times[i - 1].toDouble();
       double fraction = (t - left) / (times[i].toDouble() - left);
+      if (smoothStep)
+        fraction = smooth_step::weight(fraction);
       return (1 - fraction) * values[i - 1].toDouble() +
              fraction * values[i].toDouble();
     }
@@ -503,6 +509,8 @@ struct InpAnalysis {
               curve.total = value == "TOTALTIME";
             else if (table && key == "DEFINITION" && value == "EQUALLYSPACED")
               spaced = true;
+            else if (table && key == "DEFINITION" && value == "SMOOTHSTEP")
+              curve.smoothStep = true;
             else if (table && key == "FIXEDINTERVAL") {
               if (!scalar(rawValue, curve.interval) || curve.interval <= 0)
                 return unsupported("固定间隔必须为有限正数");
@@ -526,6 +534,8 @@ struct InpAnalysis {
               return unsupported("未映射的选项 " + card + " " + option);
           }
           if (table) {
+            if (curve.smoothStep && keys.contains("SMOOTH"))
+              return unsupported("平滑阶跃幅值不使用平滑系数");
             if (spaced && !keys.contains("FIXEDINTERVAL"))
               return unsupported("等间隔幅值缺少 FIXED INTERVAL");
             if (!spaced &&
@@ -586,6 +596,15 @@ struct InpAnalysis {
         }
         if (fields.empty() || fields.size() % 2 || fields.size() > 8)
           return unsupported("表格幅值每行应为一至四对时间与数值");
+        if (curve.smoothStep) {
+          if (!amplitudeWidth)
+            amplitudeWidth = fields.size() == 2 ? 2 : 8;
+          if (fields.size() > amplitudeWidth ||
+              (priorWidth && priorWidth != amplitudeWidth))
+            return unsupported(
+                "平滑阶跃须每行一对，或每行四对且仅末行可少于四对");
+          priorWidth = fields.size();
+        }
         for (int i = 0; i < fields.size(); i += 2) {
           double t, y;
           if (!scalar(fields[i], t) || !scalar(fields[i + 1], y) || t < 0 ||

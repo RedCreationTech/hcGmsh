@@ -959,6 +959,56 @@ int main(int argc, char** argv) {
           "unsupported NEW");
   }
   {
+    QFile deck("tests/fixtures/cae/e07-smooth.inp");
+    CHECK(deck.open(QIODevice::ReadOnly));
+    auto imported = InpAnalysis::read(deck.readAll());
+    CHECK(imported.warning.isEmpty() && imported.steps.size() == 4 &&
+          imported.forces.size() == 5);
+    auto rise = imported.amplitudes["RISE"],
+         drift = imported.amplitudes["DRIFT"],
+         release = imported.amplitudes["RELEASE"];
+    CHECK(rise.smoothStep && !rise.total && drift.total && drift.smoothStep &&
+          release.smoothStep);
+    CHECK(rise.sample(-1) == 0 && rise.sample(1) == .103515625 &&
+          rise.sample(2) == .5 && rise.sample(3) == .896484375 &&
+          rise.sample(5) == 1);
+    CHECK(release.sample(.125) == .92236328125 && release.sample(.5) == .25 &&
+          release.sample(.875) == .02587890625);
+    const QByteArray prefix = "*Amplitude,name=A,definition=Smooth Step";
+    for (auto bad :
+         {",smooth=0.1\n0,0,1,1", ",begin=1\n0,0,1,1", "\n1,1,1,2",
+          "\n0,0,1,1\n2,2", "\n0,0\n1,1,2,2", "\n0,0,1,inf", "\n-1,1,0,2"})
+      CHECK(!InpAnalysis::read(prefix + bad).warning.isEmpty());
+    auto multi = InpAnalysis::read(prefix + "\n0,0,1,1,2,-1,3,2\n4,0");
+    CHECK(multi.warning.isEmpty() &&
+          multi.amplitudes["A"].sample(1.25) == .79296875);
+    auto params = rise.parameters();
+    double end = 0;
+    QVariantMap bc{{"type", "FunctionDirichletBC"}, {"function", "A"},
+                   {"_cae_start", "step"},          {"amplitude_scale", .5},
+                   {"variable", "disp_x"},          {"boundary", "TOP"}};
+    CHECK(step_view::displacementEnd(bc, {{"A", params}}, 1, 2, end) &&
+          end == .0517578125);
+    CHECK(step_view::displacementEnd(bc, {{"A", drift.parameters()}}, 1, 2,
+                                     end) &&
+          end == .25);
+    QList<ProjectModelEntry> entries{
+        {"step", {}, "Push", "Steps", {}, imported.steps.first().params},
+        {"fn", {}, "A", "Functions", {}, params},
+        {"bc", {}, "Move", "BC", {}, bc}};
+    QStringList issues;
+    auto result = step_view::projectSingle(entries, &issues);
+    CHECK(issues.empty() && result.size() == 4 &&
+          result[2].params["type"] == "ParsedFunction" &&
+          result[2].params["expression"].toString().contains("0.5") &&
+          result[2].params.size() == 2);
+    entries[1].params["x"] = "0 0";
+    step_view::projectSingle(entries, &issues);
+    CHECK(!issues.empty());
+    qInfo("E07K PASS quintic points, signed intervals, displacement scaling, "
+          "step and total time, invalid data");
+  }
+  {
     QFile deck("tests/fixtures/cae/e07-interval.inp");
     CHECK(deck.open(QIODevice::ReadOnly));
     auto imported = InpAnalysis::read(deck.readAll());

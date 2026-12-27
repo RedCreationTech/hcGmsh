@@ -81,6 +81,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 43 | 按 [E03I 00:00.00～01:10.95](p0-e03i/index.html#E03I-01) 创建原件和镜像件的贴合表面，编辑并恢复，顶层引用后划分三维网格 | 按[表面路径表](p0-e03i/verification.md)检查归属、独立节点、主从同面拒绝、交换、保存重开与 MCP。记录两端的选面、选侧和树层级差异 |
 | 44 | 按 [E05O 四面体 00:00.00～00:39.35](p0-e05o/index.html#E05O-01) 和 [六面体 00:39.35～01:18.15](p0-e05o/index.html#E05O-11) 框选全部网格，切换内外筛选，关闭最近优先并选择边中点 | 按[编号与坐标](p0-e05o/verification.md)检查两例的内外节点、候选次序、Shift 追加、重开和 MCP。复核受力点及 Z 向合力 |
 | 45 | 按 [E07J 00:00.00～00:45.25](p0-e07j/index.html#E07J-01) 导入[四步算例](../tests/fixtures/cae/e07-interval.inp)，修改 Rise 的首行和固定间隔，创建 Check，核对步时间与总时间 | 按[分量表](p0-e07j/verification.md)核对保持、卸载和重开，记录两端数据页签、时间列可编辑性、平滑参数、取消及错误提示，附 MCP 回执 |
+| 46 | 按 [E07K 00:00.00～00:42.95](p0-e07k/index.html#E07K-01) 导入[平滑阶跃算例](../tests/fixtures/cae/e07-smooth.inp)，检查时间跨度和表格，试填重复时间，取消后改 Rise 末点为 2 秒，创建 Check | 按[每节点分量表](p0-e07k/verification.md)复核保持、总时间和分段卸载，记录两端时间列、错误提示及重开差异，附 MCP 回执 |
 
 ## 3　交付记录
 
@@ -88,4 +89,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～45 逐行复制 | | | | 待验 |
+| 01～46 逐行复制 | | | | 待验 |

@@ -906,6 +906,8 @@ class CaeWorkspace : public QObject {
       values[1] = titles.value(values[1], values[1]);
       if (k == "Functions" && p.contains("_cae_interval"))
         values[1] = "等间隔";
+      if (k == "Functions" && p.value("_cae_smooth_step").toBool())
+        values[1] = "平滑阶跃";
       if (k == "Interactions" &&
           step_view::at(p, keys, current).value("sliding") == "small")
         values[1] = "小滑移 · 仅定义";
@@ -1286,10 +1288,12 @@ class CaeWorkspace : public QObject {
                  ? w->unique_child_name(w->find_root_item("Functions"), "Amp-1")
                  : old);
     name->setReadOnly(!old.isEmpty());
-    auto type = choice(f, "类型", "caeKind", {"表格", "解析表达式", "等间隔"});
-    type->setCurrentIndex(p.contains("_cae_interval")     ? 2
-                          : p["type"] == "ParsedFunction" ? 1
-                                                          : 0);
+    auto type = choice(f, "类型", "caeKind",
+                       {"表格", "解析表达式", "等间隔", "平滑阶跃"});
+    type->setCurrentIndex(p.value("_cae_smooth_step").toBool() ? 3
+                          : p.contains("_cae_interval")        ? 2
+                          : p["type"] == "ParsedFunction"      ? 1
+                                                               : 0);
     type->setEnabled(old.isEmpty());
     auto span = choice(f, "时间跨度", "caeSpan", {"分析步时间", "总时间"});
     span->setCurrentIndex(
@@ -1382,7 +1386,9 @@ class CaeWorkspace : public QObject {
           updateTimes();
         }
         result.remove("_cae_smooth");
-        if (smoothing->currentIndex() == 1) {
+        if (type->currentIndex() == 3)
+          result["_cae_smooth_step"] = true;
+        else if (smoothing->currentIndex() == 1) {
           bool valid;
           const double amount = fraction->text().toDouble(&valid);
           if (!valid || !std::isfinite(amount) || amount < 0 || amount > .5) {
@@ -1426,8 +1432,10 @@ class CaeWorkspace : public QObject {
       const bool spaced = type->currentIndex() == 2;
       f->setRowVisible(expression, ready && !numeric);
       f->setRowVisible(span, ready && numeric);
-      f->setRowVisible(smoothRow, ready && numeric);
-      fraction->setVisible(ready && numeric && smoothing->currentIndex() == 1);
+      const bool smoothStep = type->currentIndex() == 3;
+      f->setRowVisible(smoothRow, ready && numeric && !smoothStep);
+      fraction->setVisible(ready && numeric && !smoothStep &&
+                           smoothing->currentIndex() == 1);
       controls->setRowVisible(interval, spaced);
       tabs->setVisible(ready && numeric);
       if (spaced) {
@@ -1437,7 +1445,10 @@ class CaeWorkspace : public QObject {
       next->setVisible(!ready);
       ok->setVisible(ready);
       type->setEnabled(!ready);
-      if (ready && spaced)
+      if (ready && smoothStep)
+        notice("逐行输入时间和幅值。相邻点间按五次曲线过渡，各点的一阶和二阶导"
+               "数均为零。");
+      else if (ready && spaced)
         notice("填写固定间隔及首行时间，再逐行填写幅值。静力步采用线性插值，平"
                "滑系数仅保存。");
       else
@@ -5888,6 +5899,8 @@ class CaeWorkspace : public QObject {
             auto label = QString("%1 · %2 · %3 个时间点")
                              .arg(amp.name, amp.total ? "总时间" : "分析步时间")
                              .arg(amp.times.size());
+            if (amp.smoothStep)
+              label += " · 平滑阶跃";
             if (amp.interval > 0)
               label += QString(" · 等间隔 %1 · 起始 %2")
                            .arg(amp.interval, 0, 'g', 16)

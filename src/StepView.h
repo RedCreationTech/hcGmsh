@@ -1,4 +1,5 @@
 #pragma once
+#include "SmoothStepAmplitude.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include "gmp/ProjectStore.h"
 #include <QJsonDocument>
@@ -516,6 +517,16 @@ projectSingle(const QList<ProjectModelEntry> &entries,
     }
     result << e;
   }
+  // Scale the editable points before compiling both source and derived curves.
+  for (auto &entry : result) {
+    if (entry.kind != "Functions" ||
+        !entry.params.value("_cae_smooth_step").toBool())
+      continue;
+    auto formula = smooth_step::expression(entry.params);
+    if (formula.isEmpty() && issues)
+      *issues << entry.name + " · 平滑阶跃幅值的时间或数值无效";
+    entry.params = {{"type", "ParsedFunction"}, {"expression", formula}};
+  }
   return result;
 }
 // Turn a step-local table into total-time coordinates. At the end of its
@@ -545,9 +556,10 @@ inline bool localTable(QVariantMap &table, double start, double end) {
         times.prepend(QString::number(start, 'g', 17));
         values.prepend(y.first());
       }
-      double v = prev < 0 ? value
-                          : last + (value - last) *
-                                       ((end - start - prev) / (t - prev));
+      double u = (end - start - prev) / (t - prev);
+      if (table.value("_cae_smooth_step").toBool())
+        u = smooth_step::weight(u);
+      double v = prev < 0 ? value : last + (value - last) * u;
       if (!std::isfinite(v) || end <= times.last().toDouble())
         return false;
       times << QString::number(end, 'g', 17);
@@ -859,12 +871,17 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       elapsed += prior.second;
     for (int n = 0; n < originalCount; ++n) {
       const auto &e = entries[n];
-      if (e.kind != "Loads" || !e.params.contains("_cae_start"))
+      if ((e.kind != "Loads" && e.kind != "BC") ||
+          !e.params.contains("_cae_start"))
         continue;
       auto p = at(e.params, all, id);
-      if (!pointLoadType(p.value("type")) || !p.contains("function"))
+      if (!p.contains("function"))
         continue;
       auto table = functions.value(p.value("function").toString());
+      bool smooth = table.value("_cae_smooth_step").toBool();
+      if (e.kind == "BC" ? (!smooth || p.value("type") != "FunctionDirichletBC")
+                         : !pointLoadType(p.value("type")))
+        continue;
       bool local = table.value("_cae_time") == "step";
       const auto edits = changes(e.params);
       if (local && (e.params.value("_cae_start") == id || edits.contains(id)))
@@ -885,28 +902,33 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
           *issues << e.name + " · 无法确定前一步集中力或力矩幅值";
         continue;
       }
-      QStringList x{"0"}, y{past.value("y").toString().section(' ', -1)};
-      if (!local) {
-        auto tx = table.value("x").toString().simplified().split(' ');
-        auto ty = table.value("y").toString().simplified().split(' ');
-        for (int k = 0; k < tx.size(); ++k)
-          if (tx[k].toDouble() > elapsed) {
-            x << QString::number(tx[k].toDouble() - elapsed, 'g', 17);
-            y << ty[k];
-          }
-      }
-      if (x.size() == 1) {
-        x << QString::number(time.last(), 'g', 17);
-        y << y.first();
+      if (smooth && !local) {
+        table["_cae_origin"] = -elapsed;
+      } else {
+        QStringList x{"0"}, y{past.value("y").toString().section(' ', -1)};
+        if (!local) {
+          auto tx = table.value("x").toString().simplified().split(' ');
+          auto ty = table.value("y").toString().simplified().split(' ');
+          for (int k = 0; k < tx.size(); ++k)
+            if (tx[k].toDouble() > elapsed) {
+              x << QString::number(tx[k].toDouble() - elapsed, 'g', 17);
+              y << ty[k];
+            }
+        }
+        if (x.size() == 1) {
+          x << QString::number(time.last(), 'g', 17);
+          y << y.first();
+        }
+        table.remove("_cae_smooth_step");
+        table["x"] = x.join(" ");
+        table["y"] = y.join(" ");
+        if (!localTable(table, 0, time.last())) {
+          if (issues)
+            *issues << e.name + " · 选中步的集中力或力矩幅值时间无效";
+          continue;
+        }
       }
       auto name = unique("gmp_preview_");
-      table["x"] = x.join(" ");
-      table["y"] = y.join(" ");
-      if (!localTable(table, 0, time.last())) {
-        if (issues)
-          *issues << e.name + " · 选中步的集中力或力矩幅值时间无效";
-        continue;
-      }
       prepared << ProjectModelEntry{e.id + "/" + name, {}, name,
                                     "Functions",       {}, table};
       p["function"] = name;
@@ -980,7 +1002,10 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         break;
       }
       if (local) {
-        if (!localTable(table, time[i], time[i + 1])) {
+        if (table.value("_cae_smooth_step").toBool()) {
+          table["_cae_origin"] = time[i];
+          table["_cae_limit"] = time[i + 1] - time[i];
+        } else if (!localTable(table, time[i], time[i + 1])) {
           if (issues)
             *issues << e.name + " · 分析步幅值无效或时间精度不足";
           break;

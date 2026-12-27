@@ -69,6 +69,7 @@ VOLUMES = [
     ("p0-e07h", "E07H", "同集重复指派", "同一个单元集先钢后铜，逐行检查覆盖、抑制、恢复与预检。"),
     ("p0-e07i", "E07I", "多步位移默认斜坡", "加载、保持、反向和回零，修改目标、按步预览、连续输入与重开。"),
     ("p0-e07j", "E07J", "按固定间隔定义幅值", "导入四步静力算例，修改首个时间与固定间隔，核对步时间、总时间、载荷输入与 MCP。"),
+    ("p0-e07k", "E07K", "平滑阶跃幅值", "编辑四步模型的时间与幅值，核对五次插值、跨步保持与连续变化、重开和 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -162,6 +163,7 @@ def build():
                   ROOT / "tests/fixtures/cae/e07-repeat.inp",
                   ROOT / "tests/fixtures/cae/e07-ramp.inp",
                   ROOT / "tests/fixtures/cae/e07-interval.inp",
+                  ROOT / "tests/fixtures/cae/e07-smooth.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

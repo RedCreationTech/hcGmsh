@@ -438,6 +438,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载荷。Hold 步末应得到每节点 CF1 为 120 N，CF3 为 −20 N。静力输入只需要 PiecewiseLinear 的采样点，界面间隔与平滑字段保存在项目里。
 
+### W　核对平滑阶跃的跨步传递
+
+按 [E07K 平滑阶跃](p0-e07k/verification.md)操作并保存重开。向连接同一会话的 AI 发送以下指令。
+
+> 用 cae_session_get 核对会话和项目，再用 cae_model_read 读取 Functions、Steps 和 Loads。列出 _cae_smooth_step 为真的各曲线及其 _cae_time、x 和 y。按相邻时间点间的五次多项式计算 JOINT 每个节点在 Push 中点、Hold 结束和 Unload 中点的 CF1 与 CF3。区分传递和重设，不修改项目或提交作业。
+
+应有四条曲线。Rise 末点为 2 秒，Drift 按总时间从 0 到 4 秒，Release 在步内 0.5 秒时为 0.25，Check 未指派。表格的存储类型沿用 PiecewiseLinear，判断插值时须先检查平滑阶跃标记。三个时刻的 CF1 应分别为 12.421875、60 和 15 N，CF3 见每节点载荷核算表。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

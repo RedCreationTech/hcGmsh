@@ -1,0 +1,76 @@
+{
+  "movie": "E07K.mp4",
+  "sha256": "6b1abda0dbd535b48d5167891c1b3029da885b0441ea19e568cce33122f19b89",
+  "groups": [
+    {
+      "id": "smoothstep",
+      "title": "平滑阶跃幅值",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07K-01",
+      "group": "smoothstep",
+      "title": "导入四步模型 e07-smooth.inp，弹性模量选 MPa。检查三条平滑阶跃幅值",
+      "start": 0.0,
+      "end": 5.75
+    },
+    {
+      "id": "E07K-02",
+      "group": "smoothstep",
+      "title": "载荷 → 幅值管理器。编辑 Drift，核对总时间 0 到 4 秒，幅值从 0 到 1",
+      "start": 5.75,
+      "end": 9.85
+    },
+    {
+      "id": "E07K-03",
+      "group": "smoothstep",
+      "title": "编辑 Rise。将第二行时间改成 0，重复时间应阻止保存。取消后核对原值",
+      "start": 9.85,
+      "end": 14.1
+    },
+    {
+      "id": "E07K-04",
+      "group": "smoothstep",
+      "title": "重新打开 Rise，末点从 4 秒改到 2 秒。分析步结束时达到一半幅值",
+      "start": 14.1,
+      "end": 17.8
+    },
+    {
+      "id": "E07K-05",
+      "group": "smoothstep",
+      "title": "创建幅值 Check，选择平滑阶跃，继续。添加第三个点，时间 2 秒，幅值 −1",
+      "start": 17.8,
+      "end": 25.7
+    },
+    {
+      "id": "E07K-06",
+      "group": "smoothstep",
+      "title": "逐步预览 Hold。每节点 CF1 保持 60 N，CF3 沿总时间曲线从 −4.140625 到 −20 N",
+      "start": 25.7,
+      "end": 29.45
+    },
+    {
+      "id": "E07K-07",
+      "group": "smoothstep",
+      "title": "切到连续输入。核对卸载步从总时间 2 秒起重新计时，分两段平滑降至零",
+      "start": 29.45,
+      "end": 33.4
+    },
+    {
+      "id": "E07K-08",
+      "group": "smoothstep",
+      "title": "保存重开，核对曲线、载荷、时间窗和 Rise 编辑器中的末点时间",
+      "start": 33.4,
+      "end": 38.5
+    },
+    {
+      "id": "E07K-09",
+      "group": "smoothstep",
+      "title": "交换 → MCP 只读自测。由独立进程核对会话、幅值与载荷对象",
+      "start": 38.5,
+      "end": 42.95
+    }
+  ]
+}

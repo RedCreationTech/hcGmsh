@@ -1,0 +1,14 @@
+cae_ui_e07_smooth_step
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 2
+E07K PASS smooth step, total time, hold, invalid data, cancel, edit, create, reload, MCP
+cae_ui_e07_smooth_step PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.26 sec
+E07K before Drift gmp_cf_3 PASS 145 formula samples
+E07K before Rise gmp_cf_1 PASS 145 formula samples
+E07K before Release gmp_cf_2 PASS 145 formula samples
+E07K combined Drift gmp_cf_3 PASS 145 formula samples
+E07K combined Rise gmp_cf_1 PASS 145 formula samples
+E07K combined Release gmp_cf_2 PASS 145 formula samples
+E07K combined Check Check PASS 145 formula samples
+E07K hold Drift gmp_cf_2 PASS 145 formula samples
+E07K hold Check Check PASS 145 formula samples

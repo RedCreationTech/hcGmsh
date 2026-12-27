@@ -74,7 +74,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "selectiondepth",
                               "tet10nodes",
                               "hex20nodes",
-                              "equalinterval"}[scenario],
+                              "equalinterval",
+                              "smoothstep"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -106,7 +107,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 28   ? "E07J"
+      qInfo().noquote() << (scenario == 29   ? "E07K"
+                            : scenario == 28 ? "E07J"
                             : scenario >= 26 ? "E05O"
                             : scenario == 25 ? "E05N"
                             : scenario == 24 ? "E05M"
@@ -602,7 +604,8 @@ $EndElements
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
-      scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28) {
+      scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
+      scenario == 29) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1773,6 +1776,162 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 29) {
+      mark("导入四步模型 e07-smooth.inp，弹性模量选 MPa。检查三条平滑阶跃幅值");
+      importDeck(src, "e07-smooth.inp");
+      select("inpModelE", 2);
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(report->toPlainText().count("平滑阶跃") == 3 &&
+                report->find("Drift · 总时间"),
+            report->toPlainText());
+      wait(1100);
+      button("inpModelOk");
+      wait(920);
+      check(child_count("Steps") == 4 && child_count("Functions") == 3 &&
+                child_count("Loads") == 2,
+            "tree");
+      auto capture = [&](QString file, QString data) {
+        QFile f(dir + "/" + file + ".i");
+        auto bytes = data.toUtf8();
+        check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+              "capture " + file);
+      };
+      auto verify = [&]() {
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.empty() && !out.functions.contains("_cae_") &&
+                  !out.functions.contains("PiecewiseLinear") &&
+                  out.functions.contains("^3*") &&
+                  out.functions.contains("min((t-(2)),1)") &&
+                  out.loads.count("type = FunctionDiracSource") == 9 &&
+                  out.loads.count("type = ConstantPointSource") == 3 &&
+                  out.executioner.count("type = TimePeriod") == 12,
+              "projection " + out.errors.join(",") + out.functions + out.loads);
+        return out;
+      };
+      auto before = verify();
+      capture("smooth-before", before.functions);
+      mark(
+          "载荷 → 幅值管理器。编辑 Drift，核对总时间 0 到 4 秒，幅值从 0 到 1");
+      module(8);
+      button("caeFunctions");
+      auto openCurve = [&](QString name) {
+        int i = 0;
+        while (i < table()->rowCount() && text(i, 0) != name)
+          ++i;
+        check(i < table()->rowCount() && text(i, 1) == "平滑阶跃",
+              "missing " + name);
+        cell(i, 0);
+        button("caeEdit");
+        check(qobject_cast<QComboBox *>(get("caeKind"))->currentText() ==
+                      "平滑阶跃" &&
+                  !get("caeKind")->isEnabled() &&
+                  table()->item(1, 0)->flags().testFlag(Qt::ItemIsEditable),
+              "editor");
+        for (auto field :
+             {"caeFixedInterval", "caeSmoothing", "caeSmoothValue"}) {
+          auto hidden = get("caeKind")->window()->findChild<QWidget *>(field);
+          check(hidden && !hidden->isVisible(), "extraneous field");
+        }
+        for (auto key : {"caeOK", "caeCancel"}) {
+          auto action = get(key);
+          check(rect().contains(
+                    QRect(mapFromGlobal(action->mapToGlobal(QPoint())),
+                          action->size())),
+                "clipped action");
+        }
+        wait(850);
+      };
+      openCurve("Drift");
+      check(qobject_cast<QComboBox *>(get("caeSpan"))->currentIndex() == 1 &&
+                text(1, 0) == "4",
+            "total");
+      button("caeCancel");
+      mark("编辑 Rise。将第二行时间改成 0，重复时间应阻止保存。取消后核对原值");
+      openCurve("Rise");
+      table()->item(1, 0)->setText("0");
+      button("caeOK");
+      check(qobject_cast<QLabel *>(get("caeMessage"))
+                ->text()
+                .contains("严格递增"),
+            "duplicate");
+      wait(810);
+      button("caeCancel");
+      check(verify().functions == before.functions, "cancel");
+      mark("重新打开 Rise，末点从 4 秒改到 2 秒。分析步结束时达到一半幅值");
+      openCurve("Rise");
+      check(text(1, 0) == "4" &&
+                qobject_cast<QComboBox *>(get("caeSpan"))->currentIndex() == 0,
+            "step");
+      table()->item(1, 0)->setText("2");
+      wait(800);
+      button("caeOK");
+      auto edited = verify();
+      check(edited.functions != before.functions, "edit");
+      mark("创建幅值 Check，选择平滑阶跃，继续。添加第三个点，时间 2 秒，幅值 "
+           "−1");
+      button("caeNew");
+      input("caeName", "Check");
+      select("caeKind", 3);
+      button("caeContinue");
+      button("caeAddRow");
+      table()->item(2, 0)->setText("2");
+      table()->item(2, 1)->setText("-1");
+      wait(850);
+      button("caeOK");
+      openCurve("Check");
+      check(table()->rowCount() == 3 && text(2, 1) == "-1", "new");
+      button("caeCancel");
+      button("caeClose");
+      auto saved = verify();
+      check(saved.loads == edited.loads && saved.functions.contains("[Check]"),
+            "unassigned");
+      capture("smooth-combined", saved.functions);
+      mark("逐步预览 Hold。每节点 CF1 保持 60 N，CF3 沿总时间曲线从 −4.140625 "
+           "到 −20 N");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 1);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      capture("smooth-hold", view->toPlainText());
+      check(view->toPlainText().contains("(t-(-1))") &&
+                view->find("y = '60 60'"),
+            "hold " + view->toPlainText());
+      wait(1100);
+      mark("切到连续输入。核对卸载步从总时间 2 秒起重新计时，分两段平滑降至零");
+      auto combined = get("caePreviewCombined");
+      click(combined, {9, combined->height() / 2});
+      wait(730);
+      check(view->find("min((t-(2)),1)"), "release");
+      wait(1260);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存重开，核对曲线、载荷、时间窗和 Rise 编辑器中的末点时间");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      auto loaded = verify();
+      check(loaded.functions == saved.functions &&
+                loaded.loads == saved.loads &&
+                loaded.executioner == saved.executioner,
+            "reloaded");
+      module(8);
+      button("caeFunctions");
+      openCurve("Rise");
+      check(text(1, 0) == "2", "reopened");
+      button("caeCancel");
+      button("caeClose");
+      mark("交换 → MCP 只读自测。由独立进程核对会话、幅值与载荷对象");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E07K PASS smooth step, total time, hold, invalid data, cancel, "
+            "edit, create, reload, MCP");
+      qInfo("cae_ui_e07_smooth_step PASS");
       return;
     }
     if (scenario == 28) {
