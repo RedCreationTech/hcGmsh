@@ -166,7 +166,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <tr>
 <td>24</td>
 <td>按 <a href="p0-e05f/index.html#E05F-01">E05F 00:00.00～00:41.95</a> 导入<a href="../tests/fixtures/cae/e05-history.inp">五步试件</a>，修改 Push 中的 CF3，检查 Trim、Hold、Off 和 Return</td>
-<td>对照<a href="p0-e05f/verification.md">分量表</a>核对每步定义和清空时点。记录状态格及激活入口，另验本端 17 条时间窗和 MCP</td>
+<td>对照<a href="p0-e05f/verification.md">分量表</a>核对每步定义和清空时点。激活改按第 25 项操作，另验本端 17 条时间窗和 MCP</td>
+</tr>
+<tr>
+<td>25</td>
+<td>按 <a href="p0-e05g/index.html#E05G-01">E05G 00:00.00～01:02.50</a> 移动 Trim 的修改与 PAIRLOAD 的创建，停用 Hold、激活、再停用 Off</td>
+<td>对照<a href="p0-e05g/verification.md">按钮和数值</a>。记录左右移后的焦点与禁用格，另在 Trim 停用并激活，确认 CF1 由 60 恢复为 120</td>
 </tr>
 </tbody>
 </table>
@@ -184,7 +189,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～24 逐行复制</td>
+<td>01～25 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -266,7 +271,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05e/E05E.mp4">整片播放</a>　<a href="p0-e05e/timeline.json">时间索引</a></small></article><article><span>E05F</span><h2>跨步集中力</h2>
         <small>1 章　·　9 段　·　约 00:42</small>
         <p>五个静力步的分量修改、传递、清空和重新施加，逐步核对连续输入。</p><a href="p0-e05f/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05f/E05F.mp4">整片播放</a>　<a href="p0-e05f/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
+        <small><a href="p0-e05f/E05F.mp4">整片播放</a>　<a href="p0-e05f/timeline.json">时间索引</a></small></article><article><span>E05G</span><h2>载荷历史操作</h2>
+        <small>1 章　·　14 段　·　约 01:02</small>
+        <p>移动创建步和修改步，核对停用范围、重新激活后的继承值与求解时间窗。</p><a href="p0-e05g/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05g/E05G.mp4">整片播放</a>　<a href="p0-e05g/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
         <small>1 章　·　20 段　·　约 01:13</small>
         <p>大场取消、混合单位、真实历史结果的双视口联动。</p><a href="p0-e06/index.html">打开逐项手册 →</a>
         <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E06B</span><h2>时程对齐</h2>
@@ -519,6 +527,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E05</td>
 <td><a href="p0-e05f/index.html">E05F 实录</a> · <a href="p0-e05f/verification.md">复测</a></td>
 <td>五个静力步的集中力导入与调整。已验 OP=MOD 按方向替换、OP=NEW 清空和重新施加、17 个点源的启停时间、保存重开与 MCP。未提交求解。</td>
+</tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05g/index.html">E05G 实录</a> · <a href="p0-e05g/verification.md">复测</a></td>
+<td>右侧五个操作按状态格启用。验证创建和修改的双向移动、停用后留空、首次停用格激活、继承值与幅值、重开及 MCP。取代 E05F 录像中的合并按钮，未提交求解。</td>
 </tr>
 <tr>
 <td>E06</td>

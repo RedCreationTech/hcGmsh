@@ -734,10 +734,84 @@ class CaeWorkspace : public QObject {
     refresh();
     show();
   }
+  void historyControls(QString k, QStringList keys, QVBoxLayout *side,
+                       QHBoxLayout *actions, QPushButton *editButton) {
+    enum Change { Left, Right, Activate, Deactivate, Reset };
+    auto apply = [=](Change change) {
+      auto n = selected();
+      auto r = row(k, n);
+      auto i = keys.indexOf(current);
+      if (!r || i < 0 || table->currentColumn() != i + 2)
+        return;
+      auto p = data(r);
+      auto updates = step_view::changes(p);
+      auto dest = current;
+      auto origin = p.value("_cae_start", "Initial").toString();
+      if (change == Left || change == Right) {
+        dest = keys.value(i + (change == Left ? -1 : 1));
+        if (dest.isEmpty())
+          return;
+        if (current == origin)
+          origin = dest;
+        else
+          updates[dest] = updates.take(current);
+      } else if (change == Deactivate) {
+        // Reactivation propagates the preceding definition. Never resurrect
+        // discarded modifications (including later explicit _active flags).
+        for (auto j = i; j < keys.size(); ++j)
+          updates.remove(keys[j]);
+        updates[current] = Data{{"_active", false}};
+      } else {
+        updates.remove(current);
+      }
+      p["_cae_start"] = origin;
+      step_view::setChanges(p, updates);
+      if (save(k, n, n, p)) {
+        current = dest;
+        manager(k, n);
+      }
+    };
+    auto left = button(side, "左移", "caeMoveLeft", [=] { apply(Left); });
+    auto right = button(side, "右移", "caeMoveRight", [=] { apply(Right); });
+    auto activate =
+        button(side, "激活", "caeActivate", [=] { apply(Activate); });
+    auto disable =
+        button(side, "停用", "caeDisable", [=] { apply(Deactivate); });
+    disable->setToolTip("停用会丢弃本步和后续步的修改。激活时沿用前一步定义。");
+    auto reset = button(actions, "恢复传递", "caeReset", [=] { apply(Reset); });
+    auto refresh = [=] {
+      auto state = [this](int c) {
+        auto cell = table->item(table->currentRow(), c);
+        return c >= 2 && cell ? cell->text() : QString();
+      };
+      int c = table->currentColumn();
+      auto s = state(c);
+      bool created = s == "已创建", modified = s == "已修改",
+           propagated = s == "已传递";
+      editButton->setEnabled(created || modified || propagated);
+      bool allowInitial = k == "BC" || k == "Interactions";
+      left->setEnabled((created && c > (allowInitial ? 2 : 3)) ||
+                       (modified && state(c - 1) == "已传递"));
+      right->setEnabled((created || modified) && state(c + 1) == "已传递");
+      activate->setEnabled(s == "已停用");
+      disable->setEnabled(propagated || modified);
+      reset->setEnabled(modified);
+      auto tip = s == "已停用" ? "已停用，可在此步激活并沿用前一步定义"
+                 : disable->isEnabled()
+                     ? "停用将丢弃本步及后续修改，激活后沿用前一步定义"
+                 : created ? "双击编辑，或移动创建步"
+                           : "请选择创建、修改、传递或首次停用的状态格";
+      notice("当前分析步  " + stepName() + "  ·  " + tip);
+    };
+    connect(table, &QTableWidget::currentCellChanged, box, refresh);
+    refresh();
+  }
   void manager(QString k, QString focus = {}) {
     stepSelector();
-    auto l = window(label(k) + "管理器", k == "Jobs" ? 665 : 605);
     bool matrix = byStep(k);
+    auto l = window(label(k) + "管理器", matrix        ? 750
+                                         : k == "Jobs" ? 665
+                                                       : 605);
     auto steps = rows("Steps");
     auto keys = ids(steps);
     QStringList heads{"名称", "类型"};
@@ -749,9 +823,17 @@ class CaeWorkspace : public QObject {
       heads << "状态" << "结果";
     else if (k == "Constraints")
       heads << "主面 / 宿主" << "从面 / 内嵌区";
-    grid(l, heads);
-    if (matrix)
+    QVBoxLayout *side = nullptr;
+    if (matrix) {
+      auto body = line(l);
+      auto content = new QVBoxLayout;
+      body->addLayout(content, 1);
+      side = new QVBoxLayout;
+      body->addLayout(side);
+      grid(content, heads);
       table->setSelectionBehavior(QAbstractItemView::SelectItems);
+    } else
+      grid(l, heads);
     if (matrix)
       table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     if (matrix && heads.size() > 5)
@@ -806,6 +888,12 @@ class CaeWorkspace : public QObject {
       if (k == "Steps")
         values[1] = p.value("_cae_procedure", values[1]).toString();
       append(values);
+      if (matrix) {
+        for (int c = 2; c < values.size(); ++c)
+          if (values[c] == "未创建" ||
+              (c > 2 && values[c] == "已停用" && values[c - 1] == "已停用"))
+            table->item(table->rowCount() - 1, c)->setText({});
+      }
       if (r->text(0) == focus)
         pos = table->rowCount() - 1;
     }
@@ -819,7 +907,6 @@ class CaeWorkspace : public QObject {
                 if (c >= 2)
                   current = keys.value(c - 2);
                 stepSelector();
-                notice("当前分析步  " + stepName() + "  ·  双击状态格编辑");
               });
     if (k == "Steps" || k == "Constraints" || k == "Interactions") {
       auto more = line(l);
@@ -857,9 +944,10 @@ class CaeWorkspace : public QObject {
       else
         editor(k, name);
     };
-    connect(table, &QTableWidget::cellDoubleClicked, box,
-            [modify] { modify(); });
-    button(actions, "编辑…", "caeEdit", modify);
+    auto editButton = button(matrix ? static_cast<QLayout *>(side) : actions,
+                             "编辑…", "caeEdit", modify);
+    connect(table, &QTableWidget::cellDoubleClicked, editButton,
+            &QPushButton::click);
     if (k == "Steps") {
       button(actions, "复制…", "caeCopy", [this] {
         if (row("Steps", selected()))
@@ -910,35 +998,7 @@ class CaeWorkspace : public QObject {
           "Initial "
           "为初始状态。默认只执行一个活动步，连续求解使用首个活动步的设置。");
     } else if (matrix) {
-      for (bool reset : {false, true})
-        button(actions, reset ? "恢复传递" : "停用 / 恢复",
-               reset ? "caeReset" : "caeDisable", [this, k, reset] {
-                 auto n = selected();
-                 auto r = row(k, n);
-                 if (!r)
-                   return;
-                 auto p = data(r);
-                 auto keys = ids(rows("Steps"));
-                 auto origin = p.value("_cae_start", "Initial").toString();
-                 if (keys.indexOf(current) <= keys.indexOf(origin)) {
-                   notice("请选择创建步之后的状态格");
-                   return;
-                 }
-                 auto updates = step_view::changes(p);
-                 if (reset)
-                   updates.remove(current);
-                 else {
-                   auto delta = updates[current].toMap();
-                   delta["_active"] = step_view::at(p, keys, current).isEmpty();
-                   updates[current] = delta;
-                 }
-                 p["_cae_start"] = origin;
-                 step_view::setChanges(p, updates);
-                 if (save(k, n, n, p))
-                   manager(k, n);
-               });
-      notice("当前分析步  " + stepName() +
-             "  ·  选择状态格修改、停用或恢复传递");
+      historyControls(k, keys, side, actions, editButton);
     } else if (k == "Jobs") {
       box->setProperty("jobManager", true);
       auto submitBtn =

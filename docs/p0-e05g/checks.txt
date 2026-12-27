@@ -1,0 +1,18 @@
+cae_ui_e05_force_history
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -30
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -30
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -30
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05G PASS sidebar, moves, blank history, activation, discarded override, reload
+MCP 只读自测通过 · 握手、工具清单、会话和 19 个对象一致 · 版本 8
+E05F PASS manager states, edit propagation, disable, reset, preview, reload, MCP
+cae_ui_e05_force_history PASS
+
+cae_ui_r10_analysis
+MCP 只读自测通过 · 握手、工具清单、会话和 16 个对象一致 · 版本 37
+MCP PASS dry_run replay stale_revision remove reread
+cae_ui_r10_analysis PASS

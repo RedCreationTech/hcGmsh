@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05G　移动载荷历史并核对重新激活的值 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05G</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05G　移动载荷历史并核对重新激活的值</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05G.mp4", "sha256": "651470b6f5dc5a39902bc5a77e8ded4f0152b1611624e7e798cbcdf881286b97", "groups": [{"id": "forcehistory", "title": "载荷管理器状态操作", "start": 0.0}], "rows": [{"id": "E05G-01", "group": "forcehistory", "title": "文件 → 导入 → 模型，选择五步集中力算例，核对修改、清空和重新施加", "start": 0.0, "end": 6.65}, {"id": "E05G-02", "group": "forcehistory", "title": "载荷管理器，查看 JOINT 的创建、修改、传递和停用。PAIRLOAD 仅从 Return 开始", "start": 6.65, "end": 9.8}, {"id": "E05G-03", "group": "forcehistory", "title": "选中 Trim 的修改格，右移到 Hold。Push 的原值延长到第 2 秒", "start": 9.8, "end": 12.45}, {"id": "E05G-04", "group": "forcehistory", "title": "停用格不能被覆盖。左移还原 Trim，核对 17 个点源的生效时间", "start": 12.45, "end": 14.85}, {"id": "E05G-05", "group": "forcehistory", "title": "将 PAIRLOAD 从 Return 左移到 Off，两个点源提前一秒生效，再右移还原", "start": 14.85, "end": 19.15}, {"id": "E05G-06", "group": "forcehistory", "title": "编辑 Push，把 CF3 由 −30 改成 −40。Trim 只重定义了 CF1", "start": 19.15, "end": 23.0}, {"id": "E05G-07", "group": "forcehistory", "title": "在 Hold 查看继承值，CF1 为 60、CF3 为 −40。取消临时修改", "start": 23.0, "end": 26.65}, {"id": "E05G-08", "group": "forcehistory", "title": "停用 Hold，后续格留空。Off 不能直接激活或编辑", "start": 26.65, "end": 30.05}, {"id": "E05G-09", "group": "forcehistory", "title": "返回首次停用的 Hold 激活，沿用前一步。再从 Off 停用，恢复原时间窗", "start": 30.05, "end": 34.35}, {"id": "E05G-10", "group": "forcehistory", "title": "Off 的编辑按钮禁用。确认 Return 只施加新的 CF3", "start": 34.35, "end": 40.15}, {"id": "E05G-11", "group": "forcehistory", "title": "逐步输入预览，Off 不得出现任何集中力。Return 仅有五个点源", "start": 40.15, "end": 45.45}, {"id": "E05G-12", "group": "forcehistory", "title": "切换连续求解输入，核对时间窗。保存重开后检查载荷与控制段", "start": 45.45, "end": 49.45}, {"id": "E05G-13", "group": "forcehistory", "title": "停用已修改的 Trim 再激活，CF1 应继承 Push 的 120，原修改 60 已丢弃", "start": 49.45, "end": 57.4}, {"id": "E05G-14", "group": "forcehistory", "title": "独立 MCP 只读自测，核对重开后的会话、载荷记录和版本", "start": 57.4, "end": 62.5}]}, docs={"forcehistory": "<h1 id=\"e05g-移动载荷历史并核对重新激活的值\">E05G　移动载荷历史并核对重新激活的值<\/h1>\n<p><a href=\"index.html\">当前实录<\/a> · <a href=\"../../tests/fixtures/cae/e05-history.inp\">五步试件<\/a> · <a href=\"checks.txt\">检查和 MCP 回执<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余工作<\/a><\/p>\n<p>参照 Abaqus/CAE 2026 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-intstepchange.htm\">选择状态格<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-intstepchangestatus.htm\">更改历史<\/a>。请在副本上操作。<strong>停用会清除当前步和后续步的修改，重新激活后沿用上一步的定义。<\/strong> 旧录像中的合并按钮已撤下。<\/p>\n<h2 id=\"按顺序复测\">按顺序复测<\/h2>\n<ol type=\"1\">\n<li>按 <a href=\"../p0-e05f/verification.md\">E05F 的导入设置和分量表<\/a>载入五步试件。切换到载荷模块，打开载荷管理器。选第一行 Push。右侧从上到下为编辑、左移、右移、激活和停用。载荷不能移到 Initial，不能覆盖 Trim 的修改，也不能在创建步停用。<\/li>\n<li>选 Trim 的“已修改”，右移至 Hold。Trim 显示“已传递”，六个原始点源的结束时间从 1 变为 2。右移应变灰，避免覆盖 Off。左移回 Trim。<\/li>\n<li>选 PAIRLOAD 的 Return，左移到 Off。这一行的两个点源应从第 3 秒开始，Return 为传递。右移还原至第 4 秒开始。<\/li>\n<li>编辑首行 Push 的 CF3 为 −40，打开 Hold，核对 CF1 为 60、CF3 为 −40。试填 999 并取消。停用 Hold，Off 与 Return 在这一行留空。点 Off，编辑和激活都不可用。选 Hold 激活，三个格应全部传递。再选 Off 停用，恢复原来的时间窗。<\/li>\n<li>检查 Return 新载荷的 CF3 为 45。逐步预览 Off、Return 应分别有 0、5 个点源。连续输入有 17 条时间窗。保存重开，核对载荷段和控制段。<\/li>\n<li>在首行 Trim 停用后激活。打开编辑器，CF1 应为 120，不能再出现 60。放弃这次变更，重开第 5 步保存的文件。运行 MCP 只读自测，核对会话、版本和对象数量。<\/li>\n<\/ol>\n<p>底部“恢复传递”是本端快捷操作，仅删除选中步的修改。它不会激活停用格。另用体力回归检查重新激活后同时恢复数值 12 和幅值 Ramp，再修改成 24 并恢复传递。<\/p>\n<h2 id=\"范围\">范围<\/h2>\n<p>本卷核对通用静力步的载荷历史、生成输入、保存重开及 MCP。未提交新作业。边界条件、相互作用和输出请求共用状态表，仍需逐类型对照实机。线性扰动、异构过程与接触求解不在本卷验收范围内。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

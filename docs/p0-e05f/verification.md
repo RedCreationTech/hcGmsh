@@ -6,7 +6,7 @@
 
 1. 文件 → 导入 → 模型，选择 e05-history.inp，源模量单位选择 MPa。核对报告中 Trim、Off、Return 三步的处理，确认导入。载荷管理器应有三行。前一段 JOINT 已停用，Return 的 JOINT 和 PAIRLOAD 均为新记录。
 2. 在 Push 编辑 Force-1 的 CF3，由 −30 改为 −40。Trim 只替换 CF1，因此 CF3 应继承修改。编辑 Hold，检查 CF1 为 60、CF3 为 −40，临时输入 999 后取消。
-3. 在 Hold 停用 Force-1，再恢复传递。前者让第二个加载区间缩短到 1～2 s，后者恢复到 1～3 s。Off 原本已清空，不能直接编辑停用项。Return 编辑新建的 JOINT，确认 CF1 不会沿用 60。
+3. 本卷为历史录像。当前按 [E05G](../p0-e05g/verification.md) 操作。在 Hold 停用 Force-1，区间缩短到 1～2 s。在 Hold 激活后重新在 Off 停用，恢复到 1～3 s。Off 原本已清空，不能直接编辑停用项。Return 编辑新建的 JOINT，确认 CF1 不会沿用 60。
 4. 分析步管理器 → 逐步输入预览，先看 Off，再看 Return。切换连续求解输入，在分析过程页核对启停时间。保存重开，再运行 MCP 只读自测。
 
 | 分析步 | 导入后的 JOINT | 编辑 Push 后的 JOINT | PAIRLOAD | 有效点源数 |

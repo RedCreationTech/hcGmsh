@@ -518,11 +518,14 @@ $EndElements
     module(8);
     button("caeLoads");
     auto status = [&](int r, int c, QString want) {
-      check(text(r, c) == want,
-            QString("load %1 step column %2 expected %3 got %4")
-                .arg(r)
-                .arg(c)
-                .arg(want, text(r, c)));
+      check(
+          table()->item(r, c)->toolTip() == want &&
+              (text(r, c) == want || (text(r, c).isEmpty() &&
+                                      (want == "未创建" || want == "已停用"))),
+          QString("load %1 step column %2 expected %3 got %4")
+              .arg(r)
+              .arg(c)
+              .arg(want, text(r, c)));
     };
     auto choose = [&](int r, int c) {
       auto t = table();
@@ -540,8 +543,49 @@ $EndElements
     status(2, 7, "已创建");
     status(1, 6, "未创建");
     status(1, 7, "已创建");
+    check(text(0, 7).isEmpty() && text(2, 6).isEmpty(), "blank history");
+    for (auto id : {"caeEdit", "caeMoveLeft", "caeMoveRight", "caeActivate",
+                    "caeDisable"})
+      check(get(id)->mapToGlobal(QPoint()).x() >=
+                table()->mapToGlobal(QPoint()).x() + table()->width(),
+            "history sidebar");
+    choose(0, 3);
+    check(!get("caeMoveLeft")->isEnabled() &&
+              !get("caeMoveRight")->isEnabled() &&
+              !get("caeDisable")->isEnabled(),
+          "creation cannot overwrite Trim or move to Initial");
+    wait(930);
+    mark("选中 Trim 的修改格，右移到 Hold。Push 的原值延长到第 2 秒");
     choose(0, 4);
+    check(!get("caeMoveLeft")->isEnabled() && get("caeMoveRight")->isEnabled(),
+          "move modified");
+    button("caeMoveRight");
+    status(0, 4, "已传递");
+    status(0, 5, "已修改");
+    check(table()->currentColumn() == 5 && !get("caeMoveRight")->isEnabled() &&
+              generated().executioner.count(
+                  "start_time = 0\n  end_time = 2\n") == 6,
+          "moved duration");
     wait(1100);
+    mark("停用格不能被覆盖。左移还原 Trim，核对 17 个点源的生效时间");
+    button("caeMoveLeft");
+    status(0, 4, "已修改");
+    verify(-30);
+    wait(920);
+    mark("将 PAIRLOAD 从 Return 左移到 Off，两个点源提前一秒生效，再右移还原");
+    choose(2, 7);
+    button("caeMoveLeft");
+    status(2, 6, "已创建");
+    status(2, 7, "已传递");
+    check(table()->currentColumn() == 6 &&
+              generated().executioner.count(
+                  "start_time = 3\n  end_time = 5\n") == 2,
+          "moved creation");
+    wait(1150);
+    button("caeMoveRight");
+    status(2, 7, "已创建");
+    verify(-30);
+    wait(800);
     mark("编辑 Push，把 CF3 由 −30 改成 −40。Trim 只重定义了 CF1");
     choose(0, 3);
     button("caeEdit");
@@ -559,7 +603,7 @@ $EndElements
     input("caeC1", "999");
     button("caeCancel");
     verify(-40);
-    mark("停用 Hold，核对 Off 仍停用。恢复传递后确认后续定义不变");
+    mark("停用 Hold，后续格留空。Off 不能直接激活或编辑");
     choose(0, 5);
     button("caeDisable");
     status(0, 5, "已停用");
@@ -567,14 +611,27 @@ $EndElements
     check(generated().executioner.count("start_time = 1\n  end_time = 2\n") ==
               6,
           "deactivated window");
-    button("caeReset");
-    status(0, 5, "已传递");
-    verify(-40);
-    mark("编辑 Off 的停用格应被拦截。确认 Return 只施加新的 CF3");
     choose(0, 6);
-    button("caeEdit");
-    check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("停用"),
-          "edit inactive");
+    check(text(0, 6).isEmpty() && !get("caeActivate")->isEnabled() &&
+              !get("caeEdit")->isEnabled(),
+          "later blank inactive");
+    wait(940);
+    mark("返回首次停用的 Hold 激活，沿用前一步。再从 Off 停用，恢复原时间窗");
+    choose(0, 5);
+    button("caeActivate");
+    status(0, 5, "已传递");
+    status(0, 6, "已传递");
+    status(0, 7, "已传递");
+    wait(1100);
+    choose(0, 6);
+    button("caeDisable");
+    verify(-40);
+    mark("Off 的编辑按钮禁用。确认 Return 只施加新的 CF3");
+    choose(0, 6);
+    check(
+        !get("caeEdit")->isEnabled() && get("caeActivate")->isEnabled() &&
+            qobject_cast<QLabel *>(get("caeMessage"))->text().contains("停用"),
+        "edit inactive");
     wait(980);
     choose(1, 7);
     button("caeEdit");
@@ -623,6 +680,28 @@ $EndElements
               generated().loads == before.loads &&
               generated().executioner == before.executioner,
           "history persistence");
+    mark("停用已修改的 Trim 再激活，CF1 应继承 Push 的 120，原修改 60 已丢弃");
+    module(8);
+    button("caeLoads");
+    choose(0, 4);
+    button("caeDisable");
+    status(0, 4, "已停用");
+    wait(850);
+    button("caeActivate");
+    status(0, 4, "已传递");
+    check(!generated().loads.contains("value = 60\n") &&
+              generated().loads.count("value = 120\n") == 3,
+          "discard delta");
+    button("caeEdit");
+    check(qobject_cast<QLineEdit *>(get("caeC1"))->text() == "120",
+          "inherited CF1");
+    wait(1250);
+    button("caeCancel");
+    button("caeClose");
+    check(load_project(project_path_), "restore saved history");
+    verify(-40);
+    qInfo("E05G PASS sidebar, moves, blank history, activation, discarded "
+          "override, reload");
     mark("独立 MCP 只读自测，核对重开后的会话、载荷记录和版本");
     QString reason;
     check(start_mcp_bridge(0, &reason), "bridge " + reason);
@@ -4178,7 +4257,14 @@ $EndElements
       button("caeDisable");
       check(text(0, 4) == "已停用" && !gen().loads.contains("Weight"),
             "deactivate");
-      button("caeDisable");
+      button("caeActivate");
+      check(text(0, 4) == "已传递" && gen().loads.contains("value = 12") &&
+                gen().loads.contains("function = Ramp"),
+            "activation drops modification");
+      button("caeEdit");
+      input("caeValue", "24");
+      select("caeAmplitude", 0);
+      ok();
       check(gen().loads.contains("24"), "resume");
       button("caeReset");
       check(text(0, 4) == "已传递" && gen().loads.contains("value = 12"),
@@ -4663,7 +4749,11 @@ $EndElements
     mark("停用，恢复，再恢复传递");
     button("caeDisable");
     check(text(0, 4) == "已停用", "deactivate");
-    button("caeDisable");
+    button("caeActivate");
+    check(text(0, 4) == "已传递", "activation");
+    button("caeEdit");
+    input("caeValue", "24");
+    button("caeOK");
     button("caeReset");
     check(text(0, 4) == "已传递", "reset");
     button("caeClose");
