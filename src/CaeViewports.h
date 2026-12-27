@@ -442,7 +442,7 @@ class CaeViewports final : public QObject {
   QSet<int> excluded;
   bool shareCamera = true, shareField = true, shareFrame = true;
 
-  bool shareAnimation = true;
+  bool shareAnimation = true, shareGroups = true;
   animation::Options movieOptions;
   animation::Sequence sequence;
   QWidget *player = nullptr, *prompt = nullptr;
@@ -468,7 +468,11 @@ class CaeViewports final : public QObject {
   };
   QHash<VtkViewer *, GroupHistory> groupHistory;
   QToolButton *undoGroup = nullptr, *redoGroup = nullptr;
-  std::function<void()> groupSummary;
+  std::function<void()> groupSummary, groupLinksChanged;
+  QList<VtkViewer *> groupPeers() const;
+  bool applyGroupOp(VtkViewer *, const QString &, Members);
+  void previewGroup(VtkViewer *, const Members &);
+  vtkSmartPointer<vtkActor> groupPreview;
   QPointer<QWidget> groupPicker;
   void cancelGroupPick() {
     if (groupPicker)
@@ -712,6 +716,7 @@ class CaeViewports final : public QObject {
     layout->addWidget(group);
     auto options = new QVBoxLayout(group);
     auto anim = choice(options, "动画", "linkAnimation", shareAnimation);
+    auto groups = choice(options, "显示组", "linkDisplayGroups", shareGroups);
     auto view =
         choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
     auto field = choice(options, "场输出", "linkField", shareField);
@@ -741,8 +746,8 @@ class CaeViewports final : public QObject {
       toggle->setAutoDefault(false);
       tools->addWidget(toggle);
       connect(toggle, &QPushButton::clicked, dialog, [=] {
-        for (auto option : {anim, view, field, appearance, states, frame,
-                            navigation, selection})
+        for (auto option : {anim, groups, view, field, appearance, states,
+                            frame, navigation, selection})
           option->setChecked(all);
       });
     }
@@ -763,6 +768,7 @@ class CaeViewports final : public QObject {
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     auto commit = [=] {
       shareAnimation = anim->isChecked();
+      shareGroups = groups->isChecked();
       excluded.clear();
       for (int id : selectedPanes.keys())
         if (!selectedPanes[id]->isChecked())
@@ -779,6 +785,8 @@ class CaeViewports final : public QObject {
         rebuildMovie();
       else
         link->setChecked(enabled->isChecked());
+      if (groupLinksChanged)
+        groupLinksChanged();
     };
     connect(apply, &QPushButton::clicked, dialog, commit);
     connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {

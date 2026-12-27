@@ -1,0 +1,188 @@
+{
+  "movie": "E06AM.mp4",
+  "sha256": "ba0c35f13a718a56f3bf561a0de4a62722de1ea247986efb41ad0dd04fef77cb",
+  "groups": [
+    {
+      "id": "linked_groups",
+      "title": "显示组联动",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AM-01",
+      "group": "linked_groups",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 5.65
+    },
+    {
+      "id": "E06AM-02",
+      "group": "linked_groups",
+      "title": "视口一显示 West-1 和 East-1。新建视口二，改开另一份只读模拟库",
+      "start": 5.65,
+      "end": 12.5
+    },
+    {
+      "id": "E06AM-03",
+      "group": "linked_groups",
+      "title": "视口二含 West-1 和 North-1。返回视口一，管理器中只联动显示组",
+      "start": 12.5,
+      "end": 18.95
+    },
+    {
+      "id": "E06AM-04",
+      "group": "linked_groups",
+      "title": "创建显示组。预览 East-1 的边线，开启公共项后只剩 West-1，预览随之清除",
+      "start": 18.95,
+      "end": 22.9
+    },
+    {
+      "id": "E06AM-05",
+      "group": "linked_groups",
+      "title": "公共单元集只含 CENTRE 和 West-1.ENDS。输入 *END?，再清空过滤器",
+      "start": 22.9,
+      "end": 25.3
+    },
+    {
+      "id": "E06AM-06",
+      "group": "linked_groups",
+      "title": "点 CENTRE 并替换。第一库每侧有 41 和 51，第二库仅有 41",
+      "start": 25.3,
+      "end": 28.15
+    },
+    {
+      "id": "E06AM-07",
+      "group": "linked_groups",
+      "title": "添加 West-1.ENDS。两侧分别按本库集合合并，西侧变为四格和三格",
+      "start": 28.15,
+      "end": 31.1
+    },
+    {
+      "id": "E06AM-08",
+      "group": "linked_groups",
+      "title": "移除 CENTRE。两侧各剩西侧首尾两格",
+      "start": 31.1,
+      "end": 34.0
+    },
+    {
+      "id": "E06AM-09",
+      "group": "linked_groups",
+      "title": "与 CENTRE 异或，再与它相交。仅保留各库中间单元，随后选西侧实例",
+      "start": 34.0,
+      "end": 41.9
+    },
+    {
+      "id": "E06AM-10",
+      "group": "linked_groups",
+      "title": "关闭公共项，选 East-1。第二库没有同名实例，保持原图，联动计数为零",
+      "start": 41.9,
+      "end": 45.3
+    },
+    {
+      "id": "E06AM-11",
+      "group": "linked_groups",
+      "title": "反转各自当前内容。左侧变为 West-1，右侧变为 North-1。全部显示恢复八格",
+      "start": 45.3,
+      "end": 50.4
+    },
+    {
+      "id": "E06AM-12",
+      "group": "linked_groups",
+      "title": "替换所选 → 单元。点西侧 41，两库均只显示同一编号的单元",
+      "start": 50.4,
+      "end": 53.85
+    },
+    {
+      "id": "E06AM-13",
+      "group": "linked_groups",
+      "title": "创建显示组，全部与当前图异或。两库分别隐藏西侧 41，再全部显示",
+      "start": 53.85,
+      "end": 58.6
+    },
+    {
+      "id": "E06AM-14",
+      "group": "linked_groups",
+      "title": "替换所选 → 节点。点西侧前上角，两库按实例与节点号 110 匹配",
+      "start": 58.6,
+      "end": 63.5
+    },
+    {
+      "id": "E06AM-15",
+      "group": "linked_groups",
+      "title": "从背面点同一投影，近侧变为 104，温度从 294 变为 292。再恢复正面",
+      "start": 63.5,
+      "end": 69.8
+    },
+    {
+      "id": "E06AM-16",
+      "group": "linked_groups",
+      "title": "单元标签仅列公共实例。41 和 51 不能完整匹配第二库，右图不裁剪",
+      "start": 69.8,
+      "end": 74.9
+    },
+    {
+      "id": "E06AM-17",
+      "group": "linked_groups",
+      "title": "标签改为 41，两库各一格。按单元类型 C3D8R 替换，对比两库错开的网格",
+      "start": 74.9,
+      "end": 81.2
+    },
+    {
+      "id": "E06AM-18",
+      "group": "linked_groups",
+      "title": "全部显示。按公共节点集高亮西侧中间四点，关闭高亮后再替换",
+      "start": 81.2,
+      "end": 89.5
+    },
+    {
+      "id": "E06AM-19",
+      "group": "linked_groups",
+      "title": "另存为 Mid。只在当前视口撤销和重做，另一视口保留四点",
+      "start": 89.5,
+      "end": 96.7
+    },
+    {
+      "id": "E06AM-20",
+      "group": "linked_groups",
+      "title": "取消显示组联动并应用。只修改左图，右图继续显示四点",
+      "start": 96.7,
+      "end": 101.9
+    },
+    {
+      "id": "E06AM-21",
+      "group": "linked_groups",
+      "title": "重新启用联动，排除视口二。关闭公共项筛选，左侧单独替换为 West-1",
+      "start": 101.9,
+      "end": 108.95
+    },
+    {
+      "id": "E06AM-22",
+      "group": "linked_groups",
+      "title": "重新纳入视口二，绘制已保存的 Mid，两个视口均恢复西侧四点",
+      "start": 108.95,
+      "end": 117.85
+    },
+    {
+      "id": "E06AM-23",
+      "group": "linked_groups",
+      "title": "编辑 Mid 时只在左侧预览全部单元。取消编辑，双侧仍为原来的四点",
+      "start": 117.85,
+      "end": 126.05
+    },
+    {
+      "id": "E06AM-24",
+      "group": "linked_groups",
+      "title": "保存会话 XML。切换至第二库，核对两份数据库的原文件均未改写",
+      "start": 126.05,
+      "end": 131.75
+    },
+    {
+      "id": "E06AM-25",
+      "group": "linked_groups",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 131.75,
+      "end": 136.9
+    }
+  ]
+}

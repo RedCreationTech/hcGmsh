@@ -146,7 +146,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "nodes",
                               "values",
                               "boolean",
-                              "picking"}[scenario],
+                              "picking",
+                              "linked_groups"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -178,7 +179,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 80   ? "E06AL"
+      qInfo().noquote() << (scenario == 81   ? "E06AM"
+                            : scenario == 80 ? "E06AL"
                             : scenario == 79 ? "E06AK"
                             : scenario == 78 ? "E06AJ"
                             : scenario == 77 ? "E06AI"
@@ -638,7 +640,7 @@ $EndElements
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-      scenario == 79 || scenario == 80) {
+      scenario == 79 || scenario == 80 || scenario == 81) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -669,22 +671,22 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root +
-        ((scenario == 77 || scenario == 78 || scenario == 79 || scenario == 80)
-             ? "/../docs/p0-e06ai/nodes.odb.mock.json"
-         : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
-         : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
-         : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
-         : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
-         : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
-         : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
-         : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
-         : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
-         : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
-         : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
-         : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
-         : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
-                          : "/../docs/p0-e06o/demo.odb.mock.json");
+        root + ((scenario == 77 || scenario == 78 || scenario == 79 ||
+                 scenario == 80 || scenario == 81)
+                    ? "/../docs/p0-e06ai/nodes.odb.mock.json"
+                : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
+                : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
+                : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
+                : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
+                : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
+                : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
+                : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
+                : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
+                : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
+                : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
+                : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
+                : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
+                                 : "/../docs/p0-e06o/demo.odb.mock.json");
     QString path = dir + "/模拟双实例.odb";
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
@@ -758,7 +760,7 @@ $EndElements
       button("caeClose");
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-        scenario == 79 || scenario == 80) {
+        scenario == 79 || scenario == 80 || scenario == 81) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -804,7 +806,7 @@ $EndElements
         closeManager();
       };
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
-          scenario == 80) {
+          scenario == 80 || scenario == 81) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -823,26 +825,28 @@ $EndElements
           button("caeBack");
         };
         auto record = [&](QString phase, int vertices, int linked = 0,
-                          int faces = 0) {
-          auto grid = viewer_->geom_->GetOutput();
+                          int faces = 0, VtkViewer *target = nullptr) {
+          if (!target)
+            target = viewer_;
+          auto grid = target->geom_->GetOutput();
           auto temp = grid->GetPointData()->GetArray("TEMP");
           auto u = grid->GetPointData()->GetArray("U");
           auto press = grid->GetCellData()->GetArray("PRESS");
           const auto legend =
-              QString::fromUtf8(viewer_->scalar_bar_->GetTitle());
+              QString::fromUtf8(target->scalar_bar_->GetTitle());
           if (!vertices && !linked) {
             check(!grid->GetNumberOfPoints() && !grid->GetNumberOfCells() &&
-                      !viewer_->scalar_bar_->GetVisibility(),
+                      !target->scalar_bar_->GetVisibility(),
                   phase + " empty group");
-            data << phase << ',' << viewer_->current_time_step_index()
+            data << phase << ',' << target->current_time_step_index()
                  << ",empty,,,,,\n";
             data.flush();
             wait(680);
             return;
           }
           check(primary->currentData() == "P:TEMP" &&
-                    viewer_->array_combo_->currentData() == "P:TEMP" &&
-                    viewer_->scalar_bar_->GetVisibility() && legend == "TEMP" &&
+                    target->array_combo_->currentData() == "P:TEMP" &&
+                    target->scalar_bar_->GetVisibility() && legend == "TEMP" &&
                     temp && u,
                 phase + " field " + legend);
           check(grid->GetNumberOfVerts() == vertices &&
@@ -853,7 +857,7 @@ $EndElements
                             .arg(grid->GetNumberOfPolys())
                             .arg(grid->GetNumberOfPoints()));
           check(!vertices ||
-                    viewer_->actor_->GetProperty()->GetPointSize() >= 10,
+                    target->actor_->GetProperty()->GetPointSize() >= 10,
                 phase + " dots");
           QSet<vtkIdType> ids;
           for (vtkIdType j = 0; j < grid->GetNumberOfCells(); ++j) {
@@ -870,7 +874,7 @@ $EndElements
           for (vtkIdType j = 0; j < grid->GetNumberOfPoints(); ++j) {
             double p[3];
             grid->GetPoint(j, p);
-            data << phase << ',' << viewer_->current_time_step_index() << ','
+            data << phase << ',' << target->current_time_step_index() << ','
                  << (ids.contains(j) ? "node" : "mesh") << ',' << p[0] << ','
                  << p[1] << ',' << p[2] << ',' << temp->GetComponent(j, 0)
                  << ',' << u->GetComponent(j, 2) << '\n';
@@ -881,6 +885,302 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        if (scenario == 81) {
+          const auto second = root + "/../docs/p0-e06am/linked.odb.mock.json";
+          check(QFile::copy(second, dir + "/Linked.odb"), "second sample");
+          temperature();
+          mark("视口一显示 West-1 和 East-1。新建视口二，改开另一份只读模拟库");
+          action("viewportCreate");
+          open("Linked.odb");
+          temperature();
+          check(viewer_->current_file() != cached &&
+                    QFile::copy(viewer_->current_file(), dir + "/linked.e"),
+                "second file");
+          auto peer = [&] {
+            auto arr = findChildren<VtkViewer *>("caePeerViewer");
+            check(arr.size() == 1 && arr.first()->isVisible(), "linked peer");
+            return arr.first();
+          };
+          auto toggle = [&](QString id, bool on) {
+            auto box = qobject_cast<QCheckBox *>(get(id));
+            check(box && box->isEnabled(), "toggle " + id);
+            if (box->isChecked() != on)
+              click(box, {9, box->height() / 2});
+            check(box->isChecked() == on, "changed " + id);
+          };
+          auto visible = [&] {
+            auto list = qobject_cast<QListWidget *>(get("resultGroupItems"));
+            QStringList text;
+            for (int k = 0; k < list->count(); ++k)
+              if (!list->item(k)->isHidden())
+                text << list->item(k)->text();
+            return text;
+          };
+          auto highlight = [&](int edges, int nodes) {
+            auto actors = viewer_->renderer_->GetActors();
+            actors->InitTraversal();
+            int count = 0;
+            while (auto actor = actors->GetNextActor()) {
+              auto color = actor->GetProperty()->GetColor();
+              if (std::abs(color[1] - .18) > .001 ||
+                  std::abs(color[2] - .55) > .001 || actor->GetPickable())
+                continue;
+              auto mesh = vtkPolyData::SafeDownCast(
+                  actor->GetMapper()->GetInputDataObject(0, 0));
+              check(mesh && mesh->GetNumberOfLines() == edges &&
+                        mesh->GetNumberOfVerts() == nodes,
+                    "preview geometry");
+              ++count;
+            }
+            check(count == int(edges + nodes > 0),
+                  "selection preview " + QString::number(count));
+          };
+          auto both = [&](QString stage, int pa, int fa, int pb, int fb) {
+            check(viewer_->current_file() == cached &&
+                      peer()->current_file() != cached,
+                  stage + " files");
+            record(stage + "A", fa ? 0 : pa, fa ? pa : 0, fa);
+            record(stage + "B", fb ? 0 : pb, fb ? pb : 0, fb, peer());
+            if (stage == "point" || stage == "back")
+              for (auto target : {viewer_, peer()}) {
+                auto grid = target->geom_->GetOutput();
+                double xyz[3];
+                grid->GetPoint(0, xyz);
+                check(xyz[0] == 0 && xyz[1] == 1 &&
+                          xyz[2] == (stage == "point" ? 1 : 0) &&
+                          grid->GetPointData()->GetArray("TEMP")->GetTuple1(
+                              0) == (stage == "point" ? 294 : 292),
+                      stage + " coincident projection");
+              }
+          };
+          mark("视口二含 West-1 和 North-1。返回视口一，管理器中只联动显示组");
+          action("selectViewport1");
+          action("linkManager");
+          toggle("linkEnabled", true);
+          button("linkNone");
+          toggle("linkDisplayGroups", true);
+          button("linkOK");
+          // Leave the first pane's left margin clear for the modeless dialog.
+          constexpr double leftFocus = 1.2;
+          for (auto target : {viewer_, peer()}) {
+            auto camera = target->renderer_->GetActiveCamera();
+            const double center = target == viewer_ ? leftFocus : 2.15;
+            camera->SetPosition(center, .5, 10);
+            camera->SetFocalPoint(center, .5, 0);
+            camera->SetViewUp(0, 1, 0);
+            camera->ParallelProjectionOn();
+            auto size = target->render_window_->GetSize();
+            camera->SetParallelScale(4.5 * size[1] / size[0]);
+            target->renderer_->ResetCameraClippingRange();
+            target->render_window_->Render();
+          }
+          both("start", 40, 36, 40, 36);
+          mark("创建显示组。预览 East-1 的边线，开启公共项后只剩 "
+               "West-1，预览随之清除");
+          action("actionCreateDisplayGroup");
+          pick("East-1");
+          toggle("resultGroupHighlight", true);
+          highlight(18, 0);
+          toggle("resultGroupCommon", true);
+          check(visible() == QStringList{"West-1"} &&
+                    !get("resultGroupSaveSelection")->isEnabled(),
+                "common");
+          highlight(0, 0);
+          both("preview", 40, 36, 40, 36);
+          mark(
+              "公共单元集只含 CENTRE 和 West-1.ENDS。输入 *END?，再清空过滤器");
+          kind("单元");
+          how("单元集");
+          check(visible() == QStringList{"CENTRE", "West-1.ENDS"},
+                "common sets " + visible().join(","));
+          input("resultGroupFilter", "*END?");
+          check(visible() == QStringList{"West-1.ENDS"}, "filter");
+          input("resultGroupFilter", "");
+          mark("点 CENTRE 并替换。第一库每侧有 41 和 51，第二库仅有 41");
+          pick("CENTRE");
+          highlight(16, 0);
+          op(0);
+          both("centre", 24, 20, 16, 12);
+          mark("添加 West-1.ENDS。两侧分别按本库集合合并，西侧变为四格和三格");
+          pick("West-1.ENDS");
+          op(1);
+          both("append", 32, 28, 28, 22);
+          mark("移除 CENTRE。两侧各剩西侧首尾两格");
+          pick("CENTRE");
+          op(2);
+          both("subtract", 16, 12, 16, 12);
+          mark(
+              "与 CENTRE 异或，再与它相交。仅保留各库中间单元，随后选西侧实例");
+          op(4);
+          both("either", 32, 28, 28, 22);
+          op(3);
+          both("intersection", 24, 20, 16, 12);
+          kind("部件实例");
+          pick("West-1");
+          op(0);
+          both("west", 20, 18, 20, 18);
+          mark("关闭公共项，选 "
+               "East-1。第二库没有同名实例，保持原图，联动计数为零");
+          toggle("resultGroupCommon", false);
+          pick("East-1");
+          op(0);
+          check(qobject_cast<QLabel *>(get("resultGroupStatus"))
+                    ->text()
+                    .contains("联动 0 / 1"),
+                "unmatched");
+          both("missing", 20, 18, 20, 18);
+          mark("反转各自当前内容。左侧变为 West-1，右侧变为 "
+               "North-1。全部显示恢复八格");
+          button("resultGroupDismiss");
+          highlight(0, 0);
+          button("groupInvert");
+          both("invert", 20, 18, 20, 18);
+          button("groupAll");
+          both("all", 40, 36, 40, 36);
+          mark("替换所选 → 单元。点西侧 41，两库均只显示同一编号的单元");
+          auto hit = [&](double x, double y) {
+            auto widget = viewer_->vtk_widget_;
+            auto renderer = viewer_->renderer_;
+            auto size = viewer_->render_window_->GetSize();
+            renderer->SetWorldPoint(x, y, 1., 1.);
+            renderer->WorldToDisplay();
+            auto p = renderer->GetDisplayPoint();
+            click(widget, {qRound(p[0] * widget->width() / size[0]),
+                           widget->height() - 1 -
+                               qRound(p[1] * widget->height() / size[1])});
+            button("groupPickDone");
+          };
+          button("groupPickReplace");
+          hit(.75, .5);
+          both("pick", 8, 6, 8, 6);
+          mark("创建显示组，全部与当前图异或。两库分别隐藏西侧 41，再全部显示");
+          action("actionCreateDisplayGroup");
+          kind("全部");
+          op(4);
+          button("resultGroupDismiss");
+          both("xorAll", 40, 34, 40, 34);
+          button("groupAll");
+          mark("替换所选 → 节点。点西侧前上角，两库按实例与节点号 110 匹配");
+          button("groupPickReplace");
+          select("groupPickKind", 1);
+          hit(0., 1.);
+          both("point", 1, 0, 1, 0);
+          button("groupAll");
+          mark("从背面点同一投影，近侧变为 104，温度从 294 变为 "
+               "292。再恢复正面");
+          auto turn = [&](double z) {
+            auto renderer = viewer_->renderer_;
+            renderer->GetActiveCamera()->SetPosition(leftFocus, .5, z);
+            renderer->ResetCameraClippingRange();
+            viewer_->render_window_->Render();
+            wait();
+          };
+          turn(-10);
+          button("groupPickReplace");
+          select("groupPickKind", 1);
+          hit(0., 1.);
+          both("back", 1, 0, 1, 0);
+          turn(10);
+          button("groupAll");
+          mark("单元标签仅列公共实例。41 和 51 不能完整匹配第二库，右图不裁剪");
+          action("actionCreateDisplayGroup");
+          kind("单元");
+          toggle("resultGroupCommon", true);
+          auto owner = qobject_cast<QComboBox *>(get("resultGroupInstance"));
+          check(owner->count() == 1 && owner->itemText(0) == "West-1",
+                "common owner");
+          select("resultGroupInstance", 0);
+          input("resultGroupLabels", "41,51");
+          op(0);
+          both("partial", 12, 10, 40, 36);
+          mark("标签改为 41，两库各一格。按单元类型 C3D8R "
+               "替换，对比两库错开的网格");
+          input("resultGroupLabels", "41");
+          op(0);
+          both("label", 8, 6, 8, 6);
+          how("单元类型");
+          pick("C3D8R");
+          op(0);
+          both("type", 32, 24, 32, 24);
+          mark("全部显示。按公共节点集高亮西侧中间四点，关闭高亮后再替换");
+          button("resultGroupDismiss");
+          button("groupAll");
+          action("actionCreateDisplayGroup");
+          kind("节点");
+          how("节点集");
+          toggle("resultGroupCommon", true);
+          check(!visible().contains("East-1.MID") &&
+                    visible().contains("West-1.MID"),
+                "common nodes");
+          toggle("resultGroupHighlight", true);
+          pick("West-1.MID");
+          highlight(0, 4);
+          toggle("resultGroupHighlight", false);
+          highlight(0, 0);
+          op(0);
+          both("mid", 4, 0, 4, 0);
+          mark("另存为 Mid。只在当前视口撤销和重做，另一视口保留四点");
+          button("resultGroupSave");
+          name("Mid");
+          button("resultGroupDismiss");
+          button("groupUndo");
+          both("undo", 40, 36, 4, 0);
+          button("groupRedo");
+          both("redo", 4, 0, 4, 0);
+          mark("取消显示组联动并应用。只修改左图，右图继续显示四点");
+          action("linkManager");
+          toggle("linkDisplayGroups", false);
+          button("linkApply");
+          button("linkCancel");
+          button("groupAll");
+          both("off", 40, 36, 4, 0);
+          mark("重新启用联动，排除视口二。关闭公共项筛选，左侧单独替换为 "
+               "West-1");
+          action("linkManager");
+          toggle("linkDisplayGroups", true);
+          toggle("linkSecond", false);
+          button("linkOK");
+          action("actionCreateDisplayGroup");
+          check(!get("resultGroupCommon")->isEnabled(), "excluded common");
+          pick("West-1");
+          op(0);
+          button("resultGroupDismiss");
+          both("excluded", 20, 18, 4, 0);
+          mark("重新纳入视口二，绘制已保存的 Mid，两个视口均恢复西侧四点");
+          action("linkManager");
+          toggle("linkSecond", true);
+          button("linkOK");
+          button("groupAll");
+          both("beforePlot", 40, 36, 40, 36);
+          manager();
+          saved("Mid");
+          button("resultGroupPlot");
+          closeManager();
+          both("plot", 4, 0, 4, 0);
+          mark("编辑 Mid 时只在左侧预览全部单元。取消编辑，双侧仍为原来的四点");
+          manager();
+          saved("Mid");
+          button("resultGroupEdit");
+          kind("单元");
+          how("所有单元");
+          op(0);
+          both("draft", 40, 36, 4, 0);
+          button("resultGroupDismiss");
+          closeManager();
+          both("cancel", 4, 0, 4, 0);
+          mark("保存会话 XML。切换至第二库，核对两份数据库的原文件均未改写");
+          transfer(true, xml);
+          action("selectViewport2");
+          record("switchedB", 4);
+          check(fileText(fixture) == fileText(path) &&
+                    fileText(second) == fileText(dir + "/Linked.odb"),
+                "source unchanged");
+          checkMcpFrame();
+          qInfo("E06AM PASS independent linked sets, labels, preview, filters, "
+                "exclusions, plot and MCP");
+          qInfo("cae_ui_e06_linked_groups PASS");
+          return;
+        }
         if (scenario == 80) {
           auto widget = viewer_->vtk_widget_;
           auto renderer = viewer_->renderer_;

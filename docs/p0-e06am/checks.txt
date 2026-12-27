@@ -1,0 +1,8 @@
+cae_ui_e06_linked_groups
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AM PASS independent linked sets, labels, preview, filters, exclusions, plot and MCP
+cae_ui_e06_linked_groups PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.40 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AM PASS verifier rejected depth, wrong viewport, wrong XML instance, changed mesh
+E06AM PASS 55 states, 1096 point readings, two databases and Mid XML

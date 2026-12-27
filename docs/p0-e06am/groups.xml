@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Mid">
+        <member>N:125:West-1</member>
+        <member>N:128:West-1</member>
+        <member>N:131:West-1</member>
+        <member>N:134:West-1</member>
+    </group>
+</gmp-display-groups>

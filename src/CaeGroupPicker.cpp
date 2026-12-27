@@ -8,6 +8,7 @@
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkDataSetMapper.h>
 #include <vtkFieldData.h>
+#include <vtkMatrix4x4.h>
 #include <vtkPointPicker.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -17,25 +18,14 @@ namespace {
 using Members = QSet<QString>;
 // Use the actor's displayed coordinates, but never persist surface cell ids.
 // One brick may have several visible faces, and two instances may share labels.
-class GroupPicker final : public QFrame {
-  QWidget *view;
-  vtkRenderer *renderer;
-  vtkActor *model;
-  vtkSmartPointer<vtkDataSet> data;
+struct GroupSurface {
+  vtkSmartPointer<vtkDataSet> surfaceGrid;
   vtkSmartPointer<vtkDataArray> nodeRows, cellRows;
   QJsonArray cells, labels, owners;
   QStringList blocks;
   QVector<qsizetype> ends;
-  QComboBox *kind;
-  QLabel *status;
-  QPushButton *ok;
-  QRubberBand *box;
-  QPoint start;
-  bool dragging = false, accepted = false;
   vtkNew<vtkActor> marks;
   vtkNew<vtkPolyDataMapper> mapper;
-  vtkNew<vtkCellPicker> faces;
-  vtkNew<vtkPointPicker> points;
   QString node(vtkIdType i) const {
     if (i < 0 || i >= nodeRows->GetNumberOfTuples())
       return {};
@@ -47,18 +37,96 @@ class GroupPicker final : public QFrame {
     return id > 0 ? "N:" + QString::number(id) + ":" + owners.at(b).toString()
                   : QString{};
   }
-  QString element(vtkIdType i) const {
+  QString element(vtkIdType i, bool instance = false) const {
     if (i < 0 || i >= cellRows->GetNumberOfTuples())
       return {};
     int b = int(cellRows->GetComponent(i, 0)) - 1;
     if (b < 0 || b >= blocks.size())
       return {};
-    if (kind->currentIndex() == 2)
+    if (instance)
       return "I:" + blocks[b];
     auto id =
         cells.at(b).toArray().at(int(cellRows->GetComponent(i, 1))).toInt();
     return id > 0 ? "E:" + QString::number(id) + ":" + blocks[b] : QString{};
   }
+
+  GroupSurface(vtkDataSet *grid, vtkFieldData *metadata,
+               const CaeOdbReader &odb)
+      : surfaceGrid(grid) {
+    nodeRows = metadata->GetArray("__gmp_pick_node");
+    cellRows = metadata->GetArray("__gmp_pick_cell");
+    owners = odb.elements["node_owners"].toArray();
+    labels = odb.elements["node_labels"].toArray();
+    cells = odb.elements["labels"].toArray();
+    blocks = odb.params["block_instances"].toStringList();
+    for (auto part : labels)
+      ends.append(ends.value(ends.size() - 1) + part.toArray().size());
+    marks->SetMapper(mapper);
+    marks->PickableOff();
+    marks->UseBoundsOff();
+    auto prop = marks->GetProperty();
+    prop->SetColor(1, .18, .55);
+    prop->SetLineWidth(4);
+    prop->SetPointSize(15);
+    prop->SetRenderPointsAsSpheres(true);
+    prop->SetRenderLinesAsTubes(true);
+  }
+  void draw(const Members &selected) {
+    bool points = false, edges = false;
+    for (const auto &key : selected) {
+      points |= key.startsWith("N:");
+      edges |= key.startsWith("E:") || key.startsWith("I:");
+    }
+    vtkNew<vtkPolyData> mesh;
+    vtkNew<vtkPoints> coords;
+    vtkNew<vtkCellArray> vertices, items;
+    if (points) {
+      for (vtkIdType i = 0; i < surfaceGrid->GetNumberOfPoints(); ++i) {
+        if (!selected.contains(node(i)))
+          continue;
+        double p[3];
+        surfaceGrid->GetPoint(i, p);
+        auto id = coords->InsertNextPoint(p);
+        vertices->InsertNextCell(1, &id);
+      }
+      mesh->SetVerts(vertices);
+    }
+    if (edges) {
+      for (vtkIdType i = 0; i < surfaceGrid->GetNumberOfCells(); ++i) {
+        if (!selected.contains(element(i)) &&
+            !selected.contains(element(i, true)))
+          continue;
+        auto c = surfaceGrid->GetCell(i);
+        if (!c || c->GetNumberOfPoints() < 2)
+          continue;
+        items->InsertNextCell(c->GetNumberOfPoints() + 1);
+        auto first = coords->GetNumberOfPoints();
+        for (int j = 0; j < c->GetNumberOfPoints(); ++j) {
+          double p[3];
+          surfaceGrid->GetPoint(c->GetPointId(j), p);
+          items->InsertCellPoint(coords->InsertNextPoint(p));
+        }
+        items->InsertCellPoint(first);
+      }
+      mesh->SetLines(items);
+    }
+    mesh->SetPoints(coords);
+    mapper->SetInputData(mesh);
+  }
+};
+
+class GroupPicker final : public QFrame, private GroupSurface {
+  QWidget *view;
+  vtkRenderer *renderer;
+  vtkActor *model;
+  QComboBox *kind;
+  QLabel *status;
+  QPushButton *ok;
+  QRubberBand *box;
+  QPoint start;
+  bool dragging = false, accepted = false;
+  vtkNew<vtkCellPicker> faces;
+  vtkNew<vtkPointPicker> points;
   bool nodes() const { return kind->currentIndex() == 1; }
   QPointF project(const double *p) const {
     renderer->SetWorldPoint(p[0], p[1], p[2], 1.);
@@ -74,82 +142,84 @@ class GroupPicker final : public QFrame {
     double y = double(view->height() - 1 - at.y()) * size[1] / view->height();
     bool face = faces->Pick(x, y, 0, renderer);
     if (!nodes())
-      return face ? element(faces->GetCellId()) : QString{};
+      return face ? element(faces->GetCellId(), kind->currentIndex() == 2)
+                  : QString{};
     // Prefer the visible face, including at coincident projections. The
     // point picker also catches individual vertices and silhouette edges.
     auto id = face ? faces->GetPointId() : -1;
     if (id < 0 && points->Pick(x, y, 0, renderer))
       id = points->GetPointId();
-    if (id < 0 || id >= data->GetNumberOfPoints())
+    if (id < 0 || id >= surfaceGrid->GetNumberOfPoints())
       return {};
     double p[3];
-    data->GetPoint(id, p);
-    return QLineF(project(p), at).length() <= 10. ? node(id) : QString{};
+    surfaceGrid->GetPoint(id, p);
+    if (QLineF(project(p), at).length() > 10.)
+      return {};
+    // At a silhouette the ray can miss the face by a fraction of a pixel.
+    // vtkPointPicker can then return the back vertex. Resolve only projected
+    // ties, keeping the picker's original lateral hit and snap tolerance.
+    auto camera = renderer->GetActiveCamera();
+    auto transform = camera->GetCompositeProjectionTransformMatrix(
+        renderer->GetTiledAspectRatio(), 0., 1.);
+    auto projectVertex = [&](vtkIdType i, double *q) {
+      double point[4] = {0., 0., 0., 1.};
+      surfaceGrid->GetPoint(i, point);
+      transform->MultiplyPoint(point, q);
+      if (q[3] <= 0. || q[2] < 0. || q[2] > q[3])
+        return false;
+      for (int j = 0; j < 3; ++j)
+        q[j] /= q[3];
+      return true;
+    };
+    double anchor[4];
+    if (!projectVertex(id, anchor))
+      return {};
+    double nearest = anchor[2];
+    for (vtkIdType i = 0; i < surfaceGrid->GetNumberOfPoints(); ++i) {
+      double q[4];
+      if (!projectVertex(i, q) || q[2] >= nearest)
+        continue;
+      // NDC width is two units. Limit each difference to half a device pixel.
+      if (std::abs(q[0] - anchor[0]) * size[0] <= 1. &&
+          std::abs(q[1] - anchor[1]) * size[1] <= 1.) {
+        nearest = q[2];
+        id = i;
+      }
+    }
+    return node(id);
   }
   Members rectangle(QRect area) {
     Members result;
     // Window selection through the displayed surface. Collapse duplicate
     // faces of the same element and shared points of adjacent blocks.
     if (nodes()) {
-      for (vtkIdType i = 0; i < data->GetNumberOfPoints(); ++i) {
+      for (vtkIdType i = 0; i < surfaceGrid->GetNumberOfPoints(); ++i) {
         double p[3];
-        data->GetPoint(i, p);
+        surfaceGrid->GetPoint(i, p);
         if (area.contains(project(p).toPoint()))
           result.insert(node(i));
       }
     } else {
-      for (vtkIdType i = 0; i < data->GetNumberOfCells(); ++i) {
-        auto c = data->GetCell(i);
+      for (vtkIdType i = 0; i < surfaceGrid->GetNumberOfCells(); ++i) {
+        auto c = surfaceGrid->GetCell(i);
         if (!c || !c->GetNumberOfPoints())
           continue;
         double center[3] = {};
         for (int k = 0; k < c->GetNumberOfPoints(); ++k) {
           double p[3];
-          data->GetPoint(c->GetPointId(k), p);
+          surfaceGrid->GetPoint(c->GetPointId(k), p);
           for (int j = 0; j < 3; ++j)
             center[j] += p[j] / c->GetNumberOfPoints();
         }
         if (area.contains(project(center).toPoint()))
-          result.insert(element(i));
+          result.insert(element(i, kind->currentIndex() == 2));
       }
     }
     result.remove(QString{});
     return result;
   }
   void highlight() {
-    vtkNew<vtkPolyData> mesh;
-    vtkNew<vtkPoints> coords;
-    vtkNew<vtkCellArray> items;
-    if (nodes() && !selected.empty()) {
-      for (vtkIdType i = 0; i < data->GetNumberOfPoints(); ++i) {
-        if (!selected.contains(node(i)))
-          continue;
-        double p[3];
-        data->GetPoint(i, p);
-        auto id = coords->InsertNextPoint(p);
-        items->InsertNextCell(1, &id);
-      }
-      mesh->SetVerts(items);
-    } else if (!selected.empty()) {
-      for (vtkIdType i = 0; i < data->GetNumberOfCells(); ++i) {
-        if (!selected.contains(element(i)))
-          continue;
-        auto c = data->GetCell(i);
-        if (!c || c->GetNumberOfPoints() < 2)
-          continue;
-        items->InsertNextCell(c->GetNumberOfPoints() + 1);
-        auto first = coords->GetNumberOfPoints();
-        for (int j = 0; j < c->GetNumberOfPoints(); ++j) {
-          double p[3];
-          data->GetPoint(c->GetPointId(j), p);
-          items->InsertCellPoint(coords->InsertNextPoint(p));
-        }
-        items->InsertCellPoint(first);
-      }
-      mesh->SetLines(items);
-    }
-    mesh->SetPoints(coords);
-    mapper->SetInputData(mesh);
+    draw(selected);
     renderer->GetRenderWindow()->Render();
     status->setText(QString("已选 %1").arg(selected.size()));
     ok->setEnabled(!selected.empty());
@@ -172,9 +242,10 @@ class GroupPicker final : public QFrame {
     if (o != view)
       return false;
     if (e->type() == QEvent::MouseButtonPress &&
-        (model->GetMapper()->GetInputDataObject(0, 0) != data.GetPointer() ||
-         data->GetNumberOfPoints() != nodeRows->GetNumberOfTuples() ||
-         data->GetNumberOfCells() != cellRows->GetNumberOfTuples())) {
+        (model->GetMapper()->GetInputDataObject(0, 0) !=
+             surfaceGrid.GetPointer() ||
+         surfaceGrid->GetNumberOfPoints() != nodeRows->GetNumberOfTuples() ||
+         surfaceGrid->GetNumberOfCells() != cellRows->GetNumberOfTuples())) {
       close();
       return true;
     }
@@ -249,19 +320,11 @@ public:
   GroupPicker(QWidget *widget, vtkRenderer *scene, vtkActor *actor,
               vtkDataSet *grid, vtkFieldData *metadata, const CaeOdbReader &odb,
               int mode, QString title, Members initial)
-      : view(widget), renderer(scene), model(actor), data(grid),
-        selected(std::move(initial)) {
+      : GroupSurface(grid, metadata, odb), view(widget), renderer(scene),
+        model(actor), selected(std::move(initial)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setObjectName("groupPickPrompt");
     box = new QRubberBand(QRubberBand::Rectangle, view);
-    nodeRows = metadata->GetArray("__gmp_pick_node");
-    cellRows = metadata->GetArray("__gmp_pick_cell");
-    owners = odb.elements["node_owners"].toArray();
-    labels = odb.elements["node_labels"].toArray();
-    cells = odb.elements["labels"].toArray();
-    blocks = odb.params["block_instances"].toStringList();
-    for (auto part : labels)
-      ends.append(ends.value(ends.size() - 1) + part.toArray().size());
     auto line = new QHBoxLayout(this);
     line->setContentsMargins(1, 0, 1, 0);
     line->addWidget(new QLabel(title));
@@ -291,15 +354,6 @@ public:
       selected.clear();
       highlight();
     });
-    marks->SetMapper(mapper);
-    marks->PickableOff();
-    marks->UseBoundsOff();
-    auto prop = marks->GetProperty();
-    prop->SetColor(1, .18, .55);
-    prop->SetLineWidth(4);
-    prop->SetPointSize(15);
-    prop->SetRenderPointsAsSpheres(true);
-    prop->SetRenderLinesAsTubes(true);
     renderer->AddActor(marks);
     faces->PickFromListOn();
     faces->AddPickList(model);
@@ -311,6 +365,33 @@ public:
   }
 };
 } // namespace
+
+void CaeViewports::previewGroup(VtkViewer *v, const Members &items) {
+  bool redraw = bool(groupPreview);
+  if (groupPreview) {
+    v->renderer_->RemoveActor(groupPreview);
+    groupPreview = nullptr;
+  }
+  if (!items.isEmpty()) {
+    auto odb = odbFiles.value(v->current_file());
+    auto grid = v->mapper_ ? v->mapper_->GetInput() : nullptr;
+    auto output = v->geom_ ? v->geom_->GetOutput() : nullptr;
+    auto fields = output ? output->GetFieldData() : nullptr;
+    auto nodes = fields ? fields->GetArray("__gmp_pick_node") : nullptr;
+    auto cells = fields ? fields->GetArray("__gmp_pick_cell") : nullptr;
+    if (odb && grid && nodes && cells && cells->GetNumberOfComponents() == 2 &&
+        grid->GetNumberOfPoints() == nodes->GetNumberOfTuples() &&
+        grid->GetNumberOfCells() == cells->GetNumberOfTuples()) {
+      GroupSurface surface(grid, fields, *odb);
+      surface.draw(items);
+      groupPreview = surface.marks.GetPointer();
+      v->renderer_->AddActor(groupPreview);
+      redraw = true;
+    }
+  }
+  if (redraw)
+    v->render_window_->Render();
+}
 
 void CaeViewports::beginGroupPick(int kind, Members initial,
                                   std::function<void(int, Members)> done,

@@ -1,0 +1,50 @@
+{
+  "fixture": "Simulated odbAccess, shared nodes, repeated labels and orphan nodes",
+  "instances": [
+    "West-1",
+    "North-1"
+  ],
+  "bricks": [
+    31,
+    41,
+    71,
+    81
+  ],
+  "types": [
+    "C3D8",
+    "C3D8R",
+    "C3D8",
+    "C3D8R"
+  ],
+  "steps": {
+    "Load": [
+      [
+        0,
+        0
+      ],
+      [
+        0.5,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "Release": [
+      [
+        0,
+        3
+      ],
+      [
+        0.25,
+        1.5
+      ],
+      [
+        1,
+        0.5
+      ]
+    ]
+  },
+  "orphan": 901
+}

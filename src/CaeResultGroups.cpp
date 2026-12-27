@@ -409,6 +409,49 @@ CaeViewports::GroupPlot CaeViewports::snapshotGroup(VtkViewer *v) const {
     return {false, definitions(p), {}};
   return p;
 }
+QList<VtkViewer *> CaeViewports::groupPeers() const {
+  QList<VtkViewer *> views;
+  if (!shareGroups ||
+      (groupEditor && groupEditor->property("editingGroup").toBool()) ||
+      w->module_tabs_->currentIndex() != 11)
+    return views;
+  for (auto id : peers.keys()) {
+    auto peer = peers.value(id);
+    if (linked(id) && peer.module == 11 && !blockKeys(peer.viewer).empty())
+      views << peer.viewer;
+  }
+  return views;
+}
+
+// Apply the same operation, never the source viewport's already clipped result.
+bool CaeViewports::applyGroupOp(VtkViewer *v, const QString &op, Members set) {
+  auto keys = blockKeys(v);
+  auto plot = groupPlots.value(v);
+  auto base = plot.all ? resolved(plot, keys, v) : definitions(plot);
+  if (op == "添加")
+    set.unite(base);
+  else if (op != "替换") {
+    // Complement is unary, including Either with the All item.
+    if (op == "反转")
+      set.clear();
+    const bool dynamic = hasRules(base) || hasRules(set);
+    set = combineGroups(base, set,
+                        op == "反转"   ? "invert"
+                        : op == "移除" ? "remove"
+                        : op == "相交" ? "intersect"
+                                       : "either");
+    // Keep an expression for an empty result, distinct from invalid input.
+    if (!dynamic) {
+      bool valid = false;
+      auto fixed = resolved({false, set, {}}, keys, v, &valid);
+      if (!valid)
+        return false;
+      if (!fixed.isEmpty())
+        set = fixed;
+    }
+  }
+  return changeGroup(v, {false, set, {}});
+}
 bool CaeViewports::changeGroup(VtkViewer *v, const GroupPlot &plot) {
   cancelGroupPick();
   auto before = snapshotGroup(v);
@@ -418,7 +461,7 @@ bool CaeViewports::changeGroup(VtkViewer *v, const GroupPlot &plot) {
   history.undo.append(before);
   history.redo.clear();
   syncGroupHistory();
-  if (groupSummary)
+  if (v == w->viewer_ && groupSummary)
     groupSummary();
   return true;
 }
@@ -703,6 +746,7 @@ void CaeViewports::editResultGroup(QString editing) {
   auto d = resultGroupPanel(w, edit ? "编辑显示组 · " + editing : "创建显示组",
                             "resultGroupEditor");
   groupEditor = d;
+  d->setProperty("editingGroup", edit);
   if (edit) {
     groupHistory.remove(v);
     syncGroupHistory();
@@ -772,13 +816,19 @@ void CaeViewports::editResultGroup(QString editing) {
       current.insert(rows->item(i)->data(Qt::UserRole).toString());
     return current;
   };
+  auto preview = new QTimer(d);
+  preview->setSingleShot(true);
+  preview->setInterval(30);
+  auto schedule = [=] { preview->start(); };
   auto collect = [=](bool add) {
+    previewGroup(v, {});
     const auto previous = selections();
     auto restore = [=] {
       if (groupEditor == d) {
         d->show();
         d->raise();
         d->activateWindow();
+        schedule();
       }
     };
     d->hide();
@@ -811,6 +861,12 @@ void CaeViewports::editResultGroup(QString editing) {
       delete item;
   });
   right->addWidget(picked);
+  auto common = new QCheckBox("仅显示联动视口的公共项");
+  common->setObjectName("resultGroupCommon");
+  auto highlight = new QCheckBox("在视口中高亮显示所选项");
+  highlight->setObjectName("resultGroupHighlight");
+  right->addWidget(common);
+  right->addWidget(highlight);
   auto status = new QLabel;
   status->setObjectName("resultGroupStatus");
   status->setWordWrap(true);
@@ -841,10 +897,78 @@ void CaeViewports::editResultGroup(QString editing) {
       text += " · 空显示组";
     status->setText(text);
   };
-  groupSummary = summary;
+  groupSummary = [=] {
+    summary();
+    schedule();
+  };
   connect(v->time_slider_, &QSlider::valueChanged, d, summary);
   enum Method { Labels, Type, Material, Section, Set, AllElements };
   const QStringList catalogs = {"", "types", "materials", "sections", "sets"};
+  // Names are intersected independently of the members behind each name.
+  auto filterItems = [=] {
+    const auto targets = groupPeers();
+    const int row = kind->currentRow(), how = method->currentRow();
+    const bool byOwner = row >= 3 && how == Labels;
+    common->setVisible((!list->isHidden() || byOwner) && row != 2);
+    common->setEnabled(!targets.isEmpty());
+    const bool shared =
+        common->isEnabled() && common->isChecked() && !common->isHidden();
+    Members names;
+    if (shared) {
+      bool first = true;
+      for (auto target : targets) {
+        auto db = odbFiles.value(target->current_file());
+        if (bool(db) != bool(odb))
+          continue;
+        QStringList available;
+        if (byOwner || row == 1) {
+          const auto otherKeys = row == 4 && db
+                                     ? NodeCatalog(db->elements).owners
+                                     : blockKeys(target);
+          for (auto key : otherKeys)
+            available << key.mid(2);
+        } else if (db) {
+          available = db->elements[row == 4 ? QStringLiteral("node_sets")
+                                            : catalogs.at(how)]
+                          .toObject()
+                          .keys();
+        }
+        const Members other(available.cbegin(), available.cend());
+        names = first ? other : names & other;
+        first = false;
+      }
+      if (first)
+        common->setEnabled(false);
+    }
+    const bool narrow = shared && common->isEnabled();
+    if (byOwner) {
+      auto previous = owner->currentText();
+      owner->clear();
+      for (auto key : row == 4 ? nodes.owners : keys) {
+        QString name = key.mid(2);
+        if ((!narrow || names.contains(name)) && owner->findText(name) < 0)
+          owner->addItem(name);
+      }
+      if (owner->findText(previous) >= 0)
+        owner->setCurrentText(previous);
+      else if (!previous.isEmpty())
+        owner->setCurrentIndex(-1);
+    }
+    auto pattern =
+        QRegularExpression::fromWildcard(filter->text(), Qt::CaseInsensitive);
+    for (int i = 0; i < list->count(); ++i) {
+      auto item = list->item(i);
+      item->setHidden((narrow && !names.contains(item->text())) ||
+                      (!filter->text().isEmpty() &&
+                       !pattern.match(item->text()).hasMatch()));
+      if (item->isHidden())
+        item->setSelected(false);
+    }
+  };
+  groupLinksChanged = filterItems;
+  connect(link, &QAction::toggled, d, filterItems);
+  connect(common, &QCheckBox::toggled, d, filterItems);
+  connect(filter, &QLineEdit::textChanged, d, filterItems);
   auto updateMethod = [=] {
     const int row = kind->currentRow();
     const int how = method->currentRow();
@@ -859,7 +983,10 @@ void CaeViewports::editResultGroup(QString editing) {
     picked->setVisible(mode == "从视口拾取");
     if (mode == "从视口拾取")
       collect(false);
-    filter->clear();
+    {
+      QSignalBlocker guard(filter);
+      filter->clear();
+    }
     filter->setVisible(showList);
     list->clear();
     list->setVisible(showList);
@@ -872,6 +999,8 @@ void CaeViewports::editResultGroup(QString editing) {
       list->addItems(elements["node_sets"].toObject().keys());
     else if (row == 3 && showList)
       list->addItems(elements[catalogs.at(how)].toObject().keys());
+    highlight->setVisible(odb && row > 0);
+    filterItems();
   };
   auto refresh = [=] {
     const QSignalBlocker block(method);
@@ -903,29 +1032,29 @@ void CaeViewports::editResultGroup(QString editing) {
   };
   connect(method, &QListWidget::currentRowChanged, d, updateMethod);
   connect(kind, &QListWidget::currentRowChanged, d, refresh);
-  connect(filter, &QLineEdit::textChanged, d, [=](QString s) {
-    auto pattern = QRegularExpression::fromWildcard(s, Qt::CaseInsensitive);
-    for (int i = 0; i < list->count(); ++i) {
-      auto row = list->item(i);
-      row->setHidden(!s.isEmpty() && !pattern.match(row->text()).hasMatch());
-      if (row->isHidden())
-        row->setSelected(false);
-    }
-  });
   method->setMinimumHeight(198);
   kind->setCurrentRow(1);
   auto viewportMembers = [=] {
     auto p = groupPlots.value(v);
     return p.all ? resolved(p, keys, v) : definitions(p);
   };
-  auto selection = [=] {
+  auto selectFor = [=](VtkViewer *v) -> Members {
+    const auto db = odbFiles.value(v->current_file());
+    if (bool(db) != bool(odb))
+      return {};
+    const auto keys = blockKeys(v);
+    const auto elements = db ? db->elements : QJsonObject{};
+    const auto blocks = elements["labels"].toArray();
+    const NodeCatalog nodes(elements);
+    if (keys.isEmpty())
+      return {};
     if (!kind->currentRow())
       return resolved({}, keys, v);
     Members pick;
     if (kind->currentRow() >= 3) {
       const bool node = kind->currentRow() == 4;
       if (picked->isVisible())
-        return selections();
+        return resolved({false, selections(), {}}, keys, v);
       if (values->isVisible()) {
         auto rule = values->rule(node);
         if (!rule.isEmpty())
@@ -951,6 +1080,8 @@ void CaeViewports::editResultGroup(QString editing) {
           elements[node ? QStringLiteral("node_sets") : catalogs.at(how)]
               .toObject();
       for (const auto &id : chosen(list)) {
+        if (!groups.contains(id))
+          return {};
         const auto parts = groups[id].toObject();
         for (auto it = parts.begin(); it != parts.end(); ++it)
           for (auto label : it.value().toArray())
@@ -960,15 +1091,44 @@ void CaeViewports::editResultGroup(QString editing) {
       return pick;
     }
     for (auto id : chosen(list)) {
-      if (kind->currentRow() == 1)
-        pick.insert(keys.first().left(2) + id);
-      else
+      if (kind->currentRow() == 1) {
+        auto name = keys.first().left(2) + id;
+        if (!keys.contains(name))
+          return {};
+        pick.insert(name);
+      } else
         pick.unite(resultGroups.value(id));
     }
     if (!hasRules(pick))
       return resolved({false, pick, {}}, keys, v);
     return pick;
   };
+  auto selection = [=] { return selectFor(v); };
+  connect(preview, &QTimer::timeout, d, [=] {
+    if (groupEditor != d)
+      return;
+    Members members;
+    if (highlight->isChecked() && highlight->isVisible())
+      members = resolved({false, selection(), {}}, keys, v);
+    previewGroup(v, members);
+  });
+  connect(highlight, &QCheckBox::toggled, d, schedule);
+  connect(kind, &QListWidget::currentRowChanged, d, schedule);
+  connect(method, &QListWidget::currentRowChanged, d, schedule);
+  connect(list, &QListWidget::itemSelectionChanged, d, schedule);
+  connect(rows->model(), &QAbstractItemModel::rowsRemoved, d, schedule);
+  connect(owner, &QComboBox::currentIndexChanged, d, schedule);
+  connect(labels, &QLineEdit::textChanged, d, schedule);
+  connect(v->time_slider_, &QSlider::valueChanged, d, schedule);
+  for (auto entry : values->findChildren<QLineEdit *>())
+    connect(entry, &QLineEdit::textChanged, d, schedule);
+  connect(values->findChild<QComboBox *>("groupBoundType"),
+          &QComboBox::currentIndexChanged, d, schedule);
+  connect(values->findChild<QPushButton *>("groupFieldOutput"),
+          &QPushButton::clicked, d, [=] {
+            if (auto dialog = d->findChild<QDialog *>("groupFieldDialog"))
+              connect(dialog, &QDialog::finished, d, schedule);
+          });
   auto ops = new QHBoxLayout;
   layout->addLayout(ops);
   for (QString op : {"替换", "添加", "移除", "相交", "异或"}) {
@@ -984,33 +1144,31 @@ void CaeViewports::editResultGroup(QString editing) {
                             : "请选择当前结果中可用的对象");
         return;
       }
-      if (op == "添加")
-        set.unite(viewportMembers());
-      else if (op != "替换") {
-        const auto base = viewportMembers();
-        const bool dynamic = hasRules(base) || hasRules(set);
-        if (op == "异或" && kind->currentRow() == 0)
-          set = combineGroups(base, {}, "invert");
-        else
-          set = combineGroups(base, set,
-                              op == "移除"   ? "remove"
-                              : op == "相交" ? "intersect"
-                                             : "either");
-        // Keep the existing compact member lists for static, nonempty groups.
-        // An empty result needs a definition to distinguish it from bad input.
-        if (!dynamic) {
-          bool valid = false;
-          auto fixed = resolved({false, set, {}}, keys, v, &valid);
-          if (!valid) {
-            status->setText("当前结果中没有可用的对象");
-            return;
-          }
-          if (!fixed.isEmpty())
-            set = fixed;
-        }
-      }
-      if (!changeGroup(v, {false, set, {}}))
+      const auto operation =
+          op == "异或" && kind->currentRow() == 0 ? QStringLiteral("反转") : op;
+      if (!applyGroupOp(v, operation, set)) {
         status->setText("当前帧没有可用的结果数据");
+        return;
+      }
+      if (edit)
+        return;
+      int changed = 0;
+      const auto targets = groupPeers();
+      for (auto target : targets) {
+        const auto other = selectFor(target);
+        if (other.isEmpty())
+          continue;
+        if ((picked->isVisible() ||
+             (kind->currentRow() >= 3 && method->currentRow() == Labels)) &&
+            other != set)
+          continue;
+        if (applyGroupOp(target, operation, other))
+          ++changed;
+      }
+      if (!targets.isEmpty())
+        status->setText(
+            status->text() +
+            QString(" · 联动 %1 / %2").arg(changed).arg(targets.size()));
     });
   }
   auto line = new QHBoxLayout;
@@ -1066,6 +1224,8 @@ void CaeViewports::editResultGroup(QString editing) {
     groupEditor = nullptr;
     cancelGroupPick();
     groupSummary = {};
+    groupLinksChanged = {};
+    previewGroup(v, {});
     if (edit) {
       groupHistory[v] = priorHistory;
       if (code != QDialog::Accepted)
@@ -1130,20 +1290,26 @@ void CaeViewports::manageResultGroups() {
     auto names = chosen(saved);
     if (names.empty())
       return;
-    auto state = add ? groupPlots.value(v) : GroupPlot{false, {}, {}};
-    if (state.all)
+    auto apply = [=](VtkViewer *target) {
+      auto state = add ? groupPlots.value(target) : GroupPlot{false, {}, {}};
       state.all = false;
-    for (auto name : names) {
-      bool evaluated = false;
-      const auto members =
-          resolved({false, {}, {name}}, blockKeys(v), v, &evaluated);
-      if (!state.names.contains(name) && (evaluated || !members.empty()))
-        state.names << name;
-    }
-    if (state.names.isEmpty() || !changeGroup(v, state)) {
+      for (auto name : names) {
+        bool evaluated = false;
+        auto members = resolved({false, {}, {name}}, blockKeys(target), target,
+                                &evaluated);
+        if (!evaluated && members.empty())
+          return false;
+        if (!state.names.contains(name))
+          state.names << name;
+      }
+      return changeGroup(target, state);
+    };
+    if (!apply(v)) {
       status->setText("当前结果没有匹配的成员");
       return;
     }
+    for (auto target : groupPeers())
+      apply(target);
     refresh();
   };
   control(controls, "绘制", "resultGroupPlot", [=] { plot(false); });
@@ -1462,14 +1628,16 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
            beginGroupPick(
                -1, {},
                [=](int, Members set) {
-                 if (remove) {
-                   auto plot = groupPlots.value(v);
-                   auto base = plot.all ? resolved(plot, blockKeys(v), v)
-                                        : definitions(plot);
-                   set = combineGroups(base, set, "remove");
-                 }
-                 if (!changeGroup(v, {false, set, {}}))
+                 const auto op =
+                     remove ? QStringLiteral("移除") : QStringLiteral("替换");
+                 if (!applyGroupOp(v, op, set)) {
                    w->statusBar()->showMessage("无法应用所选对象。", 4000);
+                   return;
+                 }
+                 for (auto other : groupPeers())
+                   if (resolved({false, set, {}}, blockKeys(other), other) ==
+                       set)
+                     applyGroupOp(other, op, set);
                },
                {}, text);
          });
@@ -1479,14 +1647,15 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
     auto keys = blockKeys(v);
     if (keys.empty() || w->cae_xy_->plotting())
       return;
-    Members all(keys.begin(), keys.end());
-    auto plot = groupPlots.value(v);
-    auto current = plot.all ? all : definitions(plot);
-    changeGroup(v, {false, combineGroups(current, {}, "invert"), {}});
+    if (applyGroupOp(v, "反转", {}))
+      for (auto other : groupPeers())
+        applyGroupOp(other, "反转", {});
   });
   tool("全部显示", "groupAll", "替换为全部对象", [this] {
-    if (!blockKeys(w->viewer_).empty() && !w->cae_xy_->plotting())
-      changeGroup(w->viewer_, {});
+    if (!blockKeys(w->viewer_).empty() && !w->cae_xy_->plotting() &&
+        changeGroup(w->viewer_, {}))
+      for (auto other : groupPeers())
+        changeGroup(other, {});
   });
   bar->addSeparator();
   undoGroup =
@@ -1519,6 +1688,9 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
             editResultGroup(id);
           else if (!changeGroup(w->viewer_, {false, {}, {id}}))
             w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
+          else
+            for (auto target : groupPeers())
+              changeGroup(target, {false, {}, {id}});
         });
       }
     }
