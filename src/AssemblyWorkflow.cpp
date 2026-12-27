@@ -638,14 +638,12 @@ class AssemblyWorkflow final : public QObject {
         builder.MakeCompound(compound);
         for (auto source : components) {
           auto child = source.toMap();
-          auto shape = transformed(
+          auto shape = instance_boundary::inModel(
               partitionInstance(readShape(child["source_path"].toString()),
                                 sourceRegions
                                     ? QVariantList{}
                                     : child["instance_planes"].toList()),
               child);
-          for (const auto &pose : child["parent_poses"].toList())
-            shape = transformed(shape, pose.toMap());
           builder.Add(compound, shape);
         }
         cache.insert(key, tessellate(compound));
@@ -768,18 +766,13 @@ class AssemblyWorkflow final : public QObject {
              it.Next())
           faces.Add(it.Current());
         int solid = 0, face = 0;
-        TopTools_IndexedMapOfShape maps[3];
-        if (localList->property("topology").toBool())
-          for (int d = 0; d < 3; ++d)
-            instance_boundary::map(s.shape, d, maps[d]);
         for (int row = 0; row < localList->count(); ++row) {
           auto item = localList->item(row);
           if (item->data(Qt::UserRole).toString() != m.id)
             continue;
           int dim = item->data(Qt::UserRole + 2).toInt();
-          if (auto index = item->data(Qt::UserRole + 3).toInt()) {
-            check(index <= maps[dim].Extent(), "边界已改变");
-            auto actor = boundaryActor(maps[dim](index), dim);
+          if (auto geom = item->data(Qt::UserRole + 3); geom.isValid()) {
+            auto actor = boundaryActor(geom.value<TopoDS_Shape>(), dim);
             actor->SetUserTransform(t);
             actors.append({actor, {}});
             next.insert(actor, m.id);
@@ -1763,6 +1756,15 @@ class AssemblyWorkflow final : public QObject {
       cells->setMinimumSize(385, 150);
       QVariantMap partIds;
       QSet<int> dimensions;
+      auto component = new QComboBox;
+      component->setObjectName("instanceRegionComponent");
+      component->setAccessibleName("按实例路径筛选");
+      component->setToolTip(
+          "筛选可点选的子实例。已选成员保留，切回全部实例可复查。");
+      component->addItem("全部实例");
+      component->hide();
+      QMap<QString, QVariantList> sources;
+      bool hasNested = false;
       bool cellMode = false;
       auto appendRegion = [&](QListWidget *list, const QString &instance,
                               const QString &label, const QString &key,
@@ -1771,6 +1773,7 @@ class AssemblyWorkflow final : public QObject {
         item->setData(Qt::UserRole, instance);
         item->setData(Qt::UserRole + 1, key);
         item->setData(Qt::UserRole + 2, dimension);
+        item->setData(Qt::UserRole + 5, component->count() - 1);
         dimensions.insert(dimension);
       };
       auto parts = w->find_root_item("Parts");
@@ -1780,6 +1783,7 @@ class AssemblyWorkflow final : public QObject {
         QString source;
         if (nested) {
           leaves = assemblyComponents(w->inactive_models_, m.fields);
+          hasNested = true;
           source = m.fields["model_workspace"].toString();
         } else {
           for (int i = 0; parts && i < parts->childCount(); ++i) {
@@ -1793,6 +1797,7 @@ class AssemblyWorkflow final : public QObject {
             break;
           }
         }
+        sources.insert(m.id, leaves);
         bool valid = !leaves.empty() && !source.isEmpty();
         for (const auto &entry : leaves) {
           const auto leaf = entry.toMap();
@@ -1801,9 +1806,11 @@ class AssemblyWorkflow final : public QObject {
             continue;
           QString path =
               nested ? leaf["component_path"].toString() + "/" : QString();
-          QString prefix = m.name + " / ";
+          QString label = m.name;
           if (nested)
-            prefix += leaf["name"].toString() + " / ";
+            label += " / " + leaf["name"].toString();
+          component->addItem(label, m.id + "/" + path);
+          const auto prefix = label + " / ";
           const auto names =
               leaf["source_regions"].toString().split(' ', Qt::SkipEmptyParts);
           if (names.empty()) {
@@ -1856,6 +1863,7 @@ class AssemblyWorkflow final : public QObject {
       filter->addItem("体", 3);
       filter->addItem("面", 2);
       l->addWidget(local);
+      l->addWidget(component);
       l->addWidget(filter);
       filter->hide();
       const bool mixed = dimensions.size() > 1;
@@ -1865,12 +1873,16 @@ class AssemblyWorkflow final : public QObject {
         int dim = filter->currentData().toInt();
         for (int i = 0; i < localList->count(); ++i) {
           auto row = localList->item(i);
-          row->setHidden(dim >= 0 &&
-                         row->data(Qt::UserRole + 2).toInt() != dim);
+          row->setHidden(
+              (dim >= 0 && row->data(Qt::UserRole + 2).toInt() != dim) ||
+              (component->currentIndex() > 0 &&
+               row->data(Qt::UserRole + 5).toInt() !=
+                   component->currentIndex()));
         }
         showLocalSelection();
       };
       connect(filter, &QComboBox::currentIndexChanged, form, updateFilter);
+      connect(component, &QComboBox::currentIndexChanged, form, updateFilter);
       auto scope = new QComboBox;
       scope->setObjectName("instanceRegionScope");
       scope->addItems({mixed ? "切分后区域" : "体", "源区域（含全部子体）"});
@@ -1894,8 +1906,8 @@ class AssemblyWorkflow final : public QObject {
       topology->setProperty("topology", true);
       topology->setSelectionMode(QAbstractItemView::ExtendedSelection);
       topology->setMinimumSize(385, 150);
-      // Position labels are presentation only. Keep the source key and
-      // traversal index unchanged when switching the frame of reference.
+      // Coordinates are display-only. The source key and pick geometry stay
+      // fixed.
       auto showCoordinates = [=] {
         QSignalBlocker blocker(topology);
         for (int i = 0; i < topology->count(); ++i) {
@@ -1915,49 +1927,71 @@ class AssemblyWorkflow final : public QObject {
         for (int i = 0; i < cells->count(); ++i)
           topology->addItem(cells->item(i)->clone());
         for (const auto &m : chosen) {
-          auto s = surface(m.fields);
-          auto transform = placement(m.fields);
-          auto scale = m.fields.value("scale_x", 1).toDouble();
-          bool uniform = scale == m.fields.value("scale_y", 1).toDouble() &&
-                         scale == m.fields.value("scale_z", 1).toDouble();
-          for (int d : {2, 1, 0}) {
-            TopTools_IndexedMapOfShape shapes;
-            instance_boundary::map(s.shape, d, shapes);
-            for (int i = 1; i <= shapes.Extent(); ++i) {
-              const auto &shape = shapes(i);
-              if (d == 1 && BRep_Tool::Degenerated(TopoDS::Edge(shape)))
-                continue;
-              auto pt = instance_boundary::measure(shape, d).center;
-              QString kind = d == 2 ? "实体面" : d == 1 ? "边" : "顶点";
-              // Rigid placements (including mirrors) preserve centroids.
-              // For nonuniform scale measure the transformed shape itself.
-              double xyz[3] = {pt.X(), pt.Y(), pt.Z()}, placed[3];
-              transform->TransformPoint(xyz, placed);
-              auto world = gp_Pnt(placed[0], placed[1], placed[2]);
-              if (!uniform && d > 0)
-                world = instance_boundary::measure(
-                            instance_boundary::place(shape, m.fields), d)
-                            .center;
-              auto label = [&](const gp_Pnt &point) {
-                auto number = [](double x) {
-                  return QString::number(std::abs(x) < 1.e-8 ? 0 : x, 'g', 10);
+          const bool nested = m.fields["type"] == "ModelInstance";
+          for (const auto &entry : sources.value(m.id)) {
+            const auto leaf = entry.toMap();
+            const auto path =
+                nested ? leaf["component_path"].toString() : QString();
+            const auto owner = component->findData(
+                m.id + "/" + (nested ? path + "/" : QString()));
+            check(owner > 0, "找不到子实例，请重新选择");
+            const auto source =
+                nested ? partitionInstance(
+                             readShape(leaf["source_path"].toString()),
+                             leaf["instance_planes"].toList())
+                       : surface(m.fields).shape;
+            auto transform = placement(m.fields);
+            auto scale = m.fields.value("scale_x", 1).toDouble();
+            bool uniform = scale == m.fields.value("scale_y", 1).toDouble() &&
+                           scale == m.fields.value("scale_z", 1).toDouble();
+            for (int d : {2, 1, 0}) {
+              TopTools_IndexedMapOfShape shapes;
+              instance_boundary::map(source, d, shapes);
+              for (int i = 1; i <= shapes.Extent(); ++i) {
+                const auto &shape = shapes(i);
+                if (d == 1 && BRep_Tool::Degenerated(TopoDS::Edge(shape)))
+                  continue;
+                auto localPoint = instance_boundary::measure(shape, d).center;
+                auto positioned =
+                    nested ? instance_boundary::inModel(shape, leaf) : shape;
+                auto pt = nested
+                              ? instance_boundary::measure(positioned, d).center
+                              : localPoint;
+                QString kind = d == 2 ? "实体面" : d == 1 ? "边" : "顶点";
+                // Rigid placements (including mirrors) preserve centroids.
+                // For nonuniform scale measure the transformed shape itself.
+                double xyz[3] = {pt.X(), pt.Y(), pt.Z()}, placed[3];
+                transform->TransformPoint(xyz, placed);
+                auto world = gp_Pnt(placed[0], placed[1], placed[2]);
+                if (!uniform && d > 0)
+                  world = instance_boundary::measure(
+                              instance_boundary::place(positioned, m.fields), d)
+                              .center;
+                auto label = [&](const gp_Pnt &point) {
+                  auto number = [](double x) {
+                    return QString::number(std::abs(x) < 1.e-8 ? 0 : x, 'g',
+                                           10);
+                  };
+                  return QString("%1 / %2 %3 (%4, %5, %6)")
+                      .arg(component->itemText(owner), kind)
+                      .arg(i)
+                      .arg(number(point.X()), number(point.Y()),
+                           number(point.Z()));
                 };
-                return QString("%1 / %2 %3 (%4, %5, %6)")
-                    .arg(m.name, kind)
-                    .arg(i)
-                    .arg(number(point.X()), number(point.Y()),
-                         number(point.Z()));
-              };
-              const QStringList text{label(world), label(pt)};
-              auto item = new QListWidgetItem(
-                  text.at(coordinates->currentIndex()), topology);
-              item->setData(Qt::UserRole + 4, text);
-              item->setData(Qt::UserRole, m.id);
-              item->setData(Qt::UserRole + 1, instance_boundary::key(shape, d));
-              item->setData(Qt::UserRole + 2, d);
-              item->setData(Qt::UserRole + 3, i);
-              item->setToolTip("装配坐标 · mm   " + text[0] +
-                               "\n实例局部坐标 · mm   " + text[1]);
+                const QStringList text{label(world), label(localPoint)};
+                auto item = new QListWidgetItem(
+                    text.at(coordinates->currentIndex()), topology);
+                item->setData(Qt::UserRole + 4, text);
+                item->setData(Qt::UserRole, m.id);
+                item->setData(Qt::UserRole + 1,
+                              instance_boundary::reference(shape, d, path));
+                item->setData(Qt::UserRole + 2, d);
+                item->setData(Qt::UserRole + 3,
+                              QVariant::fromValue(positioned));
+                item->setData(Qt::UserRole + 5, owner);
+                item->setToolTip("装配坐标 · mm   " + text[0] +
+                                 "\n实例局部坐标 · mm   " + text[1]);
+              }
             }
           }
         }
@@ -1992,6 +2026,7 @@ class AssemblyWorkflow final : public QObject {
             filter->addItem("顶点", 0);
           }
         }
+        component->setVisible(on && hasNested);
         filter->setVisible(on && (mixed || detail));
         scope->setVisible(on);
         regions->setVisible(on && !byCell && !detail);

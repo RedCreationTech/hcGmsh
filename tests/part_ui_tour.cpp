@@ -87,7 +87,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 22   ? "/mirroredset"
+  QString clip = dir + (batchB == 23   ? "/nestedboundary"
+                        : batchB == 22 ? "/mirroredset"
                         : batchB == 21 ? "/slidingtangent"
                         : batchB == 20 ? "/splinetangent"
                         : batchB == 19 ? "/auto-constraints"
@@ -263,7 +264,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 22   ? "E03F"
+      qInfo().noquote() << (batchB == 23   ? "E03G"
+                            : batchB == 22 ? "E03F"
                             : batchB == 21 ? "E02I"
                             : batchB == 20 ? "E02H"
                             : batchB == 19 ? "E02G"
@@ -3127,7 +3129,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       throw std::runtime_error("missing assembly viewport");
     };
-    if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22) {
+    if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
+        batchB == 23) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
       mark("创建偏心矩形部件，拉伸 48 mm");
@@ -3227,6 +3230,262 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto feedback = [&] {
         return qobject_cast<QLabel *>(formChild("instanceFeedback"))->text();
       };
+      auto subassembly = [&](QString name, QString original, double lift,
+                             double angle) {
+        button("caeModels");
+        button("createModel");
+        qobject_cast<QLineEdit *>(formChild("modelName"))->setText(name);
+        button("caeOK");
+        wait(750);
+        button("caeClose");
+        module_tabs_->setCurrentIndex(5);
+        wait();
+        button("instanceCreate");
+        button("fromModels");
+        auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+        auto matches = list->findItems(original, Qt::MatchExactly);
+        check(matches.size() == 1, "reference " + original);
+        click(list->viewport(), list->visualItemRect(matches.first()).center());
+        wait(670);
+        group();
+        numeric("translate_z", lift);
+        if (angle)
+          numeric("rotate_z", angle);
+        button("instanceOk");
+        check(count() == 1 && data(0)["type"] == "ModelInstance",
+              "nested member");
+      };
+      auto switchTo = [&](QString name) {
+        auto model = findChild<QComboBox *>("workContextModel");
+        int index = model->findText(name);
+        check(index >= 0, "model switch " + name + " available " +
+                              database_models().join(","));
+        model->showPopup();
+        wait(550);
+        auto view = model->view();
+        click(view->viewport(),
+              view->visualRect(model->model()->index(index, 0)).center());
+        wait(950);
+        check(active_model_name_ == name, "wrong model");
+      };
+      if (batchB == 23) {
+        const auto baseName = active_model_name_;
+        mark("创建独立实例，种子 6 mm。保留原件，沿 X=40 的平面镜像");
+        beginInstance();
+        button("instanceIndependent");
+        numeric("instanceSeed", 6);
+        button("instanceOk");
+        auto original = key(item(0));
+        button("instanceMirror");
+        pick(20, 0, 48);
+        doneTool();
+        numeric("mirrorOffset", 40);
+        button("instanceOk");
+        check(count() == 2 && data(1)["mirror_x"].toBool() &&
+                  data(1)["translate_x"].toDouble() == 80,
+              "adjacent mirror " + hint());
+        const auto copyId = key(item(1));
+        mark("中间模型引用两件，上移 11 mm。顶层再上移 13 mm，绕 Z 转 90°");
+        subassembly("Middle", baseName, 11, 0);
+        auto middle = key(item(0));
+        subassembly("Top", "Middle", 13, 90);
+        auto outer = key(item(0));
+        mark("创建 MirrorJoint，选中整个子装配。两件在 Y=40 处贴合");
+        button("instanceSet");
+        pick(0, 20, 72);
+        doneTool();
+        qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+            ->setText("MirrorJoint");
+        button("instanceLocal");
+        combo("instanceRegionScope")->setCurrentIndex(2);
+        auto list = qobject_cast<QListWidget *>(formChild("instanceTopology"));
+        auto owner = combo("instanceRegionComponent");
+        auto filter = combo("instanceRegionFilter");
+        check(owner->count() == 3 && owner->itemData(2).toString().contains(
+                                         middle + "/" + copyId + "/"),
+              "component paths");
+        filter->setCurrentIndex(2);
+        wait(600);
+        auto matching = [&](QString text) {
+          QList<QListWidgetItem *> visible;
+          for (int i = 0; i < list->count(); ++i)
+            if (!list->item(i)->isHidden() &&
+                list->item(i)->text().contains(text))
+              visible << list->item(i);
+          return visible;
+        };
+        check(matching("(0, 40, 48)").size() == 2,
+              "expected two coincident faces");
+        mark("按子实例路径筛选镜像件，选取贴合面。切回全部，检查只选了一侧");
+        owner->setCurrentIndex(2);
+        wait(750);
+        auto rows = matching("(0, 40, 48)");
+        check(rows.size() == 1, "ambiguous face filter");
+        auto face = rows.front();
+        list->scrollToItem(face);
+        wait(350);
+        click(list->viewport(), list->visualItemRect(face).center());
+        owner->setCurrentIndex(0);
+        wait(740);
+        check(face->isSelected() && list->selectedItems().size() == 1 &&
+                  matching("(0, 40, 48)").size() == 2,
+              "lost face");
+        owner->setCurrentIndex(2);
+        auto add = [&](int dim, double x, QString point) {
+          filter->setCurrentIndex(4 - dim);
+          wait(550);
+          auto where = assemblyPoint(x, 40, 72);
+          auto global = surface->mapToGlobal(where);
+          pointer = mapFromGlobal(global);
+          for (auto type :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, where, global, Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                           : Qt::NoButton,
+                          Qt::ShiftModifier);
+            QApplication::sendEvent(surface, &e);
+          }
+          wait(700);
+          auto matches = matching(point);
+          check(matches.size() == 1 && matches.front()->isSelected(),
+                "nested pick " + point + " " + hint());
+        };
+        mark("仅在镜像件上按 Shift 加选贴合面的上边，再点选右端顶点");
+        add(1, 0, "(0, 40, 72)");
+        add(0, 15, "(15, 40, 72)");
+        mark("对照源部件局部顶点 (40, −15, "
+             "48)。恢复全部实例与全部类型，中键完成");
+        combo("instanceRegionCoordinates")->setCurrentIndex(1);
+        wait(850);
+        check(matching("(40, -15, 48)").size() == 1 &&
+                  matching("(40, -15, 48)").first()->isSelected(),
+              "local endpoint");
+        combo("instanceRegionCoordinates")->setCurrentIndex(0);
+        owner->setCurrentIndex(0);
+        filter->setCurrentIndex(0);
+        wait(820);
+        check(list->selectedItems().size() == 3, "mixed count");
+        QJsonObject expected;
+        for (auto row : list->selectedItems()) {
+          auto ref = row->data(Qt::UserRole + 1).toString();
+          check(ref.contains("@component:" + middle + "/" + copyId + "/") &&
+                    !ref.contains(original + "/"),
+                "wrong path " + ref);
+          expected[row->data(Qt::UserRole + 2).toString()] =
+              QJsonObject{{outer, QJsonArray{ref}}};
+        }
+        doneTool();
+        auto sets = find_root_item("Selections");
+        check(sets && sets->childCount() == 1, "missing nested set " + hint());
+        auto setId = key(sets->child(0));
+        auto verifyJoint = [&](int y, bool mesh) {
+          auto fields = rpcFields("Selections", setId);
+          check(key(item(0)) == outer &&
+                    fields["group_name"] == "MirrorJoint" &&
+                    fields["regions_by_dim"].toObject() == expected &&
+                    expected.size() == 3,
+                "MCP nested set changed");
+          button("instanceBuild");
+          wait(550);
+          check(hint().contains("构建完成"), "joint build " + hint());
+          gmsh::vectorpair solids, groups;
+          gmsh::model::getEntities(solids, 3);
+          check(solids.size() == 2, "two solids");
+          QSet<int> owners[2][3];
+          for (auto solid : solids) {
+            double a, b, c;
+            gmsh::model::occ::getCenterOfMass(3, solid.second, a, b, c);
+            int side = b > 40;
+            check(std::abs(b - (side ? y + 20 : 20)) < 1.e-5,
+                  "wrong solid centre");
+            gmsh::vectorpair roots{solid};
+            for (int d = 2; d >= 0; --d) {
+              gmsh::vectorpair children;
+              gmsh::model::getBoundary(roots, children, false, false, false);
+              for (auto child : children)
+                owners[side][d] << child.second;
+              roots = children;
+            }
+          }
+          gmsh::model::getPhysicalGroups(groups);
+          if (mesh)
+            gmsh::model::mesh::generate(3);
+          QSet<int> seen;
+          for (auto [dim, tag] : groups) {
+            std::string name;
+            gmsh::model::getPhysicalName(dim, tag, name);
+            if (name.rfind("MirrorJoint_", 0) != 0)
+              continue;
+            std::vector<int> tags;
+            gmsh::model::getEntitiesForPhysicalGroup(dim, tag, tags);
+            check(dim <= 2 && tags.size() == 1 && !owners[0][dim].isEmpty() &&
+                      owners[1][dim].contains(tags.front()) &&
+                      !owners[0][dim].contains(tags.front()),
+                  "wrong joint side");
+            double cx, cy, cz;
+            if (dim) {
+              gmsh::model::occ::getCenterOfMass(dim, tags.front(), cx, cy, cz);
+            } else {
+              std::vector<double> coords;
+              gmsh::model::getValue(0, tags.front(), {}, coords);
+              cx = coords.at(0);
+              cy = coords.at(1);
+              cz = coords.at(2);
+            }
+            check(std::hypot(cx - (dim ? 0 : 15), cy - y,
+                             cz - (dim == 2 ? 48 : 72)) < 1.e-5,
+                  "wrong joint coordinates");
+            seen << dim;
+            if (!mesh)
+              continue;
+            std::vector<size_t> ids;
+            std::vector<double> xyz;
+            gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids, xyz);
+            check(!ids.empty() && (dim || ids.size() == 1) &&
+                      xyz.size() == 3 * ids.size(),
+                  "joint nodes");
+            for (size_t i = 0; i < xyz.size(); i += 3)
+              check(std::abs(xyz[i + 1] - y) < 1.e-5 &&
+                        std::abs(xyz[i]) <= 15.00001 &&
+                        xyz[i + 2] >= 23.99999 && xyz[i + 2] <= 72.00001 &&
+                        (dim == 2 || std::abs(xyz[i + 2] - 72) < 1.e-5) &&
+                        (dim || std::abs(xyz[i] - 15) < 1.e-5),
+                    "misplaced joint nodes");
+            qInfo() << "E03G PASS nodes" << dim << ids.size() << "Y" << y;
+          }
+          check(seen.size() == 3, "three joint groups");
+          qInfo() << "E03G PASS mirror only, all three dimensions Y" << y;
+        };
+        mark("构建后分别遍历两个实体的边界，确认三组均只属于镜像件");
+        verifyJoint(40, false);
+        reload("coincident");
+        verifyJoint(40, false);
+        mcpCheck();
+        mark("回到源模型，把镜像件的 X 平移从 80 改成 100，原件不动");
+        switchTo(baseName);
+        module_tabs_->setCurrentIndex(5);
+        wait(650);
+        openRow(copyId);
+        wait(450);
+        numeric("translate_x", 100);
+        button("instanceOk");
+        check(data(1)["translate_x"].toDouble() == 100 &&
+                  key(item(0)) == original,
+              "move leaf");
+        mark("返回顶层，镜像件沿 Y 移动 20 mm。重建并核对三个成员仍属于副本");
+        switchTo("Top");
+        module_tabs_->setCurrentIndex(5);
+        wait(650);
+        verifyJoint(60, false);
+        mark("保存重开，生成三维网格。逐节点核对 Y=60，顶点为 (15, 60, 72)");
+        reload("moved-leaf");
+        verifyJoint(60, true);
+        mcpCheck();
+        qInfo("E03G PASS coincident mirror interface, three models, moved "
+              "child, reload and MCP");
+        qInfo("part_ui_e03_nested_boundary PASS");
+        return;
+      }
       if (batchB == 22) {
         mark("创建独立实例，网格尺寸为 6 mm。以点和法向定义镜像平面");
         beginInstance();
@@ -3686,32 +3945,6 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         mcpCheck();
         mcpWrite(id, 48, 1);
         mark("新建中间模型，引用已连续切分的两个实例，上移 11 mm");
-        auto subassembly = [&](QString name, QString original, double lift,
-                               double angle) {
-          button("caeModels");
-          button("createModel");
-          qobject_cast<QLineEdit *>(formChild("modelName"))->setText(name);
-          button("caeOK");
-          wait(750);
-          button("caeClose");
-          module_tabs_->setCurrentIndex(5);
-          wait();
-          button("instanceCreate");
-          button("fromModels");
-          auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
-          auto matches = list->findItems(original, Qt::MatchExactly);
-          check(matches.size() == 1, "reference " + original);
-          click(list->viewport(),
-                list->visualItemRect(matches.first()).center());
-          wait(670);
-          group();
-          numeric("translate_z", lift);
-          if (angle)
-            numeric("rotate_z", angle);
-          button("instanceOk");
-          check(count() == 1 && data(0)["type"] == "ModelInstance",
-                "nested member");
-        };
         subassembly("Middle", active_model_name_, 11, 0);
         mark("顶层再引用中间模型，绕 Z 旋转 90°，上移 13 mm");
         subassembly("Top", "Middle", 13, 90);
@@ -4411,19 +4644,6 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       mark("顶层绕 Z 旋转 90° 并上移 13 mm，重开后核对六体质心");
       reload("nested");
       nested(48);
-      auto switchTo = [&](QString name) {
-        auto model = findChild<QComboBox *>("workContextModel");
-        int index = model->findText(name);
-        check(index >= 0, "model switch " + name + " available " +
-                              database_models().join(","));
-        model->showPopup();
-        wait(550);
-        auto view = model->view();
-        click(view->viewport(),
-              view->visualRect(model->model()->index(index, 0)).center());
-        wait(950);
-        check(active_model_name_ == name, "wrong model");
-      };
       mark("回到源模型，阻止反向循环引用，确认原阵列保持六件");
       switchTo(baseName);
       chooseModel("Top");

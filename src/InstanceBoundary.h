@@ -77,4 +77,20 @@ inline TopoDS_Shape place(const TopoDS_Shape &s, const QVariantMap &d) {
                                        d.value("translate_z").toDouble()));
   return BRepBuilderAPI_GTransform(s, transform, true).Shape();
 }
+
+// Keep nested references in the source part frame. The path is the ordered
+// chain of instance IDs plus the part ID, independent of labels and poses.
+inline QString reference(const TopoDS_Shape &s, int dim, const QString &path) {
+  auto ref = key(s, dim);
+  return path.isEmpty() ? ref : ref + "@component:" + path;
+}
+inline QString component(const QString &ref) {
+  return ref.section("@component:", 1);
+}
+inline TopoDS_Shape inModel(TopoDS_Shape shape, const QVariantMap &leaf) {
+  shape = place(shape, leaf);
+  for (const auto &pose : leaf.value("parent_poses").toList())
+    shape = place(shape, pose.toMap());
+  return shape;
+}
 } // namespace gmp::instance_boundary

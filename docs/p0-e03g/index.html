@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E03G · 在三级装配中分清重合边界的归属 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E03G</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E03G · 在三级装配中分清重合边界的归属</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E03G.mp4", "sha256": "d52f2e8450514f92ec74f0c25b9a69eea9703e2485d21ae0560ee2b6e88447c9", "groups": [{"id": "nestedboundary", "title": "三级装配重合边界", "start": 0.0}], "rows": [{"id": "E03G-01", "group": "nestedboundary", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E03G-02", "group": "nestedboundary", "title": "创建偏心矩形部件，拉伸 48 mm", "start": 2.4, "end": 7.8}, {"id": "E03G-03", "group": "nestedboundary", "title": "创建独立实例，种子 6 mm。保留原件，沿 X=40 的平面镜像", "start": 7.8, "end": 13.9}, {"id": "E03G-04", "group": "nestedboundary", "title": "中间模型引用两件，上移 11 mm。顶层再上移 13 mm，绕 Z 转 90°", "start": 13.9, "end": 26.55}, {"id": "E03G-05", "group": "nestedboundary", "title": "创建 MirrorJoint，选中整个子装配。两件在 Y=40 处贴合", "start": 26.55, "end": 29.45}, {"id": "E03G-06", "group": "nestedboundary", "title": "按子实例路径筛选镜像件，选取贴合面。切回全部，检查只选了一侧", "start": 29.45, "end": 31.85}, {"id": "E03G-07", "group": "nestedboundary", "title": "仅在镜像件上按 Shift 加选贴合面的上边，再点选右端顶点", "start": 31.85, "end": 34.45}, {"id": "E03G-08", "group": "nestedboundary", "title": "对照源部件局部顶点 (40, −15, 48)。恢复全部实例与全部类型，中键完成", "start": 34.45, "end": 36.85}, {"id": "E03G-09", "group": "nestedboundary", "title": "构建后分别遍历两个实体的边界，确认三组均只属于镜像件", "start": 36.85, "end": 41.6}, {"id": "E03G-10", "group": "nestedboundary", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 41.6, "end": 45.2}, {"id": "E03G-11", "group": "nestedboundary", "title": "回到源模型，把镜像件的 X 平移从 80 改成 100，原件不动", "start": 45.2, "end": 49.2}, {"id": "E03G-12", "group": "nestedboundary", "title": "返回顶层，镜像件沿 Y 移动 20 mm。重建并核对三个成员仍属于副本", "start": 49.2, "end": 53.4}, {"id": "E03G-13", "group": "nestedboundary", "title": "保存重开，生成三维网格。逐节点核对 Y=60，顶点为 (15, 60, 72)", "start": 53.4, "end": 56.6}, {"id": "E03G-14", "group": "nestedboundary", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 56.6, "end": 60.55}]}, docs={"nestedboundary": "<h1 id=\"e03g--在三级装配中分清重合边界的归属\">E03G · 在三级装配中分清重合边界的归属<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"checks.txt\">定向测试和 MCP 回执<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端对照<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余工作<\/a><\/p>\n<p>对照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-asmconceptsmodelinstancesinp.htm\">模型实例<\/a>与<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-setconcdifference.htm\">装配集<\/a>。在主装配中整体定位模型实例。要改变其中一个零件的位置，先在上下文栏切回引用的源模型，再返回主装配核对更新。路径筛选、镜像入口和物理组名是本端实现，双端验收另记实际菜单与提示。<\/p>\n<h2 id=\"跟片操作\">跟片操作<\/h2>\n<ol type=\"1\">\n<li>画矩形 (0, −15) 至 (40, 15)，拉伸 48 mm。创建独立实例，网格尺寸 6 mm。以偏移 40 mm 的 YZ 平面镜像并保留原件。两件在 X=40 贴合。<\/li>\n<li>新建 Middle，从模型创建实例，引用源模型并上移 11 mm。新建 Top，引用 Middle，绕 Z 旋转 90° 并上移 13 mm。两件现在在 Y=40 贴合。<\/li>\n<li>装配 → 创建集。点击实例，中键完成。命名为 MirrorJoint，勾选选择局部区域，选择几何范围和面类型。全部实例中应有两个质心同为 (0, 40, 48) 的面。<\/li>\n<li>按路径筛选镜像副本。在列表点贴合面，切回全部实例应只选中一面。再筛选副本，依次切换到边、顶点，在视口按 Shift 加选上边和端点。切换到局部坐标，检查端点为 (40, −15, 48)。切回装配坐标、全部实例与全部类型，确认共三项，中键完成。<\/li>\n<li>构建装配，保存后重开再构建。仅比较坐标不能判定选中哪一侧。定向用例从两个实体分别向下遍历，逐组断言成员在副本边界中，且不在原件边界中。<\/li>\n<li>在上下文栏切回源模型，编辑镜像件，将 X 平移从 80 改为 100 mm。回到 Top 重建，原件不动，副本沿装配 Y 方向移动 20 mm。保存重开后生成三维网格，三个物理组中所有节点都应满足 Y=60。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>物理组<\/th>\n<th>贴合时的质心或顶点<\/th>\n<th>移动后的位置，单位 mm<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>MirrorJoint_faces<\/td>\n<td>(0, 40, 48)<\/td>\n<td>(0, 60, 48)<\/td>\n<\/tr>\n<tr>\n<td>MirrorJoint_edges<\/td>\n<td>(0, 40, 72)<\/td>\n<td>(0, 60, 72)<\/td>\n<\/tr>\n<tr>\n<td>MirrorJoint_vertices<\/td>\n<td>(15, 40, 72)<\/td>\n<td>(15, 60, 72)<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"复验范围\">复验范围<\/h2>\n<p>仓库定向巡览过滤词为 <code>part_ui_e03_nested_boundary<\/code>。录像使用 Qt 点击事件和控件设值。程序检查重开前后实例路径和几何引用，读取 Gmsh 实体归属及网格坐标，并在两次重开后通过独立 MCP 进程比对当前会话。项目存储复测命令为 <code>ctest --test-dir build -R '^gmp_project_store$' --output-on-failure<\/code>。<\/p>\n<p>本例验证在顶层新建的集合。引用模型原有集合与表面的整树继承、同一子实例内的几何歧义、源形状改变后的迁移、实际载荷求解和双端实机验收仍需独立验证。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

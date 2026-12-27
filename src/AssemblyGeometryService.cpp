@@ -56,6 +56,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
       QString source;
       QMap<int, QMap<QString, std::vector<int>>> regions;
       QMap<int, QMap<QString, instance_boundary::Measure>> boundaries;
+      QMap<QString, gmsh::vectorpair> componentRoots;
       std::vector<int> shells;
       QString name;
       int dim = -1;
@@ -65,7 +66,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
     QList<QPair<gmsh::vectorpair, double>> childSeeds;
-    QMap<QString, QMap<int, QSet<QString>>> requested;
+    using BoundaryKeys = QMap<int, QSet<QString>>;
+    QMap<QString, QMap<QString, BoundaryKeys>> requested;
     QMap<QString, QSet<int>> localInstances;
     for (const auto &set : sets) {
       const auto members = set.toMap().value("instance_regions").toMap();
@@ -73,7 +75,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
       for (auto i = members.cbegin(); i != members.cend(); ++i)
         for (const auto &ref : i.value().toStringList()) {
           if (ref.startsWith("@boundary:") && dim >= 0 && dim <= 2)
-            requested[i.key()][dim].insert(ref);
+            requested[i.key()][instance_boundary::component(ref)][dim].insert(
+                ref);
           else
             localInstances[i.key()].insert(dim);
         }
@@ -275,35 +278,48 @@ AssemblyGeometryService::build(const QVariantList &instances,
           bindRegions(child, entities, partitioned, origins, dim);
         // Resolve only the requested boundary references on the current
         // source BREP. Reject ambiguous signatures instead of reusing a tag.
-        if (requested.contains(group.id)) {
+        const auto path =
+            model ? child.value("component_path").toString() : QString();
+        const auto byPath = requested.value(group.id);
+        if (byPath.contains(path) || byPath.contains(QString())) {
           auto shape = partitioned;
           BRep_Builder builder;
           if (shape.IsNull() &&
               !BRepTools::Read(shape, source.toUtf8().constData(), builder))
             throw std::runtime_error("无法读取边界几何");
-          if (model) {
-            shape = instance_boundary::place(shape, child);
-            for (const auto &pose : child.value("parent_poses").toList())
-              shape = instance_boundary::place(shape, pose.toMap());
-          }
-          const auto &wanted = requested[group.id];
-          for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
-            int dim = it.key();
-            TopTools_IndexedMapOfShape shapes;
-            instance_boundary::map(shape, dim, shapes);
-            for (int i = 1; i <= shapes.Extent(); ++i) {
-              const auto &part = shapes(i);
-              if (dim == 1 && BRep_Tool::Degenerated(TopoDS::Edge(part)))
-                continue;
-              auto key = instance_boundary::key(part, dim);
-              if (!it->contains(key))
-                continue;
-              if (group.boundaries[dim].contains(key))
-                throw std::runtime_error("实例边界存在重合项，请重新选取");
-              group.boundaries[dim][key] = instance_boundary::measure(
-                  instance_boundary::place(part, instance), dim);
+          auto resolve = [&](const TopoDS_Shape &sourceShape,
+                             const QString &owner) {
+            const auto wanted = byPath.value(owner);
+            for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
+              int dim = it.key();
+              TopTools_IndexedMapOfShape shapes;
+              instance_boundary::map(sourceShape, dim, shapes);
+              for (int i = 1; i <= shapes.Extent(); ++i) {
+                const auto &part = shapes(i);
+                if (dim == 1 && BRep_Tool::Degenerated(TopoDS::Edge(part)))
+                  continue;
+                auto key = instance_boundary::reference(part, dim, owner);
+                if (!it->contains(key))
+                  continue;
+                if (group.boundaries[dim].contains(key))
+                  throw std::runtime_error("实例边界存在重合项，请重新选取");
+                auto placed = owner.isEmpty()
+                                  ? part
+                                  : instance_boundary::inModel(part, child);
+                group.boundaries[dim][key] = instance_boundary::measure(
+                    instance_boundary::place(placed, instance), dim);
+              }
             }
+          };
+          if (!path.isEmpty() && byPath.contains(path)) {
+            group.componentRoots.insert(path, entities);
+            resolve(shape, path);
           }
+          // Older nested sets used the combined shape's coordinates.
+          // Resolve those only when still unique across the entire model.
+          if (byPath.contains(QString()))
+            resolve(model ? instance_boundary::inModel(shape, child) : shape,
+                    {});
         }
         if (model) {
           place(child, entities);
@@ -346,30 +362,48 @@ AssemblyGeometryService::build(const QVariantList &instances,
     for (auto &group : instance_groups) {
       if (group.boundaries.empty())
         continue;
-      QMap<int, QSet<int>> levels;
-      for (int tag : group.tags)
-        levels[group.dim].insert(tag);
-      for (int tag : group.shells)
-        levels[2].insert(tag);
-      for (int dim = group.dim; dim > 0; --dim) {
-        gmsh::vectorpair roots, children;
-        for (int tag : levels.value(dim))
-          roots.emplace_back(dim, tag);
-        gmsh::model::getBoundary(roots, children, false, false, false);
-        for (auto [d, tag] : children)
-          levels[d].insert(std::abs(tag));
-      }
+      // Coincident interfaces can have identical centres, areas and bounds.
+      // Descend from the exact leaf's roots after placement, once per leaf.
+      using Levels = QMap<int, QSet<int>>;
+      QMap<QString, Levels> cached;
+      auto candidatesFor = [&](const QString &path, int dim) {
+        if (!cached.contains(path)) {
+          auto &levels = cached[path];
+          if (path.isEmpty()) {
+            for (int tag : group.tags)
+              levels[group.dim].insert(tag);
+            for (int tag : group.shells)
+              levels[2].insert(tag);
+          } else {
+            for (auto [d, tag] : group.componentRoots.value(path))
+              levels[d].insert(tag);
+          }
+          const auto freeFaces = levels.value(2);
+          for (int d = group.dim; d > 0; --d) {
+            gmsh::vectorpair roots, children;
+            for (int tag : levels.value(d))
+              roots.emplace_back(d, tag);
+            if (!roots.empty())
+              gmsh::model::getBoundary(roots, children, false, false, false);
+            for (auto [childDim, tag] : children)
+              levels[childDim].insert(std::abs(tag));
+          }
+          levels[2].subtract(freeFaces);
+        }
+        return cached[path].value(dim);
+      };
       // Transformations can renumber lower-dimensional OCC entities.
       // Search the placed instance only, including shared interior faces.
       for (auto it = group.boundaries.cbegin(); it != group.boundaries.cend();
            ++it) {
         const int dim = it.key();
-        QSet<int> claimed;
-        auto candidates = levels.value(dim);
-        if (dim == 2)
-          for (int shell : group.shells)
-            candidates.remove(shell);
+        // An old assembly-frame set and a new path-qualified set may
+        // intentionally reference the same physical entity.
+        QMap<QString, QSet<int>> claimedByPath;
         for (auto req = it->cbegin(); req != it->cend(); ++req) {
+          const auto path = instance_boundary::component(req.key());
+          auto &claimed = claimedByPath[path];
+          const auto candidates = candidatesFor(path, dim);
           int match = -1;
           for (int tag : candidates) {
             double x, y, z, mass = 0;

@@ -1,0 +1,13 @@
+part_ui_e03_nested_boundary
+E03G PASS mirror only, all three dimensions Y 40
+E03G PASS mirror only, all three dimensions Y 40
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 2
+E03G PASS mirror only, all three dimensions Y 60
+E03G PASS nodes 0 1 Y 60
+E03G PASS nodes 1 6 Y 60
+E03G PASS nodes 2 66 Y 60
+E03G PASS mirror only, all three dimensions Y 60
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 2
+E03G PASS coincident mirror interface, three models, moved child, reload and MCP
+part_ui_e03_nested_boundary PASS
+1/1 Test #4: gmp_project_store ................   Passed    1.08 sec
