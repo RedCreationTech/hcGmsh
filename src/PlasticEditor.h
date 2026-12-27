@@ -2,78 +2,227 @@
 #include "PlasticTable.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QToolButton>
 
 namespace gmp {
 class PlasticEditor final : public QWidget {
-  QCheckBox *rate = new QCheckBox("使用应变率相关数据");
-  QCheckBox *temp = new QCheckBox("使用温度相关数据");
-  QSpinBox *fields = new QSpinBox;
-  QTableWidget *table = new QTableWidget(0, 9);
+  bool cyclic;
+  QFormLayout *layout = new QFormLayout(this);
+  QHBoxLayout *details = new QHBoxLayout;
+  QComboBox *hardening = new QComboBox, *mode = new QComboBox;
+  QSpinBox *count = new QSpinBox, *fields = new QSpinBox;
+  QCheckBox *rate = new QCheckBox("使用应变率相关数据"),
+            *temp = new QCheckBox("使用温度相关数据"),
+            *range = new QCheckBox("使用应变范围相关数据"),
+            *useParameters = new QCheckBox("使用参数");
+  QToolButton *options = new QToolButton;
+  QVariantMap law;
+  QTableWidget *table = new QTableWidget(0, 30);
+  // Stable logical columns preserve cell values while dependencies and
+  // backstresses are toggled. Only these visible columns are committed.
+  QList<int> active;
+  PlasticTable config() const {
+    PlasticTable t;
+    t.model = cyclic ? "CYCLIC" : hardening->currentData().toString();
+    if (t.combined()) {
+      t.type = mode->currentData().toString();
+      t.backstresses = count->value();
+      t.range = t.stabilized() && range->isChecked();
+    } else if (cyclic)
+      t.type = useParameters->isChecked() ? "PARAMETERS" : "TABULAR";
+    t.rate = t.model == "ISOTROPIC" && rate->isChecked();
+    t.temperature = temp->isChecked();
+    t.fields = t.model == "KINEMATIC" ? 0 : fields->value();
+    return t;
+  }
 
   void columns() {
-    // Hide instead of deleting columns, so toggling an option back on
-    // before accepting the dialog preserves the current edits.
-    table->setColumnHidden(2, !rate->isChecked());
-    table->setColumnHidden(3, !temp->isChecked());
-    for (int i = 4; i < table->columnCount(); ++i)
-      table->setColumnHidden(i, i >= 4 + fields->value());
+    const auto t = config();
+    layout->setRowVisible(hardening, !cyclic);
+    layout->setRowVisible(details, t.combined());
+    layout->setRowVisible(useParameters, cyclic);
+    layout->setRowVisible(fields, t.model != "KINEMATIC");
+    options->setVisible(t.combined());
+    options->setText(law.empty() ? "子选项 ▾" : "子选项 · 循环硬化 ✓");
+    range->setVisible(t.stabilized());
+    rate->setVisible(t.model == "ISOTROPIC");
+    active = {0};
+    QStringList labels;
+    labels << (cyclic           ? "等效应力 (Pa)"
+               : t.parameters() ? "初始屈服应力 (Pa)"
+                                : "屈服应力 (Pa)");
+    if (t.parameters()) {
+      for (int i = 0; i < t.backstresses; ++i) {
+        active << 10 + 2 * i << 11 + 2 * i;
+        labels << (cyclic ? "Q∞ (Pa)" : QString("C%1 (Pa)").arg(i + 1))
+               << (cyclic ? "b" : QString("γ%1").arg(i + 1));
+      }
+    } else {
+      active << 1;
+      labels << (cyclic ? "等效塑性应变" : "塑性应变");
+    }
+    if (t.rate) {
+      active << 2;
+      labels << "应变率";
+    }
+    if (t.range) {
+      active << 9;
+      labels << "应变范围";
+    }
+    if (t.temperature) {
+      active << 3;
+      labels << "温度";
+    }
+    for (int i = 0; i < t.fields; ++i) {
+      active << 4 + i;
+      labels << QString("场变量 %1").arg(i + 1);
+    }
+    auto header = table->horizontalHeader();
+    for (int c = 0; c < table->columnCount(); ++c)
+      table->setColumnHidden(c, !active.contains(c));
+    for (int j = 0; j < active.size(); ++j) {
+      int c = active[j];
+      table->setHorizontalHeaderItem(c, new QTableWidgetItem(labels[j]));
+      header->moveSection(header->visualIndex(c), j);
+    }
+    table->setColumnWidth(0, t.parameters() && !cyclic ? 144 : 112);
+    if (table->currentColumn() >= 0 &&
+        table->isColumnHidden(table->currentColumn()))
+      table->setCurrentCell(table->currentRow(), 0);
+    updateGeometry();
+  }
+
+  void editLaw() {
+    auto dialog = new QDialog(this);
+    dialog->setWindowTitle("子选项编辑器 · 循环硬化");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowModality(Qt::WindowModal);
+    auto box = new QVBoxLayout(dialog);
+    auto editor = new PlasticEditor(law, true);
+    box->addWidget(editor);
+    auto error = new QLabel;
+    error->setObjectName("cyclicError");
+    error->setStyleSheet("color:#ad341a");
+    box->addWidget(error);
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("cyclicOk");
+    buttons->button(QDialogButtonBox::Cancel)->setObjectName("cyclicCancel");
+    buttons->button(QDialogButtonBox::Ok)->setText("确定");
+    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    box->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      QVariantMap draft;
+      auto why = editor->read(draft);
+      if (!why.isEmpty()) {
+        error->setText(why);
+        return;
+      }
+      law = draft;
+      columns();
+      dialog->accept();
+    });
+    dialog->open();
   }
 
 public:
-  explicit PlasticEditor(const QVariantMap &behavior) {
-    auto original = PlasticTable::fromBehavior(behavior);
-    auto l = new QFormLayout(this);
-    l->setContentsMargins(0, 0, 0, 0);
-    l->setVerticalSpacing(3);
-    auto hardening = new QComboBox;
-    hardening->setObjectName("plasticHardening");
-    hardening->addItem("各向同性");
-    l->addRow("硬化", hardening);
-    rate->setObjectName("plasticRate");
-    temp->setObjectName("plasticTemperature");
-    rate->setChecked(original.rate);
-    temp->setChecked(original.temperature);
-    l->addRow(rate, temp);
-    fields->setObjectName("plasticFields");
+  explicit PlasticEditor(const QVariantMap &data, bool suboption = false)
+      : cyclic(suboption), law(data.value("cyclic_hardening").toMap()) {
+    const auto t = PlasticTable::fromBehavior(data);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setVerticalSpacing(3);
+    auto prefix = QString(cyclic ? "cyclic" : "plastic");
+    hardening->setObjectName(prefix + "Hardening");
+    hardening->addItem("各向同性", "ISOTROPIC");
+    hardening->addItem("随动", "KINEMATIC");
+    hardening->addItem("多线性随动", "MULTILINEAR KINEMATIC");
+    hardening->addItem("组合", "COMBINED");
+    hardening->setCurrentIndex(hardening->findData(t.model));
+    layout->addRow("硬化", hardening);
+    mode->setObjectName(prefix + "Mode");
+    mode->addItem("半循环", "HALF CYCLE");
+    mode->addItem("参数", "PARAMETERS");
+    mode->addItem("稳定循环", "STABILIZED");
+    mode->setCurrentIndex(mode->findData(t.type));
+    count->setObjectName(prefix + "Backstresses");
+    count->setRange(1, 10);
+    count->setValue(t.backstresses);
+    details->addWidget(mode);
+    details->addWidget(new QLabel("背应力数"));
+    details->addWidget(count);
+    options->setObjectName(prefix + "Options");
+    options->setPopupMode(QToolButton::InstantPopup);
+    auto menu = new QMenu(options);
+    options->setMenu(menu);
+    auto edit = menu->addAction("循环硬化…");
+    edit->setObjectName(prefix + "Cyclic");
+    connect(edit, &QAction::triggered, this, &PlasticEditor::editLaw);
+    auto removeLaw = menu->addAction("移除循环硬化");
+    connect(menu, &QMenu::aboutToShow, this,
+            [=] { removeLaw->setEnabled(!law.empty()); });
+    connect(removeLaw, &QAction::triggered, this, [this] {
+      law.clear();
+      columns();
+    });
+    details->addWidget(options);
+    layout->addRow("数据类型", details);
+    rate->setObjectName(prefix + "Rate");
+    temp->setObjectName(prefix + "Temperature");
+    range->setObjectName(prefix + "Range");
+    useParameters->setObjectName(prefix + "Parameters");
+    rate->setChecked(t.rate);
+    range->setChecked(t.range);
+    temp->setChecked(t.temperature);
+    useParameters->setChecked(t.parameters());
+    auto switches = new QHBoxLayout;
+    switches->addWidget(rate);
+    switches->addWidget(range);
+    switches->addWidget(temp);
+    switches->addStretch();
+    layout->addRow(switches);
+    fields->setObjectName(prefix + "Fields");
     fields->setRange(0, 5);
-    fields->setValue(original.fields);
-    l->addRow("场变量个数", fields);
-    connect(rate, &QCheckBox::toggled, this, &PlasticEditor::columns);
-    connect(temp, &QCheckBox::toggled, this, &PlasticEditor::columns);
-    connect(fields, &QSpinBox::valueChanged, this, &PlasticEditor::columns);
-    table->setObjectName("plasticTable");
-    table->setHorizontalHeaderLabels({"屈服应力 (Pa)", "塑性应变", "应变率",
-                                      "温度", "场变量 1", "场变量 2",
-                                      "场变量 3", "场变量 4", "场变量 5"});
-    table->setMinimumWidth(450);
-    table->setFixedHeight(148);
-    table->horizontalHeader()->setMinimumSectionSize(95);
-    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    fields->setValue(t.fields);
+    layout->addRow("场变量个数", fields);
+    layout->addRow(useParameters);
+    for (auto box : {rate, temp, range, useParameters})
+      connect(box, &QCheckBox::toggled, this, &PlasticEditor::columns);
+    for (auto spin : {count, fields})
+      connect(spin, &QSpinBox::valueChanged, this, &PlasticEditor::columns);
+    for (auto combo : {hardening, mode})
+      connect(combo, &QComboBox::currentIndexChanged, this,
+              &PlasticEditor::columns);
+    table->setObjectName(prefix + "Table");
+    table->setMinimumWidth(cyclic ? 485 : 690);
+    table->setFixedHeight(145);
+    table->horizontalHeader()->setMinimumSectionSize(80);
+    table->horizontalHeader()->setDefaultSectionSize(100);
+    table->horizontalHeader()->setStretchLastSection(true);
     table->verticalHeader()->setDefaultSectionSize(24);
-    table->setRowCount(original.rows.empty() ? 1 : original.rows.size());
+    table->setRowCount(t.rows.empty() ? 1 : t.rows.size());
+    layout->addRow(table);
     columns();
-    for (int i = 0; i < original.rows.size(); ++i) {
-      int j = 0;
-      for (int c = 0; c < table->columnCount(); ++c)
-        if (!table->isColumnHidden(c))
-          table->setItem(i, c,
-                         new QTableWidgetItem(original.rows[i].value(j++)));
-    }
-    l->addRow(table);
-    auto add = new QPushButton("插入行");
-    auto remove = new QPushButton("删除行");
-    add->setObjectName("plasticAdd");
-    remove->setObjectName("plasticRemove");
+    for (int i = 0; i < t.rows.size(); ++i)
+      for (int j = 0; j < active.size(); ++j)
+        table->setItem(i, active[j], new QTableWidgetItem(t.rows[i].value(j)));
+    auto add = new QPushButton("插入行"), remove = new QPushButton("删除行");
+    add->setObjectName(prefix + "Add");
+    remove->setObjectName(prefix + "Remove");
     auto controls = new QHBoxLayout;
     controls->addWidget(add);
     controls->addWidget(remove);
     controls->addStretch();
-    l->addRow(controls);
+    layout->addRow(controls);
     connect(add, &QPushButton::clicked, this, [this] {
       int i =
           table->currentRow() < 0 ? table->rowCount() : table->currentRow() + 1;
@@ -85,26 +234,25 @@ public:
             [this] { table->removeRow(table->currentRow()); });
   }
   QString read(QVariantMap &out) const {
-    PlasticTable t;
-    t.rate = rate->isChecked();
-    t.temperature = temp->isChecked();
-    t.fields = fields->value();
-    if (!table->rowCount())
-      return "请至少输入一行塑性数据";
+    auto t = config();
     for (int i = 0; i < table->rowCount(); ++i) {
       QStringList row;
-      for (int c = 0; c < table->columnCount(); ++c)
-        if (!table->isColumnHidden(c)) {
-          auto cell = table->item(i, c);
-          row << (cell ? cell->text() : QString());
-        }
+      for (int c : active) {
+        auto cell = table->item(i, c);
+        row << (cell ? cell->text() : QString());
+      }
       auto why = t.append(row);
       if (!why.isEmpty()) {
         table->selectRow(i);
         return QString("第 %1 行 · %2").arg(i + 1).arg(why);
       }
     }
+    auto why = t.complete();
+    if (!why.isEmpty())
+      return why;
     out = t.behavior();
+    if (t.combined() && !law.empty())
+      out["cyclic_hardening"] = law;
     return {};
   }
 };

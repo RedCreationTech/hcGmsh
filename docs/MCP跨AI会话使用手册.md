@@ -484,6 +484,14 @@ Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载�
 
 应有 LEFT.BODY 与 RIGHT.BODY 两个体域。cae_behavior.kind 为 2，plastic_rate 与 plastic_temperature 均开启，列顺序为屈服应力、塑性应变、应变率、温度。若存在 plastic_fields，其数值为后续场变量列数。表中共 8 行，最后一行为 310000000, 0.02, 10, 200。密度约 7850 kg/m³。材料已读回并不表示当前 MOOSE 接口能计算此行为。
 
+### AB　核对组合硬化与循环硬化子选项
+
+按 [E07N 组合硬化](p0-e07n/verification.md)编辑 Steel，保存重开后向已连接的 AI 会话输入以下指令。
+
+> 用 cae_session_get 确认工程与会话，只读调用 cae_model_read 查看 Materials 和 Sections。找到 Steel，检查两个体域，列出 cae_behavior 主表及 cyclic_hardening 子表。按温度配对，输出 C1、γ1、C2、γ2、Q∞ 和 b。只把应力量从 Pa 换为 MPa。不要保存修改、启动计算或提交作业。
+
+主表的 plastic_hardening 应为 COMBINED，plastic_data_type 为 PARAMETERS，plastic_backstresses 为 2。主表 data 顺序为初始应力、C1、γ1、C2、γ2、温度。子表 cyclic_hardening.data 顺序为等效应力、Q∞、b、温度。20 度行的 C1 为 16000 MPa，γ1 为 120，Q∞ 为 −30 MPa，b 为 8。若只确认子选项再取消材料，C1 和 Q∞ 应保持 15000 与 −25 MPa。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

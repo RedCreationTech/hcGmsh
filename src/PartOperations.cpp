@@ -4429,7 +4429,7 @@ class PartOperations final : public QWidget {
     l->addRow(menus);
     menus->show();
     l->addRow("材料行为", type);
-    auto props = original["cae_behavior"].toMap();
+    const auto props = original["cae_behavior"].toMap();
     auto plasticEditor =
         new PlasticEditor(props["kind"].toInt() == 2 ? props : QVariantMap{});
     l->addRow(plasticEditor);
@@ -4540,6 +4540,8 @@ class PartOperations final : public QWidget {
                    std::min(frame.top(), room.bottom() - frame.height() + 1));
       dialog->move(frame.left(), top);
     };
+    connect(plasticEditor->findChild<QComboBox *>("plasticHardening"),
+            &QComboBox::currentIndexChanged, dialog, fitMaterial);
     auto toggle = [=](int idx) {
       bool elastic = idx == 0 || idx == 2 || idx == 6;
       l->setRowVisible(E, elastic);
@@ -5266,6 +5268,15 @@ class PartOperations final : public QWidget {
       auto cards = PlasticTable::fromBehavior(props).keywords();
       require(!cards.isEmpty(), "请检查塑性数据表");
       lines << cards;
+      if (props.contains("cyclic_hardening")) {
+        const auto law =
+            PlasticTable::fromBehavior(props["cyclic_hardening"].toMap());
+        const auto extra = law.keywords();
+        require(law.cyclic() && props["plastic_hardening"] == "COMBINED" &&
+                    !extra.empty(),
+                "请检查循环硬化子选项");
+        lines << extra;
+      }
     } else if (k >= 3 && k <= 5)
       lines << QStringList{"*HYPERELASTIC, NEO HOOKE", "*HYPERFOAM, N=1",
                            "*ELASTIC, TYPE=ANISOTROPIC"}[k - 3]

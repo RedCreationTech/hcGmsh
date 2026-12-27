@@ -78,7 +78,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "equalinterval",
                               "smoothstep",
                               "analytic",
-                              "plastic"}[scenario],
+                              "plastic",
+                              "cyclic"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -110,7 +111,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 31   ? "E07M"
+      qInfo().noquote() << (scenario == 32   ? "E07N"
+                            : scenario == 31 ? "E07M"
                             : scenario == 30 ? "E07L"
                             : scenario == 29 ? "E07K"
                             : scenario == 28 ? "E07J"
@@ -610,7 +612,7 @@ $EndElements
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
-      scenario == 29 || scenario == 30 || scenario == 31) {
+      scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1781,6 +1783,206 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 32) {
+      mark("文件 → 导入模型。打开 e07-cyclic.inp，检查 Steel "
+           "的组合硬化和循环硬化");
+      importDeck(src, "e07-cyclic.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(report->find("组合硬化 · 参数 · 背应力 2") &&
+                report->toPlainText().contains("循环硬化 · 参数 · 2 行") &&
+                !report->toPlainText().contains("未导入 *CYCLIC"),
+            report->toPlainText());
+      select("inpModelE", 2);
+      wait(830);
+      button("inpModelOk");
+      wait(860);
+      module(2);
+      auto inspect = [&](QString c, QString q) {
+        auto mat = params("Materials");
+        const auto b = mat["cae_behavior"].toMap();
+        const auto law = b["cyclic_hardening"].toMap();
+        check(b["plastic_hardening"] == "COMBINED" &&
+                  b["plastic_data_type"] == "PARAMETERS" &&
+                  b["plastic_backstresses"].toInt() == 2 &&
+                  mat["block"] == "LEFT.BODY RIGHT.BODY" &&
+                  b["data"].toString().startsWith("250000000, " + c +
+                                                  ", 120, 2500000000, 0, 20") &&
+                  law["data"].toString().startsWith("250000000, " + q +
+                                                    ", 8, 20"),
+              "Steel " + b["data"].toString() + " " + law["data"].toString());
+        auto in = MooseInputGenerator::generate(generator_input());
+        check(in.errors.join(" ").contains("MOOSE 接口不支持") &&
+                  !in.materials.contains("ComputeIsotropicElasticityTensor"),
+              "solver guard");
+        auto request = scope();
+        request["kind"] = "Materials";
+        auto objects =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects.first()
+                          .toObject()["params"]
+                          .toObject()["cae_behavior"]
+                          .toObject() == QJsonObject::fromVariantMap(b),
+              "MCP behavior");
+      };
+      inspect("15000000000", "-25000000");
+      auto visible = [&](QString name) {
+        auto w = get(name);
+        check(rect().contains(
+                  QRect(mapFromGlobal(w->mapToGlobal(QPoint())), w->size())) &&
+                  w->height() > 10,
+              "outside " + name);
+      };
+      auto edit = [&] {
+        model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+        wait(550);
+        button("editElastic");
+        visible("materialOk");
+        check(!qobject_cast<QCheckBox *>(get("materialAdvanced"))->isChecked(),
+              "empty advanced fields");
+        auto t = qobject_cast<QTableWidget *>(get("plasticTable"));
+        check(t->rowCount() == 2 &&
+                  t->horizontalHeader()->visualIndex(10) == 1 &&
+                  t->horizontalHeader()->visualIndex(3) == 5 &&
+                  t->item(0, 11)->text() == "120" &&
+                  t->item(1, 12)->text() == "1800000000" &&
+                  t->item(0, 13)->text() == "0",
+              "table columns");
+        return t;
+      };
+      auto entry = [&](QTableWidget *t, int col, QString value) {
+        auto item = t->item(0, col);
+        check(item != nullptr, "cell");
+        t->scrollToItem(item);
+        click(t->viewport(), t->visualItemRect(item).center());
+        item->setText(value);
+        wait(610);
+      };
+      auto suboption = [&] {
+        auto tool = qobject_cast<QToolButton *>(get("plasticOptions"));
+        auto menu = tool->menu();
+        auto action = menu->findChild<QAction *>("plasticCyclic");
+        check(action != nullptr, "cyclic action");
+        menu->popup(tool->mapToGlobal(QPoint(0, tool->height())));
+        wait(660);
+        click(menu, menu->actionGeometry(action).center());
+        visible("cyclicOk");
+        return qobject_cast<QTableWidget *>(get("cyclicTable"));
+      };
+      mark("属性 → 编辑 Steel。核对两组 C 和 γ。将背应力数增至 "
+           "3，空列应阻止保存");
+      auto t = edit();
+      auto n = qobject_cast<QSpinBox *>(get("plasticBackstresses"));
+      check(n->minimum() == 1 && n->maximum() == 10 && n->value() == 2,
+            "backstress count");
+      n->setValue(3);
+      wait(820);
+      check(!t->isColumnHidden(15), "third pair");
+      button("materialOk");
+      check(!qobject_cast<QLabel *>(get("materialOkError"))->text().isEmpty(),
+            "missing C3");
+      n->setValue(2);
+      wait(860);
+      mark("组合 → 半循环 → "
+           "稳定循环。启用应变范围，核对列和温度。取消后模型不变");
+      select("plasticMode", 0);
+      check(!t->isColumnHidden(1) && t->isColumnHidden(10), "half");
+      select("plasticMode", 2);
+      auto toggle = get("plasticRange");
+      click(toggle, {9, toggle->height() / 2});
+      check(!t->isColumnHidden(9) && t->horizontalHeader()->visualIndex(9) == 2,
+            "range");
+      wait(770);
+      button("materialOkCancel");
+      inspect("15000000000", "-25000000");
+      mark("切换随动和多线性随动，核对温度和场变量选项，再回到组合参数");
+      t = edit();
+      select("plasticHardening", 1);
+      check(t->isColumnHidden(2) && !t->isColumnHidden(3) &&
+                t->isColumnHidden(4),
+            "linear");
+      select("plasticHardening", 2);
+      qobject_cast<QSpinBox *>(get("plasticFields"))->setValue(1);
+      wait(740);
+      check(!t->isColumnHidden(4), "field");
+      qobject_cast<QSpinBox *>(get("plasticFields"))->setValue(0);
+      select("plasticHardening", 3);
+      check(t->item(0, 10)->text() == "15000000000", "preserve C1");
+      mark("子选项 → "
+           "循环硬化。取消使用参数，查看等效塑性应变列，再取消本次编辑");
+      auto sub = suboption();
+      auto flag = get("cyclicParameters");
+      click(flag, {9, flag->height() / 2});
+      check(!sub->isColumnHidden(1) && sub->isColumnHidden(10), "tabular");
+      wait(720);
+      button("cyclicCancel");
+      mark("重新打开子选项。温度 20 时把 Q∞ 改为 −30 "
+           "MPa，确认后取消整个材料编辑");
+      sub = suboption();
+      check(sub->item(0, 10)->text() == "-25000000", "restored law");
+      entry(sub, 10, "-30000000");
+      button("cyclicOk");
+      button("materialOkCancel");
+      inspect("15000000000", "-25000000");
+      mark("重新编辑 Steel。把首行 C1 改为 16000 MPa，γ1 保持 120");
+      t = edit();
+      entry(t, 10, "16000000000");
+      mark("循环硬化 → 试填 b 为负值，确认拦截。恢复 8，修改 Q∞ 后两层均确认");
+      sub = suboption();
+      entry(sub, 11, "-1");
+      button("cyclicOk");
+      check(qobject_cast<QLabel *>(get("cyclicError"))->text().contains("饱和"),
+            "invalid b");
+      entry(sub, 11, "8");
+      entry(sub, 10, "-30000000");
+      button("cyclicOk");
+      button("materialOk");
+      inspect("16000000000", "-30000000");
+      mark("指派 → 属性关键字。核对两张硬化卡、两个温度和两条实体截面指派");
+      button("previewInput");
+      auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+      auto cards = preview->toPlainText();
+      check(cards.contains("*PLASTIC, HARDENING=COMBINED, DATA "
+                           "TYPE=PARAMETERS, NUMBER BACKSTRESSES=2") &&
+                cards.contains("16000000000, 120, 2500000000, 0, 20") &&
+                cards.count("*SOLID SECTION") == 2 &&
+                cards.contains("*CYCLIC HARDENING, PARAMETERS") &&
+                preview->find("-30000000, 8, 20"),
+            cards);
+      QFile f(dir + "/cyclic-preview.inp");
+      check(f.open(QIODevice::WriteOnly) &&
+                f.write(cards.toUtf8()) == cards.toUtf8().size(),
+            "preview");
+      f.close();
+      wait(1240);
+      button("previewClose");
+      mark("保存并重开。检查两层表格、双实例材料指派和求解接口拦截");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      inspect("16000000000", "-30000000");
+      module(2);
+      t = edit();
+      sub = suboption();
+      check(t->item(0, 10)->text() == "16000000000" &&
+                sub->item(0, 10)->text() == "-30000000",
+            "reload both");
+      wait(860);
+      button("cyclicCancel");
+      button("materialOkCancel");
+      mark("交换 → MCP 只读自测。核对会话和对象，回读 Steel 的两组硬化数据");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo(
+          "E07N PASS two backstresses, nested cancellation, cyclic law, "
+          "temperature, solver guard, section scope, keywords, reload and MCP");
+      qInfo("cae_ui_e07_cyclic_hardening PASS");
       return;
     }
     if (scenario == 31) {

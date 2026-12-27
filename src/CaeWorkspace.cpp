@@ -5994,6 +5994,7 @@ class CaeWorkspace : public QObject {
       lines << props.plasticSummary();
       auto ignored = source->losses;
       ignored.removeAll("*PLASTIC");
+      ignored.removeAll("*CYCLICHARDENING");
       for (auto key : {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
                        "*ASSEMBLY（展开为独立网格）"})
         ignored.removeAll(key);

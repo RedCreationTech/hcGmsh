@@ -4,14 +4,21 @@
 #include <cmath>
 
 namespace gmp {
-// Store columns in the material editor's order. A *PLASTIC card moves the
-// rate to its header and reserves the temperature slot even without a value.
+// All rows use the editor column order. Keyword readers/writers handle
+// the RATE header, omitted columns, continuation lines and units.
 struct PlasticTable {
-  bool rate = false, temperature = false;
-  int fields = 0;
+  QString model = "ISOTROPIC", type = "HALF CYCLE";
+  bool rate = false, temperature = false, range = false;
+  int fields = 0, backstresses = 1;
   QList<QStringList> rows;
-
-  int width() const { return 2 + int(rate) + int(temperature) + fields; }
+  bool combined() const { return model == "COMBINED"; }
+  bool cyclic() const { return model == "CYCLIC"; }
+  bool parameters() const { return type == "PARAMETERS"; }
+  bool stabilized() const { return type == "STABILIZED"; }
+  int baseWidth() const { return parameters() ? 1 + 2 * backstresses : 2; }
+  int width() const {
+    return baseWidth() + int(rate) + int(range) + int(temperature) + fields;
+  }
   static bool number(QString text, double &out) {
     bool ok;
     out = text.trimmed().toUpper().replace('D', 'E').toDouble(&ok);
@@ -22,53 +29,159 @@ struct PlasticTable {
       return QString::number(qlonglong(v));
     return QString::number(v, 'g', QLocale::FloatingPointShortest);
   }
-  // Curves are grouped first by rate, then by field variables (last
-  // varying slowest) and temperature. Strain starts at zero in each group.
+  QString label() const {
+    if (model == "KINEMATIC")
+      return "线性随动硬化";
+    if (model == "MULTILINEAR KINEMATIC")
+      return "多线性随动硬化";
+    if (cyclic())
+      return parameters() ? "循环硬化 · 参数" : "循环硬化 · 表格";
+    if (combined())
+      return QString("组合硬化 · %1 · 背应力 %2")
+          .arg(parameters()   ? "参数"
+               : stabilized() ? "稳定循环"
+                              : "半循环")
+          .arg(backstresses);
+    return "各向同性硬化";
+  }
+  QString optionsError() const {
+    if (!QStringList{"ISOTROPIC", "KINEMATIC", "MULTILINEAR KINEMATIC",
+                     "COMBINED", "CYCLIC"}
+             .contains(model))
+      return "不支持的硬化模型 " + model;
+    if (type != (cyclic() ? "TABULAR" : "HALF CYCLE") &&
+        !(parameters() && (combined() || cyclic())) &&
+        !(stabilized() && combined()))
+      return "不支持的硬化数据类型";
+    if (backstresses < 1 || backstresses > 10 ||
+        (!combined() && backstresses != 1))
+      return "组合硬化的背应力数须在 1 至 10 之间";
+    if (rate && model != "ISOTROPIC")
+      return "仅各向同性塑性表支持应变率";
+    if (fields < 0 || fields > 5 || (model == "KINEMATIC" && fields))
+      return "请检查场变量个数，线性随动硬化仅支持温度";
+    if (range && !stabilized())
+      return "仅稳定循环支持应变范围";
+    return {};
+  }
+  // Each curve has constant independent variables. The rate is the
+  // slowest varying key, followed by fields (last first), then temperature
+  // and finally strain range. A parameter row represents an entire curve.
+  double compare(const QStringList &a, const QStringList &b) const {
+    auto delta = [&](int i) { return a[i].toDouble() - b[i].toDouble(); };
+    double change = rate ? delta(2) : 0;
+    for (int i = width() - 1; i >= baseWidth() + int(rate) && change == 0; --i)
+      change = delta(i);
+    return change;
+  }
   QString append(QStringList values) {
-    if (fields < 0 || fields > 5 || values.size() != width())
-      return "请补齐屈服应力、塑性应变及所选依赖列";
+    auto why = optionsError();
+    if (!why.isEmpty())
+      return why;
+    if (values.size() != width())
+      return "请补齐硬化数据和依赖列";
     for (auto &v : values) {
       double x;
       if (!number(v, x))
         return "请输入有限数值";
       v = format(x);
     }
-    if (values[0].toDouble() <= 0)
+    if (!stabilized() && values[0].toDouble() <= 0)
       return "屈服应力须为正";
     if (rate && values[2].toDouble() < 0)
       return "应变率不能为负";
-    bool fresh = rows.empty();
-    if (!fresh) {
-      const auto &last = rows.last();
-      auto delta = [&](int i) {
-        return values[i].toDouble() - last[i].toDouble();
-      };
-      double change = rate ? delta(2) : 0;
-      for (int i = width() - 1; i >= 2 + int(rate) && change == 0; --i)
-        change = delta(i);
-      if (change < 0)
-        return "请按应变率、场变量和温度递增排列各组";
-      fresh = change > 0;
-      if (!fresh && delta(1) <= 0)
-        return "同组塑性应变须严格递增";
+    if (range && values[2].toDouble() <= 0)
+      return "应变范围须为正";
+    if (parameters()) {
+      if (cyclic()) {
+        if (values[2].toDouble() <= 0 ||
+            values[0].toDouble() + values[1].toDouble() <= 0)
+          return "循环硬化参数 b 及饱和应力须为正";
+      } else
+        for (int i = 1; i < baseWidth(); i += 2)
+          if (values[i].toDouble() <= 0 || values[i + 1].toDouble() < 0)
+            return "背应力参数要求 C > 0，γ ≥ 0";
     }
-    if (fresh && values[1].toDouble() != 0)
-      return "每组塑性应变须从 0 开始";
+    double change = rows.empty() ? 1 : compare(values, rows.last());
+    if (change < 0)
+      return "请按应变率、场变量、温度和应变范围递增排列各组";
+    if (parameters()) {
+      if (!change)
+        return "同一组只能指定一行参数";
+    } else if (change) {
+      if (values[1].toDouble() != 0)
+        return "每组塑性应变须从 0 开始";
+    } else {
+      const auto &prev = rows.last();
+      if (values[1].toDouble() <= prev[1].toDouble())
+        return "同组塑性应变须严格递增";
+      if (model == "MULTILINEAR KINEMATIC" || model == "KINEMATIC") {
+        auto slope = [](const QStringList &a, const QStringList &b) {
+          return (b[0].toDouble() - a[0].toDouble()) /
+                 (b[1].toDouble() - a[1].toDouble());
+        };
+        auto h = slope(prev, values);
+        if (!std::isfinite(h) || h < 0)
+          return "随动硬化模量须为有限非负数";
+        if (prev[1].toDouble() > 0) {
+          if (model == "KINEMATIC")
+            return "线性随动硬化每个温度仅允许两行";
+          if (h > slope(rows.at(rows.size() - 2), prev) * (1 + 1.e-12))
+            return "多线性随动硬化模量不能随塑性应变增大";
+        }
+      }
+    }
     rows.append(values);
     return {};
   }
+  QString complete() const {
+    if (rows.empty())
+      return "请至少输入一行塑性数据";
+    if (parameters() || model == "ISOTROPIC" || cyclic())
+      return {};
+    int start = 0, expected = 0;
+    for (int i = 1; i <= rows.size(); ++i) {
+      if (i < rows.size() && !compare(rows[i], rows[i - 1]))
+        continue;
+      int n = i - start;
+      if (n < 2 || (model == "KINEMATIC" && n != 2))
+        return QString("第 %1 行起的曲线需要至少两个点，线性随动硬化须为两个点")
+            .arg(start + 1);
+      if (model == "MULTILINEAR KINEMATIC" && expected && n != expected)
+        return "各组多线性随动硬化曲线的点数必须相同";
+      expected = n;
+      start = i;
+    }
+    return {};
+  }
   QVariantMap behavior(double scale = 1) const {
+    if (!optionsError().isEmpty() || !complete().isEmpty())
+      return {};
     QStringList lines;
     for (auto row : rows) {
-      double stress = row[0].toDouble() * scale;
-      if (!std::isfinite(stress) || stress <= 0)
-        return {};
-      row[0] = format(stress);
+      // Yield, C_k and Q-infinity are stresses. Gamma, b, plastic
+      // strain and all independent variables keep their source values.
+      for (int i = 0; i < baseWidth(); ++i) {
+        if (i && (!parameters() || !(i % 2)))
+          continue;
+        double value = row[i].toDouble() * scale;
+        if (!std::isfinite(value) || (value == 0 && row[i].toDouble() != 0))
+          return {};
+        row[i] = format(value);
+      }
       lines << row.join(", ");
     }
     QVariantMap result{{"kind", 2}, {"data", lines.join("\n")}};
+    if (model != "ISOTROPIC")
+      result["plastic_hardening"] = model;
+    if (combined() || cyclic())
+      result["plastic_data_type"] = type;
+    if (combined())
+      result["plastic_backstresses"] = backstresses;
     if (rate)
       result["plastic_rate"] = true;
+    if (range)
+      result["plastic_range"] = true;
     if (temperature)
       result["plastic_temperature"] = true;
     if (fields)
@@ -77,8 +190,12 @@ struct PlasticTable {
   }
   static PlasticTable fromBehavior(const QVariantMap &data) {
     PlasticTable t;
+    t.model = data.value("plastic_hardening", "ISOTROPIC").toString();
+    t.type = data.value("plastic_data_type", "HALF CYCLE").toString();
+    t.backstresses = data.value("plastic_backstresses", 1).toInt();
     t.rate = data.value("plastic_rate").toBool();
     t.temperature = data.value("plastic_temperature").toBool();
+    t.range = data.value("plastic_range").toBool();
     t.fields = data.value("plastic_fields").toInt();
     for (auto row :
          data.value("data").toString().split('\n', Qt::SkipEmptyParts)) {
@@ -90,12 +207,24 @@ struct PlasticTable {
     return t;
   }
   QStringList keywords() const {
+    if (!optionsError().isEmpty())
+      return {};
+    PlasticTable checked = *this;
+    checked.rows.clear();
     QStringList lines;
     QString last;
     for (auto row : rows) {
-      if (row.size() != width())
+      if (!checked.append(row).isEmpty())
         return {};
-      QString header = "*PLASTIC";
+      QString header = cyclic() ? "*CYCLIC HARDENING" : "*PLASTIC";
+      if (cyclic()) {
+        if (parameters())
+          header += ", PARAMETERS";
+      } else if (model != "ISOTROPIC")
+        header += ", HARDENING=" + model;
+      if (combined())
+        header += ", DATA TYPE=" + type +
+                  ", NUMBER BACKSTRESSES=" + QString::number(backstresses);
       if (rate)
         header += ", RATE=" + row.takeAt(2);
       if (fields)
@@ -103,9 +232,14 @@ struct PlasticTable {
       if (header != last)
         lines << (last = header);
       if (fields && !temperature)
+        row.insert(baseWidth() + int(range), QString());
+      if (stabilized() && !range && (temperature || fields))
         row.insert(2, QString());
-      lines << row.join(", ");
+      for (int i = 0; i < row.size(); i += 8)
+        lines << row.mid(i, 8).join(", ");
     }
+    if (!checked.complete().isEmpty())
+      return {};
     return lines;
   }
 };

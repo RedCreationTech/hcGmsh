@@ -1,0 +1,11 @@
+cae_ui_e07_cyclic_hardening
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+E07N PASS two backstresses, nested cancellation, cyclic law, temperature, solver guard, section scope, keywords, reload and MCP
+cae_ui_e07_cyclic_hardening PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07M PASS isotropic hardening, rate, temperature, field, conversion, keyword roundtrip and invalid groups
+E07N PASS kinematic, multilinear, half cycle, stabilized, up to ten backstresses, cyclic table and parameters, units and round trips
+Test Passed.
+*PLASTIC PASS 2 rows 12 numbers
+*CYCLIC HARDENING PASS 2 rows 8 numbers

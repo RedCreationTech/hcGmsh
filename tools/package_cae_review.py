@@ -74,6 +74,7 @@ VOLUMES = [
     ("p0-e07k", "E07K", "平滑阶跃幅值", "编辑四步模型的时间与幅值，核对五次插值、跨步保持与连续变化、重开和 MCP。"),
     ("p0-e07l", "E07L", "周期、调制和指数衰减", "从工具菜单创建周期幅值，编辑三类参数，切换集中力指派，核对传递、时间偏移、重开和 MCP。"),
     ("p0-e07m", "E07M", "金属塑性与各向同性硬化", "导入双实例钢材，切换温度与应变率列，修改硬化表，检查错误定位、分卡预览、重开与 MCP。"),
+    ("p0-e07n", "E07N", "随动硬化与组合硬化", "切换硬化模型，核对背应力和温度，编辑循环硬化子选项，检查两层取消、关键字和 MCP 回读。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -170,6 +171,7 @@ def build():
                   ROOT / "tests/fixtures/cae/e07-smooth.inp",
                   ROOT / "tests/fixtures/cae/e07-analytic.inp", ROOT / "tests/verify_analytic_amplitude.py",
                   ROOT / "tests/fixtures/cae/e07-plastic.inp", DOCS / "p0-e07m/plastic-preview.inp",
+                  ROOT / "tests/fixtures/cae/e07-cyclic.inp", DOCS / "p0-e07n/cyclic-preview.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

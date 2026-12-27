@@ -696,6 +696,74 @@ int main(int argc, char** argv) {
     qInfo("E07M PASS isotropic hardening, rate, temperature, field, "
           "conversion, keyword roundtrip and invalid groups");
   }
+  {
+    QFile file("tests/fixtures/cae/e07-cyclic.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto steel = deck.materials["STEEL"].parameters("MPa", "kg/m³");
+    auto props = steel["cae_behavior"].toMap();
+    auto table = PlasticTable::fromBehavior(props);
+    auto law = PlasticTable::fromBehavior(props["cyclic_hardening"].toMap());
+    CHECK(table.combined() && table.backstresses == 2 && table.parameters() &&
+          table.temperature && table.rows.size() == 2);
+    CHECK(table.rows[0].join(",") ==
+          "250000000,15000000000,120,2500000000,0,20");
+    CHECK(law.cyclic() && law.rows[0].join(",") == "250000000,-25000000,8,20");
+    auto reread = InpProperties::read(
+        elasticInput + (table.keywords() + law.keywords()).join("\n").toUtf8());
+    CHECK(reread.available() &&
+          reread.materials["STEEL"].plastic.rows == table.rows &&
+          reread.materials["STEEL"].cyclic.rows == law.rows);
+    for (QByteArray body :
+         {"*Plastic,hardening=kinematic\n200,0,15\n250,.1,15\n170,0,200\n190,."
+          "1,200",
+          "*Plastic,hardening=multilinear "
+          "kinematic,dependencies=1\n200,0,,1\n250,.1,,1\n270,.2,,1\n100,0,,"
+          "2\n145,.1,,2\n160,.2,,2",
+          "*Plastic,hardening=combined\n210,0\n230,.01\n*Cyclic "
+          "Hardening\n200,0\n190,.02",
+          "*Plastic,hardening=combined,datatype=stabilized\n200,0,.05,20\n250,."
+          "01,.05,20\n220,0,.08,20\n260,.01,.08,20",
+          "*Plastic,hardening=combined,data "
+          "type=stabilized,dependencies=1\n200,0,,,5\n245,.01,,,5",
+          "*Plastic,hardening=combined,data type=parameters,number "
+          "backstresses=10,dependencies=1\n250,1,2,3,4,5,6,7\n8,9,10,11,12,13,"
+          "14,15\n16,17,18,19,20,,1"}) {
+      auto src = InpProperties::read(elasticInput + body);
+      CHECK(src.available());
+      auto m = src.materials["STEEL"];
+      if (!m.cyclic.rows.empty())
+        CHECK(m.cyclic.type == "TABULAR");
+      auto text = (m.plastic.keywords() + m.cyclic.keywords()).join("\n");
+      CHECK(!text.isEmpty());
+      auto back = InpProperties::read(elasticInput + text.toUtf8());
+      CHECK(back.available() &&
+            back.materials["STEEL"].plastic.behavior() ==
+                m.plastic.behavior() &&
+            back.materials["STEEL"].cyclic.rows == m.cyclic.rows);
+    }
+    for (auto bad :
+         {"*Plastic,hardening=kinematic\n250,0",
+          "*Plastic,hardening=kinematic\n250,0\n270,.1\n290,.2",
+          "*Plastic,hardening=kinematic,rate=1\n250,0\n270,.1",
+          "*Plastic,hardening=multilinear kinematic\n250,0\n255,.1\n280,.2",
+          "*Plastic,hardening=multilinear "
+          "kinematic\n250,0,20\n260,.1,20\n265,.2,20\n180,0,200\n190,.1,200",
+          "*Plastic,hardening=combined,number backstresses=11\n250,0\n280,.1",
+          "*Plastic,hardening=combined,datatype=parameters\n250,10,-1",
+          "*Plastic,hardening=combined,datatype=parameters\n250,10,1\n251,11,1",
+          "*Plastic,hardening=combined,datatype=parameters,number "
+          "backstresses=4\n250,10,1,11,2,12,3,13",
+          "*Plastic,hardening=combined,datatype=stabilized\n250,0,-.05\n270,."
+          "02,-.05",
+          "*Plastic\n250,0\n*Cyclic Hardening,parameters\n250,-30,2",
+          "*Plastic,hardening=combined,datatype=parameters\n250,100,0\n*Cyclic "
+          "Hardening,parameters\n250,-251,2"})
+      CHECK(!InpProperties::read(elasticInput + bad).available());
+    qInfo("E07N PASS kinematic, multilinear, half cycle, stabilized, up to ten "
+          "backstresses, cyclic table and parameters, units and round trips");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};
