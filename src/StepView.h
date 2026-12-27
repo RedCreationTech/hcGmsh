@@ -35,6 +35,20 @@ inline QVariantMap at(QVariantMap p, const QStringList &steps, QString step,
       auto delta = updates.value(id).toMap();
       if (delta.contains("_active"))
         on = delta.take("_active").toBool();
+      if (delta.contains("_cf_mask")) {
+        int mask = delta.take("_cf_mask").toInt();
+        auto prior = p.value("components").toString().simplified().split(' ');
+        auto next =
+            delta.value("components").toString().simplified().split(' ');
+        if (prior.size() == 3 && next.size() == 3 && mask > 0 && mask < 8) {
+          for (int i = 0; i < 3; ++i)
+            if (!(mask & (1 << i)))
+              next[i] = prior[i];
+          delta["components"] = next.join(" ");
+        } else
+          delta["components"] =
+              QString(); // reject corrupt history at projection
+      }
       for (const auto &k : delta.keys())
         if (delta[k].isNull())
           p.remove(k);

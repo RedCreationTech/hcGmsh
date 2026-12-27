@@ -1,0 +1,76 @@
+{
+  "movie": "E05F.mp4",
+  "sha256": "c8564cfd7ce18a50121d633ab16629e772de3712aeef49b5297583040ee12725",
+  "groups": [
+    {
+      "id": "forcehistory",
+      "title": "跨步集中力",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05F-01",
+      "group": "forcehistory",
+      "title": "文件 → 导入 → 模型，选择五步集中力算例，核对修改、清空和重新施加",
+      "start": 0.0,
+      "end": 6.75
+    },
+    {
+      "id": "E05F-02",
+      "group": "forcehistory",
+      "title": "载荷管理器，查看 JOINT 的创建、修改、传递和停用。PAIRLOAD 仅从 Return 开始",
+      "start": 6.75,
+      "end": 10.25
+    },
+    {
+      "id": "E05F-03",
+      "group": "forcehistory",
+      "title": "编辑 Push，把 CF3 由 −30 改成 −40。Trim 只重定义了 CF1",
+      "start": 10.25,
+      "end": 14.05
+    },
+    {
+      "id": "E05F-04",
+      "group": "forcehistory",
+      "title": "在 Hold 查看继承值，CF1 为 60、CF3 为 −40。取消临时修改",
+      "start": 14.05,
+      "end": 17.7
+    },
+    {
+      "id": "E05F-05",
+      "group": "forcehistory",
+      "title": "停用 Hold，核对 Off 仍停用。恢复传递后确认后续定义不变",
+      "start": 17.7,
+      "end": 20.1
+    },
+    {
+      "id": "E05F-06",
+      "group": "forcehistory",
+      "title": "编辑 Off 的停用格应被拦截。确认 Return 只施加新的 CF3",
+      "start": 20.1,
+      "end": 26.6
+    },
+    {
+      "id": "E05F-07",
+      "group": "forcehistory",
+      "title": "逐步输入预览，Off 不得出现任何集中力。Return 仅有五个点源",
+      "start": 26.6,
+      "end": 32.0
+    },
+    {
+      "id": "E05F-08",
+      "group": "forcehistory",
+      "title": "切换连续求解输入，核对时间窗。保存重开后检查载荷与控制段",
+      "start": 32.0,
+      "end": 36.3
+    },
+    {
+      "id": "E05F-09",
+      "group": "forcehistory",
+      "title": "独立 MCP 只读自测，核对重开后的会话、载荷记录和版本",
+      "start": 36.3,
+      "end": 41.95
+    }
+  ]
+}

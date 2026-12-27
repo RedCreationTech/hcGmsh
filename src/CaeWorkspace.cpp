@@ -5450,13 +5450,15 @@ class CaeWorkspace : public QObject {
                               step.params.value("end_time").toString(),
                               step.params.value("dt").toString());
         }
-        if (!analysis.forces.empty()) {
+        if (!analysis.forces.empty() || !analysis.resetForces.empty()) {
           ignored.removeAll("*CLOAD");
           lines << QString("%1 "
                            "个节点集中力，按恒定分量导入。节点集内每个节点施加"
                            "相同的分量。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
           lines << source->forceSummary;
+          if (analysis.steps.size() > 1)
+            lines << "已启用连续求解和按步切换，生成输入前请核对各步增量控制。";
         }
         if (!analysis.amplitudes.empty()) {
           ignored.removeAll("*AMPLITUDE");
@@ -5568,7 +5570,14 @@ class CaeWorkspace : public QObject {
         }
         QStringList ids;
         for (const auto &step : source->analysis.steps) {
-          add("Steps", step.name, step.params);
+          auto settings = step.params;
+          if (ids.isEmpty() && source->analysis.steps.size() > 1 &&
+              (!source->analysis.forces.empty() ||
+               !source->analysis.resetForces.empty())) {
+            settings["_cae_join"] = true;
+            settings["_cae_switch"] = true;
+          }
+          add("Steps", step.name, settings);
           ids << model.model_entries.last().id;
         }
         for (const auto &amp : source->analysis.amplitudes)
@@ -5604,6 +5613,11 @@ class CaeWorkspace : public QObject {
           if (params.contains("node_set"))
             params["node_mesh_sha256"] = source->meshDigest;
           params["_cae_start"] = ids.at(load.step);
+          QVariantMap updates;
+          for (auto it = load.changes.cbegin(); it != load.changes.cend(); ++it)
+            updates[ids.at(it.key())] = it.value();
+          if (!updates.empty())
+            step_view::setChanges(params, updates);
           add("Loads", "Force-" + QString::number(++loadIndex), params);
         }
         QString path = w->project_path_;

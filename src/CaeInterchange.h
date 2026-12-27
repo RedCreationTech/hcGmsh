@@ -647,6 +647,7 @@ public:
   struct NodalLoad {
     int step;
     QVariantMap params;
+    QMap<int, QVariantMap> changes;
   };
   QList<NodalLoad> nodalLoads;
   QStringList forceSummary;
@@ -726,7 +727,7 @@ public:
               dofs[node] |= 1 << axis;
             }
         }
-        if (!analysis.forces.empty()) {
+        if (!analysis.forces.empty() || !analysis.resetForces.empty()) {
           const auto plan = analysis.resolveForces(mesh.sets, dofs);
           require(plan.error.isEmpty(), plan.error);
           forceSummary = plan.summary;
@@ -766,7 +767,8 @@ public:
                 params["node_set"] = it.key();
                 params["node_targets"] = targets;
               }
-              nodalLoads.append({step.key(), params});
+              nodalLoads.append({step.key(), params,
+                                 plan.changes.value({step.key(), it.key()})});
             }
         }
         if (assignment.unassigned) {

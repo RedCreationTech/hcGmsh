@@ -42,10 +42,12 @@
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage = QStringList{"steps",    "jobs",     "pattern",    "profiles",
-                              "models",   "exchange", "analysis",   "contact",
-                              "dispatch", "post",     "display",    "recovery",
-                              "transfer", "schedule", "modelimport"}[scenario],
+  QString stage = QStringList{"steps",       "jobs",     "pattern",
+                              "profiles",    "models",   "exchange",
+                              "analysis",    "contact",  "dispatch",
+                              "post",        "display",  "recovery",
+                              "transfer",    "schedule", "modelimport",
+                              "forcehistory"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -77,7 +79,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 14   ? "E07D"
+      qInfo().noquote() << (scenario == 15   ? "E05F"
+                            : scenario == 14 ? "E07D"
                             : scenario >= 12 ? "R13"
                             : scenario >= 10 ? "R12"
                             : scenario >= 8  ? "R11"
@@ -462,6 +465,177 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 15) {
+    project_path_ = dir + "/History.gmp.yaml";
+    check(save_project(project_path_), "history project");
+    mark("文件 → 导入 → 模型，选择五步集中力算例，核对修改、清空和重新施加");
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    auto dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e05-history.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"), "select history");
+    wait(900);
+    auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    auto info = report->toPlainText();
+    check(info.contains("Trim · OP=MOD JOINT → 60 0 -30") &&
+              info.contains("Off · OP=NEW 清除全部集中力") &&
+              info.contains("Return · OP=NEW 先清除"),
+          info);
+    select("inpModelE", 2);
+    report->find("Trim · OP=MOD");
+    wait(2100);
+    button("inpModelOk");
+    wait(900);
+    check(active_model_name_ == "e05-history" && child_count("Steps") == 5 &&
+              child_count("Loads") == 3,
+          "history objects");
+    auto generated = [&] {
+      return MooseInputGenerator::generate(generator_input());
+    };
+    auto verify = [&](int z) {
+      auto out = generated();
+      check(
+          out.errors.isEmpty() &&
+              out.loads.count("type = ConstantPointSource") == 17 &&
+              out.loads.count("value = " + QString::number(z) + "\n") == 6 &&
+              out.loads.count("value = 120\n") == 3 &&
+              out.loads.count("value = 60\n") == 3 &&
+              out.loads.count("value = 45\n") == 3 &&
+              out.loads.count("value = 10\n") == 2 &&
+              out.executioner.count("type = TimePeriod") == 17 &&
+              out.executioner.count("start_time = 0\n  end_time = 1\n") == 6 &&
+              out.executioner.count("start_time = 1\n  end_time = 3\n") == 6 &&
+              out.executioner.count("start_time = 4\n  end_time = 5\n") == 5 &&
+              !out.loads.contains("_cf_mask"),
+          "history windows " + out.errors.join(",") + out.executioner +
+              out.loads);
+      qInfo() << "E05F PASS 17 point sources, 6/6/0/5 periods, CF3" << z;
+    };
+    verify(-30);
+    mark("载荷管理器，查看 JOINT 的创建、修改、传递和停用。PAIRLOAD 仅从 "
+         "Return 开始");
+    module(8);
+    button("caeLoads");
+    auto status = [&](int r, int c, QString want) {
+      check(text(r, c) == want,
+            QString("load %1 step column %2 expected %3 got %4")
+                .arg(r)
+                .arg(c)
+                .arg(want, text(r, c)));
+    };
+    auto choose = [&](int r, int c) {
+      auto t = table();
+      t->scrollToItem(t->item(r, c));
+      wait(260);
+      cell(r, c);
+      check(table()->currentColumn() == c, "state column");
+    };
+    status(0, 3, "已创建");
+    status(0, 4, "已修改");
+    status(0, 5, "已传递");
+    status(0, 6, "已停用");
+    status(0, 7, "已停用");
+    status(2, 6, "未创建");
+    status(2, 7, "已创建");
+    status(1, 6, "未创建");
+    status(1, 7, "已创建");
+    choose(0, 4);
+    wait(1100);
+    mark("编辑 Push，把 CF3 由 −30 改成 −40。Trim 只重定义了 CF1");
+    choose(0, 3);
+    button("caeEdit");
+    input("caeValue", "-40");
+    wait(1050);
+    button("caeOK");
+    verify(-40);
+    mark("在 Hold 查看继承值，CF1 为 60、CF3 为 −40。取消临时修改");
+    choose(0, 5);
+    button("caeEdit");
+    check(qobject_cast<QLineEdit *>(get("caeC1"))->text() == "60" &&
+              qobject_cast<QLineEdit *>(get("caeValue"))->text() == "-40",
+          "inherited components");
+    wait(1000);
+    input("caeC1", "999");
+    button("caeCancel");
+    verify(-40);
+    mark("停用 Hold，核对 Off 仍停用。恢复传递后确认后续定义不变");
+    choose(0, 5);
+    button("caeDisable");
+    status(0, 5, "已停用");
+    status(0, 6, "已停用");
+    check(generated().executioner.count("start_time = 1\n  end_time = 2\n") ==
+              6,
+          "deactivated window");
+    button("caeReset");
+    status(0, 5, "已传递");
+    verify(-40);
+    mark("编辑 Off 的停用格应被拦截。确认 Return 只施加新的 CF3");
+    choose(0, 6);
+    button("caeEdit");
+    check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("停用"),
+          "edit inactive");
+    wait(980);
+    choose(1, 7);
+    button("caeEdit");
+    check(qobject_cast<QLineEdit *>(get("caeC1"))->text() == "0" &&
+              qobject_cast<QLineEdit *>(get("caeValue"))->text() == "45",
+          "return reset");
+    wait(960);
+    button("caeCancel");
+    button("caeClose");
+    mark("逐步输入预览，Off 不得出现任何集中力。Return 仅有五个点源");
+    module(6);
+    button("caeSteps");
+    for (auto key : {"caeJoin", "caeSwitchSteps"})
+      check(qobject_cast<QCheckBox *>(get(key))->isChecked(),
+            "history settings");
+    button("caePreviewSteps");
+    auto view = [&](int i) {
+      return qobject_cast<QPlainTextEdit *>(
+                 get("caePreview" + QString::number(i)))
+          ->toPlainText();
+    };
+    select("caePreviewStep", 3);
+    check(!view(0).contains("ConstantPointSource"), "off preview");
+    wait(1000);
+    select("caePreviewStep", 4);
+    check(view(0).count("type = ConstantPointSource") == 5 &&
+              !view(0).contains("value = -40"),
+          "return preview");
+    wait(1100);
+    mark("切换连续求解输入，核对时间窗。保存重开后检查载荷与控制段");
+    auto c = get("caePreviewCombined");
+    click(c, {9, c->height() / 2});
+    qobject_cast<QTabWidget *>(get("caePreviewTabs"))->setCurrentIndex(3);
+    auto preview = qobject_cast<QPlainTextEdit *>(get("caePreview3"));
+    preview->find("start_time = 4");
+    check(view(3).count("type = TimePeriod") == 17, "combined preview");
+    wait(1700);
+    button("caePreviewBack");
+    button("caeClose");
+    auto before = generated();
+    auto original = params("Loads")["_cae_updates"];
+    check(save_project(project_path_) && load_project(project_path_),
+          "history reopen");
+    verify(-40);
+    check(params("Loads")["_cae_updates"] == original &&
+              generated().loads == before.loads &&
+              generated().executioner == before.executioner,
+          "history persistence");
+    mark("独立 MCP 只读自测，核对重开后的会话、载荷记录和版本");
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    module(8);
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E05F PASS manager states, edit propagation, disable, reset, "
+          "preview, reload, MCP");
+    qInfo("cae_ui_e05_force_history PASS");
+    return;
+  }
   if (scenario == 14) {
     project_path_ = dir + "/Orphan.gmp.yaml";
     check(save_project(project_path_), "original project");

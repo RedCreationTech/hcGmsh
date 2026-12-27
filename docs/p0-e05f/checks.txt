@@ -1,0 +1,13 @@
+cae_ui_e05_force_history
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -30
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+E05F PASS 17 point sources, 6/6/0/5 periods, CF3 -40
+MCP 只读自测通过 · 握手、工具清单、会话和 19 个对象一致 · 版本 3
+E05F PASS manager states, edit propagation, disable, reset, preview, reload, MCP
+cae_ui_e05_force_history PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05F PASS MOD replaces one component, propagation, NEW clear and rebuild, overlapping sets, mixed OP and ambiguous redefinition
+Test Passed.

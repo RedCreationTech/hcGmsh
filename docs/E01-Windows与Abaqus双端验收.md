@@ -59,6 +59,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 21 | 按 [E05E 00:00.00～00:21.50](p0-e05e/index.html#E05E-01) 导入[叠加试件](../tests/fixtures/cae/e05-add.inp)，核对四个共享自由度，再把 PAIRLOAD 的 CF1 改为 −120，保存重开 | 按[分量表](p0-e05e/verification.md)记录两端的集合选择入口、节点高亮、分量值、载荷计数。检查两节点抵消，第三节点不变。十个点源及 MCP 为本端附加检查 |
 | 22 | 按 [E07F 00:00.00～00:30.20](p0-e07f/index.html#E07F-01) 导入[重叠试件](../tests/fixtures/cae/e07-overlap.inp)，检查指派顺序、抑制恢复、保存重开 | 核对[三个单元的生效材料](p0-e07f/verification.md)、重叠颜色及定位。另记本端分区名、预检与 MCP |
 | 23 | 按 [E04E 00:00.00～00:17.00](p0-e04e/index.html#E04E-01) 载入[回折几何](../tests/fixtures/cae/e04-fold.brep)，选下边，按数量播种 125 段 | 记录是否自动拆边。核对局部种子、四个折角与[内部节点坐标](p0-e04e/coordinates.csv)。本端黄色定位标记单独记录，详见[判据](p0-e04e/verification.md) |
+| 24 | 按 [E05F 00:00.00～00:41.95](p0-e05f/index.html#E05F-01) 导入[五步试件](../tests/fixtures/cae/e05-history.inp)，修改 Push 中的 CF3，检查 Trim、Hold、Off 和 Return | 对照[分量表](p0-e05f/verification.md)核对每步定义和清空时点。记录状态格及激活入口，另验本端 17 条时间窗和 MCP |
 
 ## 3　交付记录
 
@@ -66,4 +67,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～23 逐行复制 | | | | 待验 |
+| 01～24 逐行复制 | | | | 待验 |

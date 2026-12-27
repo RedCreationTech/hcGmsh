@@ -520,6 +520,52 @@ int main(int argc, char** argv) {
     qInfo("E05E PASS same-step superposition, cancellation, restrained DOF, "
           "missing set, overflow and later step rejection");
   }
+  {
+    auto deck =
+        QByteArray("*Step,name=Push,amplitude=step\n*Static,direct\n.25,1\n"
+                   "*Cload\nA,1,120\nA,3,-30\n*End Step\n"
+                   "*Step,name=Trim,amplitude=step\n*Static,direct\n.25,1\n*"
+                   "Cload, op=mod\nA,1,60\n*End Step\n"
+                   "*Step,name=Hold\n*Static,direct\n.25,1\n*End Step\n"
+                   "*Step,name=Off,amplitude=step\n*Static,direct\n.25,1\n*"
+                   "Cload,op=new\n*End Step\n"
+                   "*Step,name=Return,amplitude=step\n*Static,direct\n.25,1\n*"
+                   "Cload,op=NEW\nA,3,45\n*Cload,op=new\nB,2,10\n*End Step");
+    QMap<QString, QSet<int>> sets{{"N:A", {1, 2, 3}}, {"N:B", {1, 2}}};
+    auto resolve = [&](QByteArray source) {
+      return InpAnalysis::read(source).resolveForces(sets, {});
+    };
+    auto plan = resolve(deck);
+    CHECK(plan.error.isEmpty() && plan.vectors.size() == 2 &&
+          plan.vectors[0]["A"].join(" ") == "120 0 -30" &&
+          plan.vectors[4]["B"].join(" ") == "0 10 0");
+    CHECK(plan.changes[qMakePair(0, QString("A"))].size() == 2 &&
+          plan.changes[qMakePair(0, QString("A"))][1]["_cf_mask"] == 1 &&
+          plan.changes[qMakePair(0, QString("A"))][1]["components"] ==
+              "60 0 -30" &&
+          plan.changes[qMakePair(0, QString("A"))][3]["_active"] == false &&
+          plan.vectors[4]["A"].join(" ") == "0 0 45");
+    auto wrong = InpAnalysis::read(
+        QByteArray(deck).replace("*Cload,op=new\nB", "*Cload\nB"));
+    CHECK(!wrong.warning.isEmpty() && wrong.steps.isEmpty());
+    CHECK(!resolve(QByteArray(deck).replace("A,1,120", "A,1,100\nA,1,20"))
+               .error.isEmpty());
+    auto repeated = resolve(QByteArray(deck)
+                                .replace("A,1,120", "A,1,100\nA,1,20")
+                                .replace("op=mod", "op=new"));
+    CHECK(repeated.error.isEmpty() &&
+          repeated.vectors[1]["A"].join(" ") == "60 0 0");
+    auto joint = resolve(QByteArray(deck).replace("A,1,60", "B,1,60"));
+    CHECK(joint.error.isEmpty() &&
+          joint.summary.join(" ").count("CF1 = 180") == 2 &&
+          joint.changes[qMakePair(1, QString("B"))][3]["_active"] == false);
+    auto clear = resolve(QByteArray(deck).replace("A,1,60", "A,1,0"));
+    CHECK(clear.error.isEmpty() &&
+          clear.changes[qMakePair(0, QString("A"))][1]["components"] ==
+              "0 0 -30");
+    qInfo("E05F PASS MOD replaces one component, propagation, NEW clear and "
+          "rebuild, overlapping sets, mixed OP and ambiguous redefinition");
+  }
   for (auto unsupported :
        {"*Step\n*Static\n*Cload\nTOP,1,10\n*End Step",
         "*Step,amplitude=STEP\n*Static\n*Cload\nTOP,4,10\n*End Step",

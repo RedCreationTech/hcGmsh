@@ -33,96 +33,143 @@ struct InpAnalysis {
   };
   QMap<QString, Table> amplitudes;
   QList<Force> forces;
+  QSet<int> resetForces;
   QList<Step> steps;
   QList<Restraint> restraints;
   QString warning;
+  // Each uninterrupted load has one tree object. Later events use stable step
+  // IDs at import time. A missing event means propagate the previous state.
   struct ForcePlan {
     QMap<int, QMap<QString, QStringList>> vectors;
+    QMap<QPair<int, QString>, QMap<int, QVariantMap>> changes;
     QStringList summary;
     QString error;
   };
 
-  // Repeated components of one set form a single editable vector. Distinct
-  // sets keep independent records and superpose only at their common nodes.
   ForcePlan resolveForces(const QMap<QString, QSet<int>> &sets,
                           const QMap<int, int> &restrained) const {
-    auto fail = [](QString message) { return ForcePlan{{}, {}, message}; };
+    auto fail = [](QString message) { return ForcePlan{{}, {}, {}, message}; };
     struct Sum {
-      int step = -1;
       int count = 0;
       double value = 0;
     };
-    QMap<QPair<int, int>, Sum> totals;
-    QMap<int, QMap<QString, QMap<int, double>>> grouped;
+    using Directions = QMap<int, Sum>;
+    using Loads = QMap<QString, Directions>;
+    QMap<int, Loads> grouped;
+    for (int step : resetForces)
+      grouped.insert(step, {});
     for (const auto &f : forces) {
       const auto members = sets.constFind("N:" + f.set);
       if (members == sets.cend() || members->isEmpty())
         return fail("集中力节点集不存在或为空 · " + f.set);
       if (f.axis < 1 || f.axis > 3 || f.step < 0 || f.step >= steps.size())
         return fail("集中力的步或方向无效 · " + f.set);
-      auto &component = grouped[f.step][f.set][f.axis];
-      component += f.value;
-      if (!std::isfinite(component))
+      if (steps.at(f.step).params.isEmpty())
+        return fail("跨步载荷缺少分析步参数 · " + f.set);
+      auto &axis = grouped[f.step][f.set][f.axis];
+      axis.value += f.value;
+      ++axis.count;
+      if (!std::isfinite(axis.value))
         return fail("集中力分量相加超出范围 · " + f.set);
     }
     ForcePlan plan;
-    int overlaps = 0;
+    Loads active;
+    QMap<QString, int> created;
+    int overlapCount = 0;
+    QStringList samples;
     for (auto step = grouped.cbegin(); step != grouped.cend(); ++step) {
+      int index = step.key();
+      const auto &name = steps.at(index).name;
+      bool reset = resetForces.contains(index);
+      if (reset) {
+        plan.summary << name + (step->isEmpty()
+                                    ? " · OP=NEW 清除全部集中力"
+                                    : " · OP=NEW 先清除，再按本步重新施加");
+        for (auto prior = active.cbegin(); prior != active.cend(); ++prior)
+          plan.changes[{created.value(prior.key()), prior.key()}][index] = {
+              {"_active", false}};
+        active.clear();
+        created.clear();
+      }
       for (auto set = step->cbegin(); set != step->cend(); ++set) {
-        QStringList vector{"0", "0", "0"};
-        bool nonzero = false;
-        const auto members = sets.constFind("N:" + set.key());
+        const auto &target = set.key();
+
+        auto &state = active[target];
+        int mask = 0;
         for (auto axis = set->cbegin(); axis != set->cend(); ++axis) {
           const int direction = axis.key();
-          for (int node : *members) {
-            if (restrained.value(node) & (1 << direction))
+          if (state.value(direction).count > 1)
+            return fail(
+                QString("跨步修改重复集中力请用 OP=NEW 重新指定 · %1 CF%2")
+                    .arg(target)
+                    .arg(direction));
+          mask |= 1 << (direction - 1);
+          if (axis->value == 0)
+            state.remove(direction);
+          else
+            state[direction] = axis.value();
+        }
+        if (state.isEmpty()) {
+          active.remove(target);
+          if (created.contains(target))
+            plan.changes[{created.take(target), target}][index] = {
+                {"_active", false}};
+          plan.summary << name + " · " + target + " 分量为零或抵消，本步不施加";
+          continue;
+        }
+        QStringList vector;
+        for (int dir = 1; dir <= 3; ++dir)
+          vector << QString::number(state.value(dir).value, 'g', 16);
+        if (!created.contains(target)) {
+          plan.vectors[index][target] = vector;
+          created.insert(target, index);
+        } else {
+          // An explicit NEW or a restart after deactivation must not inherit
+          // components from a previous loading window.
+          auto &patch = plan.changes[{created.value(target), target}][index];
+          patch = {{"_active", true}, {"components", vector.join(" ")}};
+          if (mask != 7)
+            patch["_cf_mask"] = mask;
+          plan.summary << name + " · OP=MOD " + target + " → " +
+                              vector.join(" ");
+        }
+      }
+      // Distinct sets remain separate, including at shared nodes. Recompute
+      // the resultant from all live components, not just this step's cards.
+      QMap<QPair<int, int>, Sum> totals;
+      for (auto set = active.cbegin(); set != active.cend(); ++set) {
+        for (int node : *sets.constFind("N:" + set.key()))
+          for (auto axis = set->cbegin(); axis != set->cend(); ++axis) {
+            if (restrained.value(node) & (1 << axis.key()))
               return fail("集中力与节点约束重复 · " + set.key());
-            auto &sum = totals[{node, direction}];
-            if (sum.step >= 0 && sum.step != step.key())
-              return fail("暂不支持跨步重定义同一节点的集中力 · " + set.key());
-            sum.step = step.key();
-            if (!axis.value())
-              continue;
-            sum.value += axis.value();
+            auto &sum = totals[{node, axis.key()}];
+            sum.value += axis->value;
             if (!std::isfinite(sum.value))
               return fail("共享节点合力超出范围 · " + set.key());
-            if (++sum.count == 2)
-              ++overlaps;
+            ++sum.count;
           }
-          if (axis.value()) {
-            vector[direction - 1] = QString::number(axis.value(), 'g', 16);
-            nonzero = true;
-          }
-        }
-        if (nonzero)
-          plan.vectors[step.key()][set.key()] = vector;
-        else
-          plan.summary << QString("%1 · %2 分量完全抵消，未创建零载荷")
-                              .arg(steps.at(step.key()).name, set.key());
       }
-    }
-    if (overlaps) {
-      plan.summary
-          << QString("同一步叠加 · %1 个共享节点自由度，保留各集合的独立载荷。")
-                 .arg(overlaps);
-      int displayed = 0;
       for (auto i = totals.cbegin(); i != totals.cend(); ++i) {
         if (i->count < 2)
           continue;
-        if (displayed++ == 12) {
-          plan.summary << QString("另有 %1 项未列出").arg(overlaps - 12);
-          break;
-        }
-        plan.summary << QString("%1 · 节点 %2 · CF%3 = %4")
-                            .arg(steps.at(i->step).name)
-                            .arg(i.key().first)
-                            .arg(i.key().second)
-                            .arg(i->value, 0, 'g', 16);
+        if (++overlapCount <= 12)
+          samples << QString("%1 · 节点 %2 · CF%3 = %4")
+                         .arg(name)
+                         .arg(i.key().first)
+                         .arg(i.key().second)
+                         .arg(i->value, 0, 'g', 16);
       }
+    }
+    if (overlapCount) {
+      plan.summary
+          << QString("逐步叠加 · %1 个共享节点自由度，保留各集合的独立载荷。")
+                 .arg(overlapCount);
+      plan.summary << samples;
+      if (overlapCount > 12)
+        plan.summary << QString("另有 %1 项未列出").arg(overlapCount - 12);
     }
     return plan;
   }
-
   static InpAnalysis read(const QByteArray &deck) {
     InpAnalysis result;
     int line = 0;
@@ -134,7 +181,7 @@ struct InpAnalysis {
       return omitted;
     };
     bool active = false, direct = false;
-    QString card, tableKey, boundaryTable;
+    QString card, tableKey, boundaryTable, forceOp;
     auto scalar = [](QString text, double &value) {
       bool ok = false;
       value = text.trimmed().toUpper().replace('D', 'E').toDouble(&ok);
@@ -193,6 +240,7 @@ struct InpAnalysis {
             return unsupported("分析步嵌套");
           active = true;
           instantaneous = false;
+          forceOp.clear();
           QString name = "Step-" + QString::number(result.steps.size() + 1);
           limit = 100;
           QSet<QString> keys;
@@ -232,11 +280,20 @@ struct InpAnalysis {
           if (!active || result.steps.last().params.empty())
             return unsupported("仅支持常规静力步");
           active = false;
-        } else if (card == "*CLOAD" &&
-                   (!active || !instantaneous || !options.empty()))
-          return unsupported(
-              "集中力需指定 Step 的 AMPLITUDE=STEP，且不含附加选项");
-        else if (card == "*AMPLITUDE" || card == "*BOUNDARY") {
+        } else if (card == "*CLOAD") {
+          if (!active || !instantaneous)
+            return unsupported("集中力需指定 Step 的 AMPLITUDE=STEP");
+          QString mode = options.empty()
+                             ? "OP=MOD"
+                             : options.first().toUpper().remove(' ');
+          if (options.size() > 1 || (mode != "OP=MOD" && mode != "OP=NEW"))
+            return unsupported("仅支持集中力 OP=MOD 或 OP=NEW");
+          if (!forceOp.isEmpty() && forceOp != mode)
+            return unsupported("同一步的所有集中力必须使用相同 OP");
+          forceOp = mode;
+          if (mode == "OP=NEW")
+            result.resetForces.insert(result.steps.size() - 1);
+        } else if (card == "*AMPLITUDE" || card == "*BOUNDARY") {
           bool table = card == "*AMPLITUDE";
           Table curve;
           boundaryTable.clear();
@@ -289,8 +346,8 @@ struct InpAnalysis {
             fields.value(2).trimmed().toUpper().replace('D', 'E').toDouble(&ok);
         auto axis = fields.value(1).toInt();
         if (fields.size() != 3 || axis < 1 || axis > 3 || !ok ||
-            !std::isfinite(value) || value == 0)
-          return unsupported("仅支持非零的三个平移力分量");
+            !std::isfinite(value))
+          return unsupported("仅支持有限的三个平移力分量");
         result.forces.append(Force{fields[0].trimmed().toUpper(),
                                    int(result.steps.size() - 1), axis, value});
       } else if (card == "*AMPLITUDE") {

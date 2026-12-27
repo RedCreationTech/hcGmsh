@@ -306,6 +306,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 预计原两组交集只有单元 2。重开后中间单元归 Steel，最右单元仍归 Copper。
 
+### H　逐步复核集中力历史
+
+使用 [E05F 五步试件](p0-e05f/verification.md)保存重开后执行。
+
+> 用 cae_session_get 确认模型为 e05-history，只读调用 cae_model_read 读取 Steps 和 Loads，按分析步顺序建立对象 ID 与名称的对应表。对每个载荷从 _cae_start 起生效，将 _cae_updates 字符串解析为按步 ID 索引的 JSON。未指定更新的步沿用前一步状态。遇到 _active 为 false 后停止计入。对含 components 的修改，_cf_mask 的低三位依次表示 CF1、CF2 和 CF3，只有置位的方向覆盖前值。没有掩码时替换整个向量。按步列出载荷名称、节点集、每节点向量和总力。遇到缺失步 ID、节点信息或未知掩码请标记，不修改工程，不提交求解。
+
+编辑后 JOINT 在 Push 为 (120, 0, −40)，Trim 和 Hold 为 (60, 0, −40)。Off 的总力应为零，Return 的两条新载荷合计 (0, 20, 135) N。核对求解输入仍需打开连续预览。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接
