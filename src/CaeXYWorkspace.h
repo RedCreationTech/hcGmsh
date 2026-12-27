@@ -1,5 +1,5 @@
 #pragma once
-#include "CaeXYAxis.h"
+#include "CaeXYLayout.h"
 #include <QFont>
 #include <QObject>
 #include <QPen>
@@ -30,8 +30,30 @@ struct AxisStyle {
   QFont titleFont, labelFont;
   AxisStyle() { titleFont.setBold(true); }
 };
-struct Axes {
+struct Box {
+  bool border = false, fill = false;
+  QColor outline = QColor("#52647c"), background = Qt::white;
+};
+struct GridLine {
+  bool shown = true;
+  AxisStyle::Line line{QColor("#dfe6ef"), 0, 1};
+};
+struct ChartStyle {
   AxisStyle style[2];
+  GridLayout grid;
+  GridLine major[2], minor[2]{{false, {QColor("#dfe6ef"), 2, 1}},
+                              {false, {QColor("#dfe6ef"), 2, 1}}};
+  Box gridBox, chartBox;
+  struct Legend {
+    bool visible = true, inset = false, numbers = false, showTitle = false;
+    Position position{2, false, 1, 1};
+    Box box;
+    NumberLabel format;
+    QString title;
+    QColor titleColor = QColor("#21354b"), textColor = QColor("#21354b");
+    QFont titleFont, textFont;
+    Legend() { titleFont.setBold(true); }
+  } legend;
 };
 
 } // namespace xy
@@ -46,9 +68,10 @@ class CaeXYWorkspace final : public QObject {
   QMap<QString, xy::Series> curves;
   friend class CaeViewports;
   xy::Plots plots;
-  xy::Axes axes[2];
-  QPointer<QDialog> axisEditor;
-  QAction *axisAction;
+  xy::ChartStyle styles[2];
+  QPointer<QDialog> optionsEditor;
+  QAction *axisAction, *chartAction, *legendAction;
+  void editChart(bool legend);
   QWidget *peerView = nullptr, *peerChart = nullptr;
   bool exchanging = false;
   int slot = 0;

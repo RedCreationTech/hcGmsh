@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeXYWorkspace.h"
 #include "CaeXYAxisEditor.h"
+#include "CaeXYChartEditor.h"
 #include "MaterialDataTable.h"
 #include "gmp/MainWindow.h"
 #include "gmp/VtkViewer.h"
@@ -12,9 +13,170 @@ namespace {
 class XYChart final : public QWidget {
   QStringList names;
   QList<xy::Series> curves;
-  xy::Axes axes;
+  xy::ChartStyle axes;
   xy::Axis ranges[2];
-  QRectF area;
+  QRectF area, legendRect, legendTravel;
+  QList<xy::Extremes> extremes;
+  QPointF dragOffset;
+  bool dragging = false;
+  static QPen curvePen(int i) {
+    static const QColor palette[] = {"#135cb2", "#c53a20", "#007b65",
+                                     "#793bb1", "#a8630a", "#0d869b"};
+    return QPen(palette[i % 6], 2, i % 12 < 6 ? Qt::SolidLine : Qt::DashLine);
+  }
+  void box(QPainter &p, QRectF r, const xy::Box &style) {
+    if (style.fill)
+      p.fillRect(r, style.background);
+    if (style.border) {
+      p.save();
+      p.setBrush(Qt::NoBrush);
+      p.setPen(style.outline);
+      p.drawRect(r.adjusted(.5, .5, -.5, -.5));
+      p.restore();
+    }
+  }
+  QStringList legendValues(int i) const {
+    const auto &l = axes.legend;
+    if (!l.numbers)
+      return {};
+    auto number = [&](double v) {
+      auto format = l.format;
+      if (format.format == xy::NumberLabel::Scientific)
+        format.digits = qMax(0, format.digits - 1);
+      if (format.format == xy::NumberLabel::Engineering) {
+        if (std::abs(v) > .001 && std::abs(v) < 1000)
+          format.format = xy::NumberLabel::Automatic;
+        else if (v != 0) {
+          double e = std::floor(std::log10(std::abs(v)));
+          format.digits =
+              qMax(0, format.digits - 1 - int(e - 3 * std::floor(e / 3)));
+        }
+      }
+      return format.text(v);
+    };
+    auto row = [&](QString label, QPointF p) {
+      return label + "   " + number(p.y()) + "   @ X = " + number(p.x());
+    };
+    return {row("Min", extremes[i].low), row("Max", extremes[i].high)};
+  }
+  int legendLine() const {
+    return QFontMetrics(axes.legend.textFont).height() + 5;
+  }
+  int titleLine() const {
+    const auto &l = axes.legend;
+    return l.showTitle && !l.title.isEmpty()
+               ? QFontMetrics(l.titleFont).height() + 6
+               : 0;
+  }
+  QSizeF measureLegend() const {
+    auto &l = axes.legend;
+    QFontMetrics metrics(l.textFont);
+    int w = titleLine()
+                ? QFontMetrics(l.titleFont).horizontalAdvance(l.title) + 16
+                : 0;
+    for (int i = 0; i < names.size(); ++i) {
+      w = qMax(w, metrics.horizontalAdvance(names[i]) + 49);
+      for (auto &row : legendValues(i))
+        w = qMax(w, metrics.horizontalAdvance(row) + 18);
+    }
+    return QSizeF(qMax(w, 106),
+                  10 + titleLine() +
+                      names.size() * (legendLine() * (l.numbers ? 3 : 1) + 4));
+  }
+  void arrange(QRectF plot) {
+    const auto &l = axes.legend;
+    legendRect = {};
+    auto available = plot;
+    auto size = measureLegend();
+    if (l.visible && !l.inset) {
+      // Reserve an outside band. Keep axes and labels on the chart side.
+      auto fraction = l.position.fraction();
+      bool middle = fraction.x() > .33 && fraction.x() < .67;
+      if (middle && size.height() < height() * .45) {
+        auto band = qMin(size.height() + 10, plot.height() * .55);
+        if (fraction.y() >= .5) {
+          available.adjust(0, band, 0, 0);
+          legendTravel = QRectF(4, 40, width() - 8, band - 4);
+        } else {
+          available.adjust(0, 0, 0, -band);
+          legendTravel = QRectF(4, height() - band, width() - 8, band - 4);
+        }
+      } else {
+        double band =
+            qMin(qMax(size.width() + 10., double(qMin(width() / 4, 210))),
+                 plot.width() * .58);
+        if (fraction.x() < .5) {
+          available.adjust(band, 0, 0, 0);
+          legendTravel = QRectF(4, 44, band - 8, height() - 50);
+        } else {
+          available.adjust(0, 0, -band, 0);
+          legendTravel =
+              QRectF(width() - band + 4, 44, band - 8, height() - 50);
+        }
+      }
+    }
+    area = axes.grid.place(available);
+    if (l.visible) {
+      if (l.inset)
+        legendTravel = area.adjusted(5, 5, -5, -5);
+      if (legendTravel.isValid())
+        legendRect = l.position.place(legendTravel, size);
+    }
+    setProperty("plotArea", area);
+    setProperty("plotAvailable", available);
+    setProperty("legendArea", legendRect);
+    setProperty("legendInset", l.inset);
+  }
+  void drawLegend(QPainter &p) {
+    const auto &l = axes.legend;
+    QStringList rows;
+    if (!legendRect.isEmpty()) {
+      p.save();
+      p.setClipRect(legendRect);
+      box(p, legendRect, l.box);
+      double top = legendRect.top() + 5;
+      const double left = legendRect.left() + 8;
+      auto text = [&](QString s, int indent, int height) {
+        auto w = legendRect.width() - 16 - indent;
+        rows << s;
+        p.drawText(
+            QRectF(left + indent, top, w, height),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            p.fontMetrics().elidedText(s, Qt::ElideRight, qMax(0, int(w))));
+        top += height;
+      };
+      if (titleLine()) {
+        p.setFont(l.titleFont);
+        p.setPen(l.titleColor);
+        text(l.title, 0, titleLine());
+      }
+      p.setFont(l.textFont);
+      for (int i = 0; i < names.size(); ++i) {
+        p.setPen(curvePen(i));
+        double v = top + legendLine() / 2.;
+        p.drawLine(QPointF(left, v), QPointF(left + 22, v));
+        p.setPen(l.textColor);
+        text(names[i], 29, legendLine());
+        for (auto &row : legendValues(i))
+          text(row, 0, legendLine());
+        top += 4;
+      }
+      p.restore();
+    }
+    setProperty("legendRows", rows);
+  }
+  void mousePressEvent(QMouseEvent *e) override {
+    if (!moved || e->button() != Qt::LeftButton ||
+        !legendRect.contains(e->position()))
+      return;
+    dragOffset = e->position() - legendRect.topLeft();
+    dragging = true;
+    QToolTip::hideText();
+  }
+  void mouseReleaseEvent(QMouseEvent *e) override {
+    if (e->button() == Qt::LeftButton)
+      dragging = false;
+  }
   QPointF map(QPointF pt) const {
     auto f = [&](int i, double value) {
       auto v = axes.style[i].scale.transform(value);
@@ -27,12 +189,19 @@ class XYChart final : public QWidget {
     if (!edit || e->button() != Qt::LeftButton)
       return;
     auto pt = e->position();
-    if (pt.y() >= area.bottom() - 5 && pt.x() >= area.left())
+    dragging = false;
+    if (legendRect.contains(pt))
+      editChart(true);
+    else if (pt.y() >= area.bottom() - 5 && pt.y() <= area.bottom() + 65 &&
+             pt.x() >= area.left() && pt.x() <= area.right())
       edit(0);
-    else if (pt.x() <= area.left() + 5 && pt.y() >= area.top())
+    else if (pt.x() <= area.left() + 5 && pt.x() >= area.left() - 115 &&
+             pt.y() >= area.top() && pt.y() <= area.bottom())
       edit(1);
+    else
+      editChart(false);
   }
-  void drawAxis(QPainter &p, int i) {
+  void drawAxis(QPainter &p, int i, bool grid) {
     const auto &s = axes.style[i];
     const auto &range = ranges[i];
     const bool horizontal = i == 0;
@@ -46,10 +215,34 @@ class XYChart final : public QWidget {
                                   area.bottom() - area.height() * f);
     };
     p.save();
-    p.setPen(QColor("#dfe6ef"));
-    for (auto f : ticks)
-      p.drawLine(point(f, 0),
-                 point(f, horizontal ? -area.height() : -area.width()));
+    if (grid) {
+      int major = 0, minor = 0;
+      auto line = [&](double f) {
+        p.drawLine(point(f, 0),
+                   point(f, horizontal ? -area.height() : -area.width()));
+      };
+      p.setClipRect(area);
+      if (axes.minor[i].shown) {
+        p.setPen(axes.minor[i].line.pen());
+        for (int k = 1; k < ticks.size(); ++k)
+          for (int j = 1; j <= s.scale.minor; ++j) {
+            line(ticks[k - 1] +
+                 (ticks[k] - ticks[k - 1]) * j / (s.scale.minor + 1.));
+            ++minor;
+          }
+      }
+      if (axes.major[i].shown) {
+        p.setPen(axes.major[i].line.pen());
+        for (auto f : ticks) {
+          line(f);
+          ++major;
+        }
+      }
+      setProperty(horizontal ? "xMajor" : "yMajor", major);
+      setProperty(horizontal ? "xMinor" : "yMinor", minor);
+      p.restore();
+      return;
+    }
     p.setPen(s.axis.pen());
     p.drawLine(point(0, 0), point(1, 0));
     auto tick = [&](double f, double length) {
@@ -106,7 +299,9 @@ class XYChart final : public QWidget {
                  area.width(), QFontMetricsF(p.font()).height() + 4),
           Qt::AlignCenter, label);
     else {
-      p.translate(4 + QFontMetricsF(p.font()).height() / 2, area.center().y());
+      p.translate(area.left() - axisMargin + 4 +
+                      QFontMetricsF(p.font()).height() / 2,
+                  area.center().y());
       p.rotate(-90);
       p.drawText(QRectF(-area.height() / 2, -19, area.height(), 38),
                  Qt::AlignCenter, label);
@@ -118,8 +313,7 @@ class XYChart final : public QWidget {
     p.fillRect(rect(), QColor("#ffffff"));
     if (curves.isEmpty() || width() < 225 || height() < 150)
       return;
-    const auto metrics = fontMetrics();
-    const int legend = width() > 520 ? qMin(width() / 4, 210) : 0;
+    box(p, QRectF(rect()).adjusted(0, 36, 0, 0), axes.chartBox);
     const auto &ys = axes.style[1], &xs = axes.style[0];
     int left = 106;
     if (ys.labelSide == 2) {
@@ -132,18 +326,16 @@ class XYChart final : public QWidget {
     }
     int bottom = qMax(62, xs.length + QFontMetrics(xs.titleFont).height() +
                               QFontMetrics(xs.labelFont).height() + 16);
-    area = QRectF(rect().adjusted(qMin(width() / 2, left), 44, -36 - legend,
-                                  -qMin(height() / 2, bottom)));
-    setProperty("plotArea", area);
-    auto ink = QColor("#21354b");
-    const QString palette[] = {"#135cb2", "#c53a20", "#007b65",
-                               "#793bb1", "#a8630a", "#0d869b"};
-    drawAxis(p, 0);
-    drawAxis(p, 1);
+    axisMargin = qMin(width() / 2, left);
+    arrange(QRectF(
+        rect().adjusted(axisMargin, 44, -36, -qMin(height() / 2, bottom))));
+    box(p, area, axes.gridBox);
+    for (bool grid : {true, false})
+      for (int i = 0; i < 2; ++i)
+        drawAxis(p, i, grid);
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < curves.size(); ++i) {
-      auto color = QColor(palette[i % 6]);
-      p.setPen(QPen(color, 2, i % 12 < 6 ? Qt::SolidLine : Qt::DashLine));
+      p.setPen(curvePen(i));
       QPolygonF path;
       const auto &pts = curves.at(i).points;
       path.reserve(pts.size());
@@ -159,17 +351,29 @@ class XYChart final : public QWidget {
           if (area.adjusted(-.1, -.1, .1, .1).contains(pt))
             p.drawEllipse(pt, 3.5, 3.5);
       }
-      if (legend) {
-        auto u = area.right() + 16, v = area.top() + 14 + i * 26;
-        p.drawLine(QPointF(u, v), QPointF(u + 20, v));
-        p.setPen(ink);
-        p.drawText(QRectF(u + 27, v - 12, legend - 21, 24),
-                   Qt::AlignLeft | Qt::AlignVCenter,
-                   metrics.elidedText(names[i], Qt::ElideRight, legend - 29));
-      }
     }
+    drawLegend(p);
   }
   void mouseMoveEvent(QMouseEvent *e) override {
+    if (dragging && (e->buttons() & Qt::LeftButton)) {
+      auto &pos = axes.legend.position;
+      auto travel = axes.legend.inset ? legendTravel
+                                      : QRectF(rect()).adjusted(4, 44, -4, -6);
+      pos.move(travel, legendRect.size(), e->position() - dragOffset);
+      moved(pos);
+      update();
+      return;
+    }
+    if (legendRect.contains(e->position())) {
+      if (moved)
+        setCursor(Qt::SizeAllCursor);
+      QToolTip::showText(e->globalPosition().toPoint(),
+                         Qt::convertFromPlainText(
+                             property("legendRows").toStringList().join("\n")),
+                         this);
+      return;
+    }
+    unsetCursor();
     double best = 10;
     QString label;
     for (int i = 0; i < curves.size(); ++i)
@@ -195,8 +399,11 @@ class XYChart final : public QWidget {
 public:
   xy::Axis bounds[2];
   QString labels[2];
+  int axisMargin = 106;
   std::function<void(int)> edit;
-  void configure(xy::Axes &a) {
+  std::function<void(bool)> editChart;
+  std::function<void(xy::Position)> moved;
+  void configure(xy::ChartStyle &a) {
     for (int i = 0; i < 2; ++i) {
       auto &scale = a.style[i].scale;
       if (!scale.resolve(bounds[i], ranges[i]).isEmpty()) {
@@ -225,9 +432,11 @@ public:
     back->setObjectName("xyBack");
     top->addWidget(back);
   }
-  void display(xy::Axes &settings, int slot, const QStringList &keys,
+  void display(xy::ChartStyle &settings, int slot, const QStringList &keys,
                const QMap<QString, xy::Series> &source) {
     curves.clear();
+    extremes.clear();
+    dragging = false;
     names = keys;
     for (const auto &name : names) {
       const auto &s = source.constFind(name).value();
@@ -243,6 +452,7 @@ public:
       if (labels[1] != s.yLabel)
         labels[1] = "Y";
       curves << s;
+      extremes.append(xy::Extremes(s.points));
       for (auto p : s.points) {
         bounds[0].include(p.x());
         bounds[1].include(p.y());
@@ -333,16 +543,29 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   options->setObjectName("xyOptionsRoot");
   auto xyOptions = options->addMenu("XY 选项");
   xyOptions->setObjectName("xyOptions");
-  axisAction = xyOptions->addAction("坐标轴…");
-  axisAction->setObjectName("xyAxisAction");
-  axisAction->setEnabled(false);
-  connect(axisAction, &QAction::triggered, this, [this] { editAxis(0); });
+  auto tool = [&](QString label, QString key, auto command) {
+    auto action = xyOptions->addAction(label);
+    action->setObjectName(key + "Action");
+    action->setEnabled(false);
+    connect(action, &QAction::triggered, this, command);
+    auto button = new QToolButton;
+    button->setDefaultAction(action);
+    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    button->setObjectName(key + "Tool");
+    auto row = static_cast<QHBoxLayout *>(view->layout());
+    row->insertWidget(row->count() - 1, button);
+    return action;
+  };
+  axisAction = tool("坐标轴…", "xyAxis", [this] { editAxis(0); });
+  chartAction = tool("图表…", "xyChart", [this] { editChart(false); });
+  legendAction = tool("图表图例…", "xyLegend", [this] { editChart(true); });
   view->edit = [this](int i) { editAxis(i); };
-  auto axisButton = new QToolButton;
-  axisButton->setDefaultAction(axisAction);
-  axisButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  axisButton->setObjectName("xyAxisTool");
-  static_cast<QHBoxLayout *>(view->layout())->insertWidget(1, axisButton);
+  view->editChart = [this](bool legend) { editChart(legend); };
+  view->moved = [this](xy::Position pos) {
+    if (optionsEditor)
+      optionsEditor->close();
+    styles[slot].legend.position = pos;
+  };
   auto update = [this, xy, options](int tab) {
     bool visual = tab == 11 || tab == 12;
     xy->menuAction()->setVisible(visual);
@@ -375,21 +598,35 @@ void CaeXYWorkspace::attachPeer(QWidget *model) {
 void CaeXYWorkspace::editAxis(int index) {
   if (!plotting() || index < 0 || index > 1)
     return;
-  if (axisEditor)
-    axisEditor->close();
+  if (optionsEditor)
+    optionsEditor->close();
   auto view = static_cast<XYChart *>(chart);
-  auto &settings = axes[slot];
-  axisEditor =
+  auto &settings = styles[slot];
+  optionsEditor =
       new xy::AxisEditor(host, settings, view->bounds, view->labels, index,
                          [view, &settings] { view->configure(settings); });
-  axisEditor->show();
-  axisEditor->raise();
+  optionsEditor->show();
+  optionsEditor->raise();
+}
+void CaeXYWorkspace::editChart(bool legend) {
+  if (!plotting())
+    return;
+  if (optionsEditor)
+    optionsEditor->close();
+  auto view = static_cast<XYChart *>(chart);
+  auto &settings = styles[slot];
+  optionsEditor =
+      new xy::ChartEditor(host, settings, slot, legend,
+                          [view, &settings] { view->configure(settings); });
+  optionsEditor->show();
+  optionsEditor->raise();
 }
 void CaeXYWorkspace::renderPlots() {
-  if (axisEditor)
-    axisEditor->close();
+  if (optionsEditor)
+    optionsEditor->close();
   if (axisAction->isEnabled() != plotting()) {
-    axisAction->setEnabled(plotting());
+    for (auto a : {axisAction, chartAction, legendAction})
+      a->setEnabled(plotting());
     QTimer::singleShot(0, this, [this] {
       if (!host->teardown_)
         host->refresh_results_navigation();
@@ -399,7 +636,7 @@ void CaeXYWorkspace::renderPlots() {
                        const QStringList &names) {
     if (!plot || (names.empty() && plot->isHidden()))
       return;
-    static_cast<XYChart *>(plot)->display(axes[side], side, names, curves);
+    static_cast<XYChart *>(plot)->display(styles[side], side, names, curves);
     view->setVisible(names.empty());
     plot->setVisible(!names.empty());
   };

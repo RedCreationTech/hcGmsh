@@ -89,7 +89,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "fields",
                               "xy",
                               "dual",
-                              "axes"}[scenario],
+                              "axes",
+                              "chart"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -121,7 +122,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 40   ? "E07V"
+      qInfo().noquote() << (scenario == 41   ? "E07W"
+                            : scenario == 40 ? "E07V"
                             : scenario == 39 ? "E07U"
                             : scenario == 38 ? "E07T"
                             : scenario == 37 ? "E07S"
@@ -632,7 +634,8 @@ $EndElements
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
-      scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40) {
+      scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
+      scenario == 41) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1805,7 +1808,7 @@ $EndElements
       qInfo("cae_ui_e05_force_amplitude PASS");
       return;
     }
-    if (scenario == 38 || scenario == 39 || scenario == 40) {
+    if (scenario == 38 || scenario == 39 || scenario == 40 || scenario == 41) {
       mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
            "点硬化表");
       importDeck(src, "e07-xy.inp");
@@ -2309,6 +2312,206 @@ $EndElements
             "overlay");
       button("xyClose");
       wait(1750);
+      if (scenario == 41) {
+        auto region = [](QWidget *v, const char *key) {
+          return v->property(key).toRectF();
+        };
+        auto plotArea = [&] { return region(chart, "plotArea"); };
+        auto legendArea = [&] { return region(chart, "legendArea"); };
+        auto rows = [](QWidget *v) {
+          return v->property("legendRows").toStringList();
+        };
+        auto mouse = [&](QEvent::Type type, QPoint pos) {
+          pointer = mapFromGlobal(chart->mapToGlobal(pos));
+          QMouseEvent e(type, pos, chart->mapToGlobal(pos),
+                        type == QEvent::MouseMove ? Qt::NoButton
+                                                  : Qt::LeftButton,
+                        type == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                           : Qt::LeftButton,
+                        Qt::NoModifier);
+          QApplication::sendEvent(chart, &e);
+        };
+        auto twice = [&](QPointF position) {
+          mouse(QEvent::MouseButtonDblClick, position.toPoint());
+          mouse(QEvent::MouseButtonRelease, position.toPoint());
+          wait(740);
+        };
+        auto page = [&](int i) {
+          auto tabs = qobject_cast<QTabWidget *>(get("xyChartTabs"));
+          click(tabs->tabBar(), tabs->tabBar()->tabRect(i).center());
+          check(tabs->currentIndex() == i, "tab");
+        };
+        auto spin = [&](QString name, int value) {
+          qobject_cast<QSpinBox *>(get(name))->setValue(value);
+          wait(490);
+        };
+        auto blue = [&](QString name) {
+          bool set = false;
+          QTimer picker;
+          connect(&picker, &QTimer::timeout, &picker, [&] {
+            auto d =
+                qobject_cast<QColorDialog *>(QApplication::activeModalWidget());
+            if (!d)
+              return;
+            picker.stop();
+            d->setCurrentColor(QColor("#2871cd"));
+            set = true;
+            QTimer::singleShot(recording ? 770 : 50, d, &QDialog::accept);
+          });
+          picker.start(180);
+          button(name);
+          check(set, "grid color");
+        };
+        auto options = findChild<QMenu *>("xyOptions");
+        check(rows(chart) == QStringList({"Steel-A", "Steel-B"}) &&
+                  !legendArea().intersects(plotArea()),
+              "separate legend");
+        mark("坐标轴 → X "
+             "轴。每个主刻度间隔设置一个次刻度。双击图中空白处打开图表选项");
+        button("xyAxisTool");
+        spin("xyAxisMinor", 1);
+        button("xyAxisDismiss");
+        twice(plotArea().topLeft() + QPointF(30, 28));
+        auto editor = get("xyChartEditor");
+        check(editor->windowTitle() == "图表选项" &&
+                  editor->mapToGlobal(editor->rect().topRight()).x() <
+                      chart->mapToGlobal(QPoint(0, 0)).x(),
+              "grid dialog placement");
+        mark("网格显示 → X 与 Y 主要网格线分别选蓝色。打开 X "
+             "次要网格线，检查它与次刻度对齐");
+        button("xyXMajorShow");
+        check(chart->property("xMajor").toInt() == 0 &&
+                  chart->property("yMajor").toInt() > 1,
+              "hide X only");
+        button("xyXMajorShow");
+        blue("xyXMajorColor");
+        blue("xyYMajorColor");
+        button("xyXMinorShow");
+        check(chart->property("xMinor").toInt() ==
+                      chart->property("xMajor").toInt() - 1 &&
+                  chart->property("yMinor").toInt() == 0,
+              "minor X");
+        mark("网格区域 → 正方形，调整为 75%，自动对齐到右下角");
+        page(1);
+        select("xyGridSizeMode", 1);
+        auto size = qobject_cast<QSlider *>(get("xyGridSize"));
+        for (int i : {90, 85, 80, 75}) {
+          size->setValue(i);
+          wait(240);
+        }
+        select("xyAlignment", 8);
+        button("xyChartDismiss");
+        auto square = [&](QWidget *v) {
+          auto area = region(v, "plotArea"), box = region(v, "plotAvailable");
+          return QLineF(area.bottomRight(), box.bottomRight()).length() < .01 &&
+                 qAbs(area.width() - area.height()) < .01 &&
+                 qAbs(area.width() - .75 * qMin(box.width(), box.height())) <
+                     .01;
+        };
+        check(square(chart), "square bottom right");
+        wait(1020);
+        mark("双击图例 → 区域。选择内嵌，显示边框和填充。图例移动到网格内部");
+        twice(legendArea().center());
+        check(get("xyChartEditor")->windowTitle() == "图表图例选项",
+              "legend hit");
+        button("xyLegendInset");
+        button("xyLegendBorder");
+        button("xyLegendFill");
+        check(plotArea().contains(legendArea()), "inset");
+        mark("内容 → 显示最小值和最大值，标题输入 Steel "
+             "(Pa)。对比两组应力及其对应的应变");
+        page(1);
+        button("xyLegendNumbers");
+        input("xyLegendTitle", "Steel (Pa)");
+        button("xyChartDismiss");
+        const auto printed = rows(chart);
+        check(printed.size() == 7 && printed.first() == "Steel (Pa)" &&
+                  printed[1] == "Steel-A" && printed[4] == "Steel-B" &&
+                  printed[2].contains("2.5e+08") &&
+                  printed[3].contains("3.4e+08") &&
+                  printed[3].endsWith("0.08") &&
+                  printed[5].contains("2.2e+08") &&
+                  printed[6].contains("3.1e+08") && printed[6].endsWith("0.08"),
+              "legend extrema " + printed.join("/"));
+        mark(
+            "拖动内嵌图例到右下方。创建第二个视口，核对两侧独立保留位置和极值");
+        auto from = legendArea().center(),
+             to = plotArea().bottomRight() -
+                  QPointF(legendArea().width() / 2 + 9,
+                          legendArea().height() / 2 + 10);
+        mouse(QEvent::MouseButtonPress, from.toPoint());
+        for (int n = 1; n <= 12; ++n) {
+          mouse(QEvent::MouseMove, (from + (to - from) * n / 12.).toPoint());
+          wait(80);
+        }
+        mouse(QEvent::MouseButtonRelease, to.toPoint());
+        wait(1150);
+        check(QLineF(legendArea().center(), to).length() < 2 &&
+                  plotArea().contains(legendArea()),
+              "drag inset");
+        open(findChild<QMenu *>("viewportMenu"),
+             findChild<QAction *>("viewportCreate"));
+        auto peer = get("xyPeerChart");
+        check(square(chart) && square(peer) && rows(peer) == printed &&
+                  rows(chart) == printed &&
+                  region(peer, "plotArea").contains(region(peer, "legendArea")),
+              "copy layout");
+        mark("选项 → XY 选项 → "
+             "图表。仅右侧改为适应图表，关闭主要和次要网格线，隐藏右侧图例");
+        open(options, options->findChild<QAction *>("xyChartAction"));
+        button("xyXMajorShow");
+        button("xyYMajorShow");
+        button("xyXMinorShow");
+        page(1);
+        select("xyGridSizeMode", 0);
+        button("xyChartDismiss");
+        button("xyLegendTool");
+        button("xyLegendVisible");
+        button("xyChartDismiss");
+        check(legendArea().isEmpty() && rows(chart).empty() &&
+                  plotArea() == region(chart, "plotAvailable") &&
+                  chart->property("xMajor").toInt() == 0 &&
+                  chart->property("yMajor").toInt() == 0 &&
+                  chart->property("xMinor").toInt() == 0 && square(peer) &&
+                  rows(peer) == printed,
+              "isolate display");
+        wait(1350);
+        button("caePeerTitle");
+        button("viewportTile");
+        wait(1150);
+        check(square(chart) && rows(chart) == printed &&
+                  QLineF(legendArea().center(), to).length() < 2,
+              "maximize after drag");
+        button("viewportTile");
+        check(square(chart) && rows(chart) == printed && rows(peer).empty() &&
+                  chart->property("xMinor").toInt() > 0,
+              "restore independent displays");
+        QFile report(dir + "/xy-legend.txt");
+        check(report.open(QIODevice::WriteOnly), "legend receipt");
+        QTextStream out(&report);
+        out << printed.join("\n") << "\n";
+        out.flush();
+        report.close();
+        mark("交换 → MCP "
+             "只读自测。核对原始六行材料数据以及两个实例的材料指派，绘图不更改"
+             "模型版本");
+        module(8);
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        unchanged();
+        check(data["Steel-A"].points == expected &&
+                  data["Steel-B"].points == other &&
+                  params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+              "material source");
+        button("caeClose");
+        qInfo("E07W PASS grid lines, square placement, inset drag, extrema, "
+              "dual chart visibility, maximize, restore and MCP");
+        qInfo("cae_ui_e07_chart PASS");
+        return;
+      }
       QFile f(dir + "/xy-pairs.csv");
       check(f.open(QIODevice::WriteOnly), "save points");
       QTextStream text(&f);

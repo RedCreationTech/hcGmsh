@@ -6,7 +6,7 @@ namespace gmp::xy {
 // Changes are applied immediately. Invalid drafts stay in the dialog and
 // never modify the active viewport or the underlying XY data.
 class AxisEditor final : public QDialog {
-  Axes &axes;
+  ChartStyle &axes;
   const Axis *source;
   const QString *labels;
   std::function<void()> redraw;
@@ -205,8 +205,8 @@ class AxisEditor final : public QDialog {
   }
 
 public:
-  AxisEditor(QWidget *parent, Axes &a, const Axis *bounds, const QString *names,
-             int selected, std::function<void()> update)
+  AxisEditor(QWidget *parent, ChartStyle &a, const Axis *bounds,
+             const QString *names, int selected, std::function<void()> update)
       : QDialog(parent, Qt::Tool), axes(a), source(bounds), labels(names),
         redraw(std::move(update)), index(selected) {
     setAttribute(Qt::WA_DeleteOnClose);

@@ -1,5 +1,5 @@
 #include "../src/CaeHistory.h"
-#include "../src/CaeXYAxis.h"
+#include "../src/CaeXYLayout.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
 #include "../src/PlasticKeywords.h"
@@ -1185,6 +1185,31 @@ int main(int argc, char** argv) {
     CHECK(label.text(999.999) == "1.00e+3");
     qInfo("E07V PASS linear, log10, dB reference, atomic invalid bounds, "
           "partial intervals, density guard and engineering format");
+  }
+  {
+    xy::GridLayout grid;
+    const QRectF box(30, 20, 800, 400);
+    CHECK(grid.place(box) == box);
+    grid.mode = xy::GridLayout::Square;
+    grid.position.alignment = 8;
+    CHECK(grid.place(box) == QRectF(530, 120, 300, 300));
+    grid.mode = xy::GridLayout::Manual;
+    grid.width = 50;
+    grid.height = 25;
+    for (int i = 0; i < 9; ++i) {
+      grid.position.alignment = i;
+      CHECK(grid.place(box) ==
+            QRectF(30 + i % 3 * 200, 20 + i / 3 * 150, 400, 100));
+    }
+    grid.position.move(box, {400, 100}, {-80, 500});
+    CHECK(grid.place(box) == QRectF(30, 320, 400, 100));
+    grid.position.move(box, {400, 100}, {330, 95});
+    CHECK(grid.place({0, 0, 400, 200}) == QRectF(150, 37.5, 200, 50));
+    CHECK(grid.position.place(box, {999, 999}) == box);
+    xy::Extremes e({{3, 40}, {4, 10}, {1, 40}, {2, 20}});
+    CHECK(e.low == QPointF(4, 10) && e.high == QPointF(3, 40));
+    qInfo("E07W PASS grid sizing, nine anchors, clipping, drag and resize, "
+          "ordered XY extrema");
   }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{

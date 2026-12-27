@@ -1,0 +1,13 @@
+cae_ui_e07_chart
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07W PASS grid lines, square placement, inset drag, extrema, dual chart visibility, maximize, restore and MCP
+cae_ui_e07_chart PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07V PASS linear, log10, dB reference, atomic invalid bounds, partial intervals, density guard and engineering format
+E07W PASS grid sizing, nine anchors, clipping, drag and resize, ordered XY extrema
+Test Passed.
+XY PASS 6 ordered strain points, Steel-A matches MPa input in Pa, Steel-B delta -30000000 Pa at every point
+Legend PASS: both minima and maxima match the four source pairs in Pa
+Legend capture PASS at 60.65s: grid left=True, right=True
+Legend capture PASS at 72.45s: grid left=True, right=False

@@ -1,0 +1,7 @@
+Steel (Pa)
+Steel-A
+Min   2.5e+08   @ X = 0
+Max   3.4e+08   @ X = 0.08
+Steel-B
+Min   2.2e+08   @ X = 0
+Max   3.1e+08   @ X = 0.08

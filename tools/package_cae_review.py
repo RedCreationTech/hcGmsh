@@ -83,6 +83,7 @@ VOLUMES = [
     ("p0-e07t", "E07T", "材料表生成 XY 曲线", "从应力应变表创建会话数据，在可视化模块复制、编辑、叠图，核对结果树、保存边界及 MCP。"),
     ("p0-e07u", "E07U", "双视口独立绘图", "创建第二视口，分别绘制、叠图并切换模型显示，检查最大化还原、共享改名与删除及 MCP。"),
     ("p0-e07v", "E07V", "独立设置 XY 坐标轴", "从菜单、双击、图面工具和结果树设置刻度、标题与标签，比较两个视口的范围并用 MCP 核对六个原始点。"),
+    ("p0-e07w", "E07W", "XY 网格与图例", "设置主次网格线、正方形网格、内嵌图例和极值，拖动后平铺两图，复核单侧隐藏、还原及 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -190,6 +191,7 @@ def build():
                   ROOT / "tests/verify_material_xy.py",
                   DOCS / "p0-e07u/xy-views.csv",
                   DOCS / "p0-e07v/xy-axes.csv", ROOT / "tests/verify_xy_axes.py",
+                  DOCS / "p0-e07w/xy-legend.txt", ROOT / "tests/verify_xy_legend.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:
