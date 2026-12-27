@@ -718,6 +718,14 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 
 预期 animated_steps 为 3，定位结果依次是 2、3、5。frame_details 的 step 为 Modes、Modes、Sweep，domain 为 modal、modal、frequency，frequency_hz 均为 20，只有前两项带 mode。local_frame 为步内帧号。基态用 base_state 标记。单独选择 Riks 并把周期设为 1.6 后，请求帧 8，应读到 arc_length 为 0.5、load_factor 为 0.7。没有步元数据时，frame_details 为空对象，旧会话仍可按原始帧号读取。[回执](p0-e06n/checks.txt)与[八组数值](p0-e06n/domains.csv)可供复核。
 
+### BE　E06O 只读打开输出数据库
+
+连接 GUI 前先按[实机说明](p0-e06o/verification.md)配置本机 Abaqus Python 3。将下例路径和变量名替换为自己文件中的实际值。
+
+> 调用 control_gui_viewport，令 odb_file 为 D:/CAE/two-steps.odb，array 为 TEMP，time_step 为 3。请报告 odb.read_only、viewport.current_time_step、viewport.frame_details 的步名和时间。若启动器缺失或读取失败，请保留当前工程并报告原始错误。不要提交作业。
+
+重复打开未变更的文件会复用会话中的活动帧选择，已停用帧会顺延。[模拟接口实录](p0-e06o/index.html)中第 3 帧顺延到第 4 帧，新副本则定位到第 3 帧。[回执](p0-e06o/checks.txt)仅证明模拟接口下的本机操作。真实 ODB、许可及 Windows 启动器须另验。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

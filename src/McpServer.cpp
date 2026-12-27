@@ -613,6 +613,7 @@ QJsonObject McpServer::handle_tools_list() {
       "实时编排 Live Qt6/VTK GMP-ISE 桌面界面：切换物理场变量（如 vonmises_stress/stress_yy/disp_）、跳转或自动播放载荷步动画、3D 相机平滑旋转（azimuth/elevation/zoom）、更新顶部 HUD 字幕与底部日志，以及打开/停靠 Qt6 内置 CSV 曲线绘图窗。",
       {
           {"array", prop_str("要显示的物理场变量名（支持模糊匹配，如 vonmises_stress/stress_yy/disp_）")},
+          {"odb_file", prop_str("只读打开本机输出数据库的绝对路径（.odb），需 Abaqus Python 3。可配合 array 和 time_step 使用。")},
           {"time_step", prop_int("原始帧号（从 0 开始），停用帧顺延，无后续时取最后活动帧。有步信息时，viewport.frame_details 返回步名、步内帧号及模态、频率或弧长等坐标")},
           {"play_animation", prop_bool("是否按当前活动帧顺序播放动画")},
           {"step_delay_ms", prop_int("动画每步间隔毫秒数，默认 220")},
@@ -2125,6 +2126,17 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
   }
 
   QJsonObject summary{{"ok", true}};
+
+  if (args.contains("odb_file")) {
+    QJsonObject opened;
+    QString error;
+    if (!call_gui_bridge("open_odb", {{"odb_file", args.value("odb_file")}},
+                         &opened, &error, 300000) || !opened.value("ok").toBool()) {
+      if (is_error) *is_error = true;
+      return {{"ok", false}, {"error", opened.value("error").toString(error)}};
+    }
+    summary.insert("odb", opened);
+  }
 
   // 1. Optional Results Plot / Table dock control
   if (args.contains("show_results_plot")) {

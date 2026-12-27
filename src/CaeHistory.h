@@ -91,9 +91,12 @@ inline QList<FieldStep> fieldSteps(const QByteArray &snapshot,
       ++to;
     if (from >= to)
       continue;
+    const bool initial =
+        obj.contains("frame_times")
+            ? obj["frame_times"].toArray().at(0).toDouble(-1) == 0
+            : nearTime(*from, lo);
     steps.push_back({name, lo, int(from - times.begin()),
-                     int(to - times.begin() - 1), nearTime(*from, lo) ? 0 : 1,
-                     step});
+                     int(to - times.begin() - 1), initial ? 0 : 1, step});
   }
   if (steps.empty() || steps.first().first != 0 ||
       steps.last().last != int(times.size() - 1))

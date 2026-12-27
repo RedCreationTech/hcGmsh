@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/cae">
+    <file alias="read_odb.py">../tools/cae_odb_reader.py</file>
+  </qresource>
+</RCC>

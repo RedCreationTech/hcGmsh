@@ -112,7 +112,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "filter",
                               "numeric",
                               "harmonic",
-                              "domains"}[scenario],
+                              "domains",
+                              "odb"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -144,7 +145,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 56   ? "E06N"
+      qInfo().noquote() << (scenario == 57   ? "E06O"
+                            : scenario == 56 ? "E06N"
                             : scenario == 55 ? "E06M"
                             : scenario == 54 ? "E06L"
                             : scenario == 53 ? "E06K"
@@ -576,6 +578,225 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 57) {
+    auto action = [&](QString name) {
+      auto a = findChild<QAction *>(name);
+      check(a && a->isEnabled(), "action " + name);
+      a->trigger();
+      wait();
+    };
+    QString root = QFileInfo(__FILE__).absolutePath();
+    QString launcher = dir + "/launcher.py";
+    check(QFile::copy(root + "/odb_fixture_launcher.py", launcher), "fixture");
+#ifdef Q_OS_WIN
+    launcher = dir + "/launcher.cmd";
+    QFile cmd(launcher);
+    check(cmd.open(QIODevice::WriteOnly), "cmd");
+    cmd.write("@python \"%~dp0launcher.py\" %*\r\n");
+    cmd.close();
+#else
+    check(QFile::setPermissions(launcher, QFileDevice::ReadOwner |
+                                              QFileDevice::WriteOwner |
+                                              QFileDevice::ExeOwner),
+          "launcher mode");
+#endif
+    auto env = qgetenv("GMP_ABAQUS_COMMAND");
+    auto restore = qScopeGuard([&] {
+      if (env.isNull())
+        qunsetenv("GMP_ABAQUS_COMMAND");
+      else
+        qputenv("GMP_ABAQUS_COMMAND", env);
+    });
+    qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
+    QString fixture = root + "/../docs/p0-e06o/demo.odb.mock.json";
+    QString path = dir + "/模拟双实例.odb";
+    for (auto name :
+         {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
+      check(QFile::copy(fixture, name), "sample");
+    for (QString file : {"domains.gmp.yaml", "domains.e"})
+      check(QFile::copy(root + "/../docs/p0-e06n/" + file, dir + "/" + file),
+            "copy " + file);
+    check(load_project(dir + "/domains.gmp.yaml"), "initial project");
+    auto args = scope();
+    args["kind"] = "Jobs";
+    auto readJobs = [&] {
+      return native_model_rpc("cae_model_read", args)["objects"].toArray();
+    };
+    auto initial = readJobs();
+    auto rev = model_session_.revision();
+    auto open = [&](QString file) {
+      action("openDatabaseAction");
+      auto dlg = qobject_cast<QFileDialog *>(get("databaseFileDialog"));
+      auto ro = qobject_cast<QCheckBox *>(get("odbReadOnly"));
+      check(dlg && ro && ro->isChecked() && !ro->isEnabled(), "read-only");
+      dlg->setDirectory(dir);
+      dlg->selectNameFilter("输出数据库 (*.odb *.ODB)");
+      wait(340);
+      input("fileNameEdit", file);
+      wait(820);
+      check(QMetaObject::invokeMethod(dlg, "accept"), "open");
+      wait(710);
+    };
+    mark("文件 → "
+         "打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口");
+    open(QFileInfo(path).fileName());
+    auto cached = viewer_->current_file();
+    check(QFile::exists(QFileInfo(cached).dir().filePath("closed")) &&
+              QFile::copy(cached, dir + "/odb.e"),
+          "read-only close");
+    auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    int temp = primary->findData("P:TEMP");
+    check(temp >= 0 && primary->findData("P:PARTIAL") < 0, "common only");
+    primary->setCurrentIndex(temp);
+    primary->activated(temp);
+    wait();
+    mark("选择节点温度 TEMP。两实例共用节点编号，逐帧核对温度、位移及单元压力");
+    QFile csv(dir + "/odb.csv");
+    check(csv.open(QIODevice::WriteOnly), "trace");
+    QTextStream out(&csv);
+    out.setRealNumberPrecision(17);
+    out << "raw,time,temperature,uz,pmin,pmax\n";
+    QList<double> amps = {0, 1, 2, 3, 1.5, .5}, times = {0, .5, 1, 1, 1.25, 2};
+    for (int i = 0; i < 6; ++i) {
+      select("caeFrame", i);
+      auto data = viewer_->geom_->GetOutput();
+      auto t = data->GetPointData()->GetArray("TEMP");
+      auto u = data->GetPointData()->GetArray("U");
+      auto p = data->GetCellData()->GetArray("PRESS");
+      check(t && u && p && u->GetNumberOfComponents() == 3, "TEMP U PRESS");
+      double maxT = t->GetRange()[1], maxZ = u->GetRange(2)[1],
+             lo = p->GetRange()[0], hi = p->GetRange()[1];
+      auto info =
+          handle_mcp_bridge_rpc("get_state", {})["frame_details"].toObject();
+      double time = info["total_time"].toDouble(-1);
+      check(viewer_->current_time_step_index() == i && time == times[i] &&
+                maxT == 290 + 16 * amps[i] &&
+                std::abs(maxZ - .2 * amps[i]) < 1e-6 && lo == 10 * amps[i] &&
+                hi == 20 * amps[i],
+            "fields " + QString::number(i) +
+                QString::fromUtf8(
+                    QJsonDocument(info).toJson(QJsonDocument::Compact)));
+      out << i << ',' << time << ',' << maxT << ',' << maxZ << ',' << lo << ','
+          << hi << '\n';
+    }
+    out.flush();
+    csv.close();
+    if (!viewer_->deform_enable_->isChecked())
+      button("caeDeform");
+    qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(1);
+    wait();
+    button("caeBack");
+    mark("结果 → 步 / 帧。加载末帧和卸载首帧总时间均为 1，最高温度分别为 322 "
+         "和 338");
+    action("resultStepFrameAction");
+    auto pick = [&](QString id, int row) {
+      auto tree = qobject_cast<QTreeWidget *>(get(id));
+      check(row < tree->topLevelItemCount(), "row");
+      click(tree->viewport(),
+            tree->visualItemRect(tree->topLevelItem(row)).center());
+      wait(670);
+    };
+    for (int i : {0, 1}) {
+      pick("resultSteps", i);
+      pick("resultFrames", i ? 0 : 2);
+      check(viewer_->current_time_step_index() == 2 + i &&
+                viewer_->geom_->GetOutput()
+                        ->GetPointData()
+                        ->GetArray("TEMP")
+                        ->GetRange()[1] == 322 + 16 * i,
+            "distinct");
+    }
+    button("resultFrameClose");
+    mark("活动步 / 帧 → 取消选择重复的首帧。更新并应用后保留五帧");
+    action("resultActiveFramesAction");
+    auto dup = get("activeDuplicates");
+    click(dup, {8, dup->height() / 2});
+    button("activeUpdate");
+    button("activeApply");
+    button("activeClose");
+    check(viewer_->playback_count() == 5 && viewer_->frame_at(3) == 4,
+          "skip duplicate");
+    mark("打开缺失节点温度的样例。读取失败时仍保留原视口和活动帧");
+    open("Broken.odb");
+    check(statusBar()->currentMessage().contains("Incomplete") &&
+              viewer_->current_file() == cached &&
+              viewer_->playback_count() == 5,
+          "failed open");
+    wait(920);
+    mark("取消正在读取的数据库，保留已有结果。临时副本不写入作业列表");
+    QTimer timer;
+    QElapsedTimer elapsed;
+    bool cancelled = false;
+    connect(&timer, &QTimer::timeout, this, [&] {
+      auto dlg = QApplication::activeModalWidget();
+      if (!dlg || dlg->objectName() != "caeProgress")
+        return;
+      if (!elapsed.isValid())
+        elapsed.start();
+      if (elapsed.elapsed() < (recording ? 950 : 120))
+        return;
+      auto b = dlg->findChild<QPushButton *>("caeCancelTask");
+      if (b) {
+        timer.stop();
+        cancelled = true;
+        b->click();
+      }
+    });
+    timer.start(25);
+    open("Cancel.odb");
+    timer.stop();
+    check(cancelled && viewer_->current_file() == cached &&
+              viewer_->playback_count() == 5,
+          "cancel");
+    mark("MCP 复用活动选择，定位到卸载步 0.25。再打开新数据库核对卸载首帧");
+    {
+      McpBridgeServer bridge;
+      bridge.set_handler([&](const QString &m, const QJsonObject &p) {
+        return handle_mcp_bridge_rpc(m, p);
+      });
+      McpServerConfig config;
+      config.gui_bridge_token = QUuid::createUuid().toString();
+      bridge.set_auth_token(config.gui_bridge_token);
+      check(bridge.start(0), "bridge");
+      config.gui_bridge_url = QString("http://127.0.0.1:%1").arg(bridge.port());
+      McpServer client(config);
+      for (bool fresh : {false, true}) {
+        auto reply =
+            client.call_tool("control_gui_viewport",
+                             {{"odb_file", fresh ? dir + "/MCP.odb" : path},
+                              {"array", "TEMP"},
+                              {"time_step", 3}});
+        auto view = reply["viewport"].toObject(),
+             info = view["frame_details"].toObject();
+        check(reply["ok"].toBool() &&
+                  reply["odb"].toObject()["read_only"].toBool() &&
+                  view["current_time_step"] == (fresh ? 3 : 4) &&
+                  info["step"] == "Release" &&
+                  info["step_time"] == (fresh ? 0. : .25) &&
+                  info["total_time"] == (fresh ? 1. : 1.25),
+              "MCP " + QString::fromUtf8(QJsonDocument(reply).toJson(
+                           QJsonDocument::Compact)));
+        wait(860);
+        button("caeBack");
+      }
+    }
+    qInfo("E06O PASS MCP mock odbAccess cached frame 4 and new file frame 3");
+    mark("回读原工程与作业，进入交换执行 MCP 只读自测。此处未调用真实 Abaqus");
+    check(initial.size() == 1 && readJobs() == initial &&
+              model_session_.revision() == rev,
+          "immutable");
+    module(8);
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E06O PASS simulated two instances, six frames, distinct boundary, "
+          "missing values and cancel");
+    qInfo("cae_ui_e06_odb PASS");
+    return;
+  }
   if (scenario == 56) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);

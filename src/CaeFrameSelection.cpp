@@ -104,6 +104,11 @@ void CaeViewports::restoreFrames(VtkViewer *v) {
   }
   const auto &data = applied ? it.value() : initial;
   ResultViewport::FrameAxis axis;
+  bool indexed = false;
+  for (const auto &s : data.steps)
+    if (s.domain.kind == history::FrameDomain::Time &&
+        !s.domain.coordinates.empty())
+      indexed = true;
   if (data.annotated) {
     axis.describe = [steps = data.steps](int raw) {
       using Domain = history::FrameDomain;
@@ -132,6 +137,13 @@ void CaeViewports::restoreFrames(VtkViewer *v) {
           break;
         case Domain::Time:
           info["domain"] = "time";
+          if (!domain.coordinates.empty()) {
+            double dt = s.originalPeriod > 0 ? domain.coordinates.at(i) /
+                                                   s.originalPeriod * s.period
+                                             : 0.;
+            info["step_time"] = dt;
+            info["total_time"] = s.start + dt;
+          }
           break;
         }
         return info;
@@ -181,7 +193,7 @@ void CaeViewports::restoreFrames(VtkViewer *v) {
       }
   }
   v->result_viewport_->set_frame_axis(std::move(axis));
-  if (!applied) {
+  if (!applied && !indexed) {
     if (!v->time_steps_.empty()) {
       auto current = v->current_time_step_index();
       if (current >= 0 && current < int(v->time_steps_.size()))
@@ -190,7 +202,7 @@ void CaeViewports::restoreFrames(VtkViewer *v) {
     }
     return;
   }
-  if (!it->project(v->active_frames_, v->active_times_))
+  if (!data.project(v->active_frames_, v->active_times_))
     return;
   QScopedValueRollback<bool> guard(seeking, true);
   int current = v->current_time_step_index();

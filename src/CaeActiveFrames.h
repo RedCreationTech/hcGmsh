@@ -99,6 +99,10 @@ struct ActiveFrames {
                       {}});
         break;
       }
+      if (domain.kind == FrameDomain::Time && !domain.coordinates.isEmpty()) {
+        duration = obj["period"].toDouble();
+        r.begin = obj["start_time"].toDouble();
+      }
       if (domain.kind == FrameDomain::Arc)
         duration = domain.coordinates.back();
       steps.append({r, obj.value("description").toString(), duration, duration,
@@ -108,6 +112,11 @@ struct ActiveFrames {
   double time(const Step &s, int raw) const {
     if (s.domain.kind != FrameDomain::Time)
       return samples[raw];
+    if (!s.domain.coordinates.isEmpty()) {
+      double local = s.domain.coordinates.at(raw - s.range.first);
+      return s.start +
+             (s.originalPeriod > 0 ? local / s.originalPeriod * s.period : 0.);
+    }
     if (s.period == s.originalPeriod && s.start == s.range.begin)
       return samples[raw];
     if (s.period <= 0)
@@ -141,8 +150,13 @@ struct ActiveFrames {
   }
   void duplicates() {
     for (int i = 1; i < steps.size(); ++i)
-      if (steps[i].range.first == steps[i - 1].range.last &&
-          !steps[i].range.offset)
+      if (!steps[i].range.offset &&
+          (steps[i].range.first == steps[i - 1].range.last ||
+           (steps[i].domain.kind == FrameDomain::Time &&
+            steps[i - 1].domain.kind == FrameDomain::Time &&
+            !steps[i].domain.coordinates.empty() &&
+            time(steps[i], steps[i].range.first) ==
+                time(steps[i - 1], steps[i - 1].range.last))))
         steps[i].enabled.clearBit(0);
   }
   enum Criterion { FrameNumber, TimeValue, FrequencyValue };
@@ -195,7 +209,10 @@ struct ActiveFrames {
         if (!s.active(i) || (!ids.empty() && ids.back() == i))
           continue;
         auto t = storedKeys ? samples[i] : time(s, i);
-        if (!std::isfinite(t) || (!times.empty() && !(t > times.back())))
+        bool boundary = !s.domain.coordinates.empty() && i == s.range.first;
+        if (!std::isfinite(t) ||
+            (!times.empty() &&
+             (t < times.back() || (!boundary && t == times.back()))))
           return false;
         ids.push_back(i);
         times.push_back(t);

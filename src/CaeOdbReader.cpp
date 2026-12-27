@@ -1,0 +1,141 @@
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeOdbReader.h"
+#include "CaeActiveFrames.h"
+#include "CaeProgress.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QStandardPaths>
+#include <numeric>
+#include <vtkExodusIIReader.h>
+#include <vtkMultiBlockDataSet.h>
+#include <vtkNew.h>
+
+namespace gmp {
+void CaeOdbReader::open(const QString &path, CaeProgress &task) {
+  auto program = qEnvironmentVariable("GMP_ABAQUS_COMMAND");
+  if (program.isEmpty())
+    program = QStandardPaths::findExecutable("abaqus");
+#ifdef Q_OS_WIN
+  if (program.isEmpty())
+    program = QStandardPaths::findExecutable("abaqus.bat");
+#endif
+  if (!QFileInfo(program).isAbsolute() || !QFileInfo(program).isFile()) {
+    task.error = "未找到 Abaqus。请将 GMP_ABAQUS_COMMAND 设为本机 Abaqus "
+                 "启动程序的绝对路径。";
+    return;
+  }
+  if (!directory.isValid() ||
+      !QFile::copy(":/cae/read_odb.py", directory.filePath("read_odb.py"))) {
+    task.error = "无法准备临时读取目录";
+    return;
+  }
+  // User file names never enter the command line, including Windows .bat.
+  QFile request(directory.filePath("request.json"));
+  auto json =
+      QJsonDocument(QJsonObject{{"path", QFileInfo(path).absoluteFilePath()}})
+          .toJson();
+  if (!request.open(QIODevice::WriteOnly) ||
+      request.write(json) != json.size() || !request.flush()) {
+    task.error = "无法写入临时请求";
+    return;
+  }
+  request.close();
+  QProcess process;
+  process.setWorkingDirectory(directory.path());
+  process.setProcessChannelMode(QProcess::MergedChannels);
+#ifdef Q_OS_WIN
+  auto ext = QFileInfo(program).suffix().toLower();
+  if (ext == "bat" || ext == "cmd") {
+    if (program.contains('"') || program.contains('%') ||
+        program.contains('\n') || program.contains('\r')) {
+      task.error = "请检查 Abaqus 启动程序路径";
+      return;
+    }
+    process.setNativeArguments(
+        QString("/d /v:off /s /c \"\"%1\" python read_odb.py\"")
+            .arg(QDir::toNativeSeparators(program)));
+    process.start(qEnvironmentVariable("ComSpec", "cmd.exe"), QStringList{});
+  } else
+#endif
+    process.start(program, {"python", "read_odb.py"});
+  if (!process.waitForStarted(10000)) {
+    task.error = "启动 Abaqus Python 失败 · " + process.errorString();
+    return;
+  }
+  process.closeWriteChannel();
+  QByteArray log;
+  while (!process.waitForFinished(100) &&
+         process.state() != QProcess::NotRunning) {
+    log = (log + process.readAll()).right(4096);
+    if (task.stop) {
+      QFile flag(directory.filePath("cancel"));
+      if (flag.open(QIODevice::WriteOnly))
+        flag.close();
+      if (!process.waitForFinished(2500)) {
+        process.kill();
+        process.waitForFinished();
+      }
+      return;
+    }
+  }
+  log = (log + process.readAll()).right(4096);
+  if (task.stop)
+    return;
+  auto read = [&](QString file) {
+    QFile f(directory.filePath(file));
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray{};
+  };
+  const auto report = QJsonDocument::fromJson(read("report.json")).object();
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 ||
+      report.isEmpty()) {
+    QString reason = QString::fromUtf8(read("error.txt")).trimmed();
+    if (reason.isEmpty())
+      reason = QString::fromLocal8Bit(log).trimmed().right(360);
+    task.error =
+        reason.isEmpty() ? "未收到结果，请检查 Abaqus 许可和版本。" : reason;
+    return;
+  }
+  auto frames = report["frames"].toInt();
+  auto steps =
+      QJsonDocument(report["steps"].toArray()).toJson(QJsonDocument::Compact);
+  QString output = directory.filePath("fields.e");
+  vtkNew<vtkExodusIIReader> reader;
+  reader->ApplyDisplacementsOff();
+  reader->SetFileName(output.toUtf8().constData());
+  reader->UpdateInformation();
+  if (frames < 1 || reader->GetNumberOfTimeSteps() != frames ||
+      reader->GetErrorCode()) {
+    task.error = "无法核对输出数据库的帧数";
+    return;
+  }
+  std::vector<double> keys(frames);
+  std::iota(keys.begin(), keys.end(), 0.);
+  history::ActiveFrames decoded(steps, keys);
+  std::vector<int> ids;
+  std::vector<double> axis;
+  if (!decoded.annotated || !decoded.project(ids, axis) ||
+      int(ids.size()) != frames) {
+    task.error = "不支持此分析步坐标或存在无效帧";
+    return;
+  }
+  reader->SetAllArrayStatus(vtkExodusIIReader::NODAL, 1);
+  reader->SetAllArrayStatus(vtkExodusIIReader::ELEM_BLOCK, 1);
+  reader->Update();
+  if (reader->GetErrorCode() || !reader->GetOutput() ||
+      !reader->GetOutput()->GetNumberOfPoints()) {
+    task.error = "无法读取输出数据库几何";
+    return;
+  }
+  params = {{"odb", path},
+            {"exodus", output},
+            {"step_times", steps},
+            {"archived", true},
+            {"status", "Completed"},
+            {"instances", report["instances"].toVariant().toStringList()},
+            {"fields", report["fields"].toVariant().toStringList()},
+            {"skipped", report["skipped"].toVariant().toStringList()}};
+}
+} // namespace gmp
+#endif

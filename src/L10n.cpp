@@ -30,6 +30,7 @@ const QHash<QString, QString>& zh_dict() {
       // ===== 菜单 =====
       {"File", "文件"},
       {"New Project", "新建项目"},
+      {"Open...", "打开…"},
       {"Open Project...", "打开项目..."},
       {"Save Project", "保存项目"},
       {"Save Project As...", "项目另存为..."},

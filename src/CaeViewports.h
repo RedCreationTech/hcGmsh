@@ -2,6 +2,7 @@
 #include "CaeActiveFrames.h"
 #include "CaeAnimation.h"
 #include "CaeHistory.h"
+#include "CaeOdbReader.h"
 #include "CaeXYWorkspace.h"
 #include "gmp/L10n.h"
 #include "gmp/MainWindow.h"
@@ -334,6 +335,10 @@ class CaeViewports final : public QObject {
   };
   ResultJob lookup(const QString &model, const QString &file,
                    const QString &job = {}) const {
+    if (job.isEmpty() && odbFiles.contains(file)) {
+      auto p = odbFiles.value(file)->params;
+      return {p.value("display_name").toString(), p};
+    }
     auto matches = [&](const QString &name, const QVariantMap &params) {
       return !job.isEmpty()
                  ? name == job
@@ -1255,6 +1260,8 @@ class CaeViewports final : public QObject {
   }
 
 public:
+  // Temporary, read-only databases never become editable Jobs.
+  QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
   history::ActiveFrames selection() const;
   void editFrames();
   void historyOutput();

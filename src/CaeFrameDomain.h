@@ -34,8 +34,23 @@ struct FrameDomain {
     if (obj.contains("base_state") && !obj.value("base_state").isBool())
       return false;
     base = obj.value("base_state").toBool();
-    if (domain == "time")
+    if (domain == "time") {
+      if (obj.contains("frame_times")) {
+        auto values = obj["frame_times"].toArray();
+        double period = obj["period"].toDouble(-1);
+        if (values.size() != size || !(obj["start_time"].toDouble(-1) >= 0) ||
+            !(period >= 0))
+          return false;
+        for (auto t : values) {
+          double x = t.toDouble(-1);
+          if (!(x >= 0 && x <= period) ||
+              (!coordinates.empty() && x <= coordinates.back()))
+            return false;
+          coordinates << x;
+        }
+      }
       return true;
+    }
     if (domain == "modal")
       kind = Modal;
     else if (domain == "frequency")

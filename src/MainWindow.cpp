@@ -2050,7 +2050,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   connect(results_import, &QPushButton::clicked, this, [this]() {
     const QString path = QFileDialog::getOpenFileName(
         this, "Import Result File", QDir::homePath(),
-        "Result Files (*.e *.exo *.exodus *.msh *.csv *.txt *.log *.yaml "
+        "Result Files (*.odb *.e *.exo *.exodus *.msh *.csv *.txt *.log *.yaml "
         "*.yml);;All Files (*)");
     if (!path.isEmpty()) {
       import_result_file(path);
@@ -4931,7 +4931,8 @@ void MainWindow::build_menu() {
   auto* file_menu = menuBar()->addMenu("&File");
   file_menu->setObjectName("fileMenu");
   action_new_ = file_menu->addAction("New Project");
-  action_open_ = file_menu->addAction("Open Project...");
+  action_open_ = file_menu->addAction("Open...");
+  action_open_->setObjectName("openDatabaseAction");
   action_save_ = file_menu->addAction("Save Project");
   action_save_as_ = file_menu->addAction("Save Project As...");
   recent_menu_ = file_menu->addMenu("Recent Projects");
@@ -5346,6 +5347,7 @@ void MainWindow::build_menu() {
     }
   });
   connect(action_open_, &QAction::triggered, this, [this]() {
+    if (cae_editor_ && cae_editor_("OpenDatabase", {}, false)) return;
     const QString path = QFileDialog::getOpenFileName(
         this, "Open Project", project_path_,
         "GMP Project (*.gmp.yaml *.yaml)");
@@ -7824,7 +7826,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
       connect(import, &QAction::triggered, this, [this]() {
         const QString path = QFileDialog::getOpenFileName(
             this, "Import Result File", QDir::homePath(),
-            "Result Files (*.e *.exo *.exodus *.msh *.csv *.txt *.log *.yaml "
+            "Result Files (*.odb *.e *.exo *.exodus *.msh *.csv *.txt *.log *.yaml "
             "*.yml);;All Files (*)");
         if (!path.isEmpty()) {
           import_result_file(path);
@@ -9331,8 +9333,12 @@ void MainWindow::import_result_file(const QString& path) {
     statusBar()->showMessage("Result file is unavailable: " + path, 3000);
     return;
   }
-  upsert_result_item(path, QString());
   const QString ext = QFileInfo(path).suffix().toLower();
+  if (ext == "odb" && cae_editor_) {
+    cae_editor_("OdbFile", path, false);
+    return;
+  }
+  upsert_result_item(path, QString());
   if (viewer_ && (ext == "e" || ext == "exo" || ext == "exodus")) {
     viewer_->set_exodus_file(path);
   } else if (viewer_ && ext == "msh") {
@@ -22285,6 +22291,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
   steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
   steps.append({"cae_ui_e06_active", [this, dir] { run_cae_contract(dir, 48); }, this});
+  steps.append({"cae_ui_e06_odb", [this, dir] { run_cae_contract(dir, 57); }, this});
   steps.append({"cae_ui_e06_domains", [this, dir] { run_cae_contract(dir, 56); }, this});
   steps.append({"cae_ui_e06_harmonic", [this, dir] { run_cae_contract(dir, 55); }, this});
   steps.append({"cae_ui_e06_numeric", [this, dir] { run_cae_contract(dir, 54); }, this});
@@ -22863,6 +22870,16 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
 #endif
     return {};
   };
+  if (method == "open_odb") {
+    const auto path = params.value("odb_file").toString();
+    if (!QFileInfo(path).isAbsolute() || !cae_editor_ ||
+        !cae_editor_("OdbFile", path, false))
+      return {{"ok", false}, {"error", statusBar()->currentMessage().isEmpty()
+          ? QString("Cannot open ODB. Check the absolute path and Abaqus launcher.")
+          : statusBar()->currentMessage()}};
+    return {{"ok", true}, {"read_only", true}, {"time_step_count", viewer_->time_step_count()},
+            {"frame_details", frame_details()}};
+  }
   if (method == QLatin1String("get_state")) {
     return QJsonObject{
         {"ok", true},

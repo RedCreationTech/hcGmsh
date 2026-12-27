@@ -4322,8 +4322,90 @@ class CaeWorkspace : public QObject {
            (QFileInfo(job.value("exodus").toString()).isFile() ||
             QFileInfo(job.value("csv").toString()).isFile());
   }
-  void results(QString name) {
-    auto p = data(row("Jobs", name));
+  bool openOdb(QString path) {
+    if (!allowSwitch())
+      return false;
+    QFileInfo source(path);
+    if (!source.isFile() || !source.isReadable() ||
+        source.suffix().toLower() != "odb") {
+      notice("请选择可读取的 .odb 文件");
+      return false;
+    }
+    path = source.canonicalFilePath();
+    for (const auto &cached : std::as_const(panes->odbFiles)) {
+      const auto &p = cached->params;
+      if (p["odb"] == path && p["size"] == source.size() &&
+          p["modified"] == source.lastModified()) {
+        results(p["display_name"].toString(), p);
+        return v->current_file() == p["exodus"].toString();
+      }
+    }
+    auto snapshot = std::make_shared<CaeOdbReader>();
+    auto origin = w->model_session_.session_id();
+    CaeProgress task;
+    if (!task.run(w, "只读打开输出数据库", source.fileName(),
+                  [&] { snapshot->open(path, task); })) {
+      notice(task.stop ? "已取消打开，保留原视图"
+                       : "打开 ODB 失败 · " + task.error);
+      return false;
+    }
+    if (origin != w->model_session_.session_id())
+      return false;
+    auto &p = snapshot->params;
+    auto file = p["exodus"].toString();
+    QString name = source.fileName();
+    int index = 1;
+    auto labels = names("Jobs");
+    for (auto &item : std::as_const(panes->odbFiles))
+      labels << item->params["display_name"].toString();
+    while (labels.contains(name))
+      name = source.fileName() + QString(" (%1)").arg(++index);
+    p["display_name"] = name;
+    p["size"] = source.size();
+    p["modified"] = source.lastModified();
+    panes->odbFiles.insert(file, snapshot);
+    results(name, p);
+    if (v->current_file() != file)
+      panes->odbFiles.remove(file);
+    return v->current_file() == file;
+  }
+  void openDatabase() {
+    auto dialog = new QFileDialog(w, "打开数据库");
+    dialog->setObjectName("databaseFileDialog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setOption(QFileDialog::DontUseNativeDialog);
+    dialog->setFileMode(QFileDialog::ExistingFile);
+    const QString odb = "输出数据库 (*.odb *.ODB)";
+    dialog->setNameFilters({"所有数据库 (*.gmp.yaml *.yaml *.odb *.ODB)", odb,
+                            "GMP 工程 (*.gmp.yaml *.yaml)"});
+    if (!w->project_path_.isEmpty())
+      dialog->setDirectory(QFileInfo(w->project_path_).absolutePath());
+    if (w->module_tabs_->currentIndex() == 11)
+      dialog->selectNameFilter(odb);
+    auto readOnly = new QCheckBox("只读打开输出数据库", dialog);
+    readOnly->setObjectName("odbReadOnly");
+    readOnly->setChecked(true);
+    readOnly->setEnabled(false);
+    auto grid = qobject_cast<QGridLayout *>(dialog->layout());
+    if (grid)
+      grid->addWidget(readOnly, grid->rowCount(), 0, 1, grid->columnCount());
+    dialog->setLabelText(QFileDialog::Accept, "打开");
+    dialog->setLabelText(QFileDialog::Reject, "取消");
+    connect(dialog, &QFileDialog::accepted, this, [=] {
+      auto path = dialog->selectedFiles().value(0);
+      if (path.isEmpty())
+        return;
+      if (QFileInfo(path).suffix().toLower() == "odb")
+        openOdb(path);
+      else if (w->load_project(path)) {
+        w->statusBar()->showMessage("工程已打开", 2000);
+        w->refresh_module_pages();
+      }
+    });
+    dialog->open();
+  }
+  void results(QString name, Data odb = {}) {
+    auto p = odb.isEmpty() ? data(row("Jobs", name)) : odb;
     QString file = p["exodus"].toString();
     if (hasResults(p) && !QFileInfo(file).isFile()) {
       close();
@@ -4339,8 +4421,14 @@ class CaeWorkspace : public QObject {
     w->module_tabs_->setCurrentIndex(11);
     v->deform_enable_->setChecked(false);
     v->probe_enable_->setChecked(false);
-    v->set_exodus_file(file);
+    if (odb.isEmpty() || v->current_file() != file ||
+        v->mode_ != VtkViewer::DataMode::Exodus)
+      v->set_exodus_file(file);
     if (v->current_file() != file) {
+      if (!odb.isEmpty()) {
+        notice("未打开输出数据库，保留原结果");
+        return;
+      }
       manager("Jobs", name);
       notice(name + " · 未加载新结果，请检查文件后重试");
       return;
@@ -4370,7 +4458,7 @@ class CaeWorkspace : public QObject {
       if (src.model != w->active_model_name_ &&
           !switchModel(src.model, false, src.params["exodus"].toString()))
         return;
-      results(src.name);
+      results(src.name, src.params.contains("odb") ? src.params : Data{});
     });
     auto comparePane = new QComboBox;
     comparePane->setObjectName("caePeerResult");
@@ -4403,6 +4491,17 @@ class CaeWorkspace : public QObject {
                     units["name"].toString("单位未声明"),
                     units["length"].toString(), units["pressure"].toString(),
                     units["temperature"].toString()));
+    if (!odb.isEmpty()) {
+      QString summary = QString("只读 · %1 个实例 · %2 帧 · %3")
+                            .arg(p["instances"].toStringList().size())
+                            .arg(v->time_step_count())
+                            .arg(p["fields"].toStringList().join("、"));
+      auto skipped = p["skipped"].toStringList();
+      if (!skipped.empty())
+        summary += " · 未显示 " + skipped.join("、");
+      notice(summary);
+      index->setToolTip(p["odb"].toString());
+    }
     auto frame = choice(f, "步 / 帧", "caeFrame", {});
     auto populate = [=] {
       if (v->current_file() != file)
@@ -4599,11 +4698,14 @@ class CaeWorkspace : public QObject {
             [=](int i) { v->probe_enable_->setChecked(i == 1); });
     auto buttons = line(l);
     button(buttons, "工况对比…", "caeCompare", [this] { compareJobs(); });
-    button(buttons, "返回作业管理器", "caeBack", [=] {
-      close();
-      w->module_tabs_->setCurrentIndex(10);
-      manager("Jobs", name);
-    });
+    if (!odb.isEmpty())
+      button(buttons, "关闭", "caeBack", [this] { close(); });
+    else
+      button(buttons, "返回作业管理器", "caeBack", [=] {
+        close();
+        w->module_tabs_->setCurrentIndex(10);
+        manager("Jobs", name);
+      });
     show();
   }
   void route(QString k, QString name, bool createNew) {
@@ -5286,6 +5388,10 @@ class CaeWorkspace : public QObject {
   };
   QList<ResultSource> sources() const {
     QList<ResultSource> list;
+    for (const auto &cached : std::as_const(panes->odbFiles))
+      list.append({w->active_model_name_,
+                   cached->params.value("display_name").toString(),
+                   cached->params});
     for (auto item : rows("Jobs"))
       if (data(item)["status"] == "Completed")
         list.append({w->active_model_name_, item->text(0), data(item)});
@@ -7346,7 +7452,13 @@ class CaeWorkspace : public QObject {
               &QComboBox::setCurrentIndex);
       layout->addWidget(new QLabel("主变量"));
       layout->addWidget(combo);
-      button(layout, "作业结果", "caeJobs", [this] { manager("Jobs"); });
+      button(layout, "作业结果", "caeJobs", [this] {
+        auto cached = panes->odbFiles.value(v->current_file());
+        if (cached)
+          results(cached->params["display_name"].toString(), cached->params);
+        else
+          manager("Jobs");
+      });
       button(layout, "探针", "caeProbe",
              [this] { v->probe_enable_->toggle(); });
       layout->addStretch();
@@ -7487,6 +7599,12 @@ public:
       removeDefinition(k, name);
     };
     w->cae_editor_ = [this](QString k, QString name, bool add) {
+      if (k == "OpenDatabase") {
+        openDatabase();
+        return true;
+      }
+      if (k == "OdbFile")
+        return openOdb(name);
       if (k == "Materials" || k == "Sections") {
         auto item = add ? nullptr : row(k, name);
         auto type = item ? data(item)["type"].toString() : QString();
@@ -7522,6 +7640,10 @@ public:
           return true;
         }
         auto ext = QFileInfo(path).suffix().toLower();
+        if (ext == "odb") {
+          openOdb(path);
+          return true;
+        }
         if (QStringList{"e", "exo", "exodus", "msh"}.contains(ext)) {
           for (auto job : rows("Jobs")) {
             if (data(job)["exodus"].toString() == path) {

@@ -205,6 +205,8 @@ add_executable(gmp_ise
   src/CaeScalePlot.cpp
   src/CaeComplexField.cpp
   src/CaeFrameSelection.cpp
+  src/CaeOdbReader.cpp
+  resources/odb.qrc
   src/CaeXYWorkspace.cpp
   src/CaeXYOperation.cpp
   src/CaeXYProcessing.cpp

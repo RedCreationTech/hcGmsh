@@ -568,6 +568,24 @@ int main(int argc, char** argv) {
     qInfo("E06N PASS repeated frequency, base state, arc length, descending "
           "LPF, six invalid metadata cases");
   }
+  {
+    QByteArray data =
+        R"([{"name":"Load","begin":0,"end":2.5,"frame_times":[0,0.5,1],"start_time":0,"period":1},{"name":"Release","begin":2.5,"end":5.5,"frame_times":[0,0.25,1],"start_time":1,"period":1}])";
+    history::ActiveFrames f(data, {0, 1, 2, 3, 4, 5});
+    std::vector<int> ids;
+    std::vector<double> times;
+    CHECK(f.annotated && f.project(ids, times) &&
+          times == std::vector<double>({0, .5, 1, 1, 1.25, 2}));
+    f.duplicates();
+    CHECK(f.project(ids, times) && ids == std::vector<int>({0, 1, 2, 4, 5}));
+    CHECK(f.period(0, 2) && f.project(ids, times) &&
+          times == std::vector<double>({0, 1, 2, 2.25, 3}));
+    history::ActiveFrames broken(data.replace("0,0.25,1", "0,0.25"),
+                                 {0, 1, 2, 3, 4, 5});
+    CHECK(!broken.annotated);
+    qInfo("E06O PASS distinct time boundaries, duplicate filtering, period "
+          "scaling, incomplete coordinates");
+  }
   // Addresses use a zero-based analysis step followed by its local frame.
   CHECK(history::linkedFrame(ranges, {1, 1}) == 3);
   CHECK(history::linkedFrame(sparse, {2, 1}) == 1);

@@ -1,0 +1,8 @@
+cae_ui_e06_odb
+E06O PASS MCP mock odbAccess cached frame 4 and new file frame 3
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06O PASS simulated two instances, six frames, distinct boundary, missing values and cancel
+cae_ui_e06_odb PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.42 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06O PASS simulated odbAccess, 96 node temperatures and displacements, 12 cell pressures, six VTK frames
