@@ -42,6 +42,7 @@
 #include <vtkUnstructuredGrid.h>
 #endif
 #ifdef GMP_ENABLE_GMSH_GUI
+#include "QuadraticSolidOrder.h"
 #include "ScopedGmshFileModel.h"
 #endif
 
@@ -401,7 +402,8 @@ QString ElementTypeLabel(int element_type) {
 }
 
 #ifdef GMP_ENABLE_GMSH_GUI
-vtkSmartPointer<vtkUnstructuredGrid> BuildGridFromCurrentGmshModel() {
+vtkSmartPointer<vtkUnstructuredGrid>
+BuildGridFromCurrentGmshModel(bool quadraticSolids = false) {
   try {
     std::vector<std::size_t> node_tags;
     std::vector<double> coords;
@@ -506,23 +508,33 @@ vtkSmartPointer<vtkUnstructuredGrid> BuildGridFromCurrentGmshModel() {
       if (num_nodes <= 0 || num_primary <= 0) {
         continue;
       }
-      const int cell_type = VtkCellFromDimAndNodes(dim, num_primary);
+      // Keep true midside connectivity for viewport picking and block overlays.
+      // The separate quality audit still computes its metrics on corner nodes.
+      const int *orderMap =
+          quadraticSolids && (element_types[k] == 11 || element_types[k] == 17)
+              ? quadraticSolidOrder(num_nodes)
+              : nullptr;
+      const int count = orderMap ? num_nodes : num_primary;
+      const int cell_type = orderMap ? (count == 10 ? VTK_QUADRATIC_TETRA
+                                                    : VTK_QUADRATIC_HEXAHEDRON)
+                                     : VtkCellFromDimAndNodes(dim, num_primary);
       if (cell_type == VTK_EMPTY_CELL) {
         continue;
       }
 
       const auto& nodes = element_node_tags[k];
       const size_t elem_count = nodes.size() / static_cast<size_t>(num_nodes);
-      std::vector<vtkIdType> ids(static_cast<size_t>(num_primary));
+      std::vector<vtkIdType> ids(static_cast<size_t>(count));
       for (size_t e = 0; e < elem_count; ++e) {
         const size_t base = e * static_cast<size_t>(num_nodes);
-        for (int j = 0; j < num_primary; ++j) {
-          const std::size_t tag = nodes[base + static_cast<size_t>(j)];
+        for (int j = 0; j < count; ++j) {
+          const std::size_t tag =
+              nodes[base + static_cast<size_t>(orderMap ? orderMap[j] : j)];
           auto it = id_map.find(tag);
           ids[static_cast<size_t>(j)] =
               it == id_map.end() ? 0 : it->second;
         }
-        grid->InsertNextCell(cell_type, num_primary, ids.data());
+        grid->InsertNextCell(cell_type, count, ids.data());
         const std::size_t elem_tag = element_tags[k][e];
         const auto phys_it = elem_phys.find(elem_tag);
         const int phys_id =

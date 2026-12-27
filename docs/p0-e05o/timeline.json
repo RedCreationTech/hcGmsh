@@ -1,0 +1,158 @@
+{
+  "movie": "E05O.mp4",
+  "sha256": "9c00db6a8be9f20edfe5e2b44c06516f92a44972f2b2cde23b759f8668958089",
+  "groups": [
+    {
+      "id": "tet10nodes",
+      "title": "C3D10二阶四面体",
+      "start": 0.0
+    },
+    {
+      "id": "hex20nodes",
+      "title": "C3D20二阶六面体",
+      "start": 39.35
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05O-01",
+      "group": "tet10nodes",
+      "title": "导入 e05-c3d10.inp，六个二阶四面体，27 个节点。源模量选 MPa",
+      "start": 0.0,
+      "end": 4.65
+    },
+    {
+      "id": "E05O-02",
+      "group": "tet10nodes",
+      "title": "切换到顶视图并适配窗口。核对中间节点和表面节点的投影",
+      "start": 4.65,
+      "end": 8.15
+    },
+    {
+      "id": "E05O-03",
+      "group": "tet10nodes",
+      "title": "载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成",
+      "start": 8.15,
+      "end": 11.85
+    },
+    {
+      "id": "E05O-04",
+      "group": "tet10nodes",
+      "title": "仅外部，框选整个网格。26 个外部节点包括表面边中点",
+      "start": 11.85,
+      "end": 14.25
+    },
+    {
+      "id": "E05O-05",
+      "group": "tet10nodes",
+      "title": "仅内部，再框选。仅保留体对角线中点 14",
+      "start": 14.25,
+      "end": 16.65
+    },
+    {
+      "id": "E05O-06",
+      "group": "tet10nodes",
+      "title": "内外全部，框选复核总数。缩小框选到投影中心，查看重合节点",
+      "start": 16.65,
+      "end": 20.4
+    },
+    {
+      "id": "E05O-07",
+      "group": "tet10nodes",
+      "title": "关闭最近优先，单击中心。由 23 切到体对角线中点 14，中键选定",
+      "start": 20.4,
+      "end": 23.8
+    },
+    {
+      "id": "E05O-08",
+      "group": "tet10nodes",
+      "title": "改回仅外部和最近优先。按 Shift 追加顶面对角线中点 23，再按中键",
+      "start": 23.8,
+      "end": 26.5
+    },
+    {
+      "id": "E05O-09",
+      "group": "tet10nodes",
+      "title": "恒定 CF3 输入 −8 N，确认两个不同深度的点源各承受 −8 N",
+      "start": 26.5,
+      "end": 28.9
+    },
+    {
+      "id": "E05O-10",
+      "group": "tet10nodes",
+      "title": "保存重开，载荷管理器核对两个节点。取消修改，交换 → MCP 只读自测",
+      "start": 28.9,
+      "end": 39.35
+    },
+    {
+      "id": "E05O-11",
+      "group": "hex20nodes",
+      "title": "导入 e05-c3d20.inp，八个二阶六面体，81 个节点。源模量选 MPa",
+      "start": 39.35,
+      "end": 43.95
+    },
+    {
+      "id": "E05O-12",
+      "group": "hex20nodes",
+      "title": "切换到顶视图并适配窗口。核对中间节点和表面节点的投影",
+      "start": 43.95,
+      "end": 47.45
+    },
+    {
+      "id": "E05O-13",
+      "group": "hex20nodes",
+      "title": "载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成",
+      "start": 47.45,
+      "end": 51.15
+    },
+    {
+      "id": "E05O-14",
+      "group": "hex20nodes",
+      "title": "仅外部，框选整个网格。74 个外部节点包括表面边中点",
+      "start": 51.15,
+      "end": 53.55
+    },
+    {
+      "id": "E05O-15",
+      "group": "hex20nodes",
+      "title": "仅内部，再框选。中心角点 14 和六个内部边中点共七个",
+      "start": 53.55,
+      "end": 55.95
+    },
+    {
+      "id": "E05O-16",
+      "group": "hex20nodes",
+      "title": "内外全部，框选复核总数。缩小框选到投影中心，查看重合节点",
+      "start": 55.95,
+      "end": 59.7
+    },
+    {
+      "id": "E05O-17",
+      "group": "hex20nodes",
+      "title": "关闭最近优先，单击中心。由 23 切到上半段边中点 29，中键选定",
+      "start": 59.7,
+      "end": 63.0
+    },
+    {
+      "id": "E05O-18",
+      "group": "hex20nodes",
+      "title": "改回仅外部和最近优先。按 Shift 追加顶面边中点 30，再按中键",
+      "start": 63.0,
+      "end": 65.65
+    },
+    {
+      "id": "E05O-19",
+      "group": "hex20nodes",
+      "title": "恒定 CF3 输入 −8 N，确认两个不同深度的点源各承受 −8 N",
+      "start": 65.65,
+      "end": 68.05
+    },
+    {
+      "id": "E05O-20",
+      "group": "hex20nodes",
+      "title": "保存重开，载荷管理器核对两个节点。取消修改，交换 → MCP 只读自测",
+      "start": 68.05,
+      "end": 78.15
+    }
+  ]
+}

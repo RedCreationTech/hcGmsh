@@ -22,9 +22,12 @@
 #include <QScrollBar>
 #include <QVTKOpenGLNativeWidget.h>
 #include <TopoDS_Compound.hxx>
+#include <cmath>
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkCamera.h>
+#include <vtkCell.h>
+#include <vtkCellData.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
 #include <vtkExodusIIReader.h>
@@ -68,7 +71,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "multipleamplitudes",
                               "viewportnodes",
                               "selectionshapes",
-                              "selectiondepth"}[scenario],
+                              "selectiondepth",
+                              "tet10nodes",
+                              "hex20nodes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -100,7 +105,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 25   ? "E05N"
+      qInfo().noquote() << (scenario >= 26   ? "E05O"
+                            : scenario == 25 ? "E05N"
                             : scenario == 24 ? "E05M"
                             : scenario == 23 ? "E05L"
                             : scenario == 22 ? "E05K"
@@ -594,7 +600,7 @@ $EndElements
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
-      scenario == 25) {
+      scenario == 25 || scenario == 26 || scenario == 27) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -606,8 +612,50 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
-    if (scenario == 23 || scenario == 24 || scenario == 25) {
-      if (scenario == 25) {
+    if (scenario >= 23 && scenario <= 27) {
+      const bool quadratic = scenario == 26 || scenario == 27;
+      const bool hex20 = scenario == 27;
+      if (quadratic) {
+        mark(hex20
+                 ? "导入 e05-c3d20.inp，八个二阶六面体，81 个节点。源模量选 MPa"
+                 : "导入 e05-c3d10.inp，六个二阶四面体，27 个节点。源模量选 "
+                   "MPa");
+        importDeck(src, hex20 ? "e05-c3d20.inp" : "e05-c3d10.inp");
+        select("inpModelE", 2);
+        button("inpModelOk");
+        wait(920);
+        auto grid = viewer_->mesh_grid_;
+        check(grid && grid->GetNumberOfPoints() == (hex20 ? 81 : 27),
+              "quadratic import");
+        int cells = 0;
+        for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+          auto c = grid->GetCell(i);
+          if (c->GetCellDimension() != 3)
+            continue;
+          ++cells;
+          auto quality = grid->GetCellData()->GetArray("Quality");
+          check(quality && std::isfinite(quality->GetTuple1(i)),
+                "nonfinite quality");
+          check(c->GetCellType() ==
+                    (hex20 ? VTK_QUADRATIC_HEXAHEDRON : VTK_QUADRATIC_TETRA),
+                "quadratic type");
+          for (int j = 0; j < c->GetNumberOfEdges(); ++j) {
+            auto edge = c->GetEdge(j);
+            check(edge->GetNumberOfPoints() == 3, "quadratic edge");
+            double a[3], b[3], m[3];
+            edge->GetPoints()->GetPoint(0, a);
+            edge->GetPoints()->GetPoint(1, b);
+            edge->GetPoints()->GetPoint(2, m);
+            for (int k = 0; k < 3; ++k)
+              check(2 * m[k] == a[k] + b[k], "wrong midside order");
+          }
+        }
+        check(cells == (hex20 ? 8 : 6), "quadratic cell count");
+        mark("切换到顶视图并适配窗口。核对中间节点和表面节点的投影");
+        button("stageTool_top");
+        button("stageTool_fit");
+        wait(870);
+      } else if (scenario == 25) {
         mark("文件 → 导入模型，打开八单元立方体，源模量选 MPa。核对 27 个节点");
         importDeck(src, "e05-depth.inp");
         select("inpModelE", 2);
@@ -688,7 +736,7 @@ $EndElements
       done();
       check(message().contains("节点") && field().isEmpty(),
             "empty selection " + message());
-      if (scenario == 25) {
+      if (scenario == 25 || quadratic) {
         auto center = view->rect().center();
         auto closest = qobject_cast<QAbstractButton *>(get("loadNodeClosest"));
         auto scope = qobject_cast<QComboBox *>(get("loadNodeLocation"));
@@ -712,82 +760,155 @@ $EndElements
           wait(650);
           return qobject_cast<QLabel *>(get("loadNodeHint"))->text();
         };
-        mark("默认仅外部，悬停预选，单击命中最近的节点 23");
-        check(hover().contains("23"), "front preview");
-        pick(center);
-        expect("23");
-        mark("转到前视图，同一屏幕位置应选到 15。回顶视图，框选穿过前后表面");
-        button("stageTool_front");
-        button("stageTool_fit");
-        pick(center);
-        expect("15");
-        button("stageTool_top");
-        button("stageTool_fit");
-        drag();
-        expect("5 23");
-        mark("仅内部 → 框选得到中心节点 14。切到内外全部，框选得到三个节点");
-        select("loadNodeLocation", 1);
-        drag();
-        expect("14");
-        select("loadNodeLocation", 2);
-        drag();
-        expect("5 14 23");
-        mark(
-            "关闭最近优先。悬停检查三个候选，单击进入逐个确认，原选区暂时保留");
-        button("loadNodeClosest");
-        check(hover().contains("3 个候选"), "ambiguous hover");
-        pick(center);
-        auto candidate = [&](int id) {
-          auto hint = qobject_cast<QLabel *>(get("loadNodeHint"))->text();
-          check(hint.contains("节点 " + QString::number(id) + " ") &&
-                    get("loadNodeAccept")->isVisible(),
-                "candidate " + hint);
-          wait(650);
-        };
-        candidate(23);
-        button("caeContinue");
-        check(message().contains("候选"), "unfinished choice must not advance");
-        expect("5 14 23");
-        mark("下一个 → 中心 14 → 底面 5。上一个返回 14，按 Esc 放弃候选");
-        button("loadNodeNext");
-        candidate(14);
-        button("loadNodeNext");
-        candidate(5);
-        button("loadNodePrevious");
-        candidate(14);
-        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-        QApplication::sendEvent(view, &esc);
-        expect("5 14 23");
-        mark("单击中心，右键菜单选下一个，按中键确认节点 14，仍处在选区页");
-        pick(center);
-        pick(center, Qt::NoModifier, Qt::RightButton);
-        auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-        check(menu && menu->actions().size() == 4 &&
-                  menu->actions().at(1)->text() == "下一个",
-              "node choice menu");
-        auto target = menu->actionGeometry(menu->actions().at(1)).center();
-        click(menu, target);
-        candidate(14);
-        done();
-        expect("14");
-        mark("按 Shift 单击中心，确定追加顶面 23。再用 Ctrl 选中底面 "
-             "5，取消候选");
-        pick(center, Qt::ShiftModifier);
-        candidate(23);
-        button("loadNodeAccept");
-        expect("14 23");
-        pick(center, Qt::ControlModifier);
-        button("loadNodePrevious");
-        candidate(5);
-        button("loadNodeCancel");
-        expect("14 23");
-        mark("按 Ctrl 逐个确认移除节点 23，再按 Shift 恢复。中键完成选区");
-        pick(center, Qt::ControlModifier);
-        button("loadNodeAccept");
-        expect("14");
-        pick(center, Qt::ShiftModifier);
-        button("loadNodeAccept");
-        expect("14 23");
+        if (quadratic) {
+          auto fullBox = [&](int mode, int count) {
+            select("loadNodeLocation", mode);
+            auto corner = QPoint(10, 10),
+                 end = view->rect().bottomRight() - corner;
+            event(QEvent::MouseButtonPress, corner, Qt::LeftButton, {});
+            event(QEvent::MouseMove, end, Qt::LeftButton, {});
+            wait(730);
+            event(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+            wait(860);
+            auto grid = viewer_->mesh_grid_;
+            auto tags = grid->GetPointData()->GetArray("node_tag");
+            QSet<int> wanted, got;
+            for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); ++i) {
+              double p[3];
+              grid->GetPoint(i, p);
+              bool outside = false;
+              for (double n : p)
+                outside |= n == 0 || n == 2;
+              if (mode == 2 || outside == (mode == 0))
+                wanted.insert(int(tags->GetTuple1(i)));
+            }
+            for (auto x : field().split(' ', Qt::SkipEmptyParts))
+              got.insert(x.toInt());
+            check(wanted.size() == count && got == wanted,
+                  "classification " + QString::number(mode) + " " + field() +
+                      " " + message());
+            qInfo() << "E05O PASS all node IDs, filter" << mode << "count"
+                    << got.size();
+          };
+          mark(hex20 ? "仅外部，框选整个网格。74 个外部节点包括表面边中点"
+                     : "仅外部，框选整个网格。26 个外部节点包括表面边中点");
+          fullBox(0, hex20 ? 74 : 26);
+          mark(hex20 ? "仅内部，再框选。中心角点 14 和六个内部边中点共七个"
+                     : "仅内部，再框选。仅保留体对角线中点 14");
+          fullBox(1, hex20 ? 7 : 1);
+          mark("内外全部，框选复核总数。缩小框选到投影中心，查看重合节点");
+          fullBox(2, hex20 ? 81 : 27);
+          drag();
+          expect(hex20 ? "5 14 23 28 29" : "5 14 23");
+          mark(hex20 ? "关闭最近优先，单击中心。由 23 切到上半段边中点 "
+                       "29，中键选定"
+                     : "关闭最近优先，单击中心。由 23 切到体对角线中点 "
+                       "14，中键选定");
+          button("loadNodeClosest");
+          check(hover().contains(hex20 ? "5 个候选" : "3 个候选"),
+                "quadratic candidates");
+          pick(center);
+          button("loadNodeNext");
+          done();
+          expect(hex20 ? "29" : "14");
+          mark(
+              hex20
+                  ? "改回仅外部和最近优先。按 Shift 追加顶面边中点 30，再按中键"
+                  : "改回仅外部和最近优先。按 Shift 追加顶面对角线中点 "
+                    "23，再按中键");
+          select("loadNodeLocation", 0);
+          button("loadNodeClosest");
+          if (hex20) {
+            auto r = viewer_->renderer_;
+            r->SetWorldPoint(.5, 1, 2, 1);
+            r->WorldToDisplay();
+            auto pt = r->GetDisplayPoint();
+            auto sz = r->GetSize();
+            pick(QPoint(qRound(pt[0] * view->width() / sz[0]),
+                        qRound((sz[1] - 1 - pt[1]) * view->height() / sz[1])),
+                 Qt::ShiftModifier);
+          } else
+            pick(center, Qt::ShiftModifier);
+          expect(hex20 ? "29 30" : "14 23");
+        } else {
+          mark("默认仅外部，悬停预选，单击命中最近的节点 23");
+          check(hover().contains("23"), "front preview");
+          pick(center);
+          expect("23");
+          mark("转到前视图，同一屏幕位置应选到 15。回顶视图，框选穿过前后表面");
+          button("stageTool_front");
+          button("stageTool_fit");
+          pick(center);
+          expect("15");
+          button("stageTool_top");
+          button("stageTool_fit");
+          drag();
+          expect("5 23");
+          mark("仅内部 → 框选得到中心节点 14。切到内外全部，框选得到三个节点");
+          select("loadNodeLocation", 1);
+          drag();
+          expect("14");
+          select("loadNodeLocation", 2);
+          drag();
+          expect("5 14 23");
+          mark("关闭最近优先。悬停检查三个候选，单击进入逐个确认，原选区暂时保"
+               "留");
+          button("loadNodeClosest");
+          check(hover().contains("3 个候选"), "ambiguous hover");
+          pick(center);
+          auto candidate = [&](int id) {
+            auto hint = qobject_cast<QLabel *>(get("loadNodeHint"))->text();
+            check(hint.contains("节点 " + QString::number(id) + " ") &&
+                      get("loadNodeAccept")->isVisible(),
+                  "candidate " + hint);
+            wait(650);
+          };
+          candidate(23);
+          button("caeContinue");
+          check(message().contains("候选"),
+                "unfinished choice must not advance");
+          expect("5 14 23");
+          mark("下一个 → 中心 14 → 底面 5。上一个返回 14，按 Esc 放弃候选");
+          button("loadNodeNext");
+          candidate(14);
+          button("loadNodeNext");
+          candidate(5);
+          button("loadNodePrevious");
+          candidate(14);
+          QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(view, &esc);
+          expect("5 14 23");
+          mark("单击中心，右键菜单选下一个，按中键确认节点 14，仍处在选区页");
+          pick(center);
+          pick(center, Qt::NoModifier, Qt::RightButton);
+          auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+          check(menu && menu->actions().size() == 4 &&
+                    menu->actions().at(1)->text() == "下一个",
+                "node choice menu");
+          auto target = menu->actionGeometry(menu->actions().at(1)).center();
+          click(menu, target);
+          candidate(14);
+          done();
+          expect("14");
+          mark("按 Shift 单击中心，确定追加顶面 23。再用 Ctrl 选中底面 "
+               "5，取消候选");
+          pick(center, Qt::ShiftModifier);
+          candidate(23);
+          button("loadNodeAccept");
+          expect("14 23");
+          pick(center, Qt::ControlModifier);
+          button("loadNodePrevious");
+          candidate(5);
+          button("loadNodeCancel");
+          expect("14 23");
+          mark("按 Ctrl 逐个确认移除节点 23，再按 Shift 恢复。中键完成选区");
+          pick(center, Qt::ControlModifier);
+          button("loadNodeAccept");
+          expect("14");
+          pick(center, Qt::ShiftModifier);
+          button("loadNodeAccept");
+          expect("14 23");
+        }
         done();
         mark("恒定 CF3 输入 −8 N，确认两个不同深度的点源各承受 −8 N");
         select("caeAmplitude", 0);
@@ -798,16 +919,19 @@ $EndElements
           auto def = params("Loads");
           auto targets = def["node_targets"].toMap();
           auto out = MooseInputGenerator::generate(generator_input());
+          const auto expected =
+              hex20
+                  ? QMap<QString, QString>{{"29", "1 1 1.5"}, {"30", "0.5 1 2"}}
+                  : QMap<QString, QString>{{"14", "1 1 1"}, {"23", "1 1 2"}};
           check(child_count("Loads") == 1 && def["components"] == "0 0 -8" &&
-                    targets.keys() == QStringList{"14", "23"} &&
-                    targets["14"].toMap()["point"] == "1 1 1" &&
-                    targets["23"].toMap()["point"] == "1 1 2" &&
-                    out.errors.empty() &&
+                    targets.keys() == expected.keys() && out.errors.empty() &&
                     out.loads.count("type = ConstantPointSource") == 2 &&
-                    out.loads.count("value = -8") == 2 &&
-                    out.loads.contains("point = '1 1 1'") &&
-                    out.loads.contains("point = '1 1 2'"),
+                    out.loads.count("value = -8") == 2,
                 "depth inputs " + out.errors.join(",") + out.loads);
+          for (auto it = expected.cbegin(); it != expected.cend(); ++it)
+            check(targets[it.key()].toMap()["point"] == it.value() &&
+                      out.loads.contains("point = '" + it.value() + "'"),
+                  "wrong node position " + out.loads);
           return out.loads;
         };
         auto before = verifyDepth();
@@ -819,7 +943,7 @@ $EndElements
         button("caeLoads");
         cell(0, 3);
         button("caeEdit");
-        expect("14 23");
+        expect(hex20 ? "29 30" : "14 23");
         wait(920);
         button("caeCancel");
         button("caeClose");
@@ -830,6 +954,14 @@ $EndElements
         button("caeExchange");
         checkBridge();
         button("caeClose");
+        if (quadratic) {
+          qInfo() << "E05O PASS quadratic connectivity, two midside loads, "
+                     "reload and MCP"
+                  << (hex20 ? "C3D20" : "C3D10");
+          qInfo("%s", hex20 ? "cae_ui_e05_hex20_nodes PASS"
+                            : "cae_ui_e05_tet10_nodes PASS");
+          return;
+        }
         qInfo("E05N PASS viewpoint change, context menu, depth order, "
               "exterior/interior/all, hover, "
               "cycle, Escape, OK, middle, Shift, Ctrl, reloaded two sources "

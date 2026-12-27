@@ -263,6 +263,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e03i/index.html#E03I-01">E03I 00:00.00～01:10.95</a> 创建原件和镜像件的贴合表面，编辑并恢复，顶层引用后划分三维网格</td>
 <td>按<a href="p0-e03i/verification.md">表面路径表</a>检查归属、独立节点、主从同面拒绝、交换、保存重开与 MCP。记录两端的选面、选侧和树层级差异</td>
 </tr>
+<tr>
+<td>44</td>
+<td>按 <a href="p0-e05o/index.html#E05O-01">E05O 四面体 00:00.00～00:39.35</a> 和 <a href="p0-e05o/index.html#E05O-11">六面体 00:39.35～01:18.15</a> 框选全部网格，切换内外筛选，关闭最近优先并选择边中点</td>
+<td>按<a href="p0-e05o/verification.md">编号与坐标</a>检查两例的内外节点、候选次序、Shift 追加、重开和 MCP。复核受力点及 Z 向合力</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -279,7 +284,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～43 逐行复制</td>
+<td>01～44 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -409,7 +414,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05m/E05M.mp4">整片播放</a>　<a href="p0-e05m/timeline.json">时间索引</a></small></article><article><span>E05N</span><h2>内外节点与重叠候选</h2>
         <small>1 章　·　13 段　·　约 00:54</small>
         <p>单击最近节点、筛选内外、切换视角、逐个预览、右键菜单与确认，复查重开和 MCP。</p><a href="p0-e05n/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05n/E05N.mp4">整片播放</a>　<a href="p0-e05n/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
+        <small><a href="p0-e05n/E05N.mp4">整片播放</a>　<a href="p0-e05n/timeline.json">时间索引</a></small></article><article><span>E05O</span><h2>二阶实体边中点集中力</h2>
+        <small>2 章　·　20 段　·　约 01:18</small>
+        <p>对照四面体和六面体的内外节点，选择中点，核对点源坐标、重开及 MCP。</p><a href="p0-e05o/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05o/E05O.mp4">整片播放</a>　<a href="p0-e05o/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
         <small>1 章　·　20 段　·　约 01:13</small>
         <p>大场取消、混合单位、真实历史结果的双视口联动。</p><a href="p0-e06/index.html">打开逐项手册 →</a>
         <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E06B</span><h2>时程对齐</h2>
@@ -754,6 +762,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>八单元实体的内外筛选、最近优先、三层重叠节点预选、右键和逐个确认，换视角、取消、重开与 MCP。未提交求解。</td>
 </tr>
 <tr>
+<td>E05</td>
+<td><a href="p0-e05o/index.html">E05O 实录</a> · <a href="p0-e05o/verification.md">复测</a></td>
+<td>C3D10 与 C3D20 边中点参与集中力选择。逐个核对外部、内部及全部节点，重叠候选、点源、重开及 MCP。未提交求解。</td>
+</tr>
+<tr>
 <td>E06</td>
 <td><a href="p0-e06/index.html">E06 实录</a> · <a href="p0-e06/verification.md">复测</a></td>
 <td>大场取消、Pa 与 kPa 对比、参考检查点 9 帧通过。ODB 仅测适配合同，真实 ODB 与生产检查点待验。</td>
@@ -876,7 +889,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、高阶网格的内外筛选、边界容差、自由手绘、多视口与多实例重绑、变幅集中力与力偶实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、变幅集中力与力偶实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>

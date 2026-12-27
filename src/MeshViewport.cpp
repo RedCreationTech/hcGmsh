@@ -286,7 +286,7 @@ void MeshViewport::set_mesh_file_impl(const QString& path,
     if (!use_current_gmsh_model) {
       file_model = std::make_unique<ScopedGmshFileModel>(path);
     }
-    host_->mesh_grid_ = BuildGridFromCurrentGmshModel();
+    host_->mesh_grid_ = BuildGridFromCurrentGmshModel(/*quadraticSolids=*/true);
     if (!host_->mesh_grid_) {
       host_->file_label_->setText("Failed to load mesh");
       return;
@@ -859,8 +859,20 @@ void MeshViewport::update_mesh_pipeline() {
     } else {
       auto quality = vtkSmartPointer<vtkMeshQuality>::New();
       quality->SetInputData(host_->mesh_grid_);
+      // Retain the corner-based Quality field even when the picking grid
+      // includes midside nodes. VTK leaves unsupported nonlinear metrics NaN.
+      bool quadratic = false;
+      for (vtkIdType i = 0; i < host_->mesh_grid_->GetNumberOfCells(); ++i) {
+        const auto type = host_->mesh_grid_->GetCellType(i);
+        if (type == VTK_QUADRATIC_TETRA || type == VTK_QUADRATIC_HEXAHEDRON) {
+          quadratic = true;
+          break;
+        }
+      }
+      quality->SetLinearApproximation(quadratic);
       quality->Update();
-      auto* arr = quality->GetOutput()->GetCellData()->GetArray("Quality");
+      auto *arr = quality->GetOutput()->GetCellData()->GetArray(
+          quadratic ? "Quality (Linear Approx)" : "Quality");
       if (arr) {
         vtkSmartPointer<vtkDataArray> copy;
         copy.TakeReference(arr->NewInstance());

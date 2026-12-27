@@ -1,0 +1,14 @@
+cae_ui_e05_tet10_nodes
+E05O PASS all node IDs, filter 0 count 26
+E05O PASS all node IDs, filter 1 count 1
+E05O PASS all node IDs, filter 2 count 27
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+E05O PASS quadratic connectivity, two midside loads, reload and MCP C3D10
+cae_ui_e05_tet10_nodes PASS
+cae_ui_e05_hex20_nodes
+E05O PASS all node IDs, filter 0 count 74
+E05O PASS all node IDs, filter 1 count 7
+E05O PASS all node IDs, filter 2 count 81
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+E05O PASS quadratic connectivity, two midside loads, reload and MCP C3D20
+cae_ui_e05_hex20_nodes PASS

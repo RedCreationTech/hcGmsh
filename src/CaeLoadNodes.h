@@ -21,6 +21,7 @@
 #include <vtkCellPicker.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDataSetSurfaceFilter.h>
+#include <vtkIdTypeArray.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
@@ -114,15 +115,23 @@ class CaeLoadNodes {
         solid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
     }
     if (solid->GetNumberOfCells()) {
+      // Nonlinear skin extraction may compact the grid before generating
+      // pass-through IDs. Carry the actual mesh indices through both stages.
+      vtkNew<vtkIdTypeArray> indices;
+      indices->SetName("source_point_id");
+      indices->SetNumberOfValues(mesh->GetNumberOfPoints());
+      for (vtkIdType i = 0; i < mesh->GetNumberOfPoints(); ++i)
+        indices->SetValue(i, i);
+      solid->GetPointData()->AddArray(indices);
       vtkNew<vtkDataSetSurfaceFilter> skin;
       skin->SetInputData(solid);
-      skin->PassThroughPointIdsOn();
+      skin->SetNonlinearSubdivisionLevel(1);
       skin->Update();
-      auto original = skin->GetOutput()->GetPointData()->GetArray(
-          skin->GetOriginalPointIdsName());
+      auto original = vtkIdTypeArray::SafeDownCast(
+          skin->GetOutput()->GetPointData()->GetArray(indices->GetName()));
       if (original)
         for (vtkIdType i = 0; i < original->GetNumberOfTuples(); ++i)
-          exterior.insert(vtkIdType(original->GetTuple1(i)));
+          exterior.insert(original->GetValue(i));
     } else {
       // Every selectable node of a surface or wire lies on its exterior.
       for (auto it = blocks.cbegin(); it != blocks.cend(); ++it)

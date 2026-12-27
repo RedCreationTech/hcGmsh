@@ -2,6 +2,7 @@
 #include "CaeProgress.h"
 #include "InpAnalysis.h"
 #include "InpProperties.h"
+#include "QuadraticSolidOrder.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -42,14 +43,11 @@ class CaeInterchange {
     // Internal connectivity is always Abaqus order. Gmsh midside nodes
     // follow a different edge traversal for second-order solids.
     static QList<int> reorder(const QList<int> &nodes, bool fromGmsh) {
-      static const QList<int> tet{0, 1, 2, 3, 4, 5, 6, 7, 9, 8};
-      static const QList<int> hex{0,  1, 2,  3,  4,  5,  6,  7,  8,  11,
-                                  13, 9, 16, 18, 19, 17, 10, 12, 14, 15};
-      if (nodes.size() != 10 && nodes.size() != 20)
+      const auto order = quadraticSolidOrder(nodes.size());
+      if (!order)
         return nodes;
-      auto &order = nodes.size() == 10 ? tet : hex;
       auto result = nodes;
-      for (int i = 0; i < order.size(); ++i)
+      for (int i = 0; i < nodes.size(); ++i)
         if (fromGmsh)
           result[i] = nodes[order[i]];
         else

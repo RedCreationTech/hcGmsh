@@ -410,6 +410,19 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 源模型应显示两个不同实例各自的一张外表面，维度均为 2。切换到 Top 后需重新获取会话。Top 的 Joint 主面应为 Middle-1.Model-1-1.MainFace，从面应为 Middle-1.Model-1-1.OtherFace。下层表面在顶层只读继承。MCP 核对的是对象记录，两组节点是否分离另查网格。
 
+### U　检查二阶实体的边中点载荷
+
+分别打开 [E05O 二阶实体](p0-e05o/verification.md)的四面体与六面体项目，在每个项目中独立执行以下请求。
+
+> 调用 cae_session_get 核对模型，使用当前会话和项目标识调用 cae_model_read，读取 Loads 下的 TipPair。列出 components、node_targets 中每个节点的编号、point 和 block。按节点数计算合力。不要修改或提交模型。
+
+| 算例 | 第一个受力节点 | 第二个受力节点 | 合力（N） |
+|---|---|---|---|
+| e05-c3d10 | 14 (1, 1, 1) | 23 (1, 1, 2) | (0, 0, −16) |
+| e05-c3d20 | 29 (1, 1, 1.5) | 30 (0.5, 1, 2) | (0, 0, −16) |
+
+各节点的分量均为 (0, 0, −8) N。六面体的节点 14 是角点，不能替换边中点 29。MCP 读取的是已保存的选区，所有候选节点的内外位置由定向巡览另验。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接
