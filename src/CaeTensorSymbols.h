@@ -1,6 +1,8 @@
 #pragma once
 #include "CaeNumericForm.h"
 #include <QStringList>
+#include <array>
+#include <optional>
 class vtkMultiBlockDataSet;
 class vtkPolyData;
 
@@ -34,7 +36,12 @@ enum Quantity {
 };
 QStringList refinements(const QString &id);
 QStringList fields(vtkMultiBlockDataSet *mesh);
+using Basis = std::array<std::array<double, 3>, 3>;
+inline constexpr Basis globalAxes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+using Target = std::optional<Basis>;
+void transformSurface(vtkPolyData *surface, const Target &target);
 struct Options {
+  Target target;
   QString field, displacement;
   int quantity = AllPrincipal;
   bool original = false, warped = false;

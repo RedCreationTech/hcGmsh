@@ -118,7 +118,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "arrows",
                               "shapes",
                               "tensors",
-                              "phasors"}[scenario],
+                              "phasors",
+                              "bases"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -150,7 +151,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 62   ? "E06T"
+      qInfo().noquote() << (scenario == 63   ? "E06U"
+                            : scenario == 62 ? "E06T"
                             : scenario == 61 ? "E06S"
                             : scenario == 60 ? "E06R"
                             : scenario == 59 ? "E06Q"
@@ -588,7 +590,7 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 57) {
+  if (scenario == 57 || scenario == 63) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -618,7 +620,9 @@ $EndElements
         qputenv("GMP_ABAQUS_COMMAND", env);
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
-    QString fixture = root + "/../docs/p0-e06o/demo.odb.mock.json";
+    QString fixture =
+        root + (scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
+                               : "/../docs/p0-e06o/demo.odb.mock.json");
     QString path = dir + "/模拟双实例.odb";
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
@@ -655,6 +659,202 @@ $EndElements
               QFile::copy(cached, dir + "/odb.e"),
           "read-only close");
     auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    if (scenario == 63) {
+      auto radio = [&](QString id) {
+        auto b = get(id);
+        click(b, {9, b->height() / 2});
+      };
+      auto combo = [&](QString id, int i) {
+        auto box = qobject_cast<QComboBox *>(get(id));
+        check(box && i >= 0 && i < box->count(), id + QString::number(i));
+        box->showPopup();
+        wait(360);
+        box->hidePopup();
+        box->setCurrentIndex(i);
+        box->activated(i);
+        wait();
+      };
+      mark("主变量选 E12。核对工程剪切读数，两个实例的单元编号同为 31");
+      for (int i = 0; i < primary->count(); ++i)
+        check(!primary->itemText(i).contains("__gmp_"),
+              "metadata visible " + primary->itemText(i));
+      combo("caePrimaryField", primary->findData("C:E12"));
+      select("caeFrame", 0);
+      if (viewer_->deform_enable_->isChecked())
+        button("caeDeform");
+      button("caeBack");
+      mark("绘图 → 符号 → 未变形形状。选择形心 E，查看工程应变主轴");
+      action("symbolUndeformed");
+      combo("fieldType", 2);
+      auto variables = qobject_cast<QComboBox *>(get("fieldVector"));
+      auto variable = [&](QString name) {
+        combo("fieldVector", variables->findData(name));
+      };
+      variable("tensor:C:E");
+      mark("选项 → 通用，调低不透明度。符号选项中加长箭头，观察实体内部的主轴");
+      action("commonPlotOptions");
+      auto common = qobject_cast<QTabWidget *>(get("superTabs"))->tabBar();
+      click(common, common->tabRect(2).center());
+      if (!qobject_cast<QCheckBox *>(get("superTranslucent"))->isChecked())
+        radio("superTranslucent");
+      qobject_cast<QSlider *>(get("opacitySlider"))->setValue(14);
+      wait();
+      button("superApply");
+      button("superCancel");
+      action("symbolOptionsAction");
+      qobject_cast<QSlider *>(get("arrowSize"))->setValue(16);
+      wait();
+      button("symbolOK");
+      QFile file(dir + "/bases.csv");
+      check(file.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&file);
+      out.setRealNumberPrecision(16);
+      out << "stage,frame,x,y,z,nx,ny,nz,value,E11,E22,E12,S11,S12\n";
+      auto sample = [&](QString stage, int n = 12) {
+        auto actors = viewer_->renderer_->GetActors();
+        actors->InitTraversal();
+        vtkDataSet *data = nullptr;
+        while (auto actor = actors->GetNextActor())
+          if (auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+              glyph && actor->GetVisibility() && glyph->GetSourceIndexing())
+            data = vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+        check(std::abs(viewer_->actor_->GetProperty()->GetOpacity() - .14) <
+                  1e-6,
+              stage + " opacity");
+        check(data && data->GetNumberOfPoints() == n,
+              stage + " count " +
+                  QString::number(data ? data->GetNumberOfPoints() : -1));
+        auto dirs = data->GetPointData()->GetArray("SymbolDirection"),
+             vals = data->GetPointData()->GetArray("SymbolValue");
+        auto surf = viewer_->geom_->GetOutput();
+        check(dirs && vals && surf->GetNumberOfCells() == 12,
+              stage + " cell count");
+        for (int i = 0; i < n; ++i) {
+          double x[3], v[3];
+          data->GetPoint(i, x);
+          dirs->GetTuple(i, v);
+          out << stage << ',' << viewer_->current_time_step_index();
+          for (double a : x)
+            out << ',' << a;
+          for (double a : v)
+            out << ',' << a;
+          out << ',' << vals->GetComponent(i, 0);
+          for (auto name : {"E11", "E22", "E12", "S11", "S12"}) {
+            auto arr = surf->GetCellData()->GetArray(name);
+            check(arr, QString("component ") + name);
+            int count = 0;
+            double first = 0;
+            for (vtkIdType j = 0; j < surf->GetNumberOfCells(); ++j) {
+              double bounds[6];
+              surf->GetCellBounds(j, bounds);
+              if ((bounds[0] < 2.2) != (x[0] < 2.2))
+                continue;
+              double a = arr->GetComponent(j, 0);
+              if (!count)
+                first = a;
+              check(a == first, "surface disagreement");
+              ++count;
+            }
+            check(count == 6, "cell sides");
+            out << ',' << first;
+          }
+          out << '\n';
+        }
+        out.flush();
+        wait(950);
+      };
+      sample("principal");
+      mark("选择全部直接分量。默认沿两实例各自的局部方向，左侧转 30°，右侧转 "
+           "−45°");
+      combo("fieldRefinement", 5);
+      sample("local");
+      auto options = [&] {
+        action("resultOptionsAction");
+        auto bar =
+            qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+        check(bar->count() == 2, "transform tab");
+        click(bar, bar->tabRect(1).center());
+      };
+      mark("结果 → 选项 → 变换。用户指定 → 全局直角坐标系，应用后箭头沿全局轴");
+      options();
+      radio("transformUser");
+      QPointer<QListWidget> systems =
+          qobject_cast<QListWidget *>(get("transformSystems"));
+      check(systems->count() == 2 && systems->item(1)->text() == "Plate-45",
+            "cartesian only");
+      button("resultOptionsApply");
+      sample("global");
+      mark("输入不存在的坐标系名称并回车。应用被拦截，保留全局分量");
+      auto filter = [&](QString value) {
+        input("transformFilter", value);
+        auto edit = qobject_cast<QLineEdit *>(get("transformFilter"));
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(edit, &enter);
+        wait();
+        check(systems && systems->isVisible(),
+              "Return must not accept options");
+      };
+      filter("Missing*");
+      button("resultOptionsApply");
+      check(!qobject_cast<QLabel *>(get("transformWarning"))->text().isEmpty(),
+            "missing selection");
+      sample("reject");
+      mark("按 Plate* 筛选并选择 Plate-45。应用后两实例使用同一组 45° 参考轴");
+      filter("Plate*");
+      check(systems->currentRow() == 1 && systems->item(0)->isHidden(),
+            "filter");
+      click(systems->viewport(),
+            systems->visualItemRect(systems->item(1)).center());
+      button("resultOptionsApply");
+      sample("plate");
+      mark("试选默认后取消，保留已应用的 Plate-45。切回主分量，物理主轴不变");
+      radio("transformDefault");
+      button("resultOptionsCancel");
+      sample("cancel");
+      combo("fieldRefinement", 0);
+      sample("rotatedPrincipal");
+      mark("改看复应力 S，实部剪切为应变剪切的一半，两个张量的主值和方向相同");
+      variable("phasor:C:S");
+      sample("stress");
+      mark("复数形式切到虚部，再选 S11。先变换实部与虚部，再显示指定分量");
+      action("resultOptionsAction");
+      radio("numericForm3");
+      button("resultOptionsOK");
+      combo("fieldRefinement", 6);
+      sample("imag", 4);
+      mark("恢复默认坐标系。切到总帧 1，箭头分别跟随两个实例的新方向");
+      options();
+      radio("transformDefault");
+      button("resultOptionsOK");
+      sample("reset", 4);
+      viewer_->set_time_step_index(1);
+      wait();
+      sample("next", 4);
+      mark("打开含左手坐标系的模拟数据库。读取失败，保留原视口、场值和帧号");
+      open("Broken.odb");
+      check(statusBar()->currentMessage().contains("Left-handed") &&
+                viewer_->current_file() == cached,
+            "invalid axes");
+      sample("broken", 4);
+      mark("MCP 回读当前帧与归档作业，再通过交换面板执行只读自测");
+      auto info =
+          handle_mcp_bridge_rpc("get_state", {})["frame_details"].toObject();
+      check(info["step"] == "Load" && info["step_time"] == .5 &&
+                readJobs() == initial && model_session_.revision() == rev,
+            "MCP state");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo(
+          "E06U PASS mock odbAccess local orientations, engineering tensor, "
+          "complex stress, Cartesian datum, filter, restore, failure and MCP");
+      qInfo("cae_ui_e06_bases PASS");
+      return;
+    }
     int temp = primary->findData("P:TEMP");
     check(temp >= 0 && primary->findData("P:PARTIAL") < 0, "common only");
     primary->setCurrentIndex(temp);

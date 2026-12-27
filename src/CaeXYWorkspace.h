@@ -1,11 +1,12 @@
 #pragma once
-#include "CaeNumericForm.h"
+#include "CaeTensorSymbols.h"
 #include "CaeXYCurve.h"
 #include "CaeXYLayout.h"
 #include <QFont>
 #include <QObject>
 #include <QPen>
 #include <QPointer>
+#include <QVariantMap>
 #include <vector>
 class QAction;
 class QDialog;
@@ -72,6 +73,11 @@ class MainWindow;
 class CaeXYWorkspace final : public QObject {
   Q_OBJECT
   history::NumericForm numeric;
+  struct Transform {
+    QString name;
+    tensor::Target target;
+  };
+  QMap<QString, Transform> tensorFrames;
   QPointer<QDialog> resultDialog;
   QMap<QString, history::ComplexSamples> liveComplex;
   QString applyNumericForm(history::NumericForm form);
@@ -116,7 +122,7 @@ class CaeXYWorkspace final : public QObject {
 
 public:
   CaeXYWorkspace(MainWindow *w, QWidget *model);
-  void resultOptions();
+  void resultOptions(const QVariantMap &database);
   history::NumericForm numericForm() const { return numeric; }
   Q_SIGNAL void numericFormChanged();
   void fromTable(QTableWidget *grid);

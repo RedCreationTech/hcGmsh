@@ -172,13 +172,20 @@ void CaeViewports::watchScale(VtkViewer *v) {
             if (!geometry || !repo)
               return;
             geometry->form = repo->numericForm();
+            geometry->tensorTarget =
+                repo->tensorFrames.value(v->current_file()).target;
             if (binding)
               return;
             binding = connect(
                 repo, &CaeXYWorkspace::numericFormChanged, v, [this, v, repo] {
-                  if (!hasComplex(v))
-                    return;
                   auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+                  if (!geometry || v->mode_ != VtkViewer::DataMode::Exodus)
+                    return;
+                  auto target =
+                      repo->tensorFrames.value(v->current_file()).target;
+                  if (!hasComplex(v) && geometry->tensorTarget == target)
+                    return;
+                  geometry->tensorTarget = target;
                   geometry->form = repo->numericForm();
                   geometry->Modified();
                   v->update_pipeline();

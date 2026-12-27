@@ -185,6 +185,48 @@ def timeline(odb):
     return frames, steps
 
 
+IDENTITY = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
+
+
+def check_axes(matrix, label):
+    """ODB tensor rows are the local axes in global coordinates."""
+    if matrix is None or len(matrix) == 0:
+        return IDENTITY
+    def dot(a, b):
+        return sum(x*y for x, y in zip(a, b))
+    if (len(matrix) != 3 or any(len(row) != 3 or not all(map(math.isfinite, row))
+                               for row in matrix) or
+            any(abs(dot(a, b) - (i == j)) > 1e-5
+                for i, a in enumerate(matrix) for j, b in enumerate(matrix))):
+        raise ValueError("Invalid tensor orientation at " + str(label))
+    a, b, c = matrix
+    if sum(c[i]*(a[i-2]*b[i-1]-a[i-1]*b[i-2]) for i in range(3)) < 0:
+        raise ValueError("Left-handed tensor orientation at " + str(label))
+    return matrix
+
+
+def cartesian_systems(assembly):
+    systems = {}
+    for name, system in getattr(assembly, "datumCsyses", {}).items():
+        if str(system.coordSysType) != "CARTESIAN":
+            continue
+        # Use differences of points, so translated datums do not rotate
+        # stresses around the model origin. Only the reference axes are used.
+        origin = system.localToGlobal((0., 0., 0.))
+        axes = [[a-b for a, b in zip(system.localToGlobal(e), origin)] for e in IDENTITY]
+        systems[name] = check_axes(axes, name)
+    return systems
+
+
+def tensor_spec(field, labels):
+    if str(field.type) != "TENSOR_3D_FULL" or len(labels) != 6:
+        return None
+    prefix = labels[0][:-2]
+    if not prefix or set(labels) != {prefix+s for s in ("11","22","33","12","13","23")}:
+        return None
+    return prefix, bool(field.isEngineeringTensor)
+
+
 def schema(frames):
     common, seen = None, set()
     for frame in frames:
@@ -203,7 +245,7 @@ def schema(frames):
             if not labels and str(field.type) != "SCALAR":
                 continue
             vector = str(field.type) == "VECTOR" and len(labels) in (2, 3)
-            current[name] = (point, labels, vector, bool(field.isComplex))
+            current[name] = (point, labels, vector, bool(field.isComplex), tensor_spec(field, labels))
         if common is None:
             common = current
         else:
@@ -214,24 +256,33 @@ def schema(frames):
 
 
 def columns(name, spec):
-    _, labels, vector, complex_field = spec
+    _, labels, vector, complex_field, tensor = spec
     for suffix in ([".real", ".imag"] if complex_field else [""]):
         if vector:
             for axis in "XYZ":
                 yield name + suffix + axis
         else:
             for component in labels or (name,):
+                if component.startswith("__gmp_"):
+                    raise ValueError("Reserved tensor metadata name: " + component)
                 yield component + suffix
+    if tensor:
+        prefix, engineering = tensor
+        # VTK reassembles consecutive XYZ scalars into one three-vector.
+        # Two right-handed axes determine the third, shared by real and imag.
+        for axis in ("a", "b"):
+            for coord in "XYZ":
+                yield "__gmp_" + ("E" if engineering else "T") + axis + "." + prefix + coord
 
 
 def field_data(field, spec, index):
-    point, labels, vector, complex_field = spec
+    point, labels, vector, complex_field, tensor = spec
     if not point:
         from abaqusConstants import CENTROID
         field = field.getSubset(position=CENTROID, readOnly=True)
     width = max(1, len(labels))
     stride = 3 if vector else width
-    out = [array("d", [0.]) * len(index) for _ in range(stride * (2 if complex_field else 1))]
+    out = [array("d", [0.]) * len(index) for _ in range(stride * (2 if complex_field else 1) + (6 if tensor else 0))]
     seen = bytearray(len(index))
     for item in field.values:
         if str(item.position) != ("NODAL" if point else "CENTROID"):
@@ -244,6 +295,11 @@ def field_data(field, spec, index):
         if i % 16384 == 0:
             check_cancel()
         double = str(item.precision) == "DOUBLE_PRECISION"
+        if tensor:
+            matrix = getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None)
+            axes = check_axes(matrix, key)
+            for k in range(6):
+                out[k-6][i] = axes[k//3][k%3]
         parts = [item.dataDouble if double else item.data]
         if complex_field:
             parts.append(item.conjugateDataDouble if double else item.conjugateData)
@@ -314,7 +370,9 @@ def convert(odb, target):
 
     with target.open("xb") as f:
         db.write(f, records())
-    return dict(steps=steps, instances=list(odb.rootAssembly.instances.keys()),
+    return dict(steps=steps, tensor_fields=[k for k, v in specs.items() if v[4]],
+                systems=cartesian_systems(odb.rootAssembly) if any(v[4] for v in specs.values()) else {},
+                instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))
 
 

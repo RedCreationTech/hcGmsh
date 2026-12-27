@@ -1,5 +1,5 @@
 #pragma once
-#include "CaeNumericForm.h"
+#include "CaeTensorSymbols.h"
 #include <QHash>
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkSmartPointer.h>
@@ -13,6 +13,7 @@ public:
   vtkTypeMacro(ComplexGeometry, vtkCompositeDataGeometryFilter);
   using Form = history::NumericForm;
   Form form;
+  tensor::Target tensorTarget;
   bool available() const { return !pairs.isEmpty(); }
   bool contains(const QString &key) const { return pairs.contains(key); }
   double amplitude(const QString &key, int component, double fallback) const;

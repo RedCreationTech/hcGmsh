@@ -7531,8 +7531,10 @@ public:
             &CaeViewports::editFrames);
     auto options = resultMenu->addAction("选项…");
     options->setObjectName("resultOptionsAction");
-    connect(options, &QAction::triggered, this,
-            [this] { w->cae_xy_->resultOptions(); });
+    connect(options, &QAction::triggered, this, [this] {
+      auto odb = panes->odbFiles.value(w->viewer_->current_file());
+      w->cae_xy_->resultOptions(odb ? odb->params : QVariantMap{});
+    });
     auto updateMenu = [=](int tab) {
       fields->setVisible(tab == 11);
       resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);

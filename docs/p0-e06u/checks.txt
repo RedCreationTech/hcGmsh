@@ -1,0 +1,7 @@
+cae_ui_e06_bases
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06U PASS mock odbAccess local orientations, engineering tensor, complex stress, Cartesian datum, filter, restore, failure and MCP
+cae_ui_e06_bases PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.39 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06U PASS 6 raw frames, 2 instances, 12 states, 56 arrow pairs, local/global/datum, engineering shear and complex stress

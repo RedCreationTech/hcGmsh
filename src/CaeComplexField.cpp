@@ -75,6 +75,9 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
   if (!Superclass::RequestCompositeData(request, in, out))
     return 0;
   auto surface = vtkPolyData::GetData(out);
+#ifdef GMP_ENABLE_GMSH_GUI
+  tensor::transformSurface(surface, tensorTarget);
+#endif
   auto collect = [&](vtkDataSetAttributes *fields, QString prefix) {
     QStringList bases;
     for (int i = 0; i < fields->GetNumberOfArrays(); ++i) {

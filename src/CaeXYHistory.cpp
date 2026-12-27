@@ -26,7 +26,7 @@ QString CaeXYWorkspace::applyNumericForm(history::NumericForm form) {
   return {};
 }
 
-void CaeXYWorkspace::resultOptions() {
+void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
   if (resultDialog) {
     resultDialog->raise();
     return;
@@ -39,6 +39,7 @@ void CaeXYWorkspace::resultOptions() {
   d->setWindowTitle("结果选项");
   auto layout = new QVBoxLayout(d);
   auto tabs = new QTabWidget;
+  tabs->setObjectName("resultOptionsTabs");
   auto page = new QWidget;
   tabs->addTab(page, "复数形式");
   layout->addWidget(tabs);
@@ -70,6 +71,96 @@ void CaeXYWorkspace::resultOptions() {
   msg->setWordWrap(true);
   msg->setStyleSheet("color:#a02b1d");
   v->addWidget(msg);
+  const auto source = database.value("exodus").toString();
+  const bool tensors =
+      !database.value("tensor_fields").toStringList().isEmpty();
+  auto transform = new QWidget(tabs);
+  auto box = new QVBoxLayout(transform);
+  auto defaults = new QRadioButton("默认");
+  auto user = new QRadioButton("用户指定");
+  defaults->setObjectName("transformDefault");
+  user->setObjectName("transformUser");
+  box->addWidget(new QLabel("变换类型"));
+  box->addWidget(defaults);
+  box->addWidget(user);
+  // Enter applies only the wildcard filter. Do not propagate it to the
+  // default OK button installed by QDialogButtonBox when the dialog opens.
+  class NameFilter final : public QLineEdit {
+    void keyPressEvent(QKeyEvent *event) override {
+      QLineEdit::keyPressEvent(event);
+      if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+        event->accept();
+    }
+  };
+  auto filter = new NameFilter;
+  filter->setObjectName("transformFilter");
+  filter->setPlaceholderText("名称过滤器，按回车筛选");
+  auto systems = new QListWidget;
+  systems->setObjectName("transformSystems");
+  box->addWidget(filter);
+  box->addWidget(systems);
+  auto details = new QLabel("仅变换三维张量。默认使用单元局部方向和节点全局方向"
+                            "。指定坐标系使用参考直角轴，不随变形移动。");
+  details->setWordWrap(true);
+  box->addWidget(details);
+  auto warning = new QLabel;
+  warning->setObjectName("transformWarning");
+  warning->setStyleSheet("color:#a02b1d");
+  warning->setWordWrap(true);
+  box->addWidget(warning);
+  auto saved = tensorFrames.value(source);
+  QList<tensor::Basis> axes{tensor::globalAxes};
+  systems->addItem("全局直角坐标系");
+  const auto available = database.value("systems").toMap();
+  int selected = 0;
+  for (auto it = available.cbegin(); it != available.cend(); ++it) {
+    auto rows = it.value().toList();
+    if (rows.size() != 3)
+      continue;
+    tensor::Basis basis;
+    bool valid = true;
+    for (int j = 0; j < 3; ++j) {
+      auto cells = rows[j].toList();
+      if (cells.size() != 3) {
+        valid = false;
+        break;
+      }
+      for (int k = 0; k < 3; ++k)
+        basis[j][k] = cells[k].toDouble();
+    }
+    if (!valid)
+      continue;
+    if (saved.name == it.key())
+      selected = axes.size();
+    axes.append(basis);
+    systems->addItem(it.key());
+  }
+  systems->setCurrentRow(selected);
+  user->setChecked(saved.target.has_value());
+  defaults->setChecked(!user->isChecked());
+  for (QWidget *control : QList<QWidget *>{filter, systems}) {
+    control->setEnabled(user->isChecked());
+    connect(user, &QRadioButton::toggled, control, &QWidget::setEnabled);
+  }
+  connect(filter, &QLineEdit::returnPressed, d, [=] {
+    auto pattern = filter->text().trimmed();
+    const auto matcher = QRegularExpression::fromWildcard(
+        pattern.isEmpty() ? "*" : pattern, Qt::CaseInsensitive);
+    int first = -1;
+    for (int i = 0; i < systems->count(); ++i) {
+      auto item = systems->item(i);
+      item->setHidden(!matcher.match(item->text()).hasMatch());
+      if (first < 0 && !item->isHidden())
+        first = i;
+    }
+    if (!systems->currentItem() || systems->currentItem()->isHidden())
+      systems->setCurrentRow(first);
+    warning->setText(first < 0 ? "没有匹配的坐标系" : "");
+  });
+  if (tensors)
+    tabs->addTab(transform, "变换");
+  else
+    transform->hide();
   auto buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel);
@@ -82,9 +173,34 @@ void CaeXYWorkspace::resultOptions() {
     return b;
   };
   auto apply = [=] {
+    if (tensors && host->viewer_->current_file() != source) {
+      tabs->setCurrentWidget(transform);
+      warning->setText("当前数据库已切换，请重新打开结果选项");
+      return false;
+    }
+    if (tensors && user->isChecked() && systems->currentRow() < 0) {
+      tabs->setCurrentWidget(transform);
+      warning->setText("请选择坐标系");
+      return false;
+    }
+    const auto previous = tensorFrames.value(source);
+    if (tensors) {
+      warning->clear();
+      if (user->isChecked()) {
+        auto row = systems->currentRow();
+        tensorFrames[source] = {row ? systems->item(row)->text() : QString(),
+                                axes.at(row)};
+      } else
+        tensorFrames.remove(source);
+    }
     angle->interpretText();
     auto error =
         applyNumericForm({Form::Mode(choices->checkedId()), angle->value()});
+    if (!error.isEmpty()) {
+      if (tensors)
+        tensorFrames[source] = previous;
+      tabs->setCurrentWidget(page);
+    }
     msg->setText(error);
     return error.isEmpty();
   };
@@ -101,7 +217,7 @@ void CaeXYWorkspace::resultOptions() {
     if (tab != 11 && tab != 12)
       d->reject();
   });
-  d->resize(272, d->sizeHint().height());
+  d->resize(tensors ? 328 : 272, d->sizeHint().height());
   d->move(host->mapToGlobal(QPoint(4, 112)));
   d->show();
 }

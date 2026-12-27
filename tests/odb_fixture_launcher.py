@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic odbAccess boundary for the targeted GUI test only."""
 import json
+import math
 from pathlib import Path
 import runpy
 import sys
@@ -45,6 +46,41 @@ def frame(t, amplitude, instances):
     return Obj(frameValue=t, fieldOutputs=fields)
 
 
+def orientation(degrees):
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return ((c, s, 0.), (-s, c, 0.), (0., 0., 1.))
+
+
+def add_tensors(frame, instances, angles, scale, broken):
+    def tensor(name, engineering):
+        values = []
+        for i, part in enumerate(instances.values()):
+            local = orientation(angles[i])
+            if scale == 2 and i == 1:
+                local = tuple((z, x, y) for x, y, z in local)
+            a = scale * (i + 1)
+            data = tuple(a * v for v in (2., -4., 1., 8. if engineering else 4., 0., 0.))
+            args = dict(instance=part, position="CENTROID", elementLabel=31)
+            if i == 0:
+                values.append(Obj(**args, precision="DOUBLE_PRECISION", dataDouble=data,
+                                  conjugateDataDouble=tuple(-x*.5 for x in data),
+                                  localCoordSystemDouble=local))
+            else:
+                values.append(Obj(**args, precision="SINGLE_PRECISION", data=data,
+                                  conjugateData=tuple(-x*.5 for x in data),
+                                  localCoordSystem=(local[1], local[0], local[2]) if broken else local))
+
+        def subset(position, readOnly):
+            assert position == "CENTROID" and readOnly is True
+            return Obj(name=name, values=values[::-1])
+
+        return Obj(name=name, type="TENSOR_3D_FULL", isComplex=not engineering,
+                   isEngineeringTensor=engineering, getSubset=subset,
+                   locations=[Obj(position="CENTROID")],
+                   componentLabels=tuple(name+s for s in ("11", "22", "33", "12", "13", "23")))
+    frame.fieldOutputs.update(E=tensor("E", True), S=tensor("S", False))
+
+
 def open_odb(path, readOnly):
     assert readOnly is True
     source = Path(path)
@@ -59,9 +95,19 @@ def open_odb(path, readOnly):
     steps = {k: Obj(description="模拟接口", domain="TIME", timePeriod=1.,
                     frames=[frame(t, a, instances) for t, a in rows])
              for k, rows in data["steps"].items()}
-    if "Broken" in source.name:
+    systems = {}
+    if "tensor_angles" in data:
+        axes = orientation(data["reference_angle"])
+        def to_world(point):
+            return tuple(8. + sum(v * axis[i] for v, axis in zip(point, axes)) for i in range(3))
+        systems["Plate-45"] = Obj(coordSysType="CARTESIAN", localToGlobal=to_world)
+        systems["Polar"] = Obj(coordSysType="CYLINDRICAL")
+        frames = [frame for step in steps.values() for frame in step.frames]
+        for i, f in enumerate(frames):
+            add_tensors(f, instances, data["tensor_angles"][i], i+1, "Broken" in source.name and i == 4)
+    elif "Broken" in source.name:
         steps["Release"].frames[-1].fieldOutputs["TEMP"].values.pop()
-    return Obj(rootAssembly=Obj(instances=instances), steps=steps,
+    return Obj(rootAssembly=Obj(instances=instances, datumCsyses=systems), steps=steps,
                close=lambda: Path("closed").write_text("readOnly", encoding="ascii"))
 
 

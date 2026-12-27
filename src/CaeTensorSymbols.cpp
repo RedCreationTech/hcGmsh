@@ -10,6 +10,7 @@
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
+#include <vtkSmartPointer.h>
 #include <vtkUnstructuredGrid.h>
 
 namespace gmp::tensor {
@@ -50,6 +51,66 @@ std::vector<vtkUnstructuredGrid *> blocks(vtkMultiBlockDataSet *mesh) {
 }
 using Coeff = std::array<double, 6>;
 using Form = history::NumericForm;
+// Only the ODB bridge emits these axes. A plain Exodus field stays in
+// its original global basis. Preserve the raw engineering components for
+// contours and halve shear once before rotating or solving for invariants.
+struct Orientation {
+  vtkDataArray *first = nullptr, *second = nullptr;
+  bool engineering = false;
+  Orientation(vtkDataSetAttributes *data, const QString &prefix) {
+    for (auto kind : {QString("__gmp_E"), QString("__gmp_T")}) {
+      first = data->GetArray((kind + "a." + prefix).toUtf8().constData());
+      second = data->GetArray((kind + "b." + prefix).toUtf8().constData());
+      if (first || second) {
+        engineering = kind.endsWith('E');
+        break;
+      }
+    }
+  }
+  bool valid(vtkIdType count) const {
+    for (auto a : {first, second})
+      if (!a || a->GetNumberOfComponents() != 3 ||
+          a->GetNumberOfTuples() != count)
+        return false;
+    return true;
+  }
+  Basis axes(vtkIdType i) const {
+    if (!first)
+      return globalAxes;
+    Basis basis;
+    first->GetTuple(i, basis[0].data());
+    second->GetTuple(i, basis[1].data());
+    vtkMath::Normalize(basis[0].data());
+    vtkMath::Cross(basis[0].data(), basis[1].data(), basis[2].data());
+    vtkMath::Normalize(basis[2].data());
+    vtkMath::Cross(basis[2].data(), basis[0].data(), basis[1].data());
+    return basis;
+  }
+};
+
+Coeff rotate(Coeff c, const Basis &source, const Target &target,
+             bool engineering) {
+  if (engineering)
+    for (int k = 3; k < 6; ++k)
+      c[k] *= .5;
+  if (!target)
+    return c;
+  // Rows map global vectors to local coordinates. R = target * source^T.
+  double R[3][3];
+  for (int a = 0; a < 3; ++a)
+    for (int b = 0; b < 3; ++b)
+      R[a][b] = vtkMath::Dot((*target)[a].data(), source[b].data());
+  const double T[3][3] = {
+      {c[0], c[3], c[4]}, {c[3], c[1], c[5]}, {c[4], c[5], c[2]}};
+  constexpr int pairs[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+  Coeff rotated{};
+  for (int k = 0; k < 6; ++k)
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j)
+        rotated[k] += R[pairs[k][0]][i] * T[i][j] * R[pairs[k][1]][j];
+  return rotated;
+}
+
 struct Frame {
   double value[3], axis[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
   int dominant() const {
@@ -124,7 +185,8 @@ bool envelope(const Coeff &re, const Coeff &im, Form::Mode mode, Frame &out) {
 }
 
 bool project(const Six &a, const Six &b, vtkIdType index, const Options &opts,
-             Frame &frame, double &cycleBound) {
+             Frame &frame, double &cycleBound, const Basis &source,
+             const Target &target, bool engineering) {
   const bool direct = opts.quantity >= AllDirect;
   Coeff re, im{};
   double sum = 0;
@@ -134,7 +196,14 @@ bool project(const Six &a, const Six &b, vtkIdType index, const Options &opts,
       im[j] = b[j]->GetComponent(index, 0) * opts.factor;
     if (!std::isfinite(re[j]) || !std::isfinite(im[j]))
       return false;
-    if (b[0]) {
+  }
+  if (engineering || target) {
+    re = rotate(re, source, target, engineering);
+    if (b[0])
+      im = rotate(im, source, target, engineering);
+  }
+  if (b[0]) {
+    for (int j = 0; j < 6; ++j) {
       const auto amp = std::hypot(re[j], im[j]);
       if (direct &&
           (opts.quantity == AllDirect ? j < 3 : j == opts.quantity - D11))
@@ -184,6 +253,55 @@ bool project(const Six &a, const Six &b, vtkIdType index, const Options &opts,
   return frame.solve(c, direct);
 }
 } // namespace
+void transformSurface(vtkPolyData *surface, const Target &target) {
+  for (bool nodal : {false, true}) {
+    vtkDataSetAttributes *data = surface->GetPointData();
+    if (!nodal)
+      data = surface->GetCellData();
+    QStringList hidden;
+    const Target display = nodal && !target ? Target(globalAxes) : target;
+    for (int i = 0; i < data->GetNumberOfArrays(); ++i) {
+      QString key = QString::fromUtf8(data->GetArrayName(i));
+      if (!key.startsWith("__gmp_Ea.") && !key.startsWith("__gmp_Ta."))
+        continue;
+      QString field = key.mid(9);
+      Orientation local(data, field);
+      const auto count =
+          nodal ? surface->GetNumberOfPoints() : surface->GetNumberOfCells();
+      if (!local.valid(count))
+        continue;
+      hidden << key << QString::fromUtf8(local.second->GetName());
+      if (!display)
+        continue;
+      for (auto suffix : {"", ".real", ".imag"}) {
+        auto input = find(data, field, suffix);
+        if (!input[0] || std::any_of(input.begin(), input.end(), [&](auto a) {
+              return a->GetNumberOfTuples() != count;
+            }))
+          continue;
+        std::array<vtkNew<vtkDoubleArray>, 6> result;
+        for (int k = 0; k < 6; ++k) {
+          result[k]->SetName(input[k]->GetName());
+          result[k]->SetNumberOfTuples(count);
+        }
+        for (vtkIdType j = 0; j < count; ++j) {
+          Coeff c;
+          for (int k = 0; k < 6; ++k)
+            c[k] = input[k]->GetComponent(j, 0);
+          c = rotate(c, local.axes(j), display, local.engineering);
+          for (int k = 0; k < 6; ++k)
+            result[k]->SetValue(j,
+                                c[k] * (local.engineering && k >= 3 ? 2. : 1.));
+        }
+        for (auto &a : result)
+          data->AddArray(a);
+      }
+    }
+    for (const auto &key : hidden)
+      data->RemoveArray(key.toUtf8().constData());
+  }
+}
+
 QStringList fields(vtkMultiBlockDataSet *mesh) {
   QStringList names;
   for (auto grid : blocks(mesh))
@@ -240,6 +358,12 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
       if (arrays[j]->GetNumberOfTuples() != count ||
           (paired && imag[j]->GetNumberOfTuples() != count))
         return false;
+    Orientation local(data, name(opts.field));
+    if ((local.first || local.second) && !local.valid(count))
+      return false;
+    Target target = opts.target;
+    if (nodal && local.first && !target)
+      target = globalAxes;
     auto vector = [&](QString suffix) {
       auto a = pd->GetArray((opts.displacement + suffix).toUtf8().constData());
       return a && a->GetNumberOfComponents() == 3 &&
@@ -256,8 +380,20 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
       form.mode = history::NumericForm::Real;
     for (vtkIdType i = 0; i < count; ++i) {
       Frame frame;
-      if (!project(arrays, imag, i, opts, frame, cycleBound))
+      const auto source = local.axes(i);
+      if (!project(arrays, imag, i, opts, frame, cycleBound, source, target,
+                   local.engineering))
         continue;
+      const auto &display = target ? *target : source;
+      // Glyph vectors always live in the world coordinates of the viewport.
+      for (int k = 0; k < 3; ++k) {
+        double world[3] = {};
+        for (int j = 0; j < 3; ++j)
+          for (int a = 0; a < 3; ++a)
+            world[j] += display[a][j] * frame.axis[a][k];
+        for (int j = 0; j < 3; ++j)
+          frame.axis[j][k] = world[j];
+      }
       int first = 0, last = 3;
       if (opts.quantity != AllPrincipal && opts.quantity != AllDirect) {
         first = direct ? opts.quantity - D11 : opts.quantity;

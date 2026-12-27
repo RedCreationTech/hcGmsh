@@ -220,8 +220,10 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     opts.warped = spec.plots & SymbolD;
     opts.displacement = v->deform_vector_->currentData().toString();
     opts.deformation = v->deform_scale_->value();
-    if (auto geom = ComplexGeometry::SafeDownCast(v->geom_))
+    if (auto geom = ComplexGeometry::SafeDownCast(v->geom_)) {
       opts.form = geom->form;
+      opts.target = geom->tensorTarget;
+    }
     if (scaled.contains(v)) {
       if (harmonic)
         opts.form = {history::NumericForm::AtAngle,

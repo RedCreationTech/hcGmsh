@@ -109,6 +109,7 @@ VOLUMES = [
     ("p0-e06r", "E06R", "变形、原形与多绘图状态", "叠加原形和变形，设置半透明与偏移，在两种形状上切帧，比较云图、符号和多视口联动。"),
     ("p0-e06s", "E06S", "张量符号与主应力方向", "按节点和单元形心筛选应力，核对成对拉压箭头和主方向，切帧并比较两幅图。"),
     ("p0-e06t", "E06T", "复数应力与谐波主方向", "选择复应力和位移，切换八种复数形式，核对主轴旋转、固定比例和静态恢复。"),
+    ("p0-e06u", "E06U", "局部坐标与工程剪切应变", "双实例模拟 ODB。按局部、全局和指定直角轴查看张量，复核主方向、复应力和失败恢复。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -246,6 +247,7 @@ def build():
                   ROOT / "tests/verify_shape_plots.py",
                   ROOT / "tests/verify_tensor_symbols.py", DOCS / "p0-e06s/tensors.gmp.yaml",
                   ROOT / "tests/verify_complex_tensors.py", DOCS / "p0-e06t/phasors.gmp.yaml",
+                  ROOT / "tests/verify_tensor_frames.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

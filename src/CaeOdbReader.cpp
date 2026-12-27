@@ -128,14 +128,17 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
     task.error = "无法读取输出数据库几何";
     return;
   }
-  params = {{"odb", path},
-            {"exodus", output},
-            {"step_times", steps},
-            {"archived", true},
-            {"status", "Completed"},
-            {"instances", report["instances"].toVariant().toStringList()},
-            {"fields", report["fields"].toVariant().toStringList()},
-            {"skipped", report["skipped"].toVariant().toStringList()}};
+  params = {
+      {"odb", path},
+      {"exodus", output},
+      {"step_times", steps},
+      {"archived", true},
+      {"status", "Completed"},
+      {"systems", report["systems"].toVariant()},
+      {"tensor_fields", report["tensor_fields"].toVariant().toStringList()},
+      {"instances", report["instances"].toVariant().toStringList()},
+      {"fields", report["fields"].toVariant().toStringList()},
+      {"skipped", report["skipped"].toVariant().toStringList()}};
 }
 } // namespace gmp
 #endif
