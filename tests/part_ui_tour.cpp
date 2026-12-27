@@ -90,7 +90,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 25   ? "/contactsurfaces"
+  QString clip = dir + (batchB == 26   ? "/foldtangent"
+                        : batchB == 25 ? "/contactsurfaces"
                         : batchB == 24 ? "/inheritedsets"
                         : batchB == 23 ? "/nestedboundary"
                         : batchB == 22 ? "/mirroredset"
@@ -254,7 +255,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
     if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-        batchB == 20 || batchB == 21) {
+        batchB == 20 || batchB == 21 || batchB == 26) {
       auto *done = findChild<QPushButton *>("sketchDone");
       check(!findChild<QPushButton *>("finishSketchEditButton") &&
                 !findChild<QPushButton *>("gmpIcon_dim_distance") &&
@@ -269,7 +270,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 25   ? "E03I"
+      qInfo().noquote() << (batchB == 26   ? "E02J"
+                            : batchB == 25 ? "E03I"
                             : batchB == 24 ? "E03H"
                             : batchB == 23 ? "E03G"
                             : batchB == 22 ? "E03F"
@@ -418,7 +420,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "reread");
   };
   if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-      batchB == 20 || batchB == 21) {
+      batchB == 20 || batchB == 21 || batchB == 26) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -501,6 +503,156 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 26) {
+      using C = SketchConstraintType;
+      auto hint = [&] { return findChild<QLabel *>("sketchHint")->text(); };
+      auto begin = [&](int index = 8) {
+        button("addConstraint");
+        choose("constraintType", index);
+        button("applyConstraint");
+      };
+      auto pick = [&](int x, int y,
+                      Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        auto pos = pt(x, y);
+        pointer = mapFromGlobal(surface->mapToGlobal(pos));
+        for (auto kind :
+             {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+          QMouseEvent ev(kind, pos, surface->mapToGlobal(pos), Qt::LeftButton,
+                         kind == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                          : Qt::NoButton,
+                         modifiers);
+          QApplication::sendEvent(surface, &ev);
+        }
+        wait(970);
+      };
+      auto verify = [&](const SketchDocument &doc, int sign) {
+        auto cs = doc.constraints();
+        check(cs.size() == 6 && cs.back().type == C::TangentSpline,
+              "tangent count " + QString::number(cs.size()) + " " + hint());
+        auto c = cs.back();
+        auto curve = doc.entity(c.entity1), line = doc.entity(c.entity2);
+        double t = c.spline_t1;
+        check(curve && line && curve->poles.size() == 13 &&
+                  (sign > 0 ? (t > 3 && t < 4) : (t > 0 && t < 1)) &&
+                  tangency::matchesSpline(*curve, *line, c, 1.e-6, 1.e-7),
+              "wrong branch " + QString::number(t) + " " + hint());
+        auto contact = spline::at(*curve, t);
+        auto dir =
+            spline::at(*curve, t + 1.e-6) - spline::at(*curve, t - 1.e-6);
+        auto edge = spline::point(line->p2) - spline::point(line->p1);
+        double sine =
+            std::abs(edge.x() * dir.y() - edge.y() * dir.x()) /
+            (std::hypot(dir.x(), dir.y()) * std::hypot(edge.x(), edge.y()));
+        check(sine < 1.e-6 && sign * contact.x() > 30,
+              "finite difference or side");
+        qInfo("E02J contact t=%.10f x=%.8f y=%.8f sine=%.3g", t, contact.x(),
+              contact.y(), sine);
+        return c;
+      };
+      mark("新建草图。依次输入五个通过点，绘制左右对称的回折样条");
+      start();
+      tool("spline");
+      coord(-76, 0);
+      coord(-38, 32);
+      coord(0, -12);
+      coord(38, 32);
+      coord(76, 0);
+      doneTool();
+      doneTool();
+      mark("固定五个通过点，在两个波峰上方绘制等距的水平线段");
+      begin(6);
+      drag(pt(-95, 82), pt(95, -56));
+      check(active_sketch_doc_->constraints().size() == 5,
+            "five anchors " + hint());
+      tool("line");
+      coord(-85, 46);
+      coord(85, 46);
+      doneTool();
+      doneTool();
+      auto initial = data();
+      mark("添加约束 → 相切。先点右峰，按 Esc 取消，检查未添加约束");
+      begin();
+      pick(38, 32);
+      check(viewer_->sketch_selection().size() == 1 &&
+                hint().contains("第二个"),
+            "first pick " + hint());
+      QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QApplication::sendEvent(surface, &escape);
+      wait(710);
+      check(data() == initial && viewer_->sketch_selection().empty(),
+            "cancel changed sketch");
+      mark("重新应用相切，依次点左峰和线段。切点应落在左侧，检查相切标记");
+      begin();
+      pick(-38, 32);
+      pick(0, 46);
+      auto left = verify(*active_sketch_doc_, -1);
+      wait(950);
+      mark("撤销。先选线段，再点右峰。等距时按样条点选位置选择右侧");
+      undo();
+      check(data() == initial, "left undo");
+      begin();
+      pick(0, 46);
+      pick(38, 32);
+      auto right = verify(*active_sketch_doc_, 1);
+      check(left.entity1 == right.entity1 && left.entity2 == right.entity2,
+            "stable curve and line IDs");
+      auto saved = data();
+      wait(850);
+      mark("撤销再重做，核对右侧切点。再次撤销后框选，检查无点选偏好时的顺序");
+      undo();
+      redo();
+      check(data() == saved, "right redo");
+      verify(*active_sketch_doc_, 1);
+      undo();
+      begin();
+      drag(pt(-95, 82), pt(95, -56));
+      verify(*active_sketch_doc_, -1);
+      mark("撤销。单击右峰，按 Shift 加选线段。中键确认前草图应保持原样");
+      undo();
+      begin();
+      pick(38, 32);
+      pick(0, 46, Qt::ShiftModifier);
+      check(data() == initial && viewer_->sketch_selection().size() == 2,
+            "shift selection");
+      doneTool();
+      auto final = verify(*active_sketch_doc_, 1);
+      check(std::abs(final.spline_t1 - right.spline_t1) < 1.e-8,
+            "shift branch differs");
+      mark("另存为 Fold-G1，关闭并从模型树重开。核对切点在右侧且图元编号未变");
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      check(name && name->isVisible(), "name");
+      name->setText("Fold-G1");
+      wait(640);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "one saved fold");
+      auto id = key(sketches->child(0));
+      part_tree_->expandAll();
+      wait();
+      openRow(id);
+      wait(1150);
+      check(active_sketch_doc_, "reopen");
+      auto loaded = verify(*active_sketch_doc_, 1);
+      check(loaded.entity1 == right.entity1 &&
+                loaded.entity2 == right.entity2 &&
+                std::abs(loaded.spline_t1 - right.spline_t1) < 1.e-9,
+            "loaded branch");
+      button("sketchCancel");
+      SketchDocument copy;
+      check(copy.from_yaml_string(rpcFields("Sketches", id)["data"].toString()),
+            "MCP data");
+      auto rpc = verify(copy, 1);
+      check(rpc.entity1 == right.entity1 && rpc.entity2 == right.entity2 &&
+                std::abs(rpc.spline_t1 - right.spline_t1) < 1.e-9,
+            "MCP branch");
+      qInfo("E02J PASS left, reversed right, Escape, Shift, box, undo redo, "
+            "finite difference, reload and MCP parameters");
+      mcpCheck();
+      qInfo("part_ui_e02_fold_tangent PASS");
+      return;
+    }
     if (batchB == 21) {
       using E = SketchEntityType;
       auto drawSpline = [&] {

@@ -2,8 +2,10 @@
 #include "gmp/SketchDocument.h"
 #include <QPointF>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 // Cubic spans share their end poles. The sketch, OCC and the trim tool all
 // use the same parameter (one unit per span), including after a split.
@@ -94,31 +96,139 @@ inline SketchEntity slice(const SketchEntity &e, double start, double end) {
   }
   return out;
 }
-inline double closest(const SketchEntity &e, QPointF p) {
-  auto dist = [&](double t) {
-    auto d = at(e, t) - p;
-    return QPointF::dotProduct(d, d);
+// The squared distance of a cubic span from a point has degree six.
+// Its stationary points include all interior projections, even on a loop
+// whose two minima occur within a single display sample.
+namespace projection {
+using Polynomial = std::array<long double, 7>;
+inline Polynomial derivative(const Polynomial &p) {
+  Polynomial out{};
+  for (int i = 1; i <= 6; ++i)
+    out[i - 1] = i * p[i];
+  return out;
+}
+inline std::vector<double> roots(const Polynomial &p) {
+  int degree = 6;
+  while (degree && p[degree] == 0)
+    --degree;
+  if (!degree)
+    return {};
+  if (degree == 1) {
+    auto t = -p[0] / p[1];
+    if (t > 0 && t < 1)
+      return {double(t)};
+    return {};
+  }
+  // Consecutive critical points bracket monotone pieces. Check the
+  // critical points themselves for even multiplicity (no sign change).
+  auto cuts = roots(derivative(p));
+  cuts.push_back(1.);
+  auto value = [&](double t) {
+    long double y = p[degree];
+    for (int i = degree - 1; i >= 0; --i)
+      y = y * t + p[i];
+    return y;
   };
-  double best = 0, score = dist(0);
-  for (int j = 0; j < spans(e); ++j) {
-    double local = j;
-    for (int k = 1; k <= 16; ++k)
-      if (dist(j + k / 16.) < dist(local))
-        local = j + k / 16.;
-    double lo = std::max(double(j), local - 1. / 16),
-           hi = std::min(double(j + 1), local + 1. / 16);
-    for (int k = 0; k < 60; ++k) {
-      double a = (2 * lo + hi) / 3, b = (lo + 2 * hi) / 3;
-      if (dist(a) < dist(b))
-        hi = b;
-      else
-        lo = a;
-    }
-    for (auto t : {local, (lo + hi) * .5})
-      if (dist(t) < score) {
-        score = dist(t);
-        best = t;
+  long double norm = 0;
+  for (auto c : p)
+    norm += std::abs(c);
+  const auto eps = 32 * std::numeric_limits<long double>::epsilon() * norm;
+  std::vector<double> result;
+  double start = 0;
+  auto first = value(start);
+  for (double end : cuts) {
+    auto last = value(end);
+    if (std::abs(first) > eps && std::abs(last) > eps &&
+        (first < 0) != (last < 0)) {
+      double lo = start, hi = end;
+      for (int k = 0; k < 58; ++k) {
+        double m = (lo + hi) * .5;
+        if (m == lo || m == hi)
+          break;
+        if ((value(m) < 0) == (first < 0))
+          lo = m;
+        else
+          hi = m;
       }
+      result.push_back((lo + hi) * .5);
+    }
+    if (end < 1 && std::abs(last) <= eps)
+      result.push_back(end);
+    start = end;
+    first = last;
+  }
+  return result;
+}
+struct Cubic {
+  std::array<QPointF, 4> c;
+  Cubic(const SketchEntity &e, int i) {
+    const auto p = &e.poles[3 * i];
+    auto d1 = point(p[1]) - point(p[0]), d2 = point(p[2]) - point(p[1]),
+         d3 = point(p[3]) - point(p[2]);
+    c = {point(p[0]), 3 * d1, 3 * (d2 - d1), d3 - 2 * d2 + d1};
+  }
+  Polynomial squared(QPointF center) const {
+    Polynomial out{};
+    auto v = c;
+    v[0] -= center;
+    for (int i = 0; i < 4; ++i)
+      for (int j = 0; j < 4; ++j)
+        out[i + j] += static_cast<long double>(v[i].x()) * v[j].x() +
+                      static_cast<long double>(v[i].y()) * v[j].y();
+    return out;
+  }
+  Polynomial side(QPointF start, QPointF direction) const {
+    Polynomial out{};
+    for (int i = 0; i < 4; ++i) {
+      auto v = i ? c[i] : c[i] - start;
+      out[i] = static_cast<long double>(v.x()) * direction.y() -
+               static_cast<long double>(v.y()) * direction.x();
+    }
+    return out;
+  }
+};
+} // namespace projection
+
+inline double closest(const SketchEntity &e, QPointF p,
+                      const QPointF *pick = nullptr,
+                      double pickParameter = -1) {
+  double best = 0, score = std::numeric_limits<double>::infinity(),
+         bias = score;
+  auto consider = [&](double t) {
+    auto q = at(e, t), d = q - p;
+    double distance = std::hypot(d.x(), d.y());
+    double delta = pick ? std::hypot(q.x() - pick->x(), q.y() - pick->y()) : 0;
+    // The two branches at a self-intersection share the same position.
+    bool preferred =
+        delta < bias - 1.e-11 ||
+        (pickParameter >= 0 && std::abs(delta - bias) <= 1.e-11 &&
+         std::abs(t - pickParameter) < std::abs(best - pickParameter));
+    if (distance < score - 1.e-11 ||
+        (std::abs(distance - score) <= 1.e-11 && preferred)) {
+      score = distance;
+      best = t;
+      bias = delta;
+    }
+  };
+  for (int j = 0; j <= spans(e); ++j)
+    consider(j);
+  for (int j = 0; j < spans(e); ++j) {
+    // A Bezier span stays inside its control polygon. Skip projection
+    // when even its bounding box is outside the current search radius.
+    const auto *poles = &e.poles[3 * j];
+    double x0 = poles[0].x, x1 = x0, y0 = poles[0].y, y1 = y0;
+    for (int i = 1; i <= 3; ++i) {
+      x0 = std::min(x0, poles[i].x);
+      x1 = std::max(x1, poles[i].x);
+      y0 = std::min(y0, poles[i].y);
+      y1 = std::max(y1, poles[i].y);
+    }
+    if (std::hypot(p.x() - std::clamp(p.x(), x0, x1),
+                   p.y() - std::clamp(p.y(), y0, y1)) > score + 1.e-11)
+      continue;
+    projection::Cubic span(e, j);
+    for (auto u : projection::roots(projection::derivative(span.squared(p))))
+      consider(j + u);
   }
   return best;
 }

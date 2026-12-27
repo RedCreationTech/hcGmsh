@@ -1,0 +1,83 @@
+{
+  "movie": "E02J.mp4",
+  "sha256": "ba32ac86317b7dc382e4684f666d7d7a955fe08fbea1227d476fedc74abe4dda",
+  "groups": [
+    {
+      "id": "foldtangent",
+      "title": "回折样条的等距切点",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02J-01",
+      "group": "foldtangent",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E02J-02",
+      "group": "foldtangent",
+      "title": "新建草图。依次输入五个通过点，绘制左右对称的回折样条",
+      "start": 2.4,
+      "end": 8.5
+    },
+    {
+      "id": "E02J-03",
+      "group": "foldtangent",
+      "title": "固定五个通过点，在两个波峰上方绘制等距的水平线段",
+      "start": 8.5,
+      "end": 14.2
+    },
+    {
+      "id": "E02J-04",
+      "group": "foldtangent",
+      "title": "添加约束 → 相切。先点右峰，按 Esc 取消，检查未添加约束",
+      "start": 14.2,
+      "end": 17.3
+    },
+    {
+      "id": "E02J-05",
+      "group": "foldtangent",
+      "title": "重新应用相切，依次点左峰和线段。切点应落在左侧，检查相切标记",
+      "start": 17.3,
+      "end": 21.5
+    },
+    {
+      "id": "E02J-06",
+      "group": "foldtangent",
+      "title": "撤销。先选线段，再点右峰。等距时按样条点选位置选择右侧",
+      "start": 21.5,
+      "end": 26.2
+    },
+    {
+      "id": "E02J-07",
+      "group": "foldtangent",
+      "title": "撤销再重做，核对右侧切点。再次撤销后框选，检查无点选偏好时的顺序",
+      "start": 26.2,
+      "end": 30.8
+    },
+    {
+      "id": "E02J-08",
+      "group": "foldtangent",
+      "title": "撤销。单击右峰，按 Shift 加选线段。中键确认前草图应保持原样",
+      "start": 30.8,
+      "end": 35.25
+    },
+    {
+      "id": "E02J-09",
+      "group": "foldtangent",
+      "title": "另存为 Fold-G1，关闭并从模型树重开。核对切点在右侧且图元编号未变",
+      "start": 35.25,
+      "end": 40.1
+    },
+    {
+      "id": "E02J-10",
+      "group": "foldtangent",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 40.1,
+      "end": 44.55
+    }
+  ]
+}

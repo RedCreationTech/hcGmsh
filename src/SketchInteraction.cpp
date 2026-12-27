@@ -309,6 +309,9 @@ class SketchInteraction final : public QWidget {
   bool boxing = false, hover = false;
   int pending = -1;
   bool nearestTangent = false;
+  // Per-command world positions. Never serialize the clicks or reuse them
+  // for a box selection, a different tool, or a reopened sketch.
+  QMap<int, QPointF> tangentPicks;
   QList<int> openEdges, conflicts;
   QList<SketchJunction> junctions;
   QSet<int> fixed;
@@ -644,6 +647,11 @@ class SketchInteraction final : public QWidget {
       if (!v->sketch_selection_.contains(id))
         if (auto e = v->sketch_doc_->entity(id))
           p.drawPath(path(*e));
+    if (pending >= 0 && nearestTangent) {
+      p.setPen(QPen(QColor("#ffdf53"), 2));
+      for (auto pos : tangentPicks)
+        p.drawEllipse(screen(world(pos)), 5, 5);
+    }
     if (hover && v->sketch_tool_ == SketchToolTrim) {
       if (auto first = v->sketch_doc_->entity(cornerId)) {
         p.setPen(QPen(QColor("#ffe064"), 3));
@@ -1027,7 +1035,9 @@ class SketchInteraction final : public QWidget {
             type = int(SketchConstraintType::TangentInternal);
         }
         pending = -1;
-        v->add_constraint_for_selection(type);
+        v->sketch_viewport_->add_constraint_for_selection(type, tangentPicks);
+        tangentPicks.clear();
+        update();
         return;
       }
       pending = -1;
@@ -1159,6 +1169,15 @@ class SketchInteraction final : public QWidget {
       return false;
     if (event->type() == QEvent::KeyPress) {
       auto k = static_cast<QKeyEvent *>(event);
+      if (pending >= 0 && k->key() == Qt::Key_Escape) {
+        pending = -1;
+        boxing = false;
+        tangentPicks.clear();
+        v->set_sketch_selection({});
+        prompt();
+        update();
+        return true;
+      }
       if (selectingAuto && k->key() == Qt::Key_Escape) {
         endAuto(false);
         return true;
@@ -1307,18 +1326,38 @@ class SketchInteraction final : public QWidget {
     boxing = false;
     bool minus = m->modifiers().testFlag(Qt::ControlModifier);
     bool add = m->modifiers().testFlag(Qt::ShiftModifier);
-    auto ids = (minus || add) ? v->sketch_selection_ : QList<int>();
-    int hit =
-        v->sketch_doc_->hit_test(world(toWorld(cursor)), v->sketch_pick_tol());
+    const auto pos = toWorld(cursor);
+    int hit = v->sketch_doc_->hit_test(world(pos), v->sketch_pick_tol());
     bool click = QLineF(anchor, cursor).length() < 4;
+    bool picking = pending >= 0 && nearestTangent;
+    bool next =
+        picking && click && hit >= 0 && v->sketch_selection_.size() == 1;
+    auto ids = (minus || add || next) ? v->sketch_selection_ : QList<int>();
+    if (picking && ids.empty())
+      tangentPicks.clear();
     for (auto &e : v->sketch_doc_->entities()) {
       if (click ? e.id != hit : !inBox(e))
         continue;
       ids.removeAll(e.id);
+      if (picking) {
+        tangentPicks.remove(e.id);
+        if (click && !minus)
+          tangentPicks.insert(e.id, pos);
+      }
       if (!minus)
         ids << e.id;
     }
     v->set_sketch_selection(ids);
+    if (picking) {
+      if (ids.size() == 1)
+        hint->setText(
+            "选择第二个图元 · 等距时点选靠近所需切点的一侧 · Esc 取消");
+      else if (ids.size() == 2 && (add || minus))
+        hint->setText("已选两个图元 · 中键完成 · Esc 取消");
+      else if (ids.empty())
+        hint->setText("选择第一个图元 · Esc 取消");
+      update();
+    }
     if (pending >= 0 && !ids.empty() && !add && !minus) {
       bool single = pending == int(SketchConstraintType::Horizontal) ||
                     pending == int(SketchConstraintType::Vertical) ||
@@ -1566,15 +1605,15 @@ public:
                   C::Parallel,        C::Perpendicular,  C::Coincident,
                   C::Fixed,           C::EqualRadius,    C::TangentExternal,
                   C::TangentInternal, C::TangentExternal};
-              nearestTangent = type->currentIndex() == 8;
               v->set_sketch_tool(SketchToolSelect);
+              nearestTangent = type->currentIndex() == 8;
+              tangentPicks.clear();
               pending = int(choices[type->currentIndex()]);
               constraints->hide();
               v->set_sketch_selection({});
               hint->setText(
-                  nearestTangent
-                      ? "选择两个图元，至少一个是圆、圆弧或样条 · Shift "
-                        "加选后按中键完成"
+                  nearestTangent ? "依次点选或框选两个图元，至少一条曲线 · "
+                                   "等距时点选所需分支"
                   : type->currentIndex() >= 8
                       ? "选择两个圆或圆弧 · Shift 加选后按中键完成"
                       : "选择需要约束的图元 · Shift 加选后按中键完成");
@@ -1615,7 +1654,7 @@ public:
         endAuto(true);
       else if (sizing && amount->isVisible())
         commitDimension();
-      else if (sizing || !samples.empty())
+      else if (pending >= 0 || sizing || !samples.empty())
         finishTool();
       else
         emit v->sketch_finish_requested();
@@ -1625,6 +1664,8 @@ public:
       cancelDimension();
       samples.clear();
       pending = -1;
+      tangentPicks.clear();
+      nearestTangent = false;
       cornerId = -1;
       vertex = -1;
       saveName->hide();

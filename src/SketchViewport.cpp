@@ -1177,8 +1177,8 @@ void SketchViewport::solve_sketch_and_refresh() {
   emit host_->sketch_modified();
 }
 
-
-void SketchViewport::add_constraint_for_selection(int type) {
+void SketchViewport::add_constraint_for_selection(
+    int type, const QMap<int, QPointF> &picks) {
   if (!host_->sketch_doc_ || host_->sketch_preview_only_) {
     return;
   }
@@ -1314,9 +1314,9 @@ void SketchViewport::add_constraint_for_selection(int type) {
   }
   switch (c.type) {
   case SketchConstraintType::TangentSpline:
-    if (sel.size() != 2 ||
-        !tangency::splineContact(*host_->sketch_doc_->entity(sel[0]),
-                                 *host_->sketch_doc_->entity(sel[1]), c)) {
+    if (sel.size() != 2 || !tangency::splineContact(
+                               *host_->sketch_doc_->entity(sel[0]),
+                               *host_->sketch_doc_->entity(sel[1]), c, picks)) {
       emit host_->sketch_conflict(sel,
                                   "请选择有效样条和另一图元，样条切向不能为零");
       return;
@@ -1462,7 +1462,6 @@ void SketchViewport::add_constraint_for_selection(int type) {
   emit host_->sketch_prompt(
       QString("约束已应用 · 剩余自由度 %1").arg(solver.last_dof()));
 }
-
 
 void SketchViewport::add_dimension_for_selection(int type, double value) {
   if (!host_->sketch_doc_ || host_->sketch_preview_only_ || value <= 0.0) {

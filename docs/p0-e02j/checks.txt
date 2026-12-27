@@ -1,0 +1,16 @@
+part_ui_e02_fold_tangent
+R17 PASS viewport-only sketch controls
+E02J PASS left, reversed right, Escape, Shift, box, undo redo, finite difference, reload and MCP parameters
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_e02_fold_tangent PASS
+E02J contact t=0.8200714451 x=-44.83728509 y=33.76194702 sine=6.66e-11
+E02J contact t=3.1799287341 x=44.83729189 y=33.76194639 sine=4.89e-11
+E02J contact t=3.1799287341 x=44.83729189 y=33.76194639 sine=4.89e-11
+E02J contact t=0.8200714451 x=-44.83728509 y=33.76194702 sine=6.66e-11
+E02J contact t=3.1799287341 x=44.83729189 y=33.76194639 sine=4.89e-11
+E02J contact t=3.1799287341 x=44.83729189 y=33.76194639 sine=4.89e-11
+E02J contact t=3.1799287341 x=44.83729189 y=33.76194639 sine=4.89e-11
+
+ctest --test-dir build -R '^gmp_sketch_profile$' --output-on-failure
+E02J PASS self-intersection, symmetric folds, unique minimum, one-span circle, finite arc, dual spline and box fallback
+Test Passed.

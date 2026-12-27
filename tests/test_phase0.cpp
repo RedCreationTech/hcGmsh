@@ -364,6 +364,90 @@ void test_sketch_profile(TestContext& test) {
   {
     using E = SketchEntityType;
     using R = SketchPointRole;
+    // A single cubic span spelling y=x^2. The circle centred at
+    // (0,1.5) of radius sqrt(1.25) touches it at both (-1,1) and (1,1).
+    SketchEntity arc, parabola;
+    parabola.id = 42;
+    parabola.type = E::Spline;
+    parabola.poles = {{-2, 4}, {-2. / 3, -4. / 3}, {2. / 3, -4. / 3}, {2, 4}};
+    arc.id = 9;
+    arc.type = E::Circle;
+    arc.center = {0, 1.5};
+    arc.radius = std::sqrt(1.25);
+    for (int sign : {-1, 1}) {
+      QMap<int, QPointF> pick{{42, QPointF(sign, 1)}};
+      SketchConstraint c;
+      test.expect(tangency::splineContact(arc, parabola, c, pick) &&
+                      c.entity1 == 42 && c.role1 == R::None &&
+                      std::abs(c.spline_t1 - (.5 + sign * .25)) < 1.e-7 &&
+                      tangency::matchesSpline(parabola, arc, c, 1.e-7, 1.e-6),
+                  "two equal circle tangencies within a single span");
+      auto t = spline::closest(parabola, {0, 1.5}, &pick[42]);
+      test.expect(std::abs(t - (.5 + sign * .25)) < 1.e-8,
+                  "equidistant point projections");
+    }
+    arc.type = E::Arc;
+    arc.start_angle = -std::acos(-1.) / 2;
+    arc.end_angle = -arc.start_angle;
+    SketchConstraint right;
+    test.expect(
+        tangency::splineContact(parabola, arc, right, {{42, {-1, 1}}}) &&
+            std::abs(right.spline_t1 - .75) < 1.e-7,
+        "finite arc excludes closer pick on invalid side");
+    SketchEntity fold =
+        spline::interpolate({{-76, 0}, {-38, 32}, {0, -12}, {38, 32}, {76, 0}});
+    fold.id = 1;
+    SketchEntity line;
+    line.id = 2;
+    line.p1 = {-85, 46};
+    line.p2 = {85, 46};
+    SketchConstraint left, other, box;
+    test.expect(
+        tangency::splineContact(fold, line, left, {{1, {-38, 32}}}) &&
+            tangency::splineContact(line, fold, other, {{1, {38, 32}}}) &&
+            left.spline_t1 > 0 && left.spline_t1 < 1 && other.spline_t1 > 3 &&
+            std::abs(left.spline_t1 + other.spline_t1 - 4) < 1.e-9,
+        "symmetric folds, both selection orders");
+    test.expect(tangency::splineContact(fold, line, box) &&
+                    box.spline_t1 == left.spline_t1,
+                "stable unhinted selection");
+    line.p2.y = 45.99;
+    test.expect(tangency::splineContact(fold, line, box, {{1, {-38, 32}}}) &&
+                    box.spline_t1 > 3,
+                "nearer geometry takes priority over distant click");
+    auto flat = spline::interpolate({{-85, 46}, {85, 46}});
+    flat.id = 8;
+    test.expect(
+        tangency::splineContact(fold, flat, other, {{1, {38, 32}}}) &&
+            other.spline_t1 > 3 && other.spline_t2 > .5 &&
+            tangency::splineContact(flat, fold, left, {{1, {-38, 32}}}) &&
+            left.spline_t1 < .5 && left.spline_t2 < 1,
+        "two splines in either order");
+    // x=48(t-1/4)(t-3/4), y=2(t-1/2)x. Both crossings are
+    // exactly (0,0), but the two tangent directions are different.
+    SketchEntity loop;
+    loop.id = 7;
+    loop.type = E::Spline;
+    loop.poles = {{9, -9}, {-7, 13}, {-7, -13}, {9, 9}};
+    line.p1 = {0, -5};
+    line.p2 = {0, 5};
+    for (double t : {.25, .75}) {
+      auto pick = spline::at(loop, t < .5 ? .2 : .8);
+      SketchConstraint crossing;
+      test.expect(tangency::splineContact(loop, line, crossing, {{7, pick}}) &&
+                      std::abs(crossing.spline_t1 - t) < 1.e-9 &&
+                      std::abs(spline::closest(loop, {0, 0}, &pick,
+                                               spline::closest(loop, pick)) -
+                               t) < 1.e-9,
+                  "self-intersection preserves picked parameter branch");
+    }
+    qInfo("E02J PASS self-intersection, symmetric folds, unique minimum, "
+          "one-span circle, finite "
+          "arc, dual spline and box fallback");
+  }
+  {
+    using E = SketchEntityType;
+    using R = SketchPointRole;
     // Exact parabola y=(3t-1)^2. Its unique minimum is inside a
     // single span, one third of the way along it.
     SketchDocument doc;

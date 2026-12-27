@@ -6,6 +6,8 @@
 // 无 Q_OBJECT：信号经 host_ 发射（VtkViewer 声明其为 friend）。
 
 #include <QList>
+#include <QMap>
+#include <QPointF>
 
 #include "gmp/SketchDocument.h"
 #include <QPoint>
@@ -41,7 +43,7 @@ class SketchViewport {
   void sketch_release();
   void sketch_delete_selected();
   void solve_sketch_and_refresh();
-  void add_constraint_for_selection(int type);
+  void add_constraint_for_selection(int type,const QMap<int,QPointF> &picks={});
   void add_dimension_for_selection(int type, double value);
 
  private:

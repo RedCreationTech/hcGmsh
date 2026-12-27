@@ -1,5 +1,6 @@
 #pragma once
 #include "SketchSpline.h"
+#include <QMap>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -112,14 +113,16 @@ inline bool contactArm(const SketchEntity &e, SketchPointRole r, double t,
   return std::hypot(tangent.x(), tangent.y()) > 3.e-9;
 }
 
-// Search each span separately. Refine every sampled valley, including
-// minima near a span boundary. Preserve exact endpoints in a numerical tie.
+// Abaqus selects the nearest pair. Only use the pick location to break
+// numerical ties, never to promote a more distant local minimum.
 inline bool splineContact(const SketchEntity &a, const SketchEntity &b,
-                          SketchConstraint &c) {
+                          SketchConstraint &c,
+                          const QMap<int, QPointF> &picks = {}) {
   using E = SketchEntityType;
   using R = SketchPointRole;
+  using namespace spline::projection;
   if (a.type != E::Spline && b.type == E::Spline)
-    return splineContact(b, a, c);
+    return splineContact(b, a, c, picks);
   if (a.type != E::Spline || a.id == b.id || !spline::valid(a))
     return false;
   if (b.type == E::Spline ? !spline::valid(b)
@@ -127,33 +130,90 @@ inline bool splineContact(const SketchEntity &a, const SketchEntity &b,
           ? !(std::hypot(b.p2.x - b.p1.x, b.p2.y - b.p1.y) > 1.e-9)
           : !(b.radius > 1.e-9))
     return false;
-  double best = std::numeric_limits<double>::infinity(), t1 = 0, t2 = 0;
-  auto measure = [&](double t) {
+  double best = std::numeric_limits<double>::infinity(), t1 = 0, t2 = 0,
+         bias = best;
+  auto hint = [&](int id) -> const QPointF * {
+    auto it = picks.constFind(id);
+    return it == picks.cend() ? nullptr : &it.value();
+  };
+  auto firstPick = hint(a.id), secondPick = hint(b.id);
+  // At a crossing, distance and picked coordinates alone cannot identify
+  // which branch the user meant. Project each pick once for the last tie.
+  double pickA = firstPick ? spline::closest(a, *firstPick) : -1;
+  double pickB =
+      secondPick && b.type == E::Spline ? spline::closest(b, *secondPick) : -1;
+  auto distance = [](QPointF v) { return std::hypot(v.x(), v.y()); };
+  auto measure = [&](double t, bool candidate = true) {
     auto p = spline::at(a, t);
-    double u = -1, d;
+    double u = -1, d, offset = firstPick ? distance(p - *firstPick) : 0.;
     if (b.type == E::Spline) {
-      u = spline::closest(b, p);
-      auto v = p - spline::at(b, u);
-      d = std::hypot(v.x(), v.y());
-    } else
+      u = spline::closest(b, p, secondPick, pickB);
+      auto q = spline::at(b, u);
+      d = distance(p - q);
+      if (secondPick)
+        offset += distance(q - *secondPick);
+    } else {
       d = SketchDocument::distance_to_entity(b, spline::coord(p));
-    if (d < best) {
+      if (!firstPick && secondPick)
+        offset = distance(p - *secondPick);
+    }
+    auto branch = [&](double x, double y) {
+      return (pickA >= 0 ? std::abs(x - pickA) : 0) +
+             (pickB >= 0 ? std::abs(y - pickB) : 0);
+    };
+    bool preferred =
+        offset < bias - 1.e-11 || (std::abs(offset - bias) <= 1.e-11 &&
+                                   branch(t, u) < branch(t1, t2) - 1.e-11);
+    if (candidate &&
+        (d < best - 1.e-11 || (std::abs(d - best) <= 1.e-11 && preferred))) {
       best = d;
+      bias = offset;
       t1 = t;
       t2 = u;
     }
     return d;
   };
-  const int n = spline::spans(a);
+  int n = spline::spans(a);
+  // Check knots first so automatic and box selection retain a stable
+  // endpoint in a tie. An exact first hit must not stop the search.
   for (int i = 0; i <= n; ++i)
     measure(i);
-  const double anchorDistance = best, anchor1 = t1, anchor2 = t2;
-  constexpr int subdivisions = 24;
-  for (int i = 0; i < n && best > 1.e-12; ++i) {
+  for (int i = 0; i < n; ++i) {
+    if (b.type != E::Spline) {
+      Cubic span(a, i);
+      auto check = [&](const Polynomial &poly) {
+        for (double t : roots(poly))
+          measure(i + t);
+      };
+      auto endpoint = [&](QPointF q) { check(derivative(span.squared(q))); };
+      // On finite segments/arcs the closest point may instead be an end.
+      if (b.type == E::Line) {
+        auto x = spline::point(b.p1), y = spline::point(b.p2);
+        auto side = span.side(x, y - x);
+        check(side);
+        check(derivative(side));
+        endpoint(x);
+        endpoint(y);
+      } else {
+        auto center = spline::point(b.center);
+        auto radial = span.squared(center);
+        radial[0] -= static_cast<long double>(b.radius) * b.radius;
+        check(radial);
+        check(derivative(radial));
+        if (b.type == E::Arc)
+          for (auto angle : {b.start_angle, b.end_angle})
+            endpoint(center +
+                     b.radius * QPointF(std::cos(angle), std::sin(angle)));
+      }
+      continue;
+    }
+    // For two splines project onto all spans of B, then refine each
+    // local distance minimum along A. Keep searching after zero distance.
+    constexpr int subdivisions = 24;
     double values[subdivisions + 1];
     auto at = [i](int k) { return i + k / double(subdivisions); };
     for (int k = 0; k <= subdivisions; ++k)
-      values[k] = measure(at(k));
+      values[k] = measure(at(k), false);
     for (int k = 0; k <= subdivisions; ++k) {
       if ((k > 0 && values[k] > values[k - 1]) ||
           (k < subdivisions && values[k] > values[k + 1]))
@@ -163,9 +223,9 @@ inline bool splineContact(const SketchEntity &a, const SketchEntity &b,
         continue;
       double lo = at(std::max(0, k - 1)),
              hi = at(std::min(subdivisions, k + 1));
-      for (int j = 0; j < 54; ++j) {
+      for (int j = 0; j < 62; ++j) {
         auto x = (2 * lo + hi) / 3, y = (lo + 2 * hi) / 3;
-        if (measure(x) < measure(y))
+        if (measure(x, false) < measure(y, false))
           hi = y;
         else
           lo = x;
@@ -175,10 +235,6 @@ inline bool splineContact(const SketchEntity &a, const SketchEntity &b,
   }
   if (!std::isfinite(best))
     return false;
-  if (anchorDistance <= best + 1.e-11) {
-    t1 = anchor1;
-    t2 = anchor2;
-  }
   auto assign = [](const SketchEntity &curve, double t, R &role,
                    double &parameter) {
     role = R::None;
