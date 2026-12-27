@@ -1,5 +1,5 @@
 #pragma once
-#include "gmp/SketchDocument.h"
+#include "SketchSpline.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -100,51 +100,116 @@ inline bool arm(const SketchEntity &e, SketchPointRole r, SketchPoint2d &p,
   return std::hypot(p.x - h.x, p.y - h.y) > 1.e-9;
 }
 
+inline bool contactArm(const SketchEntity &e, SketchPointRole r, double t,
+                       SketchPoint2d &p, SketchPoint2d &h) {
+  if (r != SketchPointRole::None)
+    return arm(e, r, p, h);
+  if (!spline::valid(e) || !(t > 0 && t < spline::spans(e)))
+    return false;
+  auto tangent = spline::at(e, t, true);
+  p = spline::coord(spline::at(e, t));
+  h = spline::coord(spline::point(p) + tangent / 3);
+  return std::hypot(tangent.x(), tangent.y()) > 3.e-9;
+}
+
+// Search each span separately. Refine every sampled valley, including
+// minima near a span boundary. Preserve exact endpoints in a numerical tie.
 inline bool splineContact(const SketchEntity &a, const SketchEntity &b,
                           SketchConstraint &c) {
   using E = SketchEntityType;
   using R = SketchPointRole;
   if (a.type != E::Spline && b.type == E::Spline)
     return splineContact(b, a, c);
-  if (a.type != E::Spline || a.id == b.id)
+  if (a.type != E::Spline || a.id == b.id || !spline::valid(a))
     return false;
-  double best = std::numeric_limits<double>::infinity();
-  for (auto r : {R::Start, R::End}) {
-    SketchPoint2d p, h;
-    if (!arm(a, r, p, h))
-      continue;
-    auto consider = [&](double d, R t) {
-      if (d >= best || !std::isfinite(d))
-        return;
-      best = d;
-      c.type = SketchConstraintType::TangentSpline;
-      c.entity1 = a.id;
-      c.role1 = r;
-      c.entity2 = b.id;
-      c.role2 = t;
-    };
+  if (b.type == E::Spline ? !spline::valid(b)
+      : b.type == E::Line
+          ? !(std::hypot(b.p2.x - b.p1.x, b.p2.y - b.p1.y) > 1.e-9)
+          : !(b.radius > 1.e-9))
+    return false;
+  double best = std::numeric_limits<double>::infinity(), t1 = 0, t2 = 0;
+  auto measure = [&](double t) {
+    auto p = spline::at(a, t);
+    double u = -1, d;
     if (b.type == E::Spline) {
-      for (auto t : {R::Start, R::End}) {
-        SketchPoint2d q, k;
-        if (arm(b, t, q, k))
-          consider(std::hypot(p.x - q.x, p.y - q.y), t);
+      u = spline::closest(b, p);
+      auto v = p - spline::at(b, u);
+      d = std::hypot(v.x(), v.y());
+    } else
+      d = SketchDocument::distance_to_entity(b, spline::coord(p));
+    if (d < best) {
+      best = d;
+      t1 = t;
+      t2 = u;
+    }
+    return d;
+  };
+  const int n = spline::spans(a);
+  for (int i = 0; i <= n; ++i)
+    measure(i);
+  const double anchorDistance = best, anchor1 = t1, anchor2 = t2;
+  constexpr int subdivisions = 24;
+  for (int i = 0; i < n && best > 1.e-12; ++i) {
+    double values[subdivisions + 1];
+    auto at = [i](int k) { return i + k / double(subdivisions); };
+    for (int k = 0; k <= subdivisions; ++k)
+      values[k] = measure(at(k));
+    for (int k = 0; k <= subdivisions; ++k) {
+      if ((k > 0 && values[k] > values[k - 1]) ||
+          (k < subdivisions && values[k] > values[k + 1]))
+        continue;
+      if (k > 0 && k < subdivisions && values[k] == values[k - 1] &&
+          values[k] == values[k + 1])
+        continue;
+      double lo = at(std::max(0, k - 1)),
+             hi = at(std::min(subdivisions, k + 1));
+      for (int j = 0; j < 54; ++j) {
+        auto x = (2 * lo + hi) / 3, y = (lo + 2 * hi) / 3;
+        if (measure(x) < measure(y))
+          hi = y;
+        else
+          lo = x;
       }
-    } else if (b.type == E::Line
-                   ? std::hypot(b.p2.x - b.p1.x, b.p2.y - b.p1.y) > 1.e-9
-                   : b.radius > 1.e-9)
-      consider(SketchDocument::distance_to_entity(b, p), R::None);
+      measure((lo + hi) * .5);
+    }
   }
-  return std::isfinite(best);
+  if (!std::isfinite(best))
+    return false;
+  if (anchorDistance <= best + 1.e-11) {
+    t1 = anchor1;
+    t2 = anchor2;
+  }
+  auto assign = [](const SketchEntity &curve, double t, R &role,
+                   double &parameter) {
+    role = R::None;
+    parameter = -1;
+    if (curve.type != E::Spline)
+      return true;
+    if (t < 1.e-8)
+      role = R::Start;
+    else if (t > spline::spans(curve) - 1.e-8)
+      role = R::End;
+    else
+      parameter = t;
+    SketchPoint2d p, h;
+    return contactArm(curve, role, parameter, p, h);
+  };
+  c.type = SketchConstraintType::TangentSpline;
+  c.entity1 = a.id;
+  c.entity2 = b.id;
+  return assign(a, t1, c.role1, c.spline_t1) &&
+         assign(b, t2, c.role2, c.spline_t2);
 }
 
 inline bool matchesSpline(const SketchEntity &a, const SketchEntity &b,
                           const SketchConstraint &c, double distance,
                           double sine) {
   SketchPoint2d p, h, q, k;
-  if (!arm(a, c.role1, p, h))
+  if (!contactArm(a, c.role1, c.spline_t1, p, h))
     return false;
   if (b.type == SketchEntityType::Spline) {
-    if (!arm(b, c.role2, q, k) || std::hypot(p.x - q.x, p.y - q.y) > distance)
+    if (!contactArm(b, c.role2, c.spline_t2, q, k) ||
+        std::hypot(p.x - q.x, p.y - q.y) > distance)
       return false;
   } else {
     if (SketchDocument::distance_to_entity(b, p) > distance)

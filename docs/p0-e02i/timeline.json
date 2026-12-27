@@ -1,0 +1,90 @@
+{
+  "movie": "E02I.mp4",
+  "sha256": "d2afbd726103cb88890cb89afb3b433f935a11b4e7ae48b30248f1f1efc43d96",
+  "groups": [
+    {
+      "id": "slidingtangent",
+      "title": "内部相切",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02I-01",
+      "group": "slidingtangent",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E02I-02",
+      "group": "slidingtangent",
+      "title": "绘制样条，固定三个通过点。在弧顶上方画线段，保留间隙",
+      "start": 2.4,
+      "end": 13.75
+    },
+    {
+      "id": "E02I-03",
+      "group": "slidingtangent",
+      "title": "添加相切并框选，复核切点落在第二、第三个通过点之间",
+      "start": 13.75,
+      "end": 19.05
+    },
+    {
+      "id": "E02I-04",
+      "group": "slidingtangent",
+      "title": "拖动线段右端，切点沿样条滑动。撤销和重做同时复原切点位置",
+      "start": 19.05,
+      "end": 22.3
+    },
+    {
+      "id": "E02I-05",
+      "group": "slidingtangent",
+      "title": "保存为 Sliding-G1，保留通过点数量、图元编号与曲线参数",
+      "start": 22.3,
+      "end": 24.7
+    },
+    {
+      "id": "E02I-06",
+      "group": "slidingtangent",
+      "title": "先画圆，再画样条。选择最近位置相切，检查切线与半径垂直",
+      "start": 24.7,
+      "end": 38.25
+    },
+    {
+      "id": "E02I-07",
+      "group": "slidingtangent",
+      "title": "把圆换成下半圆弧，检查切点在实际弧段内",
+      "start": 38.25,
+      "end": 51.4
+    },
+    {
+      "id": "E02I-08",
+      "group": "slidingtangent",
+      "title": "绘制相向弯曲的两条样条，检查内部切点重合、两侧切向平行",
+      "start": 51.4,
+      "end": 64.7
+    },
+    {
+      "id": "E02I-09",
+      "group": "slidingtangent",
+      "title": "固定样条与上方的线段，再尝试相切，冲突时保留所有坐标和固定关系",
+      "start": 64.7,
+      "end": 82.05
+    },
+    {
+      "id": "E02I-10",
+      "group": "slidingtangent",
+      "title": "重开 Sliding-G1，通过模型树和 MCP 复核拖动后的切点",
+      "start": 82.05,
+      "end": 84.45
+    },
+    {
+      "id": "E02I-11",
+      "group": "slidingtangent",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 84.45,
+      "end": 88.6
+    }
+  ]
+}

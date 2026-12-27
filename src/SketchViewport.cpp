@@ -1317,8 +1317,8 @@ void SketchViewport::add_constraint_for_selection(int type) {
     if (sel.size() != 2 ||
         !tangency::splineContact(*host_->sketch_doc_->entity(sel[0]),
                                  *host_->sketch_doc_->entity(sel[1]), c)) {
-      emit host_->sketch_conflict(
-          sel, "请选择有效样条和另一图元，样条端点切向不能为零");
+      emit host_->sketch_conflict(sel,
+                                  "请选择有效样条和另一图元，样条切向不能为零");
       return;
     }
     break;

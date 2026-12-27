@@ -361,6 +361,64 @@ void test_sketch_profile(TestContext& test) {
     qInfo("E02H PASS reversed arc, YAML, duplicate prevention, finite arc, "
           "direction and degenerate handles");
   }
+  {
+    using E = SketchEntityType;
+    using R = SketchPointRole;
+    // Exact parabola y=(3t-1)^2. Its unique minimum is inside a
+    // single span, one third of the way along it.
+    SketchDocument doc;
+    SketchEntity curve, line;
+    curve.type = E::Spline;
+    curve.poles = {{0, 1}, {1, -1}, {2, 0}, {3, 4}};
+    line.p1 = {-2, 0};
+    line.p2 = {7, 0};
+    int a = doc.add_entity(curve), b = doc.add_entity(line);
+    auto inferred = auto_constraints::infer(doc, {a, b}, {});
+    test.expect(inferred.size() == 1 &&
+                    inferred.front().type ==
+                        SketchConstraintType::TangentSpline &&
+                    inferred.front().role1 == R::None &&
+                    std::abs(inferred.front().spline_t1 - 1. / 3) < 1.e-8,
+                "automatic tangent to the interior of a cubic");
+    if (inferred.size() == 1) {
+      auto c = inferred.front();
+      doc.add_constraint(c);
+      SketchDocument roundtrip;
+      test.expect(roundtrip.from_yaml_string(doc.to_yaml_string()) &&
+                      roundtrip.constraints().size() == 1 &&
+                      std::abs(roundtrip.constraints()[0].spline_t1 - 1. / 3) <
+                          1.e-8 &&
+                      auto_constraints::infer(roundtrip, {a, b}, {}).empty(),
+                  "parameter and duplicate suppression after reload");
+      auto broken = doc;
+      broken.constraint(doc.constraints().front().id)->spline_t1 = 2.;
+      auto saved = roundtrip.to_yaml_string();
+      test.expect(
+          !roundtrip.from_yaml_string(broken.to_yaml_string()) &&
+              roundtrip.to_yaml_string() == saved,
+          "reject out of range parameter without replacing the open sketch");
+      auto mid = spline::at(*doc.entity(a), c.spline_t1);
+      test.expect(std::hypot(mid.x() - 1, mid.y()) < 1.e-7, "analytic point");
+      doc.entity(b)->p1.y = doc.entity(b)->p2.y = -.1;
+      test.expect(!tangency::matchesSpline(*doc.entity(a), *doc.entity(b), c,
+                                           1.e-6, 1.e-7),
+                  "offset line rejected");
+    }
+    test.expect(std::abs(spline::closest(curve, QPointF(1, -2)) - 1. / 3) <
+                    1.e-7,
+                "closest curve point between coarse samples");
+    SketchEntity other = curve;
+    for (auto &p : other.poles)
+      p.y = -p.y - 2;
+    other.id = 88;
+    SketchConstraint pair;
+    test.expect(tangency::splineContact(*doc.entity(a), other, pair) &&
+                    std::abs(pair.spline_t1 - 1. / 3) < 1.e-6 &&
+                    std::abs(pair.spline_t2 - 1. / 3) < 1.e-6,
+                "two cubic interiors, closest pair");
+    qInfo("E02I PASS known cubic minimum, two interiors, automatic inference, "
+          "YAML and invalid parameter rollback");
+  }
   for (auto branch : {SketchConstraintType::TangentInternal,
                       SketchConstraintType::TangentExternal}) {
     SketchDocument pair;

@@ -64,7 +64,7 @@ enum class SketchConstraintType {
   TangentExternal, // 圆或圆弧之间外切
   TangentInternal,  // 圆或圆弧之间内切
   TangentLineCircle, // 线段与圆或圆弧相切，entity1 为线段
-  TangentSpline // 样条端点相切，第二图元可为线段、圆、圆弧或样条端点
+  TangentSpline // 样条与线段、圆、圆弧或另一条样条相切
 };
 
 struct SketchConstraint {
@@ -77,6 +77,9 @@ struct SketchConstraint {
   double value = 0.0;                  // 尺寸类约束 (Distance/Radius/Angle) 的目标值
   bool placed = false;
   SketchPoint2d label;
+  // TangentSpline stores the parameter (span + fractional position)
+  // only for sliding contacts. Existing fixed endpoints keep their role.
+  double spline_t1 = -1, spline_t2 = -1;
   bool driving = true;                 // true=驱动尺寸(改值改图); false=参考尺寸(只读)
 };
 

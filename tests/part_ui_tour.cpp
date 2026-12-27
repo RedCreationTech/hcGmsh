@@ -87,7 +87,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 20   ? "/splinetangent"
+  QString clip = dir + (batchB == 21   ? "/slidingtangent"
+                        : batchB == 20 ? "/splinetangent"
                         : batchB == 19 ? "/auto-constraints"
                         : batchB == 18 ? "/inference"
                         : batchB == 16 ? "/cuts"
@@ -246,7 +247,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
     if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-        batchB == 20) {
+        batchB == 20 || batchB == 21) {
       auto *done = findChild<QPushButton *>("sketchDone");
       check(!findChild<QPushButton *>("finishSketchEditButton") &&
                 !findChild<QPushButton *>("gmpIcon_dim_distance") &&
@@ -261,7 +262,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 20   ? "E02H"
+      qInfo().noquote() << (batchB == 21   ? "E02I"
+                            : batchB == 20 ? "E02H"
                             : batchB == 19 ? "E02G"
                             : batchB == 18 ? "E02F"
                             : batchB >= 16 ? "R18B"
@@ -405,7 +407,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "reread");
   };
   if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-      batchB == 20) {
+      batchB == 20 || batchB == 21) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -488,6 +490,207 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 21) {
+      using E = SketchEntityType;
+      auto drawSpline = [&] {
+        tool("spline");
+        coord(-70, -12);
+        coord(-15, 23);
+        coord(56, 15);
+        doneTool();
+        doneTool();
+      };
+      auto drawLine = [&] {
+        tool("line");
+        coord(-72, 30);
+        coord(69, 30);
+        doneTool();
+        doneTool();
+      };
+      auto apply = [&](int index = 8) {
+        button("addConstraint");
+        choose("constraintType", index);
+        button("applyConstraint");
+        drag(pt(-95, 88), pt(95, -80));
+        wait(880);
+      };
+      auto hint = [&] { return findChild<QLabel *>("sketchHint")->text(); };
+      auto verify = [&](const SketchDocument &doc, E type) {
+        auto cs = doc.constraints();
+        if (type == E::Line) {
+          check(cs.size() == 4 && cs[0].type == SketchConstraintType::Fixed &&
+                    cs[1].type == SketchConstraintType::Fixed &&
+                    cs[2].type == SketchConstraintType::Fixed,
+                "anchors preserved " + hint());
+          cs.erase(cs.begin(), cs.begin() + 3);
+        }
+        check(cs.size() == 1,
+              "sliding count " + QString::number(cs.size()) + " " + hint());
+        auto c = cs.at(0);
+        auto a = doc.entity(c.entity1), b = doc.entity(c.entity2);
+        check(a && b && c.type == SketchConstraintType::TangentSpline &&
+                  a->poles.size() == 7 && b->type == type && c.spline_t1 > 0 &&
+                  c.spline_t1 < 2 &&
+                  (type != E::Spline || (c.spline_t2 > 0 && c.spline_t2 < 2)) &&
+                  tangency::matchesSpline(*a, *b, c, 1.e-6, 1.e-7),
+              "interior " + QString::number(c.spline_t1) + " " +
+                  QString::number(c.spline_t2) + " " + hint());
+        // Independent central difference against the actual rendered curve.
+        auto diff = [](const SketchEntity &e, double t) {
+          return (spline::at(e, t + 1.e-6) - spline::at(e, t - 1.e-6)) / 2.e-6;
+        };
+        auto p = spline::at(*a, c.spline_t1), d = diff(*a, c.spline_t1);
+        QPointF v;
+        if (type == E::Line)
+          v = spline::point(b->p2) - spline::point(b->p1);
+        else if (type == E::Spline)
+          v = diff(*b, c.spline_t2);
+        else
+          v = QPointF(b->center.y - p.y(), p.x() - b->center.x);
+        check(std::abs(d.x() * v.y() - d.y() * v.x()) <
+                  1.e-6 * std::hypot(d.x(), d.y()) * std::hypot(v.x(), v.y()),
+              "central difference");
+        qInfo("sliding parameters %.10f %.10f, contact %.8f %.8f", c.spline_t1,
+              c.spline_t2, p.x(), p.y());
+        return c;
+      };
+      mark("绘制样条，固定三个通过点。在弧顶上方画线段，保留间隙");
+      start();
+      drawSpline();
+      apply(6);
+      check(active_sketch_doc_->constraints().size() == 3,
+            "pin spline " + hint());
+      drawLine();
+      const auto source = data();
+      mark("添加相切并框选，复核切点落在第二、第三个通过点之间");
+      apply();
+      auto c = verify(*active_sketch_doc_, E::Line);
+      check(c.spline_t1 > 1.01 && c.spline_t1 < 1.99,
+            "interior of second span");
+      auto overlay = surface->findChild<QWidget *>("sketchOverlay");
+      check(overlay && overlay->isVisible(), "sketch constraint overlay");
+      auto view = overlay->grab().toImage();
+      const double scale = view.devicePixelRatio();
+      for (auto anchor : {pt(-70, -12), pt(-15, 23), pt(56, 15)}) {
+        int matches = 0;
+        for (int i = 4; i <= 19; ++i)
+          for (int j = 3; j <= 16; ++j)
+            if (view.pixelColor(qRound((anchor.x() + i) * scale),
+                                qRound((anchor.y() - j) * scale)) ==
+                QColor("#99edcb"))
+              ++matches;
+        check(matches > 45, "missing fixed badge at " +
+                                QString::number(anchor.x()) + " count " +
+                                QString::number(matches));
+      }
+      qInfo("E02I PASS three fixed badges adjacent to their individual "
+            "interpolation points");
+      auto first = data();
+      undo();
+      check(data() == source, "contact undo");
+      redo();
+      check(data() == first, "contact redo");
+      mark("拖动线段右端，切点沿样条滑动。撤销和重做同时复原切点位置");
+      button("stageTool_pan");
+      auto endPoint = active_sketch_doc_->entity(c.entity2)->p2;
+      drag(pt(endPoint.x, endPoint.y), pt(69, 41));
+      auto moved = verify(*active_sketch_doc_, E::Line);
+      auto dragged = active_sketch_doc_->entity(moved.entity2)->p2;
+      qInfo("dragged endpoint %.9f %.9f", dragged.x, dragged.y);
+      check(dragged.y > 38 && moved.entity1 == c.entity1 &&
+                moved.entity2 == c.entity2 &&
+                std::abs(c.spline_t1 - moved.spline_t1) > 1.e-4,
+            "parameter must move " + hint());
+      auto final = data();
+      undo();
+      check(data() == first, "drag undo");
+      redo();
+      check(data() == final, "drag redo");
+      mark("保存为 Sliding-G1，保留通过点数量、图元编号与曲线参数");
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      check(name && name->isVisible(), "save sketch");
+      name->setText("Sliding-G1");
+      wait(580);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "one saved spline");
+      auto id = key(sketches->child(0));
+      mark("先画圆，再画样条。选择最近位置相切，检查切线与半径垂直");
+      start();
+      tool("circle");
+      coord(4, 50);
+      coord(24, 50);
+      doneTool();
+      drawSpline();
+      apply();
+      verify(*active_sketch_doc_, E::Circle);
+      wait(920);
+      button("sketchCancel");
+      mark("把圆换成下半圆弧，检查切点在实际弧段内");
+      start();
+      drawSpline();
+      tool("arc");
+      coord(4, 50);
+      coord(-16, 50);
+      coord(24, 50);
+      doneTool();
+      apply();
+      verify(*active_sketch_doc_, E::Arc);
+      wait(920);
+      button("sketchCancel");
+      mark("绘制相向弯曲的两条样条，检查内部切点重合、两侧切向平行");
+      start();
+      drawSpline();
+      tool("spline");
+      coord(-65, 65);
+      coord(15, 32);
+      coord(68, 54);
+      doneTool();
+      doneTool();
+      apply();
+      verify(*active_sketch_doc_, E::Spline);
+      wait(920);
+      button("sketchCancel");
+      mark("固定样条与上方的线段，再尝试相切，冲突时保留所有坐标和固定关系");
+      start();
+      drawSpline();
+      drawLine();
+      apply(6);
+      check(active_sketch_doc_->constraints().size() == 5,
+            "fixed anchors " + hint());
+      auto locked = data();
+      apply();
+      check(data() == locked && hint().contains("未应用"),
+            "fixed rollback " + hint());
+      wait(920);
+      button("sketchCancel");
+      mark("重开 Sliding-G1，通过模型树和 MCP 复核拖动后的切点");
+      part_tree_->expandAll();
+      wait();
+      openRow(id);
+      wait(980);
+      check(active_sketch_doc_, "reopen sketch");
+      check(std::abs(verify(*active_sketch_doc_, E::Line).spline_t1 -
+                     moved.spline_t1) < 1.e-9,
+            "reopen parameter");
+      button("sketchCancel");
+      SketchDocument saved;
+      check(
+          saved.from_yaml_string(rpcFields("Sketches", id)["data"].toString()),
+          "MCP spline");
+      auto copy = verify(saved, E::Line);
+      check(copy.entity1 == moved.entity1 && copy.entity2 == moved.entity2 &&
+                std::abs(copy.spline_t1 - moved.spline_t1) < 1.e-9,
+            "MCP contact");
+      qInfo(
+          "E02I PASS line circle arc and spline interiors, finite difference, "
+          "sliding, stable IDs, undo redo, fixed rollback, reload and MCP");
+      mcpCheck();
+      qInfo("part_ui_e02_sliding_tangent PASS");
+      return;
+    }
     if (batchB == 20) {
       using R = SketchPointRole;
       using E = SketchEntityType;

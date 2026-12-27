@@ -2,6 +2,7 @@
 #include "SketchTangency.h"
 #include <QList>
 #include <QMap>
+#include <QRectF>
 #include <QSet>
 #include <cmath>
 
@@ -99,9 +100,35 @@ inline QList<SketchConstraint> infer(const SketchDocument &doc,
   for (const auto &e : entities)
     if (selection.contains(e.id))
       selected.append(&e);
+  // A cubic stays inside its control hull. Disjoint bounds exclude
+  // contact without the nested nearest-point search for every spline pair.
+  QList<QRectF> boxes;
+  for (const auto *e : selected) {
+    if (tangency::circular(e->type)) {
+      boxes.append(QRectF(e->center.x - e->radius, e->center.y - e->radius,
+                          2 * e->radius, 2 * e->radius));
+    } else if (e->type == E::Spline && !e->poles.empty()) {
+      auto p = e->poles.front(), q = p;
+      for (const auto &h : e->poles) {
+        p.x = std::min(p.x, h.x);
+        p.y = std::min(p.y, h.y);
+        q.x = std::max(q.x, h.x);
+        q.y = std::max(q.y, h.y);
+      }
+      boxes.append(QRectF(spline::point(p), spline::point(q)));
+    } else
+      boxes.append(
+          QRectF(spline::point(e->p1), spline::point(e->p2)).normalized());
+  }
   for (int i = 0; i < selected.size(); ++i)
     for (int j = i + 1; j < selected.size(); ++j) {
       const auto &a = *selected[i], &b = *selected[j];
+      if (a.type == E::Spline || b.type == E::Spline) {
+        const auto &u = boxes[i], &v = boxes[j];
+        if (u.left() > v.right() + eps || v.left() > u.right() + eps ||
+            u.top() > v.bottom() + eps || v.top() > u.bottom() + eps)
+          continue;
+      }
       if (options.coincident && a.type != E::Circle && b.type != E::Circle) {
         for (auto r : {R::Start, R::End})
           for (auto s : {R::Start, R::End}) {
@@ -127,8 +154,8 @@ inline QList<SketchConstraint> infer(const SketchDocument &doc,
       if (a.type == E::Spline || b.type == E::Spline) {
         SketchConstraint c;
         if (options.tangent && tangency::splineContact(a, b, c) &&
-            tangency::matchesSpline(*doc.entity(c.entity1),
-                                    *doc.entity(c.entity2), c, eps, sine) &&
+            tangency::matchesSpline(c.entity1 == a.id ? a : b,
+                                    c.entity2 == b.id ? b : a, c, eps, sine) &&
             fresh(c))
           result.append(c);
         continue;

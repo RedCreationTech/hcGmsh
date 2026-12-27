@@ -1,0 +1,22 @@
+part_ui_e02_sliding_tangent
+R17 PASS viewport-only sketch controls
+E02I PASS three fixed badges adjacent to their individual interpolation points
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+E02I PASS line circle arc and spline interiors, finite difference, sliding, stable IDs, undo redo, fixed rollback, reload and MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_e02_sliding_tangent PASS
+sliding parameters 1.2375074219 -1.0000000000, contact 0.58629393 24.53116065
+sliding parameters 1.0131370136 -1.0000000000, contact -14.17030624 23.17180831
+dragged endpoint 70.000000000 40.000000000
+sliding parameters 1.2770446602 -1.0000000000, contact 3.29031223 24.51202286
+sliding parameters 1.2754567083 -1.0000000000, contact 3.13078779 25.60415013
+sliding parameters 1.4240878678 0.9789282749, contact 13.58950485 24.12058989
+sliding parameters 1.0131370136 -1.0000000000, contact -14.17030624 23.17180831
+sliding parameters 1.0131370136 -1.0000000000, contact -14.17030624 23.17180831
+
+ctest --test-dir build -R '^gmp_sketch_profile$' --output-on-failure
+E02I PASS known cubic minimum, two interiors, automatic inference, YAML and invalid parameter rollback
+Test Passed.

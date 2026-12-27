@@ -110,9 +110,9 @@ inline double closest(const SketchEntity &e, QPointF p) {
     for (int k = 0; k < 60; ++k) {
       double a = (2 * lo + hi) / 3, b = (lo + 2 * hi) / 3;
       if (dist(a) < dist(b))
-        lo = a;
-      else
         hi = b;
+      else
+        lo = a;
     }
     for (auto t : {local, (lo + hi) * .5})
       if (dist(t) < score) {

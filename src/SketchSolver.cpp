@@ -25,6 +25,7 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -32,6 +33,60 @@
 namespace gmp {
 
 namespace {
+
+// One coordinate of a movable tangent arm on a composite cubic. The
+// first point is B(t), the second B(t)+B'(t)/3. Sharing the same t in
+// all four equations allows a contact to slide across span boundaries.
+// Each handle follows its knot unless independently solved at an end.
+class SplineCoordinate final : public GCS::Constraint {
+  struct Pole {
+    size_t index;
+    double offset;
+  };
+  std::vector<Pole> poles;
+  bool tip;
+  double evaluate(double *wrt) const {
+    const int count = int(poles.size() / 3);
+    if (!std::isfinite(*pvec[0]))
+      return std::numeric_limits<double>::quiet_NaN();
+    const double t = std::clamp(*pvec[0], 0., double(count));
+    const int span = std::min(int(t), count - 1);
+    const double u = t - span, v = 1 - u;
+    const double b[] = {v * v * v, 3 * u * v * v, 3 * u * u * v, u * u * u};
+    const double d[] = {-3 * v * v, 3 * v * v - 6 * u * v,
+                        6 * u * v - 3 * u * u, 3 * u * u};
+    const double dd[] = {6 * v, 6 * u - 12 * v, 6 * v - 12 * u, 6 * u};
+    double result = wrt ? -(wrt == pvec[1]) : -*pvec[1];
+    for (int k = 0; k < 4; k++) {
+      auto pole = poles[3 * span + k];
+      auto coordinate = pvec[pole.index];
+      double value = *coordinate + pole.offset;
+      double weight = b[k] + (tip ? d[k] / 3 : 0);
+      if (!wrt)
+        result += weight * value;
+      else if (wrt == coordinate)
+        result += weight;
+      else if (wrt == pvec[0])
+        result += (d[k] + (tip ? dd[k] / 3 : 0)) * value;
+    }
+    return scale * result;
+  }
+
+public:
+  SplineCoordinate(double *t, double *out, bool tip, int id) : tip(tip) {
+    setTag(id);
+    pvec = {t, out};
+  }
+  void append(double *coordinate, double offset) {
+    // Adjacent poles often share a knot. Register its variable only once.
+    if (pvec.back() != coordinate)
+      pvec.push_back(coordinate);
+    poles.push_back({pvec.size() - 1, offset});
+  }
+  void finish() { origpvec = pvec; }
+  double error() override { return evaluate(nullptr); }
+  double grad(double *p) override { return evaluate(p); }
+};
 
 // 一个图元在 GCS 中的视图: 参数指针 + GCS 图元对象 (均指向共享参数内存)。
 struct GcsEntity {
@@ -59,6 +114,19 @@ struct GcsEntity {
   double* ea = nullptr;
   std::vector<GCS::Point> knots;
   std::map<SketchPointRole, GCS::Line> arms;
+  struct SlidingContact {
+    GCS::Line arm;
+    double *t = nullptr;
+  };
+  std::map<int, SlidingContact> sliding;
+  GCS::Line *contact(const SketchConstraint &c, SketchPointRole role) {
+    if (role == SketchPointRole::None) {
+      auto it = sliding.find(c.id);
+      return it == sliding.end() ? nullptr : &it->second.arm;
+    }
+    auto it = arms.find(role);
+    return it == arms.end() ? nullptr : &it->second;
+  }
   GCS::Line line;         // type==Line 时有效 (p1/p2 指向参数内存)
   GCS::Circle circle;     // type==Circle 时有效
   GCS::Arc arc;           // type==Arc 时有效
@@ -85,6 +153,41 @@ struct SolveContext {
   double* alloc_fixed(double init) {
     params.push_back(init);
     return &params.back();
+  }
+
+  bool addSliding(GCS::System &sys, GcsEntity &g, const SketchEntity &e, int id,
+                  double t) {
+    SketchPoint2d p, h;
+    if (!tangency::contactArm(e, SketchPointRole::None, t, p, h))
+      return false;
+    auto &entry = g.sliding[id];
+    entry.t = alloc(t);
+    entry.arm.p1 = GCS::Point(alloc(p.x), alloc(p.y));
+    entry.arm.p2 = GCS::Point(alloc(h.x), alloc(h.y));
+    const int n = spline::spans(e);
+    for (bool tip : {false, true})
+      for (bool y : {false, true}) {
+        auto out = tip ? entry.arm.p2 : entry.arm.p1;
+        auto equation = std::make_unique<SplineCoordinate>(
+            entry.t, y ? out.y : out.x, tip, id);
+        for (int i = 0; i <= 3 * n; ++i) {
+          int j = (i + 1) / 3;
+          auto knot = j == 0   ? g.line.p1
+                      : j == n ? g.line.p2
+                               : g.knots.at(j - 1);
+          auto role = j == 0 ? SketchPointRole::Start : SketchPointRole::End;
+          if ((i == 1 || i == 3 * n - 1) && g.arms.count(role)) {
+            auto control = g.arms.at(role).p2;
+            equation->append(y ? control.y : control.x, 0.);
+          } else {
+            const auto a = e.poles[i], b = e.poles[3 * j];
+            equation->append(y ? knot.y : knot.x, y ? a.y - b.y : a.x - b.x);
+          }
+        }
+        equation->finish();
+        sys.addConstraint(equation.release());
+      }
+    return true;
   }
 
   // 建图元: 分配参数内存, 构造 GCS 视图
@@ -243,13 +346,13 @@ struct SolveContext {
       }
       case SketchConstraintType::TangentSpline: {
         auto a = find(c.entity1), b = find(c.entity2);
-        if (!a || !b || a == b || !a->arms.count(c.role1))
+        if (!a || !b || a == b || !a->contact(c, c.role1))
           return false;
-        auto &arm = a->arms.at(c.role1);
+        auto &arm = *a->contact(c, c.role1);
         if (b->type == SketchEntityType::Spline) {
-          if (!b->arms.count(c.role2))
+          if (!b->contact(c, c.role2))
             return false;
-          auto &other = b->arms.at(c.role2);
+          auto &other = *b->contact(c, c.role2);
           sys.addConstraintP2PCoincident(arm.p1, other.p1, tag);
           sys.addConstraintParallel(arm, other, tag);
         } else if (c.role2 != SketchPointRole::None)
@@ -385,9 +488,14 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   std::vector<int> owners;
   using Endpoint = std::pair<int, SketchPointRole>;
   std::set<Endpoint> handles, locked;
+  std::multimap<int, std::pair<int, double>> sliding;
   for (const auto &c : doc.constraints()) {
     if (c.type == SketchConstraintType::TangentSpline) {
       handles.emplace(c.entity1, c.role1);
+      if (c.role1 == SketchPointRole::None)
+        sliding.emplace(c.entity1, std::make_pair(c.id, c.spline_t1));
+      if (c.spline_t2 >= 0)
+        sliding.emplace(c.entity2, std::make_pair(c.id, c.spline_t2));
       if (c.role2 != SketchPointRole::None)
         handles.emplace(c.entity2, c.role2);
     } else if (c.type == SketchConstraintType::Fixed)
@@ -411,6 +519,16 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
           sys.addConstraintP2PDistance(
               l.p1, l.p2, ctx.alloc_fixed(std::hypot(h.x - p.x, h.y - p.y)),
               -1);
+        }
+      }
+      auto [first, last] = sliding.equal_range(e.id);
+      for (auto it = first; it != last; ++it) {
+        const auto [id, t] = it->second;
+        if (!ctx.addSliding(sys, g, e, id, t)) {
+          if (error)
+            *error = "样条内部切点或切向无效";
+          conflicts_.insert(e.id);
+          return false;
         }
       }
     }
@@ -593,6 +711,13 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
         spline::moveKnot(*me, i, {*p.x, *p.y});
       }
       spline::moveKnot(*me, spline::spans(*me), {*g->line.p2.x, *g->line.p2.y});
+      for (const auto &[id, entry] : g->sliding) {
+        auto c = draft.constraint(id);
+        if (c->entity1 == e.id)
+          c->spline_t1 = *entry.t;
+        else
+          c->spline_t2 = *entry.t;
+      }
       for (const auto &[role, l] : g->arms)
         me->poles[role == SketchPointRole::Start ? 1 : me->poles.size() - 2] = {
             *l.p2.x, *l.p2.y};
@@ -615,7 +740,7 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
           !tangency::matchesSpline(*draft.entity(c.entity1),
                                    *draft.entity(c.entity2), c, 1.e-6, 1.e-7)) {
         if (error)
-          *error = "样条切点超出线段或圆弧，或端点切向不一致";
+          *error = "样条切点超出线段或圆弧，或曲线切向不一致";
         conflicts_.insert(c.entity1);
         conflicts_.insert(c.entity2);
         return false;

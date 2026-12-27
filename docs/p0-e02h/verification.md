@@ -2,7 +2,7 @@
 
 [分段实录](index.html) · [GUI、MCP 和 CTest 记录](checks.txt) · [自动约束](../p0-e02g/verification.md) · [剩余工作](../CAE现有交互补齐清单.md)
 
-[Abaqus/CAE 草图约束手册](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-skeconstraintech.htm)描述的相切按最近位置求解，要求至少一个图元是曲线。本批将候选范围限定在样条的起点和终点。双端复测时请特别记录 Abaqus 选择的切点是否在曲线内部。
+[Abaqus/CAE 草图约束手册](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-skeconstraintech.htm)描述的相切按最近位置求解，要求至少一个图元是曲线。本段录像验证样条起点和终点。新版也搜索[样条内部切点](../p0-e02i/verification.md)。双端复测时请特别记录 Abaqus 选择的切点是否在曲线内部。
 
 ## 操作与判据
 

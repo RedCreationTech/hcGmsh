@@ -23,6 +23,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QRegion>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSpinBox>
@@ -707,7 +708,7 @@ class SketchInteraction final : public QWidget {
     const QStringList labels = {"◎", "H",    "V",    "∥",    "⊥",
                                 "=", "R=",   "□",    "D",    "R",
                                 "∠", "外切", "内切", "相切", "相切"};
-    QHash<int, int> offsets;
+    QRegion occupied;
     for (auto &c : v->sketch_doc_->constraints()) {
       auto e = v->sketch_doc_->entity(c.entity1);
       if (!e)
@@ -715,9 +716,12 @@ class SketchInteraction final : public QWidget {
       SketchPoint2d pt;
       QPointF center = path(*e).pointAtPercent(.5);
       if ((c.type == SketchConstraintType::Coincident ||
+           c.type == SketchConstraintType::Fixed ||
            c.type == SketchConstraintType::TangentSpline) &&
           SketchDocument::point_at_role(*e, c.role1, &pt))
         center = screen(pt);
+      if (c.type == SketchConstraintType::TangentSpline && c.spline_t1 >= 0)
+        center = screen(spline::coord(spline::at(*e, c.spline_t1)));
       if (c.type == SketchConstraintType::TangentLineCircle) {
         if (const auto *circle = v->sketch_doc_->entity(c.entity2)) {
           const QPointF start = screen(e->p1), delta = screen(e->p2) - start;
@@ -752,12 +756,27 @@ class SketchInteraction final : public QWidget {
         p.drawLine(center, screen(c.label));
         center = screen(c.label);
       }
-      int dy = c.type == SketchConstraintType::Coincident
-                   ? 0
-                   : offsets[e->id]++ * 18;
+      // A single spline can carry constraints on several distinct points.
+      // Displace only overlapping labels, irrespective of entity order.
       QRectF badge(
-          center + QPointF(3, -18 - dy),
+          center + QPointF(3, -18),
           QSizeF(qMax(18, p.fontMetrics().horizontalAdvance(label) + 6), 16));
+      if (!rect().contains(center.toPoint()))
+        continue;
+      if (badge.right() > width())
+        badge.moveRight(center.x() - 3);
+      const double y = badge.top();
+      for (int i = 0; i <= height() / 9; ++i) {
+        badge.moveTop(y + (i % 2 ? 1 : -1) * ((i + 1) / 2) * 18);
+        if (badge.top() >= 0 && badge.bottom() <= height() &&
+            !occupied.intersects(badge.toAlignedRect()))
+          break;
+      }
+      occupied += badge.toAlignedRect();
+      if (!badge.adjusted(-5, -5, 5, 5).contains(center)) {
+        p.setPen(QPen(QColor("#b6ecff"), 1));
+        p.drawLine(center, QPointF(badge.left(), badge.center().y()));
+      }
       const bool hot = hover && badge.contains(cursor);
       if (hot) {
         p.setPen(QPen(QColor("#f7cf68"), 3));
@@ -1097,6 +1116,9 @@ class SketchInteraction final : public QWidget {
       if (accepted) {
         for (auto e : trial.entities())
           *doc.entity(e.id) = e;
+        for (const auto &c : trial.constraints())
+          if (c.type == SketchConstraintType::TangentSpline)
+            *doc.constraint(c.id) = c;
         hint->setText("拖动点 · 释放确认，Esc 取消");
       } else
         hint->setText(locked ? "固定点无法移动" : "无法移动点 · " + error);
@@ -1314,6 +1336,7 @@ public:
     setAttribute(Qt::WA_NoSystemBackground);
     parentWidget()->setMouseTracking(true);
     parentWidget()->setObjectName("sketchSurface");
+    setObjectName("sketchOverlay");
     auto *layout = new QHBoxLayout(row);
     layout->setContentsMargins(4, 2, 4, 2);
     auto button = [&](QString name, QString label) {
@@ -1476,7 +1499,7 @@ public:
                                  "圆或圆弧外切",
                                  "圆或圆弧内切",
                                  "直线与圆或圆弧相切",
-                                 "样条端点相切"};
+                                 "样条相切"};
       for (auto c : doc->constraints()) {
         auto ids = QString::number(c.entity1);
         if (c.entity2 >= 0)
@@ -1549,9 +1572,9 @@ public:
               constraints->hide();
               v->set_sketch_selection({});
               hint->setText(
-                  nearestTangent ? "选择两个图元，至少一个是圆、圆弧或样条（就"
-                                   "近端点） · Shift "
-                                   "加选后按中键完成"
+                  nearestTangent
+                      ? "选择两个图元，至少一个是圆、圆弧或样条 · Shift "
+                        "加选后按中键完成"
                   : type->currentIndex() >= 8
                       ? "选择两个圆或圆弧 · Shift 加选后按中键完成"
                       : "选择需要约束的图元 · Shift 加选后按中键完成");

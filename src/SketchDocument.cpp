@@ -593,6 +593,12 @@ QString SketchDocument::to_yaml_string() const {
       n["entity2"] = c.entity2;
       n["role2"] = role_str(c.role2);
     }
+    if (c.type == SketchConstraintType::TangentSpline) {
+      if (c.spline_t1 >= 0)
+        n["spline_t1"] = c.spline_t1;
+      if (c.spline_t2 >= 0)
+        n["spline_t2"] = c.spline_t2;
+    }
     if (c.type == SketchConstraintType::Distance ||
         c.type == SketchConstraintType::Radius ||
         c.type == SketchConstraintType::Angle) {
@@ -681,6 +687,32 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
         c.value = n["value"].as<double>(0.0);
         c.driving = n["driving"].as<bool>(true);
         c.placed = read_point(n["label"], &c.label);
+        if (c.type == SketchConstraintType::TangentSpline) {
+          auto readParameter = [&](int id, SketchPointRole role,
+                                   const char *key, bool first) {
+            auto e = tmp.entity(id);
+            if (!e || (first && e->type != SketchEntityType::Spline))
+              throw std::invalid_argument("Missing tangent spline");
+            if (e->type != SketchEntityType::Spline) {
+              if (role != SketchPointRole::None || n[key])
+                throw std::invalid_argument("Unexpected spline parameter");
+              return -1.;
+            }
+            if (role == SketchPointRole::Start ||
+                role == SketchPointRole::End) {
+              if (n[key])
+                throw std::invalid_argument("Ambiguous spline endpoint");
+              return -1.;
+            }
+            double t = n[key].as<double>(-1.);
+            if (role != SketchPointRole::None ||
+                !(t > 0 && t < spline::spans(*e)))
+              throw std::invalid_argument("Spline contact outside curve");
+            return t;
+          };
+          c.spline_t1 = readParameter(c.entity1, c.role1, "spline_t1", true);
+          c.spline_t2 = readParameter(c.entity2, c.role2, "spline_t2", false);
+        }
         for (auto pair : {std::make_pair(c.entity1, c.role1),
                           std::make_pair(c.entity2, c.role2)}) {
           if (spline::index(pair.second) <= 0)
