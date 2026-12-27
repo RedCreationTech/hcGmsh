@@ -439,6 +439,7 @@ class MainWindow : public QMainWindow {
   std::function<QVariantMap()> capture_viewports_;
   std::function<void(const QVariantMap&)> restore_viewports_;
   std::function<void()> refresh_viewport_titles_;
+  std::function<void(int)> navigate_result_frames_;
   QMap<QString, ProjectData> inactive_models_;
   std::unique_ptr<QTemporaryDir> unsaved_models_;
   std::function<void(QString)> cae_switch_model_;
@@ -503,6 +504,8 @@ class MainWindow : public QMainWindow {
   QAction* action_playback_play_ = nullptr;   // 时间步动画 播放
   QAction* action_playback_pause_ = nullptr;  // 时间步动画 暂停
   QAction* action_playback_stop_ = nullptr;   // 终止播放并回到第 0 帧
+  QAction* action_playback_first_ = nullptr;
+  QAction* action_playback_last_ = nullptr;
   QAction* action_playback_prev_ = nullptr;   // 单步后退
   QAction* action_playback_next_ = nullptr;   // 单步前进
   QSlider* playback_slider_ = nullptr;        // 播放进度（可拖动定位）

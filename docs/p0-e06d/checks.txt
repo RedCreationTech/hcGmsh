@@ -1,0 +1,7 @@
+cae_ui_e06_linked
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+E06D PASS three archived fields, model switches, local frame selection, independent navigation, reopen and MCP
+cae_ui_e06_linked PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.41 sec
+E06D PASS step ordinal, shared base, sparse frames and absent steps
+E06D PASS 45 viewport readings match three Exodus archives, times and nodal extrema

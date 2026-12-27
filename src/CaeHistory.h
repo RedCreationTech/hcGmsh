@@ -57,6 +57,7 @@ struct FieldStep {
   QString name;
   double begin;
   int first, last, offset;
+  int ordinal = 0;
   bool has(int i) const { return i >= first && i <= last; }
 };
 inline QList<FieldStep> fieldSteps(const QByteArray &snapshot,
@@ -72,7 +73,9 @@ inline QList<FieldStep> fieldSteps(const QByteArray &snapshot,
   auto nearTime = [](double a, double b) {
     return std::abs(a - b) <= 1.e-10 * std::max(std::abs(a), std::abs(b));
   };
+  int ordinal = 0;
   for (auto entry : intervals) {
+    int step = ordinal++;
     auto obj = entry.toObject();
     auto name = obj["name"].toString().trimmed();
     double lo = obj["begin"].toDouble(-1), hi = obj["end"].toDouble(-1);
@@ -88,12 +91,27 @@ inline QList<FieldStep> fieldSteps(const QByteArray &snapshot,
     if (from >= to)
       continue;
     steps.push_back({name, lo, int(from - times.begin()),
-                     int(to - times.begin() - 1), nearTime(*from, lo) ? 0 : 1});
+                     int(to - times.begin() - 1), nearTime(*from, lo) ? 0 : 1,
+                     step});
   }
   if (steps.empty() || steps.first().first != 0 ||
       steps.last().last != int(times.size() - 1))
     return {};
   return steps;
+}
+
+// A database can omit all samples for a step, or omit its base frame.
+struct FieldAddress {
+  int ordinal, local;
+};
+inline int linkedFrame(const QList<FieldStep> &steps, FieldAddress address) {
+  auto [ordinal, local] = address;
+  for (const auto &step : steps) {
+    if (step.ordinal == ordinal && local >= step.offset &&
+        local - step.offset <= step.last - step.first)
+      return step.first + (local - step.offset);
+  }
+  return -1;
 }
 
 struct TimeWindow {

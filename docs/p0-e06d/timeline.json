@@ -1,0 +1,90 @@
+{
+  "movie": "E06D.mp4",
+  "sha256": "dc760649ffb51a03ef91af9f3f2357207220187d4643a4fb69445d562583423a",
+  "groups": [
+    {
+      "id": "linked",
+      "title": "跨模型场结果联动",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06D-01",
+      "group": "linked",
+      "title": "打开两模型的归档副本，从作业管理器查看 Thermal / Run。只读使用节点 138 已完成的三个作业",
+      "start": 0.0,
+      "end": 3.35
+    },
+    {
+      "id": "E06D-02",
+      "group": "linked",
+      "title": "垂直平铺中依次选择 Mechanical / Run 和 Mechanical / Push。区分两个同名 Run 和不同的帧数",
+      "start": 3.35,
+      "end": 9.35
+    },
+    {
+      "id": "E06D-03",
+      "group": "linked",
+      "title": "逐个激活 Push、另一个 Run 和 Thermal，适配窗口。跨模型后检查旧 MCP 会话已失效",
+      "start": 9.35,
+      "end": 16.55
+    },
+    {
+      "id": "E06D-04",
+      "group": "linked",
+      "title": "视口 → 联动视口管理器。启用联动，关闭视图同步。切到温度，仅两个含 T 的数据库改变",
+      "start": 16.55,
+      "end": 21.15
+    },
+    {
+      "id": "E06D-05",
+      "group": "linked",
+      "title": "选回位移。上一帧从各自末帧退一帧，再分别跳首帧和末帧，检查 7、7、5 帧",
+      "start": 21.15,
+      "end": 26.45
+    },
+    {
+      "id": "E06D-06",
+      "group": "linked",
+      "title": "结果 → 步 / 帧。选 Hold 第 1 帧。Mechanical / Run 进入第 2 步，单步 Push 保留末帧",
+      "start": 26.45,
+      "end": 29.25
+    },
+    {
+      "id": "E06D-07",
+      "group": "linked",
+      "title": "选 Load 第 1 帧。三份结果帧号相同，前两份总时间为 1 秒，Push 为 0.25 秒",
+      "start": 29.25,
+      "end": 32.05
+    },
+    {
+      "id": "E06D-08",
+      "group": "linked",
+      "title": "仅保留帧导航。步 / 帧只改变当前图，下一帧分别从每张图的当前位置前进",
+      "start": 32.05,
+      "end": 39.55
+    },
+    {
+      "id": "E06D-09",
+      "group": "linked",
+      "title": "关闭联动，切到 Mechanical / Run 并选择温度。切回 Thermal，确认同一模型下的 Push 仍是位移",
+      "start": 39.55,
+      "end": 45.05
+    },
+    {
+      "id": "E06D-10",
+      "group": "linked",
+      "title": "保存工程并重新打开，核对每个视口的作业编号、变量、帧和真实节点值。再激活 Push",
+      "start": 45.05,
+      "end": 50.15
+    },
+    {
+      "id": "E06D-11",
+      "group": "linked",
+      "title": "交换 → MCP 只读自测，确认当前 Mechanical 模型包含 Run 和 Push 两份归档作业",
+      "start": 50.15,
+      "end": 55.2
+    }
+  ]
+}

@@ -436,6 +436,10 @@ void ResultViewport::on_array_changed(int index) {
     array = data->GetCellData()->GetArray(name.toUtf8().constData());
   }
 
+  // Reusing a viewport after clear_stage_data() also reuses its hidden legend.
+  if (host_->mode_ == VtkViewer::DataMode::Exodus && host_->scalar_bar_) {
+    host_->scalar_bar_->SetVisibility(array != nullptr);
+  }
   if (array) {
     const bool magnitude = array->GetNumberOfComponents() > 1;
     array->GetFiniteRange(field_range_, magnitude ? -1 : 0);
@@ -1335,6 +1339,19 @@ void ResultViewport::on_apply_range() {
   host_->mapper_->SetScalarRange(lo, hi);
   if (host_->lut_) {
     host_->lut_->SetRange(lo, hi);
+    // An almost constant field can span just a few representable doubles.
+    // Keep the measured range, but don't map solver roundoff to a full rainbow.
+    const double scale = std::max(std::abs(lo), std::abs(hi));
+    const bool uniform =
+        auto_range && host_->mode_ == VtkViewer::DataMode::Exodus &&
+        hi - lo <= 8 * std::numeric_limits<double>::epsilon() * scale;
+    const int colors = uniform ? 1 : 256;
+    if (host_->lut_->GetNumberOfTableValues() != colors) {
+      host_->lut_->SetNumberOfTableValues(colors);
+      host_->lut_->ForceBuild();
+      if (host_->scalar_bar_)
+        host_->scalar_bar_->SetNumberOfLabels(uniform ? 1 : 5);
+    }
   }
   if (host_->render_window_) {
     host_->render_window_->Render();

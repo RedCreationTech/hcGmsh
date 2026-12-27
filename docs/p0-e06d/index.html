@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06D　跨模型场结果联动 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06D</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06D　跨模型场结果联动</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06D.mp4", "sha256": "dc760649ffb51a03ef91af9f3f2357207220187d4643a4fb69445d562583423a", "groups": [{"id": "linked", "title": "跨模型场结果联动", "start": 0.0}], "rows": [{"id": "E06D-01", "group": "linked", "title": "打开两模型的归档副本，从作业管理器查看 Thermal / Run。只读使用节点 138 已完成的三个作业", "start": 0.0, "end": 3.35}, {"id": "E06D-02", "group": "linked", "title": "垂直平铺中依次选择 Mechanical / Run 和 Mechanical / Push。区分两个同名 Run 和不同的帧数", "start": 3.35, "end": 9.35}, {"id": "E06D-03", "group": "linked", "title": "逐个激活 Push、另一个 Run 和 Thermal，适配窗口。跨模型后检查旧 MCP 会话已失效", "start": 9.35, "end": 16.55}, {"id": "E06D-04", "group": "linked", "title": "视口 → 联动视口管理器。启用联动，关闭视图同步。切到温度，仅两个含 T 的数据库改变", "start": 16.55, "end": 21.15}, {"id": "E06D-05", "group": "linked", "title": "选回位移。上一帧从各自末帧退一帧，再分别跳首帧和末帧，检查 7、7、5 帧", "start": 21.15, "end": 26.45}, {"id": "E06D-06", "group": "linked", "title": "结果 → 步 / 帧。选 Hold 第 1 帧。Mechanical / Run 进入第 2 步，单步 Push 保留末帧", "start": 26.45, "end": 29.25}, {"id": "E06D-07", "group": "linked", "title": "选 Load 第 1 帧。三份结果帧号相同，前两份总时间为 1 秒，Push 为 0.25 秒", "start": 29.25, "end": 32.05}, {"id": "E06D-08", "group": "linked", "title": "仅保留帧导航。步 / 帧只改变当前图，下一帧分别从每张图的当前位置前进", "start": 32.05, "end": 39.55}, {"id": "E06D-09", "group": "linked", "title": "关闭联动，切到 Mechanical / Run 并选择温度。切回 Thermal，确认同一模型下的 Push 仍是位移", "start": 39.55, "end": 45.05}, {"id": "E06D-10", "group": "linked", "title": "保存工程并重新打开，核对每个视口的作业编号、变量、帧和真实节点值。再激活 Push", "start": 45.05, "end": 50.15}, {"id": "E06D-11", "group": "linked", "title": "交换 → MCP 只读自测，确认当前 Mechanical 模型包含 Run 和 Push 两份归档作业", "start": 50.15, "end": 55.2}]}, docs={"linked": "<h1 id=\"e06d-跨模型场结果联动\">E06D　跨模型场结果联动<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"linked.csv\">三视口记录<\/a> · <a href=\"checks.txt\">定向与 MCP 自测<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端第 69 项<\/a><\/p>\n<h2 id=\"打开算例\">打开算例<\/h2>\n<p>完整解压验收包，打开 <a href=\"linked.gmp.yaml\">linked.gmp.yaml<\/a>，保留相邻的 p0-e05b、p0-e05c、p0-e07d 目录。工程引用节点 138 已完成的三份结果，复验不需要连接服务器或提交作业。<\/p>\n<table>\n<thead>\n<tr>\n<th>视口<\/th>\n<th>模型 / 作业<\/th>\n<th>作业编号<\/th>\n<th>归档结果<\/th>\n<th>时间<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>1<\/td>\n<td>Thermal / Run<\/td>\n<td>job_20261227_091143_ng3w2k<\/td>\n<td><a href=\"../p0-e05b/verification.md\">热膨胀<\/a><\/td>\n<td>0～6 s，7 帧<\/td>\n<\/tr>\n<tr>\n<td>2<\/td>\n<td>Mechanical / Run<\/td>\n<td>job_20261227_091642_wn6urh<\/td>\n<td><a href=\"../p0-e05c/verification.md\">集中力与力偶<\/a><\/td>\n<td>0～6 s，7 帧<\/td>\n<\/tr>\n<tr>\n<td>3<\/td>\n<td>Mechanical / Push<\/td>\n<td>job_20261227_102200_nplhgo<\/td>\n<td><a href=\"../p0-e07d/verification.md\">双实例支座<\/a><\/td>\n<td>0～1 s，5 帧<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>两个 Run 保留用户输入的英文名称。步名和时间范围由工程根据加载区间提供。前两份结果每 2 秒为一步，共享边界帧。第三份结果只有一步。<\/p>\n<h2 id=\"操作与判据\">操作与判据<\/h2>\n<ol type=\"1\">\n<li>进入作业管理器，打开 Thermal / Run 的结果。主变量选位移，在“垂直平铺”中依次选择 Mechanical / Run 和 Mechanical / Push，关闭对话框。逐次点击视口 3、2、1 的标题。检查图形、模型名、作业名及标题提示中的作业编号。<\/li>\n<li>在“视口 → 联动视口管理器”启用联动，取消“视图操作与旋转中心”，保留“场输出”“帧导航”和“帧选择”。主变量切到 T。两个 Run 末帧温度分别为 313.15 K 和 293.15 K。两个温度场均应显示单一颜色和一个刻度。归档中温度浮动约 2.84×10⁻¹³ K，自动色阶将不超过最大绝对值乘以 8 倍双精度机器精度的极差显示为单色，保留源数据和实际极值。Push 没有 T，应保留位移，约 2.12×10⁻⁷ m 的位移差仍应分色。<\/li>\n<li>切回位移。依次按上一帧、首帧和末帧，三个视口的总帧号分别应为 5/5/3、0/0/0、6/6/4。帧导航以每幅图自己的当前位置和帧数为准。<\/li>\n<li>打开“结果 → 步 / 帧”，选 Hold 的第 1 帧。视口 2 对应第 2 步 Couple 的第 1 帧，视口 3 缺少这一步，保持末帧。总帧号为 3/3/4。选 Load 的第 1 帧后，总帧号均为 1，时间依次是 1、1、0.25 秒。此处按步序和步内帧号联动。<\/li>\n<li>在联动管理器中取消“帧选择”，保留“帧导航”。再选 Hold 第 1 帧，只有视口 1 变化。按下一帧，总帧号从 3/1/1 变为 4/2/2。<\/li>\n<li>关闭联动，单独将视口 2 切换到温度。回到视口 1，另存工程并重开，再激活视口 3。核对原来的三份作业、位移/温度/位移及 4/2/2 帧号。检查三个视口的色标仍可见，标题与变量一致，右侧刻度向内显示。<\/li>\n<li>切换模型前后调用 cae_session_get 和 cae_model_read，按 Jobs 读取作业。核对上表中的名称与编号。旧会话跨模型读取应返回 SESSION_MISMATCH。最后在“交换”中执行 MCP 只读自测，核对独立进程的握手、工具、版本和对象。<\/li>\n<\/ol>\n<h2 id=\"数据复核\">数据复核<\/h2>\n<p>在仓库根目录或解压目录执行以下命令。需要 Python 3 和 NetCDF 工具 ncdump。<\/p>\n<pre class=\"sh\"><code>python3 -B tests/verify_linked_fields.py<\/code><\/pre>\n<p><a href=\"../../tests/verify_linked_fields.py\">校验脚本<\/a>直接读取三份 Exodus 的时间和节点数组。对照 15 个操作状态下的 45 组视口记录，两个 Run 比较 X 向位移或温度，Push 比较 Z 向位移。视口记录取自 VTK 显示数据，完整网格节点数由 Exodus 读取器核对。此算例检查最大值和最小值，未逐节点比对所有场分量。<\/p>\n<p>参照 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm\">Abaqus 2026 联动视口<\/a> 的 Field output 和 Frames 选项及 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ResStepframe-sb.htm\">Step/Frame 选择<\/a>。缺步或缺帧时保持当前图是本次处理规则，仍需双端实测。原生 ODB、动画同步、结果文件失效后重绑及 Windows 与 Abaqus 实机对照尚未验收。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

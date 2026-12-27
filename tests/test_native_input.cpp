@@ -175,6 +175,15 @@ int main(int argc, char** argv) {
   CHECK(history::fieldSteps(frozen.toUtf8(), {0, 1, 1}).isEmpty() &&
         history::fieldSteps(frozen.toUtf8(), {0, 7}).isEmpty() &&
         history::fieldSteps("invalid", {0, 2}).isEmpty());
+  // Addresses use a zero-based analysis step followed by its local frame.
+  CHECK(history::linkedFrame(ranges, {1, 1}) == 3);
+  CHECK(history::linkedFrame(sparse, {2, 1}) == 1);
+  CHECK(history::linkedFrame(sparse, {1, 1}) == -1);
+  CHECK(history::linkedFrame(sparse, {2, 0}) == -1);
+  CHECK(history::linkedFrame(sparse, {2, 3}) == -1);
+  CHECK(history::linkedFrame(ranges, {1, 0}) == 2);
+  CHECK(history::linkedFrame(ranges, {0, 2}) == 2);
+  qInfo("E06D PASS step ordinal, shared base, sparse frames and absent steps");
   qInfo("E06C PASS shared base, sparse output, missing metadata, inconsistent "
         "times");
   timeline[1].second["_cae_disabled"] = true;

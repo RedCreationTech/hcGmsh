@@ -5769,6 +5769,9 @@ void MainWindow::build_toolbar() {
       "Time-step playback progress. Drag to scrub (pause first or any time).");
   playback_tool_group->addWidget(playback_slider_);
   // 进度条右侧：单步后退/前进（停止状态下单步定位，两端钳位不循环）。
+  action_playback_first_ = playback_tool_group->addAction(
+      style()->standardIcon(QStyle::SP_MediaSkipBackward), tr("首帧"));
+  action_playback_first_->setObjectName("playbackFirstAction");
   action_playback_prev_ = playback_tool_group->addAction("Prev");
   action_playback_prev_->setObjectName("playbackPrevAction");
   action_playback_prev_->setIcon(gmp::icons::get("step_prev"));
@@ -5777,18 +5780,29 @@ void MainWindow::build_toolbar() {
   action_playback_next_->setObjectName("playbackNextAction");
   action_playback_next_->setIcon(gmp::icons::get("step_next"));
   action_playback_next_->setToolTip("Step forward one time step.");
+  action_playback_last_ = playback_tool_group->addAction(
+      style()->standardIcon(QStyle::SP_MediaSkipForward), tr("末帧"));
+  action_playback_last_->setObjectName("playbackLastAction");
   auto playback_step = [this](int delta) {
     if (!viewer_ || viewer_->time_step_count() <= 1) {
       return;
     }
-    const int target = qBound(0, viewer_->current_time_step_index() + delta,
-                              viewer_->time_step_count() - 1);
-    viewer_->set_time_step_index(target);
+    if (navigate_result_frames_) {
+      navigate_result_frames_(delta);
+    } else {
+      const int last = viewer_->time_step_count() - 1;
+      viewer_->set_time_step_index(delta == -2 ? 0 : delta == 2 ? last :
+          qBound(0, viewer_->current_time_step_index() + delta, last));
+    }
     if (playback_slider_) {
       const QSignalBlocker blocker(playback_slider_);
       playback_slider_->setValue(viewer_->current_time_step_index());
     }
   };
+  connect(action_playback_first_, &QAction::triggered, this,
+          [playback_step]() { playback_step(-2); });
+  connect(action_playback_last_, &QAction::triggered, this,
+          [playback_step]() { playback_step(2); });
   connect(action_playback_prev_, &QAction::triggered, this,
           [this, playback_step]() { playback_step(-1); });
   connect(action_playback_next_, &QAction::triggered, this,
@@ -6950,6 +6964,8 @@ void MainWindow::update_command_availability() {
     if (action_playback_stop_) {
       action_playback_stop_->setEnabled(can_play);
     }
+    if (action_playback_first_) action_playback_first_->setEnabled(can_play);
+    if (action_playback_last_) action_playback_last_->setEnabled(can_play);
     if (action_playback_prev_) {
       action_playback_prev_->setEnabled(can_play);
     }
@@ -20926,7 +20942,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                           }
                           consistent =
                               consistent &&
-                              item->text(0) == l10n::tr(object->name()) &&
+                              item->text(0) == (item->parent() ? object->name()
+                                                               : l10n::tr(object->name())) &&
                               object->kind() ==
                                   item->data(0, PropertyEditor::kKindRole)
                                       .toString() &&
@@ -22250,6 +22267,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e06_linked", [this, dir] { run_cae_contract(dir, 46); }, this});
   steps.append({"cae_ui_e07_multi", [this, dir] { run_cae_contract(dir, 45); }, this});
   steps.append({"cae_ui_e07_cascade", [this, dir] { run_cae_contract(dir, 44); }, this});
   steps.append({"cae_ui_e05_pressure", [this, dir] { run_cae_contract(dir, 43); }, this});

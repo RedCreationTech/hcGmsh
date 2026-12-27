@@ -4234,7 +4234,8 @@ class CaeWorkspace : public QObject {
               auto r =
                   ranges.at(steps->indexOfTopLevelItem(steps->currentItem()));
               int i = r.first + frames->indexOfTopLevelItem(item);
-              v->set_time_step_index(i);
+              if (!dialog->property("opening").toBool())
+                panes->selectFrame(i, r, hasSteps);
               sync(i);
             });
     connect(steps, &QTreeWidget::currentItemChanged, dialog,
@@ -4272,7 +4273,9 @@ class CaeWorkspace : public QObject {
     dialog->resize(470, 290);
     dialog->move(w->mapToGlobal(QPoint(qMax(10, w->width() - 493), 112)));
     dialog->show();
+    dialog->setProperty("opening", true);
     steps->setCurrentItem(steps->topLevelItem(focus));
+    dialog->setProperty("opening", false);
     sync(v->current_time_step_index());
   }
   void results(QString name) {
@@ -4314,21 +4317,32 @@ class CaeWorkspace : public QObject {
       if (i < 0)
         return;
       auto src = cases[i];
-      if (src.model != w->active_model_name_ && !switchModel(src.model))
+      if (src.model != w->active_model_name_ &&
+          !switchModel(src.model, false, src.params["exodus"].toString()))
         return;
       results(src.name);
     });
     auto comparePane = new QComboBox;
     comparePane->setObjectName("caePeerResult");
-    comparePane->addItem("选择本模型的另一结果…");
-    for (auto &src : cases)
-      if (src.model == w->active_model_name_ && src.params["exodus"] != file)
-        comparePane->addItem(src.name, src.params["exodus"]);
+    comparePane->addItem("选择要平铺的结果数据库…");
+    for (bool same : {true, false})
+      for (const auto &src : cases)
+        if ((src.model == w->active_model_name_) == same &&
+            (!same || src.params["exodus"] != file)) {
+          comparePane->addItem(src.label(), src.params["exodus"]);
+          comparePane->setItemData(comparePane->count() - 1, src.model,
+                                   Qt::UserRole + 1);
+        }
     if (comparePane->count() > 1) {
       f->addRow("垂直平铺", comparePane);
       connect(comparePane, &QComboBox::currentIndexChanged, box, [=](int i) {
-        if (i > 0 && !panes->tileResult(comparePane->itemData(i).toString()))
-          notice("无法载入第二个结果文件");
+        if (i <= 0)
+          return;
+        auto model = comparePane->itemData(i, Qt::UserRole + 1).toString();
+        if (!panes->tileResult(model, comparePane->itemData(i).toString()))
+          notice("无法载入所选结果文件");
+        QSignalBlocker guard(comparePane);
+        comparePane->setCurrentIndex(0);
       });
     } else
       delete comparePane;
@@ -4558,10 +4572,11 @@ class CaeWorkspace : public QObject {
     }
     return true;
   }
-  bool switchModel(QString name, bool removeOld = false) {
+  bool switchModel(QString name, bool removeOld = false,
+                   const QString &resultFile = {}) {
     if (!allowSwitch() || !w->inactive_models_.contains(name))
       return false;
-    if (!removeOld && panes->activatePinned(name))
+    if (!removeOld && panes->activatePinned(name, resultFile))
       return w->active_model_name_ == name;
     auto next = w->inactive_models_.value(name);
     next.inactive_models = w->inactive_models_;

@@ -324,6 +324,34 @@ class CaeViewports final : public QObject {
     view->renderer_->ResetCameraClippingRange();
     view->render_window_->Render();
   }
+  struct ResultJob {
+    QString name;
+    QVariantMap params;
+  };
+  ResultJob lookup(const QString &model, const QString &file,
+                   const QString &job = {}) const {
+    auto matches = [&](const QString &name, const QVariantMap &params) {
+      return !job.isEmpty()
+                 ? name == job
+                 : (!file.isEmpty() && params.value("exodus") == file);
+    };
+    if (model == w->active_model_name_) {
+      auto root = w->find_root_item("Jobs");
+      for (int i = 0; root && i < root->childCount(); ++i) {
+        auto row = root->child(i);
+        auto params = row->data(0, PropertyEditor::kParamsRole).toMap();
+        if (matches(row->text(0), params))
+          return {row->text(0), params};
+      }
+    } else {
+      auto m = w->inactive_models_.constFind(model);
+      if (m != w->inactive_models_.cend())
+        for (const auto &e : m->model_entries)
+          if (e.kind == "Jobs" && matches(e.name, e.params))
+            return {e.name, e.params};
+    }
+    return {};
+  }
   void caption(QLabel *label, int pos, QString model, VtkViewer *view,
                bool current) {
     QString file = view->current_file();
@@ -332,32 +360,8 @@ class CaeViewports final : public QObject {
         QString(zh ? "视口 %1   ·   模型 %2" : "Viewport %1   ·   Model %2")
             .arg(pos + 1)
             .arg(model);
-    QString job;
-    QVariantMap result;
-    if (!file.isEmpty() && !peers.empty()) {
-      if (model == w->active_model_name_) {
-        if (auto root = w->find_root_item("Jobs"))
-          for (int i = 0; i < root->childCount(); ++i) {
-            auto row = root->child(i);
-            if (row->data(0, PropertyEditor::kParamsRole)
-                    .toMap()
-                    .value("exodus") == file) {
-              job = row->text(0);
-              result = row->data(0, PropertyEditor::kParamsRole).toMap();
-              break;
-            }
-          }
-      } else {
-        auto m = w->inactive_models_.constFind(model);
-        if (m != w->inactive_models_.cend())
-          for (const auto &e : m->model_entries)
-            if (e.kind == "Jobs" && e.params.value("exodus") == file) {
-              job = e.name;
-              result = e.params;
-              break;
-            }
-      }
-    }
+    const auto [job, result] = lookup(model, file);
+    label->setProperty("jobId", result.value("job_id"));
     const QString source = job.isEmpty() ? QFileInfo(file).fileName() : job;
     label->setProperty("job", job);
     label->setProperty("model", model);
@@ -381,8 +385,12 @@ class CaeViewports final : public QObject {
     if (!source.isEmpty() && !peers.empty() && !maximized)
       text = QString(zh ? "视口 %1   ·   %2   ·   模型 %3" : "Viewport %1   ·   %2   ·   Model %3")
                  .arg(pos + 1).arg(source, model);
+    if (!job.isEmpty() && !peers.empty() && !maximized)
+      text = QString(zh ? "视口 %1  %2/%3" : "Viewport %1  %2/%3")
+                 .arg(pos + 1)
+                 .arg(model, job);
     if (!job.isEmpty())
-      text += QString("  ·  %1 %2  ·  F%3")
+      text += QString("  %1 %2  F%3")
                   .arg(field, unit)
                   .arg(view->current_time_step_index());
     if (auto xy = w->cae_xy_) {
@@ -411,6 +419,59 @@ class CaeViewports final : public QObject {
   QSet<int> excluded;
   bool shareCamera = true, shareField = true, shareFrame = true;
 
+  bool shareNavigation = true, shareSelection = true, seeking = false;
+  QList<history::FieldStep> ranges(QString model, VtkViewer *view) const {
+    auto info = lookup(model, view->current_file());
+    return history::fieldSteps(info.params.value("step_times").toByteArray(),
+                               view->time_steps_);
+  }
+  void linkSelection(int frame, int ordinal = -1, int local = -1) {
+    if (seeking || busy || !shareFrame || !shareSelection ||
+        !link->isChecked() || frame < 0 ||
+        w->module_tabs_->currentIndex() != 11)
+      return;
+    if (ordinal < 0) {
+      for (const auto &r : ranges(w->active_model_name_, w->viewer_)) {
+        if (!r.has(frame))
+          continue;
+        ordinal = r.ordinal;
+        local = frame - r.first + r.offset;
+        break;
+      }
+    }
+    for (int id : peers.keys()) {
+      auto &p = peers[id];
+      if (!linked(id) || p.module != 11)
+        continue;
+      const auto steps = ranges(p.model, p.viewer);
+      // Use raw frame numbers only if neither archive supplies step metadata.
+      int target = ordinal < 0 && steps.empty()
+                       ? frame
+                       : history::linkedFrame(steps, {ordinal, local});
+      if (target >= 0 && target < p.viewer->time_step_count())
+        p.viewer->set_time_step_index(target);
+    }
+  }
+  void navigate(int command) {
+    QScopedValueRollback<bool> guard(seeking, true);
+    auto advance = [command](VtkViewer *view) {
+      int last = view->time_step_count() - 1;
+      if (last < 0)
+        return;
+      view->set_time_step_index(
+          command == -2 ? 0
+          : command == 2
+              ? last
+              : qBound(0, view->current_time_step_index() + command, last));
+    };
+    advance(w->viewer_);
+    if (!shareFrame || !shareNavigation ||
+        w->module_tabs_->currentIndex() != 11)
+      return;
+    for (int id : peers.keys())
+      if (linked(id) && peers[id].module == 11)
+        advance(peers[id].viewer);
+  }
   bool linked(int id) const {
     if (maximized || busy || w->teardown_ || !link || !link->isChecked() ||
         excluded.contains(slot) || excluded.contains(id) || !peers.contains(id))
@@ -466,7 +527,21 @@ class CaeViewports final : public QObject {
     auto view =
         choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
     auto field = choice(options, "场输出", "linkField", shareField);
-    auto frame = choice(options, "帧选择", "linkFrame", shareFrame);
+    auto frame = choice(options, "帧", "linkFrame", shareFrame);
+    auto frameOptions = new QHBoxLayout;
+    frameOptions->setContentsMargins(20, 0, 0, 0);
+    options->addLayout(frameOptions);
+    auto navigation =
+        choice(frameOptions, "帧导航", "linkNavigation", shareNavigation);
+    auto selection =
+        choice(frameOptions, "帧选择", "linkSelection", shareSelection);
+    for (auto option : {navigation, selection}) {
+      option->setEnabled(frame->isChecked());
+      connect(frame, &QCheckBox::toggled, option, &QCheckBox::setEnabled);
+    }
+    navigation->setToolTip("首帧、上一帧、下一帧和末帧分别作用于各视口");
+    selection->setToolTip(
+        "按分析步顺序和步内帧号选择。没有对应帧的视口保持原值");
     auto tools = new QHBoxLayout;
     options->addLayout(tools);
     for (bool all : {true, false}) {
@@ -475,7 +550,7 @@ class CaeViewports final : public QObject {
       toggle->setAutoDefault(false);
       tools->addWidget(toggle);
       connect(toggle, &QPushButton::clicked, dialog, [=] {
-        for (auto option : {view, field, frame})
+        for (auto option : {view, field, frame, navigation, selection})
           option->setChecked(all);
       });
     }
@@ -494,6 +569,8 @@ class CaeViewports final : public QObject {
       shareCamera = view->isChecked();
       shareField = field->isChecked();
       shareFrame = frame->isChecked();
+      shareSelection = selection->isChecked();
+      shareNavigation = navigation->isChecked();
       observed = 0;
       link->setChecked(enabled->isChecked());
       dialog->accept();
@@ -642,17 +719,7 @@ class CaeViewports final : public QObject {
   void watch(VtkViewer *viewer) {
     if (viewer == w->viewer_) {
       connect(viewer->time_slider_, &QSlider::valueChanged, this,
-              [this](int frame) {
-                if (!shareFrame || w->module_tabs_->currentIndex() != 11 ||
-                    frame < 0)
-                  return;
-                for (int id : peers.keys()) {
-                  auto &p = peers[id];
-                  if (linked(id) && p.module == 11 &&
-                      frame < p.viewer->time_step_count())
-                    p.viewer->set_time_step_index(frame);
-                }
-              });
+              [this](int frame) { linkSelection(frame); });
       connect(viewer->array_combo_, &QComboBox::currentIndexChanged, this,
               [this, viewer] {
                 if (!shareField || w->module_tabs_->currentIndex() != 11)
@@ -810,11 +877,18 @@ class CaeViewports final : public QObject {
     auto pose = camera(w->viewer_), nextPose = camera(peer);
     const auto settings = w->viewer_->viewer_settings();
     int tab = w->module_tabs_->currentIndex();
+    const auto targetSettings = peer->viewer_settings();
+    if (p.module == 11 && !file.isEmpty() && !QFileInfo(file).isFile()) {
+      w->statusBar()->showMessage("该视口的场结果文件已不可用", 4000);
+      return;
+    }
     if (!activate(p.model))
       return;
-    if (p.model == old || (p.module == 9 && !file.isEmpty() &&
-                           file != w->viewer_->current_file()))
-      w->viewer_->apply_viewer_settings(peer->viewer_settings());
+    // A model may have several open databases. Its last active file can
+    // differ from the selected pane even if both jobs are still available.
+    if (p.model == old ||
+        ((p.module == 9 || p.module == 11) && !file.isEmpty()))
+      w->viewer_->apply_viewer_settings(targetSettings);
     p.model = old;
     std::swap(tab, p.module);
     auto sizes = canvas->sizes();
@@ -916,6 +990,7 @@ class CaeViewports final : public QObject {
           {"id", it.key()},
           {"other_model", p.model},
           {"other_job", p.label->property("job")},
+          {"other_job_id", p.label->property("jobId")},
           {"other_array", p.viewer->array_combo_->currentData()},
           {"other_camera", camera(p.viewer)},
           {"other_module", p.module},
@@ -969,18 +1044,12 @@ class CaeViewports final : public QObject {
         module = 9;
       QVariantMap settings;
       auto job = record.value("other_job").toString();
-      if (name == w->active_model_name_ && !job.isEmpty()) {
-        auto root = w->find_root_item("Jobs");
-        QString file;
-        for (int i = 0; root && i < root->childCount(); ++i) {
-          auto r = root->child(i);
-          if (r->text(0) == job)
-            file = r->data(0, PropertyEditor::kParamsRole)
-                       .toMap()
-                       .value("exodus")
-                       .toString();
-        }
-        if (!QFileInfo(file).isFile())
+      if (!job.isEmpty()) {
+        auto info = lookup(name, {}, job);
+        auto file = info.params.value("exodus").toString();
+        auto key = record.value("other_job_id").toString();
+        if (!QFileInfo(file).isFile() ||
+            (!key.isEmpty() && info.params.value("job_id") != key))
           continue;
         settings = {{"current_file", file},
                     {"array_key", record.value("other_array")}};
@@ -1173,6 +1242,7 @@ public:
     toolbar();
     w->findChild<QToolBar *>("caeViewsBar")->addAction(cascade);
     primary = controls(active, title, true);
+    w->navigate_result_frames_ = [this](int delta) { navigate(delta); };
     w->capture_viewports_ = [this] { return capture(); };
     w->restore_viewports_ = [this](const QVariantMap &m) { restore(m); };
     w->refresh_viewport_titles_ = [this] { refresh(); };
@@ -1226,13 +1296,20 @@ public:
     selected = false;
     refresh();
   }
-  bool tileResult(QString file) {
-    if (!QFileInfo(file).isFile())
+  void selectFrame(int frame, const history::FieldStep &step, bool hasSteps) {
+    {
+      QScopedValueRollback<bool> guard(seeking, true);
+      w->viewer_->set_time_step_index(frame);
+    }
+    linkSelection(frame, hasSteps ? step.ordinal : -1,
+                  frame - step.first + step.offset);
+  }
+  bool tileResult(QString model, QString file) {
+    if (!w->database_models().contains(model) || !QFileInfo(file).isFile())
       return false;
     setMaximized(false);
     int id = allocateId();
-    addPeer(id, w->active_model_name_, w->module_tabs_->currentIndex(),
-            camera(w->viewer_),
+    addPeer(id, model, 11, camera(w->viewer_),
             {{"current_file", file},
              {"array_key", w->viewer_->array_combo_->currentData()}});
     auto peer = peers[id].viewer;
@@ -1243,15 +1320,20 @@ public:
     }
     peer->set_time_step_index(peer->time_step_count() - 1);
     arrange(false, Qt::Horizontal);
+    // When tiling another database the previous panes also become narrower.
+    for (const auto &pane : std::as_const(peers))
+      if (pane.module == 11 && !pane.viewer->current_file().isEmpty())
+        pane.viewer->apply_stage_view(0);
     w->cae_xy_->renderPlots();
     w->set_project_dirty(true);
     return true;
   }
-  bool activatePinned(const QString &name) {
+  bool activatePinned(const QString &name, const QString &file = {}) {
     if (busy || name == w->active_model_name_)
       return false;
     for (int id : peers.keys())
-      if (peers[id].model == name) {
+      if (peers[id].model == name &&
+          (file.isEmpty() || peers[id].viewer->current_file() == file)) {
         changePane(id);
         return true;
       }

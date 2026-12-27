@@ -45,6 +45,7 @@
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
+#include <vtkScalarBarActor.h>
 #include <vtkUnstructuredGrid.h>
 
 #include <QScopeGuard>
@@ -97,7 +98,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "curves",
                               "pressure",
                               "cascade",
-                              "multi"}[scenario],
+                              "multi",
+                              "linked"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -129,7 +131,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 45   ? "E07Z"
+      qInfo().noquote() << (scenario == 46   ? "E06D"
+                            : scenario == 45 ? "E07Z"
                             : scenario == 44 ? "E07Y"
                             : scenario == 43 ? "E05P"
                             : scenario == 42 ? "E07X"
@@ -550,6 +553,270 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 46) {
+    mark("打开两模型的归档副本，从作业管理器查看 Thermal / Run。只读使用节点 "
+         "138 已完成的三个作业");
+    QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/";
+    for (QString batch : {"p0-e05b", "p0-e05c", "p0-e07d", "p0-e06d"}) {
+      auto path = dir + "/" + batch + "/";
+      check(QDir().mkpath(path), "fixture folder");
+      for (QString name : batch == "p0-e06d"
+                              ? QStringList{"linked.gmp.yaml"}
+                              : QStringList{"field.e", "history.csv"})
+        check(QFile::copy(docs + batch + "/" + name, path + name),
+              "archive copy");
+    }
+    check(load_project(dir + "/p0-e06d/linked.gmp.yaml"), "linked archive");
+    module(10);
+    button("caeJobs");
+    cell(0, 0);
+    button("caeResults");
+    auto verifyJobs = [&] {
+      auto args = scope();
+      args["kind"] = "Jobs";
+      auto jobs = native_model_rpc("cae_model_read", args)["objects"].toArray();
+      QMap<QString, QString> expected;
+      if (active_model_name_ == "Thermal")
+        expected.insert("Run", "job_20261227_091143_ng3w2k");
+      else {
+        expected.insert("Run", "job_20261227_091642_wn6urh");
+        expected.insert("Push", "job_20261227_102200_nplhgo");
+      }
+      check(jobs.size() == expected.size(), "MCP job count");
+      for (const QJsonValue job : jobs) {
+        auto id = expected.take(job["name"].toString());
+        check(!id.isEmpty() && job["params"]["job_id"] == id, "MCP job ID");
+      }
+    };
+    verifyJobs();
+    auto field = [&](QString text) {
+      auto combo = qobject_cast<QComboBox *>(get("caePrimaryField"));
+      int i = combo->findData("P:" + text);
+      if (i < 0)
+        i = combo->findText(text, Qt::MatchContains);
+      check(i >= 0, "field " + text);
+      combo->setCurrentIndex(i);
+      combo->activated(i);
+      wait(690);
+    };
+    field("disp");
+    auto add = [&](QString name) {
+      auto menu = qobject_cast<QComboBox *>(get("caePeerResult"));
+      auto i = menu->findText("Mechanical / " + name);
+      check(i > 0,
+            "missing " + name + " count " + QString::number(menu->count()));
+      menu->showPopup();
+      wait(740);
+      auto v = menu->view();
+      click(v->viewport(), v->visualRect(menu->model()->index(i, 0)).center());
+      wait(530);
+    };
+    mark("垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
+         "Push。区分两个同名 Run 和不同的帧数");
+    add("Run");
+    add("Push");
+    get("caeDialog")->close();
+    wait();
+    auto pane = [&](int id) {
+      for (auto p : get("viewportDesktop")->findChildren<QWidget *>())
+        if (p->property("viewportNumber").toInt() == id + 1 && p->isVisible())
+          return p;
+      check(false, "missing pane " + QString::number(id + 1));
+      return static_cast<QWidget *>(nullptr);
+    };
+    auto view = [&](int id) {
+      auto p = pane(id);
+      return p->objectName() == "caeActivePane"
+                 ? viewer_
+                 : p->findChild<VtkViewer *>("caePeerViewer");
+    };
+    auto header = [&](int id) {
+      return pane(id)->findChild<QLabel *>(
+          view(id) == viewer_ ? "caeViewportTitle" : "caePeerTitle");
+    };
+    QFile record(dir + "/linked.csv");
+    check(record.open(QIODevice::WriteOnly), "frame trace");
+    QTextStream log(&record);
+    log << "state,viewport,model,job,job_id,field,frame,time,min,max\n";
+    auto verify = [&](QString state, int current, int a, int b, int c,
+                      QString mask = "ddd") {
+      const int index[] = {a, b, c};
+      const QStringList ids{"job_20261227_091143_ng3w2k",
+                            "job_20261227_091642_wn6urh",
+                            "job_20261227_102200_nplhgo"};
+      for (int id = 0; id < 3; ++id) {
+        auto v = view(id);
+        auto h = header(id);
+        auto name = id ? "Mechanical" : "Thermal";
+        auto job = id == 2 ? "Push" : "Run";
+        auto field = v->array_combo_->currentData().toString().mid(2);
+        auto frame = v->current_time_step_index();
+        qInfo() << state << id + 1 << h->property("model") << h->property("job")
+                << field << frame << v->current_file();
+        check((v == viewer_) == (id == current) &&
+                  h->property("model") == name && h->property("job") == job &&
+                  h->text().contains(QString(name) + "/" + job) &&
+                  h->toolTip().contains(ids[id]) &&
+                  h->property("source") == v->current_file() &&
+                  h->property("field") == field &&
+                  h->property("frame").toInt() == frame && frame == index[id] &&
+                  v->time_step_count() == (id == 2 ? 5 : 7) &&
+                  (mask[id] == 't' ? field == "T" : field.startsWith("disp")),
+              state + " viewport " + QString::number(id + 1));
+        auto grid = v->mapper_->GetInput();
+        auto array =
+            grid ? grid->GetPointData()->GetArray(field.toUtf8().constData())
+                 : nullptr;
+        // The surface filter drops interior nodes and may repeat block
+        // boundaries.
+        check(v->reader_ &&
+                  v->reader_->GetNumberOfNodes() == (id == 2 ? 8 : 351) &&
+                  array &&
+                  array->GetNumberOfTuples() == grid->GetNumberOfPoints() &&
+                  array->GetNumberOfComponents() == (mask[id] == 't' ? 1 : 3),
+              state + " grid " + QString::number(id + 1) + " " + field +
+                  " points " +
+                  QString::number(grid ? grid->GetNumberOfPoints() : 0));
+        check(v->scalar_bar_ && v->scalar_bar_->GetVisibility() &&
+                  v->scalar_bar_->GetTitle() &&
+                  QString::fromUtf8(v->scalar_bar_->GetTitle()).contains(field),
+              state + " legend " + QString::number(id + 1));
+        auto range = array->GetRange(id == 2 ? 2 : 0);
+        if (mask[id] == 't') {
+          check(v->lut_->GetIndex(range[0]) == v->lut_->GetIndex(range[1]) &&
+                    v->scalar_bar_->GetNumberOfLabels() == 1,
+                state + " uniform temperature");
+        } else if (frame > 0 && id == 2) {
+          check(v->lut_->GetIndex(0) != v->lut_->GetIndex(range[1]) &&
+                    v->scalar_bar_->GetNumberOfLabels() == 5,
+                state + " small displacement gradient");
+        }
+        if (mask[id] == 't' && frame > 0)
+          check(std::abs(range[1] - (id ? 293.15 : 313.15)) < 1.e-5,
+                "thermal source");
+        if (id == 0 && mask[id] == 'd' && frame == 1)
+          check(std::abs(range[1] - .0002) < 1.e-10, "thermal ux");
+        log << state << "," << id + 1 << "," << name << "," << job << ","
+            << ids[id] << "," << field << "," << frame << ","
+            << v->time_steps_.at(frame) << ","
+            << QString::number(range[0], 'g', 15) << ","
+            << QString::number(range[1], 'g', 15) << "\n";
+      }
+      log.flush();
+      wait(760);
+    };
+    auto choose = [&](int i) {
+      auto prev = scope();
+      auto old = active_model_name_;
+      auto label = header(i);
+      click(label, label->rect().center());
+      check(view(i) == viewer_, "activate");
+      if (active_model_name_ != old)
+        check(native_model_rpc("cae_model_read", prev)["code"] ==
+                  "SESSION_MISMATCH",
+              "stale MCP");
+      button("stageTool_fit");
+    };
+    verify("initial", 0, 6, 6, 4);
+    mark("逐个激活 Push、另一个 Run 和 Thermal，适配窗口。跨模型后检查旧 MCP "
+         "会话已失效");
+    choose(2);
+    verify("push", 2, 6, 6, 4);
+    choose(1);
+    verify("force", 1, 6, 6, 4);
+    choose(0);
+    verify("heat", 0, 6, 6, 4);
+    auto command = [&](QString name) {
+      auto action = findChild<QAction *>(name);
+      check(action && action->isEnabled(), "action " + name);
+      for (auto tool : findChildren<QToolButton *>())
+        if (tool->isVisible() && tool->defaultAction() == action) {
+          click(tool, tool->rect().center());
+          return;
+        }
+      action->trigger();
+      wait();
+    };
+    auto toggle = [&](QString name) {
+      auto widget = get(name);
+      click(widget, {9, widget->height() / 2});
+    };
+    mark("视口 → 联动视口管理器。启用联动，关闭视图同步。切到温度，仅两个含 T "
+         "的数据库改变");
+    command("linkManager");
+    toggle("linkEnabled");
+    toggle("linkCamera");
+    button("linkOK");
+    field("T");
+    verify("temperature", 0, 6, 6, 4, "ttd");
+    mark("选回位移。上一帧从各自末帧退一帧，再分别跳首帧和末帧，检查 7、7、5 "
+         "帧");
+    field("disp");
+    command("playbackPrevAction");
+    verify("prev", 0, 5, 5, 3);
+    command("playbackFirstAction");
+    verify("first", 0, 0, 0, 0);
+    command("playbackLastAction");
+    verify("last", 0, 6, 6, 4);
+    mark("结果 → 步 / 帧。选 Hold 第 1 帧。Mechanical / Run 进入第 2 步，单步 "
+         "Push 保留末帧");
+    command("resultStepFrameAction");
+    auto pick = [&](QString key, int i) {
+      auto tree = qobject_cast<QTreeWidget *>(get(key));
+      auto row = tree->topLevelItem(i);
+      check(row, "tree " + key);
+      click(tree->viewport(), tree->visualItemRect(row).center());
+    };
+    pick("resultSteps", 1);
+    pick("resultFrames", 1);
+    verify("hold", 0, 3, 3, 4);
+    mark("选 Load 第 1 帧。三份结果帧号相同，前两份总时间为 1 秒，Push 为 0.25 "
+         "秒");
+    pick("resultSteps", 0);
+    pick("resultFrames", 1);
+    verify("select", 0, 1, 1, 1);
+    button("resultFrameClose");
+    mark("仅保留帧导航。步 / 帧只改变当前图，下一帧分别从每张图的当前位置前进");
+    command("linkManager");
+    toggle("linkSelection");
+    button("linkOK");
+    command("resultStepFrameAction");
+    pick("resultSteps", 1);
+    pick("resultFrames", 1);
+    button("resultFrameClose");
+    verify("individual", 0, 3, 1, 1);
+    command("playbackNextAction");
+    verify("next", 0, 4, 2, 2);
+    mark("关闭联动，切到 Mechanical / Run 并选择温度。切回 "
+         "Thermal，确认同一模型下的 Push 仍是位移");
+    command("linkViewports");
+    choose(1);
+    field("T");
+    choose(0);
+    verify("independent", 0, 4, 2, 2, "dtd");
+    mark("保存工程并重新打开，核对每个视口的作业编号、变量、帧和真实节点值。再"
+         "激活 Push");
+    const auto file = dir + "/comparison.gmp.yaml";
+    check(save_project(file) && load_project(file), "save and reload");
+    wait(1000);
+    verify("reopen", 0, 4, 2, 2, "dtd");
+    choose(2);
+    verify("reactivate", 2, 4, 2, 2, "dtd");
+    mark("交换 → MCP 只读自测，确认当前 Mechanical 模型包含 Run 和 Push "
+         "两份归档作业");
+    verifyJobs();
+    module(8);
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E06D PASS three archived fields, model switches, local frame "
+          "selection, independent navigation, reopen and MCP");
+    qInfo("cae_ui_e06_linked PASS");
+    return;
+  }
   if (scenario == 17) {
     project_path_ = dir + "/Repeated.gmp.yaml";
     check(save_project(project_path_), "repeat project");

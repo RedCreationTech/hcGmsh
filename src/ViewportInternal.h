@@ -150,7 +150,13 @@ void position_scalar_bar(vtkScalarBarActor* bar, int corner) {
   const double h = bar->GetHeight();
   const double mx = 0.015;
   const double my = 0.02;
-  const double x = (corner == 0 || corner == 1) ? 1.0 - w - mx : mx;
+  // Keep scientific notation on the inside edge even in narrow tiled views.
+  const bool right = corner == 0 || corner == 1;
+  if (right)
+    bar->SetTextPositionToPrecedeScalarBar();
+  else
+    bar->SetTextPositionToSucceedScalarBar();
+  const double x = right ? 1.0 - w - mx : mx;
   const double y = (corner == 0 || corner == 2) ? my : 1.0 - h - my;
   bar->SetPosition(x, y);
 }

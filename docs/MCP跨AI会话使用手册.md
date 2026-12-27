@@ -630,6 +630,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 预期两次均只有一份 Steel，作用范围为 LEFT.BODY RIGHT.BODY，版本相同。首末屈服应力为 250000000 和 340000000 Pa。视口 3 显示的 Steel-C 是从副本改名的曲线。曲线和窗口不会成为新的材料对象。重开后应重新读取会话标识。窗口编号和内容以[界面记录](p0-e07z/multi.csv)核对。
 
+### AT　跨模型同名作业
+
+按 [E06D 跨模型场结果联动](p0-e06d/verification.md)打开归档工程。在 Thermal 和 Mechanical 各激活一次视口，分别执行下列请求。
+
+> 用 cae_session_get 获取当前 session_id 和 project_uuid，调用 cae_model_read，指定 kind 为 Jobs，列出作业名、job_id 和结果文件名。只读取，不提交新作业。切换模型后先尝试使用上一组标识读取，记录返回码，再取当前标识重读。
+
+Thermal 中只有 Run。Mechanical 中有 Run 与 Push，两个 Run 的 job_id 不同。跨模型用旧会话读取应得到 SESSION_MISMATCH。对照[视口记录](p0-e06d/linked.csv)中的模型、作业名与编号，区分重名作业。同一模型中选择不同视口无需假定会话已失效。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接
