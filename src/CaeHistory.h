@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeNumericForm.h"
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -169,19 +170,28 @@ inline QList<Unit> compatible(QString name) {
 // cannot silently validate a partial plot or comparison.
 struct Reader {
   QFile file;
-  int column;
-  QPointF point;
+  int column, imaginary = -1;
+  NumericForm form;
+  QPointF point, pair;
+  bool frequency = false;
   bool valid = false, started = false;
   QString error;
-  Reader(QString path, QString field) : file(path) {
+  Reader(QString path, QString field, QString axis = "time",
+         bool paired = false, NumericForm numeric = {})
+      : file(path), form(numeric), frequency(axis == "frequency") {
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
       error = "无法读取 CSV";
       return;
     }
     auto fields = QString::fromUtf8(file.readLine()).trimmed().split(',');
-    column = fields.indexOf(field);
-    if (column < 1 || fields.first() != "time" || fields.count(field) != 1) {
-      error = "要求 time 为首列且变量唯一";
+    auto real = paired ? field + ".real" : field;
+    column = fields.indexOf(real);
+    if (paired)
+      imaginary = fields.indexOf(field + ".imag");
+    if (column < 1 || fields.first() != axis || fields.count(real) != 1 ||
+        (paired && (imaginary < 1 || fields.count(field + ".imag") != 1 ||
+                    fields.contains(field)))) {
+      error = "请检查历史输出首列与变量配对，列名必须唯一";
       return;
     }
     next();
@@ -196,9 +206,20 @@ struct Reader {
       bool a, b;
       double x = cells.first().toDouble(&a),
              y = cells.value(column).toDouble(&b);
+      if (imaginary >= 0) {
+        bool ok;
+        double im = cells.value(imaginary).toDouble(&ok);
+        if (!ok || !b || !std::isfinite(im) || !std::isfinite(y)) {
+          error = "复数实部、虚部必须同时为有限数值";
+          return;
+        }
+        pair = {y, im};
+        y = form.value(pair);
+      }
       if (!a || !b || !std::isfinite(x) || !std::isfinite(y) ||
           (started && x <= point.x())) {
-        error = "数据无效或时间未严格递增";
+        error =
+            frequency ? "数据无效或频率未严格递增" : "数据无效或时间未严格递增";
         return;
       }
       point = {x, y};

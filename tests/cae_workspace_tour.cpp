@@ -109,7 +109,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "tracker",
                               "combine",
                               "process",
-                              "filter"}[scenario],
+                              "filter",
+                              "numeric"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -141,7 +142,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 53   ? "E06K"
+      qInfo().noquote() << (scenario == 54   ? "E06L"
+                            : scenario == 53 ? "E06K"
                             : scenario == 52 ? "E06J"
                             : scenario == 51 ? "E06I"
                             : scenario == 50 ? "E06H"
@@ -570,6 +572,176 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 54) {
+    auto action = [&](QString id) {
+      auto a = findChild<QAction *>(id);
+      check(a && a->isEnabled(), "action " + id);
+      a->trigger();
+      wait();
+    };
+    auto radio = [&](QString id) {
+      auto b = get(id);
+      click(b, {9, b->height() / 2});
+    };
+    mark(
+        "打开合成频率扫描工程。作业管理器 → Response → 结果，直接读取历史输出");
+    QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06l/";
+    for (QString name : {"sweep.gmp.yaml", "sweep.csv"})
+      check(QFile::copy(docs + name, dir + "/" + name), "copy " + name);
+    check(load_project(dir + "/sweep.gmp.yaml"), "frequency sweep");
+    auto args = scope();
+    args["kind"] = "Jobs";
+    auto readJobs = [&] {
+      return native_model_rpc("cae_model_read", args)["objects"].toArray();
+    };
+    auto initial = readJobs();
+    auto rev = model_session_.revision();
+    check(initial.size() == 1 &&
+              initial.at(0)["params"]["job_id"] == "example_frequency_sweep",
+          "job id");
+    auto &repo = cae_xy_->data();
+    module(10);
+    button("caeJobs");
+    cell(0, 0);
+    button("caeResults");
+    auto list = qobject_cast<QListWidget *>(get("historyVariables"));
+    check(list->count() == 3 && get("historyNumericForm") &&
+              cae_xy_->numericForm().mode == history::NumericForm::Real,
+          "three variables, default real");
+    mark("实部与虚部按名称配对。选择 U1，绘制默认实部。频率单位 Hz，位移单位 "
+         "mm");
+    input("historyFilter", "U1");
+    button("historyPlot");
+    auto temp = cae_xy_->plotted().value(0);
+    auto save = [&](QString key) {
+      button("historySave");
+      input("xySaveName", key);
+      button("xySaveOK");
+      check(repo.contains(key) && !repo.value(key).temporary, "save " + key);
+    };
+    save("Real");
+    button("historyClose");
+    check(repo.value(temp).temporary && !repo.value(temp).timed() &&
+              repo.value(temp).xLabel == "频率 Hz",
+          "frequency axis");
+    auto initialPoints = repo.value("Real").points;
+    QFile f(dir + "/numeric.csv");
+    check(f.open(QIODevice::WriteOnly), "trace");
+    QTextStream out(&f);
+    out.setRealNumberPrecision(17);
+    out << "name,frequency,value\n";
+    auto capture = [&](QString key, double expected) {
+      auto series = repo.value(temp);
+      check(series.points.size() == 9 &&
+                std::abs(series.points[1].y() - expected) < 1.e-9 &&
+                series.points[1].x() == 20 &&
+                repo.value("Real").points == initialPoints,
+            "numeric " + key);
+      check(series.yLabel.contains(key == "Phase" ? "°" : "mm"), "unit " + key);
+      for (auto p : series.points)
+        out << key << "," << p.x() << "," << p.y() << "\n";
+      wait(1180);
+    };
+    capture("Real", 3);
+    mark("结果 → 选项 → 复数形式。选择幅值并应用，20 Hz 处由 3 和 4 得到 5 mm");
+    action("resultOptionsAction");
+    auto change = [&](int mode, QString label, double expected) {
+      radio("numericForm" + QString::number(mode));
+      button("resultOptionsApply");
+      capture(label, expected);
+    };
+    change(0, "Mag", 5);
+    mark("选择相位角。20 Hz 为 53.13°，40 Hz 为 126.87°，纵轴改为度");
+    change(1, "Phase", 53.13010235415598);
+    mark("切到虚部。20 Hz 处为 4 mm，60 Hz 处为 −4 mm");
+    change(3, "Imag", 4);
+    auto imag = repo.value(temp).points;
+    mark("选择指定角度的值，输入 −90° 并应用。与刚才的虚部逐点相同");
+    radio("numericForm4");
+    auto angle = qobject_cast<QDoubleSpinBox *>(get("complexAngle"));
+    check(angle->isEnabled(), "enabled angle");
+    angle->setValue(-90);
+    wait(560);
+    button("resultOptionsApply");
+    capture("Minus90", 4);
+    check(repo.value(temp).points == imag, "angle minus 90");
+    mark("改为 45°。20 Hz 的投影为 −0.7071 mm，注意虚部前的负号");
+    angle->setValue(45);
+    wait(560);
+    button("resultOptionsApply");
+    capture("Angle45", -std::sqrt(.5));
+    mark("最小值包络取负幅值，30 Hz 的最低点为 −7 mm");
+    change(5, "Min", -5);
+    check(!angle->isEnabled(), "disabled angle");
+    mark("最大值包络取正幅值，30 Hz 的峰值为 7 mm");
+    change(6, "Max", 5);
+    mark("最大绝对值包络与标量幅值重合。选中实部后取消，保留上次应用的形式");
+    change(7, "MaxAbs", 5);
+    radio("numericForm2");
+    button("resultOptionsCancel");
+    check(cae_xy_->numericForm().mode == history::NumericForm::AbsMaximum,
+          "cancel");
+    mark("工具 → XY 数据 → 创建，继续读取同一作业。将当前包络另存为 Peak");
+    action("xyCreateAction");
+    button("xyContinue");
+    input("historyFilter", "U1");
+    save("Peak");
+    check(repo.value("Peak").points == repo.value(temp).points, "snapshot");
+    button("historyClose");
+    mark("恢复实部并确定。临时曲线刷新，已保存的 Peak 仍为包络");
+    action("resultOptionsAction");
+    radio("numericForm2");
+    button("resultOptionsOK");
+    check(repo.value(temp).points == initialPoints &&
+              repo.value("Peak").points[1].y() == 5,
+          "frozen");
+    wait(900);
+    mark("再次打开历史输出，读取普通标量 Force。实数列保持 20 N");
+    action("resultHistoryAction");
+    input("historyFilter", "Force");
+    save("Force");
+    button("historyClose");
+    check(repo.value("Force").points[1].y() == 20 &&
+              repo.value("Force").yLabel == "Force N",
+          "real scalar");
+    mark("在 XY 数据管理器叠加 Real 和 Peak，比较同一频率处的实部与包络");
+    action("xyManagerAction");
+    auto saved = qobject_cast<QListWidget *>(get("xyList"));
+    check(saved->count() == 3, "saved only");
+    auto pick = [&](QString key, bool also) {
+      auto row = saved->findItems(key, Qt::MatchExactly).value(0);
+      check(row != nullptr, key);
+      if (also)
+        row->setSelected(true);
+      else
+        click(saved->viewport(), saved->visualItemRect(row).center());
+      wait(400);
+    };
+    pick("Real", false);
+    pick("Peak", true);
+    button("xyPlot");
+    button("xyClose");
+    wait(1900);
+    auto chart = get("xyChart");
+    qInfo() << "E06L chart" << chart->property("plotArea")
+            << chart->mapTo(this, QPoint()) << chart->property("curveColors");
+    check(!repo.contains(temp) && cae_xy_->plotted().size() == 2,
+          "temporary lifetime");
+    mark("回读原始作业，确认模型版本未变。进入交换做 MCP 只读自测");
+    check(readJobs() == initial && model_session_.revision() == rev,
+          "MCP job immutable");
+    module(8);
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E06L PASS frequency history, eight forms, nine traces, "
+          "apply/cancel, session, real-only, frozen curves, MCP");
+    qInfo("cae_ui_e06_numeric PASS");
+    return;
+  }
   if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
       scenario == 50 || scenario == 51 || scenario == 52 || scenario == 53) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"

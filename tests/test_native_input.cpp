@@ -14,6 +14,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QSet>
+#include <QTemporaryFile>
 
 using namespace gmp;
 #define CHECK(x) do { if (!(x)) { qCritical("Line %d: %s", __LINE__, #x); return 1; } } while (0)
@@ -357,6 +358,64 @@ int main(int argc, char** argv) {
       CHECK(!run(expr) && out.points == before);
     qInfo("E06K PASS 11 filters, cutoff gains, forward phase, five boundaries, "
           "irregular grids, alias rejection and 13 atomic failures");
+  }
+  {
+    using Form = history::NumericForm;
+    auto close = [](double a, double b) { return std::abs(a - b) < 1.e-10; };
+    Form form;
+    CHECK(form.mode == Form::Real && form.value({-3, 4}) == -3);
+    form.mode = Form::AtAngle;
+    for (auto pair : QList<QPair<double, double>>{{0, 3},
+                                                  {90, -4},
+                                                  {-90, 4},
+                                                  {180, -3},
+                                                  {270, 4},
+                                                  {45, -std::sqrt(.5)}}) {
+      form.angle = pair.first;
+      CHECK(close(form.value({3, 4}), pair.second));
+    }
+    form.mode = Form::Phase;
+    CHECK(close(form.value({0, -4}), -90) && close(form.value({-1, 1}), 135) &&
+          close(form.value({-1, -1}), -135) && form.value({0, 0}) == 0);
+    CHECK(form.axis("U1", "mm").contains("°") &&
+          !form.axis("U1", "mm").contains("mm"));
+    for (auto mode : {Form::Magnitude, Form::Maximum, Form::AbsMaximum,
+                      Form::Minimum, Form::Imaginary}) {
+      form.mode = mode;
+      CHECK(form.value({-3, -4}) == (mode == Form::Minimum     ? -5
+                                     : mode == Form::Imaginary ? -4
+                                                               : 5));
+    }
+    for (QString header :
+         {"frequency,U.real", "time,U.imag", "time,U,U.real,U.imag",
+          "frequency,U.real,U.real,U.imag", "time,.real,.imag", "time,A,A",
+          "freq,A"}) {
+      CHECK(!history::Columns(header.split(',')).error.isEmpty());
+    }
+    history::Columns schema({"frequency", "X.imag", "Y", "X.real"});
+    CHECK(schema.error.isEmpty() && schema.frequency() &&
+          schema.paired.contains("X") && schema.names.size() == 2);
+    auto read = [](QByteArray csv, QString field, bool paired, QString axis) {
+      QTemporaryFile file;
+      if (!file.open() || file.write(csv) != csv.size() || !file.flush())
+        return QList<QPointF>();
+      file.close();
+      return history::Reader(file.fileName(), field, axis, paired,
+                             {Form::Magnitude, 0})
+          .plot();
+    };
+    auto csv = QByteArray("frequency,X.imag,Y,X.real\n2,-4,-5,3\n4,0,-3,1\n");
+    CHECK(
+        (read(csv, "X", true, "frequency") == QList<QPointF>{{2, 5}, {4, 1}}));
+    CHECK((read(csv, "Y", false, "frequency") ==
+           QList<QPointF>{{2, -5}, {4, -3}}));
+    CHECK((read("time,A\n1,-1\n2,-2\n", "A", false, "time") ==
+           QList<QPointF>{{1, -1}, {2, -2}}));
+    for (auto tail :
+         {"5,,2,3\n", "5,1,2,nan\n", "4,1,2,2\n", "6,inf,1,1\n", "5,1,2\n"})
+      CHECK(read(csv + tail, "X", true, "frequency").isEmpty());
+    qInfo("E06L PASS eight numeric forms, quadrant signs, paired columns, "
+          "real-only values, five invalid tails and seven malformed headers");
   }
   {
     xy::Series samples;

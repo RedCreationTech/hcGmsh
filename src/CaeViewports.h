@@ -444,6 +444,7 @@ class CaeViewports final : public QObject {
   QList<int> movieCharts() const;
   xy::Tracker tracker;
   QPointer<QDialog> historyWindow;
+  QString historyJob;
   bool prepareMovie(const animation::Options &, animation::Sequence &) const;
   bool movieEvent(MainWindow::PlaybackEvent);
   void movieFrame(int);
@@ -1256,6 +1257,14 @@ public:
   history::ActiveFrames selection() const;
   void editFrames();
   void historyOutput();
+  void openHistoryJob(QString name) {
+    if (historyWindow)
+      historyWindow->close();
+    historyWindow.clear();
+    w->viewer_->clear_stage_data();
+    historyJob = name;
+    historyOutput();
+  }
   void bindSymbols(vtkGlyph3DMapper *);
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)
       : QObject(host), w(host), activate(std::move(fn)) {
@@ -1267,6 +1276,10 @@ public:
     w->result_frames_menu_ = [this](auto m, auto item) {
       return frameMenu(m, item);
     };
+    connect(w->viewer_, &VtkViewer::viewportSourceChanging, this,
+            [this] { historyJob.clear(); });
+    connect(w, &MainWindow::modelAboutToChange, this,
+            [this] { historyJob.clear(); });
     watch(w->viewer_);
     menu = new QMenu("视口", w);
     menu->setObjectName("viewportMenu");

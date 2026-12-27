@@ -1,0 +1,118 @@
+{
+  "movie": "E06L.mp4",
+  "sha256": "a6241a27f3360de4d91d54e34df3d25fa698867fee2a28fd36f6ac8941d59e57",
+  "groups": [
+    {
+      "id": "numeric",
+      "title": "复数历史输出",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06L-01",
+      "group": "numeric",
+      "title": "打开合成频率扫描工程。作业管理器 → Response → 结果，直接读取历史输出",
+      "start": 0.0,
+      "end": 2.5
+    },
+    {
+      "id": "E06L-02",
+      "group": "numeric",
+      "title": "实部与虚部按名称配对。选择 U1，绘制默认实部。频率单位 Hz，位移单位 mm",
+      "start": 2.5,
+      "end": 7.5
+    },
+    {
+      "id": "E06L-03",
+      "group": "numeric",
+      "title": "结果 → 选项 → 复数形式。选择幅值并应用，20 Hz 处由 3 和 4 得到 5 mm",
+      "start": 7.5,
+      "end": 10.6
+    },
+    {
+      "id": "E06L-04",
+      "group": "numeric",
+      "title": "选择相位角。20 Hz 为 53.13°，40 Hz 为 126.87°，纵轴改为度",
+      "start": 10.6,
+      "end": 13.0
+    },
+    {
+      "id": "E06L-05",
+      "group": "numeric",
+      "title": "切到虚部。20 Hz 处为 4 mm，60 Hz 处为 −4 mm",
+      "start": 13.0,
+      "end": 15.4
+    },
+    {
+      "id": "E06L-06",
+      "group": "numeric",
+      "title": "选择指定角度的值，输入 −90° 并应用。与刚才的虚部逐点相同",
+      "start": 15.4,
+      "end": 18.4
+    },
+    {
+      "id": "E06L-07",
+      "group": "numeric",
+      "title": "改为 45°。20 Hz 的投影为 −0.7071 mm，注意虚部前的负号",
+      "start": 18.4,
+      "end": 20.85
+    },
+    {
+      "id": "E06L-08",
+      "group": "numeric",
+      "title": "最小值包络取负幅值，30 Hz 的最低点为 −7 mm",
+      "start": 20.85,
+      "end": 23.3
+    },
+    {
+      "id": "E06L-09",
+      "group": "numeric",
+      "title": "最大值包络取正幅值，30 Hz 的峰值为 7 mm",
+      "start": 23.3,
+      "end": 25.7
+    },
+    {
+      "id": "E06L-10",
+      "group": "numeric",
+      "title": "最大绝对值包络与标量幅值重合。选中实部后取消，保留上次应用的形式",
+      "start": 25.7,
+      "end": 29.35
+    },
+    {
+      "id": "E06L-11",
+      "group": "numeric",
+      "title": "工具 → XY 数据 → 创建，继续读取同一作业。将当前包络另存为 Peak",
+      "start": 29.35,
+      "end": 34.45
+    },
+    {
+      "id": "E06L-12",
+      "group": "numeric",
+      "title": "恢复实部并确定。临时曲线刷新，已保存的 Peak 仍为包络",
+      "start": 34.45,
+      "end": 37.25
+    },
+    {
+      "id": "E06L-13",
+      "group": "numeric",
+      "title": "再次打开历史输出，读取普通标量 Force。实数列保持 20 N",
+      "start": 37.25,
+      "end": 41.1
+    },
+    {
+      "id": "E06L-14",
+      "group": "numeric",
+      "title": "在 XY 数据管理器叠加 Real 和 Peak，比较同一频率处的实部与包络",
+      "start": 41.1,
+      "end": 46.35
+    },
+    {
+      "id": "E06L-15",
+      "group": "numeric",
+      "title": "回读原始作业，确认模型版本未变。进入交换做 MCP 只读自测",
+      "start": 46.35,
+      "end": 51.35
+    }
+  ]
+}

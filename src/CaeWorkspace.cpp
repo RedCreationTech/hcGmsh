@@ -1064,8 +1064,7 @@ class CaeWorkspace : public QObject {
         submitBtn->setEnabled(ready);
         kill->setEnabled(!running.isEmpty() && running == n &&
                          (!remote || remote->canCancel()));
-        result->setEnabled(d["status"] == "Completed" &&
-                           QFileInfo(d["exodus"].toString()).isFile());
+        result->setEnabled(hasResults(d));
         notice(w->active_model_name_ + "  ·  " + d["description"].toString() +
                "  " + d["job_id"].toString() + "  " + d["reason"].toString());
       };
@@ -3959,9 +3958,9 @@ class CaeWorkspace : public QObject {
     auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
                         [=] { submit(name, resume); });
     retry->setEnabled(running.isEmpty() && !p["archived"].toBool());
-    button(a, "结果", "caeResults", [=] { results(name); })
-        ->setEnabled(p["status"] == "Completed" &&
-                     QFileInfo(p["exodus"].toString()).isFile());
+    button(a, "结果", "caeResults", [=] {
+      results(name);
+    })->setEnabled(hasResults(p));
     button(a, "关闭", "caeBack", [=] { manager("Jobs", name); });
     auto refresh = [=] {
       if (!box || box->property("jobMonitor") != name || progress != table)
@@ -4290,9 +4289,20 @@ class CaeWorkspace : public QObject {
     dialog->setProperty("opening", false);
     sync(v->current_time_step_index());
   }
+  static bool hasResults(const Data &job) {
+    return job.value("status") == "Completed" &&
+           (QFileInfo(job.value("exodus").toString()).isFile() ||
+            QFileInfo(job.value("csv").toString()).isFile());
+  }
   void results(QString name) {
     auto p = data(row("Jobs", name));
     QString file = p["exodus"].toString();
+    if (hasResults(p) && !QFileInfo(file).isFile()) {
+      close();
+      w->module_tabs_->setCurrentIndex(11);
+      panes->openHistoryJob(name);
+      return;
+    }
     if (!QFileInfo(file).isFile() || p["status"] != "Completed") {
       notice("该作业没有可用的场结果");
       return;
@@ -4462,9 +4472,11 @@ class CaeWorkspace : public QObject {
         historyFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
       auto fields =
           QString::fromUtf8(historyFile.readLine()).trimmed().split(',');
+      history::Columns columns(fields);
       auto col = new QComboBox;
       col->setObjectName("caeCurve");
-      col->addItems(fields.mid(1));
+      if (columns.error.isEmpty())
+        col->addItems(columns.names);
       h->addWidget(col);
       auto curve = new Curve;
       h->addWidget(curve);
@@ -4472,21 +4484,30 @@ class CaeWorkspace : public QObject {
       summary->setObjectName("caeCurveValue");
       h->addWidget(summary);
       auto update = [=] {
-        history::Reader reader(csv, col->currentText());
+        bool paired = columns.paired.contains(col->currentText());
+        auto numeric = w->cae_xy_->numericForm();
+        history::Reader reader(csv, col->currentText(), columns.axis, paired,
+                               numeric);
         auto points = reader.plot();
         curve->set(points);
         curve->setProperty("samples", points.size());
         summary->setText(
-            points.empty()
+            !columns.error.isEmpty() ? columns.error
+            : points.empty()
                 ? (reader.error.isEmpty() ? QString("无有效样本")
                                           : reader.error)
                 : QString("%1 = %2 %3   ·   %4 = %5")
-                      .arg(col->currentText())
+                      .arg(paired ? col->currentText() + " · " + numeric.label()
+                                  : col->currentText())
                       .arg(points.last().y(), 0, 'g', 8)
-                      .arg(current.unit(col->currentText()), fields.value(0))
+                      .arg(paired && numeric.mode == history::NumericForm::Phase
+                               ? QString("°")
+                               : current.unit(col->currentText()),
+                           fields.value(0))
                       .arg(points.last().x()));
       };
       connect(col, &QComboBox::currentIndexChanged, box, update);
+      connect(w->cae_xy_, &CaeXYWorkspace::numericFormChanged, box, update);
       update();
     } else
       h->addWidget(new QLabel("未找到配套 CSV"));
@@ -7409,6 +7430,10 @@ public:
     activeAction->setObjectName("resultActiveFramesAction");
     connect(activeAction, &QAction::triggered, panes,
             &CaeViewports::editFrames);
+    auto options = resultMenu->addAction("选项…");
+    options->setObjectName("resultOptionsAction");
+    connect(options, &QAction::triggered, this,
+            [this] { w->cae_xy_->resultOptions(); });
     auto updateMenu = [=](int tab) {
       resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);
     };
@@ -7553,9 +7578,7 @@ public:
                   action->setEnabled(running == name &&
                                      (!remote || remote->canCancel()));
                 if (title == "结果")
-                  action->setEnabled(
-                      p["status"] == "Completed" &&
-                      QFileInfo(p["exodus"].toString()).isFile());
+                  action->setEnabled(hasResults(p));
                 if (title == "编辑" || title == "提交")
                   action->setEnabled(running.isEmpty() &&
                                      !p["archived"].toBool() &&

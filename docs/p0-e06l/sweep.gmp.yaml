@@ -1,0 +1,24 @@
+# Synthetic frequency sweep for UI verification only. No external job.
+schema_version: 2
+version: 2
+model_name: FrequencySweep
+unit_contract:
+  name: SI
+  length: m
+  time: s
+  mass: kg
+  pressure: Pa
+  force: N
+  temperature: K
+model:
+  Jobs:
+    - name: Response
+      kind: Jobs
+      status: ready
+      params:
+        archived: true
+        status: Completed
+        job_id: example_frequency_sweep
+        description: 合成频率扫描 · 仅供复数历史输出验收
+        csv: sweep.csv
+        units: '{"name":"SI","time":"s","frequency":"Hz","history_units":{"U1":"mm","U2":"mm","Force":"N"}}'

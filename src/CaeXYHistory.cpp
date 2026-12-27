@@ -2,6 +2,110 @@
 #include "CaeViewports.h"
 
 namespace gmp {
+QString CaeXYWorkspace::applyNumericForm(history::NumericForm form) {
+  QMap<QString, xy::Series> draft;
+  for (auto it = liveComplex.cbegin(); it != liveComplex.cend(); ++it) {
+    auto s = curves.value(it.key());
+    if (s.points.size() != it->pairs.size())
+      return "临时曲线源数据已变化";
+    for (int j = 0; j < s.points.size(); ++j) {
+      double y = form.value(it->pairs[j]);
+      if (!std::isfinite(y))
+        return "复数投影超出数值范围，已保留当前显示";
+      s.points[j].setY(y);
+    }
+    s.yLabel = form.axis(it->name, it->unit);
+    draft.insert(it.key(), s);
+  }
+  numeric = form;
+  if (!draft.empty()) {
+    curves.insert(draft);
+    renderPlots();
+  }
+  emit numericFormChanged();
+  return {};
+}
+
+void CaeXYWorkspace::resultOptions() {
+  if (resultDialog) {
+    resultDialog->raise();
+    return;
+  }
+  using Form = history::NumericForm;
+  auto d = new QDialog(host, Qt::Tool);
+  resultDialog = d;
+  d->setAttribute(Qt::WA_DeleteOnClose);
+  d->setObjectName("resultOptions");
+  d->setWindowTitle("结果选项");
+  auto layout = new QVBoxLayout(d);
+  auto tabs = new QTabWidget;
+  auto page = new QWidget;
+  tabs->addTab(page, "复数形式");
+  layout->addWidget(tabs);
+  auto v = new QVBoxLayout(page);
+  auto group = new QGroupBox("数值形式");
+  v->addWidget(group);
+  auto grid = new QVBoxLayout(group);
+  auto choices = new QButtonGroup(group);
+  auto angle = new QDoubleSpinBox;
+  angle->setObjectName("complexAngle");
+  angle->setRange(-360, 360);
+  angle->setDecimals(6);
+  angle->setSuffix("°");
+  angle->setValue(numeric.angle);
+  angle->setEnabled(numeric.mode == Form::AtAngle);
+  auto labels = Form::names();
+  for (int i = 0; i < labels.size(); ++i) {
+    auto option = new QRadioButton(labels[i]);
+    option->setObjectName("numericForm" + QString::number(i));
+    choices->addButton(option, i);
+    option->setChecked(i == numeric.mode);
+    grid->addWidget(option);
+    if (i == Form::AtAngle) {
+      grid->addWidget(angle);
+      connect(option, &QRadioButton::toggled, angle, &QWidget::setEnabled);
+    }
+  }
+  auto msg = new QLabel;
+  msg->setWordWrap(true);
+  msg->setStyleSheet("color:#a02b1d");
+  v->addWidget(msg);
+  auto buttons =
+      new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
+                           QDialogButtonBox::Cancel);
+  layout->addWidget(buttons);
+  auto set = [&](QDialogButtonBox::StandardButton key, QString id,
+                 QString label) {
+    auto b = buttons->button(key);
+    b->setObjectName(id);
+    b->setText(label);
+    return b;
+  };
+  auto apply = [=] {
+    angle->interpretText();
+    auto error =
+        applyNumericForm({Form::Mode(choices->checkedId()), angle->value()});
+    msg->setText(error);
+    return error.isEmpty();
+  };
+  connect(set(QDialogButtonBox::Ok, "resultOptionsOK", "确定"),
+          &QPushButton::clicked, d, [=] {
+            if (apply())
+              d->accept();
+          });
+  connect(set(QDialogButtonBox::Apply, "resultOptionsApply", "应用"),
+          &QPushButton::clicked, d, [=] { apply(); });
+  connect(set(QDialogButtonBox::Cancel, "resultOptionsCancel", "取消"),
+          &QPushButton::clicked, d, &QDialog::reject);
+  connect(host->module_tabs_, &QTabBar::currentChanged, d, [=](int tab) {
+    if (tab != 11 && tab != 12)
+      d->reject();
+  });
+  d->resize(272, d->sizeHint().height());
+  d->move(host->mapToGlobal(QPoint(4, 112)));
+  d->show();
+}
+
 void CaeViewports::historyOutput() {
   if (historyWindow) {
     historyWindow->raise();
@@ -9,7 +113,7 @@ void CaeViewports::historyOutput() {
   }
   const auto model = w->active_model_name_;
   const auto file = w->viewer_->current_file();
-  auto job = lookup(model, file);
+  auto job = lookup(model, file, file.isEmpty() ? historyJob : QString());
   auto csv = job.params.value("csv").toString();
   if (csv.isEmpty() && !file.isEmpty()) {
     QFileInfo path(file);
@@ -23,14 +127,17 @@ void CaeViewports::historyOutput() {
     unavailable("请先打开含历史输出的作业结果。");
     return;
   }
-  auto fields = QString::fromUtf8(input.readLine()).trimmed().split(',');
-  if (fields.size() < 2 || fields.first() != "time") {
-    unavailable("历史输出要求 time 为首列。");
+  history::Columns columns(
+      QString::fromUtf8(input.readLine()).trimmed().split(','));
+  if (!columns.error.isEmpty()) {
+    unavailable(columns.error);
     return;
   }
-  fields.removeFirst();
+  auto fields = columns.names;
   fields.sort(Qt::CaseInsensitive);
-  history::Reader source(csv, fields.first());
+  const bool frequency = columns.frequency();
+  history::Reader source(csv, fields.first(), columns.axis,
+                         columns.paired.contains(fields.first()));
   std::vector<double> times;
   for (; source.valid; source.next())
     times.push_back(source.point.x());
@@ -40,7 +147,8 @@ void CaeViewports::historyOutput() {
     return;
   }
   auto data = std::make_shared<history::ActiveFrames>(
-      job.params.value("step_times").toByteArray(), times);
+      frequency ? QByteArray() : job.params.value("step_times").toByteArray(),
+      times);
   const auto contract =
       QJsonDocument::fromJson(job.params.value("units").toByteArray()).object();
   auto d = new QDialog(w, Qt::Tool);
@@ -58,6 +166,16 @@ void CaeViewports::historyOutput() {
   title->setTextFormat(Qt::PlainText);
   title->setToolTip(csv);
   layout->addWidget(title);
+  if (!columns.paired.empty()) {
+    auto formLabel = new QLabel;
+    formLabel->setObjectName("historyNumericForm");
+    auto updateForm = [=] {
+      formLabel->setText("复数形式 · " + w->cae_xy_->numericForm().label());
+    };
+    connect(w->cae_xy_, &CaeXYWorkspace::numericFormChanged, d, updateForm);
+    updateForm();
+    layout->addWidget(formLabel);
+  }
   auto tabs = new QTabWidget;
   tabs->setObjectName("historyTabs");
   layout->addWidget(tabs);
@@ -72,6 +190,11 @@ void CaeViewports::historyOutput() {
   list->setObjectName("historyVariables");
   list->setSelectionMode(QAbstractItemView::ExtendedSelection);
   list->addItems(fields);
+  for (int i = 0; i < list->count(); ++i) {
+    auto item = list->item(i);
+    if (columns.paired.contains(item->text()))
+      item->setToolTip("复数分量 · 在结果 → 选项中选择数值形式");
+  }
   auto orderOfSelection = std::make_shared<QStringList>();
   connect(list, &QListWidget::itemSelectionChanged, d, [=] {
     QStringList selected;
@@ -117,8 +240,12 @@ void CaeViewports::historyOutput() {
   rows->addRow("帧增量", stride);
   auto basis = new QComboBox;
   basis->setObjectName("historyBasis");
-  basis->addItems({"总时间", "步时间"});
-  rows->addRow("时间基准", basis);
+  if (frequency)
+    basis->addItem("频率");
+  else
+    basis->addItems({"总时间", "步时间"});
+  basis->setEnabled(!frequency);
+  rows->addRow(frequency ? "横坐标" : "时间基准", basis);
   auto info = new QLabel;
   info->setTextFormat(Qt::PlainText);
   info->setWordWrap(true);
@@ -143,20 +270,28 @@ void CaeViewports::historyOutput() {
       return;
     }
     auto repo = w->cae_xy_;
-    auto unit = contract["time"].toString();
+    auto unit = frequency ? contract["frequency"].toString("Hz")
+                          : contract["time"].toString();
+    auto numeric = repo->numericForm();
+    QMap<QString, history::ComplexSamples> live;
     auto timed = basis->currentIndex() == 1;
     QMap<QString, xy::Series> draft;
     QStringList order;
     for (auto name : names) {
-      history::Reader reader(csv, name);
+      bool paired = columns.paired.contains(name);
+      auto yUnit = history::unit(contract, name);
+      history::Reader reader(csv, name, columns.axis, paired, numeric);
+      QList<QPointF> raw;
       QList<QPointF> values;
       for (; reader.valid; reader.next()) {
         if (values.size() >= qsizetype(data->samples.size()) ||
             reader.point.x() != data->samples[values.size()]) {
-          info->setText("历史输出的时间已变化，请重新打开。");
+          info->setText("历史输出的横坐标已变化，请重新打开。");
           return;
         }
         values << reader.point;
+        if (paired && !saveAs)
+          raw << reader.pair;
       }
       if (!reader.error.isEmpty() ||
           values.size() != qsizetype(data->samples.size())) {
@@ -172,16 +307,22 @@ void CaeViewports::historyOutput() {
         if (!draft.contains(key))
           order << key;
         auto &s = draft[key];
-        s.timeAxis = true;
+        s.timeAxis = !frequency;
         s.temporary = !saveAs;
         s.xLabel = basis->currentText() + " " + unit;
-        s.yLabel = name + " " + history::unit(contract, name);
+        s.yLabel =
+            paired ? numeric.axis(name, yUnit) : (name + " " + yUnit).trimmed();
+        if (paired && !saveAs && !live.contains(key))
+          live.insert(key, {name, yUnit, {}});
         for (int i = r.first; i <= r.last; i += stride->value()) {
           auto p = values.at(i);
           if (timed)
             p.rx() -= r.begin;
-          if (s.points.isEmpty() || p.x() > s.points.last().x())
+          if (s.points.isEmpty() || p.x() > s.points.last().x()) {
             s.points << p;
+            if (paired && !saveAs)
+              live[key].pairs << raw.at(i);
+          }
         }
       }
     }
@@ -192,12 +333,14 @@ void CaeViewports::historyOutput() {
     if (saveAs)
       repo->saveXY(d, draft, order, true);
     else {
-      repo->preview(draft, order);
+      repo->preview(draft, order, live);
       info->setText(QString("已绘制 %1 条临时曲线").arg(order.size()));
     }
   };
   connect(plot, &QPushButton::clicked, d, [=] { read(false); });
   connect(save, &QPushButton::clicked, d, [=] { read(true); });
+  if (!columns.paired.empty())
+    d->move(w->mapToGlobal(QPoint(395, 112)));
   d->show();
 }
 } // namespace gmp

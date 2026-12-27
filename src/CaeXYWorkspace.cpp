@@ -851,6 +851,7 @@ void CaeXYWorkspace::renderPlots() {
     if (it->temporary && !visible.contains(it.key())) {
       for (auto &style : styles)
         style.appearance.remove(it.key());
+      liveComplex.remove(it.key());
       it = curves.erase(it);
     } else
       ++it;

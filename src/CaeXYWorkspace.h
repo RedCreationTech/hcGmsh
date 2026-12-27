@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeNumericForm.h"
 #include "CaeXYCurve.h"
 #include "CaeXYLayout.h"
 #include <QFont>
@@ -69,6 +70,11 @@ struct ChartStyle {
 class MainWindow;
 // Session data lives outside the project, results archives and MCP model.
 class CaeXYWorkspace final : public QObject {
+  Q_OBJECT
+  history::NumericForm numeric;
+  QPointer<QDialog> resultDialog;
+  QMap<QString, history::ComplexSamples> liveComplex;
+  QString applyNumericForm(history::NumericForm form);
   MainWindow *host;
   QWidget *modelView, *chart;
   QMenu *plotMenu;
@@ -83,7 +89,8 @@ class CaeXYWorkspace final : public QObject {
   void updateOperands();
   void saveXY(QDialog *, const QMap<QString, xy::Series> &, const QStringList &,
               bool history);
-  void preview(const QMap<QString, xy::Series> &, const QStringList &);
+  void preview(const QMap<QString, xy::Series> &, const QStringList &,
+               const QMap<QString, history::ComplexSamples> &live = {});
   QAction *axisAction, *chartAction, *legendAction, *curveAction;
   QStringList palette{"#135cb2", "#c53a20", "#007b65",
                       "#793bb1", "#a8630a", "#0d869b"};
@@ -109,6 +116,9 @@ class CaeXYWorkspace final : public QObject {
 
 public:
   CaeXYWorkspace(MainWindow *w, QWidget *model);
+  void resultOptions();
+  history::NumericForm numericForm() const { return numeric; }
+  Q_SIGNAL void numericFormChanged();
   void fromTable(QTableWidget *grid);
   void manage(QString focus = {});
   void plot(QStringList names);

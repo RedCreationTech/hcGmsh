@@ -694,6 +694,14 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 
 预期作业 job_20261227_091143_ng3w2k，场图 7 帧。U 为原始位移。Mix、BW、Thin 为 GUI 合成与处理结果，分别为 193、193、49 点，第 2.5 秒依次约为 0.6、0.999984 和 0.999975。只读 MCP 检查原作业身份与会话，曲线从本次导出的表格取得。见[自测回执](p0-e06k/checks.txt)。
 
+### BB　只读核对复数历史数据和投影结果
+
+打开 [E06L 复数历史输出](p0-e06l/index.html)同目录的 [sweep.gmp.yaml](p0-e06l/sweep.gmp.yaml)，保留[原始输入](p0-e06l/sweep.csv)和[投影表](p0-e06l/numeric.csv)。
+
+> 用 cae_session_get 和 cae_model_read 只读确认 FrequencySweep / Response 及版本。读取配对列 U1.real 和 U1.imag，在 20 Hz 计算幅值、相位及 −90° 投影，逐项对照 numeric.csv。区分 Hz 和时间。不要提交计算。
+
+应读到示例编号 example_frequency_sweep。这是本地合成作业，未连接远端求解器。幅值 5 mm，相位约 53.13°，−90° 为 4 mm。MCP 只读自测核对作业与版本，数值来自文件，未通过会话接口导出曲线。见[回执](p0-e06l/checks.txt)。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

@@ -6,8 +6,9 @@
 #include <QtWidgets>
 
 namespace gmp {
-void CaeXYWorkspace::preview(const QMap<QString, xy::Series> &draft,
-                             const QStringList &order) {
+void CaeXYWorkspace::preview(
+    const QMap<QString, xy::Series> &draft, const QStringList &order,
+    const QMap<QString, history::ComplexSamples> &live) {
   QStringList names;
   int number = 0;
   for (const auto &key : order) {
@@ -18,6 +19,8 @@ void CaeXYWorkspace::preview(const QMap<QString, xy::Series> &draft,
     auto series = draft.value(key);
     series.temporary = true;
     curves.insert(name, series);
+    if (live.contains(key))
+      liveComplex.insert(name, live.value(key));
     names << name;
   }
   plot(names);
