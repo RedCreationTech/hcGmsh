@@ -421,6 +421,43 @@ void transformSurface(vtkPolyData *surface, const Target &target,
   }
 }
 
+namespace {
+vtkDataArray *cellVector(vtkDataSetAttributes *data, const QString &key) {
+  auto a = data->GetArray(key.toUtf8().constData());
+  return a && a->GetNumberOfComponents() == 3 ? a : nullptr;
+}
+
+// One signed arrow per volume cell, independent of exterior face count.
+// Rotate both phasors at the physical centroid before taking a numeric form.
+struct VectorArrow {
+  std::array<double, 3> direction{};
+  double value = 0;
+  bool project(vtkDataArray *real, vtkDataArray *imag, vtkIdType i,
+               const Basis &basis, const Options &opts, double &cycleBound) {
+    std::array<double, 3> re, im{};
+    real->GetTuple(i, re.data());
+    if (imag)
+      imag->GetTuple(i, im.data());
+    double bound = 0;
+    for (int j = 0; j < 3; ++j) {
+      if (opts.quantity >= 0 && j != opts.quantity)
+        continue;
+      const double a = dot(basis[j], re), b = dot(basis[j], im);
+      const double c = opts.factor * (imag ? opts.form.value({a, b}) : a);
+      if (!std::isfinite(c))
+        return false;
+      value = opts.quantity < 0 ? std::hypot(value, c) : c;
+      bound = std::hypot(bound, a, b);
+      for (int k = 0; k < 3; ++k)
+        direction[k] += c * basis[j][k];
+    }
+    if (imag)
+      cycleBound = std::max(cycleBound, bound);
+    return true;
+  }
+};
+} // namespace
+
 QStringList fields(vtkMultiBlockDataSet *mesh) {
   QStringList names;
   for (auto grid : blocks(mesh))
@@ -430,6 +467,21 @@ QStringList fields(vtkMultiBlockDataSet *mesh) {
         data = grid->GetCellData();
       for (int i = 0; i < data->GetNumberOfArrays(); ++i) {
         QString field = QString::fromUtf8(data->GetArrayName(i));
+        if (!node && !field.startsWith("__gmp_") && cellVector(data, field)) {
+          const bool complex =
+              field.endsWith(".real") || field.endsWith(".imag");
+          if (complex) {
+            field.chop(5);
+            if (field.isEmpty() || data->HasArray(field.toUtf8().constData()) ||
+                !cellVector(data, field + ".real") ||
+                !cellVector(data, field + ".imag"))
+              continue;
+          }
+          const auto key = (complex ? "vphase:C:" : "vector:C:") + field;
+          if (!names.contains(key))
+            names << key;
+          continue;
+        }
         bool paired = field.endsWith("11.real");
         if (paired)
           field.chop(5);
@@ -453,6 +505,9 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
               vtkPolyData *output, double &cycleBound) {
   cycleBound = 0;
   const bool paired = isComplex(opts.field);
+  const bool vectorPlot = isCellVector(opts.field);
+  if (vectorPlot && (opts.quantity < -1 || opts.quantity > 2))
+    return false;
   const bool nodal = atNodes(opts.field);
   const bool direct = opts.quantity >= AllDirect;
   vtkNew<vtkPoints> points;
@@ -467,13 +522,21 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
     vtkDataSetAttributes *data = pd;
     if (!nodal)
       data = grid->GetCellData();
-    auto arrays = find(data, name(opts.field), paired ? ".real" : "");
-    auto imag = paired ? find(data, name(opts.field), ".imag") : Six{};
-    if (!arrays[0] || (paired && !imag[0]))
-      continue;
     const auto count =
         nodal ? grid->GetNumberOfPoints() : grid->GetNumberOfCells();
-    for (int j = 0; j < 6; ++j)
+    Six arrays{}, imag{};
+    if (vectorPlot) {
+      arrays[0] = cellVector(data, name(opts.field) + (paired ? ".real" : ""));
+      if (paired)
+        imag[0] = cellVector(data, name(opts.field) + ".imag");
+    } else {
+      arrays = find(data, name(opts.field), paired ? ".real" : "");
+      if (paired)
+        imag = find(data, name(opts.field), ".imag");
+    }
+    if (!arrays[0] || (paired && !imag[0]))
+      continue;
+    for (int j = 0; j < (vectorPlot ? 1 : 6); ++j)
       if (arrays[j]->GetNumberOfTuples() != count ||
           (paired && imag[j]->GetNumberOfTuples() != count))
         return false;
@@ -523,28 +586,36 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
         target = opts.space->at(position);
       }
       Frame frame;
-      const auto source = local.axes(i);
-      if (!project(arrays, imag, i, opts, frame, cycleBound, source, target,
-                   local.engineering))
-        continue;
-      const auto &display = target ? *target : source;
-      // Glyph vectors always live in the world coordinates of the viewport.
-      for (int k = 0; k < 3; ++k) {
-        double world[3] = {};
-        for (int j = 0; j < 3; ++j)
-          for (int a = 0; a < 3; ++a)
-            world[j] += display[a][j] * frame.axis[a][k];
-        for (int j = 0; j < 3; ++j)
-          frame.axis[j][k] = world[j];
-      }
+      VectorArrow vectorArrow;
       int first = 0, last = 3;
-      if (opts.quantity != AllPrincipal && opts.quantity != AllDirect) {
-        first = direct ? opts.quantity - D11 : opts.quantity;
-        if (opts.quantity == AbsMax)
-          first = frame.dominant();
-        if (first < 0 || first > 2)
-          return false;
-        last = first + 1;
+      if (vectorPlot) {
+        if (!vectorArrow.project(arrays[0], imag[0], i,
+                                 target ? *target : globalAxes, opts,
+                                 cycleBound))
+          continue;
+      } else {
+        const auto source = local.axes(i);
+        if (!project(arrays, imag, i, opts, frame, cycleBound, source, target,
+                     local.engineering))
+          continue;
+        const auto &display = target ? *target : source;
+        // Glyph vectors always live in the world coordinates of the viewport.
+        for (int k = 0; k < 3; ++k) {
+          double world[3] = {};
+          for (int j = 0; j < 3; ++j)
+            for (int a = 0; a < 3; ++a)
+              world[j] += display[a][j] * frame.axis[a][k];
+          for (int j = 0; j < 3; ++j)
+            frame.axis[j][k] = world[j];
+        }
+        if (opts.quantity != AllPrincipal && opts.quantity != AllDirect) {
+          first = direct ? opts.quantity - D11 : opts.quantity;
+          if (opts.quantity == AbsMax)
+            first = frame.dominant();
+          if (first < 0 || first > 2)
+            return false;
+          last = first + 1;
+        }
       }
       if (opts.warped) {
         for (int j = 0; j < (nodal ? 1 : cell->GetNumberOfPoints()); ++j) {
@@ -568,6 +639,15 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
         if (!std::isfinite(center[0]) || !std::isfinite(center[1]) ||
             !std::isfinite(center[2]))
           continue;
+        if (vectorPlot) {
+          auto arrow = vectorArrow.direction;
+          if (warp && opts.rigid)
+            opts.rigid->rotate(arrow.data());
+          points->InsertNextPoint(center);
+          axes->InsertNextTuple(arrow.data());
+          values->InsertNextValue(vectorArrow.value);
+          continue;
+        }
         for (int k = first; k < last; ++k)
           for (int sign : {1, -1}) {
             points->InsertNextPoint(center);
@@ -584,8 +664,10 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
   }
   output->Initialize();
   output->SetPoints(points);
-  for (auto a : {axes.GetPointer(), values.GetPointer(), heads.GetPointer()})
-    output->GetPointData()->AddArray(a);
+  output->GetPointData()->AddArray(axes);
+  output->GetPointData()->AddArray(values);
+  if (!vectorPlot)
+    output->GetPointData()->AddArray(heads);
   return points->GetNumberOfPoints() > 0;
 }
 } // namespace gmp::tensor

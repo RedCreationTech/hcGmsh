@@ -107,7 +107,7 @@ void CaeViewports::syncFieldBar() {
       component = spec.component;
     }
     for (auto name : symbolNames(v)) {
-      if (kind == 1 && tensor::isTensor(name))
+      if (kind == 1 && (tensor::isTensor(name) || tensor::isCellVector(name)))
         continue;
       variableBox->addItem((geom && geom->contains("P:" + name) ? "* " : "") +
                                tensor::label(name),
@@ -124,7 +124,7 @@ void CaeViewports::syncFieldBar() {
   } else if (count) {
     refinement->addItem(kind == 0 ? "Magnitude" : "RESULTANT", -1);
     for (int i = 0; i < count; ++i)
-      refinement->addItem(field + QString::number(i + 1), i);
+      refinement->addItem(tensor::name(field) + QString::number(i + 1), i);
     refinement->setCurrentIndex(component + 1);
   }
   refinement->setEnabled(count > 0);

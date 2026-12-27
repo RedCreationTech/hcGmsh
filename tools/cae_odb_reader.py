@@ -891,6 +891,7 @@ def convert(odb, target, deck=None):
         db.write(f, records())
     return dict(steps=steps, nodal_count=count, nodal_error=error, deck_files=files,
                 tensor_fields=[k for k, v in specs.items() if v[4]],
+                element_vectors=[k for k, v in specs.items() if not v[0] and v[2]],
                 nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
                 angular_fields=[k for k, v in specs.items()
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],

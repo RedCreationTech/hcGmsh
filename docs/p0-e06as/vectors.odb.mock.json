@@ -1,0 +1,93 @@
+{
+  "fixture": "Simulated odbAccess, two-component complex V and real HFL at element centers",
+  "instances": [
+    "West-1",
+    "East-1"
+  ],
+  "bricks": [
+    31,
+    41,
+    51,
+    61
+  ],
+  "types": [
+    "C3D8R",
+    "C3D8",
+    "C3D8R",
+    "C3D8"
+  ],
+  "steps": {
+    "Load": [
+      [
+        0,
+        0
+      ],
+      [
+        0.5,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "Release": [
+      [
+        0,
+        3
+      ],
+      [
+        0.25,
+        1.5
+      ],
+      [
+        1,
+        0.5
+      ]
+    ]
+  },
+  "orphan": 901,
+  "tensor_cases": {
+    "normal": [
+      3,
+      10,
+      24,
+      -32
+    ],
+    "hydrostatic": [
+      2,
+      4,
+      11,
+      18
+    ],
+    "angles": [
+      0,
+      90,
+      0,
+      0
+    ],
+    "weights": [
+      1,
+      10
+    ],
+    "engineering_shear": 8,
+    "imaginary": [
+      4,
+      12,
+      21,
+      35
+    ],
+    "imaginary_shear": 6,
+    "heat_flux": [
+      1,
+      -2,
+      3
+    ]
+  },
+  "reference_angle": 45,
+  "curved": {
+    "Ball": "SPHERICAL",
+    "Ring": "CYLINDRICAL"
+  },
+  "coordinates": true
+}

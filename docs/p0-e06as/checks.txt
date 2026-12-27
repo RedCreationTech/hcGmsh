@@ -1,0 +1,9 @@
+cae_ui_e06_cell_vectors
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AS PASS centroid vector symbols, real and complex, projections, harmonic, scale, shape overlay, display groups and MCP
+cae_ui_e06_cell_vectors PASS
+E06AS PASS 17 states, 152 vector arrows, 464 lateral facets
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06T PASS complex stress, eight forms, nodal and centroid, harmonic rotation, restore, frame change and MCP
+cae_ui_e06_phasors PASS
+E06T PASS 23 states, 1849 arrow pairs, closed-form rotating axes, stress, deformation, harmonic bound and static restore

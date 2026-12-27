@@ -11,16 +11,24 @@ class vtkPolyData;
 namespace gmp::tensor {
 // Keep the location in the internal key. A nodal tensor and an element
 // tensor may have the same display name and unrelated values.
-inline bool isComplex(const QString &id) { return id.startsWith("phasor:"); }
+inline bool isCellVector(const QString &id) {
+  return id.startsWith("vector:C:") || id.startsWith("vphase:C:");
+}
+inline bool isComplex(const QString &id) {
+  return id.startsWith("phasor:") || id.startsWith("vphase:C:");
+}
 inline bool isTensor(const QString &id) {
-  return id.startsWith("tensor:") || isComplex(id);
+  return id.startsWith("tensor:") || id.startsWith("phasor:");
 }
 inline bool atNodes(const QString &id) {
-  return !id.startsWith("tensor:C:") && !id.startsWith("phasor:C:");
+  return !isCellVector(id) && !id.startsWith("tensor:C:") &&
+         !id.startsWith("phasor:C:");
 }
-inline QString name(const QString &id) { return isTensor(id) ? id.mid(9) : id; }
+inline QString name(const QString &id) {
+  return isTensor(id) || isCellVector(id) ? id.mid(9) : id;
+}
 inline QString label(const QString &id) {
-  if (!isTensor(id))
+  if (!isTensor(id) && !isCellVector(id))
     return id;
   return (isComplex(id) ? "* " : "") + name(id) +
          (atNodes(id) ? " · 节点" : " · 单元形心");

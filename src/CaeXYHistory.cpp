@@ -78,6 +78,7 @@ void CaeXYWorkspace::resultOptions(
   const auto source = database.value("exodus").toString();
   const bool transformable =
       !database.value("tensor_fields").toStringList().isEmpty() ||
+      !database.value("element_vectors").toStringList().isEmpty() ||
       !database.value("nodal_vectors").toStringList().isEmpty();
   auto transform = new QWidget(tabs);
   auto box = new QVBoxLayout(transform);

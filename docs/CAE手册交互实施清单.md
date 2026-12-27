@@ -40,6 +40,7 @@
 | A34 | P1 [谐波动画](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anmharmonicproduce.htm) · [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) | 保持同一帧并联动动画，逐角比较单元和节点。暂停修改静态形式、解除联动后检查视口与图例。 | [E06AP 复测](p0-e06ap/verification.md) · 模拟双视口通过，真实频域库、复杂分区、大库性能和双端待核 |
 | A35 | P1 [结果变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) | 按分量筛选后变更坐标系，比较取消和应用，核对共享节点平均、曲线坐标投影与角度差。 | [E06AQ 复测](p0-e06aq/verification.md) · 模拟双实例通过，真实库、随动轴、壳面、奇点和双端待核 |
 | A36 | P1 [随动坐标系](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ResCsys-sb.htm) · [结果变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 用不同实例的同号节点定义随动轴，隐藏参考点后核对倍率、输出分量、空组和共线恢复。 | [E06AR 复测](p0-e06ar/verification.md) · 正俯视模拟双实例通过，多屏缩放、真实库和双端待核 |
+| A37 | P1 [符号变量](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ressymboltabbtn.htm) · [结果变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 在单元形心显示实数和复数矢量，按局部轴比较合量和分量，核对倍率、谐波、叠加与隔离。 | [E06AS 复测](p0-e06as/verification.md) · 模拟双实例通过，材料方向、积分点、真实库和双端待核 |
 
 ## 后续核验范围
 

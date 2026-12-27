@@ -199,6 +199,7 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
       {"nodal_files", deckFiles.keys()},
       {"nodal_count", report["nodal_count"].toInt()},
       {"nodal_error", report["nodal_error"].toString()},
+      {"element_vectors", report["element_vectors"].toVariant().toStringList()},
       {"nodal_vectors", report["nodal_vectors"].toVariant().toStringList()},
       {"angular_fields", report["angular_fields"].toVariant().toStringList()},
       {"tensor_fields", report["tensor_fields"].toVariant().toStringList()},

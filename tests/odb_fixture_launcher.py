@@ -164,6 +164,21 @@ def add_value_tensors(f, instances, cases, amp):
     f.fieldOutputs["V"] = Obj(name="V", type="VECTOR", isComplex=paired,
         locations=[Obj(position="INTEGRATION_POINT")], componentLabels=("V1","V2") if paired else ("V1","V2","V3"),
         getSubset=lambda **kw: subset(vector=True, **kw))
+    if "heat_flux" in cases:
+        def heat_flux(position, readOnly):
+            assert readOnly and position in ("CENTROID", "ELEMENT_NODAL")
+            rows = []
+            for i, part in enumerate(instances.values()):
+                for j, e in enumerate(part.elements):
+                    factor = (i+1)*(j+1)*amp
+                    for node in e.connectivity if position == "ELEMENT_NODAL" else (None,):
+                        rows.append(Obj(instance=part, position=position, elementLabel=e.label,
+                                        nodeLabel=node, precision="DOUBLE_PRECISION",
+                                        dataDouble=tuple(factor*v for v in cases["heat_flux"])))
+            return Obj(name="HFL", values=rows[::-1])
+        f.fieldOutputs["HFL"] = Obj(name="HFL", type="VECTOR", isComplex=False,
+                                    locations=[Obj(position="CENTROID")],
+                                    componentLabels=("HFL1", "HFL2", "HFL3"), getSubset=heat_flux)
     values = []
     for i, part in enumerate(instances.values()):
         for j, node in enumerate(part.nodes):

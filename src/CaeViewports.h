@@ -388,7 +388,7 @@ class CaeViewports final : public QObject {
               tensor::refinements(sym.name).value(sym.component + 1);
     else if (sym.visible())
       field =
-          sym.name +
+          tensor::name(sym.name) +
           (sym.component < 0 ? QString() : QString::number(sym.component + 1));
     auto contract =
         QJsonDocument::fromJson(result.value("units").toByteArray()).object();

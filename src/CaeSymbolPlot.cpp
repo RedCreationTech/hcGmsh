@@ -351,12 +351,13 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto field =
       surface->GetPointData()->GetArray(spec.name.toUtf8().constData());
   const bool tensorPlot = tensor::isTensor(spec.name);
+  const bool cellVector = tensor::isCellVector(spec.name);
   auto at = ComplexGeometry::angularKey(spec.name, spec.component);
   auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
   auto scalar = geometry && geometry->angularReady()
                     ? surface->GetPointData()->GetArray(at.constData())
                     : nullptr;
-  if (!tensorPlot &&
+  if (!tensorPlot && !cellVector &&
       (!field || field->GetNumberOfComponents() != 3 ||
        field->GetNumberOfTuples() != surface->GetNumberOfPoints())) {
     removeSymbols(v);
@@ -374,9 +375,9 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto base = v->geom_->GetOutput();
   auto &style = tensorPlot ? spec.tensorStyle : spec.style;
   double peak = 0.;
-  QString tensorForm;
+  QString symbolForm;
   layer.glyph->SetSourceIndexing(tensorPlot);
-  if (tensorPlot) {
+  if (tensorPlot || cellVector) {
     tensor::Options opts;
     opts.field = spec.name;
     opts.quantity = spec.component;
@@ -404,14 +405,14 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
         opts.offset[j] = spec.super.delta[spec.super.offset == 1 ? 0 : j];
     double cycleBound = 0;
     if (tensor::isComplex(spec.name)) {
-      if (opts.form.mode == history::NumericForm::Phase &&
+      if (tensorPlot && opts.form.mode == history::NumericForm::Phase &&
           spec.component < tensor::AllDirect)
-        tensorForm = "Real (phase N/A)";
+        symbolForm = "Real (phase N/A)";
       else {
         const QStringList forms = {"Magnitude", "Phase (deg)", "Real",
                                    "Imaginary", "Angle",       "Env Min",
                                    "Env Max",   "Env Max Abs"};
-        tensorForm = opts.form.mode == history::NumericForm::AtAngle
+        symbolForm = opts.form.mode == history::NumericForm::AtAngle
                          ? QString("%1 deg").arg(opts.form.angle)
                          : forms.at(opts.form.mode);
       }
@@ -420,11 +421,12 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
                                          layer.data, cycleBound)) {
       removeSymbols(v);
       if (v == w->viewer_)
-        w->statusBar()->showMessage("此帧缺少可显示的完整张量或位移数据。",
+        w->statusBar()->showMessage("此帧缺少可显示的符号变量或位移数据。",
                                     4000);
       return;
     }
-    layer.glyph->SetSourceIndexArray("Compression");
+    if (tensorPlot)
+      layer.glyph->SetSourceIndexArray("Compression");
     auto fields = layer.data->GetPointData();
     layer.arrows->ShallowCopy(fields->GetArray("SymbolDirection"));
     layer.values->ShallowCopy(fields->GetArray("SymbolValue"));
@@ -535,7 +537,9 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
                      ? 3
                      : 1;
       index = i / (2 * axes * ((spec.plots & Symbols) == Symbols ? 2 : 1));
-    } else
+    } else if (cellVector)
+      index = i / ((spec.plots & Symbols) == Symbols ? 2 : 1);
+    else
       index = i % surface->GetNumberOfPoints();
     quint32 sample = quint32(index + 1) * 2654435761u;
     layer.mask->SetValue(i, std::isfinite(value) && value != 0. &&
@@ -579,7 +583,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   layer.basis(v->renderer_, style, model, style.constant ? 1. : peak);
   layer.glyph->SetClippingPlanes(mapper->GetClippingPlanes());
   auto title =
-      spec.name +
+      tensor::name(spec.name) +
       (spec.component < 0 ? " RESULTANT" : QString::number(spec.component + 1));
   if (tensorPlot) {
     const QStringList captions = {"Principal",
@@ -593,9 +597,10 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
                                   "33"};
     title = tensor::name(spec.name) + " " + captions.value(spec.component + 1);
     title += tensor::atNodes(spec.name) ? " (Nodal)" : " (Centroid)";
-    if (!tensorForm.isEmpty())
-      title += "\n" + tensorForm;
-  }
+  } else if (cellVector)
+    title += " (Centroid)";
+  if (!symbolForm.isEmpty())
+    title += "\n" + symbolForm;
   if (scalar && geometry)
     title += geometry->angularLabel(spec.component);
   if (!tensorPlot && geometry)
@@ -707,8 +712,9 @@ void CaeViewports::fieldOutput() {
     QString description =
         tensor::isTensor(id)
             ? (tensor::atNodes(id) ? "节点张量" : "单元形心张量")
-        : complex ? "* 节点矢量"
-                  : "节点矢量";
+        : tensor::isCellVector(id) ? "单元形心矢量"
+        : complex                  ? "* 节点矢量"
+                                   : "节点矢量";
     if (tensor::isComplex(id))
       description.prepend("* ");
     auto row =
@@ -758,7 +764,7 @@ void CaeViewports::fieldOutput() {
         selectedIndex -= tensor::D11;
     } else
       for (int i = 1; i <= 3; ++i)
-        components->addItem(id + QString::number(i));
+        components->addItem(tensor::name(id) + QString::number(i));
     components->setCurrentRow(selectedIndex >= 0 &&
                                       selectedIndex < components->count()
                                   ? selectedIndex

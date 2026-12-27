@@ -154,7 +154,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "complex_groups",
                               "harmonic_groups",
                               "projected_groups",
-                              "moving_groups"}[scenario],
+                              "moving_groups",
+                              "cell_vectors"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -186,7 +187,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 88   ? "E06AR"
+      qInfo().noquote() << (scenario == 89   ? "E06AS"
+                            : scenario == 88 ? "E06AR"
                             : scenario == 87 ? "E06AQ"
                             : scenario == 86 ? "E06AP"
                             : scenario == 85 ? "E06AO"
@@ -655,7 +657,8 @@ $EndElements
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-      scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88) {
+      scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
+      scenario == 89) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -686,7 +689,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 88   ? "/../docs/p0-e06w/motion.odb.mock.json"
+        root + (scenario == 89   ? "/../docs/p0-e06as/vectors.odb.mock.json"
+                : scenario == 88 ? "/../docs/p0-e06w/motion.odb.mock.json"
                 : scenario == 87 ? "/../docs/p0-e06aq/projection.odb.mock.json"
                 : (scenario == 85 || scenario == 86)
                     ? "/../docs/p0-e06ao/complex.odb.mock.json"
@@ -785,7 +789,8 @@ $EndElements
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-        scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88) {
+        scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
+        scenario == 89) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -834,7 +839,7 @@ $EndElements
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
           scenario == 80 || scenario == 81 || scenario == 84 ||
           scenario == 85 || scenario == 86 || scenario == 87 ||
-          scenario == 88) {
+          scenario == 88 || scenario == 89) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1466,7 +1471,7 @@ $EndElements
         }
         if (scenario == 78 || scenario == 79 || scenario == 84 ||
             scenario == 85 || scenario == 86 || scenario == 87 ||
-            scenario == 88) {
+            scenario == 88 || scenario == 89) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -1508,7 +1513,7 @@ $EndElements
             button("resultOptionsOK");
           };
           if (scenario == 84 || scenario == 85 || scenario == 86 ||
-              scenario == 87 || scenario == 88) {
+              scenario == 87 || scenario == 88 || scenario == 89) {
             auto chooseOrder = [&](bool post, bool boundary, int limit,
                                    bool commit = true) {
               action("resultOptionsAction");
@@ -1542,7 +1547,7 @@ $EndElements
               how("结果值");
             };
             if (scenario == 85 || scenario == 86 || scenario == 87 ||
-                scenario == 88) {
+                scenario == 88 || scenario == 89) {
               auto numeric = [&](int mode, double angle = 0.,
                                  bool reject = false) {
                 action("resultOptionsAction");
@@ -1562,7 +1567,7 @@ $EndElements
                 }
                 button("resultOptionsCancel");
               };
-              if (scenario == 87 || scenario == 88) {
+              if (scenario == 87 || scenario == 88 || scenario == 89) {
                 auto axes = [&](QString type, QString system = {},
                                 bool deformed = false, bool apply = true) {
                   action("resultOptionsAction");
@@ -1596,6 +1601,269 @@ $EndElements
                   }
                   button("resultGroupDismiss");
                 };
+                if (scenario == 89) {
+                  mark("Load 步 0.5。两个实例共八个单元。主变量选择单元矢量 "
+                       "V，变形变量保持 U");
+                  auto activate = [&](QString key, int i) {
+                    auto box = qobject_cast<QComboBox *>(get(key));
+                    check(box && i >= 0 && i < box->count(),
+                          key + " index " + QString::number(i));
+                    box->showPopup();
+                    wait(440);
+                    box->hidePopup();
+                    box->setCurrentIndex(i);
+                    box->activated(i);
+                    wait(580);
+                  };
+                  auto radio = [&](QString key) {
+                    auto w = get(key);
+                    click(w, {9, w->height() / 2});
+                  };
+                  activate("caePrimaryField", primary->findData("C:V"));
+                  select("caeFrame", 1);
+                  if (!viewer_->deform_enable_->isChecked())
+                    button("caeDeform");
+                  qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(1);
+                  button("caeBack");
+                  mark("工具栏切至变形变量。单元形心矢量 V 与 HFL "
+                       "均不能用于移动节点");
+                  select("fieldType", 1);
+                  auto variables =
+                      qobject_cast<QComboBox *>(get("fieldVector"));
+                  check(variables->findData("vphase:C:V") < 0 &&
+                            variables->findData("vector:C:HFL") < 0 &&
+                            variables->findData("U") >= 0,
+                        "deformation list");
+                  mark("绘图 → 符号 → 变形形状。结果 → 场输出 → "
+                       "符号变量，筛选单元形心");
+                  action("symbolDeformed");
+                  action("resultFieldOutput");
+                  auto list = qobject_cast<QTreeWidget *>(get("symbolNames"));
+                  auto lookup = [&](QString label) {
+                    auto items = list->findItems(label, Qt::MatchExactly);
+                    check(items.size() == 1, "symbol " + label);
+                    return items.first();
+                  };
+                  radio("symbolFilter");
+                  check(lookup("V")->isHidden() && !lookup("U")->isHidden(),
+                        "nodal filter");
+                  select("symbolLocation", 1);
+                  auto item = lookup("V");
+                  check(!item->isHidden() &&
+                            item->text(1) == "* 单元形心矢量" &&
+                            lookup("HFL")->text(1) == "单元形心矢量" &&
+                            lookup("U")->isHidden(),
+                        "centroid filter");
+                  click(list->viewport(), list->visualItemRect(item).center());
+                  check(qobject_cast<QRadioButton *>(get("symbolResultant"))
+                            ->isChecked(),
+                        "resultant");
+                  mark("带星号的 V "
+                       "为复数场。合量默认选中，应用后调低模型不透明度，查看内"
+                       "部箭头");
+                  button("fieldApply");
+                  button("fieldCancel");
+                  action("commonPlotOptions");
+                  auto common =
+                      qobject_cast<QTabWidget *>(get("superTabs"))->tabBar();
+                  click(common, common->tabRect(2).center());
+                  if (!qobject_cast<QCheckBox *>(get("superTranslucent"))
+                           ->isChecked())
+                    radio("superTranslucent");
+                  qobject_cast<QSlider *>(get("opacitySlider"))->setValue(12);
+                  wait();
+                  button("superApply");
+                  button("superCancel");
+                  mark("选项 → "
+                       "符号。改用等长填充箭头，以颜色区分数值，便于查看较小的"
+                       "分量");
+                  action("symbolOptionsAction");
+                  select("arrowHead", 2);
+                  select("arrowWidth", 3);
+                  qobject_cast<QSlider *>(get("arrowSize"))->setValue(11);
+                  if (!qobject_cast<QCheckBox *>(get("arrowConstant"))
+                           ->isChecked())
+                    radio("arrowConstant");
+                  button("symbolOK");
+                  QFile file(dir + "/symbols.csv"), faces(dir + "/faces.csv");
+                  check(file.open(QIODevice::WriteOnly) &&
+                            faces.open(QIODevice::WriteOnly),
+                        "trace");
+                  QTextStream trace(&file), contour(&faces);
+                  trace.setRealNumberPrecision(16);
+                  contour.setRealNumberPrecision(16);
+                  trace << "stage,frame,x,y,z,dx,dy,dz,value,mask\n";
+                  contour << "stage,name,x,a,b,c\n";
+                  auto sample = [&](QString stage, int count,
+                                    QString field = "V", bool movie = false) {
+                    vtkGlyph3DMapper *glyph = nullptr;
+                    auto actors = viewer_->renderer_->GetActors();
+                    actors->InitTraversal();
+                    while (auto actor = actors->GetNextActor())
+                      if (auto g = vtkGlyph3DMapper::SafeDownCast(
+                              actor->GetMapper());
+                          g && actor->GetVisibility()) {
+                        check(!glyph, "duplicate arrows");
+                        glyph = g;
+                      }
+                    check(glyph && !glyph->GetSourceIndexing(),
+                          stage + " missing glyph");
+                    auto grid = vtkDataSet::SafeDownCast(
+                        glyph->GetInputDataObject(0, 0));
+                    check(grid && grid->GetNumberOfPoints() == count,
+                          stage + " count " +
+                              QString::number(grid ? grid->GetNumberOfPoints()
+                                                   : -1));
+                    auto pd = grid->GetPointData();
+                    auto dir = pd->GetArray("SymbolDirection"),
+                         val = pd->GetArray("SymbolValue"),
+                         mask = pd->GetArray("SymbolMask");
+                    check(dir && val && mask && !pd->GetArray("Compression"),
+                          stage + " vector arrays");
+                    auto lengths = pd->GetArray("SymbolLength");
+                    check(lengths && lengths->GetRange()[0] == 1 &&
+                              lengths->GetRange()[1] == 1,
+                          stage + " constant lengths");
+                    auto props = viewer_->renderer_->GetViewProps();
+                    props->InitTraversal();
+                    bool legend = false;
+                    while (auto prop = props->GetNextProp()) {
+                      auto bar = vtkScalarBarActor::SafeDownCast(prop);
+                      if (bar && bar->GetVisibility() &&
+                          bar != viewer_->scalar_bar_.GetPointer()) {
+                        QString text = QString::fromUtf8(bar->GetTitle());
+                        legend |= text.startsWith(field) &&
+                                  text.contains("(Centroid)") &&
+                                  !text.contains(":C:");
+                      }
+                    }
+                    check(legend &&
+                              viewer_->deform_vector_->currentData() == "U",
+                          stage + " legend / U");
+                    for (int i = 0; i < count; ++i) {
+                      trace << stage << ','
+                            << viewer_->current_time_step_index();
+                      for (int j = 0; j < 3; ++j)
+                        trace << ',' << grid->GetPoint(i)[j];
+                      for (int j = 0; j < 3; ++j)
+                        trace << ',' << dir->GetComponent(i, j);
+                      trace << ',' << val->GetComponent(i, 0) << ','
+                            << mask->GetComponent(i, 0) << '\n';
+                    }
+                    trace.flush();
+                    if (!movie) {
+                      auto surface = viewer_->geom_->GetOutput();
+                      auto arr = surface->GetCellData()->GetArray(
+                          field.toUtf8().constData());
+                      check(arr && arr->GetNumberOfComponents() == 3,
+                            stage + " contour");
+                      for (vtkIdType i = 0; i < surface->GetNumberOfCells();
+                           ++i) {
+                        double b[6];
+                        surface->GetCellBounds(i, b);
+                        if (b[1] - b[0] < .1)
+                          continue;
+                        contour << stage << ',' << field << ','
+                                << (b[0] + b[1]) * .5;
+                        for (int j = 0; j < 3; ++j)
+                          contour << ',' << arr->GetComponent(i, j);
+                        contour << '\n';
+                      }
+                      contour.flush();
+                    }
+                    wait(840);
+                  };
+                  sample("resultant", 8);
+                  mark("场输出中选定 "
+                       "V1。取消不会改变已应用的分量。每个单元只保留一支箭头");
+                  action("resultFieldOutput");
+                  radio("symbolSelected");
+                  chooseList("symbolComponents", "V1");
+                  button("fieldApply");
+                  chooseList("symbolComponents", "V2");
+                  button("fieldCancel");
+                  sample("global", 8);
+                  select("fieldType", 2);
+                  auto refinement =
+                      qobject_cast<QComboBox *>(get("fieldRefinement"));
+                  check(variables->currentText() == "* V · 单元形心" &&
+                            refinement->currentText() == "V1",
+                        "toolbar sync " + variables->currentText());
+                  mark("结果选项 → 变换。选 "
+                       "Plate-45，实部沿斜轴显示。切换幅值，再改为指定角度 30 "
+                       "度");
+                  axes("User", "* Plate-45");
+                  sample("plate", 8);
+                  numeric(0);
+                  sample("magnitude", 8);
+                  numeric(4, 30);
+                  sample("angle", 8);
+                  mark("改用球坐标 "
+                       "Ball。先用原始形心确定径向，再勾选包括变形影响");
+                  axes("User", "* Ball");
+                  sample("ball", 8);
+                  axes("User", "* Ball", true);
+                  sample("moved", 8);
+                  mark("显示倍率设为两倍。箭头起点随显示形状移动，分量仍按实际"
+                       "变形计算");
+                  viewer_->deform_scale_->setValue(2);
+                  wait();
+                  sample("twice", 8);
+                  mark("动画 → 谐波。首帧显示实部，逐帧推进至 90 "
+                       "度。完成后恢复指定角度");
+                  action("animateHarmonic");
+                  button("movieFirst");
+                  sample("zero", 8, "V", true);
+                  for (int i = 0; i < 3; ++i)
+                    button("movieNext");
+                  sample("ninety", 8, "V", true);
+                  button("movieDone");
+                  sample("restored", 8);
+                  mark("工具栏切换到实数热流 HFL。选 "
+                       "HFL2，检查圆柱坐标系中的切向箭头");
+                  axes("User", "* Ring", true);
+                  activate("fieldVector", variables->findData("vector:C:HFL"));
+                  activate("fieldRefinement", 2);
+                  sample("flux", 8, "HFL");
+                  mark("切到下一帧，再回到 Load 步 "
+                       "0.5。改为未变形形状，保留物理方向");
+                  viewer_->set_time_step_index(2);
+                  wait();
+                  sample("next", 8, "HFL");
+                  viewer_->set_time_step_index(1);
+                  action("symbolUndeformed");
+                  sample("original", 8, "HFL");
+                  mark("允许多个绘图状态，叠加变形形状。两套箭头各八支，使用同"
+                       "一组值");
+                  action("plotMultiple");
+                  action("symbolDeformed");
+                  sample("both", 16, "HFL");
+                  mark(
+                      "显示组仅保留西侧实例，核对两套形心箭头。全部显示后恢复");
+                  action("actionCreateDisplayGroup");
+                  pick("West-1");
+                  op(0);
+                  button("resultGroupDismiss");
+                  sample("west", 8, "HFL");
+                  button("groupAll");
+                  sample("all", 16, "HFL");
+                  mark("恢复单一绘图状态，切回节点位移。确认位置标签和箭头样式"
+                       "已切换");
+                  action("plotMultiple");
+                  action("symbolDeformed");
+                  activate("fieldVector", variables->findData("U"));
+                  check(variables->currentData() == "U" &&
+                            refinement->currentText() == "RESULTANT",
+                        "nodal return");
+                  check(fileText(path) == fileText(fixture),
+                        "unchanged database");
+                  checkMcpFrame();
+                  qInfo("E06AS PASS centroid vector symbols, real and complex, "
+                        "projections, harmonic, scale, shape overlay, display "
+                        "groups and MCP");
+                  qInfo("cae_ui_e06_cell_vectors PASS");
+                  return;
+                }
                 if (scenario == 88) {
                   mark("选择温度云图和首帧，打开一倍变形显示。两个实例节点编号"
                        "相同");
