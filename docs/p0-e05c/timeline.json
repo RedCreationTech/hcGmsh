@@ -1,0 +1,237 @@
+{
+  "movie": "E05C.mp4",
+  "sha256": "b7a6e827a7c1b5cb7e653eb88e6c85afbd7249b45938113b3a1e1f490065a466",
+  "groups": [
+    {
+      "id": "analysis",
+      "title": "节点选择、集中力与力矩",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05C-01",
+      "group": "analysis",
+      "title": "分析步管理器，从 Initial 创建通用静力步",
+      "start": 0.0,
+      "end": 4.8
+    },
+    {
+      "id": "E05C-02",
+      "group": "analysis",
+      "title": "自动增量，定位最小增量冲突，修改后检查迭代参数",
+      "start": 4.8,
+      "end": 11.6
+    },
+    {
+      "id": "E05C-03",
+      "group": "analysis",
+      "title": "创建表格幅值，检查重复时间，输入三组线性插值数据",
+      "start": 11.6,
+      "end": 18.6
+    },
+    {
+      "id": "E05C-04",
+      "group": "analysis",
+      "title": "创建体力，选择实体区域，大小设为 12 并绑定 Ramp",
+      "start": 18.6,
+      "end": 25.0
+    },
+    {
+      "id": "E05C-05",
+      "group": "analysis",
+      "title": "Initial 创建左端固支，确认三个实体位移分量传递",
+      "start": 25.0,
+      "end": 31.2
+    },
+    {
+      "id": "E05C-06",
+      "group": "analysis",
+      "title": "右端位移指定相对幅值，检查原曲线与缩放曲线",
+      "start": 31.2,
+      "end": 38.3
+    },
+    {
+      "id": "E05C-07",
+      "group": "analysis",
+      "title": "创建全分量面压力，重新选择边界并复查载荷表",
+      "start": 38.3,
+      "end": 45.1
+    },
+    {
+      "id": "E05C-08",
+      "group": "analysis",
+      "title": "场输出选择体区域，按每 0.25 时间单位请求材料变量",
+      "start": 45.1,
+      "end": 50.2
+    },
+    {
+      "id": "E05C-09",
+      "group": "analysis",
+      "title": "第二个场请求检查间隔冲突，统一间隔后复核两个变量",
+      "start": 50.2,
+      "end": 57.1
+    },
+    {
+      "id": "E05C-10",
+      "group": "analysis",
+      "title": "独立创建右端反力和左端平均位移历史请求，核对两个区域",
+      "start": 57.1,
+      "end": 65.6
+    },
+    {
+      "id": "E05C-11",
+      "group": "analysis",
+      "title": "场输出改为每个增量，检查不同请求混用频率的冲突",
+      "start": 65.6,
+      "end": 78.2
+    },
+    {
+      "id": "E05C-12",
+      "group": "analysis",
+      "title": "复制为 Holding，检查多活动步提交限制",
+      "start": 78.2,
+      "end": 80.8
+    },
+    {
+      "id": "E05C-13",
+      "group": "analysis",
+      "title": "启用连续求解，两个周期各 2，核对单一执行器结束时间 4，再回到逐步模式",
+      "start": 80.8,
+      "end": 83.5
+    },
+    {
+      "id": "E05C-14",
+      "group": "analysis",
+      "title": "只在 Holding 把体力改为 24，取消幅值，核对原始步不变",
+      "start": 83.5,
+      "end": 90.65
+    },
+    {
+      "id": "E05C-15",
+      "group": "analysis",
+      "title": "逐步输入预览，Loading 保留 12 和 Ramp，Holding 单独改为 24",
+      "start": 90.65,
+      "end": 93.7
+    },
+    {
+      "id": "E05C-16",
+      "group": "analysis",
+      "title": "切到输出请求，核对材料变量、反力和平均位移，再返回管理器",
+      "start": 93.7,
+      "end": 96.2
+    },
+    {
+      "id": "E05C-17",
+      "group": "analysis",
+      "title": "两步体力不同时拦截直接合并，保留各步独立设置",
+      "start": 96.2,
+      "end": 98.6
+    },
+    {
+      "id": "E05C-18",
+      "group": "analysis",
+      "title": "按管理器切换载荷，核对 Loading 使用幅值、Holding 使用 24，保留同一执行器",
+      "start": 98.6,
+      "end": 101.0
+    },
+    {
+      "id": "E05C-19",
+      "group": "analysis",
+      "title": "在分析过程页核对时间 2 切换、步边界同步和总时长 4",
+      "start": 101.0,
+      "end": 103.4
+    },
+    {
+      "id": "E05C-20",
+      "group": "analysis",
+      "title": "保存并重开，检查连续求解输入完全一致，回到单步检查",
+      "start": 103.4,
+      "end": 112.2
+    },
+    {
+      "id": "E05C-21",
+      "group": "analysis",
+      "title": "停用并恢复当前步体力，再恢复传递，检查生成输入",
+      "start": 112.2,
+      "end": 116.6
+    },
+    {
+      "id": "E05C-22",
+      "group": "analysis",
+      "title": "按稳定标识上移与下移，取消删除，再确认迁移到 Holding",
+      "start": 116.6,
+      "end": 124.45
+    },
+    {
+      "id": "E05C-23",
+      "group": "analysis",
+      "title": "保存并重开，复核步标识、幅值、输出区域与状态格",
+      "start": 124.45,
+      "end": 129.4
+    },
+    {
+      "id": "E05C-24",
+      "group": "analysis",
+      "title": "选择实体施加 Z 向重力，拦截错误分量，再设加速度为 −9.81",
+      "start": 129.4,
+      "end": 137.3
+    },
+    {
+      "id": "E05C-25",
+      "group": "analysis",
+      "title": "在混凝土实体上施加集中力，拒绝不存在的节点，选择节点 5，Z 向 −12",
+      "start": 137.3,
+      "end": 141.85
+    },
+    {
+      "id": "E05C-26",
+      "group": "analysis",
+      "title": "中键完成节点选择，空白分量按零处理，检查节点不存在时能否改正",
+      "start": 141.85,
+      "end": 146.55
+    },
+    {
+      "id": "E05C-27",
+      "group": "analysis",
+      "title": "绕 Z 轴施加力矩，拒绝平行力臂，改为节点 5 和 1，核对正负 20 的等效力偶",
+      "start": 146.55,
+      "end": 159.2
+    },
+    {
+      "id": "E05C-28",
+      "group": "analysis",
+      "title": "选取节点 7，同时填写 CF1、CF2、CF3，拒绝无效分量，改为 120、−20、30",
+      "start": 159.2,
+      "end": 167.65
+    },
+    {
+      "id": "E05C-29",
+      "group": "analysis",
+      "title": "重开工程，核对三分量集中力与原有力偶，复查节点和分量",
+      "start": 167.65,
+      "end": 175.3
+    },
+    {
+      "id": "E05C-30",
+      "group": "analysis",
+      "title": "建立瞬态热传导步，核对时间周期与执行器，不自动补建物理场",
+      "start": 175.3,
+      "end": 184.6
+    },
+    {
+      "id": "E05C-31",
+      "group": "analysis",
+      "title": "启动独立 MCP 进程，核对工具、会话、对象和版本",
+      "start": 184.6,
+      "end": 188.8
+    },
+    {
+      "id": "E05C-32",
+      "group": "analysis",
+      "title": "隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读",
+      "start": 188.8,
+      "end": 192.25
+    }
+  ]
+}

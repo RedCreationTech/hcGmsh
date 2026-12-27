@@ -177,7 +177,11 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   const QString variables = generated.variables;
   const QString materials = generated.materials;
   const QString bcs = generated.bcs;
-  const QString kernels = generated.loads;
+  // Dirac sources and body loads have independent roots. Replacing both
+  // through the Kernels header duplicated point sources after regeneration.
+  const auto split = generated.loads.indexOf("[DiracKernels]");
+  const QString kernels = generated.loads.left(split);
+  const QString dirac = split < 0 ? QString() : generated.loads.mid(split);
   const QString outputs = generated.outputs;
   QString executioner = generated.executioner;
   // Remove only time controls emitted by this workflow. Preserve user controls.
@@ -193,6 +197,17 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   input = upsert_block(input, "Materials", materials);
   input = upsert_block(input, "BCs", bcs);
   input = upsert_block(input, "Kernels", kernels);
+  // Older versions could append a second generated root. Only remove roots
+  // matching our point-source template, leaving hand-written sources alone.
+  static const QRegularExpression generatedPoints(
+      R"((?m)^\[DiracKernels\]\r?\n(?:  \[[^\r\n]+\]\r?\n)"
+      R"(    type = ConstantPointSource\r?\n(?:    block = [^\r\n]+\r?\n)?)"
+      R"(    point = [^\r\n]+\r?\n(?:    point_not_found_behavior = ERROR\r?\n)?)"
+      R"(    value = [^\r\n]+\r?\n    variable = disp_[xyz]\r?\n  \[\]\r?\n)+)"
+      R"(\[\]\r?(?:\n|$))");
+  input.remove(generatedPoints);
+  if (!dirac.isEmpty())
+    input += "\n\n" + dirac;
   input = upsert_block(input, "Outputs", outputs);
   input = upsert_block(input, "Executioner", executioner);
   {

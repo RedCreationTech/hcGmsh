@@ -58,12 +58,30 @@ inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
   error->clear();
   QList<QVariantMap> result;
   QStringList axes = {"disp_x", "disp_y", "disp_z"};
-  int axis = axes.indexOf(p.value("variable").toString());
   bool ok = false;
-  double magnitude = p.value("value").toDouble(&ok);
-  if (axis < 0 || !ok || !std::isfinite(magnitude) ||
-      !p.value("function").toString().isEmpty()) {
-    *error = "请使用恒定数值和 disp_x、disp_y 或 disp_z";
+  double vector[3] = {};
+  if (!p.value("function").toString().isEmpty()) {
+    *error = "集中力和力偶只支持恒定分量";
+    return {};
+  }
+  QStringList parts = p.value("components").toString().simplified().split(' ');
+  if (!p.contains("components")) {
+    // Existing scalar loads retain their original direction on edit.
+    int axis = axes.indexOf(p.value("variable").toString());
+    if (axis >= 0) {
+      parts = {"0", "0", "0"};
+      parts[axis] = p.value("value").toString();
+    }
+  }
+  for (int k = 0; k < 3; k++) {
+    vector[k] = parts.value(k).toDouble(&ok);
+    if (parts.size() != 3 || !ok || !std::isfinite(vector[k])) {
+      *error = "请填写三个有限的力或力矩分量";
+      return {};
+    }
+  }
+  if (!vector[0] && !vector[1] && !vector[2]) {
+    *error = "至少一个分量须为非零值";
     return {};
   }
   const bool moment = p.value("type") == "Moment";
@@ -89,34 +107,48 @@ inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
     result.append(QVariantMap{{"type", "ConstantPointSource"},
                               {"variable", axes[direction]},
                               {"point", positions[node]},
+                              {"point_not_found_behavior", "ERROR"},
                               {"value", QString::number(value, 'g', 16)},
                               {"block", p.value("block")}});
   };
   if (!moment) {
-    add(0, axis, magnitude);
+    for (int k = 0; k < 3; k++)
+      if (vector[k] != 0)
+        add(0, k, vector[k]);
     return result;
   }
   double r[3];
   for (int k = 0; k < 3; ++k)
     r[k] = x[0][k] - x[1][k];
   double length = std::hypot(r[0], r[1], r[2]);
-  if (!(length > 0 && std::isfinite(length)) ||
-      std::abs(r[axis]) > 1e-10 * length) {
-    *error = "两个节点必须不同，力臂须垂直于指定力矩轴";
+  double norm = std::hypot(vector[0], vector[1], vector[2]);
+  if (!(length > 0 && std::isfinite(length) && std::isfinite(norm))) {
+    *error = "两个节点必须不同，力臂须垂直于力矩矢量";
     return {};
   }
-  for (int k = 1; k <= 2; ++k) {
-    double force = (k == 1 ? -1. : 1.) * (r[(axis + 3 - k) % 3] / length) *
-                   (magnitude / length);
+  double dot = 0;
+  for (int k = 0; k < 3; k++) {
+    r[k] /= length;
+    dot += r[k] * (vector[k] / norm);
+  }
+  if (std::abs(dot) > 1e-10) {
+    *error = "两个节点必须不同，力臂须垂直于力矩矢量";
+    return {};
+  }
+  for (int k = 0; k < 3; k++) {
+    int a = (k + 1) % 3, b = (k + 2) % 3;
+    double force = (vector[a] * r[b] - vector[b] * r[a]) / length;
     if (!std::isfinite(force)) {
       *error = "力偶数值溢出";
       return {};
     }
-    if (force != 0 || magnitude == 0) {
-      add(0, (axis + k) % 3, force);
-      add(1, (axis + k) % 3, -force);
+    if (force != 0) {
+      add(0, k, force);
+      add(1, k, -force);
     }
   }
+  if (result.empty())
+    *error = "等效力偶低于数值精度";
   return result;
 }
 inline QList<ProjectModelEntry>
@@ -334,7 +366,8 @@ projectSingle(const QList<ProjectModelEntry> &entries,
         auto item = e;
         item.params = source;
         if (parts.size() > 1)
-          item.name += "_couple_" + QString::number(++index);
+          item.name += (p.value("type") == "Moment" ? "_couple_" : "_cf_") +
+                       QString::number(++index);
         result << item;
       }
       continue;

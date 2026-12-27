@@ -25,6 +25,7 @@ VOLUMES = [
     ("p0-e04", "E04", "播种与扫掠", "直边多点、按弧长定位和四分区共享网格。"),
     ("p0-e05", "E05", "载荷与相互作用", "兼容时段连续求解、恒力与力偶输入、共享从节点。"),
     ("p0-e05b", "E05B", "跨步载荷与幅值", "载荷与边界切换、连续输入预览、三步杆件实算与六帧场值核对。"),
+    ("p0-e05c", "E05C", "节点集中力与力矩", "视口点选、三分量编辑、支座反力与力矩平衡。"),
     ("p0-e06", "E06", "结果与恢复核对", "大场取消、混合单位、真实历史结果的双视口联动。"),
     ("p0-e07", "E07", "文件与调度", "实例变换、INP 原件、队列隔离及 MCP 桥接。"),
 ]
@@ -101,7 +102,7 @@ def build():
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
-                  ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
+                  ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

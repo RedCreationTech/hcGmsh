@@ -3016,7 +3016,29 @@ $EndElements
       select("caeKind", 7);
       next();
       choose("caeRegion", "concrete");
-      next();
+      click(viewport, viewport->rect().center());
+      auto fieldText = [&](QString key) {
+        return qobject_cast<QLineEdit *>(get(key))->text();
+      };
+      check(fieldText("caeFirstNode").toInt() > 0 && msg().contains("已选节点"),
+            "point pick " + msg());
+      mark("中键完成节点选择，空白分量按零处理，检查节点不存在时能否改正");
+      for (auto event :
+           {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        auto pt = viewport->rect().center();
+        QMouseEvent middle(
+            event, pt, viewport->mapToGlobal(pt), Qt::MiddleButton,
+            event == QEvent::MouseButtonPress ? Qt::MiddleButton : Qt::NoButton,
+            Qt::NoModifier);
+        QApplication::sendEvent(viewport, &middle);
+      }
+      wait();
+      check(get("caeC1")->isVisible() && get("caeC2")->isVisible() &&
+                !get("caeC1")
+                     ->parentWidget()
+                     ->findChild<QLineEdit *>("caeVariable")
+                     ->isVisible(),
+            "CF fields");
       input("caeFirstNode", "9000");
       input("caeValue", "-12");
       ok();
@@ -3050,6 +3072,43 @@ $EndElements
                 !force.contains("node_a"),
             "moment " + force);
       qInfo() << "E05 PASS Tip and Twist after reload" << force;
+      module(8);
+      mark("选取节点 7，同时填写 CF1、CF2、CF3，拒绝无效分量，改为 "
+           "120、−20、30");
+      fresh("Loads", "Corner");
+      select("caeKind", 7);
+      next();
+      choose("caeRegion", "concrete");
+      input("caeFirstNode", "7");
+      next();
+      input("caeC1", "120");
+      input("caeC2", "oops");
+      input("caeValue", "30");
+      ok();
+      check(msg().contains("有限数值"), "bad component " + msg());
+      input("caeC2", "-20");
+      ok();
+      close();
+      mark("重开工程，核对三分量集中力与原有力偶，复查节点和分量");
+      reopen();
+      module(8);
+      auto combinedForce = gen().loads;
+      check(combinedForce.count("type = ConstantPointSource") == 6 &&
+                combinedForce.contains("value = 120") &&
+                combinedForce.contains("value = 30") &&
+                combinedForce.count("point_not_found_behavior = ERROR") == 6,
+            "vector sources " + combinedForce);
+      button("caeLoads");
+      button("caeEdit");
+      check(fieldText("caeC1") == "120" && fieldText("caeC2") == "-20" &&
+                fieldText("caeValue") == "30" &&
+                fieldText("caeFirstNode") == "7",
+            "component reload " + msg());
+      wait(860);
+      button("caeCancel");
+      close();
+      qInfo() << "E05C PASS node selection CF1 CF2 CF3 and CM3"
+              << combinedForce;
       module(6);
       mark("建立瞬态热传导步，核对时间周期与执行器，不自动补建物理场");
       fresh("Steps", "Heating");

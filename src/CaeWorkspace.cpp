@@ -282,6 +282,7 @@ class CaeWorkspace : public QObject {
   QList<vtkSmartPointer<vtkActor>> overlays;
   QMap<vtkActor *, QString> targets;
   QPointer<QComboBox> picking;
+  QPointer<QLineEdit> pickNode;
   QMap<QString, QMenu *> menus;
   QList<Row *> rows(QString kind) const {
     QList<Row *> result;
@@ -363,6 +364,7 @@ class CaeWorkspace : public QObject {
   }
   void close() {
     groupView.reset();
+    pickNode = nullptr;
     picking = nullptr;
     clearActors();
     if (box) {
@@ -1531,6 +1533,8 @@ class CaeWorkspace : public QObject {
     auto zone = choice(f, "区域", "caeRegion", {});
     auto var = edit(f, "变量 / 分量", "caeVariable",
                     p.value("variable", "u").toString());
+    auto c1 = edit(f, "CF1", "caeC1", {});
+    auto c2 = edit(f, "CF2", "caeC2", {});
     auto value =
         edit(f, "大小", "caeValue",
              p.value("amplitude_scale",
@@ -1549,6 +1553,17 @@ class CaeWorkspace : public QObject {
       auto t = types[kind->currentIndex()];
       return t == "Concentrated" || t == "Moment";
     };
+    QList<QLineEdit *> components{c1, c2, value};
+    if (pointLoad()) {
+      auto parts = p["components"].toString().simplified().split(' ');
+      auto axis =
+          QStringList{"disp_x", "disp_y", "disp_z"}.indexOf(var->text());
+      auto scalar = value->text();
+      for (int j = 0; j < 3; j++)
+        components[j]->setText(p.contains("components")
+                                   ? parts.value(j)
+                                   : (j == axis ? scalar : QString()));
+    }
     auto nodePosition = [=](QString text) {
       bool valid = false;
       auto tag = text.toLongLong(&valid);
@@ -1611,7 +1626,7 @@ class CaeWorkspace : public QObject {
       }
       bool valid;
       double magnitude = value->text().toDouble(&valid);
-      if (!fixed && (!valid || !std::isfinite(magnitude))) {
+      if (!fixed && !pointLoad() && (!valid || !std::isfinite(magnitude))) {
         notice("请输入有限数值");
         return;
       }
@@ -1648,6 +1663,22 @@ class CaeWorkspace : public QObject {
         }
       }
       if (pointLoad()) {
+        QStringList vector;
+        for (auto field : components) {
+          auto text = field->text().trimmed();
+          bool numeric;
+          if (text.isEmpty())
+            text = "0";
+          if (!std::isfinite(text.toDouble(&numeric)) || !numeric) {
+            notice("请填写有限数值，空白按零处理");
+            field->setFocus();
+            return;
+          }
+          vector << text;
+        }
+        patch.remove("variable");
+        patch.remove("value");
+        patch["components"] = vector.join(" ");
         patch["node_a"] = firstNode->text();
         patch["point"] = nodePosition(firstNode->text());
         if (type == "Moment") {
@@ -1669,9 +1700,9 @@ class CaeWorkspace : public QObject {
         }
         patch["component"] = QString::number(i);
       }
-      for (auto key : {"node_a", "node_b", "point", "point_b", "block",
-                       "boundary", "variable", "value", "factor", "function",
-                       "amplitude_scale", "component"})
+      for (auto key : {"components", "node_a", "node_b", "point", "point_b",
+                       "block", "boundary", "variable", "value", "factor",
+                       "function", "amplitude_scale", "component"})
         if (!patch.contains(key))
           patch[key] = QVariant();
       storeAt(k, old, n->text().trimmed(), base, patch,
@@ -1682,6 +1713,7 @@ class CaeWorkspace : public QObject {
     auto page = [=](int i) {
       *phase = i;
       picking = nullptr;
+      pickNode = nullptr;
       kind->setEnabled(!i);
       step->setEnabled(!i);
       n->setReadOnly(i > 0 && !old.isEmpty());
@@ -1689,12 +1721,22 @@ class CaeWorkspace : public QObject {
       auto type = types[kind->currentIndex()];
       bool fixed = type == "Encastre" || type.endsWith("sym");
       f->setRowVisible(zone, i > 0);
-      f->setRowVisible(var, i == 2 && !fixed && type != "PressureAction");
+      f->setRowVisible(var, i == 2 && !fixed && type != "PressureAction" &&
+                                !pointLoad());
+      for (int j = 0; j < 3; j++) {
+        auto field = components[j];
+        if (j != 2)
+          f->setRowVisible(field, i == 2 && pointLoad());
+        auto prefix = type == "Moment" ? "CM" : "CF";
+        qobject_cast<QLabel *>(f->labelForField(field))
+            ->setText(pointLoad() ? QString("%1%2").arg(prefix).arg(j + 1)
+                                  : "大小");
+      }
       f->setRowVisible(value, i == 2 && !fixed);
       f->setRowVisible(amp,
                        i == 2 && !fixed && type != "NeumannBC" && !pointLoad());
-      f->setRowVisible(firstNode, i == 2 && pointLoad());
-      f->setRowVisible(secondNode, i == 2 && type == "Moment");
+      f->setRowVisible(firstNode, i > 0 && pointLoad());
+      f->setRowVisible(secondNode, i > 0 && type == "Moment");
       if (pointLoad())
         amp->setCurrentIndex(0);
       back->setVisible(i > 0 && (i == 2 || old.isEmpty()));
@@ -1716,7 +1758,13 @@ class CaeWorkspace : public QObject {
         }
         picking = zone;
         paint();
-        notice("在视口选择区域，中键完成，或从现有物理组选择后单击完成。");
+        if (pointLoad()) {
+          pickNode = firstNode;
+          notice(type == "Moment"
+                     ? "依次点取两个节点作为力臂，中键完成。也可输入编号。"
+                     : "在视口点取受力节点，中键完成。也可输入编号。");
+        } else
+          notice("在视口选择区域，中键完成，或从现有物理组选择后单击完成。");
       }
       if (i == 2) {
         if (zone->count() == 0) {
@@ -1725,11 +1773,11 @@ class CaeWorkspace : public QObject {
               zone->findText(p[surface() ? "boundary" : "block"].toString()));
         }
         paint();
-        notice(type == "Moment" ? "输入实体内两个节点，用垂直于力臂的轴施加恒定"
-                                  "等效力偶。disp_z 表示绕 Z 轴。"
+        notice(type == "Moment"
+                   ? "全局 CM1、CM2、CM3 · "
+                     "力矩须垂直于两节点力臂。空白为零，按恒定等效力偶施加。"
                : type == "Concentrated"
-                   ? "输入所选实体中的节点编号和带符号的恒定力。分量为 "
-                     "disp_x、disp_y 或 disp_z。"
+                   ? "全局 CF1、CF2、CF3 · 空白为零，按恒定集中力施加。"
                : type == "Gravity"
                    ? "输入带符号的加速度。须有密度材料属性，单位与模型一致。"
                : fixed ? "所选位移分量固定为零。"
@@ -1851,6 +1899,7 @@ class CaeWorkspace : public QObject {
     if (e->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
       picking = nullptr;
+      pickNode = nullptr;
       notice("已退出选取");
       return true;
     }
@@ -1859,6 +1908,7 @@ class CaeWorkspace : public QObject {
     auto event = static_cast<QMouseEvent *>(e);
     if (event->button() == Qt::MiddleButton) {
       picking = nullptr;
+      pickNode = nullptr;
       auto next = box->findChild<QPushButton *>("caeContinue");
       if (next && next->isVisible())
         next->click();
@@ -1878,6 +1928,31 @@ class CaeWorkspace : public QObject {
                  size[1] - 1 - p.y() * size[1] / v->vtk_widget_->height(), 0,
                  v->renderer_);
     auto hit = targets.value(picker->GetActor());
+    if (pickNode) {
+      auto id = picker->GetPointId();
+      auto tags = v->mesh_grid_
+                      ? v->mesh_grid_->GetPointData()->GetArray("node_tag")
+                      : nullptr;
+      if (!tags || id < 0 || id >= tags->GetNumberOfTuples() || hit.isEmpty() ||
+          picking->findText(hit) < 0) {
+        notice("未命中实体节点，请重选");
+        return true;
+      }
+      auto tag = QString::number(qint64(tags->GetTuple1(id)));
+      auto first = box->findChild<QLineEdit *>("caeFirstNode");
+      auto second = box->findChild<QLineEdit *>("caeSecondNode");
+      if (picking->currentText() != hit) {
+        first->clear();
+        second->clear();
+        pickNode = first;
+        picking->setCurrentText(hit);
+      }
+      pickNode->setText(tag);
+      bool more = pickNode == first && second->isVisible();
+      pickNode = more ? second : first;
+      notice("已选节点 " + tag + (more ? " · 请选择第二节点" : " · 中键完成"));
+      return true;
+    }
     if (hit.isEmpty() || picking->findText(hit) < 0)
       notice("未命中物理组，请重选或使用下拉列表");
     else {

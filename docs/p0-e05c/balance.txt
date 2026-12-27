@@ -1,0 +1,7 @@
+t=1 reaction (N) [-120.   20.  -30.] moment (N m) [-2.5 24.  26. ]
+t=2 reaction (N) [-120.   20.  -30.] moment (N m) [-2.5 24.  26. ]
+t=3 reaction (N) [ 0. -0. -0.] moment (N m) [-0.  -0.  -0.5]
+t=4 reaction (N) [ 0. -0. -0.] moment (N m) [-0.  -0.  -0.5]
+t=5 reaction (N) [-0.  0.  0.] moment (N m) [ 0.  0. -0.]
+t=6 reaction (N) [-0.  0.  0.] moment (N m) [ 0.  0. -0.]
+E05C PASS max imbalance: 5.515e-10 N, 7.29e-09 N m

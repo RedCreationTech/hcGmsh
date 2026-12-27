@@ -173,6 +173,80 @@ int main(int argc, char** argv) {
     auto bytes = job.text.toUtf8();
     CHECK(deck.write(bytes) == bytes.size() && deck.flush());
   }
+  auto cantilever = bar;
+  cantilever.entries.removeIf(
+      [](const auto &e) { return e.id == "P" || e.id == "R"; });
+  for (auto &e : cantilever.entries) {
+    if (e.name == "T")
+      e.params["initial_condition"] = "293.15";
+    if (e.kind == "BC")
+      e.params["boundary"] = "left";
+    if (e.kind == "Physics")
+      e.params["save_in_resid"] = true;
+    if (e.kind == "Outputs" && e.params.value("output_csv").toBool()) {
+      e.params["hist_boundary"] = "left";
+      e.params["hist_reaction_force"] = true;
+      e.params["field_outputs"] = "";
+    }
+  }
+  auto unloaded = cantilever;
+  cantilever.entries
+      << ProjectModelEntry{"F",
+                           {},
+                           "Force",
+                           "Loads",
+                           {},
+                           {{"type", "Concentrated"},
+                            {"block", "concrete"},
+                            {"point", "1 0.05 0.05"},
+                            {"components", "120 -20 30"},
+                            {"_cae_start", "A"},
+                            {"_cae_updates", R"({"B":{"_active":false}})"}}}
+      << ProjectModelEntry{"M",
+                           {},
+                           "Torque",
+                           "Loads",
+                           {},
+                           {{"type", "Moment"},
+                            {"block", "concrete"},
+                            {"point", "1 0.05 0.05"},
+                            {"point_b", "1 0 0.05"},
+                            {"components", "0 0 0.5"},
+                            {"_cae_start", "B"},
+                            {"_cae_updates", R"({"C":{"_active":false}})"}}};
+  auto forces = InputWorkflow::preview(cantilever, {}, {});
+  auto pf = parse(forces.text);
+  CHECK(forces.errors.empty() &&
+        forces.text.count("type = ConstantPointSource") == 5 &&
+        forces.text.count("type = TimePeriod") == 5);
+  CHECK(pf["DiracKernels/gmp_load_1_cf_2/value"] == "-20" &&
+        pf["DiracKernels/gmp_load_2_couple_1/value"] == "-10" &&
+        pf["DiracKernels/gmp_load_2_couple_2/value"] == "10");
+  CHECK(pf["Postprocessors/left_reaction_x/variable"] == "resid_x");
+  CHECK(parse(InputWorkflow::preview(cantilever, forces.text, {}).text) == pf);
+  auto manual = QStringLiteral(
+      "[DiracKernels]\n  [custom]\n    type = FunctionDiracSource\n  []\n[]\n");
+  auto duplicate = forces.text + "\n" + forces.generated.loads + "\n" + manual;
+  auto regenerated = InputWorkflow::preview(cantilever, duplicate, {});
+  CHECK(regenerated.text.count("type = ConstantPointSource") == 5 &&
+        regenerated.text.contains(manual));
+  auto cleared = InputWorkflow::preview(unloaded, forces.text, {});
+  CHECK(cleared.errors.empty() && !cleared.text.contains("DiracKernels") &&
+        !cleared.text.contains("gmp_period_"));
+  if (app.arguments().size() == 3 && app.arguments()[1] == "--write-e05c") {
+    QFile deck(app.arguments()[2]);
+    CHECK(deck.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+    auto bytes = forces.text.toUtf8();
+    CHECK(deck.write(bytes) == bytes.size() && deck.flush());
+  }
+  for (auto badVector : {"0 0 0", "0 1 1", "1 NaN 0", "1 0"}) {
+    cantilever.entries.last().params["components"] = badVector;
+    CHECK(!InputWorkflow::preview(cantilever, {}, {}).errors.empty());
+  }
+  cantilever.entries.last().params["components"] = "0.2 0 0.5";
+  CHECK(InputWorkflow::preview(cantilever, {}, {})
+            .text.count("type = ConstantPointSource") == 7);
+  qInfo("E05C PASS vector forces, moments, regeneration and removal");
   addStage("Ramp", "Functions",
            {{"type", "PiecewiseLinear"},
             {"x", "0 1 3"},
