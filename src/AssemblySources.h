@@ -3,6 +3,10 @@
 #include <QSet>
 
 namespace gmp {
+inline bool isAssemblyRegion(const QVariantMap &params) {
+  return params.value("type") == "InstanceSet" ||
+         params.value("type") == "InstanceSurface";
+}
 inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
   const int dim = part.value("region_dim", 3).toInt();
   d["source_dim"] = dim;
@@ -113,7 +117,7 @@ assemblyComponents(const QMap<QString, ProjectData> &models,
   }
   if (sets) {
     for (const auto &e : model->model_entries)
-      if (e.kind == "Selections" && e.params.value("type") == "InstanceSet")
+      if (e.kind == "Selections" && isAssemblyRegion(e.params))
         inherited.append(InheritedAssemblySet{model.key(), {}, {}, e, owners});
     sets->append(inherited);
   }

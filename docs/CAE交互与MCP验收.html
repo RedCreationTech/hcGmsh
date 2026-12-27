@@ -258,6 +258,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e03h/index.html#E03H-01">E03H 00:00.00～01:13.95</a> 引用已有装配集的模型，展开层级、搜索 MirrorRim、切回源模型</td>
 <td>按<a href="p0-e03h/verification.md">物理组表</a>核对 Both 双体和 MirrorRim 三组边界、Z 从 72 到 82、只读权限、重开与 MCP，记录切换方式差异</td>
 </tr>
+<tr>
+<td>43</td>
+<td>按 <a href="p0-e03i/index.html#E03I-01">E03I 00:00.00～01:10.95</a> 创建原件和镜像件的贴合表面，编辑并恢复，顶层引用后划分三维网格</td>
+<td>按<a href="p0-e03i/verification.md">表面路径表</a>检查归属、独立节点、主从同面拒绝、交换、保存重开与 MCP。记录两端的选面、选侧和树层级差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -274,7 +279,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～42 逐行复制</td>
+<td>01～43 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -344,7 +349,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e03g/E03G.mp4">整片播放</a>　<a href="p0-e03g/timeline.json">时间索引</a></small></article><article><span>E03H</span><h2>复用源模型的装配集</h2>
         <small>1 章　·　17 段　·　约 01:14</small>
         <p>在顶层模型树展开两层只读集，双击回源模型，移动镜像件并复核四组几何、网格与 MCP。</p><a href="p0-e03h/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e03h/E03H.mp4">整片播放</a>　<a href="p0-e03h/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
+        <small><a href="p0-e03h/E03H.mp4">整片播放</a>　<a href="p0-e03h/timeline.json">时间索引</a></small></article><article><span>E03I</span><h2>区分贴合的实体接触表面</h2>
+        <small>1 章　·　15 段　·　约 01:11</small>
+        <p>创建和编辑两件的贴合面，在上层装配复核两组独立节点，交换主从面，重开后检查接触输入与 MCP。</p><a href="p0-e03i/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e03i/E03I.mp4">整片播放</a>　<a href="p0-e03i/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
         <small>1 章　·　40 段　·　约 03:20</small>
         <p>直边多点、按弧长定位和四分区共享网格。</p><a href="p0-e04/index.html">打开逐项手册 →</a>
         <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E04B</span><h2>高曲率边播种</h2>
@@ -646,6 +654,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>两级只读装配集随模型实例展现，双击返回源模型。复核移动前后四个物理组、网格和 MCP，验证重复引用与同名替换。</td>
 </tr>
 <tr>
+<td>E03</td>
+<td><a href="p0-e03i/index.html">E03I 实录</a> · <a href="p0-e03i/verification.md">复测</a></td>
+<td>创建和编辑实体外表面，两层引用后核对贴合面各自所属实体、独立节点、接触输入和 MCP。未提交求解。</td>
+</tr>
+<tr>
 <td>E04</td>
 <td><a href="p0-e04/index.html">E04 实录</a> · <a href="p0-e04/verification.md">复测</a></td>
 <td>双定位点、圆弧坐标、四分区弯管共节点及百万 QUAD4 文件回读通过。双端质量对照待验。</td>
@@ -853,7 +866,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E03</td>
-<td>独立接触表面和孤立网格集的继承、多次修改源形状后的选区迁移、同一子实例内的重合项消歧</td>
+<td>壳面与内部面选侧、网格表面与孤立网格集的继承、多次修改源形状后的选区迁移、同一子实例内的重合项消歧</td>
 <td>客户嵌套装配重开，核对材料轴、网格、跨实例载荷及真实求解</td>
 </tr>
 <tr>

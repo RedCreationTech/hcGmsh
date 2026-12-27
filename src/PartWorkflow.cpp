@@ -188,6 +188,7 @@ void MainWindow::refresh_part_tree() {
        features = find_root_item("Features");
   QHash<QString, Item *> owners;
   Item *unassigned = nullptr;
+  Item *surfaces = nullptr;
   for (int i = 0; i < model_tree_->topLevelItemCount(); ++i) {
     auto root = model_tree_->topLevelItem(i);
     auto kind = root->data(0, PropertyEditor::kKindRole).toString();
@@ -202,6 +203,14 @@ void MainWindow::refresh_part_tree() {
     }
     for (int j = 0; j < root->childCount(); ++j) {
       auto child = root->child(j);
+      if (kind == "Selections" &&
+          params(child).value("type") == "InstanceSurface") {
+        if (!surfaces)
+          surfaces = new Item(model, QStringList{"表面"});
+        auto row = mirror(surfaces, child);
+        row->setToolTip(0, "几何表面 · 双击编辑外表面");
+        continue;
+      }
       auto row = mirror(branch, child);
       if (kind == "Assembly" &&
           params(child).value("type") == "ModelInstance" &&
@@ -212,7 +221,9 @@ void MainWindow::refresh_part_tree() {
         for (const auto &set : inherited) {
           auto parent = row;
           QString path = id(child);
-          for (const auto &name : set.path + QStringList{"集"}) {
+          bool surface = set.entry.params.value("type") == "InstanceSurface";
+          for (const auto &name :
+               set.path + QStringList{surface ? "表面" : "集"}) {
             path += "/" + name;
             if (!folders.contains(path)) {
               auto folder = new Item(parent, QStringList{name});
@@ -224,9 +235,9 @@ void MainWindow::refresh_part_tree() {
           auto entry = new Item(parent, QStringList{set.entry.name});
           entry->setData(0, Qt::UserRole + 4, set.model);
           entry->setData(0, Qt::UserRole + 5, path + "/" + set.entry.id);
-          entry->setToolTip(
-              0,
-              QString("来自 %1 的只读装配集，双击切换到源模型").arg(set.model));
+          entry->setToolTip(0,
+                            QString("来自 %1 的只读%2，双击切换到源模型")
+                                .arg(set.model, surface ? "表面" : "装配集"));
           auto fields = set.entry.params;
           fields["name"] = set.entry.name;
           for (const auto &group : assemblyGroupSpecs(fields)) {

@@ -4003,6 +4003,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         tab = job_tab;
       } else if (kind == "Results") {
         tab = results_tab;
+      } else if (kind == "Selections" &&
+                 item->data(0, PropertyEditor::kParamsRole).toMap().value("type") == "InstanceSurface") {
+        tab = assembly_tab;
       } else if (kind == "Variables" || kind == "VectorPostprocessors" ||
                  kind == "Physics" || kind == "Selections" ||
                  kind == "Input Cases") {
@@ -6362,7 +6365,9 @@ void MainWindow::open_property_form(QTreeWidgetItem* item,
   if (!item || !item->parent()) {
     return;
   }
-  if (item->parent() == find_root_item("Assembly")) {
+  if (item->parent() == find_root_item("Assembly") ||
+      (item->parent() == find_root_item("Selections") &&
+       item->data(0, PropertyEditor::kParamsRole).toMap().value("type") == "InstanceSurface")) {
     open_instance_command(item);
     return;
   }
@@ -8563,7 +8568,7 @@ QVariantList MainWindow::assembly_instance_specs(QVariantList* sets) const {
   QVariantList specs;
   const QList<ProjectModelEntry> entries = collect_model_entries();
   for (const ProjectModelEntry& instance : entries) {
-    if (sets && instance.kind == "Selections" && instance.params.value("type") == "InstanceSet") {
+    if (sets && instance.kind == "Selections" && isAssemblyRegion(instance.params)) {
       auto fields = instance.params;
       fields["name"] = instance.name;
       sets->append(assemblyGroupSpecs(fields));
@@ -22159,6 +22164,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 [this, dir] { run_part_ui_contract(false, dir, 8); }, this});
   steps.append({"part_ui_r05_solid",
                 [this, dir] { run_part_ui_contract(false, dir, 9); }, this});
+  steps.append({"part_ui_e03_contact_surfaces",
+                [this, dir] { run_part_ui_contract(false, dir, 25); }, this});
   steps.append({"part_ui_e03_inherited_sets",
                 [this, dir] { run_part_ui_contract(false, dir, 24); }, this});
   steps.append({"part_ui_e03_nested_boundary",

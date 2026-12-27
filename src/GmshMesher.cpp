@@ -611,8 +611,8 @@ MeshJobPlan GmshMesher::prepare(
     // XAO assigns new tags in topology traversal order. Resolve constraints
     // against the exact worker snapshot without replacing the live OCC model.
     QMap<QPair<int, int>, int> remap;
-    if ((!spec.edge_divisions.empty() || !spec.sweep_corners.empty() ||
-         !spec.layers.empty()) &&
+    if ((use_structured_mesh || !spec.edge_divisions.empty() ||
+         !spec.sweep_corners.empty() || !spec.layers.empty()) &&
         QFileInfo::exists(plan.source_path + ".xao")) {
       auto signatures = [] {
         QMap<QPair<int, int>, QString> result;
@@ -635,6 +635,27 @@ MeshJobPlan GmshMesher::prepare(
               append(v);
           }
           result[{d, id}] = key;
+        }
+        // Contact faces (and their edges and vertices) may coincide exactly.
+        // Include the owning topology from the volume down, without relying
+        // on either the OCC tags or the order in which parents are visited.
+        for (int dim = 2; dim >= 0; --dim) {
+          for (auto [d, id] : entities) {
+            if (d != dim)
+              continue;
+            std::vector<int> up, down;
+            gmsh::model::getAdjacencies(d, id, up, down);
+            QStringList parents;
+            for (int parent : up)
+              parents << result.value({d + 1, parent});
+            parents.sort();
+            auto &key = result[{d, id}];
+            key = QString::fromLatin1(
+                QCryptographicHash::hash(
+                    (key + "|" + parents.join("|")).toUtf8(),
+                    QCryptographicHash::Sha256)
+                    .toHex());
+          }
         }
         return result;
       };

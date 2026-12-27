@@ -1,7 +1,9 @@
 #include "../src/SketchTangency.h"
 #include "UiTourRecording.h"
+#include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
+#include "gmp/MooseInputGenerator.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
@@ -43,6 +45,7 @@
 #include <QTreeWidget>
 #include <stdexcept>
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "../src/ScopedGmshFileModel.h"
 #include "../src/SectionProfile.h"
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
@@ -87,7 +90,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 24   ? "/inheritedsets"
+  QString clip = dir + (batchB == 25   ? "/contactsurfaces"
+                        : batchB == 24 ? "/inheritedsets"
                         : batchB == 23 ? "/nestedboundary"
                         : batchB == 22 ? "/mirroredset"
                         : batchB == 21 ? "/slidingtangent"
@@ -265,7 +269,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 24   ? "E03H"
+      qInfo().noquote() << (batchB == 25   ? "E03I"
+                            : batchB == 24 ? "E03H"
                             : batchB == 23 ? "E03G"
                             : batchB == 22 ? "E03F"
                             : batchB == 21 ? "E02I"
@@ -3132,7 +3137,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       throw std::runtime_error("missing assembly viewport");
     };
     if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
-        batchB == 23 || batchB == 24) {
+        batchB == 23 || batchB == 24 || batchB == 25) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
       mark("创建偏心矩形部件，拉伸 48 mm");
@@ -3270,7 +3275,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(950);
         check(active_model_name_ == name, "wrong model");
       };
-      if (batchB == 23) {
+      if (batchB == 23 || batchB == 25) {
         const auto baseName = active_model_name_;
         mark("创建独立实例，种子 6 mm。保留原件，沿 X=40 的平面镜像");
         beginInstance();
@@ -3287,11 +3292,286 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   data(1)["translate_x"].toDouble() == 80,
               "adjacent mirror " + hint());
         const auto copyId = key(item(1));
+        if (batchB == 25) {
+          auto tools = findChild<QMenu *>("toolsMenu");
+          auto menu = tools ? tools->findChild<QMenu *>("assemblySurfaceMenu")
+                            : nullptr;
+          auto create =
+              menu ? menu->findChild<QAction *>("createAssemblySurface")
+                   : nullptr;
+          check(create && menu->menuAction()->isVisible() &&
+                    create->isEnabled(),
+                "Tools Surface Create");
+          auto startSurface = [&](QString title) {
+            create->trigger();
+            wait(630);
+            qobject_cast<QLineEdit *>(formChild("surfaceName"))->setText(title);
+            wait(650);
+            button("instanceOk");
+          };
+          auto faces = [&] {
+            if (!findChild<QListWidget *>("surfaceFaces"))
+              grab().save(dir + "/surface-state.png");
+            return qobject_cast<QListWidget *>(formChild("surfaceFaces"));
+          };
+          auto sets = [&] { return find_root_item("Selections"); };
+          mark("工具 → 表面 → 创建。输入 Trial，继续，检查空选提示和视口点选");
+          startSurface("Trial");
+          check(faces()->count() == 12, "twelve solid faces");
+          doneTool();
+          check(hint().contains("至少") && !sets()->childCount(),
+                "empty surface");
+          pick(20, 0, 48);
+          check(faces()->selectedItems().size() == 1, "picked top");
+          mark("按 Shift 加选副本顶面，Ctrl 减选原顶面。按 Esc "
+               "取消，不留下表面");
+          auto modify = [&](int x, Qt::KeyboardModifiers mods) {
+            auto where = assemblyPoint(x, 0, 48);
+            auto global = surface->mapToGlobal(where);
+            pointer = mapFromGlobal(global);
+            for (auto type :
+                 {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+              QMouseEvent e(type, where, global, Qt::LeftButton,
+                            type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                             : Qt::NoButton,
+                            mods);
+              QApplication::sendEvent(surface, &e);
+            }
+            wait(690);
+          };
+          modify(60, Qt::ShiftModifier);
+          check(faces()->selectedItems().size() == 2, "add");
+          modify(20, Qt::ControlModifier);
+          check(faces()->selectedItems().size() == 1 &&
+                    faces()->selectedItems().first()->data(Qt::UserRole) ==
+                        copyId,
+                "subtract");
+          QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(surface, &escape);
+          wait(670);
+          check(!sets()->childCount(), "cancel surface");
+          auto selectContactFace = [&](int index, QString id) {
+            combo("surfaceOwner")->setCurrentIndex(index);
+            wait(670);
+            auto list = faces();
+            auto rows = list->findItems("(40, 0, 24)", Qt::MatchContains);
+            check(rows.size() == 2, "touching faces");
+            auto r = rows.first()->isHidden() ? rows.last() : rows.first();
+            check(!r->isHidden() && r->data(Qt::UserRole) == id,
+                  "filtered owner");
+            list->scrollToItem(r);
+            click(list->viewport(), list->visualItemRect(r).center());
+            wait(690);
+            doneTool();
+          };
+          auto makeContactSurface = [&](QString name, int index, QString id) {
+            startSurface(name);
+            selectContactFace(index, id);
+            check(sets()->childCount() == index, "create surface " + hint());
+            auto row = sets()->child(index - 1);
+            auto values = rpcFields("Selections", key(row));
+            check(values["type"] == "InstanceSurface" &&
+                      values["group_dim"] == 2 &&
+                      values["surface_side"] == "Exterior" &&
+                      values["instance_ids"].toArray() == QJsonArray{id} &&
+                      values["instance_regions"]
+                              .toObject()[id]
+                              .toArray()
+                              .size() == 1,
+                  "surface MCP");
+          };
+          mark("创建 MainFace。按原件筛选，选择质心为 (40, 0, 24) "
+               "的面，中键完成");
+          makeContactSurface("MainFace", 1, original);
+          mark("检查重名保护。换成 OtherFace，在镜像件上选择同一位置的另一侧");
+          startSurface("MainFace");
+          check(feedback().contains("重复") && sets()->childCount() == 1,
+                "duplicate");
+          button("instanceCancel");
+          makeContactSurface("OtherFace", 2, copyId);
+          mark("双击本地表面，核对已有高亮。试选顶面后取消，保留贴合面");
+          auto firstId = key(sets()->child(0));
+          const auto before = rpcFields("Selections", firstId);
+          part_tree_->expandAll();
+          wait(400);
+          openRow(firstId);
+          check(module_tabs_->currentIndex() == 5,
+                "wrong module on surface click");
+          wait(700);
+          check(faces()->selectedItems().size() == 1, "edit selection");
+          pick(20, 0, 48);
+          button("instanceCancel");
+          check(before == rpcFields("Selections", firstId),
+                "surface cancel edit");
+          mark("保存顶面修改，再改回贴合面。两次编辑均保留原表面编号");
+          auto editFirst = [&] {
+            part_tree_->expandAll();
+            wait(400);
+            openRow(firstId);
+            wait(600);
+            check(faces()->selectedItems().size() == 1,
+                  "edit existing surface");
+          };
+          editFirst();
+          pick(20, 0, 48);
+          doneTool();
+          check(rpcFields("Selections", firstId)["instance_regions"] !=
+                    before["instance_regions"],
+                "edit surface " + hint());
+          editFirst();
+          selectContactFace(1, original);
+          check(sets()->childCount() == 2 &&
+                    rpcFields("Selections", firstId)["instance_regions"] ==
+                        before["instance_regions"],
+                "restore contact face " + hint());
+          mcpCheck();
+        }
         mark("中间模型引用两件，上移 11 mm。顶层再上移 13 mm，绕 Z 转 90°");
         subassembly("Middle", baseName, 11, 0);
         auto middle = key(item(0));
         subassembly("Top", "Middle", 13, 90);
         auto outer = key(item(0));
+        if (batchB == 25) {
+          mark("顶层展开表面，复核两条只读来源。重开、构建装配并生成三维网格");
+          reload("contact-geometry");
+          auto names = QStringList{"MainFace", "OtherFace"};
+          QStringList groups;
+          for (auto name : names) {
+            auto rows = part_tree_->findItems(name, Qt::MatchExactly |
+                                                        Qt::MatchRecursive);
+            check(rows.size() == 1 &&
+                      rows.first()->parent()->text(0) == "表面" &&
+                      rows.first()->childCount() == 1,
+                  "inherited surface " + name);
+            auto r = rows.first();
+            groups << r->child(0)->toolTip(0);
+            for (auto q = r; q; q = q->parent())
+              q->setExpanded(true);
+            part_tree_->scrollToItem(r, QAbstractItemView::PositionAtCenter);
+          }
+          wait(1100);
+          button("instanceBuild");
+          check(hint().contains("构建完成"), "contact build " + hint());
+          gmsh::vectorpair physical, solids;
+          gmsh::model::getEntities(solids, 3);
+          gmsh::model::getPhysicalGroups(physical, 2);
+          QSet<int> seen;
+          for (auto [d, t] : physical) {
+            std::string label;
+            gmsh::model::getPhysicalName(d, t, label);
+            int side = groups.indexOf(QString::fromStdString(label));
+            if (side < 0)
+              continue;
+            std::vector<int> members;
+            gmsh::model::getEntitiesForPhysicalGroup(d, t, members);
+            check(members.size() == 1 && !seen.contains(members.front()),
+                  "distinct contact faces");
+            seen << members.front();
+            double x, y, z;
+            gmsh::model::occ::getCenterOfMass(d, members.front(), x, y, z);
+            check(std::hypot(x, y - 40, z - 48) < 1.e-5, "interface position");
+            std::vector<int> up, down;
+            gmsh::model::getAdjacencies(d, members.front(), up, down);
+            check(up.size() == 1, "external face");
+            gmsh::model::occ::getCenterOfMass(3, up.front(), x, y, z);
+            check(std::abs(y - (side ? 60 : 20)) < 1.e-5, "contact side");
+          }
+          check(seen.size() == 2 && solids.size() == 2,
+                "two faces on two solids");
+          auto settings = gmsh_panel_->gmsh_settings();
+          settings["mesh_size"] = 6.;
+          gmsh_panel_->apply_gmsh_settings(settings);
+          gmsh_panel_->set_mesh_output_path(dir + "/contact.msh");
+          gmsh_panel_->set_mesh_generation_dim(3);
+          bool success = false;
+          QString report;
+          auto link = connect(gmsh_panel_, &GmshPanel::mesh_generation_finished,
+                              this, [&](bool ok, const QString &message) {
+                                success = ok;
+                                report = message;
+                              });
+          gmsh_panel_->generate_mesh();
+          disconnect(link);
+          check(success, "mesh generation " + report);
+          wait(970);
+          check(mesh_snapshot_.mesh_dim == 3 &&
+                    mesh_snapshot_.has_group(groups[0], 2) &&
+                    mesh_snapshot_.has_group(groups[1], 2),
+                "inherited contact mesh " +
+                    mesh_snapshot_.group_names().join(","));
+          {
+            ScopedGmshFileModel mesh(dir + "/contact.msh");
+            gmsh::vectorpair pairs;
+            gmsh::model::getPhysicalGroups(pairs, 2);
+            QSet<size_t> nodes[2];
+            for (auto [dim, tag] : pairs) {
+              std::string label;
+              gmsh::model::getPhysicalName(dim, tag, label);
+              int side = groups.indexOf(QString::fromStdString(label));
+              if (side < 0)
+                continue;
+              std::vector<size_t> ids;
+              std::vector<double> xyz;
+              gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids, xyz);
+              check(!ids.empty() && xyz.size() == ids.size() * 3,
+                    "contact nodes");
+              for (size_t i = 0; i < ids.size(); ++i) {
+                check(std::abs(xyz[3 * i + 1] - 40) < 1.e-5, "contact Y");
+                nodes[side].insert(ids[i]);
+              }
+            }
+            check(!nodes[0].empty() && !nodes[1].empty() &&
+                      !nodes[0].intersects(nodes[1]),
+                  "merged contact nodes");
+            qInfo() << "E03I PASS distinct nodes at Y=40" << nodes[0].size()
+                    << nodes[1].size();
+          }
+          qInfo() << "E03I PASS 3D mesh" << mesh_snapshot_.node_count
+                  << mesh_snapshot_.element_count << groups;
+          mark("相互作用 → 创建表面与表面接触。主面选 "
+               "MainFace，同一面不能同时作为从面");
+          module_tabs_->setCurrentIndex(7);
+          wait(650);
+          button("caeInteractions");
+          button("caeNew");
+          qobject_cast<QLineEdit *>(formChild("caeName"))->setText("Joint");
+          button("caeContinue");
+          combo("caePrimary")->setCurrentText(groups[0]);
+          wait(780);
+          button("caeContinue");
+          combo("caeSecondary")->setCurrentText(groups[0]);
+          button("caeContinue");
+          check(qobject_cast<QLabel *>(formChild("caeMessage"))
+                    ->text()
+                    .contains("不同"),
+                "same surface");
+          mark("从面改选 OtherFace，交换主从面再复原，保存并重开检查接触输入");
+          combo("caeSecondary")->setCurrentText(groups[1]);
+          wait(720);
+          button("caeContinue");
+          button("caeSwap");
+          check(combo("caePrimary")->currentText() == groups[1], "swap");
+          button("caeSwap");
+          button("caeOK");
+          button("caeClose");
+          reload("contact-pair");
+          auto interactions = find_root_item("Interactions");
+          check(interactions && interactions->childCount() == 1,
+                "saved contact");
+          auto pair = rpcFields("Interactions", key(interactions->child(0)));
+          auto generated =
+              MooseInputGenerator::generate(generator_input()).interactions;
+          check(pair["primary"] == groups[0] &&
+                    pair["secondary"] == groups[1] &&
+                    generated.contains("primary = " + groups[0]) &&
+                    generated.contains("secondary = " + groups[1]),
+                "contact input " + generated);
+          mcpCheck();
+          qInfo("E03I PASS two inherited solid surfaces, different owners, "
+                "contact editor, generated input, reopen and MCP");
+          qInfo("part_ui_e03_contact_surfaces PASS");
+          return;
+        }
         mark("创建 MirrorJoint，选中整个子装配。两件在 Y=40 处贴合");
         button("instanceSet");
         pick(0, 20, 72);

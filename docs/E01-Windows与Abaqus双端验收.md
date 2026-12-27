@@ -78,6 +78,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 40 | 按 [E03F 00:00.00～00:45.90](p0-e03f/index.html#E03F-01) 在镜像副本创建 MirrorRim，切换坐标并再次镜像 | 按[坐标表](p0-e03f/verification.md)核对顶点查询、面与边、撤销重做、重开、节点范围和 MCP，单独记录两端镜像入口差异 |
 | 41 | 按 [E03G 00:00.00～01:00.55](p0-e03g/index.html#E03G-01) 建立三级装配，筛选镜像子实例创建 MirrorJoint，回源模型移动副本 | 对照[位置与归属](p0-e03g/verification.md)检查贴合时只选一侧，移开后重开核对 Y=60、网格和 MCP，记录路径筛选与刷新差异 |
 | 42 | 按 [E03H 00:00.00～01:13.95](p0-e03h/index.html#E03H-01) 引用已有装配集的模型，展开层级、搜索 MirrorRim、切回源模型 | 按[物理组表](p0-e03h/verification.md)核对 Both 双体和 MirrorRim 三组边界、Z 从 72 到 82、只读权限、重开与 MCP，记录切换方式差异 |
+| 43 | 按 [E03I 00:00.00～01:10.95](p0-e03i/index.html#E03I-01) 创建原件和镜像件的贴合表面，编辑并恢复，顶层引用后划分三维网格 | 按[表面路径表](p0-e03i/verification.md)检查归属、独立节点、主从同面拒绝、交换、保存重开与 MCP。记录两端的选面、选侧和树层级差异 |
 
 ## 3　交付记录
 
@@ -85,4 +86,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～42 逐行复制 | | | | 待验 |
+| 01～43 逐行复制 | | | | 待验 |

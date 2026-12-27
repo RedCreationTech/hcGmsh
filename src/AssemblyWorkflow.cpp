@@ -23,6 +23,7 @@
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <algorithm>
@@ -315,6 +316,7 @@ class AssemblyWorkflow final : public QObject {
   QLabel *hint;
   QPointer<QLabel> feedback;
   QMenu *menu;
+  QMenu *surfaceMenu = nullptr;
   QList<QToolButton *> buttons;
   bool active = false, choosing = false, busy = false;
   QString isolated;
@@ -726,7 +728,10 @@ class AssemblyWorkflow final : public QObject {
     int selectedCount = 0;
     for (int i = 0; i < localList->count(); ++i)
       selectedCount += localList->item(i)->isSelected();
-    say(QString("已选 %1 个区域 · Shift 加选，Ctrl 减选 · 中键完成")
+    say((localList->property("exteriorFaces").toBool()
+             ? QString("请选择实体外表面 · 已选 %1 个面 · Shift 加选，Ctrl "
+                       "减选 · 中键完成")
+             : QString("已选 %1 个区域 · Shift 加选，Ctrl 减选 · 中键完成"))
             .arg(selectedCount));
   }
   void render(bool fit = true, bool showDraft = true) {
@@ -797,8 +802,9 @@ class AssemblyWorkflow final : public QObject {
           rowsForActors.insert(a, row);
           maxZ = qMax(maxZ, a->GetBounds()[5]);
         }
-        check(solid == solids.Extent() && face == faces.Extent(),
-              "区域数量不符，请重新生成部件");
+        if (!localList->property("exteriorFaces").toBool())
+          check(solid == solids.Extent() && face == faces.Extent(),
+                "区域数量不符，请重新生成部件");
         continue;
       }
       Actor a = Actor::New(), b = Actor::New();
@@ -902,6 +908,8 @@ class AssemblyWorkflow final : public QObject {
   void change(int tab) {
     bool on = tab == 5;
     menu->menuAction()->setVisible(on);
+    if (surfaceMenu)
+      surfaceMenu->menuAction()->setVisible(on);
     for (auto b : buttons)
       b->setVisible(on);
     prompt->setVisible(on);
@@ -1718,6 +1726,221 @@ class AssemblyWorkflow final : public QObject {
     });
     update();
   }
+  QSet<QString> checkRegionName(const QString &title,
+                                const QString &exceptId = {}) {
+    check(
+        QRegularExpression("^[A-Za-z_][A-Za-z_0-9-]*$").match(title).hasMatch(),
+        "名称应以字母或下划线开头，只能含字母、数字、下划线和连字符");
+    QSet<QString> reserved;
+    for (const auto &m : instances())
+      reserved << m.name << m.name + "_surface" << m.name + "_shells";
+    auto sets = w->find_root_item("Selections");
+    for (int i = 0; i < sets->childCount(); ++i) {
+      auto row = sets->child(i);
+      if (!exceptId.isEmpty() && uid(row) == exceptId)
+        continue;
+      auto existing = params(row);
+      reserved << row->text(0);
+      existing["name"] = row->text(0);
+      for (const auto &value : assemblyGroupSpecs(existing))
+        reserved << value.toMap()["name"].toString();
+    }
+    check(!reserved.contains(title), "名称与实例或已有物理组重复");
+    return reserved;
+  }
+  void saveRegion(const ModelEdit &e) {
+    const auto title = e.name;
+    const auto reserved = checkRegionName(
+        title, e.action == ModelEdit::Patch ? e.id.toString() : QString());
+    auto proposed = e.params;
+    proposed["name"] = title;
+    for (const auto &value : assemblyGroupSpecs(proposed)) {
+      auto key = value.toMap()["name"].toString();
+      check(!reserved.contains(key), "物理组重名 · " + key);
+    }
+    auto result = w->apply_model_edits({e}, ModelSession::Draft);
+    check(result.ok, result.error);
+    w->model_tree_adapter_->project_document();
+    w->refresh_module_pages();
+    w->refresh_part_tree();
+    idle();
+  }
+  void selectSurface(const QString &name, const QString &editId,
+                     const QVariantMap &old) {
+    closeForm();
+    auto l = window("选择表面 · " + name);
+    auto rollback = qScopeGuard([this] { idle(); });
+    auto owner = new QComboBox;
+    owner->setObjectName("surfaceOwner");
+    owner->addItem("全部可见实例");
+    l->addWidget(owner);
+    auto faces = new QListWidget;
+    faces->setObjectName("surfaceFaces");
+    faces->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    faces->setMinimumSize(360, 152);
+    faces->setProperty("cutCells", true);
+    faces->setProperty("topology", true);
+    faces->setProperty("exteriorFaces", true);
+    l->addWidget(faces);
+    auto existing = old.value("instance_regions").toMap();
+    const auto previous = old.value("region_parts").toMap();
+    QVariantMap sources;
+    QHash<QString, QSet<QString>> ambiguous;
+    for (const auto &m : instances()) {
+      if (!matches(m) || !m.fields.value("visible", true).toBool() ||
+          hidden.contains(m.id) || (!isolated.isEmpty() && isolated != m.id))
+        continue;
+      const bool nested = m.fields["type"] == "ModelInstance";
+      QString source = m.fields["model_workspace"].toString();
+      if (!nested) {
+        auto parts = w->find_root_item("Parts");
+        for (int i = 0; parts && i < parts->childCount(); ++i)
+          if (parts->child(i)->text(0) == m.fields["part"])
+            source = uid(parts->child(i));
+      } else if (source.isEmpty())
+        source = "@model:" + m.fields["model"].toString();
+      check(!source.isEmpty(), "源部件已失效");
+      sources[m.id] = source;
+      QSet<QString> seen;
+      auto leaves = nested ? assemblyComponents(w->inactive_models_, m.fields)
+                           : QVariantList{m.fields};
+      for (const auto &entry : leaves) {
+        auto leaf = entry.toMap();
+        const auto shape =
+            nested
+                ? partitionInstance(readShape(leaf["source_path"].toString()),
+                                    leaf["instance_planes"].toList())
+                : surface(m.fields).shape;
+        TopTools_IndexedDataMapOfShapeListOfShape owners;
+        TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID, owners);
+        QString label = m.name;
+        if (nested)
+          label += " / " + leaf["name"].toString();
+        int index = owner->count();
+        for (int i = 1; i <= owners.Extent(); ++i) {
+          // Internal faces and shell skins require an explicit side choice.
+          if (owners(i).Extent() != 1)
+            continue;
+          if (owner->count() == index)
+            owner->addItem(label);
+          selected.insert(m.id);
+          const auto &part = owners.FindKey(i);
+          const auto key = instance_boundary::reference(
+              part, 2, nested ? leaf["component_path"].toString() : QString());
+          if (seen.contains(key))
+            ambiguous[m.id].insert(key);
+          seen.insert(key);
+          const auto placed =
+              nested ? instance_boundary::inModel(part, leaf) : part;
+          const auto c = instance_boundary::measure(
+                             instance_boundary::place(placed, m.fields), 2)
+                             .center;
+          auto number = [](double n) {
+            return QString::number(std::abs(n) < 1.e-8 ? 0 : n, 'g', 10);
+          };
+          auto text =
+              QString("面 %1 (%2, %3, %4) · %5")
+                  .arg(i)
+                  .arg(number(c.X()), number(c.Y()), number(c.Z()), label);
+          auto row = new QListWidgetItem(text, faces);
+          row->setToolTip(text);
+          row->setData(Qt::UserRole, m.id);
+          row->setData(Qt::UserRole + 1, key);
+          row->setData(Qt::UserRole + 2, 2);
+          row->setData(Qt::UserRole + 3, QVariant::fromValue(placed));
+          row->setData(Qt::UserRole + 5, index);
+          if (previous.value(m.id) == source &&
+              existing.value(m.id).toStringList().contains(key))
+            row->setSelected(true);
+        }
+      }
+    }
+    check(faces->count() > 0, "未找到可见的实体外表面");
+    localList = faces;
+    render(false);
+    auto refresh = [this, faces, owner] {
+      for (int i = 0; i < faces->count(); ++i) {
+        auto row = faces->item(i);
+        row->setHidden(owner->currentIndex() > 0 &&
+                       row->data(Qt::UserRole + 5) != owner->currentIndex());
+      }
+      showLocalSelection();
+    };
+    connect(owner, &QComboBox::currentIndexChanged, form, refresh);
+    connect(faces, &QListWidget::itemSelectionChanged, form, [this, faces] {
+      if (localList == faces)
+        showLocalSelection();
+    });
+    finish(l, [=](bool) {
+      check(project == w->model_session_.session_id() &&
+                baseline == w->model_session_.revision(),
+            "模型已改变，请重新选择");
+      QVariantMap refs, parts;
+      for (int i = 0; i < faces->count(); ++i) {
+        auto row = faces->item(i);
+        if (!row->isSelected())
+          continue;
+        auto id = row->data(Qt::UserRole).toString();
+        auto names = refs.value(id).toStringList();
+        auto key = row->data(Qt::UserRole + 1).toString();
+        check(!ambiguous.value(id).contains(key),
+              "同一实例中有多个面匹配该边界，请先在源模型中区分它们");
+        names << key;
+        refs[id] = names;
+        parts[id] = sources.value(id);
+      }
+      check(!refs.empty(), "请至少选择一个实体外表面");
+      ModelEdit e;
+      e.kind = "Selections";
+      e.name = name;
+      if (!editId.isEmpty()) {
+        e.action = ModelEdit::Patch;
+        e.id = core::ObjectId(editId);
+      }
+      e.params = {{"type", "InstanceSurface"},
+                  {"surface_kind", "Geometry"},
+                  {"surface_side", "Exterior"},
+                  {"instance_ids", refs.keys()},
+                  {"instance_regions", refs},
+                  {"region_parts", parts},
+                  {"group_dim", 2},
+                  {"group_name", name}};
+      saveRegion(e);
+      say(name + " · 已保存几何表面，请构建装配并更新网格");
+    });
+    form->findChild<QPushButton *>("instanceOk")->setText("完成");
+    showLocalSelection();
+    int expected = 0;
+    for (const auto &values : existing)
+      expected += values.toStringList().size();
+    if (expected != faces->selectedItems().size()) {
+      faces->clearSelection();
+      say("原表面含隐藏或失效的面，请重新选择全部成员或取消", true);
+    }
+    rollback.dismiss();
+  }
+  void createSurface() {
+    idle();
+    auto l = window("创建表面");
+    auto f = new QFormLayout;
+    l->addLayout(f);
+    auto name = new QLineEdit(
+        w->unique_child_name(w->find_root_item("Selections"), "Surf-1"));
+    name->setObjectName("surfaceName");
+    f->addRow("名称", name);
+    auto geometry = new QRadioButton("几何");
+    geometry->setChecked(true);
+    f->addRow("类型", geometry);
+    finish(l, [=](bool) {
+      auto title = name->text().trimmed();
+      checkRegionName(title);
+      selectSurface(title, {}, {});
+    });
+    form->findChild<QPushButton *>("instanceOk")->setText("继续…");
+    name->selectAll();
+    name->setFocus();
+    say("输入表面名称，继续选择实体外表面");
+  }
   void complete() {
     if (mode == InstanceSet) {
       auto chosen = selection();
@@ -2103,31 +2326,7 @@ class AssemblyWorkflow final : public QObject {
           }
           e.params["region_parts"] = partIds;
         }
-        QSet<QString> reserved;
-        for (const auto &m : instances())
-          reserved << m.name << m.name + "_surface" << m.name + "_shells";
-        auto sets = w->find_root_item("Selections");
-        for (int i = 0; i < sets->childCount(); ++i) {
-          auto row = sets->child(i);
-          auto existing = params(row);
-          reserved << row->text(0);
-          existing["name"] = row->text(0);
-          for (const auto &value : assemblyGroupSpecs(existing))
-            reserved << value.toMap()["name"].toString();
-        }
-        check(!reserved.contains(title), "名称与实例或已有物理组重复");
-        auto proposed = e.params;
-        proposed["name"] = title;
-        for (const auto &value : assemblyGroupSpecs(proposed)) {
-          auto key = value.toMap()["name"].toString();
-          check(!reserved.contains(key), "物理组重名 · " + key);
-        }
-        auto result = w->apply_model_edits({e}, ModelSession::Draft);
-        check(result.ok, result.error);
-        w->model_tree_adapter_->project_document();
-        w->refresh_module_pages();
-        w->refresh_part_tree();
-        idle();
+        saveRegion(e);
         say(title + " · 已建立跨实例集合，请构建装配");
       });
       return;
@@ -2947,6 +3146,17 @@ public:
         safe(fn);
       });
     };
+    if (auto tools = w->findChild<QMenu *>("toolsMenu")) {
+      surfaceMenu = tools->addMenu("表面");
+      surfaceMenu->setObjectName("assemblySurfaceMenu");
+      auto createAction = surfaceMenu->addAction("创建…");
+      createAction->setObjectName("createAssemblySurface");
+      connect(createAction, &QAction::triggered, this, [this] {
+        if (group)
+          group->reject();
+        safe([this] { createSurface(); });
+      });
+    }
     tool("instanceCreate", "创建实例…", "创建", [this] { create(); });
     tool("instanceTranslate", "平移…", "平移", [this] { begin(Translate); });
     tool("instanceRotate", "旋转…", "旋转", [this] { begin(Rotate); });
@@ -2989,7 +3199,9 @@ public:
     w->instance_command_ = [this](Row *r) {
       safe([&] {
         w->module_tabs_->setCurrentIndex(5);
-        if (r)
+        if (r && params(r)["type"] == "InstanceSurface")
+          selectSurface(r->text(0), uid(r), params(r));
+        else if (r)
           edit(r);
         else
           create();

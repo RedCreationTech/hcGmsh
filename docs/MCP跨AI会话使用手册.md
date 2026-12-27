@@ -402,6 +402,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 本例中 Top 引用 Middle，本地选择集为空。Middle 拥有 Both，源模型拥有 MirrorRim。Top 树中的只读条目来自下层模型，不能据此重复创建同名对象。最终网格用验收手册中的完整物理组路径另行复核。
 
+### T　检查两个贴合面的归属和主从关系
+
+按 [E03I 实体表面](p0-e03i/verification.md)建立 MainFace 和 OtherFace。分别在源模型和顶层 Top 执行以下请求。
+
+> 先调用 cae_session_get 获取当前会话和项目标识，再调用 cae_model_read 读取 Assembly、Selections、Interactions。对 InstanceSurface 列出名称、instance_ids、instance_regions、group_dim 和 surface_side。对 Joint 列出 primary 和 secondary 的完整路径。只读检查，不写模型，不提交作业。
+
+源模型应显示两个不同实例各自的一张外表面，维度均为 2。切换到 Top 后需重新获取会话。Top 的 Joint 主面应为 Middle-1.Model-1-1.MainFace，从面应为 Middle-1.Model-1-1.OtherFace。下层表面在顶层只读继承。MCP 核对的是对象记录，两组节点是否分离另查网格。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

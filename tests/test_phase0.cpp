@@ -1953,6 +1953,29 @@ void test_project_store_contract(TestContext& test) {
                         QStringList{"@boundary:1:test@component:r/a/p"},
                 "prefix nested edges only with the right component path");
     parent.model_entries.removeLast();
+    auto contact = selected;
+    contact.id = "wall";
+    contact.name = "Wall";
+    contact.params["type"] = "InstanceSurface";
+    contact.params["group_dim"] = 2;
+    contact.params["surface_side"] = "Exterior";
+    contact.params["instance_regions"] =
+        QVariantMap{{"a", QStringList{"@boundary:2:wall"}}};
+    base.model_entries << contact;
+    const auto walls = project();
+    auto wall = [&](int i, QString label, QString path) {
+      auto g = walls.value(i).toMap();
+      return !g.contains("inheritance_error") && g["name"] == label &&
+             g["type"] == "InstanceSurface" &&
+             g["surface_side"] == "Exterior" && g["group_dim"] == 2 &&
+             g["instance_regions"].toMap()["t"].toStringList() ==
+                 QStringList{"@boundary:2:wall@component:" + path};
+    };
+    test.expect(
+        walls.size() == 4 && wall(1, "Main.Left.Wall", "l/a/p") &&
+            wall(3, "Main.Right.Wall", "r/a/p"),
+        "preserve contact surfaces and separate repeated subassemblies");
+    base.model_entries.removeLast();
     base.model_entries[0].id = "replacement";
     const auto stale = project();
     test.expect(stale.size() == 2 &&

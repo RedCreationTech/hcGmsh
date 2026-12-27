@@ -1,0 +1,8 @@
+part_ui_e03_contact_surfaces
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 7
+E03I PASS distinct nodes at Y=40 54 54
+E03I PASS 3D mesh 864 1164 QList("Middle-1.Model-1-1.MainFace", "Middle-1.Model-1-1.OtherFace")
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 2
+E03I PASS two inherited solid surfaces, different owners, contact editor, generated input, reopen and MCP
+part_ui_e03_contact_surfaces PASS
+1/1 Test #4: gmp_project_store ................   Passed    1.10 sec
