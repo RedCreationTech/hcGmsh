@@ -200,6 +200,7 @@ add_executable(gmp_ise
   src/AssemblyWorkflow.cpp
   src/MeshVerification.cpp
   src/CaeWorkspace.cpp
+  src/CaeXYWorkspace.cpp
   tests/cae_workspace_tour.cpp
   src/MeshControls.cpp
   tests/mesh_controls_tour.cpp

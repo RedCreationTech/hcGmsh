@@ -17,6 +17,7 @@
 
 namespace gmp {
 class PlasticEditor final : public QWidget {
+  CaeXYWorkspace *xy;
   bool cyclic;
   QFormLayout *layout = new QFormLayout(this);
   QHBoxLayout *modelRow = new QHBoxLayout, *controls = new QHBoxLayout;
@@ -31,7 +32,7 @@ class PlasticEditor final : public QWidget {
   QVariantMap law;
   QMap<QString, RateTable> rateLaws;
   QTableWidget *constants = new QTableWidget(1, 6);
-  QTableWidget *table = new MaterialDataTable(30);
+  QTableWidget *table = new MaterialDataTable(30, xy);
   // Stable logical columns preserve cell values while dependencies and
   // backstresses are toggled. Only these visible columns are committed.
   QList<int> active;
@@ -137,7 +138,7 @@ class PlasticEditor final : public QWidget {
   }
   void editRate() {
     const auto model = config().model;
-    auto dialog = new RateEditor(this, model, rateLaws.value(model));
+    auto dialog = new RateEditor(this, model, rateLaws.value(model), xy);
     connect(dialog, &QDialog::accepted, this, [this, model, dialog] {
       rateLaws[model] = dialog->resultLaw;
       columns();
@@ -151,7 +152,7 @@ class PlasticEditor final : public QWidget {
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowModality(Qt::WindowModal);
     auto box = new QVBoxLayout(dialog);
-    auto editor = new PlasticEditor(law, true);
+    auto editor = new PlasticEditor(xy, law, true);
     box->addWidget(editor);
     auto error = new QLabel;
     error->setObjectName("cyclicError");
@@ -180,8 +181,10 @@ class PlasticEditor final : public QWidget {
   }
 
 public:
-  explicit PlasticEditor(const QVariantMap &data, bool suboption = false)
-      : cyclic(suboption), law(data.value("cyclic_hardening").toMap()) {
+  explicit PlasticEditor(CaeXYWorkspace *session, const QVariantMap &data,
+                         bool suboption = false)
+      : xy(session), cyclic(suboption),
+        law(data.value("cyclic_hardening").toMap()) {
     const auto t = PlasticTable::fromBehavior(data);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setVerticalSpacing(3);

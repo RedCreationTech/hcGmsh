@@ -4437,8 +4437,9 @@ class PartOperations final : public QWidget {
     const bool keywordManaged = PlasticKeywords::managed(generated);
     const bool withEdits = props.contains("keyword_base");
     auto plasticEditor = new PlasticEditor(
-        !keywordManaged && props["kind"].toInt() == 2 ? generated
-                                                      : QVariantMap{});
+        w->cae_xy_, !keywordManaged && props["kind"].toInt() == 2
+                        ? generated
+                        : QVariantMap{});
     l->addRow(plasticEditor);
     auto keywordHint = new QLabel(
         "塑性参数由关键字管理。请从模型 → 编辑关键字 → 当前模型修改。");

@@ -34,7 +34,8 @@ class RateEditor final : public QDialog {
     }
 
   public:
-    explicit Sheet(const RateTable &law) : method(law.type) {
+    explicit Sheet(const RateTable &law, CaeXYWorkspace *xy)
+        : method(law.type) {
       auto form = new QFormLayout(this);
       form->setContentsMargins(0, 0, 0, 0);
       temp->setObjectName("rateTemperature");
@@ -45,7 +46,7 @@ class RateEditor final : public QDialog {
       form->addRow("场变量个数", fields);
       form->setRowVisible(temp, !law.johnson());
       form->setRowVisible(fields, !law.johnson());
-      grid = law.johnson() ? new QTableWidget : new MaterialDataTable(8);
+      grid = law.johnson() ? new QTableWidget : new MaterialDataTable(8, xy);
       grid->setObjectName(law.johnson() ? "johnsonRateTable" : "rateTable");
       grid->setColumnCount(8);
       grid->setRowCount(law.rows.empty() ? 1 : law.rows.size());
@@ -117,7 +118,8 @@ class RateEditor final : public QDialog {
 
 public:
   RateTable resultLaw;
-  RateEditor(QWidget *parent, const QString &model, const RateTable &current)
+  RateEditor(QWidget *parent, const QString &model, const RateTable &current,
+             CaeXYWorkspace *xy)
       : QDialog(parent) {
     setWindowTitle("子选项编辑器 · 应变率相关");
     setWindowModality(Qt::WindowModal);
@@ -134,7 +136,7 @@ public:
       if (m == current.type)
         draft = current;
       type->addItem(draft.ratios() ? "表格（屈服比）" : draft.label(), m);
-      stack->addWidget(new Sheet(draft));
+      stack->addWidget(new Sheet(draft, xy));
     }
     auto error = new QLabel;
     error->setStyleSheet("color:#ad341a");

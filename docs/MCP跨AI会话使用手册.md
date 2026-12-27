@@ -532,6 +532,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 核对 cae_behavior.plastic_fields 为 15，data 每行 17 项，应力分别为 250000000 和 280000000 Pa，最后两项均为 14、15。温度未启用，INP 的空占位不计入 MCP 数据项。rate_dependent.fields 为 14，temperature 为 true，data 每行也有 17 项。两行温度为 20、200，末两项分别为 23、24 和 23、25。两实例均使用 Steel。与[预览](p0-e07s/fields-preview.inp)比对时，每三行拼成一个数据点。
 
+### AH　检查绘图前后的材料值
+
+按 [E07T 材料表绘图](p0-e07t/verification.md)执行。在创建 XY 数据前、修改副本后和重开工程后分别执行以下只读检查。
+
+> 用 cae_session_get 核对当前模型和会话。用 cae_model_read 读取 Materials 和 Sections，找到 Steel，按原始行序列出塑性应变和屈服应力，分别显示 Pa 和 MPa。指出 LEFT.BODY 与 RIGHT.BODY 所用的材料。不要修改、保存或提交工程。
+
+应读取一个 Steel。cae_behavior.data 的第 2 列依次为 0、0.01、0.02、0.04、0.06、0.08，第 1 列换算成 MPa 为 250、290、310、325、335、340。两实例均应使用 Steel。XY 数据是界面会话对象，cae_model_read 仅用于检查原模型。核对副本请查看管理器和[叠图点对](p0-e07t/xy-pairs.csv)，Steel-B 的每个值比 Steel-A 低 30 MPa。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

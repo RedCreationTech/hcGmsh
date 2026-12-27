@@ -1,4 +1,5 @@
 #include "../src/CaeHistory.h"
+#include "../src/CaeXYData.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
 #include "../src/PlasticKeywords.h"
@@ -1104,6 +1105,36 @@ int main(int argc, char** argv) {
              .available());
     qInfo("E07S PASS 5 to 256 fields, three hardening/rate cards, units, blank "
           "temperature, full continuation lines, invalid tails and round trip");
+  }
+  {
+    xy::Series series;
+    QList<QStringList> rows{
+        {"1", "3.2D8"}, {"0", "2.5e8"}, {"1", "3.1E8"}, {"", ""}};
+    auto read = [&](int x, int y) {
+      return series.read(rows.size(), x, y,
+                         [&](int r, int c) { return rows.at(r).at(c); });
+    };
+    CHECK(read(0, 1).isEmpty());
+    CHECK(series.points ==
+          QList<QPointF>({{1, 320000000}, {0, 250000000}, {1, 310000000}}));
+    auto points = series.points;
+    rows[2][1] = "";
+    CHECK(read(0, 1).contains("第 3 行") && series.points == points);
+    rows[2][1] = "1e400";
+    CHECK(!read(0, 1).isEmpty() && series.points == points);
+    CHECK(!read(0, 0).isEmpty());
+    rows.clear();
+    CHECK(!read(1, 0).isEmpty() && series.points == points);
+    xy::Axis axis{50, 50};
+    CHECK(axis.fraction(50) == .5 && axis.divisions(8) == 0);
+    xy::Axis strain{0, .08};
+    CHECK(strain.divisions(7) == 8 && strain.tick(1. / 8) == .01);
+    axis.include(-1e308);
+    axis.include(1e308);
+    CHECK(axis.fraction(0) == .5 && axis.fraction(-1e308) == 0 &&
+          axis.fraction(1e308) == 1 && axis.tick(.5) == 0);
+    qInfo("E07T PASS ordered XY pairs, incomplete and nonfinite rejection, "
+          "atomic capture, constant and extreme axes");
   }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{

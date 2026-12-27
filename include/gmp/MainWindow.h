@@ -68,6 +68,7 @@ class ModelTreeAdapter;
 class ResultsPlotWidget;
 class ResultsTableWidget;
 class McpBridgeServer;
+class CaeXYWorkspace;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -110,6 +111,8 @@ class MainWindow : public QMainWindow {
   friend class PartOperations;
   friend class AssemblyWorkflow;
   friend class CaeWorkspace;
+  friend class CaeXYWorkspace;
+  CaeXYWorkspace* cae_xy_ = nullptr;
   friend class CaeViewports;
   void setup_cae_workspace();
   void run_cae_contract(const QString& dir, int scenario);

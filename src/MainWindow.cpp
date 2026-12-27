@@ -2,6 +2,7 @@
 #include "gmp/InputWorkflow.h"
 #include "AssemblySources.h"
 #include "CaeProgress.h"
+#include "CaeXYWorkspace.h"
 #include "gmp/ThermalPrism.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/MainWindow.h"
@@ -1015,6 +1016,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (!item || !item->parent()) {
               return;
             }
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+            if (cae_xy_ && item->data(0, kNavigationKindRole) == "XYData") {
+              cae_xy_->plot({item->text(0)});
+              return;
+            }
+#endif
             select_model_item_from_results_navigation(item);
             const QString kind = item->data(0, kNavigationKindRole).toString();
             const QString path = item->data(0, kNavigationPathRole).toString();
@@ -4234,6 +4241,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   setup_mesh_verification(center_layout, stage_toolbar_host_layout);
   setup_mesh_controls(center_layout, stage_toolbar_host_layout);
   setup_cae_workspace();
+  cae_xy_ = new CaeXYWorkspace(this, center_scroll);
 #endif
   setCentralWidget(central);
   QSettings layout_settings("gmp-ise", "gmp_ise");
@@ -7626,6 +7634,22 @@ void MainWindow::refresh_results_navigation() {
     }
     nav_root->setExpanded(true);
   }
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  if (cae_xy_ && !cae_xy_->data().isEmpty()) {
+    auto* root = new QTreeWidgetItem(results_navigation_tree_, {"XYData", "会话"});
+    root->setData(0, kNavigationKindRole, "XYData");
+    const auto& data = cae_xy_->data();
+    for (auto it = data.cbegin(); it != data.cend(); ++it) {
+      auto* item = new QTreeWidgetItem(root, {it.key(), QString("%1 点").arg(it->points.size())});
+      item->setData(0, kNavigationKindRole, "XYData");
+      item->setData(0, kNavigationNameRole, it.key());
+      item->setToolTip(0, it->yLabel + " / " + it->xLabel);
+      if (selected_kind == "XYData" && selected_name == it.key())
+        results_navigation_tree_->setCurrentItem(item);
+    }
+    root->setExpanded(true);
+  }
+#endif
   apply_results_tree_filter(results_tree_filter_ ? results_tree_filter_->text()
                                                  : QString());
 }
@@ -7676,6 +7700,17 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
     return;
   }
   const QString kind = item->data(0, kNavigationKindRole).toString();
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  if (cae_xy_ && kind == "XYData") {
+    const QString name = item->data(0, kNavigationNameRole).toString();
+    if (!name.isEmpty())
+      connect(menu->addAction("绘制"), &QAction::triggered, this,
+              [this, name] { cae_xy_->plot({name}); });
+    connect(menu->addAction("XY 数据管理器…"), &QAction::triggered, this,
+            [this, name] { cae_xy_->manage(name); });
+    return;
+  }
+#endif
   auto show_workspace = [](QDockWidget* workspace) {
     if (!workspace) {
       return;
@@ -22117,6 +22152,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e07_xy", [this, dir] { run_cae_contract(dir, 38); }, this});
   steps.append({"cae_ui_e07_keywords", [this, dir] { run_cae_contract(dir, 35); }, this});
   steps.append({"cae_ui_e07_rate_dependence", [this, dir] { run_cae_contract(dir, 34); }, this});
   steps.append({"cae_ui_e07_johnson_cook", [this, dir] { run_cae_contract(dir, 33); }, this});

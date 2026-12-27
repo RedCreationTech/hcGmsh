@@ -1,0 +1,11 @@
+cae_ui_e07_xy
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07T PASS six XY pairs, visible axes, duplicate guard, copy, rename, incomplete edit, overlay, results tree, model restore, session-only reload, deletion and MCP
+cae_ui_e07_xy PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07S PASS 5 to 256 fields, three hardening/rate cards, units, blank temperature, full continuation lines, invalid tails and round trip
+E07T PASS ordered XY pairs, incomplete and nonfinite rejection, atomic capture, constant and extreme axes
+Test Passed.
+XY PASS 6 ordered strain points, Steel-A matches MPa input in Pa, Steel-B delta -30000000 Pa at every point
+Overlay frame PASS at 38.50s: 12/12 expected positions match the curve colors within 8 px

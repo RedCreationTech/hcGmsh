@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "../src/CaeHistory.h"
+#include "../src/CaeXYWorkspace.h"
 #include "UiTourRecording.h"
 #include "gmp/FloatingPropertyForm.h"
 #include "gmp/GmshPanel.h"
@@ -15,6 +16,7 @@
 #include <BRep_Builder.hxx>
 #include <QCryptographicHash>
 #include <QJsonArray>
+#include <QListWidget>
 #include <QMenu>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
@@ -84,7 +86,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "rate",
                               "keywords",
                               "buffers",
-                              "fields"}[scenario],
+                              "fields",
+                              "xy"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -116,7 +119,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 37   ? "E07S"
+      qInfo().noquote() << (scenario == 38   ? "E07T"
+                            : scenario == 37 ? "E07S"
                             : scenario == 36 ? "E07R"
                             : scenario == 35 ? "E07Q"
                             : scenario == 34 ? "E07P"
@@ -624,7 +628,7 @@ $EndElements
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
-      scenario == 37) {
+      scenario == 37 || scenario == 38) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1795,6 +1799,259 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 38) {
+      mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
+           "点硬化表");
+      importDeck(src, "e07-xy.inp");
+      select("inpModelE", 2);
+      wait(700);
+      button("inpModelOk");
+      wait(820);
+      module(2);
+      auto original = params("Materials");
+      const auto revision = model_session_.revision();
+      auto unchanged = [&] {
+        check(params("Materials") == original &&
+                  model_session_.revision() == revision,
+              "session changed model");
+        auto request = scope();
+        request["kind"] = "Materials";
+        auto objects =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects[0]
+                          .toObject()["params"]
+                          .toObject()["cae_behavior"]
+                          .toObject() == QJsonObject::fromVariantMap(
+                                             original["cae_behavior"].toMap()),
+              "MCP source");
+      };
+      model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+      wait(520);
+      button("editElastic");
+      auto table = qobject_cast<QTableWidget *>(get("plasticTable"));
+      check(table->rowCount() == 6 && table->item(0, 0)->text() == "250000000",
+            "imported points");
+      auto capture = [&] {
+        auto pos = table->visualItemRect(table->item(0, 1)).center();
+        click(table->viewport(), pos);
+        QContextMenuEvent e(QContextMenuEvent::Mouse, pos,
+                            table->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(table->viewport(), &e);
+        wait(890);
+        auto m = qobject_cast<QMenu *>(get("materialTableMenu"));
+        auto action = m->findChild<QAction *>("materialCreateXY");
+        check(action && action->isEnabled(), "XY context");
+        click(m, m->actionGeometry(action).center());
+      };
+      mark("右键 → 创建 XY 数据。名称输入 Steel-A，先让 X 和 Y 都取第 2 "
+           "列，核对提示");
+      capture();
+      auto x = qobject_cast<QSpinBox *>(get("xyX")),
+           y = qobject_cast<QSpinBox *>(get("xyY"));
+      check(x->maximum() == 2 && y->value() == 2 && cae_xy_->data().empty(),
+            "only visible columns");
+      input("xyName", "Steel-A");
+      x->setValue(2);
+      button("xyCreateOk");
+      check(qobject_cast<QLabel *>(get("xyCreateError"))
+                    ->text()
+                    .contains("不同") &&
+                cae_xy_->data().empty(),
+            "identical columns");
+      wait(730);
+      mark("X 取第 2 列塑性应变，Y 取第 1 列屈服应力。确定后检查 6 组数据");
+      y->setValue(1);
+      wait(1040);
+      check(qobject_cast<QLabel *>(get("xyCreateError"))->text().isEmpty(),
+            "stale column warning");
+      button("xyCreateOk");
+      const auto &data = cae_xy_->data();
+      const QList<QPointF> expected{{0, 250000000},   {.01, 290000000},
+                                    {.02, 310000000}, {.04, 325000000},
+                                    {.06, 335000000}, {.08, 340000000}};
+      check(data.size() == 1 && data["Steel-A"].points == expected &&
+                data["Steel-A"].xLabel == "塑性应变" &&
+                data["Steel-A"].yLabel.contains("Pa"),
+            "axis data");
+      wait(850);
+      mark("再次创建同名曲线，检查重名拦截。取消创建和材料窗口，已保存的 XY "
+           "数据保留在会话中");
+      capture();
+      input("xyName", "Steel-A");
+      button("xyCreateOk");
+      check(qobject_cast<QLabel *>(get("xyCreateError"))
+                    ->text()
+                    .contains("已存在") &&
+                data.size() == 1,
+            "name guard");
+      wait(710);
+      button("xyCreateCancel");
+      button("materialOkCancel");
+      unchanged();
+      mark("切换可视化。工具 → XY 数据 → 绘制 → "
+           "Steel-A，查看应力与塑性应变曲线");
+      module(11);
+      auto menu = findChild<QMenu *>("xyMenu"),
+           plots = findChild<QMenu *>("xyPlotMenu");
+      check(menu && menu->menuAction()->isVisible() && plots &&
+                plots->actions().size() == 1,
+            "tools plot menu");
+      auto open = [&](QMenu *m, QAction *a) {
+        m->popup(mapToGlobal(QPoint(268, 96)));
+        wait(820);
+        click(m, m->actionGeometry(a).center());
+      };
+      auto tools = findChild<QMenu *>("toolsMenu");
+      check(tools && tools->actions().contains(menu->menuAction()),
+            "XY under Tools");
+      tools->popup(mapToGlobal(QPoint(180, 32)));
+      wait(720);
+      menu->popup(tools->mapToGlobal(
+          tools->actionGeometry(menu->menuAction()).topRight()));
+      wait(730);
+      plots->popup(menu->mapToGlobal(
+          menu->actionGeometry(plots->menuAction()).topRight()));
+      wait(800);
+      click(plots, plots->actionGeometry(plots->actions().first()).center());
+      menu->close();
+      tools->close();
+      auto chart = get("xyChart");
+      auto shown = [&] { return chart->property("curves").toStringList(); };
+      check(shown() == QStringList{"Steel-A"} && !viewer_->isVisible(),
+            "single plot");
+      wait(1600);
+      mark("工具 → XY 数据 → 管理器。复制 Steel-A，重命名副本为 Steel-B");
+      open(menu, menu->findChild<QAction *>("xyManagerAction"));
+      auto list = qobject_cast<QListWidget *>(get("xyList"));
+      check(list->count() == 1 && list->selectedItems().size() == 1, "manager");
+      button("xyCopy");
+      input("xyNewName", "Draft");
+      button("xyNameOk");
+      button("xyRename");
+      input("xyNewName", "Steel-B");
+      button("xyNameOk");
+      check(list->count() == 2 && data["Steel-B"].points == expected &&
+                !data.contains("Draft"),
+            "copy and rename");
+      mark("编辑 Steel-B。将首点的 Y "
+           "留空，检查行号。按原行序输入另一组应力，确定");
+      button("xyEdit");
+      auto grid = qobject_cast<QTableWidget *>(get("xyEditTable"));
+      grid->item(0, 1)->setText("");
+      button("xyEditOk");
+      check(qobject_cast<QLabel *>(get("xyEditError"))
+                    ->text()
+                    .contains("第 1 行") &&
+                data["Steel-B"].points == expected,
+            "incomplete pair");
+      wait(690);
+      auto other = expected;
+      for (int i = 0; i < 6; ++i) {
+        other[i].ry() -= 30000000;
+        grid->item(i, 1)->setText(QString::number(int(other.at(i).y())));
+        wait(235);
+      }
+      check(qobject_cast<QLabel *>(get("xyEditError"))->text().isEmpty(),
+            "stale row warning");
+      button("xyEditOk");
+      check(data["Steel-B"].points == other &&
+                data["Steel-A"].points == expected,
+            "independent edits");
+      mark("多选两条曲线并绘制。两组应力相差 30 "
+           "MPa，横坐标相同。关闭管理器保留叠图");
+      list->selectAll();
+      wait(880);
+      button("xyPlot");
+      check(shown().size() == 2 && shown().contains("Steel-A") &&
+                shown().contains("Steel-B"),
+            "overlay");
+      button("xyClose");
+      wait(1750);
+      QFile f(dir + "/xy-pairs.csv");
+      check(f.open(QIODevice::WriteOnly), "save points");
+      QTextStream text(&f);
+      text << "strain,Steel-A_Pa,Steel-B_Pa\n";
+      for (int i = 0; i < 6; ++i)
+        text << formatMaterialNumber(data["Steel-A"].points[i].x()) << ","
+             << formatMaterialNumber(data["Steel-A"].points[i].y()) << ","
+             << formatMaterialNumber(data["Steel-B"].points[i].y()) << "\n";
+      text.flush();
+      f.close();
+      mark("结果树 → XYData。双击 Steel-B "
+           "单独绘制。返回模型视图，保存并重开工程");
+      navigation_tabs_->setCurrentIndex(1);
+      wait(650);
+      auto items = results_navigation_tree_->findItems(
+          "Steel-B", Qt::MatchExactly | Qt::MatchRecursive);
+      check(items.size() == 1 && items.first()->parent()->text(0) == "XYData",
+            "tree item");
+      results_navigation_tree_->setCurrentItem(items.first());
+      results_navigation_tree_->scrollToItem(items.first());
+      wait(650);
+      auto treeView = results_navigation_tree_->viewport();
+      auto pos =
+          results_navigation_tree_->visualItemRect(items.first()).center();
+      click(treeView, pos);
+      QMouseEvent twice(QEvent::MouseButtonDblClick, pos,
+                        treeView->mapToGlobal(pos), Qt::LeftButton,
+                        Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(treeView, &twice);
+      QMouseEvent release(QEvent::MouseButtonRelease, pos,
+                          treeView->mapToGlobal(pos), Qt::LeftButton,
+                          Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent(treeView, &release);
+      wait(1200);
+      check(shown() == QStringList{"Steel-B"}, "tree plot");
+      button("xyBack");
+      check(viewer_->isVisible() && !chart->isVisible(),
+            "viewport restoration");
+      unchanged();
+      check(save_project(project_path_), "save");
+      QFile project(project_path_);
+      check(project.open(QIODevice::ReadOnly), "check project");
+      auto bytes = project.readAll();
+      project.close();
+      check(!bytes.contains("Steel-A") && !bytes.contains("Steel-B") &&
+                load_project(project_path_) && data.size() == 2,
+            "session only");
+      module(11);
+      mark("同一会话重开后查看两条曲线。取消一次删除，再删除 Steel-B，保留 "
+           "Steel-A");
+      open(menu, menu->findChild<QAction *>("xyManagerAction"));
+      check(list->count() == 2, "reopened manager");
+      auto target = list->findItems("Steel-B", Qt::MatchExactly).first();
+      click(list->viewport(), list->visualItemRect(target).center());
+      button("xyPlot");
+      check(shown() == QStringList{"Steel-B"}, "replot after reload");
+      button("xyDelete");
+      button("xyDeleteCancel");
+      check(data.size() == 2 && chart->isVisible(), "cancel delete");
+      button("xyDelete");
+      button("xyDeleteOk");
+      check(viewer_->isVisible() && !chart->isVisible() && data.size() == 1 &&
+                plots->actions().size() == 1 &&
+                plots->actions().first()->data() == "Steel-A",
+            "delete");
+      button("xyClose");
+      mark("交换 → MCP 只读自测。核对原材料 6 组点及两个实例的指派，XY "
+           "曲线未写入工程");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      check(params("Materials")["cae_behavior"] == original["cae_behavior"] &&
+                params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+            "unchanged materials");
+      button("caeClose");
+      qInfo("E07T PASS six XY pairs, visible axes, duplicate guard, copy, "
+            "rename, incomplete edit, overlay, results tree, model restore, "
+            "session-only reload, deletion and MCP");
+      qInfo("cae_ui_e07_xy PASS");
       return;
     }
     if (scenario == 37) {

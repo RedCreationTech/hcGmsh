@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeXYWorkspace.h"
 #include "RateTable.h"
 #include <QApplication>
 #include <QClipboard>
@@ -44,6 +45,7 @@ public:
 // operations must address the visible column order, including after a mode
 // change.
 class MaterialDataTable final : public QTableWidget {
+  CaeXYWorkspace *xy;
   QList<int> columns() const {
     QList<int> out;
     for (int i = 0; i < columnCount(); ++i) {
@@ -274,6 +276,10 @@ class MaterialDataTable final : public QTableWidget {
       paste();
     });
     menu->addSeparator();
+    if (xy)
+      action("创建 XY 数据…", [this] {
+        xy->fromTable(this);
+      })->setObjectName("materialCreateXY");
     action("清空表格", [this] {
       clearContents();
       setRowCount(1);
@@ -282,7 +288,8 @@ class MaterialDataTable final : public QTableWidget {
   }
 
 public:
-  explicit MaterialDataTable(int count) : QTableWidget(0, count) {
+  explicit MaterialDataTable(int count, CaeXYWorkspace *session)
+      : QTableWidget(0, count), xy(session) {
     setItemDelegate(new Numbers(this));
     setSelectionMode(QAbstractItemView::ContiguousSelection);
   }

@@ -80,6 +80,7 @@ VOLUMES = [
     ("p0-e07q", "E07Q", "材料关键字编辑", "从模型菜单编辑静态回复和 Chaboche 速率，核对生成块、新增块、放弃编辑、重开与 MCP。"),
     ("p0-e07r", "E07R", "关键字缓冲区与冲突处理", "25 条速率曲线跨页修改，核对错误定位、自动合并、冲突标记、保存重开及 MCP。"),
     ("p0-e07s", "E07S", "多场变量与材料表格录入", "塑性与幂律分别录入 15 和 14 个场变量，核对右键读取、回车增行、续行、重开与 MCP。"),
+    ("p0-e07t", "E07T", "材料表生成 XY 曲线", "从应力应变表创建会话数据，在可视化模块复制、编辑、叠图，核对结果树、保存边界及 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -183,6 +184,8 @@ def build():
                   ROOT / "tests/fixtures/cae/e07-buffers.inp", DOCS / "p0-e07r/buffer-preview.inp",
                   ROOT / "tests/fixtures/cae/e07-fields.inp", ROOT / "tests/fixtures/cae/e07-fields.txt",
                   DOCS / "p0-e07s/fields-preview.inp",
+                  ROOT / "tests/fixtures/cae/e07-xy.inp", DOCS / "p0-e07t/xy-pairs.csv",
+                  ROOT / "tests/verify_material_xy.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:
