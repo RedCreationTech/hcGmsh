@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "AssemblySources.h"
 #include "CaeDisplaySets.h"
+#include "InstanceBoundary.h"
 #include "InstancePartition.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
@@ -18,6 +19,7 @@
 #include <Eigen/Geometry>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <QScopeGuard>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
@@ -147,6 +149,42 @@ Surface tessellate(TopoDS_Shape shape) {
   s.edges->Update();
   return s;
 }
+Actor boundaryActor(const TopoDS_Shape &shape, int dim) {
+  auto actor = Actor::New();
+  if (dim == 2)
+    actor->SetMapper(tessellate(shape).faces);
+  else {
+    vtkNew<vtkPoints> pts;
+    vtkNew<vtkCellArray> cells;
+    vtkNew<vtkPolyData> data;
+    if (dim == 0) {
+      const auto p = BRep_Tool::Pnt(TopoDS::Vertex(shape));
+      cells->InsertNextCell(1);
+      cells->InsertCellPoint(pts->InsertNextPoint(p.X(), p.Y(), p.Z()));
+      data->SetVerts(cells);
+      actor->GetProperty()->SetPointSize(12);
+      actor->GetProperty()->SetRenderPointsAsSpheres(true);
+    } else {
+      BRepAdaptor_Curve curve(TopoDS::Edge(shape));
+      GCPnts_QuasiUniformDeflection samples(
+          curve, instance_boundary::measure(shape, 1).mass * 0.0005);
+      check(samples.IsDone() && samples.NbPoints() >= 2, "边离散失败");
+      cells->InsertNextCell(samples.NbPoints());
+      for (int j = 1; j <= samples.NbPoints(); ++j) {
+        auto p = samples.Value(j);
+        cells->InsertCellPoint(pts->InsertNextPoint(p.X(), p.Y(), p.Z()));
+      }
+      data->SetLines(cells);
+      actor->GetProperty()->SetLineWidth(4);
+    }
+    data->SetPoints(pts);
+    vtkNew<vtkPolyDataMapper> mapper;
+    mapper->SetInputData(data);
+    actor->SetMapper(mapper);
+    actor->GetProperty()->LightingOff();
+  }
+  return actor;
+}
 vtkSmartPointer<vtkTransform> placement(const Fields &d) {
   auto t = vtkSmartPointer<vtkTransform>::New();
   t->PostMultiply();
@@ -197,12 +235,7 @@ void moveInstance(Fields &d, const Mat &turn, const Vec &pivot,
   }
 }
 TopoDS_Shape transformed(const TopoDS_Shape &s, const Fields &d) {
-  auto t = placement(d);
-  gp_GTrsf g;
-  for (int i = 0; i < 3; i++)
-    for (int j = 0; j < 4; j++)
-      g.SetValue(i + 1, j + 1, t->GetMatrix()->GetElement(i, j));
-  return BRepBuilderAPI_GTransform(s, g, true).Shape();
+  return instance_boundary::place(s, d);
 }
 bool intersects(const TopoDS_Shape &a, const TopoDS_Shape &b) {
   BRepAlgoAPI_Common cut(a, b);
@@ -678,12 +711,17 @@ class AssemblyWorkflow final : public QObject {
       auto item = localList->item(it.value());
       bool chosen = item->isSelected();
       it.key()->SetPickable(!item->isHidden());
+      const bool boundary = item->data(Qt::UserRole + 3).isValid();
+      it.key()->SetVisibility(!boundary || !item->isHidden() || chosen);
       auto paint = it.key()->GetProperty();
       if (chosen)
         paint->SetColor(1., .58, .08);
       else
         paint->SetColor(.29, .57, .82);
-      paint->SetOpacity(chosen ? 1. : item->isHidden() ? .08 : .28);
+      paint->SetOpacity(chosen             ? 1.
+                        : item->isHidden() ? .08
+                        : boundary         ? .62
+                                           : .28);
     }
     v->render_window_->Render();
     w->statusBar()->clearMessage();
@@ -730,11 +768,25 @@ class AssemblyWorkflow final : public QObject {
              it.Next())
           faces.Add(it.Current());
         int solid = 0, face = 0;
+        TopTools_IndexedMapOfShape maps[3];
+        if (localList->property("topology").toBool())
+          for (int d = 0; d < 3; ++d)
+            instance_boundary::map(s.shape, d, maps[d]);
         for (int row = 0; row < localList->count(); ++row) {
           auto item = localList->item(row);
           if (item->data(Qt::UserRole).toString() != m.id)
             continue;
-          bool volume = item->data(Qt::UserRole + 2).toInt() == 3;
+          int dim = item->data(Qt::UserRole + 2).toInt();
+          if (auto index = item->data(Qt::UserRole + 3).toInt()) {
+            check(index <= maps[dim].Extent(), "边界已改变");
+            auto actor = boundaryActor(maps[dim](index), dim);
+            actor->SetUserTransform(t);
+            actors.append({actor, {}});
+            next.insert(actor, m.id);
+            rowsForActors.insert(actor, row);
+            continue;
+          }
+          bool volume = dim == 3;
           const auto &map = volume ? solids : faces;
           int index = volume ? ++solid : ++face;
           check(index <= map.Extent(), "源区域已改变");
@@ -793,7 +845,8 @@ class AssemblyWorkflow final : public QObject {
       group->setProperty("preselected", QString());
     for (auto pair : actors) {
       scene->AddActor(pair.first);
-      scene->AddActor(pair.second);
+      if (pair.second)
+        scene->AddActor(pair.second);
     }
     if (fit && !actors.empty()) {
       scene->ResetCamera();
@@ -1799,7 +1852,7 @@ class AssemblyWorkflow final : public QObject {
       }
       auto filter = new QComboBox;
       filter->setObjectName("instanceRegionFilter");
-      filter->addItem("全部", 0);
+      filter->addItem("全部", -1);
       filter->addItem("体", 3);
       filter->addItem("面", 2);
       l->addWidget(local);
@@ -1812,7 +1865,8 @@ class AssemblyWorkflow final : public QObject {
         int dim = filter->currentData().toInt();
         for (int i = 0; i < localList->count(); ++i) {
           auto row = localList->item(i);
-          row->setHidden(dim && row->data(Qt::UserRole + 2).toInt() != dim);
+          row->setHidden(dim >= 0 &&
+                         row->data(Qt::UserRole + 2).toInt() != dim);
         }
         showLocalSelection();
       };
@@ -1820,10 +1874,59 @@ class AssemblyWorkflow final : public QObject {
       auto scope = new QComboBox;
       scope->setObjectName("instanceRegionScope");
       scope->addItems({mixed ? "切分后区域" : "体", "源区域（含全部子体）"});
+      scope->addItem("几何 · 体、面、边、顶点");
+      if (!cellMode) {
+        if (auto view = qobject_cast<QListView *>(scope->view()))
+          view->setRowHidden(0, true);
+        scope->setItemText(1, "源区域");
+      }
       scope->setCurrentIndex(cellMode ? 0 : 1);
+      auto topology = new QListWidget;
+      topology->setObjectName("instanceTopology");
+      topology->setProperty("cutCells", true);
+      topology->setProperty("topology", true);
+      topology->setSelectionMode(QAbstractItemView::ExtendedSelection);
+      topology->setMinimumSize(385, 150);
+      auto buildTopology = [=] {
+        if (topology->count())
+          return;
+        auto rollback = qScopeGuard([&] { topology->clear(); });
+        // Boundary tessellation is deferred until this scope is requested.
+        for (int i = 0; i < cells->count(); ++i)
+          topology->addItem(cells->item(i)->clone());
+        for (const auto &m : chosen) {
+          auto s = surface(m.fields);
+          for (int d : {2, 1, 0}) {
+            TopTools_IndexedMapOfShape shapes;
+            instance_boundary::map(s.shape, d, shapes);
+            for (int i = 1; i <= shapes.Extent(); ++i) {
+              const auto &shape = shapes(i);
+              if (d == 1 && BRep_Tool::Degenerated(TopoDS::Edge(shape)))
+                continue;
+              auto pt = instance_boundary::measure(shape, d).center;
+              QString kind = d == 2 ? "实体面" : d == 1 ? "边" : "顶点";
+              auto label = QString("%1 / %2 %3 (%4, %5, %6)")
+                               .arg(m.name, kind)
+                               .arg(i)
+                               .arg(pt.X())
+                               .arg(pt.Y())
+                               .arg(pt.Z());
+              auto item = new QListWidgetItem(label, topology);
+              item->setData(Qt::UserRole, m.id);
+              item->setData(Qt::UserRole + 1, instance_boundary::key(shape, d));
+              item->setData(Qt::UserRole + 2, d);
+              item->setData(Qt::UserRole + 3, i);
+              item->setToolTip("实例局部坐标系，单位 mm");
+            }
+          }
+        }
+        rollback.dismiss();
+      };
       l->addWidget(scope);
       l->addWidget(regions);
       l->addWidget(cells);
+      l->addWidget(topology);
+      topology->hide();
       scope->hide();
       cells->hide();
       regions->hide();
@@ -1835,24 +1938,41 @@ class AssemblyWorkflow final : public QObject {
         localList = nullptr;
         cells->clearSelection();
         regions->clearSelection();
-        filter->setVisible(on && mixed);
-        scope->setVisible(on && cellMode);
-        regions->setVisible(on && !byCell);
+        topology->clearSelection();
+        const bool detail = scope->currentIndex() == 2;
+        {
+          QSignalBlocker blocker(filter);
+          filter->setCurrentIndex(0);
+          while (filter->count() > 3)
+            filter->removeItem(3);
+          if (detail) {
+            filter->addItem("边", 1);
+            filter->addItem("顶点", 0);
+          }
+        }
+        filter->setVisible(on && (mixed || detail));
+        scope->setVisible(on);
+        regions->setVisible(on && !byCell && !detail);
         cells->setVisible(on && byCell);
+        topology->setVisible(on && detail);
         form->adjustSize();
-        if (on)
-          localList = byCell ? cells : regions;
         safe([&] {
+          auto rollback = qScopeGuard([this] { localList = nullptr; });
+          if (on && detail)
+            buildTopology();
+          if (on)
+            localList = detail ? topology : byCell ? cells : regions;
           render(false);
           if (on)
             updateFilter();
           else
             say("已选择整个实例");
+          rollback.dismiss();
         });
       };
       connect(local, &QCheckBox::toggled, form, updateScope);
       connect(scope, &QComboBox::currentIndexChanged, form, updateScope);
-      for (auto list : {regions, cells})
+      for (auto list : {regions, cells, topology})
         connect(list, &QListWidget::itemSelectionChanged, form, [this, list] {
           if (localList == list)
             showLocalSelection();
@@ -2318,7 +2438,10 @@ class AssemblyWorkflow final : public QObject {
               int *localRow = nullptr) {
     auto size = v->render_window_->GetSize();
     vtkNew<vtkCellPicker> picker;
-    picker->SetTolerance(.001);
+    picker->SetTolerance(localRow && localList &&
+                                 localList->property("topology").toBool()
+                             ? .004
+                             : .001);
     picker->Pick(p.x() * size[0] / v->vtk_widget_->width(),
                  size[1] - 1 - p.y() * size[1] / v->vtk_widget_->height(), 0,
                  scene);

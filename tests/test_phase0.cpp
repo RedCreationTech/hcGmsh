@@ -1670,6 +1670,18 @@ void test_project_store_contract(TestContext& test) {
                       gmp::assemblyGroupSpecs(spec) == QVariantList{spec},
                   "mixed set must not leak references into the other dimension");
     }
+    const QVariantMap edges{{"frame", QStringList{"@boundary:1:test"}}};
+    const QVariantMap vertices{{"plate", QStringList{"@boundary:0:test"}}};
+    fields["regions_by_dim"] = QVariantMap{{"1", edges}, {"0", vertices}};
+    auto lower = gmp::assemblyGroupSpecs(fields);
+    test.expect(
+        lower.size() == 2 && lower.first().toMap()["name"] == "Hybrid_edges" &&
+            lower.first().toMap()["instance_regions"].toMap() == edges &&
+            lower.last().toMap()["name"] == "Hybrid_vertices" &&
+            lower.last().toMap()["instance_regions"].toMap() == vertices &&
+            lower.last().toMap()["group_dim"] == 0,
+        "edge and vertex groups must not create empty surfaces or solids");
+    qInfo("E03E PASS boundary-only selection expands into two groups");
   }
 
   // A join may have several direct parents. Ambiguity in any branch

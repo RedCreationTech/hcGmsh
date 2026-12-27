@@ -88,6 +88,12 @@
 
 集合记录表示成员关系，实际物理组要在构建装配后核对。材料重绑需从属性模块确认，同一截面的多处指派会一起更新。[本轮自测](p0-r19/verification.md)覆盖集成员与梁轴读回、独立进程只读测试及隔离会话材料写入。沿用既有接口，未增加视口点选命令。
 
+**装配几何混选（E03E）**　按[工字梁复测步骤](p0-e03e/verification.md)保存重开，在切换工程之前发出以下请求。
+
+> 调用 cae_session_get，记下当前会话与版本。只读调用 cae_model_read 查询 Selections 和 Assembly。在 WebDetail 的 params 中检查 group_dim 是否为 −1，按 regions_by_dim 的 3、2、1、0 四个键列出实例 ID、成员数量和原始引用。核对四项是否都属于同一已知实例。保留 @boundary: 开头的完整引用，分别标注实体面、边和顶点。不要将实体面计入独立壳面。缺项或重复请列出，不写入工程，不提交作业。
+
+这里核查模型中的集合定义。实际网格节点数需另查构建后的物理组。
+
 **面上加工与装配切分。** 用 `cae_session_get` 确认当前模型和版本，再通过 `cae_model_read` 核对 Features 中的 `machining_targets`、`distance`、`reverse_depth`、`profile_mode`，以及 Assembly 中独立实例的 `instance_planes`。负深度表示沿草图法向反向加工。撤销、重开或重新生成后请重新读回标识与版本。见 [R18 复验](p0-r18/verification.md)。本轮沿用现有接口，未新增代替鼠标拾取或生成几何的 MCP 指令。
 
 **复核曲线加工和全局切分。** 在 `cae_model_read` 结果中按对象标识核对 `params`。路径扫掠的 `profile_mode=7`，`sweep_path` 是路径草图快照，`fixed_profile` 控制截面方向。放样的 `loft_middle` 按列表顺序保存中间截面，`loft_section` 是末截面。旋转的 `axis_angle` 为从草图 Y 轴旋转的角度。壳加厚的 `profile_mode=8`，`profile_value` 为带符号厚度。“到下一面”按 `contour_limits` 检查每个轮廓的深度，`distance` 记录带符号的最大深度。全局切面在提交时转为每个实例局部的 `normal` 和 `offset`，`assembly_offset` 记录创建时的全局偏移，后续移动时切面随实例移动。字段用于[复验](p0-r18b/verification.md)，请勿把直接改快照当作几何重建。

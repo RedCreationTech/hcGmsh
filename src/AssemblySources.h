@@ -17,15 +17,17 @@ inline QVariantList assemblyGroupSpecs(const QVariantMap &fields) {
     return {fields};
   QVariantList groups;
   const auto byDim = fields.value("regions_by_dim").toMap();
-  for (int dim : {3, 2}) {
+  static const QStringList suffixes{"_vertices", "_edges", "_faces", "_cells"};
+  for (int dim : {3, 2, 1, 0}) {
+    if (!byDim.contains(QString::number(dim)))
+      continue;
     auto group = fields;
     auto members = byDim.value(QString::number(dim)).toMap();
     group.remove("regions_by_dim");
     group["group_dim"] = dim;
     group["instance_ids"] = members.keys();
     group["instance_regions"] = members;
-    group["name"] =
-        fields.value("name").toString() + (dim == 3 ? "_cells" : "_faces");
+    group["name"] = fields.value("name").toString() + suffixes.at(dim);
     groups << group;
   }
   return groups;

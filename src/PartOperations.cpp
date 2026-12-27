@@ -5464,7 +5464,10 @@ class PartOperations final : public QWidget {
         if (!member || dataOf(member)["part"] != part()->text(0) ||
             !dataOf(member)["instance_planes"].toList().isEmpty())
           stale = true;
-        refs << subsets.value(id).toStringList();
+        // A boundary face of a solid is not a free shell region.
+        for (const auto &key : subsets.value(id).toStringList())
+          if (!key.startsWith("@boundary:"))
+            refs << key;
       }
       refs.removeDuplicates();
       if (refs.isEmpty())

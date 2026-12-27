@@ -1,0 +1,125 @@
+{
+  "movie": "E03E.mp4",
+  "sha256": "bb6b3d3c840539af7babde59b9fcd5927f5b935e3ad300d5dc0c6839242252c7",
+  "groups": [
+    {
+      "id": "regions",
+      "title": "装配几何混选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03E-01",
+      "group": "regions",
+      "title": "新建 WebDetail，切换到几何范围，筛选体并点选工字梁腹板",
+      "start": 0.0,
+      "end": 4.55
+    },
+    {
+      "id": "E03E-02",
+      "group": "regions",
+      "title": "Shift 加选腹板外表面，再切换到边，选取端面的竖边",
+      "start": 4.55,
+      "end": 7.9
+    },
+    {
+      "id": "E03E-03",
+      "group": "regions",
+      "title": "加选顶点，Ctrl 移除边再加回，切至全部确认四类成员",
+      "start": 7.9,
+      "end": 17.4
+    },
+    {
+      "id": "E03E-04",
+      "group": "regions",
+      "title": "构建后保存重开，核对一个几何集和四个按维度生成的物理组",
+      "start": 17.4,
+      "end": 27.0
+    },
+    {
+      "id": "E03E-05",
+      "group": "regions",
+      "title": "生成三维网格，核对顶点集只含指定节点，边、面及体均有网格成员",
+      "start": 27.0,
+      "end": 29.4
+    },
+    {
+      "id": "E03E-06",
+      "group": "regions",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 29.4,
+      "end": 33.25
+    },
+    {
+      "id": "E03E-07",
+      "group": "regions",
+      "title": "属性 → 截面指派，选择 Hybrid 的体区域，仅列腹板和实体截面",
+      "start": 33.25,
+      "end": 39.75
+    },
+    {
+      "id": "E03E-08",
+      "group": "regions",
+      "title": "切换到面区域，只取 Hybrid 的上翼缘壳面，隐藏实体截面",
+      "start": 39.75,
+      "end": 44.75
+    },
+    {
+      "id": "E03E-09",
+      "group": "regions",
+      "title": "返回三体工字梁副本，再验证两个实例的腹板集合",
+      "start": 44.75,
+      "end": 47.15
+    },
+    {
+      "id": "E03E-10",
+      "group": "regions",
+      "title": "装配两个工字梁实例，自动偏移后框选，创建跨实例集",
+      "start": 47.15,
+      "end": 80.5
+    },
+    {
+      "id": "E03E-11",
+      "group": "regions",
+      "title": "保存重开并重新构建装配，核对同名物理组仍包含六个体",
+      "start": 80.5,
+      "end": 90.0
+    },
+    {
+      "id": "E03E-12",
+      "group": "regions",
+      "title": "建立局部集 TwinWeb，视口点选腹板，在列表补选另一根梁的腹板",
+      "start": 90.0,
+      "end": 100.4
+    },
+    {
+      "id": "E03E-13",
+      "group": "regions",
+      "title": "保存重开，重建装配并复核两个腹板的质心与 MCP 区域标识",
+      "start": 100.4,
+      "end": 107.05
+    },
+    {
+      "id": "E03E-14",
+      "group": "regions",
+      "title": "从局部集回到源部件重选腹板，两个实例共用一条截面指派",
+      "start": 107.05,
+      "end": 113.05
+    },
+    {
+      "id": "E03E-15",
+      "group": "regions",
+      "title": "删除一条翼缘指派，编辑另一条的区域，批量重选两个翼缘",
+      "start": 113.05,
+      "end": 122.35
+    },
+    {
+      "id": "E03E-16",
+      "group": "regions",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 122.35,
+      "end": 129.25
+    }
+  ]
+}

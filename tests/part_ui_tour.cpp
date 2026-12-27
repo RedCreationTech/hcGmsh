@@ -4431,6 +4431,133 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           button("instanceCancel");
           check(lastSet()["group_name"] == "Hybrid",
                 "collision changed existing");
+          mark("新建 WebDetail，切换到几何范围，筛选体并点选工字梁腹板");
+          button("instanceSet");
+          click(surface, assemblyPoint(5, 0, 100));
+          doneTool();
+          field("instanceSetName", "WebDetail");
+          button("instanceLocal");
+          choice("instanceRegionScope", 2);
+          auto topology =
+              qobject_cast<QListWidget *>(formChild("instanceTopology"));
+          check(topology && topology->count() > 10, "boundary rows");
+          auto detailPick = [&](int filter, double x, double y, double z,
+                                Qt::KeyboardModifiers mods, int expected) {
+            choice("instanceRegionFilter", filter);
+            auto where = assemblyPoint(x, y, z);
+            auto global = surface->mapToGlobal(where);
+            pointer = mapFromGlobal(global);
+            for (auto type :
+                 {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+              QMouseEvent e(type, where, global, Qt::LeftButton,
+                            type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                             : Qt::NoButton,
+                            mods);
+              QApplication::sendEvent(surface, &e);
+            }
+            wait(820);
+            QSet<int> dims;
+            for (int i = 0; i < topology->count(); ++i) {
+              auto item = topology->item(i);
+              if (item->isSelected())
+                dims.insert(item->data(Qt::UserRole + 2).toInt());
+            }
+            check(dims.size() == expected &&
+                      (mods.testFlag(Qt::ControlModifier) !=
+                       dims.contains(4 - filter)),
+                  QString("boundary filter %1, selected dimensions %2 · ")
+                          .arg(filter)
+                          .arg(dims.size()) +
+                      findChild<QLabel *>("assemblyHint")->text());
+          };
+          detailPick(1, 5, 0, 100, Qt::NoModifier, 1);
+          mark("Shift 加选腹板外表面，再切换到边，选取端面的竖边");
+          detailPick(2, 5, 0, 100, Qt::ShiftModifier, 2);
+          detailPick(3, 5, 0, 200, Qt::ShiftModifier, 3);
+          mark("加选顶点，Ctrl 移除边再加回，切至全部确认四类成员");
+          detailPick(4, 5, 40, 200, Qt::ShiftModifier, 4);
+          detailPick(3, 5, 0, 200, Qt::ControlModifier, 3);
+          detailPick(3, 5, 0, 200, Qt::ShiftModifier, 4);
+          choice("instanceRegionFilter", 0);
+          check(topology->selectedItems().size() == 4, "four members");
+          wait(1150);
+          doneTool();
+          auto detail = lastSet();
+          check(detail["group_name"] == "WebDetail" &&
+                    detail["regions_by_dim"].toObject().size() == 4,
+                "MCP topology set " +
+                    findChild<QLabel *>("assemblyHint")->text());
+          mark("构建后保存重开，核对一个几何集和四个按维度生成的物理组");
+          auto checkTopology = [&] {
+            check(lastSet() == detail, "reopen topology refs");
+            button("instanceBuild");
+            gmsh::vectorpair groups;
+            gmsh::model::getPhysicalGroups(groups);
+            QStringList suffix{"vertices", "edges", "faces", "cells"};
+            QSet<int> seen;
+            for (auto [dim, tag] : groups) {
+              std::string name;
+              gmsh::model::getPhysicalName(dim, tag, name);
+              if (QString::fromStdString(name) != "WebDetail_" + suffix[dim])
+                continue;
+              std::vector<int> ids;
+              gmsh::model::getEntitiesForPhysicalGroup(dim, tag, ids);
+              check(ids.size() == 1,
+                    "one boundary member " + QString::number(dim));
+              double x, y, z;
+              if (dim)
+                gmsh::model::occ::getCenterOfMass(dim, ids.front(), x, y, z);
+              else {
+                std::vector<double> pt;
+                gmsh::model::getValue(0, ids.front(), {}, pt);
+                x = pt.at(0);
+                y = pt.at(1);
+                z = pt.at(2);
+              }
+              qInfo() << "E03E member" << dim << x << y << z;
+              check(std::hypot(x - (dim == 3 ? 0 : 5), y - (dim == 0 ? 40 : 0),
+                               z - (dim <= 1 ? 200 : 100)) < 1.e-6,
+                    "wrong boundary member " + QString::number(dim));
+              seen << dim;
+            }
+            check(seen.size() == 4,
+                  "physical topology " +
+                      findChild<QLabel *>("assemblyHint")->text());
+          };
+          checkTopology();
+          reload("boundary-topology");
+          module_tabs_->setCurrentIndex(5);
+          wait(750);
+          checkTopology();
+          mark("生成三维网格，核对顶点集只含指定节点，边、面及体均有网格成员");
+          gmsh::model::mesh::generate(3);
+          gmsh::vectorpair detailGroups;
+          gmsh::model::getPhysicalGroups(detailGroups);
+          int checked = 0;
+          for (auto [dim, tag] : detailGroups) {
+            std::string name;
+            gmsh::model::getPhysicalName(dim, tag, name);
+            if (!QString::fromStdString(name).startsWith("WebDetail_"))
+              continue;
+            std::vector<size_t> nodes;
+            std::vector<double> coords;
+            gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, nodes,
+                                                        coords);
+            check(!nodes.empty() && (dim != 0 || nodes.size() == 1),
+                  "boundary mesh nodes");
+            for (size_t i = 0; i < coords.size(); i += 3)
+              check((dim > 2 || std::abs(coords[i] - 5) < 1.e-6) &&
+                        (dim > 1 || std::abs(coords[i + 2] - 200) < 1.e-6) &&
+                        (dim > 0 || std::abs(coords[i + 1] - 40) < 1.e-6),
+                    "boundary mesh coordinates");
+            qInfo() << "E03E PASS physical nodes"
+                    << QString::fromStdString(name) << nodes.size();
+            ++checked;
+          }
+          check(checked == 4, "physical groups after meshing");
+          mcpCheck();
+          qInfo("E03E PASS cells faces edges vertices pick remove reload and "
+                "MCP");
           mark("属性 → 截面指派，选择 Hybrid 的体区域，仅列腹板和实体截面");
           model_tree_->setCurrentItem(part());
           module_tabs_->setCurrentIndex(2);
@@ -4441,6 +4568,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             button("chooseSets");
             auto refs = qobject_cast<QListWidget *>(formChild("regionSets"));
             auto entries = refs->findItems("Hybrid", Qt::MatchStartsWith);
+            check(refs->findItems("WebDetail", Qt::MatchStartsWith).size() ==
+                      (index ? 0 : 1),
+                  "boundary face offered as shell");
             check(entries.size() == 1 &&
                       entries.first()->data(Qt::UserRole).toStringList() ==
                           QStringList{expected} &&

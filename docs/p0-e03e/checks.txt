@@ -1,0 +1,26 @@
+part_ui_r07_regions
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R19B PASS ambiguous physical group rejected without writing
+R19B PASS three regions existing names and ungrouped mesh recover
+E03D PASS mixed assembly solid and free shell MCP 2 18
+E03D PASS mixed assembly solid and free shell MCP 2 18
+E03D PASS mixed mesh "Hybrid_faces" 126
+E03D PASS mixed mesh "Hybrid_cells" 2117
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 35
+E03E PASS physical nodes "WebDetail_vertices" 1
+E03E PASS physical nodes "WebDetail_edges" 17
+E03E PASS physical nodes "WebDetail_faces" 806
+E03E PASS physical nodes "WebDetail_cells" 2117
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 36
+E03E PASS cells faces edges vertices pick remove reload and MCP
+E03D PASS duplicate physical name rollback and property scope filtering
+R19 PASS mixed solid and free face selection filter
+R19B PASS TwinWeb centroids reload MCP instance_regions batch reselect stable order
+R19 PASS MCP instance_ids
+R19 PASS overlap winner color, diagnose rebind, BothBeams 6 solids before and after reload
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 37
+part_ui_r07_regions PASS 3 regions 2 materials overlap suppression recovery reload MOOSE MCP
+
+ctest --test-dir build -R '^gmp_project_store$' --output-on-failure
+E03E PASS boundary-only selection expands into two groups
+Test Passed.

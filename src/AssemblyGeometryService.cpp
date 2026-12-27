@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #ifdef GMP_ENABLE_GMSH_GUI
+#include "InstanceBoundary.h"
 #include "InstancePartition.h"
 #include <QTemporaryDir>
 #include <TopExp_Explorer.hxx>
@@ -54,6 +55,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
       QString id;
       QString source;
       QMap<int, QMap<QString, std::vector<int>>> regions;
+      QMap<int, QMap<QString, instance_boundary::Measure>> boundaries;
       std::vector<int> shells;
       QString name;
       int dim = -1;
@@ -63,11 +65,18 @@ AssemblyGeometryService::build(const QVariantList &instances,
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
     QList<QPair<gmsh::vectorpair, double>> childSeeds;
+    QMap<QString, QMap<int, QSet<QString>>> requested;
     QMap<QString, QSet<int>> localInstances;
     for (const auto &set : sets) {
       const auto members = set.toMap().value("instance_regions").toMap();
+      int dim = set.toMap().value("group_dim").toInt();
       for (auto i = members.cbegin(); i != members.cend(); ++i)
-        localInstances[i.key()].insert(set.toMap().value("group_dim").toInt());
+        for (const auto &ref : i.value().toStringList()) {
+          if (ref.startsWith("@boundary:") && dim >= 0 && dim <= 2)
+            requested[i.key()][dim].insert(ref);
+          else
+            localInstances[i.key()].insert(dim);
+        }
     }
     for (const QVariantMap& instance : sorted_instances) {
       const QString visible =
@@ -264,6 +273,38 @@ AssemblyGeometryService::build(const QVariantList &instances,
           throw std::runtime_error("No geometry in assembly instance.");
         for (int dim : {3, 2})
           bindRegions(child, entities, partitioned, origins, dim);
+        // Resolve only the requested boundary references on the current
+        // source BREP. Reject ambiguous signatures instead of reusing a tag.
+        if (requested.contains(group.id)) {
+          auto shape = partitioned;
+          BRep_Builder builder;
+          if (shape.IsNull() &&
+              !BRepTools::Read(shape, source.toUtf8().constData(), builder))
+            throw std::runtime_error("无法读取边界几何");
+          if (model) {
+            shape = instance_boundary::place(shape, child);
+            for (const auto &pose : child.value("parent_poses").toList())
+              shape = instance_boundary::place(shape, pose.toMap());
+          }
+          const auto &wanted = requested[group.id];
+          for (auto it = wanted.cbegin(); it != wanted.cend(); ++it) {
+            int dim = it.key();
+            TopTools_IndexedMapOfShape shapes;
+            instance_boundary::map(shape, dim, shapes);
+            for (int i = 1; i <= shapes.Extent(); ++i) {
+              const auto &part = shapes(i);
+              if (dim == 1 && BRep_Tool::Degenerated(TopoDS::Edge(part)))
+                continue;
+              auto key = instance_boundary::key(part, dim);
+              if (!it->contains(key))
+                continue;
+              if (group.boundaries[dim].contains(key))
+                throw std::runtime_error("实例边界存在重合项，请重新选取");
+              group.boundaries[dim][key] = instance_boundary::measure(
+                  instance_boundary::place(part, instance), dim);
+            }
+          }
+        }
         if (model) {
           place(child, entities);
           for (const auto &pose : child.value("parent_poses").toList())
@@ -301,6 +342,62 @@ AssemblyGeometryService::build(const QVariantList &instances,
       gmsh::vectorpair vertices;
       gmsh::model::getBoundary(source.first, vertices, false, false, true);
       gmsh::model::mesh::setSize(vertices, source.second);
+    }
+    for (auto &group : instance_groups) {
+      if (group.boundaries.empty())
+        continue;
+      QMap<int, QSet<int>> levels;
+      for (int tag : group.tags)
+        levels[group.dim].insert(tag);
+      for (int tag : group.shells)
+        levels[2].insert(tag);
+      for (int dim = group.dim; dim > 0; --dim) {
+        gmsh::vectorpair roots, children;
+        for (int tag : levels.value(dim))
+          roots.emplace_back(dim, tag);
+        gmsh::model::getBoundary(roots, children, false, false, false);
+        for (auto [d, tag] : children)
+          levels[d].insert(std::abs(tag));
+      }
+      // Transformations can renumber lower-dimensional OCC entities.
+      // Search the placed instance only, including shared interior faces.
+      for (auto it = group.boundaries.cbegin(); it != group.boundaries.cend();
+           ++it) {
+        const int dim = it.key();
+        QSet<int> claimed;
+        auto candidates = levels.value(dim);
+        if (dim == 2)
+          for (int shell : group.shells)
+            candidates.remove(shell);
+        for (auto req = it->cbegin(); req != it->cend(); ++req) {
+          int match = -1;
+          for (int tag : candidates) {
+            double x, y, z, mass = 0;
+            if (dim) {
+              gmsh::model::occ::getCenterOfMass(dim, tag, x, y, z);
+              gmsh::model::occ::getMass(dim, tag, mass);
+            } else {
+              std::vector<double> xyz;
+              gmsh::model::getValue(0, tag, {}, xyz);
+              x = xyz.at(0);
+              y = xyz.at(1);
+              z = xyz.at(2);
+            }
+            double scale =
+                dim ? std::max(1., std::pow(std::abs(mass), 1. / dim)) : 1.;
+            if (std::abs(mass - req->mass) > 1.e-7 * std::abs(mass) ||
+                req->center.Distance(gp_Pnt(x, y, z)) > 1.e-7 * scale)
+              continue;
+            if (match >= 0)
+              throw std::runtime_error("边界存在多个匹配项，请重新选取");
+            match = tag;
+          }
+          if (match < 0 || claimed.contains(match))
+            throw std::runtime_error("无法唯一匹配实例边界");
+          claimed.insert(match);
+          group.regions[dim][req.key()].push_back(match);
+        }
+      }
     }
     for (const auto& group : instance_groups) {
       if (group.dim < 0 || group.tags.empty()) {
@@ -365,7 +462,9 @@ AssemblyGeometryService::build(const QVariantList &instances,
         auto it = std::find_if(instance_groups.cbegin(), instance_groups.cend(),
                                [&](const auto &g) { return g.id == id; });
         if (it == instance_groups.cend() ||
-            (it->dim != dim && !(dim == 2 && !it->shells.empty())))
+            (it->dim != dim && !(dim == 2 && !it->shells.empty()) &&
+             !(fields.contains("instance_regions") &&
+               it->boundaries.contains(dim))))
           fail("集合成员缺失、隐藏或维度已改变，请检查实例");
         if (fields.contains("instance_regions")) {
           auto names =
