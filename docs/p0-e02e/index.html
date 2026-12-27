@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E02E · 圆弧相切与失败恢复 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E02E</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E02E · 圆弧相切与失败恢复</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E02E.mp4", "sha256": "0ca3f3b2b8a7af128183d2bf1de509ab0bbdeb3cc4949b5980c0af4c4d7fe05c", "groups": [{"id": "interactions", "title": "圆弧就近相切", "start": 0.0}], "rows": [{"id": "E02E-01", "group": "interactions", "title": "先画下半圆弧再画线段，添加约束 → 相切，框选两个图元", "start": 0.0, "end": 9.85}, {"id": "E02E-02", "group": "interactions", "title": "撤销并重做，复核切点和约束，重复添加时原草图应保持不变", "start": 9.85, "end": 14.95}, {"id": "E02E-03", "group": "interactions", "title": "换成上半圆弧，切点落在被截去的半圆上，检查拒绝提示与回滚", "start": 14.95, "end": 25.55}, {"id": "E02E-04", "group": "interactions", "title": "画两条相向圆弧，最近位置外切，核对跨零度的弧和共同切点", "start": 25.55, "end": 38.05}, {"id": "E02E-05", "group": "interactions", "title": "画朝右的圆弧和大圆，强制外切应拒绝，核对没有留下无效约束", "start": 38.05, "end": 48.45}, {"id": "E02E-06", "group": "interactions", "title": "改用最近位置，圆弧与大圆内切，检查撤销后回到未约束状态", "start": 48.45, "end": 54.65}, {"id": "E02E-07", "group": "interactions", "title": "圆与直线相交，悬停上半圆，删除段并验证撤销、重做", "start": 54.65, "end": 62.85}, {"id": "E02E-08", "group": "interactions", "title": "保留直径段，检查半圆闭环和裁剪边界", "start": 62.85, "end": 65.25}, {"id": "E02E-09", "group": "interactions", "title": "绘制另一条裁剪边界，裁剪圆弧后逐步恢复半圆", "start": 65.25, "end": 70.15}, {"id": "E02E-10", "group": "interactions", "title": "角部裁剪：依次选两条保留侧，再撤销并删除孤边", "start": 70.15, "end": 79.85}, {"id": "E02E-11", "group": "interactions", "title": "提交裁剪后的闭合半圆，拉伸 25 mm，回到三维视口", "start": 79.85, "end": 84.7}, {"id": "E02E-12", "group": "interactions", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 84.7, "end": 88.9}]}, docs={"interactions": "<h1 id=\"e02e--圆弧相切与失败恢复\">E02E · 圆弧相切与失败恢复<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"checks.txt\">GUI、MCP 和 CTest 记录<\/a> · <a href=\"../p0-e02d/verification.md\">直线与圆<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余工作<\/a><\/p>\n<p>在部件草图中使用“添加约束 → 相切 · 最近位置”。<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-skeconstraintech.htm\">Abaqus/CAE 草图约束手册<\/a>要求至少有一条曲线，按最近位置相切。本次覆盖圆弧与线段、另一圆弧及完整圆。内切、外切两项是本端指定求解方向的补充选项，请在双端验收时单独记录。<\/p>\n<h2 id=\"如何复核\">如何复核<\/h2>\n<p>坐标单位为 mm。圆弧依次输入圆心、起点、终点，沿逆时针方向绘制。每一组从新草图开始。选择相切后应用，框选两个图元，或点选后用 Shift 追加并按中键完成。本次录制采用框选。<\/p>\n<table>\n<thead>\n<tr>\n<th>用例<\/th>\n<th>输入与操作<\/th>\n<th>验收判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>线段与下半圆<\/td>\n<td>圆弧 (0, 13)、(−10, 13)、(10, 13)，线段 (−35, 0) 至 (35, 0)。就近相切，撤销、重做，再次添加<\/td>\n<td>符号靠近切点。垂足位于线段和下半圆弧上。撤销恢复原图，重做恢复解。重复添加后只有一条相切约束<\/td>\n<\/tr>\n<tr>\n<td>切点不在弧上<\/td>\n<td>交换上一例圆弧的起点和终点，保留同一线段。就近相切<\/td>\n<td>提示超出圆弧范围。不得借用被截去的半圆，失败后图元和约束数据不变<\/td>\n<\/tr>\n<tr>\n<td>两弧外切<\/td>\n<td>左弧 (−13, 0)、(−13, −10)、(−13, 10)，右弧 (13, 0)、(13, 10)、(13, −10)。就近相切<\/td>\n<td>左弧跨越 0°。圆心距等于半径和，圆心连线上的同一切点同时落在两段弧上<\/td>\n<\/tr>\n<tr>\n<td>圆弧与圆内切<\/td>\n<td>先画右半圆弧 (6, 0)、(6, −6)、(6, 6)，再画圆心 (−6, 0)、过 (−26, 0) 的圆。指定外切后改用最近位置<\/td>\n<td>外切失败后原图不变，内切成功后圆心距等于半径差的绝对值。撤销、重做，重新读取并核对切点<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>未固定的圆心、半径、弧端点和线段可随求解移动。根据求解后的数据检查切点与两个对象的距离，试件容差 1e−6 mm。实际圆弧范围以两个端点相对于圆心的方向为准。若 Abaqus 端选择了另一解或允许延长，请保留录屏和最终尺寸，记录差异。<\/p>\n<h2 id=\"证据范围\">证据范围<\/h2>\n<p>定向用例 <code>gmp_sketch_profile<\/code> 覆盖弧端点、跨零度、同一内切组合反序、退化弧和可用方向。<code>part_ui_r04_sketch<\/code> 用实际窗口完成交互，并通过草图 YAML 序列化重读复核。实录从第一组圆弧开始，后续为独立的裁剪、半圆拉伸与 MCP 只读检查。MCP 比对当前桌面对象与会话，未通过 MCP 写入草图。任意样条相切、绘制时自动推断相切和复杂约束网络仍需验证。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -1,5 +1,6 @@
 #include "SketchGeometry.h"
 #include "SketchJunctions.h"
+#include "SketchTangency.h"
 #include "gmp/SketchSolver.h"
 #include "gmp/VtkViewer.h"
 #include <QApplication>
@@ -628,6 +629,16 @@ class SketchInteraction final : public QWidget {
                                  d2);
         }
       }
+      if (c.type == SketchConstraintType::TangentExternal ||
+          c.type == SketchConstraintType::TangentInternal) {
+        const auto *other = v->sketch_doc_->entity(c.entity2);
+        SketchPoint2d contact;
+        if (other &&
+            tangency::contact(*e, *other,
+                              c.type == SketchConstraintType::TangentInternal,
+                              &contact))
+          center = screen(contact);
+      }
       auto label = labels.value(int(c.type));
       if (c.type == SketchConstraintType::Distance ||
           c.type == SketchConstraintType::Radius)
@@ -878,20 +889,14 @@ class SketchInteraction final : public QWidget {
                      b = v->sketch_doc_->entity(v->sketch_selection_.last());
           if (a && b &&
               ((a->type == SketchEntityType::Line &&
-                b->type == SketchEntityType::Circle) ||
+                tangency::circular(b->type)) ||
                (b->type == SketchEntityType::Line &&
-                a->type == SketchEntityType::Circle)))
+                tangency::circular(a->type))))
             type = int(SketchConstraintType::TangentLineCircle);
-          else if (a && b && a->type == SketchEntityType::Circle &&
-                   b->type == SketchEntityType::Circle) {
-            // Of d=r1+r2 and d=|r1-r2|, choose the nearest branch once.
-            // The stored branch must remain unchanged during later edits.
-            double d = std::hypot(a->center.x - b->center.x,
-                                  a->center.y - b->center.y);
-            if (d < std::max(a->radius, b->radius) &&
-                std::abs(a->radius - b->radius) > 1.e-9)
-              type = int(SketchConstraintType::TangentInternal);
-          }
+          else if (a && b && tangency::circular(a->type) &&
+                   tangency::circular(b->type) &&
+                   tangency::nearestInternal(*a, *b))
+            type = int(SketchConstraintType::TangentInternal);
         }
         pending = -1;
         v->add_constraint_for_selection(type);
@@ -1286,8 +1291,8 @@ public:
     auto type = new QComboBox(constraints);
     type->setObjectName("constraintType");
     type->addItems({"水平", "垂直", "等长", "平行", "垂直相交", "重合", "固定",
-                    "等半径", "相切 · 最近位置", "相切 · 两圆内切",
-                    "相切 · 两圆外切"});
+                    "等半径", "相切 · 最近位置", "相切 · 圆或圆弧内切",
+                    "相切 · 圆或圆弧外切"});
     col->addWidget(type);
     auto summary = new QLabel;
     summary->setObjectName("constraintState");
@@ -1340,9 +1345,9 @@ public:
                                  "距离",
                                  "半径",
                                  "角度",
-                                 "两圆外切",
-                                 "两圆内切",
-                                 "直线与圆相切"};
+                                 "圆或圆弧外切",
+                                 "圆或圆弧内切",
+                                 "直线与圆或圆弧相切"};
       for (auto c : doc->constraints()) {
         auto ids = QString::number(c.entity1);
         if (c.entity2 >= 0)
@@ -1415,10 +1420,10 @@ public:
               constraints->hide();
               v->set_sketch_selection({});
               hint->setText(
-                  nearestTangent ? "选择一条直线和一个圆，或两个圆 · Shift "
+                  nearestTangent ? "选择两个图元，至少一个是圆或圆弧 · Shift "
                                    "加选后按中键完成"
                   : type->currentIndex() >= 8
-                      ? "选择两个完整圆 · Shift 加选后按中键完成"
+                      ? "选择两个圆或圆弧 · Shift 加选后按中键完成"
                       : "选择需要约束的图元 · Shift 加选后按中键完成");
             });
     connect(button("addConstraint", "添加约束…"), &QPushButton::clicked, this,

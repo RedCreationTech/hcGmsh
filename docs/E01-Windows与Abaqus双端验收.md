@@ -54,6 +54,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 16 | 按 [E06C 01:24.60～01:45.75](p0-e06c/index.html#E06C-23) 由两帧结果切到七帧，选择 Hold 第 0 帧、Load 第 2 帧，关闭并重开步/帧窗口 | 按[场结果判据](p0-e06c/verification.md)核对共享边界处的总时间与步时间、列表和视口联动。区分 Exodus 作业快照和 Abaqus 侧等价 ODB，单文件无步信息时检查降级提示 |
 | 17 | 按 [E05D 00:00.00～00:32.30](p0-e05d/index.html#E05D-01) 导入[节点集试件](../tests/fixtures/cae/e05-node-set.inp)，编辑 JOINT，再在 PAIRLOAD 上创建第二条集中力，重开后取消修改 | 按[分量表](p0-e05d/verification.md)记录两端的集合选择入口、节点高亮、分量值、载荷计数。检查每节点分别受力。八个点源及 MCP 为本端附加检查 |
 | 18 | 按 [E04D 00:00.00～00:12.40](p0-e04d/index.html#E04D-01) 载入[双折点几何](../tests/fixtures/cae/e04-short-span.brep)，选下边，按数量播种 25 段 | 记录是否自动拆边。核对局部种子、两个折角与[内部节点坐标](p0-e04d/coordinates.csv)。本端黄色定位标记单独记录，详见[判据](p0-e04d/verification.md) |
+| 19 | 按 [E02E 00:00.00～00:54.65](p0-e02e/index.html#E02E-01) 画线段与上、下半圆弧，试两段圆弧跨零度外切，再检查小圆弧与大圆内切 | 对照[坐标和验收判据](p0-e02e/verification.md)核对切点、提示、约束数量、撤销与恢复。强制切向为本端扩展操作，实际双端行为分别记录 |
 
 ## 3　交付记录
 
@@ -61,4 +62,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～18 逐行复制 | | | | 待验 |
+| 01～19 逐行复制 | | | | 待验 |

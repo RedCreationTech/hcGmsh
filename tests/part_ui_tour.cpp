@@ -950,6 +950,130 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       qInfo("E02D PASS segment circle both sides, YAML undo redo duplicate "
             "centerline and off-segment rollback");
       button("sketchCancel");
+      auto hintText = [&] { return findChild<QLabel *>("sketchHint")->text(); };
+      auto arcLine = [&](int side) {
+        start();
+        doc = active_sketch_doc_;
+        tool("arc");
+        coord(0, 13);
+        coord(10 * side, 13);
+        coord(-10 * side, 13);
+        doneTool();
+        tool("line");
+        coord(-35, 0);
+        coord(35, 0);
+        doneTool();
+        check(count() == 2, "arc and line");
+      };
+      mark("先画下半圆弧再画线段，添加约束 → 相切，框选两个图元");
+      arcLine(-1);
+      auto beforeArc = data();
+      constrain(8);
+      {
+        SketchDocument saved;
+        check(saved.from_yaml_string(data()) &&
+                  saved.constraints().size() == 1 &&
+                  saved.constraints().front().type ==
+                      SketchConstraintType::TangentLineCircle,
+              "line arc " + hintText());
+        const auto c = saved.constraints().front();
+        const auto &l = *saved.entity(c.entity1),
+                   &arc = *saved.entity(c.entity2);
+        double dx = l.p2.x - l.p1.x, dy = l.p2.y - l.p1.y;
+        double t =
+            ((arc.center.x - l.p1.x) * dx + (arc.center.y - l.p1.y) * dy) /
+            (dx * dx + dy * dy);
+        check(l.type == SketchEntityType::Line &&
+                  arc.type == SketchEntityType::Arc && t > 0 && t < 1 &&
+                  SketchDocument::distance_to_entity(
+                      arc, {l.p1.x + t * dx, l.p1.y + t * dy}) < 1.e-6,
+              "projected contact on finite arc");
+      }
+      mark("撤销并重做，复核切点和约束，重复添加时原草图应保持不变");
+      auto arcSolution = data();
+      undo();
+      check(data() == beforeArc, "line arc undo");
+      redo();
+      check(data() == arcSolution, "line arc redo");
+      constrain(8);
+      check(data() == arcSolution && hintText().contains("重复"),
+            "line arc duplicate " + hintText());
+      button("sketchCancel");
+      mark("换成上半圆弧，切点落在被截去的半圆上，检查拒绝提示与回滚");
+      arcLine(1);
+      beforeArc = data();
+      constrain(8);
+      check(data() == beforeArc && hintText().contains("超出圆弧"),
+            "off arc " + hintText());
+      button("sketchCancel");
+      qInfo("E02E PASS segment arc YAML undo redo duplicate and off-arc "
+            "rollback");
+      auto rightArc = [&](int x, int r) {
+        tool("arc");
+        coord(x, 0);
+        coord(x, -r);
+        coord(x, r);
+        doneTool();
+      };
+      auto checkArcPair = [&](bool internal) {
+        SketchDocument saved;
+        check(saved.from_yaml_string(data()) &&
+                  saved.constraints().size() == 1 &&
+                  saved.constraints().front().type ==
+                      (internal ? SketchConstraintType::TangentInternal
+                                : SketchConstraintType::TangentExternal),
+              "round arc branch " + hintText());
+        auto entities = saved.entities();
+        auto &a = entities[0], &b = entities[1];
+        if (internal && a.radius < b.radius)
+          std::swap(a, b);
+        double dx = b.center.x - a.center.x, dy = b.center.y - a.center.y,
+               d = std::hypot(dx, dy);
+        SketchPoint2d contact{a.center.x + a.radius * dx / d,
+                              a.center.y + a.radius * dy / d};
+        check(d > 1.e-7 &&
+                  std::abs(d - a.radius + (internal ? b.radius : -b.radius)) <
+                      1.e-6 &&
+                  SketchDocument::distance_to_entity(a, contact) < 1.e-6 &&
+                  SketchDocument::distance_to_entity(b, contact) < 1.e-6,
+              "same point on both finite curves");
+      };
+      mark("画两条相向圆弧，最近位置外切，核对跨零度的弧和共同切点");
+      start();
+      doc = active_sketch_doc_;
+      rightArc(-13, 10);
+      tool("arc");
+      coord(13, 0);
+      coord(13, 10);
+      coord(13, -10);
+      doneTool();
+      constrain(8);
+      checkArcPair(false);
+      wait(1100);
+      button("sketchCancel");
+      mark("画朝右的圆弧和大圆，强制外切应拒绝，核对没有留下无效约束");
+      start();
+      doc = active_sketch_doc_;
+      rightArc(6, 6);
+      tool("circle");
+      coord(-6, 0);
+      coord(-26, 0);
+      doneTool();
+      beforeArc = data();
+      constrain(10);
+      check(data() == beforeArc && hintText().contains("超出圆弧"),
+            "circle arc wrong branch " + hintText());
+      mark("改用最近位置，圆弧与大圆内切，检查撤销后回到未约束状态");
+      constrain(8);
+      checkArcPair(true);
+      wait(1100);
+      undo();
+      check(data() == beforeArc, "round arc rollback");
+      redo();
+      checkArcPair(true);
+      qInfo(
+          "E02E PASS wrapped arc pair external and circle arc internal retry");
+      button("sketchCancel");
       mark("圆与直线相交，悬停上半圆，删除段并验证撤销、重做");
       start();
       doc = active_sketch_doc_;

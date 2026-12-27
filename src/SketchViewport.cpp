@@ -1222,10 +1222,9 @@ void SketchViewport::add_constraint_for_selection(int type) {
   switch (c.type) {
   case SketchConstraintType::TangentLineCircle: {
     const auto *line = first_of(is_line);
-    const auto *circle = first_of(
-        [](SketchEntityType type) { return type == SketchEntityType::Circle; });
+    const auto *circle = first_of(is_round);
     if (sel.size() != 2 || !line || !circle) {
-      emit host_->sketch_conflict(sel, "请选择一条直线和一个完整圆");
+      emit host_->sketch_conflict(sel, "请选择一条直线和一个圆或圆弧");
       return;
     }
     c.entity1 = line->id;
@@ -1235,9 +1234,9 @@ void SketchViewport::add_constraint_for_selection(int type) {
   case SketchConstraintType::TangentInternal:
   case SketchConstraintType::TangentExternal: {
     if (sel.size() != 2 ||
-        host_->sketch_doc_->entity(sel[0])->type != SketchEntityType::Circle ||
-        host_->sketch_doc_->entity(sel[1])->type != SketchEntityType::Circle) {
-      emit host_->sketch_conflict(sel, "请选择两个完整圆");
+        !is_round(host_->sketch_doc_->entity(sel[0])->type) ||
+        !is_round(host_->sketch_doc_->entity(sel[1])->type)) {
+      emit host_->sketch_conflict(sel, "请选择两个圆或圆弧");
       return;
     }
     c.entity1 = sel[0];

@@ -12,6 +12,7 @@
 #include "../src/CaeModelTransfer.h"
 #include "../src/CaeHistory.h"
 #include "../src/SketchSpline.h"
+#include "../src/SketchTangency.h"
 #include "../src/SketchJunctions.h"
 #include "gmp/ApplicationProfile.h"
 #include "gmp/AssemblyGeometryService.h"
@@ -195,6 +196,34 @@ void test_sketch_profile(TestContext& test) {
                     copy.constraints().front().entity1 == contact.entity1 &&
                     copy.constraints().front().entity2 == contact.entity2,
                 "line circle tangency persists both roles");
+  }
+  {
+    SketchEntity outer, inner;
+    outer.type = SketchEntityType::Circle;
+    outer.radius = 20;
+    inner.type = SketchEntityType::Arc;
+    inner.radius = 5;
+    inner.center = {15, 0};
+    inner.start_angle = 1.5 * std::acos(-1.);
+    inner.end_angle = .5 * std::acos(-1.);
+    SketchPoint2d ab, ba;
+    test.expect(tangency::contact(outer, inner, true, &ab) &&
+                    tangency::contact(inner, outer, true, &ba) && ab.x == 20 &&
+                    ba.x == 20 && ab.y == 0 && ba.y == 0 &&
+                    !tangency::contact(outer, inner, false),
+                "internal contact on wrapped arc in either order");
+    test.expect(tangency::accepts(inner, 0, -1) &&
+                    tangency::accepts(inner, 0, 1) &&
+                    !tangency::accepts(inner, -1, 0),
+                "include both arc endpoints only on finite sweep");
+    inner.center.x = 24;
+    test.expect(tangency::nearestInternal(outer, inner) &&
+                    tangency::nearestInternal(inner, outer),
+                "nearest feasible branch excludes opposite half");
+    inner.end_angle = inner.start_angle;
+    test.expect(!tangency::accepts(inner, 0, -1),
+                "collapsed arc cannot be tangent");
+    qInfo("E02E PASS arc sweep, endpoints, feasible branch and reversal");
   }
   for (auto branch : {SketchConstraintType::TangentInternal,
                       SketchConstraintType::TangentExternal}) {

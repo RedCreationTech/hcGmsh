@@ -1,5 +1,6 @@
 #include "gmp/SketchSolver.h"
 #include "SketchSpline.h"
+#include "SketchTangency.h"
 #include <QStringList>
 
 #include "gmp/SketchDocument.h"
@@ -32,6 +33,21 @@ namespace {
 
 // 一个图元在 GCS 中的视图: 参数指针 + GCS 图元对象 (均指向共享参数内存)。
 struct GcsEntity {
+  GCS::Circle &support() {
+    return type == SketchEntityType::Arc ? static_cast<GCS::Circle &>(arc)
+                                         : circle;
+  }
+
+  // Use the same solved endpoint angles for checking and writing the arc.
+  void readRound(SketchEntity &e) const {
+    e.type = type;
+    e.center = {*cx, *cy};
+    e.radius = *rad;
+    if (type == SketchEntityType::Arc) {
+      e.start_angle = std::atan2(*arc.start.y - *cy, *arc.start.x - *cx);
+      e.end_angle = std::atan2(*arc.end.y - *cy, *arc.end.x - *cx);
+    }
+  }
   int id = -1;
   SketchEntityType type = SketchEntityType::Line;
   double* cx = nullptr;   // Circle/Arc 圆心; Line 不用
@@ -225,7 +241,7 @@ struct SolveContext {
       case SketchConstraintType::TangentLineCircle: {
         auto line = line_of(c.entity1);
         auto circle = find(c.entity2);
-        if (!line || !circle || circle->type != SketchEntityType::Circle ||
+        if (!line || !circle || !tangency::circular(circle->type) ||
             !(*circle->rad > 1.e-9))
           return false;
         const double dx = *line->p2.x - *line->p1.x,
@@ -235,23 +251,23 @@ struct SolveContext {
         const double length = std::hypot(dx, dy);
         if (!(length > 1.e-9 && std::abs(cross) > 1.e-9 * length))
           return false;
-        sys.addConstraintTangent(*line, circle->circle, tag);
+        sys.addConstraintTangent(*line, circle->support(), tag);
         return true;
       }
       case SketchConstraintType::TangentExternal:
       case SketchConstraintType::TangentInternal: {
         auto a = find(c.entity1), b = find(c.entity2);
-        if (!a || !b || a == b || a->type != SketchEntityType::Circle ||
-            b->type != SketchEntityType::Circle ||
-            !(*a->rad > 0 && *b->rad > 0))
+        if (!a || !b || a == b || !tangency::circular(a->type) ||
+            !tangency::circular(b->type) || !(*a->rad > 0 && *b->rad > 0))
           return false;
         bool internal = c.type == SketchConstraintType::TangentInternal;
         // At zero separation the normalized center direction is undefined.
         if (!(std::hypot(*a->cx - *b->cx, *a->cy - *b->cy) > 1.e-9) ||
             (internal && std::abs(*a->rad - *b->rad) < 1.e-9))
           return false;
-        sys.addConstraintTangentCircumf(a->circle.center, b->circle.center,
-                                        a->rad, b->rad, internal, tag);
+        sys.addConstraintTangentCircumf(a->support().center,
+                                        b->support().center, a->rad, b->rad,
+                                        internal, tag);
         return true;
       }
       case SketchConstraintType::EqualRadius: {
@@ -262,14 +278,7 @@ struct SolveContext {
             g1->type == SketchEntityType::Line ||
             g2->type == SketchEntityType::Line)
           return false;
-        // Arc 继承自 Circle, 圆/弧任意组合都可走 (Circle, Circle) 重载
-        GCS::Circle& c1 = (g1->type == SketchEntityType::Arc)
-                              ? static_cast<GCS::Circle&>(g1->arc)
-                              : g1->circle;
-        GCS::Circle& c2 = (g2->type == SketchEntityType::Arc)
-                              ? static_cast<GCS::Circle&>(g2->arc)
-                              : g2->circle;
-        sys.addConstraintEqualRadius(c1, c2, tag);
+        sys.addConstraintEqualRadius(g1->support(), g2->support(), tag);
         return true;
       }
       case SketchConstraintType::Fixed: {
@@ -360,7 +369,7 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
           c.type == SketchConstraintType::TangentExternal) {
         if (error)
           *error = c.type == SketchConstraintType::TangentLineCircle
-                       ? "请选择有效线段和正半径圆，直线不能穿过圆心"
+                       ? "请选择有效线段和正半径圆或圆弧，直线不能穿过圆心"
                        : "相切需要不同圆心和正半径，内切时两半径不能相同";
         conflicts_.insert(c.entity1);
         conflicts_.insert(c.entity2);
@@ -441,6 +450,13 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   }
 
   sys.applySolution();
+  auto outsideArc = [&](const SketchConstraint &c) {
+    if (error)
+      *error = "切点超出圆弧范围，请调整圆弧端点或选择其他相切方向";
+    conflicts_.insert(c.entity1);
+    conflicts_.insert(c.entity2);
+    return false;
+  };
   for (auto &c : doc.constraints()) {
     if (c.type == SketchConstraintType::TangentLineCircle) {
       // PlaneGCS constrains the infinite supporting line. Do not claim
@@ -462,6 +478,11 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
         conflicts_.insert(c.entity2);
         return false;
       }
+      SketchEntity curve;
+      circle->readRound(curve);
+      const double t = dot / (length * length);
+      if (!tangency::accepts(curve, t * dx - x, t * dy - y))
+        return outsideArc(c);
       continue;
     }
     if (c.type != SketchConstraintType::TangentInternal &&
@@ -479,6 +500,12 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
         *error = "相切结果退化，请检查半径和圆心位置";
       return false;
     }
+    SketchEntity one, two;
+    a->readRound(one);
+    b->readRound(two);
+    if (!tangency::contact(one, two,
+                           c.type == SketchConstraintType::TangentInternal))
+      return outsideArc(c);
   }
 
   // 4) 回写几何
@@ -501,17 +528,8 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
         me->p2 = {*g->line.p2.x, *g->line.p2.y};
         break;
       case SketchEntityType::Circle:
-        me->center = {*g->cx, *g->cy};
-        me->radius = *g->rad;
-        break;
       case SketchEntityType::Arc:
-        me->center = {*g->cx, *g->cy};
-        me->radius = *g->rad;
-        // 角度从解出的起/止点反算 (比直接读角度参数更稳健)
-        me->start_angle =
-            std::atan2(*g->arc.start.y - *g->cy, *g->arc.start.x - *g->cx);
-        me->end_angle =
-            std::atan2(*g->arc.end.y - *g->cy, *g->arc.end.x - *g->cx);
+        g->readRound(*me);
         break;
     }
   }

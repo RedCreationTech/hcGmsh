@@ -1,0 +1,97 @@
+{
+  "movie": "E02E.mp4",
+  "sha256": "0ca3f3b2b8a7af128183d2bf1de509ab0bbdeb3cc4949b5980c0af4c4d7fe05c",
+  "groups": [
+    {
+      "id": "interactions",
+      "title": "圆弧就近相切",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02E-01",
+      "group": "interactions",
+      "title": "先画下半圆弧再画线段，添加约束 → 相切，框选两个图元",
+      "start": 0.0,
+      "end": 9.85
+    },
+    {
+      "id": "E02E-02",
+      "group": "interactions",
+      "title": "撤销并重做，复核切点和约束，重复添加时原草图应保持不变",
+      "start": 9.85,
+      "end": 14.95
+    },
+    {
+      "id": "E02E-03",
+      "group": "interactions",
+      "title": "换成上半圆弧，切点落在被截去的半圆上，检查拒绝提示与回滚",
+      "start": 14.95,
+      "end": 25.55
+    },
+    {
+      "id": "E02E-04",
+      "group": "interactions",
+      "title": "画两条相向圆弧，最近位置外切，核对跨零度的弧和共同切点",
+      "start": 25.55,
+      "end": 38.05
+    },
+    {
+      "id": "E02E-05",
+      "group": "interactions",
+      "title": "画朝右的圆弧和大圆，强制外切应拒绝，核对没有留下无效约束",
+      "start": 38.05,
+      "end": 48.45
+    },
+    {
+      "id": "E02E-06",
+      "group": "interactions",
+      "title": "改用最近位置，圆弧与大圆内切，检查撤销后回到未约束状态",
+      "start": 48.45,
+      "end": 54.65
+    },
+    {
+      "id": "E02E-07",
+      "group": "interactions",
+      "title": "圆与直线相交，悬停上半圆，删除段并验证撤销、重做",
+      "start": 54.65,
+      "end": 62.85
+    },
+    {
+      "id": "E02E-08",
+      "group": "interactions",
+      "title": "保留直径段，检查半圆闭环和裁剪边界",
+      "start": 62.85,
+      "end": 65.25
+    },
+    {
+      "id": "E02E-09",
+      "group": "interactions",
+      "title": "绘制另一条裁剪边界，裁剪圆弧后逐步恢复半圆",
+      "start": 65.25,
+      "end": 70.15
+    },
+    {
+      "id": "E02E-10",
+      "group": "interactions",
+      "title": "角部裁剪：依次选两条保留侧，再撤销并删除孤边",
+      "start": 70.15,
+      "end": 79.85
+    },
+    {
+      "id": "E02E-11",
+      "group": "interactions",
+      "title": "提交裁剪后的闭合半圆，拉伸 25 mm，回到三维视口",
+      "start": 79.85,
+      "end": 84.7
+    },
+    {
+      "id": "E02E-12",
+      "group": "interactions",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 84.7,
+      "end": 88.9
+    }
+  ]
+}
