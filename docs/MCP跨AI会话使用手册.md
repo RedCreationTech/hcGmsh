@@ -710,6 +710,14 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 
 应见一个作业 example_harmonic，版本不变。[显示值](p0-e06m/harmonic.csv)由 GUI 巡览从渲染管线采集，MCP 只读工具负责回读作业。见[回执](p0-e06m/checks.txt)。
 
+### BD　区分同频模态、扫频与 Riks 帧
+
+打开 [E06N 混合步工程](p0-e06n/domains.gmp.yaml)，保留[场文件](p0-e06n/domains.e)。按[实录](p0-e06n/index.html)筛选到 20 Hz 后执行以下操作。
+
+> 用 control_gui_viewport 选 S，令 play_animation 为 true，step_delay_ms 为 640。然后分别用 time_step 2、3、4 请求原始帧。请比较 viewport.current_time_step 和 viewport.frame_details，区分 20 Hz 的两个模态和扫频帧。不要提交计算。
+
+预期 animated_steps 为 3，定位结果依次是 2、3、5。frame_details 的 step 为 Modes、Modes、Sweep，domain 为 modal、modal、frequency，frequency_hz 均为 20，只有前两项带 mode。local_frame 为步内帧号。基态用 base_state 标记。单独选择 Riks 并把周期设为 1.6 后，请求帧 8，应读到 arc_length 为 0.5、load_factor 为 0.7。没有步元数据时，frame_details 为空对象，旧会话仍可按原始帧号读取。[回执](p0-e06n/checks.txt)与[八组数值](p0-e06n/domains.csv)可供复核。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

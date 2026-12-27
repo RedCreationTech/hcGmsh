@@ -1,7 +1,9 @@
 #pragma once
+#include "CaeFrameDomain.h"
 #include "CaeHistory.h"
 #include <QBitArray>
 #include <limits>
+#include <optional>
 
 namespace gmp::history {
 // A step's initial state and its predecessor's last state can refer to
@@ -12,6 +14,18 @@ struct ActiveFrames {
     QString description;
     double originalPeriod, period, start;
     QBitArray enabled;
+    FrameDomain domain;
+    bool editable() const { return !domain.spectral() && originalPeriod > 0; }
+    QString periodLabel() const {
+      return domain.spectral() ? QString("-")
+                               : QString::number(period, 'g', 15);
+    }
+    double coordinate(int i) const {
+      double x = domain.coordinates.at(i - range.first);
+      return domain.kind == FrameDomain::Arc && originalPeriod > 0
+                 ? (x / originalPeriod) * period
+                 : x;
+    }
     int count() const { return enabled.count(true); }
     bool active(int frame) const {
       return range.has(frame) && enabled.testBit(frame - range.first);
@@ -20,6 +34,32 @@ struct ActiveFrames {
   QList<Step> steps;
   std::vector<double> samples;
   bool annotated = false;
+  QString error;
+  bool hasNonTime() const {
+    for (const auto &s : steps)
+      if (s.domain.kind != FrameDomain::Time && s.count())
+        return true;
+    return false;
+  }
+  QString label(const Step &s, int raw) const {
+    int i = raw - s.range.first;
+    if (s.domain.isBase(i))
+      return "基态";
+    auto n = [](double v) { return QString::number(v, 'g', 10); };
+    if (s.domain.kind == FrameDomain::Time)
+      return "t = " + n(time(s, raw));
+    auto x = n(s.coordinate(raw));
+    if (s.domain.kind == FrameDomain::Arc)
+      return QString("弧长 %1  LPF %2").arg(x, n(s.domain.secondary[i]));
+    if (s.domain.kind == FrameDomain::Modal)
+      return QString("模态 %1  %2 Hz").arg(n(s.domain.secondary[i]), x);
+    return x + " Hz";
+  }
+  void excludeBases() {
+    for (auto &s : steps)
+      if (s.domain.base)
+        s.enabled.clearBit(0);
+  }
 
   ActiveFrames() = default;
   ActiveFrames(const QByteArray &snapshot, const std::vector<double> &times)
@@ -31,15 +71,43 @@ struct ActiveFrames {
     if (!annotated)
       ranges.append({"全部帧", times.front(), 0, int(times.size()) - 1, 0});
     auto source = QJsonDocument::fromJson(snapshot).array();
+    for (const auto &entry : source) {
+      auto o = entry.toObject();
+      if (!annotated && (o.contains("domain") || o.contains("base_state")))
+        error = "步范围与场文件不匹配";
+    }
     for (auto r : ranges) {
       auto obj = source.at(r.ordinal).toObject();
       double duration = annotated ? obj.value("end").toDouble() - r.begin
                                   : times.back() - times.front();
+      FrameDomain domain;
+      int n = r.last - r.first + 1;
+      if (!domain.read(obj, n) ||
+          (!steps.empty() && steps.back().range.last == r.first &&
+           (domain.kind != FrameDomain::Time ||
+            steps.back().domain.kind != FrameDomain::Time)))
+        error = "非时间步的帧范围或坐标无效";
+      if (!error.isEmpty()) {
+        steps.clear();
+        annotated = false;
+        steps.append({{"原始帧", 0, 0, int(times.size()) - 1, 0},
+                      {},
+                      0,
+                      0,
+                      0,
+                      QBitArray(int(times.size()), true),
+                      {}});
+        break;
+      }
+      if (domain.kind == FrameDomain::Arc)
+        duration = domain.coordinates.back();
       steps.append({r, obj.value("description").toString(), duration, duration,
-                    r.begin, QBitArray(r.last - r.first + 1, true)});
+                    r.begin, QBitArray(n, true), domain});
     }
   }
   double time(const Step &s, int raw) const {
+    if (s.domain.kind != FrameDomain::Time)
+      return samples[raw];
     if (s.period == s.originalPeriod && s.start == s.range.begin)
       return samples[raw];
     if (s.period <= 0)
@@ -49,12 +117,14 @@ struct ActiveFrames {
   }
   bool period(int k, double value) {
     if (k < 0 || k >= steps.size() || !(value > 0) || !std::isfinite(value) ||
-        steps[k].originalPeriod <= 0)
+        !steps[k].editable())
       return false;
     auto draft = steps;
     draft[k].period = value;
     double shift = 0;
     for (auto &s : draft) {
+      if (s.domain.kind != FrameDomain::Time)
+        continue;
       s.start = s.range.begin + shift;
       if (!std::isfinite(s.start + s.period) || !(s.start + s.period > s.start))
         return false;
@@ -75,22 +145,40 @@ struct ActiveFrames {
           !steps[i].range.offset)
         steps[i].enabled.clearBit(0);
   }
-  bool filter(bool selectedOnly, bool byTime, double lo, double hi,
+  enum Criterion { FrameNumber, TimeValue, FrequencyValue };
+  std::optional<double> value(const Step &s, int raw, int by) const {
+    if (by == FrameNumber)
+      return double(raw);
+    if (s.domain.isBase(raw - s.range.first))
+      return {};
+    if (by == FrequencyValue && s.domain.spectral())
+      return s.coordinate(raw);
+    if (by == TimeValue && s.domain.kind == FrameDomain::Time)
+      return time(s, raw);
+    return {};
+  }
+  bool filter(bool selectedOnly, int criterion, double lo, double hi,
               double increment) {
     if (!std::isfinite(lo) || !std::isfinite(hi) || !std::isfinite(increment) ||
         hi < lo || !(increment > 0))
       return false;
-    if (!byTime && (lo < 0 || std::floor(lo) != lo || std::floor(hi) != hi ||
-                    std::floor(increment) != increment))
+    if (criterion == FrameNumber &&
+        (lo < 0 || std::floor(lo) != lo || std::floor(hi) != hi ||
+         std::floor(increment) != increment))
       return false;
     for (auto &s : steps)
       for (int i = s.range.first; i <= s.range.last; ++i) {
         int local = i - s.range.first;
         if (selectedOnly && !s.enabled.testBit(local))
           continue;
-        double v = byTime ? time(s, i) : double(i);
+        auto candidate = value(s, i, criterion);
+        if (!candidate) {
+          s.enabled.clearBit(local);
+          continue;
+        }
+        double v = *candidate;
         double multiple = (v - lo) / increment;
-        double tol = byTime ? increment * 1e-9 : 0.;
+        double tol = criterion != FrameNumber ? increment * 1e-9 : 0.;
         bool match = v >= lo - tol && v <= hi + tol &&
                      std::isfinite(multiple) &&
                      std::abs(multiple - std::round(multiple)) <= 1e-9;
@@ -101,11 +189,12 @@ struct ActiveFrames {
   bool project(std::vector<int> &ids, std::vector<double> &times) const {
     ids.clear();
     times.clear();
+    bool storedKeys = hasNonTime() || !error.isEmpty();
     for (const auto &s : steps)
       for (int i = s.range.first; i <= s.range.last; ++i) {
         if (!s.active(i) || (!ids.empty() && ids.back() == i))
           continue;
-        auto t = time(s, i);
+        auto t = storedKeys ? samples[i] : time(s, i);
         if (!std::isfinite(t) || (!times.empty() && !(t > times.back())))
           return false;
         ids.push_back(i);

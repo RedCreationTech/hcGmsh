@@ -1,0 +1,9 @@
+cae_ui_e06_domains
+E06N PASS MCP control_gui_viewport 2 3 5 and raw 4 -> 5, distinct modal and frequency details
+E06N PASS MCP base state, scaled arc 0.5, LPF 0.7
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06N PASS modal, frequency, Riks, base state, 8 field sequences and MCP
+cae_ui_e06_domains PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.42 sec
+E06N PASS repeated frequency, base state, arc length, descending LPF, six invalid metadata cases
+E06N PASS 40 samples in 8 sequences, 10 Exodus fields, modes, Hz, arc lengths and frame IDs

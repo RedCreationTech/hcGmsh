@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06m/E06M.mp4">E06M　复数场与谐波动画</a><small><a href="p0-e06m/index.html" aria-label="E06M 分章播放">分章播放</a></small></span><span><a href="p0-e06l/E06L.mp4">E06L　频率扫描与复数历史输出</a><small><a href="p0-e06l/index.html" aria-label="E06L 分章播放">分章播放</a></small></span><span><a href="p0-e06k/E06K.mp4">E06K　XY 低通滤波与降采样</a><small><a href="p0-e06k/index.html" aria-label="E06K 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06n/E06N.mp4">E06N　模态、频率与弧长帧</a><small><a href="p0-e06n/index.html" aria-label="E06N 分章播放">分章播放</a></small></span><span><a href="p0-e06m/E06M.mp4">E06M　复数场与谐波动画</a><small><a href="p0-e06m/index.html" aria-label="E06M 分章播放">分章播放</a></small></span><span><a href="p0-e06l/E06L.mp4">E06L　频率扫描与复数历史输出</a><small><a href="p0-e06l/index.html" aria-label="E06L 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -441,6 +441,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06m/index.html#E06M-01">E06M 00:00.00～00:44.50</a> 打开<a href="p0-e06m/harmonic.gmp.yaml">复数场样例</a>，选总帧 1、S 和变形，切到幅值，播放半周期。在 90° 拾取节点。再换单元场 P 播放全周期</td>
 <td>查<a href="p0-e06m/verification.md">逐项复测</a>。90° 右端 S 为 −4。完成后恢复幅值，右端 P 为 13。Abaqus 端记录同一求解帧的实虚部、角度、变形、图例、探针与退出状态</td>
 </tr>
+<tr>
+<td>79</td>
+<td>按 <a href="p0-e06n/index.html#E06N-01">E06N 00:00.00～00:47.45</a> 打开<a href="p0-e06n/domains.gmp.yaml">混合步样例</a>，取消基态，筛选 20 Hz，在步 / 帧中切换同频模态和扫频，修改 Riks 总弧长</td>
+<td>查<a href="p0-e06n/verification.md">逐项复测</a>。MCP 保留原始帧 2、3、5，帧 8 的显示弧长由 0.25 调为 0.5，载荷比例因子仍为 0.7。Abaqus 端记录选择辅助、帧号、周期和步类型差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -457,7 +462,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～78 逐行复制</td>
+<td>01～79 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -728,7 +733,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06l/E06L.mp4">整片播放</a>　<a href="p0-e06l/timeline.json">时间索引</a></small></article><article><span>E06M</span><h2>复数场与谐波动画</h2>
         <small>1 章　·　10 段　·　约 00:44</small>
         <p>在合成梁上固定求解帧，逐帧检查节点、单元、位移、探针及半周期和全周期的相位。</p><a href="p0-e06m/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06m/E06M.mp4">整片播放</a>　<a href="p0-e06m/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06m/E06M.mp4">整片播放</a>　<a href="p0-e06m/timeline.json">时间索引</a></small></article><article><span>E06N</span><h2>模态、频率与弧长帧</h2>
+        <small>1 章　·　11 段　·　约 00:47</small>
+        <p>取消基态，按 20 Hz 保留两个模态和一个扫频帧，用 MCP 逐帧定位，修改 Riks 总弧长并检查载荷比例因子。</p><a href="p0-e06n/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06n/E06N.mp4">整片播放</a>　<a href="p0-e06n/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1142,6 +1150,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>Exodus 配对节点场与单元场、三分量变形、谐波半周期和全周期、探针与静态幅值恢复。核对合成梁的 576 行读数和 MCP。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06n/index.html">E06N 实录</a> · <a href="p0-e06n/verification.md">复测</a></td>
+<td>混合步的基态、同频模态和扫频筛选、Riks 总弧长编辑、载荷比例因子及 MCP 帧坐标。核对八组 40 个场值。</td>
+</tr>
+<tr>
 <td>E07</td>
 <td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
 <td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
@@ -1344,7 +1357,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态与频率步、Riks 及线性摄动基态、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、联动公共变量筛选、跨单位动画和等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、联动公共变量筛选、跨单位动画和等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -1377,7 +1390,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>A03</td>
 <td>P0 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm">联动视口</a></td>
 <td>视口菜单直接开关或管理器设置。选择参与视口、视图操作、变量和帧，测试全选、清空、确定与取消。</td>
-<td><a href="p0-r26/verification.md">相机、场变量和帧</a> · <a href="p0-e06d/verification.md">三视口帧导航与帧选择</a> · <a href="p0-e06e/verification.md">时间历程动画</a> · <a href="p0-e06f/verification.md">活动步和帧</a> · <a href="p0-e06g/verification.md">比例因子动画</a> · <a href="p0-e06h/verification.md">时变 XY 联动</a> · <a href="p0-e06i/verification.md">历史运算与 XY 组合曲线</a> · <a href="p0-e06j/verification.md">拟合、采样与平滑</a> · <a href="p0-e06k/verification.md">低通滤波和降采样</a> · <a href="p0-e06l/verification.md">复数历史输出</a> · <a href="p0-e06m/verification.md">复数场与谐波动画</a></td>
+<td><a href="p0-r26/verification.md">相机、场变量和帧</a> · <a href="p0-e06d/verification.md">三视口帧导航与帧选择</a> · <a href="p0-e06e/verification.md">时间历程动画</a> · <a href="p0-e06f/verification.md">活动步和帧</a> · <a href="p0-e06g/verification.md">比例因子动画</a> · <a href="p0-e06h/verification.md">时变 XY 联动</a> · <a href="p0-e06i/verification.md">历史运算与 XY 组合曲线</a> · <a href="p0-e06j/verification.md">拟合、采样与平滑</a> · <a href="p0-e06k/verification.md">低通滤波和降采样</a> · <a href="p0-e06l/verification.md">复数历史输出</a> · <a href="p0-e06m/verification.md">复数场与谐波动画</a> · <a href="p0-e06n/verification.md">模态、频率与弧长帧</a></td>
 </tr>
 <tr>
 <td>A04</td>
@@ -1394,7 +1407,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tbody>
 </table>
 <h2 id="后续核验范围">后续核验范围</h2>
-<p>联动中的谐波动画和比例因子符号图、频率与模态步、Riks 及基态帧、剖切、截面点、复数张量与路径、滤波边界与采样参数的双端核对、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。<a href="p0-e07z/verification.md">四视口布局</a>覆盖水平、垂直平铺及级联，参见<a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm">平铺操作</a>。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。</p>
+<p>联动中的谐波动画和比例因子符号图、频率、模态、Riks 及基态的实算归档、剖切、截面点、复数张量与路径、滤波边界与采样参数的双端核对、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。<a href="p0-e07z/verification.md">四视口布局</a>覆盖水平、垂直平铺及级联，参见<a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm">平铺操作</a>。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。</p>
 </details><footer>复核记录保存在当前浏览器。迁移前请导出 JSON。历史附件中指向其他批次的原片与开发环境路径需回仓库查阅。手册链接需联网。<br>
 <a href="p0-mcp/README.md">MCP 用例原文</a>　<a href="MCP跨AI会话使用手册.md">跨会话配置</a>　
 <a href="p0-r26/checks.txt">交互测试记录</a>　<a href="p0-mcp/checks.txt">接口测试记录</a></footer></main></html>

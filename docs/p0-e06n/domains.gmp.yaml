@@ -1,0 +1,25 @@
+# Synthetic frame domains for UI verification only. No external job.
+schema_version: 2
+version: 2
+model_name: Domains
+unit_contract:
+  name: SI
+  length: m
+  time: s
+  mass: kg
+  pressure: Pa
+  force: N
+  temperature: K
+model:
+  Jobs:
+    - name: Response
+      kind: Jobs
+      status: ready
+      params:
+        archived: true
+        status: Completed
+        job_id: example_domains
+        description: 合成场 · 模态、扫频和弧长帧选择
+        exodus: domains.e
+        units: '{"name":"SI","time":"s","frequency":"Hz","length":"m","pressure":"Pa"}'
+        step_times: '[{"name":"Modes","begin":0,"end":3.5,"domain":"modal","base_state":true,"frequencies":[null,10,20,20],"modes":[0,1,2,3],"description":"线性摄动"},{"name":"Sweep","begin":3.5,"end":6.5,"domain":"frequency","frequencies":[10,20,30],"description":"稳态响应"},{"name":"Riks","begin":6.5,"end":9,"domain":"arc","arc_lengths":[0,0.25,0.8],"load_factors":[0,0.7,0.45],"description":"弧长法"}]'

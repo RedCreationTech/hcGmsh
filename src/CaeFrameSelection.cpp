@@ -13,9 +13,9 @@ QString database(VtkViewer *v) {
 }
 QString frameLabel(const ActiveFrames &data, const ActiveFrames::Step &s,
                    int raw) {
-  return QString("帧 %1     t = %2")
+  return QString("帧 %1    %2")
       .arg(raw - s.range.first + s.range.offset)
-      .arg(data.time(s, raw), 0, 'g', 10);
+      .arg(data.error.isEmpty() ? data.label(s, raw) : QString());
 }
 QIcon statusIcon(QColor color, bool partial = false, bool cross = false) {
   QPixmap pix(32, 32);
@@ -92,15 +92,111 @@ ActiveFrames CaeViewports::selection() const {
 
 void CaeViewports::restoreFrames(VtkViewer *v) {
   auto it = filters.constFind(database(v));
-  if (it == filters.cend() || it->samples != v->time_steps_)
+  bool applied = it != filters.cend() && it->samples == v->time_steps_;
+  ActiveFrames initial;
+  if (!applied) {
+    auto model = w->active_model_name_;
+    for (const auto &peer : std::as_const(peers))
+      if (peer.viewer == v)
+        model = peer.model;
+    auto job = lookup(model, v->current_file());
+    initial = {job.params.value("step_times").toByteArray(), v->time_steps_};
+  }
+  const auto &data = applied ? it.value() : initial;
+  ResultViewport::FrameAxis axis;
+  if (data.annotated) {
+    axis.describe = [steps = data.steps](int raw) {
+      using Domain = history::FrameDomain;
+      for (const auto &s : steps) {
+        if (!s.active(raw))
+          continue;
+        int i = raw - s.range.first;
+        auto &domain = s.domain;
+        QJsonObject info{{"step", s.range.name},
+                         {"local_frame", i + s.range.offset},
+                         {"base_state", domain.isBase(i)}};
+        switch (domain.kind) {
+        case Domain::Modal:
+        case Domain::Frequency:
+          info["domain"] = domain.kind == Domain::Modal ? "modal" : "frequency";
+          if (!domain.isBase(i)) {
+            info["frequency_hz"] = s.coordinate(raw);
+            if (domain.kind == Domain::Modal)
+              info["mode"] = domain.secondary.at(i);
+          }
+          break;
+        case Domain::Arc:
+          info["domain"] = "arc";
+          info["arc_length"] = s.coordinate(raw);
+          info["load_factor"] = domain.secondary.at(i);
+          break;
+        case Domain::Time:
+          info["domain"] = "time";
+          break;
+        }
+        return info;
+      }
+      return QJsonObject{};
+    };
+  }
+  if (data.hasNonTime() || !data.error.isEmpty()) {
+    // Mixed step types cannot share a physical abscissa. In that case use
+    // the original frame number, never the synthetic file time as seconds.
+    axis.title = "Frame";
+    const ActiveFrames::Step *only = nullptr;
+    int count = 0;
+    for (const auto &s : data.steps)
+      if (s.count()) {
+        only = &s;
+        ++count;
+      }
+    bool single = count == 1 && data.error.isEmpty() &&
+                  !(only->domain.base && only->enabled.testBit(0));
+    if (single) {
+      switch (only->domain.kind) {
+      case history::FrameDomain::Modal:
+        axis.title = "Mode";
+        break;
+      case history::FrameDomain::Frequency:
+        axis.title = "Frequency (Hz)";
+        break;
+      case history::FrameDomain::Arc:
+        axis.title = "Arc length";
+        break;
+      case history::FrameDomain::Time:
+        break;
+      }
+    }
+    axis.labels.resize(data.samples.size());
+    axis.values.resize(data.samples.size());
+    for (const auto &s : data.steps)
+      for (int raw = s.range.first; raw <= s.range.last; ++raw) {
+        axis.labels[raw] = data.error.isEmpty() ? data.label(s, raw)
+                                                : QString("帧 %1").arg(raw);
+        axis.values[raw] = raw;
+        if (single && &s == only)
+          axis.values[raw] = s.domain.kind == history::FrameDomain::Modal
+                                 ? s.domain.secondary[raw - s.range.first]
+                                 : s.coordinate(raw);
+      }
+  }
+  v->result_viewport_->set_frame_axis(std::move(axis));
+  if (!applied) {
+    if (!v->time_steps_.empty()) {
+      auto current = v->current_time_step_index();
+      if (current >= 0 && current < int(v->time_steps_.size()))
+        v->time_label_->setText(
+            v->result_viewport_->frame_label(current, v->time_steps_[current]));
+    }
     return;
+  }
   if (!it->project(v->active_frames_, v->active_times_))
     return;
   QScopedValueRollback<bool> guard(seeking, true);
-  v->result_viewport_->invalidate_history();
   int current = v->current_time_step_index();
   int pos = v->frame_position(current);
-  v->time_label_->setText(QString("t=%1").arg(v->active_times_[pos]));
+  v->time_label_->setText(v->result_viewport_->frame_label(
+      v->frame_at(pos), v->active_times_[pos]));
   if (v->frame_at(pos) != current)
     v->set_time_step_index(v->frame_at(pos));
   else if (v->result_history_enabled_) {
@@ -237,7 +333,19 @@ void CaeViewports::editFrames() {
   from->addItems({"所有分析步", "当前选择"});
   auto by = new QComboBox;
   by->setObjectName("activeBy");
-  by->addItems({"帧号", "时间"});
+  by->addItem("帧号", ActiveFrames::FrameNumber);
+  bool spectral = false, base = false, timed = false;
+  for (const auto &s : std::as_const(draft->steps)) {
+    timed |= s.domain.kind == history::FrameDomain::Time;
+    spectral |= s.domain.spectral();
+    base |= s.domain.base;
+  }
+  if (timed && draft->error.isEmpty())
+    by->addItem("时间", ActiveFrames::TimeValue);
+  if (spectral)
+    by->addItem("频率", ActiveFrames::FrequencyValue);
+  if (!draft->error.isEmpty())
+    layout->addWidget(new QLabel(draft->error + "，仅显示原始帧号。"));
   grid->addWidget(new QLabel("选择范围"), 0, 0);
   grid->addWidget(from, 0, 1);
   grid->addWidget(new QLabel("选择依据"), 0, 2);
@@ -252,14 +360,20 @@ void CaeViewports::editFrames() {
     grid->addWidget(e, 2, col);
     bounds << e;
   }
-  auto defaults = [=](int time) {
-    auto &first = draft->steps.first(), &last = draft->steps.last();
-    bounds[0]->setText(
-        time ? QString::number(draft->time(first, first.range.first), 'g', 15)
-             : "0");
-    bounds[1]->setText(
-        time ? QString::number(draft->time(last, last.range.last), 'g', 15)
-             : QString::number(last.range.last));
+  auto defaults = [=](int) {
+    double lo = std::numeric_limits<double>::infinity(), hi = -lo;
+    for (const auto &s : std::as_const(draft->steps))
+      for (int raw = s.range.first; raw <= s.range.last; ++raw) {
+        auto x = draft->value(s, raw, by->currentData().toInt());
+        if (x) {
+          lo = std::min(lo, *x);
+          hi = std::max(hi, *x);
+        }
+      }
+    bounds[0]->setText(std::isfinite(lo) ? QString::number(lo, 'g', 15)
+                                         : QString());
+    bounds[1]->setText(std::isfinite(hi) ? QString::number(hi, 'g', 15)
+                                         : QString());
     bounds[2]->setText("1");
   };
   defaults(0);
@@ -267,6 +381,10 @@ void CaeViewports::editFrames() {
   auto duplicates = new QCheckBox("取消选择重复的首帧");
   duplicates->setObjectName("activeDuplicates");
   grid->addWidget(duplicates, 3, 0, 1, 3);
+  auto bases = new QCheckBox("取消选择基态帧", aids);
+  bases->setObjectName("activeBases");
+  grid->addWidget(bases, 4, 0, 1, 3);
+  bases->setVisible(base);
   auto update = new QPushButton("更新选择");
   update->setObjectName("activeUpdate");
   grid->addWidget(update, 3, 3);
@@ -278,7 +396,7 @@ void CaeViewports::editFrames() {
   tree->header()->setStretchLastSection(false);
   tree->header()->setSectionResizeMode(1, QHeaderView::Stretch);
   tree->setColumnWidth(0, 175);
-  tree->setColumnWidth(2, 78);
+  tree->setColumnWidth(2, spectral || draft->hasNonTime() ? 164 : 78);
   tree->setColumnWidth(3, 90);
   layout->addWidget(tree);
   auto state = new QLabel;
@@ -302,15 +420,22 @@ void CaeViewports::editFrames() {
       step->setIcon(0, !s.count()                      ? QIcon()
                        : s.count() == s.enabled.size() ? yes
                                                        : some);
-      step->setText(2, QString::number(s.start, 'g', 10));
+      step->setText(2, !draft->error.isEmpty() ? "-"
+                       : s.domain.kind == history::FrameDomain::Time
+                           ? QString::number(s.start, 'g', 10)
+                           : s.domain.typeName());
       auto e = static_cast<QLineEdit *>(tree->itemWidget(step, 3));
       if (!e->hasFocus())
-        e->setText(QString::number(s.period, 'g', 15));
+        e->setText(s.periodLabel());
       for (int i = 0; i < step->childCount(); ++i) {
         auto child = step->child(i);
         child->setIcon(0, s.enabled.testBit(i) ? yes : QIcon());
-        child->setText(
-            2, QString::number(draft->time(s, i + s.range.first), 'g', 10));
+        int raw = i + s.range.first;
+        child->setText(2, !draft->error.isEmpty() ? "-"
+                          : s.domain.kind == history::FrameDomain::Time &&
+                                  !s.domain.isBase(i)
+                              ? QString::number(draft->time(s, raw), 'g', 10)
+                              : draft->label(s, raw));
       }
     }
     std::vector<int> ids;
@@ -331,12 +456,14 @@ void CaeViewports::editFrames() {
           step, QStringList{QString("帧 %1").arg(i + s.range.offset)});
     auto e = new QLineEdit;
     e->setObjectName(QString("activePeriod%1").arg(k));
-    e->setReadOnly(s.originalPeriod <= 0);
+    e->setReadOnly(!s.editable());
     e->setFrame(false);
     e->setMinimumHeight(22);
     step->setSizeHint(0, QSize(0, 26));
     tree->setItemWidget(step, 3, e);
     connect(e, &QLineEdit::editingFinished, d, [=] {
+      if (e->isReadOnly())
+        return;
       bool ok = draft->period(k, e->text().toDouble());
       e->setText(QString::number(draft->steps.at(k).period, 'g', 15));
       paint();
@@ -389,10 +516,13 @@ void CaeViewports::editFrames() {
            hi = bounds[1]->text().toDouble(&ok[1]),
            inc = bounds[2]->text().toDouble(&ok[2]);
     if (!ok[0] || !ok[1] || !ok[2] ||
-        !draft->filter(from->currentIndex(), by->currentIndex(), lo, hi, inc)) {
+        !draft->filter(from->currentIndex(), by->currentData().toInt(), lo, hi,
+                       inc)) {
       state->setText("请检查上下限和正增量，帧号必须为非负整数。");
       return;
     }
+    if (bases->isChecked())
+      draft->excludeBases();
     if (duplicates->isChecked())
       draft->duplicates();
     paint();
@@ -404,8 +534,9 @@ void CaeViewports::editFrames() {
   for (auto b : d->findChildren<QPushButton *>())
     b->setAutoDefault(false);
   paint();
-  d->resize(540, 526);
-  d->move(w->mapToGlobal(QPoint(qMax(10, w->width() - 561), 84)));
+  d->resize(draft->hasNonTime() ? 648 : 540, 526);
+  // Keep the active field and its legend visible while editing the selection.
+  d->move(w->mapToGlobal(QPoint(10, 84)));
   d->show();
 }
 } // namespace gmp

@@ -156,6 +156,7 @@ void ResultViewport::set_exodus_file(const QString& path) {
   }
 #endif
   emit host_->viewportSourceChanging();
+  frame_axis_ = {};
   host_->current_file_ = path;
   history_cache_.clear();
   host_->result_probe_id_ = -1;
@@ -388,7 +389,7 @@ void ResultViewport::on_time_changed(int index) {
     return;
   }
   host_->time_label_->setText(
-      QString("t=%1").arg(host_->playback_times()[pos]));
+      frame_label(index, host_->playback_times()[pos]));
   if (host_->array_combo_->count() == 0) {
     host_->update_pipeline();
   } else {
@@ -997,7 +998,8 @@ void ResultViewport::update_plot_view() {
       } else if (sample && key.startsWith("C:")) {
         values = sample->GetCellData()->GetArray(key.mid(2).toUtf8().constData());
       }
-      append_sample(values, host_->playback_times().at(index));
+      append_sample(values, frame_axis_.values.value(
+          host_->frame_at(index), host_->playback_times().at(index)));
       if ((index + 1) == total || (index + 1) % qMax(1, total / 20) == 0)
         emit host_->result_history_progress(field, index + 1, total);
     }
@@ -1044,7 +1046,9 @@ void ResultViewport::update_plot_view() {
       {"source", host_->current_file_},
       {"field", field},
       {"association", key.startsWith("P:") ? "Point" : "Cell"},
-      {"x_label", host_->mode_ == VtkViewer::DataMode::Exodus ? "Time" : "Sample"},
+      {"x_label", host_->mode_ != VtkViewer::DataMode::Exodus
+                      ? QString("Sample")
+                      : time_based() ? QString("Time") : frame_axis_.title},
       {"y_label", comps > 1 ? field + " magnitude" : field},
       {"components", component_labels},
       {"series", series},

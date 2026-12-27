@@ -7,6 +7,9 @@
 
 #include <QList>
 #include <QHash>
+#include <QJsonObject>
+#include <functional>
+#include <utility>
 #include <QPoint>
 #include <QString>
 #include <QStringList>
@@ -38,6 +41,23 @@ class ResultViewport {
   void on_array_changed(int index);
   void populate_arrays();
   void update_vector_tab();
+  struct FrameAxis {
+    QString title;
+    QStringList labels;
+    QList<double> values;
+    std::function<QJsonObject(int)> describe;
+  };
+  void set_frame_axis(FrameAxis axis) {
+    frame_axis_ = std::move(axis);
+    invalidate_history();
+  }
+  QJsonObject frame_details() const {
+    return frame_axis_.describe ? frame_axis_.describe(current_time_step_index()) : QJsonObject{};
+  }
+  bool time_based() const { return frame_axis_.title.isEmpty(); }
+  QString frame_label(int raw, double time) const {
+    return frame_axis_.labels.value(raw, QString("t = %1").arg(time, 0, 'g', 8));
+  }
   void invalidate_history() { history_cache_.clear(); }
   void update_plot_view();
   void update_table_view();
@@ -56,6 +76,7 @@ class ResultViewport {
   void load_file(const QString& path);
 
  private:
+  FrameAxis frame_axis_;
   VtkViewer* host_;
   double field_range_[2] = {0., 1.};
   QHash<QString, QVariantMap> history_cache_;

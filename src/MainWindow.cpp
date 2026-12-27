@@ -134,6 +134,7 @@
 #include "gmp/StageLeftToolbar.h"
 #include "gmp/SketchPanel.h"
 #include "gmp/VtkViewer.h"
+#include "gmp/ResultViewport.h"
 #include "gmp/IconFactory.h"
 
 #ifdef GMP_ENABLE_GMSH_GUI
@@ -22284,6 +22285,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
   steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
   steps.append({"cae_ui_e06_active", [this, dir] { run_cae_contract(dir, 48); }, this});
+  steps.append({"cae_ui_e06_domains", [this, dir] { run_cae_contract(dir, 56); }, this});
   steps.append({"cae_ui_e06_harmonic", [this, dir] { run_cae_contract(dir, 55); }, this});
   steps.append({"cae_ui_e06_numeric", [this, dir] { run_cae_contract(dir, 54); }, this});
   steps.append({"cae_ui_e06_filter", [this, dir] { run_cae_contract(dir, 53); }, this});
@@ -22853,6 +22855,14 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
       method == "cae_thermal_prism" || method == "cae_mesh_generate" || method == "cae_input")
     return native_model_rpc(method, params);
   const QString banner = params.value("banner").toString().trimmed();
+  auto frame_details = [this]() -> QJsonObject {
+#ifdef GMP_ENABLE_VTK_VIEWER
+    if (viewer_ && viewer_->mode_ == VtkViewer::DataMode::Exodus &&
+        viewer_->result_viewport_)
+      return viewer_->result_viewport_->frame_details();
+#endif
+    return {};
+  };
   if (method == QLatin1String("get_state")) {
     return QJsonObject{
         {"ok", true},
@@ -22862,6 +22872,7 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
         {"time_step_count", viewer_ ? viewer_->time_step_count() : 0},
         {"active_frame_count", viewer_ ? viewer_->playback_count() : 0},
         {"current_time_step", viewer_ ? viewer_->current_time_step_index() : 0},
+        {"frame_details", frame_details()},
         {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
         {"window_title", windowTitle()},
         {"win_id", static_cast<qint64>(winId())},
@@ -23028,6 +23039,7 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
         {"time_step_count", viewer_ ? viewer_->time_step_count() : 0},
         {"active_frame_count", viewer_ ? viewer_->playback_count() : 0},
         {"current_time_step", viewer_ ? viewer_->current_time_step_index() : 0},
+        {"frame_details", frame_details()},
         {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
     };
   }

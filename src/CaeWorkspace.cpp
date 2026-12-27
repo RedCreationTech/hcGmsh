@@ -16,6 +16,7 @@
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
+#include "gmp/ResultViewport.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/SnapshotService.h"
 #include "gmp/VtkViewer.h"
@@ -4172,8 +4173,10 @@ class CaeWorkspace : public QObject {
     auto frames = list("resultFrames", {"帧", "步时间", "总时间"});
     if (!hasSteps) {
       frames->hideColumn(1);
-      auto info =
-          new QLabel("未找到匹配的分析步时间，按文件中的总时间列出全部帧。");
+      auto info = new QLabel(
+          active.error.isEmpty()
+              ? "未找到匹配的分析步时间，按文件中的总时间列出全部帧。"
+              : active.error + "，仅显示原始帧号。");
       info->setWordWrap(true);
       layout->addWidget(info);
     }
@@ -4190,6 +4193,18 @@ class CaeWorkspace : public QObject {
       auto r = ranges[k];
       QSignalBlocker guard(frames);
       frames->clear();
+      const auto &domain = active.steps[k].domain;
+      using Domain = history::FrameDomain;
+      QStringList columns{"帧", "步时间", "总时间"};
+      if (domain.kind == Domain::Modal)
+        columns = {"帧", "模态", "频率 (Hz)"};
+      if (domain.kind == Domain::Frequency)
+        columns = {"帧", "", "频率 (Hz)"};
+      if (domain.kind == Domain::Arc)
+        columns = {"帧", "弧长", "载荷比例因子"};
+      frames->setHeaderLabels(columns);
+      frames->setColumnHidden(1, !hasSteps || domain.kind == Domain::Frequency);
+      frames->setColumnHidden(2, !active.error.isEmpty());
       for (int i = r.first; i <= r.last; ++i) {
         const auto &step = active.steps[k];
         if (!step.active(i))
@@ -4200,6 +4215,16 @@ class CaeWorkspace : public QObject {
             frames, QStringList{QString::number(i - r.first + r.offset),
                                 QString::number(local, 'g', 10),
                                 QString::number(t, 'g', 10)});
+        int j = i - r.first;
+        if (domain.isBase(j)) {
+          row->setText(1, "-");
+          row->setText(2, "基态");
+        } else if (domain.kind != Domain::Time) {
+          auto x = QString::number(step.coordinate(i), 'g', 10);
+          auto y = QString::number(domain.secondary.value(j), 'g', 10);
+          row->setText(1, domain.kind == Domain::Arc ? x : y);
+          row->setText(2, domain.kind == Domain::Arc ? y : x);
+        }
         row->setData(0, Qt::UserRole, i);
       }
     };
@@ -4233,8 +4258,11 @@ class CaeWorkspace : public QObject {
         return;
       frames->setCurrentItem(item);
       frames->scrollToItem(item);
-      state->setText(QString("%1   ·   帧 %2   ·   t = %3")
-                         .arg(r.name, item->text(0), item->text(2)));
+      state->setText(QString("%1   ·   帧 %2   ·   %3")
+                         .arg(r.name, item->text(0),
+                              active.error.isEmpty()
+                                  ? active.label(active.steps[k], i)
+                                  : active.error));
     };
     connect(frames, &QTreeWidget::currentItemChanged, dialog,
             [=](QTreeWidgetItem *item) {
@@ -4282,7 +4310,7 @@ class CaeWorkspace : public QObject {
     buttons->addWidget(dismiss);
     connect(dismiss, &QPushButton::clicked, dialog, &QDialog::close);
     dialog->resize(470, 290);
-    dialog->move(w->mapToGlobal(QPoint(qMax(10, w->width() - 493), 112)));
+    dialog->move(w->mapToGlobal(QPoint(10, 112)));
     dialog->show();
     dialog->setProperty("opening", true);
     steps->setCurrentItem(steps->topLevelItem(focus));
@@ -4383,9 +4411,10 @@ class CaeWorkspace : public QObject {
       frame->clear();
       for (int pos = 0; pos < v->playback_count(); ++pos) {
         int raw = v->frame_at(pos);
-        frame->addItem(QString("帧 %1     t = %2")
+        frame->addItem(QString("帧 %1     %2")
                            .arg(raw)
-                           .arg(v->playback_times()[pos], 0, 'g', 8),
+                           .arg(v->result_viewport_->frame_label(
+                               raw, v->playback_times()[pos])),
                        raw);
       }
       frame->setCurrentIndex(v->frame_position(v->current_time_step_index()));

@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeViewports.h"
+#include "gmp/ResultViewport.h"
 
 namespace gmp {
 using animation::Mode;
@@ -61,8 +62,11 @@ bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
                        : !movieViews().contains(w->viewer_))
     return false;
   std::vector<const std::vector<double> *> tracks;
-  for (auto v : movieViews())
+  for (auto v : movieViews()) {
+    if (options.byTime && !v->result_viewport_->time_based())
+      return false;
     tracks.push_back(&v->playback_times());
+  }
   for (int id : movieCharts())
     tracks.push_back(&repo->timeline(id));
   return next.prepare(options, tracks);
@@ -160,6 +164,10 @@ void CaeViewports::beginMovie(bool scale, bool phase) {
     endMovie();
   scaling = scale;
   harmonic = phase;
+  if (!scaling && movieOptions.byTime)
+    for (auto view : movieViews())
+      if (!view->result_viewport_->time_based())
+        movieOptions.byTime = false;
   Sequence next;
   if (!prepareMovie(movieOptions, next)) {
     resetScale();
@@ -422,6 +430,7 @@ void CaeViewports::animationOptions() {
   d->setAttribute(Qt::WA_DeleteOnClose);
   d->setWindowTitle("动画选项");
   d->resize(379, 304);
+  d->move(w->mapToGlobal(QPoint(10, 112)));
   auto layout = new QVBoxLayout(d);
   auto tabs = new QTabWidget;
   tabs->setObjectName("movieTabs");
@@ -460,8 +469,12 @@ void CaeViewports::animationOptions() {
   frame->setObjectName("movieFrameBased");
   auto time = new QRadioButton("按时间");
   time->setObjectName("movieTimeBased");
-  frame->setChecked(!movieOptions.byTime);
-  time->setChecked(movieOptions.byTime);
+  bool timed = true;
+  for (auto view : movieViews())
+    timed &= view->result_viewport_->time_based();
+  time->setEnabled(timed);
+  frame->setChecked(!timed || !movieOptions.byTime);
+  time->setChecked(timed && movieOptions.byTime);
   form->addRow(frame, time);
   auto setting = [&](QString name, QString key, std::optional<double> current) {
     auto automatic = new QCheckBox("自动计算");
@@ -498,7 +511,8 @@ void CaeViewports::animationOptions() {
   auto step = setting("时间增量", "movieIncrement", movieOptions.increment);
   auto lo = setting("最小时间", "movieMin", movieOptions.minimum);
   auto hi = setting("最大时间", "movieMax", movieOptions.maximum);
-  auto note = new QLabel("按时间播放时显示最接近的已保存帧。");
+  auto note = new QLabel(timed ? "按时间播放时显示最接近的已保存帧。"
+                               : "活动帧包含非时间坐标，请按帧播放。");
   note->setWordWrap(true);
   form->addRow(note);
   auto scaleTab = new QWidget;

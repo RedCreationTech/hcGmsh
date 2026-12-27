@@ -532,6 +532,42 @@ int main(int argc, char** argv) {
     qInfo("E06F PASS shared boundary selection, period, active subset, time "
           "and global increment");
   }
+  {
+    using Frames = history::ActiveFrames;
+    QByteArray mixed =
+        R"([{"name":"Modes","begin":0,"end":3.5,"domain":"modal","base_state":true,"frequencies":[null,10,20,20],"modes":[0,1,2,3]},{"name":"Sweep","begin":3.5,"end":6.5,"domain":"frequency","frequencies":[10,20,30]},{"name":"Riks","begin":6.5,"end":9,"domain":"arc","arc_lengths":[0,0.25,0.8],"load_factors":[0,0.7,0.45]}])";
+    const std::vector<double> keys{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    Frames f(mixed, keys);
+    CHECK(f.error.isEmpty() && f.steps.size() == 3 && f.hasNonTime());
+    CHECK(!f.period(0, 1) && !f.period(1, 1) &&
+          f.steps[1].periodLabel() == "-");
+    CHECK(!f.period(2, 0) && f.period(2, 1.6) &&
+          f.steps[2].coordinate(8) == .5 &&
+          f.steps[2].domain.secondary[2] == .45);
+    std::vector<int> ids;
+    std::vector<double> axis;
+    f.excludeBases();
+    CHECK(f.project(ids, axis) && ids.front() == 1 && ids.size() == 9);
+    CHECK(f.filter(false, Frames::FrequencyValue, 10, 30, 10) &&
+          f.project(ids, axis) && ids == std::vector<int>({1, 2, 3, 4, 5, 6}));
+    CHECK(f.filter(true, Frames::FrequencyValue, 20, 20, 1) &&
+          f.project(ids, axis) && ids == std::vector<int>({2, 3, 5}));
+    CHECK(f.filter(false, Frames::TimeValue, 0, 9, 1) && !f.project(ids, axis));
+    f.resetPeriods();
+    CHECK(f.steps[2].coordinate(8) == .25);
+    for (auto bad : {QByteArray(mixed).replace("0.25", "0.9"),
+                     QByteArray(mixed).replace("null", "0"),
+                     QByteArray(mixed).replace("10,20,30", "10,20"),
+                     QByteArray(mixed).replace("1,2,3", "1,1,3"),
+                     QByteArray(mixed).replace("modal", "other"),
+                     QByteArray(mixed).replace("3.5", "3")}) {
+      Frames broken(bad, keys);
+      CHECK(!broken.error.isEmpty() && broken.project(ids, axis) &&
+            axis == keys);
+    }
+    qInfo("E06N PASS repeated frequency, base state, arc length, descending "
+          "LPF, six invalid metadata cases");
+  }
   // Addresses use a zero-based analysis step followed by its local frame.
   CHECK(history::linkedFrame(ranges, {1, 1}) == 3);
   CHECK(history::linkedFrame(sparse, {2, 1}) == 1);

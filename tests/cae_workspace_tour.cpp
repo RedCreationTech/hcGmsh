@@ -111,7 +111,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "process",
                               "filter",
                               "numeric",
-                              "harmonic"}[scenario],
+                              "harmonic",
+                              "domains"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -143,7 +144,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 55   ? "E06M"
+      qInfo().noquote() << (scenario == 56   ? "E06N"
+                            : scenario == 55 ? "E06M"
                             : scenario == 54 ? "E06L"
                             : scenario == 53 ? "E06K"
                             : scenario == 52 ? "E06J"
@@ -574,6 +576,277 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 56) {
+    auto action = [&](QString name) {
+      auto a = findChild<QAction *>(name);
+      check(a && a->isEnabled(), "action " + name);
+      a->trigger();
+      wait();
+    };
+    mark("作业管理器 → Response → 结果。打开本地混合分析步样例，选节点场 S");
+    QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06n/";
+    for (QString file : {"domains.gmp.yaml", "domains.e"})
+      check(QFile::copy(docs + file, dir + "/" + file), "copy " + file);
+    check(load_project(dir + "/domains.gmp.yaml"), "domains project");
+    auto args = scope();
+    args["kind"] = "Jobs";
+    auto readJobs = [&] {
+      return native_model_rpc("cae_model_read", args)["objects"].toArray();
+    };
+    auto initial = readJobs();
+    auto rev = model_session_.revision();
+    check(initial.size() == 1 &&
+              initial.at(0)["params"]["job_id"] == "example_domains",
+          "job id");
+    module(10);
+    button("caeJobs");
+    cell(0, 0);
+    button("caeResults");
+    auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    int s = primary->findData("P:S");
+    check(s >= 0, "point field");
+    primary->setCurrentIndex(s);
+    primary->activated(s);
+    wait(680);
+    auto combo = qobject_cast<QComboBox *>(get("caeFrame"));
+    check(combo->count() == 10 && combo->itemText(0).contains("基态") &&
+              combo->itemText(2).contains("20 Hz") &&
+              combo->itemText(9).contains("LPF"),
+          "frame labels " + combo->itemText(9));
+    combo->showPopup();
+    wait(1400);
+    combo->hidePopup();
+    get("caeDialog")->close();
+    wait();
+    QFile f(dir + "/domains.csv");
+    check(f.open(QIODevice::WriteOnly), "trace");
+    QTextStream out(&f);
+    out.setRealNumberPrecision(17);
+    out << "state,raw,axis,x,S_max\n";
+    auto capture = [&](QString state, QString axis, QList<int> ids) {
+      viewer_->set_result_history_enabled(true);
+      auto plot = viewer_->plot_snapshot();
+      viewer_->set_result_history_enabled(false);
+      check(plot["x_label"] == axis,
+            "axis " + state + " " + plot["x_label"].toString());
+      QVariantList pts;
+      for (auto line : plot["series"].toList()) {
+        auto item = line.toMap();
+        if (item["name"].toString().endsWith(" max"))
+          pts = item["points"].toList();
+      }
+      check(pts.size() == ids.size() && viewer_->playback_count() == ids.size(),
+            "active count " + state + QString::number(pts.size()));
+      for (int i = 0; i < ids.size(); ++i) {
+        auto xy = pts.at(i).toList();
+        int raw = viewer_->frame_at(i);
+        check(xy.size() == 2 && raw == ids[i] &&
+                  std::abs(xy.at(1).toDouble() - 3 * (raw + 1)) < 1e-7,
+              "field " + state + " " + QString::number(raw));
+        out << state << ',' << raw << ',' << axis << ',' << xy[0].toDouble()
+            << ',' << xy[1].toDouble() << '\n';
+      }
+      out.flush();
+    };
+    auto details = [&](int raw) {
+      auto result = handle_mcp_bridge_rpc("set_viewport", {{"time_step", raw}});
+      return result["frame_details"].toObject();
+    };
+    auto base = details(0);
+    check(base["base_state"].toBool() && !base.contains("frequency_hz"),
+          "MCP base state");
+    details(9);
+    capture("mixed", "Frame", {0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    mark("结果 → 活动步 / 帧。模态和频率的周期不可编辑，Riks 总弧长为 0.8");
+    action("resultActiveFramesAction");
+    auto list = qobject_cast<QTreeWidget *>(get("activeList"));
+    auto modes = list->topLevelItem(0), sweep = list->topLevelItem(1),
+         arc = list->topLevelItem(2);
+    check(list->topLevelItemCount() == 3 && modes->text(2) == "模态" &&
+              sweep->text(2) == "频率" && arc->text(2) == "弧长",
+          "domains");
+    for (QString id : {"activePeriod0", "activePeriod1"}) {
+      auto p = qobject_cast<QLineEdit *>(get(id));
+      check(p->isReadOnly() && p->text() == "-", "locked period");
+    }
+    auto period = qobject_cast<QLineEdit *>(get("activePeriod2"));
+    check(period->text() == "0.8" && !period->isReadOnly(), "arc period");
+    modes->setExpanded(true);
+    wait(1190);
+    mark("勾选取消选择基态帧，更新选择并应用。基态退出，保留其余九帧");
+    auto bases = get("activeBases");
+    click(bases, {8, bases->height() / 2});
+    button("activeUpdate");
+    check(modes->child(0)->icon(0).isNull() && viewer_->playback_count() == 10,
+          "draft base");
+    button("activeApply");
+    capture("without_base", "Frame", {1, 2, 3, 4, 5, 6, 7, 8, 9});
+    auto by = qobject_cast<QComboBox *>(get("activeBy"));
+    mark("按频率筛选 10 到 30 Hz，增量 10。模态与扫频都参与，弧长步退出");
+    select("activeBy", by->findText("频率"));
+    check(by->findText("时间") == -1, "no time samples");
+    input("activeRange3", "10");
+    button("activeUpdate");
+    button("activeApply");
+    capture("spectral", "Frame", {1, 2, 3, 4, 5, 6});
+    mark("在当前选择中仅保留 20 Hz。模态 2 和 3 "
+         "同频，两个模态与一个扫频帧都保留");
+    select("activeFrom", 1);
+    input("activeRange1", "20");
+    input("activeRange2", "20");
+    button("activeUpdate");
+    button("activeApply");
+    capture("same_hz", "Frame", {2, 3, 5});
+    button("activeClose");
+    mark("结果 → 步 / 帧。在两个 20 Hz 模态间切换，查看不同的云图，再选 Sweep");
+    action("resultStepFrameAction");
+    auto steps = qobject_cast<QTreeWidget *>(get("resultSteps"));
+    auto frames = qobject_cast<QTreeWidget *>(get("resultFrames"));
+    auto pick = [&](QTreeWidget *tree, int row) {
+      check(row < tree->topLevelItemCount(), "row");
+      click(tree->viewport(),
+            tree->visualItemRect(tree->topLevelItem(row)).center());
+      wait(480);
+    };
+    pick(steps, 0);
+    check(frames->topLevelItemCount() == 2 &&
+              frames->headerItem()->text(1) == "模态" &&
+              frames->topLevelItem(1)->text(2) == "20",
+          "mode columns");
+    for (int i : {0, 1}) {
+      pick(frames, i);
+      check(viewer_->current_time_step_index() == i + 2 &&
+                frames->currentItem()->text(1).toInt() == i + 2,
+            "modal raw");
+    }
+    pick(steps, 1);
+    check(frames->isColumnHidden(1) && viewer_->current_time_step_index() == 5,
+          "sweep selection");
+    button("resultFrameClose");
+    mark("MCP 按活动顺序播放原始帧 2、3、5。请求已停用的帧 4 时顺延到 5");
+    {
+      McpBridgeServer bridge;
+      QList<int> visited;
+      bridge.set_handler([&](const QString &method, const QJsonObject &args) {
+        auto reply = handle_mcp_bridge_rpc(method, args);
+        if (method == "set_viewport" && args.contains("playback_position"))
+          visited << reply["current_time_step"].toInt(-1);
+        return reply;
+      });
+      McpServerConfig config;
+      config.gui_bridge_token = QUuid::createUuid().toString();
+      bridge.set_auth_token(config.gui_bridge_token);
+      check(bridge.start(0), "MCP viewport bridge");
+      config.gui_bridge_url = QString("http://127.0.0.1:%1").arg(bridge.port());
+      McpServer client(config);
+      auto play = client.call_tool("control_gui_viewport",
+                                   {{"play_animation", true},
+                                    {"step_delay_ms", recording ? 640 : 40},
+                                    {"array", "S"}});
+      check(play["ok"].toBool() && play["animated_steps"] == 3 &&
+                visited == QList<int>({2, 3, 5}),
+            "MCP sparse playback");
+      for (int i : {2, 3}) {
+        auto mode = client
+                        .call_tool("control_gui_viewport",
+                                   {{"time_step", i}})["viewport"]
+                        .toObject()["frame_details"]
+                        .toObject();
+        check(mode["step"] == "Modes" && mode["domain"] == "modal" &&
+                  mode["frequency_hz"] == 20 && mode["mode"] == i,
+              "MCP mode coordinate");
+      }
+      auto seek = client.call_tool("control_gui_viewport", {{"time_step", 4}});
+      auto info = seek["viewport"].toObject();
+      check(seek["ok"].toBool() && info["current_time_step"] == 5 &&
+                info["active_frame_count"] == 3 &&
+                info["time_step_count"] == 10,
+            "MCP inactive seek");
+      auto picked = info["frame_details"].toObject();
+      check(picked["domain"] == "frequency" && picked["frequency_hz"] == 20 &&
+                !picked.contains("mode"),
+            "MCP frequency");
+      qInfo("E06N PASS MCP control_gui_viewport 2 3 5 and raw 4 -> 5, distinct "
+            "modal and frequency details");
+    }
+    mark("动画选项 → 时间历程。非时间坐标使用按帧播放，时间同步不可选");
+    action("animateOptions");
+    auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+    click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+    check(!get("movieTimeBased")->isEnabled() &&
+              qobject_cast<QRadioButton *>(get("movieFrameBased"))->isChecked(),
+          "frame only");
+    wait(930);
+    button("movieCancel");
+    mark("回到活动步 / 帧。逐步只选模态、扫频和弧长，检查场数据横坐标");
+    action("resultActiveFramesAction");
+    list = qobject_cast<QTreeWidget *>(get("activeList"));
+    auto only = [&](int k) {
+      list->findChild<QAction *>("activeNone")->trigger();
+      wait(360);
+      auto row = list->topLevelItem(k);
+      auto pt = list->visualItemRect(row).center();
+      pt.setX(83);
+      click(list->viewport(), pt);
+      row->setExpanded(true);
+      wait(370);
+    };
+    only(0);
+    auto first = list->topLevelItem(0);
+    auto point = list->visualItemRect(first->child(0)).center();
+    point.setX(90);
+    click(list->viewport(), point);
+    button("activeApply");
+    capture("modal", "Mode", {1, 2, 3});
+    first->setExpanded(false);
+    only(1);
+    button("activeApply");
+    capture("sweep", "Frequency (Hz)", {4, 5, 6});
+    list->topLevelItem(1)->setExpanded(false);
+    only(2);
+    button("activeApply");
+    capture("arc", "Arc length", {7, 8, 9});
+    mark("Riks 周期从 0.8 调到 1.6。中间帧弧长由 0.25 变成 "
+         "0.5，载荷比例因子保持 0.7");
+    period = qobject_cast<QLineEdit *>(get("activePeriod2"));
+    input("activePeriod2", "1.6");
+    period->editingFinished();
+    wait(1150);
+    button("activeApply");
+    capture("scaled", "Arc length", {7, 8, 9});
+    button("activeClose");
+    action("resultStepFrameAction");
+    frames = qobject_cast<QTreeWidget *>(get("resultFrames"));
+    pick(frames, 1);
+    check(frames->currentItem()->text(1) == "0.5" &&
+              frames->currentItem()->text(2) == "0.7",
+          "arc and LPF");
+    auto scaled = details(8);
+    check(scaled["domain"] == "arc" && scaled["arc_length"] == .5 &&
+              scaled["load_factor"] == .7,
+          "MCP scaled arc");
+    qInfo("E06N PASS MCP base state, scaled arc 0.5, LPF 0.7");
+    pick(frames, 2);
+    check(frames->currentItem()->text(1) == "1.6" &&
+              frames->currentItem()->text(2) == "0.45",
+          "descending LPF");
+    button("resultFrameClose");
+    mark("回读归档作业，确认会话调整没有写入原始步数据。进入交换执行 MCP "
+         "只读自测");
+    check(readJobs() == initial && model_session_.revision() == rev,
+          "immutable MCP job");
+    module(8);
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E06N PASS modal, frequency, Riks, base state, 8 field sequences and "
+          "MCP");
+    qInfo("cae_ui_e06_domains PASS");
+    return;
+  }
   if (scenario == 55) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);

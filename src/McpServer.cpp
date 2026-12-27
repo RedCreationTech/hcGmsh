@@ -613,7 +613,7 @@ QJsonObject McpServer::handle_tools_list() {
       "实时编排 Live Qt6/VTK GMP-ISE 桌面界面：切换物理场变量（如 vonmises_stress/stress_yy/disp_）、跳转或自动播放载荷步动画、3D 相机平滑旋转（azimuth/elevation/zoom）、更新顶部 HUD 字幕与底部日志，以及打开/停靠 Qt6 内置 CSV 曲线绘图窗。",
       {
           {"array", prop_str("要显示的物理场变量名（支持模糊匹配，如 vonmises_stress/stress_yy/disp_）")},
-          {"time_step", prop_int("原始帧号（从 0 开始），停用帧顺延，无后续时取最后活动帧")},
+          {"time_step", prop_int("原始帧号（从 0 开始），停用帧顺延，无后续时取最后活动帧。有步信息时，viewport.frame_details 返回步名、步内帧号及模态、频率或弧长等坐标")},
           {"play_animation", prop_bool("是否按当前活动帧顺序播放动画")},
           {"step_delay_ms", prop_int("动画每步间隔毫秒数，默认 220")},
           {"view_preset", prop_int("视角预设：0=适配, 1=前, 2=右, 3=顶, 4=轴测")},
