@@ -2554,7 +2554,6 @@ class CaeWorkspace : public QObject {
         server->setText(queues->currentData().toString());
     });
     connect(server, &QLineEdit::textChanged, box, syncQueue);
-    connect(location, &QComboBox::currentIndexChanged, box, syncQueue);
     connect(probe, &QPushButton::clicked, box, [=] {
       QString address = server->text().trimmed();
       if (!validServer(address, location->currentIndex() == 2)) {
@@ -2587,10 +2586,13 @@ class CaeWorkspace : public QObject {
         }
         auto keys = body["solvers"].toObject().keys();
         auto solver = w->moose_panel_->snapshot_profile().solver_program;
+        const auto serviceDefault = body["default_solver_id"].toString();
+        if (keys.contains(serviceDefault))
+          keys.prepend("默认求解器 · " + serviceDefault);
         response->setToolTip(keys.join("\n"));
         response->setText(
             QString("在线 · %1 个求解器 · %2%3")
-                .arg(keys.size())
+                .arg(body["solvers"].toObject().size())
                 .arg(solver, keys.contains(solver) ? " 可用" : " 未确认"));
       });
     });
@@ -4891,6 +4893,18 @@ class CaeWorkspace : public QObject {
                           "部件 · IGES", "独立网格 · Abaqus INP"});
     auto list = choice(f, "导出源", "exchangeSource", names("Sketches"));
     auto path = edit(f, "文件", "exchangePath", "");
+    auto original =
+        new QCheckBox("导出导入时的 INP 原件（含分析定义，不含后续编辑）");
+    original->setObjectName("exportOriginalInp");
+    f->addRow(original);
+    connect(list, &QComboBox::currentTextChanged, box,
+            [=](const QString &name) {
+              original->setChecked(false);
+              auto source = row("Mesh", name);
+              original->setEnabled(
+                  source &&
+                  !data(source).value("inp_original").toString().isEmpty());
+            });
     const auto filters = transferFilters;
     auto options = new QTabWidget;
     options->setObjectName("transferOptions");
@@ -4951,6 +4965,7 @@ class CaeWorkspace : public QObject {
       list->clear();
       list->addItems(names(k == 4 ? "Mesh" : k ? "Parts" : "Sketches"));
       f->setRowVisible(list, direction != 1);
+      f->setRowVisible(original, k == 4 && direction != 1);
       options->setVisible(direction != 2 && k >= 2);
       repair->setVisible(k != 4);
       namesPage->setRowVisible(split, k != 4);
@@ -4962,12 +4977,13 @@ class CaeWorkspace : public QObject {
       if (direction == 1)
         box->setWindowTitle("从 " + format->currentText().section(" · ", 1) +
                             " 文件创建部件");
-      scope->setText(k == 4 ? "支持独立 C3D4、C3D8、C3D10、C3D20 与 MSH 2.2 "
-                              "ASCII。保留编号、坐标和数字集合，未指定单位。"
-                     : k    ? "仅传递几何拓扑。CAD 按 mm "
-                              "交换，请核对工程单位、比例和拓扑变化。"
-                            : "仅传递二维图元和约束。导入为独立 XY "
-                              "草图，不含父面或特征关联。");
+      scope->setText(
+          k == 4 ? "支持独立 C3D4、C3D8、C3D10、C3D20 与 MSH 2.2 "
+                   "ASCII。装配按实例展开并重新编号，保留数字集合。无单位。"
+          : k    ? "仅传递几何拓扑。CAD 按 mm "
+                   "交换，请核对工程单位、比例和拓扑变化。"
+                 : "仅传递二维图元和约束。导入为独立 XY "
+                   "草图，不含父面或特征关联。");
       path->clear();
       if (!selectedFile.isEmpty() && k == initial)
         path->setText(selectedFile);
@@ -5013,7 +5029,25 @@ class CaeWorkspace : public QObject {
       QElapsedTimer timer;
       timer.start();
       bool saved = false;
-      if (k >= 2) {
+      if (k == 4 && original->isChecked()) {
+        auto bytes =
+            QByteArray::fromBase64(p["inp_original"].toString().toLatin1(),
+                                   QByteArray::AbortOnBase64DecodingErrors);
+        if (bytes.isEmpty() ||
+            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)
+                    .toHex() != p["inp_original_hash"].toByteArray()) {
+          notice("原文件缺失或摘要不一致，未导出");
+          return;
+        }
+        QFile file(dest);
+        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+          saved = file.write(bytes) == bytes.size() && file.flush();
+          if (!saved)
+            file.remove();
+        }
+        if (saved)
+          scope->setText("已保存原始 INP，未合并当前网格或分析设置的修改。");
+      } else if (k >= 2) {
         CaeInterchange transfer;
         CaeProgress task;
         auto src = p.value(k == 4 ? "path" : "brep").toString();
@@ -5099,6 +5133,14 @@ class CaeWorkspace : public QObject {
             return;
           }
           split->setEnabled(false);
+          if (!converted->originalDeck.isEmpty()) {
+            p["inp_original"] = converted->originalDeck;
+            p["inp_original_hash"] = QString::fromLatin1(
+                QCryptographicHash::hash(
+                    QByteArray::fromBase64(converted->originalDeck.toLatin1()),
+                    QCryptographicHash::Sha256)
+                    .toHex());
+          }
           if (!converted->setData.isEmpty()) {
             p["inp_sets"] = converted->setData;
             p["inp_mesh_hash"] = converted->meshDigest;

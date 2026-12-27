@@ -1,0 +1,270 @@
+{
+  "movie": "E07.mp4",
+  "sha256": "42b13ab1134faf2c2b42632a4522ffc9e0ffb73fa0fa51371396085219d2880e",
+  "groups": [
+    {
+      "id": "transfer",
+      "title": "多实例与原件导出",
+      "start": 0.0
+    },
+    {
+      "id": "schedule",
+      "title": "队列与调度",
+      "start": 128.35
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07-01",
+      "group": "transfer",
+      "title": "文件 → 导出部件 · STEP 转换后回读并核对损失报告",
+      "start": 0.0,
+      "end": 2.95
+    },
+    {
+      "id": "E07-02",
+      "group": "transfer",
+      "title": "文件 → 导入部件 · STEP 校验、命名和确认",
+      "start": 2.95,
+      "end": 10.55
+    },
+    {
+      "id": "E07-03",
+      "group": "transfer",
+      "title": "文件 → 导出部件 · IGS 转换后回读并核对损失报告",
+      "start": 10.55,
+      "end": 13.55
+    },
+    {
+      "id": "E07-04",
+      "group": "transfer",
+      "title": "文件 → 导入部件 · IGS 校验、命名和确认",
+      "start": 13.55,
+      "end": 20.85
+    },
+    {
+      "id": "E07-05",
+      "group": "transfer",
+      "title": "文件 → 导出部件 · INP 转换后回读并核对损失报告",
+      "start": 20.85,
+      "end": 23.9
+    },
+    {
+      "id": "E07-06",
+      "group": "transfer",
+      "title": "文件 → 导入部件 · INP 校验、命名和确认",
+      "start": 23.9,
+      "end": 30.3
+    },
+    {
+      "id": "E07-07",
+      "group": "transfer",
+      "title": "重开工程，检查转换后的独立部件和网格文件",
+      "start": 30.3,
+      "end": 32.7
+    },
+    {
+      "id": "E07-08",
+      "group": "transfer",
+      "title": "导出含两个实体的 STEP，核对尺寸、复合层级与文件单位",
+      "start": 32.7,
+      "end": 37.1
+    },
+    {
+      "id": "E07-09",
+      "group": "transfer",
+      "title": "读取 STEP，选择每个实体创建独立部件，重名时整批不写入",
+      "start": 37.1,
+      "end": 49.1
+    },
+    {
+      "id": "E07-10",
+      "group": "transfer",
+      "title": "导入二次网格，核对三个集合与未传递定义，明确确认后写入",
+      "start": 49.1,
+      "end": 55.25
+    },
+    {
+      "id": "E07-11",
+      "group": "transfer",
+      "title": "重开工程并回写 INP，检查二次单元中间节点次序和集合成员",
+      "start": 55.25,
+      "end": 60.1
+    },
+    {
+      "id": "E07-12",
+      "group": "transfer",
+      "title": "导入两个共享局部编号的实体实例，检查平移后旋转与实例集合",
+      "start": 60.1,
+      "end": 66.35
+    },
+    {
+      "id": "E07-13",
+      "group": "transfer",
+      "title": "重开后导出展开网格，核对右侧节点坐标及作用域不同的同名集合",
+      "start": 66.35,
+      "end": 69.9
+    },
+    {
+      "id": "E07-14",
+      "group": "transfer",
+      "title": "选择导出导入时的 INP 原件，核对材料、分析步和边界定义逐字节一致",
+      "start": 69.9,
+      "end": 74.7
+    },
+    {
+      "id": "E07-15",
+      "group": "transfer",
+      "title": "文件 → 宏管理器，录制手工材料和截面定义",
+      "start": 74.7,
+      "end": 81.1
+    },
+    {
+      "id": "E07-16",
+      "group": "transfer",
+      "title": "录制期间重新打开管理器，禁止覆盖、运行、删除或重新加载",
+      "start": 81.1,
+      "end": 83.5
+    },
+    {
+      "id": "E07-17",
+      "group": "transfer",
+      "title": "在同一工程回放，拒绝只读写入和重名冲突",
+      "start": 83.5,
+      "end": 87.3
+    },
+    {
+      "id": "E07-18",
+      "group": "transfer",
+      "title": "修正引用和名称，预检两项，整批回放后撤销",
+      "start": 87.3,
+      "end": 91.3
+    },
+    {
+      "id": "E07-19",
+      "group": "transfer",
+      "title": "按对象 ID 更新、重命名，核对回放结果和引用传播",
+      "start": 91.3,
+      "end": 93.9
+    },
+    {
+      "id": "E07-20",
+      "group": "transfer",
+      "title": "录制创建、修改、重命名、删除和现有对象更新，保留操作顺序",
+      "start": 93.9,
+      "end": 103.85
+    },
+    {
+      "id": "E07-21",
+      "group": "transfer",
+      "title": "故意让第二条命令重名，检查第一条创建和版本均已回滚",
+      "start": 103.85,
+      "end": 106.25
+    },
+    {
+      "id": "E07-22",
+      "group": "transfer",
+      "title": "恢复操作顺序，按批内别名回放，检查临时材料未残留",
+      "start": 106.25,
+      "end": 108.65
+    },
+    {
+      "id": "E07-23",
+      "group": "transfer",
+      "title": "撤销混合宏，核对原材料模量、对象数量和引用",
+      "start": 108.65,
+      "end": 111.25
+    },
+    {
+      "id": "E07-24",
+      "group": "transfer",
+      "title": "创建同名宏被拒绝，多选禁用运行，取消删除不改文件",
+      "start": 111.25,
+      "end": 115.4
+    },
+    {
+      "id": "E07-25",
+      "group": "transfer",
+      "title": "只删除测试副本，检查管理器重新加载后原宏仍在",
+      "start": 115.4,
+      "end": 117.8
+    },
+    {
+      "id": "E07-26",
+      "group": "transfer",
+      "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限",
+      "start": 117.8,
+      "end": 121.05
+    },
+    {
+      "id": "E07-27",
+      "group": "transfer",
+      "title": "独立 HTTP MCP 进程，令牌拒绝与握手、工具及工程身份",
+      "start": 121.05,
+      "end": 123.45
+    },
+    {
+      "id": "E07-28",
+      "group": "transfer",
+      "title": "HTTP 客户端写入预检、幂等与旧版本拒绝，删除测试材料并撤权",
+      "start": 123.45,
+      "end": 125.85
+    },
+    {
+      "id": "E07-29",
+      "group": "transfer",
+      "title": "关闭桥接拒绝访问，同端口重连并复核会话",
+      "start": 125.85,
+      "end": 128.35
+    },
+    {
+      "id": "E07-30",
+      "group": "schedule",
+      "title": "创建作业并选择云端队列，拦截非 HTTPS 地址与过期时间",
+      "start": 128.35,
+      "end": 131.25
+    },
+    {
+      "id": "E07-31",
+      "group": "schedule",
+      "title": "同地址从云端切到 LIMS 队列，清除旧探测状态并定位新队列",
+      "start": 131.25,
+      "end": 133.9
+    },
+    {
+      "id": "E07-32",
+      "group": "schedule",
+      "title": "两个独立测试队列，先查 Slow 再切到 Fast，迟到的响应不能覆盖当前求解器",
+      "start": 133.9,
+      "end": 142.15
+    },
+    {
+      "id": "E07-33",
+      "group": "schedule",
+      "title": "等待提交，核对快照并在启动前取消",
+      "start": 142.15,
+      "end": 145.7
+    },
+    {
+      "id": "E07-34",
+      "group": "schedule",
+      "title": "短时延迟后启动失败，保留输入和失败记录",
+      "start": 145.7,
+      "end": 151.15
+    },
+    {
+      "id": "E07-35",
+      "group": "schedule",
+      "title": "修复运行程序，指定时间启动本地参考计算并核对结果",
+      "start": 151.15,
+      "end": 164.4
+    },
+    {
+      "id": "E07-36",
+      "group": "schedule",
+      "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限",
+      "start": 164.4,
+      "end": 168.8
+    }
+  ]
+}

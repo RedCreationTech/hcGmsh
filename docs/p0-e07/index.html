@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07 · 装配 INP、原件导出与独立队列 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07 · 装配 INP、原件导出与独立队列</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07.mp4", "sha256": "42b13ab1134faf2c2b42632a4522ffc9e0ffb73fa0fa51371396085219d2880e", "groups": [{"id": "transfer", "title": "多实例与原件导出", "start": 0.0}, {"id": "schedule", "title": "队列与调度", "start": 128.35}], "rows": [{"id": "E07-01", "group": "transfer", "title": "文件 → 导出部件 · STEP 转换后回读并核对损失报告", "start": 0.0, "end": 2.95}, {"id": "E07-02", "group": "transfer", "title": "文件 → 导入部件 · STEP 校验、命名和确认", "start": 2.95, "end": 10.55}, {"id": "E07-03", "group": "transfer", "title": "文件 → 导出部件 · IGS 转换后回读并核对损失报告", "start": 10.55, "end": 13.55}, {"id": "E07-04", "group": "transfer", "title": "文件 → 导入部件 · IGS 校验、命名和确认", "start": 13.55, "end": 20.85}, {"id": "E07-05", "group": "transfer", "title": "文件 → 导出部件 · INP 转换后回读并核对损失报告", "start": 20.85, "end": 23.9}, {"id": "E07-06", "group": "transfer", "title": "文件 → 导入部件 · INP 校验、命名和确认", "start": 23.9, "end": 30.3}, {"id": "E07-07", "group": "transfer", "title": "重开工程，检查转换后的独立部件和网格文件", "start": 30.3, "end": 32.7}, {"id": "E07-08", "group": "transfer", "title": "导出含两个实体的 STEP，核对尺寸、复合层级与文件单位", "start": 32.7, "end": 37.1}, {"id": "E07-09", "group": "transfer", "title": "读取 STEP，选择每个实体创建独立部件，重名时整批不写入", "start": 37.1, "end": 49.1}, {"id": "E07-10", "group": "transfer", "title": "导入二次网格，核对三个集合与未传递定义，明确确认后写入", "start": 49.1, "end": 55.25}, {"id": "E07-11", "group": "transfer", "title": "重开工程并回写 INP，检查二次单元中间节点次序和集合成员", "start": 55.25, "end": 60.1}, {"id": "E07-12", "group": "transfer", "title": "导入两个共享局部编号的实体实例，检查平移后旋转与实例集合", "start": 60.1, "end": 66.35}, {"id": "E07-13", "group": "transfer", "title": "重开后导出展开网格，核对右侧节点坐标及作用域不同的同名集合", "start": 66.35, "end": 69.9}, {"id": "E07-14", "group": "transfer", "title": "选择导出导入时的 INP 原件，核对材料、分析步和边界定义逐字节一致", "start": 69.9, "end": 74.7}, {"id": "E07-15", "group": "transfer", "title": "文件 → 宏管理器，录制手工材料和截面定义", "start": 74.7, "end": 81.1}, {"id": "E07-16", "group": "transfer", "title": "录制期间重新打开管理器，禁止覆盖、运行、删除或重新加载", "start": 81.1, "end": 83.5}, {"id": "E07-17", "group": "transfer", "title": "在同一工程回放，拒绝只读写入和重名冲突", "start": 83.5, "end": 87.3}, {"id": "E07-18", "group": "transfer", "title": "修正引用和名称，预检两项，整批回放后撤销", "start": 87.3, "end": 91.3}, {"id": "E07-19", "group": "transfer", "title": "按对象 ID 更新、重命名，核对回放结果和引用传播", "start": 91.3, "end": 93.9}, {"id": "E07-20", "group": "transfer", "title": "录制创建、修改、重命名、删除和现有对象更新，保留操作顺序", "start": 93.9, "end": 103.85}, {"id": "E07-21", "group": "transfer", "title": "故意让第二条命令重名，检查第一条创建和版本均已回滚", "start": 103.85, "end": 106.25}, {"id": "E07-22", "group": "transfer", "title": "恢复操作顺序，按批内别名回放，检查临时材料未残留", "start": 106.25, "end": 108.65}, {"id": "E07-23", "group": "transfer", "title": "撤销混合宏，核对原材料模量、对象数量和引用", "start": 108.65, "end": 111.25}, {"id": "E07-24", "group": "transfer", "title": "创建同名宏被拒绝，多选禁用运行，取消删除不改文件", "start": 111.25, "end": 115.4}, {"id": "E07-25", "group": "transfer", "title": "只删除测试副本，检查管理器重新加载后原宏仍在", "start": 115.4, "end": 117.8}, {"id": "E07-26", "group": "transfer", "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限", "start": 117.8, "end": 121.05}, {"id": "E07-27", "group": "transfer", "title": "独立 HTTP MCP 进程，令牌拒绝与握手、工具及工程身份", "start": 121.05, "end": 123.45}, {"id": "E07-28", "group": "transfer", "title": "HTTP 客户端写入预检、幂等与旧版本拒绝，删除测试材料并撤权", "start": 123.45, "end": 125.85}, {"id": "E07-29", "group": "transfer", "title": "关闭桥接拒绝访问，同端口重连并复核会话", "start": 125.85, "end": 128.35}, {"id": "E07-30", "group": "schedule", "title": "创建作业并选择云端队列，拦截非 HTTPS 地址与过期时间", "start": 128.35, "end": 131.25}, {"id": "E07-31", "group": "schedule", "title": "同地址从云端切到 LIMS 队列，清除旧探测状态并定位新队列", "start": 131.25, "end": 133.9}, {"id": "E07-32", "group": "schedule", "title": "两个独立测试队列，先查 Slow 再切到 Fast，迟到的响应不能覆盖当前求解器", "start": 133.9, "end": 142.15}, {"id": "E07-33", "group": "schedule", "title": "等待提交，核对快照并在启动前取消", "start": 142.15, "end": 145.7}, {"id": "E07-34", "group": "schedule", "title": "短时延迟后启动失败，保留输入和失败记录", "start": 145.7, "end": 151.15}, {"id": "E07-35", "group": "schedule", "title": "修复运行程序，指定时间启动本地参考计算并核对结果", "start": 151.15, "end": 164.4}, {"id": "E07-36", "group": "schedule", "title": "启用本机桥接，独立 stdio 进程复核工具、模型、版本与只读权限", "start": 164.4, "end": 168.8}]}, docs={"transfer": "<h1 id=\"e07--装配-inp原件导出与独立队列\">E07 · 装配 INP、原件导出与独立队列<\/h1>\n<p><a href=\"index.html\">逐步实录<\/a> · <a href=\"checks.txt\">检查与 MCP<\/a> · <a href=\"../CAE现有交互补齐清单.md\">工程清单<\/a> · <a href=\"../../tests/fixtures/cae/e07-instances.inp\">装配样件<\/a><\/p>\n<ol type=\"1\">\n<li>文件 → 导入部件，选 Abaqus INP，读取样件。按 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-impinputfiles.htm\">Abaqus 输入文件导入<\/a> 和 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-instance.htm\">INSTANCE 定位<\/a>核对同一部件的两处放置。右实例沿 X 平移 2，再绕全局 Z 旋转 90°。预览显示 8 节点、2 个 C3D4、7 个集合及忽略的分析定义。确认仅导入网格和集合后写入，保存重开。<\/li>\n<li>文件 → 导出部件 → 独立网格。按展开后的编号，节点 6 为 (0,3,0)，LEFT.TIP 和 RIGHT.TIP 各含节点 2 和 6，JOINT 为 5、6、7。勾选“导出导入时的 INP 原件”后改用新文件名。原件须逐字节相同，保留材料和分析关键字。此方式保留导入时的快照，不回写编辑。超过 16 MiB 的源文件不嵌入工程。<\/li>\n<li>作业 → 创建 → 队列。检查同地址切换、两个独立本机 HTTP 服务和默认求解器。先探测 Slow 再切 Fast，迟到响应不能覆盖 Fast。用 <code>GMP_PART_RECORD=1 python3 tests/e07_queues.py /tmp/e07-queue<\/code> 复测，需安装 R11 参考求解器依赖。两个探测服务只响应健康检查，后续计算在本机执行。核对延迟取消、错误程序启动失败、修正后计算及末帧位移 0.0002。复查 MCP 写权限、版本、幂等、撤权和重连。<\/li>\n<li>客户复验需提供脱敏多实例 INP、授权队列及资源限额。用同一副本比对实例数、变换、集合成员、材料与载荷。分两条测试队列提交小算例，各自保存服务地址、作业号、资源、终态、结果摘要。断开后应按原编号恢复，不重复提交。<\/li>\n<\/ol>\n<p>仅覆盖已支持的实体网格类型、线性变换和数字集合。尚未将通用输入卡片转换为可编辑分析树。未在客户文件和授权云端执行。模拟健康检查不能证明远端资源调度和计算正确。<\/p>\n", "schedule": "<h1 id=\"e07--装配-inp原件导出与独立队列\">E07 · 装配 INP、原件导出与独立队列<\/h1>\n<p><a href=\"index.html\">逐步实录<\/a> · <a href=\"checks.txt\">检查与 MCP<\/a> · <a href=\"../CAE现有交互补齐清单.md\">工程清单<\/a> · <a href=\"../../tests/fixtures/cae/e07-instances.inp\">装配样件<\/a><\/p>\n<ol type=\"1\">\n<li>文件 → 导入部件，选 Abaqus INP，读取样件。按 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-impinputfiles.htm\">Abaqus 输入文件导入<\/a> 和 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-instance.htm\">INSTANCE 定位<\/a>核对同一部件的两处放置。右实例沿 X 平移 2，再绕全局 Z 旋转 90°。预览显示 8 节点、2 个 C3D4、7 个集合及忽略的分析定义。确认仅导入网格和集合后写入，保存重开。<\/li>\n<li>文件 → 导出部件 → 独立网格。按展开后的编号，节点 6 为 (0,3,0)，LEFT.TIP 和 RIGHT.TIP 各含节点 2 和 6，JOINT 为 5、6、7。勾选“导出导入时的 INP 原件”后改用新文件名。原件须逐字节相同，保留材料和分析关键字。此方式保留导入时的快照，不回写编辑。超过 16 MiB 的源文件不嵌入工程。<\/li>\n<li>作业 → 创建 → 队列。检查同地址切换、两个独立本机 HTTP 服务和默认求解器。先探测 Slow 再切 Fast，迟到响应不能覆盖 Fast。用 <code>GMP_PART_RECORD=1 python3 tests/e07_queues.py /tmp/e07-queue<\/code> 复测，需安装 R11 参考求解器依赖。两个探测服务只响应健康检查，后续计算在本机执行。核对延迟取消、错误程序启动失败、修正后计算及末帧位移 0.0002。复查 MCP 写权限、版本、幂等、撤权和重连。<\/li>\n<li>客户复验需提供脱敏多实例 INP、授权队列及资源限额。用同一副本比对实例数、变换、集合成员、材料与载荷。分两条测试队列提交小算例，各自保存服务地址、作业号、资源、终态、结果摘要。断开后应按原编号恢复，不重复提交。<\/li>\n<\/ol>\n<p>仅覆盖已支持的实体网格类型、线性变换和数字集合。尚未将通用输入卡片转换为可编辑分析树。未在客户文件和授权云端执行。模拟健康检查不能证明远端资源调度和计算正确。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const initial=Math.max(0,rows.findIndex(r=>location.hash==='#'+r.id));
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

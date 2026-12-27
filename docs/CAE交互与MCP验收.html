@@ -12,11 +12,94 @@ article>a{font-weight:650;margin:4px 0 10px}ol{padding-left:26px}li{margin-botto
 details{margin:14px 0;overflow:auto}summary{cursor:pointer;font-size:18px;font-weight:650}
 table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;border:1px solid #dbe2e7;text-align:left}
 th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
-@media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}}
+@media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}pre{overflow:auto}}
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><section><article><span>R14 – R24</span><h2>工作区到作业调度</h2>
+<main><h2>先核对交付环境</h2>
+<p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷仅展示通过的本机用例，真实客户数据、生产求解及授权云端仍需单独验收。</p>
+<details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
+<p>目标是排查只有交付包或客户工程才会暴露的差异，包括缺 DLL、中文路径、缩放截断、旧窗口回退、模型串用与桥接丢失。本机为 macOS，未运行 Windows 或 Abaqus。下列 Windows 结果均待实测。入口见<a href="CAE现有交互补齐清单.md">清单</a>。</p>
+<h2 id="1-准备与启动">1　准备与启动</h2>
+<ol type="1">
+<li>登录 GitHub，选择 hcGmsh → Actions → windows-build → Run workflow，分支 main。记录运行号、提交 SHA。推送 main 本身不会触发打包。等待绿色通过，下载 gmp_ise-windows-x64，解开外层 Artifact 和内部 ZIP。每次用空目录，保留全部 DLL 与 plugins，避免混用上次安装。建议用没有开发环境的 Windows x64 普通账户。</li>
+<li>复制客户工程和配套 .work、外部几何、结果到独立目录。保留只读原件。准备版本和单位已知的等价 Abaqus 工程。不要把 GMP 工程当作 .cae 直接打开。</li>
+<li>在同版源码根目录运行 PowerShell。以下示例把双 EXE 所在目录设为 D:\CAE 验收\dist-windows，按实际位置修改。检查脚本仅用 Python 3 标准库，临时目录运行无界面 MCP 的 initialize 和 tools/list，不接生产队列。没有 Python 时可跳到图形自测，并标注独立握手未验。</li>
+</ol>
+<pre class="powershell"><code>$bin = &#39;D:\CAE 验收\dist-windows&#39;
+Get-ChildItem -LiteralPath $bin -Filter &#39;gmp*.exe&#39;
+py -3 .\tools\e01_package_check.py &quot;$bin&quot; | Tee-Object -FilePath .\E01-mcp.txt
+if ($LASTEXITCODE -ne 0) { throw &#39;请保留完整错误输出和构建编号&#39; }
+Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory $bin</code></pre>
+<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 45 个唯一工具，含 6 个原生建模接口。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
+<h2 id="2-双端逐项操作">2　双端逐项操作</h2>
+<p>同语言、相同鼠标设置和窗口大小。先在 1366×768、100% 下执行，再在 1920×1080、150% 下重开复测。记录产品版本、缩放、控件文字和录屏秒数。以 Abaqus/CAE 2025 同一场景的实测为对照。没有对应操作或样件时标为未验。MCP 和 GMP 工程迁移单独验收。</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>步骤</th>
+<th>判据与证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01</td>
+<td>依次从菜单、工具箱、树双击及右键进入已有操作，再取消，F1 返回</td>
+<td>各路径落到同一操作，记录默认焦点和按键，按钮可达，无遮挡、重叠或旧窗</td>
+</tr>
+<tr>
+<td>02</td>
+<td>打开带孔件，旋转，网格 → 验证，切指标并定位单元。分别关闭、取消，再切属性返回，保存副本重开</td>
+<td>仅保留统一视口，无旧字段列表。比较视角、选中对象、色标、提示区、树焦点</td>
+</tr>
+<tr>
+<td>03</td>
+<td>三个重叠实例依次悬停、追加、移除、框选、切层，保存显示组，隔离、撤销和恢复。试上一步、Esc、中键</td>
+<td>比对高亮及候选顺序、隐藏前后对象数和引用，取消后无残留</td>
+</tr>
+<tr>
+<td>04</td>
+<td>打开客户旧库。重名部件查看候选，先取消，再重绑另一候选，另存新目录并重开</td>
+<td>不静默串联同名对象。确认稳定 ID、网格、历史和新路径。原项目及文件内容不变</td>
+</tr>
+<tr>
+<td>05</td>
+<td>用同名 Steel 的两个模型，分别设 210 和 70 GPa，水平及垂直平铺，交替激活，重开副本</td>
+<td>树、属性、作业与 MCP 当前会话随模型一致切换，修改互不覆盖</td>
+</tr>
+<tr>
+<td>06</td>
+<td>打开两份不同结果。视口 → 联动视口管理器，先取消，再全选确定，切换视角、共同变量和帧。关闭联动再改其中一窗</td>
+<td>来源始终独立。联动只同步被选选项，关闭后另一窗保持原帧。保存并恢复用户视图、Esc 放弃目标选择</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-交付记录">3　交付记录</h2>
+<p>解压 GMP-ISE-Review.zip，从根目录 index.html 对照 R14、R15、R21 及第二卷 VUE-30、RES-17。展开“记录双端差异”，逐项填入口、默认值、焦点、点击次数、按键、提示、取消落点、完成状态、证据时间。每个缩放档分别使用独立浏览器配置并导出各卷 JSON。仅勾选已核项目。附上 E01-mcp.txt、截图和脱敏录像。保留失败项的最短复现步骤。双端证据齐全后才更新清单。</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>SHA / Windows / Abaqus / 缩放</th>
+<th>预期与实测差异</th>
+<th>证据路径与秒数</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01～06 逐行复制</td>
+<td></td>
+<td></td>
+<td></td>
+<td>待验</td>
+</tr>
+</tbody>
+</table>
+
+<a href="../tools/e01_package_check.py">下载只读检查脚本</a></details>
+<section><article><span>R14 – R24</span><h2>工作区到作业调度</h2>
         <small>14 章　·　626 段　·　约 53:10</small>
         <p>11 批历史实录，含特征、加工、属性补充。画面对应当时版本，最新的宏与视口操作请看第二卷。</p><a href="p0-r14-r24/index.html">打开逐项手册 →</a>
         <small><a href="p0-r14-r24/CAE-R14-R24.mp4">整片播放</a>　<a href="p0-r14-r24/timeline.json">时间索引</a></small></article><article><span>R25 – R26</span><h2>宏、视口与队列</h2>
@@ -25,7 +108,28 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
         <small><a href="p0-r26/CAE-R25-R26.mp4">整片播放</a>　<a href="p0-r26/timeline.json">时间索引</a></small></article><article><span>MCP / 45</span><h2>接口与人工交接</h2>
         <small>7 章　·　53 段　·　约 05:36</small>
         <p>48 个用例与 5 段交接检查。桌面实录后展示请求和实测回执。第七章使用隔离测试端与参考程序。</p><a href="p0-mcp/index.html">打开逐项手册 →</a>
-        <small><a href="p0-mcp/MCP-45.mp4">整片播放</a>　<a href="p0-mcp/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-mcp/MCP-45.mp4">整片播放</a>　<a href="p0-mcp/timeline.json">时间索引</a></small></article><article><span>E02</span><h2>草图与截面</h2>
+        <small>2 章　·　44 段　·　约 04:11</small>
+        <p>样条通过点、撤销及非平行终截面放样。</p><a href="p0-e02/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02/E02.mp4">整片播放</a>　<a href="p0-e02/timeline.json">时间索引</a></small></article><article><span>E02B</span><h2>特征修复与空间扫掠</h2>
+        <small>2 章　·　71 段　·　约 06:23</small>
+        <p>分支暂存、支承面重选、空间折线与切削体积。</p><a href="p0-e02b/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02b/E02B.mp4">整片播放</a>　<a href="p0-e02b/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
+        <small>2 章　·　46 段　·　约 04:16</small>
+        <p>点法向镜像、三级装配局部集和源件变更。</p><a href="p0-e03/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
+        <small>1 章　·　40 段　·　约 03:20</small>
+        <p>直边多点、按弧长定位和四分区共享网格。</p><a href="p0-e04/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E05</span><h2>载荷与相互作用</h2>
+        <small>2 章　·　42 段　·　约 04:07</small>
+        <p>兼容时段连续求解、恒力与力偶输入、共享从节点。</p><a href="p0-e05/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05/E05.mp4">整片播放</a>　<a href="p0-e05/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
+        <small>1 章　·　20 段　·　约 01:13</small>
+        <p>大场取消、混合单位、真实历史结果的双视口联动。</p><a href="p0-e06/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E07</span><h2>文件与调度</h2>
+        <small>2 章　·　36 段　·　约 02:49</small>
+        <p>实例变换、INP 原件、队列隔离及 MCP 桥接。</p><a href="p0-e07/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07/E07.mp4">整片播放</a>　<a href="p0-e07/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -93,7 +197,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </thead>
 <tbody>
 <tr>
-<td>E01</td>
+<td><a href="E01-Windows与Abaqus双端验收.md">E01</a></td>
 <td>R14～15</td>
 <td>Windows 包、客户旧库及多视口</td>
 <td>解压包启动两个 EXE，复测入口与模型切换，对照同语言 Abaqus</td>
@@ -136,6 +240,103 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </tr>
 </tbody>
 </table>
+<h2 id="e-系列定向记录">E 系列定向记录</h2>
+<p>每行只认定所列判据。点击批次播放本机实录，复测需使用配套 MP4，录像不进入 Git。上表保留完整范围和工程待验项。</p>
+<table>
+<thead>
+<tr>
+<th>范围</th>
+<th>本次验证</th>
+<th>结果及边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E02</td>
+<td><a href="p0-e02/index.html">E02 实录</a> · <a href="p0-e02/verification.md">复测</a></td>
+<td>样条内部点拖动、五点固定、撤销和 15° 终截面放样重开通过。任意多解和自由曲面待扩展。</td>
+</tr>
+<tr>
+<td>E02</td>
+<td><a href="p0-e02b/index.html">E02B 实录</a> · <a href="p0-e02b/verification.md">复测</a></td>
+<td>支承面重选、分支暂存和撤销、空间折线切削体积及 MCP 通过。任意三维导向边链仍待对照。</td>
+</tr>
+<tr>
+<td>E03</td>
+<td><a href="p0-e03/index.html">E03 实录</a> · <a href="p0-e03/verification.md">复测</a></td>
+<td>点与法向斜镜面、三级装配单域集、源部件加长后重开通过。混维局部集和生产实投仍待验。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04/index.html">E04 实录</a> · <a href="p0-e04/verification.md">复测</a></td>
+<td>双定位点、圆弧坐标、四分区弯管共节点及百万 QUAD4 文件回读通过。双端质量对照待验。</td>
+</tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05/index.html">E05 实录</a> · <a href="p0-e05/verification.md">复测</a></td>
+<td>同设置连续总时间、集中力和等效力偶输入、共享从节点拦截通过。异构步骤、接触求解及生产场时程待验。</td>
+</tr>
+<tr>
+<td>E06</td>
+<td><a href="p0-e06/index.html">E06 实录</a> · <a href="p0-e06/verification.md">复测</a></td>
+<td>大场取消、Pa 与 kPa 对比、参考检查点 9 帧通过。ODB 仅测适配合同，真实 ODB 与生产检查点待验。</td>
+</tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
+<td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="复核顺序与剩余工作">复核顺序与剩余工作</h2>
+<p>打开<a href="CAE交互与MCP验收.html">离线验收总览</a>，按当前环境选择实录。各片由定向 GUI 自动化驱动，包含 Qt 点击事件、控件设值及程序回读。时间轴可逐项跳转，外部脚本单列在验收说明中。未取得双端录屏时，请把一致性一栏留空。</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>仍需开发或补齐</th>
+<th>签收所需证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E01</td>
+<td>根据实机差异修正 Windows 布局、迁移或依赖</td>
+<td>同版本包、中文路径和两档缩放、旧库副本、双端逐项录像与 MCP 记录</td>
+</tr>
+<tr>
+<td>E02</td>
+<td>多解选择、退化相切、任意空间导向曲线与自由面重绑</td>
+<td>长链重复失败后回滚、拓扑 ID 和几何量对照</td>
+</tr>
+<tr>
+<td>E03</td>
+<td>混维局部集及再切分后的引用传递</td>
+<td>客户嵌套装配重开，核对材料轴、网格、跨实例载荷及真实求解</td>
+</tr>
+<tr>
+<td>E04</td>
+<td>任意多源汇合、高曲率误差和质量阈值校准</td>
+<td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
+</tr>
+<tr>
+<td>E05</td>
+<td>异构步骤状态切换、转角与随动载荷、接触和约束求解映射</td>
+<td>生产求解的收敛、步间状态、平衡反力和接触场时程</td>
+</tr>
+<tr>
+<td>E06</td>
+<td>原生 ODB 场显示、多步时间基准及生产断点续算</td>
+<td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照</td>
+</tr>
+<tr>
+<td>E07</td>
+<td>可编辑 INP 分析定义、复杂引用、云端资源与任务生命周期</td>
+<td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
+</tr>
+</tbody>
+</table>
+<p><a href="E01-Windows与Abaqus双端验收.md">本轮 E01 执行说明</a>与各卷复测说明可分别交给测试人员。完成本机定向用例不代表关闭上表整项。</p>
 </details><details><summary>Abaqus/CAE 手册交互实施清单</summary><p>按 2025 英文版操作手册核对<a href="CAE现有交互补齐清单.md">已有实现</a>。先补两处已有工具的操作差异，再加联动和自定义视图。手册路径用于确定控件和操作，双端视觉及按键一致性另行验收。</p>
 <table>
 <thead>

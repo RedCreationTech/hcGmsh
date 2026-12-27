@@ -572,13 +572,16 @@ $EndElements
                            {{"type", "Part"}, {"brep", multi}}),
             "pair source");
       module(9);
-      auto exportSource = [&](int kind, QString name, QString path) {
+      auto exportSource = [&](int kind, QString name, QString path,
+                              bool original = false) {
         action("exportPart");
         select("exchangeKind", kind);
         auto list = qobject_cast<QComboBox *>(get("exchangeSource"));
         int idx = list->findText(name);
         check(idx >= 0, "export source " + name);
         select("exchangeSource", idx);
+        if (original)
+          button("exportOriginalInp");
         input("exchangePath", path);
         button("exportFile");
         check(QFileInfo(path).size() > 0, "export " + message());
@@ -664,6 +667,43 @@ $EndElements
             "roundtrip");
       qInfo("R24 PASS C3D10 C3D20 order and 3 sets after reopen");
       wait(1200);
+      button("caeClose");
+      mark("导入两个共享局部编号的实体实例，检查平移后旋转与实例集合");
+      auto pairInp = src + "e07-instances.inp";
+      importSource(4, pairInp);
+      input("transferName", "PairMesh");
+      button("inspectFile");
+      check(!get("acceptImport")->isEnabled() && report().contains("8 节点") &&
+                report().contains("7 个集合") && report().contains("*ASSEMBLY"),
+            "pair " + message() + report());
+      button("transferMeshOnly");
+      button("acceptImport");
+      check(message().contains("已导入"), "pair import " + message());
+      button("caeClose");
+      check(save_project(project_path_) && load_project(project_path_),
+            "pair reopen");
+      mark("重开后导出展开网格，核对右侧节点坐标及作用域不同的同名集合");
+      auto flat = dir + "/Flat.inp";
+      exportSource(4, "PairMesh", flat);
+      auto flatData = fileText(flat);
+      check(flatData.contains("nset=RIGHT.TIP\n6") &&
+                flatData.contains("nset=LEFT.TIP\n2") &&
+                flatData.contains("nset=JOINT\n5, 6, 7"),
+            "sets " + flatData);
+      auto coord = flatData.split("\n")
+                       .filter(QRegularExpression("^6,"))
+                       .value(0)
+                       .split(",");
+      check(coord.size() == 4 && std::abs(coord[1].toDouble()) < 1.e-9 &&
+                std::abs(coord[2].toDouble() - 3) < 1.e-9,
+            "placement " + flatData);
+      button("caeClose");
+      mark("选择导出导入时的 INP 原件，核对材料、分析步和边界定义逐字节一致");
+      auto exact = dir + "/Original.inp";
+      exportSource(4, "PairMesh", exact, true);
+      check(fileText(exact) == fileText(pairInp), "original INP");
+      qInfo(
+          "E07 PASS rotated translated instances, 7 sets, full original bytes");
       button("caeClose");
       module(2);
       mark("文件 → 宏管理器，录制手工材料和截面定义");
@@ -909,6 +949,23 @@ $EndElements
                   health->toolTip().isEmpty(),
               "same address stale status");
         qInfo("R25 PASS same address queue refresh");
+        if (qEnvironmentVariableIsSet("GMP_E07_QUEUES")) {
+          mark("两个独立测试队列，先查 Slow 再切到 "
+               "Fast，迟到的响应不能覆盖当前求解器");
+          select("caeQueue", queue->findText("Slow"));
+          button("queueCheck");
+          select("caeQueue", queue->findText("Fast"));
+          button("queueCheck");
+          until([&] { return get("queueCheck")->isEnabled(); },
+                "health timeout");
+          wait(2300);
+          check(queue->currentText() == "Fast" &&
+                    health->text().contains("在线") &&
+                    health->toolTip().contains("默认求解器 · Fast-solver") &&
+                    !health->toolTip().contains("Slow"),
+                "stale reply " + health->toolTip());
+          qInfo("E07 PASS independent queue late reply discarded");
+        }
         select("caeTarget", 2);
       }
       input("caeServer", "http://example.invalid");

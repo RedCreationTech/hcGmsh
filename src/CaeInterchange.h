@@ -87,9 +87,220 @@ class CaeInterchange {
       }
       validateSets();
     }
+    // Parse part meshes independently. Local labels are scoped to each
+    // instance, including when the same part occurs several times.
+    void assembly(QFile &file, CaeProgress &task) {
+      QMap<QString, Mesh> parts;
+      QString part, instance, reference, group;
+      QTemporaryFile body;
+      bool inside = false, ended = false, generate = false;
+      QMap<QString, QMap<int, int>> labels;
+      QList<double> translation, rotation;
+      auto option = [](QString line, QString key) {
+        for (auto token : line.split(','))
+          if (token.startsWith(key + "="))
+            return token.mid(key.size() + 1);
+        return QString();
+      };
+      auto validName = [](QString s) {
+        return QRegularExpression("^[A-Z_][A-Z0-9_.-]{0,79}$")
+            .match(s)
+            .hasMatch();
+      };
+      auto appendInstance = [&] {
+        const auto &source = parts.constFind(reference).value();
+        gp_Trsf turn;
+        if (!rotation.empty()) {
+          auto &r = rotation;
+          gp_Vec dir(r[3] - r[0], r[4] - r[1], r[5] - r[2]);
+          require(std::isfinite(dir.Magnitude()) && dir.Magnitude() > 1e-14,
+                  "旋转轴退化");
+          turn.SetRotation(gp_Ax1(gp_Pnt(r[0], r[1], r[2]), gp_Dir(dir)),
+                           r[6] * std::acos(-1.) / 180.);
+        }
+        auto &nodes = labels["N:" + instance];
+        auto &cells = labels["E:" + instance];
+        for (auto it = source.xyz.cbegin();
+             it != source.xyz.cend() && !task.stop; ++it) {
+          gp_Pnt point(it->at(0) + translation.value(0),
+                       it->at(1) + translation.value(1),
+                       it->at(2) + translation.value(2));
+          if (!rotation.empty())
+            point.Transform(turn);
+          require(std::isfinite(point.X()) && std::isfinite(point.Y()) &&
+                      std::isfinite(point.Z()),
+                  "坐标溢出");
+          int id = xyz.size() + 1;
+          nodes[it.key()] = id;
+          xyz[id] = {point.X(), point.Y(), point.Z()};
+        }
+        if (task.stop)
+          return;
+        for (auto it = source.elements.cbegin();
+             it != source.elements.cend() && !task.stop; ++it) {
+          int id = elements.size() + 1;
+          cells[it.key()] = id;
+          for (int n : *it)
+            elements[id] << nodes.value(n);
+          sets["E:" + instance].insert(id);
+        }
+        if (task.stop)
+          return;
+        for (auto it = source.sets.cbegin(); it != source.sets.cend(); ++it) {
+          auto name = it.key().left(2) + instance + "." + it.key().mid(2);
+          require(!sets.contains(name), "集合重名 " + name);
+          for (int n : *it)
+            sets[name].insert((name.startsWith("N:") ? nodes : cells).value(n));
+        }
+        for (auto s : source.losses)
+          if (!losses.contains(s))
+            losses << s;
+      };
+      QString owner;
+      while (!file.atEnd() && !task.stop) {
+        auto raw = file.readLine();
+        auto s = QString::fromUtf8(raw).trimmed().toUpper();
+        if (s.startsWith("**") || s.isEmpty())
+          continue;
+        auto compact = s;
+        compact.remove(' ');
+        auto key = compact.section(',', 0, 0);
+        require(!compact.contains("INPUT=") && !compact.contains("SYSTEM=") &&
+                    key != "*INCLUDE",
+                "不支持外部引用及局部坐标");
+        if (!part.isEmpty()) {
+          if (key != "*ENDPART") {
+            require(key != "*PART" && key != "*ASSEMBLY" &&
+                        body.write(raw) == raw.size(),
+                    "部件结构或写入错误");
+            continue;
+          }
+          require(body.flush(), "部件写入失败");
+          body.close();
+          parts[part].parse(body.fileName(), true, task);
+          part.clear();
+          continue;
+        }
+        if (!instance.isEmpty()) {
+          if (key == "*ENDINSTANCE") {
+            appendInstance();
+            instance.clear();
+            continue;
+          }
+          QList<double> values;
+          for (auto item : s.split(',')) {
+            bool ok;
+            double v = item.toDouble(&ok);
+            require(ok && std::isfinite(v), "实例变换数值无效");
+            values << v;
+          }
+          if (values.size() == 3 && translation.isEmpty() && rotation.isEmpty())
+            translation = values;
+          else if (values.size() == 7 && rotation.isEmpty())
+            rotation = values;
+          else
+            require(false, "实例需要三项平移量及可选七项旋转参数");
+          continue;
+        }
+        if (!s.startsWith('*')) {
+          if (!group.isEmpty()) {
+            auto it = labels.constFind(owner);
+            require(it != labels.cend(), "集合实例不存在 " + owner);
+            auto fields = s.split(',');
+            if (fields.last().trimmed().isEmpty())
+              fields.removeLast();
+            auto add = [&](int local) {
+              require(it->contains(local), "实例集合编号不存在");
+              sets[group].insert(it->value(local));
+            };
+            if (generate) {
+              int a = fields.value(0).toInt(), b = fields.value(1).toInt(),
+                  inc = fields.value(2).toInt();
+              require(fields.size() == 3 && a > 0 && b >= a && inc > 0 &&
+                          (b - a) % inc == 0 && (b - a) / inc < it->size(),
+                      "集合范围无效");
+              for (qint64 n = a; n <= b; n += inc)
+                add(n);
+            } else
+              for (auto field : fields)
+                add(field.toInt());
+          } else
+            require(!inside, "装配数据缺少关键字");
+          continue;
+        }
+        group.clear();
+        if (key == "*PART") {
+          part = option(compact, "NAME");
+          require(!inside && !ended && validName(part) &&
+                      !parts.contains(part) && body.open() && body.resize(0) &&
+                      body.seek(0),
+                  "部件名称或位置无效");
+        } else if (key == "*ASSEMBLY") {
+          require(!inside && !ended, "重复装配");
+          inside = true;
+          losses << "*ASSEMBLY（展开为独立网格）";
+        } else if (key == "*ENDASSEMBLY") {
+          require(inside, "装配未开始");
+          inside = false;
+          ended = true;
+        } else if (key == "*INSTANCE") {
+          instance = option(compact, "NAME");
+          reference = option(compact, "PART");
+          require(inside && validName(instance) &&
+                      !labels.contains("N:" + instance) &&
+                      parts.contains(reference) && compact.count(',') == 2,
+                  "实例或部件引用无效");
+          translation.clear();
+          rotation.clear();
+        } else if (inside && (key == "*NSET" || key == "*ELSET")) {
+          auto prefix = key == "*NSET" ? "N:" : "E:";
+          owner = prefix + option(compact, "INSTANCE");
+          group = prefix + option(compact, key.mid(1));
+          generate = compact.split(',').contains("GENERATE");
+          require(labels.contains(owner) && !sets.contains(group) &&
+                      !compact.contains("UNSORTED"),
+                  "实例集合重名或作用域无效");
+          sets[group];
+        } else if (key != "*HEADING") {
+          require(!inside &&
+                      QStringList{"*MATERIAL", "*DENSITY", "*ELASTIC", "*STEP",
+                                  "*STATIC", "*ENDSTEP", "*BOUNDARY", "*CLOAD",
+                                  "*DLOAD", "*OUTPUT", "*NODEOUTPUT",
+                                  "*ELEMENTOUTPUT", "*AMPLITUDE", "*PLASTIC"}
+                          .contains(key),
+                  "不支持的装配关键字 " + key);
+          if (!losses.contains(key))
+            losses << key;
+        }
+      }
+      if (task.stop)
+        return;
+      require(ended && !inside && instance.isEmpty() && part.isEmpty() &&
+                  !elements.isEmpty(),
+              "装配不完整");
+      validateSets();
+    }
     void parse(QString file, bool inp, CaeProgress &task) {
       QFile f(file);
       require(f.open(QIODevice::ReadOnly), "无法打开网格");
+      if (inp) {
+        while (!f.atEnd() && !task.stop) {
+          auto line = f.readLine()
+                          .trimmed()
+                          .toUpper()
+                          .replace(" ", "")
+                          .split(',')
+                          .first();
+          if (line == "*ASSEMBLY") {
+            require(f.seek(0), "文件无法定位");
+            assembly(f, task);
+            return;
+          }
+        }
+        if (task.stop)
+          return;
+        require(f.seek(0), "文件无法定位");
+      }
       QString block, group, elementType;
       bool generate = false;
       int partCount = 0;
@@ -382,7 +593,7 @@ class CaeInterchange {
 
 public:
   QTemporaryDir folder;
-  QString output, report, setData, meshDigest;
+  QString output, report, setData, meshDigest, originalDeck;
   QStringList losses, parts;
   static QString digest(QString path) {
     QFile file(path);
@@ -400,6 +611,18 @@ public:
                                           : "shape.igs");
     if (k == 4) {
       Mesh mesh, verified;
+      if (!exporting && QFileInfo(file).size() <= 16 * 1024 * 1024) {
+        QFile src(file);
+        require(src.open(QIODevice::ReadOnly), "无法读取 INP");
+        auto bytes = src.readAll();
+        require(bytes.size() == src.size(), "INP 读取不完整");
+        originalDeck = QString::fromLatin1(bytes.toBase64());
+        file = folder.filePath("source.inp");
+        QFile snapshot(file);
+        require(snapshot.open(QIODevice::WriteOnly) &&
+                    snapshot.write(bytes) == bytes.size() && snapshot.flush(),
+                "INP 快照失败");
+      }
       mesh.parse(file, !exporting, task);
       if (task.stop)
         return;
@@ -412,9 +635,11 @@ public:
       verified.parse(output, exporting, task);
       if (task.stop)
         return;
+      if (!exporting)
+        meshDigest = digest(output);
       if (!exporting && !mesh.sets.empty()) {
         setData = QString::fromUtf8(mesh.metadata());
-        meshDigest = digest(output);
+
         verified.restore(setData.toUtf8());
       }
       require(mesh.xyz == verified.xyz && mesh.elements == verified.elements &&
@@ -439,6 +664,10 @@ public:
       if (!mesh.sets.empty())
         report +=
             "\n工程保留（非独立 MSH） " + mesh.sets.keys().mid(0, 6).join("、");
+      if (!exporting)
+        report += originalDeck.isEmpty()
+                      ? "\n超过 16 MiB，工程不保留原文件，请自行留存。"
+                      : "\n保留 INP 原件，可单独导出。编辑不会写回原件。";
       if (!losses.empty())
         report += "\n仅导入网格，忽略 " + losses.join("、");
       return;

@@ -1,4 +1,4 @@
-"""Build the offline review portal and a portable archive. Run after the three films."""
+"""Build the offline review portal and a portable archive. Run after recording all review films."""
 import hashlib
 import json
 from pathlib import Path
@@ -18,6 +18,13 @@ VOLUMES = [
      "从新建宏、撤销、保存视图到两份计算结果同步切换。两张清单的本机判据已验证，仍需双端实机验收。"),
     ("p0-mcp", "MCP / 45", "接口与人工交接",
      "48 个用例与 5 段交接检查。桌面实录后展示请求和实测回执。第七章使用隔离测试端与参考程序。"),
+    ("p0-e02", "E02", "草图与截面", "样条通过点、撤销及非平行终截面放样。"),
+    ("p0-e02b", "E02B", "特征修复与空间扫掠", "分支暂存、支承面重选、空间折线与切削体积。"),
+    ("p0-e03", "E03", "装配与实例", "点法向镜像、三级装配局部集和源件变更。"),
+    ("p0-e04", "E04", "播种与扫掠", "直边多点、按弧长定位和四分区共享网格。"),
+    ("p0-e05", "E05", "载荷与相互作用", "兼容时段连续求解、恒力与力偶输入、共享从节点。"),
+    ("p0-e06", "E06", "结果与恢复核对", "大场取消、混合单位、真实历史结果的双视口联动。"),
+    ("p0-e07", "E07", "文件与调度", "实例变换、INP 原件、队列隔离及 MCP 桥接。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -32,7 +39,7 @@ article>a{font-weight:650;margin:4px 0 10px}ol{padding-left:26px}li{margin-botto
 details{margin:14px 0;overflow:auto}summary{cursor:pointer;font-size:18px;font-weight:650}
 table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;border:1px solid #dbe2e7;text-align:left}
 th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
-@media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}}
+@media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}pre{overflow:auto}}
 """
 
 
@@ -61,7 +68,11 @@ def build():
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>CAE 交互与 MCP 验收</title><style>{STYLE}</style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><section>{cards}</section>
+<main><h2>先核对交付环境</h2>
+<p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷仅展示通过的本机用例，真实客户数据、生产求解及授权云端仍需单独验收。</p>
+<details><summary>E01　Windows 与 Abaqus 操作说明</summary>{markdown((DOCS / "E01-Windows与Abaqus双端验收.md").read_text(encoding="utf-8"))}
+<a href="../tools/e01_package_check.py">下载只读检查脚本</a></details>
+<section>{cards}</section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -85,6 +96,10 @@ def build():
     PORTAL.write_text(page + "\n", encoding="utf-8")
     files.update(links)
     files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md"])
+    files.update([DOCS / "E01-Windows与Abaqus双端验收.md",
+                  ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
+                  ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
+                  ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:
         out.writestr("index.html", page.replace("<title>", '<base href="docs/"><title>', 1))
