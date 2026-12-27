@@ -147,7 +147,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "values",
                               "boolean",
                               "picking",
-                              "linked_groups"}[scenario],
+                              "linked_groups",
+                              "common_outputs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -179,7 +180,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 81   ? "E06AM"
+      qInfo().noquote() << (scenario == 82   ? "E07AA"
+                            : scenario == 81 ? "E06AM"
                             : scenario == 80 ? "E06AL"
                             : scenario == 79 ? "E06AK"
                             : scenario == 78 ? "E06AJ"
@@ -6378,7 +6380,8 @@ $EndElements
     return;
   }
   if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
-      scenario == 50 || scenario == 51 || scenario == 52 || scenario == 53) {
+      scenario == 50 || scenario == 51 || scenario == 52 || scenario == 53 ||
+      scenario == 82) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
@@ -6496,7 +6499,7 @@ $EndElements
       button("caeArrows");
       qInfo("E06G PASS displacement glyph endpoints 0 and 0.0004 at 500x");
     }
-    if (scenario < 48) {
+    if (scenario < 48 || scenario == 82) {
       mark("垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
            "Push。区分两个同名 Run 和不同的帧数");
       add("Run");
@@ -8120,6 +8123,287 @@ $EndElements
       button("stageTool_fit");
     };
     verify("initial", 0, 6, 6, 4);
+    if (scenario == 82) {
+      auto box = [&](QString key) {
+        return qobject_cast<QCheckBox *>(get(key));
+      };
+      auto tab = [&](int i) {
+        auto tabs = qobject_cast<QTabWidget *>(get("fieldOutputTabs"));
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(i).center());
+      };
+      auto names = [&](QString key) {
+        QStringList result;
+        if (key == "symbolNames") {
+          auto list = qobject_cast<QTreeWidget *>(get(key));
+          for (int i = 0; i < list->topLevelItemCount(); ++i) {
+            auto item = list->topLevelItem(i);
+            if (!item->isHidden())
+              result << item->data(0, Qt::UserRole).toString();
+          }
+        } else {
+          auto list = qobject_cast<QListWidget *>(get(key));
+          for (int i = 0; i < list->count(); ++i) {
+            auto item = list->item(i);
+            if (!item->isHidden())
+              result << (key == "historyVariables"
+                             ? item->text()
+                             : item->data(Qt::UserRole).toString());
+          }
+        }
+        result.sort();
+        return result;
+      };
+      auto primary = [&](QString name) {
+        auto list = qobject_cast<QListWidget *>(get("fieldPrimary"));
+        for (int i = 0; i < list->count(); ++i) {
+          auto item = list->item(i);
+          if (item->data(Qt::UserRole) == "P:" + name && !item->isHidden()) {
+            list->scrollToItem(item);
+            click(list->viewport(), list->visualItemRect(item).center());
+            return;
+          }
+        }
+        check(false, "primary " + name);
+      };
+      QFile trace(dir + "/common.csv");
+      check(trace.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&trace);
+      out << "stage,list,items\n";
+      auto inventory = [&](QString stage, QString key, QStringList expected) {
+        auto items = names(key);
+        if (key == "fieldPrimary")
+          items.removeIf([](QString name) { return !name.startsWith("P:"); });
+        expected.sort();
+        out << stage << "," << key << "," << items.join("|") << "\n";
+        out.flush();
+        check(items == expected, stage + " " + key + " got " + items.join("|"));
+      };
+      auto links = [&](QString option, bool commit = true) {
+        command("linkManager");
+        toggle(option);
+        button(commit ? "linkOK" : "linkCancel");
+      };
+      const QStringList disp{"P:disp_"}, heat{"P:T", "P:disp_"},
+          full{"P:T", "P:disp_", "P:resid_"};
+      mark("激活 Mechanical / "
+           "Run。场输出列出本库温度、位移和残差，未联动时公共项不可用");
+      choose(1);
+      verifyJobs();
+      const auto revision = model_session_.revision();
+      command("resultFieldOutput");
+      tab(0);
+      check(!box("fieldCommon")->isEnabled(), "initial common");
+      inventory("local", "fieldPrimary", full);
+      button("fieldCancel");
+      mark("视口 → 联动视口管理器。启用联动，仅打开场输出，三个视口均参与");
+      command("linkManager");
+      toggle("linkEnabled");
+      button("linkNone");
+      toggle("linkField");
+      button("linkOK");
+      button("fieldEdit");
+      tab(0);
+      primary("T");
+      toggle("fieldCommon");
+      inventory("three", "fieldPrimary", disp);
+      check(qobject_cast<QListWidget *>(get("fieldPrimary"))
+                    ->currentItem()
+                    ->data(Qt::UserRole) == "P:disp_",
+            "removed current");
+      verify("filter", 1, 6, 6, 4);
+      mark("变形变量和符号变量也只列公共位移。限定单元形心后无匹配，禁用应用和"
+           "确定");
+      tab(1);
+      inventory("deformation", "fieldDeformed", {"disp_"});
+      tab(2);
+      inventory("symbol", "symbolNames", {"disp_"});
+      toggle("symbolFilter");
+      select("symbolLocation", 1);
+      check(!get("fieldApply")->isEnabled() && !get("fieldOK")->isEnabled() &&
+                get("fieldEmpty")->isVisible(),
+            "no symbol");
+      inventory("centroid", "symbolNames", {});
+      select("symbolLocation", 0);
+      check(get("fieldApply")->isEnabled(), "symbols recovered");
+      mark("返回主变量，关闭筛选并应用 T。两个 Run 温度不同，Push 没有 "
+           "T，仍显示位移");
+      tab(0);
+      toggle("fieldCommon");
+      primary("T");
+      button("fieldApply");
+      verify("temperature", 1, 6, 6, 4, "ttd");
+      mark("打开公共项，先试排除视口三再取消。只剩位移，取消场输出不改上次应用"
+           "的 T");
+      toggle("fieldCommon");
+      links("linkPane3", false);
+      inventory("cancelLinks", "fieldPrimary", disp);
+      button("fieldCancel");
+      verify("cancel", 1, 6, 6, 4, "ttd");
+      mark("排除 Push 后公共项增加温度。再恢复三视口，温度消失，应用位移");
+      command("resultFieldOutput");
+      tab(0);
+      toggle("fieldCommon");
+      links("linkPane3");
+      inventory("pair", "fieldPrimary", heat);
+      links("linkPane3");
+      inventory("again", "fieldPrimary", disp);
+      primary("disp_");
+      button("fieldOK");
+      verify("displacement", 1, 6, 6, 4);
+      mark(
+          "关闭场输出联动，只把当前视口改为温度。再启用联动并重新应用同一变量");
+      links("linkField");
+      field("T");
+      verify("single", 1, 6, 6, 4, "dtd");
+      command("resultFieldOutput");
+      tab(0);
+      check(!box("fieldCommon")->isEnabled(), "no field link");
+      links("linkField");
+      check(box("fieldCommon")->isEnabled(), "field re-enabled");
+      primary("T");
+      button("fieldOK");
+      verify("reapply", 1, 6, 6, 4, "ttd");
+      mark("结果 → 历史输出。先选本库独有的反力，三作业没有公共历史变量");
+      command("resultHistoryAction");
+      const QString history = "historyVariables";
+      const QStringList shared{"T_mean", "sxx_mean", "ux_right"};
+      const auto all =
+          shared +
+          QStringList{"left_reaction_x", "left_reaction_y", "left_reaction_z"};
+      inventory("localHistory", history, all);
+      pickXY(history, "left_reaction_x");
+      toggle("historyCommon");
+      inventory("none", history, {});
+      check(!get("historyPlot")->isEnabled() &&
+                !get("historySave")->isEnabled() &&
+                qobject_cast<QListWidget *>(get(history))
+                    ->selectedItems()
+                    .empty() &&
+                qobject_cast<QLabel *>(get("historyMessage"))
+                    ->text()
+                    .contains("没有公共"),
+            "empty history");
+      mark("排除视口三，两个 Run 的交集为平均温度、平均应力和右端位移");
+      links("linkPane3");
+      inventory("pairHistory", history, shared);
+      check(get("historyPlot")->isEnabled() && get("historySave")->isEnabled(),
+            "history recovered");
+      mark("叠加名称过滤器 "
+           "*_mean，留下两项。输入反力模式得空列表，清空后恢复三项");
+      button("historyFilterTip");
+      wait(1200);
+      button("historyTipClose");
+      input("historyFilter", "*_mean");
+      inventory("means", history, {"T_mean", "sxx_mean"});
+      input("historyFilter", "left*");
+      inventory("miss", history, {});
+      check(!get("historyPlot")->isEnabled(), "empty name filter");
+      input("historyFilter", "");
+      inventory("cleared", history, shared);
+      mark("保留视口联动，单独关闭场输出同步。历史变量仍按两库取交集");
+      links("linkField");
+      inventory("independent", history, shared);
+      check(box("historyCommon")->isEnabled() &&
+                box("historyCommon")->isChecked(),
+            "independent history");
+      mark("临时移走视口一的历史副本，再点另存为。提示来源不可用，未保存任何曲"
+           "线");
+      pickXY(history, "ux_right");
+      auto thermal = dir + "/p0-e05b/history.csv";
+      auto offline = thermal + ".offline";
+      check(QFile::rename(thermal, offline), "isolate temporary history");
+      auto restore = qScopeGuard([&] {
+        if (QFile::exists(offline))
+          QFile::rename(offline, thermal);
+      });
+      button("historySave");
+      inventory("unavailable", history, {});
+      check(!get("historySave")->isEnabled() && cae_xy_->data().isEmpty() &&
+                qobject_cast<QLabel *>(get("historyMessage"))
+                    ->text()
+                    .contains("视口 1"),
+            "peer unavailable");
+      wait(740);
+      mark("用临时表头模拟同名复数列。仅实数与复数类型相同的历史变量进入交集");
+      {
+        QFile altered(thermal);
+        check(altered.open(QIODevice::WriteOnly | QIODevice::NewOnly),
+              "temporary data");
+        altered.write(
+            "time,T_mean,sxx_mean,ux_right.real,ux_right.imag\n0,0,0,0,0\n");
+      }
+      toggle("historyCommon");
+      toggle("historyCommon");
+      inventory("complexMismatch", history, {"T_mean", "sxx_mean"});
+      check(QFile::remove(thermal) && QFile::rename(offline, thermal) &&
+                fileText(thermal) == fileText(docs + "p0-e05b/history.csv"),
+            "restore temporary history");
+      toggle("historyCommon");
+      toggle("historyCommon");
+      inventory("online", history, shared);
+      mark("恢复历史副本，选择右端位移另存为 Right。按当前 Mechanical "
+           "作业回读七个原始样本");
+      pickXY(history, "ux_right");
+      button("historySave");
+      input("xySaveName", "Right");
+      button("xySaveOK");
+      check(cae_xy_->data().contains("Right"), "saved");
+      mark("重新纳入 "
+           "Push，公共列表再次为空。取消筛选可见本库六项，再关闭对话框");
+      links("linkPane3");
+      inventory("noneAgain", history, {});
+      toggle("historyCommon");
+      inventory("restored", history, all);
+      button("historyClose");
+      mark("工具 → XY 数据 → 创建 → 历史输出。排除 "
+           "Push，按选择顺序多选位移和温度");
+      links("linkPane3");
+      command("xyCreateAction");
+      button("xyContinue");
+      toggle("historyCommon");
+      inventory("tools", history, shared);
+      pickXY(history, "ux_right");
+      pickXY(history, "T_mean", true);
+      mark("绘制两条临时曲线。检查曲线顺序、七个采样时刻及已经保存的 Right");
+      button("historyPlot");
+      const auto plots = cae_xy_->plotted();
+      check(plots.size() == 2 && get("xyChart")->isVisible(), "two curves");
+      QFile readings(dir + "/history.csv");
+      check(readings.open(QIODevice::WriteOnly), "history trace");
+      QTextStream stream(&readings);
+      stream.setRealNumberPrecision(17);
+      stream << "curve,variable,time,value\n";
+      QStringList curves = {"Right", plots[0], plots[1]};
+      for (int i = 0; i < curves.size(); ++i) {
+        const auto s = cae_xy_->data().value(curves[i]);
+        auto variable = i == 2 ? "T_mean" : "ux_right";
+        check(s.points.size() == 7 && s.yLabel.startsWith(variable) &&
+                  s.temporary == (i != 0),
+              "series " + s.yLabel);
+        for (auto p : s.points)
+          stream << curves[i] << "," << variable << "," << p.x() << "," << p.y()
+                 << "\n";
+      }
+      stream.flush();
+      button("historyClose");
+      wait(950);
+      mark("MCP "
+           "回读当前模型与两个归档作业。交换面板执行只读握手和对象一致性检查");
+      verifyJobs();
+      check(model_session_.revision() == revision, "model revision");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E07AA PASS field and history intersections, exclusions, reapply, "
+            "plot order, saved samples and MCP");
+      qInfo("cae_ui_e07_common_outputs PASS");
+      return;
+    }
+
     mark("逐个激活 Push、另一个 Run 和 Thermal，适配窗口。跨模型后检查旧 MCP "
          "会话已失效");
     choose(2);

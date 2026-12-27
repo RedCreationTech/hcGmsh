@@ -33,6 +33,7 @@
 | A27 | P1 [显示组布尔运算与工具栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm) | 组合条件后切帧，核对显示组工具栏的反转、全部显示、撤销和重做，检查单元相连节点与明确选入的节点。 | [E06AK 复测](p0-e06ak/verification.md) · 双实例模拟库通过，直接拾取见 A28，混合组与真实双端待核 |
 | A28 | P1 [从视口拾取](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [工具栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm) | 通过替换所选、移除所选及创建对话框点选或框选。检查同号单元、重合投影、修改选择与取消。 | [E06AL 复测](p0-e06al/verification.md) · 双实例模拟库通过，重合投影的正反面复核见 A29，复杂遮挡、真实库与双端待核 |
 | A29 | P1 [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) · [公共项与高亮](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dgphlpcreate.htm) | 勾选显示组，筛出公共项，在各自数据库执行同一操作。对照同名异成员、缺失项、独立编辑和排除视口。 | [E06AM 复测](p0-e06am/verification.md) · 双模拟库通过，模型库与结果库混合、真实库与双端待核 |
+| A30 | P1 [读取历史输出](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm) · [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 在三视口筛选公共历史变量，排除一库、组合名称过滤、恢复、另存与绘制。核对场输出仅在有对应变量的视口生效。 | [E07AA 复测](p0-e07aa/verification.md) · 三组归档通过。场输出公共列表属扩展，原生库与双端待核 |
 
 ## 后续核验范围
 

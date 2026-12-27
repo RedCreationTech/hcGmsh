@@ -22302,6 +22302,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_boolean", [this, dir] { run_cae_contract(dir, 79); }, this});
   steps.append({"cae_ui_e06_picking", [this, dir] { run_cae_contract(dir, 80); }, this});
   steps.append({"cae_ui_e06_linked_groups", [this, dir] { run_cae_contract(dir, 81); }, this});
+  steps.append({"cae_ui_e07_common_outputs", [this, dir] { run_cae_contract(dir, 82); }, this});
   steps.append({"cae_ui_e06_nodes", [this, dir] { run_cae_contract(dir, 77); }, this});
   steps.append({"cae_ui_e06_elements", [this, dir] { run_cae_contract(dir, 76); }, this});
   steps.append({"cae_ui_e06_groups", [this, dir] { run_cae_contract(dir, 75); }, this});

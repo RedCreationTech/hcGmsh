@@ -437,7 +437,27 @@ class CaeViewports final : public QObject {
       label->setStyleSheet(style);
   }
   QAction *link = nullptr;
-  QTimer mirror;
+  QTimer mirror, outputLinks;
+  // Coalesce changes while peer widgets are being swapped or rebuilt.
+  void updateOutputLinks() {
+    if (historyWindow || fieldDialog)
+      outputLinks.start(0);
+  }
+  QList<int> outputPeers(bool history) const {
+    QList<int> result;
+    if (!link || !link->isChecked() || maximized || excluded.contains(slot) ||
+        (!history && !shareField))
+      return result;
+    for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
+      const auto &p = it.value();
+      if (p.module == 11 && !excluded.contains(it.key()) &&
+          !p.viewer->current_file().isEmpty() && (history || linked(it.key())))
+        result << it.key();
+    }
+    return result;
+  }
+  int fieldWidth(VtkViewer *, const QString &) const;
+  void syncPrimary();
   vtkMTimeType observed = 0;
   QSet<int> excluded;
   bool shareCamera = true, shareField = true, shareFrame = true;
@@ -785,6 +805,7 @@ class CaeViewports final : public QObject {
         rebuildMovie();
       else
         link->setChecked(enabled->isChecked());
+      updateOutputLinks();
       if (groupLinksChanged)
         groupLinksChanged();
     };
@@ -936,6 +957,8 @@ class CaeViewports final : public QObject {
 
   void watch(VtkViewer *viewer) {
     watchScale(viewer);
+    connect(viewer, &VtkViewer::time_steps_changed, this,
+            &CaeViewports::updateOutputLinks);
     connect(viewer, &VtkViewer::time_steps_changed, this, [this, viewer] {
       restoreFrames(viewer);
       if (viewer == w->viewer_) {
@@ -947,19 +970,7 @@ class CaeViewports final : public QObject {
       connect(viewer->time_slider_, &QSlider::valueChanged, this,
               [this](int frame) { linkSelection(frame); });
       connect(viewer->array_combo_, &QComboBox::currentIndexChanged, this,
-              [this, viewer] {
-                if (!shareField || w->module_tabs_->currentIndex() != 11)
-                  return;
-                auto value = viewer->array_combo_->currentData();
-                for (int id : peers.keys()) {
-                  auto &p = peers[id];
-                  if (!linked(id) || p.module != 11)
-                    continue;
-                  int i = p.viewer->array_combo_->findData(value);
-                  if (value.isValid() && i >= 0)
-                    p.viewer->array_combo_->setCurrentIndex(i);
-                }
-              });
+              &CaeViewports::syncPrimary);
     }
     auto changed = [this, viewer] {
       if (busy || w->teardown_)
@@ -1023,6 +1034,7 @@ class CaeViewports final : public QObject {
     p.model = name;
     p.module = module;
     peers.insert(id, p);
+    updateOutputLinks();
     positions[id] = {};
     nextId = qMax(id + 1, nextId);
     w->cae_xy_->peers[id] = {p.viewer, p.chart};
@@ -1092,6 +1104,7 @@ class CaeViewports final : public QObject {
       return;
     clearPick();
     maximized = on;
+    updateOutputLinks();
     if (floating) {
       positions[slot].minimized = false;
       place();
@@ -1185,6 +1198,7 @@ class CaeViewports final : public QObject {
   void releasePeer(int id) {
     endMovie();
     auto p = peers.take(id);
+    updateOutputLinks();
     positions.remove(id);
     excluded.remove(id);
     auto xy = w->cae_xy_;
@@ -1540,8 +1554,10 @@ public:
     link = menu->addAction("联动视口");
     link->setObjectName("linkViewports");
     link->setCheckable(true);
+    outputLinks.setSingleShot(true);
     connect(&mirror, &QTimer::timeout, this, [this] { watchActiveCamera(); });
     connect(link, &QAction::toggled, this, [this](bool on) {
+      updateOutputLinks();
       observed = 0;
       if (on)
         mirror.start(33);

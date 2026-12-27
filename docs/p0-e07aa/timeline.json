@@ -1,0 +1,153 @@
+{
+  "movie": "E07AA.mp4",
+  "sha256": "42f5a093b2e182e490d21851fbacb5b4156e00a9a54c56d47261fccf99f59747",
+  "groups": [
+    {
+      "id": "common_outputs",
+      "title": "公共变量",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07AA-01",
+      "group": "common_outputs",
+      "title": "打开归档，在作业管理器查看 Thermal / Run 的场结果",
+      "start": 0.0,
+      "end": 3.5
+    },
+    {
+      "id": "E07AA-02",
+      "group": "common_outputs",
+      "title": "垂直平铺中依次选择 Mechanical / Run 和 Mechanical / Push。区分两个同名 Run 和不同的帧数",
+      "start": 3.5,
+      "end": 9.4
+    },
+    {
+      "id": "E07AA-03",
+      "group": "common_outputs",
+      "title": "激活 Mechanical / Run。场输出列出本库温度、位移和残差，未联动时公共项不可用",
+      "start": 9.4,
+      "end": 13.1
+    },
+    {
+      "id": "E07AA-04",
+      "group": "common_outputs",
+      "title": "视口 → 联动视口管理器。启用联动，仅打开场输出，三个视口均参与",
+      "start": 13.1,
+      "end": 20.2
+    },
+    {
+      "id": "E07AA-05",
+      "group": "common_outputs",
+      "title": "变形变量和符号变量也只列公共位移。限定单元形心后无匹配，禁用应用和确定",
+      "start": 20.2,
+      "end": 23.35
+    },
+    {
+      "id": "E07AA-06",
+      "group": "common_outputs",
+      "title": "返回主变量，关闭筛选并应用 T。两个 Run 温度不同，Push 没有 T，仍显示位移",
+      "start": 23.35,
+      "end": 26.7
+    },
+    {
+      "id": "E07AA-07",
+      "group": "common_outputs",
+      "title": "打开公共项，先试排除视口三再取消。只剩位移，取消场输出不改上次应用的 T",
+      "start": 26.7,
+      "end": 31.2
+    },
+    {
+      "id": "E07AA-08",
+      "group": "common_outputs",
+      "title": "排除 Push 后公共项增加温度。再恢复三视口，温度消失，应用位移",
+      "start": 31.2,
+      "end": 40.2
+    },
+    {
+      "id": "E07AA-09",
+      "group": "common_outputs",
+      "title": "关闭场输出联动，只把当前视口改为温度。再启用联动并重新应用同一变量",
+      "start": 40.2,
+      "end": 49.95
+    },
+    {
+      "id": "E07AA-10",
+      "group": "common_outputs",
+      "title": "结果 → 历史输出。先选本库独有的反力，三作业没有公共历史变量",
+      "start": 49.95,
+      "end": 52.35
+    },
+    {
+      "id": "E07AA-11",
+      "group": "common_outputs",
+      "title": "排除视口三，两个 Run 的交集为平均温度、平均应力和右端位移",
+      "start": 52.35,
+      "end": 54.8
+    },
+    {
+      "id": "E07AA-12",
+      "group": "common_outputs",
+      "title": "叠加名称过滤器 *_mean，留下两项。输入反力模式得空列表，清空后恢复三项",
+      "start": 54.8,
+      "end": 59.1
+    },
+    {
+      "id": "E07AA-13",
+      "group": "common_outputs",
+      "title": "保留视口联动，单独关闭场输出同步。历史变量仍按两库取交集",
+      "start": 59.1,
+      "end": 61.5
+    },
+    {
+      "id": "E07AA-14",
+      "group": "common_outputs",
+      "title": "临时移走视口一的历史副本，再点另存为。提示来源不可用，未保存任何曲线",
+      "start": 61.5,
+      "end": 63.9
+    },
+    {
+      "id": "E07AA-15",
+      "group": "common_outputs",
+      "title": "用临时表头模拟同名复数列。仅实数与复数类型相同的历史变量进入交集",
+      "start": 63.9,
+      "end": 66.4
+    },
+    {
+      "id": "E07AA-16",
+      "group": "common_outputs",
+      "title": "恢复历史副本，选择右端位移另存为 Right。按当前 Mechanical 作业回读七个原始样本",
+      "start": 66.4,
+      "end": 69.6
+    },
+    {
+      "id": "E07AA-17",
+      "group": "common_outputs",
+      "title": "重新纳入 Push，公共列表再次为空。取消筛选可见本库六项，再关闭对话框",
+      "start": 69.6,
+      "end": 73.25
+    },
+    {
+      "id": "E07AA-18",
+      "group": "common_outputs",
+      "title": "工具 → XY 数据 → 创建 → 历史输出。排除 Push，按选择顺序多选位移和温度",
+      "start": 73.25,
+      "end": 80.1
+    },
+    {
+      "id": "E07AA-19",
+      "group": "common_outputs",
+      "title": "绘制两条临时曲线。检查曲线顺序、七个采样时刻及已经保存的 Right",
+      "start": 80.1,
+      "end": 82.5
+    },
+    {
+      "id": "E07AA-20",
+      "group": "common_outputs",
+      "title": "MCP 回读当前模型与两个归档作业。交换面板执行只读握手和对象一致性检查",
+      "start": 82.5,
+      "end": 88.1
+    }
+  ]
+}

@@ -8,6 +8,34 @@
 #include <vtkPolyData.h>
 
 namespace gmp {
+// The same label on nodes and cells, or on a scalar and a vector, is not
+// the same output. Match by the reader key and actual array width.
+int CaeViewports::fieldWidth(VtkViewer *v, const QString &key) const {
+  auto mesh = v->geom_ ? v->geom_->GetOutput() : nullptr;
+  if (!mesh || key.size() <= 2)
+    return 0;
+  vtkDataSetAttributes *data = mesh->GetPointData();
+  if (key.startsWith("C:"))
+    data = mesh->GetCellData();
+  auto a = data->GetArray(key.mid(2).toUtf8().constData());
+  return a ? a->GetNumberOfComponents() : 0;
+}
+void CaeViewports::syncPrimary() {
+  if (!shareField || busy || w->module_tabs_->currentIndex() != 11 ||
+      peers.empty())
+    return;
+  auto v = w->viewer_;
+  const auto key = v->array_combo_->currentData().toString();
+  const int width = fieldWidth(v, key);
+  if (!width)
+    return;
+  for (int id : outputPeers(false)) {
+    auto other = peers[id].viewer;
+    auto i = other->array_combo_->findData(key);
+    if (i >= 0 && fieldWidth(other, key) == width)
+      other->array_combo_->setCurrentIndex(i);
+  }
+}
 void CaeViewports::chooseSymbol(const QString &name, int component) {
   auto choose = [&](VtkViewer *target) {
     if (!symbolNames(target).contains(name))
@@ -29,7 +57,8 @@ void CaeViewports::chooseDeformation(const QString &key) {
   auto choose = [&](VtkViewer *v) {
     auto combo = v->deform_vector_;
     auto i = combo->findData(key);
-    if (i >= 0)
+    if (i >= 0 && (v == w->viewer_ || fieldWidth(v, "P:" + key) ==
+                                          fieldWidth(w->viewer_, "P:" + key)))
       combo->setCurrentIndex(i);
   };
   choose(w->viewer_);
@@ -172,7 +201,10 @@ void CaeViewports::setupFieldBar() {
           });
   connect(fieldType, &QComboBox::activated, this, apply);
   connect(primaryBox, &QComboBox::activated, this, [=](int index) {
-    v->array_combo_->setCurrentIndex(index);
+    if (v->array_combo_->currentIndex() == index)
+      syncPrimary();
+    else
+      v->array_combo_->setCurrentIndex(index);
     syncFieldBar();
     apply();
   });
@@ -188,8 +220,11 @@ void CaeViewports::setupFieldBar() {
     }
     auto key = v->array_combo_->currentData();
     int component = refinement->currentData().toInt();
+    syncPrimary();
+    const int width = fieldWidth(v, key.toString());
     auto select = [&](VtkViewer *target) {
-      if (target->array_combo_->currentData() != key)
+      if (target->array_combo_->currentData() != key ||
+          fieldWidth(target, key.toString()) != width)
         return;
       target->result_viewport_->select_component(component);
       if (scaled.contains(target))

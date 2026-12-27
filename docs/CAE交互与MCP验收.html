@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06am/E06AM.mp4">E06AM　跨库联动显示组</a><small><a href="p0-e06am/index.html" aria-label="E06AM 分章播放">分章播放</a></small></span><span><a href="p0-e06al/E06AL.mp4">E06AL　从视口拾取显示组</a><small><a href="p0-e06al/index.html" aria-label="E06AL 分章播放">分章播放</a></small></span><span><a href="p0-e06ak/E06AK.mp4">E06AK　显示组运算与撤销重做</a><small><a href="p0-e06ak/index.html" aria-label="E06AK 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07aa/E07AA.mp4">E07AA　联动视口的公共变量</a><small><a href="p0-e07aa/index.html" aria-label="E07AA 分章播放">分章播放</a></small></span><span><a href="p0-e06am/E06AM.mp4">E06AM　跨库联动显示组</a><small><a href="p0-e06am/index.html" aria-label="E06AM 分章播放">分章播放</a></small></span><span><a href="p0-e06al/E06AL.mp4">E06AL　从视口拾取显示组</a><small><a href="p0-e06al/index.html" aria-label="E06AL 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -571,6 +571,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06am/index.html#E06AM-01">E06AM 00:00.00～02:16.90</a> 平铺两个视口，选择两份实例和集合部分同名的真实库</td>
 <td>对照<a href="p0-e06am/verification.md">联动手册</a>记录公共项、列表预览、同名集合各自的单元、缺失项是否跳过、选择和反转、独立撤销及取消编辑时另一视口的状态。补验含模型库的联动与被遮挡对象</td>
 </tr>
+<tr>
+<td>105</td>
+<td>按 <a href="p0-e07aa/index.html#E07AA-01">E07AA 00:00.00～01:28.10</a> 打开两模型三份结果库，选取部分同名的变量和位置</td>
+<td>对照<a href="p0-e07aa/verification.md">公共变量手册</a>记录历史交集、排除与重新纳入、空列表、保存与绘图数据源、温度缺失及再次应用。场输出公共开关按扩展另记，不预填一致</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -587,7 +592,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～104 逐行复制</td>
+<td>01～105 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -936,7 +941,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06al/E06AL.mp4">整片播放</a>　<a href="p0-e06al/timeline.json">时间索引</a></small></article><article><span>E06AM</span><h2>跨库联动显示组</h2>
         <small>1 章　·　25 段　·　约 02:17</small>
         <p>对比两份库中的同名集合和缺失标签，核对公共项、高亮、拾取、独立撤销和取消编辑。</p><a href="p0-e06am/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06am/E06AM.mp4">整片播放</a>　<a href="p0-e06am/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06am/E06AM.mp4">整片播放</a>　<a href="p0-e06am/timeline.json">时间索引</a></small></article><article><span>E07AA</span><h2>联动视口的公共变量</h2>
+        <small>1 章　·　20 段　·　约 01:28</small>
+        <p>按三份归档筛选历史和场变量，检查交集、排除、重新应用、异常恢复和多选曲线。</p><a href="p0-e07aa/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07aa/E07AA.mp4">整片播放</a>　<a href="p0-e07aa/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1609,6 +1617,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07z/index.html">E07Z 实录</a> · <a href="p0-e07z/verification.md">复测</a></td>
 <td>四视口绘图、单图和叠图、短标题排除、删除与编号跳转、重开后三份网格及选择性相机联动。图面像素和 MCP 原材料核对通过。限本机同模型。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07aa/index.html">E07AA 实录</a> · <a href="p0-e07aa/verification.md">复测</a></td>
+<td>联动公共历史变量、场输出公共列表扩展与同一主变量重新应用。三作业归档核对 21 组列表、21 组视口读数与 21 个曲线样本，含异常恢复和 MCP。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -1682,7 +1695,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、联动公共变量筛选、跨单位动画和等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、跨单位动画和等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -1872,6 +1885,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm">联动视口</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dgphlpcreate.htm">公共项与高亮</a></td>
 <td>勾选显示组，筛出公共项，在各自数据库执行同一操作。对照同名异成员、缺失项、独立编辑和排除视口。</td>
 <td><a href="p0-e06am/verification.md">E06AM 复测</a> · 双模拟库通过，模型库与结果库混合、真实库与双端待核</td>
+</tr>
+<tr>
+<td>A30</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm">读取历史输出</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm">联动视口</a></td>
+<td>在三视口筛选公共历史变量，排除一库、组合名称过滤、恢复、另存与绘制。核对场输出仅在有对应变量的视口生效。</td>
+<td><a href="p0-e07aa/verification.md">E07AA 复测</a> · 三组归档通过。场输出公共列表属扩展，原生库与双端待核</td>
 </tr>
 </tbody>
 </table>

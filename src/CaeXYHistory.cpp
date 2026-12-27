@@ -392,11 +392,15 @@ void CaeViewports::historyOutput() {
   const auto model = w->active_model_name_;
   const auto file = w->viewer_->current_file();
   auto job = lookup(model, file, file.isEmpty() ? historyJob : QString());
-  auto csv = job.params.value("csv").toString();
-  if (csv.isEmpty() && !file.isEmpty()) {
-    QFileInfo path(file);
-    csv = path.dir().filePath(path.completeBaseName() + ".csv");
-  }
+  auto historyPath = [](const ResultJob &entry, const QString &source) {
+    auto path = entry.params.value("csv").toString();
+    if (path.isEmpty() && !source.isEmpty()) {
+      QFileInfo file(source);
+      path = file.dir().filePath(file.completeBaseName() + ".csv");
+    }
+    return path;
+  };
+  auto csv = historyPath(job, file);
   QFile input(csv);
   auto unavailable = [this](QString msg) {
     w->statusBar()->showMessage(msg, 6000);
@@ -463,7 +467,31 @@ void CaeViewports::historyOutput() {
   auto filter = new QLineEdit;
   filter->setObjectName("historyFilter");
   filter->setPlaceholderText("支持 * 和 ?");
-  form->addRow("名称过滤器", filter);
+  auto search = new QHBoxLayout;
+  search->addWidget(filter);
+  auto tip = new QToolButton;
+  tip->setObjectName("historyFilterTip");
+  tip->setText("?");
+  tip->setToolTip("查看名称过滤示例");
+  tip->setAccessibleName(tip->toolTip());
+  search->addWidget(tip);
+  form->addRow("名称过滤器", search);
+  connect(tip, &QToolButton::clicked, d, [=] {
+    auto help = new QDialog(d);
+    help->setAttribute(Qt::WA_DeleteOnClose);
+    help->setWindowTitle("名称过滤示例");
+    auto box = new QVBoxLayout(help);
+    box->addWidget(
+        new QLabel("可输入名称片段，忽略大小写。\n\n"
+                   "*  匹配任意多个字符，例如 *_mean\n"
+                   "?  匹配一个字符，例如 reaction_?\n\n"
+                   "清空文本可取消名称过滤。公共变量筛选仍然有效。"));
+    auto close = new QPushButton("关闭");
+    close->setObjectName("historyTipClose");
+    box->addWidget(close, 0, Qt::AlignRight);
+    connect(close, &QPushButton::clicked, help, &QDialog::accept);
+    help->open();
+  });
   auto list = new QListWidget;
   list->setObjectName("historyVariables");
   list->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -486,22 +514,9 @@ void CaeViewports::historyOutput() {
   });
   list->setCurrentRow(0);
   form->addRow(list);
-  connect(filter, &QLineEdit::textChanged, d, [=](QString key) {
-    auto pattern = QRegularExpression::fromWildcard(
-        key, Qt::CaseInsensitive,
-        QRegularExpression::UnanchoredWildcardConversion);
-    QListWidgetItem *first = nullptr;
-    for (int i = 0; i < list->count(); ++i) {
-      auto item = list->item(i);
-      item->setHidden(!pattern.match(item->text()).hasMatch());
-      if (item->isHidden())
-        item->setSelected(false);
-      else if (!first)
-        first = item;
-    }
-    if (first && list->selectedItems().isEmpty())
-      list->setCurrentItem(first);
-  });
+  auto common = new QCheckBox("仅显示联动视口的公共变量");
+  common->setObjectName("historyCommon");
+  form->addRow(common);
   auto steps = new QWidget;
   tabs->addTab(steps, "步 / 帧");
   auto rows = new QFormLayout(steps);
@@ -541,11 +556,84 @@ void CaeViewports::historyOutput() {
   auto save = add("另存为…", "historySave");
   auto close = add("关闭", "historyClose");
   connect(close, &QPushButton::clicked, d, &QDialog::accept);
+  // Read only peer headers when links change. A missing or invalid history
+  // must not silently drop a viewport from the intersection.
+  auto shared = std::make_shared<QSet<QString>>();
+  auto restrictRows = [=] {
+    const bool narrow = common->isEnabled() && common->isChecked();
+    auto pattern = QRegularExpression::fromWildcard(
+        filter->text(), Qt::CaseInsensitive,
+        QRegularExpression::UnanchoredWildcardConversion);
+    QListWidgetItem *first = nullptr;
+    for (int i = 0; i < list->count(); ++i) {
+      auto item = list->item(i);
+      item->setHidden((narrow && !shared->contains(item->text())) ||
+                      !pattern.match(item->text()).hasMatch());
+      if (item->isHidden())
+        item->setSelected(false);
+      else if (!first)
+        first = item;
+    }
+    if (first && list->selectedItems().isEmpty())
+      list->setCurrentItem(first, QItemSelectionModel::ClearAndSelect);
+    if (!first) {
+      list->setCurrentRow(-1);
+      orderOfSelection->clear();
+    }
+    plot->setEnabled(first != nullptr);
+    save->setEnabled(first != nullptr);
+    info->setText(first                         ? QString{}
+                  : narrow && shared->isEmpty() ? "联动视口没有公共历史变量"
+                                                : "没有符合过滤条件的历史变量");
+  };
+  auto updateCommon = [=] {
+    const auto ids = outputPeers(true);
+    common->setEnabled(!ids.isEmpty());
+    common->setToolTip({});
+    if (common->isEnabled() && common->isChecked()) {
+      *shared = QSet<QString>(fields.cbegin(), fields.cend());
+      for (int id : ids) {
+        auto &peer = peers[id];
+        auto source = peer.viewer->current_file();
+        QFile input(historyPath(lookup(peer.model, source), source));
+        QStringList header;
+        if (input.open(QIODevice::ReadOnly | QIODevice::Text))
+          header = QString::fromUtf8(input.readLine()).trimmed().split(',');
+        history::Columns other(header);
+        if (!other.error.isEmpty() || other.axis != columns.axis) {
+          common->setToolTip(
+              QString("视口 %1 的历史输出不可用或横坐标类型不同").arg(id + 1));
+          shared->clear();
+          break;
+        }
+        const QSet<QString> names(other.names.cbegin(), other.names.cend());
+        shared->removeIf([&](const QString &name) {
+          return !names.contains(name) ||
+                 other.paired.contains(name) != columns.paired.contains(name);
+        });
+      }
+    }
+    restrictRows();
+  };
+  connect(common, &QCheckBox::toggled, d, updateCommon);
+  connect(&outputLinks, &QTimer::timeout, d, updateCommon);
+  connect(filter, &QLineEdit::textChanged, d, restrictRows);
+  updateCommon();
   auto read = [=](bool saveAs) {
     auto names = *orderOfSelection;
     if (names.isEmpty()) {
       info->setText("请选择历史输出变量");
       return;
+    }
+    if (common->isEnabled() && common->isChecked()) {
+      // Files can be replaced while this modeless dialog is open. Never
+      // substitute an automatically selected row for the user's selection.
+      updateCommon();
+      if (names != *orderOfSelection) {
+        info->setText(common->toolTip().isEmpty() ? "公共变量已变化，请重新选择"
+                                                  : common->toolTip());
+        return;
+      }
     }
     auto repo = w->cae_xy_;
     auto unit = frequency ? contract["frequency"].toString("Hz")

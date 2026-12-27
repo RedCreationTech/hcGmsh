@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07AA　联动视口的公共变量与场输出同步 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07AA</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07AA　联动视口的公共变量与场输出同步</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07AA.mp4", "sha256": "42f5a093b2e182e490d21851fbacb5b4156e00a9a54c56d47261fccf99f59747", "groups": [{"id": "common_outputs", "title": "公共变量", "start": 0.0}], "rows": [{"id": "E07AA-01", "group": "common_outputs", "title": "打开归档，在作业管理器查看 Thermal / Run 的场结果", "start": 0.0, "end": 3.5}, {"id": "E07AA-02", "group": "common_outputs", "title": "垂直平铺中依次选择 Mechanical / Run 和 Mechanical / Push。区分两个同名 Run 和不同的帧数", "start": 3.5, "end": 9.4}, {"id": "E07AA-03", "group": "common_outputs", "title": "激活 Mechanical / Run。场输出列出本库温度、位移和残差，未联动时公共项不可用", "start": 9.4, "end": 13.1}, {"id": "E07AA-04", "group": "common_outputs", "title": "视口 → 联动视口管理器。启用联动，仅打开场输出，三个视口均参与", "start": 13.1, "end": 20.2}, {"id": "E07AA-05", "group": "common_outputs", "title": "变形变量和符号变量也只列公共位移。限定单元形心后无匹配，禁用应用和确定", "start": 20.2, "end": 23.35}, {"id": "E07AA-06", "group": "common_outputs", "title": "返回主变量，关闭筛选并应用 T。两个 Run 温度不同，Push 没有 T，仍显示位移", "start": 23.35, "end": 26.7}, {"id": "E07AA-07", "group": "common_outputs", "title": "打开公共项，先试排除视口三再取消。只剩位移，取消场输出不改上次应用的 T", "start": 26.7, "end": 31.2}, {"id": "E07AA-08", "group": "common_outputs", "title": "排除 Push 后公共项增加温度。再恢复三视口，温度消失，应用位移", "start": 31.2, "end": 40.2}, {"id": "E07AA-09", "group": "common_outputs", "title": "关闭场输出联动，只把当前视口改为温度。再启用联动并重新应用同一变量", "start": 40.2, "end": 49.95}, {"id": "E07AA-10", "group": "common_outputs", "title": "结果 → 历史输出。先选本库独有的反力，三作业没有公共历史变量", "start": 49.95, "end": 52.35}, {"id": "E07AA-11", "group": "common_outputs", "title": "排除视口三，两个 Run 的交集为平均温度、平均应力和右端位移", "start": 52.35, "end": 54.8}, {"id": "E07AA-12", "group": "common_outputs", "title": "叠加名称过滤器 *_mean，留下两项。输入反力模式得空列表，清空后恢复三项", "start": 54.8, "end": 59.1}, {"id": "E07AA-13", "group": "common_outputs", "title": "保留视口联动，单独关闭场输出同步。历史变量仍按两库取交集", "start": 59.1, "end": 61.5}, {"id": "E07AA-14", "group": "common_outputs", "title": "临时移走视口一的历史副本，再点另存为。提示来源不可用，未保存任何曲线", "start": 61.5, "end": 63.9}, {"id": "E07AA-15", "group": "common_outputs", "title": "用临时表头模拟同名复数列。仅实数与复数类型相同的历史变量进入交集", "start": 63.9, "end": 66.4}, {"id": "E07AA-16", "group": "common_outputs", "title": "恢复历史副本，选择右端位移另存为 Right。按当前 Mechanical 作业回读七个原始样本", "start": 66.4, "end": 69.6}, {"id": "E07AA-17", "group": "common_outputs", "title": "重新纳入 Push，公共列表再次为空。取消筛选可见本库六项，再关闭对话框", "start": 69.6, "end": 73.25}, {"id": "E07AA-18", "group": "common_outputs", "title": "工具 → XY 数据 → 创建 → 历史输出。排除 Push，按选择顺序多选位移和温度", "start": 73.25, "end": 80.1}, {"id": "E07AA-19", "group": "common_outputs", "title": "绘制两条临时曲线。检查曲线顺序、七个采样时刻及已经保存的 Right", "start": 80.1, "end": 82.5}, {"id": "E07AA-20", "group": "common_outputs", "title": "MCP 回读当前模型与两个归档作业。交换面板执行只读握手和对象一致性检查", "start": 82.5, "end": 88.1}]}, docs={"common_outputs": "<h1 id=\"e07aa-联动视口的公共变量与场输出同步\">E07AA　联动视口的公共变量与场输出同步<\/h1>\n<p><a href=\"index.html\">20 段实录<\/a> · <a href=\"common.csv\">变量清单<\/a> · <a href=\"linked.csv\">视口读数<\/a> · <a href=\"history.csv\">曲线样本<\/a> · <a href=\"checks.txt\">测试记录<\/a><\/p>\n<h2 id=\"对照数据\">对照数据<\/h2>\n<p>打开<a href=\"../p0-e06d/linked.gmp.yaml\">两模型归档工程<\/a>。本例只读取三个已经完成的作业。两份作业都叫 Run，请同时核对模型名。场变量按 VTK 节点数组列出，<code>disp_<\/code> 是三分量位移，<code>resid_<\/code> 是三分量残差。表中温度为末帧值。<\/p>\n<table>\n<thead>\n<tr>\n<th>视口<\/th>\n<th>模型 / 作业<\/th>\n<th>节点场变量<\/th>\n<th>历史变量<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>1<\/td>\n<td>Thermal / Run<\/td>\n<td><a href=\"../p0-e05b/field.e\">位移、温度 313.15 K<\/a><\/td>\n<td><a href=\"../p0-e05b/history.csv\">T_mean、sxx_mean、ux_right<\/a><\/td>\n<\/tr>\n<tr>\n<td>2<\/td>\n<td>Mechanical / Run<\/td>\n<td><a href=\"../p0-e05c/field.e\">位移、温度 293.15 K、残差<\/a><\/td>\n<td><a href=\"../p0-e05c/history.csv\">前三项及三个方向的左侧反力<\/a><\/td>\n<\/tr>\n<tr>\n<td>3<\/td>\n<td>Mechanical / Push<\/td>\n<td><a href=\"../p0-e07d/field.e\">位移、残差<\/a><\/td>\n<td><a href=\"../p0-e07d/history.csv\">左右反力和端点位移<\/a>，没有与前两库同名的历史列<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>三个库都有位移场，但历史变量交集为空。排除视口三后，两个 Run 有三个同名历史变量。<strong>公共列表只筛选名称，绘制和保存始终读取当前作业的数值。<\/strong><\/p>\n<h2 id=\"逐段验收\">逐段验收<\/h2>\n<table>\n<thead>\n<tr>\n<th>片段<\/th>\n<th>操作<\/th>\n<th>预期结果<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AA-01\">01～03<\/a><\/td>\n<td>作业管理器打开 Thermal / Run，在垂直平铺中依次加入 Mechanical / Run、Push。激活视口二，结果 → 场输出<\/td>\n<td>三个视口末帧分别为 F6、F6、F4。主变量列表中有温度、位移和残差。未联动时公共变量复选框不可用<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-04\">04～05<\/a><\/td>\n<td>视口 → 联动视口管理器。启用联动，仅勾选场输出。工具栏打开场输出，点温度后勾选仅显示联动视口的公共变量。切到变形变量和符号变量，限定单元形心<\/td>\n<td>三库公共节点场只剩位移。筛选本身不改变绘图。单元形心没有可用符号，应用和确定禁用，改回节点后恢复<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-06\">06～07<\/a><\/td>\n<td>主变量关闭筛选，选 T 并应用。再勾选筛选，在管理器里尝试排除第三个视口后取消。最后取消场输出对话框<\/td>\n<td>前两库分别显示各自温度，第三库仍显示位移。管理器取消后仍按三库筛选。场输出取消保留先前已应用的温度<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-08\">08～09<\/a><\/td>\n<td>保持场输出窗口打开，排除再纳入视口三。应用位移。关闭场输出联动，仅将视口二改为 T。重新联动并再次确定 T<\/td>\n<td>排除后共有温度和位移，纳入后只剩位移。即使视口二已经显示 T，再次确认也会让视口一显示本库温度。视口三保持原图<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-10\">10～11<\/a><\/td>\n<td>结果 → 历史输出。选 left_reaction_x 后勾选公共变量，再排除第三个视口<\/td>\n<td>三库交集为空，清除隐藏选择，禁止绘制和另存为。排除后恢复三个公共变量，反力不会被保留<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-12\">12～13<\/a><\/td>\n<td>点击名称过滤器旁的问号，输入 <code>*_mean<\/code>，改为 <code>left*<\/code>，再清空。关闭场输出同步但保留视口联动<\/td>\n<td>列表依次有两项、零项、三项。关闭场输出同步不改变历史变量交集<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-14\">14～15<\/a><\/td>\n<td>巡览暂时移走视口一的历史副本，在视口二将 ux_right 另存为。随后用临时表头模拟视口一的同名实部和虚部，重选公共变量<\/td>\n<td>文件不可用时停止保存，提示视口一。复数列与实数列不匹配，列表仅保留 T_mean 和 sxx_mean。故障注入只操作临时目录<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-16\">16～17<\/a><\/td>\n<td>恢复历史副本，选择 ux_right，另存为 Right。重新纳入视口三后关闭筛选<\/td>\n<td>Right 有七点。第 2 秒约为 1.598×10⁻⁶ m，来自 Mechanical / Run。三库交集再次为空，关闭筛选后当前作业有六项<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-18\">18～19<\/a><\/td>\n<td>排除视口三，工具 → XY 数据 → 创建 → 结果数据库历史输出。开启公共变量，依次多选 ux_right 和 T_mean 并绘制<\/td>\n<td>视口二绘制两条临时曲线，顺序与选择一致，另存的 Right 保留。每条曲线均有七个时刻。两变量量纲不同，按曲线样本核对<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AA-20\">20<\/a><\/td>\n<td>交换 → MCP 只读自测<\/td>\n<td>作业编号与归档一致，跨模型后旧会话失效。当前 Mechanical 模型的两个作业可回读，模型修订号未因筛选而改变<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"可重复验证\">可重复验证<\/h2>\n<p>从仓库根目录运行。解压总包后，安装 Python 3 及 NetCDF 的 <code>ncdump<\/code> 即可单独运行最后一行。<a href=\"../../tests/verify_common_outputs.py\">复算脚本<\/a>复用<a href=\"../../tests/verify_linked_fields.py\">归档读取函数<\/a>，按三个源文件重建节点变量和历史列交集。比较 21 组列表、21 组视口末帧读数及 21 个保存或临时曲线样本。位移极值在两个 Run 中读 X 分量，在 Push 中读 Z 分量。体内节点与所有场分量未逐点比对。<\/p>\n<pre class=\"sh\"><code>ctest --test-dir build -R &#39;^gmp_native_input$&#39; --output-on-failure\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=cae_ui_e07_common_outputs GMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot; ./build/gmp_ise\npython3 -B tests/verify_common_outputs.py<\/code><\/pre>\n<h2 id=\"手册依据与待验范围\">手册依据与待验范围<\/h2>\n<p>Abaqus/CAE 2025 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm\">历史输出读取<\/a>给出两个入口、名称过滤、联动公共列表和当前视口绘制流程。<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm\">联动视口<\/a>说明场输出只同步到具有该变量的数据库。场输出对话框的公共变量开关是本项目扩展，仍需实机确认对应位置。<\/p>\n<p>本轮在 macOS 使用归档 Exodus 和 CSV。历史公共项按完整列名、时间或频率轴、实数或复数表示比较。名称相同不保证物理单位相同，未执行跨单位换算。真实 ODB 的位置描述、截面点、跨单位时间同步及 Windows 与 Abaqus 双端一致性仍待核验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

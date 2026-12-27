@@ -790,25 +790,70 @@ void CaeViewports::fieldOutput() {
       if (on)
         updateComponents();
     });
+  auto common = new QCheckBox("仅显示联动视口的公共变量");
+  common->setObjectName("fieldCommon");
+  layout->addWidget(common);
+  auto notice = new QLabel("没有符合条件的变量");
+  notice->setObjectName("fieldEmpty");
+  layout->addWidget(notice);
   auto filterRows = [=] {
+    const auto ids = outputPeers(false);
+    common->setEnabled(!ids.isEmpty());
+    const bool shared = common->isEnabled() && common->isChecked();
+    for (auto box : {primary, deformation}) {
+      QListWidgetItem *first = nullptr;
+      for (int i = 0; i < box->count(); ++i) {
+        auto row = box->item(i);
+        auto name = row->data(Qt::UserRole).toString();
+        auto key = box == primary ? name : "P:" + name;
+        bool visible = true;
+        if (shared) {
+          const int width = fieldWidth(v, key);
+          visible = width && std::all_of(ids.cbegin(), ids.cend(), [&](int id) {
+                      auto other = peers[id].viewer;
+                      auto source = box == primary ? other->array_combo_
+                                                   : other->deform_vector_;
+                      return source->findData(name) >= 0 &&
+                             fieldWidth(other, key) == width;
+                    });
+        }
+        row->setHidden(!visible);
+        if (visible && !first)
+          first = row;
+      }
+      if (!box->currentItem() || box->currentItem()->isHidden())
+        box->setCurrentItem(first);
+    }
+    QSet<QString> sharedSymbols;
+    if (shared) {
+      auto names = symbolNames(v);
+      sharedSymbols = QSet<QString>(names.cbegin(), names.cend());
+      for (int id : ids) {
+        names = symbolNames(peers[id].viewer);
+        sharedSymbols.intersect(QSet<QString>(names.cbegin(), names.cend()));
+      }
+    }
     location->setEnabled(filter->isChecked());
     QTreeWidgetItem *first = nullptr;
     for (int i = 0; i < list->topLevelItemCount(); ++i) {
       auto row = list->topLevelItem(i);
       auto key = row->data(0, Qt::UserRole).toString();
-      row->setHidden(filter->isChecked() &&
-                     tensor::atNodes(key) != (location->currentIndex() == 0));
+      row->setHidden((shared && !sharedSymbols.contains(key)) ||
+                     (filter->isChecked() &&
+                      tensor::atNodes(key) != (location->currentIndex() == 0)));
       if (!first && !row->isHidden())
         first = row;
     }
     if (!list->currentItem() || list->currentItem()->isHidden())
       list->setCurrentItem(first);
-    refresh();
   };
   connect(filter, &QCheckBox::toggled, dialog, filterRows);
   connect(location, &QComboBox::currentIndexChanged, dialog, filterRows);
   connect(list, &QTreeWidget::currentItemChanged, dialog, refresh);
+  connect(common, &QCheckBox::toggled, dialog, filterRows);
+  connect(&outputLinks, &QTimer::timeout, dialog, filterRows);
   filterRows();
+  refresh();
   auto buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel);
@@ -827,9 +872,12 @@ void CaeViewports::fieldOutput() {
                  : tabs->currentIndex() == 1
                      ? deformation->currentItem() != nullptr
                      : list->currentItem() != nullptr;
+    notice->setVisible(!valid);
     apply->setEnabled(valid);
     ok->setEnabled(valid);
   };
+  for (auto box : {primary, deformation})
+    connect(box, &QListWidget::currentItemChanged, dialog, enabled);
   connect(tabs, &QTabWidget::currentChanged, dialog, enabled);
   connect(list, &QTreeWidget::currentItemChanged, dialog, enabled);
   if (selected.visible())
@@ -844,10 +892,14 @@ void CaeViewports::fieldOutput() {
       auto chosen = tabs->currentIndex() == 0 ? primary : deformation;
       auto key = chosen->currentItem()->data(Qt::UserRole);
       int i = source->findData(key);
-      if (i >= 0)
-        source->setCurrentIndex(i);
+      if (i < 0)
+        return;
       if (tabs->currentIndex() == 1)
         chooseDeformation(key.toString());
+      else if (i == source->currentIndex())
+        syncPrimary();
+      else
+        source->setCurrentIndex(i);
       return;
     }
     auto id = list->currentItem()->data(0, Qt::UserRole).toString();

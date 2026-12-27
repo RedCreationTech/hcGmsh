@@ -1,0 +1,6 @@
+cae_ui_e07_common_outputs
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+E07AA PASS field and history intersections, exclusions, reapply, plot order, saved samples and MCP
+cae_ui_e07_common_outputs PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.41 sec
+E07AA PASS 21 lists, 21 viewport readings, 21 XY samples
