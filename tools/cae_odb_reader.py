@@ -377,7 +377,62 @@ def columns(name, spec):
                 yield "__gmp_" + ("E" if engineering else "T") + axis + "." + prefix + coord
 
 
-def field_data(field, spec, index):
+class SectionData:
+    """Map ODB section points by category and number, not row or output order."""
+    def __init__(self, assembly, blocks):
+        self.elements, self.categories, self.frames = {}, {}, []
+        self.saved = set()
+        definitions = {}
+        for owner, instance in assembly.instances.items():
+            for element in instance.elements:
+                if not element.type.startswith(("S3", "S4")):
+                    continue
+                category = getattr(element, "sectionCategory", None)
+                if category is not None and len(category.sectionPoints):
+                    definitions[owner, element.label] = category
+        next_id = 1
+        for b, block in enumerate(blocks.values(), 1):
+            for row, (key, _) in enumerate(block):
+                source = definitions.get(key)
+                if source is None:
+                    continue
+                if source.name not in self.categories:
+                    pts = {}
+                    for pt in sorted(source.sectionPoints, key=lambda x: x.number):
+                        pts[pt.number] = dict(id=next_id, number=pt.number,
+                                              label=pt.description or str(pt.number))
+                        next_id += 1
+                    counts = {}
+                    for pt in pts.values():
+                        counts[pt["label"]] = counts.get(pt["label"], 0) + 1
+                    for pt in pts.values():
+                        if counts[pt["label"]] > 1:
+                            pt["label"] += " (#%d)" % pt["number"]
+                    bottom = next((pt for pt in pts.values() if pt["label"].upper().startswith("SNEG")),
+                                  next(iter(pts.values())))
+                    self.categories[source.name] = dict(points=pts, bottom=bottom["id"])
+                self.elements[key] = b, row, self.categories[source.name]
+
+    def point(self, key, value):
+        if key not in self.elements:
+            return 0
+        pt = getattr(value, "sectionPoint", None)
+        if pt is None:
+            return 0
+        point = self.elements[key][2]["points"][pt.number]["id"]
+        self.saved.add(point)
+        return point
+
+    def report(self):
+        categories = []
+        for name, category in self.categories.items():
+            points = [p for p in category["points"].values() if p["id"] in self.saved]
+            if points:
+                categories.append(dict(name=name, points=points))
+        return dict(categories=categories, frames=self.frames) if categories else {}
+
+
+def field_data(field, spec, index, sections, stream):
     point, labels, vector, complex_field, tensor = spec
     if not point:
         from abaqusConstants import CENTROID
@@ -386,22 +441,38 @@ def field_data(field, spec, index):
     stride = 3 if vector else width
     out = [array("d", [0.]) * len(index) for _ in range(stride * (2 if complex_field else 1) + (6 if tensor else 0))]
     seen = bytearray(len(index))
+    # .e retains the default location for stand-alone readers. Store alternate
+    # centroids separately by solver row, never average through thickness.
+    first = stream.tell()
+    record = struct.Struct(">III%dd" % len(out))
+    saved = set()
     for item in field.values:
         if str(item.position) != ("NODAL" if point else "CENTROID"):
             continue
         key = (item.instance.name, item.nodeLabel if point else item.elementLabel)
         i = index[key]
-        if seen[i]:
+        layer = sections.point(key, item) if not point else 0
+        if layer:
+            if seen[i] == 1 or (i, layer) in saved:
+                raise ValueError("Duplicate section sample at %s" % (key,))
+            saved.add((i, layer))
+            seen[i] = 2
+        elif seen[i]:
             raise ValueError("Multiple values or section points at %s" % (key,))
-        seen[i] = 1
+        else:
+            seen[i] = 1
         if i % 16384 == 0:
             check_cancel()
+        values_out = [0.] * len(out) if layer else None
         double = str(item.precision) == "DOUBLE_PRECISION"
         if tensor:
             matrix = getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None)
             axes = check_axes(matrix, key)
             for k in range(6):
-                out[k-6][i] = axes[k//3][k%3]
+                if layer:
+                    values_out[k-6] = axes[k//3][k%3]
+                else:
+                    out[k-6][i] = axes[k//3][k%3]
         parts = [item.dataDouble if double else item.data]
         if complex_field:
             parts.append(item.conjugateDataDouble if double else item.conjugateData)
@@ -411,10 +482,26 @@ def field_data(field, spec, index):
             if len(values) != width or not all(map(math.isfinite, values)):
                 raise ValueError("Invalid field components at %s" % (key,))
             for j, v in enumerate(values):
-                out[part * stride + j][i] = v
+                if layer:
+                    values_out[part * stride + j] = v
+                else:
+                    out[part * stride + j][i] = v
+        if layer:
+            b, row, category = sections.elements[key]
+            stream.write(record.pack(b, row, layer, *values_out))
+            if layer == category["bottom"]:
+                for col, value in zip(out, values_out):
+                    col[i] = value
+    if saved:
+        for key, (b, row, category) in sections.elements.items():
+            i = index[key]
+            if seen[i] != 1 and (i, category["bottom"]) not in saved:
+                for col in out:
+                    col[i] = math.nan
+                seen[i] = 2
     if not all(seen):
         raise ValueError("Incomplete spatial coverage in " + field.name)
-    return out
+    return out, first
 
 
 def node_basis(kind, a, b, point):
@@ -785,6 +872,13 @@ def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
 
 def integration_points(kind):
     """Abaqus IP order in VTK parametric space (not brick connectivity order)."""
+    if kind in ("S4R", "S4RT", "S4R5"):
+        return ((.5, .5, 0.),)
+    if kind in ("S3", "S3R", "S3RT"):
+        return ((1./3, 1./3, 0.),)
+    if kind == "S4":
+        g = (.5 - .5/math.sqrt(3), .5 + .5/math.sqrt(3))
+        return tuple((x, y, 0.) for y in g for x in g)
     if kind in ("C3D8R", "C3D8RH", "C3D8RT"):
         return ((.5, .5, .5),)
     if kind in ("C3D8", "C3D8I", "C3D8H", "C3D8T", "C3D8IH"):
@@ -798,7 +892,7 @@ def integration_points(kind):
     return ()
 
 
-def material_directions(frame, rows, stream):
+def material_directions(frame, rows, stream, sections):
     """Save only explicit integration point directions, never extrapolated axes."""
     record = struct.Struct(">III12f")
     start = stream.tell()
@@ -821,29 +915,31 @@ def material_directions(frame, rows, stream):
                 if str(item.position) != "INTEGRATION_POINT":
                     continue
                 key = item.instance.name, item.elementLabel
-                if key in written or key not in rows:
+                layer = sections.point(key, item)
+                sample = key, layer
+                if sample in written or key not in rows:
                     continue
                 block, row, points = rows[key]
-                if key not in grouped:
+                if sample not in grouped:
                     # Avoid retaining an ODB object or 9 Python floats per point.
-                    grouped[key] = [None] * len(points) if points else None
-                buffer = grouped[key]
+                    grouped[sample] = [None] * len(points) if points else None
+                buffer = grouped[sample]
                 if buffer is None:
                     continue
                 number = item.integrationPoint
                 double = str(item.precision) == "DOUBLE_PRECISION"
                 axes = getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None)
-                # Repeated IP numbers across plies cannot be collapsed to one triad.
+                # Require a complete set per layer, independent of other plies.
                 if (not number or not 1 <= number <= len(points) or
                         buffer[number-1] or axes is None or not len(axes)):
-                    grouped[key] = None
+                    grouped[sample] = None
                     continue
                 try:
                     axes = check_axes(axes, key)
                 except ValueError:
-                    grouped[key] = None
+                    grouped[sample] = None
                     continue
-                buffer[number-1] = record.pack(block, row, number, *points[number-1],
+                buffer[number-1] = (integer(layer) if sections.elements else b"") + record.pack(block, row, number, *points[number-1],
                                                *(x for axis in axes for x in axis))
         except InterruptedError:
             raise
@@ -857,7 +953,7 @@ def material_directions(frame, rows, stream):
                 continue
             written.add(key)
             stream.writelines(buffer)
-        if len(written) == len(rows):
+        if not sections.elements and len(written) == len(rows):
             break
     return [start, stream.tell(), skipped]
 
@@ -925,6 +1021,7 @@ def convert(odb, target, deck=None):
     catalog, unavailable = {}, set()
     direction_offsets = []
     material_offsets = []
+    sections = SectionData(odb.rootAssembly, blocks)
     # The original block/row is stable through display-group extraction.
     rules = {name: integration_points(name) for name in types}
     material_rows = {}
@@ -940,9 +1037,28 @@ def convert(odb, target, deck=None):
     def records():
         for i, frame in enumerate(frames):
             check_cancel()
+            section_frame = []
+            sections.frames.append(section_frame)
             row, extra = [[float(i)]], []
             for name, spec in specs.items():
-                vals = field_data(frame.fieldOutputs[name], spec, nodes if spec[0] else cells)
+                vals, start = field_data(frame.fieldOutputs[name], spec, nodes if spec[0] else cells,
+                                         sections, layers)
+                if layers.tell() != start:
+                    # VTK groups XYZ columns into one vector.
+                    columns_out = list(columns(name, spec))
+                    keys = []
+                    while columns_out:
+                        col = columns_out.pop(0)
+                        width = 1
+                        if col.endswith("X") and columns_out[:2] == [col[:-1]+"Y", col[:-1]+"Z"]:
+                            width, col = 3, col[:-1]
+                            del columns_out[:2]
+                        keys.append([col, width])
+                    section_frame.append(dict(start=start, end=layers.tell(), arrays=keys,
+                        dual=any(str(loc.position) == "INTEGRATION_POINT"
+                                 for loc in frame.fieldOutputs[name].locations)))
+                    unavailable.add(name)
+                    catalog.pop("C:" + name, None)
                 point, labels, vector, complex_field, tensor = spec
                 if name not in unavailable:
                     key = ("P:" if point else "C:") + name
@@ -977,10 +1093,11 @@ def convert(odb, target, deck=None):
             if directions:
                 direction_offsets.append(f.tell()+8+(len(row)-1)*8*len(nodes))
             if material_rows:
-                material_offsets.append(material_directions(frame, material_rows, orientations))
+                material_offsets.append(material_directions(frame, material_rows, orientations, sections))
             yield row + directions + extra
 
     with target.open("xb") as f, target.with_suffix(".contributions").open("xb") as contributions, \
+            target.with_suffix(".sections").open("xb") as layers, \
             target.with_suffix(".orient").open("xb") as orientations:
         db.write(f, records())
     return dict(steps=steps, nodal_count=count, nodal_error=error, deck_files=files,
@@ -992,6 +1109,7 @@ def convert(odb, target, deck=None):
                 systems=datum_systems(odb.rootAssembly),
                 elements=dict(display_elements(odb, blocks, cells, types),
                               value_fields=catalog, material_offsets=material_offsets,
+                              section_axes=bool(sections.elements), sections=sections.report(),
                               coordinate_offsets=db.offsets[coordinate_start:coordinate_start+3],
                               direction_offsets=direction_offsets,
                               connectivity=[[db.offsets[j], len(block[0][1])]

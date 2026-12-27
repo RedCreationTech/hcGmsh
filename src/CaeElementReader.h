@@ -1,15 +1,20 @@
 #pragma once
 
+#include "CaeSectionState.h"
 #include <limits>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #include <vtkCellData.h>
 #include <vtkExodusIIReader.h>
 #include <vtkExtractCells.h>
 #include <vtkIdTypeArray.h>
+#include <vtkInformation.h>
+#include <vtkInformationVector.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
+#include <vtkStreamingDemandDrivenPipeline.h>
 #include <vtkUnstructuredGrid.h>
 
 namespace gmp {
@@ -19,6 +24,7 @@ class CaeElementReader final : public vtkExodusIIReader {
 public:
   static CaeElementReader *New();
   vtkTypeMacro(CaeElementReader, vtkExodusIIReader);
+  std::unique_ptr<CaeSectionState> sections;
   using Indices = std::vector<vtkIdType>;
   using Rows = std::map<int, Indices>;
   const Rows &cellRows() const { return rows; }
@@ -81,11 +87,21 @@ private:
   int RequestData(vtkInformation *info, vtkInformationVector **input,
                   vtkInformationVector *output) override {
     const int ok = Superclass::RequestData(info, input, output);
-    if (!ok ||
-        (rows.empty() && nodes.empty() && !GetGenerateImplicitNodeIdArray()))
+    if (!ok || (!sections && rows.empty() && nodes.empty() &&
+                !GetGenerateImplicitNodeIdArray()))
       return ok;
     auto data = vtkMultiBlockDataSet::GetData(output, 0);
     auto blocks = vtkMultiBlockDataSet::SafeDownCast(data->GetBlock(0));
+    if (sections) {
+      auto time = vtkStreamingDemandDrivenPipeline::UPDATE_TIME_STEP();
+      auto metadata = output->GetInformationObject(0);
+      int frame =
+          metadata->Has(time) ? int(metadata->Get(time)) : GetTimeStep();
+      if (!blocks || !sections->populate(blocks, frame)) {
+        data->Initialize();
+        return 0;
+      }
+    }
     // The ODB converter assigns contiguous, one-based block IDs in file order.
     for (const auto &[id, keep] : rows) {
       if (id < 1 || !extract(blocks, id - 1, keep)) {

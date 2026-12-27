@@ -1,0 +1,8 @@
+{
+  "fixture": "Simulated odbAccess, conventional shells with two section categories and different saved points",
+  "instances": ["West-1", "East-1"],
+  "labels": [101,102,103,104,105,106,107,108],
+  "shells": {"Laminate-A": {"1": "SNEG", "3": "Ply-Core", "5": "SPOS"},
+             "Laminate-B": {"2": "SNEG", "8": "SPOS"}},
+  "steps": {"Load": [[0,0],[0.5,1],[1,2]], "Release": [[0,3],[1,4]]}
+}

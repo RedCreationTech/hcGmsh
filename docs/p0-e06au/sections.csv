@@ -1,0 +1,14 @@
+stage,frame,side,west,east,min,max,legend
+default,1,front,101,112,101,112,S11|1 SNEG|2 SNEG
+core,1,front,103,112,103,112,S11|3 Ply-Core|2 SNEG
+cancel,1,front,103,112,103,112,S11|3 Ply-Core|2 SNEG
+upper,1,front,105,118,105,118,S11|5 SPOS|8 SPOS
+front,1,front,105,118,103,118,S11|3 Ply-Core / 5 SPOS|2 SNEG / 8 SPOS
+back,1,back,103,112,103,118,S11|3 Ply-Core / 5 SPOS|2 SNEG / 8 SPOS
+nextBack,2,back,203,212,203,218,S11|3 Ply-Core / 5 SPOS|2 SNEG / 8 SPOS
+nextFront,2,front,205,218,203,218,S11|3 Ply-Core / 5 SPOS|2 SNEG / 8 SPOS
+absent,3,front,nan,nan,303,312,S11|3 Ply-Core / 5 SPOS|2 SNEG / 8 SPOS
+retained,3,back,303,312,303,312,S11|3 Ply-Core / 5 SPOS|2 SNEG / 8 SPOS
+empty,3,back,nan,nan,0,1,S11|5 SPOS|8 SPOS|No data
+restored,1,back,105,118,105,118,S11|5 SPOS|8 SPOS
+common,1,back,101,112,101,112,S11|1 SNEG|2 SNEG

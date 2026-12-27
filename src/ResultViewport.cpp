@@ -204,7 +204,6 @@ void ResultViewport::set_exodus_file(const QString& path) {
   if (!host_->geom_) {
     host_->geom_ = vtkSmartPointer<ComplexGeometry>::New();
   }
-  emit host_->resultGeometryReady();
   if (!host_->block_pad_) {
     host_->block_pad_ = vtkSmartPointer<vtkPadPartialBlockArrays>::New();
   }
@@ -224,6 +223,7 @@ void ResultViewport::set_exodus_file(const QString& path) {
     style_scalar_bar(host_->scalar_bar_);
     position_scalar_bar(host_->scalar_bar_, host_->scalar_bar_pos_);
   }
+  emit host_->resultGeometryReady();
   host_->mapper_->SetLookupTable(host_->lut_);
   host_->block_pad_->SetInputConnection(host_->reader_->GetOutputPort());
   host_->geom_->SetInputConnection(host_->block_pad_->GetOutputPort());
@@ -507,6 +507,12 @@ void ResultViewport::on_array_changed(int index) {
       }
     }
     array->GetFiniteRange(field_range_, component);
+    if (host_->mode_ == VtkViewer::DataMode::Exodus) {
+      auto reader = CaeElementReader::SafeDownCast(host_->reader_);
+      if (reader && reader->sections) {
+        suffix += reader->sections->configure(is_point ? QByteArray() : colorName, component, field_range_);
+      }
+    }
     if (!std::isfinite(field_range_[0]) || !std::isfinite(field_range_[1]) ||
         field_range_[0] > field_range_[1]) {
       field_range_[0] = 0.;
@@ -530,7 +536,7 @@ void ResultViewport::on_array_changed(int index) {
     host_->apply_lookup_table();
     if (host_->scalar_bar_) {
       const auto title = magnitude ? QString("|%1|").arg(name) + suffix
-                                   : vector ? name + QString::number(primary_component_ + 1) + suffix : name;
+                                   : vector ? name + QString::number(primary_component_ + 1) + suffix : name + suffix;
       host_->scalar_bar_->SetTitle(title.toUtf8().constData());
       host_->scalar_bar_->SetLookupTable(host_->mapper_->GetLookupTable());
     }
@@ -597,7 +603,7 @@ void ResultViewport::populate_arrays() {
   if (cd) {
     for (int i = 0; i < cd->GetNumberOfArrays(); ++i) {
       const char* name = cd->GetArrayName(i);
-      if (name) {
+      if (name && !QByteArray(name).startsWith("__gmp_section_")) {
         host_->array_combo_->addItem(QString("Cell: %1").arg(label("C:", name)),
                                      QString("C:%1").arg(name));
       }

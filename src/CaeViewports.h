@@ -582,6 +582,7 @@ class CaeViewports final : public QObject {
   QHash<VtkViewer *, std::shared_ptr<SymbolLayer>> materialLayers;
   QPointer<QDialog> materialDialog;
   void materialOptions();
+  QPointer<QDialog> sectionDialog;
   void removeMaterial(VtkViewer *);
   void drawMaterial(VtkViewer *, bool);
   bool materialData(VtkViewer *, vtkPolyData *, bool);
@@ -1520,6 +1521,7 @@ public:
     historyJob = name;
     historyOutput();
   }
+  void sectionPoints();
   void fieldOutput();
   void bindSymbols(QCheckBox *);
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)

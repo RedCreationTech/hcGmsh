@@ -34,8 +34,10 @@ bool CaeViewports::materialData(VtkViewer *v, vtkPolyData *out,
     return warn(
         "当前帧没有可用的积分点材料方向。请检查单元类型、截面点和方向输出。");
   QFile file(db->directory.filePath("fields.orient"));
+  const bool layered = db->elements["section_axes"].toBool();
+  const int stride = layered ? 64 : 60;
   if (!file.open(QIODevice::ReadOnly) || start < 0 || end < start ||
-      (end - start) % 60 || end > file.size() || !file.seek(start))
+      (end - start) % stride || end > file.size() || !file.seek(start))
     return warn("积分点方向记录不完整。");
   auto blocks =
       vtkMultiBlockDataSet::SafeDownCast(v->reader_->GetOutput()->GetBlock(0));
@@ -103,7 +105,10 @@ bool CaeViewports::materialData(VtkViewer *v, vtkPolyData *out,
   QDataStream stream(&file);
   stream.setFloatingPointPrecision(QDataStream::SinglePrecision);
   std::vector<double> weights;
-  for (qint64 pos = start; pos < end; pos += 60) {
+  for (qint64 pos = start; pos < end; pos += stride) {
+    quint32 layer = 0;
+    if (layered)
+      stream >> layer;
     quint32 b, row, ip;
     stream >> b >> row >> ip;
     double natural[3];
@@ -115,6 +120,9 @@ bool CaeViewports::materialData(VtkViewer *v, vtkPolyData *out,
         stream >> x;
     if (stream.status() != QDataStream::Ok || !b || b > visible.size())
       return warn("积分点方向记录损坏。");
+    if (layer &&
+        (!reader->sections || !reader->sections->selected.active(layer)))
+      continue;
     auto &g = visible[b - 1];
     if (!g.grid)
       continue;

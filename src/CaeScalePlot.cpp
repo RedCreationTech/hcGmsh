@@ -209,6 +209,17 @@ void CaeViewports::watchScale(VtkViewer *v) {
               return;
             v->setProperty("caeOdbSource",
                            odbFiles.contains(v->current_file()));
+            if (auto db = odbFiles.value(v->current_file())) {
+              auto data = db->elements["sections"].toObject();
+              auto reader = CaeElementReader::SafeDownCast(v->reader_);
+              if (reader && !data.isEmpty()) {
+                reader->sections = std::make_unique<CaeSectionState>();
+                reader->sections->init(
+                    data, db->directory.filePath("fields.sections"),
+                    v->renderer_, v->mapper_);
+                reader->Modified();
+              }
+            }
             geometry->form = repo->numericForm();
             auto configure = [this, v, repo](ComplexGeometry *geometry) {
               const auto source = v->current_file();

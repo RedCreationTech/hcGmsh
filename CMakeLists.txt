@@ -213,6 +213,7 @@ add_executable(gmp_ise
   src/CaeTensorSymbols.cpp
   src/CaeShapePlot.cpp
   src/CaeMaterialPlot.cpp
+  src/CaeSectionPoints.cpp
   src/CaeScalePlot.cpp
   src/CaeComplexField.cpp
   src/CaeMovingFrame.cpp

@@ -7598,6 +7598,9 @@ public:
     auto fields = resultMenu->addAction("场输出…");
     fields->setObjectName("resultFieldOutput");
     connect(fields, &QAction::triggered, panes, &CaeViewports::fieldOutput);
+    auto sections = resultMenu->addAction("截面点…");
+    sections->setObjectName("resultSectionPoints");
+    connect(sections, &QAction::triggered, panes, &CaeViewports::sectionPoints);
     auto historyAction = resultMenu->addAction("历史输出…");
     historyAction->setObjectName("resultHistoryAction");
     connect(historyAction, &QAction::triggered, panes,

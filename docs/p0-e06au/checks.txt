@@ -1,0 +1,9 @@
+cae_ui_e06_section_points
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AU PASS categories, intersection, centroid values, camera, layers, missing frame, axes, MCP
+cae_ui_e06_section_points PASS
+E06AU PASS 13 mapper states, 23 section samples, 23 IP bases, 2 categories, 5 frames
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AT PASS integration point triads, two shapes, styling, groups, frame recovery, overlay, MCP
+cae_ui_e06_material_axes PASS
+E06AT PASS 15 nonempty states, 1682 axes, IP interpolation, local directions, colors and density

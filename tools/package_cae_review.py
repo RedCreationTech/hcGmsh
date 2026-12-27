@@ -137,6 +137,7 @@ VOLUMES = [
     ("p0-e06ar", "E06AR", "隐藏参考节点后的随动坐标系", "跨实例筛选反力与角位移，核对三点轴、圆心、单节点转角、空组及共线恢复。"),
     ("p0-e06as", "E06AS", "单元形心矢量符号", "按形心绘制实数热流与复数矢量，核对局部轴变换、谐波、形状叠加和实例筛选。"),
     ("p0-e06at", "E06AT", "积分点材料方向", "切换未变形、变形和叠加形状，核对三轴样式、积分点位置、实例隔离与缺帧恢复。"),
+    ("p0-e06au", "E06AU", "常规壳截面点", "按类别选择底部、顶部或两面，核对共用位置、芯层、两面云图、材料轴和缺帧恢复。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -303,6 +304,7 @@ def build():
                   ROOT / "tests/verify_moving_groups.py", DOCS / "p0-e06ar/groups.xml",
                   ROOT / "tests/verify_cell_vectors.py",
                   ROOT / "tests/verify_material_axes.py", DOCS / "p0-e06at/odb.orient",
+                  ROOT / "tests/verify_section_points.py", DOCS / "p0-e06au/odb.orient", DOCS / "p0-e06au/odb.sections",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

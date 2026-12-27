@@ -42,6 +42,7 @@
 | A36 | P1 [随动坐标系](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ResCsys-sb.htm) · [结果变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 用不同实例的同号节点定义随动轴，隐藏参考点后核对倍率、输出分量、空组和共线恢复。 | [E06AR 复测](p0-e06ar/verification.md) · 正俯视模拟双实例通过，多屏缩放、真实库和双端待核 |
 | A37 | P1 [符号变量](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ressymboltabbtn.htm) · [结果变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 在单元形心显示实数和复数矢量，按局部轴比较合量和分量，核对倍率、谐波、叠加与隔离。 | [E06AS 复测](p0-e06as/verification.md) · 模拟双实例通过，材料方向、积分点、真实库和双端待核 |
 | A38 | P1 [材料方向绘图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-matorientproduce.htm) · [三轴选项](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-matorienttriadcolor.htm) | 在未变形形状、变形形状或两者上绘制积分点材料轴。选择轴、颜色、尺寸、基准和密度，切换帧、显示组和绘图状态。 | [E06AT 复测](p0-e06at/verification.md) · 模拟 C3D8、C3D8R 通过，其他单元、截面点、复合铺层与双端待核 |
+| A39 | P1 [按类别选择截面点](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resvisvariableshelldb.htm) | 结果 → 截面点 → 类别。多选时只列共同位置。常规壳双面云图随视角切换，材料方向取底部。应用更新图例，取消未应用的编辑。 | [E06AU 复测](p0-e06au/verification.md) · 模拟 S4R 通过，包络、按铺层选择、真实库及双端待核 |
 
 ## 后续核验范围
 

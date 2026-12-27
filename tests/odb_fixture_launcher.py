@@ -119,6 +119,32 @@ def add_tensors(frame, instances, angles, scale, broken):
     frame.fieldOutputs.update(E=tensor("E", True), S=tensor("S", False))
 
 
+def add_shells(f, instances, amp):
+    def subset(position, readOnly):
+        assert readOnly and position in ("CENTROID", "INTEGRATION_POINT")
+        rows = []
+        for j, part in enumerate(instances.values()):
+            for cell in part.elements:
+                for pt in cell.sectionCategory.sectionPoints:
+                    if amp == 3 and pt.description == "SPOS":
+                        continue
+                    value = amp * 100 + j * 10 + pt.number
+                    values = (value, -value, 0., value/2)
+                    axes = orientation(10 * pt.number + amp)
+                    row = dict(instance=part, elementLabel=cell.label, position=position,
+                               integrationPoint=1, sectionPoint=pt)
+                    if j:
+                        rows.append(Obj(**row, precision="SINGLE_PRECISION", data=values,
+                                        localCoordSystem=axes))
+                    else:
+                        rows.append(Obj(**row, precision="DOUBLE_PRECISION", dataDouble=values,
+                                        localCoordSystemDouble=axes))
+        return Obj(name="S", values=rows[::-1])
+    f.fieldOutputs["S"] = Obj(name="S", type="TENSOR_3D_PLANAR", isComplex=False,
+        locations=[Obj(position="INTEGRATION_POINT")],
+        componentLabels=("S11", "S22", "S33", "S12"), getSubset=subset)
+
+
 def add_value_tensors(f, instances, cases, amp):
     # A rearranged field with local axes at ELEMENT_NODAL, intentionally
     # distinct from the centroid. Mix the two precision accessors.
@@ -223,9 +249,21 @@ def open_odb(path, readOnly):
             time.sleep(.04)
     instances = {k: bricks(k, i, data) if "bricks" in data else instance(k, i, data["labels"])
                  for i, k in enumerate(data["instances"])}
+    if "shells" in data:
+        for part, (name, pts) in zip(instances.values(), data["shells"].items()):
+            part.nodes = part.nodes[:4]
+            cell = part.elements[0]
+            cell.type = "S4R"
+            cell.connectivity = cell.connectivity[:4]
+            cell.sectionCategory = Obj(name=name, sectionPoints=[
+                Obj(number=int(n), description=v) for n, v in pts.items()])
     steps = {k: Obj(description="模拟接口", domain="TIME", timePeriod=1.,
                     frames=[frame(t, a, instances) for t, a in rows])
              for k, rows in data["steps"].items()}
+    if "shells" in data:
+        for name, step in steps.items():
+            for f, (_, amp) in zip(step.frames, data["steps"][name]):
+                add_shells(f, instances, amp)
     if "tensor_cases" in data:
         for name, step in steps.items():
             for f, (_, amp) in zip(step.frames, data["steps"][name]):

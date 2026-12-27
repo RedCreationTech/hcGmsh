@@ -1,0 +1,125 @@
+{
+  "movie": "E06AU.mp4",
+  "sha256": "26193d85b7d43b41a9bc1325e2ee23d865a30902c7580d9130ab4b9dd1459c8e",
+  "groups": [
+    {
+      "id": "section_points",
+      "title": "壳单元截面点",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AU-01",
+      "group": "section_points",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.85
+    },
+    {
+      "id": "E06AU-02",
+      "group": "section_points",
+      "title": "选择壳单元应力 S11，切至 Load 步 0.5。两类壳均从 SNEG 取值",
+      "start": 3.85,
+      "end": 7.35
+    },
+    {
+      "id": "E06AU-03",
+      "group": "section_points",
+      "title": "结果 → 截面点。按类别显示底部、顶部位置及当前可用截面点",
+      "start": 7.35,
+      "end": 9.75
+    },
+    {
+      "id": "E06AU-04",
+      "group": "section_points",
+      "title": "同时选择两个类别的底部。交集只有 SNEG 和 SPOS，芯层仅在第一类可选",
+      "start": 9.75,
+      "end": 12.15
+    },
+    {
+      "id": "E06AU-05",
+      "group": "section_points",
+      "title": "单选第一类底部，改用芯层并应用。另一实例仍取底面",
+      "start": 12.15,
+      "end": 14.6
+    },
+    {
+      "id": "E06AU-06",
+      "group": "section_points",
+      "title": "改选顶部但不应用。取消关闭，保留上一次应用的芯层",
+      "start": 14.6,
+      "end": 17.05
+    },
+    {
+      "id": "E06AU-07",
+      "group": "section_points",
+      "title": "重新进入，选择顶部并确定。图例分别标明两个实例的截面点编号",
+      "start": 17.05,
+      "end": 19.65
+    },
+    {
+      "id": "E06AU-08",
+      "group": "section_points",
+      "title": "绘图 → 材料方向。在两个壳积分点上检查顶部局部坐标轴",
+      "start": 19.65,
+      "end": 22.05
+    },
+    {
+      "id": "E06AU-09",
+      "group": "section_points",
+      "title": "选择顶部和底部。材料方向按底部绘制，第一类取芯层，第二类取 SNEG",
+      "start": 22.05,
+      "end": 24.6
+    },
+    {
+      "id": "E06AU-10",
+      "group": "section_points",
+      "title": "返回未变形云图，正面显示顶部。两面共享同一色标范围",
+      "start": 24.6,
+      "end": 27.0
+    },
+    {
+      "id": "E06AU-11",
+      "group": "section_points",
+      "title": "翻转视角。常规壳背面显示芯层与底面，颜色和读数随面改变",
+      "start": 27.0,
+      "end": 29.4
+    },
+    {
+      "id": "E06AU-12",
+      "group": "section_points",
+      "title": "切至 Load 末帧并转回正面，检查两面的截面点与帧同步",
+      "start": 29.4,
+      "end": 31.8
+    },
+    {
+      "id": "E06AU-13",
+      "group": "section_points",
+      "title": "Release 首帧没有顶部数据。正面清除旧值，背面仍可读取",
+      "start": 31.8,
+      "end": 34.2
+    },
+    {
+      "id": "E06AU-14",
+      "group": "section_points",
+      "title": "仅选顶部，图例提示无数据。返回 Load 后两类顶部都恢复",
+      "start": 34.2,
+      "end": 37.35
+    },
+    {
+      "id": "E06AU-15",
+      "group": "section_points",
+      "title": "多选两类顶部位置，统一改用 SNEG。两类分别匹配各自的底面编号",
+      "start": 37.35,
+      "end": 39.8
+    },
+    {
+      "id": "E06AU-16",
+      "group": "section_points",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 39.8,
+      "end": 44.85
+    }
+  ]
+}
