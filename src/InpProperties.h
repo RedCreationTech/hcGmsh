@@ -37,6 +37,8 @@ struct InpProperties {
   };
   struct Solid {
     QString part, set, material;
+    int sourceLine = 0;
+    QString label;
   };
   QMap<QString, Elastic> materials;
   QList<Solid> sections;
@@ -66,6 +68,7 @@ struct InpProperties {
     Assignment a;
     QStringList sources;
     QSet<QString> used;
+    QMap<QString, int> lastCard;
     QList<int> owner;
     QSet<int> split;
     QMap<int, QList<int>> intersections;
@@ -83,7 +86,12 @@ struct InpProperties {
         const auto members = sets.constFind("E:" + name);
         require(members != sets.cend() && !members->isEmpty(),
                 "找不到截面的单元集 · " + name);
-        require(!used.contains(name), "同一单元集重复指派截面 · " + name);
+        // Distinct input cards are ordered assignments. Never duplicate a
+        // single card when expanding a part into its assembly instances.
+        require(!lastCard.contains(name) ||
+                    section.sourceLine > lastCard.value(name),
+                "同一截面记录被重复展开或顺序错误 · " + name);
+        lastCard[name] = section.sourceLine;
         used << name;
         int index = sources.size();
         sources << name;
@@ -221,7 +229,8 @@ struct InpProperties {
               (!part.isEmpty() && !name.match(part).hasMatch()))
             return fail(
                 "实体截面需要有效的单元集和材料，暂不映射方向等附加选项");
-          result.sections.append({part, set, options["MATERIAL"].toUpper()});
+          result.sections.append(
+              {part, set, options["MATERIAL"].toUpper(), line, {}});
           current.clear();
         } else
           current.clear();
@@ -260,9 +269,29 @@ struct InpProperties {
     for (auto &m : result.materials)
       if (!m.modulus)
         return fail("缺少弹性参数 " + m.name);
-    for (auto &s : result.sections)
+    QSet<QString> reserved, assigned;
+    for (auto &s : result.sections) {
       if (!result.materials.contains(s.material))
         return fail("找不到截面引用的材料 " + s.material);
+      s.label = s.part.isEmpty() ? s.set : s.part + "-" + s.set;
+      reserved.insert(s.label.toUpper());
+    }
+    // Keep original labels available even when a later ELSET is named A-2.
+    QMap<QString, int> suffix;
+    for (auto &s : result.sections) {
+      const auto base = s.label;
+      auto key = base.toUpper();
+      if (assigned.contains(key)) {
+        auto &n = suffix[key];
+        if (n == 0)
+          n = 1;
+        do {
+          s.label = base + "-" + QString::number(++n);
+        } while (reserved.contains(s.label.toUpper()) ||
+                 assigned.contains(s.label.toUpper()));
+      }
+      assigned.insert(s.label.toUpper());
+    }
     return result;
   }
 };

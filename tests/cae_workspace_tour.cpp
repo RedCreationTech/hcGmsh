@@ -58,7 +58,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "schedule",
                               "modelimport",
                               "forcehistory",
-                              "displacementhistory"}[scenario],
+                              "displacementhistory",
+                              "repeatsection"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -90,7 +91,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 16   ? "E07G"
+      qInfo().noquote() << (scenario == 17   ? "E07H"
+                            : scenario == 16 ? "E07G"
                             : scenario == 15 ? "E05F"
                             : scenario == 14 ? "E07D"
                             : scenario >= 12 ? "R13"
@@ -477,6 +479,102 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 17) {
+    project_path_ = dir + "/Repeated.gmp.yaml";
+    check(save_project(project_path_), "repeat project");
+    mark("文件 → 导入 → 模型。三单元同属 All，先指派钢，再指派铜");
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    auto dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e07-repeat.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"), "repeat import");
+    wait(1000);
+    auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    auto info = report->toPlainText();
+    check(info.contains("Bar-All-2") && info.contains("截面重叠 · 3 个单元") &&
+              info.indexOf("All → Steel") >= 0 &&
+              info.indexOf("All → Steel") < info.indexOf("All → Copper"),
+          info);
+    select("inpModelE", 2);
+    mark("查看源行号、两个截面名和重叠警告，选择 MPa 后导入");
+    report->find("Bar-All-2");
+    wait(1780);
+    button("inpModelOk");
+    wait(950);
+    auto verify = [&](bool overlap) {
+      check(child_count("Sections") == 2 && child_count("Materials") == 2,
+            "repeat count");
+      auto raw =
+          QJsonDocument::fromJson(params("Mesh")["inp_sets"].toByteArray())
+              .object();
+      check(raw["E:BEAM.ALL"].toArray() == QJsonArray{1, 2, 3} &&
+                raw["E:GMP_SHARED_1"] == raw["E:BEAM.ALL"],
+            "set retention " + QString::fromUtf8(QJsonDocument(raw).toJson()));
+      for (int i = 0; i < 2; ++i) {
+        auto mat = find_root_item("Materials")->child(i)->text(0);
+        auto block = params("Materials", i)["block"].toString();
+        bool winner = mat == (overlap ? "Copper" : "Steel");
+        check(winner ? block == "GMP_SHARED_1" : block.isEmpty(),
+              "effective " + mat + " " + block);
+      }
+      int count = 0;
+      for (auto issue : collect_workflow_issues())
+        if (issue.toMap()["code"] == "CELL_SECTION_OVERLAP")
+          ++count;
+      check(count == int(overlap), "overlap preflight");
+    };
+    verify(true);
+    module(2);
+    mark("截面指派管理器按创建顺序显示两行，黄色区域由最后一条铜指派控制");
+    button("sectionManager");
+    auto pick = [&](int r, QString status, int col) {
+      auto t = qobject_cast<QTableWidget *>(get("assignmentTable"));
+      check(t && t->rowCount() == 2 &&
+                t->item(r, 0)->text() == "GMP_SHARED_1" &&
+                t->item(r, 1)->text() == (r ? "Bar-All-2" : "Bar-All") &&
+                t->item(r, 2)->text() == (r ? "Copper" : "Steel") &&
+                t->item(r, 3)->text() == status,
+            "assignment " + status);
+      auto item = t->item(r, col);
+      t->scrollToItem(item);
+      wait(280);
+      click(t->viewport(), t->visualItemRect(item).center());
+      wait(940);
+    };
+    pick(0, "重叠 · 被覆盖", 0);
+    pick(1, "重叠 · 生效", 0);
+    check(viewer_->is_mesh_entity_preview_visible(3, 1), "same set highlight");
+    mark("抑制第二行，三单元切回钢。恢复后铜重新生效");
+    pick(1, "重叠 · 生效", 4);
+    verify(false);
+    pick(0, "已指派", 0);
+    pick(1, "已抑制", 4);
+    verify(true);
+    mark("再次抑制铜，保存重开。核对两条记录、原始集合、材料与预检");
+    pick(1, "重叠 · 生效", 4);
+    button("managerClose");
+    check(save_project(project_path_) && load_project(project_path_),
+          "reload same set");
+    verify(false);
+    module(2);
+    button("sectionManager");
+    pick(1, "已抑制", 0);
+    pick(0, "已指派", 0);
+    button("managerClose");
+    qInfo("E07H PASS source labels, 3 overlapping elements, suppression, "
+          "resume, preflight and reload");
+    mark("独立 MCP 读取重开的模型，核对会话、截面对象和版本");
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    module(8);
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("cae_ui_e07_repeat_section PASS");
+    return;
+  }
   if (scenario == 16) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");

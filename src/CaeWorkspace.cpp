@@ -5484,9 +5484,12 @@ class CaeWorkspace : public QObject {
       for (int i = 0; i < props.sections.size(); ++i) {
         const auto &section = props.sections[i];
         lines << QString("实体截面 %1 → %2 · %3")
-                     .arg(section.set,
-                          props.materials.value(section.material).name,
-                          source->assignment.sectionGroups[i].join("、"));
+                         .arg(section.set,
+                              props.materials.value(section.material).name,
+                              source->assignment.sectionGroups[i].join("、")) +
+                     QString(" · 第 %1 行 · %2")
+                         .arg(section.sourceLine)
+                         .arg(section.label);
       }
       if (source->assignment.overlapElements)
         lines << QString("截面重叠 · %1 "
@@ -5620,14 +5623,9 @@ class CaeWorkspace : public QObject {
             params["block"] = blocks.join(" ");
           add("Materials", it->name, params);
         }
-        QSet<QString> names;
         for (int i = 0; i < properties.sections.size(); ++i) {
           const auto &s = properties.sections[i];
-          const auto label = s.part.isEmpty() ? s.set : s.part + "-" + s.set;
-          if (names.contains(label.toUpper()))
-            return notice("截面名称冲突 · " + label);
-          names.insert(label.toUpper());
-          add("Sections", label,
+          add("Sections", s.label,
               {{"type", "SolidSection"},
                {"cae_section", true},
                {"material", properties.materials.value(s.material).name},
@@ -6279,9 +6277,7 @@ class CaeWorkspace : public QObject {
             for (const auto &s : props.sections) {
               ModelEdit section;
               section.kind = "Sections";
-              section.name = target + "-" +
-                             (s.part.isEmpty() ? QString() : s.part + "-") +
-                             s.set;
+              section.name = target + "-" + s.label;
               if (used.contains(section.name, Qt::CaseInsensitive)) {
                 notice("截面重名，整批未写入 · " + section.name);
                 return;

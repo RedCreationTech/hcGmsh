@@ -460,6 +460,31 @@ int main(int argc, char** argv) {
     qInfo("E07F PASS disjoint physical regions, dual instance, triple overlap, "
           "last assignment and name collision");
   }
+  {
+    QFile deck("tests/fixtures/cae/e07-repeat.inp");
+    CHECK(deck.open(QIODevice::ReadOnly));
+    auto raw = deck.readAll();
+    auto repeat = InpProperties::read(raw);
+    CHECK(repeat.error.isEmpty() && repeat.sections.size() == 2 &&
+          repeat.sections[0].label == "Bar-All" &&
+          repeat.sections[1].label == "Bar-All-2" &&
+          repeat.sections[1].sourceLine > repeat.sections[0].sourceLine);
+    auto plan = repeat.assign({{"E:L.ALL", {1, 2}}, {"E:R.ALL", {3}}},
+                              {{"L", "BAR"}, {"R", "BAR"}}, {1, 2, 3});
+    CHECK(plan.overlapElements == 3 && plan.groups.size() == 2 &&
+          plan.sectionGroups[0] == plan.sectionGroups[1] &&
+          plan.materialGroups["STEEL"].empty() &&
+          plan.materialGroups["COPPER"].size() == 2 &&
+          plan.physicalTags[1] != plan.physicalTags[3]);
+    raw.replace("*End Part",
+                "*Solid Section,elset=All-2,material=Steel\n,\n*End Part");
+    auto collision = InpProperties::read(raw);
+    CHECK(collision.error.isEmpty() && collision.sections.size() == 3 &&
+          collision.sections[1].label == "Bar-All-3" &&
+          collision.sections[2].label == "Bar-All-2");
+    qInfo("E07H PASS repeated ELSET, instance isolation, reserved names and "
+          "source order");
+  }
   pair.sections.append(pair.sections.first());
   CHECK(rejects(pair, sets));
   qInfo("E07C PASS scoped and flat sets, missing, unassigned, conflicting "

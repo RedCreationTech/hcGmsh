@@ -1,0 +1,8 @@
+cae_ui_e07_repeat_section
+E07H PASS source labels, 3 overlapping elements, suppression, resume, preflight and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 3
+cae_ui_e07_repeat_section PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07H PASS repeated ELSET, instance isolation, reserved names and source order
+Test Passed.

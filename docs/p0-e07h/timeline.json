@@ -1,0 +1,55 @@
+{
+  "movie": "E07H.mp4",
+  "sha256": "75301bdb5253a73387c4cc7deee718ce6ec69d5ebce582be9c4fe8d4dfcd2754",
+  "groups": [
+    {
+      "id": "repeatsection",
+      "title": "截面指派",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07H-01",
+      "group": "repeatsection",
+      "title": "文件 → 导入 → 模型。三单元同属 All，先指派钢，再指派铜",
+      "start": 0.0,
+      "end": 2.8
+    },
+    {
+      "id": "E07H-02",
+      "group": "repeatsection",
+      "title": "查看源行号、两个截面名和重叠警告，选择 MPa 后导入",
+      "start": 2.8,
+      "end": 7.0
+    },
+    {
+      "id": "E07H-03",
+      "group": "repeatsection",
+      "title": "截面指派管理器按创建顺序显示两行，黄色区域由最后一条铜指派控制",
+      "start": 7.0,
+      "end": 11.45
+    },
+    {
+      "id": "E07H-04",
+      "group": "repeatsection",
+      "title": "抑制第二行，三单元切回钢。恢复后铜重新生效",
+      "start": 11.45,
+      "end": 17.2
+    },
+    {
+      "id": "E07H-05",
+      "group": "repeatsection",
+      "title": "再次抑制铜，保存重开。核对两条记录、原始集合、材料与预检",
+      "start": 17.2,
+      "end": 25.8
+    },
+    {
+      "id": "E07H-06",
+      "group": "repeatsection",
+      "title": "独立 MCP 读取重开的模型，核对会话、截面对象和版本",
+      "start": 25.8,
+      "end": 30.8
+    }
+  ]
+}
