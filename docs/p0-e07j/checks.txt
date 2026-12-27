@@ -1,0 +1,5 @@
+cae_ui_e07_equal_interval
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 2
+E07J PASS four steps, step and total time, re-spacing, invalid interval and smooth, cancel, create, 12 point sources, reload and MCP
+cae_ui_e07_equal_interval PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.26 sec

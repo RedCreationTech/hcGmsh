@@ -73,7 +73,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "selectionshapes",
                               "selectiondepth",
                               "tet10nodes",
-                              "hex20nodes"}[scenario],
+                              "hex20nodes",
+                              "equalinterval"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -105,7 +106,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario >= 26   ? "E05O"
+      qInfo().noquote() << (scenario == 28   ? "E07J"
+                            : scenario >= 26 ? "E05O"
                             : scenario == 25 ? "E05N"
                             : scenario == 24 ? "E05M"
                             : scenario == 23 ? "E05L"
@@ -600,7 +602,7 @@ $EndElements
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
-      scenario == 25 || scenario == 26 || scenario == 27) {
+      scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1771,6 +1773,182 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 28) {
+      mark("文件 → 导入模型，选择 e07-interval.inp 和 MPa。核对三条等间隔幅值");
+      importDeck(src, "e07-interval.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      select("inpModelE", 2);
+      auto info = report->toPlainText();
+      check(
+          info.contains("Drift · 总时间 · 5 个时间点 · 等间隔 1") &&
+              info.contains(
+                  "Rise · 分析步时间 · 3 个时间点 · 等间隔 0.5 · 起始 0.25") &&
+              info.contains("平滑 0.05"),
+          info);
+      check(report->find("Rise · 分析步时间"), "report");
+      wait(1300);
+      button("inpModelOk");
+      wait(920);
+      check(child_count("Steps") == 4 && child_count("Functions") == 3 &&
+                child_count("Loads") == 2,
+            "tree counts");
+      auto verify = [&](bool changed) {
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.empty() && !out.functions.contains("_cae_") &&
+                  out.functions.contains(changed ? "y = '0 60 120'"
+                                                 : "y = '0 0 60 90'") &&
+                  out.functions.contains("y = '0 -10 -20 -30 -40'") &&
+                  out.functions.contains("y = '60 15 0'") &&
+                  out.loads.count("type = FunctionDiracSource") == 9 &&
+                  out.loads.count("type = ConstantPointSource") == 3 &&
+                  out.executioner.count("type = TimePeriod") == 12,
+              "interval projection " + out.errors.join(",") + out.functions +
+                  out.loads);
+        return out;
+      };
+      auto before = verify(false);
+      mark("载荷 → 幅值管理器。编辑 Drift，总时间每秒采样一次，核对五个点");
+      module(8);
+      button("caeFunctions");
+      auto openCurve = [&](QString name) {
+        int i = 0;
+        while (i < table()->rowCount() && text(i, 0) != name)
+          ++i;
+        check(text(i, 1) == "等间隔", "missing spaced " + name);
+        cell(i, 0);
+        button("caeEdit");
+        check(qobject_cast<QComboBox *>(get("caeKind"))->currentText() ==
+                      "等间隔" &&
+                  !get("caeKind")->isEnabled() &&
+                  table()->item(0, 0)->flags().testFlag(Qt::ItemIsEditable) &&
+                  !table()->item(1, 0)->flags().testFlag(Qt::ItemIsEditable),
+              "editor");
+        for (auto key : {"caeOK", "caeCancel"}) {
+          auto action = get(key);
+          check(rect().contains(
+                    QRect(mapFromGlobal(action->mapToGlobal(QPoint())),
+                          action->size())),
+                "clipped amplitude action");
+        }
+        wait(820);
+      };
+      auto label = [&](QString field) {
+        return qobject_cast<QLineEdit *>(get(field))->text();
+      };
+      auto message = [&] {
+        return qobject_cast<QLabel *>(get("caeMessage"))->text();
+      };
+      openCurve("Drift");
+      check(qobject_cast<QComboBox *>(get("caeSpan"))->currentIndex() == 1 &&
+                table()->rowCount() == 5 && text(4, 0) == "4" &&
+                text(3, 1) == "0.75",
+            "total data");
+      button("caeCancel");
+      mark("编辑 Rise。首行时间为 0.25，间隔为 0.5，试填零间隔，应禁止保存");
+      openCurve("Rise");
+      check(label("caeSmoothValue").toDouble() == .05 &&
+                label("caeFixedInterval").toDouble() == .5 &&
+                text(0, 0) == "0.25" && text(2, 0) == "1.25",
+            "rise definition");
+      input("caeFixedInterval", "0");
+      button("caeOK");
+      check(message().contains("固定间隔"), "zero interval");
+      mark("改成 "
+           "0.25。检查时间自动更新。平滑系数超出上限应被拦截，取消全部修改");
+      input("caeFixedInterval", "0.25");
+      check(text(1, 0) == "0.5" && text(2, 0) == "0.75", "propagated times");
+      input("caeSmoothValue", "0.7");
+      button("caeOK");
+      check(message().contains("平滑"), "smoothing range");
+      wait(750);
+      button("caeCancel");
+      check(verify(false).functions == before.functions,
+            "cancel changed curves");
+      mark("重新编辑 Rise。首行改为 0，固定间隔改为 0.25。三个时间点随之更新");
+      openCurve("Rise");
+      check(text(0, 0) == "0.25" && label("caeFixedInterval").toDouble() == .5,
+            "cancel persisted");
+      table()->item(0, 0)->setText("0");
+      wait(710);
+      input("caeFixedInterval", "0.25");
+      check(text(1, 0) == "0.25" && text(2, 0) == "0.5", "recompute");
+      button("caeOK");
+      auto after = verify(true);
+      mark("创建等间隔幅值 Check，输入固定间隔 0.125，再添加一行，首行时间改为 "
+           "0.5");
+      button("caeNew");
+      input("caeName", "Check");
+      select("caeKind", 2);
+      button("caeContinue");
+      input("caeFixedInterval", "0.125");
+      button("caeAddRow");
+      table()->item(0, 0)->setText("0.5");
+      table()->item(2, 1)->setText("-1");
+      check(text(1, 0) == "0.625" && text(2, 0) == "0.75", "manual times");
+      wait(870);
+      button("caeOK");
+      openCurve("Check");
+      check(table()->rowCount() == 3 && text(2, 1) == "-1" &&
+                text(2, 0) == "0.75",
+            "created curve");
+      button("caeCancel");
+      button("caeClose");
+      auto saved = verify(true);
+      check(saved.functions.contains("x = '0.5 0.625 0.75'") &&
+                saved.loads == after.loads,
+            "Check source");
+      mark("逐步输入预览 → Hold。CF1 保持每节点 120 N，CF3 按总时间从 −10 变为 "
+           "−20 N");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 1);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      check(view->toPlainText().contains("y = '-10 -20'") &&
+                view->find("y = '120 120'"),
+            "hold " + view->toPlainText());
+      wait(1260);
+      mark("切到连续求解输入。核对卸载步的幅值按步重新计时，CF1 从 60 经 15 "
+           "降到零");
+      auto combined = get("caePreviewCombined");
+      click(combined, {9, combined->height() / 2});
+      wait(690);
+      check(view->find("y = '60 15 0'") &&
+                view->toPlainText().contains("x = '2 2.5 3'"),
+            "unload");
+      wait(1230);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存重开，核对曲线、载荷和启停时间窗，重查 Rise 的间隔与平滑系数");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      auto loaded = verify(true);
+      check(loaded.functions == saved.functions &&
+                loaded.loads == saved.loads &&
+                loaded.executioner == saved.executioner,
+            "reloaded definition");
+      module(8);
+      button("caeFunctions");
+      openCurve("Rise");
+      check(label("caeFixedInterval").toDouble() == .25 &&
+                label("caeSmoothValue").toDouble() == .05 &&
+                text(2, 0) == "0.5",
+            "reopened editor");
+      button("caeCancel");
+      button("caeClose");
+      mark("交换 → MCP 只读自测。由独立进程核对会话、幅值与载荷对象");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E07J PASS four steps, step and total time, re-spacing, invalid "
+            "interval and smooth, cancel, create, 12 point sources, reload and "
+            "MCP");
+      qInfo("cae_ui_e07_equal_interval PASS");
       return;
     }
     if (scenario == 18) {

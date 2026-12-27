@@ -34,6 +34,26 @@ struct InpAnalysis {
     QString name;
     QStringList times, values;
     bool total = false;
+    double interval = 0, begin = 0, smooth = -1;
+    // Always compute from the first sample, avoiding cumulative drift.
+    static QString timeAt(double first, double delta, qsizetype i) {
+      const double t = std::fma(double(i), delta, first);
+      if (!(first >= 0 && delta > 0 && std::isfinite(t)) ||
+          (i > 0 && t <= std::fma(double(i - 1), delta, first)))
+        return {};
+      return QString::number(t, 'g', 17);
+    }
+    QVariantMap parameters() const {
+      QVariantMap fields{{"type", "PiecewiseLinear"},
+                         {"x", times.join(' ')},
+                         {"y", values.join(' ')},
+                         {"_cae_time", total ? "total" : "step"}};
+      if (interval > 0)
+        fields["_cae_interval"] = interval;
+      if (smooth >= 0)
+        fields["_cae_smooth"] = smooth;
+      return fields;
+    }
     // Tables have already passed the strict ordering and length checks
     // in read(). Use the end values beyond their tabulated time range.
     double sample(double t) const {
@@ -343,7 +363,7 @@ struct InpAnalysis {
       return ok && std::isfinite(value);
     };
     QSet<QString> names;
-    int limit = 100;
+    int limit = 100, amplitudeWidth = 0, priorWidth = 0;
     bool pending = false, instantaneous = false;
     auto number = [](QString s, double fallback) {
       bool ok;
@@ -464,10 +484,13 @@ struct InpAnalysis {
         } else if (card == "*AMPLITUDE" || card == "*BOUNDARY") {
           bool table = card == "*AMPLITUDE";
           Table curve;
+          bool spaced = false;
           boundaryTable.clear();
           QSet<QString> keys;
           for (const auto &option : options) {
             auto key = option.section('=', 0, 0).trimmed().toUpper();
+            if (table)
+              key.remove(' ');
             auto rawValue = option.section('=', 1).trimmed();
             auto value = rawValue.toUpper().remove(' ');
             if (keys.contains(key))
@@ -478,8 +501,20 @@ struct InpAnalysis {
             else if (table && key == "TIME" &&
                      (value == "STEPTIME" || value == "TOTALTIME"))
               curve.total = value == "TOTALTIME";
-            else if (table && ((key == "VALUE" && value == "RELATIVE") ||
-                               (key == "DEFINITION" && value == "TABULAR")))
+            else if (table && key == "DEFINITION" && value == "EQUALLYSPACED")
+              spaced = true;
+            else if (table && key == "FIXEDINTERVAL") {
+              if (!scalar(rawValue, curve.interval) || curve.interval <= 0)
+                return unsupported("固定间隔必须为有限正数");
+            } else if (table && key == "BEGIN") {
+              if (!scalar(rawValue, curve.begin) || curve.begin < 0)
+                return unsupported("幅值起始时间必须为非负有限数");
+            } else if (table && key == "SMOOTH") {
+              if (!scalar(rawValue, curve.smooth) || curve.smooth < 0 ||
+                  curve.smooth > .5)
+                return unsupported("平滑系数须在 0 到 0.5 之间");
+            } else if (table && ((key == "VALUE" && value == "RELATIVE") ||
+                                 (key == "DEFINITION" && value == "TABULAR")))
               continue;
             else if (!table && key == "AMPLITUDE" && !rawValue.isEmpty())
               boundaryTable = rawValue.toUpper();
@@ -491,6 +526,12 @@ struct InpAnalysis {
               return unsupported("未映射的选项 " + card + " " + option);
           }
           if (table) {
+            if (spaced && !keys.contains("FIXEDINTERVAL"))
+              return unsupported("等间隔幅值缺少 FIXED INTERVAL");
+            if (!spaced &&
+                (keys.contains("BEGIN") || keys.contains("FIXEDINTERVAL")))
+              return unsupported("BEGIN 和 FIXED INTERVAL 仅用于等间隔幅值");
+            amplitudeWidth = priorWidth = 0;
             tableKey = curve.name.toUpper();
             if (active ||
                 !QRegularExpression("^[A-Za-z_][A-Za-z_0-9.-]*$")
@@ -523,6 +564,26 @@ struct InpAnalysis {
             value, forceTable, !instantaneous && forceTable.isEmpty()});
       } else if (card == "*AMPLITUDE") {
         auto &curve = result.amplitudes[tableKey];
+        if (curve.interval > 0) {
+          // One sample per line, or eight except on the final line.
+          if (!amplitudeWidth)
+            amplitudeWidth = fields.size() == 1 ? 1 : 8;
+          if (fields.empty() || fields.size() > amplitudeWidth ||
+              (priorWidth && priorWidth != amplitudeWidth))
+            return unsupported(
+                "等间隔幅值须每行一个数，或每行八个数且仅末行可少于八个");
+          priorWidth = fields.size();
+          for (const auto &field : fields) {
+            double y;
+            auto time =
+                Table::timeAt(curve.begin, curve.interval, curve.times.size());
+            if (time.isEmpty() || !scalar(field, y))
+              return unsupported("幅值须有限，推算的时间必须有限且严格递增");
+            curve.times << time;
+            curve.values << QString::number(y, 'g', 17);
+          }
+          continue;
+        }
         if (fields.empty() || fields.size() % 2 || fields.size() > 8)
           return unsupported("表格幅值每行应为一至四对时间与数值");
         for (int i = 0; i < fields.size(); i += 2) {

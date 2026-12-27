@@ -80,6 +80,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 42 | 按 [E03H 00:00.00～01:13.95](p0-e03h/index.html#E03H-01) 引用已有装配集的模型，展开层级、搜索 MirrorRim、切回源模型 | 按[物理组表](p0-e03h/verification.md)核对 Both 双体和 MirrorRim 三组边界、Z 从 72 到 82、只读权限、重开与 MCP，记录切换方式差异 |
 | 43 | 按 [E03I 00:00.00～01:10.95](p0-e03i/index.html#E03I-01) 创建原件和镜像件的贴合表面，编辑并恢复，顶层引用后划分三维网格 | 按[表面路径表](p0-e03i/verification.md)检查归属、独立节点、主从同面拒绝、交换、保存重开与 MCP。记录两端的选面、选侧和树层级差异 |
 | 44 | 按 [E05O 四面体 00:00.00～00:39.35](p0-e05o/index.html#E05O-01) 和 [六面体 00:39.35～01:18.15](p0-e05o/index.html#E05O-11) 框选全部网格，切换内外筛选，关闭最近优先并选择边中点 | 按[编号与坐标](p0-e05o/verification.md)检查两例的内外节点、候选次序、Shift 追加、重开和 MCP。复核受力点及 Z 向合力 |
+| 45 | 按 [E07J 00:00.00～00:45.25](p0-e07j/index.html#E07J-01) 导入[四步算例](../tests/fixtures/cae/e07-interval.inp)，修改 Rise 的首行和固定间隔，创建 Check，核对步时间与总时间 | 按[分量表](p0-e07j/verification.md)核对保持、卸载和重开，记录两端数据页签、时间列可编辑性、平滑参数、取消及错误提示，附 MCP 回执 |
 
 ## 3　交付记录
 
@@ -87,4 +88,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～44 逐行复制 | | | | 待验 |
+| 01～45 逐行复制 | | | | 待验 |

@@ -209,6 +209,10 @@ pointSources(const QVariantMap &p, QString *error,
     *error = "等效力偶低于数值精度";
   return result;
 }
+inline void stripAmplitudeMetadata(QVariantMap &fields) {
+  for (auto key : {"_cae_time", "_cae_interval", "_cae_smooth"})
+    fields.remove(key);
+}
 inline QList<ProjectModelEntry>
 projectSingle(const QList<ProjectModelEntry> &entries,
               QStringList *issues = nullptr,
@@ -220,7 +224,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
   for (const auto &e : entries) {
     if (e.kind == "Functions") {
       functions[e.name] = e.params;
-      functions[e.name].remove("_cae_time");
+      stripAmplitudeMetadata(functions[e.name]);
     }
     if (e.kind != "Steps")
       continue;
@@ -312,7 +316,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
     auto e = source;
     auto &p = e.params;
     if (e.kind == "Functions")
-      p.remove("_cae_time");
+      stripAmplitudeMetadata(p);
     if ((e.kind == "Steps" || e.kind == "Constraints" ||
          e.kind == "Interactions") &&
         p.take("_cae_disabled").toBool())
@@ -981,7 +985,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
             *issues << e.name + " · 分析步幅值无效或时间精度不足";
           break;
         }
-        table.remove("_cae_time");
+        stripAmplitudeMetadata(table);
         auto name = unique("gmp_curve_");
         expanded << ProjectModelEntry{e.id + "/" + name, {}, name,
                                       "Functions",       {}, table};

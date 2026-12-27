@@ -423,6 +423,21 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 各节点的分量均为 (0, 0, −8) N。六面体的节点 14 是角点，不能替换边中点 29。MCP 读取的是已保存的选区，所有候选节点的内外位置由定向巡览另验。
 
+### V　核对按固定间隔定义的载荷曲线
+
+按 [E07J 等间隔幅值](p0-e07j/verification.md)操作，保存并重开，在其他会话中发送以下指令。
+
+> 用 cae_session_get 取得本次会话与项目标识，调用 cae_model_read 只读查看 Functions、Steps 和 Loads。对每条曲线列出 _cae_time、_cae_interval、_cae_smooth、x 和 y。用首行时间加行号乘固定间隔复核 x，行号从零开始。区分传递和修改，推算 Hold 结束时 JOINT 的每节点 CF1 和 CF3。不要改动项目或提交作业。
+
+| 名称 | 时间跨度 | 首时刻 / 间隔（s） | 幅值序列 |
+|---|---|---|---|
+| Rise | step | 0 / 0.25 | 0、0.5、1 |
+| Drift | total | 0 / 1 | 0、0.25、0.5、0.75、1 |
+| Release | step | 0 / 0.5 | 1、0.25、0 |
+| Check | step | 0.5 / 0.125 | 0、1、−1 |
+
+Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载荷。Hold 步末应得到每节点 CF1 为 120 N，CF3 为 −20 N。静力输入只需要 PiecewiseLinear 的采样点，界面间隔与平滑字段保存在项目里。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

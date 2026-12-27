@@ -958,6 +958,76 @@ int main(int argc, char** argv) {
     qInfo("E07G PASS explicit step and total tables, MOD, missing table and "
           "unsupported NEW");
   }
+  {
+    QFile deck("tests/fixtures/cae/e07-interval.inp");
+    CHECK(deck.open(QIODevice::ReadOnly));
+    auto imported = InpAnalysis::read(deck.readAll());
+    CHECK(imported.warning.isEmpty() && imported.steps.size() == 4 &&
+          imported.forces.size() == 5);
+    auto rise = imported.amplitudes.value("RISE"),
+         drift = imported.amplitudes.value("DRIFT");
+    CHECK(!rise.total && rise.interval == .5 && rise.smooth == .05 &&
+          rise.times.join(" ") == "0.25 0.75 1.25" && rise.sample(0) == 0 &&
+          rise.sample(1) == .75 && rise.sample(2) == 1);
+    CHECK(drift.total && drift.times.join(" ") == "0 1 2 3 4" &&
+          drift.sample(1.5) == .375 && drift.sample(4) == 1);
+    const QByteArray prefix = "*Amplitude,name=A,definition=Equally spaced,";
+    auto multi = InpAnalysis::read(
+        prefix + "fixed interval=0.125\n0,1,2,3,4,5,6,7\n8,9");
+    CHECK(multi.warning.isEmpty() &&
+          multi.amplitudes["A"].times.last() == "1.125" &&
+          multi.amplitudes["A"].sample(1) == 8);
+    auto displacement = InpAnalysis::read(
+        prefix + "fixed "
+                 "interval=.5\n0,.25,1\n*Step\n*Static\n*Boundary,amplitude="
+                 "a\nTOP,1,,0.2\n*End Step");
+    CHECK(displacement.warning.isEmpty() &&
+          displacement.restraints.size() == 1 &&
+          displacement.restraints[0].amplitude == "A");
+    QList<ProjectModelEntry> entries{
+        {"step", {}, "Push", "Steps", {}, displacement.steps.first().params},
+        {"fn",
+         {},
+         "A",
+         "Functions",
+         {},
+         displacement.amplitudes["A"].parameters()},
+        {"bc",
+         {},
+         "Move",
+         "BC",
+         {},
+         {{"type", "FunctionDirichletBC"},
+          {"_cae_start", "step"},
+          {"function", "A"},
+          {"amplitude_scale", 0.2},
+          {"boundary", "TOP"},
+          {"variable", "disp_x"}}}};
+    QStringList problems;
+    auto projected = step_view::projectSingle(entries, &problems);
+    CHECK(problems.empty() && projected.size() == 4);
+    CHECK(projected[2].params["x"] == "0 0.5 1" &&
+          projected[2].params["y"] == "0 0.05 0.2" &&
+          projected[3].params["function"] == projected[2].name);
+    for (const auto &entry : projected)
+      CHECK(!entry.params.contains("_cae_interval") &&
+            !entry.params.contains("_cae_time"));
+    for (auto bad :
+         {"begin=0\n0,1", "fixed interval=0\n0,1", "fixed interval=-1\n0,1",
+          "fixed interval=1,begin=-1\n1,2", "fixed interval=1,begin=1e24\n0,1",
+          "fixed interval=1e308\n0,1,2", "fixed interval=1,smooth=.6\n1,2",
+          "fixed interval=1,fixedinterval=2\n0,1",
+          "fixed interval=1\n0,1,2,3,4,5,6,7,8", "fixed interval=1\n0,1\n2,3",
+          "fixed interval=1\n0\n1,2", "fixed interval=1\n0,,1",
+          "fixed interval=1\n0,NaN", "fixed interval=1\n0"}) {
+      auto failed = InpAnalysis::read(prefix + bad);
+      CHECK(!failed.warning.isEmpty() && failed.amplitudes.empty());
+    }
+    CHECK(!InpAnalysis::read("*Amplitude,name=B,fixed interval=1\n0,1,2,3")
+               .warning.isEmpty());
+    qInfo("E07J PASS step and total time, interpolation, multiline values, "
+          "displacement, invalid definitions");
+  }
   auto movement = InpAnalysis::read(
       "*Amplitude,name=Ramp,time=TOTAL TIME\n0.,0.,1.,0.5\n2.,1.\n"
       "*Step,amplitude=STEP\n*Static\n0.25,2\n*Boundary\nTip,1,,1D-5\n"

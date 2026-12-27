@@ -417,9 +417,11 @@ class CaeWorkspace : public QObject {
     });
     return l;
   }
-  void show() {
+  void show(bool keepInside = false) {
     box->adjustSize();
-    int top = groupView ? qBound(36, w->height() - box->height() - 36, 99) : 99;
+    int top = (keepInside || groupView)
+                  ? qBound(36, w->height() - box->height() - 36, 99)
+                  : 99;
     box->move(w->mapToGlobal(QPoint(13, top)));
     box->show();
     box->raise();
@@ -902,6 +904,8 @@ class CaeWorkspace : public QObject {
           {"FunctionDirichletBC", "幅值边界"},
           {"Encastre", "固支"}};
       values[1] = titles.value(values[1], values[1]);
+      if (k == "Functions" && p.contains("_cae_interval"))
+        values[1] = "等间隔";
       if (k == "Interactions" &&
           step_view::at(p, keys, current).value("sliding") == "small")
         values[1] = "小滑移 · 仅定义";
@@ -1282,34 +1286,84 @@ class CaeWorkspace : public QObject {
                  ? w->unique_child_name(w->find_root_item("Functions"), "Amp-1")
                  : old);
     name->setReadOnly(!old.isEmpty());
-    auto type = choice(f, "类型", "caeKind", {"表格", "解析表达式"});
-    type->setCurrentIndex(p["type"] == "ParsedFunction");
+    auto type = choice(f, "类型", "caeKind", {"表格", "解析表达式", "等间隔"});
+    type->setCurrentIndex(p.contains("_cae_interval")     ? 2
+                          : p["type"] == "ParsedFunction" ? 1
+                                                          : 0);
     type->setEnabled(old.isEmpty());
     auto span = choice(f, "时间跨度", "caeSpan", {"分析步时间", "总时间"});
     span->setCurrentIndex(
         p.value("_cae_time", old.isEmpty() ? "step" : "total") == "total");
     auto expression = edit(f, "表达式", "caeExpression",
                            p.value("expression", "1").toString());
-    auto t = grid(l, {"时间", "幅值"});
+    auto smoothRow = new QHBoxLayout;
+    auto smoothing = new QComboBox;
+    smoothing->setObjectName("caeSmoothing");
+    smoothing->addItems({"使用求解器默认值", "指定"});
+    smoothing->setCurrentIndex(p.contains("_cae_smooth") ? 1 : 0);
+    smoothRow->addWidget(smoothing, 1);
+    auto fraction = new QLineEdit(p.value("_cae_smooth", .05).toString());
+    fraction->setObjectName("caeSmoothValue");
+    fraction->setAccessibleName("平滑系数");
+    fraction->setMaximumWidth(104);
+    smoothRow->addWidget(fraction);
+    f->addRow("平滑", smoothRow);
+    fraction->setToolTip(
+        "平滑系数仅在需要时间导数的动态过程中生效，当前静力步保留设置。");
+    auto tabs = new QTabWidget;
+    auto sheet = new QWidget;
+    auto dataLayout = new QVBoxLayout(sheet);
+    tabs->addTab(sheet, "幅值数据");
+    l->addWidget(tabs);
+    auto controls = new QFormLayout;
+    dataLayout->addLayout(controls);
+    auto interval = edit(controls, "固定间隔", "caeFixedInterval",
+                         p.value("_cae_interval", 1.).toString());
+    auto t = grid(dataLayout, {"时间", "幅值"});
     t->setEditTriggers(QAbstractItemView::AllEditTriggers);
     auto xs = p.value("x", "0 1").toString().simplified().split(" ");
     auto ys = p.value("y", "0 1").toString().simplified().split(" ");
     for (int i = 0; i < xs.size(); ++i)
       append({xs[i], ys.value(i)});
-    auto tools = line(l);
-    auto add = button(tools, "添加行", "caeAddRow", [=] {
-      append({"", ""});
-      t->setCurrentCell(t->rowCount() - 1, 0);
+    auto updateTimes = [=] {
+      if (type->currentIndex() != 2 || !t->rowCount())
+        return;
+      QSignalBlocker block(t);
+      bool valid;
+      const double begin = t->item(0, 0)->text().toDouble(&valid);
+      const double delta = interval->text().toDouble();
+      for (int i = 0; i < t->rowCount(); ++i) {
+        auto item = t->item(i, 0);
+        item->setFlags(item->flags().setFlag(Qt::ItemIsEditable, i == 0));
+        if (i)
+          item->setText(valid ? InpAnalysis::Table::timeAt(begin, delta, i)
+                              : QString());
+        item->setToolTip(i ? "按首行时间和固定间隔计算" : "输入首个时间");
+      }
+    };
+    connect(interval, &QLineEdit::textChanged, box, updateTimes);
+    connect(t, &QTableWidget::cellChanged, box, [=](int row, int column) {
+      if (row == 0 && column == 0)
+        updateTimes();
     });
-    auto del = button(tools, "删除行", "caeRemoveRow", [=] {
-      if (t->currentRow() >= 0)
+    auto tools = line(dataLayout);
+    button(tools, "添加行", "caeAddRow", [=] {
+      const bool spaced = type->currentIndex() == 2;
+      append({spaced && !t->rowCount() ? "0" : "", ""});
+      updateTimes();
+      t->setCurrentCell(t->rowCount() - 1, spaced ? 1 : 0);
+    });
+    button(tools, "删除行", "caeRemoveRow", [=] {
+      if (t->currentRow() >= 0) {
         t->removeRow(t->currentRow());
+        updateTimes();
+      }
     });
     auto a = line(l);
     auto next = button(a, "继续…", "caeContinue", [] {});
     auto ok = button(a, "确定", "caeOK", [=] {
       Data result = p;
-      if (type->currentIndex()) {
+      if (type->currentIndex() == 1) {
         if (expression->text().trimmed().isEmpty()) {
           notice("请输入表达式");
           return;
@@ -1317,6 +1371,27 @@ class CaeWorkspace : public QObject {
         result["type"] = "ParsedFunction";
         result["expression"] = expression->text();
       } else {
+        if (type->currentIndex() == 2) {
+          const double delta = interval->text().toDouble();
+          if (!std::isfinite(delta) || delta <= 0) {
+            notice("固定间隔必须为有限正数");
+            interval->setFocus();
+            return;
+          }
+          result["_cae_interval"] = delta;
+          updateTimes();
+        }
+        result.remove("_cae_smooth");
+        if (smoothing->currentIndex() == 1) {
+          bool valid;
+          const double amount = fraction->text().toDouble(&valid);
+          if (!valid || !std::isfinite(amount) || amount < 0 || amount > .5) {
+            notice("平滑系数须在 0 到 0.5 之间");
+            fraction->setFocus();
+            return;
+          }
+          result["_cae_smooth"] = amount;
+        }
         QStringList x, y;
         if (t->rowCount() < 2) {
           notice("至少需要两个时间点");
@@ -1344,18 +1419,38 @@ class CaeWorkspace : public QObject {
       if (save("Functions", old, n, result))
         manager("Functions", n);
     });
+    connect(smoothing, &QComboBox::currentIndexChanged, box,
+            [=](int index) { fraction->setVisible(index == 1); });
     auto page = [=](bool ready) {
-      auto tabular = type->currentIndex() == 0;
-      f->setRowVisible(expression, ready && !tabular);
-      f->setRowVisible(span, ready && tabular);
-      for (auto x : QList<QWidget *>{t, add, del})
-        x->setVisible(ready && tabular);
+      const bool numeric = type->currentIndex() != 1;
+      const bool spaced = type->currentIndex() == 2;
+      f->setRowVisible(expression, ready && !numeric);
+      f->setRowVisible(span, ready && numeric);
+      f->setRowVisible(smoothRow, ready && numeric);
+      fraction->setVisible(ready && numeric && smoothing->currentIndex() == 1);
+      controls->setRowVisible(interval, spaced);
+      tabs->setVisible(ready && numeric);
+      if (spaced) {
+        t->horizontalHeaderItem(0)->setText("时间 / 频率");
+        updateTimes();
+      }
       next->setVisible(!ready);
       ok->setVisible(ready);
       type->setEnabled(!ready);
-      notice("分析步时间从创建或修改步起算，传递时保持步末值。总时间从分析起点"
-             "连续计时。");
-      show();
+      if (ready && spaced)
+        notice("填写固定间隔及首行时间，再逐行填写幅值。静力步采用线性插值，平"
+               "滑系数仅保存。");
+      else
+        notice("分析步时间从创建或修改步起算，传递时保持步末值。总时间从分析起"
+               "点连续计时。");
+      if (ready && numeric) {
+        // Keep both bottom actions in the work window on shorter displays.
+        box->layout()->activate();
+        const int overflow = box->sizeHint().height() + 105 - w->height();
+        if (overflow > 0)
+          t->setFixedHeight(qMax(100, t->height() - overflow));
+      }
+      show(true);
     };
     connect(next, &QPushButton::clicked, box, [=] { page(true); });
     button(a, "取消", "caeCancel", [=] { manager("Functions", old); });
@@ -5786,13 +5881,21 @@ class CaeWorkspace : public QObject {
                    "零仍约束该方向。";
         if (!analysis.amplitudes.empty()) {
           ignored.removeAll("*AMPLITUDE");
-          lines << "相对表格幅值 · "
+          lines << "相对幅值 · "
                    "位移沿用网格长度单位。默认线性加载转为表格，修改步周期后请"
                    "同步核对时间。";
-          for (const auto &amp : analysis.amplitudes)
-            lines << QString("%1 · %2 · %3 个时间点")
-                         .arg(amp.name, amp.total ? "总时间" : "分析步时间")
-                         .arg(amp.times.size());
+          for (const auto &amp : analysis.amplitudes) {
+            auto label = QString("%1 · %2 · %3 个时间点")
+                             .arg(amp.name, amp.total ? "总时间" : "分析步时间")
+                             .arg(amp.times.size());
+            if (amp.interval > 0)
+              label += QString(" · 等间隔 %1 · 起始 %2")
+                           .arg(amp.interval, 0, 'g', 16)
+                           .arg(amp.times.first());
+            if (amp.smooth >= 0)
+              label += QString(" · 平滑 %1（静力步不用）").arg(amp.smooth);
+            lines << label;
+          }
         }
         if (!analysis.restraints.empty())
           ignored.removeAll("*BOUNDARY");
@@ -5908,11 +6011,7 @@ class CaeWorkspace : public QObject {
           ids << model.model_entries.last().id;
         }
         for (const auto &amp : source->analysis.amplitudes)
-          add("Functions", amp.name,
-              {{"type", "PiecewiseLinear"},
-               {"x", amp.times.join(' ')},
-               {"y", amp.values.join(' ')},
-               {"_cae_time", amp.total ? "total" : "step"}});
+          add("Functions", amp.name, amp.parameters());
         auto definition = [](const InpAnalysis::Restraint &bc) -> Data {
           if (bc.ramp)
             return {{"type", "DirichletBC"},

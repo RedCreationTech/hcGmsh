@@ -1,0 +1,83 @@
+{
+  "movie": "E07J.mp4",
+  "sha256": "64da19806ff08db30b80dda7457d07ce71960de708d554d1137111f11ee2f1a1",
+  "groups": [
+    {
+      "id": "equalinterval",
+      "title": "等间隔幅值",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07J-01",
+      "group": "equalinterval",
+      "title": "文件 → 导入模型，选择 e07-interval.inp 和 MPa。核对三条等间隔幅值",
+      "start": 0.0,
+      "end": 5.9
+    },
+    {
+      "id": "E07J-02",
+      "group": "equalinterval",
+      "title": "载荷 → 幅值管理器。编辑 Drift，总时间每秒采样一次，核对五个点",
+      "start": 5.9,
+      "end": 10.05
+    },
+    {
+      "id": "E07J-03",
+      "group": "equalinterval",
+      "title": "编辑 Rise。首行时间为 0.25，间隔为 0.5，试填零间隔，应禁止保存",
+      "start": 10.05,
+      "end": 13.15
+    },
+    {
+      "id": "E07J-04",
+      "group": "equalinterval",
+      "title": "改成 0.25。检查时间自动更新。平滑系数超出上限应被拦截，取消全部修改",
+      "start": 13.15,
+      "end": 16.0
+    },
+    {
+      "id": "E07J-05",
+      "group": "equalinterval",
+      "title": "重新编辑 Rise。首行改为 0，固定间隔改为 0.25。三个时间点随之更新",
+      "start": 16.0,
+      "end": 19.95
+    },
+    {
+      "id": "E07J-06",
+      "group": "equalinterval",
+      "title": "创建等间隔幅值 Check，输入固定间隔 0.125，再添加一行，首行时间改为 0.5",
+      "start": 19.95,
+      "end": 28.1
+    },
+    {
+      "id": "E07J-07",
+      "group": "equalinterval",
+      "title": "逐步输入预览 → Hold。CF1 保持每节点 120 N，CF3 按总时间从 −10 变为 −20 N",
+      "start": 28.1,
+      "end": 31.95
+    },
+    {
+      "id": "E07J-08",
+      "group": "equalinterval",
+      "title": "切到连续求解输入。核对卸载步的幅值按步重新计时，CF1 从 60 经 15 降到零",
+      "start": 31.95,
+      "end": 35.8
+    },
+    {
+      "id": "E07J-09",
+      "group": "equalinterval",
+      "title": "保存重开，核对曲线、载荷和启停时间窗，重查 Rise 的间隔与平滑系数",
+      "start": 35.8,
+      "end": 40.85
+    },
+    {
+      "id": "E07J-10",
+      "group": "equalinterval",
+      "title": "交换 → MCP 只读自测。由独立进程核对会话、幅值与载荷对象",
+      "start": 40.85,
+      "end": 45.25
+    }
+  ]
+}
