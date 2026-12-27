@@ -184,13 +184,16 @@ void CaeViewports::watchScale(VtkViewer *v) {
                   v->update_pipeline();
                   if (scaled.contains(v))
                     drawScale(v);
-                  else
+                  else {
                     drawSymbols(v);
+                    v->render_window_->Render();
+                  }
                   if (v == w->viewer_ &&
                       geometry->form.mode == history::NumericForm::Phase &&
                       !harmonic)
-                    w->statusBar()->showMessage(
-                        "相位角适用于标量。三分量向量保持实部。", 4000);
+                    w->statusBar()->showMessage("相位角适用于标量和张量直接分量"
+                                                "。主方向和变形保持实部。",
+                                                4000);
                 });
           });
   connect(v, &QObject::destroyed, this, [this, v] {

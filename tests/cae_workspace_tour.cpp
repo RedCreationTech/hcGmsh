@@ -117,7 +117,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "symbols",
                               "arrows",
                               "shapes",
-                              "tensors"}[scenario],
+                              "tensors",
+                              "phasors"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -149,7 +150,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 61   ? "E06S"
+      qInfo().noquote() << (scenario == 62   ? "E06T"
+                            : scenario == 61 ? "E06S"
                             : scenario == 60 ? "E06R"
                             : scenario == 59 ? "E06Q"
                             : scenario == 58 ? "E06P"
@@ -1076,7 +1078,7 @@ $EndElements
     qInfo("cae_ui_e06_domains PASS");
     return;
   }
-  if (scenario >= 58 && scenario <= 61) {
+  if (scenario >= 58 && scenario <= 62) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);
       check(a && a->isEnabled(), "action " + key);
@@ -1087,14 +1089,19 @@ $EndElements
       auto b = get(id);
       click(b, {9, b->height() / 2});
     };
-    bool tensorCase = scenario == 61;
-    mark(tensorCase ? "作业管理器 → Response → 结果。读取 27 "
-                      "个六面体，节点和形心均含应力 S"
-                    : "作业管理器 → Response → "
-                      "结果。读取本地合成梁，两帧均含实部和虚部");
-    QString base = tensorCase ? "tensors" : "symbols";
+    const bool phasors = scenario == 62;
+    bool tensorCase = scenario >= 61;
+    mark(phasors      ? "作业管理器 → Response → "
+                        "结果。读取复数应力与复数位移，节点和形心各有六对分量"
+         : tensorCase ? "作业管理器 → Response → 结果。读取 27 "
+                        "个六面体，节点和形心均含应力 S"
+                      : "作业管理器 → Response → "
+                        "结果。读取本地合成梁，两帧均含实部和虚部");
+    QString base = phasors ? "phasors" : tensorCase ? "tensors" : "symbols";
     QString docs = QFileInfo(__FILE__).absolutePath() +
-                   (tensorCase ? "/../docs/p0-e06s/" : "/../docs/p0-e06p/");
+                   (phasors      ? "/../docs/p0-e06t/"
+                    : tensorCase ? "/../docs/p0-e06s/"
+                                 : "/../docs/p0-e06p/");
     for (QString file : {base + ".gmp.yaml", base + ".e"})
       check(QFile::copy(docs + file, dir + "/" + file), "copy " + file);
     check(load_project(dir + "/" + base + ".gmp.yaml"), base + " project");
@@ -1160,8 +1167,8 @@ $EndElements
         }
       return found;
     };
-    if (scenario == 61) {
-      QFile trace(dir + "/tensors.csv");
+    if (tensorCase) {
+      QFile trace(dir + "/" + base + ".csv");
       check(trace.open(QIODevice::WriteOnly), "tensor trace");
       QTextStream out(&trace);
       out.setRealNumberPrecision(15);
@@ -1248,7 +1255,9 @@ $EndElements
             continue;
           ++shown;
           if (item->text(0) == "S") {
-            check(item->text(1).contains(description), "location");
+            check(item->text(1).contains(description) &&
+                      item->text(1).startsWith("*") == phasors,
+                  "location and complex indicator");
             click(list->viewport(), list->visualItemRect(item).center());
           }
         }
@@ -1272,87 +1281,173 @@ $EndElements
       wait();
       button("superApply");
       button("superCancel");
-      sample("all", 162);
-      mark("选择最大主值。试选最小主值后取消，图中仍显示最大主值");
-      action("resultFieldOutput");
-      radio("tensorOnePrincipal");
-      choose(0);
-      button("fieldApply");
-      choose(2);
-      button("fieldCancel");
-      sample("max", 54);
-      mark("场输出工具栏 → 符号变量，依次查看中间、最小和最大绝对主值");
-      activate("fieldType", 2);
-      auto box = qobject_cast<QComboBox *>(get("fieldVector"));
-      check(box->currentData() == "tensor:C:S", "toolbar centroid");
-      activate("fieldRefinement", 2);
-      sample("mid", 54);
-      activate("fieldRefinement", 3);
-      sample("min", 54);
-      activate("fieldRefinement", 4);
-      sample("abs", 54);
-      mark("改为全部直接分量，再在场输出对话框中只选 S22，核对全局第二轴方向");
-      activate("fieldRefinement", 5);
-      sample("direct", 162);
-      button("fieldEdit");
-      radio("tensorOneDirect");
-      choose(1);
-      button("fieldOK");
-      sample("s22", 54);
-      mark("同名 S 切换至节点，选全部主分量。64 个节点包含 8 个内部节点");
-      button("fieldEdit");
-      list = qobject_cast<QTreeWidget *>(get("symbolNames"));
-      radio("symbolFilter");
-      pickLocation("节点");
-      radio("tensorPrincipal");
-      button("fieldOK");
-      sample("nodes", 384);
-      mark("切回形心 S，切到总帧 0。幅值和位移减半，箭头按本帧峰值归一化");
-      activate("fieldVector", box->findData("tensor:C:S"));
-      viewer_->set_time_step_index(0);
-      wait();
-      sample("first", 162);
-      mark("回到总帧 1，绘图 → 符号 → 在两种形状上，比较形心与变形后的位置");
-      viewer_->set_time_step_index(1);
-      wait();
-      action("symbolBoth");
-      sample("both", 324);
-      mark("符号绘图选项 → 张量，尺寸调到 "
-           "12。切回未变形形状，保留主方向和应力值");
-      action("symbolOptionsAction");
-      auto slider = qobject_cast<QSlider *>(get("arrowSize"));
-      slider->setValue(12);
-      wait();
-      button("symbolOK");
-      action("symbolUndeformed");
-      sample("original", 162);
-      mark("创建视口并开启联动，取消场输出联动。右图单独选 "
-           "S11，左图保留全部主分量");
-      action("viewportCreate");
-      action("linkManager");
-      if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
-        radio("linkEnabled");
-      button("linkAll");
-      radio("linkField");
-      button("linkOK");
-      activate("fieldRefinement", 6);
-      sample("separate", 162);
-      sample("separate", 54, 1);
-      mark("恢复场输出联动，切至 S33。回到矢量 disp，检查原矢量样式和模型版本");
-      action("linkManager");
-      radio("linkField");
-      button("linkOK");
-      activate("fieldRefinement", 8);
-      sample("linked", 54);
-      sample("linked", 54, 1);
-      activate("fieldVector", box->findData("disp"));
-      for (int i : {0, 1})
-        check(glyph(view(i)) && !glyph(view(i))->GetSourceIndexing(),
-              "vector restore");
-      action("symbolOptionsAction");
-      check(qobject_cast<QSlider *>(get("arrowSize"))->value() == 6,
-            "independent style");
-      button("symbolCancel");
+      if (phasors) {
+        sample("real", 162);
+        auto form = [&](int mode, double angle = 0.) {
+          action("resultOptionsAction");
+          radio("numericForm" + QString::number(mode));
+          if (mode == 4) {
+            qobject_cast<QDoubleSpinBox *>(get("complexAngle"))
+                ->setValue(angle);
+            wait();
+          }
+          button("resultOptionsOK");
+        };
+        mark("结果 → 选项 → 复数形式 → 虚部。主轴旋转 45°，形心随虚部位移移动");
+        form(3);
+        sample("imag", 162);
+        mark("指定角度 −90°，应力和位移与虚部逐点一致。再改为 "
+             "45°，观察主轴随相位旋转");
+        form(4, -90);
+        sample("minus90", 162);
+        form(4, 45);
+        sample("angle45", 162);
+        mark("切换幅值。先分别计算实部和虚部主值，再按同一排序求幅值。方向取实"
+             "部主轴");
+        form(0);
+        sample("magnitude", 162);
+        mark("节点 S → "
+             "最大绝对主值。实部由最大主值主导，虚部由最小主值主导，分别选取后"
+             "再求幅值");
+        activate("fieldType", 2);
+        auto box = qobject_cast<QComboBox *>(get("fieldVector"));
+        check(box->currentData() == "phasor:C:S" &&
+                  box->currentText().contains("*"),
+              "complex toolbar");
+        activate("fieldVector", box->findData("phasor:P:S"));
+        activate("fieldRefinement", 4);
+        sample("dominant", 128);
+        activate("fieldVector", box->findData("phasor:C:S"));
+        mark("切换相位角。主值不适用相位，图例提示保留实部。改选 "
+             "S11，读取分量相位");
+        form(1);
+        sample("fallback", 162);
+        activate("fieldRefinement", 6);
+        sample("phase", 54);
+        mark("查看 S11 "
+             "分量包络最小值，再切回全部主分量。各主值在自己的极小角度取向");
+        form(5);
+        sample("directMin", 54);
+        activate("fieldRefinement", 0);
+        sample("minimum", 162);
+        mark("查看最大值和最大绝对值包络。主值由整周瞬时张量计算，分量峰值不要"
+             "求同相");
+        form(6);
+        sample("maximum", 162);
+        form(7);
+        sample("absmax", 162);
+        mark("工具栏切换节点 S 和指定角度 30°，核对内部节点。再切回形心 S");
+        form(4, 30);
+        activate("fieldVector", box->findData("phasor:P:S"));
+        sample("nodes", 384);
+        activate("fieldVector", box->findData("phasor:C:S"));
+        mark("改成虚部并试选实部，取消后仍为虚部。动画 → 谐波，首帧从 0° 开始");
+        form(3);
+        action("resultOptionsAction");
+        radio("numericForm2");
+        button("resultOptionsCancel");
+        sample("cancel", 162);
+        action("animateHarmonic");
+        button("movieFirst");
+        sample("step0", 162);
+        mark("逐帧前进到 "
+             "180°。固定箭头比例，观察第二主值换向、主轴旋转及形心位移");
+        for (int i = 1; i <= 6; ++i) {
+          button("movieNext");
+          sample(QString("step%1").arg(30 * i), 162);
+        }
+        mark(
+            "完成动画。静态结果恢复为虚部，切换总帧 0，复核半幅应力与半幅位移");
+        button("movieDone");
+        sample("restore", 162);
+        viewer_->set_time_step_index(0);
+        wait();
+        sample("first", 162);
+      } else {
+        sample("all", 162);
+        mark("选择最大主值。试选最小主值后取消，图中仍显示最大主值");
+        action("resultFieldOutput");
+        radio("tensorOnePrincipal");
+        choose(0);
+        button("fieldApply");
+        choose(2);
+        button("fieldCancel");
+        sample("max", 54);
+        mark("场输出工具栏 → 符号变量，依次查看中间、最小和最大绝对主值");
+        activate("fieldType", 2);
+        auto box = qobject_cast<QComboBox *>(get("fieldVector"));
+        check(box->currentData() == "tensor:C:S", "toolbar centroid");
+        activate("fieldRefinement", 2);
+        sample("mid", 54);
+        activate("fieldRefinement", 3);
+        sample("min", 54);
+        activate("fieldRefinement", 4);
+        sample("abs", 54);
+        mark(
+            "改为全部直接分量，再在场输出对话框中只选 S22，核对全局第二轴方向");
+        activate("fieldRefinement", 5);
+        sample("direct", 162);
+        button("fieldEdit");
+        radio("tensorOneDirect");
+        choose(1);
+        button("fieldOK");
+        sample("s22", 54);
+        mark("同名 S 切换至节点，选全部主分量。64 个节点包含 8 个内部节点");
+        button("fieldEdit");
+        list = qobject_cast<QTreeWidget *>(get("symbolNames"));
+        radio("symbolFilter");
+        pickLocation("节点");
+        radio("tensorPrincipal");
+        button("fieldOK");
+        sample("nodes", 384);
+        mark("切回形心 S，切到总帧 0。幅值和位移减半，箭头按本帧峰值归一化");
+        activate("fieldVector", box->findData("tensor:C:S"));
+        viewer_->set_time_step_index(0);
+        wait();
+        sample("first", 162);
+        mark("回到总帧 1，绘图 → 符号 → 在两种形状上，比较形心与变形后的位置");
+        viewer_->set_time_step_index(1);
+        wait();
+        action("symbolBoth");
+        sample("both", 324);
+        mark("符号绘图选项 → 张量，尺寸调到 "
+             "12。切回未变形形状，保留主方向和应力值");
+        action("symbolOptionsAction");
+        auto slider = qobject_cast<QSlider *>(get("arrowSize"));
+        slider->setValue(12);
+        wait();
+        button("symbolOK");
+        action("symbolUndeformed");
+        sample("original", 162);
+        mark("创建视口并开启联动，取消场输出联动。右图单独选 "
+             "S11，左图保留全部主分量");
+        action("viewportCreate");
+        action("linkManager");
+        if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+          radio("linkEnabled");
+        button("linkAll");
+        radio("linkField");
+        button("linkOK");
+        activate("fieldRefinement", 6);
+        sample("separate", 162);
+        sample("separate", 54, 1);
+        mark("恢复场输出联动，切至 S33。回到矢量 "
+             "disp，检查原矢量样式和模型版本");
+        action("linkManager");
+        radio("linkField");
+        button("linkOK");
+        activate("fieldRefinement", 8);
+        sample("linked", 54);
+        sample("linked", 54, 1);
+        activate("fieldVector", box->findData("disp"));
+        for (int i : {0, 1})
+          check(glyph(view(i)) && !glyph(view(i))->GetSourceIndexing(),
+                "vector restore");
+        action("symbolOptionsAction");
+        check(qobject_cast<QSlider *>(get("arrowSize"))->value() == 6,
+              "independent style");
+        button("symbolCancel");
+      }
       check(readJobs() == initial && model_session_.revision() == rev,
             "immutable");
       mark("交换 → MCP 只读自测，回读当前会话、工具清单和归档作业");
@@ -1363,6 +1458,12 @@ $EndElements
       button("caeExchange");
       checkBridge();
       button("caeClose");
+      if (phasors) {
+        qInfo("E06T PASS complex stress, eight forms, nodal and centroid, "
+              "harmonic rotation, restore, frame change and MCP");
+        qInfo("cae_ui_e06_phasors PASS");
+        return;
+      }
       qInfo("E06S PASS tensor principal and direct components, paired tips, "
             "filter, internal nodes and cells, both shapes, linked viewports "
             "and MCP");

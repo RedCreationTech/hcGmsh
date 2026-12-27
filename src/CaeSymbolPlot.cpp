@@ -210,6 +210,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto base = v->geom_->GetOutput();
   auto &style = tensorPlot ? spec.tensorStyle : spec.style;
   double peak = 0.;
+  QString tensorForm;
   layer.glyph->SetSourceIndexing(tensorPlot);
   if (tensorPlot) {
     tensor::Options opts;
@@ -231,8 +232,22 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     if (referenceShape && spec.super.offset)
       for (int j = 0; j < 3; ++j)
         opts.offset[j] = spec.super.delta[spec.super.offset == 1 ? 0 : j];
-    if (!v->reader_ ||
-        !tensor::evaluate(v->reader_->GetOutput(), opts, layer.data)) {
+    double cycleBound = 0;
+    if (tensor::isComplex(spec.name)) {
+      if (opts.form.mode == history::NumericForm::Phase &&
+          spec.component < tensor::AllDirect)
+        tensorForm = "Real (phase N/A)";
+      else {
+        const QStringList forms = {"Magnitude", "Phase (deg)", "Real",
+                                   "Imaginary", "Angle",       "Env Min",
+                                   "Env Max",   "Env Max Abs"};
+        tensorForm = opts.form.mode == history::NumericForm::AtAngle
+                         ? QString("%1 deg").arg(opts.form.angle)
+                         : forms.at(opts.form.mode);
+      }
+    }
+    if (!v->reader_ || !tensor::evaluate(v->reader_->GetOutput(), opts,
+                                         layer.data, cycleBound)) {
       removeSymbols(v);
       if (v == w->viewer_)
         w->statusBar()->showMessage("此帧缺少可显示的完整张量或位移数据。",
@@ -249,7 +264,9 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     // ShallowCopy can retain the previous array's cached range until
     // Modified().
     fields->GetArray("SymbolValue")->GetFiniteRange(range);
-    if (opts.factor != 0.)
+    if (harmonic && scaled.contains(v) && cycleBound > 0.)
+      peak = cycleBound;
+    else if (opts.factor != 0.)
       peak = std::max(std::abs(range[0]), std::abs(range[1])) /
              std::abs(opts.factor);
   } else {
@@ -363,6 +380,8 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
                                   "33"};
     title = tensor::name(spec.name) + " " + captions.value(spec.component + 1);
     title += tensor::atNodes(spec.name) ? " (Nodal)" : " (Centroid)";
+    if (!tensorForm.isEmpty())
+      title += "\n" + tensorForm;
   }
   layer.legend->SetTitle(title.toUtf8().constData());
   layer.legend->SetPosition(spec.plots & Contours ? .025 : .81, .16);
@@ -464,10 +483,13 @@ void CaeViewports::fieldOutput() {
   grid->addWidget(location, 0, 2);
   for (auto id : symbolNames(v)) {
     bool complex = geometry && geometry->contains("P:" + id);
-    auto description = tensor::isTensor(id)
-                           ? (tensor::atNodes(id) ? "节点张量" : "单元形心张量")
-                       : complex ? "* 节点矢量"
-                                 : "节点矢量";
+    QString description =
+        tensor::isTensor(id)
+            ? (tensor::atNodes(id) ? "节点张量" : "单元形心张量")
+        : complex ? "* 节点矢量"
+                  : "节点矢量";
+    if (tensor::isComplex(id))
+      description.prepend("* ");
     auto row =
         new QTreeWidgetItem(list, QStringList{tensor::name(id), description});
     row->setData(0, Qt::UserRole, id);

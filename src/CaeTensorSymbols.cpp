@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeTensorSymbols.h"
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <vtkCell.h>
@@ -20,11 +21,15 @@ QStringList refinements(const QString &id) {
 namespace {
 constexpr const char *components[] = {"11", "22", "33", "12", "13", "23"};
 using Six = std::array<vtkDataArray *, 6>;
-Six find(vtkDataSetAttributes *data, const QString &prefix) {
+Six find(vtkDataSetAttributes *data, const QString &prefix,
+         const QString &suffix = {}) {
   Six arrays{};
   for (int i = 0; i < 6; ++i) {
-    auto a = data->GetArray((prefix + components[i]).toUtf8().constData());
-    if (!a || a->GetNumberOfComponents() != 1)
+    auto a =
+        data->GetArray((prefix + components[i] + suffix).toUtf8().constData());
+    if (!a || a->GetNumberOfComponents() != 1 ||
+        (!suffix.isEmpty() &&
+         data->HasArray((prefix + components[i]).toUtf8().constData())))
       return {};
     arrays[i] = a;
   }
@@ -43,17 +48,16 @@ std::vector<vtkUnstructuredGrid *> blocks(vtkMultiBlockDataSet *mesh) {
         result.push_back(grid);
   return result;
 }
+using Coeff = std::array<double, 6>;
+using Form = history::NumericForm;
 struct Frame {
   double value[3], axis[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-  bool solve(const Six &a, vtkIdType i, double factor, bool direct) {
-    double c[6];
-    for (int j = 0; j < 6; ++j) {
-      c[j] = a[j]->GetComponent(i, 0) * factor;
-      if (!std::isfinite(c[j]))
-        return false;
-    }
+  int dominant() const {
+    return std::abs(value[2]) > std::abs(value[0]) ? 2 : 0;
+  }
+  bool solve(const Coeff &c, bool direct) {
     if (direct) {
-      std::copy_n(c, 3, value);
+      std::copy_n(c.begin(), 3, value);
       return true;
     }
     double m[3][3] = {
@@ -63,6 +67,122 @@ struct Frame {
     return vtkMath::Jacobi(matrix, value, vectors);
   }
 };
+// Find each ranked principal value at its own extremum. The associated
+// directions need not form an orthogonal basis across different phases.
+bool envelope(const Coeff &re, const Coeff &im, Form::Mode mode, Frame &out) {
+  auto at = [&](double angle, Frame &f) {
+    Coeff c;
+    const double x = std::cos(angle), y = -std::sin(angle);
+    for (int j = 0; j < 6; ++j)
+      c[j] = x * re[j] + y * im[j];
+    return f.solve(c, false);
+  };
+  auto score = [mode](double v) {
+    return mode == Form::Minimum ? -v : mode == Form::Maximum ? v : std::abs(v);
+  };
+  constexpr int samples = 72;
+  const double step = 2. * std::acos(-1.) / samples;
+  std::array<Frame, samples> sweep;
+  for (int i = 0; i < samples; ++i)
+    if (!at(i * step, sweep[i]))
+      return false;
+  for (int k = 0; k < 3; ++k) {
+    auto take = [&](const Frame &f) {
+      out.value[k] =
+          mode == Form::AbsMaximum ? std::abs(f.value[k]) : f.value[k];
+      for (int j = 0; j < 3; ++j)
+        out.axis[j][k] = f.axis[j][k];
+    };
+    take(sweep[0]);
+    for (int i = 0; i < samples; ++i) {
+      double v = score(sweep[i].value[k]);
+      if (v > score(out.value[k]))
+        take(sweep[i]);
+      // Refine local maxima including those straddling the wrap-around.
+      if (v <= score(sweep[(i + samples - 1) % samples].value[k]) ||
+          v < score(sweep[(i + 1) % samples].value[k]))
+        continue;
+      double lo = (i - 1) * step, hi = (i + 1) * step;
+      for (int it = 0; it < 36; ++it) {
+        Frame left, right;
+        double x = lo + (hi - lo) / 3., y = hi - (hi - lo) / 3.;
+        if (!at(x, left) || !at(y, right))
+          return false;
+        if (score(left.value[k]) < score(right.value[k]))
+          lo = x;
+        else
+          hi = y;
+      }
+      Frame best;
+      if (!at((lo + hi) * .5, best))
+        return false;
+      if (score(best.value[k]) > score(out.value[k]))
+        take(best);
+    }
+  }
+  return true;
+}
+
+bool project(const Six &a, const Six &b, vtkIdType index, const Options &opts,
+             Frame &frame, double &cycleBound) {
+  const bool direct = opts.quantity >= AllDirect;
+  Coeff re, im{};
+  double sum = 0;
+  for (int j = 0; j < 6; ++j) {
+    re[j] = a[j]->GetComponent(index, 0) * opts.factor;
+    if (b[0])
+      im[j] = b[j]->GetComponent(index, 0) * opts.factor;
+    if (!std::isfinite(re[j]) || !std::isfinite(im[j]))
+      return false;
+    if (b[0]) {
+      const auto amp = std::hypot(re[j], im[j]);
+      if (direct &&
+          (opts.quantity == AllDirect ? j < 3 : j == opts.quantity - D11))
+        cycleBound = std::max(cycleBound, amp);
+      sum += (j < 3 ? 1. : 2.) * amp * amp;
+    }
+  }
+  if (!b[0])
+    return frame.solve(re, direct);
+  // The symmetric Frobenius norm bounds every eigenvalue through a cycle.
+  if (!direct)
+    cycleBound = std::max(cycleBound, std::sqrt(sum));
+  const auto form = opts.form;
+  if (!direct && form.mode == Form::Magnitude) {
+    Frame imag;
+    if (!frame.solve(re, false) || !imag.solve(im, false))
+      return false;
+    // Evaluate an invariant on each part before combining magnitudes.
+    // The dominant rank can change between the real and imaginary tensors.
+    if (opts.quantity == AbsMax) {
+      const int r = frame.dominant(), i = imag.dominant();
+      const auto amplitude = std::hypot(frame.value[r], imag.value[i]);
+      const bool imaginaryOnly = frame.value[r] == 0.;
+      if (imaginaryOnly)
+        frame = imag;
+      std::fill_n(frame.value, 3, 0.);
+      frame.value[imaginaryOnly ? i : r] = amplitude;
+      return true;
+    }
+    // Magnitude has no unique phase axis.
+    if (std::all_of(re.begin(), re.end(), [](double x) { return x == 0.; })) {
+      frame = imag;
+      for (double &v : frame.value)
+        v = std::abs(v);
+    } else
+      for (int k = 0; k < 3; ++k)
+        frame.value[k] = std::hypot(frame.value[k], imag.value[k]);
+    return true;
+  }
+  if (!direct && form.mode >= Form::Minimum)
+    return envelope(re, im, form.mode, frame);
+  if (!direct && form.mode == Form::Phase)
+    return frame.solve(re, false);
+  Coeff c;
+  for (int j = 0; j < 6; ++j)
+    c[j] = form.value({re[j], im[j]});
+  return frame.solve(c, direct);
+}
 } // namespace
 QStringList fields(vtkMultiBlockDataSet *mesh) {
   QStringList names;
@@ -73,11 +193,19 @@ QStringList fields(vtkMultiBlockDataSet *mesh) {
         data = grid->GetCellData();
       for (int i = 0; i < data->GetNumberOfArrays(); ++i) {
         QString field = QString::fromUtf8(data->GetArrayName(i));
+        bool paired = field.endsWith("11.real");
+        if (paired)
+          field.chop(5);
         if (!field.endsWith("11") || field.size() <= 2)
           continue;
         field.chop(2);
-        auto key = (node ? "tensor:P:" : "tensor:C:") + field;
-        if (!names.contains(key) && find(data, field)[0])
+        auto key = QString(paired ? "phasor:" : "tensor:") +
+                   (node ? "P:" : "C:") + field;
+        if (names.contains(key))
+          continue;
+        if (paired
+                ? find(data, field, ".real")[0] && find(data, field, ".imag")[0]
+                : find(data, field)[0] != nullptr)
           names << key;
       }
     }
@@ -85,7 +213,9 @@ QStringList fields(vtkMultiBlockDataSet *mesh) {
 }
 
 bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
-              vtkPolyData *output) {
+              vtkPolyData *output, double &cycleBound) {
+  cycleBound = 0;
+  const bool paired = isComplex(opts.field);
   const bool nodal = atNodes(opts.field);
   const bool direct = opts.quantity >= AllDirect;
   vtkNew<vtkPoints> points;
@@ -100,13 +230,15 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
     vtkDataSetAttributes *data = pd;
     if (!nodal)
       data = grid->GetCellData();
-    auto arrays = find(data, name(opts.field));
-    if (!arrays[0])
+    auto arrays = find(data, name(opts.field), paired ? ".real" : "");
+    auto imag = paired ? find(data, name(opts.field), ".imag") : Six{};
+    if (!arrays[0] || (paired && !imag[0]))
       continue;
     const auto count =
         nodal ? grid->GetNumberOfPoints() : grid->GetNumberOfCells();
-    for (auto a : arrays)
-      if (a->GetNumberOfTuples() != count)
+    for (int j = 0; j < 6; ++j)
+      if (arrays[j]->GetNumberOfTuples() != count ||
+          (paired && imag[j]->GetNumberOfTuples() != count))
         return false;
     auto vector = [&](QString suffix) {
       auto a = pd->GetArray((opts.displacement + suffix).toUtf8().constData());
@@ -124,13 +256,13 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
       form.mode = history::NumericForm::Real;
     for (vtkIdType i = 0; i < count; ++i) {
       Frame frame;
-      if (!frame.solve(arrays, i, opts.factor, direct))
+      if (!project(arrays, imag, i, opts, frame, cycleBound))
         continue;
       int first = 0, last = 3;
       if (opts.quantity != AllPrincipal && opts.quantity != AllDirect) {
         first = direct ? opts.quantity - D11 : opts.quantity;
         if (opts.quantity == AbsMax)
-          first = std::abs(frame.value[2]) > std::abs(frame.value[0]) ? 2 : 0;
+          first = frame.dominant();
         if (first < 0 || first > 2)
           return false;
         last = first + 1;
