@@ -7648,7 +7648,20 @@ void MainWindow::refresh_results_navigation() {
         results_navigation_tree_->setCurrentItem(item);
     }
     root->setExpanded(true);
+    auto* plots = new QTreeWidgetItem(results_navigation_tree_, {"XY Plots", "会话"});
+    plots->setData(0, kNavigationKindRole, "XYPlots");
     if (cae_xy_->plotting()) {
+      auto* curves = new QTreeWidgetItem(plots, {"曲线", "当前视口"});
+      curves->setData(0, kNavigationKindRole, "XYCurve");
+      for (const auto& name : cae_xy_->plotted()) {
+        auto* curve = new QTreeWidgetItem(curves, {QString("Curve · %1").arg(name)});
+        curve->setData(0, kNavigationKindRole, "XYCurve");
+        curve->setData(0, kNavigationNameRole, name);
+        if (selected_kind == "XYCurve" && selected_name == name)
+          results_navigation_tree_->setCurrentItem(curve);
+      }
+      plots->setExpanded(true);
+      curves->setExpanded(true);
       for (QString axis : {QString("X"), QString("Y")}) {
         auto* group = new QTreeWidgetItem(results_navigation_tree_, {axis + " 坐标轴"});
         auto* child = new QTreeWidgetItem(group, {axis + "1", "当前视口"});
@@ -7712,6 +7725,17 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
   }
   const QString kind = item->data(0, kNavigationKindRole).toString();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  if (cae_xy_ && kind == "XYPlots") {
+    connect(menu->addAction("编辑 XY 自动颜色…"), &QAction::triggered,
+            cae_xy_, &CaeXYWorkspace::editAutoColors);
+    return;
+  }
+  if (cae_xy_ && kind == "XYCurve") {
+    const auto name = item->data(0, kNavigationNameRole).toString();
+    connect(menu->addAction("曲线选项…"), &QAction::triggered, this,
+            [this, name] { cae_xy_->editCurve(name); });
+    return;
+  }
   if (cae_xy_ && kind == "XYAxis") {
     const int index = item->data(0, kNavigationNameRole).toString() == "Y" ? 1 : 0;
     connect(menu->addAction("坐标轴选项…"), &QAction::triggered, this,
@@ -22169,6 +22193,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e07_curves", [this, dir] { run_cae_contract(dir, 42); }, this});
   steps.append({"cae_ui_e07_chart", [this, dir] { run_cae_contract(dir, 41); }, this});
   steps.append({"cae_ui_e07_axes", [this, dir] { run_cae_contract(dir, 40); }, this});
   steps.append({"cae_ui_e07_dual", [this, dir] { run_cae_contract(dir, 39); }, this});

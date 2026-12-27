@@ -1,4 +1,5 @@
 #include "../src/CaeHistory.h"
+#include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
@@ -1210,6 +1211,25 @@ int main(int argc, char** argv) {
     CHECK(e.low == QPointF(4, 10) && e.high == QPointF(3, 40));
     qInfo("E07W PASS grid sizing, nine anchors, clipping, drag and resize, "
           "ordered XY extrema");
+  }
+  {
+    xy::Curves curves{{"A", {}}, {"B", {}}};
+    QStringList names{"A", "B"};
+    curves["B"].frequency = 2;
+    curves["B"].line = false;
+    CHECK(!xy::common(curves, names, &xy::Curve::frequency));
+    CHECK(!xy::common(curves, names, &xy::Curve::line));
+    CHECK(xy::common(curves, names, &xy::Curve::width) == 2);
+    CHECK(curves["B"].marked(0) && !curves["B"].marked(1) &&
+          curves["B"].marked(2));
+    curves["B"].frequency = 0;
+    CHECK(!curves["B"].marked(2));
+    CHECK(xy::distanceToSegment({5, 3}, {0, 0}, {10, 0}) == 3);
+    CHECK(xy::distanceToSegment({-1, 0}, {0, 0}, {10, 0}) == 1);
+    CHECK(xy::distanceToSegment({3, 4}, {0, 0}, {0, 0}) == 5);
+    CHECK(xy::distanceToSegment({1, 1}, {2, 2}, {0, 0}) == 0);
+    qInfo("E07X PASS mixed attributes, marker cadence and hit distance on "
+          "finite, reversed and degenerate segments");
   }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{

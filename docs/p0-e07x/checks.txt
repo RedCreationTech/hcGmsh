@@ -1,0 +1,12 @@
+cae_ui_e07_curves
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07X PASS segment hit, mixed selection, line and symbol styles, frequency, legend, auto colors, rename, viewport isolation and MCP
+cae_ui_e07_curves PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07W PASS grid sizing, nine anchors, clipping, drag and resize, ordered XY extrema
+E07X PASS mixed attributes, marker cadence and hit distance on finite, reversed and degenerate segments
+Test Passed.
+XY PASS 6 ordered strain points, Steel-A matches MPa input in Pa, Steel-B delta -30000000 Pa at every point
+Curve trace PASS: independent legends and markers, manual and automatic colors
+Curve capture PASS at 80.70s: left points 1, 3, 5 marked, right none

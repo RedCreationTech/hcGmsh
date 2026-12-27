@@ -9,6 +9,8 @@ article{border-top:4px solid #087369;display:flex;flex-direction:column}
 article>span{color:#066960;font:600 15px monospace}h2{margin:10px 0 2px;font-size:23px}
 p{color:#42586a}article p{flex:1}a{color:#006562;text-underline-offset:3px}
 article>a{font-weight:650;margin:4px 0 10px}ol{padding-left:26px}li{margin-bottom:6px}
+nav{margin:20px 0;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center}
+nav a:first-child{font-weight:650}nav small{margin-left:10px}
 details{margin:14px 0;overflow:auto}summary{cursor:pointer;font-size:18px;font-weight:650}
 table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;border:1px solid #dbe2e7;text-align:left}
 th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
@@ -16,7 +18,8 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><h2>先核对交付环境</h2>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07x/E07X.mp4">E07X　XY 曲线样式与自动配色</a><small><a href="p0-e07x/index.html" aria-label="E07X 分章播放">分章播放</a></small></span><span><a href="p0-e07w/E07W.mp4">E07W　XY 网格与图例</a><small><a href="p0-e07w/index.html" aria-label="E07W 分章播放">分章播放</a></small></span><span><a href="p0-e07v/E07V.mp4">E07V　独立设置 XY 坐标轴</a><small><a href="p0-e07v/index.html" aria-label="E07V 分章播放">分章播放</a></small></span></nav>
+<h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
 <p>目标是排查只有交付包或客户工程才会暴露的差异，包括缺 DLL、中文路径、缩放截断、旧窗口回退、模型串用与桥接丢失。本机为 macOS，未运行 Windows 或 Abaqus。下列 Windows 结果均待实测。入口见<a href="CAE现有交互补齐清单.md">清单</a>。</p>
@@ -348,6 +351,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07w/index.html#E07W-01">E07W 00:00.00～01:17.85</a> 叠加 Steel-A 和 Steel-B，双击空白处设置主次线和 75% 右下角正方形。双击图例，内嵌并显示极值，拖动后新建视口</td>
 <td>对照<a href="p0-e07w/xy-legend.txt">图例文字</a>，检查两条曲线、对应应变、右侧隐藏、左侧还原和 <a href="p0-e07w/verification.md">MCP 回读</a>。双端分别记录对齐基准、外置位置、字体与极值显示差异</td>
 </tr>
+<tr>
+<td>61</td>
+<td>按 <a href="p0-e07x/index.html#E07X-01">E07X 00:00.00～01:29.00</a> 双击 Steel-B 线段，改绿色虚线、紫色方形、频率 2，设图例 Shifted。多选改线宽，编辑自动颜色，重绘并平铺，右侧关闭符号并恢复默认图例，改名 Steel-C</td>
+<td>对照<a href="p0-e07x/xy-curves.csv">四行数据</a>，核对左侧 Shifted 三个符号，右侧 Steel-C 无符号，两侧 Steel-A 为橙色。记录两端多选、重绘配色和<a href="p0-e07x/verification.md">源材料回读</a>差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -364,7 +372,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～60 逐行复制</td>
+<td>01～61 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -581,7 +589,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07v/E07V.mp4">整片播放</a>　<a href="p0-e07v/timeline.json">时间索引</a></small></article><article><span>E07W</span><h2>XY 网格与图例</h2>
         <small>1 章　·　16 段　·　约 01:18</small>
         <p>设置主次网格线、正方形网格、内嵌图例和极值，拖动后平铺两图，复核单侧隐藏、还原及 MCP。</p><a href="p0-e07w/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07w/E07W.mp4">整片播放</a>　<a href="p0-e07w/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07w/E07W.mp4">整片播放</a>　<a href="p0-e07w/timeline.json">时间索引</a></small></article><article><span>E07X</span><h2>XY 曲线样式与自动配色</h2>
+        <small>1 章　·　17 段　·　约 01:29</small>
+        <p>双击线段，修改线型、符号频率与图例。多选只改线宽，编辑自动配色，改名后比较两视口与 MCP 回读。</p><a href="p0-e07x/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07x/E07X.mp4">整片播放</a>　<a href="p0-e07x/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1034,6 +1045,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07w/index.html">E07W 实录</a> · <a href="p0-e07w/verification.md">复测</a></td>
 <td>两视口独立设置网格和图例，核对主次线、75% 正方形、内嵌拖动、两条曲线极值和对应应变、还原与 MCP。限本机单图表。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07x/index.html">E07X 实录</a> · <a href="p0-e07x/verification.md">复测</a></td>
+<td>双击曲线、批量修改线宽、符号频率、自动配色、改名与两视口独立显示。MCP 复核原始材料和指派。限本机会话。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -1107,7 +1123,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、多于两个视口的绘图、最小化与级联、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表与曲线样式、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、多于两个视口的绘图、最小化与级联、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

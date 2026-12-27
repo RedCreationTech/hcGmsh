@@ -84,6 +84,7 @@ VOLUMES = [
     ("p0-e07u", "E07U", "双视口独立绘图", "创建第二视口，分别绘制、叠图并切换模型显示，检查最大化还原、共享改名与删除及 MCP。"),
     ("p0-e07v", "E07V", "独立设置 XY 坐标轴", "从菜单、双击、图面工具和结果树设置刻度、标题与标签，比较两个视口的范围并用 MCP 核对六个原始点。"),
     ("p0-e07w", "E07W", "XY 网格与图例", "设置主次网格线、正方形网格、内嵌图例和极值，拖动后平铺两图，复核单侧隐藏、还原及 MCP。"),
+    ("p0-e07x", "E07X", "XY 曲线样式与自动配色", "双击线段，修改线型、符号频率与图例。多选只改线宽，编辑自动配色，改名后比较两视口与 MCP 回读。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -95,6 +96,8 @@ article{border-top:4px solid #087369;display:flex;flex-direction:column}
 article>span{color:#066960;font:600 15px monospace}h2{margin:10px 0 2px;font-size:23px}
 p{color:#42586a}article p{flex:1}a{color:#006562;text-underline-offset:3px}
 article>a{font-weight:650;margin:4px 0 10px}ol{padding-left:26px}li{margin-bottom:6px}
+nav{margin:20px 0;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center}
+nav a:first-child{font-weight:650}nav small{margin-left:10px}
 details{margin:14px 0;overflow:auto}summary{cursor:pointer;font-size:18px;font-weight:650}
 table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;border:1px solid #dbe2e7;text-align:left}
 th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
@@ -105,12 +108,15 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 def build():
     files = set()
     cards = ""
+    recent = []
     links = set()
     for folder, code, title, summary in VOLUMES:
         base = DOCS / folder
         data = json.loads((base / "timeline.json").read_text(encoding="utf-8"))
         assert hashlib.sha256((base / data["movie"]).read_bytes()).hexdigest() == data["sha256"]
         m, s = divmod(round(data["rows"][-1]["end"]), 60)
+        recent.append(f'<span><a href="{folder}/{data["movie"]}">{code}　{title}</a>'
+                      f'<small><a href="{folder}/index.html" aria-label="{code} 分章播放">分章播放</a></small></span>')
         cards += f"""<article><span>{code}</span><h2>{title}</h2>
         <small>{len(data['groups'])} 章　·　{len(data['rows'])} 段　·　约 {m:02d}:{s:02d}</small>
         <p>{summary}</p><a href="{folder}/index.html">打开逐项手册 →</a>
@@ -127,7 +133,8 @@ def build():
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>CAE 交互与 MCP 验收</title><style>{STYLE}</style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><h2>先核对交付环境</h2>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong>{''.join(recent[-3:][::-1])}</nav>
+<h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary>{markdown((DOCS / "E01-Windows与Abaqus双端验收.md").read_text(encoding="utf-8"))}
 <a href="../tools/e01_package_check.py">下载只读检查脚本</a></details>
@@ -192,6 +199,7 @@ def build():
                   DOCS / "p0-e07u/xy-views.csv",
                   DOCS / "p0-e07v/xy-axes.csv", ROOT / "tests/verify_xy_axes.py",
                   DOCS / "p0-e07w/xy-legend.txt", ROOT / "tests/verify_xy_legend.py",
+                  DOCS / "p0-e07x/xy-curves.csv", ROOT / "tests/verify_xy_curves.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

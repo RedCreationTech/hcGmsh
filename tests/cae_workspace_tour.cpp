@@ -90,7 +90,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "xy",
                               "dual",
                               "axes",
-                              "chart"}[scenario],
+                              "chart",
+                              "curves"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -122,7 +123,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 41   ? "E07W"
+      qInfo().noquote() << (scenario == 42   ? "E07X"
+                            : scenario == 41 ? "E07W"
                             : scenario == 40 ? "E07V"
                             : scenario == 39 ? "E07U"
                             : scenario == 38 ? "E07T"
@@ -635,7 +637,7 @@ $EndElements
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
-      scenario == 41) {
+      scenario == 41 || scenario == 42) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1808,7 +1810,8 @@ $EndElements
       qInfo("cae_ui_e05_force_amplitude PASS");
       return;
     }
-    if (scenario == 38 || scenario == 39 || scenario == 40 || scenario == 41) {
+    if (scenario == 38 || scenario == 39 || scenario == 40 || scenario == 41 ||
+        scenario == 42) {
       mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
            "点硬化表");
       importDeck(src, "e07-xy.inp");
@@ -2312,6 +2315,252 @@ $EndElements
             "overlay");
       button("xyClose");
       wait(1750);
+      if (scenario == 42) {
+        auto colors = [](QWidget *v) {
+          return v->property("curveColors").toStringList();
+        };
+        auto rows = [](QWidget *v) {
+          return v->property("legendRows").toStringList();
+        };
+        auto counts = [](QWidget *v) {
+          return v->property("symbolCounts").toList();
+        };
+        auto listBox = [&] {
+          return qobject_cast<QListWidget *>(get("xyCurveList"));
+        };
+        auto attr = [&](QString key) {
+          return qobject_cast<QComboBox *>(get("xyCurve" + key))
+              ->currentIndex();
+        };
+        auto item = [&](int row) {
+          auto l = listBox();
+          click(l->viewport(), l->visualItemRect(l->item(row)).center());
+        };
+        auto enter = [&](QString name, QString value) {
+          auto field = qobject_cast<QLineEdit *>(get(name));
+          field->setFocus();
+          field->selectAll();
+          QKeyEvent key(QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier,
+                        value);
+          QApplication::sendEvent(field, &key);
+          QKeyEvent ret(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+          QApplication::sendEvent(field, &ret);
+          wait(540);
+        };
+        auto changeColor = [&](QString key, QString value) {
+          bool changed = false;
+          QTimer picker;
+          connect(&picker, &QTimer::timeout, &picker, [&] {
+            auto d =
+                qobject_cast<QColorDialog *>(QApplication::activeModalWidget());
+            if (!d)
+              return;
+            picker.stop();
+            d->setCurrentColor(QColor(value));
+            changed = true;
+            QTimer::singleShot(recording ? 680 : 40, d, &QDialog::accept);
+          });
+          picker.start(170);
+          button(key);
+          check(changed, "select color");
+        };
+        auto context = [&](QString key, QString title) {
+          auto matches = results_navigation_tree_->findItems(
+              key, Qt::MatchExactly | Qt::MatchRecursive);
+          check(matches.size() == 1, "tree " + key);
+          auto current = matches.first();
+          results_navigation_tree_->setCurrentItem(current);
+          results_navigation_tree_->scrollToItem(current);
+          wait(640);
+          QMenu m;
+          build_results_navigation_menu(&m, current);
+          check(m.actions().size() == 1 &&
+                    m.actions().first()->text().contains(title),
+                "menu " + title);
+          m.popup(results_navigation_tree_->viewport()->mapToGlobal(
+              results_navigation_tree_->visualItemRect(current).center()));
+          wait(750);
+          click(&m, m.actionGeometry(m.actions().first()).center());
+        };
+        const QStringList originalColors{"#135cb2", "#c53a20"};
+        check(colors(chart) == originalColors &&
+                  counts(chart) == QVariantList({6, 6}),
+              "defaults");
+        mark("双击下方红色线段中部，检查曲线选项只选中 "
+             "Steel-B。将线条改为绿色虚线");
+        auto area = chart->property("plotArea").toRectF();
+        QPoint pos = QPointF(area.left() + area.width() * .375,
+                             area.bottom() - area.height() * 67.5 / 120.)
+                         .toPoint();
+        pointer = mapFromGlobal(chart->mapToGlobal(pos));
+        QMouseEvent dbl(QEvent::MouseButtonDblClick, pos,
+                        chart->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton,
+                        Qt::NoModifier);
+        QApplication::sendEvent(chart, &dbl);
+        wait(830);
+        auto editor = get("xyCurveEditor");
+        check(editor->mapToGlobal(editor->rect().topRight()).x() <
+                      chart->mapToGlobal(QPoint(0, 0)).x() &&
+                  editor->mapToGlobal(editor->rect().bottomLeft()).y() <
+                      mapToGlobal(QPoint(0, height())).y(),
+              "editor fit");
+        check(listBox()->count() == 2 && listBox()->currentRow() == 1 &&
+                  listBox()->selectedItems().size() == 1 &&
+                  listBox()->currentItem()->text() == "Steel-B",
+              "nearest segment");
+        select("xyCurveStyle", 1);
+        changeColor("xyCurveLineColor", "#167456");
+        mark("符号改为紫色实心方形，大小 11。频率填 0 验证拦截，再填 "
+             "2，只显示第 1、3、5 点");
+        changeColor("xyCurveSymbolColor", "#bc3483");
+        select("xyCurveShape", 7);
+        select("xyCurveSize", 10);
+        enter("xyCurveFrequency", "0");
+        check(qobject_cast<QLabel *>(get("xyCurveError"))
+                      ->text()
+                      .contains("正整数") &&
+                  counts(chart) == QVariantList({6, 6}),
+              "frequency zero");
+        enter("xyCurveFrequency", "2");
+        check(qobject_cast<QLabel *>(get("xyCurveError"))->text().isEmpty() &&
+                  counts(chart) == QVariantList({6, 3}),
+              "cadence");
+        mark("图例文本输入 Shifted，数据名仍为 "
+             "Steel-B。全选后检查混合属性，仅统一线宽为 3");
+        enter("xyCurveLegend", "Shifted");
+        check(rows(chart) == QStringList({"Steel-A", "Shifted"}) &&
+                  shown().last() == "Steel-B",
+              "legend only");
+        listBox()->selectAll();
+        wait(890);
+        check(
+            attr("Style") == -1 && attr("Shape") == -1 && attr("Width") == 1 &&
+                qobject_cast<QLineEdit *>(get("xyCurveFrequency"))
+                    ->text()
+                    .isEmpty() &&
+                qobject_cast<QLineEdit *>(get("xyCurveLegend"))
+                    ->text()
+                    .isEmpty() &&
+                qobject_cast<QPushButton *>(get("xyCurveLineColor"))->text() ==
+                    "保持原样",
+            "mixed fields");
+        select("xyCurveWidth", 2);
+        item(0);
+        check(attr("Width") == 2 && attr("Style") == 0 && attr("Shape") == 0,
+              "A width only");
+        item(1);
+        check(attr("Width") == 2 && attr("Style") == 1 && attr("Shape") == 7,
+              "B width only");
+        mark("关闭 Steel-B 线条，仅保留符号。多选时显示混合状态，再恢复线条");
+        button("xyCurveShow");
+        check(!get("xyCurveStyle")->isEnabled() &&
+                  get("xyCurveShape")->isEnabled(),
+              "line disable");
+        listBox()->selectAll();
+        wait(800);
+        check(qobject_cast<QCheckBox *>(get("xyCurveShow"))->checkState() ==
+                  Qt::PartiallyChecked,
+              "mixed checkbox");
+        button("xyCurveShow");
+        button("xyCurveDismiss");
+        wait(940);
+        const QStringList styled{"#135cb2", "#167456"};
+        check(colors(chart) == styled && counts(chart) == QVariantList({6, 3}),
+              "retain styles");
+        mark("结果树 → XY Plots → 编辑 XY "
+             "自动颜色。下移第一项后取消，再打开确认未改变");
+        navigation_tabs_->setCurrentIndex(1);
+        wait(650);
+        context("XY Plots", "自动颜色");
+        button("xyAutoDown");
+        button("xyAutoCancel");
+        context("XY Plots", "自动颜色");
+        auto palette = qobject_cast<QListWidget *>(get("xyAutoColors"));
+        check(palette->item(0)->text() == originalColors.first(),
+              "cancel palette");
+        mark("首项前插入橙色，删除再插入。确定后重绘，检查自动配色");
+        changeColor("xyAutoBefore", "#c06512");
+        button("xyAutoDelete");
+        check(palette->count() == 6 &&
+                  palette->item(0)->text() == originalColors.first(),
+              "delete color");
+        changeColor("xyAutoBefore", "#c06512");
+        button("xyAutoOk");
+        check(colors(chart) == styled, "palette deferred");
+        open(menu, menu->findChild<QAction *>("xyManagerAction"));
+        list->selectAll();
+        button("xyPlot");
+        button("xyClose");
+        const QStringList revised{"#c06512", "#167456"};
+        check(colors(chart) == revised && rows(chart).last() == "Shifted",
+              "manual color preserved");
+        mark("新建视口。右侧 Steel-B 恢复默认图例并关闭符号，检查左侧");
+        open(findChild<QMenu *>("viewportMenu"),
+             findChild<QAction *>("viewportCreate"));
+        auto peer = get("xyPeerChart");
+        context("Curve · Steel-B", "曲线选项");
+        check(listBox()->currentRow() == 1, "tree selection");
+        button("xyCurveDefault");
+        button("xyCurveSymbol");
+        check(!get("xyCurveShape")->isEnabled(), "symbol disable");
+        button("xyCurveDismiss");
+        check(rows(chart).last() == "Steel-B" &&
+                  rows(peer).last() == "Shifted" &&
+                  counts(chart) == QVariantList({6, 0}) &&
+                  counts(peer) == QVariantList({6, 3}),
+              "independent appearance");
+        wait(1090);
+        mark("把 Steel-B 改为 Steel-C。右侧图例更新，左侧保留 Shifted");
+        open(menu, menu->findChild<QAction *>("xyManagerAction"));
+        click(list->viewport(), list->visualItemRect(list->item(1)).center());
+        button("xyRename");
+        input("xyNewName", "Steel-C");
+        button("xyNameOk");
+        button("xyClose");
+        button("caePeerTitle");
+        check(rows(chart).last() == "Shifted" &&
+                  rows(peer).last() == "Steel-C" && colors(chart) == revised &&
+                  colors(peer) == revised &&
+                  counts(chart) == QVariantList({6, 3}) &&
+                  counts(peer) == QVariantList({6, 0}),
+              "rename and swap");
+        wait(1100);
+        QFile report(dir + "/xy-curves.csv");
+        check(report.open(QIODevice::WriteOnly), "curve trace");
+        QTextStream out(&report);
+        out << "viewport,series,legend,line_color,markers\n";
+        for (auto v : {chart, peer})
+          for (int i = 0; i < 2; ++i)
+            out << (v == chart ? 1 : 2) << ","
+                << v->property("curves").toStringList()[i] << "," << rows(v)[i]
+                << "," << colors(v)[i] << "," << counts(v)[i].toInt() << "\n";
+        out.flush();
+        report.close();
+        mark("曲线选项核对线宽 3。MCP 只读自测核对六行材料与指派");
+        open(findChild<QMenu *>("xyOptions"),
+             findChild<QAction *>("xyCurveAction"));
+        listBox()->selectAll();
+        wait(610);
+        check(attr("Width") == 2 && attr("Style") == -1, "reopen curve menu");
+        button("xyCurveDismiss");
+        module(8);
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        unchanged();
+        check(data["Steel-A"].points == expected &&
+                  data["Steel-C"].points == other &&
+                  params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+              "curve source");
+        button("caeClose");
+        qInfo("E07X PASS segment hit, mixed selection, line and symbol styles, "
+              "frequency, legend, auto colors, rename, viewport isolation and "
+              "MCP");
+        qInfo("cae_ui_e07_curves PASS");
+        return;
+      }
       if (scenario == 41) {
         auto region = [](QWidget *v, const char *key) {
           return v->property(key).toRectF();

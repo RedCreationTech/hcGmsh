@@ -426,6 +426,8 @@ class CaeViewports final : public QObject {
     maximized = false;
     slot = side;
     auto xy = w->cae_xy_;
+    if (xy->slot != side)
+      xy->styles[side] = xy->styles[xy->slot];
     xy->slot = side;
     xy->plots.peer.clear();
     xy->styles[1 - side] = {};
@@ -470,9 +472,8 @@ class CaeViewports final : public QObject {
     auto xy = w->cae_xy_;
     if (!w->database_models().contains(w->active_model_name_))
       return;
-    auto original = xy->styles[slot];
     tile(axis, w->active_model_name_, 1);
-    xy->styles[0] = xy->styles[1] = original;
+    xy->styles[0] = xy->styles[1];
     xy->plots.peer = xy->plots.current;
     xy->renderPlots();
   }

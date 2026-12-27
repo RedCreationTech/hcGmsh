@@ -1,0 +1,132 @@
+{
+  "movie": "E07X.mp4",
+  "sha256": "bda4c72feafcb1f9c51503c3c07d8869c12e28284568c5e730cf246427a326c7",
+  "groups": [
+    {
+      "id": "curves",
+      "title": "XY 曲线",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07X-01",
+      "group": "curves",
+      "title": "文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 点硬化表",
+      "start": 0.0,
+      "end": 6.95
+    },
+    {
+      "id": "E07X-02",
+      "group": "curves",
+      "title": "右键 → 创建 XY 数据。名称输入 Steel-A，先让 X 和 Y 都取第 2 列，核对提示",
+      "start": 6.95,
+      "end": 11.15
+    },
+    {
+      "id": "E07X-03",
+      "group": "curves",
+      "title": "X 取第 2 列塑性应变，Y 取第 1 列屈服应力。确定后检查 6 组数据",
+      "start": 11.15,
+      "end": 14.0
+    },
+    {
+      "id": "E07X-04",
+      "group": "curves",
+      "title": "再次创建同名曲线，检查重名拦截。取消创建和材料窗口，已保存的 XY 数据保留在会话中",
+      "start": 14.0,
+      "end": 19.7
+    },
+    {
+      "id": "E07X-05",
+      "group": "curves",
+      "title": "切换可视化。工具 → XY 数据 → 绘制 → Steel-A，查看应力与塑性应变曲线",
+      "start": 19.7,
+      "end": 24.9
+    },
+    {
+      "id": "E07X-06",
+      "group": "curves",
+      "title": "工具 → XY 数据 → 管理器。复制 Steel-A，重命名副本为 Steel-B",
+      "start": 24.9,
+      "end": 30.85
+    },
+    {
+      "id": "E07X-07",
+      "group": "curves",
+      "title": "编辑 Steel-B。将首点的 Y 留空，检查行号。按原行序输入另一组应力，确定",
+      "start": 30.85,
+      "end": 35.45
+    },
+    {
+      "id": "E07X-08",
+      "group": "curves",
+      "title": "多选两条曲线并绘制。两组应力相差 30 MPa，横坐标相同。关闭管理器保留叠图",
+      "start": 35.45,
+      "end": 39.3
+    },
+    {
+      "id": "E07X-09",
+      "group": "curves",
+      "title": "双击下方红色线段中部，检查曲线选项只选中 Steel-B。将线条改为绿色虚线",
+      "start": 39.3,
+      "end": 42.45
+    },
+    {
+      "id": "E07X-10",
+      "group": "curves",
+      "title": "符号改为紫色实心方形，大小 11。频率填 0 验证拦截，再填 2，只显示第 1、3、5 点",
+      "start": 42.45,
+      "end": 46.25
+    },
+    {
+      "id": "E07X-11",
+      "group": "curves",
+      "title": "图例文本输入 Shifted，数据名仍为 Steel-B。全选后检查混合属性，仅统一线宽为 3",
+      "start": 46.25,
+      "end": 49.55
+    },
+    {
+      "id": "E07X-12",
+      "group": "curves",
+      "title": "关闭 Steel-B 线条，仅保留符号。多选时显示混合状态，再恢复线条",
+      "start": 49.55,
+      "end": 53.2
+    },
+    {
+      "id": "E07X-13",
+      "group": "curves",
+      "title": "结果树 → XY Plots → 编辑 XY 自动颜色。下移第一项后取消，再打开确认未改变",
+      "start": 53.2,
+      "end": 60.1
+    },
+    {
+      "id": "E07X-14",
+      "group": "curves",
+      "title": "首项前插入橙色，删除再插入。确定后重绘，检查自动配色",
+      "start": 60.1,
+      "end": 67.35
+    },
+    {
+      "id": "E07X-15",
+      "group": "curves",
+      "title": "新建视口。右侧 Steel-B 恢复默认图例并关闭符号，检查左侧",
+      "start": 67.35,
+      "end": 74.25
+    },
+    {
+      "id": "E07X-16",
+      "group": "curves",
+      "title": "把 Steel-B 改为 Steel-C。右侧图例更新，左侧保留 Shifted",
+      "start": 74.25,
+      "end": 81.15
+    },
+    {
+      "id": "E07X-17",
+      "group": "curves",
+      "title": "曲线选项核对线宽 3。MCP 只读自测核对六行材料与指派",
+      "start": 81.15,
+      "end": 89.0
+    }
+  ]
+}

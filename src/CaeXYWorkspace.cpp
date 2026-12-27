@@ -2,6 +2,7 @@
 #include "CaeXYWorkspace.h"
 #include "CaeXYAxisEditor.h"
 #include "CaeXYChartEditor.h"
+#include "CaeXYCurveEditor.h"
 #include "MaterialDataTable.h"
 #include "gmp/MainWindow.h"
 #include "gmp/VtkViewer.h"
@@ -19,10 +20,70 @@ class XYChart final : public QWidget {
   QList<xy::Extremes> extremes;
   QPointF dragOffset;
   bool dragging = false;
-  static QPen curvePen(int i) {
-    static const QColor palette[] = {"#135cb2", "#c53a20", "#007b65",
-                                     "#793bb1", "#a8630a", "#0d869b"};
-    return QPen(palette[i % 6], 2, i % 12 < 6 ? Qt::SolidLine : Qt::DashLine);
+  const xy::Curve &styleAt(int i) const {
+    return axes.appearance.constFind(names[i]).value();
+  }
+  static QPen curvePen(const xy::Curve &style) {
+    return QPen(QColor(style.lineColor), style.width,
+                Qt::PenStyle(int(Qt::SolidLine) + style.pattern));
+  }
+  static void drawSymbol(QPainter &p, QPointF pt, const xy::Curve &s) {
+    const double r = s.size * .5;
+    p.save();
+    p.translate(pt);
+    p.setPen(QPen(QColor(s.symbolColor), 1.5));
+    p.setBrush(s.shape >= 6 ? QColor(s.symbolColor) : QColor(Qt::white));
+    switch (s.shape) {
+    case 0:
+    case 6:
+      p.drawEllipse(QPointF(0, 0), r, r);
+      break;
+    case 1:
+    case 7:
+      p.drawRect(QRectF(-r, -r, 2 * r, 2 * r));
+      break;
+    case 2:
+    case 8:
+      p.drawPolygon(QPolygonF{{0, -r}, {r, r}, {-r, r}});
+      break;
+    case 3:
+    case 9:
+      p.drawPolygon(QPolygonF{{0, -r}, {r, 0}, {0, r}, {-r, 0}});
+      break;
+    case 4:
+    case 5:
+      if (s.shape == 5)
+        p.rotate(45);
+      p.drawLine(QPointF(0, -r), QPointF(0, r));
+      p.drawLine(QPointF(-r, 0), QPointF(r, 0));
+      break;
+    }
+    p.restore();
+  }
+  QString curveAt(QPointF pos) const {
+    if (!area.contains(pos))
+      return {};
+    QString key;
+    double best = 7.;
+    for (int i = curves.size() - 1; i >= 0; --i) {
+      const auto &s = styleAt(i);
+      QPointF last;
+      const auto &points = curves[i].points;
+      for (int j = 0; j < points.size(); ++j) {
+        auto pixel = map(points[j]);
+        double d = std::numeric_limits<double>::infinity();
+        if (s.marked(j) && area.contains(pixel))
+          d = QLineF(pos, pixel).length() - s.size * .5;
+        if (s.line && j > 0)
+          d = qMin(d, xy::distanceToSegment(pos, last, pixel) - s.width * .5);
+        if (d < best) {
+          best = d;
+          key = names[i];
+        }
+        last = pixel;
+      }
+    }
+    return key;
   }
   void box(QPainter &p, QRectF r, const xy::Box &style) {
     if (style.fill)
@@ -75,7 +136,7 @@ class XYChart final : public QWidget {
                 ? QFontMetrics(l.titleFont).horizontalAdvance(l.title) + 16
                 : 0;
     for (int i = 0; i < names.size(); ++i) {
-      w = qMax(w, metrics.horizontalAdvance(names[i]) + 49);
+      w = qMax(w, metrics.horizontalAdvance(styleAt(i).label(names[i])) + 49);
       for (auto &row : legendValues(i))
         w = qMax(w, metrics.horizontalAdvance(row) + 18);
     }
@@ -152,11 +213,16 @@ class XYChart final : public QWidget {
       }
       p.setFont(l.textFont);
       for (int i = 0; i < names.size(); ++i) {
-        p.setPen(curvePen(i));
+        const auto &s = styleAt(i);
         double v = top + legendLine() / 2.;
-        p.drawLine(QPointF(left, v), QPointF(left + 22, v));
+        if (s.line) {
+          p.setPen(curvePen(s));
+          p.drawLine(QPointF(left, v), QPointF(left + 22, v));
+        }
+        if (s.symbol)
+          drawSymbol(p, QPointF(left + 11, v), s);
         p.setPen(l.textColor);
-        text(names[i], 29, legendLine());
+        text(s.label(names[i]), 29, legendLine());
         for (auto &row : legendValues(i))
           text(row, 0, legendLine());
         top += 4;
@@ -192,6 +258,8 @@ class XYChart final : public QWidget {
     dragging = false;
     if (legendRect.contains(pt))
       editChart(true);
+    else if (auto name = curveAt(pt); !name.isEmpty())
+      editCurve(name);
     else if (pt.y() >= area.bottom() - 5 && pt.y() <= area.bottom() + 65 &&
              pt.x() >= area.left() && pt.x() <= area.right())
       edit(0);
@@ -334,24 +402,37 @@ class XYChart final : public QWidget {
       for (int i = 0; i < 2; ++i)
         drawAxis(p, i, grid);
     p.setRenderHint(QPainter::Antialiasing);
+    QStringList colors;
+    QVariantList counts;
     for (int i = 0; i < curves.size(); ++i) {
-      p.setPen(curvePen(i));
-      QPolygonF path;
+      const auto &s = styleAt(i);
       const auto &pts = curves.at(i).points;
-      path.reserve(pts.size());
-      for (const auto &pt : pts)
-        path << map(pt);
-      p.save();
-      p.setClipRect(area.adjusted(-.5, -.5, .5, .5));
-      p.drawPolyline(path);
-      p.restore();
-      if (path.size() <= 180) {
-        p.setBrush(Qt::white);
-        for (auto pt : path)
-          if (area.adjusted(-.1, -.1, .1, .1).contains(pt))
-            p.drawEllipse(pt, 3.5, 3.5);
+      colors << s.lineColor;
+      if (s.line) {
+        p.setPen(curvePen(s));
+        QPolygonF path;
+        path.reserve(pts.size());
+        for (const auto &pt : pts)
+          path << map(pt);
+        p.save();
+        p.setClipRect(area.adjusted(-.5, -.5, .5, .5));
+        p.drawPolyline(path);
+        p.restore();
       }
+      int count = 0;
+      if (s.symbol) {
+        for (qsizetype j = 0; j < pts.size(); j += s.frequency) {
+          auto pt = map(pts[j]);
+          if (!area.adjusted(-.1, -.1, .1, .1).contains(pt))
+            continue;
+          drawSymbol(p, pt, s);
+          ++count;
+        }
+      }
+      counts << count;
     }
+    setProperty("curveColors", colors);
+    setProperty("symbolCounts", counts);
     drawLegend(p);
   }
   void mouseMoveEvent(QMouseEvent *e) override {
@@ -377,7 +458,11 @@ class XYChart final : public QWidget {
     double best = 10;
     QString label;
     for (int i = 0; i < curves.size(); ++i)
-      for (const auto &pt : curves.at(i).points) {
+      for (int j = 0; j < curves.at(i).points.size(); ++j) {
+        const auto &s = styleAt(i);
+        if (!s.line && !s.marked(j))
+          continue;
+        auto pt = curves.at(i).points[j];
         auto pos = map(pt);
         if (!area.adjusted(-.1, -.1, .1, .1).contains(pos))
           continue;
@@ -402,6 +487,7 @@ public:
   int axisMargin = 106;
   std::function<void(int)> edit;
   std::function<void(bool)> editChart;
+  std::function<void(QString)> editCurve;
   std::function<void(xy::Position)> moved;
   void configure(xy::ChartStyle &a) {
     for (int i = 0; i < 2; ++i) {
@@ -557,6 +643,8 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
     return action;
   };
   axisAction = tool("坐标轴…", "xyAxis", [this] { editAxis(0); });
+  curveAction = tool("曲线…", "xyCurve", [this] { editCurve(); });
+  view->editCurve = [this](QString name) { editCurve(name); };
   chartAction = tool("图表…", "xyChart", [this] { editChart(false); });
   legendAction = tool("图表图例…", "xyLegend", [this] { editChart(true); });
   view->edit = [this](int i) { editAxis(i); };
@@ -621,11 +709,31 @@ void CaeXYWorkspace::editChart(bool legend) {
   optionsEditor->show();
   optionsEditor->raise();
 }
+void CaeXYWorkspace::editCurve(QString focus) {
+  if (!plotting() || (!focus.isEmpty() && !plots.current.contains(focus)))
+    return;
+  if (optionsEditor)
+    optionsEditor->close();
+  auto view = static_cast<XYChart *>(chart);
+  auto &settings = styles[slot];
+  optionsEditor =
+      new xy::CurveEditor(host, settings.appearance, plots.current, focus,
+                          [view, &settings] { view->configure(settings); });
+  optionsEditor->show();
+  optionsEditor->raise();
+}
+void CaeXYWorkspace::editAutoColors() {
+  if (optionsEditor)
+    optionsEditor->close();
+  optionsEditor = new xy::AutoColors(host, palette);
+  optionsEditor->open();
+}
 void CaeXYWorkspace::renderPlots() {
   if (optionsEditor)
     optionsEditor->close();
-  if (axisAction->isEnabled() != plotting()) {
-    for (auto a : {axisAction, chartAction, legendAction})
+  if (treeCurves != plots.current) {
+    treeCurves = plots.current;
+    for (auto a : {axisAction, chartAction, legendAction, curveAction})
       a->setEnabled(plotting());
     QTimer::singleShot(0, this, [this] {
       if (!host->teardown_)
@@ -726,6 +834,21 @@ void CaeXYWorkspace::plot(QStringList names) {
   if (host->module_tabs_->currentIndex() != 11 &&
       host->module_tabs_->currentIndex() != 12)
     return;
+  auto &appearance = styles[slot].appearance;
+  for (int i = 0; i < names.size(); ++i) {
+    const auto &name = names[i];
+    if (!appearance.contains(name)) {
+      xy::Curve style;
+      style.pattern = (i / palette.size()) % 5;
+      style.symbol = curves.constFind(name)->points.size() <= 180;
+      appearance.insert(name, style);
+    }
+    auto &s = appearance[name];
+    if (s.autoLine)
+      s.lineColor = palette[i % palette.size()];
+    if (s.autoSymbol)
+      s.symbolColor = palette[i % palette.size()];
+  }
   plots.current = std::move(names);
   renderPlots();
 }
@@ -879,6 +1002,9 @@ void CaeXYWorkspace::duplicate(QString name, bool rename) {
     if (rename) {
       curves.remove(name);
       plots.rename(name, key);
+      for (auto &style : styles)
+        if (style.appearance.contains(name))
+          style.appearance.insert(key, style.appearance.take(name));
     }
     sync({key});
     return {};
@@ -892,8 +1018,11 @@ void CaeXYWorkspace::remove(QStringList names) {
   note->setTextFormat(Qt::PlainText);
   static_cast<QFormLayout *>(d->layout())->addRow(note);
   finish(d, "xyDelete", [=]() -> QString {
-    for (auto name : names)
+    for (auto name : names) {
       curves.remove(name);
+      for (auto &style : styles)
+        style.appearance.remove(name);
+    }
     sync({});
     return {};
   });

@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeXYCurve.h"
 #include "CaeXYLayout.h"
 #include <QFont>
 #include <QObject>
@@ -39,6 +40,7 @@ struct GridLine {
   AxisStyle::Line line{QColor("#dfe6ef"), 0, 1};
 };
 struct ChartStyle {
+  Curves appearance;
   AxisStyle style[2];
   GridLayout grid;
   GridLine major[2], minor[2]{{false, {QColor("#dfe6ef"), 2, 1}},
@@ -70,7 +72,10 @@ class CaeXYWorkspace final : public QObject {
   xy::Plots plots;
   xy::ChartStyle styles[2];
   QPointer<QDialog> optionsEditor;
-  QAction *axisAction, *chartAction, *legendAction;
+  QAction *axisAction, *chartAction, *legendAction, *curveAction;
+  QStringList palette{"#135cb2", "#c53a20", "#007b65",
+                      "#793bb1", "#a8630a", "#0d869b"};
+  QStringList treeCurves;
   void editChart(bool legend);
   QWidget *peerView = nullptr, *peerChart = nullptr;
   bool exchanging = false;
@@ -91,6 +96,9 @@ public:
   void manage(QString focus = {});
   void plot(QStringList names);
   void editAxis(int index);
+  void editCurve(QString focus = {});
+  void editAutoColors();
+  const QStringList &plotted() const { return plots.current; }
   bool plotting() const { return !plots.current.empty(); }
   const auto &data() const { return curves; }
 };
