@@ -455,6 +455,16 @@ void ResultViewport::on_array_changed(int index) {
   }
   const bool is_point = key.startsWith("P:");
   const QString name = key.mid(2);
+  auto reader = host_->mode_ == VtkViewer::DataMode::Exodus
+                    ? CaeElementReader::SafeDownCast(host_->reader_) : nullptr;
+  auto sections = reader ? reader->sections.get() : nullptr;
+  if (sections && sections->selectPrimary(is_point ? QByteArray() : name.toUtf8(),
+                                        component_field_ == key ? primary_component_ : -1)) {
+    // Re-evaluate using the selected component before binding the mapper.
+    reader->Modified();
+    host_->refresh_time_only();
+    return;
+  }
 
   vtkDataSet* data = nullptr;
   if (host_->mode_ == VtkViewer::DataMode::Exodus && host_->mapper_) {
@@ -507,12 +517,8 @@ void ResultViewport::on_array_changed(int index) {
       }
     }
     array->GetFiniteRange(field_range_, component);
-    if (host_->mode_ == VtkViewer::DataMode::Exodus) {
-      auto reader = CaeElementReader::SafeDownCast(host_->reader_);
-      if (reader && reader->sections) {
-        suffix += reader->sections->configure(is_point ? QByteArray() : colorName, component, field_range_);
-      }
-    }
+    if (sections)
+      suffix += sections->configure(is_point ? QByteArray() : colorName, component, field_range_);
     if (!std::isfinite(field_range_[0]) || !std::isfinite(field_range_[1]) ||
         field_range_[0] > field_range_[1]) {
       field_range_[0] = 0.;
@@ -542,6 +548,10 @@ void ResultViewport::on_array_changed(int index) {
     }
   } else {
     host_->mapper_->ScalarVisibilityOff();
+  }
+  if (sections && host_->scalar_bar_) {
+    position_scalar_bar(host_->scalar_bar_, host_->scalar_bar_pos_);
+    sections->decorate(host_->scalar_bar_);
   }
   if (host_->render_window_) {
     host_->render_window_->Render();

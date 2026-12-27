@@ -225,6 +225,9 @@ void CaeViewports::shapeMenu(QMenu *menu) {
   bar->addWidget(shortcut);
   connect(material, &QMenu::aboutToShow, this,
           &CaeViewports::updatePlotActions);
+  auto contours = new QAction("云图…", w);
+  contours->setObjectName("contourOptionsAction");
+  connect(contours, &QAction::triggered, this, &CaeViewports::contourOptions);
   auto options = new QAction("材料方向…", w);
   options->setObjectName("materialOptionsAction");
   connect(options, &QAction::triggered, this, &CaeViewports::materialOptions);

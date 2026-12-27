@@ -119,8 +119,45 @@ def add_tensors(frame, instances, angles, scale, broken):
     frame.fieldOutputs.update(E=tensor("E", True), S=tensor("S", False))
 
 
+def add_envelope(f, instances, amp, affine):
+    def subset(position, readOnly):
+        assert readOnly
+        values = []
+        for part in instances.values():
+            for cell in part.elements:
+                for pt in cell.sectionCategory.sectionPoints:
+                    a, b = affine[str(pt.number)]
+                    if amp == 3 and pt.description.startswith("SPOS"):
+                        continue
+                    axes = orientation(10 * pt.number + amp)
+                    if position == "CENTROID":
+                        sites = [(0, 0.)]
+                    elif position == "INTEGRATION_POINT":
+                        sites = enumerate((-1., 1., -1., 1.), 1)
+                    else:
+                        assert position == "ELEMENT_NODAL"
+                        sites = [] if amp == 4 else zip(cell.connectivity, (-math.sqrt(3), math.sqrt(3),
+                                                                            math.sqrt(3), -math.sqrt(3)))
+                    for sample, xi in sites:
+                        value = amp * (a + b * xi)
+                        row = dict(instance=part, elementLabel=cell.label, position=position,
+                                   sectionPoint=pt, localCoordSystemDouble=axes,
+                                   precision="DOUBLE_PRECISION", dataDouble=(value, -value, 0., value / 2))
+                        if position == "INTEGRATION_POINT":
+                            row["integrationPoint"] = sample
+                        elif position == "ELEMENT_NODAL":
+                            row["nodeLabel"] = sample
+                        values.append(Obj(**row))
+        return Obj(name="S", values=values[::-1])
+    f.fieldOutputs["S"] = Obj(name="S", type="TENSOR_3D_PLANAR", isComplex=False,
+        locations=[Obj(position="INTEGRATION_POINT")], componentLabels=("S11","S22","S33","S12"),
+        getSubset=subset)
+
+
 def add_shells(f, instances, amp):
     def subset(position, readOnly):
+        if position == "ELEMENT_NODAL":
+            return Obj(name="S", values=[])
         assert readOnly and position in ("CENTROID", "INTEGRATION_POINT")
         rows = []
         for j, part in enumerate(instances.values()):
@@ -253,7 +290,9 @@ def open_odb(path, readOnly):
         for part, (name, pts) in zip(instances.values(), data["shells"].items()):
             part.nodes = part.nodes[:4]
             cell = part.elements[0]
-            cell.type = "S4R"
+            cell.type = "S4" if "affine" in data else "S4R"
+            if "affine" in data:
+                part.sectionAssignments = [Obj(sectionName="Head", region=Obj(elements=[cell]))]
             cell.connectivity = cell.connectivity[:4]
             cell.sectionCategory = Obj(name=name, sectionPoints=[
                 Obj(number=int(n), description=v) for n, v in pts.items()])
@@ -263,7 +302,10 @@ def open_odb(path, readOnly):
     if "shells" in data:
         for name, step in steps.items():
             for f, (_, amp) in zip(step.frames, data["steps"][name]):
-                add_shells(f, instances, amp)
+                if "affine" in data:
+                    add_envelope(f, instances, amp, data["affine"])
+                else:
+                    add_shells(f, instances, amp)
     if "tensor_cases" in data:
         for name, step in steps.items():
             for f, (_, amp) in zip(step.frames, data["steps"][name]):

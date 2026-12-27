@@ -210,7 +210,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
             v->setProperty("caeOdbSource",
                            odbFiles.contains(v->current_file()));
             if (auto db = odbFiles.value(v->current_file())) {
-              auto data = db->elements["sections"].toObject();
+              auto data = db->elements["section_points"].toObject();
               auto reader = CaeElementReader::SafeDownCast(v->reader_);
               if (reader && !data.isEmpty()) {
                 reader->sections = std::make_unique<CaeSectionState>();

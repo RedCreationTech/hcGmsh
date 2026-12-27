@@ -157,7 +157,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "moving_groups",
                               "cell_vectors",
                               "material_axes",
-                              "section_points"}[scenario],
+                              "section_points",
+                              "envelope"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -189,7 +190,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 91   ? "E06AU"
+      qInfo().noquote() << (scenario == 92   ? "E06AV"
+                            : scenario == 91 ? "E06AU"
                             : scenario == 90 ? "E06AT"
                             : scenario == 89 ? "E06AS"
                             : scenario == 88 ? "E06AR"
@@ -662,7 +664,7 @@ $EndElements
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
       scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
-      scenario == 89 || scenario == 90 || scenario == 91) {
+      scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -693,7 +695,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 91   ? "/../docs/p0-e06au/shell.odb.mock.json"
+        root + (scenario == 92   ? "/../docs/p0-e06av/envelope.odb.mock.json"
+                : scenario == 91 ? "/../docs/p0-e06au/shell.odb.mock.json"
                 : scenario == 90 ? "/../docs/p0-e06at/orient.odb.mock.json"
                 : scenario == 89 ? "/../docs/p0-e06as/vectors.odb.mock.json"
                 : scenario == 88 ? "/../docs/p0-e06w/motion.odb.mock.json"
@@ -796,7 +799,7 @@ $EndElements
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
         scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
-        scenario == 89 || scenario == 90 || scenario == 91) {
+        scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -846,7 +849,7 @@ $EndElements
           scenario == 80 || scenario == 81 || scenario == 84 ||
           scenario == 85 || scenario == 86 || scenario == 87 ||
           scenario == 88 || scenario == 89 || scenario == 90 ||
-          scenario == 91) {
+          scenario == 91 || scenario == 92) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -925,6 +928,255 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        if (scenario == 92) {
+          mark("切到 Load 步 0.5 帧。使用两个同号 S4 单元，左侧三层、右侧两层");
+          temperature();
+          auto chooseField = [&](QString field) {
+            int i = primary->findData("C:" + field);
+            check(i >= 0, "component " + field);
+            primary->setCurrentIndex(i);
+            primary->activated(i);
+            wait(450);
+          };
+          chooseField("S11");
+          action("contourUndeformed");
+          auto camera = viewer_->renderer_->GetActiveCamera();
+          camera->SetPosition(2.15, .5, 8);
+          camera->SetFocalPoint(2.15, .5, 0.);
+          camera->SetViewUp(0., 1., 0.);
+          camera->ParallelProjectionOn();
+          camera->SetParallelScale(1.65);
+          viewer_->renderer_->ResetCameraClippingRange();
+          viewer_->render_window_->Render();
+          auto folder = QFileInfo(cached).dir();
+          auto meta = QJsonDocument::fromJson(
+                          fileText(folder.filePath("report.json")).toUtf8())
+                          .object()["elements"]
+                          .toObject();
+          auto section = meta["sections"].toObject()["Head"].toObject();
+          for (auto owner : {"West-1", "East-1"})
+            check(section[owner].toArray().at(0).toInt() == 31,
+                  "section assignment");
+          check(meta["section_points"]
+                        .toObject()["categories"]
+                        .toArray()
+                        .size() == 2,
+                "categories");
+          for (auto suffix : {"sections", "envelope"}) {
+            QString file = QString("fields.") + suffix;
+            check(QFile::copy(folder.filePath(file), dir + "/odb." + suffix),
+                  file);
+          }
+          QFile trace(dir + "/critical.csv");
+          check(trace.open(QIODevice::WriteOnly), "critical trace");
+          QTextStream csv(&trace);
+          csv.setRealNumberPrecision(16);
+          csv << "stage,frame,field,block,layer,location,value,min,max,label,"
+                 "colour,legend\n";
+          auto sample = [&](QString name, int left, int right, int labels = 0,
+                            bool color = false) {
+            wait(540);
+            auto mapper = viewer_->mapper_;
+            auto grid = mapper->GetInput();
+            auto cd = grid->GetCellData();
+            auto ids = cd->GetArray("__gmp_section_critical");
+            auto field = primary->currentData().toString().mid(2);
+            auto a = cd->GetArray(field.toUtf8().constData());
+            auto bar = viewer_->scalar_bar_;
+            auto legend = QString::fromUtf8(bar->GetTitle()).replace("\n", "|");
+            check(a && a->GetNumberOfTuples() == 2 &&
+                      mapper->GetScalarVisibility() && bar->GetVisibility(),
+                  name + " data");
+            check((left < 0) == !ids, name + " identifiers");
+            check(color == bool(mapper->GetLookupTable()->GetIndexedLookup()) &&
+                      (!color || legend == "Ply"),
+                  name + " colour " + legend);
+            if (color && bar->GetPosition()[0] > .5) {
+              auto room = (1. - bar->GetPosition()[0] - bar->GetWidth()) *
+                          viewer_->renderer_->GetSize()[0];
+              check(room >= 55. * viewer_->devicePixelRatioF(),
+                    name + " categorical legend clipped");
+            }
+            QStringList names = {"", ""};
+            int count = 0;
+            auto actors = viewer_->renderer_->GetViewProps();
+            actors->InitTraversal();
+            while (auto prop = actors->GetNextProp()) {
+              auto text = vtkBillboardTextActor3D::SafeDownCast(prop);
+              if (!text || !text->GetVisibility())
+                continue;
+              QString title = QString::fromUtf8(text->GetInput());
+              if (title == "Web" || title.startsWith("Skin-")) {
+                ++count;
+                names[text->GetPosition()[0] > 2 ? 1 : 0] = title;
+              }
+            }
+            check(count == labels,
+                  name + " ply labels " + QString::number(count));
+            for (int i = 0; i < 2; ++i) {
+              int layer = ids ? int(ids->GetComponent(i, 0)) : -1;
+              auto value = a->GetTuple1(i);
+              QString colour;
+              if (color) {
+                auto lut = mapper->GetLookupTable();
+                auto code = cd->GetArray(mapper->GetArrayName())->GetTuple1(i);
+                auto index = lut->GetAnnotatedValueIndex(vtkVariant(code));
+                check(index >= 0, "annotated ply");
+                colour = QString::fromStdString(lut->GetAnnotation(index));
+              }
+              csv << name << ',' << viewer_->current_time_step_index() << ','
+                  << field << ',' << i + 1 << ',' << layer << ','
+                  << (ids ? int(ids->GetComponent(i, 1)) : -1) << ',' << value
+                  << ',' << mapper->GetScalarRange()[0] << ','
+                  << mapper->GetScalarRange()[1] << ',' << names[i] << ','
+                  << colour << ',' << legend << '\n';
+              csv.flush();
+              check(layer == (i == 0 ? left : right) &&
+                        ((layer == 0) == std::isnan(value)),
+                    name +
+                        QString(" layer %1 value %2 ").arg(layer).arg(value) +
+                        legend);
+            }
+          };
+          auto toggle = [&](QString key) {
+            auto b = get(key);
+            click(b, {8, b->height() / 2});
+          };
+          auto apply = [&](int criterion, int position) {
+            select("sectionCriterion", criterion);
+            select("sectionPosition", position);
+            button("sectionApply");
+          };
+          mark("结果 → 截面点 → 类别 → 包络。核对判据和位置的默认选项");
+          action("resultSectionPoints");
+          toggle("sectionMode3");
+          check(qobject_cast<QComboBox *>(get("sectionCriterion"))
+                            ->currentIndex() == 0 &&
+                    qobject_cast<QComboBox *>(get("sectionPosition"))
+                            ->currentIndex() == 0,
+                "defaults");
+          wait(800);
+          mark(
+              "按积分点取绝对值最大。左侧选上层 11，右侧选下层 −9，保留原符号");
+          apply(0, 0);
+          sample("ipAbs", 3, 4);
+          mark("位置改为形心。左侧临界层改为中间层，S11 为 −10");
+          apply(0, 1);
+          sample("centreAbs", 2, 4);
+          mark("位置改为单元节点。逐节点比较外推结果，左侧下层绝对值最大");
+          apply(0, 2);
+          sample("nodeAbs", 1, 5);
+          mark("改为最大值。先看单元节点，再核对形心的正向极值");
+          apply(1, 2);
+          sample("nodeMax", 1, 5);
+          apply(1, 1);
+          sample("centreMax", 3, 5);
+          mark("最大值与最小值分别按积分点判定，两侧临界铺层随判据切换");
+          apply(1, 0);
+          sample("ipMax", 3, 5);
+          apply(2, 0);
+          sample("ipMin", 1, 4);
+          mark("按形心、单元节点取最小值。改变选项后取消，保留最后一次应用");
+          apply(2, 1);
+          sample("centreMin", 2, 4);
+          apply(2, 2);
+          sample("nodeMin", 1, 4);
+          select("sectionCriterion", 0);
+          button("sectionCancel");
+          sample("cancel", 1, 4);
+          mark("切换到 S22。应力符号相反，逐单元按新分量重算临界位置");
+          chooseField("S22");
+          sample("component", 1, 5);
+          chooseField("S11");
+          mark("重开对话框，按形心取绝对值最大并确定。临界层为 Web 和 Skin-A");
+          action("resultSectionPoints");
+          check(qobject_cast<QComboBox *>(get("sectionCriterion"))
+                        ->currentIndex() == 2,
+                "reopen");
+          select("sectionCriterion", 0);
+          select("sectionPosition", 1);
+          button("sectionOK");
+          sample("reopen", 2, 4);
+          mark("绘图 → 材料方向。各单元四个积分点都采用本单元临界层的方向");
+          action("materialUndeformed");
+          wait(680);
+          auto actors = viewer_->renderer_->GetActors();
+          actors->InitTraversal();
+          QSet<int> points;
+          while (auto actor = actors->GetNextActor()) {
+            auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+            if (!glyph || !actor->GetVisibility())
+              continue;
+            auto grid =
+                vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+            auto pd = grid->GetPointData();
+            auto dirs = pd->GetArray("MaterialDirection");
+            if (!dirs)
+              continue;
+            auto ids = pd->GetArray("MaterialPoint");
+            for (vtkIdType k = 0; k < grid->GetNumberOfPoints(); ++k) {
+              if (pd->GetArray("MaterialAxis")->GetTuple1(k) != 1)
+                continue;
+              int block = int(ids->GetComponent(k, 0)),
+                  ip = int(ids->GetComponent(k, 2));
+              check((block == 1 || block == 2) && ip >= 1 && ip <= 4,
+                    "critical IP");
+              double angle = qDegreesToRadians(block == 1 ? 31. : 21.);
+              check(std::abs(dirs->GetComponent(k, 0) - std::cos(angle)) <
+                            1e-6 &&
+                        std::abs(dirs->GetComponent(k, 1) - std::sin(angle)) <
+                            1e-6,
+                    "critical material orientation");
+              points.insert(10 * block + ip);
+            }
+          }
+          check(points.size() == 8, "critical material points");
+          action("contourUndeformed");
+          mark("选项 → 云图 → 其他。显示符合判据的铺层标签，场值仍用于着色");
+          action("contourOptionsAction");
+          toggle("criticalPlyLabels");
+          button("plyApply");
+          sample("labels", 2, 4, 2);
+          mark("按临界铺层着色，图例改为铺层名称。取消未应用的标签修改");
+          toggle("criticalPlyColors");
+          button("plyApply");
+          sample("colour", 2, 4, 2, true);
+          toggle("criticalPlyLabels");
+          button("plyCancel");
+          sample("plyCancel", 2, 4, 2, true);
+          mark("前进到反向加载帧。按形心取最大值，查看两侧铺层名称与色标");
+          viewer_->set_time_step_index(2);
+          action("resultSectionPoints");
+          apply(1, 1);
+          sample("reverse", 2, 4, 2, true);
+          mark("切至 Release 首帧，顶层缺失时只在仍有数据的铺层中选取");
+          viewer_->set_time_step_index(3);
+          sample("partial", 1, 4, 2, true);
+          button("sectionOK");
+          mark("恢复按场值着色。末帧缺少节点外推值时清除旧值及标签");
+          action("contourOptionsAction");
+          toggle("criticalPlyColors");
+          button("plyOK");
+          action("resultSectionPoints");
+          apply(1, 2);
+          button("sectionOK");
+          viewer_->set_time_step_index(4);
+          sample("missing", 0, 0);
+          mark("返回 Load 步。恢复外推临界值和铺层标签，改选底部后退出包络");
+          viewer_->set_time_step_index(1);
+          sample("restore", 1, 5, 2);
+          action("resultSectionPoints");
+          toggle("sectionMode0");
+          button("sectionOK");
+          sample("bottom", -1, -1);
+          check(fileText(path) == fileText(fixture), "read only");
+          checkMcpFrame();
+          qInfo("E06AV PASS signed envelope, three criteria and positions, "
+                "component, ply colours and labels, frame recovery, "
+                "assignments, MCP");
+          qInfo("cae_ui_e06_envelope PASS");
+          return;
+        }
         if (scenario == 91) {
           mark("选择壳单元应力 S11，切至 Load 步 0.5。两类壳均从 SNEG 取值");
           temperature();

@@ -432,6 +432,53 @@ class SectionData:
         return dict(categories=categories, frames=self.frames) if categories else {}
 
 
+def section_samples(field, spec, sections, output, position):
+    """Keep signed values and the original IP or node label. Never average
+    across neighbouring elements, instances or section points."""
+    _, labels, vector, _, tensor = spec
+    width = max(1, len(labels))
+    stride = 3 if vector else width
+    record = struct.Struct(">IIII%dd" % (stride + (6 if tensor else 0)))
+    start = output.tell()
+    seen = set()
+    try:
+        samples = field.getSubset(position=position, readOnly=True).values
+        for i, item in enumerate(samples):
+            if i % 8192 == 0:
+                check_cancel()
+            if str(item.position) != str(position):
+                continue
+            key = item.instance.name, item.elementLabel
+            layer = sections.point(key, item)
+            if not layer:
+                continue
+            b, row, _ = sections.elements[key]
+            sample = item.integrationPoint if str(position) == "INTEGRATION_POINT" else item.nodeLabel
+            identity = b, row, layer, sample
+            if not sample or identity in seen:
+                raise ValueError("Ambiguous section point position")
+            seen.add(identity)
+            double = str(item.precision) == "DOUBLE_PRECISION"
+            data = item.dataDouble if double else item.data
+            values = list(data) if hasattr(data, "__len__") else [data]
+            if len(values) != width or not all(map(math.isfinite, values)):
+                raise ValueError("Invalid section point components")
+            values.extend([0.] * (stride - width))
+            if tensor:
+                matrix = getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None)
+                axes = check_axes(matrix, key)
+                values.extend(x for axis in axes[:2] for x in axis)
+            output.write(record.pack(*identity, *values))
+    except InterruptedError:
+        raise
+    except (RuntimeError, AttributeError, ValueError, TypeError, KeyError):
+        # A field need not support extrapolation. Disable just this position
+        # without keeping any partial range or substituting centroid samples.
+        output.seek(start)
+        output.truncate()
+    return [start, output.tell()]
+
+
 def field_data(field, spec, index, sections, stream):
     point, labels, vector, complex_field, tensor = spec
     if not point:
@@ -1057,6 +1104,13 @@ def convert(odb, target, deck=None):
                     section_frame.append(dict(start=start, end=layers.tell(), arrays=keys,
                         dual=any(str(loc.position) == "INTEGRATION_POINT"
                                  for loc in frame.fieldOutputs[name].locations)))
+                    if not spec[3]:
+                        from abaqusConstants import ELEMENT_NODAL, INTEGRATION_POINT
+                        field = frame.fieldOutputs[name]
+                        entry = section_frame[-1]
+                        entry["centroid"] = [start, layers.tell()]
+                        entry["ip"] = section_samples(field, spec, sections, envelope, INTEGRATION_POINT)
+                        entry["node"] = section_samples(field, spec, sections, envelope, ELEMENT_NODAL)
                     unavailable.add(name)
                     catalog.pop("C:" + name, None)
                 point, labels, vector, complex_field, tensor = spec
@@ -1098,6 +1152,7 @@ def convert(odb, target, deck=None):
 
     with target.open("xb") as f, target.with_suffix(".contributions").open("xb") as contributions, \
             target.with_suffix(".sections").open("xb") as layers, \
+            target.with_suffix(".envelope").open("xb") as envelope, \
             target.with_suffix(".orient").open("xb") as orientations:
         db.write(f, records())
     return dict(steps=steps, nodal_count=count, nodal_error=error, deck_files=files,
@@ -1109,7 +1164,7 @@ def convert(odb, target, deck=None):
                 systems=datum_systems(odb.rootAssembly),
                 elements=dict(display_elements(odb, blocks, cells, types),
                               value_fields=catalog, material_offsets=material_offsets,
-                              section_axes=bool(sections.elements), sections=sections.report(),
+                              section_axes=bool(sections.elements), section_points=sections.report(),
                               coordinate_offsets=db.offsets[coordinate_start:coordinate_start+3],
                               direction_offsets=direction_offsets,
                               connectivity=[[db.offsets[j], len(block[0][1])]

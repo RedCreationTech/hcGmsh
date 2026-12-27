@@ -2,7 +2,12 @@
 #include <QJsonArray>
 #include <QSet>
 #include <QString>
+#include <vector>
+#include <vtkSmartPointer.h>
 #include <vtkWeakPointer.h>
+class vtkScalarBarActor;
+class vtkBillboardTextActor3D;
+class vtkCellData;
 
 class vtkMultiBlockDataSet;
 class vtkDataSetMapper;
@@ -13,9 +18,19 @@ namespace gmp {
 // Exodus arrays when a user changes the active through-thickness locations.
 class CaeSectionState {
 public:
-  enum Mode { Bottom, Top, Both };
+  enum Mode { Bottom, Top, Both, Envelope };
+  enum Criterion { AbsMax, Maximum, Minimum };
+  enum Position { Integration, Centroid, ElementNode };
+  static constexpr auto criticalName = "__gmp_section_critical";
+  bool selectPrimary(QByteArray name, int component);
+  bool available(const QByteArray &, int position) const;
+  bool materialPoint(vtkCellData *, long long row, int layer) const;
+  void decorate(vtkScalarBarActor *);
+  bool showPlies = false, colorPlies = false;
   struct Selection {
     Mode mode = Bottom;
+    Criterion criterion = AbsMax;
+    Position position = Integration;
     QSet<int> lower, upper;
     bool active(int id) const {
       return !id || (mode == Top ? upper : lower).contains(id);
@@ -36,7 +51,13 @@ private:
   vtkWeakPointer<vtkDataSetMapper> mapper;
   unsigned long observer = 0;
   QSet<QByteArray> fields;
-  QByteArray dual;
+  QByteArray dual, primary;
+  int primaryComponent = -1;
+  bool envelopeActive = false;
+  std::vector<vtkSmartPointer<vtkBillboardTextActor3D>> labels;
+  void clearLabels();
+  bool evaluate(vtkMultiBlockDataSet *, const QJsonObject &, int, int, int);
+  QString ply(int id) const;
   void faceColors(vtkObject *, unsigned long, void *);
 };
 } // namespace gmp

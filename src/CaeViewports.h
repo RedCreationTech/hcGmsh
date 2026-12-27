@@ -1522,6 +1522,8 @@ public:
     historyOutput();
   }
   void sectionPoints();
+  void contourOptions();
+  QPointer<QDialog> contourDialog;
   void fieldOutput();
   void bindSymbols(QCheckBox *);
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)

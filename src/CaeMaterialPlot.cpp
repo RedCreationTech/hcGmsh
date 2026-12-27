@@ -120,9 +120,6 @@ bool CaeViewports::materialData(VtkViewer *v, vtkPolyData *out,
         stream >> x;
     if (stream.status() != QDataStream::Ok || !b || b > visible.size())
       return warn("积分点方向记录损坏。");
-    if (layer &&
-        (!reader->sections || !reader->sections->selected.active(layer)))
-      continue;
     auto &g = visible[b - 1];
     if (!g.grid)
       continue;
@@ -134,6 +131,10 @@ bool CaeViewports::materialData(VtkViewer *v, vtkPolyData *out,
       cellId = it - g.subset->begin();
     }
     if (cellId >= g.grid->GetNumberOfCells())
+      continue;
+    if (layer &&
+        (!reader->sections || !reader->sections->materialPoint(
+                                  g.grid->GetCellData(), cellId, layer)))
       continue;
     // Sample a whole triad and both shapes together, independent of filtering.
     quint32 hash = (b * 73856093u) ^ (row * 19349663u) ^ (ip * 83492791u);

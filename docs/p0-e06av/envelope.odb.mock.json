@@ -1,0 +1,9 @@
+{
+  "fixture": "Simulated odbAccess. S4 layers carry independent affine S11 values at four integration points.",
+  "instances": ["West-1", "East-1"],
+  "labels": [101,102,103,104,105,106,107,108],
+  "shells": {"Laminate-A": {"1": "SNEG, Ply = Skin-A", "3": "Ply = Web", "5": "SPOS, Ply = Skin-B"},
+             "Laminate-B": {"2": "SNEG, Ply = Skin-A", "8": "SPOS, Ply = Skin-B"}},
+  "affine": {"1": [-0.4,10], "3": [-10,0], "5": [4,7], "2": [-8,1], "8": [3,4]},
+  "steps": {"Load": [[0,0],[0.5,1],[1,-2]], "Release": [[0,3],[1,4]]}
+}

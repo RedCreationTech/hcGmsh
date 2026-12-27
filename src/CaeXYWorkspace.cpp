@@ -762,6 +762,8 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   options->setObjectName("xyOptionsRoot");
   if (auto animation = w->findChild<QAction *>("animateOptions"))
     options->addAction(animation);
+  if (auto contour = w->findChild<QAction *>("contourOptionsAction"))
+    options->addAction(contour);
   if (auto symbols = w->findChild<QAction *>("symbolOptionsAction"))
     options->addAction(symbols);
   if (auto material = w->findChild<QAction *>("materialOptionsAction"))

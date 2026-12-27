@@ -1,0 +1,146 @@
+{
+  "movie": "E06AV.mp4",
+  "sha256": "dc693ae44ac8349f2733e3ec433c7f06a85f68af4321c527b29ad8e3bb91b207",
+  "groups": [
+    {
+      "id": "envelope",
+      "title": "截面点包络",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AV-01",
+      "group": "envelope",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06AV-02",
+      "group": "envelope",
+      "title": "切到 Load 步 0.5 帧。使用两个同号 S4 单元，左侧三层、右侧两层",
+      "start": 4.05,
+      "end": 6.9
+    },
+    {
+      "id": "E06AV-03",
+      "group": "envelope",
+      "title": "结果 → 截面点 → 类别 → 包络。核对判据和位置的默认选项",
+      "start": 6.9,
+      "end": 9.3
+    },
+    {
+      "id": "E06AV-04",
+      "group": "envelope",
+      "title": "按积分点取绝对值最大。左侧选上层 11，右侧选下层 −9，保留原符号",
+      "start": 9.3,
+      "end": 11.75
+    },
+    {
+      "id": "E06AV-05",
+      "group": "envelope",
+      "title": "位置改为形心。左侧临界层改为中间层，S11 为 −10",
+      "start": 11.75,
+      "end": 14.2
+    },
+    {
+      "id": "E06AV-06",
+      "group": "envelope",
+      "title": "位置改为单元节点。逐节点比较外推结果，左侧下层绝对值最大",
+      "start": 14.2,
+      "end": 16.7
+    },
+    {
+      "id": "E06AV-07",
+      "group": "envelope",
+      "title": "改为最大值。先看单元节点，再核对形心的正向极值",
+      "start": 16.7,
+      "end": 21.7
+    },
+    {
+      "id": "E06AV-08",
+      "group": "envelope",
+      "title": "最大值与最小值分别按积分点判定，两侧临界铺层随判据切换",
+      "start": 21.7,
+      "end": 26.65
+    },
+    {
+      "id": "E06AV-09",
+      "group": "envelope",
+      "title": "按形心、单元节点取最小值。改变选项后取消，保留最后一次应用",
+      "start": 26.65,
+      "end": 33.4
+    },
+    {
+      "id": "E06AV-10",
+      "group": "envelope",
+      "title": "切换到 S22。应力符号相反，逐单元按新分量重算临界位置",
+      "start": 33.4,
+      "end": 35.8
+    },
+    {
+      "id": "E06AV-11",
+      "group": "envelope",
+      "title": "重开对话框，按形心取绝对值最大并确定。临界层为 Web 和 Skin-A",
+      "start": 35.8,
+      "end": 38.95
+    },
+    {
+      "id": "E06AV-12",
+      "group": "envelope",
+      "title": "绘图 → 材料方向。各单元四个积分点都采用本单元临界层的方向",
+      "start": 38.95,
+      "end": 41.35
+    },
+    {
+      "id": "E06AV-13",
+      "group": "envelope",
+      "title": "选项 → 云图 → 其他。显示符合判据的铺层标签，场值仍用于着色",
+      "start": 41.35,
+      "end": 43.85
+    },
+    {
+      "id": "E06AV-14",
+      "group": "envelope",
+      "title": "按临界铺层着色，图例改为铺层名称。取消未应用的标签修改",
+      "start": 43.85,
+      "end": 47.55
+    },
+    {
+      "id": "E06AV-15",
+      "group": "envelope",
+      "title": "前进到反向加载帧。按形心取最大值，查看两侧铺层名称与色标",
+      "start": 47.55,
+      "end": 50.75
+    },
+    {
+      "id": "E06AV-16",
+      "group": "envelope",
+      "title": "切至 Release 首帧，顶层缺失时只在仍有数据的铺层中选取",
+      "start": 50.75,
+      "end": 53.15
+    },
+    {
+      "id": "E06AV-17",
+      "group": "envelope",
+      "title": "恢复按场值着色。末帧缺少节点外推值时清除旧值及标签",
+      "start": 53.15,
+      "end": 58.9
+    },
+    {
+      "id": "E06AV-18",
+      "group": "envelope",
+      "title": "返回 Load 步。恢复外推临界值和铺层标签，改选底部后退出包络",
+      "start": 58.9,
+      "end": 62.05
+    },
+    {
+      "id": "E06AV-19",
+      "group": "envelope",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 62.05,
+      "end": 67.1
+    }
+  ]
+}
