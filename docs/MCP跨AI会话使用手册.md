@@ -338,6 +338,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 应读到四个分析步、两条载荷、三条用户幅值。编辑后 Hold 结束时每个节点的 CF1 为 80 N，CF3 为 −20 N，集合合力为 (240, 0, −60) N。2.5 秒合力为 (60, 0, −75) N，Reset 开始后为 (0, 0, 30) N。以上是按输入计算的外力。
 
+### L　核对静力步的集中力斜坡
+
+按 [E05I 集中力斜坡](p0-e05i/verification.md)完成重开，向另一个会话发送以下指令。
+
+> 用 cae_session_get 核对当前模型为 e05-force-ramp。用 cae_model_read 只读检查 Steps、Loads 和 Functions，核对四步、两条 JOINT 载荷、Drift 的总时间表和三个实际节点。按步 ID 解析 _cae_updates。force_ramp 为真时从上一步实际终值线性加载。_active 为假且 _cf_unload 为真时，在这一分析步内由前值线性降到零。给出 1、2、3、3.5、4 秒时两个方向的每节点力和合力，说明修改 Push 后 Reverse 的起点如何变化。只核对输入，不改模型，不提交作业。
+
+编辑后 Reverse 的 CF1 从 160 N 开始，CF3 从 −20 N 开始。卸载到一半时单个节点为 (−15, 0, 25) N，JOINT 合力为 (−45, 0, 75) N，步末为零。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

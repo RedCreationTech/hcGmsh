@@ -213,6 +213,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e05h/index.html#E05H-01">E05H 00:00.00～00:49.85</a> 导入<a href="../tests/fixtures/cae/e05-amplitude.inp">集中力试件</a>，试换 CF3 幅值后取消，编辑 CF1 加载和卸载</td>
 <td>对照<a href="p0-e05h/verification.md">每节点分量表</a>核对两类幅值的时间、保持与末步恒定切换，另验重开与 MCP</td>
 </tr>
+<tr>
+<td>34</td>
+<td>按 <a href="p0-e05i/index.html#E05I-01">E05I 00:00.00～00:40.20</a> 导入<a href="../tests/fixtures/cae/e05-force-ramp.inp">集中力斜坡试件</a>，修改加载值，激活后再次停用</td>
+<td>按<a href="p0-e05i/verification.md">逐步分量表</a>核对反向起点、卸载中点和最终值，复核连续输入、重开和 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -229,7 +234,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～33 逐行复制</td>
+<td>01～34 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -329,7 +334,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05g/E05G.mp4">整片播放</a>　<a href="p0-e05g/timeline.json">时间索引</a></small></article><article><span>E05H</span><h2>集中力与相对幅值</h2>
         <small>1 章　·　10 段　·　约 00:50</small>
         <p>同集不同方向，按步加载、保持、按总时间变化、卸载与恒定切换。</p><a href="p0-e05h/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05h/E05H.mp4">整片播放</a>　<a href="p0-e05h/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
+        <small><a href="p0-e05h/E05H.mp4">整片播放</a>　<a href="p0-e05h/timeline.json">时间索引</a></small></article><article><span>E05I</span><h2>静力步集中力斜坡</h2>
+        <small>1 章　·　9 段　·　约 00:40</small>
+        <p>从总时间曲线的实际值反向加载，激活、停用与整批线性卸载。</p><a href="p0-e05i/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05i/E05I.mp4">整片播放</a>　<a href="p0-e05i/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
         <small>1 章　·　20 段　·　约 01:13</small>
         <p>大场取消、混合单位、真实历史结果的双视口联动。</p><a href="p0-e06/index.html">打开逐项手册 →</a>
         <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E06B</span><h2>时程对齐</h2>
@@ -624,6 +632,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>四步节点集集中力。两个方向分别选按步和总时间幅值，核对保持、卸载、恢复恒定、单步及连续输入、重开和 MCP，未提交求解。</td>
 </tr>
 <tr>
+<td>E05</td>
+<td><a href="p0-e05i/index.html">E05I 实录</a> · <a href="p0-e05i/verification.md">复测</a></td>
+<td>静力步集中力默认线性加载，修改初值、保持、反向及整批卸载。验证实际终值衔接、激活、停用、重开和 MCP。未提交求解。</td>
+</tr>
+<tr>
 <td>E06</td>
 <td><a href="p0-e06/index.html">E06 实录</a> · <a href="p0-e06/verification.md">复测</a></td>
 <td>大场取消、Pa 与 kPa 对比、参考检查点 9 帧通过。ODB 仅测适配合同，真实 ODB 与生产检查点待验。</td>
@@ -746,7 +759,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、视口临时节点集、集中力默认斜坡、同方向多幅值及力矩幅值、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、视口临时节点集、同方向多幅值、力矩幅值及变幅集中力实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>

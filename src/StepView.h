@@ -33,6 +33,7 @@ inline QVariantMap at(QVariantMap p, const QStringList &steps, QString step,
       status = "已创建";
     } else if (status != "未创建") {
       auto delta = updates.value(id).toMap();
+      delta.remove("_cf_unload");
       if (delta.contains("_active"))
         on = delta.take("_active").toBool();
       if (delta.contains("_cf_mask")) {
@@ -218,6 +219,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
     steps << e.id;
     auto &period = periods[e.id];
     period = e.params;
+    period.remove("_cae_force_ramp");
     // YAML restores numeric form fields as numbers. Compare and serialize
     // identical tolerances the same way before and after a round trip.
     if (e.params.contains("_cae_disabled")) {
@@ -314,6 +316,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
         p = periods.value(e.id, p);
         p.remove("_cae_disabled");
       }
+      p.remove("_cae_force_ramp");
       p.remove("_cae_join");
       p.remove("_cae_switch");
       p.remove("_cae_procedure");
@@ -413,15 +416,19 @@ projectSingle(const QList<ProjectModelEntry> &entries,
       if (issues && !error.isEmpty())
         *issues << e.name + " · " + error;
       const auto amplitude = p.value("function").toString();
+      const auto ramps = p.value("force_profiles").toMap();
       QMap<QString, QString> scaled;
       int index = 0;
       for (auto source : parts) {
-        if (!amplitude.isEmpty()) {
+        if (!amplitude.isEmpty() || !ramps.isEmpty()) {
           // FunctionDiracSource expects the actual force, not a relative
           // amplitude. Share a scaled function across nodes of the same set.
           auto coefficient = source.take("value").toString();
-          if (!scaled.contains(coefficient)) {
-            auto table = functions.value(amplitude);
+          auto key = ramps.isEmpty() ? coefficient
+                                     : source.value("variable").toString();
+          if (!scaled.contains(key)) {
+            auto table = ramps.isEmpty() ? functions.value(amplitude)
+                                         : ramps.value(key).toMap();
             auto y = table.value("y").toString().simplified().split(
                 ' ', Qt::SkipEmptyParts);
             const auto x = table.value("x").toString().simplified().split(
@@ -457,10 +464,10 @@ projectSingle(const QList<ProjectModelEntry> &entries,
             table["y"] = y.join(" ");
             result << ProjectModelEntry{e.id + "/" + name, {}, name,
                                         "Functions",       {}, table};
-            scaled[coefficient] = name;
+            scaled[key] = name;
           }
           source["type"] = "FunctionDiracSource";
-          source["function"] = scaled.value(coefficient);
+          source["function"] = scaled.value(key);
         }
         auto item = e;
         item.params = source;
@@ -565,6 +572,69 @@ inline bool displacementEnd(const QVariantMap &p,
     return false;
   out = table.value("y").toString().section(' ', -1).toDouble(&ok) * scale;
   return ok && std::isfinite(out);
+}
+
+// Compile a concentrated load to one actual-force table per direction.
+// A changing vector need not remain parallel to its preceding value.
+// The unit vector only selects point sources; the tables carry the signs.
+inline bool forceRamp(QVariantMap &target, const QVariantMap &prior,
+                      const QMap<QString, QVariantMap> &functions,
+                      double previousDuration, double elapsed, double start,
+                      double end, bool carried) {
+  if (!(end > start && start >= 0 && std::isfinite(end)))
+    return false;
+  bool unloading = target.empty();
+  if (unloading && prior.empty())
+    return true;
+  if (unloading)
+    target = prior;
+  if (target.value("type") != "Concentrated")
+    return false;
+  double scale = 1;
+  if (!carried && prior.contains("function")) {
+    auto table = functions.value(prior.value("function").toString());
+    double t = table.value("_cae_time") == "step" ? previousDuration : elapsed;
+    if (table.value("type") != "PiecewiseLinear" || !(t > 0) ||
+        !localTable(table, 0, t))
+      return false;
+    scale = table.value("y").toString().section(' ', -1).toDouble();
+  }
+  const auto zero = QStringLiteral("0 0 0");
+  auto before =
+      prior.value("components", zero).toString().simplified().split(' ');
+  auto after = (unloading ? zero : target.value("components").toString())
+                   .simplified()
+                   .split(' ');
+  if (before.size() != 3 || after.size() != 3)
+    return false;
+  QVariantMap profiles;
+  QStringList axes{"disp_x", "disp_y", "disp_z"}, mask;
+  for (int i = 0; i < 3; ++i) {
+    bool validA, validB;
+    double a = before[i].toDouble(&validA) * scale,
+           b = after[i].toDouble(&validB);
+    if (carried)
+      a = b;
+    if (!validA || !validB || !std::isfinite(a) || !std::isfinite(b))
+      return false;
+    mask << ((a || b) ? "1" : "0");
+    if (a || b)
+      profiles[axes[i]] =
+          QVariantMap{{"type", "PiecewiseLinear"},
+                      {"x", QString::number(start, 'g', 17) + " " +
+                                QString::number(end, 'g', 17)},
+                      {"y", QString::number(a, 'g', 16) + " " +
+                                QString::number(b, 'g', 16)}};
+  }
+  if (profiles.empty()) {
+    target.clear();
+    return unloading;
+  }
+  target.remove("function");
+  target.remove("force_ramp");
+  target["force_profiles"] = profiles;
+  target["components"] = mask.join(" ");
+  return true;
 }
 
 struct StepRange {
@@ -696,6 +766,45 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       duration = span;
     }
   }
+  // Use the effective *active* time grid. An OP=NEW removal is shown as
+  // inactive in the manager but contributes a decay during the removal step.
+  auto compileForce = [&](const ProjectModelEntry &e, const QVariantMap &edits,
+                          int i, QVariantMap &p) {
+    auto id = live[i];
+    bool unload = edits.value(id).toMap().value("_cf_unload").toBool();
+    if (e.kind != "Loads" || (!unload && !p.value("force_ramp").toBool()))
+      return false;
+    auto origin = e.params.value("_cae_start").toString();
+    bool carried = !i && origin != id && !edits.contains(id);
+    QVariantMap prior;
+    double duration = 0, elapsed = 0;
+    elapsed = time[i];
+    for (const auto &item : priorSteps)
+      elapsed += item.second;
+    if (i || !priorSteps.empty()) {
+      const auto previous = i ? live[i - 1] : priorSteps.last().first;
+      prior = at(e.params, all, previous);
+      if (prior.contains("function")) {
+        for (int j = i - 1; j >= 0; --j) {
+          duration = time[j + 1] - time[j];
+          if (live[j] == origin || edits.contains(live[j]))
+            break;
+        }
+        for (auto it = priorSteps.crbegin(); it != priorSteps.crend(); ++it) {
+          duration = it->second;
+          if (it->first == origin || edits.contains(it->first))
+            break;
+        }
+      }
+    }
+    if (!forceRamp(p, prior, functions, duration, elapsed, time[i], time[i + 1],
+                   carried)) {
+      if (issues)
+        *issues << e.name + " · 集中力斜坡的前值、目标或时间无效";
+      p.clear();
+    }
+    return true;
+  };
   // Rebase total-time point loads and hold propagated step-time amplitudes
   // in the per-step input preview. Never modify a shared source table.
   if (live.size() == 1 && !priorSteps.empty()) {
@@ -760,8 +869,31 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       prepared[n].params = p;
     }
   }
-  if (!switchObjects || live.size() < 2)
+  if (live.size() == 1) {
+    for (int n = originalCount - 1; n >= 0; --n) {
+      const auto &e = entries[n];
+      if (e.kind != "Loads" || !e.params.contains("_cae_start"))
+        continue;
+      auto p = at(e.params, all, live.first());
+      if (!compileForce(e, changes(e.params), 0, p))
+        continue;
+      if (p.empty()) {
+        prepared.removeAt(n);
+        continue;
+      }
+      p["_cae_start"] = live.first();
+      prepared[n].params = p;
+    }
+  }
+  if (!switchObjects || live.size() < 2) {
+    if (issues && live.size() > 1)
+      for (const auto &e : entries)
+        if (e.kind == "Loads" &&
+            (e.params.value("force_ramp").toBool() ||
+             e.params.value("_cae_updates").toString().contains("_cf_unload")))
+          *issues << e.name + " · 多步集中力斜坡需要开启连续求解与按步切换";
     return projectSingle(prepared, issues, sources, mesh);
+  }
   for (auto e : prepared) {
     if ((e.kind != "Loads" && e.kind != "BC") ||
         !e.params.contains("_cae_start") ||
@@ -772,6 +904,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     auto updates = changes(e.params);
     for (int i = 0; i < live.size();) {
       auto p = at(e.params, all, live[i]);
+      auto original = p;
+      bool ramp = compileForce(e, updates, i, p);
       if (p.empty()) {
         ++i;
         continue;
@@ -782,8 +916,9 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       int j = i + 1;
       // One object per uninterrupted period. An explicit edit replays a
       // step-time curve, even when all values are numerically identical.
-      while (j < live.size() && at(e.params, all, live[j]) == p &&
-             !(local && updates.contains(live[j])))
+      while (!original.empty() && j < live.size() &&
+             at(e.params, all, live[j]) == original &&
+             !((local || ramp) && updates.contains(live[j])))
         ++j;
       auto part = e;
       bool gated = i != 0 || j != live.size();

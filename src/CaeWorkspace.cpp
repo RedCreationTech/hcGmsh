@@ -767,7 +767,11 @@ class CaeWorkspace : public QObject {
         // discarded modifications (including later explicit _active flags).
         for (auto j = i; j < keys.size(); ++j)
           updates.remove(keys[j]);
-        updates[current] = Data{{"_active", false}};
+        Data off{{"_active", false}};
+        if (k == "Loads" && p.value("type") == "Concentrated" &&
+            data(row("Steps", stepName())).value("_cae_force_ramp").toBool())
+          off["_cf_unload"] = true;
+        updates[current] = off;
       } else {
         updates.remove(current);
       }
@@ -1180,6 +1184,8 @@ class CaeWorkspace : public QObject {
         return;
       p["type"] = type->currentIndex() == 2 ? "Steady" : "Transient";
       p["_cae_procedure"] = type->currentText();
+      if (createNew && type->currentIndex() == 0)
+        p["_cae_force_ramp"] = true;
       p["_cae_disabled"] = p.value("_cae_disabled", false);
       if (type->currentIndex() != 2) {
         if (!good(period))
@@ -1613,11 +1619,19 @@ class CaeWorkspace : public QObject {
     auto amp = choice(f, "幅值", "caeAmplitude",
                       QStringList{"恒定"} + names("Functions"),
                       p.value("function", "恒定").toString());
-    if (bc) {
-      amp->addItem("线性斜坡", "ramp");
-      if (p.value("displacement_ramp").toBool())
-        amp->setCurrentIndex(amp->count() - 1);
-    }
+    amp->addItem("线性斜坡", "ramp");
+    if (p.value(bc ? "displacement_ramp" : "force_ramp").toBool())
+      amp->setCurrentIndex(amp->count() - 1);
+    if (!bc && old.isEmpty())
+      connect(kind, &QComboBox::currentIndexChanged, box, [=](int i) {
+        if (types.value(i) == "Concentrated" &&
+            data(row("Steps", step->currentText()))
+                .value("_cae_force_ramp")
+                .toBool())
+          amp->setCurrentIndex(amp->count() - 1);
+        else if (amp->currentData().toString() == "ramp")
+          amp->setCurrentIndex(0);
+      });
     auto firstNode =
         edit(f, "节点编号", "caeFirstNode", p["node_a"].toString());
     auto secondNode =
@@ -1749,7 +1763,9 @@ class CaeWorkspace : public QObject {
           notice("引用的幅值已失效，请重选");
           return;
         }
-        if (bc && amp->currentData().toString() == "ramp") {
+        if (type == "Concentrated" && amp->currentData().toString() == "ramp") {
+          patch["force_ramp"] = true;
+        } else if (bc && amp->currentData().toString() == "ramp") {
           if (types[kind->currentIndex()] != "DirichletBC" ||
               step->currentText() == "Initial") {
             notice("线性斜坡只用于分析步中的位移分量");
@@ -1825,7 +1841,7 @@ class CaeWorkspace : public QObject {
            {"components", "node_set", "node_targets", "node_mesh_sha256",
             "node_a", "node_b", "point", "point_b", "block", "boundary",
             "variable", "value", "factor", "function", "amplitude_scale",
-            "component", "displacement_ramp"})
+            "component", "displacement_ramp", "force_ramp"})
         if (!patch.contains(key))
           patch[key] = QVariant();
       storeAt(k, old, n->text().trimmed(), base, patch,
@@ -1864,9 +1880,10 @@ class CaeWorkspace : public QObject {
                                 type != "Moment");
       f->setRowVisible(firstNode, i > 0 && pointLoad() && !usingSet());
       f->setRowVisible(secondNode, i > 0 && type == "Moment");
-      if (bc) {
+      {
         bool showRamp =
-            type == "DirichletBC" && step->currentText() != "Initial";
+            type == "Concentrated" ||
+            (type == "DirichletBC" && step->currentText() != "Initial");
         if (auto list = qobject_cast<QListView *>(amp->view()))
           list->setRowHidden(amp->count() - 1, !showRamp);
         if (!showRamp && amp->currentData().toString() == "ramp")
@@ -5554,6 +5571,10 @@ class CaeWorkspace : public QObject {
                            "相同的分量。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
           lines << source->forceSummary;
+          if (std::any_of(analysis.forces.cbegin(), analysis.forces.cend(),
+                          [](const auto &f) { return f.ramp; }))
+            lines << "集中力 · "
+                     "线性斜坡从前一步实际终值加载到目标，传递时保持终值。";
         }
         if (analysis.steps.size() > 1 &&
             (!source->nodalLoads.empty() || analysis.switchedBoundaries()))

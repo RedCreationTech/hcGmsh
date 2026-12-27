@@ -1,0 +1,8 @@
+cae_ui_e05_force_ramp
+E05I PASS 4 steps, 2 load histories, 18 windows, ramp edit and cancel, total handoff, activation and removal, single and combined previews, reload
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 3
+cae_ui_e05_force_ramp PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05I PASS static default, explicit ramp and instant, 3D vector reversal, local hold, total interpolation, OP=NEW decay, zero and regeneration
+Test Passed.

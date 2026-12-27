@@ -27,6 +27,7 @@ struct InpAnalysis {
     int step, axis;
     double value;
     QString amplitude;
+    bool ramp = false;
   };
   struct Table {
     QString name;
@@ -72,6 +73,7 @@ struct InpAnalysis {
       int count = 0;
       double value = 0;
       QString amplitude;
+      bool ramp = false;
     };
     QSet<QString> timedSets;
     using Directions = QMap<int, Sum>;
@@ -91,7 +93,8 @@ struct InpAnalysis {
       if (axis.count && axis.amplitude != f.amplitude)
         return fail("同一步同一方向的重复集中力幅值不同 · " + f.set);
       axis.amplitude = f.amplitude;
-      if (!f.amplitude.isEmpty())
+      axis.ramp = f.ramp;
+      if (f.ramp || !f.amplitude.isEmpty())
         timedSets.insert(f.set);
       axis.value += f.value;
       ++axis.count;
@@ -108,16 +111,22 @@ struct InpAnalysis {
       int index = step.key();
       const auto &name = steps.at(index).name;
       bool reset = resetForces.contains(index);
+      const bool rampStep =
+          steps.at(index).params.value("_cae_force_ramp").toBool();
+      QVariantMap off{{"_active", false}};
+      if (rampStep)
+        off["_cf_unload"] = true;
       if (reset) {
+        if (rampStep && !active.empty())
+          plan.summary << name + " · 原集中力在本步线性卸载至零";
         plan.summary << name + (step->isEmpty()
                                     ? " · OP=NEW 清除全部集中力"
                                     : " · OP=NEW 先清除，再按本步重新施加");
         for (int row : components)
-          plan.timed[row].changes[index] = {{"_active", false}};
+          plan.timed[row].changes[index] = off;
         components.clear();
         for (auto prior = created.cbegin(); prior != created.cend(); ++prior)
-          plan.changes[{created.value(prior.key()), prior.key()}][index] = {
-              {"_active", false}};
+          plan.changes[{prior.value(), prior.key()}][index] = off;
         active.clear();
         created.clear();
       }
@@ -136,16 +145,25 @@ struct InpAnalysis {
           if (timedSets.contains(target)) {
             const auto key = qMakePair(target, direction);
             if (axis->value == 0) {
-              if (components.contains(key))
-                plan.timed[components.take(key)].changes[index] = {
-                    {"_active", false}};
+              if (components.contains(key)) {
+                if (axis->ramp)
+                  plan.summary << QString("%1 · %2 CF%3 线性卸载至零")
+                                      .arg(name, target)
+                                      .arg(direction);
+                plan.timed[components.take(key)].changes[index] =
+                    axis->ramp ? off : QVariantMap{{"_active", false}};
+              }
             } else {
               QStringList values{"0", "0", "0"};
               values[direction - 1] = QString::number(axis->value, 'g', 16);
               QVariantMap fields{{"components", values.join(" ")}};
+              if (axis->ramp)
+                fields["force_ramp"] = true;
               if (!axis->amplitude.isEmpty())
                 fields["function"] = axis->amplitude;
               if (components.contains(key)) {
+                if (!axis->ramp)
+                  fields["force_ramp"] = QVariant();
                 if (axis->amplitude.isEmpty())
                   fields["function"] = QVariant();
                 plan.timed[components.value(key)].changes[index] = fields;
@@ -158,7 +176,8 @@ struct InpAnalysis {
                                   .arg(name, target)
                                   .arg(direction)
                                   .arg(values[direction - 1],
-                                       axis->amplitude.isEmpty()
+                                       axis->ramp ? "线性斜坡"
+                                       : axis->amplitude.isEmpty()
                                            ? "恒定"
                                            : axis->amplitude);
             }
@@ -174,7 +193,9 @@ struct InpAnalysis {
           if (created.contains(target))
             plan.changes[{created.take(target), target}][index] = {
                 {"_active", false}};
-          plan.summary << name + " · " + target + " 分量为零或抵消，本步不施加";
+          if (!timedSets.contains(target))
+            plan.summary << name + " · " + target +
+                                " 分量为零或抵消，本步不施加";
           continue;
         }
         if (timedSets.contains(target))
@@ -280,6 +301,8 @@ struct InpAnalysis {
            {"end_time", QString::number(period, 'g', 16)},
            {"dt", QString::number(dt, 'g', 16)},
            {"num_steps", QString::number(limit)}};
+      if (!instantaneous)
+        p["_cae_force_ramp"] = true;
       if (!direct) {
         p["timestepper_type"] = "IterationAdaptiveDT";
         p["dtmin"] = QString::number(low, 'g', 16);
@@ -365,8 +388,6 @@ struct InpAnalysis {
             else
               return unsupported("未映射的集中力选项 " + option);
           }
-          if (!instantaneous && forceTable.isEmpty())
-            return unsupported("集中力需指定表格幅值或 Step 的 AMPLITUDE=STEP");
           if (!forceOp.isEmpty() && forceOp != mode)
             return unsupported("同一步的所有集中力必须使用相同 OP");
           forceOp = mode;
@@ -429,9 +450,9 @@ struct InpAnalysis {
         if (fields.size() != 3 || axis < 1 || axis > 3 || !ok ||
             !std::isfinite(value))
           return unsupported("仅支持有限的三个平移力分量");
-        result.forces.append(Force{fields[0].trimmed().toUpper(),
-                                   int(result.steps.size() - 1), axis, value,
-                                   forceTable});
+        result.forces.append(Force{
+            fields[0].trimmed().toUpper(), int(result.steps.size() - 1), axis,
+            value, forceTable, !instantaneous && forceTable.isEmpty()});
       } else if (card == "*AMPLITUDE") {
         auto &curve = result.amplitudes[tableKey];
         if (fields.empty() || fields.size() % 2 || fields.size() > 8)

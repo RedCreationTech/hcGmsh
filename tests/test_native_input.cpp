@@ -665,8 +665,84 @@ int main(int argc, char** argv) {
     qInfo("E05F PASS MOD replaces one component, propagation, NEW clear and "
           "rebuild, overlapping sets, mixed OP and ambiguous redefinition");
   }
+  {
+    QFile file("tests/fixtures/cae/e05-force-ramp.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = file.readAll();
+    auto a = InpAnalysis::read(deck);
+    QMap<QString, QSet<int>> sets{{"N:JOINT", {1, 2, 3}}};
+    auto plan = a.resolveForces(sets, {});
+    CHECK(a.warning.isEmpty() && a.forces.size() == 4 && a.forces[0].ramp &&
+          !a.forces[1].ramp && a.forces[2].ramp && a.forces[3].ramp &&
+          a.steps[0].params["_cae_force_ramp"] == true);
+    CHECK(plan.error.isEmpty() && plan.timed.size() == 2 &&
+          plan.timed[0].params["force_ramp"] == true &&
+          plan.timed[1].changes[2]["force_ramp"] == true &&
+          plan.timed[1].changes[2]["function"].isNull() &&
+          plan.timed[0].changes[3]["_cf_unload"] == true &&
+          plan.timed[1].changes[3]["_active"] == false);
+    auto step = InpAnalysis::read(QByteArray(deck).replace(
+                                      "name=Off", "name=Off,amplitude=STEP"))
+                    .resolveForces(sets, {});
+    CHECK(!step.timed[0].changes[3].contains("_cf_unload") &&
+          step.timed[0].changes[3]["_active"] == false);
+    auto zero =
+        InpAnalysis::read(QByteArray(deck).replace("Joint,1,-30", "Joint,1,0"))
+            .resolveForces(sets, {});
+    CHECK(zero.timed[0].changes[2]["_cf_unload"] == true &&
+          !zero.timed[0].changes.contains(3));
+    auto basic =
+        InpAnalysis::read("*Step\n*Static\n*Cload\nTOP,1,10\n*End Step");
+    CHECK(basic.warning.isEmpty() && basic.forces.size() == 1 &&
+          basic.forces.first().ramp);
+    auto ramped = grouped;
+    auto &force = ramped.entries.last().params;
+    force["force_ramp"] = true;
+    force["_cae_updates"] =
+        R"({"B":{"components":"-20 45 0","force_ramp":true},"C":{"_active":false,"_cf_unload":true}})";
+    auto r = InputWorkflow::preview(ramped, {}, {});
+    auto values = parse(r.text);
+    CHECK(r.errors.isEmpty() && !values.isEmpty() &&
+          r.text.count("type = TimePeriod") == 14 &&
+          r.text.count("type = FunctionDiracSource") == 14 &&
+          !r.text.contains("force_profile") &&
+          values["Functions/gmp_cf_1/y"] == "0 120" &&
+          values["Functions/gmp_cf_2/y"] == "0 -30" &&
+          values["Functions/gmp_cf_3/y"] == "120 -20" &&
+          values["Functions/gmp_cf_4/y"] == "0 45" &&
+          values["Functions/gmp_cf_5/y"] == "-30 0" &&
+          values["Functions/gmp_cf_6/y"] == "-20 0" &&
+          values["Functions/gmp_cf_7/y"] == "45 0" &&
+          values["Functions/gmp_cf_7/x"] == "4 6");
+    CHECK(parse(InputWorkflow::preview(ramped, r.text, {}).text) == values);
+    force.remove("force_ramp");
+    force["function"] = "Short";
+    force["_cae_updates"] =
+        R"({"C":{"components":"0 0 10","force_ramp":true,"function":null}})";
+    ramped.entries << ProjectModelEntry{"Short",
+                                        {},
+                                        "Short",
+                                        "Functions",
+                                        {},
+                                        {{"type", "PiecewiseLinear"},
+                                         {"x", "0 8"},
+                                         {"y", "0 1"},
+                                         {"_cae_time", "step"}}};
+    auto local = InputWorkflow::preview(ramped, {}, {});
+    CHECK(local.errors.empty() && local.text.contains("y = '30 0'") &&
+          local.text.contains("y = '-7.5 10'"));
+    ramped.entries.last().params["_cae_time"] = "total";
+    auto total = InputWorkflow::preview(ramped, {}, {});
+    CHECK(total.errors.empty() && total.text.contains("y = '60 0'") &&
+          total.text.contains("y = '-15 10'"));
+    ramped.entries.last().params["type"] = "ParsedFunction";
+    CHECK(!InputWorkflow::preview(ramped, {}, {}).errors.empty());
+    qInfo("E05I PASS static default, explicit ramp and instant, 3D vector "
+          "reversal, local hold, total interpolation, OP=NEW decay, zero and "
+          "regeneration");
+  }
   for (auto unsupported :
-       {"*Step\n*Static\n*Cload\nTOP,1,10\n*End Step",
+       {"*Step\n*Static\n*Cload,amplitude=unknown\nTOP,1,10\n*End Step",
         "*Step,amplitude=STEP\n*Static\n*Cload\nTOP,4,10\n*End Step",
         "*Step,nlgeom=yes\n*Static\n*End Step",
         "*Step\n*Static\n-1,1\n*End Step", "*Step\n*Static\n.1,1",

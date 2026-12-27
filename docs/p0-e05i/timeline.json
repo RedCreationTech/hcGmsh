@@ -1,0 +1,76 @@
+{
+  "movie": "E05I.mp4",
+  "sha256": "fb76e4d1bc340abf97c218323381435e058a65eb9964a94617409884ff852b7b",
+  "groups": [
+    {
+      "id": "forceramp",
+      "title": "集中力斜坡",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05I-01",
+      "group": "forceramp",
+      "title": "文件 → 导入 → 模型。选择四步集中力斜坡试件，源弹性模量选 MPa",
+      "start": 0.0,
+      "end": 2.75
+    },
+    {
+      "id": "E05I-02",
+      "group": "forceramp",
+      "title": "核对 Push 默认线性加载、Reverse 两个方向修改和 Off 整批卸载",
+      "start": 2.75,
+      "end": 5.95
+    },
+    {
+      "id": "E05I-03",
+      "group": "forceramp",
+      "title": "载荷管理器 → 查看两个方向的保持、反向和停用状态。Off 步内逐渐卸载",
+      "start": 5.95,
+      "end": 8.95
+    },
+    {
+      "id": "E05I-04",
+      "group": "forceramp",
+      "title": "编辑 Reverse 的 CF3。目标为 50 N，试选恒定后取消。确认仍从 Drift 终值接入",
+      "start": 8.95,
+      "end": 13.55
+    },
+    {
+      "id": "E05I-05",
+      "group": "forceramp",
+      "title": "编辑 Push 的 CF1 为 160 N，保留线性斜坡，复核 Hold 终值和 Reverse 起点",
+      "start": 13.55,
+      "end": 17.95
+    },
+    {
+      "id": "E05I-06",
+      "group": "forceramp",
+      "title": "在 Off 激活 CF1，恢复传递。再停用，复查 −30 N 到零的卸载段",
+      "start": 17.95,
+      "end": 23.5
+    },
+    {
+      "id": "E05I-07",
+      "group": "forceramp",
+      "title": "逐步预览 Reverse，CF1 从 160 N 变到 −30 N，CF3 从 −20 N 变到 50 N",
+      "start": 23.5,
+      "end": 27.65
+    },
+    {
+      "id": "E05I-08",
+      "group": "forceramp",
+      "title": "逐步预览 Off，两个方向在本步结束时归零。切到连续输入查第 3 至第 4 秒",
+      "start": 27.65,
+      "end": 33.75
+    },
+    {
+      "id": "E05I-09",
+      "group": "forceramp",
+      "title": "保存重开，复核三个节点的十八条点源时间窗。独立 MCP 读取当前会话",
+      "start": 33.75,
+      "end": 40.2
+    }
+  ]
+}

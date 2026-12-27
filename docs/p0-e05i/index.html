@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05I　静力步集中力的默认加载、反向与卸载 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05I</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05I　静力步集中力的默认加载、反向与卸载</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05I.mp4", "sha256": "fb76e4d1bc340abf97c218323381435e058a65eb9964a94617409884ff852b7b", "groups": [{"id": "forceramp", "title": "集中力斜坡", "start": 0.0}], "rows": [{"id": "E05I-01", "group": "forceramp", "title": "文件 → 导入 → 模型。选择四步集中力斜坡试件，源弹性模量选 MPa", "start": 0.0, "end": 2.75}, {"id": "E05I-02", "group": "forceramp", "title": "核对 Push 默认线性加载、Reverse 两个方向修改和 Off 整批卸载", "start": 2.75, "end": 5.95}, {"id": "E05I-03", "group": "forceramp", "title": "载荷管理器 → 查看两个方向的保持、反向和停用状态。Off 步内逐渐卸载", "start": 5.95, "end": 8.95}, {"id": "E05I-04", "group": "forceramp", "title": "编辑 Reverse 的 CF3。目标为 50 N，试选恒定后取消。确认仍从 Drift 终值接入", "start": 8.95, "end": 13.55}, {"id": "E05I-05", "group": "forceramp", "title": "编辑 Push 的 CF1 为 160 N，保留线性斜坡，复核 Hold 终值和 Reverse 起点", "start": 13.55, "end": 17.95}, {"id": "E05I-06", "group": "forceramp", "title": "在 Off 激活 CF1，恢复传递。再停用，复查 −30 N 到零的卸载段", "start": 17.95, "end": 23.5}, {"id": "E05I-07", "group": "forceramp", "title": "逐步预览 Reverse，CF1 从 160 N 变到 −30 N，CF3 从 −20 N 变到 50 N", "start": 23.5, "end": 27.65}, {"id": "E05I-08", "group": "forceramp", "title": "逐步预览 Off，两个方向在本步结束时归零。切到连续输入查第 3 至第 4 秒", "start": 27.65, "end": 33.75}, {"id": "E05I-09", "group": "forceramp", "title": "保存重开，复核三个节点的十八条点源时间窗。独立 MCP 读取当前会话", "start": 33.75, "end": 40.2}]}, docs={"forceramp": "<h1 id=\"e05i-静力步集中力的默认加载反向与卸载\">E05I　静力步集中力的默认加载、反向与卸载<\/h1>\n<p><a href=\"index.html\">逐段实录<\/a> · <a href=\"../../tests/fixtures/cae/e05-force-ramp.inp\">四步试件<\/a> · <a href=\"checks.txt\">定向检查和 MCP 回执<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余工作<\/a><\/p>\n<p>对照 Abaqus/Standard 的 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-step.htm\">*STEP 幅值规则<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEPRCRefMap/simaprc-c-loading.htm\">跨步修改与移除载荷<\/a>以及 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorsconcforce.htm\">集中力编辑器<\/a>。本算例使用常规静力步。未给集中力指定幅值时，从上一步的实际终值线性加载到本步目标。指定总时间表格的方向按原曲线进行。<\/p>\n<h2 id=\"操作与检查\">操作与检查<\/h2>\n<ol type=\"1\">\n<li>文件 → 导入 → 模型，选 e05-force-ramp.inp，源弹性模量选 MPa。报告中 JOINT 的 CF1 使用线性斜坡，CF3 引用总时间曲线 Drift。Reverse 两个方向均修改。Off 通过空的 *CLOAD, OP=NEW 移除全部集中力。<\/li>\n<li>载荷 → 载荷管理器。两个方向均在 Push 创建、Hold 传递、Reverse 修改、Off 停用。在 Reverse 编辑 CF3，目标为 50 N。试换为恒定后取消。<\/li>\n<li>打开 Push 的 CF1，把 120 改为 160 N，保留线性斜坡。选中该行 Off，点击激活。此格应恢复传递，反向后的 −30 N 持续到结束。再次停用，恢复卸载到零。<\/li>\n<li>分析步管理器 → 逐步输入预览，选 Reverse。CF1 起点应跟随上游修改。CF3 从 Drift 在总时间 2 秒的实际值 −20 N 开始。再选 Off，检查两个方向在 1 秒内均降至零。<\/li>\n<li>切换到连续求解输入，查 3～4 秒的卸载段。三个节点各有两个分量，0～2、2～3、3～4 秒各六个点源时间窗。保存重开，核对点源、曲线和控制段。运行交换 → MCP 只读自测，按<a href=\"../MCP跨AI会话使用手册.md\">用例 L<\/a>复算。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>每个节点（N）<\/th>\n<th style=\"text-align: right;\">初值<\/th>\n<th style=\"text-align: right;\">Push 末 1 s<\/th>\n<th style=\"text-align: right;\">Hold 末 2 s<\/th>\n<th style=\"text-align: right;\">Reverse 末 3 s<\/th>\n<th style=\"text-align: right;\">Off 中点 3.5 s<\/th>\n<th style=\"text-align: right;\">Off 末 4 s<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>CF1 原始<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">120<\/td>\n<td style=\"text-align: right;\">120<\/td>\n<td style=\"text-align: right;\">−30<\/td>\n<td style=\"text-align: right;\">−15<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<\/tr>\n<tr>\n<td>CF1 编辑后<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">160<\/td>\n<td style=\"text-align: right;\">160<\/td>\n<td style=\"text-align: right;\">−30<\/td>\n<td style=\"text-align: right;\">−15<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<\/tr>\n<tr>\n<td>CF3<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">−10<\/td>\n<td style=\"text-align: right;\">−20<\/td>\n<td style=\"text-align: right;\">50<\/td>\n<td style=\"text-align: right;\">25<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"验收范围\">验收范围<\/h2>\n<p>管理器显示停用时，默认静力步内仍保留卸载段。显式 AMPLITUDE=STEP 的移除为即时切换。定向 CTest 另验同一矢量的三个方向、显式零目标、按步幅值保持和重复生成。数值均来自输入，未提交新作业。含局部坐标、随动、力矩幅值、非线性求解和双端实机对比的用例仍待验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>
