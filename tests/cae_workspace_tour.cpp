@@ -2201,15 +2201,24 @@ $EndElements
           check(file.open(QIODevice::WriteOnly), "fixture open");
           QTextStream out(&file);
           out << "time,CPRESS,ALLSE\n";
+          auto units =
+              QJsonDocument::fromJson(params("Jobs")["units"].toByteArray())
+                  .object();
+          if (k == 2)
+            units["pressure"] = "kPa";
+          out.setRealNumberPrecision(12);
           for (int i = 0; i <= 100000; ++i)
-            out << i << "," << k * 10 * i << "," << k * i << "\n";
+            out << i << "," << k * 10. * i / (k == 2 ? 1000. : 1.) << ","
+                << k * i << "\n";
           out.flush();
           file.close();
-          check(add_child_item(find_root_item("Jobs"), name, "Jobs",
-                               {{"archived", true},
-                                {"status", "Completed"},
-                                {"units", params("Jobs")["units"]},
-                                {"csv", path}}),
+          check(add_child_item(
+                    find_root_item("Jobs"), name, "Jobs",
+                    {{"archived", true},
+                     {"status", "Completed"},
+                     {"units", QString::fromUtf8(QJsonDocument(units).toJson(
+                                   QJsonDocument::Compact))},
+                     {"csv", path}}),
                 "fixture job");
         }
       }
@@ -2224,6 +2233,30 @@ $EndElements
                 !visualization_work_window_->isVisible() &&
                 !viewer_->findChild<QWidget *>("viewerArrays"),
             "result UI");
+      auto large = qEnvironmentVariable("GMP_E06_FIELD");
+      if (!large.isEmpty()) {
+        mark("取消读取大场文件，原场结果的文件、帧和变量保持不变");
+        auto before = viewer_->current_file();
+        auto index = viewer_->current_time_step_index();
+        auto variable = viewer_->array_combo_->currentData();
+        bool hit = false;
+        QTimer cancel;
+        connect(&cancel, &QTimer::timeout, &cancel, [&]() {
+          auto dialog = QApplication::activeModalWidget();
+          if (!hit && dialog && dialog->objectName() == "caeProgress") {
+            hit = true;
+            dialog->findChild<QPushButton *>("caeCancelTask")->click();
+          }
+        });
+        cancel.start(5);
+        viewer_->set_exodus_file(large);
+        cancel.stop();
+        check(hit && before == viewer_->current_file() &&
+                  index == viewer_->current_time_step_index() &&
+                  variable == viewer_->array_combo_->currentData(),
+              "cancel large field");
+        qInfo() << "E06 PASS large field cancel" << QFileInfo(large).size();
+      }
       auto combo = [&](QString key) {
         return qobject_cast<QComboBox *>(get(key));
       };
@@ -2386,10 +2419,14 @@ $EndElements
         check(text(1, 1).toDouble() == 40 && text(1, 2).toDouble() == 60 &&
                   text(1, 3).toDouble() == 20,
               "temperature");
-        mark("合成时程 100001 点，接触压力换算至 MPa 并翻到末页");
+        mark("合成时程 100001 点，A 为 Pa，B 为 kPa，统一到 MPa 后翻至末页");
         choose("caseA", "Model-B / Fixture-1");
         choose("caseB", "Model-B / Fixture-2");
         choose("caseField", "CPRESS");
+        input("caseUnitB", "Pa");
+        button("compareNow");
+        check(table()->rowCount() == 0, "B source unit");
+        input("caseUnitB", "kPa");
         choose("caseOutput", "MPa");
         button("compareNow");
         auto page = qobject_cast<QSpinBox *>(get("casePage"));
@@ -2399,6 +2436,7 @@ $EndElements
         check(table()->rowCount() == 1 && text(0, 0) == "100000" &&
                   text(0, 3) == "1",
               "last page");
+        qInfo("E06 PASS Pa and kPa to MPa");
         mark("合成能量换算到 kJ，检查尾行重复时间被拒绝");
         choose("caseField", "ALLSE");
         choose("caseOutput", "kJ");

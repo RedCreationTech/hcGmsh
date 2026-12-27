@@ -4098,7 +4098,8 @@ class CaeWorkspace : public QObject {
     if (labels.size() > 1)
       b->setCurrentIndex(1);
     auto field = choice(f, "共同变量", "caseField", {});
-    auto unit = edit(f, "源单位（核对）", "caseUnit", "");
+    auto unit = edit(f, "A 源单位（核对）", "caseUnit", "");
+    auto unitB = edit(f, "B 源单位（核对）", "caseUnitB", "");
     auto output = choice(f, "显示单位", "caseOutput", {});
     auto page = new QSpinBox;
     page->setObjectName("casePage");
@@ -4114,82 +4115,103 @@ class CaeWorkspace : public QObject {
         return;
       }
       auto first = cases[a->currentIndex()], second = cases[b->currentIndex()];
-      if (first.model != second.model &&
-          (first.contract().isEmpty() ||
-           first.contract() != second.contract())) {
-        notice("跨模型单位合同缺失或不一致，已停止对比");
+      auto key = field->currentText();
+      auto u = first.unit(key), v = second.unit(key);
+      auto source = unit->text().trimmed(), other = unitB->text().trimmed();
+      if (first.contract().value("time") != second.contract().value("time") ||
+          (first.model != second.model && (u.isEmpty() || v.isEmpty()))) {
+        notice("时间基准不一致或缺少跨模型单位，已停止对比");
         return;
       }
-      for (auto src : {first, second}) {
-        auto expected = src.unit(field->currentText());
-        if (!expected.isEmpty() && unit->text().trimmed() != expected) {
-          notice(src.label() + " 单位应为 " + expected + "，未执行换算");
-          return;
-        }
+      if (other.isEmpty() || (!u.isEmpty() && source != u) ||
+          (!v.isEmpty() && other != v)) {
+        notice("源单位与作业声明不符，请分别核对 A 和 B");
+        return;
       }
-      auto source = unit->text().trimmed();
       auto dest = output->currentText();
-      double factor = 1, offset = 0;
-      if (!dest.isEmpty() && dest != source) {
-        if (first.unit(field->currentText()) != source ||
-            second.unit(field->currentText()) != source) {
-          notice("未知的变量单位，无法换算");
-          return;
+      if (dest.isEmpty())
+        dest = source;
+      auto transform = [&](QString declared, QString from, double &scale,
+                           double &offset) {
+        scale = 1;
+        offset = 0;
+        if (dest == from)
+          return true;
+        if (declared.isEmpty())
+          return false;
+        history::Unit a{}, b{};
+        for (auto x : history::compatible(from)) {
+          if (x.name == from)
+            a = x;
+          if (x.name == dest)
+            b = x;
         }
-        history::Unit from, to;
-        for (auto u : history::compatible(source)) {
-          if (u.name == source)
-            from = u;
-          if (u.name == dest)
-            to = u;
-        }
-        if (from.name.isEmpty() || to.name.isEmpty()) {
-          notice("不兼容的单位");
-          return;
-        }
-        factor = from.scale / to.scale;
-        offset = (from.offset - to.offset) / to.scale;
+        if (!a.scale || !b.scale)
+          return false;
+        scale = a.scale / b.scale;
+        offset = (a.offset - b.offset) / b.scale;
+        return true;
+      };
+      double factor, offset, factorB, offsetB;
+      if (!transform(u, source, factor, offset) ||
+          !transform(v, other, factorB, offsetB)) {
+        notice("不兼容或未知的单位，无法换算");
+        return;
       }
-      history::Reader x(first.csv(), field->currentText()),
-          y(second.csv(), field->currentText());
+      const auto selectedPage = page->value();
+      auto pathA = first.csv(), pathB = second.csv();
       auto fmt = [](double val) { return QString::number(val, 'g', 10); };
       auto label = dest.isEmpty() ? source : dest;
       table->setHorizontalHeaderLabels({"时间", "A (" + label + ")",
                                         "B (" + label + ")",
                                         "B − A (" + label + ")"});
       int count = 0;
-      while (x.valid || y.valid) {
-        if (!y.valid || (x.valid && x.point.x() < y.point.x())) {
+      CaeProgress task;
+      QList<QStringList> rows;
+      auto scan = [&] {
+        history::Reader x(pathA, key), y(pathB, key);
+        while (!task.stop && (x.valid || y.valid)) {
+          if (!y.valid || (x.valid && x.point.x() < y.point.x())) {
+            x.next();
+            continue;
+          }
+          if (!x.valid || y.point.x() < x.point.x()) {
+            y.next();
+            continue;
+          }
+          double av = x.point.y() * factor + offset,
+                 bv = y.point.y() * factorB + offsetB;
+          if (!std::isfinite(av) || !std::isfinite(bv) ||
+              !std::isfinite(bv - av)) {
+            task.error = "换算溢出";
+            return;
+          }
+          if (count / 500 == selectedPage - 1)
+            rows.append(
+                QStringList{fmt(x.point.x()), fmt(av), fmt(bv), fmt(bv - av)});
+          ++count;
           x.next();
-          continue;
-        }
-        if (!x.valid || y.point.x() < x.point.x()) {
           y.next();
-          continue;
         }
-        double av = x.point.y() * factor + offset,
-               bv = y.point.y() * factor + offset;
-        if (!std::isfinite(av) || !std::isfinite(bv) ||
-            !std::isfinite(bv - av)) {
-          table->setRowCount(0);
-          notice("换算溢出");
+        task.error = !x.error.isEmpty() ? x.error : y.error;
+      };
+      if (QFileInfo(pathA).size() + QFileInfo(pathB).size() >= 1024 * 1024) {
+        if (!task.run(box, "读取时程", key, scan)) {
+          notice(task.stop ? "已取消比较，未写入部分结果" : task.error);
           return;
         }
-        if (count / 500 == page->value() - 1)
-          append({fmt(x.point.x()), fmt(av), fmt(bv), fmt(bv - av)});
-        ++count;
-        x.next();
-        y.next();
-      }
-      if (!x.error.isEmpty() || !y.error.isEmpty()) {
-        table->setRowCount(0);
-        notice(!x.error.isEmpty() ? x.error : y.error);
+      } else
+        scan();
+      if (!task.error.isEmpty()) {
+        notice(task.error);
         return;
       }
+      for (const auto &row : rows)
+        append(row);
       QSignalBlocker guard(page);
       page->setMaximum(qMax(1, (count + 499) / 500));
       notice(QString("%1 · %2 → %3 · %4 个共同时间点 · 第 %5 / %6 页 · 不插值")
-                 .arg(field->currentText(), source, label)
+                 .arg(field->currentText(), source + " / " + other, label)
                  .arg(count)
                  .arg(page->value())
                  .arg(page->maximum()));
@@ -4218,31 +4240,34 @@ class CaeWorkspace : public QObject {
       for (auto key : first)
         if (second.contains(key))
           field->addItem(key);
-      notice("同库工况 · 悬停查看 CSV 来源。跨模型比较须具有相同的单位合同。");
+      notice("同库工况 · 悬停查看 CSV 来源。按各自声明换算到共同单位后比较。");
     };
     for (auto combo : {a, b})
       connect(combo, &QComboBox::currentIndexChanged, box, reset);
     connect(field, &QComboBox::currentIndexChanged, box, [=] {
       table->setRowCount(0);
       unit->clear();
+      unitB->clear();
       output->clear();
       if (field->currentIndex() < 0)
         return;
       auto src = cases[a->currentIndex()].unit(field->currentText());
-      if (src.isEmpty() ||
-          src != cases[b->currentIndex()].unit(field->currentText()))
-        return;
+      auto other = cases[b->currentIndex()].unit(field->currentText());
       unit->setText(src);
+      unitB->setText(other);
+      if (src.isEmpty() || other.isEmpty())
+        return;
       for (auto u : history::compatible(src))
         output->addItem(u.name);
       output->setCurrentText(src);
     });
-    connect(unit, &QLineEdit::textChanged, box, [=] {
-      table->setRowCount(0);
-      QSignalBlocker guard(page);
-      page->setMaximum(1);
-      notice("实际单位由输入模型确定，比较前请核对");
-    });
+    for (auto editor : {unit, unitB})
+      connect(editor, &QLineEdit::textChanged, box, [=] {
+        table->setRowCount(0);
+        QSignalBlocker guard(page);
+        page->setMaximum(1);
+        notice("实际单位由输入模型确定，比较前请核对");
+      });
     button(l, "关闭", "caeClose", [this] { close(); });
     reset();
     show();
