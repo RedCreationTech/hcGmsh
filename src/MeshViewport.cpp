@@ -1372,7 +1372,11 @@ void MeshViewport::handle_pick(int x, int y) {
     return;
   }
 
-  vtkDataSet* data = vtkDataSet::SafeDownCast(host_->mapper_->GetInput());
+  // Query the same presentation frame as the picked surface during animation.
+  auto display =
+      host_->actor_ ? vtkDataSetMapper::SafeDownCast(host_->actor_->GetMapper())
+                    : nullptr;
+  vtkDataSet *data = display ? display->GetInput() : host_->mapper_->GetInput();
   if (!data && host_->geom_) {
     host_->geom_->Update();
     data = host_->geom_->GetOutput();
@@ -1484,6 +1488,10 @@ void MeshViewport::handle_pick(int x, int y) {
                                             .arg(host_->result_path_point_ids_.size())
                                       : QString()));
   }
+  emit host_->stage_command_feedback(QString("探针 · %1 %2    %3=%4")
+                                         .arg(want_point ? "节点" : "单元")
+                                         .arg(id)
+                                         .arg(label, value));
   host_->update_plot_view();
   host_->update_table_view();
 #endif

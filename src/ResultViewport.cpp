@@ -98,6 +98,7 @@
 #include <vtkCommand.h>
 #include <gmsh.h>
 
+#include "CaeComplexField.h"
 #include "CaeProgress.h"
 namespace gmp {
 
@@ -169,8 +170,9 @@ void ResultViewport::set_exodus_file(const QString& path) {
   }
 
   if (!host_->geom_) {
-    host_->geom_ = vtkSmartPointer<vtkCompositeDataGeometryFilter>::New();
+    host_->geom_ = vtkSmartPointer<ComplexGeometry>::New();
   }
+  emit host_->resultGeometryReady();
   if (!host_->block_pad_) {
     host_->block_pad_ = vtkSmartPointer<vtkPadPartialBlockArrays>::New();
   }
@@ -511,13 +513,22 @@ void ResultViewport::populate_arrays() {
   host_->array_combo_->blockSignals(true);
   host_->array_combo_->clear();
 
+  auto geometry = host_->mode_ == VtkViewer::DataMode::Exodus
+                      ? ComplexGeometry::SafeDownCast(host_->geom_)
+                      : nullptr;
+  auto label = [&](QString prefix, const char *name) {
+    QString field = QString::fromUtf8(name);
+    return geometry && geometry->contains(prefix + field) ? "* " + field
+                                                          : field;
+  };
   auto* pd = data->GetPointData();
   if (pd) {
     for (int i = 0; i < pd->GetNumberOfArrays(); ++i) {
       const char* name = pd->GetArrayName(i);
       if (name) {
-        host_->array_combo_->addItem(QString("Point: %1").arg(name),
-                              QString("P:%1").arg(name));
+        host_->array_combo_->addItem(
+            QString("Point: %1").arg(label("P:", name)),
+            QString("P:%1").arg(name));
       }
     }
   }
@@ -527,8 +538,8 @@ void ResultViewport::populate_arrays() {
     for (int i = 0; i < cd->GetNumberOfArrays(); ++i) {
       const char* name = cd->GetArrayName(i);
       if (name) {
-        host_->array_combo_->addItem(QString("Cell: %1").arg(name),
-                              QString("C:%1").arg(name));
+        host_->array_combo_->addItem(QString("Cell: %1").arg(label("C:", name)),
+                                     QString("C:%1").arg(name));
       }
     }
   }
@@ -918,11 +929,14 @@ void ResultViewport::update_plot_view() {
       host_->result_probe_id_ >= 0 &&
       ((key.startsWith("P:") && host_->result_probe_point_) ||
        (key.startsWith("C:") && !host_->result_probe_point_));
-  const QString cache_key =
+  QString cache_key =
       QString("%1|%2|%3|%4")
           .arg(host_->current_file_, key)
           .arg(selected_entity ? host_->result_probe_id_ : -1)
           .arg(selected_entity && host_->result_probe_point_ ? 1 : 0);
+  if (auto geometry = ComplexGeometry::SafeDownCast(host_->geom_);
+      geometry && geometry->contains(key))
+    cache_key += "|" + geometry->form.label();
   const auto cached = history_cache_.constFind(cache_key);
   if (cached != history_cache_.cend()) {
     host_->cached_plot_data_ = cached.value();

@@ -702,6 +702,14 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 
 应读到示例编号 example_frequency_sweep。这是本地合成作业，未连接远端求解器。幅值 5 mm，相位约 53.13°，−90° 为 4 mm。MCP 只读自测核对作业与版本，数值来自文件，未通过会话接口导出曲线。见[回执](p0-e06l/checks.txt)。
 
+### BC　核对谐波动画前后的作业与版本
+
+打开 [E06M 谐波样例](p0-e06m/harmonic.gmp.yaml)，同目录保留[合成场](p0-e06m/harmonic.e)。按[分章录像](p0-e06m/index.html)操作。
+
+> 在动画开始前与完成后各用一次 cae_session_get 和 cae_model_read，只读对照 HarmonicBeam / Response、作业编号和模型版本。用随包的 tests/verify_harmonic.py 独立复算 harmonic.csv 中的节点量、变形和单元场极值。不要提交求解。
+
+应见一个作业 example_harmonic，版本不变。[显示值](p0-e06m/harmonic.csv)由 GUI 巡览从渲染管线采集，MCP 只读工具负责回读作业。见[回执](p0-e06m/checks.txt)。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

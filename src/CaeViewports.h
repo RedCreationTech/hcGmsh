@@ -430,7 +430,8 @@ class CaeViewports final : public QObject {
   QToolButton *playButton = nullptr;
   QLabel *counter = nullptr;
   QPointer<QDialog> optionsDialog, selectorDialog;
-  bool movieActive = false, scaling = false;
+  bool movieActive = false, scaling = false, harmonic = false;
+  bool hasComplex(VtkViewer *v) const;
   struct ScalePlot;
   QHash<VtkViewer *, std::shared_ptr<ScalePlot>> scaled;
   vtkWeakPointer<vtkGlyph3DMapper> symbols;
@@ -451,7 +452,7 @@ class CaeViewports final : public QObject {
   void rebuildMovie();
   void moviePlaying(bool);
   void endMovie();
-  void beginMovie(bool scale = false);
+  void beginMovie(bool scale = false, bool phase = false);
   void animationOptions();
   void frameSelector();
   void animationTools();

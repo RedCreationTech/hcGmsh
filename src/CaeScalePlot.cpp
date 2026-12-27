@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeComplexField.h"
 #include "CaeViewports.h"
 #include <vtkActor.h>
 #include <vtkCellData.h>
@@ -66,11 +67,17 @@ void CaeViewports::drawScale(VtkViewer *v) {
     fields = plot.frame->GetCellData();
   auto field = fields->GetArray(name.constData());
   bool magnitude = field && field->GetNumberOfComponents() > 1;
-  if (field)
-    ScalePlot::multiply(fields, name, plot.primary, factor);
-  if (!vector.isEmpty() && (!point || name != vector))
-    ScalePlot::multiply(points, vector, plot.vector, factor);
-
+  double bound = 0;
+  if (harmonic) {
+    auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+    bound = geometry->harmonicFrame(plot.frame, key,
+                                    sequence.angle(movieOptions.fullCycle));
+  } else {
+    if (field)
+      ScalePlot::multiply(fields, name, plot.primary, factor);
+    if (!vector.isEmpty() && (!point || name != vector))
+      ScalePlot::multiply(points, vector, plot.vector, factor);
+  }
   auto u = points->GetArray(vector.constData());
   if (v->deform_enable_->isChecked() && u && u->GetNumberOfComponents() == 3) {
     plot.deform->SetInputData(plot.frame);
@@ -90,7 +97,12 @@ void CaeViewports::drawScale(VtkViewer *v) {
   double lo = v->mapper_->GetScalarRange()[0],
          hi = v->mapper_->GetScalarRange()[1];
   if (v->auto_range_->isChecked()) {
-    if (movieOptions.fullCycle && !magnitude) {
+    if (harmonic) {
+      if (bound > 0) {
+        hi = bound;
+        lo = magnitude ? 0. : -hi;
+      }
+    } else if (movieOptions.fullCycle && !magnitude) {
       hi = std::max(std::abs(lo), std::abs(hi));
       lo = -hi;
     } else {
@@ -134,12 +146,46 @@ void CaeViewports::restoreScale(VtkViewer *v) {
 
 void CaeViewports::resetScale() {
   scaling = false;
+  harmonic = false;
   w->playback_timer_->setProperty("scaleAnimation", false);
   for (auto v : scaled.keys())
     restoreScale(v);
 }
 
+bool CaeViewports::hasComplex(VtkViewer *v) const {
+  auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+  return v->mode_ == VtkViewer::DataMode::Exodus && geometry &&
+         geometry->available();
+}
+
 void CaeViewports::watchScale(VtkViewer *v) {
+  // Bind once on first load, after the session workspace has been created.
+  connect(v, &VtkViewer::resultGeometryReady, this,
+          [this, v, binding = QMetaObject::Connection{}]() mutable {
+            auto repo = w->cae_xy_;
+            auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+            if (!geometry || !repo)
+              return;
+            geometry->form = repo->numericForm();
+            if (binding)
+              return;
+            binding = connect(
+                repo, &CaeXYWorkspace::numericFormChanged, v, [this, v, repo] {
+                  if (!hasComplex(v))
+                    return;
+                  auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+                  geometry->form = repo->numericForm();
+                  geometry->Modified();
+                  v->update_pipeline();
+                  if (scaled.contains(v))
+                    drawScale(v);
+                  if (v == w->viewer_ &&
+                      geometry->form.mode == history::NumericForm::Phase &&
+                      !harmonic)
+                    w->statusBar()->showMessage(
+                        "相位角适用于标量。三分量向量保持实部。", 4000);
+                });
+          });
   connect(v, &QObject::destroyed, this, [this, v] { scaled.remove(v); });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
     if (scaled.contains(v))

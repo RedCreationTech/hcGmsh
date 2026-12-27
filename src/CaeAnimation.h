@@ -35,6 +35,7 @@ struct Sequence {
     double t = double(index) / last;
     return fullCycle ? 2. * t - 1. : t;
   }
+  double angle(bool fullCycle) const { return 180. * factor(fullCycle); }
   bool prepare(const Options &o,
                const std::vector<const std::vector<double> *> &tracks) {
     if (tracks.empty())

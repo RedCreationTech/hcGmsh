@@ -101,6 +101,7 @@ VOLUMES = [
     ("p0-e06j", "E06J", "XY 曲线拟合、采样与平滑", "从七个原始位移点生成拟合、线性化、插值、截段、平滑曲线，演示不等间距错误和嵌套恢复，核对峰值。"),
     ("p0-e06k", "E06K", "XY 低通滤波与降采样", "叠加主信号与高频干扰，比较正反两程、切比雪夫和 SAE 曲线，以第 2.5 秒的读数判断降采样前是否滤除混叠。"),
     ("p0-e06l", "E06L", "频率扫描与复数历史输出", "从配对实部与虚部读取 U1，逐项切换八种数值形式，查看角度、包络和已保存曲线。"),
+    ("p0-e06m", "E06M", "复数场与谐波动画", "在合成梁上固定求解帧，逐帧检查节点、单元、位移、探针及半周期和全周期的相位。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -230,6 +231,7 @@ def build():
                   ROOT / "tests/verify_xy_process.py",
                   ROOT / "tests/verify_xy_filter.py",
                   ROOT / "tests/verify_xy_numeric.py", DOCS / "p0-e06l/sweep.gmp.yaml",
+                  ROOT / "tests/verify_harmonic.py", DOCS / "p0-e06m/harmonic.gmp.yaml",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

@@ -179,6 +179,7 @@ class VtkViewer : public QWidget {
 
 signals:
   void viewportSourceChanging();
+  void resultGeometryReady();
   void sketch_finish_requested();
   void sketch_save_as_requested(const QString& name);
   void sketch_retrieve_requested();

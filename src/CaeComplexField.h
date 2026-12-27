@@ -1,0 +1,33 @@
+#pragma once
+#include "CaeNumericForm.h"
+#include <QHash>
+#include <vtkCompositeDataGeometryFilter.h>
+#include <vtkSmartPointer.h>
+class vtkDataArray;
+namespace gmp {
+// Retain the solver's two arrays for the current surface only. A harmonic
+// frame projects into a shallow copy, never back into the reader or history.
+class ComplexGeometry final : public vtkCompositeDataGeometryFilter {
+public:
+  static ComplexGeometry *New();
+  vtkTypeMacro(ComplexGeometry, vtkCompositeDataGeometryFilter);
+  using Form = history::NumericForm;
+  Form form;
+  bool available() const { return !pairs.isEmpty(); }
+  bool contains(const QString &key) const { return pairs.contains(key); }
+  double harmonicFrame(vtkPolyData *frame, const QString &primary,
+                       double angle) const;
+
+protected:
+  int RequestCompositeData(vtkInformation *, vtkInformationVector **,
+                           vtkInformationVector *) override;
+
+private:
+  double project(vtkPolyData *frame, const QString &key, Form numeric) const;
+  struct Pair {
+    vtkSmartPointer<vtkDataArray> real, imag;
+    double bound = 0;
+  };
+  QHash<QString, Pair> pairs;
+};
+} // namespace gmp

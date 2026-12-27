@@ -1,0 +1,83 @@
+{
+  "movie": "E06M.mp4",
+  "sha256": "f83faca72a7fb780ac3b97041ae41ff02c861379abdecaf643020fda056cf777",
+  "groups": [
+    {
+      "id": "harmonic",
+      "title": "复数场与谐波动画",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06M-01",
+      "group": "harmonic",
+      "title": "作业管理器 → Response → 结果。读取本地合成梁，两帧均含实部和虚部",
+      "start": 0.0,
+      "end": 3.5
+    },
+    {
+      "id": "E06M-02",
+      "group": "harmonic",
+      "title": "固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部",
+      "start": 3.5,
+      "end": 6.95
+    },
+    {
+      "id": "E06M-03",
+      "group": "harmonic",
+      "title": "结果 → 选项 → 复数形式。选幅值，梁端标量从 3 变为 5",
+      "start": 6.95,
+      "end": 9.7
+    },
+    {
+      "id": "E06M-04",
+      "group": "harmonic",
+      "title": "动画 → 谐波。半周期从 0° 到 180°，求解帧不变。暂停并回到首帧",
+      "start": 9.7,
+      "end": 12.55
+    },
+    {
+      "id": "E06M-05",
+      "group": "harmonic",
+      "title": "逐帧前进。90° 取负虚部，位移转向，梁端标量变为 −4",
+      "start": 12.55,
+      "end": 17.3
+    },
+    {
+      "id": "E06M-06",
+      "group": "harmonic",
+      "title": "保持 90°。探针 · 节点 31    S=-3.5。拾取点的原始横坐标为 7",
+      "start": 17.3,
+      "end": 19.9
+    },
+    {
+      "id": "E06M-07",
+      "group": "harmonic",
+      "title": "继续到 180°，实部反号。动画结束后应恢复静态幅值",
+      "start": 19.9,
+      "end": 25.35
+    },
+    {
+      "id": "E06M-08",
+      "group": "harmonic",
+      "title": "将主变量改为单元场 P。动画选项 → 比例因子 / 谐波，选全周期和 5 帧",
+      "start": 25.35,
+      "end": 30.3
+    },
+    {
+      "id": "E06M-09",
+      "group": "harmonic",
+      "title": "播放单元场，逐帧核对 −180°、−90°、0°、90° 和 180°。两端重合",
+      "start": 30.3,
+      "end": 38.15
+    },
+    {
+      "id": "E06M-10",
+      "group": "harmonic",
+      "title": "完成动画，单元场恢复幅值 13。回读作业与版本，打开交换做 MCP 自测",
+      "start": 38.15,
+      "end": 44.5
+    }
+  ]
+}

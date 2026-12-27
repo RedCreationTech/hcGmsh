@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06M　复数场与谐波动画 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06M</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06M　复数场与谐波动画</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06M.mp4", "sha256": "f83faca72a7fb780ac3b97041ae41ff02c861379abdecaf643020fda056cf777", "groups": [{"id": "harmonic", "title": "复数场与谐波动画", "start": 0.0}], "rows": [{"id": "E06M-01", "group": "harmonic", "title": "作业管理器 → Response → 结果。读取本地合成梁，两帧均含实部和虚部", "start": 0.0, "end": 3.5}, {"id": "E06M-02", "group": "harmonic", "title": "固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部", "start": 3.5, "end": 6.95}, {"id": "E06M-03", "group": "harmonic", "title": "结果 → 选项 → 复数形式。选幅值，梁端标量从 3 变为 5", "start": 6.95, "end": 9.7}, {"id": "E06M-04", "group": "harmonic", "title": "动画 → 谐波。半周期从 0° 到 180°，求解帧不变。暂停并回到首帧", "start": 9.7, "end": 12.55}, {"id": "E06M-05", "group": "harmonic", "title": "逐帧前进。90° 取负虚部，位移转向，梁端标量变为 −4", "start": 12.55, "end": 17.3}, {"id": "E06M-06", "group": "harmonic", "title": "保持 90°。探针 · 节点 31    S=-3.5。拾取点的原始横坐标为 7", "start": 17.3, "end": 19.9}, {"id": "E06M-07", "group": "harmonic", "title": "继续到 180°，实部反号。动画结束后应恢复静态幅值", "start": 19.9, "end": 25.35}, {"id": "E06M-08", "group": "harmonic", "title": "将主变量改为单元场 P。动画选项 → 比例因子 / 谐波，选全周期和 5 帧", "start": 25.35, "end": 30.3}, {"id": "E06M-09", "group": "harmonic", "title": "播放单元场，逐帧核对 −180°、−90°、0°、90° 和 180°。两端重合", "start": 30.3, "end": 38.15}, {"id": "E06M-10", "group": "harmonic", "title": "完成动画，单元场恢复幅值 13。回读作业与版本，打开交换做 MCP 自测", "start": 38.15, "end": 44.5}]}, docs={"harmonic": "<h1 id=\"e06m-复数场与谐波动画\">E06M　复数场与谐波动画<\/h1>\n<p><a href=\"index.html\">分章实录<\/a> · <a href=\"harmonic.gmp.yaml\">工程<\/a> · <a href=\"harmonic.e\">合成场<\/a> · <a href=\"harmonic.csv\">实测表<\/a> · <a href=\"checks.txt\">定向测试与 MCP 回执<\/a><\/p>\n<h2 id=\"逐项复测\">逐项复测<\/h2>\n<ol type=\"1\">\n<li>将工程及场文件放在同一目录。打开工程，作业管理器选择 Response → 结果。样例是 8 个六面体单元、36 个节点的合成梁，帧 0 和帧 1 的幅值相差一倍。界面中的 t = 10 和 t = 20 是样例的帧标签，动画角度单独显示。作业 ID 为 <code>example_harmonic<\/code>，无需登录或提交计算。<\/li>\n<li>选星号标记的节点场 S，选择总帧 1，打开变形，比例为 1，关闭结果面板。观察实部。依照<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-rescomplexform.htm\">复数结果选项<\/a>，进入结果 → 选项 → 复数形式，选幅值并确定。右端 S 从 3 变为 5。<\/li>\n<li>依照<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anmharmonicproduce.htm\">谐波动画流程<\/a>，选动画 → 谐波。点首帧暂停，逐帧前进，观察相位角从 0° 到 180°，总帧始终为 1。90° 时开启探针，在梁中段拾取节点，读数为该点原始横坐标的 −0.5 倍。暂停时读数显示在相位旁，前进一帧即清除。本次节点 31 的原始 X 为 7，S 为 −3.5。点完成，静态云图回到幅值。<\/li>\n<li>切换到单元场 P。在选项 → 动画 → 比例因子 / 谐波，按<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anmscaleframe.htm\">周期和帧数设置<\/a>选择全周期，设为 5 帧并确定。重新启动谐波，检查 −180° 和 180° 重合。完成后最右单元 P 回到 13。<\/li>\n<li>进入交换，保持写入关闭，运行 MCP 只读自测。用 <code>cae_model_read<\/code> 比对前后的 Jobs 对象和模型版本。该接口核对作业，显示值来自 GUI 侧 VTK 数据。<\/li>\n<li>Abaqus 端选择具备实虚部的稳态 ODB。按同样次序设置当前帧、主变量与变形变量，分别记录半周期、全周期和退出动画的图例、角度及探针读数。使用实际输入计算预期值，按<a href=\"../E01-Windows与Abaqus双端验收.md\">双端记录表第 78 项<\/a>签收。<\/li>\n<\/ol>\n<h2 id=\"数值核对\">数值核对<\/h2>\n<p>按<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anmunderstandharmonic.htm\">谐波动画原理<\/a>，角度 θ 下的显示值为实部乘 cos θ 减去虚部乘 sin θ。下表采用最右端节点和最右单元。节点量沿原始 X 坐标从 0 到 8 线性增加，单元量按单元序号除以 8 缩放，实数温度始终为 293。<\/p>\n<table>\n<thead>\n<tr>\n<th>状态<\/th>\n<th style=\"text-align: right;\">S<\/th>\n<th style=\"text-align: right;\">Y 位移<\/th>\n<th style=\"text-align: right;\">Z 位移<\/th>\n<th style=\"text-align: right;\">P<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>静态幅值<\/td>\n<td style=\"text-align: right;\">5<\/td>\n<td style=\"text-align: right;\">0.6<\/td>\n<td style=\"text-align: right;\">0.8<\/td>\n<td style=\"text-align: right;\">13<\/td>\n<\/tr>\n<tr>\n<td>−180° 和 180°<\/td>\n<td style=\"text-align: right;\">−3<\/td>\n<td style=\"text-align: right;\">−0.6<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">−5<\/td>\n<\/tr>\n<tr>\n<td>−90°<\/td>\n<td style=\"text-align: right;\">4<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">0.8<\/td>\n<td style=\"text-align: right;\">−12<\/td>\n<\/tr>\n<tr>\n<td>0°<\/td>\n<td style=\"text-align: right;\">3<\/td>\n<td style=\"text-align: right;\">0.6<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">5<\/td>\n<\/tr>\n<tr>\n<td>90°<\/td>\n<td style=\"text-align: right;\">−4<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">−0.8<\/td>\n<td style=\"text-align: right;\">12<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>执行 <code>python3 tests/verify_harmonic.py<\/code>，核对 16 个状态的 576 行读数，包括实际变形后坐标与原坐标之差、单元场极值与求解帧。录制由 Qt 定向巡览驱动，含菜单动作触发、控件赋值、按钮点击和 VTK 投影坐标拾取。<\/p>\n<h2 id=\"适用范围\">适用范围<\/h2>\n<p>当前接收 Exodus 同一位置、同名且分量与元组数一致的 <code>.real<\/code> 和 <code>.imag<\/code> 数组，支持标量和三分量向量。存在同名基础场或缺少配对时保留原数组。相位角用于标量，三分量向量在该模式保持实部，避免将角度用作位移。动画显示帧与静态历史曲线分开。尚需验证张量不变量、路径曲线、联动多视口与符号图、原生 ODB、结果选项持久化和 Windows 双端差异。样例不提供稳态求解精度证据。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

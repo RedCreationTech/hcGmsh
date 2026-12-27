@@ -110,7 +110,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "combine",
                               "process",
                               "filter",
-                              "numeric"}[scenario],
+                              "numeric",
+                              "harmonic"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -142,7 +143,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 54   ? "E06L"
+      qInfo().noquote() << (scenario == 55   ? "E06M"
+                            : scenario == 54 ? "E06L"
                             : scenario == 53 ? "E06K"
                             : scenario == 52 ? "E06J"
                             : scenario == 51 ? "E06I"
@@ -572,6 +574,183 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 55) {
+    auto action = [&](QString key) {
+      auto a = findChild<QAction *>(key);
+      check(a && a->isEnabled(), "action " + key);
+      a->trigger();
+      wait();
+    };
+    auto radio = [&](QString id) {
+      auto b = get(id);
+      click(b, {9, b->height() / 2});
+    };
+    mark("作业管理器 → Response → 结果。读取本地合成梁，两帧均含实部和虚部");
+    QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06m/";
+    for (QString file : {"harmonic.gmp.yaml", "harmonic.e"})
+      check(QFile::copy(docs + file, dir + "/" + file), "copy " + file);
+    check(load_project(dir + "/harmonic.gmp.yaml"), "harmonic project");
+    auto args = scope();
+    args["kind"] = "Jobs";
+    auto readJobs = [&] {
+      return native_model_rpc("cae_model_read", args)["objects"].toArray();
+    };
+    auto initial = readJobs();
+    auto rev = model_session_.revision();
+    check(initial.size() == 1 &&
+              initial.at(0)["params"]["job_id"] == "example_harmonic",
+          "job id");
+    module(10);
+    button("caeJobs");
+    cell(0, 0);
+    button("caeResults");
+    auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    auto field = [&](QString key) {
+      auto i = primary->findData(key);
+      check(i >= 0 && primary->itemText(i).contains('*'),
+            "paired field " + key);
+      primary->setCurrentIndex(i);
+      primary->activated(i);
+      wait(620);
+    };
+    field("P:S");
+    check(primary->findData("P:orphan.real") >= 0 &&
+              primary->findData("P:S.real") < 0,
+          "unpaired scalar");
+    mark("固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部");
+    select("caeFrame", 1);
+    if (!viewer_->deform_enable_->isChecked())
+      button("caeDeform");
+    qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(1);
+    wait(750);
+    check(viewer_->deform_vector_->currentData() == "disp",
+          "deformation vector");
+    get("caeDialog")->close();
+    wait();
+    QFile f(dir + "/harmonic.csv");
+    check(f.open(QIODevice::WriteOnly), "trace");
+    QTextStream out(&f);
+    out.setRealNumberPrecision(17);
+    out << "state,angle,frame,x,S,dy,dz,T,P_min,P_max\n";
+    auto capture = [&](QString state, double angle, bool movie) {
+      auto display =
+          vtkDataSetMapper::SafeDownCast(viewer_->actor_->GetMapper());
+      check(display && (display != viewer_->mapper_.GetPointer()) == movie &&
+                viewer_->current_time_step_index() == 1,
+            "mapper and solver frame " + state);
+      auto data = display->GetInput();
+      auto raw = viewer_->geom_->GetOutput();
+      auto s = data->GetPointData()->GetArray("S");
+      auto t = data->GetPointData()->GetArray("T");
+      auto p = data->GetCellData()->GetArray("P");
+      auto disp = data->GetPointData()->GetArray("disp");
+      check(s && t && p && disp && data->GetNumberOfPoints() == 36,
+            "fields " + state);
+      auto range = p->GetRange();
+      for (int i = 0; i < data->GetNumberOfPoints(); ++i) {
+        double x[3], y[3];
+        raw->GetPoint(i, x);
+        data->GetPoint(i, y);
+        for (int j = 0; j < 3; ++j)
+          check(std::abs(y[j] - x[j] - disp->GetComponent(i, j)) < 1e-6,
+                "deformation " + state);
+        out << state << ',' << angle << ','
+            << viewer_->current_time_step_index() << ',' << x[0] << ','
+            << s->GetComponent(i, 0) << ',' << y[1] - x[1] << ',' << y[2] - x[2]
+            << ',' << t->GetComponent(i, 0) << ',' << range[0] << ','
+            << range[1] << '\n';
+      }
+      check(t->GetRange()[0] == 293 && t->GetRange()[1] == 293,
+            "real temperature");
+      if (movie) {
+        check(qobject_cast<QLabel *>(get("movieCounter"))
+                  ->text()
+                  .contains(QString::number(angle) + "°"),
+              "phase angle");
+        check(raw->GetPointData()->GetArray("S")->GetRange()[1] == 5.,
+              "static magnitude");
+      }
+      wait(670);
+    };
+    capture("real", 0, false);
+    mark("结果 → 选项 → 复数形式。选幅值，梁端标量从 3 变为 5");
+    action("resultOptionsAction");
+    radio("numericForm0");
+    button("resultOptionsOK");
+    capture("magnitude", 0, false);
+    mark("动画 → 谐波。半周期从 0° 到 180°，求解帧不变。暂停并回到首帧");
+    action("animateHarmonic");
+    wait(770);
+    button("movieFirst");
+    capture("half", 0, true);
+    mark("逐帧前进。90° 取负虚部，位移转向，梁端标量变为 −4");
+    for (int i = 1; i <= 6; ++i) {
+      button("movieNext");
+      capture("half", i * 30, true);
+      if (i == 3) {
+        button("caeProbe");
+        auto r = viewer_->renderer_;
+        r->SetWorldPoint(6.5, .5, .5 - .8 * 6.5 / 8, 1);
+        r->WorldToDisplay();
+        auto pt = r->GetDisplayPoint();
+        viewer_->handle_pick(qRound(pt[0]), qRound(pt[1]));
+        auto id = viewer_->result_probe_id_;
+        auto label = viewer_->probe_info_->text();
+        check(statusBar()->currentMessage().contains("S="), "probe readout");
+        check(id >= 0 && id < viewer_->geom_->GetOutput()->GetNumberOfPoints(),
+              "picked node id");
+        auto readout = qobject_cast<QLabel *>(get("movieTitle"))->text();
+        check(readout.contains(statusBar()->currentMessage()),
+              "paused probe in animation prompt");
+        mark(QString("保持 90°。%1。拾取点的原始横坐标为 %2")
+                 .arg(statusBar()->currentMessage())
+                 .arg(viewer_->geom_->GetOutput()->GetPoint(id)[0]));
+        wait(1900);
+        check(
+            label.contains(
+                "S=" + QString::number(
+                           -.5 * viewer_->geom_->GetOutput()->GetPoint(id)[0])),
+            "90 deg probe " + label);
+        qInfo() << "E06M PASS probe" << label;
+        button("caeProbe");
+        mark("继续到 180°，实部反号。动画结束后应恢复静态幅值");
+      }
+    }
+    button("movieDone");
+    capture("restored", 0, false);
+    mark("将主变量改为单元场 P。动画选项 → 比例因子 / 谐波，选全周期和 5 帧");
+    field("C:P");
+    action("animateOptions");
+    auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+    click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+    radio("scaleFull");
+    qobject_cast<QSpinBox *>(get("scaleFrames"))->setValue(5);
+    wait(840);
+    button("movieOK");
+    mark("播放单元场，逐帧核对 −180°、−90°、0°、90° 和 180°。两端重合");
+    action("animateHarmonic");
+    wait(710);
+    for (int i = 0; i < 5; ++i) {
+      button(i ? "movieNext" : "movieFirst");
+      capture("full", i * 90 - 180, true);
+    }
+    mark("完成动画，单元场恢复幅值 13。回读作业与版本，打开交换做 MCP 自测");
+    button("movieDone");
+    capture("done", 0, false);
+    check(readJobs() == initial && model_session_.revision() == rev,
+          "immutable MCP job");
+    module(8);
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E06M PASS harmonic field, warp, probe, half/full cycles, restore "
+          "and MCP");
+    qInfo("cae_ui_e06_harmonic PASS");
+    return;
+  }
   if (scenario == 54) {
     auto action = [&](QString id) {
       auto a = findChild<QAction *>(id);

@@ -203,6 +203,7 @@ add_executable(gmp_ise
   src/CaeAnimation.cpp
   src/CaeXYHistory.cpp
   src/CaeScalePlot.cpp
+  src/CaeComplexField.cpp
   src/CaeFrameSelection.cpp
   src/CaeXYWorkspace.cpp
   src/CaeXYOperation.cpp

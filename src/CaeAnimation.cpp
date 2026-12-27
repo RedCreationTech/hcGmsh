@@ -29,14 +29,16 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
   if (!xy || w->module_tabs_->currentIndex() != 11)
     return {};
   QList<VtkViewer *> result;
-  if (!xy->plotting() && activeView->mode_ == VtkViewer::DataMode::Exodus &&
+  if ((!harmonic || hasComplex(activeView)) && !xy->plotting() &&
+      activeView->mode_ == VtkViewer::DataMode::Exodus &&
       activeView->playback_count() >= (scaling ? 1 : 2))
     result << activeView;
   // Without a link group all eligible result panes participate. With one,
   // unselected views stay independent, including an unselected active pane.
   for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
     const auto &p = it.value();
-    if (p.module != 11 || p.viewer->mode_ != VtkViewer::DataMode::Exodus ||
+    if ((harmonic && !hasComplex(p.viewer)) || p.module != 11 ||
+        p.viewer->mode_ != VtkViewer::DataMode::Exodus ||
         p.viewer->playback_count() < (scaling ? 1 : 2) ||
         !xy->plots.byView.value(it.key()).empty())
       continue;
@@ -87,16 +89,20 @@ void CaeViewports::movieFrame(int position) {
   QScopedValueRollback<bool> guard(seeking, true);
   sequence.index = qBound(0, position, sequence.last);
   if (scaling) {
+    if (harmonic)
+      movieTitle->setText("谐波动画");
     for (auto v : scaled.keys())
       if (!views.contains(v))
         restoreScale(v);
     for (auto v : views)
       drawScale(v);
     auto factor = sequence.factor(movieOptions.fullCycle);
-    counter->setText(QString("帧 %1 / %2    比例 %3")
-                         .arg(sequence.index)
-                         .arg(sequence.last)
-                         .arg(factor, 0, 'g', 6));
+    counter->setText(
+        QString(harmonic ? "帧 %1 / %2    相位 %3°" : "帧 %1 / %2    比例 %3")
+            .arg(sequence.index)
+            .arg(sequence.last)
+            .arg(harmonic ? sequence.angle(movieOptions.fullCycle) : factor, 0,
+                 'g', 6));
     counter->setProperty("index", sequence.index);
     return;
   }
@@ -149,10 +155,11 @@ void CaeViewports::endMovie() {
   displacedControls.clear();
 }
 
-void CaeViewports::beginMovie(bool scale) {
-  if (movieActive && scaling != scale)
+void CaeViewports::beginMovie(bool scale, bool phase) {
+  if (movieActive && (scaling != scale || harmonic != phase))
     endMovie();
   scaling = scale;
+  harmonic = phase;
   Sequence next;
   if (!prepareMovie(movieOptions, next)) {
     resetScale();
@@ -161,7 +168,9 @@ void CaeViewports::beginMovie(bool scale) {
     return;
   }
   sequence = next;
-  movieTitle->setText(scaling ? "比例因子动画 · 仅显示缩放" : "时间历程动画");
+  movieTitle->setText(harmonic  ? "谐波动画"
+                      : scaling ? "比例因子动画 · 仅显示缩放"
+                                : "时间历程动画");
   w->playback_timer_->setProperty("scaleAnimation", scaling);
   if (!movieActive) {
     // Make room on the context bar without compressing the field controls.
@@ -221,13 +230,16 @@ void CaeViewports::animationTools() {
   auto scale = menu->addAction("比例因子");
   scale->setObjectName("animateScale");
   connect(scale, &QAction::triggered, this, [this] { beginMovie(true); });
+  auto phase = menu->addAction("谐波");
+  phase->setObjectName("animateHarmonic");
+  connect(phase, &QAction::triggered, this, [this] { beginMovie(true, true); });
   auto start = menu->addAction("时间历程");
   start->setObjectName("animateHistory");
   connect(start, &QAction::triggered, this, [this] { beginMovie(); });
   auto options = new QAction("动画…", w);
   options->setObjectName("animateOptions");
   connect(options, &QAction::triggered, this, &CaeViewports::animationOptions);
-  auto update = [this, menu, start, scale, options](int tab) {
+  auto update = [this, menu, start, scale, phase, options](int tab) {
     if (tab != 11)
       endMovie();
     menu->menuAction()->setVisible(tab == 11);
@@ -236,8 +248,15 @@ void CaeViewports::animationTools() {
     start->setEnabled(tab == 11 && (plot ? repo->timeline(slot).size() > 1
                                          : w->viewer_->playback_count() > 1));
     scale->setEnabled(tab == 11 && !plot && w->viewer_->playback_count() > 0);
+    phase->setEnabled(scale->isEnabled() && hasComplex(w->viewer_));
     options->setVisible(tab == 11);
   };
+  connect(menu, &QMenu::aboutToShow, this,
+          [=] { update(w->module_tabs_->currentIndex()); });
+  connect(w->viewer_, &VtkViewer::resultGeometryReady, this, [=] {
+    QTimer::singleShot(0, this,
+                       [=] { update(w->module_tabs_->currentIndex()); });
+  });
   w->xy_plots_changed_ = [this, update] {
     if (w->teardown_)
       return;
@@ -295,6 +314,16 @@ void CaeViewports::animationTools() {
   line->setContentsMargins(0, 0, 0, 0);
   movieTitle = new QLabel;
   line->addWidget(movieTitle);
+  // Permanent playback controls can occupy the entire status bar. Keep a
+  // paused frame's picked value beside the angle until navigation resumes.
+  connect(w->viewer_, &VtkViewer::stage_command_feedback, this,
+          [this](const QString &message) {
+            if (harmonic && movieActive && !w->playback_timer_->isActive() &&
+                w->viewer_->probe_enable_->isChecked() &&
+                message.startsWith("探针 · "))
+              movieTitle->setText("谐波动画  " + message);
+          });
+  movieTitle->setObjectName("movieTitle");
   counter = new QLabel;
   counter->setObjectName("movieCounter");
   line->addWidget(counter);
@@ -495,8 +524,9 @@ void CaeViewports::animationOptions() {
   scaleLayout->addLayout(row);
   auto info = new QLabel;
   auto explain = [=] {
-    info->setText(full->isChecked() ? "当前帧的实数场按 −1 至 1 缩放。"
-                                    : "当前帧的实数场按 0 至 1 缩放。");
+    info->setText(full->isChecked()
+                      ? "比例因子 −1 至 1，谐波相位 −180° 至 180°。"
+                      : "比例因子 0 至 1，谐波相位 0° 至 180°。");
   };
   connect(full, &QRadioButton::toggled, d, explain);
   explain();

@@ -418,6 +418,24 @@ int main(int argc, char** argv) {
           "real-only values, five invalid tails and seven malformed headers");
   }
   {
+    animation::Sequence seq;
+    animation::Options options;
+    options.scaleFrames = 5;
+    CHECK(seq.prepareScale(options));
+    for (bool full : {false, true}) {
+      for (int i = 0; i <= 4; ++i) {
+        seq.index = i;
+        auto a = seq.angle(full);
+        CHECK(a == (full ? -180. + 90 * i : 45. * i));
+        history::NumericForm form{history::NumericForm::AtAngle, a};
+        double r = a * std::acos(-1.) / 180.;
+        CHECK(std::abs(form.value({3, 4}) -
+                       (3 * std::cos(r) - 4 * std::sin(r))) < 1e-12);
+      }
+    }
+    qInfo("E06M PASS half/full cycles, ten phase projections");
+  }
+  {
     xy::Series samples;
     samples.points = {{0, 0}, {1, 5}, {3, 4}};
     CHECK(samples.nearest(1.) == -1);
