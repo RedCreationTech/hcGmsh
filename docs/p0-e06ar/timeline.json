@@ -1,0 +1,139 @@
+{
+  "movie": "E06AR.mp4",
+  "sha256": "ca7ed92429189dd657a564726a84af8a47460e49f22ec7b7d1dac08161b80767",
+  "groups": [
+    {
+      "id": "moving_groups",
+      "title": "隐藏参考点",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AR-01",
+      "group": "moving_groups",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.8
+    },
+    {
+      "id": "E06AR-02",
+      "group": "moving_groups",
+      "title": "选择温度云图和首帧，打开一倍变形显示。两个实例节点编号相同",
+      "start": 3.8,
+      "end": 7.4
+    },
+    {
+      "id": "E06AR-03",
+      "group": "moving_groups",
+      "title": "正俯视。工具 → 坐标系 → 创建。选西侧顶面原点、X 轴点和 XY 面点",
+      "start": 7.4,
+      "end": 11.9
+    },
+    {
+      "id": "E06AR-04",
+      "group": "moving_groups",
+      "title": "使用相同三点创建圆心随动坐标系，再创建随动圆柱坐标系",
+      "start": 11.9,
+      "end": 21.4
+    },
+    {
+      "id": "E06AR-05",
+      "group": "moving_groups",
+      "title": "显示组只保留东侧实例。在隔离后的模型上选取东侧节点 81 创建单节点随动轴",
+      "start": 21.4,
+      "end": 27.2
+    },
+    {
+      "id": "E06AR-06",
+      "group": "moving_groups",
+      "title": "切至 Load 步 0.5。应用西侧三点轴。按 RF1 筛选东侧八点，西侧参考点全部隐藏",
+      "start": 27.2,
+      "end": 43.6
+    },
+    {
+      "id": "E06AR-07",
+      "group": "moving_groups",
+      "title": "显示倍率调为二倍。坐标轴跟随放大后的形状，RF1 仍按实际转角计算",
+      "start": 43.6,
+      "end": 46.0
+    },
+    {
+      "id": "E06AR-08",
+      "group": "moving_groups",
+      "title": "西侧从 15 度转到 30 度，区间清空。返回上一帧，原八点应自行恢复",
+      "start": 46.0,
+      "end": 48.5
+    },
+    {
+      "id": "E06AR-09",
+      "group": "moving_groups",
+      "title": "切到 Release 步。反向转动后重新筛选，核对同编号节点没有串到另一实例",
+      "start": 48.5,
+      "end": 58.7
+    },
+    {
+      "id": "E06AR-10",
+      "group": "moving_groups",
+      "title": "三点真正共线时坐标轴隐藏。退回上一帧，恢复西侧坐标轴及东侧八点",
+      "start": 58.7,
+      "end": 61.2
+    },
+    {
+      "id": "E06AR-11",
+      "group": "moving_groups",
+      "title": "选择圆心轴。三个定义点均在隐藏实例中，原点仍位于三点的外接圆心",
+      "start": 61.2,
+      "end": 75.4
+    },
+    {
+      "id": "E06AR-12",
+      "group": "moving_groups",
+      "title": "改用东侧单节点轴，筛出西侧八点。转角来自隐藏的东侧节点 81",
+      "start": 75.4,
+      "end": 91.2
+    },
+    {
+      "id": "E06AR-13",
+      "group": "moving_groups",
+      "title": "切换分析步，东侧节点转向改变。重设区间后西侧八点按新方向命中",
+      "start": 91.2,
+      "end": 101.4
+    },
+    {
+      "id": "E06AR-14",
+      "group": "moving_groups",
+      "title": "角度变换选择西侧随动圆柱轴。筛选东侧两点的方位角差，单位为弧度",
+      "start": 101.4,
+      "end": 115.5
+    },
+    {
+      "id": "E06AR-15",
+      "group": "moving_groups",
+      "title": "下一帧从两点变为空组。返回后按当前圆柱轴重新计算角度，找回同一对节点",
+      "start": 115.5,
+      "end": 118.0
+    },
+    {
+      "id": "E06AR-16",
+      "group": "moving_groups",
+      "title": "圆柱轴三点共线时角度无法计算。清除上帧选区，恢复有效帧后重新筛选",
+      "start": 118.0,
+      "end": 120.55
+    },
+    {
+      "id": "E06AR-17",
+      "group": "moving_groups",
+      "title": "恢复三点轴，重绘已保存的 East 显示组，再导出两条结果值规则",
+      "start": 120.55,
+      "end": 132.0
+    },
+    {
+      "id": "E06AR-18",
+      "group": "moving_groups",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 132.0,
+      "end": 137.05
+    }
+  ]
+}

@@ -12,6 +12,7 @@
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
+#include <vtkStreamingDemandDrivenPipeline.h>
 
 namespace gmp {
 vtkStandardNewMacro(ComplexGeometry);
@@ -30,6 +31,13 @@ vtkDataArray *ComplexGeometry::worldVector(vtkPolyData *frame,
              : frame->GetPointData()->GetArray(name);
 }
 namespace {
+// The ODB converter writes contiguous frame indices as Exodus times,
+// including across analysis steps with duplicate physical time values.
+int odbFrame(ComplexGeometry &geometry) {
+  auto info = geometry.GetOutputInformation(0);
+  auto key = vtkStreamingDemandDrivenPipeline::UPDATE_TIME_STEP();
+  return info->Has(key) ? static_cast<int>(info->Get(key)) : 0;
+}
 void toLocal(const tensor::Basis &axes, double v[3]) {
   const double world[] = {v[0], v[1], v[2]};
   for (int j = 0; j < 3; ++j)
@@ -49,7 +57,7 @@ QString ComplexGeometry::angularLabel(int component) const {
 void ComplexGeometry::angularComponents(vtkPolyData *surface) {
   if (!movingFrame || movingFrame->system == tensor::System::Cartesian)
     return;
-  auto pose = movingFrame->locate(surface, 1., false);
+  auto pose = movingFrame->locate(odbFrame(*this), 1.);
   if (!pose)
     return;
   auto data = surface->GetPointData();
@@ -62,10 +70,10 @@ void ComplexGeometry::angularComponents(vtkPolyData *surface) {
                : nullptr;
   };
   auto u = vector("U"), coord = vector("COORD");
-  if (!u && !coord)
-    return;
   angularSpace =
       tensor::Spatial{movingFrame->system, pose->origin, pose->basis, true};
+  if (!u && !coord)
+    return;
   // Both ends use the same current datum. Removing rigid motion would
   // instead compare two different poses. Never scale the physical endpoint.
   std::array<vtkNew<vtkDoubleArray>, 3> delta, position;
@@ -244,7 +252,7 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
     angularComponents(surface);
   } else if (movingFrame) {
     auto pose = movingFrame->locate(
-        surface, includeDeformation || !rigidName.isEmpty() ? 1. : 0., false);
+        odbFrame(*this), includeDeformation || !rigidName.isEmpty() ? 1. : 0.);
     if (pose && !rigidName.isEmpty()) {
       correction = movingFrame->correction(*pose);
       if (!includeDeformation)

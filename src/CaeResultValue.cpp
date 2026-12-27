@@ -352,17 +352,11 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       Directions directions;
       if (!directions.load(file, mesh, frame, count, g, point, angular))
         return false;
-      // Fixed angular datums remain usable when an empty group has no VTK
-      // arrays.
-      auto polar = g.angularSpace;
-      if (angular && !polar && g.movingFrame &&
-          g.movingFrame->motion == SessionFrame::Fixed) {
-        const auto &frame = *g.movingFrame;
-        polar = tensor::Spatial{frame.system, frame.reference.origin,
-                                frame.reference.basis, true};
-      }
+      const auto &polar = g.angularSpace;
+      // No meaningful angular values for a collinear frame. Return a
+      // valid empty operand so the plot never retains the previous step.
       if (angular && !polar)
-        return false;
+        return true;
       QVector<quint32> nodes;
       if (!point && g.space) {
         nodes.resize(total);

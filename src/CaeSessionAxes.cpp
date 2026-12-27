@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeComplexField.h"
+#include "CaeNodePick.h"
 #include "CaeViewports.h"
 #include <optional>
 #include <vtkActor.h>
@@ -7,6 +8,7 @@
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCaptionActor2D.h>
 #include <vtkDataSetMapper.h>
+#include <vtkFieldData.h>
 #include <vtkMath.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPointPicker.h>
@@ -447,15 +449,16 @@ void CaeViewports::refreshCoordinateSystem(VtkViewer *v, double factor) {
     const bool relative = geom->relativeShape() &&
                           v->deform_vector_->currentData() == "U" &&
                           scale != 0.;
-    auto pose = frame.locate(geom->GetOutput(), scale, true, relative);
+    const int step = v->current_time_step_index();
+    auto pose =
+        frame.locate(step, scale, relative ? &*geom->correction : nullptr);
     if (relative && pose && frame.motion == SessionFrame::Single) {
       if (it.key() == geom->rigidName)
         pose = frame.reference;
       else {
         // Other visible single-node systems keep their own nodal rotation.
         // Compose it with the inverse rotation at the same display scale.
-        auto current =
-            geom->movingFrame->locate(geom->GetOutput(), scale, true);
+        auto current = geom->movingFrame->locate(step, scale);
         if (current) {
           const auto correction = geom->movingFrame->correction(*current);
           for (auto &axis : pose->basis)
@@ -634,7 +637,9 @@ void CaeViewports::createCoordinateSystem() {
       }
       frame->reference = *pose;
     }
-    if (!frame->locate(v->geom_->GetOutput(), 1., true)) {
+    if (frame->motion != SessionFrame::Fixed)
+      frame->bind(*db);
+    if (!frame->locate(v->current_time_step_index(), 1.)) {
       warn("真实变形后三点共线或节点不可用，请重新选择");
       return;
     }
@@ -688,7 +693,8 @@ void CaeViewports::createCoordinateSystem() {
           warn("请在视口中选择节点");
           return;
         }
-        auto i = picker->GetPointId();
+        auto i =
+            frontNode(v->renderer_, picker->GetDataSet(), picker->GetPointId());
         auto base = v->geom_->GetOutput();
         if (i < 0 || i >= base->GetNumberOfPoints()) {
           warn("所选节点不可用");
@@ -697,7 +703,12 @@ void CaeViewports::createCoordinateSystem() {
         Point p;
         base->GetPoint(i, p.data());
         if (frame->motion != SessionFrame::Fixed) {
-          submit(p, i);
+          auto rows = base->GetFieldData()->GetArray("__gmp_pick_node");
+          if (!rows || i >= rows->GetNumberOfTuples()) {
+            warn("无法确定节点在输出数据库中的位置，请重新选择");
+            return;
+          }
+          submit(p, static_cast<vtkIdType>(rows->GetTuple1(i)));
           return;
         }
         // Pick on the rendered shape but define the system at unit scale.

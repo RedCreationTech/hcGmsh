@@ -1,12 +1,14 @@
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include "CaeMovingFrame.h"
-#include "CaeComplexField.h"
+#include "CaeOdbReader.h"
+#include <QFile>
+#include <QJsonArray>
+#include <QtEndian>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vtkMath.h>
-#include <vtkPointData.h>
-#include <vtkPolyData.h>
 
 namespace gmp {
 namespace {
@@ -96,45 +98,90 @@ SessionFrame::through(const std::array<Point, 3> &p, bool circle) {
   }
   return pose;
 }
-std::optional<SessionFrame::Pose> SessionFrame::locate(vtkPolyData *surface,
-                                                       double scale,
-                                                       bool projected,
-                                                       bool relative) const {
-  if (motion == Fixed)
-    return reference;
-  if (!surface)
-    return {};
-  auto vector = [&](const char *name) {
-    return projected ? ComplexGeometry::worldVector(surface, name)
-                     : surface->GetPointData()->GetArray(name);
+// Read only the picked rows, including when no element remains visible.
+// Shares a single step across the display triad, field and group consumers.
+// Do not keep an open file handle across updates or ODB close.
+struct SessionFrame::Anchors {
+  QString file;
+  qint64 count = 0;
+  QJsonArray displacement, rotation;
+  int cached = -1;
+  std::array<Point, 3> u{};
+  Point ur{};
+
+  bool sample(const SessionFrame &frame, int step) {
+    if (step < 0 || step >= displacement.size())
+      return false;
+    if (cached == step)
+      return true;
+    cached = -1;
+    QFile input(file);
+    if (!input.open(QIODevice::ReadOnly))
+      return false;
+    auto read = [&](const QJsonArray &offsets, qint64 node, Point &v) {
+      const auto base = offsets.at(step).toInteger(-1);
+      if (base < 0 || node < 0 || node >= count)
+        return false;
+      for (int j = 0; j < 3; ++j) {
+        quint64 bits;
+        if (!input.seek(base + 8 * (j * count + node)) ||
+            input.read(reinterpret_cast<char *>(&bits), 8) != 8)
+          return false;
+        bits = qFromBigEndian(bits);
+        std::memcpy(&v[j], &bits, sizeof(double));
+        if (!std::isfinite(v[j]))
+          return false;
+      }
+      return true;
+    };
+    for (int i = 0; i < (frame.motion == Single ? 1 : 3); ++i)
+      if (!read(displacement, frame.nodes[i], u[i]))
+        return false;
+    if (frame.motion == Single && !rotation.isEmpty() &&
+        !read(rotation, frame.nodes[0], ur))
+      return false;
+    cached = step;
+    return true;
+  }
+};
+
+void SessionFrame::bind(const CaeOdbReader &odb) {
+  anchors = std::make_shared<Anchors>();
+  anchors->file = odb.directory.filePath("fields.e");
+  for (const auto &block : odb.elements["node_labels"].toArray())
+    anchors->count += block.toArray().size();
+  const auto fields = odb.elements["value_fields"].toObject();
+  auto offsets = [&](const char *key) {
+    const auto field = fields[key].toObject();
+    return field["vector"].toBool() && !field["complex"].toBool()
+               ? field["offsets"].toArray()
+               : QJsonArray{};
   };
-  auto u = vector(relative ? ComplexGeometry::relativeU : "U");
-  if (scale != 0 && (!u || u->GetNumberOfComponents() != 3 ||
-                     u->GetNumberOfTuples() != surface->GetNumberOfPoints()))
+  anchors->displacement = offsets("P:U");
+  anchors->rotation = offsets("P:UR");
+}
+
+std::optional<SessionFrame::Pose>
+SessionFrame::locate(int step, double scale,
+                     const tensor::RigidMotion *relative) const {
+  if (motion == Fixed || scale == 0.)
+    return reference;
+  if (!anchors || !anchors->sample(*this, step))
     return {};
   auto p = rest;
   for (int k = 0; k < (motion == Single ? 1 : 3); ++k) {
-    auto id = nodes[k];
-    if (id < 0 || id >= surface->GetNumberOfPoints())
-      return {};
-    Point current;
-    surface->GetPoint(id, current.data());
-    if (current != rest[k])
-      return {};
-    if (scale != 0)
-      for (int j = 0; j < 3; ++j)
-        p[k][j] += scale * u->GetComponent(id, j);
+    auto delta = anchors->u[k];
+    if (relative)
+      relative->displacement(rest[k].data(), delta.data());
+    for (int j = 0; j < 3; ++j)
+      p[k][j] += scale * delta[j];
   }
   if (motion != Single)
     return through(p, motion == Circle);
   Pose pose;
   pose.origin = p[0];
-  if (auto ur = vector("UR"); ur && scale != 0) {
-    if (ur->GetNumberOfComponents() != 3 ||
-        ur->GetNumberOfTuples() != surface->GetNumberOfPoints())
-      return {};
-    Point axis;
-    ur->GetTuple(nodes[0], axis.data());
+  if (!anchors->rotation.isEmpty()) {
+    Point axis = anchors->ur;
     const double angle = scale * vtkMath::Normalize(axis.data());
     if (!std::isfinite(angle))
       return {};

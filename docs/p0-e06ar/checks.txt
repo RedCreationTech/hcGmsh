@@ -1,0 +1,8 @@
+cae_ui_e06_moving_groups
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AR PASS hidden anchors, three nodes, circle, single UR, angular, empty groups, recovery, XML and MCP
+cae_ui_e06_moving_groups PASS
+E06AB PASS rigid motion primary and deformed, rotation, translation, residual strain, recovery, circle, UR and MCP
+cae_ui_e06_rigid PASS
+E06AR PASS 18 states, 6 empty states, 78 point readings, 4 axes, 2 XML rules
+E06AB PASS 16 triads, 256 nodal vectors and glyphs, 12 tensor glyphs, 2 local extensions, 6 frames, UR and fallback

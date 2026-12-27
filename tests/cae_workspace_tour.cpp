@@ -153,7 +153,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "invariants",
                               "complex_groups",
                               "harmonic_groups",
-                              "projected_groups"}[scenario],
+                              "projected_groups",
+                              "moving_groups"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -185,7 +186,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 87   ? "E06AQ"
+      qInfo().noquote() << (scenario == 88   ? "E06AR"
+                            : scenario == 87 ? "E06AQ"
                             : scenario == 86 ? "E06AP"
                             : scenario == 85 ? "E06AO"
                             : scenario == 84 ? "E06AN"
@@ -653,7 +655,7 @@ $EndElements
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-      scenario == 85 || scenario == 86 || scenario == 87) {
+      scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -684,7 +686,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 87 ? "/../docs/p0-e06aq/projection.odb.mock.json"
+        root + (scenario == 88   ? "/../docs/p0-e06w/motion.odb.mock.json"
+                : scenario == 87 ? "/../docs/p0-e06aq/projection.odb.mock.json"
                 : (scenario == 85 || scenario == 86)
                     ? "/../docs/p0-e06ao/complex.odb.mock.json"
                 : scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
@@ -782,7 +785,7 @@ $EndElements
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-        scenario == 85 || scenario == 86 || scenario == 87) {
+        scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -830,7 +833,8 @@ $EndElements
       };
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
           scenario == 80 || scenario == 81 || scenario == 84 ||
-          scenario == 85 || scenario == 86 || scenario == 87) {
+          scenario == 85 || scenario == 86 || scenario == 87 ||
+          scenario == 88) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1461,7 +1465,8 @@ $EndElements
           return;
         }
         if (scenario == 78 || scenario == 79 || scenario == 84 ||
-            scenario == 85 || scenario == 86 || scenario == 87) {
+            scenario == 85 || scenario == 86 || scenario == 87 ||
+            scenario == 88) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -1503,7 +1508,7 @@ $EndElements
             button("resultOptionsOK");
           };
           if (scenario == 84 || scenario == 85 || scenario == 86 ||
-              scenario == 87) {
+              scenario == 87 || scenario == 88) {
             auto chooseOrder = [&](bool post, bool boundary, int limit,
                                    bool commit = true) {
               action("resultOptionsAction");
@@ -1536,7 +1541,8 @@ $EndElements
               kind(entity);
               how("结果值");
             };
-            if (scenario == 85 || scenario == 86 || scenario == 87) {
+            if (scenario == 85 || scenario == 86 || scenario == 87 ||
+                scenario == 88) {
               auto numeric = [&](int mode, double angle = 0.,
                                  bool reject = false) {
                 action("resultOptionsAction");
@@ -1556,15 +1562,7 @@ $EndElements
                 }
                 button("resultOptionsCancel");
               };
-              if (scenario == 87) {
-                mark("选择 Load 步 0.5 "
-                     "帧。默认节点结果使用全局方向，单元结果沿用材料方向");
-                temperature();
-                QFile trace(dir + "/projected.csv");
-                check(trace.open(QIODevice::WriteOnly), "trace");
-                QTextStream log(&trace);
-                log.setRealNumberPrecision(16);
-                log << "stage,frame,x,y,z,temp,reading\n";
+              if (scenario == 87 || scenario == 88) {
                 auto axes = [&](QString type, QString system = {},
                                 bool deformed = false, bool apply = true) {
                   action("resultOptionsAction");
@@ -1598,6 +1596,238 @@ $EndElements
                   }
                   button("resultGroupDismiss");
                 };
+                if (scenario == 88) {
+                  mark("选择温度云图和首帧，打开一倍变形显示。两个实例节点编号"
+                       "相同");
+                  const int temp = primary->findData("P:TEMP");
+                  check(temp >= 0, "temperature");
+                  primary->showPopup();
+                  wait(370);
+                  primary->hidePopup();
+                  primary->setCurrentIndex(temp);
+                  primary->activated(temp);
+                  wait();
+                  select("caeFrame", 0);
+                  if (!viewer_->deform_enable_->isChecked())
+                    button("caeDeform");
+                  qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(1);
+                  button("caeBack");
+                  auto renderer = viewer_->renderer_;
+                  auto camera = renderer->GetActiveCamera();
+                  camera->SetPosition(2.15, .5, 10);
+                  camera->SetFocalPoint(2.15, .5, 0);
+                  camera->SetViewUp(0, 1, 0);
+                  camera->ParallelProjectionOn();
+                  camera->SetParallelScale(1.65);
+                  renderer->ResetCameraClippingRange();
+                  viewer_->render_window_->Render();
+                  wait(600);
+                  auto create = [&](QString motion, bool cylindrical = false) {
+                    action("createSessionAxes");
+                    auto choose = [&](QString id) {
+                      auto w = get(id);
+                      click(w, {9, w->height() / 2});
+                    };
+                    choose(motion);
+                    if (cylindrical)
+                      choose("axesCylindrical");
+                    button("sessionAxesNext");
+                    auto point = [&](double x, double y) {
+                      auto w = viewer_->vtk_widget_;
+                      auto size = viewer_->render_window_->GetSize();
+                      renderer->SetWorldPoint(x, y, 1, 1);
+                      renderer->WorldToDisplay();
+                      auto q = renderer->GetDisplayPoint();
+                      click(w, {qRound(q[0] * w->width() / size[0]),
+                                w->height() - 1 -
+                                    qRound(q[1] * w->height() / size[1])});
+                    };
+                    if (motion == "axesSingle")
+                      point(2.3, 0);
+                    else {
+                      point(0, 0);
+                      point(2, 0);
+                      point(0, 1);
+                    }
+                    wait(570);
+                    check(!findChild<QDialog *>("sessionAxes") ||
+                              !findChild<QDialog *>("sessionAxes")->isVisible(),
+                          "create " + motion);
+                  };
+                  auto frame = [&](int i) {
+                    viewer_->set_time_step_index(i);
+                    wait(530);
+                  };
+                  QFile trace(dir + "/anchors.csv");
+                  check(trace.open(QIODevice::WriteOnly), "anchors.csv");
+                  QTextStream log(&trace);
+                  log.setRealNumberPrecision(16);
+                  log << "stage,frame,count,scale,origin_x,origin_y,origin_z,"
+                         "axis_x,axis_y,axis_z,x,y,z,value\n";
+                  auto sample = [&](QString stage, int n, double expected = 0.,
+                                    bool angular = false) {
+                    auto grid = viewer_->geom_->GetOutput();
+                    auto values = grid->GetPointData()->GetArray(
+                        angular ? "__gmp_at_U1" : "RF");
+                    check(grid->GetNumberOfPoints() == n &&
+                              grid->GetNumberOfVerts() == n && (!n || values) &&
+                              bool(viewer_->scalar_bar_->GetVisibility()) ==
+                                  bool(n),
+                          stage + " points " +
+                              QString::number(grid->GetNumberOfPoints()));
+                    if (n)
+                      check(primary->currentData() == "P:TEMP" &&
+                                viewer_->array_combo_->currentData() ==
+                                    "P:TEMP" &&
+                                QString::fromUtf8(
+                                    viewer_->scalar_bar_->GetTitle()) == "TEMP",
+                            stage + " temperature legend");
+                    auto props = renderer->GetViewProps();
+                    props->InitTraversal();
+                    vtkMatrix4x4 *matrix = nullptr;
+                    while (auto prop = props->GetNextProp()) {
+                      auto triad = vtkAxesActor::SafeDownCast(prop);
+                      if (triad && triad->GetVisibility() &&
+                          triad->GetUserMatrix())
+                        matrix = triad->GetUserMatrix();
+                    }
+                    check(bool(matrix) == (stage != "singular" &&
+                                           stage != "angularSingular"),
+                          stage + " triad");
+                    if (matrix)
+                      check(matrix->GetElement(2, 3) > .99,
+                            stage + " top face");
+                    for (int i = 0; i < std::max(1, n); ++i) {
+                      log << stage << ',' << viewer_->current_time_step_index()
+                          << ',' << n << ',' << viewer_->deform_scale_->value();
+                      for (int col : {3, 0})
+                        for (int j = 0; j < 3; ++j)
+                          log << ','
+                              << (matrix ? matrix->GetElement(j, col) : 0.);
+                      if (n) {
+                        auto p = grid->GetPoint(i);
+                        double value = values->GetComponent(i, 0);
+                        check(std::abs(value - expected) < .000005,
+                              stage + " value " + QString::number(value));
+                        log << ',' << p[0] << ',' << p[1] << ',' << p[2] << ','
+                            << value;
+                      } else
+                        log << ",,,,";
+                      log << '\n';
+                    }
+                    log.flush();
+                    wait(630);
+                  };
+                  const double a = std::acos(-1.) / 12, c = std::cos(a),
+                               h = std::sin(a);
+                  const double east = 2 * h - c;
+                  mark("正俯视。工具 → 坐标系 → 创建。选西侧顶面原点、X 轴点和 "
+                       "XY 面点");
+                  create("axesThree");
+                  mark("使用相同三点创建圆心随动坐标系，再创建随动圆柱坐标系");
+                  create("axesCircle");
+                  create("axesThree", true);
+                  mark("显示组只保留东侧实例。在隔离后的模型上选取东侧节点 81 "
+                       "创建单节点随动轴");
+                  action("actionCreateDisplayGroup");
+                  pick("East-1");
+                  op(0);
+                  button("resultGroupDismiss");
+                  create("axesSingle");
+                  mark("切至 Load 步 0.5。应用西侧三点轴。按 RF1 "
+                       "筛选东侧八点，西侧参考点全部隐藏");
+                  frame(1);
+                  axes("User", "CSYS-1", true);
+                  filter("RF · 节点", "RF1", east, "East");
+                  sample("westAxis", 8, east);
+                  mark("显示倍率调为二倍。坐标轴跟随放大后的形状，RF1 "
+                       "仍按实际转角计算");
+                  viewer_->deform_scale_->setValue(2);
+                  wait();
+                  sample("double", 8, east);
+                  viewer_->deform_scale_->setValue(1);
+                  mark("西侧从 15 度转到 30 "
+                       "度，区间清空。返回上一帧，原八点应自行恢复");
+                  frame(2);
+                  sample("empty", 0);
+                  frame(1);
+                  sample("return", 8, east);
+                  mark(
+                      "切到 Release "
+                      "步。反向转动后重新筛选，核对同编号节点没有串到另一实例");
+                  frame(3);
+                  sample("reverseEmpty", 0);
+                  filter("RF · 节点", "RF1", -c - 2 * h);
+                  sample("reverse", 8, -c - 2 * h);
+                  mark("三点真正共线时坐标轴隐藏。退回上一帧，恢复西侧坐标轴及"
+                       "东侧八点");
+                  frame(4);
+                  sample("singular", 0);
+                  frame(3);
+                  sample("recover", 8, -c - 2 * h);
+                  mark("选择圆心轴。三个定义点均在隐藏实例中，原点仍位于三点的"
+                       "外接圆心");
+                  frame(1);
+                  axes("User", "CSYS-2", true);
+                  const double circle = (-2 * east - h - 2 * c) / std::sqrt(5.);
+                  filter("RF · 节点", "RF1", circle);
+                  sample("circle", 8, circle);
+                  mark("改用东侧单节点轴，筛出西侧八点。转角来自隐藏的东侧节点 "
+                       "81");
+                  axes("User", "CSYS-4", true);
+                  filter("RF · 节点", "RF1", 3 * c - 4 * h, "West");
+                  sample("single", 8, 3 * c - 4 * h);
+                  mark("切换分析步，东侧节点转向改变。重设区间后西侧八点按新方"
+                       "向命中");
+                  frame(3);
+                  sample("singleEmpty", 0);
+                  filter("RF · 节点", "RF1", 3 * c + 4 * h);
+                  sample("singleReverse", 8, 3 * c + 4 * h);
+                  mark("角度变换选择西侧随动圆柱轴。筛选东侧两点的方位角差，单"
+                       "位为弧度");
+                  frame(1);
+                  axes("Angular", "CSYS-3");
+                  double angle = -std::atan2(.02, 2.27);
+                  filter("U · 节点", "U2", angle);
+                  sample("angular", 2, angle, true);
+                  mark("下一帧从两点变为空组。返回后按当前圆柱轴重新计算角度，"
+                       "找回同一对节点");
+                  frame(2);
+                  sample("angularEmpty", 0);
+                  frame(1);
+                  sample("angularBack", 2, angle, true);
+                  mark("圆柱轴三点共线时角度无法计算。清除上帧选区，恢复有效帧"
+                       "后重新筛选");
+                  frame(4);
+                  sample("angularSingular", 0);
+                  frame(1);
+                  sample("angularRecovered", 2, angle, true);
+                  mark("恢复三点轴，重绘已保存的 East "
+                       "显示组，再导出两条结果值规则");
+                  axes("User", "CSYS-1", true);
+                  manager();
+                  saved("East");
+                  button("resultGroupPlot");
+                  closeManager();
+                  sample("saved", 8, east);
+                  transfer(true, xml);
+                  check(fileText(path) == fileText(fixture),
+                        "source unchanged");
+                  checkMcpFrame();
+                  qInfo(
+                      "E06AR PASS hidden anchors, three nodes, circle, single "
+                      "UR, angular, empty groups, recovery, XML and MCP");
+                  qInfo("cae_ui_e06_moving_groups PASS");
+                  return;
+                }
+                mark("选择 Load 步 0.5 "
+                     "帧。默认节点结果使用全局方向，单元结果沿用材料方向");
+                temperature();
+                QFile trace(dir + "/projected.csv");
+                check(trace.open(QIODevice::WriteOnly), "trace");
+                QTextStream log(&trace);
+                log.setRealNumberPrecision(16);
+                log << "stage,frame,x,y,z,temp,reading\n";
                 auto sample = [&](QString stage, int count, QString field = {},
                                   int comp = 0, double expected = 0.) {
                   auto grid = viewer_->geom_->GetOutput();
@@ -3608,7 +3838,9 @@ $EndElements
           action("resultOptionsAction");
           auto bar =
               qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
-          check(bar->count() == 2, "vector transform tab");
+          check(bar->count() == 3 && bar->tabText(0) == "复数形式" &&
+                    bar->tabText(1) == "变换" && bar->tabText(2) == "计算",
+                "vector transform tab");
           click(bar, bar->tabRect(1).center());
           if (row < 0)
             radio("transformDefault");

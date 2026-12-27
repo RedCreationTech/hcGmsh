@@ -1,8 +1,10 @@
 #pragma once
 #include "CaeTensorSymbols.h"
 #include <cstdint>
+#include <memory>
 
 namespace gmp {
+struct CaeOdbReader;
 struct SessionFrame {
   using Point = std::array<double, 3>;
   enum class Rigid { Off, Primary, Both };
@@ -25,14 +27,17 @@ struct SessionFrame {
   Motion motion = Fixed;
   Pose reference;
   tensor::RigidMotion correction(const Pose &current) const;
-  // The read-only ODB cache uses one immutable mesh for all frames. Bind
-  // surface indices and verify rest positions instead of matching by distance
-  // (two instances may have coincident nodes and identical node labels).
+  // Immutable ODB rows survive extraction, reordering, and empty groups.
+  // Labels alone are ambiguous across instances.
+  struct Anchors;
+  std::shared_ptr<Anchors> anchors;
+  void bind(const CaeOdbReader &odb);
   std::array<std::int64_t, 3> nodes{};
   std::array<Point, 3> rest{};
   static std::optional<Pose> through(const std::array<Point, 3> &points,
                                      bool circle);
-  std::optional<Pose> locate(vtkPolyData *surface, double scale, bool projected,
-                             bool relative = false) const;
+  std::optional<Pose>
+  locate(int step, double scale,
+         const tensor::RigidMotion *relative = nullptr) const;
 };
 } // namespace gmp

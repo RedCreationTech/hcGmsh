@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="East">
+        <member>R:{&quot;component&quot;:0,&quot;field&quot;:&quot;P:RF&quot;,&quot;max&quot;:-0.4482827,&quot;min&quot;:-0.4482927,&quot;mode&quot;:0,&quot;nodes&quot;:true}</member>
+    </group>
+    <group name="West">
+        <member>R:{&quot;component&quot;:0,&quot;field&quot;:&quot;P:RF&quot;,&quot;max&quot;:1.8625063,&quot;min&quot;:1.8624963,&quot;mode&quot;:0,&quot;nodes&quot;:true}</member>
+    </group>
+</gmp-display-groups>
