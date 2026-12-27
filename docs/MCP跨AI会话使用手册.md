@@ -662,6 +662,14 @@ Thermal 中只有 Run。Mechanical 中有 Run 与 Push，两个 Run 的 job_id �
 
 Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time_step 对应原始帧号，最后为 6。control_gui_viewport 的 play_animation 逐个访问活动的求解帧。比例动画由 GUI 启动。对照[测试记录](p0-e06g/checks.txt)查看本地状态与独立 stdio 回执。
 
+### AX　核对时变曲线、播放时间和当前场帧
+
+按 [E06H 时变 XY](p0-e06h/verification.md)激活场图，在时间历程的 2.75 秒暂停。可以向另一会话提出以下请求。
+
+> 用 cae_session_get 和 cae_model_read 只读核对 Thermal 模型的 Run 作业、作业编号及模型版本。若能访问 GUI 桥，再读 get_state 并报告场帧号和总帧数。不要改帧、写入或重新求解。
+
+归档编号为 job_20261227_091143_ng3w2k。GUI 桥的 current_time_step 应为 3，time_step_count 应为 7。接口给出当前场图帧，不能据此推断另一视口的两条曲线都在 3 秒取样。曲线另查[历史输出](p0-e05b/history.csv)和[分段录像](p0-e06h/index.html#E06H-09)。[自测回执](p0-e06h/checks.txt)覆盖模型只读访问、GUI 帧号和独立 stdio 握手。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

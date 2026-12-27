@@ -438,7 +438,7 @@ class MainWindow : public QMainWindow {
   QVariantMap model_attributes_;
   std::function<QVariantMap()> capture_viewports_;
   std::function<void(const QVariantMap&)> restore_viewports_;
-  std::function<void()> refresh_viewport_titles_;
+  std::function<void()> refresh_viewport_titles_, xy_plots_changed_;
   std::function<void(QTreeWidget*)> append_result_frames_;
   std::function<bool(QMenu*, QTreeWidgetItem*)> result_frames_menu_;
   enum class PlaybackEvent { Play, Pause, Stop, Tick };

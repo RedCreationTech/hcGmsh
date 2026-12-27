@@ -1,0 +1,139 @@
+{
+  "movie": "E06H.mp4",
+  "sha256": "0499aec6d1d50cf56e4def6c287855b7ad3d0d2cbd94fbc9f9ca36b6dc568b1b",
+  "groups": [
+    {
+      "id": "tracker",
+      "title": "时变曲线联动",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06H-01",
+      "group": "tracker",
+      "title": "打开归档，在作业管理器查看 Thermal / Run 的场结果",
+      "start": 0.0,
+      "end": 4.0
+    },
+    {
+      "id": "E06H-02",
+      "group": "tracker",
+      "title": "创建第二视口。工具 → XY 数据 → 创建，选择结果数据库历史输出",
+      "start": 4.0,
+      "end": 6.85
+    },
+    {
+      "id": "E06H-03",
+      "group": "tracker",
+      "title": "过滤 ux*，选中右端位移。另存为 All，保留 7 个原始样本",
+      "start": 6.85,
+      "end": 10.4
+    },
+    {
+      "id": "E06H-04",
+      "group": "tracker",
+      "title": "结果 → 历史输出。帧增量改为 2，绘制临时曲线，再另存为 Even",
+      "start": 10.4,
+      "end": 16.55
+    },
+    {
+      "id": "E06H-05",
+      "group": "tracker",
+      "title": "XY 数据管理器多选两条曲线并绘制。左侧保留位移场，右侧显示两种采样",
+      "start": 16.55,
+      "end": 19.05
+    },
+    {
+      "id": "E06H-06",
+      "group": "tracker",
+      "title": "在曲线视口启动时间历程。点首帧、下一帧，检查场与 XY 同步前进",
+      "start": 19.05,
+      "end": 21.45
+    },
+    {
+      "id": "E06H-07",
+      "group": "tracker",
+      "title": "动画选项 → 时间历程，按时间同步。时间增量设为 0.25 秒",
+      "start": 21.45,
+      "end": 25.6
+    },
+    {
+      "id": "E06H-08",
+      "group": "tracker",
+      "title": "定位到 2.75 秒。竖线跟随时间，两个符号分别落在第 3 秒和第 2 秒的样本",
+      "start": 25.6,
+      "end": 29.75
+    },
+    {
+      "id": "E06H-09",
+      "group": "tracker",
+      "title": "动画选项 → XY。取消高亮，设置虚线、粗细 3、实心菱形和大小 15",
+      "start": 29.75,
+      "end": 37.35
+    },
+    {
+      "id": "E06H-10",
+      "group": "tracker",
+      "title": "单独关闭竖线，只高亮两个真实采样点",
+      "start": 37.35,
+      "end": 41.85
+    },
+    {
+      "id": "E06H-11",
+      "group": "tracker",
+      "title": "只显示时间线。检查两个采样点的高亮符号都已隐藏",
+      "start": 41.85,
+      "end": 46.95
+    },
+    {
+      "id": "E06H-12",
+      "group": "tracker",
+      "title": "恢复符号并核对 3 秒的等距选择。隔帧曲线取较早的第 2 秒",
+      "start": 46.95,
+      "end": 52.1
+    },
+    {
+      "id": "E06H-13",
+      "group": "tracker",
+      "title": "前进至 3.25 秒。场图仍是 F3，Even 的标记移至第 4 秒",
+      "start": 52.1,
+      "end": 54.5
+    },
+    {
+      "id": "E06H-14",
+      "group": "tracker",
+      "title": "联动视口管理器排除视口 1。右图跳到末帧，左图保持第 3 帧",
+      "start": 54.5,
+      "end": 58.3
+    },
+    {
+      "id": "E06H-15",
+      "group": "tracker",
+      "title": "重新联动。按完成清除时间标记。激活左侧位移场，反向驱动右侧曲线",
+      "start": 58.3,
+      "end": 68.15
+    },
+    {
+      "id": "E06H-16",
+      "group": "tracker",
+      "title": "完成后清除标记。历史输出多选变量，步 / 帧中只勾选 Hold，改用步时间",
+      "start": 68.15,
+      "end": 71.9
+    },
+    {
+      "id": "E06H-17",
+      "group": "tracker",
+      "title": "绘制 Hold 两个变量。总时间 2 至 4 秒映射到步时间 0 至 2 秒",
+      "start": 71.9,
+      "end": 75.0
+    },
+    {
+      "id": "E06H-18",
+      "group": "tracker",
+      "title": "核对原始帧 F3、作业编号和模型版本。交换 → MCP 只读自测",
+      "start": 75.0,
+      "end": 80.05
+    }
+  ]
+}

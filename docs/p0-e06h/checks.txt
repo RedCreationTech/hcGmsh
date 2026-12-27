@@ -1,0 +1,13 @@
+cae_ui_e06_tracker
+E06H PASS empty step selection rejected, Hold multi-variable local times 0..2 and temporary plots released
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06H PASS two-way XY and field clocks, sample pixels at t=2.75, separate line/symbol control, exclusion, cleanup and MCP F3
+cae_ui_e06_tracker PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.40 sec
+E06H PASS nearest saved samples, endpoints, earlier tie, rejected duplicate and static XY
+E06H PASS clip 36.70s, cursor 2.75s, line 1, markers [(2.0, 0.0004), (3.0, 0.0001)]
+E06H PASS clip 41.20s, cursor 2.75s, line 0, markers [(2.0, 0.0004), (3.0, 0.0001)]
+E06H PASS clip 46.30s, cursor 2.75s, line 1, markers []
+E06H PASS clip 51.45s, cursor 3.0s, line 1, markers [(2.0, 0.0004), (3.0, 0.0001)]
+E06H PASS clip 53.85s, cursor 3.25s, line 1, markers [(3.0, 0.0001), (4.0, 0.0001)]
+E06H PASS clip 67.50s, cursor 2.75s, line 1, markers [(2.0, 0.0004), (3.0, 0.0001)]

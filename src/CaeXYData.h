@@ -12,6 +12,19 @@ namespace gmp::xy {
 struct Series {
   QString xLabel, yLabel;
   QList<QPointF> points;
+  // Only an explicitly timed source may drive the animation clock.
+  bool timeAxis = false, temporary = false;
+  int nearest(double t) const {
+    if (!timeAxis || points.empty() || !std::isfinite(t))
+      return -1;
+    auto it =
+        std::lower_bound(points.cbegin(), points.cend(), t,
+                         [](const QPointF &p, double x) { return p.x() < x; });
+    if (it != points.cbegin() &&
+        (it == points.cend() || t - it[-1].x() <= it->x() - t))
+      --it;
+    return int(it - points.cbegin());
+  }
   template <class Cell> QString read(int count, int x, int y, Cell cell) {
     if (x == y)
       return "请选择不同的 X 和 Y 列";
@@ -23,6 +36,8 @@ struct Series {
       double u, v;
       if (!parseMaterialNumber(a, u) || !parseMaterialNumber(b, v))
         return QString("第 %1 行的 X、Y 必须成对填写有限数值").arg(i + 1);
+      if (timeAxis && !draft.empty() && u <= draft.last().x())
+        return "历史输出的时间必须严格递增";
       draft << QPointF(u, v);
     }
     if (draft.empty())

@@ -178,6 +178,18 @@ int main(int argc, char** argv) {
         history::fieldSteps(frozen.toUtf8(), {0, 7}).isEmpty() &&
         history::fieldSteps("invalid", {0, 2}).isEmpty());
   {
+    xy::Series samples;
+    samples.points = {{0, 0}, {1, 5}, {3, 4}};
+    CHECK(samples.nearest(1.) == -1);
+    samples.timeAxis = true;
+    CHECK(samples.nearest(-1) == 0 && samples.nearest(1) == 1 &&
+          samples.nearest(1.9) == 1 && samples.nearest(2) == 1 &&
+          samples.nearest(2.1) == 2 && samples.nearest(4) == 2);
+    CHECK(!samples.read(2, 0, 1, [](int, int) { return QString("1"); })
+               .isEmpty() &&
+          samples.points.size() == 3);
+    qInfo("E06H PASS nearest saved samples, endpoints, earlier tie, rejected "
+          "duplicate and static XY");
     using namespace animation;
     Options o;
     Sequence movie;

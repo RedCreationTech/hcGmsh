@@ -441,6 +441,9 @@ class CaeViewports final : public QObject {
   void watchScale(VtkViewer *);
   QList<QPointer<QWidget>> displacedControls;
   QList<VtkViewer *> movieViews() const;
+  QList<int> movieCharts() const;
+  xy::Tracker tracker;
+  QPointer<QDialog> historyWindow;
   bool prepareMovie(const animation::Options &, animation::Sequence &) const;
   bool movieEvent(MainWindow::PlaybackEvent);
   void movieFrame(int);
@@ -1252,6 +1255,7 @@ class CaeViewports final : public QObject {
 public:
   history::ActiveFrames selection() const;
   void editFrames();
+  void historyOutput();
   void bindSymbols(vtkGlyph3DMapper *);
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)
       : QObject(host), w(host), activate(std::move(fn)) {

@@ -390,6 +390,34 @@ class XYChart final : public QWidget {
         widget->setVisible(widget == caption ? height() >= 150 : tools);
     }
   }
+  void drawTracker(QPainter &p) {
+    if (!cursor || times.empty())
+      return;
+    const auto &s = tracker;
+    auto accent = palette().color(QPalette::Highlight);
+    auto x = map({*cursor, curves.first().points.first().y()}).x();
+    p.save();
+    p.setClipRect(area.adjusted(-.5, -.5, .5, .5));
+    if (s.line && std::isfinite(x)) {
+      p.setPen(s.highlight ? QPen(accent, 2) : s.pen.pen());
+      p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
+    }
+    p.restore();
+    if (s.symbol) {
+      xy::Curve marker;
+      marker.symbolColor = (s.highlight ? accent : s.color).name();
+      marker.shape = s.highlight ? 6 : s.shape;
+      marker.size = s.highlight ? 11 : s.size;
+      for (const auto &series : std::as_const(curves)) {
+        auto i = series.nearest(*cursor);
+        if (i < 0)
+          continue;
+        auto pos = map(series.points[i]);
+        if (area.adjusted(-.1, -.1, .1, .1).contains(pos))
+          drawSymbol(p, pos, marker);
+      }
+    }
+  }
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.fillRect(rect(), QColor("#ffffff"));
@@ -449,6 +477,7 @@ class XYChart final : public QWidget {
     }
     setProperty("curveColors", colors);
     setProperty("symbolCounts", counts);
+    drawTracker(p);
     drawLegend(p);
   }
   void mouseMoveEvent(QMouseEvent *e) override {
@@ -535,8 +564,14 @@ public:
     back->setObjectName("xyBack");
     top->addWidget(back);
   }
+  std::vector<double> times;
+  std::optional<double> cursor;
+  xy::Tracker tracker;
   void display(xy::ChartStyle &settings, int slot, const QStringList &keys,
                const QMap<QString, xy::Series> &source) {
+    times.clear();
+    cursor.reset();
+    setProperty("trackerTime", QVariant());
     curves.clear();
     extremes.clear();
     dragging = false;
@@ -557,9 +592,15 @@ public:
       curves << s;
       extremes.append(xy::Extremes(s.points));
       for (auto p : s.points) {
+        if (s.timeAxis)
+          times.push_back(p.x());
         bounds[0].include(p.x());
         bounds[1].include(p.y());
       }
+    }
+    if (!times.empty()) {
+      std::sort(times.begin(), times.end());
+      times.erase(std::unique(times.begin(), times.end()), times.end());
     }
     caption->setText(QString("XYPlot-%1    ").arg(slot + 1) +
                      names.join("  /  "));
@@ -636,6 +677,25 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   auto tools = w->findChild<QMenu *>("toolsMenu");
   auto xy = tools->addMenu("XY 数据");
   xy->setObjectName("xyMenu");
+  auto create = xy->addAction("创建…");
+  create->setObjectName("xyCreateAction");
+  connect(create, &QAction::triggered, this, [this] {
+    auto d = popup(host, "创建 XY 数据");
+    auto form = static_cast<QFormLayout *>(d->layout());
+    auto radio = new QRadioButton("结果数据库历史输出");
+    radio->setChecked(true);
+    form->addRow("来源", radio);
+    auto next = new QPushButton("继续…");
+    next->setObjectName("xyContinue");
+    auto cancel = new QPushButton("取消");
+    form->addRow(next, cancel);
+    connect(next, &QPushButton::clicked, d, [this, d] {
+      d->accept();
+      host->findChild<QAction *>("resultHistoryAction")->trigger();
+    });
+    connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
+    d->open();
+  });
   auto manageAction = xy->addAction("管理器…");
   manageAction->setObjectName("xyManagerAction");
   connect(manageAction, &QAction::triggered, this, [this] { manage(); });
@@ -747,7 +807,37 @@ void CaeXYWorkspace::editAutoColors() {
   optionsEditor = new xy::AutoColors(host, palette);
   optionsEditor->open();
 }
+const std::vector<double> &CaeXYWorkspace::timeline(int id) const {
+  auto plot = id == slot ? chart : peers.value(id).plot;
+  static const std::vector<double> empty;
+  return plot && !plots.byView.value(id).isEmpty()
+             ? static_cast<XYChart *>(plot)->times
+             : empty;
+}
+void CaeXYWorkspace::track(int id, std::optional<double> time,
+                           const xy::Tracker &style) {
+  auto plot = static_cast<XYChart *>(id == slot ? chart : peers.value(id).plot);
+  if (!plot || (!time && !plot->cursor))
+    return;
+  plot->cursor = time;
+  plot->tracker = style;
+  plot->setProperty("trackerTime", time ? QVariant(*time) : QVariant());
+  plot->update();
+}
 void CaeXYWorkspace::renderPlots() {
+  // A plotted, unsaved history belongs to the visible plots only.
+  QSet<QString> visible;
+  for (const auto &names : std::as_const(plots.byView))
+    for (const auto &name : names)
+      visible.insert(name);
+  for (auto it = curves.begin(); it != curves.end();) {
+    if (it->temporary && !visible.contains(it.key())) {
+      for (auto &style : styles)
+        style.appearance.remove(it.key());
+      it = curves.erase(it);
+    } else
+      ++it;
+  }
   if (optionsEditor)
     optionsEditor->close();
   if (treeCurves != plots.byView[slot]) {
@@ -770,6 +860,8 @@ void CaeXYWorkspace::renderPlots() {
   render(modelView, chart, slot, plots.byView[slot]);
   for (auto it = peers.cbegin(); it != peers.cend(); ++it)
     render(it->model, it->plot, it.key(), plots.byView[it.key()]);
+  if (host->xy_plots_changed_)
+    host->xy_plots_changed_();
   if (host->refresh_viewport_titles_)
     host->refresh_viewport_titles_();
 }
@@ -882,10 +974,13 @@ QStringList CaeXYWorkspace::selected() const {
 void CaeXYWorkspace::sync(QStringList select) {
   host->refresh_results_navigation();
   plotMenu->clear();
-  plotMenu->setEnabled(!curves.empty());
+  plotMenu->setEnabled(std::any_of(curves.cbegin(), curves.cend(),
+                                   [](const auto &s) { return !s.temporary; }));
   if (manager)
     list->clear();
   for (auto it = curves.cbegin(); it != curves.cend(); ++it) {
+    if (it->temporary)
+      continue;
     auto name = it.key();
     auto action = plotMenu->addAction(QString(name).replace("&", "&&"));
     action->setData(name);
@@ -931,6 +1026,8 @@ void CaeXYWorkspace::manage(QString focus) {
       connect(b, &QPushButton::clicked, d, fn);
       return b;
     };
+    button("创建…", "xyManagerCreate",
+           [this] { host->findChild<QAction *>("xyCreateAction")->trigger(); });
     auto show = button("绘制", "xyPlot", [this] { plot(selected()); });
     auto modify =
         button("编辑…", "xyEdit", [this] { edit(selected().value(0)); });

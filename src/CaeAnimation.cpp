@@ -6,14 +6,32 @@ using animation::Mode;
 using animation::Options;
 using animation::Sequence;
 
+QList<int> CaeViewports::movieCharts() const {
+  QList<int> ids;
+  auto repo = w->cae_xy_;
+  if (scaling || !repo || w->module_tabs_->currentIndex() != 11)
+    return ids;
+  if (repo->timeline(slot).size() > 1)
+    ids << slot;
+  for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
+    if (it->module != 11 || repo->timeline(it.key()).size() < 2)
+      continue;
+    if (link->isChecked() && (!shareAnimation || excluded.contains(slot) ||
+                              excluded.contains(it.key())))
+      continue;
+    ids << it.key();
+  }
+  return ids;
+}
 QList<VtkViewer *> CaeViewports::movieViews() const {
   auto xy = w->cae_xy_;
   auto activeView = w->viewer_;
-  if (w->module_tabs_->currentIndex() != 11 || xy->plotting() ||
-      activeView->mode_ != VtkViewer::DataMode::Exodus ||
-      activeView->playback_count() < (scaling ? 1 : 2))
+  if (!xy || w->module_tabs_->currentIndex() != 11)
     return {};
-  QList<VtkViewer *> result{activeView};
+  QList<VtkViewer *> result;
+  if (!xy->plotting() && activeView->mode_ == VtkViewer::DataMode::Exodus &&
+      activeView->playback_count() >= (scaling ? 1 : 2))
+    result << activeView;
   // Without a link group all eligible result panes participate. With one,
   // unselected views stay independent, including an unselected active pane.
   for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
@@ -31,11 +49,20 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
 }
 
 bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
+  auto repo = w->cae_xy_;
+  if (!repo)
+    return false;
   if (scaling)
-    return !movieViews().empty() && next.prepareScale(options);
+    return !repo->plotting() && movieViews().contains(w->viewer_) &&
+           next.prepareScale(options);
+  if (repo->plotting() ? repo->timeline(slot).size() < 2
+                       : !movieViews().contains(w->viewer_))
+    return false;
   std::vector<const std::vector<double> *> tracks;
   for (auto v : movieViews())
     tracks.push_back(&v->playback_times());
+  for (int id : movieCharts())
+    tracks.push_back(&repo->timeline(id));
   return next.prepare(options, tracks);
 }
 
@@ -51,7 +78,9 @@ void CaeViewports::moviePlaying(bool play) {
 
 void CaeViewports::movieFrame(int position) {
   const auto views = movieViews();
-  if (views.isEmpty()) {
+  const auto charts = movieCharts();
+  w->playback_timer_->setProperty("xyAnimation", !charts.empty());
+  if (views.isEmpty() && charts.isEmpty()) {
     endMovie();
     return;
   }
@@ -74,6 +103,18 @@ void CaeViewports::movieFrame(int position) {
   for (auto v : views)
     v->set_time_step_index(
         v->frame_at(sequence.frame(v->playback_times(), movieOptions.byTime)));
+  auto repo = w->cae_xy_;
+  for (auto it = repo->plots.byView.cbegin(); it != repo->plots.byView.cend();
+       ++it) {
+    auto id = it.key();
+    std::optional<double> time;
+    if (charts.contains(id)) {
+      auto &track = repo->timeline(id);
+      time = movieOptions.byTime ? sequence.time(sequence.index)
+                                 : track[sequence.frame(track, false)];
+    }
+    repo->track(id, time, tracker);
+  }
   const QSignalBlocker blocker(w->playback_slider_);
   w->playback_slider_->setValue(
       w->viewer_->frame_position(w->viewer_->current_time_step_index()));
@@ -89,6 +130,10 @@ void CaeViewports::endMovie() {
   if (!movieActive)
     return;
   movieActive = false;
+  w->playback_timer_->setProperty("xyAnimation", false);
+  if (auto repo = w->cae_xy_)
+    for (int id : repo->plots.byView.keys())
+      repo->track(id, {}, tracker);
   resetScale();
   moviePlaying(false);
   w->playback_timer_->setInterval(150);
@@ -186,9 +231,19 @@ void CaeViewports::animationTools() {
     if (tab != 11)
       endMovie();
     menu->menuAction()->setVisible(tab == 11);
-    start->setEnabled(tab == 11 && w->viewer_->playback_count() > 1);
-    scale->setEnabled(tab == 11 && w->viewer_->playback_count() > 0);
+    auto repo = w->cae_xy_;
+    bool plot = repo && repo->plotting();
+    start->setEnabled(tab == 11 && (plot ? repo->timeline(slot).size() > 1
+                                         : w->viewer_->playback_count() > 1));
+    scale->setEnabled(tab == 11 && !plot && w->viewer_->playback_count() > 0);
     options->setVisible(tab == 11);
+  };
+  w->xy_plots_changed_ = [this, update] {
+    if (w->teardown_)
+      return;
+    update(w->module_tabs_->currentIndex());
+    if (!busy && !seeking)
+      rebuildMovie();
   };
   connect(w->module_tabs_, &QTabBar::currentChanged, this, update);
   connect(w->viewer_, &VtkViewer::active_frames_changed, this,
@@ -449,6 +504,91 @@ void CaeViewports::animationOptions() {
   scaleLayout->addStretch();
   if (scaling)
     tabs->setCurrentWidget(scaleTab);
+  auto xyTab = new QWidget;
+  tabs->addTab(xyTab, "XY");
+  auto xyLayout = new QVBoxLayout(xyTab);
+  auto check = [&](QString key, QString text, bool on) {
+    auto b = new QCheckBox(text);
+    b->setObjectName(key);
+    b->setChecked(on);
+    xyLayout->addWidget(b);
+    return b;
+  };
+  auto highlight =
+      check("trackerHighlight", "使用高亮方式绘制", tracker.highlight);
+  auto line = check("trackerLine", "显示线", tracker.line);
+  auto controls = [&](QString name, QStringList labels, int index, int size,
+                      QColor color) {
+    auto widget = new QWidget;
+    auto row = new QHBoxLayout(widget);
+    row->setContentsMargins(12, 0, 0, 0);
+    auto type = new QComboBox;
+    type->setObjectName(name + "Style");
+    type->addItems(labels);
+    type->setCurrentIndex(index);
+    auto width = new QComboBox;
+    width->setObjectName(name + "Size");
+    bool symbol = name == "trackerSymbol";
+    for (int i = 1; i <= (symbol ? 24 : 6); ++i)
+      width->addItem(QString::number(i));
+    width->setCurrentIndex(size - 1);
+    auto sample = new QPushButton;
+    sample->setObjectName(name + "Color");
+    sample->setFixedSize(36, 22);
+    auto choose = [sample](QColor c) {
+      sample->setProperty("color", c);
+      sample->setStyleSheet("background-color:" + c.name() +
+                            ";border:1px solid #596779;");
+    };
+    choose(color);
+    connect(sample, &QPushButton::clicked, d, [=] {
+      auto c = QColorDialog::getColor(sample->property("color").value<QColor>(),
+                                      d, "选择颜色");
+      if (c.isValid())
+        choose(c);
+    });
+    row->addWidget(new QLabel(symbol ? "符号" : "样式"));
+    row->addWidget(type, 1);
+    row->addWidget(new QLabel(symbol ? "大小" : "粗细"));
+    row->addWidget(width);
+    row->addWidget(sample);
+    xyLayout->addWidget(widget);
+    return widget;
+  };
+  auto lc =
+      controls("trackerLine", {"实线", "虚线", "点线", "点划线", "双点划线"},
+               tracker.pen.style, tracker.pen.width, tracker.pen.color);
+  auto symbol = check("trackerSymbol", "显示符号", tracker.symbol);
+  auto sc = controls("trackerSymbol",
+                     {"圆", "方形", "三角形", "菱形", "加号", "叉号", "实心圆",
+                      "实心方形", "实心三角形", "实心菱形"},
+                     tracker.shape, tracker.size, tracker.color);
+  xyLayout->addStretch();
+  auto enable = [=] {
+    lc->setEnabled(!highlight->isChecked() && line->isChecked());
+    sc->setEnabled(!highlight->isChecked() && symbol->isChecked());
+  };
+  for (auto b : {highlight, line, symbol})
+    connect(b, &QCheckBox::toggled, d, enable);
+  enable();
+  auto readTracker = [=] {
+    auto index = [=](QString key) {
+      return xyTab->findChild<QComboBox *>(key)->currentIndex();
+    };
+    auto color = [=](QString key) {
+      return xyTab->findChild<QPushButton *>(key)
+          ->property("color")
+          .value<QColor>();
+    };
+    tracker.highlight = highlight->isChecked();
+    tracker.line = line->isChecked();
+    tracker.symbol = symbol->isChecked();
+    tracker.pen = {color("trackerLineColor"), index("trackerLineStyle"),
+                   1 + index("trackerLineSize")};
+    tracker.shape = index("trackerSymbolStyle");
+    tracker.size = index("trackerSymbolSize") + 1;
+    tracker.color = color("trackerSymbolColor");
+  };
   auto warning = new QLabel;
   warning->setWordWrap(true);
   warning->setObjectName("movieError");
@@ -475,7 +615,9 @@ void CaeViewports::animationOptions() {
     Sequence next;
     if ((opts.byTime &&
          (!step(opts.increment) || !lo(opts.minimum) || !hi(opts.maximum))) ||
-        ((movieActive || w->viewer_->playback_count() > 1) &&
+        ((movieActive ||
+          (w->cae_xy_->plotting() ? w->cae_xy_->timeline(slot).size() > 1
+                                  : w->viewer_->playback_count() > 1)) &&
          !prepareMovie(opts, next))) {
       warning->setText("请检查结果帧。时间增量应为正数，最小时间须小于最大时间"
                        "，且两者均在结果范围内。");
@@ -489,6 +631,7 @@ void CaeViewports::animationOptions() {
     if (scaling)
       restart = opts.scaleFrames != movieOptions.scaleFrames ||
                 opts.fullCycle != movieOptions.fullCycle;
+    readTracker();
     movieOptions = opts;
     if (movieActive) {
       if (!restart) {

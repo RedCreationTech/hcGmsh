@@ -7401,6 +7401,10 @@ public:
     auto frameAction = resultMenu->addAction("步 / 帧…");
     frameAction->setObjectName("resultStepFrameAction");
     connect(frameAction, &QAction::triggered, this, [this] { stepFrame(); });
+    auto historyAction = resultMenu->addAction("历史输出…");
+    historyAction->setObjectName("resultHistoryAction");
+    connect(historyAction, &QAction::triggered, panes,
+            &CaeViewports::historyOutput);
     auto activeAction = resultMenu->addAction("活动步 / 帧…");
     activeAction->setObjectName("resultActiveFramesAction");
     connect(activeAction, &QAction::triggered, panes,

@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPen>
 #include <QPointer>
+#include <vector>
 class QAction;
 class QDialog;
 class QListWidget;
@@ -30,6 +31,12 @@ struct AxisStyle {
   QColor titleColor = QColor("#21354b");
   QFont titleFont, labelFont;
   AxisStyle() { titleFont.setBold(true); }
+};
+struct Tracker {
+  bool highlight = true, line = true, symbol = true;
+  AxisStyle::Line pen{QColor("#ae1670"), 0, 2};
+  int shape = 6, size = 11;
+  QColor color = QColor("#ae1670");
 };
 struct Box {
   bool border = false, fill = false;
@@ -84,6 +91,8 @@ class CaeXYWorkspace final : public QObject {
   bool exchanging = false;
   int slot = 0;
   QWidget *attachPeer(QWidget *model);
+  const std::vector<double> &timeline(int id) const;
+  void track(int id, std::optional<double> time, const xy::Tracker &style);
   void renderPlots();
   QString nextName() const;
   QStringList selected() const;

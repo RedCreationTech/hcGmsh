@@ -18,6 +18,7 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <QCryptographicHash>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QListWidget>
 #include <QMenu>
@@ -105,7 +106,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "linked",
                               "animation",
                               "active",
-                              "scale"}[scenario],
+                              "scale",
+                              "tracker"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -137,7 +139,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 49   ? "E06G"
+      qInfo().noquote() << (scenario == 50   ? "E06H"
+                            : scenario == 49 ? "E06G"
                             : scenario == 48 ? "E06F"
                             : scenario == 47 ? "E06E"
                             : scenario == 46 ? "E06D"
@@ -562,7 +565,8 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49) {
+  if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
+      scenario == 50) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
@@ -708,6 +712,261 @@ $EndElements
       auto widget = get(name);
       click(widget, {9, widget->height() / 2});
     };
+    if (scenario == 50) {
+      const auto revision = model_session_.revision();
+      auto tab = [&](QString key, int n) {
+        auto tabs = qobject_cast<QTabWidget *>(get(key));
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(n).center());
+      };
+      auto history = [&] {
+        input("historyFilter", "ux*");
+        auto vars = qobject_cast<QListWidget *>(get("historyVariables"));
+        check(vars->selectedItems().size() == 1 &&
+                  vars->selectedItems()[0]->text() == "ux_right",
+              "history variable");
+      };
+      mark("创建第二视口。工具 → XY 数据 → 创建，选择结果数据库历史输出");
+      command("viewportCreate");
+      command("xyCreateAction");
+      button("xyContinue");
+      mark("过滤 ux*，选中右端位移。另存为 All，保留 7 个原始样本");
+      history();
+      auto saveCurve = [&](QString name) {
+        button("historySave");
+        auto ask = findChild<QInputDialog *>();
+        check(ask && ask->isVisible(), "save as");
+        ask->setTextValue(name);
+        wait(740);
+        ask->accept();
+        wait();
+      };
+      saveCurve("All");
+      button("historyClose");
+      check(cae_xy_->data().value("All").points.size() == 7, "saved samples");
+      mark("结果 → 历史输出。帧增量改为 2，绘制临时曲线，再另存为 Even");
+      command("resultHistoryAction");
+      history();
+      tab("historyTabs", 1);
+      auto list = qobject_cast<QListWidget *>(get("historySteps"));
+      check(list->count() == 3, "step inventory");
+      qobject_cast<QSpinBox *>(get("historyStride"))->setValue(2);
+      wait();
+      button("historyPlot");
+      check(cae_xy_->plotted().value(0) == "Temp-1", "temporary plot");
+      saveCurve("Even");
+      button("historyClose");
+      auto sparse = cae_xy_->plotted().value(0);
+      check(cae_xy_->data().value(sparse).points ==
+                QList<QPointF>{{0, 0}, {2, .0004}, {4, .0001}, {6, .0002}},
+            "stride with shared endpoints");
+      mark("XY 数据管理器多选两条曲线并绘制。左侧保留位移场，右侧显示两种采样");
+      command("xyManagerAction");
+      auto objects = qobject_cast<QListWidget *>(get("xyList"));
+      check(objects->count() == 2, "only saved curves");
+      objects->selectAll();
+      wait();
+      button("xyPlot");
+      button("xyClose");
+      check(!cae_xy_->data().contains(sparse), "temporary cleanup");
+      auto chart = get("xyChart");
+      auto frame = view(0);
+      check(cae_xy_->plotted().size() == 2 && frame != viewer_ &&
+                !findChild<QAction *>("animateScale")->isEnabled(),
+            "chart vs field");
+      int hidden = viewer_->current_time_step_index();
+      mark("在曲线视口启动时间历程。点首帧、下一帧，检查场与 XY 同步前进");
+      command("animateHistory");
+      button("movieFirst");
+      button("movieNext");
+      auto verify = [&](double t, int expected) {
+        auto value = chart->property("trackerTime");
+        check(value.isValid() && value.toDouble() == t &&
+                  frame->current_time_step_index() == expected &&
+                  viewer_->current_time_step_index() == hidden,
+              "XY time " + QString::number(t) + " got " + value.toString() +
+                  " field " +
+                  QString::number(frame->current_time_step_index()));
+      };
+      verify(1, 1);
+      mark("动画选项 → 时间历程，按时间同步。时间增量设为 0.25 秒");
+      button("movieOptions");
+      tab("movieTabs", 1);
+      toggle("movieTimeBased");
+      toggle("movieIncrementAuto");
+      input("movieIncrement", "0.25");
+      button("movieOK");
+      verify(0, 0);
+      auto seek = [&](double time) {
+        button("movieSelector");
+        input("moviePosition", QString::number(time));
+        qobject_cast<QLineEdit *>(get("moviePosition"))->editingFinished();
+        wait();
+        button("movieSelectorClose");
+      };
+      mark("定位到 2.75 秒。竖线跟随时间，两个符号分别落在第 3 秒和第 2 "
+           "秒的样本");
+      seek(2.75);
+      verify(2.75, 3);
+      wait(1250);
+      mark("动画选项 → XY。取消高亮，设置虚线、粗细 3、实心菱形和大小 15");
+      button("movieOptions");
+      tab("movieTabs", 3);
+      check(!get("trackerLineStyle")->isEnabled(), "highlight default");
+      toggle("trackerHighlight");
+      select("trackerLineStyle", 1);
+      select("trackerLineSize", 2);
+      select("trackerSymbolStyle", 9);
+      select("trackerSymbolSize", 14);
+      button("movieApply");
+      button("movieCancel");
+      verify(2.75, 3);
+      QFile trace(dir + "/tracker.csv");
+      check(trace.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&trace);
+      out << "time,field,line,symbols,x,y,width,height\n";
+      auto pixels = [&](bool line, bool symbols) {
+        auto image = chart->grab().toImage();
+        auto a = chart->property("plotArea").toRectF();
+        auto ink = [&](double t, double u, int radius) {
+          auto x =
+              qRound((a.left() + t * a.width() / 6) * image.devicePixelRatio());
+          auto y =
+              qRound((a.bottom() - u * a.height()) * image.devicePixelRatio());
+          int n = 0;
+          for (int dx = -radius; dx <= radius; ++dx)
+            for (int dy = -radius; dy <= radius; ++dy)
+              if (image.valid(x + dx, y + dy) &&
+                  image.pixelColor(x + dx, y + dy).name() == "#ae1670")
+                ++n;
+          return n;
+        };
+        int total = 0;
+        for (int i = 1; i < 90; ++i)
+          total += ink(chart->property("trackerTime").toDouble(), i * .01, 1);
+        auto t = chart->property("trackerTime").toDouble();
+        auto pt = chart->mapTo(this, QPoint(0, 0));
+        out << t << "," << frame->current_time_step_index() << "," << int(line)
+            << "," << int(symbols) << "," << a.x() + pt.x() << ","
+            << a.y() + pt.y() << "," << a.width() << "," << a.height() << "\n";
+        int one = ink(3, .25, 4), two = t <= 3 ? ink(2, 1, 4) : ink(4, .25, 4);
+        if (t > 3)
+          check(ink(2, 1, 4) == 0, "stale marker");
+        if (t == 3)
+          check(ink(4, .25, 4) == 0, "earlier tie");
+        check((total > 10) == line && (one > 5) == symbols &&
+                  (two > 5) == symbols && ink(2.5, .5, 2) == 0,
+              QString("tracker pixels %1 %2 %3").arg(total).arg(one).arg(two));
+        wait(1400);
+      };
+      pixels(true, true);
+      mark("单独关闭竖线，只高亮两个真实采样点");
+      auto change = [&](bool line, bool symbol) {
+        button("movieOptions");
+        tab("movieTabs", 3);
+        if (line)
+          toggle("trackerLine");
+        if (symbol)
+          toggle("trackerSymbol");
+        button("movieOK");
+      };
+      change(true, false);
+      pixels(false, true);
+      mark("只显示时间线。检查两个采样点的高亮符号都已隐藏");
+      change(true, true);
+      pixels(true, false);
+      mark("恢复符号并核对 3 秒的等距选择。隔帧曲线取较早的第 2 秒");
+      change(false, true);
+      button("movieNext");
+      verify(3, 3);
+      pixels(true, true);
+      mark("前进至 3.25 秒。场图仍是 F3，Even 的标记移至第 4 秒");
+      button("movieNext");
+      verify(3.25, 3);
+      pixels(true, true);
+      mark("联动视口管理器排除视口 1。右图跳到末帧，左图保持第 3 帧");
+      command("linkManager");
+      if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+        toggle("linkEnabled");
+      toggle("linkFirst");
+      button("linkOK");
+      button("movieLast");
+      verify(6, 3);
+      mark("重新联动。按完成清除时间标记。激活左侧位移场，反向驱动右侧曲线");
+      command("linkManager");
+      toggle("linkFirst");
+      button("linkOK");
+      verify(6, 6);
+      button("movieDone");
+      check(!chart->property("trackerTime").isValid(), "done clears tracker");
+      command("viewportNext");
+      chart = get("xyPeerChart");
+      frame = viewer_;
+      command("animateHistory");
+      button("movieFirst");
+      seek(2.75);
+      check(chart->property("trackerTime").toDouble() == 2.75 &&
+                viewer_->current_time_step_index() == 3,
+            "peer XY");
+      pixels(true, true);
+      auto rpc = handle_mcp_bridge_rpc("get_state", {});
+      check(rpc["current_time_step"] == 3 && rpc["time_step_count"] == 7,
+            "MCP field frame");
+      mark(
+          "完成后清除标记。历史输出多选变量，步 / 帧中只勾选 Hold，改用步时间");
+      button("movieDone");
+      check(!chart->property("trackerTime").isValid() &&
+                model_session_.revision() == revision,
+            "MCP revision and cleanup");
+      command("resultHistoryAction");
+      auto vars = qobject_cast<QListWidget *>(get("historyVariables"));
+      vars->clearSelection();
+      for (auto name : {"ux_right", "sxx_mean"})
+        vars->findItems(name, Qt::MatchExactly).first()->setSelected(true);
+      wait();
+      tab("historyTabs", 1);
+      auto steps = qobject_cast<QListWidget *>(get("historySteps"));
+      for (int i = 0; i < 3; ++i)
+        steps->item(i)->setCheckState(Qt::Unchecked);
+      button("historyPlot");
+      check(!qobject_cast<QLabel *>(get("historyMessage"))->text().isEmpty() &&
+                !cae_xy_->plotting(),
+            "reject empty steps");
+      steps->item(1)->setCheckState(Qt::Checked);
+      select("historyBasis", 1);
+      mark("绘制 Hold 两个变量。总时间 2 至 4 秒映射到步时间 0 至 2 秒");
+      button("historyPlot");
+      button("historyClose");
+      check(cae_xy_->plotted().size() == 2, "separate series");
+      for (auto key : cae_xy_->plotted()) {
+        auto data = cae_xy_->data().value(key);
+        check(data.temporary && data.timeAxis && data.points.size() == 3 &&
+                  data.points.first().x() == 0 && data.points.last().x() == 2,
+              "step time");
+        if (data.yLabel.startsWith("ux_right"))
+          check(data.points.first().y() == .0004, "step base");
+      }
+      wait(1250);
+      button("xyBack");
+      check(cae_xy_->data().size() == 2 &&
+                model_session_.revision() == revision &&
+                viewer_->current_time_step_index() == 3,
+            "restore field");
+      qInfo("E06H PASS empty step selection rejected, Hold multi-variable "
+            "local times 0..2 and temporary plots released");
+      mark("核对原始帧 F3、作业编号和模型版本。交换 → MCP 只读自测");
+      verifyJobs();
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06H PASS two-way XY and field clocks, sample pixels at t=2.75, "
+            "separate line/symbol control, exclusion, cleanup and MCP F3");
+      qInfo("cae_ui_e06_tracker PASS");
+      return;
+    }
     if (scenario == 49) {
       QFile trace(dir + "/scale.csv");
       check(trace.open(QIODevice::WriteOnly), "scale trace");
