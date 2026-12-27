@@ -1,5 +1,5 @@
 #include "../src/CaeHistory.h"
-#include "../src/CaeXYData.h"
+#include "../src/CaeXYAxis.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
 #include "../src/PlasticKeywords.h"
@@ -1148,6 +1148,43 @@ int main(int argc, char** argv) {
     p.prune({{"B", {}}});
     CHECK(p.current.empty() && p.peer == QStringList{"B"});
     qInfo("E07U PASS independent plot selection, shared rename and removal");
+  }
+  {
+    xy::Scale scale;
+    xy::Axis out;
+    scale.kind = xy::Scale::Log;
+    CHECK(scale.resolve({1, 1000}, out).isEmpty() && out.low == 0 &&
+          out.high == 3);
+    CHECK(!scale.resolve({0, 1}, out).isEmpty() && out.high == 3);
+    scale.kind = xy::Scale::Db10;
+    scale.reference = 10;
+    CHECK(scale.resolve({1, 100}, out).isEmpty() && out.low == -10 &&
+          out.high == 10);
+    scale.kind = xy::Scale::Db20;
+    CHECK(scale.resolve({1, 100}, out).isEmpty() && out.high == 20);
+    scale.reference = 0;
+    CHECK(!scale.resolve({1, 100}, out).isEmpty());
+    scale = {};
+    scale.autoMax = false;
+    scale.max = 0;
+    CHECK(!scale.resolve({0, 1}, out).isEmpty());
+    scale.mode = xy::Scale::Increment;
+    scale.max = .08;
+    scale.increment = .03;
+    CHECK(scale.resolve({0, .04}, out).isEmpty());
+    auto t = scale.ticks(out, 3);
+    CHECK(t.size() == 3 && std::abs(out.tick(t[2]) - .06) < 1.e-14);
+    scale.increment = 1.e-12;
+    CHECK(!scale.resolve({0, .04}, out).isEmpty());
+    scale.mode = xy::Scale::Count;
+    scale.count = 5;
+    CHECK(scale.ticks(out, 9).size() == 5);
+    xy::NumberLabel label{xy::NumberLabel::Engineering, 2};
+    CHECK(label.text(250000000) == "250.00e+6" &&
+          label.text(-.002) == "-2.00e-3");
+    CHECK(label.text(999.999) == "1.00e+3");
+    qInfo("E07V PASS linear, log10, dB reference, atomic invalid bounds, "
+          "partial intervals, density guard and engineering format");
   }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{

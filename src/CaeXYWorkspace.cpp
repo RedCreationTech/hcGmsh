@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeXYWorkspace.h"
+#include "CaeXYAxisEditor.h"
 #include "MaterialDataTable.h"
 #include "gmp/MainWindow.h"
 #include "gmp/VtkViewer.h"
@@ -11,11 +12,106 @@ namespace {
 class XYChart final : public QWidget {
   QStringList names;
   QList<xy::Series> curves;
-  xy::Axis x, y;
+  xy::Axes axes;
+  xy::Axis ranges[2];
   QRectF area;
   QPointF map(QPointF pt) const {
-    return {area.left() + area.width() * x.fraction(pt.x()),
-            area.bottom() - area.height() * y.fraction(pt.y())};
+    auto f = [&](int i, double value) {
+      auto v = axes.style[i].scale.transform(value);
+      return std::clamp(ranges[i].fraction(v), -10000., 10000.);
+    };
+    return {area.left() + area.width() * f(0, pt.x()),
+            area.bottom() - area.height() * f(1, pt.y())};
+  }
+  void mouseDoubleClickEvent(QMouseEvent *e) override {
+    if (!edit || e->button() != Qt::LeftButton)
+      return;
+    auto pt = e->position();
+    if (pt.y() >= area.bottom() - 5 && pt.x() >= area.left())
+      edit(0);
+    else if (pt.x() <= area.left() + 5 && pt.y() >= area.top())
+      edit(1);
+  }
+  void drawAxis(QPainter &p, int i) {
+    const auto &s = axes.style[i];
+    const auto &range = ranges[i];
+    const bool horizontal = i == 0;
+    int target = horizontal ? qBound(1, int(area.width() / 96), 8)
+                            : qBound(1, int(area.height() / 48), 8);
+    auto ticks = s.scale.ticks(range, target);
+    auto point = [&](double f, double offset) {
+      return horizontal ? QPointF(area.left() + area.width() * f,
+                                  area.bottom() + offset)
+                        : QPointF(area.left() - offset,
+                                  area.bottom() - area.height() * f);
+    };
+    p.save();
+    p.setPen(QColor("#dfe6ef"));
+    for (auto f : ticks)
+      p.drawLine(point(f, 0),
+                 point(f, horizontal ? -area.height() : -area.width()));
+    p.setPen(s.axis.pen());
+    p.drawLine(point(0, 0), point(1, 0));
+    auto tick = [&](double f, double length) {
+      if (!s.placement)
+        return;
+      p.setPen(s.tick.pen());
+      p.drawLine(point(f, s.placement == 2 ? 0 : -length),
+                 point(f, s.placement == 1 ? 0 : length));
+    };
+    p.setFont(s.labelFont);
+    const double gap = s.length + 3;
+    QStringList numbers;
+    for (int k = 0; k < ticks.size(); ++k) {
+      double f = ticks[k];
+      tick(f, s.length);
+      if (k + 1 < ticks.size())
+        for (int j = 1; j <= s.scale.minor; ++j)
+          tick(f + (ticks[k + 1] - f) * j / (s.scale.minor + 1.),
+               s.length * .55);
+      if (!s.labelSide || !s.frequency || k % s.frequency)
+        continue;
+      auto value = s.label.text(s.scale.value(range.tick(f)));
+      numbers << value;
+      p.setPen(s.axis.color);
+      const bool inside = s.labelSide == 1;
+      auto pos = point(f, inside ? -gap : gap);
+      auto height = QFontMetricsF(p.font()).height() + 3;
+      if (horizontal) {
+        double width =
+            std::max(46., QFontMetricsF(p.font()).horizontalAdvance(value) + 6);
+        auto left = qBound(0., pos.x() - width / 2,
+                           std::max(0., double(this->width()) - width));
+        p.drawText(QRectF(left, pos.y() - (inside ? height : 0), width, height),
+                   Qt::AlignCenter, value);
+      } else {
+        auto width = inside ? area.width() : pos.x() - 23;
+        p.drawText(QRectF(pos.x() - (inside ? 0 : width), pos.y() - height / 2,
+                          width, height),
+                   (inside ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter,
+                   value);
+      }
+    }
+    setProperty(horizontal ? "xNumbers" : "yNumbers", numbers);
+    p.setFont(s.titleFont);
+    p.setPen(s.titleColor);
+    auto label = s.defaultTitle ? labels[i] : s.title;
+    if (s.scale.kind >= xy::Scale::Db10)
+      label += " (dB)";
+    setProperty(horizontal ? "xTitle" : "yTitle", label);
+    if (horizontal)
+      p.drawText(
+          QRectF(area.left(),
+                 area.bottom() + gap + QFontMetricsF(s.labelFont).height() + 5,
+                 area.width(), QFontMetricsF(p.font()).height() + 4),
+          Qt::AlignCenter, label);
+    else {
+      p.translate(4 + QFontMetricsF(p.font()).height() / 2, area.center().y());
+      p.rotate(-90);
+      p.drawText(QRectF(-area.height() / 2, -19, area.height(), 38),
+                 Qt::AlignCenter, label);
+    }
+    p.restore();
   }
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
@@ -24,54 +120,26 @@ class XYChart final : public QWidget {
       return;
     const auto metrics = fontMetrics();
     const int legend = width() > 520 ? qMin(width() / 4, 210) : 0;
-    area = QRectF(rect().adjusted(106, 44, -36 - legend, -62));
+    const auto &ys = axes.style[1], &xs = axes.style[0];
+    int left = 106;
+    if (ys.labelSide == 2) {
+      QFontMetrics labels(ys.labelFont);
+      for (auto f : ys.scale.ticks(ranges[1], 8)) {
+        auto value = ys.label.text(ys.scale.value(ranges[1].tick(f)));
+        left = qMax(left, labels.horizontalAdvance(value) + ys.length +
+                              QFontMetrics(ys.titleFont).height() + 16);
+      }
+    }
+    int bottom = qMax(62, xs.length + QFontMetrics(xs.titleFont).height() +
+                              QFontMetrics(xs.labelFont).height() + 16);
+    area = QRectF(rect().adjusted(qMin(width() / 2, left), 44, -36 - legend,
+                                  -qMin(height() / 2, bottom)));
+    setProperty("plotArea", area);
     auto ink = QColor("#21354b");
     const QString palette[] = {"#135cb2", "#c53a20", "#007b65",
                                "#793bb1", "#a8630a", "#0d869b"};
-    auto ticks = [&](xy::Axis axis, bool horizontal) {
-      int n = horizontal ? qBound(1, int(area.width() / 96), 8)
-                         : qBound(1, int(area.height() / 48), 8);
-      n = axis.divisions(n);
-      for (int i = 0; i <= n; ++i) {
-        double f = n ? double(i) / n : .5;
-        auto value = QString::number(axis.tick(f), 'g', 5);
-        double u = area.left() + area.width() * f,
-               v = area.bottom() - area.height() * f;
-        p.setPen(QColor("#dfe6ef"));
-        if (horizontal)
-          p.drawLine(QPointF(u, area.top()), QPointF(u, area.bottom()));
-        else
-          p.drawLine(QPointF(area.left(), v), QPointF(area.right(), v));
-        p.setPen(ink);
-        if (horizontal)
-          p.drawText(QRectF(u - 48, area.bottom() + 6, 96, 20), Qt::AlignCenter,
-                     value);
-        else
-          p.drawText(QRectF(3, v - 10, area.left() - 12, 20),
-                     Qt::AlignRight | Qt::AlignVCenter, value);
-      }
-    };
-    ticks(x, true);
-    ticks(y, false);
-    p.drawRect(area);
-    QString xLabel = curves.first().xLabel, yLabel = curves.first().yLabel;
-    for (const auto &s : curves) {
-      if (xLabel != s.xLabel)
-        xLabel = "X";
-      if (yLabel != s.yLabel)
-        yLabel = "Y";
-    }
-    auto font = p.font();
-    font.setBold(true);
-    p.setFont(font);
-    p.drawText(QRectF(area.left(), area.bottom() + 32, area.width(), 20),
-               Qt::AlignCenter, xLabel);
-    p.save();
-    p.translate(14, area.center().y());
-    p.rotate(-90);
-    p.drawText(QRectF(-area.height() / 2, -10, area.height(), 20),
-               Qt::AlignCenter, yLabel);
-    p.restore();
+    drawAxis(p, 0);
+    drawAxis(p, 1);
     p.setRenderHint(QPainter::Antialiasing);
     for (int i = 0; i < curves.size(); ++i) {
       auto color = QColor(palette[i % 6]);
@@ -81,11 +149,15 @@ class XYChart final : public QWidget {
       path.reserve(pts.size());
       for (const auto &pt : pts)
         path << map(pt);
+      p.save();
+      p.setClipRect(area.adjusted(-.5, -.5, .5, .5));
       p.drawPolyline(path);
+      p.restore();
       if (path.size() <= 180) {
         p.setBrush(Qt::white);
         for (auto pt : path)
-          p.drawEllipse(pt, 3.5, 3.5);
+          if (area.adjusted(-.1, -.1, .1, .1).contains(pt))
+            p.drawEllipse(pt, 3.5, 3.5);
       }
       if (legend) {
         auto u = area.right() + 16, v = area.top() + 14 + i * 26;
@@ -102,7 +174,10 @@ class XYChart final : public QWidget {
     QString label;
     for (int i = 0; i < curves.size(); ++i)
       for (const auto &pt : curves.at(i).points) {
-        double d = QLineF(map(pt), e->position()).length();
+        auto pos = map(pt);
+        if (!area.adjusted(-.1, -.1, .1, .1).contains(pos))
+          continue;
+        double d = QLineF(pos, e->position()).length();
         if (d >= best)
           continue;
         best = d;
@@ -118,6 +193,22 @@ class XYChart final : public QWidget {
   }
 
 public:
+  xy::Axis bounds[2];
+  QString labels[2];
+  std::function<void(int)> edit;
+  void configure(xy::Axes &a) {
+    for (int i = 0; i < 2; ++i) {
+      auto &scale = a.style[i].scale;
+      if (!scale.resolve(bounds[i], ranges[i]).isEmpty()) {
+        // A different data series can invalidate log scale or a single
+        // manual limit. Revert only the affected axis to automatic scaling.
+        scale = {};
+        scale.resolve(bounds[i], ranges[i]);
+      }
+    }
+    axes = a;
+    update();
+  }
   QLabel *caption;
   QPushButton *back;
   XYChart() {
@@ -134,7 +225,7 @@ public:
     back->setObjectName("xyBack");
     top->addWidget(back);
   }
-  void display(int slot, const QStringList &keys,
+  void display(xy::Axes &settings, int slot, const QStringList &keys,
                const QMap<QString, xy::Series> &source) {
     curves.clear();
     names = keys;
@@ -142,20 +233,27 @@ public:
       const auto &s = source.constFind(name).value();
       if (curves.empty()) {
         auto first = s.points.first();
-        x = {first.x(), first.x()};
-        y = {first.y(), first.y()};
+        bounds[0] = {first.x(), first.x()};
+        bounds[1] = {first.y(), first.y()};
+        labels[0] = s.xLabel;
+        labels[1] = s.yLabel;
       }
+      if (labels[0] != s.xLabel)
+        labels[0] = "X";
+      if (labels[1] != s.yLabel)
+        labels[1] = "Y";
       curves << s;
       for (auto p : s.points) {
-        x.include(p.x());
-        y.include(p.y());
+        bounds[0].include(p.x());
+        bounds[1].include(p.y());
       }
     }
     caption->setText(QString("XYPlot-%1    ").arg(slot + 1) +
                      names.join("  /  "));
     caption->setToolTip(Qt::convertFromPlainText(names.join("\n")));
     setProperty("curves", names);
-    update();
+    if (!names.empty())
+      configure(settings);
   }
 };
 QDialog *popup(QWidget *parent, QString title) {
@@ -231,9 +329,24 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   plotMenu = xy->addMenu("绘制");
   plotMenu->setObjectName("xyPlotMenu");
   plotMenu->setEnabled(false);
-  auto update = [this, xy](int tab) {
+  auto options = w->menuBar()->addMenu("选项");
+  options->setObjectName("xyOptionsRoot");
+  auto xyOptions = options->addMenu("XY 选项");
+  xyOptions->setObjectName("xyOptions");
+  axisAction = xyOptions->addAction("坐标轴…");
+  axisAction->setObjectName("xyAxisAction");
+  axisAction->setEnabled(false);
+  connect(axisAction, &QAction::triggered, this, [this] { editAxis(0); });
+  view->edit = [this](int i) { editAxis(i); };
+  auto axisButton = new QToolButton;
+  axisButton->setDefaultAction(axisAction);
+  axisButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  axisButton->setObjectName("xyAxisTool");
+  static_cast<QHBoxLayout *>(view->layout())->insertWidget(1, axisButton);
+  auto update = [this, xy, options](int tab) {
     bool visual = tab == 11 || tab == 12;
     xy->menuAction()->setVisible(visual);
+    options->menuAction()->setVisible(visual);
     if (!visual) {
       restoreView();
       if (manager)
@@ -259,12 +372,34 @@ void CaeXYWorkspace::attachPeer(QWidget *model) {
   static_cast<QVBoxLayout *>(model->parentWidget()->layout())
       ->addWidget(view, 1);
 }
+void CaeXYWorkspace::editAxis(int index) {
+  if (!plotting() || index < 0 || index > 1)
+    return;
+  if (axisEditor)
+    axisEditor->close();
+  auto view = static_cast<XYChart *>(chart);
+  auto &settings = axes[slot];
+  axisEditor =
+      new xy::AxisEditor(host, settings, view->bounds, view->labels, index,
+                         [view, &settings] { view->configure(settings); });
+  axisEditor->show();
+  axisEditor->raise();
+}
 void CaeXYWorkspace::renderPlots() {
+  if (axisEditor)
+    axisEditor->close();
+  if (axisAction->isEnabled() != plotting()) {
+    axisAction->setEnabled(plotting());
+    QTimer::singleShot(0, this, [this] {
+      if (!host->teardown_)
+        host->refresh_results_navigation();
+    });
+  }
   auto render = [this](QWidget *view, QWidget *plot, int side,
                        const QStringList &names) {
     if (!plot || (names.empty() && plot->isHidden()))
       return;
-    static_cast<XYChart *>(plot)->display(side, names, curves);
+    static_cast<XYChart *>(plot)->display(axes[side], side, names, curves);
     view->setVisible(names.empty());
     plot->setVisible(!names.empty());
   };

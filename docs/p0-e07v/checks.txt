@@ -1,0 +1,12 @@
+cae_ui_e07_axes
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07V PASS axis options menu, double click, chart tool, results tree, invalid limits, ticks, titles, styles, independent viewports and MCP
+cae_ui_e07_axes PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07U PASS independent plot selection, shared rename and removal
+E07V PASS linear, log10, dB reference, atomic invalid bounds, partial intervals, density guard and engineering format
+Test Passed.
+Axis trace PASS: X limits 0.06 and 0.08, same Y scale, decimal and engineering labels
+XY PASS 6 ordered strain points, Steel-A matches MPa input in Pa, Steel-B delta -30000000 Pa at every point
+Axis capture PASS at 58.15s: 5 left and 6 right positions, left curve clipped

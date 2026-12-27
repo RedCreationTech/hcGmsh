@@ -88,7 +88,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "buffers",
                               "fields",
                               "xy",
-                              "dual"}[scenario],
+                              "dual",
+                              "axes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -120,7 +121,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 39   ? "E07U"
+      qInfo().noquote() << (scenario == 40   ? "E07V"
+                            : scenario == 39 ? "E07U"
                             : scenario == 38 ? "E07T"
                             : scenario == 37 ? "E07S"
                             : scenario == 36 ? "E07R"
@@ -630,7 +632,7 @@ $EndElements
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
-      scenario == 37 || scenario == 38 || scenario == 39) {
+      scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1803,7 +1805,7 @@ $EndElements
       qInfo("cae_ui_e05_force_amplitude PASS");
       return;
     }
-    if (scenario == 38 || scenario == 39) {
+    if (scenario == 38 || scenario == 39 || scenario == 40) {
       mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
            "点硬化表");
       importDeck(src, "e07-xy.inp");
@@ -1925,6 +1927,214 @@ $EndElements
       check(shown() == QStringList{"Steel-A"} && !viewer_->isVisible(),
             "single plot");
       wait(1600);
+      if (scenario == 40) {
+        auto numbers = [](QWidget *view, const char *key) {
+          return view->property(key).toStringList();
+        };
+        auto error = [&] {
+          return qobject_cast<QLabel *>(get("xyAxisError"))->text();
+        };
+        auto enter = [&](QString key, QString value) {
+          auto e = qobject_cast<QLineEdit *>(get("xyAxis" + key));
+          check(e && e->isEnabled(), "field " + key);
+          e->setFocus();
+          e->selectAll();
+          QKeyEvent keypress(QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier,
+                             value);
+          QApplication::sendEvent(e, &keypress);
+          QKeyEvent enterKey(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+          QApplication::sendEvent(e, &enterKey);
+          wait(570);
+        };
+        auto page = [&](int i) {
+          auto tabs = qobject_cast<QTabWidget *>(get("xyAxisTabs"));
+          click(tabs->tabBar(), tabs->tabBar()->tabRect(i).center());
+          check(tabs->currentIndex() == i, "tab");
+        };
+        auto spin = [&](QString key, int value) {
+          qobject_cast<QSpinBox *>(get("xyAxis" + key))->setValue(value);
+          wait(460);
+        };
+        mark("选项 → XY 选项 → 坐标轴。X "
+             "轴含零，尝试对数比例，检查提示后恢复线性");
+        auto options = findChild<QMenu *>("xyOptionsRoot"),
+             sub = findChild<QMenu *>("xyOptions");
+        check(options && sub && options->menuAction()->isVisible(),
+              "options menu");
+        options->popup(mapToGlobal(QPoint(244, 42)));
+        wait(650);
+        sub->popup(options->mapToGlobal(
+            options->actionGeometry(sub->menuAction()).topRight()));
+        wait(740);
+        click(
+            sub,
+            sub->actionGeometry(findChild<QAction *>("xyAxisAction")).center());
+        options->close();
+        auto editor = get("xyAxisEditor");
+        check(editor->mapToGlobal(editor->rect().topRight()).x() <
+                  chart->mapToGlobal(QPoint(0, 0)).x(),
+              "axis editor obscures plotting area");
+        auto initial = numbers(chart, "xNumbers");
+        select("xyAxisScale", 1);
+        check(error().contains("正数") && numbers(chart, "xNumbers") == initial,
+              "nonpositive log");
+        select("xyAxisScale", 0);
+        mark("X 轴最大值先输入 0，核对范围错误，再改为 0.06。主刻度按 0.02 "
+             "递增，间隔内设三个次刻度");
+        enter("Max", "0");
+        check(error().contains("大于") && numbers(chart, "xNumbers") == initial,
+              "invalid maximum");
+        enter("Max", "0.06");
+        select("xyAxisMode", 1);
+        enter("Increment", "0.02");
+        spin("Minor", 3);
+        const QStringList manual{"0", "0.02", "0.04", "0.06"};
+        check(error().isEmpty() && numbers(chart, "xNumbers") == manual,
+              "manual X");
+        mark("刻度线选两侧，长度 7。切换标题页，输入 Plastic "
+             "strain，关闭后核对横轴裁剪");
+        page(1);
+        select("xyAxisPlacement", 3);
+        spin("Length", 7);
+        page(2);
+        enter("Title", "Plastic strain");
+        button("xyAxisDismiss");
+        check(chart->property("xTitle") == "Plastic strain" &&
+                  data["Steel-A"].points == expected,
+              "X title");
+        wait(1180);
+        mark("双击 Y 轴。选择 20 dB，先填无效参考值 0，再填 2.5 亿 "
+             "Pa。核对首点为 0 dB");
+        auto area = chart->property("plotArea").toRectF();
+        QPoint pos(qRound(area.left()), qRound(area.center().y()));
+        QMouseEvent twice(QEvent::MouseButtonDblClick, pos,
+                          chart->mapToGlobal(pos), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(chart, &twice);
+        wait(880);
+        check(qobject_cast<QComboBox *>(get("xyAxisSelect"))->currentIndex() ==
+                  1,
+              "double click Y");
+        select("xyAxisScale", 3);
+        enter("Reference", "0");
+        check(error().contains("参考值"), "invalid dB reference");
+        enter("Reference", "2.5e8");
+        auto upper = qobject_cast<QLineEdit *>(get("xyAxisMax"));
+        const double db = 20 * std::log10(340. / 250.);
+        check(std::abs(upper->text().toDouble() - db) < 1.e-6 &&
+                  std::abs(upper->toolTip().toDouble() - db) < 1.e-12 &&
+                  upper->fontMetrics().horizontalAdvance(upper->text()) <=
+                      upper->contentsRect().width() - 6,
+              "readable dB upper limit");
+        check(error().isEmpty() && numbers(chart, "yNumbers").first() == "0" &&
+                  chart->property("yTitle").toString().contains("dB"),
+              "dB reference");
+        wait(970);
+        mark("恢复线性。范围 2 亿到 4 亿 Pa，主刻度按数量设为 "
+             "5，标签选十进制、零位小数");
+        select("xyAxisScale", 0);
+        enter("Min", "2e8");
+        enter("Max", "4e8");
+        select("xyAxisMode", 2);
+        spin("Count", 5);
+        page(3);
+        select("xyAxisFormat", 1);
+        spin("Digits", 0);
+        button("xyAxisDismiss");
+        const QStringList y{"200000000", "250000000", "300000000", "350000000",
+                            "400000000"};
+        check(numbers(chart, "yNumbers") == y, "decimal");
+        wait(840);
+        mark("视口 → 创建。右侧继承手动范围与标题。点坐标轴，恢复 X "
+             "轴自动上限与默认标题，左侧保持原值");
+        open(findChild<QMenu *>("viewportMenu"),
+             findChild<QAction *>("viewportCreate"));
+        auto peer = get("xyPeerChart");
+        check(numbers(peer, "xNumbers") == manual &&
+                  numbers(chart, "xNumbers") == manual &&
+                  numbers(peer, "yNumbers") == y,
+              "copy scale");
+        button("xyAxisTool");
+        button("xyAxisMaxAuto");
+        page(2);
+        auto resetTitle = qobject_cast<QCheckBox *>(get("xyAxisDefaultTitle"));
+        click(resetTitle, QPoint(9, resetTitle->height() / 2));
+        check(resetTitle->isChecked(), "restore default title");
+        button("xyAxisDismiss");
+        auto full = manual;
+        full << "0.08";
+        check(numbers(chart, "xNumbers") == full &&
+                  numbers(peer, "xNumbers") == manual &&
+                  chart->property("xTitle") == "塑性应变" &&
+                  peer->property("xTitle") == "Plastic strain",
+              "independent limits");
+        wait(1230);
+        mark("结果树 → Y 坐标轴 → Y1 → "
+             "坐标轴选项。只将右侧改用工程计数格式，核对左右刻度");
+        navigation_tabs_->setCurrentIndex(1);
+        auto items = results_navigation_tree_->findItems(
+            "Y1", Qt::MatchExactly | Qt::MatchRecursive);
+        check(items.size() == 1, "axis in results tree");
+        results_navigation_tree_->setCurrentItem(items.first());
+        results_navigation_tree_->scrollToItem(items.first());
+        wait(740);
+        QMenu context;
+        build_results_navigation_menu(&context, items.first());
+        check(context.actions().size() == 1 &&
+                  context.actions().first()->text().contains("坐标轴选项"),
+              "axis menu");
+        context.popup(results_navigation_tree_->viewport()->mapToGlobal(
+            results_navigation_tree_->visualItemRect(items.first()).center()));
+        wait(750);
+        click(&context,
+              context.actionGeometry(context.actions().first()).center());
+        check(qobject_cast<QComboBox *>(get("xyAxisSelect"))->currentIndex() ==
+                  1,
+              "tree axis");
+        page(3);
+        select("xyAxisFormat", 2);
+        spin("Digits", 1);
+        button("xyAxisDismiss");
+        check(numbers(peer, "yNumbers") == y &&
+                  numbers(chart, "yNumbers").first() == "200.0e+6",
+              "engineering");
+        wait(1300);
+        button("caePeerTitle");
+        check(numbers(chart, "xNumbers") == manual &&
+                  numbers(chart, "yNumbers") == y &&
+                  numbers(peer, "xNumbers") == full &&
+                  numbers(peer, "yNumbers").last() == "400.0e+6",
+              "switch axes");
+        QFile file(dir + "/xy-axes.csv");
+        check(file.open(QIODevice::WriteOnly), "trace");
+        QTextStream out(&file);
+        out << "viewport,axis,title,labels\n";
+        for (auto v : {chart, peer})
+          for (auto key : {QByteArray("x"), QByteArray("y")})
+            out << (v == chart ? 1 : 2) << "," << key << ","
+                << v->property((key + "Title").constData()).toString() << ","
+                << numbers(v, (key + "Numbers").constData()).join("|") << "\n";
+        out.flush();
+        file.close();
+        mark("交换 → MCP 只读自测。核对源材料和六组曲线点仍完整，末点应变仍为 "
+             "0.08");
+        module(8);
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        unchanged();
+        check(data["Steel-A"].points == expected &&
+                  params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+              "original source");
+        button("caeClose");
+        qInfo("E07V PASS axis options menu, double click, chart tool, results "
+              "tree, invalid limits, ticks, titles, styles, independent "
+              "viewports and MCP");
+        qInfo("cae_ui_e07_axes PASS");
+        return;
+      }
       mark("工具 → XY 数据 → 管理器。复制 Steel-A，重命名副本为 Steel-B");
       open(menu, menu->findChild<QAction *>("xyManagerAction"));
       auto list = qobject_cast<QListWidget *>(get("xyList"));

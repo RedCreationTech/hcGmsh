@@ -7648,6 +7648,17 @@ void MainWindow::refresh_results_navigation() {
         results_navigation_tree_->setCurrentItem(item);
     }
     root->setExpanded(true);
+    if (cae_xy_->plotting()) {
+      for (QString axis : {QString("X"), QString("Y")}) {
+        auto* group = new QTreeWidgetItem(results_navigation_tree_, {axis + " 坐标轴"});
+        auto* child = new QTreeWidgetItem(group, {axis + "1", "当前视口"});
+        child->setData(0, kNavigationKindRole, "XYAxis");
+        child->setData(0, kNavigationNameRole, axis);
+        group->setData(0, kNavigationKindRole, "XYAxis");
+        group->setData(0, kNavigationNameRole, axis);
+        group->setExpanded(true);
+      }
+    }
   }
 #endif
   apply_results_tree_filter(results_tree_filter_ ? results_tree_filter_->text()
@@ -7701,6 +7712,12 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
   }
   const QString kind = item->data(0, kNavigationKindRole).toString();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  if (cae_xy_ && kind == "XYAxis") {
+    const int index = item->data(0, kNavigationNameRole).toString() == "Y" ? 1 : 0;
+    connect(menu->addAction("坐标轴选项…"), &QAction::triggered, this,
+            [this, index] { cae_xy_->editAxis(index); });
+    return;
+  }
   if (cae_xy_ && kind == "XYData") {
     const QString name = item->data(0, kNavigationNameRole).toString();
     if (!name.isEmpty())
@@ -22152,6 +22169,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e07_axes", [this, dir] { run_cae_contract(dir, 40); }, this});
   steps.append({"cae_ui_e07_dual", [this, dir] { run_cae_contract(dir, 39); }, this});
   steps.append({"cae_ui_e07_xy", [this, dir] { run_cae_contract(dir, 38); }, this});
   steps.append({"cae_ui_e07_keywords", [this, dir] { run_cae_contract(dir, 35); }, this});

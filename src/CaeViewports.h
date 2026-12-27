@@ -428,6 +428,7 @@ class CaeViewports final : public QObject {
     auto xy = w->cae_xy_;
     xy->slot = side;
     xy->plots.peer.clear();
+    xy->axes[1 - side] = {};
     xy->renderPlots();
     pinned = name;
     canvas->setOrientation(axis);
@@ -469,7 +470,9 @@ class CaeViewports final : public QObject {
     auto xy = w->cae_xy_;
     if (!w->database_models().contains(w->active_model_name_))
       return;
+    auto original = xy->axes[slot];
     tile(axis, w->active_model_name_, 1);
+    xy->axes[0] = xy->axes[1] = original;
     xy->plots.peer = xy->plots.current;
     xy->renderPlots();
   }
@@ -536,6 +539,8 @@ class CaeViewports final : public QObject {
     pinned.clear();
     maximized = false;
     if (auto xy = w->cae_xy_) {
+      xy->axes[0] = xy->axes[xy->slot];
+      xy->axes[1] = {};
       xy->slot = 0;
       xy->plots.peer.clear();
       xy->renderPlots();
@@ -560,8 +565,10 @@ class CaeViewports final : public QObject {
   }
   void restore(const QVariantMap &layout) {
     single();
-    if (w->cae_xy_)
+    if (w->cae_xy_) {
       w->cae_xy_->restoreView();
+      w->cae_xy_->axes[0] = {};
+    }
     auto name = layout.value("other_model").toString();
     if (name.isEmpty() || !w->database_models().contains(name))
       return;
