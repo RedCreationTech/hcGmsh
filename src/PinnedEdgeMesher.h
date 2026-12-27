@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <gmsh.h>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <stdexcept>
@@ -82,6 +83,17 @@ inline std::vector<double> parameters(int edge, const QJsonArray &distances,
       grid.push_back(p.lo + .75 * h);
     }
     v = speeds(grid);
+    // An entire fast span between two knots can fall between every
+    // derivative sample. Its displacement still appears in the chord.
+    grid.clear();
+    for (const auto &p : pending) {
+      grid.push_back(p.lo);
+      grid.push_back(p.hi);
+    }
+    std::vector<double> points;
+    gmsh::model::getValue(1, edge, grid, points);
+    if (points.size() != 6 * pending.size())
+      throw std::runtime_error("Missing curve coordinates");
     std::vector<ArcPanel> next;
     for (size_t j = 0; j < pending.size(); ++j) {
       const auto &p = pending[j];
@@ -93,9 +105,18 @@ inline std::vector<double> parameters(int edge, const QJsonArray &distances,
       // refining isolated jumps once the whole panel is negligible.
       double error = std::abs(left.length() + right.length() - p.length());
       double tiny = scale * 1.e-13;
-      if ((error <= 1.e-12 * scale * (h / span) &&
-           std::abs(left.length() - p.arc(.5)) <= tiny) ||
-          h * std::max({p.a, p.m, p.b, left.m, right.m}) <= tiny) {
+      const auto *x = &points.at(6 * j);
+      double chord = std::hypot(x[3] - x[0], x[4] - x[1], x[5] - x[2]);
+      if (!std::isfinite(chord))
+        throw std::runtime_error("Invalid curve coordinates");
+      double coordScale =
+          std::max({std::abs(x[0]), std::abs(x[1]), std::abs(x[2]), scale});
+      double roundoff =
+          32 * std::numeric_limits<double>::epsilon() * coordScale;
+      if (p.length() + tiny + roundoff >= chord &&
+          ((error <= 1.e-12 * scale * (h / span) &&
+            std::abs(left.length() - p.arc(.5)) <= tiny) ||
+           h * std::max({p.a, p.m, p.b, left.m, right.m}) <= tiny)) {
         panels.push_back(p);
       } else {
         if (!(mid > p.lo && mid < p.hi))

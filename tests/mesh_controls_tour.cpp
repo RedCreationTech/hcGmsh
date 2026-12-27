@@ -9,11 +9,13 @@
 #include <QtWidgets>
 #include <stdexcept>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkCamera.h>
 #include <vtkDataSetMapper.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
+#include <vtkRendererCollection.h>
 
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
@@ -993,6 +995,101 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
       check(maximum < 1e-9, "kink error " + QString::number(maximum));
       qInfo() << "E04C PASS single C0 B-spline 9 nodes, max distance (mm)"
               << maximum;
+    }
+    mark("导入双折点边，设置全局尺寸 1 mm，选择下方整条样条，中键完成");
+    const auto narrow = QFileInfo(__FILE__).absolutePath() +
+                        "/fixtures/cae/e04-short-span.brep";
+    check(gmsh_panel_->import_geometry(narrow, false), "short span import");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(1);
+    button("mcOK");
+    button("mcEdgeSeed");
+    pick(5, 0, 0);
+    done();
+    mark("按数量 25 段，在弧长 36% 和 56% 指定两处折角，检查预览");
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(25);
+    button("mcPin");
+    qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(36);
+    qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(2);
+    qobject_cast<QLineEdit *>(get("mcMorePins"))->setText("56");
+    wait(1050);
+    check(get("mcOK")->isEnabled(), "short span pins " + message());
+    {
+      double first = 1e6, second = 1e6;
+      auto renderers = viewer_->render_window_->GetRenderers();
+      renderers->InitTraversal();
+      while (auto r = renderers->GetNextItem()) {
+        if (!r->GetDraw())
+          continue;
+        auto actors = r->GetActors();
+        actors->InitTraversal();
+        while (auto actor = actors->GetNextActor()) {
+          if (!actor->GetVisibility() ||
+              actor->GetProperty()->GetPointSize() != 13)
+            continue;
+          auto markers = actor->GetMapper()->GetInput();
+          for (vtkIdType i = 0; i < markers->GetNumberOfPoints(); ++i) {
+            double p[3];
+            markers->GetPoint(i, p);
+            first = std::min(first, std::hypot(p[0] - 9, p[1], p[2]));
+            second = std::min(second, std::hypot(p[0] - 12, p[1] - 4, p[2]));
+          }
+        }
+      }
+      check(std::max(first, second) < 1e-4,
+            QString("preview corner errors %1 %2").arg(first).arg(second));
+      qInfo() << "E04D PASS preview corner distances (mm)" << first << second;
+    }
+    button("mcOK");
+    mark("回读 24 个内部节点，核对 5 mm 斜段的两个折点和中间 4 个节点");
+    generate(dir + "/short-span.msh");
+    {
+      ScopedGmshFileModel mesh(dir + "/short-span.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      // MSH 2.2 exports the surface physical group only. Recover the
+      // exterior from edges used once instead of assuming CAD curve IDs.
+      std::vector<int> types;
+      gmsh::model::mesh::getElementTypes(types, 2);
+      QMap<QPair<size_t, size_t>, int> uses;
+      for (int type : types) {
+        gmsh::model::mesh::getElementEdgeNodes(type, ids, -1, true);
+        for (size_t k = 0; k < ids.size(); k += 2) {
+          auto a = ids.at(k), b = ids.at(k + 1);
+          ++uses[qMakePair(std::min(a, b), std::max(a, b))];
+        }
+      }
+      QSet<size_t> boundary;
+      for (auto it = uses.cbegin(); it != uses.cend(); ++it)
+        if (it.value() == 1)
+          boundary << it.key().first << it.key().second;
+      for (auto node : boundary) {
+        int dim, tag;
+        std::vector<double> pt;
+        gmsh::model::mesh::getNode(node, pt, uv, dim, tag);
+        if (pt[0] > 1.e-7 && pt[0] < 23 - 1.e-7 && pt[1] < 19 - 1.e-7)
+          xyz.insert(xyz.end(), pt.begin(), pt.end());
+      }
+      check(xyz.size() == 72,
+            "short span size " + QString::number(xyz.size() / 3));
+      // Lengths 9, 5 and 11 mm. The middle span occupies just 0.001
+      // of the parameter interval and misses all initial speed samples.
+      double maximum = 0;
+      for (int j = 1; j < 25; ++j) {
+        double x = j <= 9 ? j : j <= 14 ? 9 + .6 * (j - 9) : j - 2;
+        double y = j <= 9 ? 0 : j <= 14 ? .8 * (j - 9) : 4;
+        double error = 1e6;
+        for (size_t i = 0; i < xyz.size(); i += 3)
+          error = std::min(error,
+                           std::hypot(x - xyz[i], y - xyz[i + 1], xyz[i + 2]));
+        maximum = std::max(maximum, error);
+      }
+      check(maximum < 1e-9, "short span error " + QString::number(maximum));
+      qInfo() << "E04D PASS double knot span 24 nodes, max distance (mm)"
+              << maximum;
+      wait(1250);
     }
     mark("导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm");
     const auto duct =

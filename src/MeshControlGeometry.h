@@ -18,6 +18,49 @@ struct Edge {
     if (!(arc.last() > 0))
       throw std::runtime_error("无法计算边的弧长");
   }
+  // The initial uniform polyline can cut across a short spline span.
+  // Only refine preview panels whose parametric midpoint deviates from
+  // the straight interpolation. Keep the original samples for identity.
+  void refineSpline(int id, double first, double last) {
+    QMap<double, Point> samples;
+    QList<QPair<double, double>> pending;
+    double previous = first;
+    for (qsizetype j = 0; j < points.size(); ++j) {
+      double u = first + (last - first) * j / (points.size() - 1);
+      samples.insert(u, points[j]);
+      if (j)
+        pending.append({previous, u});
+      previous = u;
+    }
+    const auto tolerance = length * 1.e-6;
+    for (int level = 0; level < 24 && !pending.empty() && samples.size() < 4096;
+         ++level) {
+      std::vector<double> t, xyz;
+      t.reserve(pending.size());
+      for (auto [lo, hi] : pending)
+        t.push_back(lo + .5 * (hi - lo));
+      gmsh::model::getValue(1, id, t, xyz);
+      if (xyz.size() != 3 * t.size())
+        throw std::runtime_error("无法读取样条预览");
+      QList<QPair<double, double>> next;
+      for (qsizetype i = 0; i < pending.size(); ++i) {
+        auto [lo, hi] = pending[i];
+        auto u = t[i];
+        if (u <= lo || u >= hi)
+          continue;
+        Point mid(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]);
+        const auto linear = (samples.value(lo) + samples.value(hi)) * .5f;
+        if ((mid - linear).length() <= tolerance)
+          continue;
+        samples.insert(u, mid);
+        next.append({lo, u});
+        next.append({u, hi});
+      }
+      pending = std::move(next);
+    }
+    points = samples.values();
+    parameterize();
+  }
   Point at(double t) const {
     const double d = qBound(0., t, 1.) * arc.last();
     const int i =
@@ -303,6 +346,7 @@ struct Geometry {
       throw std::runtime_error("请选择二维或三维几何部件");
     gmsh::vectorpair top;
     gmsh::model::getEntities(top, dim);
+    QMap<int, QPair<double, double>> splineBounds;
     QByteArray bytes;
     QDataStream stream(&bytes, QIODevice::WriteOnly);
     stream << identity << dim;
@@ -336,6 +380,8 @@ struct Geometry {
             throw std::runtime_error("无法读取几何边");
           std::string type;
           gmsh::model::getType(1, id, type);
+          if (type == "BSpline")
+            splineBounds.insert(id, {a[0], b[0]});
           int steps = type == "Line" ? 1 : 256;
           for (int i = 0; i <= steps; i++)
             t.push_back(a[0] + (b[0] - a[0]) * i / steps);
@@ -394,6 +440,9 @@ struct Geometry {
         point(p);
     }
     key = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+    for (auto it = splineBounds.cbegin(); it != splineBounds.cend(); ++it)
+      edges[it.key()].refineSpline(it.key(), it.value().first,
+                                   it.value().second);
   }
   QSet<int> regionEdges(int r) const {
     QSet<int> ids;
