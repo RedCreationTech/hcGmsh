@@ -80,6 +80,7 @@ class CaeXYWorkspace final : public QObject {
     bool includeDeformation = true;
     bool angular = false;
     SessionFrame::Rigid rigid = SessionFrame::Rigid::Off;
+    bool nodal = false;
   };
   QMap<QString, Transform> displayFrames;
   QMap<QString, QMap<QString, SessionFrame>> sessionFrames;

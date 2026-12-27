@@ -133,7 +133,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "curved",
                               "angular",
                               "rigid",
-                              "pick_axes"}[scenario],
+                              "pick_axes",
+                              "nodal"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -165,7 +166,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 71   ? "E06AC"
+      qInfo().noquote() << (scenario == 72   ? "E06AD"
+                            : scenario == 71 ? "E06AC"
                             : scenario == 70 ? "E06AB"
                             : scenario == 69 ? "E06AA"
                             : scenario == 68 ? "E06Z"
@@ -614,7 +616,7 @@ $EndElements
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
-      scenario == 70 || scenario == 71) {
+      scenario == 70 || scenario == 71 || scenario == 72) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -645,7 +647,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 71   ? "/../docs/p0-e06ac/pick.odb.mock.json"
+        root + (scenario == 72   ? "/../docs/p0-e06ad/nodal.odb.mock.json"
+                : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
                 : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
                 : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
                 : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
@@ -659,6 +662,17 @@ $EndElements
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
       check(QFile::copy(fixture, name), "sample");
+    if (scenario == 72) {
+      auto deck = root + "/../docs/p0-e06ad/nodal.inp";
+      check(QFile::copy(deck, dir + "/模拟双实例.inp") &&
+                QFile::copy(fixture, dir + "/Other.odb"),
+            "nodal inputs");
+      QFile bad(dir + "/MCP.inp");
+      check(bad.open(QIODevice::WriteOnly), "duplicate input");
+      auto data = fileText(deck).replace(
+          "*End Assembly", "*Transform, nset=Tube\n1,0,0,0,1,0\n*End Assembly");
+      QTextStream(&bad) << data;
+    }
     for (QString file : {"domains.gmp.yaml", "domains.e"})
       check(QFile::copy(root + "/../docs/p0-e06n/" + file, dir + "/" + file),
             "copy " + file);
@@ -893,7 +907,8 @@ $EndElements
       return;
     }
     if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66 ||
-        scenario == 68 || scenario == 69 || scenario == 70 || scenario == 71) {
+        scenario == 68 || scenario == 69 || scenario == 70 || scenario == 71 ||
+        scenario == 72) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -925,7 +940,7 @@ $EndElements
         wait();
         button("symbolOK");
       };
-      auto tensorSample = [&](QTextStream &out, QString stage, int n) {
+      auto tensorGlyphs = [&] {
         auto actors = viewer_->renderer_->GetActors();
         actors->InitTraversal();
         vtkDataSet *data = nullptr;
@@ -933,6 +948,10 @@ $EndElements
           if (auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
               glyph && actor->GetVisibility() && glyph->GetSourceIndexing())
             data = vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+        return data;
+      };
+      auto tensorSample = [&](QTextStream &out, QString stage, int n) {
+        auto data = tensorGlyphs();
         check(std::abs(viewer_->actor_->GetProperty()->GetOpacity() - .14) <
                   1e-6,
               stage + " opacity");
@@ -980,7 +999,7 @@ $EndElements
       };
       if (scenario == 64 || scenario == 65 || scenario == 66 ||
           scenario == 68 || scenario == 69 || scenario == 70 ||
-          scenario == 71) {
+          scenario == 71 || scenario == 72) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -1130,7 +1149,8 @@ $EndElements
           a->trigger();
           wait();
         };
-        if (scenario == 68 || scenario == 69 || scenario == 71) {
+        if (scenario == 68 || scenario == 69 || scenario == 71 ||
+            scenario == 72) {
           for (int i = 0; i < primary->count(); ++i)
             check(!primary->itemText(i).contains("__gmp_"), "hidden metadata");
           auto create = [&](QString name, QString type, QStringList points) {
@@ -1167,6 +1187,176 @@ $EndElements
             click(bar, bar->tabRect(1).center());
             return qobject_cast<QListWidget *>(get("transformSystems"));
           };
+          if (scenario == 72) {
+            auto description = [&] {
+              return qobject_cast<QLabel *>(get("transformDescription"))
+                  ->text();
+            };
+            auto selectNodal = [&] {
+              auto list = options();
+              radio("transformNodal");
+              check(!list->isEnabled() && !get("transformPick")->isEnabled() &&
+                        !get("transformFilter")->isEnabled() &&
+                        !get("transformDeformation")->isEnabled() &&
+                        !get("rigidPrimary")->isEnabled(),
+                    "nodal controls");
+              check(description().contains("12 个节点"), description());
+            };
+            sample("global");
+            mark("结果 → 选项 → 变换 → 节点。检查同名 INP 中的 12 "
+                 "个节点，取消后 U1 仍是全局 X");
+            selectNodal();
+            button("resultOptionsCancel");
+            sample("cancel");
+            mark("再次选择节点并应用。局部 U1 "
+                 "沿预定义方向，未定义的四个节点仍沿全局 X");
+            selectNodal();
+            button("resultOptionsApply");
+            sample("local");
+            button("resultOptionsCancel");
+            mark("切换 U2 和 "
+                 "U3。两个实例的节点号重复，分别检查直角、圆柱与球坐标分量");
+            combo("fieldRefinement", 2);
+            sample("second");
+            combo("fieldRefinement", 3);
+            sample("third");
+            mark("切到第二帧。局部方向固定在初始位置，箭头起点仍按四倍全局位移"
+                 "移动");
+            viewer_->set_time_step_index(1);
+            wait();
+            combo("fieldRefinement", 1);
+            sample("next");
+            mark("重开选项，检查节点模式保留。切到用户指定并选 "
+                 "Plate-45，取消后仍用原方向");
+            auto list = options();
+            check(qobject_cast<QRadioButton *>(get("transformNodal"))
+                      ->isChecked(),
+                  "saved nodal");
+            radio("transformUser");
+            click(list->viewport(),
+                  list->visualItemRect(list->item(1)).center());
+            button("resultOptionsCancel");
+            sample("retained");
+            mark("应用用户指定的 "
+                 "Plate-45。比较统一旋转与节点局部变换，再切回节点");
+            transform(1, "* Plate-45");
+            sample("plate");
+            selectNodal();
+            button("resultOptionsOK");
+            mark("切换到复反力 RF1。查看投影实部，再推进谐波动画到 90° "
+                 "检查负虚部");
+            combo("fieldVector", variables->findData("RF"));
+            combo("fieldRefinement", 1);
+            sample("rf");
+            action("animateHarmonic");
+            button("movieFirst");
+            for (int i = 0; i < 3; ++i)
+              button("movieNext");
+            sample("harmonic");
+            button("movieDone");
+            mark("节点张量 NT "
+                 "选择三个直接分量。比较各节点的成对箭头和所在方向的张量读数");
+            action("symbolUndeformed");
+            combo("fieldType", 2);
+            combo("fieldVector", variables->findData("tensor:P:NT"));
+            combo("fieldRefinement", 5);
+            QFile nodeFile(dir + "/tensors.csv");
+            check(nodeFile.open(QIODevice::WriteOnly), "nodal tensors");
+            QTextStream tensors(&nodeFile);
+            tensors.setRealNumberPrecision(16);
+            tensors << "x,y,z,nx,ny,nz,value,NT11,NT22,NT33,NT12,NT13,NT23\n";
+            auto data = tensorGlyphs();
+            auto surface = viewer_->geom_->GetOutput();
+            check(data && data->GetNumberOfPoints() == 96,
+                  "nodal tensor arrows");
+            auto dirs = data->GetPointData()->GetArray("SymbolDirection");
+            auto vals = data->GetPointData()->GetArray("SymbolValue");
+            check(dirs && vals, "nodal tensor arrays");
+            for (int i = 0; i < 96; ++i) {
+              double x[3], dir[3];
+              data->GetPoint(i, x);
+              dirs->GetTuple(i, dir);
+              auto id = surface->FindPoint(x);
+              check(id >= 0, "nodal tensor location");
+              tensors << x[0] << ',' << x[1] << ',' << x[2] << ',' << dir[0]
+                      << ',' << dir[1] << ',' << dir[2] << ','
+                      << vals->GetComponent(i, 0);
+              for (auto name :
+                   {"NT11", "NT22", "NT33", "NT12", "NT13", "NT23"}) {
+                auto component = surface->GetPointData()->GetArray(name);
+                check(component, "nodal tensor component");
+                tensors << ',' << component->GetComponent(id, 0);
+              }
+              tensors << '\n';
+            }
+            tensors.flush();
+            wait();
+            mark("显示单元形心工程应变 E "
+                 "的直接分量。节点模式保留各单元原有的材料方向");
+            combo("fieldVector", variables->findData("tensor:C:E"));
+            combo("fieldRefinement", 5);
+            transparency();
+            QFile centers(dir + "/centers.csv");
+            check(centers.open(QIODevice::WriteOnly), "nodal centers");
+            QTextStream trace(&centers);
+            trace.setRealNumberPrecision(16);
+            trace << "stage,frame,x,y,z,nx,ny,nz,value,E11,E22,E12,S11,S12\n";
+            tensorSample(trace, "nodal", 12);
+            mark("恢复默认，单元形心的 E、S "
+                 "和方向均应不变，节点位移恢复全局坐标");
+            transform(-1, {});
+            tensorSample(trace, "default", 12);
+            action("symbolDeformed");
+            combo("fieldType", 2);
+            combo("fieldVector", variables->findData("U"));
+            combo("fieldRefinement", 1);
+            sample("reset");
+            auto fallback = [&] {
+              viewer_->set_time_step_index(1);
+              wait();
+              auto surface = viewer_->geom_->GetOutput();
+              auto u = surface->GetPointData()->GetArray("U");
+              check(u && u->GetNumberOfTuples() == 16, "global fallback nodes");
+              for (int i = 0; i < 16; ++i) {
+                auto scale = surface->GetPoint(i)[0] < 2.2 ? 2. : 4.;
+                for (int j = 0; j < 3; ++j)
+                  check(std::abs(u->GetComponent(i, j) -
+                                 scale * std::array<double, 3>{.05, -.025,
+                                                               .04}[j]) < 1e-6,
+                        "fallback global U");
+              }
+            };
+            mark("打开带重复节点变换的模拟库。方向整组停用，说明冲突，保留可用"
+                 "的全局结果");
+            open("MCP.odb");
+            options();
+            radio("transformNodal");
+            check(description().contains("重复变换"), description());
+            button("resultOptionsOK");
+            fallback();
+            mark("打开没有配套 INP "
+                 "的库。节点选项说明全局回退，文件之间不继承前一库的方向");
+            open("Other.odb");
+            options();
+            check(qobject_cast<QRadioButton *>(get("transformDefault"))
+                      ->isChecked(),
+                  "db isolation");
+            radio("transformNodal");
+            check(description().contains("未从同名"), description());
+            button("resultOptionsOK");
+            fallback();
+
+            check(fileText(path) == fileText(fixture) &&
+                      fileText(dir + "/模拟双实例.inp") ==
+                          fileText(root + "/../docs/p0-e06ad/nodal.inp"),
+                  "read only");
+            checkMcpFrame();
+            qInfo("E06AD PASS fixed R/C/S, repeated node labels, global "
+                  "fallback, complex RF, element axes, duplicate rejection, "
+                  "missing deck and MCP");
+            qInfo("cae_ui_e06_nodal PASS");
+            return;
+          }
           if (scenario == 71) {
             auto widget = viewer_->vtk_widget_;
             auto project = [&](double x, double y, double z) {

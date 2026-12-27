@@ -236,6 +236,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
       opts.form = geom->form;
       if (geom->relativeShape() && opts.displacement == "U")
         opts.rigid = &*geom->correction;
+      opts.nodalAxes = geom->nodal;
       opts.target = geom->displayAxes;
       opts.space = geom->space;
     }
@@ -337,7 +338,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
           if (c != spec.component)
             a[c] = 0.;
       }
-      if (geometry && (geometry->displayAxes || scalar)) {
+      if (geometry && (geometry->hasNodeAxes() || scalar)) {
         tensor::Basis axes;
         if (scalar) {
           // COORD may be supplied independently of U. Orient each arrow at

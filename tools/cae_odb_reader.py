@@ -330,12 +330,186 @@ def field_data(field, spec, index):
     return out
 
 
-def convert(odb, target):
+def node_basis(kind, a, b, point):
+    """*TRANSFORM axes are fixed at the original node, including C and S."""
+    def difference(p, q):
+        return tuple(x-y for x, y in zip(p, q))
+
+    def unit(v):
+        size = math.hypot(*v)
+        if not math.isfinite(size) or not size:
+            raise ValueError("节点位于极轴或方向退化")
+        return tuple(t/size for t in v)
+
+    def normal(x, y):
+        v = tuple(x[i-2]*y[i-1]-x[i-1]*y[i-2] for i in range(3))
+        if math.hypot(*v) < 1.e-12:
+            raise ValueError("方向共线或节点位于极轴")
+        return unit(v)
+
+    if kind == "R":
+        x = unit(a)
+        z = normal(x, unit(b))
+        return x, normal(z, x), z
+    pole = unit(difference(b, a))
+    radial = unit(difference(point, a))
+    tangent = normal(pole, radial)
+    if kind == "C":
+        return normal(tangent, pole), tangent, pole
+    return radial, tangent, normal(radial, tangent)
+
+
+def transform_cards(deck, parts):
+    """Read model-level cards only. Never follow external files or expand scripts."""
+    scope = None
+    pending = None
+    with deck.open(encoding="utf-8-sig") as stream:
+        for line_no, line in enumerate(stream, 1):
+            if line_no % 16384 == 0:
+                check_cancel()
+            line = line.strip()
+            if not line or line.startswith("**"):
+                continue
+            if line.startswith("*"):
+                if pending:
+                    raise ValueError("节点变换缺少坐标")
+                keyword, *args = line.upper().split(",")
+                keyword = keyword.replace(" ", "")
+                if keyword == "*STEP":
+                    break
+                if keyword == "*INCLUDE":
+                    raise ValueError("未展开外部引用")
+                if keyword in ("*ENDPART", "*ENDINSTANCE"):
+                    scope = None
+                if keyword not in ("*PART", "*INSTANCE", "*TRANSFORM"):
+                    continue
+                opts = {}
+                for arg in args:
+                    k, _, val = arg.partition("=")
+                    opts[k.strip()] = val.strip().strip('"')
+                if keyword == "*TRANSFORM":
+                    kind = opts.get("TYPE", "R")
+                    if kind not in ("R", "C", "S") or not opts.get("NSET"):
+                        raise ValueError("节点变换类型或节点集无效")
+                    pending = scope, opts["NSET"], kind
+                else:
+                    if not opts.get("NAME"):
+                        raise ValueError("无法识别部件或实例名称")
+                    scope = keyword, opts["NAME"]
+                    if keyword == "*INSTANCE":
+                        parts[opts["NAME"]] = opts.get("PART")
+            elif pending:
+                try:
+                    values = [float(x.strip().upper().replace("D", "E") or 0.)
+                              for x in line.rstrip(",").split(",")]
+                except ValueError as exc:
+                    raise ValueError("节点变换坐标格式无效") from exc
+                if len(values) != 6 or not all(map(math.isfinite, values)):
+                    raise ValueError("节点变换需要两个三维点")
+                yield (*pending, values[:3], values[3:])
+                pending = None
+    if pending:
+        raise ValueError("节点变换缺少坐标")
+
+
+def transform_nodes(assembly, scope, name, parts):
+    # Use the ODB's resolved membership, including generated sets. Labels
+    # are only unique inside an instance. Never guess from a bare label.
+    def node_set(obj):
+        keys = [key for key in obj.nodeSets.keys() if key.upper() == name]
+        return obj.nodeSets[keys[0]] if len(keys) == 1 else None
+
+    if scope is None:
+        group = node_set(assembly)
+        if group is not None:
+            owners, groups = group.instanceNames, group.nodes
+            if len(owners) == 1 and len(groups) and hasattr(groups[0], "label"):
+                groups = (groups,)
+            if len(owners) != len(groups):
+                raise ValueError("无法匹配装配节点集")
+            for key, nodes in zip(owners, groups):
+                yield key, nodes, None
+            return
+        if len(assembly.instances) != 1:
+            raise ValueError("找不到装配节点集 " + name)
+    found = False
+    for key, instance in assembly.instances.items():
+        if scope:
+            kind, owner = scope
+            source = key.upper() if kind == "*INSTANCE" else parts.get(key.upper())
+            if source != owner:
+                continue
+        group = node_set(instance)
+        if group is None:
+            raise ValueError("找不到实例节点集 " + name)
+        found = True
+        yield key, group.nodes, instance.localCoordSystem if scope else None
+    if not found:
+        raise ValueError("节点集没有匹配实例")
+
+
+def nodal_directions(assembly, deck, index, points):
+    # odbAccess.FieldValue does not promise a nodal rotation for ordinary
+    # vectors. Bind sibling input definitions to ODB sets, all or nothing.
+    try:
+        if not deck or not deck.is_file():
+            return [], 0, ""
+        parts = {}
+        cards = list(transform_cards(deck, parts))
+        if not cards:
+            return [], 0, ""
+        axes, used = [], bytearray(len(index))
+        if parts and set(parts) != {k.upper() for k in assembly.instances.keys()}:
+            raise ValueError("实例清单与输出数据库不一致")
+        for scope, name, kind, a, b in cards:
+            matched = 0
+            for key, group, placement in transform_nodes(assembly, scope, name, parts):
+                p, q = a, b
+                if placement:
+                    if len(placement) != 4 or len(placement[3]) != 3:
+                        raise ValueError("无法识别实例定位")
+                    basis = check_axes(placement[:3], key)
+                    offset = placement[3] if kind != "R" else (0., 0., 0.)
+
+                    def world(v):
+                        return tuple(offset[j]+sum(t*r[j] for t, r in zip(v, basis))
+                                     for j in range(3))
+                    p, q = world(a), world(b)
+                if not axes:
+                    axes = [array("d", [IDENTITY[k//3][k%3]]) * len(index) for k in range(6)]
+                for node in group:
+                    if matched % 16384 == 0:
+                        check_cancel()
+                    i = index[key, node.label]
+                    if used[i]:
+                        raise ValueError("同一节点存在重复变换")
+                    local = node_basis(kind, p, q, points[i])
+                    for k in range(6):
+                        axes[k][i] = local[k//3][k%3]
+                    used[i] = 1
+                    matched += 1
+            if not matched:
+                raise ValueError("节点集为空")
+    except InterruptedError:
+        raise
+    except (UnicodeError, OSError):
+        return [], 0, "无法读取配套的 UTF-8 输入文件"
+    except ValueError as exc:
+        return [], 0, str(exc)[:100]
+    except (KeyError, AttributeError, TypeError, IndexError):
+        return [], 0, "无法匹配实例和节点集"
+    return axes, sum(used), ""
+
+
+def convert(odb, target, deck=None):
     nodes, points, blocks, cells = mesh(odb)
     frames, steps = timeline(odb)
     specs, skipped = schema(frames)
     names = {k: [col for name, spec in specs.items() if spec[0] == k
                  for col in columns(name, spec)] for k in (True, False)}
+    directions, count, error = nodal_directions(odb.rootAssembly, deck, nodes, points)
+    if directions:
+        names[True].extend("__gmp_N"+a+c for a in "ab" for c in "XYZ")
     if any(len(set(v)) != len(v) for v in names.values()):
         raise ValueError("Ambiguous field component names")
     dims = dict(num_nodes=len(nodes), num_elem=len(cells), num_el_blk=len(blocks))
@@ -381,11 +555,12 @@ def convert(odb, target):
                     row.extend(vals)
                 else:
                     extra.extend(col[s] for col in vals for s in slices)
-            yield row + extra
+            yield row + directions + extra
 
     with target.open("xb") as f:
         db.write(f, records())
-    return dict(steps=steps, tensor_fields=[k for k, v in specs.items() if v[4]],
+    return dict(steps=steps, nodal_count=count, nodal_error=error,
+                tensor_fields=[k for k, v in specs.items() if v[4]],
                 nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
                 angular_fields=[k for k, v in specs.items()
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
@@ -400,7 +575,7 @@ def main():
     output = Path("fields.e")
     db = openOdb(path=request["path"], readOnly=True)
     try:
-        report = convert(db, output)
+        report = convert(db, output, Path(request["path"]).with_suffix(".inp"))
     finally:
         db.close()
     Path("report.json").write_text(json.dumps(report, allow_nan=False), encoding="utf8")

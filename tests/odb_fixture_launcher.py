@@ -169,7 +169,33 @@ def open_odb(path, readOnly):
                                        isComplex=True, values=reactions, locations=[Obj(position="NODAL")])
     elif "Broken" in source.name:
         steps["Release"].frames[-1].fieldOutputs["TEMP"].values.pop()
-    return Obj(rootAssembly=Obj(instances=instances, datumCsyses=systems), steps=steps,
+    assembly = Obj(instances=instances, datumCsyses=systems)
+    if data.get("nodal_sets"):
+        # Synthetic tensor stored in a rotated basis, independent of the
+        # preprocessing directions of the same nodes.
+        for i, f in enumerate(frames):
+            values = []
+            for part in instances.values():
+                for node in part.nodes:
+                    values.append(Obj(instance=part, position="NODAL", nodeLabel=node.label,
+                                      precision="DOUBLE_PRECISION", localCoordSystemDouble=orientation(90),
+                                      dataDouble=tuple((i+1)*v for v in (2., -4., 1., 4., 3., -1.))))
+            f.fieldOutputs["NT"] = Obj(name="NT", type="TENSOR_3D_FULL", isComplex=False,
+                                      values=values[::-1], isEngineeringTensor=False,
+                                      locations=[Obj(position="NODAL")],
+                                      componentLabels=tuple("NT"+s for s in ("11","22","33","12","13","23")))
+        west, east = instances.values()
+        west.localCoordSystem = ()
+        east.localCoordSystem = (*orientation(90), (4.3, 0., 0.))
+        for item in (west, east):
+            item.nodeSets = {"TOP": Obj(nodes=item.nodes[4:6])}
+        west.nodeSets["UPPER"] = Obj(nodes=west.nodes[6:])
+        assembly.nodeSets = {
+            "TUBE": Obj(instanceNames=(east.name, west.name),
+                        nodes=(east.nodes[2:4], west.nodes[:2])),
+            "BALL": Obj(instanceNames=(east.name,), nodes=east.nodes[:2]),
+        }
+    return Obj(rootAssembly=assembly, steps=steps,
                close=lambda: Path("closed").write_text("readOnly", encoding="ascii"))
 
 

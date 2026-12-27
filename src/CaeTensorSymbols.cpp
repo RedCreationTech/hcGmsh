@@ -57,6 +57,8 @@ using Form = history::NumericForm;
 struct Orientation {
   vtkDataArray *first = nullptr, *second = nullptr;
   bool engineering = false;
+  explicit Orientation(vtkDataSetAttributes *data)
+      : first(data->GetArray("__gmp_Na")), second(data->GetArray("__gmp_Nb")) {}
   Orientation(vtkDataSetAttributes *data, const QString &prefix) {
     for (auto kind : {QString("__gmp_E"), QString("__gmp_T")}) {
       first = data->GetArray((kind + "a." + prefix).toUtf8().constData());
@@ -335,6 +337,22 @@ void attachCenters(vtkDataSet *grid, bool deformed) {
   data->AddArray(centers);
 }
 
+// Preprocessing transforms are fixed at the original node coordinates.
+// Extract after VTK surface filtering, which can reorder and duplicate nodes.
+void extractNodalAxes(vtkPolyData *surface, bool enabled,
+                      std::vector<Basis> &nodes) {
+  auto data = surface->GetPointData();
+  Orientation directions(data);
+  const auto count = surface->GetNumberOfPoints();
+  if (enabled && directions.valid(count)) {
+    nodes.reserve(count);
+    for (vtkIdType i = 0; i < count; ++i)
+      nodes.push_back(directions.axes(i));
+  }
+  data->RemoveArray("__gmp_Na");
+  data->RemoveArray("__gmp_Nb");
+}
+
 void transformSurface(vtkPolyData *surface, const Target &target,
                       const std::optional<Spatial> &space,
                       const std::vector<Basis> &nodes, bool &singular) {
@@ -377,7 +395,7 @@ void transformSurface(vtkPolyData *surface, const Target &target,
           for (int k = 0; k < 6; ++k)
             c[k] = input[k]->GetComponent(j, 0);
           auto destination = display;
-          if (space && nodal)
+          if (nodal && !nodes.empty())
             destination = nodes[j];
           if (space && !nodal && centers) {
             double p[3];
@@ -459,6 +477,8 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
     Orientation local(data, name(opts.field));
     if ((local.first || local.second) && !local.valid(count))
       return false;
+    Orientation directions(pd);
+    const bool useNodes = nodal && opts.nodalAxes && directions.valid(count);
     Target target = opts.target;
     if (nodal && local.first && !target)
       target = globalAxes;
@@ -492,7 +512,9 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
         int sub = cell->GetParametricCenter(natural);
         cell->EvaluateLocation(sub, natural, p, weights.data());
       }
-      if (opts.space) {
+      if (useNodes)
+        target = directions.axes(i);
+      else if (opts.space) {
         double position[] = {p[0], p[1], p[2]};
         translate(position, positionU, i, cell, weights.data());
         target = opts.space->at(position);

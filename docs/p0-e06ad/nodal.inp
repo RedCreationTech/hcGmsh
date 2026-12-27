@@ -1,0 +1,57 @@
+** *TRANSFORM model data paired with the simulated output database
+*Part, name=Brick
+*Node
+11,0,0,0
+22,2,0,0
+44,2,1,0
+66,0,1,0
+81,0,0,1
+103,2,0,1
+124,2,1,1
+174,0,1,1
+*Element, type=C3D8R
+31,11,22,44,66,81,103,124,174
+*Nset, nset=Top
+81,103
+*Transform, nset=Top
+0,1,0, -1,0,0
+*End Part
+*Part, name=Turned
+*Node
+11,0,2,0
+22,0,0,0
+44,1,0,0
+66,1,2,0
+81,0,2,1
+103,0,0,1
+124,1,0,1
+174,1,2,1
+*Element, type=C3D8R
+31,11,22,44,66,81,103,124,174
+*Nset, nset=Top
+81,103
+*Transform, nset=Top
+0,1,0, -1,0,0
+*End Part
+*Assembly, name=Assembly
+*Instance, name=West-1, part=Brick
+*Nset, nset=Upper
+124,174
+*Transform, type=R, nset=Upper
+0,0,1, 1,0,0
+*End Instance
+*Instance, name=East-1, part=Turned
+0,-4.3,0
+0,0,0, 0,0,1, 90
+*End Instance
+*Nset, nset=Tube, instance=West-1
+11,22
+*Nset, nset=Tube, instance=East-1
+44,66
+*Nset, nset=Ball, instance=East-1
+11,22
+*Transform, nset=Tube, type=C
+1,-0.5,0, 1,-0.5,1
+*Transform, nset=Ball, type=S
+1,-0.5,-1, 1,-0.5,1
+*End Assembly

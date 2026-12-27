@@ -157,7 +157,7 @@ double ComplexGeometry::project(vtkPolyData *frame, const QString &key,
   auto c = numeric.value({1, 0}), s = numeric.value({0, 1});
   bool measure = !rotated || pair.bound == 0;
   auto dest = result->GetPointer(0);
-  const bool local = displayAxes && n == 3 && key.startsWith("P:");
+  const bool local = hasNodeAxes() && n == 3 && key.startsWith("P:");
   vtkNew<vtkDoubleArray> world;
   if (local) {
     world->SetName(name.constData());
@@ -242,7 +242,8 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
   angularSpace.reset();
   correction.reset();
   nodes.clear();
-  if (!movingFrame || movingFrame->system == tensor::System::Cartesian)
+  if (!nodal &&
+      (!movingFrame || movingFrame->system == tensor::System::Cartesian))
     nodes.shrink_to_fit();
   singular = false;
   if (!angularName.isEmpty()) {
@@ -277,6 +278,7 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
       }
     }
   }
+  tensor::extractNodalAxes(surface, nodal, nodes);
   tensor::transformSurface(surface, displayAxes, space, nodes, singular);
 #endif
   auto collect = [&](vtkDataSetAttributes *fields, QString prefix) {
@@ -304,7 +306,7 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
   };
   collect(surface->GetPointData(), "P:");
   collect(surface->GetCellData(), "C:");
-  if (displayAxes) {
+  if (hasNodeAxes()) {
     auto points = surface->GetPointData();
     for (int i = 0; i < points->GetNumberOfArrays(); ++i) {
       auto input = points->GetArray(i);

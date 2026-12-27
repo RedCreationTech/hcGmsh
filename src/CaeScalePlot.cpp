@@ -210,6 +210,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
                                         : selection.name;
               geometry->adjustShape =
                   selection.rigid == SessionFrame::Rigid::Both;
+              geometry->nodal = selection.nodal;
               geometry->displayAxes = selection.target;
               geometry->includeDeformation = selection.includeDeformation;
               geometry->angularName =
@@ -233,6 +234,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
                   auto &systemName = displays[v].applied;
                   const bool changed =
                       geometry->movingFrame.has_value() ||
+                      geometry->nodal != selection.nodal ||
                       geometry->displayAxes != selection.target ||
                       systemName != selection.name;
                   if (!hasComplex(v) && !changed)

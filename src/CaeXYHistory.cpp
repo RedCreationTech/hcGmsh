@@ -80,7 +80,12 @@ void CaeXYWorkspace::resultOptions(
       !database.value("nodal_vectors").toStringList().isEmpty();
   auto transform = new QWidget(tabs);
   auto box = new QVBoxLayout(transform);
+  box->setSpacing(4);
   auto defaults = new QRadioButton("默认");
+  auto nodal = new QRadioButton("节点");
+  nodal->setObjectName("transformNodal");
+  const auto directionCount = database.value("nodal_count").toInt();
+  const auto directionError = database.value("nodal_error").toString();
   auto user = new QRadioButton("用户指定");
   auto angular = new QRadioButton("角度");
   angular->setObjectName("transformAngular");
@@ -92,6 +97,7 @@ void CaeXYWorkspace::resultOptions(
   user->setObjectName("transformUser");
   box->addWidget(new QLabel("变换类型"));
   box->addWidget(defaults);
+  box->addWidget(nodal);
   box->addWidget(user);
   box->addWidget(angular);
   // Enter applies only the wildcard filter. Do not propagate it to the
@@ -133,6 +139,7 @@ void CaeXYWorkspace::resultOptions(
   box->addWidget(systems);
   auto details = new QLabel;
   details->setObjectName("transformDescription");
+  details->setTextFormat(Qt::PlainText);
   details->setWordWrap(true);
   box->addWidget(details);
   auto warning = new QLabel;
@@ -207,6 +214,18 @@ void CaeXYWorkspace::resultOptions(
     if (rigid->isEnabled())
       label = "刚体变换消除随动轴的平移和转动。选第二项时，变形变量 U "
               "同步显示相对位移。";
+    if (nodal->isChecked()) {
+      if (!directionError.isEmpty())
+        label = "同名 INP 节点变换不可用，节点沿用全局方向。" + directionError;
+      else if (directionCount)
+        label =
+            QString(
+                "同名 INP 定义了 %1 "
+                "个节点的固定局部方向。其余节点沿用全局方向，单元保持默认。")
+                .arg(directionCount);
+      else
+        label = "未从同名 INP 读取到节点变换。节点使用全局方向，单元保持默认。";
+    }
     if (angular->isChecked())
       label = "适用实数节点场 " + fields.join("、") +
               "。U 显示坐标差，COORD 显示坐标值。θ、φ "
@@ -245,12 +264,16 @@ void CaeXYWorkspace::resultOptions(
     filter->setProperty("appliedPattern", filter->text().trimmed());
     refresh();
   });
-  for (auto option : {defaults, user, angular})
+  for (auto option : {defaults, nodal, user, angular})
     connect(option, &QRadioButton::toggled, d, [=](bool checked) {
       if (checked)
         refresh();
     });
-  (saved.angular ? angular : saved.target ? user : defaults)->setChecked(true);
+  (saved.nodal     ? nodal
+   : saved.angular ? angular
+   : saved.target  ? user
+                   : defaults)
+      ->setChecked(true);
   if (transformable)
     tabs->addTab(transform, "变换");
   else
@@ -272,7 +295,7 @@ void CaeXYWorkspace::resultOptions(
       warning->setText("当前数据库已切换，请重新打开结果选项");
       return false;
     }
-    if (transformable && !defaults->isChecked() && systems->currentRow() < 0) {
+    if (transformable && systems->isEnabled() && systems->currentRow() < 0) {
       tabs->setCurrentWidget(transform);
       warning->setText("请选择坐标系");
       return false;
@@ -280,7 +303,11 @@ void CaeXYWorkspace::resultOptions(
     const auto previous = displayFrames.value(source);
     if (transformable) {
       warning->clear();
-      if (!defaults->isChecked()) {
+      if (nodal->isChecked()) {
+        Transform selection;
+        selection.nodal = true;
+        displayFrames[source] = selection;
+      } else if (!defaults->isChecked()) {
         auto row = systems->currentRow();
         displayFrames[source] = {
             row ? systems->item(row)->data(Qt::UserRole).toString() : QString(),

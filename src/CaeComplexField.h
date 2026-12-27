@@ -14,6 +14,8 @@ public:
   using Form = history::NumericForm;
   Form form;
   tensor::Target displayAxes;
+  bool nodal = false;
+  bool hasNodeAxes() const { return displayAxes || !nodes.empty(); }
   std::optional<SessionFrame> movingFrame;
   bool includeDeformation = true;
   bool singular = false;
@@ -38,7 +40,7 @@ public:
   bool angularReady() const { return angularSpace.has_value(); }
   std::optional<tensor::Spatial> space, angularSpace;
   const tensor::Basis &nodeAxes(vtkIdType i) const {
-    return space ? nodes[i] : *displayAxes;
+    return nodes.empty() ? *displayAxes : nodes[i];
   }
   // Projected components are point data. The shape always uses world
   // vectors from the same frame, kept separate from the field selector.

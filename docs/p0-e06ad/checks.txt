@@ -1,0 +1,7 @@
+cae_ui_e06_nodal
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AD PASS fixed R/C/S, repeated node labels, global fallback, complex RF, element axes, duplicate rejection, missing deck and MCP
+cae_ui_e06_nodal PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.38 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AD PASS 176 nodal samples, R/C/S, two placements, RF phase, warp, 96 nodal tensor arrows, 24 centroid glyphs and E/S components

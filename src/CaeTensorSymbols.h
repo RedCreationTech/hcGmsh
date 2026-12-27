@@ -50,6 +50,8 @@ struct Spatial {
   Basis at(const double *point, bool *singular = nullptr) const;
 };
 void attachCenters(vtkDataSet *grid, bool deformed);
+void extractNodalAxes(vtkPolyData *surface, bool enabled,
+                      std::vector<Basis> &nodes);
 void transformSurface(vtkPolyData *surface, const Target &target,
                       const std::optional<Spatial> &space,
                       const std::vector<Basis> &nodes, bool &singular);
@@ -66,6 +68,7 @@ struct Options {
   const RigidMotion *rigid = nullptr;
   std::optional<Spatial> space;
   Target target;
+  bool nodalAxes = false;
   QString field, displacement;
   int quantity = AllPrincipal;
   bool original = false, warped = false;
