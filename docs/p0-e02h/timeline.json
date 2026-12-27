@@ -1,0 +1,90 @@
+{
+  "movie": "E02H.mp4",
+  "sha256": "52e3a443afe74523dd9d0a7d1abe741f31f7c84ba5a0a42da0599c5e84c73e08",
+  "groups": [
+    {
+      "id": "splinetangent",
+      "title": "样条相切",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02H-01",
+      "group": "splinetangent",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E02H-02",
+      "group": "splinetangent",
+      "title": "输入三个通过点绘制样条，再在末端下方画一条线段",
+      "start": 2.4,
+      "end": 9.75
+    },
+    {
+      "id": "E02H-03",
+      "group": "splinetangent",
+      "title": "选择相切的最近位置，框选样条和线段，检查末端与线段的接触和方向",
+      "start": 9.75,
+      "end": 13.55
+    },
+    {
+      "id": "E02H-04",
+      "group": "splinetangent",
+      "title": "撤销恢复间隙，重做恢复切向。再次添加同一约束应被拒绝",
+      "start": 13.55,
+      "end": 18.5
+    },
+    {
+      "id": "E02H-05",
+      "group": "splinetangent",
+      "title": "保存为 Spline-G1，退出草图",
+      "start": 18.5,
+      "end": 20.9
+    },
+    {
+      "id": "E02H-06",
+      "group": "splinetangent",
+      "title": "先画圆再画样条，选择两个图元，让末端切线与切点半径垂直",
+      "start": 20.9,
+      "end": 33.1
+    },
+    {
+      "id": "E02H-07",
+      "group": "splinetangent",
+      "title": "换成上半圆弧，复核相切点确实落在两端之间",
+      "start": 33.1,
+      "end": 46.0
+    },
+    {
+      "id": "E02H-08",
+      "group": "splinetangent",
+      "title": "绘制两条样条，就近连接末端和起点并对齐两侧切向",
+      "start": 46.0,
+      "end": 59.1
+    },
+    {
+      "id": "E02H-09",
+      "group": "splinetangent",
+      "title": "故意选择一条短线。切点落在延长线上时保持原草图",
+      "start": 59.1,
+      "end": 71.6
+    },
+    {
+      "id": "E02H-10",
+      "group": "splinetangent",
+      "title": "从模型树重开 Spline-G1，对照相切符号和 MCP 返回的端点、控制柄及约束",
+      "start": 71.6,
+      "end": 74.0
+    },
+    {
+      "id": "E02H-11",
+      "group": "splinetangent",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 74.0,
+      "end": 78.0
+    }
+  ]
+}

@@ -64,6 +64,7 @@ inline QList<SketchConstraint> infer(const SketchDocument &doc,
       return radii.join(c.entity1, c.entity2);
     case T::TangentInternal:
     case T::TangentExternal:
+    case T::TangentSpline:
     case T::TangentLineCircle: {
       const auto key = qMakePair(std::min(c.entity1, c.entity2),
                                  std::max(c.entity1, c.entity2));
@@ -123,8 +124,15 @@ inline QList<SketchConstraint> infer(const SketchDocument &doc,
           add(T::Perpendicular, a.id, b.id);
         continue;
       }
-      if (a.type == E::Spline || b.type == E::Spline)
+      if (a.type == E::Spline || b.type == E::Spline) {
+        SketchConstraint c;
+        if (options.tangent && tangency::splineContact(a, b, c) &&
+            tangency::matchesSpline(*doc.entity(c.entity1),
+                                    *doc.entity(c.entity2), c, eps, sine) &&
+            fresh(c))
+          result.append(c);
         continue;
+      }
       if (tangency::circular(a.type) && tangency::circular(b.type)) {
         auto d = dist(a.center, b.center), diff = std::abs(a.radius - b.radius);
         if (options.concentric && d <= eps)

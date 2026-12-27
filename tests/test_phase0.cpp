@@ -308,6 +308,59 @@ void test_sketch_profile(TestContext& test) {
     qInfo("E02G PASS point and direction tolerance, selection, no duplicate "
           "cycles, finite arc, extension and filtering");
   }
+  {
+    using R = SketchPointRole;
+    using E = SketchEntityType;
+    SketchDocument doc;
+    SketchEntity s, arc;
+    s.type = E::Spline;
+    s.poles = {{-10, 2}, {-7, 3}, {-3, 5}, {0, 5}};
+    arc.type = E::Arc;
+    arc.radius = 5;
+    arc.start_angle = 0;
+    arc.end_angle = std::acos(-1.);
+    int a = doc.add_entity(arc), b = doc.add_entity(s);
+    auto inferred = auto_constraints::infer(doc, {a, b}, {});
+    test.expect(
+        inferred.size() == 1 &&
+            inferred.front().type == SketchConstraintType::TangentSpline &&
+            inferred.front().entity1 == b && inferred.front().role1 == R::End,
+        "reversed spline and arc, closest end");
+    if (inferred.size() == 1) {
+      doc.add_constraint(inferred.front());
+      SketchDocument copy;
+      test.expect(copy.from_yaml_string(doc.to_yaml_string()) &&
+                      copy.constraints().size() == 1 &&
+                      copy.constraints().front().role1 == R::End &&
+                      auto_constraints::infer(copy, {a, b}, {}).empty(),
+                  "spline contact reload and duplicate suppression");
+    }
+    doc.entity(a)->start_angle = std::acos(-1.);
+    doc.entity(a)->end_angle = 0;
+    SketchConstraint c;
+    test.expect(tangency::splineContact(*doc.entity(b), *doc.entity(a), c) &&
+                    !tangency::matchesSpline(*doc.entity(b), *doc.entity(a), c,
+                                             1.e-6, 1.e-7),
+                "wrong arc half rejected");
+    SketchEntity other = s;
+    other.poles = {{0, 5}, {2, 5}, {5, 4}, {10, 0}};
+    other.id = 34;
+    test.expect(
+        tangency::splineContact(*doc.entity(b), other, c) &&
+            c.role1 == R::End && c.role2 == R::Start &&
+            tangency::matchesSpline(*doc.entity(b), other, c, 1.e-6, 1.e-7),
+        "spline pair uses derivatives");
+    other.poles[1].y += .01;
+    test.expect(
+        !tangency::matchesSpline(*doc.entity(b), other, c, 1.e-6, 1.e-7),
+        "off-angle endpoint");
+    other.poles[1] = other.poles[0];
+    other.poles[2] = other.poles[3];
+    test.expect(!tangency::splineContact(other, *doc.entity(b), c),
+                "degenerate tangent arms");
+    qInfo("E02H PASS reversed arc, YAML, duplicate prevention, finite arc, "
+          "direction and degenerate handles");
+  }
   for (auto branch : {SketchConstraintType::TangentInternal,
                       SketchConstraintType::TangentExternal}) {
     SketchDocument pair;

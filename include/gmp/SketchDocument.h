@@ -63,7 +63,8 @@ enum class SketchConstraintType {
   Angle,           // 尺寸: 两线夹角 (弧度)
   TangentExternal, // 圆或圆弧之间外切
   TangentInternal,  // 圆或圆弧之间内切
-  TangentLineCircle // 线段与圆或圆弧相切，entity1 为线段
+  TangentLineCircle, // 线段与圆或圆弧相切，entity1 为线段
+  TangentSpline // 样条端点相切，第二图元可为线段、圆、圆弧或样条端点
 };
 
 struct SketchConstraint {

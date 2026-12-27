@@ -193,6 +193,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e02g/index.html#E02G-01">E02G 00:00.00～00:59.75</a> 设置自动约束筛选，框选四个图元并完成，重试和修改角度容差</td>
 <td>按<a href="p0-e02g/verification.md">草图数据</a>核对六个选项、默认容差、同心和相切关系、取消与固定后冲突，另验 MCP</td>
 </tr>
+<tr>
+<td>30</td>
+<td>按 <a href="p0-e02h/index.html#E02H-01">E02H 00:00.00～01:18.00</a> 为样条和线、圆、弧、另一条样条添加相切，撤销重做并重开</td>
+<td>按<a href="p0-e02h/verification.md">草图数据</a>核对端点、切向、重复提示与短线回退，另验 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -209,7 +214,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～29 逐行复制</td>
+<td>01～30 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -249,7 +254,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e02f/E02F.mp4">整片播放</a>　<a href="p0-e02f/timeline.json">时间索引</a></small></article><article><span>E02G</span><h2>批量自动约束</h2>
         <small>1 章　·　11 段　·　约 01:00</small>
         <p>设置公差和六类筛选，选取已有图元、应用、取消和复查重复关系。</p><a href="p0-e02g/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e02g/E02G.mp4">整片播放</a>　<a href="p0-e02g/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
+        <small><a href="p0-e02g/E02G.mp4">整片播放</a>　<a href="p0-e02g/timeline.json">时间索引</a></small></article><article><span>E02H</span><h2>样条端点相切</h2>
+        <small>1 章　·　11 段　·　约 01:18</small>
+        <p>连接线段、圆、圆弧和另一条样条，复核切点、撤销、失败恢复与重开。</p><a href="p0-e02h/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02h/E02H.mp4">整片播放</a>　<a href="p0-e02h/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
         <small>2 章　·　46 段　·　约 04:16</small>
         <p>点法向镜像、三级装配局部集和源件变更。</p><a href="p0-e03/index.html">打开逐项手册 →</a>
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E03B</span><h2>切分与局部集</h2>
@@ -491,6 +499,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>已有草图的自动约束，六项筛选、线性与角度容差。已验框选、取消、中键和完成、去重、冲突回退、重开和 MCP。</td>
 </tr>
 <tr>
+<td>E02</td>
+<td><a href="p0-e02h/index.html">E02H 实录</a> · <a href="p0-e02h/verification.md">复测</a></td>
+<td>样条端点与线、圆、弧、另一条样条端点相切。已验控制柄、撤销重做、重复约束、越界回退、重开及 MCP。</td>
+</tr>
+<tr>
 <td>E03</td>
 <td><a href="p0-e03/index.html">E03 实录</a> · <a href="p0-e03/verification.md">复测</a></td>
 <td>点与法向斜镜面、三级装配单域集、源部件加长后重开通过。混维局部集和生产实投仍待验。</td>
@@ -678,7 +691,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E02</td>
-<td>任意约束网络的多解、样条相切、大批量约束性能与其他绘制推断、空间导向曲线与自由面重绑</td>
+<td>任意约束网络的多解、样条内部相切、大批量约束性能与其他绘制推断、空间导向曲线与自由面重绑</td>
 <td>长链重复失败后回滚、拓扑 ID 和几何量对照</td>
 </tr>
 <tr>

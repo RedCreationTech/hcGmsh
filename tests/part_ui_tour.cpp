@@ -1,3 +1,4 @@
+#include "../src/SketchTangency.h"
 #include "UiTourRecording.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
@@ -86,7 +87,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 19   ? "/auto-constraints"
+  QString clip = dir + (batchB == 20   ? "/splinetangent"
+                        : batchB == 19 ? "/auto-constraints"
                         : batchB == 18 ? "/inference"
                         : batchB == 16 ? "/cuts"
                         : batchB == 17 ? "/beams"
@@ -243,7 +245,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(active_sketch_doc_ &&
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
-    if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19) {
+    if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
+        batchB == 20) {
       auto *done = findChild<QPushButton *>("sketchDone");
       check(!findChild<QPushButton *>("finishSketchEditButton") &&
                 !findChild<QPushButton *>("gmpIcon_dim_distance") &&
@@ -258,7 +261,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 19   ? "E02G"
+      qInfo().noquote() << (batchB == 20   ? "E02H"
+                            : batchB == 19 ? "E02G"
                             : batchB == 18 ? "E02F"
                             : batchB >= 16 ? "R18B"
                             : batchB >= 14 ? "R20"
@@ -400,7 +404,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     qInfo("MCP PASS readonly dry_run create replay stale_revision remove "
           "reread");
   };
-  if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19) {
+  if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
+      batchB == 20) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -483,6 +488,145 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 20) {
+      using R = SketchPointRole;
+      using E = SketchEntityType;
+      auto drawSpline = [&] {
+        tool("spline");
+        coord(-70, 40);
+        coord(-40, 15);
+        coord(-10, 10);
+        doneTool();
+        doneTool();
+      };
+      auto constrain = [&] {
+        button("addConstraint");
+        choose("constraintType", 8);
+        button("applyConstraint");
+        drag(pt(-95, 80), pt(95, -80));
+        wait(830);
+      };
+      auto hint = [&] { return findChild<QLabel *>("sketchHint")->text(); };
+      auto verify = [&](const SketchDocument &doc, E type) {
+        auto cs = doc.constraints();
+        check(cs.size() == 1, "spline contact count " +
+                                  QString::number(cs.size()) + " " + hint());
+        auto c = cs.at(0);
+        auto a = doc.entity(c.entity1), b = doc.entity(c.entity2);
+        check(a && b && c.type == SketchConstraintType::TangentSpline &&
+                  c.role1 == R::End && b->type == type &&
+                  c.role2 == (type == E::Spline ? R::Start : R::None) &&
+                  tangency::matchesSpline(*a, *b, c, 1.e-6, 1.e-7),
+              "endpoint and derivative " + hint());
+      };
+      mark("输入三个通过点绘制样条，再在末端下方画一条线段");
+      start();
+      drawSpline();
+      tool("line");
+      coord(-28, 5);
+      coord(65, 5);
+      doneTool();
+      doneTool();
+      auto before = data();
+      auto length = [&] {
+        auto v = active_sketch_doc_->entities().at(0).poles;
+        return std::hypot(v[6].x - v[5].x, v[6].y - v[5].y);
+      };
+      auto prior = length();
+      mark("选择相切的最近位置，框选样条和线段，检查末端与线段的接触和方向");
+      constrain();
+      verify(*active_sketch_doc_, E::Line);
+      check(std::abs(length() - prior) < 1.e-6, "handle length changed");
+      auto after = data();
+      mark("撤销恢复间隙，重做恢复切向。再次添加同一约束应被拒绝");
+      undo();
+      check(data() == before, "spline tangent undo");
+      redo();
+      check(data() == after, "spline tangent redo");
+      constrain();
+      check(data() == after && hint().contains("重复"), "duplicate " + hint());
+      mark("保存为 Spline-G1，退出草图");
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      check(name && name->isVisible(), "save sketch");
+      name->setText("Spline-G1");
+      wait(580);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "one saved sketch");
+      auto id = key(sketches->child(0));
+      mark("先画圆再画样条，选择两个图元，让末端切线与切点半径垂直");
+      start();
+      tool("circle");
+      coord(-10, -14);
+      coord(10, -14);
+      doneTool();
+      drawSpline();
+      constrain();
+      verify(*active_sketch_doc_, E::Circle);
+      wait(970);
+      button("sketchCancel");
+      mark("换成上半圆弧，复核相切点确实落在两端之间");
+      start();
+      drawSpline();
+      tool("arc");
+      coord(-10, -14);
+      coord(10, -14);
+      coord(-30, -14);
+      doneTool();
+      constrain();
+      verify(*active_sketch_doc_, E::Arc);
+      wait(970);
+      button("sketchCancel");
+      mark("绘制两条样条，就近连接末端和起点并对齐两侧切向");
+      start();
+      drawSpline();
+      tool("spline");
+      coord(-5, 9);
+      coord(30, 15);
+      coord(68, 38);
+      doneTool();
+      doneTool();
+      constrain();
+      verify(*active_sketch_doc_, E::Spline);
+      wait(980);
+      button("sketchCancel");
+      mark("故意选择一条短线。切点落在延长线上时保持原草图");
+      start();
+      drawSpline();
+      tool("line");
+      coord(30, 10);
+      coord(70, 10);
+      doneTool();
+      doneTool();
+      auto invalid = data();
+      constrain();
+      check(data() == invalid && hint().contains("超出"),
+            "outside segment " + hint());
+      wait(940);
+      button("sketchCancel");
+      mark("从模型树重开 Spline-G1，对照相切符号和 MCP "
+           "返回的端点、控制柄及约束");
+      part_tree_->expandAll();
+      wait();
+      openRow(id);
+      wait(980);
+      check(active_sketch_doc_, "reopen spline sketch");
+      verify(*active_sketch_doc_, E::Line);
+      button("sketchCancel");
+      SketchDocument saved;
+      check(
+          saved.from_yaml_string(rpcFields("Sketches", id)["data"].toString()),
+          "MCP spline");
+      verify(saved, E::Line);
+      qInfo("E02H PASS endpoint tangency line, circle, arc, spline, handle "
+            "length, duplicate, undo redo, finite segment rollback, reopen and "
+            "MCP");
+      mcpCheck();
+      qInfo("part_ui_e02_spline_tangent PASS");
+      return;
+    }
     if (batchB == 19) {
       using C = SketchConstraintType;
       auto configure = [&](bool tangent, double angle, bool defaults = false) {

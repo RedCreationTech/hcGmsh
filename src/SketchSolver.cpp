@@ -24,6 +24,8 @@
 
 #include <cmath>
 #include <deque>
+#include <map>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -56,6 +58,7 @@ struct GcsEntity {
   double* sa = nullptr;   // Arc 起/止极角
   double* ea = nullptr;
   std::vector<GCS::Point> knots;
+  std::map<SketchPointRole, GCS::Line> arms;
   GCS::Line line;         // type==Line 时有效 (p1/p2 指向参数内存)
   GCS::Circle circle;     // type==Circle 时有效
   GCS::Arc arc;           // type==Arc 时有效
@@ -238,6 +241,35 @@ struct SolveContext {
         sys.addConstraintEqualLength(*l1, *l2, tag);
         return true;
       }
+      case SketchConstraintType::TangentSpline: {
+        auto a = find(c.entity1), b = find(c.entity2);
+        if (!a || !b || a == b || !a->arms.count(c.role1))
+          return false;
+        auto &arm = a->arms.at(c.role1);
+        if (b->type == SketchEntityType::Spline) {
+          if (!b->arms.count(c.role2))
+            return false;
+          auto &other = b->arms.at(c.role2);
+          sys.addConstraintP2PCoincident(arm.p1, other.p1, tag);
+          sys.addConstraintParallel(arm, other, tag);
+        } else if (c.role2 != SketchPointRole::None)
+          return false;
+        else if (b->type == SketchEntityType::Line) {
+          auto &l = b->line;
+          if (!(std::hypot(*l.p1.x - *l.p2.x, *l.p1.y - *l.p2.y) > 1.e-9))
+            return false;
+          sys.addConstraintPointOnLine(arm.p1, l, tag);
+          sys.addConstraintParallel(arm, l, tag);
+        } else {
+          auto &center = b->support().center;
+          if (!(*b->rad > 1.e-9 && std::hypot(*center.x - *arm.p1.x,
+                                              *center.y - *arm.p1.y) > 1.e-9))
+            return false;
+          sys.addConstraintPointOnCircle(arm.p1, b->support(), tag);
+          sys.addConstraintPerpendicular(arm.p1, arm.p2, center, arm.p1, tag);
+        }
+        return true;
+      }
       case SketchConstraintType::TangentLineCircle: {
         auto line = line_of(c.entity1);
         auto circle = find(c.entity2);
@@ -351,8 +383,37 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   // 1) 图元 -> GCS (参数内存全部在 ctx 内)
   const std::vector<SketchEntity> ents = doc.entities();
   std::vector<int> owners;
+  using Endpoint = std::pair<int, SketchPointRole>;
+  std::set<Endpoint> handles, locked;
+  for (const auto &c : doc.constraints()) {
+    if (c.type == SketchConstraintType::TangentSpline) {
+      handles.emplace(c.entity1, c.role1);
+      if (c.role2 != SketchPointRole::None)
+        handles.emplace(c.entity2, c.role2);
+    } else if (c.type == SketchConstraintType::Fixed)
+      locked.emplace(c.entity1, c.role1);
+  }
   for (const SketchEntity& e : ents) {
     GcsEntity& g = ctx.add_entity(e);
+    // Allocate a handle only at a constrained end. Preserve its length
+    // while solving for the tangent direction. Fixed ends retain both.
+    if (e.type == SketchEntityType::Spline) {
+      for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {
+        SketchPoint2d p, h;
+        if (!handles.count({e.id, role}) || !tangency::arm(e, role, p, h))
+          continue;
+        auto &l = g.arms[role];
+        l.p1 = role == SketchPointRole::Start ? g.line.p1 : g.line.p2;
+        if (locked.count({e.id, role}))
+          l.p2 = GCS::Point(ctx.alloc_fixed(h.x), ctx.alloc_fixed(h.y));
+        else {
+          l.p2 = GCS::Point(ctx.alloc(h.x), ctx.alloc(h.y));
+          sys.addConstraintP2PDistance(
+              l.p1, l.p2, ctx.alloc_fixed(std::hypot(h.x - p.x, h.y - p.y)),
+              -1);
+        }
+      }
+    }
     owners.resize(ctx.unknowns.size(), e.id);
     if (e.type == SketchEntityType::Arc) {
       // 弧的内部规则: 起/止点钉在 Value(startAngle/endAngle) 上;
@@ -364,6 +425,13 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   // 2) 约束 -> GCS
   for (const SketchConstraint& c : doc.constraints()) {
     if (!ctx.add_constraint(sys, c)) {
+      if (c.type == SketchConstraintType::TangentSpline) {
+        if (error)
+          *error = "样条切向或目标图元退化，请调整端点与切线";
+        conflicts_.insert(c.entity1);
+        conflicts_.insert(c.entity2);
+        return false;
+      }
       if (c.type == SketchConstraintType::TangentLineCircle ||
           c.type == SketchConstraintType::TangentInternal ||
           c.type == SketchConstraintType::TangentExternal) {
@@ -508,10 +576,14 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
       return outsideArc(c);
   }
 
-  // 4) 回写几何
+  // 4) 回写几何。样条需要对求解后的有限图元复核，复核前不写入原文档。
+  SketchDocument draft;
+  if (!handles.empty())
+    draft = doc;
+  auto &destination = handles.empty() ? doc : draft;
   for (const SketchEntity& e : ents) {
     GcsEntity* g = ctx.find(e.id);
-    SketchEntity* me = doc.entity(e.id);
+    SketchEntity *me = destination.entity(e.id);
     if (!g || !me) continue;
     switch (g->type) {
     case SketchEntityType::Spline: {
@@ -521,6 +593,9 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
         spline::moveKnot(*me, i, {*p.x, *p.y});
       }
       spline::moveKnot(*me, spline::spans(*me), {*g->line.p2.x, *g->line.p2.y});
+      for (const auto &[role, l] : g->arms)
+        me->poles[role == SketchPointRole::Start ? 1 : me->poles.size() - 2] = {
+            *l.p2.x, *l.p2.y};
       break;
     }
       case SketchEntityType::Line:
@@ -534,6 +609,20 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     }
   }
 
+  if (!handles.empty()) {
+    for (const auto &c : draft.constraints()) {
+      if (c.type == SketchConstraintType::TangentSpline &&
+          !tangency::matchesSpline(*draft.entity(c.entity1),
+                                   *draft.entity(c.entity2), c, 1.e-6, 1.e-7)) {
+        if (error)
+          *error = "样条切点超出线段或圆弧，或端点切向不一致";
+        conflicts_.insert(c.entity1);
+        conflicts_.insert(c.entity2);
+        return false;
+      }
+    }
+    doc = std::move(draft);
+  }
   // 冗余约束不算失败, 但把冗余数记入冲突计数供 UI 提示? 不: 语义分开,
   // last_conflicts_ 仅在失败时填冲突数, 成功时保持 0。
   return true;

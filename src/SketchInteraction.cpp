@@ -704,8 +704,9 @@ class SketchInteraction final : public QWidget {
     }
     if (!symbols->isChecked())
       return;
-    const QStringList labels = {"◎", "H", "V", "∥", "⊥",    "=",    "R=",
-                                "□", "D", "R", "∠", "外切", "内切", "相切"};
+    const QStringList labels = {"◎", "H",    "V",    "∥",    "⊥",
+                                "=", "R=",   "□",    "D",    "R",
+                                "∠", "外切", "内切", "相切", "相切"};
     QHash<int, int> offsets;
     for (auto &c : v->sketch_doc_->constraints()) {
       auto e = v->sketch_doc_->entity(c.entity1);
@@ -713,7 +714,8 @@ class SketchInteraction final : public QWidget {
         continue;
       SketchPoint2d pt;
       QPointF center = path(*e).pointAtPercent(.5);
-      if (c.type == SketchConstraintType::Coincident &&
+      if ((c.type == SketchConstraintType::Coincident ||
+           c.type == SketchConstraintType::TangentSpline) &&
           SketchDocument::point_at_role(*e, c.role1, &pt))
         center = screen(pt);
       if (c.type == SketchConstraintType::TangentLineCircle) {
@@ -991,10 +993,14 @@ class SketchInteraction final : public QWidget {
           const auto a = v->sketch_doc_->entity(v->sketch_selection_.first()),
                      b = v->sketch_doc_->entity(v->sketch_selection_.last());
           if (a && b &&
-              ((a->type == SketchEntityType::Line &&
-                tangency::circular(b->type)) ||
-               (b->type == SketchEntityType::Line &&
-                tangency::circular(a->type))))
+              (a->type == SketchEntityType::Spline ||
+               b->type == SketchEntityType::Spline))
+            type = int(SketchConstraintType::TangentSpline);
+          else if (a && b &&
+                   ((a->type == SketchEntityType::Line &&
+                     tangency::circular(b->type)) ||
+                    (b->type == SketchEntityType::Line &&
+                     tangency::circular(a->type))))
             type = int(SketchConstraintType::TangentLineCircle);
           else if (a && b && tangency::circular(a->type) &&
                    tangency::circular(b->type) &&
@@ -1469,7 +1475,8 @@ public:
                                  "角度",
                                  "圆或圆弧外切",
                                  "圆或圆弧内切",
-                                 "直线与圆或圆弧相切"};
+                                 "直线与圆或圆弧相切",
+                                 "样条端点相切"};
       for (auto c : doc->constraints()) {
         auto ids = QString::number(c.entity1);
         if (c.entity2 >= 0)
@@ -1542,7 +1549,8 @@ public:
               constraints->hide();
               v->set_sketch_selection({});
               hint->setText(
-                  nearestTangent ? "选择两个图元，至少一个是圆或圆弧 · Shift "
+                  nearestTangent ? "选择两个图元，至少一个是圆、圆弧或样条（就"
+                                   "近端点） · Shift "
                                    "加选后按中键完成"
                   : type->currentIndex() >= 8
                       ? "选择两个圆或圆弧 · Shift 加选后按中键完成"

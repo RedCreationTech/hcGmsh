@@ -1313,6 +1313,15 @@ void SketchViewport::add_constraint_for_selection(int type) {
     return;
   }
   switch (c.type) {
+  case SketchConstraintType::TangentSpline:
+    if (sel.size() != 2 ||
+        !tangency::splineContact(*host_->sketch_doc_->entity(sel[0]),
+                                 *host_->sketch_doc_->entity(sel[1]), c)) {
+      emit host_->sketch_conflict(
+          sel, "请选择有效样条和另一图元，样条端点切向不能为零");
+      return;
+    }
+    break;
   case SketchConstraintType::TangentLineCircle: {
     const auto *line = first_of(is_line);
     const auto *circle = first_of(is_round);
