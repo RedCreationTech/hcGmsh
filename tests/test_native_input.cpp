@@ -1,3 +1,4 @@
+#include "../src/CaeAnimation.h"
 #include "../src/CaeHistory.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
@@ -175,6 +176,44 @@ int main(int argc, char** argv) {
   CHECK(history::fieldSteps(frozen.toUtf8(), {0, 1, 1}).isEmpty() &&
         history::fieldSteps(frozen.toUtf8(), {0, 7}).isEmpty() &&
         history::fieldSteps("invalid", {0, 2}).isEmpty());
+  {
+    using namespace animation;
+    Options o;
+    Sequence movie;
+    const std::vector<double> slow{0, 1, 2, 3, 4, 5, 6},
+        fast{0, .25, .5, .75, 1};
+    CHECK(movie.prepare(o, {&slow, &fast}) && movie.last == 6);
+    movie.index = 6;
+    CHECK(movie.frame(fast, false) == 4);
+    CHECK(movie.advance(Mode::Loop) && movie.index == 0);
+    CHECK(movie.advance(Mode::Backward) && movie.index == 6);
+    CHECK(movie.advance(Mode::Swing) && movie.index == 5);
+    CHECK(!movie.advance(Mode::Once) && movie.index == 6);
+    o.byTime = true;
+    CHECK(movie.prepare(o, {&slow, &fast}) && movie.last == 24);
+    movie.index = 2;
+    CHECK(movie.frame(slow, true) == 0 && movie.frame(fast, true) == 2);
+    o.minimum = .25;
+    o.maximum = 1.1;
+    o.increment = .25;
+    CHECK(movie.prepare(o, {&slow, &fast}) && movie.last == 4 &&
+          movie.time(4) == 1.1);
+    CHECK(movie.atTime(1.08) == 4 && movie.atTime(.88) == 3);
+    movie.index = 4;
+    CHECK(movie.frame(slow, true) == 1 && movie.frame(fast, true) == 4);
+    o.increment = 0;
+    CHECK(!movie.prepare(o, {&slow, &fast}));
+    o.increment = 1.e-20;
+    CHECK(!movie.prepare(o, {&slow, &fast}));
+    o.increment = .25;
+    o.minimum = 1.2;
+    CHECK(!movie.prepare(o, {&slow, &fast}));
+    o.minimum = 0;
+    const std::vector<double> bad{0, 1, 1};
+    CHECK(!movie.prepare(o, {&slow, &bad}));
+    qInfo("E06E PASS frame/time synchronization, clipped last increment, four "
+          "modes and invalid bounds");
+  }
   // Addresses use a zero-based analysis step followed by its local frame.
   CHECK(history::linkedFrame(ranges, {1, 1}) == 3);
   CHECK(history::linkedFrame(sparse, {2, 1}) == 1);

@@ -1,0 +1,441 @@
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeViewports.h"
+
+namespace gmp {
+using animation::Mode;
+using animation::Options;
+using animation::Sequence;
+
+QList<VtkViewer *> CaeViewports::movieViews() const {
+  auto xy = w->cae_xy_;
+  auto activeView = w->viewer_;
+  if (w->module_tabs_->currentIndex() != 11 || xy->plotting() ||
+      activeView->mode_ != VtkViewer::DataMode::Exodus ||
+      activeView->time_step_count() < 2)
+    return {};
+  QList<VtkViewer *> result{activeView};
+  // Without a link group all eligible result panes participate. With one,
+  // unselected views stay independent, including an unselected active pane.
+  for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
+    const auto &p = it.value();
+    if (p.module != 11 || p.viewer->mode_ != VtkViewer::DataMode::Exodus ||
+        p.viewer->time_step_count() < 2 ||
+        !xy->plots.byView.value(it.key()).empty())
+      continue;
+    if (link->isChecked() && (!shareAnimation || excluded.contains(slot) ||
+                              excluded.contains(it.key())))
+      continue;
+    result << p.viewer;
+  }
+  return result;
+}
+
+bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
+  std::vector<const std::vector<double> *> tracks;
+  for (auto v : movieViews())
+    tracks.push_back(&v->time_steps_);
+  return next.prepare(options, tracks);
+}
+
+void CaeViewports::moviePlaying(bool play) {
+  if (play)
+    w->playback_timer_->start(qRound(1000. / movieOptions.fps));
+  else
+    w->playback_timer_->stop();
+  playButton->setIcon(play ? w->action_playback_pause_->icon()
+                           : w->action_playback_play_->icon());
+  playButton->setToolTip(play ? "暂停" : "播放");
+}
+
+void CaeViewports::movieFrame(int position) {
+  const auto views = movieViews();
+  if (views.isEmpty()) {
+    endMovie();
+    return;
+  }
+  QScopedValueRollback<bool> guard(seeking, true);
+  sequence.index = qBound(0, position, sequence.last);
+  for (auto v : views)
+    v->set_time_step_index(sequence.frame(v->time_steps_, movieOptions.byTime));
+  const QSignalBlocker blocker(w->playback_slider_);
+  w->playback_slider_->setValue(w->viewer_->current_time_step_index());
+  counter->setText(
+      movieOptions.byTime
+          ? QString("时间  %1").arg(sequence.time(sequence.index), 0, 'g', 10)
+          : QString("帧  %1 / %2").arg(sequence.index).arg(sequence.last));
+  counter->setProperty("index", sequence.index);
+  refresh();
+}
+
+void CaeViewports::endMovie() {
+  if (!movieActive)
+    return;
+  movieActive = false;
+  moviePlaying(false);
+  w->playback_timer_->setInterval(150);
+  if (selectorDialog)
+    selectorDialog->reject();
+  if (optionsDialog)
+    optionsDialog->reject();
+  player->hide();
+  prompt->hide();
+  for (auto widget : std::as_const(displacedControls))
+    if (widget)
+      widget->show();
+  displacedControls.clear();
+}
+
+void CaeViewports::beginMovie() {
+  Sequence next;
+  if (!prepareMovie(movieOptions, next)) {
+    w->statusBar()->showMessage("请检查场结果、时间范围和时间增量。", 4000);
+    animationOptions();
+    return;
+  }
+  sequence = next;
+  if (!movieActive) {
+    // Make room on the context bar without compressing the field controls.
+    for (auto key :
+         {"playbackToolGroup", "workContextAppLabel", "workContextAppProfile",
+          "workContextObjectLabel", "workContextObject"}) {
+      auto widget = w->findChild<QWidget *>(key);
+      if (widget && !widget->isHidden()) {
+        displacedControls.append(widget);
+        widget->hide();
+      }
+    }
+    movieActive = true;
+    player->show();
+    prompt->show();
+  }
+  movieFrame(sequence.index);
+  moviePlaying(true);
+}
+
+bool CaeViewports::movieEvent(MainWindow::PlaybackEvent event) {
+  using Event = MainWindow::PlaybackEvent;
+  if (!movieActive) {
+    if (event != Event::Play || w->module_tabs_->currentIndex() != 11)
+      return false;
+    beginMovie();
+    return true;
+  }
+  switch (event) {
+  case Event::Play:
+    if (movieOptions.mode == Mode::Once && sequence.index == sequence.last)
+      movieFrame(0);
+    moviePlaying(true);
+    break;
+  case Event::Pause:
+    moviePlaying(false);
+    break;
+  case Event::Stop:
+    movieFrame(0);
+    endMovie();
+    break;
+  case Event::Tick:
+    if (!busy && !seeking) {
+      bool again = sequence.advance(movieOptions.mode);
+      movieFrame(sequence.index);
+      if (!again)
+        moviePlaying(false);
+    }
+    break;
+  }
+  return true;
+}
+
+void CaeViewports::animationTools() {
+  auto menu = w->menuBar()->addMenu("动画");
+  menu->setObjectName("animateMenu");
+  auto start = menu->addAction("时间历程");
+  start->setObjectName("animateHistory");
+  connect(start, &QAction::triggered, this, &CaeViewports::beginMovie);
+  auto options = menu->addAction("动画选项…");
+  options->setObjectName("animateOptions");
+  connect(options, &QAction::triggered, this, &CaeViewports::animationOptions);
+  auto update = [this, menu, start](int tab) {
+    if (tab != 11)
+      endMovie();
+    menu->menuAction()->setVisible(tab == 11);
+    start->setEnabled(tab == 11 && w->viewer_->time_step_count() > 1);
+  };
+  connect(w->module_tabs_, &QTabBar::currentChanged, this, update);
+  connect(w->viewer_, &VtkViewer::time_steps_changed, this,
+          [=] { update(w->module_tabs_->currentIndex()); });
+  connect(w->viewer_, &VtkViewer::viewportSourceChanging, this,
+          &CaeViewports::endMovie);
+  update(w->module_tabs_->currentIndex());
+  w->result_playback_ = [this](auto event) { return movieEvent(event); };
+  auto bar = w->findChild<QWidget *>("moduleBar");
+  player = new QWidget(bar);
+  player->setObjectName("moviePlayer");
+  auto row = new QHBoxLayout(player);
+  row->setContentsMargins(0, 0, 0, 0);
+  row->setSpacing(1);
+  auto tool = [&](QString key, QIcon icon, QString text, auto fn) {
+    auto b = new QToolButton;
+    b->setObjectName(key);
+    b->setAutoRaise(true);
+    b->setIcon(icon);
+    b->setToolTip(text);
+    b->setFixedSize(25, 25);
+    connect(b, &QToolButton::clicked, this, fn);
+    row->addWidget(b);
+    return b;
+  };
+  playButton =
+      tool("moviePlay", w->action_playback_play_->icon(), "播放", [this] {
+        movieEvent(w->playback_timer_->isActive()
+                       ? MainWindow::PlaybackEvent::Pause
+                       : MainWindow::PlaybackEvent::Play);
+      });
+  tool("movieFirst", w->action_playback_first_->icon(), "首帧",
+       [this] { navigate(-2); });
+  tool("moviePrevious", w->action_playback_prev_->icon(), "上一帧",
+       [this] { navigate(-1); });
+  tool("movieNext", w->action_playback_next_->icon(), "下一帧",
+       [this] { navigate(1); });
+  tool("movieLast", w->action_playback_last_->icon(), "末帧",
+       [this] { navigate(2); });
+  tool("movieSelector",
+       w->style()->standardIcon(QStyle::SP_FileDialogDetailedView), "帧选择器",
+       [this] { frameSelector(); });
+  bar->layout()->addWidget(player);
+  player->hide();
+  prompt = new QWidget;
+  auto line = new QHBoxLayout(prompt);
+  line->setContentsMargins(0, 0, 0, 0);
+  line->addWidget(new QLabel("时间历程动画"));
+  counter = new QLabel;
+  counter->setObjectName("movieCounter");
+  line->addWidget(counter);
+  auto edit = new QPushButton("动画选项…");
+  edit->setObjectName("movieOptions");
+  connect(edit, &QPushButton::clicked, options, &QAction::trigger);
+  line->addWidget(edit);
+  auto done = new QPushButton("完成");
+  done->setObjectName("movieDone");
+  connect(done, &QPushButton::clicked, this, &CaeViewports::endMovie);
+  line->addWidget(done);
+  w->statusBar()->addPermanentWidget(prompt);
+  prompt->hide();
+  connect(link, &QAction::toggled, this, &CaeViewports::rebuildMovie);
+}
+
+void CaeViewports::rebuildMovie() {
+  if (!movieActive)
+    return;
+  Sequence next;
+  if (!prepareMovie(movieOptions, next)) {
+    endMovie();
+    w->statusBar()->showMessage("当前视口范围已改变，请重新设置时间历程。",
+                                4000);
+    return;
+  }
+  int i = movieOptions.byTime ? next.atTime(sequence.time(sequence.index))
+                              : sequence.index;
+  next.direction = sequence.direction;
+  sequence = next;
+  movieFrame(i);
+}
+
+void CaeViewports::frameSelector() {
+  if (!movieActive)
+    return;
+  moviePlaying(false);
+  if (selectorDialog) {
+    selectorDialog->raise();
+    return;
+  }
+  auto d = new QDialog(w);
+  selectorDialog = d;
+  d->setAttribute(Qt::WA_DeleteOnClose);
+  d->setWindowTitle("帧选择器");
+  auto layout = new QVBoxLayout(d);
+  auto timed = movieOptions.byTime;
+  layout->addWidget(new QLabel(timed ? "时间" : "帧"));
+  auto input = new QLineEdit;
+  input->setObjectName("moviePosition");
+  layout->addWidget(input);
+  auto labels = new QHBoxLayout;
+  auto text = [this, timed](int i) {
+    return timed ? QString::number(sequence.time(i), 'g', 15)
+                 : QString::number(i);
+  };
+  labels->addWidget(new QLabel(text(0)));
+  labels->addStretch();
+  labels->addWidget(new QLabel(text(sequence.last)));
+  layout->addLayout(labels);
+  auto slider = new QSlider(Qt::Horizontal);
+  slider->setObjectName("movieSlider");
+  slider->setRange(0, sequence.last);
+  slider->setMinimumWidth(285);
+  slider->setValue(sequence.index);
+  input->setText(text(sequence.index));
+  layout->addWidget(slider);
+  connect(slider, &QSlider::valueChanged, d, [=](int i) {
+    input->setText(text(i));
+    movieFrame(i);
+  });
+  connect(input, &QLineEdit::editingFinished, d, [=] {
+    bool ok = false;
+    double v = timed ? input->text().toDouble(&ok) : input->text().toInt(&ok);
+    if (ok && std::isfinite(v))
+      slider->setValue(timed ? sequence.atTime(v) : int(v));
+    input->setText(text(slider->value()));
+  });
+  auto close = new QPushButton("关闭");
+  close->setObjectName("movieSelectorClose");
+  close->setAutoDefault(false);
+  connect(close, &QPushButton::clicked, d, &QDialog::accept);
+  layout->addWidget(close, 0, Qt::AlignRight);
+  d->open();
+}
+
+void CaeViewports::animationOptions() {
+  if (optionsDialog) {
+    optionsDialog->raise();
+    return;
+  }
+  auto d = new QDialog(w);
+  optionsDialog = d;
+  d->setAttribute(Qt::WA_DeleteOnClose);
+  d->setWindowTitle("动画选项");
+  d->resize(379, 304);
+  auto layout = new QVBoxLayout(d);
+  auto tabs = new QTabWidget;
+  tabs->setObjectName("movieTabs");
+  layout->addWidget(tabs);
+  auto playback = new QWidget;
+  tabs->addTab(playback, "播放器");
+  auto playerLayout = new QVBoxLayout(playback);
+  auto rate = new QSlider(Qt::Horizontal);
+  rate->setObjectName("movieRate");
+  rate->setRange(1, 100);
+  rate->setValue(movieOptions.fps);
+  auto rateText = new QLabel;
+  auto displayRate = [rateText](int fps) {
+    rateText->setText(QString("帧率  %1 帧/秒").arg(fps));
+  };
+  displayRate(rate->value());
+  connect(rate, &QSlider::valueChanged, d, displayRate);
+  playerLayout->addWidget(rateText);
+  playerLayout->addWidget(rate);
+  auto modes = new QButtonGroup(d);
+  auto mode = [&](Mode m, QString key, QString name) {
+    auto choice = new QRadioButton(name);
+    choice->setObjectName(key);
+    modes->addButton(choice, int(m));
+    choice->setChecked(m == movieOptions.mode);
+    playerLayout->addWidget(choice);
+  };
+  mode(Mode::Once, "movieOnce", "播放一次");
+  mode(Mode::Loop, "movieLoop", "循环");
+  mode(Mode::Backward, "movieBackward", "反向循环");
+  mode(Mode::Swing, "movieSwing", "往复");
+  auto history = new QWidget;
+  tabs->addTab(history, "时间历程");
+  auto form = new QFormLayout(history);
+  auto frame = new QRadioButton("按帧");
+  frame->setObjectName("movieFrameBased");
+  auto time = new QRadioButton("按时间");
+  time->setObjectName("movieTimeBased");
+  frame->setChecked(!movieOptions.byTime);
+  time->setChecked(movieOptions.byTime);
+  form->addRow(frame, time);
+  auto setting = [&](QString name, QString key, std::optional<double> current) {
+    auto automatic = new QCheckBox("自动计算");
+    automatic->setObjectName(key + "Auto");
+    automatic->setChecked(!current);
+    auto field = new QLineEdit;
+    field->setObjectName(key);
+    if (current)
+      field->setText(QString::number(*current, 'g', 15));
+    auto update = [=] {
+      automatic->setEnabled(time->isChecked());
+      field->setEnabled(time->isChecked() && !automatic->isChecked());
+    };
+    connect(time, &QRadioButton::toggled, d, update);
+    connect(automatic, &QCheckBox::toggled, d, update);
+    update();
+    auto line = new QHBoxLayout;
+    line->addWidget(automatic);
+    line->addWidget(field);
+    form->addRow(name, line);
+    return [=](std::optional<double> &value) {
+      if (automatic->isChecked()) {
+        value.reset();
+        return true;
+      }
+      bool ok = false;
+      double number = field->text().toDouble(&ok);
+      if (!ok || !std::isfinite(number))
+        return false;
+      value = number;
+      return true;
+    };
+  };
+  auto step = setting("时间增量", "movieIncrement", movieOptions.increment);
+  auto lo = setting("最小时间", "movieMin", movieOptions.minimum);
+  auto hi = setting("最大时间", "movieMax", movieOptions.maximum);
+  auto note = new QLabel("按时间播放时显示最接近的已保存帧。");
+  note->setWordWrap(true);
+  form->addRow(note);
+  auto warning = new QLabel;
+  warning->setWordWrap(true);
+  warning->setObjectName("movieError");
+  warning->setStyleSheet("color:#a02b1d");
+  layout->addWidget(warning);
+  using Box = QDialogButtonBox;
+  auto buttons = new Box(Box::Ok | Box::Apply | Box::Cancel);
+  if (l10n::current_language() == l10n::Language::Chinese) {
+    buttons->button(Box::Ok)->setText("确定");
+    buttons->button(Box::Apply)->setText("应用");
+    buttons->button(Box::Cancel)->setText("取消");
+  }
+  buttons->button(Box::Ok)->setObjectName("movieOK");
+  buttons->button(Box::Apply)->setObjectName("movieApply");
+  buttons->button(Box::Cancel)->setObjectName("movieCancel");
+  layout->addWidget(buttons);
+  auto commit = [=] {
+    Options opts = movieOptions;
+    opts.mode = Mode(modes->checkedId());
+    opts.fps = rate->value();
+    opts.byTime = time->isChecked();
+    Sequence next;
+    if ((opts.byTime &&
+         (!step(opts.increment) || !lo(opts.minimum) || !hi(opts.maximum))) ||
+        !prepareMovie(opts, next)) {
+      warning->setText("请检查结果帧。时间增量应为正数，最小时间须小于最大时间"
+                       "，且两者均在结果范围内。");
+      return false;
+    }
+    warning->clear();
+    bool restart = opts.byTime != movieOptions.byTime ||
+                   opts.minimum != movieOptions.minimum ||
+                   opts.maximum != movieOptions.maximum ||
+                   opts.increment != movieOptions.increment;
+    movieOptions = opts;
+    if (movieActive) {
+      if (!restart) {
+        next.index = std::min(next.last, sequence.index);
+        next.direction = sequence.direction;
+      }
+      sequence = next;
+      movieFrame(sequence.index);
+      if (w->playback_timer_->isActive())
+        moviePlaying(true);
+    }
+    return true;
+  };
+  connect(buttons->button(Box::Apply), &QPushButton::clicked, d, commit);
+  connect(buttons, &Box::accepted, d, [=] {
+    if (commit())
+      d->accept();
+  });
+  connect(buttons, &Box::rejected, d, &QDialog::reject);
+  d->open();
+}
+} // namespace gmp
+#endif

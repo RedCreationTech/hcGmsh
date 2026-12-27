@@ -99,7 +99,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure",
                               "cascade",
                               "multi",
-                              "linked"}[scenario],
+                              "linked",
+                              "animation"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -131,7 +132,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 46   ? "E06D"
+      qInfo().noquote() << (scenario == 47   ? "E06E"
+                            : scenario == 46 ? "E06D"
                             : scenario == 45 ? "E07Z"
                             : scenario == 44 ? "E07Y"
                             : scenario == 43 ? "E05P"
@@ -553,7 +555,7 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 46) {
+  if (scenario == 46 || scenario == 47) {
     mark("打开两模型的归档副本，从作业管理器查看 Thermal / Run。只读使用节点 "
          "138 已完成的三个作业");
     QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/";
@@ -634,6 +636,222 @@ $EndElements
       return pane(id)->findChild<QLabel *>(
           view(id) == viewer_ ? "caeViewportTitle" : "caePeerTitle");
     };
+    auto command = [&](QString name) {
+      auto action = findChild<QAction *>(name);
+      check(action && action->isEnabled(), "action " + name);
+      for (auto tool : findChildren<QToolButton *>())
+        if (tool->isVisible() && tool->defaultAction() == action) {
+          click(tool, tool->rect().center());
+          return;
+        }
+      action->trigger();
+      wait();
+    };
+    auto toggle = [&](QString name) {
+      auto widget = get(name);
+      click(widget, {9, widget->height() / 2});
+    };
+    if (scenario == 47) {
+      QFile trace(dir + "/movie.csv");
+      check(trace.open(QIODevice::WriteOnly), "movie trace");
+      QTextStream out(&trace);
+      out << "state,cursor,viewport,job_id,frame,time,ux_or_uz_max\n";
+      auto counter = [&] {
+        return get("movieCounter")->property("index").toInt();
+      };
+      auto verifyMovie = [&](QString state, int cursor, int first, int second,
+                             int third) {
+        check(counter() == cursor && !playback_timer_->isActive(),
+              state + " paused");
+        int expected[] = {first, second, third};
+        for (int i = 0; i < 3; ++i) {
+          auto v = view(i);
+          auto h = header(i);
+          int frame = v->current_time_step_index();
+          auto field = v->array_combo_->currentData().toString().mid(2);
+          auto grid = v->mapper_->GetInput();
+          auto values =
+              grid ? grid->GetPointData()->GetArray(field.toUtf8().constData())
+                   : nullptr;
+          check(frame == expected[i] && h->property("frame") == frame &&
+                    values && field.startsWith("disp") &&
+                    v->scalar_bar_->GetVisibility(),
+                state + QString(" viewport %1 got %2 expected %3")
+                            .arg(i + 1)
+                            .arg(frame)
+                            .arg(expected[i]));
+          out << state << "," << cursor << "," << i + 1 << ","
+              << h->property("jobId").toString() << "," << frame << ","
+              << v->time_steps_.at(frame) << ","
+              << QString::number(values->GetRange(i == 2 ? 2 : 0)[1], 'g', 15)
+              << "\n";
+        }
+        out.flush();
+        wait(690);
+      };
+      mark("动画 → 时间历程。默认三视口同时播放，点右侧首帧暂停并回到起点");
+      bool appVisible = app_profile_selector_->isVisible();
+      bool objectVisible = context_object_selector_->isVisible();
+      command("animateHistory");
+      check(get("caePrimaryField")->width() >= 80 &&
+                get("caeJobs")->width() >= 45 &&
+                !app_profile_selector_->isVisible() &&
+                !context_object_selector_->isVisible(),
+            "movie context width");
+      check(playback_timer_->isActive() &&
+                get("moviePlayer")->parentWidget()->objectName() == "moduleBar",
+            "movie player");
+      button("movieFirst");
+      verifyMovie("first", 0, 0, 0, 0);
+      mark("右侧逐帧前进，再跳到末帧并后退。5 帧的 Push 到达末帧后保持");
+      button("movieNext");
+      verifyMovie("next", 1, 1, 1, 1);
+      button("movieLast");
+      verifyMovie("last", 6, 6, 6, 4);
+      button("moviePrevious");
+      verifyMovie("previous", 5, 5, 5, 4);
+      mark("帧选择器中输入总帧号 3，再拖动滑块至第 2 帧");
+      button("movieSelector");
+      auto seek = [&](QString value) {
+        input("moviePosition", value);
+        auto edit = get("moviePosition");
+        check(QMetaObject::invokeMethod(edit, "editingFinished"), "seek");
+        wait(360);
+      };
+      seek("3");
+      verifyMovie("typed", 3, 3, 3, 3);
+      qobject_cast<QSlider *>(get("movieSlider"))->setValue(2);
+      verifyMovie("slider", 2, 2, 2, 2);
+      button("movieSelectorClose");
+      mark("视口 → 联动视口管理器。保留动画，排除视口 "
+           "2。应用后取消未应用的修改");
+      command("linkManager");
+      toggle("linkEnabled");
+      toggle("linkSecond");
+      toggle("linkCamera");
+      button("linkApply");
+      toggle("linkAnimation");
+      button("linkCancel");
+      button("movieFirst");
+      verifyMovie("exclude", 0, 0, 2, 0);
+      mark("动画选项 → 播放器。帧率调至每秒 4 帧，选择播放一次，应用并确认");
+      button("movieOptions");
+      auto rate = qobject_cast<QSlider *>(get("movieRate"));
+      check(rate->value() == 50 &&
+                qobject_cast<QRadioButton *>(get("movieLoop"))->isChecked(),
+            "defaults");
+      rate->setValue(4);
+      toggle("movieOnce");
+      button("movieApply");
+      button("movieOK");
+      mark("播放到最后自动停止。仅视口 1 和 3 参加，视口 2 一直保留第 2 帧");
+      int ticks = 0;
+      bool inSync = true;
+      auto signal = connect(playback_timer_, &QTimer::timeout, this, [&] {
+        ++ticks;
+        inSync &= view(0)->current_time_step_index() == ticks &&
+                  view(1)->current_time_step_index() == 2 &&
+                  view(2)->current_time_step_index() == qMin(ticks, 4);
+      });
+      auto disconnectTick = qScopeGuard([&] { disconnect(signal); });
+      button("moviePlay");
+      QElapsedTimer elapsed;
+      elapsed.start();
+      while (playback_timer_->isActive() && elapsed.elapsed() < 10000)
+        wait(90);
+      disconnect(signal);
+      check(ticks == 6 && inSync && playback_timer_->interval() == 250,
+            "timer sync " + QString::number(ticks));
+      verifyMovie("once", 6, 6, 2, 4);
+      mark("恢复视口 2。动画选项 → "
+           "时间历程，按时间同步。试填零增量，确认提示且原画面保留");
+      command("linkManager");
+      toggle("linkSecond");
+      button("linkOK");
+      button("movieOptions");
+      auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+      toggle("movieTimeBased");
+      toggle("movieIncrementAuto");
+      input("movieIncrement", "0");
+      button("movieApply");
+      check(!qobject_cast<QLabel *>(get("movieError"))->text().isEmpty(),
+            "invalid step");
+      verifyMovie("invalid", 6, 6, 6, 4);
+      mark("指定最小时间 0.25、最大时间 1、增量 0.25 秒。起点两份 Run 为 "
+           "0，Push 为第 1 帧");
+      input("movieIncrement", "0.25");
+      toggle("movieMinAuto");
+      toggle("movieMaxAuto");
+      input("movieMin", "0.25");
+      input("movieMax", "1");
+      button("movieOK");
+      verifyMovie("time-start", 0, 0, 0, 1);
+      mark("时间选择器定位到 0.75 秒。两份 Run 显示 1 秒，Push 显示 0.75 "
+           "秒。下一帧都到 1 秒");
+      button("movieSelector");
+      seek("0.75");
+      button("movieSelectorClose");
+      verifyMovie("time-select", 2, 1, 1, 3);
+      button("movieNext");
+      verifyMovie("time-end", 3, 1, 1, 4);
+      auto playCycle = [&](QString mode, QList<int> expected) {
+        button("movieOptions");
+        toggle(mode);
+        button("movieOK");
+        QList<int> actual;
+        auto tick = connect(playback_timer_, &QTimer::timeout, this,
+                            [&] { actual << counter(); });
+        auto cleanup = qScopeGuard([&] { disconnect(tick); });
+        button("moviePlay");
+        QElapsedTimer deadline;
+        deadline.start();
+        while (actual.size() < expected.size() && deadline.elapsed() < 8000)
+          wait(100);
+        check(playback_timer_->isActive(), mode + " playing");
+        button("moviePlay");
+        check(!playback_timer_->isActive() &&
+                  actual.mid(0, expected.size()) == expected,
+              mode + " sequence");
+        qInfo() << "E06E PASS" << mode << actual.mid(0, expected.size());
+        button("movieLast");
+      };
+      mark("从末帧反向循环，经过第一帧后回到末帧。按钮在播放与暂停之间切换");
+      playCycle("movieBackward", {2, 1, 0, 3, 2});
+      mark("改为往复，抵达起点后向前播放，不重复端点");
+      playCycle("movieSwing", {2, 1, 0, 1, 2, 3, 2});
+      mark("关闭动画联动但保留帧选择联动。回到起点时仅当前图改变");
+      command("linkManager");
+      toggle("linkAnimation");
+      button("linkOK");
+      button("movieFirst");
+      verifyMovie("solo", 0, 0, 1, 4);
+      mark("完成动画，退出播放器。普通末帧导航仍联动三幅图，交换 → MCP "
+           "只读自测");
+      button("movieDone");
+      check(app_profile_selector_->isVisible() == appVisible &&
+                context_object_selector_->isVisible() == objectVisible &&
+                !findChild<QWidget *>("moviePlayer")->isVisible() &&
+                !playback_timer_->isActive(),
+            "done");
+      command("playbackLastAction");
+      check(view(0)->current_time_step_index() == 6 &&
+                view(1)->current_time_step_index() == 6 &&
+                view(2)->current_time_step_index() == 4,
+            "independent frame navigation");
+      verifyJobs();
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06E PASS 6 timed advances, frame and time selectors, 13 "
+            "checkpoints, exclusion, pause and MCP");
+      qInfo("cae_ui_e06_animation PASS");
+      return;
+    }
     QFile record(dir + "/linked.csv");
     check(record.open(QIODevice::WriteOnly), "frame trace");
     QTextStream log(&record);
@@ -726,21 +944,6 @@ $EndElements
     verify("force", 1, 6, 6, 4);
     choose(0);
     verify("heat", 0, 6, 6, 4);
-    auto command = [&](QString name) {
-      auto action = findChild<QAction *>(name);
-      check(action && action->isEnabled(), "action " + name);
-      for (auto tool : findChildren<QToolButton *>())
-        if (tool->isVisible() && tool->defaultAction() == action) {
-          click(tool, tool->rect().center());
-          return;
-        }
-      action->trigger();
-      wait();
-    };
-    auto toggle = [&](QString name) {
-      auto widget = get(name);
-      click(widget, {9, widget->height() / 2});
-    };
     mark("视口 → 联动视口管理器。启用联动，关闭视图同步。切到温度，仅两个含 T "
          "的数据库改变");
     command("linkManager");

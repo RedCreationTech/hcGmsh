@@ -535,6 +535,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   context_project_label_->setToolTip("Current project (read-only).");
 
   auto* app_label = new QLabel("App:", module_bar);
+  app_label->setObjectName("workContextAppLabel");
   app_profile_selector_ = new QComboBox(module_bar);
   app_profile_selector_->setObjectName("workContextAppProfile");
   app_profile_selector_->setMinimumWidth(115);
@@ -543,6 +544,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       "Select the active MOOSE application profile.");
 
   auto* object_label = new QLabel("Object:", module_bar);
+  object_label->setObjectName("workContextObjectLabel");
   context_object_selector_ = new QComboBox(module_bar);
   context_object_selector_->setObjectName("workContextObject");
   context_object_selector_->setMinimumWidth(96);
@@ -5810,16 +5812,19 @@ void MainWindow::build_toolbar() {
   playback_timer_ = new QTimer(this);
   playback_timer_->setInterval(150);
   connect(action_playback_play_, &QAction::triggered, this, [this]() {
+    if (result_playback_ && result_playback_(PlaybackEvent::Play)) return;
     if (viewer_ && viewer_->time_step_count() > 1) {
       playback_timer_->start();
       gmp::log_operation("ui", "Playback started.");
     }
   });
   connect(action_playback_pause_, &QAction::triggered, this, [this]() {
+    if (result_playback_ && result_playback_(PlaybackEvent::Pause)) return;
     playback_timer_->stop();
     gmp::log_operation("ui", "Playback paused.");
   });
   connect(action_playback_stop_, &QAction::triggered, this, [this]() {
+    if (result_playback_ && result_playback_(PlaybackEvent::Stop)) return;
     playback_timer_->stop();
     if (viewer_ && viewer_->time_step_count() > 0) {
       viewer_->set_time_step_index(0);
@@ -5831,6 +5836,7 @@ void MainWindow::build_toolbar() {
     gmp::log_operation("ui", "Playback stopped and reset to first step.");
   });
   connect(playback_timer_, &QTimer::timeout, this, [this]() {
+    if (result_playback_ && result_playback_(PlaybackEvent::Tick)) return;
     if (!viewer_ || viewer_->time_step_count() <= 1) {
       // 数据被卸载/替换：自动停止。
       playback_timer_->stop();
@@ -22267,6 +22273,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
   steps.append({"cae_ui_e06_linked", [this, dir] { run_cae_contract(dir, 46); }, this});
   steps.append({"cae_ui_e07_multi", [this, dir] { run_cae_contract(dir, 45); }, this});
   steps.append({"cae_ui_e07_cascade", [this, dir] { run_cae_contract(dir, 44); }, this});

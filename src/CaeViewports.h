@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeAnimation.h"
 #include "CaeHistory.h"
 #include "CaeXYWorkspace.h"
 #include "gmp/L10n.h"
@@ -419,6 +420,26 @@ class CaeViewports final : public QObject {
   QSet<int> excluded;
   bool shareCamera = true, shareField = true, shareFrame = true;
 
+  bool shareAnimation = true;
+  animation::Options movieOptions;
+  animation::Sequence sequence;
+  QWidget *player = nullptr, *prompt = nullptr;
+  QToolButton *playButton = nullptr;
+  QLabel *counter = nullptr;
+  QPointer<QDialog> optionsDialog, selectorDialog;
+  bool movieActive = false;
+  QList<QPointer<QWidget>> displacedControls;
+  QList<VtkViewer *> movieViews() const;
+  bool prepareMovie(const animation::Options &, animation::Sequence &) const;
+  bool movieEvent(MainWindow::PlaybackEvent);
+  void movieFrame(int);
+  void rebuildMovie();
+  void moviePlaying(bool);
+  void endMovie();
+  void beginMovie();
+  void animationOptions();
+  void frameSelector();
+  void animationTools();
   bool shareNavigation = true, shareSelection = true, seeking = false;
   QList<history::FieldStep> ranges(QString model, VtkViewer *view) const {
     auto info = lookup(model, view->current_file());
@@ -453,6 +474,13 @@ class CaeViewports final : public QObject {
     }
   }
   void navigate(int command) {
+    if (movieActive) {
+      moviePlaying(false);
+      movieFrame(command == -2  ? 0
+                 : command == 2 ? sequence.last
+                                : sequence.index + command);
+      return;
+    }
     QScopedValueRollback<bool> guard(seeking, true);
     auto advance = [command](VtkViewer *view) {
       int last = view->time_step_count() - 1;
@@ -524,6 +552,7 @@ class CaeViewports final : public QObject {
     auto group = new QGroupBox("选项");
     layout->addWidget(group);
     auto options = new QVBoxLayout(group);
+    auto anim = choice(options, "动画", "linkAnimation", shareAnimation);
     auto view =
         choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
     auto field = choice(options, "场输出", "linkField", shareField);
@@ -550,18 +579,27 @@ class CaeViewports final : public QObject {
       toggle->setAutoDefault(false);
       tools->addWidget(toggle);
       connect(toggle, &QPushButton::clicked, dialog, [=] {
-        for (auto option : {view, field, frame, navigation, selection})
+        for (auto option : {anim, view, field, frame, navigation, selection})
           option->setChecked(all);
       });
     }
     layout->addWidget(new QLabel("场输出与帧仅在对方有相应变量或帧时联动。"));
     auto buttons =
-        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+                             QDialogButtonBox::Apply);
     layout->addWidget(buttons);
+    auto apply = buttons->button(QDialogButtonBox::Apply);
+    apply->setObjectName("linkApply");
+    if (l10n::current_language() == l10n::Language::Chinese) {
+      apply->setText("应用");
+      buttons->button(QDialogButtonBox::Ok)->setText("确定");
+      buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    }
     buttons->button(QDialogButtonBox::Ok)->setObjectName("linkOK");
     buttons->button(QDialogButtonBox::Cancel)->setObjectName("linkCancel");
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+    auto commit = [=] {
+      shareAnimation = anim->isChecked();
       excluded.clear();
       for (int id : selectedPanes.keys())
         if (!selectedPanes[id]->isChecked())
@@ -572,7 +610,14 @@ class CaeViewports final : public QObject {
       shareSelection = selection->isChecked();
       shareNavigation = navigation->isChecked();
       observed = 0;
-      link->setChecked(enabled->isChecked());
+      if (link->isChecked() == enabled->isChecked())
+        rebuildMovie();
+      else
+        link->setChecked(enabled->isChecked());
+    };
+    connect(apply, &QPushButton::clicked, dialog, commit);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      commit();
       dialog->accept();
     });
     dialog->open();
@@ -788,6 +833,7 @@ class CaeViewports final : public QObject {
   void addPeer(int id, QString name, int module, QString pose = {},
                QVariantMap settings = {}) {
     QScopedValueRollback<bool> lock(busy, true);
+    endMovie();
     auto p = makePeer();
     p.model = name;
     p.module = module;
@@ -865,6 +911,7 @@ class CaeViewports final : public QObject {
   void changePane(int id) {
     if (busy || !peers.contains(id))
       return;
+    endMovie();
     QScopedValueRollback<bool> lock(busy, true);
     auto xy = w->cae_xy_;
     QScopedValueRollback<bool> exchange(xy->exchanging, true);
@@ -915,6 +962,7 @@ class CaeViewports final : public QObject {
       xy->chart->setFocus();
   }
   void releasePeer(int id) {
+    endMovie();
     auto p = peers.take(id);
     positions.remove(id);
     excluded.remove(id);
@@ -1242,6 +1290,7 @@ public:
     toolbar();
     w->findChild<QToolBar *>("caeViewsBar")->addAction(cascade);
     primary = controls(active, title, true);
+    animationTools();
     w->navigate_result_frames_ = [this](int delta) { navigate(delta); };
     w->capture_viewports_ = [this] { return capture(); };
     w->restore_viewports_ = [this](const QVariantMap &m) { restore(m); };
@@ -1297,6 +1346,7 @@ public:
     refresh();
   }
   void selectFrame(int frame, const history::FieldStep &step, bool hasSteps) {
+    endMovie();
     {
       QScopedValueRollback<bool> guard(seeking, true);
       w->viewer_->set_time_step_index(frame);

@@ -638,6 +638,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 Thermal 中只有 Run。Mechanical 中有 Run 与 Push，两个 Run 的 job_id 不同。跨模型用旧会话读取应得到 SESSION_MISMATCH。对照[视口记录](p0-e06d/linked.csv)中的模型、作业名与编号，区分重名作业。同一模型中选择不同视口无需假定会话已失效。
 
+### AU　多视口动画与活动模型
+
+按 [E06E 播放](p0-e06e/verification.md)准备三幅场结果，先后在打开结果及结束动画后核对活动模型。
+
+> 用 cae_session_get 获取会话和工程标识，调用 cae_model_read 并按 Jobs 筛选，只返回作业名、job_id、状态和版本。核对两次结果，不提交计算，不启用写权限。
+
+两次均为 Thermal 模型的一份 Run，编号 job_20261227_091143_ng3w2k。另两幅图来自 Mechanical，显示它们不会将作业复制到 Thermal。MCP 用来复核模型和会话，播放游标与时间另见[逐帧记录](p0-e06e/movie.csv)。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

@@ -439,6 +439,8 @@ class MainWindow : public QMainWindow {
   std::function<QVariantMap()> capture_viewports_;
   std::function<void(const QVariantMap&)> restore_viewports_;
   std::function<void()> refresh_viewport_titles_;
+  enum class PlaybackEvent { Play, Pause, Stop, Tick };
+  std::function<bool(PlaybackEvent)> result_playback_;
   std::function<void(int)> navigate_result_frames_;
   QMap<QString, ProjectData> inactive_models_;
   std::unique_ptr<QTemporaryDir> unsaved_models_;
