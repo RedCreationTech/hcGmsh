@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05N　集中力的内外节点与重叠候选 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05N</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05N　集中力的内外节点与重叠候选</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05N.mp4", "sha256": "cf77e8bcb391e48ffb763b848c5a02be84f12c4f1066c157ff004da320c701b3", "groups": [{"id": "selectiondepth", "title": "重叠节点", "start": 0.0}], "rows": [{"id": "E05N-01", "group": "selectiondepth", "title": "文件 → 导入模型，打开八单元立方体，源模量选 MPa。核对 27 个节点", "start": 0.0, "end": 4.45}, {"id": "E05N-02", "group": "selectiondepth", "title": "顶视图 → 适配窗口。顶面 23、中心 14 和底面 5 在屏幕中心重合", "start": 4.45, "end": 7.95}, {"id": "E05N-03", "group": "selectiondepth", "title": "载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成", "start": 7.95, "end": 11.65}, {"id": "E05N-04", "group": "selectiondepth", "title": "默认仅外部，悬停预选，单击命中最近的节点 23", "start": 11.65, "end": 14.05}, {"id": "E05N-05", "group": "selectiondepth", "title": "转到前视图，同一屏幕位置应选到 15。回顶视图，框选穿过前后表面", "start": 14.05, "end": 18.75}, {"id": "E05N-06", "group": "selectiondepth", "title": "仅内部 → 框选得到中心节点 14。切到内外全部，框选得到三个节点", "start": 18.75, "end": 23.05}, {"id": "E05N-07", "group": "selectiondepth", "title": "关闭最近优先。悬停检查三个候选，单击进入逐个确认，原选区暂时保留", "start": 23.05, "end": 26.35}, {"id": "E05N-08", "group": "selectiondepth", "title": "下一个 → 中心 14 → 底面 5。上一个返回 14，按 Esc 放弃候选", "start": 26.35, "end": 30.25}, {"id": "E05N-09", "group": "selectiondepth", "title": "单击中心，右键菜单选下一个，按中键确认节点 14，仍处在选区页", "start": 30.25, "end": 33.65}, {"id": "E05N-10", "group": "selectiondepth", "title": "按 Shift 单击中心，确定追加顶面 23。再用 Ctrl 选中底面 5，取消候选", "start": 33.65, "end": 38.25}, {"id": "E05N-11", "group": "selectiondepth", "title": "按 Ctrl 逐个确认移除节点 23，再按 Shift 恢复。中键完成选区", "start": 38.25, "end": 41.7}, {"id": "E05N-12", "group": "selectiondepth", "title": "恒定 CF3 输入 −8 N，确认两个不同深度的点源各承受 −8 N", "start": 41.7, "end": 44.1}, {"id": "E05N-13", "group": "selectiondepth", "title": "保存重开，载荷管理器核对两个节点。取消修改，交换 → MCP 只读自测", "start": 44.1, "end": 54.35}]}, docs={"selectiondepth": "<h1 id=\"e05n-集中力的内外节点与重叠候选\">E05N　集中力的内外节点与重叠候选<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"../../tests/fixtures/cae/e05-depth.inp\">立方体试件<\/a> · <a href=\"checks.txt\">巡览与 MCP 回执<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余工作<\/a><\/p>\n<p>对照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfiltersposition.htm\">位置筛选<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm\">逐个确认候选<\/a>。此例的八个实体单元共用 27 个节点。自由表面上有 26 个节点，唯一的内部节点为 14。底面节点 5 位于外表面，从顶视图看它被顶面挡住。<\/p>\n<h2 id=\"定位与选择\">定位与选择<\/h2>\n<ol type=\"1\">\n<li>文件 → 导入模型，选择 e05-depth.inp。源弹性模量选 MPa，确认。使用视口左侧的顶视图和适配窗口。顶面、中心、底面的三个节点在中心重合。<\/li>\n<li>载荷管理器 → 创建，命名 TipPair，选择 Push、力学、集中力，继续。工具栏默认为仅外部、最近优先。未选节点时按中键应继续等待选取。<\/li>\n<li>悬停在立方体中心并单击。切换到前视图并适配，再单击中心应命中 15。回到顶视图并适配。再以中心为基准拖一个小矩形，不包含其他行列。按表核对位置筛选。<\/li>\n<li>选择内外全部，关闭最近优先。悬停应提示三个候选。单击后用下一个查看 14 和 5，用上一个回到 14。核对提示中的编号和三维坐标，节点编号栏应保持原值。按 Esc 放弃，原选区不变。<\/li>\n<li>再次单击中心，在视口右键菜单中选下一个，按中键选定 14。按住 Shift 单击中心，按候选区的确定追加 23。用 Ctrl 检查取消候选不改变选区，再移除 23、用 Shift 恢复。无待确认候选时再按中键进入分量页。<\/li>\n<li>填 CF3 为 −8 N，幅值选恒定，保存重开。编辑 TipPair 检查编号为 14 23，取消编辑。执行交换 → MCP 只读自测。按<a href=\"../MCP跨AI会话使用手册.md\">用例 P<\/a>核对两个点源。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>操作<\/th>\n<th>期望节点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>仅外部，最近优先，单击中心<\/td>\n<td>23<\/td>\n<\/tr>\n<tr>\n<td>仅外部，小矩形<\/td>\n<td>5、23<\/td>\n<\/tr>\n<tr>\n<td>仅内部，小矩形<\/td>\n<td>14<\/td>\n<\/tr>\n<tr>\n<td>内外全部，小矩形<\/td>\n<td>5、14、23<\/td>\n<\/tr>\n<tr>\n<td>关闭最近优先，单击中心并向后切换<\/td>\n<td>23 (1,1,2) → 14 (1,1,1) → 5 (1,1,0)<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"验收边界\">验收边界<\/h2>\n<p>本机单击候选窗口的水平和垂直半宽各为 8 个逻辑像素。按相机深度从前向后排序，深度相同时比较屏幕距离和节点编号。最近优先作用于单击。框选仍贯穿所选范围并按实体内外过滤。用同一相机与显示缩放在双端核对候选及容差。当前用例验证 C3D8 实体网格。高阶网格、非流形拓扑、跨实例共享节点、多视口切换和大模型性能仍待验。两节点的 Z 向输入合计 −16 N，未提交远端求解。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -1,0 +1,104 @@
+{
+  "movie": "E05N.mp4",
+  "sha256": "cf77e8bcb391e48ffb763b848c5a02be84f12c4f1066c157ff004da320c701b3",
+  "groups": [
+    {
+      "id": "selectiondepth",
+      "title": "重叠节点",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05N-01",
+      "group": "selectiondepth",
+      "title": "文件 → 导入模型，打开八单元立方体，源模量选 MPa。核对 27 个节点",
+      "start": 0.0,
+      "end": 4.45
+    },
+    {
+      "id": "E05N-02",
+      "group": "selectiondepth",
+      "title": "顶视图 → 适配窗口。顶面 23、中心 14 和底面 5 在屏幕中心重合",
+      "start": 4.45,
+      "end": 7.95
+    },
+    {
+      "id": "E05N-03",
+      "group": "selectiondepth",
+      "title": "载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成",
+      "start": 7.95,
+      "end": 11.65
+    },
+    {
+      "id": "E05N-04",
+      "group": "selectiondepth",
+      "title": "默认仅外部，悬停预选，单击命中最近的节点 23",
+      "start": 11.65,
+      "end": 14.05
+    },
+    {
+      "id": "E05N-05",
+      "group": "selectiondepth",
+      "title": "转到前视图，同一屏幕位置应选到 15。回顶视图，框选穿过前后表面",
+      "start": 14.05,
+      "end": 18.75
+    },
+    {
+      "id": "E05N-06",
+      "group": "selectiondepth",
+      "title": "仅内部 → 框选得到中心节点 14。切到内外全部，框选得到三个节点",
+      "start": 18.75,
+      "end": 23.05
+    },
+    {
+      "id": "E05N-07",
+      "group": "selectiondepth",
+      "title": "关闭最近优先。悬停检查三个候选，单击进入逐个确认，原选区暂时保留",
+      "start": 23.05,
+      "end": 26.35
+    },
+    {
+      "id": "E05N-08",
+      "group": "selectiondepth",
+      "title": "下一个 → 中心 14 → 底面 5。上一个返回 14，按 Esc 放弃候选",
+      "start": 26.35,
+      "end": 30.25
+    },
+    {
+      "id": "E05N-09",
+      "group": "selectiondepth",
+      "title": "单击中心，右键菜单选下一个，按中键确认节点 14，仍处在选区页",
+      "start": 30.25,
+      "end": 33.65
+    },
+    {
+      "id": "E05N-10",
+      "group": "selectiondepth",
+      "title": "按 Shift 单击中心，确定追加顶面 23。再用 Ctrl 选中底面 5，取消候选",
+      "start": 33.65,
+      "end": 38.25
+    },
+    {
+      "id": "E05N-11",
+      "group": "selectiondepth",
+      "title": "按 Ctrl 逐个确认移除节点 23，再按 Shift 恢复。中键完成选区",
+      "start": 38.25,
+      "end": 41.7
+    },
+    {
+      "id": "E05N-12",
+      "group": "selectiondepth",
+      "title": "恒定 CF3 输入 −8 N，确认两个不同深度的点源各承受 −8 N",
+      "start": 41.7,
+      "end": 44.1
+    },
+    {
+      "id": "E05N-13",
+      "group": "selectiondepth",
+      "title": "保存重开，载荷管理器核对两个节点。取消修改，交换 → MCP 只读自测",
+      "start": 44.1,
+      "end": 54.35
+    }
+  ]
+}

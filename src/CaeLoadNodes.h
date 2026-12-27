@@ -2,22 +2,28 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QPushButton>
 #include <QSet>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVariantMap>
 #include <algorithm>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellPicker.h>
 #include <vtkDataSetMapper.h>
+#include <vtkDataSetSurfaceFilter.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPointData.h>
+#include <vtkPolyData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkUnstructuredGrid.h>
@@ -26,6 +32,8 @@ namespace gmp {
 class CaeNodeTools : public QToolBar {
 public:
   QComboBox *shape = new QComboBox(this), *rule = new QComboBox(this);
+  QComboBox *location = new QComboBox(this);
+  QToolButton *closest = new QToolButton(this);
   explicit CaeNodeTools(QWidget *parent) : QToolBar("选择", parent) {
     setObjectName("caeNodeSelectionTools");
     setMovable(false);
@@ -43,6 +51,19 @@ public:
     rule->setCurrentIndex(1);
     rule->setToolTip("节点中心落在轮廓线上时计为相交");
     addWidget(rule);
+    location->setObjectName("loadNodeLocation");
+    location->setAccessibleName("节点位置");
+    location->addItems({"仅外部", "仅内部", "内外全部"});
+    location->setToolTip(
+        "按实体的自由表面区分内外节点。背面的节点也属于外部。");
+    addWidget(location);
+    closest->setObjectName("loadNodeClosest");
+    closest->setText("最近优先");
+    closest->setToolTip(
+        "点选时优先选择最靠近屏幕的节点。关闭后可逐个确认重叠的候选。");
+    closest->setCheckable(true);
+    closest->setChecked(true);
+    addWidget(closest);
   }
 };
 class CaeNodeOutline : public QWidget {
@@ -76,9 +97,191 @@ class CaeLoadNodes {
   QPoint origin;
   Qt::KeyboardModifiers keys;
   QString digest;
+  // The physical group overlays can split a single solid at its material
+  // interfaces. Extract the skin from all volume cells together, excluding
+  // standalone boundary faces, point groups and orphan nodes.
+  QSet<vtkIdType> exterior;
+  bool classified = false;
+  void classify() {
+    if (classified)
+      return;
+    vtkNew<vtkUnstructuredGrid> solid;
+    solid->SetPoints(mesh->GetPoints());
+    solid->Allocate();
+    for (vtkIdType i = 0; i < mesh->GetNumberOfCells(); ++i) {
+      auto cell = mesh->GetCell(i);
+      if (cell->GetCellDimension() == 3)
+        solid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
+    }
+    if (solid->GetNumberOfCells()) {
+      vtkNew<vtkDataSetSurfaceFilter> skin;
+      skin->SetInputData(solid);
+      skin->PassThroughPointIdsOn();
+      skin->Update();
+      auto original = skin->GetOutput()->GetPointData()->GetArray(
+          skin->GetOriginalPointIdsName());
+      if (original)
+        for (vtkIdType i = 0; i < original->GetNumberOfTuples(); ++i)
+          exterior.insert(vtkIdType(original->GetTuple1(i)));
+    } else {
+      // Every selectable node of a surface or wire lies on its exterior.
+      for (auto it = blocks.cbegin(); it != blocks.cend(); ++it)
+        exterior.insert(it.key());
+    }
+    classified = true;
+  }
+  bool allowed(vtkIdType id, int mode) const {
+    return mode == 2 || (mode == 0) == exterior.contains(id);
+  }
+
+  struct Hit {
+    qint64 tag;
+    QPointF pixel;
+    double depth;
+  };
+  // Reuse the projected positions for hover, clicks and drag selection.
+  // Avoid a full mesh traversal on each mouse move.
+  QHash<QPair<int, int>, QList<Hit>> buckets;
+  vtkMTimeType cameraStamp = 0;
+  QSize screen;
+  static constexpr int bin = 24;
+  void project(QWidget *view, vtkRenderer *renderer) {
+    auto camera = renderer->GetActiveCamera();
+    if (screen == view->size() && cameraStamp == camera->GetMTime())
+      return;
+    buckets.clear();
+    screen = view->size();
+    auto matrix = camera->GetCompositeProjectionTransformMatrix(
+        renderer->GetTiledAspectRatio(), 0, 1);
+    for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+      if (it.value() < 0)
+        continue;
+      double world[4], clip[4];
+      mesh->GetPoint(it.value(), world);
+      world[3] = 1;
+      matrix->MultiplyPoint(world, clip);
+      if (clip[3] <= 0 || clip[2] < 0 || clip[2] > clip[3])
+        continue;
+      QPointF pixel((1 + clip[0] / clip[3]) * screen.width() / 2,
+                    (1 - clip[1] / clip[3]) * screen.height() / 2);
+      if (view->rect().contains(pixel.toPoint()))
+        buckets[{int(pixel.x()) / bin, int(pixel.y()) / bin}].append(
+            {it.key(), pixel, clip[2] / clip[3]});
+    }
+    cameraStamp = camera->GetMTime();
+  }
+  QList<Hit> nearCursor(QPoint pos, int mode) const {
+    QList<Hit> hits;
+    for (int x = pos.x() / bin - 1; x <= pos.x() / bin + 1; ++x)
+      for (int y = pos.y() / bin - 1; y <= pos.y() / bin + 1; ++y) {
+        auto b = buckets.constFind({x, y});
+        if (b == buckets.cend())
+          continue;
+        for (const auto &hit : *b) {
+          auto d = hit.pixel - pos;
+          if (qAbs(d.x()) <= 8 && qAbs(d.y()) <= 8 &&
+              allowed(ids.value(hit.tag), mode))
+            hits.append(hit);
+        }
+      }
+    std::sort(hits.begin(), hits.end(), [&](const Hit &a, const Hit &b) {
+      if (a.depth != b.depth)
+        return a.depth < b.depth;
+      auto da = (a.pixel - pos).manhattanLength(),
+           db = (b.pixel - pos).manhattanLength();
+      return da == db ? a.tag < b.tag : da < db;
+    });
+    return hits;
+  }
+  QList<Hit> candidates;
+  int current = 0;
+  QPointer<CaeNodeOutline> circles;
+  QPointer<QLabel> hint;
+  QPointer<QWidget> prompt;
+  void preview(QWidget *view, const QList<Hit> &hits, bool all) {
+    if (hits.isEmpty()) {
+      hideHint();
+      return;
+    }
+    if (!circles) {
+      circles = new CaeNodeOutline(view);
+      hint = new QLabel(view);
+      hint->setObjectName("loadNodeHint");
+      hint->setAttribute(Qt::WA_TransparentForMouseEvents);
+      hint->setStyleSheet("background:#123853;color:white;padding:4px;border:"
+                          "1px solid #85d6ef;");
+    }
+    circles->setGeometry(view->rect());
+    circles->path.clear();
+    circles->path.setFillRule(Qt::WindingFill);
+    const auto &hit = hits.at(current);
+    if (all) {
+      for (const auto &item : hits)
+        circles->path.addEllipse(item.pixel, 9, 9);
+    } else
+      circles->path.addEllipse(hit.pixel, 9, 9);
+    double xyz[3];
+    mesh->GetPoint(ids.value(hit.tag), xyz);
+    auto text = QString("节点 %1  (%2, %3, %4)")
+                    .arg(hit.tag)
+                    .arg(xyz[0])
+                    .arg(xyz[1])
+                    .arg(xyz[2]);
+    if (all)
+      text = QString("…  %1 个候选").arg(hits.size());
+    else if (cycling())
+      text = QString("%1 / %2   ").arg(current + 1).arg(hits.size()) + text;
+    hint->setText(text);
+    hint->adjustSize();
+    hint->move(qBound(0, int(hit.pixel.x()) + 14,
+                      qMax(0, view->width() - hint->width())),
+               qMax(0, int(hit.pixel.y()) - hint->height() - 9));
+    circles->show();
+    circles->update();
+    hint->show();
+    hint->raise();
+  }
+  void hideHint() {
+    if (hint)
+      hint->hide();
+    if (circles)
+      circles->hide();
+  }
 
 public:
-  ~CaeLoadNodes() { cancelDrag(); }
+  ~CaeLoadNodes() {
+    cancelDrag();
+    clearChoice();
+    delete hint.data();
+    delete circles.data();
+  }
+  bool cycling() const { return !candidates.empty(); }
+  void leave() {
+    if (!cycling())
+      hideHint();
+  }
+  void clearChoice() {
+    candidates.clear();
+    current = 0;
+    hideHint();
+    if (prompt)
+      prompt->hide();
+  }
+  void cycle(QWidget *view, int delta) {
+    if (!cycling())
+      return;
+    current = (current + delta + candidates.size()) % candidates.size();
+    preview(view, candidates, false);
+  }
+  void accept(QLineEdit *field, QString &message) {
+    if (!cycling())
+      return;
+    auto tag = candidates.at(current).tag;
+    clearChoice();
+    applyHits({tag}, field, message);
+  }
+  void setPrompt(QWidget *row) { prompt = row; }
+
   bool cancelDrag() {
     bool active = !band.isNull();
     delete band.data();
@@ -172,7 +375,37 @@ public:
       finishing = false;
       return true;
     }
+    if (cycling() && (screen != view->size() ||
+                      cameraStamp != renderer->GetActiveCamera()->GetMTime())) {
+      clearChoice();
+      message = "视角已变化，请重新选择节点";
+      return true;
+    }
+    if (cycling()) {
+      if (press && middle) {
+        accept(field, message);
+        finishing = true;
+      } else if (press && event->button() == Qt::RightButton && prompt) {
+        auto menu = new QMenu(prompt);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto b : prompt->findChildren<QPushButton *>())
+          menu->addAction(b->text(), b, &QPushButton::click);
+        menu->popup(event->globalPosition().toPoint());
+      }
+      return true;
+    }
+    int mode = tools.location->currentIndex();
+    if (!band && type == QEvent::MouseMove &&
+        event->buttons() == Qt::NoButton) {
+      if (mode != 2)
+        classify();
+      project(view, renderer);
+      const auto nearby = nearCursor(pos, mode);
+      preview(view, nearby, nearby.size() > 1 && !tools.closest->isChecked());
+      return false;
+    }
     if (press && left && polygon.isEmpty()) {
+      hideHint();
       cancelDrag();
       origin = pos;
       keys = event->modifiers();
@@ -185,14 +418,15 @@ public:
         !polygon.isEmpty() ||
         (pos - origin).manhattanLength() >= QApplication::startDragDistance();
     auto &path = band->path;
+    if (polygon.size() < 3 && !polygon.empty() && press && middle) {
+      finishing = true;
+      message = "多边形至少需要三个顶点，请继续单击添加顶点";
+      return true;
+    }
     path.clear();
     if (!polygon.isEmpty()) {
       if (press && middle) {
         finishing = true;
-        if (polygon.size() < 3) {
-          message = "多边形至少需要三个顶点，请继续单击添加顶点";
-          return true;
-        }
       } else if (press && left) {
         if (pos != polygon.last())
           polygon << pos;
@@ -247,44 +481,37 @@ public:
     const int rule = tools.rule->currentIndex();
     delete band.data();
     polygon.clear();
-    // Project once per gesture in logical pixels, independent of Retina scale.
-    auto matrix =
-        renderer->GetActiveCamera()->GetCompositeProjectionTransformMatrix(
-            renderer->GetTiledAspectRatio(), 0, 1);
+    if (mode != 2)
+      classify();
+    project(view, renderer);
     QSet<qint64> hits;
-    double nearest = 100., depth = 2.;
-    for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
-      if (it.value() < 0)
-        continue;
-      double world[4], clip[4];
-      mesh->GetPoint(it.value(), world);
-      world[3] = 1;
-      matrix->MultiplyPoint(world, clip);
-      if (clip[3] <= 0 || clip[2] < 0 || clip[2] > clip[3])
-        continue;
-      QPointF pixel((1 + clip[0] / clip[3]) * view->width() / 2,
-                    (1 - clip[1] / clip[3]) * view->height() / 2);
-      if (drag) {
-        if (!view->rect().contains(pixel.toPoint()))
-          continue;
-        bool crossing = edge.contains(pixel);
-        bool match = crossing ? (rule == 1 || rule == 2 || rule == 3)
-                     : area.contains(pixel) ? rule <= 1
-                                            : rule >= 3;
-        if (match)
-          hits.insert(it.key());
-      } else {
-        auto diff = pixel - pos;
-        double d = QPointF::dotProduct(diff, diff);
-        auto z = clip[2] / clip[3];
-        if (d < nearest || (d == nearest && z < depth)) {
-          hits = {it.key()};
-          nearest = d;
-          depth = z;
+    if (drag) {
+      for (auto it = buckets.cbegin(); it != buckets.cend(); ++it)
+        for (const auto &hit : *it) {
+          if (!allowed(ids.value(hit.tag), mode))
+            continue;
+          bool crossing = edge.contains(hit.pixel);
+          bool match = crossing ? (rule == 1 || rule == 2 || rule == 3)
+                       : area.contains(hit.pixel) ? rule <= 1
+                                                  : rule >= 3;
+          if (match)
+            hits.insert(hit.tag);
         }
+    } else {
+      auto nearby = nearCursor(pos, mode);
+      if (nearby.size() > 1 && !tools.closest->isChecked() && prompt) {
+        candidates = nearby;
+        prompt->show();
+        prompt->window()->adjustSize();
+        cycle(view, 0);
+        message =
+            "候选节点重叠。上一个或下一个切换，确定或中键选定，Esc 放弃。";
+        return true;
       }
+      if (!nearby.empty())
+        hits.insert(nearby.first().tag);
     }
-    // A click inside a coarse element can be farther than ten logical
+    // A click inside a coarse element can be farther than eight logical
     // pixels from its nearest vertex. Snap on that face as for a moment.
     if (!drag && hits.isEmpty()) {
       auto size = renderer->GetSize();
@@ -292,7 +519,7 @@ public:
                        size[1] - 1 - double(pos.y()) * size[1] / view->height(),
                        0, renderer)) {
         auto id = picker->GetPointId();
-        if (id >= 0 && blocks.contains(id)) {
+        if (id >= 0 && blocks.contains(id) && allowed(id, mode)) {
           auto tag =
               qint64(mesh->GetPointData()->GetArray("node_tag")->GetTuple1(id));
           if (ids.value(tag, -1) == id)
@@ -300,13 +527,19 @@ public:
         }
       }
     }
+    applyHits(hits, field, message);
+    return true;
+  }
+
+private:
+  void applyHits(const QSet<qint64> &hits, QLineEdit *field, QString &message) {
     if (hits.isEmpty()) {
       if (!(keys & (Qt::ShiftModifier | Qt::ControlModifier))) {
         field->clear();
         message = "已清空选区，请点选或拖选节点";
       } else
         message = "未命中节点，保留原选区";
-      return true;
+      return;
     }
     QSet<qint64> selected;
     if (keys & (Qt::ControlModifier | Qt::ShiftModifier))
@@ -325,7 +558,7 @@ public:
     auto text = labels.join(' ');
     if (text.size() > field->maxLength()) {
       message = "选区超过编号栏容量，请缩小范围或改用已有集合";
-      return true;
+      return;
     }
     field->setText(text);
     if (!list.empty() && resolve(text).isEmpty())
@@ -333,7 +566,7 @@ public:
     else
       message = QString("已选节点 %1 个 · Shift 追加，Ctrl 移除，中键完成")
                     .arg(list.size());
-    return true;
+    return;
   }
 };
 } // namespace gmp

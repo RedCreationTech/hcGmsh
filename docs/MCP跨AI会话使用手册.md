@@ -370,6 +370,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 预期节点 4、5 分别位于 (0, 0, 1) 和 (0, 0.5, 1)，各施加 (12, 0, −3) N，合力 (24, 0, −6) N。载荷没有 node_set 字段。若网格已变化，请在当前网格重新选择节点后再复核。
 
+### P　核对同一屏幕位置下的两个受力节点
+
+按 [E05N 重叠节点](p0-e05n/verification.md)创建集中力 TipPair，保存重开后向另一会话发送指令。
+
+> 用 cae_session_get 检查模型 e05-depth，使用 cae_model_read 只读查看 TipPair 的 components 和 node_targets。列出每个编号、三维坐标和所属实体，确认没有选中底面节点 5，核对 Z 向合力。不要修改模型或提交作业。
+
+应读到 14 (1,1,1) 和 23 (1,1,2)，各自受力 (0,0,−8) N，合力 (0,0,−16) N。顶视图中这两个节点投影重合，验收以编号和三维坐标为准。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

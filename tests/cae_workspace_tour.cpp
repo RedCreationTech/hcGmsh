@@ -67,7 +67,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "momentamplitude",
                               "multipleamplitudes",
                               "viewportnodes",
-                              "selectionshapes"}[scenario],
+                              "selectionshapes",
+                              "selectiondepth"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -99,7 +100,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 24   ? "E05M"
+      qInfo().noquote() << (scenario == 25   ? "E05N"
+                            : scenario == 24 ? "E05M"
                             : scenario == 23 ? "E05L"
                             : scenario == 22 ? "E05K"
                             : scenario == 21 ? "E05J"
@@ -591,7 +593,8 @@ $EndElements
     return;
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
-      scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24) {
+      scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
+      scenario == 25) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -603,21 +606,38 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
-    if (scenario == 23 || scenario == 24) {
-      mark("文件 → 导入模型，打开双四面体，源模量选 MPa。顶端节点没有预建集合");
-      importDeck(src, "e05-moment.inp");
-      select("inpModelE", 2);
-      button("inpModelOk");
-      wait(930);
-      auto groups = mesh_snapshot_.group_names(0);
-      check(groups == QStringList{"BASE"} && !child_count("Loads"),
-            "node fixture " + groups.join(","));
-      mark("分析步管理器 → 启用连续求解，四个静力步依次传递同一载荷");
-      module(6);
-      button("caeSteps");
-      auto join = get("caeJoin");
-      click(join, {9, join->height() / 2});
-      button("caeClose");
+    if (scenario == 23 || scenario == 24 || scenario == 25) {
+      if (scenario == 25) {
+        mark("文件 → 导入模型，打开八单元立方体，源模量选 MPa。核对 27 个节点");
+        importDeck(src, "e05-depth.inp");
+        select("inpModelE", 2);
+        button("inpModelOk");
+        wait(920);
+        check(viewer_->mesh_grid_ &&
+                  viewer_->mesh_grid_->GetNumberOfPoints() == 27,
+              "depth grid");
+        mark("顶视图 → 适配窗口。顶面 23、中心 14 和底面 5 在屏幕中心重合");
+        button("stageTool_top");
+        button("stageTool_fit");
+        wait(870);
+      } else {
+        mark("文件 → 导入模型，打开双四面体，源模量选 "
+             "MPa。顶端节点没有预建集合");
+        importDeck(src, "e05-moment.inp");
+        select("inpModelE", 2);
+        button("inpModelOk");
+        wait(930);
+        auto groups = mesh_snapshot_.group_names(0);
+        check(groups == QStringList{"BASE"} && !child_count("Loads"),
+              "node fixture " + groups.join(","));
+        mark("分析步管理器 → 启用连续求解，四个静力步依次传递同一载荷");
+        module(6);
+        button("caeSteps");
+        auto join = get("caeJoin");
+        click(join, {9, join->height() / 2});
+        button("caeClose");
+      }
+      const auto groups = mesh_snapshot_.group_names(0);
       module(8);
       button("caeLoads");
       auto createForce = [&] {
@@ -668,6 +688,155 @@ $EndElements
       done();
       check(message().contains("节点") && field().isEmpty(),
             "empty selection " + message());
+      if (scenario == 25) {
+        auto center = view->rect().center();
+        auto closest = qobject_cast<QAbstractButton *>(get("loadNodeClosest"));
+        auto scope = qobject_cast<QComboBox *>(get("loadNodeLocation"));
+        check(closest->isChecked() && scope->currentIndex() == 0,
+              "location defaults");
+        auto expect = [&](QString ids) {
+          check(field() == ids,
+                "expected " + ids + " got " + field() + " " + message());
+        };
+        auto drag = [&] {
+          event(QEvent::MouseButtonPress, center - QPoint(18, 18),
+                Qt::LeftButton, {});
+          event(QEvent::MouseMove, center + QPoint(18, 18), Qt::LeftButton, {});
+          wait(820);
+          event(QEvent::MouseButtonRelease, center + QPoint(18, 18),
+                Qt::LeftButton, {});
+          wait(620);
+        };
+        auto hover = [&] {
+          event(QEvent::MouseMove, center, Qt::NoButton, {});
+          wait(650);
+          return qobject_cast<QLabel *>(get("loadNodeHint"))->text();
+        };
+        mark("默认仅外部，悬停预选，单击命中最近的节点 23");
+        check(hover().contains("23"), "front preview");
+        pick(center);
+        expect("23");
+        mark("转到前视图，同一屏幕位置应选到 15。回顶视图，框选穿过前后表面");
+        button("stageTool_front");
+        button("stageTool_fit");
+        pick(center);
+        expect("15");
+        button("stageTool_top");
+        button("stageTool_fit");
+        drag();
+        expect("5 23");
+        mark("仅内部 → 框选得到中心节点 14。切到内外全部，框选得到三个节点");
+        select("loadNodeLocation", 1);
+        drag();
+        expect("14");
+        select("loadNodeLocation", 2);
+        drag();
+        expect("5 14 23");
+        mark(
+            "关闭最近优先。悬停检查三个候选，单击进入逐个确认，原选区暂时保留");
+        button("loadNodeClosest");
+        check(hover().contains("3 个候选"), "ambiguous hover");
+        pick(center);
+        auto candidate = [&](int id) {
+          auto hint = qobject_cast<QLabel *>(get("loadNodeHint"))->text();
+          check(hint.contains("节点 " + QString::number(id) + " ") &&
+                    get("loadNodeAccept")->isVisible(),
+                "candidate " + hint);
+          wait(650);
+        };
+        candidate(23);
+        button("caeContinue");
+        check(message().contains("候选"), "unfinished choice must not advance");
+        expect("5 14 23");
+        mark("下一个 → 中心 14 → 底面 5。上一个返回 14，按 Esc 放弃候选");
+        button("loadNodeNext");
+        candidate(14);
+        button("loadNodeNext");
+        candidate(5);
+        button("loadNodePrevious");
+        candidate(14);
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(view, &esc);
+        expect("5 14 23");
+        mark("单击中心，右键菜单选下一个，按中键确认节点 14，仍处在选区页");
+        pick(center);
+        pick(center, Qt::NoModifier, Qt::RightButton);
+        auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        check(menu && menu->actions().size() == 4 &&
+                  menu->actions().at(1)->text() == "下一个",
+              "node choice menu");
+        auto target = menu->actionGeometry(menu->actions().at(1)).center();
+        click(menu, target);
+        candidate(14);
+        done();
+        expect("14");
+        mark("按 Shift 单击中心，确定追加顶面 23。再用 Ctrl 选中底面 "
+             "5，取消候选");
+        pick(center, Qt::ShiftModifier);
+        candidate(23);
+        button("loadNodeAccept");
+        expect("14 23");
+        pick(center, Qt::ControlModifier);
+        button("loadNodePrevious");
+        candidate(5);
+        button("loadNodeCancel");
+        expect("14 23");
+        mark("按 Ctrl 逐个确认移除节点 23，再按 Shift 恢复。中键完成选区");
+        pick(center, Qt::ControlModifier);
+        button("loadNodeAccept");
+        expect("14");
+        pick(center, Qt::ShiftModifier);
+        button("loadNodeAccept");
+        expect("14 23");
+        done();
+        mark("恒定 CF3 输入 −8 N，确认两个不同深度的点源各承受 −8 N");
+        select("caeAmplitude", 0);
+        input("caeValue", "-8");
+        button("caeOK");
+        button("caeClose");
+        auto verifyDepth = [&] {
+          auto def = params("Loads");
+          auto targets = def["node_targets"].toMap();
+          auto out = MooseInputGenerator::generate(generator_input());
+          check(child_count("Loads") == 1 && def["components"] == "0 0 -8" &&
+                    targets.keys() == QStringList{"14", "23"} &&
+                    targets["14"].toMap()["point"] == "1 1 1" &&
+                    targets["23"].toMap()["point"] == "1 1 2" &&
+                    out.errors.empty() &&
+                    out.loads.count("type = ConstantPointSource") == 2 &&
+                    out.loads.count("value = -8") == 2 &&
+                    out.loads.contains("point = '1 1 1'") &&
+                    out.loads.contains("point = '1 1 2'"),
+                "depth inputs " + out.errors.join(",") + out.loads);
+          return out.loads;
+        };
+        auto before = verifyDepth();
+        mark("保存重开，载荷管理器核对两个节点。取消修改，交换 → MCP 只读自测");
+        check(save_project(project_path_) && load_project(project_path_) &&
+                  before == verifyDepth(),
+              "reload");
+        module(8);
+        button("caeLoads");
+        cell(0, 3);
+        button("caeEdit");
+        expect("14 23");
+        wait(920);
+        button("caeCancel");
+        button("caeClose");
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        module(8);
+        button("caeExchange");
+        checkBridge();
+        button("caeClose");
+        qInfo("E05N PASS viewpoint change, context menu, depth order, "
+              "exterior/interior/all, hover, "
+              "cycle, Escape, OK, middle, Shift, Ctrl, reloaded two sources "
+              "and MCP");
+        qInfo("cae_ui_e05_selection_depth PASS");
+        return;
+      }
       auto a = project(0), b = project(.5);
       if (scenario == 24) {
         auto drag = [&](QPoint start, QPoint end,

@@ -1745,6 +1745,32 @@ class CaeWorkspace : public QObject {
         items.prepend("全部实体");
       return items;
     };
+    auto prompt = new QWidget(box);
+    prompt->setObjectName("loadNodePrompt");
+    auto cycleRow = new QHBoxLayout(prompt);
+    cycleRow->setContentsMargins(0, 0, 0, 0);
+    l->insertWidget(2, prompt);
+    prompt->hide();
+    button(cycleRow, "上一个", "loadNodePrevious", [this] {
+      if (loadNodes)
+        loadNodes->cycle(v->vtk_widget_, -1);
+    });
+    button(cycleRow, "下一个", "loadNodeNext", [this] {
+      if (loadNodes)
+        loadNodes->cycle(v->vtk_widget_, 1);
+    });
+    button(cycleRow, "确定", "loadNodeAccept", [=] {
+      if (!loadNodes)
+        return;
+      QString message;
+      loadNodes->accept(firstNode, message);
+      notice(message);
+    });
+    button(cycleRow, "取消", "loadNodeCancel", [this] {
+      if (loadNodes)
+        loadNodes->clearChoice();
+      notice("已放弃候选，保留原选区");
+    });
     auto paint = [=] {
       if (usingSet()) {
         colorRegions(setPicker->currentText(), "", true, false, false, true);
@@ -1758,6 +1784,7 @@ class CaeWorkspace : public QObject {
                            : zone->currentText();
           loadNodes = std::make_unique<CaeLoadNodes>(v->mesh_grid_, targets,
                                                      block, meshHash);
+          loadNodes->setPrompt(prompt);
           selectedNodes(true);
           v->renderer_->AddActor(loadNodes->actor());
           v->render_window_->Render();
@@ -1949,10 +1976,26 @@ class CaeWorkspace : public QObject {
       if (selecting && !nodeTools) {
         nodeTools = new CaeNodeTools(w);
         w->addToolBar(Qt::TopToolBarArea, nodeTools);
+        auto reset = [this] {
+          if (loadNodes) {
+            loadNodes->cancelDrag();
+            loadNodes->clearChoice();
+          }
+        };
+        connect(nodeTools->closest, &QToolButton::toggled, box, [=](bool on) {
+          reset();
+          notice(on ? "单击选择最靠近屏幕的节点"
+                    : "单击重叠节点，逐个预览并确认。中键确认候选，再按中键完成"
+                      "。");
+        });
+        connect(nodeTools->location, &QComboBox::currentIndexChanged, box, [=] {
+          reset();
+          notice("选择范围 · " + nodeTools->location->currentText() +
+                 "。原选区保留，Shift 追加，Ctrl 移除。");
+        });
         for (auto c : {nodeTools->shape, nodeTools->rule})
           connect(c, &QComboBox::currentIndexChanged, box, [=] {
-            if (loadNodes)
-              loadNodes->cancelDrag();
+            reset();
             notice(nodeTools->shape->currentIndex() == 2
                        ? "拖出首边，单击其余顶点，中键闭合多边形，再按中键完成"
                          "选择。"
@@ -2076,6 +2119,10 @@ class CaeWorkspace : public QObject {
       }
       if (*phase == 1 && (usingSet() ? setPicker : zone)->currentIndex() < 0) {
         notice(usingSet() ? "请选择有效节点集" : "没有有效区域");
+        return;
+      }
+      if (*phase == 1 && loadNodes && loadNodes->cycling()) {
+        notice("请先确定或取消候选节点");
         return;
       }
       if (*phase == 1 && viewportNodes() && selectedNodes().empty()) {
@@ -2261,8 +2308,19 @@ class CaeWorkspace : public QObject {
         dismissGroup();
       return true;
     }
+    if (pickNode && loadNodes && loadNodes->cycling() &&
+        e->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape &&
+        (o == v->vtk_widget_ || o == box ||
+         box->isAncestorOf(qobject_cast<QWidget *>(o)))) {
+      loadNodes->clearChoice();
+      notice("已放弃候选，保留原选区");
+      return true;
+    }
     if (o != v->vtk_widget_)
       return false;
+    if (loadNodes && e->type() == QEvent::Leave)
+      loadNodes->leave();
     if (groupView && box && box->isVisible())
       return groupView->eventOnView(v->vtk_widget_, e);
     if (!picking || !box)

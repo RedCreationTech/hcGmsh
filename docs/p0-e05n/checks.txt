@@ -1,0 +1,8 @@
+cae_ui_e05_selection_depth
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+E05N PASS viewpoint change, context menu, depth order, exterior/interior/all, hover, cycle, Escape, OK, middle, Shift, Ctrl, reloaded two sources and MCP
+cae_ui_e05_selection_depth PASS
+
+MCP 只读自测通过 · 握手、工具清单、会话和 15 个对象一致 · 版本 2
+E05M PASS circle addition, blank clear, five region rules, polygon vertices, Escape, middle completion, reload and MCP
+cae_ui_e05_selection_shapes PASS
