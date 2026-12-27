@@ -20,6 +20,7 @@ struct InpAnalysis {
     int first, last, step;
     double magnitude;
     QString amplitude;
+    bool ramp = false;
   };
   struct Force {
     QString set;
@@ -40,7 +41,7 @@ struct InpAnalysis {
     if (steps.size() < 2)
       return false;
     for (const auto &bc : restraints)
-      if (!bc.amplitude.isEmpty())
+      if (bc.ramp || !bc.amplitude.isEmpty())
         return true;
     return false;
   }
@@ -398,11 +399,15 @@ struct InpAnalysis {
         return unsupported("找不到位移幅值 " + bc.amplitude);
     QString ramp;
     for (auto &bc : result.restraints) {
+      // Keep a target value, including return-to-zero, in the editable
+      // history. The preceding end value is only known at projection time.
+      if (result.steps.size() > 1 && bc.step >= 0 && bc.amplitude.isEmpty()) {
+        bc.ramp = true;
+        continue;
+      }
       if (bc.magnitude == 0 && bc.amplitude.isEmpty())
         continue;
       if (bc.amplitude.isEmpty()) {
-        if (result.steps.size() != 1)
-          return unsupported("多步非零位移需要显式表格幅值");
         // Abaqus/Standard ramps displacement even for *STEP, AMPLITUDE=STEP.
         if (ramp.isEmpty()) {
           ramp = "Ramp";

@@ -738,8 +738,8 @@ public:
                                                   : series.revisions.last();
               require(analysis.restraints.at(last).step < bc.step,
                       "同一步重复约束节点自由度 · " + bc.set);
-              require(!bc.amplitude.isEmpty(),
-                      "跨步重定义位移需要显式表格幅值 · " + bc.set);
+              require(bc.ramp || !bc.amplitude.isEmpty(),
+                      "跨步重定义位移需要斜坡或表格幅值 · " + bc.set);
               series.revisions << record;
               continue;
             }

@@ -1,0 +1,8 @@
+cae_ui_e07_displacement_ramp
+E07I PASS 4 steps, 9 DOFs, 5 time windows, ramp hold reverse reset, Drift handoff, cancel, edit, single and combined preview, reload
+MCP 只读自测通过 · 握手、工具清单、会话和 19 个对象一致 · 版本 1
+cae_ui_e07_displacement_ramp PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07I PASS default ramp despite STEP, return to zero, propagated local end, total interpolation, changed duration, suppression and unknown prior rejection
+Test Passed.

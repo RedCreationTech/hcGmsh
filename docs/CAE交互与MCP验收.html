@@ -203,6 +203,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e02i/index.html#E02I-01">E02I 00:00.00～01:28.60</a> 让样条内部与线、圆、弧、另一条样条相切，拖动线段，撤销重做后重开</td>
 <td>按<a href="p0-e02i/verification.md">草图数据</a>核对切点移动、切向、固定冲突和 MCP 参数回读</td>
 </tr>
+<tr>
+<td>32</td>
+<td>按 <a href="p0-e07i/index.html#E07I-01">E07I 00:00.00～00:33.45</a> 导入<a href="../tests/fixtures/cae/e07-ramp.inp">四步位移</a>，取消回零步修改，编辑 Push 的 U2 为 0.003</td>
+<td>按<a href="p0-e07i/verification.md">四步终值表</a>核对保持、反向和回零、U3 曲线交接，复查单步与连续输入、重开及 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -219,7 +224,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～31 逐行复制</td>
+<td>01～32 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -349,7 +354,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07g/E07G.mp4">整片播放</a>　<a href="p0-e07g/timeline.json">时间索引</a></small></article><article><span>E07H</span><h2>同集重复指派</h2>
         <small>1 章　·　6 段　·　约 00:31</small>
         <p>同一个单元集先钢后铜，逐行检查覆盖、抑制、恢复与预检。</p><a href="p0-e07h/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07h/E07H.mp4">整片播放</a>　<a href="p0-e07h/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07h/E07H.mp4">整片播放</a>　<a href="p0-e07h/timeline.json">时间索引</a></small></article><article><span>E07I</span><h2>多步位移默认斜坡</h2>
+        <small>1 章　·　8 段　·　约 00:33</small>
+        <p>加载、保持、反向和回零，修改目标、按步预览、连续输入与重开。</p><a href="p0-e07i/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07i/E07I.mp4">整片播放</a>　<a href="p0-e07i/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -657,6 +665,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07h/index.html">E07H 实录</a> · <a href="p0-e07h/verification.md">复测</a></td>
 <td>同一单元集重复指派实体截面，保留源行号与指派次序，核对最后生效的材料、抑制恢复、预检、重开及 MCP。未提交求解。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07i/index.html">E07I 实录</a> · <a href="p0-e07i/verification.md">复测</a></td>
+<td>四步位移斜坡。修改首步后复核保持、反向、回零和总时间幅值衔接。单步与连续输入、重开和 MCP 已验，未提交求解。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -730,7 +743,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、非线性材料、其他分析过程、局部方向、非表格幅值、转角、多步位移隐式斜坡与整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、非线性材料、其他分析过程、局部方向、非表格幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

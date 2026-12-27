@@ -1,6 +1,7 @@
 #include "../src/CaeHistory.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
+#include "../src/StepView.h"
 #include "gmp/InputWorkflow.h"
 #include "gmp/MooseMappingRegistry.h"
 #include "gmp/ThermalPrism.h"
@@ -623,7 +624,15 @@ int main(int argc, char** argv) {
     CHECK(
         !InpAnalysis::read(bad.replace("op=MOD", "op=NEW")).warning.isEmpty());
     bad = input;
-    CHECK(!InpAnalysis::read(bad.replace(",amplitude=Release", ""))
+    // Omitted amplitude now means a ramp. An explicit reference to a
+    // missing table must still reject the entire analysis.
+    auto omitted = InpAnalysis::read(bad.replace(",amplitude=Release", ""));
+    CHECK(omitted.warning.isEmpty() && omitted.restraints.size() == 6 &&
+          omitted.restraints.last().ramp &&
+          omitted.restraints.last().magnitude == .002);
+    bad = input;
+    CHECK(!InpAnalysis::read(
+               bad.replace(",amplitude=Release", ",amplitude=Missing"))
                .warning.isEmpty());
     qInfo("E07G PASS explicit step and total tables, MOD, missing table and "
           "unsupported NEW");
@@ -646,7 +655,8 @@ int main(int argc, char** argv) {
         "*Step\n*Static\n*Boundary\nTop,1,,bad\n*End Step",
         "*Step\n*Static\n*Boundary\nTop,1,,1\n*Boundary,amplitude=Ramp\nTop,2,,"
         "2\n*End Step",
-        "*Step\n*Static\n*Boundary\nTop,1,,1\n*End Step\n*Step\n*Static\n*End "
+        "*Step\n*Static\n*Boundary\nTop,1,,1\n*End "
+        "Step\n*Step\n*Static\n*Boundary,op=NEW\n*End "
         "Step"}) {
     auto rejected = InpAnalysis::read(invalid);
     CHECK(!rejected.warning.isEmpty() && rejected.amplitudes.empty() &&
@@ -654,5 +664,85 @@ int main(int argc, char** argv) {
   }
   qInfo("E07E PASS displacement ramp, relative table, time span and "
         "unsupported definitions");
+  {
+    auto held = InpAnalysis::read("*Step\n*Static\n*Boundary\nTop,1,,1\n*End "
+                                  "Step\n*Step\n*Static\n*End Step");
+    CHECK(held.warning.isEmpty() && held.steps.size() == 2 &&
+          held.restraints.size() == 1 && held.restraints[0].ramp &&
+          held.amplitudes.empty() && held.switchedBoundaries());
+    QFile f("tests/fixtures/cae/e07-ramp.inp");
+    CHECK(f.open(QIODevice::ReadOnly));
+    auto ramp = InpAnalysis::read(f.readAll());
+    CHECK(ramp.warning.isEmpty() && ramp.steps.size() == 4 &&
+          ramp.switchedBoundaries() && ramp.restraints.size() == 8 &&
+          ramp.amplitudes.size() == 1);
+    CHECK(!ramp.restraints[0].ramp && ramp.restraints[3].ramp &&
+          ramp.restraints[3].magnitude == .002 && !ramp.restraints[4].ramp &&
+          ramp.restraints[5].ramp && ramp.restraints[5].magnitude == -.001 &&
+          ramp.restraints[6].ramp && ramp.restraints[7].ramp &&
+          ramp.restraints[7].magnitude == 0);
+    QList<ProjectModelEntry> source;
+    for (auto name : QStringList{"A", "B", "C"}) {
+      source << ProjectModelEntry{name,
+                                  {},
+                                  name,
+                                  "Steps",
+                                  {},
+                                  {{"type", "Transient"},
+                                   {"_cae_join", name == "A"},
+                                   {"_cae_switch", name == "A"},
+                                   {"_cae_disabled", false},
+                                   {"end_time", name == "B" ? "2" : "1"},
+                                   {"dt", "0.25"},
+                                   {"num_steps", "100"}}};
+    }
+    source << ProjectModelEntry{"f",
+                                {},
+                                "Tab",
+                                "Functions",
+                                {},
+                                {{"type", "PiecewiseLinear"},
+                                 {"_cae_time", "step"},
+                                 {"x", "0 4"},
+                                 {"y", "0 1"}}};
+    QVariantMap condition{{"_cae_start", "A"}, {"type", "FunctionDirichletBC"},
+                          {"function", "Tab"}, {"amplitude_scale", "8"},
+                          {"boundary", "tip"}, {"variable", "disp_y"}};
+    QVariantMap change{{"type", "DirichletBC"},
+                       {"value", "-1"},
+                       {"function", QVariant()},
+                       {"amplitude_scale", QVariant()},
+                       {"displacement_ramp", true}};
+    step_view::setChanges(condition, {{"C", change}});
+    source << ProjectModelEntry{"bc", {}, "Tip", "BC", {}, condition};
+    auto rampTable = [&](QString y, QString x) {
+      QStringList issues;
+      auto result = step_view::project(source, &issues);
+      if (!issues.empty())
+        return false;
+      for (const auto &e : result)
+        if (e.kind == "Functions" && e.params["x"] == x && e.params["y"] == y) {
+          for (const auto &item : result)
+            if (item.kind == "BC" && item.params["function"] == e.name &&
+                !item.params.contains("displacement_ramp"))
+              return true;
+        }
+      return false;
+    };
+    CHECK(rampTable("2 -1", "3 4"));
+    source[3].params["_cae_time"] = "total";
+    CHECK(rampTable("6 -1", "3 4"));
+    source[1].params["end_time"] = "1";
+    CHECK(rampTable("4 -1", "2 3"));
+    source[1].params["_cae_disabled"] = true;
+    CHECK(rampTable("2 -1", "1 2"));
+    source[3].params["type"] = "ParsedFunction";
+    QStringList errors;
+    step_view::project(source, &errors);
+    CHECK(errors.join(" ").contains("斜坡起点"));
+    qInfo("E07I PASS default ramp despite STEP, return to zero, propagated "
+          "local end, total interpolation, changed duration, suppression and "
+          "unknown prior rejection");
+  }
   qInfo("Native prism semantic input contract passed.");
 }

@@ -1,0 +1,69 @@
+{
+  "movie": "E07I.mp4",
+  "sha256": "22b7be02a0ea1ebc0977fa225ecc8b70c678cdafb59ffbd22ea1a98cac1ce091",
+  "groups": [
+    {
+      "id": "ramphistory",
+      "title": "多步位移",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07I-01",
+      "group": "ramphistory",
+      "title": "文件 → 导入 → 模型，打开四步双实体算例，源弹性模量选 MPa",
+      "start": 0.0,
+      "end": 2.75
+    },
+    {
+      "id": "E07I-02",
+      "group": "ramphistory",
+      "title": "逐行核对 Push、Reverse、Reset 的斜坡目标和总时间曲线 Drift",
+      "start": 2.75,
+      "end": 6.05
+    },
+    {
+      "id": "E07I-03",
+      "group": "ramphistory",
+      "title": "边界条件管理器 → TOP 的 U2。保持步传递，反向和回零步均显示已修改",
+      "start": 6.05,
+      "end": 9.05
+    },
+    {
+      "id": "E07I-04",
+      "group": "ramphistory",
+      "title": "查看回零步。大小为零且仍有约束，取消临时修改后核对原输入",
+      "start": 9.05,
+      "end": 13.25
+    },
+    {
+      "id": "E07I-05",
+      "group": "ramphistory",
+      "title": "把 Push 的目标从 0.002 改为 0.003，保持步终值与反向步起点一起更新",
+      "start": 13.25,
+      "end": 18.65
+    },
+    {
+      "id": "E07I-06",
+      "group": "ramphistory",
+      "title": "逐步输入预览 → Reverse，核对 U2 从 0.003 降至负值，U3 从总时间曲线的实际值回零",
+      "start": 18.65,
+      "end": 22.75
+    },
+    {
+      "id": "E07I-07",
+      "group": "ramphistory",
+      "title": "切换连续求解输入，核对第 3 至第 4 秒的回零曲线和分析步启停时间",
+      "start": 22.75,
+      "end": 27.95
+    },
+    {
+      "id": "E07I-08",
+      "group": "ramphistory",
+      "title": "保存重开，复核全部曲线、边界和五个时间窗。通过独立 MCP 进程读取会话",
+      "start": 27.95,
+      "end": 33.45
+    }
+  ]
+}

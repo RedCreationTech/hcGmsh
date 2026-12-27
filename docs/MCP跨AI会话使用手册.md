@@ -322,6 +322,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 应得到 U2 为 0、0.002、0.002、0，编辑后的 U3 为 0、−0.0005、−0.001、−0.002。数值由输入表线性插值，实算场值需另验。
 
+### J　复查四步默认位移斜坡
+
+完成 [E07I 四步位移](p0-e07i/verification.md)第 5 步后，向另一个会话发送下面的要求。
+
+> 用 cae_session_get 确认当前模型是 e07-ramp。用 cae_model_read 只读查看 Steps、BC、Functions，检查四个分析步、九条边界和一条用户幅值。找到 TOP 的 disp_y、disp_z，按分析步 ID 解析 _cae_updates，保留传递项，空值清除旧字段。列出 displacement_ramp、value、function、amplitude_scale 和 Drift 的 _cae_time。斜坡从前一步的实际终值开始，总时间曲线在保持步继续计时。按 0、1、2、3、4 秒给出两个方向的目标位移和状态。缺少证据时标为待核对。不修改会话，不提交作业。
+
+编辑后的 U2 应为 0、0.003、0.003、−0.001、0。U3 应为 0、−0.001、−0.002、0、0。最后一格仍有位移约束。这里只复核输入，实算结果需另验。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

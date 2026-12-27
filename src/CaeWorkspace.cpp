@@ -710,10 +710,17 @@ class CaeWorkspace : public QObject {
       auto in = w->generator_input();
       auto sid = stepId(step->currentText());
       step->setEnabled(!combined->isChecked());
-      if (!combined->isChecked())
+      if (!combined->isChecked()) {
+        bool prior = true;
         for (auto &e : in.entries)
-          if (e.kind == "Steps")
+          if (e.kind == "Steps") {
+            if (e.id == sid)
+              prior = false;
+            if (prior && !e.params.value("_cae_disabled").toBool())
+              e.params["_cae_preview_prior"] = true;
             e.params["_cae_disabled"] = e.id != sid;
+          }
+      }
       auto out = MooseInputGenerator::generate(in);
       pages[0]->setPlainText(out.loads + out.bcs + out.functions);
       pages[1]->setPlainText(out.times + out.aux_kernels + out.postprocessors +
@@ -1606,6 +1613,11 @@ class CaeWorkspace : public QObject {
     auto amp = choice(f, "幅值", "caeAmplitude",
                       QStringList{"恒定"} + names("Functions"),
                       p.value("function", "恒定").toString());
+    if (bc) {
+      amp->addItem("线性斜坡", "ramp");
+      if (p.value("displacement_ramp").toBool())
+        amp->setCurrentIndex(amp->count() - 1);
+    }
     auto firstNode =
         edit(f, "节点编号", "caeFirstNode", p["node_a"].toString());
     auto secondNode =
@@ -1737,7 +1749,14 @@ class CaeWorkspace : public QObject {
           notice("引用的幅值已失效，请重选");
           return;
         }
-        if (amp->currentIndex() > 0) {
+        if (bc && amp->currentData().toString() == "ramp") {
+          if (types[kind->currentIndex()] != "DirichletBC" ||
+              step->currentText() == "Initial") {
+            notice("线性斜坡只用于分析步中的位移分量");
+            return;
+          }
+          patch["displacement_ramp"] = true;
+        } else if (amp->currentIndex() > 0) {
           auto fn = amp->currentText();
           patch["function"] = fn;
           if (bc) {
@@ -1797,10 +1816,11 @@ class CaeWorkspace : public QObject {
         }
         patch["component"] = QString::number(i);
       }
-      for (auto key : {"components", "node_set", "node_targets",
-                       "node_mesh_sha256", "node_a", "node_b", "point",
-                       "point_b", "block", "boundary", "variable", "value",
-                       "factor", "function", "amplitude_scale", "component"})
+      for (auto key :
+           {"components", "node_set", "node_targets", "node_mesh_sha256",
+            "node_a", "node_b", "point", "point_b", "block", "boundary",
+            "variable", "value", "factor", "function", "amplitude_scale",
+            "component", "displacement_ramp"})
         if (!patch.contains(key))
           patch[key] = QVariant();
       storeAt(k, old, n->text().trimmed(), base, patch,
@@ -1839,6 +1859,14 @@ class CaeWorkspace : public QObject {
                        i == 2 && !fixed && type != "NeumannBC" && !pointLoad());
       f->setRowVisible(firstNode, i > 0 && pointLoad() && !usingSet());
       f->setRowVisible(secondNode, i > 0 && type == "Moment");
+      if (bc) {
+        bool showRamp =
+            type == "DirichletBC" && step->currentText() != "Initial";
+        if (auto list = qobject_cast<QListView *>(amp->view()))
+          list->setRowHidden(amp->count() - 1, !showRamp);
+        if (!showRamp && amp->currentData().toString() == "ramp")
+          amp->setCurrentIndex(0);
+      }
       if (pointLoad())
         amp->setCurrentIndex(0);
       back->setVisible(i > 0 && (i == 2 || old.isEmpty()));
@@ -5524,6 +5552,12 @@ class CaeWorkspace : public QObject {
         if (analysis.steps.size() > 1 &&
             (!source->nodalLoads.empty() || analysis.switchedBoundaries()))
           lines << "已启用连续求解和按步切换，生成输入前请核对各步增量控制。";
+        if (std::any_of(analysis.restraints.cbegin(),
+                        analysis.restraints.cend(),
+                        [](const auto &bc) { return bc.ramp; }))
+          lines << "位移 · "
+                   "线性斜坡，从前一步终值过渡到本步目标。未修改时保持终值，回"
+                   "零仍约束该方向。";
         if (!analysis.amplitudes.empty()) {
           ignored.removeAll("*AMPLITUDE");
           lines << "相对表格幅值 · "
@@ -5546,7 +5580,10 @@ class CaeWorkspace : public QObject {
                            .arg(bc.first)
                            .arg(bc.last)
                            .arg(
-                               bc.amplitude.isEmpty()
+                               bc.ramp ? QString("线性斜坡 → %1")
+                                             .arg(QString::number(bc.magnitude,
+                                                                  'g', 16))
+                               : bc.amplitude.isEmpty()
                                    ? QString("固定")
                                    : QString("%1 × %2").arg(
                                          QString::number(bc.magnitude, 'g', 16),
@@ -5651,6 +5688,10 @@ class CaeWorkspace : public QObject {
                {"y", amp.values.join(' ')},
                {"_cae_time", amp.total ? "total" : "step"}});
         auto definition = [](const InpAnalysis::Restraint &bc) -> Data {
+          if (bc.ramp)
+            return {{"type", "DirichletBC"},
+                    {"value", QString::number(bc.magnitude, 'g', 16)},
+                    {"displacement_ramp", true}};
           if (bc.amplitude.isEmpty())
             return {{"type", "DirichletBC"}, {"value", "0"}};
           return {{"type", "FunctionDirichletBC"},
@@ -5669,8 +5710,10 @@ class CaeWorkspace : public QObject {
           for (auto record : series.revisions) {
             const auto &change = source->analysis.restraints.at(record);
             auto patch = definition(change);
-            patch["value"] =
-                QVariant(); // discard a preceding constant Dirichlet value
+            for (auto field :
+                 {"value", "function", "amplitude_scale", "displacement_ramp"})
+              if (!patch.contains(field))
+                patch[field] = QVariant();
             changes[ids.at(change.step)] = patch;
           }
           if (!changes.empty())

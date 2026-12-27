@@ -59,7 +59,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "modelimport",
                               "forcehistory",
                               "displacementhistory",
-                              "repeatsection"}[scenario],
+                              "repeatsection",
+                              "ramphistory"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -91,7 +92,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 17   ? "E07H"
+      qInfo().noquote() << (scenario == 18   ? "E07I"
+                            : scenario == 17 ? "E07H"
                             : scenario == 16 ? "E07G"
                             : scenario == 15 ? "E05F"
                             : scenario == 14 ? "E07D"
@@ -575,7 +577,7 @@ $EndElements
     qInfo("cae_ui_e07_repeat_section PASS");
     return;
   }
-  if (scenario == 16) {
+  if (scenario == 16 || scenario == 18) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -587,6 +589,127 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    if (scenario == 18) {
+      mark("文件 → 导入 → 模型，打开四步双实体算例，源弹性模量选 MPa");
+      importDeck(src, "e07-ramp.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      auto summary = report->toPlainText();
+      check(summary.contains("线性斜坡 → 0.002") &&
+                summary.contains("线性斜坡 → -0.001") &&
+                summary.contains("Drift · 总时间") && summary.contains("回零"),
+            summary);
+      select("inpModelE", 2);
+      mark("逐行核对 Push、Reverse、Reset 的斜坡目标和总时间曲线 Drift");
+      check(report->find("Reverse · 节点集 TOP"), "ramp report");
+      wait(1350);
+      button("inpModelOk");
+      wait(1050);
+      check(child_count("Steps") == 4 && child_count("BC") == 9 &&
+                child_count("Functions") == 1,
+            "ramp tree counts");
+      auto verify = [&](QString target) {
+        auto out = MooseInputGenerator::generate(generator_input());
+        check(out.errors.empty() &&
+                  out.functions.contains("y = '0 " + target + "'") &&
+                  out.functions.contains("y = '" + target + " -0.001'") &&
+                  out.functions.contains("y = '-0.001 0'") &&
+                  out.functions.contains("y = '-0.002 0'") &&
+                  out.functions.contains("x = '3 4'") &&
+                  out.bcs.count("type = FunctionDirichletBC") == 5 &&
+                  out.bcs.count("type = DirichletBC") == 7 &&
+                  !out.bcs.contains("displacement_ramp") &&
+                  out.executioner.count("type = TimePeriod") == 5 &&
+                  out.executioner.contains("start_time = 0\n  end_time = 2\n"),
+              "ramp projection " + out.errors.join(",") + out.functions +
+                  out.bcs + out.executioner);
+        return out;
+      };
+      auto before = verify("0.002");
+      mark("边界条件管理器 → TOP 的 U2。保持步传递，反向和回零步均显示已修改");
+      module(8);
+      button("caeBC");
+      auto chooseCell = [&](int col) {
+        table()->scrollToItem(table()->item(4, col));
+        wait(300);
+        cell(4, col);
+        wait(700);
+        check(table()->currentRow() == 4 && table()->currentColumn() == col,
+              "ramp focus");
+      };
+      chooseCell(4);
+      check(text(4, 2) == "已创建" && text(4, 3) == "已修改" &&
+                text(4, 4) == "已传递" && text(4, 5) == "已修改" &&
+                text(4, 6) == "已修改",
+            "ramp states");
+      auto editor = [&](double target) {
+        button("caeEdit");
+        wait(720);
+        check(
+            qobject_cast<QComboBox *>(get("caeAmplitude"))->currentText() ==
+                    "线性斜坡" &&
+                qobject_cast<QLineEdit *>(get("caeValue"))->text().toDouble() ==
+                    target,
+            "ramp editor");
+      };
+      mark("查看回零步。大小为零且仍有约束，取消临时修改后核对原输入");
+      chooseCell(6);
+      editor(0);
+      input("caeValue", "0.007");
+      button("caeCancel");
+      check(verify("0.002").functions == before.functions, "ramp cancel");
+      mark("把 Push 的目标从 0.002 改为 0.003，保持步终值与反向步起点一起更新");
+      chooseCell(3);
+      editor(.002);
+      input("caeValue", "0.003");
+      wait(740);
+      button("caeOK");
+      button("caeClose");
+      auto after = verify("0.003");
+      mark("逐步输入预览 → Reverse，核对 U2 从 0.003 降至负值，U3 "
+           "从总时间曲线的实际值回零");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 2);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      check(view->toPlainText().contains("y = '-0.002 0'") &&
+                view->find("y = '0.003 -0.001'"),
+            "single preview " + view->toPlainText());
+      wait(1340);
+      mark("切换连续求解输入，核对第 3 至第 4 秒的回零曲线和分析步启停时间");
+      auto box = get("caePreviewCombined");
+      click(box, {9, box->height() / 2});
+      wait(610);
+      check(view->find("y = '-0.001 0'"), "reset preview");
+      wait(1310);
+      qobject_cast<QTabWidget *>(get("caePreviewTabs"))->setCurrentIndex(3);
+      check(qobject_cast<QPlainTextEdit *>(get("caePreview3"))
+                ->find("start_time = 3"),
+            "reset gate");
+      wait(1250);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存重开，复核全部曲线、边界和五个时间窗。通过独立 MCP "
+           "进程读取会话");
+      check(save_project(project_path_) && load_project(project_path_),
+            "ramp reload");
+      auto loaded = verify("0.003");
+      check(loaded.functions == after.functions && loaded.bcs == after.bcs &&
+                loaded.executioner == after.executioner,
+            "ramp reloaded input");
+      qInfo(
+          "E07I PASS 4 steps, 9 DOFs, 5 time windows, ramp hold reverse reset, "
+          "Drift handoff, cancel, edit, single and combined preview, reload");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      module(8);
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("cae_ui_e07_displacement_ramp PASS");
+      return;
+    }
     mark("文件 → 导入 → 模型，选择三步位移算例。加载、保持和卸载各 1 秒");
     importDeck(src, "e07-displacement.inp");
     auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));

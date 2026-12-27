@@ -55,6 +55,7 @@ VOLUMES = [
     ("p0-e07f", "E07F", "重叠截面指派", "导入两个有共同单元的截面集，核对生效顺序、抑制恢复、预检和重开。"),
     ("p0-e07g", "E07G", "三步位移与幅值", "同集位移按方向修改，局部卸载与总时间幅值、重开和集合冲突。"),
     ("p0-e07h", "E07H", "同集重复指派", "同一个单元集先钢后铜，逐行检查覆盖、抑制、恢复与预检。"),
+    ("p0-e07i", "E07I", "多步位移默认斜坡", "加载、保持、反向和回零，修改目标、按步预览、连续输入与重开。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -139,6 +140,7 @@ def build():
                   ROOT / "tests/fixtures/cae/e07-overlap.inp",
                   ROOT / "tests/fixtures/cae/e07-displacement.inp",
                   ROOT / "tests/fixtures/cae/e07-repeat.inp",
+                  ROOT / "tests/fixtures/cae/e07-ramp.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

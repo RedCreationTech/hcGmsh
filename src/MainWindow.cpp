@@ -22099,6 +22099,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p1d_profiles", [this,dir]{run_cae_contract(dir,3);}, this});
   steps.append({"cae_ui_e07_model_import", [this, dir] { run_cae_contract(dir, 14); }, this});
   steps.append({"cae_ui_e07_repeat_section", [this, dir] { run_cae_contract(dir, 17); }, this});
+  steps.append({"cae_ui_e07_displacement_ramp", [this, dir] { run_cae_contract(dir, 18); }, this});
   steps.append({"cae_ui_e07_displacement_history", [this, dir] { run_cae_contract(dir, 16); }, this});
   steps.append({"cae_ui_e05_force_history", [this, dir] { run_cae_contract(dir, 15); }, this});
   steps.append({"cae_ui_r13_transfer", [this, dir] { run_cae_contract(dir, 12); }, this});

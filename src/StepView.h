@@ -491,6 +491,32 @@ inline bool localTable(QVariantMap &table, double start, double end) {
   return true;
 }
 
+// Evaluate the last prescribed value at a change of displacement.
+// Local curves hold their last value from the defining step. Total-time
+// curves keep advancing during propagated steps. No extrapolated slope.
+inline bool displacementEnd(const QVariantMap &p,
+                            const QMap<QString, QVariantMap> &functions,
+                            double localDuration, double totalTime,
+                            double &out) {
+  bool ok = false;
+  if (p.value("type") == "DirichletBC") {
+    out = p.value("value").toDouble(&ok);
+    return ok && std::isfinite(out);
+  }
+  if (p.value("type") != "FunctionDirichletBC")
+    return false;
+  auto table = functions.value(p.value("function").toString());
+  auto end = table.value("_cae_time") == "step" ? localDuration : totalTime;
+  if (table.value("type") != "PiecewiseLinear" || !(end > 0) ||
+      !localTable(table, 0, end))
+    return false;
+  double scale = p.value("amplitude_scale", 1).toDouble(&ok);
+  if (!ok)
+    return false;
+  out = table.value("y").toString().section(' ', -1).toDouble(&ok) * scale;
+  return ok && std::isfinite(out);
+}
+
 struct StepRange {
   double start, end;
 };
@@ -506,6 +532,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
   QSet<QString> used;
   QList<double> time{0.};
   bool switchObjects = false;
+  QList<QPair<QString, double>> priorSteps;
   for (const auto &e : entries) {
     used.insert(e.name);
     if (e.kind == "Functions")
@@ -513,6 +540,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     if (e.kind != "Steps")
       continue;
     all << e.id;
+    if (e.params.value("_cae_preview_prior").toBool())
+      priorSteps.append({e.id, e.params.value("end_time").toDouble()});
     if (e.params.value("_cae_disabled").toBool())
       continue;
     if (live.empty())
@@ -521,8 +550,6 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     live << e.id;
     time << time.last() + e.params.value("end_time").toDouble();
   }
-  if (!switchObjects || live.size() < 2)
-    return projectSingle(entries, issues, sources, mesh);
   QList<ProjectModelEntry> expanded;
   QMap<QString, StepRange> windows;
   int serial = 0;
@@ -534,7 +561,94 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     used.insert(name);
     return name;
   };
-  for (auto e : entries) {
+  // Compile default displacement ramps to step-local tables on a copy.
+  // This also handles an identical target explicitly re-applied after a hold.
+  // Recompute on every projection so an edit to an earlier step propagates.
+  auto prepared = entries;
+  const auto originalCount = entries.size();
+  for (int n = 0; n < originalCount; ++n) {
+    const auto &e = entries[n];
+    if (e.kind != "BC" || !e.params.contains("_cae_start"))
+      continue;
+    if (!e.params.contains("displacement_ramp") &&
+        !e.params.value("_cae_updates")
+             .toString()
+             .contains("displacement_ramp"))
+      continue;
+    auto updates = changes(e.params);
+    auto origin = e.params.value("_cae_start").toString();
+    QVariantMap last;
+    double duration = 0, elapsed = 0;
+    // A per-step preview retains the preceding prescribed values but
+    // produces the selected step's table on its own local time axis.
+    for (const auto &prior : priorSteps) {
+      auto p = at(e.params, all, prior.first);
+      if (p != last || updates.contains(prior.first))
+        duration = prior.second;
+      last = p;
+      elapsed += prior.second;
+    }
+    for (int i = 0; i < live.size(); ++i) {
+      const auto &id = live[i];
+      auto p = at(e.params, all, id);
+      if (i && p == last && !updates.contains(id))
+        continue;
+      auto span = time[i + 1] - time[i];
+      if (p.value("displacement_ramp").toBool()) {
+        bool ok = false;
+        double target = p.value("value").toDouble(&ok), start = 0;
+        const bool carried = !i && origin != id && !updates.contains(id);
+        if (carried)
+          start = target;
+        if (!ok || !std::isfinite(target) || !std::isfinite(span) ||
+            span <= 0 ||
+            (!carried && (i || !priorSteps.empty()) &&
+             !displacementEnd(last, functions, duration, elapsed + time[i],
+                              start))) {
+          if (issues)
+            *issues << e.name + " · "
+                                "无法确定线性斜坡起点或终点，请先定义前一步位移"
+                                "或指定表格幅值";
+          break;
+        }
+        auto name = unique("gmp_ramp_");
+        QVariantMap table{{"type", "PiecewiseLinear"},
+                          {"_cae_time", "step"},
+                          {"x", "0 " + QString::number(span, 'g', 17)},
+                          {"y", QString::number(start, 'g', 16) + " " +
+                                    QString::number(target, 'g', 16)}};
+        functions[name] = table;
+        if (!switchObjects || live.size() < 2)
+          prepared << ProjectModelEntry{e.id + "/" + name, {}, name,
+                                        "Functions",       {}, table};
+        // Replace just the effective definition and retain the original
+        // logical row, names and any later explicit edits.
+        QVariantMap patch = p;
+        patch["type"] = "FunctionDirichletBC";
+        patch["function"] = name;
+        for (auto field : {"value", "amplitude_scale", "displacement_ramp"})
+          patch[field] = QVariant();
+        if (id == origin) {
+          auto &base = prepared[n].params;
+          for (auto it = patch.cbegin(); it != patch.cend(); ++it) {
+            if (it->isNull())
+              base.remove(it.key());
+            else
+              base[it.key()] = *it;
+          }
+        } else {
+          patch["_active"] = true;
+          updates[id] = patch;
+          setChanges(prepared[n].params, updates);
+        }
+      }
+      last = p;
+      duration = span;
+    }
+  }
+  if (!switchObjects || live.size() < 2)
+    return projectSingle(prepared, issues, sources, mesh);
+  for (auto e : prepared) {
     if ((e.kind != "Loads" && e.kind != "BC") ||
         !e.params.contains("_cae_start") ||
         !all.contains(e.params.value("_cae_start").toString())) {
