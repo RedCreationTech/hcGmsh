@@ -80,11 +80,18 @@ void CaeXYWorkspace::resultOptions(
   auto box = new QVBoxLayout(transform);
   auto defaults = new QRadioButton("默认");
   auto user = new QRadioButton("用户指定");
+  auto angular = new QRadioButton("角度");
+  angular->setObjectName("transformAngular");
+  const auto fields = database.value("angular_fields").toStringList();
+  angular->setEnabled(!fields.isEmpty());
+  if (fields.isEmpty())
+    angular->setToolTip("需要实数节点位移 U 或坐标 COORD");
   defaults->setObjectName("transformDefault");
   user->setObjectName("transformUser");
   box->addWidget(new QLabel("变换类型"));
   box->addWidget(defaults);
   box->addWidget(user);
+  box->addWidget(angular);
   // Enter applies only the wildcard filter. Do not propagate it to the
   // default OK button installed by QDialogButtonBox when the dialog opens.
   class NameFilter final : public QLineEdit {
@@ -146,33 +153,49 @@ void CaeXYWorkspace::resultOptions(
               (frame.system == tensor::System::Cylindrical ? "R、θ、Z"
                                                            : "R、θ、φ") +
               "。按节点或形心位置投影，极轴处采用零角方向。";
+    if (angular->isChecked())
+      label = "适用实数节点场 " + fields.join("、") +
+              "。U 显示坐标差，COORD 显示坐标值。θ、φ "
+              "用弧度，模长与变形使用原始矢量。";
     details->setText(label);
   };
   connect(systems, &QListWidget::currentRowChanged, d, describe);
-  connect(user, &QRadioButton::toggled, d, describe);
   systems->setCurrentRow(selected);
-  user->setChecked(saved.target.has_value());
-  defaults->setChecked(!user->isChecked());
-  for (QWidget *control : QList<QWidget *>{filter, systems, include}) {
-    control->setEnabled(user->isChecked());
-    connect(user, &QRadioButton::toggled, control, &QWidget::setEnabled);
-  }
-  connect(filter, &QLineEdit::returnPressed, d, [=] {
-    auto pattern = filter->text().trimmed();
+  auto refresh = [=]() {
+    const bool active = user->isChecked() || angular->isChecked();
+    filter->setEnabled(active);
+    systems->setEnabled(active);
+    include->setEnabled(user->isChecked());
+    auto pattern = filter->property("appliedPattern").toString();
     const auto matcher = QRegularExpression::fromWildcard(
         pattern.isEmpty() ? "*" : pattern, Qt::CaseInsensitive);
     int first = -1;
     for (int i = 0; i < systems->count(); ++i) {
       auto item = systems->item(i);
-      item->setHidden(
-          !matcher.match(item->data(Qt::UserRole).toString()).hasMatch());
+      auto key = item->data(Qt::UserRole).toString();
+      auto system = local.contains(key) ? local.value(key).system
+                                        : available.value(key).system;
+      item->setHidden((angular->isChecked() &&
+                       (!i || system == tensor::System::Cartesian)) ||
+                      !matcher.match(key).hasMatch());
       if (first < 0 && !item->isHidden())
         first = i;
     }
     if (!systems->currentItem() || systems->currentItem()->isHidden())
       systems->setCurrentRow(first);
-    warning->setText(first < 0 ? "没有匹配的坐标系" : "");
+    warning->setText(active && first < 0 ? "没有匹配的坐标系" : "");
+    describe();
+  };
+  connect(filter, &QLineEdit::returnPressed, d, [=] {
+    filter->setProperty("appliedPattern", filter->text().trimmed());
+    refresh();
   });
+  for (auto option : {defaults, user, angular})
+    connect(option, &QRadioButton::toggled, d, [=](bool checked) {
+      if (checked)
+        refresh();
+    });
+  (saved.angular ? angular : saved.target ? user : defaults)->setChecked(true);
   if (transformable)
     tabs->addTab(transform, "变换");
   else
@@ -194,7 +217,7 @@ void CaeXYWorkspace::resultOptions(
       warning->setText("当前数据库已切换，请重新打开结果选项");
       return false;
     }
-    if (transformable && user->isChecked() && systems->currentRow() < 0) {
+    if (transformable && !defaults->isChecked() && systems->currentRow() < 0) {
       tabs->setCurrentWidget(transform);
       warning->setText("请选择坐标系");
       return false;
@@ -202,11 +225,11 @@ void CaeXYWorkspace::resultOptions(
     const auto previous = displayFrames.value(source);
     if (transformable) {
       warning->clear();
-      if (user->isChecked()) {
+      if (!defaults->isChecked()) {
         auto row = systems->currentRow();
         displayFrames[source] = {
             row ? systems->item(row)->data(Qt::UserRole).toString() : QString(),
-            axes.at(row), include->isChecked()};
+            axes.at(row), include->isChecked(), angular->isChecked()};
       } else
         displayFrames.remove(source);
     }

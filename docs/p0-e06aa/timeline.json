@@ -1,0 +1,132 @@
+{
+  "movie": "E06AA.mp4",
+  "sha256": "792709789c355bf4b126f0604090eb98b9cf31dc08e567168b5ec34b072c0dcf",
+  "groups": [
+    {
+      "id": "angular",
+      "title": "节点角度变换",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AA-01",
+      "group": "angular",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06AA-02",
+      "group": "angular",
+      "title": "主变量选择节点位移 U。切到首帧，设置四倍变形显示",
+      "start": 4.05,
+      "end": 7.7
+    },
+    {
+      "id": "E06AA-03",
+      "group": "angular",
+      "title": "绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点",
+      "start": 7.7,
+      "end": 12.2
+    },
+    {
+      "id": "E06AA-04",
+      "group": "angular",
+      "title": "工具 → 坐标系 → 创建。建立圆柱系 Seam，让一组节点跨越方位角的正负 π 分界",
+      "start": 12.2,
+      "end": 17.45
+    },
+    {
+      "id": "E06AA-05",
+      "group": "angular",
+      "title": "先按用户指定投影 U2，读取沿当前切线的位移长度",
+      "start": 17.45,
+      "end": 22.85
+    },
+    {
+      "id": "E06AA-06",
+      "group": "angular",
+      "title": "结果 → 选项 → 变换 → 角度。列表只保留圆柱和球坐标系，星号表示库内坐标系",
+      "start": 22.85,
+      "end": 26.95
+    },
+    {
+      "id": "E06AA-07",
+      "group": "angular",
+      "title": "过滤 Plate* 并回车。直角系不可选，应用时保留先前的角度读数",
+      "start": 26.95,
+      "end": 30.05
+    },
+    {
+      "id": "E06AA-08",
+      "group": "angular",
+      "title": "重新打开选项。试选球坐标系再取消，确认已应用的 Seam 保留",
+      "start": 30.05,
+      "end": 33.45
+    },
+    {
+      "id": "E06AA-09",
+      "group": "angular",
+      "title": "切至主变量 U2 云图。图例标明弧度和 AT，变形仍按四倍全局位移显示",
+      "start": 33.45,
+      "end": 36.55
+    },
+    {
+      "id": "E06AA-10",
+      "group": "angular",
+      "title": "选择 Magnitude。总位移保持长度单位，角度分量不参与模长计算",
+      "start": 36.55,
+      "end": 38.95
+    },
+    {
+      "id": "E06AA-11",
+      "group": "angular",
+      "title": "选择库内圆柱系 Tube。依次查看半径差、方位角差和沿轴位移",
+      "start": 38.95,
+      "end": 47.75
+    },
+    {
+      "id": "E06AA-12",
+      "group": "angular",
+      "title": "切换到库内球坐标系 Sphere，查看 U3 仰角变化，再切至第二帧",
+      "start": 47.75,
+      "end": 52.95
+    },
+    {
+      "id": "E06AA-13",
+      "group": "angular",
+      "title": "主变量改为 COORD。读取当前球半径、方位角和仰角",
+      "start": 52.95,
+      "end": 60.0
+    },
+    {
+      "id": "E06AA-14",
+      "group": "angular",
+      "title": "改选反力 RF1。力保持全局分量，不混入角度。检查字段列表中没有内部数组",
+      "start": 60.0,
+      "end": 63.25
+    },
+    {
+      "id": "E06AA-15",
+      "group": "angular",
+      "title": "切回 U3 符号图，观察第二帧球面仰角差和局部箭头方向",
+      "start": 63.25,
+      "end": 66.25
+    },
+    {
+      "id": "E06AA-16",
+      "group": "angular",
+      "title": "恢复默认。检查 U3 箭头回到全局方向，原位移和反力不变",
+      "start": 66.25,
+      "end": 69.75
+    },
+    {
+      "id": "E06AA-17",
+      "group": "angular",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 69.75,
+      "end": 75.1
+    }
+  ]
+}

@@ -115,6 +115,7 @@ VOLUMES = [
     ("p0-e06x", "E06X", "坐标系管理器与结果树", "两份模拟 ODB。管理会话轴，核对数据库轴原点、高亮及布尔显示、跨库隔离和删除后的方向。"),
     ("p0-e06y", "E06Y", "关闭输出数据库", "三个视口与两份模拟 ODB。核对引用列表、选择性关闭、缓存释放、重开与 MCP 回读。"),
     ("p0-e06z", "E06Z", "圆柱与球坐标系", "按节点与单元形心投影，核对真实变形、单节点随动、复反力、工程应变和复应力。"),
+    ("p0-e06aa", "E06AA", "节点角度变换", "比较切向投影和角度差，逐点核对 U、COORD、反力、跨界与四倍变形显示。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -258,6 +259,7 @@ def build():
                   ROOT / "tests/verify_axes_manager.py",
                   ROOT / "tests/verify_odb_close.py",
                   ROOT / "tests/verify_curved.py",
+                  ROOT / "tests/verify_angular.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

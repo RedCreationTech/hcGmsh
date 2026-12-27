@@ -1,0 +1,7 @@
+cae_ui_e06_angular
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AA PASS angular U, COORD, branch cut, AT labels, unchanged magnitude, RF, scale and MCP
+cae_ui_e06_angular PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.40 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AA PASS 176 contour and 112 symbol samples, 4 crossings, physical warp, RF and magnitude

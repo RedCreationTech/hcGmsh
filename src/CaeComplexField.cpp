@@ -35,6 +35,88 @@ void toLocal(const tensor::Basis &axes, double v[3]) {
     v[j] = vtkMath::Dot(axes[j].data(), world);
 }
 } // namespace
+QString ComplexGeometry::angularLabel(int component) const {
+  if (!angularReady())
+    return {};
+  const bool radians =
+      component == 1 ||
+      (component == 2 && angularSpace->system == tensor::System::Spherical);
+  return QString(radians ? " [rad]\n(AT: %1)" : "\n(AT: %1)").arg(angularName);
+}
+
+#ifdef GMP_ENABLE_GMSH_GUI
+void ComplexGeometry::angularComponents(vtkPolyData *surface) {
+  if (!movingFrame || movingFrame->system == tensor::System::Cartesian)
+    return;
+  auto pose = movingFrame->locate(surface, 1., false);
+  if (!pose)
+    return;
+  auto data = surface->GetPointData();
+  const auto count = surface->GetNumberOfPoints();
+  auto vector = [&](const char *name) -> vtkDataArray * {
+    auto a = data->GetArray(name);
+    return a && a->GetNumberOfComponents() == 3 &&
+                   a->GetNumberOfTuples() == count
+               ? a
+               : nullptr;
+  };
+  auto u = vector("U"), coord = vector("COORD");
+  if (!u && !coord)
+    return;
+  angularSpace =
+      tensor::Spatial{movingFrame->system, pose->origin, pose->basis, true};
+  const bool sphere = angularSpace->system == tensor::System::Spherical;
+  auto polar = [&](SessionFrame::Point point) {
+    for (int k = 0; k < 3; ++k)
+      point[k] -= pose->origin[k];
+    toLocal(pose->basis, point.data());
+    const auto [x, y, z] = point;
+    const double rho = std::hypot(x, y);
+    bool axis = rho <= 1.e-12 * std::abs(z);
+    singular |= axis;
+    return SessionFrame::Point{
+        sphere ? std::hypot(rho, z) : rho, axis ? 0. : std::atan2(y, x),
+        sphere ? (rho == 0 && z == 0 ? 0. : std::atan2(z, rho)) : z};
+  };
+  // Both ends use the same current datum. Removing rigid motion would
+  // instead compare two different poses. Never scale the physical endpoint.
+  std::array<vtkNew<vtkDoubleArray>, 3> delta, position;
+  for (int j = 0; j < 3; ++j) {
+    auto add = [&](vtkDoubleArray *a, QString name) {
+      a->SetName(angularKey(name, j).constData());
+      a->SetNumberOfTuples(count);
+      data->AddArray(a);
+    };
+    if (u)
+      add(delta[j], "U");
+    if (coord)
+      add(position[j], "COORD");
+  }
+  for (vtkIdType i = 0; i < count; ++i) {
+    SessionFrame::Point point;
+    if (coord) {
+      coord->GetTuple(i, point.data());
+      auto p = polar(point);
+      for (int j = 0; j < 3; ++j)
+        position[j]->SetValue(i, p[j]);
+    }
+    if (u) {
+      surface->GetPoint(i, point.data());
+      auto start = polar(point);
+      for (int j = 0; j < 3; ++j)
+        point[j] += u->GetComponent(i, j);
+      auto end = polar(point);
+      for (int j = 0; j < 3; ++j) {
+        auto diff = end[j] - start[j];
+        if (j == 1)
+          diff = std::remainder(diff, 2. * vtkMath::Pi());
+        delta[j]->SetValue(i, diff);
+      }
+    }
+  }
+}
+#endif
+
 double ComplexGeometry::amplitude(const QString &key, int component,
                                   double fallback) const {
   auto pair = pairs.constFind(key);
@@ -121,7 +203,8 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
 #ifdef GMP_ENABLE_GMSH_GUI
   // Stage centroid coordinates only for position-dependent transforms.
   // Keep reader data immutable and release volume metadata after extraction.
-  if (movingFrame && movingFrame->system != tensor::System::Cartesian) {
+  if (angularName.isEmpty() && movingFrame &&
+      movingFrame->system != tensor::System::Cartesian) {
     auto source = vtkMultiBlockDataSet::GetData(in[0], 0);
     if (!source)
       return 0;
@@ -156,11 +239,15 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
   auto surface = vtkPolyData::GetData(out);
 #ifdef GMP_ENABLE_GMSH_GUI
   space.reset();
+  angularSpace.reset();
   nodes.clear();
   if (!movingFrame || movingFrame->system == tensor::System::Cartesian)
     nodes.shrink_to_fit();
   singular = false;
-  if (movingFrame) {
+  if (!angularName.isEmpty()) {
+    displayAxes.reset();
+    angularComponents(surface);
+  } else if (movingFrame) {
     const auto pose =
         movingFrame->locate(surface, includeDeformation ? 1. : 0., false);
     displayAxes = pose ? tensor::Target(pose->basis) : std::nullopt;

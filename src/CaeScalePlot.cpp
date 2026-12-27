@@ -67,10 +67,19 @@ void CaeViewports::drawScale(VtkViewer *v) {
   int component = field && field->GetNumberOfComponents() > 1
                       ? v->result_viewport_->primary_component()
                       : 0;
+  auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+  bool angular = geometry && geometry->angularReady();
+  if (angular && point && component >= 0) {
+    auto at = ComplexGeometry::angularKey(key.mid(2), component);
+    if (auto scalar = points->GetArray(at.constData())) {
+      name = at;
+      field = scalar;
+      component = 0;
+    }
+  }
   bool magnitude = component < 0;
   double bound = 0;
   if (harmonic) {
-    auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
     bound = geometry->harmonicFrame(plot.frame, key,
                                     sequence.angle(movieOptions.fullCycle));
   } else {
@@ -79,8 +88,14 @@ void CaeViewports::drawScale(VtkViewer *v) {
     if (!vector.isEmpty() && (!point || name != vector))
       ScalePlot::multiply(points, vector, plot.vector, factor);
     const auto spec = symbolSpecs.value(v);
-    if (spec.visible() && spec.name.toUtf8() != vector &&
-        (!point || name != spec.name.toUtf8())) {
+    auto at = ComplexGeometry::angularKey(spec.name, spec.component);
+    if (angular && spec.visible() && points->HasArray(at.constData())) {
+      if (name != at) {
+        vtkNew<vtkDoubleArray> extra;
+        ScalePlot::multiply(points, at, extra, factor);
+      }
+    } else if (spec.visible() && spec.name.toUtf8() != vector &&
+               (!point || name != spec.name.toUtf8())) {
       vtkNew<vtkDoubleArray> extra;
       ScalePlot::multiply(points, spec.name.toUtf8(), extra, factor);
     }
@@ -190,6 +205,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
                 frame = odb->datums.value(selection.name);
               geometry->displayAxes = selection.target;
               geometry->includeDeformation = selection.includeDeformation;
+              geometry->angularName =
+                  selection.angular ? selection.name : QString();
               geometry->movingFrame.reset();
               if (frame.motion != SessionFrame::Fixed ||
                   frame.system != tensor::System::Cartesian)

@@ -17,7 +17,15 @@ public:
   std::optional<SessionFrame> movingFrame;
   bool includeDeformation = true;
   bool singular = false;
-  std::optional<tensor::Spatial> space;
+  QString angularName;
+  // Components have different units. Keep the original vector for magnitudes,
+  // warping and resultants. Only component plots select a derived scalar.
+  static QByteArray angularKey(const QString &name, int component) {
+    return "__gmp_at_" + name.toUtf8() + QByteArray::number(component);
+  }
+  QString angularLabel(int component) const;
+  bool angularReady() const { return angularSpace.has_value(); }
+  std::optional<tensor::Spatial> space, angularSpace;
   const tensor::Basis &nodeAxes(vtkIdType i) const {
     return space ? nodes[i] : *displayAxes;
   }
@@ -36,6 +44,7 @@ protected:
                            vtkInformationVector *) override;
 
 private:
+  void angularComponents(vtkPolyData *surface);
   double project(vtkPolyData *frame, const QString &key, Form numeric) const;
   struct Pair {
     vtkSmartPointer<vtkDataArray> real, imag;

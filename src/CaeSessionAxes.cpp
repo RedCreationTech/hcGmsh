@@ -155,7 +155,7 @@ void CaeViewports::refreshCoordinateSystem(VtkViewer *v, double factor) {
     const QString pole = "极轴上的方位角未定义，采用坐标系的零角方向。";
     if (geom->singular)
       w->statusBar()->showMessage(pole, 5000);
-    else if (geom->movingFrame && !geom->displayAxes)
+    else if (geom->movingFrame && !geom->displayAxes && !geom->angularReady())
       w->statusBar()->showMessage(warning, 5000);
     else if (w->statusBar()->currentMessage() == warning ||
              w->statusBar()->currentMessage() == pole)

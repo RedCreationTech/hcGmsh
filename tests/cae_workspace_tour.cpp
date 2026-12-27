@@ -44,6 +44,7 @@
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkGlyph3DMapper.h>
 #include <vtkLookupTable.h>
+#include <vtkMath.h>
 #include <vtkMatrix4x4.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
@@ -129,7 +130,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "motion",
                               "axes_manager",
                               "close_odb",
-                              "curved"}[scenario],
+                              "curved",
+                              "angular"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -161,7 +163,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 68   ? "E06Z"
+      qInfo().noquote() << (scenario == 69   ? "E06AA"
+                            : scenario == 68 ? "E06Z"
                             : scenario == 67 ? "E06Y"
                             : scenario == 66 ? "E06X"
                             : scenario == 65 ? "E06W"
@@ -606,7 +609,7 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
-      scenario == 66 || scenario == 67 || scenario == 68) {
+      scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -637,7 +640,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 68   ? "/../docs/p0-e06z/curved.odb.mock.json"
+        root + (scenario == 69   ? "/../docs/p0-e06aa/angular.odb.mock.json"
+                : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
                 : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
                 : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
                 : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
@@ -882,7 +886,7 @@ $EndElements
       return;
     }
     if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66 ||
-        scenario == 68) {
+        scenario == 68 || scenario == 69) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -968,7 +972,7 @@ $EndElements
         wait(950);
       };
       if (scenario == 64 || scenario == 65 || scenario == 66 ||
-          scenario == 68) {
+          scenario == 68 || scenario == 69) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -1084,7 +1088,7 @@ $EndElements
           checkBridge();
           button("caeClose");
         };
-        if (scenario == 68) {
+        if (scenario == 68 || scenario == 69) {
           for (int i = 0; i < primary->count(); ++i)
             check(!primary->itemText(i).contains("__gmp_"), "hidden metadata");
           auto create = [&](QString name, QString type, QStringList points) {
@@ -1114,6 +1118,150 @@ $EndElements
             }
             check(found, "polar labels");
           };
+          if (scenario == 69) {
+            auto options = [&] {
+              action("resultOptionsAction");
+              auto bar = qobject_cast<QTabWidget *>(get("resultOptionsTabs"))
+                             ->tabBar();
+              click(bar, bar->tabRect(1).center());
+              return qobject_cast<QListWidget *>(get("transformSystems"));
+            };
+            auto choose = [&](QListWidget *list, int row, QString text) {
+              auto item = list->item(row);
+              check(item && !item->isHidden() && item->text() == text,
+                    "available " + text);
+              click(list->viewport(), list->visualItemRect(item).center());
+            };
+            sample("raw");
+            mark("工具 → 坐标系 → 创建。建立圆柱系 "
+                 "Seam，让一组节点跨越方位角的正负 π 分界");
+            create("Seam", "axesCylindrical",
+                   {"2.15,-0.01,0", "3.15,-0.01,0", "2.15,0.99,0"});
+            mark("先按用户指定投影 U2，读取沿当前切线的位移长度");
+            transform(4, "Seam");
+            combo("fieldRefinement", 2);
+            sample("tangent");
+            mark("结果 → 选项 → 变换 → "
+                 "角度。列表只保留圆柱和球坐标系，星号表示库内坐标系");
+            auto list = options();
+            radio("transformAngular");
+            check(list->count() == 5 && list->item(0)->isHidden() &&
+                      list->item(1)->isHidden() && !list->item(2)->isHidden() &&
+                      !list->item(3)->isHidden() &&
+                      !get("transformDeformation")->isEnabled(),
+                  "curved only");
+            choose(list, 4, "Seam");
+            button("resultOptionsApply");
+            sample("seam");
+            mark("过滤 Plate* 并回车。直角系不可选，应用时保留先前的角度读数");
+            input("transformFilter", "Plate*");
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(get("transformFilter"), &enter);
+            wait();
+            check(list->currentRow() < 0, "empty angular list");
+            button("resultOptionsApply");
+            check(!qobject_cast<QLabel *>(get("transformWarning"))
+                       ->text()
+                       .isEmpty(),
+                  "missing frame");
+            button("resultOptionsCancel");
+            sample("reject");
+            mark("重新打开选项。试选球坐标系再取消，确认已应用的 Seam 保留");
+            list = options();
+            check(qobject_cast<QRadioButton *>(get("transformAngular"))
+                          ->isChecked() &&
+                      list->currentRow() == 4,
+                  "remember");
+            choose(list, 2, "* Sphere");
+            button("resultOptionsCancel");
+            sample("cancel");
+            mark("切至主变量 U2 云图。图例标明弧度和 "
+                 "AT，变形仍按四倍全局位移显示");
+            combo("fieldType", 0);
+            QFile contours(dir + "/contours.csv");
+            check(contours.open(QIODevice::WriteOnly), "contours");
+            QTextStream rows(&contours);
+            rows.setRealNumberPrecision(16);
+            rows << "stage,frame,x,y,z,value,low,high\n";
+            auto contour = [&](QString tag, QString title) {
+              auto plot =
+                  vtkDataSetMapper::SafeDownCast(viewer_->actor_->GetMapper());
+              check(plot && plot->GetArrayName() && plot->GetScalarVisibility(),
+                    tag + " contour");
+              plot->Update();
+              auto data = plot->GetInput();
+              auto arr = data->GetPointData()->GetArray(plot->GetArrayName());
+              auto caption =
+                  QString::fromUtf8(viewer_->scalar_bar_->GetTitle());
+              check(caption == title && arr && arr->GetNumberOfTuples() == 16,
+                    tag + " title " + caption);
+              auto raw = viewer_->geom_->GetOutput();
+              for (int i = 0; i < 16; ++i) {
+                double p[3];
+                raw->GetPoint(i, p);
+                const auto index = plot->GetArrayComponent();
+                double value = index < 0 ? vtkMath::Norm(arr->GetTuple(i))
+                                         : arr->GetComponent(i, index);
+                rows << tag << ',' << viewer_->current_time_step_index();
+                for (double x : p)
+                  rows << ',' << x;
+                rows << ',' << value << ',' << plot->GetScalarRange()[0] << ','
+                     << plot->GetScalarRange()[1] << '\n';
+              }
+              rows.flush();
+              wait(900);
+            };
+            combo("fieldRefinement", 2);
+            contour("seam", "U2 [rad]\n(AT: Seam)");
+            mark("选择 Magnitude。总位移保持长度单位，角度分量不参与模长计算");
+            combo("fieldRefinement", 0);
+            contour("magnitude", "|U|");
+            mark("选择库内圆柱系 Tube。依次查看半径差、方位角差和沿轴位移");
+            list = options();
+            choose(list, 3, "* Tube");
+            button("resultOptionsOK");
+            for (int i = 1; i <= 3; ++i) {
+              combo("fieldRefinement", i);
+              contour("tube" + QString::number(i),
+                      "U" + QString::number(i) + (i == 2 ? " [rad]" : "") +
+                          "\n(AT: Tube)");
+            }
+            mark("切换到库内球坐标系 Sphere，查看 U3 仰角变化，再切至第二帧");
+            list = options();
+            choose(list, 2, "* Sphere");
+            button("resultOptionsOK");
+            contour("sphere", "U3 [rad]\n(AT: Sphere)");
+            viewer_->set_time_step_index(1);
+            wait();
+            contour("next", "U3 [rad]\n(AT: Sphere)");
+            mark("主变量改为 COORD。读取当前球半径、方位角和仰角");
+            combo("caePrimaryField", primary->findData("P:COORD"));
+            for (int i = 1; i <= 3; ++i) {
+              combo("fieldRefinement", i);
+              contour("coord" + QString::number(i),
+                      "COORD" + QString::number(i) + (i == 1 ? "" : " [rad]") +
+                          "\n(AT: Sphere)");
+            }
+            mark("改选反力 "
+                 "RF1。力保持全局分量，不混入角度。检查字段列表中没有内部数组");
+            combo("caePrimaryField", primary->findData("P:RF"));
+            combo("fieldRefinement", 1);
+            contour("reaction", "RF1");
+            for (int i = 0; i < primary->count(); ++i)
+              check(!primary->itemText(i).contains("__gmp_"), "internal");
+            mark("切回 U3 符号图，观察第二帧球面仰角差和局部箭头方向");
+            combo("fieldType", 2);
+            combo("fieldRefinement", 3);
+            sample("sphere");
+            mark("恢复默认。检查 U3 箭头回到全局方向，原位移和反力不变");
+            transform(-1, "");
+            sample("reset");
+            checkMcpFrame();
+            qInfo("E06AA PASS angular U, COORD, branch cut, AT labels, "
+                  "unchanged magnitude, RF, scale and MCP");
+            qInfo("cae_ui_e06_angular PASS");
+            return;
+          }
           sample("default");
           mark("工具 → 坐标系 → 创建。固定圆柱坐标系 Ring，输入原点、R 轴点和 "
                "R–θ 面点");

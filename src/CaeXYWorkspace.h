@@ -77,6 +77,7 @@ class CaeXYWorkspace final : public QObject {
     QString name;
     tensor::Target target;
     bool includeDeformation = true;
+    bool angular = false;
   };
   QMap<QString, Transform> displayFrames;
   QMap<QString, QMap<QString, SessionFrame>> sessionFrames;

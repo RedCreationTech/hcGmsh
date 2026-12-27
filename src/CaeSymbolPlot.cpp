@@ -194,6 +194,11 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto field =
       surface->GetPointData()->GetArray(spec.name.toUtf8().constData());
   const bool tensorPlot = tensor::isTensor(spec.name);
+  auto at = ComplexGeometry::angularKey(spec.name, spec.component);
+  auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+  auto scalar = geometry && geometry->angularReady()
+                    ? surface->GetPointData()->GetArray(at.constData())
+                    : nullptr;
   if (!tensorPlot &&
       (!field || field->GetNumberOfComponents() != 3 ||
        field->GetNumberOfTuples() != surface->GetNumberOfPoints())) {
@@ -298,9 +303,12 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
 
     auto reference =
         base->GetPointData()->GetArray(spec.name.toUtf8().constData());
+    auto physical = reference;
+    if (scalar)
+      reference = base->GetPointData()->GetArray(at.constData());
     if (reference) {
       double range[2];
-      reference->GetFiniteRange(range, spec.component);
+      reference->GetFiniteRange(range, scalar ? 0 : spec.component);
       peak = std::max(std::abs(range[0]), std::abs(range[1]));
     }
     if (harmonic && scaled.contains(v)) {
@@ -308,19 +316,35 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
       if (geom)
         peak = geom->amplitude("P:" + spec.name, spec.component, peak);
     }
-    auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
     for (vtkIdType i = 0; i < n; ++i) {
       double a[3];
       field->GetTuple(i % size, a);
       double value = std::hypot(a[0], a[1], a[2]);
       if (spec.component >= 0) {
+        if (scalar)
+          a[spec.component] = scalar->GetComponent(i % size, 0);
         value = a[spec.component];
         for (int c = 0; c < 3; ++c)
           if (c != spec.component)
             a[c] = 0.;
       }
-      if (geometry && geometry->displayAxes) {
-        const auto &axes = geometry->nodeAxes(i % size);
+      if (geometry && (geometry->displayAxes || scalar)) {
+        tensor::Basis axes;
+        if (scalar) {
+          // COORD may be supplied independently of U. Orient each arrow at
+          // its own physical endpoint before applying the plot scale.
+          const auto id = i % size;
+          double p[3];
+          physical->GetTuple(id, p);
+          if (spec.name == "U") {
+            double origin[3];
+            base->GetPoint(id, origin);
+            for (int j = 0; j < 3; ++j)
+              p[j] += origin[j];
+          }
+          axes = geometry->angularSpace->at(p);
+        } else
+          axes = geometry->nodeAxes(i % size);
         const double local[] = {a[0], a[1], a[2]};
         for (int j = 0; j < 3; ++j)
           a[j] = local[0] * axes[0][j] + local[1] * axes[1][j] +
@@ -394,6 +418,8 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     if (!tensorForm.isEmpty())
       title += "\n" + tensorForm;
   }
+  if (scalar && geometry)
+    title += geometry->angularLabel(spec.component);
   layer.legend->SetTitle(title.toUtf8().constData());
   layer.legend->SetPosition(spec.plots & Contours ? .025 : .81, .16);
   if (v == w->viewer_ && arrowToggle) {

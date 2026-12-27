@@ -487,14 +487,26 @@ void ResultViewport::on_array_changed(int index) {
       primary_component_ = -1;
     const bool vector = array->GetNumberOfComponents() > 1;
     const bool magnitude = vector && primary_component_ < 0;
-    const int component = vector ? primary_component_ : 0;
+    int component = vector ? primary_component_ : 0;
+    auto colorName = name.toUtf8();
+    QString suffix;
+    if (is_point && vector && !magnitude && host_->mode_ == VtkViewer::DataMode::Exodus) {
+      auto g = ComplexGeometry::SafeDownCast(host_->geom_);
+      auto key = ComplexGeometry::angularKey(name, component);
+      if (g && g->angularReady() && data->GetPointData()->HasArray(key.constData())) {
+        suffix = g->angularLabel(component);
+        colorName = key;
+        array = data->GetPointData()->GetArray(key.constData());
+        component = 0;
+      }
+    }
     array->GetFiniteRange(field_range_, component);
     if (!std::isfinite(field_range_[0]) || !std::isfinite(field_range_[1]) ||
         field_range_[0] > field_range_[1]) {
       field_range_[0] = 0.;
       field_range_[1] = 1.;
     }
-    host_->mapper_->SelectColorArray(name.toUtf8().constData());
+    host_->mapper_->SelectColorArray(colorName.constData());
     host_->mapper_->SetArrayComponent(component);
     if (host_->lut_) {
       if (magnitude) host_->lut_->SetVectorModeToMagnitude();
@@ -512,7 +524,7 @@ void ResultViewport::on_array_changed(int index) {
     host_->apply_lookup_table();
     if (host_->scalar_bar_) {
       const auto title = magnitude ? QString("|%1|").arg(name)
-                                   : vector ? name + QString::number(component + 1) : name;
+                                   : vector ? name + QString::number(primary_component_ + 1) + suffix : name;
       host_->scalar_bar_->SetTitle(title.toUtf8().constData());
       host_->scalar_bar_->SetLookupTable(host_->mapper_->GetLookupTable());
     }
@@ -567,7 +579,7 @@ void ResultViewport::populate_arrays() {
   if (pd) {
     for (int i = 0; i < pd->GetNumberOfArrays(); ++i) {
       const char* name = pd->GetArrayName(i);
-      if (name) {
+      if (name && !(geometry && geometry->angularReady() && QByteArray(name).startsWith("__gmp_at_"))) {
         host_->array_combo_->addItem(
             QString("Point: %1").arg(label("P:", name)),
             QString("P:%1").arg(name));

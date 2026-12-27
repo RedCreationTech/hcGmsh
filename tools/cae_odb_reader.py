@@ -387,6 +387,8 @@ def convert(odb, target):
         db.write(f, records())
     return dict(steps=steps, tensor_fields=[k for k, v in specs.items() if v[4]],
                 nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
+                angular_fields=[k for k, v in specs.items()
+                                if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
                 systems=datum_systems(odb.rootAssembly),
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))

@@ -144,6 +144,16 @@ def open_odb(path, readOnly):
                 reactions.append(Obj(instance=u.instance, nodeLabel=u.nodeLabel, position="NODAL",
                                      precision="DOUBLE_PRECISION", dataDouble=(3*a, 4*a, -2*a),
                                      conjugateDataDouble=(2*a, -a, 5*a)))
+            if data.get("coordinates"):
+                coords = []
+                for u in f.fieldOutputs["U"].values:
+                    xyz = next(n.coordinates for n in u.instance.nodes if n.label == u.nodeLabel)
+                    coords.append(Obj(instance=u.instance, nodeLabel=u.nodeLabel, position="NODAL",
+                                      precision="DOUBLE_PRECISION",
+                                      dataDouble=tuple(x+du for x, du in zip(xyz, u.dataDouble))))
+                f.fieldOutputs["COORD"] = Obj(name="COORD", type="VECTOR", isComplex=False,
+                                              componentLabels=("COORD1", "COORD2", "COORD3"),
+                                              values=coords, locations=[Obj(position="NODAL")])
             f.fieldOutputs["RF"] = Obj(name="RF", type="VECTOR", componentLabels=("RF1", "RF2", "RF3"),
                                        isComplex=True, values=reactions, locations=[Obj(position="NODAL")])
     elif "Broken" in source.name:
