@@ -62,7 +62,64 @@ bool readValues(QFile &input, qint64 offset, qsizetype size,
   qFromBigEndian<quint64>(data.data(), size, data.data());
   return true;
 }
+bool readIds(QFile &file, const QJsonArray &info, qsizetype size,
+             quint32 *ids) {
+  if (size <= 0 || !file.seek(info.at(0).toInteger(-1)) ||
+      file.read(reinterpret_cast<char *>(ids), 4 * size) != 4 * size)
+    return false;
+  qFromBigEndian<quint32>(ids, size, ids);
+  return true;
+}
 } // namespace
+
+// A saved expression may be evaluated on a different frame or with a
+// different visible subset. Its implicit nodes must come from its own cells.
+bool connectedNodes(const CaeOdbReader &odb, const QSet<QString> &elements,
+                    QSet<QString> &members) {
+  const auto &mesh = odb.elements;
+  auto labels = mesh["node_labels"].toArray(),
+       owners = mesh["node_owners"].toArray(), cells = mesh["labels"].toArray(),
+       links = mesh["connectivity"].toArray();
+  auto blocks = odb.params["block_instances"].toStringList();
+  QFile file(odb.directory.filePath("fields.e"));
+  if (labels.size() != owners.size() || cells.size() != blocks.size() ||
+      links.size() != blocks.size() || !file.open(QIODevice::ReadOnly))
+    return false;
+  qsizetype count = 0;
+  for (auto part : labels)
+    count += part.toArray().size();
+  QBitArray marked(count);
+  for (int b = 0; b < blocks.size(); ++b) {
+    auto info = links.at(b).toArray(), rows = cells.at(b).toArray();
+    int width = info.at(1).toInt();
+    if (width <= 0)
+      return false;
+    QVector<quint32> ids(rows.size() * width);
+    if (!readIds(file, info, ids.size(), ids.data()))
+      return false;
+    bool whole = elements.contains("I:" + blocks[b]);
+    qsizetype pos = 0;
+    for (auto label : rows) {
+      if (whole || elements.contains("E:" + QString::number(label.toInt()) +
+                                     ":" + blocks[b])) {
+        for (int j = 0; j < width; ++j) {
+          auto node = ids[pos + j] - 1;
+          if (node >= count)
+            return false;
+          marked.setBit(node);
+        }
+      }
+      pos += width;
+    }
+  }
+  qsizetype i = 0;
+  for (int b = 0; b < labels.size(); ++b)
+    for (auto label : labels.at(b).toArray())
+      if (marked.testBit(i++))
+        members.insert("N:" + QString::number(label.toInt()) + ":" +
+                       owners.at(b).toString());
+  return true;
+}
 
 bool valid(const QString &key) { return Rule{}.parse(key); }
 
@@ -152,11 +209,8 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       const auto rows = cells.at(b).toArray();
       const int width = info.at(1).toInt();
       auto size = rows.size() * width;
-      if (width <= 0 || !file.seek(info.at(0).toInteger(-1)) ||
-          file.read(reinterpret_cast<char *>(ids.data() + pos), 4 * size) !=
-              4 * size)
+      if (!readIds(file, info, size, ids.data() + pos))
         return false;
-      qFromBigEndian<quint32>(ids.data() + pos, size, ids.data() + pos);
       const auto regionMap = assignments.value(blocks[b]);
       for (auto label : rows) {
         const int region =

@@ -1,0 +1,167 @@
+{
+  "movie": "E06AK.mp4",
+  "sha256": "84e819148cd9937d898cfb3328b300ac04da918c7b3e4126fab330e7c746ed27",
+  "groups": [
+    {
+      "id": "boolean",
+      "title": "显示组运算",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AK-01",
+      "group": "boolean",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.2
+    },
+    {
+      "id": "E06AK-02",
+      "group": "boolean",
+      "title": "Load 步 0.5，按 TEMP 着色。显示组工具栏的撤销和重做从空记录开始",
+      "start": 4.2,
+      "end": 6.8
+    },
+    {
+      "id": "E06AK-03",
+      "group": "boolean",
+      "title": "节点 → 结果值。用 310 到 312 替换，四点另存为 Band",
+      "start": 6.8,
+      "end": 13.8
+    },
+    {
+      "id": "E06AK-04",
+      "group": "boolean",
+      "title": "节点标签选 West-1 的 101 到 901，与 Band 相交。保留西侧两点",
+      "start": 13.8,
+      "end": 17.6
+    },
+    {
+      "id": "E06AK-05",
+      "group": "boolean",
+      "title": "移除 TEMP 小于 311 的点，只剩节点 901。再与 901 异或，得到空组",
+      "start": 17.6,
+      "end": 27.0
+    },
+    {
+      "id": "E06AK-06",
+      "group": "boolean",
+      "title": "切到 Load 末帧。依次重算相交、移除和异或，空组变为节点 131 和 901",
+      "start": 27.0,
+      "end": 29.4
+    },
+    {
+      "id": "E06AK-07",
+      "group": "boolean",
+      "title": "工具栏撤销两次。先只剩 131，再恢复 128 和 131。重做两次",
+      "start": 29.4,
+      "end": 35.25
+    },
+    {
+      "id": "E06AK-08",
+      "group": "boolean",
+      "title": "显示组 → Band → 添加。撤销再换帧，重做按当前帧恢复四点",
+      "start": 35.25,
+      "end": 44.7
+    },
+    {
+      "id": "E06AK-09",
+      "group": "boolean",
+      "title": "删除来源组 Band。绘制 Union，换帧后仍有四点，成员按条件改变",
+      "start": 44.7,
+      "end": 52.45
+    },
+    {
+      "id": "E06AK-10",
+      "group": "boolean",
+      "title": "撤销后点全部显示，清除旧的重做分支。反转全部为空，再撤销",
+      "start": 52.45,
+      "end": 57.5
+    },
+    {
+      "id": "E06AK-11",
+      "group": "boolean",
+      "title": "返回 0.5，选 TEMP 大于 328 的单元。反转后仅排除东侧末格",
+      "start": 57.5,
+      "end": 64.6
+    },
+    {
+      "id": "E06AK-12",
+      "group": "boolean",
+      "title": "切到末帧。反转后剩西侧前三格与东侧首格，撤销则显示其余四格",
+      "start": 64.6,
+      "end": 67.45
+    },
+    {
+      "id": "E06AK-13",
+      "group": "boolean",
+      "title": "返回 0.5。按 PRESS 筛选 10.49 到 10.51，默认截面边界使结果为空",
+      "start": 67.45,
+      "end": 75.8
+    },
+    {
+      "id": "E06AK-14",
+      "group": "boolean",
+      "title": "与 TEMP 为 296 到 300 的节点相交，保存为 Joint。仍为空组",
+      "start": 75.8,
+      "end": 85.75
+    },
+    {
+      "id": "E06AK-15",
+      "group": "boolean",
+      "title": "取消使用截面边界，阈值 75%。西侧前两格与温度带相交，得到五点",
+      "start": 85.75,
+      "end": 89.85
+    },
+    {
+      "id": "E06AK-16",
+      "group": "boolean",
+      "title": "先全部显示再重绘 Joint，改变平均选项。关闭为空，重新启用恢复五点",
+      "start": 89.85,
+      "end": 101.75
+    },
+    {
+      "id": "E06AK-17",
+      "group": "boolean",
+      "title": "保存 XML，删除所有显示组再加载。末帧绘制 Chain 和 Union",
+      "start": 101.75,
+      "end": 119.75
+    },
+    {
+      "id": "E06AK-18",
+      "group": "boolean",
+      "title": "末帧绘制 Joint 为空，返回 0.5 恢复五点。撤销后应回到 Union 的四点",
+      "start": 119.75,
+      "end": 127.6
+    },
+    {
+      "id": "E06AK-19",
+      "group": "boolean",
+      "title": "反转 Joint。42 个节点中排除五点，包含两个独立节点。再次反转恢复",
+      "start": 127.6,
+      "end": 130.35
+    },
+    {
+      "id": "E06AK-20",
+      "group": "boolean",
+      "title": "新建视口。新视口继承五点，单独全部显示。原视口撤销后为 37 点",
+      "start": 130.35,
+      "end": 136.15
+    },
+    {
+      "id": "E06AK-21",
+      "group": "boolean",
+      "title": "切回新视口并撤销，恢复五点。关闭新视口，原视口重做仍有效",
+      "start": 136.15,
+      "end": 143.1
+    },
+    {
+      "id": "E06AK-22",
+      "group": "boolean",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 143.1,
+      "end": 148.1
+    }
+  ]
+}

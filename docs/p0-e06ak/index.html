@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06AK　组合显示组与分视口撤销重做 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06AK</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06AK　组合显示组与分视口撤销重做</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06AK.mp4", "sha256": "84e819148cd9937d898cfb3328b300ac04da918c7b3e4126fab330e7c746ed27", "groups": [{"id": "boolean", "title": "显示组运算", "start": 0.0}], "rows": [{"id": "E06AK-01", "group": "boolean", "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口", "start": 0.0, "end": 4.2}, {"id": "E06AK-02", "group": "boolean", "title": "Load 步 0.5，按 TEMP 着色。显示组工具栏的撤销和重做从空记录开始", "start": 4.2, "end": 6.8}, {"id": "E06AK-03", "group": "boolean", "title": "节点 → 结果值。用 310 到 312 替换，四点另存为 Band", "start": 6.8, "end": 13.8}, {"id": "E06AK-04", "group": "boolean", "title": "节点标签选 West-1 的 101 到 901，与 Band 相交。保留西侧两点", "start": 13.8, "end": 17.6}, {"id": "E06AK-05", "group": "boolean", "title": "移除 TEMP 小于 311 的点，只剩节点 901。再与 901 异或，得到空组", "start": 17.6, "end": 27.0}, {"id": "E06AK-06", "group": "boolean", "title": "切到 Load 末帧。依次重算相交、移除和异或，空组变为节点 131 和 901", "start": 27.0, "end": 29.4}, {"id": "E06AK-07", "group": "boolean", "title": "工具栏撤销两次。先只剩 131，再恢复 128 和 131。重做两次", "start": 29.4, "end": 35.25}, {"id": "E06AK-08", "group": "boolean", "title": "显示组 → Band → 添加。撤销再换帧，重做按当前帧恢复四点", "start": 35.25, "end": 44.7}, {"id": "E06AK-09", "group": "boolean", "title": "删除来源组 Band。绘制 Union，换帧后仍有四点，成员按条件改变", "start": 44.7, "end": 52.45}, {"id": "E06AK-10", "group": "boolean", "title": "撤销后点全部显示，清除旧的重做分支。反转全部为空，再撤销", "start": 52.45, "end": 57.5}, {"id": "E06AK-11", "group": "boolean", "title": "返回 0.5，选 TEMP 大于 328 的单元。反转后仅排除东侧末格", "start": 57.5, "end": 64.6}, {"id": "E06AK-12", "group": "boolean", "title": "切到末帧。反转后剩西侧前三格与东侧首格，撤销则显示其余四格", "start": 64.6, "end": 67.45}, {"id": "E06AK-13", "group": "boolean", "title": "返回 0.5。按 PRESS 筛选 10.49 到 10.51，默认截面边界使结果为空", "start": 67.45, "end": 75.8}, {"id": "E06AK-14", "group": "boolean", "title": "与 TEMP 为 296 到 300 的节点相交，保存为 Joint。仍为空组", "start": 75.8, "end": 85.75}, {"id": "E06AK-15", "group": "boolean", "title": "取消使用截面边界，阈值 75%。西侧前两格与温度带相交，得到五点", "start": 85.75, "end": 89.85}, {"id": "E06AK-16", "group": "boolean", "title": "先全部显示再重绘 Joint，改变平均选项。关闭为空，重新启用恢复五点", "start": 89.85, "end": 101.75}, {"id": "E06AK-17", "group": "boolean", "title": "保存 XML，删除所有显示组再加载。末帧绘制 Chain 和 Union", "start": 101.75, "end": 119.75}, {"id": "E06AK-18", "group": "boolean", "title": "末帧绘制 Joint 为空，返回 0.5 恢复五点。撤销后应回到 Union 的四点", "start": 119.75, "end": 127.6}, {"id": "E06AK-19", "group": "boolean", "title": "反转 Joint。42 个节点中排除五点，包含两个独立节点。再次反转恢复", "start": 127.6, "end": 130.35}, {"id": "E06AK-20", "group": "boolean", "title": "新建视口。新视口继承五点，单独全部显示。原视口撤销后为 37 点", "start": 130.35, "end": 136.15}, {"id": "E06AK-21", "group": "boolean", "title": "切回新视口并撤销，恢复五点。关闭新视口，原视口重做仍有效", "start": 136.15, "end": 143.1}, {"id": "E06AK-22", "group": "boolean", "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测", "start": 143.1, "end": 148.1}]}, docs={"boolean": "<h1 id=\"e06ak-组合显示组与分视口撤销重做\">E06AK　组合显示组与分视口撤销重做<\/h1>\n<p><a href=\"index.html\">22 段实录<\/a> · <a href=\"checks.txt\">运行记录<\/a> · <a href=\"values.csv\">逐点读数<\/a> · <a href=\"groups.xml\">三个显示组<\/a> · <a href=\"odb.e\">转换场<\/a> · <a href=\"contributions.bin\">单元节点贡献<\/a><\/p>\n<p>在可视化模块打开 <strong>工具 → 显示组 → 创建<\/strong>。从 <strong>节点<\/strong> 或 <strong>单元<\/strong> 选择 <strong>结果值<\/strong>，与已有标签、实例或已保存的显示组组合。使用上方 <strong>显示组<\/strong> 工具栏的 <strong>反转、全部显示、撤销、重做<\/strong> 来切换视口内容。这里的撤销只影响显示组，模型和作业保持不变。<\/p>\n<p>实录使用<a href=\"../../tests/odb_fixture_launcher.py\">模拟 odbAccess<\/a>和<a href=\"../p0-e06ai/nodes.odb.mock.json\">双实例样例<\/a>。每侧有四个相连六面体，单元编号依次为 31、41、51、61。每侧 20 个相连节点编号从 101 到 158，间距为 3，另有独立节点 901。<a href=\"../p0-e06n/domains.gmp.yaml\">示例工程<\/a>和<a href=\"../p0-e06n/domains.e\">配套场<\/a>用于核对作业，前处理提示不影响现有场的只读查看。<\/p>\n<h2 id=\"对照实录验收\">对照实录验收<\/h2>\n<table>\n<thead>\n<tr>\n<th>片段<\/th>\n<th>操作<\/th>\n<th>预期读数与画面<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E06AK-01\">01～03<\/a><\/td>\n<td>打开模拟库。选择 TEMP 和 Load 步 0.5。节点 → 结果值 → 范围内，输入 310、312，替换并另存为 Band<\/td>\n<td>两实例共四点，含西侧独立节点。首次操作前撤销和重做均不可用<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-04\">04～05<\/a><\/td>\n<td>选 West-1 节点标签 101:901 并相交，移除 TEMP 小于 311 的节点，再与西侧 901 异或。另存为 Chain<\/td>\n<td>先为 158 和 901，再只剩 901。与自身异或后变为空组<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-06\">06～07<\/a><\/td>\n<td>切到 Load 步 1.0。工具栏依次撤销两次，再重做两次<\/td>\n<td>此帧 Chain 含 131 和 901。撤销后只剩 131，再撤销后为 128 和 131。重做逐步返回<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-08\">08～09<\/a><\/td>\n<td>显示组 → Band → 添加，另存为 Union。撤销，回 0.5 后重做。删除 Band，再画 Union 并换到末帧<\/td>\n<td>0.5 时西侧 158、901，东侧 128、131。末帧西侧 128、131、901，东侧 113。两次都是四点<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-10\">10<\/a><\/td>\n<td>撤销后全部显示，检查重做已禁用。反转全部后撤销<\/td>\n<td>新操作清除旧的重做分支。全模型变为空组，再恢复八个单元<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-11\">11～12<\/a><\/td>\n<td>回到 0.5，以 TEMP 大于 328 替换单元并反转。切至末帧再撤销<\/td>\n<td>初始命中东侧 61。反转后显示其余七格。末帧反转结果为西侧 31、41、51 和东侧 31。撤销后为西侧 61 和东侧 41、51、61<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-13\">13～15<\/a><\/td>\n<td>回到 0.5。按 PRESS 选 10.49 到 10.51 的单元，再与 TEMP 为 296 到 300 的节点相交，保存 Joint。结果 → 选项 → 计算，取消使用区域边界，阈值 75%<\/td>\n<td>默认分区时为空。跨截面后共享面平均为 10.5，选中西侧 31 和 41，取其相连节点与温度带相交，得到 116、119、122、125、128<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-16\">16<\/a><\/td>\n<td>先全部显示，在管理器绘制 Joint。关闭平均后再启用<\/td>\n<td>五点变为空组，重新启用后再次出现。相连节点取自条件命中的单元<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-17\">17～18<\/a><\/td>\n<td>保存 XML，删除所有组，再加载并依次绘制 Chain、Union、Joint。切回 0.5，撤销再重做<\/td>\n<td>末帧依次为两点、四点、空组。回 0.5 后 Joint 有五点，撤销回到四点，重做恢复五点<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-19\">19<\/a><\/td>\n<td>反转 Joint 两次<\/td>\n<td>先显示其余 37 点，包含两个独立节点，再恢复五点<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-20\">20～21<\/a><\/td>\n<td>新建视口并全部显示。切回原视口撤销，回新视口撤销，关闭新视口后重做<\/td>\n<td>新视口起初继承五点，撤销历史独立。原视口为 37 点时新视口仍显示八个单元。两边分别撤销或重做后均能回到五点<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AK-22\">22<\/a><\/td>\n<td>回读当前帧和归档作业，在交换面板执行 MCP 只读自测<\/td>\n<td>Load 步 0.5，握手、工具清单、会话和归档对象一致，源文件及模型修订号不变<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"怎样复核\">怎样复核<\/h2>\n<p>以每个实例内从 1 开始的节点序号 j 计算温度。0.5 帧西侧为 290 + j，东侧为 290 + 2j。末帧温升翻倍。Chain 先在温度带中保留西侧节点，再移除低于 311 的点，最后与独立节点 901 取异或。两帧都执行这三个步骤。Union 将 Chain 和 Band 的定义合并，删除 Band 后仍可计算。<\/p>\n<p>在已构建的仓库根目录运行。实录由 Qt 点击、控件设值、切帧和数据回读驱动。解压离线包后可以单独运行最后一行，用<a href=\"../../tests/verify_boolean_groups.py\">复算程序<\/a>核对归档的 42 个状态、485 条坐标与场读数、六帧共 384 个单元节点值和三个 XML 组。<\/p>\n<pre class=\"sh\"><code>ctest --test-dir build -R &#39;^gmp_native_input$&#39; --output-on-failure\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=cae_ui_e06_boolean GMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot; ./build/gmp_ise\npython3 -B tests/verify_boolean_groups.py<\/code><\/pre>\n<h2 id=\"手册依据与边界\">手册依据与边界<\/h2>\n<p>操作依据为 Abaqus <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm\">显示组布尔运算与工具栏<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm\">结果值筛选<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dgphlpcreate.htm\">显示组创建与编辑<\/a>。在 E06AJ 基础上，移除、相交和异或也会按当前帧重新计算。GMP XML 保存条件和运算顺序，不保存撤销栈或平均选项。撤销重做恢复显示内容，不撤回管理器里的删除、改名等库操作。<\/p>\n<p>本轮采用模拟结果，未运行商业 Abaqus 或提交求解。纯节点组按全部节点反转，纯单元组按全部单元反转。工具栏直接拾取替换和移除、混合对象的层级与空集行为、真实 ODB 的复杂分区和大库性能、Windows 与 Abaqus 同步录像仍待核验。当前筛选沿用 E06AJ 的实数标量、原始分量及矢量合量范围。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

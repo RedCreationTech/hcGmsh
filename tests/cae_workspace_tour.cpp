@@ -144,7 +144,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "groups",
                               "elements",
                               "nodes",
-                              "values"}[scenario],
+                              "values",
+                              "boolean"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -176,7 +177,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 78   ? "E06AJ"
+      qInfo().noquote() << (scenario == 79   ? "E06AK"
+                            : scenario == 78 ? "E06AJ"
                             : scenario == 77 ? "E06AI"
                             : scenario == 76 ? "E06AH"
                             : scenario == 75 ? "E06AG"
@@ -633,7 +635,8 @@ $EndElements
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
-      scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78) {
+      scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
+      scenario == 79) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -664,7 +667,7 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + ((scenario == 77 || scenario == 78)
+        root + ((scenario == 77 || scenario == 78 || scenario == 79)
                     ? "/../docs/p0-e06ai/nodes.odb.mock.json"
                 : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
                 : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
@@ -751,7 +754,8 @@ $EndElements
       checkBridge();
       button("caeClose");
     };
-    if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78) {
+    if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
+        scenario == 79) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -796,7 +800,7 @@ $EndElements
               "delete all groups and restore both instances");
         closeManager();
       };
-      if (scenario == 77 || scenario == 78) {
+      if (scenario == 77 || scenario == 78 || scenario == 79) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -873,7 +877,7 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
-        if (scenario == 78) {
+        if (scenario == 78 || scenario == 79) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -886,13 +890,14 @@ $EndElements
             wait(440);
             button("groupFieldOK");
           };
-          auto bounds = [&](int mode, QString lo, QString hi) {
+          auto bounds = [&](int mode, QString lo, QString hi,
+                            int operation = 0) {
             select("groupBoundType", mode);
             if (!lo.isEmpty())
               input("groupMinimum", lo);
             if (!hi.isEmpty())
               input("groupMaximum", hi);
-            op(0);
+            op(operation);
           };
           auto options = [&](bool avg, bool boundary, int threshold) {
             action("resultOptionsAction");
@@ -913,6 +918,198 @@ $EndElements
             wait(590);
             button("resultOptionsOK");
           };
+          if (scenario == 79) {
+            auto frame = [&](int i) {
+              viewer_->set_time_step_index(i);
+              wait();
+            };
+            auto save = [&](QString key) {
+              button("resultGroupSave");
+              name(key);
+            };
+            auto plot = [&](QString key) {
+              manager();
+              saved(key);
+              button("resultGroupPlot");
+              closeManager();
+            };
+            auto nodeRule = [&] {
+              kind("节点");
+              how("结果值");
+            };
+            auto nodeLabels = [&](QString text) {
+              kind("节点");
+              how("节点标签");
+              select("resultGroupInstance", 0);
+              input("resultGroupLabels", text);
+            };
+            mark("Load 步 0.5，按 TEMP "
+                 "着色。显示组工具栏的撤销和重做从空记录开始");
+            temperature();
+            record("mesh", 0, 40, 36);
+            check(!get("groupUndo")->isEnabled() &&
+                      !get("groupRedo")->isEnabled(),
+                  "initial history");
+            mark("节点 → 结果值。用 310 到 312 替换，四点另存为 Band");
+            action("actionCreateDisplayGroup");
+            nodeRule();
+            bounds(0, "310", "312");
+            record("band", 4);
+            save("Band");
+            mark("节点标签选 West-1 的 101 到 901，与 Band 相交。保留西侧两点");
+            nodeLabels("101:901");
+            op(3);
+            record("west", 2);
+            mark("移除 TEMP 小于 311 的点，只剩节点 901。再与 901 "
+                 "异或，得到空组");
+            how("结果值");
+            bounds(3, "", "311", 2);
+            record("remove", 1);
+            nodeLabels("901");
+            op(4);
+            record("zero", 0);
+            save("Chain");
+            button("resultGroupDismiss");
+            mark("切到 Load 末帧。依次重算相交、移除和异或，空组变为节点 131 "
+                 "和 901");
+            frame(2);
+            record("live", 2);
+            mark("工具栏撤销两次。先只剩 131，再恢复 128 和 131。重做两次");
+            button("groupUndo");
+            record("undo", 1);
+            button("groupUndo");
+            record("undo2", 2);
+            button("groupRedo");
+            record("redo", 1);
+            button("groupRedo");
+            record("redo2", 2);
+            mark("显示组 → Band → 添加。撤销再换帧，重做按当前帧恢复四点");
+            action("actionCreateDisplayGroup");
+            kind("显示组");
+            pick("Band");
+            op(1);
+            record("union", 4);
+            save("Union");
+            button("resultGroupDismiss");
+            button("groupUndo");
+            frame(1);
+            record("again", 0);
+            button("groupRedo");
+            record("replay", 4);
+            mark("删除来源组 Band。绘制 Union，换帧后仍有四点，成员按条件改变");
+            manager();
+            saved("Band");
+            button("resultGroupDelete");
+            button("deleteGroupsYes");
+            closeManager();
+            plot("Union");
+            frame(2);
+            record("independent", 4);
+            mark("撤销后点全部显示，清除旧的重做分支。反转全部为空，再撤销");
+            button("groupUndo");
+            button("groupAll");
+            record("all", 0, 40, 36);
+            check(!get("groupRedo")->isEnabled(), "branch");
+            button("groupInvert");
+            record("inverseAll", 0);
+            button("groupUndo");
+            record("restored", 0, 40, 36);
+            mark("返回 0.5，选 TEMP 大于 328 的单元。反转后仅排除东侧末格");
+            frame(1);
+            action("actionCreateDisplayGroup");
+            kind("单元");
+            how("结果值");
+            bounds(2, "328", "");
+            record("last", 0, 8, 6);
+            button("resultGroupDismiss");
+            button("groupInvert");
+            record("invert", 0, 36, 32);
+            mark("切到末帧。反转后剩西侧前三格与东侧首格，撤销则显示其余四格");
+            frame(2);
+            record("cold", 0, 24, 20);
+            button("groupUndo");
+            record("hot", 0, 24, 20);
+            mark("返回 0.5。按 PRESS 筛选 10.49 到 "
+                 "10.51，默认截面边界使结果为空");
+            frame(1);
+            action("actionCreateDisplayGroup");
+            kind("单元");
+            how("结果值");
+            variable("PRESS · 单元节点");
+            bounds(0, "10.49", "10.51");
+            record("raw", 0);
+            mark("与 TEMP 为 296 到 300 的节点相交，保存为 Joint。仍为空组");
+            nodeRule();
+            variable("TEMP · 节点");
+            bounds(0, "296", "300", 3);
+            record("pending", 0);
+            save("Joint");
+            button("resultGroupDismiss");
+            mark(
+                "取消使用截面边界，阈值 75%。西侧前两格与温度带相交，得到五点");
+            options(true, false, 75);
+            record("joint", 5);
+            mark("先全部显示再重绘 "
+                 "Joint，改变平均选项。关闭为空，重新启用恢复五点");
+            button("groupAll");
+            plot("Joint");
+            record("plot", 5);
+            options(false, false, 75);
+            record("off", 0);
+            options(true, false, 75);
+            record("on", 5);
+            mark("保存 XML，删除所有显示组再加载。末帧绘制 Chain 和 Union");
+            transfer(true, xml);
+            drop();
+            transfer(false, xml);
+            frame(2);
+            plot("Chain");
+            record("xml", 2);
+            plot("Union");
+            record("xmlUnion", 4);
+            mark("末帧绘制 Joint 为空，返回 0.5 恢复五点。撤销后应回到 Union "
+                 "的四点");
+            plot("Joint");
+            record("xmlEmpty", 0);
+            frame(1);
+            record("xmlJoint", 5);
+            button("groupUndo");
+            record("previous", 4);
+            button("groupRedo");
+            record("final", 5);
+            mark("反转 Joint。42 "
+                 "个节点中排除五点，包含两个独立节点。再次反转恢复");
+            button("groupInvert");
+            record("nodeInverse", 37);
+            button("groupInvert");
+            record("twice", 5);
+            mark(
+                "新建视口。新视口继承五点，单独全部显示。原视口撤销后为 37 点");
+            action("viewportCreate");
+            record("copy", 5);
+            check(!get("groupUndo")->isEnabled(), "new history");
+            button("groupAll");
+            record("rightAll", 0, 40, 36);
+            action("selectViewport1");
+            button("groupUndo");
+            record("leftUndo", 37);
+            mark("切回新视口并撤销，恢复五点。关闭新视口，原视口重做仍有效");
+            action("selectViewport2");
+            record("rightAgain", 0, 40, 36);
+            button("groupUndo");
+            record("rightUndo", 5);
+            action("viewportDeleteCurrent");
+            record("leftAgain", 37);
+            button("groupRedo");
+            record("leftRedo", 5);
+            check(fileText(path) == fileText(fixture) && initial.size() == 1,
+                  "source");
+            checkMcpFrame();
+            qInfo("E06AK PASS dynamic Boolean groups, history, inverse, source "
+                  "deletion, averaging, XML and MCP");
+            qInfo("cae_ui_e06_boolean PASS");
+            return;
+          }
           mark("Load 步 0.5。选 TEMP，先只显示西侧实例 West-1");
           temperature();
           record("mesh", 0, 40, 36);

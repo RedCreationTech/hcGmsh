@@ -171,6 +171,82 @@ QStringList chosen(QListWidget *list) {
   return values;
 }
 using Members = QSet<QString>;
+// A sequence of operands and postfix operations keeps nested saved groups
+// independent of name changes. No references to mutable library entries.
+bool simpleMember(const QString &key) {
+  return key.size() >= 3 &&
+         (key.startsWith("I:") || key.startsWith("B:") ||
+          (key.startsWith("R:") && resultValue::valid(key)) ||
+          ((key.startsWith("E:") || key.startsWith("N:")) &&
+           key.section(':', 1, 1).toInt() > 0 &&
+           !key.section(':', 2).isEmpty()));
+}
+bool validExpression(const QString &key) {
+  if (!key.startsWith("D:"))
+    return false;
+  const auto code = QJsonDocument::fromJson(key.mid(2).toUtf8()).array();
+  int depth = 0;
+  for (auto token : code) {
+    if (token.isArray()) {
+      const auto terms = token.toArray();
+      if (terms.empty())
+        return false;
+      for (auto term : terms)
+        if (!simpleMember(term.toString()))
+          return false;
+      ++depth;
+    } else {
+      auto op = token.toString();
+      if (op == "invert" && depth > 0)
+        continue;
+      if (depth < 2 || (op != "add" && op != "remove" && op != "intersect" &&
+                        op != "either"))
+        return false;
+      --depth;
+    }
+  }
+  return depth == 1;
+}
+bool hasRules(const Members &members) {
+  for (const auto &key : members)
+    if (key.startsWith("R:") || key.startsWith("D:"))
+      return true;
+  return false;
+}
+QJsonArray expression(const Members &members) {
+  QJsonArray code, plain;
+  auto keys = members.values();
+  std::sort(keys.begin(), keys.end());
+  for (const auto &key : keys) {
+    if (!key.startsWith("D:")) {
+      plain.append(key);
+      continue;
+    }
+    const bool combine = !code.empty();
+    auto nested = QJsonDocument::fromJson(key.mid(2).toUtf8()).array();
+    for (auto step : nested)
+      code.append(step);
+    if (combine)
+      code.append("add");
+  }
+  if (!plain.empty()) {
+    const bool combine = !code.empty();
+    code.append(plain);
+    if (combine)
+      code.append("add");
+  }
+  return code;
+}
+Members combineGroups(const Members &left, const Members &right, QString op) {
+  auto code = expression(left);
+  const auto tail = expression(right);
+  for (auto token : tail)
+    code.append(token);
+  code.append(op);
+  return {"D:" + QString::fromUtf8(
+                     QJsonDocument(code).toJson(QJsonDocument::Compact))};
+}
+
 QString elementKey(const QString &owner, int label) {
   return "E:" + QString::number(label) + ":" + owner;
 }
@@ -197,18 +273,6 @@ struct NodeCatalog {
       for (auto id : labels.at(i).toArray())
         accept(row++, nodeKey(owner, id.toInt()));
     }
-  }
-  Members connected(CaeElementReader *reader) const {
-    QSet<vtkIdType> points;
-    for (const auto &ids : reader->connectedNodes())
-      for (vtkIdType i = 0; i < ids->GetNumberOfTuples(); ++i)
-        points.insert(static_cast<vtkIdType>(ids->GetTuple1(i)) - 1);
-    Members result;
-    visit([&](vtkIdType row, const QString &key) {
-      if (points.contains(row))
-        result.insert(key);
-    });
-    return result;
   }
 };
 bool hasElements(const Members &items) {
@@ -331,16 +395,55 @@ CaeViewports::Members CaeViewports::definitions(const GroupPlot &plot) const {
   return result;
 }
 
+void CaeViewports::syncGroupHistory() {
+  if (!undoGroup)
+    return;
+  const auto history = groupHistory.value(w->viewer_);
+  undoGroup->setEnabled(!history.undo.isEmpty());
+  redoGroup->setEnabled(!history.redo.isEmpty());
+}
+CaeViewports::GroupPlot CaeViewports::snapshotGroup(VtkViewer *v) const {
+  auto p = groupPlots.value(v);
+  // A deleted or edited group must not rewrite an earlier undo step.
+  if (!p.all && !p.names.isEmpty())
+    return {false, definitions(p), {}};
+  return p;
+}
+bool CaeViewports::changeGroup(VtkViewer *v, const GroupPlot &plot) {
+  auto before = snapshotGroup(v);
+  if (!displayResultGroup(v, plot))
+    return false;
+  auto &history = groupHistory[v];
+  history.undo.append(before);
+  history.redo.clear();
+  syncGroupHistory();
+  if (groupSummary)
+    groupSummary();
+  return true;
+}
+void CaeViewports::stepGroup(bool redo) {
+  auto v = w->viewer_;
+  auto &history = groupHistory[v];
+  auto &from = redo ? history.redo : history.undo;
+  auto &to = redo ? history.undo : history.redo;
+  if (from.empty() || w->cae_xy_->plotting())
+    return;
+  auto before = snapshotGroup(v);
+  if (!displayResultGroup(v, from.last()))
+    return;
+  from.removeLast();
+  to.append(before);
+  syncGroupHistory();
+  if (groupSummary)
+    groupSummary();
+}
+
 void CaeViewports::refreshValueGroup(VtkViewer *v) {
   const auto plot = groupPlots.value(v);
   if (plot.all)
     return;
-  for (const auto &key : definitions(plot)) {
-    if (key.startsWith("R:")) {
-      displayResultGroup(v, plot);
-      break;
-    }
-  }
+  if (hasRules(definitions(plot)))
+    displayResultGroup(v, plot);
 }
 
 void CaeViewports::setValueOptions(resultValue::Options next) {
@@ -358,38 +461,123 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
   Members available(keys.begin(), keys.end());
   if (plot.all)
     return available;
-  auto members = definitions(plot);
-  auto result = members & available;
+  const auto members = definitions(plot);
   const auto odb = odbFiles.value(v->current_file());
-  if (!odb)
-    return result;
-  for (const auto &key : members) {
-    if (!key.startsWith("R:"))
-      continue;
-    const bool valid = resultValue::evaluate(
-        *odb, key, v->current_time_step_index(), valueOptions, result);
-    if (valid && evaluated)
-      *evaluated = true;
-  }
-  if (hasNodes(members))
-    NodeCatalog(odb->elements).visit([&](vtkIdType, const QString &key) {
-      if (members.contains(key))
-        result.insert(key);
-    });
-  if (!hasElements(members))
-    return result;
-  auto blocks = odb->elements["labels"].toArray();
-  for (int i = 0; i < keys.size(); ++i) {
-    if (result.contains(keys[i]))
-      continue;
-    auto owner = keys[i].mid(2);
-    for (auto label : blocks.at(i).toArray()) {
-      auto key = elementKey(owner, label.toInt());
-      if (members.contains(key))
-        result.insert(key);
+  const auto blocks = odb ? odb->elements["labels"].toArray() : QJsonArray{};
+  struct Selection {
+    Members items;
+    bool explicitNodes = false;
+  };
+  auto operand = [&](const Members &terms, Selection &out) {
+    out.items = terms & available;
+    for (const auto &term : terms) {
+      if (!term.startsWith("R:"))
+        continue;
+      if (!odb ||
+          !resultValue::evaluate(*odb, term, v->current_time_step_index(),
+                                 valueOptions, out.items))
+        return false;
+      out.explicitNodes |= QJsonDocument::fromJson(term.mid(2).toUtf8())
+                               .object()["nodes"]
+                               .toBool();
     }
+    if (odb && hasNodes(terms)) {
+      out.explicitNodes = true;
+      NodeCatalog(odb->elements).visit([&](vtkIdType, const QString &key) {
+        if (terms.contains(key))
+          out.items.insert(key);
+      });
+    }
+    if (odb && hasElements(terms))
+      for (int i = 0; i < keys.size(); ++i) {
+        if (out.items.contains(keys[i]))
+          continue;
+        auto owner = keys[i].mid(2);
+        for (auto label : blocks.at(i).toArray()) {
+          auto key = elementKey(owner, label.toInt());
+          if (terms.contains(key))
+            out.items.insert(key);
+        }
+      }
+    return true;
+  };
+  if (!std::any_of(members.cbegin(), members.cend(),
+                   [](const QString &key) { return key.startsWith("D:"); })) {
+    Selection result;
+    if (!operand(members, result))
+      return {};
+    if (evaluated)
+      *evaluated = hasRules(members);
+    return result.items;
   }
-  return result;
+  QVector<Selection> stack;
+  const auto code = expression(members);
+  for (auto token : code) {
+    if (token.isArray()) {
+      Members terms;
+      for (auto term : token.toArray())
+        terms.insert(term.toString());
+      Selection value;
+      if (!operand(terms, value))
+        return {};
+      stack.append(std::move(value));
+      continue;
+    }
+    if (token.toString() == "invert" && !stack.isEmpty()) {
+      auto &value = stack.last();
+      Members universe = available;
+      if (value.explicitNodes) {
+        if (!odb)
+          return {};
+        // A pure node group is complemented against all nodes, including
+        // orphan nodes. Mixed groups also complement their element subset.
+        if (!hasElements(value.items) && (value.items & available).empty())
+          universe.clear();
+        NodeCatalog(odb->elements).visit([&](vtkIdType, const QString &key) {
+          universe.insert(key);
+        });
+      }
+      if (hasElements(value.items)) {
+        universe = expandInstances(universe, keys, blocks);
+        value.items = expandInstances(value.items, keys, blocks);
+      }
+      value.items = universe - value.items;
+      continue;
+    }
+    if (stack.size() < 2)
+      return {};
+    auto right = stack.takeLast();
+    auto &left = stack.last();
+    const auto op = token.toString();
+    if (op == "add")
+      left.items.unite(right.items);
+    else {
+      if (right.explicitNodes && !left.explicitNodes && !left.items.empty()) {
+        Members nodes;
+        if (!odb || !resultValue::connectedNodes(*odb, left.items, nodes))
+          return {};
+        left.items.unite(nodes);
+      }
+      if (hasElements(left.items) || hasElements(right.items)) {
+        left.items = expandInstances(left.items, keys, blocks);
+        right.items = expandInstances(right.items, keys, blocks);
+      }
+      if (op == "remove")
+        left.items.subtract(right.items);
+      else if (op == "intersect")
+        left.items.intersect(right.items);
+      else if (op == "either")
+        left.items = (left.items - right.items) | (right.items - left.items);
+      else
+        return {};
+    }
+    left.explicitNodes |= right.explicitNodes;
+  }
+  if (stack.size() != 1)
+    return {};
+  if (evaluated)
+    *evaluated = true;
+  return stack.first().items;
 }
 
 bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
@@ -502,6 +690,7 @@ void CaeViewports::editResultGroup(QString editing) {
   endMovie();
   const bool edit = !editing.isEmpty();
   auto original = groupPlots.value(v);
+  const auto priorHistory = groupHistory.value(v);
   if (edit && !displayResultGroup(v, {false, {}, {editing}})) {
     w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
     return;
@@ -511,6 +700,10 @@ void CaeViewports::editResultGroup(QString editing) {
   auto d = resultGroupPanel(w, edit ? "编辑显示组 · " + editing : "创建显示组",
                             "resultGroupEditor");
   groupEditor = d;
+  if (edit) {
+    groupHistory.remove(v);
+    syncGroupHistory();
+  }
   auto layout = new QVBoxLayout(d);
   auto split = new QHBoxLayout;
   layout->addLayout(split);
@@ -595,6 +788,7 @@ void CaeViewports::editResultGroup(QString editing) {
       text += " · 空显示组";
     status->setText(text);
   };
+  groupSummary = summary;
   connect(v->time_slider_, &QSlider::valueChanged, d, summary);
   enum Method { Labels, Type, Material, Section, Set, AllElements };
   const QStringList catalogs = {"", "types", "materials", "sections", "sets"};
@@ -709,7 +903,9 @@ void CaeViewports::editResultGroup(QString editing) {
       else
         pick.unite(resultGroups.value(id));
     }
-    return resolved({false, pick, {}}, keys, v);
+    if (!hasRules(pick))
+      return resolved({false, pick, {}}, keys, v);
+    return pick;
   };
   auto ops = new QHBoxLayout;
   layout->addLayout(ops);
@@ -726,38 +922,33 @@ void CaeViewports::editResultGroup(QString editing) {
                             : "请选择当前结果中可用的对象");
         return;
       }
-      if (op == "替换" || op == "添加") {
-        if (op == "添加")
-          set.unite(viewportMembers());
-        if (displayResultGroup(v, {false, set, {}}))
-          summary();
+      if (op == "添加")
+        set.unite(viewportMembers());
+      else if (op != "替换") {
+        const auto base = viewportMembers();
+        const bool dynamic = hasRules(base) || hasRules(set);
+        if (op == "异或" && kind->currentRow() == 0)
+          set = combineGroups(base, {}, "invert");
         else
-          status->setText("当前帧没有可用的结果数据");
-        return;
+          set = combineGroups(base, set,
+                              op == "移除"   ? "remove"
+                              : op == "相交" ? "intersect"
+                                             : "either");
+        // Keep the existing compact member lists for static, nonempty groups.
+        // An empty result needs a definition to distinguish it from bad input.
+        if (!dynamic) {
+          bool valid = false;
+          auto fixed = resolved({false, set, {}}, keys, v, &valid);
+          if (!valid) {
+            status->setText("当前结果中没有可用的对象");
+            return;
+          }
+          if (!fixed.isEmpty())
+            set = fixed;
+        }
       }
-      if (values->isVisible())
-        set = resolved({false, set, {}}, keys, v);
-      auto now = resolved(groupPlots.value(v), keys, v);
-      // Until nodes are explicitly selected, the visible elements supply
-      // their nodes. An added node must survive removal of its parent element.
-      if ((op == "相交" || op == "移除" || op == "异或") && hasNodes(set) &&
-          !hasNodes(now))
-        now.unite(nodes.connected(CaeElementReader::SafeDownCast(v->reader_)));
-      if (op != "替换" && (hasElements(now) || hasElements(set))) {
-        now = expandInstances(now, keys, blocks);
-        set = expandInstances(set, keys, blocks);
-      }
-      if (op == "移除")
-        set = now - set;
-      if (op == "相交")
-        set.intersect(now);
-      if (op == "异或")
-        set = (now - set) | (set - now);
-      if (!displayResultGroup(v, {false, set, {}})) {
-        status->setText("运算后没有可显示的对象，已保留原视图");
-        return;
-      }
-      summary();
+      if (!changeGroup(v, {false, set, {}}))
+        status->setText("当前帧没有可用的结果数据");
     });
   }
   auto line = new QHBoxLayout;
@@ -808,8 +999,15 @@ void CaeViewports::editResultGroup(QString editing) {
           [=] { d->reject(); });
   connect(d, &QDialog::finished, this, [=](int code) {
     groupEditor = nullptr;
-    if (edit && code != QDialog::Accepted)
-      displayResultGroup(v, original);
+    groupSummary = {};
+    if (edit) {
+      groupHistory[v] = priorHistory;
+      if (code != QDialog::Accepted)
+        displayResultGroup(v, original);
+      else
+        groupHistory[v].redo.clear();
+      syncGroupHistory();
+    }
     if (groupManager) {
       groupManager->reject();
       manageResultGroups();
@@ -875,7 +1073,7 @@ void CaeViewports::manageResultGroups() {
       if (!state.names.contains(name) && (evaluated || !members.empty()))
         state.names << name;
     }
-    if (state.names.isEmpty() || !displayResultGroup(v, state)) {
+    if (state.names.isEmpty() || !changeGroup(v, state)) {
       status->setText("当前结果没有匹配的成员");
       return;
     }
@@ -1009,12 +1207,7 @@ bool readGroups(const QByteArray &text, Sets &groups) {
         groups.insert(name, {});
       } else if (xml.name() == u"member" && !name.isEmpty()) {
         auto key = xml.readElementText();
-        if (key.size() < 3 ||
-            !(key.startsWith("I:") || key.startsWith("B:") ||
-              (key.startsWith("R:") && resultValue::valid(key)) ||
-              ((key.startsWith("E:") || key.startsWith("N:")) &&
-               key.section(':', 1, 1).toInt() > 0 &&
-               !key.section(':', 2).isEmpty())))
+        if (!simpleMember(key) && !validExpression(key))
           return false;
         groups[name].insert(key);
       } else
@@ -1174,6 +1367,45 @@ void CaeViewports::transferResultGroups(bool save) {
 }
 
 void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
+  auto bar = new QToolBar("显示组", w);
+  bar->setObjectName("caeResultGroupBar");
+  w->addToolBar(bar);
+  if (auto tools = w->findChild<QMenu *>("toolbarVisibilityMenu"))
+    tools->addAction(bar->toggleViewAction());
+  auto tool = [&](QString text, QString id, QString tip,
+                  std::function<void()> run) {
+    auto b = new QToolButton;
+    b->setObjectName(id);
+    b->setText(text);
+    b->setToolTip(tip);
+    bar->addWidget(b);
+    connect(b, &QToolButton::clicked, this, std::move(run));
+    return b;
+  };
+  tool("反转", "groupInvert", "反转显示组", [this] {
+    auto v = w->viewer_;
+    auto keys = blockKeys(v);
+    if (keys.empty() || w->cae_xy_->plotting())
+      return;
+    Members all(keys.begin(), keys.end());
+    auto plot = groupPlots.value(v);
+    auto current = plot.all ? all : definitions(plot);
+    changeGroup(v, {false, combineGroups(current, {}, "invert"), {}});
+  });
+  tool("全部显示", "groupAll", "替换为全部对象", [this] {
+    if (!blockKeys(w->viewer_).empty() && !w->cae_xy_->plotting())
+      changeGroup(w->viewer_, {});
+  });
+  bar->addSeparator();
+  undoGroup =
+      tool("撤销", "groupUndo", "撤销显示组操作", [this] { stepGroup(false); });
+  redoGroup =
+      tool("重做", "groupRedo", "重做显示组操作", [this] { stepGroup(true); });
+  syncGroupHistory();
+  connect(w->module_tabs_, &QTabBar::currentChanged, bar,
+          [bar](int tab) { bar->setVisible(tab == 11); });
+  bar->setVisible(w->module_tabs_->currentIndex() == 11);
+
   auto edit = menu->addMenu("编辑");
   auto plot = menu->addMenu("绘制");
   auto manager = menu->addAction("管理器…");
@@ -1193,7 +1425,7 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
         connect(a, &QAction::triggered, this, [=] {
           if (m == edit)
             editResultGroup(id);
-          else if (!displayResultGroup(w->viewer_, {false, {}, {id}}))
+          else if (!changeGroup(w->viewer_, {false, {}, {id}}))
             w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
         });
       }

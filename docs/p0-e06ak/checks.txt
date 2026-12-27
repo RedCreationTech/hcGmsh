@@ -1,0 +1,7 @@
+cae_ui_e06_boolean
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AK PASS dynamic Boolean groups, history, inverse, source deletion, averaging, XML and MCP
+cae_ui_e06_boolean PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.38 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AK PASS 42 states, 485 point readings, 384 element-nodal values, 3 XML groups

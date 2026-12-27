@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Chain">
+        <member>D:[[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:TEMP\&quot;,\&quot;max\&quot;:312,\&quot;min\&quot;:310,\&quot;mode\&quot;:0,\&quot;nodes\&quot;:true}&quot;],[&quot;N:101:West-1&quot;,&quot;N:104:West-1&quot;,&quot;N:107:West-1&quot;,&quot;N:110:West-1&quot;,&quot;N:113:West-1&quot;,&quot;N:116:West-1&quot;,&quot;N:119:West-1&quot;,&quot;N:122:West-1&quot;,&quot;N:125:West-1&quot;,&quot;N:128:West-1&quot;,&quot;N:131:West-1&quot;,&quot;N:134:West-1&quot;,&quot;N:137:West-1&quot;,&quot;N:140:West-1&quot;,&quot;N:143:West-1&quot;,&quot;N:146:West-1&quot;,&quot;N:149:West-1&quot;,&quot;N:152:West-1&quot;,&quot;N:155:West-1&quot;,&quot;N:158:West-1&quot;,&quot;N:901:West-1&quot;],&quot;intersect&quot;,[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:TEMP\&quot;,\&quot;max\&quot;:311,\&quot;min\&quot;:0,\&quot;mode\&quot;:3,\&quot;nodes\&quot;:true}&quot;],&quot;remove&quot;,[&quot;N:901:West-1&quot;],&quot;either&quot;]</member>
+    </group>
+    <group name="Joint">
+        <member>D:[[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;C:PRESS\&quot;,\&quot;max\&quot;:10.51,\&quot;min\&quot;:10.49,\&quot;mode\&quot;:0,\&quot;nodes\&quot;:false}&quot;],[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:TEMP\&quot;,\&quot;max\&quot;:300,\&quot;min\&quot;:296,\&quot;mode\&quot;:0,\&quot;nodes\&quot;:true}&quot;],&quot;intersect&quot;]</member>
+    </group>
+    <group name="Union">
+        <member>D:[[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:TEMP\&quot;,\&quot;max\&quot;:312,\&quot;min\&quot;:310,\&quot;mode\&quot;:0,\&quot;nodes\&quot;:true}&quot;],[&quot;N:101:West-1&quot;,&quot;N:104:West-1&quot;,&quot;N:107:West-1&quot;,&quot;N:110:West-1&quot;,&quot;N:113:West-1&quot;,&quot;N:116:West-1&quot;,&quot;N:119:West-1&quot;,&quot;N:122:West-1&quot;,&quot;N:125:West-1&quot;,&quot;N:128:West-1&quot;,&quot;N:131:West-1&quot;,&quot;N:134:West-1&quot;,&quot;N:137:West-1&quot;,&quot;N:140:West-1&quot;,&quot;N:143:West-1&quot;,&quot;N:146:West-1&quot;,&quot;N:149:West-1&quot;,&quot;N:152:West-1&quot;,&quot;N:155:West-1&quot;,&quot;N:158:West-1&quot;,&quot;N:901:West-1&quot;],&quot;intersect&quot;,[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:TEMP\&quot;,\&quot;max\&quot;:311,\&quot;min\&quot;:0,\&quot;mode\&quot;:3,\&quot;nodes\&quot;:true}&quot;],&quot;remove&quot;,[&quot;N:901:West-1&quot;],&quot;either&quot;]</member>
+        <member>R:{&quot;component&quot;:0,&quot;field&quot;:&quot;P:TEMP&quot;,&quot;max&quot;:312,&quot;min&quot;:310,&quot;mode&quot;:0,&quot;nodes&quot;:true}</member>
+    </group>
+</gmp-display-groups>

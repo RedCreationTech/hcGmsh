@@ -265,6 +265,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
   connect(v->time_slider_, &QSlider::valueChanged, this,
           [this, v] { refreshValueGroup(v); });
   connect(v, &QObject::destroyed, this, [this, v] {
+    groupHistory.remove(v);
     groupPlots.remove(v);
     displays.remove(v);
     scaled.remove(v);
@@ -278,6 +279,9 @@ void CaeViewports::watchScale(VtkViewer *v) {
       groupEditor->reject();
     if (v == w->viewer_ && groupManager)
       groupManager->reject();
+    groupHistory.remove(v);
+    if (v == w->viewer_)
+      syncGroupHistory();
     v->setProperty("resultGroupEmptyField", {});
     auto source = CaeElementReader::SafeDownCast(v->reader_);
     if (groupPlots.remove(v) && v->actor_ && source &&

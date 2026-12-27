@@ -463,6 +463,16 @@ class CaeViewports final : public QObject {
   using GroupLibrary = QMap<QString, Members>;
   GroupLibrary resultGroups;
   QHash<VtkViewer *, GroupPlot> groupPlots;
+  struct GroupHistory {
+    QList<GroupPlot> undo, redo;
+  };
+  QHash<VtkViewer *, GroupHistory> groupHistory;
+  QToolButton *undoGroup = nullptr, *redoGroup = nullptr;
+  std::function<void()> groupSummary;
+  void syncGroupHistory();
+  GroupPlot snapshotGroup(VtkViewer *) const;
+  bool changeGroup(VtkViewer *, const GroupPlot &);
+  void stepGroup(bool redo);
   QPointer<QDialog> groupEditor, groupManager, sessionDialog;
   QStringList blockKeys(VtkViewer *) const;
   Members definitions(const GroupPlot &) const;
@@ -1036,6 +1046,8 @@ class CaeViewports final : public QObject {
       return;
     setMaximized(false);
     clearPick();
+    if (groupEditor)
+      groupEditor->reject();
     int old = slot;
     slot = allocateId();
     positions[slot] = {};
@@ -1046,6 +1058,8 @@ class CaeViewports final : public QObject {
     addPeer(old, w->active_model_name_, w->module_tabs_->currentIndex());
     if (w->module_tabs_->currentIndex() == 11) {
       auto duplicate = peers[old].viewer;
+      groupHistory[duplicate] = groupHistory.take(w->viewer_);
+      syncGroupHistory();
       duplicate->set_time_step_index(w->viewer_->current_time_step_index());
       if (groupPlots.contains(w->viewer_))
         displayResultGroup(duplicate, groupPlots.value(w->viewer_));
@@ -1093,6 +1107,10 @@ class CaeViewports final : public QObject {
     const auto settings = w->viewer_->viewer_settings();
     int tab = w->module_tabs_->currentIndex();
     const auto targetSettings = peer->viewer_settings();
+    if (groupEditor)
+      groupEditor->reject();
+    const auto oldHistory = groupHistory.value(w->viewer_),
+               newHistory = groupHistory.value(peer);
     auto oldGroup = groupPlots.value(w->viewer_),
          newGroup = groupPlots.value(peer);
     auto currentSymbols = symbolSpecs.value(w->viewer_),
@@ -1132,6 +1150,9 @@ class CaeViewports final : public QObject {
       displayResultGroup(peer, oldGroup);
     if (!newGroup.all)
       displayResultGroup(w->viewer_, newGroup);
+    groupHistory[peer] = oldHistory;
+    groupHistory[w->viewer_] = newHistory;
+    syncGroupHistory();
     restoreSymbols(peer, currentSymbols);
     restoreSymbols(w->viewer_, targetSymbols);
     syncFieldBar();

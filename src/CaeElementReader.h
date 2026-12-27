@@ -21,7 +21,6 @@ public:
   using Rows = std::map<int, Indices>;
   const Rows &cellRows() const { return rows; }
   const Indices &nodeRows() const { return nodes; }
-  const auto &connectedNodes() const { return connected; }
   void selectRows(const Rows &next, const Indices &points) {
     if (rows != next || nodes != points) {
       rows = next;
@@ -35,7 +34,6 @@ public:
 private:
   Rows rows; // Exodus block id -> increasing local indices. Omit entire blocks.
   Indices nodes;
-  std::vector<vtkSmartPointer<vtkDataArray>> connected;
   static bool extract(vtkMultiBlockDataSet *blocks, unsigned index,
                       const Indices &keep) {
     auto grid = blocks && index < blocks->GetNumberOfBlocks()
@@ -57,7 +55,6 @@ private:
   int RequestData(vtkInformation *info, vtkInformationVector **input,
                   vtkInformationVector *output) override {
     const int ok = Superclass::RequestData(info, input, output);
-    connected.clear();
     if (!ok ||
         (rows.empty() && nodes.empty() && !GetGenerateImplicitNodeIdArray()))
       return ok;
@@ -79,10 +76,7 @@ private:
         continue;
       fields = g->GetCellData();
       auto pd = g->GetPointData();
-      if (auto ids = pd->GetArray(GetImplicitNodeIdArrayName())) {
-        connected.emplace_back(ids);
-        pd->RemoveArray(GetImplicitNodeIdArrayName());
-      }
+      pd->RemoveArray(GetImplicitNodeIdArrayName());
     }
     if (nodes.empty())
       return ok;
