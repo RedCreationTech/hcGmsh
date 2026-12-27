@@ -5517,9 +5517,10 @@ class CaeWorkspace : public QObject {
                            "相同的分量。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
           lines << source->forceSummary;
-          if (analysis.steps.size() > 1)
-            lines << "已启用连续求解和按步切换，生成输入前请核对各步增量控制。";
         }
+        if (analysis.steps.size() > 1 &&
+            (!source->nodalLoads.empty() || analysis.switchedBoundaries()))
+          lines << "已启用连续求解和按步切换，生成输入前请核对各步增量控制。";
         if (!analysis.amplitudes.empty()) {
           ignored.removeAll("*AMPLITUDE");
           lines << "相对表格幅值 · "
@@ -5533,16 +5534,20 @@ class CaeWorkspace : public QObject {
         if (!analysis.restraints.empty())
           ignored.removeAll("*BOUNDARY");
         for (const auto &bc : analysis.restraints)
-          lines << QString("节点集 %1 · %2 个节点 · U%3～U%4 %5")
-                       .arg(bc.set)
-                       .arg(source->manifest.group(bc.set).element_count)
-                       .arg(bc.first)
-                       .arg(bc.last)
-                       .arg(bc.amplitude.isEmpty()
-                                ? QString("固定")
-                                : QString("%1 × %2").arg(
-                                      QString::number(bc.magnitude, 'g', 16),
-                                      bc.amplitude));
+          lines << (bc.step < 0 ? QString("Initial")
+                                : analysis.steps.at(bc.step).name) +
+                       " · " +
+                       QString("节点集 %1 · %2 个节点 · U%3～U%4 %5")
+                           .arg(bc.set)
+                           .arg(source->manifest.group(bc.set).element_count)
+                           .arg(bc.first)
+                           .arg(bc.last)
+                           .arg(
+                               bc.amplitude.isEmpty()
+                                   ? QString("固定")
+                                   : QString("%1 × %2").arg(
+                                         QString::number(bc.magnitude, 'g', 16),
+                                         bc.amplitude));
       }
       if (!ignored.empty())
         lines << "未导入 " + ignored.join("、");
@@ -5633,7 +5638,8 @@ class CaeWorkspace : public QObject {
           auto settings = step.params;
           if (ids.isEmpty() && source->analysis.steps.size() > 1 &&
               (!source->analysis.forces.empty() ||
-               !source->analysis.resetForces.empty())) {
+               !source->analysis.resetForces.empty() ||
+               source->analysis.switchedBoundaries())) {
             settings["_cae_join"] = true;
             settings["_cae_switch"] = true;
           }
@@ -5646,26 +5652,34 @@ class CaeWorkspace : public QObject {
                {"x", amp.times.join(' ')},
                {"y", amp.values.join(' ')},
                {"_cae_time", amp.total ? "total" : "step"}});
-        int n = 0;
-        for (const auto &bc : source->analysis.restraints) {
-          Data boundary{{"boundary", bc.set},
-                        {"_cae_start",
-                         bc.step < 0 ? QString("Initial") : ids.at(bc.step)}};
-          if (bc.amplitude.isEmpty()) {
-            boundary["type"] = "DirichletBC";
-            boundary["value"] = "0";
-          } else {
-            boundary["type"] = "FunctionDirichletBC";
-            boundary["function"] = bc.amplitude;
-            boundary["amplitude_scale"] =
-                QString::number(bc.magnitude, 'g', 16);
+        auto definition = [](const InpAnalysis::Restraint &bc) -> Data {
+          if (bc.amplitude.isEmpty())
+            return {{"type", "DirichletBC"}, {"value", "0"}};
+          return {{"type", "FunctionDirichletBC"},
+                  {"function", bc.amplitude},
+                  {"amplitude_scale", QString::number(bc.magnitude, 'g', 16)}};
+        };
+        for (const auto &series : source->boundaryHistories) {
+          const auto &bc = source->analysis.restraints.at(series.firstRecord);
+          auto boundary = definition(bc);
+          boundary["boundary"] = bc.set;
+          boundary["_cae_start"] =
+              bc.step < 0 ? QString("Initial") : ids.at(bc.step);
+          boundary["variable"] =
+              QStringList{"disp_x", "disp_y", "disp_z"}[series.axis - 1];
+          Data changes;
+          for (auto record : series.revisions) {
+            const auto &change = source->analysis.restraints.at(record);
+            auto patch = definition(change);
+            patch["value"] =
+                QVariant(); // discard a preceding constant Dirichlet value
+            changes[ids.at(change.step)] = patch;
           }
-          for (int i = bc.first; i <= bc.last; ++i) {
-            boundary["variable"] =
-                QStringList{"disp_x", "disp_y", "disp_z"}[i - 1];
-            add("BC", QString("BC-%1-U%2").arg(n + 1).arg(i), boundary);
-          }
-          ++n;
+          if (!changes.empty())
+            step_view::setChanges(boundary, changes);
+          add("BC",
+              QString("BC-%1-U%2").arg(series.firstRecord + 1).arg(series.axis),
+              boundary);
         }
         int loadIndex = 0;
         for (const auto &load : source->nodalLoads) {

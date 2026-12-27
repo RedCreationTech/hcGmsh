@@ -61,6 +61,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 23 | 按 [E04E 00:00.00～00:17.00](p0-e04e/index.html#E04E-01) 载入[回折几何](../tests/fixtures/cae/e04-fold.brep)，选下边，按数量播种 125 段 | 记录是否自动拆边。核对局部种子、四个折角与[内部节点坐标](p0-e04e/coordinates.csv)。本端黄色定位标记单独记录，详见[判据](p0-e04e/verification.md) |
 | 24 | 按 [E05F 00:00.00～00:41.95](p0-e05f/index.html#E05F-01) 导入[五步试件](../tests/fixtures/cae/e05-history.inp)，修改 Push 中的 CF3，检查 Trim、Hold、Off 和 Return | 对照[分量表](p0-e05f/verification.md)核对每步定义和清空时点。激活改按第 25 项操作，另验本端 17 条时间窗和 MCP |
 | 25 | 按 [E05G 00:00.00～01:02.50](p0-e05g/index.html#E05G-01) 移动 Trim 的修改与 PAIRLOAD 的创建，停用 Hold、激活、再停用 Off | 对照[按钮和数值](p0-e05g/verification.md)。记录左右移后的焦点与禁用格，另在 Trim 停用并激活，确认 CF1 由 60 恢复为 120 |
+| 26 | 按 [E07G 00:00.00～00:37.40](p0-e07g/index.html#E07G-01) 导入[三步位移](../tests/fixtures/cae/e07-displacement.inp)，左移和还原 U2 卸载，编辑 U3 | 按[分量表](p0-e07g/verification.md)核对步时间和总时间、继承和修改，确认换集合冲突时会话不变，另验 MCP |
 
 ## 3　交付记录
 
@@ -68,4 +69,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～25 逐行复制 | | | | 待验 |
+| 01～26 逐行复制 | | | | 待验 |

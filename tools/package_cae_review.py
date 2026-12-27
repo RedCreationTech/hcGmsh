@@ -49,6 +49,7 @@ VOLUMES = [
     ("p0-e07d", "E07D", "静力步、节点集与集中力", "导入、编辑、重开，核对双支座算例的位移和反力。"),
     ("p0-e07e", "E07E", "给定位移与表格幅值", "核对默认斜坡、总时间曲线、负位移、重开与 MCP 只读自测。"),
     ("p0-e07f", "E07F", "重叠截面指派", "导入两个有共同单元的截面集，核对生效顺序、抑制恢复、预检和重开。"),
+    ("p0-e07g", "E07G", "三步位移与幅值", "同集位移按方向修改，局部卸载与总时间幅值、重开和集合冲突。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -131,6 +132,7 @@ def build():
                   ROOT / "tests/fixtures/cae/e05-add.inp",
                   ROOT / "tests/fixtures/cae/e05-history.inp",
                   ROOT / "tests/fixtures/cae/e07-overlap.inp",
+                  ROOT / "tests/fixtures/cae/e07-displacement.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

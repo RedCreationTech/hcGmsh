@@ -36,6 +36,14 @@ struct InpAnalysis {
   QSet<int> resetForces;
   QList<Step> steps;
   QList<Restraint> restraints;
+  bool switchedBoundaries() const {
+    if (steps.size() < 2)
+      return false;
+    for (const auto &bc : restraints)
+      if (!bc.amplitude.isEmpty())
+        return true;
+    return false;
+  }
   QString warning;
   // Each uninterrupted load has one tree object. Later events use stable step
   // IDs at import time. A missing event means propagate the previous state.
@@ -315,6 +323,8 @@ struct InpAnalysis {
               continue;
             else if (!table && key == "AMPLITUDE" && !rawValue.isEmpty())
               boundaryTable = rawValue.toUpper();
+            else if (!table && key == "OP" && value == "MOD" && active)
+              continue;
             else if (!table && key == "TYPE" && value == "DISPLACEMENT")
               continue;
             else
@@ -390,9 +400,9 @@ struct InpAnalysis {
     for (auto &bc : result.restraints) {
       if (bc.magnitude == 0 && bc.amplitude.isEmpty())
         continue;
-      if (result.steps.size() != 1)
-        return unsupported("给定位移幅值暂限单个常规静力步");
       if (bc.amplitude.isEmpty()) {
+        if (result.steps.size() != 1)
+          return unsupported("多步非零位移需要显式表格幅值");
         // Abaqus/Standard ramps displacement even for *STEP, AMPLITUDE=STEP.
         if (ramp.isEmpty()) {
           ramp = "Ramp";

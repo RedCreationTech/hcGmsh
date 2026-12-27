@@ -1,0 +1,76 @@
+{
+  "movie": "E07G.mp4",
+  "sha256": "3d3df51cb3594da1a9607bd09abcb0ce47d7112d01d37b37a7e220ea9f387830",
+  "groups": [
+    {
+      "id": "displacementhistory",
+      "title": "三步位移",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07G-01",
+      "group": "displacementhistory",
+      "title": "文件 → 导入 → 模型，选择三步位移算例。加载、保持和卸载各 1 秒",
+      "start": 0.0,
+      "end": 2.75
+    },
+    {
+      "id": "E07G-02",
+      "group": "displacementhistory",
+      "title": "核对 TOP 的 U2 加载与卸载幅值，U3 使用独立的总时间曲线 Drift",
+      "start": 2.75,
+      "end": 6.25
+    },
+    {
+      "id": "E07G-03",
+      "group": "displacementhistory",
+      "title": "边界条件管理器，九个自由度各一行。TOP 的 U2 在 Push 修改，Hold 传递，Unload 再修改",
+      "start": 6.25,
+      "end": 9.5
+    },
+    {
+      "id": "E07G-04",
+      "group": "displacementhistory",
+      "title": "查看 Hold 的继承值 0.002 与 LoadY，取消临时输入，连续输入应保持不变",
+      "start": 9.5,
+      "end": 12.2
+    },
+    {
+      "id": "E07G-05",
+      "group": "displacementhistory",
+      "title": "Unload 的 U2 使用 Release。左移到 Hold 提前卸载，再右移还原",
+      "start": 12.2,
+      "end": 17.95
+    },
+    {
+      "id": "E07G-06",
+      "group": "displacementhistory",
+      "title": "将 Push 的 U3 改为 −0.002，核对总时间幅值仍为 Drift，U2 卸载不受影响",
+      "start": 17.95,
+      "end": 22.3
+    },
+    {
+      "id": "E07G-07",
+      "group": "displacementhistory",
+      "title": "连续输入预览，确认第 2 秒切换至卸载，第 3 秒结束",
+      "start": 22.3,
+      "end": 28.35
+    },
+    {
+      "id": "E07G-08",
+      "group": "displacementhistory",
+      "title": "重开模型，独立 MCP 进程核对会话、分析步、边界条件及版本",
+      "start": 28.35,
+      "end": 32.25
+    },
+    {
+      "id": "E07G-09",
+      "group": "displacementhistory",
+      "title": "卸载时换用包含同一节点的另一个集合。导入应报约束冲突并保留当前模型",
+      "start": 32.25,
+      "end": 37.4
+    }
+  ]
+}

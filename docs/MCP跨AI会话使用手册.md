@@ -314,6 +314,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 编辑后 JOINT 在 Push 为 (120, 0, −40)，Trim 和 Hold 为 (60, 0, −40)。Off 的总力应为零，Return 的两条新载荷合计 (0, 20, 135) N。核对求解输入仍需打开连续预览。
 
+### I　核对按步位移和总时间曲线
+
+完成 [E07G 三步位移](p0-e07g/verification.md)第 4 步后，可以将下面这段说明交给另一个会话。
+
+> 先用 cae_session_get 确认 e07-displacement，再用 cae_model_read 只读查看 Steps、Functions 和 BC。按模型中的分析步顺序检查 TOP 的 disp_y 和 disp_z。将 _cae_updates 的 JSON 按分析步 ID 匹配。未修改时沿用前一步定义，空值表示移除旧字段。分别列出每步的 function、amplitude_scale 及幅值引用的 _cae_time。按步计时的 LoadY 在 Hold 保持末值，Release 在 Unload 从局部时间零开始。总时间曲线 Drift 跨步继续。给出 0、1、2、3 秒的两列位移。缺少证据时标为待核对，不修改模型、不提交求解。
+
+应得到 U2 为 0、0.002、0.002、0，编辑后的 U3 为 0、−0.0005、−0.001、−0.002。数值由输入表线性插值，实算场值需另验。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

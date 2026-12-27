@@ -1,0 +1,9 @@
+cae_ui_e07_displacement_history
+E07G PASS 9 DOFs, 2 periods, local shift and total time, edit, cancel and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 20 个对象一致 · 版本 3
+E07G PASS overlapping set rejected, session and input unchanged
+cae_ui_e07_displacement_history PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07G PASS explicit step and total tables, MOD, missing table and unsupported NEW
+Test Passed.

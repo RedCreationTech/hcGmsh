@@ -580,6 +580,29 @@ int main(int argc, char** argv) {
   }
   qInfo("E07D PASS static increments, direct, defaults, node constraints, "
         "omissions");
+  {
+    QFile deck("tests/fixtures/cae/e07-displacement.inp");
+    CHECK(deck.open(QIODevice::ReadOnly));
+    auto input = deck.readAll();
+    auto bc = InpAnalysis::read(input);
+    CHECK(bc.warning.isEmpty() && bc.switchedBoundaries() &&
+          bc.steps.size() == 3 && bc.restraints.size() == 6 &&
+          bc.amplitudes.size() == 3);
+    CHECK(bc.restraints[1].step == -1 && bc.restraints[3].step == 0 &&
+          bc.restraints[3].amplitude == "LoadY" &&
+          bc.restraints[4].amplitude == "Drift" &&
+          bc.restraints.last().step == 2 && bc.restraints.last().first == 2 &&
+          bc.restraints.last().amplitude == "Release" &&
+          bc.amplitudes["DRIFT"].total && !bc.amplitudes["RELEASE"].total);
+    auto bad = input;
+    CHECK(
+        !InpAnalysis::read(bad.replace("op=MOD", "op=NEW")).warning.isEmpty());
+    bad = input;
+    CHECK(!InpAnalysis::read(bad.replace(",amplitude=Release", ""))
+               .warning.isEmpty());
+    qInfo("E07G PASS explicit step and total tables, MOD, missing table and "
+          "unsupported NEW");
+  }
   auto movement = InpAnalysis::read(
       "*Amplitude,name=Ramp,time=TOTAL TIME\n0.,0.,1.,0.5\n2.,1.\n"
       "*Step,amplitude=STEP\n*Static\n0.25,2\n*Boundary\nTip,1,,1D-5\n"

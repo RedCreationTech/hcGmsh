@@ -652,6 +652,11 @@ public:
   QList<NodalLoad> nodalLoads;
   QStringList forceSummary;
   InpAnalysis analysis;
+  struct BoundaryHistory {
+    int firstRecord, axis;
+    QList<int> revisions;
+  };
+  QList<BoundaryHistory> boundaryHistories;
   InpProperties properties;
   InpProperties::Assignment assignment;
   PhysicalGroupManifest manifest;
@@ -717,15 +722,35 @@ public:
         require(mesh.nodeGroups.size() + assignment.groups.size() < 65535,
                 "物理组数量过多");
         QMap<int, int> dofs;
-        for (const auto &bc : analysis.restraints) {
+        // Only the exact same set and DOF can modify an existing condition.
+        // Different sets sharing a constrained node must still be rejected.
+        QMap<QPair<QString, int>, int> histories;
+        boundaryHistories.clear();
+        for (int record = 0; record < analysis.restraints.size(); ++record) {
+          const auto &bc = analysis.restraints.at(record);
           auto ns = mesh.sets.constFind("N:" + bc.set);
           require(ns != mesh.sets.cend(), "边界引用不存在的节点集 · " + bc.set);
-          for (auto node : *ns)
-            for (int axis = bc.first; axis <= bc.last; ++axis) {
+          for (int axis = bc.first; axis <= bc.last; ++axis) {
+            auto key = qMakePair(bc.set, axis);
+            if (histories.contains(key)) {
+              auto &series = boundaryHistories[histories.value(key)];
+              int last = series.revisions.empty() ? series.firstRecord
+                                                  : series.revisions.last();
+              require(analysis.restraints.at(last).step < bc.step,
+                      "同一步重复约束节点自由度 · " + bc.set);
+              require(!bc.amplitude.isEmpty(),
+                      "跨步重定义位移需要显式表格幅值 · " + bc.set);
+              series.revisions << record;
+              continue;
+            }
+            for (auto node : *ns) {
               require(!(dofs[node] & (1 << axis)),
                       "重复约束节点自由度 · " + bc.set);
               dofs[node] |= 1 << axis;
             }
+            histories.insert(key, boundaryHistories.size());
+            boundaryHistories.append(BoundaryHistory{record, axis, {}});
+          }
         }
         if (!analysis.forces.empty() || !analysis.resetForces.empty()) {
           const auto plan = analysis.resolveForces(mesh.sets, dofs);

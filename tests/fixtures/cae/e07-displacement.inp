@@ -1,0 +1,62 @@
+*Heading
+Three-step prescribed displacement history
+*Part, name=Block
+*Node
+10,0,0,0
+20,1,0,0
+30,0,1,0
+40,0,0,1
+*Element,type=C3D4,elset=Body
+7,10,20,30,40
+*Nset,nset=Tip
+20
+*Solid Section, elset=Body, material=Steel
+,
+*End Part
+*Assembly,name=Pair
+*Instance,name=Left,part=Block
+*End Instance
+*Instance,name=Right,part=Block
+2,0,0
+0,0,0,0,0,1,90
+*End Instance
+*Nset,nset=Joint,instance=Right,generate
+10,30,10
+*Nset,nset=BASE,instance=Left,generate
+10,30,10
+*Nset,nset=TOP,instance=Right
+40
+*Nset,nset=PairLoad,instance=Right
+10,20
+*End Assembly
+*Material,name=Steel
+*Elastic
+210000,0.3
+*Amplitude,name=LoadY,time=STEP TIME
+0.,0.,0.5,0.25,1.,1.
+*Amplitude,name=Release,time=STEP TIME
+0.,1.,0.5,0.5,1.,0.
+*Amplitude,name=Drift,time=TOTAL TIME
+0.,0.,2.,0.5,3.,1.
+*Boundary
+BASE,1,3
+TOP,1,3
+Joint,1,3
+*Step,name=Push
+*Static,direct
+0.25,1.
+*Boundary,amplitude=LoadY
+TOP,2,2,0.002
+*Boundary,amplitude=Drift
+TOP,3,3,-0.001
+*End Step
+*Step,name=Hold
+*Static,direct
+0.25,1.
+*End Step
+*Step,name=Unload
+*Static,direct
+0.25,1.
+*Boundary,op=MOD,amplitude=Release
+TOP,2,2,0.002
+*End Step

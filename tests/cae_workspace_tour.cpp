@@ -42,12 +42,23 @@
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage = QStringList{"steps",       "jobs",     "pattern",
-                              "profiles",    "models",   "exchange",
-                              "analysis",    "contact",  "dispatch",
-                              "post",        "display",  "recovery",
-                              "transfer",    "schedule", "modelimport",
-                              "forcehistory"}[scenario],
+  QString stage = QStringList{"steps",
+                              "jobs",
+                              "pattern",
+                              "profiles",
+                              "models",
+                              "exchange",
+                              "analysis",
+                              "contact",
+                              "dispatch",
+                              "post",
+                              "display",
+                              "recovery",
+                              "transfer",
+                              "schedule",
+                              "modelimport",
+                              "forcehistory",
+                              "displacementhistory"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -79,7 +90,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 15   ? "E05F"
+      qInfo().noquote() << (scenario == 16   ? "E07G"
+                            : scenario == 15 ? "E05F"
                             : scenario == 14 ? "E07D"
                             : scenario >= 12 ? "R13"
                             : scenario >= 10 ? "R12"
@@ -465,6 +477,167 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
+  if (scenario == 16) {
+    project_path_ = dir + "/Motion.gmp.yaml";
+    check(save_project(project_path_), "displacement project");
+    auto importDeck = [&](QString folder, QString file) {
+      findChild<QAction *>("importModel")->trigger();
+      wait(490);
+      auto dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+      dialog->setDirectory(folder);
+      input("fileNameEdit", file);
+      check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
+      wait(950);
+    };
+    mark("文件 → 导入 → 模型，选择三步位移算例。加载、保持和卸载各 1 秒");
+    importDeck(src, "e07-displacement.inp");
+    auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    auto info = report->toPlainText();
+    check(info.contains("Push · 节点集 TOP") &&
+              info.contains("Unload · 节点集 TOP") &&
+              info.contains("Release · 分析步时间") &&
+              info.contains("Drift · 总时间") && info.contains("连续求解"),
+          info);
+    select("inpModelE", 2);
+    mark("核对 TOP 的 U2 加载与卸载幅值，U3 使用独立的总时间曲线 Drift");
+    report->find("Unload · 节点集 TOP");
+    wait(1680);
+    button("inpModelOk");
+    wait(950);
+    check(child_count("Steps") == 3 && child_count("BC") == 9 &&
+              child_count("Functions") == 3,
+          "history count");
+    auto generated = [&] {
+      return MooseInputGenerator::generate(generator_input());
+    };
+    auto verify = [&] {
+      auto out = generated();
+      check(out.errors.empty() &&
+                out.bcs.count("type = FunctionDirichletBC") == 3 &&
+                out.bcs.count("type = DirichletBC") == 7 &&
+                out.functions.contains("x = '0 0.5 1'") &&
+                out.functions.contains("y = '0 0.0005 0.002'") &&
+                out.functions.contains("x = '2 2.5 3'") &&
+                out.functions.contains("y = '0.002 0.001 0'") &&
+                out.functions.contains("y = '0 -0.0005 -0.001'") &&
+                out.executioner.count("type = TimePeriod") == 2 &&
+                out.executioner.contains("start_time = 0\n  end_time = 2\n") &&
+                out.executioner.contains("start_time = 2\n  end_time = 3\n") &&
+                !out.bcs.contains("amplitude_scale"),
+            "history input " + out.errors.join(",") + out.functions + out.bcs +
+                out.executioner);
+    };
+    verify();
+    mark("边界条件管理器，九个自由度各一行。TOP 的 U2 在 Push 修改，Hold "
+         "传递，Unload 再修改");
+    module(8);
+    button("caeBC");
+    auto pick = [&](int r, int c) {
+      table()->scrollToItem(table()->item(r, c));
+      wait(270);
+      cell(r, c);
+      check(table()->currentColumn() == c && table()->currentRow() == r,
+            "BC focus");
+    };
+    pick(4, 4);
+    check(text(4, 2) == "已创建" && text(4, 3) == "已修改" &&
+              text(4, 4) == "已传递" && text(4, 5) == "已修改" &&
+              text(5, 5) == "已传递",
+          "BC state");
+    wait(1030);
+    mark("查看 Hold 的继承值 0.002 与 LoadY，取消临时输入，连续输入应保持不变");
+    button("caeEdit");
+    auto amplitude = [&](QString name, double value) {
+      check(qobject_cast<QComboBox *>(get("caeAmplitude"))->currentText() ==
+                    name &&
+                qobject_cast<QLineEdit *>(get("caeValue"))->text().toDouble() ==
+                    value,
+            "editor " + name);
+    };
+    amplitude("LoadY", 0.002);
+    wait(920);
+    input("caeValue", "0.008");
+    button("caeCancel");
+    verify();
+    mark("Unload 的 U2 使用 Release。左移到 Hold 提前卸载，再右移还原");
+    pick(4, 5);
+    button("caeEdit");
+    amplitude("Release", 0.002);
+    wait(1040);
+    button("caeCancel");
+    button("caeMoveLeft");
+    check(text(4, 4) == "已修改" && text(4, 5) == "已传递" &&
+              generated().functions.contains("x = '1 1.5 2'"),
+          "local time follows step");
+    wait(1120);
+    button("caeMoveRight");
+    verify();
+    mark(
+        "将 Push 的 U3 改为 −0.002，核对总时间幅值仍为 Drift，U2 卸载不受影响");
+    pick(5, 3);
+    button("caeEdit");
+    amplitude("Drift", -0.001);
+    input("caeValue", "-0.002");
+    wait(1040);
+    button("caeOK");
+    button("caeClose");
+    auto edited = generated();
+    check(edited.errors.empty() &&
+              edited.functions.contains("y = '0 -0.001 -0.002'") &&
+              edited.functions.contains("y = '0.002 0.001 0'"),
+          "edited tables " + edited.functions);
+    mark("连续输入预览，确认第 2 秒切换至卸载，第 3 秒结束");
+    module(6);
+    button("caeSteps");
+    button("caePreviewSteps");
+    auto c = get("caePreviewCombined");
+    click(c, {9, c->height() / 2});
+    qobject_cast<QTabWidget *>(get("caePreviewTabs"))->setCurrentIndex(3);
+    auto view = qobject_cast<QPlainTextEdit *>(get("caePreview3"));
+    check(view->find("start_time = 2"), "preview switch");
+    wait(1850);
+    button("caePreviewBack");
+    button("caeClose");
+    check(save_project(project_path_) && load_project(project_path_),
+          "BC reload");
+    auto after = generated();
+    check(after.functions == edited.functions && after.bcs == edited.bcs &&
+              after.executioner == edited.executioner,
+          "history reload");
+    qInfo("E07G PASS 9 DOFs, 2 periods, local shift and total time, edit, "
+          "cancel and reload");
+    mark("重开模型，独立 MCP 进程核对会话、分析步、边界条件及版本");
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    module(8);
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    mark("卸载时换用包含同一节点的另一个集合。导入应报约束冲突并保留当前模型");
+    auto currentSession = model_session_.session_id();
+    auto currentRevision = model_session_.revision();
+    auto invalid = fileText(src + "e07-displacement.inp");
+    invalid.replace("*End Assembly",
+                    "*Nset,nset=Alias,instance=Right\n40\n*End Assembly");
+    invalid.replace("amplitude=Release\nTOP,2", "amplitude=Release\nAlias,2");
+    QFile bad(dir + "/Alias.inp");
+    auto bytes = invalid.toUtf8();
+    check(bad.open(QIODevice::NewOnly | QIODevice::WriteOnly) &&
+              bad.write(bytes) == bytes.size(),
+          "alias fixture");
+    bad.close();
+    importDeck(dir, "Alias.inp");
+    check(statusBar()->currentMessage().contains("重复约束节点自由度") &&
+              model_session_.session_id() == currentSession &&
+              model_session_.revision() == currentRevision &&
+              generated().bcs == edited.bcs,
+          "conflict " + statusBar()->currentMessage());
+    wait(1480);
+    qInfo("E07G PASS overlapping set rejected, session and input unchanged");
+    qInfo("cae_ui_e07_displacement_history PASS");
+    return;
+  }
   if (scenario == 15) {
     project_path_ = dir + "/History.gmp.yaml";
     check(save_project(project_path_), "history project");
