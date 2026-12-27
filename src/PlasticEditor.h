@@ -17,6 +17,7 @@ namespace gmp {
 class PlasticEditor final : public QWidget {
   bool cyclic;
   QFormLayout *layout = new QFormLayout(this);
+  QHBoxLayout *modelRow = new QHBoxLayout, *controls = new QHBoxLayout;
   QHBoxLayout *details = new QHBoxLayout;
   QComboBox *hardening = new QComboBox, *mode = new QComboBox;
   QSpinBox *count = new QSpinBox, *fields = new QSpinBox;
@@ -26,6 +27,8 @@ class PlasticEditor final : public QWidget {
             *useParameters = new QCheckBox("使用参数");
   QToolButton *options = new QToolButton;
   QVariantMap law;
+  QStringList johnsonRate;
+  QTableWidget *constants = new QTableWidget(1, 6);
   QTableWidget *table = new QTableWidget(0, 30);
   // Stable logical columns preserve cell values while dependencies and
   // backstresses are toggled. Only these visible columns are committed.
@@ -33,6 +36,10 @@ class PlasticEditor final : public QWidget {
   PlasticTable config() const {
     PlasticTable t;
     t.model = cyclic ? "CYCLIC" : hardening->currentData().toString();
+    if (t.johnson()) {
+      t.johnsonRate = johnsonRate;
+      return t;
+    }
     if (t.combined()) {
       t.type = mode->currentData().toString();
       t.backstresses = count->value();
@@ -47,12 +54,19 @@ class PlasticEditor final : public QWidget {
 
   void columns() {
     const auto t = config();
-    layout->setRowVisible(hardening, !cyclic);
+    layout->setRowVisible(modelRow, !cyclic);
     layout->setRowVisible(details, t.combined());
     layout->setRowVisible(useParameters, cyclic);
-    layout->setRowVisible(fields, t.model != "KINEMATIC");
-    options->setVisible(t.combined());
-    options->setText(law.empty() ? "子选项 ▾" : "子选项 · 循环硬化 ✓");
+    layout->setRowVisible(fields, !t.johnson() && t.model != "KINEMATIC");
+    options->setVisible(t.combined() || t.johnson());
+    options->setText(t.johnson() && !johnsonRate.empty()
+                         ? "子选项 · 应变率相关 ✓"
+                     : t.combined() && !law.empty() ? "子选项 · 循环硬化 ✓"
+                                                    : "子选项 ▾");
+    layout->setRowVisible(constants, t.johnson());
+    layout->setRowVisible(table, !t.johnson());
+    layout->setRowVisible(controls, !t.johnson());
+    temp->setVisible(!t.johnson());
     range->setVisible(t.stabilized());
     rate->setVisible(t.model == "ISOTROPIC");
     active = {0};
@@ -101,6 +115,59 @@ class PlasticEditor final : public QWidget {
     updateGeometry();
   }
 
+  static QStringList values(QTableWidget *grid) {
+    QStringList row;
+    for (int c = 0; c < grid->columnCount(); ++c)
+      row << grid->item(0, c)->text();
+    return row;
+  }
+  static void setValues(QTableWidget *grid, const QStringList &labels,
+                        const QStringList &data) {
+    grid->setHorizontalHeaderLabels(labels);
+    grid->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    grid->setFixedHeight(85);
+    for (int c = 0; c < labels.size(); ++c)
+      grid->setItem(0, c, new QTableWidgetItem(data.value(c)));
+  }
+  void editRate() {
+    auto dialog = new QDialog(this);
+    dialog->setWindowTitle("子选项编辑器 · 应变率相关");
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto form = new QFormLayout(dialog);
+    auto type = new QComboBox;
+    type->addItem("Johnson-Cook");
+    form->addRow("类型", type);
+    auto grid = new QTableWidget(1, 2);
+    grid->setObjectName("johnsonRateTable");
+    grid->setMinimumWidth(410);
+    setValues(grid, {"C", "参考应变率 (1/时间)"}, johnsonRate);
+    form->addRow(grid);
+    auto error = new QLabel;
+    error->setObjectName("johnsonRateError");
+    error->setStyleSheet("color:#ad341a");
+    form->addRow(error);
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("johnsonRateOk");
+    buttons->button(QDialogButtonBox::Cancel)
+        ->setObjectName("johnsonRateCancel");
+    buttons->button(QDialogButtonBox::Ok)->setText("确定");
+    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      auto why = PlasticTable::validateJohnsonRate(values(grid), &johnsonRate);
+      if (!why.isEmpty()) {
+        error->setText(why);
+        return;
+      }
+      columns();
+      dialog->accept();
+    });
+    dialog->open();
+  }
+
   void editLaw() {
     auto dialog = new QDialog(this);
     dialog->setWindowTitle("子选项编辑器 · 循环硬化");
@@ -147,8 +214,11 @@ public:
     hardening->addItem("随动", "KINEMATIC");
     hardening->addItem("多线性随动", "MULTILINEAR KINEMATIC");
     hardening->addItem("组合", "COMBINED");
+    hardening->addItem("Johnson-Cook", "JOHNSON COOK");
     hardening->setCurrentIndex(hardening->findData(t.model));
-    layout->addRow("硬化", hardening);
+    modelRow->addWidget(hardening);
+    modelRow->addWidget(options);
+    layout->addRow("硬化", modelRow);
     mode->setObjectName(prefix + "Mode");
     mode->addItem("半循环", "HALF CYCLE");
     mode->addItem("参数", "PARAMETERS");
@@ -168,13 +238,30 @@ public:
     edit->setObjectName(prefix + "Cyclic");
     connect(edit, &QAction::triggered, this, &PlasticEditor::editLaw);
     auto removeLaw = menu->addAction("移除循环硬化");
-    connect(menu, &QMenu::aboutToShow, this,
-            [=] { removeLaw->setEnabled(!law.empty()); });
+    auto editRateAction = menu->addAction("应变率相关…");
+    editRateAction->setObjectName(prefix + "RateDependent");
+    connect(editRateAction, &QAction::triggered, this,
+            &PlasticEditor::editRate);
+    auto removeRate = menu->addAction("移除应变率相关");
+    removeRate->setObjectName(prefix + "RemoveRate");
+    connect(removeRate, &QAction::triggered, this, [this] {
+      johnsonRate.clear();
+      columns();
+    });
+    connect(menu, &QMenu::aboutToShow, this, [=] {
+      auto state = config();
+      edit->setVisible(state.combined());
+      removeLaw->setVisible(state.combined());
+      removeLaw->setEnabled(!law.empty());
+      editRateAction->setVisible(state.johnson());
+      removeRate->setVisible(state.johnson());
+      removeRate->setEnabled(!johnsonRate.empty());
+    });
     connect(removeLaw, &QAction::triggered, this, [this] {
       law.clear();
       columns();
     });
-    details->addWidget(options);
+
     layout->addRow("数据类型", details);
     rate->setObjectName(prefix + "Rate");
     temp->setObjectName(prefix + "Temperature");
@@ -209,20 +296,27 @@ public:
     table->horizontalHeader()->setDefaultSectionSize(100);
     table->horizontalHeader()->setStretchLastSection(true);
     table->verticalHeader()->setDefaultSectionSize(24);
-    table->setRowCount(t.rows.empty() ? 1 : t.rows.size());
+    table->setRowCount(t.johnson() || t.rows.empty() ? 1 : t.rows.size());
     layout->addRow(table);
+    constants->setObjectName(prefix + "JohnsonTable");
+    constants->setMinimumWidth(690);
+    setValues(constants, {"A (Pa)", "B (Pa)", "n", "m", "熔化温度", "转变温度"},
+              t.johnson() ? t.rows.value(0) : QStringList{});
+    johnsonRate = t.johnsonRate;
+    layout->addRow(constants);
+    layout->addRow(controls);
     columns();
-    for (int i = 0; i < t.rows.size(); ++i)
+    for (int i = 0; !t.johnson() && i < t.rows.size(); ++i)
       for (int j = 0; j < active.size(); ++j)
         table->setItem(i, active[j], new QTableWidgetItem(t.rows[i].value(j)));
     auto add = new QPushButton("插入行"), remove = new QPushButton("删除行");
     add->setObjectName(prefix + "Add");
     remove->setObjectName(prefix + "Remove");
-    auto controls = new QHBoxLayout;
+
     controls->addWidget(add);
     controls->addWidget(remove);
     controls->addStretch();
-    layout->addRow(controls);
+    columns();
     connect(add, &QPushButton::clicked, this, [this] {
       int i =
           table->currentRow() < 0 ? table->rowCount() : table->currentRow() + 1;
@@ -235,6 +329,12 @@ public:
   }
   QString read(QVariantMap &out) const {
     auto t = config();
+    if (t.johnson()) {
+      auto why = t.append(values(constants));
+      if (why.isEmpty())
+        out = t.behavior();
+      return why;
+    }
     for (int i = 0; i < table->rowCount(); ++i) {
       QStringList row;
       for (int c : active) {

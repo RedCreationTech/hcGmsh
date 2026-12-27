@@ -273,7 +273,7 @@ class CaeInterchange {
                                   "*STATIC", "*ENDSTEP", "*BOUNDARY", "*CLOAD",
                                   "*DLOAD", "*OUTPUT", "*NODEOUTPUT",
                                   "*ELEMENTOUTPUT", "*AMPLITUDE", "*PLASTIC",
-                                  "*CYCLICHARDENING"}
+                                  "*CYCLICHARDENING", "*RATEDEPENDENT"}
                           .contains(key),
                   "不支持的装配关键字 " + key);
           if (!losses.contains(key))
@@ -364,12 +364,13 @@ class CaeInterchange {
               require(++partCount == 1,
                       "多个部件的局部编号不能合并，请分部件导入");
             else if (key == "*HEADING") {
-            } else if (!QStringList{
-                           "*ENDPART", "*MATERIAL", "*DENSITY", "*ELASTIC",
-                           "*SOLIDSECTION", "*STEP", "*STATIC", "*ENDSTEP",
-                           "*BOUNDARY", "*CLOAD", "*DLOAD", "*OUTPUT",
-                           "*NODEOUTPUT", "*ELEMENTOUTPUT", "*SURFACE",
-                           "*AMPLITUDE", "*PLASTIC", "*CYCLICHARDENING"}
+            } else if (!QStringList{"*ENDPART", "*MATERIAL", "*DENSITY",
+                                    "*ELASTIC", "*SOLIDSECTION", "*STEP",
+                                    "*STATIC", "*ENDSTEP", "*BOUNDARY",
+                                    "*CLOAD", "*DLOAD", "*OUTPUT",
+                                    "*NODEOUTPUT", "*ELEMENTOUTPUT", "*SURFACE",
+                                    "*AMPLITUDE", "*PLASTIC",
+                                    "*CYCLICHARDENING", "*RATEDEPENDENT"}
                             .contains(key))
               require(false,
                       "不支持 " + key +

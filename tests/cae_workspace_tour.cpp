@@ -79,7 +79,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "smoothstep",
                               "analytic",
                               "plastic",
-                              "cyclic"}[scenario],
+                              "cyclic",
+                              "johnson"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -111,7 +112,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 32   ? "E07N"
+      qInfo().noquote() << (scenario == 33   ? "E07O"
+                            : scenario == 32 ? "E07N"
                             : scenario == 31 ? "E07M"
                             : scenario == 30 ? "E07L"
                             : scenario == 29 ? "E07K"
@@ -612,7 +614,8 @@ $EndElements
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
-      scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32) {
+      scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
+      scenario == 33) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1783,6 +1786,173 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 33) {
+      mark("文件 → 导入模型。选择 "
+           "e07-johnson-cook.inp，核对硬化和应变率，源单位选 MPa");
+      importDeck(src, "e07-johnson-cook.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(report->find("Johnson-Cook 硬化 · 应变率相关") &&
+                !report->toPlainText().contains("未导入 *RATE"),
+            report->toPlainText());
+      select("inpModelE", 2);
+      wait(920);
+      button("inpModelOk");
+      wait(890);
+      module(2);
+      auto inspect = [&](QString b, QString rateLaw) {
+        auto mat = params("Materials");
+        const auto law = mat["cae_behavior"].toMap();
+        check(mat["block"] == "LEFT.BODY RIGHT.BODY" &&
+                  law["plastic_hardening"] == "JOHNSON COOK" &&
+                  law["data"] == "350000000, " + b + ", 0.3, 1.1, 1500, 20" &&
+                  law["plastic_johnson_rate"] == rateLaw &&
+                  !law.contains("cyclic_hardening"),
+              "Steel Johnson-Cook");
+        auto in = MooseInputGenerator::generate(generator_input());
+        check(in.errors.join(" ").contains("MOOSE 接口不支持") &&
+                  !in.materials.contains("ComputeIsotropicElasticityTensor"),
+              "solver guard");
+        auto request = scope();
+        request["kind"] = "Materials";
+        auto objects =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects.first()
+                          .toObject()["params"]
+                          .toObject()["cae_behavior"]
+                          .toObject() == QJsonObject::fromVariantMap(law),
+              "MCP hardening and rate");
+      };
+      auto edit = [&] {
+        model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+        wait(550);
+        button("editElastic");
+        auto t = qobject_cast<QTableWidget *>(get("plasticJohnsonTable"));
+        check(t->columnCount() == 6 && t->item(0, 0)->text() == "350000000" &&
+                  t->item(0, 5)->text() == "20" &&
+                  qobject_cast<QComboBox *>(get("plasticHardening"))
+                          ->currentData() == "JOHNSON COOK",
+              "Johnson columns");
+        return t;
+      };
+      auto entry = [&](QTableWidget *t, int col, QString value) {
+        auto item = t->item(0, col);
+        click(t->viewport(), t->visualItemRect(item).center());
+        item->setText(value);
+        wait(620);
+      };
+      auto rateMenu = [&](bool remove = false) {
+        auto tool = qobject_cast<QToolButton *>(get("plasticOptions"));
+        auto menu = tool->menu();
+        auto action = menu->findChild<QAction *>(
+            remove ? "plasticRemoveRate" : "plasticRateDependent");
+        menu->popup(tool->mapToGlobal(QPoint(0, tool->height())));
+        wait(680);
+        check(action && action->isVisible() && action->isEnabled() &&
+                  !menu->findChild<QAction *>("plasticCyclic")->isVisible(),
+              "rate action");
+        click(menu, menu->actionGeometry(action).center());
+        return remove ? nullptr
+                      : qobject_cast<QTableWidget *>(get("johnsonRateTable"));
+      };
+      inspect("500000000", "0.025, 1");
+      mark("属性 → 编辑 Steel。核对 A、B 已换算为 "
+           "Pa。切换组合硬化，返回后六列值保留");
+      auto t = edit();
+      select("plasticHardening", 3);
+      check(!t->isVisible(), "hidden Johnson");
+      wait(660);
+      select("plasticHardening", 4);
+      check(t->isVisible() && t->item(0, 1)->text() == "500000000",
+            "preserve B");
+      mark("将熔化温度改成 20，与转变温度相同。确认错误提示，再恢复 1500");
+      entry(t, 4, "20");
+      button("materialOk");
+      check(qobject_cast<QLabel *>(get("materialOkError"))
+                ->text()
+                .contains("熔化温度"),
+            "invalid temperature");
+      wait(850);
+      entry(t, 4, "1500");
+      mark("子选项 → 应变率相关。试改 C 后取消，再次打开确认原值保留");
+      auto sub = rateMenu();
+      entry(sub, 0, "0.04");
+      button("johnsonRateCancel");
+      sub = rateMenu();
+      check(sub->item(0, 0)->text() == "0.025", "restore rate");
+      wait(750);
+      button("johnsonRateOk");
+      mark("移除应变率相关，确认子选项已清空。取消整个编辑，原应变率应恢复");
+      rateMenu(true);
+      sub = rateMenu();
+      check(sub->item(0, 0)->text().isEmpty(), "clear rate");
+      wait(700);
+      button("johnsonRateCancel");
+      button("materialOkCancel");
+      inspect("500000000", "0.025, 1");
+      mark("重新编辑。把 B 改为 520 MPa，参考应变率试填 0，检查输入拦截");
+      t = edit();
+      entry(t, 1, "520000000");
+      sub = rateMenu();
+      check(sub->item(0, 0)->text() == "0.025", "parent rollback");
+      entry(sub, 1, "0");
+      button("johnsonRateOk");
+      check(qobject_cast<QLabel *>(get("johnsonRateError"))
+                ->text()
+                .contains("参考应变率"),
+            "invalid reference");
+      wait(900);
+      mark("设置 C 为 0.03，参考应变率为 "
+           "2。两层确认，预览材料关键字和两条实体截面");
+      entry(sub, 1, "2");
+      entry(sub, 0, "0.03");
+      button("johnsonRateOk");
+      button("materialOk");
+      inspect("520000000", "0.03, 2");
+      button("previewInput");
+      auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+      auto cards = preview->toPlainText();
+      check(cards.contains("*PLASTIC, HARDENING=JOHNSON COOK\n350000000, "
+                           "520000000, 0.3, 1.1, 1500, 20") &&
+                cards.count("*SOLID SECTION") == 2 &&
+                cards.contains("*RATE DEPENDENT, TYPE=JOHNSON COOK\n0.03, 2") &&
+                preview->find("*RATE DEPENDENT"),
+            cards);
+      QFile f(dir + "/johnson-preview.inp");
+      auto bytes = cards.trimmed().toUtf8() + "\n";
+      check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+            "preview");
+      f.close();
+      wait(1540);
+      button("previewClose");
+      mark("保存并重开。核对 B、C 和参考应变率，检查两实例指派与求解保护");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      inspect("520000000", "0.03, 2");
+      module(2);
+      t = edit();
+      sub = rateMenu();
+      check(t->item(0, 1)->text() == "520000000" &&
+                sub->item(0, 0)->text() == "0.03" &&
+                sub->item(0, 1)->text() == "2",
+            "reopen rate");
+      wait(940);
+      button("johnsonRateCancel");
+      button("materialOkCancel");
+      mark("交换 → MCP 只读自测。核对会话、对象与 Steel 参数");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      inspect("520000000", "0.03, 2");
+      button("caeClose");
+      qInfo("E07O PASS Johnson-Cook hardening, rate, nested rollback, units, "
+            "keywords, reload, solver guard and MCP");
+      qInfo("cae_ui_e07_johnson_cook PASS");
       return;
     }
     if (scenario == 32) {

@@ -282,6 +282,15 @@ struct InpProperties {
           if (!why.isEmpty())
             return fail(why);
           pending = true;
+        } else if (card == "*RATEDEPENDENT") {
+          if (current.isEmpty() ||
+              !result.materials[current].plastic.johnson() ||
+              !result.materials[current].plastic.johnsonRate.empty() ||
+              options.size() != 1 ||
+              options.value("TYPE").toUpper().remove(' ') != "JOHNSONCOOK")
+            return fail(
+                "当前仅支持在 Johnson-Cook 硬化后定义一次 Johnson-Cook 应变率");
+          pending = true;
         } else if (card == "*SOLIDSECTION") {
           auto set = options.value("ELSET");
           if (options.size() != 2 || !name.match(set).hasMatch() ||
@@ -302,6 +311,19 @@ struct InpProperties {
         auto &m = result.materials[current];
         auto why =
             hardening.line(card == "*PLASTIC" ? m.plastic : m.cyclic, raw);
+        if (!why.isEmpty())
+          return fail(why);
+        pending = false;
+        continue;
+      }
+      if (card == "*RATEDEPENDENT") {
+        if (!pending)
+          return fail("应变率参数只允许一行");
+        auto values = raw.split(',');
+        while (!values.empty() && values.last().trimmed().isEmpty())
+          values.removeLast();
+        auto why = PlasticTable::validateJohnsonRate(
+            values, &result.materials[current].plastic.johnsonRate);
         if (!why.isEmpty())
           return fail(why);
         pending = false;

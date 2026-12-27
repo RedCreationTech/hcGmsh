@@ -11,11 +11,17 @@ struct PlasticTable {
   bool rate = false, temperature = false, range = false;
   int fields = 0, backstresses = 1;
   QList<QStringList> rows;
+  QStringList johnsonRate;
+  bool johnson() const { return model == "JOHNSON COOK"; }
   bool combined() const { return model == "COMBINED"; }
   bool cyclic() const { return model == "CYCLIC"; }
   bool parameters() const { return type == "PARAMETERS"; }
   bool stabilized() const { return type == "STABILIZED"; }
-  int baseWidth() const { return parameters() ? 1 + 2 * backstresses : 2; }
+  int baseWidth() const {
+    if (johnson())
+      return 6;
+    return parameters() ? 1 + 2 * backstresses : 2;
+  }
   int width() const {
     return baseWidth() + int(rate) + int(range) + int(temperature) + fields;
   }
@@ -30,6 +36,9 @@ struct PlasticTable {
     return QString::number(v, 'g', QLocale::FloatingPointShortest);
   }
   QString label() const {
+    if (johnson())
+      return johnsonRate.empty() ? "Johnson-Cook 硬化"
+                                 : "Johnson-Cook 硬化 · 应变率相关";
     if (model == "KINEMATIC")
       return "线性随动硬化";
     if (model == "MULTILINEAR KINEMATIC")
@@ -46,7 +55,7 @@ struct PlasticTable {
   }
   QString optionsError() const {
     if (!QStringList{"ISOTROPIC", "KINEMATIC", "MULTILINEAR KINEMATIC",
-                     "COMBINED", "CYCLIC"}
+                     "COMBINED", "CYCLIC", "JOHNSON COOK"}
              .contains(model))
       return "不支持的硬化模型 " + model;
     if (type != (cyclic() ? "TABULAR" : "HALF CYCLE") &&
@@ -56,6 +65,13 @@ struct PlasticTable {
     if (backstresses < 1 || backstresses > 10 ||
         (!combined() && backstresses != 1))
       return "组合硬化的背应力数须在 1 至 10 之间";
+    if (johnson() && (temperature || fields))
+      return "Johnson-Cook 不使用温度或场变量依赖列";
+    if (!johnsonRate.empty()) {
+      auto why = validateJohnsonRate(johnsonRate);
+      if (!johnson() || !why.isEmpty())
+        return "请检查 Johnson-Cook 应变率子选项";
+    }
     if (rate && model != "ISOTROPIC")
       return "仅各向同性塑性表支持应变率";
     if (fields < 0 || fields > 5 || (model == "KINEMATIC" && fields))
@@ -74,11 +90,32 @@ struct PlasticTable {
       change = delta(i);
     return change;
   }
+  static QString validateJohnsonRate(const QStringList &values,
+                                     QStringList *out = nullptr) {
+    double c, ref;
+    if (values.size() != 2 || !number(values[0], c) || c < 0 ||
+        !number(values[1], ref) || ref <= 0)
+      return "请输入非负的 C 和正的参考应变率";
+    if (out)
+      *out = QStringList{format(c), format(ref)};
+    return {};
+  }
   QString append(QStringList values) {
     auto why = optionsError();
     if (!why.isEmpty())
       return why;
-    if (values.size() != width())
+    if (johnson()) {
+      if (!rows.empty())
+        return "Johnson-Cook 只能指定一行参数";
+      while (values.size() > 3 && values.last().trimmed().isEmpty())
+        values.removeLast();
+      if (values.size() == 3)
+        values << "0";
+      if (values.size() != 4 && values.size() != 6)
+        return "请核对 A、B、n、m 以及熔化温度和转变温度";
+      if (values[3].trimmed().isEmpty())
+        values[3] = "0";
+    } else if (values.size() != width())
       return "请补齐硬化数据和依赖列";
     for (auto &v : values) {
       double x;
@@ -88,6 +125,17 @@ struct PlasticTable {
     }
     if (!stabilized() && values[0].toDouble() <= 0)
       return "屈服应力须为正";
+    if (johnson()) {
+      if (values[1].toDouble() < 0 || values[2].toDouble() < 0 ||
+          values[3].toDouble() < 0)
+        return "B、n 和 m 不能为负";
+      if (values[3].toDouble() != 0 && values.size() != 6)
+        return "m 非零时须填写熔化温度和转变温度";
+      if (values.size() == 6 && values[4].toDouble() <= values[5].toDouble())
+        return "熔化温度须高于转变温度";
+      rows.append(values);
+      return {};
+    }
     if (rate && values[2].toDouble() < 0)
       return "应变率不能为负";
     if (range && values[2].toDouble() <= 0)
@@ -137,7 +185,7 @@ struct PlasticTable {
   QString complete() const {
     if (rows.empty())
       return "请至少输入一行塑性数据";
-    if (parameters() || model == "ISOTROPIC" || cyclic())
+    if (johnson() || parameters() || model == "ISOTROPIC" || cyclic())
       return {};
     int start = 0, expected = 0;
     for (int i = 1; i <= rows.size(); ++i) {
@@ -159,10 +207,10 @@ struct PlasticTable {
       return {};
     QStringList lines;
     for (auto row : rows) {
-      // Yield, C_k and Q-infinity are stresses. Gamma, b, plastic
+      // A, B, yield, C_k and Q-infinity are stresses. Gamma, b, plastic
       // strain and all independent variables keep their source values.
       for (int i = 0; i < baseWidth(); ++i) {
-        if (i && (!parameters() || !(i % 2)))
+        if (johnson() ? i > 1 : (i && (!parameters() || !(i % 2))))
           continue;
         double value = row[i].toDouble() * scale;
         if (!std::isfinite(value) || (value == 0 && row[i].toDouble() != 0))
@@ -174,6 +222,8 @@ struct PlasticTable {
     QVariantMap result{{"kind", 2}, {"data", lines.join("\n")}};
     if (model != "ISOTROPIC")
       result["plastic_hardening"] = model;
+    if (!johnsonRate.empty())
+      result["plastic_johnson_rate"] = johnsonRate.join(", ");
     if (combined() || cyclic())
       result["plastic_data_type"] = type;
     if (combined())
@@ -193,6 +243,11 @@ struct PlasticTable {
     t.model = data.value("plastic_hardening", "ISOTROPIC").toString();
     t.type = data.value("plastic_data_type", "HALF CYCLE").toString();
     t.backstresses = data.value("plastic_backstresses", 1).toInt();
+    if (data.contains("plastic_johnson_rate")) {
+      t.johnsonRate = data.value("plastic_johnson_rate").toString().split(',');
+      for (auto &v : t.johnsonRate)
+        v = v.trimmed();
+    }
     t.rate = data.value("plastic_rate").toBool();
     t.temperature = data.value("plastic_temperature").toBool();
     t.range = data.value("plastic_range").toBool();
@@ -238,6 +293,8 @@ struct PlasticTable {
       for (int i = 0; i < row.size(); i += 8)
         lines << row.mid(i, 8).join(", ");
     }
+    if (!johnsonRate.empty())
+      lines << "*RATE DEPENDENT, TYPE=JOHNSON COOK" << johnsonRate.join(", ");
     if (!checked.complete().isEmpty())
       return {};
     return lines;

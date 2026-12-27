@@ -1,0 +1,11 @@
+cae_ui_e07_johnson_cook
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+E07O PASS Johnson-Cook hardening, rate, nested rollback, units, keywords, reload, solver guard and MCP
+cae_ui_e07_johnson_cook PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07N PASS kinematic, multilinear, half cycle, stabilized, up to ten backstresses, cyclic table and parameters, units and round trips
+E07O PASS Johnson-Cook units, optional temperatures, rate parameters, validation and keyword round trips
+Test Passed.
+*PLASTIC PASS 6 numbers
+*RATE DEPENDENT PASS 2 numbers

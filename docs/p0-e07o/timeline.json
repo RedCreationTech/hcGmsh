@@ -1,0 +1,76 @@
+{
+  "movie": "E07O.mp4",
+  "sha256": "ac25d18b9fbbb73b373aef754bbabad386601929c4907d6c71cd299b51b3af96",
+  "groups": [
+    {
+      "id": "johnson",
+      "title": "Johnson-Cook 硬化与应变率",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07O-01",
+      "group": "johnson",
+      "title": "文件 → 导入模型。选择 e07-johnson-cook.inp，核对硬化和应变率，源单位选 MPa",
+      "start": 0.0,
+      "end": 6.15
+    },
+    {
+      "id": "E07O-02",
+      "group": "johnson",
+      "title": "属性 → 编辑 Steel。核对 A、B 已换算为 Pa。切换组合硬化，返回后六列值保留",
+      "start": 6.15,
+      "end": 9.35
+    },
+    {
+      "id": "E07O-03",
+      "group": "johnson",
+      "title": "将熔化温度改成 20，与转变温度相同。确认错误提示，再恢复 1500",
+      "start": 9.35,
+      "end": 13.4
+    },
+    {
+      "id": "E07O-04",
+      "group": "johnson",
+      "title": "子选项 → 应变率相关。试改 C 后取消，再次打开确认原值保留",
+      "start": 13.4,
+      "end": 20.45
+    },
+    {
+      "id": "E07O-05",
+      "group": "johnson",
+      "title": "移除应变率相关，确认子选项已清空。取消整个编辑，原应变率应恢复",
+      "start": 20.45,
+      "end": 25.65
+    },
+    {
+      "id": "E07O-06",
+      "group": "johnson",
+      "title": "重新编辑。把 B 改为 520 MPa，参考应变率试填 0，检查输入拦截",
+      "start": 25.65,
+      "end": 32.65
+    },
+    {
+      "id": "E07O-07",
+      "group": "johnson",
+      "title": "设置 C 为 0.03，参考应变率为 2。两层确认，预览材料关键字和两条实体截面",
+      "start": 32.65,
+      "end": 39.65
+    },
+    {
+      "id": "E07O-08",
+      "group": "johnson",
+      "title": "保存并重开。核对 B、C 和参考应变率，检查两实例指派与求解保护",
+      "start": 39.65,
+      "end": 45.95
+    },
+    {
+      "id": "E07O-09",
+      "group": "johnson",
+      "title": "交换 → MCP 只读自测。核对会话、对象与 Steel 参数",
+      "start": 45.95,
+      "end": 51.0
+    }
+  ]
+}

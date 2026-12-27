@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07O　Johnson-Cook 硬化与应变率 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07O</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07O　Johnson-Cook 硬化与应变率</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07O.mp4", "sha256": "ac25d18b9fbbb73b373aef754bbabad386601929c4907d6c71cd299b51b3af96", "groups": [{"id": "johnson", "title": "Johnson-Cook 硬化与应变率", "start": 0.0}], "rows": [{"id": "E07O-01", "group": "johnson", "title": "文件 → 导入模型。选择 e07-johnson-cook.inp，核对硬化和应变率，源单位选 MPa", "start": 0.0, "end": 6.15}, {"id": "E07O-02", "group": "johnson", "title": "属性 → 编辑 Steel。核对 A、B 已换算为 Pa。切换组合硬化，返回后六列值保留", "start": 6.15, "end": 9.35}, {"id": "E07O-03", "group": "johnson", "title": "将熔化温度改成 20，与转变温度相同。确认错误提示，再恢复 1500", "start": 9.35, "end": 13.4}, {"id": "E07O-04", "group": "johnson", "title": "子选项 → 应变率相关。试改 C 后取消，再次打开确认原值保留", "start": 13.4, "end": 20.45}, {"id": "E07O-05", "group": "johnson", "title": "移除应变率相关，确认子选项已清空。取消整个编辑，原应变率应恢复", "start": 20.45, "end": 25.65}, {"id": "E07O-06", "group": "johnson", "title": "重新编辑。把 B 改为 520 MPa，参考应变率试填 0，检查输入拦截", "start": 25.65, "end": 32.65}, {"id": "E07O-07", "group": "johnson", "title": "设置 C 为 0.03，参考应变率为 2。两层确认，预览材料关键字和两条实体截面", "start": 32.65, "end": 39.65}, {"id": "E07O-08", "group": "johnson", "title": "保存并重开。核对 B、C 和参考应变率，检查两实例指派与求解保护", "start": 39.65, "end": 45.95}, {"id": "E07O-09", "group": "johnson", "title": "交换 → MCP 只读自测。核对会话、对象与 Steel 参数", "start": 45.95, "end": 51.0}]}, docs={"johnson": "<h1 id=\"e07o-johnson-cook-硬化与应变率\">E07O　Johnson-Cook 硬化与应变率<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"../../tests/fixtures/cae/e07-johnson-cook.inp\">双实例输入文件<\/a> · <a href=\"johnson-preview.inp\">编辑后的属性关键字<\/a> · <a href=\"checks.txt\">定向测试和 MCP 记录<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余任务<\/a><\/p>\n<h2 id=\"上机复测\">上机复测<\/h2>\n<p>按 Abaqus/CAE 的 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpmechanicalplasticplasticjohnsoncook.htm\">Johnson-Cook 硬化<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpmechanicalplasticplasticrate.htm\">应变率子选项<\/a>核对。先在工程副本上操作。表中数值仅供界面验收。<\/p>\n<ol type=\"1\">\n<li>文件 → 导入 → 模型，打开 e07-johnson-cook.inp。报告应显示 Steel 的 Johnson-Cook 硬化和应变率。源应力单位选 MPa。进入属性模块，编辑 Steel。<\/li>\n<li>在编辑材料 → 机械 → 塑性 → 塑性中确认硬化方式为 Johnson-Cook。切换为组合，再切回。应恢复六列参数，隐藏背应力、温度依赖和场变量设置。<\/li>\n<li>将熔化温度改成 20，与转变温度相同，确认时应提示温度错误。恢复为 1500。<\/li>\n<li>子选项 → 应变率相关，查看 Johnson-Cook 类型。把 C 改为 0.04，取消并重开，仍应为 0.025。确定后移除应变率相关，再次打开应为空。取消子窗口和材料窗口，重新编辑应恢复原值。<\/li>\n<li>将 B 改为 520000000 Pa。子选项中把参考应变率设为 0，确认应提示必须为正。改为 2，C 改为 0.03。依次确认子选项和材料。<\/li>\n<li>指派 → 属性关键字，核对下表及 LEFT.BODY、RIGHT.BODY 两条实体截面指派。保存、重开，再进两层编辑器检查。交换 → MCP 只读自测，按 <a href=\"../MCP跨AI会话使用手册.md\">MCP 手册<\/a>的 AC 节核对参数。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>参数<\/th>\n<th>导入后<\/th>\n<th>修改并重开后<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>A、B（Pa）<\/td>\n<td>350000000、500000000<\/td>\n<td>350000000、520000000<\/td>\n<\/tr>\n<tr>\n<td>n、m<\/td>\n<td>0.3、1.1<\/td>\n<td>0.3、1.1<\/td>\n<\/tr>\n<tr>\n<td>熔化温度、转变温度<\/td>\n<td>1500、20<\/td>\n<td>1500、20<\/td>\n<\/tr>\n<tr>\n<td>C、参考应变率<\/td>\n<td>0.025、1<\/td>\n<td>0.03、2<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"验收边界\">验收边界<\/h2>\n<p>按 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-plastic.htm\">PLASTIC<\/a> 和 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-ratedependent.htm\">RATE DEPENDENT<\/a> 核对字段。材料常数中只有 A、B 随应力单位换算。m 为空或为 0 时可省略两项温度。定向单测另验省略温度、不启用应变率、D 指数、重复卡、非法数值与回读。<\/p>\n<p>本批应变率子选项只支持 Johnson-Cook 硬化配同名速率模型。幂律、屈服比、其他硬化方式的速率子选项以及损伤模型待补。MOOSE 输入生成应明确拒绝此材料，未提交计算。Windows 缩放、Abaqus 实机操作与数值对照按 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 52 项<\/a>另验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -492,6 +492,14 @@ Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载�
 
 主表的 plastic_hardening 应为 COMBINED，plastic_data_type 为 PARAMETERS，plastic_backstresses 为 2。主表 data 顺序为初始应力、C1、γ1、C2、γ2、温度。子表 cyclic_hardening.data 顺序为等效应力、Q∞、b、温度。20 度行的 C1 为 16000 MPa，γ1 为 120，Q∞ 为 −30 MPa，b 为 8。若只确认子选项再取消材料，C1 和 Q∞ 应保持 15000 与 −25 MPa。
 
+### AC　核对 Johnson-Cook 硬化与应变率
+
+完成 [E07O 硬化与应变率](p0-e07o/verification.md)的编辑并保存重开后，向已连接的 AI 会话发送以下指令。
+
+> 先用 cae_session_get 确认会话与工程。只读调用 cae_model_read，查看 Materials 和 Sections，找出 Steel 的两个体域及硬化模型。按顺序列出 A、B、n、m、熔化温度、转变温度，再列出 C 和参考应变率。仅将 A、B 换算为 MPa。若没有应变率子选项就写未定义。不要改动工程或提交作业。
+
+检查 LEFT.BODY 与 RIGHT.BODY 的材料。cae_behavior 中 plastic_hardening 应为 JOHNSON COOK，data 应为 `350000000, 520000000, 0.3, 1.1, 1500, 20`，plastic_johnson_rate 应为 `0.03, 2`。若未保存修改，原 B 为 500 MPa，速率参数为 0.025 和 1。MCP 回读只验证模型参数，求解映射待实现。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

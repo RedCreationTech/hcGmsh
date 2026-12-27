@@ -764,6 +764,60 @@ int main(int argc, char** argv) {
     qInfo("E07N PASS kinematic, multilinear, half cycle, stabilized, up to ten "
           "backstresses, cyclic table and parameters, units and round trips");
   }
+  {
+    QFile file("tests/fixtures/cae/e07-johnson-cook.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto steel = deck.materials["STEEL"].parameters("MPa", "kg/m³");
+    auto b = steel["cae_behavior"].toMap();
+    auto t = PlasticTable::fromBehavior(b);
+    CHECK(t.johnson() &&
+          b["data"] == "350000000, 500000000, 0.3, 1.1, 1500, 20" &&
+          b["plastic_johnson_rate"] == "0.025, 1" &&
+          steel["type"] == "AbaqusMaterial");
+    auto reread =
+        InpProperties::read(elasticInput + t.keywords().join("\n").toUtf8());
+    CHECK(reread.available() &&
+          reread.materials["STEEL"].plastic.behavior() == b);
+    const QByteArray header = "*Plastic, hardening=JohnsonCook\n";
+    const QByteArray rate = "\n*Rate Dependent, type=Johnson Cook\n";
+    for (auto line : {"350,500,.3", "350,500,.3,0,,", "350,500,.3,,1500,20",
+                      "3.5D2,5D2,.3,1,1500,-20"}) {
+      auto plain = InpProperties::read(elasticInput + header + line);
+      CHECK(plain.available());
+      auto law = plain.materials["STEEL"].plastic;
+      CHECK(law.johnsonRate.empty() && law.keywords().size() == 2);
+      auto back = InpProperties::read(elasticInput +
+                                      law.keywords().join("\n").toUtf8());
+      CHECK(back.available() &&
+            back.materials["STEEL"].plastic.behavior() == law.behavior());
+    }
+    auto valid = elasticInput + header + "350,500,.3";
+    auto thermal = InpProperties::read(valid + rate + "2.5D-2,1D-3,");
+    CHECK(
+        thermal.available() &&
+        thermal.materials["STEEL"].plastic.behavior()["plastic_johnson_rate"] ==
+            "0.025, 0.001");
+    for (auto bad :
+         {"350,500", "350,500,.3,1", "350,500,.3,1,1500", "350,500,.3,1,20,20",
+          "350,500,.3,1,20,50", "350,500,.3,1,1500,20,8",
+          "350,500,.3\n350,500,.3", "350,-500,.3", "350,500,nan"})
+      CHECK(!InpProperties::read(elasticInput + header + bad).available());
+    for (auto bad :
+         {"", ".01", "-.2,1", ".2,0", ".2,inf", ".2,1,20", ".2,1\n.2,2",
+          ".2,1\n*Rate dependent, type=Johnson Cook\n.2,2"})
+      CHECK(!InpProperties::read(valid + rate + bad).available());
+    CHECK(!InpProperties::read(elasticInput + rate + ".2,1").available());
+    CHECK(!InpProperties::read(valid + "\n*Rate dependent, type=power law\n1,2")
+               .available());
+    CHECK(!InpProperties::read(
+               elasticInput +
+               "*Plastic,hardening=Johnson Cook,rate=1\n350,500,.3")
+               .available());
+    qInfo("E07O PASS Johnson-Cook units, optional temperatures, rate "
+          "parameters, validation and keyword round trips");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};

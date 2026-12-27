@@ -20,6 +20,8 @@ public:
     model.remove(' ');
     if (model == "MULTILINEARKINEMATIC")
       model = "MULTILINEAR KINEMATIC";
+    if (model == "JOHNSONCOOK")
+      model = "JOHNSON COOK";
     if (!cyclic && model == "CYCLIC")
       return "循环硬化须通过组合硬化的子选项定义";
     if (!t.rows.empty() && (model != "ISOTROPIC" || t.model != model))
@@ -79,6 +81,8 @@ public:
     pending.clear();
     while (!values.empty() && values.last().trimmed().isEmpty())
       values.removeLast();
+    if (t.johnson())
+      return t.append(values);
     if (values.size() < t.baseWidth() ||
         (t.fields && values.size() != required))
       return "请核对塑性参数、温度占位和场变量列数";
