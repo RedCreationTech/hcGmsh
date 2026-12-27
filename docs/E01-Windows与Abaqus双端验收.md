@@ -38,6 +38,7 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 | 12 | 按 [E03D 01:56.75～02:36.75](p0-e03d/index.html#E03D-25) 建立 Hybrid，切换面和体，再按[三级装配 04:44.70～05:05.25](p0-e03d/index.html#E03D-60) 选择顶层子体 | 核对跨筛选加选、减选与中键完成，重开后截面按维度筛选。按[判据](p0-e03d/verification.md)核对两个物理组和 NestedTip 的唯一成员、体积与质心 |
 | 13 | 打开[折边试件](../tests/fixtures/cae/e04-kink.brep)，按 [E04C 02:30.00～02:41.20](p0-e04c/index.html#E04C-30) 选择整条边，按数量播种 10 段 | 两端核对导入边数、选择和完成、局部种子与网格。另验本端 40% 和 70% 定位点，按[九点坐标](p0-e04c/verification.md)量测。若导入自动拆边，请记录差异 |
 | 14 | 按 [E07E 01:09.45～01:37.25](p0-e07e/index.html#E07E-17) 导入[给定位移算例](../tests/fixtures/cae/e07-motion.inp)，编辑 TOP 的 U3，保存重开 | 先确认上下文栏显示 Motion 而非 Push，再核对默认加载和指定总时间幅值，记录 U1、U3 的大小和方向。本端按[预期值表](p0-e07e/verification.md)核对输入与 MCP。不要取前段集中力算例的结果对比 |
+| 15 | 按 [E02D 02:36.40～03:25.00](p0-e02d/index.html#E02D-27) 添加最近位置相切，轮换上下侧及绘制顺序，撤销、重做后再加一次 | 对照[判据](p0-e02d/verification.md)核对垂足、半径、标记与撤销栈。穿心及落在延长线时记录两端处理差异 |
 
 ## 3　交付记录
 
@@ -45,4 +46,4 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～14 逐行复制 | | | | 待验 |
+| 01～15 逐行复制 | | | | 待验 |

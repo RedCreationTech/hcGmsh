@@ -871,6 +871,85 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       qInfo("E02C PASS nearest external internal YAML undo redo concentric "
             "equal retry");
       button("sketchCancel");
+      auto lineAndCircle = [&](int x, int y, int startX, bool reverse) {
+        start();
+        doc = active_sketch_doc_;
+        auto circle = [&] {
+          tool("circle");
+          coord(x, y);
+          coord(x + 10, y);
+          doneTool();
+        };
+        if (reverse)
+          circle();
+        tool("line");
+        coord(startX, 0);
+        coord(35, 0);
+        doneTool();
+        if (!reverse)
+          circle();
+        check(count() == 2, "line and circle");
+      };
+      for (bool reverse : {false, true}) {
+        mark(reverse
+                 ? "先画圆再画线，选择下侧圆与直线，就近相切并核对符号"
+                 : "选择直线和上方圆，按最近位置相切，检查切点、撤销与重做");
+        lineAndCircle(0, reverse ? -13 : 13, -35, reverse);
+        auto before = data();
+        constrain(8);
+        SketchDocument saved;
+        check(saved.from_yaml_string(data()) &&
+                  saved.constraints().size() == 1 &&
+                  saved.constraints().front().type ==
+                      SketchConstraintType::TangentLineCircle,
+              "line tangency " + findChild<QLabel *>("sketchHint")->text());
+        const auto c = saved.constraints().front();
+        const auto *line = saved.entity(c.entity1),
+                   *circle = saved.entity(c.entity2);
+        check(line && circle && line->type == SketchEntityType::Line &&
+                  circle->type == SketchEntityType::Circle,
+              "line role");
+        QPointF delta(line->p2.x - line->p1.x, line->p2.y - line->p1.y);
+        QPointF offset(circle->center.x - line->p1.x,
+                       circle->center.y - line->p1.y);
+        double along = QPointF::dotProduct(offset, delta) /
+                       QPointF::dotProduct(delta, delta);
+        auto normal = offset - along * delta;
+        check(along > 0 && along < 1 &&
+                  (reverse ? normal.y() < 0 : normal.y() > 0) &&
+                  std::abs(std::hypot(normal.x(), normal.y()) -
+                           circle->radius) < 1.e-6,
+              "tangent point");
+        auto after = data();
+        undo();
+        check(data() == before, "undo line tangent");
+        redo();
+        check(data() == after, "redo line tangent");
+        constrain(8);
+        check(data() == after &&
+                  findChild<QLabel *>("sketchHint")->text().contains("重复"),
+              "duplicate line tangent");
+        button("sketchCancel");
+      }
+      mark("直线穿过圆心，拒绝不确定的相切方向并保留原图");
+      lineAndCircle(0, 0, -35, false);
+      auto diameter = data();
+      constrain(8);
+      check(data() == diameter &&
+                findChild<QLabel *>("sketchHint")->text().contains("穿过圆心"),
+            "centerline line tangent");
+      button("sketchCancel");
+      mark("圆只与延长线相切，提示切点超出线段，检查原图不变");
+      lineAndCircle(-22, 10, 5, false);
+      auto extension = data();
+      constrain(8);
+      check(data() == extension &&
+                findChild<QLabel *>("sketchHint")->text().contains("超出线段"),
+            "extension line tangent " +
+                findChild<QLabel *>("sketchHint")->text());
+      qInfo("E02D PASS segment circle both sides, YAML undo redo duplicate "
+            "centerline and off-segment rollback");
+      button("sketchCancel");
       mark("圆与直线相交，悬停上半圆，删除段并验证撤销、重做");
       start();
       doc = active_sketch_doc_;

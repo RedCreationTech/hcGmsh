@@ -1220,6 +1220,18 @@ void SketchViewport::add_constraint_for_selection(int type) {
     return;
   }
   switch (c.type) {
+  case SketchConstraintType::TangentLineCircle: {
+    const auto *line = first_of(is_line);
+    const auto *circle = first_of(
+        [](SketchEntityType type) { return type == SketchEntityType::Circle; });
+    if (sel.size() != 2 || !line || !circle) {
+      emit host_->sketch_conflict(sel, "请选择一条直线和一个完整圆");
+      return;
+    }
+    c.entity1 = line->id;
+    c.entity2 = circle->id;
+    break;
+  }
   case SketchConstraintType::TangentInternal:
   case SketchConstraintType::TangentExternal: {
     if (sel.size() != 2 ||

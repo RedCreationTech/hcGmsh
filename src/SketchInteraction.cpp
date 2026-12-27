@@ -605,8 +605,8 @@ class SketchInteraction final : public QWidget {
     }
     if (!symbols->isChecked())
       return;
-    const QStringList labels = {
-        "◎", "H", "V", "∥", "⊥", "=", "R=", "□", "D", "R", "∠", "外切", "内切"};
+    const QStringList labels = {"◎", "H", "V", "∥", "⊥",    "=",    "R=",
+                                "□", "D", "R", "∠", "外切", "内切", "相切"};
     QHash<int, int> offsets;
     for (auto &c : v->sketch_doc_->constraints()) {
       auto e = v->sketch_doc_->entity(c.entity1);
@@ -617,6 +617,17 @@ class SketchInteraction final : public QWidget {
       if (c.type == SketchConstraintType::Coincident &&
           SketchDocument::point_at_role(*e, c.role1, &pt))
         center = screen(pt);
+      if (c.type == SketchConstraintType::TangentLineCircle) {
+        if (const auto *circle = v->sketch_doc_->entity(c.entity2)) {
+          const QPointF start = screen(e->p1), delta = screen(e->p2) - start;
+          const double d2 = QPointF::dotProduct(delta, delta);
+          if (d2 > 0)
+            center =
+                start + delta * (QPointF::dotProduct(
+                                     screen(circle->center) - start, delta) /
+                                 d2);
+        }
+      }
       auto label = labels.value(int(c.type));
       if (c.type == SketchConstraintType::Distance ||
           c.type == SketchConstraintType::Radius)
@@ -865,8 +876,14 @@ class SketchInteraction final : public QWidget {
         if (nearestTangent && v->sketch_selection_.size() == 2) {
           const auto a = v->sketch_doc_->entity(v->sketch_selection_.first()),
                      b = v->sketch_doc_->entity(v->sketch_selection_.last());
-          if (a && b && a->type == SketchEntityType::Circle &&
-              b->type == SketchEntityType::Circle) {
+          if (a && b &&
+              ((a->type == SketchEntityType::Line &&
+                b->type == SketchEntityType::Circle) ||
+               (b->type == SketchEntityType::Line &&
+                a->type == SketchEntityType::Circle)))
+            type = int(SketchConstraintType::TangentLineCircle);
+          else if (a && b && a->type == SketchEntityType::Circle &&
+                   b->type == SketchEntityType::Circle) {
             // Of d=r1+r2 and d=|r1-r2|, choose the nearest branch once.
             // The stored branch must remain unchanged during later edits.
             double d = std::hypot(a->center.x - b->center.x,
@@ -1324,7 +1341,8 @@ public:
                                  "半径",
                                  "角度",
                                  "两圆外切",
-                                 "两圆内切"};
+                                 "两圆内切",
+                                 "直线与圆相切"};
       for (auto c : doc->constraints()) {
         auto ids = QString::number(c.entity1);
         if (c.entity2 >= 0)
@@ -1397,7 +1415,9 @@ public:
               constraints->hide();
               v->set_sketch_selection({});
               hint->setText(
-                  type->currentIndex() >= 8
+                  nearestTangent ? "选择一条直线和一个圆，或两个圆 · Shift "
+                                   "加选后按中键完成"
+                  : type->currentIndex() >= 8
                       ? "选择两个完整圆 · Shift 加选后按中键完成"
                       : "选择需要约束的图元 · Shift 加选后按中键完成");
             });

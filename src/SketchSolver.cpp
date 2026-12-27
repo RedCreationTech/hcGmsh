@@ -222,6 +222,22 @@ struct SolveContext {
         sys.addConstraintEqualLength(*l1, *l2, tag);
         return true;
       }
+      case SketchConstraintType::TangentLineCircle: {
+        auto line = line_of(c.entity1);
+        auto circle = find(c.entity2);
+        if (!line || !circle || circle->type != SketchEntityType::Circle ||
+            !(*circle->rad > 1.e-9))
+          return false;
+        const double dx = *line->p2.x - *line->p1.x,
+                     dy = *line->p2.y - *line->p1.y;
+        const double cross =
+            dx * (*circle->cy - *line->p1.y) - dy * (*circle->cx - *line->p1.x);
+        const double length = std::hypot(dx, dy);
+        if (!(length > 1.e-9 && std::abs(cross) > 1.e-9 * length))
+          return false;
+        sys.addConstraintTangent(*line, circle->circle, tag);
+        return true;
+      }
       case SketchConstraintType::TangentExternal:
       case SketchConstraintType::TangentInternal: {
         auto a = find(c.entity1), b = find(c.entity2);
@@ -339,10 +355,13 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   // 2) 约束 -> GCS
   for (const SketchConstraint& c : doc.constraints()) {
     if (!ctx.add_constraint(sys, c)) {
-      if (c.type == SketchConstraintType::TangentInternal ||
+      if (c.type == SketchConstraintType::TangentLineCircle ||
+          c.type == SketchConstraintType::TangentInternal ||
           c.type == SketchConstraintType::TangentExternal) {
         if (error)
-          *error = "相切需要不同圆心和正半径，内切时两半径不能相同";
+          *error = c.type == SketchConstraintType::TangentLineCircle
+                       ? "请选择有效线段和正半径圆，直线不能穿过圆心"
+                       : "相切需要不同圆心和正半径，内切时两半径不能相同";
         conflicts_.insert(c.entity1);
         conflicts_.insert(c.entity2);
         return false;
@@ -423,6 +442,28 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
 
   sys.applySolution();
   for (auto &c : doc.constraints()) {
+    if (c.type == SketchConstraintType::TangentLineCircle) {
+      // PlaneGCS constrains the infinite supporting line. Do not claim
+      // tangency if the nearest point is beyond either endpoint.
+      auto line = ctx.line_of(c.entity1);
+      auto circle = ctx.find(c.entity2);
+      const double dx = *line->p2.x - *line->p1.x,
+                   dy = *line->p2.y - *line->p1.y;
+      const double x = *circle->cx - *line->p1.x, y = *circle->cy - *line->p1.y;
+      const double length = std::hypot(dx, dy), radius = *circle->rad;
+      const double dot = dx * x + dy * y;
+      if (!(length > 1.e-9 && radius > 1.e-9 && dot >= -1.e-9 * length &&
+            dot <= length * (length + 1.e-9) &&
+            std::abs(std::abs(dx * y - dy * x) / length - radius) <
+                1.e-7 * std::max(1., radius))) {
+        if (error)
+          *error = "切点超出线段或相切退化，请调整线段和圆的位置";
+        conflicts_.insert(c.entity1);
+        conflicts_.insert(c.entity2);
+        return false;
+      }
+      continue;
+    }
     if (c.type != SketchConstraintType::TangentInternal &&
         c.type != SketchConstraintType::TangentExternal)
       continue;

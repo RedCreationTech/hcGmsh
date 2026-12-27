@@ -122,6 +122,8 @@ const char* constraint_type_str(SketchConstraintType t) {
       return "tangent_external";
     case SketchConstraintType::TangentInternal:
       return "tangent_internal";
+    case SketchConstraintType::TangentLineCircle:
+      return "tangent_line_circle";
     case SketchConstraintType::Angle: return "angle";
   }
   return "coincident";
@@ -141,6 +143,7 @@ bool constraint_type_from_str(const std::string& s, SketchConstraintType* out) {
       {"radius", SketchConstraintType::Radius},
       {"tangent_external", SketchConstraintType::TangentExternal},
       {"tangent_internal", SketchConstraintType::TangentInternal},
+      {"tangent_line_circle", SketchConstraintType::TangentLineCircle},
       {"angle", SketchConstraintType::Angle}};
   const auto it = kMap.find(s);
   if (it == kMap.end()) {

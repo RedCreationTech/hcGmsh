@@ -1,0 +1,265 @@
+{
+  "movie": "E02D.mp4",
+  "sha256": "047f49a0e08adc08c1a365930bc62a27879e669104c2704e9a9b0ec0fe0ae8ff",
+  "groups": [
+    {
+      "id": "interactions",
+      "title": "直线与圆相切",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02D-01",
+      "group": "interactions",
+      "title": "从创建部件进入视口草图，检查默认网格、几何预选和捕捉",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E02D-02",
+      "group": "interactions",
+      "title": "草图选项：主间距 20、次网格二等分，容差 8 像素",
+      "start": 2.4,
+      "end": 5.9
+    },
+    {
+      "id": "E02D-03",
+      "group": "interactions",
+      "title": "连续点击五个网格点，最后吸附首点闭合，检查四个重合约束",
+      "start": 5.9,
+      "end": 12.6
+    },
+    {
+      "id": "E02D-04",
+      "group": "interactions",
+      "title": "中键结束当前线链，再按中键退出画线",
+      "start": 12.6,
+      "end": 15.0
+    },
+    {
+      "id": "E02D-05",
+      "group": "interactions",
+      "title": "展开约束列表，定位重合点，删除其中一项后撤销",
+      "start": 15.0,
+      "end": 17.4
+    },
+    {
+      "id": "E02D-06",
+      "group": "interactions",
+      "title": "拖动重合角点，检查两边共用顶点，撤销再重做",
+      "start": 17.4,
+      "end": 21.25
+    },
+    {
+      "id": "E02D-07",
+      "group": "interactions",
+      "title": "缩放 1 倍，检查 8 像素容差内外，框选矩形并拖动角点后撤销",
+      "start": 21.25,
+      "end": 27.9
+    },
+    {
+      "id": "E02D-08",
+      "group": "interactions",
+      "title": "缩放 2 倍，检查 8 像素容差内外，框选矩形并拖动角点后撤销",
+      "start": 27.9,
+      "end": 34.5
+    },
+    {
+      "id": "E02D-09",
+      "group": "interactions",
+      "title": "给矩形接一条支线，完成时区分开口与分支，撤销支线",
+      "start": 34.5,
+      "end": 39.6
+    },
+    {
+      "id": "E02D-10",
+      "group": "interactions",
+      "title": "CAD 扩展：双击结束线链，空坐标回车结束下一条线链",
+      "start": 39.6,
+      "end": 45.1
+    },
+    {
+      "id": "E02D-11",
+      "group": "interactions",
+      "title": "CAD 方向框选：向右实线框只选完全包含的四条边",
+      "start": 45.1,
+      "end": 47.5
+    },
+    {
+      "id": "E02D-12",
+      "group": "interactions",
+      "title": "反向拉同一区域，虚线框加选两条穿越线",
+      "start": 47.5,
+      "end": 51.25
+    },
+    {
+      "id": "E02D-13",
+      "group": "interactions",
+      "title": "捕捉检查：端点、中点、圆心、交点，几何优先于网格",
+      "start": 51.25,
+      "end": 57.1
+    },
+    {
+      "id": "E02D-14",
+      "group": "interactions",
+      "title": "从已知起点检查垂足、圆切点、最近点和网格点",
+      "start": 57.1,
+      "end": 65.8
+    },
+    {
+      "id": "E02D-15",
+      "group": "interactions",
+      "title": "按住 Alt 临时关闭捕捉，检查容差外的点不跳动",
+      "start": 65.8,
+      "end": 68.2
+    },
+    {
+      "id": "E02D-16",
+      "group": "interactions",
+      "title": "两条独立线批量施加水平、等长约束并显示符号",
+      "start": 68.2,
+      "end": 81.35
+    },
+    {
+      "id": "E02D-17",
+      "group": "interactions",
+      "title": "尝试批量垂直，品红色标记两处冲突，保持原几何和撤销栈",
+      "start": 81.35,
+      "end": 85.8
+    },
+    {
+      "id": "E02D-18",
+      "group": "interactions",
+      "title": "打开约束列表，按冲突状态定位第二条线；关闭后撤销、重做",
+      "start": 85.8,
+      "end": 89.1
+    },
+    {
+      "id": "E02D-19",
+      "group": "interactions",
+      "title": "撤销等长和水平，批量垂直后恢复，核对删除与重做",
+      "start": 89.1,
+      "end": 97.8
+    },
+    {
+      "id": "E02D-20",
+      "group": "interactions",
+      "title": "固定一条线，检查绿色完全约束与另一条线的剩余自由度",
+      "start": 97.8,
+      "end": 107.6
+    },
+    {
+      "id": "E02D-21",
+      "group": "interactions",
+      "title": "选择两条直线，放置角度尺寸，预览两种方向并取消",
+      "start": 107.6,
+      "end": 114.0
+    },
+    {
+      "id": "E02D-22",
+      "group": "interactions",
+      "title": "在提示区输入 45 度并按回车确认，撤销和重做后核对角度",
+      "start": 114.0,
+      "end": 118.7
+    },
+    {
+      "id": "E02D-23",
+      "group": "interactions",
+      "title": "两圆按最近位置相切，核对外切圆心距等于半径之和，撤销回原位",
+      "start": 118.7,
+      "end": 128.3
+    },
+    {
+      "id": "E02D-24",
+      "group": "interactions",
+      "title": "选择内切，回读圆心距等于半径差的绝对值，检查撤销与重做",
+      "start": 128.3,
+      "end": 133.6
+    },
+    {
+      "id": "E02D-25",
+      "group": "interactions",
+      "title": "同心圆没有唯一切向，拒绝约束并保留两个原圆",
+      "start": 133.6,
+      "end": 143.6
+    },
+    {
+      "id": "E02D-26",
+      "group": "interactions",
+      "title": "两个等半径圆强制内切应拒绝，改用外切后圆心距等于半径之和",
+      "start": 143.6,
+      "end": 156.4
+    },
+    {
+      "id": "E02D-27",
+      "group": "interactions",
+      "title": "选择直线和上方圆，按最近位置相切，检查切点、撤销与重做",
+      "start": 156.4,
+      "end": 170.9
+    },
+    {
+      "id": "E02D-28",
+      "group": "interactions",
+      "title": "先画圆再画线，选择下侧圆与直线，就近相切并核对符号",
+      "start": 170.9,
+      "end": 185.3
+    },
+    {
+      "id": "E02D-29",
+      "group": "interactions",
+      "title": "直线穿过圆心，拒绝不确定的相切方向并保留原图",
+      "start": 185.3,
+      "end": 195.0
+    },
+    {
+      "id": "E02D-30",
+      "group": "interactions",
+      "title": "圆只与延长线相切，提示切点超出线段，检查原图不变",
+      "start": 195.0,
+      "end": 205.0
+    },
+    {
+      "id": "E02D-31",
+      "group": "interactions",
+      "title": "圆与直线相交，悬停上半圆，删除段并验证撤销、重做",
+      "start": 205.0,
+      "end": 212.8
+    },
+    {
+      "id": "E02D-32",
+      "group": "interactions",
+      "title": "保留直径段，检查半圆闭环和裁剪边界",
+      "start": 212.8,
+      "end": 215.2
+    },
+    {
+      "id": "E02D-33",
+      "group": "interactions",
+      "title": "绘制另一条裁剪边界，裁剪圆弧后逐步恢复半圆",
+      "start": 215.2,
+      "end": 219.8
+    },
+    {
+      "id": "E02D-34",
+      "group": "interactions",
+      "title": "角部裁剪：依次选两条保留侧，再撤销并删除孤边",
+      "start": 219.8,
+      "end": 229.3
+    },
+    {
+      "id": "E02D-35",
+      "group": "interactions",
+      "title": "提交裁剪后的闭合半圆，拉伸 25 mm，回到三维视口",
+      "start": 229.3,
+      "end": 234.1
+    },
+    {
+      "id": "E02D-36",
+      "group": "interactions",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 234.1,
+      "end": 238.25
+    }
+  ]
+}

@@ -113,6 +113,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07e/index.html#E07E-17">E07E 01:09.45～01:37.25</a> 导入<a href="../tests/fixtures/cae/e07-motion.inp">给定位移算例</a>，编辑 TOP 的 U3，保存重开</td>
 <td>先确认上下文栏显示 Motion 而非 Push，再核对默认加载和指定总时间幅值，记录 U1、U3 的大小和方向。本端按<a href="p0-e07e/verification.md">预期值表</a>核对输入与 MCP。不要取前段集中力算例的结果对比</td>
 </tr>
+<tr>
+<td>15</td>
+<td>按 <a href="p0-e02d/index.html#E02D-27">E02D 02:36.40～03:25.00</a> 添加最近位置相切，轮换上下侧及绘制顺序，撤销、重做后再加一次</td>
+<td>对照<a href="p0-e02d/verification.md">判据</a>核对垂足、半径、标记与撤销栈。穿心及落在延长线时记录两端处理差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -129,7 +134,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～14 逐行复制</td>
+<td>01～15 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -157,7 +162,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e02b/E02B.mp4">整片播放</a>　<a href="p0-e02b/timeline.json">时间索引</a></small></article><article><span>E02C</span><h2>两圆相切</h2>
         <small>1 章　·　32 段　·　约 03:06</small>
         <p>最近位置、内切与外切选择、退化拒绝及回退。</p><a href="p0-e02c/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e02c/E02C.mp4">整片播放</a>　<a href="p0-e02c/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
+        <small><a href="p0-e02c/E02C.mp4">整片播放</a>　<a href="p0-e02c/timeline.json">时间索引</a></small></article><article><span>E02D</span><h2>直线与圆相切</h2>
+        <small>1 章　·　36 段　·　约 03:58</small>
+        <p>切点与线段范围、上下两侧、重复约束和退化回退。</p><a href="p0-e02d/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02d/E02D.mp4">整片播放</a>　<a href="p0-e02d/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
         <small>2 章　·　46 段　·　约 04:16</small>
         <p>点法向镜像、三级装配局部集和源件变更。</p><a href="p0-e03/index.html">打开逐项手册 →</a>
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E03B</span><h2>切分与局部集</h2>
@@ -346,6 +354,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>两圆就近相切、内外切分支、同心与等径退化回退、撤销重做和 MCP 通过。</td>
 </tr>
 <tr>
+<td>E02</td>
+<td><a href="p0-e02d/index.html">E02D 实录</a> · <a href="p0-e02d/verification.md">复测</a></td>
+<td>直线段与圆上下两侧相切、切点与半径校核、重读、撤销重做及重复、穿心、超出线段时的回退已验证。</td>
+</tr>
+<tr>
 <td>E03</td>
 <td><a href="p0-e03/index.html">E03 实录</a> · <a href="p0-e03/verification.md">复测</a></td>
 <td>点与法向斜镜面、三级装配单域集、源部件加长后重开通过。混维局部集和生产实投仍待验。</td>
@@ -478,7 +491,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E02</td>
-<td>任意约束网络的多解与曲线相切、空间导向曲线与自由面重绑</td>
+<td>任意约束网络的多解与样条、圆弧相切、空间导向曲线与自由面重绑</td>
 <td>长链重复失败后回滚、拓扑 ID 和几何量对照</td>
 </tr>
 <tr>

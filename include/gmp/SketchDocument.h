@@ -62,7 +62,8 @@ enum class SketchConstraintType {
   Radius,          // 尺寸: 圆/弧半径 (单图元)
   Angle,           // 尺寸: 两线夹角 (弧度)
   TangentExternal, // 圆与圆外切
-  TangentInternal  // 圆与圆内切
+  TangentInternal,  // 圆与圆内切
+  TangentLineCircle // 线段与完整圆相切，entity1 为线段
 };
 
 struct SketchConstraint {

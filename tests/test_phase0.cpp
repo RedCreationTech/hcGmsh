@@ -173,6 +173,28 @@ physical_groups: []
 
 void test_sketch_profile(TestContext& test) {
   using namespace gmp;
+  {
+    SketchDocument pair;
+    SketchEntity line;
+    line.p1 = {-35, 0};
+    line.p2 = {35, 0};
+    SketchEntity round;
+    round.type = SketchEntityType::Circle;
+    round.center = {0, 10};
+    round.radius = 10;
+    SketchConstraint contact;
+    contact.type = SketchConstraintType::TangentLineCircle;
+    contact.entity1 = pair.add_entity(line);
+    contact.entity2 = pair.add_entity(round);
+    pair.add_constraint(contact);
+    SketchDocument copy;
+    test.expect(copy.from_yaml_string(pair.to_yaml_string()) &&
+                    copy.constraints().size() == 1 &&
+                    copy.constraints().front().type == contact.type &&
+                    copy.constraints().front().entity1 == contact.entity1 &&
+                    copy.constraints().front().entity2 == contact.entity2,
+                "line circle tangency persists both roles");
+  }
   for (auto branch : {SketchConstraintType::TangentInternal,
                       SketchConstraintType::TangentExternal}) {
     SketchDocument pair;
