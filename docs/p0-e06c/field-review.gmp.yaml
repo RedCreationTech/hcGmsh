@@ -1,0 +1,36 @@
+# Read-only result archives. Open a copy with the adjacent p0-e05b and p0-e07d folders.
+schema_version: 2
+version: 2
+model_name: Field-Review
+unit_contract:
+  name: SI
+  length: m
+  force: N
+  mass: kg
+  pressure: Pa
+  temperature: K
+  time: s
+model:
+  Jobs:
+    - name: Push
+      kind: Jobs
+      status: ready
+      params:
+        archived: true
+        status: Completed
+        job_id: job_20261227_102200_nplhgo
+        exodus: ../p0-e07d/field.e
+        csv: ../p0-e07d/history.csv
+        units: '{"name":"SI","time":"s","length":"m","pressure":"Pa","force":"N","history_units":{"tip_z":"m","left_reaction":"N","right_reaction":"N"}}'
+        step_times: '[{"name":"Push","begin":0,"end":1}]'
+    - name: Thermal-3
+      kind: Jobs
+      status: ready
+      params:
+        archived: true
+        status: Completed
+        job_id: job_20261227_091143_ng3w2k
+        exodus: ../p0-e05b/field.e
+        csv: ../p0-e05b/history.csv
+        units: '{"name":"SI","time":"s","length":"m","pressure":"Pa","temperature":"K","history_units":{"ux_right":"m","T_mean":"K","sxx_mean":"Pa"}}'
+        step_times: '[{"name":"Load","begin":0,"end":2},{"name":"Hold","begin":2,"end":4},{"name":"Release","begin":4,"end":6}]'

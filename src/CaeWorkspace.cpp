@@ -3362,6 +3362,160 @@ class CaeWorkspace : public QObject {
       enable->setEnabled(!on);
     });
   }
+  QPointer<QDialog> frameDialog;
+  QString frameSource;
+  QString selectedStep;
+  void stepFrame() {
+    if (frameDialog && frameDialog->isVisible()) {
+      frameDialog->raise();
+      return;
+    }
+    if (v->mode_ != VtkViewer::DataMode::Exodus || v->time_steps_.empty()) {
+      notice("请先打开包含帧的场结果");
+      return;
+    }
+    auto file = v->current_file();
+    QByteArray snapshot;
+    for (auto job : rows("Jobs")) {
+      auto meta = data(job);
+      if (meta.value("exodus").toString() == file) {
+        snapshot = meta.value("step_times").toByteArray();
+        break;
+      }
+    }
+    auto ranges = history::fieldSteps(snapshot, v->time_steps_);
+    bool hasSteps = !ranges.isEmpty();
+    if (!hasSteps)
+      ranges.append({"全部帧", 0, 0, int(v->time_steps_.size()) - 1, 0});
+    if (frameSource != file)
+      selectedStep.clear();
+    frameSource = file;
+    auto dialog = new QDialog(w, Qt::Tool);
+    frameDialog = dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("步 / 帧");
+    dialog->setObjectName("resultStepFrame");
+    auto layout = new QVBoxLayout(dialog);
+    auto state = new QLabel;
+    state->setObjectName("resultFrameStatus");
+    state->setTextFormat(Qt::PlainText);
+    layout->addWidget(state);
+    auto lists = new QHBoxLayout;
+    layout->addLayout(lists);
+    auto list = [=](QString key, QStringList columns) {
+      auto tree = new QTreeWidget;
+      tree->setObjectName(key);
+      tree->setHeaderLabels(columns);
+      tree->setRootIsDecorated(false);
+      tree->setSelectionMode(QAbstractItemView::SingleSelection);
+      tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+      tree->setMinimumHeight(148);
+      lists->addWidget(tree);
+      return tree;
+    };
+    auto steps = list("resultSteps", {"分析步"});
+    steps->setFixedWidth(152);
+    auto frames = list("resultFrames", {"帧", "步时间", "总时间"});
+    if (!hasSteps) {
+      frames->hideColumn(1);
+      auto info =
+          new QLabel("未找到匹配的分析步时间，按文件中的总时间列出全部帧。");
+      info->setWordWrap(true);
+      layout->addWidget(info);
+    }
+    int focus = 0;
+    for (int k = 0; k < ranges.size(); ++k) {
+      const auto &r = ranges[k];
+      new QTreeWidgetItem(steps, QStringList{r.name});
+      if (r.has(v->current_time_step_index()) &&
+          (r.name == selectedStep ||
+           !ranges[focus].has(v->current_time_step_index())))
+        focus = k;
+    }
+    auto fill = [=](int k) {
+      auto r = ranges[k];
+      QSignalBlocker guard(frames);
+      frames->clear();
+      for (int i = r.first; i <= r.last; ++i) {
+        double t = v->time_steps_.at(i);
+        double local = i == r.first && !r.offset ? 0 : t - r.begin;
+        new QTreeWidgetItem(frames,
+                            QStringList{QString::number(i - r.first + r.offset),
+                                        QString::number(local, 'g', 10),
+                                        QString::number(t, 'g', 10)});
+      }
+    };
+    auto sync = [=](int i) {
+      if (!dialog->isVisible() || v->current_file() != file)
+        return;
+      int k = steps->indexOfTopLevelItem(steps->currentItem());
+      if (k < 0 || !ranges[k].has(i)) {
+        k = 0;
+        while (k < ranges.size() && !ranges[k].has(i))
+          ++k;
+        if (k == ranges.size())
+          return;
+        QSignalBlocker guard(steps);
+        steps->setCurrentItem(steps->topLevelItem(k));
+        fill(k);
+      }
+      auto r = ranges[k];
+      selectedStep = r.name;
+      QSignalBlocker guard(frames);
+      auto item = frames->topLevelItem(i - r.first);
+      frames->setCurrentItem(item);
+      frames->scrollToItem(item);
+      state->setText(QString("%1   ·   帧 %2   ·   t = %3")
+                         .arg(r.name, item->text(0), item->text(2)));
+    };
+    connect(frames, &QTreeWidget::currentItemChanged, dialog,
+            [=](QTreeWidgetItem *item) {
+              if (!item)
+                return;
+              auto r =
+                  ranges.at(steps->indexOfTopLevelItem(steps->currentItem()));
+              int i = r.first + frames->indexOfTopLevelItem(item);
+              v->set_time_step_index(i);
+              sync(i);
+            });
+    connect(steps, &QTreeWidget::currentItemChanged, dialog,
+            [=](QTreeWidgetItem *item) {
+              if (!item)
+                return;
+              int k = steps->indexOfTopLevelItem(item);
+              fill(k);
+              int i = v->current_time_step_index();
+              auto r = ranges.at(k);
+              frames->setCurrentItem(frames->topLevelItem(
+                  r.has(i) ? i - r.first : r.last - r.first));
+            });
+    connect(v->time_slider_, &QSlider::valueChanged, dialog, sync);
+    connect(v, &VtkViewer::viewportSourceChanging, dialog, &QDialog::close);
+    connect(w, &MainWindow::modelAboutToChange, dialog, &QDialog::close);
+    connect(w->module_tabs_, &QTabBar::currentChanged, dialog, &QDialog::close);
+    auto buttons = line(layout);
+    auto field = new QPushButton("场输出…");
+    field->setObjectName("resultFieldOutput");
+    buttons->addWidget(field);
+    connect(field, &QPushButton::clicked, dialog, [=] {
+      for (auto combo : w->findChildren<QComboBox *>("caePrimaryField"))
+        if (combo->isVisible()) {
+          combo->setFocus();
+          combo->showPopup();
+          break;
+        }
+    });
+    buttons->addStretch();
+    auto dismiss = new QPushButton("关闭");
+    dismiss->setObjectName("resultFrameClose");
+    buttons->addWidget(dismiss);
+    connect(dismiss, &QPushButton::clicked, dialog, &QDialog::close);
+    dialog->resize(470, 290);
+    dialog->move(w->mapToGlobal(QPoint(qMax(10, w->width() - 493), 112)));
+    dialog->show();
+    steps->setCurrentItem(steps->topLevelItem(focus));
+    sync(v->current_time_step_index());
+  }
   void results(QString name) {
     auto p = data(row("Jobs", name));
     QString file = p["exodus"].toString();
@@ -3432,10 +3586,19 @@ class CaeWorkspace : public QObject {
           << QString("帧 %1     t = %2").arg(frames.size()).arg(t, 0, 'g', 8);
     auto frame = choice(f, "步 / 帧", "caeFrame", frames);
     frame->setCurrentIndex(v->current_time_step_index());
-    connect(frame, &QComboBox::currentIndexChanged, v,
-            &VtkViewer::set_time_step_index);
-    connect(v->time_slider_, &QSlider::valueChanged, frame,
-            &QComboBox::setCurrentIndex);
+    // The previous database dialog can still be waiting for deleteLater().
+    // An out-of-range index in its shorter list emits -1 and would seek the
+    // new viewer back to frame zero during the slider notification.
+    connect(frame, &QComboBox::currentIndexChanged, v, [=](int i) {
+      if (i >= 0 && frame->isVisible() && v->current_file() == file &&
+          i != v->current_time_step_index())
+        v->set_time_step_index(i);
+    });
+    connect(v->time_slider_, &QSlider::valueChanged, frame, [=](int i) {
+      if (i >= 0 && i < frame->count() && frame->isVisible() &&
+          v->current_file() == file)
+        frame->setCurrentIndex(i);
+    });
     auto a = line(l);
     auto deformation = new QCheckBox("变形");
     deformation->setObjectName("caeDeform");
@@ -6293,6 +6456,15 @@ public:
       return switchModel(name);
     });
     modelMenu();
+    auto resultMenu = w->menuBar()->addMenu("结果");
+    auto frameAction = resultMenu->addAction("步 / 帧…");
+    frameAction->setObjectName("resultStepFrameAction");
+    connect(frameAction, &QAction::triggered, this, [this] { stepFrame(); });
+    auto updateMenu = [=](int tab) {
+      resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);
+    };
+    connect(w->module_tabs_, &QTabBar::currentChanged, this, updateMenu);
+    updateMenu(w->module_tabs_->currentIndex());
     w->cae_switch_model_ = [this](QString name) { switchModel(name); };
     connect(combo, &QComboBox::activated, this, [this, combo](int i) {
       auto name = combo->itemText(i);

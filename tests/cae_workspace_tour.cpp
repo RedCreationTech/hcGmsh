@@ -3280,6 +3280,99 @@ $EndElements
         qInfo("R23 PASS paired Heat-20 Heat-40 both T K F1");
       button("viewportTile");
       qInfo("R15 PASS paired Exodus Heat-20 Heat-40");
+      if (!relay.isEmpty()) {
+        mark("打开节点 138 三步热膨胀归档，选择位移场，核对总计七帧");
+        auto base = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e05b/";
+        auto source = base + "field.e";
+        QList<QPair<QString, QVariantMap>> frozenSteps;
+        for (auto step : QStringList{"Load", "Hold", "Release"})
+          frozenSteps.append({step,
+                              {{"_cae_disabled", false},
+                               {"_cae_join", true},
+                               {"type", "Transient"},
+                               {"end_time", 2}}});
+        check(add_child_item(find_root_item("Jobs"), "Thermal-3", "Jobs",
+                             {{"archived", true},
+                              {"status", "Completed"},
+                              {"job_id", "job_20261227_091143_ng3w2k"},
+                              {"exodus", source},
+                              {"csv", base + "history.csv"},
+                              {"units", d["units"]},
+                              {"step_times", history::stepTimes(frozenSteps)}}),
+              "three step field");
+        module(10);
+        button("caeJobs");
+        cell(0, 0);
+        button("caeResults");
+        auto db3 = combo("caeDatabase");
+        int at = db3->findText("Model-A / Thermal-3");
+        check(at >= 0, "archived thermal field");
+        select("caeDatabase", at);
+        wait(850);
+        auto fields = combo("caePrimaryField");
+        int u = fields->findText("disp", Qt::MatchContains);
+        check(u >= 0 && viewer_->time_step_count() == 7, "displacement 7");
+        fields->setCurrentIndex(u);
+        fields->activated(u);
+        wait(660);
+        mark("结果 → 步 / 帧，选 Hold，只列本步的三个已保存帧");
+        auto cmd = findChild<QAction *>("resultStepFrameAction");
+        check(cmd && cmd->isEnabled() && cmd->isVisible(), "Result menu");
+        cmd->trigger();
+        wait();
+        auto pickRow = [&](QString name, int i) {
+          auto tree = qobject_cast<QTreeWidget *>(get(name));
+          check(tree && tree->topLevelItemCount() == 3,
+                "three choices " + name);
+          click(tree->viewport(),
+                tree->visualItemRect(tree->topLevelItem(i)).center());
+        };
+        auto verifyFrame = [&](QString step, int local, int global, double ux) {
+          auto status =
+              qobject_cast<QLabel *>(get("resultFrameStatus"))->text();
+          check(status.contains(step) &&
+                    status.contains("帧 " + QString::number(local)) &&
+                    viewer_->current_time_step_index() == global &&
+                    combo("caeFrame")->currentIndex() == global,
+                "step / frame " + status + " global " +
+                    QString::number(viewer_->current_time_step_index()));
+          auto grid = viewer_->mapper_->GetInput();
+          auto key = viewer_->array_combo_->currentData().toString().mid(2);
+          auto array =
+              grid ? grid->GetPointData()->GetArray(key.toUtf8().constData())
+                   : nullptr;
+          check(array && std::abs(array->GetRange(0)[1] - ux) < 1.e-10,
+                "field " + key + " expected " + QString::number(ux) +
+                    " actual " +
+                    QString::number(array ? array->GetRange(0)[1] : -1));
+          qInfo() << "E06C PASS" << status << "max ux (m)"
+                  << array->GetRange(0)[1];
+          wait(860);
+        };
+        pickRow("resultSteps", 1);
+        mark("选保持步第 0 帧，步时间为 0，总时间为 2，最大轴向位移 0.4 mm");
+        pickRow("resultFrames", 0);
+        verifyFrame("Hold", 0, 2, .0004);
+        mark("切至加载步，同一份场数据现在对应第 2 帧，再点第 1 帧");
+        pickRow("resultSteps", 0);
+        verifyFrame("Load", 2, 2, .0004);
+        pickRow("resultFrames", 1);
+        verifyFrame("Load", 1, 1, .0002);
+        mark("切回保持步第 1 帧，最大轴向位移降到 0.1 mm");
+        pickRow("resultSteps", 1);
+        pickRow("resultFrames", 1);
+        verifyFrame("Hold", 1, 3, .0001);
+        mark("从总帧下拉框跳至第 5 帧，核对步列表与当前场同步到释放步");
+        select("caeFrame", 5);
+        verifyFrame("Release", 1, 5, .0002);
+        button("resultFrameClose");
+        cmd->trigger();
+        wait();
+        verifyFrame("Release", 1, 5, .0002);
+        button("resultFrameClose");
+        button("caeBack");
+        button("caeClose");
+      }
       bridge();
     }
     qInfo("cae_ui_r11_%s PASS", qPrintable(stage));

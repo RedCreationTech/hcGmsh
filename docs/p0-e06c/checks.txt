@@ -1,0 +1,32 @@
+cae_ui_r11_post
+R23 PASS confirmed termination QVariant(QString, "job_20261226_224436_6duo3i")
+R23 PASS MCP read terminal state by job id
+E06 PASS large field cancel 57600928
+R23 PASS quality 594
+R23 PASS same-model QVariant(QString, "Heat-20.run_3") QVariant(QString, "T") QVariant(QString, "K")
+E06B PASS visible controls QSize(1368, 739)
+E06B PASS real E05B/E05C s-ms, total=7 local=3 overlap=1 release=3
+E06 PASS Pa and kPa to MPa
+R23 PASS m-mm K-C pressure energy 100001 rows 201 pages duplicate rejected
+R26 PASS linked independent field frame T and separate sources
+R23 PASS paired Heat-20 Heat-40 both T K F1
+R15 PASS paired Exodus Heat-20 Heat-40
+E06C PASS "Hold   ·   帧 0   ·   t = 2" max ux (m) 0.0004
+E06C PASS "Load   ·   帧 2   ·   t = 2" max ux (m) 0.0004
+E06C PASS "Load   ·   帧 1   ·   t = 1" max ux (m) 0.0002
+E06C PASS "Hold   ·   帧 1   ·   t = 3" max ux (m) 0.0001
+E06C PASS "Release   ·   帧 1   ·   t = 5" max ux (m) 0.0002
+E06C PASS "Release   ·   帧 1   ·   t = 5" max ux (m) 0.0002
+MCP 只读自测通过 · 握手、工具清单、会话和 35 个对象一致 · 版本 1
+cae_ui_r11_post PASS
+
+ctest --test-dir build -R "^gmp_native_input$" --output-on-failure
+E06C PASS shared base, sparse output, missing metadata, inconsistent times
+Test Passed.
+
+ctest --test-dir build -R "^gmp_project_store$" --output-on-failure
+1/1 Test #4: gmp_project_store ................   Passed    1.91 sec
+
+100% tests passed out of 1
+
+Total Test time (real) =   1.92 sec

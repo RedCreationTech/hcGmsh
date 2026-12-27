@@ -10,6 +10,7 @@
 
 #include "../src/AssemblySources.h"
 #include "../src/CaeModelTransfer.h"
+#include "../src/CaeHistory.h"
 #include "../src/SketchSpline.h"
 #include "../src/SketchJunctions.h"
 #include "gmp/ApplicationProfile.h"
@@ -1571,6 +1572,34 @@ void test_unit_display_contract(TestContext& test) {
 void test_project_store_contract(TestContext& test) {
   gmp::ProjectStore store;
   QTemporaryDir workspace;
+
+  {
+    gmp::ProjectData archive;
+    const auto path = QFileInfo(__FILE__).absoluteDir().absoluteFilePath(
+        "../docs/p0-e06c/field-review.gmp.yaml");
+    QString error;
+    test.expect(store.load_file(path, &archive, &error),
+                "open field review archive");
+    int count = 0;
+    for (const auto& entry : archive.model_entries) {
+      if (entry.kind != "Jobs") continue;
+      auto meta = entry.params;
+      test.expect(meta.value("archived").toBool() &&
+                      meta.value("status") == "Completed" &&
+                      QFileInfo(meta.value("exodus").toString()).size() > 0 &&
+                      QFileInfo(meta.value("csv").toString()).size() > 0,
+                  "portable archived field and history");
+      auto steps = gmp::history::fieldSteps(meta.value("step_times").toByteArray(),
+          entry.name == "Push" ? std::vector<double>{0, .25, .5, .75, 1}
+                               : std::vector<double>{0, 1, 2, 3, 4, 5, 6});
+      test.expect(entry.name == "Push" ? steps.size() == 1
+                    : steps.size() == 3 && steps[1].name == "Hold" &&
+                        steps[1].first == 2 && steps[1].last == 4,
+                  "restore analysis step names and shared frames");
+      ++count;
+    }
+    test.expect(count == 2, "two review databases");
+  }
 
   // A geometry set may span different source instances and dimensions.
   // Keep one selection in storage and expand only for assembly meshing.

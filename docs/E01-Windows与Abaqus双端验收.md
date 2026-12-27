@@ -39,6 +39,7 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 | 13 | 打开[折边试件](../tests/fixtures/cae/e04-kink.brep)，按 [E04C 02:30.00～02:41.20](p0-e04c/index.html#E04C-30) 选择整条边，按数量播种 10 段 | 两端核对导入边数、选择和完成、局部种子与网格。另验本端 40% 和 70% 定位点，按[九点坐标](p0-e04c/verification.md)量测。若导入自动拆边，请记录差异 |
 | 14 | 按 [E07E 01:09.45～01:37.25](p0-e07e/index.html#E07E-17) 导入[给定位移算例](../tests/fixtures/cae/e07-motion.inp)，编辑 TOP 的 U3，保存重开 | 先确认上下文栏显示 Motion 而非 Push，再核对默认加载和指定总时间幅值，记录 U1、U3 的大小和方向。本端按[预期值表](p0-e07e/verification.md)核对输入与 MCP。不要取前段集中力算例的结果对比 |
 | 15 | 按 [E02D 02:36.40～03:25.00](p0-e02d/index.html#E02D-27) 添加最近位置相切，轮换上下侧及绘制顺序，撤销、重做后再加一次 | 对照[判据](p0-e02d/verification.md)核对垂足、半径、标记与撤销栈。穿心及落在延长线时记录两端处理差异 |
+| 16 | 按 [E06C 01:24.60～01:45.75](p0-e06c/index.html#E06C-23) 由两帧结果切到七帧，选择 Hold 第 0 帧、Load 第 2 帧，关闭并重开步/帧窗口 | 按[场结果判据](p0-e06c/verification.md)核对共享边界处的总时间与步时间、列表和视口联动。区分 Exodus 作业快照和 Abaqus 侧等价 ODB，单文件无步信息时检查降级提示 |
 
 ## 3　交付记录
 
@@ -46,4 +47,4 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～15 逐行复制 | | | | 待验 |
+| 01～16 逐行复制 | | | | 待验 |

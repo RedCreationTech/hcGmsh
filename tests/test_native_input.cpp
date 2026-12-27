@@ -122,6 +122,17 @@ int main(int argc, char** argv) {
   for (auto &step : stages.entries)
     timeline.append({step.name, step.params});
   auto frozen = history::stepTimes(timeline);
+  auto ranges = history::fieldSteps(frozen.toUtf8(), {0, 1, 2, 3, 4, 5, 6});
+  CHECK(ranges.size() == 3 && ranges[0].has(2) && ranges[1].has(2) &&
+        ranges[1].first == 2 && ranges[1].offset == 0 && ranges[2].last == 6);
+  auto sparse = history::fieldSteps(frozen.toUtf8(), {1, 5, 6});
+  CHECK(sparse.size() == 2 && sparse[0].offset == 1 && sparse[1].name == "C" &&
+        sparse[1].offset == 1);
+  CHECK(history::fieldSteps(frozen.toUtf8(), {0, 1, 1}).isEmpty() &&
+        history::fieldSteps(frozen.toUtf8(), {0, 7}).isEmpty() &&
+        history::fieldSteps("invalid", {0, 2}).isEmpty());
+  qInfo("E06C PASS shared base, sparse output, missing metadata, inconsistent "
+        "times");
   timeline[1].second["_cae_disabled"] = true;
   auto active =
       QJsonDocument::fromJson(history::stepTimes(timeline).toUtf8()).array();

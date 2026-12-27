@@ -6,7 +6,9 @@
 #include <QPointF>
 #include <QStringList>
 #include <QVariantMap>
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace gmp::history {
 inline double timeScale(QString unit) {
@@ -47,6 +49,51 @@ inline QString stepTimes(const QList<QPair<QString, QVariantMap>> &steps) {
   }
   return QString::fromUtf8(
       QJsonDocument(intervals).toJson(QJsonDocument::Compact));
+}
+
+// Only index saved frames. A continuous step boundary is simultaneously
+// the previous final state and the next step's base state.
+struct FieldStep {
+  QString name;
+  double begin;
+  int first, last, offset;
+  bool has(int i) const { return i >= first && i <= last; }
+};
+inline QList<FieldStep> fieldSteps(const QByteArray &snapshot,
+                                   const std::vector<double> &times) {
+  QList<FieldStep> steps;
+  if (times.empty())
+    return steps;
+  for (size_t i = 0; i < times.size(); ++i)
+    if (!std::isfinite(times[i]) || (i && !(times[i] > times[i - 1])))
+      return {};
+  auto intervals = QJsonDocument::fromJson(snapshot).array();
+  double previous = 0;
+  auto nearTime = [](double a, double b) {
+    return std::abs(a - b) <= 1.e-10 * std::max(std::abs(a), std::abs(b));
+  };
+  for (auto entry : intervals) {
+    auto obj = entry.toObject();
+    auto name = obj["name"].toString().trimmed();
+    double lo = obj["begin"].toDouble(-1), hi = obj["end"].toDouble(-1);
+    if (name.isEmpty() || lo != previous || !(hi > lo) || nearTime(lo, hi))
+      return {};
+    previous = hi;
+    auto from = std::lower_bound(times.begin(), times.end(), lo);
+    if (from != times.begin() && nearTime(*(from - 1), lo))
+      --from;
+    auto to = std::upper_bound(times.begin(), times.end(), hi);
+    if (to != times.end() && nearTime(*to, hi))
+      ++to;
+    if (from >= to)
+      continue;
+    steps.push_back({name, lo, int(from - times.begin()),
+                     int(to - times.begin() - 1), nearTime(*from, lo) ? 0 : 1});
+  }
+  if (steps.empty() || steps.first().first != 0 ||
+      steps.last().last != int(times.size() - 1))
+    return {};
+  return steps;
 }
 
 struct TimeWindow {

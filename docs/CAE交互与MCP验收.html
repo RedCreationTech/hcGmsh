@@ -118,6 +118,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e02d/index.html#E02D-27">E02D 02:36.40～03:25.00</a> 添加最近位置相切，轮换上下侧及绘制顺序，撤销、重做后再加一次</td>
 <td>对照<a href="p0-e02d/verification.md">判据</a>核对垂足、半径、标记与撤销栈。穿心及落在延长线时记录两端处理差异</td>
 </tr>
+<tr>
+<td>16</td>
+<td>按 <a href="p0-e06c/index.html#E06C-23">E06C 01:24.60～01:45.75</a> 由两帧结果切到七帧，选择 Hold 第 0 帧、Load 第 2 帧，关闭并重开步/帧窗口</td>
+<td>按<a href="p0-e06c/verification.md">场结果判据</a>核对共享边界处的总时间与步时间、列表和视口联动。区分 Exodus 作业快照和 Abaqus 侧等价 ODB，单文件无步信息时检查降级提示</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -134,7 +139,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～15 逐行复制</td>
+<td>01～16 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -201,7 +206,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E06B</span><h2>时程对齐</h2>
         <small>1 章　·　23 段　·　约 01:27</small>
         <p>用 138 两份实算结果复核总时间、分析步时间和毫秒换算。</p><a href="p0-e06b/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06b/E06B.mp4">整片播放</a>　<a href="p0-e06b/timeline.json">时间索引</a></small></article><article><span>E07</span><h2>文件与调度</h2>
+        <small><a href="p0-e06b/E06B.mp4">整片播放</a>　<a href="p0-e06b/timeline.json">时间索引</a></small></article><article><span>E06C</span><h2>步与场结果帧</h2>
+        <small>1 章　·　29 段　·　约 01:50</small>
+        <p>选择分析步和帧，核对步初、步末、总时间和三步位移场。</p><a href="p0-e06c/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06c/E06C.mp4">整片播放</a>　<a href="p0-e06c/timeline.json">时间索引</a></small></article><article><span>E07</span><h2>文件与调度</h2>
         <small>2 章　·　36 段　·　约 02:49</small>
         <p>实例变换、INP 原件、队列隔离及 MCP 桥接。</p><a href="p0-e07/index.html">打开逐项手册 →</a>
         <small><a href="p0-e07/E07.mp4">整片播放</a>　<a href="p0-e07/timeline.json">时间索引</a></small></article><article><span>E07B</span><h2>可编辑 INP 属性</h2>
@@ -417,6 +425,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E06</td>
 <td><a href="p0-e06b/index.html">E06B 实录</a> · <a href="p0-e06b/verification.md">复测</a></td>
 <td>时程按总时间与分析步时间比较，138 两组实算数据按秒、毫秒对齐。旧记录无步信息时只显示总时间。<a href="p0-e06b/index.html#E06B-15">00:47.05～00:51.15</a> 在 1368×739 窗口内检查两个分析步选择器和比较、关闭按钮，均完整可见。</td>
+</tr>
+<tr>
+<td>E06</td>
+<td><a href="p0-e06c/index.html">E06C 实录</a> · <a href="p0-e06c/verification.md">复测</a></td>
+<td>结果 → 步 / 帧。用 138 的三步七帧 Exodus 验证共享步初、按步切换、总帧联动、重开及视口位移分量。原生 ODB 待验。</td>
 </tr>
 <tr>
 <td>E07</td>

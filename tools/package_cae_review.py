@@ -34,6 +34,7 @@ VOLUMES = [
     ("p0-e05c", "E05C", "节点集中力与力矩", "视口点选、三分量编辑、支座反力与力矩平衡。"),
     ("p0-e06", "E06", "结果与恢复核对", "大场取消、混合单位、真实历史结果的双视口联动。"),
     ("p0-e06b", "E06B", "时程对齐", "用 138 两份实算结果复核总时间、分析步时间和毫秒换算。"),
+    ("p0-e06c", "E06C", "步与场结果帧", "选择分析步和帧，核对步初、步末、总时间和三步位移场。"),
     ("p0-e07", "E07", "文件与调度", "实例变换、INP 原件、队列隔离及 MCP 桥接。"),
     ("p0-e07b", "E07B", "可编辑 INP 属性", "钢材模量单位、实体截面定义、重开和同名冲突回滚。"),
     ("p0-e07c", "E07C", "导入模型与截面指派", "新建模型、双实例物理组、抑制与恢复、视口重选和会话隔离。"),
@@ -110,7 +111,7 @@ def build():
     PORTAL.write_text(page + "\n", encoding="utf-8")
     files.update(links)
     files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md"])
-    files.update([DOCS / "E01-Windows与Abaqus双端验收.md",
+    files.update([DOCS / "E01-Windows与Abaqus双端验收.md", DOCS / "p0-e06c/field-review.gmp.yaml",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/fixtures/cae/e04-kink.brep", ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
