@@ -22292,6 +22292,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
   steps.append({"cae_ui_e06_active", [this, dir] { run_cae_contract(dir, 48); }, this});
   steps.append({"cae_ui_e06_axes_manager", [this, dir] { run_cae_contract(dir, 66); }, this});
+  steps.append({"cae_ui_e06_close_odb", [this, dir] { run_cae_contract(dir, 67); }, this});
   steps.append({"cae_ui_e06_motion", [this, dir] { run_cae_contract(dir, 65); }, this});
   steps.append({"cae_ui_e06_vectors", [this, dir] { run_cae_contract(dir, 64); }, this});
   steps.append({"cae_ui_e06_bases", [this, dir] { run_cae_contract(dir, 63); }, this});

@@ -205,6 +205,7 @@ add_executable(gmp_ise
   src/CaeFieldToolbar.cpp
   src/CaeSessionAxes.cpp
   src/CaeAxesManager.cpp
+  src/CaeCloseOdb.cpp
   src/CaeSymbolPlot.cpp
   src/CaeTensorSymbols.cpp
   src/CaeShapePlot.cpp

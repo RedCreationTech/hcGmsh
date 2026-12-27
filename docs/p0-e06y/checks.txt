@@ -1,0 +1,7 @@
+cae_ui_e06_close_odb
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06Y PASS close ODB, cancel, weak reader lifetime, 3 viewports, inactive and active sources, reload and MCP
+cae_ui_e06_close_odb PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.39 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06Y PASS 10 lifecycle states, 4 dialog selections, 6 source frames

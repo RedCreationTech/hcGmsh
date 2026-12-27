@@ -1,0 +1,90 @@
+{
+  "movie": "E06Y.mp4",
+  "sha256": "6e409e51d5730ade42c869e967c50ea7a17c8ff60acbe7ea50ad12917b59fb18",
+  "groups": [
+    {
+      "id": "close_odb",
+      "title": "关闭输出数据库",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06Y-01",
+      "group": "close_odb",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.8
+    },
+    {
+      "id": "E06Y-02",
+      "group": "close_odb",
+      "title": "在模拟双实例库创建临时坐标系 Beam。文件关闭时应清除会话轴",
+      "start": 3.8,
+      "end": 10.4
+    },
+    {
+      "id": "E06Y-03",
+      "group": "close_odb",
+      "title": "视口 → 创建两次。三个视口引用同一份场数据，各有独立读取器",
+      "start": 10.4,
+      "end": 12.8
+    },
+    {
+      "id": "E06Y-04",
+      "group": "close_odb",
+      "title": "用 MCP 在视口 3 打开第二个模拟库 MCP.odb。前两个视口保留首库",
+      "start": 12.8,
+      "end": 15.2
+    },
+    {
+      "id": "E06Y-05",
+      "group": "close_odb",
+      "title": "文件 → 关闭 ODB。核对更新时间和引用视口，选择首库后取消",
+      "start": 15.2,
+      "end": 18.4
+    },
+    {
+      "id": "E06Y-06",
+      "group": "close_odb",
+      "title": "再次选择首库并确定。视口 1 和 2 清空，视口 3 保持在 Load 步时间 0.5",
+      "start": 18.4,
+      "end": 22.25
+    },
+    {
+      "id": "E06Y-07",
+      "group": "close_odb",
+      "title": "激活空白视口 1，确认不带入另一个库的结果，再切回视口 3",
+      "start": 22.25,
+      "end": 24.65
+    },
+    {
+      "id": "E06Y-08",
+      "group": "close_odb",
+      "title": "关闭当前库 MCP.odb。检查视口、坐标系管理器和 MCP 帧信息一并清空",
+      "start": 24.65,
+      "end": 28.5
+    },
+    {
+      "id": "E06Y-09",
+      "group": "close_odb",
+      "title": "重新打开首库，从原文件重新读取。会话轴已清除，库内 Plate-45 仍在",
+      "start": 28.5,
+      "end": 34.9
+    },
+    {
+      "id": "E06Y-10",
+      "group": "close_odb",
+      "title": "切到 MCP.odb，再关闭无人引用的首库。空白引用列表示没有视口在用",
+      "start": 34.9,
+      "end": 43.25
+    },
+    {
+      "id": "E06Y-11",
+      "group": "close_odb",
+      "title": "MCP 回读仍打开的数据库，核对作业和模型版本，运行交换面板只读自测",
+      "start": 43.25,
+      "end": 48.25
+    }
+  ]
+}

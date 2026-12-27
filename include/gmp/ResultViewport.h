@@ -27,6 +27,7 @@ class ResultViewport {
   int primary_component() const { return primary_component_; }
   void select_component(int component);
   void hide_primary_colors(bool enabled) { hide_colors_ = enabled; }
+  void release_odb_pipeline();
   void set_exodus_file(const QString& path);
   void set_exodus_history(const QStringList& paths);
   PhysicalGroupManifest read_exodus_mesh_manifest(const QString& path) const;

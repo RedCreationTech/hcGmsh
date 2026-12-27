@@ -1072,8 +1072,11 @@ class CaeViewports final : public QObject {
       return;
     // A model may have several open databases. Its last active file can
     // differ from the selected pane even if both jobs are still available.
-    if (p.model == old ||
-        ((p.module == 9 || p.module == 11) && !file.isEmpty()))
+    if (p.module == 11 && file.isEmpty()) {
+      w->viewer_->clear_stage_data();
+      emit w->viewer_->time_steps_changed();
+    } else if (p.model == old ||
+               ((p.module == 9 || p.module == 11) && !file.isEmpty()))
       w->viewer_->apply_viewer_settings(targetSettings);
     p.model = old;
     std::swap(tab, p.module);
@@ -1384,6 +1387,7 @@ private:
 public:
   // Temporary, read-only databases never become editable Jobs.
   QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
+  void closeOdbDialog(std::function<void(QString)> detach);
   history::ActiveFrames selection() const;
   void editFrames();
   void historyOutput();

@@ -1,0 +1,11 @@
+stage,db,viewports,updated,readers,frames,frame_details,cacheA,cacheB
+three,,,,3,6,1,1,0
+cancel,模拟双实例.odb,视口 1、视口 2,2026-12-28 01:19:27,3,6,1,1,1
+kept,,,,3,6,1,1,1
+confirm,模拟双实例.odb,视口 1、视口 2,2026-12-28 01:19:27,3,6,1,1,1
+peers_closed,,,,1,6,1,0,1
+empty_active,,,,1,0,0,0,1
+active,MCP.odb,视口 3,2026-12-28 01:19:27,1,6,1,0,1
+all_closed,,,,0,0,0,0,0
+unreferenced,模拟双实例.odb,,2026-12-28 01:19:27,1,6,1,0,0
+detached_closed,,,,1,6,1,0,0

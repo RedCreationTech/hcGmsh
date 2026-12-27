@@ -17,7 +17,8 @@
 | A11 | P1 [结果坐标变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 结果 → 选项 → 变换，按名称筛选直角坐标系，应用后检查张量分量与主轴。 | [E06U 复测](p0-e06u/verification.md) · 模拟接口，真实 ODB、节点和随动变换待验 |
 | A12 | P1 [创建固定坐标系](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-rescsysfixed.htm) | 工具 → 坐标系 → 创建，输入三点或拾取节点，在结果选项切换坐标系。放大后拾取仍按真实位移。 | [E06V 复测](p0-e06v/verification.md) · 模拟接口，真实 ODB、节点局部方向及随动轴待验 |
 | A13 | P1 [创建随动坐标系](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ResCsys-sb.htm) | 选择跟随三个节点、圆弧上的三个节点或单个节点。结果选项切换变形影响，核对显示和运算的比例。 | [E06W 复测](p0-e06w/verification.md) · 模拟实数场，真实 ODB、相对运动及曲线坐标待验 |
-| A14 | P1 [单个坐标系的显示](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dspdynamiccsys.htm) | 管理器区分当前会话和 ODB，结果树控制显示与高亮，检查重命名、多选删除和跨库隔离。 | [E06X 复测](p0-e06x/verification.md) · 只读模拟接口，写入、显式关闭和真实 ODB 待核 |
+| A14 | P1 [单个坐标系的显示](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dspdynamiccsys.htm) | 管理器区分当前会话和 ODB，结果树控制显示与高亮，检查重命名、多选删除和跨库隔离。 | [E06X 复测](p0-e06x/verification.md) · 只读模拟接口，写入与真实 ODB 待核，显式关闭见 A15 |
+| A15 | P1 [关闭输出数据库](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsviwcloseodb.htm) | 从文件菜单查看各库更新时间和引用视口，选择一个关闭，清空关联视口，核对其他库不受影响。 | [E06Y 复测](p0-e06y/verification.md) · 双库模拟、三视口通过，真实文件和双端待核 |
 
 ## 后续核验范围
 

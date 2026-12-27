@@ -54,6 +54,7 @@
 #include <vtkRendererCollection.h>
 #include <vtkScalarBarActor.h>
 #include <vtkUnstructuredGrid.h>
+#include <vtkWeakPointer.h>
 
 #include <QScopeGuard>
 #include <stdexcept>
@@ -126,7 +127,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "bases",
                               "vectors",
                               "motion",
-                              "axes_manager"}[scenario],
+                              "axes_manager",
+                              "close_odb"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -158,7 +160,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 66   ? "E06X"
+      qInfo().noquote() << (scenario == 67   ? "E06Y"
+                            : scenario == 66 ? "E06X"
                             : scenario == 65 ? "E06W"
                             : scenario == 64 ? "E06V"
                             : scenario == 63 ? "E06U"
@@ -601,7 +604,7 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
-      scenario == 66) {
+      scenario == 66 || scenario == 67) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -632,7 +635,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 66   ? "/../docs/p0-e06x/manager.odb.mock.json"
+        root + (scenario == 67   ? "/../docs/p0-e06y/close.odb.mock.json"
+                : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
                 : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
                 : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
                 : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
@@ -673,6 +677,207 @@ $EndElements
               QFile::copy(cached, dir + "/odb.e"),
           "read-only close");
     auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    if (scenario == 67) {
+      auto command = findChild<QAction *>("closeOdbAction");
+      auto file = findChild<QMenu *>("fileMenu");
+      check(command && file &&
+                file->actions().indexOf(command) ==
+                    file->actions().indexOf(action_open_) + 1,
+            "File Close ODB");
+      const auto name = QFileInfo(path).fileName();
+      auto otherPath = dir + "/MCP.odb";
+      auto directory = [](QString file) {
+        return QFileInfo(file).absoluteDir().absolutePath();
+      };
+      QFile trace(dir + "/lifecycle.csv");
+      check(trace.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&trace);
+      out << "stage,db,viewports,updated,readers,frames,frame_details,cacheA,"
+             "cacheB\n";
+      auto state = [&] { return handle_mcp_bridge_rpc("get_state", {}); };
+      QString other;
+      auto record = [&](QString tag, QTreeWidgetItem *row = nullptr) {
+        auto info = state();
+        int readers = viewer_->reader_ ? 1 : 0;
+        for (auto view : findChildren<VtkViewer *>("caePeerViewer"))
+          if (view->reader_)
+            ++readers;
+        out << tag << ',' << (row ? row->text(0) : QString()) << ','
+            << (row ? row->text(2) : QString()) << ','
+            << (row ? row->text(1) : QString()) << ',' << readers << ','
+            << info["time_step_count"].toInt() << ','
+            << int(!info["frame_details"].toObject().isEmpty()) << ','
+            << int(QFile::exists(cached)) << ',' << int(QFile::exists(other))
+            << '\n';
+        out.flush();
+        check(info["ok"].toBool() && readJobs() == initial &&
+                  model_session_.revision() == rev,
+              tag + " model");
+      };
+      auto choose = [&](QString stage, QString label, QString views, int count,
+                        QString current) {
+        action("closeOdbAction");
+        auto tree = qobject_cast<QTreeWidget *>(get("openOutputDatabases"));
+        check(tree && tree->topLevelItemCount() == count &&
+                  tree->currentItem() &&
+                  tree->currentItem()->text(0) == current,
+              stage + " default");
+        auto row = tree->findItems(label, Qt::MatchExactly).value(0);
+        auto input = QFileInfo(dir + "/" + label);
+        check(row && row->toolTip(0) == input.canonicalFilePath() &&
+                  row->text(1) ==
+                      input.lastModified().toString("yyyy-MM-dd HH:mm:ss") &&
+                  row->text(2) == views,
+              stage + " source " + (row ? row->text(2) : "missing"));
+        click(tree->viewport(), tree->visualItemRect(row).center());
+        check(tree->currentItem() == row, stage + " selection");
+        record(stage, row);
+        wait(750);
+      };
+      auto blank = [&](VtkViewer *v) {
+        return v->current_file().isEmpty() && !v->reader_ && !v->geom_ &&
+               v->time_step_count() == 0 && !v->actor_->GetVisibility() &&
+               !v->scalar_bar_->GetVisibility() && !v->array_combo_->count() &&
+               !v->property("caeOdbSource").toBool();
+      };
+      mark("在模拟双实例库创建临时坐标系 Beam。文件关闭时应清除会话轴");
+      button("caeBack");
+      action("createSessionAxes");
+      input("sessionAxesName", "Beam");
+      button("sessionAxesNext");
+      for (QString p : {".3,.5,1.25", ".3,1.5,1.25", "-.7,.5,1.25"}) {
+        input("sessionAxesPoint", p);
+        button("sessionAxesNext");
+      }
+      action("manageSessionAxes");
+      check(qobject_cast<QTreeWidget *>(get("axesList"))->topLevelItemCount() ==
+                1,
+            "Beam");
+      button("axesClose");
+      mark("视口 → 创建两次。三个视口引用同一份场数据，各有独立读取器");
+      action("viewportCreate");
+      action("viewportCreate");
+      auto peers = findChildren<VtkViewer *>("caePeerViewer");
+      check(peers.size() == 2 && peers[0]->current_file() == cached &&
+                peers[1]->current_file() == cached,
+            "clone");
+      vtkWeakPointer<vtkExodusIIReader> a1 = peers[0]->reader_.GetPointer(),
+                                        a2 = peers[1]->reader_.GetPointer(),
+                                        a3 = viewer_->reader_.GetPointer();
+      check(a1 && a2 && a3 && a1 != a2, "readers");
+      record("three");
+      mark("用 MCP 在视口 3 打开第二个模拟库 MCP.odb。前两个视口保留首库");
+      auto opened =
+          handle_mcp_bridge_rpc("open_odb", {{"odb_file", otherPath}});
+      other = viewer_->current_file();
+      check(opened["ok"].toBool() && opened["read_only"].toBool() &&
+                other != cached && !a3,
+            "open MCP");
+      select("caeFrame", 1);
+      auto before = state();
+      vtkWeakPointer<vtkExodusIIReader> b = viewer_->reader_.GetPointer();
+      check(before["frame_details"].toObject()["step_time"] == .5,
+            "second frame");
+      mark("文件 → 关闭 ODB。核对更新时间和引用视口，选择首库后取消");
+      choose("cancel", name, "视口 1、视口 2", 2, "MCP.odb");
+      button("closeOdbCancel");
+      check(a1 && a2 && b && QFile::exists(cached) && state() == before,
+            "cancel");
+      record("kept");
+      mark("再次选择首库并确定。视口 1 和 2 清空，视口 3 保持在 Load 步时间 "
+           "0.5");
+      choose("confirm", name, "视口 1、视口 2", 2, "MCP.odb");
+      button("closeOdbOk");
+      check(!a1 && !a2 && b, QString("reader references %1 %2 %3")
+                                 .arg(a1 ? a1->GetReferenceCount() : 0)
+                                 .arg(a2 ? a2->GetReferenceCount() : 0)
+                                 .arg(b ? b->GetReferenceCount() : 0));
+      for (auto peer : peers)
+        check(blank(peer), QString("clear %1 reader=%2 geometry=%3 frames=%4 "
+                                   "actor=%5 bar=%6 arrays=%7 flag=%8")
+                               .arg(peer->current_file())
+                               .arg(bool(peer->reader_))
+                               .arg(bool(peer->geom_))
+                               .arg(peer->time_step_count())
+                               .arg(peer->actor_->GetVisibility())
+                               .arg(peer->scalar_bar_->GetVisibility())
+                               .arg(peer->array_combo_->count())
+                               .arg(peer->property("caeOdbSource").toBool()));
+      check(!QFileInfo::exists(directory(cached)) && QFile::exists(other) &&
+                state() == before &&
+                viewer_->reader_.GetPointer() == b.GetPointer(),
+            "isolation");
+      auto sources = qobject_cast<QComboBox *>(get("caeDatabase"));
+      check(sources && sources->findText(name, Qt::MatchContains) < 0 &&
+                sources->currentText().contains("MCP.odb"),
+            "selector");
+      record("peers_closed");
+      button("caeBack");
+      mark("激活空白视口 1，确认不带入另一个库的结果，再切回视口 3");
+      action("selectViewport1");
+      check(blank(viewer_) && state()["frame_details"].toObject().isEmpty() &&
+                !primary->isEnabled(),
+            "blank activation");
+      record("empty_active");
+      action("selectViewport3");
+      check(viewer_->current_file() == other &&
+                state()["frame_details"] == before["frame_details"],
+            "restored B");
+      b = viewer_->reader_.GetPointer();
+      mark("关闭当前库 MCP.odb。检查视口、坐标系管理器和 MCP 帧信息一并清空");
+      action("manageSessionAxes");
+      QPointer<QWidget> manager = get("coordinateManager");
+      choose("active", "MCP.odb", "视口 3", 1, "MCP.odb");
+      button("closeOdbOk");
+      auto empty = state();
+      check(!b && blank(viewer_) && (!manager || !manager->isVisible()) &&
+                !command->isEnabled() && !QFileInfo::exists(directory(other)) &&
+                !primary->isEnabled() && empty["time_step_count"] == 0 &&
+                empty["active_frame_count"] == 0 &&
+                empty["frame_details"].toObject().isEmpty(),
+            "closed current");
+      record("all_closed");
+      mark("重新打开首库，从原文件重新读取。会话轴已清除，库内 Plate-45 仍在");
+      open(name);
+      auto fresh = viewer_->current_file();
+      check(fresh != cached && QFile::exists(fresh) && command->isEnabled(),
+            "fresh");
+      button("caeBack");
+      action("manageSessionAxes");
+      auto axes = qobject_cast<QTreeWidget *>(get("axesList"));
+      check(axes->topLevelItemCount() == 0, "fresh axis list");
+      auto db = get("axesDatabase");
+      click(db, {9, db->height() / 2});
+      check(axes->topLevelItemCount() == 1 &&
+                axes->currentItem()->text(0) == "Plate-45",
+            "persistent axis");
+      button("axesClose");
+      mark("切到 MCP.odb，再关闭无人引用的首库。空白引用列表示没有视口在用");
+      open("MCP.odb");
+      select("caeFrame", 1);
+      auto last = state();
+      choose("unreferenced", name, "", 2, "MCP.odb");
+      button("closeOdbOk");
+      check(!QFileInfo::exists(directory(fresh)) && state() == last &&
+                fileText(path) == fileText(fixture) &&
+                fileText(otherPath) == fileText(fixture),
+            "detached");
+      record("detached_closed");
+      button("caeBack");
+      mark("MCP 回读仍打开的数据库，核对作业和模型版本，运行交换面板只读自测");
+      check(last["frame_details"].toObject()["step_time"] == .5, "still open");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06Y PASS close ODB, cancel, weak reader lifetime, 3 viewports, "
+            "inactive and active sources, reload and MCP");
+      qInfo("cae_ui_e06_close_odb PASS");
+      return;
+    }
     if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66) {
       auto radio = [&](QString id) {
         auto b = get(id);

@@ -102,10 +102,31 @@
 #include "CaeProgress.h"
 namespace gmp {
 
+void ResultViewport::release_odb_pipeline() {
+#ifdef GMP_ENABLE_VTK_VIEWER
+  // A hidden actor can still own the entire reader via a mapper or warp filter.
+  if (host_->mapper_) host_->mapper_->RemoveAllInputConnections(0);
+  if (host_->outline_filter_) host_->outline_filter_->RemoveAllInputConnections(0);
+  if (host_->warp_filter_) host_->warp_filter_->RemoveAllInputConnections(0);
+  if (host_->geom_) host_->geom_->RemoveAllInputConnections(0);
+  if (host_->block_pad_) host_->block_pad_->RemoveAllInputConnections(0);
+  host_->warp_filter_ = nullptr;
+  host_->geom_ = nullptr;
+  host_->block_pad_ = nullptr;
+  host_->reader_ = nullptr;
+  host_->setProperty("caeOdbSource", false);
+  primary_component_ = -1;
+  component_field_.clear();
+  hide_colors_ = false;
+  set_frame_axis({});
+#endif
+}
+
 void ResultViewport::set_exodus_file(const QString& path) {
 #ifdef GMP_ENABLE_VTK_VIEWER
+  vtkSmartPointer<vtkExodusIIReader> reader;
   if (!path.isEmpty()) {
-    auto reader = vtkSmartPointer<vtkExodusIIReader>::New();
+    reader = vtkSmartPointer<vtkExodusIIReader>::New();
     auto prepare = [&] {
       reader->ApplyDisplacementsOff();
       reader->SetFileName(path.toUtf8().constData());
@@ -152,10 +173,13 @@ void ResultViewport::set_exodus_file(const QString& path) {
       }
     } else
       prepare();
-    host_->reader_ = reader;
   }
 #endif
+  // Keep the previous pipeline intact until the new reader succeeds.
   emit host_->viewportSourceChanging();
+#ifdef GMP_ENABLE_VTK_VIEWER
+  host_->reader_ = reader;
+#endif
   primary_component_ = -1;
   component_field_.clear();
   frame_axis_ = {};

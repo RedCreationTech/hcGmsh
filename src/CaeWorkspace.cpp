@@ -4358,6 +4358,7 @@ class CaeWorkspace : public QObject {
     results(name, p);
     if (v->current_file() != file)
       panes->odbFiles.remove(file);
+    closeOdb->setEnabled(!panes->odbFiles.isEmpty());
     return v->current_file() == file;
   }
   void openDatabase() {
@@ -4442,10 +4443,14 @@ class CaeWorkspace : public QObject {
     auto index = choice(f, "结果数据库", "caeDatabase", available,
                         w->active_model_name_ + " / " + name);
     index->setToolTip(file);
+    for (int i = 0; i < cases.size(); ++i) {
+      index->setItemData(i, cases[i].params["exodus"]);
+      index->setItemData(i, i, Qt::UserRole + 1);
+    }
     connect(index, &QComboBox::currentIndexChanged, box, [=](int i) {
       if (i < 0)
         return;
-      auto src = cases[i];
+      auto src = cases[index->itemData(i, Qt::UserRole + 1).toInt()];
       if (src.model != w->active_model_name_ &&
           !switchModel(src.model, false, src.params["exodus"].toString()))
         return;
@@ -5384,6 +5389,10 @@ class CaeWorkspace : public QObject {
       paths << src.csv();
       cases << src;
     }
+    QStringList files;
+    for (const auto &src : cases)
+      files << src.params.value("exodus").toString();
+    box->setProperty("comparisonSources", files);
     f->setVerticalSpacing(4);
     auto addCase = [&](QString suffix, QComboBox *step) {
       auto row = new QHBoxLayout;
@@ -5720,6 +5729,7 @@ class CaeWorkspace : public QObject {
   QPointer<QDialog> recordingBanner;
   QString recordingName;
   QAction *stopRecording = nullptr;
+  QAction *closeOdb = nullptr;
   QDir macroDir() const {
     auto path = w->property("profileDirectory").toString();
     if (path.isEmpty())
@@ -7512,6 +7522,35 @@ public:
         return true;
       }
       return switchModel(name);
+    });
+    closeOdb = new QAction("关闭 ODB…", file);
+    closeOdb->setObjectName("closeOdbAction");
+    file->insertAction(w->action_save_, closeOdb);
+    closeOdb->setEnabled(false);
+    connect(closeOdb, &QAction::triggered, this, [this] {
+      panes->closeOdbDialog([this](QString file) {
+        closeOdb->setEnabled(panes->odbFiles.size() > 1);
+        if (!box)
+          return;
+        if (box->property("caeVisualization").toBool()) {
+          if (file == v->current_file()) {
+            close();
+            return;
+          }
+          for (auto key : {"caeDatabase", "caePeerResult"}) {
+            auto combo = box->findChild<QComboBox *>(key);
+            if (!combo)
+              continue;
+            QSignalBlocker guard(combo);
+            const int i = combo->findData(file);
+            if (i >= 0)
+              combo->removeItem(i);
+          }
+        } else if (box->property("comparisonSources")
+                       .toStringList()
+                       .contains(file))
+          close();
+      });
     });
     modelMenu();
     auto axesMenu = tools->addMenu("坐标系");

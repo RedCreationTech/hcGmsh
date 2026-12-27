@@ -253,6 +253,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
     removeShape(v);
     removeSymbols(v);
     symbolSpecs.remove(v);
+    if (v->property("caeOdbSource").toBool())
+      v->result_viewport_->release_odb_pipeline();
   });
   connect(v, &VtkViewer::result_data_changed, this, [this, v] {
     if (!scaled.contains(v))
