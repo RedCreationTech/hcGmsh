@@ -11,6 +11,8 @@ enum class Mode { Once, Loop, Backward, Swing };
 struct Options {
   Mode mode = Mode::Loop;
   int fps = 50;
+  bool fullCycle = false;
+  int scaleFrames = 7;
   bool byTime = false;
   std::optional<double> minimum, maximum, increment;
 };
@@ -21,6 +23,18 @@ struct Sequence {
   int last = 0, index = 0, direction = 1;
   double firstTime = 0, endTime = 0, step = 1;
 
+  bool prepareScale(const Options &o) {
+    if (o.scaleFrames < 2)
+      return false;
+    last = o.scaleFrames - 1;
+    index = o.mode == Mode::Backward ? last : 0;
+    direction = 1;
+    return true;
+  }
+  double factor(bool fullCycle) const {
+    double t = double(index) / last;
+    return fullCycle ? 2. * t - 1. : t;
+  }
   bool prepare(const Options &o,
                const std::vector<const std::vector<double> *> &tracks) {
     if (tracks.empty())

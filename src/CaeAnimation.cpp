@@ -11,7 +11,7 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
   auto activeView = w->viewer_;
   if (w->module_tabs_->currentIndex() != 11 || xy->plotting() ||
       activeView->mode_ != VtkViewer::DataMode::Exodus ||
-      activeView->playback_count() < 2)
+      activeView->playback_count() < (scaling ? 1 : 2))
     return {};
   QList<VtkViewer *> result{activeView};
   // Without a link group all eligible result panes participate. With one,
@@ -19,7 +19,7 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
   for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
     const auto &p = it.value();
     if (p.module != 11 || p.viewer->mode_ != VtkViewer::DataMode::Exodus ||
-        p.viewer->playback_count() < 2 ||
+        p.viewer->playback_count() < (scaling ? 1 : 2) ||
         !xy->plots.byView.value(it.key()).empty())
       continue;
     if (link->isChecked() && (!shareAnimation || excluded.contains(slot) ||
@@ -31,6 +31,8 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
 }
 
 bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
+  if (scaling)
+    return !movieViews().empty() && next.prepareScale(options);
   std::vector<const std::vector<double> *> tracks;
   for (auto v : movieViews())
     tracks.push_back(&v->playback_times());
@@ -55,6 +57,20 @@ void CaeViewports::movieFrame(int position) {
   }
   QScopedValueRollback<bool> guard(seeking, true);
   sequence.index = qBound(0, position, sequence.last);
+  if (scaling) {
+    for (auto v : scaled.keys())
+      if (!views.contains(v))
+        restoreScale(v);
+    for (auto v : views)
+      drawScale(v);
+    auto factor = sequence.factor(movieOptions.fullCycle);
+    counter->setText(QString("帧 %1 / %2    比例 %3")
+                         .arg(sequence.index)
+                         .arg(sequence.last)
+                         .arg(factor, 0, 'g', 6));
+    counter->setProperty("index", sequence.index);
+    return;
+  }
   for (auto v : views)
     v->set_time_step_index(
         v->frame_at(sequence.frame(v->playback_times(), movieOptions.byTime)));
@@ -73,6 +89,7 @@ void CaeViewports::endMovie() {
   if (!movieActive)
     return;
   movieActive = false;
+  resetScale();
   moviePlaying(false);
   w->playback_timer_->setInterval(150);
   if (selectorDialog)
@@ -87,14 +104,20 @@ void CaeViewports::endMovie() {
   displacedControls.clear();
 }
 
-void CaeViewports::beginMovie() {
+void CaeViewports::beginMovie(bool scale) {
+  if (movieActive && scaling != scale)
+    endMovie();
+  scaling = scale;
   Sequence next;
   if (!prepareMovie(movieOptions, next)) {
+    resetScale();
     w->statusBar()->showMessage("请检查场结果、时间范围和时间增量。", 4000);
     animationOptions();
     return;
   }
   sequence = next;
+  movieTitle->setText(scaling ? "比例因子动画 · 仅显示缩放" : "时间历程动画");
+  w->playback_timer_->setProperty("scaleAnimation", scaling);
   if (!movieActive) {
     // Make room on the context bar without compressing the field controls.
     for (auto key :
@@ -150,17 +173,22 @@ bool CaeViewports::movieEvent(MainWindow::PlaybackEvent event) {
 void CaeViewports::animationTools() {
   auto menu = w->menuBar()->addMenu("动画");
   menu->setObjectName("animateMenu");
+  auto scale = menu->addAction("比例因子");
+  scale->setObjectName("animateScale");
+  connect(scale, &QAction::triggered, this, [this] { beginMovie(true); });
   auto start = menu->addAction("时间历程");
   start->setObjectName("animateHistory");
-  connect(start, &QAction::triggered, this, &CaeViewports::beginMovie);
-  auto options = menu->addAction("动画选项…");
+  connect(start, &QAction::triggered, this, [this] { beginMovie(); });
+  auto options = new QAction("动画…", w);
   options->setObjectName("animateOptions");
   connect(options, &QAction::triggered, this, &CaeViewports::animationOptions);
-  auto update = [this, menu, start](int tab) {
+  auto update = [this, menu, start, scale, options](int tab) {
     if (tab != 11)
       endMovie();
     menu->menuAction()->setVisible(tab == 11);
     start->setEnabled(tab == 11 && w->viewer_->playback_count() > 1);
+    scale->setEnabled(tab == 11 && w->viewer_->playback_count() > 0);
+    options->setVisible(tab == 11);
   };
   connect(w->module_tabs_, &QTabBar::currentChanged, this, update);
   connect(w->viewer_, &VtkViewer::active_frames_changed, this,
@@ -210,7 +238,8 @@ void CaeViewports::animationTools() {
   prompt = new QWidget;
   auto line = new QHBoxLayout(prompt);
   line->setContentsMargins(0, 0, 0, 0);
-  line->addWidget(new QLabel("时间历程动画"));
+  movieTitle = new QLabel;
+  line->addWidget(movieTitle);
   counter = new QLabel;
   counter->setObjectName("movieCounter");
   line->addWidget(counter);
@@ -237,8 +266,9 @@ void CaeViewports::rebuildMovie() {
                                 4000);
     return;
   }
-  int i = movieOptions.byTime ? next.atTime(sequence.time(sequence.index))
-                              : sequence.index;
+  int i = !scaling && movieOptions.byTime
+              ? next.atTime(sequence.time(sequence.index))
+              : sequence.index;
   next.direction = sequence.direction;
   sequence = next;
   movieFrame(i);
@@ -256,12 +286,13 @@ void CaeViewports::frameSelector() {
   selectorDialog = d;
   d->setAttribute(Qt::WA_DeleteOnClose);
   d->setWindowTitle("帧选择器");
-  auto layout = new QVBoxLayout(d);
-  auto timed = movieOptions.byTime;
-  layout->addWidget(new QLabel(timed ? "时间" : "帧"));
+  auto layout = new QGridLayout(d);
+  auto timed = !scaling && movieOptions.byTime;
+  layout->addWidget(new QLabel(timed ? "时间" : "帧"), 0, 0);
   auto input = new QLineEdit;
   input->setObjectName("moviePosition");
-  layout->addWidget(input);
+  input->setMaximumWidth(108);
+  layout->addWidget(input, 1, 0);
   auto labels = new QHBoxLayout;
   auto text = [this, timed](int i) {
     return timed ? QString::number(sequence.time(i), 'g', 15)
@@ -270,14 +301,14 @@ void CaeViewports::frameSelector() {
   labels->addWidget(new QLabel(text(0)));
   labels->addStretch();
   labels->addWidget(new QLabel(text(sequence.last)));
-  layout->addLayout(labels);
+  layout->addLayout(labels, 0, 1);
   auto slider = new QSlider(Qt::Horizontal);
   slider->setObjectName("movieSlider");
   slider->setRange(0, sequence.last);
   slider->setMinimumWidth(285);
   slider->setValue(sequence.index);
   input->setText(text(sequence.index));
-  layout->addWidget(slider);
+  layout->addWidget(slider, 1, 1);
   connect(slider, &QSlider::valueChanged, d, [=](int i) {
     input->setText(text(i));
     movieFrame(i);
@@ -293,7 +324,7 @@ void CaeViewports::frameSelector() {
   close->setObjectName("movieSelectorClose");
   close->setAutoDefault(false);
   connect(close, &QPushButton::clicked, d, &QDialog::accept);
-  layout->addWidget(close, 0, Qt::AlignRight);
+  layout->addWidget(close, 2, 1, Qt::AlignRight);
   d->open();
 }
 
@@ -386,6 +417,38 @@ void CaeViewports::animationOptions() {
   auto note = new QLabel("按时间播放时显示最接近的已保存帧。");
   note->setWordWrap(true);
   form->addRow(note);
+  auto scaleTab = new QWidget;
+  tabs->addTab(scaleTab, "比例因子 / 谐波");
+  auto scaleLayout = new QVBoxLayout(scaleTab);
+  auto cycle = new QGroupBox("相对缩放");
+  auto choices = new QHBoxLayout(cycle);
+  auto half = new QRadioButton("半周期");
+  auto full = new QRadioButton("全周期");
+  half->setObjectName("scaleHalf");
+  full->setObjectName("scaleFull");
+  half->setChecked(!movieOptions.fullCycle);
+  full->setChecked(movieOptions.fullCycle);
+  choices->addWidget(half);
+  choices->addWidget(full);
+  scaleLayout->addWidget(cycle);
+  auto count = new QSpinBox;
+  count->setObjectName("scaleFrames");
+  count->setRange(2, std::numeric_limits<int>::max() - 1);
+  count->setValue(movieOptions.scaleFrames);
+  auto row = new QFormLayout;
+  row->addRow("帧数", count);
+  scaleLayout->addLayout(row);
+  auto info = new QLabel;
+  auto explain = [=] {
+    info->setText(full->isChecked() ? "当前帧的实数场按 −1 至 1 缩放。"
+                                    : "当前帧的实数场按 0 至 1 缩放。");
+  };
+  connect(full, &QRadioButton::toggled, d, explain);
+  explain();
+  scaleLayout->addWidget(info);
+  scaleLayout->addStretch();
+  if (scaling)
+    tabs->setCurrentWidget(scaleTab);
   auto warning = new QLabel;
   warning->setWordWrap(true);
   warning->setObjectName("movieError");
@@ -406,11 +469,14 @@ void CaeViewports::animationOptions() {
     Options opts = movieOptions;
     opts.mode = Mode(modes->checkedId());
     opts.fps = rate->value();
+    opts.fullCycle = full->isChecked();
+    opts.scaleFrames = count->value();
     opts.byTime = time->isChecked();
     Sequence next;
     if ((opts.byTime &&
          (!step(opts.increment) || !lo(opts.minimum) || !hi(opts.maximum))) ||
-        !prepareMovie(opts, next)) {
+        ((movieActive || w->viewer_->playback_count() > 1) &&
+         !prepareMovie(opts, next))) {
       warning->setText("请检查结果帧。时间增量应为正数，最小时间须小于最大时间"
                        "，且两者均在结果范围内。");
       return false;
@@ -420,6 +486,9 @@ void CaeViewports::animationOptions() {
                    opts.minimum != movieOptions.minimum ||
                    opts.maximum != movieOptions.maximum ||
                    opts.increment != movieOptions.increment;
+    if (scaling)
+      restart = opts.scaleFrames != movieOptions.scaleFrames ||
+                opts.fullCycle != movieOptions.fullCycle;
     movieOptions = opts;
     if (movieActive) {
       if (!restart) {

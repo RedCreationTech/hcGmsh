@@ -14,7 +14,9 @@
 #include <vtkCamera.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkWeakPointer.h>
 
+class vtkGlyph3DMapper;
 namespace gmp {
 // Only the current pane can issue model edits. Each peer has its own
 // VTK pipeline, camera and file, never a screenshot or a second model session.
@@ -428,7 +430,15 @@ class CaeViewports final : public QObject {
   QToolButton *playButton = nullptr;
   QLabel *counter = nullptr;
   QPointer<QDialog> optionsDialog, selectorDialog;
-  bool movieActive = false;
+  bool movieActive = false, scaling = false;
+  struct ScalePlot;
+  QHash<VtkViewer *, std::shared_ptr<ScalePlot>> scaled;
+  vtkWeakPointer<vtkGlyph3DMapper> symbols;
+  QLabel *movieTitle = nullptr;
+  void drawScale(VtkViewer *);
+  void restoreScale(VtkViewer *);
+  void resetScale();
+  void watchScale(VtkViewer *);
   QList<QPointer<QWidget>> displacedControls;
   QList<VtkViewer *> movieViews() const;
   bool prepareMovie(const animation::Options &, animation::Sequence &) const;
@@ -437,7 +447,7 @@ class CaeViewports final : public QObject {
   void rebuildMovie();
   void moviePlaying(bool);
   void endMovie();
-  void beginMovie();
+  void beginMovie(bool scale = false);
   void animationOptions();
   void frameSelector();
   void animationTools();
@@ -773,6 +783,7 @@ class CaeViewports final : public QObject {
   }
 
   void watch(VtkViewer *viewer) {
+    watchScale(viewer);
     connect(viewer, &VtkViewer::time_steps_changed, this, [this, viewer] {
       restoreFrames(viewer);
       if (viewer == w->viewer_) {
@@ -798,9 +809,13 @@ class CaeViewports final : public QObject {
                 }
               });
     }
-    auto changed = [this] {
-      if (!busy && !peers.empty())
+    auto changed = [this, viewer] {
+      if (busy || w->teardown_)
+        return;
+      if (!peers.empty())
         refresh();
+      else if (viewer == w->viewer_)
+        caption(title, slot, w->active_model_name_, viewer, true);
     };
     connect(viewer->time_slider_, &QSlider::valueChanged, this, changed);
     connect(viewer->array_combo_, &QComboBox::currentIndexChanged, this,
@@ -1237,6 +1252,7 @@ class CaeViewports final : public QObject {
 public:
   history::ActiveFrames selection() const;
   void editFrames();
+  void bindSymbols(vtkGlyph3DMapper *);
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)
       : QObject(host), w(host), activate(std::move(fn)) {
     canvas = w->findChild<QSplitter *>("caeCanvas");
@@ -1370,13 +1386,16 @@ public:
     refresh();
   }
   void selectFrame(int frame, const history::FieldStep &step, bool hasSteps) {
-    endMovie();
+    if (!scaling)
+      endMovie();
     {
       QScopedValueRollback<bool> guard(seeking, true);
       w->viewer_->set_time_step_index(frame);
     }
     linkSelection(frame, hasSteps ? step.ordinal : -1,
                   frame - step.first + step.offset);
+    if (scaling)
+      movieFrame(sequence.index);
   }
   bool tileResult(QString model, QString file) {
     if (!w->database_models().contains(model) || !QFileInfo(file).isFile())

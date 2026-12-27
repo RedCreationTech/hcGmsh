@@ -1,0 +1,160 @@
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeViewports.h"
+#include <vtkActor.h>
+#include <vtkCellData.h>
+#include <vtkCompositeDataGeometryFilter.h>
+#include <vtkDataSetMapper.h>
+#include <vtkDoubleArray.h>
+#include <vtkGlyph3DMapper.h>
+#include <vtkLookupTable.h>
+#include <vtkOutlineFilter.h>
+#include <vtkPointData.h>
+#include <vtkPolyData.h>
+#include <vtkScalarBarActor.h>
+#include <vtkWarpVector.h>
+
+namespace gmp {
+// The reader and normal mapper keep the solver frame. Only the actor,
+// legend and glyphs use the temporary presentation pipeline.
+struct CaeViewports::ScalePlot {
+  vtkNew<vtkPolyData> frame;
+  vtkNew<vtkDoubleArray> primary, vector;
+  vtkNew<vtkWarpVector> deform;
+  vtkNew<vtkDataSetMapper> mapper;
+  vtkNew<vtkLookupTable> colors;
+
+  static void multiply(vtkDataSetAttributes *fields, const QByteArray &name,
+                       vtkDoubleArray *dest, double factor) {
+    auto a = fields->GetArray(name.constData());
+    if (!a)
+      return;
+    dest->SetName(name.constData());
+    int count = a->GetNumberOfComponents();
+    dest->SetNumberOfComponents(count);
+    dest->SetNumberOfTuples(a->GetNumberOfTuples());
+    auto values = dest->GetPointer(0);
+    for (vtkIdType i = 0; i < a->GetNumberOfTuples(); ++i) {
+      a->GetTuple(i, values);
+      for (int j = 0; j < count; ++j)
+        values[j] *= factor;
+      values += count;
+    }
+    dest->Modified();
+    fields->AddArray(dest);
+  }
+};
+
+void CaeViewports::bindSymbols(vtkGlyph3DMapper *glyph) { symbols = glyph; }
+
+void CaeViewports::drawScale(VtkViewer *v) {
+  if (!v->geom_ || !v->actor_ || !v->mapper_ || !v->lut_)
+    return;
+  auto &ptr = scaled[v];
+  if (!ptr)
+    ptr = std::make_shared<ScalePlot>();
+  auto &plot = *ptr;
+  auto factor = sequence.factor(movieOptions.fullCycle);
+  auto key = v->array_combo_->currentData().toString();
+  auto name = key.mid(2).toUtf8();
+  auto vector = v->deform_vector_->currentData().toString().toUtf8();
+  bool point = key.startsWith("P:");
+  auto source = v->geom_->GetOutput();
+  plot.frame->ShallowCopy(source);
+  auto points = plot.frame->GetPointData();
+  vtkDataSetAttributes *fields = points;
+  if (!point)
+    fields = plot.frame->GetCellData();
+  auto field = fields->GetArray(name.constData());
+  bool magnitude = field && field->GetNumberOfComponents() > 1;
+  if (field)
+    ScalePlot::multiply(fields, name, plot.primary, factor);
+  if (!vector.isEmpty() && (!point || name != vector))
+    ScalePlot::multiply(points, vector, plot.vector, factor);
+
+  auto u = points->GetArray(vector.constData());
+  if (v->deform_enable_->isChecked() && u && u->GetNumberOfComponents() == 3) {
+    plot.deform->SetInputData(plot.frame);
+    plot.deform->SetInputArrayToProcess(
+        0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS, vector.constData());
+    plot.deform->SetScaleFactor(v->deform_scale_->value());
+    plot.deform->SetOutputPointsPrecision(vtkAlgorithm::DOUBLE_PRECISION);
+    plot.mapper->SetInputConnection(plot.deform->GetOutputPort());
+  } else
+    plot.mapper->SetInputData(plot.frame);
+  plot.mapper->SetClippingPlanes(v->mapper_->GetClippingPlanes());
+  plot.mapper->SetScalarMode(v->mapper_->GetScalarMode());
+  plot.mapper->SelectColorArray(name.constData());
+  plot.mapper->SetArrayComponent(magnitude ? -1 : 0);
+  plot.mapper->SetScalarVisibility(field && v->mapper_->GetScalarVisibility());
+  plot.colors->DeepCopy(v->lut_);
+  double lo = v->mapper_->GetScalarRange()[0],
+         hi = v->mapper_->GetScalarRange()[1];
+  if (v->auto_range_->isChecked()) {
+    if (movieOptions.fullCycle && !magnitude) {
+      hi = std::max(std::abs(lo), std::abs(hi));
+      lo = -hi;
+    } else {
+      lo = std::min(0., lo);
+      hi = std::max(0., hi);
+    }
+    if (hi > lo && plot.colors->GetNumberOfTableValues() < 2) {
+      plot.colors->SetNumberOfTableValues(256);
+      plot.colors->ForceBuild();
+    }
+  }
+  plot.colors->SetRange(lo, hi);
+  plot.mapper->SetScalarRange(lo, hi);
+  plot.mapper->SetLookupTable(plot.colors);
+  v->actor_->SetMapper(plot.mapper);
+  v->scalar_bar_->SetLookupTable(plot.colors);
+  v->scalar_bar_->SetNumberOfLabels(hi > lo ? 5 : 1);
+  if (v == w->viewer_ && symbols)
+    symbols->SetInputConnection(plot.mapper->GetInputConnection(0, 0));
+  plot.mapper->Update();
+  if (v->outline_filter_)
+    v->outline_filter_->SetInputData(plot.mapper->GetInput());
+  v->renderer_->ResetCameraClippingRange();
+  v->render_window_->Render();
+}
+
+void CaeViewports::restoreScale(VtkViewer *v) {
+  if (!scaled.remove(v))
+    return;
+  v->actor_->SetMapper(v->mapper_);
+  v->scalar_bar_->SetLookupTable(v->lut_);
+  v->scalar_bar_->SetNumberOfLabels(v->lut_->GetNumberOfTableValues() == 1 ? 1
+                                                                           : 5);
+  if (v == w->viewer_ && symbols)
+    symbols->SetInputConnection(v->mapper_->GetInputConnection(0, 0));
+  v->mapper_->Update();
+  v->update_scene_extras();
+  v->renderer_->ResetCameraClippingRange();
+  v->render_window_->Render();
+}
+
+void CaeViewports::resetScale() {
+  scaling = false;
+  w->playback_timer_->setProperty("scaleAnimation", false);
+  for (auto v : scaled.keys())
+    restoreScale(v);
+}
+
+void CaeViewports::watchScale(VtkViewer *v) {
+  connect(v, &QObject::destroyed, this, [this, v] { scaled.remove(v); });
+  connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
+    if (scaled.contains(v))
+      endMovie();
+  });
+  auto refreshScale = [this, v] {
+    if (scaling && movieActive && !seeking && scaled.contains(v))
+      drawScale(v);
+  };
+  connect(v->array_combo_, &QComboBox::currentIndexChanged, this, refreshScale);
+  connect(v->deform_enable_, &QCheckBox::toggled, this, refreshScale);
+  connect(v->deform_scale_, &QDoubleSpinBox::valueChanged, this, refreshScale);
+  connect(v->deform_vector_, &QComboBox::currentIndexChanged, this,
+          refreshScale);
+  connect(v->time_slider_, &QSlider::valueChanged, this, refreshScale);
+}
+} // namespace gmp
+#endif

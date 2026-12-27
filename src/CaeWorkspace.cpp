@@ -4425,6 +4425,7 @@ class CaeWorkspace : public QObject {
     vtkNew<vtkArrowSource> arrow;
     glyph->SetSourceConnection(arrow->GetOutputPort());
     glyph->SetScaleModeToScaleByMagnitude();
+    panes->bindSymbols(glyph);
     glyph->ScalarVisibilityOff();
     auto actor = vtkSmartPointer<vtkActor>::New();
     actor->SetMapper(glyph);
@@ -4437,7 +4438,8 @@ class CaeWorkspace : public QObject {
       auto key = vectors->currentData().toString().toUtf8();
       actor->SetVisibility(arrows->isChecked() && !key.isEmpty());
       if (actor->GetVisibility()) {
-        glyph->SetInputConnection(v->mapper_->GetInputConnection(0, 0));
+        glyph->SetInputConnection(
+            v->actor_->GetMapper()->GetInputConnection(0, 0));
         glyph->SetOrientationArray(key.constData());
         glyph->SetScaleArray(key.constData());
         glyph->SetScaleFactor(scale->value());

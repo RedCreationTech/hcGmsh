@@ -644,6 +644,8 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   plotMenu->setEnabled(false);
   auto options = w->menuBar()->addMenu("选项");
   options->setObjectName("xyOptionsRoot");
+  if (auto animation = w->findChild<QAction *>("animateOptions"))
+    options->addAction(animation);
   auto xyOptions = options->addMenu("XY 选项");
   xyOptions->setObjectName("xyOptions");
   auto tool = [&](QString label, QString key, auto command) {

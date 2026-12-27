@@ -654,6 +654,14 @@ Thermal 中只有 Run。Mechanical 中有 Run 与 Push，两个 Run 的 job_id �
 
 预期 animated_steps 为 4，按 0、2、4、6 播放。后两次调用中，viewport.time_step_count 为 7，active_frame_count 为 4，current_time_step 依次为 4 和 6。time_step 使用从 0 起算的原始帧号。请求已停用帧会顺延到下一个活动帧，没有后续帧时停在最后一个活动帧。筛选由 UI 设置，MCP 复用该选择。[测试记录](p0-e06f/checks.txt)包括临时认证桥的调用和独立 stdio 只读自测。
 
+### AW　区分比例动画和真实求解帧
+
+按 [E06G 双视口](p0-e06g/verification.md)设置当前结果。在只激活 F2 的阶段，播放器的 7 个位置都来自 F2。切换回时间历程后，按末帧，再把下面这段发给其他会话。
+
+> 通过 cae_session_get 和 cae_model_read 读取活动模型的 Jobs。核对 Thermal / Run 及其编号，保留原始帧号和模型版本。不要提交求解、修改模型或把动画画面的缩放值用作物理结果。
+
+Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time_step 对应原始帧号，最后为 6。control_gui_viewport 的 play_animation 逐个访问活动的求解帧。比例动画由 GUI 启动。对照[测试记录](p0-e06g/checks.txt)查看本地状态与独立 stdio 回执。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

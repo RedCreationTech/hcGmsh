@@ -183,6 +183,23 @@ int main(int argc, char** argv) {
     Sequence movie;
     const std::vector<double> slow{0, 1, 2, 3, 4, 5, 6},
         fast{0, .25, .5, .75, 1};
+    CHECK(!o.fullCycle && movie.prepareScale(o) && movie.last == 6);
+    for (int i = 0; i <= movie.last; ++i) {
+      movie.index = i;
+      CHECK(std::abs(movie.factor(false) - i / 6.) < 1.e-14);
+      CHECK(std::abs(movie.factor(true) - (i - 3) / 3.) < 1.e-14);
+    }
+    Options scale;
+    scale.scaleFrames = 1;
+    CHECK(!movie.prepareScale(scale));
+    scale.scaleFrames = 4;
+    scale.mode = Mode::Backward;
+    CHECK(movie.prepareScale(scale) && movie.index == 3 &&
+          movie.factor(true) == 1.);
+    CHECK(movie.advance(scale.mode) && movie.index == 2);
+    CHECK(std::abs(movie.factor(true) - 1. / 3.) < 1.e-14);
+    qInfo("E06G PASS scale factor endpoints, seven frames, reverse and invalid "
+          "counts");
     CHECK(movie.prepare(o, {&slow, &fast}) && movie.last == 6);
     movie.index = 6;
     CHECK(movie.frame(fast, false) == 4);

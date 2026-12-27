@@ -34,14 +34,17 @@
 #include <vtkCamera.h>
 #include <vtkCell.h>
 #include <vtkCellData.h>
+#include <vtkCompositeDataGeometryFilter.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
 #include <vtkExodusIIReader.h>
 #include <vtkExodusIIWriter.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkGlyph3DMapper.h>
 #include <vtkLookupTable.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
+#include <vtkPolyData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
@@ -101,7 +104,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "multi",
                               "linked",
                               "animation",
-                              "active"}[scenario],
+                              "active",
+                              "scale"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -133,7 +137,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 48   ? "E06F"
+      qInfo().noquote() << (scenario == 49   ? "E06G"
+                            : scenario == 48 ? "E06F"
                             : scenario == 47 ? "E06E"
                             : scenario == 46 ? "E06D"
                             : scenario == 45 ? "E07Z"
@@ -557,8 +562,8 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 46 || scenario == 47 || scenario == 48) {
-    mark(scenario == 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
+  if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49) {
+    mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
                           "138 已完成的三个作业");
@@ -617,7 +622,53 @@ $EndElements
       click(v->viewport(), v->visualRect(menu->model()->index(i, 0)).center());
       wait(530);
     };
-    if (scenario != 48) {
+    if (scenario == 49) {
+      mark("选择总帧 2，勾选变形，放大 500 倍。保持位移为主变量");
+      select("caeFrame", 2);
+      button("caeDeform");
+      qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(500);
+      wait(830);
+      auto heading = qobject_cast<QLabel *>(get("caeViewportTitle"));
+      check(heading && heading->property("frame") == 2 &&
+                heading->text().contains("F2") &&
+                heading->property("field").toString().startsWith("disp"),
+            "single viewport title");
+      mark("打开位移矢量。比例因子动画从首帧到末帧，箭头随变形同步缩放");
+      button("caeArrows");
+      auto scaleAction = findChild<QAction *>("animateScale");
+      check(scaleAction && scaleAction->isEnabled(), "scale action");
+      scaleAction->trigger();
+      wait(520);
+      for (int index : {0, 6}) {
+        button(index ? "movieLast" : "movieFirst");
+        auto actors = viewer_->renderer_->GetActors();
+        actors->InitTraversal();
+        bool found = false;
+        while (auto actor = actors->GetNextActor()) {
+          auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+          if (!actor->GetVisibility() || !glyph)
+            continue;
+          auto data = vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+          auto vector = data ? data->GetPointData()->GetArray(
+                                   viewer_->deform_vector_->currentData()
+                                       .toString()
+                                       .toUtf8()
+                                       .constData())
+                             : nullptr;
+          if (vector &&
+              std::abs(vector->GetRange(0)[1] - (index ? .0004 : 0.)) <
+                  1.e-10 &&
+              glyph->GetScaleFactor() == 500.)
+            found = true;
+        }
+        check(found, "animated vector symbols " + QString::number(index));
+        wait(390);
+      }
+      button("movieDone");
+      button("caeArrows");
+      qInfo("E06G PASS displacement glyph endpoints 0 and 0.0004 at 500x");
+    }
+    if (scenario < 48) {
       mark("垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
            "Push。区分两个同名 Run 和不同的帧数");
       add("Run");
@@ -657,6 +708,246 @@ $EndElements
       auto widget = get(name);
       click(widget, {9, widget->height() / 2});
     };
+    if (scenario == 49) {
+      QFile trace(dir + "/scale.csv");
+      check(trace.open(QIODevice::WriteOnly), "scale trace");
+      QTextStream out(&trace);
+      out << "state,viewport,frame,factor,base,ux_right,x_max,raw_ux,"
+             "temperature\n";
+      const auto revision = model_session_.revision();
+      auto key = viewer_->deform_vector_->currentData().toString().toUtf8();
+      check(key.startsWith("disp") && viewer_->deform_enable_->isChecked(),
+            "deformation source");
+      mark("结果 → 活动步 / 帧，只保留总帧 "
+           "2。创建第二个视口，核对两幅图都锁定这帧");
+      command("resultActiveFramesAction");
+      input("activeRange1", "2");
+      input("activeRange2", "2");
+      button("activeUpdate");
+      button("activeApply");
+      button("activeClose");
+      command("viewportCreate");
+      check(view(1) == viewer_ && view(0)->current_time_step_index() == 2 &&
+                viewer_->playback_count() == 1 &&
+                !findChild<QAction *>("animateHistory")->isEnabled(),
+            "single solver frame");
+      mark("选项 → 动画 → 比例因子 / 谐波。默认半周期、7 帧。将帧率调到每秒 4 "
+           "帧");
+      auto root = findChild<QMenu *>("xyOptionsRoot");
+      check(root && root->actions().contains(
+                        findChild<QAction *>("animateOptions")),
+            "options menu");
+      command("animateOptions");
+      auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+      qobject_cast<QSlider *>(get("movieRate"))->setValue(4);
+      wait();
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+      check(qobject_cast<QRadioButton *>(get("scaleHalf"))->isChecked() &&
+                qobject_cast<QSpinBox *>(get("scaleFrames"))->value() == 7,
+            "defaults");
+      wait(960);
+      button("movieOK");
+      auto capture = [&](QString state, double factor, bool solo = false,
+                         bool done = false) {
+        for (int id : {0, 1}) {
+          auto v = view(id);
+          bool frozen = done || (solo && !id);
+          double f = frozen ? 1. : factor;
+          auto display = vtkDataSetMapper::SafeDownCast(v->actor_->GetMapper());
+          check(display && (display == v->mapper_.GetPointer()) == frozen &&
+                    v->current_time_step_index() == 2,
+                state + QString(" view %1 mapper and frame").arg(id));
+          auto raw = v->geom_->GetOutput();
+          auto data = display->GetInput();
+          auto vector = data->GetPointData()->GetArray(key.constData());
+          auto u = raw->GetPointData()->GetArray(key.constData());
+          auto t = data->GetPointData()->GetArray("T");
+          auto temp = raw->GetPointData()->GetArray("T");
+          double base = v->deform_scale_->value();
+          check(u && vector && t && temp && v->deform_enable_->isChecked() &&
+                    base == 500. &&
+                    data->GetNumberOfPoints() == raw->GetNumberOfPoints(),
+                state +
+                    QString(" fields or base scale %1: %2").arg(id).arg(base));
+          double maxU = -1, maxX = -1, seen = 0;
+          for (vtkIdType i = 0; i < raw->GetNumberOfPoints(); ++i) {
+            double p[3], q[3];
+            raw->GetPoint(i, p);
+            data->GetPoint(i, q);
+            if (u->GetComponent(i, 0) > maxU) {
+              maxU = u->GetComponent(i, 0);
+              seen = vector->GetComponent(i, 0);
+            }
+            maxX = std::max(maxX, q[0]);
+            for (int c = 0; c < 3; ++c) {
+              double dx = f * u->GetComponent(i, c);
+              check(std::abs(vector->GetComponent(i, c) - dx) < 1.e-11 &&
+                        std::abs(q[c] - (p[c] + base * dx)) < 2.e-7,
+                    state + QString(" pane %1 node %2 component %3")
+                                .arg(id)
+                                .arg(i)
+                                .arg(c));
+            }
+          }
+          bool thermal = v->array_combo_->currentData().toString() == "P:T";
+          check(std::abs(maxU - .0004) < 1.e-11 &&
+                    std::abs(t->GetComponent(0, 0) -
+                             (thermal ? f : 1.) * temp->GetComponent(0, 0)) <
+                        1.e-7,
+                "source value");
+          out << state << "," << id + 1 << "," << v->current_time_step_index()
+              << "," << QString::number(f, 'g', 15) << "," << base << ","
+              << QString::number(seen, 'g', 15) << ","
+              << QString::number(maxX, 'g', 15) << ","
+              << QString::number(maxU, 'g', 15) << ","
+              << QString::number(t->GetComponent(0, 0), 'g', 15) << "\n";
+        }
+        out.flush();
+        wait(380);
+      };
+      mark("动画 → 比例因子。点首帧暂停，两图回到未变形位置，求解帧保持 F2");
+      command("animateScale");
+      check(playback_timer_->isActive() && playback_timer_->interval() == 250,
+            "scale timer");
+      button("movieFirst");
+      capture("zero", 0.);
+      mark("半周期逐帧前进。变形和位移云图从 0 增至 1，读数仍来自同一求解帧");
+      for (int i = 1; i <= 6; ++i) {
+        button("movieNext");
+        capture("half" + QString::number(i), i / 6.);
+      }
+      mark("改成全周期、5 帧，应用后停在 "
+           "−1。试改为半周期再取消，保留已应用设置");
+      button("movieOptions");
+      toggle("scaleFull");
+      qobject_cast<QSpinBox *>(get("scaleFrames"))->setValue(5);
+      wait();
+      button("movieApply");
+      capture("negative", -1.);
+      toggle("scaleHalf");
+      button("movieCancel");
+      button("movieNext");
+      capture("negativeHalf", -.5);
+      mark("帧选择器定位到 2，比例为 0。再选 3，比例为 "
+           "0.5，跳到末帧核对最大变形");
+      button("movieSelector");
+      auto position = qobject_cast<QLineEdit *>(get("moviePosition"));
+      input("moviePosition", "2");
+      position->editingFinished();
+      capture("middle", 0.);
+      qobject_cast<QSlider *>(get("movieSlider"))->setValue(3);
+      capture("positiveHalf", .5);
+      button("movieSelectorClose");
+      button("movieLast");
+      capture("positive", 1.);
+      mark("联动视口管理器中排除视口 1。回到 −1，左图恢复静态，右图反向变形");
+      command("linkManager");
+      if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+        toggle("linkEnabled");
+      toggle("linkFirst");
+      button("linkOK");
+      button("movieFirst");
+      capture("solo", -1., true);
+      mark("暂停时切换到温度场。负比例只作用于显示，原始温度和求解结果不变");
+      field("T");
+      capture("temperature", -1., true);
+      button("movieNext");
+      capture("temperatureHalf", -.5, true);
+      field("disp");
+      mark("恢复两图联动并播放一次，自动停在末帧。按完成，核对原始图例与变形");
+      command("linkManager");
+      toggle("linkFirst");
+      button("linkOK");
+      button("movieOptions");
+      tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(0).center());
+      toggle("movieOnce");
+      button("movieOK");
+      button("movieFirst");
+      capture("rejoin", -1.);
+      button("moviePlay");
+      QElapsedTimer deadline;
+      deadline.start();
+      while (playback_timer_->isActive() && deadline.elapsed() < 9000)
+        wait(100);
+      check(!playback_timer_->isActive() &&
+                get("movieCounter")->property("index").toInt() == 4,
+            "play once");
+      capture("once", 1.);
+      button("movieFirst");
+      button("movieDone");
+      capture("restore", 1., false, true);
+      check(viewer_->scalar_bar_->GetLookupTable() ==
+                viewer_->mapper_->GetLookupTable(),
+            "legend restore");
+      mark("重新激活全部帧。比例保持 −1，在步 / 帧中切换到 Release 末帧 F6");
+      command("resultActiveFramesAction");
+      command("activeAll");
+      button("activeApply");
+      button("activeClose");
+      command("animateScale");
+      button("movieFirst");
+      command("resultStepFrameAction");
+      auto steps = qobject_cast<QTreeWidget *>(get("resultSteps"));
+      click(steps->viewport(),
+            steps->visualItemRect(steps->topLevelItem(2)).center());
+      check(get("movieCounter")->property("index").toInt() == 0,
+            "scale remains active");
+      for (int id : {0, 1}) {
+        auto v = view(id);
+        auto display = vtkDataSetMapper::SafeDownCast(v->actor_->GetMapper());
+        auto values =
+            display
+                ? display->GetInput()->GetPointData()->GetArray(key.constData())
+                : nullptr;
+        auto raw =
+            v->mapper_->GetInput()->GetPointData()->GetArray(key.constData());
+        check(
+            v->current_time_step_index() == 6 && values && raw &&
+                std::abs(values->GetRange(0)[0] + .0002) < 1.e-10 &&
+                std::abs(raw->GetRange(0)[1] - .0002) < 1.e-10,
+            QString("new field at negative scale %1 frame %2 scaled %3 raw %4")
+                .arg(id)
+                .arg(v->current_time_step_index())
+                .arg(values ? values->GetRange(0)[0] : -5.)
+                .arg(raw ? raw->GetRange(0)[1] : -5.));
+        auto hi = v->scalar_bar_->GetLookupTable()->GetRange()[1];
+        check(hi >= .0001999 && hi < .000201,
+              "F6 updated legend " + QString::number(hi));
+      }
+      wait(750);
+      button("resultFrameClose");
+      mark("切回时间历程。首帧回到 F0，末帧回到 F6，视口恢复真实场值");
+      command("animateHistory");
+      button("movieFirst");
+      check(viewer_->current_time_step_index() == 0 &&
+                viewer_->actor_->GetMapper() == viewer_->mapper_.GetPointer(),
+            "history restored");
+      button("movieLast");
+      check(viewer_->current_time_step_index() == 6, "history last");
+      button("movieDone");
+      qInfo("E06G PASS Release F6 source Ux=0.0002, displayed Ux=-0.0002 and "
+            "time history restored");
+      mark(
+          "核对 Thermal / Run 作业编号、原始帧与模型版本。交换 → MCP 只读自测");
+      verifyJobs();
+      auto rpc = handle_mcp_bridge_rpc("get_state", {});
+      check(rpc["current_time_step"] == 6 && rpc["active_frame_count"] == 7 &&
+                rpc["time_step_count"] == 7 &&
+                model_session_.revision() == revision,
+            "MCP source frame");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06G PASS two views half/full, one active frame, coordinates, "
+            "displacement and scalar, exclusions, restore and MCP");
+      qInfo("cae_ui_e06_scale PASS");
+      return;
+    }
     if (scenario == 48) {
       QFile csv(dir + "/active.csv");
       check(csv.open(QIODevice::WriteOnly), "trace");

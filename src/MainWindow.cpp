@@ -6987,7 +6987,7 @@ void MainWindow::update_command_availability() {
         playback_slider_->setValue(viewer_->frame_position(viewer_->current_time_step_index()));
       }
     }
-    if (!can_play && playback_timer_) {
+    if (!can_play && playback_timer_ && !playback_timer_->property("scaleAnimation").toBool()) {
       playback_timer_->stop();
     }
     if (can_play) {
@@ -22278,6 +22278,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
   steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
   steps.append({"cae_ui_e06_active", [this, dir] { run_cae_contract(dir, 48); }, this});
+  steps.append({"cae_ui_e06_scale", [this, dir] { run_cae_contract(dir, 49); }, this});
   steps.append({"cae_ui_e06_linked", [this, dir] { run_cae_contract(dir, 46); }, this});
   steps.append({"cae_ui_e07_multi", [this, dir] { run_cae_contract(dir, 45); }, this});
   steps.append({"cae_ui_e07_cascade", [this, dir] { run_cae_contract(dir, 44); }, this});

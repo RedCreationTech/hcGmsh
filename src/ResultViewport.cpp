@@ -1485,6 +1485,13 @@ void ResultViewport::refresh_time_only() {
   // 直接写 reader 的 output information 会在下游 Update 时被当前请求覆盖，
   // 导致不同时间步反复读取同一帧。
   host_->geom_->Update();
+  // A scale animation renders a separate actor input. Keep the static
+  // deformation mapper current for probes and the unscaled legend as well.
+  if (host_->deform_enable_->isChecked() && host_->warp_filter_ &&
+      !host_->time_steps_.empty()) {
+    const double t = host_->time_steps_[host_->time_slider_->value()];
+    host_->warp_filter_->UpdateTimeStep(t);
+  }
   // 时间步变化后场数据已更新，必须重算当前数组范围并刷新映射，
   // 否则色标仍停留在旧时间步（加载时 t=0 全为 0，云图恒为均匀色）。
   if (host_->array_combo_ && host_->array_combo_->count() > 0) {
