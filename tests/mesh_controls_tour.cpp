@@ -906,6 +906,50 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
       }
       qInfo("E04 PASS R20 arc 27 and 63 degrees");
     }
+    mark("选择椭圆弧，长短半轴 20 和 2 mm，在高曲率端附近追加定位点");
+    auto path =
+        QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/e04-ellipse.geo";
+    check(gmsh_panel_->import_geometry(path, false), "ellipse import");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(.75);
+    button("mcOK");
+    button("mcEdgeSeed");
+    pick(14.142136, 1.414214, 0);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(20);
+    button("mcPin");
+    qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(3);
+    qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(3);
+    qobject_cast<QLineEdit *>(get("mcMorePins"))->setText("30,43,70");
+    wait(900);
+    check(get("mcOK")->isEnabled(), "ellipse pins " + message());
+    button("mcOK");
+    mark("回读 3%、30%、43%、70% 四个弧长位置，与独立积分结果逐点对比");
+    generate(dir + "/ellipse.msh");
+    {
+      ScopedGmshFileModel mesh(dir + "/ellipse.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      // Independently integrate sqrt(400 sin²(t) + 4 cos²(t)) and solve
+      // s(t)/s(pi/2) = 0.03, 0.30, 0.43, 0.70 with Brent's method.
+      const double exact[][2] = {{19.582780456517213, .40638294245511214},
+                                 {14.206183560248087, 1.407779629958244},
+                                 {11.574151177653079, 1.6310702759747413},
+                                 {6.094961678804892, 1.9048659851388492}};
+      double maximum = 0;
+      for (auto &xy : exact) {
+        double error = 1e6;
+        for (size_t i = 0; i < xyz.size(); i += 3)
+          error = std::min(error, std::hypot(xy[0] - xyz[i], xy[1] - xyz[i + 1],
+                                             xyz[i + 2]));
+        maximum = std::max(maximum, error);
+      }
+      check(maximum < 1e-9, "ellipse error " + QString::number(maximum));
+      qInfo() << "E04B PASS ellipse anchor max distance (mm)" << maximum;
+    }
     mark("导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm");
     const auto duct =
         QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/r21_bent_duct.geo";

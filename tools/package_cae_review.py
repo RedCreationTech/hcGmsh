@@ -23,6 +23,7 @@ VOLUMES = [
     ("p0-e02c", "E02C", "两圆相切", "最近位置、内切与外切选择、退化拒绝及回退。"),
     ("p0-e03", "E03", "装配与实例", "点法向镜像、三级装配局部集和源件变更。"),
     ("p0-e04", "E04", "播种与扫掠", "直边多点、按弧长定位和四分区共享网格。"),
+    ("p0-e04b", "E04B", "高曲率边播种", "椭圆弧长反求、四点坐标复测、扫掠接合面复查。"),
     ("p0-e05", "E05", "载荷与相互作用", "兼容时段连续求解、恒力与力偶输入、共享从节点。"),
     ("p0-e05b", "E05B", "跨步载荷与幅值", "载荷与边界切换、连续输入预览、三步杆件实算与六帧场值核对。"),
     ("p0-e05c", "E05C", "节点集中力与力矩", "视口点选、三分量编辑、支座反力与力矩平衡。"),
@@ -101,7 +102,7 @@ def build():
     files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md"])
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
-                  ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
+                  ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"

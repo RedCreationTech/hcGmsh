@@ -123,7 +123,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E04</span><h2>播种与扫掠</h2>
         <small>1 章　·　40 段　·　约 03:20</small>
         <p>直边多点、按弧长定位和四分区共享网格。</p><a href="p0-e04/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E05</span><h2>载荷与相互作用</h2>
+        <small><a href="p0-e04/E04.mp4">整片播放</a>　<a href="p0-e04/timeline.json">时间索引</a></small></article><article><span>E04B</span><h2>高曲率边播种</h2>
+        <small>1 章　·　42 段　·　约 03:47</small>
+        <p>椭圆弧长反求、四点坐标复测、扫掠接合面复查。</p><a href="p0-e04b/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04b/E04B.mp4">整片播放</a>　<a href="p0-e04b/timeline.json">时间索引</a></small></article><article><span>E05</span><h2>载荷与相互作用</h2>
         <small>2 章　·　42 段　·　约 04:07</small>
         <p>兼容时段连续求解、恒力与力偶输入、共享从节点。</p><a href="p0-e05/index.html">打开逐项手册 →</a>
         <small><a href="p0-e05/E05.mp4">整片播放</a>　<a href="p0-e05/timeline.json">时间索引</a></small></article><article><span>E05B</span><h2>跨步载荷与幅值</h2>
@@ -286,6 +289,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>双定位点、圆弧坐标、四分区弯管共节点及百万 QUAD4 文件回读通过。双端质量对照待验。</td>
 </tr>
 <tr>
+<td>E04</td>
+<td><a href="p0-e04b/index.html">E04B 实录</a> · <a href="p0-e04b/verification.md">复测</a></td>
+<td>根据 CAD 导数自适应积分，长短轴比 10∶1 的椭圆四点最大误差 2.44e−12 mm。保留四分区共节点和正雅可比检查。</td>
+</tr>
+<tr>
 <td>E05</td>
 <td><a href="p0-e05/index.html">E05 实录</a> · <a href="p0-e05/verification.md">复测</a></td>
 <td>同设置连续总时间、集中力和等效力偶输入、共享从节点拦截通过。异构步骤、接触求解及生产场时程待验。</td>
@@ -340,7 +348,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、高曲率误差和质量阈值校准</td>
+<td>任意多源汇合、非光滑样条与质量阈值校准</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
