@@ -1,0 +1,9 @@
+cae_ui_e06_material_axes
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AT PASS integration point triads, two shapes, styling, groups, frame recovery, overlay, MCP
+cae_ui_e06_material_axes PASS
+E06AT PASS 15 nonempty states, 1682 axes, IP interpolation, local directions, colors and density
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AS PASS centroid vector symbols, real and complex, projections, harmonic, scale, shape overlay, display groups and MCP
+cae_ui_e06_cell_vectors PASS
+E06AS PASS 17 states, 152 vector arrows, 464 lateral facets

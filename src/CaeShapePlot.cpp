@@ -113,7 +113,7 @@ void CaeViewports::selectPlot(int request, bool replace) {
   if (!request) {
     spec.multiple = !spec.multiple;
     if (!spec.multiple)
-      for (int mask : {Original, Warped, Contours, Symbols})
+      for (int mask : {Original, Warped, Contours, Symbols, Materials})
         if (state & mask) {
           state &= mask;
           break;
@@ -130,6 +130,11 @@ void CaeViewports::selectPlot(int request, bool replace) {
     if (v->mode_ != VtkViewer::DataMode::Exodus)
       return;
     auto next = symbolSpecs.value(v);
+    if ((state & Materials) && !odbFiles.contains(v->current_file())) {
+      w->statusBar()->showMessage(
+          "材料方向图需要包含积分点局部方向的输出数据库。", 4500);
+      return;
+    }
     auto names = symbolNames(v);
     if (((state & DeformedPlots) && !v->deform_vector_->count()) ||
         ((state & Symbols) && names.empty())) {
@@ -171,6 +176,7 @@ void CaeViewports::updatePlotActions() {
     int mask = i.key();
     i.value()->setEnabled(
         ready && (symbols || !(mask & Symbols)) &&
+        (!(mask & Materials) || odbFiles.contains(v->current_file())) &&
         (v->deform_vector_->count() || !(mask & DeformedPlots)));
     i.value()->setChecked((state & mask) == mask);
   }
@@ -205,6 +211,23 @@ void CaeViewports::shapeMenu(QMenu *menu) {
     add(sub, "在变形形状上", prefix + "Deformed", sym ? SymbolD : ContourD);
     add(sub, "在两种形状上", prefix + "Both", sym ? Symbols : Contours);
   }
+  auto material = menu->addMenu("材料方向");
+  material->setObjectName("materialPlotMenu");
+  add(material, "在未变形形状上", "materialUndeformed", MaterialU);
+  add(material, "在变形形状上", "materialDeformed", MaterialD);
+  add(material, "在两种形状上", "materialBoth", Materials);
+  auto shortcut = new QToolButton;
+  shortcut->setObjectName("materialPlotTool");
+  shortcut->setText("材料方向");
+  shortcut->setToolTip("在未变形形状、变形形状或两者上显示积分点材料方向");
+  shortcut->setPopupMode(QToolButton::InstantPopup);
+  shortcut->setMenu(material);
+  bar->addWidget(shortcut);
+  connect(material, &QMenu::aboutToShow, this,
+          &CaeViewports::updatePlotActions);
+  auto options = new QAction("材料方向…", w);
+  options->setObjectName("materialOptionsAction");
+  connect(options, &QAction::triggered, this, &CaeViewports::materialOptions);
   menu->addSeparator();
   add(menu, "允许多个绘图状态", "plotMultiple", 0, "允许多个绘图状态");
   connect(menu, &QMenu::aboutToShow, this, &CaeViewports::updatePlotActions);

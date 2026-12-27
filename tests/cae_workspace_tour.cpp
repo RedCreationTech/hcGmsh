@@ -155,7 +155,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "harmonic_groups",
                               "projected_groups",
                               "moving_groups",
-                              "cell_vectors"}[scenario],
+                              "cell_vectors",
+                              "material_axes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -187,7 +188,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 89   ? "E06AS"
+      qInfo().noquote() << (scenario == 90   ? "E06AT"
+                            : scenario == 89 ? "E06AS"
                             : scenario == 88 ? "E06AR"
                             : scenario == 87 ? "E06AQ"
                             : scenario == 86 ? "E06AP"
@@ -658,7 +660,7 @@ $EndElements
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
       scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
-      scenario == 89) {
+      scenario == 89 || scenario == 90) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -689,7 +691,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 89   ? "/../docs/p0-e06as/vectors.odb.mock.json"
+        root + (scenario == 90   ? "/../docs/p0-e06at/orient.odb.mock.json"
+                : scenario == 89 ? "/../docs/p0-e06as/vectors.odb.mock.json"
                 : scenario == 88 ? "/../docs/p0-e06w/motion.odb.mock.json"
                 : scenario == 87 ? "/../docs/p0-e06aq/projection.odb.mock.json"
                 : (scenario == 85 || scenario == 86)
@@ -790,7 +793,7 @@ $EndElements
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
         scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
-        scenario == 89) {
+        scenario == 89 || scenario == 90) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -839,7 +842,7 @@ $EndElements
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
           scenario == 80 || scenario == 81 || scenario == 84 ||
           scenario == 85 || scenario == 86 || scenario == 87 ||
-          scenario == 88 || scenario == 89) {
+          scenario == 88 || scenario == 89 || scenario == 90) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -918,6 +921,203 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        if (scenario == 90) {
+          mark("Load 步 0.5。加载两个实例，八个六面体单元共 36 "
+               "个积分点。保留节点位移 U");
+          temperature();
+          viewer_->deform_scale_->setValue(1);
+          auto menu = findChild<QMenu *>("materialPlotMenu");
+          auto options = findChild<QAction *>("materialOptionsAction");
+          check(menu && menu->actions().size() == 3 && options &&
+                    findChild<QMenu *>("xyOptionsRoot")
+                        ->actions()
+                        .contains(options),
+                "material menus");
+          check(QFile::copy(QFileInfo(cached).dir().filePath("fields.orient"),
+                            dir + "/odb.orient"),
+                "IP directions");
+          QFile trace(dir + "/triads.csv");
+          check(trace.open(QIODevice::WriteOnly), "trace");
+          QTextStream csv(&trace);
+          csv.setRealNumberPrecision(16);
+          csv << "stage,frame,block,row,ip,warped,axis,x,y,z,dx,dy,dz,r,g,b,"
+                 "size\n";
+          auto sample = [&](QString stage, int count, bool symbols = false) {
+            wait(640);
+            auto actors = viewer_->renderer_->GetActors();
+            actors->InitTraversal();
+            int n = 0, others = 0;
+            while (auto actor = actors->GetNextActor()) {
+              auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+              if (!glyph || !actor->GetVisibility())
+                continue;
+              auto grid =
+                  vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+              auto pd = grid->GetPointData();
+              auto dirs = pd->GetArray("MaterialDirection");
+              if (!dirs) {
+                if (pd->GetArray("SymbolDirection"))
+                  ++others;
+                continue;
+              }
+              check(!n && !actor->GetPickable(), stage + " duplicate layer");
+              if (stage == "sparse") {
+                auto camera = viewer_->renderer_->GetActiveCamera();
+                double span = camera->GetParallelProjection()
+                                  ? 2 * camera->GetParallelScale()
+                                  : 2 * camera->GetDistance() *
+                                        std::tan(qDegreesToRadians(
+                                            .5 * camera->GetViewAngle()));
+                check(std::abs(glyph->GetScaleFactor() / span - .08) < 1e-6,
+                      "screen scale");
+              }
+              auto axes = pd->GetArray("MaterialAxis"),
+                   ids = pd->GetArray("MaterialPoint");
+              check(axes && ids && glyph->GetScalarVisibility(),
+                    stage + " arrays");
+              for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); ++i) {
+                ++n;
+                csv << stage << ',' << viewer_->current_time_step_index();
+                for (int j = 0; j < 4; ++j)
+                  csv << ',' << ids->GetComponent(i, j);
+                double a = axes->GetTuple1(i), rgb[3];
+                glyph->GetLookupTable()->GetColor(a, rgb);
+                csv << ',' << a;
+                for (int j = 0; j < 3; ++j)
+                  csv << ',' << grid->GetPoint(i)[j];
+                for (int j = 0; j < 3; ++j)
+                  csv << ',' << dirs->GetComponent(i, j);
+                for (auto color : rgb)
+                  csv << ',' << color;
+                csv << ',' << glyph->GetScaleFactor() << '\n';
+              }
+            }
+            csv.flush();
+            check((count < 0 ? n > 0 && n < 216 : n == count) &&
+                      others == int(symbols),
+                  stage + QString(" axes %1 symbols %2").arg(n).arg(others));
+          };
+          auto toggle = [&](QString key) {
+            auto b = get(key);
+            click(b, {9, b->height() / 2});
+          };
+          auto slide = [&](QString key, int value) {
+            qobject_cast<QSlider *>(get(key))->setValue(value);
+            wait(310);
+          };
+          mark("选项 → 通用。降低不透明度，便于查看单元内部的积分点");
+          action("commonPlotOptions");
+          auto tabs = qobject_cast<QTabWidget *>(get("superTabs"))->tabBar();
+          click(tabs, tabs->tabRect(2).center());
+          if (!qobject_cast<QCheckBox *>(get("superTranslucent"))->isChecked())
+            toggle("superTranslucent");
+          slide("opacitySlider", 10);
+          button("superOK");
+          mark("绘图 → 材料方向 → 在未变形形状上。青、黄、红依次表示局部 "
+               "1、2、3 轴");
+          check(qobject_cast<QToolButton *>(get("materialPlotTool"))->menu() ==
+                    menu,
+                "material toolbar");
+          menu->popup(viewer_->mapToGlobal(QPoint(40, 50)));
+          wait(880);
+          menu->hide();
+          action("materialUndeformed");
+          sample("original", 108);
+          mark("选项 → 材料方向。关闭第 3 轴，选粗线和填充箭头，尺寸由 6 调至 "
+               "8");
+          action("materialOptionsAction");
+          auto bar = qobject_cast<QSlider *>(get("materialSize"));
+          check(bar->minimum() == 0 && bar->maximum() == 30 &&
+                    bar->value() == 6,
+                "size bounds");
+          toggle("materialAxis3");
+          select("materialWidth", 3);
+          select("materialHead", 2);
+          slide("materialSize", 8);
+          mark("点击第 1 "
+               "轴色块，选洋红色。应用后再试改尺寸，取消只放弃未应用的更改");
+          button("materialAxis1Color");
+          auto picker =
+              qobject_cast<QColorDialog *>(get("materialAxis1Picker"));
+          picker->setCurrentColor(Qt::magenta);
+          wait(820);
+          picker->accept();
+          wait();
+          button("materialApply");
+          sample("apply", 72);
+          slide("materialSize", 18);
+          button("materialCancel");
+          sample("cancel", 72);
+          mark("在变形形状上绘制。一倍位移下，每个积分点按单元节点位移插值");
+          action("materialDeformed");
+          sample("deformed", 72);
+          mark(
+              "显示倍率调至两倍，再前进一帧。检查积分点位置和局部方向同时更新");
+          viewer_->deform_scale_->setValue(2);
+          sample("twice", 72);
+          viewer_->set_time_step_index(2);
+          sample("next", 72);
+          mark("切至 Release "
+               "首帧。东侧末单元缺少一个积分点，仅略过该单元，再返回完整帧");
+          viewer_->set_time_step_index(3);
+          sample("partial", 56);
+          viewer_->set_time_step_index(1);
+          sample("back", 72);
+          mark("材料方向 → 在两种形状上。每个位置同时显示原形与变形后的方向");
+          action("materialBoth");
+          sample("both", 144);
+          mark("恢复第 3 "
+               "轴。切到屏幕尺寸，降低符号密度，三轴与两种形状成组保留");
+          action("materialOptionsAction");
+          toggle("materialAxis3");
+          select("materialBasis", 1);
+          slide("materialDensity", 40);
+          button("materialOK");
+          sample("sparse", -1);
+          mark("恢复全部积分点，改用模型尺寸。通过显示组仅显示 "
+               "West-1，检查同号单元");
+          action("materialOptionsAction");
+          select("materialBasis", 0);
+          slide("materialDensity", 100);
+          button("materialOK");
+          action("actionCreateDisplayGroup");
+          pick("West-1");
+          op(0);
+          button("resultGroupDismiss");
+          sample("west", 108);
+          mark("改选单元集 CENTRE。两侧各保留第 2、3 "
+               "个单元，检查积分点编号和材料方向");
+          action("actionCreateDisplayGroup");
+          kind("单元");
+          how("单元集");
+          pick("CENTRE");
+          op(0);
+          button("resultGroupDismiss");
+          sample("centre", 108);
+          mark("恢复两个实例。首帧缺少方向时移除所有三轴，回到 0.5 帧自动恢复");
+          button("groupAll");
+          sample("all", 216);
+          viewer_->set_time_step_index(0);
+          sample("absent", 0);
+          viewer_->set_time_step_index(1);
+          sample("restored", 216);
+          mark("允许多个绘图状态。叠加节点位移符号，再关闭材料方向，只保留位移"
+               "箭头");
+          action("plotMultiple");
+          action("symbolDeformed");
+          sample("combined", 216, true);
+          action("materialBoth");
+          sample("removed", 0, true);
+          action("plotMultiple");
+          action("contourUndeformed");
+          sample("contour", 0);
+          check(fileText(path) == fileText(fixture), "read only");
+          checkMcpFrame();
+          qInfo("E06AT PASS integration point triads, two shapes, styling, "
+                "groups, frame recovery, overlay, MCP");
+          qInfo("cae_ui_e06_material_axes PASS");
+          return;
+        }
         if (scenario == 81) {
           const auto second = root + "/../docs/p0-e06am/linked.odb.mock.json";
           check(QFile::copy(second, dir + "/Linked.odb"), "second sample");

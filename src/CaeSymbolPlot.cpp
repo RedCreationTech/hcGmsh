@@ -306,6 +306,43 @@ struct CaeViewports::SymbolLayer {
     legend->PickableOff();
   }
 };
+void CaeViewports::removeMaterial(VtkViewer *v) {
+  if (auto old = materialLayers.take(v))
+    v->renderer_->RemoveActor(old->actor);
+}
+void CaeViewports::drawMaterial(VtkViewer *v, bool referenceShape) {
+  const auto spec = symbolSpecs.value(v);
+  if (!(spec.plots & Materials)) {
+    removeMaterial(v);
+    return;
+  }
+  auto &ptr = materialLayers[v];
+  if (!ptr) {
+    ptr = std::make_shared<SymbolLayer>();
+    v->renderer_->AddActor(ptr->actor);
+  }
+  auto &layer = *ptr;
+  if (!materialData(v, layer.data, referenceShape)) {
+    removeMaterial(v);
+    return;
+  }
+  const auto &style = spec.material.arrows;
+  layer.appearance(style);
+  layer.glyph->SetOrientationArray("MaterialDirection");
+  layer.glyph->SelectColorArray("MaterialAxis");
+  layer.glyph->MaskingOff();
+  layer.glyph->SetScaleModeToNoDataScaling();
+  layer.colors->SetRange(1., 3.);
+  for (int k = 0; k < 3; ++k) {
+    const auto c = spec.material.colors[k];
+    layer.colors->SetTableValue(k, c.redF(), c.greenF(), c.blueF());
+  }
+  double b[6];
+  v->geom_->GetOutput()->GetBounds(b);
+  const auto model = std::max({b[1] - b[0], b[3] - b[2], b[5] - b[4]});
+  layer.basis(v->renderer_, style, model, 1.);
+  layer.glyph->SetClippingPlanes(v->actor_->GetMapper()->GetClippingPlanes());
+}
 QStringList CaeViewports::symbolNames(VtkViewer *v) const {
   QStringList names;
   if (v->mode_ != VtkViewer::DataMode::Exodus || !v->geom_)
@@ -334,7 +371,8 @@ void CaeViewports::removeSymbols(VtkViewer *v) {
 }
 void CaeViewports::drawSymbols(VtkViewer *v) {
   const auto spec = symbolSpecs.value(v);
-  if (!spec.plots && !shapes.contains(v) && !layers.contains(v))
+  if (!spec.plots && !shapes.contains(v) && !layers.contains(v) &&
+      !materialLayers.contains(v))
     return;
   auto mapper = vtkDataSetMapper::SafeDownCast(v->actor_->GetMapper());
   if (!mapper)
@@ -344,6 +382,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   if (!surface)
     return;
   auto referenceShape = drawShapes(v, surface);
+  drawMaterial(v, referenceShape != nullptr);
   if (!spec.visible()) {
     removeSymbols(v);
     return;
@@ -615,6 +654,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
 void CaeViewports::restoreSymbols(VtkViewer *v, SymbolSpec spec) {
   if (!spec.name.isEmpty() && !symbolNames(v).contains(spec.name)) {
     SymbolSpec cleared;
+    cleared.material = spec.material;
     cleared.style = spec.style;
     cleared.tensorStyle = spec.tensorStyle;
     spec = cleared;
@@ -622,7 +662,8 @@ void CaeViewports::restoreSymbols(VtkViewer *v, SymbolSpec spec) {
   symbolSpecs[v] = spec;
   if (v == w->viewer_)
     updatePlotActions();
-  if (!spec.plots && !shapes.contains(v) && !layers.contains(v))
+  if (!spec.plots && !shapes.contains(v) && !layers.contains(v) &&
+      !materialLayers.contains(v))
     return;
   if (scaled.contains(v))
     drawScale(v);

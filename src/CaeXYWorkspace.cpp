@@ -764,6 +764,8 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
     options->addAction(animation);
   if (auto symbols = w->findChild<QAction *>("symbolOptionsAction"))
     options->addAction(symbols);
+  if (auto material = w->findChild<QAction *>("materialOptionsAction"))
+    options->addAction(material);
   if (auto common = w->findChild<QAction *>("commonPlotOptions"))
     options->addAction(common);
   if (auto super = w->findChild<QAction *>("superimposeOptions"))

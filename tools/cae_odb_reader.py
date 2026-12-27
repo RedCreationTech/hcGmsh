@@ -783,6 +783,85 @@ def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
     return values
 
 
+def integration_points(kind):
+    """Abaqus IP order in VTK parametric space (not brick connectivity order)."""
+    if kind in ("C3D8R", "C3D8RH", "C3D8RT"):
+        return ((.5, .5, .5),)
+    if kind in ("C3D8", "C3D8I", "C3D8H", "C3D8T", "C3D8IH"):
+        g = (.5 - .5/math.sqrt(3), .5 + .5/math.sqrt(3))
+        return tuple((x, y, z) for z in g for y in g for x in g)
+    if kind in ("C3D4", "C3D4H", "C3D4T"):
+        return ((.25, .25, .25),)
+    if kind in ("C3D10", "C3D10H"):
+        a, b = (5+3*math.sqrt(5))/20, (5-math.sqrt(5))/20
+        return ((b, b, b), (a, b, b), (b, a, b), (b, b, a))
+    return ()
+
+
+def material_directions(frame, rows, stream):
+    """Save only explicit integration point directions, never extrapolated axes."""
+    record = struct.Struct(">III12f")
+    start = stream.tell()
+    skipped = 0
+    written = set()
+    # Prefer stress. Another tensor may cover a disjoint instance.
+    fields = frame.fieldOutputs
+    for field_name in sorted(fields.keys(), key=lambda k: k != "S"):
+        field = fields[field_name]
+        if (not str(field.type).startswith("TENSOR") or
+                not any(str(loc.position) == "INTEGRATION_POINT" for loc in field.locations)):
+            continue
+        try:
+            from abaqusConstants import INTEGRATION_POINT
+            values = field.getSubset(position=INTEGRATION_POINT, readOnly=True).values
+            grouped = {}
+            for n, item in enumerate(values):
+                if n % 8192 == 0:
+                    check_cancel()
+                if str(item.position) != "INTEGRATION_POINT":
+                    continue
+                key = item.instance.name, item.elementLabel
+                if key in written or key not in rows:
+                    continue
+                block, row, points = rows[key]
+                if key not in grouped:
+                    # Avoid retaining an ODB object or 9 Python floats per point.
+                    grouped[key] = [None] * len(points) if points else None
+                buffer = grouped[key]
+                if buffer is None:
+                    continue
+                number = item.integrationPoint
+                double = str(item.precision) == "DOUBLE_PRECISION"
+                axes = getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None)
+                # Repeated IP numbers across plies cannot be collapsed to one triad.
+                if (not number or not 1 <= number <= len(points) or
+                        buffer[number-1] or axes is None or not len(axes)):
+                    grouped[key] = None
+                    continue
+                try:
+                    axes = check_axes(axes, key)
+                except ValueError:
+                    grouped[key] = None
+                    continue
+                buffer[number-1] = record.pack(block, row, number, *points[number-1],
+                                               *(x for axis in axes for x in axis))
+        except InterruptedError:
+            raise
+        except Exception:
+            # Some databases cannot expose IP values. Other field plots still work.
+            skipped += 1
+            continue
+        for key, buffer in grouped.items():
+            if buffer is None or not all(buffer):
+                skipped += 1
+                continue
+            written.add(key)
+            stream.writelines(buffer)
+        if len(written) == len(rows):
+            break
+    return [start, stream.tell(), skipped]
+
+
 def convert(odb, target, deck=None):
     nodes, points, blocks, cells, types = mesh(odb)
     frames, steps = timeline(odb)
@@ -845,6 +924,18 @@ def convert(odb, target, deck=None):
         offsets.append(offsets[-1]+len(conn))
     catalog, unavailable = {}, set()
     direction_offsets = []
+    material_offsets = []
+    # The original block/row is stable through display-group extraction.
+    rules = {name: integration_points(name) for name in types}
+    material_rows = {}
+    if any(str(field.type).startswith("TENSOR") and any(
+            str(loc.position) == "INTEGRATION_POINT" for loc in field.locations)
+           for frame in frames for field in frame.fieldOutputs.values()):
+        by_cell = {(owner, label): rules[name] for name, instances in types.items()
+                   for owner, labels in instances.items() for label in labels}
+        material_rows = {key: (b, i, by_cell[key]) for b, block in enumerate(blocks.values(), 1)
+                         for i, (key, _) in enumerate(block)}
+        del by_cell
 
     def records():
         for i, frame in enumerate(frames):
@@ -885,9 +976,12 @@ def convert(odb, target, deck=None):
                     extra.extend(col[s] for col in vals for s in slices)
             if directions:
                 direction_offsets.append(f.tell()+8+(len(row)-1)*8*len(nodes))
+            if material_rows:
+                material_offsets.append(material_directions(frame, material_rows, orientations))
             yield row + directions + extra
 
-    with target.open("xb") as f, target.with_suffix(".contributions").open("xb") as contributions:
+    with target.open("xb") as f, target.with_suffix(".contributions").open("xb") as contributions, \
+            target.with_suffix(".orient").open("xb") as orientations:
         db.write(f, records())
     return dict(steps=steps, nodal_count=count, nodal_error=error, deck_files=files,
                 tensor_fields=[k for k, v in specs.items() if v[4]],
@@ -897,7 +991,7 @@ def convert(odb, target, deck=None):
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
                 systems=datum_systems(odb.rootAssembly),
                 elements=dict(display_elements(odb, blocks, cells, types),
-                              value_fields=catalog,
+                              value_fields=catalog, material_offsets=material_offsets,
                               coordinate_offsets=db.offsets[coordinate_start:coordinate_start+3],
                               direction_offsets=direction_offsets,
                               connectivity=[[db.offsets[j], len(block[0][1])]

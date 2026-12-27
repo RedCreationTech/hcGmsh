@@ -283,6 +283,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
     scaled.remove(v);
     symbolSpecs.remove(v);
     layers.remove(v);
+    materialLayers.remove(v);
     shapes.remove(v);
     originalProperties.remove(v);
   });
@@ -314,6 +315,9 @@ void CaeViewports::watchScale(VtkViewer *v) {
       symbolDialog->reject();
     if (v == w->viewer_ && superDialog)
       superDialog->reject();
+    if (v == w->viewer_ && materialDialog)
+      materialDialog->reject();
+    removeMaterial(v);
     removeShape(v);
     removeSymbols(v);
     // Symbols are selected per field, their formatting belongs to the viewport.
@@ -322,6 +326,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
       SymbolSpec fresh;
       fresh.style = spec.style;
       fresh.tensorStyle = spec.tensorStyle;
+      fresh.material = spec.material;
       spec = fresh;
     }
     if (v->property("caeOdbSource").toBool())

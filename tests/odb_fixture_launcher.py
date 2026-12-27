@@ -126,6 +126,24 @@ def add_value_tensors(f, instances, cases, amp):
     paired = "imaginary" in cases
 
     def subset(position, readOnly, vector=False):
+        if position == "INTEGRATION_POINT" and "ip_degrees" in cases:
+            assert readOnly and not vector
+            rows = []
+            for i, part in enumerate(instances.values()):
+                for j, e in enumerate(part.elements):
+                    for ip in range(1, 2 if e.type.endswith("R") else 9):
+                        angle = (-1)**i*(cases["ip_degrees"][j] + 5*ip + 15*amp)
+                        axes = orientation(angle) if amp else None
+                        # At Release step start, one element lacks the last IP.
+                        if amp == 3 and i == 1 and j == 3 and ip == 8:
+                            continue
+                        row = dict(instance=part, position=position, elementLabel=e.label,
+                                   integrationPoint=ip)
+                        if i:
+                            rows.append(Obj(**row, precision="SINGLE_PRECISION", localCoordSystem=axes))
+                        else:
+                            rows.append(Obj(**row, precision="DOUBLE_PRECISION", localCoordSystemDouble=axes))
+            return Obj(values=rows[::-1])
         assert readOnly and position in ("CENTROID", "ELEMENT_NODAL")
         rows = []
         for i, part in enumerate(instances.values()):
@@ -330,5 +348,6 @@ def open_odb(path, readOnly):
 if __name__ == "__main__":
     assert sys.argv[1:] == ["python", "read_odb.py"]
     sys.modules["odbAccess"] = Obj(openOdb=open_odb)
-    sys.modules["abaqusConstants"] = Obj(CENTROID="CENTROID", ELEMENT_NODAL="ELEMENT_NODAL")
+    sys.modules["abaqusConstants"] = Obj(CENTROID="CENTROID", ELEMENT_NODAL="ELEMENT_NODAL",
+                                         INTEGRATION_POINT="INTEGRATION_POINT")
     runpy.run_path("read_odb.py", run_name="__main__")

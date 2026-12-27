@@ -541,10 +541,13 @@ class CaeViewports final : public QObject {
     ContourD = 8,
     SymbolU = 16,
     SymbolD = 32,
+    MaterialU = 64,
+    MaterialD = 128,
+    Materials = MaterialU | MaterialD,
     Contours = ContourU | ContourD,
     Symbols = SymbolU | SymbolD,
-    UndeformedPlots = Original | ContourU | SymbolU,
-    DeformedPlots = Warped | ContourD | SymbolD
+    UndeformedPlots = Original | ContourU | SymbolU | MaterialU,
+    DeformedPlots = Warped | ContourD | SymbolD | MaterialD
   };
   struct SuperimposeStyle {
     bool translucent = true, wire = false, edges = true;
@@ -553,7 +556,17 @@ class CaeViewports final : public QObject {
     double delta[3] = {};
     QColor face = Qt::white, edge = Qt::black;
   };
+  struct MaterialStyle {
+    SymbolStyle arrows;
+    std::array<bool, 3> shown{true, true, true};
+    std::array<QColor, 3> colors{Qt::cyan, Qt::yellow, Qt::red};
+    MaterialStyle() {
+      arrows.head = 0;
+      arrows.intervals = 3;
+    }
+  };
   struct SymbolSpec {
+    MaterialStyle material;
     QString name;
     int component = -1;
     int plots = 0;
@@ -566,6 +579,12 @@ class CaeViewports final : public QObject {
   struct SymbolLayer;
   QHash<VtkViewer *, SymbolSpec> symbolSpecs;
   QHash<VtkViewer *, std::shared_ptr<SymbolLayer>> layers;
+  QHash<VtkViewer *, std::shared_ptr<SymbolLayer>> materialLayers;
+  QPointer<QDialog> materialDialog;
+  void materialOptions();
+  void removeMaterial(VtkViewer *);
+  void drawMaterial(VtkViewer *, bool);
+  bool materialData(VtkViewer *, vtkPolyData *, bool);
   QPointer<QCheckBox> arrowToggle;
   QPointer<QDialog> fieldDialog;
   bool sharePlotState = true, sharePlotOptions = true;
