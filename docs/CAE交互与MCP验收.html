@@ -288,6 +288,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e02j/index.html#E02J-01">E02J 00:00.00～00:44.55</a> 创建<a href="p0-e02j/verification.md">对称回折样条</a>，点选左右峰及线段，测试取消、换序、框选、Shift 加选和保存重开</td>
 <td>记录两端优先采用的分支、切点坐标、图元移动方向、提示和取消行为。用 MCP 读回 Fold-G1，核对重开后的图元和参数</td>
 </tr>
+<tr>
+<td>49</td>
+<td>按 <a href="p0-e02k/index.html#E02K-01">E02K 00:00.00～00:50.50</a> 准备<a href="p0-e02k/verification.md">120 组线段与相切圆</a>，框选取消、完成、重复执行、撤销重做并重开</td>
+<td>记录每端的约束数量、几何误差和按完成后的耗时，留存配置、版本及是否录屏。用 MCP 读回 Grid-120</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -304,7 +309,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～48 逐行复制</td>
+<td>01～49 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -353,7 +358,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e02i/E02I.mp4">整片播放</a>　<a href="p0-e02i/timeline.json">时间索引</a></small></article><article><span>E02J</span><h2>回折样条的等距切点</h2>
         <small>1 章　·　10 段　·　约 00:45</small>
         <p>点选左右波峰，交换选择顺序，核对 Esc、Shift、框选、撤销重做和重开后的参数。</p><a href="p0-e02j/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e02j/E02J.mp4">整片播放</a>　<a href="p0-e02j/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
+        <small><a href="p0-e02j/E02J.mp4">整片播放</a>　<a href="p0-e02j/timeline.json">时间索引</a></small></article><article><span>E02K</span><h2>大批量草图自动约束</h2>
+        <small>1 章　·　9 段　·　约 00:50</small>
+        <p>框选 240 个图元，检查 358 条约束、重复执行、符号显示、撤销重做、重开与 MCP 读回。</p><a href="p0-e02k/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02k/E02K.mp4">整片播放</a>　<a href="p0-e02k/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
         <small>2 章　·　46 段　·　约 04:16</small>
         <p>点法向镜像、三级装配局部集和源件变更。</p><a href="p0-e03/index.html">打开逐项手册 →</a>
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E03B</span><h2>切分与局部集</h2>
@@ -659,6 +667,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>对称回折样条按点选位置区分等距切点，框选采用稳定顺序。撤销重做、重开和 MCP 参数回读通过，自交分支做了候选级验证。双端等距规则待验。</td>
 </tr>
 <tr>
+<td>E02</td>
+<td><a href="p0-e02k/index.html">E02K 实录</a> · <a href="p0-e02k/verification.md">计时与复测</a></td>
+<td>240 个图元批量约束、重复执行、重开和 MCP 通过。2048 个图元的推断结果与原顺序一致，未对该规模做界面求解。</td>
+</tr>
+<tr>
 <td>E03</td>
 <td><a href="p0-e03/index.html">E03 实录</a> · <a href="p0-e03/verification.md">复测</a></td>
 <td>点与法向斜镜面、三级装配单域集、源部件加长后重开通过。混维局部集和生产实投仍待验。</td>
@@ -926,7 +939,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E02</td>
-<td>任意约束网络的多解、密集自交及极短跨距双样条的切点选择、大批量约束性能与其他绘制推断、空间导向曲线与自由面重绑</td>
+<td>任意约束网络的多解、密集自交及极短跨距双样条的切点选择、密集重叠图元的求解性能与其他绘制推断、空间导向曲线与自由面重绑</td>
 <td>长链重复失败后回滚、拓扑 ID 和几何量对照</td>
 </tr>
 <tr>

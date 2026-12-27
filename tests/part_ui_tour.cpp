@@ -90,7 +90,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 26   ? "/foldtangent"
+  QString clip = dir + (batchB == 27   ? "/bulkconstraints"
+                        : batchB == 26 ? "/foldtangent"
                         : batchB == 25 ? "/contactsurfaces"
                         : batchB == 24 ? "/inheritedsets"
                         : batchB == 23 ? "/nestedboundary"
@@ -255,7 +256,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
     if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-        batchB == 20 || batchB == 21 || batchB == 26) {
+        batchB == 20 || batchB == 21 || batchB == 26 || batchB == 27) {
       auto *done = findChild<QPushButton *>("sketchDone");
       check(!findChild<QPushButton *>("finishSketchEditButton") &&
                 !findChild<QPushButton *>("gmpIcon_dim_distance") &&
@@ -270,7 +271,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 26   ? "E02J"
+      qInfo().noquote() << (batchB == 27   ? "E02K"
+                            : batchB == 26 ? "E02J"
                             : batchB == 25 ? "E03I"
                             : batchB == 24 ? "E03H"
                             : batchB == 23 ? "E03G"
@@ -420,7 +422,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "reread");
   };
   if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-      batchB == 20 || batchB == 21 || batchB == 26) {
+      batchB == 20 || batchB == 21 || batchB == 26 || batchB == 27) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -503,6 +505,130 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 27) {
+      using C = SketchConstraintType;
+      start();
+      mark("载入测试草图，共 12 列 10 行。每组有一条线段和一个相切圆");
+      constexpr int cells = 120;
+      for (int i = 0; i < cells; ++i) {
+        double x = (i % 12 - 5.5) * 14, y = (i / 12 - 4.5) * 13;
+        SketchEntity line, circle;
+        line.type = SketchEntityType::Line;
+        line.p1 = {x - 5, y - 3};
+        line.p2 = {x + 5, y - 3};
+        circle.type = SketchEntityType::Circle;
+        circle.center = {x, y};
+        circle.radius = 3;
+        active_sketch_doc_->add_entity(line);
+        active_sketch_doc_->add_entity(circle);
+      }
+      viewer_->refresh_sketch();
+      emit viewer_->sketch_modified();
+      wait(1080);
+      const auto before = data();
+      auto hint = [&] { return findChild<QLabel *>("sketchHint")->text(); };
+      auto selectAll = [&] {
+        tool("auto");
+        drag(pt(-92, 76), pt(92, -76));
+        check(viewer_->sketch_selection().size() == 2 * cells,
+              "whole grid " +
+                  QString::number(viewer_->sketch_selection().size()));
+      };
+      auto apply = [&](const char *stage) {
+        auto done = findChild<QPushButton *>("sketchDone");
+        check(done && done->isVisible(), "Done");
+        QElapsedTimer timer;
+        timer.start();
+        click(done, done->rect().center());
+        qInfo("E02K %s 240 entities %.3f ms", stage,
+              timer.nsecsElapsed() / 1.e6);
+        wait(1250);
+      };
+      auto verify = [&](const SketchDocument &doc) {
+        QMap<C, int> counts;
+        for (const auto &c : doc.constraints()) {
+          ++counts[c.type];
+          if (c.type == C::TangentLineCircle) {
+            auto a = doc.entity(c.entity1), b = doc.entity(c.entity2);
+            check(
+                a && b &&
+                    std::abs(SketchDocument::distance_to_entity(*a, b->center) -
+                             b->radius) < 1.e-7,
+                "tangent residual");
+          }
+        }
+        check(doc.entity_count() == 2 * cells &&
+                  doc.constraints().size() == 3 * cells - 2 &&
+                  counts[C::Parallel] == cells - 1 &&
+                  counts[C::EqualRadius] == cells - 1 &&
+                  counts[C::TangentLineCircle] == cells,
+              "bulk constraint counts " +
+                  QString::number(doc.constraints().size()) + " " + hint());
+      };
+      mark("自动约束 → 框选 240 个图元，按 Esc 取消，确认图元及约束保持原样");
+      selectAll();
+      QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QApplication::sendEvent(surface, &escape);
+      wait(560);
+      check(data() == before && viewer_->sketch_selection().empty(),
+            "cancel selection");
+      mark("重新框选，在提示区按完成。检查 119 条平行、119 条等半径与 120 "
+           "条相切");
+      selectAll();
+      apply("apply");
+      verify(*active_sketch_doc_);
+      const auto after = data();
+      mark("关闭约束符号，查看线段与圆的相切位置。隐藏符号不改变约束");
+      button("sketchSymbols");
+      check(!findChild<QCheckBox *>("sketchSymbols")->isChecked() &&
+                data() == after,
+            "symbols");
+      wait(800);
+      mark("重复全选并完成。确认没有新增或重复的约束");
+      selectAll();
+      apply("repeat");
+      check(data() == after && hint().contains("没有"),
+            "idempotence " + hint());
+      mark("一次撤销全部 358 条约束，重做后恢复。重新显示约束符号");
+      undo();
+      check(data() == before, "undo bulk");
+      wait(710);
+      redo();
+      check(data() == after, "redo bulk");
+      button("sketchSymbols");
+      verify(*active_sketch_doc_);
+      wait(870);
+      mark("另存为 Grid-120，关闭后从树中重开。核对图元、约束和相切误差");
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      check(name && name->isVisible(), "save name");
+      name->setText("Grid-120");
+      wait(630);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "saved");
+      auto id = key(sketches->child(0));
+      part_tree_->expandAll();
+      wait();
+      openRow(id);
+      wait(900);
+      check(active_sketch_doc_, "reopen grid");
+      verify(*active_sketch_doc_);
+      check(data() == after, "reopen data");
+      button("sketchCancel");
+      SketchDocument copy;
+      check(
+          copy.from_yaml_string(rpcFields("Sketches", id)["data"].toString()) &&
+              copy.to_yaml_string() == after,
+          "MCP bulk read");
+      verify(copy);
+      qInfo("E02K PASS 240 entities, 358 constraints, cancel, repeat, symbols, "
+            "undo, redo, reopen and MCP data");
+      mcpCheck();
+      qInfo("part_ui_e02_bulk_constraints PASS");
+      return;
+    }
     if (batchB == 26) {
       using C = SketchConstraintType;
       auto hint = [&] { return findChild<QLabel *>("sketchHint")->text(); };

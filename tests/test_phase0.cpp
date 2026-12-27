@@ -1,5 +1,7 @@
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -254,6 +256,117 @@ void test_sketch_profile(TestContext& test) {
         "near, far, internal, external and degenerate contact");
     qInfo("E02F PASS tangent from finite arc, radial branches, off-curve and "
           "degenerate rejection");
+  }
+  {
+    using T = SketchConstraintType;
+    SketchDocument doc;
+    QSet<int> selection;
+    constexpr int cells = 512;
+    for (int i = 0; i < cells; ++i) {
+      double x = (i % 32) * 20., y = (i / 32) * 20.;
+      SketchEntity h, v, c;
+      h.type = v.type = SketchEntityType::Line;
+      h.p1 = {x, y};
+      h.p2 = {x + 6, y};
+      v.p1 = h.p2;
+      v.p2 = {x + 6, y + 6};
+      c.type = SketchEntityType::Circle;
+      c.center = {x + 2, y + 1};
+      c.radius = 1;
+      selection << doc.add_entity(h) << doc.add_entity(v) << doc.add_entity(c)
+                << doc.add_entity(spline::interpolate(
+                       {{x + 10, y + 1}, {x + 12, y + 4}, {x + 15, y + 3}}));
+    }
+    QElapsedTimer timer;
+    QList<SketchConstraint> constraints;
+    QStringList elapsed;
+    for (int i = 0; i < 3; ++i) {
+      timer.start();
+      constraints = auto_constraints::infer(doc, selection, {});
+      elapsed << QString::number(timer.nsecsElapsed() / 1.e6, 'f', 3);
+    }
+    QByteArray signature;
+    QMap<T, int> totals;
+    for (const auto &c : constraints) {
+      ++totals[c.type];
+      signature += QByteArray::number(int(c.type)) + ',' +
+                   QByteArray::number(c.entity1) + ',' +
+                   QByteArray::number(c.entity2) + ',' +
+                   QByteArray::number(int(c.role1)) + ',' +
+                   QByteArray::number(int(c.role2)) + '\n';
+      doc.add_constraint(c);
+    }
+    auto hash =
+        QCryptographicHash::hash(signature, QCryptographicHash::Sha256).toHex();
+    qInfo().noquote() << "E02K inference 2048 entities, ms" << elapsed.join(",")
+                      << "count" << constraints.size() << "sha256" << hash;
+    test.expect(totals[T::Parallel] == cells - 1 &&
+                    totals[T::Perpendicular] == cells &&
+                    totals[T::Coincident] == cells &&
+                    totals[T::TangentLineCircle] == cells &&
+                    totals[T::EqualRadius] == cells - 1 &&
+                    constraints.size() == 5 * cells - 2,
+                "E02K mixed grid auto constraints");
+    test.expect(
+        hash ==
+            "76e22bafd74f00fb7fdbd2c5bf9f58771c1fb7f2bdd5020200d9e7218da6eb40",
+        "E02K preserve constraint types, pair and role order");
+    timer.start();
+    auto again = auto_constraints::infer(doc, selection, {});
+    qInfo("E02K repeated 2048 entities %.3f ms, additions %d",
+          timer.nsecsElapsed() / 1.e6, int(again.size()));
+    test.expect(again.empty(), "E02K repeated large selection is idempotent");
+  }
+  {
+    // Differential check against the small-selection all-pairs path. Include
+    // reversed lines, near-axis crossings, touching boxes, and remote equal
+    // radii.
+    SketchDocument doc;
+    QSet<int> selection;
+    for (int i = 0; i < 12; ++i) {
+      const double x = 20. * i;
+      SketchEntity l, c;
+      l.type = SketchEntityType::Line;
+      l.p1 = {x, 0};
+      l.p2 = {x + 6, (i % 3 - 1) * .0004};
+      if (i % 2)
+        std::swap(l.p1, l.p2);
+      selection << doc.add_entity(l);
+      l.p1 = {x, 0};
+      l.p2 = {x, 6};
+      selection << doc.add_entity(l);
+      c.type = SketchEntityType::Circle;
+      c.center = {x + 2, 2};
+      c.radius = 2.;
+      selection << doc.add_entity(c);
+      c.type = SketchEntityType::Arc;
+      c.start_angle = 0;
+      c.end_angle = std::acos(-1.);
+      c.radius = 1. + (i % 2) * .0001;
+      selection << doc.add_entity(c);
+      selection << doc.add_entity(
+          spline::interpolate({{x, 6}, {x + 3, 7}, {x + 6, 6}}));
+    }
+    auto compare = [&](auto_constraints::Options options) {
+      auto render = [&](bool indexed) {
+        auto copy = doc;
+        for (auto c : auto_constraints::detail::inferPairs(doc, selection,
+                                                           options, indexed))
+          copy.add_constraint(c);
+        return copy.to_yaml_string();
+      };
+      test.expect(render(true) == render(false),
+                  "E02K indexed and exhaustive match including order");
+    };
+    compare({});
+    compare({0., 0.});
+    selection.remove(2);
+    selection.remove(14);
+    compare({.01, .001, false, true, false, false, false, true});
+    compare({.01, .001, true, false, true, true, true, false});
+    for (auto c : auto_constraints::infer(doc, selection, {0., 0.}))
+      doc.add_constraint(c);
+    compare({.02, .001});
   }
   {
     using T = SketchConstraintType;

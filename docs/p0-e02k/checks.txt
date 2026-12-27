@@ -1,0 +1,52 @@
+part_ui_e02_bulk_constraints
+R17 PASS viewport-only sketch controls
+E02K PASS 240 entities, 358 constraints, cancel, repeat, symbols, undo, redo, reopen and MCP data
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_e02_bulk_constraints PASS
+
+ctest --test-dir build -R '^gmp_sketch_profile$' --output-on-failure
+
+Before
+E02K inference 2048 entities, ms 1067.085,1055.960,1069.724 count 2558 sha256 76e22bafd74f00fb7fdbd2c5bf9f58771c1fb7f2bdd5020200d9e7218da6eb40
+PASS: E02K mixed grid auto constraints
+E02K repeated 2048 entities 1096.530 ms, additions 0
+PASS: E02K repeated large selection is idempotent
+Test Passed.
+E02K apply 240 entities 2877.100 ms
+E02K repeat 240 entities 24.402 ms
+E02K PASS 240 entities, 358 constraints, cancel, repeat, symbols, undo, redo, reopen and MCP data
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+
+After
+E02K inference 2048 entities, ms 17.736,16.997,16.732 count 2558 sha256 76e22bafd74f00fb7fdbd2c5bf9f58771c1fb7f2bdd5020200d9e7218da6eb40
+PASS: E02K mixed grid auto constraints
+PASS: E02K preserve constraint types, pair and role order
+E02K repeated 2048 entities 15.014 ms, additions 0
+PASS: E02K repeated large selection is idempotent
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+Test Passed.
+E02K apply 240 entities 1584.252 ms
+E02K repeat 240 entities 14.482 ms
+E02K PASS 240 entities, 358 constraints, cancel, repeat, symbols, undo, redo, reopen and MCP data
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+
+After with GUI recording
+E02K inference 2048 entities, ms 15.531,15.125,15.833 count 2558 sha256 76e22bafd74f00fb7fdbd2c5bf9f58771c1fb7f2bdd5020200d9e7218da6eb40
+PASS: E02K mixed grid auto constraints
+PASS: E02K preserve constraint types, pair and role order
+E02K repeated 2048 entities 15.433 ms, additions 0
+PASS: E02K repeated large selection is idempotent
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+PASS: E02K indexed and exhaustive match including order
+Test Passed.
+E02K apply 240 entities 1604.472 ms
+E02K repeat 240 entities 13.522 ms
+E02K PASS 240 entities, 358 constraints, cancel, repeat, symbols, undo, redo, reopen and MCP data
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1

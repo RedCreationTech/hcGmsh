@@ -315,6 +315,7 @@ class SketchInteraction final : public QWidget {
   QList<int> openEdges, conflicts;
   QList<SketchJunction> junctions;
   QSet<int> fixed;
+  bool publishingSolvedSketch = false;
   void diagnose() {
     fixed.clear();
     if (!v->sketch_doc_ || v->sketch_doc_->constraints().empty())
@@ -368,7 +369,13 @@ class SketchInteraction final : public QWidget {
     doc = std::move(draft);
     v->set_sketch_selection({});
     v->refresh_sketch();
-    emit v->sketch_modified();
+    // The solved draft is now the live document. Reuse its diagnostics
+    // for this notification only; undo/redo and later edits solve normally.
+    fixed = solver.fully_constrained();
+    {
+      QScopedValueRollback<bool> publishing(publishingSolvedSketch, true);
+      emit v->sketch_modified();
+    }
     hint->setText(QString("已添加 %1 条约束").arg(additions.size()));
   }
   void options() {
@@ -1687,7 +1694,10 @@ public:
       }
     });
     connect(v, &VtkViewer::sketch_modified, this, clearErrors);
-    connect(v, &VtkViewer::sketch_modified, this, [this] { diagnose(); });
+    connect(v, &VtkViewer::sketch_modified, this, [this] {
+      if (!publishingSolvedSketch)
+        diagnose();
+    });
     connect(v, &VtkViewer::sketch_tool_changed, this, [this] { diagnose(); });
     connect(v, &VtkViewer::sketch_modified, this, [this] { cornerId = -1; });
     connect(v, &VtkViewer::sketch_tool_changed, this, clearErrors);

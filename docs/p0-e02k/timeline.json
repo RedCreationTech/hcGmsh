@@ -1,0 +1,76 @@
+{
+  "movie": "E02K.mp4",
+  "sha256": "3411fdc33c8c9b4e2eb7ca9679f895cbf554593655fe9f820911567407eacaeb",
+  "groups": [
+    {
+      "id": "bulkconstraints",
+      "title": "大批量自动约束",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02K-01",
+      "group": "bulkconstraints",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E02K-02",
+      "group": "bulkconstraints",
+      "title": "载入测试草图，共 12 列 10 行。每组有一条线段和一个相切圆",
+      "start": 2.4,
+      "end": 4.8
+    },
+    {
+      "id": "E02K-03",
+      "group": "bulkconstraints",
+      "title": "自动约束 → 框选 240 个图元，按 Esc 取消，确认图元及约束保持原样",
+      "start": 4.8,
+      "end": 7.65
+    },
+    {
+      "id": "E02K-04",
+      "group": "bulkconstraints",
+      "title": "重新框选，在提示区按完成。检查 119 条平行、119 条等半径与 120 条相切",
+      "start": 7.65,
+      "end": 12.8
+    },
+    {
+      "id": "E02K-05",
+      "group": "bulkconstraints",
+      "title": "关闭约束符号，查看线段与圆的相切位置。隐藏符号不改变约束",
+      "start": 12.8,
+      "end": 15.2
+    },
+    {
+      "id": "E02K-06",
+      "group": "bulkconstraints",
+      "title": "重复全选并完成。确认没有新增或重复的约束",
+      "start": 15.2,
+      "end": 20.15
+    },
+    {
+      "id": "E02K-07",
+      "group": "bulkconstraints",
+      "title": "一次撤销全部 358 条约束，重做后恢复。重新显示约束符号",
+      "start": 20.15,
+      "end": 25.05
+    },
+    {
+      "id": "E02K-08",
+      "group": "bulkconstraints",
+      "title": "另存为 Grid-120，关闭后从树中重开。核对图元、约束和相切误差",
+      "start": 25.05,
+      "end": 46.55
+    },
+    {
+      "id": "E02K-09",
+      "group": "bulkconstraints",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 46.55,
+      "end": 50.5
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 #pragma once
+#include "SketchConstraintIndex.h"
 #include "SketchTangency.h"
 #include <QList>
 #include <QMap>
@@ -31,6 +32,7 @@ template <class Key> class Components {
   }
 
 public:
+  bool connected(Key a, Key b) { return root(a) == root(b); }
   bool join(Key a, Key b) {
     a = root(a);
     b = root(b);
@@ -41,9 +43,11 @@ public:
   }
 };
 
-inline QList<SketchConstraint> infer(const SketchDocument &doc,
-                                     const QSet<int> &selection,
-                                     const Options &options) {
+namespace detail {
+inline QList<SketchConstraint> inferPairs(const SketchDocument &doc,
+                                          const QSet<int> &selection,
+                                          const Options &options,
+                                          bool indexed) {
   using T = SketchConstraintType;
   using R = SketchPointRole;
   using E = SketchEntityType;
@@ -120,8 +124,73 @@ inline QList<SketchConstraint> infer(const SketchDocument &doc,
       boxes.append(
           QRectF(spline::point(e->p1), spline::point(e->p2)).normalized());
   }
-  for (int i = 0; i < selected.size(); ++i)
-    for (int j = i + 1; j < selected.size(); ++j) {
+  CandidateIndex spatial, directions, sizes;
+  auto pointBox = [](double x, double y) { return QRectF(x, y, 0, 0); };
+  // Double the angle so that reversed lines coincide and perpendicular
+  // lines are antipodal. The chord length is twice the sine of the angle.
+  auto direction = [](const SketchEntity &e) {
+    const double theta = 2 * std::atan2(e.p2.y - e.p1.y, e.p2.x - e.p1.x);
+    return QPointF(std::cos(theta), std::sin(theta));
+  };
+  const bool angles = options.parallel || options.perpendicular;
+  const bool nearby =
+      options.coincident || options.tangent || options.concentric;
+  if (indexed) {
+    for (int i = 0; i < selected.size(); ++i) {
+      const auto &e = *selected[i];
+      if (nearby)
+        spatial.add(boxes[i], i);
+      if (angles && e.type == E::Line) {
+        const auto p = direction(e);
+        directions.add(pointBox(p.x(), p.y()), i);
+      }
+      if (options.equalRadius && tangency::circular(e.type))
+        sizes.add(pointBox(e.radius, 0), i);
+    }
+    spatial.build();
+    directions.build();
+    sizes.build();
+  }
+
+  std::vector<int> candidates;
+  for (int i = 0; i < selected.size(); ++i) {
+    candidates.clear();
+    const auto &e = *selected[i];
+    if (!indexed) {
+      for (int j = i + 1; j < selected.size(); ++j)
+        candidates.push_back(j);
+    } else {
+      // Conservatively pad the broad phase only. The original tests below
+      // still decide acceptance, including for zero tolerances.
+      const auto &box = boxes[i];
+      const double pad =
+          1.e-13 * std::max({1., std::abs(box.left()), std::abs(box.right()),
+                             std::abs(box.top()), std::abs(box.bottom())});
+      spatial.collect(box, eps + pad, i, candidates,
+                      [](int, int) { return false; });
+      if (angles && e.type == E::Line) {
+        const auto p = direction(e);
+        auto same = [&](int a, int b) {
+          return axes.connected(selected[a]->id, selected[b]->id);
+        };
+        if (options.parallel)
+          directions.collect(pointBox(p.x(), p.y()), 2 * sine + 1.e-13, i,
+                             candidates, same);
+        if (options.perpendicular)
+          directions.collect(pointBox(-p.x(), -p.y()), 2 * sine + 1.e-13, i,
+                             candidates, same);
+      }
+      if (options.equalRadius && tangency::circular(e.type))
+        sizes.collect(
+            pointBox(e.radius, 0), eps + pad, i, candidates, [&](int a, int b) {
+              return radii.connected(selected[a]->id, selected[b]->id);
+            });
+      // Preserve the original pair order for constraint creation and undo.
+      std::sort(candidates.begin(), candidates.end());
+      candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                       candidates.end());
+    }
+    for (int j : candidates) {
       const auto &a = *selected[i], &b = *selected[j];
       if (a.type == E::Spline || b.type == E::Spline) {
         const auto &u = boxes[i], &v = boxes[j];
@@ -197,6 +266,14 @@ inline QList<SketchConstraint> infer(const SketchDocument &doc,
           tangency::accepts(curve, nx, ny))
         add(T::TangentLineCircle, line.id, curve.id);
     }
+  }
   return result;
+}
+} // namespace detail
+
+inline QList<SketchConstraint> infer(const SketchDocument &doc,
+                                     const QSet<int> &selection,
+                                     const Options &options) {
+  return detail::inferPairs(doc, selection, options, selection.size() > 24);
 }
 } // namespace gmp::auto_constraints
