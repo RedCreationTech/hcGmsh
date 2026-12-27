@@ -1,0 +1,153 @@
+{
+  "movie": "E03M.mp4",
+  "sha256": "8aed027a63962a52796fd9c5e27a0965eb3afaf4d977405b42031394c56f4baa",
+  "groups": [
+    {
+      "id": "interiorcycle",
+      "title": "穿透选面",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03M-01",
+      "group": "interiorcycle",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E03M-02",
+      "group": "interiorcycle",
+      "title": "绘制半径 20 mm 的圆，拉伸 48 mm",
+      "start": 2.4,
+      "end": 7.65
+    },
+    {
+      "id": "E03M-03",
+      "group": "interiorcycle",
+      "title": "从实体生成壳，检查圆柱侧面和两个平端面",
+      "start": 7.65,
+      "end": 11.45
+    },
+    {
+      "id": "E03M-04",
+      "group": "interiorcycle",
+      "title": "新建 30 × 30 mm 的方形截面，拉伸 48 mm 作为实体",
+      "start": 11.45,
+      "end": 18.75
+    },
+    {
+      "id": "E03M-05",
+      "group": "interiorcycle",
+      "title": "创建独立壳实例。沿 X、Y、Z 分别缩放 1.5、0.75、1.25",
+      "start": 18.75,
+      "end": 24.95
+    },
+    {
+      "id": "E03M-06",
+      "group": "interiorcycle",
+      "title": "装入独立实体，向 X 正向平移 70 mm",
+      "start": 24.95,
+      "end": 29.3
+    },
+    {
+      "id": "E03M-07",
+      "group": "interiorcycle",
+      "title": "选方块实例，以局部 XY 平面偏移 24 mm 切成两个体",
+      "start": 29.3,
+      "end": 31.7
+    },
+    {
+      "id": "E03M-08",
+      "group": "interiorcycle",
+      "title": "创建 Mixed，默认仅外部、最近优先。先选椭圆柱侧壁",
+      "start": 31.7,
+      "end": 34.1
+    },
+    {
+      "id": "E03M-09",
+      "group": "interiorcycle",
+      "title": "切换到仅内部，Shift 加选切面。检查之前选中的壳面仍在",
+      "start": 34.1,
+      "end": 36.5
+    },
+    {
+      "id": "E03M-10",
+      "group": "interiorcycle",
+      "title": "Ctrl 减去切面，改为内外全部，关闭最近优先",
+      "start": 36.5,
+      "end": 38.9
+    },
+    {
+      "id": "E03M-11",
+      "group": "interiorcycle",
+      "title": "中心视线经过两条棱，候选五面。向右移动后只穿过三面",
+      "start": 38.9,
+      "end": 41.3
+    },
+    {
+      "id": "E03M-12",
+      "group": "interiorcycle",
+      "title": "Shift 单击，逐个预览三个候选面。按 Esc 返回原选区",
+      "start": 41.3,
+      "end": 43.7
+    },
+    {
+      "id": "E03M-13",
+      "group": "interiorcycle",
+      "title": "再次 Shift 单击，右键选下一个。按中键确认内部面",
+      "start": 43.7,
+      "end": 46.5
+    },
+    {
+      "id": "E03M-14",
+      "group": "interiorcycle",
+      "title": "再按中键完成。含内部面时只有单侧，单独翻转切面",
+      "start": 46.5,
+      "end": 49.85
+    },
+    {
+      "id": "E03M-15",
+      "group": "interiorcycle",
+      "title": "重开，双击 Mixed。棕色保留原侧，点紫色反选两个面",
+      "start": 49.85,
+      "end": 55.45
+    },
+    {
+      "id": "E03M-16",
+      "group": "interiorcycle",
+      "title": "再次重开，确认反选结果，构建装配并核对相邻实体数",
+      "start": 55.45,
+      "end": 58.4
+    },
+    {
+      "id": "E03M-17",
+      "group": "interiorcycle",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 58.4,
+      "end": 61.2
+    },
+    {
+      "id": "E03M-18",
+      "group": "interiorcycle",
+      "title": "在 Top 引用源模型，上移 12 mm，绕 Z 轴旋转 90°",
+      "start": 61.2,
+      "end": 69.4
+    },
+    {
+      "id": "E03M-19",
+      "group": "interiorcycle",
+      "title": "生成三维网格，核对侧壁、共享切面和两侧实体单元",
+      "start": 69.4,
+      "end": 72.65
+    },
+    {
+      "id": "E03M-20",
+      "group": "interiorcycle",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 72.65,
+      "end": 76.65
+    }
+  ]
+}

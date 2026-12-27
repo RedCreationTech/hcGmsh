@@ -38,7 +38,9 @@
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
+#include <vtkPoints.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkProp3DCollection.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkTransform.h>
@@ -257,6 +259,13 @@ struct Handles : QWidget {
   QPointF center;
   bool shown = false;
   std::optional<QRectF> box;
+  std::optional<QPointF> ambiguity;
+  void showAmbiguity(std::optional<QPointF> at = {}) {
+    if (ambiguity == at)
+      return;
+    ambiguity = at;
+    update();
+  }
   std::optional<QLineF> arrow;
   explicit Handles(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -266,6 +275,14 @@ struct Handles : QWidget {
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    if (ambiguity) {
+      p.save();
+      p.setPen(QPen(Qt::white, 1.2));
+      p.setBrush(Qt::black);
+      for (int i : {0, 1, 2})
+        p.drawEllipse(*ambiguity + QPointF(14 + i * 6, 9), 2.6, 2.6);
+      p.restore();
+    }
     if (box) {
       p.setPen(QPen(QColor("#ffdb55"), 1.5, Qt::DashLine));
       p.setBrush(QColor(255, 205, 0, 30));
@@ -336,6 +353,26 @@ class AssemblyWorkflow final : public QObject {
   int candidate = 0;
   Qt::KeyboardModifiers pickMods;
   QWidget *cycleBar;
+  QPointer<QToolButton> closestFace;
+  QList<int> faceChoices, hoveredFaces;
+  void selectFace(int row, Qt::KeyboardModifiers mods) {
+    clearCandidates();
+    auto item = localList->item(row);
+    {
+      QSignalBlocker guard(localList);
+      if (!(mods & (Qt::ShiftModifier | Qt::ControlModifier)))
+        localList->clearSelection();
+      item->setSelected(!(mods & Qt::ControlModifier));
+    }
+    localList->scrollToItem(item);
+    showLocalSelection();
+  }
+  void candidateMenu(QPoint pos) {
+    QMenu options(w);
+    for (auto b : cycleBar->findChildren<QPushButton *>())
+      options.addAction(b->text(), b, &QPushButton::click);
+    options.exec(pos);
+  }
   void hoverInstances(const QStringList &ids) {
     if (preselected == ids)
       return;
@@ -354,9 +391,18 @@ class AssemblyWorkflow final : public QObject {
   }
   void clearCandidates() {
     candidates.clear();
+    faceChoices.clear();
+    hoveredFaces.clear();
+    overlay->showAmbiguity();
     cycleBar->hide();
   }
   void cycle(int direction) {
+    if (!faceChoices.isEmpty()) {
+      candidate =
+          (candidate + direction + faceChoices.size()) % faceChoices.size();
+      showLocalSelection();
+      return;
+    }
     if (candidates.empty())
       return;
     candidate = (candidate + direction + candidates.size()) % candidates.size();
@@ -380,6 +426,8 @@ class AssemblyWorkflow final : public QObject {
     selectedMessage();
   }
   void confirmCandidate() {
+    if (!faceChoices.isEmpty())
+      return selectFace(faceChoices[candidate], pickMods);
     if (!candidates.empty())
       selectInstance(candidates[candidate], pickMods);
   }
@@ -725,6 +773,19 @@ class AssemblyWorkflow final : public QObject {
       const bool boundary = item->data(Qt::UserRole + 3).isValid();
       it.key()->SetVisibility(!boundary || !item->isHidden() || chosen);
       auto paint = it.key()->GetProperty();
+      const bool preview = !faceChoices.isEmpty()
+                               ? faceChoices[candidate] == it.value()
+                               : hoveredFaces.contains(it.value());
+      if (closestFace)
+        paint->SetEdgeVisibility(preview);
+      if (preview) {
+        paint->SetEdgeColor(1., .85, .1);
+        paint->SetLineWidth(2.);
+        paint->LightingOff();
+        paint->SetColor(1., .9, .2);
+        paint->SetOpacity(1.);
+        continue;
+      }
       if (pickingSide()) {
         const bool sided = chosen && item->data(FaceOwners) != 1;
         it.key()->SetVisibility(true);
@@ -765,13 +826,28 @@ class AssemblyWorkflow final : public QObject {
         paint->SetColor(1., .58, .08);
       else
         paint->SetColor(.29, .57, .82);
-      paint->SetOpacity(chosen             ? 1.
-                        : item->isHidden() ? .08
-                        : boundary         ? .62
-                                           : .28);
+      paint->SetOpacity(!faceChoices.isEmpty() ? .10
+                        : chosen               ? 1.
+                        : item->isHidden()     ? .08
+                        : boundary             ? .62
+                                               : .28);
     }
     v->render_window_->Render();
     w->statusBar()->clearMessage();
+    if (!faceChoices.isEmpty()) {
+      say(QString("候选 %1 / %2 · %3 · 中键确认")
+              .arg(candidate + 1)
+              .arg(faceChoices.size())
+              .arg(localList->item(faceChoices[candidate])->text()));
+      return;
+    }
+    if (!hoveredFaces.isEmpty()) {
+      say(hoveredFaces.size() == 1
+              ? "预选 · " + localList->item(hoveredFaces.first())->text()
+              : QString("预选 … %1 个候选面 · 单击逐个确认")
+                    .arg(hoveredFaces.size()));
+      return;
+    }
     int selectedCount = 0, exterior = 0, shells = 0;
     for (int i = 0; i < localList->count(); ++i) {
       auto row = localList->item(i);
@@ -786,6 +862,11 @@ class AssemblyWorkflow final : public QObject {
     if (pickingSide()) {
       QString message = flipSide->isChecked() ? "点选要翻转的面，再选择颜色"
                                               : "选择表面的一侧";
+      if (shells && selectedCount > shells + exterior && !flipSide->isChecked())
+        message =
+            QString("壳面 %1，内部面 %2 · 请选择同一种颜色，内部面仅选一侧")
+                .arg(shells)
+                .arg(selectedCount - shells - exterior);
       if (exterior) {
         if (!flipSide->isChecked() && shells + exterior == selectedCount)
           message = "选择壳面的一侧";
@@ -934,6 +1015,10 @@ class AssemblyWorkflow final : public QObject {
     handles();
   }
   void closeForm() {
+    if (closestFace) {
+      clearCandidates();
+      closestFace = nullptr;
+    }
     if (sideBar) {
       sideBar->hide();
       sideBar->deleteLater();
@@ -1846,10 +1931,59 @@ class AssemblyWorkflow final : public QObject {
     owner->setObjectName("surfaceOwner");
     owner->addItem("全部可见实例");
     l->addWidget(owner);
-    auto filterFace = new QComboBox;
+    auto tools = new QToolBar("选择");
+    tools->setObjectName("surfaceSelectionToolbar");
+    l->addWidget(tools);
+    auto filterFace = new QToolButton;
+    tools->addWidget(filterFace);
     filterFace->setObjectName("surfaceFilter");
-    filterFace->addItems({"全部面", "实体外表面", "内部面", "壳面"});
-    l->addWidget(filterFace);
+    filterFace->setPopupMode(QToolButton::InstantPopup);
+    filterFace->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    auto positions = new QMenu(filterFace);
+    filterFace->setMenu(positions);
+    auto choices = new QActionGroup(filterFace);
+    enum Position { All, SolidExterior, Interior, Shell, Exterior };
+    auto option = [&](Position mode, QString title) {
+      QPixmap image(36, 36);
+      image.setDevicePixelRatio(2);
+      image.fill(Qt::transparent);
+      QPainter pen(&image);
+      pen.setRenderHint(QPainter::Antialiasing);
+      const QColor ink("#1e699e"), accent("#cd580c"), muted("#99a6b2");
+      pen.setPen(QPen(mode == Interior ? muted : ink, 1.6));
+      if (mode == Shell)
+        pen.drawPolyline(QPolygonF{{2, 13}, {6, 5}, {12, 13}, {16, 5}});
+      else
+        pen.drawRoundedRect(QRectF(2, 2, 14, 14), 2, 2);
+      if (mode != Shell) {
+        pen.setPen(QPen(mode == Interior || mode == All ? accent : muted, 2,
+                        Qt::DashLine));
+        pen.drawLine(3, 9, 15, 9);
+      }
+      pen.end();
+      auto a = positions->addAction(QIcon(image), title);
+      a->setData(int(mode));
+      a->setCheckable(true);
+      choices->addAction(a);
+      if (mode == Exterior) {
+        a->setChecked(true);
+        filterFace->setDefaultAction(a);
+      }
+    };
+    option(Exterior, "仅外部");
+    option(Interior, "仅内部");
+    option(All, "内外全部");
+    positions->addSeparator();
+    option(Shell, "仅壳面");
+    option(SolidExterior, "仅实体外表面");
+    tools->addSeparator();
+    closestFace = new QToolButton;
+    closestFace->setObjectName("surfaceClosest");
+    closestFace->setText("最近优先");
+    closestFace->setToolTip("仅选离屏幕最近的面。关闭后可逐个选择重叠面");
+    closestFace->setCheckable(true);
+    closestFace->setChecked(true);
+    tools->addWidget(closestFace);
     auto faces = new QListWidget;
     faces->setObjectName("surfaceFaces");
     faces->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -1946,21 +2080,33 @@ class AssemblyWorkflow final : public QObject {
     localList = faces;
     render(false);
     auto refresh = [this, faces, owner, filterFace] {
+      if (localList != faces)
+        return;
+      clearCandidates();
+      const int mode = filterFace->defaultAction()->data().toInt();
       for (int i = 0; i < faces->count(); ++i) {
         auto row = faces->item(i);
         const int count = row->data(FaceOwners).toInt();
-        row->setHidden((owner->currentIndex() > 0 &&
-                        row->data(Qt::UserRole + 5) != owner->currentIndex()) ||
-                       (filterFace->currentIndex() != 0 &&
-                        filterFace->currentIndex() != (count ? count : 3)));
+        row->setHidden(
+            (owner->currentIndex() > 0 &&
+             row->data(Qt::UserRole + 5) != owner->currentIndex()) ||
+            (mode == Exterior
+                 ? count > 1
+                 : mode != All && mode != (count ? count : int(Shell))));
       }
       showLocalSelection();
     };
-    connect(filterFace, &QComboBox::currentIndexChanged, form, refresh);
+    connect(choices, &QActionGroup::triggered, form, [=](QAction *action) {
+      filterFace->setDefaultAction(action);
+      refresh();
+    });
+    connect(closestFace, &QToolButton::toggled, form, refresh);
     connect(owner, &QComboBox::currentIndexChanged, form, refresh);
     connect(faces, &QListWidget::itemSelectionChanged, form, [this, faces] {
-      if (localList == faces)
+      if (localList == faces) {
+        clearCandidates();
         showLocalSelection();
+      }
     });
     sideBar = new QWidget(prompt);
     auto bar = new QHBoxLayout(sideBar);
@@ -1993,6 +2139,9 @@ class AssemblyWorkflow final : public QObject {
     connect(flipSide, &QPushButton::clicked, form,
             [this] { showLocalSelection(); });
     auto commit = [=](QString choice) {
+      if (!faceChoices.isEmpty())
+        return confirmCandidate();
+      clearCandidates();
       check(project == w->model_session_.session_id() &&
                 baseline == w->model_session_.revision(),
             "模型已改变，请重新选择");
@@ -2061,11 +2210,20 @@ class AssemblyWorkflow final : public QObject {
     selectSide(both, "Both");
     finish(l, [=](bool) { commit({}); });
     form->findChild<QPushButton *>("instanceOk")->setText("完成");
-    showLocalSelection();
     int expected = 0;
     for (const auto &values : existing)
       expected += values.toStringList().size();
-    if (expected != faces->selectedItems().size()) {
+    const auto restored = faces->selectedItems();
+    const bool includesInterior =
+        std::any_of(restored.cbegin(), restored.cend(),
+                    [](auto row) { return row->data(FaceOwners) == 2; });
+    if (includesInterior) {
+      for (auto a : choices->actions())
+        if (a->data() == int(All))
+          a->trigger();
+    } else
+      refresh();
+    if (expected != restored.size()) {
       faces->clearSelection();
       say("原表面含隐藏或失效的面，请重新选择全部成员或取消", true);
     }
@@ -2864,7 +3022,7 @@ class AssemblyWorkflow final : public QObject {
     update();
   }
   QString hit(QPointF p, Vec *location = nullptr, QStringList *all = nullptr,
-              int *localRow = nullptr) {
+              int *localRow = nullptr, QList<int> *through = nullptr) {
     auto size = v->render_window_->GetSize();
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(localRow && localList &&
@@ -2874,6 +3032,26 @@ class AssemblyWorkflow final : public QObject {
     picker->Pick(p.x() * size[0] / v->vtk_widget_->width(),
                  size[1] - 1 - p.y() * size[1] / v->vtk_widget_->height(), 0,
                  scene);
+    if (through) {
+      // VTK reports intersections in prop order, not in depth order.
+      auto props = picker->GetProp3Ds();
+      auto points = picker->GetPickedPositions();
+      QList<QPair<double, int>> ordered;
+      props->InitTraversal();
+      vtkIdType i = 0;
+      while (auto prop = props->GetNextProp3D()) {
+        auto point = points->GetPoint(i++);
+        auto actor = vtkActor::SafeDownCast(prop);
+        if (!localRows.contains(actor))
+          continue;
+        scene->SetWorldPoint(point[0], point[1], point[2], 1.);
+        scene->WorldToDisplay();
+        ordered.append({scene->GetDisplayPoint()[2], localRows.value(actor)});
+      }
+      std::sort(ordered.begin(), ordered.end());
+      for (const auto &entry : ordered)
+        through->append(entry.second);
+    }
     if (location) {
       auto q = picker->GetPickPosition();
       *location = {q[0], q[1], q[2]};
@@ -3013,7 +3191,10 @@ class AssemblyWorkflow final : public QObject {
     }
     if (event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-      if (!candidates.empty()) {
+      if (!faceChoices.isEmpty()) {
+        clearCandidates();
+        showLocalSelection();
+      } else if (!candidates.empty()) {
         clearCandidates();
         safe([&] {
           render(false);
@@ -3022,6 +3203,11 @@ class AssemblyWorkflow final : public QObject {
       } else
         safe([&] { group ? escapeGroup() : cancelStep(); });
       return true;
+    }
+    if (!hoveredFaces.isEmpty() && event->type() == QEvent::Leave) {
+      overlay->showAmbiguity();
+      hoveredFaces.clear();
+      showLocalSelection();
     }
     if (group && candidates.empty() && event->type() == QEvent::Leave) {
       hoverInstances({});
@@ -3039,6 +3225,46 @@ class AssemblyWorkflow final : public QObject {
           flipSurface(localList->item(row));
       }
       return e->button() == Qt::LeftButton || e->button() == Qt::MiddleButton;
+    }
+    if (closestFace && !pickingSide() && !(e->modifiers() & Qt::AltModifier)) {
+      if (!faceChoices.isEmpty()) {
+        if (e->type() == QEvent::MouseButtonPress) {
+          if (e->button() == Qt::RightButton)
+            candidateMenu(e->globalPosition().toPoint());
+          else if (e->button() == Qt::MiddleButton)
+            confirmCandidate();
+        }
+        return true;
+      }
+      const bool hover = e->type() == QEvent::MouseMove && !e->buttons();
+      if (hover || (e->type() == QEvent::MouseButtonPress &&
+                    e->button() == Qt::LeftButton)) {
+        int row = -1;
+        QList<int> rows;
+        hit(e->position(), nullptr, nullptr, &row,
+            closestFace->isChecked() ? nullptr : &rows);
+        if (rows.empty() && row >= 0)
+          rows.append(row);
+        if (hover && rows.size() > 1)
+          overlay->showAmbiguity(e->position());
+        else
+          overlay->showAmbiguity();
+        if (hover) {
+          if (rows != hoveredFaces) {
+            hoveredFaces = rows;
+            showLocalSelection();
+          }
+        } else if (rows.size() > 1) {
+          hoveredFaces.clear();
+          faceChoices = rows;
+          pickMods = e->modifiers();
+          candidate = 0;
+          cycleBar->show();
+          showLocalSelection();
+        } else if (!rows.empty())
+          selectFace(rows.first(), e->modifiers());
+        return true;
+      }
     }
     if (localList && !(e->modifiers() & Qt::AltModifier)) {
       if (e->type() == QEvent::MouseButtonPress &&
@@ -3097,10 +3323,7 @@ class AssemblyWorkflow final : public QObject {
     if (!candidates.empty()) {
       if (e->type() == QEvent::MouseButtonPress &&
           e->button() == Qt::RightButton) {
-        QMenu options;
-        for (auto b : cycleBar->findChildren<QPushButton *>())
-          options.addAction(b->text(), b, &QPushButton::click);
-        options.exec(e->globalPosition().toPoint());
+        candidateMenu(e->globalPosition().toPoint());
       }
       return true;
     }

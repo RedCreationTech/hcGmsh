@@ -11,8 +11,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1] / "docs/p0-e03l"
 
 
-def mesh():
-    data = (ROOT / "mixed.msh").read_text(encoding="utf-8")
+def read_elements(folder):
+    data = (folder / "mixed.msh").read_text(encoding="utf-8")
 
     def section(name):
         lines = data.split("$" + name + "\n", 1)[1].split("$End" + name, 1)[0].splitlines()
@@ -25,16 +25,26 @@ def mesh():
     nodes = {int(k): (float(x), float(y), float(z))
              for k, x, y, z in map(str.split, section("Nodes"))}
 
+    return labels, nodes, section("Elements")
+
+
+def on_wall(point):
+    x, y, z = point
+    return abs(math.hypot(x / 15, y / 30) - 1) < 1e-5 and 12 - 1e-5 <= z <= 72 + 1e-5
+
+
+def mesh():
+    labels, nodes, elements = read_elements(ROOT)
+
     def wall(i):
-        x, y, z = nodes[i]
-        return abs(math.hypot(x / 15, y / 30) - 1) < 1e-5 and 12 - 1e-5 <= z <= 72 + 1e-5
+        return on_wall(nodes[i])
 
     def top(i):
         x, y, z = nodes[i]
         return abs(z - 60) < 1e-5 and abs(x) <= 15 + 1e-5 and abs(y - 70) <= 15 + 1e-5
 
     expected, mixed = Counter(), Counter()
-    for line in section("Elements"):
+    for line in elements:
         _, kind, count, *fields = map(int, line.split())
         if kind not in (2, 3) or not count:
             continue
@@ -58,24 +68,19 @@ def mesh():
         print(f"Mixed mesh PASS {len(faces)} polygons of size {size}, {len(points)} nodes")
 
 
-def capture():
-    timeline = json.loads((ROOT / "timeline.json").read_text(encoding="utf-8"))
-    movie = ROOT / "E03L.mp4"
+def check_video(folder, batch, samples, cases):
+    timeline = json.loads((folder / "timeline.json").read_text(encoding="utf-8"))
+    movie = folder / f"{batch}.mp4"
     if hashlib.sha256(movie.read_bytes()).hexdigest() != timeline["sha256"]:
         raise ValueError("MP4 does not match its cue sheet")
     rows = {row["id"]: row for row in timeline["rows"]}
-    # The same three viewport locations before and after saving the opposite side.
-    # The unselected end cap is translucent, revealing the reverse of the wall.
-    samples = [(770, 398), (770, 285), (932, 400)]
     checks = {
         "brown": lambda r, g, b: r > g + 45 and g > b + 25 and g < 115,
         "purple": lambda r, g, b: b > r + 20 and r > g + 45,
+        "yellow": lambda r, g, b: r > 175 and g > 150 and g > b + 75,
         "orange": lambda r, g, b: r > g + 35 and g > b + 45 and g > 125,
     }
-    for cue, offset, colors in [
-        ("E03L-08", .75, ("brown", "purple", "orange")),
-        ("E03L-10", -1.65, ("purple", "brown", "orange")),
-    ]:
+    for cue, offset, colors in cases:
         time = rows[cue]["start" if offset > 0 else "end"] + offset
         frame = subprocess.check_output([
             "ffmpeg", "-v", "error", "-ss", str(time), "-i", str(movie),
@@ -91,7 +96,18 @@ def capture():
                     hits += checks[color](*frame[i:i + 3])
             if hits < 140:
                 raise ValueError(f"Expected {color} at ({x}, {y}) at {time:.2f}s, matched {hits}/169")
-        print(f"Mixed capture PASS {cue} at {time:.2f}s", *colors)
+        label = "Mixed" if batch == "E03L" else batch
+        print(f"{label} capture PASS {cue} at {time:.2f}s", *colors)
+
+
+def capture():
+    # The same three viewport locations before and after saving the opposite side.
+    # The unselected end cap is translucent, revealing the reverse of the wall.
+    samples = [(770, 398), (770, 285), (932, 400)]
+    check_video(ROOT, "E03L", samples, [
+        ("E03L-08", .75, ("brown", "purple", "orange")),
+        ("E03L-10", -1.65, ("purple", "brown", "orange")),
+    ])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,20 @@
+part_ui_e03_interior_cycle
+E03M PASS edge ray 5 faces, offset ray 3 faces, nearest X=85 and farthest Y=15
+E03M PASS previous, escape, right-click next to internal face 2/3
+E03M PASS MCP shell/internal Front Back
+E03M PASS MCP shell/internal Front Back
+E03M PASS MCP shell/internal Back Front
+E03M PASS MCP shell/internal Back Front
+E03M PASS shell and interior face with 0 and 2 adjacent volumes
+MCP 只读自测通过 · 握手、工具清单、会话和 13 个对象一致 · 版本 9
+E03M PASS shell and interior face with 0 and 2 adjacent volumes
+E03M PASS nested mesh, wall nodes 737 internal nodes 81
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_e03_interior_cycle PASS
+1/1 Test #4: gmp_project_store ................   Passed    0.41 sec
+Interior mesh PASS 64 quads shared by both layers (81 nodes), 1400 shell triangles (737 nodes)
+E03M capture PASS E03M-14 at 47.20s brown brown
+E03M capture PASS E03M-14 at 48.70s brown purple
+E03M capture PASS E03M-12 at 41.75s yellow
+E03M capture PASS E03M-12 at 42.25s yellow
+E03M capture PASS E03M-13 at 45.60s yellow

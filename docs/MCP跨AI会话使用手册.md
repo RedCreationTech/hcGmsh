@@ -596,6 +596,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 预期第一次为 Both，后两次为 Back。实体顶面方向固定，仍计入两个选中面。切换 Top 后重新查询 Assembly，确认引用源模型。继承表面的几何成员请用复测页的网格脚本检查，方向以源模型中的 Mixed 为准。
 
+### AP　核对壳面与内部面各自保存的方向
+
+按 [E03M 穿透轮选](p0-e03m/verification.md)操作，在翻转切面并保存后执行一次。重开反选两面、再次保存重开后，在源模型内再执行一次。
+
+> 只读调用 cae_session_get 和 cae_model_read，读取 Assembly 与 Selections 中的 Mixed。按实例 ID 和完整面引用连接 instance_regions 和 surface_sides。将带 @shell: 的壳面和带 @inner: 的切面分别列出，确认各有且只有一个方向，且都未使用 Both。不要修改模型或提交作业。
+
+第一次壳面为 Front，内部面为 Back，第二次应依次为 Back 和 Front。这些值以源面方向为基准。切换 Top 后重新获取会话并确认 Assembly 引用源模型。上下两层是否共用节点，另用复测手册中的网格脚本验证。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接
