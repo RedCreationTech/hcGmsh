@@ -371,7 +371,9 @@ def convert(odb, target):
     with target.open("xb") as f:
         db.write(f, records())
     return dict(steps=steps, tensor_fields=[k for k, v in specs.items() if v[4]],
-                systems=cartesian_systems(odb.rootAssembly) if any(v[4] for v in specs.values()) else {},
+                nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
+                systems=cartesian_systems(odb.rootAssembly) if any(v[4] or (v[0] and v[2])
+                                                                 for v in specs.values()) else {},
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))
 

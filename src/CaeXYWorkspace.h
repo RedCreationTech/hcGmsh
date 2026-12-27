@@ -77,7 +77,12 @@ class CaeXYWorkspace final : public QObject {
     QString name;
     tensor::Target target;
   };
-  QMap<QString, Transform> tensorFrames;
+  QMap<QString, Transform> displayFrames;
+  struct SessionFrame {
+    std::array<double, 3> origin;
+    tensor::Basis basis;
+  };
+  QMap<QString, QMap<QString, SessionFrame>> sessionFrames;
   QPointer<QDialog> resultDialog;
   QMap<QString, history::ComplexSamples> liveComplex;
   QString applyNumericForm(history::NumericForm form);

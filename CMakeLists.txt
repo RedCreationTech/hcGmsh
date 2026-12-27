@@ -203,6 +203,7 @@ add_executable(gmp_ise
   src/CaeAnimation.cpp
   src/CaeXYHistory.cpp
   src/CaeFieldToolbar.cpp
+  src/CaeSessionAxes.cpp
   src/CaeSymbolPlot.cpp
   src/CaeTensorSymbols.cpp
   src/CaeShapePlot.cpp

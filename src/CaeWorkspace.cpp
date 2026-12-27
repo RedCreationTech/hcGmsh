@@ -7514,6 +7514,15 @@ public:
       return switchModel(name);
     });
     modelMenu();
+    auto axesMenu = tools->addMenu("坐标系");
+    auto createAxes = axesMenu->addAction("创建…");
+    createAxes->setObjectName("createSessionAxes");
+    connect(createAxes, &QAction::triggered, panes,
+            &CaeViewports::createCoordinateSystem);
+    auto hideAxes = axesMenu->addAction("隐藏");
+    hideAxes->setObjectName("hideSessionAxes");
+    connect(hideAxes, &QAction::triggered, panes,
+            [this] { panes->showCoordinateSystem(w->viewer_, {}); });
     auto resultMenu = w->menuBar()->addMenu("结果");
     auto frameAction = resultMenu->addAction("步 / 帧…");
     frameAction->setObjectName("resultStepFrameAction");
@@ -7532,10 +7541,13 @@ public:
     auto options = resultMenu->addAction("选项…");
     options->setObjectName("resultOptionsAction");
     connect(options, &QAction::triggered, this, [this] {
+      if (panes->coordinateDialog)
+        panes->coordinateDialog->reject();
       auto odb = panes->odbFiles.value(w->viewer_->current_file());
       w->cae_xy_->resultOptions(odb ? odb->params : QVariantMap{});
     });
     auto updateMenu = [=](int tab) {
+      axesMenu->menuAction()->setVisible(tab == 11);
       fields->setVisible(tab == 11);
       resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);
     };

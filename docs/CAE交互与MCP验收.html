@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06u/E06U.mp4">E06U　局部坐标与工程剪切应变</a><small><a href="p0-e06u/index.html" aria-label="E06U 分章播放">分章播放</a></small></span><span><a href="p0-e06t/E06T.mp4">E06T　复数应力与谐波主方向</a><small><a href="p0-e06t/index.html" aria-label="E06T 分章播放">分章播放</a></small></span><span><a href="p0-e06s/E06S.mp4">E06S　张量符号与主应力方向</a><small><a href="p0-e06s/index.html" aria-label="E06S 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06v/E06V.mp4">E06V　固定坐标系与节点矢量变换</a><small><a href="p0-e06v/index.html" aria-label="E06V 分章播放">分章播放</a></small></span><span><a href="p0-e06u/E06U.mp4">E06U　局部坐标与工程剪切应变</a><small><a href="p0-e06u/index.html" aria-label="E06U 分章播放">分章播放</a></small></span><span><a href="p0-e06t/E06T.mp4">E06T　复数应力与谐波主方向</a><small><a href="p0-e06t/index.html" aria-label="E06T 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -481,6 +481,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>依照 <a href="p0-e06u/index.html#E06U-01">E06U 00:00.00～00:53.90</a> 使用带局部方向和直角基准系的等效真实 ODB，切换默认、全局及指定坐标系。视频为模拟接口</td>
 <td><a href="p0-e06u/verification.md">复测与解析值</a>核对工程剪切、直接分量及主轴，指定轴变化时物理主方向不变。复核名称筛选、取消、切帧、读取失败恢复和 MCP</td>
 </tr>
+<tr>
+<td>87</td>
+<td>依照 <a href="p0-e06v/index.html#E06V-01">E06V 00:00.00～01:10.75</a> 使用含节点位移和复反力的等效真实 ODB，键入三点并在四倍变形图中拾取节点。视频为模拟接口</td>
+<td><a href="p0-e06v/verification.md">复测与解析值</a>核对真实原点、固定轴、变换分量和空间箭头。检查比例与谐波动画、取消和恢复及 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -497,7 +502,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～86 逐行复制</td>
+<td>01～87 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -792,7 +797,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06t/E06T.mp4">整片播放</a>　<a href="p0-e06t/timeline.json">时间索引</a></small></article><article><span>E06U</span><h2>局部坐标与工程剪切应变</h2>
         <small>1 章　·　14 段　·　约 00:54</small>
         <p>双实例模拟 ODB。按局部、全局和指定直角轴查看张量，复核主方向、复应力和失败恢复。</p><a href="p0-e06u/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06u/E06U.mp4">整片播放</a>　<a href="p0-e06u/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06u/E06U.mp4">整片播放</a>　<a href="p0-e06u/timeline.json">时间索引</a></small></article><article><span>E06V</span><h2>固定坐标系与节点矢量变换</h2>
+        <small>1 章　·　17 段　·　约 01:11</small>
+        <p>键入坐标或拾取变形节点建立固定直角轴。用模拟 ODB 核对位移、复反力、符号方向和动画。</p><a href="p0-e06v/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06v/E06V.mp4">整片播放</a>　<a href="p0-e06v/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1246,6 +1254,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>模拟 ODB 的工程剪切、局部方向与复应力。两实例六帧、12 个显示状态、56 对箭头、错误方向回退及 MCP 已验。真实 ODB 待核。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06v/index.html">E06V 实录</a> · <a href="p0-e06v/verification.md">复测</a></td>
+<td>模拟 ODB 上创建固定直角轴，键入或点取三点，核对节点位移与复反力。六帧、12 个状态、192 条节点读数和 MCP 已验。Windows 与真实 ODB 待验。</td>
+</tr>
+<tr>
 <td>E07</td>
 <td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
 <td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
@@ -1443,7 +1456,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向、积分点与截面点、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点矢量、随动及曲线坐标系变换、符号标签与限值、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向、积分点与截面点、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义局部方向、随动及曲线坐标系变换、符号标签与限值、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -1530,6 +1543,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm">结果坐标变换</a></td>
 <td>结果 → 选项 → 变换，按名称筛选直角坐标系，应用后检查张量分量与主轴。</td>
 <td><a href="p0-e06u/verification.md">E06U 复测</a> · 模拟接口，真实 ODB、节点和随动变换待验</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-rescsysfixed.htm">创建固定坐标系</a></td>
+<td>工具 → 坐标系 → 创建，输入三点或拾取节点，在结果选项切换坐标系。放大后拾取仍按真实位移。</td>
+<td><a href="p0-e06v/verification.md">E06V 复测</a> · 模拟接口，真实 ODB、节点局部方向及随动轴待验</td>
 </tr>
 </tbody>
 </table>

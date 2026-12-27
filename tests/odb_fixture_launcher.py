@@ -96,7 +96,7 @@ def open_odb(path, readOnly):
                     frames=[frame(t, a, instances) for t, a in rows])
              for k, rows in data["steps"].items()}
     systems = {}
-    if "tensor_angles" in data:
+    if "reference_angle" in data:
         axes = orientation(data["reference_angle"])
         def to_world(point):
             return tuple(8. + sum(v * axis[i] for v, axis in zip(point, axes)) for i in range(3))
@@ -104,7 +104,18 @@ def open_odb(path, readOnly):
         systems["Polar"] = Obj(coordSysType="CYLINDRICAL")
         frames = [frame for step in steps.values() for frame in step.frames]
         for i, f in enumerate(frames):
-            add_tensors(f, instances, data["tensor_angles"][i], i+1, "Broken" in source.name and i == 4)
+            if "tensor_angles" in data:
+                add_tensors(f, instances, data["tensor_angles"][i], i+1, "Broken" in source.name and i == 4)
+                continue
+            reactions = []
+            for u in f.fieldOutputs["U"].values:
+                a = (i + 1) * (1 + data["instances"].index(u.instance.name))
+                u.dataDouble = tuple(a*x for x in (.05, -.025, .04))
+                reactions.append(Obj(instance=u.instance, nodeLabel=u.nodeLabel, position="NODAL",
+                                     precision="DOUBLE_PRECISION", dataDouble=(3*a, 4*a, -2*a),
+                                     conjugateDataDouble=(2*a, -a, 5*a)))
+            f.fieldOutputs["RF"] = Obj(name="RF", type="VECTOR", componentLabels=("RF1", "RF2", "RF3"),
+                                       isComplex=True, values=reactions, locations=[Obj(position="NODAL")])
     elif "Broken" in source.name:
         steps["Release"].frames[-1].fieldOutputs["TEMP"].values.pop()
     return Obj(rootAssembly=Obj(instances=instances, datumCsyses=systems), steps=steps,

@@ -119,7 +119,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "shapes",
                               "tensors",
                               "phasors",
-                              "bases"}[scenario],
+                              "bases",
+                              "vectors"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -151,7 +152,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 63   ? "E06U"
+      qInfo().noquote() << (scenario == 64   ? "E06V"
+                            : scenario == 63 ? "E06U"
                             : scenario == 62 ? "E06T"
                             : scenario == 61 ? "E06S"
                             : scenario == 60 ? "E06R"
@@ -590,7 +592,7 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 57 || scenario == 63) {
+  if (scenario == 57 || scenario == 63 || scenario == 64) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -621,8 +623,9 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
-                               : "/../docs/p0-e06o/demo.odb.mock.json");
+        root + (scenario == 64   ? "/../docs/p0-e06v/vectors.odb.mock.json"
+                : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
+                                 : "/../docs/p0-e06o/demo.odb.mock.json");
     QString path = dir + "/模拟双实例.odb";
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
@@ -659,7 +662,7 @@ $EndElements
               QFile::copy(cached, dir + "/odb.e"),
           "read-only close");
     auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
-    if (scenario == 63) {
+    if (scenario == 63 || scenario == 64) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -674,6 +677,227 @@ $EndElements
         box->activated(i);
         wait();
       };
+      if (scenario == 64) {
+        mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
+        combo("caePrimaryField", primary->findData("P:U"));
+        select("caeFrame", 0);
+        if (!viewer_->deform_enable_->isChecked())
+          button("caeDeform");
+        qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(4);
+        wait();
+        button("caeBack");
+        mark("绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点");
+        action("symbolDeformed");
+        combo("fieldType", 2);
+        auto variables = qobject_cast<QComboBox *>(get("fieldVector"));
+        combo("fieldVector", variables->findData("U"));
+        combo("fieldRefinement", 1);
+        QFile file(dir + "/vectors.csv");
+        check(file.open(QIODevice::WriteOnly), "trace");
+        QTextStream out(&file);
+        out.setRealNumberPrecision(16);
+        out << "stage,frame,x,y,z,wx,wy,wz,ux,uy,uz,fx,fy,fz,nx,ny,nz,value\n";
+        auto mapper =
+            vtkDataSetMapper::SafeDownCast(viewer_->actor_->GetMapper());
+        check(mapper, "surface mapper");
+        auto sample = [&](QString stage) {
+          auto actors = viewer_->renderer_->GetActors();
+          actors->InitTraversal();
+          vtkDataSet *data = nullptr;
+          while (auto actor = actors->GetNextActor())
+            if (auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+                glyph && actor->GetVisibility() && !glyph->GetSourceIndexing())
+              data = vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+          auto current =
+              vtkDataSetMapper::SafeDownCast(viewer_->actor_->GetMapper());
+          check(current, stage + " current mapper");
+          current->Update();
+          auto shape = current->GetInput();
+          auto raw = viewer_->geom_->GetOutput();
+          check(shape && data && raw && shape->GetNumberOfPoints() == 16 &&
+                    data->GetNumberOfPoints() == 16 &&
+                    raw->GetNumberOfPoints() == 16,
+                stage + " sizes");
+          auto fields = data->GetPointData();
+          auto u = shape->GetPointData()->GetArray("U"),
+               f = shape->GetPointData()->GetArray("RF"),
+               dirs = fields->GetArray("SymbolDirection"),
+               vals = fields->GetArray("SymbolValue");
+          check(u && f && dirs && vals &&
+                    viewer_->deform_vector_->currentData() == "U" &&
+                    viewer_->deform_scale_->value() == 4,
+                stage + " vectors " +
+                    viewer_->deform_vector_->currentData().toString() +
+                    " scale " +
+                    QString::number(viewer_->deform_scale_->value()));
+          for (int i = 0; i < 16; ++i) {
+            double x[3], p[3], anchor[3];
+            raw->GetPoint(i, x);
+            shape->GetPoint(i, p);
+            data->GetPoint(i, anchor);
+            out << stage << ',' << viewer_->current_time_step_index();
+            for (double a : x)
+              out << ',' << a;
+            for (int j = 0; j < 3; ++j) {
+              check(std::abs(p[j] - anchor[j]) < 1e-6, stage + " glyph origin");
+              out << ',' << p[j];
+            }
+            for (auto arr : {u, f, dirs})
+              for (int j = 0; j < 3; ++j)
+                out << ',' << arr->GetComponent(i, j);
+            out << ',' << vals->GetComponent(i, 0) << '\n';
+          }
+          out.flush();
+          wait(800);
+        };
+        sample("initial");
+        mark("工具 → 坐标系 → 创建。固定直角坐标系，检查与数据库重名时的提示");
+        action("createSessionAxes");
+        input("sessionAxesName", "Plate-45");
+        button("sessionAxesNext");
+        auto warning = [&](QString text) {
+          check(qobject_cast<QLabel *>(get("sessionAxesWarning"))
+                    ->text()
+                    .contains(text),
+                "warning " + text);
+        };
+        warning("重复");
+        input("sessionAxesName", "CSYS-1");
+        button("sessionAxesNext");
+        auto point = [&](QString text) {
+          input("sessionAxesPoint", text);
+          button("sessionAxesNext");
+        };
+        mark("键入原点。重复输入同一点，检查提示，退回上一步重新指定");
+        point("1,2,3");
+        point("1,2,3");
+        warning("重合");
+        button("sessionAxesBack");
+        point("1,2,3");
+        mark("沿全局 Y 指定 X 轴。第三点共线时重新输入，局部 Y 沿全局 Z");
+        point("1,3,3");
+        point("1,4,3");
+        warning("共线");
+        point("1,2,4");
+        auto transform = [&](int row, QString title) {
+          action("resultOptionsAction");
+          auto bar =
+              qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+          check(bar->count() == 2, "vector transform tab");
+          click(bar, bar->tabRect(1).center());
+          if (row < 0)
+            radio("transformDefault");
+          else {
+            radio("transformUser");
+            auto list = qobject_cast<QListWidget *>(get("transformSystems"));
+            check(list->count() > row && list->item(row)->text() == title,
+                  "system " + title);
+            click(list->viewport(),
+                  list->visualItemRect(list->item(row)).center());
+          }
+          button("resultOptionsOK");
+        };
+        mark("结果 → 选项 → 变换。选会话轴 CSYS-1，U1 沿全局负 Y，模型不移位");
+        transform(2, "CSYS-1");
+        sample("typed");
+        mark("切到合量。三分量变化，合量箭头的空间方向保持不变");
+        combo("fieldRefinement", 0);
+        sample("resultant");
+        mark("改用带星号的数据库坐标系 Plate-45，查看 45° 方向的 U1");
+        combo("fieldRefinement", 1);
+        transform(1, "* Plate-45");
+        sample("plate");
+        mark(
+            "创建第二组固定轴。点取变形节点，以真实位移定位原点，忽略四倍放大");
+        action("createSessionAxes");
+        button("sessionAxesNext");
+        auto renderer = viewer_->renderer_;
+        auto widget = viewer_->vtk_widget_;
+        auto size = viewer_->render_window_->GetSize();
+        QPoint pixel;
+        std::array<double, 3> origin{};
+        double nearest = 2.;
+        for (int i = 0; i < 16; ++i) {
+          double p[3], raw[3];
+          mapper->GetInput()->GetPoint(i, p);
+          viewer_->geom_->GetOutput()->GetPoint(i, raw);
+          if (raw[0] > 2.1)
+            continue;
+          renderer->SetWorldPoint(p[0], p[1], p[2], 1);
+          renderer->WorldToDisplay();
+          auto q = renderer->GetDisplayPoint();
+          if (q[2] >= nearest)
+            continue;
+          nearest = q[2];
+          pixel = QPoint(qRound(q[0] * widget->width() / size[0]),
+                         widget->height() - 1 -
+                             qRound(q[1] * widget->height() / size[1]));
+          origin = {raw[0] + .05, raw[1] - .025, raw[2] + .04};
+        }
+        check(widget->rect().contains(pixel), "visible node");
+        click(widget, pixel);
+        mark("输入 X 轴点和 XY 面点，建立倾斜坐标系。应用后检查局部 U2");
+        auto relative = [&](int x, int y, int z) {
+          point(QString("%1,%2,%3")
+                    .arg(origin[0] + x)
+                    .arg(origin[1] + y)
+                    .arg(origin[2] + z));
+        };
+        relative(1, 1, 0);
+        relative(0, 0, 1);
+        transform(3, "CSYS-2");
+        combo("fieldRefinement", 2);
+        sample("picked");
+        mark("隐藏坐标轴，取消第三次创建。已应用的坐标系和读数保留");
+        action("hideSessionAxes");
+        action("createSessionAxes");
+        button("sessionAxesNext");
+        point("0,0,0");
+        button("sessionAxesCancel");
+        sample("cancel");
+        mark("选择复反力 RF1。箭头表示局部第一分量，几何仍按位移 U 变形");
+        combo("fieldVector", variables->findData("RF"));
+        combo("fieldRefinement", 1);
+        sample("reaction");
+        mark("动画 → 谐波。逐帧推进至 90°，核对旋转后的负虚部和空间箭头");
+        action("animateHarmonic");
+        button("movieFirst");
+        for (int i = 0; i < 3; ++i)
+          button("movieNext");
+        sample("phase90");
+        button("movieDone");
+        mark("动画 → 比例因子。从零逐帧升至一半，核对位移与反力同步缩放");
+        action("animateScale");
+        button("movieFirst");
+        sample("zero");
+        for (int i = 0; i < 3; ++i)
+          button("movieNext");
+        sample("half");
+        button("movieDone");
+        mark("切到第 2 帧，固定轴保持不动。恢复默认方向，反力回到全局分量");
+        viewer_->set_time_step_index(1);
+        wait();
+        sample("next");
+        transform(-1, {});
+        sample("default");
+        mark("MCP 回读当前帧与归档作业，再通过交换面板执行只读自测");
+        auto info =
+            handle_mcp_bridge_rpc("get_state", {})["frame_details"].toObject();
+        check(info["step"] == "Load" && info["step_time"] == .5 &&
+                  readJobs() == initial && model_session_.revision() == rev,
+              "MCP state");
+        module(8);
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        button("caeClose");
+        qInfo("E06V PASS mock odbAccess, fixed CSYS, vector components, "
+              "deformed node picking, harmonic and MCP");
+        qInfo("cae_ui_e06_vectors PASS");
+        return;
+      }
       mark("主变量选 E12。核对工程剪切读数，两个实例的单元编号同为 31");
       for (int i = 0; i < primary->count(); ++i)
         check(!primary->itemText(i).contains("__gmp_"),
@@ -780,7 +1004,7 @@ $EndElements
       radio("transformUser");
       QPointer<QListWidget> systems =
           qobject_cast<QListWidget *>(get("transformSystems"));
-      check(systems->count() == 2 && systems->item(1)->text() == "Plate-45",
+      check(systems->count() == 2 && systems->item(1)->text() == "* Plate-45",
             "cartesian only");
       button("resultOptionsApply");
       sample("global");

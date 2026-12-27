@@ -2,6 +2,8 @@
 #include "CaeComplexField.h"
 #include <vtkCellData.h>
 #include <vtkDoubleArray.h>
+#include <vtkFieldData.h>
+#include <vtkMath.h>
 #include <vtkObjectFactory.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
@@ -9,6 +11,26 @@
 namespace gmp {
 vtkStandardNewMacro(ComplexGeometry);
 
+int ComplexGeometry::warpAssociation(vtkPolyData *frame, const char *name) {
+  auto a = frame->GetFieldData()->GetArray(name);
+  return a && a->GetNumberOfComponents() == 3 &&
+                 a->GetNumberOfTuples() == frame->GetNumberOfPoints()
+             ? vtkDataObject::FIELD_ASSOCIATION_NONE
+             : vtkDataObject::FIELD_ASSOCIATION_POINTS;
+}
+vtkDataArray *ComplexGeometry::worldVector(vtkPolyData *frame,
+                                           const char *name) {
+  return warpAssociation(frame, name) == vtkDataObject::FIELD_ASSOCIATION_NONE
+             ? frame->GetFieldData()->GetArray(name)
+             : frame->GetPointData()->GetArray(name);
+}
+namespace {
+void toLocal(const tensor::Basis &axes, double v[3]) {
+  const double world[] = {v[0], v[1], v[2]};
+  for (int j = 0; j < 3; ++j)
+    v[j] = vtkMath::Dot(axes[j].data(), world);
+}
+} // namespace
 double ComplexGeometry::amplitude(const QString &key, int component,
                                   double fallback) const {
   auto pair = pairs.constFind(key);
@@ -49,11 +71,30 @@ double ComplexGeometry::project(vtkPolyData *frame, const QString &key,
   auto c = numeric.value({1, 0}), s = numeric.value({0, 1});
   bool measure = !rotated || pair.bound == 0;
   auto dest = result->GetPointer(0);
+  const bool local = displayAxes && n == 3 && key.startsWith("P:");
+  vtkNew<vtkDoubleArray> world;
+  if (local) {
+    world->SetName(name.constData());
+    world->SetNumberOfComponents(3);
+    world->SetNumberOfTuples(result->GetNumberOfTuples());
+    frame->GetFieldData()->AddArray(world);
+  }
   for (vtkIdType i = 0; i < result->GetNumberOfTuples(); ++i) {
     double amplitude = 0;
+    double real[3], imag[3];
+    pair.real->GetTuple(i, real);
+    pair.imag->GetTuple(i, imag);
+    if (local) {
+      for (int j = 0; j < 3; ++j)
+        world->SetComponent(i, j,
+                            rotated ? real[j] * c + imag[j] * s
+                                    : numeric.value({real[j], imag[j]}));
+      // For magnitude and envelopes, projection and rotation do not commute.
+      toLocal(*displayAxes, real);
+      toLocal(*displayAxes, imag);
+    }
     for (int j = 0; j < n; ++j) {
-      double re = pair.real->GetComponent(i, j),
-             im = pair.imag->GetComponent(i, j);
+      double re = real[j], im = imag[j];
       *dest++ = rotated ? re * c + im * s : numeric.value({re, im});
       if (measure) {
         auto value = std::hypot(re, im);
@@ -76,7 +117,7 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
     return 0;
   auto surface = vtkPolyData::GetData(out);
 #ifdef GMP_ENABLE_GMSH_GUI
-  tensor::transformSurface(surface, tensorTarget);
+  tensor::transformSurface(surface, displayAxes);
 #endif
   auto collect = [&](vtkDataSetAttributes *fields, QString prefix) {
     QStringList bases;
@@ -103,6 +144,27 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
   };
   collect(surface->GetPointData(), "P:");
   collect(surface->GetCellData(), "C:");
+  if (displayAxes) {
+    auto points = surface->GetPointData();
+    for (int i = 0; i < points->GetNumberOfArrays(); ++i) {
+      auto input = points->GetArray(i);
+      if (!input || !input->GetName() || input->GetNumberOfComponents() != 3 ||
+          contains("P:" + QString::fromUtf8(input->GetName())))
+        continue;
+      surface->GetFieldData()->AddArray(input);
+      vtkNew<vtkDoubleArray> projected;
+      projected->SetName(input->GetName());
+      projected->SetNumberOfComponents(3);
+      projected->SetNumberOfTuples(input->GetNumberOfTuples());
+      for (vtkIdType k = 0; k < input->GetNumberOfTuples(); ++k) {
+        double v[3];
+        input->GetTuple(k, v);
+        toLocal(*displayAxes, v);
+        projected->SetTuple(k, v);
+      }
+      points->AddArray(projected);
+    }
+  }
   return 1;
 }
 } // namespace gmp

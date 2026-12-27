@@ -19,12 +19,12 @@ namespace gmp {
 // legend and glyphs use the temporary presentation pipeline.
 struct CaeViewports::ScalePlot {
   vtkNew<vtkPolyData> frame;
-  vtkNew<vtkDoubleArray> primary, vector;
+  vtkNew<vtkDoubleArray> primary, vector, world;
   vtkNew<vtkWarpVector> deform;
   vtkNew<vtkDataSetMapper> mapper;
   vtkNew<vtkLookupTable> colors;
 
-  static void multiply(vtkDataSetAttributes *fields, const QByteArray &name,
+  static void multiply(vtkFieldData *fields, const QByteArray &name,
                        vtkDoubleArray *dest, double factor) {
     auto a = fields->GetArray(name.constData());
     if (!a)
@@ -85,11 +85,15 @@ void CaeViewports::drawScale(VtkViewer *v) {
       ScalePlot::multiply(points, spec.name.toUtf8(), extra, factor);
     }
   }
+  const auto association =
+      ComplexGeometry::warpAssociation(plot.frame, vector.constData());
+  if (!harmonic && association == vtkDataObject::FIELD_ASSOCIATION_NONE)
+    ScalePlot::multiply(plot.frame->GetFieldData(), vector, plot.world, factor);
   auto u = points->GetArray(vector.constData());
   if (v->deform_enable_->isChecked() && u && u->GetNumberOfComponents() == 3) {
     plot.deform->SetInputData(plot.frame);
-    plot.deform->SetInputArrayToProcess(
-        0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS, vector.constData());
+    plot.deform->SetInputArrayToProcess(0, 0, 0, association,
+                                        vector.constData());
     plot.deform->SetScaleFactor(v->deform_scale_->value());
     plot.deform->SetOutputPointsPrecision(vtkAlgorithm::DOUBLE_PRECISION);
     plot.mapper->SetInputConnection(plot.deform->GetOutputPort());
@@ -172,20 +176,27 @@ void CaeViewports::watchScale(VtkViewer *v) {
             if (!geometry || !repo)
               return;
             geometry->form = repo->numericForm();
-            geometry->tensorTarget =
-                repo->tensorFrames.value(v->current_file()).target;
+            geometry->displayAxes =
+                repo->displayFrames.value(v->current_file()).target;
             if (binding)
               return;
             binding = connect(
-                repo, &CaeXYWorkspace::numericFormChanged, v, [this, v, repo] {
+                repo, &CaeXYWorkspace::numericFormChanged, v,
+                [this, v, repo, systemName = QString{}]() mutable {
                   auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
                   if (!geometry || v->mode_ != VtkViewer::DataMode::Exodus)
                     return;
-                  auto target =
-                      repo->tensorFrames.value(v->current_file()).target;
-                  if (!hasComplex(v) && geometry->tensorTarget == target)
+                  const auto selection =
+                      repo->displayFrames.value(v->current_file());
+                  const bool changed =
+                      geometry->displayAxes != selection.target;
+                  if (changed || systemName != selection.name) {
+                    showCoordinateSystem(v, selection.name);
+                    systemName = selection.name;
+                  }
+                  if (!hasComplex(v) && !changed)
                     return;
-                  geometry->tensorTarget = target;
+                  geometry->displayAxes = selection.target;
                   geometry->form = repo->numericForm();
                   geometry->Modified();
                   v->update_pipeline();
@@ -204,6 +215,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
                 });
           });
   connect(v, &QObject::destroyed, this, [this, v] {
+    coordinateActors.remove(v);
     scaled.remove(v);
     symbolSpecs.remove(v);
     layers.remove(v);
@@ -211,6 +223,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
     originalProperties.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
+    if (auto axes = coordinateActors.take(v))
+      v->renderer_->RemoveViewProp(axes);
     if (scaled.contains(v))
       endMovie();
     if (v == w->viewer_ && fieldDialog)

@@ -134,6 +134,7 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
       {"step_times", steps},
       {"archived", true},
       {"status", "Completed"},
+      {"nodal_vectors", report["nodal_vectors"].toVariant().toStringList()},
       {"systems", report["systems"].toVariant()},
       {"tensor_fields", report["tensor_fields"].toVariant().toStringList()},
       {"instances", report["instances"].toVariant().toStringList()},

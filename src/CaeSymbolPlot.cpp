@@ -222,7 +222,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     opts.deformation = v->deform_scale_->value();
     if (auto geom = ComplexGeometry::SafeDownCast(v->geom_)) {
       opts.form = geom->form;
-      opts.target = geom->tensorTarget;
+      opts.target = geom->displayAxes;
     }
     if (scaled.contains(v)) {
       if (harmonic)
@@ -307,6 +307,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
       if (geom)
         peak = geom->amplitude("P:" + spec.name, spec.component, peak);
     }
+    auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
     for (vtkIdType i = 0; i < n; ++i) {
       double a[3];
       field->GetTuple(i % size, a);
@@ -316,6 +317,13 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
         for (int c = 0; c < 3; ++c)
           if (c != spec.component)
             a[c] = 0.;
+      }
+      if (geometry && geometry->displayAxes) {
+        const auto &axes = *geometry->displayAxes;
+        const double local[] = {a[0], a[1], a[2]};
+        for (int j = 0; j < 3; ++j)
+          a[j] = local[0] * axes[0][j] + local[1] * axes[1][j] +
+                 local[2] * axes[2][j];
       }
       layer.arrows->SetTuple(i, a);
       layer.values->SetValue(i, value);

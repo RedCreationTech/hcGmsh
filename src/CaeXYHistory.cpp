@@ -72,8 +72,9 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
   msg->setStyleSheet("color:#a02b1d");
   v->addWidget(msg);
   const auto source = database.value("exodus").toString();
-  const bool tensors =
-      !database.value("tensor_fields").toStringList().isEmpty();
+  const bool transformable =
+      !database.value("tensor_fields").toStringList().isEmpty() ||
+      !database.value("nodal_vectors").toStringList().isEmpty();
   auto transform = new QWidget(tabs);
   auto box = new QVBoxLayout(transform);
   auto defaults = new QRadioButton("默认");
@@ -99,8 +100,9 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
   systems->setObjectName("transformSystems");
   box->addWidget(filter);
   box->addWidget(systems);
-  auto details = new QLabel("仅变换三维张量。默认使用单元局部方向和节点全局方向"
-                            "。指定坐标系使用参考直角轴，不随变形移动。");
+  auto details =
+      new QLabel("默认使用单元局部方向和节点全局方向"
+                 "。指定直角轴变换节点矢量和三维张量。星号表示数据库坐标系。");
   details->setWordWrap(true);
   box->addWidget(details);
   auto warning = new QLabel;
@@ -108,9 +110,10 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
   warning->setStyleSheet("color:#a02b1d");
   warning->setWordWrap(true);
   box->addWidget(warning);
-  auto saved = tensorFrames.value(source);
+  auto saved = displayFrames.value(source);
   QList<tensor::Basis> axes{tensor::globalAxes};
   systems->addItem("全局直角坐标系");
+  systems->item(0)->setData(Qt::UserRole, systems->item(0)->text());
   const auto available = database.value("systems").toMap();
   int selected = 0;
   for (auto it = available.cbegin(); it != available.cend(); ++it) {
@@ -133,7 +136,16 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
     if (saved.name == it.key())
       selected = axes.size();
     axes.append(basis);
+    systems->addItem("* " + it.key());
+    systems->item(systems->count() - 1)->setData(Qt::UserRole, it.key());
+  }
+  const auto local = sessionFrames.value(source);
+  for (auto it = local.cbegin(); it != local.cend(); ++it) {
+    if (saved.name == it.key())
+      selected = axes.size();
+    axes.append(it->basis);
     systems->addItem(it.key());
+    systems->item(systems->count() - 1)->setData(Qt::UserRole, it.key());
   }
   systems->setCurrentRow(selected);
   user->setChecked(saved.target.has_value());
@@ -149,7 +161,8 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
     int first = -1;
     for (int i = 0; i < systems->count(); ++i) {
       auto item = systems->item(i);
-      item->setHidden(!matcher.match(item->text()).hasMatch());
+      item->setHidden(
+          !matcher.match(item->data(Qt::UserRole).toString()).hasMatch());
       if (first < 0 && !item->isHidden())
         first = i;
     }
@@ -157,7 +170,7 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
       systems->setCurrentRow(first);
     warning->setText(first < 0 ? "没有匹配的坐标系" : "");
   });
-  if (tensors)
+  if (transformable)
     tabs->addTab(transform, "变换");
   else
     transform->hide();
@@ -173,32 +186,33 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
     return b;
   };
   auto apply = [=] {
-    if (tensors && host->viewer_->current_file() != source) {
+    if (transformable && host->viewer_->current_file() != source) {
       tabs->setCurrentWidget(transform);
       warning->setText("当前数据库已切换，请重新打开结果选项");
       return false;
     }
-    if (tensors && user->isChecked() && systems->currentRow() < 0) {
+    if (transformable && user->isChecked() && systems->currentRow() < 0) {
       tabs->setCurrentWidget(transform);
       warning->setText("请选择坐标系");
       return false;
     }
-    const auto previous = tensorFrames.value(source);
-    if (tensors) {
+    const auto previous = displayFrames.value(source);
+    if (transformable) {
       warning->clear();
       if (user->isChecked()) {
         auto row = systems->currentRow();
-        tensorFrames[source] = {row ? systems->item(row)->text() : QString(),
-                                axes.at(row)};
+        displayFrames[source] = {
+            row ? systems->item(row)->data(Qt::UserRole).toString() : QString(),
+            axes.at(row)};
       } else
-        tensorFrames.remove(source);
+        displayFrames.remove(source);
     }
     angle->interpretText();
     auto error =
         applyNumericForm({Form::Mode(choices->checkedId()), angle->value()});
     if (!error.isEmpty()) {
-      if (tensors)
-        tensorFrames[source] = previous;
+      if (transformable)
+        displayFrames[source] = previous;
       tabs->setCurrentWidget(page);
     }
     msg->setText(error);
@@ -217,7 +231,7 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
     if (tab != 11 && tab != 12)
       d->reject();
   });
-  d->resize(tensors ? 328 : 272, d->sizeHint().height());
+  d->resize(transformable ? 328 : 272, d->sizeHint().height());
   d->move(host->mapToGlobal(QPoint(4, 112)));
   d->show();
 }

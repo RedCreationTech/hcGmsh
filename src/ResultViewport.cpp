@@ -1340,9 +1340,10 @@ void ResultViewport::update_deformation_pipeline() {
   host_->warp_filter_->SetInputConnection(host_->geom_->GetOutputPort());
   host_->warp_filter_->SetScaleFactor(
       host_->deform_scale_ ? host_->deform_scale_->value() : 1.0);
-  host_->warp_filter_->SetInputArrayToProcess(
-      0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS,
-      vector_name.toUtf8().constData());
+  const auto name = vector_name.toUtf8();
+  const auto association = ComplexGeometry::warpAssociation(
+      host_->geom_->GetOutput(), name.constData());
+  host_->warp_filter_->SetInputArrayToProcess(0, 0, 0, association, name.constData());
   host_->mapper_->SetInputConnection(host_->warp_filter_->GetOutputPort());
 #endif
 }

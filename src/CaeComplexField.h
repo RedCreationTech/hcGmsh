@@ -13,7 +13,11 @@ public:
   vtkTypeMacro(ComplexGeometry, vtkCompositeDataGeometryFilter);
   using Form = history::NumericForm;
   Form form;
-  tensor::Target tensorTarget;
+  tensor::Target displayAxes;
+  // Projected components are point data. The shape always uses world
+  // vectors from the same frame, kept separate from the field selector.
+  static int warpAssociation(vtkPolyData *frame, const char *name);
+  static vtkDataArray *worldVector(vtkPolyData *frame, const char *name);
   bool available() const { return !pairs.isEmpty(); }
   bool contains(const QString &key) const { return pairs.contains(key); }
   double amplitude(const QString &key, int component, double fallback) const;

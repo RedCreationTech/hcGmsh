@@ -1359,6 +1359,10 @@ class CaeViewports final : public QObject {
   }
 
 public:
+  void createCoordinateSystem();
+  void showCoordinateSystem(VtkViewer *v, const QString &name);
+  QPointer<QDialog> coordinateDialog;
+  QMap<VtkViewer *, vtkSmartPointer<vtkProp>> coordinateActors;
   // Temporary, read-only databases never become editable Jobs.
   QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
   history::ActiveFrames selection() const;
