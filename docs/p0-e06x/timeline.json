@@ -1,0 +1,146 @@
+{
+  "movie": "E06X.mp4",
+  "sha256": "fa1c5df64cf1de141c5ccd81df5c1d032a56642111237d5fe7dbbc34f8e73f67",
+  "groups": [
+    {
+      "id": "axes_manager",
+      "title": "坐标系管理",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06X-01",
+      "group": "axes_manager",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.75
+    },
+    {
+      "id": "E06X-02",
+      "group": "axes_manager",
+      "title": "主变量选择节点位移 U。切到首帧，设置四倍变形显示",
+      "start": 3.75,
+      "end": 7.3
+    },
+    {
+      "id": "E06X-03",
+      "group": "axes_manager",
+      "title": "绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点",
+      "start": 7.3,
+      "end": 10.95
+    },
+    {
+      "id": "E06X-04",
+      "group": "axes_manager",
+      "title": "工具 → 坐标系 → 管理器。当前会话为空，切到当前 ODB 检查只读轴",
+      "start": 10.95,
+      "end": 13.35
+    },
+    {
+      "id": "E06X-05",
+      "group": "axes_manager",
+      "title": "创建两个不同方向的固定坐标系，分别命名为 Beam 和 Joint",
+      "start": 13.35,
+      "end": 23.05
+    },
+    {
+      "id": "E06X-06",
+      "group": "axes_manager",
+      "title": "结果 → 选项 → 变换，选用 Beam。U1 为全局 Y 方向的分量",
+      "start": 23.05,
+      "end": 28.05
+    },
+    {
+      "id": "E06X-07",
+      "group": "axes_manager",
+      "title": "管理器默认显示会话坐标系。尝试改为 ODB 内已有的名称，保留原名",
+      "start": 28.05,
+      "end": 30.65
+    },
+    {
+      "id": "E06X-08",
+      "group": "axes_manager",
+      "title": "改名为 Beam-Y。已应用的局部方向、节点位置和箭头保持不变",
+      "start": 30.65,
+      "end": 36.2
+    },
+    {
+      "id": "E06X-09",
+      "group": "axes_manager",
+      "title": "结果树分开列出 ODB 与会话轴。单击 Plate-45，原点处显示红色坐标轴和名称",
+      "start": 36.2,
+      "end": 39.4
+    },
+    {
+      "id": "E06X-10",
+      "group": "axes_manager",
+      "title": "右键添加数据库轴，再加入 Joint，三个坐标系同时显示",
+      "start": 39.4,
+      "end": 45.05
+    },
+    {
+      "id": "E06X-11",
+      "group": "axes_manager",
+      "title": "多选两组会话轴取交集。图中只剩 Beam-Y 和 Joint，结果分量保持不变",
+      "start": 45.05,
+      "end": 51.0
+    },
+    {
+      "id": "E06X-12",
+      "group": "axes_manager",
+      "title": "右键异或去掉 Joint，再用数据库轴替换显示集合，最后移除它",
+      "start": 51.0,
+      "end": 61.85
+    },
+    {
+      "id": "E06X-13",
+      "group": "axes_manager",
+      "title": "从结果树重命名 Joint，再打开管理器。管理器不改变显示集合",
+      "start": 61.85,
+      "end": 70.4
+    },
+    {
+      "id": "E06X-14",
+      "group": "axes_manager",
+      "title": "打开第二个模拟数据库，确认列表为空。新建同名的 Beam-Y，指定不同方向",
+      "start": 70.4,
+      "end": 81.85
+    },
+    {
+      "id": "E06X-15",
+      "group": "axes_manager",
+      "title": "重新打开首个库，核对原会话的两个名称和正在使用的 Beam-Y 方向",
+      "start": 81.85,
+      "end": 92.35
+    },
+    {
+      "id": "E06X-16",
+      "group": "axes_manager",
+      "title": "试删正在使用的 Beam-Y。取消后保留已应用的方向",
+      "start": 92.35,
+      "end": 94.95
+    },
+    {
+      "id": "E06X-17",
+      "group": "axes_manager",
+      "title": "同时删除两个会话坐标系并确认。分量恢复默认方向，ODB 轴仍可选",
+      "start": 94.95,
+      "end": 104.2
+    },
+    {
+      "id": "E06X-18",
+      "group": "axes_manager",
+      "title": "再次切到第二个库，确认同名坐标系仍存在，两个源文件均未改写",
+      "start": 104.2,
+      "end": 110.9
+    },
+    {
+      "id": "E06X-19",
+      "group": "axes_manager",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 110.9,
+      "end": 115.9
+    }
+  ]
+}

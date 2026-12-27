@@ -32,6 +32,7 @@
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkAxesActor.h>
+#include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>
 #include <vtkCell.h>
 #include <vtkCellData.h>
@@ -124,7 +125,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "phasors",
                               "bases",
                               "vectors",
-                              "motion"}[scenario],
+                              "motion",
+                              "axes_manager"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -156,7 +158,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 65   ? "E06W"
+      qInfo().noquote() << (scenario == 66   ? "E06X"
+                            : scenario == 65 ? "E06W"
                             : scenario == 64 ? "E06V"
                             : scenario == 63 ? "E06U"
                             : scenario == 62 ? "E06T"
@@ -597,7 +600,8 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65) {
+  if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
+      scenario == 66) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -628,7 +632,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 65   ? "/../docs/p0-e06w/motion.odb.mock.json"
+        root + (scenario == 66   ? "/../docs/p0-e06x/manager.odb.mock.json"
+                : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
                 : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
                 : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
                                  : "/../docs/p0-e06o/demo.odb.mock.json");
@@ -668,7 +673,7 @@ $EndElements
               QFile::copy(cached, dir + "/odb.e"),
           "read-only close");
     auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
-    if (scenario == 63 || scenario == 64 || scenario == 65) {
+    if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -683,7 +688,7 @@ $EndElements
         box->activated(i);
         wait();
       };
-      if (scenario == 64 || scenario == 65) {
+      if (scenario == 64 || scenario == 65 || scenario == 66) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -700,7 +705,9 @@ $EndElements
         auto variables = qobject_cast<QComboBox *>(get("fieldVector"));
         combo("fieldVector", variables->findData(scenario == 65 ? "RF" : "U"));
         combo("fieldRefinement", 1);
-        QFile file(dir + (scenario == 65 ? "/motion.csv" : "/vectors.csv"));
+        QFile file(dir + (scenario == 66   ? "/manager.csv"
+                          : scenario == 65 ? "/motion.csv"
+                                           : "/vectors.csv"));
         check(file.open(QIODevice::WriteOnly), "trace");
         QTextStream out(&file);
         out.setRealNumberPrecision(16);
@@ -797,6 +804,264 @@ $EndElements
           checkBridge();
           button("caeClose");
         };
+        if (scenario == 66) {
+          QFile file(dir + "/display.csv");
+          check(file.open(QIODevice::WriteOnly), "display trace");
+          QTextStream out(&file);
+          out.setRealNumberPrecision(16);
+          out << "stage,id,x,y,z,xx,xy,xz,yx,yy,yz,zx,zy,zz,red,title\n";
+          auto inspect = [&](QString stage, QString expected,
+                             QString highlight = QString()) {
+            auto props = viewer_->renderer_->GetViewProps();
+            props->InitTraversal();
+            QString ids, marked;
+            QMap<int, QString> titles;
+            auto id = [](double x) { return qRound(x * 10); };
+            QList<vtkAxesActor *> visible;
+            while (auto prop = props->GetNextProp()) {
+              if (!prop->GetVisibility())
+                continue;
+              if (auto axes = vtkAxesActor::SafeDownCast(prop);
+                  axes && axes->GetUserMatrix())
+                visible << axes;
+              if (auto title = vtkBillboardTextActor3D::SafeDownCast(prop))
+                titles[id(title->GetPosition()[0])] =
+                    QString::fromUtf8(title->GetInput());
+            }
+            for (auto axes : visible) {
+              auto m = axes->GetUserMatrix();
+              auto key = id(m->GetElement(0, 3));
+              QChar tag = key == 3    ? 'A'
+                          : key == 15 ? 'B'
+                          : key == 34 ? 'D'
+                                      : '?';
+              ids += tag;
+              bool red = axes->GetYAxisShaftProperty()->GetColor()[0] == 1 &&
+                         axes->GetZAxisTipProperty()->GetColor()[0] == 1;
+              if (red)
+                marked += tag;
+              out << stage << ',' << tag;
+              for (int col : {3, 0, 1, 2})
+                for (int j = 0; j < 3; ++j)
+                  out << ',' << m->GetElement(j, col);
+              out << ',' << int(red) << ',' << titles.value(key) << '\n';
+            }
+            if (visible.isEmpty())
+              out << stage << ",none,0,0,0,0,0,0,0,0,0,0,0,0,0,\n";
+            out.flush();
+            std::sort(ids.begin(), ids.end());
+            std::sort(marked.begin(), marked.end());
+            check(ids == expected && marked == highlight &&
+                      titles.size() == highlight.size(),
+                  stage + " seen=" + ids + " highlighted=" + marked);
+            wait(850);
+          };
+          auto create = [&](QString name, QStringList points) {
+            action("createSessionAxes");
+            input("sessionAxesName", name);
+            button("sessionAxesNext");
+            for (auto p : points) {
+              input("sessionAxesPoint", p);
+              button("sessionAxesNext");
+            }
+          };
+          auto rows = [&] {
+            return qobject_cast<QTreeWidget *>(get("axesList"));
+          };
+          mark("工具 → 坐标系 → 管理器。当前会话为空，切到当前 ODB 检查只读轴");
+          action("manageSessionAxes");
+          check(rows()->topLevelItemCount() == 0, "empty session");
+          radio("axesDatabase");
+          check(rows()->topLevelItemCount() == 1 &&
+                    rows()->topLevelItem(0)->text(0) == "Plate-45" &&
+                    !get("managerDelete")->isEnabled() &&
+                    !get("managerRename")->isEnabled() &&
+                    !get("managerMove")->isEnabled(),
+                "read only");
+          button("axesClose");
+          mark("创建两个不同方向的固定坐标系，分别命名为 Beam 和 Joint");
+          create("Beam", {".3,.5,1.25", ".3,1.5,1.25", "-.7,.5,1.25"});
+          create("Joint", {"1.5,.5,1.25", "1.5,.5,2.25", "2.5,.5,1.25"});
+          mark("结果 → 选项 → 变换，选用 Beam。U1 为全局 Y 方向的分量");
+          transform(2, "Beam");
+          sample("applied");
+          inspect("applied", "A");
+          mark("管理器默认显示会话坐标系。尝试改为 ODB 内已有的名称，保留原名");
+          action("manageSessionAxes");
+          check(rows()->topLevelItemCount() == 2 &&
+                    rows()->currentItem()->text(0) == "Beam",
+                "manager entries");
+          button("managerRename");
+          input("axisNewName", "Plate-45");
+          button("axisConfirm");
+          check(qobject_cast<QLabel *>(get("axisEditError"))
+                    ->text()
+                    .contains("重复"),
+                "collision");
+          mark("改名为 Beam-Y。已应用的局部方向、节点位置和箭头保持不变");
+          input("axisNewName", "Beam-Y");
+          button("axisConfirm");
+          check(rows()->currentItem()->text(0) == "Beam-Y", "renamed");
+          sample("renamed");
+          inspect("renamed", "A");
+          button("axesClose");
+          action("resultOptionsAction");
+          auto bar =
+              qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+          click(bar, bar->tabRect(1).center());
+          auto activeSystem =
+              qobject_cast<QListWidget *>(get("transformSystems"));
+          check(activeSystem->currentItem() &&
+                    activeSystem->currentItem()->text() == "Beam-Y" &&
+                    qobject_cast<QRadioButton *>(get("transformUser"))
+                        ->isChecked(),
+                "active axis renamed");
+          button("resultOptionsCancel");
+          auto tree = results_navigation_tree_;
+          auto find = [&](QString name) {
+            auto items =
+                tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive, 0);
+            check(items.size() == 1, "unique tree axis " + name);
+            auto item = items.first();
+            tree->scrollToItem(item);
+            wait(340);
+            return item;
+          };
+          auto pick = [&](QString name) {
+            auto item = find(name);
+            click(tree->viewport(), tree->visualItemRect(item).center());
+          };
+          auto context = [&](QString key) {
+            auto item = tree->currentItem();
+            check(item, "tree selection");
+            QMenu menu(this);
+            build_results_navigation_menu(&menu, item);
+            auto a = menu.findChild<QAction *>(key);
+            check(a && a->isEnabled(), "menu " + key);
+            if (item->text(0) == "Plate-45")
+              check(!menu.findChild<QAction *>("axesDelete") &&
+                        !menu.findChild<QAction *>("axesRename"),
+                    "immutable datum");
+            menu.popup(tree->viewport()->mapToGlobal(
+                tree->visualItemRect(item).center()));
+            menu.setActiveAction(a);
+            wait(780);
+            menu.close();
+            a->trigger();
+            wait();
+          };
+          mark("结果树分开列出 ODB 与会话轴。单击 "
+               "Plate-45，原点处显示红色坐标轴和名称");
+          navigation_tabs_->setCurrentIndex(1);
+          wait();
+          check(find("会话坐标系")->childCount() == 2 &&
+                    find("ODB 坐标系")->childCount() == 1,
+                "containers");
+          pick("Plate-45");
+          inspect("datum", "AD", "D");
+          mark("右键添加数据库轴，再加入 Joint，三个坐标系同时显示");
+          context("axesAdd");
+          inspect("add", "AD");
+          pick("Joint");
+          context("axesAdd");
+          inspect("all", "ABD");
+          mark("多选两组会话轴取交集。图中只剩 Beam-Y 和 "
+               "Joint，结果分量保持不变");
+          pick("Beam-Y");
+          find("Joint")->setSelected(true);
+          wait();
+          inspect("multi", "ABD", "AB");
+          context("axesIntersect");
+          inspect("intersect", "AB");
+          sample("intersect");
+          mark("右键异或去掉 Joint，再用数据库轴替换显示集合，最后移除它");
+          pick("Joint");
+          context("axesEither");
+          inspect("either", "A");
+          pick("Plate-45");
+          context("axesReplace");
+          inspect("replace", "D");
+          pick("Plate-45");
+          context("axesRemove");
+          inspect("empty", "");
+          sample("hidden");
+          mark("从结果树重命名 Joint，再打开管理器。管理器不改变显示集合");
+          pick("Joint");
+          context("axesRename");
+          input("axisNewName", "Pivot");
+          button("axisConfirm");
+          pick("Pivot");
+          context("axesManage");
+          check(rows()->currentItem()->text(0) == "Pivot", "manager focus");
+          button("axesClose");
+          tree->clearSelection();
+          wait();
+          inspect("cleared", "");
+          mark("打开第二个模拟数据库，确认列表为空。新建同名的 "
+               "Beam-Y，指定不同方向");
+          open("MCP.odb");
+          check(viewer_->current_file() != cached, "second source");
+          button("caeBack");
+          action("manageSessionAxes");
+          check(rows()->topLevelItemCount() == 0, "isolated");
+          button("axesClose");
+          create("Beam-Y", {"1.5,.5,1.25", "1.5,.5,2.25", "2.5,.5,1.25"});
+          inspect("other", "B");
+          mark("重新打开首个库，核对原会话的两个名称和正在使用的 Beam-Y 方向");
+          open(QFileInfo(path).fileName());
+          check(viewer_->current_file() == cached, "first source");
+          select("caeFrame", 0);
+          button("caeBack");
+          action("symbolDeformed");
+          combo("fieldType", 2);
+          auto variables = qobject_cast<QComboBox *>(get("fieldVector"));
+          combo("fieldVector", variables->findData("U"));
+          combo("fieldRefinement", 1);
+          sample("returned");
+          action("manageSessionAxes");
+          check(rows()->topLevelItemCount() == 2 &&
+                    rows()->topLevelItem(1)->text(0) == "Pivot",
+                "retained");
+          mark("试删正在使用的 Beam-Y。取消后保留已应用的方向");
+          button("managerDelete");
+          button("axisCancel");
+          check(rows()->topLevelItemCount() == 2, "cancel delete");
+          sample("cancel");
+          mark("同时删除两个会话坐标系并确认。分量恢复默认方向，ODB 轴仍可选");
+          rows()->selectAll();
+          wait();
+          check(!get("managerRename")->isEnabled() &&
+                    get("managerDelete")->isEnabled(),
+                "multiple");
+          button("managerDelete");
+          button("axisConfirm");
+          check(rows()->topLevelItemCount() == 0 &&
+                    !get("managerDelete")->isEnabled() &&
+                    !get("managerRename")->isEnabled(),
+                "deleted");
+          sample("deleted");
+          button("axesClose");
+          transform(1, "* Plate-45");
+          sample("plate");
+          inspect("plate", "D");
+          mark("再次切到第二个库，确认同名坐标系仍存在，两个源文件均未改写");
+          open("MCP.odb");
+          select("caeFrame", 1);
+          button("caeBack");
+          action("manageSessionAxes");
+          check(rows()->topLevelItemCount() == 1 &&
+                    rows()->currentItem()->text(0) == "Beam-Y",
+                "other kept");
+          button("axesClose");
+          check(fileText(path) == fileText(fixture) &&
+                    fileText(dir + "/MCP.odb") == fileText(fixture),
+                "unchanged sources");
+          checkMcpFrame();
+          qInfo("E06X PASS axes manager, readonly, rename, highlight, boolean "
+                "visibility, isolation, delete recovery and MCP");
+          qInfo("cae_ui_e06_axes_manager PASS");
+          return;
+        }
         if (scenario == 65) {
           check(viewer_->deform_vector_->currentData() == "U",
                 "default deformation " +

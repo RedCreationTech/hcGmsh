@@ -99,7 +99,8 @@ def open_odb(path, readOnly):
     if "reference_angle" in data:
         axes = orientation(data["reference_angle"])
         def to_world(point):
-            return tuple(8. + sum(v * axis[i] for v, axis in zip(point, axes)) for i in range(3))
+            origin = data.get("reference_origin", (8., 8., 8.))
+            return tuple(origin[i] + sum(v * axis[i] for v, axis in zip(point, axes)) for i in range(3))
         systems["Plate-45"] = Obj(coordSysType="CARTESIAN", localToGlobal=to_world)
         systems["Polar"] = Obj(coordSysType="CYLINDRICAL")
         frames = [frame for step in steps.values() for frame in step.frames]

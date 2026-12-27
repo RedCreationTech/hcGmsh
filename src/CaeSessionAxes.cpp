@@ -3,11 +3,15 @@
 #include "CaeViewports.h"
 #include <vtkActor.h>
 #include <vtkAxesActor.h>
+#include <vtkBillboardTextActor3D.h>
+#include <vtkCaptionActor2D.h>
 #include <vtkDataSetMapper.h>
 #include <vtkMath.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPointPicker.h>
 #include <vtkPolyData.h>
+#include <vtkTextActor.h>
+#include <vtkTextProperty.h>
 
 namespace gmp {
 namespace {
@@ -32,21 +36,93 @@ public:
 };
 } // namespace
 
+void CaeViewports::clearAxes(VtkViewer *v) {
+  auto &state = displays[v];
+  for (const auto &actor : std::as_const(state.axes))
+    v->renderer_->RemoveViewProp(actor);
+  for (const auto &actor : std::as_const(state.titles))
+    v->renderer_->RemoveViewProp(actor);
+  state.axes.clear();
+  state.titles.clear();
+}
+
 void CaeViewports::showCoordinateSystem(VtkViewer *v, const QString &name) {
-  if (auto old = coordinateActors.take(v))
-    v->renderer_->RemoveViewProp(old);
-  visibleSystems.remove(v);
-  if (w->cae_xy_->sessionFrames.value(v->current_file()).contains(name)) {
-    visibleSystems.insert(v, name);
+  auto &state = displays[v];
+  state.shown.clear();
+  state.highlight.clear();
+  if (!name.isEmpty())
+    state.shown.insert(name);
+  renderAxes(v);
+}
+
+void CaeViewports::renderAxes(VtkViewer *v) {
+  clearAxes(v);
+  auto db = odbFiles.value(v->current_file());
+  if (!db || !v->geom_)
+    return;
+  auto &state = displays[v];
+  const auto all = state.shown | state.highlight;
+  const auto local = w->cae_xy_->sessionFrames.value(v->current_file());
+  for (const auto &name : all) {
+    if (!db->datums.contains(name) && !local.contains(name))
+      continue;
     vtkNew<vtkAxesActor> actor;
     const double length = .16 * v->geom_->GetOutput()->GetLength();
     actor->SetTotalLength(length, length, length);
     actor->PickableOff();
     actor->UseBoundsOff();
+    const bool highlighted = state.highlight.contains(name);
+    for (auto label :
+         {actor->GetXAxisCaptionActor2D(), actor->GetYAxisCaptionActor2D(),
+          actor->GetZAxisCaptionActor2D()}) {
+      label->GetTextActor()->SetTextScaleModeToNone();
+      auto style = label->GetCaptionTextProperty();
+      style->SetFontSize(15);
+      style->ItalicOff();
+      if (highlighted)
+        style->SetColor(1., 0., 0.);
+    }
+    if (highlighted) {
+      for (auto property :
+           {actor->GetXAxisShaftProperty(), actor->GetYAxisShaftProperty(),
+            actor->GetZAxisShaftProperty(), actor->GetXAxisTipProperty(),
+            actor->GetYAxisTipProperty(), actor->GetZAxisTipProperty()}) {
+        property->SetColor(1., 0., 0.);
+        property->SetLineWidth(3);
+      }
+      vtkNew<vtkBillboardTextActor3D> title;
+      title->SetInput(name.toUtf8().constData());
+      auto style = title->GetTextProperty();
+      style->SetFontSize(16);
+      style->BoldOn();
+      style->SetColor(.83, .02, .02);
+      style->SetBackgroundColor(1., 1., 1.);
+      style->SetBackgroundOpacity(.94);
+      style->SetJustificationToRight();
+      title->SetDisplayOffset(-35, 6);
+      if (name.toLatin1() != name.toUtf8()) {
+        const QStringList fonts = {
+            QDir::fromNativeSeparators(qEnvironmentVariable("WINDIR")) +
+                "/Fonts/msyh.ttc",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"};
+        for (const auto &font : fonts)
+          if (QFileInfo::exists(font)) {
+            style->SetFontFamily(VTK_FONT_FILE);
+            style->SetFontFile(font.toUtf8().constData());
+            break;
+          }
+      }
+      title->PickableOff();
+      title->UseBoundsOff();
+      v->renderer_->AddViewProp(title);
+      state.titles[name] = title.GetPointer();
+    }
     v->renderer_->AddViewProp(actor);
-    coordinateActors[v] = actor.GetPointer();
-    refreshCoordinateSystem(v);
+    state.axes[name] = actor.GetPointer();
   }
+  refreshCoordinateSystem(v);
+  v->renderer_->ResetCameraClippingRange();
   v->render_window_->Render();
 }
 
@@ -61,24 +137,36 @@ void CaeViewports::refreshCoordinateSystem(VtkViewer *v, double factor) {
     else if (w->statusBar()->currentMessage() == warning)
       w->statusBar()->clearMessage();
   }
-  auto actor = vtkAxesActor::SafeDownCast(coordinateActors.value(v));
-  if (!actor)
+  const auto db = odbFiles.value(v->current_file());
+  if (!db || !displays.contains(v))
     return;
-  const auto frame = w->cae_xy_->sessionFrames.value(v->current_file())
-                         .value(visibleSystems.value(v));
-  const auto scale =
-      v->deform_enable_->isChecked() ? factor * v->deform_scale_->value() : 0.;
-  auto pose = frame.locate(geom->GetOutput(), scale, true);
-  actor->SetVisibility(pose.has_value());
-  if (!pose)
-    return;
-  vtkNew<vtkMatrix4x4> matrix;
-  for (int i = 0; i < 3; ++i) {
-    matrix->SetElement(i, 3, pose->origin[i]);
-    for (int j = 0; j < 3; ++j)
-      matrix->SetElement(i, j, pose->basis[j][i]);
+  const auto &state = displays[v];
+  const auto local = w->cae_xy_->sessionFrames.value(v->current_file());
+  for (auto it = state.axes.cbegin(); it != state.axes.cend(); ++it) {
+    auto actor = vtkAxesActor::SafeDownCast(it.value());
+    const auto frame = local.contains(it.key()) ? local.value(it.key())
+                                                : db->datums.value(it.key());
+    const auto scale = v->deform_enable_->isChecked()
+                           ? factor * v->deform_scale_->value()
+                           : 0.;
+    auto pose = frame.locate(geom->GetOutput(), scale, true);
+    actor->SetVisibility(pose.has_value());
+    if (auto label = vtkBillboardTextActor3D::SafeDownCast(
+            state.titles.value(it.key()))) {
+      label->SetVisibility(pose.has_value());
+      if (pose)
+        label->SetPosition(pose->origin.data());
+    }
+    if (!pose)
+      continue;
+    vtkNew<vtkMatrix4x4> matrix;
+    for (int i = 0; i < 3; ++i) {
+      matrix->SetElement(i, 3, pose->origin[i]);
+      for (int j = 0; j < 3; ++j)
+        matrix->SetElement(i, j, pose->basis[j][i]);
+    }
+    actor->SetUserMatrix(matrix);
   }
-  actor->SetUserMatrix(matrix);
 }
 
 void CaeViewports::createCoordinateSystem() {
@@ -96,7 +184,7 @@ void CaeViewports::createCoordinateSystem() {
   }
   if (repo->resultDialog)
     repo->resultDialog->reject();
-  const auto names = db->params.value("systems").toMap();
+  const auto names = db->datums;
   auto used = [=](QString name) {
     return name == "全局直角坐标系" || names.contains(name) ||
            repo->sessionFrames.value(source).contains(name);
@@ -226,6 +314,8 @@ void CaeViewports::createCoordinateSystem() {
     const auto id = name->text().trimmed();
     repo->sessionFrames[source].insert(id, *frame);
     showCoordinateSystem(v, id);
+    w->refresh_results_navigation();
+    populateManager(id);
     w->statusBar()->showMessage(
         "已创建会话坐标系 " + id + "，可在结果选项中选择。", 4500);
     d->accept();

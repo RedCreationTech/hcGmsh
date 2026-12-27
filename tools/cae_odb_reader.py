@@ -214,7 +214,9 @@ def cartesian_systems(assembly):
         # stresses around the model origin. Only the reference axes are used.
         origin = system.localToGlobal((0., 0., 0.))
         axes = [[a-b for a, b in zip(system.localToGlobal(e), origin)] for e in IDENTITY]
-        systems[name] = check_axes(axes, name)
+        if len(origin) != 3 or not all(map(math.isfinite, origin)):
+            raise ValueError("Invalid datum origin at " + str(name))
+        systems[name] = dict(origin=origin, axes=check_axes(axes, name))
     return systems
 
 
@@ -372,8 +374,7 @@ def convert(odb, target):
         db.write(f, records())
     return dict(steps=steps, tensor_fields=[k for k, v in specs.items() if v[4]],
                 nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
-                systems=cartesian_systems(odb.rootAssembly) if any(v[4] or (v[0] and v[2])
-                                                                 for v in specs.values()) else {},
+                systems=cartesian_systems(odb.rootAssembly),
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeMovingFrame.h"
 #include <QTemporaryDir>
 #include <QVariantMap>
 
@@ -7,6 +8,7 @@ struct CaeProgress;
 struct CaeOdbReader {
   QTemporaryDir directory;
   QVariantMap params;
+  QMap<QString, SessionFrame> datums;
   void open(const QString &path, CaeProgress &task);
 };
 } // namespace gmp

@@ -128,6 +128,24 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
     task.error = "无法读取输出数据库几何";
     return;
   }
+  const auto systems = report["systems"].toObject();
+  for (auto it = systems.constBegin(); it != systems.constEnd(); ++it) {
+    const auto datum = it.value().toObject();
+    const auto origin = datum["origin"].toArray(),
+               axes = datum["axes"].toArray();
+    SessionFrame frame;
+    for (int j = 0; j < 3; ++j) {
+      const auto row = axes.at(j).toArray();
+      if (origin.size() != 3 || axes.size() != 3 || row.size() != 3) {
+        task.error = "坐标系数据不完整 · " + it.key();
+        return;
+      }
+      frame.reference.origin[j] = origin.at(j).toDouble();
+      for (int k = 0; k < 3; ++k)
+        frame.reference.basis[j][k] = row.at(k).toDouble();
+    }
+    datums.insert(it.key(), frame);
+  }
   params = {
       {"odb", path},
       {"exodus", output},
@@ -135,7 +153,6 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
       {"archived", true},
       {"status", "Completed"},
       {"nodal_vectors", report["nodal_vectors"].toVariant().toStringList()},
-      {"systems", report["systems"].toVariant()},
       {"tensor_fields", report["tensor_fields"].toVariant().toStringList()},
       {"instances", report["instances"].toVariant().toStringList()},
       {"fields", report["fields"].toVariant().toStringList()},

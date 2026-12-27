@@ -7519,7 +7519,11 @@ public:
     createAxes->setObjectName("createSessionAxes");
     connect(createAxes, &QAction::triggered, panes,
             &CaeViewports::createCoordinateSystem);
-    auto hideAxes = axesMenu->addAction("隐藏");
+    auto managerAxes = axesMenu->addAction("管理器…");
+    managerAxes->setObjectName("manageSessionAxes");
+    connect(managerAxes, &QAction::triggered, panes,
+            [this] { panes->manageAxes(); });
+    auto hideAxes = axesMenu->addAction("全部隐藏");
     hideAxes->setObjectName("hideSessionAxes");
     connect(hideAxes, &QAction::triggered, panes,
             [this] { panes->showCoordinateSystem(w->viewer_, {}); });
@@ -7544,7 +7548,9 @@ public:
       if (panes->coordinateDialog)
         panes->coordinateDialog->reject();
       auto odb = panes->odbFiles.value(w->viewer_->current_file());
-      w->cae_xy_->resultOptions(odb ? odb->params : QVariantMap{});
+      w->cae_xy_->resultOptions(odb ? odb->params : QVariantMap{},
+                                odb ? odb->datums
+                                    : QMap<QString, SessionFrame>{});
     });
     auto updateMenu = [=](int tab) {
       axesMenu->menuAction()->setVisible(tab == 11);

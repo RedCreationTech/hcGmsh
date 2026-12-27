@@ -26,7 +26,8 @@ QString CaeXYWorkspace::applyNumericForm(history::NumericForm form) {
   return {};
 }
 
-void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
+void CaeXYWorkspace::resultOptions(
+    const QVariantMap &database, const QMap<QString, SessionFrame> &available) {
   if (resultDialog) {
     resultDialog->raise();
     return;
@@ -114,28 +115,11 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
   QList<tensor::Basis> axes{tensor::globalAxes};
   systems->addItem("全局直角坐标系");
   systems->item(0)->setData(Qt::UserRole, systems->item(0)->text());
-  const auto available = database.value("systems").toMap();
   int selected = 0;
   for (auto it = available.cbegin(); it != available.cend(); ++it) {
-    auto rows = it.value().toList();
-    if (rows.size() != 3)
-      continue;
-    tensor::Basis basis;
-    bool valid = true;
-    for (int j = 0; j < 3; ++j) {
-      auto cells = rows[j].toList();
-      if (cells.size() != 3) {
-        valid = false;
-        break;
-      }
-      for (int k = 0; k < 3; ++k)
-        basis[j][k] = cells[k].toDouble();
-    }
-    if (!valid)
-      continue;
     if (saved.name == it.key())
       selected = axes.size();
-    axes.append(basis);
+    axes.append(it->reference.basis);
     systems->addItem("* " + it.key());
     systems->item(systems->count() - 1)->setData(Qt::UserRole, it.key());
   }

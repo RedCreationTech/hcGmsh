@@ -112,6 +112,7 @@ VOLUMES = [
     ("p0-e06u", "E06U", "局部坐标与工程剪切应变", "双实例模拟 ODB。按局部、全局和指定直角轴查看张量，复核主方向、复应力和失败恢复。"),
     ("p0-e06v", "E06V", "固定坐标系与节点矢量变换", "键入坐标或拾取变形节点建立固定直角轴。用模拟 ODB 核对位移、复反力、符号方向和动画。"),
     ("p0-e06w", "E06W", "三节点、圆心与单节点随动轴", "按三节点、圆弧或单节点创建随动直角轴。检查真实变形与显示放大、反力分量、跨步和退化恢复。"),
+    ("p0-e06x", "E06X", "坐标系管理器与结果树", "两份模拟 ODB。管理会话轴，核对数据库轴原点、高亮及布尔显示、跨库隔离和删除后的方向。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -252,6 +253,7 @@ def build():
                   ROOT / "tests/verify_tensor_frames.py",
                   ROOT / "tests/verify_vector_frames.py",
                   ROOT / "tests/verify_moving_frames.py",
+                  ROOT / "tests/verify_axes_manager.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

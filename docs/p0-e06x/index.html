@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06X　坐标系管理器、结果树与跨库隔离 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06X</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06X　坐标系管理器、结果树与跨库隔离</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06X.mp4", "sha256": "fa1c5df64cf1de141c5ccd81df5c1d032a56642111237d5fe7dbbc34f8e73f67", "groups": [{"id": "axes_manager", "title": "坐标系管理", "start": 0.0}], "rows": [{"id": "E06X-01", "group": "axes_manager", "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口", "start": 0.0, "end": 3.75}, {"id": "E06X-02", "group": "axes_manager", "title": "主变量选择节点位移 U。切到首帧，设置四倍变形显示", "start": 3.75, "end": 7.3}, {"id": "E06X-03", "group": "axes_manager", "title": "绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点", "start": 7.3, "end": 10.95}, {"id": "E06X-04", "group": "axes_manager", "title": "工具 → 坐标系 → 管理器。当前会话为空，切到当前 ODB 检查只读轴", "start": 10.95, "end": 13.35}, {"id": "E06X-05", "group": "axes_manager", "title": "创建两个不同方向的固定坐标系，分别命名为 Beam 和 Joint", "start": 13.35, "end": 23.05}, {"id": "E06X-06", "group": "axes_manager", "title": "结果 → 选项 → 变换，选用 Beam。U1 为全局 Y 方向的分量", "start": 23.05, "end": 28.05}, {"id": "E06X-07", "group": "axes_manager", "title": "管理器默认显示会话坐标系。尝试改为 ODB 内已有的名称，保留原名", "start": 28.05, "end": 30.65}, {"id": "E06X-08", "group": "axes_manager", "title": "改名为 Beam-Y。已应用的局部方向、节点位置和箭头保持不变", "start": 30.65, "end": 36.2}, {"id": "E06X-09", "group": "axes_manager", "title": "结果树分开列出 ODB 与会话轴。单击 Plate-45，原点处显示红色坐标轴和名称", "start": 36.2, "end": 39.4}, {"id": "E06X-10", "group": "axes_manager", "title": "右键添加数据库轴，再加入 Joint，三个坐标系同时显示", "start": 39.4, "end": 45.05}, {"id": "E06X-11", "group": "axes_manager", "title": "多选两组会话轴取交集。图中只剩 Beam-Y 和 Joint，结果分量保持不变", "start": 45.05, "end": 51.0}, {"id": "E06X-12", "group": "axes_manager", "title": "右键异或去掉 Joint，再用数据库轴替换显示集合，最后移除它", "start": 51.0, "end": 61.85}, {"id": "E06X-13", "group": "axes_manager", "title": "从结果树重命名 Joint，再打开管理器。管理器不改变显示集合", "start": 61.85, "end": 70.4}, {"id": "E06X-14", "group": "axes_manager", "title": "打开第二个模拟数据库，确认列表为空。新建同名的 Beam-Y，指定不同方向", "start": 70.4, "end": 81.85}, {"id": "E06X-15", "group": "axes_manager", "title": "重新打开首个库，核对原会话的两个名称和正在使用的 Beam-Y 方向", "start": 81.85, "end": 92.35}, {"id": "E06X-16", "group": "axes_manager", "title": "试删正在使用的 Beam-Y。取消后保留已应用的方向", "start": 92.35, "end": 94.95}, {"id": "E06X-17", "group": "axes_manager", "title": "同时删除两个会话坐标系并确认。分量恢复默认方向，ODB 轴仍可选", "start": 94.95, "end": 104.2}, {"id": "E06X-18", "group": "axes_manager", "title": "再次切到第二个库，确认同名坐标系仍存在，两个源文件均未改写", "start": 104.2, "end": 110.9}, {"id": "E06X-19", "group": "axes_manager", "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测", "start": 110.9, "end": 115.9}]}, docs={"axes_manager": "<h1 id=\"e06x-坐标系管理器结果树与跨库隔离\">E06X　坐标系管理器、结果树与跨库隔离<\/h1>\n<p><a href=\"index.html\">分段视频<\/a> · <a href=\"manager.odb.mock.json\">模拟输入<\/a> · <a href=\"odb.e\">场副本<\/a> · <a href=\"display.csv\">显示集合和方向矩阵<\/a> · <a href=\"manager.csv\">节点和箭头读数<\/a> · <a href=\"../../tests/verify_axes_manager.py\">独立复算<\/a> · <a href=\"checks.txt\">定向测试与 MCP 回执<\/a><\/p>\n<p>本轮在 macOS 使用两个独立的模拟 odbAccess 输入，执行只读转换、Qt 操作、VTK 绘图及 MCP 自测。JSON 供巡览使用。双端验收须换用真实 ODB。菜单命令由巡览触发，结果树使用 Qt 点击事件，右键菜单复用程序的菜单构建及动作。<\/p>\n<h2 id=\"对照视频验收\">对照视频验收<\/h2>\n<ol type=\"1\">\n<li><a href=\"index.html#E06X-01\">只读和当前会话<\/a>　打开第一个库。首帧选择 U，放大四倍，符号图选择 U1。工具 → 坐标系 → 管理器，默认显示当前会话。改选当前 ODB 后能看到 Plate-45。只读时不能移至 ODB，已存轴不可重命名或删除。<\/li>\n<li><a href=\"index.html#E06X-05\">创建并应用<\/a>　建立下表的 Beam 和 Joint。结果 → 选项 → 变换，用户指定 Beam。左侧实例 U1 应为 −0.025。<\/li>\n<li><a href=\"index.html#E06X-07\">重名和改名<\/a>　管理器中尝试把 Beam 改为 Plate-45，检查重名提示。再改成 Beam-Y，回到变换页核对新名称仍被选中。图中节点位置、局部分量和方向不变。<\/li>\n<li><a href=\"index.html#E06X-09\">结果树高亮<\/a>　切到结果页，在同一数据库下展开 ODB 坐标系和会话坐标系。单击 Plate-45，应在其实际原点看到带名称的红色坐标轴。右键添加 Plate-45 和 Joint，确认三组轴同时显示。<\/li>\n<li><a href=\"index.html#E06X-11\">布尔显示操作<\/a>　多选 Beam-Y 与 Joint 取交集，剩两组会话轴。用 Joint 作异或，剩 Beam-Y。用 Plate-45 替换后只剩数据库轴，再移除它。全部隐藏后 U1 仍然是 −0.025。<\/li>\n<li><a href=\"index.html#E06X-13\">从树管理<\/a>　右键将 Joint 改为 Pivot，从该行打开管理器，检查选中项。关闭管理器，取消树选择，核对临时高亮消失。<\/li>\n<li><a href=\"index.html#E06X-14\">跨库隔离<\/a>　打开第二个库，检查会话列表为空。在该库创建也叫 Beam-Y 的坐标系，采用表中 B 的方向。切回仍打开的首个库，检查原有两个名称和 A 的计算方向。<\/li>\n<li><a href=\"index.html#E06X-16\">取消与确认删除<\/a>　试删正在使用的 Beam-Y，取消时保留读数。多选两个会话轴确认删除，检查列表及按钮，U1 回到全局 0.05。选带星号的 Plate-45，U1 变为 0.01767767。切回第二个库，Beam-Y 仍在。<\/li>\n<li><a href=\"index.html#E06X-19\">MCP<\/a>　回读 Load 步时间 0.5，检查原作业清单和模型版本，运行交换面板只读自测。两个模拟输入均按文本与初始内容核对，未提交作业。<\/li>\n<\/ol>\n<h2 id=\"数值对照\">数值对照<\/h2>\n<table>\n<thead>\n<tr>\n<th>代号及名称<\/th>\n<th>原点<\/th>\n<th>X 轴点<\/th>\n<th>XY 平面点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>A，Beam 改为 Beam-Y<\/td>\n<td>(0.3, 0.5, 1.25)<\/td>\n<td>(0.3, 1.5, 1.25)<\/td>\n<td>(−0.7, 0.5, 1.25)<\/td>\n<\/tr>\n<tr>\n<td>B，Joint 改为 Pivot<\/td>\n<td>(1.5, 0.5, 1.25)<\/td>\n<td>(1.5, 0.5, 2.25)<\/td>\n<td>(2.5, 0.5, 1.25)<\/td>\n<\/tr>\n<tr>\n<td>D，库内 Plate-45<\/td>\n<td>(3.4, 0.5, 1.25)<\/td>\n<td>绕全局 Z 转 45°<\/td>\n<td>与全局 XY 平面平行<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>左实例首帧位移为 (0.05, −0.025, 0.04)。U1 是位移在局部第一轴上的投影。Beam-Y 的第一轴指向全局 Y，Plate-45 的第一轴为 (1,1,0)/√2。放大显示只影响变形图坐标。右实例位移为左侧两倍。<\/p>\n<p>从总包根目录执行 <code>python3 tests/verify_axes_manager.py<\/code>，需要 ncdump。脚本逐项检查 13 组显示集合中的位置、方向、红色高亮及标题，再由场副本独立核对 8 个结果状态的 128 条节点和符号读数。GUI 过滤词为 <code>cae_ui_e06_axes_manager<\/code>，配套 CTest 为 <code>gmp_native_input<\/code>。<\/p>\n<h2 id=\"双端核对范围\">双端核对范围<\/h2>\n<p>依据 Abaqus 手册的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-rescsysmovetoodb.htm\">坐标系管理器与写入权限<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dspdynamiccsys.htm\">单个坐标系的显示和高亮<\/a>及<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ResCsys-sb.htm\">会话坐标系生命周期<\/a>。在 Windows 目标程序与有许可的 Abaqus/CAE 上使用等效真实文件，单独记录删除活动轴时的提示和后续方向。当前实现删除后恢复默认方向。<\/p>\n<p>本轮验证限定在只读 ODB 和直角坐标系。切换两份仍在会话中的库不等同于关闭文件后重新加载。写回 ODB、显式关闭后的资源释放、曲线坐标系、持久化显示组及 Windows 与 Abaqus 双端实机验收尚未完成。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

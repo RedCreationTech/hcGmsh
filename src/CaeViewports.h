@@ -1362,9 +1362,26 @@ public:
   void createCoordinateSystem();
   void showCoordinateSystem(VtkViewer *v, const QString &name);
   void refreshCoordinateSystem(VtkViewer *v, double factor = 1.);
-  QMap<VtkViewer *, QString> visibleSystems;
   QPointer<QDialog> coordinateDialog;
-  QMap<VtkViewer *, vtkSmartPointer<vtkProp>> coordinateActors;
+  void manageAxes(bool database = false, QString focus = {});
+
+private:
+  struct AxesDisplay {
+    QString applied;
+    QSet<QString> shown, highlight;
+    QMap<QString, vtkSmartPointer<vtkProp>> axes, titles;
+  };
+  QMap<VtkViewer *, AxesDisplay> displays;
+  QPointer<QDialog> axesManager, axesEdit;
+  void populateManager(QString focus = {});
+  void editAxes(QStringList names, bool rename);
+  void appendAxes(QTreeWidget *);
+  bool axesMenu(QMenu *, QTreeWidgetItem *);
+  void highlightAxes();
+  void renderAxes(VtkViewer *);
+  void clearAxes(VtkViewer *);
+
+public:
   // Temporary, read-only databases never become editable Jobs.
   QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
   history::ActiveFrames selection() const;
@@ -1386,9 +1403,16 @@ public:
     desktop = canvas->parentWidget();
     active = canvas->widget(0);
     title = active->findChild<QLabel *>("caeViewportTitle");
-    w->append_result_frames_ = [this](auto tree) { appendFrames(tree); };
+    w->append_result_frames_ = [this](auto tree) {
+      appendAxes(tree);
+      appendFrames(tree);
+    };
+    connect(w->results_navigation_tree_, &QTreeWidget::itemSelectionChanged,
+            this, &CaeViewports::highlightAxes);
+    connect(w->navigation_tabs_, &QTabWidget::currentChanged, this,
+            [this](int) { highlightAxes(); });
     w->result_frames_menu_ = [this](auto m, auto item) {
-      return frameMenu(m, item);
+      return axesMenu(m, item) || frameMenu(m, item);
     };
     connect(w->viewer_, &VtkViewer::viewportSourceChanging, this,
             [this] { historyJob.clear(); });

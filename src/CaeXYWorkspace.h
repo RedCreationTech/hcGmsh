@@ -124,7 +124,8 @@ class CaeXYWorkspace final : public QObject {
 
 public:
   CaeXYWorkspace(MainWindow *w, QWidget *model);
-  void resultOptions(const QVariantMap &database);
+  void resultOptions(const QVariantMap &database,
+                     const QMap<QString, SessionFrame> &available);
   history::NumericForm numericForm() const { return numeric; }
   Q_SIGNAL void numericFormChanged();
   void fromTable(QTableWidget *grid);

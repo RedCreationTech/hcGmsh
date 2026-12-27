@@ -196,12 +196,13 @@ void CaeViewports::watchScale(VtkViewer *v) {
               return;
             binding = connect(
                 repo, &CaeXYWorkspace::numericFormChanged, v,
-                [this, v, repo, configure, systemName = QString{}]() mutable {
+                [this, v, repo, configure]() {
                   auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
                   if (!geometry || v->mode_ != VtkViewer::DataMode::Exodus)
                     return;
                   const auto selection =
                       repo->displayFrames.value(v->current_file());
+                  auto &systemName = displays[v].applied;
                   const bool changed =
                       geometry->movingFrame.has_value() ||
                       geometry->displayAxes != selection.target ||
@@ -231,8 +232,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
                 });
           });
   connect(v, &QObject::destroyed, this, [this, v] {
-    visibleSystems.remove(v);
-    coordinateActors.remove(v);
+    displays.remove(v);
     scaled.remove(v);
     symbolSpecs.remove(v);
     layers.remove(v);
@@ -240,9 +240,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
     originalProperties.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
-    visibleSystems.remove(v);
-    if (auto axes = coordinateActors.take(v))
-      v->renderer_->RemoveViewProp(axes);
+    clearAxes(v);
+    displays.remove(v);
     if (scaled.contains(v))
       endMovie();
     if (v == w->viewer_ && fieldDialog)
@@ -267,11 +266,11 @@ void CaeViewports::watchScale(VtkViewer *v) {
         drawScale(v);
       return;
     }
-    if (coordinateActors.contains(v))
+    if (!displays.value(v).axes.isEmpty())
       refreshCoordinateSystem(v);
     if (symbolSpecs.value(v).plots)
       drawSymbols(v);
-    if (coordinateActors.contains(v) || symbolSpecs.value(v).plots)
+    if (!displays.value(v).axes.isEmpty() || symbolSpecs.value(v).plots)
       v->render_window_->Render();
   };
   connect(v->array_combo_, &QComboBox::currentIndexChanged, this, refreshScale);
