@@ -152,7 +152,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "time_units",
                               "invariants",
                               "complex_groups",
-                              "harmonic_groups"}[scenario],
+                              "harmonic_groups",
+                              "projected_groups"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -184,7 +185,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 86   ? "E06AP"
+      qInfo().noquote() << (scenario == 87   ? "E06AQ"
+                            : scenario == 86 ? "E06AP"
                             : scenario == 85 ? "E06AO"
                             : scenario == 84 ? "E06AN"
                             : scenario == 83 ? "E07AB"
@@ -651,7 +653,7 @@ $EndElements
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-      scenario == 85 || scenario == 86) {
+      scenario == 85 || scenario == 86 || scenario == 87) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -682,7 +684,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + ((scenario == 85 || scenario == 86)
+        root + (scenario == 87 ? "/../docs/p0-e06aq/projection.odb.mock.json"
+                : (scenario == 85 || scenario == 86)
                     ? "/../docs/p0-e06ao/complex.odb.mock.json"
                 : scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
                 : (scenario == 77 || scenario == 78 || scenario == 79 ||
@@ -705,6 +708,10 @@ $EndElements
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
       check(QFile::copy(fixture, name), "sample");
+    if (scenario == 87)
+      check(QFile::copy(root + "/../docs/p0-e06aq/projection.inp",
+                        dir + "/模拟双实例.inp"),
+            "projection deck");
     if (scenario == 73) {
       const auto folder = root + "/../docs/p0-e06ae/";
       check(QDir(dir).mkpath("axes") && QDir(dir).mkpath("model") &&
@@ -775,7 +782,7 @@ $EndElements
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-        scenario == 85 || scenario == 86) {
+        scenario == 85 || scenario == 86 || scenario == 87) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -823,7 +830,7 @@ $EndElements
       };
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
           scenario == 80 || scenario == 81 || scenario == 84 ||
-          scenario == 85 || scenario == 86) {
+          scenario == 85 || scenario == 86 || scenario == 87) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1454,7 +1461,7 @@ $EndElements
           return;
         }
         if (scenario == 78 || scenario == 79 || scenario == 84 ||
-            scenario == 85 || scenario == 86) {
+            scenario == 85 || scenario == 86 || scenario == 87) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -1495,7 +1502,8 @@ $EndElements
             wait(590);
             button("resultOptionsOK");
           };
-          if (scenario == 84 || scenario == 85 || scenario == 86) {
+          if (scenario == 84 || scenario == 85 || scenario == 86 ||
+              scenario == 87) {
             auto chooseOrder = [&](bool post, bool boundary, int limit,
                                    bool commit = true) {
               action("resultOptionsAction");
@@ -1528,7 +1536,7 @@ $EndElements
               kind(entity);
               how("结果值");
             };
-            if (scenario == 85 || scenario == 86) {
+            if (scenario == 85 || scenario == 86 || scenario == 87) {
               auto numeric = [&](int mode, double angle = 0.,
                                  bool reject = false) {
                 action("resultOptionsAction");
@@ -1548,6 +1556,182 @@ $EndElements
                 }
                 button("resultOptionsCancel");
               };
+              if (scenario == 87) {
+                mark("选择 Load 步 0.5 "
+                     "帧。默认节点结果使用全局方向，单元结果沿用材料方向");
+                temperature();
+                QFile trace(dir + "/projected.csv");
+                check(trace.open(QIODevice::WriteOnly), "trace");
+                QTextStream log(&trace);
+                log.setRealNumberPrecision(16);
+                log << "stage,frame,x,y,z,temp,reading\n";
+                auto axes = [&](QString type, QString system = {},
+                                bool deformed = false, bool apply = true) {
+                  action("resultOptionsAction");
+                  auto tabs =
+                      qobject_cast<QTabWidget *>(get("resultOptionsTabs"));
+                  click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+                  auto radio = get("transform" + type);
+                  click(radio, {9, radio->height() / 2});
+                  if (!system.isEmpty())
+                    chooseList("transformSystems", system);
+                  if (type == "User") {
+                    auto box =
+                        qobject_cast<QCheckBox *>(get("transformDeformation"));
+                    if (box->isChecked() != deformed)
+                      click(box, {9, box->height() / 2});
+                  }
+                  wait(750);
+                  if (apply)
+                    button("resultOptionsApply");
+                  button("resultOptionsCancel");
+                };
+                auto filter = [&](QString field, QString comp, double x,
+                                  QString save = {}) {
+                  openValues("节点");
+                  variable(field, comp);
+                  bounds(0, QString::number(x - .000005, 'f', 7),
+                         QString::number(x + .000005, 'f', 7));
+                  if (!save.isEmpty()) {
+                    button("resultGroupSave");
+                    name(save);
+                  }
+                  button("resultGroupDismiss");
+                };
+                auto sample = [&](QString stage, int count, QString field = {},
+                                  int comp = 0, double expected = 0.) {
+                  auto grid = viewer_->geom_->GetOutput();
+                  check(grid->GetNumberOfPoints() == count &&
+                            grid->GetNumberOfVerts() == count &&
+                            viewer_->current_time_step_index() == 1 &&
+                            bool(viewer_->scalar_bar_->GetVisibility()) ==
+                                bool(count),
+                        stage + " count " +
+                            QString::number(grid->GetNumberOfPoints()));
+                  if (!count)
+                    log << stage << ",1,,,,,\n";
+                  else {
+                    auto data = grid->GetPointData();
+                    auto temp = data->GetArray("TEMP");
+                    auto values = data->GetArray(field.toUtf8().constData());
+                    check(temp && (field.isEmpty() || values),
+                          stage + " arrays " + field);
+                    for (int j = 0; j < count; ++j) {
+                      auto p = grid->GetPoint(j);
+                      log << stage << ",1," << p[0] << ',' << p[1] << ','
+                          << p[2] << ',' << temp->GetComponent(j, 0) << ',';
+                      if (values) {
+                        const double observed = values->GetComponent(j, comp);
+                        check(std::abs(observed - expected) < .000005,
+                              stage + " observed " + QString::number(observed));
+                        log << observed;
+                      }
+                      log << '\n';
+                    }
+                  }
+                  log.flush();
+                  wait(760);
+                };
+                mark("按节点张量 NT11 等于 4 筛选。存储轴转过 90 "
+                     "度，全局值为负 8，结果为空");
+                filter("NT · 节点", "NT11", 4.);
+                sample("globalEmpty", 0);
+                mark("结果 → 选项 → 变换 → "
+                     "节点。同名输入文件指定的四个节点进入区间");
+                axes("Nodal");
+                sample("nodal", 4, "NT11", 0, 4.);
+                mark("按 RF1 等于 8 "
+                     "保留西侧两点。取消切换不改选区，应用默认方向后清空");
+                filter("RF · 节点", "RF1", 8., "Tips");
+                sample("tips", 2, "RF", 0, 8.);
+                axes("Default", {}, false, false);
+                sample("cancel", 2, "RF", 0, 8.);
+                axes("Default");
+                sample("clear", 0);
+                mark("用户指定 → Plate-45。RF1 实部为 7 倍根号 2，西侧 21 "
+                     "点包含独立节点");
+                axes("User", "* Plate-45");
+                filter("RF · 节点", "RF1", 7 * std::sqrt(2.));
+                sample("plate", 21, "RF", 0, 7 * std::sqrt(2.));
+                mark("切换幅值，原区间清空。实部与虚部分别投影后求幅值，RF1 为 "
+                     "10");
+                numeric(0);
+                sample("absEmpty", 0);
+                filter("RF · 节点", "RF1", 10.);
+                sample("abs", 21, "RF", 0, 10.);
+                mark("工程剪切 E12 转到 45 度轴。首点 E11 幅值为 5，实部为 4");
+                filter("E · 节点", "E11", 5.);
+                sample("shear", 1, "E11", 0, 5.);
+                numeric(2);
+                sample("realEmpty", 0);
+                filter("E · 节点", "E11", 4.);
+                sample("real", 1, "E11", 0, 4.);
+                mark("按单元节点 S11 等于 3.5 "
+                     "筛出八点。切换到全局直角坐标系后重算");
+                filter("S · 单元节点", "S11", 3.5);
+                sample("sPlate", 8);
+                axes("User", "全局直角坐标系");
+                sample("sEmpty", 0);
+                mark("跨区域平均后取 S11。两侧在全局轴上为 5 和 4，共享面为 "
+                     "4.5");
+                chooseOrder(true, false, 75);
+                filter("S · 单元节点", "S11", 4.5, "Joint");
+                sample("joint", 4);
+                mark("改回 Plate-45，平均分量为 "
+                     "6.25。切换平均顺序，核对同一共享面");
+                axes("User", "* Plate-45");
+                sample("jointEmpty", 0);
+                filter("S · 单元节点", "S11", 6.25);
+                sample("plateJoint", 4);
+                chooseOrder(false, false, 75);
+                sample("before", 4);
+                mark("恢复区域边界，按单元矢量 V1 筛选。45 度下首单元投影为 3 "
+                     "除以根号 2");
+                chooseOrder(false, true, 75);
+                filter("V · 单元节点", "V1", 3 / std::sqrt(2.));
+                sample("vector", 8);
+                mark("改用圆柱坐标 "
+                     "Ring。按原始位置的径向位移筛选，再勾选包括变形影响");
+                axes("User", "* Ring");
+                filter("U · 节点", "U1", -.080498);
+                sample("radial", 5, "U", 0, -.080498);
+                axes("User", "* Ring", true);
+                sample("radialEmpty", 0);
+                filter("U · 节点", "U1", -.075046);
+                sample("deformed", 5, "U", 0, -.075046);
+                mark("球坐标 Ball 采用三维径向。按 U1 约为负 0.126566 "
+                     "选中西侧首点");
+                axes("User", "* Ball");
+                filter("U · 节点", "U1", -.126566);
+                sample("sphere", 1, "U", 0, -.126566);
+                mark("变换类型改为角度。圆柱 U2 使用方位角之差，单位为弧度");
+                axes("Angular", "* Ring");
+                filter("U · 节点", "U2", .102444);
+                sample("theta", 5, "__gmp_at_U1", 0, .102444);
+                mark("角度变换中 COORD2 使用坐标本身的方位角，约为负 0.361204 "
+                     "弧度");
+                filter("COORD · 节点", "COORD2", -.361204);
+                sample("coord", 5, "__gmp_at_COORD1", 0, -.361204);
+                mark("球坐标角度变换。U3 改为仰角差，西侧首点约为负 0.018883 "
+                     "弧度");
+                axes("Angular", "* Ball");
+                filter("U · 节点", "U3", -.018883);
+                sample("phi", 1, "__gmp_at_U2", 0, -.018883);
+                mark("保存 XML。重绘 Tips，恢复节点方向，确认仍是西侧两点");
+                transfer(true, xml);
+                manager();
+                saved("Tips");
+                button("resultGroupPlot");
+                closeManager();
+                axes("Nodal");
+                sample("saved", 2, "RF", 0, 8.);
+                check(fileText(path) == fileText(fixture), "source unchanged");
+                checkMcpFrame();
+                qInfo("E06AQ PASS nodal and datum transforms, phasors, shear, "
+                      "averaging, angular components, XML and MCP");
+                qInfo("cae_ui_e06_projected_groups PASS");
+                return;
+              }
               if (scenario == 86) {
                 mark("两个视口打开同一份模拟数据。选择 Load 步 0.5 "
                      "帧，保留温度云图");

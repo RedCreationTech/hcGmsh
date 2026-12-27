@@ -1,5 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
-#include "CaeTensorSymbols.h"
+#include "CaeResultProjection.h"
 #include <algorithm>
 #include <array>
 #include <vector>
@@ -89,29 +89,6 @@ struct Orientation {
     return basis;
   }
 };
-
-Coeff rotate(Coeff c, const Basis &source, const Target &target,
-             bool engineering) {
-  if (engineering)
-    for (int k = 3; k < 6; ++k)
-      c[k] *= .5;
-  if (!target)
-    return c;
-  // Rows map global vectors to local coordinates. R = target * source^T.
-  double R[3][3];
-  for (int a = 0; a < 3; ++a)
-    for (int b = 0; b < 3; ++b)
-      R[a][b] = vtkMath::Dot((*target)[a].data(), source[b].data());
-  const double T[3][3] = {
-      {c[0], c[3], c[4]}, {c[3], c[1], c[5]}, {c[4], c[5], c[2]}};
-  constexpr int pairs[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
-  Coeff rotated{};
-  for (int k = 0; k < 6; ++k)
-    for (int i = 0; i < 3; ++i)
-      for (int j = 0; j < 3; ++j)
-        rotated[k] += R[pairs[k][0]][i] * T[i][j] * R[pairs[k][1]][j];
-  return rotated;
-}
 
 struct Frame {
   double value[3], axis[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -307,15 +284,14 @@ void translate(double *p, vtkDataArray *u, vtkIdType i, vtkCell *cell,
 // Carry the physical center through extraction, never rotate per facet.
 void attachCenters(vtkDataSet *grid, bool deformed) {
   auto data = grid->GetCellData();
-  bool tensors = false;
+  bool oriented = false;
   for (int k = 0; k < data->GetNumberOfArrays(); ++k) {
-    const QByteArray name(data->GetArrayName(k));
-    if (name.startsWith("__gmp_Ea.") || name.startsWith("__gmp_Ta.")) {
-      tensors = true;
+    if (auto a = data->GetArray(k); a && a->GetNumberOfComponents() == 3) {
+      oriented = true;
       break;
     }
   }
-  if (!tensors)
+  if (!oriented)
     return;
   auto u = deformed ? displacements(grid) : nullptr;
   vtkNew<vtkDoubleArray> centers;
@@ -411,7 +387,34 @@ void transformSurface(vtkPolyData *surface, const Target &target,
           data->AddArray(a);
       }
     }
-    if (!nodal && centers && !hidden.isEmpty())
+    // Element vectors are stored in global axes. Rotate each phasor half
+    // before the complex form is applied, as for nodal vectors.
+    if (!nodal && target) {
+      for (int i = 0; i < data->GetNumberOfArrays(); ++i) {
+        auto a = data->GetArray(i);
+        if (!a || !a->GetName() || a->GetNumberOfComponents() != 3 ||
+            QByteArray(a->GetName()).startsWith("__gmp_"))
+          continue;
+        vtkNew<vtkDoubleArray> out;
+        out->SetName(a->GetName());
+        out->SetNumberOfComponents(3);
+        out->SetNumberOfTuples(a->GetNumberOfTuples());
+        for (vtkIdType j = 0; j < a->GetNumberOfTuples(); ++j) {
+          auto basis = *target;
+          if (space && centers) {
+            double p[3];
+            centers->GetTuple(j, p);
+            basis = space->at(p, &singular);
+          }
+          std::array<double, 3> vector;
+          a->GetTuple(j, vector.data());
+          for (int k = 0; k < 3; ++k)
+            out->SetComponent(j, k, dot(basis[k], vector));
+        }
+        data->AddArray(out);
+      }
+    }
+    if (!nodal && centers)
       data->RemoveArray(centersName);
     for (const auto &key : hidden)
       data->RemoveArray(key.toUtf8().constData());

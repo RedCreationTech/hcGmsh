@@ -9,6 +9,7 @@
 
 namespace gmp {
 struct CaeOdbReader;
+class ComplexGeometry;
 namespace resultValue {
 // Persist the Abaqus identifier, not the row number in the field dialog.
 inline constexpr const char *invariants[] = {
@@ -64,6 +65,6 @@ bool connectedNodes(const CaeOdbReader &odb, const QSet<QString> &elements,
 bool valid(const QString &rule);
 bool evaluate(const CaeOdbReader &odb, const QString &rule, int frame,
               const Options &options, history::NumericForm form,
-              QSet<QString> &members);
+              const ComplexGeometry *geometry, QSet<QString> &members);
 } // namespace resultValue
 } // namespace gmp

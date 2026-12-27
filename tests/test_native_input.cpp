@@ -2,6 +2,7 @@
 #include "../src/CaeAnimation.h"
 #include "../src/CaeComplexValue.h"
 #include "../src/CaeHistory.h"
+#include "../src/CaeResultProjection.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
 #include "../src/CaeXYOperation.h"
@@ -437,6 +438,29 @@ int main(int argc, char** argv) {
       }
     }
     qInfo("E06M PASS half/full cycles, ten phase projections");
+  }
+  {
+    using namespace tensor;
+    const double c = std::sqrt(.5);
+    const Basis plate{{{c, c, 0}, {-c, c, 0}, {0, 0, 1}}};
+    const auto strain = rotate({0, 0, 0, 8, 0, 0}, globalAxes, plate, true);
+    CHECK(std::abs(strain[0] - 4) < 1.e-12 &&
+          std::abs(strain[1] + 4) < 1.e-12 && std::abs(strain[3]) < 1.e-12);
+    const auto stress =
+        rotate({14, 4, 4, 0, 0, 0}, {{{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}}}, plate,
+               false);
+    CHECK(std::abs(stress[0] - 9) < 1.e-12 && std::abs(stress[3] - 5) < 1.e-12);
+    Spatial space{System::Cylindrical, {0, 0, 0}, globalAxes, false};
+    bool axis = false;
+    auto delta = angularDelta(space, {-1, .01, 0}, {0, -.02, 3}, axis);
+    CHECK(!axis && std::abs(delta[1] - 2 * std::atan(.01)) < 1.e-12 &&
+          delta[2] == 3);
+    space.system = System::Spherical;
+    auto pole = polar(space, {0, 0, -2}, axis);
+    CHECK(axis && pole[0] == 2 && pole[1] == 0 &&
+          pole[2] == -std::acos(-1.) / 2);
+    qInfo("E06AQ PASS rotated engineering shear, local stress, branch cut and "
+          "spherical pole");
   }
   {
     using Form = history::NumericForm;

@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeComplexField.h"
 #include "CaeElementReader.h"
 #include "CaeViewports.h"
 #include "gmp/ResultViewport.h"
@@ -597,9 +598,9 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
     for (const auto &term : terms) {
       if (!term.startsWith("R:"))
         continue;
-      if (!odb ||
-          !resultValue::evaluate(*odb, term, v->current_time_step_index(),
-                                 valueOptions, form, out.items))
+      if (!odb || !resultValue::evaluate(
+                      *odb, term, v->current_time_step_index(), valueOptions,
+                      form, ComplexGeometry::SafeDownCast(v->geom_), out.items))
         return false;
       out.explicitNodes |= QJsonDocument::fromJson(term.mid(2).toUtf8())
                                .object()["nodes"]

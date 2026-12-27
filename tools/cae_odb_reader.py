@@ -815,6 +815,7 @@ def convert(odb, target, deck=None):
     db.var("eb_prop1", "num_el_blk", range(1, len(blocks) + 1), "i", name="ID")
     db.var("eb_names", "num_el_blk len_name", ["Block-%s" % i for i in range(1, len(blocks) + 1)], "s")
     db.var("coor_names", "num_dim len_name", ["x", "y", "z"], "s")
+    coordinate_start = len(db.fixed)
     for j, axis in enumerate("xyz"):
         db.var("coord" + axis, "num_nodes", (p[j] for p in points))
     slices, start = [], 0
@@ -843,6 +844,7 @@ def convert(odb, target, deck=None):
     for conn in links:
         offsets.append(offsets[-1]+len(conn))
     catalog, unavailable = {}, set()
+    direction_offsets = []
 
     def records():
         for i, frame in enumerate(frames):
@@ -881,6 +883,8 @@ def convert(odb, target, deck=None):
                     row.extend(vals)
                 else:
                     extra.extend(col[s] for col in vals for s in slices)
+            if directions:
+                direction_offsets.append(f.tell()+8+(len(row)-1)*8*len(nodes))
             yield row + directions + extra
 
     with target.open("xb") as f, target.with_suffix(".contributions").open("xb") as contributions:
@@ -893,6 +897,8 @@ def convert(odb, target, deck=None):
                 systems=datum_systems(odb.rootAssembly),
                 elements=dict(display_elements(odb, blocks, cells, types),
                               value_fields=catalog,
+                              coordinate_offsets=db.offsets[coordinate_start:coordinate_start+3],
+                              direction_offsets=direction_offsets,
                               connectivity=[[db.offsets[j], len(block[0][1])]
                                             for j, block in zip(db.connectivity, blocks.values())],
                               **display_nodes(odb.rootAssembly, nodes)),

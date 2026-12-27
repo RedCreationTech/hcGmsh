@@ -1,6 +1,8 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeComplexField.h"
 #include "CaeComplexValue.h"
 #include "CaeOdbReader.h"
+#include "CaeResultProjection.h"
 #include <QBitArray>
 #include <QFile>
 #include <QJsonArray>
@@ -110,6 +112,74 @@ bool readIds(QFile &file, const QJsonArray &info, qsizetype size,
   qFromBigEndian<quint32>(ids, size, ids);
   return true;
 }
+using Point = SessionFrame::Point;
+using Columns = std::array<QVector<double>, 6>;
+bool basisAt(const Columns &axes, qsizetype i, tensor::Basis &basis) {
+  for (int j = 0; j < 6; ++j)
+    basis[j / 3][j % 3] = axes[j][i];
+  if (!vtkMath::Normalize(basis[0].data()))
+    return false;
+  vtkMath::Cross(basis[0].data(), basis[1].data(), basis[2].data());
+  if (!vtkMath::Normalize(basis[2].data()))
+    return false;
+  vtkMath::Cross(basis[2].data(), basis[0].data(), basis[1].data());
+  return true;
+}
+
+// Geometry contains only the current display group. Use the same datum
+// but recover positions and preprocessing axes by the original node row.
+struct Directions {
+  Columns axes;
+  std::array<QVector<double>, 3> coords, displacement;
+  bool load(QFile &file, const QJsonObject &mesh, int frame, qsizetype count,
+            const ComplexGeometry &g, bool point, bool angular) {
+    if (point && g.nodal) {
+      auto offsets = mesh["direction_offsets"].toArray();
+      if (!offsets.isEmpty()) {
+        auto loc = offsets.at(frame).toInteger(-1);
+        if (loc < 0)
+          return false;
+        for (int j = 0; j < 6; ++j)
+          if (!readValues(file, loc + 8LL * j * count, count, axes[j]))
+            return false;
+      }
+    }
+    if (g.space || angular || (point && g.correction)) {
+      auto offsets = mesh["coordinate_offsets"].toArray();
+      for (int j = 0; j < 3; ++j)
+        if (!readValues(file, offsets.at(j).toInteger(-1), count, coords[j]))
+          return false;
+      const auto u = mesh["value_fields"].toObject()["P:U"].toObject();
+      if (g.space && g.space->deformed && u["vector"].toBool() &&
+          !u["complex"].toBool()) {
+        auto loc = u["offsets"].toArray().at(frame).toInteger(-1);
+        if (loc < 0)
+          return false;
+        for (int j = 0; j < 3; ++j)
+          if (!readValues(file, loc + 8LL * j * count, count, displacement[j]))
+            return false;
+      }
+    }
+    return true;
+  }
+  bool at(const ComplexGeometry &g, qsizetype i, Point &p,
+          tensor::Basis &basis) const {
+    basis = g.displayAxes.value_or(tensor::globalAxes);
+    if (!axes[0].empty())
+      return basisAt(axes, i, basis);
+    if (!coords[0].empty())
+      for (int j = 0; j < 3; ++j)
+        p[j] = coords[j][i];
+    if (g.space) {
+      auto location = p;
+      if (!displacement[0].empty())
+        for (int j = 0; j < 3; ++j)
+          location[j] += displacement[j][i];
+      basis = g.space->at(location.data());
+    }
+    return true;
+  }
+};
 } // namespace
 
 // A saved expression may be evaluated on a different frame or with a
@@ -168,7 +238,7 @@ bool valid(const QString &key) { return Rule{}.parse(key); }
 // extraction.
 bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
               const Options &options, history::NumericForm form,
-              QSet<QString> &members) {
+              const ComplexGeometry *geometry, QSet<QString> &members) {
   Rule rule;
   if (!rule.parse(key))
     return false;
@@ -237,13 +307,20 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
     }
     return t;
   };
-  const bool direct = meanFirst && !isTensor && rule.component >= 0;
+  const bool angular = geometry && point && !paired &&
+                       !geometry->angularName.isEmpty() &&
+                       (rule.field == "P:U" || rule.field == "P:COORD");
+  const bool project = geometry && rule.component >= 0 &&
+                       (isTensor || variable["vector"].toBool()) &&
+                       ((point && (isTensor || geometry->nodal || angular)) ||
+                        geometry->displayAxes);
+  const bool direct = meanFirst && !project && !isTensor && rule.component >= 0;
   if (direct) {
     if (!readPair(rule.component, real[0], imag[0]))
       return false;
     physical = 0;
     width = 1;
-  } else if (rule.component >= 0 && !meanFirst) {
+  } else if (!project && rule.component >= 0 && !meanFirst) {
     QVector<double> other;
     if (!readPair(rule.component, values, other))
       return false;
@@ -263,14 +340,99 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
         return false;
       if (index == rule.component)
         physical = j;
-      if (isTensor && meanFirst &&
+      if (isTensor && (meanFirst || project) &&
           !readValues(input, offset + 8LL * ((paired ? 12 : 6) + j) * n, n,
                       axes[j]))
         return false;
     }
     if (rule.component >= 0 && physical < 0)
       return false;
-    if (!meanFirst) {
+    if (project) {
+      const auto &g = *geometry;
+      Directions directions;
+      if (!directions.load(file, mesh, frame, count, g, point, angular))
+        return false;
+      // Fixed angular datums remain usable when an empty group has no VTK
+      // arrays.
+      auto polar = g.angularSpace;
+      if (angular && !polar && g.movingFrame &&
+          g.movingFrame->motion == SessionFrame::Fixed) {
+        const auto &frame = *g.movingFrame;
+        polar = tensor::Spatial{frame.system, frame.reference.origin,
+                                frame.reference.basis, true};
+      }
+      if (angular && !polar)
+        return false;
+      QVector<quint32> nodes;
+      if (!point && g.space) {
+        nodes.resize(total);
+        qsizetype at = 0;
+        for (int b = 0; b < cells.size(); ++b) {
+          auto info = connectivity.at(b).toArray();
+          auto length = cells.at(b).toArray().size() * info.at(1).toInt();
+          if (!readIds(file, info, length, nodes.data() + at))
+            return false;
+          at += length;
+        }
+      }
+      if (!meanFirst)
+        values.resize(n);
+      for (qsizetype k = 0; k < n; ++k) {
+        Point position{};
+        tensor::Basis to, from;
+        const qsizetype node = point           ? k
+                               : nodes.empty() ? 0
+                                               : qsizetype(nodes[k]) - 1;
+        if (node < 0 || node >= count ||
+            !directions.at(g, node, position, to) ||
+            (isTensor && !basisAt(axes, k, from)))
+          return false;
+        auto component = [&](bool imaginary) {
+          const auto raw = sample(k, imaginary);
+          if (isTensor) {
+            // sample already converted engineering shear to physical shear.
+            const auto rotated = tensor::rotate(raw, from, to, false);
+            return rotated[physical] * (engineering && physical >= 3 ? 2. : 1.);
+          }
+          Point vector{raw[0], raw[1], raw[2]};
+          if (angular) {
+            bool singular = false;
+            auto result =
+                rule.field == "P:U"
+                    ? tensor::angularDelta(*polar, position, vector, singular)
+                    : tensor::polar(*polar, vector, singular);
+            return result[physical];
+          }
+          auto axis = to[physical];
+          if (point && !paired && g.correction &&
+              (rule.field == "P:U" || rule.field == "P:COORD")) {
+            if (rule.field == "P:U")
+              g.correction->displacement(position.data(), vector.data());
+            else
+              g.correction->restore(vector.data());
+            if (g.includeDeformation)
+              g.correction->rotate(axis.data());
+          }
+          return tensor::dot(axis, vector);
+        };
+        const double a = component(false), b = paired ? component(true) : 0.;
+        if (meanFirst) {
+          real[0][k] = a;
+          if (paired)
+            imag[0][k] = b;
+        } else {
+          values[k] = form.value({a, b});
+          if (!std::isfinite(values[k]))
+            return false;
+        }
+      }
+      // At a given node each contribution is now in the same destination
+      // basis. Average the two projected components before numeric reduction.
+      if (meanFirst) {
+        physical = 0;
+        width = 1;
+      }
+    } else if (!meanFirst) {
       values.resize(n);
       for (qsizetype k = 0; k < n; ++k) {
         values[k] = complexInvariant(sample(k, false), sample(k, true),
@@ -326,7 +488,7 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
             return false;
           if (meanFirst) {
             auto &mean = means[(quint64(region) << 32) | node];
-            if (isTensor) {
+            if (isTensor && !project) {
               double r[3][3];
               for (int k = 0; k < 6; ++k)
                 r[k / 3][k % 3] = axes[k][pos];
@@ -357,7 +519,7 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       if (rule.component < 0)
         scalar = complexInvariant(m, im, rule.scalar, form);
       else {
-        if (isTensor) {
+        if (isTensor && !project) {
           // Both halves share the same mean local basis.
           double q[4], r[3][3];
           vtkMath::Matrix3x3ToQuaternion(mean.basis, q);

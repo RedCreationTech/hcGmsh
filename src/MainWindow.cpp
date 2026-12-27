@@ -22304,6 +22304,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_linked_groups", [this, dir] { run_cae_contract(dir, 81); }, this});
   steps.append({"cae_ui_e07_common_outputs", [this, dir] { run_cae_contract(dir, 82); }, this});
   steps.append({"cae_ui_e07_time_units", [this, dir] { run_cae_contract(dir, 83); }, this});
+  steps.append({"cae_ui_e06_projected_groups", [this, dir] { run_cae_contract(dir, 87); }, this});
   steps.append({"cae_ui_e06_harmonic_groups", [this, dir] { run_cae_contract(dir, 86); }, this});
   steps.append({"cae_ui_e06_complex_groups", [this, dir] { run_cae_contract(dir, 85); }, this});
   steps.append({"cae_ui_e06_invariants", [this, dir] { run_cae_contract(dir, 84); }, this});

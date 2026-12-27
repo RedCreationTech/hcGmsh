@@ -133,6 +133,7 @@ VOLUMES = [
     ("p0-e06an", "E06AN", "张量不变量与平均顺序", "在两个模拟实例中核对局部方向、七个不变量、工程剪切、截面边界、阈值、切帧及 XML。"),
     ("p0-e06ao", "E06AO", "复数结果值筛选", "按幅值、相位角、实部、虚部、指定角度和三种包络核对显示组，检查共享面与 XML 重载。"),
     ("p0-e06ap", "E06AP", "谐波动画中的显示组", "双视口独立筛选，逐角核对 Mises 区间、节点异或、解除联动、空组重现及静态恢复。"),
+    ("p0-e06aq", "E06AQ", "按结果坐标系筛选显示组", "从空组找回节点，核对斜轴复数分量、共享面平均、圆柱与球坐标位移和角度差。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -294,6 +295,8 @@ def build():
                   ROOT / "tests/verify_tensor_groups.py", DOCS / "p0-e06an/groups.xml", DOCS / "p0-e06an/contributions.bin",
                   ROOT / "tests/verify_complex_groups.py", DOCS / "p0-e06ao/groups.xml", DOCS / "p0-e06ao/contributions.bin",
                   ROOT / "tests/verify_harmonic_groups.py", DOCS / "p0-e06ap/groups.xml", DOCS / "p0-e06ap/contributions.bin",
+                  ROOT / "tests/verify_projected_groups.py", DOCS / "p0-e06aq/groups.xml", DOCS / "p0-e06aq/contributions.bin",
+                  DOCS / "p0-e06aq/projection.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

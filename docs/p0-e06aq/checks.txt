@@ -1,0 +1,7 @@
+cae_ui_e06_projected_groups
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AQ PASS nodal and datum transforms, phasors, shear, averaging, angular components, XML and MCP
+cae_ui_e06_projected_groups PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.37 sec
+E06AQ PASS rotated engineering shear, local stress, branch cut and spherical pole
+E06AQ PASS 26 states, 104 displayed points, 76 component readings, two XML rules

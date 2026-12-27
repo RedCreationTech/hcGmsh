@@ -1,5 +1,6 @@
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include "CaeComplexField.h"
+#include "CaeResultProjection.h"
 #include <vtkCellData.h>
 #include <vtkCompositeDataIterator.h>
 #include <vtkDoubleArray.h>
@@ -65,19 +66,6 @@ void ComplexGeometry::angularComponents(vtkPolyData *surface) {
     return;
   angularSpace =
       tensor::Spatial{movingFrame->system, pose->origin, pose->basis, true};
-  const bool sphere = angularSpace->system == tensor::System::Spherical;
-  auto polar = [&](SessionFrame::Point point) {
-    for (int k = 0; k < 3; ++k)
-      point[k] -= pose->origin[k];
-    toLocal(pose->basis, point.data());
-    const auto [x, y, z] = point;
-    const double rho = std::hypot(x, y);
-    bool axis = rho <= 1.e-12 * std::abs(z);
-    singular |= axis;
-    return SessionFrame::Point{
-        sphere ? std::hypot(rho, z) : rho, axis ? 0. : std::atan2(y, x),
-        sphere ? (rho == 0 && z == 0 ? 0. : std::atan2(z, rho)) : z};
-  };
   // Both ends use the same current datum. Removing rigid motion would
   // instead compare two different poses. Never scale the physical endpoint.
   std::array<vtkNew<vtkDoubleArray>, 3> delta, position;
@@ -96,22 +84,18 @@ void ComplexGeometry::angularComponents(vtkPolyData *surface) {
     SessionFrame::Point point;
     if (coord) {
       coord->GetTuple(i, point.data());
-      auto p = polar(point);
+      auto p = tensor::polar(*angularSpace, point, singular);
       for (int j = 0; j < 3; ++j)
         position[j]->SetValue(i, p[j]);
     }
     if (u) {
       surface->GetPoint(i, point.data());
-      auto start = polar(point);
+      SessionFrame::Point displacement;
+      u->GetTuple(i, displacement.data());
+      auto diff =
+          tensor::angularDelta(*angularSpace, point, displacement, singular);
       for (int j = 0; j < 3; ++j)
-        point[j] += u->GetComponent(i, j);
-      auto end = polar(point);
-      for (int j = 0; j < 3; ++j) {
-        auto diff = end[j] - start[j];
-        if (j == 1)
-          diff = std::remainder(diff, 2. * vtkMath::Pi());
-        delta[j]->SetValue(i, diff);
-      }
+        delta[j]->SetValue(i, diff[j]);
     }
   }
 }

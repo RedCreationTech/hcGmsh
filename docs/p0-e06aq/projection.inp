@@ -1,0 +1,3 @@
+** Four nodes from the simulated assembly set, local 1 along global Y
+*TRANSFORM, NSET=TUBE, TYPE=R
+0., 1., 0., -1., 0., 0.

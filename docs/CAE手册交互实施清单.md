@@ -38,6 +38,7 @@
 | A32 | P1 [结果值筛选](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [平均顺序](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-resaverage.htm) | 在结果选项的计算页切换平均顺序，检查阈值和截面边界。按主变量中的不变量和原始分量筛选节点、单元。 | [E06AN 复测](p0-e06an/verification.md) · 双实例模拟库通过，真实 ODB、壳截面与双端待核 |
 | A33 | P1 [复数形式](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-rescomplexform.htm) · [计算顺序](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptcomplex.htm) | 结果选项切换八种复数形式，按场值筛选节点或单元。区分幅值与包络峰值，检查相位适用项。 | [E06AO 复测](p0-e06ao/verification.md) · 双实例模拟库通过，真实稳态动力学 ODB、谐波动画、近重根和双端待核 |
 | A34 | P1 [谐波动画](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anmharmonicproduce.htm) · [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) | 保持同一帧并联动动画，逐角比较单元和节点。暂停修改静态形式、解除联动后检查视口与图例。 | [E06AP 复测](p0-e06ap/verification.md) · 模拟双视口通过，真实频域库、复杂分区、大库性能和双端待核 |
+| A35 | P1 [结果变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) | 按分量筛选后变更坐标系，比较取消和应用，核对共享节点平均、曲线坐标投影与角度差。 | [E06AQ 复测](p0-e06aq/verification.md) · 模拟双实例通过，真实库、随动轴、壳面、奇点和双端待核 |
 
 ## 后续核验范围
 

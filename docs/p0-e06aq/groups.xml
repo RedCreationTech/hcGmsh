@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Joint">
+        <member>R:{&quot;component&quot;:2,&quot;field&quot;:&quot;C:S&quot;,&quot;max&quot;:4.500005,&quot;min&quot;:4.499995,&quot;mode&quot;:0,&quot;nodes&quot;:true}</member>
+    </group>
+    <group name="Tips">
+        <member>R:{&quot;component&quot;:0,&quot;field&quot;:&quot;P:RF&quot;,&quot;max&quot;:8.000005,&quot;min&quot;:7.999995,&quot;mode&quot;:0,&quot;nodes&quot;:true}</member>
+    </group>
+</gmp-display-groups>

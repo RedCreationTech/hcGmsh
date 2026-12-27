@@ -1,0 +1,146 @@
+{
+  "movie": "E06AQ.mp4",
+  "sha256": "c8687d43545747bec7c6b4de22f5c9cd1e4815e6d72c732d6d7d3f7bdc47682b",
+  "groups": [
+    {
+      "id": "projected_groups",
+      "title": "变换坐标筛选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AQ-01",
+      "group": "projected_groups",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06AQ-02",
+      "group": "projected_groups",
+      "title": "选择 Load 步 0.5 帧。默认节点结果使用全局方向，单元结果沿用材料方向",
+      "start": 4.05,
+      "end": 6.45
+    },
+    {
+      "id": "E06AQ-03",
+      "group": "projected_groups",
+      "title": "按节点张量 NT11 等于 4 筛选。存储轴转过 90 度，全局值为负 8，结果为空",
+      "start": 6.45,
+      "end": 15.4
+    },
+    {
+      "id": "E06AQ-04",
+      "group": "projected_groups",
+      "title": "结果 → 选项 → 变换 → 节点。同名输入文件指定的四个节点进入区间",
+      "start": 15.4,
+      "end": 20.2
+    },
+    {
+      "id": "E06AQ-05",
+      "group": "projected_groups",
+      "title": "按 RF1 等于 8 保留西侧两点。取消切换不改选区，应用默认方向后清空",
+      "start": 20.2,
+      "end": 40.45
+    },
+    {
+      "id": "E06AQ-06",
+      "group": "projected_groups",
+      "title": "用户指定 → Plate-45。RF1 实部为 7 倍根号 2，西侧 21 点包含独立节点",
+      "start": 40.45,
+      "end": 54.6
+    },
+    {
+      "id": "E06AQ-07",
+      "group": "projected_groups",
+      "title": "切换幅值，原区间清空。实部与虚部分别投影后求幅值，RF1 为 10",
+      "start": 54.6,
+      "end": 67.7
+    },
+    {
+      "id": "E06AQ-08",
+      "group": "projected_groups",
+      "title": "工程剪切 E12 转到 45 度轴。首点 E11 幅值为 5，实部为 4",
+      "start": 67.7,
+      "end": 89.8
+    },
+    {
+      "id": "E06AQ-09",
+      "group": "projected_groups",
+      "title": "按单元节点 S11 等于 3.5 筛出八点。切换到全局直角坐标系后重算",
+      "start": 89.8,
+      "end": 104.3
+    },
+    {
+      "id": "E06AQ-10",
+      "group": "projected_groups",
+      "title": "跨区域平均后取 S11。两侧在全局轴上为 5 和 4，共享面为 4.5",
+      "start": 104.3,
+      "end": 120.0
+    },
+    {
+      "id": "E06AQ-11",
+      "group": "projected_groups",
+      "title": "改回 Plate-45，平均分量为 6.25。切换平均顺序，核对同一共享面",
+      "start": 120.0,
+      "end": 139.1
+    },
+    {
+      "id": "E06AQ-12",
+      "group": "projected_groups",
+      "title": "恢复区域边界，按单元矢量 V1 筛选。45 度下首单元投影为 3 除以根号 2",
+      "start": 139.1,
+      "end": 152.6
+    },
+    {
+      "id": "E06AQ-13",
+      "group": "projected_groups",
+      "title": "改用圆柱坐标 Ring。按原始位置的径向位移筛选，再勾选包括变形影响",
+      "start": 152.6,
+      "end": 181.3
+    },
+    {
+      "id": "E06AQ-14",
+      "group": "projected_groups",
+      "title": "球坐标 Ball 采用三维径向。按 U1 约为负 0.126566 选中西侧首点",
+      "start": 181.3,
+      "end": 195.6
+    },
+    {
+      "id": "E06AQ-15",
+      "group": "projected_groups",
+      "title": "变换类型改为角度。圆柱 U2 使用方位角之差，单位为弧度",
+      "start": 195.6,
+      "end": 209.2
+    },
+    {
+      "id": "E06AQ-16",
+      "group": "projected_groups",
+      "title": "角度变换中 COORD2 使用坐标本身的方位角，约为负 0.361204 弧度",
+      "start": 209.2,
+      "end": 218.1
+    },
+    {
+      "id": "E06AQ-17",
+      "group": "projected_groups",
+      "title": "球坐标角度变换。U3 改为仰角差，西侧首点约为负 0.018883 弧度",
+      "start": 218.1,
+      "end": 231.7
+    },
+    {
+      "id": "E06AQ-18",
+      "group": "projected_groups",
+      "title": "保存 XML。重绘 Tips，恢复节点方向，确认仍是西侧两点",
+      "start": 231.7,
+      "end": 242.3
+    },
+    {
+      "id": "E06AQ-19",
+      "group": "projected_groups",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 242.3,
+      "end": 247.25
+    }
+  ]
+}
