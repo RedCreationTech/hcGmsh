@@ -45,6 +45,7 @@ struct MeshJobSpec {
   bool chinese_ui = false;
   // Per-job Gmsh attributes from the Mesh module. Never persisted as CAD.
   QMap<int, int> edge_divisions;
+  QMap<int,QList<double>> edge_fractions; // Interior nodes ordered by arc length.
   // Requested edge points (XYZ and geometric tolerance), verified before
   // publish.
   QMap<int, std::array<double, 4>> required_nodes;

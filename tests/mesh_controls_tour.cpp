@@ -809,6 +809,38 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
                   1.25 &&
               qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->value() == 37,
           "pin recovery");
+    mark("同边追加 37% 重复点，拒绝后改为 70%，核对两个指定节点");
+    auto extra = qobject_cast<QLineEdit *>(get("mcMorePins"));
+    extra->setText("37");
+    check(!get("mcOK")->isEnabled(), "duplicate anchor");
+    qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(1.5);
+    extra->setText("70");
+    wait(860);
+    check(get("mcOK")->isEnabled(), "two anchors " + message());
+    button("mcOK");
+    generate(dir + "/two.msh");
+    {
+      ScopedGmshFileModel mesh(dir + "/two.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      std::vector<double> xs;
+      for (size_t i = 0; i < xyz.size(); i += 3)
+        if (std::abs(xyz[i + 1]) < 1e-6)
+          xs.push_back(xyz[i]);
+      std::sort(xs.begin(), xs.end());
+      check(
+          xs.size() == 7 &&
+              ((std::abs(xs[2] - 11.1) < 1e-5 && std::abs(xs[4] - 21) < 1e-5) ||
+               (std::abs(xs[2] - 9) < 1e-5 && std::abs(xs[4] - 18.9) < 1e-5)),
+          "two anchors position");
+      qInfo() << "E04 PASS two anchors" << xs;
+    }
+    button("mcEdgeSeed");
+    pick(15, 0, 0);
+    done();
+    check(qobject_cast<QLineEdit *>(get("mcMorePins"))->text() == "70",
+          "recover additional pins");
     button("mcCancel");
     mark("切换二次四边形，核对 QUAD9 节点类型和分段");
     button("mcType");
@@ -830,6 +862,50 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     button("mcOK");
     generate(dir + "/tri6.msh");
     read(dir + "/tri6.msh", 2, {9});
+    mark("导入四分之一圆盘，选择半径 20 mm 的圆弧，按弧长指定 30% 和 70%");
+    QFile sector(dir + "/sector.geo");
+    check(sector.open(QIODevice::WriteOnly), "sector");
+    sector.write("SetFactory(\"OpenCASCADE\");\nPoint(1)={0,0,0};Point(2)={20,"
+                 "0,0};Point(3)={0,20,0};Line(1)={1,2};Circle(2)={2,1,3};Line("
+                 "3)={3,1};Curve Loop(1)={1,2,3};Plane Surface(1)={1};Physical "
+                 "Surface(\"Arc\")={1};\n");
+    sector.close();
+    check(gmsh_panel_->import_geometry(sector.fileName(), false),
+          "sector import");
+    wait();
+    button("mcPartSeed");
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(3);
+    button("mcOK");
+    button("mcEdgeSeed");
+    pick(14.142136, 14.142136, 0);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
+    button("mcPin");
+    qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(30);
+    qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(2);
+    qobject_cast<QLineEdit *>(get("mcMorePins"))->setText("70");
+    wait(900);
+    check(get("mcOK")->isEnabled(), "arc pins " + message());
+    button("mcOK");
+    mark("生成圆盘网格，读回边界节点的半径和极角 27°、63°");
+    generate(dir + "/sector.msh");
+    {
+      ScopedGmshFileModel mesh(dir + "/sector.msh");
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      for (double deg : {27., 63.}) {
+        bool found = false;
+        for (size_t i = 0; i < xyz.size(); i += 3)
+          found |=
+              std::abs(std::hypot(xyz[i], xyz[i + 1]) - 20) < 1e-6 &&
+              std::abs(std::atan2(xyz[i + 1], xyz[i]) * 180 / std::acos(-1.) -
+                       deg) < 1e-6;
+        check(found, "arc coordinate");
+      }
+      qInfo("E04 PASS R20 arc 27 and 63 degrees");
+    }
     mark("导入四分区方孔弯管，非平面路径，外宽从 20 变为 30 mm");
     const auto duct =
         QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/r21_bent_duct.geo";

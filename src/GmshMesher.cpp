@@ -2,14 +2,18 @@
 #include <numeric>
 #include "gmp/GmshMesher.h"
 
+#include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
-#include <QCryptographicHash>
 #include <QSaveFile>
-#include <QTemporaryDir>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <atomic>
@@ -559,7 +563,9 @@ MeshJobPlan GmshMesher::prepare(
     // libgmsh 是进程级全局状态，不能安全地从 Qt 后台线程调用。把当前
     // model 序列化后交给独立 gmsh 进程：GUI 可响应、stdout 提供真实阶段/
     // 百分比，取消也只终止子进程，不会损坏应用内 OCC model。
-    QString gmsh_executable = QStandardPaths::findExecutable("gmsh");
+    QString gmsh_executable = spec.edge_fractions.empty()
+                                  ? QStandardPaths::findExecutable("gmsh")
+                                  : QCoreApplication::applicationFilePath();
 #ifdef Q_OS_MACOS
     if (gmsh_executable.isEmpty()) {
       const QString app_executable =
@@ -617,7 +623,9 @@ MeshJobPlan GmshMesher::prepare(
           gmsh::model::getBoundingBox(d, id, a, b, c, x, y, z);
           QString key = QString::number(d);
           auto append = [&](double v) {
-            key += "/" + QString::number(std::abs(v) < 1.e-9 ? 0. : v, 'g', 10);
+            // XAO round trips perturb arc extrema even at OCC tolerance.
+            // Keep duplicate signatures ambiguous instead of guessing tags.
+            key += "/" + QString::number(std::abs(v) < 5.e-9 ? 0. : v, 'f', 8);
           };
           for (double v : {a, b, c, x, y, z})
             append(v);
@@ -858,6 +866,37 @@ MeshJobPlan GmshMesher::prepare(
     if (spec.curvature_points > 0) {
       plan.process_args << "-setnumber" << "Mesh.MeshSizeFromCurvature"
                         << QString::number(spec.curvature_points);
+    }
+    if (!spec.edge_fractions.empty()) {
+      QJsonObject pins;
+      for (auto i = spec.edge_fractions.begin(); i != spec.edge_fractions.end();
+           ++i) {
+        QJsonArray positions;
+        for (double t : i.value())
+          positions.append(t);
+        pins[QString::number(workerTag(1, i.key()))] = positions;
+      }
+      QJsonObject options{
+          {"Mesh.MeshSizeMin", lc * spec.min_size_factor},
+          {"Mesh.MeshSizeMax", lc},
+          {"Mesh.MshFileVersion", msh_version == 2 ? 2.2 : 4.1}};
+      for (int i = 0; i + 2 < plan.process_args.size(); ++i)
+        if (plan.process_args[i] == "-setnumber")
+          options[plan.process_args[i + 1]] =
+              plan.process_args[i + 2].toDouble();
+      QFile job(temp_dir->filePath("pins.json"));
+      const auto bytes =
+          QJsonDocument(QJsonObject{{"edges", pins},
+                                    {"source", plan.source_path},
+                                    {"output", plan.generated_path},
+                                    {"options", options},
+                                    {"order", order},
+                                    {"dim", dim}})
+              .toJson();
+      if (!job.open(QIODevice::WriteOnly) || job.write(bytes) != bytes.size() ||
+          !job.flush())
+        throw std::runtime_error("无法写出边种子配置");
+      plan.process_args = QStringList{"--mesh-pinned-edges", job.fileName()};
     }
     return plan;
   } catch (...) {

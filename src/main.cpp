@@ -9,6 +9,7 @@
 #endif
 
 #ifdef GMP_ENABLE_GMSH_GUI
+#include "PinnedEdgeMesher.h"
 #include "gmp/OccBridge.h"
 #endif
 
@@ -23,6 +24,12 @@
 #include "gmp/MacCursorImageFix.h"
 
 int main(int argc, char** argv) {
+#ifdef GMP_ENABLE_GMSH_GUI
+  if (argc == 3 && QByteArray(argv[1]) == "--mesh-pinned-edges") {
+    QCoreApplication worker(argc, argv);
+    return gmp::edge_worker::run(worker.arguments().at(2));
+  }
+#endif
 #ifdef GMP_ENABLE_VTK_VIEWER
   QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
 #endif

@@ -42,6 +42,46 @@ struct Seed {
   int constraint = 0; // free, finer, fixed
   double maxGrowth = 1.5;
   double anchor = 0; // Fraction from the curve start. Zero means no pin.
+  QList<double> additional;
+  QList<double> distribution;
+  // Retain each requested arc length exactly and distribute the remaining
+  // intervals in order. Check the size jump on both sides of every anchor.
+  bool fitMultiple(double first, const QList<double> &others) {
+    if (others.empty())
+      return fitAnchor(first) &&
+             std::pow(ratio, 1. / (count - 1)) <= maxGrowth + 1e-9;
+    QList<double> points{first};
+    points += others;
+    if (count <= points.size() || !(first > 0) || !(points.last() < 1))
+      return false;
+    points.append(1.);
+    int k = 0;
+    double previous = 0, step = 0;
+    distribution = {0.};
+    for (int i = 0; i < points.size(); ++i) {
+      double end = points[i];
+      if (!(end > previous))
+        return false;
+      int next = qBound(k + 1, qRound(count * end),
+                        count - (int(points.size()) - i - 1));
+      double spacing = (end - previous) / (next - k);
+      if (step > 0 &&
+          std::max(step / spacing, spacing / step) > maxGrowth + 1e-9)
+        return false;
+      for (int j = k + 1; j <= next; ++j)
+        distribution << (previous + (j - k) * spacing);
+      previous = end;
+      k = next;
+      step = spacing;
+    }
+    anchor = first;
+    additional = others;
+    bias = 0;
+    ratio = 1;
+    reverse = false;
+    constraint = 2;
+    return true;
+  }
   // Place the nearest interior seed at the requested fraction using a
   // geometric progression. Bound the total ratio like the manual bias UI.
   bool fitAnchor(double t) {
@@ -94,6 +134,8 @@ struct Seed {
     return std::exp(reverse ? hi : -hi);
   }
   double fraction(int k, int n, double c) const {
+    if (distribution.size() == n + 1)
+      return distribution.at(k);
     if (k == 0 || k == n || !bias || ratio <= 1 || n < 2)
       return double(k) / n;
 
@@ -132,6 +174,12 @@ struct Settings {
       if (a.anchor > 0) {
         values.append(a.anchor);
         values.append(a.maxGrowth);
+        if (!a.additional.empty()) {
+          QJsonArray more;
+          for (double v : a.additional)
+            more.append(v);
+          values.append(more);
+        }
       }
       local[QString::number(e)] = values;
     }
@@ -174,7 +222,8 @@ struct Geometry {
     for (auto k : local.keys()) {
       auto a = local[k].toArray();
       int id = k.toInt();
-      if ((a.size() != 6 && a.size() != 8) || !edges.contains(id))
+      if ((a.size() != 6 && a.size() != 8 && a.size() != 9) ||
+          !edges.contains(id))
         return false;
       Seed v{a[0].toInt(),    a[1].toDouble(), a[2].toInt(),
              a[3].toDouble(), a[4].toBool(),   a[5].toInt()};
@@ -182,11 +231,17 @@ struct Geometry {
           v.bias < 0 || v.bias > 2 || v.ratio < 1 || v.ratio > 1000 ||
           v.constraint < 0 || v.constraint > 2)
         return false;
-      if (a.size() == 8) {
+      if (a.size() >= 8) {
+        QList<double> more;
+        if (a.size() == 9) {
+          if (a[8].toArray().empty())
+            return false;
+          for (auto val : a[8].toArray())
+            more << val.toDouble();
+        }
         v.maxGrowth = a[7].toDouble();
         if (v.maxGrowth < 1 || v.maxGrowth > 1000 ||
-            edges[id].points.size() != 2 || !v.fitAnchor(a[6].toDouble()) ||
-            std::pow(v.ratio, 1. / (v.count - 1)) > v.maxGrowth + 1.e-9)
+            !v.fitMultiple(a[6].toDouble(), more))
           return false;
       }
       s.seeds[id] = v;

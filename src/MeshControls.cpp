@@ -133,6 +133,7 @@ class MeshControls final : public QObject {
   QList<int> queue;
   int source = 0;
   QCheckBox *pin = nullptr;
+  QLineEdit *morePins = nullptr;
   QDoubleSpinBox *fraction = nullptr, *growth = nullptr;
   QPushButton *propagate = nullptr, *allRegions = nullptr, *retry = nullptr;
   int failedRegion = 0;
@@ -282,9 +283,17 @@ class MeshControls final : public QObject {
           if (sweep)
             throw std::runtime_error(
                 "分层拉伸会重建路径边，请改用映射扫掠或删除强制节点");
-          auto p = g.edges[id].at(seed.anchor);
-          spec.required_nodes[id] = {p.x(), p.y(), p.z(),
-                                     std::max(1e-6, g.edges[id].length * 1e-5)};
+          if (g.edges[id].points.size() > 2 || !seed.additional.empty()) {
+            auto &values = spec.edge_fractions[id];
+            const double c = seed.coefficient(counts[id]);
+            for (int k = 1; k < counts[id]; ++k)
+              values << seed.fraction(k, counts[id], c);
+          } else {
+            auto p = g.edges[id].at(seed.anchor);
+            spec.required_nodes[id] = {
+                p.x(), p.y(), p.z(),
+                std::max(1.e-6, g.edges[id].length * 1.e-5)};
+          }
         }
         if (seed.bias)
           spec.spacing[id] = {seed.bias == 2 ? "Bump" : "Progression",
@@ -372,6 +381,8 @@ class MeshControls final : public QObject {
       const auto edgeSeed = draft.seeds.value(id);
       if (edgeSeed.anchor) {
         handles.dot(e.at(edgeSeed.anchor));
+        for (double t : edgeSeed.additional)
+          handles.dot(e.at(t));
         handles.dot(e.points.first());
       }
       const double coefficient = edgeSeed.coefficient(n);
@@ -892,24 +903,30 @@ class MeshControls final : public QObject {
       reverse->setObjectName("mcReverse");
       reverse->setChecked(!vertex && first.reverse);
       grid->addRow(reverse);
-      pin = new QCheckBox("在直边上指定节点");
+      pin = new QCheckBox("按边弧长指定节点");
       pin->setObjectName("mcPin");
-      pin->setEnabled(selected.size() == 1 &&
-                      g.edges[*selected.begin()].points.size() == 2);
+      pin->setEnabled(selected.size() == 1);
       for (int r : g.regions.keys())
         if (pin->isEnabled() && layered(shapeFor(r, draft)) &&
             g.regionEdges(r).contains(*selected.begin()))
           pin->setEnabled(false);
-      pin->setToolTip(
-          pin->isEnabled()
-              ? "从黄色起点量取百分比。自动固定段数并调整相邻间距。"
-              : "请选择单条直边。分层拉伸会重建边，不支持指定节点。");
+      pin->setToolTip(pin->isEnabled()
+                          ? "从黄色起点量取百分比。自动固定段数并调整相邻间距。"
+                          : "请选择单条边。分层拉伸会重建边，不支持指定节点。");
       pin->setChecked(pin->isEnabled() && first.anchor > 0);
       grid->addRow(pin);
       fraction =
           spin("mcFraction", first.anchor ? first.anchor * 100 : 50, 99.999999);
       fraction->setSuffix(" %");
       grid->addRow("距起点", fraction);
+      morePins = new QLineEdit;
+      morePins->setObjectName("mcMorePins");
+      QStringList extra;
+      for (double t : first.additional)
+        extra << QString::number(t * 100, 'g', 12);
+      morePins->setText(extra.join(", "));
+      morePins->setPlaceholderText("按升序输入，例如 60, 80");
+      grid->addRow("其余位置 (%)", morePins);
       growth = spin("mcGrowth", first.maxGrowth, 1000);
       growth->setMinimum(1);
       grid->addRow("相邻尺寸比上限", growth);
@@ -919,6 +936,7 @@ class MeshControls final : public QObject {
         const bool fixed = byCount && pin->isChecked();
         grid->setRowVisible(pin, byCount);
         grid->setRowVisible(fraction, fixed);
+        grid->setRowVisible(morePins, fixed);
         grid->setRowVisible(growth, fixed);
         enabled &= !fixed;
         grid->setRowVisible(bias, enabled);
@@ -931,6 +949,7 @@ class MeshControls final : public QObject {
         refreshSeeds();
       };
       connect(pin, &QCheckBox::toggled, form, toggle);
+      connect(morePins, &QLineEdit::textChanged, form, toggle);
       connect(fraction, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(growth, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(method, &QComboBox::currentIndexChanged, form, toggle);
@@ -988,9 +1007,12 @@ class MeshControls final : public QObject {
               (a.bias == 1 && filter->currentIndex() == 3 && fromEnd.value(e));
           if (method->currentIndex() == 1 && pin->isChecked()) {
             a.maxGrowth = growth->value();
-            if (!a.fitAnchor(fraction->value() / 100.) ||
-                std::pow(a.ratio, 1. / (a.count - 1)) >
-                    growth->value() + 1.e-9) {
+            QList<double> more;
+            if (!morePins->text().trimmed().isEmpty())
+              for (const auto &s :
+                   morePins->text().split(QRegularExpression("[,，]")))
+                more << s.trimmed().toDouble() / 100.;
+            if (!a.fitMultiple(fraction->value() / 100., more)) {
               bad = {e};
               draft.seeds = saved.seeds;
               paint();
@@ -1023,12 +1045,17 @@ class MeshControls final : public QObject {
     else if (task == Local && method->currentIndex() == 1 && pin->isChecked()) {
       const auto a = draft.seeds.value(*selected.begin());
       auto p = g.edges[*selected.begin()].at(a.anchor);
-      note(QString("固定 %1 段 · 相邻尺寸比 %2\n节点 (%3, %4, %5)")
-               .arg(a.count)
-               .arg(std::pow(a.ratio, 1. / (a.count - 1)), 0, 'g', 5)
-               .arg(p.x())
-               .arg(p.y())
-               .arg(p.z()));
+      if (!a.additional.empty())
+        note(QString("固定 %1 段 · %2 个指定节点 · 按弧长分段")
+                 .arg(a.count)
+                 .arg(a.additional.size() + 1));
+      else
+        note(QString("固定 %1 段 · 相邻尺寸比 %2\n节点 (%3, %4, %5)")
+                 .arg(a.count)
+                 .arg(std::pow(a.ratio, 1. / (a.count - 1)), 0, 'g', 5)
+                 .arg(p.x())
+                 .arg(p.y())
+                 .arg(p.z()));
     } else if (task == Local && method->currentIndex() == 3)
       note("保留各边已有的播种方法和约束");
     else if (task == Local && method->currentIndex() == 2)
