@@ -7587,7 +7587,7 @@ public:
       if (panes->coordinateDialog)
         panes->coordinateDialog->reject();
       auto odb = panes->odbFiles.value(w->viewer_->current_file());
-      w->cae_xy_->resultOptions(odb ? odb->params : QVariantMap{},
+      w->cae_xy_->resultOptions(panes, odb ? odb->params : QVariantMap{},
                                 odb ? odb->datums
                                     : QMap<QString, SessionFrame>{});
     });

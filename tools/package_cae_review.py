@@ -117,6 +117,7 @@ VOLUMES = [
     ("p0-e06z", "E06Z", "圆柱与球坐标系", "按节点与单元形心投影，核对真实变形、单节点随动、复反力、工程应变和复应力。"),
     ("p0-e06aa", "E06AA", "节点角度变换", "比较切向投影和角度差，逐点核对 U、COORD、反力、跨界与四倍变形显示。"),
     ("p0-e06ab", "E06AB", "刚体相对运动", "对照主变量和变形变量，检查反向旋转、共同平移、局部伸长、退化恢复及形心符号。"),
+    ("p0-e06ac", "E06AC", "视口拾取坐标系", "点选轴线或原点，在重叠坐标系之间切换，核对取消、应用与跨库清理。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -262,6 +263,7 @@ def build():
                   ROOT / "tests/verify_curved.py",
                   ROOT / "tests/verify_angular.py",
                   ROOT / "tests/verify_rigid.py",
+                  ROOT / "tests/verify_pick_axes.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

@@ -132,7 +132,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "close_odb",
                               "curved",
                               "angular",
-                              "rigid"}[scenario],
+                              "rigid",
+                              "pick_axes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -164,7 +165,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 70   ? "E06AB"
+      qInfo().noquote() << (scenario == 71   ? "E06AC"
+                            : scenario == 70 ? "E06AB"
                             : scenario == 69 ? "E06AA"
                             : scenario == 68 ? "E06Z"
                             : scenario == 67 ? "E06Y"
@@ -612,7 +614,7 @@ $EndElements
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
-      scenario == 70) {
+      scenario == 70 || scenario == 71) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -643,7 +645,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 70   ? "/../docs/p0-e06ab/rigid.odb.mock.json"
+        root + (scenario == 71   ? "/../docs/p0-e06ac/pick.odb.mock.json"
+                : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
                 : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
                 : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
                 : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
@@ -890,7 +893,7 @@ $EndElements
       return;
     }
     if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66 ||
-        scenario == 68 || scenario == 69 || scenario == 70) {
+        scenario == 68 || scenario == 69 || scenario == 70 || scenario == 71) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -976,7 +979,8 @@ $EndElements
         wait(950);
       };
       if (scenario == 64 || scenario == 65 || scenario == 66 ||
-          scenario == 68 || scenario == 69 || scenario == 70) {
+          scenario == 68 || scenario == 69 || scenario == 70 ||
+          scenario == 71) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -1093,7 +1097,40 @@ $EndElements
           checkBridge();
           button("caeClose");
         };
-        if (scenario == 68 || scenario == 69) {
+        auto tree = results_navigation_tree_;
+        auto find = [&](QString name) {
+          auto items =
+              tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive, 0);
+          check(items.size() == 1, "unique tree axis " + name);
+          auto item = items.first();
+          tree->scrollToItem(item);
+          wait(340);
+          return item;
+        };
+        auto pick = [&](QString name) {
+          auto item = find(name);
+          click(tree->viewport(), tree->visualItemRect(item).center());
+        };
+        auto context = [&](QString key) {
+          auto item = tree->currentItem();
+          check(item, "tree selection");
+          QMenu menu(this);
+          build_results_navigation_menu(&menu, item);
+          auto a = menu.findChild<QAction *>(key);
+          check(a && a->isEnabled(), "menu " + key);
+          if (item->text(0) == "Plate-45")
+            check(!menu.findChild<QAction *>("axesDelete") &&
+                      !menu.findChild<QAction *>("axesRename"),
+                  "immutable datum");
+          menu.popup(tree->viewport()->mapToGlobal(
+              tree->visualItemRect(item).center()));
+          menu.setActiveAction(a);
+          wait(780);
+          menu.close();
+          a->trigger();
+          wait();
+        };
+        if (scenario == 68 || scenario == 69 || scenario == 71) {
           for (int i = 0; i < primary->count(); ++i)
             check(!primary->itemText(i).contains("__gmp_"), "hidden metadata");
           auto create = [&](QString name, QString type, QStringList points) {
@@ -1123,14 +1160,233 @@ $EndElements
             }
             check(found, "polar labels");
           };
-          if (scenario == 69) {
-            auto options = [&] {
-              action("resultOptionsAction");
-              auto bar = qobject_cast<QTabWidget *>(get("resultOptionsTabs"))
-                             ->tabBar();
-              click(bar, bar->tabRect(1).center());
-              return qobject_cast<QListWidget *>(get("transformSystems"));
+          auto options = [&] {
+            action("resultOptionsAction");
+            auto bar =
+                qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+            click(bar, bar->tabRect(1).center());
+            return qobject_cast<QListWidget *>(get("transformSystems"));
+          };
+          if (scenario == 71) {
+            auto widget = viewer_->vtk_widget_;
+            auto project = [&](double x, double y, double z) {
+              auto renderer = viewer_->renderer_;
+              auto size = viewer_->render_window_->GetSize();
+              renderer->SetWorldPoint(x, y, z, 1);
+              renderer->WorldToDisplay();
+              auto q = renderer->GetDisplayPoint();
+              QPoint pt(qRound(q[0] * widget->width() / size[0]),
+                        widget->height() - 1 -
+                            qRound(q[1] * widget->height() / size[1]));
+              check(widget->rect().contains(pt),
+                    "axes on screen " + QString::number(pt.x()) + "," +
+                        QString::number(pt.y()));
+              return pt;
             };
+            auto inspect = [&](int count, QStringList names) {
+              auto props = viewer_->renderer_->GetViewProps();
+              props->InitTraversal();
+              int axes = 0, red = 0;
+              QStringList titles;
+              while (auto prop = props->GetNextProp()) {
+                if (!prop->GetVisibility())
+                  continue;
+                if (auto a = vtkAxesActor::SafeDownCast(prop);
+                    a && a->GetUserMatrix()) {
+                  ++axes;
+                  if (a->GetYAxisShaftProperty()->GetColor()[0] > .99)
+                    ++red;
+                }
+                if (auto label = vtkBillboardTextActor3D::SafeDownCast(prop))
+                  titles << QString::fromUtf8(label->GetInput());
+              }
+              titles.sort();
+              names.sort();
+              check(axes == count && red == names.size() && titles == names,
+                    "axis count " + QString::number(axes) + " red " +
+                        QString::number(red) + " titles " + titles.join(","));
+            };
+            auto hover = [&](QPoint pt) {
+              auto global = widget->mapToGlobal(pt);
+              pointer = mapFromGlobal(global);
+              QMouseEvent e(QEvent::MouseMove, pt, global, Qt::NoButton,
+                            Qt::NoButton, Qt::NoModifier);
+              QApplication::sendEvent(widget, &e);
+              wait(740);
+            };
+            auto filter = [&](QString text) {
+              input("transformFilter", text);
+              QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+              QApplication::sendEvent(get("transformFilter"), &enter);
+              wait();
+            };
+            sample("raw");
+            mark("结果 → 选项 → "
+                 "变换。默认模式禁用拾取，用户指定模式提示先显示坐标系");
+            auto list = options();
+            check(!get("transformPick")->isEnabled(), "default mode");
+            radio("transformUser");
+            button("transformPick");
+            check(qobject_cast<QLabel *>(get("transformWarning"))
+                      ->text()
+                      .contains("结果树"),
+                  "empty viewport");
+            button("resultOptionsCancel");
+            mark("工具 → 坐标系 → 创建。建立会话圆柱系 Ring，检查轴线拾取");
+            create("Ring", "axesCylindrical",
+                   {"1.75,0.5,1", "2.75,0.5,1", "1.75,1.5,1"});
+            list = options();
+            radio("transformUser");
+            button("transformPick");
+            auto ring = project(1.99, .5, 1);
+            hover(ring);
+            inspect(1, {"Ring"});
+            click(widget, ring);
+            check(list->isVisible() && list->currentRow() == 4, "session hit");
+            mark("选择只回填列表。取消结果选项，检查 U1 仍沿全局 X");
+            button("resultOptionsCancel");
+            sample("cancel");
+            mark("在结果树用 Plate-45 替换会话轴，再添加 Sphere。Tube "
+                 "保持隐藏");
+            navigation_tabs_->setCurrentIndex(1);
+            wait();
+            pick("Plate-45");
+            context("axesReplace");
+            pick("Sphere");
+            context("axesAdd");
+            inspect(2, {});
+            list = options();
+            radio("transformAngular");
+            mark("角度模式排除直角系与隐藏轴。点重叠原点，只选中球坐标系 "
+                 "Sphere");
+            button("transformPick");
+            auto center = project(1, -.5, .25);
+            hover(center);
+            inspect(2, {"Sphere"});
+            click(widget, center);
+            check(list->isVisible() && list->currentRow() == 2, "angular hit");
+            button("resultOptionsCancel");
+            mark("添加圆柱系 "
+                 "Tube。用户指定模式下，空白点击不提交，悬停预亮三个重叠轴");
+            pick("Tube");
+            context("axesAdd");
+            list = options();
+            radio("transformUser");
+            auto tracking = widget->hasMouseTracking();
+            auto cursor = widget->cursor().shape();
+            button("transformPick");
+            click(widget, {9, 9});
+            check(!get("axisPickOK")->isEnabled(), "miss");
+            hover(center);
+            inspect(3, {"Plate-45", "Sphere", "Tube"});
+            mark("单击进入消歧。上一个从 Plate-45 回绕到 "
+                 "Tube，下一个回到首项");
+            click(widget, center);
+            inspect(3, {"Plate-45"});
+            button("axisPickPrevious");
+            inspect(3, {"Tube"});
+            button("axisPickNext");
+            inspect(3, {"Plate-45"});
+            mark("按 Esc 退出拾取。恢复原列表、鼠标和显示集合");
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QApplication::sendEvent(widget, &escape);
+            wait();
+            check(list->isVisible() && list->currentRow() == 0 &&
+                      widget->hasMouseTracking() == tracking &&
+                      widget->cursor().shape() == cursor,
+                  "restore picker");
+            inspect(3, {});
+            mark("输入 Pl* 并回车，点同一原点。仅 Plate-45 可选");
+            filter("Pl*");
+            button("transformPick");
+            hover(center);
+            inspect(3, {"Plate-45"});
+            click(widget, center);
+            check(list->isVisible() && list->currentRow() == 1,
+                  "filtered pick");
+            filter("");
+            mark("切换角度模式，点同一原点。球系与圆柱系之间切换，选 Tube "
+                 "并确定");
+            radio("transformAngular");
+            button("transformPick");
+            click(widget, center);
+            inspect(3, {"Sphere"});
+            button("axisPickNext");
+            inspect(3, {"Tube"});
+            button("axisPickOK");
+            check(list->isVisible() && list->currentRow() == 3,
+                  "cycle confirm");
+            auto applyButton = get("resultOptionsApply");
+            check(rect().contains(mapFromGlobal(applyButton->mapToGlobal(
+                      applyButton->rect().bottomRight()))),
+                  "apply inside workspace");
+            sample("pending");
+            mark("应用角度变换。U1 "
+                 "显示距圆柱轴的半径变化，变形图仍使用四倍位移");
+            button("resultOptionsApply");
+            sample("tube");
+            button("resultOptionsCancel");
+            inspect(1, {});
+            mark("重新添加球系，右键打开消歧菜单，切换候选后用中键确认");
+            pick("Sphere");
+            context("axesAdd");
+            list = options();
+            button("transformPick");
+            click(widget, center);
+            auto send = [&](Qt::MouseButton key) {
+              for (auto type :
+                   {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent e(type, center, widget->mapToGlobal(center), key,
+                              type == QEvent::MouseButtonPress ? key
+                                                               : Qt::NoButton,
+                              Qt::NoModifier);
+                QApplication::sendEvent(widget, &e);
+              }
+              wait();
+            };
+            send(Qt::RightButton);
+            auto menu =
+                qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            check(menu && menu->actions().size() == 4, "context cycle");
+            auto next = menu->actions().at(1);
+            menu->close();
+            next->trigger();
+            wait();
+            inspect(2, {"Tube"});
+            send(Qt::MiddleButton);
+            check(list->isVisible() && list->currentRow() == 3,
+                  "middle confirm");
+            button("resultOptionsCancel");
+            sample("retained");
+            mark("消歧过程中打开第二个数据库。关闭旧提示和草稿，检查没有跨库"
+                 "继承");
+            options();
+            button("transformPick");
+            click(widget, center);
+            inspect(2, {"Sphere"});
+            open("MCP.odb");
+            // This tour pumps events in a tight loop without returning to
+            // QApplication::exec. Flush deferred destruction before checking
+            // ownership.
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            check(viewer_->current_file() != cached, "change odb");
+            check(!findChild<QWidget *>("axisPickPrompt"), "stale picker");
+            check(!findChild<QWidget *>("resultOptions"), "stale options");
+            check(fileText(path) == fileText(fixture), "preserved input");
+            inspect(0, {});
+            list = options();
+            check(list->count() == 4 && !get("transformPick")->isEnabled(),
+                  "new database");
+            button("resultOptionsCancel");
+            viewer_->set_time_step_index(1);
+            wait();
+            checkMcpFrame();
+            qInfo("E06AC PASS visible axes, shaft, shared origin, filter, "
+                  "cycle, Esc, OK, menu, middle, apply, database and MCP");
+            qInfo("cae_ui_e06_pick_axes PASS");
+            return;
+          }
+          if (scenario == 69) {
             auto choose = [&](QListWidget *list, int row, QString text) {
               auto item = list->item(row);
               check(item && !item->isHidden() && item->text() == text,
@@ -1248,7 +1504,8 @@ $EndElements
                           "\n(AT: Sphere)");
             }
             mark("改选反力 "
-                 "RF1。力保持全局分量，不混入角度。检查字段列表中没有内部数组");
+                 "RF1。力保持全局分量，不混入角度。检查字段列表中没有内部数"
+                 "组");
             combo("caePrimaryField", primary->findData("P:RF"));
             combo("fieldRefinement", 1);
             contour("reaction", "RF1");
@@ -1488,39 +1745,6 @@ $EndElements
                         ->isChecked(),
                 "active axis renamed");
           button("resultOptionsCancel");
-          auto tree = results_navigation_tree_;
-          auto find = [&](QString name) {
-            auto items =
-                tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive, 0);
-            check(items.size() == 1, "unique tree axis " + name);
-            auto item = items.first();
-            tree->scrollToItem(item);
-            wait(340);
-            return item;
-          };
-          auto pick = [&](QString name) {
-            auto item = find(name);
-            click(tree->viewport(), tree->visualItemRect(item).center());
-          };
-          auto context = [&](QString key) {
-            auto item = tree->currentItem();
-            check(item, "tree selection");
-            QMenu menu(this);
-            build_results_navigation_menu(&menu, item);
-            auto a = menu.findChild<QAction *>(key);
-            check(a && a->isEnabled(), "menu " + key);
-            if (item->text(0) == "Plate-45")
-              check(!menu.findChild<QAction *>("axesDelete") &&
-                        !menu.findChild<QAction *>("axesRename"),
-                    "immutable datum");
-            menu.popup(tree->viewport()->mapToGlobal(
-                tree->visualItemRect(item).center()));
-            menu.setActiveAction(a);
-            wait(780);
-            menu.close();
-            a->trigger();
-            wait();
-          };
           mark("结果树分开列出 ODB 与会话轴。单击 "
                "Plate-45，原点处显示红色坐标轴和名称");
           navigation_tabs_->setCurrentIndex(1);

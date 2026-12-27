@@ -1,0 +1,80 @@
+{
+  "fixture": "Simulated odbAccess, not a binary ODB",
+  "instances": [
+    "West-1",
+    "East-1"
+  ],
+  "labels": [
+    11,
+    22,
+    44,
+    66,
+    81,
+    103,
+    124,
+    174
+  ],
+  "steps": {
+    "Load": [
+      [
+        0,
+        0
+      ],
+      [
+        0.5,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "Release": [
+      [
+        0,
+        3
+      ],
+      [
+        0.25,
+        1.5
+      ],
+      [
+        1,
+        0.5
+      ]
+    ]
+  },
+  "tensor_angles": [
+    [
+      30,
+      -45
+    ],
+    [
+      45,
+      60
+    ],
+    [
+      -30,
+      0
+    ],
+    [
+      15,
+      90
+    ],
+    [
+      0,
+      -60
+    ],
+    [
+      60,
+      30
+    ]
+  ],
+  "reference_angle": 45,
+  "reference_origin": [1, -0.5, 0.25],
+  "curved": {
+    "Tube": "CYLINDRICAL",
+    "Sphere": "SPHERICAL"
+  },
+  "coordinates": true
+}

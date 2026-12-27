@@ -28,7 +28,8 @@ QString CaeXYWorkspace::applyNumericForm(history::NumericForm form) {
 }
 
 void CaeXYWorkspace::resultOptions(
-    const QVariantMap &database, const QMap<QString, SessionFrame> &available) {
+    CaeViewports *panes, const QVariantMap &database,
+    const QMap<QString, SessionFrame> &available) {
   if (resultDialog) {
     resultDialog->raise();
     return;
@@ -107,7 +108,28 @@ void CaeXYWorkspace::resultOptions(
   filter->setPlaceholderText("名称过滤器，按回车筛选");
   auto systems = new QListWidget;
   systems->setObjectName("transformSystems");
-  box->addWidget(filter);
+  auto search = new QHBoxLayout;
+  search->addWidget(filter);
+  auto pick = new QToolButton;
+  pick->setObjectName("transformPick");
+  pick->setToolTip("从视口选择坐标系");
+  pick->setAccessibleName(pick->toolTip());
+  QPixmap icon(20, 20);
+  icon.fill(Qt::transparent);
+  {
+    QPainter painter(&icon);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(pick->palette().buttonText(), 1.5));
+    painter.drawLine(5, 14, 5, 2);
+    painter.drawLine(5, 14, 17, 14);
+    painter.drawLine(5, 14, 1, 18);
+    painter.setBrush(QColor("#4194e2"));
+    painter.drawPolygon(
+        QPolygon{QPoint(9, 5), QPoint(18, 8), QPoint(14, 10), QPoint(12, 14)});
+  }
+  pick->setIcon(icon);
+  search->addWidget(pick);
+  box->addLayout(search);
   box->addWidget(systems);
   auto details = new QLabel;
   details->setObjectName("transformDescription");
@@ -118,6 +140,13 @@ void CaeXYWorkspace::resultOptions(
   warning->setStyleSheet("color:#a02b1d");
   warning->setWordWrap(true);
   box->addWidget(warning);
+  connect(pick, &QToolButton::clicked, d, [=] {
+    if (host->viewer_->current_file() != source) {
+      warning->setText("当前数据库已切换，请重新打开结果选项");
+      return;
+    }
+    panes->pickAxes(d, systems, warning);
+  });
   auto saved = displayFrames.value(source);
   QList<tensor::Basis> axes{tensor::globalAxes};
   systems->addItem("全局直角坐标系");
@@ -189,6 +218,7 @@ void CaeXYWorkspace::resultOptions(
   auto refresh = [=]() {
     const bool active = user->isChecked() || angular->isChecked();
     filter->setEnabled(active);
+    pick->setEnabled(active);
     systems->setEnabled(active);
     include->setEnabled(user->isChecked());
     auto pattern = filter->property("appliedPattern").toString();

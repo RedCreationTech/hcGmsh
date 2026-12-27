@@ -22,6 +22,7 @@
 | A16 | P1 [变换场结果](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 创建圆柱与球坐标系，按原位置或真实位移后的位置逐点计算方向，核对矢量、张量和符号图。 | [E06Z 复测](p0-e06z/verification.md) · 模拟双实例通过，极点和真实 ODB 双端待核，角度变换见 A17 |
 | A17 | P1 [角度变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 结果 → 选项 → 变换 → 角度。圆柱与球坐标仅对适用的节点场分量显示 AT，核对弧度、角差、坐标和模长。 | [E06AA 复测](p0-e06aa/verification.md) · 模拟 U、COORD 通过，随动、奇点及真实 ODB 双端待核 |
 | A18 | P1 [刚体变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [计算方式](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptcompute.htm) | 变换 → 用户指定，选择随动坐标系后分别启用主变量、主变量和变形变量，核对 RT 图例、读数、形状和恢复。 | [E06AB 复测](p0-e06ab/verification.md) · 模拟实数 U 与 COORD 通过，复数、曲线轴及真实 ODB 双端待核 |
+| A19 | P1 [视口选轴](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [重叠选择](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-piccycle.htm) | 变换 → 用户指定或角度，点选可见轴。重叠时轮换候选，确认后再应用。 | [E06AC 复测](p0-e06ac/verification.md) · 静态模拟双库通过，真实库、多屏缩放、遮挡及双端容差待核 |
 
 ## 后续核验范围
 

@@ -1,0 +1,132 @@
+{
+  "movie": "E06AC.mp4",
+  "sha256": "d1cbc6f018001843567e973f213d5d5e81f2647ee03d0ffa7c985f44df048e23",
+  "groups": [
+    {
+      "id": "pick_axes",
+      "title": "视口拾取坐标系",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AC-01",
+      "group": "pick_axes",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06AC-02",
+      "group": "pick_axes",
+      "title": "主变量选择节点位移 U。切到首帧，设置四倍变形显示",
+      "start": 4.05,
+      "end": 7.75
+    },
+    {
+      "id": "E06AC-03",
+      "group": "pick_axes",
+      "title": "绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点",
+      "start": 7.75,
+      "end": 12.35
+    },
+    {
+      "id": "E06AC-04",
+      "group": "pick_axes",
+      "title": "结果 → 选项 → 变换。默认模式禁用拾取，用户指定模式提示先显示坐标系",
+      "start": 12.35,
+      "end": 15.55
+    },
+    {
+      "id": "E06AC-05",
+      "group": "pick_axes",
+      "title": "工具 → 坐标系 → 创建。建立会话圆柱系 Ring，检查轴线拾取",
+      "start": 15.55,
+      "end": 24.8
+    },
+    {
+      "id": "E06AC-06",
+      "group": "pick_axes",
+      "title": "选择只回填列表。取消结果选项，检查 U1 仍沿全局 X",
+      "start": 24.8,
+      "end": 27.2
+    },
+    {
+      "id": "E06AC-07",
+      "group": "pick_axes",
+      "title": "在结果树用 Plate-45 替换会话轴，再添加 Sphere。Tube 保持隐藏",
+      "start": 27.2,
+      "end": 34.9
+    },
+    {
+      "id": "E06AC-08",
+      "group": "pick_axes",
+      "title": "角度模式排除直角系与隐藏轴。点重叠原点，只选中球坐标系 Sphere",
+      "start": 34.9,
+      "end": 37.65
+    },
+    {
+      "id": "E06AC-09",
+      "group": "pick_axes",
+      "title": "添加圆柱系 Tube。用户指定模式下，空白点击不提交，悬停预亮三个重叠轴",
+      "start": 37.65,
+      "end": 44.05
+    },
+    {
+      "id": "E06AC-10",
+      "group": "pick_axes",
+      "title": "单击进入消歧。上一个从 Plate-45 回绕到 Tube，下一个回到首项",
+      "start": 44.05,
+      "end": 46.45
+    },
+    {
+      "id": "E06AC-11",
+      "group": "pick_axes",
+      "title": "按 Esc 退出拾取。恢复原列表、鼠标和显示集合",
+      "start": 46.45,
+      "end": 48.85
+    },
+    {
+      "id": "E06AC-12",
+      "group": "pick_axes",
+      "title": "输入 Pl* 并回车，点同一原点。仅 Plate-45 可选",
+      "start": 48.85,
+      "end": 52.8
+    },
+    {
+      "id": "E06AC-13",
+      "group": "pick_axes",
+      "title": "切换角度模式，点同一原点。球系与圆柱系之间切换，选 Tube 并确定",
+      "start": 52.8,
+      "end": 56.8
+    },
+    {
+      "id": "E06AC-14",
+      "group": "pick_axes",
+      "title": "应用角度变换。U1 显示距圆柱轴的半径变化，变形图仍使用四倍位移",
+      "start": 56.8,
+      "end": 59.2
+    },
+    {
+      "id": "E06AC-15",
+      "group": "pick_axes",
+      "title": "重新添加球系，右键打开消歧菜单，切换候选后用中键确认",
+      "start": 59.2,
+      "end": 67.7
+    },
+    {
+      "id": "E06AC-16",
+      "group": "pick_axes",
+      "title": "消歧过程中打开第二个数据库。关闭旧提示和草稿，检查没有跨库继承",
+      "start": 67.7,
+      "end": 76.9
+    },
+    {
+      "id": "E06AC-17",
+      "group": "pick_axes",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 76.9,
+      "end": 82.15
+    }
+  ]
+}

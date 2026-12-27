@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeComplexField.h"
 #include "CaeViewports.h"
+#include <optional>
 #include <vtkActor.h>
 #include <vtkAxesActor.h>
 #include <vtkBillboardTextActor3D.h>
@@ -34,7 +35,276 @@ public:
     return QDialog::eventFilter(object, event);
   }
 };
+// The triads are non-pickable props so that they never intercept node picks.
+// Test their projected shafts against a fixed square in Qt logical pixels.
+bool hitsAxis(vtkRenderer *renderer, QWidget *view, vtkAxesActor *axis,
+              QPointF point) {
+  const auto size = renderer->GetRenderWindow()->GetSize();
+  auto world = axis->GetUserMatrix();
+  if (!world || !size[0] || !size[1])
+    return false;
+  auto project = [&](int column) {
+    double p[3];
+    for (int i = 0; i < 3; ++i)
+      p[i] = world->GetElement(i, 3) + (column < 0
+                                            ? 0.
+                                            : axis->GetTotalLength()[column] *
+                                                  world->GetElement(i, column));
+    renderer->SetWorldPoint(p[0], p[1], p[2], 1.);
+    renderer->WorldToDisplay();
+    auto d = renderer->GetDisplayPoint();
+    return QPointF(d[0] * view->width() / size[0],
+                   (size[1] - d[1]) * view->height() / size[1]);
+  };
+  const QRectF box(point - QPointF(6, 6), QSizeF(12, 12));
+  auto origin = project(-1);
+  if (box.contains(origin))
+    return true;
+  for (int i = 0; i < 3; ++i) {
+    QLineF shaft(origin, project(i));
+    for (auto edge : {QLineF(box.topLeft(), box.topRight()),
+                      QLineF(box.bottomLeft(), box.bottomRight()),
+                      QLineF(box.topLeft(), box.bottomLeft()),
+                      QLineF(box.topRight(), box.bottomRight())})
+      if (shaft.intersects(edge) == QLineF::BoundedIntersection)
+        return true;
+  }
+  return false;
+}
+
+class AxisPicker final : public QFrame {
+public:
+  using QFrame::QFrame;
+  std::function<void(std::optional<QPointF>, bool)> probe;
+  enum Exit { Cancel = -1, DiscardDialog = -2 };
+  std::function<void(int)> finish;
+  QStringList candidates;
+  int current = -1;
+  QSet<QString> preview;
+  QPushButton *ok, *previous, *next, *cancel;
+  void place() {
+    resize(parentWidget()->width(), sizeHint().height());
+    move(0, parentWidget()->height() - height());
+  }
+  bool eventFilter(QObject *, QEvent *e) override {
+    if (e->type() == QEvent::Resize)
+      place();
+    if (e->type() == QEvent::KeyPress) {
+      auto key = static_cast<QKeyEvent *>(e)->key();
+      if (key == Qt::Key_Escape) {
+        cancel->click();
+        return true;
+      }
+      if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+        ok->click();
+        return true;
+      }
+    }
+    if (e->type() == QEvent::Leave && current < 0)
+      probe({}, false);
+    if (e->type() == QEvent::ContextMenu)
+      return true;
+    if (e->type() != QEvent::MouseMove &&
+        e->type() != QEvent::MouseButtonPress &&
+        e->type() != QEvent::MouseButtonRelease &&
+        e->type() != QEvent::MouseButtonDblClick)
+      return false;
+    auto mouse = static_cast<QMouseEvent *>(e);
+    if (e->type() == QEvent::MouseMove) {
+      if (current < 0 && mouse->buttons() == Qt::NoButton)
+        probe(mouse->position(), false);
+      return mouse->buttons() != Qt::NoButton;
+    }
+    if (e->type() != QEvent::MouseButtonRelease)
+      return true;
+    if (mouse->button() == Qt::LeftButton)
+      probe(mouse->position(), true);
+    else if (mouse->button() == Qt::MiddleButton)
+      ok->click();
+    else if (mouse->button() == Qt::RightButton) {
+      auto menu = new QMenu(this);
+      menu->setAttribute(Qt::WA_DeleteOnClose);
+      for (auto b : {previous, next, ok, cancel})
+        menu->addAction(b->text(), b, &QPushButton::click)
+            ->setEnabled(b->isEnabled());
+      menu->popup(mouse->globalPosition().toPoint());
+    }
+    return true;
+  }
+};
 } // namespace
+
+void CaeViewports::pickAxes(QDialog *d, QListWidget *list, QLabel *warning) {
+  auto v = w->viewer_;
+  auto widget = v->vtk_widget_;
+  if (movieActive || w->cae_xy_->plotting() || !widget->isVisible()) {
+    warning->setText("请先显示当前数据库的静态模型。");
+    return;
+  }
+  auto visible = [=](QPointF *point) {
+    QStringList names;
+    const auto &axes = displays[v].axes;
+    for (int i = 1; i < list->count(); ++i) {
+      auto item = list->item(i);
+      if (item->isHidden())
+        continue;
+      auto name = item->data(Qt::UserRole).toString();
+      auto actor = vtkAxesActor::SafeDownCast(axes.value(name));
+      if (actor && actor->GetVisibility() &&
+          (!point || hitsAxis(v->renderer_, widget, actor, *point)))
+        names.append(name);
+    }
+    return names;
+  };
+  if (visible(nullptr).isEmpty()) {
+    warning->setText("没有可拾取的坐标系。请检查筛选条件，或在结果树中右键添加"
+                     "坐标系到视口。");
+    return;
+  }
+  warning->clear();
+  auto panel = new AxisPicker(widget);
+  panel->setObjectName("axisPickPrompt");
+  panel->setAutoFillBackground(true);
+  auto layout = new QHBoxLayout(panel);
+  auto label = new QLabel;
+  label->setObjectName("axisPickText");
+  label->setMinimumWidth(40);
+  layout->addWidget(label, 1);
+  auto add = [&](QString title, QString id) {
+    auto button = new QPushButton(title);
+    button->setObjectName("axisPick" + id);
+    button->setFocusPolicy(Qt::NoFocus);
+    layout->addWidget(button);
+    return button;
+  };
+  panel->previous = add("上一个", "Previous");
+  panel->next = add("下一个", "Next");
+  panel->ok = add("确定", "OK");
+  panel->cancel = add("取消", "Cancel");
+  const QPoint originalPosition = d->pos();
+  auto tracking = widget->hasMouseTracking();
+  auto cursor = widget->cursor();
+  auto explicitCursor = widget->testAttribute(Qt::WA_SetCursor);
+  panel->finish = [=](int row) {
+    if (panel->isHidden())
+      return;
+    widget->removeEventFilter(panel);
+    widget->setMouseTracking(tracking);
+    if (explicitCursor)
+      widget->setCursor(cursor);
+    else
+      widget->unsetCursor();
+    panel->hide();
+    panel->deleteLater();
+    if (displays.contains(v) &&
+        (!panel->preview.isEmpty() || !displays[v].highlight.isEmpty()))
+      renderAxes(v);
+    if (row == AxisPicker::DiscardDialog) {
+      // The options dialog was hidden for viewport input. On some Qt
+      // platforms rejecting a hidden dialog does not trigger DeleteOnClose.
+      d->deleteLater();
+      return;
+    }
+    if (row >= 0)
+      list->setCurrentRow(row);
+    d->show();
+    // Re-showing a tool window can add a title-bar offset on each pick.
+    // Preserve its placement and leave room for the Apply/OK row.
+    d->move(originalPosition);
+    const auto overflow = d->frameGeometry().bottom() -
+                          w->mapToGlobal(w->rect().bottomLeft()).y() + 8;
+    if (overflow > 0)
+      d->move(originalPosition - QPoint(0, overflow));
+    d->raise();
+    d->activateWindow();
+    if (row >= 0)
+      list->scrollToItem(list->currentItem());
+  };
+  QPixmap ambiguous(28, 28);
+  ambiguous.fill(Qt::transparent);
+  {
+    QPainter pen(&ambiguous);
+    for (int width : {3, 1}) {
+      pen.setPen(QPen(width == 3 ? Qt::white : Qt::black, width));
+      pen.drawLine(1, 10, 19, 10);
+      pen.drawLine(10, 1, 10, 19);
+      for (int x : {15, 20, 25})
+        pen.drawLine(x, 18, x, 19);
+    }
+  }
+  QCursor multiple(ambiguous, 10, 10);
+  auto show = [=](const QStringList &names) {
+    auto cycle = panel->current >= 0;
+    for (auto b : {panel->previous, panel->next, panel->ok})
+      b->setEnabled(cycle);
+    label->setText(
+        cycle             ? QString("选择坐标系  %1 / %2   %3")
+                                .arg(panel->current + 1)
+                                .arg(panel->candidates.size())
+                                .arg(names.first())
+        : names.isEmpty() ? "请点选坐标系的原点或轴线"
+        : names.size() == 1
+            ? "选择坐标系   " + names.first()
+            : QString("…  重叠 %1 个坐标系，单击逐个查看").arg(names.size()));
+    QSet<QString> highlight(names.begin(), names.end());
+    if (highlight != panel->preview) {
+      widget->setCursor(names.size() > 1 ? multiple : QCursor(Qt::CrossCursor));
+      panel->preview = highlight;
+      renderAxes(v, &panel->preview);
+    }
+  };
+  auto confirm = [=] {
+    auto name = panel->candidates.value(panel->current);
+    if (!visible(nullptr).contains(name)) {
+      panel->finish(AxisPicker::Cancel);
+      return;
+    }
+    for (int i = 1; i < list->count(); ++i)
+      if (list->item(i)->data(Qt::UserRole) == name) {
+        panel->finish(i);
+        return;
+      }
+  };
+  panel->probe = [=](std::optional<QPointF> point, bool select) {
+    auto names = point ? visible(&*point) : QStringList{};
+    if (!select) {
+      show(names);
+      return;
+    }
+    panel->candidates = names;
+    panel->current = names.isEmpty() ? -1 : 0;
+    if (names.size() == 1)
+      confirm();
+    else
+      show(names.isEmpty() ? names : QStringList{names.first()});
+  };
+  auto cycle = [=](int delta) {
+    auto n = panel->candidates.size();
+    panel->current = (panel->current + delta + n) % n;
+    show({panel->candidates[panel->current]});
+  };
+  connect(panel->previous, &QPushButton::clicked, panel, [=] { cycle(-1); });
+  connect(panel->next, &QPushButton::clicked, panel, [=] { cycle(1); });
+  connect(panel->ok, &QPushButton::clicked, panel, confirm);
+  connect(panel->cancel, &QPushButton::clicked, panel,
+          [=] { panel->finish(AxisPicker::Cancel); });
+  connect(d, &QDialog::finished, panel,
+          [=] { panel->finish(AxisPicker::DiscardDialog); });
+  auto abortPick = [panel] { panel->finish(AxisPicker::DiscardDialog); };
+  connect(v, &VtkViewer::viewportSourceChanging, panel, abortPick);
+  connect(w, &MainWindow::modelAboutToChange, panel, abortPick);
+  connect(w->module_tabs_, &QTabBar::currentChanged, panel, abortPick);
+  d->hide();
+  widget->installEventFilter(panel);
+  widget->setMouseTracking(true);
+  widget->setCursor(Qt::CrossCursor);
+  widget->setFocus();
+  panel->preview = displays[v].highlight;
+  show({});
+  panel->place();
+  panel->show();
+  panel->raise();
+}
 
 void CaeViewports::clearAxes(VtkViewer *v) {
   auto &state = displays[v];
@@ -55,7 +325,7 @@ void CaeViewports::showCoordinateSystem(VtkViewer *v, const QString &name) {
   renderAxes(v);
 }
 
-void CaeViewports::renderAxes(VtkViewer *v) {
+void CaeViewports::renderAxes(VtkViewer *v, const QSet<QString> *preview) {
   clearAxes(v);
   auto db = odbFiles.value(v->current_file());
   if (!db || !v->geom_)
@@ -79,7 +349,8 @@ void CaeViewports::renderAxes(VtkViewer *v) {
     actor->SetTotalLength(length, length, length);
     actor->PickableOff();
     actor->UseBoundsOff();
-    const bool highlighted = state.highlight.contains(name);
+    const bool highlighted =
+        (preview ? *preview : state.highlight).contains(name);
     for (auto label :
          {actor->GetXAxisCaptionActor2D(), actor->GetYAxisCaptionActor2D(),
           actor->GetZAxisCaptionActor2D()}) {

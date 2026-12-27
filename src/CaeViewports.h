@@ -1051,6 +1051,8 @@ class CaeViewports final : public QObject {
     endMovie();
     QScopedValueRollback<bool> lock(busy, true);
     auto xy = w->cae_xy_;
+    if (xy->resultDialog)
+      xy->resultDialog->reject();
     QScopedValueRollback<bool> exchange(xy->exchanging, true);
     Peer p = peers.value(id);
     auto peer = p.viewer;
@@ -1362,6 +1364,7 @@ class CaeViewports final : public QObject {
   }
 
 public:
+  void pickAxes(QDialog *, QListWidget *, QLabel *);
   void createCoordinateSystem();
   void showCoordinateSystem(VtkViewer *v, const QString &name);
   void refreshCoordinateSystem(VtkViewer *v, double factor = 1.);
@@ -1381,7 +1384,7 @@ private:
   void appendAxes(QTreeWidget *);
   bool axesMenu(QMenu *, QTreeWidgetItem *);
   void highlightAxes();
-  void renderAxes(VtkViewer *);
+  void renderAxes(VtkViewer *, const QSet<QString> *preview = nullptr);
   void clearAxes(VtkViewer *);
 
 public:
