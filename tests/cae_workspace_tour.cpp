@@ -146,7 +146,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
 2.2 0 8
 $EndMeshFormat
 $PhysicalNames
-7
+8
+2 9 "Side"
 1 7 "Rebar"
 2 1 "Main"
 2 2 "Outer"
@@ -179,7 +180,8 @@ $Nodes
 20 29 10 12
 $EndNodes
 $Elements
-7
+8
+8 3 2 9 5 9 10 14 13
 1 1 2 7 1 17 18
 2 1 2 8 2 19 20
 3 3 2 1 1 5 6 7 8
@@ -268,6 +270,7 @@ $EndElements
       add("Main", 2, 1);
       add("Outer", 2, 2);
       add("Secondary", 2, 3);
+      add("Side", 2, 9);
       add("Host", 3, 4);
       add("Cap", 3, 5);
       add("Rebar", 1, 7);
@@ -2743,6 +2746,15 @@ $EndElements
       check(text(2, 0) == "Holding" &&
                 gen().errors.join("").contains("一个活动"),
             "multiple steps");
+      mark("启用连续求解，两个周期各 2，核对单一执行器结束时间 "
+           "4，再回到逐步模式");
+      toggle("caeJoin");
+      check(gen().errors.empty() &&
+                gen().executioner.contains("end_time = 4") &&
+                !gen().executioner.contains("_cae"),
+            "continuation " + gen().errors.join(",") + gen().executioner);
+      qInfo() << "E05 PASS continuous" << gen().executioner;
+      toggle("caeJoin");
       close();
       module(8);
       mark("只在 Holding 把体力改为 24，取消幅值，核对原始步不变");
@@ -2793,6 +2805,10 @@ $EndElements
       check(rev == model_session_.revision() &&
                 gen().errors.join("").contains("一个活动"),
             "preview changed model");
+      mark("两步体力不同时拦截直接合并，保留各步独立设置");
+      toggle("caeJoin");
+      check(gen().errors.join("").contains("有效定义"), "changed load guard");
+      toggle("caeJoin");
       cell(1, 0);
       button("caeSuppress");
       check(gen().loads.contains("value = 24") &&
@@ -2858,6 +2874,45 @@ $EndElements
             "gravity input " + gen().loads);
       qInfo() << "R22 PASS gravity" << gen().loads;
       close();
+      mark("在混凝土实体上施加集中力，拒绝不存在的节点，选择节点 5，Z 向 −12");
+      fresh("Loads", "Tip");
+      select("caeKind", 7);
+      next();
+      choose("caeRegion", "concrete");
+      next();
+      input("caeFirstNode", "9000");
+      input("caeValue", "-12");
+      ok();
+      check(msg().contains("节点"), "missing node " + msg());
+      input("caeFirstNode", "5");
+      ok();
+      check(gen().loads.contains("[DiracKernels]") &&
+                gen().loads.contains("value = -12"),
+            "Tip " + msg() + gen().loads);
+      close();
+      mark("绕 Z 轴施加力矩，拒绝平行力臂，改为节点 5 和 1，核对正负 20 "
+           "的等效力偶");
+      fresh("Loads", "Twist");
+      select("caeKind", 5);
+      next();
+      choose("caeRegion", "concrete");
+      next();
+      input("caeFirstNode", "5");
+      input("caeSecondNode", "6");
+      input("caeValue", "20");
+      ok();
+      check(msg().contains("垂直"), "parallel lever " + msg());
+      input("caeSecondNode", "1");
+      ok();
+      close();
+      reopen();
+      auto force = gen().loads;
+      check(force.count("type = ConstantPointSource") == 3 &&
+                force.contains("value = 20") && force.contains("value = -20") &&
+                force.count("variable = disp_y") >= 2 &&
+                !force.contains("node_a"),
+            "moment " + force);
+      qInfo() << "E05 PASS Tip and Twist after reload" << force;
       module(6);
       mark("建立瞬态热传导步，核对时间周期与执行器，不自动补建物理场");
       fresh("Steps", "Heating");
@@ -3034,6 +3089,20 @@ $EndElements
             "duplicate guard " + msg());
       qInfo().noquote() << "R22 PASS duplicate" << msg();
       wait(920);
+      button("caeCancel");
+      mark("改选侧面 Side，识别与 Secondary 共用的两个从节点，取消并保留 Bond");
+      button("caeNew");
+      input("caeName", "Partial");
+      next();
+      choose("caePrimary", "Main");
+      next();
+      choose("caeSecondary", "Side");
+      next();
+      ok();
+      check(msg().contains("共享 2") && msg().contains("Bond") &&
+                child_count("Constraints") == 1,
+            "partial overlap " + msg());
+      qInfo() << "E05 PASS shared secondary" << msg();
       button("caeCancel");
       mark("抑制绑定解除阻断，先选内嵌线，再指定实体宿主");
       button("caeSuppress");

@@ -52,6 +52,72 @@ inline QVariantMap at(QVariantMap p, const QStringList &steps, QString step,
       p.remove(k);
   return p;
 }
+// F = M cross (A-B) / |A-B|^2 at A and -F at B for a perpendicular lever.
+inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
+  error->clear();
+  QList<QVariantMap> result;
+  QStringList axes = {"disp_x", "disp_y", "disp_z"};
+  int axis = axes.indexOf(p.value("variable").toString());
+  bool ok = false;
+  double magnitude = p.value("value").toDouble(&ok);
+  if (axis < 0 || !ok || !std::isfinite(magnitude) ||
+      !p.value("function").toString().isEmpty()) {
+    *error = "请使用恒定数值和 disp_x、disp_y 或 disp_z";
+    return {};
+  }
+  const bool moment = p.value("type") == "Moment";
+  double x[2][3] = {};
+  QStringList positions;
+  for (int j = 0; j < (moment ? 2 : 1); ++j) {
+    auto point =
+        p.value(j ? "point_b" : "point").toString().simplified().split(' ');
+    if (point.size() != 3) {
+      *error = "节点不在所选实体中，请重新输入节点编号";
+      return {};
+    }
+    for (int k = 0; k < 3; ++k) {
+      x[j][k] = point[k].toDouble(&ok);
+      if (!ok || !std::isfinite(x[j][k])) {
+        *error = "节点坐标无效";
+        return {};
+      }
+    }
+    positions << point.join(" ");
+  }
+  auto add = [&](int node, int direction, double value) {
+    result.append(QVariantMap{{"type", "ConstantPointSource"},
+                              {"variable", axes[direction]},
+                              {"point", positions[node]},
+                              {"value", QString::number(value, 'g', 16)},
+                              {"block", p.value("block")}});
+  };
+  if (!moment) {
+    add(0, axis, magnitude);
+    return result;
+  }
+  double r[3];
+  for (int k = 0; k < 3; ++k)
+    r[k] = x[0][k] - x[1][k];
+  double length = std::hypot(r[0], r[1], r[2]);
+  if (!(length > 0 && std::isfinite(length)) ||
+      std::abs(r[axis]) > 1e-10 * length) {
+    *error = "两个节点必须不同，力臂须垂直于指定力矩轴";
+    return {};
+  }
+  for (int k = 1; k <= 2; ++k) {
+    double force = (k == 1 ? -1. : 1.) * (r[(axis + 3 - k) % 3] / length) *
+                   (magnitude / length);
+    if (!std::isfinite(force)) {
+      *error = "力偶数值溢出";
+      return {};
+    }
+    if (force != 0 || magnitude == 0) {
+      add(0, (axis + k) % 3, force);
+      add(1, (axis + k) % 3, -force);
+    }
+  }
+  return result;
+}
 inline QList<ProjectModelEntry>
 project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         QMap<qsizetype, ProjectModelEntry> *sources = nullptr) {
@@ -69,7 +135,56 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       active << e.id;
     managed |= e.params.contains("_cae_disabled");
   }
-  if (issues && managed && active.size() != 1)
+  // Opt-in total-time continuation. A single Transient preserves all material
+  // history. Never collapse a change of procedure, controls or effective state.
+  bool joined = managed && active.size() > 1 &&
+                periods.value(active.first()).value("_cae_join").toBool();
+  if (joined) {
+    QVariantMap settings;
+    double duration = 0;
+    qint64 limit = 0;
+    for (const auto &id : active) {
+      auto config = periods.value(id);
+      config.remove("_cae_join");
+      double span = config.take("end_time").toDouble();
+      int count = config.take("num_steps").toInt();
+      if (settings.empty())
+        settings = config;
+      limit += count;
+      duration += span;
+      if (config.value("type") != "Transient" ||
+          config.value("start_time").toDouble() != 0 || settings != config ||
+          count < 1 || !(span > 0) || !std::isfinite(duration) ||
+          limit > 2147483647) {
+        if (issues)
+          *issues << "连续求解仅支持从零起算、过程和增量控制一致的瞬态步";
+        joined = false;
+        break;
+      }
+    }
+    if (joined)
+      for (const auto &e : entries) {
+        if (!e.params.contains("_cae_start"))
+          continue;
+        auto initial = at(e.params, steps, active.first());
+        for (const auto &id : active)
+          if (initial != at(e.params, steps, id)) {
+            if (issues)
+              *issues
+                  << e.name +
+                         " · "
+                         "连续求解要求各步有效定义不变，请恢复传递或分步检查";
+            joined = false;
+            break;
+          }
+      }
+    if (joined) {
+      auto &p = periods[active.first()];
+      p["end_time"] = QString::number(duration, 'g', 16);
+      p["num_steps"] = QString::number(limit);
+    }
+  }
+  if (issues && managed && active.size() != 1 && !joined)
     *issues << "当前求解器只接受一个活动分析步，请恢复一个步骤或抑制其余步骤。";
   auto step = active.value(0, "Initial");
   QList<ProjectModelEntry> result;
@@ -91,8 +206,16 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
          e.kind == "Interactions") &&
         p.take("_cae_disabled").toBool())
       continue;
-    if (e.kind == "Steps")
+    if (e.kind == "Steps") {
+      if (joined && e.id != step)
+        continue;
+      if (joined) {
+        p = periods.value(e.id, p);
+        p.remove("_cae_disabled");
+      }
+      p.remove("_cae_join");
       p.remove("_cae_procedure");
+    }
     if (p.contains("_cae_start")) {
       auto origin = p.value("_cae_start").toString();
       if (!steps.contains(origin)) {
@@ -180,6 +303,22 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         }
         continue;
       }
+    }
+    if (e.kind == "Loads" &&
+        (p.value("type") == "Concentrated" || p.value("type") == "Moment")) {
+      QString error;
+      auto parts = pointSources(p, &error);
+      if (issues && !error.isEmpty())
+        *issues << e.name + " · " + error;
+      int index = 0;
+      for (auto source : parts) {
+        auto item = e;
+        item.params = source;
+        if (parts.size() > 1)
+          item.name += "_couple_" + QString::number(++index);
+        result << item;
+      }
+      continue;
     }
     if (e.kind == "Constraints") {
       auto region = p.value("secondary").toString();

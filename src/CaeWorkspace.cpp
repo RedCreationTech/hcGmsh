@@ -767,6 +767,8 @@ class CaeWorkspace : public QObject {
       static const QMap<QString, QString> titles{
           {"Contact", "面面接触"},
           {"Gravity", "重力"},
+          {"Moment", "力矩 · 等效力偶"},
+          {"Concentrated", "集中力"},
           {"GeneralContact", "通用接触 · 仅定义"},
           {"Tie", "绑定"},
           {"Embedded", "内嵌区域"},
@@ -856,7 +858,28 @@ class CaeWorkspace : public QObject {
         if (save("Steps", n, n, p))
           manager("Steps", n);
       });
-      notice("Initial 为初始状态。当前求解器一次只执行一个活动分析步。");
+      QList<Row *> live;
+      for (auto r : rows("Steps"))
+        if (!data(r).value("_cae_disabled").toBool())
+          live << r;
+      if (live.size() > 1) {
+        auto first = live.first();
+        auto join = new QCheckBox(
+            "连续求解 · 幅值按总时间，要求过程、增量控制和有效定义一致");
+        join->setObjectName("caeJoin");
+        join->setChecked(data(first).value("_cae_join").toBool());
+        l->addWidget(join);
+        connect(join, &QCheckBox::clicked, box, [=](bool on) {
+          auto p = data(first);
+          p["_cae_join"] = on;
+          auto name = first->text(0);
+          if (save("Steps", name, name, p))
+            manager("Steps", name);
+        });
+      }
+      notice(
+          "Initial "
+          "为初始状态。默认只执行一个活动步，连续求解使用首个活动步的设置。");
     } else if (matrix) {
       for (bool reset : {false, true})
         button(actions, reset ? "恢复传递" : "停用 / 恢复",
@@ -1489,6 +1512,42 @@ class CaeWorkspace : public QObject {
     auto amp = choice(f, "幅值", "caeAmplitude",
                       QStringList{"恒定"} + names("Functions"),
                       p.value("function", "恒定").toString());
+    auto firstNode =
+        edit(f, "节点编号", "caeFirstNode", p["node_a"].toString());
+    auto secondNode =
+        edit(f, "力偶第二节点", "caeSecondNode", p["node_b"].toString());
+    auto pointLoad = [=] {
+      auto t = types[kind->currentIndex()];
+      return t == "Concentrated" || t == "Moment";
+    };
+    auto nodePosition = [=](QString text) {
+      bool valid = false;
+      auto tag = text.toLongLong(&valid);
+      if (valid && tag > 0)
+        for (auto actor : overlays) {
+          if (targets.value(actor) != zone->currentText())
+            continue;
+          auto grid = actor->GetMapper()->GetInput();
+          auto tags = v->mesh_grid_->GetPointData()->GetArray("node_tag");
+          if (!tags)
+            continue;
+          for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+            auto ids = grid->GetCell(i)->GetPointIds();
+            for (vtkIdType j = 0; j < ids->GetNumberOfIds(); ++j) {
+              auto n = ids->GetId(j);
+              if (tags->GetTuple1(n) != tag)
+                continue;
+              double x[3];
+              grid->GetPoint(n, x);
+              return QString("%1 %2 %3")
+                  .arg(x[0], 0, 'g', 17)
+                  .arg(x[1], 0, 'g', 17)
+                  .arg(x[2], 0, 'g', 17);
+            }
+          }
+        }
+      return QString();
+    };
     auto surface = [=] {
       return bc || types[kind->currentIndex()].startsWith("Pressure");
     };
@@ -1559,6 +1618,20 @@ class CaeWorkspace : public QObject {
           }
         }
       }
+      if (pointLoad()) {
+        patch["node_a"] = firstNode->text();
+        patch["point"] = nodePosition(firstNode->text());
+        if (type == "Moment") {
+          patch["node_b"] = secondNode->text();
+          patch["point_b"] = nodePosition(secondNode->text());
+        }
+        QString problem;
+        step_view::pointSources(patch, &problem);
+        if (!problem.isEmpty()) {
+          notice(problem);
+          return;
+        }
+      }
       if (type == "Pressure") {
         auto i = QStringList{"disp_x", "disp_y", "disp_z"}.indexOf(variable);
         if (i < 0) {
@@ -1567,8 +1640,9 @@ class CaeWorkspace : public QObject {
         }
         patch["component"] = QString::number(i);
       }
-      for (auto key : {"block", "boundary", "variable", "value", "factor",
-                       "function", "amplitude_scale", "component"})
+      for (auto key : {"node_a", "node_b", "point", "point_b", "block",
+                       "boundary", "variable", "value", "factor", "function",
+                       "amplitude_scale", "component"})
         if (!patch.contains(key))
           patch[key] = QVariant();
       storeAt(k, old, n->text().trimmed(), base, patch,
@@ -1588,7 +1662,12 @@ class CaeWorkspace : public QObject {
       f->setRowVisible(zone, i > 0);
       f->setRowVisible(var, i == 2 && !fixed && type != "PressureAction");
       f->setRowVisible(value, i == 2 && !fixed);
-      f->setRowVisible(amp, i == 2 && !fixed && type != "NeumannBC");
+      f->setRowVisible(amp,
+                       i == 2 && !fixed && type != "NeumannBC" && !pointLoad());
+      f->setRowVisible(firstNode, i == 2 && pointLoad());
+      f->setRowVisible(secondNode, i == 2 && type == "Moment");
+      if (pointLoad())
+        amp->setCurrentIndex(0);
       back->setVisible(i > 0 && (i == 2 || old.isEmpty()));
       next->setVisible(i != 2);
       ok->setVisible(i == 2);
@@ -1603,7 +1682,7 @@ class CaeWorkspace : public QObject {
           zone->addItems(boundaries(!surface()));
           if (type == "Temperature" || type == "HeatSource")
             var->setText("T");
-          else if (type == "Pressure" || type == "Gravity")
+          else if (type == "Pressure" || type == "Gravity" || pointLoad())
             var->setText("disp_z");
         }
         picking = zone;
@@ -1617,7 +1696,12 @@ class CaeWorkspace : public QObject {
               zone->findText(p[surface() ? "boundary" : "block"].toString()));
         }
         paint();
-        notice(type == "Gravity"
+        notice(type == "Moment" ? "输入实体内两个节点，用垂直于力臂的轴施加恒定"
+                                  "等效力偶。disp_z 表示绕 Z 轴。"
+               : type == "Concentrated"
+                   ? "输入所选实体中的节点编号和带符号的恒定力。分量为 "
+                     "disp_x、disp_y 或 disp_z。"
+               : type == "Gravity"
                    ? "输入带符号的加速度。须有密度材料属性，单位与模型一致。"
                : fixed ? "所选位移分量固定为零。"
                        : "修改仅作用于当前步及继承此设置的后续步。");
@@ -1633,7 +1717,7 @@ class CaeWorkspace : public QObject {
         notice("请先创建分析步");
         return;
       }
-      if (kind->currentIndex() > (bc ? 6 : 4)) {
+      if (kind->currentIndex() > (bc ? 6 : 4) && !pointLoad()) {
         notice("当前求解器没有此类型的输入映射，无法继续");
         return;
       }
@@ -1835,6 +1919,19 @@ class CaeWorkspace : public QObject {
     }
     return seen.isEmpty() ? -1 : std::sqrt(d);
   }
+  QSet<vtkIdType> constrainedNodes(QString name) const {
+    QSet<vtkIdType> nodes;
+    for (auto actor : overlays)
+      if (targets.value(actor) == name) {
+        auto grid = actor->GetMapper()->GetInput();
+        for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+          auto ids = grid->GetCell(i)->GetPointIds();
+          for (vtkIdType j = 0; j < ids->GetNumberOfIds(); ++j)
+            nodes.insert(ids->GetId(j));
+        }
+      }
+    return nodes;
+  }
   bool conflictingConstraint(QString old, const Data &patch) {
     for (auto item : rows("Constraints")) {
       const auto other = data(item);
@@ -1844,6 +1941,14 @@ class CaeWorkspace : public QObject {
         notice(
             QString("重复约束 · 区域 %1 已由 %2 使用，请重选或先抑制原约束。")
                 .arg(patch.value("secondary").toString(), item->text(0)));
+        return true;
+      }
+      auto overlap = constrainedNodes(other.value("secondary").toString());
+      overlap.intersect(constrainedNodes(patch.value("secondary").toString()));
+      if (!overlap.empty()) {
+        notice(QString("从域与 %1 共享 %2 个受约束节点，请重选或抑制原约束。")
+                   .arg(item->text(0))
+                   .arg(overlap.size()));
         return true;
       }
     }

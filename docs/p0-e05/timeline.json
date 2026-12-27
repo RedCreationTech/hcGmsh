@@ -1,0 +1,312 @@
+{
+  "movie": "E05.mp4",
+  "sha256": "0b41661f3e29defa9c01f9d8c7a0e8e3c37ee032436ed5603d35f26f1fa05b74",
+  "groups": [
+    {
+      "id": "analysis",
+      "title": "连续步与力偶",
+      "start": 0.0
+    },
+    {
+      "id": "contact",
+      "title": "接触与从域冲突",
+      "start": 156.15
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05-01",
+      "group": "analysis",
+      "title": "分析步管理器，从 Initial 创建通用静力步",
+      "start": 0.0,
+      "end": 4.8
+    },
+    {
+      "id": "E05-02",
+      "group": "analysis",
+      "title": "自动增量，定位最小增量冲突，修改后检查迭代参数",
+      "start": 4.8,
+      "end": 11.65
+    },
+    {
+      "id": "E05-03",
+      "group": "analysis",
+      "title": "创建表格幅值，检查重复时间，输入三组线性插值数据",
+      "start": 11.65,
+      "end": 17.5
+    },
+    {
+      "id": "E05-04",
+      "group": "analysis",
+      "title": "创建体力，选择实体区域，大小设为 12 并绑定 Ramp",
+      "start": 17.5,
+      "end": 24.05
+    },
+    {
+      "id": "E05-05",
+      "group": "analysis",
+      "title": "Initial 创建左端固支，确认三个实体位移分量传递",
+      "start": 24.05,
+      "end": 30.45
+    },
+    {
+      "id": "E05-06",
+      "group": "analysis",
+      "title": "右端位移指定相对幅值，检查原曲线与缩放曲线",
+      "start": 30.45,
+      "end": 37.6
+    },
+    {
+      "id": "E05-07",
+      "group": "analysis",
+      "title": "创建全分量面压力，重新选择边界并复查载荷表",
+      "start": 37.6,
+      "end": 44.45
+    },
+    {
+      "id": "E05-08",
+      "group": "analysis",
+      "title": "场输出选择体区域，按每 0.25 时间单位请求材料变量",
+      "start": 44.45,
+      "end": 49.65
+    },
+    {
+      "id": "E05-09",
+      "group": "analysis",
+      "title": "第二个场请求检查间隔冲突，统一间隔后复核两个变量",
+      "start": 49.65,
+      "end": 56.6
+    },
+    {
+      "id": "E05-10",
+      "group": "analysis",
+      "title": "独立创建右端反力和左端平均位移历史请求，核对两个区域",
+      "start": 56.6,
+      "end": 65.15
+    },
+    {
+      "id": "E05-11",
+      "group": "analysis",
+      "title": "场输出改为每个增量，检查不同请求混用频率的冲突",
+      "start": 65.15,
+      "end": 77.7
+    },
+    {
+      "id": "E05-12",
+      "group": "analysis",
+      "title": "复制为 Holding，检查多活动步提交限制",
+      "start": 77.7,
+      "end": 80.25
+    },
+    {
+      "id": "E05-13",
+      "group": "analysis",
+      "title": "启用连续求解，两个周期各 2，核对单一执行器结束时间 4，再回到逐步模式",
+      "start": 80.25,
+      "end": 82.95
+    },
+    {
+      "id": "E05-14",
+      "group": "analysis",
+      "title": "只在 Holding 把体力改为 24，取消幅值，核对原始步不变",
+      "start": 82.95,
+      "end": 89.9
+    },
+    {
+      "id": "E05-15",
+      "group": "analysis",
+      "title": "逐步输入预览，Loading 保留 12 和 Ramp，Holding 单独改为 24",
+      "start": 89.9,
+      "end": 92.75
+    },
+    {
+      "id": "E05-16",
+      "group": "analysis",
+      "title": "切到输出请求，核对材料变量、反力和平均位移，再返回管理器",
+      "start": 92.75,
+      "end": 95.15
+    },
+    {
+      "id": "E05-17",
+      "group": "analysis",
+      "title": "两步体力不同时拦截直接合并，保留各步独立设置",
+      "start": 95.15,
+      "end": 99.4
+    },
+    {
+      "id": "E05-18",
+      "group": "analysis",
+      "title": "停用并恢复当前步体力，再恢复传递，检查生成输入",
+      "start": 99.4,
+      "end": 103.4
+    },
+    {
+      "id": "E05-19",
+      "group": "analysis",
+      "title": "按稳定标识上移与下移，取消删除，再确认迁移到 Holding",
+      "start": 103.4,
+      "end": 111.0
+    },
+    {
+      "id": "E05-20",
+      "group": "analysis",
+      "title": "保存并重开，复核步标识、幅值、输出区域与状态格",
+      "start": 111.0,
+      "end": 114.85
+    },
+    {
+      "id": "E05-21",
+      "group": "analysis",
+      "title": "选择实体施加 Z 向重力，拦截错误分量，再设加速度为 −9.81",
+      "start": 114.85,
+      "end": 122.5
+    },
+    {
+      "id": "E05-22",
+      "group": "analysis",
+      "title": "在混凝土实体上施加集中力，拒绝不存在的节点，选择节点 5，Z 向 −12",
+      "start": 122.5,
+      "end": 130.2
+    },
+    {
+      "id": "E05-23",
+      "group": "analysis",
+      "title": "绕 Z 轴施加力矩，拒绝平行力臂，改为节点 5 和 1，核对正负 20 的等效力偶",
+      "start": 130.2,
+      "end": 140.5
+    },
+    {
+      "id": "E05-24",
+      "group": "analysis",
+      "title": "建立瞬态热传导步，核对时间周期与执行器，不自动补建物理场",
+      "start": 140.5,
+      "end": 149.5
+    },
+    {
+      "id": "E05-25",
+      "group": "analysis",
+      "title": "启动独立 MCP 进程，核对工具、会话、对象和版本",
+      "start": 149.5,
+      "end": 152.8
+    },
+    {
+      "id": "E05-26",
+      "group": "analysis",
+      "title": "隔离授权自测，预检、幂等回放、过期版本拒绝及撤权回读",
+      "start": 152.8,
+      "end": 156.15
+    },
+    {
+      "id": "E05-27",
+      "group": "contact",
+      "title": "相互作用管理器，检查通用接触限制并创建面面接触",
+      "start": 156.15,
+      "end": 161.85
+    },
+    {
+      "id": "E05-28",
+      "group": "contact",
+      "title": "选择主面和从面，拒绝同面后重新指定",
+      "start": 161.85,
+      "end": 166.35
+    },
+    {
+      "id": "E05-29",
+      "group": "contact",
+      "title": "搜索间隙，从 0.1 放宽至 0.25，定位相距 0.2 的从面",
+      "start": 166.35,
+      "end": 168.75
+    },
+    {
+      "id": "E05-30",
+      "group": "contact",
+      "title": "交换主从面后复原，校验摩擦系数、罚刚度及切向容差",
+      "start": 168.75,
+      "end": 178.0
+    },
+    {
+      "id": "E05-31",
+      "group": "contact",
+      "title": "编辑接触，取消交换，再切换无摩擦并回读输入",
+      "start": 178.0,
+      "end": 185.25
+    },
+    {
+      "id": "E05-32",
+      "group": "contact",
+      "title": "小滑移仅保存定义，检查输入阻断，改回有限滑移",
+      "start": 185.25,
+      "end": 191.35
+    },
+    {
+      "id": "E05-33",
+      "group": "contact",
+      "title": "通用接触包含所有外表面，排除 Main 与 Outer，抑制后复核输入",
+      "start": 191.35,
+      "end": 200.4
+    },
+    {
+      "id": "E05-34",
+      "group": "contact",
+      "title": "约束管理器中检查未映射类型，创建绑定并指定位置容差",
+      "start": 200.4,
+      "end": 209.1
+    },
+    {
+      "id": "E05-35",
+      "group": "contact",
+      "title": "同一从面再次绑定，提示原约束 Bond，取消后保留原件",
+      "start": 209.1,
+      "end": 215.85
+    },
+    {
+      "id": "E05-36",
+      "group": "contact",
+      "title": "改选侧面 Side，识别与 Secondary 共用的两个从节点，取消并保留 Bond",
+      "start": 215.85,
+      "end": 221.55
+    },
+    {
+      "id": "E05-37",
+      "group": "contact",
+      "title": "抑制绑定解除阻断，先选内嵌线，再指定实体宿主",
+      "start": 221.55,
+      "end": 227.25
+    },
+    {
+      "id": "E05-38",
+      "group": "contact",
+      "title": "定位两个宿主外节点，拦截超差内嵌区域",
+      "start": 227.25,
+      "end": 229.65
+    },
+    {
+      "id": "E05-39",
+      "group": "contact",
+      "title": "指定绝对容差和比例，使用较小容差，检查权重舍入范围",
+      "start": 229.65,
+      "end": 233.65
+    },
+    {
+      "id": "E05-40",
+      "group": "contact",
+      "title": "重选宿主内的钢筋 Rebar，检查通过后保存",
+      "start": 233.65,
+      "end": 237.15
+    },
+    {
+      "id": "E05-41",
+      "group": "contact",
+      "title": "重开模型，核对约束引用与阻断，抑制后复查接触输入",
+      "start": 237.15,
+      "end": 241.45
+    },
+    {
+      "id": "E05-42",
+      "group": "contact",
+      "title": "启动独立 MCP 进程，核对工具、会话、对象和版本",
+      "start": 241.45,
+      "end": 246.6
+    }
+  ]
+}

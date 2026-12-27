@@ -245,35 +245,41 @@ QString build_bcs_block(const EntryView& items,
 }
 
 QString build_loads_block(const EntryView& items) {
-  QString out;
-  for (const auto* child : items) {
-    if (child->params.value("type").toString() == "Pressure" ||
-        child->params.value("type").toString() == "PressureAction") {
-      continue;
-    }
-    if (out.isEmpty()) {
-      out = "[Kernels]\n";
-    }
-    const QVariantMap params = child->params;
-    out += QString("  [%1]\n").arg(child->name);
-    out += QString("    type = %1\n")
-               .arg(params.value("type", "BodyForce").toString());
-    for (auto it = params.begin(); it != params.end(); ++it) {
-      if (it.key() == "type" || it.key() == "section" ||
-          it.value().toString().trimmed().isEmpty()) {
+  QString blocks;
+  for (bool point : {false, true}) {
+    QString out;
+    for (const auto *child : items) {
+      if ((child->params.value("type") == "ConstantPointSource") != point)
+        continue;
+      if (child->params.value("type").toString() == "Pressure" ||
+          child->params.value("type").toString() == "PressureAction") {
         continue;
       }
-      out += QString("    %1 = %2\n")
-                 .arg(it.key(),
-                      MooseInputGenerator::quote_moose_value_if_needed(
-                          it.value().toString()));
+      if (out.isEmpty()) {
+        out = point ? "[DiracKernels]\n" : "[Kernels]\n";
+      }
+      const QVariantMap params = child->params;
+      out += QString("  [%1]\n").arg(child->name);
+      out += QString("    type = %1\n")
+                 .arg(params.value("type", "BodyForce").toString());
+      for (auto it = params.begin(); it != params.end(); ++it) {
+        if (it.key() == "type" || it.key() == "section" ||
+            it.value().toString().trimmed().isEmpty()) {
+          continue;
+        }
+        out +=
+            QString("    %1 = %2\n")
+                .arg(it.key(), MooseInputGenerator::quote_moose_value_if_needed(
+                                   it.value().toString()));
+      }
+      out += "  []\n";
     }
-    out += "  []\n";
+    if (!out.isEmpty()) {
+      out += "[]\n";
+    }
+    blocks += out;
   }
-  if (!out.isEmpty()) {
-    out += "[]\n";
-  }
-  return out;
+  return blocks;
 }
 
 QString build_interactions_block(const EntryView& items) {
@@ -1223,9 +1229,10 @@ QString build_generation_report(const MooseInputGenerator::Input& input) {
                           ? "BCs/Pressure"
                       : child->params.value("type").toString() == "Pressure"
                           ? "BCs"
+                      : child->params.value("type") == "ConstantPointSource"
+                          ? "DiracKernels"
                           : "Kernels",
-                      child->name,
-                      child->params.value("boundary").toString());
+                      child->name, child->params.value("boundary").toString());
   }
   for (const auto* child : entries_of(input.entries, "Interactions")) {
     lines << QString("[Contact/%1] <- Model Tree Interactions/%1 "
