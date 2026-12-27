@@ -678,6 +678,14 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 
 应读到 job_20261227_091143_ng3w2k、F5、总帧数 7。原始 sxx_mean 约 −2.58×10⁻⁹ Pa。隔帧曲线用第 4、6 秒的均值，约 −1.5×10⁶ Pa。GUI 桥只核验场图帧号，组合曲线为会话数据。参见[原始文件](p0-e05b/history.csv)、[曲线读数](p0-e06i/combine.csv)和[自测回执](p0-e06i/checks.txt)。
 
+### AZ　复核位移平滑与原始峰值
+
+按 [E06J 曲线处理](p0-e06j/verification.md)切回 Thermal / Run 的原始场图。向下一会话提供[原始历史](p0-e05b/history.csv)和[导出的曲线](p0-e06j/process.csv)。
+
+> 只读调用 cae_session_get 和 cae_model_read 核对作业编号和版本，若已连接 GUI 桥则用 get_state 核对总帧数。从两个 CSV 提取第 2 秒 U、Avg、EMA 的值，说明选取的窗口和系数，不提交计算。
+
+应读到 job_20261227_091143_ng3w2k，场图 7 帧。原始位移 0.0004 米，每侧一点移动平均约 0.00023333 米，系数 0.75 的指数平滑为 0.0003375 米。后两项由本地 XY 会话运算产生，MCP 作业读取不直接返回这些坐标。参见[回执](p0-e06j/checks.txt)。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

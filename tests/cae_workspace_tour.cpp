@@ -107,7 +107,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "active",
                               "scale",
                               "tracker",
-                              "combine"}[scenario],
+                              "combine",
+                              "process"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -139,7 +140,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 51   ? "E06I"
+      qInfo().noquote() << (scenario == 52   ? "E06J"
+                            : scenario == 51 ? "E06I"
                             : scenario == 50 ? "E06H"
                             : scenario == 49 ? "E06G"
                             : scenario == 48 ? "E06F"
@@ -567,7 +569,7 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
-      scenario == 50 || scenario == 51) {
+      scenario == 50 || scenario == 51 || scenario == 52) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
@@ -713,6 +715,151 @@ $EndElements
       auto widget = get(name);
       click(widget, {9, widget->height() / 2});
     };
+    auto pickXY = [&](QString name, QString label, bool additional = false) {
+      auto list = qobject_cast<QListWidget *>(get(name));
+      auto rows = list->findItems(label, Qt::MatchExactly);
+      check(rows.size() == 1, "missing " + label);
+      auto item = rows.first();
+      list->scrollToItem(item);
+      wait(340);
+      if (additional) {
+        item->setSelected(true);
+        wait();
+      } else
+        click(list->viewport(), list->visualItemRect(item).center());
+    };
+
+    if (scenario == 52) {
+      auto rev = model_session_.revision();
+      const auto &repo = cae_xy_->data();
+      auto save = [&](QString key) {
+        input("xySaveName", key);
+        button("xySaveOK");
+        check(repo.contains(key), "save " + key);
+      };
+      mark("新建视口，打开历史输出。筛选右端位移 ux_right，把原始七点另存为 U");
+      command("viewportCreate");
+      command("resultHistoryAction");
+      input("historyFilter", "ux_right");
+      button("historySave");
+      save("U");
+      auto original = repo.value("U").points;
+      check(original.size() == 7 && original[2] == QPointF(2, .0004),
+            "history peak");
+      mark("再次另存，选择 linearize 的常数分量，保存为 Mean");
+      button("historySave");
+      auto ops = qobject_cast<QComboBox *>(get("xySaveOperation"));
+      select("xySaveOperation", ops->findText("linearize(X, CONSTANT)"));
+      save("Mean");
+      button("historyClose");
+      mark("工具 → XY 数据 → 创建，选择对 XY 数据进行运算。点 fit，再把 U "
+           "添加到表达式");
+      command("xyCreateAction");
+      toggle("xyOperateSource");
+      button("xyContinue");
+      auto expr = qobject_cast<QPlainTextEdit *>(get("xyExpression"));
+      auto insert = [&](QString label) {
+        button("xyClearExpression");
+        pickXY("xyOperators", label);
+        pickXY("xyOperands", "U");
+        button("xyAddToExpression");
+        wait(500);
+      };
+      auto store = [&](QString key, QString formula = QString()) {
+        if (!formula.isEmpty())
+          expr->setPlainText(formula);
+        wait(900);
+        button("xySaveExpression");
+        save(key);
+      };
+      insert("fit(X)");
+      check(expr->toPlainText() == R"(fit("U"))", "fit cursor");
+      store("Fit");
+      mark("选择 linearize 的线性分量，插入 "
+           "U。保留两个端点，与最小二乘拟合比较");
+      insert("linearize(X, LINEAR)");
+      check(expr->toPlainText() == R"(linearize("U", LINEAR))",
+            "component cursor");
+      store("Linear");
+      mark("用样条拟合生成 25 个点。每隔 0.25 秒取一个值，原七点不变");
+      store("Spline",
+            R"(fit("U", typeOfFit=SPLINE_INTERPOLATION, numFitPoints=25))");
+      mark("用线性插值改为每半秒采样一次，另存为 Grid");
+      store("Grid",
+            R"(interpolate("U", xIncrement=0.5, interpolation=LINEAR))");
+      mark("截取 1.5 至 4.5 秒的数据。两端用线性插值补点，另存为 Clip");
+      store("Clip", R"(truncate("U", 4.5, startX=1.5))");
+      mark("尝试对 Clip 线性化。两端间隔只有半秒，提示先重采样");
+      expr->setPlainText(R"(linearize("Clip", LINEAR))");
+      button("xyPlotExpression");
+      check(qobject_cast<QLabel *>(get("xyExpressionMessage"))
+                    ->text()
+                    .contains("等间距") &&
+                !repo.contains("Temp-1"),
+            "uneven X");
+      wait(1300);
+      mark("在表达式内嵌套 interpolate。按最小间隔补齐后再做线性化");
+      store("Fixed", R"(linearize(interpolate("Clip"), LINEAR))");
+      mark("对原始位移做移动平均。每侧选一个点，保存为 Avg");
+      store("Avg", R"(smooth("U", 1))");
+      mark("用默认系数 0.75 做指数平滑，另存为 EMA。取消退出编辑");
+      store("EMA", R"(smooth2("U"))");
+      button("xyExpressionCancel");
+      QFile trace(dir + "/process.csv");
+      check(trace.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&trace);
+      out.setRealNumberPrecision(17);
+      out << "name,time,value\n";
+      QMap<QString, int> counts{{"U", 7},      {"Mean", 2},    {"Fit", 2},
+                                {"Linear", 2}, {"Spline", 25}, {"Grid", 13},
+                                {"Clip", 5},   {"Fixed", 2},   {"Avg", 7},
+                                {"EMA", 7}};
+      for (auto key : counts.keys()) {
+        auto series = repo.value(key);
+        check(series.timeAxis && series.points.size() == counts.value(key),
+              "points " + key);
+        for (auto point : series.points)
+          out << key << "," << point.x() << "," << point.y() << "\n";
+      }
+      auto plot = [&](QStringList names) {
+        command("xyManagerAction");
+        for (int i = 0; i < names.size(); ++i)
+          pickXY("xyList", names[i], i != 0);
+        button("xyPlot");
+        button("xyClose");
+        check(cae_xy_->plotted().size() == names.size(), "plot");
+        wait(2100);
+      };
+      mark("叠加 U、Fit、Mean、Linear，比较原始位移、拟合直线、常数和线性分量");
+      plot({"U", "Fit", "Mean", "Linear"});
+      mark("叠加样条、线性插值和截段。注意峰值附近的弯曲与两个截断边界");
+      plot({"Spline", "Grid", "Clip"});
+      mark("叠加原始曲线、移动平均与指数平滑，比较第 2 秒的峰值");
+      plot({"U", "Avg", "EMA"});
+      auto chart = get("xyChart");
+      auto area = chart->property("plotArea").toRectF();
+      auto offset = chart->mapTo(this, QPoint());
+      qInfo() << "E06J chart" << area << offset
+              << chart->property("curveColors");
+      mark("切回左侧场图，检查归档作业和七帧结果。进入交换执行 MCP 自测");
+      command("viewportNext");
+      verifyJobs();
+      check(handle_mcp_bridge_rpc("get_state", {})["time_step_count"] == 7 &&
+                model_session_.revision() == rev &&
+                repo.value("U").points == original,
+            "archive untouched");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06J PASS 10 curves, 72 points, nested recovery, three overlays, "
+            "original archive and MCP");
+      qInfo("cae_ui_e06_process PASS");
+      return;
+    }
     if (scenario == 51) {
       const auto rev = model_session_.revision();
       const auto &repo = cae_xy_->data();
@@ -793,24 +940,11 @@ $EndElements
       button("xyContinue");
       auto expression = qobject_cast<QPlainTextEdit *>(get("xyExpression"));
       auto operands = qobject_cast<QListWidget *>(get("xyOperands"));
-      auto pick = [&](QString name, QString label, bool additional = false) {
-        auto list = qobject_cast<QListWidget *>(get(name));
-        auto rows = list->findItems(label, Qt::MatchExactly);
-        check(rows.size() == 1, "missing " + label);
-        auto item = rows.first();
-        list->scrollToItem(item);
-        wait(340);
-        if (additional) {
-          item->setSelected(true);
-          wait();
-        } else
-          click(list->viewport(), list->visualItemRect(item).center());
-      };
       mark("点 combine(X,X)，先选 U 再加选 "
            "S。点添加到表达式，检查顺序为位移、应力");
-      pick("xyOperators", "combine(X,X)");
-      pick("xyOperands", "U");
-      pick("xyOperands", "S", true);
+      pickXY("xyOperators", "combine(X,X)");
+      pickXY("xyOperands", "U");
+      pickXY("xyOperands", "S", true);
       button("xyAddToExpression");
       check(expression->toPlainText() == R"(combine("U","S"))",
             "ordered " + expression->toPlainText());
@@ -936,8 +1070,8 @@ $EndElements
       mark("完成动画。XY 数据管理器中多选 Loop 和 Half 后绘制");
       button("movieDone");
       command("xyManagerAction");
-      pick("xyList", "Loop");
-      pick("xyList", "Half", true);
+      pickXY("xyList", "Loop");
+      pickXY("xyList", "Half", true);
       button("xyPlot");
       button("xyClose");
       check(cae_xy_->plotted().size() == 2, "multi plot");

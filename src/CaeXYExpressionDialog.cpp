@@ -84,7 +84,11 @@ void CaeXYWorkspace::saveXY(QDialog *parent,
         QStringList args;
         for (auto arg : order)
           args << xy::quoteName(arg);
-        auto text = operation->currentText() + "(" + args.join(",") + ")";
+        auto text = operation->currentText();
+        if (text.startsWith("linearize("))
+          text.replace("(X,", "(" + args.first() + ",");
+        else
+          text += "(" + args.join(",") + ")";
         auto why = xy::evaluate(text, draft, data);
         if (!why.isEmpty()) {
           msg->setText(why);
@@ -149,6 +153,22 @@ void CaeXYWorkspace::operate() {
   auto right = new QListWidget;
   right->setObjectName("xyOperators");
   right->addItems(xy::operators());
+  const QMap<QString, QString> tips{
+      {"fit", "默认线性最小二乘，2 点。样条示例  fit(X, "
+              "typeOfFit=SPLINE_INTERPOLATION, numFitPoints=100)"},
+      {"interpolate", "默认以最小间距做二次插值。可选 LINEAR 或 "
+                      "CUBIC_SPLINE。示例  interpolate(X, xIncrement=0.5, "
+                      "interpolation=CUBIC_SPLINE, startslope=0, endslope=0)"},
+      {"linearize", "要求 X 等间距，输出首尾两个点"},
+      {"smooth", "移动平均，默认每侧 2 点"},
+      {"smooth2", "指数移动平均，系数 0 至 1，默认 0.75"},
+      {"truncate",
+       "示例  truncate(X, 5, startX=1, truncOrder=2, truncTol=0.005)。阶数 1 "
+       "保留原始点，2 线性补点，3 样条补点"}};
+  for (int i = 0; i < right->count(); ++i) {
+    auto item = right->item(i);
+    item->setToolTip(tips.value(item->text().section('(', 0, 0)));
+  }
   area->addWidget(new QLabel("XY 数据"), 0, 0);
   area->addWidget(new QLabel("运算符"), 0, 1);
   area->addWidget(left, 1, 0);
@@ -184,8 +204,10 @@ void CaeXYWorkspace::operate() {
     auto c = input->textCursor();
     if (text.contains('(')) {
       auto selected = c.selectedText();
-      c.insertText(text.section('(', 0, 0) + "(" + selected + ")");
-      c.movePosition(QTextCursor::Left);
+      QString suffix =
+          text.startsWith("linearize(") ? text.mid(text.indexOf(',')) : ")";
+      c.insertText(text.section('(', 0, 0) + "(" + selected + suffix);
+      c.movePosition(QTextCursor::Left, QTextCursor::MoveAnchor, suffix.size());
     } else
       c.insertText(text);
     input->setTextCursor(c);

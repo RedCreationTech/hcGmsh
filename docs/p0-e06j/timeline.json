@@ -1,0 +1,125 @@
+{
+  "movie": "E06J.mp4",
+  "sha256": "1ee205e8e27e8d35006e0a201fbb6a8c0673553ad55f72c0f28897714bfb38f3",
+  "groups": [
+    {
+      "id": "process",
+      "title": "XY 曲线处理",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06J-01",
+      "group": "process",
+      "title": "打开归档，在作业管理器查看 Thermal / Run 的场结果",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06J-02",
+      "group": "process",
+      "title": "新建视口，打开历史输出。筛选右端位移 ux_right，把原始七点另存为 U",
+      "start": 4.05,
+      "end": 8.25
+    },
+    {
+      "id": "E06J-03",
+      "group": "process",
+      "title": "再次另存，选择 linearize 的常数分量，保存为 Mean",
+      "start": 8.25,
+      "end": 11.65
+    },
+    {
+      "id": "E06J-04",
+      "group": "process",
+      "title": "工具 → XY 数据 → 创建，选择对 XY 数据进行运算。点 fit，再把 U 添加到表达式",
+      "start": 11.65,
+      "end": 21.05
+    },
+    {
+      "id": "E06J-05",
+      "group": "process",
+      "title": "选择 linearize 的线性分量，插入 U。保留两个端点，与最小二乘拟合比较",
+      "start": 21.05,
+      "end": 27.95
+    },
+    {
+      "id": "E06J-06",
+      "group": "process",
+      "title": "用样条拟合生成 25 个点。每隔 0.25 秒取一个值，原七点不变",
+      "start": 27.95,
+      "end": 31.05
+    },
+    {
+      "id": "E06J-07",
+      "group": "process",
+      "title": "用线性插值改为每半秒采样一次，另存为 Grid",
+      "start": 31.05,
+      "end": 34.15
+    },
+    {
+      "id": "E06J-08",
+      "group": "process",
+      "title": "截取 1.5 至 4.5 秒的数据。两端用线性插值补点，另存为 Clip",
+      "start": 34.15,
+      "end": 37.25
+    },
+    {
+      "id": "E06J-09",
+      "group": "process",
+      "title": "尝试对 Clip 线性化。两端间隔只有半秒，提示先重采样",
+      "start": 37.25,
+      "end": 39.65
+    },
+    {
+      "id": "E06J-10",
+      "group": "process",
+      "title": "在表达式内嵌套 interpolate。按最小间隔补齐后再做线性化",
+      "start": 39.65,
+      "end": 42.75
+    },
+    {
+      "id": "E06J-11",
+      "group": "process",
+      "title": "对原始位移做移动平均。每侧选一个点，保存为 Avg",
+      "start": 42.75,
+      "end": 45.85
+    },
+    {
+      "id": "E06J-12",
+      "group": "process",
+      "title": "用默认系数 0.75 做指数平滑，另存为 EMA。取消退出编辑",
+      "start": 45.85,
+      "end": 49.55
+    },
+    {
+      "id": "E06J-13",
+      "group": "process",
+      "title": "叠加 U、Fit、Mean、Linear，比较原始位移、拟合直线、常数和线性分量",
+      "start": 49.55,
+      "end": 57.55
+    },
+    {
+      "id": "E06J-14",
+      "group": "process",
+      "title": "叠加样条、线性插值和截段。注意峰值附近的弯曲与两个截断边界",
+      "start": 57.55,
+      "end": 64.45
+    },
+    {
+      "id": "E06J-15",
+      "group": "process",
+      "title": "叠加原始曲线、移动平均与指数平滑，比较第 2 秒的峰值",
+      "start": 64.45,
+      "end": 71.35
+    },
+    {
+      "id": "E06J-16",
+      "group": "process",
+      "title": "切回左侧场图，检查归档作业和七帧结果。进入交换执行 MCP 自测",
+      "start": 71.35,
+      "end": 77.4
+    }
+  ]
+}

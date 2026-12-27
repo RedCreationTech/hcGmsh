@@ -1,4 +1,5 @@
 #include "CaeXYOperation.h"
+#include "CaeXYProcessing.h"
 #include <QRegularExpression>
 #include <cmath>
 #include <numeric>
@@ -305,6 +306,48 @@ class Parser {
     }
     return left;
   }
+  QString identifier() {
+    if (!peek().isLetter())
+      return {};
+    int start = pos;
+    while (pos < text.size() &&
+           (text[pos].isLetterOrNumber() || text[pos] == '_'))
+      ++pos;
+    return text.mid(start, pos - start);
+  }
+  Value processing(const QString &op, int depth) {
+    const auto keys = processingArguments().value(op);
+    auto v = expression(depth + 1);
+    if (v.number())
+      fail(op + " 的第一个参数需要 XY 数据");
+    QVariantMap options;
+    bool named = false;
+    while (take(',')) {
+      const int start = pos;
+      QString key = identifier();
+      if (!key.isEmpty() && take('=')) {
+        named = true;
+        if (!keys.contains(key) || options.contains(key))
+          fail("参数未知或重复 " + key);
+      } else {
+        if (named || options.size() >= keys.size())
+          fail("请检查参数数量和命名顺序");
+        key = keys[options.size()];
+        pos = start;
+      }
+      if (key == "component" || key == "typeOfFit" || key == "interpolation") {
+        options.insert(key, identifier());
+      } else {
+        auto value = expression(depth + 1);
+        if (!value.number())
+          fail(key + " 必须是数值");
+        options.insert(key, value.scalar);
+      }
+    }
+    if (!take(')'))
+      fail("请检查曲线运算的参数、逗号和右括号");
+    return process(op, v.data, options);
+  }
   Value primary(int depth) {
     if (take('-'))
       return applyOp("*", {-1., expression(depth + 1, 3)});
@@ -333,12 +376,11 @@ class Parser {
       fail("名称缺少结束引号");
     }
     if (peek().isLetter()) {
-      int start = pos;
-      while (pos < text.size() && text[pos].isLetterOrNumber())
-        ++pos;
-      auto op = text.mid(start, pos - start);
+      auto op = identifier();
       if (!take('('))
         fail("数据名称须加双引号，函数名后须加括号");
+      if (processingArguments().contains(op))
+        return processing(op, depth);
       QList<Value> args;
       if (!take(')')) {
         do {
@@ -377,7 +419,12 @@ public:
 } // namespace
 QStringList saveOperators(int count) {
   if (count == 1)
-    return unary + functions.keys();
+    return unary + functions.keys() + QStringList{"fit",
+                                                  "interpolate",
+                                                  "linearize(X, CONSTANT)",
+                                                  "linearize(X, LINEAR)",
+                                                  "smooth",
+                                                  "smooth2"};
   auto names = multiple;
   if (count == 2)
     names << "combine" << "power";
@@ -397,6 +444,9 @@ QStringList operators() {
                           ? "(X,X,...)"
                           : "(A,A,...)");
   result << "combine(X,X)" << "power(A,A)" << "vectorMagnitude(X,X,X)";
+  result << "fit(X)" << "interpolate(X)" << "linearize(X, CONSTANT)"
+         << "linearize(X, LINEAR)" << "smooth(X, I)" << "smooth2(X, F)"
+         << "truncate(X,F)";
   result.sort();
   return QStringList{"+", "-", "*", "/", "1/"} + result;
 }

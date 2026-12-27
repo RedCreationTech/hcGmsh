@@ -225,6 +225,65 @@ int main(int argc, char** argv) {
           "parser, calculus, envelopes and atomic rejection");
   }
   {
+    xy::Series q, c, line, loop, out;
+    q.timeAxis = true;
+    q.points = {{0, 0}, {1, 1}, {3, 9}};
+    c.points = {{0, 0}, {1, 1}, {3, 27}};
+    line.points = {{0, 5}, {1, 3}, {2, 1}, {3, 3},
+                   {4, 5}, {5, 7}, {6, 9}, {7, 7}};
+    loop.points = {{1, 0}, {2, 1}, {1, 2}};
+    loop.sampleTimes = {0, 1, 2};
+    QMap<QString, xy::Series> data{
+        {"q", q}, {"c", c}, {"line", line}, {"loop", loop}};
+    auto eval = [&](QString e) { return xy::evaluate(e, data, out).isEmpty(); };
+    auto near = [](double a, double b) { return std::abs(a - b) < 1.e-10; };
+    CHECK(eval(R"(fit("q"))") && out.points.size() == 2 &&
+          near(out.points[0].y(), -6. / 7) &&
+          near(out.points.last().y(), 60. / 7));
+    CHECK(eval(R"(fit("q",typeOfFit=SPLINE_INTERPOLATION))") &&
+          out.points.size() == 100 && near(out.points[33].y(), 1));
+    CHECK(eval(R"(fit("q",SPLINE_INTERPOLATION,7))") &&
+          near(out.points[1].y(), .3125));
+    CHECK(eval(R"(interpolate("q",-1))") && out.timeAxis &&
+          out.points.size() == 4 && near(out.points[2].y(), 4));
+    CHECK(eval(R"(interpolate("q",xIncrement=1/2, interpolation=LINEAR))") &&
+          out.points.size() == 7 && near(out.points[4].y(), 5));
+    CHECK(
+        eval(R"(interpolate("c",0.5,CUBIC_SPLINE,startslope=0,endslope=27))"));
+    for (auto v : out.points)
+      CHECK(near(v.y(), std::pow(v.x(), 3)));
+    CHECK(eval(R"(linearize("line",CONSTANT))") && out.points.size() == 2 &&
+          near(out.points[0].y(), 34. / 7) &&
+          near(out.points.last().y(), 34. / 7));
+    CHECK(eval(R"(linearize("line",LINEAR))") &&
+          near(out.points[0].y(), 67. / 49) &&
+          near(out.points[1].y(), 409. / 49));
+    CHECK(eval(R"(smooth("line"))") && near(out.points[0].y(), 3) &&
+          near(out.points[2].y(), 3.4));
+    CHECK(eval(R"(smooth2("loop"))") && out.sampleTimes == loop.sampleTimes &&
+          near(out.points[2].y(), 1.6875));
+    CHECK(eval(R"(truncate("q",2,startX=.5))") && out.points.size() == 3 &&
+          near(out.points[0].y(), .5) && near(out.points.last().y(), 5));
+    CHECK(eval(R"(truncate("q",2,truncOrder=1))") && out.points.size() == 2);
+    CHECK(eval(R"(truncate("q",.5,truncOrder=3))") &&
+          near(out.points.last().y(), .3125));
+    CHECK(eval(R"(truncate("q",1.001))") && out.points.size() == 2);
+    CHECK(eval(R"(smooth(interpolate("q"),1))") &&
+          near(out.points[1].y(), 5. / 3));
+    const auto before = out.points;
+    for (QString e :
+         {R"(truncate("q",1,startX=2))", R"(truncate("q",1,truncOrder=5))",
+          R"(fit("c",numFitPoints=3,numFitPoints=4))",
+          R"(fit("q",numFitPoints=1))", R"(interpolate("q",1e-10))",
+          R"(linearize("q",LINEAR))", R"(linearize("line",INVALID))",
+          R"(smooth("q",.1))", R"(smooth2("q",-1))", R"(fit("loop"))",
+          R"(fit("q",typeOfFit=BAD))", R"(smooth("q",factor=1))",
+          R"(smooth("q","q"))"})
+      CHECK(!eval(e) && out.points == before);
+    qInfo("E06J PASS least squares, natural and clamped splines, resampling, "
+          "moments, smoothing, truncation, 13 atomic rejections");
+  }
+  {
     xy::Series samples;
     samples.points = {{0, 0}, {1, 5}, {3, 4}};
     CHECK(samples.nearest(1.) == -1);
