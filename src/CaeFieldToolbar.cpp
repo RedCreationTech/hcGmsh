@@ -307,15 +307,16 @@ void CaeViewports::symbolOptions() {
               .arg(c.name(), qGray(c.rgb()) > 128 ? "black" : "white"));
     };
     paint(initial);
-    connect(sample, &QPushButton::clicked, dialog, [=] {
-      auto picker =
-          new QColorDialog(sample->property("color").value<QColor>(), dialog);
-      picker->setOption(QColorDialog::DontUseNativeDialog);
-      picker->setAttribute(Qt::WA_DeleteOnClose);
-      picker->setObjectName(id + "Picker");
-      connect(picker, &QColorDialog::colorSelected, sample, paint);
-      picker->open();
-    });
+    QObject::connect(
+        sample, &QPushButton::clicked, dialog, [sample, dialog, id, paint] {
+          auto picker = new QColorDialog(
+              sample->property("color").value<QColor>(), dialog);
+          picker->setOption(QColorDialog::DontUseNativeDialog);
+          picker->setAttribute(Qt::WA_DeleteOnClose);
+          picker->setObjectName(id + "Picker");
+          QObject::connect(picker, &QColorDialog::colorSelected, sample, paint);
+          picker->open();
+        });
     return sample;
   };
   const auto current = symbolSpecs.value(v);
