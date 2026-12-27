@@ -2,6 +2,7 @@
 #include "SketchJunctions.h"
 #include "SketchTangency.h"
 #include "gmp/SketchSolver.h"
+#include "gmp/SketchViewport.h"
 #include "gmp/VtkViewer.h"
 #include <QApplication>
 #include <QCheckBox>
@@ -22,6 +23,7 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTimer>
 #include <QTreeWidget>
 #include <cmath>
@@ -331,8 +333,11 @@ class SketchInteraction final : public QWidget {
     dialog.setObjectName("sketchOptionsDialog");
     dialog.setWindowTitle("草图选项");
     QVBoxLayout layout(&dialog);
-    auto box = new QGroupBox("网格");
-    layout.addWidget(box);
+    auto tabs = new QTabWidget;
+    tabs->setObjectName("sketchOptionTabs");
+    layout.addWidget(tabs);
+    auto box = new QWidget;
+    tabs->addTab(box, "网格");
     auto form = new QFormLayout(box);
     auto check = [&](QString id, QString title, bool value) {
       auto c = new QCheckBox(title);
@@ -370,11 +375,21 @@ class SketchInteraction final : public QWidget {
     };
     auto divisions = spin("gridMinor", "次网格等分", d.minor_intervals, 1, 20);
     auto snap = check("gridSnap", "捕捉到网格", v->sketch_grid_snap_);
+    auto general = new QWidget;
+    tabs->addTab(general, "常规");
+    form = new QFormLayout(general);
     auto pre = check("preselectGeometry", "预选几何", v->sketch_preselect_);
     auto tol =
         spin("snapPixels", "捕捉容差（像素）", v->sketch_snap_pixels_, 1, 30);
-    layout.addWidget(
-        new QLabel("几何优先于网格。按住 Alt / Option 暂停捕捉。"));
+    form->addRow(new QLabel("几何优先于网格。按住 Alt / Option 暂停捕捉。"));
+    auto constraintsPage = new QWidget;
+    tabs->addTab(constraintsPage, "约束");
+    form = new QFormLayout(constraintsPage);
+    auto show =
+        check("showSketchConstraints", "显示约束", symbols->isChecked());
+    auto create = check("addConstraintsOnCreate", "创建图元时添加约束",
+                        v->sketch_viewport_->addConstraintsOnCreate);
+    form->addRow(new QLabel("保留端点重合与预选相切关系。关闭后仍可捕捉。"));
     auto buttons =
         new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("确定");
@@ -384,6 +399,8 @@ class SketchInteraction final : public QWidget {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (!dialog.exec())
       return;
+    symbols->setChecked(show->isChecked());
+    v->sketch_viewport_->addConstraintsOnCreate = create->isChecked();
     v->sketch_preselect_ = pre->isChecked();
     v->sketch_snap_pixels_ = tol->value();
     v->sketch_grid_snap_ = snap->isChecked();

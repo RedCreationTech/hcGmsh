@@ -225,6 +225,35 @@ void test_sketch_profile(TestContext& test) {
                 "collapsed arc cannot be tangent");
     qInfo("E02E PASS arc sweep, endpoints, feasible branch and reversal");
   }
+  {
+    SketchEntity arc;
+    arc.type = SketchEntityType::Arc;
+    arc.radius = 10;
+    arc.start_angle = 1.5 * std::acos(-1.);
+    arc.end_angle = .5 * std::acos(-1.);
+    SketchPoint2d point;
+    bool internal = false;
+    test.expect(
+        tangency::tangentAtStart(arc, {10, 0}, {11, -25}, point) &&
+            point.x == 10 && point.y == -25 &&
+            !tangency::tangentAtStart(arc, {-10, 0}, {-10, 25}, point) &&
+            !tangency::tangentAtStart(arc, {10.1, 0}, {10, 25}, point) &&
+            !tangency::tangentAtStart(arc, {10, 0}, {20, 0}, point),
+        "tangent from finite starting point, reject off-arc and radial");
+    test.expect(
+        tangency::circleAtContact(arc, {30, 0}, false, point, internal) &&
+            !internal && point.x == 10 &&
+            !tangency::circleAtContact(arc, {30, 0}, true, point, internal) &&
+            tangency::circleAtContact(arc, {4, 0}, false, point, internal) &&
+            internal &&
+            tangency::circleAtContact(arc, {-30, 0}, true, point, internal) &&
+            internal && point.x == 10 &&
+            !tangency::circleAtContact(arc, {0, 0}, false, point, internal) &&
+            !tangency::circleAtContact(arc, {10, 0}, false, point, internal),
+        "near, far, internal, external and degenerate contact");
+    qInfo("E02F PASS tangent from finite arc, radial branches, off-curve and "
+          "degenerate rejection");
+  }
   for (auto branch : {SketchConstraintType::TangentInternal,
                       SketchConstraintType::TangentExternal}) {
     SketchDocument pair;

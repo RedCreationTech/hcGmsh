@@ -1,0 +1,125 @@
+{
+  "movie": "E02F.mp4",
+  "sha256": "a0add9bb295e3f2f75b29533b6f011baf67e02066f64a9103a0cf3f8b6a78614",
+  "groups": [
+    {
+      "id": "inference",
+      "title": "自动相切",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E02F-01",
+      "group": "inference",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E02F-02",
+      "group": "inference",
+      "title": "绘制下半圆弧，从外部画线。预选弧中点时同时提示相切",
+      "start": 2.4,
+      "end": 10.25
+    },
+    {
+      "id": "E02F-03",
+      "group": "inference",
+      "title": "撤销同时移除线段和约束，重做后核对有限切点与约束列表",
+      "start": 10.25,
+      "end": 13.2
+    },
+    {
+      "id": "E02F-04",
+      "group": "inference",
+      "title": "改画上半圆弧，下侧切点已被截掉，落笔不得添加相切",
+      "start": 13.2,
+      "end": 20.5
+    },
+    {
+      "id": "E02F-05",
+      "group": "inference",
+      "title": "从圆上起笔，沿切线方向移动鼠标，单击后保留相切",
+      "start": 20.5,
+      "end": 26.75
+    },
+    {
+      "id": "E02F-06",
+      "group": "inference",
+      "title": "先画直线，再以鼠标指定圆的半径，自动对齐垂足",
+      "start": 26.75,
+      "end": 33.35
+    },
+    {
+      "id": "E02F-07",
+      "group": "inference",
+      "title": "从外侧画圆，捕捉外切点。两圆半径之和等于圆心距",
+      "start": 33.35,
+      "end": 39.1
+    },
+    {
+      "id": "E02F-08",
+      "group": "inference",
+      "title": "从内侧画圆，捕捉内切点。两圆半径之差等于圆心距",
+      "start": 39.1,
+      "end": 44.9
+    },
+    {
+      "id": "E02F-09",
+      "group": "inference",
+      "title": "新圆弧的起点捕捉外切点。取消半绘制的圆弧不应留下约束",
+      "start": 44.9,
+      "end": 50.95
+    },
+    {
+      "id": "E02F-10",
+      "group": "inference",
+      "title": "重新画弧，拒绝重合的终点。改选下方终点后保留外切关系",
+      "start": 50.95,
+      "end": 54.8
+    },
+    {
+      "id": "E02F-11",
+      "group": "inference",
+      "title": "草图选项 → 约束，关闭创建时自动约束，只保留几何捕捉",
+      "start": 54.8,
+      "end": 63.8
+    },
+    {
+      "id": "E02F-12",
+      "group": "inference",
+      "title": "新草图沿用会话设置。勾选后取消，原设置不变",
+      "start": 63.8,
+      "end": 73.45
+    },
+    {
+      "id": "E02F-13",
+      "group": "inference",
+      "title": "重新启用自动约束，按住 Alt 暂停捕捉，坐标输入也不强制相切",
+      "start": 73.45,
+      "end": 82.25
+    },
+    {
+      "id": "E02F-14",
+      "group": "inference",
+      "title": "再用鼠标捕捉切点，把带约束的轮廓另存为独立草图",
+      "start": 82.25,
+      "end": 87.8
+    },
+    {
+      "id": "E02F-15",
+      "group": "inference",
+      "title": "重开草图并检查切点，使用 MCP 按对象标识读回约束",
+      "start": 87.8,
+      "end": 90.2
+    },
+    {
+      "id": "E02F-16",
+      "group": "inference",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 90.2,
+      "end": 94.2
+    }
+  ]
+}

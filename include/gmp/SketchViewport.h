@@ -28,7 +28,10 @@ class SketchViewport {
   void refresh_sketch();
   bool sketch_display_to_world(int x, int y, SketchPoint2d* out) const;
   double sketch_pick_tol() const;
-  SketchPoint2d sketch_snap(const SketchPoint2d& pt) const;
+  // Session choices are shared by all sketches opened in this viewport.
+  bool addConstraintsOnCreate = true;
+  SketchPoint2d sketch_snap(const SketchPoint2d& pt,
+                            SketchConstraint* inferred = nullptr) const;
   void set_sketch_selection(const QList<int>& ids);
   void rebuild_sketch_actors();
   void update_sketch_preview();
@@ -43,6 +46,7 @@ class SketchViewport {
 
  private:
   VtkViewer* host_;
+  SketchConstraint arcStartConstraint_;
 };
 
 }  // namespace gmp

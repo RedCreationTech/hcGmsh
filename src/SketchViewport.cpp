@@ -1,6 +1,7 @@
 #include "gmp/SketchViewport.h"
 #include "SketchGeometry.h"
 #include "SketchSpline.h"
+#include "SketchTangency.h"
 
 #include "gmp/VtkViewer.h"
 #include "ViewportInternal.h"
@@ -516,8 +517,10 @@ double SketchViewport::sketch_pick_tol() const {
   return 1e-3;
 }
 
-
-SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
+SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d &pt,
+                                          SketchConstraint *inferred) const {
+  if (inferred)
+    *inferred = {};
   using namespace sketch_geometry;
   host_->sketch_snap_label_.clear();
   if (!host_->sketch_doc_ || host_->sketch_exact_ || host_->sketch_bypass_ ||
@@ -541,7 +544,24 @@ SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
     QList<const SketchEntity*> nearEdges;
     const bool drawing =
         host_->sketch_stage_ && host_->sketch_tool_ == SketchToolDrawLine;
+    const bool sizingCircle = host_->sketch_stage_ == 1 &&
+                              (host_->sketch_tool_ == SketchToolDrawCircle ||
+                               host_->sketch_tool_ == SketchToolDrawArc);
     auto anchor = point(host_->sketch_anchor1_);
+    // Keep the exact candidate alongside its source. A higher-priority
+    // endpoint or intersection may win later. Only infer at the final snap.
+    QList<QPair<QPointF, SketchConstraint>> candidates;
+    auto tangent = [&](QPointF q, SketchConstraintType type, int first,
+                       int second, QString label) {
+      if (QLineF(q, point(pt)).length() > tol)
+        return;
+      SketchConstraint constraint;
+      constraint.type = type;
+      constraint.entity1 = first;
+      constraint.entity2 = second;
+      candidates.append(qMakePair(q, constraint));
+      offer(q, 1, label);
+    };
     for (const auto& e : edges) {
       for (auto r : snap_roles_for(e)) {
         SketchPoint2d p;
@@ -556,6 +576,13 @@ SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
         offer((point(e.p1) + point(e.p2)) * .5, 1, "中点");
       else if (e.type == SketchEntityType::Arc)
         offer(radial(e, e.start_angle + sweep(e) / 2), 1, "弧中点");
+      if (drawing && tangency::circular(e.type)) {
+        SketchPoint2d end;
+        if (tangency::tangentAtStart(e, host_->sketch_anchor1_, pt, end) &&
+            QLineF(anchor, point(end)).length() > 2 * tol)
+          tangent(point(end), SketchConstraintType::TangentLineCircle, -1, e.id,
+                  "切线方向");
+      }
       if (SketchDocument::distance_to_entity(e, pt) > tol) continue;
       for (auto prev : nearEdges)
         for (auto q : intersections(e, *prev)) offer(q, 0, "交点");
@@ -575,13 +602,49 @@ SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
             double delta = std::acos(e.radius / d);
             for (double sign : {-1., 1.}) {
               auto q = radial(e, angle(e, anchor) + sign * delta);
-              if (contains(e, q)) offer(q, 1, "切点");
+              if (contains(e, q))
+                tangent(q, SketchConstraintType::TangentLineCircle, -1, e.id,
+                        "切点");
             }
+          }
+        }
+      }
+      if (sizingCircle) {
+        if (line) {
+          const auto q = projection(e, anchor);
+          if (contains(e, q) &&
+              QLineF(q, anchor).length() > host_->sketch_pick_tol() &&
+              QLineF(point(e.p1), point(e.p2)).length() > eps)
+            tangent(q, SketchConstraintType::TangentLineCircle, e.id, -1,
+                    "切点");
+        } else {
+          for (bool farSide : {false, true}) {
+            SketchPoint2d touch;
+            bool internal = false;
+            if (tangency::circleAtContact(e, host_->sketch_anchor1_, farSide,
+                                          touch, internal) &&
+                QLineF(anchor, point(touch)).length() >
+                    host_->sketch_pick_tol())
+              tangent(point(touch),
+                      internal ? SketchConstraintType::TangentInternal
+                               : SketchConstraintType::TangentExternal,
+                      e.id, -1, internal ? "内切点" : "外切点");
           }
         }
       }
       auto q = line ? projection(e, point(pt)) : radial(e, angle(e, point(pt)));
       if (contains(e, q)) offer(q, 2, "最近点");
+    }
+    for (const auto &candidate : candidates) {
+      if (QLineF(candidate.first, point(best)).length() > 1.e-8)
+        continue;
+      if (addConstraintsOnCreate) {
+        if (inferred)
+          *inferred = candidate.second;
+        host_->sketch_snap_label_ += " · 相切";
+      } else if (!host_->sketch_snap_label_.contains("切"))
+        host_->sketch_snap_label_ += " · 切点";
+      break;
     }
   }
   if (host_->sketch_grid_snap_) {
@@ -731,6 +794,15 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
     return;
   }
   const double tol = host_->sketch_exact_ ? 1e-8 : host_->sketch_pick_tol();
+  auto commitInferred = [this](int id, SketchConstraint c) {
+    if (c.entity1 < 0 && c.entity2 < 0)
+      return;
+    if (c.entity1 < 0)
+      c.entity1 = id;
+    if (c.entity2 < 0)
+      c.entity2 = id;
+    host_->sketch_doc_->add_constraint(c);
+  };
   const auto hit_selection = [this, subentity](int hit) {
     QList<int> ids;
     if (hit < 0) {
@@ -827,7 +899,8 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
       return;
     }
     case SketchToolDrawLine: {
-      const SketchPoint2d p = host_->sketch_snap(pt);
+      SketchConstraint inferred;
+      const SketchPoint2d p = sketch_snap(pt, &inferred);
       if (host_->sketch_stage_ == 0) {
         host_->sketch_chain_start_ = p;
         host_->sketch_anchor1_ = p;
@@ -841,30 +914,36 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
         if (dist2d(e.p1, e.p2) > 1e-8) {
           auto& doc = *host_->sketch_doc_;
           const int id = doc.add_entity(e);
+          commitInferred(id, inferred);
           // Only link actual shared endpoints, never nearby unsnapped points.
-          for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {
-            const auto endpoint = role == SketchPointRole::Start ? e.p1 : e.p2;
-            bool linked = false;
-            for (const auto& prior : doc.entities()) {
-              if (prior.id == id || prior.type == SketchEntityType::Circle) continue;
-              for (auto other : {SketchPointRole::Start, SketchPointRole::End}) {
-                SketchPoint2d q;
-                if (SketchDocument::point_at_role(prior, other, &q) &&
-                    dist2d(q, endpoint) < 1e-8) {
-                  SketchConstraint c;
-                  c.type = SketchConstraintType::Coincident;
-                  c.entity1 = prior.id;
-                  c.role1 = other;
-                  c.entity2 = id;
-                  c.role2 = role;
-                  doc.add_constraint(c);
-                  linked = true;
-                  break;
+          if (addConstraintsOnCreate)
+            for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {
+              const auto endpoint =
+                  role == SketchPointRole::Start ? e.p1 : e.p2;
+              bool linked = false;
+              for (const auto &prior : doc.entities()) {
+                if (prior.id == id || prior.type == SketchEntityType::Circle)
+                  continue;
+                for (auto other :
+                     {SketchPointRole::Start, SketchPointRole::End}) {
+                  SketchPoint2d q;
+                  if (SketchDocument::point_at_role(prior, other, &q) &&
+                      dist2d(q, endpoint) < 1e-8) {
+                    SketchConstraint c;
+                    c.type = SketchConstraintType::Coincident;
+                    c.entity1 = prior.id;
+                    c.role1 = other;
+                    c.entity2 = id;
+                    c.role2 = role;
+                    doc.add_constraint(c);
+                    linked = true;
+                    break;
+                  }
                 }
+                if (linked)
+                  break;
               }
-              if (linked) break;
             }
-          }
           if (host_->sketch_chain_first_ < 0) host_->sketch_chain_first_ = id;
           host_->sketch_anchor1_ = p;
           host_->sketch_cursor_ = p;
@@ -877,7 +956,8 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
       return;
     }
     case SketchToolDrawCircle: {
-      const auto snapped = host_->sketch_snap(pt);
+      SketchConstraint inferred;
+      const auto snapped = sketch_snap(pt, &inferred);
       if (host_->sketch_stage_ == 0) {
         host_->sketch_anchor1_ = snapped;
         host_->sketch_stage_ = 1;
@@ -890,7 +970,7 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
           e.type = SketchEntityType::Circle;
           e.center = host_->sketch_anchor1_;
           e.radius = r;
-          host_->sketch_doc_->add_entity(e);
+          commitInferred(host_->sketch_doc_->add_entity(e), inferred);
           host_->rebuild_sketch_actors();
           emit host_->sketch_modified();
         } else {
@@ -900,7 +980,8 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
       return;
     }
     case SketchToolDrawArc: {
-      const auto snapped = host_->sketch_snap(pt);
+      SketchConstraint inferred;
+      const auto snapped = sketch_snap(pt, &inferred);
       if (host_->sketch_stage_ == 0) {
         host_->sketch_anchor1_ = snapped;  // 圆心
         host_->sketch_stage_ = 1;
@@ -909,6 +990,7 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
         if (dist2d(host_->sketch_anchor1_, snapped) <= tol) {
           return;  // 半径太小, 等待下一个点
         }
+        arcStartConstraint_ = inferred; // commit only when the arc is complete
         host_->sketch_anchor2_ = snapped;  // 起点: 定半径与起始角
         host_->sketch_stage_ = 2;
         host_->update_sketch_preview();
@@ -931,7 +1013,18 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
                                           host_->sketch_anchor2_.x - host_->sketch_anchor1_.x));
           e.end_angle = norm(std::atan2(snapped.y - host_->sketch_anchor1_.y,
                                         snapped.x - host_->sketch_anchor1_.x));
-          host_->sketch_doc_->add_entity(e);
+          if (!tangency::accepts(e, host_->sketch_anchor2_.x - e.center.x,
+                                 host_->sketch_anchor2_.y - e.center.y)) {
+            host_->sketch_stage_ = 2;
+            emit host_->sketch_prompt(
+                "圆弧的起点和终点不能重合，请重新指定终点");
+            host_->update_sketch_preview();
+            return;
+          }
+          int id = host_->sketch_doc_->add_entity(e);
+          if (addConstraintsOnCreate && arcStartConstraint_.entity1 >= 0 &&
+              host_->sketch_doc_->entity(arcStartConstraint_.entity1))
+            commitInferred(id, arcStartConstraint_);
           host_->rebuild_sketch_actors();
           emit host_->sketch_modified();
         } else {

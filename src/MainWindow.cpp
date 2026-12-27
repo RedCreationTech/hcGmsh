@@ -22140,6 +22140,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 [this, dir] { run_part_ui_contract(false, dir, 8); }, this});
   steps.append({"part_ui_r05_solid",
                 [this, dir] { run_part_ui_contract(false, dir, 9); }, this});
+  steps.append({"part_ui_e02_inference",
+                [this, dir] { run_part_ui_contract(false, dir, 18); }, this});
   steps.append({"part_ui_r04_sketch",
                 [this, dir] { run_part_ui_contract(false, dir, 6); }, this});
   steps.append({"part_ui_r04_reuse",

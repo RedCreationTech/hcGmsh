@@ -1,0 +1,17 @@
+part_ui_e02_inference
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+E02F PASS finite line, arc, circle directions, options, bypass, undo, redo and MCP YAML
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_e02_inference PASS
+
+ctest --test-dir build -R '^gmp_sketch_profile$' --output-on-failure
+E02F PASS tangent from finite arc, radial branches, off-curve and degenerate rejection
+Test Passed.

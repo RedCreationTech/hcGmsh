@@ -26,6 +26,41 @@ inline bool accepts(const SketchEntity &curve, double dx, double dy) {
          (offset <= span + 1.e-8 || tau - offset <= 1.e-8);
 }
 
+// A segment starting on a circular edge has a single tangent direction.
+// Project onto that direction without moving the already committed anchor.
+inline bool tangentAtStart(const SketchEntity &edge, SketchPoint2d start,
+                           SketchPoint2d cursor, SketchPoint2d &end) {
+  const double nx = start.x - edge.center.x, ny = start.y - edge.center.y;
+  const double radius = std::hypot(nx, ny);
+  if (!circular(edge.type) || !(radius > 1.e-8) ||
+      std::abs(radius - edge.radius) > 1.e-8 || !accepts(edge, nx, ny))
+    return false;
+  const double ux = -ny / radius, uy = nx / radius;
+  const double length = (cursor.x - start.x) * ux + (cursor.y - start.y) * uy;
+  if (std::abs(length) < 1.e-8)
+    return false;
+  end = {start.x + length * ux, start.y + length * uy};
+  return true;
+}
+
+// A circle through a radial contact point can be inside the old circle,
+// enclose it, or be outside it. Reject concentric and zero-radius cases.
+inline bool circleAtContact(const SketchEntity &edge, SketchPoint2d center,
+                            bool farSide, SketchPoint2d &touch,
+                            bool &internal) {
+  const double dx = center.x - edge.center.x, dy = center.y - edge.center.y;
+  const double d = std::hypot(dx, dy);
+  if (!circular(edge.type) || !(d > 1.e-8 && edge.radius > 1.e-8) ||
+      (!farSide && std::abs(d - edge.radius) < 1.e-8))
+    return false;
+  const double scale = (farSide ? -edge.radius : edge.radius) / d;
+  if (!accepts(edge, dx * scale, dy * scale))
+    return false;
+  touch = {edge.center.x + dx * scale, edge.center.y + dy * scale};
+  internal = farSide || d < edge.radius;
+  return true;
+}
+
 // For internal contact the two radii point in the same direction,
 // from the larger center towards the smaller one.
 inline bool contact(const SketchEntity &a, const SketchEntity &b, bool internal,

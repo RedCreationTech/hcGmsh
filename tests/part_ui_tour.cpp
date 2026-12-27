@@ -34,6 +34,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTabBar>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTextStream>
 #include <QTimer>
@@ -85,7 +86,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 16   ? "/cuts"
+  QString clip = dir + (batchB == 18   ? "/inference"
+                        : batchB == 16 ? "/cuts"
                         : batchB == 17 ? "/beams"
                         : batchB == 14 ? "/placement"
                         : batchB == 15 ? "/patterns"
@@ -240,7 +242,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(active_sketch_doc_ &&
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
-    if (batchB == 6 || batchB == 7) {
+    if (batchB == 6 || batchB == 7 || batchB == 18) {
       auto *done = findChild<QPushButton *>("sketchDone");
       check(!findChild<QPushButton *>("finishSketchEditButton") &&
                 !findChild<QPushButton *>("gmpIcon_dim_distance") &&
@@ -255,7 +257,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB >= 16   ? "R18B"
+      qInfo().noquote() << (batchB == 18   ? "E02F"
+                            : batchB >= 16 ? "R18B"
                             : batchB >= 14 ? "R20"
                             : batchB >= 12 ? "R19B"
                             : batchB >= 10 ? "R06"
@@ -395,7 +398,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     qInfo("MCP PASS readonly dry_run create replay stale_revision remove "
           "reread");
   };
-  if (batchB == 6 || batchB == 7) {
+  if (batchB == 6 || batchB == 7 || batchB == 18) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -414,6 +417,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           return;
         }
         seen = prepare(d);
+        if (!d->isVisible())
+          return;
         wait(850);
         auto box = d->findChild<QDialogButtonBox *>();
         auto ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
@@ -476,6 +481,246 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 18) {
+      using C = SketchConstraintType;
+      auto settings = [&](bool enabled, bool accept = true) {
+        options(
+            "sketchOptionsDialog",
+            [&](QDialog *d) {
+              auto tabs = d->findChild<QTabWidget *>("sketchOptionTabs");
+              if (!tabs)
+                return false;
+              auto bar = tabs->tabBar();
+              click(bar, bar->tabRect(2).center());
+              wait(550);
+              auto on = d->findChild<QCheckBox *>("addConstraintsOnCreate");
+              if (!on || !on->isVisible())
+                return false;
+              if (on->isChecked() != enabled)
+                click(on, {10, on->height() / 2});
+              if (!accept) {
+                wait(550);
+                auto cancel = d->findChild<QDialogButtonBox *>()->button(
+                    QDialogButtonBox::Cancel);
+                click(cancel, cancel->rect().center());
+              }
+              return true;
+            },
+            [&] { button("sketchOptions"); });
+      };
+      auto circle = [&] {
+        start();
+        tool("circle");
+        coord(0, 0);
+        coord(20, 0);
+      };
+      auto checkRelation = [&](C type) {
+        SketchDocument saved;
+        check(saved.from_yaml_string(data()) && saved.entity_count() == 2 &&
+                  saved.constraints().size() == 1 &&
+                  saved.constraints().front().type == type,
+              "one persistent relation " + data());
+        auto c = saved.constraints().front();
+        auto a = saved.entity(c.entity1), b = saved.entity(c.entity2);
+        check(a && b && a != b, "missing tangent target");
+        if (type == C::TangentLineCircle) {
+          auto dx = a->p2.x - a->p1.x, dy = a->p2.y - a->p1.y;
+          auto t =
+              ((b->center.x - a->p1.x) * dx + (b->center.y - a->p1.y) * dy) /
+              (dx * dx + dy * dy);
+          check(a->type == SketchEntityType::Line && t >= -1.e-7 &&
+                    t <= 1 + 1.e-7 &&
+                    std::abs(std::hypot(a->p1.x + t * dx - b->center.x,
+                                        a->p1.y + t * dy - b->center.y) -
+                             b->radius) < 1.e-7,
+                "finite tangent");
+        } else {
+          double target = type == C::TangentInternal
+                              ? std::abs(a->radius - b->radius)
+                              : a->radius + b->radius;
+          check(std::abs(std::hypot(a->center.x - b->center.x,
+                                    a->center.y - b->center.y) -
+                         target) < 1.e-7,
+                "center separation");
+        }
+      };
+      mark("绘制下半圆弧，从外部画线。预选弧中点时同时提示相切");
+      start();
+      tool("arc");
+      coord(0, 20);
+      coord(-20, 20);
+      coord(20, 20);
+      doneTool();
+      tool("line");
+      coord(-55, 0);
+      auto before = data();
+      hoverAt(.8, .5);
+      check(viewer_->sketch_snap_label_.contains("相切"),
+            "arc feedback " + viewer_->sketch_snap_label_);
+      click(surface, pt(.8, .5));
+      wait(730);
+      checkRelation(C::TangentLineCircle);
+      auto after = data();
+      doneTool();
+      doneTool();
+      mark("撤销同时移除线段和约束，重做后核对有限切点与约束列表");
+      undo();
+      check(data() == before, "undo inference");
+      redo();
+      check(data() == after, "redo inference");
+      button("addConstraint");
+      auto tree = findChild<QTreeWidget *>("sketchConstraintTree");
+      check(tree && tree->topLevelItemCount() == 1, "inferred tree");
+      wait(850);
+      tree->window()->close();
+      button("sketchCancel");
+      mark("改画上半圆弧，下侧切点已被截掉，落笔不得添加相切");
+      start();
+      tool("arc");
+      coord(0, 20);
+      coord(20, 20);
+      coord(-20, 20);
+      doneTool();
+      tool("line");
+      coord(-55, 0);
+      drawAt(0, 0);
+      check(count() == 2 && active_sketch_doc_->constraints().empty(),
+            "off arc");
+      button("sketchCancel");
+      mark("从圆上起笔，沿切线方向移动鼠标，单击后保留相切");
+      circle();
+      tool("line");
+      coord(20, 0);
+      drawAt(21, 55);
+      checkRelation(C::TangentLineCircle);
+      button("sketchCancel");
+      mark("先画直线，再以鼠标指定圆的半径，自动对齐垂足");
+      start();
+      tool("line");
+      coord(-55, 0);
+      coord(55, 0);
+      doneTool();
+      tool("circle");
+      coord(0, 30);
+      drawAt(1, 0);
+      checkRelation(C::TangentLineCircle);
+      button("sketchCancel");
+      mark("从外侧画圆，捕捉外切点。两圆半径之和等于圆心距");
+      circle();
+      coord(50, 0);
+      drawAt(20, .5);
+      checkRelation(C::TangentExternal);
+      button("sketchCancel");
+      mark("从内侧画圆，捕捉内切点。两圆半径之差等于圆心距");
+      circle();
+      coord(8, 0);
+      drawAt(20, .5);
+      checkRelation(C::TangentInternal);
+      button("sketchCancel");
+      mark("新圆弧的起点捕捉外切点。取消半绘制的圆弧不应留下约束");
+      circle();
+      tool("arc");
+      coord(50, 0);
+      drawAt(20, .5);
+      check(count() == 1 && active_sketch_doc_->constraints().empty(),
+            "premature arc constraint");
+      doneTool();
+      check(count() == 1 && active_sketch_doc_->constraints().empty(),
+            "canceled arc constraint");
+      mark("重新画弧，拒绝重合的终点。改选下方终点后保留外切关系");
+      tool("arc");
+      coord(50, 0);
+      drawAt(20, .5);
+      coord(20, 0);
+      check(count() == 1 && viewer_->sketch_stage_ == 2, "zero sweep");
+      coord(50, -30);
+      checkRelation(C::TangentExternal);
+      check(active_sketch_doc_->entities().back().type == SketchEntityType::Arc,
+            "new arc");
+      button("sketchCancel");
+      mark("草图选项 → 约束，关闭创建时自动约束，只保留几何捕捉");
+      circle();
+      settings(false);
+      tool("line");
+      coord(-55, 20);
+      drawAt(.8, 20.5);
+      check(count() == 2 && active_sketch_doc_->constraints().empty() &&
+                std::abs(active_sketch_doc_->entities().back().p2.x) < 1.e-7,
+            "snap only");
+      button("sketchCancel");
+      mark("新草图沿用会话设置。勾选后取消，原设置不变");
+      circle();
+      settings(true, false);
+      tool("line");
+      coord(-55, 20);
+      drawAt(.8, 20.5);
+      check(count() == 2 && active_sketch_doc_->constraints().empty(),
+            "cancel options");
+      doneTool();
+      doneTool();
+      undo();
+      mark("重新启用自动约束，按住 Alt 暂停捕捉，坐标输入也不强制相切");
+      settings(true);
+      tool("line");
+      coord(-55, 20);
+      auto pos = pt(.8, 20.5);
+      for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent e(type, pos, surface->mapToGlobal(pos), Qt::LeftButton,
+                      type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                       : Qt::NoButton,
+                      Qt::AltModifier);
+        QApplication::sendEvent(surface, &e);
+      }
+      wait(640);
+      check(count() == 2 && active_sketch_doc_->constraints().empty(),
+            "Alt bypass");
+      doneTool();
+      doneTool();
+      undo();
+      tool("line");
+      coord(-55, 20);
+      coord(0, 20);
+      check(count() == 2 && active_sketch_doc_->constraints().empty(),
+            "exact bypass");
+      doneTool();
+      doneTool();
+      undo();
+      mark("再用鼠标捕捉切点，把带约束的轮廓另存为独立草图");
+      tool("line");
+      coord(-55, 20);
+      drawAt(.8, 20.5);
+      doneTool();
+      doneTool();
+      checkRelation(C::TangentLineCircle);
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      name->setText("Tangent-01");
+      wait(830);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "saved profile");
+      auto sketchId = key(sketches->child(0));
+      mark("重开草图并检查切点，使用 MCP 按对象标识读回约束");
+      part_tree_->expandAll();
+      wait();
+      openRow(sketchId);
+      wait(950);
+      check(active_sketch_doc_ != nullptr, "reopen inference");
+      checkRelation(C::TangentLineCircle);
+      button("sketchCancel");
+      SketchDocument copy;
+      check(copy.from_yaml_string(
+                rpcFields("Sketches", sketchId)["data"].toString()) &&
+                copy.constraints().size() == 1 &&
+                copy.constraints().front().type == C::TangentLineCircle,
+            "MCP inferred YAML");
+      qInfo("E02F PASS finite line, arc, circle directions, options, bypass, "
+            "undo, redo and MCP YAML");
+      mcpCheck();
+      qInfo("part_ui_e02_inference PASS");
+      return;
+    }
     if (batchB == 6) {
       mark("从创建部件进入视口草图，检查默认网格、几何预选和捕捉");
       start();

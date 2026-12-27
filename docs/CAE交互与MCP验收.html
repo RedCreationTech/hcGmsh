@@ -183,6 +183,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07h/index.html#E07H-01">E07H 00:00.00～00:30.80</a> 导入<a href="../tests/fixtures/cae/e07-repeat.inp">重复截面</a>，依次抑制、恢复、再抑制后重开</td>
 <td>按<a href="p0-e07h/verification.md">生效表</a>核对创建顺序和最后生效的材料，分别记录导入提示、重叠高亮和管理器操作</td>
 </tr>
+<tr>
+<td>28</td>
+<td>按 <a href="p0-e02f/index.html#E02F-01">E02F 00:00.00～01:34.20</a> 画切线、内外切圆和起点相切的圆弧。分别试关闭约束、取消和 Alt</td>
+<td>按<a href="p0-e02f/verification.md">坐标表</a>复核切点、预选符号、约束数、另存和重开，另查本端 MCP 读回</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -199,7 +204,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～27 逐行复制</td>
+<td>01～28 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -233,7 +238,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e02d/E02D.mp4">整片播放</a>　<a href="p0-e02d/timeline.json">时间索引</a></small></article><article><span>E02E</span><h2>圆弧相切与恢复</h2>
         <small>1 章　·　12 段　·　约 01:29</small>
         <p>线弧、弧弧、圆弧组合，核对有限切点、内外切、撤销与失败恢复。</p><a href="p0-e02e/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e02e/E02E.mp4">整片播放</a>　<a href="p0-e02e/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
+        <small><a href="p0-e02e/E02E.mp4">整片播放</a>　<a href="p0-e02e/timeline.json">时间索引</a></small></article><article><span>E02F</span><h2>绘制时自动相切</h2>
+        <small>1 章　·　16 段　·　约 01:34</small>
+        <p>从弧上起笔，画线、圆与圆弧时捕捉切点，关闭、取消与 MCP 回读。</p><a href="p0-e02f/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02f/E02F.mp4">整片播放</a>　<a href="p0-e02f/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
         <small>2 章　·　46 段　·　约 04:16</small>
         <p>点法向镜像、三级装配局部集和源件变更。</p><a href="p0-e03/index.html">打开逐项手册 →</a>
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E03B</span><h2>切分与局部集</h2>
@@ -465,6 +473,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>线段与圆弧、两圆弧和圆与圆弧的相切。已验跨零度、有限切点、方向不符回退、重试、撤销重做、YAML 回读及 MCP。</td>
 </tr>
 <tr>
+<td>E02</td>
+<td><a href="p0-e02f/index.html">E02F 实录</a> · <a href="p0-e02f/verification.md">复测</a></td>
+<td>绘制线段、圆或圆弧时预选相切，创建图元时添加约束可关闭。已验有限切点、取消和重试、撤销重做、另存重开、MCP 读回。</td>
+</tr>
+<tr>
 <td>E03</td>
 <td><a href="p0-e03/index.html">E03 实录</a> · <a href="p0-e03/verification.md">复测</a></td>
 <td>点与法向斜镜面、三级装配单域集、源部件加长后重开通过。混维局部集和生产实投仍待验。</td>
@@ -652,7 +665,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E02</td>
-<td>任意约束网络的多解、样条相切和绘制时自动推断相切、空间导向曲线与自由面重绑</td>
+<td>任意约束网络的多解、样条相切、批量自动约束与其他绘制推断、空间导向曲线与自由面重绑</td>
 <td>长链重复失败后回滚、拓扑 ID 和几何量对照</td>
 </tr>
 <tr>
