@@ -1,0 +1,25 @@
+cae_ui_e07_model_import
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07D PASS physical points 5 6 7, three Dirichlet components; pending Physics Outputs
+E07C PASS property-only change invalidates input and preserves orphan mesh
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07C PASS non-empty highlighted geometry, both viewport picks and middle-click assignment
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07D PASS static step edit, node group boundary lookup and reload
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07D PASS supported model, load and six constraints
+MCP 只读自测通过 · 握手、工具清单、会话和 13 个对象一致 · 版本 0
+E07C PASS isolation, scope, suppress, resume, reopen and MCP
+E07D PASS displacement magnitude and legend 2.12245e-07
+E07D PASS history "tip_z = 2.122449e-07 m   ·   time = 1"
+E07D PASS history "left_reaction = 0 N   ·   time = 1"
+E07D PASS history "right_reaction = -10000 N   ·   time = 1"
+E07E PASS two scaled displacement functions, six fixed DOFs, edited U3 reload
+MCP 只读自测通过 · 握手、工具清单、会话和 16 个对象一致 · 版本 1
+E07E PASS motion MCP
+cae_ui_e07_model_import PASS
+
+ctest --test-dir build -R "^gmp_native_input$" --output-on-failure
+E07E PASS displacement ramp, relative table, time span and unsupported definitions
+Test Passed.

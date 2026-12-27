@@ -37,6 +37,7 @@ VOLUMES = [
     ("p0-e07b", "E07B", "可编辑 INP 属性", "钢材模量单位、实体截面定义、重开和同名冲突回滚。"),
     ("p0-e07c", "E07C", "导入模型与截面指派", "新建模型、双实例物理组、抑制与恢复、视口重选和会话隔离。"),
     ("p0-e07d", "E07D", "静力步、节点集与集中力", "导入、编辑、重开，核对双支座算例的位移和反力。"),
+    ("p0-e07e", "E07E", "给定位移与表格幅值", "核对默认斜坡、总时间曲线、负位移、重开与 MCP 只读自测。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -112,7 +113,7 @@ def build():
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/fixtures/cae/e04-kink.brep", ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
-                  ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp",
+                  ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

@@ -664,13 +664,13 @@ class CaeWorkspace : public QObject {
     show();
   }
   void stepSelector() {
-    auto selector = w->findChild<QComboBox *>("caeCurrentStep");
-    if (!selector)
-      return;
-    QSignalBlocker lock(selector);
-    selector->clear();
-    selector->addItems(QStringList{"Initial"} + names("Steps"));
-    selector->setCurrentText(stepName());
+    // A previous toolbar may still be alive until its deferred deletion.
+    for (auto selector : w->findChildren<QComboBox *>("caeCurrentStep")) {
+      QSignalBlocker lock(selector);
+      selector->clear();
+      selector->addItems(QStringList{"Initial"} + names("Steps"));
+      selector->setCurrentText(stepName());
+    }
   }
   void previewStep(QString focus) {
     auto steps = names("Steps");
@@ -3648,7 +3648,11 @@ class CaeWorkspace : public QObject {
       next.inactive_models.insert(w->active_model_name_, w->capture_model());
     close();
     current.clear();
-    return w->apply_model(w->project_path_, std::move(next), true);
+    const bool applied =
+        w->apply_model(w->project_path_, std::move(next), true);
+    // A model switch within the Load module keeps its existing toolbar.
+    stepSelector();
+    return applied;
   }
   void modelChanged() {
     w->set_project_dirty(true);
@@ -5160,14 +5164,29 @@ class CaeWorkspace : public QObject {
                        "%1 个节点集中力，按恒定分量导入。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
         }
+        if (!analysis.amplitudes.empty()) {
+          ignored.removeAll("*AMPLITUDE");
+          lines << "相对表格幅值 · "
+                   "位移沿用网格长度单位。默认线性加载转为表格，修改步周期后请"
+                   "同步核对时间。";
+          for (const auto &amp : analysis.amplitudes)
+            lines << QString("%1 · %2 · %3 个时间点")
+                         .arg(amp.name, amp.total ? "总时间" : "分析步时间")
+                         .arg(amp.times.size());
+        }
         if (!analysis.restraints.empty())
           ignored.removeAll("*BOUNDARY");
         for (const auto &bc : analysis.restraints)
-          lines << QString("节点集 %1 · %2 个节点 · U%3～U%4 固定")
+          lines << QString("节点集 %1 · %2 个节点 · U%3～U%4 %5")
                        .arg(bc.set)
                        .arg(source->manifest.group(bc.set).element_count)
                        .arg(bc.first)
-                       .arg(bc.last);
+                       .arg(bc.last)
+                       .arg(bc.amplitude.isEmpty()
+                                ? QString("固定")
+                                : QString("%1 × %2").arg(
+                                      QString::number(bc.magnitude, 'g', 16),
+                                      bc.amplitude));
       }
       if (!ignored.empty())
         lines << "未导入 " + ignored.join("、");
@@ -5258,16 +5277,30 @@ class CaeWorkspace : public QObject {
           add("Steps", step.name, step.params);
           ids << model.model_entries.last().id;
         }
+        for (const auto &amp : source->analysis.amplitudes)
+          add("Functions", amp.name,
+              {{"type", "PiecewiseLinear"},
+               {"x", amp.times.join(' ')},
+               {"y", amp.values.join(' ')},
+               {"_cae_time", amp.total ? "total" : "step"}});
         int n = 0;
         for (const auto &bc : source->analysis.restraints) {
+          Data boundary{{"boundary", bc.set},
+                        {"_cae_start",
+                         bc.step < 0 ? QString("Initial") : ids.at(bc.step)}};
+          if (bc.amplitude.isEmpty()) {
+            boundary["type"] = "DirichletBC";
+            boundary["value"] = "0";
+          } else {
+            boundary["type"] = "FunctionDirichletBC";
+            boundary["function"] = bc.amplitude;
+            boundary["amplitude_scale"] =
+                QString::number(bc.magnitude, 'g', 16);
+          }
           for (int i = bc.first; i <= bc.last; ++i) {
-            add("BC", QString("BC-%1-U%2").arg(n + 1).arg(i),
-                {{"type", "DirichletBC"},
-                 {"value", "0"},
-                 {"boundary", bc.set},
-                 {"variable", QStringList{"disp_x", "disp_y", "disp_z"}[i - 1]},
-                 {"_cae_start",
-                  bc.step < 0 ? QString("Initial") : ids.at(bc.step)}});
+            boundary["variable"] =
+                QStringList{"disp_x", "disp_y", "disp_z"}[i - 1];
+            add("BC", QString("BC-%1-U%2").arg(n + 1).arg(i), boundary);
           }
           ++n;
         }
@@ -6421,6 +6454,7 @@ public:
     connect(w->action_new_, &QAction::triggered, this, [this] {
       close();
       current.clear();
+      stepSelector();
     });
     connect(w->moose_panel_, &MoosePanel::job_finished, this, [this] {
       if (running.isEmpty() || remote || dispatchTimer.isActive())

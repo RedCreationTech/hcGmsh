@@ -413,5 +413,31 @@ int main(int argc, char** argv) {
   }
   qInfo("E07D PASS static increments, direct, defaults, node constraints, "
         "omissions");
+  auto movement = InpAnalysis::read(
+      "*Amplitude,name=Ramp,time=TOTAL TIME\n0.,0.,1.,0.5\n2.,1.\n"
+      "*Step,amplitude=STEP\n*Static\n0.25,2\n*Boundary\nTip,1,,1D-5\n"
+      "*Boundary,type=Displacement,amplitude=RAMP\nTip,3,3,-2D-5\n*End Step");
+  CHECK(movement.warning.isEmpty() && movement.amplitudes.size() == 2 &&
+        movement.restraints.size() == 2);
+  CHECK(movement.restraints[0].amplitude == "Ramp_1" &&
+        movement.amplitudes.value("RAMP_1").times.last() == "2" &&
+        movement.restraints[1].magnitude == -2.e-5 &&
+        movement.restraints[1].amplitude == "Ramp" &&
+        movement.amplitudes.value("RAMP").total &&
+        movement.amplitudes.value("RAMP").values.size() == 3);
+  for (auto invalid :
+       {"*Amplitude,name=A\n0,0,0,1",
+        "*Amplitude,name=A,value=ABSOLUTE\n0,0,1,1", "*Amplitude,name=A\n0,0,1",
+        "*Step\n*Static\n*Boundary\nTop,1,,bad\n*End Step",
+        "*Step\n*Static\n*Boundary\nTop,1,,1\n*Boundary,amplitude=Ramp\nTop,2,,"
+        "2\n*End Step",
+        "*Step\n*Static\n*Boundary\nTop,1,,1\n*End Step\n*Step\n*Static\n*End "
+        "Step"}) {
+    auto rejected = InpAnalysis::read(invalid);
+    CHECK(!rejected.warning.isEmpty() && rejected.amplitudes.empty() &&
+          rejected.restraints.empty() && rejected.steps.empty());
+  }
+  qInfo("E07E PASS displacement ramp, relative table, time span and "
+        "unsupported definitions");
   qInfo("Native prism semantic input contract passed.");
 }

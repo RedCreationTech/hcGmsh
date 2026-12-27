@@ -1,0 +1,160 @@
+{
+  "movie": "E07E.mp4",
+  "sha256": "d119362a0e7e1bba439e26c06f8e1c62bf4510e133db35f911d6aee891013b6d",
+  "groups": [
+    {
+      "id": "modelimport",
+      "title": "给定位移和表格幅值",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07E-01",
+      "group": "modelimport",
+      "title": "文件 → 导入 → 模型，核对截面、静力步和约束，取消导入",
+      "start": 0.0,
+      "end": 2.7
+    },
+    {
+      "id": "E07E-02",
+      "group": "modelimport",
+      "title": "再次导入，明确指定 MPa。尝试使用现有模型名，确认不会覆盖",
+      "start": 2.7,
+      "end": 7.0
+    },
+    {
+      "id": "E07E-03",
+      "group": "modelimport",
+      "title": "采用文件名作为模型名，新建独立模型。两个 Body 分别对应左、右实体",
+      "start": 7.0,
+      "end": 9.85
+    },
+    {
+      "id": "E07E-04",
+      "group": "modelimport",
+      "title": "属性 → 截面指派管理器，定位 LEFT.BODY 和 RIGHT.BODY，核对 Steel 指派",
+      "start": 9.85,
+      "end": 13.9
+    },
+    {
+      "id": "E07E-05",
+      "group": "modelimport",
+      "title": "抑制右侧指派，求解材料只保留 LEFT.BODY。再次单击状态图标恢复双区域",
+      "start": 13.9,
+      "end": 16.8
+    },
+    {
+      "id": "E07E-06",
+      "group": "modelimport",
+      "title": "编辑区域，先点左体再点右体，中键完成后确认截面",
+      "start": 16.8,
+      "end": 22.0
+    },
+    {
+      "id": "E07E-07",
+      "group": "modelimport",
+      "title": "分析步管理器 → 编辑 Step-1，核对静力通用和自动增量，修改初始增量为 0.25",
+      "start": 22.0,
+      "end": 27.3
+    },
+    {
+      "id": "E07E-08",
+      "group": "modelimport",
+      "title": "载荷模块 → 边界条件管理器，检查三个分量，定位 JOINT 的三个约束节点",
+      "start": 27.3,
+      "end": 32.7
+    },
+    {
+      "id": "E07E-09",
+      "group": "modelimport",
+      "title": "重开核对指派、增量和边界。仍需配置物理过程与输出",
+      "start": 32.7,
+      "end": 35.1
+    },
+    {
+      "id": "E07E-10",
+      "group": "modelimport",
+      "title": "从上下文栏切回原模型，再切回导入模型。确认网格与材料不串用",
+      "start": 35.1,
+      "end": 39.75
+    },
+    {
+      "id": "E07E-11",
+      "group": "modelimport",
+      "title": "再导入双支座算例，检查固定增量、两组约束和恒定集中力",
+      "start": 39.75,
+      "end": 46.5
+    },
+    {
+      "id": "E07E-12",
+      "group": "modelimport",
+      "title": "载荷管理器 → 编辑集中力，检查右端节点 8 的 CF3 为 10000 N",
+      "start": 46.5,
+      "end": 52.05
+    },
+    {
+      "id": "E07E-13",
+      "group": "modelimport",
+      "title": "启动独立 stdio MCP，自测当前工程与对象，检查旧会话已失效，保持只读",
+      "start": 52.05,
+      "end": 56.6
+    },
+    {
+      "id": "E07E-14",
+      "group": "modelimport",
+      "title": "打开 138 实算归档，物理过程与输出由复测脚本补齐",
+      "start": 56.6,
+      "end": 61.35
+    },
+    {
+      "id": "E07E-15",
+      "group": "modelimport",
+      "title": "从初始帧切到末帧，右端节点位移约为 2.12245e-7 m",
+      "start": 61.35,
+      "end": 64.05
+    },
+    {
+      "id": "E07E-16",
+      "group": "modelimport",
+      "title": "逐条检查支座反力，左侧为零，右侧为 −10000 N",
+      "start": 64.05,
+      "end": 69.45
+    },
+    {
+      "id": "E07E-17",
+      "group": "modelimport",
+      "title": "文件 → 导入 → 模型，选定位移算例。核对默认斜坡与指定幅值两种边界",
+      "start": 69.45,
+      "end": 76.7
+    },
+    {
+      "id": "E07E-18",
+      "group": "modelimport",
+      "title": "确认顶部分析步从 Push 切到 Motion，编辑 Drive，检查四个总时间数据点",
+      "start": 76.7,
+      "end": 82.3
+    },
+    {
+      "id": "E07E-19",
+      "group": "modelimport",
+      "title": "边界条件管理器 → 编辑 TOP 的 U3，核对负位移、幅值和作用区域",
+      "start": 82.3,
+      "end": 86.15
+    },
+    {
+      "id": "E07E-20",
+      "group": "modelimport",
+      "title": "把位移大小改为 −0.00004，检查幅值引用保留，保存重开",
+      "start": 86.15,
+      "end": 89.7
+    },
+    {
+      "id": "E07E-21",
+      "group": "modelimport",
+      "title": "独立 MCP 读取新模型，核对两条幅值与八条边界条件",
+      "start": 89.7,
+      "end": 97.25
+    }
+  ]
+}

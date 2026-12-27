@@ -853,6 +853,86 @@ $EndElements
     series("right_reaction", "right_reaction = -10000 N");
     button("caeBack");
     button("caeClose");
+    mark("文件 → 导入 → 模型，选定位移算例。核对默认斜坡与指定幅值两种边界");
+    module(8);
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e07-motion.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"),
+          "choose prescribed motion");
+    wait(900);
+    report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    report->moveCursor(QTextCursor::End);
+    check(report->toPlainText().contains("× Ramp") &&
+              report->toPlainText().contains("× Drive"),
+          "motion report " + report->toPlainText());
+    select("inpModelE", 2);
+    wait(1450);
+    button("inpModelOk");
+    wait(900);
+    check(active_model_name_ == "e07-motion" && child_count("BC") == 8 &&
+              child_count("Functions") == 2,
+          "motion tree " + active_model_name_);
+    auto checkMotionStep = [&] {
+      auto step = qobject_cast<QComboBox *>(get("caeCurrentStep"));
+      check(step && step->currentText() == "Motion" && step->count() == 2 &&
+                step->findText("Push") == -1,
+            "stale toolbar " + (step ? step->currentText() : QString()));
+    };
+    checkMotionStep();
+    mark("确认顶部分析步从 Push 切到 Motion，编辑 Drive，检查四个总时间数据点");
+    module(8);
+    button("caeFunctions");
+    cell(0, 0);
+    button("caeEdit");
+    check(qobject_cast<QComboBox *>(get("caeSpan"))->currentText() ==
+                  "总时间" &&
+              table()->rowCount() == 4 && text(1, 1) == "0.5" &&
+              text(3, 1) == "0",
+          "table span and end");
+    wait(1300);
+    button("caeCancel");
+    button("caeClose");
+    mark("边界条件管理器 → 编辑 TOP 的 U3，核对负位移、幅值和作用区域");
+    button("caeBC");
+    cell(7, 3);
+    button("caeEdit");
+    check(qobject_cast<QComboBox *>(get("caeAmplitude"))->currentText() ==
+                  "Drive" &&
+              qobject_cast<QComboBox *>(get("caeRegion"))->currentText() ==
+                  "TOP" &&
+              qobject_cast<QLineEdit *>(get("caeVariable"))->text() ==
+                  "disp_z" &&
+              qobject_cast<QLineEdit *>(get("caeValue"))->text().toDouble() ==
+                  -2.e-5,
+          "U3 editor");
+    wait(1500);
+    mark("把位移大小改为 −0.00004，检查幅值引用保留，保存重开");
+    input("caeValue", "-0.00004");
+    button("caeOK");
+    button("caeClose");
+    check(save_project(project_path_) && load_project(project_path_),
+          "reopen motion");
+    checkMotionStep();
+    auto motion = MooseInputGenerator::generate(generator_input());
+    check(motion.bcs.count("type = FunctionDirichletBC") == 2 &&
+              motion.bcs.count("boundary = TOP") == 2 &&
+              motion.functions.contains("x = '0 0.25 0.75 1'") &&
+              motion.functions.contains("y = '0 -2e-05 -4e-05 0'") &&
+              motion.functions.contains("y = '0 1e-05'") &&
+              !motion.functions.contains("_cae_") &&
+              !motion.bcs.contains("amplitude_scale"),
+          "motion input " + motion.functions + motion.bcs);
+    qInfo("E07E PASS two scaled displacement functions, six fixed DOFs, edited "
+          "U3 reload");
+    mark("独立 MCP 读取新模型，核对两条幅值与八条边界条件");
+    module(8);
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E07E PASS motion MCP");
     qInfo("cae_ui_e07_model_import PASS");
     return;
   }
