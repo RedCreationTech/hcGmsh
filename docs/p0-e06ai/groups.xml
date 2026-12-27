@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="East">
+        <member>N:101:East-1</member>
+        <member>N:107:East-1</member>
+        <member>N:113:East-1</member>
+        <member>N:119:East-1</member>
+        <member>N:901:East-1</member>
+    </group>
+    <group name="Mixed">
+        <member>E:41:West-1</member>
+        <member>N:125:West-1</member>
+        <member>N:128:West-1</member>
+        <member>N:131:West-1</member>
+        <member>N:134:West-1</member>
+        <member>N:901:West-1</member>
+    </group>
+    <group name="West">
+        <member>N:101:West-1</member>
+        <member>N:107:West-1</member>
+        <member>N:113:West-1</member>
+        <member>N:119:West-1</member>
+        <member>N:901:West-1</member>
+    </group>
+</gmp-display-groups>

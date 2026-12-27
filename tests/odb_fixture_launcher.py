@@ -30,7 +30,13 @@ def bricks(name, index, data):
                        ("Unused", cells, True))]
     if data.get("reorder"):
         cells.reverse()
-    return Obj(name=name, nodes=nodes, elements=cells, elementSets={"ENDS": ends},
+    sets = {}
+    if data.get("orphan"):
+        nodes.append(Obj(label=data["orphan"], coordinates=(1.+2.3*index, .5, 1.6)))
+        sets = {"MID": Obj(nodes=nodes[8:12]), "FREE": Obj(nodes=[nodes[-1]])}
+        if data.get("reorder"):
+            nodes.reverse()
+    return Obj(name=name, nodes=nodes, nodeSets=sets, elements=cells, elementSets={"ENDS": ends},
                sectionAssignments=assignments)
 
 
@@ -194,6 +200,11 @@ def open_odb(path, readOnly):
         assembly.elementSets = {"CENTRE": Obj(instanceNames=list(instances)[::-1],
             elements=[[e for e in part.elements if e.label in (41,51)]
                       for part in reversed(list(instances.values()))])}
+    if data.get("orphan"):
+        assembly.nodeSets = {"TIPS": Obj(instanceNames=list(instances)[::-1],
+            nodes=[[n for n in part.nodes if n.label in (101, 158)]
+                   for part in reversed(list(instances.values()))]),
+            "ANCHOR": Obj(instanceNames=["West-1"], nodes=instances["West-1"].nodeSets["FREE"].nodes)}
     if data.get("nodal_sets"):
         # Synthetic tensor stored in a rotated basis, independent of the
         # preprocessing directions of the same nodes.

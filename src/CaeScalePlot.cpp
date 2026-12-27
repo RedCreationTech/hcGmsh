@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeComplexField.h"
+#include "CaeElementReader.h"
 #include "CaeViewports.h"
 #include "gmp/ResultViewport.h"
 #include <vtkActor.h>
@@ -275,7 +276,12 @@ void CaeViewports::watchScale(VtkViewer *v) {
       groupEditor->reject();
     if (v == w->viewer_ && groupManager)
       groupManager->reject();
-    groupPlots.remove(v);
+    auto source = CaeElementReader::SafeDownCast(v->reader_);
+    if (groupPlots.remove(v) && v->actor_ && source &&
+        !source->nodeRows().empty()) {
+      v->actor_->GetProperty()->SetPointSize(1);
+      v->actor_->GetProperty()->SetRenderPointsAsSpheres(false);
+    }
     clearAxes(v);
     displays.remove(v);
     if (scaled.contains(v))

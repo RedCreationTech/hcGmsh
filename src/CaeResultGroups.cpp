@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeElementReader.h"
 #include "CaeViewports.h"
+#include <vtkActor.h>
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkExodusIIReader.h>
 #include <vtkMultiBlockDataSet.h>
@@ -43,6 +44,43 @@ using Members = QSet<QString>;
 QString elementKey(const QString &owner, int label) {
   return "E:" + QString::number(label) + ":" + owner;
 }
+QString nodeKey(const QString &owner, int label) {
+  return "N:" + QString::number(label) + ":" + owner;
+}
+bool hasNodes(const Members &items) {
+  return std::any_of(items.cbegin(), items.cend(),
+                     [](const auto &key) { return key.startsWith("N:"); });
+}
+// Vertex set rows use the original file order. Persist only (instance,label).
+struct NodeCatalog {
+  QStringList owners;
+  QJsonArray labels;
+  explicit NodeCatalog(const QJsonObject &data)
+      : labels(data["node_labels"].toArray()) {
+    for (auto name : data["node_owners"].toArray())
+      owners.append("I:" + name.toString());
+  }
+  template <class F> void visit(F accept) const {
+    vtkIdType row = 0;
+    for (int i = 0; i < owners.size(); ++i) {
+      const auto owner = owners[i].mid(2);
+      for (auto id : labels.at(i).toArray())
+        accept(row++, nodeKey(owner, id.toInt()));
+    }
+  }
+  Members connected(CaeElementReader *reader) const {
+    QSet<vtkIdType> points;
+    for (const auto &ids : reader->connectedNodes())
+      for (vtkIdType i = 0; i < ids->GetNumberOfTuples(); ++i)
+        points.insert(static_cast<vtkIdType>(ids->GetTuple1(i)) - 1);
+    Members result;
+    visit([&](vtkIdType row, const QString &key) {
+      if (points.contains(row))
+        result.insert(key);
+    });
+    return result;
+  }
+};
 bool hasElements(const Members &items) {
   return std::any_of(items.cbegin(), items.cend(),
                      [](const auto &key) { return key.startsWith("E:"); });
@@ -62,7 +100,8 @@ Members expandInstances(Members items, const QStringList &keys,
   return items;
 }
 Members matchingLabels(const QString &text, const QString &owner,
-                       const QStringList &keys, const QJsonArray &blocks) {
+                       const QStringList &keys, const QJsonArray &blocks,
+                       bool nodes = false) {
   struct Range {
     int first, last, step;
   };
@@ -86,7 +125,8 @@ Members matchingLabels(const QString &text, const QString &owner,
       for (auto r : ranges)
         if (label >= r.first && label <= r.last &&
             (label - r.first) % r.step == 0) {
-          result.insert(elementKey(owner, label));
+          result.insert(nodes ? nodeKey(owner, label)
+                              : elementKey(owner, label));
           break;
         }
     }
@@ -164,10 +204,15 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
   for (auto id : plot.names)
     members.unite(resultGroups.value(id));
   auto result = members & available;
-  if (!hasElements(members))
-    return result;
   const auto odb = odbFiles.value(v->current_file());
   if (!odb)
+    return result;
+  if (hasNodes(members))
+    NodeCatalog(odb->elements).visit([&](vtkIdType, const QString &key) {
+      if (members.contains(key))
+        result.insert(key);
+    });
+  if (!hasElements(members))
     return result;
   auto blocks = odb->elements["labels"].toArray();
   for (int i = 0; i < keys.size(); ++i) {
@@ -189,11 +234,21 @@ bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
   if (selected.isEmpty())
     return false;
   auto r = CaeElementReader::SafeDownCast(v->reader_);
-  if (!r)
+  if (!r || !v->actor_)
     return false;
   constexpr int block = vtkExodusIIReader::ELEM_BLOCK;
   auto odb = odbFiles.value(v->current_file());
   auto blocks = odb ? odb->elements["labels"].toArray() : QJsonArray{};
+  CaeElementReader::Indices points;
+  const auto beforePoints = r->nodeRows();
+  if (odb && hasNodes(selected)) {
+    if (!r->GetGenerateImplicitNodeIdArray())
+      return false;
+    NodeCatalog(odb->elements).visit([&](vtkIdType row, const QString &key) {
+      if (selected.contains(key))
+        points.push_back(row);
+    });
+  }
   CaeElementReader::Rows rows;
   const auto beforeRows = r->cellRows();
   QVector<bool> before, enabled;
@@ -215,18 +270,24 @@ bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
     }
     enabled.append(whole);
   }
-  if (before != enabled || beforeRows != rows) {
-    auto change = [&](const auto &active, const auto &filter) {
+  if (before != enabled || beforeRows != rows || beforePoints != points) {
+    auto change = [&](const auto &active, const auto &filter,
+                      const auto &vertices) {
       for (int i = 0; i < keys.size(); ++i)
         r->SetObjectStatus(block, i, active[i]);
-      r->selectCells(filter);
+      if (r->nodeRows().empty() != vertices.empty()) {
+        auto prop = v->actor_->GetProperty();
+        prop->SetPointSize(vertices.empty() ? 1 : 12);
+        prop->SetRenderPointsAsSpheres(!vertices.empty());
+      }
+      r->selectRows(filter, vertices);
       v->update_pipeline();
     };
     v->result_probe_id_ = -1;
     v->result_path_point_ids_.clear();
-    change(enabled, rows);
+    change(enabled, rows, points);
     if (!v->geom_->GetOutput()->GetNumberOfPoints()) {
-      change(before, beforeRows);
+      change(before, beforeRows, beforePoints);
       return false;
     }
     refreshCoordinateSystem(v);
@@ -289,7 +350,10 @@ void CaeViewports::editResultGroup(QString editing) {
   const auto blocks = elements["labels"].toArray();
   if (!blocks.isEmpty() && blocks.size() == keys.size())
     kind->addItem("单元");
-  kind->setFixedHeight(115);
+  const NodeCatalog nodes(elements);
+  if (!nodes.labels.isEmpty())
+    kind->addItem("节点");
+  kind->setFixedHeight(124);
   left->addWidget(new QLabel("项目"));
   left->addWidget(kind);
   left->addWidget(new QLabel("方法"));
@@ -338,18 +402,25 @@ void CaeViewports::editResultGroup(QString editing) {
       if (members.contains(keys[i]))
         n += count;
     }
-    for (const auto &key : members)
+    qsizetype explicitNodes = 0;
+    for (const auto &key : members) {
       n += key.startsWith("E:");
-    status->setText(QString("当前视口 · 单元 %1 / %2").arg(n).arg(total));
+      explicitNodes += key.startsWith("N:");
+    }
+    auto text = QString("当前视口 · 单元 %1 / %2").arg(n).arg(total);
+    if (explicitNodes)
+      text += QString(" · 已选节点 %1").arg(explicitNodes);
+    status->setText(text);
   };
   enum Method { Labels, Type, Material, Section, Set, AllElements };
   const QStringList catalogs = {"", "types", "materials", "sections", "sets"};
   auto updateMethod = [=] {
     const int row = kind->currentRow();
     const int how = method->currentRow();
-    const bool showList =
-        row == 1 || row == 2 || (row == 3 && how > Labels && how < AllElements);
-    numbers->setVisible(row == 3 && how == Labels);
+    const bool showList = row == 1 || row == 2 ||
+                          (row == 3 && how > Labels && how < AllElements) ||
+                          (row == 4 && how == 1);
+    numbers->setVisible(row >= 3 && how == Labels);
     filter->clear();
     filter->setVisible(showList);
     list->clear();
@@ -359,6 +430,8 @@ void CaeViewports::editResultGroup(QString editing) {
         list->addItem(owner->itemText(i));
     } else if (row == 2)
       list->addItems(resultGroups.keys());
+    else if (row == 4 && showList)
+      list->addItems(elements["node_sets"].toObject().keys());
     else if (row == 3 && showList)
       list->addItems(elements[catalogs.at(how)].toObject().keys());
   };
@@ -369,9 +442,21 @@ void CaeViewports::editResultGroup(QString editing) {
     if (row == 3)
       method->addItems({"单元标签", "单元类型", "材料指派", "截面指派",
                         "单元集", "所有单元"});
+    else if (row == 4)
+      method->addItems({"节点标签", "节点集", "所有节点"});
     else if (row > 0)
       method->addItem("从列表中选择");
     method->setCurrentRow(0);
+    if (row == 1 || row >= 3) {
+      const auto previous = owner->currentText();
+      owner->clear();
+      const auto &names = row == 4 ? nodes.owners : keys;
+      for (const auto &key : names)
+        if (owner->findText(key.mid(2)) < 0)
+          owner->addItem(key.mid(2));
+      if (owner->findText(previous) >= 0)
+        owner->setCurrentText(previous);
+    }
     updateMethod();
   };
   connect(method, &QListWidget::currentRowChanged, d, updateMethod);
@@ -390,8 +475,16 @@ void CaeViewports::editResultGroup(QString editing) {
     if (!kind->currentRow())
       return resolved({}, keys, v);
     Members pick;
-    if (kind->currentRow() == 3) {
+    if (kind->currentRow() >= 3) {
+      const bool node = kind->currentRow() == 4;
       const int how = method->currentRow();
+      if (node && how == 0)
+        return matchingLabels(labels->text(), owner->currentText(),
+                              nodes.owners, nodes.labels, true);
+      if (node && how == 2) {
+        nodes.visit([&](vtkIdType, const QString &key) { pick.insert(key); });
+        return pick;
+      }
       if (how < Labels || how > AllElements)
         return pick;
       if (how == Labels)
@@ -399,12 +492,15 @@ void CaeViewports::editResultGroup(QString editing) {
                               blocks);
       if (how == AllElements)
         return resolved({}, keys, v);
-      const auto groups = elements[catalogs.at(how)].toObject();
+      const auto groups =
+          elements[node ? QStringLiteral("node_sets") : catalogs.at(how)]
+              .toObject();
       for (const auto &id : chosen(list)) {
         const auto parts = groups[id].toObject();
         for (auto it = parts.begin(); it != parts.end(); ++it)
           for (auto label : it.value().toArray())
-            pick.insert(elementKey(it.key(), label.toInt()));
+            pick.insert(node ? nodeKey(it.key(), label.toInt())
+                             : elementKey(it.key(), label.toInt()));
       }
       return pick;
     }
@@ -428,6 +524,11 @@ void CaeViewports::editResultGroup(QString editing) {
         return;
       }
       auto now = resolved(groupPlots.value(v), keys, v);
+      // Until nodes are explicitly selected, the visible elements supply
+      // their nodes. An added node must survive removal of its parent element.
+      if ((op == "相交" || op == "移除" || op == "异或") && hasNodes(set) &&
+          !hasNodes(now))
+        now.unite(nodes.connected(CaeElementReader::SafeDownCast(v->reader_)));
       if (op != "替换" && (hasElements(now) || hasElements(set))) {
         now = expandInstances(now, keys, blocks);
         set = expandInstances(set, keys, blocks);
@@ -479,11 +580,12 @@ void CaeViewports::editResultGroup(QString editing) {
     auto selected = control(line, "选择另存为…", "resultGroupSaveSelection",
                             [=] { save(true); });
     auto enableSave = [=] {
+      const auto row = kind->currentRow();
+      const auto how = method->currentRow();
       selected->setEnabled(
-          !chosen(list).isEmpty() ||
-          (kind->currentRow() == 3 && (method->currentRow() == AllElements ||
-                                       (method->currentRow() == Labels &&
-                                        !labels->text().trimmed().isEmpty()))));
+          !chosen(list).isEmpty() || (row == 3 && how == AllElements) ||
+          (row == 4 && how == 2) ||
+          (row >= 3 && how == Labels && !labels->text().trimmed().isEmpty()));
     };
     enableSave();
     connect(list, &QListWidget::itemSelectionChanged, d, enableSave);
@@ -695,7 +797,8 @@ bool readGroups(const QByteArray &text, Sets &groups) {
         auto key = xml.readElementText();
         if (key.size() < 3 ||
             !(key.startsWith("I:") || key.startsWith("B:") ||
-              (key.startsWith("E:") && key.section(':', 1, 1).toInt() > 0 &&
+              ((key.startsWith("E:") || key.startsWith("N:")) &&
+               key.section(':', 1, 1).toInt() > 0 &&
                !key.section(':', 2).isEmpty())))
           return false;
         groups[name].insert(key);

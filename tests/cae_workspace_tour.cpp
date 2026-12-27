@@ -142,7 +142,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "deck",
                               "symbol_limits",
                               "groups",
-                              "elements"}[scenario],
+                              "elements",
+                              "nodes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -174,7 +175,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 76   ? "E06AH"
+      qInfo().noquote() << (scenario == 77   ? "E06AI"
+                            : scenario == 76 ? "E06AH"
                             : scenario == 75 ? "E06AG"
                             : scenario == 74 ? "E06AF"
                             : scenario == 73 ? "E06AE"
@@ -629,7 +631,7 @@ $EndElements
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
-      scenario == 75 || scenario == 76) {
+      scenario == 75 || scenario == 76 || scenario == 77) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -660,7 +662,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 76   ? "/../docs/p0-e06ah/elements.odb.mock.json"
+        root + (scenario == 77   ? "/../docs/p0-e06ai/nodes.odb.mock.json"
+                : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
                 : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
                 : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
                 : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
@@ -745,7 +748,7 @@ $EndElements
       checkBridge();
       button("caeClose");
     };
-    if (scenario == 75 || scenario == 76) {
+    if (scenario == 75 || scenario == 76 || scenario == 77) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -786,10 +789,228 @@ $EndElements
         button("deleteGroupsYes");
         check(!list->count() &&
                   viewer_->geom_->GetOutput()->GetNumberOfPoints() ==
-                      (scenario == 76 ? 40 : 16),
+                      (scenario == 75 ? 16 : 40),
               "delete all groups and restore both instances");
         closeManager();
       };
+      if (scenario == 77) {
+        QFile out(dir + "/nodes.csv");
+        check(out.open(QIODevice::WriteOnly), "node trace");
+        QTextStream data(&out);
+        data.setRealNumberPrecision(16);
+        data << "stage,frame,kind,x,y,z,temp,u3\n";
+        auto temperature = [&] {
+          const int i = primary->findData("P:TEMP");
+          check(i >= 0 && primary->findData("P:ImplicitNodeId") < 0,
+                "temperature list");
+          primary->showPopup();
+          wait(370);
+          primary->hidePopup();
+          primary->setCurrentIndex(i);
+          primary->activated(i);
+          select("caeFrame", 1);
+          button("caeBack");
+        };
+        auto record = [&](QString phase, int vertices, int linked = 0,
+                          int faces = 0) {
+          auto grid = viewer_->geom_->GetOutput();
+          auto temp = grid->GetPointData()->GetArray("TEMP");
+          auto u = grid->GetPointData()->GetArray("U");
+          auto press = grid->GetCellData()->GetArray("PRESS");
+          const auto legend =
+              QString::fromUtf8(viewer_->scalar_bar_->GetTitle());
+          check(primary->currentData() == "P:TEMP" &&
+                    viewer_->array_combo_->currentData() == "P:TEMP" &&
+                    viewer_->scalar_bar_->GetVisibility() && legend == "TEMP" &&
+                    temp && u,
+                phase + " field " + legend);
+          check(grid->GetNumberOfVerts() == vertices &&
+                    grid->GetNumberOfPolys() == faces &&
+                    grid->GetNumberOfPoints() == vertices + linked,
+                phase + QString(" verts %1 faces %2 points %3")
+                            .arg(grid->GetNumberOfVerts())
+                            .arg(grid->GetNumberOfPolys())
+                            .arg(grid->GetNumberOfPoints()));
+          check(!vertices ||
+                    viewer_->actor_->GetProperty()->GetPointSize() >= 10,
+                phase + " dots");
+          QSet<vtkIdType> ids;
+          for (vtkIdType j = 0; j < grid->GetNumberOfCells(); ++j) {
+            auto cell = grid->GetCell(j);
+            if (cell->GetNumberOfPoints() == 1) {
+              ids.insert(cell->GetPointId(0));
+              check(!press || std::isnan(press->GetComponent(j, 0)),
+                    phase + " fabricated cell value");
+            } else if (vertices) {
+              check(press && press->GetComponent(j, 0) == 22.,
+                    phase + " mixed pressure");
+            }
+          }
+          for (vtkIdType j = 0; j < grid->GetNumberOfPoints(); ++j) {
+            double p[3];
+            grid->GetPoint(j, p);
+            data << phase << ',' << viewer_->current_time_step_index() << ','
+                 << (ids.contains(j) ? "node" : "mesh") << ',' << p[0] << ','
+                 << p[1] << ',' << p[2] << ',' << temp->GetComponent(j, 0)
+                 << ',' << u->GetComponent(j, 2) << '\n';
+          }
+          data.flush();
+          wait(680);
+        };
+        auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
+        auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
+        auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        auto byLabel = [&](int owner, QString text) {
+          select("resultGroupInstance", owner);
+          input("resultGroupLabels", text);
+        };
+        mark("选 Load 步 0.5 和 TEMP。两个实例各有 20 个相连节点和 1 "
+             "个独立节点");
+        temperature();
+        record("mesh", 0, 40, 36);
+        mark("工具 → 显示组 → 创建 → 节点。所有节点与原图相交，保留 40 "
+             "个相连节点");
+        action("actionCreateDisplayGroup");
+        kind("节点");
+        how("所有节点");
+        op(3);
+        record("linked", 40);
+        mark("所有节点 → 替换。上方多出两个未连接单元的节点，共 42 个");
+        op(0);
+        record("all", 42);
+        mark("节点标签选 West-1，输入 101:119:6,901。保存五个节点为 West");
+        how("节点标签");
+        byLabel(0, "101:119:6,901");
+        op(0);
+        record("west", 5);
+        button("resultGroupSave");
+        name("West");
+        mark("增量为零、查无此号均保留原图。改选 East-1 同号节点，选择另存为 "
+             "East");
+        byLabel(0, "101:119:0");
+        op(0);
+        record("invalid", 5);
+        byLabel(0, "777");
+        op(0);
+        record("missing", 5);
+        byLabel(1, "101:119:6,901");
+        button("resultGroupSaveSelection");
+        name("East");
+        record("selection", 5);
+        mark("添加东侧五点。切到 Load 末帧，再移除西侧同号节点");
+        op(1);
+        record("union", 10);
+        viewer_->set_time_step_index(2);
+        wait();
+        record("frame", 10);
+        byLabel(0, "101:119:6,901");
+        op(2);
+        record("east", 5);
+        mark("节点集用 *MID 过滤，选择 West-1.MID。替换为西侧中间截面四点");
+        how("节点集");
+        input("resultGroupFilter", "*MID");
+        pick("West-1.MID");
+        op(0);
+        record("mid", 4);
+        mark("改用装配节点集 TIPS。与所有节点异或，去掉两端的四个点");
+        input("resultGroupFilter", "");
+        pick("TIPS");
+        op(0);
+        record("tips", 4);
+        how("所有节点");
+        op(4);
+        record("invert", 38);
+        mark("单实例装配集 ANCHOR 仅含一个独立节点，检查温度读数");
+        how("节点集");
+        pick("ANCHOR");
+        op(0);
+        record("free", 1);
+        mark("单元标签选 West-1 的 41。再与所有节点相交，得到它连接的八点");
+        kind("单元");
+        byLabel(0, "41");
+        op(0);
+        record("brick", 0, 8, 6);
+        kind("节点");
+        how("所有节点");
+        op(3);
+        record("corners", 8);
+        mark(
+            "再绘制 41 号单元，添加四个截面点和独立点。混合显示组另存为 Mixed");
+        kind("单元");
+        byLabel(0, "41");
+        op(0);
+        kind("节点");
+        byLabel(0, "125:134:3,901");
+        op(1);
+        record("mixed", 5, 8, 6);
+        button("resultGroupSave");
+        name("Mixed");
+        mark("移除 41 号单元。五个明确选择的节点都应继续显示");
+        kind("单元");
+        byLabel(0, "41");
+        op(2);
+        record("remaining", 5);
+        button("resultGroupDismiss");
+        mark("管理器绘制 West，编辑并改选所有节点。取消后恢复五点");
+        manager();
+        saved("West");
+        button("resultGroupPlot");
+        saved("West");
+        button("resultGroupEdit");
+        kind("节点");
+        how("所有节点");
+        op(0);
+        record("preview", 42);
+        button("resultGroupDismiss");
+        record("cancel", 5);
+        closeManager();
+        mark("新建视口并绘制 East。切回原视口，核对 West 没有被替换");
+        action("viewportCreate");
+        record("inherit", 5);
+        manager();
+        saved("East");
+        button("resultGroupPlot");
+        closeManager();
+        record("right", 5);
+        action("selectViewport1");
+        record("left", 5);
+        action("selectViewport2");
+        action("viewportDeleteCurrent");
+        mark("文件 → 保存会话对象到 XML。删除全部组再加载，重绘 Mixed");
+        transfer(true, xml);
+        drop();
+        transfer(false, xml);
+        manager();
+        saved("Mixed");
+        button("resultGroupPlot");
+        closeManager();
+        record("xml", 5, 8, 6);
+        mark("打开实例、单元和节点都倒序的模拟库。West 按原标签匹配到右侧");
+        QFile reversed(dir + "/Reordered.odb");
+        auto obj = QJsonDocument::fromJson(fileText(fixture).toUtf8()).object();
+        obj["reorder"] = true;
+        obj["instances"] = QJsonArray{"East-1", "West-1"};
+        check(reversed.open(QIODevice::WriteOnly), "reorder");
+        reversed.write(QJsonDocument(obj).toJson());
+        reversed.close();
+        open("Reordered.odb");
+        temperature();
+        manager();
+        saved("West");
+        button("resultGroupPlot");
+        record("reorder", 5);
+        saved("East");
+        button("resultGroupPlot");
+        closeManager();
+        record("restore", 5);
+        check(fileText(path) == fileText(fixture) && initial.size() == 1,
+              "source");
+        checkMcpFrame();
+        qInfo("E06AI PASS labels, node sets, orphan nodes, implicit and "
+              "explicit membership, frames, views, XML, reorder and MCP");
+        qInfo("cae_ui_e06_nodes PASS");
+        return;
+      }
       if (scenario == 76) {
         QFile out(dir + "/elements.csv");
         check(out.open(QIODevice::WriteOnly), "element trace");

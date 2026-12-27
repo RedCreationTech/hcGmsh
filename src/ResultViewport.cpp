@@ -133,6 +133,9 @@ void ResultViewport::set_exodus_file(const QString& path) {
       reader->ApplyDisplacementsOff();
       reader->SetFileName(path.toUtf8().constData());
       reader->UpdateInformation();
+      if (reader->GetNumberOfNodeSetArrays() == 1 &&
+          QByteArray(reader->GetNodeSetArrayName(0)) == "GMP-ODB-Nodes")
+        reader->GenerateImplicitNodeIdArrayOn();
       reader->SetAllArrayStatus(vtkExodusIIReader::NODAL, 1);
       reader->SetAllArrayStatus(vtkExodusIIReader::ELEM_BLOCK, 1);
       reader->SetAllArrayStatus(vtkExodusIIReader::GLOBAL, 1);

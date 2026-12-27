@@ -1,0 +1,7 @@
+cae_ui_e06_nodes
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AI PASS labels, node sets, orphan nodes, implicit and explicit membership, frames, views, XML, reorder and MCP
+cae_ui_e06_nodes PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.40 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AI PASS 26 states, 269 explicit vertices, 64 mesh points, TEMP/U3, XML and reordered labels

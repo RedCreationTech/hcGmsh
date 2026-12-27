@@ -154,6 +154,36 @@ def mesh(odb):
     return nodes, points, blocks, cells, types
 
 
+def display_nodes(assembly, nodes):
+    # Preserve file order, including nodes not referenced by any element.
+    owners, labels, sets = [], [], {}
+    for owner, part in assembly.instances.items():
+        check_cancel()
+        owners.append(owner)
+        labels.append([n.label for n in part.nodes])
+        for name, group in getattr(part, "nodeSets", {}).items():
+            values = [n.label for n in group.nodes if (owner, n.label) in nodes]
+            if values:
+                sets[owner + "." + name] = {owner: values}
+    for name, group in getattr(assembly, "nodeSets", {}).items():
+        check_cancel()
+        names, arrays = group.instanceNames, group.nodes
+        if not names or not len(arrays):
+            continue
+        if len(names) == 1 and hasattr(arrays[0], "label"):
+            arrays = (arrays,)
+        if len(names) != len(arrays):
+            continue
+        selected = {}
+        for owner, items in zip(names, arrays):
+            values = [n.label for n in items if (owner, n.label) in nodes]
+            if values:
+                selected.setdefault(owner, []).extend(values)
+        if selected:
+            sets[name if name not in sets else "ASSEMBLY." + name] = selected
+    return dict(node_owners=owners, node_labels=labels, node_sets=sets)
+
+
 def display_elements(odb, blocks, cells, types):
     assembly = odb.rootAssembly
     # Use the exact order of connectivity records. The original type is finer
@@ -716,7 +746,8 @@ def convert(odb, target, deck=None):
         names[True].extend("__gmp_N"+a+c for a in "ab" for c in "XYZ")
     if any(len(set(v)) != len(v) for v in names.values()):
         raise ValueError("Ambiguous field component names")
-    dims = dict(num_nodes=len(nodes), num_elem=len(cells), num_el_blk=len(blocks))
+    dims = dict(num_nodes=len(nodes), num_elem=len(cells), num_el_blk=len(blocks),
+                num_node_sets=1, num_nod_ns1=len(nodes))
     for i, ((_, kind), block) in enumerate(blocks.items(), 1):
         dims["num_el_in_blk%d" % i] = len(block)
         dims["num_nod_per_el%d" % i] = len(block[0][1])
@@ -725,6 +756,12 @@ def convert(odb, target, deck=None):
     if names[False]:
         dims["num_elem_var"] = len(names[False])
     db = Exodus(dims, len(frames))
+    # A separate optional node set keeps orphan and interior nodes addressable
+    # without enabling their incident volume elements.
+    db.var("ns_status", "num_node_sets", [1], "i")
+    db.var("ns_prop1", "num_node_sets", [1], "i", name="ID")
+    db.var("ns_names", "num_node_sets len_name", ["GMP-ODB-Nodes"], "s")
+    db.var("node_ns1", "num_nod_ns1", range(1, len(nodes) + 1), "i")
     db.var("eb_status", "num_el_blk", [1] * len(blocks), "i")
     db.var("eb_prop1", "num_el_blk", range(1, len(blocks) + 1), "i", name="ID")
     db.var("eb_names", "num_el_blk len_name", ["Block-%s" % i for i in range(1, len(blocks) + 1)], "s")
@@ -769,7 +806,8 @@ def convert(odb, target, deck=None):
                 angular_fields=[k for k, v in specs.items()
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
                 systems=datum_systems(odb.rootAssembly),
-                elements=display_elements(odb, blocks, cells, types),
+                elements=dict(display_elements(odb, blocks, cells, types),
+                              **display_nodes(odb.rootAssembly, nodes)),
                 block_instances=[owner for owner, _ in blocks],
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))
