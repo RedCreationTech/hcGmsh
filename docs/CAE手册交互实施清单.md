@@ -37,6 +37,7 @@
 | A31 | P1 [时间历程](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anmtimehist.htm) · [XY 时间标记](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anmxy.htm) | 确认按帧与按时间的区别、自动增量、指定范围、最近样本和联动排除。单图和叠图分别读时间线与标记。 | [E07AB 复测](p0-e07ab/verification.md) · 秒与毫秒归档通过，换算属扩展，等距与双端待核 |
 | A32 | P1 [结果值筛选](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [平均顺序](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-resaverage.htm) | 在结果选项的计算页切换平均顺序，检查阈值和截面边界。按主变量中的不变量和原始分量筛选节点、单元。 | [E06AN 复测](p0-e06an/verification.md) · 双实例模拟库通过，真实 ODB、壳截面与双端待核 |
 | A33 | P1 [复数形式](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-rescomplexform.htm) · [计算顺序](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptcomplex.htm) | 结果选项切换八种复数形式，按场值筛选节点或单元。区分幅值与包络峰值，检查相位适用项。 | [E06AO 复测](p0-e06ao/verification.md) · 双实例模拟库通过，真实稳态动力学 ODB、谐波动画、近重根和双端待核 |
+| A34 | P1 [谐波动画](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anmharmonicproduce.htm) · [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) | 保持同一帧并联动动画，逐角比较单元和节点。暂停修改静态形式、解除联动后检查视口与图例。 | [E06AP 复测](p0-e06ap/verification.md) · 模拟双视口通过，真实频域库、复杂分区、大库性能和双端待核 |
 
 ## 后续核验范围
 

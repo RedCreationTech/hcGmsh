@@ -516,6 +516,7 @@ class CaeViewports final : public QObject {
   Members resolved(const GroupPlot &, const QStringList &, VtkViewer *,
                    bool *evaluated = nullptr) const;
   void refreshValueGroup(VtkViewer *);
+  bool complexGroup(VtkViewer *, bool invariantsOnly = false) const;
   bool displayResultGroup(VtkViewer *, const GroupPlot &);
   void manageResultGroups();
   void transferResultGroups(bool);

@@ -439,6 +439,28 @@ int main(int argc, char** argv) {
     qInfo("E06M PASS half/full cycles, ten phase projections");
   }
   {
+    using Form = history::NumericForm;
+    animation::Sequence sequence;
+    animation::Options opts;
+    opts.scaleFrames = 9;
+    CHECK(sequence.prepareScale(opts));
+    for (bool full : {false, true}) {
+      for (int k = 0; k <= 8; ++k) {
+        sequence.index = k;
+        const double theta = sequence.angle(full);
+        const double rad = theta * std::acos(-1.) / 180.;
+        const double c = std::cos(rad), s = std::sin(rad);
+        const double q = resultValue::complexInvariant({5, 2, 2}, {0, 4}, 0,
+                                                       {Form::AtAngle, theta});
+        CHECK(std::abs(q - std::sqrt(9 * c * c + 16 * s * s + 12 * c * s)) <
+              1.e-10);
+        CHECK(std::abs(Form{Form::AtAngle, theta}.value({8, 6}) -
+                       (8 * c - 6 * s)) < 1.e-10);
+      }
+    }
+    qInfo("E06AP PASS 18 harmonic projections of Mises and signed shear");
+  }
+  {
     using namespace resultValue;
     using Form = history::NumericForm;
     // Orthogonal normal stresses separate invariant magnitude, a phase

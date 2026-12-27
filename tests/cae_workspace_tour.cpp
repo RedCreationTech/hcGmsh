@@ -151,7 +151,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "common_outputs",
                               "time_units",
                               "invariants",
-                              "complex_groups"}[scenario],
+                              "complex_groups",
+                              "harmonic_groups"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -183,7 +184,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 85   ? "E06AO"
+      qInfo().noquote() << (scenario == 86   ? "E06AP"
+                            : scenario == 85 ? "E06AO"
                             : scenario == 84 ? "E06AN"
                             : scenario == 83 ? "E07AB"
                             : scenario == 82 ? "E07AA"
@@ -649,7 +651,7 @@ $EndElements
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-      scenario == 85) {
+      scenario == 85 || scenario == 86) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -680,7 +682,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 85   ? "/../docs/p0-e06ao/complex.odb.mock.json"
+        root + ((scenario == 85 || scenario == 86)
+                    ? "/../docs/p0-e06ao/complex.odb.mock.json"
                 : scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
                 : (scenario == 77 || scenario == 78 || scenario == 79 ||
                    scenario == 80 || scenario == 81)
@@ -772,7 +775,7 @@ $EndElements
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
-        scenario == 85) {
+        scenario == 85 || scenario == 86) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -820,7 +823,7 @@ $EndElements
       };
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
           scenario == 80 || scenario == 81 || scenario == 84 ||
-          scenario == 85) {
+          scenario == 85 || scenario == 86) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1451,7 +1454,7 @@ $EndElements
           return;
         }
         if (scenario == 78 || scenario == 79 || scenario == 84 ||
-            scenario == 85) {
+            scenario == 85 || scenario == 86) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -1492,7 +1495,7 @@ $EndElements
             wait(590);
             button("resultOptionsOK");
           };
-          if (scenario == 84 || scenario == 85) {
+          if (scenario == 84 || scenario == 85 || scenario == 86) {
             auto chooseOrder = [&](bool post, bool boundary, int limit,
                                    bool commit = true) {
               action("resultOptionsAction");
@@ -1525,7 +1528,7 @@ $EndElements
               kind(entity);
               how("结果值");
             };
-            if (scenario == 85) {
+            if (scenario == 85 || scenario == 86) {
               auto numeric = [&](int mode, double angle = 0.,
                                  bool reject = false) {
                 action("resultOptionsAction");
@@ -1545,6 +1548,209 @@ $EndElements
                 }
                 button("resultOptionsCancel");
               };
+              if (scenario == 86) {
+                mark("两个视口打开同一份模拟数据。选择 Load 步 0.5 "
+                     "帧，保留温度云图");
+                temperature();
+                action("viewportCreate");
+                open("MCP.odb");
+                temperature();
+                auto peer = [&] {
+                  auto panes = findChildren<VtkViewer *>("caePeerViewer");
+                  check(panes.size() == 1 && panes.first()->isVisible(),
+                        "two views");
+                  return panes.first();
+                };
+                auto links = [&](bool on) {
+                  action("linkManager");
+                  auto enable = qobject_cast<QCheckBox *>(get("linkEnabled"));
+                  if (!enable->isChecked())
+                    click(enable, {9, enable->height() / 2});
+                  button("linkNone");
+                  if (on) {
+                    auto anim = get("linkAnimation");
+                    click(anim, {9, anim->height() / 2});
+                  }
+                  button("linkOK");
+                };
+                mark("仅联动动画。静态复数形式选虚部，两个视口使用不同显示组");
+                links(true);
+                numeric(3);
+                mark("右图按实数温度 291 选首点。与 E12 约为负 6 的节点取异或");
+                openValues("节点");
+                variable("TEMP · 节点");
+                bounds(0, "291", "291");
+                variable("E · 节点", "E12");
+                bounds(0, "-6.001", "-5.999", 4);
+                button("resultGroupSave");
+                name("Shear");
+                button("resultGroupDismiss");
+                check(viewer_->geom_->GetOutput()->GetNumberOfPoints() == 1,
+                      "static shear");
+                mark("回到左图。按应力 Mises 3.95 到 4.45 "
+                     "筛选单元，虚部命中西侧首单元");
+                action("selectViewport1");
+                check(viewer_->current_file() == cached &&
+                          peer()->current_file() != cached,
+                      "sources");
+                openValues("单元");
+                variable("S · 单元节点", "S · Mises");
+                bounds(0, "3.95", "4.45");
+                button("resultGroupSave");
+                name("Band");
+                button("resultGroupDismiss");
+                mark("绘制已保存的 Band，再把两条规则写入 "
+                     "XML。播放中保持数据库帧不变");
+                manager();
+                saved("Band");
+                button("resultGroupPlot");
+                closeManager();
+                transfer(true, xml);
+                QFile trace(dir + "/angles.csv");
+                check(trace.open(QIODevice::WriteOnly), "angle log");
+                QTextStream log(&trace);
+                log.setRealNumberPrecision(16);
+                log << "stage,view,frame,angle,form,points,faces,verts,legend,"
+                       "x,y,z,temp,staticE12,displayE12\n";
+                bool magnitude = false;
+                auto sample = [&](QString stage, int angle, bool hit, int nodes,
+                                  bool linked = true) {
+                  const bool playing = angle != 999;
+                  if (playing)
+                    check(qobject_cast<QLabel *>(get("movieCounter"))
+                                  ->text()
+                                  .contains(QString::number(angle) + "°") &&
+                              !playback_timer_->isActive(),
+                          stage + " counter");
+                  for (int k : {0, 1}) {
+                    auto v = k ? peer() : viewer_;
+                    bool active = playing && (!k || linked);
+                    int count = k ? nodes : hit ? 8 : 0;
+                    auto mapper =
+                        vtkDataSetMapper::SafeDownCast(v->actor_->GetMapper());
+                    auto shown = mapper ? mapper->GetInput() : nullptr;
+                    auto raw = v->geom_->GetOutput();
+                    QString id = stage + (k ? " B" : " A");
+                    check(v->current_time_step_index() == 1 && mapper &&
+                              (mapper != v->mapper_) == active,
+                          id + " frame or mapper");
+                    check(shown && shown->GetNumberOfPoints() == count &&
+                              raw->GetNumberOfPoints() == count &&
+                              raw->GetNumberOfVerts() == (k ? count : 0) &&
+                              raw->GetNumberOfPolys() == (!k && hit ? 6 : 0),
+                          id + " points " +
+                              QString::number(raw->GetNumberOfPoints()));
+                    check(bool(v->scalar_bar_->GetVisibility()) == bool(count),
+                          id + " legend");
+                    if (count)
+                      check(v->array_combo_->currentData() == "P:TEMP" &&
+                                QString::fromUtf8(v->scalar_bar_->GetTitle()) ==
+                                    "TEMP",
+                            id + " primary");
+                    auto shear = raw->GetPointData()->GetArray("E12");
+                    auto values = shown->GetPointData()->GetArray("E12");
+                    auto temp = shown->GetPointData()->GetArray("TEMP");
+                    for (int i = 0; i < std::max(1, count); ++i) {
+                      log << stage << ',' << (k ? "B" : "A") << ','
+                          << v->current_time_step_index() << ','
+                          << (active ? QString::number(angle)
+                                     : QString("static"))
+                          << ',' << (magnitude ? "abs" : "imag") << ',' << count
+                          << ',' << raw->GetNumberOfPolys() << ','
+                          << raw->GetNumberOfVerts() << ','
+                          << v->scalar_bar_->GetVisibility();
+                      if (count) {
+                        check(shear && values && temp, id + " arrays");
+                        auto p = raw->GetPoint(i);
+                        log << ',' << p[0] << ',' << p[1] << ',' << p[2] << ','
+                            << temp->GetComponent(i, 0) << ','
+                            << shear->GetComponent(i, 0) << ','
+                            << values->GetComponent(i, 0);
+                      } else
+                        log << ",,,,,,";
+                      log << '\n';
+                    }
+                  }
+                  log.flush();
+                  wait(780);
+                };
+                sample("start", 999, true, 1);
+                mark("动画 → 谐波。暂停到半周期首帧，左图 0 "
+                     "度无匹配，右图仍是首点");
+                action("animateHarmonic");
+                button("movieFirst");
+                sample("zero", 0, false, 1);
+                mark("前进到 30 度和 60 "
+                     "度。空组重新显示首单元，温度图例自动恢复");
+                button("movieNext");
+                sample("thirty", 30, true, 1);
+                button("movieNext");
+                sample("sixty", 60, true, 1);
+                mark("90 度取负虚部。右图 42 点中排除温度为 291 的首点，剩 41 "
+                     "点");
+                button("movieNext");
+                sample("ninety", 90, true, 41);
+                mark("关闭动画联动。左图留在 90 "
+                     "度，右图恢复静态首点。重新联动恢复 41 点");
+                links(false);
+                sample("split", 90, true, 1, false);
+                links(true);
+                sample("rejoin", 90, true, 41);
+                mark("暂停时将静态形式改为幅值。动画仍按 90 "
+                     "度投影，点击完成后才用幅值筛选");
+                numeric(0);
+                magnitude = true;
+                sample("apply", 90, true, 41);
+                button("movieDone");
+                sample("static", 999, false, 1);
+                mark("动画选项 → "
+                     "比例因子与谐波。改用全周期五帧，从空显示组重新启动");
+                action("animateOptions");
+                auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+                click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+                auto full = get("scaleFull");
+                click(full, {9, full->height() / 2});
+                qobject_cast<QSpinBox *>(get("scaleFrames"))->setValue(5);
+                wait(780);
+                button("movieOK");
+                action("animateHarmonic");
+                button("movieFirst");
+                sample("first", -180, false, 1);
+                mark("从负 180 度到负 90 "
+                     "度。左图恢复单元，右图正虚部仍仅有首点");
+                button("movieNext");
+                sample("minus", -90, true, 1);
+                mark("继续到 0 度和正 90 "
+                     "度。左右分别从空组和首点变为一个单元和 41 点");
+                button("movieNext");
+                sample("middle", 0, false, 1);
+                button("movieNext");
+                sample("plus", 90, true, 41);
+                mark("末帧与首帧一致。帧选择器回到第 3 帧，重新看到 90 "
+                     "度筛选结果");
+                button("movieLast");
+                sample("last", 180, false, 1);
+                button("movieSelector");
+                qobject_cast<QSlider *>(get("movieSlider"))->setValue(3);
+                wait(820);
+                button("movieSelectorClose");
+                sample("seek", 90, true, 41);
+                mark("完成后恢复静态幅值。改回虚部，左图重现首单元，两边仍为原"
+                     "求解帧");
+                button("movieDone");
+                sample("done", 999, false, 1);
+                numeric(3);
+                magnitude = false;
+                sample("restore", 999, true, 1);
+                check(fileText(path) == fileText(fixture) &&
+                          fileText(dir + "/MCP.odb") == fileText(fixture),
+                      "source unchanged");
+                checkMcpFrame();
+                qInfo("E06AP PASS linked harmonic filters, empty groups, "
+                      "signed shear, detach, session form, selector and MCP");
+                qInfo("cae_ui_e06_harmonic_groups PASS");
+                return;
+              }
               auto target = [&](double x) {
                 bounds(0, QString::number(x - .0001, 'f', 6),
                        QString::number(x + .0001, 'f', 6));

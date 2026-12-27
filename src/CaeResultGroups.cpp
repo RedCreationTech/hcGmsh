@@ -527,35 +527,47 @@ void CaeViewports::refreshValueGroup(VtkViewer *v) {
     displayResultGroup(v, plot);
 }
 
+// The visible surface can be empty at one angle. Use the database catalog
+// and the actual expression, including named groups and Boolean operands.
+bool CaeViewports::complexGroup(VtkViewer *v, bool invariantsOnly) const {
+  const auto plot = groupPlots.value(v);
+  if (plot.all)
+    return false;
+  const auto odb = odbFiles.value(v->current_file());
+  if (!odb)
+    return false;
+  const auto members = definitions(plot);
+  if (!hasRules(members))
+    return false;
+  const auto fields = odb->elements["value_fields"].toObject();
+  for (auto token : expression(members))
+    for (auto term : token.toArray()) {
+      const auto key = term.toString();
+      if (!key.startsWith("R:"))
+        continue;
+      const auto rule = QJsonDocument::fromJson(key.mid(2).toUtf8()).object();
+      if ((!invariantsOnly || rule["component"].toInt() < 0) &&
+          fields[rule["field"].toString()].toObject()["complex"].toBool())
+        return true;
+    }
+  return false;
+}
+
 bool CaeViewports::groupAllowsPhase() const {
-  for (auto it = groupPlots.cbegin(); it != groupPlots.cend(); ++it) {
-    if (it->all)
-      continue;
-    const auto odb = odbFiles.value(it.key()->current_file());
-    if (!odb)
-      continue;
-    const auto fields = odb->elements["value_fields"].toObject();
-    const auto members = definitions(*it);
-    if (!hasRules(members))
-      continue;
-    for (auto token : expression(members))
-      for (auto term : token.toArray()) {
-        const auto key = term.toString();
-        if (!key.startsWith("R:"))
-          continue;
-        const auto rule = QJsonDocument::fromJson(key.mid(2).toUtf8()).object();
-        if (rule["component"].toInt() < 0 &&
-            fields[rule["field"].toString()].toObject()["complex"].toBool())
-          return false;
-      }
-  }
+  for (auto v : groupPlots.keys())
+    if (complexGroup(v, true))
+      return false;
   return true;
 }
 
 void CaeViewports::setValueOptions(resultValue::Options next) {
   valueOptions = next;
-  for (auto v : groupPlots.keys())
-    refreshValueGroup(v);
+  for (auto v : groupPlots.keys()) {
+    if (harmonic && scaled.contains(v) && complexGroup(v))
+      drawScale(v);
+    else
+      refreshValueGroup(v);
+  }
 }
 
 CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
@@ -574,14 +586,20 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
     Members items;
     bool explicitNodes = false;
   };
+  // The session form remains the static choice even during playback.
+  // Only participating panes evaluate their rules at the displayed angle.
+  auto form = w->cae_xy_->numericForm();
+  if (harmonic && scaled.contains(v))
+    form = {history::NumericForm::AtAngle,
+            sequence.angle(movieOptions.fullCycle)};
   auto operand = [&](const Members &terms, Selection &out) {
     out.items = terms & available;
     for (const auto &term : terms) {
       if (!term.startsWith("R:"))
         continue;
-      if (!odb || !resultValue::evaluate(
-                      *odb, term, v->current_time_step_index(), valueOptions,
-                      w->cae_xy_->numericForm(), out.items))
+      if (!odb ||
+          !resultValue::evaluate(*odb, term, v->current_time_step_index(),
+                                 valueOptions, form, out.items))
         return false;
       out.explicitNodes |= QJsonDocument::fromJson(term.mid(2).toUtf8())
                                .object()["nodes"]
@@ -744,8 +762,11 @@ bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
     };
     v->result_probe_id_ = -1;
     v->result_path_point_ids_.clear();
-    if (selected.isEmpty())
+    if (selected.isEmpty()) {
       v->setProperty("resultGroupEmptyField", v->array_combo_->currentData());
+      v->setProperty("resultGroupEmptyComponent",
+                     v->result_viewport_->primary_component());
+    }
     change(enabled, rows, points);
     if (!selected.isEmpty() && !v->geom_->GetOutput()->GetNumberOfPoints()) {
       change(before, beforeRows, beforePoints);
@@ -756,9 +777,14 @@ bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
     } else if (auto previous = v->property("resultGroupEmptyField");
                previous.isValid()) {
       const int index = v->array_combo_->findData(previous);
-      if (index >= 0)
+      if (index >= 0) {
         v->array_combo_->setCurrentIndex(index);
+        const auto component = v->property("resultGroupEmptyComponent");
+        if (component.isValid() && component.toInt() >= 0)
+          v->result_viewport_->select_component(component.toInt());
+      }
       v->setProperty("resultGroupEmptyField", {});
+      v->setProperty("resultGroupEmptyComponent", {});
     }
     refreshCoordinateSystem(v);
     drawSymbols(v);

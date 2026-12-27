@@ -132,6 +132,7 @@ VOLUMES = [
     ("p0-e07ab", "E07AB", "跨单位时间历程动画", "用秒制与毫秒制结果对照按帧和按时间播放，检查视口排除、单图与叠图的时间线和采样标记。"),
     ("p0-e06an", "E06AN", "张量不变量与平均顺序", "在两个模拟实例中核对局部方向、七个不变量、工程剪切、截面边界、阈值、切帧及 XML。"),
     ("p0-e06ao", "E06AO", "复数结果值筛选", "按幅值、相位角、实部、虚部、指定角度和三种包络核对显示组，检查共享面与 XML 重载。"),
+    ("p0-e06ap", "E06AP", "谐波动画中的显示组", "双视口独立筛选，逐角核对 Mises 区间、节点异或、解除联动、空组重现及静态恢复。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -292,6 +293,7 @@ def build():
                   ROOT / "tests/verify_time_units.py", DOCS / "p0-e07ab/clocks.gmp.yaml",
                   ROOT / "tests/verify_tensor_groups.py", DOCS / "p0-e06an/groups.xml", DOCS / "p0-e06an/contributions.bin",
                   ROOT / "tests/verify_complex_groups.py", DOCS / "p0-e06ao/groups.xml", DOCS / "p0-e06ao/contributions.bin",
+                  ROOT / "tests/verify_harmonic_groups.py", DOCS / "p0-e06ap/groups.xml", DOCS / "p0-e06ap/contributions.bin",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

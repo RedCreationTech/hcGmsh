@@ -1,0 +1,132 @@
+{
+  "movie": "E06AP.mp4",
+  "sha256": "897db5dc9bf05fec2613b051e5233086fae6a49f13809856acb99aadc9f42bd5",
+  "groups": [
+    {
+      "id": "harmonic_groups",
+      "title": "谐波显示组",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AP-01",
+      "group": "harmonic_groups",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.85
+    },
+    {
+      "id": "E06AP-02",
+      "group": "harmonic_groups",
+      "title": "两个视口打开同一份模拟数据。选择 Load 步 0.5 帧，保留温度云图",
+      "start": 3.85,
+      "end": 12.05
+    },
+    {
+      "id": "E06AP-03",
+      "group": "harmonic_groups",
+      "title": "仅联动动画。静态复数形式选虚部，两个视口使用不同显示组",
+      "start": 12.05,
+      "end": 19.15
+    },
+    {
+      "id": "E06AP-04",
+      "group": "harmonic_groups",
+      "title": "右图按实数温度 291 选首点。与 E12 约为负 6 的节点取异或",
+      "start": 19.15,
+      "end": 34.45
+    },
+    {
+      "id": "E06AP-05",
+      "group": "harmonic_groups",
+      "title": "回到左图。按应力 Mises 3.95 到 4.45 筛选单元，虚部命中西侧首单元",
+      "start": 34.45,
+      "end": 45.85
+    },
+    {
+      "id": "E06AP-06",
+      "group": "harmonic_groups",
+      "title": "绘制已保存的 Band，再把两条规则写入 XML。播放中保持数据库帧不变",
+      "start": 45.85,
+      "end": 52.65
+    },
+    {
+      "id": "E06AP-07",
+      "group": "harmonic_groups",
+      "title": "动画 → 谐波。暂停到半周期首帧，左图 0 度无匹配，右图仍是首点",
+      "start": 52.65,
+      "end": 55.05
+    },
+    {
+      "id": "E06AP-08",
+      "group": "harmonic_groups",
+      "title": "前进到 30 度和 60 度。空组重新显示首单元，温度图例自动恢复",
+      "start": 55.05,
+      "end": 57.95
+    },
+    {
+      "id": "E06AP-09",
+      "group": "harmonic_groups",
+      "title": "90 度取负虚部。右图 42 点中排除温度为 291 的首点，剩 41 点",
+      "start": 57.95,
+      "end": 60.35
+    },
+    {
+      "id": "E06AP-10",
+      "group": "harmonic_groups",
+      "title": "关闭动画联动。左图留在 90 度，右图恢复静态首点。重新联动恢复 41 点",
+      "start": 60.35,
+      "end": 67.55
+    },
+    {
+      "id": "E06AP-11",
+      "group": "harmonic_groups",
+      "title": "暂停时将静态形式改为幅值。动画仍按 90 度投影，点击完成后才用幅值筛选",
+      "start": 67.55,
+      "end": 73.25
+    },
+    {
+      "id": "E06AP-12",
+      "group": "harmonic_groups",
+      "title": "动画选项 → 比例因子与谐波。改用全周期五帧，从空显示组重新启动",
+      "start": 73.25,
+      "end": 79.2
+    },
+    {
+      "id": "E06AP-13",
+      "group": "harmonic_groups",
+      "title": "从负 180 度到负 90 度。左图恢复单元，右图正虚部仍仅有首点",
+      "start": 79.2,
+      "end": 81.6
+    },
+    {
+      "id": "E06AP-14",
+      "group": "harmonic_groups",
+      "title": "继续到 0 度和正 90 度。左右分别从空组和首点变为一个单元和 41 点",
+      "start": 81.6,
+      "end": 84.6
+    },
+    {
+      "id": "E06AP-15",
+      "group": "harmonic_groups",
+      "title": "末帧与首帧一致。帧选择器回到第 3 帧，重新看到 90 度筛选结果",
+      "start": 84.6,
+      "end": 89.7
+    },
+    {
+      "id": "E06AP-16",
+      "group": "harmonic_groups",
+      "title": "完成后恢复静态幅值。改回虚部，左图重现首单元，两边仍为原求解帧",
+      "start": 89.7,
+      "end": 95.25
+    },
+    {
+      "id": "E06AP-17",
+      "group": "harmonic_groups",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 95.25,
+      "end": 100.25
+    }
+  ]
+}

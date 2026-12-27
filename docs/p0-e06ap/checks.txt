@@ -1,0 +1,8 @@
+cae_ui_e06_harmonic_groups
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AP PASS linked harmonic filters, empty groups, signed shear, detach, session form, selector and MCP
+cae_ui_e06_harmonic_groups PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.38 sec
+E06AP PASS 18 harmonic projections of Mises and signed shear
+E06AP PASS saved Band, Shear XOR and same six input frames as E06AO
+E06AP PASS 17 states, 34 viewport samples, 305 displayed point readings

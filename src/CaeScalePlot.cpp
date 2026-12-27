@@ -53,6 +53,13 @@ void CaeViewports::drawScale(VtkViewer *v) {
   if (!ptr)
     ptr = std::make_shared<ScalePlot>();
   auto &plot = *ptr;
+  // Select before copying the frame. The previous angle may have hidden
+  // every node, so projecting only the existing surface would lose results.
+  if (harmonic && complexGroup(v)) {
+    QScopedValueRollback<bool> guard(seeking, true);
+    QScopedValueRollback<bool> isolate(busy, true);
+    refreshValueGroup(v);
+  }
   auto factor = sequence.factor(movieOptions.fullCycle);
   auto key = v->array_combo_->currentData().toString();
   auto name = key.mid(2).toUtf8();
@@ -162,6 +169,11 @@ void CaeViewports::restoreScale(VtkViewer *v) {
   if (!scaled.remove(v))
     return;
   v->actor_->SetMapper(v->mapper_);
+  if (harmonic && complexGroup(v)) {
+    QScopedValueRollback<bool> guard(seeking, true);
+    QScopedValueRollback<bool> isolate(busy, true);
+    refreshValueGroup(v);
+  }
   v->scalar_bar_->SetLookupTable(v->lut_);
   v->scalar_bar_->SetNumberOfLabels(v->lut_->GetNumberOfTableValues() == 1 ? 1
                                                                            : 5);
@@ -175,16 +187,16 @@ void CaeViewports::restoreScale(VtkViewer *v) {
 
 void CaeViewports::resetScale() {
   scaling = false;
-  harmonic = false;
   w->playback_timer_->setProperty("scaleAnimation", false);
   for (auto v : scaled.keys())
     restoreScale(v);
+  harmonic = false;
 }
 
 bool CaeViewports::hasComplex(VtkViewer *v) const {
   auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
   return v->mode_ == VtkViewer::DataMode::Exodus && geometry &&
-         geometry->available();
+         (geometry->available() || complexGroup(v));
 }
 
 void CaeViewports::watchScale(VtkViewer *v) {
@@ -285,6 +297,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
     if (v == w->viewer_)
       syncGroupHistory();
     v->setProperty("resultGroupEmptyField", {});
+    v->setProperty("resultGroupEmptyComponent", {});
     auto source = CaeElementReader::SafeDownCast(v->reader_);
     if (groupPlots.remove(v) && v->actor_ && source &&
         !source->nodeRows().empty()) {

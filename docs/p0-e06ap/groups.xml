@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Band">
+        <member>R:{&quot;component&quot;:-2,&quot;field&quot;:&quot;C:S&quot;,&quot;invariant&quot;:&quot;MISES&quot;,&quot;max&quot;:4.45,&quot;min&quot;:3.95,&quot;mode&quot;:0,&quot;nodes&quot;:false}</member>
+    </group>
+    <group name="Shear">
+        <member>D:[[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:TEMP\&quot;,\&quot;max\&quot;:291,\&quot;min\&quot;:291,\&quot;mode\&quot;:0,\&quot;nodes\&quot;:true}&quot;],[&quot;R:{\&quot;component\&quot;:0,\&quot;field\&quot;:\&quot;P:E\&quot;,\&quot;max\&quot;:-5.999,\&quot;min\&quot;:-6.001,\&quot;mode\&quot;:0,\&quot;nodes\&quot;:true}&quot;],&quot;either&quot;]</member>
+    </group>
+</gmp-display-groups>
