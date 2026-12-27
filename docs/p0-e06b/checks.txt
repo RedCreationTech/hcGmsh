@@ -4,6 +4,7 @@ R23 PASS MCP read terminal state by job id
 E06 PASS large field cancel 57600928
 R23 PASS quality 594
 R23 PASS same-model QVariant(QString, "Heat-20.run_3") QVariant(QString, "T") QVariant(QString, "K")
+E06B PASS visible controls QSize(1368, 739)
 E06B PASS real E05B/E05C s-ms, total=7 local=3 overlap=1 release=3
 E06 PASS Pa and kPa to MPa
 R23 PASS m-mm K-C pressure energy 100001 rows 201 pages duplicate rejected

@@ -2604,6 +2604,16 @@ $EndElements
         mark("选择分析步时间，未选步骤先拒绝，再将 A 的保持段与 B "
              "的加载段按步起点对齐");
         choose("caseClock", "分析步时间");
+        for (auto key : {"caseStepA", "caseStepB", "compareNow", "caeClose"}) {
+          auto control = get(key);
+          check(control->isVisible() &&
+                    rect().contains(mapFromGlobal(
+                        control->mapToGlobal(control->rect().bottomRight()))) &&
+                    rect().contains(mapFromGlobal(
+                        control->mapToGlobal(control->rect().topLeft()))),
+                QString("clipped comparison control ") + key);
+        }
+        qInfo() << "E06B PASS visible controls" << size();
         button("compareNow");
         check(!table()->rowCount() && msg().contains("分别选择"),
               "missing steps");

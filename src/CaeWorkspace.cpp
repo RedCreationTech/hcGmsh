@@ -4208,13 +4208,30 @@ class CaeWorkspace : public QObject {
       paths << src.csv();
       cases << src;
     }
-    auto a = choice(f, "工况 A", "caseA", labels),
-         b = choice(f, "工况 B", "caseB", labels);
+    f->setVerticalSpacing(4);
+    auto addCase = [&](QString suffix, QComboBox *step) {
+      auto row = new QHBoxLayout;
+      auto source = new QComboBox;
+      source->setObjectName("case" + suffix);
+      source->addItems(labels);
+      step->setObjectName("caseStep" + suffix);
+      step->setAccessibleName("分析步 " + suffix);
+      step->setToolTip("选择工况 " + suffix + " 的分析步");
+      step->hide();
+      for (auto combo : {source, step})
+        combo->setSizeAdjustPolicy(
+            QComboBox::AdjustToMinimumContentsLengthWithIcon);
+      row->addWidget(source, 3);
+      row->addWidget(step, 2);
+      f->addRow("工况 " + suffix, row);
+      return source;
+    };
+    auto stepA = new QComboBox;
+    auto stepB = new QComboBox;
+    auto a = addCase("A", stepA), b = addCase("B", stepB);
     if (labels.size() > 1)
       b->setCurrentIndex(1);
     auto timeMode = choice(f, "横坐标", "caseClock", {"总时间", "分析步时间"});
-    auto stepA = choice(f, "分析步 A", "caseStepA", {});
-    auto stepB = choice(f, "分析步 B", "caseStepB", {});
     auto field = choice(f, "共同变量", "caseField", {});
     auto unit = edit(f, "A 源单位（核对）", "caseUnit", "");
     auto unitB = edit(f, "B 源单位（核对）", "caseUnitB", "");
@@ -4224,8 +4241,9 @@ class CaeWorkspace : public QObject {
     page->setMinimum(1);
     page->setMaximum(1);
     f->addRow("页码（每页 500 点）", page);
-    grid(l, {"时间", "A", "B", "B − A"});
-    auto compare = button(l, "比较相同时间点", "compareNow", [=] {
+    grid(l, {"时间", "A", "B", "B − A"})->setFixedHeight(165);
+    auto actions = line(l);
+    auto compare = button(actions, "比较相同时间点", "compareNow", [=] {
       table->setRowCount(0);
       if (unit->text().trimmed().isEmpty() || field->currentIndex() < 0 ||
           a->currentIndex() == b->currentIndex()) {
@@ -4412,7 +4430,7 @@ class CaeWorkspace : public QObject {
                         obj);
           last = end;
         }
-        f->setRowVisible(step, step->count() > 1);
+        step->setVisible(step->count() > 1);
       };
       populate(stepA, cases[a->currentIndex()]);
       populate(stepB, cases[b->currentIndex()]);
@@ -4458,9 +4476,11 @@ class CaeWorkspace : public QObject {
         page->setMaximum(1);
         notice("实际单位由输入模型确定，比较前请核对");
       });
-    button(l, "关闭", "caeClose", [this] { close(); });
+    button(actions, "关闭", "caeClose", [this] { close(); });
     reset();
     show();
+    box->move(w->mapToGlobal(
+        QPoint(13, qBound(24, w->height() - box->height() - 24, 99))));
   }
 
   QString recordSession;
