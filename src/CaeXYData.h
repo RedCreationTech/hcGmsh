@@ -34,16 +34,16 @@ struct Series {
 
 // Each viewport selects its own series from the same session repository.
 struct Plots {
-  QStringList current, peer;
+  QMap<int, QStringList> byView;
   void rename(const QString &from, const QString &to) {
-    for (auto names : {&current, &peer})
-      for (auto &name : *names)
+    for (auto &names : byView)
+      for (auto &name : names)
         if (name == from)
           name = to;
   }
   void prune(const QMap<QString, Series> &data) {
-    for (auto names : {&current, &peer})
-      names->removeIf([&](const QString &key) { return !data.contains(key); });
+    for (auto &names : byView)
+      names.removeIf([&](const QString &key) { return !data.contains(key); });
   }
 };
 

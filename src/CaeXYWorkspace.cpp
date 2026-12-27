@@ -149,7 +149,8 @@ class XYChart final : public QWidget {
     legendRect = {};
     auto available = plot;
     auto size = measureLegend();
-    if (l.visible && !l.inset) {
+    const bool showLegend = l.visible && width() >= 320 && height() >= 150;
+    if (showLegend && !l.inset) {
       // Reserve an outside band. Keep axes and labels on the chart side.
       auto fraction = l.position.fraction();
       bool middle = fraction.x() > .33 && fraction.x() < .67;
@@ -177,7 +178,7 @@ class XYChart final : public QWidget {
       }
     }
     area = axes.grid.place(available);
-    if (l.visible) {
+    if (showLegend) {
       if (l.inset)
         legendTravel = area.adjusted(5, 5, -5, -5);
       if (legendTravel.isValid())
@@ -360,6 +361,10 @@ class XYChart final : public QWidget {
     if (s.scale.kind >= xy::Scale::Db10)
       label += " (dB)";
     setProperty(horizontal ? "xTitle" : "yTitle", label);
+    if (height() < 150) {
+      p.restore();
+      return;
+    }
     if (horizontal)
       p.drawText(
           QRectF(area.left(),
@@ -376,12 +381,22 @@ class XYChart final : public QWidget {
     }
     p.restore();
   }
+  void resizeEvent(QResizeEvent *e) override {
+    QWidget::resizeEvent(e);
+    // A narrow tile still has its viewport title and the main menu commands.
+    bool tools = objectName() == "xyChart" && width() >= 470 && height() >= 150;
+    for (int i = 0; i < layout()->count(); ++i) {
+      if (auto widget = layout()->itemAt(i)->widget())
+        widget->setVisible(widget == caption ? height() >= 150 : tools);
+    }
+  }
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
     p.fillRect(rect(), QColor("#ffffff"));
-    if (curves.isEmpty() || width() < 225 || height() < 150)
+    if (curves.isEmpty() || width() < 96 || height() < 36)
       return;
-    box(p, QRectF(rect()).adjusted(0, 36, 0, 0), axes.chartBox);
+    const bool shortTile = height() < 150;
+    box(p, QRectF(rect()).adjusted(0, shortTile ? 0 : 36, 0, 0), axes.chartBox);
     const auto &ys = axes.style[1], &xs = axes.style[0];
     int left = 106;
     if (ys.labelSide == 2) {
@@ -396,7 +411,8 @@ class XYChart final : public QWidget {
                               QFontMetrics(xs.labelFont).height() + 16);
     axisMargin = qMin(width() / 2, left);
     arrange(QRectF(
-        rect().adjusted(axisMargin, 44, -36, -qMin(height() / 2, bottom))));
+        rect().adjusted(axisMargin, shortTile ? 12 : 44, -qMin(width() / 8, 36),
+                        -qMin(height() / 2, shortTile ? 30 : bottom))));
     box(p, area, axes.gridBox);
     for (bool grid : {true, false})
       for (int i = 0; i < 2; ++i)
@@ -506,6 +522,7 @@ public:
   QPushButton *back;
   XYChart() {
     setObjectName("xyChart");
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     setMouseTracking(true);
     auto top = new QHBoxLayout(this);
     top->setAlignment(Qt::AlignTop);
@@ -671,10 +688,9 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   connect(host->viewer_, &VtkViewer::viewportSourceChanging, this,
           &CaeXYWorkspace::restoreView);
 }
-void CaeXYWorkspace::attachPeer(QWidget *model) {
-  peerView = model;
+QWidget *CaeXYWorkspace::attachPeer(QWidget *model) {
   auto view = new XYChart;
-  peerChart = view;
+
   view->setObjectName("xyPeerChart");
   view->back->setObjectName("xyPeerBack");
   view->back->hide();
@@ -682,6 +698,7 @@ void CaeXYWorkspace::attachPeer(QWidget *model) {
   view->hide();
   static_cast<QVBoxLayout *>(model->parentWidget()->layout())
       ->addWidget(view, 1);
+  return view;
 }
 void CaeXYWorkspace::editAxis(int index) {
   if (!plotting() || index < 0 || index > 1)
@@ -710,14 +727,14 @@ void CaeXYWorkspace::editChart(bool legend) {
   optionsEditor->raise();
 }
 void CaeXYWorkspace::editCurve(QString focus) {
-  if (!plotting() || (!focus.isEmpty() && !plots.current.contains(focus)))
+  if (!plotting() || (!focus.isEmpty() && !plots.byView[slot].contains(focus)))
     return;
   if (optionsEditor)
     optionsEditor->close();
   auto view = static_cast<XYChart *>(chart);
   auto &settings = styles[slot];
   optionsEditor =
-      new xy::CurveEditor(host, settings.appearance, plots.current, focus,
+      new xy::CurveEditor(host, settings.appearance, plots.byView[slot], focus,
                           [view, &settings] { view->configure(settings); });
   optionsEditor->show();
   optionsEditor->raise();
@@ -731,8 +748,8 @@ void CaeXYWorkspace::editAutoColors() {
 void CaeXYWorkspace::renderPlots() {
   if (optionsEditor)
     optionsEditor->close();
-  if (treeCurves != plots.current) {
-    treeCurves = plots.current;
+  if (treeCurves != plots.byView[slot]) {
+    treeCurves = plots.byView[slot];
     for (auto a : {axisAction, chartAction, legendAction, curveAction})
       a->setEnabled(plotting());
     QTimer::singleShot(0, this, [this] {
@@ -748,15 +765,16 @@ void CaeXYWorkspace::renderPlots() {
     view->setVisible(names.empty());
     plot->setVisible(!names.empty());
   };
-  render(modelView, chart, slot, plots.current);
-  render(peerView, peerChart, 1 - slot, plots.peer);
+  render(modelView, chart, slot, plots.byView[slot]);
+  for (auto it = peers.cbegin(); it != peers.cend(); ++it)
+    render(it->model, it->plot, it.key(), plots.byView[it.key()]);
   if (host->refresh_viewport_titles_)
     host->refresh_viewport_titles_();
 }
 void CaeXYWorkspace::restoreView() {
-  if (exchanging || plots.current.empty())
+  if (exchanging || plots.byView[slot].empty())
     return;
-  plots.current.clear();
+  plots.byView[slot].clear();
   renderPlots();
 }
 QString CaeXYWorkspace::nextName() const {
@@ -849,7 +867,7 @@ void CaeXYWorkspace::plot(QStringList names) {
     if (s.autoSymbol)
       s.symbolColor = palette[i % palette.size()];
   }
-  plots.current = std::move(names);
+  plots.byView[slot] = std::move(names);
   renderPlots();
 }
 QStringList CaeXYWorkspace::selected() const {
@@ -941,12 +959,13 @@ void CaeXYWorkspace::manage(QString focus) {
     connect(list, &QListWidget::itemSelectionChanged, d, update);
     connect(list, &QListWidget::itemDoubleClicked, d,
             [this](QListWidgetItem *i) { plot({i->text()}); });
-    sync(focus.isEmpty() ? plots.current : QStringList{focus});
+    sync(focus.isEmpty() ? plots.byView[slot] : QStringList{focus});
     update();
     d->resize(316, 300);
     d->move(host->mapToGlobal(QPoint(16, 127)));
-  } else if (!focus.isEmpty() || !plots.current.empty()) {
-    const auto selection = focus.isEmpty() ? plots.current : QStringList{focus};
+  } else if (!focus.isEmpty() || !plots.byView[slot].empty()) {
+    const auto selection =
+        focus.isEmpty() ? plots.byView[slot] : QStringList{focus};
     for (int i = 0; i < list->count(); ++i)
       list->item(i)->setSelected(selection.contains(list->item(i)->text()));
   }

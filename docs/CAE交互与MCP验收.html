@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07y/E07Y.mp4">E07Y　视口级联、最小化与还原</a><small><a href="p0-e07y/index.html" aria-label="E07Y 分章播放">分章播放</a></small></span><span><a href="p0-e05p/E05P.mp4">E05P　三维实体表面压力与总力</a><small><a href="p0-e05p/index.html" aria-label="E05P 分章播放">分章播放</a></small></span><span><a href="p0-e03m/E03M.mp4">E03M　穿透轮选壳面与实体内部面</a><small><a href="p0-e03m/index.html" aria-label="E03M 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07z/E07Z.mp4">E07Z　四视口绘图与模型联动</a><small><a href="p0-e07z/index.html" aria-label="E07Z 分章播放">分章播放</a></small></span><span><a href="p0-e07y/E07Y.mp4">E07Y　视口级联、最小化与还原</a><small><a href="p0-e07y/index.html" aria-label="E07Y 分章播放">分章播放</a></small></span><span><a href="p0-e05p/E05P.mp4">E05P　三维实体表面压力与总力</a><small><a href="p0-e05p/index.html" aria-label="E05P 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -386,6 +386,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07y/index.html#E07Y-01">E07Y 00:00.00～01:32.40</a> 两张曲线图级联，最小化视口 1，拖动短标题并还原。重排后用列表与 Ctrl+Tab 找回视口，删除视口 2</td>
 <td>对照<a href="p0-e07y/window-positions.csv">窗口坐标</a>记录前后顺序、最小化排除、短标题与还原位置、菜单栏按钮、键盘切换及最后视口保护。另附 <a href="p0-e07y/verification.md">MCP 回读</a></td>
 </tr>
+<tr>
+<td>68</td>
+<td>按 <a href="p0-e07z/index.html#E07Z-01">E07Z 00:00.00～01:47.50</a> 创建四视口，横排与竖排，最小化 2 后级联，改名共享曲线。删除 2 后循环选择，重开模型再联动 1、4</td>
+<td>对照<a href="p0-e07z/multi.csv">四图记录</a>核对小窗口曲线、叠图、编号切换、排除 3 后的相机方向和 <a href="p0-e07z/verification.md">MCP</a>。记录两端尺寸、菜单、重开和会话保存差异</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -402,7 +407,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～67 逐行复制</td>
+<td>01～68 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -640,7 +645,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05p/E05P.mp4">整片播放</a>　<a href="p0-e05p/timeline.json">时间索引</a></small></article><article><span>E07Y</span><h2>视口级联、最小化与还原</h2>
         <small>1 章　·　18 段　·　约 01:32</small>
         <p>级联两张 XY 图，拖动短标题，排除最小化视口。用列表和快捷键找回被遮挡的图并核对 MCP。</p><a href="p0-e07y/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07y/E07Y.mp4">整片播放</a>　<a href="p0-e07y/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07y/E07Y.mp4">整片播放</a>　<a href="p0-e07y/timeline.json">时间索引</a></small></article><article><span>E07Z</span><h2>四视口绘图与模型联动</h2>
+        <small>1 章　·　19 段　·　约 01:48</small>
+        <p>创建四个视口，分别绘图、平铺和级联，删除中间视口并重开工程，核对三份网格、选择性联动和 MCP。</p><a href="p0-e07z/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07z/E07Z.mp4">整片播放</a>　<a href="p0-e07z/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1128,6 +1136,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07y/index.html">E07Y 实录</a> · <a href="p0-e07y/verification.md">复测</a></td>
 <td>双视口级联、最小化、短标题拖动记忆、还原、列表与键盘切换。检查真实遮挡、曲线归属和 MCP 材料。限本机双视口。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07z/index.html">E07Z 实录</a> · <a href="p0-e07z/verification.md">复测</a></td>
+<td>四视口绘图、单图和叠图、短标题排除、删除与编号跳转、重开后三份网格及选择性相机联动。图面像素和 MCP 原材料核对通过。限本机同模型。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -1201,7 +1214,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、多于两个视口的绘图及重排、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型多作业同屏切换、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

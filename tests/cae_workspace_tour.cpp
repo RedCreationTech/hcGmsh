@@ -96,7 +96,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "chart",
                               "curves",
                               "pressure",
-                              "cascade"}[scenario],
+                              "cascade",
+                              "multi"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -128,7 +129,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 44   ? "E07Y"
+      qInfo().noquote() << (scenario == 45   ? "E07Z"
+                            : scenario == 44 ? "E07Y"
                             : scenario == 43 ? "E05P"
                             : scenario == 42 ? "E07X"
                             : scenario == 41 ? "E07W"
@@ -650,7 +652,7 @@ $EndElements
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
-      scenario == 41 || scenario == 42 || scenario == 44) {
+      scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1824,7 +1826,7 @@ $EndElements
       return;
     }
     if (scenario == 38 || scenario == 39 || scenario == 40 || scenario == 41 ||
-        scenario == 42 || scenario == 44) {
+        scenario == 42 || scenario == 44 || scenario == 45) {
       mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
            "点硬化表");
       importDeck(src, "e07-xy.inp");
@@ -2191,7 +2193,7 @@ $EndElements
       check(data["Steel-B"].points == other &&
                 data["Steel-A"].points == expected,
             "independent edits");
-      if (scenario == 39 || scenario == 44) {
+      if (scenario == 39 || scenario == 44 || scenario == 45) {
         button("xyClose");
         mark("视口 → 创建 → 垂直平铺。新视口 2 继承 "
              "Steel-A，深色标题指示当前视口");
@@ -2207,7 +2209,9 @@ $EndElements
         QFile log(dir + "/xy-views.csv");
         check(log.open(QIODevice::WriteOnly), "write view trace");
         QTextStream trace(&log);
-        if (scenario == 44)
+        if (scenario == 45)
+          trace << "step,id,current,curves,x,y,width,height,minimized\n";
+        else if (scenario == 44)
           trace << "operation-viewport,x,y,width,height\n";
         else
           trace << "step,current,orientation,active,peer,peer_visible\n";
@@ -2225,7 +2229,7 @@ $EndElements
                     otherTitle->isVisible() != hidden &&
                     title->text().startsWith(QString("视口 %1").arg(side + 1)),
                 step);
-          if (scenario != 44)
+          if (scenario != 44 && scenario != 45)
             trace << step << "," << side + 1 << ","
                   << (canvas->orientation() == Qt::Horizontal ? "columns"
                                                               : "rows")
@@ -2241,6 +2245,244 @@ $EndElements
              "MPa，左侧仍为 250 MPa");
         open(plots, plots->actions().last());
         state("separate", 1, b, a);
+        if (scenario == 45) {
+          auto desktop = get("viewportDesktop");
+          auto findPane = [&](int id) {
+            for (auto panel : desktop->findChildren<QWidget *>())
+              if (panel->property("viewportNumber").toInt() == id &&
+                  panel->isVisible())
+                return panel;
+            check(false, "missing viewport " + QString::number(id));
+            return static_cast<QWidget *>(nullptr);
+          };
+          auto observe = [&](QString step, int id, int current,
+                             QStringList names, bool mini = false) {
+            auto panel = findPane(id);
+            auto hdr = panel->findChild<QLabel *>(
+                id == current ? "caeViewportTitle" : "caePeerTitle");
+            auto plot = panel->findChild<QWidget *>(
+                id == current ? "xyChart" : "xyPeerChart");
+            check(hdr && hdr->text().startsWith(QString("视口 %1").arg(id)) &&
+                      plot &&
+                      plot->property("curves").toStringList() == names &&
+                      plot->isVisible() != mini,
+                  step + " plot " + QString::number(id));
+            if (step == "rows" || step == "columns" || step == "rename") {
+              auto image = plot->grab().toImage();
+              auto box = plot->property("plotArea").toRectF();
+              check(box.width() > 40 && box.height() > 30 &&
+                        plot->rect().contains(box.toAlignedRect()),
+                    "plot bounds " + step);
+              auto scale = image.devicePixelRatio();
+              int ink = 0;
+              for (int y = qCeil(box.top() * scale); y < box.bottom() * scale;
+                   ++y)
+                for (int x = qCeil(box.left() * scale); x < box.right() * scale;
+                     ++x) {
+                  auto color = image.pixelColor(x, y);
+                  if (color.blue() > color.red() + 70)
+                    ++ink;
+                }
+              check(ink > 35, "missing curve " + step + QString::number(id));
+            }
+            QRect rect(panel->mapTo(desktop, QPoint()), panel->size());
+            trace << step << "," << id << "," << current << ","
+                  << names.join("+") << "," << rect.x() << "," << rect.y()
+                  << "," << rect.width() << "," << rect.height() << ","
+                  << int(mini) << "\n";
+            return rect;
+          };
+          auto hit = [&](QWidget *widget) {
+            check(widget && widget->isVisible() &&
+                      desktop->childAt(widget->mapTo(
+                          desktop, widget->rect().center())) == widget,
+                  "obscured control");
+            click(widget, widget->rect().center());
+          };
+          mark("视口 → 创建。视口 3 继承当前 "
+               "Steel-B，在管理器中全选，绘制两条曲线");
+          command("viewportCreate");
+          observe("copy", 3, 3, b);
+          open(menu, menu->findChild<QAction *>("xyManagerAction"));
+          list->selectAll();
+          button("xyPlot");
+          button("xyClose");
+          command("tileVertically");
+          auto r1 = observe("columns", 1, 3, a),
+               r2 = observe("columns", 2, 3, b),
+               r3 = observe("columns", 3, 3, ab);
+          check(r1.right() < r2.left() && r2.right() < r3.left() &&
+                    qAbs(r1.width() - r3.width()) <= 2,
+                "three columns");
+          wait(1400);
+          mark("点击中间的视口 2。创建视口 4，改绘 "
+               "Steel-A，水平平铺，核对四幅图的顺序");
+          hit(findPane(2)->findChild<QLabel *>("caePeerTitle"));
+          observe("middle", 2, 2, b);
+          command("viewportCreate");
+          observe("copy", 4, 4, b);
+          open(plots, plots->actions().first());
+          command("tileHorizontally");
+          int prev = -1;
+          for (int i = 1; i <= 4; ++i) {
+            auto r = observe("rows", i, 4, i == 2 ? b : i == 3 ? ab : a);
+            check(r.top() > prev &&
+                      qAbs(r.height() * 4 - desktop->height()) < 24,
+                  "row order");
+            prev = r.bottom();
+          }
+          wait(1120);
+          mark("将视口 2 最小化。选中视口 3，再执行级联。视口 1 和 4 "
+               "按编号排在后方");
+          hit(findPane(2)->findChild<QToolButton *>("peerMinimize"));
+          command("selectViewport3");
+          command("viewportCascade");
+          auto first = observe("cascade", 1, 3, a),
+               fourth = observe("cascade", 4, 3, a),
+               top = observe("cascade", 3, 3, ab);
+          auto icon = observe("cascade", 2, 3, b, true);
+          check(first.topLeft() == QPoint() && fourth.y() > first.y() &&
+                    top.y() > fourth.y() && top.size() == first.size() &&
+                    fourth.size() == top.size() && icon.height() < 60 &&
+                    findPane(3)->isAncestorOf(desktop->childAt(top.center())),
+                "stacking");
+          wait(1250);
+          mark("从视口列表找回视口 2，点还原。把 Steel-B 改名为 "
+               "Steel-C，三号叠图同步更新");
+          command("selectViewport2");
+          hit(get("viewportMinimize"));
+          open(menu, menu->findChild<QAction *>("xyManagerAction"));
+          check(list->selectedItems().size() == 1 &&
+                    list->selectedItems().first()->text() == "Steel-B",
+                "manager selection");
+          button("xyRename");
+          input("xyNewName", "Steel-C");
+          button("xyNameOk");
+          button("xyClose");
+          command("tileVertically");
+          const QStringList c{"Steel-C"}, ac{"Steel-A", "Steel-C"};
+          observe("rename", 1, 2, a);
+          observe("rename", 2, 2, c);
+          observe("rename", 3, 2, ac);
+          observe("rename", 4, 2, a);
+          wait(1200);
+          mark("删除视口 2，核对剩余编号 "
+               "1、3、4。下一视口越过空号，检查循环切换与最大化还原");
+          command("viewportDeleteCurrent");
+          check(!views->findChild<QAction *>("selectViewport2"),
+                "deleted entry");
+          command("selectViewport1");
+          command("viewportNext");
+          observe("next", 3, 3, ac);
+          hit(get("viewportTile"));
+          check(get("caeActivePane")->size() == desktop->size() &&
+                    !findChild<QLabel *>("caePeerTitle")->isVisible(),
+                "maximize three");
+          wait(800);
+          hit(get("viewportTile"));
+          command("viewportPrevious");
+          command("viewportPrevious");
+          observe("wrap", 4, 4, a);
+          mark("从视口 4 删除曲线 Steel-A。视口 1 和 4 返回模型，视口 3 保留 "
+               "Steel-C");
+          open(menu, menu->findChild<QAction *>("xyManagerAction"));
+          button("xyDelete");
+          button("xyDeleteOk");
+          button("xyClose");
+          check(viewer_->isVisible() &&
+                    findPane(1)
+                        ->findChild<QWidget *>("caePeerViewer")
+                        ->isVisible(),
+                "empty plots");
+          observe("prune", 3, 4, c);
+          check(data.size() == 1 && data["Steel-C"].points == other,
+                "source remaining");
+          trace.flush();
+          log.close();
+          wait(1150);
+          unchanged();
+          mark("交换 → MCP "
+               "只读自测，检查原始材料、指派与版本。曲线和窗口只影响显示");
+          module(8);
+          QString reason;
+          check(start_mcp_bridge(0, &reason), "bridge " + reason);
+          {
+            auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+            button("caeExchange");
+            checkBridge();
+            button("caeClose");
+          }
+          unchanged();
+          check(params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+                "assignment");
+          mark("保存后重开，核对三个视口与当前编号。会话曲线不随工程保存");
+          QString path = dir + "/windows.gmp.yaml";
+          check(save_project(path) && load_project(path), "reopen");
+          wait(1100);
+          check(get("caeActivePane")->property("viewportNumber") == 4 &&
+                    canvas->count() == 3 && findPane(1) && findPane(3) &&
+                    !chart->isVisible() &&
+                    !views->findChild<QAction *>("selectViewport2"),
+                "reopened views");
+          command("viewportNext");
+          check(get("caeActivePane")->property("viewportNumber") == 1,
+                "reopened cycle");
+          mark("逐个切换到 3、4、1 并点击适配窗口，在窄视口内完整显示两块网格");
+          for (int id : {3, 4, 1}) {
+            command(QString("selectViewport%1").arg(id));
+            button("stageTool_fit");
+          }
+          mark("联动视口管理器中排除视口 3。旋转视口 1，核对视口 4 跟随，视口 "
+               "3 保持原方向");
+          auto three = findPane(3)->findChild<VtkViewer *>("caePeerViewer");
+          auto four = findPane(4)->findChild<VtkViewer *>("caePeerViewer");
+          for (auto v : {viewer_, three, four})
+            check(v && v->actor_ && v->renderer_->HasViewProp(v->actor_),
+                  "missing actor");
+          auto angle = [](VtkViewer *v) {
+            auto a =
+                v->renderer_->GetActiveCamera()->GetDirectionOfProjection();
+            return QVector3D(a[0], a[1], a[2]);
+          };
+          auto before = angle(three), origin = angle(viewer_);
+          command("linkManager");
+          auto toggleBox = [&](QString name) {
+            auto box = get(name);
+            click(box, QPoint(8, box->height() / 2));
+          };
+          toggleBox("linkEnabled");
+          toggleBox("linkPane3");
+          button("linkOK");
+          viewer_->orbit_camera(34, 8, 1.0);
+          wait(1250);
+          check((angle(viewer_) - origin).length() > .05 &&
+                    (angle(three) - before).length() < 1.e-5 &&
+                    (angle(four) - angle(viewer_)).length() < 1.e-5,
+                "selective linking");
+          for (auto v : {viewer_, three, four}) {
+            auto renderer = v->renderer_;
+            auto size = renderer->GetSize();
+            auto bounds = v->actor_->GetBounds();
+            for (int i = 0; i < 8; ++i) {
+              renderer->SetWorldPoint(bounds[i & 1], bounds[2 + ((i >> 1) & 1)],
+                                      bounds[4 + ((i >> 2) & 1)], 1.);
+              renderer->WorldToDisplay();
+              auto pt = renderer->GetDisplayPoint();
+              check(pt[0] >= 0 && pt[0] < size[0] && pt[1] >= 0 &&
+                        pt[1] < size[1],
+                    "clipped mesh");
+            }
+          }
+          qInfo("E07Z PASS all projected bounding boxes inside the three "
+                "viewports");
+          qInfo("E07Z PASS real VTK actors and selective linking 1 to 4 "
+                "excluding 3");
+          qInfo("E07Z PASS four charts, tiling, minimized exclusion, cascade, "
+                "shared rename and prune, stable numbers, project reopen and "
+                "MCP");
+          qInfo("cae_ui_e07_multi PASS");
+          return;
+        }
         if (scenario == 44) {
           auto desktop = get("viewportDesktop"), front = get("caeActivePane"),
                back = get("caePeerPane");

@@ -1179,15 +1179,20 @@ int main(int argc, char** argv) {
   }
   {
     xy::Plots p;
-    p.current = {"A"};
-    p.peer = p.current;
-    p.current.append("B");
-    p.current.swap(p.peer);
-    CHECK(p.current == QStringList{"A"} && p.peer.size() == 2);
+    p.byView[0] = {"A"};
+    p.byView[1] = p.byView[0];
+    p.byView[0].append("B");
+    p.byView[0].swap(p.byView[1]);
+    CHECK(p.byView[0] == QStringList{"A"} && p.byView[1].size() == 2);
+    p.byView[3] = p.byView[1];
     p.rename("A", "C");
-    CHECK(p.current.first() == "C" && p.peer.first() == "C");
+    CHECK(p.byView[0].first() == "C" && p.byView[1].first() == "C");
     p.prune({{"B", {}}});
-    CHECK(p.current.empty() && p.peer == QStringList{"B"});
+    CHECK(p.byView[0].empty() && p.byView[1] == QStringList{"B"});
+    CHECK(p.byView[3] == QStringList{"B"});
+    p.byView.remove(1);
+    CHECK(p.byView.size() == 2 && p.byView.contains(3));
+    qInfo("E07Z PASS sparse viewport identities, shared rename and prune");
     qInfo("E07U PASS independent plot selection, shared rename and removal");
   }
   {

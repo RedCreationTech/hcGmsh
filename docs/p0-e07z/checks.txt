@@ -1,0 +1,8 @@
+cae_ui_e07_multi
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07Z PASS all projected bounding boxes inside the three viewports
+E07Z PASS real VTK actors and selective linking 1 to 4 excluding 3
+E07Z PASS four charts, tiling, minimized exclusion, cascade, shared rename and prune, stable numbers, project reopen and MCP
+cae_ui_e07_multi PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.41 sec
+E07Z PASS sparse viewport identities, shared rename and prune

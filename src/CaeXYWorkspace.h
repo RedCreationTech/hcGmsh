@@ -70,17 +70,20 @@ class CaeXYWorkspace final : public QObject {
   QMap<QString, xy::Series> curves;
   friend class CaeViewports;
   xy::Plots plots;
-  xy::ChartStyle styles[2];
+  QMap<int, xy::ChartStyle> styles;
   QPointer<QDialog> optionsEditor;
   QAction *axisAction, *chartAction, *legendAction, *curveAction;
   QStringList palette{"#135cb2", "#c53a20", "#007b65",
                       "#793bb1", "#a8630a", "#0d869b"};
   QStringList treeCurves;
   void editChart(bool legend);
-  QWidget *peerView = nullptr, *peerChart = nullptr;
+  struct Display {
+    QWidget *model, *plot;
+  };
+  QMap<int, Display> peers;
   bool exchanging = false;
   int slot = 0;
-  void attachPeer(QWidget *model);
+  QWidget *attachPeer(QWidget *model);
   void renderPlots();
   QString nextName() const;
   QStringList selected() const;
@@ -98,8 +101,8 @@ public:
   void editAxis(int index);
   void editCurve(QString focus = {});
   void editAutoColors();
-  const QStringList &plotted() const { return plots.current; }
-  bool plotting() const { return !plots.current.empty(); }
+  QStringList plotted() const { return plots.byView.value(slot); }
+  bool plotting() const { return !plotted().empty(); }
   const auto &data() const { return curves; }
 };
 } // namespace gmp

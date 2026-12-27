@@ -622,6 +622,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 示例中原材料仍只有一份，指派为 LEFT.BODY RIGHT.BODY。两条会话曲线共用一份源数据。视口位置、遮挡和当前编号请对照[坐标记录](p0-e07y/window-positions.csv)和实录，模型接口不返回这些界面状态。
 
+### AS　多视口共享曲线与材料数据
+
+按 [E07Z 四视口](p0-e07z/verification.md)准备算例，导入后和删除视口 2、删除 Steel-A 后分别核对一次。
+
+> 请调用 cae_session_get，再按当前会话和工程标识调用 cae_model_read，读取 Materials。输出 Steel 的材料条数、block、cae_behavior 中的六行塑性数据和模型版本。检查跨视口编辑是否误改材料，不要执行写操作或提交作业。
+
+预期两次均只有一份 Steel，作用范围为 LEFT.BODY RIGHT.BODY，版本相同。首末屈服应力为 250000000 和 340000000 Pa。视口 3 显示的 Steel-C 是从副本改名的曲线。曲线和窗口不会成为新的材料对象。重开后应重新读取会话标识。窗口编号和内容以[界面记录](p0-e07z/multi.csv)核对。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接
