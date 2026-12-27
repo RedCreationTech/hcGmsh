@@ -1,0 +1,139 @@
+{
+  "movie": "E07Y.mp4",
+  "sha256": "07499964345ec75da6eeaa5b89e6466d59a3c54a843deff820927c5ac5d6bfdd",
+  "groups": [
+    {
+      "id": "cascade",
+      "title": "视口级联与还原",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07Y-01",
+      "group": "cascade",
+      "title": "文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 点硬化表",
+      "start": 0.0,
+      "end": 7.15
+    },
+    {
+      "id": "E07Y-02",
+      "group": "cascade",
+      "title": "右键 → 创建 XY 数据。名称输入 Steel-A，先让 X 和 Y 都取第 2 列，核对提示",
+      "start": 7.15,
+      "end": 11.55
+    },
+    {
+      "id": "E07Y-03",
+      "group": "cascade",
+      "title": "X 取第 2 列塑性应变，Y 取第 1 列屈服应力。确定后检查 6 组数据",
+      "start": 11.55,
+      "end": 14.45
+    },
+    {
+      "id": "E07Y-04",
+      "group": "cascade",
+      "title": "再次创建同名曲线，检查重名拦截。取消创建和材料窗口，已保存的 XY 数据保留在会话中",
+      "start": 14.45,
+      "end": 20.15
+    },
+    {
+      "id": "E07Y-05",
+      "group": "cascade",
+      "title": "切换可视化。工具 → XY 数据 → 绘制 → Steel-A，查看应力与塑性应变曲线",
+      "start": 20.15,
+      "end": 25.35
+    },
+    {
+      "id": "E07Y-06",
+      "group": "cascade",
+      "title": "工具 → XY 数据 → 管理器。复制 Steel-A，重命名副本为 Steel-B",
+      "start": 25.35,
+      "end": 31.35
+    },
+    {
+      "id": "E07Y-07",
+      "group": "cascade",
+      "title": "编辑 Steel-B。将首点的 Y 留空，检查行号。按原行序输入另一组应力，确定",
+      "start": 31.35,
+      "end": 36.6
+    },
+    {
+      "id": "E07Y-08",
+      "group": "cascade",
+      "title": "视口 → 创建 → 垂直平铺。新视口 2 继承 Steel-A，深色标题指示当前视口",
+      "start": 36.6,
+      "end": 40.95
+    },
+    {
+      "id": "E07Y-09",
+      "group": "cascade",
+      "title": "工具 → XY 数据 → 绘制 → Steel-B。核对右侧首点为 220 MPa，左侧仍为 250 MPa",
+      "start": 40.95,
+      "end": 43.45
+    },
+    {
+      "id": "E07Y-10",
+      "group": "cascade",
+      "title": "视口 → 级联。两图等大，当前视口 2 在右下方，视口 1 的标题栏露在左上方",
+      "start": 43.45,
+      "end": 46.05
+    },
+    {
+      "id": "E07Y-11",
+      "group": "cascade",
+      "title": "单击后方视口 1 的标题。前后顺序交换，Steel-A 移到最前，位置保持",
+      "start": 46.05,
+      "end": 48.45
+    },
+    {
+      "id": "E07Y-12",
+      "group": "cascade",
+      "title": "点最小化。视口 1 缩到绘图区左下方。拖动短标题，再点还原",
+      "start": 48.45,
+      "end": 52.65
+    },
+    {
+      "id": "E07Y-13",
+      "group": "cascade",
+      "title": "再次最小化，短标题应回到拖动位置。级联和平铺均只重排视口 2",
+      "start": 52.65,
+      "end": 58.35
+    },
+    {
+      "id": "E07Y-14",
+      "group": "cascade",
+      "title": "从短标题最大化视口 1，随后还原。检查曲线、原窗口大小和位置",
+      "start": 58.35,
+      "end": 61.75
+    },
+    {
+      "id": "E07Y-15",
+      "group": "cascade",
+      "title": "垂直平铺，从右侧非当前视口的标题栏最小化，再还原视口 2",
+      "start": 61.75,
+      "end": 65.95
+    },
+    {
+      "id": "E07Y-16",
+      "group": "cascade",
+      "title": "视口列表选中被遮挡的视口 2。用快捷键切回视口 1，再执行下一视口并还原",
+      "start": 65.95,
+      "end": 77.1
+    },
+    {
+      "id": "E07Y-17",
+      "group": "cascade",
+      "title": "两视口都缩成短标题。还原视口 1，删除另一视口。最后一张图仍可最小化和还原",
+      "start": 77.1,
+      "end": 87.4
+    },
+    {
+      "id": "E07Y-18",
+      "group": "cascade",
+      "title": "交换 → MCP 只读自测。核对两条曲线共用的原材料、指派与模型版本",
+      "start": 87.4,
+      "end": 92.4
+    }
+  ]
+}

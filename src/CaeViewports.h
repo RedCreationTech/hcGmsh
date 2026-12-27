@@ -20,8 +20,9 @@ class CaeViewports final : public QObject {
   QWidget *active, *other = nullptr;
   QLabel *title, *secondary = nullptr;
   VtkViewer *peer = nullptr;
-  QToolButton *toggle;
+
   QAction *maximize, *restoreAction, *deleteCurrent;
+  QAction *nextPane, *previousPane, *paneEntries[2];
   std::function<bool(QString)> activate;
   QString pinned;
   int slot = 0;
@@ -30,6 +31,225 @@ class CaeViewports final : public QObject {
   bool selected = false, busy = false;
   int peerModule = 9;
 
+  // Geometry belongs to the numbered viewport. The editable VTK/XY widgets
+  // can swap roles when the user selects a different title.
+  struct Placement {
+    QRect normal;
+    QPoint icon{-1, -1};
+    bool minimized = false;
+  };
+  Placement positions[2];
+  QWidget *desktop;
+  bool floating = false;
+  int dragging = -1;
+  QPoint pressPoint, dragOrigin;
+  struct Buttons {
+    QToolButton *minimize, *zoom, *remove;
+  };
+  Buttons primary{}, alternate{};
+  void place() {
+    if (!floating)
+      return;
+    auto fit = [this](QRect r) {
+      r.setSize(r.size().boundedTo(desktop->size()));
+      r.moveLeft(qBound(0, r.left(), desktop->width() - r.width()));
+      r.moveTop(qBound(0, r.top(), desktop->height() - r.height()));
+      return r;
+    };
+    const int h = qMax(26, title->sizeHint().height());
+    const int width = qMin(218, desktop->width());
+    auto draw = [&](QWidget *pane, int i) {
+      auto &p = positions[i];
+      const bool mini = p.minimized;
+      auto body = pane->layout()->itemAt(1)->widget();
+      body->setVisible(!mini);
+      QRect r = p.normal;
+      if (mini) {
+        QPoint origin = p.icon;
+        if (origin.x() < 0) {
+          origin = QPoint(0, desktop->height() - h);
+          if (positions[1 - i].minimized && positions[1 - i].icon.x() >= 0 &&
+              QRect(origin, QSize(width, h))
+                  .intersects(QRect(positions[1 - i].icon, QSize(width, h))))
+            origin.ry() -= h + 3;
+          p.icon = origin;
+        }
+        r = QRect(origin, QSize(width, h));
+      }
+      pane->setGeometry(fit(maximized && i == slot ? desktop->rect() : r));
+      pane->setVisible(!maximized || i == slot);
+    };
+    if (!pinned.isEmpty())
+      draw(other, 1 - slot);
+    draw(active, slot);
+    active->raise();
+  }
+  void floatPanes() {
+    if (floating)
+      return;
+    clearPick();
+    // Removing one child immediately expands its neighbour in QSplitter.
+    // Snapshot both rectangles before reparenting either one.
+    positions[slot].normal = active->geometry();
+    if (!pinned.isEmpty())
+      positions[1 - slot].normal = other->geometry();
+    auto move = [this](QWidget *pane) {
+      pane->setParent(desktop);
+      pane->setAutoFillBackground(true);
+      pane->show();
+    };
+    move(active);
+    if (!pinned.isEmpty())
+      move(other);
+    canvas->hide();
+    floating = true;
+  }
+  void dockPanes() {
+    if (!floating)
+      return;
+    floating = false;
+    dragging = -1;
+    auto dock = [&](QWidget *pane) {
+      canvas->addWidget(pane);
+      pane->layout()->itemAt(1)->widget()->show();
+      pane->show();
+    };
+    dock(active);
+    if (other && other->parentWidget() != canvas)
+      dock(other);
+    canvas->insertWidget(slot, active);
+    canvas->show();
+    if (other)
+      other->setVisible(!pinned.isEmpty());
+    canvas->setSizes({500, 500});
+  }
+  void arrange(bool cascade, Qt::Orientation axis) {
+    setMaximized(false);
+    clearPick();
+    bool pair = !pinned.isEmpty();
+    bool all =
+        !positions[slot].minimized && (!pair || !positions[1 - slot].minimized);
+    if (all && (!cascade || !pair)) {
+      dockPanes();
+      canvas->setOrientation(axis);
+      canvas->setSizes({500, 500});
+    } else {
+      floatPanes();
+      int offset = all ? qMax(30, title->sizeHint().height() + 6) : 0;
+      QRect base = desktop->rect().adjusted(0, 0, -offset, -offset);
+      if (!positions[slot].minimized)
+        positions[slot].normal = base.translated(offset, offset);
+      if (pair && !positions[1 - slot].minimized)
+        positions[1 - slot].normal = base;
+      place();
+    }
+    refresh();
+  }
+  void minimizePane(bool current) {
+    const int index = current ? slot : 1 - slot;
+    auto &p = positions[index];
+    if (p.minimized && !current) {
+      changePane();
+      if (slot != index)
+        return;
+    }
+    setMaximized(false);
+    floatPanes();
+    p.minimized = !p.minimized;
+    place();
+    refresh();
+    w->set_project_dirty(true);
+  }
+  Buttons controls(QWidget *pane, QLabel *label, bool current) {
+    auto layout = static_cast<QVBoxLayout *>(pane->layout());
+    layout->removeWidget(label);
+    auto head = new QHBoxLayout;
+    head->setSpacing(0);
+    layout->insertLayout(0, head);
+    head->addWidget(label, 1);
+    auto button = [&](QString id, QString hint, QStyle::StandardPixmap icon) {
+      auto b = new QToolButton(pane);
+      b->setObjectName(id);
+      b->setToolTip(hint);
+      b->setAccessibleName(hint);
+      b->setAutoRaise(true);
+      b->setFixedSize(24, 23);
+      b->setIcon(b->style()->standardIcon(icon));
+      head->addWidget(b);
+      return b;
+    };
+    auto min = button(current ? "viewportMinimize" : "peerMinimize", "最小化",
+                      QStyle::SP_TitleBarMinButton);
+    auto zoom = button(current ? "viewportTile" : "peerMaximize", "最大化",
+                       QStyle::SP_TitleBarMaxButton);
+    auto del = button(current ? "viewportDelete" : "peerDelete", "删除视口",
+                      QStyle::SP_TitleBarCloseButton);
+    connect(min, &QToolButton::clicked, this, [this, current] {
+      if (!busy)
+        minimizePane(current);
+    });
+    connect(zoom, &QToolButton::clicked, this, [this, current] {
+      if (busy)
+        return;
+      if (!current) {
+        auto before = slot;
+        changePane();
+        if (before == slot)
+          return;
+      }
+      if (pinned.isEmpty()) {
+        if (positions[slot].minimized)
+          minimizePane(true);
+        else {
+          // The single-pane shortcut also opens a second model for comparison.
+          if (!w->cae_xy_->plots.current.empty())
+            createViewport(Qt::Horizontal);
+          else {
+            peerModule = w->module_tabs_->currentIndex();
+            tile(Qt::Horizontal, w->inactive_models_.empty()
+                                     ? w->active_model_name_
+                                     : w->inactive_models_.firstKey());
+          }
+          w->set_project_dirty(true);
+        }
+      } else if (maximized)
+        restoreAction->trigger();
+      else
+        maximize->trigger();
+    });
+    connect(del, &QToolButton::clicked, this, [this, current] {
+      if (busy || pinned.isEmpty())
+        return;
+      if (current)
+        deleteCurrent->trigger();
+      else {
+        single();
+        w->set_project_dirty(true);
+      }
+    });
+    return {min, zoom, del};
+  }
+  void syncButtons(Buttons b, int i) {
+    auto update = [](QToolButton *btn, QString label,
+                     QStyle::StandardPixmap icon) {
+      if (btn->accessibleName() == label)
+        return;
+      btn->setAccessibleName(label);
+      btn->setToolTip(label);
+      btn->setIcon(btn->style()->standardIcon(icon));
+    };
+    bool mini = positions[i].minimized;
+    update(b.minimize, mini ? "还原" : "最小化",
+           mini ? QStyle::SP_TitleBarNormalButton
+                : QStyle::SP_TitleBarMinButton);
+    if (maximized && i == slot)
+      update(b.zoom, "还原", QStyle::SP_TitleBarNormalButton);
+    else if (pinned.isEmpty() && !mini)
+      update(b.zoom, "创建并垂直平铺", QStyle::SP_TitleBarUnshadeButton);
+    else
+      update(b.zoom, "最大化", QStyle::SP_TitleBarMaxButton);
+    b.remove->setEnabled(!pinned.isEmpty());
+  }
   static QString camera(VtkViewer *view) {
     auto c = view->renderer_->GetActiveCamera();
     QStringList state;
@@ -133,6 +353,8 @@ class CaeViewports final : public QObject {
         label->setToolTip(Qt::convertFromPlainText(text));
       }
     }
+    if (positions[pos].minimized)
+      text = QString(zh ? "视口 %1" : "Viewport %1").arg(pos + 1);
     label->setText(label->fontMetrics().elidedText(
         text, Qt::ElideMiddle, qMax(80, label->width() - 22)));
     auto bg = current ? (selected ? "#1068a7" : "#50565e") : "#d7dce2";
@@ -396,14 +618,19 @@ class CaeViewports final : public QObject {
     secondary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     secondary->setTextFormat(Qt::PlainText);
     layout->addWidget(secondary);
-    peer = new VtkViewer(other);
+    alternate = controls(other, secondary, false);
+    auto body = new QWidget(other);
+    auto content = new QVBoxLayout(body);
+    content->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(body, 1);
+    peer = new VtkViewer(body);
     peer->setObjectName("caePeerViewer");
     watch(peer);
     peer->control_nav_->parentWidget()->hide();
     peer->set_result_history_enabled(false);
     peer->setMinimumSize(0, 0);
     peer->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-    layout->addWidget(peer, 1);
+    content->addWidget(peer, 1);
     w->cae_xy_->attachPeer(peer);
     canvas->addWidget(other);
   }
@@ -422,6 +649,8 @@ class CaeViewports final : public QObject {
             QString pose = {}) {
     if (!w->database_models().contains(name))
       return;
+    dockPanes();
+    positions[0] = positions[1] = {};
     ensurePeer();
     maximized = false;
     slot = side;
@@ -482,6 +711,12 @@ class CaeViewports final : public QObject {
       return;
     clearPick();
     maximized = on;
+    if (floating) {
+      positions[slot].minimized = false;
+      place();
+      refresh();
+      return;
+    }
     if (on) {
       previousSizes = canvas->sizes();
       other->hide();
@@ -513,7 +748,10 @@ class CaeViewports final : public QObject {
       w->viewer_->apply_viewer_settings(peer->viewer_settings());
     pinned = old;
     slot = 1 - slot;
-    canvas->insertWidget(slot, active);
+    if (floating)
+      place();
+    else
+      canvas->insertWidget(slot, active);
     w->module_tabs_->setCurrentIndex(peerModule);
     peerModule = tab;
     loadPeer(settings, pose);
@@ -531,6 +769,8 @@ class CaeViewports final : public QObject {
   }
   void single() {
     clearPick();
+    dockPanes();
+    positions[0] = positions[1] = {};
     if (other) {
       other->hide();
       peer->clear_stage_data();
@@ -610,6 +850,49 @@ class CaeViewports final : public QObject {
   bool eventFilter(QObject *o, QEvent *e) override {
     if (busy || w->teardown_)
       return false;
+    // Some native menus and tab widgets consume Ctrl+Tab as focus traversal.
+    // Limit the fallback to this workspace, leaving dialogs and popups alone.
+    if (e->type() == QEvent::KeyPress && nextPane->isEnabled() &&
+        !QApplication::activeModalWidget() &&
+        !QApplication::activePopupWidget()) {
+      auto target = qobject_cast<QWidget *>(o);
+      auto key = static_cast<QKeyEvent *>(e);
+      if (target && target->window() == w &&
+          nextPane->shortcuts().contains(QKeySequence(key->keyCombination()))) {
+        nextPane->trigger();
+        return true;
+      }
+    }
+    if (o == desktop && e->type() == QEvent::Resize && floating)
+      place();
+    if (floating && (o == title || o == secondary) && !maximized &&
+        pickingView < 0) {
+      if (e->type() == QEvent::MouseButtonPress) {
+        auto m = static_cast<QMouseEvent *>(e);
+        if (m->button() == Qt::LeftButton) {
+          dragging = o == title ? slot : 1 - slot;
+          pressPoint = m->globalPosition().toPoint();
+          dragOrigin = (o == title ? active : other)->pos();
+        }
+      } else if (e->type() == QEvent::MouseMove && dragging == slot) {
+        auto m = static_cast<QMouseEvent *>(e);
+        if (m->buttons().testFlag(Qt::LeftButton)) {
+          auto point = dragOrigin + m->globalPosition().toPoint() - pressPoint;
+          auto &p = positions[slot];
+          if (p.minimized)
+            p.icon = QPoint(qMax(0, point.x()), point.y());
+          else
+            p.normal.moveTopLeft(point);
+          place();
+          if (p.minimized)
+            p.icon = active->pos();
+          else
+            p.normal.moveTopLeft(active->pos());
+          return true;
+        }
+      } else if (e->type() == QEvent::MouseButtonRelease)
+        dragging = -1;
+    }
     if (pickingView >= 0) {
       if (e->type() == QEvent::KeyPress &&
           static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
@@ -652,6 +935,7 @@ public:
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)
       : QObject(host), w(host), activate(std::move(fn)) {
     canvas = w->findChild<QSplitter *>("caeCanvas");
+    desktop = canvas->parentWidget();
     active = canvas->widget(0);
     title = active->findChild<QLabel *>("caeViewportTitle");
     watch(w->viewer_);
@@ -675,32 +959,24 @@ public:
       else
         w->statusBar()->showMessage("当前支持两个视口", 3500);
     });
+    auto cascade = action("级联", "viewportCascade",
+                          [this] { arrange(true, canvas->orientation()); });
     for (auto axis : {Qt::Horizontal, Qt::Vertical})
       action(axis == Qt::Horizontal ? "垂直平铺" : "水平平铺",
              axis == Qt::Horizontal ? "tileVertically" : "tileHorizontally",
-             [this, axis] {
-               if (!pinned.isEmpty()) {
-                 setMaximized(false);
-                 canvas->setOrientation(axis);
-                 canvas->setSizes({500, 500});
-                 return;
-               }
-               if (!w->cae_xy_->plots.current.empty()) {
-                 createViewport(axis);
-                 return;
-               }
-               peerModule = w->module_tabs_->currentIndex();
-               tile(axis, w->inactive_models_.empty()
-                              ? w->active_model_name_
-                              : w->inactive_models_.firstKey());
-             });
+             [this, axis] { arrange(false, axis); });
     maximize = action("最大化当前视口", "viewportMaximize",
                       [this] { setMaximized(true); });
-    restoreAction = action("还原当前视口", "viewportRestore",
-                           [this] { setMaximized(false); });
+    restoreAction = action("还原当前视口", "viewportRestore", [this] {
+      if (positions[slot].minimized)
+        minimizePane(true);
+      else
+        setMaximized(false);
+    });
     deleteCurrent = action("删除当前视口", "viewportDeleteCurrent", [this] {
       if (pinned.isEmpty())
         return;
+      setMaximized(false);
       const int before = slot;
       changePane();
       if (slot != before)
@@ -721,24 +997,35 @@ public:
     auto manager = menu->addAction("联动视口管理器…");
     manager->setObjectName("linkManager");
     connect(manager, &QAction::triggered, this, [this] { linkDialog(); });
+    menu->addSeparator();
+    auto select = [this](int index) {
+      if (index != slot && !pinned.isEmpty()) {
+        setMaximized(false);
+        changePane();
+      }
+      selected = false;
+      refresh();
+    };
+    auto cycle = [this, select] { select(1 - slot); };
+    nextPane = action("下一视口", "viewportNext", cycle);
+    previousPane = action("上一视口", "viewportPrevious", cycle);
+#ifdef Q_OS_MACOS
+    nextPane->setShortcut(QKeySequence(Qt::META | Qt::Key_Tab));
+#else
+    nextPane->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Tab),
+                            QKeySequence(Qt::CTRL | Qt::Key_F6)});
+#endif
+    menu->addSeparator();
+    for (int i = 0; i < 2; ++i) {
+      auto entry = action(QString("视口 %1").arg(i + 1),
+                          QString("selectViewport%1").arg(i + 1),
+                          [select, i] { select(i); });
+      entry->setCheckable(true);
+      paneEntries[i] = entry;
+    }
     toolbar();
-    toggle = new QToolButton(title->parentWidget());
-    toggle->setObjectName("viewportTile");
-    auto head = new QHBoxLayout;
-    head->setSpacing(0);
-    auto layout = qobject_cast<QVBoxLayout *>(active->layout());
-    layout->removeWidget(title);
-    layout->insertLayout(0, head);
-    head->addWidget(title, 1);
-    head->addWidget(toggle);
-    connect(toggle, &QToolButton::clicked, this, [this, menu] {
-      if (pinned.isEmpty())
-        menu->findChild<QAction *>("tileVertically")->trigger();
-      else if (maximized)
-        restoreAction->trigger();
-      else
-        maximize->trigger();
-    });
+    w->findChild<QToolBar *>("caeViewsBar")->addAction(cascade);
+    primary = controls(active, title, true);
     connect(menu, &QMenu::aboutToShow, this, [=] {
       create->setEnabled(pinned.isEmpty());
     });
@@ -753,12 +1040,16 @@ public:
   void refresh() {
     if (w->teardown_)
       return;
-    toggle->setText(pinned.isEmpty() ? "平铺" : maximized ? "还原" : "最大化");
-    toggle->setToolTip(pinned.isEmpty() ? "垂直平铺"
-                       : maximized      ? "还原当前视口"
-                                        : "最大化当前视口");
+    nextPane->setEnabled(!pinned.isEmpty());
+    previousPane->setEnabled(!pinned.isEmpty());
+    paneEntries[1]->setVisible(!pinned.isEmpty());
+    for (int i = 0; i < 2; ++i)
+      paneEntries[i]->setChecked(i == slot);
+    syncButtons(primary, slot);
+    if (!pinned.isEmpty())
+      syncButtons(alternate, 1 - slot);
     maximize->setEnabled(!pinned.isEmpty() && !maximized);
-    restoreAction->setEnabled(maximized);
+    restoreAction->setEnabled(maximized || positions[slot].minimized);
     deleteCurrent->setEnabled(!pinned.isEmpty());
     caption(title, slot, w->active_model_name_, w->viewer_, true);
     if (!pinned.isEmpty())

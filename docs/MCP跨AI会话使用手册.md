@@ -614,6 +614,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 本例在界面“逐步输入预览”中核对生成的压力片段。通用模型读取不授予写权限，cae_input 的热膨胀棱柱适用范围未变。
 
+### AR　视口重排前后的源数据
+
+复现 [E07Y 视口操作](p0-e07y/verification.md)。导入材料后和关闭视口 2 后分别执行以下只读核对。
+
+> 用 cae_session_get 取得当前会话和项目，再用 cae_model_read 读 Materials。记录模型版本、Steel 的 block 和 cae_behavior。比较操作前后六行应力和塑性应变、材料数与区域引用。不要写模型或提交作业。
+
+示例中原材料仍只有一份，指派为 LEFT.BODY RIGHT.BODY。两条会话曲线共用一份源数据。视口位置、遮挡和当前编号请对照[坐标记录](p0-e07y/window-positions.csv)和实录，模型接口不返回这些界面状态。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

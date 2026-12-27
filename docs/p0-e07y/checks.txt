@@ -1,0 +1,6 @@
+cae_ui_e07_cascade
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+E07Y PASS cascade, stacking, minimized drag memory, arrange exclusion, restore, deletion and MCP
+cae_ui_e07_cascade PASS
+E07U PASS independent XY panes, current selection, tiling, maximize, restore, shared rename, deletion, mixed view and MCP
+cae_ui_e07_dual PASS

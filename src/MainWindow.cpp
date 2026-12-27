@@ -1152,7 +1152,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   stage_toolbar_scroll->setWidget(stage_toolbar_host);
   stage_layout->addWidget(stage_toolbar_scroll);
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
-  auto* canvas = new QSplitter(Qt::Horizontal, stage_host);
+  auto* desktop = new QWidget(stage_host);
+  desktop->setObjectName("viewportDesktop");
+  auto* desktopLayout = new QVBoxLayout(desktop);
+  desktopLayout->setContentsMargins(0, 0, 0, 0);
+  auto* canvas = new QSplitter(Qt::Horizontal, desktop);
+  desktopLayout->addWidget(canvas);
   canvas->setObjectName("caeCanvas");
   canvas->setChildrenCollapsible(false);
   auto* activePane = new QWidget(canvas);
@@ -1167,9 +1172,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   title->setStyleSheet("QLabel#caeViewportTitle {background:#50565e; color:white; padding:3px 8px;}");
   viewportLayout->addWidget(title);
-  viewportLayout->addWidget(center_scroll, 1);
+  auto* viewportBody = new QWidget(activePane);
+  auto* content = new QVBoxLayout(viewportBody);
+  content->setContentsMargins(0, 0, 0, 0);
+  content->addWidget(center_scroll, 1);
+  viewportLayout->addWidget(viewportBody, 1);
   canvas->addWidget(activePane);
-  stage_layout->addWidget(canvas, 1);
+  stage_layout->addWidget(desktop, 1);
 #else
   stage_layout->addWidget(center_scroll, 1);
 #endif
@@ -22241,6 +22250,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e07_cascade", [this, dir] { run_cae_contract(dir, 44); }, this});
   steps.append({"cae_ui_e05_pressure", [this, dir] { run_cae_contract(dir, 43); }, this});
   steps.append({"cae_ui_e07_curves", [this, dir] { run_cae_contract(dir, 42); }, this});
   steps.append({"cae_ui_e07_chart", [this, dir] { run_cae_contract(dir, 41); }, this});

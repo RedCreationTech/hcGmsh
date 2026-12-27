@@ -95,7 +95,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "axes",
                               "chart",
                               "curves",
-                              "pressure"}[scenario],
+                              "pressure",
+                              "cascade"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -127,7 +128,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 43   ? "E05P"
+      qInfo().noquote() << (scenario == 44   ? "E07Y"
+                            : scenario == 43 ? "E05P"
                             : scenario == 42 ? "E07X"
                             : scenario == 41 ? "E07W"
                             : scenario == 40 ? "E07V"
@@ -648,7 +650,7 @@ $EndElements
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
-      scenario == 41 || scenario == 42) {
+      scenario == 41 || scenario == 42 || scenario == 44) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1822,7 +1824,7 @@ $EndElements
       return;
     }
     if (scenario == 38 || scenario == 39 || scenario == 40 || scenario == 41 ||
-        scenario == 42) {
+        scenario == 42 || scenario == 44) {
       mark("文件 → 导入模型。选择 e07-xy.inp，源应力选 MPa。打开 Steel 的 6 "
            "点硬化表");
       importDeck(src, "e07-xy.inp");
@@ -2189,7 +2191,7 @@ $EndElements
       check(data["Steel-B"].points == other &&
                 data["Steel-A"].points == expected,
             "independent edits");
-      if (scenario == 39) {
+      if (scenario == 39 || scenario == 44) {
         button("xyClose");
         mark("视口 → 创建 → 垂直平铺。新视口 2 继承 "
              "Steel-A，深色标题指示当前视口");
@@ -2205,7 +2207,10 @@ $EndElements
         QFile log(dir + "/xy-views.csv");
         check(log.open(QIODevice::WriteOnly), "write view trace");
         QTextStream trace(&log);
-        trace << "step,current,orientation,active,peer,peer_visible\n";
+        if (scenario == 44)
+          trace << "operation-viewport,x,y,width,height\n";
+        else
+          trace << "step,current,orientation,active,peer,peer_visible\n";
         auto state = [&](QString step, int side, QStringList here,
                          QStringList there, bool hidden = false) {
           auto otherTitle = findChild<QLabel *>("caePeerTitle");
@@ -2220,11 +2225,12 @@ $EndElements
                     otherTitle->isVisible() != hidden &&
                     title->text().startsWith(QString("视口 %1").arg(side + 1)),
                 step);
-          trace << step << "," << side + 1 << ","
-                << (canvas->orientation() == Qt::Horizontal ? "columns"
-                                                            : "rows")
-                << "," << here.join("+") << "," << there.join("+") << ","
-                << int(!hidden) << "\n";
+          if (scenario != 44)
+            trace << step << "," << side + 1 << ","
+                  << (canvas->orientation() == Qt::Horizontal ? "columns"
+                                                              : "rows")
+                  << "," << here.join("+") << "," << there.join("+") << ","
+                  << int(!hidden) << "\n";
           wait(950);
         };
         const QStringList a{"Steel-A"}, b{"Steel-B"}, ab{"Steel-A", "Steel-B"};
@@ -2235,6 +2241,163 @@ $EndElements
              "MPa，左侧仍为 250 MPa");
         open(plots, plots->actions().last());
         state("separate", 1, b, a);
+        if (scenario == 44) {
+          auto desktop = get("viewportDesktop"), front = get("caeActivePane"),
+               back = get("caePeerPane");
+          auto traceRect = [&](QString key, QWidget *pane) {
+            QRect r(pane->mapTo(desktop, QPoint()), pane->size());
+            trace << key << "," << r.x() << "," << r.y() << "," << r.width()
+                  << "," << r.height() << "\n";
+            return r;
+          };
+          auto exposed = [&](QWidget *pane, QPoint p) {
+            auto child = desktop->childAt(p);
+            return child && (pane == child || pane->isAncestorOf(child));
+          };
+          auto verify = [&](QString key, int current, bool mini, bool hidden) {
+            auto f = traceRect(key + "-" + QString::number(current), front);
+            auto bRect =
+                traceRect(key + "-" + QString::number(3 - current), back);
+            check(shown() == (current == 1 ? a : b) &&
+                      peer->property("curves").toStringList() ==
+                          (current == 1 ? b : a) &&
+                      chart->isVisible() != mini &&
+                      peer->isVisible() != hidden &&
+                      qobject_cast<QLabel *>(get("caeViewportTitle"))
+                          ->text()
+                          .startsWith(QString("视口 %1").arg(current)) &&
+                      exposed(front, f.center()),
+                  key);
+            wait(1080);
+            return f;
+          };
+          auto hit = [&](QString name) {
+            auto widget = get(name);
+            check(desktop->childAt(widget->mapTo(
+                      desktop, widget->rect().center())) == widget,
+                  "obscured " + name);
+            button(name);
+          };
+          mark("视口 → 级联。两图等大，当前视口 2 在右下方，视口 1 "
+               "的标题栏露在左上方");
+          command("viewportCascade");
+          QRect lower = verify("cascade", 2, false, false),
+                upper = back->geometry();
+          check(upper.size() == lower.size() && lower.x() > upper.x() &&
+                    lower.y() >= get("caePeerTitle")->height() &&
+                    lower.intersects(upper) && exposed(back, {40, 10}),
+                "cascade positions");
+          mark("单击后方视口 1 的标题。前后顺序交换，Steel-A "
+               "移到最前，位置保持");
+          hit("caePeerTitle");
+          check(verify("activate", 1, false, false) == upper &&
+                    back->geometry() == lower,
+                "swap positions");
+          mark("点最小化。视口 1 缩到绘图区左下方。拖动短标题，再点还原");
+          hit("viewportMinimize");
+          auto mini = verify("min", 1, true, false);
+          check(mini.left() == 0 && mini.bottom() == desktop->rect().bottom() &&
+                    mini.height() < 60,
+                "mini position");
+          auto handle = get("caeViewportTitle");
+          auto pos = handle->rect().center(), global = handle->mapToGlobal(pos);
+          const QPoint delta(94, -67);
+          for (auto kind : {QEvent::MouseButtonPress, QEvent::MouseMove,
+                            QEvent::MouseButtonRelease}) {
+            auto point =
+                kind == QEvent::MouseButtonPress ? global : global + delta;
+            QMouseEvent ev(kind, handle->mapFromGlobal(point), point,
+                           kind == QEvent::MouseMove ? Qt::NoButton
+                                                     : Qt::LeftButton,
+                           kind == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                              : Qt::LeftButton,
+                           Qt::NoModifier);
+            QApplication::sendEvent(handle, &ev);
+          }
+          wait(810);
+          check(front->geometry() == mini.translated(delta), "drag mini");
+          hit("viewportMinimize");
+          check(verify("restore", 1, false, false) == upper,
+                "restore original");
+          mark("再次最小化，短标题应回到拖动位置。级联和平铺均只重排视口 2");
+          hit("viewportMinimize");
+          command("viewportCascade");
+          check(verify("exclude", 1, true, false) == mini.translated(delta),
+                "mini retained");
+          command("tileHorizontally");
+          check(verify("tile", 1, true, false) == mini.translated(delta),
+                "tile exclude");
+          mark("从短标题最大化视口 1，随后还原。检查曲线、原窗口大小和位置");
+          hit("viewportTile");
+          check(verify("max", 1, false, true) == desktop->rect(), "maximize");
+          hit("viewportTile");
+          check(verify("unmax", 1, false, false) == upper, "unmaximize");
+          mark("垂直平铺，从右侧非当前视口的标题栏最小化，再还原视口 2");
+          command("tileVertically");
+          state("columns", 0, a, b);
+          hit("peerMinimize");
+          check(!peer->isVisible() && chart->isVisible(), "inactive minimize");
+          wait(1050);
+          mark("视口列表选中被遮挡的视口 2。用快捷键切回视口 "
+               "1，再执行下一视口并还原");
+          command("selectViewport2");
+          verify("fromList", 2, true, false);
+          auto next = views->findChild<QAction *>("viewportNext");
+          check(next && !next->shortcut().isEmpty() &&
+                    views->findChild<QAction *>("selectViewport2")->isChecked(),
+                "list check");
+          auto key = next->shortcut()[0];
+          for (auto kind : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent ev(kind, key.key(), key.keyboardModifiers());
+            QApplication::sendEvent(this, &ev);
+          }
+          wait(600);
+          verify("shortcut", 1, false, true);
+          command("viewportNext");
+          hit("viewportMinimize");
+          verify("peerRestore", 2, false, false);
+          command("tileVertically");
+          state("retile", 1, b, a);
+          mark("两视口都缩成短标题。还原视口 "
+               "1，删除另一视口。最后一张图仍可最小化和还原");
+          hit("viewportMinimize");
+          hit("peerMinimize");
+          check(!chart->isVisible() && !peer->isVisible() &&
+                    !front->geometry().intersects(back->geometry()),
+                "both mini");
+          wait(1000);
+          hit("peerMinimize");
+          verify("bothRestore", 1, false, true);
+          command("viewportPrevious");
+          verify("previous", 2, true, false);
+          hit("viewportDelete");
+          hit("viewportMinimize");
+          check(!chart->isVisible() && !get("viewportDelete")->isEnabled(),
+                "single minimized");
+          hit("viewportMinimize");
+          check(shown() == a && chart->isVisible() && !back->isVisible() &&
+                    !get("viewportDelete")->isEnabled(),
+                "last restored");
+          wait(1000);
+          trace.flush();
+          log.close();
+          unchanged();
+          mark("交换 → MCP 只读自测。核对两条曲线共用的原材料、指派与模型版本");
+          module(8);
+          QString reason;
+          check(start_mcp_bridge(0, &reason), "bridge " + reason);
+          auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+          button("caeExchange");
+          checkBridge();
+          unchanged();
+          check(params("Materials")["block"] == "LEFT.BODY RIGHT.BODY",
+                "assignment");
+          button("caeClose");
+          qInfo("E07Y PASS cascade, stacking, minimized drag memory, arrange "
+                "exclusion, restore, deletion and MCP");
+          qInfo("cae_ui_e07_cascade PASS");
+          return;
+        }
         mark("点击左侧标题栏。管理器全选并绘制，左侧叠图，右侧保留 Steel-B");
         button("caePeerTitle");
         state("select", 0, a, b);
