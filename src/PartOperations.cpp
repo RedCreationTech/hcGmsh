@@ -154,6 +154,7 @@ class PartOperations final : public QWidget {
   int toolMode = machining::Straight;
   double toolValue = 5, toolX = 0, toolY = 0;
   QString loftSection, sweepPath;
+  QVariantList sweepHeights;
   QVariantList loftMiddle, contourLimits;
   double axisAngle = 0, loftTilt = 0;
   bool fixedProfile = false;
@@ -922,8 +923,10 @@ class PartOperations final : public QWidget {
   struct Replay {
     Row *target = nullptr, *last = nullptr, *profileOwner = nullptr;
     const SketchDocument *edited = nullptr;
-    QString parentPreview, repairBase;
-    double repairDistance = 0;
+    QString parentPreview;
+    // Keep the whole uncommitted branch across successive reference repairs.
+    QHash<QString, QVariantMap> repairs;
+    QHash<QString, QString> repairedSketches;
     QHash<Row *, QVariantMap> definitions;
     QStringList parentGroups;
     QList<ModelEdit> edits;
@@ -1714,6 +1717,38 @@ class PartOperations final : public QWidget {
     }
     return {};
   }
+  TopoDS_Wire sweepWire(const SketchDocument &doc) const {
+    auto planar = machining::spine(sketch_sections(doc, true));
+    if (sweepHeights.isEmpty())
+      return planar;
+    // The first segment fixes the section frame. Heights start at vertex 3.
+    std::vector<TopoDS_Shape> lifted;
+    gp_Pnt previous;
+    for (BRepTools_WireExplorer it(planar); it.More(); it.Next()) {
+      auto edge = it.Current();
+      BRepAdaptor_Curve curve(edge);
+      require(curve.GetType() == GeomAbs_Line, "空间折线需要连续直线段");
+      bool reversed = edge.Orientation() == TopAbs_REVERSED;
+      auto a = curve.Value(reversed ? curve.LastParameter()
+                                    : curve.FirstParameter());
+      auto b = curve.Value(reversed ? curve.FirstParameter()
+                                    : curve.LastParameter());
+      if (lifted.empty())
+        previous = a;
+      else {
+        int k = int(lifted.size()) - 1;
+        require(k < sweepHeights.size(), "路径顶点已改变，请重新设置高度");
+        double z = sweepHeights[k].toDouble();
+        require(std::isfinite(z), "路径高度无效");
+        b.SetZ(z);
+      }
+      lifted.push_back(BRepBuilderAPI_MakeEdge(previous, b).Edge());
+      previous = b;
+    }
+    require(int(lifted.size()) == sweepHeights.size() + 1,
+            "路径与高度数量不符");
+    return machining::spine(lifted);
+  }
   QVariantMap extrusionParams() const {
     QVariantMap parameters{
         {"type", operation},
@@ -1737,6 +1772,7 @@ class PartOperations final : public QWidget {
         {"loft_section", loftSection},
         {"loft_middle", loftMiddle},
         {"sweep_path", sweepPath},
+        {"sweep_heights", sweepHeights},
         {"fixed_profile", fixedProfile},
         {"axis_angle", axisAngle},
         {"loft_tilt", loftTilt},
@@ -1777,6 +1813,7 @@ class PartOperations final : public QWidget {
     loftMiddle = d["loft_middle"].toList();
     contourLimits = d["contour_limits"].toList();
     sweepPath = d["sweep_path"].toString();
+    sweepHeights = d["sweep_heights"].toList();
     fixedProfile = d["fixed_profile"].toBool();
     axisAngle = d["axis_angle"].toDouble();
     loftTilt = d["loft_tilt"].toDouble();
@@ -1846,7 +1883,7 @@ class PartOperations final : public QWidget {
     if (toolMode == machining::Guided) {
       SketchDocument doc;
       require(doc.from_yaml_string(sweepPath), "请绘制扫掠路径");
-      path = machining::spine(sketch_sections(doc, true));
+      path = sweepWire(doc);
       GProp_GProps props;
       BRepGProp::LinearProperties(path, props);
       depth = props.Mass();
@@ -2254,6 +2291,10 @@ class PartOperations final : public QWidget {
     if (replay->profileOwner == replay->target && replay->edited) {
       profile = *replay->edited;
       replay->edits << patch(sketch, {{"data", profile.to_yaml_string()}});
+    } else if (replay->repairedSketches.contains(keyOf(replay->target))) {
+      auto yaml = replay->repairedSketches.value(keyOf(replay->target));
+      require(profile.from_yaml_string(yaml), "无法恢复上次重选的轮廓");
+      replay->edits << patch(sketch, {{"data", yaml}});
     } else
       require(profile.from_yaml_string(dataOf(sketch)["data"].toString()),
               "无法读取加工草图");
@@ -2355,8 +2396,8 @@ class PartOperations final : public QWidget {
       }
       if (focus == f)
         values.insert(changed);
-      if (!plan.repairBase.isEmpty() && keyOf(f) == plan.repairBase)
-        values["distance"] = plan.repairDistance;
+      if (f != focus && plan.repairs.contains(keyOf(f)))
+        values.insert(plan.repairs.value(keyOf(f)));
       if (!values.isEmpty())
         plan.edits << patch(f, values);
       d.insert(values);
@@ -2533,8 +2574,9 @@ class PartOperations final : public QWidget {
     progress.show();
     plan.progress = &progress;
     if (repair) {
-      plan.repairBase = failed->base;
-      plan.repairDistance = failed->distance;
+      plan.repairs = failed->repairs;
+      plan.repairedSketches = failed->sketches;
+      plan.repairs.remove(keyOf(focus));
     }
     failed.reset();
     rebuildLabel->setProperty("failedReference", QVariant());
@@ -2572,13 +2614,19 @@ class PartOperations final : public QWidget {
           (changes.contains("distance") || action == "regenerate")) {
         auto recovery = std::make_unique<FailedEdit>();
         recovery->feature = keyOf(plan.target);
-        recovery->base = action == "regenerate" ? QString() : keyOf(focus);
+        recovery->repairs = plan.repairs;
+        recovery->sketches = plan.repairedSketches;
+        if (action == "edit" && plan.target != focus) {
+          recovery->repairs.insert(keyOf(focus), changes);
+          if (source && plan.profileOwner == focus)
+            recovery->sketches.insert(keyOf(focus), source->to_yaml_string());
+        }
         recovery->session = plan.session;
         recovery->owner = owner;
         recovery->point = supportPoint;
         recovery->edgeFailure = plan.broken == Replay::Direction;
         recovery->revision = w->model_session_.revision();
-        recovery->distance = changes["distance"].toDouble();
+
         recovery->parent = shape;
         if (recovery->files.isValid() &&
             QFile::copy(plan.parentPreview, recovery->preview())) {
@@ -2598,6 +2646,11 @@ class PartOperations final : public QWidget {
           failed->edge = findReferenceEdge();
         });
       }
+      rebuildLabel->setProperty("repairCount",
+                                failed ? int(failed->repairs.size()) : 0);
+      if (failed && !failed->repairs.empty())
+        error += QString(" · 已暂存 %1 项上游编辑，重选成功后一起提交")
+                     .arg(failed->repairs.size());
       rebuildLabel->setProperty("failedReference",
                                 failed ? (failed->edgeFailure ? "edge" : "face")
                                        : "feature");
@@ -2619,11 +2672,12 @@ class PartOperations final : public QWidget {
   }
 
   struct FailedEdit {
-    QString feature, base, session, owner;
+    QString feature, session, owner;
+    QHash<QString, QVariantMap> repairs;
+    QHash<QString, QString> sketches;
     gp_Pnt point;
     TopoDS_Edge edge;
     bool edgeFailure = false;
-    double distance = 0;
     qint64 revision = 0;
     TopoDS_Shape parent;
     QTemporaryDir files;
@@ -3218,6 +3272,8 @@ class PartOperations final : public QWidget {
         emit v->sketch_prompt(QString::fromUtf8(e.what()));
         return true;
       }
+      if (sweepPath != w->active_sketch_doc_->to_yaml_string())
+        sweepHeights.clear();
       sweepPath = w->active_sketch_doc_->to_yaml_string();
     } else if (finish) {
       profile = *w->active_sketch_doc_;
@@ -3431,7 +3487,42 @@ class PartOperations final : public QWidget {
     if (toolMode == machining::Guided) {
       SketchDocument doc;
       require(doc.from_yaml_string(sweepPath), "扫掠路径已失效");
-      guide = machining::spine(sketch_sections(doc, true));
+      auto planar = machining::spine(sketch_sections(doc, true));
+      int edges = 0;
+      bool linear = true;
+      for (BRepTools_WireExplorer it(planar); it.More(); it.Next()) {
+        ++edges;
+        linear &= BRepAdaptor_Curve(it.Current()).GetType() == GeomAbs_Line;
+      }
+      if (linear && edges >= 2) {
+        auto heights = new QTableWidget(edges - 1, 1);
+        heights->setObjectName("sweepHeights");
+        heights->setMaximumHeight(120);
+        heights->setHorizontalHeaderLabels({"离开路径草图平面的高度 (mm)"});
+        heights->horizontalHeader()->setStretchLastSection(true);
+        for (int row = 0; row < edges - 1; ++row) {
+          heights->setVerticalHeaderItem(
+              row, new QTableWidgetItem(QString("顶点 %1").arg(row + 3)));
+          auto h = new QDoubleSpinBox;
+          h->setDecimals(5);
+          h->setRange(-1e8, 1e8);
+          h->setValue(sweepHeights.value(row).toDouble());
+          heights->setCellWidget(row, 0, h);
+          connect(h, &QDoubleSpinBox::valueChanged, h,
+                  [this, doc, row, edges](double z) {
+                    while (sweepHeights.size() < edges - 1)
+                      sweepHeights.append(0.);
+                    sweepHeights[row] = z;
+                    safe([&] {
+                      previewSpine =
+                          machining::worldSpine(sweepWire(doc), frame, sign());
+                    });
+                    update();
+                  });
+        }
+        layout->addRow("空间路径", heights);
+      }
+      guide = sweepWire(doc);
     }
     auto updateFields = [=] {
       using namespace machining;
@@ -3483,7 +3574,11 @@ class PartOperations final : public QWidget {
       reverseDepth = second->value();
       flip = reverse->isChecked();
       if (!guide.IsNull())
-        safe([&] { previewSpine = worldSpine(guide, frame, sign()); });
+        safe([&] {
+          SketchDocument doc;
+          require(doc.from_yaml_string(sweepPath), "扫掠路径已失效");
+          previewSpine = worldSpine(sweepWire(doc), frame, sign());
+        });
       layout->setRowVisible(sides, !limit && m == Straight);
       layout->setRowVisible(value, !limit && m != Revolve && m != Guided);
       value->setEnabled(!limit);
@@ -5835,6 +5930,7 @@ class PartOperations final : public QWidget {
       contourLimits.clear();
       fixedProfile = false;
       sweepPath.clear();
+      sweepHeights.clear();
       axisAngle = loftTilt = 0;
       if (toolMode == machining::Thicken)
         toolValue = 1;

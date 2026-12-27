@@ -4405,6 +4405,29 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         check(!attrs(1)["sweep_path"].toString().isEmpty(), "path not stored");
         qInfo("R18B PASS arc sweep closed rejection edit volume");
         undo();
+        mark("绘制连续三段路径，指定第四个顶点离开草图平面 6 mm");
+        shapeAction("cutSweep", 60);
+        tool("line");
+        coord(0, 0);
+        coord(12, 0);
+        coord(22, 8);
+        coord(32, 8);
+        doneTool();
+        doneTool();
+        button("sketchDone");
+        circle(0, 2);
+        button("sketchDone");
+        auto lifts = qobject_cast<QTableWidget *>(formChild("sweepHeights"));
+        check(lifts && lifts->rowCount() == 2, "spatial path table");
+        qobject_cast<QDoubleSpinBox *>(lifts->cellWidget(1, 0))->setValue(6);
+        wait(1200);
+        mark("确认空间折线扫掠，按三段真实长度核对切削体积，撤销返回基体");
+        button("cutOk");
+        verify(1, 360000 - 4 * M_PI * (12 + std::sqrt(164.) + std::sqrt(136.)));
+        check(attrs(1)["sweep_heights"].toList().value(1).toDouble() == 6,
+              "height");
+        undo();
+        qInfo("E02B PASS spatial 3 segment sweep volume undo");
         mark("切削 → 旋转，绕相对 Y 轴偏转 90° 的水平轴切去四分之一圆环");
         shapeAction("cutRevolve", 60);
         tool("rect");
@@ -5646,6 +5669,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 model_tree_->currentItem() == feature(1),
             "failure location " + note->text());
       wait(1050);
+      check(note->property("repairCount").toInt() == 1 &&
+                note->text().contains("已暂存"),
+            "staged branch");
       mark("预览短梁并取消重选，核对原文件、模型版本和作业快照");
       button("reselectSupport");
       wait(700);
@@ -5680,6 +5706,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "branch persistence");
       wait(750);
       mcpCheck();
+      qInfo("E02B PASS branch staged rebind rollback commit reload");
       qInfo("R16 PASS cancellation siblings multi-select edge face repair "
             "stable IDs job snapshot MCP");
       mark("重开 250 mm 链式模型，核对旧分支未写回原工程");

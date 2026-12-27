@@ -1,0 +1,23 @@
+part_ui_c_rebuild
+R16 PASS MCP editor_busy and unchanged revision during cancellation
+R16B PASS mixed shell dual parents rename save reopen tree cascade retained ID
+MCP 只读自测通过 · 握手、工具清单、会话和 30 个对象一致 · 版本 26
+R16 PASS undo keep changes automatic resume
+MCP 只读自测通过 · 握手、工具清单、会话和 34 个对象一致 · 版本 34
+E02B PASS branch staged rebind rollback commit reload
+R16 PASS cancellation siblings multi-select edge face repair stable IDs job snapshot MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 18
+R03 PASS parents cascade suppress resume save deferred delete MCP
+part_ui_c_rebuild PASS depth 200 -> 60 rejected -> 240 -> 250 final base volume 500000.000000 QList(Cell_8ca074597e08_1)
+part_ui_r18_profiles
+R18B PASS arc sweep closed rejection edit volume
+E02B PASS spatial 3 segment sweep volume undo
+R18B PASS horizontal revolve
+R18B PASS curved thickening zero rollback volume
+R18B PASS cone extension shared interface undo
+R18B PASS two contour next faces 60 68
+R18B PASS 3 sections insert remove reload edit volume
+E02 PASS inclined loft 15 degrees bounds reload
+MCP 只读自测通过 · 握手、工具清单、会话和 24 个对象一致 · 版本 20
+MCP PASS readonly dry_run create replay stale_revision remove reread
+part_ui_r18_profiles PASS

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E02B · 分支修复与空间折线扫掠 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E02B</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E02B · 分支修复与空间折线扫掠</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E02B.mp4", "sha256": "5e39875c5b1c5a17925ec029f4cfedb1073248e75bb5cb4fc0d0fa3937d6431a", "groups": [{"id": "rebuild", "title": "分支恢复", "start": 0.0}, {"id": "cuts", "title": "空间路径", "start": 211.55}], "rows": [{"id": "E02B-01", "group": "rebuild", "title": "创建工字梁，准备验证特征依赖与重建", "start": 0.0, "end": 2.4}, {"id": "E02B-02", "group": "rebuild", "title": "绘制 12 边工字形截面，拉伸 200 mm", "start": 2.4, "end": 16.25}, {"id": "E02B-03", "group": "rebuild", "title": "形状 → 切削 → 拉伸，选取腹板平面和竖直参考边", "start": 16.25, "end": 18.95}, {"id": "E02B-04", "group": "rebuild", "title": "在局部草图中画半径 10 mm 的圆", "start": 18.95, "end": 21.35}, {"id": "E02B-05", "group": "rebuild", "title": "核对深度、反向箭头与到指定面的拾取时机", "start": 21.35, "end": 24.85}, {"id": "E02B-06", "group": "rebuild", "title": "选择贯穿，检查通孔与所属部件", "start": 24.85, "end": 29.5}, {"id": "E02B-07", "group": "rebuild", "title": "工具 → 切分 → 体，使用点和法向定义平面", "start": 29.5, "end": 34.05}, {"id": "E02B-08", "group": "rebuild", "title": "创建切分，核对一个部件中的两个独立体域", "start": 34.05, "end": 36.45}, {"id": "E02B-09", "group": "rebuild", "title": "属性模块中分别创建铜和钢材料与均质实体截面", "start": 36.45, "end": 45.45}, {"id": "E02B-10", "group": "rebuild", "title": "选中第一个体，中键结束选择，指派铜截面", "start": 45.45, "end": 49.3}, {"id": "E02B-11", "group": "rebuild", "title": "选择另一个体并指派钢截面，检查两个体组", "start": 49.3, "end": 56.05}, {"id": "E02B-12", "group": "rebuild", "title": "装配经过开孔和切分的工字梁，保存工程", "start": 56.05, "end": 59.15}, {"id": "E02B-13", "group": "rebuild", "title": "点选工字梁，沿 X 正向按 120 mm 间距放置两个实例", "start": 59.15, "end": 62.65}, {"id": "E02B-14", "group": "rebuild", "title": "重开工程，复核两组材料和截面引用", "start": 62.65, "end": 67.05}, {"id": "E02B-15", "group": "rebuild", "title": "试改为 60 mm，使腹板孔失去支承面，检查失败回退", "start": 67.05, "end": 72.15}, {"id": "E02B-16", "group": "rebuild", "title": "从失败提示重新编辑，改为 240 mm，重放切削和切分", "start": 72.15, "end": 81.1}, {"id": "E02B-17", "group": "rebuild", "title": "另存并重开，复核孔、体域、截面、实例与新网格", "start": 81.1, "end": 83.8}, {"id": "E02B-18", "group": "rebuild", "title": "双击切削与切分，核对父特征、终止条件及平面后取消", "start": 83.8, "end": 86.5}, {"id": "E02B-19", "group": "rebuild", "title": "显示基础特征的子项，确认贯穿孔与切分的依赖顺序", "start": 86.5, "end": 89.8}, {"id": "E02B-20", "group": "rebuild", "title": "尝试删除切削，核对下游切分受影响，选择取消", "start": 89.8, "end": 92.75}, {"id": "E02B-21", "group": "rebuild", "title": "抑制切削及其子项，恢复无孔工字梁", "start": 92.75, "end": 97.7}, {"id": "E02B-22", "group": "rebuild", "title": "重开后只恢复父特征，孔恢复、切分保持抑制", "start": 97.7, "end": 100.75}, {"id": "E02B-23", "group": "rebuild", "title": "再次抑制父项，直接恢复子项，复核父项自动恢复和原体域标识", "start": 100.75, "end": 107.9}, {"id": "E02B-24", "group": "rebuild", "title": "关闭确定时重新生成，暂存 250 mm，原网格保持不变", "start": 107.9, "end": 110.45}, {"id": "E02B-25", "group": "rebuild", "title": "重建中取消，核对临时结果丢弃、原网格与待生成参数保留", "start": 110.45, "end": 112.85}, {"id": "E02B-26", "group": "rebuild", "title": "特征 → 重新生成，检查体积和原截面指派", "start": 112.85, "end": 116.2}, {"id": "E02B-27", "group": "rebuild", "title": "在测试副本中载入同父分支，孔与切分分别依赖基本拉伸", "start": 116.2, "end": 118.6}, {"id": "E02B-28", "group": "rebuild", "title": "同时选中孔与切分，预览删除影响和关联实例，再取消", "start": 118.6, "end": 122.4}, {"id": "E02B-29", "group": "rebuild", "title": "批量抑制两个分支，仅恢复切分，检查孔仍被抑制", "start": 122.4, "end": 131.0}, {"id": "E02B-30", "group": "rebuild", "title": "恢复切削，在两条分支汇合后将其中一个体转为壳，保留另一实体", "start": 131.0, "end": 139.0}, {"id": "E02B-31", "group": "rebuild", "title": "测试副本重命名切削，保存重开，显示转壳的父特征并检查树中高亮", "start": 139.0, "end": 145.0}, {"id": "E02B-32", "group": "rebuild", "title": "抑制切削，检查转壳随之抑制，另一条切分分支仍有效", "start": 145.0, "end": 149.6}, {"id": "E02B-33", "group": "rebuild", "title": "直接恢复转壳，自动恢复父项，检查保留的体域和历史作业", "start": 149.6, "end": 153.7}, {"id": "E02B-34", "group": "rebuild", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 153.7, "end": 157.1}, {"id": "E02B-35", "group": "rebuild", "title": "删除转壳，核对两个体域恢复，抑制切分准备检查失效引用", "start": 157.1, "end": 166.1}, {"id": "E02B-36", "group": "rebuild", "title": "测试原定向边锚点在 220 mm 的分支，缩短至 150 mm，仅定向边失效", "start": 166.1, "end": 170.5}, {"id": "E02B-37", "group": "rebuild", "title": "保留 150 mm 更改，自动抑制失败项，手工抑制的分支仍保持原状", "start": 170.5, "end": 172.9}, {"id": "E02B-38", "group": "rebuild", "title": "改回 250 mm，自动恢复孔，保留手工抑制的切分", "start": 172.9, "end": 176.55}, {"id": "E02B-39", "group": "rebuild", "title": "延迟提交 150 mm 失败，撤销更改并清除未生成参数", "start": 176.55, "end": 181.75}, {"id": "E02B-40", "group": "rebuild", "title": "缩短至 60 mm，定位失效特征和原支承点，保持上次成功几何", "start": 181.75, "end": 185.95}, {"id": "E02B-41", "group": "rebuild", "title": "预览短梁并取消重选，核对原文件、模型版本和作业快照", "start": 185.95, "end": 188.35}, {"id": "E02B-42", "group": "rebuild", "title": "重新拾取腹板与竖边，保留原孔草图，确认重建 60 mm 短梁", "start": 188.35, "end": 194.5}, {"id": "E02B-43", "group": "rebuild", "title": "另存重开，复核分支、旧作业快照及未改实例的标识", "start": 194.5, "end": 196.9}, {"id": "E02B-44", "group": "rebuild", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 196.9, "end": 199.9}, {"id": "E02B-45", "group": "rebuild", "title": "重开 250 mm 链式模型，核对旧分支未写回原工程", "start": 199.9, "end": 202.3}, {"id": "E02B-46", "group": "rebuild", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 202.3, "end": 205.4}, {"id": "E02B-47", "group": "rebuild", "title": "在测试副本确认级联删除，核对仅保留基础拉伸", "start": 205.4, "end": 211.55}, {"id": "E02B-48", "group": "cuts", "title": "创建实体部件，进入内嵌草图", "start": 211.55, "end": 213.95}, {"id": "E02B-49", "group": "cuts", "title": "绘制矩形，建立 100 × 60 × 60 mm 实体", "start": 213.95, "end": 220.0}, {"id": "E02B-50", "group": "cuts", "title": "形状 → 切削 → 扫掠，选择顶面基准并先绘制路径", "start": 220.0, "end": 224.5}, {"id": "E02B-51", "group": "cuts", "title": "试用闭合圆，确认停留在路径草图。撤销后改画半径 15 的四分之一圆弧", "start": 224.5, "end": 230.5}, {"id": "E02B-52", "group": "cuts", "title": "沿起点法平面绘制半径 3 的截面，回编路径，核对两个草图各自保留", "start": 230.5, "end": 234.4}, {"id": "E02B-53", "group": "cuts", "title": "保持截面与路径法线的夹角，完成弯孔。按弧长与截面积核算去料量", "start": 234.4, "end": 238.25}, {"id": "E02B-54", "group": "cuts", "title": "绘制连续三段路径，指定第四个顶点离开草图平面 6 mm", "start": 238.25, "end": 250.7}, {"id": "E02B-55", "group": "cuts", "title": "确认空间折线扫掠，按三段真实长度核对切削体积，撤销返回基体", "start": 250.7, "end": 255.55}, {"id": "E02B-56", "group": "cuts", "title": "切削 → 旋转，绕相对 Y 轴偏转 90° 的水平轴切去四分之一圆环", "start": 255.55, "end": 266.15}, {"id": "E02B-57", "group": "cuts", "title": "实体 → 壳加厚，画半径 10 的半圆弧，向上拉伸 6 mm", "start": 266.15, "end": 275.75}, {"id": "E02B-58", "group": "cuts", "title": "零厚度被拒绝，改为 2 mm，创建曲面薄壁后检查体积并撤销", "start": 275.75, "end": 279.75}, {"id": "E02B-59", "group": "cuts", "title": "切削 → 拉伸，设置负 5° 拔模，制作深 6 mm 的锥形盲孔", "start": 279.75, "end": 292.2}, {"id": "E02B-60", "group": "cuts", "title": "工具 → 切分 → 体 → 延伸面，选择圆锥孔壁并核对分区", "start": 292.2, "end": 301.4}, {"id": "E02B-61", "group": "cuts", "title": "确认两域共享界面与体积守恒，连续撤销切分和盲孔", "start": 301.4, "end": 304.2}, {"id": "E02B-62", "group": "cuts", "title": "建立两个同轴圆形凸台，分别保留半径 6 与 5 的截面", "start": 304.2, "end": 322.5}, {"id": "E02B-63", "group": "cuts", "title": "从底面画两个圆并翻向，终止方式选到下一面，各自寻找最近有效面", "start": 322.5, "end": 343.95}, {"id": "E02B-64", "group": "cuts", "title": "中心孔终止于 68 mm，偏心孔终止于 60 mm。撤销后恢复两级凸台", "start": 343.95, "end": 346.35}, {"id": "E02B-65", "group": "cuts", "title": "实体 → 放样，起始半径 4，终止半径 6，插入中间截面", "start": 346.35, "end": 356.1}, {"id": "E02B-66", "group": "cuts", "title": "在列表前插另一截面后移除，保留半径 5 的等距中间截面", "start": 356.1, "end": 361.0}, {"id": "E02B-67", "group": "cuts", "title": "保存重开，双击放样特征，将高度由 8 改为 12 mm，核对三个截面和再生体积", "start": 361.0, "end": 369.55}, {"id": "E02B-68", "group": "cuts", "title": "编辑放样终止截面，绕局部 X 轴倾斜 15°，核对非平行端面高度", "start": 369.55, "end": 374.7}, {"id": "E02B-69", "group": "cuts", "title": "重开非平行截面放样，确认角度和实体边界未变", "start": 374.7, "end": 377.1}, {"id": "E02B-70", "group": "cuts", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 377.1, "end": 380.25}, {"id": "E02B-71", "group": "cuts", "title": "隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料", "start": 380.25, "end": 382.75}]}, docs={"rebuild": "<h1 id=\"e02b--分支修复与空间折线扫掠\">E02B · 分支修复与空间折线扫掠<\/h1>\n<p><a href=\"index.html\">操作实录<\/a> · <a href=\"checks.txt\">测试摘要<\/a> · <a href=\"../p0-e02/verification.md\">首批验收<\/a><\/p>\n<p>参考 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm\">Abaqus/CAE 特征再生<\/a>。本次针对模型已变化后继续重选及保留原工程的行为。使用本机原生工程，不涉及改写客户数据。<\/p>\n<ol type=\"1\">\n<li>工字梁 → 切削 → 切分。切换父子分支并抑制，检查手工抑制和自动抑制的区别。缩短至 60 mm 使原支承面失效，记录上游暂存数。取消重选后检查版本、网格、历史快照。重新选择腹板和竖边，确定后另存重开，核对原实例、下游分支与 MCP 只读状态。按稳定 ID 暂存上游属性和已修复草图，仅在最终重建成功时提交。多次连续失败和任意曲面重绑还需客户长链样件。<\/li>\n<li>形状 → 切削 → 扫掠，依次画 (0,0)、(12,0)、(22,8)、(32,8)。中键完成，画半径 2 mm 圆，编辑空间路径第四顶点高度为 6 mm。首段确定法向，其余顶点沿草图平面法线偏移。确认后检查 BREP 体积等于 360000 − 4π(12 + √164 + √136) mm³。撤销后恢复基体原网格。仅支持连续直线构成的空间折线，尚未覆盖任意三维曲线或导向面。<\/li>\n<\/ol>\n<p>复测用例为 <code>part_ui_c_rebuild<\/code> 和 <code>part_ui_r18_profiles<\/code>。按 E02 的录制方法运行，将各自日志保存到截图目录。使用 <code>python3 -B tools/record_cae_batch.py E02B part_ui_c_rebuild=分支恢复=目录1 part_ui_r18_profiles=空间路径=目录2<\/code>。<\/p>\n", "cuts": "<h1 id=\"e02b--分支修复与空间折线扫掠\">E02B · 分支修复与空间折线扫掠<\/h1>\n<p><a href=\"index.html\">操作实录<\/a> · <a href=\"checks.txt\">测试摘要<\/a> · <a href=\"../p0-e02/verification.md\">首批验收<\/a><\/p>\n<p>参考 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm\">Abaqus/CAE 特征再生<\/a>。本次针对模型已变化后继续重选及保留原工程的行为。使用本机原生工程，不涉及改写客户数据。<\/p>\n<ol type=\"1\">\n<li>工字梁 → 切削 → 切分。切换父子分支并抑制，检查手工抑制和自动抑制的区别。缩短至 60 mm 使原支承面失效，记录上游暂存数。取消重选后检查版本、网格、历史快照。重新选择腹板和竖边，确定后另存重开，核对原实例、下游分支与 MCP 只读状态。按稳定 ID 暂存上游属性和已修复草图，仅在最终重建成功时提交。多次连续失败和任意曲面重绑还需客户长链样件。<\/li>\n<li>形状 → 切削 → 扫掠，依次画 (0,0)、(12,0)、(22,8)、(32,8)。中键完成，画半径 2 mm 圆，编辑空间路径第四顶点高度为 6 mm。首段确定法向，其余顶点沿草图平面法线偏移。确认后检查 BREP 体积等于 360000 − 4π(12 + √164 + √136) mm³。撤销后恢复基体原网格。仅支持连续直线构成的空间折线，尚未覆盖任意三维曲线或导向面。<\/li>\n<\/ol>\n<p>复测用例为 <code>part_ui_c_rebuild<\/code> 和 <code>part_ui_r18_profiles<\/code>。按 E02 的录制方法运行，将各自日志保存到截图目录。使用 <code>python3 -B tools/record_cae_batch.py E02B part_ui_c_rebuild=分支恢复=目录1 part_ui_r18_profiles=空间路径=目录2<\/code>。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const initial=Math.max(0,rows.findIndex(r=>location.hash==='#'+r.id));
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>
