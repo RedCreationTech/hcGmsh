@@ -412,6 +412,7 @@ vtkSmartPointer<vtkUnstructuredGrid> BuildGridFromCurrentGmshModel() {
     }
 
     auto points = vtkSmartPointer<vtkPoints>::New();
+    points->SetDataTypeToDouble();
     points->SetNumberOfPoints(static_cast<vtkIdType>(node_tags.size()));
     std::unordered_map<std::size_t, vtkIdType> id_map;
     id_map.reserve(node_tags.size());

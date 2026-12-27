@@ -1565,6 +1565,16 @@ class CaeWorkspace : public QObject {
                                    ? parts.value(j)
                                    : (j == axis ? scalar : QString()));
     }
+    auto setMode = std::make_shared<bool>(p.contains("node_set"));
+    auto setPicker =
+        choice(f, "节点集", "caeLoadNodeSet", w->mesh_snapshot_.group_names(0),
+               p.value("node_set").toString());
+    if (!*setMode ||
+        p.value("node_mesh_sha256") != w->mesh_snapshot_.mesh_sha256)
+      setPicker->setCurrentIndex(-1);
+    auto usingSet = [=] {
+      return *setMode && types[kind->currentIndex()] == "Concentrated";
+    };
     auto nodePosition = [=](QString text) {
       bool valid = false;
       auto tag = text.toLongLong(&valid);
@@ -1606,15 +1616,23 @@ class CaeWorkspace : public QObject {
       return items;
     };
     auto paint = [=] {
+      if (usingSet()) {
+        colorRegions(setPicker->currentText(), "", true, false, false, true);
+        return;
+      }
       colorRegions(zone->currentText(), "", !surface(), false, false, nodal());
     };
     connect(zone, &QComboBox::currentIndexChanged, box, paint);
+    connect(setPicker, &QComboBox::currentIndexChanged, box, paint);
     auto a = line(l);
+    auto sets = button(a, "集合…", "caeLoadSets", [] {});
     auto back = button(a, "上一步", "caeBack", [] {});
     auto next = button(a, "继续…", "caeContinue", [] {});
     auto ok = button(a, "确定", "caeOK", [=] {
-      if (step->currentIndex() < 0 || zone->currentIndex() < 0) {
-        notice("请先选择分析步与有效物理组");
+      if (step->currentIndex() < 0 ||
+          (usingSet() ? setPicker : zone)->currentIndex() < 0) {
+        notice(usingSet() ? "请返回上一步，重新选择有效节点集"
+                          : "请先选择分析步与有效物理组");
         return;
       }
       auto type = types[kind->currentIndex()];
@@ -1691,14 +1709,21 @@ class CaeWorkspace : public QObject {
         patch.remove("variable");
         patch.remove("value");
         patch["components"] = vector.join(" ");
-        patch["node_a"] = firstNode->text();
-        patch["point"] = nodePosition(firstNode->text());
+        if (usingSet()) {
+          patch.remove("block");
+          patch["node_set"] = setPicker->currentText();
+          patch["node_targets"] = nodeSetTargets(setPicker->currentText());
+          patch["node_mesh_sha256"] = w->mesh_snapshot_.mesh_sha256;
+        } else {
+          patch["node_a"] = firstNode->text();
+          patch["point"] = nodePosition(firstNode->text());
+        }
         if (type == "Moment") {
           patch["node_b"] = secondNode->text();
           patch["point_b"] = nodePosition(secondNode->text());
         }
         QString problem;
-        step_view::pointSources(patch, &problem);
+        step_view::pointSources(patch, &problem, &w->mesh_snapshot_);
         if (!problem.isEmpty()) {
           notice(problem);
           return;
@@ -1712,9 +1737,10 @@ class CaeWorkspace : public QObject {
         }
         patch["component"] = QString::number(i);
       }
-      for (auto key : {"components", "node_a", "node_b", "point", "point_b",
-                       "block", "boundary", "variable", "value", "factor",
-                       "function", "amplitude_scale", "component"})
+      for (auto key : {"components", "node_set", "node_targets",
+                       "node_mesh_sha256", "node_a", "node_b", "point",
+                       "point_b", "block", "boundary", "variable", "value",
+                       "factor", "function", "amplitude_scale", "component"})
         if (!patch.contains(key))
           patch[key] = QVariant();
       storeAt(k, old, n->text().trimmed(), base, patch,
@@ -1732,7 +1758,11 @@ class CaeWorkspace : public QObject {
       f->setRowVisible(categories, i == 0);
       auto type = types[kind->currentIndex()];
       bool fixed = type == "Encastre" || type.endsWith("sym");
-      f->setRowVisible(zone, i > 0);
+      sets->setVisible(i == 1 && type == "Concentrated");
+      sets->setText(usingSet() ? "返回视口选取" : "集合…");
+      f->setRowVisible(setPicker, i > 0 && usingSet());
+      setPicker->setEnabled(i == 1);
+      f->setRowVisible(zone, i > 0 && !usingSet());
       f->setRowVisible(var, i == 2 && !fixed && type != "PressureAction" &&
                                 !pointLoad());
       for (int j = 0; j < 3; j++) {
@@ -1747,14 +1777,14 @@ class CaeWorkspace : public QObject {
       f->setRowVisible(value, i == 2 && !fixed);
       f->setRowVisible(amp,
                        i == 2 && !fixed && type != "NeumannBC" && !pointLoad());
-      f->setRowVisible(firstNode, i > 0 && pointLoad());
+      f->setRowVisible(firstNode, i > 0 && pointLoad() && !usingSet());
       f->setRowVisible(secondNode, i > 0 && type == "Moment");
       if (pointLoad())
         amp->setCurrentIndex(0);
       back->setVisible(i > 0 && (i == 2 || old.isEmpty()));
       next->setVisible(i != 2);
       ok->setVisible(i == 2);
-      next->setText(i == 1 ? "完成" : "继续…");
+      next->setText(i == 1 && !usingSet() ? "完成" : "继续…");
       if (i == 0) {
         clearActors();
         notice("选择分析步、类别和类型，单击继续选择区域。");
@@ -1768,9 +1798,13 @@ class CaeWorkspace : public QObject {
           else if (type == "Pressure" || type == "Gravity" || pointLoad())
             var->setText("disp_z");
         }
-        picking = zone;
+        picking = usingSet() ? nullptr : zone;
         paint();
-        if (pointLoad()) {
+        if (usingSet())
+          notice(setPicker->count()
+                     ? "选择已有节点集，确认高亮节点后单击继续。"
+                     : "当前网格没有可用节点集，请返回视口选取。");
+        else if (pointLoad()) {
           pickNode = firstNode;
           notice(type == "Moment"
                      ? "依次点取两个节点作为力臂，中键完成。也可输入编号。"
@@ -1788,6 +1822,11 @@ class CaeWorkspace : public QObject {
         notice(type == "Moment"
                    ? "全局 CM1、CM2、CM3 · "
                      "力矩须垂直于两节点力臂。空白为零，按恒定等效力偶施加。"
+               : usingSet()
+                   ? QString("对集合内每个节点分别施加 CF1、CF2、CF3，共 %1 "
+                             "个节点。空白为零。")
+                         .arg(w->mesh_snapshot_.group(setPicker->currentText())
+                                  .element_count)
                : type == "Concentrated"
                    ? "全局 CF1、CF2、CF3 · 空白为零，按恒定集中力施加。"
                : type == "Gravity"
@@ -1810,15 +1849,71 @@ class CaeWorkspace : public QObject {
         notice("当前求解器没有此类型的输入映射，无法继续");
         return;
       }
-      if (*phase == 1 && zone->currentIndex() < 0) {
-        notice("没有有效区域");
+      if (*phase == 1 && (usingSet() ? setPicker : zone)->currentIndex() < 0) {
+        notice(usingSet() ? "请选择有效节点集" : "没有有效区域");
         return;
       }
       page(*phase + 1);
     };
+    connect(sets, &QPushButton::clicked, box, [=] {
+      *setMode = !*setMode;
+      page(1);
+    });
     connect(next, &QPushButton::clicked, box, advance);
     connect(back, &QPushButton::clicked, box, [=] { page(*phase - 1); });
     page(old.isEmpty() ? 0 : 2);
+  }
+  // Region overlays share the mesh point IDs. A point on two different
+  // material blocks needs explicit disambiguation before it can be loaded.
+  QVariantMap nodeSetTargets(const QString &name) const {
+    auto mesh = v->mesh_grid_;
+    if (!mesh ||
+        QFileInfo(v->current_file()) != QFileInfo(w->mesh_snapshot_.mesh_path))
+      return {};
+    auto tags = mesh->GetPointData()->GetArray("node_tag");
+    if (!tags)
+      return {};
+    QHash<vtkIdType, QString> members;
+    for (auto actor : overlays) {
+      if (targets.value(actor) != name)
+        continue;
+      auto cells = actor->GetMapper()->GetInput();
+      for (vtkIdType i = 0; i < cells->GetNumberOfCells(); ++i) {
+        auto ids = cells->GetCell(i)->GetPointIds();
+        if (ids->GetNumberOfIds() != 1)
+          return {};
+        members.insert(ids->GetId(0), QString());
+      }
+    }
+    for (auto actor : overlays) {
+      auto block = targets.value(actor);
+      if (!w->mesh_snapshot_.has_group(block, w->mesh_snapshot_.mesh_dim))
+        continue;
+      auto cells = actor->GetMapper()->GetInput();
+      for (vtkIdType i = 0; i < cells->GetNumberOfCells(); ++i) {
+        auto ids = cells->GetCell(i)->GetPointIds();
+        for (vtkIdType j = 0; j < ids->GetNumberOfIds(); ++j) {
+          auto member = members.find(ids->GetId(j));
+          if (member == members.end())
+            continue;
+          if (!member->isEmpty() && *member != block)
+            return {};
+          *member = block;
+        }
+      }
+    }
+    QVariantMap result;
+    for (auto it = members.cbegin(); it != members.cend(); ++it) {
+      double x[3];
+      mesh->GetPoint(it.key(), x);
+      auto point = QString("%1 %2 %3")
+                       .arg(x[0], 0, 'g', 17)
+                       .arg(x[1], 0, 'g', 17)
+                       .arg(x[2], 0, 'g', 17);
+      result.insert(QString::number(qint64(tags->GetTuple1(it.key()))),
+                    QVariantMap{{"point", point}, {"block", it.value()}});
+    }
+    return result;
   }
   void colorRegions(QString first, QString second, bool volume,
                     bool includeEmbedded = false, bool contact = false,
@@ -1832,6 +1927,25 @@ class CaeWorkspace : public QObject {
          dims = mesh->GetCellData()->GetArray("phys_dim");
     if (!tags || !dims)
       return;
+    // Gmsh may put a point entity in several physical groups. A single
+    // phys_id per VTK cell cannot encode overlapping INP node sets.
+    QJsonObject importedSets;
+    QHash<int, vtkIdType> pointIds;
+    if (includeNodes && !w->mesh_snapshot_.mesh_sha256.isEmpty()) {
+      for (auto item : rows("Mesh")) {
+        auto info = data(item);
+        if (info.value("inp_mesh_hash") != w->mesh_snapshot_.mesh_sha256)
+          continue;
+        importedSets =
+            QJsonDocument::fromJson(info.value("inp_sets").toByteArray())
+                .object();
+        break;
+      }
+      if (!importedSets.isEmpty())
+        if (auto nodes = mesh->GetPointData()->GetArray("node_tag"))
+          for (vtkIdType i = 0; i < mesh->GetNumberOfPoints(); ++i)
+            pointIds.insert(int(nodes->GetTuple1(i)), i);
+    }
     if (v->actor_ && contact) {
       surfaceOpacity = v->actor_->GetProperty()->GetOpacity();
       v->actor_->GetProperty()->SetOpacity(.17);
@@ -1844,11 +1958,21 @@ class CaeWorkspace : public QObject {
       vtkNew<vtkUnstructuredGrid> subset;
       subset->SetPoints(mesh->GetPoints());
       subset->Allocate();
-      for (vtkIdType i = 0; i < mesh->GetNumberOfCells(); ++i)
-        if (dims->GetTuple1(i) == group.dim &&
-            group.tags.contains(int(tags->GetTuple1(i))))
-          subset->InsertNextCell(mesh->GetCellType(i),
-                                 mesh->GetCell(i)->GetPointIds());
+      if (group.dim == 0 && importedSets.contains("N:" + group.name)) {
+        if (group.name != first && group.name != second)
+          continue;
+        const auto members = importedSets.value("N:" + group.name).toArray();
+        for (const auto &member : members) {
+          auto idx = pointIds.value(member.toInt(), -1);
+          if (idx >= 0)
+            subset->InsertNextCell(VTK_VERTEX, 1, &idx);
+        }
+      } else
+        for (vtkIdType i = 0; i < mesh->GetNumberOfCells(); ++i)
+          if (dims->GetTuple1(i) == group.dim &&
+              group.tags.contains(int(tags->GetTuple1(i))))
+            subset->InsertNextCell(mesh->GetCellType(i),
+                                   mesh->GetCell(i)->GetPointIds());
       if (!subset->GetNumberOfCells())
         continue;
       vtkNew<vtkDataSetMapper> mapper;
@@ -5323,8 +5447,9 @@ class CaeWorkspace : public QObject {
         }
         if (!source->nodalLoads.empty()) {
           ignored.removeAll("*CLOAD");
-          lines << QString(
-                       "%1 个节点集中力，按恒定分量导入。请核对力和长度单位。")
+          lines << QString("%1 "
+                           "个节点集中力，按恒定分量导入。节点集内每个节点施加"
+                           "相同的分量。请核对力和长度单位。")
                        .arg(source->nodalLoads.size());
         }
         if (!analysis.amplitudes.empty()) {
@@ -5470,6 +5595,8 @@ class CaeWorkspace : public QObject {
         int loadIndex = 0;
         for (const auto &load : source->nodalLoads) {
           auto params = load.params;
+          if (params.contains("node_set"))
+            params["node_mesh_sha256"] = source->meshDigest;
           params["_cae_start"] = ids.at(load.step);
           add("Loads", "Force-" + QString::number(++loadIndex), params);
         }

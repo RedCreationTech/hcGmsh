@@ -1375,8 +1375,8 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Output out;
   Input input = source;
   QString controls;
-  input.entries =
-      step_view::project(source.entries, &out.errors, nullptr, &controls);
+  input.entries = step_view::project(source.entries, &out.errors, nullptr,
+                                     &controls, &source.mesh_snapshot);
   // Property definitions without an effective region must never become
   // global materials. Abaqus-only behaviors have no implicit MOOSE equivalent.
   for (auto it = input.entries.begin(); it != input.entries.end();) {

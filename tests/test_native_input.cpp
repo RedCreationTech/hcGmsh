@@ -282,6 +282,55 @@ int main(int argc, char** argv) {
   CHECK(InputWorkflow::preview(cantilever, {}, {})
             .text.count("type = ConstantPointSource") == 7);
   qInfo("E05C PASS vector forces, moments, regeneration and removal");
+  auto grouped = unloaded;
+  grouped.mesh_snapshot.mesh_dim = 3;
+  grouped.mesh_snapshot.mesh_sha256 = "test-mesh";
+  grouped.mesh_snapshot.groups = {{"concrete", 3, {1}, 1, 6, {}},
+                                  {"Edge", 0, {2}, 2, 2, {}}};
+  const QVariantMap targets{
+      {"5", QVariantMap{{"point", "1 0 0"}, {"block", "concrete"}}},
+      {"7", QVariantMap{{"point", "1 0.05 0.05"}, {"block", "concrete"}}}};
+  grouped.entries << ProjectModelEntry{
+      "SetLoad",
+      {},
+      "SetLoad",
+      "Loads",
+      {},
+      {{"type", "Concentrated"},
+       {"node_mesh_sha256", "test-mesh"},
+       {"node_set", "Edge"},
+       {"node_targets", targets},
+       {"components", "120 0 -30"},
+       {"_cae_start", "A"},
+       {"_cae_updates", R"({"B":{"_active":false}})"}}};
+  auto setDeck = InputWorkflow::preview(grouped, {}, {});
+  CHECK(setDeck.errors.empty() &&
+        setDeck.text.count("type = ConstantPointSource") == 4 &&
+        setDeck.text.count("type = TimePeriod") == 4);
+  CHECK(parse(InputWorkflow::preview(grouped, setDeck.text, {}).text) ==
+        parse(setDeck.text));
+  for (const QVariantMap &broken : QList<QVariantMap>{
+           {{"node_mesh_sha256", "stale"}},
+           {{"node_set", "unknown"}},
+           {{"node_targets", QVariantMap{}}},
+           {{"node_targets",
+             QVariantMap{{"5", targets["5"]}, {"0", targets["7"]}}}},
+           {{"node_targets",
+             QVariantMap{{"5", targets["5"]},
+                         {"7", QVariantMap{{"point", "1 nan 0"},
+                                           {"block", "concrete"}}}}}},
+           {{"node_targets",
+             QVariantMap{{"5", targets["5"]},
+                         {"7", QVariantMap{{"point", "1 0 0"},
+                                           {"block", "missing"}}}}}}}) {
+    auto invalid = grouped;
+    invalid.entries.last().params.insert(broken);
+    auto failed = MooseInputGenerator::generate(invalid);
+    CHECK(!failed.errors.empty() &&
+          !failed.loads.contains("ConstantPointSource"));
+  }
+  qInfo("E05D PASS per-node force windows, regeneration and stale or invalid "
+        "sets rejected");
   addStage("Ramp", "Functions",
            {{"type", "PiecewiseLinear"},
             {"x", "0 1 3"},

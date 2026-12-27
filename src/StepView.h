@@ -1,4 +1,5 @@
 #pragma once
+#include "gmp/PhysicalGroupManifest.h"
 #include "gmp/ProjectStore.h"
 #include <QJsonDocument>
 #include <QScopeGuard>
@@ -54,7 +55,9 @@ inline QVariantMap at(QVariantMap p, const QStringList &steps, QString step,
   return p;
 }
 // F = M cross (A-B) / |A-B|^2 at A and -F at B for a perpendicular lever.
-inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
+inline QList<QVariantMap>
+pointSources(const QVariantMap &p, QString *error,
+             const PhysicalGroupManifest *mesh = nullptr) {
   error->clear();
   QList<QVariantMap> result;
   QStringList axes = {"disp_x", "disp_y", "disp_z"};
@@ -83,6 +86,37 @@ inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
   if (!vector[0] && !vector[1] && !vector[2]) {
     *error = "至少一个分量须为非零值";
     return {};
+  }
+  if (p.contains("node_set") || p.contains("node_targets") ||
+      p.contains("node_mesh_sha256")) {
+    const auto name = p.value("node_set").toString();
+    const auto targets = p.value("node_targets").toMap();
+    if (!mesh || mesh->mesh_sha256.isEmpty() ||
+        p.value("node_mesh_sha256") != mesh->mesh_sha256 || name.isEmpty() ||
+        !mesh->has_group(name, 0) || targets.empty() ||
+        targets.size() != mesh->group(name).element_count ||
+        p.value("type") != "Concentrated" || p.contains("node_a") ||
+        p.contains("point")) {
+      *error = "节点集或网格已失效，请重新选择节点集 · " + name;
+      return {};
+    }
+    for (auto it = targets.cbegin(); it != targets.cend(); ++it) {
+      auto node = it.value().toMap();
+      auto id = it.key().toLongLong();
+      if (id <= 0 || QString::number(id) != it.key() ||
+          !mesh->has_group(node.value("block").toString(), mesh->mesh_dim)) {
+        *error = "节点编号或所在实体无效 · " + it.key();
+        return {};
+      }
+      result += pointSources({{"type", "Concentrated"},
+                              {"components", p.value("components")},
+                              {"block", node.value("block")},
+                              {"point", node.value("point")}},
+                             error);
+      if (!error->isEmpty())
+        return {};
+    }
+    return result;
   }
   const bool moment = p.value("type") == "Moment";
   double x[2][3] = {};
@@ -154,7 +188,8 @@ inline QList<QVariantMap> pointSources(const QVariantMap &p, QString *error) {
 inline QList<ProjectModelEntry>
 projectSingle(const QList<ProjectModelEntry> &entries,
               QStringList *issues = nullptr,
-              QMap<qsizetype, ProjectModelEntry> *sources = nullptr) {
+              QMap<qsizetype, ProjectModelEntry> *sources = nullptr,
+              const PhysicalGroupManifest *mesh = nullptr) {
   QStringList steps{"Initial"}, active;
   bool managed = false;
   QMap<QString, QVariantMap> functions, periods;
@@ -358,7 +393,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
     if (e.kind == "Loads" &&
         (p.value("type") == "Concentrated" || p.value("type") == "Moment")) {
       QString error;
-      auto parts = pointSources(p, &error);
+      auto parts = pointSources(p, &error, mesh);
       if (issues && !error.isEmpty())
         *issues << e.name + " · " + error;
       int index = 0;
@@ -448,7 +483,8 @@ struct StepRange {
 inline QList<ProjectModelEntry>
 project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         QMap<qsizetype, ProjectModelEntry> *sources = nullptr,
-        QString *controls = nullptr) {
+        QString *controls = nullptr,
+        const PhysicalGroupManifest *mesh = nullptr) {
   if (controls)
     controls->clear();
   QStringList all{"Initial"}, live;
@@ -472,7 +508,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     time << time.last() + e.params.value("end_time").toDouble();
   }
   if (!switchObjects || live.size() < 2)
-    return projectSingle(entries, issues, sources);
+    return projectSingle(entries, issues, sources, mesh);
   QList<ProjectModelEntry> expanded;
   QMap<QString, StepRange> windows;
   int serial = 0;
@@ -543,7 +579,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       i = j;
     }
   }
-  auto result = projectSingle(expanded, issues, sources);
+  auto result = projectSingle(expanded, issues, sources, mesh);
   if (controls && (!issues || issues->empty())) {
     int index = 0;
     QMap<QString, int> names;

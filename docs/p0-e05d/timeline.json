@@ -1,0 +1,55 @@
+{
+  "movie": "E05D.mp4",
+  "sha256": "769c39038f77b9bc94af0021f59e079017f814b2db86f4839886733b090becad",
+  "groups": [
+    {
+      "id": "modelimport",
+      "title": "节点集集中力",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05D-01",
+      "group": "modelimport",
+      "title": "导入 e05-node-set.inp，核对 JOINT 的两行分量合为一条节点集集中力",
+      "start": 0.0,
+      "end": 5.85
+    },
+    {
+      "id": "E05D-02",
+      "group": "modelimport",
+      "title": "载荷管理器 → 编辑 JOINT，检查三个节点各承受 CF1 为 120、CF3 为 −30",
+      "start": 5.85,
+      "end": 10.85
+    },
+    {
+      "id": "E05D-03",
+      "group": "modelimport",
+      "title": "新建集中力 PairForce，选 Push 步，继续 → 集合，检查未选集合无法继续",
+      "start": 10.85,
+      "end": 15.3
+    },
+    {
+      "id": "E05D-04",
+      "group": "modelimport",
+      "title": "选择 PAIRLOAD，核对两节点高亮，返回上一步再继续，在 CF2 中输入 10",
+      "start": 15.3,
+      "end": 23.25
+    },
+    {
+      "id": "E05D-05",
+      "group": "modelimport",
+      "title": "保存重开，复核两个集合的八个非零载荷分量与节点集名称，取消修改",
+      "start": 23.25,
+      "end": 27.9
+    },
+    {
+      "id": "E05D-06",
+      "group": "modelimport",
+      "title": "独立 MCP 连接当前模型，核对节点集载荷修改后只读自测通过",
+      "start": 27.9,
+      "end": 32.3
+    }
+  ]
+}

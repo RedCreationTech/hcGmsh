@@ -1,0 +1,9 @@
+cae_ui_e07_model_import
+E05D PASS 3+2 nodes, 2 records, 8 sources, reload and cancel
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 2
+E05D PASS read-only MCP
+cae_ui_e07_model_import PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05D PASS per-node force windows, regeneration and stale or invalid sets rejected
+Test Passed.

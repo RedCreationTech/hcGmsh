@@ -271,6 +271,19 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 若另有下载授权，调用 `fetch_job_results` 并指定同一服务、编号、新的 `dest_dir` 和 `sync_gui:false`。先核对输出来源，再决定是否切换视图。服务地址应指向 LIMS Facade，不要把 C06 Agent 地址直接当作 Facade。
 
+### E　只读复查多节点集中力
+
+在桌面按 [E05D 试件步骤](p0-e05d/verification.md)完成编辑和重开后，可复制以下提示。此例只检验当前模型中保存的单步定义。
+
+```text
+只读检查 e05-node-set。先调用 cae_session_get 核对工程路径、活动模型和版本。
+使用本次的 session_id、project_uuid 调用 cae_model_read，kind 传 Loads。
+逐条返回对象名、params.node_set、node_targets 的节点编号、各自的 block 和 point，以及 components。
+对集合中每个节点分别使用三个分量。按集合汇总合力，不把重叠节点上的不同载荷相互覆盖。
+检查 JOINT 是否为 3 个节点、合力 (360, 0, −120) N，PAIRLOAD 是否为 2 个节点、合力 (0, 20, 0) N。
+若缺少字段或模型不符，报告实际回执中的差异。禁止写入和提交作业。
+```
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

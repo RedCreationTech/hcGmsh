@@ -123,6 +123,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06c/index.html#E06C-23">E06C 01:24.60～01:45.75</a> 由两帧结果切到七帧，选择 Hold 第 0 帧、Load 第 2 帧，关闭并重开步/帧窗口</td>
 <td>按<a href="p0-e06c/verification.md">场结果判据</a>核对共享边界处的总时间与步时间、列表和视口联动。区分 Exodus 作业快照和 Abaqus 侧等价 ODB，单文件无步信息时检查降级提示</td>
 </tr>
+<tr>
+<td>17</td>
+<td>按 <a href="p0-e05d/index.html#E05D-01">E05D 00:00.00～00:32.30</a> 导入<a href="../tests/fixtures/cae/e05-node-set.inp">节点集试件</a>，编辑 JOINT，再在 PAIRLOAD 上创建第二条集中力，重开后取消修改</td>
+<td>按<a href="p0-e05d/verification.md">分量表</a>记录两端的集合选择入口、节点高亮、分量值、载荷计数。检查每节点分别受力。八个点源及 MCP 为本端附加检查</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -139,7 +144,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～16 逐行复制</td>
+<td>01～17 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -200,7 +205,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05b/E05B.mp4">整片播放</a>　<a href="p0-e05b/timeline.json">时间索引</a></small></article><article><span>E05C</span><h2>节点集中力与力矩</h2>
         <small>1 章　·　32 段　·　约 03:12</small>
         <p>视口点选、三分量编辑、支座反力与力矩平衡。</p><a href="p0-e05c/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05c/E05C.mp4">整片播放</a>　<a href="p0-e05c/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
+        <small><a href="p0-e05c/E05C.mp4">整片播放</a>　<a href="p0-e05c/timeline.json">时间索引</a></small></article><article><span>E05D</span><h2>节点集集中力</h2>
+        <small>1 章　·　6 段　·　约 00:32</small>
+        <p>重叠节点集选择、逐节点分量、编辑重开和 MCP 对照。</p><a href="p0-e05d/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05d/E05D.mp4">整片播放</a>　<a href="p0-e05d/timeline.json">时间索引</a></small></article><article><span>E06</span><h2>结果与恢复核对</h2>
         <small>1 章　·　20 段　·　约 01:13</small>
         <p>大场取消、混合单位、真实历史结果的双视口联动。</p><a href="p0-e06/index.html">打开逐项手册 →</a>
         <small><a href="p0-e06/E06.mp4">整片播放</a>　<a href="p0-e06/timeline.json">时间索引</a></small></article><article><span>E06B</span><h2>时程对齐</h2>
@@ -417,6 +425,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>视口拾取、三分量集中力和力矩、删除后重生成。138 实算六个增量的支座反力、合力矩和卸载位移通过。限全局坐标与恒定分量。</td>
 </tr>
 <tr>
+<td>E05</td>
+<td><a href="p0-e05d/index.html">E05D 实录</a> · <a href="p0-e05d/verification.md">复测</a></td>
+<td>集中力按既有节点集选择，重叠集合按完整成员高亮，导入、修改、创建、重开和取消后仍为两条载荷、八个非零点源。已验只读 MCP 和网格过期拦截，未实算本试件。</td>
+</tr>
+<tr>
 <td>E06</td>
 <td><a href="p0-e06/index.html">E06 实录</a> · <a href="p0-e06/verification.md">复测</a></td>
 <td>大场取消、Pa 与 kPa 对比、参考检查点 9 帧通过。ODB 仅测适配合同，真实 ODB 与生产检查点待验。</td>
@@ -519,7 +532,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、节点集、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、视口临时节点集、共享节点同向冲突、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>

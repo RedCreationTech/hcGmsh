@@ -933,6 +933,104 @@ $EndElements
     checkBridge();
     button("caeClose");
     qInfo("E07E PASS motion MCP");
+    mark("导入 e05-node-set.inp，核对 JOINT 的两行分量合为一条节点集集中力");
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e05-node-set.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"), "choose grouped forces");
+    wait(900);
+    report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    report->moveCursor(QTextCursor::End);
+    check(report->toPlainText().contains("1 个节点集中力"),
+          "node set report " + report->toPlainText());
+    select("inpModelE", 2);
+    wait(1400);
+    button("inpModelOk");
+    wait(900);
+    check(active_model_name_ == "e05-node-set" && child_count("Loads") == 1 &&
+              params("Loads")["node_set"] == "JOINT" &&
+              params("Loads")["node_targets"].toMap().size() == 3,
+          "single JOINT entry");
+    auto groupedLoads = MooseInputGenerator::generate(generator_input()).loads;
+    check(groupedLoads.count("type = ConstantPointSource") == 6 &&
+              groupedLoads.count("value = 120") == 3 &&
+              groupedLoads.count("value = -30") == 3,
+          "per node values " + groupedLoads);
+    mark("载荷管理器 → 编辑 JOINT，检查三个节点各承受 CF1 为 120、CF3 为 −30");
+    module(8);
+    button("caeLoads");
+    cell(0, 3);
+    button("caeEdit");
+    auto hiddenControl = [&](QString key) {
+      auto field = get("caeLoadNodeSet")->window()->findChild<QWidget *>(key);
+      return field && !field->isVisible();
+    };
+    auto loadSet = [&] {
+      return qobject_cast<QComboBox *>(get("caeLoadNodeSet"));
+    };
+    check(loadSet()->isVisible() && loadSet()->currentText() == "JOINT" &&
+              hiddenControl("caeFirstNode"),
+          "set editor");
+    wait(1400);
+    input("caeValue", "-40");
+    button("caeOK");
+    check(params("Loads")["components"] == "120 0 -40",
+          "edited JOINT " + qobject_cast<QLabel *>(get("caeMessage"))->text());
+    mark("新建集中力 PairForce，选 Push 步，继续 → 集合，检查未选集合无法继续");
+    button("caeNew");
+    input("caeName", "PairForce");
+    select("caeKind", 7);
+    button("caeContinue");
+    button("caeLoadSets");
+    button("caeContinue");
+    check(loadSet()->isEnabled() && loadSet()->currentIndex() == -1 &&
+              hiddenControl("caeOK"),
+          "missing set");
+    wait(750);
+    mark("选择 PAIRLOAD，核对两节点高亮，返回上一步再继续，在 CF2 中输入 10");
+    select("caeLoadNodeSet", loadSet()->findText("PAIRLOAD"));
+    wait(1250);
+    button("caeContinue");
+    button("caeBack");
+    check(loadSet()->currentText() == "PAIRLOAD", "set back");
+    button("caeContinue");
+    input("caeC2", "10");
+    wait(1200);
+    button("caeOK");
+    check(child_count("Loads") == 2 &&
+              params("Loads", 1)["node_targets"].toMap().size() == 2,
+          "pair creation " + qobject_cast<QLabel *>(get("caeMessage"))->text());
+    wait(1200);
+    button("caeClose");
+    mark("保存重开，复核两个集合的八个非零载荷分量与节点集名称，取消修改");
+    check(save_project(project_path_) && load_project(project_path_),
+          "reopen set forces");
+    groupedLoads = MooseInputGenerator::generate(generator_input()).loads;
+    check(groupedLoads.count("type = ConstantPointSource") == 8 &&
+              groupedLoads.count("value = -40") == 3 &&
+              groupedLoads.count("value = 10") == 2,
+          "group reload " + groupedLoads);
+    module(8);
+    button("caeLoads");
+    cell(1, 3);
+    button("caeEdit");
+    check(loadSet()->currentText() == "PAIRLOAD" &&
+              qobject_cast<QLineEdit *>(get("caeC2"))->text() == "10",
+          "reopened PAIRLOAD");
+    input("caeC2", "90");
+    button("caeCancel");
+    button("caeClose");
+    check(MooseInputGenerator::generate(generator_input()).loads ==
+              groupedLoads,
+          "cancel set");
+    qInfo("E05D PASS 3+2 nodes, 2 records, 8 sources, reload and cancel");
+    mark("独立 MCP 连接当前模型，核对节点集载荷修改后只读自测通过");
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E05D PASS read-only MCP");
     qInfo("cae_ui_e07_model_import PASS");
     return;
   }

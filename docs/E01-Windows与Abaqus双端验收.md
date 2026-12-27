@@ -40,6 +40,7 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 | 14 | 按 [E07E 01:09.45～01:37.25](p0-e07e/index.html#E07E-17) 导入[给定位移算例](../tests/fixtures/cae/e07-motion.inp)，编辑 TOP 的 U3，保存重开 | 先确认上下文栏显示 Motion 而非 Push，再核对默认加载和指定总时间幅值，记录 U1、U3 的大小和方向。本端按[预期值表](p0-e07e/verification.md)核对输入与 MCP。不要取前段集中力算例的结果对比 |
 | 15 | 按 [E02D 02:36.40～03:25.00](p0-e02d/index.html#E02D-27) 添加最近位置相切，轮换上下侧及绘制顺序，撤销、重做后再加一次 | 对照[判据](p0-e02d/verification.md)核对垂足、半径、标记与撤销栈。穿心及落在延长线时记录两端处理差异 |
 | 16 | 按 [E06C 01:24.60～01:45.75](p0-e06c/index.html#E06C-23) 由两帧结果切到七帧，选择 Hold 第 0 帧、Load 第 2 帧，关闭并重开步/帧窗口 | 按[场结果判据](p0-e06c/verification.md)核对共享边界处的总时间与步时间、列表和视口联动。区分 Exodus 作业快照和 Abaqus 侧等价 ODB，单文件无步信息时检查降级提示 |
+| 17 | 按 [E05D 00:00.00～00:32.30](p0-e05d/index.html#E05D-01) 导入[节点集试件](../tests/fixtures/cae/e05-node-set.inp)，编辑 JOINT，再在 PAIRLOAD 上创建第二条集中力，重开后取消修改 | 按[分量表](p0-e05d/verification.md)记录两端的集合选择入口、节点高亮、分量值、载荷计数。检查每节点分别受力。八个点源及 MCP 为本端附加检查 |
 
 ## 3　交付记录
 
@@ -47,4 +48,4 @@ Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～16 逐行复制 | | | | 待验 |
+| 01～17 逐行复制 | | | | 待验 |
