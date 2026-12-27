@@ -604,6 +604,16 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 第一次壳面为 Front，内部面为 Back，第二次应依次为 Back 和 Front。这些值以源面方向为基准。切换 Top 后重新获取会话并确认 Assembly 引用源模型。上下两层是否共用节点，另用复测手册中的网格脚本验证。
 
+### AQ　核对压力分布、总力和初始面积
+
+在 [E05P 总力](p0-e05p/verification.md)操作中，分别在换面、重开和确认均布后运行以下只读核对。
+
+> 先调用 cae_session_get 获取会话与项目标识，再用 cae_model_read 读取 Loads，找到 Press。列出 type、boundary、pressure_total_force、pressure_mesh_sha256 和 factor。只有总力模式才应有后两个 pressure_ 字段。请把总力除以相应的未变形面积，和 factor 进行数值比较。不要写入对象或提交求解。
+
+以示例杆件为准，right 的面积为 0.0025，ysym 的面积为 0.05。同样的总力 10 对应 4000 和 200。保存重开时 ysym 的总力为 −15，系数为 −300。确认均布 75 后，只保留系数 75 和边界等普通压力字段。源数据采用一致单位，其他网格不可沿用这两项面积。
+
+本例在界面“逐步输入预览”中核对生成的压力片段。通用模型读取不授予写权限，cae_input 的热膨胀棱柱适用范围未变。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

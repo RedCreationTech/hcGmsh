@@ -8,6 +8,7 @@
 // build_*_block 系列（行为冻结红线：G1 项目生成 .i 必须逐字一致）。
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -30,6 +31,9 @@ class MooseInputGenerator {
     QString input_mode;                // 生成报告用
     QString mesh_path;                 // 生成报告 [Mesh/file] 行
     PhysicalGroupManifest mesh_snapshot;  // 生成报告 Physical Groups 段
+    // Reference areas are measured from the active mesh, never trusted from load fields.
+    QMap<QString,double> pressure_areas;
+    QSet<QString> oriented_surfaces;
     bool chinese_ui = false;  // 警告文案语言（替代 l10n 依赖）
   };
 

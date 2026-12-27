@@ -1381,6 +1381,55 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   QString controls;
   input.entries = step_view::project(source.entries, &out.errors, nullptr,
                                      &controls, &source.mesh_snapshot);
+  // Check projected definitions too, including step overrides and inherited
+  // surfaces.
+  const auto beforeSideChecks = out.errors.size();
+  auto oriented = source.oriented_surfaces;
+  for (const auto &e : source.entries)
+    if (e.kind == "Selections" && e.params.value("type") == "InstanceSurface" &&
+        e.params.value("surface_side") == "Oriented")
+      oriented.insert(e.name);
+  for (auto &e : input.entries) {
+    auto &p = e.params;
+    const auto type = p.value("type").toString();
+    auto checkSide = [&](QString key, QString role) {
+      for (auto boundary :
+           p.value(key).toString().simplified().split(' ', Qt::SkipEmptyParts))
+        if (oriented.contains(boundary))
+          out.errors << e.name + " · 当前" + role + "映射不能保留表面选侧 · " +
+                            boundary;
+    };
+    if (e.kind == "Interactions") {
+      checkSide("primary", "接触");
+      checkSide("secondary", "接触");
+    }
+    if (e.kind != "Loads")
+      continue;
+    if (type == "Pressure" || type == "PressureAction")
+      checkSide("boundary", "压力");
+    if (!p.contains("pressure_total_force") &&
+        !p.contains("pressure_mesh_sha256"))
+      continue;
+    const auto boundary = p.value("boundary").toString().trimmed();
+    const auto area = source.pressure_areas.value(boundary);
+    bool ok = false;
+    const auto force = p.take("pressure_total_force").toDouble(&ok);
+    const auto fingerprint = p.take("pressure_mesh_sha256").toString();
+    if (type != "PressureAction" || !ok || !std::isfinite(force))
+      out.errors << e.name + " · 总力必须是全分量压力的有限数值";
+    else if (fingerprint.isEmpty() ||
+             fingerprint != source.mesh_snapshot.mesh_sha256)
+      out.errors << e.name + " · 网格已改变，请重新确认总力区域";
+    else if (!(area > 0.) || !std::isfinite(area) ||
+             !std::isfinite(force / area))
+      out.errors << e.name + " · 无法确认未变形实体外表面面积 · " + boundary;
+    else
+      p["factor"] = QString::number(force / area, 'g', 14);
+  }
+  // The step preview also reads individual blocks. Never expose a stale
+  // pressure factor or an unsigned interaction there.
+  if (out.errors.size() != beforeSideChecks)
+    return out;
   // Property definitions without an effective region must never become
   // global materials. Abaqus-only behaviors have no implicit MOOSE equivalent.
   for (auto it = input.entries.begin(); it != input.entries.end();) {

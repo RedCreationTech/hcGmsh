@@ -138,6 +138,7 @@
 
 #ifdef GMP_ENABLE_GMSH_GUI
 #include <gmsh.h>
+#include "PressureArea.h"
 #endif
 
 namespace gmp {
@@ -10262,6 +10263,34 @@ MooseInputGenerator::Input MainWindow::generator_input() const {
                               .toString()
                         : QString();
   input.mesh_snapshot = mesh_snapshot_;
+  if (child_count("Interactions") || child_count("Loads")) {
+    QVariantList groups;
+    assembly_instance_specs(&groups);
+    for (const auto& group : groups) {
+      const auto fields = group.toMap();
+      if (fields.value("type") == "InstanceSurface" &&
+          fields.value("surface_side") == "Oriented")
+        input.oriented_surfaces.insert(fields.value("name").toString());
+    }
+  }
+#ifdef GMP_ENABLE_GMSH_GUI
+  QSet<QString> requested;
+  for (const auto& e : input.entries) {
+    if (e.kind != "Loads") continue;
+    if (e.params.contains("pressure_total_force"))
+      requested.insert(e.params.value("boundary").toString());
+    const auto updates = QJsonDocument::fromJson(
+        e.params.value("_cae_updates").toString().toUtf8()).object();
+    for (const auto& item : updates) {
+      const auto patch = item.toObject();
+      if (patch.contains("pressure_total_force") && !patch.value("pressure_total_force").isNull())
+        requested.insert(patch.value("boundary").toString());
+    }
+  }
+  if (!requested.empty() &&
+      QFileInfo(input.mesh_path) == QFileInfo(mesh_snapshot_.mesh_path))
+    input.pressure_areas = pressure::exteriorAreas(mesh_snapshot_, requested);
+#endif
   input.chinese_ui = l10n::current_language() == l10n::Language::Chinese;
   return input;
 }
@@ -22212,6 +22241,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_smooth_step", [this, dir] { run_cae_contract(dir, 29); }, this});
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
+  steps.append({"cae_ui_e05_pressure", [this, dir] { run_cae_contract(dir, 43); }, this});
   steps.append({"cae_ui_e07_curves", [this, dir] { run_cae_contract(dir, 42); }, this});
   steps.append({"cae_ui_e07_chart", [this, dir] { run_cae_contract(dir, 41); }, this});
   steps.append({"cae_ui_e07_axes", [this, dir] { run_cae_contract(dir, 40); }, this});

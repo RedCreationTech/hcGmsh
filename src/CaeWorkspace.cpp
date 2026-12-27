@@ -9,6 +9,7 @@
 #include "CaeRemoteJob.h"
 #include "CaeViewports.h"
 #include "PlasticKeywordEditor.h"
+#include "PressureArea.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -1865,6 +1866,10 @@ class CaeWorkspace : public QObject {
     auto zone = choice(f, "区域", "caeRegion", {});
     auto var = edit(f, "变量 / 分量", "caeVariable",
                     p.value("variable", "u").toString());
+    auto distribution =
+        choice(f, "分布", "caePressureDistribution", {"均布", "总力"});
+    if (p.contains("pressure_total_force"))
+      distribution->setCurrentIndex(1);
     auto c1 = edit(f, "CF1", "caeC1", {});
     auto c2 = edit(f, "CF2", "caeC2", {});
     auto value =
@@ -1874,6 +1879,12 @@ class CaeWorkspace : public QObject {
                                            ? QVariant("1")
                                            : p.value("value", "0")))
                  .toString());
+    if (p.contains("pressure_total_force"))
+      value->setText(p["pressure_total_force"].toString());
+    auto pressureInfo = new QLabel;
+    pressureInfo->setObjectName("caePressureInfo");
+    pressureInfo->setWordWrap(true);
+    f->addRow(pressureInfo);
     auto amp = choice(f, "幅值", "caeAmplitude",
                       QStringList{"恒定"} + names("Functions"),
                       p.value("function", "恒定").toString());
@@ -1924,6 +1935,46 @@ class CaeWorkspace : public QObject {
       return types.value(kind->currentIndex()) == "Concentrated" && !usingSet();
     };
     const auto meshHash = w->mesh_snapshot_.mesh_sha256;
+    auto totalForce = [=] {
+      return types.value(kind->currentIndex()) == "PressureAction" &&
+             distribution->currentIndex() == 1;
+    };
+    auto measure = [=] {
+      if (meshHash != w->mesh_snapshot_.mesh_sha256)
+        return 0.;
+      const auto region = zone->currentText();
+      return pressure::exteriorAreas(w->mesh_snapshot_, {region}).value(region);
+    };
+    auto pressurePreview = [=] {
+      if (types.value(kind->currentIndex()) != "PressureAction")
+        return;
+      qobject_cast<QLabel *>(f->labelForField(value))
+          ->setText(totalForce() ? "总力" : "大小");
+      if (!totalForce()) {
+        pressureInfo->setText("输入单位面积上的压力，正值指向实体内部。");
+        return;
+      }
+      auto area = pressureInfo->property("area").toDouble();
+      bool ok = false;
+      auto force = value->text().toDouble(&ok);
+      pressureInfo->setText(
+          !(area > 0.)
+              ? "无法确认面积。请选取当前三维网格上有唯一相邻实体的外表面。"
+          : !ok || !std::isfinite(force / area)
+              ? "请输入有限的总力。"
+              : QString("未变形面积 %1 · 均布压力 "
+                        "%2\n总力除以初始面积，变形后合力可能改变。")
+                    .arg(area, 0, 'g', 10)
+                    .arg(force / area, 0, 'g', 10));
+    };
+    auto refreshArea = [=] {
+      if (totalForce())
+        pressureInfo->setProperty("area", measure());
+      pressurePreview();
+    };
+    connect(distribution, &QComboBox::currentIndexChanged, box, refreshArea);
+    connect(value, &QLineEdit::textChanged, box, pressurePreview);
+    connect(zone, &QComboBox::currentIndexChanged, box, refreshArea);
     auto selectedNodes = [=](bool highlight = false) {
       if (!loadNodes ||
           !loadNodes->matches(v->mesh_grid_, w->mesh_snapshot_.mesh_sha256) ||
@@ -2173,6 +2224,29 @@ class CaeWorkspace : public QObject {
           return;
         }
       }
+      if (pressure) {
+        QVariantList groups;
+        w->assembly_instance_specs(&groups);
+        for (const auto &item : groups) {
+          auto group = item.toMap();
+          if (group.value("type") == "InstanceSurface" &&
+              group.value("surface_side") == "Oriented" &&
+              group.value("name") == zone->currentText()) {
+            notice("当前压力映射不能保留表面选侧，请返回选择实体外表面");
+            return;
+          }
+        }
+      }
+      if (totalForce()) {
+        const double area = measure();
+        if (!(area > 0.) || !std::isfinite(magnitude / area)) {
+          notice("无法确认未变形面积，请重选当前网格上的实体外表面");
+          return;
+        }
+        patch["pressure_total_force"] = magnitude;
+        patch["pressure_mesh_sha256"] = meshHash;
+        patch["factor"] = QString::number(magnitude / area, 'g', 14);
+      }
       if (type == "Pressure") {
         auto i = QStringList{"disp_x", "disp_y", "disp_z"}.indexOf(variable);
         if (i < 0) {
@@ -2181,7 +2255,9 @@ class CaeWorkspace : public QObject {
         }
         patch["component"] = QString::number(i);
       }
-      for (auto key : {"components",
+      for (auto key : {"pressure_total_force",
+                       "pressure_mesh_sha256",
+                       "components",
                        "node_set",
                        "node_selection",
                        "node_filter",
@@ -2269,6 +2345,8 @@ class CaeWorkspace : public QObject {
                                   : "大小");
       }
       f->setRowVisible(value, i == 2 && !fixed);
+      f->setRowVisible(distribution, i == 2 && type == "PressureAction");
+      f->setRowVisible(pressureInfo, i == 2 && type == "PressureAction");
       f->setRowVisible(amp, i == 2 && !fixed && type != "NeumannBC");
       f->setRowVisible(firstNode, i > 0 && pointLoad() && !usingSet());
       f->setRowVisible(secondNode, i > 0 && type == "Moment");
@@ -2330,6 +2408,7 @@ class CaeWorkspace : public QObject {
           zone->setCurrentIndex(zone->findText(region));
         }
         paint();
+        refreshArea();
         notice(
             type == "Moment"
                 ? "全局 CM1、CM2、CM3 · "

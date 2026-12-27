@@ -1,0 +1,83 @@
+{
+  "movie": "E05P.mp4",
+  "sha256": "87a82e6b5cf913feb12df1faa9d3e47247160ef2ccc4b8aedf09478afc3eb111",
+  "groups": [
+    {
+      "id": "pressure",
+      "title": "压力总力",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05P-01",
+      "group": "pressure",
+      "title": "以三维杆件网格创建静力分析步 Loading",
+      "start": 0.0,
+      "end": 4.25
+    },
+    {
+      "id": "E05P-02",
+      "group": "pressure",
+      "title": "创建力学载荷 Press，选择全分量压力，指定右端面 right",
+      "start": 4.25,
+      "end": 8.55
+    },
+    {
+      "id": "E05P-03",
+      "group": "pressure",
+      "title": "从均布切换为总力。输入 10，核对初始面积和压力",
+      "start": 8.55,
+      "end": 11.75
+    },
+    {
+      "id": "E05P-04",
+      "group": "pressure",
+      "title": "编辑 Press，保留总力 10，重新选择面积更大的 ysym 面",
+      "start": 11.75,
+      "end": 18.4
+    },
+    {
+      "id": "E05P-05",
+      "group": "pressure",
+      "title": "拒绝非数值总力，改为负总力 −15，压力应为 −300",
+      "start": 18.4,
+      "end": 24.6
+    },
+    {
+      "id": "E05P-06",
+      "group": "pressure",
+      "title": "保存重开。核对总力、面积、物理组和 MCP 回读",
+      "start": 24.6,
+      "end": 29.65
+    },
+    {
+      "id": "E05P-07",
+      "group": "pressure",
+      "title": "临时切回均布，输入 75 并取消，确认原总力未被修改",
+      "start": 29.65,
+      "end": 32.05
+    },
+    {
+      "id": "E05P-08",
+      "group": "pressure",
+      "title": "逐步输入预览，核对压力区域 ysym 和系数 −300",
+      "start": 32.05,
+      "end": 37.7
+    },
+    {
+      "id": "E05P-09",
+      "group": "pressure",
+      "title": "切换到均布，压力设为 75，核对输入不再保留总力绑定",
+      "start": 37.7,
+      "end": 42.65
+    },
+    {
+      "id": "E05P-10",
+      "group": "pressure",
+      "title": "恢复总力 −15，打开交换工具并启动独立 MCP 只读自测",
+      "start": 42.65,
+      "end": 52.0
+    }
+  ]
+}

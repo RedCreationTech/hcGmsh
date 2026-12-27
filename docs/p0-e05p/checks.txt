@@ -1,0 +1,14 @@
+cae_ui_e05_pressure
+E05P PASS E03M layered solid skin area 7560, mixed shell/interior rejected
+E05P PASS MCP and input right total 10 factor 4000
+E05P PASS MCP and input ysym total 10 factor 200
+E05P PASS MCP and input ysym total -15 factor -300
+E05P PASS MCP and input ysym total -15 factor -300
+E05P PASS MCP and input ysym total -15 factor -300
+E05P PASS MCP and input ysym total  factor 75
+E05P PASS MCP and input ysym total -15 factor -300
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 6
+cae_ui_e05_pressure PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.39 sec
+E05P PASS recompute signed pressure, reject stale mesh, invalid area and oriented pressure/contact preview
+Pressure PASS right area 0.0025, ysym area 0.05, signed force -15, factor -300

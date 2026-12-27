@@ -1,13 +1,16 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "../src/CaeHistory.h"
 #include "../src/CaeXYWorkspace.h"
+#include "../src/PressureArea.h"
 #include "UiTourRecording.h"
 #include "gmp/FloatingPropertyForm.h"
 #include "gmp/GmshPanel.h"
+#include "gmp/InputWorkflow.h"
 #include "gmp/MainWindow.h"
 #include "gmp/McpBridgeServer.h"
 #include "gmp/McpServer.h"
 #include "gmp/MoosePanel.h"
+#include "gmp/MooseSnapshot.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
@@ -91,7 +94,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "dual",
                               "axes",
                               "chart",
-                              "curves"}[scenario],
+                              "curves",
+                              "pressure"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -123,7 +127,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 42   ? "E07X"
+      qInfo().noquote() << (scenario == 43   ? "E05P"
+                            : scenario == 42 ? "E07X"
                             : scenario == 41 ? "E07W"
                             : scenario == 40 ? "E07V"
                             : scenario == 39 ? "E07U"
@@ -337,6 +342,11 @@ $EndElements
     mesh_snapshot_ = {};
     mesh_snapshot_.mesh_path = mesh;
     mesh_snapshot_.mesh_dim = 3;
+    if (scenario == 43) {
+      bool ok = false;
+      mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
+      check(ok, "mesh fingerprint");
+    }
     if (scenario == 7) {
       auto add = [&](QString name, int dim, int tag) {
         PhysicalGroupEntry e;
@@ -425,7 +435,8 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 13                   ? 10
+  module(scenario == 43                   ? 6
+         : scenario == 13                 ? 10
          : scenario >= 10                 ? 9
          : scenario >= 8                  ? 10
          : scenario == 6                  ? 6
@@ -6946,7 +6957,7 @@ $EndElements
     qInfo("cae_ui_r13_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario >= 10) {
+  if (scenario >= 10 && scenario != 43) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -7522,7 +7533,7 @@ $EndElements
     qInfo("cae_ui_r12_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario >= 8) {
+  if (scenario >= 8 && scenario != 43) {
     auto read = [&](QString path) {
       QFile f(path);
       check(f.open(QIODevice::ReadOnly), "read " + path);
@@ -8420,7 +8431,7 @@ $EndElements
     qInfo("cae_ui_r11_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario == 6 || scenario == 7) {
+  if (scenario == 6 || scenario == 7 || scenario == 43) {
     auto msg = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -8462,6 +8473,167 @@ $EndElements
     check(!module_work_window_->isVisible() &&
               !viewer_->mapper_->GetScalarVisibility(),
           "legacy entry");
+    if (scenario == 43) {
+      {
+        auto probe = mesh_snapshot_;
+        probe.mesh_path = src + "../../../docs/p0-e03m/mixed.msh";
+        bool hashed = false;
+        probe.mesh_sha256 = sha256_file_hex(probe.mesh_path, &hashed);
+        check(hashed, "mixed fixture");
+        const QString mixed = "Model-1-1.Mixed", skin = "Model-1-1_surface";
+        for (auto name : {mixed, skin}) {
+          PhysicalGroupEntry group;
+          group.dim = 2;
+          group.name = name;
+          probe.groups << group;
+        }
+        auto areas = pressure::exteriorAreas(probe, {mixed, skin});
+        check(!areas.contains(mixed) &&
+                  std::abs(areas.value(skin) - 7560.) < 1.e-6,
+              "internal group guard " + QString::number(areas.value(skin)));
+        qInfo("E05P PASS E03M layered solid skin area 7560, mixed "
+              "shell/interior rejected");
+      }
+      mark("以三维杆件网格创建静力分析步 Loading");
+      fresh("Steps", "Loading");
+      next();
+      ok();
+      close();
+      module(8);
+      mark("创建力学载荷 Press，选择全分量压力，指定右端面 right");
+      fresh("Loads", "Press");
+      select("caeKind", 3);
+      next();
+      choose("caeRegion", "right");
+      next();
+      auto report = [&] {
+        return qobject_cast<QLabel *>(get("caePressureInfo"))->text();
+      };
+      check(number("caePressureDistribution") == "均布", "uniform default");
+      mark("从均布切换为总力。输入 10，核对初始面积和压力");
+      select("caePressureDistribution", 1);
+      input("caeValue", "10");
+      wait(830);
+      check(report().contains("0.0025") && report().contains("4000"),
+            "right area " + report());
+      ok();
+      close();
+      auto verify = [&](QString region, QString total, double expected) {
+        auto request = scope();
+        request["kind"] = "Loads";
+        auto obj =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(obj.size() == 1, "MCP pressure count");
+        auto fields = obj.first().toObject()["params"].toObject();
+        auto preview = preview_input();
+        check(preview.errors.empty(), "preview " + preview.errors.join(","));
+        check(fields["boundary"] == region &&
+                  fields["pressure_total_force"].toVariant().toString() ==
+                      total &&
+                  (total.isEmpty() ? !fields.contains("pressure_mesh_sha256")
+                                   : fields["pressure_mesh_sha256"] ==
+                                         mesh_snapshot_.mesh_sha256) &&
+                  std::abs(fields["factor"].toVariant().toDouble() - expected) <
+                      1.e-7,
+              "MCP pressure fields " +
+                  QString::fromUtf8(
+                      QJsonDocument(fields).toJson(QJsonDocument::Compact)));
+        auto bc = preview.generated.bcs;
+        auto value =
+            QRegularExpression("factor = ([^\\s]+)").match(bc).captured(1);
+        check(bc.contains("boundary = " + region) &&
+                  bc.contains("[Pressure]") && !bc.contains("pressure_total") &&
+                  !bc.contains("sha256") && !value.isEmpty() &&
+                  std::abs(value.toDouble() - expected) < 1.e-7,
+              "factor " + bc);
+        qInfo().noquote() << "E05P PASS MCP and input" << region << "total"
+                          << total << "factor" << value;
+      };
+      verify("right", "10", 4000);
+      auto editPressure = [&] {
+        button("caeLoads");
+        cell(0, 3);
+        button("caeEdit");
+        wait(680);
+      };
+      mark("编辑 Press，保留总力 10，重新选择面积更大的 ysym 面");
+      editPressure();
+      check(number("caePressureDistribution") == "总力",
+            "restored distribution");
+      button("caeBack");
+      choose("caeRegion", "ysym");
+      next();
+      wait(740);
+      check(report().contains("0.05") && report().contains("200"),
+            "ysym " + report());
+      ok();
+      close();
+      verify("ysym", "10", 200);
+      mark("拒绝非数值总力，改为负总力 −15，压力应为 −300");
+      editPressure();
+      input("caeValue", "abc");
+      ok();
+      check(msg().contains("有限"), "invalid " + msg());
+      input("caeValue", "-15");
+      wait(820);
+      ok();
+      close();
+      verify("ysym", "-15", -300);
+      mark("保存重开。核对总力、面积、物理组和 MCP 回读");
+      reopen();
+      module(8);
+      verify("ysym", "-15", -300);
+      editPressure();
+      check(number("caePressureDistribution") == "总力" &&
+                report().contains("-300"),
+            "reopen " + report());
+      mark("临时切回均布，输入 75 并取消，确认原总力未被修改");
+      select("caePressureDistribution", 0);
+      input("caeValue", "75");
+      button("caeCancel");
+      close();
+      verify("ysym", "-15", -300);
+      mark("逐步输入预览，核对压力区域 ysym 和系数 −300");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      auto displayed =
+          qobject_cast<QPlainTextEdit *>(get("caePreview0"))->toPlainText();
+      check(displayed.contains("factor = -300") &&
+                displayed.contains("boundary = ysym"),
+            "step pressure " + displayed);
+      wait(1700);
+      button("caePreviewBack");
+      close();
+      module(8);
+      auto result = preview_input();
+      QFile block(dir + "/pressure.i");
+      check(block.open(QIODevice::WriteOnly), "export");
+      block.write(result.generated.bcs.toUtf8());
+      block.close();
+      mark("切换到均布，压力设为 75，核对输入不再保留总力绑定");
+      editPressure();
+      select("caePressureDistribution", 0);
+      input("caeValue", "75");
+      ok();
+      close();
+      verify("ysym", "", 75);
+      mark("恢复总力 −15，打开交换工具并启动独立 MCP 只读自测");
+      editPressure();
+      select("caePressureDistribution", 1);
+      input("caeValue", "-15");
+      ok();
+      close();
+      verify("ysym", "-15", -300);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      close();
+      qInfo("cae_ui_e05_pressure PASS");
+      return;
+    }
     if (scenario == 6) {
       mark("分析步管理器，从 Initial 创建通用静力步");
       wait();

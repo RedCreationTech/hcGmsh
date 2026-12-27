@@ -43,6 +43,46 @@ static QMap<QString, QString> parse(const QString& text) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+  {
+    MooseInputGenerator::Input in;
+    in.mesh_snapshot.mesh_sha256 = "mesh-v1";
+    in.pressure_areas["End"] = .0025;
+    ProjectModelEntry load;
+    load.name = "Press";
+    load.kind = "Loads";
+    load.params = {{"type", "PressureAction"},
+                   {"boundary", "End"},
+                   {"factor", "99"},
+                   {"pressure_total_force", "-10"},
+                   {"pressure_mesh_sha256", "mesh-v1"},
+                   {"function", "Ramp"}};
+    in.entries << load;
+    auto preview = [&] { return InputWorkflow::preview(in, {}, {}); };
+    auto a = preview();
+    CHECK(a.errors.empty());
+    CHECK(a.generated.bcs.contains("factor = -4000") &&
+          a.generated.bcs.contains("function = Ramp") &&
+          !a.generated.bcs.contains("pressure_total"));
+    in.mesh_snapshot.mesh_sha256 = "mesh-v2";
+    CHECK(preview().text.isEmpty() &&
+          preview().errors.join("").contains("网格"));
+    in.mesh_snapshot.mesh_sha256 = "mesh-v1";
+    in.pressure_areas["End"] = 0;
+    CHECK(preview().text.isEmpty() &&
+          preview().errors.join("").contains("面积"));
+    in.entries[0].params.remove("pressure_total_force");
+    in.entries[0].params.remove("pressure_mesh_sha256");
+    in.oriented_surfaces.insert("End");
+    CHECK(preview().text.isEmpty() &&
+          preview().errors.join("").contains("选侧"));
+    in.entries[0].kind = "Interactions";
+    in.entries[0].params = {
+        {"type", "Contact"}, {"primary", "A End"}, {"secondary", "B"}};
+    CHECK(preview().text.isEmpty() &&
+          preview().errors.join("").contains("接触"));
+    qInfo("E05P PASS recompute signed pressure, reject stale mesh, invalid "
+          "area and oriented pressure/contact preview");
+  }
   MooseMappingRegistry mapping;
   CHECK(mapping.load("templates/moose/mapping-hcmoose-v1.json"));
   CHECK(mapping.version() == "1.4.0" && mapping.has_object_type("Postprocessors", "SideAverageValue"));
