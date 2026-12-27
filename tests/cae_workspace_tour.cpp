@@ -66,7 +66,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "forceramp",
                               "momentamplitude",
                               "multipleamplitudes",
-                              "viewportnodes"}[scenario],
+                              "viewportnodes",
+                              "selectionshapes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -98,7 +99,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 23   ? "E05L"
+      qInfo().noquote() << (scenario == 24   ? "E05M"
+                            : scenario == 23 ? "E05L"
                             : scenario == 22 ? "E05K"
                             : scenario == 21 ? "E05J"
                             : scenario == 20 ? "E05I"
@@ -589,7 +591,7 @@ $EndElements
     return;
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
-      scenario == 21 || scenario == 22 || scenario == 23) {
+      scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -601,7 +603,7 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
-    if (scenario == 23) {
+    if (scenario == 23 || scenario == 24) {
       mark("文件 → 导入模型，打开双四面体，源模量选 MPa。顶端节点没有预建集合");
       importDeck(src, "e05-moment.inp");
       select("inpModelE", 2);
@@ -667,30 +669,94 @@ $EndElements
       check(message().contains("节点") && field().isEmpty(),
             "empty selection " + message());
       auto a = project(0), b = project(.5);
-      mark("点选节点 4，按住 Shift 追加节点 5。重复追加同一节点不重复计力");
-      pick(a);
-      check(field() == "4", "pick a " + field() + " " + message());
-      pick(b, Qt::ShiftModifier);
-      pick(b, Qt::ShiftModifier);
-      check(field() == "4 5", "add " + field());
-      mark("按住 Ctrl 移除节点 4。普通单击替换选区。取消后确认未创建载荷");
-      pick(a, Qt::ControlModifier);
-      check(field() == "5", "remove " + field());
-      pick(a);
-      check(field() == "4", "replace " + field());
-      button("caeCancel");
-      check(!child_count("Loads"), "cancel");
-      mark("重新创建，拖框选中节点 4 和 5，检查两个高亮标记");
-      createForce();
-      check(field().isEmpty(), "leaked selection");
-      auto rect =
-          QRect(project(0), project(.5)).normalized().adjusted(-7, -7, 7, 7);
-      event(QEvent::MouseButtonPress, rect.topLeft(), Qt::LeftButton, {});
-      event(QEvent::MouseMove, rect.bottomRight(), Qt::LeftButton, {});
-      wait(1100);
-      event(QEvent::MouseButtonRelease, rect.bottomRight(), Qt::LeftButton, {});
-      wait(1070);
-      check(field() == "4 5", "box " + field());
+      if (scenario == 24) {
+        auto drag = [&](QPoint start, QPoint end,
+                        Qt::KeyboardModifiers mods = Qt::NoModifier) {
+          event(QEvent::MouseButtonPress, start, Qt::LeftButton, mods);
+          event(QEvent::MouseMove, end, Qt::LeftButton, mods);
+          wait(900);
+          event(QEvent::MouseButtonRelease, end, Qt::LeftButton, mods);
+          wait(700);
+        };
+        auto shape = qobject_cast<QComboBox *>(get("loadDragShape"));
+        auto rule = qobject_cast<QComboBox *>(get("loadDragRule"));
+        check(shape->currentIndex() == 0 && rule->currentIndex() == 1,
+              "toolbar defaults");
+        mark("选择工具栏 → 圆形。以节点 4 为圆心拖出半径，再按 Shift 圈选节点 "
+             "5");
+        select("loadDragShape", 1);
+        drag(a, a + QPoint(24, 0));
+        check(field() == "4", "circle one " + field());
+        drag(b, b + QPoint(25, 0), Qt::ShiftModifier);
+        check(field() == "4 5", "circle pair " + field());
+        mark("单击视口空白处清空选区。改用矩形，依次检查内部、边界及外部");
+        pick(QPoint(view->width() - 35, view->height() - 35));
+        check(field().isEmpty(), "blank clear " + field());
+        select("loadDragShape", 0);
+        auto corner = QPoint(a.x(), qMin(a.y(), b.y()) - 10);
+        auto end =
+            QPoint(b.x() + (b.x() > a.x() ? 15 : -15), qMax(a.y(), b.y()) + 10);
+        auto box = [&](int i, QString expected) {
+          select("loadDragRule", i);
+          drag(corner, end);
+          check(field() == expected,
+                QString("region rule %1 expected %2 got %3")
+                    .arg(i)
+                    .arg(expected, field()));
+        };
+        box(0, "5");
+        box(1, "4 5");
+        mark("边界经过节点 4，节点 5 在框内。核对仅相交、外部及相交、仅外部");
+        box(2, "4");
+        box(3, "1 2 3 4");
+        box(4, "1 2 3");
+        mark("选择多边形，拖出第一条边。过早按中键应提示继续添加顶点");
+        select("loadDragShape", 2);
+        select("loadDragRule", 1);
+        auto bounds = QRect(a, b).normalized().adjusted(-12, -12, 12, 12);
+        drag(bounds.topLeft(), bounds.topRight());
+        done();
+        check(field() == "1 2 3" && message().contains("顶点"),
+              "short polygon " + message());
+        mark("按 Esc 放弃未闭合的多边形，恢复原选区。重新拖出第一条边");
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(view, &esc);
+        check(field() == "1 2 3" && message().contains("放弃"),
+              "escape polygon");
+        drag(bounds.topLeft(), bounds.topRight());
+        mark("单击其余两个顶点，按一次中键闭合多边形，保留节点 4 和 5");
+        pick(bounds.bottomRight());
+        pick(bounds.bottomLeft());
+        done();
+        check(field() == "4 5" && shape->isVisible(),
+              "polygon pair " + field());
+      } else {
+        mark("点选节点 4，按住 Shift 追加节点 5。重复追加同一节点不重复计力");
+        pick(a);
+        check(field() == "4", "pick a " + field() + " " + message());
+        pick(b, Qt::ShiftModifier);
+        pick(b, Qt::ShiftModifier);
+        check(field() == "4 5", "add " + field());
+        mark("按住 Ctrl 移除节点 4。普通单击替换选区。取消后确认未创建载荷");
+        pick(a, Qt::ControlModifier);
+        check(field() == "5", "remove " + field());
+        pick(a);
+        check(field() == "4", "replace " + field());
+        button("caeCancel");
+        check(!child_count("Loads"), "cancel");
+        mark("重新创建，拖框选中节点 4 和 5，检查两个高亮标记");
+        createForce();
+        check(field().isEmpty(), "leaked selection");
+        auto rect =
+            QRect(project(0), project(.5)).normalized().adjusted(-7, -7, 7, 7);
+        event(QEvent::MouseButtonPress, rect.topLeft(), Qt::LeftButton, {});
+        event(QEvent::MouseMove, rect.bottomRight(), Qt::LeftButton, {});
+        wait(1100);
+        event(QEvent::MouseButtonRelease, rect.bottomRight(), Qt::LeftButton,
+              {});
+        wait(1070);
+        check(field() == "4 5", "box " + field());
+      }
       auto highlights = [&] {
         auto actors = viewer_->renderer_->GetActors();
         actors->InitTraversal();
@@ -706,6 +772,9 @@ $EndElements
       mark("切换到集合，查看 BASE，再返回视口，保留临时选择。中键完成");
       button("caeLoadSets");
       select("caeLoadNodeSet", 0);
+      if (scenario == 24)
+        check(!findChild<QComboBox *>("loadDragRule")->isVisible(),
+              "toolbar leaked into named mode");
       wait(720);
       button("caeLoadSets");
       check(field() == "4 5", "set return " + field());
@@ -768,6 +837,12 @@ $EndElements
       button("caeExchange");
       checkBridge();
       button("caeClose");
+      if (scenario == 24) {
+        qInfo("E05M PASS circle addition, blank clear, five region rules, "
+              "polygon vertices, Escape, middle completion, reload and MCP");
+        qInfo("cae_ui_e05_selection_shapes PASS");
+        return;
+      }
       qInfo("E05L PASS viewport click, Shift/add, Ctrl/remove, drag, named "
             "switch, back, cancel, reload, four point sources and MCP");
       qInfo("cae_ui_e05_viewport_nodes PASS");

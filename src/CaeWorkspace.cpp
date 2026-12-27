@@ -286,6 +286,7 @@ class CaeWorkspace : public QObject {
   QPointer<QComboBox> picking;
   QPointer<QLineEdit> pickNode;
   std::unique_ptr<CaeLoadNodes> loadNodes;
+  QPointer<CaeNodeTools> nodeTools;
   QMap<QString, QMenu *> menus;
   QList<Row *> rows(QString kind) const {
     QList<Row *> result;
@@ -370,6 +371,11 @@ class CaeWorkspace : public QObject {
     }
   }
   void close() {
+    if (nodeTools) {
+      w->removeToolBar(nodeTools);
+      nodeTools->deleteLater();
+      nodeTools = nullptr;
+    }
     groupView.reset();
     pickNode = nullptr;
     picking = nullptr;
@@ -1939,6 +1945,24 @@ class CaeWorkspace : public QObject {
       f->setRowVisible(categories, i == 0);
       auto type = types[kind->currentIndex()];
       bool fixed = type == "Encastre" || type.endsWith("sym");
+      bool selecting = i == 1 && viewportNodes();
+      if (selecting && !nodeTools) {
+        nodeTools = new CaeNodeTools(w);
+        w->addToolBar(Qt::TopToolBarArea, nodeTools);
+        for (auto c : {nodeTools->shape, nodeTools->rule})
+          connect(c, &QComboBox::currentIndexChanged, box, [=] {
+            if (loadNodes)
+              loadNodes->cancelDrag();
+            notice(nodeTools->shape->currentIndex() == 2
+                       ? "拖出首边，单击其余顶点，中键闭合多边形，再按中键完成"
+                         "选择。"
+                   : nodeTools->shape->currentIndex() == 1
+                       ? "从圆心拖至圆周。Shift 追加，Ctrl 移除，中键完成。"
+                       : "拖出矩形，Shift 追加，Ctrl 移除，中键完成。");
+          });
+      }
+      if (nodeTools)
+        nodeTools->setVisible(selecting);
       sets->setVisible(i == 1 && type == "Concentrated");
       sets->setText(usingSet() ? "返回视口选取" : "集合…");
       f->setRowVisible(setPicker, i > 0 && usingSet());
@@ -2246,6 +2270,10 @@ class CaeWorkspace : public QObject {
     if (e->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
       if (loadNodes) {
+        if (loadNodes->cancelDrag()) {
+          notice("已放弃本次拖选，保留原选区");
+          return true;
+        }
         box->findChild<QPushButton *>("caeCancel")->click();
         return true;
       }
@@ -2254,13 +2282,14 @@ class CaeWorkspace : public QObject {
       notice("已退出选取");
       return true;
     }
-    if (loadNodes && pickNode &&
+    if (loadNodes && nodeTools && pickNode &&
         (e->type() == QEvent::MouseButtonPress ||
          e->type() == QEvent::MouseMove ||
          e->type() == QEvent::MouseButtonRelease)) {
       QString message;
       if (loadNodes->handle(v->vtk_widget_, v->renderer_,
-                            static_cast<QMouseEvent *>(e), pickNode, message)) {
+                            static_cast<QMouseEvent *>(e), pickNode, message,
+                            *nodeTools)) {
         if (!message.isEmpty())
           notice(message);
         return true;

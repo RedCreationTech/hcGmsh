@@ -1,11 +1,15 @@
 #pragma once
 
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
-#include <QRubberBand>
 #include <QSet>
+#include <QToolBar>
 #include <QVariantMap>
 #include <algorithm>
 #include <vtkActor.h>
@@ -19,6 +23,45 @@
 #include <vtkUnstructuredGrid.h>
 
 namespace gmp {
+class CaeNodeTools : public QToolBar {
+public:
+  QComboBox *shape = new QComboBox(this), *rule = new QComboBox(this);
+  explicit CaeNodeTools(QWidget *parent) : QToolBar("选择", parent) {
+    setObjectName("caeNodeSelectionTools");
+    setMovable(false);
+    setFloatable(false);
+    addWidget(new QLabel("  选择节点  ", this));
+    shape->setObjectName("loadDragShape");
+    shape->setAccessibleName("拖选形状");
+    shape->addItems({"矩形", "圆形", "多边形"});
+    shape->setToolTip(
+        "矩形拖对角，圆形拖半径。多边形拖首边，单击续点，中键闭合。");
+    addWidget(shape);
+    rule->setObjectName("loadDragRule");
+    rule->setAccessibleName("拖选范围");
+    rule->addItems({"仅内部", "内部及相交", "仅相交", "外部及相交", "仅外部"});
+    rule->setCurrentIndex(1);
+    rule->setToolTip("节点中心落在轮廓线上时计为相交");
+    addWidget(rule);
+  }
+};
+class CaeNodeOutline : public QWidget {
+public:
+  QPainterPath path;
+  explicit CaeNodeOutline(QWidget *view) : QWidget(view) {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setGeometry(view->rect());
+  }
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(QColor(26, 121, 218, 45));
+    p.setPen(QPen(Qt::white, 3));
+    p.drawPath(path);
+    p.setPen(QPen(QColor("#0059ac"), 1.5, Qt::DashLine));
+    p.drawPath(path);
+  }
+};
 // A draft belongs to the load editor, never to the mesh's physical groups.
 // All region overlays use the same point IDs as the underlying mesh.
 class CaeLoadNodes {
@@ -27,13 +70,22 @@ class CaeLoadNodes {
   QHash<qint64, vtkIdType> ids;
   QHash<vtkIdType, QString> blocks;
   vtkSmartPointer<vtkCellPicker> picker = vtkSmartPointer<vtkCellPicker>::New();
-  QPointer<QRubberBand> band;
+  QPointer<CaeNodeOutline> band;
+  QPolygonF polygon;
+  bool finishing = false;
   QPoint origin;
   Qt::KeyboardModifiers keys;
   QString digest;
 
 public:
-  ~CaeLoadNodes() { delete band.data(); }
+  ~CaeLoadNodes() { cancelDrag(); }
+  bool cancelDrag() {
+    bool active = !band.isNull();
+    delete band.data();
+    polygon.clear();
+    finishing = false;
+    return active;
+  }
   CaeLoadNodes(vtkUnstructuredGrid *grid,
                const QMap<vtkActor *, QString> &regions, const QString &filter,
                const QString &hash)
@@ -109,31 +161,92 @@ public:
   }
   // Return true when this gesture belongs to the selection tool.
   bool handle(QWidget *view, vtkRenderer *renderer, QMouseEvent *event,
-              QLineEdit *field, QString &message) {
+              QLineEdit *field, QString &message, const CaeNodeTools &tools) {
     auto pos = event->position().toPoint();
-    if (event->type() == QEvent::MouseButtonPress &&
-        event->button() == Qt::LeftButton) {
+    auto type = event->type();
+    bool press = type == QEvent::MouseButtonPress;
+    bool release = type == QEvent::MouseButtonRelease;
+    bool left = event->button() == Qt::LeftButton;
+    bool middle = event->button() == Qt::MiddleButton;
+    if (release && middle && finishing) {
+      finishing = false;
+      return true;
+    }
+    if (press && left && polygon.isEmpty()) {
+      cancelDrag();
       origin = pos;
       keys = event->modifiers();
-      delete band.data();
-      band = new QRubberBand(QRubberBand::Rectangle, view);
-      band->setAttribute(Qt::WA_TransparentForMouseEvents);
+      band = new CaeNodeOutline(view);
       return true;
     }
     if (!band)
       return false;
-    const auto rect = QRect(origin, pos).normalized();
     const bool drag =
+        !polygon.isEmpty() ||
         (pos - origin).manhattanLength() >= QApplication::startDragDistance();
-    if (event->type() == QEvent::MouseMove) {
-      band->setGeometry(rect);
-      band->setVisible(drag);
-      return true;
+    auto &path = band->path;
+    path.clear();
+    if (!polygon.isEmpty()) {
+      if (press && middle) {
+        finishing = true;
+        if (polygon.size() < 3) {
+          message = "多边形至少需要三个顶点，请继续单击添加顶点";
+          return true;
+        }
+      } else if (press && left) {
+        if (pos != polygon.last())
+          polygon << pos;
+      } else if (type != QEvent::MouseMove && !(release && left))
+        return false;
+      path.addPolygon(polygon);
+      if (type == QEvent::MouseMove)
+        path.lineTo(pos);
+      path.closeSubpath();
+      if (!(press && middle)) {
+        band->update();
+        message = type == QEvent::MouseMove
+                      ? QString()
+                      : QString("已选 %1 个顶点 · 单击续点，中键闭合，Esc 放弃")
+                            .arg(polygon.size());
+        return true;
+      }
+      if (path.simplified().isEmpty()) {
+        message = "多边形没有面积，请继续添加顶点或按 Esc 放弃";
+        return true;
+      }
+    } else {
+      if (tools.shape->currentIndex() == 1) {
+        double radius = QLineF(origin, pos).length();
+        path.addEllipse(origin, radius, radius);
+      } else if (tools.shape->currentIndex() == 2) {
+        path.moveTo(origin);
+        path.lineTo(pos);
+      } else
+        path.addRect(QRectF(origin, pos).normalized());
+      if (type == QEvent::MouseMove) {
+        band->setVisible(drag);
+        band->update();
+        return true;
+      }
+      if (!release || !left)
+        return false;
+      if (drag && tools.shape->currentIndex() == 2) {
+        polygon << origin << pos;
+        band->show();
+        band->update();
+        message = "单击添加其余顶点，中键闭合多边形，Esc 放弃";
+        return true;
+      }
     }
-    if (event->type() != QEvent::MouseButtonRelease ||
-        event->button() != Qt::LeftButton)
-      return false;
+    const auto area = path;
+    QPainterPathStroker stroke;
+    // A node has zero geometric extent. Include the painted contour in
+    // crossing tests so rounding to logical pixels does not lose the edge.
+    stroke.setWidth(3.);
+    const auto edge = stroke.createStroke(area);
+    const int rule = tools.rule->currentIndex();
     delete band.data();
+    polygon.clear();
     // Project once per gesture in logical pixels, independent of Retina scale.
     auto matrix =
         renderer->GetActiveCamera()->GetCompositeProjectionTransformMatrix(
@@ -152,7 +265,13 @@ public:
       QPointF pixel((1 + clip[0] / clip[3]) * view->width() / 2,
                     (1 - clip[1] / clip[3]) * view->height() / 2);
       if (drag) {
-        if (rect.contains(pixel.toPoint()))
+        if (!view->rect().contains(pixel.toPoint()))
+          continue;
+        bool crossing = edge.contains(pixel);
+        bool match = crossing ? (rule == 1 || rule == 2 || rule == 3)
+                     : area.contains(pixel) ? rule <= 1
+                                            : rule >= 3;
+        if (match)
           hits.insert(it.key());
       } else {
         auto diff = pixel - pos;
@@ -182,7 +301,11 @@ public:
       }
     }
     if (hits.isEmpty()) {
-      message = "未命中节点，请重新点选或拖框";
+      if (!(keys & (Qt::ShiftModifier | Qt::ControlModifier))) {
+        field->clear();
+        message = "已清空选区，请点选或拖选节点";
+      } else
+        message = "未命中节点，保留原选区";
       return true;
     }
     QSet<qint64> selected;

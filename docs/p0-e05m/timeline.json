@@ -1,0 +1,104 @@
+{
+  "movie": "E05M.mp4",
+  "sha256": "c55499700f745df9bcca2583564d2436cabe19f84e68de9228fd2734fae93a9a",
+  "groups": [
+    {
+      "id": "selectionshapes",
+      "title": "拖选范围",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05M-01",
+      "group": "selectionshapes",
+      "title": "文件 → 导入模型，打开双四面体，源模量选 MPa。顶端节点没有预建集合",
+      "start": 0.0,
+      "end": 4.6
+    },
+    {
+      "id": "E05M-02",
+      "group": "selectionshapes",
+      "title": "分析步管理器 → 启用连续求解，四个静力步依次传递同一载荷",
+      "start": 4.6,
+      "end": 8.65
+    },
+    {
+      "id": "E05M-03",
+      "group": "selectionshapes",
+      "title": "载荷管理器 → 创建集中力 TipPair，选 Push 步。空选时中键不能完成",
+      "start": 8.65,
+      "end": 12.35
+    },
+    {
+      "id": "E05M-04",
+      "group": "selectionshapes",
+      "title": "选择工具栏 → 圆形。以节点 4 为圆心拖出半径，再按 Shift 圈选节点 5",
+      "start": 12.35,
+      "end": 16.15
+    },
+    {
+      "id": "E05M-05",
+      "group": "selectionshapes",
+      "title": "单击视口空白处清空选区。改用矩形，依次检查内部、边界及外部",
+      "start": 16.15,
+      "end": 21.95
+    },
+    {
+      "id": "E05M-06",
+      "group": "selectionshapes",
+      "title": "边界经过节点 4，节点 5 在框内。核对仅相交、外部及相交、仅外部",
+      "start": 21.95,
+      "end": 28.8
+    },
+    {
+      "id": "E05M-07",
+      "group": "selectionshapes",
+      "title": "选择多边形，拖出第一条边。过早按中键应提示继续添加顶点",
+      "start": 28.8,
+      "end": 32.45
+    },
+    {
+      "id": "E05M-08",
+      "group": "selectionshapes",
+      "title": "按 Esc 放弃未闭合的多边形，恢复原选区。重新拖出第一条边",
+      "start": 32.45,
+      "end": 34.85
+    },
+    {
+      "id": "E05M-09",
+      "group": "selectionshapes",
+      "title": "单击其余两个顶点，按一次中键闭合多边形，保留节点 4 和 5",
+      "start": 34.85,
+      "end": 37.25
+    },
+    {
+      "id": "E05M-10",
+      "group": "selectionshapes",
+      "title": "切换到集合，查看 BASE，再返回视口，保留临时选择。中键完成",
+      "start": 37.25,
+      "end": 40.65
+    },
+    {
+      "id": "E05M-11",
+      "group": "selectionshapes",
+      "title": "每个节点施加 CF1 为 12、CF3 为 −3，幅值选恒定。返回上一步复核选区",
+      "start": 40.65,
+      "end": 44.85
+    },
+    {
+      "id": "E05M-12",
+      "group": "selectionshapes",
+      "title": "保存重开，载荷管理器中编辑 TipPair。核对四个点源，试改选区后取消",
+      "start": 44.85,
+      "end": 51.25
+    },
+    {
+      "id": "E05M-13",
+      "group": "selectionshapes",
+      "title": "交换 → MCP 只读自测。核对临时节点、分量和网格指纹，命名集合仍只有 BASE",
+      "start": 51.25,
+      "end": 56.4
+    }
+  ]
+}

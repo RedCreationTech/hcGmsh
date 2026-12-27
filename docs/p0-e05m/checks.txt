@@ -1,0 +1,8 @@
+cae_ui_e05_selection_shapes
+MCP 只读自测通过 · 握手、工具清单、会话和 15 个对象一致 · 版本 2
+E05M PASS circle addition, blank clear, five region rules, polygon vertices, Escape, middle completion, reload and MCP
+cae_ui_e05_selection_shapes PASS
+
+MCP 只读自测通过 · 握手、工具清单、会话和 15 个对象一致 · 版本 2
+E05L PASS viewport click, Shift/add, Ctrl/remove, drag, named switch, back, cancel, reload, four point sources and MCP
+cae_ui_e05_viewport_nodes PASS

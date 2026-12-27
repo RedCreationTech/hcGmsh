@@ -364,7 +364,7 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 ### O　核对视口直接选择的受力节点
 
-按 [E05L 视口选区](p0-e05l/verification.md)创建集中力并重开。向另一会话发送以下指令。
+按 [E05L 视口选区](p0-e05l/verification.md)或 [E05M 拖选](p0-e05m/verification.md)创建集中力并重开。向另一会话发送以下指令。
 
 > 用 cae_session_get 确认当前模型为 e05-moment，使用 cae_model_read 只读查看 Loads 中的 TipPair。核对 node_selection 为 viewport，node_targets 中两个节点的编号、所属实体和位置，记录 node_mesh_sha256。核对 components 和创建步，计算每节点力和合力。不要创建命名集合、修改工程或提交作业。
 
