@@ -1,4 +1,5 @@
 #include "../src/CaeHistory.h"
+#include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
 #include "gmp/InputWorkflow.h"
 #include "gmp/MooseMappingRegistry.h"
@@ -371,5 +372,46 @@ int main(int argc, char** argv) {
   CHECK(rejects(pair, sets));
   qInfo("E07C PASS scoped and flat sets, missing, unassigned, conflicting "
         "assignments");
+  auto history = InpAnalysis::read(
+      "*Boundary\nBASE,1,2\n*Step, name=Heat, INC=321, "
+      "NLGEOM=NO\n*Static\n2.5D-2, 2.,,0.4\n*Boundary\nHold,3,,0.\n*End "
+      "Step\n*Step\n*Static,DIRECT\n0.1,1\n*End Step");
+  CHECK(history.warning.isEmpty() && history.steps.size() == 2 &&
+        history.restraints.size() == 2);
+  auto automatic = history.steps.first().params;
+  CHECK(history.steps.first().name == "Heat" &&
+        automatic["dt"].toDouble() == .025 &&
+        automatic["num_steps"].toInt() == 321 &&
+        automatic["dtmin"].toDouble() == 2e-5 &&
+        automatic["dtmax"].toDouble() == .4 &&
+        history.steps.last().name == "Step-2" &&
+        !history.steps.last().params.contains("timestepper_type"));
+  CHECK(history.restraints[0].step == -1 && history.restraints[1].step == 0 &&
+        history.restraints[1].set == "HOLD");
+  auto defaults = InpAnalysis::read("*Step\n*Static\n*End Step");
+  CHECK(defaults.steps.size() == 1 &&
+        defaults.steps.first().params.value("dt").toDouble() == 1 &&
+        defaults.steps.first().params.value("num_steps").toInt() == 100);
+  auto thrust =
+      InpAnalysis::read("*Step,amplitude=STEP\n*Static,direct\n.25,1.\n*"
+                        "Cload\nTop,1,-2.0\nTop,2,1\nTop,3,1D4\n*End Step");
+  CHECK(thrust.warning.isEmpty() && thrust.forces.size() == 3 &&
+        thrust.forces.first().value == -2 && thrust.forces.last().axis == 3 &&
+        thrust.forces.last().step == 0 && thrust.forces.last().value == 10000 &&
+        thrust.forces.last().set == "TOP");
+  for (auto unsupported :
+       {"*Step\n*Static\n*Cload\nTOP,1,10\n*End Step",
+        "*Step,amplitude=STEP\n*Static\n*Cload\nTOP,4,10\n*End Step",
+        "*Step,nlgeom=yes\n*Static\n*End Step",
+        "*Step\n*Static\n-1,1\n*End Step", "*Step\n*Static\n.1,1",
+        "*Transform,nset=Top\n1,0,0,0,1,0\n*Boundary\nTop,1,3",
+        "*Boundary,op=NEW\nBASE,1,2", "*Boundary\nTop,1,3,2",
+        "*Boundary\nB,4,6", "*Step\n*Static,Riks\n*End Step"}) {
+    auto rejected = InpAnalysis::read(unsupported);
+    CHECK(!rejected.warning.isEmpty() && rejected.steps.empty() &&
+          rejected.restraints.empty());
+  }
+  qInfo("E07D PASS static increments, direct, defaults, node constraints, "
+        "omissions");
   qInfo("Native prism semantic input contract passed.");
 }

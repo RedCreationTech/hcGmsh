@@ -1596,7 +1596,18 @@ class CaeWorkspace : public QObject {
     auto surface = [=] {
       return bc || types[kind->currentIndex()].startsWith("Pressure");
     };
-    auto paint = [=] { colorRegions(zone->currentText(), "", !surface()); };
+    auto nodal = [=] {
+      return bc && types[kind->currentIndex()] != "NeumannBC";
+    };
+    auto regions = [=] {
+      auto items = boundaries(!surface());
+      if (nodal())
+        items << w->mesh_snapshot_.group_names(0);
+      return items;
+    };
+    auto paint = [=] {
+      colorRegions(zone->currentText(), "", !surface(), false, false, nodal());
+    };
     connect(zone, &QComboBox::currentIndexChanged, box, paint);
     auto a = line(l);
     auto back = button(a, "上一步", "caeBack", [] {});
@@ -1751,7 +1762,7 @@ class CaeWorkspace : public QObject {
       if (i == 1) {
         if (old.isEmpty()) {
           zone->clear();
-          zone->addItems(boundaries(!surface()));
+          zone->addItems(regions());
           if (type == "Temperature" || type == "HeatSource")
             var->setText("T");
           else if (type == "Pressure" || type == "Gravity" || pointLoad())
@@ -1769,7 +1780,7 @@ class CaeWorkspace : public QObject {
       }
       if (i == 2) {
         if (zone->count() == 0) {
-          zone->addItems(boundaries(!surface()));
+          zone->addItems(regions());
           zone->setCurrentIndex(
               zone->findText(p[surface() ? "boundary" : "block"].toString()));
         }
@@ -1810,7 +1821,8 @@ class CaeWorkspace : public QObject {
     page(old.isEmpty() ? 0 : 2);
   }
   void colorRegions(QString first, QString second, bool volume,
-                    bool includeEmbedded = false, bool contact = false) {
+                    bool includeEmbedded = false, bool contact = false,
+                    bool includeNodes = false) {
     clearActors();
     auto mesh = v->mesh_grid_;
     if (!mesh ||
@@ -1826,6 +1838,7 @@ class CaeWorkspace : public QObject {
     }
     for (auto group : w->mesh_snapshot_.groups) {
       if (group.dim != w->mesh_snapshot_.mesh_dim - (volume ? 0 : 1) &&
+          !(includeNodes && group.dim == 0) &&
           !(includeEmbedded && group.dim > 0))
         continue;
       vtkNew<vtkUnstructuredGrid> subset;
@@ -1850,6 +1863,10 @@ class CaeWorkspace : public QObject {
                                       : QColor("#72b8db");
       auto prop = a->GetProperty();
       prop->SetColor(c.redF(), c.greenF(), c.blueF());
+      if (group.dim == 0) {
+        prop->SetPointSize(group.name == first ? 13 : 7);
+        prop->SetRenderPointsAsSpheres(true);
+      }
       prop->SetAmbient(.55);
       bool chosen = group.name == first || group.name == second;
       if (contact && chosen) {
@@ -5124,6 +5141,34 @@ class CaeWorkspace : public QObject {
       for (auto key : {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
                        "*ASSEMBLY（展开为独立网格）"})
         ignored.removeAll(key);
+      const auto &analysis = source->analysis;
+      if (!analysis.warning.isEmpty())
+        lines << analysis.warning;
+      else {
+        if (!analysis.steps.empty()) {
+          for (auto key : {"*STEP", "*STATIC", "*ENDSTEP"})
+            ignored.removeAll(key);
+          for (const auto &step : analysis.steps)
+            lines << QString("%1 · 静力，通用 · 周期 %2 · 初始增量 %3")
+                         .arg(step.name,
+                              step.params.value("end_time").toString(),
+                              step.params.value("dt").toString());
+        }
+        if (!source->nodalLoads.empty()) {
+          ignored.removeAll("*CLOAD");
+          lines << QString(
+                       "%1 个节点集中力，按恒定分量导入。请核对力和长度单位。")
+                       .arg(source->nodalLoads.size());
+        }
+        if (!analysis.restraints.empty())
+          ignored.removeAll("*BOUNDARY");
+        for (const auto &bc : analysis.restraints)
+          lines << QString("节点集 %1 · %2 个节点 · U%3～U%4 固定")
+                       .arg(bc.set)
+                       .arg(source->manifest.group(bc.set).element_count)
+                       .arg(bc.first)
+                       .arg(bc.last);
+      }
       if (!ignored.empty())
         lines << "未导入 " + ignored.join("、");
       summary->setPlainText(lines.join("\n"));
@@ -5207,6 +5252,30 @@ class CaeWorkspace : public QObject {
                {"cae_section", true},
                {"material", properties.materials.value(s.material).name},
                {"block", source->assignment.sectionGroups[i].join(" ")}});
+        }
+        QStringList ids;
+        for (const auto &step : source->analysis.steps) {
+          add("Steps", step.name, step.params);
+          ids << model.model_entries.last().id;
+        }
+        int n = 0;
+        for (const auto &bc : source->analysis.restraints) {
+          for (int i = bc.first; i <= bc.last; ++i) {
+            add("BC", QString("BC-%1-U%2").arg(n + 1).arg(i),
+                {{"type", "DirichletBC"},
+                 {"value", "0"},
+                 {"boundary", bc.set},
+                 {"variable", QStringList{"disp_x", "disp_y", "disp_z"}[i - 1]},
+                 {"_cae_start",
+                  bc.step < 0 ? QString("Initial") : ids.at(bc.step)}});
+          }
+          ++n;
+        }
+        int loadIndex = 0;
+        for (const auto &load : source->nodalLoads) {
+          auto params = load.params;
+          params["_cae_start"] = ids.at(load.step);
+          add("Loads", "Force-" + QString::number(++loadIndex), params);
         }
         QString path = w->project_path_;
         if (path.isEmpty()) {

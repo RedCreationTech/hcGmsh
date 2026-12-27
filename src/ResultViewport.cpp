@@ -437,27 +437,28 @@ void ResultViewport::on_array_changed(int index) {
   }
 
   if (array) {
-    double range[2] = {0.0, 1.0};
-    array->GetRange(range);
+    const bool magnitude = array->GetNumberOfComponents() > 1;
+    array->GetFiniteRange(field_range_, magnitude ? -1 : 0);
+    if (!std::isfinite(field_range_[0]) || !std::isfinite(field_range_[1]) ||
+        field_range_[0] > field_range_[1]) {
+      field_range_[0] = 0.;
+      field_range_[1] = 1.;
+    }
     host_->mapper_->SelectColorArray(name.toUtf8().constData());
+    host_->mapper_->SetArrayComponent(magnitude ? -1 : 0);
+    if (magnitude && host_->lut_) {
+      host_->lut_->SetVectorModeToMagnitude();
+    }
     // Late array updates must preserve the Part/Property geometry view.
     host_->mapper_->SetScalarVisibility(
         !host_->part_presentation_ || host_->mode_ != VtkViewer::DataMode::Mesh);
-    if (host_->auto_range_->isChecked()) {
-      // 两个端点必须作为一个范围原子更新。逐个 setValue() 会分别触发
-      // host_->on_apply_range()；当新最小值大于旧最大值时，VTK 会短暂收到
-      // 反向区间（例如 [2, 0]），造成报错和一帧错误的单色显示。
-      const QSignalBlocker min_blocker(host_->range_min_);
-      const QSignalBlocker max_blocker(host_->range_max_);
-      host_->range_min_->setValue(range[0]);
-      host_->range_max_->setValue(range[1]);
-    }
     // 先应用范围（mapper + LUT），再建表渲染；
     // 反过来的话 apply_lookup_table 内部的 Render 会用旧范围画一帧。
     host_->on_apply_range();
     host_->apply_lookup_table();
     if (host_->scalar_bar_) {
-      host_->scalar_bar_->SetTitle(name.toUtf8().constData());
+      const auto title = magnitude ? QString("|%1|").arg(name) : name;
+      host_->scalar_bar_->SetTitle(title.toUtf8().constData());
       host_->scalar_bar_->SetLookupTable(host_->mapper_->GetLookupTable());
     }
   } else {
@@ -1319,13 +1320,21 @@ void ResultViewport::on_apply_range() {
   const bool auto_range = host_->auto_range_->isChecked();
   host_->range_min_->setEnabled(!auto_range);
   host_->range_max_->setEnabled(!auto_range);
-  // 自动范围时 on_array_changed 已把当前数组范围写入 host_->range_min_/host_->range_max_。
-  // 这里必须同步到 mapper，否则 LUT 停留在默认 0-1，云图恒为均匀色。
-  host_->mapper_->SetScalarRange(host_->range_min_->value(), host_->range_max_->value());
+  // Keep the full data precision for automatic contours. Spin boxes round
+  // their values and would collapse small displacements into a zero range.
+  if (auto_range) {
+    const QSignalBlocker min_blocker(host_->range_min_);
+    const QSignalBlocker max_blocker(host_->range_max_);
+    host_->range_min_->setDecimals(15);
+    host_->range_max_->setDecimals(15);
+    host_->range_min_->setValue(field_range_[0]);
+    host_->range_max_->setValue(field_range_[1]);
+  }
+  const double lo = auto_range ? field_range_[0] : host_->range_min_->value();
+  const double hi = auto_range ? field_range_[1] : host_->range_max_->value();
+  host_->mapper_->SetScalarRange(lo, hi);
   if (host_->lut_) {
-    // 色标刻度取自 LUT 自身的 Range；渲染时 painter 回写 Range 的时机
-    // 晚于色标的刻度布局，会导致切换变量后刻度滞后一帧，这里显式同步。
-    host_->lut_->SetRange(host_->range_min_->value(), host_->range_max_->value());
+    host_->lut_->SetRange(lo, hi);
   }
   if (host_->render_window_) {
     host_->render_window_->Render();

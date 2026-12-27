@@ -57,6 +57,11 @@ struct TimeWindow {
 };
 
 inline QString unit(const QJsonObject &contract, QString field) {
+  // Custom postprocessor names have no implied physical dimension.
+  const auto declared =
+      contract["history_units"].toObject().value(field).toString();
+  if (!declared.isEmpty())
+    return declared;
   field = field.toLower();
   if (field == "strain_energy" || field == "allse" || field == "allie" ||
       field == "allke" || field == "etotal") {

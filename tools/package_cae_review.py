@@ -33,6 +33,7 @@ VOLUMES = [
     ("p0-e07", "E07", "文件与调度", "实例变换、INP 原件、队列隔离及 MCP 桥接。"),
     ("p0-e07b", "E07B", "可编辑 INP 属性", "钢材模量单位、实体截面定义、重开和同名冲突回滚。"),
     ("p0-e07c", "E07C", "导入模型与截面指派", "新建模型、双实例物理组、抑制与恢复、视口重选和会话隔离。"),
+    ("p0-e07d", "E07D", "静力步、节点集与集中力", "导入、编辑、重开，核对双支座算例的位移和反力。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -64,7 +65,7 @@ def build():
         <small>{len(data['groups'])} 章　·　{len(data['rows'])} 段　·　约 {m:02d}:{s:02d}</small>
         <p>{summary}</p><a href="{folder}/index.html">打开逐项手册 →</a>
         <small><a href="{folder}/{data['movie']}">整片播放</a>　<a href="{folder}/timeline.json">时间索引</a></small></article>"""
-        files.update(f for f in base.iterdir() if f.suffix in {".jpg",".txt",".json",".md",".html",".mp4",".i",".csv",".e"})
+        files.update(f for f in base.iterdir() if f.suffix in {".jpg",".txt",".json",".md",".html",".mp4",".i",".csv",".e",".msh"})
         html = (base / "index.html").read_text(encoding="utf-8")
         embedded = json.JSONDecoder().raw_decode(html.split(", docs=", 1)[1])[0]
         for content in embedded.values():
@@ -108,6 +109,7 @@ def build():
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
+                  ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

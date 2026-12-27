@@ -56,6 +56,7 @@ class ResultViewport {
 
  private:
   VtkViewer* host_;
+  double field_range_[2] = {0., 1.};
   QHash<QString, QVariantMap> history_cache_;
 };
 

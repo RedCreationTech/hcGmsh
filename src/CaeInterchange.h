@@ -1,5 +1,6 @@
 #pragma once
 #include "CaeProgress.h"
+#include "InpAnalysis.h"
 #include "InpProperties.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include <BRepBndLib.hxx>
@@ -19,7 +20,9 @@
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <type_traits>
 namespace gmp {
@@ -32,6 +35,7 @@ class CaeInterchange {
     QMap<int, QList<double>> xyz;
     QMap<int, QList<int>> elements;
     QMap<QString, QString> instances;
+    QStringList nodeGroups;
     int surfaces = 0;
     QMap<QString, QSet<int>> sets;
     QStringList losses;
@@ -308,7 +312,7 @@ class CaeInterchange {
       QString block, group, elementType;
       bool generate = false;
       int partCount = 0;
-      QMap<int, QString> volumes;
+      QMap<int, QString> volumes, pointSets;
       QMap<int, QSet<int>> physical;
       int definitions = 0;
       int arity = 0;
@@ -397,6 +401,14 @@ class CaeInterchange {
                   .match(s);
           if (m.hasMatch())
             volumes[m.captured(1).toInt()] = m.captured(2);
+          if (s.startsWith("0 ")) {
+            auto group =
+                QRegularExpression(
+                    R"rx(^0 +([0-9]+) +"([A-Z_][A-Z0-9_.-]{0,79})"$)rx")
+                    .match(s);
+            if (group.hasMatch())
+              pointSets[group.captured(1).toInt()] = group.captured(2);
+          }
           continue;
         }
         if (block.isEmpty())
@@ -454,6 +466,12 @@ class CaeInterchange {
           if (!inp) {
             require(fields.size() >= 2, error);
             int type = fields.takeFirst().toInt();
+            if (type == 15 && fields.size() == 4 && fields.first() == "2" &&
+                pointSets.contains(fields[1].toInt())) {
+              sets["N:" + pointSets.value(fields[1].toInt())].insert(
+                  fields.last().toInt());
+              continue;
+            }
             if (type == 1 || type == 2 || type == 3 || type == 8 || type == 9 ||
                 type == 10 || type == 16 || type == 15) {
               surfaces++;
@@ -506,10 +524,13 @@ class CaeInterchange {
       else {
         out << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n";
         if (!assignment.groups.empty()) {
-          out << "$PhysicalNames\n" << assignment.groups.size() << "\n";
+          out << "$PhysicalNames\n"
+              << assignment.groups.size() + nodeGroups.size() << "\n";
           int tag = 0;
           for (auto name : assignment.groups)
             out << "3 " << ++tag << " \"" << name << "\"\n";
+          for (const auto &name : nodeGroups)
+            out << "0 " << ++tag << " \"" << name << "\"\n";
           out << "$EndPhysicalNames\n";
         }
         out << "$Nodes\n" << xyz.size() << "\n";
@@ -520,8 +541,25 @@ class CaeInterchange {
           out << (inp ? ", " : " ") << v;
         out << "\n";
       }
-      if (!inp)
-        out << "$EndNodes\n$Elements\n" << elements.size() << "\n";
+      if (!inp) {
+        qint64 count = 0;
+        for (const auto &name : nodeGroups)
+          count += sets.value("N:" + name).size();
+        require(count + elements.lastKey() <= std::numeric_limits<int>::max(),
+                "节点集单元编号溢出");
+        out << "$EndNodes\n$Elements\n" << elements.size() + count << "\n";
+        // libMesh interprets Gmsh point elements as node set memberships.
+        qint64 id = elements.lastKey();
+        int tag = assignment.groups.size();
+        for (const auto &name : nodeGroups) {
+          ++tag;
+          auto nodes = sets.value("N:" + name).values();
+          std::sort(nodes.begin(), nodes.end());
+          for (auto node : nodes)
+            out << ++id << " 15 2 " << tag << " " << node << " " << node
+                << "\n";
+        }
+      }
       int last = 0;
       for (auto i = elements.cbegin(); i != elements.cend(); ++i) {
         int n = i.value().size();
@@ -606,6 +644,12 @@ class CaeInterchange {
   }
 
 public:
+  struct NodalLoad {
+    int step;
+    QVariantMap params;
+  };
+  QList<NodalLoad> nodalLoads;
+  InpAnalysis analysis;
   InpProperties properties;
   InpProperties::Assignment assignment;
   PhysicalGroupManifest manifest;
@@ -635,6 +679,8 @@ public:
         auto bytes = src.readAll();
         require(bytes.size() == src.size(), "INP 读取不完整");
         properties = InpProperties::read(bytes);
+        if (model)
+          analysis = InpAnalysis::read(bytes);
         originalDeck = QString::fromLatin1(bytes.toBase64());
         file = folder.filePath("source.inp");
         QFile snapshot(file);
@@ -656,6 +702,68 @@ public:
         require(properties.error.isEmpty(), properties.error);
         assignment =
             properties.assign(mesh.sets, mesh.instances, mesh.elements.keys());
+        for (auto it = mesh.sets.cbegin(); it != mesh.sets.cend(); ++it)
+          if (it.key().startsWith("N:")) {
+            const auto name = it.key().mid(2);
+            require(!assignment.groups.contains(name),
+                    "节点集与实体区域同名 · " + name);
+            mesh.nodeGroups << name;
+          }
+        require(mesh.nodeGroups.size() + assignment.groups.size() < 65535,
+                "物理组数量过多");
+        QMap<int, int> dofs;
+        for (const auto &bc : analysis.restraints) {
+          auto ns = mesh.sets.constFind("N:" + bc.set);
+          require(ns != mesh.sets.cend(), "边界引用不存在的节点集 · " + bc.set);
+          for (auto node : *ns)
+            for (int axis = bc.first; axis <= bc.last; ++axis) {
+              require(!(dofs[node] & (1 << axis)),
+                      "重复约束节点自由度 · " + bc.set);
+              dofs[node] |= 1 << axis;
+            }
+        }
+        if (!analysis.forces.empty()) {
+          QMap<int, QMap<int, QStringList>> vectors;
+          for (const auto &force : analysis.forces) {
+            auto ns = mesh.sets.constFind("N:" + force.set);
+            require(ns != mesh.sets.cend(),
+                    "集中力引用不存在的节点集 · " + force.set);
+            for (auto node : *ns) {
+              require(!(dofs[node] & (1 << force.axis)),
+                      "集中力与节点约束或同向集中力重复 · " + force.set);
+              dofs[node] |= 1 << force.axis;
+              auto &vector = vectors[force.step][node];
+              if (vector.empty())
+                vector = {"0", "0", "0"};
+              vector[force.axis - 1] = QString::number(force.value, 'g', 16);
+            }
+          }
+          QMap<int, int> region;
+          for (auto it = mesh.elements.cbegin(); it != mesh.elements.cend();
+               ++it)
+            for (auto node : *it) {
+              int tag = assignment.physicalTags.value(it.key());
+              if (!region.contains(node))
+                region[node] = tag;
+              else if (region.value(node) != tag)
+                region[node] = -1;
+            }
+          for (auto step = vectors.cbegin(); step != vectors.cend(); ++step)
+            for (auto it = step->cbegin(); it != step->cend(); ++it) {
+              int node = it.key(), tag = region.value(node);
+              require(tag > 0, "集中力节点缺少唯一的实体区域 · " +
+                                   QString::number(node));
+              QStringList coords;
+              for (auto coordinate : mesh.xyz.value(node))
+                coords << QString::number(coordinate, 'g', 17);
+              nodalLoads.append({step.key(),
+                                 {{"type", "Concentrated"},
+                                  {"point", coords.join(" ")},
+                                  {"node_a", QString::number(node)},
+                                  {"components", it.value().join(" ")},
+                                  {"block", assignment.groups[tag - 1]}}});
+            }
+        }
         if (assignment.unassigned) {
           auto &rest = mesh.sets["E:" + assignment.groups.last()];
           for (auto it = assignment.physicalTags.cbegin();
@@ -683,6 +791,17 @@ public:
                   "MSH 截面分区回读不一致 · " + name);
           manifest.groups.append(PhysicalGroupEntry{
               name, 3, {++tag}, 1, int(verified.sets.value(key).size()), {}});
+        }
+      }
+      if (model) {
+        int tag = assignment.groups.size();
+        for (const auto &name : mesh.nodeGroups) {
+          const auto key = "N:" + name;
+          require(verified.sets.value(key) == mesh.sets.value(key),
+                  "MSH 节点集回读不一致 · " + name);
+          const int count = verified.sets.value(key).size();
+          manifest.groups.append(
+              PhysicalGroupEntry{name, 0, {++tag}, count, count, {}});
         }
       }
       if (!exporting && !mesh.sets.empty()) {

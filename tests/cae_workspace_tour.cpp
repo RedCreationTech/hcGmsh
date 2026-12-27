@@ -29,6 +29,7 @@
 #include <vtkExodusIIReader.h>
 #include <vtkExodusIIWriter.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkLookupTable.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkProperty.h>
@@ -76,7 +77,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 14   ? "E07C"
+      qInfo().noquote() << (scenario == 14   ? "E07D"
                             : scenario >= 12 ? "R13"
                             : scenario >= 10 ? "R12"
                             : scenario >= 8  ? "R11"
@@ -456,6 +457,11 @@ $EndElements
     qInfo("MCP PASS dry_run replay stale_revision remove reread");
     wait(920);
   };
+  auto fileText = [&](QString path) {
+    QFile f(path);
+    check(f.open(QIODevice::ReadOnly), "read " + path);
+    return QString::fromUtf8(f.readAll());
+  };
   if (scenario == 14) {
     project_path_ = dir + "/Orphan.gmp.yaml";
     check(save_project(project_path_), "original project");
@@ -486,10 +492,11 @@ $EndElements
       const auto summary =
           qobject_cast<QPlainTextEdit *>(get("inpModelReport"))->toPlainText();
       check(summary.contains("LEFT.BODY") && summary.contains("RIGHT.BODY") &&
-                summary.contains("*BOUNDARY"),
+                summary.contains("Step-1") &&
+                summary.contains("JOINT · 3 个节点"),
             "preview " + summary);
     };
-    mark("文件 → 导入 → 模型，核对双实例截面和遗漏项，取消导入");
+    mark("文件 → 导入 → 模型，核对截面、静力步和约束，取消导入");
     open();
     button("inpModelCancel");
     check(scope() == old && database_models().size() == 1,
@@ -542,14 +549,28 @@ $EndElements
                 data.contains("3 2 \"RIGHT.BODY\""),
             "assigned connectivity");
       check(child_count("Materials") == 1 && child_count("Sections") == 1 &&
-                !child_count("BC") &&
+                child_count("BC") == 3 && child_count("Steps") == 1 &&
                 params("Materials")["youngs_modulus"].toDouble() == 2.1e11 &&
                 params("Sections")["material"] == "Steel" &&
                 params("Sections")["block"] == pair &&
                 params("Materials")["block"] == pair,
             "section and block");
+      check(mesh_snapshot_.has_group("JOINT", 0) &&
+                mesh_snapshot_.group("JOINT").element_count == 3 &&
+                data.contains("0 3 \"JOINT\"") && data.contains("15 2 3 5 5") &&
+                data.contains("15 2 3 6 6") && data.contains("15 2 3 7 7") &&
+                data.count("15 2 3 ") == 3,
+            "node set membership");
       auto in = generator_input();
       const auto result = MooseInputGenerator::generate(in);
+      check(result.bcs.count("boundary = JOINT") == 3 &&
+                result.bcs.count("type = DirichletBC") == 3 &&
+                result.executioner.contains("IterationAdaptiveDT") &&
+                !result.bcs.contains("_cae"),
+            "analysis projection " + result.bcs + result.executioner);
+      for (auto variable : {"disp_x", "disp_y", "disp_z"})
+        check(result.bcs.count(QString("variable = ") + variable) == 1,
+              "nodal direction");
       check(in.mesh_path == file &&
                 result.materials.contains("block = 'LEFT.BODY RIGHT.BODY'") &&
                 result.materials.contains("[Steel]"),
@@ -565,10 +586,10 @@ $EndElements
       if (issue["severity"] == "error")
         blocked.insert(issue["root"].toString());
     }
-    check(blocked == QSet<QString>{"Physics", "Steps", "Outputs", "BC"},
+    check(blocked == QSet<QString>{"Physics", "Outputs"},
           "preflight " + QStringList(blocked.values()).join(","));
-    qInfo("E07C PASS no mesh, material or section errors; pending Physics "
-          "Steps Outputs BC");
+    qInfo("E07D PASS physical points 5 6 7, three Dirichlet components; "
+          "pending Physics Outputs");
     check(save_project(project_path_) &&
               objectState("Input Cases") == "Generated",
           "initial generated input " + objectState("Input Cases"));
@@ -639,12 +660,50 @@ $EndElements
     verify();
     qInfo("E07C PASS non-empty highlighted geometry, both viewport picks and "
           "middle-click assignment");
-    mark("重开核对指派。仍需配置物理过程、分析步、输出与边界");
+    mark("分析步管理器 → 编辑 Step-1，核对静力通用和自动增量，修改初始增量为 "
+         "0.25");
+    module(6);
+    button("caeSteps");
+    cell(1, 0);
+    button("caeEdit");
+    check(qobject_cast<QComboBox *>(get("caeProcedure"))->currentText() ==
+              "静力，通用",
+          "static procedure");
+    auto tabs = qobject_cast<QTabWidget *>(get("caeStepTabs"));
+    tabs->setCurrentIndex(1);
+    wait(870);
+    check(qobject_cast<QLineEdit *>(get("caeMax"))->text() == "100" &&
+              qobject_cast<QLineEdit *>(get("caeMin"))->text().toDouble() ==
+                  1e-5,
+          "increment defaults");
+    input("caeDt", "0.25");
+    button("caeOK");
+    button("caeClose");
+    mark("载荷模块 → 边界条件管理器，检查三个分量，定位 JOINT 的三个约束节点");
+    module(8);
+    button("caeBC");
+    check(table()->rowCount() == 3 && text(0, 3) == "已创建",
+          "created Step-1 " + text(0, 3));
+    cell(0, 3);
+    button("caeEdit");
+    check(qobject_cast<QComboBox *>(get("caeRegion"))->currentText() ==
+                  "JOINT" &&
+              qobject_cast<QLineEdit *>(get("caeVariable"))->text() == "disp_x",
+          "boundary editor");
+    wait(1380);
+    button("caeCancel");
+    button("caeClose");
+    mark("重开核对指派、增量和边界。仍需配置物理过程与输出");
     check(save_project(project_path_) && load_project(project_path_) &&
               active_model_name_ == imported,
           "reopen");
     wait(1080);
     verify();
+    check(params("Steps")["dt"].toDouble() == .25 &&
+              MooseInputGenerator::generate(generator_input())
+                  .executioner.contains("dt = 0.25"),
+          "edited dt reload");
+    qInfo("E07D PASS static step edit, node group boundary lookup and reload");
     mark("从上下文栏切回原模型，再切回导入模型。确认网格与材料不串用");
     auto chooseModel = [&](QString target) {
       auto pick = qobject_cast<QComboBox *>(get("workContextModel"));
@@ -663,6 +722,7 @@ $EndElements
     // A portable save copies the original fixture into the project's work
     // directory.
     check(child_count("Materials") == 0 && child_count("Sections") == 0 &&
+              child_count("BC") == 0 && child_count("Steps") == 0 &&
               restoredMesh == mesh_snapshot_.mesh_path &&
               sha256(restoredMesh) == originalMeshHash &&
               sha256(mesh) == originalMeshHash &&
@@ -672,6 +732,52 @@ $EndElements
               generator_input().mesh_path);
     chooseModel(imported);
     verify();
+    mark("再导入双支座算例，检查固定增量、两组约束和恒定集中力");
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    auto dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e07-supported.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"), "choose supported");
+    wait(890);
+    auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    report->moveCursor(QTextCursor::End);
+    check(report->toPlainText().contains("1 个节点集中力"),
+          "forces " + report->toPlainText());
+    select("inpModelE", 2);
+    wait(1020);
+    button("inpModelOk");
+    wait(870);
+    check(active_model_name_ == "e07-supported" && child_count("BC") == 6 &&
+              child_count("Loads") == 1 &&
+              params("Loads")["node_a"].toInt() == 8 &&
+              params("Loads")["block"] == "RIGHT.BODY",
+          "supported " + active_model_name_);
+    check(save_project(project_path_) && load_project(project_path_),
+          "reload supported");
+    const auto generated = MooseInputGenerator::generate(generator_input());
+    check(generated.loads.count("type = ConstantPointSource") == 1 &&
+              generated.loads.contains("value = 10000") &&
+              generated.executioner.contains("dt = 0.25") &&
+              !params("Steps").contains("timestepper_type"),
+          "fixed " + generated.loads + generated.executioner);
+    check(QFile::copy(moose_panel_->moose_settings()["input_path"].toString(),
+                      dir + "/imported.i") &&
+              QFile::copy(mesh_snapshot_.mesh_path, dir + "/mesh.msh"),
+          "export verification inputs");
+    mark("载荷管理器 → 编辑集中力，检查右端节点 8 的 CF3 为 10000 N");
+    module(8);
+    button("caeLoads");
+    cell(0, 3);
+    button("caeEdit");
+    check(qobject_cast<QLineEdit *>(get("caeFirstNode"))->text().toInt() == 8 &&
+              qobject_cast<QLineEdit *>(get("caeValue"))->text().toDouble() ==
+                  10000,
+          "force editor");
+    wait(1480);
+    button("caeCancel");
+    button("caeClose");
+    qInfo("E07D PASS supported model, load and six constraints");
     mark("启动独立 stdio MCP，自测当前工程与对象，检查旧会话已失效，保持只读");
     QString reason;
     check(start_mcp_bridge(0, &reason), "bridge " + reason);
@@ -680,6 +786,73 @@ $EndElements
     checkBridge();
     button("caeClose");
     qInfo("E07C PASS isolation, scope, suppress, resume, reopen and MCP");
+    mark("打开 138 实算归档，物理过程与输出由复测脚本补齐");
+    const QString archive =
+        QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e07d/";
+    check(fileText(dir + "/mesh.msh").replace("\r\n", "\n") ==
+              fileText(archive + "mesh.msh").replace("\r\n", "\n"),
+          "solver mesh mismatch");
+    auto normalized = fileText(dir + "/imported.i");
+    normalized.replace(QRegularExpression("(?m)^  file = .*/mesh\\.msh$"),
+                       "  file = mesh.msh");
+    check(normalized.replace("\r\n", "\n") ==
+              fileText(archive + "imported.i").replace("\r\n", "\n"),
+          "solver input mismatch");
+    check(
+        add_child_item(
+            find_root_item("Jobs"), "Push", "Jobs",
+            {{"archived", true},
+             {"status", "Completed"},
+             {"job_id", "job_20261227_102200_nplhgo"},
+             {"input", archive + "model.i"},
+             {"mesh", archive + "mesh.msh"},
+             {"exodus", archive + "field.e"},
+             {"csv", archive + "history.csv"},
+             {"units",
+              QStringLiteral(
+                  R"({"name":"SI","length":"m","pressure":"Pa","time":"s","force":"N","history_units":{"tip_z":"m","left_reaction":"N","right_reaction":"N"}})")}}),
+        "archive");
+    module(10);
+    button("caeJobs");
+    cell(0, 0);
+    button("caeResults");
+    check(viewer_->current_file() == archive + "field.e" &&
+              qobject_cast<QComboBox *>(get("caeFrame"))->count() == 5,
+          "archive frames");
+    select("caeFrame", 0);
+    auto field = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    auto index = field->findText("disp", Qt::MatchContains);
+    check(index >= 0, "displacement");
+    field->setCurrentIndex(index);
+    field->activated(index);
+    wait(910);
+    auto series = [&](QString name, QString expected) {
+      auto i = qobject_cast<QComboBox *>(get("caeCurve"))->findText(name);
+      check(i >= 0, "column " + name);
+      select("caeCurve", i);
+      auto value = qobject_cast<QLabel *>(get("caeCurveValue"))->text();
+      check(value.contains(expected), "history " + value);
+      qInfo() << "E07D PASS history" << value;
+      wait(1410);
+    };
+    mark("从初始帧切到末帧，右端节点位移约为 2.12245e-7 m");
+    select("caeFrame", 4);
+    check(viewer_->current_time_step_index() == 4 &&
+              viewer_->current_scalar_array().contains("disp",
+                                                       Qt::CaseInsensitive),
+          "last frame");
+    const auto maximum = viewer_->mapper_->GetScalarRange()[1];
+    check(viewer_->mapper_->GetScalarRange()[0] == 0. &&
+              std::abs(maximum - 2.12244897959e-7) < 1e-16 &&
+              viewer_->lut_->GetRange()[1] == maximum,
+          "displacement magnitude " + QString::number(maximum, 'g', 12));
+    qInfo() << "E07D PASS displacement magnitude and legend" << maximum;
+    series("tip_z", "2.122449e-07 m");
+    mark("逐条检查支座反力，左侧为零，右侧为 −10000 N");
+    series("left_reaction", "left_reaction = 0 N");
+    series("right_reaction", "right_reaction = -10000 N");
+    button("caeBack");
+    button("caeClose");
     qInfo("cae_ui_e07_model_import PASS");
     return;
   }
@@ -823,11 +996,6 @@ $EndElements
         input("exchangePath", path);
         button("exportFile");
         check(QFileInfo(path).size() > 0, "export " + message());
-      };
-      auto fileText = [&](QString path) {
-        QFile f(path);
-        check(f.open(QIODevice::ReadOnly), "read " + path);
-        return QString::fromUtf8(f.readAll());
       };
       auto step = dir + "/Pair.step";
       exportSource(2, "Pair", step);

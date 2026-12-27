@@ -86,7 +86,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <tr>
 <td>09</td>
 <td>两端都使用“文件 → 导入 → 模型”，选择同一双实例 INP。按 <a href="p0-e07c/index.html#E07C-04">E07C 第 4 段</a> 打开指派管理器，定位两个区域并抑制、恢复和重选</td>
-<td>记录上下文模型名、单位确认、原始实例与独立网格的差异、左右体高亮、求解输入失效及重开状态。单独标出未恢复的分析步与边界</td>
+<td>记录上下文模型名、单位确认、原始实例与独立网格的差异、左右体高亮、求解输入失效及重开状态。E07C 为历史录像，当前版本按下一行核对分析步与边界</td>
+</tr>
+<tr>
+<td>10</td>
+<td>按 <a href="p0-e07d/index.html#E07D-08">E07D 第 8 段</a> 检查 JOINT 节点集与边界。再导入<a href="../tests/fixtures/cae/e07-supported.inp">双支座样例</a>，本端选 MPa。在 Abaqus 以 m、N、Pa 求解时把副本中的模量改为 2.1e11，按<a href="p0-e07d/verification.md">说明</a>补输出</td>
+<td>记录两端的步增量、集合成员、U1～U3 与 CF3、重开和 MCP 结果。核对右端 U3 约 2.12245e-7 m，左右支座 RF3 各为 0 和 −10000 N。标出约束拆分、实例展开和单位确认差异</td>
 </tr>
 </tbody>
 </table>
@@ -104,7 +109,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～09 逐行复制</td>
+<td>01～10 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -168,7 +173,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07b/E07B.mp4">整片播放</a>　<a href="p0-e07b/timeline.json">时间索引</a></small></article><article><span>E07C</span><h2>导入模型与截面指派</h2>
         <small>1 章　·　9 段　·　约 00:33</small>
         <p>新建模型、双实例物理组、抑制与恢复、视口重选和会话隔离。</p><a href="p0-e07c/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07c/E07C.mp4">整片播放</a>　<a href="p0-e07c/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07c/E07C.mp4">整片播放</a>　<a href="p0-e07c/timeline.json">时间索引</a></small></article><article><span>E07D</span><h2>静力步、节点集与集中力</h2>
+        <small>1 章　·　16 段　·　约 01:08</small>
+        <p>导入、编辑、重开，核对双支座算例的位移和反力。</p><a href="p0-e07d/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07d/E07D.mp4">整片播放</a>　<a href="p0-e07d/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -365,6 +373,39 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07c/index.html">E07C 实录</a> · <a href="p0-e07c/verification.md">复测</a></td>
 <td>文件 → 导入 → 模型。双实例 INP 生成命名物理组、截面指派和材料作用域，已验证高亮、视口重选、抑制恢复、重开、模型与 MCP 会话隔离。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07d/index.html">E07D 实录</a> · <a href="p0-e07d/verification.md">复测</a> · <a href="p0-e07d/reference.txt">校核</a></td>
+<td>导入常规静力步、节点集零位移和恒定集中力。编辑增量、保存重开、MCP 读取 13 个对象。验证脚本补物理过程和输出后，138 实算双支座 5 帧位移、应力、反力通过。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="138-节点实算复核">138 节点实算复核</h2>
+<p>本轮通过 LIMS 向 hc_moose-opt 提交了以下三个小作业，终态均为 succeeded。可下载各卷的 model.i、history.csv 和 field.e 复核，无需再申请队列资源。对照对象为独立计算或平衡关系，Abaqus 同模型对算仍待完成。</p>
+<table>
+<thead>
+<tr>
+<th>复测资料</th>
+<th>作业编号</th>
+<th>判据与本次实测</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="p0-e05b/verification.md">E05B · 三步热膨胀</a></td>
+<td>job_20261227_091143_ng3w2k</td>
+<td><a href="p0-e05b/reference.txt">6 个增量</a>的最大位移误差 1.419e-14 m，最大正应力误差 0.02278 Pa</td>
+</tr>
+<tr>
+<td><a href="p0-e05c/verification.md">E05C · 集中力与力矩</a></td>
+<td>job_20261227_091642_wn6urh</td>
+<td><a href="p0-e05c/balance.txt">加载与卸载</a>的最大力不平衡 5.515e-10 N，最大力矩不平衡 7.29e-9 N·m</td>
+</tr>
+<tr>
+<td><a href="p0-e07d/verification.md">E07D · 双实例支座</a></td>
+<td>job_20261227_102200_nplhgo</td>
+<td><a href="p0-e07d/reference.txt">初始帧与 4 个增量</a>的最大力不平衡 1.819e-12 N。<a href="p0-e07d/index.html#E07D-15">回放末帧位移与支座反力</a></td>
+</tr>
 </tbody>
 </table>
 <h2 id="复核顺序与剩余工作">复核顺序与剩余工作</h2>
@@ -410,7 +451,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 重叠截面、非线性材料、步、载荷和边界等分析定义、云端资源与任务生命周期</td>
+<td>INP 重叠截面、非线性材料、其他分析过程、局部方向与幅值、非零边界、多步重定义及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

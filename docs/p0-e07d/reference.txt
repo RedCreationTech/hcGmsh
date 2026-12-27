@@ -1,0 +1,8 @@
+job_20261227_102200_nplhgo succeeded hc_moose-opt
+mesh.msh d80cc137d9b7b9581cf28e7e42f5aaf4e499b4126a2fc79df886f1949a3b8430
+model.i ebc86c8105df46d00b3ec7cd779214cca527e1a8ff057497370de1c4928a789f
+imported.i d8e6d4c03caae744ca04038930270b78966bca0d6eed06f2cdc13e43826cb166
+history.csv 252a5d62c9fb7bd5133c3bef67924c0c7039e9c6f4b75dc6930d5c43c07c3fe7
+field.e 81443b863e59e4358fa0e08a9bb99686f3e2d28ca5d4962b83592a426877be05
+LIMS input_snapshot PASS mesh.msh + model.i
+E07D PASS 5 frames, tip_z=2.12244897959e-07 m, stress_zz=60000 Pa, max displacement error=5.294e-23 m, max force imbalance=1.819e-12 N
