@@ -1,0 +1,23 @@
+*Assembly, name=Assembly
+*Instance, name=West-1, part=Brick
+*Nset, nset=Upper
+124,174
+*Transform, type=R, nset=Upper
+0,0,1, 1,0,0
+*End Instance
+*Instance, name=East-1, part=Turned
+0,-4.3,0
+0,0,0, 0,0,1, 90
+*End Instance
+*Nset, nset=Tube, instance=West-1
+11,22
+*Nset, nset=Tube, instance=East-1
+44,66
+*Nset, nset=Ball, instance=East-1
+11,22
+*Transform, nset=Tube, type=C
+<center>,<baseY>,0, <center>,<baseY>,1
+*Transform, nset=Ball, type=S
+<center>,<baseY>,-1, <center>,<baseY>,1
+*End Assembly
+*include, input=axes/Angle.inp

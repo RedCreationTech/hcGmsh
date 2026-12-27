@@ -1,0 +1,6 @@
+*Parameter
+angle = 90.0
+phase = angle*pi/180.0
+cs = cos(phase)
+sn = sin(phase)
+minusSn = -sn

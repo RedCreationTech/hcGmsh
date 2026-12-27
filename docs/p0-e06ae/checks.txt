@@ -1,0 +1,7 @@
+cae_ui_e06_deck
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AE PASS five files, parameters, same-size edit, loop, missing, unsupported, restored and MCP
+cae_ui_e06_deck PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.40 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AE PASS 128 node records, 8 states, 4 changed nodes, U/RF/NT11, cache reuse and recovery

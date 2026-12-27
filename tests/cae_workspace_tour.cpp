@@ -134,7 +134,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "angular",
                               "rigid",
                               "pick_axes",
-                              "nodal"}[scenario],
+                              "nodal",
+                              "deck"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -166,7 +167,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 72   ? "E06AD"
+      qInfo().noquote() << (scenario == 73   ? "E06AE"
+                            : scenario == 72 ? "E06AD"
                             : scenario == 71 ? "E06AC"
                             : scenario == 70 ? "E06AB"
                             : scenario == 69 ? "E06AA"
@@ -616,7 +618,7 @@ $EndElements
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
-      scenario == 70 || scenario == 71 || scenario == 72) {
+      scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -647,7 +649,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 72   ? "/../docs/p0-e06ad/nodal.odb.mock.json"
+        root + (scenario == 73   ? "/../docs/p0-e06ae/deck.odb.mock.json"
+                : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
                 : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
                 : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
                 : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
@@ -662,6 +665,16 @@ $EndElements
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
       check(QFile::copy(fixture, name), "sample");
+    if (scenario == 73) {
+      const auto folder = root + "/../docs/p0-e06ae/";
+      check(QDir(dir).mkpath("axes") && QDir(dir).mkpath("model") &&
+                QFile::copy(folder + "deck.inp", dir + "/模拟双实例.inp"),
+            "deck");
+      for (QString part : {"model/Parts.inp", "model/Assembly.inp",
+                           "axes/Top Axis,Local.inp", "axes/Angle.inp"})
+        check(QFile::copy(folder + part, dir + "/" + part),
+              "deck file " + part);
+    }
     if (scenario == 72) {
       auto deck = root + "/../docs/p0-e06ad/nodal.inp";
       check(QFile::copy(deck, dir + "/模拟双实例.inp") &&
@@ -705,6 +718,187 @@ $EndElements
               QFile::copy(cached, dir + "/odb.e"),
           "read-only close");
     auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+    auto checkMcpFrame = [&] {
+      mark("MCP 回读当前帧与归档作业，再通过交换面板执行只读自测");
+      auto info =
+          handle_mcp_bridge_rpc("get_state", {})["frame_details"].toObject();
+      check(info["step"] == "Load" && info["step_time"] == .5 &&
+                readJobs() == initial && model_session_.revision() == rev,
+            "MCP state");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+    };
+    if (scenario == 73) {
+      const auto source = QFileInfo(path).fileName();
+      const auto anglePath = dir + "/axes/Angle.inp";
+      const auto original = fileText(anglePath);
+      const auto stamp = QFileInfo(anglePath).lastModified();
+      QFile trace(dir + "/fields.csv");
+      check(trace.open(QIODevice::WriteOnly), "deck trace");
+      QTextStream out(&trace);
+      out.setRealNumberPrecision(16);
+      out << "stage,snapshot,x,y,z,u1,u2,u3,rf1,rf2,rf3,nt11\n";
+      QStringList ids;
+      auto field = [&](QString stage) {
+        auto f = viewer_->current_file();
+        if (!ids.contains(f))
+          ids << f;
+        auto surface = viewer_->geom_->GetOutput();
+        auto data = surface->GetPointData();
+        auto u = data->GetArray("U"), rf = data->GetArray("RF"),
+             nt = data->GetArray("NT11");
+        check(viewer_->current_time_step_index() == 1 &&
+                  surface->GetNumberOfPoints() == 16 && u && rf && nt &&
+                  !data->GetArray("__gmp_Na"),
+              stage + " fields");
+        for (vtkIdType i = 0; i < 16; ++i) {
+          double p[3];
+          surface->GetPoint(i, p);
+          out << stage << ',' << ids.indexOf(f) << ',' << p[0] << ',' << p[1]
+              << ',' << p[2];
+          for (auto a : {u, rf})
+            for (int j = 0; j < 3; ++j)
+              out << ',' << a->GetComponent(i, j);
+          out << ',' << nt->GetComponent(i, 0) << '\n';
+        }
+        out.flush();
+        wait(800);
+      };
+      auto prepare = [&] {
+        // MCP can reopen directly in the existing viewport.
+        bool panel = false;
+        for (auto fields : findChildren<QComboBox *>("caePrimaryField")) {
+          if (!fields->isVisible())
+            continue;
+          select("caePrimaryField", fields->findData("P:U"));
+          select("caeFrame", 1);
+          button("caeBack");
+          panel = true;
+          break;
+        }
+        if (!panel) {
+          viewer_->set_time_step_index(1);
+          wait();
+        }
+        action("symbolDeformed");
+        auto choose = [&](QString id, int i) {
+          auto box = qobject_cast<QComboBox *>(get(id));
+          check(i >= 0 && i < box->count(), id);
+          box->setCurrentIndex(i);
+          box->activated(i);
+          wait(320);
+        };
+        choose("fieldType", 2);
+        choose("fieldVector",
+               qobject_cast<QComboBox *>(get("fieldVector"))->findData("U"));
+        choose("fieldRefinement", 1);
+      };
+      auto apply = [&](QString expect, bool kept = false) {
+        action("resultOptionsAction");
+        auto bar =
+            qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+        click(bar, bar->tabRect(1).center());
+        auto b = qobject_cast<QRadioButton *>(get("transformNodal"));
+        check(b->isChecked() == kept, "snapshot mode " + expect);
+        if (!kept)
+          click(b, {9, b->height() / 2});
+        auto text = qobject_cast<QLabel *>(get("transformDescription"))->text();
+        check(text.contains(expect), text + " expected " + expect);
+        if (expect.contains("12"))
+          check(b->toolTip().contains("axes/Top Axis,Local.inp") &&
+                    b->toolTip().split('\n').size() == 5,
+                "inputs");
+        wait(980);
+        button("resultOptionsOK");
+      };
+      auto mcpOpen = [&] {
+        auto reply = handle_mcp_bridge_rpc("open_odb", {{"odb_file", path}});
+        check(reply["ok"].toBool() && reply["read_only"].toBool() &&
+                  reply["time_step_count"].toInt() == 6 &&
+                  readJobs() == initial && model_session_.revision() == rev,
+              "read-only MCP open");
+        wait();
+      };
+      auto edit = [&](QString text) {
+        QFile f(anglePath);
+        check(f.open(QIODevice::WriteOnly | QIODevice::Truncate),
+              "fixture open");
+        auto bytes = text.toUtf8();
+        check(f.write(bytes) == bytes.size() && f.flush(), "fixture write");
+        check(f.setFileTime(stamp, QFileDevice::FileModificationTime),
+              "preserve mtime");
+        f.close();
+      };
+      const QString valid = "5 个输入文件读取 12 个节点";
+      mark("选择 Load 步 0.5，显示全局 U1。配套 INP "
+           "通过嵌套引用和共用文件定义方向");
+      prepare();
+      field("global");
+      mark("结果 → 选项 → 变换 → 节点。核对五个输入文件和十二个局部节点，应用 "
+           "90° 方向");
+      apply(valid);
+      field("split");
+      mark("MCP 只读重开。所有输入都未变化，复用原结果和已应用的节点模式");
+      mcpOpen();
+      check(viewer_->current_file() == cached, "same inputs");
+      prepare();
+      apply(valid, true);
+      field("same");
+      mark("在临时副本将角度从 90° 改成 0°，保留文件大小和时间。文件 → "
+           "打开同一个库");
+      edit(QString(original).replace("90.0", "00.0"));
+      check(QFileInfo(anglePath).size() == original.toUtf8().size() &&
+                QFileInfo(anglePath).lastModified() == stamp,
+            "same size and time");
+      open(source);
+      auto changed = viewer_->current_file();
+      check(changed != cached && QFile::copy(changed, dir + "/edited.e"),
+            "changed include");
+      mark("新快照从默认开始。再次选节点，对比两个实例上边缘的 U1 和箭头方向");
+      prepare();
+      apply(valid);
+      field("edited");
+      mark("令子文件引用自身，用 MCP "
+           "重新打开。提示循环引用，整套节点结果回到全局方向");
+      edit("*Include, input=axes/Angle.inp\n");
+      mcpOpen();
+      prepare();
+      apply("循环引用");
+      field("cycle");
+      mark("引用文件缺失时显示文件名，不沿用上一次的方向，原始场仍能读取");
+      edit("*Include, input=axes/Absent.inp\n");
+      mcpOpen();
+      prepare();
+      apply("Absent.inp");
+      field("missing");
+      mark("参数表达式使用未支持的函数时停止计算局部方向，保留全局结果");
+      edit("*Parameter\nangle=unknown(0)\n");
+      mcpOpen();
+      prepare();
+      apply("表达式");
+      field("unsupported");
+      mark("修复临时输入，MCP 再次打开。回到最初的 90° "
+           "变换，核对原场和局部读数");
+      edit(original);
+      mcpOpen();
+      check(viewer_->current_file() == cached, "restored snapshot");
+      prepare();
+      apply(valid, true);
+      field("restored");
+      check(fileText(path) == fileText(fixture) &&
+                fileText(anglePath) == original,
+            "source unchanged");
+      checkMcpFrame();
+      qInfo("E06AE PASS five files, parameters, same-size edit, loop, missing, "
+            "unsupported, restored and MCP");
+      qInfo("cae_ui_e06_deck PASS");
+      return;
+    }
     if (scenario == 67) {
       auto command = findChild<QAction *>("closeOdbAction");
       auto file = findChild<QMenu *>("fileMenu");
@@ -1100,21 +1294,6 @@ $EndElements
               radio("transformDeformation");
           }
           button("resultOptionsOK");
-        };
-        auto checkMcpFrame = [&] {
-          mark("MCP 回读当前帧与归档作业，再通过交换面板执行只读自测");
-          auto info = handle_mcp_bridge_rpc("get_state", {})["frame_details"]
-                          .toObject();
-          check(info["step"] == "Load" && info["step_time"] == .5 &&
-                    readJobs() == initial && model_session_.revision() == rev,
-                "MCP state");
-          module(8);
-          QString reason;
-          check(start_mcp_bridge(0, &reason), "bridge " + reason);
-          auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
-          button("caeExchange");
-          checkBridge();
-          button("caeClose");
         };
         auto tree = results_navigation_tree_;
         auto find = [&](QString name) {

@@ -119,6 +119,7 @@ VOLUMES = [
     ("p0-e06ab", "E06AB", "刚体相对运动", "对照主变量和变形变量，检查反向旋转、共同平移、局部伸长、退化恢复及形心符号。"),
     ("p0-e06ac", "E06AC", "视口拾取坐标系", "点选轴线或原点，在重叠坐标系之间切换，核对取消、应用与跨库清理。"),
     ("p0-e06ad", "E06AD", "节点局部方向", "核对同名 INP 的预定义节点方向、三种坐标变换、复数、张量和异常回退。"),
+    ("p0-e06ae", "E06AE", "分文件节点变换", "核对嵌套引用、角度参数、重开刷新、异常回退与 MCP 恢复。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -266,6 +267,7 @@ def build():
                   ROOT / "tests/verify_rigid.py",
                   ROOT / "tests/verify_pick_axes.py",
                   ROOT / "tests/verify_nodal.py", DOCS / "p0-e06ad/nodal.inp",
+                  ROOT / "tests/verify_deck.py", *sorted((DOCS / "p0-e06ae").rglob("*.inp")),
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

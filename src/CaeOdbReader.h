@@ -10,5 +10,9 @@ struct CaeOdbReader {
   QVariantMap params;
   QMap<QString, SessionFrame> datums;
   void open(const QString &path, CaeProgress &task);
+  bool inputsCurrent(CaeProgress &task) const;
+
+private:
+  QMap<QString, QByteArray> deckFiles;
 };
 } // namespace gmp

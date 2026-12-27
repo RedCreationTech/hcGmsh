@@ -24,6 +24,7 @@
 | A18 | P1 [刚体变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [计算方式](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptcompute.htm) | 变换 → 用户指定，选择随动坐标系后分别启用主变量、主变量和变形变量，核对 RT 图例、读数、形状和恢复。 | [E06AB 复测](p0-e06ab/verification.md) · 模拟实数 U 与 COORD 通过，复数、曲线轴及真实 ODB 双端待核 |
 | A19 | P1 [视口选轴](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [重叠选择](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-piccycle.htm) | 变换 → 用户指定或角度，点选可见轴。重叠时轮换候选，确认后再应用。 | [E06AC 复测](p0-e06ac/verification.md) · 静态模拟双库通过，真实库、多屏缩放、遮挡及双端容差待核 |
 | A20 | P1 [节点变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [固定方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-transform.htm) | 结果 → 选项 → 变换 → 节点。已定义的节点沿局部方向，其他节点沿全局方向，单元保持默认。 | [E06AD 复测](p0-e06ad/verification.md) · 同名 INP 与模拟库通过，内嵌四元数直读、真实库及 Windows 待核 |
+| A21 | P1 [分文件引用](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-include.htm) · [参数](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-parinput.htm) | 结果 → 选项 → 变换 → 节点。核对分文件模型的预定义方向。修改角度后重开并与原模型对照。 | [E06AE 复测](p0-e06ae/verification.md) · 模拟库、嵌套引用与数值参数通过，其他语法及真实双端待核 |
 
 ## 后续核验范围
 

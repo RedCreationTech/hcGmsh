@@ -1,0 +1,32 @@
+*Part, name=Brick
+*Node
+11,0,0,0
+22,2,0,0
+44,2,1,0
+66,0,1,0
+81,0,0,1
+103,2,0,1
+124,2,1,1
+174,0,1,1
+*Element, type=C3D8R
+31,11,22,44,66,81,103,124,174
+*Nset, nset=Top
+81,103
+*Include, INPUT="axes/Top Axis,Local.inp"
+*End Part
+*Part, name=Turned
+*Node
+11,0,2,0
+22,0,0,0
+44,1,0,0
+66,1,2,0
+81,0,2,1
+103,0,0,1
+124,1,0,1
+174,1,2,1
+*Element, type=C3D8R
+31,11,22,44,66,81,103,124,174
+*Nset, nset=Top
+81,103
+*Include, INPUT="axes/Top Axis,Local.inp"
+*End Part

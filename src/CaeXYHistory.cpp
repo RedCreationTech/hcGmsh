@@ -86,6 +86,8 @@ void CaeXYWorkspace::resultOptions(
   nodal->setObjectName("transformNodal");
   const auto directionCount = database.value("nodal_count").toInt();
   const auto directionError = database.value("nodal_error").toString();
+  const auto inputs = database.value("nodal_files").toStringList();
+  nodal->setToolTip(inputs.join("\n"));
   auto user = new QRadioButton("用户指定");
   auto angular = new QRadioButton("角度");
   angular->setObjectName("transformAngular");
@@ -217,6 +219,12 @@ void CaeXYWorkspace::resultOptions(
     if (nodal->isChecked()) {
       if (!directionError.isEmpty())
         label = "同名 INP 节点变换不可用，节点沿用全局方向。" + directionError;
+      else if (directionCount && inputs.size() > 1)
+        label =
+            QString("已从 %1 个输入文件读取 %2 "
+                    "个节点的固定方向。其余节点使用全局方向，单元保持默认。")
+                .arg(inputs.size())
+                .arg(directionCount);
       else if (directionCount)
         label =
             QString(

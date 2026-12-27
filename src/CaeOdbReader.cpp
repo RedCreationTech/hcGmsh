@@ -2,6 +2,7 @@
 #include "CaeOdbReader.h"
 #include "CaeActiveFrames.h"
 #include "CaeProgress.h"
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,6 +14,41 @@
 #include <vtkNew.h>
 
 namespace gmp {
+// The mesh may be unchanged while a preprocessing direction has changed.
+// Check the bytes read by the bridge, including nested inputs, off the UI
+// thread.
+bool CaeOdbReader::inputsCurrent(CaeProgress &task) const {
+  QFileInfo odb(params.value("odb").toString());
+  if (!params.value("nodal_error").toString().isEmpty())
+    return false;
+  if (deckFiles.isEmpty())
+    return !QFileInfo::exists(
+        odb.dir().filePath(odb.completeBaseName() + ".inp"));
+  auto root = odb.dir();
+  for (auto it = deckFiles.cbegin(); it != deckFiles.cend(); ++it) {
+    QFileInfo entry(root.filePath(it.key()));
+    if (!entry.isFile() ||
+        entry.canonicalFilePath() != entry.absoluteFilePath())
+      return false;
+    QFile file(entry.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly))
+      return false;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    while (!file.atEnd()) {
+      if (task.stop)
+        return false;
+      auto bytes = file.read(256 * 1024);
+      if (bytes.isEmpty())
+        return false;
+      hash.addData(bytes);
+    }
+    if (file.error() != QFileDevice::NoError ||
+        hash.result().toHex() != it.value())
+      return false;
+  }
+  return true;
+}
+
 void CaeOdbReader::open(const QString &path, CaeProgress &task) {
   auto program = qEnvironmentVariable("GMP_ABAQUS_COMMAND");
   if (program.isEmpty())
@@ -97,6 +133,9 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
         reason.isEmpty() ? "未收到结果，请检查 Abaqus 许可和版本。" : reason;
     return;
   }
+  const auto files = report["deck_files"].toObject();
+  for (auto it = files.constBegin(); it != files.constEnd(); ++it)
+    deckFiles.insert(it.key(), it.value().toString().toLatin1());
   auto frames = report["frames"].toInt();
   auto steps =
       QJsonDocument(report["steps"].toArray()).toJson(QJsonDocument::Compact);
@@ -156,6 +195,7 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
       {"step_times", steps},
       {"archived", true},
       {"status", "Completed"},
+      {"nodal_files", deckFiles.keys()},
       {"nodal_count", report["nodal_count"].toInt()},
       {"nodal_error", report["nodal_error"].toString()},
       {"nodal_vectors", report["nodal_vectors"].toVariant().toStringList()},

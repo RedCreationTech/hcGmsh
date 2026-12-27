@@ -1,7 +1,10 @@
 """Read-only Abaqus Python 3 bridge. Executed in a private session directory."""
 from array import array
 from collections import OrderedDict
+import ast
+import hashlib
 import json
+import os
 import math
 from pathlib import Path
 import re
@@ -359,57 +362,208 @@ def node_basis(kind, a, b, point):
     return radial, tangent, normal(radial, tangent)
 
 
-def transform_cards(deck, parts):
-    """Read model-level cards only. Never follow external files or expand scripts."""
-    scope = None
-    pending = None
-    with deck.open(encoding="utf-8-sig") as stream:
-        for line_no, line in enumerate(stream, 1):
-            if line_no % 16384 == 0:
-                check_cancel()
-            line = line.strip()
-            if not line or line.startswith("**"):
-                continue
-            if line.startswith("*"):
-                if pending:
-                    raise ValueError("节点变换缺少坐标")
-                keyword, *args = line.upper().split(",")
-                keyword = keyword.replace(" ", "")
-                if keyword == "*STEP":
-                    break
-                if keyword == "*INCLUDE":
-                    raise ValueError("未展开外部引用")
-                if keyword in ("*ENDPART", "*ENDINSTANCE"):
-                    scope = None
-                if keyword not in ("*PART", "*INSTANCE", "*TRANSFORM"):
+def keyword_fields(line):
+    # Delimiters inside a quoted file or label are part of its name.
+    fields, start, quoted = [], 0, False
+    for i, char in enumerate(line):
+        if char == '"':
+            quoted = not quoted
+        elif char == "," and not quoted:
+            fields.append(line[start:i])
+            start = i+1
+    if quoted:
+        raise ValueError("关键字引号未闭合")
+    fields.append(line[start:])
+    return fields
+
+
+def unquote(text):
+    text = text.strip()
+    return text[1:-1] if text.startswith('"') and text.endswith('"') else "".join(text.split())
+
+
+def deck_lines(deck, files):
+    """Expand local model input, retaining the submitting directory at all depths."""
+    root = deck.absolute().parent.resolve()
+    active = set()
+    visits = 0
+
+    def expand(relative):
+        nonlocal visits
+        visits += 1
+        if len(active) >= 32 or visits > 4096:
+            raise ValueError("引用层级或次数超出限制")
+        if not relative or relative.startswith(("//", "\\\\")) or "\0" in relative:
+            raise ValueError("引用路径无效")
+        path = Path(os.path.abspath(root / relative))
+        # No indirect or out-of-tree reads from a sidecar discovered automatically.
+        try:
+            linked = root not in path.parents or path.is_symlink() or path.resolve() != path
+        except RuntimeError as exc:
+            raise ValueError("引用路径包含循环链接") from exc
+        if linked:
+            raise ValueError("引用不在作业目录内或使用了链接")
+        name = path.relative_to(root).as_posix()
+        if path in active:
+            raise ValueError("循环引用 " + name)
+        if not path.is_file():
+            raise ValueError("找不到输入文件 " + name)
+        active.add(path)
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            check_cancel()
+            continued = ""
+            for number, raw in enumerate(stream, 1):
+                digest.update(raw)
+                if number % 16384 == 0:
+                    check_cancel()
+                line = raw.decode("utf-8-sig" if number == 1 else "utf-8").strip()
+                if not line or line.startswith("**"):
                     continue
-                opts = {}
-                for arg in args:
-                    k, _, val = arg.partition("=")
-                    opts[k.strip()] = val.strip().strip('"')
-                if keyword == "*TRANSFORM":
-                    kind = opts.get("TYPE", "R")
-                    if kind not in ("R", "C", "S") or not opts.get("NSET"):
-                        raise ValueError("节点变换类型或节点集无效")
-                    pending = scope, opts["NSET"], kind
+                if continued:
+                    line = continued + line
+                    continued = ""
+                if not line.startswith("*"):
+                    yield line
+                    continue
+                if line.endswith(","):
+                    if len(line) > 8192:
+                        raise ValueError("关键字续行过长")
+                    continued = line
+                    continue
+                if "".join(line.partition(",")[0].upper().split()) != "*INCLUDE":
+                    yield line
+                    continue
+                args = keyword_fields(line)[1:]
+                key, _, value = args[0].partition("=") if len(args) == 1 else ("", "", "")
+                if key.strip().upper() != "INPUT":
+                    raise ValueError("需要未加密的 INCLUDE INPUT 文件")
+                yield from expand(unquote(value))
+            if continued:
+                raise ValueError("关键字续行不完整")
+        active.remove(path)
+        if files.setdefault(name, digest.hexdigest()) != digest.hexdigest():
+            raise ValueError("读取期间输入文件发生变化")
+
+    yield from expand(deck.name)
+
+
+def assign_parameter(line, parameters):
+    """Evaluate scalar assignments only. Never execute user Python."""
+    functions = {"sin": math.sin, "cos": math.cos, "tan": math.tan,
+                 "sqrt": math.sqrt, "abs": abs, "exp": math.exp}
+
+    def number(node):
+        if isinstance(node, ast.Name):
+            result = parameters[node.id]
+        elif isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            result = node.value
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            result = number(node.operand)
+            if isinstance(node.op, ast.USub):
+                result = -result
+        elif isinstance(node, ast.BinOp):
+            a, b = number(node.left), number(node.right)
+            if isinstance(node.op, ast.Add):
+                result = a+b
+            elif isinstance(node.op, ast.Sub):
+                result = a-b
+            elif isinstance(node.op, ast.Mult):
+                result = a*b
+            elif isinstance(node.op, ast.Div):
+                result = a//b if type(a) is type(b) is int else a/b
+            elif isinstance(node.op, ast.Pow):
+                if type(a) is type(b) is int and b >= 0:
+                    # Preserve integer division downstream, without building huge powers.
+                    if abs(a) > 1 and b > 53:
+                        raise ValueError
+                    result = a**b
                 else:
-                    if not opts.get("NAME"):
-                        raise ValueError("无法识别部件或实例名称")
-                    scope = keyword, opts["NAME"]
-                    if keyword == "*INSTANCE":
-                        parts[opts["NAME"]] = opts.get("PART")
-            elif pending:
-                try:
-                    values = [float(x.strip().upper().replace("D", "E") or 0.)
-                              for x in line.rstrip(",").split(",")]
-                except ValueError as exc:
-                    raise ValueError("节点变换坐标格式无效") from exc
-                if len(values) != 6 or not all(map(math.isfinite, values)):
-                    raise ValueError("节点变换需要两个三维点")
-                yield (*pending, values[:3], values[3:])
-                pending = None
+                    result = math.pow(a, b)
+            else:
+                raise ValueError
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and
+              len(node.args) == 1 and not node.keywords):
+            result = functions[node.func.id](number(node.args[0]))
+        else:
+            raise ValueError
+        if not math.isfinite(result) or (type(result) is int and result.bit_length() > 53):
+            raise ValueError
+        return result
+
+    try:
+        if len(line) > 1024:
+            raise ValueError
+        for statement in ast.parse(line).body:
+            if not (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+                    and isinstance(statement.targets[0], ast.Name)):
+                raise ValueError
+            parameters[statement.targets[0].id] = number(statement.value)
+    except (ArithmeticError, KeyError, ValueError, SyntaxError, RecursionError) as exc:
+        raise ValueError("参数赋值无效或使用了不支持的表达式") from exc
+
+
+def transform_cards(deck, parts, files):
+    # Evaluate assignments in input order. Data substitutions use the final
+    # parameter values, including definitions appearing after *TRANSFORM.
+    parameters = {"pi": math.pi}
+    cards = []
+    scope = pending = None
+    assigning = False
+    model = True
+    for line in deck_lines(deck, files):
+        if line.startswith("*"):
+            if pending:
+                raise ValueError("节点变换缺少坐标")
+            keyword = "".join(line.partition(",")[0].upper().split())
+            assigning = keyword == "*PARAMETER"
+            if keyword == "*STEP":
+                model = False
+            if not model:
+                continue
+            if keyword in ("*ENDPART", "*ENDINSTANCE"):
+                scope = None
+            if keyword not in ("*PART", "*INSTANCE", "*TRANSFORM"):
+                continue
+            opts = {}
+            for arg in keyword_fields(line)[1:]:
+                key, _, value = arg.partition("=")
+                opts[key.strip().upper()] = unquote(value).upper()
+            if keyword == "*TRANSFORM":
+                kind = opts.get("TYPE", "R")
+                if kind not in ("R", "C", "S") or not opts.get("NSET"):
+                    raise ValueError("节点变换类型或节点集无效")
+                pending = scope, opts["NSET"], kind
+            else:
+                if not opts.get("NAME"):
+                    raise ValueError("无法识别部件或实例名称")
+                scope = keyword, opts["NAME"]
+                if keyword == "*INSTANCE":
+                    parts[opts["NAME"]] = opts.get("PART")
+        elif assigning:
+            assign_parameter(line, parameters)
+        elif pending:
+            cards.append((*pending, line))
+            pending = None
     if pending:
         raise ValueError("节点变换缺少坐标")
+    for scope, name, kind, line in cards:
+        values = []
+        for item in line.rstrip(",").split(","):
+            text = item.strip()
+            if text.startswith("<") and text.endswith(">"):
+                key = text[1:-1].strip()
+                if key not in parameters:
+                    raise ValueError("未定义参数 " + key)
+                values.append(parameters[key])
+            else:
+                try:
+                    values.append(float(text.upper().replace("D", "E") or 0.))
+                except ValueError as exc:
+                    raise ValueError("节点变换坐标格式无效") from exc
+        if len(values) != 6 or not all(map(math.isfinite, values)):
+            raise ValueError("节点变换需要两个三维点")
+        yield scope, name, kind, values[:3], values[3:]
 
 
 def transform_nodes(assembly, scope, name, parts):
@@ -448,14 +602,14 @@ def transform_nodes(assembly, scope, name, parts):
         raise ValueError("节点集没有匹配实例")
 
 
-def nodal_directions(assembly, deck, index, points):
+def nodal_directions(assembly, deck, index, points, files):
     # odbAccess.FieldValue does not promise a nodal rotation for ordinary
     # vectors. Bind sibling input definitions to ODB sets, all or nothing.
     try:
         if not deck or not deck.is_file():
             return [], 0, ""
         parts = {}
-        cards = list(transform_cards(deck, parts))
+        cards = list(transform_cards(deck, parts, files))
         if not cards:
             return [], 0, ""
         axes, used = [], bytearray(len(index))
@@ -507,7 +661,8 @@ def convert(odb, target, deck=None):
     specs, skipped = schema(frames)
     names = {k: [col for name, spec in specs.items() if spec[0] == k
                  for col in columns(name, spec)] for k in (True, False)}
-    directions, count, error = nodal_directions(odb.rootAssembly, deck, nodes, points)
+    files = {}
+    directions, count, error = nodal_directions(odb.rootAssembly, deck, nodes, points, files)
     if directions:
         names[True].extend("__gmp_N"+a+c for a in "ab" for c in "XYZ")
     if any(len(set(v)) != len(v) for v in names.values()):
@@ -559,7 +714,7 @@ def convert(odb, target, deck=None):
 
     with target.open("xb") as f:
         db.write(f, records())
-    return dict(steps=steps, nodal_count=count, nodal_error=error,
+    return dict(steps=steps, nodal_count=count, nodal_error=error, deck_files=files,
                 tensor_fields=[k for k, v in specs.items() if v[4]],
                 nodal_vectors=[k for k, v in specs.items() if v[0] and v[2]],
                 angular_fields=[k for k, v in specs.items()

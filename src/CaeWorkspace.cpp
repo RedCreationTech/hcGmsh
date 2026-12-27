@@ -4323,25 +4323,43 @@ class CaeWorkspace : public QObject {
       return false;
     }
     path = source.canonicalFilePath();
+    QList<std::shared_ptr<CaeOdbReader>> candidates;
     for (const auto &cached : std::as_const(panes->odbFiles)) {
       const auto &p = cached->params;
       if (p["odb"] == path && p["size"] == source.size() &&
-          p["modified"] == source.lastModified()) {
-        results(p["display_name"].toString(), p);
-        return v->current_file() == p["exodus"].toString();
-      }
+          p["modified"] == source.lastModified())
+        candidates.append(cached);
     }
     auto snapshot = std::make_shared<CaeOdbReader>();
+    std::shared_ptr<CaeOdbReader> match;
     auto origin = w->model_session_.session_id();
     CaeProgress task;
-    if (!task.run(w, "只读打开输出数据库", source.fileName(),
-                  [&] { snapshot->open(path, task); })) {
+    if (!task.run(w, "只读打开输出数据库", source.fileName(), [&] {
+          for (const auto &cached : candidates) {
+            if (task.stop)
+              return;
+            if (cached->inputsCurrent(task)) {
+              match = cached;
+              return;
+            }
+          }
+          if (!task.stop)
+            snapshot->open(path, task);
+        })) {
       notice(task.stop ? "已取消打开，保留原视图"
                        : "打开 ODB 失败 · " + task.error);
       return false;
     }
     if (origin != w->model_session_.session_id())
       return false;
+    if (match) {
+      const auto &p = match->params;
+      const auto file = p["exodus"].toString();
+      if (!panes->odbFiles.contains(file))
+        return false;
+      results(p["display_name"].toString(), p);
+      return v->current_file() == file;
+    }
     auto &p = snapshot->params;
     auto file = p["exodus"].toString();
     QString name = source.fileName();

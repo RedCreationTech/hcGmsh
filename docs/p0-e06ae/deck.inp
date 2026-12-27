@@ -1,0 +1,9 @@
+** Fragmented input paired with the simulated ODB
+*INCLUDE,
+** A keyword continuation can span comment lines
+ INPUT=model/Parts.inp
+*Include, input=model/Assembly.inp
+*Parameter
+length = 4
+center = length / 4
+baseY = -0.5
