@@ -31,6 +31,7 @@
 | A25 | P1 [节点选择](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [相连节点规则](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm) | 工具 → 显示组 → 创建 → 节点。按标签、集合及所有节点筛选，检查主动选入的节点在单元移除后仍保留。 | [E06AI 复测](p0-e06ai/verification.md) · 模拟库通过，混合拓扑、视口拾取及双端待核 |
 | A26 | P1 [结果值筛选](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [节点平均](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptaverage.htm) | 工具 → 显示组 → 创建 → 节点或单元 → 结果值。跨隐藏实例筛选，按截面和平均阈值检查共享节点。 | [E06AJ 复测](p0-e06aj/verification.md) · 实数分量、矢量合量模拟库通过，复杂分区与真实双端待核 |
 | A27 | P1 [显示组布尔运算与工具栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm) | 组合条件后切帧，核对显示组工具栏的反转、全部显示、撤销和重做，检查单元相连节点与明确选入的节点。 | [E06AK 复测](p0-e06ak/verification.md) · 双实例模拟库通过，直接拾取、混合组与真实双端待核 |
+| A28 | P1 [从视口拾取](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [工具栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm) | 通过替换所选、移除所选及创建对话框点选或框选。检查同号单元、重合投影、修改选择与取消。 | [E06AL 复测](p0-e06al/verification.md) · 双实例模拟库通过，复杂遮挡、真实库与双端待核 |
 
 ## 后续核验范围
 

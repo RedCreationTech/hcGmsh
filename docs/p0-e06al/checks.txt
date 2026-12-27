@@ -1,0 +1,7 @@
+cae_ui_e06_picking
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AL PASS viewport pick, modifiers, window, instance, surface rows, edit, XML and MCP
+cae_ui_e06_picking PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.41 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AL PASS 21 states, 344 point readings, 4 XML groups

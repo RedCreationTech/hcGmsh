@@ -238,6 +238,15 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
     return 0;
   auto surface = vtkPolyData::GetData(out);
 #ifdef GMP_ENABLE_GMSH_GUI
+  // Keep selection metadata out of the contour, tensor and history lists.
+  auto stash = [&](vtkDataSetAttributes *attributes, const char *key) {
+    if (auto ids = attributes->GetArray(key)) {
+      surface->GetFieldData()->AddArray(ids);
+      attributes->RemoveArray(key);
+    }
+  };
+  stash(surface->GetPointData(), "__gmp_pick_node");
+  stash(surface->GetCellData(), "__gmp_pick_cell");
   space.reset();
   angularSpace.reset();
   correction.reset();

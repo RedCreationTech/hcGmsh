@@ -469,6 +469,14 @@ class CaeViewports final : public QObject {
   QHash<VtkViewer *, GroupHistory> groupHistory;
   QToolButton *undoGroup = nullptr, *redoGroup = nullptr;
   std::function<void()> groupSummary;
+  QPointer<QWidget> groupPicker;
+  void cancelGroupPick() {
+    if (groupPicker)
+      groupPicker->close();
+  }
+  void beginGroupPick(int kind, Members initial,
+                      std::function<void(int, Members)> done,
+                      std::function<void()> cancel, QString title);
   void syncGroupHistory();
   GroupPlot snapshotGroup(VtkViewer *) const;
   bool changeGroup(VtkViewer *, const GroupPlot &);
@@ -1046,6 +1054,7 @@ class CaeViewports final : public QObject {
       return;
     setMaximized(false);
     clearPick();
+    cancelGroupPick();
     if (groupEditor)
       groupEditor->reject();
     int old = slot;
@@ -1107,6 +1116,7 @@ class CaeViewports final : public QObject {
     const auto settings = w->viewer_->viewer_settings();
     int tab = w->module_tabs_->currentIndex();
     const auto targetSettings = peer->viewer_settings();
+    cancelGroupPick();
     if (groupEditor)
       groupEditor->reject();
     const auto oldHistory = groupHistory.value(w->viewer_),

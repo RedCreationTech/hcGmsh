@@ -126,6 +126,7 @@ VOLUMES = [
     ("p0-e06ai", "E06AI", "节点与单元混合显示", "按标签和集合筛选节点，核对独立节点、移除单元、换帧和重排后的显示组。"),
     ("p0-e06aj", "E06AJ", "按结果值筛选节点和单元", "核对隐藏实例、区间端点、切帧、共享面外推与节点平均、空组及 XML 重载。"),
     ("p0-e06ak", "E06AK", "显示组运算与撤销重做", "组合结果条件，观察切帧、来源删除、平均和反转后的节点，再核对 XML 与双视口历史。"),
+    ("p0-e06al", "E06AL", "从视口拾取显示组", "点选、穿透框选与列表编辑，对照同号对象、正背面、裁剪后单元与独立节点。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -280,6 +281,7 @@ def build():
                   ROOT / "tests/verify_node_groups.py", DOCS / "p0-e06ai/groups.xml",
                   ROOT / "tests/verify_value_groups.py", DOCS / "p0-e06aj/groups.xml", DOCS / "p0-e06aj/contributions.bin",
                   ROOT / "tests/verify_boolean_groups.py", DOCS / "p0-e06ak/groups.xml", DOCS / "p0-e06ak/contributions.bin",
+                  ROOT / "tests/verify_picked_groups.py", DOCS / "p0-e06al/groups.xml",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

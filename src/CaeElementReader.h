@@ -2,10 +2,12 @@
 
 #include <limits>
 #include <map>
+#include <string>
 #include <vector>
 #include <vtkCellData.h>
 #include <vtkExodusIIReader.h>
 #include <vtkExtractCells.h>
+#include <vtkIdTypeArray.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkUnstructuredGrid.h>
@@ -52,6 +54,30 @@ private:
     blocks->SetBlock(index, result);
     return true;
   }
+  // Carry solver rows through vtkExtractCells and surface extraction. A
+  // surface face and its parent volume have different VTK cell ids.
+  void pickRows(vtkUnstructuredGrid *grid, unsigned block,
+                const Indices *subset) {
+    auto pd = grid->GetPointData();
+    if (auto ids = pd->GetArray(GetImplicitNodeIdArrayName())) {
+      vtkNew<vtkIdTypeArray> points;
+      points->SetName("__gmp_pick_node");
+      points->SetNumberOfTuples(grid->GetNumberOfPoints());
+      for (vtkIdType j = 0; j < grid->GetNumberOfPoints(); ++j)
+        points->SetValue(j, static_cast<vtkIdType>(ids->GetTuple1(j)) - 1);
+      pd->AddArray(points);
+      pd->RemoveArray(GetImplicitNodeIdArrayName());
+    }
+    vtkNew<vtkIdTypeArray> cells;
+    cells->SetName("__gmp_pick_cell");
+    cells->SetNumberOfComponents(2);
+    cells->SetNumberOfTuples(grid->GetNumberOfCells());
+    for (vtkIdType j = 0; j < grid->GetNumberOfCells(); ++j) {
+      cells->SetValue(2 * j, block);
+      cells->SetValue(2 * j + 1, subset ? subset->at(j) : j);
+    }
+    grid->GetCellData()->AddArray(cells);
+  }
   int RequestData(vtkInformation *info, vtkInformationVector **input,
                   vtkInformationVector *output) override {
     const int ok = Superclass::RequestData(info, input, output);
@@ -75,8 +101,8 @@ private:
       if (!g)
         continue;
       fields = g->GetCellData();
-      auto pd = g->GetPointData();
-      pd->RemoveArray(GetImplicitNodeIdArrayName());
+      auto it = rows.find(i + 1);
+      pickRows(g, i + 1, it == rows.end() ? nullptr : &it->second);
     }
     if (nodes.empty())
       return ok;
@@ -89,13 +115,13 @@ private:
       if (!extract(sets, 0, nodes))
         break;
       auto g = vtkUnstructuredGrid::SafeDownCast(sets->GetBlock(0));
-      g->GetPointData()->RemoveArray(GetImplicitNodeIdArrayName());
       // Explicit vertices carry nodal values, never zero element stresses.
       auto cd = g->GetCellData();
       cd->Initialize();
       for (int j = 0; fields && j < fields->GetNumberOfArrays(); ++j) {
         auto src = fields->GetArray(j);
-        if (!src || !src->GetName())
+        if (!src || !src->GetName() ||
+            std::string(src->GetName()) == "__gmp_pick_cell")
           continue;
         vtkSmartPointer<vtkDataArray> a;
         a.TakeReference(src->NewInstance());
@@ -108,6 +134,7 @@ private:
                     : 0.);
         cd->AddArray(a);
       }
+      pickRows(g, 0, nullptr);
       return ok;
     }
     data->Initialize();

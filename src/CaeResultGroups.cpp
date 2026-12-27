@@ -410,6 +410,7 @@ CaeViewports::GroupPlot CaeViewports::snapshotGroup(VtkViewer *v) const {
   return p;
 }
 bool CaeViewports::changeGroup(VtkViewer *v, const GroupPlot &plot) {
+  cancelGroupPick();
   auto before = snapshotGroup(v);
   if (!displayResultGroup(v, plot))
     return false;
@@ -422,6 +423,7 @@ bool CaeViewports::changeGroup(VtkViewer *v, const GroupPlot &plot) {
   return true;
 }
 void CaeViewports::stepGroup(bool redo) {
+  cancelGroupPick();
   auto v = w->viewer_;
   auto &history = groupHistory[v];
   auto &from = redo ? history.redo : history.undo;
@@ -677,6 +679,7 @@ void CaeViewports::updateGroupPlots() {
 }
 
 void CaeViewports::editResultGroup(QString editing) {
+  cancelGroupPick();
   auto v = w->viewer_;
   auto keys = blockKeys(v);
   if (keys.empty() || w->cae_xy_->plotting()) {
@@ -758,6 +761,56 @@ void CaeViewports::editResultGroup(QString editing) {
   right->addWidget(filter);
   auto list = items("resultGroupItems");
   right->addWidget(list);
+  auto picked = new QWidget;
+  auto panel = new QVBoxLayout(picked);
+  panel->setContentsMargins(0, 0, 0, 0);
+  auto rows = items("groupPickRows");
+  panel->addWidget(rows);
+  auto selections = [=] {
+    Members current;
+    for (int i = 0; i < rows->count(); ++i)
+      current.insert(rows->item(i)->data(Qt::UserRole).toString());
+    return current;
+  };
+  auto collect = [=](bool add) {
+    const auto previous = selections();
+    auto restore = [=] {
+      if (groupEditor == d) {
+        d->show();
+        d->raise();
+        d->activateWindow();
+      }
+    };
+    d->hide();
+    beginGroupPick(
+        kind->currentRow() == 4 ? 1 : 0, add ? Members{} : previous,
+        [=](int, Members result) {
+          if (groupEditor != d)
+            return;
+          if (add)
+            result.unite(previous);
+          rows->clear();
+          auto ordered = result.values();
+          std::sort(ordered.begin(), ordered.end());
+          for (auto key : ordered) {
+            auto item = new QListWidgetItem(
+                key.section(':', 2) + " · " + key.section(':', 1, 1), rows);
+            item->setData(Qt::UserRole, key);
+          }
+          rows->setCurrentRow(0);
+          restore();
+        },
+        restore, "为显示组选择对象");
+  };
+  auto controls = new QHBoxLayout;
+  panel->addLayout(controls);
+  control(controls, "编辑选择…", "groupPickEdit", [=] { collect(false); });
+  control(controls, "添加选择…", "groupPickAdd", [=] { collect(true); });
+  control(panel, "删除选择", "groupPickDelete", [=] {
+    for (auto item : rows->selectedItems())
+      delete item;
+  });
+  right->addWidget(picked);
   auto status = new QLabel;
   status->setObjectName("resultGroupStatus");
   status->setWordWrap(true);
@@ -799,8 +852,13 @@ void CaeViewports::editResultGroup(QString editing) {
                           (row == 3 && how > Labels && how < AllElements) ||
                           (row == 4 && how == 1);
     numbers->setVisible(row >= 3 && how == Labels);
-    values->setVisible(row >= 3 && how >= 0 && how == method->count() - 1 &&
-                       !catalog.isEmpty());
+    const auto mode =
+        method->currentItem() ? method->currentItem()->text() : QString{};
+    values->setVisible(mode == "结果值");
+    rows->clear();
+    picked->setVisible(mode == "从视口拾取");
+    if (mode == "从视口拾取")
+      collect(false);
     filter->clear();
     filter->setVisible(showList);
     list->clear();
@@ -826,6 +884,8 @@ void CaeViewports::editResultGroup(QString editing) {
       method->addItems({"节点标签", "节点集", "所有节点"});
     else if (row > 0)
       method->addItem("从列表中选择");
+    if (row >= 3 && odb)
+      method->addItem("从视口拾取");
     if (row >= 3 && !catalog.isEmpty())
       method->addItem("结果值");
     method->setCurrentRow(0);
@@ -852,7 +912,7 @@ void CaeViewports::editResultGroup(QString editing) {
         row->setSelected(false);
     }
   });
-  method->setMinimumHeight(172);
+  method->setMinimumHeight(198);
   kind->setCurrentRow(1);
   auto viewportMembers = [=] {
     auto p = groupPlots.value(v);
@@ -864,6 +924,8 @@ void CaeViewports::editResultGroup(QString editing) {
     Members pick;
     if (kind->currentRow() >= 3) {
       const bool node = kind->currentRow() == 4;
+      if (picked->isVisible())
+        return selections();
       if (values->isVisible()) {
         auto rule = values->rule(node);
         if (!rule.isEmpty())
@@ -985,11 +1047,14 @@ void CaeViewports::editResultGroup(QString editing) {
       const auto row = kind->currentRow();
       const auto how = method->currentRow();
       selected->setEnabled(
-          values->isVisible() || !chosen(list).isEmpty() ||
-          (row == 3 && how == AllElements) || (row == 4 && how == 2) ||
+          (row >= 3 && rows->count()) || values->isVisible() ||
+          !chosen(list).isEmpty() || (row == 3 && how == AllElements) ||
+          (row == 4 && how == 2) ||
           (row >= 3 && how == Labels && !labels->text().trimmed().isEmpty()));
     };
     enableSave();
+    connect(rows->model(), &QAbstractItemModel::rowsInserted, d, enableSave);
+    connect(rows->model(), &QAbstractItemModel::rowsRemoved, d, enableSave);
     connect(list, &QListWidget::itemSelectionChanged, d, enableSave);
     connect(kind, &QListWidget::currentRowChanged, d, enableSave);
     connect(method, &QListWidget::currentRowChanged, d, enableSave);
@@ -999,6 +1064,7 @@ void CaeViewports::editResultGroup(QString editing) {
           [=] { d->reject(); });
   connect(d, &QDialog::finished, this, [=](int code) {
     groupEditor = nullptr;
+    cancelGroupPick();
     groupSummary = {};
     if (edit) {
       groupHistory[v] = priorHistory;
@@ -1019,6 +1085,7 @@ void CaeViewports::editResultGroup(QString editing) {
 }
 
 void CaeViewports::manageResultGroups() {
+  cancelGroupPick();
   if (groupManager) {
     groupManager->raise();
     return;
@@ -1226,6 +1293,7 @@ bool readGroups(const QByteArray &text, Sets &groups) {
 } // namespace
 
 void CaeViewports::transferResultGroups(bool save) {
+  cancelGroupPick();
   if (sessionDialog) {
     sessionDialog->raise();
     return;
@@ -1382,6 +1450,30 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
     connect(b, &QToolButton::clicked, this, std::move(run));
     return b;
   };
+  for (bool remove : {false, true}) {
+    QString text = remove ? "移除所选" : "替换所选";
+    tool(text, remove ? "groupPickRemove" : "groupPickReplace",
+         text + " · 从视口拾取", [=] {
+           if (groupEditor)
+             groupEditor->reject();
+           if (groupManager)
+             groupManager->reject();
+           auto v = w->viewer_;
+           beginGroupPick(
+               -1, {},
+               [=](int, Members set) {
+                 if (remove) {
+                   auto plot = groupPlots.value(v);
+                   auto base = plot.all ? resolved(plot, blockKeys(v), v)
+                                        : definitions(plot);
+                   set = combineGroups(base, set, "remove");
+                 }
+                 if (!changeGroup(v, {false, set, {}}))
+                   w->statusBar()->showMessage("无法应用所选对象。", 4000);
+               },
+               {}, text);
+         });
+  }
   tool("反转", "groupInvert", "反转显示组", [this] {
     auto v = w->viewer_;
     auto keys = blockKeys(v);
@@ -1433,6 +1525,7 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
   };
   connect(menu, &QMenu::aboutToShow, this, update);
   connect(w->module_tabs_, &QTabBar::currentChanged, this, [=] {
+    cancelGroupPick();
     if (groupEditor)
       groupEditor->reject();
     if (groupManager)

@@ -275,6 +275,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
     originalProperties.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
+    if (v == w->viewer_)
+      cancelGroupPick();
     if (v == w->viewer_ && groupEditor)
       groupEditor->reject();
     if (v == w->viewer_ && groupManager)

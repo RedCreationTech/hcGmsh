@@ -145,7 +145,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "elements",
                               "nodes",
                               "values",
-                              "boolean"}[scenario],
+                              "boolean",
+                              "picking"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -177,7 +178,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 79   ? "E06AK"
+      qInfo().noquote() << (scenario == 80   ? "E06AL"
+                            : scenario == 79 ? "E06AK"
                             : scenario == 78 ? "E06AJ"
                             : scenario == 77 ? "E06AI"
                             : scenario == 76 ? "E06AH"
@@ -636,7 +638,7 @@ $EndElements
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-      scenario == 79) {
+      scenario == 79 || scenario == 80) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -667,21 +669,22 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + ((scenario == 77 || scenario == 78 || scenario == 79)
-                    ? "/../docs/p0-e06ai/nodes.odb.mock.json"
-                : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
-                : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
-                : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
-                : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
-                : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
-                : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
-                : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
-                : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
-                : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
-                : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
-                : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
-                : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
-                                 : "/../docs/p0-e06o/demo.odb.mock.json");
+        root +
+        ((scenario == 77 || scenario == 78 || scenario == 79 || scenario == 80)
+             ? "/../docs/p0-e06ai/nodes.odb.mock.json"
+         : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
+         : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
+         : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
+         : scenario == 71 ? "/../docs/p0-e06ac/pick.odb.mock.json"
+         : scenario == 70 ? "/../docs/p0-e06ab/rigid.odb.mock.json"
+         : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
+         : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
+         : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
+         : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
+         : scenario == 65 ? "/../docs/p0-e06w/motion.odb.mock.json"
+         : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
+         : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
+                          : "/../docs/p0-e06o/demo.odb.mock.json");
     QString path = dir + "/模拟双实例.odb";
     for (auto name :
          {path, dir + "/Broken.odb", dir + "/Cancel.odb", dir + "/MCP.odb"})
@@ -755,7 +758,7 @@ $EndElements
       button("caeClose");
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-        scenario == 79) {
+        scenario == 79 || scenario == 80) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -800,7 +803,8 @@ $EndElements
               "delete all groups and restore both instances");
         closeManager();
       };
-      if (scenario == 77 || scenario == 78 || scenario == 79) {
+      if (scenario == 77 || scenario == 78 || scenario == 79 ||
+          scenario == 80) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -877,6 +881,261 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        if (scenario == 80) {
+          auto widget = viewer_->vtk_widget_;
+          auto renderer = viewer_->renderer_;
+          auto project = [&](double x, double y) {
+            auto size = viewer_->render_window_->GetSize();
+            renderer->SetWorldPoint(x, y, 1., 1.);
+            renderer->WorldToDisplay();
+            auto p = renderer->GetDisplayPoint();
+            QPoint pt(qRound(p[0] * widget->width() / size[0]),
+                      widget->height() - 1 -
+                          qRound(p[1] * widget->height() / size[1]));
+            check(widget->rect().contains(pt), "projection");
+            return pt;
+          };
+          auto send = [&](QEvent::Type type, QPoint pt, Qt::MouseButton b,
+                          Qt::KeyboardModifiers mods) {
+            auto global = widget->mapToGlobal(pt);
+            pointer = mapFromGlobal(global);
+            QMouseEvent e(type, pt, global, b,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : b,
+                          mods);
+            QApplication::sendEvent(widget, &e);
+          };
+          auto hit = [&](double x, double y,
+                         Qt::KeyboardModifiers mods = Qt::NoModifier,
+                         Qt::MouseButton b = Qt::LeftButton) {
+            auto pt = project(x, y);
+            send(QEvent::MouseButtonPress, pt, b, mods);
+            send(QEvent::MouseButtonRelease, pt, b, mods);
+            wait(730);
+          };
+          auto drag = [&](double left, double right) {
+            auto a = project(left, 1.08), b = project(right, -.08);
+            send(QEvent::MouseButtonPress, a, Qt::LeftButton, {});
+            send(QEvent::MouseMove, b, Qt::LeftButton, {});
+            wait(550);
+            send(QEvent::MouseButtonRelease, b, Qt::LeftButton, {});
+            wait(680);
+          };
+          auto count = [&](int n) {
+            auto text = qobject_cast<QLabel *>(get("groupPickCount"))->text();
+            check(text == QString("已选 %1").arg(n), "picked " + text);
+          };
+          auto done = [&] { button("groupPickDone"); };
+          auto rows = [&](QStringList expected) {
+            auto list = qobject_cast<QListWidget *>(get("groupPickRows"));
+            QStringList actual;
+            for (int i = 0; i < list->count(); ++i)
+              actual << list->item(i)->data(Qt::UserRole).toString();
+            expected.sort();
+            check(expected == actual, "rows " + actual.join(","));
+          };
+          auto save = [&](QString key) {
+            button("resultGroupSave");
+            name(key);
+          };
+          auto plot = [&](QString key) {
+            manager();
+            saved(key);
+            button("resultGroupPlot");
+            closeManager();
+          };
+          mark("Load 步 0.5，沿 Z 轴看向模型。两侧各有四个单元，标签相同");
+          temperature();
+          auto camera = renderer->GetActiveCamera();
+          camera->SetPosition(2.15, .5, 10);
+          camera->SetFocalPoint(2.15, .5, 0);
+          camera->SetViewUp(0, 1, 0);
+          camera->ParallelProjectionOn();
+          camera->SetParallelScale(1.43);
+          renderer->ResetCameraClippingRange();
+          viewer_->render_window_->Render();
+          wait();
+          for (int i = 0; i < primary->count(); ++i)
+            check(!primary->itemText(i).contains("pick_"), "hidden ids");
+          record("mesh", 0, 40, 36);
+          mark(
+              "显示组 → 替换所选。先点空白，再点西侧 41，按 Shift 添加东侧 41");
+          button("groupPickReplace");
+          hit(.1, 1.25);
+          check(!get("groupPickDone")->isEnabled(), "miss");
+          hit(.76, .4);
+          count(1);
+          hit(3.06, .4, Qt::ShiftModifier);
+          count(2);
+          mark("按 Ctrl 移除西侧 41。点完成，仅显示东侧 41");
+          hit(.76, .4, Qt::ControlModifier);
+          count(1);
+          done();
+          record("east", 0, 8, 6);
+          mark("撤销恢复八格。替换所选 → 部件实例，点西侧并按鼠标中键完成");
+          button("groupUndo");
+          record("all", 0, 40, 36);
+          button("groupPickReplace");
+          select("groupPickKind", 2);
+          hit(.26, .4);
+          count(1);
+          hit(.26, .4, Qt::NoModifier, Qt::MiddleButton);
+          record("west", 0, 20, 18);
+          mark("移除所选 → 单元，点西侧 41。取消后仍有四格，再选一次并完成");
+          button("groupPickRemove");
+          hit(.76, .4);
+          count(1);
+          button("groupPickCancel");
+          record("cancel", 0, 20, 18);
+          button("groupPickRemove");
+          hit(.76, .4);
+          done();
+          record("gap", 0, 20, 16);
+          mark("从裁剪后的表面点选西侧 51。该单元仍对应原始标签 51");
+          action("actionCreateDisplayGroup");
+          kind("单元");
+          how("从视口拾取");
+          hit(1.26, .4);
+          count(1);
+          done();
+          rows({"E:51:West-1"});
+          op(0);
+          record("subset", 0, 8, 6);
+          save("Subset");
+          button("resultGroupDismiss");
+          mark(
+              "全部显示。创建显示组 → 单元 → 从视口拾取，穿透框选西侧中间两格");
+          button("groupAll");
+          action("actionCreateDisplayGroup");
+          kind("单元");
+          how("从视口拾取");
+          drag(.56, 1.44);
+          count(2);
+          done();
+          rows({"E:41:West-1", "E:51:West-1"});
+          mark("添加选择，点东侧 31。再从列表中删除西侧 41");
+          button("groupPickAdd");
+          hit(2.56, .4);
+          done();
+          rows({"E:31:East-1", "E:41:West-1", "E:51:West-1"});
+          chooseList("groupPickRows", "West-1 · 41");
+          button("groupPickDelete");
+          rows({"E:31:East-1", "E:51:West-1"});
+          mark("编辑选择时点西侧 61，按 Esc 取消。原列表不变，再编辑并按 Shift "
+               "添加 61");
+          button("groupPickEdit");
+          count(2);
+          hit(1.76, .4);
+          count(1);
+          QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(widget, &esc);
+          wait();
+          rows({"E:31:East-1", "E:51:West-1"});
+          button("groupPickEdit");
+          hit(1.76, .4, Qt::ShiftModifier);
+          count(3);
+          done();
+          rows({"E:31:East-1", "E:51:West-1", "E:61:West-1"});
+          mark("选择另存为 Trio，原图仍是八格。替换后显示三格，再切换到末帧");
+          button("resultGroupSaveSelection");
+          name("Trio");
+          record("saved", 0, 40, 36);
+          op(0);
+          record("trio", 0, 20, 16);
+          button("resultGroupDismiss");
+          viewer_->set_time_step_index(2);
+          wait();
+          record("later", 0, 20, 16);
+          viewer_->set_time_step_index(1);
+          wait();
+          mark("切帧中止未完成的拾取。恢复全部显示，改从背面选东侧的节点 101");
+          button("groupPickReplace");
+          hit(1.26, .4);
+          count(1);
+          viewer_->set_time_step_index(2);
+          wait();
+          check(!findChild<QWidget *>("groupPickPrompt") ||
+                    !findChild<QWidget *>("groupPickPrompt")->isVisible(),
+                "stale picker");
+          record("interrupted", 0, 20, 16);
+          viewer_->set_time_step_index(1);
+          wait();
+          button("groupAll");
+          camera->SetPosition(2.15, .5, -10);
+          renderer->ResetCameraClippingRange();
+          viewer_->render_window_->Render();
+          wait();
+          button("groupPickReplace");
+          select("groupPickKind", 1);
+          hit(2.32, .02);
+          count(1);
+          done();
+          record("back", 1);
+          button("groupAll");
+          camera->SetPosition(2.15, .5, 10);
+          renderer->ResetCameraClippingRange();
+          viewer_->render_window_->Render();
+          wait();
+          mark("回到正面。节点 → 从视口拾取，依次选两个实例正面的同号节点 107");
+          button("groupAll");
+          action("actionCreateDisplayGroup");
+          kind("节点");
+          how("从视口拾取");
+          hit(0, 0);
+          hit(2.3, 0, Qt::ShiftModifier);
+          count(2);
+          done();
+          rows({"N:107:East-1", "N:107:West-1"});
+          op(0);
+          record("tips", 2);
+          save("Tips");
+          button("resultGroupDismiss");
+          mark("工具栏移除所选 → 节点。点东侧 107，保留西侧 107，撤销恢复两点");
+          button("groupPickRemove");
+          select("groupPickKind", 1);
+          hit(2.3, 0);
+          count(1);
+          done();
+          record("tip", 1);
+          button("groupUndo");
+          record("both", 2);
+          mark("所有节点 → 替换。穿透框选西侧中间节点，包含独立节点 901");
+          action("actionCreateDisplayGroup");
+          kind("节点");
+          how("所有节点");
+          op(0);
+          record("nodes", 42);
+          how("从视口拾取");
+          drag(.92, 1.08);
+          count(5);
+          done();
+          rows({"N:125:West-1", "N:128:West-1", "N:131:West-1", "N:134:West-1",
+                "N:901:West-1"});
+          op(0);
+          record("mid", 5);
+          save("Mid");
+          button("resultGroupDismiss");
+          mark("保存 "
+               "XML，删除后加载，重新绘制裁剪单元、三格、两端点和五个中间节点");
+          plot("Mid");
+          transfer(true, xml);
+          drop();
+          transfer(false, xml);
+          plot("Subset");
+          record("xmlSingle", 0, 8, 6);
+          plot("Trio");
+          record("xmlTrio", 0, 20, 16);
+          plot("Tips");
+          record("xmlTips", 2);
+          plot("Mid");
+          record("xmlMid", 5);
+          check(fileText(path) == fileText(fixture) && initial.size() == 1,
+                "source");
+          checkMcpFrame();
+          qInfo("E06AL PASS viewport pick, modifiers, window, instance, "
+                "surface rows, edit, XML and MCP");
+          qInfo("cae_ui_e06_picking PASS");
+          return;
+        }
         if (scenario == 78 || scenario == 79) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
