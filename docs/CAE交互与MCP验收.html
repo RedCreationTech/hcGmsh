@@ -32,6 +32,11 @@ py -3 .\tools\e01_package_check.py &quot;$bin&quot; | Tee-Object -FilePath .\E01
 if ($LASTEXITCODE -ne 0) { throw &#39;请保留完整错误输出和构建编号&#39; }
 Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory $bin</code></pre>
 <p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 45 个唯一工具，含 6 个原生建模接口。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
+<h2 id="可选复核-138-计算节点和三个历史作业">可选复核　138 计算节点和三个历史作业</h2>
+<p>在能访问 LIMS 的机器解压完整验收包，进入含 docs、tools 和 tests 的根目录，用 Python 3 执行<a href="../tools/e01_verify_runs.py">只读复核脚本</a>。将 LIMS 根地址换成实际服务地址。开发机本次使用 8200 端口，另一台机器的 127.0.0.1 指向它自己。只有能直连计算节点时才加最后的 <code>--agent</code> 参数。</p>
+<pre class="powershell"><code>python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.168.0.138:8357</code></pre>
+<p>脚本通过 GET 读取 LIMS 健康状态和清单中 E05B、E05C、E07D 三个指定作业的快照。可选直连只读代理的 /healthz。它不会提交、重试、取消、下载结果或启动服务。逐条核对作业号、成功终态、求解器、归档的 model.i 与网格 SHA-256。求解器如有升级会单列警告。两端二进制摘要相同只能说明版本一致，不能单独证明路由。历史记录已清理、无权限、文件被转换换行或服务不可达时，请保留错误信息，标为未核。使用 ZIP 内原始文件复测。</p>
+<p>本次 macOS 联机复核已通过。三个作业的输入与网格分别匹配，历史求解器与在线版本摘要均以 7e14a4e8206d 开头。场值和时程见<a href="CAE现有交互补齐清单.md">三个作业的数值验收表</a>。本项独立于下面的 Windows 与 Abaqus 界面对照。</p>
 <h2 id="2-双端逐项操作">2　双端逐项操作</h2>
 <p>同语言、相同鼠标设置和窗口大小。先在 1366×768、100% 下执行，再在 1920×1080、150% 下重开复测。记录产品版本、缩放、控件文字和录屏秒数。以 Abaqus/CAE 2025 同一场景的实测为对照。没有对应操作或样件时标为未验。MCP 和 GMP 工程迁移单独验收。</p>
 <table>
