@@ -251,6 +251,11 @@ target_include_directories(gmp_ise PRIVATE include
   external/QtAwesome/QtAwesome)
 target_link_libraries(gmp_ise PRIVATE hc_workflow hc_mesh Qt6::Widgets Qt6::Network Qt6::Concurrent Qt6::Svg)
 
+if(MSVC)
+  # CaeWorkspace.cpp exceeds the standard COFF section limit in Release (C1128).
+  target_compile_options(gmp_ise PRIVATE /bigobj)
+endif()
+
 # macOS：原生标题栏双击修复（NSWindow -zoom: swizzle，见
 # include/gmp/MacWindowZoomFix.h）与内置位图光标转 NSImage 崩溃修复
 #（+[NSImage imageFromQImage:] swizzle，见 include/gmp/MacCursorImageFix.h）。

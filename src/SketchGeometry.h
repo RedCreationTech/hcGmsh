@@ -5,7 +5,9 @@
 #include <Geom2dAPI_InterCurveCurve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Circle.hxx>
+#include <NCollection_Array1.hxx>
 #include <Standard_Failure.hxx>
+#include <gp_Pnt2d.hxx>
 #endif
 #include <QLineF>
 #include <QList>
@@ -50,9 +52,9 @@ inline Handle(Geom2d_Curve) curve(const SketchEntity &e) {
     return new Geom2d_Circle(
         gp_Ax2d(gp_Pnt2d(e.center.x, e.center.y), gp_Dir2d(1, 0)), e.radius);
   int n = spline::spans(e);
-  TColgp_Array1OfPnt2d poles(1, 3 * n + 1);
-  TColStd_Array1OfReal knots(1, n + 1);
-  TColStd_Array1OfInteger mult(1, n + 1);
+  NCollection_Array1<gp_Pnt2d> poles(1, 3 * n + 1);
+  NCollection_Array1<double> knots(1, n + 1);
+  NCollection_Array1<int> mult(1, n + 1);
   for (int i = 0; i <= 3 * n; ++i)
     poles(i + 1) = gp_Pnt2d(e.poles[i].x, e.poles[i].y);
   for (int i = 0; i <= n; ++i) {

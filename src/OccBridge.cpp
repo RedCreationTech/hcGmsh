@@ -2,6 +2,7 @@
 #include "SketchSections.h"
 #include "SketchSpline.h"
 #include <Geom_BSplineCurve.hxx>
+#include <NCollection_Array1.hxx>
 #include <stdexcept>
 
 #include <GCS.h>
@@ -74,9 +75,9 @@ TopoDS_Edge edge_from_entity(const SketchEntity& e) {
     }
     case SketchEntityType::Spline: {
       int n = spline::spans(e);
-      TColgp_Array1OfPnt poles(1, 3 * n + 1);
-      TColStd_Array1OfReal knots(1, n + 1);
-      TColStd_Array1OfInteger mult(1, n + 1);
+      NCollection_Array1<gp_Pnt> poles(1, 3 * n + 1);
+      NCollection_Array1<double> knots(1, n + 1);
+      NCollection_Array1<int> mult(1, n + 1);
       for (int i = 0; i <= 3 * n; ++i)
         poles(i + 1) = gp_Pnt(e.poles[i].x, e.poles[i].y, 0.);
       for (int i = 0; i <= n; ++i) {
