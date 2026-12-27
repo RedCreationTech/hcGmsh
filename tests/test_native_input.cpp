@@ -1,6 +1,7 @@
 #include "../src/CaeHistory.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
+#include "../src/PlasticKeywords.h"
 #include "../src/StepView.h"
 #include "gmp/InputWorkflow.h"
 #include "gmp/MooseMappingRegistry.h"
@@ -893,6 +894,94 @@ int main(int argc, char** argv) {
       CHECK(!InpProperties::read(elasticInput + bad).available());
     qInfo("E07P PASS rate law compatibility, independent units, temperatures, "
           "fields, cyclic rates, keyword and behavior round trips");
+  }
+  {
+    QFile file("tests/fixtures/cae/e07-recovery.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto steel = deck.materials["STEEL"].parameters("MPa", "kg/m³");
+    auto b = steel["cae_behavior"].toMap();
+    CHECK(PlasticKeywords::managed(b) &&
+          b["plastic_static_recovery"].toBool() &&
+          b["plastic_backstresses"] == 2);
+    CHECK(b["data"] == "250000000, 15000000000, 120, 0.01, 90000000, 3, "
+                       "2500000000, 2, 0.02, 60000000, 4, 300");
+    b["conductivity"] = 10.;
+    const auto original = PlasticKeywords::blocks(b);
+    CHECK(original.size() == 1 && original[0].contains("STATIC RECOVERY") &&
+          original[0].contains("2500000000, 2\n0.02, 60000000"));
+    auto draft = original;
+    draft[0].replace("90000000", "95000000");
+    draft << "*Rate Dependent,type=chaboche\n,120000000,5,300";
+    QVariantMap edited, restored;
+    CHECK(PlasticKeywords::parse(draft, b, edited).isEmpty());
+    CHECK(edited["rate_dependent"].toMap()["data"] == "1, 120000000, 5, 300" &&
+          edited["conductivity"] == 10. &&
+          PlasticKeywords::base(edited) == original);
+    CHECK(PlasticKeywords::parse(original, edited, restored).isEmpty() &&
+          restored == b);
+    CHECK(!PlasticKeywords::parse({original[0] + "\n*Step"}, b, restored)
+               .isEmpty() &&
+          restored == b);
+    CHECK(!PlasticKeywords::parse({original[0], "*Elastic\n1,.1"}, b, restored)
+               .isEmpty());
+    CHECK(
+        PlasticKeywords::parse(
+            {original[0], "*Rate Dependent,type=Chaboche\n1,0,2"}, b, restored)
+            .contains("第 2 块第 2 行"));
+    auto ch = InpProperties::read(elasticInput +
+                                  "*Plastic\n210,0\n*Rate "
+                                  "Dependent,type=Chaboche,dependencies=5\n,"
+                                  "120,5,,1,2,3,4\n5\n2,130,6,,1,2,3,4\n6");
+    CHECK(ch.available());
+    auto behavior = ch.materials["STEEL"]
+                        .parameters("MPa", "kg/m³")["cae_behavior"]
+                        .toMap();
+    auto law = behavior["rate_dependent"].toMap();
+    CHECK(law["type"] == "CHABOCHE" &&
+          law["data"] ==
+              "1, 120000000, 5, 1, 2, 3, 4, 5\n2, 130000000, 6, 1, 2, 3, 4, 6");
+    auto cards = PlasticKeywords::blocks(behavior);
+    CHECK(cards.size() == 2 && cards[1].contains("5, , 1, 2, 3, 4\n5"));
+    CHECK(PlasticKeywords::parse(cards, behavior, restored).isEmpty() &&
+          restored == behavior);
+    const QByteArray header =
+        "*Plastic,hardening=combined,data type=parameters,static recovery";
+    QStringList values{"250"};
+    for (int k = 0; k < 10; ++k)
+      values << "15000" << "120" << "0.05" << "90" << "3";
+    values << "" << "1" << "2" << "3" << "4" << "5";
+    QStringList rows;
+    for (int i = 0; i < values.size(); i += 8)
+      rows << values.mid(i, 8).join(",");
+    auto ten = InpProperties::read(elasticInput + header +
+                                   ",number backstresses=10,dependencies=5\n" +
+                                   rows.join("\n").toUtf8());
+    CHECK(ten.available());
+    auto t = ten.materials["STEEL"].plastic;
+    CHECK(t.recovery && t.width() == 56 && t.keywords().size() == 9);
+    auto copy =
+        InpProperties::read(elasticInput + t.keywords().join("\n").toUtf8());
+    CHECK(copy.available() &&
+          copy.materials["STEEL"].plastic.behavior() == t.behavior());
+    for (auto bad :
+         {"250,15000,120", "250,15000,120,-.01,90,3", "250,15000,120,.01,0,3",
+          "250,15000,120,.01,90,0", "250,15000,120,.01,90,3,20,5"})
+      CHECK(
+          !InpProperties::read(elasticInput + header + "\n" + bad).available());
+    for (auto bad :
+         {"*Plastic,static recovery\n250,0",
+          "*Plastic,hardening=combined,static recovery\n250,0\n260,.1",
+          "*Plastic,hardening=combined,static recovery=yes,data "
+          "type=parameters\n250,15000,120,.01,90,3",
+          "*Plastic\n250,0\n*Rate Dependent,type=Chaboche\n1,0,3",
+          "*Plastic\n250,0\n*Rate Dependent,type=Chaboche\n0,2,3",
+          "*Plastic\n250,0\n*Rate "
+          "Dependent,type=Chaboche,dependencies=5\n1,20,3,10,1,2,3,4"})
+      CHECK(!InpProperties::read(elasticInput + bad).available());
+    qInfo("E07Q PASS static recovery, ten backstresses, Chaboche units, "
+          "continuation, keyword guards, discard and round trips");
   }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{

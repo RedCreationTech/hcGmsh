@@ -7,6 +7,7 @@ namespace gmp {
 struct PlasticTable {
   QString model = "ISOTROPIC", type = "HALF CYCLE";
   bool rate = false, temperature = false, range = false;
+  bool recovery = false;
   int fields = 0, backstresses = 1;
   QList<QStringList> rows;
   RateTable rateLaw;
@@ -15,10 +16,11 @@ struct PlasticTable {
   bool cyclic() const { return model == "CYCLIC"; }
   bool parameters() const { return type == "PARAMETERS"; }
   bool stabilized() const { return type == "STABILIZED"; }
+  int backstressWidth() const { return recovery ? 5 : 2; }
   int baseWidth() const {
     if (johnson())
       return 6;
-    return parameters() ? 1 + 2 * backstresses : 2;
+    return parameters() ? 1 + backstressWidth() * backstresses : 2;
   }
   int width() const {
     return baseWidth() + int(rate) + int(range) + int(temperature) + fields;
@@ -35,10 +37,11 @@ struct PlasticTable {
       return parameters() ? "循环硬化 · 参数" : "循环硬化 · 表格";
     if (combined())
       return QString("组合硬化 · %1 · 背应力 %2")
-          .arg(parameters()   ? "参数"
-               : stabilized() ? "稳定循环"
-                              : "半循环")
-          .arg(backstresses);
+                 .arg(parameters()   ? "参数"
+                      : stabilized() ? "稳定循环"
+                                     : "半循环")
+                 .arg(backstresses) +
+             (recovery ? " · 静态回复" : "");
     return "各向同性硬化";
   }
   QString optionsError() const {
@@ -53,6 +56,8 @@ struct PlasticTable {
     if (backstresses < 1 || backstresses > 10 ||
         (!combined() && backstresses != 1))
       return "组合硬化的背应力数须在 1 至 10 之间";
+    if (recovery && !(combined() && parameters()))
+      return "静态回复仅适用于组合硬化的参数方式";
     if (johnson() && (temperature || fields))
       return "Johnson-Cook 不使用温度或场变量依赖列";
     auto why = rateLaw.optionsError(model, rate);
@@ -122,9 +127,14 @@ struct PlasticTable {
             values[0].toDouble() + values[1].toDouble() <= 0)
           return "循环硬化参数 b 及饱和应力须为正";
       } else
-        for (int i = 1; i < baseWidth(); i += 2)
+        for (int i = 1; i < baseWidth(); i += backstressWidth()) {
           if (values[i].toDouble() <= 0 || values[i + 1].toDouble() < 0)
             return "背应力参数要求 C > 0，γ ≥ 0";
+          if (recovery &&
+              (values[i + 2].toDouble() < 0 || values[i + 3].toDouble() <= 0 ||
+               values[i + 4].toDouble() <= 0))
+            return "静态回复参数要求 ξ ≥ 0，R̄ > 0，m > 0";
+        }
     }
     double change = rows.empty() ? 1 : compare(values, rows.last());
     if (change < 0)
@@ -183,11 +193,16 @@ struct PlasticTable {
       return {};
     QStringList lines;
     for (auto row : rows) {
-      // A, B, yield, C_k and Q-infinity are stresses. Gamma, b, plastic
-      // strain and all independent variables keep their source values.
+      // In a recovery quintuple only C and R-bar have stress units.
       for (int i = 0; i < baseWidth(); ++i) {
-        if (johnson() ? i > 1 : (i && (!parameters() || !(i % 2))))
-          continue;
+        if (i > 0) {
+          int offset = (i - 1) % backstressWidth();
+          bool stress = johnson() ? i == 1
+                                  : parameters() && (offset == 0 ||
+                                                     (recovery && offset == 3));
+          if (!stress)
+            continue;
+        }
         double value = row[i].toDouble() * scale;
         if (!std::isfinite(value) || (value == 0 && row[i].toDouble() != 0))
           return {};
@@ -198,7 +213,10 @@ struct PlasticTable {
     QVariantMap result{{"kind", 2}, {"data", lines.join("\n")}};
     if (model != "ISOTROPIC")
       result["plastic_hardening"] = model;
-    rateLaw.save(result);
+    if (recovery)
+      result["plastic_static_recovery"] = true;
+    if (!rateLaw.save(result, scale))
+      return {};
     if (combined() || cyclic())
       result["plastic_data_type"] = type;
     if (combined())
@@ -218,6 +236,7 @@ struct PlasticTable {
     t.model = data.value("plastic_hardening", "ISOTROPIC").toString();
     t.type = data.value("plastic_data_type", "HALF CYCLE").toString();
     t.backstresses = data.value("plastic_backstresses", 1).toInt();
+    t.recovery = data.value("plastic_static_recovery").toBool();
     t.rateLaw = RateTable::load(data);
     t.rate = data.value("plastic_rate").toBool();
     t.temperature = data.value("plastic_temperature").toBool();
@@ -251,6 +270,8 @@ struct PlasticTable {
       if (combined())
         header += ", DATA TYPE=" + type +
                   ", NUMBER BACKSTRESSES=" + QString::number(backstresses);
+      if (recovery)
+        header += ", STATIC RECOVERY";
       if (rate)
         header += ", RATE=" + row.takeAt(2);
       if (fields)

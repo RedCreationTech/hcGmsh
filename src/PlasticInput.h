@@ -33,6 +33,9 @@ public:
     bool ok;
     if (t.combined()) {
       t.type = take("DATATYPE", "HALF CYCLE");
+      t.recovery = options.contains("STATICRECOVERY");
+      if (t.recovery && !options.take("STATICRECOVERY").isEmpty())
+        return "STATIC RECOVERY 不接受附加值";
       if (t.type == "HALFCYCLE")
         t.type = "HALF CYCLE";
       t.backstresses = take("NUMBERBACKSTRESSES", "1").toInt(&ok);
@@ -69,6 +72,21 @@ public:
     return t.optionsError();
   }
 
+  QString rateLine(RateTable &t, const QString &raw) {
+    auto values = raw.split(',');
+    if (values.size() == 9 && values.last().trimmed().isEmpty())
+      values.removeLast();
+    if (values.size() > 8)
+      return "应变率每行最多八项";
+    if (pending.empty() && values.size() == 8 && t.fields &&
+        t.baseWidth() + 1 + t.fields > 8) {
+      pending = values;
+      return {};
+    }
+    values = pending + values;
+    pending.clear();
+    return t.line(values);
+  }
   QString line(PlasticTable &t, QString raw) {
     auto values = raw.split(',');
     if (values.size() == 9 && values.last().trimmed().isEmpty())

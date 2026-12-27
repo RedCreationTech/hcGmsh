@@ -508,6 +508,14 @@ Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载�
 
 LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MPa 与 280 MPa。rate_dependent.type 导入时为 POWER LAW，重开后为 YIELD RATIO。temperature 应为 true，fields 应为 1。重开后的 rate_dependent.data 两行为 `1, 0, 20, 1` 与 `1.25, 10, 20, 1`。依次表示屈服比、等效塑性应变率、温度和场变量 1。此时不应同时启用 plastic_rate 或 plastic_johnson_rate。前者表示主表中直接按速率分组，后者保留原 Johnson-Cook 速率字段。分速率循环硬化表则查看 cyclic_hardening.plastic_rate 和该子表的第三列。
 
+### AE　核对关键字修改前后的材料参数
+
+按 [E07Q 关键字编辑](p0-e07q/verification.md)保存并重开后，在已连接的 AI 会话中输入以下指令。
+
+> 先用 cae_session_get 核对工程和会话。只读调用 cae_model_read 查看 Materials 和 Sections。找到 Steel，按背应力编号列出 C、γ、ξ、R̄、m，另列初始屈服应力、温度、Chaboche 参数和两个实体截面的指派。对照 keyword_base 说明哪些参数发生改变，只把应力量从 Pa 换为 MPa。不要写入、保存或提交作业。
+
+检查 cae_behavior 中的 plastic_static_recovery 为 true，plastic_backstresses 为 2。data 依次存初始屈服应力、两组各五个参数和温度。第一组 R̄ 从 90 改为 95 MPa，第二组仍为 60 MPa。rate_dependent.type 为 CHABOCHE，data 为 `1, 120000000, 5, 300`，其中 K 为 120 MPa。keyword_base 用于放弃编辑，只代表恢复基线。两条实体截面应仍对应 LEFT.BODY 和 RIGHT.BODY。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

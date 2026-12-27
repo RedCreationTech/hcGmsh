@@ -77,6 +77,7 @@ VOLUMES = [
     ("p0-e07n", "E07N", "随动硬化与组合硬化", "切换硬化模型，核对背应力和温度，编辑循环硬化子选项，检查两层取消、关键字和 MCP 回读。"),
     ("p0-e07o", "E07O", "Johnson-Cook 硬化与应变率", "编辑六项硬化参数与应变率子选项，检查温度、参考应变率、嵌套取消、重开与 MCP 回读。"),
     ("p0-e07p", "E07P", "幂律与屈服比", "编辑应变率子选项，核对幂律、屈服比、温度和场变量，检查草稿、重复速率、关键字及 MCP。"),
+    ("p0-e07q", "E07Q", "材料关键字编辑", "从模型菜单编辑静态回复和 Chaboche 速率，核对生成块、新增块、放弃编辑、重开与 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -176,6 +177,7 @@ def build():
                   ROOT / "tests/fixtures/cae/e07-cyclic.inp", DOCS / "p0-e07n/cyclic-preview.inp",
                   ROOT / "tests/fixtures/cae/e07-johnson-cook.inp", DOCS / "p0-e07o/johnson-preview.inp",
                   ROOT / "tests/fixtures/cae/e07-rate.inp", DOCS / "p0-e07p/rate-preview.inp",
+                  ROOT / "tests/fixtures/cae/e07-recovery.inp", DOCS / "p0-e07q/keyword-preview.inp",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

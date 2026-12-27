@@ -81,7 +81,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "plastic",
                               "cyclic",
                               "johnson",
-                              "rate"}[scenario],
+                              "rate",
+                              "keywords"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -113,7 +114,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 34   ? "E07P"
+      qInfo().noquote() << (scenario == 35   ? "E07Q"
+                            : scenario == 34 ? "E07P"
                             : scenario == 33 ? "E07O"
                             : scenario == 32 ? "E07N"
                             : scenario == 31 ? "E07M"
@@ -617,7 +619,7 @@ $EndElements
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
-      scenario == 33 || scenario == 34) {
+      scenario == 33 || scenario == 34 || scenario == 35) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1788,6 +1790,189 @@ $EndElements
       checkBridge();
       button("caeClose");
       qInfo("cae_ui_e05_force_amplitude PASS");
+      return;
+    }
+    if (scenario == 35) {
+      mark("文件 → 导入模型。打开 "
+           "e07-recovery.inp，确认双背应力和静态回复。源单位选 MPa");
+      importDeck(src, "e07-recovery.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      check(report->find("背应力 2 · 静态回复"), report->toPlainText());
+      select("inpModelE", 2);
+      wait(920);
+      button("inpModelOk");
+      wait(890);
+      module(2);
+      auto inspect = [&](bool modified) {
+        const auto mat = params("Materials");
+        const auto law = mat["cae_behavior"].toMap();
+        auto rate = law["rate_dependent"].toMap();
+        check(law["plastic_static_recovery"].toBool() &&
+                  law["plastic_backstresses"] == 2 &&
+                  mat["block"] == "LEFT.BODY RIGHT.BODY" &&
+                  law["data"] ==
+                      QString("250000000, 15000000000, 120, 0.01, %1, 3, "
+                              "2500000000, 2, 0.02, 60000000, 4, 300")
+                          .arg(modified ? 95000000 : 90000000) &&
+                  law.contains("keyword_base") == modified &&
+                  (modified ? (rate["type"] == "CHABOCHE" &&
+                               rate["data"] == "1, 120000000, 5, 300")
+                            : rate.empty()),
+              "recovery data " + law["data"].toString() + " / " +
+                  rate["data"].toString());
+        auto input = MooseInputGenerator::generate(generator_input());
+        check(input.errors.join(" ").contains("MOOSE 接口不支持") &&
+                  !input.materials.contains("ComputeIsotropicElasticityTensor"),
+              "solver guard");
+        auto request = scope();
+        request["kind"] = "Materials";
+        auto objects =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects.first()
+                          .toObject()["params"]
+                          .toObject()["cae_behavior"]
+                          .toObject() == QJsonObject::fromVariantMap(law),
+              "MCP keyword behavior");
+      };
+      auto keywords = [&] {
+        auto menu = findChild<QMenu *>("modelKeywords");
+        check(menu != nullptr, "model keyword submenu");
+        menu->popup(mapToGlobal(QPoint(120, 125)));
+        wait(750);
+        QAction *action = nullptr;
+        for (auto a : menu->actions())
+          if (a->text() == active_model_name_)
+            action = a;
+        check(action != nullptr, "active model");
+        click(menu, menu->actionGeometry(action).center());
+        wait(540);
+        return qobject_cast<QPlainTextEdit *>(get("keywordBlock"));
+      };
+      auto added = [&]() -> QPlainTextEdit * {
+        for (auto e : findChildren<QPlainTextEdit *>("keywordBlock"))
+          if (e->isVisible() && e->property("added").toBool())
+            return e;
+        return nullptr;
+      };
+      auto fill = [&](QPlainTextEdit *e, QString text) {
+        check(e != nullptr, "missing keyword block");
+        click(e->viewport(), {16, 12});
+        e->selectAll();
+        e->insertPlainText(text);
+        e->moveCursor(QTextCursor::Start);
+        wait(830);
+      };
+      inspect(false);
+      mark("属性 → 编辑 "
+           "Steel。检查关键字管理提示，取消后从模型菜单选择编辑关键字");
+      model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
+      wait(480);
+      button("editElastic");
+      check(qobject_cast<QLabel *>(get("materialKeywordHint"))
+                ->text()
+                .contains("编辑关键字"),
+            "keyword hint");
+      wait(1080);
+      button("materialOkCancel");
+      mark("模型 → 编辑关键字 → 当前模型。将第一组 R̄ 改成 "
+           "0，确认无效参数被拦截");
+      auto base = keywords();
+      const auto original = base->toPlainText();
+      check(original.contains("STATIC RECOVERY") &&
+                !get("keywordRemove")->isEnabled(),
+            "generated block");
+      fill(base, QString(original).replace("90000000", "0"));
+      const auto unchanged = model_session_.revision();
+      button("keywordOk");
+      check(qobject_cast<QLabel *>(get("caeMessage"))
+                ->text()
+                .contains("静态回复参数"),
+            "reject R");
+      check(model_session_.revision() == unchanged &&
+                qobject_cast<QLabel *>(get("caeMessage"))
+                    ->text()
+                    .contains("第 1 块第 2～3 行"),
+            "block error location");
+      inspect(false);
+      wait(880);
+      mark(
+          "放弃编辑，核对原值。下方插入 Chaboche 应变率卡，蓝色新增块可以移除");
+      button("keywordDiscard");
+      check(base->toPlainText() == original &&
+                !qobject_cast<QLabel *>(get("caeMessage"))
+                     ->text()
+                     .contains("静态回复参数"),
+            "discard");
+      button("keywordAdd");
+      const QString ch = "*RATE DEPENDENT, TYPE=CHABOCHE\n1, 120000000, 5, 300";
+      fill(added(), ch);
+      button("keywordRemove");
+      check(!added(), "remove");
+      wait(650);
+      mark("修改生成块并插入速率卡，取消整个窗口。通过 MCP 检查模型未变");
+      const auto edited = QString(original).replace("90000000", "95000000");
+      fill(base, edited);
+      button("keywordAdd");
+      fill(added(), ch);
+      button("keywordCancel");
+      inspect(false);
+      mark("重新打开。将第一组 R̄ 改为 95 MPa，插入 K 为 120 MPa 的 Chaboche "
+           "卡，确定");
+      base = keywords();
+      check(base->toPlainText() == original && !added(), "cancel");
+      fill(base, edited);
+      button("keywordAdd");
+      fill(added(), ch);
+      button("keywordOk");
+      inspect(true);
+      mark("属性 → 属性关键字。核对两组背应力的跨行顺序、温度和新增应变率卡");
+      button("previewInput");
+      auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+      auto cards = preview->toPlainText();
+      check(cards.contains(edited + "\n" + ch) &&
+                cards.count("*SOLID SECTION") == 2 && preview->find("95000000"),
+            cards);
+      QFile f(dir + "/keyword-preview.inp");
+      auto bytes = cards.trimmed().toUtf8() + "\n";
+      check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+            "preview");
+      f.close();
+      wait(1450);
+      button("previewClose");
+      mark("保存重开。检查修改块和新增块。放弃全部编辑，核对原始块，再取消以保"
+           "留已保存的修改");
+      check(save_project(project_path_) && load_project(project_path_),
+            "reload");
+      inspect(true);
+      module(2);
+      base = keywords();
+      check(base->toPlainText() == edited && added() &&
+                added()->toPlainText() == ch,
+            "reload blocks");
+      wait(810);
+      button("keywordReset");
+      check(
+          qobject_cast<QPlainTextEdit *>(get("keywordBlock"))->toPlainText() ==
+                  original &&
+              !added(),
+          "discard all");
+      wait(810);
+      button("keywordCancel");
+      inspect(true);
+      mark("交换 → MCP 只读自测。回读静态回复、Chaboche "
+           "和两个实体截面的材料指派");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      inspect(true);
+      button("caeClose");
+      qInfo("E07Q PASS keyword editor, recovery, Chaboche, remove, discard, "
+            "cancel, reload, solver guard and MCP");
+      qInfo("cae_ui_e07_keywords PASS");
       return;
     }
     if (scenario == 33 || scenario == 34) {

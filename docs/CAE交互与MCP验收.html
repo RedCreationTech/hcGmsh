@@ -313,6 +313,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07p/index.html#E07P-01">E07P 00:00.00～00:53.75</a> 导入<a href="../tests/fixtures/cae/e07-rate.inp">幂律试件</a>，检查子选项和分速率曲线是否互斥，切换幂律、Johnson-Cook 与表格（屈服比），保存后重开</td>
 <td>按<a href="p0-e07p/verification.md">参数表</a>核对 D、n、屈服比、应变率、温度和场变量。记录重复速率、零速率及取消时的双端差异，留存关键字和 MCP 回读</td>
 </tr>
+<tr>
+<td>54</td>
+<td>按 <a href="p0-e07q/index.html#E07Q-01">E07Q 00:00.00～00:42.35</a> 导入<a href="../tests/fixtures/cae/e07-recovery.inp">静态回复试件</a>，从模型菜单编辑关键字，试改、放弃、插入、移除、保存重开</td>
+<td>对照<a href="p0-e07q/verification.md">参数表</a>检查两组背应力、Chaboche 的 K 和温度。记录两端导入器对不支持字段的处理、块颜色及放弃行为，留存关键字与 MCP 回读</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -329,7 +334,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～53 逐行复制</td>
+<td>01～54 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -525,7 +530,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07o/E07O.mp4">整片播放</a>　<a href="p0-e07o/timeline.json">时间索引</a></small></article><article><span>E07P</span><h2>幂律与屈服比</h2>
         <small>1 章　·　9 段　·　约 00:54</small>
         <p>编辑应变率子选项，核对幂律、屈服比、温度和场变量，检查草稿、重复速率、关键字及 MCP。</p><a href="p0-e07p/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07p/E07P.mp4">整片播放</a>　<a href="p0-e07p/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07p/E07P.mp4">整片播放</a>　<a href="p0-e07p/timeline.json">时间索引</a></small></article><article><span>E07Q</span><h2>材料关键字编辑</h2>
+        <small>1 章　·　9 段　·　约 00:42</small>
+        <p>从模型菜单编辑静态回复和 Chaboche 速率，核对生成块、新增块、放弃编辑、重开与 MCP。</p><a href="p0-e07q/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07q/E07Q.mp4">整片播放</a>　<a href="p0-e07q/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -943,6 +951,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07p/index.html">E07P 实录</a> · <a href="p0-e07p/verification.md">复测</a></td>
 <td>各向同性硬化的幂律与屈服比。GUI 核对温度、场变量、草稿切换、重复速率、撤销编辑、重开和 MCP。组合硬化速率选项、循环硬化分速率曲线及字段占位另做定向单测。未提交求解。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07q/index.html">E07Q 实录</a> · <a href="p0-e07q/verification.md">复测</a></td>
+<td>模型 → 编辑关键字。塑性、循环硬化及速率卡，静态回复与 Chaboche 输入。GUI 核对插入、移除、放弃修改、取消、保存重开和 MCP。单测另验十组背应力和跨行换算。未提交求解。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -1016,7 +1029,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、静态回复、循环硬化分速率曲线的双端编辑验证、Chaboche 速率和超过五个场变量的输入、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、分页及冲突合并、循环硬化分速率曲线的双端编辑验证、超过五个场变量的输入、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

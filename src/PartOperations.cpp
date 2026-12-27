@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MachiningProfile.h"
 #include "PlasticEditor.h"
+#include "PlasticKeywords.h"
 #include "SectionProfile.h"
 #include "SketchJunctions.h"
 #include "SketchSections.h"
@@ -4430,9 +4431,14 @@ class PartOperations final : public QWidget {
     menus->show();
     l->addRow("材料行为", type);
     const auto props = original["cae_behavior"].toMap();
-    auto plasticEditor =
-        new PlasticEditor(props["kind"].toInt() == 2 ? props : QVariantMap{});
+    const bool keywordManaged = PlasticKeywords::managed(props);
+    auto plasticEditor = new PlasticEditor(
+        !keywordManaged && props["kind"].toInt() == 2 ? props : QVariantMap{});
     l->addRow(plasticEditor);
+    auto keywordHint = new QLabel(
+        "塑性参数由关键字管理。请从模型 → 编辑关键字 → 当前模型修改。");
+    keywordHint->setObjectName("materialKeywordHint");
+    l->addRow(keywordHint);
     auto legendData = new QLabel;
     l->addRow(legendData);
     auto data = new QPlainTextEdit(
@@ -4551,7 +4557,8 @@ class PartOperations final : public QWidget {
         cdpForm->setRowVisible(inputs[i], advanced->isChecked());
       for (auto e : {density, alpha, conductivity, heat})
         l->setRowVisible(e, advanced->isChecked() && idx != 6);
-      l->setRowVisible(plasticEditor, idx == 2);
+      l->setRowVisible(plasticEditor, idx == 2 && !keywordManaged);
+      l->setRowVisible(keywordHint, idx == 2 && keywordManaged);
       l->setRowVisible(data, idx >= 3 && idx <= 5);
       legendData->setText(
           QStringList{"", "", "", "C10, D1", "μ₁, α₁, ν₁",
@@ -4592,7 +4599,11 @@ class PartOperations final : public QWidget {
         validate(edit.kind, edit.name);
       int k = type->currentIndex();
       QVariantMap behavior;
-      if (k == 2) {
+      if (k == 2 && keywordManaged) {
+        behavior = props;
+        for (auto key : {"density", "expansion", "conductivity", "heat"})
+          behavior.remove(key);
+      } else if (k == 2) {
         auto why = plasticEditor->read(behavior);
         require(why.isEmpty(), why);
       } else if (k >= 3 && k <= 5) {
@@ -5265,19 +5276,9 @@ class PartOperations final : public QWidget {
                    m["poissons_ratio"].toString();
     }
     if (k == 2) {
-      auto cards = PlasticTable::fromBehavior(props).keywords();
-      require(!cards.isEmpty(), "请检查塑性数据表");
+      auto cards = PlasticKeywords::blocks(props);
+      require(!cards.empty(), "请检查塑性数据与子选项");
       lines << cards;
-      if (props.contains("cyclic_hardening")) {
-        const auto law =
-            PlasticTable::fromBehavior(props["cyclic_hardening"].toMap());
-        const auto extra = law.keywords();
-        require(law.cyclic() &&
-                    !(law.rate && props.contains("rate_dependent")) &&
-                    props["plastic_hardening"] == "COMBINED" && !extra.empty(),
-                "请检查循环硬化子选项");
-        lines << extra;
-      }
     } else if (k >= 3 && k <= 5)
       lines << QStringList{"*HYPERELASTIC, NEO HOOKE", "*HYPERFOAM, N=1",
                            "*ELASTIC, TYPE=ANISOTROPIC"}[k - 3]

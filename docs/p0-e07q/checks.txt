@@ -1,0 +1,11 @@
+cae_ui_e07_keywords
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+E07Q PASS keyword editor, recovery, Chaboche, remove, discard, cancel, reload, solver guard and MCP
+cae_ui_e07_keywords PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07P PASS rate law compatibility, independent units, temperatures, fields, cyclic rates, keyword and behavior round trips
+E07Q PASS static recovery, ten backstresses, Chaboche units, continuation, keyword guards, discard and round trips
+Test Passed.
+*PLASTIC PASS 12 numbers across two lines
+*RATE DEPENDENT PASS 4 numbers

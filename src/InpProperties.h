@@ -67,7 +67,8 @@ struct InpProperties {
   };
   QMap<QString, Elastic> materials;
   QList<Solid> sections;
-  QString error;
+  QString error, errorReason;
+  int firstErrorLine = 0, lastErrorLine = 0;
   bool hasDensity = false;
   QStringList plasticSummary() const {
     QStringList lines;
@@ -85,6 +86,9 @@ struct InpProperties {
         lines << QString("%1 · 应变率相关 · %2 · %3 行")
                      .arg(m.name, t.rateLaw.label())
                      .arg(t.rateLaw.rows.size());
+      if (t.recovery || t.rateLaw.chaboche())
+        lines << "静态回复与 Chaboche 请通过模型 → 编辑关键字修改，应力量转为 "
+                 "Pa。";
       if (!m.cyclic.rows.empty())
         lines << QString("%1 · %2 · %3 行")
                      .arg(m.name, m.cyclic.label())
@@ -229,10 +233,13 @@ struct InpProperties {
     QBuffer file(&deck);
     file.open(QIODevice::ReadOnly);
     QString part, current, card;
-    int line = 0;
+    int line = 0, startLine = 0;
     bool pending = false;
     PlasticInput hardening;
     auto fail = [&](QString why) {
+      result.firstErrorLine = startLine;
+      result.lastErrorLine = line;
+      result.errorReason = why;
       result.error = QString("第 %1 行 · %2").arg(line).arg(why);
       return result;
     };
@@ -242,6 +249,8 @@ struct InpProperties {
       auto raw = QString::fromUtf8(file.readLine()).trimmed();
       if (raw.isEmpty() || raw.startsWith("**"))
         continue;
+      if (!hardening.incomplete())
+        startLine = line;
       if (raw.startsWith('*')) {
         if (pending || hardening.incomplete())
           return fail("缺少材料参数");
@@ -322,7 +331,8 @@ struct InpProperties {
         continue;
       }
       if (card == "*RATEDEPENDENT") {
-        auto why = result.materials[current].plastic.rateLaw.line(raw);
+        auto why =
+            hardening.rateLine(result.materials[current].plastic.rateLaw, raw);
         if (!why.isEmpty())
           return fail(why);
         pending = false;

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07Q　材料关键字编辑、静态回复与 Chaboche 速率 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07Q</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07Q　材料关键字编辑、静态回复与 Chaboche 速率</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07Q.mp4", "sha256": "26f16778f6629696ed44534000fc488a99322de0f41c84f41ba3a49ba0d80002", "groups": [{"id": "keywords", "title": "塑性关键字编辑", "start": 0.0}], "rows": [{"id": "E07Q-01", "group": "keywords", "title": "文件 → 导入模型。打开 e07-recovery.inp，确认双背应力和静态回复。源单位选 MPa", "start": 0.0, "end": 6.15}, {"id": "E07Q-02", "group": "keywords", "title": "属性 → 编辑 Steel。检查关键字管理提示，取消后从模型菜单选择编辑关键字", "start": 6.15, "end": 9.1}, {"id": "E07Q-03", "group": "keywords", "title": "模型 → 编辑关键字 → 当前模型。将第一组 R̄ 改成 0，确认无效参数被拦截", "start": 9.1, "end": 14.2}, {"id": "E07Q-04", "group": "keywords", "title": "放弃编辑，核对原值。下方插入 Chaboche 应变率卡，蓝色新增块可以移除", "start": 14.2, "end": 18.25}, {"id": "E07Q-05", "group": "keywords", "title": "修改生成块并插入速率卡，取消整个窗口。通过 MCP 检查模型未变", "start": 18.25, "end": 22.5}, {"id": "E07Q-06", "group": "keywords", "title": "重新打开。将第一组 R̄ 改为 95 MPa，插入 K 为 120 MPa 的 Chaboche 卡，确定", "start": 22.5, "end": 28.7}, {"id": "E07Q-07", "group": "keywords", "title": "属性 → 属性关键字。核对两组背应力的跨行顺序、温度和新增应变率卡", "start": 28.7, "end": 31.5}, {"id": "E07Q-08", "group": "keywords", "title": "保存重开。检查修改块和新增块。放弃全部编辑，核对原始块，再取消以保留已保存的修改", "start": 31.5, "end": 37.3}, {"id": "E07Q-09", "group": "keywords", "title": "交换 → MCP 只读自测。回读静态回复、Chaboche 和两个实体截面的材料指派", "start": 37.3, "end": 42.35}]}, docs={"keywords": "<h1 id=\"e07q-材料关键字编辑静态回复与-chaboche-速率\">E07Q　材料关键字编辑、静态回复与 Chaboche 速率<\/h1>\n<p><a href=\"index.html\">操作实录<\/a> · <a href=\"../../tests/fixtures/cae/e07-recovery.inp\">双实例试件<\/a> · <a href=\"keyword-preview.inp\">修改后的关键字<\/a> · <a href=\"checks.txt\">定向测试和 MCP 记录<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余任务<\/a><\/p>\n<p>Abaqus 2025 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMATRefMap/simamat-c-hardening.htm\">循环载荷材料说明<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMATRefMap/simamat-c-ratedependent.htm\">应变率说明<\/a>指出，材料表单不提供静态回复和 Chaboche 速率输入。按<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbsaddkeywords.htm\">关键字编辑器说明<\/a>从模型菜单操作。此试件仅用于检查输入、编辑与回读。<\/p>\n<h2 id=\"操作与判据\">操作与判据<\/h2>\n<ol type=\"1\">\n<li>文件 → 导入 → 模型，选择 e07-recovery.inp。报告中检查 Steel、组合硬化、参数方式、两组背应力与静态回复。源应力单位选 MPa。在属性模块编辑 Steel，核对塑性由关键字管理的提示，取消。<\/li>\n<li>模型 → 编辑关键字 → 当前模型名。查看 PLASTIC 块。模型生成的块不能直接移除。将第一组 R̄ 从 90000000 改为 0，确定时应拦截并标出第 1 块第 2～3 行的整组数据。点击放弃编辑，恢复该块。<\/li>\n<li>选中 PLASTIC 块，点击下方插入。在新增块内粘贴下方两行。新增块文字应为蓝色。点击移除，只删除新增块。<\/li>\n<\/ol>\n<pre class=\"text\"><code>*RATE DEPENDENT, TYPE=CHABOCHE\n1, 120000000, 5, 300<\/code><\/pre>\n<ol start=\"4\" type=\"1\">\n<li>将第一组 R̄ 改成 95000000，生成块文字应为青色。重新插入上述速率卡，点击取消。重开应只有原始块，R̄ 仍为 90000000。<\/li>\n<li>重复第 4 步并点击确定。属性 → 指派 → 属性关键字，核对下表及 LEFT.BODY 和 RIGHT.BODY 的实体截面。保存、重开，核对青色和蓝色块。点击放弃全部编辑，原始块应恢复，窗口应保持打开。此时取消，工程应保留上次确认的修改。<\/li>\n<li>交换 → MCP 只读自测。按 <a href=\"../MCP跨AI会话使用手册.md\">MCP 手册<\/a> AE 节复核。按 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 54 项<\/a>记录 Windows 与 Abaqus 实机差异。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>字段<\/th>\n<th>修改后期望值<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>初始屈服应力、温度<\/td>\n<td>250000000 Pa、300<\/td>\n<\/tr>\n<tr>\n<td>背应力 1 的 C、γ、ξ、R̄、m<\/td>\n<td>15000000000、120、0.01、95000000、3<\/td>\n<\/tr>\n<tr>\n<td>背应力 2 的 C、γ、ξ、R̄、m<\/td>\n<td>2500000000、2、0.02、60000000、4<\/td>\n<\/tr>\n<tr>\n<td>参考速率、K、n、温度<\/td>\n<td>1、120000000、5、300<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p><a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-plastic.htm\">PLASTIC<\/a> 中静态回复只适用于组合硬化参数方式，初始屈服应力、C 和 R̄ 使用 Pa。<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-ratedependent.htm\">RATE DEPENDENT<\/a> 的 Chaboche 参数中 K 使用 Pa，参考速率留空时为 1。每行最多八项，试件的第二组 ξ 从续行开始。<\/p>\n<h2 id=\"本批范围\">本批范围<\/h2>\n<p>当前窗口展示有网格模型中已有塑性材料的 PLASTIC、CYCLIC HARDENING 及 RATE DEPENDENT 块，按材料校验后统一提交。导入文件中原有的块作为恢复基线。材料表单保留弹性及热参数编辑。关键字冲突时阻止提交，需重新打开。完整模型的其他关键字、分页及跨编辑冲突合并仍待补。<\/p>\n<p>单测另验十组背应力、Chaboche 的温度占位及五个场变量。MOOSE 输入生成应拒绝此材料，本批未提交计算，未验证材料松弛曲线。双端对比应分别记录 Abaqus 导入器对不支持参数的处理，必要时按上述字段在其关键字编辑器补录。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -8,6 +8,7 @@
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
 #include "CaeViewports.h"
+#include "PlasticKeywordEditor.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -4985,6 +4986,63 @@ class CaeWorkspace : public QObject {
                                   : QFileInfo(w->project_path_).fileName()));
     show();
   }
+  void editKeywords(const QString &name) {
+    if (name != w->active_model_name_ && !switchModel(name))
+      return;
+    if (!allowSwitch())
+      return;
+    if (rows("Mesh").empty())
+      return notice("请先生成或导入网格，再编辑关键字");
+    QMap<QString, Data> materials;
+    QMap<QString, QString> identity;
+    for (auto r : rows("Materials")) {
+      auto behavior = data(r).value("cae_behavior").toMap();
+      if (behavior.value("kind").toInt() != 2)
+        continue;
+      if (PlasticKeywords::blocks(behavior).isEmpty())
+        return notice(r->text(0) + " · 请先修复塑性数据");
+      materials.insert(r->text(0), behavior);
+      identity.insert(r->text(0), id(r));
+    }
+    if (materials.empty())
+      return notice(
+          "请先定义塑性材料。当前支持编辑塑性、循环硬化和应变率关键字");
+    auto l = window("关键字编辑器 · " + name, 790);
+    auto editor = new PlasticKeywordEditor(materials, status);
+    l->addWidget(editor);
+    auto actions = line(l);
+    actions->addStretch();
+    const auto revision = w->model_session_.revision();
+    button(actions, "确定", "keywordOk", [=] {
+      if (name != w->active_model_name_ ||
+          revision != w->model_session_.revision())
+        return notice("模型已变更，请取消并重新打开关键字编辑器");
+      QMap<QString, Data> changes;
+      auto why = editor->changes(changes);
+      if (!why.isEmpty())
+        return notice(why);
+      QList<ModelEdit> edits;
+      for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+        auto r = row("Materials", it.key());
+        if (!r || id(r) != identity.value(it.key()) ||
+            data(r).value("cae_behavior").toMap() != materials.value(it.key()))
+          return notice("材料已变更，请重新打开");
+        ModelEdit change;
+        change.action = ModelEdit::Patch;
+        change.id = core::ObjectId(id(r));
+        change.kind = "Materials";
+        change.params["cae_behavior"] = it.value();
+        edits.append(change);
+      }
+      if (!edits.empty() && !applyEdits(edits))
+        return;
+      close();
+      if (!edits.empty())
+        modelChanged();
+    });
+    button(actions, "取消", "keywordCancel", [this] { close(); });
+    show(true);
+  }
   void modelMenu() {
     auto menu = w->findChild<QMenu *>("modelMenu");
     if (!menu)
@@ -5007,6 +5065,14 @@ class CaeWorkspace : public QObject {
       });
     };
     submenu("编辑属性", ModelAction::Attributes);
+    auto keywords = new QMenu("编辑关键字", menu);
+    keywords->setObjectName("modelKeywords");
+    menu->insertMenu(before, keywords);
+    connect(keywords, &QMenu::aboutToShow, this, [=] {
+      keywords->clear();
+      for (const auto &name : w->database_models())
+        keywords->addAction(name, this, [=] { editKeywords(name); });
+    });
     auto transfer = new QAction("复制对象…", menu);
     transfer->setObjectName("modelCopyObjects");
     connect(transfer, &QAction::triggered, this, [this] { copyObjects(); });

@@ -1,0 +1,76 @@
+{
+  "movie": "E07Q.mp4",
+  "sha256": "26f16778f6629696ed44534000fc488a99322de0f41c84f41ba3a49ba0d80002",
+  "groups": [
+    {
+      "id": "keywords",
+      "title": "塑性关键字编辑",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07Q-01",
+      "group": "keywords",
+      "title": "文件 → 导入模型。打开 e07-recovery.inp，确认双背应力和静态回复。源单位选 MPa",
+      "start": 0.0,
+      "end": 6.15
+    },
+    {
+      "id": "E07Q-02",
+      "group": "keywords",
+      "title": "属性 → 编辑 Steel。检查关键字管理提示，取消后从模型菜单选择编辑关键字",
+      "start": 6.15,
+      "end": 9.1
+    },
+    {
+      "id": "E07Q-03",
+      "group": "keywords",
+      "title": "模型 → 编辑关键字 → 当前模型。将第一组 R̄ 改成 0，确认无效参数被拦截",
+      "start": 9.1,
+      "end": 14.2
+    },
+    {
+      "id": "E07Q-04",
+      "group": "keywords",
+      "title": "放弃编辑，核对原值。下方插入 Chaboche 应变率卡，蓝色新增块可以移除",
+      "start": 14.2,
+      "end": 18.25
+    },
+    {
+      "id": "E07Q-05",
+      "group": "keywords",
+      "title": "修改生成块并插入速率卡，取消整个窗口。通过 MCP 检查模型未变",
+      "start": 18.25,
+      "end": 22.5
+    },
+    {
+      "id": "E07Q-06",
+      "group": "keywords",
+      "title": "重新打开。将第一组 R̄ 改为 95 MPa，插入 K 为 120 MPa 的 Chaboche 卡，确定",
+      "start": 22.5,
+      "end": 28.7
+    },
+    {
+      "id": "E07Q-07",
+      "group": "keywords",
+      "title": "属性 → 属性关键字。核对两组背应力的跨行顺序、温度和新增应变率卡",
+      "start": 28.7,
+      "end": 31.5
+    },
+    {
+      "id": "E07Q-08",
+      "group": "keywords",
+      "title": "保存重开。检查修改块和新增块。放弃全部编辑，核对原始块，再取消以保留已保存的修改",
+      "start": 31.5,
+      "end": 37.3
+    },
+    {
+      "id": "E07Q-09",
+      "group": "keywords",
+      "title": "交换 → MCP 只读自测。回读静态回复、Chaboche 和两个实体截面的材料指派",
+      "start": 37.3,
+      "end": 42.35
+    }
+  ]
+}
