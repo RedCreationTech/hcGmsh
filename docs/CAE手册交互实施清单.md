@@ -26,7 +26,8 @@
 | A20 | P1 [节点变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) · [固定方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-transform.htm) | 结果 → 选项 → 变换 → 节点。已定义的节点沿局部方向，其他节点沿全局方向，单元保持默认。 | [E06AD 复测](p0-e06ad/verification.md) · 同名 INP 与模拟库通过，内嵌四元数直读、真实库及 Windows 待核 |
 | A21 | P1 [分文件引用](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-include.htm) · [参数](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-parinput.htm) | 结果 → 选项 → 变换 → 节点。核对分文件模型的预定义方向。修改角度后重开并与原模型对照。 | [E06AE 复测](p0-e06ae/verification.md) · 模拟库、嵌套引用与数值参数通过，其他语法及真实双端待核 |
 | A22 | P1 [符号限值](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-symvectortensorlimits.htm) · [数值标签](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-symvectortensorlabels.htm) | 选项 → 符号。矢量与张量独立设置自动或指定上下限、数值格式、字体和颜色。 | [E06AF 复测](p0-e06af/verification.md) · 合成场通过，密集标注与真实双端待核 |
-| A23 | P1 [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dgphlpcreate.htm) · [会话对象](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbssessionobjectssave.htm) | 工具 → 显示组，区分保存当前视口和列表所选。文件菜单保存到 GMP 工程或自有 XML，再加载和绘制。 | [E06AG 复测](p0-e06ag/verification.md) · 模拟双实例通过，细粒度选择、分组样式和真实双端待核 |
+| A23 | P1 [显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dgphlpcreate.htm) · [会话对象](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dbssessionobjectssave.htm) | 工具 → 显示组，区分保存当前视口和列表所选。文件菜单保存到 GMP 工程或自有 XML，再加载和绘制。 | [E06AG 复测](p0-e06ag/verification.md) · 模拟双实例通过，单元筛选见 A24，节点和表面、分组样式及真实双端待核 |
+| A24 | P1 [显示组选择方法](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) | 工具 → 显示组 → 创建 → 单元。按实例和标签、类型、材料、截面、单元集选择，核对相邻单元的共享面及倒序加载。 | [E06AH 复测](p0-e06ah/verification.md) · 双实例模拟库通过，真实双端、视口拾取与复合铺层待核 |
 
 ## 后续核验范围
 

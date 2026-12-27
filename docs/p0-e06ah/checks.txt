@@ -1,0 +1,7 @@
+cae_ui_e06_elements
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AH PASS element labels, types, sets, faces, Boolean operations, frames, viewports, reordered XML groups and MCP
+cae_ui_e06_elements PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.39 sec
+E06O PASS distinct time boundaries, duplicate filtering, period scaling, incomplete coordinates
+E06AH PASS 23 states, 504 nodes, 408 exposed faces, TEMP/U3/PRESS, XML, reversed instance and element order

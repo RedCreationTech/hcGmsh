@@ -1,0 +1,139 @@
+{
+  "movie": "E06AH.mp4",
+  "sha256": "1a1369229b4f1eeb3fbe895ad06e0cbbad2fb13a19fefe150af1d34768731405",
+  "groups": [
+    {
+      "id": "elements",
+      "title": "单元筛选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AH-01",
+      "group": "elements",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.8
+    },
+    {
+      "id": "E06AH-02",
+      "group": "elements",
+      "title": "Load 步 0.5，选 PRESS。每侧四个相连单元，两侧使用相同的标签",
+      "start": 3.8,
+      "end": 7.05
+    },
+    {
+      "id": "E06AH-03",
+      "group": "elements",
+      "title": "工具 → 显示组 → 创建。单元 → 单元标签。选 West-1，键入 41 并替换",
+      "start": 7.05,
+      "end": 10.85
+    },
+    {
+      "id": "E06AH-04",
+      "group": "elements",
+      "title": "增量为零时保留原图。改用 31:61:20，核对西侧 31 和 51",
+      "start": 10.85,
+      "end": 17.75
+    },
+    {
+      "id": "E06AH-05",
+      "group": "elements",
+      "title": "改选 East-1，键入 41,51。选择另存为 Core，视口仍为西侧",
+      "start": 17.75,
+      "end": 21.65
+    },
+    {
+      "id": "E06AH-06",
+      "group": "elements",
+      "title": "添加东侧两相邻单元，内部公共面消失。切到 Load 末帧",
+      "start": 21.65,
+      "end": 24.45
+    },
+    {
+      "id": "E06AH-07",
+      "group": "elements",
+      "title": "部件实例选 West-1 并相交。再用全部做异或，检查两个层级的布尔运算",
+      "start": 24.45,
+      "end": 29.35
+    },
+    {
+      "id": "E06AH-08",
+      "group": "elements",
+      "title": "单元 → 单元类型。筛选 C3D8R，同一块内的 C3D8 不应着色",
+      "start": 29.35,
+      "end": 33.05
+    },
+    {
+      "id": "E06AH-09",
+      "group": "elements",
+      "title": "材料指派 → Steel，核对 Head 和 Tail 两个截面的单元",
+      "start": 33.05,
+      "end": 35.7
+    },
+    {
+      "id": "E06AH-10",
+      "group": "elements",
+      "title": "截面指派 → Head，核对两侧首格。已抑制的指派不应列出",
+      "start": 35.7,
+      "end": 38.45
+    },
+    {
+      "id": "E06AH-11",
+      "group": "elements",
+      "title": "单元集 → West-1.ENDS。替换为西侧首尾两个单元",
+      "start": 38.45,
+      "end": 41.05
+    },
+    {
+      "id": "E06AH-12",
+      "group": "elements",
+      "title": "改用装配级 CENTRE 集。两侧仅保留中间两个单元，另存为 Middle",
+      "start": 41.05,
+      "end": 45.35
+    },
+    {
+      "id": "E06AH-13",
+      "group": "elements",
+      "title": "所有单元 → 替换。按标签范围 41:51 移除西侧中间两格",
+      "start": 45.35,
+      "end": 50.95
+    },
+    {
+      "id": "E06AH-14",
+      "group": "elements",
+      "title": "管理器绘制 Core。新建视口绘制 Middle，切回检查单元选择互不干扰",
+      "start": 50.95,
+      "end": 65.1
+    },
+    {
+      "id": "E06AH-15",
+      "group": "elements",
+      "title": "保存会话对象到 XML。删除后加载，再打开实例和单元均倒序的模拟库",
+      "start": 65.1,
+      "end": 82.3
+    },
+    {
+      "id": "E06AH-16",
+      "group": "elements",
+      "title": "按保存名称绘制 Core。East-1 已移到左侧，41 和 51 仍应相连",
+      "start": 82.3,
+      "end": 85.05
+    },
+    {
+      "id": "E06AH-17",
+      "group": "elements",
+      "title": "再绘制 Odd。倒序后的 West-1 只显示 31、51，最后绘制 Middle",
+      "start": 85.05,
+      "end": 90.05
+    },
+    {
+      "id": "E06AH-18",
+      "group": "elements",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 90.05,
+      "end": 95.2
+    }
+  ]
+}

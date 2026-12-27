@@ -1,0 +1,10 @@
+{
+  "fixture": "Simulated odbAccess with shared faces and repeated labels",
+  "instances": ["West-1","East-1"],
+  "bricks": [31,41,51,61],
+  "types": ["C3D8R","C3D8","C3D8R","C3D8"],
+  "steps": {
+    "Load": [[0, 0], [0.5, 1], [1, 2]],
+    "Release": [[0, 3], [0.25, 1.5], [1, 0.5]]
+  }
+}

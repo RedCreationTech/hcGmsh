@@ -123,6 +123,7 @@ ELEMENTS = {
 
 def mesh(odb):
     nodes, points, blocks = {}, [], OrderedDict()
+    types = {}
     for name, instance in odb.rootAssembly.instances.items():
         check_cancel()
         for node in instance.nodes:
@@ -133,6 +134,7 @@ def mesh(odb):
             nodes[key] = len(points)
             points.append(xyz + (0.,) * (3 - len(xyz)))
         for element in instance.elements:
+            types.setdefault(element.type, {}).setdefault(name, []).append(element.label)
             family = re.sub(r"[RIHTM]+$", "", element.type)
             if family not in ELEMENTS:
                 raise ValueError("Unsupported element: " + element.type)
@@ -149,7 +151,54 @@ def mesh(odb):
             cells[key] = len(cells)
     if not cells:
         raise ValueError("No instance elements")
-    return nodes, points, blocks, cells
+    return nodes, points, blocks, cells, types
+
+
+def display_elements(odb, blocks, cells, types):
+    assembly = odb.rootAssembly
+    # Use the exact order of connectivity records. The original type is finer
+    # than the Exodus topology (e.g. C3D8R and C3D8 both map to HEX8).
+    labels = [[key[1] for key, _ in block] for block in blocks.values()]
+    sets, materials, sections = {}, {}, {}
+    definitions = getattr(odb, "sections", {})
+
+    def collect(name, groups):
+        target = {}
+        for owner, members in groups:
+            valid = [e.label for e in members if (owner, e.label) in cells]
+            if valid:
+                target.setdefault(owner, []).extend(valid)
+        if target:
+            sets[name] = target
+
+    for owner, part in assembly.instances.items():
+        for assignment in getattr(part, "sectionAssignments", ()):
+            check_cancel()
+            if getattr(assignment, "suppressed", False):
+                continue
+            section = assignment.sectionName
+            labels_in_region = [e.label for e in assignment.region.elements
+                                if (owner, e.label) in cells]
+            if not labels_in_region:
+                continue
+            sections.setdefault(section, {}).setdefault(owner, []).extend(labels_in_region)
+            if section in definitions:
+                material = getattr(definitions[section], "material", None)
+                if isinstance(material, str) and material:
+                    materials.setdefault(material, {}).setdefault(owner, []).extend(labels_in_region)
+        for name, group in getattr(part, 'elementSets', {}).items():
+            check_cancel()
+            collect(owner + '.' + name, [(owner, group.elements)])
+    for name, group in getattr(assembly, 'elementSets', {}).items():
+        check_cancel()
+        owners, groups = group.instanceNames, group.elements
+        if not owners or not len(groups):
+            continue
+        if len(owners) == 1 and hasattr(groups[0], 'label'):
+            groups = (groups,)
+        if len(owners) == len(groups):
+            collect(name if name not in sets else 'ASSEMBLY.' + name, zip(owners, groups))
+    return dict(labels=labels, types=types, sets=sets, materials=materials, sections=sections)
 
 
 def timeline(odb):
@@ -656,7 +705,7 @@ def nodal_directions(assembly, deck, index, points, files):
 
 
 def convert(odb, target, deck=None):
-    nodes, points, blocks, cells = mesh(odb)
+    nodes, points, blocks, cells, types = mesh(odb)
     frames, steps = timeline(odb)
     specs, skipped = schema(frames)
     names = {k: [col for name, spec in specs.items() if spec[0] == k
@@ -720,6 +769,7 @@ def convert(odb, target, deck=None):
                 angular_fields=[k for k, v in specs.items()
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
                 systems=datum_systems(odb.rootAssembly),
+                elements=display_elements(odb, blocks, cells, types),
                 block_instances=[owner for owner, _ in blocks],
                 instances=list(odb.rootAssembly.instances.keys()),
                 fields=list(specs), skipped=skipped, frames=len(frames))

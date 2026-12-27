@@ -167,6 +167,7 @@ void CaeOdbReader::open(const QString &path, CaeProgress &task) {
     task.error = "无法读取输出数据库几何";
     return;
   }
+  elements = report["elements"].toObject();
   const auto systems = report["systems"].toObject();
   for (auto it = systems.constBegin(); it != systems.constEnd(); ++it) {
     const auto datum = it.value().toObject();

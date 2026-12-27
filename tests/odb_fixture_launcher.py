@@ -17,6 +17,23 @@ def instance(name, index, labels):
     return Obj(name=name, nodes=nodes, elements=[Obj(label=31, type="C3D8R", connectivity=labels)])
 
 
+def bricks(name, index, data):
+    nodes = [Obj(label=101+3*(i*4+j), coordinates=(i*.5+2.3*index, y, z))
+             for i in range(5) for j, (y, z) in enumerate(((0,0), (1,0), (0,1), (1,1)))]
+    cells = [Obj(label=label, type=data["types"][i],
+                 connectivity=[nodes[i*4+j].label for j in (0,4,5,1,2,6,7,3)])
+             for i, label in enumerate(data["bricks"])]
+    ends = Obj(elements=[cells[0], cells[-1]])
+    assignments = [Obj(sectionName=section, region=Obj(elements=members), suppressed=inactive)
+                   for section, members, inactive in (("Head", cells[:1], False),
+                       ("Body", cells[1:3], False), ("Tail", cells[3:], False),
+                       ("Unused", cells, True))]
+    if data.get("reorder"):
+        cells.reverse()
+    return Obj(name=name, nodes=nodes, elements=cells, elementSets={"ENDS": ends},
+               sectionAssignments=assignments)
+
+
 def frame(t, amplitude, instances):
     u, temp, pressure = [], [], []
     for i, part in enumerate(instances.values(), 1):
@@ -26,8 +43,10 @@ def frame(t, amplitude, instances):
                          dataDouble=(0., 0., amplitude * i * (j + 1) / 80)))
             temp.append(Obj(**state, precision="SINGLE_PRECISION",
                             data=290. + amplitude * i * (j + 1)))
-        pressure.append(Obj(instance=part, position="CENTROID", elementLabel=31,
-                            precision="DOUBLE_PRECISION", dataDouble=amplitude * 10 * i))
+        for e in part.elements:
+            pressure.append(Obj(instance=part, position="CENTROID", elementLabel=e.label,
+                                precision="DOUBLE_PRECISION",
+                                dataDouble=amplitude * (10*i+(e.label-31)/10)))
 
     def subset(position, readOnly):
         assert position == "CENTROID" and readOnly is True
@@ -91,7 +110,8 @@ def open_odb(path, readOnly):
             if Path("cancel").exists():
                 raise InterruptedError()
             time.sleep(.04)
-    instances = {k: instance(k, i, data["labels"]) for i, k in enumerate(data["instances"])}
+    instances = {k: bricks(k, i, data) if "bricks" in data else instance(k, i, data["labels"])
+                 for i, k in enumerate(data["instances"])}
     steps = {k: Obj(description="模拟接口", domain="TIME", timePeriod=1.,
                     frames=[frame(t, a, instances) for t, a in rows])
              for k, rows in data["steps"].items()}
@@ -170,6 +190,10 @@ def open_odb(path, readOnly):
     elif "Broken" in source.name:
         steps["Release"].frames[-1].fieldOutputs["TEMP"].values.pop()
     assembly = Obj(instances=instances, datumCsyses=systems)
+    if "bricks" in data:
+        assembly.elementSets = {"CENTRE": Obj(instanceNames=list(instances)[::-1],
+            elements=[[e for e in part.elements if e.label in (41,51)]
+                      for part in reversed(list(instances.values()))])}
     if data.get("nodal_sets"):
         # Synthetic tensor stored in a rotated basis, independent of the
         # preprocessing directions of the same nodes.
@@ -195,7 +219,9 @@ def open_odb(path, readOnly):
                         nodes=(east.nodes[2:4], west.nodes[:2])),
             "BALL": Obj(instanceNames=(east.name,), nodes=east.nodes[:2]),
         }
-    return Obj(rootAssembly=assembly, steps=steps,
+    sections = {"Head": Obj(material="Steel"), "Tail": Obj(material="Steel"),
+                "Body": Obj(material="Al"), "Unused": Obj(material="Obsolete")}
+    return Obj(rootAssembly=assembly, steps=steps, sections=sections,
                close=lambda: Path("closed").write_text("readOnly", encoding="ascii"))
 
 

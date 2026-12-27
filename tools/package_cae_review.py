@@ -122,6 +122,7 @@ VOLUMES = [
     ("p0-e06ae", "E06AE", "分文件节点变换", "核对嵌套引用、角度参数、重开刷新、异常回退与 MCP 恢复。"),
     ("p0-e06af", "E06AF", "符号限值与标签", "按矢量和张量独立筛选箭头，核对标签、图例、换帧、视口继承与取消。"),
     ("p0-e06ag", "E06AG", "结果显示组与会话保存", "按实例筛选场结果，核对布尔运算、视口独立显示、XML 与工程重开。"),
+    ("p0-e06ah", "E06AH", "结果单元筛选与显示组", "按单元标签、类型、材料、截面或集合显示结果，核对共享面和重排加载。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -272,6 +273,7 @@ def build():
                   ROOT / "tests/verify_deck.py", *sorted((DOCS / "p0-e06ae").rglob("*.inp")),
                   ROOT / "tests/verify_symbol_limits.py",
                   ROOT / "tests/verify_result_groups.py", DOCS / "p0-e06ag/groups.xml",
+                  ROOT / "tests/verify_element_groups.py", DOCS / "p0-e06ah/groups.xml",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

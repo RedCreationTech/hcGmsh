@@ -99,8 +99,10 @@
 #include <gmsh.h>
 
 #include "CaeComplexField.h"
+#include "CaeElementReader.h"
 #include "CaeProgress.h"
 namespace gmp {
+vtkStandardNewMacro(CaeElementReader);
 
 void ResultViewport::release_odb_pipeline() {
 #ifdef GMP_ENABLE_VTK_VIEWER
@@ -126,7 +128,7 @@ void ResultViewport::set_exodus_file(const QString& path) {
 #ifdef GMP_ENABLE_VTK_VIEWER
   vtkSmartPointer<vtkExodusIIReader> reader;
   if (!path.isEmpty()) {
-    reader = vtkSmartPointer<vtkExodusIIReader>::New();
+    reader = vtkSmartPointer<CaeElementReader>::New();
     auto prepare = [&] {
       reader->ApplyDisplacementsOff();
       reader->SetFileName(path.toUtf8().constData());

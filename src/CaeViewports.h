@@ -464,7 +464,7 @@ class CaeViewports final : public QObject {
   QHash<VtkViewer *, GroupPlot> groupPlots;
   QPointer<QDialog> groupEditor, groupManager, sessionDialog;
   QStringList blockKeys(VtkViewer *) const;
-  Members resolved(const GroupPlot &, const QStringList &) const;
+  Members resolved(const GroupPlot &, const QStringList &, VtkViewer *) const;
   bool displayResultGroup(VtkViewer *, const GroupPlot &);
   void manageResultGroups();
   void transferResultGroups(bool);

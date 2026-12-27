@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Core">
+        <member>E:41:East-1</member>
+        <member>E:51:East-1</member>
+    </group>
+    <group name="Middle">
+        <member>E:41:East-1</member>
+        <member>E:41:West-1</member>
+        <member>E:51:East-1</member>
+        <member>E:51:West-1</member>
+    </group>
+    <group name="Odd">
+        <member>E:31:West-1</member>
+        <member>E:51:West-1</member>
+    </group>
+</gmp-display-groups>
