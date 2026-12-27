@@ -2,14 +2,19 @@
 #include "CaeComplexField.h"
 #include "CaeViewports.h"
 #include "gmp/ResultViewport.h"
+#include <cmath>
 #include <vtkActor.h>
 #include <vtkArrowSource.h>
+#include <vtkBitArray.h>
+#include <vtkCellArray.h>
+#include <vtkCommand.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
 #include <vtkGlyph3DMapper.h>
 #include <vtkLookupTable.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
+#include <vtkProperty.h>
 #include <vtkScalarBarActor.h>
 
 namespace gmp {
@@ -22,12 +27,94 @@ struct CaeViewports::SymbolLayer {
   vtkNew<vtkDoubleArray> arrows, values;
   vtkNew<vtkLookupTable> colors;
   vtkNew<vtkScalarBarActor> legend;
+  vtkNew<vtkArrowSource> solid;
+  vtkNew<vtkPolyData> wire;
+  vtkNew<vtkDoubleArray> lengths;
+  vtkNew<vtkBitArray> mask;
+  vtkWeakPointer<vtkRenderer> renderer;
+  unsigned long observer = 0;
+  double fraction = 0.;
+  void screenScale() {
+    auto camera = renderer->GetActiveCamera();
+    double span = 2 * camera->GetParallelScale();
+    if (!camera->GetParallelProjection())
+      span = 2 * camera->GetDistance() *
+             std::tan(qDegreesToRadians(camera->GetViewAngle() * .5));
+    glyph->SetScaleFactor(span * fraction);
+  }
+  void basis(vtkRenderer *r, const SymbolStyle &style, double model,
+             double peak) {
+    if (observer && !style.screen) {
+      renderer->RemoveObserver(observer);
+      observer = 0;
+    }
+    fraction = peak > 0 ? .01 * style.size / peak : 0.;
+    if (style.screen) {
+      if (!observer) {
+        renderer = r;
+        observer = renderer->AddObserver(vtkCommand::StartEvent, this,
+                                         &SymbolLayer::screenScale);
+      }
+      screenScale();
+    } else
+      glyph->SetScaleFactor(model * fraction);
+  }
+  ~SymbolLayer() {
+    if (observer && renderer)
+      renderer->RemoveObserver(observer);
+  }
+  int lastHead = -1, lastThickness = -1;
+  void appearance(const SymbolStyle &style) {
+    if (lastHead != style.head || lastThickness != style.thickness) {
+      lastHead = style.head;
+      lastThickness = style.thickness;
+      if (style.head == 2) {
+        solid->SetShaftRadius(.015 + .009 * style.thickness);
+        glyph->SetSourceConnection(solid->GetOutputPort());
+      } else {
+        vtkNew<vtkPoints> nodes;
+        vtkNew<vtkCellArray> lines;
+        nodes->InsertNextPoint(0, 0, 0);
+        nodes->InsertNextPoint(1, 0, 0);
+        lines->InsertNextCell(2);
+        lines->InsertCellPoint(0);
+        lines->InsertCellPoint(1);
+        if (style.head == 1)
+          for (int d : {-1, 1})
+            for (int axis : {0, 1}) {
+              auto end = nodes->InsertNextPoint(.73, axis ? 0 : .095 * d,
+                                                axis ? .095 * d : 0);
+              lines->InsertNextCell(2);
+              lines->InsertCellPoint(1);
+              lines->InsertCellPoint(end);
+            }
+        wire->SetPoints(nodes);
+        wire->SetLines(lines);
+        glyph->SetSourceData(wire);
+        actor->GetProperty()->SetLineWidth(1. + style.thickness);
+      }
+    }
+    glyph->SetScalarVisibility(!style.uniform);
+    legend->SetVisibility(!style.uniform);
+    actor->SetVisibility(style.size > 0);
+    auto c = style.color;
+    actor->GetProperty()->SetColor(c.redF(), c.greenF(), c.blueF());
+    colors->SetNumberOfTableValues(style.intervals);
+    colors->SetHueRange(style.spectrum == 1 ? 0. : .667,
+                        style.spectrum == 1 ? .667 : 0.);
+    double saturation = style.spectrum == 2 ? 0 : 1;
+    colors->SetSaturationRange(saturation, saturation);
+    colors->SetValueRange(style.spectrum == 2 ? .15 : 1., 1.);
+    colors->Build();
+  }
   SymbolLayer() {
-    vtkNew<vtkArrowSource> arrow;
-    glyph->SetSourceConnection(arrow->GetOutputPort());
+    mask->SetName("SymbolMask");
+    glyph->SetMaskArray(mask->GetName());
+    glyph->MaskingOn();
+    lengths->SetName("SymbolLength");
     glyph->SetScaleModeToScaleByMagnitude();
     glyph->SetOrientationArray("SymbolDirection");
-    glyph->SetScaleArray("SymbolDirection");
+    glyph->SetScaleArray(lengths->GetName());
     glyph->SetScalarModeToUsePointFieldData();
     glyph->SelectColorArray("SymbolValue");
     glyph->SetColorModeToMapScalars();
@@ -110,6 +197,23 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   vtkIdType n = field->GetNumberOfTuples();
   layer.arrows->SetNumberOfTuples(n);
   layer.values->SetNumberOfTuples(n);
+  layer.mask->SetNumberOfTuples(n);
+  layer.lengths->SetNumberOfTuples(n);
+  const auto &style = spec.style;
+  auto base = v->geom_->GetOutput();
+  auto reference =
+      base->GetPointData()->GetArray(spec.name.toUtf8().constData());
+  double peak = 0;
+  if (reference) {
+    double range[2];
+    reference->GetFiniteRange(range, spec.component);
+    peak = std::max(std::abs(range[0]), std::abs(range[1]));
+  }
+  if (harmonic && scaled.contains(v)) {
+    auto geom = ComplexGeometry::SafeDownCast(v->geom_);
+    if (geom)
+      peak = geom->amplitude("P:" + spec.name, spec.component, peak);
+  }
   for (vtkIdType i = 0; i < n; ++i) {
     double a[3];
     field->GetTuple(i, a);
@@ -122,7 +226,17 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     }
     layer.arrows->SetTuple(i, a);
     layer.values->SetValue(i, value);
+    layer.lengths->SetValue(i, style.constant ? 1. : std::abs(value));
+    // Sample by stable surface index to avoid flicker during an animation.
+    quint32 sample = quint32(i + 1) * 2654435761u;
+    layer.mask->SetValue(i, std::isfinite(value) && value != 0. &&
+                                (sample >> 16) * 100u <
+                                    quint32(style.density) * 65536u);
   }
+  layer.mask->Modified();
+  layer.lengths->Modified();
+  layer.data->GetPointData()->AddArray(layer.mask);
+  layer.data->GetPointData()->AddArray(layer.lengths);
   layer.arrows->Modified();
   layer.values->Modified();
   layer.data->GetPointData()->AddArray(layer.arrows);
@@ -138,7 +252,11 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     }
   }
   layer.colors->SetRange(range);
-  layer.glyph->SetScaleFactor(v->deform_scale_->value());
+  layer.appearance(style);
+  double b[6];
+  base->GetBounds(b);
+  const auto model = std::max({b[1] - b[0], b[3] - b[2], b[5] - b[4]});
+  layer.basis(v->renderer_, style, model, style.constant ? 1. : peak);
   layer.glyph->SetClippingPlanes(mapper->GetClippingPlanes());
   auto title =
       spec.name +
@@ -154,11 +272,9 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
 void CaeViewports::restoreSymbols(VtkViewer *v, SymbolSpec spec) {
   if (!spec.name.isEmpty() && !symbolNames(v).contains(spec.name))
     spec = {};
-  if (!spec.visible && !layers.contains(v) && spec.name.isEmpty()) {
-    symbolSpecs.remove(v);
-    return;
-  }
   symbolSpecs[v] = spec;
+  if (!spec.visible && !layers.contains(v))
+    return;
   if (scaled.contains(v))
     drawScale(v);
   else {
@@ -188,6 +304,8 @@ void CaeViewports::setSymbolPlot(bool visible, std::optional<bool> deformed) {
     for (int id : peers.keys())
       if (linked(id) && peers[id].module == 11)
         apply(peers[id].viewer);
+  syncFieldBar();
+  refresh();
 }
 void CaeViewports::bindSymbols(QCheckBox *box) {
   arrowToggle = box;
@@ -199,6 +317,9 @@ void CaeViewports::bindSymbols(QCheckBox *box) {
   });
 }
 void CaeViewports::symbolMenu() {
+  auto options = new QAction("符号…", w);
+  options->setObjectName("symbolOptionsAction");
+  connect(options, &QAction::triggered, this, &CaeViewports::symbolOptions);
   auto menu = w->menuBar()->addMenu("绘图");
   menu->setObjectName("fieldPlotMenu");
   for (bool symbols : {false, true}) {
@@ -338,31 +459,12 @@ void CaeViewports::fieldOutput() {
       int i = source->findData(key);
       if (i >= 0)
         source->setCurrentIndex(i);
-      if (tabs->currentIndex() == 1 && shareField)
-        for (int id : peers.keys()) {
-          if (!linked(id) || peers[id].module != 11)
-            continue;
-          auto combo = peers[id].viewer->deform_vector_;
-          int j = combo->findData(key);
-          if (j >= 0)
-            combo->setCurrentIndex(j);
-        }
+      if (tabs->currentIndex() == 1)
+        chooseDeformation(key.toString());
       return;
     }
-    auto name = list->currentItem()->text(0);
-    auto choose = [&](VtkViewer *target) {
-      if (!symbolNames(target).contains(name))
-        return;
-      auto spec = symbolSpecs.value(target);
-      spec.name = name;
-      spec.component = component->isChecked() ? components->currentRow() : -1;
-      restoreSymbols(target, spec);
-    };
-    choose(v);
-    if (shareField)
-      for (int id : peers.keys())
-        if (linked(id) && peers[id].module == 11)
-          choose(peers[id].viewer);
+    chooseSymbol(list->currentItem()->text(0),
+                 component->isChecked() ? components->currentRow() : -1);
   };
   connect(apply, &QPushButton::clicked, dialog, commit);
   connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {

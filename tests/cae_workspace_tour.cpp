@@ -114,7 +114,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "harmonic",
                               "domains",
                               "odb",
-                              "symbols"}[scenario],
+                              "symbols",
+                              "arrows"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -146,7 +147,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 58   ? "E06P"
+      qInfo().noquote() << (scenario == 59   ? "E06Q"
+                            : scenario == 58 ? "E06P"
                             : scenario == 57 ? "E06O"
                             : scenario == 56 ? "E06N"
                             : scenario == 55 ? "E06M"
@@ -1070,7 +1072,7 @@ $EndElements
     qInfo("cae_ui_e06_domains PASS");
     return;
   }
-  if (scenario == 58) {
+  if (scenario == 58 || scenario == 59) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);
       check(a && a->isEnabled(), "action " + key);
@@ -1144,6 +1146,229 @@ $EndElements
         }
       return found;
     };
+    if (scenario == 59) {
+      auto activate = [&](QString id, int i) {
+        auto combo = qobject_cast<QComboBox *>(get(id));
+        check(combo && combo->isEnabled() && i >= 0 && i < combo->count(),
+              "activate " + id + " " + QString::number(i));
+        combo->showPopup();
+        wait(360);
+        combo->hidePopup();
+        combo->setCurrentIndex(i);
+        combo->activated(i);
+        wait(480);
+      };
+      auto vector = [&](QString name) {
+        auto combo = qobject_cast<QComboBox *>(get("fieldVector"));
+        activate("fieldVector", combo->findData(name));
+      };
+      auto slide = [&](QString id, int value) {
+        auto s = qobject_cast<QSlider *>(get(id));
+        check(s && s->isEnabled(), id);
+        s->setValue(value);
+        wait(490);
+      };
+      auto options = [&] {
+        auto menu = findChild<QMenu *>("xyOptionsRoot");
+        check(menu && menu->actions().contains(
+                          findChild<QAction *>("symbolOptionsAction")),
+              "symbol options");
+        action("symbolOptionsAction");
+      };
+      QFile trace(dir + "/arrows.csv");
+      check(trace.open(QIODevice::WriteOnly), "trace");
+      QTextStream out(&trace);
+      out.setRealNumberPrecision(17);
+      out << "state,view,scale,span,peak,world,pixels,dx,dy,dz,count,colors,"
+             "spectrum,dscale\n";
+      auto sample = [&](QString state, int id = 0) {
+        auto v = view(id);
+        check(v && v->current_time_step_index() == 1, state + " frame");
+        auto g = glyph(v);
+        check(g != nullptr, state + " glyph");
+        auto data = vtkDataSet::SafeDownCast(g->GetInputDataObject(0, 0));
+        auto values = data->GetPointData();
+        auto lengths = values->GetArray("SymbolLength");
+        auto arrows = values->GetArray("SymbolDirection");
+        auto mask = values->GetArray("SymbolMask");
+        check(lengths && arrows && mask && lengths->GetNumberOfTuples() == 36,
+              state + " arrays");
+        int count = 0, last = 0;
+        for (int i = 0; i < 36; ++i) {
+          if (mask->GetComponent(i, 0))
+            ++count;
+          double point[3];
+          data->GetPoint(i, point);
+          if (point[0] > data->GetPoint(last)[0])
+            last = i;
+        }
+        auto cam = v->renderer_->GetActiveCamera();
+        double span =
+            cam->GetParallelProjection()
+                ? 2 * cam->GetParallelScale()
+                : 2 * cam->GetDistance() *
+                      std::tan(qDegreesToRadians(.5 * cam->GetViewAngle()));
+        double peak = lengths->GetRange()[1],
+               world = peak * g->GetScaleFactor();
+        auto r = v->renderer_;
+        auto center = cam->GetFocalPoint(), up = cam->GetViewUp();
+        auto project = [&](double amount) {
+          r->SetWorldPoint(center[0] + up[0] * amount,
+                           center[1] + up[1] * amount,
+                           center[2] + up[2] * amount, 1);
+          r->WorldToDisplay();
+          auto p = r->GetDisplayPoint();
+          return QPointF(p[0], p[1]);
+        };
+        auto pixels =
+            QLineF(project(0), project(world)).length() / r->GetSize()[1];
+        out << state << ',' << id << ',' << g->GetScaleFactor() << ',' << span
+            << ',' << peak << ',' << world << ',' << pixels;
+        for (int j = 0; j < 3; ++j)
+          out << ',' << arrows->GetComponent(last, j);
+        out << ',' << count << ','
+            << g->GetLookupTable()->GetNumberOfAvailableColors() << ','
+            << g->GetScalarVisibility() << ',' << v->deform_scale_->value()
+            << '\n';
+        out.flush();
+        check(count > 0 && world > 0, state + " visible");
+        wait(440);
+      };
+      mark("场输出工具栏 → 主变量 Flux，选择第二分量。变形变量单独选 disp");
+      field("P:Flux");
+      activate("fieldRefinement", 2);
+      check(viewer_->mapper_->GetArrayComponent() == 1 &&
+                std::abs(viewer_->mapper_->GetScalarRange()[1] - .8) < 1.e-6,
+            "Flux2 range");
+      activate("fieldType", 1);
+      vector("disp");
+      mark("关闭同步绘图状态，选择符号变量 "
+           "Flux。保留原云图，再开启同步显示箭头");
+      button("fieldSync");
+      activate("fieldType", 2);
+      vector("Flux");
+      check(!glyph(viewer_) && viewer_->deform_vector_->currentData() == "disp",
+            "sync off");
+      button("fieldSync");
+      activate("fieldRefinement", 0);
+      sample("default");
+      mark("打开场输出对话框，核对符号变量。选项 → 符号，模型尺寸从默认 6 调到 "
+           "12");
+      button("fieldEdit");
+      check(
+          qobject_cast<QTabWidget *>(get("fieldOutputTabs"))->currentIndex() ==
+              2,
+          "symbol tab");
+      button("fieldCancel");
+      options();
+      auto size = qobject_cast<QSlider *>(get("arrowSize"));
+      check(size->minimum() == 0 && size->maximum() == 30 && size->value() == 6,
+            "default size");
+      slide("arrowSize", 12);
+      select("arrowHead", 2);
+      select("arrowWidth", 2);
+      button("symbolApply");
+      slide("arrowSize", 0);
+      button("symbolCancel");
+      sample("model");
+      mark("将变形系数调到 "
+           "3。箭头不随位移放大，再放大相机，核对箭头随模型一起放大");
+      viewer_->deform_scale_->setValue(3.);
+      wait(670);
+      sample("warp");
+      auto zoom = [&](double z) {
+        viewer_->renderer_->GetActiveCamera()->Zoom(z);
+        viewer_->render_window_->Render();
+        wait(540);
+      };
+      zoom(1.3);
+      sample("zoom");
+      mark("切换到屏幕尺寸。相机缩小后，最大箭头仍占视口高度的 12%");
+      options();
+      select("arrowBasis", 1);
+      button("symbolOK");
+      sample("screen");
+      zoom(1. / 1.3);
+      sample("unzoom");
+      mark("颜色类型选统一，改为青色。勾选等长箭头并将符号密度减半");
+      options();
+      select("arrowColorMode", 1);
+      button("arrowColor");
+      auto picker = qobject_cast<QColorDialog *>(get("arrowColorPicker"));
+      check(picker != nullptr, "picker");
+      picker->setCurrentColor(QColor(0, 255, 255));
+      wait(780);
+      picker->accept();
+      wait();
+      radio("arrowConstant");
+      slide("arrowDensity", 50);
+      button("symbolOK");
+      sample("uniform");
+      auto uniformGlyph = glyph(viewer_);
+      auto actors = viewer_->renderer_->GetActors();
+      actors->InitTraversal();
+      bool cyan = false;
+      while (auto a = actors->GetNextActor())
+        if (a->GetMapper() == uniformGlyph) {
+          auto color = a->GetProperty()->GetColor();
+          cyan = color[0] == 0 && color[1] == 1 && color[2] == 1;
+        }
+      check(cyan, "cyan");
+      mark("恢复按幅值显示，切回色谱并设为八个区间。选择 Flux2，创建第二视口");
+      options();
+      select("arrowColorMode", 0);
+      slide("arrowIntervals", 8);
+      slide("arrowDensity", 100);
+      radio("arrowConstant");
+      select("arrowBasis", 0);
+      button("symbolOK");
+      activate("fieldRefinement", 2);
+      sample("component");
+      action("viewportCreate");
+      action("linkManager");
+      if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+        radio("linkEnabled");
+      button("linkAll");
+      radio("linkPlotOptions");
+      button("linkOK");
+      mark("联动管理器关闭绘图选项。右图改为尺寸 6，左图仍是 12");
+      options();
+      slide("arrowSize", 6);
+      button("symbolOK");
+      sample("separate", 0);
+      sample("separate", 1);
+      mark("恢复绘图选项联动，尺寸设为 "
+           "9。两图同步切换为合量，确认模型和作业未变");
+      action("linkManager");
+      radio("linkPlotOptions");
+      button("linkOK");
+      options();
+      slide("arrowSize", 9);
+      button("symbolOK");
+      activate("fieldRefinement", 0);
+      sample("shared", 0);
+      sample("shared", 1);
+      activate("fieldType", 0);
+      check(!glyph(view(0)) && !glyph(view(1)), "primary contours");
+      for (int id : {0, 1})
+        check(view(id)->array_combo_->currentData() == "P:Flux" &&
+                  view(id)->mapper_->GetArrayComponent() == 1,
+              "copied primary component");
+      check(readJobs() == initial && model_session_.revision() == rev,
+            "immutable");
+      mark("交换 → MCP 只读自测，回读当前会话与归档作业");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06Q PASS primary Flux2, deformation, plot sync, 0..30 size, "
+            "cyan, spectrum, density, screen zoom, two linked panels and MCP");
+      qInfo("cae_ui_e06_arrows PASS");
+      return;
+    }
     auto choose = [&](QString name, int component) {
       action("resultFieldOutput");
       auto tabs = qobject_cast<QTabWidget *>(get("fieldOutputTabs"));
@@ -1200,9 +1425,18 @@ $EndElements
               state + " symbol state " + QString::number(id));
         auto data = vtkDataSet::SafeDownCast(g->GetInputDataObject(0, 0));
         auto raw = v->geom_->GetOutput();
+        const bool staticZero = state == "independent" && id == 0;
+        const double peak =
+            state == "component" ? .6
+            : (state.startsWith("phase") || state == "independent")
+                ? std::sqrt(1.25)
+                : std::sqrt(.8);
         check(data && data->GetNumberOfPoints() == 36 &&
                   v->deform_vector_->currentData() == "disp" &&
-                  g->GetScaleFactor() == 1.,
+                  v->deform_scale_->value() == 1. &&
+                  std::isfinite(g->GetScaleFactor()) &&
+                  std::abs(g->GetScaleFactor() -
+                           (staticZero ? 0. : .48 / peak)) < 1.e-6,
               state + " input " + QString::number(id));
         auto arrows = data->GetPointData()->GetArray("SymbolDirection");
         auto values = data->GetPointData()->GetArray("SymbolValue");
@@ -1740,8 +1974,20 @@ $EndElements
           if (vector &&
               std::abs(vector->GetRange(0)[1] - (index ? .0004 : 0.)) <
                   1.e-10 &&
-              glyph->GetScaleFactor() == 500.)
+              viewer_->deform_scale_->value() == 500.) {
+            double bounds[6];
+            auto base = viewer_->geom_->GetOutput();
+            base->GetBounds(bounds);
+            auto span = std::max({bounds[1] - bounds[0], bounds[3] - bounds[2],
+                                  bounds[5] - bounds[4]});
+            auto amplitude = base->GetPointData()
+                                 ->GetArray(vector->GetName())
+                                 ->GetRange(-1)[1];
+            check(std::abs(glyph->GetScaleFactor() * amplitude - .06 * span) <
+                      1.e-7,
+                  "independent default symbol size");
             found = true;
+          }
         }
         check(found, "animated vector symbols " + QString::number(index));
         wait(390);

@@ -15,6 +15,7 @@ public:
   Form form;
   bool available() const { return !pairs.isEmpty(); }
   bool contains(const QString &key) const { return pairs.contains(key); }
+  double amplitude(const QString &key, int component, double fallback) const;
   double harmonicFrame(vtkPolyData *frame, const QString &primary,
                        double angle) const;
 
@@ -27,6 +28,7 @@ private:
   struct Pair {
     vtkSmartPointer<vtkDataArray> real, imag;
     double bound = 0;
+    mutable double componentBounds[3] = {};
   };
   QHash<QString, Pair> pairs;
 };

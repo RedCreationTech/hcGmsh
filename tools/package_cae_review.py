@@ -105,6 +105,7 @@ VOLUMES = [
     ("p0-e06n", "E06N", "模态、频率与弧长帧", "取消基态，按 20 Hz 保留两个模态和一个扫频帧，用 MCP 逐帧定位，修改 Riks 总弧长并检查载荷比例因子。"),
     ("p0-e06o", "E06O", "只读打开 ODB · 模拟接口", "文件菜单打开双实例样例，区分同一总时间的两帧，取消、失败恢复和 MCP 只读定位。真实 Abaqus 待验。"),
     ("p0-e06p", "E06P", "双视口矢量符号图与动画", "分开选择 Flux 符号与 disp 变形，比较 90° 合量和分量，关闭联动后逐图检查，再恢复同步缩放。"),
+    ("p0-e06q", "E06Q", "场输出工具栏与矢量符号样式", "选择主变量、变形与符号，比较两种缩放基准、统一色和色谱，检查两个视口的独立与联动样式。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -238,6 +239,7 @@ def build():
                   ROOT / "tests/verify_frame_domains.py", DOCS / "p0-e06n/domains.gmp.yaml",
                   ROOT / "tests/verify_odb.py", ROOT / "tools/cae_odb_reader.py", ROOT / "tests/odb_fixture_launcher.py",
                   ROOT / "tests/verify_symbols.py", DOCS / "p0-e06p/symbols.gmp.yaml",
+                  ROOT / "tests/verify_arrow_style.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

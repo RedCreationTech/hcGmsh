@@ -375,6 +375,11 @@ class CaeViewports final : public QObject {
     label->setProperty("model", model);
     label->setProperty("source", file);
     auto field = view->array_combo_->currentData().toString().section(':', -1);
+    const auto sym = symbolSpecs.value(view);
+    if (sym.visible)
+      field =
+          sym.name +
+          (sym.component < 0 ? QString() : QString::number(sym.component + 1));
     auto contract =
         QJsonDocument::fromJson(result.value("units").toByteArray()).object();
     auto unit = history::unit(contract, field);
@@ -438,17 +443,33 @@ class CaeViewports final : public QObject {
   bool hasComplex(VtkViewer *v) const;
   struct ScalePlot;
   QHash<VtkViewer *, std::shared_ptr<ScalePlot>> scaled;
+  struct SymbolStyle {
+    int size = 6, intervals = 12, thickness = 0, head = 1, density = 100,
+        spectrum = 0;
+    bool screen = false, uniform = false, constant = false;
+    QColor color = Qt::red;
+  };
   struct SymbolSpec {
     QString name;
     int component = -1;
     bool visible = false;
+    SymbolStyle style;
   };
   struct SymbolLayer;
   QHash<VtkViewer *, SymbolSpec> symbolSpecs;
   QHash<VtkViewer *, std::shared_ptr<SymbolLayer>> layers;
   QPointer<QCheckBox> arrowToggle;
   QPointer<QDialog> fieldDialog;
-  bool sharePlotState = true;
+  bool sharePlotState = true, sharePlotOptions = true;
+  QPointer<QDialog> symbolDialog;
+  QComboBox *fieldType = nullptr, *primaryBox = nullptr, *variableBox = nullptr,
+            *refinement = nullptr;
+  QToolButton *syncPlot = nullptr;
+  void setupFieldBar();
+  void syncFieldBar();
+  void chooseSymbol(const QString &, int);
+  void chooseDeformation(const QString &);
+  void symbolOptions();
   void symbolMenu();
   void setSymbolPlot(bool visible, std::optional<bool> deformed = {});
   void drawSymbols(VtkViewer *);
@@ -602,6 +623,8 @@ class CaeViewports final : public QObject {
     auto view =
         choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
     auto field = choice(options, "场输出", "linkField", shareField);
+    auto appearance =
+        choice(options, "绘图选项", "linkPlotOptions", sharePlotOptions);
     auto states = choice(options, "绘图状态", "linkPlotState", sharePlotState);
     auto frame = choice(options, "帧", "linkFrame", shareFrame);
     auto frameOptions = new QHBoxLayout;
@@ -626,8 +649,8 @@ class CaeViewports final : public QObject {
       toggle->setAutoDefault(false);
       tools->addWidget(toggle);
       connect(toggle, &QPushButton::clicked, dialog, [=] {
-        for (auto option :
-             {anim, view, field, states, frame, navigation, selection})
+        for (auto option : {anim, view, field, appearance, states, frame,
+                            navigation, selection})
           option->setChecked(all);
       });
     }
@@ -654,6 +677,7 @@ class CaeViewports final : public QObject {
           excluded.insert(id);
       shareCamera = view->isChecked();
       shareField = field->isChecked();
+      sharePlotOptions = appearance->isChecked();
       sharePlotState = states->isChecked();
       shareFrame = frame->isChecked();
       shareSelection = selection->isChecked();
@@ -1023,6 +1047,7 @@ class CaeViewports final : public QObject {
     w->viewer_->set_time_step_index(time);
     restoreSymbols(peer, currentSymbols);
     restoreSymbols(w->viewer_, targetSymbols);
+    syncFieldBar();
     restoreCamera(w->viewer_, nextPose);
     selected = true;
     xy->renderPlots();
@@ -1383,6 +1408,7 @@ public:
     toolbar();
     w->findChild<QToolBar *>("caeViewsBar")->addAction(cascade);
     primary = controls(active, title, true);
+    setupFieldBar();
     symbolMenu();
     animationTools();
     w->navigate_result_frames_ = [this](int delta) { navigate(delta); };

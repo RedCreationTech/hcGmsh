@@ -723,6 +723,8 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
   options->setObjectName("xyOptionsRoot");
   if (auto animation = w->findChild<QAction *>("animateOptions"))
     options->addAction(animation);
+  if (auto symbols = w->findChild<QAction *>("symbolOptionsAction"))
+    options->addAction(symbols);
   auto xyOptions = options->addMenu("XY 选项");
   xyOptions->setObjectName("xyOptions");
   auto tool = [&](QString label, QString key, auto command) {

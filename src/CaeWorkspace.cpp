@@ -4294,14 +4294,7 @@ class CaeWorkspace : public QObject {
     auto field = new QPushButton("场输出…");
     field->setObjectName("resultFieldOutput");
     buttons->addWidget(field);
-    connect(field, &QPushButton::clicked, dialog, [=] {
-      for (auto combo : w->findChildren<QComboBox *>("caePrimaryField"))
-        if (combo->isVisible()) {
-          combo->setFocus();
-          combo->showPopup();
-          break;
-        }
-    });
+    connect(field, &QPushButton::clicked, panes, &CaeViewports::fieldOutput);
     buttons->addStretch();
     auto dismiss = new QPushButton("关闭");
     dismiss->setObjectName("resultFrameClose");
@@ -7413,17 +7406,6 @@ class CaeWorkspace : public QObject {
         manager("Jobs");
         return true;
       }
-      auto combo = new QComboBox;
-      combo->setObjectName("caePrimaryField");
-      combo->setMaximumWidth(185);
-      combo->setModel(v->array_combo_->model());
-      combo->setCurrentIndex(v->array_combo_->currentIndex());
-      connect(combo, &QComboBox::activated, v->array_combo_,
-              &QComboBox::setCurrentIndex);
-      connect(v->array_combo_, &QComboBox::currentIndexChanged, combo,
-              &QComboBox::setCurrentIndex);
-      layout->addWidget(new QLabel("主变量"));
-      layout->addWidget(combo);
       button(layout, "作业结果", "caeJobs", [this] {
         auto cached = panes->odbFiles.value(v->current_file());
         if (cached)

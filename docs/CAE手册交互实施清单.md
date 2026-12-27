@@ -10,7 +10,8 @@
 | A04 | P1 [保存视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwuserviewsavebtn.htm) | 视图 → 保存，指定目标视口，自动适配与保留当前位置，四个会话级用户视图。 | [保存与恢复通过](p0-r26/verification.md) |
 | A05 | P1 [应用视图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-viwcustombtn.htm) | 视图 → 工具栏 → 视图。六面与等轴、用户视图、双窗点选和联动应用。 | [保存与恢复通过](p0-r26/verification.md) |
 | A06 | P1 [符号变量](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ressymboltabbtn.htm) · [联动管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 绘图 → 符号，结果 → 场输出 → 符号变量。选择合量和分量，分开联动变形形状、变量和动画。 | [E06P 双视口节点矢量](p0-e06p/verification.md) · 张量及真实 ODB 待验 |
+| A07 | P1 [场输出工具栏](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resfoutputtoolbar.htm) · [矢量样式](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-symvectorcolor.htm) | 选择变量和分量，开关同步绘图状态。选项 → 符号 → 颜色与样式 → 矢量，比较模型与屏幕尺寸。 | [E06Q 复测](p0-e06q/verification.md) · 缩放公式和采样分布待双端对照 |
 
 ## 后续核验范围
 
-张量符号和场位置筛选、独立箭头尺寸及工具栏选择、真实 ODB 双端复测、频率、模态、Riks 及基态的实算归档、剖切、截面点、复数张量与路径、滤波边界与采样参数的双端核对、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。[四视口布局](p0-e07z/verification.md)覆盖水平、垂直平铺及级联，参见[平铺操作](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm)。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。
+张量符号和场位置筛选、独立纯变形图及完整色谱库、真实 ODB 双端复测、频率、模态、Riks 及基态的实算归档、剖切、截面点、复数张量与路径、滤波边界与采样参数的双端核对、绘图状态和标注还需相应结果数据、渲染和对照用例。宏使用 GMP-ISE 的 JSON 操作协议，保留写入授权和预检，不能执行 Abaqus Python。[四视口布局](p0-e07z/verification.md)覆盖水平、垂直平铺及级联，参见[平铺操作](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvtileview.htm)。本清单针对当前 CAE 工作流，未把手册中其他求解器与插件功能列为已支持。

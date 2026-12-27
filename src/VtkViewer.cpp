@@ -845,6 +845,7 @@ QVariantMap VtkViewer::viewer_settings() const {
   QVariantMap map;
   map.insert("current_file", current_file_);
   map.insert("scalar_bar_pos", scalar_bar_pos_);
+  map.insert("array_component", result_viewport_->primary_component());
   map.insert("array_key",
              array_combo_ ? array_combo_->currentData().toString() : "");
   map.insert("preset",
@@ -1043,6 +1044,10 @@ void VtkViewer::apply_viewer_settings(const QVariantMap& settings) {
       const int idx = array_combo_->findData(key);
       if (idx >= 0) {
         array_combo_->setCurrentIndex(idx);
+        if (settings.contains("array_component")) {
+          result_viewport_->select_component(
+              settings.value("array_component").toInt());
+        }
       }
     }
   }

@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeComplexField.h"
 #include "CaeViewports.h"
+#include "gmp/ResultViewport.h"
 #include <vtkActor.h>
 #include <vtkCellData.h>
 #include <vtkCompositeDataGeometryFilter.h>
@@ -63,7 +64,10 @@ void CaeViewports::drawScale(VtkViewer *v) {
   if (!point)
     fields = plot.frame->GetCellData();
   auto field = fields->GetArray(name.constData());
-  bool magnitude = field && field->GetNumberOfComponents() > 1;
+  int component = field && field->GetNumberOfComponents() > 1
+                      ? v->result_viewport_->primary_component()
+                      : 0;
+  bool magnitude = component < 0;
   double bound = 0;
   if (harmonic) {
     auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
@@ -94,7 +98,7 @@ void CaeViewports::drawScale(VtkViewer *v) {
   plot.mapper->SetClippingPlanes(v->mapper_->GetClippingPlanes());
   plot.mapper->SetScalarMode(v->mapper_->GetScalarMode());
   plot.mapper->SelectColorArray(name.constData());
-  plot.mapper->SetArrayComponent(magnitude ? -1 : 0);
+  plot.mapper->SetArrayComponent(component);
   plot.mapper->SetScalarVisibility(field && v->mapper_->GetScalarVisibility());
   plot.colors->DeepCopy(v->lut_);
   double lo = v->mapper_->GetScalarRange()[0],
@@ -199,6 +203,8 @@ void CaeViewports::watchScale(VtkViewer *v) {
       endMovie();
     if (v == w->viewer_ && fieldDialog)
       fieldDialog->reject();
+    if (v == w->viewer_ && symbolDialog)
+      symbolDialog->reject();
     removeSymbols(v);
     symbolSpecs.remove(v);
   });

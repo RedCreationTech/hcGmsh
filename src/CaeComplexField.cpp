@@ -9,6 +9,15 @@
 namespace gmp {
 vtkStandardNewMacro(ComplexGeometry);
 
+double ComplexGeometry::amplitude(const QString &key, int component,
+                                  double fallback) const {
+  auto pair = pairs.constFind(key);
+  if (pair == pairs.cend())
+    return fallback;
+  return component >= 0 && component < 3 ? pair->componentBounds[component]
+                                         : pair->bound;
+}
+
 double ComplexGeometry::harmonicFrame(vtkPolyData *frame,
                                       const QString &primary,
                                       double angle) const {
@@ -46,8 +55,11 @@ double ComplexGeometry::project(vtkPolyData *frame, const QString &key,
       double re = pair.real->GetComponent(i, j),
              im = pair.imag->GetComponent(i, j);
       *dest++ = rotated ? re * c + im * s : numeric.value({re, im});
-      if (measure)
-        amplitude = std::hypot(amplitude, std::hypot(re, im));
+      if (measure) {
+        auto value = std::hypot(re, im);
+        amplitude = std::hypot(amplitude, value);
+        pair.componentBounds[j] = std::max(pair.componentBounds[j], value);
+      }
     }
     if (std::isfinite(amplitude))
       bound = std::max(bound, amplitude);

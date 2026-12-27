@@ -156,6 +156,8 @@ void ResultViewport::set_exodus_file(const QString& path) {
   }
 #endif
   emit host_->viewportSourceChanging();
+  primary_component_ = -1;
+  component_field_.clear();
   frame_axis_ = {};
   host_->current_file_ = path;
   history_cache_.clear();
@@ -404,6 +406,12 @@ void ResultViewport::on_time_changed(int index) {
 }
 
 
+void ResultViewport::select_component(int component) {
+  component_field_ = host_->array_combo_->currentData().toString();
+  primary_component_ = std::max(-1, component);
+  on_array_changed(host_->array_combo_->currentIndex());
+}
+
 void ResultViewport::on_array_changed(int index) {
 #ifdef GMP_ENABLE_VTK_VIEWER
   if (!host_->mapper_) {
@@ -451,17 +459,25 @@ void ResultViewport::on_array_changed(int index) {
     host_->scalar_bar_->SetVisibility(array != nullptr && !symbol_plot_);
   }
   if (array) {
-    const bool magnitude = array->GetNumberOfComponents() > 1;
-    array->GetFiniteRange(field_range_, magnitude ? -1 : 0);
+    if (component_field_ != key || primary_component_ >= array->GetNumberOfComponents())
+      primary_component_ = -1;
+    const bool vector = array->GetNumberOfComponents() > 1;
+    const bool magnitude = vector && primary_component_ < 0;
+    const int component = vector ? primary_component_ : 0;
+    array->GetFiniteRange(field_range_, component);
     if (!std::isfinite(field_range_[0]) || !std::isfinite(field_range_[1]) ||
         field_range_[0] > field_range_[1]) {
       field_range_[0] = 0.;
       field_range_[1] = 1.;
     }
     host_->mapper_->SelectColorArray(name.toUtf8().constData());
-    host_->mapper_->SetArrayComponent(magnitude ? -1 : 0);
-    if (magnitude && host_->lut_) {
-      host_->lut_->SetVectorModeToMagnitude();
+    host_->mapper_->SetArrayComponent(component);
+    if (host_->lut_) {
+      if (magnitude) host_->lut_->SetVectorModeToMagnitude();
+      else {
+        host_->lut_->SetVectorModeToComponent();
+        host_->lut_->SetVectorComponent(component);
+      }
     }
     // Late array updates must preserve the Part/Property geometry view.
     host_->mapper_->SetScalarVisibility(
@@ -471,7 +487,8 @@ void ResultViewport::on_array_changed(int index) {
     host_->on_apply_range();
     host_->apply_lookup_table();
     if (host_->scalar_bar_) {
-      const auto title = magnitude ? QString("|%1|").arg(name) : name;
+      const auto title = magnitude ? QString("|%1|").arg(name)
+                                   : vector ? name + QString::number(component + 1) : name;
       host_->scalar_bar_->SetTitle(title.toUtf8().constData());
       host_->scalar_bar_->SetLookupTable(host_->mapper_->GetLookupTable());
     }
