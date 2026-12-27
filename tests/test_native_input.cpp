@@ -418,7 +418,7 @@ int main(int argc, char** argv) {
                  .warning.isEmpty());
     auto repeated = InpAnalysis::read(
         QByteArray(deck).replace("Joint,3,-40", "Joint,1,-40"));
-    CHECK(!repeated.resolveForces(sets, {}).error.isEmpty());
+    CHECK(repeated.resolveForces(sets, {}).error.contains("OP=NEW"));
     auto reset = InpAnalysis::read(QByteArray(deck).replace("op=mod", "op=new"))
                      .resolveForces(sets, {});
     CHECK(reset.error.isEmpty() && reset.timed.size() == 4 &&
@@ -466,6 +466,69 @@ int main(int argc, char** argv) {
     qInfo("E05H PASS independent step and total amplitudes, scaled vector and "
           "set, MOD, NEW, reset to constant, regeneration, overflow and "
           "missing curve");
+  }
+  {
+    QFile file("tests/fixtures/cae/e05-add-curves.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = file.readAll();
+    QMap<QString, QSet<int>> sets{{"N:TIPS", {4, 5}}};
+    auto resolve = [&](const QByteArray &d) {
+      return InpAnalysis::read(d).resolveForces(sets, {});
+    };
+    auto plan = resolve(deck);
+    CHECK(plan.error.isEmpty() && plan.timed.size() == 2 &&
+          plan.vectors.empty());
+    CHECK(plan.timed[0].params["function"] == "Drift" &&
+          plan.timed[0].params["components"] == "-100 0 0" &&
+          plan.timed[1].params["function"] == "Short" &&
+          plan.timed[1].params["components"] == "100 0 0");
+    for (const auto &row : plan.timed)
+      CHECK(row.step == 0 && row.set == "TIPS" && row.changes.size() == 1 &&
+            row.changes[3]["_active"] == false &&
+            row.changes[3]["_cf_unload"] == true);
+    auto summary = plan.summary.join("\n");
+    CHECK(summary.contains("Push 步末 · TIPS 每节点 CF1 = 75") &&
+          summary.contains("Hold 步末 · TIPS 每节点 CF1 = 50") &&
+          summary.contains("Continue 步末 · TIPS 每节点 CF1 = 25") &&
+          !summary.contains("Off 步末"));
+    auto cancelled =
+        resolve(QByteArray(deck).replace("amplitude=Drift", "amplitude=Short"));
+    CHECK(cancelled.error.isEmpty() && cancelled.timed.empty() &&
+          cancelled.vectors.empty());
+    auto merged =
+        resolve(QByteArray(deck).replace("Tips,1,100", "Tips,1,25\nTips,1,75"));
+    CHECK(merged.error.isEmpty() && merged.timed.size() == 2 &&
+          merged.summary == plan.summary);
+    auto scaled = resolve(QByteArray(deck).replace("0,0,1,1", "0,0,2,1"));
+    CHECK(
+        scaled.error.isEmpty() &&
+        scaled.summary.join(" ").contains("Hold 步末 · TIPS 每节点 CF1 = 0") &&
+        scaled.summary.join(" ").contains(
+            "Continue 步末 · TIPS 每节点 CF1 = -25"));
+    auto mixed =
+        resolve(QByteArray(deck).replace("*Cload,amplitude=Short", "*Cload"));
+    CHECK(mixed.error.isEmpty() && mixed.timed.size() == 2 &&
+          mixed.timed[0].params["force_ramp"] == true &&
+          mixed.timed[1].params["function"] == "Drift" &&
+          !mixed.timed[1].params.contains("force_ramp"));
+    auto bad = resolve(
+        QByteArray(deck).replace("*Cload,op=NEW", "*Cload,op=MOD\nTips,1,30"));
+    CHECK(bad.error.contains("OP=NEW") && bad.timed.empty());
+    auto replaced = resolve(
+        QByteArray(deck).replace("*Cload,op=NEW", "*Cload,op=NEW\nTips,1,30"));
+    CHECK(replaced.error.isEmpty() && replaced.timed.size() == 3 &&
+          replaced.timed[2].step == 3 &&
+          replaced.timed[2].params["components"] == "30 0 0");
+    CHECK(!InpAnalysis::read(deck)
+               .resolveForces(sets, {{5, 1 << 1}})
+               .error.isEmpty());
+    CHECK(!resolve(QByteArray(deck)
+                       .replace("Tips,1,100", "Tips,1,1e308")
+                       .replace("0,0,1,1", "0,0,1,10"))
+               .error.isEmpty());
+    qInfo("E05K PASS different clocks at same DOF, equal coefficients cancel, "
+          "three step totals, mixed ramp, invalid MOD and NEW replacement, "
+          "conflict and overflow");
   }
   for (const QVariantMap &broken : QList<QVariantMap>{
            {{"node_mesh_sha256", "stale"}},

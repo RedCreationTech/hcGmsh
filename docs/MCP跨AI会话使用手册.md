@@ -354,6 +354,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 应得到 A 为节点 4，B 为节点 5。2.5 秒时 A 的力为 (−1, 0, −1) N，B 的力为 (1, 0, 1) N，合力为零，力矩为 (0.5, 0, −0.5) N·m。这里复算输入，实际反力须另验。
 
+### N　复算同方向的两条幅值
+
+按 [E05K 同方向多幅值](p0-e05k/verification.md)编辑并重开。向另一个会话发送以下指令。
+
+> 用 cae_session_get 确认模型为 e05-add-curves，然后用 cae_model_read 只读检查 Steps、Loads 和 Functions。核对 TIPS 的两条载荷是否包含同样的两个节点和同一方向。列出各自的 components、function 和 _cae_time。分别计算 Short 的步末保持和 Drift 的总时间变化，在每个节点相加。读取 _cae_updates 的 Off 停用与卸载标记。给出 1、2、3、3.5、4 秒的每节点合力和两节点合力。只读回执，不修改工程，不提交求解。
+
+修改后两个参考力分别为 +120 和 −100 N。1、2、3 秒时每节点合力依次为 95、70、45 N。3.5 秒时每节点合力为 22.5 N，集合合力为 45 N。4 秒时两条载荷均卸完。以上为输入值。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

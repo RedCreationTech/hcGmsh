@@ -1,0 +1,8 @@
+cae_ui_e05_multiple_amplitudes
+MCP 只读自测通过 · 握手、工具清单、会话和 16 个对象一致 · 版本 1
+E05K PASS two curves on same DOF, per-node totals, edit isolation, cancel, 8 source windows, unload, reload, MCP and rejected ambiguous modification
+cae_ui_e05_multiple_amplitudes PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E05K PASS different clocks at same DOF, equal coefficients cancel, three step totals, mixed ramp, invalid MOD and NEW replacement, conflict and overflow
+Test Passed.

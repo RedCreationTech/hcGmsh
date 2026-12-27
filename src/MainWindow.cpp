@@ -22101,6 +22101,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_repeat_section", [this, dir] { run_cae_contract(dir, 17); }, this});
   steps.append({"cae_ui_e07_displacement_ramp", [this, dir] { run_cae_contract(dir, 18); }, this});
   steps.append({"cae_ui_e07_displacement_history", [this, dir] { run_cae_contract(dir, 16); }, this});
+  steps.append({"cae_ui_e05_multiple_amplitudes", [this, dir] { run_cae_contract(dir, 22); }, this});
   steps.append({"cae_ui_e05_moment_amplitude", [this, dir] { run_cae_contract(dir, 21); }, this});
   steps.append({"cae_ui_e05_force_ramp", [this, dir] { run_cae_contract(dir, 20); }, this});
   steps.append({"cae_ui_e05_force_amplitude", [this, dir] { run_cae_contract(dir, 19); }, this});

@@ -105,8 +105,10 @@ def encode(root, output, font, batch, captures=None):
                 chapters.extend(["[CHAPTER]", "TIMEBASE=1/1000", f"START={start_ms}",
                                  f"END={stop_ms}", f"title={i+1:02d}  {title}"])
             (work / f"{i}.txt").write_text(label)
+            # Use the rendered glyph width for mixed Chinese/Latin captions.
+            # Let longer captions borrow the gap after the batch identifier.
             filters.append("drawtext=fontfile=font.ttc:fontsize=23:fontcolor=white:"
-                           f"x=255:y=20:textfile={i}.txt:expansion=none:"
+                           f"x='min(255,w-text_w-24)':y=20:textfile={i}.txt:expansion=none:"
                            f"enable='gte(t,{t})*lt(t,{end})'")
         metadata = []
         limit = []

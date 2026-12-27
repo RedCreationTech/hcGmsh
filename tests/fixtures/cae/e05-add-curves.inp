@@ -1,0 +1,47 @@
+*Heading
+Two force amplitudes at the same nodes (m, MPa, N)
+*Node
+1,0,0,0
+2,1,0,0
+3,0,1,0
+4,0,0,1
+5,0,0.5,1
+*Element,type=C3D4,elset=Body
+1,1,2,3,4
+2,2,3,4,5
+*Nset,nset=Base
+1,2,3
+*Nset,nset=Tips
+4,5
+*Material,name=Steel
+*Elastic
+210000,0.3
+*Solid Section,elset=Body,material=Steel
+,
+*Amplitude,name=Drift,time=TOTAL TIME
+0,0,4,1
+*Amplitude,name=Short,time=STEP TIME
+0,0,1,1
+*Boundary
+Base,1,3
+*Step,name=Push
+*Static,direct
+0.25,1
+*Cload,amplitude=Short
+Tips,1,100
+*Cload,amplitude=Drift
+Tips,1,-100
+*End Step
+*Step,name=Hold
+*Static,direct
+0.25,1
+*End Step
+*Step,name=Continue
+*Static,direct
+0.25,1
+*End Step
+*Step,name=Off
+*Static,direct
+0.25,1
+*Cload,op=NEW
+*End Step

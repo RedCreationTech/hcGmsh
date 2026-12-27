@@ -63,7 +63,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "ramphistory",
                               "forceamplitude",
                               "forceramp",
-                              "momentamplitude"}[scenario],
+                              "momentamplitude",
+                              "multipleamplitudes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -95,7 +96,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 21   ? "E05J"
+      qInfo().noquote() << (scenario == 22   ? "E05K"
+                            : scenario == 21 ? "E05J"
                             : scenario == 20 ? "E05I"
                             : scenario == 19 ? "E05H"
                             : scenario == 18 ? "E07I"
@@ -584,7 +586,7 @@ $EndElements
     return;
   }
   if (scenario == 16 || scenario == 18 || scenario == 19 || scenario == 20 ||
-      scenario == 21) {
+      scenario == 21 || scenario == 22) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -596,6 +598,164 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    if (scenario == 22) {
+      mark("文件 → "
+           "导入模型，选择同一节点集、同一方向的双幅值试件。源弹性模量选 MPa");
+      importDeck(src, "e05-add-curves.inp");
+      auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+      auto info = report->toPlainText();
+      check(info.contains("2 条不同幅值逐时相加") &&
+                info.contains("Push 步末 · TIPS 每节点 CF1 = 75") &&
+                info.contains("Hold 步末 · TIPS 每节点 CF1 = 50") &&
+                info.contains("Continue 步末 · TIPS 每节点 CF1 = 25"),
+            info);
+      select("inpModelE", 2);
+      mark("参考分量分别为 +100 和 −100 "
+           "N。因两种时间基准不同，前三步末每节点合力为 75、50、25 N");
+      check(report->find("Push 步末"), "force totals");
+      wait(2200);
+      button("inpModelOk");
+      wait(970);
+      check(child_count("Steps") == 4 && child_count("Functions") == 2 &&
+                child_count("Loads") == 2,
+            "superposition counts");
+      auto generated = [&] {
+        return MooseInputGenerator::generate(generator_input());
+      };
+      auto verify = [&](int peak) {
+        const auto a = params("Loads", 0), b = params("Loads", 1);
+        check(a["node_set"] == "TIPS" &&
+                  a["node_targets"] == b["node_targets"] &&
+                  a["node_targets"].toMap().size() == 2 &&
+                  a["function"] == "Drift" && b["function"] == "Short" &&
+                  a["components"] == "-100 0 0" &&
+                  b["components"] == QString::number(peak) + " 0 0",
+              "two loads");
+        auto out = generated();
+        check(out.errors.empty() &&
+                  out.loads.count("type = FunctionDiracSource") == 8 &&
+                  out.loads.count("variable = disp_x") == 8 &&
+                  !out.loads.contains("ConstantPointSource") &&
+                  out.functions.contains("y = '0 -100'") &&
+                  out.functions.contains("y = '0 " + QString::number(peak) +
+                                         "'") &&
+                  out.functions.contains("y = '-75 0'") &&
+                  out.functions.contains("y = '" + QString::number(peak) +
+                                         " 0'") &&
+                  out.executioner.count("type = TimePeriod") == 8 &&
+                  out.executioner.count("start_time = 0\n  end_time = 3\n") ==
+                      4 &&
+                  out.executioner.count("start_time = 3\n  end_time = 4\n") ==
+                      4,
+              "two histories " + out.errors.join(",") + out.functions +
+                  out.loads + out.executioner);
+        return out;
+      };
+      auto initial = verify(100);
+      mark("载荷管理器 → 两条独立载荷同时作用于 TIPS。核对创建、传递和 Off "
+           "整批停用");
+      module(8);
+      button("caeLoads");
+      auto focus = [&](int row, int c) {
+        table()->scrollToItem(table()->item(row, c));
+        wait(250);
+        cell(row, c);
+        wait(660);
+        check(table()->currentRow() == row && table()->currentColumn() == c,
+              "curve focus");
+      };
+      focus(0, 4);
+      for (int i : {0, 1})
+        check(text(i, 3) == "已创建" && text(i, 4) == "已传递" &&
+                  text(i, 5) == "已传递" &&
+                  table()->item(i, 6)->toolTip() == "已停用",
+              "curve states");
+      mark("打开第一行 Drift，试改 CF1 后取消，核对两条载荷和原函数均未变化");
+      focus(0, 3);
+      button("caeEdit");
+      auto amp = [&] {
+        return qobject_cast<QComboBox *>(get("caeAmplitude"))->currentText();
+      };
+      check(amp() == "Drift", "total curve");
+      input("caeC1", "-35");
+      wait(890);
+      button("caeCancel");
+      check(verify(100).functions == initial.functions, "cancel total");
+      mark("第二行 Short 的 CF1 改为 120 N，Drift 保持 −100 "
+           "N。新的每节点步末合力为 95、70、45 N");
+      focus(1, 3);
+      button("caeEdit");
+      check(amp() == "Short", "step curve");
+      input("caeC1", "120");
+      wait(1030);
+      button("caeOK");
+      button("caeClose");
+      auto edited = verify(120);
+      mark("逐步输入预览 → Hold，Short 保持 120 N，Drift 从 −25 N 变到 −50 N");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      select("caePreviewStep", 1);
+      auto view = qobject_cast<QPlainTextEdit *>(get("caePreview0"));
+      check(view->toPlainText().contains("y = '120 120'") &&
+                view->find("y = '-25 -50'"),
+            "hold " + view->toPlainText());
+      wait(1470);
+      mark("Continue 结束时总时间曲线为 −75 N。Off 中两条曲线各自卸载，合力由 "
+           "45 N 降至零");
+      select("caePreviewStep", 3);
+      check(view->toPlainText().contains("y = '120 0'") &&
+                view->find("y = '-75 0'"),
+            "release " + view->toPlainText());
+      wait(1400);
+      auto combined = get("caePreviewCombined");
+      click(combined, {9, combined->height() / 2});
+      wait(780);
+      check(view->find("y = '120 0'"), "combined");
+      wait(1260);
+      button("caePreviewBack");
+      button("caeClose");
+      mark("保存重开，核对两条定义、两个节点和八个点源时间窗。运行独立 MCP "
+           "只读自测");
+      check(save_project(project_path_) && load_project(project_path_),
+            "multiple reload");
+      auto after = verify(120);
+      check(after.functions == edited.functions &&
+                after.loads == edited.loads &&
+                after.executioner == edited.executioner,
+            "multiple reloaded");
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      module(8);
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      mark("试导入有歧义的后续单条修改，提示使用 "
+           "OP=NEW，原会话和已编辑输入保持不变");
+      auto session = model_session_.session_id();
+      auto revision = model_session_.revision();
+      auto invalid = fileText(src + "e05-add-curves.inp");
+      invalid.replace("*Cload,op=NEW", "*Cload,op=MOD\nTips,1,30");
+      auto bytes = invalid.toUtf8();
+      QFile bad(dir + "/Ambiguous.inp");
+      check(bad.open(QIODevice::NewOnly | QIODevice::WriteOnly) &&
+                bad.write(bytes) == bytes.size(),
+            "ambiguous fixture");
+      bad.close();
+      importDeck(dir, "Ambiguous.inp");
+      check(statusBar()->currentMessage().contains("OP=NEW") &&
+                model_session_.session_id() == session &&
+                model_session_.revision() == revision &&
+                verify(120).functions == after.functions,
+            "ambiguous modification " + statusBar()->currentMessage());
+      wait(1740);
+      qInfo("E05K PASS two curves on same DOF, per-node totals, edit "
+            "isolation, cancel, 8 source windows, unload, reload, MCP and "
+            "rejected ambiguous modification");
+      qInfo("cae_ui_e05_multiple_amplitudes PASS");
+      return;
+    }
     if (scenario == 21) {
       mark("文件 → 导入模型，选择双四面体试件。检查四个静力步、按步幅值 Short "
            "和总时间幅值 Drift");

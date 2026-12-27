@@ -1,0 +1,76 @@
+{
+  "movie": "E05K.mp4",
+  "sha256": "367928a305cdd4df70d2435d537fbafa709812bbc5a4e8f6486da59ac0ac7eec",
+  "groups": [
+    {
+      "id": "multipleamplitudes",
+      "title": "同方向多幅值",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05K-01",
+      "group": "multipleamplitudes",
+      "title": "文件 → 导入模型，选择同一节点集、同一方向的双幅值试件。源弹性模量选 MPa",
+      "start": 0.0,
+      "end": 2.75
+    },
+    {
+      "id": "E05K-02",
+      "group": "multipleamplitudes",
+      "title": "参考分量分别为 +100 和 −100 N。因两种时间基准不同，前三步末每节点合力为 75、50、25 N",
+      "start": 2.75,
+      "end": 6.95
+    },
+    {
+      "id": "E05K-03",
+      "group": "multipleamplitudes",
+      "title": "载荷管理器 → 两条独立载荷同时作用于 TIPS。核对创建、传递和 Off 整批停用",
+      "start": 6.95,
+      "end": 9.95
+    },
+    {
+      "id": "E05K-04",
+      "group": "multipleamplitudes",
+      "title": "打开第一行 Drift，试改 CF1 后取消，核对两条载荷和原函数均未变化",
+      "start": 9.95,
+      "end": 14.45
+    },
+    {
+      "id": "E05K-05",
+      "group": "multipleamplitudes",
+      "title": "第二行 Short 的 CF1 改为 120 N，Drift 保持 −100 N。新的每节点步末合力为 95、70、45 N",
+      "start": 14.45,
+      "end": 19.55
+    },
+    {
+      "id": "E05K-06",
+      "group": "multipleamplitudes",
+      "title": "逐步输入预览 → Hold，Short 保持 120 N，Drift 从 −25 N 变到 −50 N",
+      "start": 19.55,
+      "end": 23.75
+    },
+    {
+      "id": "E05K-07",
+      "group": "multipleamplitudes",
+      "title": "Continue 结束时总时间曲线为 −75 N。Off 中两条曲线各自卸载，合力由 45 N 降至零",
+      "start": 23.75,
+      "end": 30.05
+    },
+    {
+      "id": "E05K-08",
+      "group": "multipleamplitudes",
+      "title": "保存重开，核对两条定义、两个节点和八个点源时间窗。运行独立 MCP 只读自测",
+      "start": 30.05,
+      "end": 40.45
+    },
+    {
+      "id": "E05K-09",
+      "group": "multipleamplitudes",
+      "title": "试导入有歧义的后续单条修改，提示使用 OP=NEW，原会话和已编辑输入保持不变",
+      "start": 40.45,
+      "end": 47.25
+    }
+  ]
+}

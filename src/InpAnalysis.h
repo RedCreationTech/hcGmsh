@@ -5,6 +5,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantMap>
+#include <algorithm>
 #include <cmath>
 
 namespace gmp {
@@ -33,6 +34,22 @@ struct InpAnalysis {
     QString name;
     QStringList times, values;
     bool total = false;
+    // Tables have already passed the strict ordering and length checks
+    // in read(). Use the end values beyond their tabulated time range.
+    double sample(double t) const {
+      auto upper = std::lower_bound(
+          times.cbegin(), times.cend(), t,
+          [](const QString &a, double b) { return a.toDouble() < b; });
+      if (upper == times.cbegin())
+        return values.first().toDouble();
+      if (upper == times.cend())
+        return values.last().toDouble();
+      int i = int(upper - times.cbegin());
+      double left = times[i - 1].toDouble();
+      double fraction = (t - left) / (times[i].toDouble() - left);
+      return (1 - fraction) * values[i - 1].toDouble() +
+             fraction * values[i].toDouble();
+    }
   };
   QMap<QString, Table> amplitudes;
   QList<Force> forces;
@@ -72,8 +89,11 @@ struct InpAnalysis {
     struct Sum {
       int count = 0;
       double value = 0;
-      QString amplitude;
       bool ramp = false;
+      // Opposite coefficients on different curves need not cancel.
+      // Keep one coefficient per amplitude and group only like terms.
+      QMap<QString, double> terms;
+      bool varying = false;
     };
     QSet<QString> timedSets;
     using Directions = QMap<int, Sum>;
@@ -90,21 +110,29 @@ struct InpAnalysis {
       if (steps.at(f.step).params.isEmpty())
         return fail("跨步载荷缺少分析步参数 · " + f.set);
       auto &axis = grouped[f.step][f.set][f.axis];
-      if (axis.count && axis.amplitude != f.amplitude)
-        return fail("同一步同一方向的重复集中力幅值不同 · " + f.set);
-      axis.amplitude = f.amplitude;
-      axis.ramp = f.ramp;
-      if (f.ramp || !f.amplitude.isEmpty())
+      if (f.ramp || !f.amplitude.isEmpty()) {
         timedSets.insert(f.set);
-      axis.value += f.value;
+        axis.varying = true;
+      }
+      axis.ramp |= f.ramp;
+      auto &coefficient = axis.terms[f.amplitude];
+      coefficient += f.value;
       ++axis.count;
-      if (!std::isfinite(axis.value))
+      if (!std::isfinite(coefficient))
         return fail("集中力分量相加超出范围 · " + f.set);
+      if (f.amplitude.isEmpty())
+        axis.value = coefficient;
+      if (coefficient == 0)
+        axis.terms.remove(f.amplitude);
     }
+    QList<double> ends;
+    for (const auto &step : steps)
+      ends << (ends.isEmpty() ? 0. : ends.last()) +
+                  step.params.value("end_time").toDouble();
     ForcePlan plan;
     Loads active;
     QMap<QString, int> created;
-    QMap<QPair<QString, int>, int> components;
+    QMap<QPair<QString, int>, QList<int>> components;
     int overlapCount = 0;
     QStringList samples;
     for (auto step = grouped.cbegin(); step != grouped.cend(); ++step) {
@@ -122,8 +150,9 @@ struct InpAnalysis {
         plan.summary << name + (step->isEmpty()
                                     ? " · OP=NEW 清除全部集中力"
                                     : " · OP=NEW 先清除，再按本步重新施加");
-        for (int row : components)
-          plan.timed[row].changes[index] = off;
+        for (const auto &rows : components)
+          for (int row : rows)
+            plan.timed[row].changes[index] = off;
         components.clear();
         for (auto prior = created.cbegin(); prior != created.cend(); ++prior)
           plan.changes[{prior.value(), prior.key()}][index] = off;
@@ -144,46 +173,87 @@ struct InpAnalysis {
                     .arg(direction));
           if (timedSets.contains(target)) {
             const auto key = qMakePair(target, direction);
-            if (axis->value == 0) {
-              if (components.contains(key)) {
-                if (axis->ramp)
-                  plan.summary << QString("%1 · %2 CF%3 线性卸载至零")
-                                      .arg(name, target)
-                                      .arg(direction);
-                plan.timed[components.take(key)].changes[index] =
-                    axis->ramp ? off : QVariantMap{{"_active", false}};
-              }
-            } else {
-              QStringList values{"0", "0", "0"};
-              values[direction - 1] = QString::number(axis->value, 'g', 16);
-              QVariantMap fields{{"components", values.join(" ")}};
+            const auto previous = components.take(key);
+            if (axis->terms.empty() && !previous.empty()) {
               if (axis->ramp)
+                plan.summary << QString("%1 · %2 CF%3 线性卸载至零")
+                                    .arg(name, target)
+                                    .arg(direction);
+              for (int row : previous)
+                plan.timed[row].changes[index] =
+                    axis->ramp ? off : QVariantMap{{"_active", false}};
+            }
+            if (axis->terms.size() > 1) {
+              plan.summary
+                  << QString("%1 · %2 CF%3 · %4 条不同幅值逐时相加，分行保留")
+                         .arg(name, target)
+                         .arg(direction)
+                         .arg(axis->terms.size());
+              // Sample each curve on its own clock before summing.
+              // This short report describes the source deck before edits.
+              const double span =
+                  steps[index].params.value("end_time").toDouble();
+              for (int k = index; k < steps.size() && k - index < 12; ++k) {
+                if (k > index && resetForces.contains(k))
+                  break;
+                double sum = 0;
+                for (auto term = axis->terms.cbegin();
+                     term != axis->terms.cend(); ++term) {
+                  double factor = 1;
+                  if (!term.key().isEmpty()) {
+                    auto curve = amplitudes.constFind(term.key().toUpper());
+                    if (curve == amplitudes.cend() || curve->times.size() < 2 ||
+                        curve->times.size() != curve->values.size())
+                      return fail("集中力幅值无效 · " + term.key());
+                    factor = curve->sample(curve->total ? ends[k] : span);
+                  }
+                  sum += term.value() * factor;
+                }
+                if (!std::isfinite(sum))
+                  return fail("集中力步末叠加超出范围 · " + target);
+                plan.summary << QString("%1 步末 · %2 每节点 CF%3 = %4")
+                                    .arg(steps[k].name, target)
+                                    .arg(direction)
+                                    .arg(sum, 0, 'g', 16);
+              }
+            }
+            for (auto term = axis->terms.cbegin(); term != axis->terms.cend();
+                 ++term) {
+              const auto &curve = term.key();
+              const bool ramp = curve.isEmpty() && axis->ramp;
+              const auto amount = QString::number(term.value(), 'g', 16);
+              QStringList values{"0", "0", "0"};
+              values[direction - 1] = amount;
+              QVariantMap fields{{"components", values.join(" ")}};
+              if (ramp)
                 fields["force_ramp"] = true;
-              if (!axis->amplitude.isEmpty())
-                fields["function"] = axis->amplitude;
-              if (components.contains(key)) {
-                if (!axis->ramp)
+              if (!curve.isEmpty())
+                fields["function"] = curve;
+              // Only a single prior definition can be modified. An
+              // unlabelled ramp sorts first and carries the prior value.
+              auto &rows = components[key];
+              if (!previous.empty() && rows.empty()) {
+                if (!ramp)
                   fields["force_ramp"] = QVariant();
-                if (axis->amplitude.isEmpty())
+                if (curve.isEmpty())
                   fields["function"] = QVariant();
-                plan.timed[components.value(key)].changes[index] = fields;
+                rows << previous.first();
+                plan.timed[rows.first()].changes[index] = fields;
               } else {
-                components[key] = plan.timed.size();
+                rows << plan.timed.size();
                 plan.timed.append(
                     ForcePlan::Component{index, target, fields, {}});
               }
               plan.summary << QString("%1 · %2 CF%3 = %4 × %5")
                                   .arg(name, target)
                                   .arg(direction)
-                                  .arg(values[direction - 1],
-                                       axis->ramp ? "线性斜坡"
-                                       : axis->amplitude.isEmpty()
-                                           ? "恒定"
-                                           : axis->amplitude);
+                                  .arg(amount, ramp              ? "线性斜坡"
+                                               : curve.isEmpty() ? "恒定"
+                                                                 : curve);
             }
           }
           mask |= 1 << (direction - 1);
-          if (axis->value == 0)
+          if (axis->terms.empty())
             state.remove(direction);
           else
             state[direction] = axis.value();
@@ -226,8 +296,7 @@ struct InpAnalysis {
             if (restrained.value(node) & (1 << axis.key()))
               return fail("集中力与节点约束重复 · " + set.key());
             auto &sum = totals[{node, axis.key()}];
-            if (!axis->amplitude.isEmpty())
-              sum.amplitude = axis->amplitude;
+            sum.varying |= axis->varying;
             sum.value += axis->value;
             if (!std::isfinite(sum.value))
               return fail("共享节点合力超出范围 · " + set.key());
@@ -242,9 +311,8 @@ struct InpAnalysis {
                          .arg(name)
                          .arg(i.key().first)
                          .arg(i.key().second)
-                         .arg(i->amplitude.isEmpty()
-                                  ? QString::number(i->value, 'g', 16)
-                                  : QString("按各自幅值逐时叠加"));
+                         .arg(!i->varying ? QString::number(i->value, 'g', 16)
+                                          : QString("按各自幅值逐时叠加"));
       }
     }
     if (overlapCount) {
