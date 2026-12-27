@@ -3,8 +3,10 @@
 #include <QBuffer>
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QVariantMap>
 #include <cmath>
+#include <stdexcept>
 
 namespace gmp {
 // A deliberately small subset. Never silently discard plasticity, temperature
@@ -13,6 +15,25 @@ struct InpProperties {
   struct Elastic {
     QString name;
     double modulus = 0, nu = 0, density = 0;
+    QVariantMap parameters(const QString &stressUnit,
+                           const QString &densityUnit) const {
+      static const QMap<QString, double> stress{
+          {"Pa", 1}, {"MPa", 1e6}, {"GPa", 1e9}};
+      static const QMap<QString, double> mass{
+          {"kg/m³", 1}, {"t/mm³", 1e12}, {"g/cm³", 1e3}};
+      double e = modulus * stress.value(stressUnit),
+             rho = density * mass.value(densityUnit);
+      if (!(e > 0) || (density > 0 && !(rho > 0)) || !std::isfinite(e) ||
+          !std::isfinite(rho))
+        return {};
+      QVariantMap data{{"type", "ComputeIsotropicElasticityTensor"},
+                       {"cae_managed", true},
+                       {"youngs_modulus", e},
+                       {"poissons_ratio", nu}};
+      if (density > 0)
+        data["cae_behavior"] = QVariantMap{{"density", rho}};
+      return data;
+    }
   };
   struct Solid {
     QString part, set, material;
@@ -22,6 +43,63 @@ struct InpProperties {
   QString error;
   bool hasDensity = false;
   bool available() const { return error.isEmpty() && !materials.empty(); }
+
+  struct Assignment {
+    QStringList groups;
+    QList<QStringList> sectionGroups;
+    QMap<QString, QStringList> materialGroups;
+    QMap<int, int> physicalTags;
+    int unassigned = 0;
+  };
+
+  // Instances reuse local element numbers. Resolve through the expanded sets,
+  // never by comparing the original labels or by matching a name suffix.
+  Assignment assign(const QMap<QString, QSet<int>> &sets,
+                    const QMap<QString, QString> &instances,
+                    const QList<int> &elements) const {
+    auto require = [](bool valid, QString why) {
+      if (!valid)
+        throw std::runtime_error(why.toStdString());
+    };
+    Assignment a;
+    for (const auto &section : sections) {
+      QStringList groups;
+      if (!instances.empty() && !section.part.isEmpty()) {
+        for (auto it = instances.cbegin(); it != instances.cend(); ++it)
+          if (it.value() == section.part.toUpper())
+            groups << it.key() + "." + section.set.toUpper();
+      } else
+        groups << section.set.toUpper();
+      require(!groups.empty(), "截面部件未实例化 · " + section.part);
+      for (const auto &name : groups) {
+        const auto members = sets.constFind("E:" + name);
+        require(members != sets.cend() && !members->isEmpty(),
+                "找不到截面的单元集 · " + name);
+        a.groups << name;
+        for (int id : *members) {
+          require(!a.physicalTags.contains(id),
+                  QString("截面重叠 · %1 单元 %2").arg(name).arg(id));
+          a.physicalTags.insert(id, a.groups.size());
+        }
+      }
+      a.sectionGroups << groups;
+      a.materialGroups[section.material] << groups;
+    }
+    for (int id : elements)
+      if (!a.physicalTags.contains(id)) {
+        if (!a.unassigned) {
+          QString name = "UNASSIGNED";
+          while (sets.contains("E:" + name))
+            name.prepend('_');
+          require(name.size() <= 80, "未指派单元组名称冲突");
+          a.groups << name;
+        }
+        ++a.unassigned;
+        a.physicalTags[id] = a.groups.size();
+      }
+    require(a.physicalTags.size() == elements.size(), "截面引用缺失的单元");
+    return a;
+  }
 
   static InpProperties read(QByteArray deck) {
     InpProperties result;

@@ -1,6 +1,7 @@
 #pragma once
 #include "CaeProgress.h"
 #include "InpProperties.h"
+#include "gmp/PhysicalGroupManifest.h"
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -30,6 +31,7 @@ class CaeInterchange {
   struct Mesh {
     QMap<int, QList<double>> xyz;
     QMap<int, QList<int>> elements;
+    QMap<QString, QString> instances;
     int surfaces = 0;
     QMap<QString, QSet<int>> sets;
     QStringList losses;
@@ -110,6 +112,7 @@ class CaeInterchange {
       };
       auto appendInstance = [&] {
         const auto &source = parts.constFind(reference).value();
+        instances.insert(instance, reference);
         gp_Trsf turn;
         if (!rotation.empty()) {
           auto &r = rotation;
@@ -491,7 +494,8 @@ class CaeInterchange {
           sets["E:" + volumes[it.key()]].unite(it.value());
       validateSets();
     }
-    void write(QString path, bool inp) {
+    void write(QString path, bool inp,
+               const InpProperties::Assignment &assignment = {}) {
       QFile file(path);
       require(file.open(QIODevice::WriteOnly | QIODevice::NewOnly),
               "无法创建网格");
@@ -499,9 +503,17 @@ class CaeInterchange {
       out.setRealNumberPrecision(17);
       if (inp)
         out << "*Node\n";
-      else
-        out << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n"
-            << xyz.size() << "\n";
+      else {
+        out << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n";
+        if (!assignment.groups.empty()) {
+          out << "$PhysicalNames\n" << assignment.groups.size() << "\n";
+          int tag = 0;
+          for (auto name : assignment.groups)
+            out << "3 " << ++tag << " \"" << name << "\"\n";
+          out << "$EndPhysicalNames\n";
+        }
+        out << "$Nodes\n" << xyz.size() << "\n";
+      }
       for (auto i = xyz.cbegin(); i != xyz.cend(); ++i) {
         out << i.key();
         for (double v : i.value())
@@ -523,7 +535,8 @@ class CaeInterchange {
                   : n == 8  ? 5
                   : n == 10 ? 11
                             : 17)
-              << " 2 1 1";
+              << " 2 " << assignment.physicalTags.value(i.key(), 1) << " "
+              << assignment.physicalTags.value(i.key(), 1);
         auto nodes = inp ? i.value() : reorder(i.value(), false);
         for (int j = 0; j < n; ++j) {
           if (inp && j == 15)
@@ -594,6 +607,8 @@ class CaeInterchange {
 
 public:
   InpProperties properties;
+  InpProperties::Assignment assignment;
+  PhysicalGroupManifest manifest;
   QTemporaryDir folder;
   QString output, report, setData, meshDigest, originalDeck;
   QStringList losses, parts;
@@ -605,7 +620,8 @@ public:
     return QString::fromLatin1(hash.result().toHex());
   }
   void convert(QString file, int k, bool exporting, double scale,
-               CaeProgress &task, bool repair = false, bool split = false) {
+               CaeProgress &task, bool repair = false, bool split = false,
+               bool model = false) {
     require(folder.isValid(), "临时目录不可写");
     output = folder.filePath(k == 4 ? (exporting ? "mesh.inp" : "mesh.msh")
                              : !exporting ? "shape.brep"
@@ -634,12 +650,41 @@ public:
                 "网格已改变，无法沿用原集合，请重新导入");
         mesh.restore(setData.toUtf8());
       }
-      mesh.write(output, exporting);
+      if (model) {
+        require(!exporting && !originalDeck.isEmpty(),
+                "模型导入限 16 MiB 以内的 INP");
+        require(properties.error.isEmpty(), properties.error);
+        assignment =
+            properties.assign(mesh.sets, mesh.instances, mesh.elements.keys());
+        if (assignment.unassigned) {
+          auto &rest = mesh.sets["E:" + assignment.groups.last()];
+          for (auto it = assignment.physicalTags.cbegin();
+               it != assignment.physicalTags.cend(); ++it)
+            if (it.value() == assignment.groups.size())
+              rest.insert(it.key());
+        }
+      }
+      mesh.write(output, exporting, assignment);
       verified.parse(output, exporting, task);
       if (task.stop)
         return;
       if (!exporting)
         meshDigest = digest(output);
+      if (model) {
+        manifest.mesh_path = output;
+        manifest.mesh_sha256 = meshDigest;
+        manifest.mesh_dim = 3;
+        manifest.node_count = mesh.xyz.size();
+        manifest.element_count = mesh.elements.size();
+        int tag = 0;
+        for (const auto &name : assignment.groups) {
+          const auto key = "E:" + name;
+          require(verified.sets.value(key) == mesh.sets.value(key),
+                  "MSH 截面分区回读不一致 · " + name);
+          manifest.groups.append(PhysicalGroupEntry{
+              name, 3, {++tag}, 1, int(verified.sets.value(key).size()), {}});
+        }
+      }
       if (!exporting && !mesh.sets.empty()) {
         setData = QString::fromUtf8(mesh.metadata());
 
@@ -655,6 +700,8 @@ public:
         if (!types.contains(name))
           types << name;
       }
+      if (model)
+        manifest.element_type = types.join("/");
       report =
           QString(
               "回读一致 · %1 节点 · %2 体单元 (%3) · %4 个集合。坐标原值，INP "

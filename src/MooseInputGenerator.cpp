@@ -413,9 +413,13 @@ QString build_materials_block(const EntryView& items,
         if (it.key() == "type") {
           continue;
         }
+        const auto value = it.value().toString();
         out += QString("    %1 = %2\n")
-                   .arg(it.key())
-                   .arg(it.value().toString());
+                   .arg(it.key(),
+                        it.key() == "block"
+                            ? MooseInputGenerator::quote_moose_value_if_needed(
+                                  value)
+                            : value);
       }
       out += "  []\n";
       continue;

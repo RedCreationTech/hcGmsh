@@ -5065,6 +5065,191 @@ class CaeWorkspace : public QObject {
   const QStringList transferFilters = {
       "Sketch (*.yaml *.yml)", "BREP (*.brep)", "STEP (*.step *.stp)",
       "IGES (*.iges *.igs)", "Abaqus Input File (*.inp)"};
+  void importModel() {
+    if (!allowSwitch())
+      return;
+    close();
+    auto dialog = new QFileDialog(w, "导入模型");
+    dialog->setObjectName("modelFileDialog");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setOption(QFileDialog::DontUseNativeDialog);
+    dialog->setNameFilter(transferFilters.last());
+    dialog->setFileMode(QFileDialog::ExistingFile);
+    const auto origin = w->model_session_.session_id();
+    connect(dialog, &QFileDialog::accepted, this, [=] {
+      if (dialog->selectedFiles().isEmpty() ||
+          origin != w->model_session_.session_id() || !allowSwitch())
+        return;
+      QFileInfo file(dialog->selectedFiles().first());
+      auto source = std::make_shared<CaeInterchange>();
+      CaeProgress task;
+      if (!task.run(w, "导入模型", file.fileName(), [&] {
+            source->convert(file.absoluteFilePath(), 4, false, 1, task, false,
+                            false, true);
+          })) {
+        notice(task.stop ? "已取消导入，原模型未改变"
+                         : "导入模型失败 · " + task.error);
+        return;
+      }
+      if (origin != w->model_session_.session_id())
+        return;
+      auto l = window("导入模型", 545);
+      auto f = new QFormLayout;
+      l->addLayout(f);
+      auto name = edit(f, "模型名称", "inpModelName", file.completeBaseName());
+      auto modulus = choice(f, "源杨氏模量单位", "inpModelE",
+                            {"请选择", "Pa", "MPa", "GPa"});
+      auto rho = choice(f, "源密度单位", "inpModelRho",
+                        {"请选择", "kg/m³", "t/mm³", "g/cm³"});
+      const auto &props = source->properties;
+      f->setRowVisible(modulus, props.available());
+      f->setRowVisible(rho, props.hasDensity);
+      auto summary = new QPlainTextEdit;
+      summary->setObjectName("inpModelReport");
+      summary->setReadOnly(true);
+      summary->setFixedHeight(110);
+      QStringList lines{QString("%1 · %2 个节点 · %3 个体单元 · %4 个未指派")
+                            .arg(file.fileName())
+                            .arg(source->manifest.node_count)
+                            .arg(source->manifest.element_count)
+                            .arg(source->assignment.unassigned)};
+      for (int i = 0; i < props.sections.size(); ++i) {
+        const auto &section = props.sections[i];
+        lines << QString("实体截面 %1 → %2 · %3")
+                     .arg(section.set,
+                          props.materials.value(section.material).name,
+                          source->assignment.sectionGroups[i].join("、"));
+      }
+      auto ignored = source->losses;
+      for (auto key : {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
+                       "*ASSEMBLY（展开为独立网格）"})
+        ignored.removeAll(key);
+      if (!ignored.empty())
+        lines << "未导入 " + ignored.join("、");
+      summary->setPlainText(lines.join("\n"));
+      l->addWidget(summary);
+      notice("将在当前模型库新建模型。实例展开为独立网格，坐标保留原值。请核对"
+             "单位及未导入的分析定义。");
+      auto actions = line(l);
+      auto ok = button(actions, "确定", "inpModelOk", [=] {
+        if (!allowSwitch())
+          return;
+        auto target = name->text().trimmed();
+        if (!QRegularExpression("^[\\p{L}\\p{N}_-]{1,64}$")
+                 .match(target)
+                 .hasMatch() ||
+            w->database_models().contains(target, Qt::CaseInsensitive)) {
+          name->selectAll();
+          name->setFocus();
+          return notice("模型重名或名称无效，请使用 1 至 64 "
+                        "个文字、数字、下划线或连字符");
+        }
+        ProjectData model;
+        model.model_roots = w->capture_model().model_roots;
+        model.application_profile = w->application_profile_;
+        model.unit_contract = w->unit_contract_;
+        model.mesh_snapshot = source->manifest;
+        model.native_workflow = {{"version", 1}};
+        auto add = [&](QString kind, QString title, Data params) {
+          model.model_entries.append(
+              ProjectModelEntry{core::ObjectId::generate().toString(),
+                                {},
+                                title,
+                                kind,
+                                "Ready",
+                                params});
+        };
+        auto report = summary->toPlainText();
+        if (source->properties.available())
+          report += "\n源模量单位 " + modulus->currentText();
+        if (source->properties.hasDensity)
+          report += " · 源密度单位 " + rho->currentText();
+        add("Parts", target,
+            {{"type", "OrphanMesh"},
+             {"region_dim", 3},
+             {"mesh", source->output},
+             {"cell_groups", source->assignment.groups.join(" ")}});
+        add("Mesh", target,
+            {{"type", "Mesh"},
+             {"path", source->output},
+             {"source_format", transferFilters.last()},
+             {"inp_sets", source->setData},
+             {"inp_mesh_hash", source->meshDigest},
+             {"transfer_report", report},
+             {"inp_original", source->originalDeck},
+             {"inp_original_hash",
+              QString::fromLatin1(
+                  QCryptographicHash::hash(
+                      QByteArray::fromBase64(source->originalDeck.toLatin1()),
+                      QCryptographicHash::Sha256)
+                      .toHex())}});
+        const auto &properties = source->properties;
+        for (auto it = properties.materials.cbegin();
+             it != properties.materials.cend(); ++it) {
+          auto params =
+              it->parameters(modulus->currentText(), rho->currentText());
+          if (params.isEmpty())
+            return notice("材料参数换算失败 · " + it->name);
+          const auto blocks = source->assignment.materialGroups.value(it.key());
+          if (!blocks.empty())
+            params["block"] = blocks.join(" ");
+          add("Materials", it->name, params);
+        }
+        QSet<QString> names;
+        for (int i = 0; i < properties.sections.size(); ++i) {
+          const auto &s = properties.sections[i];
+          const auto label = s.part.isEmpty() ? s.set : s.part + "-" + s.set;
+          if (names.contains(label.toUpper()))
+            return notice("截面名称冲突 · " + label);
+          names.insert(label.toUpper());
+          add("Sections", label,
+              {{"type", "SolidSection"},
+               {"cae_section", true},
+               {"material", properties.materials.value(s.material).name},
+               {"block", source->assignment.sectionGroups[i].join(" ")}});
+        }
+        QString path = w->project_path_;
+        if (path.isEmpty()) {
+          if (!w->unsaved_models_)
+            w->unsaved_models_ = std::make_unique<QTemporaryDir>();
+          if (!w->unsaved_models_->isValid())
+            return notice("无法创建临时模型目录");
+          path = w->unsaved_models_->filePath("unsaved.gmp.yaml");
+        }
+        QString error;
+        if (!ProjectStore::copy_definition(&model, path, &error))
+          return notice(error);
+        model.model_name = target;
+        w->inactive_models_.insert(target, model);
+        if (!switchModel(target)) {
+          w->inactive_models_.remove(target);
+          QFile::remove(model.mesh_snapshot.mesh_path);
+          return notice("无法切换至导入模型");
+        }
+        modelChanged();
+        notice(QString("已导入模型 %1 · %2 个实体截面 · %3 个未指派单元")
+                   .arg(target)
+                   .arg(properties.sections.size())
+                   .arg(source->assignment.unassigned));
+      });
+      auto refresh = [=] {
+        ok->setEnabled(
+            !name->text().trimmed().isEmpty() &&
+            (!source->properties.available() || modulus->currentIndex() > 0) &&
+            (!source->properties.hasDensity || rho->currentIndex() > 0));
+      };
+      connect(name, &QLineEdit::textChanged, box, refresh);
+      for (auto c : {modulus, rho})
+        connect(c, &QComboBox::currentIndexChanged, box, refresh);
+      button(actions, "取消", "inpModelCancel", [this] { close(); });
+      refresh();
+      ok->setDefault(true);
+      show();
+      name->selectAll();
+      name->setFocus();
+    });
+    dialog->open();
+  }
   void importPart() {
     if (w->active_sketch_doc_) {
       notice("请先完成或取消当前草图");
@@ -5590,30 +5775,18 @@ class CaeWorkspace : public QObject {
                                      "  密度单位 " + rho->currentText();
             mesh.params = w->normalize_params_for_kind(kind, p);
             batch << mesh;
-            auto scaleE =
-                QList<double>{0, 1, 1e6, 1e9}.value(modulus->currentIndex());
-            auto scaleRho =
-                QList<double>{0, 1, 1e12, 1e3}.value(rho->currentIndex());
             for (const auto &m : props.materials) {
               if (names("Materials").contains(m.name, Qt::CaseInsensitive)) {
                 notice("材料重名，整批未写入 · " + m.name);
                 return;
               }
-              if (!std::isfinite(m.modulus * scaleE) ||
-                  !std::isfinite(m.density * scaleRho)) {
-                notice("材料参数换算溢出");
-                return;
-              }
               ModelEdit mat;
               mat.kind = "Materials";
               mat.name = m.name;
-              mat.params = {{"type", "ComputeIsotropicElasticityTensor"},
-                            {"cae_managed", true},
-                            {"youngs_modulus", m.modulus * scaleE},
-                            {"poissons_ratio", m.nu}};
-              if (m.density > 0)
-                mat.params["cae_behavior"] =
-                    Data{{"density", m.density * scaleRho}};
+              mat.params =
+                  m.parameters(modulus->currentText(), rho->currentText());
+              if (mat.params.isEmpty())
+                return notice("材料参数换算失败 · " + m.name);
               batch << mat;
             }
             QStringList used = names("Sections");
@@ -5982,6 +6155,11 @@ public:
     auto file = w->findChild<QMenu *>("fileMenu");
     for (int i : {1, 2}) {
       auto menu = file->addMenu(i == 1 ? "导入" : "导出");
+      if (i == 1) {
+        auto model = menu->addAction("模型…");
+        model->setObjectName("importModel");
+        connect(model, &QAction::triggered, this, [this] { importModel(); });
+      }
       auto action = menu->addAction("部件…");
       action->setObjectName(i == 1 ? "importPart" : "exportPart");
       connect(action, &QAction::triggered, this, [this, i] {

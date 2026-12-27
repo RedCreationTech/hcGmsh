@@ -1,0 +1,12 @@
+cae_ui_e07_model_import
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07C PASS no mesh, material or section errors; pending Physics Steps Outputs BC
+E07C PASS property-only change invalidates input and preserves orphan mesh
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07C PASS non-empty highlighted geometry, both viewport picks and middle-click assignment
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+E07C PASS physical MSH, manifest, section and solver blocks LEFT.BODY RIGHT.BODY
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 2
+E07C PASS isolation, scope, suppress, resume, reopen and MCP
+cae_ui_e07_model_import PASS

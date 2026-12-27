@@ -83,6 +83,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>用 <a href="../tests/fixtures/cae/e07-instances.inp">双实例 INP</a> 的副本，按 <a href="p0-e07b/index.html#E07B-28">E07B 第 28 段</a> 补密度行，导入并滚到报告末行，先不选密度单位再补选</td>
 <td>检查缺单位禁用、补齐后确认及关闭可达。记录 Abaqus 模型导入与本端部件导入的入口、材料、实例、截面指派和步差异。单位选择是本端保护措施，单独记录</td>
 </tr>
+<tr>
+<td>09</td>
+<td>两端都使用“文件 → 导入 → 模型”，选择同一双实例 INP。按 <a href="p0-e07c/index.html#E07C-04">E07C 第 4 段</a> 打开指派管理器，定位两个区域并抑制、恢复和重选</td>
+<td>记录上下文模型名、单位确认、原始实例与独立网格的差异、左右体高亮、求解输入失效及重开状态。单独标出未恢复的分析步与边界</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -99,7 +104,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～08 逐行复制</td>
+<td>01～09 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -160,7 +165,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07/E07.mp4">整片播放</a>　<a href="p0-e07/timeline.json">时间索引</a></small></article><article><span>E07B</span><h2>可编辑 INP 属性</h2>
         <small>1 章　·　32 段　·　约 02:28</small>
         <p>钢材模量单位、实体截面定义、重开和同名冲突回滚。</p><a href="p0-e07b/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07b/E07B.mp4">整片播放</a>　<a href="p0-e07b/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07b/E07B.mp4">整片播放</a>　<a href="p0-e07b/timeline.json">时间索引</a></small></article><article><span>E07C</span><h2>导入模型与截面指派</h2>
+        <small>1 章　·　9 段　·　约 00:33</small>
+        <p>新建模型、双实例物理组、抑制与恢复、视口重选和会话隔离。</p><a href="p0-e07c/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07c/E07C.mp4">整片播放</a>　<a href="p0-e07c/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -352,6 +360,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07b/index.html">E07B 实录</a> · <a href="p0-e07b/verification.md">复测</a></td>
 <td>双实例 INP 中导入可编辑弹性材料与未指派实体截面，显式指定模量和密度单位、长报告滚动、编辑重开和<a href="p0-e07b/index.html#E07B-28">重名整批拒绝（02:09.65～02:17.90）</a>。其余分析定义待补。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07c/index.html">E07C 实录</a> · <a href="p0-e07c/verification.md">复测</a></td>
+<td>文件 → 导入 → 模型。双实例 INP 生成命名物理组、截面指派和材料作用域，已验证高亮、视口重选、抑制恢复、重开、模型与 MCP 会话隔离。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="复核顺序与剩余工作">复核顺序与剩余工作</h2>
@@ -397,7 +410,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 截面指派、非线性材料、步和载荷等分析定义、云端资源与任务生命周期</td>
+<td>INP 重叠截面、非线性材料、步、载荷和边界等分析定义、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

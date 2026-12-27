@@ -13,6 +13,7 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
@@ -40,10 +41,10 @@
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   action_new_->trigger();
-  QString stage = QStringList{"steps",    "jobs",     "pattern",  "profiles",
-                              "models",   "exchange", "analysis", "contact",
-                              "dispatch", "post",     "display",  "recovery",
-                              "transfer", "schedule"}[scenario],
+  QString stage = QStringList{"steps",    "jobs",     "pattern",    "profiles",
+                              "models",   "exchange", "analysis",   "contact",
+                              "dispatch", "post",     "display",    "recovery",
+                              "transfer", "schedule", "modelimport"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -75,7 +76,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario >= 12   ? "R13"
+      qInfo().noquote() << (scenario == 14   ? "E07C"
+                            : scenario >= 12 ? "R13"
                             : scenario >= 10 ? "R12"
                             : scenario >= 8  ? "R11"
                                              : "R22")
@@ -454,6 +456,233 @@ $EndElements
     qInfo("MCP PASS dry_run replay stale_revision remove reread");
     wait(920);
   };
+  if (scenario == 14) {
+    project_path_ = dir + "/Orphan.gmp.yaml";
+    check(save_project(project_path_), "original project");
+    const auto old = scope();
+    const auto originalName = active_model_name_;
+    const auto sourceMesh = params("Mesh")["path"].toString();
+    auto sha256 = [&](QString path) {
+      QFile f(path);
+      QCryptographicHash hash(QCryptographicHash::Sha256);
+      check(f.open(QIODevice::ReadOnly) && hash.addData(&f), "hash " + path);
+      return hash.result();
+    };
+    const auto originalMeshHash = sha256(mesh);
+    auto open = [&] {
+      auto action = findChild<QAction *>("importModel");
+      check(action && action->isEnabled(), "File Import Model");
+      action->trigger();
+      wait(490);
+      auto dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+      dialog->setDirectory(src);
+      input("fileNameEdit", "e07-instances.inp");
+      check(QMetaObject::invokeMethod(dialog, "accept"), "choose input");
+      wait(930);
+      check(qobject_cast<QLineEdit *>(get("inpModelName"))->text() ==
+                    "e07-instances" &&
+                !get("inpModelOk")->isEnabled(),
+            "basename and units");
+      const auto summary =
+          qobject_cast<QPlainTextEdit *>(get("inpModelReport"))->toPlainText();
+      check(summary.contains("LEFT.BODY") && summary.contains("RIGHT.BODY") &&
+                summary.contains("*BOUNDARY"),
+            "preview " + summary);
+    };
+    mark("文件 → 导入 → 模型，核对双实例截面和遗漏项，取消导入");
+    open();
+    button("inpModelCancel");
+    check(scope() == old && database_models().size() == 1,
+          "cancel changed model");
+    mark("再次导入，明确指定 MPa。尝试使用现有模型名，确认不会覆盖");
+    open();
+    select("inpModelE", 2);
+    input("inpModelName", originalName);
+    button("inpModelOk");
+    check(
+        scope() == old && database_models().size() == 1 &&
+            qobject_cast<QLabel *>(get("caeMessage"))->text().contains("重名"),
+        "duplicate");
+    mark("采用文件名作为模型名，新建独立模型。两个 Body 分别对应左、右实体");
+    const QString imported = "e07-instances";
+    input("inpModelName", imported);
+    button("inpModelOk");
+    wait(800);
+    auto context = qobject_cast<QComboBox *>(get("workContextModel"));
+    check(active_model_name_ == imported &&
+              context->currentText() == imported &&
+              database_models().size() == 2 &&
+              scope()["project_uuid"] != old["project_uuid"],
+          "new model context");
+    check(native_model_rpc("cae_model_read", old)["code"] == "SESSION_MISMATCH",
+          "old MCP session");
+    const auto pair = QString("LEFT.BODY RIGHT.BODY");
+    auto objectState = [&](QString kind) {
+      for (const auto &entry : collect_model_entries())
+        if (entry.kind == kind)
+          return entry.status;
+      return QString();
+    };
+    auto verify = [&] {
+      auto file = mesh_snapshot_.mesh_path;
+      check(objectState("Mesh").compare("Ready", Qt::CaseInsensitive) == 0,
+            "mesh state " + objectState("Mesh"));
+      check(!file.isEmpty() && file != sourceMesh &&
+                params("Mesh")["path"] == file &&
+                params("Parts")["mesh"] == file &&
+                mesh_snapshot_.group("LEFT.BODY").element_count == 1 &&
+                mesh_snapshot_.group("RIGHT.BODY").tags == QList<int>{2},
+            "physical manifest " + file);
+      QFile f(file);
+      check(f.open(QIODevice::ReadOnly), "mesh");
+      const auto data = f.readAll();
+      check(data.contains("1 4 2 1 1 1 2 3 4") &&
+                data.contains("2 4 2 2 2 5 6 7 8") &&
+                data.contains("3 1 \"LEFT.BODY\"") &&
+                data.contains("3 2 \"RIGHT.BODY\""),
+            "assigned connectivity");
+      check(child_count("Materials") == 1 && child_count("Sections") == 1 &&
+                !child_count("BC") &&
+                params("Materials")["youngs_modulus"].toDouble() == 2.1e11 &&
+                params("Sections")["material"] == "Steel" &&
+                params("Sections")["block"] == pair &&
+                params("Materials")["block"] == pair,
+            "section and block");
+      auto in = generator_input();
+      const auto result = MooseInputGenerator::generate(in);
+      check(in.mesh_path == file &&
+                result.materials.contains("block = 'LEFT.BODY RIGHT.BODY'") &&
+                result.materials.contains("[Steel]"),
+            "solver projection " + in.mesh_path + result.materials);
+      qInfo().noquote()
+          << "E07C PASS physical MSH, manifest, section and solver blocks"
+          << params("Materials")["block"].toString();
+    };
+    verify();
+    QSet<QString> blocked;
+    for (const auto &item : collect_workflow_issues()) {
+      auto issue = item.toMap();
+      if (issue["severity"] == "error")
+        blocked.insert(issue["root"].toString());
+    }
+    check(blocked == QSet<QString>{"Physics", "Steps", "Outputs", "BC"},
+          "preflight " + QStringList(blocked.values()).join(","));
+    qInfo("E07C PASS no mesh, material or section errors; pending Physics "
+          "Steps Outputs BC");
+    check(save_project(project_path_) &&
+              objectState("Input Cases") == "Generated",
+          "initial generated input " + objectState("Input Cases"));
+    module(2);
+    mark(
+        "属性 → 截面指派管理器，定位 LEFT.BODY 和 RIGHT.BODY，核对 Steel 指派");
+    button("sectionManager");
+    auto locate = [&](int row, int col) {
+      auto t = qobject_cast<QTableWidget *>(get("assignmentTable"));
+      auto item = t->item(row, col);
+      check(item && t->item(row, 2)->text() == "Steel", "assignment material");
+      t->scrollToItem(item);
+      wait(260);
+      click(t->viewport(), t->visualItemRect(item).center());
+    };
+    locate(0, 0);
+    wait(720);
+    check(viewer_->is_mesh_entity_preview_visible(3, 1), "locate left");
+    locate(1, 0);
+    wait(720);
+    check(viewer_->is_mesh_entity_preview_visible(3, 2), "locate right");
+    mark("抑制右侧指派，求解材料只保留 LEFT.BODY。再次单击状态图标恢复双区域");
+    locate(1, 4);
+    wait(890);
+    check(params("Materials")["block"] == "LEFT.BODY" &&
+              params("Sections")["block"] == "LEFT.BODY" &&
+              !MooseInputGenerator::generate(generator_input())
+                   .materials.contains("RIGHT.BODY"),
+          "suppress right");
+    check(objectState("Input Cases") == "Stale" &&
+              objectState("Mesh").compare("Ready", Qt::CaseInsensitive) == 0,
+          "property invalidation input=" + objectState("Input Cases") +
+              " mesh=" + objectState("Mesh"));
+    qInfo("E07C PASS property-only change invalidates input and preserves "
+          "orphan mesh");
+    locate(1, 4);
+    verify();
+    mark("编辑区域，先点左体再点右体，中键完成后确认截面");
+    locate(1, 0);
+    button("managerRegion");
+    auto viewport = viewer_->vtk_widget_;
+    auto hit = [&](double x, double y, int tag) {
+      auto renderer = viewer_->renderer_;
+      renderer->SetWorldPoint(x, y, .25, 1);
+      renderer->WorldToDisplay();
+      auto p = renderer->GetDisplayPoint();
+      auto size = renderer->GetSize();
+      QPoint pt(qRound(p[0] * viewport->width() / size[0]),
+                qRound((size[1] - 1 - p[1]) * viewport->height() / size[1]));
+      check(viewport->rect().contains(pt), "projected cell");
+      click(viewport, pt);
+      check(viewer_->is_mesh_entity_preview_visible(3, tag),
+            "pick orphan group " + QString::number(tag));
+      wait(460);
+      return pt;
+    };
+    hit(.25, .25, 1);
+    auto pt = hit(-.25, 2.25, 2);
+    for (auto event : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+      QMouseEvent e(event, pt, viewport->mapToGlobal(pt), Qt::MiddleButton,
+                    event == QEvent::MouseButtonPress ? Qt::MiddleButton
+                                                      : Qt::NoButton,
+                    Qt::NoModifier);
+      QApplication::sendEvent(viewport, &e);
+    }
+    wait(850);
+    button("assignOk");
+    verify();
+    qInfo("E07C PASS non-empty highlighted geometry, both viewport picks and "
+          "middle-click assignment");
+    mark("重开核对指派。仍需配置物理过程、分析步、输出与边界");
+    check(save_project(project_path_) && load_project(project_path_) &&
+              active_model_name_ == imported,
+          "reopen");
+    wait(1080);
+    verify();
+    mark("从上下文栏切回原模型，再切回导入模型。确认网格与材料不串用");
+    auto chooseModel = [&](QString target) {
+      auto pick = qobject_cast<QComboBox *>(get("workContextModel"));
+      auto i = pick->findText(target);
+      check(i >= 0, "model choice");
+      pick->showPopup();
+      wait(530);
+      auto list = pick->view();
+      click(list->viewport(),
+            list->visualRect(pick->model()->index(i, 0)).center());
+      check(active_model_name_ == target, "switch " + target);
+      wait(830);
+    };
+    chooseModel(originalName);
+    const auto restoredMesh = params("Mesh")["path"].toString();
+    // A portable save copies the original fixture into the project's work
+    // directory.
+    check(child_count("Materials") == 0 && child_count("Sections") == 0 &&
+              restoredMesh == mesh_snapshot_.mesh_path &&
+              sha256(restoredMesh) == originalMeshHash &&
+              sha256(mesh) == originalMeshHash &&
+              generator_input().mesh_path == restoredMesh,
+          "original isolation " + restoredMesh + " snapshot " +
+              mesh_snapshot_.mesh_path + " input " +
+              generator_input().mesh_path);
+    chooseModel(imported);
+    verify();
+    mark("启动独立 stdio MCP，自测当前工程与对象，检查旧会话已失效，保持只读");
+    QString reason;
+    check(start_mcp_bridge(0, &reason), "bridge " + reason);
+    auto guard = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E07C PASS isolation, scope, suppress, resume, reopen and MCP");
+    qInfo("cae_ui_e07_model_import PASS");
+    return;
+  }
   if (scenario == 12 || scenario == 13) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);

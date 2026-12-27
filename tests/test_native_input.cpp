@@ -337,5 +337,39 @@ int main(int argc, char** argv) {
     CHECK(!InpProperties::read(elasticInput + tail).available());
   qInfo("E07B PASS density, isotropic, incompatible cards, duplicate and "
         "missing materials");
+  auto steel = elastic.materials["STEEL"];
+  CHECK(steel.parameters("MPa", "请选择").isEmpty() &&
+        steel.parameters("", "kg/m³").isEmpty());
+  auto converted = steel.parameters("MPa", "t/mm³");
+  CHECK(converted["youngs_modulus"].toDouble() == 2.1e11 &&
+        qAbs(converted["cae_behavior"].toMap()["density"].toDouble() - 7850) <
+            1.e-8);
+  auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
+  QMap<QString, QString> owners{
+      {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};
+  QMap<QString, QSet<int>> sets{
+      {"E:LEFT.A", {1}}, {"E:RIGHT.A", {2}}, {"E:OTHER.A", {3}}};
+  auto split = pair.assign(sets, owners, {1, 2, 3});
+  CHECK(split.materialGroups["STEEL"].join(" ") == "LEFT.A RIGHT.A" &&
+        split.physicalTags[1] == 1 && split.physicalTags[2] == 2 &&
+        split.physicalTags[3] == 3 && split.unassigned == 1);
+  auto flat = elastic.assign({{"E:A", {4, 9}}}, {}, {4, 9});
+  CHECK(flat.unassigned == 0 && flat.groups.size() == 1 &&
+        flat.physicalTags[9] == 1);
+  auto rejects = [&](auto props, const auto &groups) {
+    try {
+      props.assign(groups, owners, {1, 2, 3});
+    } catch (const std::runtime_error &) {
+      return true;
+    }
+    return false;
+  };
+  auto missing = sets;
+  missing.remove("E:LEFT.A");
+  CHECK(rejects(pair, missing));
+  pair.sections.append(pair.sections.first());
+  CHECK(rejects(pair, sets));
+  qInfo("E07C PASS scoped and flat sets, missing, unassigned, conflicting "
+        "assignments");
   qInfo("Native prism semantic input contract passed.");
 }

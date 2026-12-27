@@ -53,8 +53,11 @@
 #include <unordered_set>
 #include <vtkActor.h>
 #include <vtkCamera.h>
+#include <vtkCellData.h>
+#include <vtkCellPicker.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkUnstructuredGrid.h>
 
 namespace gmp {
 namespace {
@@ -207,7 +210,11 @@ class PartOperations final : public QWidget {
   bool orienting = false;
   QVariantList editingRecords;
   TopTools_IndexedMapOfShape regions;
+  // An orphan mesh has numbered volume entities but no CAD shape.
+  bool orphan = false;
   int regionCount() const {
+    if (orphan)
+      return groups.size();
     return regionDim == 3 ? solids.Extent() : regions.Extent();
   }
 
@@ -318,6 +325,8 @@ class PartOperations final : public QWidget {
   QPointF layerPoint;
   QList<QSet<int>> selectionHistory;
   void cancel() {
+    if (orphan && v->selection_.has_preview())
+      v->preview_mesh_entity(-1, -1);
     clearRelations();
     shellSelection = false;
     pickingBodies = false;
@@ -350,7 +359,9 @@ class PartOperations final : public QWidget {
     marks.clear();
     phaseTo(Idle);
   }
-  bool load(bool forReplay = false, Row *explicitPart = nullptr) {
+  bool load(bool forReplay = false, Row *explicitPart = nullptr,
+            bool meshProperty = false) {
+    orphan = false;
     auto active = explicitPart ? explicitPart : w->active_part_item();
     auto parts = rows(root("Parts"));
     if (!active) {
@@ -377,6 +388,24 @@ class PartOperations final : public QWidget {
       auto owned = QFileInfo(path).dir().filePath(QFileInfo(mesh).fileName());
       if (QFileInfo(owned).isFile())
         mesh = owned;
+    }
+    if (d["type"] == "OrphanMesh") {
+      shape.Nullify();
+      solids.Clear();
+      regions.Clear();
+      if (!meshProperty || !QFileInfo(mesh).isFile()) {
+        say(meshProperty ? "找不到独立网格" : "独立网格没有可编辑的几何特征");
+        return false;
+      }
+      if (v->current_file() != mesh)
+        v->set_mesh_file(mesh);
+      if (!v->mesh_grid_ || v->current_file() != mesh)
+        return false;
+      groups = tokens(d["cell_groups"].toString());
+      file = mesh;
+      regionDim = 3;
+      orphan = true;
+      return true;
     }
     if (!QFileInfo(path).isFile() || !QFileInfo(mesh).isFile()) {
       say("缺少部件几何或预览网格，请先重建部件");
@@ -449,6 +478,23 @@ class PartOperations final : public QWidget {
     return pick.Face(k);
   }
   int cellAt(QPointF p) const {
+    if (orphan) {
+      vtkNew<vtkCellPicker> picker;
+      picker->PickFromListOn();
+      picker->AddPickList(v->actor_);
+      auto size = v->render_window_->GetSize();
+      if (!picker->Pick(p.x() * size[0] / width(),
+                        size[1] - 1 - p.y() * size[1] / height(), 0,
+                        v->renderer_))
+        return 0;
+      auto mesh = picker->GetDataSet();
+      auto ids = mesh ? mesh->GetCellData()->GetArray("phys_id") : nullptr;
+      auto i = picker->GetCellId();
+      int tag = ids && i >= 0 && i < ids->GetNumberOfTuples()
+                    ? int(ids->GetTuple1(i))
+                    : 0;
+      return tag > 0 && tag <= groups.size() ? tag : 0;
+    }
     if (regionDim == 1)
       return regions.FindIndex(edgeAt(p));
     if (regionDim == 2)
@@ -3865,6 +3911,36 @@ class PartOperations final : public QWidget {
                 : phase == Cells     ? TopAbs_SOLID
                 : phase == PathFaces ? TopAbs_FACE
                                      : TopAbs_EDGE;
+    if (orphan && phase == Assign) {
+      auto grid = v->mesh_grid_.GetPointer();
+      auto tags = grid ? grid->GetCellData()->GetArray("phys_id") : nullptr;
+      require(tags, "网格缺少物理组");
+      QMap<int, QRectF> bounds;
+      vtkNew<vtkIdList> points;
+      for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+        int id = int(tags->GetTuple1(i));
+        if (id < 1 || id > groups.size())
+          continue;
+        grid->GetCellPoints(i, points);
+        for (vtkIdType j = 0; j < points->GetNumberOfIds(); ++j) {
+          auto xyz = grid->GetPoint(points->GetId(j));
+          bounds[id] |=
+              QRectF(project(gp_Pnt(xyz[0], xyz[1], xyz[2])), QSizeF(1, 1));
+        }
+      }
+      if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+        selected.clear();
+      for (auto it = bounds.cbegin(); it != bounds.cend(); ++it)
+        if (cursor.x() >= start.x() ? box.contains(*it) : box.intersects(*it)) {
+          if (mods.testFlag(Qt::ControlModifier))
+            selected.remove(it.key());
+          else
+            selected.insert(it.key());
+        }
+      v->preview_mesh_entity(3, selected.isEmpty() ? -1 : *selected.begin());
+      selectionCount();
+      return;
+    }
     TopTools_IndexedMapOfShape objects;
     TopExp::MapShapes(shape, kind, objects);
     if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier))) {
@@ -4110,6 +4186,8 @@ class PartOperations final : public QWidget {
           selected.clear();
         selected.insert(id);
       }
+      if (orphan)
+        v->preview_mesh_entity(3, selected.contains(id) ? id : -1);
       say(QString("已选 %1 个" + regionLabel() + " · %2 · 中键完成")
               .arg(selected.size())
               .arg(groups.value(id - 1)));
@@ -4803,7 +4881,8 @@ class PartOperations final : public QWidget {
                        QVariantMap changes = {}) {
     QList<ModelEdit> edits;
     if (!edited) {
-      require(part() && dataOf(part())["brep"] == file, "部件已改变");
+      require(part() && dataOf(part())[orphan ? "mesh" : "brep"] == file,
+              "部件已改变");
       edits << patch(part(), {{"section_assignments", next}});
     }
     // Project all live assignments to Sections (preflight), only the last
@@ -5512,7 +5591,7 @@ class PartOperations final : public QWidget {
     table->horizontalHeader()->setSectionResizeMode(
         QHeaderView::ResizeToContents);
     table->horizontalHeader()->setStretchLastSection(true);
-    table->setMinimumWidth(615);
+    table->setMinimumWidth(orphan ? 528 : 615);
     table->setMaximumHeight(215);
     l->addRow(table);
     l->addRow(new QLabel(
@@ -5548,6 +5627,8 @@ class PartOperations final : public QWidget {
               int id = groups.indexOf(table->item(row, 0)->text());
               if (id >= 0)
                 selected.insert(id + 1);
+              if (orphan)
+                v->preview_mesh_entity(3, id < 0 ? -1 : id + 1);
               remove->setEnabled(row < list.size());
               move->setEnabled(remove->isEnabled());
               change->setEnabled(remove->isEnabled() && id >= 0);
@@ -5875,7 +5956,9 @@ class PartOperations final : public QWidget {
       sectionDialog();
       return;
     }
-    if (!load())
+    if (!load(false, nullptr,
+              id == "sectionManager" || id == "assignSection" ||
+                  id == "previewInput"))
       return;
     if (id == "assignSection" && groups.isEmpty()) {
       migrateRegions();
@@ -6284,7 +6367,7 @@ public:
       for (auto m : {matMenu, secMenu, assignMenu})
         m->menuAction()->setVisible(tab == 2);
       if (tab == 2)
-        safe([&] { load(); });
+        safe([&] { load(false, nullptr, true); });
       update();
     };
     connect(w->module_tabs_, &QTabBar::currentChanged, this, context);
@@ -6308,7 +6391,7 @@ public:
                 owner = keyOf(item);
                 shape.Nullify();
                 if (w->module_tabs_->currentIndex() == 2)
-                  safe([this] { load(); });
+                  safe([this] { load(false, nullptr, true); });
               }
               update();
             });
@@ -6317,6 +6400,7 @@ public:
       restoreMesh.clear();
       cancel();
       shape.Nullify();
+      orphan = false;
       owner.clear();
     });
     w->face_sketch_exit_ = [this](bool finish) { return leaveSketch(finish); };

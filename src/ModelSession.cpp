@@ -269,7 +269,13 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
       if (params != original) {
         if (!execute(std::make_unique<SetPropertiesCommand>(doc, id, params)))
           return abort("COMMAND_FAILED", error);
-        note(id, kind);
+        // Orphan mesh assignments live on the part but change only the
+        // material projection. Preserve the mesh and invalidate derived inputs.
+        const bool assignment =
+            kind == "Parts" && original.value("type") == "OrphanMesh" &&
+            edit.action == ModelEdit::Patch && edit.params.size() == 1 &&
+            edit.params.contains("section_assignments");
+        note(id, assignment ? QString("Sections") : kind);
       }
     }
   }
