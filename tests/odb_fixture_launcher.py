@@ -113,10 +113,10 @@ def open_odb(path, readOnly):
         for i, f in enumerate(frames):
             if "tensor_angles" in data:
                 add_tensors(f, instances, data["tensor_angles"][i], i+1, "Broken" in source.name and i == 4)
-                if "curved" not in data:
+                if "curved" not in data and not data.get("rigid_case"):
                     continue
             if "rotation_degrees" in data:
-                rotations, reactions = [], []
+                rotations, reactions, coords = [], [], []
                 for u in f.fieldOutputs["U"].values:
                     index = data["instances"].index(u.instance.name)
                     theta = data["rotation_degrees"][i]
@@ -130,9 +130,20 @@ def open_odb(path, readOnly):
                     u.dataDouble = (dx+.03*i, dy-.02*i, .01*i)
                     common = dict(instance=u.instance, nodeLabel=u.nodeLabel, position="NODAL",
                                   precision="DOUBLE_PRECISION")
-                    rotations.append(Obj(**common, dataDouble=(0., 0., a)))
+                    turn = (0., 0., a)
+                    if data.get("rigid_case"):
+                        if i == 3 and not index and x > 0 and y > 0:
+                            u.dataDouble = (dx+.03*i+.08*c, dy-.02*i+.08*s, .01*i)
+                        if i == 5:
+                            turn = (a, 0., 0.)
+                            u.dataDouble = (.03*i, (c-1)*y-s*z-.02*i, s*y+(c-1)*z+.01*i)
+                        point = (x+2.3*index, y, z)
+                        coords.append(Obj(**common, dataDouble=tuple(r+d for r,d in zip(point,u.dataDouble))))
+                    rotations.append(Obj(**common, dataDouble=turn))
                     reactions.append(Obj(**common, dataDouble=(3., 4., -2.) if not index else (-1., 2., 1.)))
-                for name, vals in (("UR", rotations), ("RF", reactions)):
+                for name, vals in (("UR", rotations), ("RF", reactions), ("COORD", coords)):
+                    if not vals:
+                        continue
                     f.fieldOutputs[name] = Obj(name=name, type="VECTOR", values=vals, isComplex=False,
                                                componentLabels=tuple(name+n for n in "123"),
                                                locations=[Obj(position="NODAL")])

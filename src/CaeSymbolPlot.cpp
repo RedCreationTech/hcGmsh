@@ -18,6 +18,7 @@
 #include <vtkPolyData.h>
 #include <vtkProperty.h>
 #include <vtkScalarBarActor.h>
+#include <vtkTextProperty.h>
 
 namespace gmp {
 // The actor belongs to the viewport, independently of the lifetime of the
@@ -142,6 +143,12 @@ struct CaeViewports::SymbolLayer {
     actor->SetMapper(glyph);
     actor->PickableOff();
     legend->SetLookupTable(colors);
+    // Keep a short title such as U1 from filling the entire bar when
+    // toggling the extra RT or AT line.
+    legend->SetUnconstrainedFontSize(1);
+    legend->GetTitleTextProperty()->SetFontSize(14);
+    legend->GetLabelTextProperty()->SetFontSize(12);
+    legend->SetBarRatio(.26);
     legend->SetNumberOfLabels(5);
     legend->SetLabelFormat("%.3g");
     legend->SetPosition(.81, .16);
@@ -227,6 +234,8 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     opts.deformation = v->deform_scale_->value();
     if (auto geom = ComplexGeometry::SafeDownCast(v->geom_)) {
       opts.form = geom->form;
+      if (geom->relativeShape() && opts.displacement == "U")
+        opts.rigid = &*geom->correction;
       opts.target = geom->displayAxes;
       opts.space = geom->space;
     }
@@ -350,6 +359,11 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
           a[j] = local[0] * axes[0][j] + local[1] * axes[1][j] +
                  local[2] * axes[2][j];
       }
+      if (geometry && geometry->relativeShape() &&
+          geometry->includeDeformation &&
+          v->deform_vector_->currentData() == "U" && (spec.plots & SymbolD) &&
+          i < size)
+        geometry->correction->rotate(a);
       layer.arrows->SetTuple(i, a);
       layer.values->SetValue(i, value);
     }
@@ -420,6 +434,8 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   }
   if (scalar && geometry)
     title += geometry->angularLabel(spec.component);
+  if (!tensorPlot && geometry)
+    title += geometry->rigidLabel(spec.name);
   layer.legend->SetTitle(title.toUtf8().constData());
   layer.legend->SetPosition(spec.plots & Contours ? .025 : .81, .16);
   if (v == w->viewer_ && arrowToggle) {

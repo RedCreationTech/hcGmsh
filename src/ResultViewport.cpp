@@ -490,10 +490,11 @@ void ResultViewport::on_array_changed(int index) {
     int component = vector ? primary_component_ : 0;
     auto colorName = name.toUtf8();
     QString suffix;
-    if (is_point && vector && !magnitude && host_->mode_ == VtkViewer::DataMode::Exodus) {
+    if (is_point && vector && host_->mode_ == VtkViewer::DataMode::Exodus) {
       auto g = ComplexGeometry::SafeDownCast(host_->geom_);
       auto key = ComplexGeometry::angularKey(name, component);
-      if (g && g->angularReady() && data->GetPointData()->HasArray(key.constData())) {
+      if (g) suffix = g->rigidLabel(name);
+      if (!magnitude && g && g->angularReady() && data->GetPointData()->HasArray(key.constData())) {
         suffix = g->angularLabel(component);
         colorName = key;
         array = data->GetPointData()->GetArray(key.constData());
@@ -523,7 +524,7 @@ void ResultViewport::on_array_changed(int index) {
     host_->on_apply_range();
     host_->apply_lookup_table();
     if (host_->scalar_bar_) {
-      const auto title = magnitude ? QString("|%1|").arg(name)
+      const auto title = magnitude ? QString("|%1|").arg(name) + suffix
                                    : vector ? name + QString::number(primary_component_ + 1) + suffix : name;
       host_->scalar_bar_->SetTitle(title.toUtf8().constData());
       host_->scalar_bar_->SetLookupTable(host_->mapper_->GetLookupTable());
@@ -1383,7 +1384,9 @@ void ResultViewport::update_deformation_pipeline() {
   host_->warp_filter_->SetInputConnection(host_->geom_->GetOutputPort());
   host_->warp_filter_->SetScaleFactor(
       host_->deform_scale_ ? host_->deform_scale_->value() : 1.0);
-  const auto name = vector_name.toUtf8();
+  auto name = vector_name.toUtf8();
+  if (auto g = ComplexGeometry::SafeDownCast(host_->geom_); g && g->relativeShape() && name == "U")
+    name = ComplexGeometry::relativeU;
   const auto association = ComplexGeometry::warpAssociation(
       host_->geom_->GetOutput(), name.constData());
   host_->warp_filter_->SetInputArrayToProcess(0, 0, 0, association, name.constData());

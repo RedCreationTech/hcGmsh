@@ -1,0 +1,83 @@
+{
+  "fixture": "Simulated odbAccess, not a binary ODB",
+  "reference_angle": 45,
+  "rotation_degrees": [
+    0,
+    15,
+    0,
+    -15,
+    null,
+    10
+  ],
+  "instances": [
+    "West-1",
+    "East-1"
+  ],
+  "labels": [
+    11,
+    22,
+    44,
+    66,
+    81,
+    103,
+    124,
+    174
+  ],
+  "steps": {
+    "Load": [
+      [
+        0,
+        0
+      ],
+      [
+        0.5,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "Release": [
+      [
+        0,
+        3
+      ],
+      [
+        0.25,
+        1.5
+      ],
+      [
+        1,
+        0.5
+      ]
+    ]
+  },
+  "rigid_case": true,
+  "tensor_angles": [
+    [
+      0,
+      0
+    ],
+    [
+      15,
+      -15
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      -15,
+      15
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ]
+}

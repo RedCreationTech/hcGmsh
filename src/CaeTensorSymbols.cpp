@@ -531,6 +531,8 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
                                                   im->GetComponent(index, c)}));
         }
       }
+      if (opts.warped && opts.rigid)
+        opts.rigid->displacement(p, delta);
       for (bool warp : {true, false}) {
         if (warp ? !opts.warped : !opts.original)
           continue;
@@ -544,9 +546,11 @@ bool evaluate(vtkMultiBlockDataSet *mesh, const Options &opts,
         for (int k = first; k < last; ++k)
           for (int sign : {1, -1}) {
             points->InsertNextPoint(center);
-            axes->InsertNextTuple3(sign * frame.axis[0][k],
-                                   sign * frame.axis[1][k],
-                                   sign * frame.axis[2][k]);
+            double arrow[] = {sign * frame.axis[0][k], sign * frame.axis[1][k],
+                              sign * frame.axis[2][k]};
+            if (warp && opts.rigid)
+              opts.rigid->rotate(arrow);
+            axes->InsertNextTuple(arrow);
             values->InsertNextValue(frame.value[k]);
             heads->InsertNextValue(frame.value[k] < 0. ? 1. : 0.);
           }

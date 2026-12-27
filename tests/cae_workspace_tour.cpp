@@ -131,7 +131,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "axes_manager",
                               "close_odb",
                               "curved",
-                              "angular"}[scenario],
+                              "angular",
+                              "rigid"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -163,7 +164,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 69   ? "E06AA"
+      qInfo().noquote() << (scenario == 70   ? "E06AB"
+                            : scenario == 69 ? "E06AA"
                             : scenario == 68 ? "E06Z"
                             : scenario == 67 ? "E06Y"
                             : scenario == 66 ? "E06X"
@@ -609,7 +611,8 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
-      scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69) {
+      scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
+      scenario == 70) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -640,7 +643,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 69   ? "/../docs/p0-e06aa/angular.odb.mock.json"
+        root + (scenario == 70   ? "/../docs/p0-e06ab/rigid.odb.mock.json"
+                : scenario == 69 ? "/../docs/p0-e06aa/angular.odb.mock.json"
                 : scenario == 68 ? "/../docs/p0-e06z/curved.odb.mock.json"
                 : scenario == 67 ? "/../docs/p0-e06y/close.odb.mock.json"
                 : scenario == 66 ? "/../docs/p0-e06x/manager.odb.mock.json"
@@ -886,7 +890,7 @@ $EndElements
       return;
     }
     if (scenario == 63 || scenario == 64 || scenario == 65 || scenario == 66 ||
-        scenario == 68 || scenario == 69) {
+        scenario == 68 || scenario == 69 || scenario == 70) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -972,7 +976,7 @@ $EndElements
         wait(950);
       };
       if (scenario == 64 || scenario == 65 || scenario == 66 ||
-          scenario == 68 || scenario == 69) {
+          scenario == 68 || scenario == 69 || scenario == 70) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -1024,7 +1028,8 @@ $EndElements
                vals = fields->GetArray("SymbolValue");
           check(u && f && dirs && vals &&
                     viewer_->deform_vector_->currentData() == "U" &&
-                    (scenario == 65 || viewer_->deform_scale_->value() == 4),
+                    (scenario == 65 || scenario == 70 ||
+                     viewer_->deform_scale_->value() == 4),
                 stage + " vectors " +
                     viewer_->deform_vector_->currentData().toString() +
                     " scale " +
@@ -1628,7 +1633,7 @@ $EndElements
           qInfo("cae_ui_e06_axes_manager PASS");
           return;
         }
-        if (scenario == 65) {
+        if (scenario == 65 || scenario == 70) {
           check(viewer_->deform_vector_->currentData() == "U",
                 "default deformation " +
                     viewer_->deform_vector_->currentData().toString());
@@ -1686,6 +1691,212 @@ $EndElements
             check(widget->rect().contains(pixel), "node on screen");
             click(widget, pixel);
           };
+          if (scenario == 70) {
+            auto options = [&] {
+              action("resultOptionsAction");
+              auto bar = qobject_cast<QTabWidget *>(get("resultOptionsTabs"))
+                             ->tabBar();
+              click(bar, bar->tabRect(1).center());
+              return qobject_cast<QListWidget *>(get("transformSystems"));
+            };
+            auto choose = [&](QListWidget *list, int row) {
+              click(list->viewport(),
+                    list->visualItemRect(list->item(row)).center());
+            };
+            auto checked = [&](QString key) {
+              return qobject_cast<QCheckBox *>(get(key))->isChecked();
+            };
+            auto relative = [&](QString key, bool visible = true) {
+              bool rt = key != "off" && key != "reset" && key != "degenerate" &&
+                        key != "original";
+              auto title = QString::fromUtf8(viewer_->scalar_bar_->GetTitle());
+              check(title.contains("(RT: ") == rt, key + " legend " + title);
+              auto props = viewer_->renderer_->GetViewProps();
+              props->InitTraversal();
+              bool found = false;
+              while (auto prop = props->GetNextProp()) {
+                auto legend = vtkScalarBarActor::SafeDownCast(prop);
+                if (!legend || !legend->GetVisibility() ||
+                    legend == viewer_->scalar_bar_.GetPointer())
+                  continue;
+                auto caption = QString::fromUtf8(legend->GetTitle());
+                found |= caption.startsWith("U") &&
+                         caption.contains("(RT: ") == rt &&
+                         legend->GetUnconstrainedFontSize();
+              }
+              check(found, key + " symbol legend");
+              capture(key, visible);
+            };
+            mark(
+                "工具 → 坐标系 → "
+                "创建，选择跟随三个节点。点取 West-1 上表面三点，先选 (0,0,1)");
+            start("axesThree");
+            pick(0, 0);
+            pick(2, 0);
+            pick(0, 1);
+            mark(
+                "切到 Load 步 0.5， West-1 转动 15°。先看四倍显示下的原始位移");
+            frame(1);
+            relative("original");
+            mark("结果 → 选项 → 变换 → 用户指定。固定轴不能消除运动，选择 "
+                 "CSYS-1 后两项默认关闭");
+            auto list = options();
+            radio("transformUser");
+            choose(list, 1);
+            check(!get("rigidBoth")->isEnabled() &&
+                      !get("rigidPrimary")->isEnabled(),
+                  "fixed disabled");
+            choose(list, 2);
+            check(get("rigidBoth")->isEnabled() && !checked("rigidBoth") &&
+                      !checked("rigidPrimary"),
+                  "rigid default");
+            button("resultOptionsApply");
+            relative("off");
+            mark(
+                "勾选主变量并应用。 West-1 刚体位移归零，变形形状仍保留平移和旋"
+                "转");
+            radio("rigidPrimary");
+            button("resultOptionsApply");
+            relative("primary");
+            mark("改选主变量和变形变量。 West-1 回到初始位置， East-1 "
+                 "显示相对运动");
+            radio("rigidBoth");
+            check(!checked("rigidPrimary") && checked("rigidBoth"),
+                  "exclusive");
+            button("resultOptionsOK");
+            relative("both");
+            mark("重开对话框。试关刚体变换再取消，保留已应用的两项联动");
+            options();
+            check(checked("rigidBoth") && !checked("rigidPrimary"),
+                  "remember both");
+            radio("rigidBoth");
+            button("resultOptionsCancel");
+            relative("cancel");
+            mark("将显示倍率从四倍改成一倍。箭头起点随形状移动，数值不变");
+            scale(1);
+            relative("unit");
+            mark("比例因子动画从零推进到一半。相对位移、箭头和形状同步变化");
+            action("animateScale");
+            button("movieFirst");
+            relative("zero");
+            for (int i = 0; i < 3; ++i)
+              button("movieNext");
+            relative("half");
+            button("movieDone");
+            mark("主变量选择 U2 云图，图例显示 RT "
+                 "和随动坐标系名。再切换到相对位移模长");
+            combo("fieldType", 0);
+            combo("fieldRefinement", 2);
+            auto title = [&] {
+              return QString::fromUtf8(viewer_->scalar_bar_->GetTitle());
+            };
+            check(title() == "U2\n(RT: CSYS-1)", "component " + title());
+            auto contour = [&](QString key) {
+              auto plot =
+                  vtkDataSetMapper::SafeDownCast(viewer_->actor_->GetMapper());
+              check(plot && plot->GetScalarVisibility() &&
+                        plot->GetArrayName() && key == plot->GetArrayName(),
+                    "contour " + key);
+              plot->Update();
+              auto data = plot->GetInput();
+              auto a = data->GetPointData()->GetArray(plot->GetArrayName());
+              check(a && a->GetNumberOfTuples() == 16, "contour count");
+              for (int i = 0; i < 16; ++i) {
+                double p[3], q[3], v[3];
+                viewer_->geom_->GetOutput()->GetPoint(i, p);
+                data->GetPoint(i, q);
+                a->GetTuple(i, v);
+                for (int k = 0; k < 3; ++k) {
+                  const double expected = key == "U" ? q[k] - p[k] : q[k];
+                  check(std::abs(v[k] - expected) < 1.e-5, "contour RT " + key);
+                }
+              }
+              wait(880);
+            };
+            contour("U");
+            combo("fieldRefinement", 0);
+            check(title() == "|U|\n(RT: CSYS-1)", "norm " + title());
+            contour("U");
+            mark("选择 COORD1，核对复位后的坐标。改选 RF1，力只按方向分解");
+            combo("caePrimaryField", primary->findData("P:COORD"));
+            combo("fieldRefinement", 1);
+            check(title() == "COORD1\n(RT: CSYS-1)", "coord " + title());
+            contour("COORD");
+            combo("caePrimaryField", primary->findData("P:RF"));
+            combo("fieldRefinement", 1);
+            check(title() == "RF1", "force " + title());
+            combo("caePrimaryField", primary->findData("P:U"));
+            combo("fieldType", 2);
+            combo("fieldRefinement", 1);
+            mark(
+                "切到两实例共同平移的帧。消除平移后，两个实例的相对位移都为零");
+            frame(2);
+            relative("translation");
+            mark("进入 Release 步。反向转动时保留 East-1 相对运动及 West-1 "
+                 "局部伸长");
+            frame(3);
+            relative("strain");
+            mark(
+                "符号变量选单元工程应变 E。核对复位后的形心和三个直接分量方向");
+            combo("fieldVector", variables->findData("tensor:C:E"));
+            combo("fieldRefinement", 5);
+            transparency();
+            QFile tensorFile(dir + "/centers.csv");
+            check(tensorFile.open(QIODevice::WriteOnly), "centers");
+            QTextStream trace(&tensorFile);
+            trace.setRealNumberPrecision(16);
+            trace << "stage,frame,x,y,z,nx,ny,nz,value,E11,E22,E12,S11,S12\n";
+            tensorSample(trace, "strain", 12);
+            combo("fieldVector", variables->findData("U"));
+            combo("fieldRefinement", 1);
+            mark("三点退化共线。回退到全局场并清除 RT 标记，下一帧绕 X "
+                 "轴旋转后自动恢复");
+            frame(4);
+            check(statusBar()->currentMessage().contains("默认方向"),
+                  "fallback warning");
+            relative("degenerate", false);
+            frame(5);
+            check(!statusBar()->currentMessage().contains("默认方向"),
+                  "stale fallback");
+            combo("fieldRefinement", 2);
+            relative("recovered");
+            mark("首帧创建跟随圆弧三个节点的 "
+                 "CSYS-2。用偏心原点与倾斜基底复核相对运动");
+            frame(0);
+            start("axesCircle");
+            pick(0, 0);
+            pick(2, 0);
+            pick(0, 1);
+            list = options();
+            choose(list, 3);
+            button("resultOptionsOK");
+            frame(1);
+            relative("circle");
+            mark("改为跟随 East-1 单个节点。转角 UR "
+                 "决定轴向， East-1 复位， West-1 相对转动");
+            frame(0);
+            start("axesSingle");
+            pick(2.3, 0);
+            list = options();
+            choose(list, 4);
+            button("resultOptionsOK");
+            frame(1);
+            relative("single");
+            mark("取消两项联动并确定。重新应用普通随动投影，保留实际变形");
+            options();
+            radio("rigidBoth");
+            button("resultOptionsOK");
+            relative("reset");
+            mark("恢复默认。全局位移和箭头回到原方向，确认没有写入源数据库");
+            transform(-1, "");
+            check(fileText(path) == fileText(fixture), "unchanged source");
+            capture("default", false);
+            checkMcpFrame();
+            qInfo("E06AB PASS rigid motion primary and deformed, rotation, "
+                  "translation, residual strain, recovery, circle, UR and MCP");
+            qInfo("cae_ui_e06_rigid PASS");
+            return;
+          }
           mark("工具 → 坐标系 → 创建。选择跟随三个节点，依次确定原点、X 轴和 "
                "XY 面");
           start("axesThree");

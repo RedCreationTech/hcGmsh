@@ -100,15 +100,17 @@ void CaeViewports::drawScale(VtkViewer *v) {
       ScalePlot::multiply(points, spec.name.toUtf8(), extra, factor);
     }
   }
+  auto warp = geometry && geometry->relativeShape() && vector == "U"
+                  ? QByteArray(ComplexGeometry::relativeU)
+                  : vector;
   const auto association =
-      ComplexGeometry::warpAssociation(plot.frame, vector.constData());
+      ComplexGeometry::warpAssociation(plot.frame, warp.constData());
   if (!harmonic && association == vtkDataObject::FIELD_ASSOCIATION_NONE)
-    ScalePlot::multiply(plot.frame->GetFieldData(), vector, plot.world, factor);
+    ScalePlot::multiply(plot.frame->GetFieldData(), warp, plot.world, factor);
   auto u = points->GetArray(vector.constData());
   if (v->deform_enable_->isChecked() && u && u->GetNumberOfComponents() == 3) {
     plot.deform->SetInputData(plot.frame);
-    plot.deform->SetInputArrayToProcess(0, 0, 0, association,
-                                        vector.constData());
+    plot.deform->SetInputArrayToProcess(0, 0, 0, association, warp.constData());
     plot.deform->SetScaleFactor(v->deform_scale_->value());
     plot.deform->SetOutputPointsPrecision(vtkAlgorithm::DOUBLE_PRECISION);
     plot.mapper->SetInputConnection(plot.deform->GetOutputPort());
@@ -203,6 +205,11 @@ void CaeViewports::watchScale(VtkViewer *v) {
               if (auto odb = odbFiles.value(source);
                   odb && odb->datums.contains(selection.name))
                 frame = odb->datums.value(selection.name);
+              geometry->rigidName = selection.rigid == SessionFrame::Rigid::Off
+                                        ? QString()
+                                        : selection.name;
+              geometry->adjustShape =
+                  selection.rigid == SessionFrame::Rigid::Both;
               geometry->displayAxes = selection.target;
               geometry->includeDeformation = selection.includeDeformation;
               geometry->angularName =

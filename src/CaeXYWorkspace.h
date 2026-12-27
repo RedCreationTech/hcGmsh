@@ -78,6 +78,7 @@ class CaeXYWorkspace final : public QObject {
     tensor::Target target;
     bool includeDeformation = true;
     bool angular = false;
+    SessionFrame::Rigid rigid = SessionFrame::Rigid::Off;
   };
   QMap<QString, Transform> displayFrames;
   QMap<QString, QMap<QString, SessionFrame>> sessionFrames;

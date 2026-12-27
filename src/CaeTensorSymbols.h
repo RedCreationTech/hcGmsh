@@ -53,7 +53,17 @@ void attachCenters(vtkDataSet *grid, bool deformed);
 void transformSurface(vtkPolyData *surface, const Target &target,
                       const std::optional<Spatial> &space,
                       const std::vector<Basis> &nodes, bool &singular);
+// Map a point from the current moving frame back to its reference pose.
+// Translation applies to positions only, never to forces or directions.
+struct RigidMotion {
+  Basis rotation{};
+  std::array<double, 3> initial, current;
+  void rotate(double *v) const;
+  void restore(double *point) const;
+  void displacement(const double *origin, double *delta) const;
+};
 struct Options {
+  const RigidMotion *rigid = nullptr;
   std::optional<Spatial> space;
   Target target;
   QString field, displacement;

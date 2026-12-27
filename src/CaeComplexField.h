@@ -18,6 +18,17 @@ public:
   bool includeDeformation = true;
   bool singular = false;
   QString angularName;
+  QString rigidName;
+  bool adjustShape = false;
+  std::optional<tensor::RigidMotion> correction;
+  bool relativeShape() const { return correction.has_value() && adjustShape; }
+  static constexpr const char *relativeU = "__gmp_relative_U";
+  QString rigidLabel(const QString &field) const {
+    return correction &&
+                   (field == "U" || (field == "COORD" && !contains("P:COORD")))
+               ? QString("\n(RT: %1)").arg(rigidName)
+               : QString();
+  }
   // Components have different units. Keep the original vector for magnitudes,
   // warping and resultants. Only component plots select a derived scalar.
   static QByteArray angularKey(const QString &name, int component) {

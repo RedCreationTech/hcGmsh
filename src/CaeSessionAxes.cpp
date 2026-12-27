@@ -173,7 +173,25 @@ void CaeViewports::refreshCoordinateSystem(VtkViewer *v, double factor) {
     const auto scale = v->deform_enable_->isChecked()
                            ? factor * v->deform_scale_->value()
                            : 0.;
-    auto pose = frame.locate(geom->GetOutput(), scale, true);
+    const bool relative = geom->relativeShape() &&
+                          v->deform_vector_->currentData() == "U" &&
+                          scale != 0.;
+    auto pose = frame.locate(geom->GetOutput(), scale, true, relative);
+    if (relative && pose && frame.motion == SessionFrame::Single) {
+      if (it.key() == geom->rigidName)
+        pose = frame.reference;
+      else {
+        // Other visible single-node systems keep their own nodal rotation.
+        // Compose it with the inverse rotation at the same display scale.
+        auto current =
+            geom->movingFrame->locate(geom->GetOutput(), scale, true);
+        if (current) {
+          const auto correction = geom->movingFrame->correction(*current);
+          for (auto &axis : pose->basis)
+            correction.rotate(axis.data());
+        }
+      }
+    }
     actor->SetVisibility(pose.has_value());
     if (auto label = vtkBillboardTextActor3D::SafeDownCast(
             state.titles.value(it.key()))) {
@@ -414,6 +432,9 @@ void CaeViewports::createCoordinateSystem() {
         // Pick on the rendered shape but define the system at unit scale.
         if (v->deform_enable_->isChecked()) {
           auto vector = v->deform_vector_->currentData().toString().toUtf8();
+          auto geom = ComplexGeometry::SafeDownCast(v->geom_);
+          if (geom && geom->relativeShape() && vector == "U")
+            vector = ComplexGeometry::relativeU;
           auto u = ComplexGeometry::worldVector(base, vector.constData());
           if (!u) {
             warn("缺少变形变量");

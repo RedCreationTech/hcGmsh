@@ -240,6 +240,7 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
 #ifdef GMP_ENABLE_GMSH_GUI
   space.reset();
   angularSpace.reset();
+  correction.reset();
   nodes.clear();
   if (!movingFrame || movingFrame->system == tensor::System::Cartesian)
     nodes.shrink_to_fit();
@@ -248,8 +249,13 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
     displayAxes.reset();
     angularComponents(surface);
   } else if (movingFrame) {
-    const auto pose =
-        movingFrame->locate(surface, includeDeformation ? 1. : 0., false);
+    auto pose = movingFrame->locate(
+        surface, includeDeformation || !rigidName.isEmpty() ? 1. : 0., false);
+    if (pose && !rigidName.isEmpty()) {
+      correction = movingFrame->correction(*pose);
+      if (!includeDeformation)
+        pose = movingFrame->reference;
+    }
     displayAxes = pose ? tensor::Target(pose->basis) : std::nullopt;
     if (pose && movingFrame->system != tensor::System::Cartesian) {
       space = tensor::Spatial{movingFrame->system, pose->origin, pose->basis,
@@ -306,6 +312,16 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
           contains("P:" + QString::fromUtf8(input->GetName())))
         continue;
       surface->GetFieldData()->AddArray(input);
+      const QString name = QString::fromUtf8(input->GetName());
+      const bool relative = correction && (name == "U" || name == "COORD");
+      vtkSmartPointer<vtkDoubleArray> warp;
+      if (relativeShape() && name == "U") {
+        warp = vtkSmartPointer<vtkDoubleArray>::New();
+        warp->SetName(relativeU);
+        warp->SetNumberOfComponents(3);
+        warp->SetNumberOfTuples(input->GetNumberOfTuples());
+        surface->GetFieldData()->AddArray(warp);
+      }
       vtkNew<vtkDoubleArray> projected;
       projected->SetName(input->GetName());
       projected->SetNumberOfComponents(3);
@@ -313,7 +329,24 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
       for (vtkIdType k = 0; k < input->GetNumberOfTuples(); ++k) {
         double v[3];
         input->GetTuple(k, v);
-        toLocal(nodeAxes(k), v);
+        if (relative) {
+          if (name == "U") {
+            double p[3];
+            surface->GetPoint(k, p);
+            correction->displacement(p, v);
+            if (warp)
+              warp->SetTuple(k, v);
+          } else {
+            correction->restore(v);
+          }
+          // The recovered endpoint is expressed in the original world frame.
+          auto basis = nodeAxes(k);
+          if (includeDeformation)
+            for (auto &axis : basis)
+              correction->rotate(axis.data());
+          toLocal(basis, v);
+        } else
+          toLocal(nodeAxes(k), v);
         projected->SetTuple(k, v);
       }
       points->AddArray(projected);

@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeViewports.h"
+#include <algorithm>
 
 namespace gmp {
 QString CaeXYWorkspace::applyNumericForm(history::NumericForm form) {
@@ -141,11 +142,32 @@ void CaeXYWorkspace::resultOptions(
   include->setObjectName("transformDeformation");
   include->setChecked(saved.includeDeformation);
   box->insertWidget(box->indexOf(systems) + 1, include);
+  using Rigid = SessionFrame::Rigid;
+  auto rigid = new QGroupBox("刚体变换");
+  auto modes = new QVBoxLayout(rigid);
+  auto primary = new QCheckBox("主变量");
+  auto both = new QCheckBox("主变量和变形变量");
+  primary->setObjectName("rigidPrimary");
+  both->setObjectName("rigidBoth");
+  modes->addWidget(primary);
+  modes->addWidget(both);
+  primary->setChecked(saved.rigid == Rigid::Primary);
+  both->setChecked(saved.rigid == Rigid::Both);
+  connect(primary, &QCheckBox::toggled, d, [=](bool on) {
+    if (on)
+      both->setChecked(false);
+  });
+  connect(both, &QCheckBox::toggled, d, [=](bool on) {
+    if (on)
+      primary->setChecked(false);
+  });
+  box->insertWidget(box->indexOf(include) + 1, rigid);
   auto describe = [=] {
     const auto item = systems->currentItem();
     auto key = item ? item->data(Qt::UserRole).toString() : QString();
     const auto frame =
         local.contains(key) ? local.value(key) : available.value(key);
+    rigid->setEnabled(user->isChecked() && frame.motion != SessionFrame::Fixed);
     QString label =
         "默认使用单元局部方向和节点全局方向。星号表示数据库坐标系。";
     if (user->isChecked() && frame.system != tensor::System::Cartesian)
@@ -153,6 +175,9 @@ void CaeXYWorkspace::resultOptions(
               (frame.system == tensor::System::Cylindrical ? "R、θ、Z"
                                                            : "R、θ、φ") +
               "。按节点或形心位置投影，极轴处采用零角方向。";
+    if (rigid->isEnabled())
+      label = "刚体变换消除随动轴的平移和转动。选第二项时，变形变量 U "
+              "同步显示相对位移。";
     if (angular->isChecked())
       label = "适用实数节点场 " + fields.join("、") +
               "。U 显示坐标差，COORD 显示坐标值。θ、φ "
@@ -229,7 +254,11 @@ void CaeXYWorkspace::resultOptions(
         auto row = systems->currentRow();
         displayFrames[source] = {
             row ? systems->item(row)->data(Qt::UserRole).toString() : QString(),
-            axes.at(row), include->isChecked(), angular->isChecked()};
+            axes.at(row), include->isChecked(), angular->isChecked(),
+            !rigid->isEnabled()    ? Rigid::Off
+            : both->isChecked()    ? Rigid::Both
+            : primary->isChecked() ? Rigid::Primary
+                                   : Rigid::Off};
       } else
         displayFrames.remove(source);
     }
@@ -258,7 +287,8 @@ void CaeXYWorkspace::resultOptions(
       d->reject();
   });
   d->resize(transformable ? 328 : 272, d->sizeHint().height());
-  d->move(host->mapToGlobal(QPoint(4, 112)));
+  d->move(host->mapToGlobal(
+      QPoint(4, std::clamp(host->height() - d->height() - 44, 12, 112))));
   d->show();
 }
 

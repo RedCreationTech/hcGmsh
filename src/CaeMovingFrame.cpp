@@ -1,7 +1,9 @@
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include "CaeMovingFrame.h"
 #include "CaeComplexField.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vtkMath.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
@@ -24,6 +26,47 @@ Point cross(const Point &a, const Point &b) {
   return result;
 }
 } // namespace
+tensor::RigidMotion SessionFrame::correction(const Pose &current) const {
+  tensor::RigidMotion result;
+  result.initial = reference.origin;
+  result.current = current.origin;
+  // Basis rows are unit axes in world coordinates: R = B0^T * Bt.
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      for (int k = 0; k < 3; ++k)
+        result.rotation[i][j] += reference.basis[k][i] * current.basis[k][j];
+  return result;
+}
+void tensor::RigidMotion::rotate(double *v) const {
+  const double before[] = {v[0], v[1], v[2]};
+  for (int i = 0; i < 3; ++i)
+    v[i] = vtkMath::Dot(rotation[i].data(), before);
+}
+void tensor::RigidMotion::restore(double *point) const {
+  for (int j = 0; j < 3; ++j)
+    point[j] -= current[j];
+  rotate(point);
+  for (int j = 0; j < 3; ++j)
+    point[j] += initial[j];
+}
+void tensor::RigidMotion::displacement(const double *origin,
+                                       double *delta) const {
+  double scale = 0;
+  for (int j = 0; j < 3; ++j) {
+    const double rest = origin[j] - initial[j];
+    const double shift = current[j] - initial[j];
+    scale =
+        std::max({scale, std::abs(rest), std::abs(shift), std::abs(delta[j])});
+    delta[j] = rest + (delta[j] - shift);
+  }
+  rotate(delta);
+  for (int j = 0; j < 3; ++j) {
+    delta[j] -= origin[j] - initial[j];
+    if (std::abs(delta[j]) <
+        32 * std::numeric_limits<double>::epsilon() * scale)
+      delta[j] = 0.;
+  }
+}
 std::optional<SessionFrame::Pose>
 SessionFrame::through(const std::array<Point, 3> &p, bool circle) {
   Pose pose;
@@ -53,8 +96,10 @@ SessionFrame::through(const std::array<Point, 3> &p, bool circle) {
   }
   return pose;
 }
-std::optional<SessionFrame::Pose>
-SessionFrame::locate(vtkPolyData *surface, double scale, bool projected) const {
+std::optional<SessionFrame::Pose> SessionFrame::locate(vtkPolyData *surface,
+                                                       double scale,
+                                                       bool projected,
+                                                       bool relative) const {
   if (motion == Fixed)
     return reference;
   if (!surface)
@@ -63,7 +108,7 @@ SessionFrame::locate(vtkPolyData *surface, double scale, bool projected) const {
     return projected ? ComplexGeometry::worldVector(surface, name)
                      : surface->GetPointData()->GetArray(name);
   };
-  auto u = vector("U");
+  auto u = vector(relative ? ComplexGeometry::relativeU : "U");
   if (scale != 0 && (!u || u->GetNumberOfComponents() != 3 ||
                      u->GetNumberOfTuples() != surface->GetNumberOfPoints()))
     return {};
