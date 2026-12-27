@@ -36,6 +36,7 @@
 | A30 | P1 [读取历史输出](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm) · [联动视口](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 在三视口筛选公共历史变量，排除一库、组合名称过滤、恢复、另存与绘制。核对场输出仅在有对应变量的视口生效。 | [E07AA 复测](p0-e07aa/verification.md) · 三组归档通过。场输出公共列表属扩展，原生库与双端待核 |
 | A31 | P1 [时间历程](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anmtimehist.htm) · [XY 时间标记](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anmxy.htm) | 确认按帧与按时间的区别、自动增量、指定范围、最近样本和联动排除。单图和叠图分别读时间线与标记。 | [E07AB 复测](p0-e07ab/verification.md) · 秒与毫秒归档通过，换算属扩展，等距与双端待核 |
 | A32 | P1 [结果值筛选](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm) · [平均顺序](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-resaverage.htm) | 在结果选项的计算页切换平均顺序，检查阈值和截面边界。按主变量中的不变量和原始分量筛选节点、单元。 | [E06AN 复测](p0-e06an/verification.md) · 双实例模拟库通过，真实 ODB、壳截面与双端待核 |
+| A33 | P1 [复数形式](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-rescomplexform.htm) · [计算顺序](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptcomplex.htm) | 结果选项切换八种复数形式，按场值筛选节点或单元。区分幅值与包络峰值，检查相位适用项。 | [E06AO 复测](p0-e06ao/verification.md) · 双实例模拟库通过，真实稳态动力学 ODB、谐波动画、近重根和双端待核 |
 
 ## 后续核验范围
 

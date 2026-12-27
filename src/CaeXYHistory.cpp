@@ -71,6 +71,7 @@ void CaeXYWorkspace::resultOptions(
     }
   }
   auto msg = new QLabel;
+  msg->setObjectName("numericFormWarning");
   msg->setWordWrap(true);
   msg->setStyleSheet("color:#a02b1d");
   v->addWidget(msg);
@@ -343,6 +344,12 @@ void CaeXYWorkspace::resultOptions(
     return b;
   };
   auto apply = [=] {
+    if (choices->checkedId() == Form::Phase && !panes->groupAllowsPhase()) {
+      tabs->setCurrentWidget(page);
+      msg->setText("相位角仅适用于复数标量或分量。请先移除各视口显示组中的复数"
+                   "合量和不变量筛选。");
+      return false;
+    }
     if (transformable && host->viewer_->current_file() != source) {
       tabs->setCurrentWidget(transform);
       warning->setText("当前数据库已切换，请重新打开结果选项");
@@ -380,9 +387,13 @@ void CaeXYWorkspace::resultOptions(
         displayFrames[source] = previous;
       tabs->setCurrentWidget(page);
     }
-    if (error.isEmpty() && database.contains("block_instances"))
-      panes->setValueOptions({average->isChecked(), regions->isChecked(),
-                              threshold->value(), after->isChecked()});
+    if (error.isEmpty()) {
+      auto options = panes->valueOptions;
+      if (database.contains("block_instances"))
+        options = {average->isChecked(), regions->isChecked(),
+                   threshold->value(), after->isChecked()};
+      panes->setValueOptions(options);
+    }
     msg->setText(error);
     return error.isEmpty();
   };

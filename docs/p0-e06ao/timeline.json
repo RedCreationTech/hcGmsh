@@ -1,0 +1,146 @@
+{
+  "movie": "E06AO.mp4",
+  "sha256": "0bf4530b12ad502953f426882be2f7f27028ee63acc3a08997e5260e334982fd",
+  "groups": [
+    {
+      "id": "complex_groups",
+      "title": "复数结果值筛选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AO-01",
+      "group": "complex_groups",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06AO-02",
+      "group": "complex_groups",
+      "title": "打开双实例模拟库，选择 Load 步 0.5 的温度场。筛选使用另一场变量",
+      "start": 4.05,
+      "end": 6.45
+    },
+    {
+      "id": "E06AO-03",
+      "group": "complex_groups",
+      "title": "单元 → 结果值 → 场输出。按应力 Mises 幅值 5 筛选，当前实部为 3",
+      "start": 6.45,
+      "end": 17.6
+    },
+    {
+      "id": "E06AO-04",
+      "group": "complex_groups",
+      "title": "结果 → 选项 → 复数形式 → 幅值。实部与虚部的 Mises 为 3 和 4，幅值为 5",
+      "start": 17.6,
+      "end": 21.55
+    },
+    {
+      "id": "E06AO-05",
+      "group": "complex_groups",
+      "title": "相位角仅适用于标量或分量。尝试应用，确认提示并保留原组",
+      "start": 21.55,
+      "end": 26.45
+    },
+    {
+      "id": "E06AO-06",
+      "group": "complex_groups",
+      "title": "改为虚部，原区间不再命中。节点按 Mises 4 筛出西侧首单元八点",
+      "start": 26.45,
+      "end": 39.5
+    },
+    {
+      "id": "E06AO-07",
+      "group": "complex_groups",
+      "title": "指定角度负 90 度与虚部一致。改为 45 度，旧范围不再匹配",
+      "start": 39.5,
+      "end": 47.75
+    },
+    {
+      "id": "E06AO-08",
+      "group": "complex_groups",
+      "title": "先投影再计算 Mises，45 度值为根号 18.5。切到下一帧清空，返回恢复",
+      "start": 47.75,
+      "end": 59.7
+    },
+    {
+      "id": "E06AO-09",
+      "group": "complex_groups",
+      "title": "包络最小值。沿完整周期查找最低 Mises，按约 2.357 筛选",
+      "start": 59.7,
+      "end": 72.05
+    },
+    {
+      "id": "E06AO-10",
+      "group": "complex_groups",
+      "title": "切换最大值和最大绝对值。Mises 非负，两次命中相同的八个点",
+      "start": 72.05,
+      "end": 88.25
+    },
+    {
+      "id": "E06AO-11",
+      "group": "complex_groups",
+      "title": "二维单元矢量的包络峰值为 4。切换到幅值后合量为 5",
+      "start": 88.25,
+      "end": 109.5
+    },
+    {
+      "id": "E06AO-12",
+      "group": "complex_groups",
+      "title": "节点工程剪切为 8 加 6i，幅值为 10。计算 Mises 时剪切只折半一次",
+      "start": 109.5,
+      "end": 122.65
+    },
+    {
+      "id": "E06AO-13",
+      "group": "complex_groups",
+      "title": "切换相位角，主变量仅列分量。按 E12 相位 36.87 度选回首点",
+      "start": 122.65,
+      "end": 137.4
+    },
+    {
+      "id": "E06AO-14",
+      "group": "complex_groups",
+      "title": "恢复幅值。关闭区域边界，先平均再算不变量，局部轴相差 90 度",
+      "start": 137.4,
+      "end": 154.35
+    },
+    {
+      "id": "E06AO-15",
+      "group": "complex_groups",
+      "title": "保留同一规则，改为平均前计算，共享面离开原区间。重新启用区域边界",
+      "start": 154.35,
+      "end": 163.6
+    },
+    {
+      "id": "E06AO-16",
+      "group": "complex_groups",
+      "title": "保存会话 XML，绘制已保存的 Wave，确认当前组已切回首单元",
+      "start": 163.6,
+      "end": 174.25
+    },
+    {
+      "id": "E06AO-17",
+      "group": "complex_groups",
+      "title": "删除活动组后恢复全部单元。重新加载 XML，绘制 Wave 核对首单元",
+      "start": 174.25,
+      "end": 181.05
+    },
+    {
+      "id": "E06AO-18",
+      "group": "complex_groups",
+      "title": "改用实部，Wave 动态清空。恢复幅值后核对模型修订及 MCP 只读会话",
+      "start": 181.05,
+      "end": 189.3
+    },
+    {
+      "id": "E06AO-19",
+      "group": "complex_groups",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 189.3,
+      "end": 194.35
+    }
+  ]
+}

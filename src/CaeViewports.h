@@ -1485,6 +1485,7 @@ public:
   QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
   resultValue::Options valueOptions;
   void setValueOptions(resultValue::Options);
+  bool groupAllowsPhase() const;
   void setupResultGroups(QMenu *, QMenu *);
   void editResultGroup(QString name = {});
   void closeOdbDialog(std::function<void(QString)> detach);

@@ -1,7 +1,7 @@
 #include "../src/CaeActiveFrames.h"
 #include "../src/CaeAnimation.h"
+#include "../src/CaeComplexValue.h"
 #include "../src/CaeHistory.h"
-#include "../src/CaeResultValue.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
 #include "../src/CaeXYOperation.h"
@@ -437,6 +437,38 @@ int main(int argc, char** argv) {
       }
     }
     qInfo("E06M PASS half/full cycles, ten phase projections");
+  }
+  {
+    using namespace resultValue;
+    using Form = history::NumericForm;
+    // Orthogonal normal stresses separate invariant magnitude, a phase
+    // projection and the extrema of the physical sinusoid.
+    const Tensor a{3}, b{0, 4};
+    for (int i : {-1, 0}) {
+      CHECK(complexInvariant(a, b, i, {Form::Real}) == 3.);
+      CHECK(complexInvariant(a, b, i, {Form::Imaginary}) == 4.);
+      CHECK(complexInvariant(a, b, i, {Form::Magnitude}) == 5.);
+      CHECK(std::isnan(complexInvariant(a, b, i, {Form::Phase})));
+      CHECK(std::abs(complexInvariant(a, b, i, {Form::AtAngle, 45.}) -
+                     std::sqrt(i < 0 ? 12.5 : 18.5)) < 1e-10);
+      const double d = i < 0 ? 7 : std::sqrt(193.);
+      for (auto mode : {Form::Maximum, Form::Minimum, Form::AbsMaximum})
+        CHECK(std::abs(complexInvariant(a, b, i, {mode}) -
+                       std::sqrt((25 + (mode == Form::Minimum ? -d : d)) / 2)) <
+              1e-10);
+    }
+    for (int i = 0; i < 7; ++i) {
+      const Tensor x{2, -4, 1, 4, 0, 0}, y{1, -2, .5, 2, 0, 0};
+      CHECK(std::abs(complexInvariant(x, y, i, {Form::AtAngle, -90}) -
+                     invariant(y, i)) < 1e-10);
+      const double peak =
+          std::max(std::abs(invariant(x, i)),
+                   std::abs(invariant({-2, 4, -1, -4, 0, 0}, i)));
+      CHECK(std::abs(complexInvariant(x, y, i, {Form::AbsMaximum}) -
+                     std::hypot(1., .5) * peak) < 1e-9);
+    }
+    qInfo(
+        "E06AO PASS complex forms, vector, seven invariants, non-grid extrema");
   }
   {
     using namespace resultValue;

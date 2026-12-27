@@ -150,7 +150,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "linked_groups",
                               "common_outputs",
                               "time_units",
-                              "invariants"}[scenario],
+                              "invariants",
+                              "complex_groups"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -182,7 +183,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 84   ? "E06AN"
+      qInfo().noquote() << (scenario == 85   ? "E06AO"
+                            : scenario == 84 ? "E06AN"
                             : scenario == 83 ? "E07AB"
                             : scenario == 82 ? "E07AA"
                             : scenario == 81 ? "E06AM"
@@ -646,7 +648,8 @@ $EndElements
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-      scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84) {
+      scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
+      scenario == 85) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -677,7 +680,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
+        root + (scenario == 85   ? "/../docs/p0-e06ao/complex.odb.mock.json"
+                : scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
                 : (scenario == 77 || scenario == 78 || scenario == 79 ||
                    scenario == 80 || scenario == 81)
                     ? "/../docs/p0-e06ai/nodes.odb.mock.json"
@@ -767,7 +771,8 @@ $EndElements
       button("caeClose");
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-        scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84) {
+        scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
+        scenario == 85) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -814,7 +819,8 @@ $EndElements
         closeManager();
       };
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
-          scenario == 80 || scenario == 81 || scenario == 84) {
+          scenario == 80 || scenario == 81 || scenario == 84 ||
+          scenario == 85) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1444,7 +1450,8 @@ $EndElements
           qInfo("cae_ui_e06_picking PASS");
           return;
         }
-        if (scenario == 78 || scenario == 79 || scenario == 84) {
+        if (scenario == 78 || scenario == 79 || scenario == 84 ||
+            scenario == 85) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -1485,7 +1492,7 @@ $EndElements
             wait(590);
             button("resultOptionsOK");
           };
-          if (scenario == 84) {
+          if (scenario == 84 || scenario == 85) {
             auto chooseOrder = [&](bool post, bool boundary, int limit,
                                    bool commit = true) {
               action("resultOptionsAction");
@@ -1518,6 +1525,167 @@ $EndElements
               kind(entity);
               how("结果值");
             };
+            if (scenario == 85) {
+              auto numeric = [&](int mode, double angle = 0.,
+                                 bool reject = false) {
+                action("resultOptionsAction");
+                auto radio = get("numericForm" + QString::number(mode));
+                click(radio, {9, radio->height() / 2});
+                if (mode == 4)
+                  qobject_cast<QDoubleSpinBox *>(get("complexAngle"))
+                      ->setValue(angle);
+                wait(660);
+                button("resultOptionsApply");
+                if (reject) {
+                  check(qobject_cast<QLabel *>(get("numericFormWarning"))
+                            ->text()
+                            .contains("相位角"),
+                        "invalid phase");
+                  wait(1000);
+                }
+                button("resultOptionsCancel");
+              };
+              auto target = [&](double x) {
+                bounds(0, QString::number(x - .0001, 'f', 6),
+                       QString::number(x + .0001, 'f', 6));
+              };
+              auto mises = [&](double x) {
+                openValues("节点");
+                stress("Mises", x);
+                button("resultGroupDismiss");
+              };
+              mark("打开双实例模拟库，选择 Load 步 0.5 "
+                   "的温度场。筛选使用另一场变量");
+              temperature();
+              record("mesh", 0, 40, 36);
+              mark("单元 → 结果值 → 场输出。按应力 Mises 幅值 5 "
+                   "筛选，当前实部为 3");
+              openValues("单元");
+              stress("Mises", 5.);
+              record("real", 0);
+              button("resultGroupSave");
+              name("Wave");
+              button("resultGroupDismiss");
+              mark("结果 → 选项 → 复数形式 → 幅值。实部与虚部的 Mises 为 3 和 "
+                   "4，幅值为 5");
+              numeric(0);
+              record("magnitude", 0, 8, 6);
+              mark("相位角仅适用于标量或分量。尝试应用，确认提示并保留原组");
+              numeric(1, 0, true);
+              record("reject", 0, 8, 6);
+              mark("改为虚部，原区间不再命中。节点按 Mises 4 "
+                   "筛出西侧首单元八点");
+              numeric(3);
+              record("changed", 0);
+              mises(4.);
+              record("imag", 8);
+              mark("指定角度负 90 度与虚部一致。改为 45 度，旧范围不再匹配");
+              numeric(4, -90);
+              record("minus90", 8);
+              numeric(4, 45);
+              record("other", 0);
+              mark("先投影再计算 Mises，45 度值为根号 "
+                   "18.5。切到下一帧清空，返回恢复");
+              mises(std::sqrt(18.5));
+              record("angled", 8);
+              viewer_->set_time_step_index(2);
+              wait();
+              record("later", 0);
+              viewer_->set_time_step_index(1);
+              wait();
+              record("again", 8);
+              mark("包络最小值。沿完整周期查找最低 Mises，按约 2.357 筛选");
+              numeric(5);
+              mises(std::sqrt((25. - std::sqrt(193.)) / 2));
+              record("low", 8);
+              mark("切换最大值和最大绝对值。Mises 非负，两次命中相同的八个点");
+              numeric(6);
+              mises(std::sqrt((25. + std::sqrt(193.)) / 2));
+              record("high", 8);
+              numeric(7);
+              record("absolute", 8);
+              mark("二维单元矢量的包络峰值为 4。切换到幅值后合量为 5");
+              openValues("节点");
+              variable("V · 单元节点", "V · 合量");
+              target(4.);
+              record("vpeak", 8);
+              button("resultGroupDismiss");
+              numeric(0);
+              record("vchange", 0);
+              openValues("节点");
+              variable("V · 单元节点", "V · 合量");
+              target(5.);
+              record("vabs", 8);
+              mark("节点工程剪切为 8 加 6i，幅值为 10。计算 Mises "
+                   "时剪切只折半一次");
+              variable("E · 节点", "E · Mises");
+              target(5 * std::sqrt(3.));
+              record("shear", 1);
+              variable("E · 节点", "E12");
+              target(10.);
+              record("raw", 1);
+              button("resultGroupDismiss");
+              mark("切换相位角，主变量仅列分量。按 E12 相位 36.87 度选回首点");
+              numeric(1);
+              record("phaseChange", 0);
+              openValues("节点");
+              button("groupFieldOutput");
+              chooseList("groupVariables", "S · 单元节点");
+              check(qobject_cast<QListWidget *>(get("groupComponents"))
+                            ->count() == 6,
+                    "phase tensors");
+              chooseList("groupVariables", "V · 单元节点");
+              check(qobject_cast<QListWidget *>(get("groupComponents"))
+                            ->count() == 2,
+                    "phase vectors");
+              chooseList("groupVariables", "E · 节点");
+              chooseList("groupComponents", "E12");
+              wait(600);
+              button("groupFieldOK");
+              target(36.869898);
+              record("phase", 1);
+              button("resultGroupDismiss");
+              mark(
+                  "恢复幅值。关闭区域边界，先平均再算不变量，局部轴相差 90 度");
+              numeric(0);
+              chooseOrder(true, false, 75);
+              mises(std::sqrt(47.75));
+              record("joint", 4);
+              mark("保留同一规则，改为平均前计算，共享面离开原区间。重新启用区"
+                   "域边界");
+              chooseOrder(false, false, 75);
+              record("order", 0);
+              chooseOrder(false, true, 75);
+              mark("保存会话 XML，绘制已保存的 Wave，确认当前组已切回首单元");
+              transfer(true, xml);
+              manager();
+              saved("Wave");
+              button("resultGroupPlot");
+              closeManager();
+              record("saved", 0, 8, 6);
+              drop();
+              mark("删除活动组后恢复全部单元。重新加载 XML，绘制 Wave "
+                   "核对首单元");
+              transfer(false, xml);
+              manager();
+              saved("Wave");
+              button("resultGroupPlot");
+              closeManager();
+              record("xml", 0, 8, 6);
+              mark("改用实部，Wave 动态清空。恢复幅值后核对模型修订及 MCP "
+                   "只读会话");
+              numeric(2);
+              record("xmlReal", 0);
+              numeric(0);
+              record("final", 0, 8, 6);
+              check(fileText(path) == fileText(fixture) && initial.size() == 1,
+                    "source unchanged");
+              checkMcpFrame();
+              qInfo("E06AO PASS eight complex forms, two-component vector, "
+                    "engineering shear, phase guard, averaging, XML and MCP");
+              qInfo("cae_ui_e06_complex_groups PASS");
+              return;
+            }
             mark("选 Load 步 0.5 的温度场。创建显示组，单元 → 结果值 → 场输出");
             temperature();
             record("mesh", 0, 40, 36);

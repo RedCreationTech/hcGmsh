@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeNumericForm.h"
 #include <QJsonObject>
 #include <QSet>
 #include <QString>
@@ -62,6 +63,7 @@ bool connectedNodes(const CaeOdbReader &odb, const QSet<QString> &elements,
                     QSet<QString> &members);
 bool valid(const QString &rule);
 bool evaluate(const CaeOdbReader &odb, const QString &rule, int frame,
-              const Options &options, QSet<QString> &members);
+              const Options &options, history::NumericForm form,
+              QSet<QString> &members);
 } // namespace resultValue
 } // namespace gmp

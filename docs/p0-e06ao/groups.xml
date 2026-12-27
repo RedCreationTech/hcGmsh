@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Wave">
+        <member>R:{&quot;component&quot;:-2,&quot;field&quot;:&quot;C:S&quot;,&quot;invariant&quot;:&quot;MISES&quot;,&quot;max&quot;:5.0001,&quot;min&quot;:4.9999,&quot;mode&quot;:0,&quot;nodes&quot;:false}</member>
+    </group>
+</gmp-display-groups>

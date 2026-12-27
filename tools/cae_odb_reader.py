@@ -747,9 +747,11 @@ def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
         return [array("d", (value for i, value in enumerate(col)
                             for _ in range(offsets[i+1]-offsets[i]))) for col in frame_values]
     width = max(1, len(spec[1]))
+    stride = 3 if spec[2] else width
+    size = stride * (2 if spec[3] else 1)
     # The directions of extrapolated contributions need not coincide with
     # the centroid directions. Keep the first two local axes for each corner.
-    values = [array("d", [0.]) * offsets[-1] for _ in range(width + (6 if spec[4] else 0))]
+    values = [array("d", [0.]) * offsets[-1] for _ in range(size + (6 if spec[4] else 0))]
     seen = bytearray(offsets[-1])
     for n, item in enumerate(field.getSubset(position=ELEMENT_NODAL, readOnly=True).values):
         if n % 16384 == 0:
@@ -765,14 +767,17 @@ def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
             axes = check_axes(getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None),
                               (owner, item.elementLabel, item.nodeLabel))
             for k in range(6):
-                values[width+k][position] = axes[k//3][k%3]
-        data = item.dataDouble if double else item.data
-        if not hasattr(data, "__len__"):
-            data = (data,)
-        if len(data) != width or not all(map(math.isfinite, data)):
-            raise ValueError("Invalid contribution")
-        for j, value in enumerate(data):
-            values[j][position] = value
+                values[size+k][position] = axes[k//3][k%3]
+        parts = [item.dataDouble if double else item.data]
+        if spec[3]:
+            parts.append(item.conjugateDataDouble if double else item.conjugateData)
+        for part, data in enumerate(parts):
+            if not hasattr(data, "__len__"):
+                data = (data,)
+            if len(data) != width or not all(map(math.isfinite, data)):
+                raise ValueError("Invalid contribution")
+            for j, value in enumerate(data):
+                values[part * stride + j][position] = value
     if not all(seen):
         raise ValueError("Missing nodal contributions")
     return values
@@ -846,9 +851,10 @@ def convert(odb, target, deck=None):
             for name, spec in specs.items():
                 vals = field_data(frame.fieldOutputs[name], spec, nodes if spec[0] else cells)
                 point, labels, vector, complex_field, tensor = spec
-                if not complex_field and name not in unavailable:
+                if name not in unavailable:
                     key = ("P:" if point else "C:") + name
-                    entry = catalog.setdefault(key, dict(labels=labels, vector=vector, tensor=bool(tensor), offsets=[]))
+                    entry = catalog.setdefault(key, dict(labels=labels, vector=vector, tensor=bool(tensor),
+                                                         complex=complex_field, offsets=[]))
                     if tensor:
                         prefix, entry["engineering"] = tensor
                         entry["order"] = [labels.index(prefix + suffix)

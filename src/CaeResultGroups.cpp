@@ -40,6 +40,17 @@ QListWidget *items(QString name) {
 class ValuePanel final : public QWidget {
   QJsonObject fields;
   QLabel *caption;
+  CaeXYWorkspace *workspace;
+  bool phaseOnly(const QString &key) const {
+    return fields[key].toObject()["complex"].toBool() &&
+           workspace->numericForm().mode == history::NumericForm::Phase;
+  }
+  void updateCaption() {
+    auto name = description(field, component);
+    if (fields[field].toObject()["complex"].toBool())
+      name += " · " + workspace->numericForm().label();
+    caption->setText(name);
+  }
   QString field;
   int component = 0;
   QComboBox *mode;
@@ -89,11 +100,12 @@ class ValuePanel final : public QWidget {
         if (key == field && component == i)
           components->setCurrentItem(row);
       };
-      if (info["vector"].toBool())
+      if (!phaseOnly(key) && info["vector"].toBool())
         add(-1);
       auto supported = info["invariants"].toArray();
       for (int i = 0; i < int(std::size(resultValue::invariants)); ++i)
-        if (supported.contains(QString::fromLatin1(resultValue::invariants[i])))
+        if (!phaseOnly(key) &&
+            supported.contains(QString::fromLatin1(resultValue::invariants[i])))
           add(-2 - i);
       for (int i = 0; i < std::max(1, int(info["labels"].toArray().size()));
            ++i)
@@ -102,6 +114,7 @@ class ValuePanel final : public QWidget {
         components->setCurrentRow(0);
     };
     connect(variables, &QListWidget::currentRowChanged, dialog, update);
+    connect(workspace, &CaeXYWorkspace::numericFormChanged, dialog, update);
     variables->setCurrentRow(fields.keys().indexOf(field));
     auto actions = new QHBoxLayout;
     layout->addLayout(actions);
@@ -110,7 +123,7 @@ class ValuePanel final : public QWidget {
         return;
       field = variables->currentItem()->data(Qt::UserRole).toString();
       component = components->currentItem()->data(Qt::UserRole).toInt();
-      caption->setText(description(field, component));
+      updateCaption();
       dialog->accept();
     });
     control(actions, "取消", "groupFieldCancel", [=] { dialog->reject(); });
@@ -119,8 +132,9 @@ class ValuePanel final : public QWidget {
   }
 
 public:
-  ValuePanel(QJsonObject catalog, QString current, int index)
-      : fields(catalog) {
+  ValuePanel(QJsonObject catalog, QString current, int index,
+             CaeXYWorkspace *repo)
+      : fields(catalog), workspace(repo) {
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     auto line = new QHBoxLayout;
@@ -131,7 +145,14 @@ public:
                    index < info["labels"].toArray().size())
                       ? index
                       : -1;
-    caption = new QLabel(description(field, component));
+    caption = new QLabel;
+    auto refresh = [this] {
+      if (component < 0 && phaseOnly(field))
+        component = 0;
+      updateCaption();
+    };
+    refresh();
+    connect(workspace, &CaeXYWorkspace::numericFormChanged, this, refresh);
     caption->setObjectName("groupValueName");
     caption->setWordWrap(true);
     line->addWidget(caption, 1);
@@ -506,6 +527,31 @@ void CaeViewports::refreshValueGroup(VtkViewer *v) {
     displayResultGroup(v, plot);
 }
 
+bool CaeViewports::groupAllowsPhase() const {
+  for (auto it = groupPlots.cbegin(); it != groupPlots.cend(); ++it) {
+    if (it->all)
+      continue;
+    const auto odb = odbFiles.value(it.key()->current_file());
+    if (!odb)
+      continue;
+    const auto fields = odb->elements["value_fields"].toObject();
+    const auto members = definitions(*it);
+    if (!hasRules(members))
+      continue;
+    for (auto token : expression(members))
+      for (auto term : token.toArray()) {
+        const auto key = term.toString();
+        if (!key.startsWith("R:"))
+          continue;
+        const auto rule = QJsonDocument::fromJson(key.mid(2).toUtf8()).object();
+        if (rule["component"].toInt() < 0 &&
+            fields[rule["field"].toString()].toObject()["complex"].toBool())
+          return false;
+      }
+  }
+  return true;
+}
+
 void CaeViewports::setValueOptions(resultValue::Options next) {
   valueOptions = next;
   for (auto v : groupPlots.keys())
@@ -533,9 +579,9 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
     for (const auto &term : terms) {
       if (!term.startsWith("R:"))
         continue;
-      if (!odb ||
-          !resultValue::evaluate(*odb, term, v->current_time_step_index(),
-                                 valueOptions, out.items))
+      if (!odb || !resultValue::evaluate(
+                      *odb, term, v->current_time_step_index(), valueOptions,
+                      w->cae_xy_->numericForm(), out.items))
         return false;
       out.explicitNodes |= QJsonDocument::fromJson(term.mid(2).toUtf8())
                                .object()["nodes"]
@@ -812,7 +858,7 @@ void CaeViewports::editResultGroup(QString editing) {
   const auto catalog = elements["value_fields"].toObject();
   auto values =
       new ValuePanel(catalog, v->array_combo_->currentData().toString(),
-                     v->result_viewport_->primary_component());
+                     v->result_viewport_->primary_component(), w->cae_xy_);
   right->addWidget(values);
   auto filter = new QLineEdit;
   filter->setObjectName("resultGroupFilter");

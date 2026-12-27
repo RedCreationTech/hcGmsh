@@ -1,5 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
-#include "CaeResultValue.h"
+#include "CaeComplexValue.h"
 #include "CaeOdbReader.h"
 #include <QBitArray>
 #include <QFile>
@@ -37,17 +37,19 @@ Tensor transform(const Tensor &t, const double r[3][3], bool toWorld) {
   return {b[0][0], b[1][1], b[2][2], b[0][1], b[0][2], b[1][2]};
 }
 struct NodalMean {
-  Tensor sum{};
+  Tensor sum{}, imaginary{};
   double scalar = 0;
   double basis[3][3]{};
   int count = 0;
-  void add(const Tensor &value) {
-    for (int j = 0; j < 6; ++j)
+  void add(const Tensor &value, const Tensor &imag) {
+    for (int j = 0; j < 6; ++j) {
       sum[j] += value[j];
+      imaginary[j] += imag[j];
+    }
     ++count;
   }
-  Tensor mean() const {
-    auto out = sum;
+  Tensor mean(bool imag = false) const {
+    auto out = imag ? imaginary : sum;
     for (auto &v : out)
       v /= count;
     return out;
@@ -165,7 +167,8 @@ bool valid(const QString &key) { return Rule{}.parse(key); }
 // values are in the original ODB connectivity order before VTK surface
 // extraction.
 bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
-              const Options &options, QSet<QString> &members) {
+              const Options &options, history::NumericForm form,
+              QSet<QString> &members) {
   Rule rule;
   if (!rule.parse(key))
     return false;
@@ -202,8 +205,13 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       !point && options.average && (options.after || options.threshold > 0);
   const bool isTensor = variable["tensor"].toBool();
   const bool engineering = variable["engineering"].toBool();
+  const bool paired = variable["complex"].toBool();
+  if (!paired)
+    form = {};
+  if (rule.component < 0 && form.mode == history::NumericForm::Phase)
+    return false;
   const bool meanFirst =
-      average && options.after && (isTensor || rule.component == -1);
+      average && options.after && (paired || isTensor || rule.component == -1);
   if (rule.component >= width ||
       (rule.component == -1 && !variable["vector"].toBool()) ||
       (rule.scalar >= 0 &&
@@ -212,37 +220,61 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
     return false;
 
   QVector<double> values;
-  std::array<QVector<double>, 12> columns;
+  const int stride = variable["vector"].toBool() ? 3 : width;
+  auto readPair = [&](int index, QVector<double> &re, QVector<double> &im) {
+    return readValues(input, offset + 8LL * index * n, n, re) &&
+           (!paired ||
+            readValues(input, offset + 8LL * (index + stride) * n, n, im));
+  };
+  std::array<QVector<double>, 6> real, imag, axes;
   int physical = -1;
-  auto tensorAt = [&](qsizetype k) {
-    Tensor t;
-    for (int j = 0; j < 6; ++j)
-      t[j] = columns[j][k] * (engineering && j >= 3 ? .5 : 1.);
+  auto sample = [&](qsizetype k, bool imaginary) {
+    Tensor t{};
+    if (!imaginary || paired) {
+      const auto &data = imaginary ? imag : real;
+      for (int j = 0; j < width; ++j)
+        t[j] = data[j][k] * (engineering && j >= 3 ? .5 : 1.);
+    }
     return t;
   };
-  if (rule.component >= 0 && !meanFirst) {
-    if (!readValues(input, offset + 8LL * rule.component * n, n, values))
+  const bool direct = meanFirst && !isTensor && rule.component >= 0;
+  if (direct) {
+    if (!readPair(rule.component, real[0], imag[0]))
       return false;
+    physical = 0;
+    width = 1;
+  } else if (rule.component >= 0 && !meanFirst) {
+    QVector<double> other;
+    if (!readPair(rule.component, values, other))
+      return false;
+    if (paired)
+      for (qsizetype k = 0; k < n; ++k) {
+        values[k] = form.value({values[k], other[k]});
+        if (!std::isfinite(values[k]))
+          return false;
+      }
   } else {
     auto order = variable["order"].toArray();
     if (isTensor ? width != 6 || order.size() != 6 : width > 3)
       return false;
-    for (int j = 0; j < width + (isTensor && meanFirst ? 6 : 0); ++j) {
-      int index = isTensor && j < 6 ? order.at(j).toInt(-1) : j;
-      if (index < 0 || (j < width && index >= width) ||
-          !readValues(input, offset + 8LL * index * n, n, columns[j]))
+    for (int j = 0; j < width; ++j) {
+      int index = isTensor ? order.at(j).toInt(-1) : j;
+      if (index < 0 || index >= width || !readPair(index, real[j], imag[j]))
         return false;
       if (index == rule.component)
         physical = j;
+      if (isTensor && meanFirst &&
+          !readValues(input, offset + 8LL * ((paired ? 12 : 6) + j) * n, n,
+                      axes[j]))
+        return false;
     }
     if (rule.component >= 0 && physical < 0)
       return false;
     if (!meanFirst) {
       values.resize(n);
       for (qsizetype k = 0; k < n; ++k) {
-        values[k] = isTensor ? invariant(tensorAt(k), rule.scalar)
-                             : std::hypot(columns[0][k], columns[1][k],
-                                          width == 3 ? columns[2][k] : 0.);
+        values[k] = complexInvariant(sample(k, false), sample(k, true),
+                                     rule.scalar, form);
         if (!std::isfinite(values[k]))
           return false;
       }
@@ -297,20 +329,20 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
             if (isTensor) {
               double r[3][3];
               for (int k = 0; k < 6; ++k)
-                r[k / 3][k % 3] = columns[6 + k][pos];
+                r[k / 3][k % 3] = axes[k][pos];
               vtkMath::Normalize(r[0]);
               vtkMath::Cross(r[0], r[1], r[2]);
               if (!vtkMath::Normalize(r[2]))
                 return false;
               vtkMath::Cross(r[2], r[0], r[1]);
-              mean.add(transform(tensorAt(pos), r, true));
+              mean.add(transform(sample(pos, false), r, true),
+                       transform(sample(pos, true), r, true));
               if (physical >= 0)
                 for (int k = 0; k < 3; ++k)
                   for (int l = 0; l < 3; ++l)
                     mean.basis[k][l] += r[k][l];
             } else
-              mean.add({columns[0][pos], columns[1][pos],
-                        components.size() == 3 ? columns[2][pos] : 0.});
+              mean.add(sample(pos, false), sample(pos, true));
           } else if (average) {
             ranges[region].add(values[pos]);
             contributions[(quint64(region) << 32) | node].add(values[pos]);
@@ -320,20 +352,21 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
     }
     // Reduce once per (region,node), not once for each adjacent element.
     for (auto &mean : means) {
-      auto m = mean.mean();
+      auto m = mean.mean(), im = mean.mean(true);
       double scalar;
-      if (!isTensor)
-        scalar = std::hypot(m[0], m[1], m[2]);
-      else if (rule.scalar >= 0)
-        scalar = invariant(m, rule.scalar);
+      if (rule.component < 0)
+        scalar = complexInvariant(m, im, rule.scalar, form);
       else {
-        // Project the mean of the local bases onto a proper rotation.
-        double q[4], r[3][3];
-        vtkMath::Matrix3x3ToQuaternion(mean.basis, q);
-        vtkMath::QuaternionToMatrix3x3(q, r);
-        scalar = transform(m, r, false)[physical];
-        if (engineering && physical >= 3)
-          scalar *= 2;
+        if (isTensor) {
+          // Both halves share the same mean local basis.
+          double q[4], r[3][3];
+          vtkMath::Matrix3x3ToQuaternion(mean.basis, q);
+          vtkMath::QuaternionToMatrix3x3(q, r);
+          m = transform(m, r, false);
+          im = transform(im, r, false);
+        }
+        const double factor = engineering && physical >= 3 ? 2. : 1.;
+        scalar = form.value({factor * m[physical], factor * im[physical]});
       }
       if (!std::isfinite(scalar))
         return false;
