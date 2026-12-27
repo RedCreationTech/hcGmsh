@@ -286,6 +286,30 @@ void CaeXYWorkspace::resultOptions(
     tabs->addTab(transform, "变换");
   else
     transform->hide();
+  auto computation = new QWidget(tabs);
+  auto form = new QFormLayout(computation);
+  auto average = new QCheckBox("在节点处平均单元输出");
+  average->setObjectName("resultAverage");
+  auto regions = new QCheckBox("使用区域边界（截面）");
+  regions->setObjectName("resultRegions");
+  auto threshold = new QSpinBox;
+  threshold->setObjectName("resultThreshold");
+  threshold->setRange(0, 100);
+  average->setChecked(panes->valueOptions.average);
+  regions->setChecked(panes->valueOptions.boundaries);
+  threshold->setValue(panes->valueOptions.threshold);
+  form->addRow(average);
+  form->addRow(regions);
+  form->addRow("平均阈值 (%)", threshold);
+  form->addRow(new QLabel("用于显示组的结果值筛选，先计算标量再平均。"));
+  for (QWidget *item : QList<QWidget *>{regions, threshold}) {
+    item->setEnabled(average->isChecked());
+    connect(average, &QCheckBox::toggled, item, &QWidget::setEnabled);
+  }
+  if (database.contains("block_instances"))
+    tabs->addTab(computation, "计算");
+  else
+    computation->hide();
   auto buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel);
@@ -335,6 +359,9 @@ void CaeXYWorkspace::resultOptions(
         displayFrames[source] = previous;
       tabs->setCurrentWidget(page);
     }
+    if (error.isEmpty() && database.contains("block_instances"))
+      panes->setValueOptions(
+          {average->isChecked(), regions->isChecked(), threshold->value()});
     msg->setText(error);
     return error.isEmpty();
   };

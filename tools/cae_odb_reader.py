@@ -59,6 +59,7 @@ class Exodus:
     def __init__(self, dims, count):
         self.dims = dict(time_step=0, len_name=65, len_string=33, num_dim=3, **dims)
         self.count = count
+        self.connectivity = []
         self.fixed = []
         self.timed = []
 
@@ -82,6 +83,8 @@ class Exodus:
             data = packed(code, values)
         if len(data) != length:
             raise ValueError("Array size mismatch: " + variable)
+        if variable.startswith("connect"):
+            self.connectivity.append(len(self.fixed))
         self.fixed.append((head, length, pad(data)))
 
     def write(self, stream, frames):
@@ -94,7 +97,9 @@ class Exodus:
                              title="GMP ODB read-only session"))
         header += integer(11, len(arrays))
         offset = len(header) + sum(len(h) + 8 for h, _, _ in arrays)
+        self.offsets = []
         for h, length, _ in arrays:
+            self.offsets.append(offset)
             header += h + struct.pack(">Q", offset)
             offset += (length + 3) & ~3
         stream.write(header)
@@ -734,6 +739,37 @@ def nodal_directions(assembly, deck, index, points, files):
     return axes, sum(used), ""
 
 
+def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
+    """Return contributions in connectivity order, never a centroid substitute for IP data."""
+    from abaqusConstants import ELEMENT_NODAL
+    locations = {str(loc.position) for loc in field.locations}
+    if locations == {"CENTROID"}:
+        return [array("d", (value for i, value in enumerate(col)
+                            for _ in range(offsets[i+1]-offsets[i]))) for col in frame_values]
+    width = max(1, len(spec[1]))
+    values = [array("d", [0.]) * offsets[-1] for _ in range(width)]
+    seen = bytearray(offsets[-1])
+    for n, item in enumerate(field.getSubset(position=ELEMENT_NODAL, readOnly=True).values):
+        if n % 16384 == 0:
+            check_cancel()
+        owner = item.instance.name
+        index = cells[owner, item.elementLabel]
+        position = offsets[index] + blocks[index].index(nodes[owner, item.nodeLabel]+1)
+        if seen[position] or str(item.position) != "ELEMENT_NODAL":
+            raise ValueError("Ambiguous contribution")
+        seen[position] = 1
+        data = item.dataDouble if str(item.precision) == "DOUBLE_PRECISION" else item.data
+        if not hasattr(data, "__len__"):
+            data = (data,)
+        if len(data) != width or not all(map(math.isfinite, data)):
+            raise ValueError("Invalid contribution")
+        for j, value in enumerate(data):
+            values[j][position] = value
+    if not all(seen):
+        raise ValueError("Missing nodal contributions")
+    return values
+
+
 def convert(odb, target, deck=None):
     nodes, points, blocks, cells, types = mesh(odb)
     frames, steps = timeline(odb)
@@ -786,19 +822,48 @@ def convert(odb, target, deck=None):
             for j in range(1, len(blocks) + 1):
                 db.var("vals_elem_var%deb%d" % (i, j), "time_step num_el_in_blk%d" % j)
 
+    # Read the complete current frame, not just the current VTK display group.
+    # Nodal values and topology use the existing CDF offsets. Only element-node
+    # contributions need separate storage, local to this read-only ODB session.
+    links = [conn for block in blocks.values() for _, conn in block]
+    offsets = [0]
+    for conn in links:
+        offsets.append(offsets[-1]+len(conn))
+    catalog, unavailable = {}, set()
+
     def records():
         for i, frame in enumerate(frames):
             check_cancel()
             row, extra = [[float(i)]], []
             for name, spec in specs.items():
                 vals = field_data(frame.fieldOutputs[name], spec, nodes if spec[0] else cells)
+                point, labels, vector, complex_field, tensor = spec
+                if not complex_field and name not in unavailable:
+                    key = ("P:" if point else "C:") + name
+                    entry = catalog.setdefault(key, dict(labels=labels, vector=vector, tensor=bool(tensor), offsets=[]))
+                    if point:
+                        entry["offsets"].append(f.tell()+8+len(row[1:])*8*len(nodes))
+                    else:
+                        try:
+                            rows = extrapolated(frame.fieldOutputs[name], spec, cells, links, nodes, offsets, vals)
+                        except InterruptedError:
+                            raise
+                        except Exception:
+                            # Some ODBs cannot extrapolate this field. Keep the
+                            # normal plot available but do not offer bad bounds.
+                            unavailable.add(name)
+                            del catalog[key]
+                        else:
+                            entry["offsets"].append(contributions.tell())
+                            for col in rows:
+                                contributions.write(packed("d", col))
                 if spec[0]:
                     row.extend(vals)
                 else:
                     extra.extend(col[s] for col in vals for s in slices)
             yield row + directions + extra
 
-    with target.open("xb") as f:
+    with target.open("xb") as f, target.with_suffix(".contributions").open("xb") as contributions:
         db.write(f, records())
     return dict(steps=steps, nodal_count=count, nodal_error=error, deck_files=files,
                 tensor_fields=[k for k, v in specs.items() if v[4]],
@@ -807,6 +872,9 @@ def convert(odb, target, deck=None):
                                 if k in ("U", "COORD") and v[0] and v[2] and not v[3]],
                 systems=datum_systems(odb.rootAssembly),
                 elements=dict(display_elements(odb, blocks, cells, types),
+                              value_fields=catalog,
+                              connectivity=[[db.offsets[j], len(block[0][1])]
+                                            for j, block in zip(db.connectivity, blocks.values())],
                               **display_nodes(odb.rootAssembly, nodes)),
                 block_instances=[owner for owner, _ in blocks],
                 instances=list(odb.rootAssembly.instances.keys()),

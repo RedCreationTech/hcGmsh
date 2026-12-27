@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<gmp-display-groups version="1">
+    <group name="Band">
+        <member>R:{&quot;component&quot;:0,&quot;field&quot;:&quot;P:TEMP&quot;,&quot;max&quot;:312,&quot;min&quot;:310,&quot;mode&quot;:0,&quot;nodes&quot;:true}</member>
+    </group>
+    <group name="Shared">
+        <member>R:{&quot;component&quot;:0,&quot;field&quot;:&quot;C:PRESS&quot;,&quot;max&quot;:10.51,&quot;min&quot;:10.49,&quot;mode&quot;:0,&quot;nodes&quot;:false}</member>
+    </group>
+</gmp-display-groups>

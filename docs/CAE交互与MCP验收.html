@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06ai/E06AI.mp4">E06AI　节点与单元混合显示</a><small><a href="p0-e06ai/index.html" aria-label="E06AI 分章播放">分章播放</a></small></span><span><a href="p0-e06ah/E06AH.mp4">E06AH　结果单元筛选与显示组</a><small><a href="p0-e06ah/index.html" aria-label="E06AH 分章播放">分章播放</a></small></span><span><a href="p0-e06ag/E06AG.mp4">E06AG　结果显示组与会话保存</a><small><a href="p0-e06ag/index.html" aria-label="E06AG 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06aj/E06AJ.mp4">E06AJ　按结果值筛选节点和单元</a><small><a href="p0-e06aj/index.html" aria-label="E06AJ 分章播放">分章播放</a></small></span><span><a href="p0-e06ai/E06AI.mp4">E06AI　节点与单元混合显示</a><small><a href="p0-e06ai/index.html" aria-label="E06AI 分章播放">分章播放</a></small></span><span><a href="p0-e06ah/E06AH.mp4">E06AH　结果单元筛选与显示组</a><small><a href="p0-e06ah/index.html" aria-label="E06AH 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -551,6 +551,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06ai/index.html#E06AI-01">E06AI 00:00.00～01:47.20</a> 准备有独立节点及同号节点的双实例库。实录使用模拟库</td>
 <td><a href="p0-e06ai/verification.md">复测与读数</a>核对相交和替换的差别、按实例和集合选择、独立点温度、单元移除后的五点保留、独立视口及重排后节点匹配。记录两端遮挡、缩放与空集行为</td>
 </tr>
+<tr>
+<td>101</td>
+<td>按 <a href="p0-e06aj/index.html#E06AJ-01">E06AJ 00:00.00～01:53.20</a> 准备双实例、多帧、跨截面的真实 ODB。实录使用模拟库</td>
+<td>参照<a href="p0-e06aj/verification.md">复测与读数</a>记录两端隐藏实例命中、范围端点、不同主变量、空组、换帧及 XML 重载。另查共享节点外推值、分区、阈值等于相对差值时的处理和大库耗时</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -567,7 +572,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～100 逐行复制</td>
+<td>01～101 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -904,7 +909,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06ah/E06AH.mp4">整片播放</a>　<a href="p0-e06ah/timeline.json">时间索引</a></small></article><article><span>E06AI</span><h2>节点与单元混合显示</h2>
         <small>1 章　·　18 段　·　约 01:47</small>
         <p>按标签和集合筛选节点，核对独立节点、移除单元、换帧和重排后的显示组。</p><a href="p0-e06ai/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06ai/E06AI.mp4">整片播放</a>　<a href="p0-e06ai/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06ai/E06AI.mp4">整片播放</a>　<a href="p0-e06ai/timeline.json">时间索引</a></small></article><article><span>E06AJ</span><h2>按结果值筛选节点和单元</h2>
+        <small>1 章　·　18 段　·　约 01:53</small>
+        <p>核对隐藏实例、区间端点、切帧、共享面外推与节点平均、空组及 XML 重载。</p><a href="p0-e06aj/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06aj/E06AJ.mp4">整片播放</a>　<a href="p0-e06aj/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1428,6 +1436,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按实例标签、实例与装配节点集筛选，区分相连节点和主动选入的节点。模拟库 26 个状态，269 条节点和 64 条网格点读数。核对独立节点、混选、三种顺序同时反转、视口和 MCP。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06aj/index.html">E06AJ 实录</a> · <a href="p0-e06aj/verification.md">复测</a></td>
+<td>按完整帧的结果值筛选节点或单元，含四种范围条件、共享节点外推和截面边界、平均阈值、动态空组与 XML。模拟库核对 24 个状态、384 个外推值及 MCP。</td>
+</tr>
+<tr>
 <td>E07</td>
 <td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
 <td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
@@ -1625,7 +1638,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向、积分点与截面点、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、按结果值选择、表面选择、重叠指派与复合铺层筛选、分组样式和视口拾取、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向、积分点与截面点、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的复数与张量不变量、变换坐标、复杂平均分区和布尔组合、表面选择、重叠指派与复合铺层筛选、分组样式和视口拾取、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -1796,6 +1809,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm">节点选择</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgpcreateboolean.htm">相连节点规则</a></td>
 <td>工具 → 显示组 → 创建 → 节点。按标签、集合及所有节点筛选，检查主动选入的节点在单元移除后仍保留。</td>
 <td><a href="p0-e06ai/verification.md">E06AI 复测</a> · 模拟库通过，混合拓扑、视口拾取及双端待核</td>
+</tr>
+<tr>
+<td>A26</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-dgphlpselect.htm">结果值筛选</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resconceptaverage.htm">节点平均</a></td>
+<td>工具 → 显示组 → 创建 → 节点或单元 → 结果值。跨隐藏实例筛选，按截面和平均阈值检查共享节点。</td>
+<td><a href="p0-e06aj/verification.md">E06AJ 复测</a> · 实数分量、矢量合量模拟库通过，复杂分区与真实双端待核</td>
 </tr>
 </tbody>
 </table>

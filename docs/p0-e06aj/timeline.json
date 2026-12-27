@@ -1,0 +1,139 @@
+{
+  "movie": "E06AJ.mp4",
+  "sha256": "bb319da6af35a309c3383aeeb2dabc771e99d70cbc369e47cbb40b9240d903d6",
+  "groups": [
+    {
+      "id": "values",
+      "title": "结果值筛选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AJ-01",
+      "group": "values",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.95
+    },
+    {
+      "id": "E06AJ-02",
+      "group": "values",
+      "title": "Load 步 0.5。选 TEMP，先只显示西侧实例 West-1",
+      "start": 3.95,
+      "end": 9.25
+    },
+    {
+      "id": "E06AJ-03",
+      "group": "values",
+      "title": "节点 → 结果值 → 范围内。310 到 312 包含端点，隐藏的东侧也有两点命中",
+      "start": 9.25,
+      "end": 13.4
+    },
+    {
+      "id": "E06AJ-04",
+      "group": "values",
+      "title": "最小值改成 315，高于最大值。保留四点，修正后保存为 Band",
+      "start": 13.4,
+      "end": 19.3
+    },
+    {
+      "id": "E06AJ-05",
+      "group": "values",
+      "title": "切至 Load 步 1.0，按相同范围重算为三点。返回 0.5",
+      "start": 19.3,
+      "end": 22.2
+    },
+    {
+      "id": "E06AJ-06",
+      "group": "values",
+      "title": "节点 → 结果值 → 范围外。排除刚才四点，显示其余 38 点",
+      "start": 22.2,
+      "end": 27.1
+    },
+    {
+      "id": "E06AJ-07",
+      "group": "values",
+      "title": "大于 330 只剩东侧独立节点。小于 293 则为三个相连节点",
+      "start": 27.1,
+      "end": 31.9
+    },
+    {
+      "id": "E06AJ-08",
+      "group": "values",
+      "title": "场输出改用 U3 分量筛选 0.25 到 0.275。四个点仍按 TEMP 着色",
+      "start": 31.9,
+      "end": 38.4
+    },
+    {
+      "id": "E06AJ-09",
+      "group": "values",
+      "title": "改用位移合量。大于 0.5 有一点，大于 1 为空组",
+      "start": 38.4,
+      "end": 46.85
+    },
+    {
+      "id": "E06AJ-10",
+      "group": "values",
+      "title": "单元 → 结果值。若任一节点温度为 291，保留该单元",
+      "start": 46.85,
+      "end": 53.9
+    },
+    {
+      "id": "E06AJ-11",
+      "group": "values",
+      "title": "按 PRESS 筛选 10.49 到 10.51。共享面分属两个截面，默认不跨界平均，保存空组 Shared",
+      "start": 53.9,
+      "end": 62.3
+    },
+    {
+      "id": "E06AJ-12",
+      "group": "values",
+      "title": "结果 → 选项 → 计算。关闭区域边界，阈值 75%。共享面平均为 10.5，两侧单元均命中",
+      "start": 62.3,
+      "end": 66.45
+    },
+    {
+      "id": "E06AJ-13",
+      "group": "values",
+      "title": "关闭平均，分别比较 10.25 和 10.75。两者都在范围外",
+      "start": 66.45,
+      "end": 70.3
+    },
+    {
+      "id": "E06AJ-14",
+      "group": "values",
+      "title": "重新启用平均。阈值 1% 时不合并，100% 时恢复两个单元",
+      "start": 70.3,
+      "end": 77.55
+    },
+    {
+      "id": "E06AJ-15",
+      "group": "values",
+      "title": "切至下一帧，无命中。返回原帧，两单元和温度图例恢复",
+      "start": 77.55,
+      "end": 80.45
+    },
+    {
+      "id": "E06AJ-16",
+      "group": "values",
+      "title": "同一 PRESS 条件用于节点，只显示共享面的四个点",
+      "start": 80.45,
+      "end": 88.75
+    },
+    {
+      "id": "E06AJ-17",
+      "group": "values",
+      "title": "将 Band 和 Shared 保存到 XML。删除后重载，分别绘制四点与两个单元",
+      "start": 88.75,
+      "end": 108.05
+    },
+    {
+      "id": "E06AJ-18",
+      "group": "values",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 108.05,
+      "end": 113.2
+    }
+  ]
+}

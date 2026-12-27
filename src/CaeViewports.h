@@ -3,6 +3,7 @@
 #include "CaeAnimation.h"
 #include "CaeHistory.h"
 #include "CaeOdbReader.h"
+#include "CaeResultValue.h"
 #include "CaeTensorSymbols.h"
 #include "CaeXYWorkspace.h"
 #include "gmp/L10n.h"
@@ -464,7 +465,10 @@ class CaeViewports final : public QObject {
   QHash<VtkViewer *, GroupPlot> groupPlots;
   QPointer<QDialog> groupEditor, groupManager, sessionDialog;
   QStringList blockKeys(VtkViewer *) const;
-  Members resolved(const GroupPlot &, const QStringList &, VtkViewer *) const;
+  Members definitions(const GroupPlot &) const;
+  Members resolved(const GroupPlot &, const QStringList &, VtkViewer *,
+                   bool *evaluated = nullptr) const;
+  void refreshValueGroup(VtkViewer *);
   bool displayResultGroup(VtkViewer *, const GroupPlot &);
   void manageResultGroups();
   void transferResultGroups(bool);
@@ -1421,6 +1425,8 @@ private:
 public:
   // Temporary, read-only databases never become editable Jobs.
   QMap<QString, std::shared_ptr<CaeOdbReader>> odbFiles;
+  resultValue::Options valueOptions;
+  void setValueOptions(resultValue::Options);
   void setupResultGroups(QMenu *, QMenu *);
   void editResultGroup(QString name = {});
   void closeOdbDialog(std::function<void(QString)> detach);

@@ -55,7 +55,20 @@ def frame(t, amplitude, instances):
                                 dataDouble=amplitude * (10*i+(e.label-31)/10)))
 
     def subset(position, readOnly):
-        assert position == "CENTROID" and readOnly is True
+        assert readOnly is True
+        if position == "ELEMENT_NODAL":
+            contributions = []
+            for item in pressure:
+                element = next(e for e in item.instance.elements if e.label == item.elementLabel)
+                for j, node in enumerate(element.connectivity):
+                    # Distinct extrapolated end values; averaging at a shared
+                    # face differs from either adjacent integration point.
+                    value = item.dataDouble + amplitude*(.25 if j in (1,2,5,6) else -.25)
+                    contributions.append(Obj(instance=item.instance, position=position,
+                        elementLabel=item.elementLabel, nodeLabel=node,
+                        precision="DOUBLE_PRECISION", dataDouble=value))
+            return Obj(name="PRESS", values=contributions[::-1])
+        assert position == "CENTROID"
         return Obj(name="PRESS", values=pressure[::-1])
 
     def field(name, values, components=()):
@@ -239,5 +252,5 @@ def open_odb(path, readOnly):
 if __name__ == "__main__":
     assert sys.argv[1:] == ["python", "read_odb.py"]
     sys.modules["odbAccess"] = Obj(openOdb=open_odb)
-    sys.modules["abaqusConstants"] = Obj(CENTROID="CENTROID")
+    sys.modules["abaqusConstants"] = Obj(CENTROID="CENTROID", ELEMENT_NODAL="ELEMENT_NODAL")
     runpy.run_path("read_odb.py", run_name="__main__")

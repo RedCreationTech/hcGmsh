@@ -1,11 +1,14 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeElementReader.h"
 #include "CaeViewports.h"
+#include "gmp/ResultViewport.h"
+#include <cmath>
 #include <vtkActor.h>
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkExodusIIReader.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPolyData.h>
+#include <vtkScalarBarActor.h>
 
 namespace gmp {
 namespace {
@@ -33,6 +36,133 @@ QListWidget *items(QString name) {
   l->setSelectionMode(QAbstractItemView::ExtendedSelection);
   return l;
 }
+// A filter may reference a hidden field or a field different from the contour.
+class ValuePanel final : public QWidget {
+  QJsonObject fields;
+  QLabel *caption;
+  QString field;
+  int component = 0;
+  QComboBox *mode;
+  QLineEdit *low, *high;
+  QString description(const QString &key, int index) const {
+    auto labels = fields[key].toObject()["labels"].toArray();
+    auto name = key.mid(2);
+    if (index < 0)
+      return name + " · 合量";
+    return labels.isEmpty() ? name : labels.at(index).toString();
+  }
+  void choose() {
+    auto dialog = resultGroupPanel(window(), "场输出", "groupFieldDialog");
+    auto layout = new QVBoxLayout(dialog);
+    auto tabs = new QTabWidget;
+    auto page = new QWidget;
+    auto grid = new QHBoxLayout(page);
+    auto variables = items("groupVariables"),
+         components = items("groupComponents");
+    for (auto list : {variables, components}) {
+      list->setSelectionMode(QAbstractItemView::SingleSelection);
+      grid->addWidget(list);
+    }
+    tabs->addTab(page, "主变量");
+    layout->addWidget(tabs);
+    for (auto key : fields.keys()) {
+      auto row = new QListWidgetItem(
+          key.mid(2) + (key.startsWith("P:") ? " · 节点" : " · 单元节点"),
+          variables);
+      row->setData(Qt::UserRole, key);
+    }
+    auto update = [=] {
+      components->clear();
+      if (!variables->currentItem())
+        return;
+      auto key = variables->currentItem()->data(Qt::UserRole).toString();
+      auto info = fields[key].toObject();
+      auto add = [&](int i) {
+        auto row = new QListWidgetItem(description(key, i), components);
+        row->setData(Qt::UserRole, i);
+        if (key == field && component == i)
+          components->setCurrentItem(row);
+      };
+      if (info["vector"].toBool())
+        add(-1);
+      for (int i = 0; i < std::max(1, int(info["labels"].toArray().size()));
+           ++i)
+        add(i);
+      if (!components->currentItem())
+        components->setCurrentRow(0);
+    };
+    connect(variables, &QListWidget::currentRowChanged, dialog, update);
+    variables->setCurrentRow(fields.keys().indexOf(field));
+    auto actions = new QHBoxLayout;
+    layout->addLayout(actions);
+    control(actions, "确定", "groupFieldOK", [=] {
+      if (!variables->currentItem() || !components->currentItem())
+        return;
+      field = variables->currentItem()->data(Qt::UserRole).toString();
+      component = components->currentItem()->data(Qt::UserRole).toInt();
+      caption->setText(description(field, component));
+      dialog->accept();
+    });
+    control(actions, "取消", "groupFieldCancel", [=] { dialog->reject(); });
+    dialog->resize(410, 310);
+    dialog->open();
+  }
+
+public:
+  ValuePanel(QJsonObject catalog, QString current, int index)
+      : fields(catalog) {
+    auto layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto line = new QHBoxLayout;
+    field = fields.contains(current) ? current : fields.keys().value(0);
+    auto info = fields[field].toObject();
+    if (info["vector"].toBool())
+      component = (current == field && index >= 0 &&
+                   index < info["labels"].toArray().size())
+                      ? index
+                      : -1;
+    caption = new QLabel(description(field, component));
+    caption->setObjectName("groupValueName");
+    caption->setWordWrap(true);
+    line->addWidget(caption, 1);
+    control(line, "场输出…", "groupFieldOutput", [this] { choose(); });
+    layout->addLayout(line);
+    auto form = new QFormLayout;
+    layout->addLayout(form);
+    mode = new QComboBox;
+    mode->setObjectName("groupBoundType");
+    mode->addItems({"范围内", "范围外", "大于", "小于"});
+    low = new QLineEdit;
+    high = new QLineEdit;
+    low->setObjectName("groupMinimum");
+    high->setObjectName("groupMaximum");
+    form->addRow("类型", mode);
+    form->addRow("最小值", low);
+    form->addRow("最大值", high);
+    connect(mode, &QComboBox::currentIndexChanged, this, [this](int i) {
+      low->setEnabled(i != 3);
+      high->setEnabled(i != 2);
+    });
+    auto note = new QLabel("在当前帧的全部对象中筛选。范围内包含两个端点。");
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    layout->addStretch();
+  }
+  QString rule(bool nodes) const {
+    bool a = true, b = true;
+    auto min = low->isEnabled() ? low->text().trimmed().toDouble(&a) : 0.;
+    auto max = high->isEnabled() ? high->text().trimmed().toDouble(&b) : 0.;
+    if (!a || !b || !std::isfinite(min) || !std::isfinite(max) ||
+        (mode->currentIndex() < 2 && min > max))
+      return {};
+    QJsonObject spec{{"field", field}, {"component", component},
+                     {"nodes", nodes}, {"mode", mode->currentIndex()},
+                     {"min", min},     {"max", max}};
+    return "R:" + QString::fromUtf8(
+                      QJsonDocument(spec).toJson(QJsonDocument::Compact));
+  }
+};
+
 QStringList chosen(QListWidget *list) {
   QStringList values;
   for (auto row : list->selectedItems())
@@ -194,19 +324,53 @@ QStringList CaeViewports::blockKeys(VtkViewer *v) const {
   return keys;
 }
 
+CaeViewports::Members CaeViewports::definitions(const GroupPlot &plot) const {
+  auto result = plot.items;
+  for (const auto &id : plot.names)
+    result.unite(resultGroups.value(id));
+  return result;
+}
+
+void CaeViewports::refreshValueGroup(VtkViewer *v) {
+  const auto plot = groupPlots.value(v);
+  if (plot.all)
+    return;
+  for (const auto &key : definitions(plot)) {
+    if (key.startsWith("R:")) {
+      displayResultGroup(v, plot);
+      break;
+    }
+  }
+}
+
+void CaeViewports::setValueOptions(resultValue::Options next) {
+  valueOptions = next;
+  for (auto v : groupPlots.keys())
+    refreshValueGroup(v);
+}
+
 CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
                                              const QStringList &keys,
-                                             VtkViewer *v) const {
+                                             VtkViewer *v,
+                                             bool *evaluated) const {
+  if (evaluated)
+    *evaluated = false;
   Members available(keys.begin(), keys.end());
   if (plot.all)
     return available;
-  auto members = plot.items;
-  for (auto id : plot.names)
-    members.unite(resultGroups.value(id));
+  auto members = definitions(plot);
   auto result = members & available;
   const auto odb = odbFiles.value(v->current_file());
   if (!odb)
     return result;
+  for (const auto &key : members) {
+    if (!key.startsWith("R:"))
+      continue;
+    const bool valid = resultValue::evaluate(
+        *odb, key, v->current_time_step_index(), valueOptions, result);
+    if (valid && evaluated)
+      *evaluated = true;
+  }
   if (hasNodes(members))
     NodeCatalog(odb->elements).visit([&](vtkIdType, const QString &key) {
       if (members.contains(key))
@@ -230,8 +394,9 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
 
 bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
   auto keys = blockKeys(v);
-  auto selected = resolved(plot, keys, v);
-  if (selected.isEmpty())
+  bool evaluated = false;
+  auto selected = resolved(plot, keys, v, &evaluated);
+  if (selected.isEmpty() && !evaluated)
     return false;
   auto r = CaeElementReader::SafeDownCast(v->reader_);
   if (!r || !v->actor_)
@@ -285,10 +450,21 @@ bool CaeViewports::displayResultGroup(VtkViewer *v, const GroupPlot &plot) {
     };
     v->result_probe_id_ = -1;
     v->result_path_point_ids_.clear();
+    if (selected.isEmpty())
+      v->setProperty("resultGroupEmptyField", v->array_combo_->currentData());
     change(enabled, rows, points);
-    if (!v->geom_->GetOutput()->GetNumberOfPoints()) {
+    if (!selected.isEmpty() && !v->geom_->GetOutput()->GetNumberOfPoints()) {
       change(before, beforeRows, beforePoints);
       return false;
+    }
+    if (selected.isEmpty()) {
+      v->scalar_bar_->VisibilityOff();
+    } else if (auto previous = v->property("resultGroupEmptyField");
+               previous.isValid()) {
+      const int index = v->array_combo_->findData(previous);
+      if (index >= 0)
+        v->array_combo_->setCurrentIndex(index);
+      v->setProperty("resultGroupEmptyField", {});
     }
     refreshCoordinateSystem(v);
     drawSymbols(v);
@@ -378,6 +554,11 @@ void CaeViewports::editResultGroup(QString editing) {
   form->addWidget(new QLabel("逗号分隔，范围可指定增量"));
   form->addStretch();
   right->addWidget(numbers);
+  const auto catalog = elements["value_fields"].toObject();
+  auto values =
+      new ValuePanel(catalog, v->array_combo_->currentData().toString(),
+                     v->result_viewport_->primary_component());
+  right->addWidget(values);
   auto filter = new QLineEdit;
   filter->setObjectName("resultGroupFilter");
   filter->setPlaceholderText("过滤器  *  ?");
@@ -410,8 +591,11 @@ void CaeViewports::editResultGroup(QString editing) {
     auto text = QString("当前视口 · 单元 %1 / %2").arg(n).arg(total);
     if (explicitNodes)
       text += QString(" · 已选节点 %1").arg(explicitNodes);
+    if (members.isEmpty())
+      text += " · 空显示组";
     status->setText(text);
   };
+  connect(v->time_slider_, &QSlider::valueChanged, d, summary);
   enum Method { Labels, Type, Material, Section, Set, AllElements };
   const QStringList catalogs = {"", "types", "materials", "sections", "sets"};
   auto updateMethod = [=] {
@@ -421,6 +605,8 @@ void CaeViewports::editResultGroup(QString editing) {
                           (row == 3 && how > Labels && how < AllElements) ||
                           (row == 4 && how == 1);
     numbers->setVisible(row >= 3 && how == Labels);
+    values->setVisible(row >= 3 && how >= 0 && how == method->count() - 1 &&
+                       !catalog.isEmpty());
     filter->clear();
     filter->setVisible(showList);
     list->clear();
@@ -446,6 +632,8 @@ void CaeViewports::editResultGroup(QString editing) {
       method->addItems({"节点标签", "节点集", "所有节点"});
     else if (row > 0)
       method->addItem("从列表中选择");
+    if (row >= 3 && !catalog.isEmpty())
+      method->addItem("结果值");
     method->setCurrentRow(0);
     if (row == 1 || row >= 3) {
       const auto previous = owner->currentText();
@@ -470,13 +658,24 @@ void CaeViewports::editResultGroup(QString editing) {
         row->setSelected(false);
     }
   });
+  method->setMinimumHeight(172);
   kind->setCurrentRow(1);
+  auto viewportMembers = [=] {
+    auto p = groupPlots.value(v);
+    return p.all ? resolved(p, keys, v) : definitions(p);
+  };
   auto selection = [=] {
     if (!kind->currentRow())
       return resolved({}, keys, v);
     Members pick;
     if (kind->currentRow() >= 3) {
       const bool node = kind->currentRow() == 4;
+      if (values->isVisible()) {
+        auto rule = values->rule(node);
+        if (!rule.isEmpty())
+          pick.insert(rule);
+        return pick;
+      }
       const int how = method->currentRow();
       if (node && how == 0)
         return matchingLabels(labels->text(), owner->currentText(),
@@ -517,12 +716,27 @@ void CaeViewports::editResultGroup(QString editing) {
   for (QString op : {"替换", "添加", "移除", "相交", "异或"}) {
     control(ops, op, "resultGroupOp" + QString::number(ops->count()), [=] {
       auto set = selection();
+      if (set.empty() && values->isVisible()) {
+        status->setText("请输入有限数值，最小值不能大于最大值");
+        return;
+      }
       if (set.empty()) {
         status->setText(numbers->isVisible()
                             ? "请检查实例和标签，范围递增且增量须为正整数"
                             : "请选择当前结果中可用的对象");
         return;
       }
+      if (op == "替换" || op == "添加") {
+        if (op == "添加")
+          set.unite(viewportMembers());
+        if (displayResultGroup(v, {false, set, {}}))
+          summary();
+        else
+          status->setText("当前帧没有可用的结果数据");
+        return;
+      }
+      if (values->isVisible())
+        set = resolved({false, set, {}}, keys, v);
       auto now = resolved(groupPlots.value(v), keys, v);
       // Until nodes are explicitly selected, the visible elements supply
       // their nodes. An added node must survive removal of its parent element.
@@ -533,8 +747,6 @@ void CaeViewports::editResultGroup(QString editing) {
         now = expandInstances(now, keys, blocks);
         set = expandInstances(set, keys, blocks);
       }
-      if (op == "添加")
-        set.unite(now);
       if (op == "移除")
         set = now - set;
       if (op == "相交")
@@ -552,7 +764,7 @@ void CaeViewports::editResultGroup(QString editing) {
   layout->addLayout(line);
   if (edit) {
     control(line, "确定", "resultGroupOK", [=] {
-      auto members = resolved(groupPlots.value(v), keys, v);
+      auto members = viewportMembers();
       if (members.empty())
         return;
       resultGroups[editing] = members;
@@ -562,8 +774,7 @@ void CaeViewports::editResultGroup(QString editing) {
     });
   } else {
     auto save = [=](bool onlySelected) {
-      auto members =
-          onlySelected ? selection() : resolved(groupPlots.value(v), keys, v);
+      auto members = onlySelected ? selection() : viewportMembers();
       if (members.empty()) {
         status->setText("请先选择对象");
         return;
@@ -583,8 +794,8 @@ void CaeViewports::editResultGroup(QString editing) {
       const auto row = kind->currentRow();
       const auto how = method->currentRow();
       selected->setEnabled(
-          !chosen(list).isEmpty() || (row == 3 && how == AllElements) ||
-          (row == 4 && how == 2) ||
+          values->isVisible() || !chosen(list).isEmpty() ||
+          (row == 3 && how == AllElements) || (row == 4 && how == 2) ||
           (row >= 3 && how == Labels && !labels->text().trimmed().isEmpty()));
     };
     enableSave();
@@ -657,10 +868,13 @@ void CaeViewports::manageResultGroups() {
     auto state = add ? groupPlots.value(v) : GroupPlot{false, {}, {}};
     if (state.all)
       state.all = false;
-    for (auto name : names)
-      if (!state.names.contains(name) &&
-          !resolved({false, {}, {name}}, blockKeys(v), v).empty())
+    for (auto name : names) {
+      bool evaluated = false;
+      const auto members =
+          resolved({false, {}, {name}}, blockKeys(v), v, &evaluated);
+      if (!state.names.contains(name) && (evaluated || !members.empty()))
         state.names << name;
+    }
     if (state.names.isEmpty() || !displayResultGroup(v, state)) {
       status->setText("当前结果没有匹配的成员");
       return;
@@ -797,6 +1011,7 @@ bool readGroups(const QByteArray &text, Sets &groups) {
         auto key = xml.readElementText();
         if (key.size() < 3 ||
             !(key.startsWith("I:") || key.startsWith("B:") ||
+              (key.startsWith("R:") && resultValue::valid(key)) ||
               ((key.startsWith("E:") || key.startsWith("N:")) &&
                key.section(':', 1, 1).toInt() > 0 &&
                !key.section(':', 2).isEmpty())))

@@ -143,7 +143,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "symbol_limits",
                               "groups",
                               "elements",
-                              "nodes"}[scenario],
+                              "nodes",
+                              "values"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -175,7 +176,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 77   ? "E06AI"
+      qInfo().noquote() << (scenario == 78   ? "E06AJ"
+                            : scenario == 77 ? "E06AI"
                             : scenario == 76 ? "E06AH"
                             : scenario == 75 ? "E06AG"
                             : scenario == 74 ? "E06AF"
@@ -631,7 +633,7 @@ $EndElements
   if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65 ||
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
-      scenario == 75 || scenario == 76 || scenario == 77) {
+      scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -662,7 +664,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 77   ? "/../docs/p0-e06ai/nodes.odb.mock.json"
+        root + ((scenario == 77 || scenario == 78)
+                    ? "/../docs/p0-e06ai/nodes.odb.mock.json"
                 : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
                 : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
                 : scenario == 72 ? "/../docs/p0-e06ad/nodal.odb.mock.json"
@@ -748,7 +751,7 @@ $EndElements
       checkBridge();
       button("caeClose");
     };
-    if (scenario == 75 || scenario == 76 || scenario == 77) {
+    if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -793,8 +796,8 @@ $EndElements
               "delete all groups and restore both instances");
         closeManager();
       };
-      if (scenario == 77) {
-        QFile out(dir + "/nodes.csv");
+      if (scenario == 77 || scenario == 78) {
+        QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
         data.setRealNumberPrecision(16);
@@ -819,6 +822,16 @@ $EndElements
           auto press = grid->GetCellData()->GetArray("PRESS");
           const auto legend =
               QString::fromUtf8(viewer_->scalar_bar_->GetTitle());
+          if (!vertices && !linked) {
+            check(!grid->GetNumberOfPoints() && !grid->GetNumberOfCells() &&
+                      !viewer_->scalar_bar_->GetVisibility(),
+                  phase + " empty group");
+            data << phase << ',' << viewer_->current_time_step_index()
+                 << ",empty,,,,,\n";
+            data.flush();
+            wait(680);
+            return;
+          }
           check(primary->currentData() == "P:TEMP" &&
                     viewer_->array_combo_->currentData() == "P:TEMP" &&
                     viewer_->scalar_bar_->GetVisibility() && legend == "TEMP" &&
@@ -860,6 +873,161 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        if (scenario == 78) {
+          check(QFile::copy(
+                    QFileInfo(cached).dir().filePath("fields.contributions"),
+                    dir + "/contributions.bin"),
+                "nodal contributions");
+          auto variable = [&](QString field, QString component = {}) {
+            button("groupFieldOutput");
+            chooseList("groupVariables", field);
+            if (!component.isEmpty())
+              chooseList("groupComponents", component);
+            wait(440);
+            button("groupFieldOK");
+          };
+          auto bounds = [&](int mode, QString lo, QString hi) {
+            select("groupBoundType", mode);
+            if (!lo.isEmpty())
+              input("groupMinimum", lo);
+            if (!hi.isEmpty())
+              input("groupMaximum", hi);
+            op(0);
+          };
+          auto options = [&](bool avg, bool boundary, int threshold) {
+            action("resultOptionsAction");
+            auto bar =
+                qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+            click(bar, bar->tabRect(bar->count() - 1).center());
+            auto toggle = [&](QString key, bool value) {
+              auto box = qobject_cast<QCheckBox *>(get(key));
+              if (box->isChecked() != value)
+                click(box, {9, box->height() / 2});
+            };
+            toggle("resultAverage", avg);
+            if (avg) {
+              toggle("resultRegions", boundary);
+              qobject_cast<QSpinBox *>(get("resultThreshold"))
+                  ->setValue(threshold);
+            }
+            wait(590);
+            button("resultOptionsOK");
+          };
+          mark("Load 步 0.5。选 TEMP，先只显示西侧实例 West-1");
+          temperature();
+          record("mesh", 0, 40, 36);
+          action("actionCreateDisplayGroup");
+          pick("West-1");
+          op(0);
+          record("west", 0, 20, 18);
+          mark("节点 → 结果值 → 范围内。310 到 312 "
+               "包含端点，隐藏的东侧也有两点命中");
+          kind("节点");
+          how("结果值");
+          bounds(0, "310", "312");
+          record("inside", 4);
+          mark("最小值改成 315，高于最大值。保留四点，修正后保存为 Band");
+          bounds(0, "315", "312");
+          record("invalid", 4);
+          input("groupMinimum", "310");
+          button("resultGroupSave");
+          name("Band");
+          button("resultGroupDismiss");
+          mark("切至 Load 步 1.0，按相同范围重算为三点。返回 0.5");
+          viewer_->set_time_step_index(2);
+          wait();
+          record("later", 3);
+          viewer_->set_time_step_index(1);
+          wait();
+          record("back", 4);
+          mark("节点 → 结果值 → 范围外。排除刚才四点，显示其余 38 点");
+          action("actionCreateDisplayGroup");
+          kind("节点");
+          how("结果值");
+          bounds(1, "310", "312");
+          record("outside", 38);
+          mark("大于 330 只剩东侧独立节点。小于 293 则为三个相连节点");
+          bounds(2, "330", "");
+          record("above", 1);
+          bounds(3, "", "293");
+          record("below", 3);
+          mark("场输出改用 U3 分量筛选 0.25 到 0.275。四个点仍按 TEMP 着色");
+          variable("U · 节点", "U3");
+          bounds(0, "0.25", "0.275");
+          record("component", 4);
+          mark("改用位移合量。大于 0.5 有一点，大于 1 为空组");
+          variable("U · 节点", "U · 合量");
+          bounds(2, "0.5", "");
+          record("magnitude", 1);
+          bounds(2, "1", "");
+          record("empty", 0);
+          mark("单元 → 结果值。若任一节点温度为 291，保留该单元");
+          kind("单元");
+          how("结果值");
+          variable("TEMP · 节点");
+          bounds(0, "291", "291");
+          record("incident", 0, 8, 6);
+          mark("按 PRESS 筛选 10.49 到 "
+               "10.51。共享面分属两个截面，默认不跨界平均，保存空组 Shared");
+          variable("PRESS · 单元节点");
+          bounds(0, "10.49", "10.51");
+          record("boundary", 0);
+          button("resultGroupSave");
+          name("Shared");
+          button("resultGroupDismiss");
+          mark("结果 → 选项 → 计算。关闭区域边界，阈值 75%。共享面平均为 "
+               "10.5，两侧单元均命中");
+          options(true, false, 75);
+          record("average", 0, 12, 10);
+          mark("关闭平均，分别比较 10.25 和 10.75。两者都在范围外");
+          options(false, false, 75);
+          record("raw", 0);
+          mark("重新启用平均。阈值 1% 时不合并，100% 时恢复两个单元");
+          options(true, false, 1);
+          record("low", 0);
+          options(true, false, 100);
+          record("high", 0, 12, 10);
+          mark("切至下一帧，无命中。返回原帧，两单元和温度图例恢复");
+          viewer_->set_time_step_index(2);
+          wait();
+          record("none", 0);
+          viewer_->set_time_step_index(1);
+          wait();
+          record("again", 0, 12, 10);
+          mark("同一 PRESS 条件用于节点，只显示共享面的四个点");
+          action("actionCreateDisplayGroup");
+          kind("节点");
+          how("结果值");
+          variable("PRESS · 单元节点");
+          bounds(0, "10.49", "10.51");
+          record("face", 4);
+          button("resultGroupDismiss");
+          mark("将 Band 和 Shared 保存到 "
+               "XML。删除后重载，分别绘制四点与两个单元");
+          transfer(true, xml);
+          manager();
+          saved("Shared");
+          button("resultGroupPlot");
+          closeManager();
+          record("saved", 0, 12, 10);
+          drop();
+          transfer(false, xml);
+          manager();
+          saved("Band");
+          button("resultGroupPlot");
+          record("band", 4);
+          saved("Shared");
+          button("resultGroupPlot");
+          closeManager();
+          record("shared", 0, 12, 10);
+          check(fileText(path) == fileText(fixture) && initial.size() == 1,
+                "source");
+          checkMcpFrame();
+          qInfo("E06AJ PASS full-frame values, bounds, fields, averaging, "
+                "empty groups, XML and MCP");
+          qInfo("cae_ui_e06_values PASS");
+          return;
+        }
         auto byLabel = [&](int owner, QString text) {
           select("resultGroupInstance", owner);
           input("resultGroupLabels", text);
