@@ -1,0 +1,20 @@
+part_ui_e03_mirror_sides
+E03K PASS original, mirror, top colors before and after flip brown brown brown -> brown purple brown
+MCP 只读自测通过 · 握手、工具清单、会话和 9 个对象一致 · 版本 6
+E03K PASS nested mirror, source orientation and reversed local orientation brown purple brown -> purple brown purple
+E03K PASS "Middle-1.Model-1-1.Pair" wall nodes 513 533 cap interior 97
+E03K PASS "LocalPair" wall nodes 513 533 cap interior 97
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 3
+E03K PASS cylinder, cap, direct and nested mirror, side reversal, reload, mesh and MCP
+part_ui_e03_mirror_sides PASS
+1/1 Test #4: gmp_project_store ................   Passed    1.28 sec
+
+ctest --test-dir build -R '^gmp_project_store$' --output-on-failure
+E03K PASS mirrored side counts and unresolved side warning
+Test Passed.
+Mirror mesh PASS 1143 identical nodes, 2188 identical triangles, {'original': 962, 'top': 224, 'mirror': 1002}
+Mirror capture PASS E03K-05 at 22.15s brown brown brown
+Mirror capture PASS E03K-06 at 24.23s brown purple brown
+Mirror capture PASS E03K-10 at 52.75s brown brown brown
+Mirror capture PASS E03K-11 at 54.58s brown purple brown
+Mirror capture PASS E03K-13 at 63.80s purple brown purple

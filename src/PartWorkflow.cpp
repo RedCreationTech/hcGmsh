@@ -208,7 +208,7 @@ void MainWindow::refresh_part_tree() {
         if (!surfaces)
           surfaces = new Item(model, QStringList{"表面"});
         auto row = mirror(surfaces, child);
-        row->setToolTip(0, "几何表面 · 双击编辑外表面");
+        row->setToolTip(0, surfaceSummary(params(child)) + "\n双击编辑表面");
         continue;
       }
       auto row = mirror(branch, child);
@@ -239,6 +239,9 @@ void MainWindow::refresh_part_tree() {
                             QString("来自 %1 的只读%2，双击切换到源模型")
                                 .arg(set.model, surface ? "表面" : "装配集"));
           auto fields = set.entry.params;
+          if (surface)
+            entry->setToolTip(0, entry->toolTip(0) + "\n" +
+                                     surfaceSummary(fields));
           fields["name"] = set.entry.name;
           for (const auto &group : assemblyGroupSpecs(fields)) {
             auto name = group.toMap().value("name").toString();

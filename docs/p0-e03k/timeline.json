@@ -1,0 +1,118 @@
+{
+  "movie": "E03K.mp4",
+  "sha256": "b74a3e0071eae87230c5096b13b02d834bfd6a722431e87acab8947c6e24ca2c",
+  "groups": [
+    {
+      "id": "mirrorsides",
+      "title": "曲面镜像",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E03K-01",
+      "group": "mirrorsides",
+      "title": "创建实体部件，进入内嵌草图",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E03K-02",
+      "group": "mirrorsides",
+      "title": "绘制半径 20 mm 的圆，拉伸 48 mm",
+      "start": 2.4,
+      "end": 7.8
+    },
+    {
+      "id": "E03K-03",
+      "group": "mirrorsides",
+      "title": "从实体生成壳，检查圆柱侧面和两个平端面",
+      "start": 7.8,
+      "end": 11.4
+    },
+    {
+      "id": "E03K-04",
+      "group": "mirrorsides",
+      "title": "装配独立壳件，种子 4 mm。沿 X=35 镜像并保留原件",
+      "start": 11.4,
+      "end": 17.3
+    },
+    {
+      "id": "E03K-05",
+      "group": "mirrorsides",
+      "title": "工具 → 表面 → 创建 Pair。按 Shift 加选镜像件侧面和原件顶面",
+      "start": 17.3,
+      "end": 22.5
+    },
+    {
+      "id": "E03K-06",
+      "group": "mirrorsides",
+      "title": "翻转一个面。只点右侧圆柱，检查左侧圆柱和顶面未变",
+      "start": 22.5,
+      "end": 25.15
+    },
+    {
+      "id": "E03K-07",
+      "group": "mirrorsides",
+      "title": "保存重开，双击 Pair，按中键。棕色对应上次保留的一侧",
+      "start": 25.15,
+      "end": 30.7
+    },
+    {
+      "id": "E03K-08",
+      "group": "mirrorsides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 30.7,
+      "end": 33.6
+    },
+    {
+      "id": "E03K-09",
+      "group": "mirrorsides",
+      "title": "Middle 上移 11 mm。Top 上移 13 mm，绕 Z 轴转 90°",
+      "start": 33.6,
+      "end": 47.8
+    },
+    {
+      "id": "E03K-10",
+      "group": "mirrorsides",
+      "title": "在顶层新建 LocalPair，点选相同的三个面，检查嵌套镜像方向",
+      "start": 47.8,
+      "end": 53.1
+    },
+    {
+      "id": "E03K-11",
+      "group": "mirrorsides",
+      "title": "顶层只翻转镜像件侧面，选棕色，保存 LocalPair",
+      "start": 53.1,
+      "end": 55.5
+    },
+    {
+      "id": "E03K-12",
+      "group": "mirrorsides",
+      "title": "重开顶层，对照本地表面和继承表面，再用紫色反选全部面",
+      "start": 55.5,
+      "end": 61.15
+    },
+    {
+      "id": "E03K-13",
+      "group": "mirrorsides",
+      "title": "再次打开，检查三面反选，确认继承表面未变。取消退出",
+      "start": 61.15,
+      "end": 64.8
+    },
+    {
+      "id": "E03K-14",
+      "group": "mirrorsides",
+      "title": "构建装配，生成二维网格。核对两个圆柱侧面和一张顶面",
+      "start": 64.8,
+      "end": 68.15
+    },
+    {
+      "id": "E03K-15",
+      "group": "mirrorsides",
+      "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限",
+      "start": 68.15,
+      "end": 72.1
+    }
+  ]
+}

@@ -92,7 +92,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 28   ? "/surfacesides"
+  QString clip = dir + (batchB == 29   ? "/mirrorsides"
+                        : batchB == 28 ? "/surfacesides"
                         : batchB == 27 ? "/bulkconstraints"
                         : batchB == 26 ? "/foldtangent"
                         : batchB == 25 ? "/contactsurfaces"
@@ -274,7 +275,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 28   ? "E03J"
+      qInfo().noquote() << (batchB == 29   ? "E03K"
+                            : batchB == 28 ? "E03J"
                             : batchB == 27 ? "E02K"
                             : batchB == 26 ? "E02J"
                             : batchB == 25 ? "E03I"
@@ -3424,13 +3426,21 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       throw std::runtime_error("missing assembly viewport");
     };
     if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
-        batchB == 23 || batchB == 24 || batchB == 25 || batchB == 28) {
+        batchB == 23 || batchB == 24 || batchB == 25 || batchB == 28 ||
+        batchB == 29) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
             "legacy assembly workspace");
-      mark("创建偏心矩形部件，拉伸 48 mm");
-      tool("rect");
-      coord(0, -15);
-      coord(40, 15);
+      if (batchB == 29) {
+        mark("绘制半径 20 mm 的圆，拉伸 48 mm");
+        tool("circle");
+        coord(0, 0);
+        coord(20, 0);
+      } else {
+        mark("创建偏心矩形部件，拉伸 48 mm");
+        tool("rect");
+        coord(0, -15);
+        coord(40, 15);
+      }
       if (batchB == 15) {
         tool("rect");
         coord(8, -10);
@@ -3562,6 +3572,282 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(950);
         check(active_model_name_ == name, "wrong model");
       };
+      if (batchB == 29) {
+        const auto base = active_model_name_;
+        mark("从实体生成壳，检查圆柱侧面和两个平端面");
+        module_tabs_->setCurrentIndex(1);
+        model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
+        wait(620);
+        button("shellFromSolid");
+        click(surface, surface->rect().center());
+        wait(680);
+        doneTool();
+        wait(680);
+        auto part = params(find_root_item("Parts")->child(0));
+        check(part["region_dim"].toInt() == 2 &&
+                  part["region_groups"]
+                          .toString()
+                          .split(' ', Qt::SkipEmptyParts)
+                          .size() == 3,
+              "cylindrical shell");
+        mark("装配独立壳件，种子 4 mm。沿 X=35 镜像并保留原件");
+        beginInstance();
+        button("instanceIndependent");
+        numeric("instanceSeed", 4);
+        button("instanceOk");
+        button("instanceMirror");
+        pick(0, 0, 48);
+        doneTool();
+        numeric("mirrorOffset", 35);
+        button("instanceOk");
+        check(count() == 2 && data(1)["mirror_x"].toBool() &&
+                  std::abs(data(1)["translate_x"].toDouble() - 70) < 1.e-6,
+              "mirror " + hint());
+        const auto left = key(item(0)), right = key(item(1));
+        const double a = 20 / std::sqrt(2.);
+        auto wall = [&](int i, bool nested = false) {
+          return nested ? assemblyPoint(a, 70 * i - a, 48)
+                        : assemblyPoint(70 * i + a, -a, 24);
+        };
+        auto sets = [&] { return find_root_item("Selections"); };
+        auto faces = [&] {
+          return qobject_cast<QListWidget *>(formChild("surfaceFaces"));
+        };
+        auto beginSurface = [&](QString name) {
+          auto action = findChild<QAction *>("createAssemblySurface");
+          check(action && action->isEnabled(), "surface action");
+          action->trigger();
+          wait(480);
+          qobject_cast<QLineEdit *>(formChild("surfaceName"))->setText(name);
+          wait(500);
+          button("instanceOk");
+          combo("surfaceFilter")->setCurrentIndex(3);
+          check(faces()->count() == 6, "six faces");
+          wait(540);
+        };
+        auto addFace = [&](QPoint p) {
+          const auto global = surface->mapToGlobal(p);
+          pointer = mapFromGlobal(global);
+          for (auto type :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, p, global, Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                           : Qt::NoButton,
+                          Qt::ShiftModifier);
+            QApplication::sendEvent(surface, &e);
+          }
+          wait(700);
+        };
+        auto colors = [&](QString label, bool nested = false) {
+          wait(650);
+          auto img = surface->grab().toImage().scaled(surface->size());
+          auto classify = [&](QPoint p) {
+            check(img.rect().contains(p), "sample outside viewport");
+            const auto c = img.pixelColor(p);
+            if (c.red() > c.green() + 45 && c.green() > c.blue() + 25)
+              return QString("brown");
+            if (c.blue() > c.red() + 20 && c.red() > c.green() + 45)
+              return QString("purple");
+            return c.name();
+          };
+          auto values =
+              QStringList{classify(wall(0, nested)), classify(wall(1, nested)),
+                          classify(nested ? assemblyPoint(0, 0, 72)
+                                          : assemblyPoint(0, 0, 48))};
+          qInfo().noquote() << "E03K colors" << label << values.join(" ");
+          return values;
+        };
+        mark("工具 → 表面 → 创建 Pair。按 Shift 加选镜像件侧面和原件顶面");
+        beginSurface("Pair");
+        click(surface, wall(0));
+        wait(530);
+        addFace(wall(1));
+        addFace(assemblyPoint(0, 0, 48));
+        check(faces()->selectedItems().size() == 3,
+              "mixed selection " + hint());
+        doneTool();
+        auto initial = colors("initial");
+        check(initial == QStringList{"brown", "brown", "brown"},
+              "mirrored outer sides");
+        mark("翻转一个面。只点右侧圆柱，检查左侧圆柱和顶面未变");
+        button("surfaceFlip");
+        click(surface, wall(1));
+        auto flipped = colors("flipped");
+        check(flipped[0] == initial[0] && flipped[2] == initial[2] &&
+                  flipped[1] != initial[1] &&
+                  (flipped[1] == "purple" || flipped[1] == "brown"),
+              "single flip");
+        qInfo().noquote()
+            << "E03K PASS original, mirror, top colors before and after flip"
+            << initial.join(" ") << "->" << flipped.join(" ");
+        wait(580);
+        button("surfaceBrown");
+        check(sets()->childCount() == 1, "save pair " + hint());
+        const auto uid = key(sets()->child(0));
+        auto sides = [&] {
+          return rpcFields("Selections", uid)["surface_sides"].toObject();
+        };
+        auto original = sides();
+        check(original[left].toObject().size() == 2 &&
+                  original[right].toObject().size() == 1,
+              "pair cardinality");
+        auto curved = original[right].toObject().keys().first();
+        check(original[left].toObject()[curved] == "Front" &&
+                  original[right].toObject()[curved] == "Back",
+              "pair signed refs");
+        mark("保存重开，双击 Pair，按中键。棕色对应上次保留的一侧");
+        reload("pair");
+        auto edit = [&](QString id) {
+          part_tree_->expandAll();
+          wait(390);
+          openRow(id);
+          wait(630);
+          check(faces()->selectedItems().size() == 3, "restore three");
+          doneTool();
+        };
+        edit(uid);
+        check(colors("edit") == flipped, "restored visual sides");
+        button("surfaceBrown");
+        check(sides() == original, "saved pair signs");
+        button("instanceBuild");
+        check(hint().contains("构建完成"), "curved build " + hint());
+        mcpCheck();
+        mark("Middle 上移 11 mm。Top 上移 13 mm，绕 Z 轴转 90°");
+        subassembly("Middle", base, 11, 0);
+        subassembly("Top", "Middle", 13, 90);
+        reload("nested");
+        const auto outer = key(item(0));
+        mark("在顶层新建 LocalPair，点选相同的三个面，检查嵌套镜像方向");
+        beginSurface("LocalPair");
+        click(surface, wall(0, true));
+        wait(590);
+        addFace(wall(1, true));
+        addFace(assemblyPoint(0, 0, 72));
+        check(faces()->selectedItems().size() == 3, "nested pick " + hint());
+        doneTool();
+        check(colors("nested", true) == initial, "nested appearance");
+        mark("顶层只翻转镜像件侧面，选棕色，保存 LocalPair");
+        button("surfaceFlip");
+        click(surface, wall(1, true));
+        check(colors("nestedFlip", true) == flipped, "nested flip");
+        wait(650);
+        button("surfaceBrown");
+        check(sets()->childCount() == 1, "save local " + hint());
+        auto local = key(sets()->child(0));
+        mark("重开顶层，对照本地表面和继承表面，再用紫色反选全部面");
+        reload("top");
+        auto compare = [&](bool reversed) {
+          QVariantList groups;
+          assembly_instance_specs(&groups);
+          check(groups.size() == 2, "two groups");
+          QVariantMap inherited;
+          for (auto g : groups)
+            if (g.toMap()["name"].toString().endsWith(".Pair"))
+              inherited =
+                  g.toMap()["surface_sides"].toMap().value(outer).toMap();
+          const auto own = rpcFields("Selections", local)["surface_sides"]
+                               .toObject()[outer]
+                               .toObject();
+          check(inherited.size() == 3 && own.size() == 3, "three sides");
+          for (auto it = inherited.cbegin(); it != inherited.cend(); ++it) {
+            check(it.key().contains("@component:") && own.contains(it.key()) &&
+                      it.value().toString() ==
+                          (it.key().contains("/" + right + "/") ? "Back"
+                                                                : "Front") &&
+                      own[it.key()].toString() ==
+                          (reversed ? (it.value() == "Front" ? "Back" : "Front")
+                                    : it.value().toString()),
+                  "surface path or polarity " + it.key());
+          }
+        };
+        auto checkTree = [&](QString name, int front, int back) {
+          auto rows = part_tree_->findItems(name, Qt::MatchExactly |
+                                                      Qt::MatchRecursive);
+          check(rows.size() == 1 && rows.first()->toolTip(0).contains(
+                                        QString("3 个面 · 源面正侧 %1，反侧 %2")
+                                            .arg(front)
+                                            .arg(back)),
+                "side overview " + name);
+        };
+        compare(false);
+        checkTree("Pair", 2, 1);
+        checkTree("LocalPair", 2, 1);
+        edit(local);
+        check(colors("nestedEdit", true) == flipped,
+              "reopen nested appearance");
+        button("surfacePurple");
+        reload("reverse");
+        compare(true);
+        checkTree("Pair", 2, 1);
+        checkTree("LocalPair", 1, 2);
+        mark("再次打开，检查三面反选，确认继承表面未变。取消退出");
+        edit(local);
+        auto opposite = colors("opposite", true);
+        for (int i = 0; i < 3; ++i)
+          check(opposite[i] == (flipped[i] == "brown" ? "purple" : "brown"),
+                "opposite face");
+        qInfo().noquote() << "E03K PASS nested mirror, source orientation and "
+                             "reversed local orientation"
+                          << flipped.join(" ") << "->" << opposite.join(" ");
+        wait(750);
+        button("assemblyCancel");
+        mark("构建装配，生成二维网格。核对两个圆柱侧面和一张顶面");
+        button("instanceBuild");
+        check(hint().contains("构建完成"), "nested build " + hint());
+        auto settings = gmsh_panel_->gmsh_settings();
+        settings["mesh_size"] = 4.;
+        gmsh_panel_->apply_gmsh_settings(settings);
+        const auto file = dir + "/curves.msh";
+        gmsh_panel_->set_mesh_output_path(file);
+        gmsh_panel_->set_mesh_generation_dim(2);
+        gmsh_panel_->generate_mesh();
+        wait(920);
+        {
+          ScopedGmshFileModel mesh(file);
+          gmsh::vectorpair physical;
+          gmsh::model::getPhysicalGroups(physical, 2);
+          QList<QSet<qulonglong>> members;
+          for (auto [dim, tag] : physical) {
+            std::string label;
+            gmsh::model::getPhysicalName(dim, tag, label);
+            const auto name = QString::fromStdString(label);
+            if (name != "LocalPair" && !name.endsWith(".Pair"))
+              continue;
+            std::vector<size_t> ids;
+            std::vector<double> xyz;
+            gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, ids, xyz);
+            check(ids.size() > 0 && xyz.size() == ids.size() * 3, "mesh group");
+            int leftCount = 0, rightCount = 0, capCount = 0;
+            QSet<qulonglong> nodes;
+            for (size_t j = 0; j < ids.size(); ++j) {
+              const double x = xyz[3 * j], y = xyz[3 * j + 1],
+                           z = xyz[3 * j + 2];
+              const double r0 = std::hypot(x, y), r1 = std::hypot(x, y - 70);
+              check(24 - 1.e-5 <= z && z <= 72 + 1.e-5, "height");
+              if (std::abs(r0 - 20) < 1.e-5)
+                ++leftCount;
+              else if (std::abs(r1 - 20) < 1.e-5)
+                ++rightCount;
+              else if (r0 < 20 && std::abs(z - 72) < 1.e-5)
+                ++capCount;
+              else
+                check(false, "node off cylinder");
+              nodes.insert(ids[j]);
+            }
+            check(leftCount && rightCount && capCount, "incomplete geometry");
+            members << nodes;
+            qInfo() << "E03K PASS" << name << "wall nodes" << leftCount
+                    << rightCount << "cap interior" << capCount;
+          }
+          check(members.size() == 2 && members[0] == members[1],
+                "different mesh memberships");
+        }
+        mcpCheck();
+        qInfo("E03K PASS cylinder, cap, direct and nested mirror, side "
+              "reversal, reload, mesh and MCP");
+        qInfo("part_ui_e03_mirror_sides PASS");
+        return;
+      }
       if (batchB == 28) {
         auto sets = [&] { return find_root_item("Selections"); };
         auto baseName = active_model_name_;

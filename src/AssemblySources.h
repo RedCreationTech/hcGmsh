@@ -7,6 +7,39 @@ inline bool isAssemblyRegion(const QVariantMap &params) {
   return params.value("type") == "InstanceSet" ||
          params.value("type") == "InstanceSurface";
 }
+// The side is relative to the source face, independent of the current
+// camera and the temporary brown/purple colors used during editing.
+inline QString surfaceSummary(const QVariantMap &params) {
+  int total = 0, front = 0, back = 0, both = 0, missing = 0;
+  const auto members = params.value("instance_regions").toMap();
+  const auto sides = params.value("surface_sides").toMap();
+  for (auto it = members.cbegin(); it != members.cend(); ++it) {
+    const auto byFace = sides.value(it.key()).toMap();
+    for (const auto &key : it.value().toStringList()) {
+      ++total;
+      if (!key.contains("@shell:") && !key.contains("@inner:"))
+        continue;
+      const auto side = byFace.value(key).toString();
+      if (side == "Front")
+        ++front;
+      else if (side == "Back")
+        ++back;
+      else if (side == "Both" && key.contains("@shell:"))
+        ++both;
+      else
+        ++missing;
+    }
+  }
+  QString result = QString("几何表面 · %1 个面").arg(total);
+  if (front || back || both)
+    result += QString(" · 源面正侧 %1，反侧 %2，双侧 %3")
+                  .arg(front)
+                  .arg(back)
+                  .arg(both);
+  if (missing)
+    result += QString(" · %1 个面需重新选侧").arg(missing);
+  return result;
+}
 inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
   const int dim = part.value("region_dim", 3).toInt();
   d["source_dim"] = dim;

@@ -580,6 +580,14 @@ LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MP
 
 两者均为 InstanceSurface，surface_side 为 Oriented。Skin 的顶面为 Front，右侧面为 Back，DoubleSkin 的两个方向均为 Both。另在内部面模型核对 Interface，第一次选紫色保存为 Back，重编选棕色保持 Back，再选紫色变为 Front。Top 中的下层定义通过实例引用，返回源模型后重新获取会话再核对。网格面组只能核对成员，无法单凭节点推出选侧。
 
+### AN　核对镜像圆柱壳与原件的选侧
+
+按 [E03K 镜像](p0-e03k/verification.md)中的步骤分别打开源模型和顶层反选后的副本。每次切换后重新读取会话。
+
+> 请只读调用 cae_session_get 和 cae_model_read，读取 Assembly 与 Selections。先通过 mirror_x 找到镜像实例，再按实例 ID 和面引用分别核对 Pair 中三项 surface_sides。切换到 Top 后核对 LocalPair，按包含 @component: 的完整路径列出方向。请不要把两个实例中的同一份源面引用合并，不修改模型或提交作业。
+
+源模型的原件侧壁和顶面都是 Front，镜像件侧壁是 Back。顶层 LocalPair 反选后，原件的两张面均为 Back，镜像件侧壁为 Front。继承表面的定义保留在源模型。两组是否使用同一批单元请运行复测手册中的网格脚本核对。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

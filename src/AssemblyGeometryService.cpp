@@ -20,6 +20,34 @@
 
 namespace gmp {
 
+#ifdef GMP_ENABLE_GMSH_GUI
+namespace {
+// Match the operations in the Gmsh placement loop. OCC dilate and mirror
+// convert analytic geometry to splines, even for a uniform scale. Rotations
+// and translations leave the existing representation intact. The numerical
+// surface integrals have to be taken on the same representation as the tag.
+TopoDS_Shape forBoundaryMatch(TopoDS_Shape face, QVariantMap pose) {
+  auto stretch = [&](double x, double y, double z) {
+    gp_Mat matrix;
+    matrix.SetDiagonal(x, y, z);
+    face =
+        BRepBuilderAPI_GTransform(face, gp_GTrsf(matrix, gp_XYZ(0, 0, 0)), true)
+            .Shape();
+  };
+  const double x = pose.value("scale_x", 1.).toDouble();
+  const double y = pose.value("scale_y", 1.).toDouble();
+  const double z = pose.value("scale_z", 1.).toDouble();
+  if (x != 1 || y != 1 || z != 1)
+    stretch(x, y, z);
+  if (pose.value("mirror_x").toBool())
+    stretch(-1, 1, 1);
+  for (auto key : {"scale_x", "scale_y", "scale_z", "mirror_x"})
+    pose.remove(key);
+  return instance_boundary::place(face, pose);
+}
+} // namespace
+#endif
+
 AssemblyBuildResult
 AssemblyGeometryService::build(const QVariantList &instances,
                                PhysicalGroupService *groups,
@@ -298,11 +326,14 @@ AssemblyGeometryService::build(const QVariantList &instances,
                   return;
                 if (group.boundaries[dim].contains(key))
                   throw std::runtime_error("实例边界存在重合项，请重新选取");
-                auto placed = owner.isEmpty()
-                                  ? part
-                                  : instance_boundary::inModel(part, child);
+                auto placed = part;
+                if (!owner.isEmpty()) {
+                  placed = forBoundaryMatch(placed, child);
+                  for (const auto &pose : child.value("parent_poses").toList())
+                    placed = forBoundaryMatch(placed, pose.toMap());
+                }
                 group.boundaries[dim][key] = instance_boundary::measure(
-                    instance_boundary::place(placed, instance), dim);
+                    forBoundaryMatch(placed, instance), dim);
               };
               if (dim == 2) {
                 TopTools_IndexedDataMapOfShapeListOfShape faces;

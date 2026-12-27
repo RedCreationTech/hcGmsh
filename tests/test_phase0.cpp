@@ -2187,7 +2187,20 @@ void test_project_store_contract(TestContext& test) {
                   QVariantMap{{ref, "Back"}},
           "remap each oriented shell side to the corresponding nested leaf");
     }
+    auto mirrored = params;
+    auto cap = QString("@boundary:2:cap@shell:F");
+    mirrored["instance_regions"] =
+        QVariantMap{{"a", QStringList{skin, cap}}, {"b", QStringList{skin}}};
+    mirrored["surface_sides"] =
+        QVariantMap{{"a", QVariantMap{{skin, "Front"}, {cap, "Both"}}},
+                    {"b", QVariantMap{{skin, "Back"}}}};
+    test.expect(gmp::surfaceSummary(mirrored) ==
+                    "几何表面 · 3 个面 · 源面正侧 1，反侧 1，双侧 1",
+                "count the same surface independently for each instance");
     params.remove("surface_sides");
+    test.expect(gmp::surfaceSummary(params).contains("1 个面需重新选侧"),
+                "report a lost surface side");
+    qInfo("E03K PASS mirrored side counts and unresolved side warning");
     test.expect(
         project().value(1).toMap().contains("inheritance_error"),
         "a missing oriented side must invalidate the inherited surface");

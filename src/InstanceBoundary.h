@@ -1,6 +1,7 @@
 #pragma once
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -73,9 +74,21 @@ inline TopoDS_Shape place(const TopoDS_Shape &s, const QVariantMap &d) {
                         (d.value("mirror_x").toBool() ? -1. : 1.),
                     d.value("scale_y", 1.).toDouble(),
                     d.value("scale_z", 1.).toDouble());
-  gp_GTrsf transform(r * scale, gp_XYZ(d.value("translate_x").toDouble(),
-                                       d.value("translate_y").toDouble(),
-                                       d.value("translate_z").toDouble()));
+  const gp_Mat linear = r * scale;
+  const gp_XYZ offset(d.value("translate_x").toDouble(),
+                      d.value("translate_y").toDouble(),
+                      d.value("translate_z").toDouble());
+  // A general affine transformation converts cylinders and circular trims
+  // into splines even for the identity. Their numerical area and centroid
+  // can then disagree with the analytic faces in the Gmsh assembly.
+  if (std::abs(scale(1, 1)) == scale(2, 2) && scale(2, 2) == scale(3, 3)) {
+    gp_Trsf similarity;
+    similarity.SetValues(linear(1, 1), linear(1, 2), linear(1, 3), offset.X(),
+                         linear(2, 1), linear(2, 2), linear(2, 3), offset.Y(),
+                         linear(3, 1), linear(3, 2), linear(3, 3), offset.Z());
+    return BRepBuilderAPI_Transform(s, similarity, true).Shape();
+  }
+  gp_GTrsf transform(linear, offset);
   return BRepBuilderAPI_GTransform(s, transform, true).Shape();
 }
 

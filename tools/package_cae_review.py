@@ -86,6 +86,7 @@ VOLUMES = [
     ("p0-e07w", "E07W", "XY 网格与图例", "设置主次网格线、正方形网格、内嵌图例和极值，拖动后平铺两图，复核单侧隐藏、还原及 MCP。"),
     ("p0-e07x", "E07X", "XY 曲线样式与自动配色", "双击线段，修改线型、符号频率与图例。多选只改线宽，编辑自动配色，改名后比较两视口与 MCP 回读。"),
     ("p0-e03j", "E03J", "壳面与内部面选侧", "在切面上选择一侧，翻转壳面并创建双侧表面。重开后检查两层装配的面、网格节点、MCP 回读和输入同步拦截。"),
+    ("p0-e03k", "E03K", "镜像圆柱壳与平端面选侧", "翻转镜像圆柱侧面，在顶层反选本地表面，复核两层引用后的颜色、网格节点、面单元和 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -202,6 +203,7 @@ def build():
                   DOCS / "p0-e07w/xy-legend.txt", ROOT / "tests/verify_xy_legend.py",
                   DOCS / "p0-e07x/xy-curves.csv", ROOT / "tests/verify_xy_curves.py",
                   ROOT / "tests/verify_surface_sides.py",
+                  ROOT / "tests/verify_mirror_sides.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:
