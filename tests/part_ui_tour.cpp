@@ -2392,6 +2392,35 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "drag turn " + hint());
         undo();
         check(data(1) == second && key(item(0)) == first, "unselected changed");
+        mark("点和法向定义斜镜面，拒绝零法向，再使用 X+Y=-100");
+        button("instanceMirror");
+        pick(20, -15, 29);
+        doneTool();
+        combo("mirrorPlane")->setCurrentIndex(3);
+        numeric("mirrorNormal_x", 0);
+        check(hint().contains("不能为零") && count() == 2,
+              "zero mirror normal " + hint());
+        numeric("mirrorPoint_x", -100);
+        numeric("mirrorNormal_y", 1);
+        numeric("mirrorNormal_x", 1);
+        button("instanceOk");
+        check(count() == 3 && data(2)["mirror_x"].toBool(),
+              "inclined copy " + hint());
+        button("instanceBuild");
+        gmsh::vectorpair copies;
+        gmsh::model::getEntities(copies, 3);
+        bool matchedPlane = false;
+        for (auto [dim, tag] : copies) {
+          double x, y, z;
+          gmsh::model::occ::getCenterOfMass(dim, tag, x, y, z);
+          matchedPlane |= std::abs(x + 100) < .001 &&
+                          std::abs(y + 123) < .001 && std::abs(z - 34) < .001;
+        }
+        check(matchedPlane, "inclined centroid " + hint());
+        mark("核对镜像质心 (-100,-123,34)，撤销后恢复两个实例");
+        undo();
+        check(count() == 2, "inclined undo");
+        qInfo("E03 PASS plane zero rejection reflected centroid undo");
         mark("镜像到 YZ 平面，保留原实例，取消预览后再确认");
         for (int i = 0; i < 2; ++i) {
           button("instanceMirror");
@@ -2835,6 +2864,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       numeric("translate_z", 13);
       numeric("rotate_z", 90);
       button("instanceOk");
+      mark("创建顶层局部集，展开两层子装配，只选择第一个叶实例");
+      button("instanceSet");
+      pick(0, 60, 72);
+      doneTool();
+      button("instanceLocal");
+      auto regionList =
+          qobject_cast<QListWidget *>(formChild("instanceRegions"));
+      check(regionList && regionList->count() == 6, "nested regions " + hint());
+      click(regionList->viewport(),
+            regionList->visualItemRect(regionList->item(0)).center());
+      qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+          ->setText("NestedFirst");
+      wait(1100);
+      button("instanceOk");
       auto nested = [&](double depth) {
         check(displayCount() == 1 && count() == 1 &&
                   std::abs(viewer_->property("assemblyMaxZ").toDouble() -
@@ -2851,6 +2894,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                    std::abs(z - (depth / 2 + 24)) < .01;
         }
         check(found, "nested center");
+        gmsh::vectorpair local;
+        gmsh::model::getPhysicalGroups(local, 3);
+        bool single = false;
+        for (auto [d, t] : local) {
+          std::string name;
+          gmsh::model::getPhysicalName(d, t, name);
+          if (name != "NestedFirst")
+            continue;
+          std::vector<int> tags;
+          gmsh::model::getEntitiesForPhysicalGroup(d, t, tags);
+          single = tags.size() == 1;
+        }
+        check(single, "nested local selection " + hint());
       };
       mark("顶层绕 Z 旋转 90° 并上移 13 mm，重开后核对六体质心");
       reload("nested");
@@ -2886,6 +2942,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       check(rpcFields("Assembly", key(item(0)))["model"] == "Upper",
             "nested MCP");
       mcpCheck();
+      qInfo("E03 PASS nested local single group source edit save reload");
       qInfo("R20 PASS radial member redo MCP three models cycle rejection "
             "source update 6 solids");
       qInfo("part_ui_r08_patterns PASS batch filters box datum edge linear "

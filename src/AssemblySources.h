@@ -18,10 +18,10 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
   if (model == models.cend() || ancestors.contains(model.key()))
     return {};
   ancestors.insert(model.key());
-  QMap<QString, QString> parts;
+  QMap<QString, ProjectModelEntry> parts;
   for (const auto &e : model->model_entries)
     if (e.kind == "Parts")
-      parts[e.name] = e.params.value("brep").toString();
+      parts[e.name] = e;
   QVariantList components;
   for (const auto &e : model->model_entries) {
     if (e.kind != "Assembly" || !e.params.value("visible", true).toBool())
@@ -37,6 +37,7 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
         auto chain = leaf.value("parent_poses").toList();
         chain.append(e.params);
         leaf["parent_poses"] = chain;
+        leaf["component_path"] = e.id + "/" + leaf["component_path"].toString();
         leaf["name"] = e.name + "." + leaf.value("name").toString();
         components.append(leaf);
       }
@@ -44,7 +45,17 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
     }
     auto d = e.params;
     d.remove("parent_poses");
-    d["source_path"] = parts.value(d.value("part").toString());
+    const auto part = parts.value(d.value("part").toString());
+    d["source_path"] = part.params.value("brep").toString();
+    d["component_path"] = e.id + "/" + part.id;
+    d["source_regions"] = part.params.value(
+        part.params.value("region_dim", 3).toInt() == 3 ? "cell_groups"
+                                                        : "region_groups");
+    // A single-region part can regenerate with a new generated Cell_* name.
+    // Keep the stable instance and part IDs, and verify cardinality at build.
+    if (d["source_regions"].toString().simplified().count(' ') == 0)
+      d["source_regions"] = "whole";
+    d["source_dim"] = part.params.value("region_dim", 3);
     if (d.value("source_path").toString().isEmpty())
       return {};
     d["name"] = e.name;

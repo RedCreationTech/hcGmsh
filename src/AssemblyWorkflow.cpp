@@ -1585,20 +1585,47 @@ class AssemblyWorkflow final : public QObject {
     l->addLayout(f);
     auto plane = new QComboBox;
     plane->setObjectName("mirrorPlane");
-    plane->addItems({"YZ", "XZ", "XY"});
+    plane->addItems({"YZ", "XZ", "XY", "点和法向"});
     auto offset = number("mirrorOffset", 0);
     auto copy = new QCheckBox("保留原实例");
     copy->setObjectName("mirrorCopy");
     copy->setChecked(true);
     f->addRow("镜像平面", plane);
     f->addRow("沿法向偏移", offset);
+    QList<QDoubleSpinBox *> origin, normal;
+    for (int i = 0; i < 3; ++i) {
+      origin << number("mirrorPoint_" + axes[i], 0);
+      normal << number("mirrorNormal_" + axes[i], i == 0 ? 1 : 0);
+      f->addRow("通过点 " + axes[i].toUpper(), origin.last());
+      f->addRow("法向 " + axes[i].toUpper(), normal.last());
+    }
     f->addRow(copy);
     auto update = [=] {
       draft.clear();
-      Vec n = Vec::Unit(plane->currentIndex());
+      bool custom = plane->currentIndex() == 3;
+      f->setRowVisible(offset, !custom);
+      for (int i = 0; i < 3; ++i) {
+        f->setRowVisible(origin[i], custom);
+        f->setRowVisible(normal[i], custom);
+      }
+      form->adjustSize();
+      Vec n, p;
+      if (custom) {
+        for (int i = 0; i < 3; ++i) {
+          n[i] = normal[i]->value();
+          p[i] = origin[i]->value();
+        }
+        if (n.norm() < 1e-9) {
+          render(false);
+          check(false, "镜像平面法向不能为零");
+        }
+        n.normalize();
+      } else {
+        n = Vec::Unit(plane->currentIndex());
+        p = offset->value() * n;
+      }
       for (auto m : seeds) {
-        moveInstance(m.fields, Mat::Identity() - 2 * n * n.transpose(),
-                     offset->value() * n);
+        moveInstance(m.fields, Mat::Identity() - 2 * n * n.transpose(), p);
         if (copy->isChecked()) {
           m.fields["mirror_source_id"] = m.id;
           m.id.clear();
@@ -1611,6 +1638,8 @@ class AssemblyWorkflow final : public QObject {
       say(copy->isChecked() ? "预览镜像副本" : "预览原位镜像");
     };
     auto refresh = [=] { safe(update); };
+    for (auto spin : origin + normal)
+      connect(spin, &QDoubleSpinBox::valueChanged, form, refresh);
     connect(plane, &QComboBox::currentIndexChanged, form, refresh);
     connect(offset, &QDoubleSpinBox::valueChanged, form, refresh);
     connect(copy, &QCheckBox::toggled, form, refresh);
@@ -1657,8 +1686,36 @@ class AssemblyWorkflow final : public QObject {
       QVariantMap partIds;
       auto parts = w->find_root_item("Parts");
       for (const auto &m : chosen) {
-        if (m.fields["type"] == "ModelInstance" ||
-            !m.fields["instance_planes"].toList().isEmpty())
+        if (m.fields["type"] == "ModelInstance") {
+          const auto components =
+              assemblyComponents(w->inactive_models_, m.fields);
+          bool valid = !components.empty() &&
+                       !m.fields["model_workspace"].toString().isEmpty();
+          for (const auto &leaf : components) {
+            auto child = leaf.toMap();
+            if (child["source_dim"].toInt() != dim ||
+                !child["instance_planes"].toList().empty()) {
+              valid = false;
+              break;
+            }
+            auto names = child["source_regions"].toString().split(
+                ' ', Qt::SkipEmptyParts);
+            if (names.empty())
+              names << "whole";
+            for (const auto &g : names) {
+              auto item = new QListWidgetItem(
+                  m.name + " / " + child["name"].toString() + " / " + g,
+                  regions);
+              item->setData(Qt::UserRole, m.id);
+              item->setData(Qt::UserRole + 1,
+                            child["component_path"].toString() + "/" + g);
+            }
+          }
+          if (valid)
+            partIds[m.id] = m.fields["model_workspace"];
+          continue;
+        }
+        if (!m.fields["instance_planes"].toList().isEmpty())
           continue;
         for (int i = 0; parts && i < parts->childCount(); ++i) {
           auto p = parts->child(i);

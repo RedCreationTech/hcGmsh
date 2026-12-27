@@ -111,65 +111,38 @@ AssemblyGeometryService::build(const QVariantList &instances,
       const auto sources = model ? instance.value("components").toList() : QVariantList{instance};
       if (sources.isEmpty())
         throw std::runtime_error("Source model missing, empty or cyclic.");
-      gmsh::vectorpair imported;
-      for (const auto& value : sources) {
-        const auto child = value.toMap();
-        const auto source = child.value("source_path").toString();
-        if (name.isEmpty() || !QFileInfo(source).isFile())
-          throw std::runtime_error(QString("Instance '%1' has no readable Part BREP source.").arg(name).toStdString());
-        gmsh::vectorpair entities;
-        auto planes = child.value("instance_planes").toList();
-        if (planes.empty()) {
-          gmsh::model::occ::importShapes(source.toStdString(), entities, true, "brep");
-        } else {
-          QTemporaryDir temp;
-          auto file = temp.filePath("partition.brep").toStdString();
-          TopoDS_Shape base;
-          BRep_Builder builder;
-          if (!child.value("independent").toBool() || !temp.isValid() ||
-              !BRepTools::Read(base, source.toUtf8().constData(), builder))
-            throw std::runtime_error("无法读取独立实例的源几何");
-          try {
-            if (!BRepTools::Write(partitionInstance(base, planes), file.c_str()))
-              throw std::runtime_error("无法写入实例切分几何");
-          } catch (const Standard_Failure&) {
-            throw std::runtime_error("实例切分失败，请复核源部件");
-          }
-          gmsh::model::occ::importShapes(file, entities, true, "brep");
-        }
-        if (entities.empty()) throw std::runtime_error("No geometry in assembly instance.");
-        if (model) {
-          place(child, entities);
-          for (const auto &pose : child.value("parent_poses").toList())
-            place(pose.toMap(), entities);
-          if (child.value("independent").toBool() &&
-              child.value("mesh_size").toDouble() > 0)
-            childSeeds.append({entities, child.value("mesh_size").toDouble()});
-        }
-        imported.insert(imported.end(), entities.begin(), entities.end());
-      }
       // Match the source geometry before placement. The same part can be
       // imported many times, each time with a different set of numeric tags.
       InstanceEntities group;
       group.id = instance.value("instance_id").toString();
       group.source = instance.value("source_id").toString();
-      if (localInstances.contains(group.id)) {
-        const auto names = instance.value("source_regions")
-                               .toString()
-                               .split(' ', Qt::SkipEmptyParts);
+      if (model)
+        group.source = instance.value("model_workspace").toString();
+      auto bindRegions = [&](const QVariantMap &leaf,
+                             const gmsh::vectorpair &entities) {
+        if (!localInstances.contains(group.id))
+          return;
+        const QString prefix =
+            model ? leaf.value("component_path").toString() + "/" : QString();
+        auto names = leaf.value("source_regions")
+                         .toString()
+                         .split(' ', Qt::SkipEmptyParts);
+        if (model && names.empty())
+          names << "whole";
+        for (auto &name : names)
+          name.prepend(prefix);
         TopoDS_Shape base;
         BRep_Builder builder;
-        if (model || !instance.value("instance_planes").toList().isEmpty() ||
+        if (!leaf.value("instance_planes").toList().isEmpty() ||
             !BRepTools::Read(
-                base,
-                instance.value("source_path").toString().toUtf8().constData(),
+                base, leaf.value("source_path").toString().toUtf8().constData(),
                 builder))
           throw std::runtime_error("局部集源几何已改变，请重新选区");
         TopTools_IndexedMapOfShape shapes;
         const int dim = TopExp_Explorer(base, TopAbs_SOLID).More() ? 3 : 2;
         TopExp::MapShapes(base, dim == 3 ? TopAbs_SOLID : TopAbs_FACE, shapes);
         if (shapes.Extent() != names.size() ||
-            names.size() != int(imported.size()))
+            names.size() != int(entities.size()))
           throw std::runtime_error("局部集区域数量不符，请核对源部件");
         for (int i = 0; i < names.size(); ++i) {
           GProp_GProps props;
@@ -178,7 +151,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
           else
             BRepGProp::SurfaceProperties(shapes(i + 1), props);
           int match = -1;
-          for (auto [d, tag] : imported) {
+          for (auto [d, tag] : entities) {
             if (d != dim)
               continue;
             double x, y, z, mass;
@@ -197,6 +170,50 @@ AssemblyGeometryService::build(const QVariantList &instances,
             throw std::runtime_error("无法唯一匹配局部区域");
           group.regions.insert(names.at(i), match);
         }
+      };
+      gmsh::vectorpair imported;
+      for (const auto &value : sources) {
+        const auto child = value.toMap();
+        const auto source = child.value("source_path").toString();
+        if (name.isEmpty() || !QFileInfo(source).isFile())
+          throw std::runtime_error(
+              QString("Instance '%1' has no readable Part BREP source.")
+                  .arg(name)
+                  .toStdString());
+        gmsh::vectorpair entities;
+        auto planes = child.value("instance_planes").toList();
+        if (planes.empty()) {
+          gmsh::model::occ::importShapes(source.toStdString(), entities, true,
+                                         "brep");
+        } else {
+          QTemporaryDir temp;
+          auto file = temp.filePath("partition.brep").toStdString();
+          TopoDS_Shape base;
+          BRep_Builder builder;
+          if (!child.value("independent").toBool() || !temp.isValid() ||
+              !BRepTools::Read(base, source.toUtf8().constData(), builder))
+            throw std::runtime_error("无法读取独立实例的源几何");
+          try {
+            if (!BRepTools::Write(partitionInstance(base, planes),
+                                  file.c_str()))
+              throw std::runtime_error("无法写入实例切分几何");
+          } catch (const Standard_Failure &) {
+            throw std::runtime_error("实例切分失败，请复核源部件");
+          }
+          gmsh::model::occ::importShapes(file, entities, true, "brep");
+        }
+        if (entities.empty())
+          throw std::runtime_error("No geometry in assembly instance.");
+        bindRegions(child, entities);
+        if (model) {
+          place(child, entities);
+          for (const auto &pose : child.value("parent_poses").toList())
+            place(pose.toMap(), entities);
+          if (child.value("independent").toBool() &&
+              child.value("mesh_size").toDouble() > 0)
+            childSeeds.append({entities, child.value("mesh_size").toDouble()});
+        }
+        imported.insert(imported.end(), entities.begin(), entities.end());
       }
       place(instance, imported);
       int top_dim = -1;
@@ -315,6 +332,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
     }
     result.ok = false;
     result.error = QString::fromUtf8(ex.what());
+    qWarning("Assembly build failed: %s", ex.what());
     return result;
   }
 #endif

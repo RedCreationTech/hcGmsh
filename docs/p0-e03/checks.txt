@@ -1,0 +1,16 @@
+part_ui_r08_placement
+E03 PASS plane zero rejection reflected centroid undo
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 17
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R20 PASS independent update mirror redo ID OriginalOnly group MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 20 个对象一致 · 版本 27
+R20 PASS shell and vertical wire offset build reload
+part_ui_r08_placement PASS independent offset handles lock undo mirror physical mesh sizes reload MCP
+part_ui_r08_patterns
+R20 PASS 1000 preview overflow member redo IDs dense candidate cancel
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 19
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 1
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 2
+E03 PASS nested local single group source edit save reload
+R20 PASS radial member redo MCP three models cycle rejection source update 6 solids
+part_ui_r08_patterns PASS batch filters box datum edge linear radial independent edits model instance reload MCP
