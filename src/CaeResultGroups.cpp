@@ -47,6 +47,12 @@ class ValuePanel final : public QWidget {
   QString description(const QString &key, int index) const {
     auto labels = fields[key].toObject()["labels"].toArray();
     auto name = key.mid(2);
+    if (index < -1) {
+      static const QStringList labels{"Mises",      "Tresca",   "压力",
+                                      "第三不变量", "最大主值", "中间主值",
+                                      "最小主值"};
+      return name + " · " + labels.at(-index - 2);
+    }
     if (index < 0)
       return name + " · 合量";
     return labels.isEmpty() ? name : labels.at(index).toString();
@@ -85,6 +91,10 @@ class ValuePanel final : public QWidget {
       };
       if (info["vector"].toBool())
         add(-1);
+      auto supported = info["invariants"].toArray();
+      for (int i = 0; i < int(std::size(resultValue::invariants)); ++i)
+        if (supported.contains(QString::fromLatin1(resultValue::invariants[i])))
+          add(-2 - i);
       for (int i = 0; i < std::max(1, int(info["labels"].toArray().size()));
            ++i)
         add(i);
@@ -158,6 +168,11 @@ public:
     QJsonObject spec{{"field", field}, {"component", component},
                      {"nodes", nodes}, {"mode", mode->currentIndex()},
                      {"min", min},     {"max", max}};
+    if (component < -1) {
+      spec["component"] = -2;
+      spec["invariant"] =
+          QString::fromLatin1(resultValue::invariants[-component - 2]);
+    }
     return "R:" + QString::fromUtf8(
                       QJsonDocument(spec).toJson(QJsonDocument::Compact));
   }

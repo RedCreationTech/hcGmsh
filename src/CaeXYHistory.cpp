@@ -300,12 +300,33 @@ void CaeXYWorkspace::resultOptions(
   threshold->setValue(panes->valueOptions.threshold);
   form->addRow(average);
   form->addRow(regions);
+  auto before = new QRadioButton("平均前");
+  auto after = new QRadioButton("平均后");
+  before->setObjectName("resultBefore");
+  after->setObjectName("resultAfter");
+  (panes->valueOptions.after ? after : before)->setChecked(true);
+  auto order = new QHBoxLayout;
+  order->addWidget(before);
+  order->addWidget(after);
+  form->addRow("计算不变量和提取分量", order);
   form->addRow("平均阈值 (%)", threshold);
-  form->addRow(new QLabel("用于显示组的结果值筛选，先计算标量再平均。"));
-  for (QWidget *item : QList<QWidget *>{regions, threshold}) {
-    item->setEnabled(average->isChecked());
-    connect(average, &QCheckBox::toggled, item, &QWidget::setEnabled);
-  }
+  auto note = new QLabel;
+  note->setWordWrap(true);
+  form->addRow(note);
+  auto updateOrder = [=] {
+    const bool enabled = average->isChecked();
+    regions->setEnabled(enabled);
+    before->setEnabled(enabled);
+    after->setEnabled(enabled);
+    threshold->setEnabled(enabled && before->isChecked());
+    note->setText(!enabled ? "显示组按各单元对节点的贡献值筛选。"
+                  : after->isChecked()
+                      ? "显示组先平均节点贡献，再计算标量。不使用阈值。"
+                      : "显示组先计算标量，再按阈值平均。");
+  };
+  connect(average, &QCheckBox::toggled, computation, updateOrder);
+  connect(after, &QRadioButton::toggled, computation, updateOrder);
+  updateOrder();
   if (database.contains("block_instances"))
     tabs->addTab(computation, "计算");
   else
@@ -360,8 +381,8 @@ void CaeXYWorkspace::resultOptions(
       tabs->setCurrentWidget(page);
     }
     if (error.isEmpty() && database.contains("block_instances"))
-      panes->setValueOptions(
-          {average->isChecked(), regions->isChecked(), threshold->value()});
+      panes->setValueOptions({average->isChecked(), regions->isChecked(),
+                              threshold->value(), after->isChecked()});
     msg->setText(error);
     return error.isEmpty();
   };

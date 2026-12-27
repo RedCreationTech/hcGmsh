@@ -1,6 +1,7 @@
 #include "../src/CaeActiveFrames.h"
 #include "../src/CaeAnimation.h"
 #include "../src/CaeHistory.h"
+#include "../src/CaeResultValue.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
 #include "../src/CaeXYOperation.h"
@@ -436,6 +437,28 @@ int main(int argc, char** argv) {
       }
     }
     qInfo("E06M PASS half/full cycles, ten phase projections");
+  }
+  {
+    using namespace resultValue;
+    // Principal values +4, +1, -6. Construction includes shear and a
+    // nonzero mean. Check conventional signs and large/small unit scales.
+    for (double f : {1., 1.e140, 1.e-140}) {
+      Tensor t{2 * f, -4 * f, f, 4 * f, 0, 0};
+      const double expected[] = {
+          std::sqrt(79.), 10., 1. / 3., std::cbrt(-442.), 4., 1., -6.};
+      for (int i = 0; i < 7; ++i)
+        CHECK(std::abs(invariant(t, i) / f - expected[i]) < 1.e-10);
+    }
+    for (int i = 0; i < 7; ++i) {
+      CHECK(invariant({}, i) == 0.);
+      CHECK(invariant({3, 3, 3, 0, 0, 0}, i) == (i == 2   ? -3.
+                                                 : i >= 4 ? 3.
+                                                          : 0.));
+    }
+    CHECK(invariant({2, 8, 2, 0, 0, 0}, 5) == 2 &&
+          invariant({2, 8, 2, 0, 0, 0}, 4) == 8);
+    qInfo("E06AN PASS seven tensor invariants, hydrostatic, zero and three "
+          "scales");
   }
   {
     animation::Sequence clock;

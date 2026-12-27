@@ -8,6 +8,7 @@
 #include <QtEndian>
 #include <cmath>
 #include <limits>
+#include <vtkMath.h>
 
 namespace gmp::resultValue {
 namespace {
@@ -23,10 +24,39 @@ struct Spread {
   }
   double range() const { return high - low; }
 };
+// Each row of R is a local axis in world coordinates. Expressing all
+// contributions in world axes before taking their mean is equivalent to
+// averaging in a common local basis for rotation-invariant scalars.
+Tensor transform(const Tensor &t, const double r[3][3], bool toWorld) {
+  const double a[3][3] = {
+      {t[0], t[3], t[4]}, {t[3], t[1], t[5]}, {t[4], t[5], t[2]}};
+  double rt[3][3], tmp[3][3], b[3][3];
+  vtkMath::Transpose3x3(r, rt);
+  vtkMath::Multiply3x3(toWorld ? rt : r, a, tmp);
+  vtkMath::Multiply3x3(tmp, toWorld ? r : rt, b);
+  return {b[0][0], b[1][1], b[2][2], b[0][1], b[0][2], b[1][2]};
+}
+struct NodalMean {
+  Tensor sum{};
+  double scalar = 0;
+  double basis[3][3]{};
+  int count = 0;
+  void add(const Tensor &value) {
+    for (int j = 0; j < 6; ++j)
+      sum[j] += value[j];
+    ++count;
+  }
+  Tensor mean() const {
+    auto out = sum;
+    for (auto &v : out)
+      v /= count;
+    return out;
+  }
+};
 struct Rule {
   QString field;
   bool nodes;
-  int mode, component;
+  int mode, component, scalar = -1;
   double min, max;
   bool parse(const QString &key) {
     if (!key.startsWith("R:"))
@@ -35,12 +65,20 @@ struct Rule {
     field = spec["field"].toString();
     nodes = spec["nodes"].toBool();
     mode = spec["mode"].toInt(-1);
-    component = spec["component"].toInt(-2);
+    component = spec["component"].toInt(-3);
+    if (component == -2) {
+      for (int i = 0; i < int(std::size(invariants)); ++i)
+        if (spec["invariant"].toString() == QLatin1String(invariants[i]))
+          scalar = i;
+      if (scalar < 0)
+        return false;
+    } else if (spec.contains("invariant"))
+      return false;
     min = spec["min"].toDouble();
     max = spec["max"].toDouble();
     return (field.startsWith("P:") || field.startsWith("C:")) &&
            field.size() > 2 && spec["nodes"].isBool() && mode >= 0 &&
-           mode <= 3 && component >= -1 && spec["min"].isDouble() &&
+           mode <= 3 && component >= -2 && spec["min"].isDouble() &&
            spec["max"].isDouble() && (mode >= 2 || min <= max);
   }
   bool accepts(double x) const {
@@ -160,20 +198,54 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
   auto components = variable["labels"].toArray();
   int width = std::max(1, int(components.size()));
   const qsizetype n = point ? count : total;
-  QVector<double> values, next;
-  if (rule.component >= width)
+  const bool average =
+      !point && options.average && (options.after || options.threshold > 0);
+  const bool isTensor = variable["tensor"].toBool();
+  const bool engineering = variable["engineering"].toBool();
+  const bool meanFirst =
+      average && options.after && (isTensor || rule.component == -1);
+  if (rule.component >= width ||
+      (rule.component == -1 && !variable["vector"].toBool()) ||
+      (rule.scalar >= 0 &&
+       (!isTensor || !variable["invariants"].toArray().contains(
+                         QString::fromLatin1(invariants[rule.scalar])))))
     return false;
-  if (rule.component >= 0) {
+
+  QVector<double> values;
+  std::array<QVector<double>, 12> columns;
+  int physical = -1;
+  auto tensorAt = [&](qsizetype k) {
+    Tensor t;
+    for (int j = 0; j < 6; ++j)
+      t[j] = columns[j][k] * (engineering && j >= 3 ? .5 : 1.);
+    return t;
+  };
+  if (rule.component >= 0 && !meanFirst) {
     if (!readValues(input, offset + 8LL * rule.component * n, n, values))
       return false;
   } else {
-    if (!variable["vector"].toBool() || !readValues(input, offset, n, values))
+    auto order = variable["order"].toArray();
+    if (isTensor ? width != 6 || order.size() != 6 : width > 3)
       return false;
-    for (int j = 1; j < width; ++j) {
-      if (!readValues(input, offset + 8LL * j * n, n, next))
+    for (int j = 0; j < width + (isTensor && meanFirst ? 6 : 0); ++j) {
+      int index = isTensor && j < 6 ? order.at(j).toInt(-1) : j;
+      if (index < 0 || (j < width && index >= width) ||
+          !readValues(input, offset + 8LL * index * n, n, columns[j]))
         return false;
-      for (qsizetype k = 0; k < n; ++k)
-        values[k] = std::hypot(values[k], next[k]);
+      if (index == rule.component)
+        physical = j;
+    }
+    if (rule.component >= 0 && physical < 0)
+      return false;
+    if (!meanFirst) {
+      values.resize(n);
+      for (qsizetype k = 0; k < n; ++k) {
+        values[k] = isTensor ? invariant(tensorAt(k), rule.scalar)
+                             : std::hypot(columns[0][k], columns[1][k],
+                                          width == 3 ? columns[2][k] : 0.);
+        if (!std::isfinite(values[k]))
+          return false;
+      }
     }
   }
   QBitArray matched(count);
@@ -202,7 +274,7 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
     QVector<int> regions;
     QHash<int, Spread> ranges;
     QHash<quint64, Spread> contributions;
-    const bool average = !point && options.average && options.threshold > 0;
+    QHash<quint64, NodalMean> means;
     qsizetype pos = 0;
     for (int b = 0; b < cells.size(); ++b) {
       const auto info = connectivity.at(b).toArray();
@@ -220,12 +292,52 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
           auto node = --ids[pos];
           if (node >= count)
             return false;
-          if (average) {
+          if (meanFirst) {
+            auto &mean = means[(quint64(region) << 32) | node];
+            if (isTensor) {
+              double r[3][3];
+              for (int k = 0; k < 6; ++k)
+                r[k / 3][k % 3] = columns[6 + k][pos];
+              vtkMath::Normalize(r[0]);
+              vtkMath::Cross(r[0], r[1], r[2]);
+              if (!vtkMath::Normalize(r[2]))
+                return false;
+              vtkMath::Cross(r[2], r[0], r[1]);
+              mean.add(transform(tensorAt(pos), r, true));
+              if (physical >= 0)
+                for (int k = 0; k < 3; ++k)
+                  for (int l = 0; l < 3; ++l)
+                    mean.basis[k][l] += r[k][l];
+            } else
+              mean.add({columns[0][pos], columns[1][pos],
+                        components.size() == 3 ? columns[2][pos] : 0.});
+          } else if (average) {
             ranges[region].add(values[pos]);
             contributions[(quint64(region) << 32) | node].add(values[pos]);
           }
         }
       }
+    }
+    // Reduce once per (region,node), not once for each adjacent element.
+    for (auto &mean : means) {
+      auto m = mean.mean();
+      double scalar;
+      if (!isTensor)
+        scalar = std::hypot(m[0], m[1], m[2]);
+      else if (rule.scalar >= 0)
+        scalar = invariant(m, rule.scalar);
+      else {
+        // Project the mean of the local bases onto a proper rotation.
+        double q[4], r[3][3];
+        vtkMath::Matrix3x3ToQuaternion(mean.basis, q);
+        vtkMath::QuaternionToMatrix3x3(q, r);
+        scalar = transform(m, r, false)[physical];
+        if (engineering && physical >= 3)
+          scalar *= 2;
+      }
+      if (!std::isfinite(scalar))
+        return false;
+      mean.scalar = scalar;
     }
     pos = 0;
     int index = 0;
@@ -236,10 +348,14 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
         const int region = regions.at(index++);
         for (int j = 0; j < width; ++j, ++pos) {
           auto node = ids.at(pos);
-          double x = values[point ? qsizetype(node) : pos];
-          if (average) {
+          double x =
+              meanFirst
+                  ? means.constFind((quint64(region) << 32) | node)->scalar
+                  : values[point ? qsizetype(node) : pos];
+          if (average && !meanFirst) {
             auto stats = contributions.value((quint64(region) << 32) | node);
-            if (options.threshold == 100 || stats.range() == 0 ||
+            if (options.after || options.threshold == 100 ||
+                stats.range() == 0 ||
                 100 * stats.range() <
                     options.threshold * ranges.value(region).range())
               x = stats.sum / stats.count;

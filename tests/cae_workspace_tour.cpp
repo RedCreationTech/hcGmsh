@@ -149,7 +149,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "picking",
                               "linked_groups",
                               "common_outputs",
-                              "time_units"}[scenario],
+                              "time_units",
+                              "invariants"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -181,7 +182,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 83   ? "E07AB"
+      qInfo().noquote() << (scenario == 84   ? "E06AN"
+                            : scenario == 83 ? "E07AB"
                             : scenario == 82 ? "E07AA"
                             : scenario == 81 ? "E06AM"
                             : scenario == 80 ? "E06AL"
@@ -644,7 +646,7 @@ $EndElements
       scenario == 66 || scenario == 67 || scenario == 68 || scenario == 69 ||
       scenario == 70 || scenario == 71 || scenario == 72 || scenario == 73 ||
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-      scenario == 79 || scenario == 80 || scenario == 81) {
+      scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -675,8 +677,9 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + ((scenario == 77 || scenario == 78 || scenario == 79 ||
-                 scenario == 80 || scenario == 81)
+        root + (scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
+                : (scenario == 77 || scenario == 78 || scenario == 79 ||
+                   scenario == 80 || scenario == 81)
                     ? "/../docs/p0-e06ai/nodes.odb.mock.json"
                 : scenario == 76 ? "/../docs/p0-e06ah/elements.odb.mock.json"
                 : scenario == 73 ? "/../docs/p0-e06ae/deck.odb.mock.json"
@@ -764,13 +767,14 @@ $EndElements
       button("caeClose");
     };
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
-        scenario == 79 || scenario == 80 || scenario == 81) {
+        scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
         auto values = list->findItems(name, Qt::MatchExactly);
         check(values.size() == 1 && !values.first()->isHidden(),
               id + " " + name);
+        list->scrollToItem(values.first());
         click(list->viewport(), list->visualItemRect(values.first()).center());
       };
       auto pick = [&](QString name) { chooseList("resultGroupItems", name); };
@@ -810,7 +814,7 @@ $EndElements
         closeManager();
       };
       if (scenario == 77 || scenario == 78 || scenario == 79 ||
-          scenario == 80 || scenario == 81) {
+          scenario == 80 || scenario == 81 || scenario == 84) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1440,7 +1444,7 @@ $EndElements
           qInfo("cae_ui_e06_picking PASS");
           return;
         }
-        if (scenario == 78 || scenario == 79) {
+        if (scenario == 78 || scenario == 79 || scenario == 84) {
           check(QFile::copy(
                     QFileInfo(cached).dir().filePath("fields.contributions"),
                     dir + "/contributions.bin"),
@@ -1481,6 +1485,167 @@ $EndElements
             wait(590);
             button("resultOptionsOK");
           };
+          if (scenario == 84) {
+            auto chooseOrder = [&](bool post, bool boundary, int limit,
+                                   bool commit = true) {
+              action("resultOptionsAction");
+              auto bar = qobject_cast<QTabWidget *>(get("resultOptionsTabs"))
+                             ->tabBar();
+              click(bar, bar->tabRect(bar->count() - 1).center());
+              auto region = qobject_cast<QCheckBox *>(get("resultRegions"));
+              if (region->isChecked() != boundary)
+                click(region, {9, region->height() / 2});
+              auto radio = get(post ? "resultAfter" : "resultBefore");
+              click(radio, {9, radio->height() / 2});
+              auto threshold = qobject_cast<QSpinBox *>(get("resultThreshold"));
+              check(threshold->isEnabled() != post, "threshold state");
+              if (!post)
+                threshold->setValue(limit);
+              else
+                check(threshold->value() == limit, "remember threshold");
+              wait(680);
+              if (commit)
+                button("resultOptionsApply");
+              button("resultOptionsCancel");
+            };
+            auto stress = [&](QString label, double value) {
+              variable("S · 单元节点", "S · " + label);
+              bounds(0, QString::number(value - .0001, 'f', 5),
+                     QString::number(value + .0001, 'f', 5));
+            };
+            auto openValues = [&](QString entity) {
+              action("actionCreateDisplayGroup");
+              kind(entity);
+              how("结果值");
+            };
+            mark("选 Load 步 0.5 的温度场。创建显示组，单元 → 结果值 → 场输出");
+            temperature();
+            record("mesh", 0, 40, 36);
+            openValues("单元");
+            mark("主变量选 S 的 Mises。范围约为 8，默认截面边界分开 6 和 "
+                 "10，结果为空");
+            stress("Mises", 8);
+            record("boundary", 0);
+            button("resultGroupSave");
+            name("First");
+            button("resultGroupDismiss");
+            mark("结果 → 选项 → 计算。取消区域边界，平均前计算。共享面平均为 "
+                 "8，选中两单元");
+            chooseOrder(false, false, 75);
+            record("before", 0, 12, 10);
+            mark("平均阈值降为 1%，不再跨越该突变。设为 100% 后恢复");
+            chooseOrder(false, false, 1);
+            record("low", 0);
+            chooseOrder(false, false, 100);
+            record("high", 0, 12, 10);
+            mark("选择平均后，阈值禁用。取消后两单元仍保留");
+            chooseOrder(true, false, 100, false);
+            record("cancel", 0, 12, 10);
+            mark("平均前阈值置零。再选平均后并应用，方向统一后 Mises 不再是 8");
+            chooseOrder(false, false, 0);
+            record("zero", 0);
+            chooseOrder(true, false, 0);
+            record("post", 0);
+            mark(
+                "节点 → 结果值。Mises 取根号 19，得到共享面四点，另存为 Joint");
+            openValues("节点");
+            stress("Mises", std::sqrt(19.));
+            record("joint", 4);
+            button("resultGroupSave");
+            name("Joint");
+            button("resultGroupDismiss");
+            mark("保留截面边界时四点消失，取消边界后恢复。切帧后按新张量重算");
+            chooseOrder(true, true, 0);
+            record("regions", 0);
+            chooseOrder(true, false, 0);
+            record("restore", 4);
+            viewer_->set_time_step_index(2);
+            wait();
+            record("later", 0);
+            viewer_->set_time_step_index(1);
+            wait();
+            record("again", 4);
+            mark("Tresca 取 5，压力取负 17 除以 3。仍是同一组共享节点");
+            openValues("节点");
+            stress("Tresca", 5);
+            record("tresca", 4);
+            stress("压力", -17. / 3);
+            record("pressure", 4);
+            mark("第三不变量为负，筛选负 28 的实立方根");
+            stress("第三不变量", std::cbrt(-28.));
+            record("third", 4);
+            mark("主值依次为 8、6、3。最大主值 8 同时命中西端面和共享面");
+            stress("最大主值", 8);
+            record("max", 8);
+            stress("中间主值", 6);
+            record("mid", 4);
+            stress("最小主值", 3);
+            record("min", 4);
+            mark("提取平均方向下的 S11。局部坐标相差 90 度，平均方向为 45 "
+                 "度，分量为 7");
+            variable("S · 单元节点", "S11");
+            bounds(0, "6.999", "7.001");
+            record("local", 4);
+            mark("改用单元矢量合量。相反方向的 6 和 10，先平均再取模等于 2");
+            variable("V · 单元节点", "V · 合量");
+            bounds(0, "1.999", "2.001");
+            record("vector", 4);
+            mark("节点工程应变 E 仅提供各帧共有的 Mises 和六个分量。剪切 8 "
+                 "对应 Mises 约 6.928");
+            button("groupFieldOutput");
+            chooseList("groupVariables", "E · 节点");
+            auto list = qobject_cast<QListWidget *>(get("groupComponents"));
+            check(list->count() == 7 &&
+                      list->findItems("E · Tresca", Qt::MatchExactly).isEmpty(),
+                  "per-frame invariants");
+            chooseList("groupComponents", "E · Mises");
+            button("groupFieldOK");
+            bounds(0, "6.928", "6.929");
+            record("shear", 1);
+            mark("选择原始 E12，按 8 "
+                 "筛选同一个点。撤销场输出选择不替换当前变量");
+            variable("E · 节点", "E12");
+            bounds(0, "8", "8");
+            record("raw", 1);
+            button("groupFieldOutput");
+            chooseList("groupVariables", "S · 单元节点");
+            button("groupFieldCancel");
+            check(qobject_cast<QLabel *>(get("groupValueName"))->text() ==
+                      "E12",
+                  "cancel variable");
+            button("resultGroupDismiss");
+            mark("保存到 XML。绘制 Joint 后删除，再重载，检查共享面四点恢复");
+            transfer(true, xml);
+            manager();
+            saved("Joint");
+            button("resultGroupPlot");
+            closeManager();
+            record("saved", 4);
+            drop();
+            transfer(false, xml);
+            manager();
+            saved("Joint");
+            button("resultGroupPlot");
+            closeManager();
+            record("xml", 4);
+            mark("切回平均前，原阈值仍为零。恢复 75%，绘制 "
+                 "First，重新得到两个单元");
+            chooseOrder(false, false, 75);
+            record("jointBefore", 0);
+            manager();
+            saved("First");
+            button("resultGroupPlot");
+            closeManager();
+            record("final", 0, 12, 10);
+            check(fileText(path) == fileText(fixture) && initial.size() == 1,
+                  "source unchanged");
+            checkMcpFrame();
+            qInfo(
+                "E06AN PASS seven invariants, rotated local axes, engineering "
+                "shear, vector magnitude, order, bounds, frames, XML and MCP");
+            qInfo("cae_ui_e06_invariants PASS");
+            return;
+          }
           if (scenario == 79) {
             auto frame = [&](int i) {
               viewer_->set_time_step_index(i);

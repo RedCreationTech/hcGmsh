@@ -119,6 +119,54 @@ def add_tensors(frame, instances, angles, scale, broken):
     frame.fieldOutputs.update(E=tensor("E", True), S=tensor("S", False))
 
 
+def add_value_tensors(f, instances, cases, amp):
+    # A rearranged field with local axes at ELEMENT_NODAL, intentionally
+    # distinct from the centroid. Mix the two precision accessors.
+    suffixes = ("12", "33", "11", "23", "22", "13")
+    def subset(position, readOnly, vector=False):
+        assert readOnly and position in ("CENTROID", "ELEMENT_NODAL")
+        rows = []
+        for i, part in enumerate(instances.values()):
+            for j, e in enumerate(part.elements):
+                factor = amp * cases["weights"][i]
+                h = cases["hydrostatic"][j] * factor
+                a = cases["normal"][j] * factor
+                raw = (0., h, a+h, 0., h, 0.)
+                axes = orientation(cases["angles"][j])
+                if position == "CENTROID":
+                    raw = (0., 0., 999.*factor, 0., 0., 0.)
+                    axes = orientation(0)
+                if vector:
+                    raw = ((-1)**j * a, 0., 0.)
+                for node in e.connectivity if position == "ELEMENT_NODAL" else (None,):
+                    item = dict(instance=part, position=position, elementLabel=e.label, nodeLabel=node)
+                    if i == 0:
+                        rows.append(Obj(**item, precision="DOUBLE_PRECISION",
+                                        dataDouble=raw, localCoordSystemDouble=axes))
+                    else:
+                        rows.append(Obj(**item, precision="SINGLE_PRECISION",
+                                        data=raw, localCoordSystem=axes))
+        return Obj(name="V" if vector else "S", values=rows[::-1])
+
+    f.fieldOutputs["S"] = Obj(name="S", type="TENSOR_3D_FULL", isComplex=False,
+        isEngineeringTensor=False, locations=[Obj(position="INTEGRATION_POINT")],
+        validInvariants=("MISES","TRESCA","PRESS","INV3","MAX_PRINCIPAL","MID_PRINCIPAL","MIN_PRINCIPAL"),
+        componentLabels=tuple("S"+label for label in suffixes), getSubset=subset)
+    f.fieldOutputs["V"] = Obj(name="V", type="VECTOR", isComplex=False,
+        locations=[Obj(position="INTEGRATION_POINT")], componentLabels=("V1","V2","V3"),
+        getSubset=lambda **kw: subset(vector=True, **kw))
+    values = []
+    for i, part in enumerate(instances.values()):
+        for j, node in enumerate(part.nodes):
+            shear = amp * cases["engineering_shear"] * (j + 1 + i * 30)
+            values.append(Obj(instance=part, position="NODAL", nodeLabel=node.label,
+                              precision="DOUBLE_PRECISION", dataDouble=(shear,0.,0.,0.,0.,0.)))
+    f.fieldOutputs["E"] = Obj(name="E", type="TENSOR_3D_FULL", isComplex=False,
+        isEngineeringTensor=True, locations=[Obj(position="NODAL")], values=values[::-1],
+        validInvariants=("MISES",) if amp == .5 else ("MISES","TRESCA"),
+        componentLabels=tuple("E"+label for label in suffixes))
+
+
 def open_odb(path, readOnly):
     assert readOnly is True
     source = Path(path)
@@ -134,6 +182,10 @@ def open_odb(path, readOnly):
     steps = {k: Obj(description="模拟接口", domain="TIME", timePeriod=1.,
                     frames=[frame(t, a, instances) for t, a in rows])
              for k, rows in data["steps"].items()}
+    if "tensor_cases" in data:
+        for name, step in steps.items():
+            for f, (_, amp) in zip(step.frames, data["steps"][name]):
+                add_value_tensors(f, instances, data["tensor_cases"], amp)
     systems = {}
     if "reference_angle" in data:
         axes = orientation(data["reference_angle"])

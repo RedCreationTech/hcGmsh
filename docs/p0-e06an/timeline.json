@@ -1,0 +1,146 @@
+{
+  "movie": "E06AN.mp4",
+  "sha256": "ab4c661859bb037beefd06b2fe4c44a14572549e6e000c215a9dde8e4c85778c",
+  "groups": [
+    {
+      "id": "invariants",
+      "title": "张量筛选",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AN-01",
+      "group": "invariants",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 4.25
+    },
+    {
+      "id": "E06AN-02",
+      "group": "invariants",
+      "title": "选 Load 步 0.5 的温度场。创建显示组，单元 → 结果值 → 场输出",
+      "start": 4.25,
+      "end": 8.6
+    },
+    {
+      "id": "E06AN-03",
+      "group": "invariants",
+      "title": "主变量选 S 的 Mises。范围约为 8，默认截面边界分开 6 和 10，结果为空",
+      "start": 8.6,
+      "end": 17.65
+    },
+    {
+      "id": "E06AN-04",
+      "group": "invariants",
+      "title": "结果 → 选项 → 计算。取消区域边界，平均前计算。共享面平均为 8，选中两单元",
+      "start": 17.65,
+      "end": 22.95
+    },
+    {
+      "id": "E06AN-05",
+      "group": "invariants",
+      "title": "平均阈值降为 1%，不再跨越该突变。设为 100% 后恢复",
+      "start": 22.95,
+      "end": 32.4
+    },
+    {
+      "id": "E06AN-06",
+      "group": "invariants",
+      "title": "选择平均后，阈值禁用。取消后两单元仍保留",
+      "start": 32.4,
+      "end": 36.3
+    },
+    {
+      "id": "E06AN-07",
+      "group": "invariants",
+      "title": "平均前阈值置零。再选平均后并应用，方向统一后 Mises 不再是 8",
+      "start": 36.3,
+      "end": 45.3
+    },
+    {
+      "id": "E06AN-08",
+      "group": "invariants",
+      "title": "节点 → 结果值。Mises 取根号 19，得到共享面四点，另存为 Joint",
+      "start": 45.3,
+      "end": 56.45
+    },
+    {
+      "id": "E06AN-09",
+      "group": "invariants",
+      "title": "保留截面边界时四点消失，取消边界后恢复。切帧后按新张量重算",
+      "start": 56.45,
+      "end": 69.9
+    },
+    {
+      "id": "E06AN-10",
+      "group": "invariants",
+      "title": "Tresca 取 5，压力取负 17 除以 3。仍是同一组共享节点",
+      "start": 69.9,
+      "end": 84.4
+    },
+    {
+      "id": "E06AN-11",
+      "group": "invariants",
+      "title": "第三不变量为负，筛选负 28 的实立方根",
+      "start": 84.4,
+      "end": 90.7
+    },
+    {
+      "id": "E06AN-12",
+      "group": "invariants",
+      "title": "主值依次为 8、6、3。最大主值 8 同时命中西端面和共享面",
+      "start": 90.7,
+      "end": 109.85
+    },
+    {
+      "id": "E06AN-13",
+      "group": "invariants",
+      "title": "提取平均方向下的 S11。局部坐标相差 90 度，平均方向为 45 度，分量为 7",
+      "start": 109.85,
+      "end": 116.15
+    },
+    {
+      "id": "E06AN-14",
+      "group": "invariants",
+      "title": "改用单元矢量合量。相反方向的 6 和 10，先平均再取模等于 2",
+      "start": 116.15,
+      "end": 122.5
+    },
+    {
+      "id": "E06AN-15",
+      "group": "invariants",
+      "title": "节点工程应变 E 仅提供各帧共有的 Mises 和六个分量。剪切 8 对应 Mises 约 6.928",
+      "start": 122.5,
+      "end": 128.45
+    },
+    {
+      "id": "E06AN-16",
+      "group": "invariants",
+      "title": "选择原始 E12，按 8 筛选同一个点。撤销场输出选择不替换当前变量",
+      "start": 128.45,
+      "end": 137.9
+    },
+    {
+      "id": "E06AN-17",
+      "group": "invariants",
+      "title": "保存到 XML。绘制 Joint 后删除，再重载，检查共享面四点恢复",
+      "start": 137.9,
+      "end": 155.25
+    },
+    {
+      "id": "E06AN-18",
+      "group": "invariants",
+      "title": "切回平均前，原阈值仍为零。恢复 75%，绘制 First，重新得到两个单元",
+      "start": 155.25,
+      "end": 163.15
+    },
+    {
+      "id": "E06AN-19",
+      "group": "invariants",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 163.15,
+      "end": 168.35
+    }
+  ]
+}

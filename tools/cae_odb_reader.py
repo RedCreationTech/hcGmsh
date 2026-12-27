@@ -747,7 +747,9 @@ def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
         return [array("d", (value for i, value in enumerate(col)
                             for _ in range(offsets[i+1]-offsets[i]))) for col in frame_values]
     width = max(1, len(spec[1]))
-    values = [array("d", [0.]) * offsets[-1] for _ in range(width)]
+    # The directions of extrapolated contributions need not coincide with
+    # the centroid directions. Keep the first two local axes for each corner.
+    values = [array("d", [0.]) * offsets[-1] for _ in range(width + (6 if spec[4] else 0))]
     seen = bytearray(offsets[-1])
     for n, item in enumerate(field.getSubset(position=ELEMENT_NODAL, readOnly=True).values):
         if n % 16384 == 0:
@@ -758,7 +760,13 @@ def extrapolated(field, spec, cells, blocks, nodes, offsets, frame_values):
         if seen[position] or str(item.position) != "ELEMENT_NODAL":
             raise ValueError("Ambiguous contribution")
         seen[position] = 1
-        data = item.dataDouble if str(item.precision) == "DOUBLE_PRECISION" else item.data
+        double = str(item.precision) == "DOUBLE_PRECISION"
+        if spec[4]:
+            axes = check_axes(getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None),
+                              (owner, item.elementLabel, item.nodeLabel))
+            for k in range(6):
+                values[width+k][position] = axes[k//3][k%3]
+        data = item.dataDouble if double else item.data
         if not hasattr(data, "__len__"):
             data = (data,)
         if len(data) != width or not all(map(math.isfinite, data)):
@@ -841,6 +849,12 @@ def convert(odb, target, deck=None):
                 if not complex_field and name not in unavailable:
                     key = ("P:" if point else "C:") + name
                     entry = catalog.setdefault(key, dict(labels=labels, vector=vector, tensor=bool(tensor), offsets=[]))
+                    if tensor:
+                        prefix, entry["engineering"] = tensor
+                        entry["order"] = [labels.index(prefix + suffix)
+                                          for suffix in ("11", "22", "33", "12", "13", "23")]
+                        valid = {str(k) for k in getattr(frame.fieldOutputs[name], "validInvariants", ())}
+                        entry["invariants"] = sorted(valid.intersection(entry.get("invariants", valid)))
                     if point:
                         entry["offsets"].append(f.tell()+8+len(row[1:])*8*len(nodes))
                     else:

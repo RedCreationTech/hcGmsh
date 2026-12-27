@@ -1,0 +1,9 @@
+cae_ui_e06_invariants
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06AN PASS seven invariants, rotated local axes, engineering shear, vector magnitude, order, bounds, frames, XML and MCP
+cae_ui_e06_invariants PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.40 sec
+E06AN PASS seven tensor invariants, hydrostatic, zero and three scales
+E06AN PASS 6144 contribution entries, 252 engineering shears
+E06AN PASS rotated axes, shared principal values, 2 saved Mises rules
+E06AN PASS 27 states, 146 displayed point readings
