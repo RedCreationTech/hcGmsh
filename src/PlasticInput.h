@@ -24,7 +24,10 @@ public:
       model = "JOHNSON COOK";
     if (!cyclic && model == "CYCLIC")
       return "循环硬化须通过组合硬化的子选项定义";
-    if (!t.rows.empty() && (model != "ISOTROPIC" || t.model != model))
+    if (!t.rows.empty() &&
+        (t.model != model ||
+         (model != "ISOTROPIC" &&
+          !(cyclic && !t.parameters() && !options.contains("PARAMETERS")))))
       return "同一材料不能重复定义硬化模型";
     t.model = model;
     bool ok;
@@ -48,9 +51,10 @@ public:
       return "各应变率须使用相同数量的场变量";
     t.fields = fields;
     bool explicitRate = options.contains("RATE");
-    if (!PlasticTable::number(take("RATE", "0"), rate) || rate < 0)
+    if (!parseMaterialNumber(take("RATE", "0"), rate) || rate < 0)
       return "无效的塑性应变率";
-    if (model == "ISOTROPIC" && take("EXTRAPOLATION", "CONSTANT") != "CONSTANT")
+    if ((model == "ISOTROPIC" || (cyclic && !t.parameters())) &&
+        take("EXTRAPOLATION", "CONSTANT") != "CONSTANT")
       return "仅支持常数外推";
     if (!options.empty())
       return "不支持的硬化参数 " + options.firstKey();
@@ -97,7 +101,7 @@ public:
     if (t.stabilized() && !range && values.size() > 2)
       values.removeAt(2);
     if (t.rate)
-      values.insert(2, PlasticTable::format(rate));
+      values.insert(2, formatMaterialNumber(rate));
     return t.append(values);
   }
 };

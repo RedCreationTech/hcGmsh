@@ -787,7 +787,7 @@ int main(int argc, char** argv) {
       auto plain = InpProperties::read(elasticInput + header + line);
       CHECK(plain.available());
       auto law = plain.materials["STEEL"].plastic;
-      CHECK(law.johnsonRate.empty() && law.keywords().size() == 2);
+      CHECK(law.rateLaw.empty() && law.keywords().size() == 2);
       auto back = InpProperties::read(elasticInput +
                                       law.keywords().join("\n").toUtf8());
       CHECK(back.available() &&
@@ -817,6 +817,82 @@ int main(int argc, char** argv) {
                .available());
     qInfo("E07O PASS Johnson-Cook units, optional temperatures, rate "
           "parameters, validation and keyword round trips");
+  }
+  {
+    QFile file("tests/fixtures/cae/e07-rate.inp");
+    CHECK(file.open(QIODevice::ReadOnly));
+    auto deck = InpProperties::read(file.readAll());
+    CHECK(deck.available());
+    auto b = deck.materials["STEEL"]
+                 .parameters("MPa", "kg/m³")["cae_behavior"]
+                 .toMap();
+    auto r = b["rate_dependent"].toMap();
+    CHECK(b["data"] == "250000000, 0\n280000000, 0.1" &&
+          r["type"] == "POWER LAW" && r["temperature"].toBool() &&
+          r["fields"].toInt() == 1 &&
+          r["data"] == "40, 5, 20, 1\n60, 4, 200, 1");
+    const QByteArray iso = "*Plastic\n250,0\n";
+    const QByteArray combo = "*Plastic,hardening=combined\n210,0\n230,.01\n";
+    const QByteArray cyclic = "*Cyclic Hardening\n200,0\n220,.1\n";
+    const QByteArray ratios =
+        "*Rate Dependent,type=Yield "
+        "Ratio,dependencies=1\n1,0,,1\n1.2,5,,1\n1,0,,2\n1.5,8,,2\n";
+    for (const auto &body :
+         {iso + ratios, combo + cyclic + ratios,
+          combo + "*Rate Dependent\n40,5\n" + cyclic,
+          iso + "*Rate Dependent, type=Johnson Cook\n.02,1\n",
+          iso + "*RateDependent,dependencies=5\n4D1,5,25,1,2,3,4,5",
+          combo + cyclic + "*Cyclic Hardening,rate=10\n230,0\n245,.1\n",
+          iso + "*Rate Dependent,type=yield "
+                "ratio\n1,0,20\n1.2,3,20\n1,0,100\n1.1,3,100"}) {
+      auto src = InpProperties::read(elasticInput + body);
+      CHECK(src.available());
+      auto original = src.materials["STEEL"]
+                          .parameters("MPa", "kg/m³")["cae_behavior"]
+                          .toMap();
+      auto table = PlasticTable::fromBehavior(original);
+      auto lines = table.keywords();
+      CHECK(!lines.empty());
+      if (original.contains("cyclic_hardening")) {
+        auto child =
+            PlasticTable::fromBehavior(original["cyclic_hardening"].toMap());
+        lines << child.keywords();
+        if (child.rate)
+          CHECK(child.rows.size() == 4 &&
+                lines.contains("*CYCLIC HARDENING, RATE=10"));
+      }
+      if (body.contains(",,1"))
+        CHECK(lines.contains("1.2, 5, , 1"));
+      auto back = InpProperties::read(elasticInput + lines.join("\n").toUtf8());
+      CHECK(back.available());
+      auto restored = back.materials["STEEL"]
+                          .parameters("Pa", "kg/m³")["cae_behavior"]
+                          .toMap();
+      CHECK(restored == original);
+    }
+    for (auto bad :
+         {"*Rate Dependent\n0,2", "*Rate Dependent\n20,-1",
+          "*Rate Dependent\n20,5\n30,6",
+          "*Rate Dependent,dependencies=1\n40,5,2",
+          "*Rate Dependent,dependencies=6\n40,5,,1,2,3,4,5,6",
+          "*Rate Dependent, type=yield ratio\n1,0\n1.2,5\n1.3,5",
+          "*Rate Dependent, type=yield ratio\n1.5,0",
+          "*Rate Dependent, type=yield ratio\n1,-1",
+          "*Rate Dependent\n40,5,200\n45,5,25",
+          "*Rate Dependent\n40,5\n*Rate Dependent\n50,6",
+          "*Rate Dependent, type=Johnson Cook\n.02,1,20",
+          "*Rate Dependent,type=other\n1,2", "*Rate Dependent,foo=1\n2,3"})
+      CHECK(!InpProperties::read(elasticInput + iso + bad).available());
+    for (const auto &bad :
+         {combo + "*Rate Dependent,type=Johnson Cook\n.02,1",
+          combo + "*Cyclic Hardening,parameters,rate=10\n250,2,1",
+          combo + cyclic + "*Cyclic Hardening,rate=10\n230,0\n" + ratios,
+          combo + ratios + "*Cyclic Hardening,rate=1\n230,0",
+          iso + "*Plastic,rate=1\n250,0\n" + ratios,
+          iso + ratios + "*Plastic,rate=1\n250,0"})
+      CHECK(!InpProperties::read(elasticInput + bad).available());
+    qInfo("E07P PASS rate law compatibility, independent units, temperatures, "
+          "fields, cyclic rates, keyword and behavior round trips");
   }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{

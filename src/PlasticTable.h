@@ -1,7 +1,5 @@
 #pragma once
-#include <QLocale>
-#include <QVariantMap>
-#include <cmath>
+#include "RateTable.h"
 
 namespace gmp {
 // All rows use the editor column order. Keyword readers/writers handle
@@ -11,7 +9,7 @@ struct PlasticTable {
   bool rate = false, temperature = false, range = false;
   int fields = 0, backstresses = 1;
   QList<QStringList> rows;
-  QStringList johnsonRate;
+  RateTable rateLaw;
   bool johnson() const { return model == "JOHNSON COOK"; }
   bool combined() const { return model == "COMBINED"; }
   bool cyclic() const { return model == "CYCLIC"; }
@@ -25,20 +23,10 @@ struct PlasticTable {
   int width() const {
     return baseWidth() + int(rate) + int(range) + int(temperature) + fields;
   }
-  static bool number(QString text, double &out) {
-    bool ok;
-    out = text.trimmed().toUpper().replace('D', 'E').toDouble(&ok);
-    return ok && std::isfinite(out);
-  }
-  static QString format(double v) {
-    if (std::abs(v) < 9.e15 && std::floor(v) == v)
-      return QString::number(qlonglong(v));
-    return QString::number(v, 'g', QLocale::FloatingPointShortest);
-  }
   QString label() const {
     if (johnson())
-      return johnsonRate.empty() ? "Johnson-Cook 硬化"
-                                 : "Johnson-Cook 硬化 · 应变率相关";
+      return rateLaw.empty() ? "Johnson-Cook 硬化"
+                             : "Johnson-Cook 硬化 · 应变率相关";
     if (model == "KINEMATIC")
       return "线性随动硬化";
     if (model == "MULTILINEAR KINEMATIC")
@@ -67,13 +55,11 @@ struct PlasticTable {
       return "组合硬化的背应力数须在 1 至 10 之间";
     if (johnson() && (temperature || fields))
       return "Johnson-Cook 不使用温度或场变量依赖列";
-    if (!johnsonRate.empty()) {
-      auto why = validateJohnsonRate(johnsonRate);
-      if (!johnson() || !why.isEmpty())
-        return "请检查 Johnson-Cook 应变率子选项";
-    }
-    if (rate && model != "ISOTROPIC")
-      return "仅各向同性塑性表支持应变率";
+    auto why = rateLaw.optionsError(model, rate);
+    if (!why.isEmpty())
+      return why;
+    if (rate && model != "ISOTROPIC" && !(cyclic() && !parameters()))
+      return "仅各向同性和表格形式的循环硬化支持分速率曲线";
     if (fields < 0 || fields > 5 || (model == "KINEMATIC" && fields))
       return "请检查场变量个数，线性随动硬化仅支持温度";
     if (range && !stabilized())
@@ -89,16 +75,6 @@ struct PlasticTable {
     for (int i = width() - 1; i >= baseWidth() + int(rate) && change == 0; --i)
       change = delta(i);
     return change;
-  }
-  static QString validateJohnsonRate(const QStringList &values,
-                                     QStringList *out = nullptr) {
-    double c, ref;
-    if (values.size() != 2 || !number(values[0], c) || c < 0 ||
-        !number(values[1], ref) || ref <= 0)
-      return "请输入非负的 C 和正的参考应变率";
-    if (out)
-      *out = QStringList{format(c), format(ref)};
-    return {};
   }
   QString append(QStringList values) {
     auto why = optionsError();
@@ -119,9 +95,9 @@ struct PlasticTable {
       return "请补齐硬化数据和依赖列";
     for (auto &v : values) {
       double x;
-      if (!number(v, x))
+      if (!parseMaterialNumber(v, x))
         return "请输入有限数值";
-      v = format(x);
+      v = formatMaterialNumber(x);
     }
     if (!stabilized() && values[0].toDouble() <= 0)
       return "屈服应力须为正";
@@ -215,15 +191,14 @@ struct PlasticTable {
         double value = row[i].toDouble() * scale;
         if (!std::isfinite(value) || (value == 0 && row[i].toDouble() != 0))
           return {};
-        row[i] = format(value);
+        row[i] = formatMaterialNumber(value);
       }
       lines << row.join(", ");
     }
     QVariantMap result{{"kind", 2}, {"data", lines.join("\n")}};
     if (model != "ISOTROPIC")
       result["plastic_hardening"] = model;
-    if (!johnsonRate.empty())
-      result["plastic_johnson_rate"] = johnsonRate.join(", ");
+    rateLaw.save(result);
     if (combined() || cyclic())
       result["plastic_data_type"] = type;
     if (combined())
@@ -243,11 +218,7 @@ struct PlasticTable {
     t.model = data.value("plastic_hardening", "ISOTROPIC").toString();
     t.type = data.value("plastic_data_type", "HALF CYCLE").toString();
     t.backstresses = data.value("plastic_backstresses", 1).toInt();
-    if (data.contains("plastic_johnson_rate")) {
-      t.johnsonRate = data.value("plastic_johnson_rate").toString().split(',');
-      for (auto &v : t.johnsonRate)
-        v = v.trimmed();
-    }
+    t.rateLaw = RateTable::load(data);
     t.rate = data.value("plastic_rate").toBool();
     t.temperature = data.value("plastic_temperature").toBool();
     t.range = data.value("plastic_range").toBool();
@@ -293,8 +264,12 @@ struct PlasticTable {
       for (int i = 0; i < row.size(); i += 8)
         lines << row.mid(i, 8).join(", ");
     }
-    if (!johnsonRate.empty())
-      lines << "*RATE DEPENDENT, TYPE=JOHNSON COOK" << johnsonRate.join(", ");
+    if (!rateLaw.empty()) {
+      auto extra = rateLaw.keywords();
+      if (extra.empty())
+        return {};
+      lines << extra;
+    }
     if (!checked.complete().isEmpty())
       return {};
     return lines;

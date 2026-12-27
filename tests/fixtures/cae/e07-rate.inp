@@ -1,0 +1,40 @@
+*Heading
+Isotropic hardening with Cowper-Symonds parameters (illustrative values)
+*Part, name=Block
+*Node
+10,0,0,0
+20,1,0,0
+30,0,1,0
+40,0,0,1
+*Element,type=C3D4,elset=Body
+7,10,20,30,40
+*Nset,nset=Tip
+20
+*Solid Section, elset=Body, material=Steel
+,
+*End Part
+*Assembly,name=Pair
+*Instance,name=Left,part=Block
+*End Instance
+*Instance,name=Right,part=Block
+2,0,0
+0,0,0,0,0,1,90
+*End Instance
+*Nset,nset=Joint,instance=Right,generate
+10,30,10
+*End Assembly
+*Material,name=Steel
+*Elastic
+210000,0.3
+*Plastic
+250,0
+280,.1
+*Rate Dependent, type=Power Law, dependencies=1
+40,5,20,1
+60,4,200,1
+*Step, name=Press
+*Static
+1.,1.
+*Boundary
+Joint,1,3
+*End Step

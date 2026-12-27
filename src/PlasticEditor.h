@@ -1,5 +1,6 @@
 #pragma once
 #include "PlasticTable.h"
+#include "RateEditor.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -27,7 +28,7 @@ class PlasticEditor final : public QWidget {
             *useParameters = new QCheckBox("使用参数");
   QToolButton *options = new QToolButton;
   QVariantMap law;
-  QStringList johnsonRate;
+  QMap<QString, RateTable> rateLaws;
   QTableWidget *constants = new QTableWidget(1, 6);
   QTableWidget *table = new QTableWidget(0, 30);
   // Stable logical columns preserve cell values while dependencies and
@@ -36,17 +37,17 @@ class PlasticEditor final : public QWidget {
   PlasticTable config() const {
     PlasticTable t;
     t.model = cyclic ? "CYCLIC" : hardening->currentData().toString();
-    if (t.johnson()) {
-      t.johnsonRate = johnsonRate;
+    t.rateLaw = rateLaws.value(t.model);
+    if (t.johnson())
       return t;
-    }
     if (t.combined()) {
       t.type = mode->currentData().toString();
       t.backstresses = count->value();
       t.range = t.stabilized() && range->isChecked();
     } else if (cyclic)
       t.type = useParameters->isChecked() ? "PARAMETERS" : "TABULAR";
-    t.rate = t.model == "ISOTROPIC" && rate->isChecked();
+    t.rate = (t.model == "ISOTROPIC" || (cyclic && !t.parameters())) &&
+             rate->isChecked();
     t.temperature = temp->isChecked();
     t.fields = t.model == "KINEMATIC" ? 0 : fields->value();
     return t;
@@ -58,9 +59,8 @@ class PlasticEditor final : public QWidget {
     layout->setRowVisible(details, t.combined());
     layout->setRowVisible(useParameters, cyclic);
     layout->setRowVisible(fields, !t.johnson() && t.model != "KINEMATIC");
-    options->setVisible(t.combined() || t.johnson());
-    options->setText(t.johnson() && !johnsonRate.empty()
-                         ? "子选项 · 应变率相关 ✓"
+    options->setVisible(!RateTable::methods(t.model).isEmpty());
+    options->setText(!t.rateLaw.empty()             ? "子选项 · 应变率相关 ✓"
                      : t.combined() && !law.empty() ? "子选项 · 循环硬化 ✓"
                                                     : "子选项 ▾");
     layout->setRowVisible(constants, t.johnson());
@@ -68,7 +68,9 @@ class PlasticEditor final : public QWidget {
     layout->setRowVisible(controls, !t.johnson());
     temp->setVisible(!t.johnson());
     range->setVisible(t.stabilized());
-    rate->setVisible(t.model == "ISOTROPIC");
+    rate->setVisible(t.model == "ISOTROPIC" || (cyclic && t.rate));
+    rate->setEnabled(!cyclic && t.rateLaw.empty());
+    useParameters->setEnabled(!t.rate);
     active = {0};
     QStringList labels;
     labels << (cyclic           ? "等效应力 (Pa)"
@@ -130,40 +132,11 @@ class PlasticEditor final : public QWidget {
       grid->setItem(0, c, new QTableWidgetItem(data.value(c)));
   }
   void editRate() {
-    auto dialog = new QDialog(this);
-    dialog->setWindowTitle("子选项编辑器 · 应变率相关");
-    dialog->setWindowModality(Qt::WindowModal);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    auto form = new QFormLayout(dialog);
-    auto type = new QComboBox;
-    type->addItem("Johnson-Cook");
-    form->addRow("类型", type);
-    auto grid = new QTableWidget(1, 2);
-    grid->setObjectName("johnsonRateTable");
-    grid->setMinimumWidth(410);
-    setValues(grid, {"C", "参考应变率 (1/时间)"}, johnsonRate);
-    form->addRow(grid);
-    auto error = new QLabel;
-    error->setObjectName("johnsonRateError");
-    error->setStyleSheet("color:#ad341a");
-    form->addRow(error);
-    auto buttons =
-        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setObjectName("johnsonRateOk");
-    buttons->button(QDialogButtonBox::Cancel)
-        ->setObjectName("johnsonRateCancel");
-    buttons->button(QDialogButtonBox::Ok)->setText("确定");
-    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
-    form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
-      auto why = PlasticTable::validateJohnsonRate(values(grid), &johnsonRate);
-      if (!why.isEmpty()) {
-        error->setText(why);
-        return;
-      }
+    const auto model = config().model;
+    auto dialog = new RateEditor(this, model, rateLaws.value(model));
+    connect(dialog, &QDialog::accepted, this, [this, model, dialog] {
+      rateLaws[model] = dialog->resultLaw;
       columns();
-      dialog->accept();
     });
     dialog->open();
   }
@@ -245,7 +218,7 @@ public:
     auto removeRate = menu->addAction("移除应变率相关");
     removeRate->setObjectName(prefix + "RemoveRate");
     connect(removeRate, &QAction::triggered, this, [this] {
-      johnsonRate.clear();
+      rateLaws.remove(config().model);
       columns();
     });
     connect(menu, &QMenu::aboutToShow, this, [=] {
@@ -253,9 +226,10 @@ public:
       edit->setVisible(state.combined());
       removeLaw->setVisible(state.combined());
       removeLaw->setEnabled(!law.empty());
-      editRateAction->setVisible(state.johnson());
-      removeRate->setVisible(state.johnson());
-      removeRate->setEnabled(!johnsonRate.empty());
+      bool direct = state.rate ||
+                    (state.combined() && law.value("plastic_rate").toBool());
+      editRateAction->setEnabled(!direct);
+      removeRate->setEnabled(!state.rateLaw.empty());
     });
     connect(removeLaw, &QAction::triggered, this, [this] {
       law.clear();
@@ -302,7 +276,8 @@ public:
     constants->setMinimumWidth(690);
     setValues(constants, {"A (Pa)", "B (Pa)", "n", "m", "熔化温度", "转变温度"},
               t.johnson() ? t.rows.value(0) : QStringList{});
-    johnsonRate = t.johnsonRate;
+    if (!t.rateLaw.empty())
+      rateLaws.insert(t.model, t.rateLaw);
     layout->addRow(constants);
     layout->addRow(controls);
     columns();
@@ -351,6 +326,9 @@ public:
     if (!why.isEmpty())
       return why;
     out = t.behavior();
+    if (t.combined() && !t.rateLaw.empty() &&
+        law.value("plastic_rate").toBool())
+      return "应变率子选项与分速率循环硬化不能同时使用";
     if (t.combined() && !law.empty())
       out["cyclic_hardening"] = law;
     return {};

@@ -80,7 +80,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "analytic",
                               "plastic",
                               "cyclic",
-                              "johnson"}[scenario],
+                              "johnson",
+                              "rate"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -112,7 +113,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 33   ? "E07O"
+      qInfo().noquote() << (scenario == 34   ? "E07P"
+                            : scenario == 33 ? "E07O"
                             : scenario == 32 ? "E07N"
                             : scenario == 31 ? "E07M"
                             : scenario == 30 ? "E07L"
@@ -615,7 +617,7 @@ $EndElements
       scenario == 21 || scenario == 22 || scenario == 23 || scenario == 24 ||
       scenario == 25 || scenario == 26 || scenario == 27 || scenario == 28 ||
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
-      scenario == 33) {
+      scenario == 33 || scenario == 34) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -1788,12 +1790,20 @@ $EndElements
       qInfo("cae_ui_e05_force_amplitude PASS");
       return;
     }
-    if (scenario == 33) {
-      mark("文件 → 导入模型。选择 "
-           "e07-johnson-cook.inp，核对硬化和应变率，源单位选 MPa");
-      importDeck(src, "e07-johnson-cook.inp");
+    if (scenario == 33 || scenario == 34) {
+      const bool jc = scenario == 33;
+      if (!jc) {
+        mark("文件 → 导入模型。选择 e07-rate.inp，核对 Steel "
+             "的两行幂律参数，源单位选 MPa");
+        importDeck(src, "e07-rate.inp");
+      } else {
+        mark("文件 → 导入模型。选择 "
+             "e07-johnson-cook.inp，核对硬化和应变率，源单位选 MPa");
+        importDeck(src, "e07-johnson-cook.inp");
+      }
       auto report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
-      check(report->find("Johnson-Cook 硬化 · 应变率相关") &&
+      check(report->find(jc ? "Johnson-Cook 硬化 · 应变率相关"
+                            : "应变率相关 · 幂律 · 2 行") &&
                 !report->toPlainText().contains("未导入 *RATE"),
             report->toPlainText());
       select("inpModelE", 2);
@@ -1804,12 +1814,22 @@ $EndElements
       auto inspect = [&](QString b, QString rateLaw) {
         auto mat = params("Materials");
         const auto law = mat["cae_behavior"].toMap();
-        check(mat["block"] == "LEFT.BODY RIGHT.BODY" &&
-                  law["plastic_hardening"] == "JOHNSON COOK" &&
-                  law["data"] == "350000000, " + b + ", 0.3, 1.1, 1500, 20" &&
-                  law["plastic_johnson_rate"] == rateLaw &&
-                  !law.contains("cyclic_hardening"),
-              "Steel Johnson-Cook");
+        if (!jc) {
+          const auto child = law["rate_dependent"].toMap();
+          check(mat["block"] == "LEFT.BODY RIGHT.BODY" &&
+                    law["data"] == "250000000, 0\n280000000, 0.1" &&
+                    child["type"] == b && child["temperature"].toBool() &&
+                    child["fields"].toInt() == 1 && child["data"] == rateLaw &&
+                    !law.contains("plastic_rate") &&
+                    !law.contains("plastic_johnson_rate"),
+                "Steel rate data");
+        } else
+          check(mat["block"] == "LEFT.BODY RIGHT.BODY" &&
+                    law["plastic_hardening"] == "JOHNSON COOK" &&
+                    law["data"] == "350000000, " + b + ", 0.3, 1.1, 1500, 20" &&
+                    law["plastic_johnson_rate"] == rateLaw &&
+                    !law.contains("cyclic_hardening"),
+                "Steel Johnson-Cook");
         auto in = MooseInputGenerator::generate(generator_input());
         check(in.errors.join(" ").contains("MOOSE 接口不支持") &&
                   !in.materials.contains("ComputeIsotropicElasticityTensor"),
@@ -1829,6 +1849,10 @@ $EndElements
         model_tree_->setCurrentItem(find_root_item("Materials")->child(0));
         wait(550);
         button("editElastic");
+        if (!jc) {
+          check(!get("plasticRate")->isEnabled(), "exclusive rate inputs");
+          return qobject_cast<QTableWidget *>(get("plasticTable"));
+        }
         auto t = qobject_cast<QTableWidget *>(get("plasticJohnsonTable"));
         check(t->columnCount() == 6 && t->item(0, 0)->text() == "350000000" &&
                   t->item(0, 5)->text() == "20" &&
@@ -1837,8 +1861,9 @@ $EndElements
               "Johnson columns");
         return t;
       };
-      auto entry = [&](QTableWidget *t, int col, QString value) {
-        auto item = t->item(0, col);
+      auto entry = [&](QTableWidget *t, int col, QString value, int row = 0) {
+        auto item = t->item(row, col);
+        check(item != nullptr, "missing rate cell");
         click(t->viewport(), t->visualItemRect(item).center());
         item->setText(value);
         wait(620);
@@ -1855,8 +1880,125 @@ $EndElements
               "rate action");
         click(menu, menu->actionGeometry(action).center());
         return remove ? nullptr
-                      : qobject_cast<QTableWidget *>(get("johnsonRateTable"));
+                      : qobject_cast<QTableWidget *>(
+                            get(jc ? "johnsonRateTable" : "rateTable"));
       };
+      if (!jc) {
+        const QString power = "40, 5, 20, 1\n60, 4, 200, 1",
+                      ratios = "1, 0, 20, 1\n1.25, 10, 20, 1";
+        inspect("POWER LAW", power);
+        mark("属性 → 编辑 Steel → 子选项 → "
+             "应变率相关。检查两个温度下的幂律参数和场变量");
+        edit();
+        auto grid = rateMenu();
+        auto method = qobject_cast<QComboBox *>(get("rateMethod"));
+        check(method->count() == 3 && method->currentData() == "POWER LAW" &&
+                  grid->rowCount() == 2 && grid->item(1, 0)->text() == "60" &&
+                  grid->item(1, 2)->text() == "200" && !grid->isColumnHidden(3),
+              "power sheet");
+        wait(950);
+        mark("试填 D 为 0，检查提示。改为 45，再切到 Johnson-Cook 查看 C "
+             "和参考应变率");
+        entry(grid, 0, "0");
+        button("rateOk");
+        check(
+            qobject_cast<QLabel *>(get("rateError"))->text().contains("须为正"),
+            "invalid D");
+        wait(680);
+        entry(grid, 0, "45");
+        select("rateMethod", 2);
+        auto jcGrid = qobject_cast<QTableWidget *>(get("johnsonRateTable"));
+        check(jcGrid->item(0, 0)->text().isEmpty() && jcGrid->isColumnHidden(2),
+              "rate method isolation");
+        wait(760);
+        mark("回到幂律，检查草稿仍为 45。取消子窗口，重新打开应恢复为 40");
+        select("rateMethod", 0);
+        check(grid->item(0, 0)->text() == "45", "power draft");
+        wait(690);
+        button("rateCancel");
+        grid = rateMenu();
+        check(grid->item(0, 0)->text() == "40", "child rollback");
+        wait(650);
+        mark("硬化 → 表格（屈服比）。启用温度和一个场变量，零速率行填入屈服比 "
+             "1");
+        select("rateMethod", 1);
+        grid = qobject_cast<QTableWidget *>(get("rateTable"));
+        auto flag = get("rateTemperature");
+        click(flag, {9, flag->height() / 2});
+        qobject_cast<QSpinBox *>(get("rateFields"))->setValue(1);
+        check(!grid->isColumnHidden(2) && !grid->isColumnHidden(3) &&
+                  grid->isColumnHidden(4),
+              "ratio dependencies");
+        entry(grid, 0, "1");
+        entry(grid, 1, "0");
+        entry(grid, 2, "20");
+        entry(grid, 3, "1");
+        mark("插入第二行。先重复零速率，检查同组速率须递增的提示");
+        button("rateAdd");
+        entry(grid, 0, "1", 1);
+        entry(grid, 1, "0", 1);
+        entry(grid, 2, "20", 1);
+        entry(grid, 3, "1", 1);
+        button("rateOk");
+        check(qobject_cast<QLabel *>(get("rateError"))->text().contains("递增"),
+              "rate ordering");
+        wait(820);
+        mark("第二行改为速率 10、屈服比 "
+             "1.25。依次确认子选项和材料，核对属性关键字");
+        entry(grid, 1, "10", 1);
+        entry(grid, 0, "1.25", 1);
+        button("rateOk");
+        button("materialOk");
+        inspect("YIELD RATIO", ratios);
+        button("previewInput");
+        auto preview = qobject_cast<QPlainTextEdit *>(get("propertyInput"));
+        auto cards = preview->toPlainText();
+        check(cards.contains(
+                  "*RATE DEPENDENT, TYPE=YIELD RATIO, DEPENDENCIES=1\n" +
+                  ratios) &&
+                  cards.count("*SOLID SECTION") == 2 &&
+                  !cards.contains("POWER LAW") && preview->find("YIELD RATIO"),
+              cards);
+        QFile f(dir + "/rate-preview.inp");
+        auto bytes = cards.trimmed().toUtf8() + "\n";
+        check(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(),
+              "rate preview");
+        f.close();
+        wait(1350);
+        button("previewClose");
+        mark("保存重开，核对屈服比表。移除子选项后可用分速率曲线，取消材料编辑"
+             "以保留原表");
+        check(save_project(project_path_) && load_project(project_path_),
+              "reload");
+        module(2);
+        edit();
+        grid = rateMenu();
+        check(grid->rowCount() == 2 && grid->item(1, 0)->text() == "1.25" &&
+                  grid->item(1, 1)->text() == "10" &&
+                  grid->item(1, 2)->text() == "20" &&
+                  grid->item(1, 3)->text() == "1",
+              "reopen rate");
+        wait(810);
+        button("rateCancel");
+        rateMenu(true);
+        check(get("plasticRate")->isEnabled(), "direct available");
+        wait(720);
+        button("materialOkCancel");
+        inspect("YIELD RATIO", ratios);
+        mark("交换 → MCP 只读自测。回读 Steel 的屈服比、应变率、温度和场变量");
+        module(8);
+        QString reason;
+        check(start_mcp_bridge(0, &reason), "bridge " + reason);
+        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+        button("caeExchange");
+        checkBridge();
+        inspect("YIELD RATIO", ratios);
+        button("caeClose");
+        qInfo("E07P PASS power, yield ratios, temperature, field, draft "
+              "isolation, validation, keywords, reload, solver guard and MCP");
+        qInfo("cae_ui_e07_rate_dependence PASS");
+        return;
+      }
       inspect("500000000", "0.025, 1");
       mark("属性 → 编辑 Steel。核对 A、B 已换算为 "
            "Pa。切换组合硬化，返回后六列值保留");

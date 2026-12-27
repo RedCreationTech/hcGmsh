@@ -5272,8 +5272,9 @@ class PartOperations final : public QWidget {
         const auto law =
             PlasticTable::fromBehavior(props["cyclic_hardening"].toMap());
         const auto extra = law.keywords();
-        require(law.cyclic() && props["plastic_hardening"] == "COMBINED" &&
-                    !extra.empty(),
+        require(law.cyclic() &&
+                    !(law.rate && props.contains("rate_dependent")) &&
+                    props["plastic_hardening"] == "COMBINED" && !extra.empty(),
                 "请检查循环硬化子选项");
         lines << extra;
       }

@@ -500,6 +500,14 @@ Rise 保存平滑系数 0.05，其他三条沿用默认值。Check 不参与载�
 
 检查 LEFT.BODY 与 RIGHT.BODY 的材料。cae_behavior 中 plastic_hardening 应为 JOHNSON COOK，data 应为 `350000000, 520000000, 0.3, 1.1, 1500, 20`，plastic_johnson_rate 应为 `0.03, 2`。若未保存修改，原 B 为 500 MPa，速率参数为 0.025 和 1。MCP 回读只验证模型参数，求解映射待实现。
 
+### AD　区分幂律、屈服比与分速率曲线
+
+按 [E07P 幂律和屈服比](p0-e07p/verification.md)导入 Steel。导入后和保存重开后分别在已连接的 AI 会话中运行下列指令。
+
+> 用 cae_session_get 核对会话和工程。只读调用 cae_model_read 查询 Materials 和 Sections。检查 Steel 的两个实体截面，列出塑性主表与应变率子选项，说明每行各列含义。只将主表的应力从 Pa 换为 MPa。对比导入值与编辑后值，标明缺失信息，不改工程、不提交计算。
+
+LEFT.BODY 与 RIGHT.BODY 都使用 Steel。cae_behavior.data 两行对应 250 MPa 与 280 MPa。rate_dependent.type 导入时为 POWER LAW，重开后为 YIELD RATIO。temperature 应为 true，fields 应为 1。重开后的 rate_dependent.data 两行为 `1, 0, 20, 1` 与 `1.25, 10, 20, 1`。依次表示屈服比、等效塑性应变率、温度和场变量 1。此时不应同时启用 plastic_rate 或 plastic_johnson_rate。前者表示主表中直接按速率分组，后者保留原 Johnson-Cook 速率字段。分速率循环硬化表则查看 cyclic_hardening.plastic_rate 和该子表的第三列。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

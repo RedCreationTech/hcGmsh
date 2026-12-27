@@ -81,6 +81,10 @@ struct InpProperties {
                    .arg(t.rate ? " · 应变率" : "")
                    .arg(t.temperature ? " · 温度" : "")
                    .arg(t.fields);
+      if (!t.rateLaw.empty())
+        lines << QString("%1 · 应变率相关 · %2 · %3 行")
+                     .arg(m.name, t.rateLaw.label())
+                     .arg(t.rateLaw.rows.size());
       if (!m.cyclic.rows.empty())
         lines << QString("%1 · %2 · %3 行")
                      .arg(m.name, m.cyclic.label())
@@ -284,12 +288,13 @@ struct InpProperties {
           pending = true;
         } else if (card == "*RATEDEPENDENT") {
           if (current.isEmpty() ||
-              !result.materials[current].plastic.johnson() ||
-              !result.materials[current].plastic.johnsonRate.empty() ||
-              options.size() != 1 ||
-              options.value("TYPE").toUpper().remove(' ') != "JOHNSONCOOK")
-            return fail(
-                "当前仅支持在 Johnson-Cook 硬化后定义一次 Johnson-Cook 应变率");
+              result.materials[current].plastic.rows.empty())
+            return fail("请先定义塑性硬化");
+          auto &m = result.materials[current];
+          auto why = m.plastic.rateLaw.begin(
+              m.plastic.model, m.plastic.rate || m.cyclic.rate, options);
+          if (!why.isEmpty())
+            return fail(why);
           pending = true;
         } else if (card == "*SOLIDSECTION") {
           auto set = options.value("ELSET");
@@ -317,13 +322,7 @@ struct InpProperties {
         continue;
       }
       if (card == "*RATEDEPENDENT") {
-        if (!pending)
-          return fail("应变率参数只允许一行");
-        auto values = raw.split(',');
-        while (!values.empty() && values.last().trimmed().isEmpty())
-          values.removeLast();
-        auto why = PlasticTable::validateJohnsonRate(
-            values, &result.materials[current].plastic.johnsonRate);
+        auto why = result.materials[current].plastic.rateLaw.line(raw);
         if (!why.isEmpty())
           return fail(why);
         pending = false;
@@ -361,6 +360,8 @@ struct InpProperties {
       if (!m.modulus)
         return fail("缺少弹性参数 " + m.name);
       if (!m.plastic.rows.empty()) {
+        if (m.cyclic.rate && !m.plastic.rateLaw.empty())
+          return fail("循环硬化分速率曲线与应变率子选项不能并用");
         auto why = m.plastic.complete();
         if (!why.isEmpty())
           return fail(m.name + " · " + why);

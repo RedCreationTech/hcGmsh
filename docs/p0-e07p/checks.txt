@@ -1,0 +1,11 @@
+cae_ui_e07_rate_dependence
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+E07P PASS power, yield ratios, temperature, field, draft isolation, validation, keywords, reload, solver guard and MCP
+cae_ui_e07_rate_dependence PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07O PASS Johnson-Cook units, optional temperatures, rate parameters, validation and keyword round trips
+E07P PASS rate law compatibility, independent units, temperatures, fields, cyclic rates, keyword and behavior round trips
+Test Passed.
+*PLASTIC PASS 2 rows 4 numbers
+*RATE DEPENDENT PASS 2 rows 8 numbers
