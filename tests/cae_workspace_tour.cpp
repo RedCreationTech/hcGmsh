@@ -116,7 +116,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "odb",
                               "symbols",
                               "arrows",
-                              "shapes"}[scenario],
+                              "shapes",
+                              "tensors"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -148,7 +149,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 60   ? "E06R"
+      qInfo().noquote() << (scenario == 61   ? "E06S"
+                            : scenario == 60 ? "E06R"
                             : scenario == 59 ? "E06Q"
                             : scenario == 58 ? "E06P"
                             : scenario == 57 ? "E06O"
@@ -1074,7 +1076,7 @@ $EndElements
     qInfo("cae_ui_e06_domains PASS");
     return;
   }
-  if (scenario >= 58 && scenario <= 60) {
+  if (scenario >= 58 && scenario <= 61) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);
       check(a && a->isEnabled(), "action " + key);
@@ -1085,11 +1087,17 @@ $EndElements
       auto b = get(id);
       click(b, {9, b->height() / 2});
     };
-    mark("作业管理器 → Response → 结果。读取本地合成梁，两帧均含实部和虚部");
-    QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06p/";
-    for (QString file : {"symbols.gmp.yaml", "symbols.e"})
+    bool tensorCase = scenario == 61;
+    mark(tensorCase ? "作业管理器 → Response → 结果。读取 27 "
+                      "个六面体，节点和形心均含应力 S"
+                    : "作业管理器 → Response → "
+                      "结果。读取本地合成梁，两帧均含实部和虚部");
+    QString base = tensorCase ? "tensors" : "symbols";
+    QString docs = QFileInfo(__FILE__).absolutePath() +
+                   (tensorCase ? "/../docs/p0-e06s/" : "/../docs/p0-e06p/");
+    for (QString file : {base + ".gmp.yaml", base + ".e"})
       check(QFile::copy(docs + file, dir + "/" + file), "copy " + file);
-    check(load_project(dir + "/symbols.gmp.yaml"), "symbols project");
+    check(load_project(dir + "/" + base + ".gmp.yaml"), base + " project");
     auto args = scope();
     args["kind"] = "Jobs";
     auto readJobs = [&] {
@@ -1098,7 +1106,7 @@ $EndElements
     auto initial = readJobs();
     auto rev = model_session_.revision();
     check(initial.size() == 1 &&
-              initial.at(0)["params"]["job_id"] == "example_symbols",
+              initial.at(0)["params"]["job_id"] == "example_" + base,
           "job id");
     module(10);
     button("caeJobs");
@@ -1113,11 +1121,15 @@ $EndElements
       primary->activated(i);
       wait(620);
     };
-    field("P:S");
-    check(primary->findData("P:orphan.real") >= 0 &&
-              primary->findData("P:S.real") < 0,
-          "unpaired scalar");
-    mark("固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部");
+    if (tensorCase) {
+      mark("选择总帧 1，打开变形，位移系数为 1。保留单独的 disp 变形变量");
+    } else {
+      field("P:S");
+      check(primary->findData("P:orphan.real") >= 0 &&
+                primary->findData("P:S.real") < 0,
+            "unpaired scalar");
+      mark("固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部");
+    }
     select("caeFrame", 1);
     if (!viewer_->deform_enable_->isChecked())
       button("caeDeform");
@@ -1148,6 +1160,215 @@ $EndElements
         }
       return found;
     };
+    if (scenario == 61) {
+      QFile trace(dir + "/tensors.csv");
+      check(trace.open(QIODevice::WriteOnly), "tensor trace");
+      QTextStream out(&trace);
+      out.setRealNumberPrecision(15);
+      out << "stage,view,frame,x,y,z,nx,ny,nz,value,inward,length,scale\n";
+      auto sample = [&](QString stage, int count, int id = 0) {
+        auto v = view(id);
+        check(v != nullptr, stage + " viewport");
+        auto mapper = glyph(v);
+        check(mapper && mapper->GetSourceIndexing(), stage + " tensor mapper");
+        check(std::abs(v->actor_->GetProperty()->GetOpacity() - .14) < 1e-6,
+              stage + " opacity");
+        auto data = vtkDataSet::SafeDownCast(mapper->GetInputDataObject(0, 0));
+        check(data && data->GetNumberOfPoints() == count,
+              stage + " count " +
+                  QString::number(data ? data->GetNumberOfPoints() : -1));
+        auto pd = data->GetPointData();
+        auto dirs = pd->GetArray("SymbolDirection"),
+             values = pd->GetArray("SymbolValue"),
+             heads = pd->GetArray("Compression"),
+             lengths = pd->GetArray("SymbolLength");
+        check(dirs && values && heads && lengths && mapper->GetSource(0) &&
+                  mapper->GetSource(1),
+              "tensor data");
+        for (int k : {0, 1}) {
+          auto source = mapper->GetSource(k);
+          check(source->GetNumberOfPoints() >= 6 &&
+                    source->GetPoint(1)[0] == 1 - k,
+                "wire tips");
+        }
+        for (int i = 0; i < count; ++i) {
+          double p[3], n[3];
+          data->GetPoint(i, p);
+          dirs->GetTuple(i, n);
+          double val = values->GetComponent(i, 0);
+          if (stage == "all")
+            check(std::abs(mapper->GetScaleFactor() - .0125) < 1e-8,
+                  "first tensor scale");
+          check((val < 0) == bool(heads->GetComponent(i, 0)),
+                stage + " stress sign");
+          out << stage << ',' << id << ',' << v->current_time_step_index();
+          for (double a : p)
+            out << ',' << a;
+          for (double a : n)
+            out << ',' << a;
+          out << ',' << val << ',' << heads->GetComponent(i, 0) << ','
+              << lengths->GetComponent(i, 0) << ',' << mapper->GetScaleFactor()
+              << '\n';
+        }
+        out.flush();
+        wait(830);
+      };
+      auto activate = [&](QString key, int i) {
+        auto box = qobject_cast<QComboBox *>(get(key));
+        check(box && box->isEnabled() && i >= 0 && i < box->count(), key);
+        box->showPopup();
+        wait(520);
+        box->hidePopup();
+        box->setCurrentIndex(i);
+        box->activated(i);
+        wait(620);
+      };
+      auto choose = [&](int index) {
+        auto list = qobject_cast<QListWidget *>(get("symbolComponents"));
+        check(list && list->isEnabled() && list->count() > index,
+              "tensor component");
+        click(list->viewport(),
+              list->visualItemRect(list->item(index)).center());
+      };
+      mark("绘图 → 符号 → 在变形形状上。结果 → 场输出 → "
+           "符号变量，按存储位置筛选");
+      action("symbolDeformed");
+      action("resultFieldOutput");
+      auto list = qobject_cast<QTreeWidget *>(get("symbolNames"));
+      check(list->findItems("S", Qt::MatchExactly).size() == 2 &&
+                list->topLevelItemCount() == 3,
+            "same label, reject partial");
+      radio("symbolFilter");
+      select("symbolLocation", 1);
+      auto pickLocation = [&](QString description) {
+        int shown = 0;
+        for (int i = 0; i < list->topLevelItemCount(); ++i) {
+          auto item = list->topLevelItem(i);
+          if (item->isHidden())
+            continue;
+          ++shown;
+          if (item->text(0) == "S") {
+            check(item->text(1).contains(description), "location");
+            click(list->viewport(), list->visualItemRect(item).center());
+          }
+        }
+        check(shown == (description == "节点" ? 2 : 1), "filter");
+      };
+      pickLocation("单元形心");
+      check(qobject_cast<QRadioButton *>(get("tensorPrincipal"))->isChecked(),
+            "default principal");
+      mark(
+          "形心 S → 全部主分量，应用。27 个单元各三对箭头，受拉向外、受压向内");
+      button("fieldApply");
+      button("fieldCancel");
+      mark("选项 → 通用 → 其他 → 半透明，不透明度设为 "
+           "0.14，查看内部单元的拉压箭头");
+      action("commonPlotOptions");
+      auto common = qobject_cast<QTabWidget *>(get("superTabs"))->tabBar();
+      click(common, common->tabRect(2).center());
+      if (!qobject_cast<QCheckBox *>(get("superTranslucent"))->isChecked())
+        radio("superTranslucent");
+      qobject_cast<QSlider *>(get("opacitySlider"))->setValue(14);
+      wait();
+      button("superApply");
+      button("superCancel");
+      sample("all", 162);
+      mark("选择最大主值。试选最小主值后取消，图中仍显示最大主值");
+      action("resultFieldOutput");
+      radio("tensorOnePrincipal");
+      choose(0);
+      button("fieldApply");
+      choose(2);
+      button("fieldCancel");
+      sample("max", 54);
+      mark("场输出工具栏 → 符号变量，依次查看中间、最小和最大绝对主值");
+      activate("fieldType", 2);
+      auto box = qobject_cast<QComboBox *>(get("fieldVector"));
+      check(box->currentData() == "tensor:C:S", "toolbar centroid");
+      activate("fieldRefinement", 2);
+      sample("mid", 54);
+      activate("fieldRefinement", 3);
+      sample("min", 54);
+      activate("fieldRefinement", 4);
+      sample("abs", 54);
+      mark("改为全部直接分量，再在场输出对话框中只选 S22，核对全局第二轴方向");
+      activate("fieldRefinement", 5);
+      sample("direct", 162);
+      button("fieldEdit");
+      radio("tensorOneDirect");
+      choose(1);
+      button("fieldOK");
+      sample("s22", 54);
+      mark("同名 S 切换至节点，选全部主分量。64 个节点包含 8 个内部节点");
+      button("fieldEdit");
+      list = qobject_cast<QTreeWidget *>(get("symbolNames"));
+      radio("symbolFilter");
+      pickLocation("节点");
+      radio("tensorPrincipal");
+      button("fieldOK");
+      sample("nodes", 384);
+      mark("切回形心 S，切到总帧 0。幅值和位移减半，箭头按本帧峰值归一化");
+      activate("fieldVector", box->findData("tensor:C:S"));
+      viewer_->set_time_step_index(0);
+      wait();
+      sample("first", 162);
+      mark("回到总帧 1，绘图 → 符号 → 在两种形状上，比较形心与变形后的位置");
+      viewer_->set_time_step_index(1);
+      wait();
+      action("symbolBoth");
+      sample("both", 324);
+      mark("符号绘图选项 → 张量，尺寸调到 "
+           "12。切回未变形形状，保留主方向和应力值");
+      action("symbolOptionsAction");
+      auto slider = qobject_cast<QSlider *>(get("arrowSize"));
+      slider->setValue(12);
+      wait();
+      button("symbolOK");
+      action("symbolUndeformed");
+      sample("original", 162);
+      mark("创建视口并开启联动，取消场输出联动。右图单独选 "
+           "S11，左图保留全部主分量");
+      action("viewportCreate");
+      action("linkManager");
+      if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+        radio("linkEnabled");
+      button("linkAll");
+      radio("linkField");
+      button("linkOK");
+      activate("fieldRefinement", 6);
+      sample("separate", 162);
+      sample("separate", 54, 1);
+      mark("恢复场输出联动，切至 S33。回到矢量 disp，检查原矢量样式和模型版本");
+      action("linkManager");
+      radio("linkField");
+      button("linkOK");
+      activate("fieldRefinement", 8);
+      sample("linked", 54);
+      sample("linked", 54, 1);
+      activate("fieldVector", box->findData("disp"));
+      for (int i : {0, 1})
+        check(glyph(view(i)) && !glyph(view(i))->GetSourceIndexing(),
+              "vector restore");
+      action("symbolOptionsAction");
+      check(qobject_cast<QSlider *>(get("arrowSize"))->value() == 6,
+            "independent style");
+      button("symbolCancel");
+      check(readJobs() == initial && model_session_.revision() == rev,
+            "immutable");
+      mark("交换 → MCP 只读自测，回读当前会话、工具清单和归档作业");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06S PASS tensor principal and direct components, paired tips, "
+            "filter, internal nodes and cells, both shapes, linked viewports "
+            "and MCP");
+      qInfo("cae_ui_e06_tensors PASS");
+      return;
+    }
     if (scenario == 60) {
       QFile trace(dir + "/shapes.csv");
       check(trace.open(QIODevice::WriteOnly), "shape log");

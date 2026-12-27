@@ -1,0 +1,24 @@
+# Synthetic stress tensor for UI verification only. No external job.
+schema_version: 2
+version: 2
+model_name: TensorCube
+unit_contract:
+  name: SI
+  length: m
+  time: s
+  mass: kg
+  pressure: Pa
+  force: N
+  temperature: K
+model:
+  Jobs:
+    - name: Response
+      kind: Jobs
+      status: ready
+      params:
+        archived: true
+        status: Completed
+        job_id: example_tensors
+        description: 合成应力立方体 · 仅供张量符号验收
+        exodus: tensors.e
+        units: '{"name":"SI","time":"s","frequency":"Hz","length":"m","pressure":"Pa"}'

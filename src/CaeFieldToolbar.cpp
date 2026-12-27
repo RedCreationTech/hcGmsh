@@ -76,15 +76,22 @@ void CaeViewports::syncFieldBar() {
         field = spec.name;
       component = spec.component;
     }
-    for (auto name : symbolNames(v))
-      variableBox->addItem(
-          (geom && geom->contains("P:" + name) ? "* " : "") + name, name);
+    for (auto name : symbolNames(v)) {
+      if (kind == 1 && tensor::isTensor(name))
+        continue;
+      variableBox->addItem((geom && geom->contains("P:" + name) ? "* " : "") +
+                               tensor::label(name),
+                           name);
+    }
     variableBox->setCurrentIndex(std::max(0, variableBox->findData(field)));
     field = variableBox->currentData().toString();
     if (kind == 2 && !field.isEmpty())
       count = 3;
   }
-  if (count) {
+  if (kind == 2 && tensor::isTensor(field)) {
+    refinement->addItems(tensor::refinements(field));
+    refinement->setCurrentIndex(component + 1);
+  } else if (count) {
     refinement->addItem(kind == 0 ? "Magnitude" : "RESULTANT", -1);
     for (int i = 0; i < count; ++i)
       refinement->addItem(field + QString::number(i + 1), i);
@@ -149,7 +156,7 @@ void CaeViewports::setupFieldBar() {
     if (syncPlot->isChecked()) {
       const auto state = plotState(v);
       if (role == 2 && !(state & Symbols))
-        selectPlot(SymbolD);
+        selectPlot(v->deform_vector_->count() ? SymbolD : SymbolU);
       if (role == 1 && !(state & DeformedPlots))
         selectPlot(Warped);
       if (role == 0 && !(state & Contours))
@@ -241,9 +248,11 @@ void CaeViewports::symbolOptions() {
   auto fields = new QTabWidget;
   tabs->addTab(fields, "颜色与样式");
   auto page = new QWidget;
-  fields->addTab(page, "矢量");
+  const auto current = symbolSpecs.value(v);
+  const bool tensorPlot = tensor::isTensor(current.name);
+  fields->addTab(page, tensorPlot ? "张量" : "矢量");
   auto form = new QFormLayout(page);
-  auto style = symbolSpecs.value(v).style;
+  auto style = tensorPlot ? current.tensorStyle : current.style;
   auto combo = [&](QString title, QString id, QStringList names, int selected) {
     auto box = new QComboBox;
     box->setObjectName(id);
@@ -341,7 +350,7 @@ void CaeViewports::symbolOptions() {
     next.constant = constant->isChecked();
     auto update = [&](VtkViewer *target) {
       auto spec = symbolSpecs.value(target);
-      spec.style = next;
+      (tensorPlot ? spec.tensorStyle : spec.style) = next;
       restoreSymbols(target, spec);
     };
     update(v);

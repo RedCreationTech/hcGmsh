@@ -10,8 +10,10 @@
 #include <vtkCommand.h>
 #include <vtkDataSetMapper.h>
 #include <vtkDoubleArray.h>
+#include <vtkExodusIIReader.h>
 #include <vtkGlyph3DMapper.h>
 #include <vtkLookupTable.h>
+#include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkProperty.h>
@@ -27,8 +29,8 @@ struct CaeViewports::SymbolLayer {
   vtkNew<vtkDoubleArray> arrows, values;
   vtkNew<vtkLookupTable> colors;
   vtkNew<vtkScalarBarActor> legend;
-  vtkNew<vtkArrowSource> solid;
-  vtkNew<vtkPolyData> wire;
+  vtkNew<vtkArrowSource> solid, inverted;
+  vtkNew<vtkPolyData> wire, inward;
   vtkNew<vtkDoubleArray> lengths;
   vtkNew<vtkBitArray> mask;
   vtkWeakPointer<vtkRenderer> renderer;
@@ -70,7 +72,10 @@ struct CaeViewports::SymbolLayer {
       lastThickness = style.thickness;
       if (style.head == 2) {
         solid->SetShaftRadius(.015 + .009 * style.thickness);
-        glyph->SetSourceConnection(solid->GetOutputPort());
+        inverted->SetShaftRadius(solid->GetShaftRadius());
+        inverted->InvertOn();
+        glyph->SetSourceConnection(0, solid->GetOutputPort());
+        glyph->SetSourceConnection(1, inverted->GetOutputPort());
       } else {
         vtkNew<vtkPoints> nodes;
         vtkNew<vtkCellArray> lines;
@@ -90,7 +95,15 @@ struct CaeViewports::SymbolLayer {
             }
         wire->SetPoints(nodes);
         wire->SetLines(lines);
-        glyph->SetSourceData(wire);
+        vtkNew<vtkPoints> reversed;
+        for (vtkIdType i = 0; i < nodes->GetNumberOfPoints(); ++i) {
+          auto p = nodes->GetPoint(i);
+          reversed->InsertNextPoint(1. - p[0], p[1], p[2]);
+        }
+        inward->SetPoints(reversed);
+        inward->SetLines(lines);
+        glyph->SetSourceData(0, wire);
+        glyph->SetSourceData(1, inward);
         actor->GetProperty()->SetLineWidth(1. + style.thickness);
       }
     }
@@ -147,6 +160,8 @@ QStringList CaeViewports::symbolNames(VtkViewer *v) const {
     if (a && a->GetName() && a->GetNumberOfComponents() == 3)
       names << QString::fromUtf8(a->GetName());
   }
+  if (v->reader_)
+    names.append(tensor::fields(v->reader_->GetOutput()));
   return names;
 }
 void CaeViewports::removeSymbols(VtkViewer *v) {
@@ -178,8 +193,10 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   }
   auto field =
       surface->GetPointData()->GetArray(spec.name.toUtf8().constData());
-  if (!field || field->GetNumberOfComponents() != 3 ||
-      field->GetNumberOfTuples() != surface->GetNumberOfPoints()) {
+  const bool tensorPlot = tensor::isTensor(spec.name);
+  if (!tensorPlot &&
+      (!field || field->GetNumberOfComponents() != 3 ||
+       field->GetNumberOfTuples() != surface->GetNumberOfPoints())) {
     removeSymbols(v);
     return;
   }
@@ -190,60 +207,118 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     v->renderer_->AddViewProp(ptr->legend);
   }
   auto &layer = *ptr;
-  layer.data->ShallowCopy(surface);
-  const vtkIdType size = field->GetNumberOfTuples();
-  vtkIdType n = size;
-  if (referenceShape && (spec.plots & SymbolU)) {
-    if (spec.plots & SymbolD) {
-      // Both sets use the same magnitudes and a single color legend.
-      vtkNew<vtkPoints> pts;
-      pts->SetDataTypeToDouble();
-      n += size;
-      pts->SetNumberOfPoints(n);
-      for (vtkIdType i = 0; i < size; ++i) {
-        pts->SetPoint(i, surface->GetPoint(i));
-        pts->SetPoint(size + i, referenceShape->GetPoint(i));
+  auto base = v->geom_->GetOutput();
+  auto &style = tensorPlot ? spec.tensorStyle : spec.style;
+  double peak = 0.;
+  layer.glyph->SetSourceIndexing(tensorPlot);
+  if (tensorPlot) {
+    tensor::Options opts;
+    opts.field = spec.name;
+    opts.quantity = spec.component;
+    opts.original = spec.plots & SymbolU;
+    opts.warped = spec.plots & SymbolD;
+    opts.displacement = v->deform_vector_->currentData().toString();
+    opts.deformation = v->deform_scale_->value();
+    if (auto geom = ComplexGeometry::SafeDownCast(v->geom_))
+      opts.form = geom->form;
+    if (scaled.contains(v)) {
+      if (harmonic)
+        opts.form = {history::NumericForm::AtAngle,
+                     sequence.angle(movieOptions.fullCycle)};
+      else
+        opts.factor = sequence.factor(movieOptions.fullCycle);
+    }
+    if (referenceShape && spec.super.offset)
+      for (int j = 0; j < 3; ++j)
+        opts.offset[j] = spec.super.delta[spec.super.offset == 1 ? 0 : j];
+    if (!v->reader_ ||
+        !tensor::evaluate(v->reader_->GetOutput(), opts, layer.data)) {
+      removeSymbols(v);
+      if (v == w->viewer_)
+        w->statusBar()->showMessage("此帧缺少可显示的完整张量或位移数据。",
+                                    4000);
+      return;
+    }
+    layer.glyph->SetSourceIndexArray("Compression");
+    auto fields = layer.data->GetPointData();
+    layer.arrows->ShallowCopy(fields->GetArray("SymbolDirection"));
+    layer.values->ShallowCopy(fields->GetArray("SymbolValue"));
+    layer.arrows->SetName("SymbolDirection");
+    layer.values->SetName("SymbolValue");
+    double range[2];
+    // ShallowCopy can retain the previous array's cached range until
+    // Modified().
+    fields->GetArray("SymbolValue")->GetFiniteRange(range);
+    if (opts.factor != 0.)
+      peak = std::max(std::abs(range[0]), std::abs(range[1])) /
+             std::abs(opts.factor);
+  } else {
+    layer.data->ShallowCopy(surface);
+    const vtkIdType size = field->GetNumberOfTuples();
+    vtkIdType n = size;
+    if (referenceShape && (spec.plots & SymbolU)) {
+      if (spec.plots & SymbolD) {
+        // Both sets use the same magnitudes and a single color legend.
+        vtkNew<vtkPoints> pts;
+        pts->SetDataTypeToDouble();
+        n += size;
+        pts->SetNumberOfPoints(n);
+        for (vtkIdType i = 0; i < size; ++i) {
+          pts->SetPoint(i, surface->GetPoint(i));
+          pts->SetPoint(size + i, referenceShape->GetPoint(i));
+        }
+        // Do not expose point arrays with only one shape's tuple count.
+        layer.data->Initialize();
+        layer.data->SetPoints(pts);
+      } else
+        layer.data->SetPoints(referenceShape->GetPoints());
+    }
+    layer.arrows->SetNumberOfTuples(n);
+    layer.values->SetNumberOfTuples(n);
+
+    auto reference =
+        base->GetPointData()->GetArray(spec.name.toUtf8().constData());
+    if (reference) {
+      double range[2];
+      reference->GetFiniteRange(range, spec.component);
+      peak = std::max(std::abs(range[0]), std::abs(range[1]));
+    }
+    if (harmonic && scaled.contains(v)) {
+      auto geom = ComplexGeometry::SafeDownCast(v->geom_);
+      if (geom)
+        peak = geom->amplitude("P:" + spec.name, spec.component, peak);
+    }
+    for (vtkIdType i = 0; i < n; ++i) {
+      double a[3];
+      field->GetTuple(i % size, a);
+      double value = std::hypot(a[0], a[1], a[2]);
+      if (spec.component >= 0) {
+        value = a[spec.component];
+        for (int c = 0; c < 3; ++c)
+          if (c != spec.component)
+            a[c] = 0.;
       }
-      // Do not expose point arrays with only one shape's tuple count.
-      layer.data->Initialize();
-      layer.data->SetPoints(pts);
-    } else
-      layer.data->SetPoints(referenceShape->GetPoints());
+      layer.arrows->SetTuple(i, a);
+      layer.values->SetValue(i, value);
+    }
   }
-  layer.arrows->SetNumberOfTuples(n);
-  layer.values->SetNumberOfTuples(n);
+  auto n = layer.data->GetNumberOfPoints();
   layer.mask->SetNumberOfTuples(n);
   layer.lengths->SetNumberOfTuples(n);
-  const auto &style = spec.style;
-  auto base = v->geom_->GetOutput();
-  auto reference =
-      base->GetPointData()->GetArray(spec.name.toUtf8().constData());
-  double peak = 0;
-  if (reference) {
-    double range[2];
-    reference->GetFiniteRange(range, spec.component);
-    peak = std::max(std::abs(range[0]), std::abs(range[1]));
-  }
-  if (harmonic && scaled.contains(v)) {
-    auto geom = ComplexGeometry::SafeDownCast(v->geom_);
-    if (geom)
-      peak = geom->amplitude("P:" + spec.name, spec.component, peak);
-  }
   for (vtkIdType i = 0; i < n; ++i) {
-    double a[3];
-    field->GetTuple(i % size, a);
-    double value = std::hypot(a[0], a[1], a[2]);
-    if (spec.component >= 0) {
-      value = a[spec.component];
-      for (int c = 0; c < 3; ++c)
-        if (c != spec.component)
-          a[c] = 0.;
-    }
-    layer.arrows->SetTuple(i, a);
-    layer.values->SetValue(i, value);
+    auto value = layer.values->GetValue(i);
     layer.lengths->SetValue(i, style.constant ? 1. : std::abs(value));
-    // Sample by stable surface index to avoid flicker during an animation.
-    quint32 sample = quint32(i % size + 1) * 2654435761u;
+    // Keep each pair and all directions at a tensor location together.
+    vtkIdType index = 0;
+    if (tensorPlot) {
+      int axes = spec.component == tensor::AllPrincipal ||
+                         spec.component == tensor::AllDirect
+                     ? 3
+                     : 1;
+      index = i / (2 * axes * ((spec.plots & Symbols) == Symbols ? 2 : 1));
+    } else
+      index = i % surface->GetNumberOfPoints();
+    quint32 sample = quint32(index + 1) * 2654435761u;
     layer.mask->SetValue(i, std::isfinite(value) && value != 0. &&
                                 (sample >> 16) * 100u <
                                     quint32(style.density) * 65536u);
@@ -276,6 +351,19 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto title =
       spec.name +
       (spec.component < 0 ? " RESULTANT" : QString::number(spec.component + 1));
+  if (tensorPlot) {
+    const QStringList captions = {"Principal",
+                                  "Max Principal",
+                                  "Mid Principal",
+                                  "Min Principal",
+                                  "Max Abs",
+                                  "Direct",
+                                  "11",
+                                  "22",
+                                  "33"};
+    title = tensor::name(spec.name) + " " + captions.value(spec.component + 1);
+    title += tensor::atNodes(spec.name) ? " (Nodal)" : " (Centroid)";
+  }
   layer.legend->SetTitle(title.toUtf8().constData());
   layer.legend->SetPosition(spec.plots & Contours ? .025 : .81, .16);
   if (v == w->viewer_ && arrowToggle) {
@@ -366,43 +454,118 @@ void CaeViewports::fieldOutput() {
   auto current = selected.name.isEmpty()
                      ? v->deform_vector_->currentData().toString()
                      : selected.name;
-  for (auto name : symbolNames(v)) {
-    bool complex = geometry && geometry->contains("P:" + name);
-    auto row = new QTreeWidgetItem(
-        list, QStringList{name, complex ? "* 节点矢量" : "节点矢量"});
-    if (current == name)
+  auto filter = new QCheckBox("仅列出以下位置有结果的变量");
+  filter->setObjectName("symbolFilter");
+  auto location = new QComboBox;
+  location->setObjectName("symbolLocation");
+  location->addItems({"节点", "单元形心"});
+  location->setEnabled(false);
+  grid->addWidget(filter, 0, 0, 1, 2);
+  grid->addWidget(location, 0, 2);
+  for (auto id : symbolNames(v)) {
+    bool complex = geometry && geometry->contains("P:" + id);
+    auto description = tensor::isTensor(id)
+                           ? (tensor::atNodes(id) ? "节点张量" : "单元形心张量")
+                       : complex ? "* 节点矢量"
+                                 : "节点矢量";
+    auto row =
+        new QTreeWidgetItem(list, QStringList{tensor::name(id), description});
+    row->setData(0, Qt::UserRole, id);
+    if (current == id)
       list->setCurrentItem(row);
   }
-  if (!list->currentItem() && list->topLevelItemCount())
-    list->setCurrentItem(list->topLevelItem(0));
-  grid->addWidget(list, 0, 0, 1, 2);
-  grid->addWidget(new QLabel("矢量量"), 1, 0);
-  grid->addWidget(new QLabel("分量"), 1, 1);
-  auto resultant = new QRadioButton("合量");
-  auto component = new QRadioButton("选定分量");
-  resultant->setObjectName("symbolResultant");
-  component->setObjectName("symbolSelected");
-  grid->addWidget(resultant, 2, 0);
-  grid->addWidget(component, 3, 0);
+  grid->addWidget(list, 1, 0, 1, 3);
+  auto vectors = new QGroupBox("矢量");
+  auto tensors = new QGroupBox("张量");
+  auto vectorBox = new QVBoxLayout(vectors);
+  auto tensorBox = new QVBoxLayout(tensors);
+  auto addRadio = [](QVBoxLayout *box, QString label, QString key) {
+    auto option = new QRadioButton(label);
+    option->setObjectName(key);
+    box->addWidget(option);
+    return option;
+  };
+  auto resultant = addRadio(vectorBox, "合量", "symbolResultant");
+  auto component = addRadio(vectorBox, "选定分量", "symbolSelected");
+  vectorBox->addStretch();
+  auto principal = addRadio(tensorBox, "全部主分量", "tensorPrincipal");
+  auto onePrincipal = addRadio(tensorBox, "选定主分量", "tensorOnePrincipal");
+  auto direct = addRadio(tensorBox, "全部直接分量", "tensorDirect");
+  auto oneDirect = addRadio(tensorBox, "选定直接分量", "tensorOneDirect");
   auto components = new QListWidget;
   components->setObjectName("symbolComponents");
-  components->setMaximumHeight(86);
-  grid->addWidget(components, 2, 1, 2, 1);
-  auto refresh = [=] {
+  components->setMaximumHeight(118);
+  grid->addWidget(vectors, 2, 0, 2, 1);
+  grid->addWidget(tensors, 2, 1, 2, 1);
+  grid->addWidget(new QLabel("分量"), 2, 2);
+  grid->addWidget(components, 3, 2);
+  auto updateComponents = [=] {
     components->clear();
     auto row = list->currentItem();
     if (!row)
       return;
-    for (int i = 1; i <= 3; ++i)
-      components->addItem(row->text(0) + QString::number(i));
-    int c = selected.name == row->text(0) ? selected.component : -1;
-    components->setCurrentRow(std::max(c, 0));
-    (c < 0 ? resultant : component)->setChecked(true);
-    components->setEnabled(c >= 0);
+    auto id = row->data(0, Qt::UserRole).toString();
+    int selectedIndex = id == selected.name ? selected.component : -1;
+    bool tensorField = tensor::isTensor(id);
+    bool diagonal = oneDirect->isChecked() || direct->isChecked();
+    if (tensorField) {
+      components->addItems(
+          tensor::refinements(id).mid(diagonal ? 6 : 1, diagonal ? 3 : 4));
+      if (diagonal)
+        selectedIndex -= tensor::D11;
+    } else
+      for (int i = 1; i <= 3; ++i)
+        components->addItem(id + QString::number(i));
+    components->setCurrentRow(selectedIndex >= 0 &&
+                                      selectedIndex < components->count()
+                                  ? selectedIndex
+                                  : 0);
+    components->setEnabled(
+        tensorField ? (oneDirect->isChecked() || onePrincipal->isChecked())
+                    : component->isChecked());
   };
-  connect(component, &QRadioButton::toggled, components, &QWidget::setEnabled);
+  auto refresh = [=] {
+    auto row = list->currentItem();
+    auto key = row ? row->data(0, Qt::UserRole).toString() : QString();
+    bool tensorField = tensor::isTensor(key);
+    vectors->setEnabled(row && !tensorField);
+    tensors->setEnabled(tensorField);
+    int c = selected.name == key ? selected.component : -1;
+    if (tensorField) {
+      (c < 0                    ? principal
+       : c < tensor::AllDirect  ? onePrincipal
+       : c == tensor::AllDirect ? direct
+                                : oneDirect)
+          ->setChecked(true);
+    } else
+      (c < 0 ? resultant : component)->setChecked(true);
+    updateComponents();
+  };
+  for (auto radio :
+       {resultant, component, principal, onePrincipal, direct, oneDirect})
+    connect(radio, &QRadioButton::toggled, dialog, [=](bool on) {
+      if (on)
+        updateComponents();
+    });
+  auto filterRows = [=] {
+    location->setEnabled(filter->isChecked());
+    QTreeWidgetItem *first = nullptr;
+    for (int i = 0; i < list->topLevelItemCount(); ++i) {
+      auto row = list->topLevelItem(i);
+      auto key = row->data(0, Qt::UserRole).toString();
+      row->setHidden(filter->isChecked() &&
+                     tensor::atNodes(key) != (location->currentIndex() == 0));
+      if (!first && !row->isHidden())
+        first = row;
+    }
+    if (!list->currentItem() || list->currentItem()->isHidden())
+      list->setCurrentItem(first);
+    refresh();
+  };
+  connect(filter, &QCheckBox::toggled, dialog, filterRows);
+  connect(location, &QComboBox::currentIndexChanged, dialog, filterRows);
   connect(list, &QTreeWidget::currentItemChanged, dialog, refresh);
-  refresh();
+  filterRows();
   auto buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel);
@@ -425,6 +588,7 @@ void CaeViewports::fieldOutput() {
     ok->setEnabled(valid);
   };
   connect(tabs, &QTabWidget::currentChanged, dialog, enabled);
+  connect(list, &QTreeWidget::currentItemChanged, dialog, enabled);
   if (selected.visible())
     tabs->setCurrentIndex(2);
   else if (selected.plots & Warped)
@@ -443,8 +607,16 @@ void CaeViewports::fieldOutput() {
         chooseDeformation(key.toString());
       return;
     }
-    chooseSymbol(list->currentItem()->text(0),
-                 component->isChecked() ? components->currentRow() : -1);
+    auto id = list->currentItem()->data(0, Qt::UserRole).toString();
+    int quantity = component->isChecked() ? components->currentRow() : -1;
+    if (tensor::isTensor(id)) {
+      quantity = principal->isChecked() ? tensor::AllPrincipal
+                 : direct->isChecked()
+                     ? tensor::AllDirect
+                     : components->currentRow() +
+                           (oneDirect->isChecked() ? tensor::D11 : 0);
+    }
+    chooseSymbol(id, quantity);
   };
   connect(apply, &QPushButton::clicked, dialog, commit);
   connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
@@ -452,7 +624,7 @@ void CaeViewports::fieldOutput() {
     dialog->accept();
   });
   connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-  dialog->resize(435, 390);
+  dialog->resize(535, 435);
   dialog->show();
 }
 } // namespace gmp

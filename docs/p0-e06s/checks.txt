@@ -1,0 +1,9 @@
+cae_ui_e06_tensors
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06S PASS tensor principal and direct components, paired tips, filter, internal nodes and cells, both shapes, linked viewports and MCP
+cae_ui_e06_tensors PASS
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06P PASS two plot states, independent Flux and disp, component, linked harmonic and scale, swap, restore and MCP
+cae_ui_e06_symbols PASS
+E06P PASS 15 states, two viewports, 1080 arrow origins, directions and color values
+E06S PASS 15 states and 975 arrow pairs, exact positions, principal axes, signed values, direct components, frame and viewport scope

@@ -198,6 +198,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
     symbolSpecs.remove(v);
     layers.remove(v);
     shapes.remove(v);
+    originalProperties.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
     if (scaled.contains(v))

@@ -3,6 +3,7 @@
 #include "CaeAnimation.h"
 #include "CaeHistory.h"
 #include "CaeOdbReader.h"
+#include "CaeTensorSymbols.h"
 #include "CaeXYWorkspace.h"
 #include "gmp/L10n.h"
 #include "gmp/MainWindow.h"
@@ -14,6 +15,7 @@
 #include <utility>
 #include <vtkCamera.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkWeakPointer.h>
 
@@ -380,7 +382,10 @@ class CaeViewports final : public QObject {
       field = (sym.plots & Warped)
                   ? view->deform_vector_->currentData().toString()
                   : QString();
-    if (sym.visible())
+    if (tensor::isTensor(sym.name) && sym.visible())
+      field = tensor::name(sym.name) + " " +
+              tensor::refinements(sym.name).value(sym.component + 1);
+    else if (sym.visible())
       field =
           sym.name +
           (sym.component < 0 ? QString() : QString::number(sym.component + 1));
@@ -479,8 +484,9 @@ class CaeViewports final : public QObject {
     int plots = 0;
     bool multiple = false;
     bool visible() const { return plots & Symbols; }
-    SymbolStyle style;
+    SymbolStyle style, tensorStyle;
     SuperimposeStyle super;
+    std::optional<SuperimposeStyle> common;
   };
   struct SymbolLayer;
   QHash<VtkViewer *, SymbolSpec> symbolSpecs;
@@ -507,7 +513,9 @@ class CaeViewports final : public QObject {
   void selectPlot(int request, bool replace = false);
   void updatePlotActions();
   void shapeMenu(QMenu *);
-  void superimposeOptions();
+  QHash<VtkViewer *, vtkSmartPointer<vtkProperty>> originalProperties;
+  void shapeOptions(bool common);
+  static void applyStyle(vtkProperty *, const SuperimposeStyle &);
   void removeShape(VtkViewer *);
   vtkPolyData *drawShapes(VtkViewer *, vtkPolyData *);
   bool changingPlot = false;
