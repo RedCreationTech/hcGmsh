@@ -86,7 +86,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 18   ? "/inference"
+  QString clip = dir + (batchB == 19   ? "/auto-constraints"
+                        : batchB == 18 ? "/inference"
                         : batchB == 16 ? "/cuts"
                         : batchB == 17 ? "/beams"
                         : batchB == 14 ? "/placement"
@@ -242,7 +243,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(active_sketch_doc_ &&
               viewer_->sketch_document() == active_sketch_doc_,
           "not editing draft");
-    if (batchB == 6 || batchB == 7 || batchB == 18) {
+    if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19) {
       auto *done = findChild<QPushButton *>("sketchDone");
       check(!findChild<QPushButton *>("finishSketchEditButton") &&
                 !findChild<QPushButton *>("gmpIcon_dim_distance") &&
@@ -257,7 +258,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 18   ? "E02F"
+      qInfo().noquote() << (batchB == 19   ? "E02G"
+                            : batchB == 18 ? "E02F"
                             : batchB >= 16 ? "R18B"
                             : batchB >= 14 ? "R20"
                             : batchB >= 12 ? "R19B"
@@ -398,7 +400,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     qInfo("MCP PASS readonly dry_run create replay stale_revision remove "
           "reread");
   };
-  if (batchB == 6 || batchB == 7 || batchB == 18) {
+  if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -481,6 +483,176 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 19) {
+      using C = SketchConstraintType;
+      auto configure = [&](bool tangent, double angle, bool defaults = false) {
+        options(
+            "sketchOptionsDialog",
+            [&](QDialog *d) {
+              auto tabs = d->findChild<QTabWidget *>("sketchOptionTabs");
+              if (!tabs)
+                return false;
+              auto bar = tabs->tabBar();
+              click(bar, bar->tabRect(2).center());
+              wait(490);
+              auto angleBox = d->findChild<QDoubleSpinBox *>("autoAngular");
+              auto on = d->findChild<QCheckBox *>("autoTangent");
+              if (!on || !on->isVisible() || !angleBox)
+                return false;
+              if (defaults) {
+                if (angleBox->value() != .01 ||
+                    d->findChild<QDoubleSpinBox *>("autoLinear")->value() !=
+                        1.e-6)
+                  return false;
+                for (auto id :
+                     {"autoParallel", "autoPerpendicular", "autoCoincident",
+                      "autoConcentric", "autoTangent", "autoEqualRadius"})
+                  if (!d->findChild<QCheckBox *>(id)->isChecked())
+                    return false;
+              }
+              if (on->isChecked() != tangent)
+                click(on, {10, on->height() / 2});
+              angleBox->setValue(angle);
+              return true;
+            },
+            [&] { button("sketchOptions"); });
+      };
+      auto selectAll = [&](int n) {
+        tool("auto");
+        drag(pt(-85, 70), pt(85, -60));
+        check(viewer_->sketch_selection().size() == n && active_sketch_doc_,
+              "selected entities " +
+                  QString::number(viewer_->sketch_selection().size()));
+      };
+      auto tally = [&](C type) {
+        int n = 0;
+        for (const auto &c : active_sketch_doc_->constraints())
+          n += c.type == type;
+        return n;
+      };
+      auto hint = [&] { return findChild<QLabel *>("sketchHint")->text(); };
+      start();
+      mark("画一条线、两只等半径圆和一个同心圆。先关闭相切筛选");
+      tool("line");
+      coord(-60, 0);
+      coord(70, 0);
+      doneTool();
+      tool("circle");
+      coord(0, 20);
+      coord(20, 20);
+      coord(0, 20);
+      coord(10, 20);
+      coord(50, 20);
+      coord(70, 20);
+      configure(false, .01, true);
+      auto source = data();
+      mark("自动约束 → 框选后取消。返回当前草图，四个图元都不变");
+      selectAll(4);
+      button("sketchCancel");
+      check(active_sketch_doc_ && data() == source, "cancel auto");
+      mark("再次框选，按完成。只加一条同心和一条等半径关系");
+      selectAll(4);
+      button("sketchDone");
+      check(active_sketch_doc_ && tally(C::Coincident) == 1 &&
+                tally(C::EqualRadius) == 1 &&
+                active_sketch_doc_->constraints().size() == 2,
+            "first auto " + hint());
+      auto two = data();
+      wait(1040);
+      mark("一次撤销移除整批，再重做。启用相切筛选，按中键完成");
+      undo();
+      check(data() == source, "batch undo");
+      redo();
+      check(data() == two, "batch redo");
+      configure(true, .01);
+      selectAll(4);
+      doneTool();
+      check(active_sketch_doc_ && tally(C::TangentLineCircle) == 2 &&
+                active_sketch_doc_->constraints().size() == 4,
+            "tangent auto " + hint());
+      auto four = data();
+      wait(1020);
+      mark("重复选择全部图元，不能添加重复关系。查看四条约束");
+      selectAll(4);
+      button("sketchDone");
+      check(data() == four && hint().contains("没有"), "idempotent " + hint());
+      button("addConstraint");
+      auto tree = findChild<QTreeWidget *>("sketchConstraintTree");
+      check(tree && tree->topLevelItemCount() == 4, "batch tree");
+      wait(1180);
+      tree->window()->close();
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      name->setText("Auto-01");
+      wait(570);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "independent auto sketch");
+      auto id = key(sketches->child(0));
+      mark("两条线夹角约 0.41°，默认容差 0.01° 时保持原状");
+      start();
+      tool("line");
+      coord(-70, -40);
+      coord(70, -40);
+      doneTool();
+      coord(-70, -15);
+      coord(70, -14);
+      doneTool();
+      auto lines = data();
+      selectAll(2);
+      button("sketchDone");
+      check(data() == lines && hint().contains("没有"), "outside tolerance");
+      mark("改为 0.5°，自动添加平行关系，复核求解后的方向");
+      configure(true, .5);
+      selectAll(2);
+      button("sketchDone");
+      check(tally(C::Parallel) == 1, "angular " + hint());
+      auto edges = active_sketch_doc_->entities();
+      auto direction = [](const SketchEntity &e) {
+        return std::atan2(e.p2.y - e.p1.y, e.p2.x - e.p1.x);
+      };
+      check(std::abs(direction(edges[0]) - direction(edges[1])) < 1.e-6,
+            "parallel solve");
+      wait(1100);
+      undo();
+      check(data() == lines, "angular rollback");
+      mark("固定两条线再尝试自动平行。冲突应保留全部坐标和原约束");
+      button("addConstraint");
+      choose("constraintType", 6);
+      button("applyConstraint");
+      drag(pt(-85, 70), pt(85, -60));
+      check(tally(C::Fixed) == 4, "fixed pair " + hint());
+      auto locked = data();
+      selectAll(2);
+      button("sketchDone");
+      check(data() == locked && hint().contains("未添加约束"),
+            "atomic rejection " + hint());
+      wait(1240);
+      qInfo("E02G PASS conflicting fixed pair preserves coordinates and "
+            "constraints");
+      button("sketchCancel");
+      refreshRoots();
+      mark("重开 Auto-01，通过 MCP 核对保存的同心、等半径和两条相切");
+      part_tree_->expandAll();
+      wait();
+      openRow(id);
+      wait(980);
+      check(active_sketch_doc_ && tally(C::Coincident) == 1 &&
+                tally(C::EqualRadius) == 1 && tally(C::TangentLineCircle) == 2,
+            "auto reopen");
+      button("sketchCancel");
+      SketchDocument saved;
+      check(saved.from_yaml_string(
+                rpcFields("Sketches", id)["data"].toString()) &&
+                saved.constraints().size() == 4,
+            "auto MCP YAML");
+      qInfo("E02G PASS six defaults, selection cancel, filters, middle click, "
+            "undo redo, repeated selection, solve, reload, MCP");
+      mcpCheck();
+      qInfo("part_ui_e02_auto_constraints PASS");
+      return;
+    }
     if (batchB == 18) {
       using C = SketchConstraintType;
       auto settings = [&](bool enabled, bool accept = true) {

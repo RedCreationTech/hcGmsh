@@ -1,0 +1,167 @@
+#pragma once
+#include "SketchTangency.h"
+#include <QList>
+#include <QMap>
+#include <QSet>
+#include <cmath>
+
+namespace gmp::auto_constraints {
+struct Options {
+  double angular = .01, linear = 1.e-6;
+  bool parallel = true, perpendicular = true, coincident = true;
+  bool tangent = true, concentric = true, equalRadius = true;
+};
+
+// A direction is already determined relative to every line in its connected
+// component, whether the path consists of parallel or perpendicular edges.
+// Use separate components for point coincidences and equality of radii.
+template <class Key> class Components {
+  QMap<Key, Key> parents;
+  Key root(Key a) {
+    auto start = a;
+    while (parents.contains(a))
+      a = parents.value(a);
+    while (start != a) {
+      auto next = parents.value(start);
+      parents[start] = a;
+      start = next;
+    }
+    return a;
+  }
+
+public:
+  bool join(Key a, Key b) {
+    a = root(a);
+    b = root(b);
+    if (a == b)
+      return false;
+    parents[b] = a;
+    return true;
+  }
+};
+
+inline QList<SketchConstraint> infer(const SketchDocument &doc,
+                                     const QSet<int> &selection,
+                                     const Options &options) {
+  using T = SketchConstraintType;
+  using R = SketchPointRole;
+  using E = SketchEntityType;
+  QList<SketchConstraint> result;
+  Components<QPair<int, int>> points;
+  Components<int> axes, radii;
+  QSet<QPair<int, int>> contacts;
+  auto fresh = [&](const SketchConstraint &c) {
+    switch (c.type) {
+    case T::Coincident:
+      return points.join({c.entity1, int(c.role1)}, {c.entity2, int(c.role2)});
+    case T::Horizontal:
+    case T::Vertical:
+      return axes.join(0, c.entity1);
+    case T::Parallel:
+    case T::Perpendicular:
+      return axes.join(c.entity1, c.entity2);
+    case T::EqualRadius:
+      return radii.join(c.entity1, c.entity2);
+    case T::TangentInternal:
+    case T::TangentExternal:
+    case T::TangentLineCircle: {
+      const auto key = qMakePair(std::min(c.entity1, c.entity2),
+                                 std::max(c.entity1, c.entity2));
+      if (contacts.contains(key))
+        return false;
+      contacts.insert(key);
+      return true;
+    }
+    default:
+      return false;
+    }
+  };
+  for (const auto &c : doc.constraints())
+    fresh(c);
+  auto add = [&](T type, int a, int b, R r = R::None, R s = R::None) {
+    SketchConstraint c;
+    c.type = type;
+    c.entity1 = a;
+    c.entity2 = b;
+    c.role1 = r;
+    c.role2 = s;
+    if (fresh(c))
+      result.append(c);
+  };
+  const auto eps = options.linear;
+  const auto sine = std::sin(options.angular * std::acos(-1.) / 180.);
+  auto dist = [](SketchPoint2d a, SketchPoint2d b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+  };
+  QList<const SketchEntity *> selected;
+  const auto entities = doc.entities();
+  for (const auto &e : entities)
+    if (selection.contains(e.id))
+      selected.append(&e);
+  for (int i = 0; i < selected.size(); ++i)
+    for (int j = i + 1; j < selected.size(); ++j) {
+      const auto &a = *selected[i], &b = *selected[j];
+      if (options.coincident && a.type != E::Circle && b.type != E::Circle) {
+        for (auto r : {R::Start, R::End})
+          for (auto s : {R::Start, R::End}) {
+            SketchPoint2d p, q;
+            if (SketchDocument::point_at_role(a, r, &p) &&
+                SketchDocument::point_at_role(b, s, &q) && dist(p, q) <= eps)
+              add(T::Coincident, a.id, b.id, r, s);
+          }
+      }
+      if (a.type == E::Line && b.type == E::Line) {
+        const auto x = a.p2.x - a.p1.x, y = a.p2.y - a.p1.y,
+                   u = b.p2.x - b.p1.x, v = b.p2.y - b.p1.y;
+        const double product = std::hypot(x, y) * std::hypot(u, v);
+        if (product <= 1.e-14)
+          continue;
+        if (options.parallel && std::abs(x * v - y * u) <= sine * product)
+          add(T::Parallel, a.id, b.id);
+        else if (options.perpendicular &&
+                 std::abs(x * u + y * v) <= sine * product)
+          add(T::Perpendicular, a.id, b.id);
+        continue;
+      }
+      if (a.type == E::Spline || b.type == E::Spline)
+        continue;
+      if (tangency::circular(a.type) && tangency::circular(b.type)) {
+        auto d = dist(a.center, b.center), diff = std::abs(a.radius - b.radius);
+        if (options.concentric && d <= eps)
+          add(T::Coincident, a.id, b.id, R::Center, R::Center);
+        if (options.equalRadius && diff <= eps)
+          add(T::EqualRadius, a.id, b.id);
+        if (options.tangent && d > eps) {
+          const bool internal =
+              std::abs(d - diff) < std::abs(d - a.radius - b.radius);
+          if (std::abs(d - (internal ? diff : a.radius + b.radius)) <= eps &&
+              tangency::contact(a, b, internal))
+            add(internal ? T::TangentInternal : T::TangentExternal, a.id, b.id);
+        }
+        continue;
+      }
+      if (!options.tangent)
+        continue;
+      const auto &line = a.type == E::Line ? a : b,
+                 &curve = a.type == E::Line ? b : a;
+      const double length = dist(line.p1, line.p2);
+      if (length < 1.e-8 || curve.radius < 1.e-8)
+        continue;
+      const double ux = (line.p2.x - line.p1.x) / length,
+                   uy = (line.p2.y - line.p1.y) / length;
+      const double dx = curve.center.x - line.p1.x,
+                   dy = curve.center.y - line.p1.y;
+      const double t = ux * dx + uy * dy;
+      if (t < -eps || t > length + eps)
+        continue;
+      const double along = std::clamp(t, 0., length);
+      const double nx = along * ux - dx, ny = along * uy - dy;
+      const double radius = std::hypot(nx, ny);
+      if (std::abs(radius - curve.radius) <= eps &&
+          std::abs(t - along) <= radius * sine + 1.e-12 &&
+          tangency::accepts(curve, nx, ny))
+        add(T::TangentLineCircle, line.id, curve.id);
+    }
+  return result;
+}
+} // namespace gmp::auto_constraints

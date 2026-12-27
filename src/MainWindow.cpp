@@ -2596,7 +2596,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           viewer_, &VtkViewer::cycle_stage_representation);
   connect(viewer_, &VtkViewer::sketch_save_as_requested, this, &MainWindow::save_standalone_sketch);
   connect(viewer_, &VtkViewer::sketch_retrieve_requested, this, &MainWindow::retrieve_sketch);
-  for (const auto &key : {QString("save"), QString("retrieve")}) {
+  for (const auto &key : {QString("save"), QString("retrieve"), QString("auto")}) {
     auto button = stage_left_toolbar_->findChild<QToolButton*>("stageTool_sketch-" + key);
     connect(button, &QToolButton::clicked, this, [this, key] {
       if (!active_sketch_doc_) {
@@ -2604,7 +2604,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         return;
       }
       viewer_->set_sketch_tool(SketchToolSelect);
-      if (key == "save") {
+      if (key == "auto") {
+        if (auto action = viewer_->findChild<QAction*>("autoConstrainSketch"))
+          action->trigger();
+      } else if (key == "save") {
         auto name = findChild<QLineEdit*>("sketchSaveName");
         if (!name) return;
         emit viewer_->sketch_prompt("输入独立草图名称，按回车保存");
@@ -22140,6 +22143,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 [this, dir] { run_part_ui_contract(false, dir, 8); }, this});
   steps.append({"part_ui_r05_solid",
                 [this, dir] { run_part_ui_contract(false, dir, 9); }, this});
+  steps.append({"part_ui_e02_auto_constraints",
+                [this, dir] { run_part_ui_contract(false, dir, 19); }, this});
   steps.append({"part_ui_e02_inference",
                 [this, dir] { run_part_ui_contract(false, dir, 18); }, this});
   steps.append({"part_ui_r04_sketch",

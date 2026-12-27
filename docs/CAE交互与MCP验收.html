@@ -188,6 +188,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e02f/index.html#E02F-01">E02F 00:00.00～01:34.20</a> 画切线、内外切圆和起点相切的圆弧。分别试关闭约束、取消和 Alt</td>
 <td>按<a href="p0-e02f/verification.md">坐标表</a>复核切点、预选符号、约束数、另存和重开，另查本端 MCP 读回</td>
 </tr>
+<tr>
+<td>29</td>
+<td>按 <a href="p0-e02g/index.html#E02G-01">E02G 00:00.00～00:59.75</a> 设置自动约束筛选，框选四个图元并完成，重试和修改角度容差</td>
+<td>按<a href="p0-e02g/verification.md">草图数据</a>核对六个选项、默认容差、同心和相切关系、取消与固定后冲突，另验 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -204,7 +209,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～28 逐行复制</td>
+<td>01～29 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -241,7 +246,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e02e/E02E.mp4">整片播放</a>　<a href="p0-e02e/timeline.json">时间索引</a></small></article><article><span>E02F</span><h2>绘制时自动相切</h2>
         <small>1 章　·　16 段　·　约 01:34</small>
         <p>从弧上起笔，画线、圆与圆弧时捕捉切点，关闭、取消与 MCP 回读。</p><a href="p0-e02f/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e02f/E02F.mp4">整片播放</a>　<a href="p0-e02f/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
+        <small><a href="p0-e02f/E02F.mp4">整片播放</a>　<a href="p0-e02f/timeline.json">时间索引</a></small></article><article><span>E02G</span><h2>批量自动约束</h2>
+        <small>1 章　·　11 段　·　约 01:00</small>
+        <p>设置公差和六类筛选，选取已有图元、应用、取消和复查重复关系。</p><a href="p0-e02g/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e02g/E02G.mp4">整片播放</a>　<a href="p0-e02g/timeline.json">时间索引</a></small></article><article><span>E03</span><h2>装配与实例</h2>
         <small>2 章　·　46 段　·　约 04:16</small>
         <p>点法向镜像、三级装配局部集和源件变更。</p><a href="p0-e03/index.html">打开逐项手册 →</a>
         <small><a href="p0-e03/E03.mp4">整片播放</a>　<a href="p0-e03/timeline.json">时间索引</a></small></article><article><span>E03B</span><h2>切分与局部集</h2>
@@ -478,6 +486,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>绘制线段、圆或圆弧时预选相切，创建图元时添加约束可关闭。已验有限切点、取消和重试、撤销重做、另存重开、MCP 读回。</td>
 </tr>
 <tr>
+<td>E02</td>
+<td><a href="p0-e02g/index.html">E02G 实录</a> · <a href="p0-e02g/verification.md">复测</a></td>
+<td>已有草图的自动约束，六项筛选、线性与角度容差。已验框选、取消、中键和完成、去重、冲突回退、重开和 MCP。</td>
+</tr>
+<tr>
 <td>E03</td>
 <td><a href="p0-e03/index.html">E03 实录</a> · <a href="p0-e03/verification.md">复测</a></td>
 <td>点与法向斜镜面、三级装配单域集、源部件加长后重开通过。混维局部集和生产实投仍待验。</td>
@@ -665,7 +678,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E02</td>
-<td>任意约束网络的多解、样条相切、批量自动约束与其他绘制推断、空间导向曲线与自由面重绑</td>
+<td>任意约束网络的多解、样条相切、大批量约束性能与其他绘制推断、空间导向曲线与自由面重绑</td>
 <td>长链重复失败后回滚、拓扑 ID 和几何量对照</td>
 </tr>
 <tr>

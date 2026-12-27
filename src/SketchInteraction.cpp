@@ -1,9 +1,11 @@
+#include "SketchAutoConstraints.h"
 #include "SketchGeometry.h"
 #include "SketchJunctions.h"
 #include "SketchTangency.h"
 #include "gmp/SketchSolver.h"
 #include "gmp/SketchViewport.h"
 #include "gmp/VtkViewer.h"
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -11,6 +13,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -327,6 +330,43 @@ class SketchInteraction final : public QWidget {
   bool insideOnly() const {
     return direction() ? cursor.x() >= anchor.x() : filter->currentIndex() == 1;
   }
+  auto_constraints::Options automaticOptions;
+  bool selectingAuto = false;
+  void endAuto(bool apply) {
+    const auto ids = v->sketch_selection();
+    if (apply && ids.size() < 2) {
+      hint->setText("请至少选择两个图元，再按完成");
+      return;
+    }
+    selectingAuto = false;
+    prompt();
+    if (!apply) {
+      v->set_sketch_selection({});
+      return;
+    }
+    auto &doc = *v->sketch_doc_;
+    auto additions = auto_constraints::infer(
+        doc, QSet<int>(ids.begin(), ids.end()), automaticOptions);
+    if (additions.empty()) {
+      hint->setText("没有符合容差的新约束");
+      return;
+    }
+    auto draft = doc;
+    for (const auto &item : additions)
+      draft.add_constraint(item);
+    SketchSolver solver;
+    QString error;
+    if (!solver.solve(draft, &error)) {
+      emit v->sketch_conflict(solver.conflicting_entities().values(),
+                              "未添加约束 · " + error);
+      return;
+    }
+    doc = std::move(draft);
+    v->set_sketch_selection({});
+    v->refresh_sketch();
+    emit v->sketch_modified();
+    hint->setText(QString("已添加 %1 条约束").arg(additions.size()));
+  }
   void options() {
     auto &d = *v->sketch_doc_;
     QDialog dialog(v);
@@ -390,6 +430,43 @@ class SketchInteraction final : public QWidget {
     auto create = check("addConstraintsOnCreate", "创建图元时添加约束",
                         v->sketch_viewport_->addConstraintsOnCreate);
     form->addRow(new QLabel("保留端点重合与预选相切关系。关闭后仍可捕捉。"));
+    auto group = new QGroupBox("自动约束");
+    form->addRow(group);
+    auto types = new QGridLayout(group);
+    auto tolerance = [&](int row, QString label, QString key, int digits,
+                         double max, double value) {
+      auto field = new QDoubleSpinBox;
+      field->setObjectName(key);
+      field->setDecimals(digits);
+      field->setRange(0, max);
+      field->setValue(value);
+      field->setSingleStep(value > 0 ? value : std::pow(10., -digits));
+      types->addWidget(new QLabel(label), row, 0);
+      types->addWidget(field, row, 1, 1, 2);
+      return field;
+    };
+    auto linear = tolerance(0, "线性容差", "autoLinear", 9, 1.e6,
+                            automaticOptions.linear);
+    auto angular = tolerance(1, "角度容差 (°)", "autoAngular", 6, 44.999999,
+                             automaticOptions.angular);
+    auto enabled = [&](int index, QString label, QString key, bool state) {
+      auto toggle = new QCheckBox(label);
+      toggle->setObjectName(key);
+      toggle->setChecked(state);
+      types->addWidget(toggle, 2 + index / 3, index % 3);
+      return toggle;
+    };
+    auto parallel =
+        enabled(0, "平行", "autoParallel", automaticOptions.parallel);
+    auto perpendicular =
+        enabled(1, "垂直", "autoPerpendicular", automaticOptions.perpendicular);
+    auto coincident =
+        enabled(2, "重合", "autoCoincident", automaticOptions.coincident);
+    auto tangent = enabled(3, "相切", "autoTangent", automaticOptions.tangent);
+    auto concentric =
+        enabled(4, "同心", "autoConcentric", automaticOptions.concentric);
+    auto equalRadius =
+        enabled(5, "等半径", "autoEqualRadius", automaticOptions.equalRadius);
     auto buttons =
         new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("确定");
@@ -399,6 +476,10 @@ class SketchInteraction final : public QWidget {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (!dialog.exec())
       return;
+    automaticOptions = {angular->value(),        linear->value(),
+                        parallel->isChecked(),   perpendicular->isChecked(),
+                        coincident->isChecked(), tangent->isChecked(),
+                        concentric->isChecked(), equalRadius->isChecked()};
     symbols->setChecked(show->isChecked());
     v->sketch_viewport_->addConstraintsOnCreate = create->isChecked();
     v->sketch_preselect_ = pre->isChecked();
@@ -862,7 +943,8 @@ class SketchInteraction final : public QWidget {
                         : "悬停预览，单击裁剪 · 中键退出";
     if (tool == SketchToolSelect && direction())
       hints[tool] = "向右全包，向左相交 · Shift 加选 / Ctrl 减选";
-    hint->setText(hints.value(tool));
+    hint->setText(selectingAuto ? "选择自动约束的图元，按完成或中键"
+                                : hints.value(tool));
     update();
   }
   std::vector<SketchPoint2d> samples;
@@ -878,6 +960,10 @@ class SketchInteraction final : public QWidget {
     update();
   }
   void finishTool() {
+    if (selectingAuto) {
+      endAuto(true);
+      return;
+    }
     if (sizing) {
       cancelDimension();
       prompt();
@@ -1045,6 +1131,10 @@ class SketchInteraction final : public QWidget {
       return false;
     if (event->type() == QEvent::KeyPress) {
       auto k = static_cast<QKeyEvent *>(event);
+      if (selectingAuto && k->key() == Qt::Key_Escape) {
+        endAuto(false);
+        return true;
+      }
       if (sizing &&
           (k->key() == Qt::Key_Escape || k->key() == Qt::Key_Return)) {
         if (k->key() == Qt::Key_Escape) {
@@ -1127,7 +1217,8 @@ class SketchInteraction final : public QWidget {
       return true;
     }
     if (m->button() == Qt::MiddleButton &&
-        (v->sketch_tool_ != SketchToolSelect || pending >= 0)) {
+        (v->sketch_tool_ != SketchToolSelect || pending >= 0 ||
+         selectingAuto)) {
       if (press)
         finishTool();
       return true;
@@ -1225,8 +1316,22 @@ public:
       layout->addWidget(b);
       return b;
     };
-    connect(button("sketchCancel", "取消"), &QPushButton::clicked, v,
-            &VtkViewer::sketch_cancel_requested);
+    auto automatic = new QAction("自动约束", v);
+    automatic->setObjectName("autoConstrainSketch");
+    connect(automatic, &QAction::triggered, this, [this] {
+      if (!v->sketch_doc_ || v->is_sketch_preview())
+        return;
+      constraints->hide();
+      selectingAuto = true;
+      prompt();
+    });
+    connect(button("sketchCancel", "取消"), &QPushButton::clicked, this,
+            [this] {
+              if (selectingAuto)
+                endAuto(false);
+              else
+                emit v->sketch_cancel_requested();
+            });
     connect(button("sketchEnd", "结束工具"), &QPushButton::clicked, this,
             [this] { finishTool(); });
     previous = button("splinePrevious", "上一步");
@@ -1475,7 +1580,9 @@ public:
           hint->setText("选择直线或圆弧，再单击放置尺寸 · 两条直线标注夹角");
         });
     connect(button("sketchDone", "完成"), &QPushButton::clicked, this, [this] {
-      if (sizing && amount->isVisible())
+      if (selectingAuto)
+        endAuto(true);
+      else if (sizing && amount->isVisible())
         commitDimension();
       else if (sizing || !samples.empty())
         finishTool();
@@ -1483,6 +1590,7 @@ public:
         emit v->sketch_finish_requested();
     });
     connect(v, &VtkViewer::sketch_tool_changed, this, [this] {
+      selectingAuto = false;
       cancelDimension();
       samples.clear();
       pending = -1;

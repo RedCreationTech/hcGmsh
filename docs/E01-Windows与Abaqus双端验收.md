@@ -64,6 +64,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 26 | 按 [E07G 00:00.00～00:37.40](p0-e07g/index.html#E07G-01) 导入[三步位移](../tests/fixtures/cae/e07-displacement.inp)，左移和还原 U2 卸载，编辑 U3 | 按[分量表](p0-e07g/verification.md)核对步时间和总时间、继承和修改，确认换集合冲突时会话不变，另验 MCP |
 | 27 | 按 [E07H 00:00.00～00:30.80](p0-e07h/index.html#E07H-01) 导入[重复截面](../tests/fixtures/cae/e07-repeat.inp)，依次抑制、恢复、再抑制后重开 | 按[生效表](p0-e07h/verification.md)核对创建顺序和最后生效的材料，分别记录导入提示、重叠高亮和管理器操作 |
 | 28 | 按 [E02F 00:00.00～01:34.20](p0-e02f/index.html#E02F-01) 画切线、内外切圆和起点相切的圆弧。分别试关闭约束、取消和 Alt | 按[坐标表](p0-e02f/verification.md)复核切点、预选符号、约束数、另存和重开，另查本端 MCP 读回 |
+| 29 | 按 [E02G 00:00.00～00:59.75](p0-e02g/index.html#E02G-01) 设置自动约束筛选，框选四个图元并完成，重试和修改角度容差 | 按[草图数据](p0-e02g/verification.md)核对六个选项、默认容差、同心和相切关系、取消与固定后冲突，另验 MCP |
 
 ## 3　交付记录
 
@@ -71,4 +72,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～28 逐行复制 | | | | 待验 |
+| 01～29 逐行复制 | | | | 待验 |

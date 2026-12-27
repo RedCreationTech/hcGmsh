@@ -9,17 +9,18 @@
 #include <vector>
 
 #include "../src/AssemblySources.h"
-#include "../src/CaeModelTransfer.h"
 #include "../src/CaeHistory.h"
+#include "../src/CaeModelTransfer.h"
+#include "../src/SketchAutoConstraints.h"
+#include "../src/SketchJunctions.h"
 #include "../src/SketchSpline.h"
 #include "../src/SketchTangency.h"
-#include "../src/SketchJunctions.h"
 #include "gmp/ApplicationProfile.h"
 #include "gmp/AssemblyGeometryService.h"
-#include "gmp/GmshMesher.h"
 #include "gmp/DependencyGraph.h"
-#include "gmp/MooseMappingRegistry.h"
+#include "gmp/GmshMesher.h"
 #include "gmp/MooseInputGenerator.h"
+#include "gmp/MooseMappingRegistry.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include "gmp/PhysicalGroupService.h"
@@ -31,10 +32,10 @@
 #include "gmp/SimClient.h"
 #include "gmp/SketchDocument.h"
 #include "gmp/SnapshotService.h"
-#include "gmp/ViewportCamera.h"
-#include "gmp/ViewportSelection.h"
 #include "gmp/TransactionManager.h"
 #include "gmp/UnitDisplay.h"
+#include "gmp/ViewportCamera.h"
+#include "gmp/ViewportSelection.h"
 
 namespace {
 
@@ -253,6 +254,59 @@ void test_sketch_profile(TestContext& test) {
         "near, far, internal, external and degenerate contact");
     qInfo("E02F PASS tangent from finite arc, radial branches, off-curve and "
           "degenerate rejection");
+  }
+  {
+    using T = SketchConstraintType;
+    SketchDocument doc;
+    auto line = [&](double x, double y, double u, double v) {
+      SketchEntity e;
+      e.type = SketchEntityType::Line;
+      e.p1 = {x, y};
+      e.p2 = {u, v};
+      return doc.add_entity(e);
+    };
+    int a = line(0, 0, 20, 0), b = line(20.0000005, 0, 20, 10),
+        c = line(0, 20, 20, 20.01);
+    auto_constraints::Options options;
+    auto pair = auto_constraints::infer(doc, {a, b}, options);
+    test.expect(pair.size() == 2 && pair[0].type == T::Coincident &&
+                    pair[1].type == T::Perpendicular,
+                "endpoint tolerance and orthogonal segments");
+    options.linear = 1.e-8;
+    test.expect(auto_constraints::infer(doc, {a, b}, options).size() == 1 &&
+                    auto_constraints::infer(doc, {a, c}, options).empty(),
+                "reduced tolerance and selection scope");
+    options.angular = .1;
+    auto near = auto_constraints::infer(doc, {a, c}, options);
+    test.expect(near.size() == 1 && near[0].type == T::Parallel,
+                "angular tolerance");
+    for (auto each : pair)
+      doc.add_constraint(each);
+    doc.add_constraint(near.first());
+    test.expect(auto_constraints::infer(doc, {a, b, c}, options).empty(),
+                "skip redundant direction cycles");
+    SketchEntity arc;
+    arc.type = SketchEntityType::Arc;
+    arc.center = {10, 5};
+    arc.radius = 5;
+    arc.end_angle = std::acos(-1.);
+    auto upper = doc.add_entity(arc);
+    arc.start_angle = arc.end_angle;
+    arc.end_angle = 0;
+    auto lower = doc.add_entity(arc);
+    test.expect(auto_constraints::infer(doc, {a, upper}, options).empty() &&
+                    auto_constraints::infer(doc, {a, lower}, options).size() ==
+                        1,
+                "finite tangent sweep");
+    auto extension = line(30, 0, 40, 0);
+    test.expect(
+        auto_constraints::infer(doc, {extension, lower}, options).empty(),
+        "no extension tangency");
+    options.tangent = false;
+    test.expect(auto_constraints::infer(doc, {a, lower}, options).empty(),
+                "exclude tangent");
+    qInfo("E02G PASS point and direction tolerance, selection, no duplicate "
+          "cycles, finite arc, extension and filtering");
   }
   for (auto branch : {SketchConstraintType::TangentInternal,
                       SketchConstraintType::TangentExternal}) {
