@@ -1,0 +1,48 @@
+{
+  "movie": "E07F.mp4",
+  "sha256": "09926fbd510e8cf5672d52cba4a70b592325ee7455127c8f88107edaa30d442f",
+  "groups": [
+    {
+      "id": "modelimport",
+      "title": "重叠截面指派",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07F-01",
+      "group": "modelimport",
+      "title": "导入 e07-overlap.inp，检查 BASE 和 CAP 共享一个单元，保留两个原始集合",
+      "start": 0.0,
+      "end": 7.25
+    },
+    {
+      "id": "E07F-02",
+      "group": "modelimport",
+      "title": "截面指派管理器 → 选中黄色重叠区，先指派的钢被覆盖，后指派的铜生效",
+      "start": 7.25,
+      "end": 11.95
+    },
+    {
+      "id": "E07F-03",
+      "group": "modelimport",
+      "title": "抑制重叠区的铜指派，检查钢生效，其他两个区域保持不变",
+      "start": 11.95,
+      "end": 16.05
+    },
+    {
+      "id": "E07F-04",
+      "group": "modelimport",
+      "title": "恢复铜，验证重叠提示重新出现。再次抑制铜，只保留钢",
+      "start": 16.05,
+      "end": 20.85
+    },
+    {
+      "id": "E07F-05",
+      "group": "modelimport",
+      "title": "保存重开，复核钢和铜的范围、抑制状态及 MCP 只读会话",
+      "start": 20.85,
+      "end": 30.2
+    }
+  ]
+}

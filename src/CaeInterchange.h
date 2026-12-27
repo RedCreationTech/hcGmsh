@@ -703,6 +703,9 @@ public:
         require(properties.error.isEmpty(), properties.error);
         assignment =
             properties.assign(mesh.sets, mesh.instances, mesh.elements.keys());
+        for (auto it = assignment.derived.cbegin();
+             it != assignment.derived.cend(); ++it)
+          mesh.sets.insert("E:" + it.key(), it.value());
         for (auto it = mesh.sets.cbegin(); it != mesh.sets.cend(); ++it)
           if (it.key().startsWith("N:")) {
             const auto name = it.key().mid(2);

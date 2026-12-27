@@ -1,0 +1,13 @@
+cae_ui_e07_model_import
+E07F PASS original sets 1+2 and 2+3, shared element 2, winner Copper preflight overlap 1
+E07F PASS original sets 1+2 and 2+3, shared element 2, winner Steel preflight overlap 0
+E07F PASS original sets 1+2 and 2+3, shared element 2, winner Copper preflight overlap 1
+E07F PASS original sets 1+2 and 2+3, shared element 2, winner Steel preflight overlap 0
+E07F PASS original sets 1+2 and 2+3, shared element 2, winner Steel preflight overlap 0
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 3
+E07F PASS shared orphan assignment suppress resume, highlight, reload and read-only MCP
+cae_ui_e07_model_import PASS
+
+ctest --test-dir build -R '^gmp_native_input$' --output-on-failure
+E07F PASS disjoint physical regions, dual instance, triple overlap, last assignment and name collision
+Test Passed.

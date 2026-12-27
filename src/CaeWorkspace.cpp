@@ -5428,6 +5428,11 @@ class CaeWorkspace : public QObject {
                           props.materials.value(section.material).name,
                           source->assignment.sectionGroups[i].join("、"));
       }
+      if (source->assignment.overlapElements)
+        lines << QString("截面重叠 · %1 "
+                         "个单元。最后一条指派生效，提交前请在截面指派管理器中"
+                         "处理黄色重叠区域。")
+                     .arg(source->assignment.overlapElements);
       auto ignored = source->losses;
       for (auto key : {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
                        "*ASSEMBLY（展开为独立网格）"})

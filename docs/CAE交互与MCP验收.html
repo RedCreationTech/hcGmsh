@@ -153,6 +153,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e05e/index.html#E05E-01">E05E 00:00.00～00:21.50</a> 导入<a href="../tests/fixtures/cae/e05-add.inp">叠加试件</a>，核对四个共享自由度，再把 PAIRLOAD 的 CF1 改为 −120，保存重开</td>
 <td>按<a href="p0-e05e/verification.md">分量表</a>记录两端的集合选择入口、节点高亮、分量值、载荷计数。检查两节点抵消，第三节点不变。十个点源及 MCP 为本端附加检查</td>
 </tr>
+<tr>
+<td>22</td>
+<td>按 <a href="p0-e07f/index.html#E07F-01">E07F 00:00.00～00:30.20</a> 导入<a href="../tests/fixtures/cae/e07-overlap.inp">重叠试件</a>，检查指派顺序、抑制恢复、保存重开</td>
+<td>核对<a href="p0-e07f/verification.md">三个单元的生效材料</a>、重叠颜色及定位。另记本端分区名、预检与 MCP</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -169,7 +174,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～21 逐行复制</td>
+<td>01～22 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -269,7 +274,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07d/E07D.mp4">整片播放</a>　<a href="p0-e07d/timeline.json">时间索引</a></small></article><article><span>E07E</span><h2>给定位移与表格幅值</h2>
         <small>1 章　·　21 段　·　约 01:37</small>
         <p>核对默认斜坡、总时间曲线、负位移、重开与 MCP 只读自测。</p><a href="p0-e07e/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07e/E07E.mp4">整片播放</a>　<a href="p0-e07e/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07e/E07E.mp4">整片播放</a>　<a href="p0-e07e/timeline.json">时间索引</a></small></article><article><span>E07F</span><h2>重叠截面指派</h2>
+        <small>1 章　·　5 段　·　约 00:30</small>
+        <p>导入两个有共同单元的截面集，核对生效顺序、抑制恢复、预检和重开。</p><a href="p0-e07f/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07f/E07F.mp4">整片播放</a>　<a href="p0-e07f/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -526,6 +534,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07e/index.html">E07E 实录</a> · <a href="p0-e07e/verification.md">复测</a></td>
 <td>单静力步导入非零平移、默认线性加载与相对表格幅值。编辑负位移、重开、两条派生函数和 MCP 16 个对象通过，未另行求解。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07f/index.html">E07F 实录</a> · <a href="p0-e07f/verification.md">复测</a></td>
+<td>不同单元集的实体截面重叠。保留原集合，重叠区按最后一条有效指派取材料。已验管理器定位、抑制与恢复、预检、重开及 MCP，未提交求解。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -599,7 +612,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>INP 重叠截面、非线性材料、其他分析过程、局部方向、非表格幅值、转角、多步重定义及接触、云端资源与任务生命周期</td>
+<td>INP 同名同集重复指派、壳及复合截面、非线性材料、其他分析过程、局部方向、非表格幅值、转角、多步重定义及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>

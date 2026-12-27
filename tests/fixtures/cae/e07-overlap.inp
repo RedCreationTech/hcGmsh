@@ -1,0 +1,39 @@
+*Heading
+Two section sets share the middle tetrahedron
+*Part,name=Bar
+*Node
+1,0,0,0
+2,1,0,0
+3,0,1,0
+4,0,0,1
+5,2,0,0
+6,3,0,0
+7,2,1,0
+8,2,0,1
+9,4,0,0
+10,5,0,0
+11,4,1,0
+12,4,0,1
+*Element,type=C3D4,elset=All
+1,1,2,3,4
+2,5,6,7,8
+3,9,10,11,12
+*Elset,elset=Base
+1,2
+*Elset,elset=Cap
+2,3
+*Solid Section,elset=Base,material=Steel
+,
+*Solid Section,elset=Cap,material=Copper
+,
+*End Part
+*Assembly,name=Test
+*Instance,name=Beam,part=Bar
+*End Instance
+*End Assembly
+*Material,name=Steel
+*Elastic
+210000,0.3
+*Material,name=Copper
+*Elastic
+110000,0.34

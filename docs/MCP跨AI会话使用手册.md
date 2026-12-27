@@ -298,6 +298,14 @@ resolved_geometry、physical_groups、node_count、element_count 和 gui_synced�
 
 两个共享节点各自的 CF1 初值应为 130 N，编辑后为 0。第三个节点保持 (120, 0, −30) N。不要把一组的分量平均分给各节点。
 
+### G　核对重叠区的材料
+
+在 [E07F 试件](p0-e07f/verification.md)中，抑制中间单元上的铜指派并保存重开，再发出以下请求。
+
+> 只读调用 cae_session_get 和 cae_model_read。确认模型为 e07-overlap，读取 Mesh、Parts、Sections 和 Materials。将 inp_sets 解析为 JSON，分别列出 E:BEAM.BASE、E:BEAM.CAP 和 E:GMP_SHARED_1 的成员。按原顺序读取 section_assignments，用 section_id 关联截面，再关联材料。列出重叠区的已抑制项及最后一条有效指派，与两个材料的 block 比较。若任一对象或字段缺失，单列为待核。不修改工程，不提交作业。
+
+预计原两组交集只有单元 2。重开后中间单元归 Steel，最右单元仍归 Copper。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

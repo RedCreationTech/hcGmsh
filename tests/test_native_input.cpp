@@ -428,6 +428,38 @@ int main(int argc, char** argv) {
   auto missing = sets;
   missing.remove("E:LEFT.A");
   CHECK(rejects(pair, missing));
+  {
+    auto overlap = pair;
+    overlap.sections.append(InpProperties::Solid{"Block", "B", "COPPER"});
+    QMap<QString, QSet<int>> regions{{"E:LEFT.A", {1, 2}},
+                                     {"E:LEFT.B", {2, 3}},
+                                     {"E:RIGHT.A", {4, 5}},
+                                     {"E:RIGHT.B", {5, 6}},
+                                     {"N:GMP_SHARED_1", {9}}};
+    auto map = overlap.assign(regions, owners, {1, 2, 3, 4, 5, 6});
+    CHECK(map.overlapElements == 2 && map.groups.size() == 6 &&
+          map.derived.size() == 6 && map.sectionGroups[0].size() == 4 &&
+          map.sectionGroups[1].size() == 4 &&
+          map.materialGroups["STEEL"].size() == 2 &&
+          map.materialGroups["COPPER"].size() == 4 &&
+          !map.groups.contains("GMP_SHARED_1"));
+    for (int id = 1; id <= 6; ++id) {
+      auto g = map.groups.at(map.physicalTags[id] - 1);
+      CHECK(map.derived[g] == QSet<int>{id} &&
+            map.materialGroups[id % 3 == 1 ? "STEEL" : "COPPER"].contains(g));
+    }
+    overlap.sections.append(InpProperties::Solid{"Block", "C", "TIN"});
+    regions["E:LEFT.C"] = {2};
+    regions["E:RIGHT.C"] = {5};
+    auto triple = overlap.assign(regions, owners, {1, 2, 3, 4, 5, 6});
+    CHECK(triple.overlapElements == 2 &&
+          triple.materialGroups["TIN"].size() == 2 &&
+          triple.materialGroups["COPPER"].size() == 2 &&
+          triple.materialGroups["TIN"].contains(
+              triple.groups.at(triple.physicalTags[2] - 1)));
+    qInfo("E07F PASS disjoint physical regions, dual instance, triple overlap, "
+          "last assignment and name collision");
+  }
   pair.sections.append(pair.sections.first());
   CHECK(rejects(pair, sets));
   qInfo("E07C PASS scoped and flat sets, missing, unassigned, conflicting "

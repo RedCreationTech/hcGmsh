@@ -1117,6 +1117,103 @@ $EndElements
     checkBridge();
     button("caeClose");
     qInfo("E05E PASS shared DOFs, editable loads, reload and read-only MCP");
+    mark("导入 e07-overlap.inp，检查 BASE 和 CAP "
+         "共享一个单元，保留两个原始集合");
+    findChild<QAction *>("importModel")->trigger();
+    wait(490);
+    dialog = qobject_cast<QFileDialog *>(get("modelFileDialog"));
+    dialog->setDirectory(src);
+    input("fileNameEdit", "e07-overlap.inp");
+    check(QMetaObject::invokeMethod(dialog, "accept"),
+          "choose overlapping regions");
+    wait(950);
+    report = qobject_cast<QPlainTextEdit *>(get("inpModelReport"));
+    check(report->toPlainText().contains("截面重叠 · 1 个单元"),
+          "overlap warning " + report->toPlainText());
+    select("inpModelE", 2);
+    wait(1900);
+    button("inpModelOk");
+    wait(1000);
+    check(active_model_name_ == "e07-overlap", "overlap model");
+    auto checkOverlap = [&](bool conflict) {
+      auto raw =
+          QJsonDocument::fromJson(params("Mesh")["inp_sets"].toByteArray())
+              .object();
+      check(raw["E:BEAM.BASE"].toArray() == QJsonArray{1, 2} &&
+                raw["E:BEAM.CAP"].toArray() == QJsonArray{2, 3} &&
+                raw["E:GMP_SHARED_1"].toArray() == QJsonArray{2},
+            "original mesh sets " +
+                QString::fromUtf8(QJsonDocument(raw).toJson()));
+      auto g = QString("GMP_SHARED_1");
+      for (int i = 0; i < 2; ++i) {
+        auto mat = find_root_item("Materials")->child(i)->text(0);
+        auto blocks = params("Materials", i)["block"].toString().split(' ');
+        check(blocks.contains(g) ==
+                      (conflict ? mat == "Copper" : mat == "Steel") &&
+                  blocks.contains(mat == "Steel" ? "GMP_REGION_1"
+                                                 : "GMP_REGION_2"),
+              "effective material " + mat + blocks.join(" "));
+      }
+      int issues = 0;
+      for (auto item : collect_workflow_issues())
+        if (item.toMap()["code"] == "CELL_SECTION_OVERLAP" &&
+            item.toMap()["assignment_region"] == g)
+          ++issues;
+      check(issues == int(conflict),
+            "overlap preflight " + QString::number(issues));
+      qInfo() << "E07F PASS original sets 1+2 and 2+3, shared element 2, winner"
+              << (conflict ? "Copper" : "Steel") << "preflight overlap"
+              << issues;
+    };
+    checkOverlap(true);
+    module(2);
+    mark("截面指派管理器 → 选中黄色重叠区，先指派的钢被覆盖，后指派的铜生效");
+    button("sectionManager");
+    auto sharedRow = [&](QString material, QString status, int col) {
+      auto t = qobject_cast<QTableWidget *>(get("assignmentTable"));
+      for (int row = 0; row < t->rowCount(); ++row) {
+        if (t->item(row, 0)->text() != "GMP_SHARED_1" ||
+            t->item(row, 2)->text() != material)
+          continue;
+        check(t->item(row, 3)->text() == status,
+              "status " + t->item(row, 3)->text());
+        auto entry = t->item(row, col);
+        t->scrollToItem(entry);
+        wait(290);
+        click(t->viewport(), t->visualItemRect(entry).center());
+        wait(1050);
+        return;
+      }
+      check(false, "missing shared row " + material);
+    };
+    sharedRow("Steel", "重叠 · 被覆盖", 0);
+    sharedRow("Copper", "重叠 · 生效", 0);
+    check(viewer_->is_mesh_entity_preview_visible(3, 3),
+          "missing shared highlight");
+    mark("抑制重叠区的铜指派，检查钢生效，其他两个区域保持不变");
+    sharedRow("Copper", "重叠 · 生效", 4);
+    checkOverlap(false);
+    sharedRow("Steel", "已指派", 0);
+    mark("恢复铜，验证重叠提示重新出现。再次抑制铜，只保留钢");
+    sharedRow("Copper", "已抑制", 4);
+    checkOverlap(true);
+    sharedRow("Copper", "重叠 · 生效", 4);
+    checkOverlap(false);
+    button("managerClose");
+    mark("保存重开，复核钢和铜的范围、抑制状态及 MCP 只读会话");
+    check(save_project(project_path_) && load_project(project_path_),
+          "reload overlap");
+    checkOverlap(false);
+    module(2);
+    button("sectionManager");
+    sharedRow("Copper", "已抑制", 0);
+    button("managerClose");
+    module(8);
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("E07F PASS shared orphan assignment suppress resume, highlight, "
+          "reload and read-only MCP");
     qInfo("cae_ui_e07_model_import PASS");
     return;
   }

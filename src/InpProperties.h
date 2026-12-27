@@ -49,6 +49,8 @@ struct InpProperties {
     QList<QStringList> sectionGroups;
     QMap<QString, QStringList> materialGroups;
     QMap<int, int> physicalTags;
+    QMap<QString, QSet<int>> derived;
+    int overlapElements = 0;
     int unassigned = 0;
   };
 
@@ -62,6 +64,12 @@ struct InpProperties {
         throw std::runtime_error(why.toStdString());
     };
     Assignment a;
+    QStringList sources;
+    QSet<QString> used;
+    QList<int> owner;
+    QSet<int> split;
+    QMap<int, QList<int>> intersections;
+    // Keep a single integer per element on the common non-overlap path.
     for (const auto &section : sections) {
       QStringList groups;
       if (!instances.empty() && !section.part.isEmpty()) {
@@ -75,15 +83,71 @@ struct InpProperties {
         const auto members = sets.constFind("E:" + name);
         require(members != sets.cend() && !members->isEmpty(),
                 "找不到截面的单元集 · " + name);
-        a.groups << name;
+        require(!used.contains(name), "同一单元集重复指派截面 · " + name);
+        used << name;
+        int index = sources.size();
+        sources << name;
+        owner << a.sectionGroups.size();
         for (int id : *members) {
-          require(!a.physicalTags.contains(id),
-                  QString("截面重叠 · %1 单元 %2").arg(name).arg(id));
-          a.physicalTags.insert(id, a.groups.size());
+          auto previous = a.physicalTags.constFind(id);
+          if (previous == a.physicalTags.cend()) {
+            a.physicalTags.insert(id, index);
+          } else {
+            auto &chain = intersections[id];
+            if (chain.isEmpty())
+              chain << previous.value();
+            chain << index;
+            split << previous.value() << index;
+          }
         }
       }
-      a.sectionGroups << groups;
-      a.materialGroups[section.material] << groups;
+      a.sectionGroups.append(QStringList{});
+    }
+    a.overlapElements = intersections.size();
+    // MSH2 carries one physical tag per element. Preserve the original
+    // ELSETs in metadata, and split only the affected sets by membership.
+    auto uniqueName = [&](QString name) {
+      while (sets.contains("E:" + name) || sets.contains("N:" + name) ||
+             used.contains(name))
+        name.prepend('_');
+      require(name.size() <= 80, "截面分区名称冲突");
+      used << name;
+      return name;
+    };
+    auto addRegion = [&](const QString &name, const QList<int> &chain) {
+      a.groups << name;
+      for (auto source : chain)
+        a.sectionGroups[owner[source]] << name;
+      a.materialGroups[sections[owner[chain.last()]].material] << name;
+      return int(a.groups.size());
+    };
+    QMap<int, QSet<int>> exclusive;
+    QMap<QList<int>, QSet<int>> shared;
+    for (auto i = intersections.cbegin(); i != intersections.cend(); ++i)
+      shared[i.value()].insert(i.key());
+    for (auto i = a.physicalTags.cbegin(); i != a.physicalTags.cend(); ++i)
+      if (split.contains(i.value()) && !intersections.contains(i.key()))
+        exclusive[i.value()].insert(i.key());
+    for (int i = 0; i < sources.size(); ++i) {
+      if (!split.contains(i)) {
+        int tag = addRegion(sources.at(i), {i});
+        for (int id : *sets.constFind("E:" + sources.at(i)))
+          a.physicalTags[id] = tag;
+      } else if (exclusive.contains(i)) {
+        auto name = uniqueName(QString("GMP_REGION_%1").arg(i + 1));
+        int tag = addRegion(name, {i});
+        a.derived[name] = exclusive.value(i);
+        for (int id : exclusive.value(i))
+          a.physicalTags[id] = tag;
+      }
+    }
+    int serial = 0;
+    for (auto i = shared.cbegin(); i != shared.cend(); ++i) {
+      auto name = uniqueName(QString("GMP_SHARED_%1").arg(++serial));
+      int tag = addRegion(name, i.key());
+      a.derived[name] = i.value();
+      for (int id : i.value())
+        a.physicalTags[id] = tag;
     }
     for (int id : elements)
       if (!a.physicalTags.contains(id)) {
