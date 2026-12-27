@@ -99,6 +99,7 @@ VOLUMES = [
     ("p0-e06h", "E06H", "时变 XY 曲线与场结果联动", "对照两套真实位移样本、当前时间线与原始求解帧。核对不同采样频率、步时间和多视口播放。"),
     ("p0-e06i", "E06I", "历史运算与 XY 组合曲线", "根据两种采样间隔生成位移与应力组合曲线，检查回折、单图与双曲线时间标记，并区分插值和原始应力。"),
     ("p0-e06j", "E06J", "XY 曲线拟合、采样与平滑", "从七个原始位移点生成拟合、线性化、插值、截段、平滑曲线，演示不等间距错误和嵌套恢复，核对峰值。"),
+    ("p0-e06k", "E06K", "XY 低通滤波与降采样", "叠加主信号与高频干扰，比较正反两程、切比雪夫和 SAE 曲线，以第 2.5 秒的读数判断降采样前是否滤除混叠。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -226,6 +227,7 @@ def build():
                   ROOT / "tests/verify_xy_tracker.py",
                   ROOT / "tests/verify_xy_combine.py",
                   ROOT / "tests/verify_xy_process.py",
+                  ROOT / "tests/verify_xy_filter.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

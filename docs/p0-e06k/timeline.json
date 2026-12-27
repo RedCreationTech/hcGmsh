@@ -1,0 +1,139 @@
+{
+  "movie": "E06K.mp4",
+  "sha256": "70f09bc2264fd3991bf97a942b73c3041ea2b54491ee35c91b413d5ac3761ed7",
+  "groups": [
+    {
+      "id": "filter",
+      "title": "XY 低通滤波与降采样",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06K-01",
+      "group": "filter",
+      "title": "打开归档，在作业管理器查看 Thermal / Run 的场结果",
+      "start": 0.0,
+      "end": 4.05
+    },
+    {
+      "id": "E06K-02",
+      "group": "filter",
+      "title": "新建视口，打开历史输出。筛选右端位移 ux_right，把原始七点另存为 U",
+      "start": 4.05,
+      "end": 8.85
+    },
+    {
+      "id": "E06K-03",
+      "group": "filter",
+      "title": "工具 → XY 数据 → 创建 → 对 XY 数据进行运算。使用原始时间轴构造测试信号",
+      "start": 8.85,
+      "end": 11.3
+    },
+    {
+      "id": "E06K-04",
+      "group": "filter",
+      "title": "把恒定的 1 积分得到时间，再均匀插值为每秒 32 点，保存为 T",
+      "start": 11.3,
+      "end": 14.45
+    },
+    {
+      "id": "E06K-05",
+      "group": "filter",
+      "title": "生成 0.5 Hz 正弦基准 Clean。此处是合成信号，没有改变求解结果",
+      "start": 14.45,
+      "end": 17.55
+    },
+    {
+      "id": "E06K-06",
+      "group": "filter",
+      "title": "叠加幅值 0.4 的 7.5 Hz 干扰。保存为 Mix，原曲线仍可单独调用",
+      "start": 17.55,
+      "end": 20.65
+    },
+    {
+      "id": "E06K-07",
+      "group": "filter",
+      "title": "选择 butterworthFilter，添加 Mix。先填 16 Hz，检查截止频率上限提示",
+      "start": 20.65,
+      "end": 26.3
+    },
+    {
+      "id": "E06K-08",
+      "group": "filter",
+      "title": "改为 2 Hz、四阶，采用反向镜像延拓。绘制表达式预览，再另存为 BW",
+      "start": 26.3,
+      "end": 30.05
+    },
+    {
+      "id": "E06K-09",
+      "group": "filter",
+      "title": "取消反向滤波，保存单程曲线 Lag，稍后对比相位滞后",
+      "start": 30.05,
+      "end": 33.15
+    },
+    {
+      "id": "E06K-10",
+      "group": "filter",
+      "title": "切比雪夫 I 型，输入截止频率 2 Hz 和通带纹波参数 0.2",
+      "start": 33.15,
+      "end": 39.95
+    },
+    {
+      "id": "E06K-11",
+      "group": "filter",
+      "title": "切比雪夫 II 型，阻带纹波参数须小于 1，设置为 0.03",
+      "start": 39.95,
+      "end": 43.05
+    },
+    {
+      "id": "E06K-12",
+      "group": "filter",
+      "title": "正弦巴特沃斯默认六阶。使用镜像延拓来处理两端",
+      "start": 43.05,
+      "end": 46.15
+    },
+    {
+      "id": "E06K-13",
+      "group": "filter",
+      "title": "SAE 60 类输入时间比例因子 0.02，得到同一截止频率 2 Hz",
+      "start": 46.15,
+      "end": 49.3
+    },
+    {
+      "id": "E06K-14",
+      "group": "filter",
+      "title": "点 decimateFilter，抽取倍数填 4。先低通再抽点，保留 49 个样本",
+      "start": 49.3,
+      "end": 56.75
+    },
+    {
+      "id": "E06K-15",
+      "group": "filter",
+      "title": "叠加 Mix、双程 BW 与单程 Lag，比较峰值时间和曲线起点",
+      "start": 56.75,
+      "end": 63.8
+    },
+    {
+      "id": "E06K-16",
+      "group": "filter",
+      "title": "比较两种切比雪夫、正弦巴特沃斯与 SAE。放大观察两端的差异",
+      "start": 63.8,
+      "end": 71.75
+    },
+    {
+      "id": "E06K-17",
+      "group": "filter",
+      "title": "叠加 Mix 和 Thin。第 2.5 秒，原信号为 0.6，抗混叠后接近 1",
+      "start": 71.75,
+      "end": 77.7
+    },
+    {
+      "id": "E06K-18",
+      "group": "filter",
+      "title": "切回左侧场图，检查归档作业和七帧结果。进入交换执行 MCP 自测",
+      "start": 77.7,
+      "end": 83.95
+    }
+  ]
+}

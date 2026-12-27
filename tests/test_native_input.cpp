@@ -284,6 +284,81 @@ int main(int argc, char** argv) {
           "moments, smoothing, truncation, 13 atomic rejections");
   }
   {
+    xy::Series wave, sparse, out, mixed;
+    const double pi = std::acos(-1.);
+    wave.timeAxis = true;
+    mixed.timeAxis = true;
+    for (int i = 0; i <= 1024; ++i) {
+      wave.points.append(QPointF(i, std::sin(pi * i / 4)));
+      mixed.points.append(
+          QPointF(i, std::sin(pi * i / 32) + .4 * std::sin(15 * pi * i / 32)));
+    }
+    sparse.points = {{0, 0}, {1, 1}, {3, 2}};
+    sparse.sampleTimes = {0, 2, 6};
+    const QMap<QString, xy::Series> repo{
+        {"X", wave}, {"data", sparse}, {"M", mixed}};
+    auto run = [&](QString e) { return xy::evaluate(e, repo, out).isEmpty(); };
+    auto close = [](double a, double b) { return std::abs(a - b) < 1.e-9; };
+    // At cutoff the forward/reverse pair has the squared single-pass gain.
+    QMap<QString, double> gains{
+        {R"(butterworthFilter("X",.125))", .5},
+        {R"(butterworthFilter("X",.125,filterOrder=8))", .5},
+        {R"(sineButterworthFilter("X",.125))", .5},
+        {R"(chebyshev1Filter("X",.125,.5))", .8},
+        {R"(chebyshev2Filter("X",.125,.25))", .0625},
+        {R"(saeGeneralFilter("X",.125))", .5}};
+    for (auto expr : gains.keys()) {
+      CHECK(run(expr) && out.timeAxis && out.points.size() == 1025);
+      for (int i = 480; i < 544; ++i)
+        CHECK(close(out.points[i].y(), wave.points[i].y() * gains[expr]));
+    }
+    for (auto pair : QList<QPair<int, int>>{
+             {60, 100}, {100, 165}, {180, 300}, {600, 1000}, {1000, 1650}}) {
+      CHECK(run(QString(R"(sae%1Filter("X",timeScaleFactor=.125/%2))")
+                    .arg(pair.first)
+                    .arg(pair.second)));
+      CHECK(close(out.points[514].y(), .5));
+    }
+    CHECK(run(R"(butterworthFilter("X",.125,backwardPass=False))"));
+    auto causal = out.points;
+    CHECK(close(causal[512].y(), -std::sqrt(.5)));
+    CHECK(
+        run(R"(butterworthFilter("X",.125,endCondition=MIRROR,backwardPass=False))") &&
+        out.points == causal);
+    for (QString mode :
+         {"ZERO", "CONSTANT", "MIRROR", "REVERSE_MIRROR", "TANGENTIAL"}) {
+      CHECK(run(
+          QString(
+              R"(butterworthFilter("X"*0+2,.125,startCondition=%1,endCondition=%1))")
+              .arg(mode)));
+      CHECK(close(out.points[0].y(), 2) == (mode != "ZERO"));
+      CHECK(close(out.points[1024].y(), 2) == (mode != "ZERO"));
+    }
+    CHECK(run(R"(butterworthFilter("data",.125,interpolation=LINEAR))"));
+    CHECK((out.sampleTimes == QList<double>{0, 2, 4, 6}) &&
+          out.points[2].x() == 2);
+    CHECK(
+        run(R"(sineButterworthFilter("data",.125,samplingFrequency=1,interpolation=CUBIC_SPLINE,endslope=1))") &&
+        out.points.size() == 7);
+    CHECK(run(R"(decimateFilter("M",4))") && out.points.size() == 257 &&
+          out.points.last().x() == 1024);
+    for (int i = 64; i < 192; ++i)
+      CHECK(std::abs(out.points[i].y() - std::sin(pi * i / 8)) < .001);
+    auto before = out.points;
+    for (QString expr :
+         {R"(decimateFilter("M",1))", R"(decimateFilter("M",2.5))",
+          R"(decimateFilter("M",2,1))", R"(butterworthFilter("X",.5))",
+          R"(butterworthFilter("X"))", R"(butterworthFilter("X",.1,3))",
+          R"(butterworthFilter("X",.1,backwardPass=Maybe))",
+          R"(butterworthFilter("X",.1,startCondition=BAD))",
+          R"(sae60Filter("X",0))", R"(saeGeneralFilter("X",.1,filterOrder=8))",
+          R"(chebyshev1Filter("X",.1,0))", R"(chebyshev2Filter("X",.1,1))",
+          R"(sineButterworthFilter("X",.1,samplingFrequency=1e12))"})
+      CHECK(!run(expr) && out.points == before);
+    qInfo("E06K PASS 11 filters, cutoff gains, forward phase, five boundaries, "
+          "irregular grids, alias rejection and 13 atomic failures");
+  }
+  {
     xy::Series samples;
     samples.points = {{0, 0}, {1, 5}, {3, 4}};
     CHECK(samples.nearest(1.) == -1);

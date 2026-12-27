@@ -133,6 +133,8 @@ Series process(const QString &name, const Series &source,
         std::abs(dx - span / (n - 1)) > 1.e-8 * span / (n - 1))
       throw QString("线性化要求 X 等间距，请先使用 interpolate");
   }
+  if (filterArguments().contains(name))
+    return filterSeries(name, source, params, minStep);
   out.points.clear();
   out.sampleTimes.clear();
   auto add = [&](double x, double y) {

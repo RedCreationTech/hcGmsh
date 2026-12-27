@@ -1,0 +1,17 @@
+cae_ui_e06_filter
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06K PASS 11 curves, 1793 points, Nyquist recovery, preview, forward and reverse, anti-alias and MCP
+cae_ui_e06_filter PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.65 sec
+E06K PASS 11 filters, cutoff gains, forward phase, five boundaries, irregular grids, alias rejection and 13 atomic failures
+E06K PASS Clean, 193 points, max steady-state error 0
+E06K PASS Mix, 193 points, max steady-state error 1.11e-16
+E06K PASS CFC, 193 points, max steady-state error 2.56e-09
+E06K PASS BW, 193 points, max steady-state error 7.65e-09
+E06K PASS TypeI, 193 points, max steady-state error 7.41e-05
+E06K PASS TypeII, 193 points, max steady-state error 0.000454
+E06K PASS Sine, 193 points, max steady-state error 9.18e-05
+E06K PASS Thin, 49 points, max steady-state error 1.39e-07
+E06K PASS 1793 samples, peak delay and anti-alias at 2.5s: 0.6 -> 0.99997538
+E06K PASS clip 76.95s, Mix four extrema located
+E06K PASS clip 76.95s, Thin four extrema located

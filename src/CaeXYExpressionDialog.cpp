@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeXYOperation.h"
+#include "CaeXYProcessing.h"
 #include "CaeXYWorkspace.h"
 #include "gmp/MainWindow.h"
 #include <QtWidgets>
@@ -167,7 +168,20 @@ void CaeXYWorkspace::operate() {
        "保留原始点，2 线性补点，3 样条补点"}};
   for (int i = 0; i < right->count(); ++i) {
     auto item = right->item(i);
-    item->setToolTip(tips.value(item->text().section('(', 0, 0)));
+    auto key = item->text().section('(', 0, 0);
+    if (!xy::filterArguments().contains(key)) {
+      item->setToolTip(tips.value(key));
+      continue;
+    }
+    auto args = xy::filterArguments().value(key);
+    int count = key.startsWith("chebyshev") ? 2 : 1;
+    QString hint = key == "decimateFilter"
+                       ? "先低通再抽点。抽取倍数至少 2，截止因子默认 3。"
+                   : args.first() == "timeScaleFactor"
+                       ? "输入时间比例因子，例如毫秒使用 0.001。"
+                       : "输入截止频率，须低于采样率的一半。";
+    item->setToolTip(hint + "\n必填  " + args.mid(0, count).join(", ") +
+                     "\n可选  " + args.mid(count).join(", "));
   }
   area->addWidget(new QLabel("XY 数据"), 0, 0);
   area->addWidget(new QLabel("运算符"), 0, 1);
@@ -206,6 +220,8 @@ void CaeXYWorkspace::operate() {
       auto selected = c.selectedText();
       QString suffix =
           text.startsWith("linearize(") ? text.mid(text.indexOf(',')) : ")";
+      if (text.contains("Filter("))
+        suffix = text.startsWith("chebyshev") ? ", , )" : ", )";
       c.insertText(text.section('(', 0, 0) + "(" + selected + suffix);
       c.movePosition(QTextCursor::Left, QTextCursor::MoveAnchor, suffix.size());
     } else

@@ -316,7 +316,9 @@ class Parser {
     return text.mid(start, pos - start);
   }
   Value processing(const QString &op, int depth) {
-    const auto keys = processingArguments().value(op);
+    const auto keys = filterArguments().contains(op)
+                          ? filterArguments().value(op)
+                          : processingArguments().value(op);
     auto v = expression(depth + 1);
     if (v.number())
       fail(op + " 的第一个参数需要 XY 数据");
@@ -335,7 +337,9 @@ class Parser {
         key = keys[options.size()];
         pos = start;
       }
-      if (key == "component" || key == "typeOfFit" || key == "interpolation") {
+      if (key == "component" || key == "typeOfFit" || key == "interpolation" ||
+          key == "startCondition" || key == "endCondition" ||
+          key == "backwardPass") {
         options.insert(key, identifier());
       } else {
         auto value = expression(depth + 1);
@@ -379,7 +383,7 @@ class Parser {
       auto op = identifier();
       if (!take('('))
         fail("数据名称须加双引号，函数名后须加括号");
-      if (processingArguments().contains(op))
+      if (processingArguments().contains(op) || filterArguments().contains(op))
         return processing(op, depth);
       QList<Value> args;
       if (!take(')')) {
@@ -447,6 +451,10 @@ QStringList operators() {
   result << "fit(X)" << "interpolate(X)" << "linearize(X, CONSTANT)"
          << "linearize(X, LINEAR)" << "smooth(X, I)" << "smooth2(X, F)"
          << "truncate(X,F)";
+  for (const auto &key : filterArguments().keys())
+    result << key + (key.startsWith("chebyshev") ? "(X,F,F)"
+                     : key == "decimateFilter"   ? "(X,I)"
+                                                 : "(X,F)");
   result.sort();
   return QStringList{"+", "-", "*", "/", "1/"} + result;
 }

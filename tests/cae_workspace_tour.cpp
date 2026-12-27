@@ -108,7 +108,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "scale",
                               "tracker",
                               "combine",
-                              "process"}[scenario],
+                              "process",
+                              "filter"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -140,7 +141,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 52   ? "E06J"
+      qInfo().noquote() << (scenario == 53   ? "E06K"
+                            : scenario == 52 ? "E06J"
                             : scenario == 51 ? "E06I"
                             : scenario == 50 ? "E06H"
                             : scenario == 49 ? "E06G"
@@ -569,7 +571,7 @@ $EndElements
     return QString::fromUtf8(f.readAll());
   };
   if (scenario == 46 || scenario == 47 || scenario == 48 || scenario == 49 ||
-      scenario == 50 || scenario == 51 || scenario == 52) {
+      scenario == 50 || scenario == 51 || scenario == 52 || scenario == 53) {
     mark(scenario >= 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
                         : "打开两模型的归档副本，从作业管理器查看 Thermal / "
                           "Run。只读使用节点 "
@@ -729,7 +731,7 @@ $EndElements
         click(list->viewport(), list->visualItemRect(item).center());
     };
 
-    if (scenario == 52) {
+    if (scenario == 52 || scenario == 53) {
       auto rev = model_session_.revision();
       const auto &repo = cae_xy_->data();
       auto save = [&](QString key) {
@@ -746,22 +748,28 @@ $EndElements
       auto original = repo.value("U").points;
       check(original.size() == 7 && original[2] == QPointF(2, .0004),
             "history peak");
-      mark("再次另存，选择 linearize 的常数分量，保存为 Mean");
-      button("historySave");
-      auto ops = qobject_cast<QComboBox *>(get("xySaveOperation"));
-      select("xySaveOperation", ops->findText("linearize(X, CONSTANT)"));
-      save("Mean");
+      if (scenario == 52) {
+        mark("再次另存，选择 linearize 的常数分量，保存为 Mean");
+        button("historySave");
+        auto ops = qobject_cast<QComboBox *>(get("xySaveOperation"));
+        select("xySaveOperation", ops->findText("linearize(X, CONSTANT)"));
+        save("Mean");
+      }
       button("historyClose");
-      mark("工具 → XY 数据 → 创建，选择对 XY 数据进行运算。点 fit，再把 U "
-           "添加到表达式");
+      mark(
+          scenario == 53
+              ? "工具 → XY 数据 → 创建 → 对 XY "
+                "数据进行运算。使用原始时间轴构造测试信号"
+              : "工具 → XY 数据 → 创建，选择对 XY 数据进行运算。点 fit，再把 U "
+                "添加到表达式");
       command("xyCreateAction");
       toggle("xyOperateSource");
       button("xyContinue");
       auto expr = qobject_cast<QPlainTextEdit *>(get("xyExpression"));
-      auto insert = [&](QString label) {
+      auto insert = [&](QString label, QString key = "U") {
         button("xyClearExpression");
         pickXY("xyOperators", label);
-        pickXY("xyOperands", "U");
+        pickXY("xyOperands", key);
         button("xyAddToExpression");
         wait(500);
       };
@@ -772,48 +780,105 @@ $EndElements
         button("xySaveExpression");
         save(key);
       };
-      insert("fit(X)");
-      check(expr->toPlainText() == R"(fit("U"))", "fit cursor");
-      store("Fit");
-      mark("选择 linearize 的线性分量，插入 "
-           "U。保留两个端点，与最小二乘拟合比较");
-      insert("linearize(X, LINEAR)");
-      check(expr->toPlainText() == R"(linearize("U", LINEAR))",
-            "component cursor");
-      store("Linear");
-      mark("用样条拟合生成 25 个点。每隔 0.25 秒取一个值，原七点不变");
-      store("Spline",
-            R"(fit("U", typeOfFit=SPLINE_INTERPOLATION, numFitPoints=25))");
-      mark("用线性插值改为每半秒采样一次，另存为 Grid");
-      store("Grid",
-            R"(interpolate("U", xIncrement=0.5, interpolation=LINEAR))");
-      mark("截取 1.5 至 4.5 秒的数据。两端用线性插值补点，另存为 Clip");
-      store("Clip", R"(truncate("U", 4.5, startX=1.5))");
-      mark("尝试对 Clip 线性化。两端间隔只有半秒，提示先重采样");
-      expr->setPlainText(R"(linearize("Clip", LINEAR))");
-      button("xyPlotExpression");
-      check(qobject_cast<QLabel *>(get("xyExpressionMessage"))
-                    ->text()
-                    .contains("等间距") &&
-                !repo.contains("Temp-1"),
-            "uneven X");
-      wait(1300);
-      mark("在表达式内嵌套 interpolate。按最小间隔补齐后再做线性化");
-      store("Fixed", R"(linearize(interpolate("Clip"), LINEAR))");
-      mark("对原始位移做移动平均。每侧选一个点，保存为 Avg");
-      store("Avg", R"(smooth("U", 1))");
-      mark("用默认系数 0.75 做指数平滑，另存为 EMA。取消退出编辑");
-      store("EMA", R"(smooth2("U"))");
+      QMap<QString, int> counts;
+      if (scenario == 53) {
+        mark("把恒定的 1 积分得到时间，再均匀插值为每秒 32 点，保存为 T");
+        store("T", R"(interpolate(integrate("U"*0+1), 1/32, LINEAR))");
+        mark("生成 0.5 Hz 正弦基准 Clean。此处是合成信号，没有改变求解结果");
+        store("Clean", R"(sin(3.141592653589793*"T"))");
+        mark("叠加幅值 0.4 的 7.5 Hz 干扰。保存为 Mix，原曲线仍可单独调用");
+        store("Mix", R"("Clean"+0.4*sin(15*3.141592653589793*"T"))");
+        mark("选择 butterworthFilter，添加 Mix。先填 16 "
+             "Hz，检查截止频率上限提示");
+        insert("butterworthFilter(X,F)", "Mix");
+        check(expr->toPlainText() == R"(butterworthFilter("Mix", ))",
+              "filter insertion");
+        expr->moveCursor(QTextCursor::End);
+        expr->moveCursor(QTextCursor::Left);
+        expr->insertPlainText("16");
+        button("xyPlotExpression");
+        check(qobject_cast<QLabel *>(get("xyExpressionMessage"))
+                      ->text()
+                      .contains("采样率") &&
+                  !repo.contains("Temp-1"),
+              "Nyquist error");
+        wait(1300);
+        mark("改为 2 Hz、四阶，采用反向镜像延拓。绘制表达式预览，再另存为 BW");
+        expr->setPlainText(
+            R"(butterworthFilter("Mix", 2, 4, REVERSE_MIRROR, REVERSE_MIRROR))");
+        button("xyPlotExpression");
+        check(repo.value("Temp-1").points.size() == 193, "preview");
+        store("BW");
+        mark("取消反向滤波，保存单程曲线 Lag，稍后对比相位滞后");
+        store("Lag", R"(butterworthFilter("Mix", 2, 4, backwardPass=False))");
+        mark("切比雪夫 I 型，输入截止频率 2 Hz 和通带纹波参数 0.2");
+        insert("chebyshev1Filter(X,F,F)", "Mix");
+        check(expr->toPlainText() == R"(chebyshev1Filter("Mix", , ))",
+              "ripple insertion");
+        store("TypeI", R"(chebyshev1Filter("Mix", 2, 0.2, filterOrder=4))");
+        mark("切比雪夫 II 型，阻带纹波参数须小于 1，设置为 0.03");
+        store("TypeII", R"(chebyshev2Filter("Mix", 2, 0.03, filterOrder=4))");
+        mark("正弦巴特沃斯默认六阶。使用镜像延拓来处理两端");
+        store(
+            "Sine",
+            R"(sineButterworthFilter("Mix", 2, startCondition=MIRROR, endCondition=MIRROR))");
+        mark("SAE 60 类输入时间比例因子 0.02，得到同一截止频率 2 Hz");
+        store("CFC", R"(sae60Filter("Mix", 0.02))");
+        mark("点 decimateFilter，抽取倍数填 4。先低通再抽点，保留 49 个样本");
+        insert("decimateFilter(X,I)", "Mix");
+        expr->moveCursor(QTextCursor::End);
+        expr->moveCursor(QTextCursor::Left);
+        expr->insertPlainText("4");
+        store("Thin");
+        counts = {{"U", 7},      {"T", 193},   {"Clean", 193}, {"Mix", 193},
+                  {"BW", 193},   {"Lag", 193}, {"TypeI", 193}, {"TypeII", 193},
+                  {"Sine", 193}, {"CFC", 193}, {"Thin", 49}};
+        check(std::abs(repo.value("Thin").points.at(20).y() - 1) < .01 &&
+                  repo.value("Thin").points[20].x() == 2.5,
+              "anti-alias");
+      } else {
+        insert("fit(X)");
+        check(expr->toPlainText() == R"(fit("U"))", "fit cursor");
+        store("Fit");
+        mark("选择 linearize 的线性分量，插入 "
+             "U。保留两个端点，与最小二乘拟合比较");
+        insert("linearize(X, LINEAR)");
+        check(expr->toPlainText() == R"(linearize("U", LINEAR))",
+              "component cursor");
+        store("Linear");
+        mark("用样条拟合生成 25 个点。每隔 0.25 秒取一个值，原七点不变");
+        store("Spline",
+              R"(fit("U", typeOfFit=SPLINE_INTERPOLATION, numFitPoints=25))");
+        mark("用线性插值改为每半秒采样一次，另存为 Grid");
+        store("Grid",
+              R"(interpolate("U", xIncrement=0.5, interpolation=LINEAR))");
+        mark("截取 1.5 至 4.5 秒的数据。两端用线性插值补点，另存为 Clip");
+        store("Clip", R"(truncate("U", 4.5, startX=1.5))");
+        mark("尝试对 Clip 线性化。两端间隔只有半秒，提示先重采样");
+        expr->setPlainText(R"(linearize("Clip", LINEAR))");
+        button("xyPlotExpression");
+        check(qobject_cast<QLabel *>(get("xyExpressionMessage"))
+                      ->text()
+                      .contains("等间距") &&
+                  !repo.contains("Temp-1"),
+              "uneven X");
+        wait(1300);
+        mark("在表达式内嵌套 interpolate。按最小间隔补齐后再做线性化");
+        store("Fixed", R"(linearize(interpolate("Clip"), LINEAR))");
+        mark("对原始位移做移动平均。每侧选一个点，保存为 Avg");
+        store("Avg", R"(smooth("U", 1))");
+        mark("用默认系数 0.75 做指数平滑，另存为 EMA。取消退出编辑");
+        store("EMA", R"(smooth2("U"))");
+        counts = {{"U", 7},       {"Mean", 2},  {"Fit", 2},  {"Linear", 2},
+                  {"Spline", 25}, {"Grid", 13}, {"Clip", 5}, {"Fixed", 2},
+                  {"Avg", 7},     {"EMA", 7}};
+      }
       button("xyExpressionCancel");
-      QFile trace(dir + "/process.csv");
+      QFile trace(dir + (scenario == 53 ? "/filter.csv" : "/process.csv"));
       check(trace.open(QIODevice::WriteOnly), "trace");
       QTextStream out(&trace);
       out.setRealNumberPrecision(17);
       out << "name,time,value\n";
-      QMap<QString, int> counts{{"U", 7},      {"Mean", 2},    {"Fit", 2},
-                                {"Linear", 2}, {"Spline", 25}, {"Grid", 13},
-                                {"Clip", 5},   {"Fixed", 2},   {"Avg", 7},
-                                {"EMA", 7}};
       for (auto key : counts.keys()) {
         auto series = repo.value(key);
         check(series.timeAxis && series.points.size() == counts.value(key),
@@ -830,17 +895,27 @@ $EndElements
         check(cae_xy_->plotted().size() == names.size(), "plot");
         wait(2100);
       };
-      mark("叠加 U、Fit、Mean、Linear，比较原始位移、拟合直线、常数和线性分量");
-      plot({"U", "Fit", "Mean", "Linear"});
-      mark("叠加样条、线性插值和截段。注意峰值附近的弯曲与两个截断边界");
-      plot({"Spline", "Grid", "Clip"});
-      mark("叠加原始曲线、移动平均与指数平滑，比较第 2 秒的峰值");
-      plot({"U", "Avg", "EMA"});
+      if (scenario == 53) {
+        mark("叠加 Mix、双程 BW 与单程 Lag，比较峰值时间和曲线起点");
+        plot({"Mix", "BW", "Lag"});
+        mark("比较两种切比雪夫、正弦巴特沃斯与 SAE。放大观察两端的差异");
+        plot({"TypeI", "TypeII", "Sine", "CFC"});
+        mark("叠加 Mix 和 Thin。第 2.5 秒，原信号为 0.6，抗混叠后接近 1");
+        plot({"Mix", "Thin"});
+      } else {
+        mark("叠加 "
+             "U、Fit、Mean、Linear，比较原始位移、拟合直线、常数和线性分量");
+        plot({"U", "Fit", "Mean", "Linear"});
+        mark("叠加样条、线性插值和截段。注意峰值附近的弯曲与两个截断边界");
+        plot({"Spline", "Grid", "Clip"});
+        mark("叠加原始曲线、移动平均与指数平滑，比较第 2 秒的峰值");
+        plot({"U", "Avg", "EMA"});
+      }
       auto chart = get("xyChart");
       auto area = chart->property("plotArea").toRectF();
       auto offset = chart->mapTo(this, QPoint());
-      qInfo() << "E06J chart" << area << offset
-              << chart->property("curveColors");
+      qInfo() << (scenario == 53 ? "E06K chart" : "E06J chart") << area
+              << offset << chart->property("curveColors");
       mark("切回左侧场图，检查归档作业和七帧结果。进入交换执行 MCP 自测");
       command("viewportNext");
       verifyJobs();
@@ -855,6 +930,12 @@ $EndElements
       button("caeExchange");
       checkBridge();
       button("caeClose");
+      if (scenario == 53) {
+        qInfo("E06K PASS 11 curves, 1793 points, Nyquist recovery, preview, "
+              "forward and reverse, anti-alias and MCP");
+        qInfo("cae_ui_e06_filter PASS");
+        return;
+      }
       qInfo("E06J PASS 10 curves, 72 points, nested recovery, three overlays, "
             "original archive and MCP");
       qInfo("cae_ui_e06_process PASS");
