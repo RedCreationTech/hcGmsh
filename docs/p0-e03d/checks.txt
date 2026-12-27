@@ -1,0 +1,37 @@
+part_ui_r07_regions
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R19B PASS ambiguous physical group rejected without writing
+R19B PASS three regions existing names and ungrouped mesh recover
+E03D PASS mixed assembly solid and free shell MCP 2 18
+E03D PASS mixed assembly solid and free shell MCP 2 18
+E03D PASS mixed mesh "Hybrid_faces" 126
+E03D PASS mixed mesh "Hybrid_cells" 2117
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 35
+E03D PASS duplicate physical name rollback and property scope filtering
+R19 PASS mixed solid and free face selection filter
+R19B PASS TwinWeb centroids reload MCP instance_regions batch reselect stable order
+R19 PASS MCP instance_ids
+R19 PASS overlap winner color, diagnose rebind, BothBeams 6 solids before and after reload
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 37
+part_ui_r07_regions PASS 3 regions 2 materials overlap suppression recovery reload MOOSE MCP
+part_ui_r18_assembly
+E03B PASS before and after partition, one original solid, two children, no other instance, reload
+R18B PASS world plane 2 instances 4 volumes Z=24 mass 115200 cancel atomic undo reload
+E03C PASS viewport cell, selection reset, two cuts, undo, reopen, source=3 upper=2 top=1
+E03C PASS mesh nodes "BeforeCut" 723 0 48
+E03C PASS mesh nodes "AfterCut" 723 0 48
+E03C PASS mesh nodes "Upper" 410 24 48
+E03C PASS mesh nodes "TopSlice" 244 36 48
+E03C PASS MCP two instance cell keys and four 3D mesh sets
+MCP 只读自测通过 · 握手、工具清单、会话和 11 个对象一致 · 版本 13
+MCP PASS readonly dry_run create replay stale_revision remove reread
+E03D PASS three levels five solids, selected one with volume 14400 centre 0 20 66, reopen MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 2
+part_ui_r18_assembly PASS
+
+ctest --test-dir build -R "^gmp_project_store$" --output-on-failure
+1/1 Test #4: gmp_project_store ................   Passed    1.14 sec
+
+100% tests passed out of 1
+
+Total Test time (real) =   1.15 sec

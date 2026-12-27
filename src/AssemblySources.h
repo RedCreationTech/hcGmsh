@@ -3,6 +3,34 @@
 #include <QSet>
 
 namespace gmp {
+inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
+  const int dim = part.value("region_dim", 3).toInt();
+  d["source_dim"] = dim;
+  d["source_regions"] = part.value(dim == 3 ? "cell_groups" : "region_groups");
+  d["source_shells"] = dim == 3 ? part.value("shell_groups") : QVariant{};
+}
+
+// Resolve a mixed geometry set to dimension-specific Gmsh physical groups.
+// The persisted set remains a single selection in the model tree.
+inline QVariantList assemblyGroupSpecs(const QVariantMap &fields) {
+  if (!fields.contains("regions_by_dim"))
+    return {fields};
+  QVariantList groups;
+  const auto byDim = fields.value("regions_by_dim").toMap();
+  for (int dim : {3, 2}) {
+    auto group = fields;
+    auto members = byDim.value(QString::number(dim)).toMap();
+    group.remove("regions_by_dim");
+    group["group_dim"] = dim;
+    group["instance_ids"] = members.keys();
+    group["instance_regions"] = members;
+    group["name"] =
+        fields.value("name").toString() + (dim == 3 ? "_cells" : "_faces");
+    groups << group;
+  }
+  return groups;
+}
+
 // Expand only live models. A missing child or a cycle invalidates the whole
 // reference. Siblings can legally reuse the same model.
 inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
@@ -48,14 +76,11 @@ inline QVariantList assemblyComponents(const QMap<QString, ProjectData> &models,
     const auto part = parts.value(d.value("part").toString());
     d["source_path"] = part.params.value("brep").toString();
     d["component_path"] = e.id + "/" + part.id;
-    d["source_regions"] = part.params.value(
-        part.params.value("region_dim", 3).toInt() == 3 ? "cell_groups"
-                                                        : "region_groups");
+    assemblySourceRegions(d, part.params);
     // A single-region part can regenerate with a new generated Cell_* name.
     // Keep the stable instance and part IDs, and verify cardinality at build.
     if (d["source_regions"].toString().simplified().count(' ') == 0)
       d["source_regions"] = "whole";
-    d["source_dim"] = part.params.value("region_dim", 3);
     if (d.value("source_path").toString().isEmpty())
       return {};
     d["name"] = e.name;

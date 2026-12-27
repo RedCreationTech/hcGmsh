@@ -23,6 +23,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <algorithm>
 #include <optional>
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
@@ -674,18 +675,23 @@ class AssemblyWorkflow final : public QObject {
   }
   void showLocalSelection() {
     for (auto it = localRows.cbegin(); it != localRows.cend(); ++it) {
-      bool chosen = localList->item(it.value())->isSelected();
+      auto item = localList->item(it.value());
+      bool chosen = item->isSelected();
+      it.key()->SetPickable(!item->isHidden());
       auto paint = it.key()->GetProperty();
       if (chosen)
         paint->SetColor(1., .58, .08);
       else
         paint->SetColor(.29, .57, .82);
-      paint->SetOpacity(chosen ? 1. : .28);
+      paint->SetOpacity(chosen ? 1. : item->isHidden() ? .08 : .28);
     }
     v->render_window_->Render();
     w->statusBar()->clearMessage();
+    int selectedCount = 0;
+    for (int i = 0; i < localList->count(); ++i)
+      selectedCount += localList->item(i)->isSelected();
     say(QString("已选 %1 个区域 · Shift 加选，Ctrl 减选 · 中键完成")
-            .arg(localList->selectedItems().size()));
+            .arg(selectedCount));
   }
   void render(bool fit = true, bool showDraft = true) {
     if (!active)
@@ -718,16 +724,21 @@ class AssemblyWorkflow final : public QObject {
       auto t = placement(m.fields);
       if (localList && selected.contains(m.id)) {
         // Use the same source topology order as AssemblyGeometryService.
-        TopTools_IndexedMapOfShape map;
-        TopExp::MapShapes(s.shape, TopAbs_SOLID, map);
-        if (!map.Extent())
-          TopExp::MapShapes(s.shape, TopAbs_FACE, map);
-        int idx = 0;
+        TopTools_IndexedMapOfShape solids, faces;
+        TopExp::MapShapes(s.shape, TopAbs_SOLID, solids);
+        for (TopExp_Explorer it(s.shape, TopAbs_FACE, TopAbs_SOLID); it.More();
+             it.Next())
+          faces.Add(it.Current());
+        int solid = 0, face = 0;
         for (int row = 0; row < localList->count(); ++row) {
-          if (localList->item(row)->data(Qt::UserRole).toString() != m.id)
+          auto item = localList->item(row);
+          if (item->data(Qt::UserRole).toString() != m.id)
             continue;
-          check(++idx <= map.Extent(), "源区域已改变");
-          auto sub = tessellate(map(idx));
+          bool volume = item->data(Qt::UserRole + 2).toInt() == 3;
+          const auto &map = volume ? solids : faces;
+          int index = volume ? ++solid : ++face;
+          check(index <= map.Extent(), "源区域已改变");
+          auto sub = tessellate(map(index));
           Actor a = Actor::New(), b = Actor::New();
           a->SetMapper(sub.faces);
           b->SetMapper(sub.edges);
@@ -741,7 +752,8 @@ class AssemblyWorkflow final : public QObject {
           rowsForActors.insert(a, row);
           maxZ = qMax(maxZ, a->GetBounds()[5]);
         }
-        check(idx == map.Extent(), "区域数量不符，请重新生成部件");
+        check(solid == solids.Extent() && face == faces.Extent(),
+              "区域数量不符，请重新生成部件");
         continue;
       }
       Actor a = Actor::New(), b = Actor::New();
@@ -1670,8 +1682,7 @@ class AssemblyWorkflow final : public QObject {
         int current = TopExp_Explorer(s.shape, TopAbs_SOLID).More() ? 3 : 2;
         check(current == 3 || TopExp_Explorer(s.shape, TopAbs_FACE).More(),
               "请选择体或面实例");
-        check(!dim || dim == current, "集合内请选择同一维度的实例");
-        dim = current;
+        dim = qMax(dim, current);
         members << m.id;
         labels << m.name;
       }
@@ -1684,8 +1695,7 @@ class AssemblyWorkflow final : public QObject {
       name->setObjectName("instanceSetName");
       auto fields = new QFormLayout;
       fields->addRow("名称", name);
-      fields->addRow(dim == 3 ? "体实例" : "面实例",
-                     new QLabel(labels.join("、")));
+      fields->addRow("实例", new QLabel(labels.join("、")));
       l->addLayout(fields);
       auto local = new QCheckBox("选择局部区域");
       local->setObjectName("instanceLocal");
@@ -1693,103 +1703,124 @@ class AssemblyWorkflow final : public QObject {
       regions->setObjectName("instanceRegions");
       regions->setSelectionMode(QAbstractItemView::ExtendedSelection);
       regions->setMinimumSize(385, 150);
-      QVariantMap partIds;
-      auto parts = w->find_root_item("Parts");
-      for (const auto &m : chosen) {
-        if (m.fields["type"] == "ModelInstance") {
-          const auto components =
-              assemblyComponents(w->inactive_models_, m.fields);
-          bool valid = !components.empty() &&
-                       !m.fields["model_workspace"].toString().isEmpty();
-          for (const auto &leaf : components) {
-            auto child = leaf.toMap();
-            if (child["source_dim"].toInt() != dim)
-              continue;
-            auto names = child["source_regions"].toString().split(
-                ' ', Qt::SkipEmptyParts);
-            if (names.empty())
-              names << "whole";
-            for (const auto &g : names) {
-              auto item = new QListWidgetItem(
-                  m.name + " / " + child["name"].toString() + " / " + g,
-                  regions);
-              item->setData(Qt::UserRole, m.id);
-              item->setData(Qt::UserRole + 1,
-                            child["component_path"].toString() + "/" + g);
-            }
-          }
-          if (valid)
-            partIds[m.id] = m.fields["model_workspace"];
-          continue;
-        }
-        for (int i = 0; parts && i < parts->childCount(); ++i) {
-          auto p = parts->child(i);
-          if (p->text(0) != m.fields["part"])
-            continue;
-          auto d = params(p);
-          auto groups =
-              d[dim == 3 ? "cell_groups" : "region_groups"].toString().split(
-                  ' ', Qt::SkipEmptyParts);
-          if (groups.isEmpty())
-            continue;
-          partIds[m.id] = uid(p);
-          for (const auto &g : groups) {
-            auto item = new QListWidgetItem(m.name + "  /  " + g, regions);
-            item->setData(Qt::UserRole, m.id);
-            item->setData(Qt::UserRole + 1, g);
-          }
-        }
-      }
       auto cells = new QListWidget;
       cells->setObjectName("instanceCells");
       cells->setProperty("cutCells", true);
       cells->setSelectionMode(QAbstractItemView::ExtendedSelection);
       cells->setMinimumSize(385, 150);
-      bool cellMode =
-          dim == 3 &&
-          std::any_of(chosen.cbegin(), chosen.cend(), [](const Instance &m) {
-            return !m.fields.value("instance_planes").toList().empty();
-          });
+      QVariantMap partIds;
+      QSet<int> dimensions;
+      bool cellMode = false;
+      auto appendRegion = [&](QListWidget *list, const QString &instance,
+                              const QString &label, const QString &key,
+                              int dimension) {
+        auto item = new QListWidgetItem(label, list);
+        item->setData(Qt::UserRole, instance);
+        item->setData(Qt::UserRole + 1, key);
+        item->setData(Qt::UserRole + 2, dimension);
+        dimensions.insert(dimension);
+      };
+      auto parts = w->find_root_item("Parts");
       for (const auto &m : chosen) {
-        if (!cellMode || m.fields["type"] == "ModelInstance") {
-          cellMode = false;
-          break;
-        }
-        auto s = surface(m.fields);
-        QStringList names;
-        for (int i = 0; i < regions->count(); ++i)
-          if (regions->item(i)->data(Qt::UserRole) == m.id)
-            names << regions->item(i)->data(Qt::UserRole + 1).toString();
-        TopTools_IndexedMapOfShape solids;
-        TopExp::MapShapes(s.shape, TopAbs_SOLID, solids);
-        for (int i = 0; i < solids.Extent(); ++i) {
-          const int origin = s.cells.empty() ? i : s.cells.at(i).origin;
-          if (origin < 0 || origin >= names.size()) {
-            cellMode = false;
+        bool nested = m.fields["type"] == "ModelInstance";
+        QVariantList leaves;
+        QString source;
+        if (nested) {
+          leaves = assemblyComponents(w->inactive_models_, m.fields);
+          source = m.fields["model_workspace"].toString();
+        } else {
+          for (int i = 0; parts && i < parts->childCount(); ++i) {
+            auto p = parts->child(i);
+            if (p->text(0) != m.fields["part"])
+              continue;
+            auto leaf = m.fields;
+            assemblySourceRegions(leaf, params(p));
+            source = uid(p);
+            leaves << leaf;
             break;
           }
-          auto key = names.at(origin);
-          auto label = m.name + "  /  " + key;
-          if (!s.cells.empty()) {
-            key += s.cells.at(i).ancestors.last();
-            auto c = s.cells.at(i).centre;
-            label += QString("  /  体 %1  (%2, %3, %4)")
-                         .arg(i + 1)
-                         .arg(c.X())
-                         .arg(c.Y())
-                         .arg(c.Z());
-          }
-          auto item = new QListWidgetItem(label, cells);
-          item->setToolTip("源部件坐标系下的体质心，单位 mm");
-          item->setData(Qt::UserRole, m.id);
-          item->setData(Qt::UserRole + 1, key);
         }
+        bool valid = !leaves.empty() && !source.isEmpty();
+        for (const auto &entry : leaves) {
+          const auto leaf = entry.toMap();
+          int top = leaf["source_dim"].toInt();
+          if (top != 3 && top != 2)
+            continue;
+          QString path =
+              nested ? leaf["component_path"].toString() + "/" : QString();
+          QString prefix = m.name + " / ";
+          if (nested)
+            prefix += leaf["name"].toString() + " / ";
+          const auto names =
+              leaf["source_regions"].toString().split(' ', Qt::SkipEmptyParts);
+          if (names.empty()) {
+            valid = false;
+            continue;
+          }
+          QList<InstanceCell> split;
+          if (top == 3 && !leaf["instance_planes"].toList().empty()) {
+            if (nested)
+              partitionInstance(readShape(leaf["source_path"].toString()),
+                                leaf["instance_planes"].toList(), &split);
+            else
+              split = surface(m.fields).cells;
+            cellMode = true;
+          }
+          for (const auto &name : names) {
+            appendRegion(regions, m.id, prefix + name, path + name, top);
+            if (split.empty())
+              appendRegion(cells, m.id, prefix + name, path + name, top);
+          }
+          for (int i = 0; i < split.size(); ++i) {
+            const auto &cell = split.at(i);
+            check(cell.origin >= 0 && cell.origin < names.size(),
+                  "切分前区域数量已改变");
+            const auto base = names.at(cell.origin);
+            auto c = cell.centre;
+            const auto label = prefix + base +
+                               QString(" / 体 %1 (%2, %3, %4)")
+                                   .arg(i + 1)
+                                   .arg(c.X())
+                                   .arg(c.Y())
+                                   .arg(c.Z());
+            appendRegion(cells, m.id, label,
+                         path + base + cell.ancestors.last(), 3);
+            cells->item(cells->count() - 1)
+                ->setToolTip("源部件坐标系下的体质心，单位 mm");
+          }
+          for (const auto &face : leaf["source_shells"].toString().split(
+                   ' ', Qt::SkipEmptyParts)) {
+            for (auto list : {regions, cells})
+              appendRegion(list, m.id, prefix + face, path + face, 2);
+          }
+        }
+        if (valid)
+          partIds[m.id] = source;
       }
+      auto filter = new QComboBox;
+      filter->setObjectName("instanceRegionFilter");
+      filter->addItem("全部", 0);
+      filter->addItem("体", 3);
+      filter->addItem("面", 2);
+      l->addWidget(local);
+      l->addWidget(filter);
+      filter->hide();
+      const bool mixed = dimensions.size() > 1;
+      auto updateFilter = [=] {
+        if (!localList)
+          return;
+        int dim = filter->currentData().toInt();
+        for (int i = 0; i < localList->count(); ++i) {
+          auto row = localList->item(i);
+          row->setHidden(dim && row->data(Qt::UserRole + 2).toInt() != dim);
+        }
+        showLocalSelection();
+      };
+      connect(filter, &QComboBox::currentIndexChanged, form, updateFilter);
       auto scope = new QComboBox;
       scope->setObjectName("instanceRegionScope");
-      scope->addItems({"体", "源区域（含全部子体）"});
+      scope->addItems({mixed ? "切分后区域" : "体", "源区域（含全部子体）"});
       scope->setCurrentIndex(cellMode ? 0 : 1);
-      l->addWidget(local);
       l->addWidget(scope);
       l->addWidget(regions);
       l->addWidget(cells);
@@ -1804,6 +1835,7 @@ class AssemblyWorkflow final : public QObject {
         localList = nullptr;
         cells->clearSelection();
         regions->clearSelection();
+        filter->setVisible(on && mixed);
         scope->setVisible(on && cellMode);
         regions->setVisible(on && !byCell);
         cells->setVisible(on && byCell);
@@ -1812,7 +1844,9 @@ class AssemblyWorkflow final : public QObject {
           localList = byCell ? cells : regions;
         safe([&] {
           render(false);
-          if (!on)
+          if (on)
+            updateFilter();
+          else
             say("已选择整个实例");
         });
       };
@@ -1834,9 +1868,6 @@ class AssemblyWorkflow final : public QObject {
               "模型已改变，请重新选择");
         check(!w->child_name_exists(w->find_root_item("Selections"), title),
               "集合名重复");
-        for (auto m : instances())
-          check(title != m.name && title != m.name + "_surface",
-                "名称与实例物理组重复");
         ModelEdit e;
         e.kind = "Selections";
         e.name = title;
@@ -1844,20 +1875,54 @@ class AssemblyWorkflow final : public QObject {
                     {"instance_ids", members},
                     {"group_dim", dim},
                     {"group_name", title}};
-        if (local->isChecked()) {
-          QVariantMap subset;
-          for (const auto &member : members) {
-            QStringList names;
-            for (int i = 0; i < localList->count(); ++i) {
-              auto item = localList->item(i);
-              if (item->isSelected() && item->data(Qt::UserRole) == member)
-                names << item->data(Qt::UserRole + 1).toString();
-            }
-            check(!names.isEmpty(), "请为每个实例至少选择一个区域");
-            subset[member] = names;
+        if (local->isChecked() || mixed) {
+          auto list = local->isChecked() ? localList.data() : regions;
+          check(list && partIds.size() == members.size(),
+                "局部集需要带命名区域的部件实例");
+          QVariantMap byDim;
+          QSet<QString> picked;
+          for (int i = 0; i < list->count(); ++i) {
+            auto item = list->item(i);
+            if (local->isChecked() && !item->isSelected())
+              continue;
+            auto id = item->data(Qt::UserRole).toString();
+            auto k = item->data(Qt::UserRole + 2).toString();
+            auto subset = byDim.value(k).toMap();
+            auto selected = subset.value(id).toStringList();
+            selected << item->data(Qt::UserRole + 1).toString();
+            subset[id] = selected;
+            byDim[k] = subset;
+            picked << id;
           }
-          e.params["instance_regions"] = subset;
+          check(picked.size() == members.size(),
+                "请为每个实例至少选择一个区域");
+          if (byDim.size() == 1) {
+            e.params["group_dim"] = byDim.firstKey().toInt();
+            e.params["instance_regions"] = byDim.first();
+          } else {
+            e.params["group_dim"] = -1;
+            e.params["regions_by_dim"] = byDim;
+          }
           e.params["region_parts"] = partIds;
+        }
+        QSet<QString> reserved;
+        for (const auto &m : instances())
+          reserved << m.name << m.name + "_surface" << m.name + "_shells";
+        auto sets = w->find_root_item("Selections");
+        for (int i = 0; i < sets->childCount(); ++i) {
+          auto row = sets->child(i);
+          auto existing = params(row);
+          reserved << row->text(0);
+          existing["name"] = row->text(0);
+          for (const auto &value : assemblyGroupSpecs(existing))
+            reserved << value.toMap()["name"].toString();
+        }
+        check(!reserved.contains(title), "名称与实例或已有物理组重复");
+        auto proposed = e.params;
+        proposed["name"] = title;
+        for (const auto &value : assemblyGroupSpecs(proposed)) {
+          auto key = value.toMap()["name"].toString();
+          check(!reserved.contains(key), "物理组重名 · " + key);
         }
         auto result = w->apply_model_edits({e}, ModelSession::Draft);
         check(result.ok, result.error);

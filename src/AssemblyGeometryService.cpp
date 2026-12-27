@@ -53,7 +53,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
     struct InstanceEntities {
       QString id;
       QString source;
-      QMap<QString, std::vector<int>> regions;
+      QMap<int, QMap<QString, std::vector<int>>> regions;
+      std::vector<int> shells;
       QString name;
       int dim = -1;
       std::vector<int> tags;
@@ -62,11 +63,11 @@ AssemblyGeometryService::build(const QVariantList &instances,
     QList<InstanceEntities> instance_groups;
     int visible_count = 0;
     QList<QPair<gmsh::vectorpair, double>> childSeeds;
-    QMap<QString, int> localInstances;
+    QMap<QString, QSet<int>> localInstances;
     for (const auto &set : sets) {
       const auto members = set.toMap().value("instance_regions").toMap();
       for (auto i = members.cbegin(); i != members.cend(); ++i)
-        localInstances.insert(i.key(), set.toMap().value("group_dim").toInt());
+        localInstances[i.key()].insert(set.toMap().value("group_dim").toInt());
     }
     for (const QVariantMap& instance : sorted_instances) {
       const QString visible =
@@ -121,17 +122,21 @@ AssemblyGeometryService::build(const QVariantList &instances,
       auto bindRegions = [&](const QVariantMap &leaf,
                              const gmsh::vectorpair &entities,
                              TopoDS_Shape base,
-                             const QList<InstanceCell> &origins) {
-        if (!localInstances.contains(group.id) ||
-            (model && leaf.value("source_dim").toInt() !=
-                          localInstances.value(group.id)))
+                             const QList<InstanceCell> &origins, int dim) {
+        if (!localInstances.value(group.id).contains(dim))
+          return;
+        const bool skin = dim == 2 && leaf.value("source_dim").toInt() == 3;
+        const auto available =
+            std::count_if(entities.begin(), entities.end(),
+                          [=](const auto &e) { return e.first == dim; });
+        if (!available)
           return;
         const QString prefix =
             model ? leaf.value("component_path").toString() + "/" : QString();
-        auto names = leaf.value("source_regions")
+        auto names = leaf.value(skin ? "source_shells" : "source_regions")
                          .toString()
                          .split(' ', Qt::SkipEmptyParts);
-        if (model && names.empty())
+        if (model && !skin && names.empty())
           names << "whole";
         for (auto &name : names)
           name.prepend(prefix);
@@ -143,7 +148,7 @@ AssemblyGeometryService::build(const QVariantList &instances,
                 base, leaf.value("source_path").toString().toUtf8().constData(),
                 builder))
           throw std::runtime_error("局部集源几何已改变，请重新选区");
-        if (!origins.empty()) {
+        if (dim == 3 && !origins.empty()) {
           QStringList inherited;
           for (const auto &cell : origins) {
             int index = cell.origin;
@@ -154,10 +159,13 @@ AssemblyGeometryService::build(const QVariantList &instances,
           names = inherited;
         }
         TopTools_IndexedMapOfShape shapes;
-        const int dim = TopExp_Explorer(base, TopAbs_SOLID).More() ? 3 : 2;
-        TopExp::MapShapes(base, dim == 3 ? TopAbs_SOLID : TopAbs_FACE, shapes);
-        if (shapes.Extent() != names.size() ||
-            names.size() != int(entities.size()))
+        if (dim == 3)
+          TopExp::MapShapes(base, TopAbs_SOLID, shapes);
+        else
+          for (TopExp_Explorer f(base, TopAbs_FACE, TopAbs_SOLID); f.More();
+               f.Next())
+            shapes.Add(f.Current());
+        if (shapes.Extent() != names.size() || names.size() != available)
           throw std::runtime_error("局部集区域数量不符，请核对源部件");
         QSet<int> claimed;
         for (int i = 0; i < names.size(); ++i) {
@@ -184,10 +192,10 @@ AssemblyGeometryService::build(const QVariantList &instances,
           if (match < 0 || claimed.contains(match))
             throw std::runtime_error("无法唯一匹配局部区域");
           claimed.insert(match);
-          group.regions[names[i]].push_back(match);
-          if (!origins.empty())
+          group.regions[dim][names[i]].push_back(match);
+          if (dim == 3 && !origins.empty())
             for (const auto &key : origins[i].ancestors)
-              group.regions[names[i] + key].push_back(match);
+              group.regions[dim][names[i] + key].push_back(match);
         }
       };
       gmsh::vectorpair imported;
@@ -203,8 +211,10 @@ AssemblyGeometryService::build(const QVariantList &instances,
         TopoDS_Shape partitioned;
         QList<InstanceCell> origins;
         auto planes = child.value("instance_planes").toList();
+        const bool mixed =
+            !child.value("source_shells").toString().trimmed().isEmpty();
         if (planes.empty()) {
-          gmsh::model::occ::importShapes(source.toStdString(), entities, true,
+          gmsh::model::occ::importShapes(source.toStdString(), entities, !mixed,
                                          "brep");
         } else {
           QTemporaryDir temp;
@@ -223,11 +233,37 @@ AssemblyGeometryService::build(const QVariantList &instances,
           } catch (const Standard_Failure &) {
             throw std::runtime_error("实例切分失败，请复核源部件");
           }
-          gmsh::model::occ::importShapes(file, entities, true, "brep");
+          gmsh::model::occ::importShapes(file, entities, !mixed, "brep");
+        }
+        if (mixed) {
+          // With highestDimOnly Gmsh excludes the free shell faces. Import
+          // all dimensions, then remove solid boundaries and lower topology.
+          gmsh::vectorpair roots;
+          std::set<int> faces;
+          for (auto [dim, tag] : entities) {
+            if (dim == 3)
+              roots.emplace_back(dim, tag);
+            if (dim == 2)
+              faces.insert(tag);
+          }
+          for (auto [dim, tag] : roots) {
+            std::vector<int> loops;
+            std::vector<std::vector<int>> walls;
+            gmsh::model::occ::getSurfaceLoops(tag, loops, walls);
+            for (const auto &loop : walls)
+              for (int face : loop)
+                faces.erase(std::abs(face));
+          }
+          if (faces.empty() || roots.empty())
+            throw std::runtime_error("混合部件缺少实体或独立壳面");
+          for (int tag : faces)
+            roots.emplace_back(2, tag);
+          entities = std::move(roots);
         }
         if (entities.empty())
           throw std::runtime_error("No geometry in assembly instance.");
-        bindRegions(child, entities, partitioned, origins);
+        for (int dim : {3, 2})
+          bindRegions(child, entities, partitioned, origins, dim);
         if (model) {
           place(child, entities);
           for (const auto &pose : child.value("parent_poses").toList())
@@ -250,7 +286,8 @@ AssemblyGeometryService::build(const QVariantList &instances,
       for (const auto& entity : imported) {
         if (entity.first == top_dim) {
           group.tags.push_back(entity.second);
-        }
+        } else if (entity.first == 2)
+          group.shells.push_back(entity.second);
       }
       instance_groups.append(group);
       ++visible_count;
@@ -278,9 +315,15 @@ AssemblyGeometryService::build(const QVariantList &instances,
       for (int tag : group.tags) {
         top_entities.emplace_back(group.dim, tag);
       }
+      if (!group.shells.empty())
+        gmsh::model::addPhysicalGroup(2, group.shells, -1,
+                                      (group.name + "_shells").toStdString());
       if (group.seed > 0) {
         gmsh::vectorpair vertices;
-        gmsh::model::getBoundary(top_entities, vertices, false, false, true);
+        auto seedEntities = top_entities;
+        for (int tag : group.shells)
+          seedEntities.emplace_back(2, tag);
+        gmsh::model::getBoundary(seedEntities, vertices, false, false, true);
         gmsh::model::mesh::setSize(vertices, group.seed);
       }
       gmsh::vectorpair boundary;
@@ -300,6 +343,12 @@ AssemblyGeometryService::build(const QVariantList &instances,
       }
     }
 
+    QSet<QString> groupNames;
+    for (const auto &g : instance_groups) {
+      groupNames << g.name << g.name + "_surface";
+      if (!g.shells.empty())
+        groupNames << g.name + "_shells";
+    }
     // Resolve every member against this build, never reuse numeric Gmsh tags.
     for (const auto &set : sets) {
       auto fields = set.toMap();
@@ -309,13 +358,14 @@ AssemblyGeometryService::build(const QVariantList &instances,
       auto fail = [&](QString reason) {
         throw std::runtime_error((label + " · " + reason).toStdString());
       };
-      for (auto &g : instance_groups)
-        if (g.name == label || g.name + "_surface" == label)
-          fail("集合与实例物理组重名");
+      if (groupNames.contains(label))
+        fail("集合与现有物理组重名");
+      groupNames.insert(label);
       for (const auto &id : fields["instance_ids"].toStringList()) {
         auto it = std::find_if(instance_groups.cbegin(), instance_groups.cend(),
                                [&](const auto &g) { return g.id == id; });
-        if (it == instance_groups.cend() || it->dim != dim)
+        if (it == instance_groups.cend() ||
+            (it->dim != dim && !(dim == 2 && !it->shells.empty())))
           fail("集合成员缺失、隐藏或维度已改变，请检查实例");
         if (fields.contains("instance_regions")) {
           auto names =
@@ -323,14 +373,17 @@ AssemblyGeometryService::build(const QVariantList &instances,
           if (names.isEmpty() || it->source.isEmpty() ||
               it->source != fields["region_parts"].toMap().value(id))
             fail("集合的源部件已改变");
+          const auto available = it->regions.constFind(dim);
           for (const auto &g : names) {
-            if (!it->regions.contains(g))
+            if (available == it->regions.cend() || !available->contains(g))
               fail("集合区域已失效 " + g);
-            const auto &pieces = it->regions[g];
+            const auto &pieces = available->constFind(g).value();
             tags.insert(pieces.begin(), pieces.end());
           }
-        } else
-          tags.insert(it->tags.begin(), it->tags.end());
+        } else {
+          const auto &all = dim == it->dim ? it->tags : it->shells;
+          tags.insert(all.begin(), all.end());
+        }
       }
       if (tags.empty())
         fail("集合没有有效成员");

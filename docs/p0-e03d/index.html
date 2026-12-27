@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E03D · 混合几何集与嵌套装配选体 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E03D</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E03D · 混合几何集与嵌套装配选体</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E03D.mp4", "sha256": "f500eacec969515c9cc20384e2368c3f56bcb5384e901414d69d858169c79785", "groups": [{"id": "regions", "title": "混合装配几何集", "start": 0.0}, {"id": "beams", "title": "嵌套单体选择", "start": 206.25}], "rows": [{"id": "E03D-01", "group": "regions", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E03D-02", "group": "regions", "title": "绘制 12 边工字形截面，拉伸 200 mm", "start": 2.4, "end": 15.8}, {"id": "E03D-03", "group": "regions", "title": "按最长方向推荐中面，检查预览后上一步退出，保持原实体", "start": 15.8, "end": 18.2}, {"id": "E03D-04", "group": "regions", "title": "工具 → 切分 → 体 → 延伸面，单体直接进入选面", "start": 18.2, "end": 20.6}, {"id": "E03D-05", "group": "regions", "title": "试选外表面，拒绝无效切分。上一步重选上翼缘内表面", "start": 20.6, "end": 23.7}, {"id": "E03D-06", "group": "regions", "title": "预览 Y = 40 mm，创建第一处切分，核对体积与共享面", "start": 23.7, "end": 26.2}, {"id": "E03D-07", "group": "regions", "title": "继续切分，拖框选中两个体域，Ctrl 减选、Shift 加选", "start": 26.2, "end": 31.7}, {"id": "E03D-08", "group": "regions", "title": "减去上翼缘，中键完成，选择下翼缘内面 Y = −40 mm", "start": 31.7, "end": 34.2}, {"id": "E03D-09", "group": "regions", "title": "创建第二处切分，核对上翼缘、腹板、下翼缘与共节点界面", "start": 34.2, "end": 36.8}, {"id": "E03D-10", "group": "regions", "title": "切换网格模块，检查三域及两条分区边界", "start": 36.8, "end": 39.2}, {"id": "E03D-11", "group": "regions", "title": "隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料", "start": 39.2, "end": 41.6}, {"id": "E03D-12", "group": "regions", "title": "给腹板指派钢截面，记录下翼缘切分后的区域引用", "start": 41.6, "end": 48.55}, {"id": "E03D-13", "group": "regions", "title": "创建铜材料与实体截面，分别选中上、下翼缘", "start": 48.55, "end": 60.35}, {"id": "E03D-14", "group": "regions", "title": "腹板追加铜截面，核对黄色重叠与 MOOSE 预检拦截", "start": 60.35, "end": 65.65}, {"id": "E03D-15", "group": "regions", "title": "单击勾号抑制末条指派，腹板恢复钢材，红叉恢复后再删除覆盖项", "start": 65.65, "end": 69.25}, {"id": "E03D-16", "group": "regions", "title": "删除铜材料，核对两个红色失效区域与管理器提示", "start": 69.25, "end": 73.55}, {"id": "E03D-17", "group": "regions", "title": "从诊断定位到指派，重新关联钢材，同时修复两处失效", "start": 73.55, "end": 76.15}, {"id": "E03D-18", "group": "regions", "title": "重建材料并在截面编辑器中恢复引用，保存后重新打开项目", "start": 76.15, "end": 83.65}, {"id": "E03D-19", "group": "regions", "title": "混凝土损伤塑性，核对四份曲线引用和 MOOSE 应力更新输入", "start": 83.65, "end": 94.55}, {"id": "E03D-20", "group": "regions", "title": "删除已指派截面，核对失效拦截，在管理器中重新指定腹板截面", "start": 94.55, "end": 97.65}, {"id": "E03D-21", "group": "regions", "title": "旧工程只有网格组名，重建三域对应关系，保留已有指派", "start": 97.65, "end": 101.45}, {"id": "E03D-22", "group": "regions", "title": "故意让两个物理组指向同一体，验证拒绝迁移且不写入工程", "start": 101.45, "end": 105.05}, {"id": "E03D-23", "group": "regions", "title": "三域网格缺少全部物理组，按几何逐域核对，恢复源特征名称", "start": 105.05, "end": 108.85}, {"id": "E03D-24", "group": "regions", "title": "上翼缘转壳，在同一个部件内切换体、面筛选", "start": 108.85, "end": 116.75}, {"id": "E03D-25", "group": "regions", "title": "装配混合工字梁，筛选独立壳面，视口点选上翼缘建立 SkinOnly", "start": 116.75, "end": 123.7}, {"id": "E03D-26", "group": "regions", "title": "同一集合保留壳面，改筛体，Shift 加选腹板，返回全部查看选中项", "start": 123.7, "end": 129.45}, {"id": "E03D-27", "group": "regions", "title": "Ctrl 减选腹板再加回，中键完成，确认模型树中仅建立一个 Hybrid", "start": 129.45, "end": 135.35}, {"id": "E03D-28", "group": "regions", "title": "保存重开，核对独立壳面与腹板的装配物理组及 MCP 引用", "start": 135.35, "end": 139.2}, {"id": "E03D-29", "group": "regions", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 139.2, "end": 142.05}, {"id": "E03D-30", "group": "regions", "title": "拒绝与 Hybrid_faces 重名的集合，取消后核对既有引用不变", "start": 142.05, "end": 146.35}, {"id": "E03D-31", "group": "regions", "title": "属性 → 截面指派，选择 Hybrid 的体区域，仅列腹板和实体截面", "start": 146.35, "end": 152.05}, {"id": "E03D-32", "group": "regions", "title": "切换到面区域，只取 Hybrid 的上翼缘壳面，隐藏实体截面", "start": 152.05, "end": 156.75}, {"id": "E03D-33", "group": "regions", "title": "返回三体工字梁副本，再验证两个实例的腹板集合", "start": 156.75, "end": 159.15}, {"id": "E03D-34", "group": "regions", "title": "装配两个工字梁实例，自动偏移后框选，创建跨实例集", "start": 159.15, "end": 175.55}, {"id": "E03D-35", "group": "regions", "title": "保存重开并重新构建装配，核对同名物理组仍包含六个体", "start": 175.55, "end": 179.75}, {"id": "E03D-36", "group": "regions", "title": "建立局部集 TwinWeb，视口点选腹板，在列表补选另一根梁的腹板", "start": 179.75, "end": 186.6}, {"id": "E03D-37", "group": "regions", "title": "保存重开，重建装配并复核两个腹板的质心与 MCP 区域标识", "start": 186.6, "end": 190.7}, {"id": "E03D-38", "group": "regions", "title": "从局部集回到源部件重选腹板，两个实例共用一条截面指派", "start": 190.7, "end": 195.75}, {"id": "E03D-39", "group": "regions", "title": "删除一条翼缘指派，编辑另一条的区域，批量重选两个翼缘", "start": 195.75, "end": 202.2}, {"id": "E03D-40", "group": "regions", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 202.2, "end": 206.25}, {"id": "E03D-41", "group": "beams", "title": "创建实体部件，进入内嵌草图", "start": 206.25, "end": 208.65}, {"id": "E03D-42", "group": "beams", "title": "创建偏心矩形部件，拉伸 48 mm", "start": 208.65, "end": 213.7}, {"id": "E03D-43", "group": "beams", "title": "创建独立实例，保留源部件和第一个实例的位置", "start": 213.7, "end": 216.55}, {"id": "E03D-44", "group": "beams", "title": "再创建一个独立实例，绕 Y 旋转 90°，平移至 X=65、Z=50", "start": 216.55, "end": 221.05}, {"id": "E03D-45", "group": "beams", "title": "仅选首个实例的源区域建立 BeforeCut，第二个实例不加入集合", "start": 221.05, "end": 224.15}, {"id": "E03D-46", "group": "beams", "title": "切分 → 体 → 装配全局，框选两个实例。Z=8 只穿过首件，整组拒绝", "start": 224.15, "end": 228.35}, {"id": "E03D-47", "group": "beams", "title": "改为 Z=24，中键预览四个体。取消后检查两个实例均未写入", "start": 228.35, "end": 231.2}, {"id": "E03D-48", "group": "beams", "title": "提交同一切面，撤销一次，同时恢复两个实例", "start": 231.2, "end": 238.65}, {"id": "E03D-49", "group": "beams", "title": "再次提交并构建，验证两侧切口都落在装配坐标 Z=24", "start": 238.65, "end": 244.65}, {"id": "E03D-50", "group": "beams", "title": "切分后按原区域建立 AfterCut，构建后核对两个集各含首件的两个子体", "start": 244.65, "end": 249.15}, {"id": "E03D-51", "group": "beams", "title": "保存重开，按实例标识恢复各自的局部切面，重新构建并校验总体积", "start": 249.15, "end": 251.65}, {"id": "E03D-52", "group": "beams", "title": "在首件上点选上半体，切换选区清空旧选择。重选并中键完成 Upper", "start": 251.65, "end": 258.65}, {"id": "E03D-53", "group": "beams", "title": "仅在首件 Z=36 处再次切分。Upper 继承两块，源区域包含三块", "start": 258.65, "end": 262.1}, {"id": "E03D-54", "group": "beams", "title": "撤销第二刀，检查上半体恢复为单体，再次提交同一切面", "start": 262.1, "end": 267.25}, {"id": "E03D-55", "group": "beams", "title": "点选最高的一块，单独建立 TopSlice，检查质心 Z=42 mm", "start": 267.25, "end": 274.55}, {"id": "E03D-56", "group": "beams", "title": "保存重开并构建，逐体核对首件的集合与第二件互不串用", "start": 274.55, "end": 276.95}, {"id": "E03D-57", "group": "beams", "title": "核对 MCP 中两次选体的引用，并回读三维网格的实际节点范围", "start": 276.95, "end": 279.35}, {"id": "E03D-58", "group": "beams", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 279.35, "end": 282.3}, {"id": "E03D-59", "group": "beams", "title": "隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料", "start": 282.3, "end": 284.7}, {"id": "E03D-60", "group": "beams", "title": "新建中间模型，引用已连续切分的两个实例，上移 11 mm", "start": 284.7, "end": 291.05}, {"id": "E03D-61", "group": "beams", "title": "顶层再引用中间模型，绕 Z 旋转 90°，上移 13 mm", "start": 291.05, "end": 297.85}, {"id": "E03D-62", "group": "beams", "title": "创建顶层集，视口选中首件最上层，五个子体仅选其一", "start": 297.85, "end": 302.65}, {"id": "E03D-63", "group": "beams", "title": "重开并构建，核对顶层单体质心 (0, 20, 66) mm 与 MCP 引用", "start": 302.65, "end": 305.25}, {"id": "E03D-64", "group": "beams", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 305.25, "end": 309.3}]}, docs={"regions": "<h1 id=\"e03d--混合几何集与嵌套装配选体\">E03D · 混合几何集与嵌套装配选体<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"checks.txt\">定向测试与 MCP 记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 会话操作<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余清单<\/a><\/p>\n<h2 id=\"工字梁的体和独立壳面\">工字梁的体和独立壳面<\/h2>\n<ol type=\"1\">\n<li>在部件模块将长 200 mm 的工字梁切分成三域，把上翼缘转成壳。保留腹板和下翼缘两个体。切换到属性模块，检查面筛选列出独立壳面。此时模型中只有实体截面，在壳面上不能直接选用。<\/li>\n<li>进入装配，创建独立实例。创建集，点选实例并中键完成。输入 SkinOnly，勾选“选择局部区域”，筛选“面”。在视口点选上翼缘，确认列表高亮，再按中键。该集只应引用一个独立壳面。实体的外表面不属于此筛选范围。<\/li>\n<li>再建 Hybrid，仍点选同一壳面。把筛选器改为“体”，按 Shift 点选腹板。返回“全部”，应看到两个选中项。切换到体筛选，按 Ctrl 点腹板减选，检查原来的壳面仍被选中。再加回腹板，中键完成。<\/li>\n<li>构建、保存、重开并再次构建。模型树中只有一项 Hybrid。核对以下物理组。面实体的上级体列表应为空，腹板质心的 Y 坐标应为 0。实际节点数随网格参数变化，验收时先检查成员和坐标。<\/li>\n<li>重复使用 Hybrid_faces 名称创建集，应提示重名。取消后确认原集仍在。回到属性模块，指派截面时在“选择区域”中选 Hybrid。体筛选只能取腹板，面筛选只能取上翼缘的独立壳面。SkinOnly 不得出现在体列表中。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>几何集<\/th>\n<th>构建后的物理组<\/th>\n<th>核对内容<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>SkinOnly<\/td>\n<td>SkinOnly<\/td>\n<td>一个独立壳面<\/td>\n<\/tr>\n<tr>\n<td>Hybrid<\/td>\n<td>Hybrid_faces<\/td>\n<td>与 SkinOnly 相同的面，节点 Y ≥ 40 mm<\/td>\n<\/tr>\n<tr>\n<td>Hybrid<\/td>\n<td>Hybrid_cells<\/td>\n<td>一个腹板体，节点 Y 在 −40～40 mm 内<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"在三级装配中选取一个子体\">在三级装配中选取一个子体<\/h2>\n<ol type=\"1\">\n<li>按 <a href=\"../p0-e03c/verification.md\">E03C<\/a> 连续切分。首件有三个体，第二件有两个体。保留源部件。<\/li>\n<li>新建 Middle，在“创建实例”中从模型选择原装配，整体上移 11 mm。再建 Top，引用 Middle，绕 Z 轴旋转 90°，上移 13 mm。两次切分均在独立实例上完成。<\/li>\n<li>在 Top 创建 NestedTip。选模型实例后中键完成，开启局部区域选择。在五个体中只点首件最上层，确认其余体未选中。切换到源区域会清空选择，需重新选择。<\/li>\n<li>保存重开并构建。仍有五个体，NestedTip 只含一个体。以局部质心 (20, 0, 42) mm 为起点，顶层质心应为 (0, 20, 66) mm，体积为 14400 mm³。对照 MCP 读出的顶层实例、叶实例、源部件和切分引用，确认没有因编号变化而串到另一个实例。<\/li>\n<\/ol>\n<h2 id=\"证据和限制\">证据和限制<\/h2>\n<p>参照 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-setconcset.htm\">Abaqus 几何集<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfilterstype.htm\">按对象类型筛选<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-asmconcpartition.htm\">装配切分<\/a>。本端仍先选实例，再选局部区域。维度筛选会保留已选区域，切换源区域和切分后区域会重置选择。多维几何集按维度写入 Gmsh。实体边界面、自由边和顶点的任意混选仍待补齐。<\/p>\n<p>复测分别使用真实点击巡览 part_ui_r07_regions 和 part_ui_r18_assembly。视频包含界面操作和 Qt 驱动的输入，网格节点、几何量与对象标识由测试程序回读。独立 stdio MCP 校验握手、工具清单、会话和对象数。隔离环境测试预检、幂等写入、过期版本与清理。工程数据检查使用 <code>ctest --test-dir build -R '^gmp_project_store$' --output-on-failure<\/code>。没有向求解队列新增作业。<\/p>\n<p>本轮未验客户旧库、改动源形状后的任意选区迁移、混维接触与跨实例载荷、材料轴传递、实际求解和双端实机一致性。不同几何体体积及质心重合时仍可能需要重新选区。<\/p>\n", "beams": "<h1 id=\"e03d--混合几何集与嵌套装配选体\">E03D · 混合几何集与嵌套装配选体<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"checks.txt\">定向测试与 MCP 记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 会话操作<\/a> · <a href=\"../CAE现有交互补齐清单.md\">剩余清单<\/a><\/p>\n<h2 id=\"工字梁的体和独立壳面\">工字梁的体和独立壳面<\/h2>\n<ol type=\"1\">\n<li>在部件模块将长 200 mm 的工字梁切分成三域，把上翼缘转成壳。保留腹板和下翼缘两个体。切换到属性模块，检查面筛选列出独立壳面。此时模型中只有实体截面，在壳面上不能直接选用。<\/li>\n<li>进入装配，创建独立实例。创建集，点选实例并中键完成。输入 SkinOnly，勾选“选择局部区域”，筛选“面”。在视口点选上翼缘，确认列表高亮，再按中键。该集只应引用一个独立壳面。实体的外表面不属于此筛选范围。<\/li>\n<li>再建 Hybrid，仍点选同一壳面。把筛选器改为“体”，按 Shift 点选腹板。返回“全部”，应看到两个选中项。切换到体筛选，按 Ctrl 点腹板减选，检查原来的壳面仍被选中。再加回腹板，中键完成。<\/li>\n<li>构建、保存、重开并再次构建。模型树中只有一项 Hybrid。核对以下物理组。面实体的上级体列表应为空，腹板质心的 Y 坐标应为 0。实际节点数随网格参数变化，验收时先检查成员和坐标。<\/li>\n<li>重复使用 Hybrid_faces 名称创建集，应提示重名。取消后确认原集仍在。回到属性模块，指派截面时在“选择区域”中选 Hybrid。体筛选只能取腹板，面筛选只能取上翼缘的独立壳面。SkinOnly 不得出现在体列表中。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>几何集<\/th>\n<th>构建后的物理组<\/th>\n<th>核对内容<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>SkinOnly<\/td>\n<td>SkinOnly<\/td>\n<td>一个独立壳面<\/td>\n<\/tr>\n<tr>\n<td>Hybrid<\/td>\n<td>Hybrid_faces<\/td>\n<td>与 SkinOnly 相同的面，节点 Y ≥ 40 mm<\/td>\n<\/tr>\n<tr>\n<td>Hybrid<\/td>\n<td>Hybrid_cells<\/td>\n<td>一个腹板体，节点 Y 在 −40～40 mm 内<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"在三级装配中选取一个子体\">在三级装配中选取一个子体<\/h2>\n<ol type=\"1\">\n<li>按 <a href=\"../p0-e03c/verification.md\">E03C<\/a> 连续切分。首件有三个体，第二件有两个体。保留源部件。<\/li>\n<li>新建 Middle，在“创建实例”中从模型选择原装配，整体上移 11 mm。再建 Top，引用 Middle，绕 Z 轴旋转 90°，上移 13 mm。两次切分均在独立实例上完成。<\/li>\n<li>在 Top 创建 NestedTip。选模型实例后中键完成，开启局部区域选择。在五个体中只点首件最上层，确认其余体未选中。切换到源区域会清空选择，需重新选择。<\/li>\n<li>保存重开并构建。仍有五个体，NestedTip 只含一个体。以局部质心 (20, 0, 42) mm 为起点，顶层质心应为 (0, 20, 66) mm，体积为 14400 mm³。对照 MCP 读出的顶层实例、叶实例、源部件和切分引用，确认没有因编号变化而串到另一个实例。<\/li>\n<\/ol>\n<h2 id=\"证据和限制\">证据和限制<\/h2>\n<p>参照 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-setconcset.htm\">Abaqus 几何集<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfilterstype.htm\">按对象类型筛选<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-asmconcpartition.htm\">装配切分<\/a>。本端仍先选实例，再选局部区域。维度筛选会保留已选区域，切换源区域和切分后区域会重置选择。多维几何集按维度写入 Gmsh。实体边界面、自由边和顶点的任意混选仍待补齐。<\/p>\n<p>复测分别使用真实点击巡览 part_ui_r07_regions 和 part_ui_r18_assembly。视频包含界面操作和 Qt 驱动的输入，网格节点、几何量与对象标识由测试程序回读。独立 stdio MCP 校验握手、工具清单、会话和对象数。隔离环境测试预检、幂等写入、过期版本与清理。工程数据检查使用 <code>ctest --test-dir build -R '^gmp_project_store$' --output-on-failure<\/code>。没有向求解队列新增作业。<\/p>\n<p>本轮未验客户旧库、改动源形状后的任意选区迁移、混维接触与跨实例载荷、材料轴传递、实际求解和双端实机一致性。不同几何体体积及质心重合时仍可能需要重新选区。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -8563,7 +8563,7 @@ QVariantList MainWindow::assembly_instance_specs(QVariantList* sets) const {
     if (sets && instance.kind == "Selections" && instance.params.value("type") == "InstanceSet") {
       auto fields = instance.params;
       fields["name"] = instance.name;
-      sets->append(fields);
+      sets->append(assemblyGroupSpecs(fields));
     }
     if (instance.kind != "Assembly") {
       continue;
@@ -8583,8 +8583,7 @@ QVariantList MainWindow::assembly_instance_specs(QVariantList* sets) const {
       }
       spec.insert("source_path", part.params.value("brep").toString());
       spec.insert("source_id", part.id);
-      spec.insert("source_regions", part.params.value(
-          part.params.value("region_dim", 3).toInt() == 3 ? "cell_groups" : "region_groups"));
+      assemblySourceRegions(spec, part.params);
       break;
     }
     specs.append(spec);

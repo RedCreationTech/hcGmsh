@@ -5444,14 +5444,21 @@ class PartOperations final : public QWidget {
     // regions.
     for (auto row : rows(root("Selections"))) {
       auto d = dataOf(row);
-      if (d["type"] != "InstanceSet" || d["group_dim"].toInt() != regionDim)
+      if (d["type"] != "InstanceSet")
         continue;
-      auto parts = d["region_parts"].toMap(),
-           subsets = d["instance_regions"].toMap();
+      auto parts = d["region_parts"].toMap();
+      // One geometry set can contain free faces and solids. A section
+      // assignment must see only the subset compatible with its topology.
+      const auto dims = d["regions_by_dim"].toMap();
+      auto subsets = dims.value(QString::number(regionDim)).toMap();
+      if (dims.empty() && d["group_dim"].toInt() == regionDim)
+        subsets = d["instance_regions"].toMap();
+      if (subsets.empty())
+        continue;
       QStringList refs;
       bool stale = false;
       for (const auto &id : d["instance_ids"].toStringList()) {
-        if (parts.value(id) != owner)
+        if (parts.value(id) != owner || !subsets.contains(id))
           continue;
         auto member = w->model_tree_adapter_->item_for_id(core::ObjectId(id));
         if (!member || dataOf(member)["part"] != part()->text(0) ||
@@ -5462,8 +5469,11 @@ class PartOperations final : public QWidget {
       refs.removeDuplicates();
       if (refs.isEmpty())
         continue;
+      auto label = row->text(0);
+      if (!dims.empty())
+        label += regionDim == 3 ? " · 仅体" : " · 仅面";
       auto item =
-          new QListWidgetItem(row->text(0) + " · 源部件区域（所有实例）", list);
+          new QListWidgetItem(label + " · 源部件区域（所有实例）", list);
       item->setData(Qt::UserRole, refs);
       item->setToolTip(refs.join(", "));
       for (const auto &g : refs)

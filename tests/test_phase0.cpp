@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 #include <vector>
 
+#include "../src/AssemblySources.h"
 #include "../src/CaeModelTransfer.h"
 #include "../src/SketchSpline.h"
 #include "../src/SketchJunctions.h"
@@ -1548,6 +1549,48 @@ void test_unit_display_contract(TestContext& test) {
 void test_project_store_contract(TestContext& test) {
   gmp::ProjectStore store;
   QTemporaryDir workspace;
+
+  // A geometry set may span different source instances and dimensions.
+  // Keep one selection in storage and expand only for assembly meshing.
+  {
+    gmp::ProjectData original, restored;
+    original.model_roots = {"Selections"};
+    gmp::ProjectModelEntry selection;
+    selection.kind = "Selections";
+    selection.id = "mixed-selection";
+    selection.name = "Hybrid";
+    const QVariantMap faces{{"plate", QStringList{"Top", "Bottom"}}};
+    const QVariantMap cells{{"frame", QStringList{"Web@cell:1:12:1:3:6"}}};
+    selection.params = {{"type", "InstanceSet"}, {"group_dim", -1},
+                        {"instance_ids", QStringList{"plate", "frame"}},
+                        {"region_parts", QVariantMap{{"plate", "P"}, {"frame", "F"}}},
+                        {"regions_by_dim", QVariantMap{{"2", faces}, {"3", cells}}}};
+    original.model_entries = {selection};
+    const auto path = workspace.filePath("hybrid.gmp.yaml");
+    QString error;
+    test.expect(store.save_file(path, original, &error) &&
+                    store.load_file(path, &restored, &error) &&
+                    restored.model_entries.size() == 1,
+                "round trip mixed assembly geometry set");
+    const auto entry = restored.model_entries.value(0);
+    auto fields = entry.params;
+    fields["name"] = entry.name;
+    const auto groups = gmp::assemblyGroupSpecs(fields);
+    test.expect(groups.size() == 2, "two mixed assembly groups");
+    for (int i : {0, 1}) {
+      const auto spec = groups.value(i).toMap();
+      const auto expected = i ? faces : cells;
+      const auto id = expected.firstKey();
+      test.expect(spec.value("name") == (i ? "Hybrid_faces" : "Hybrid_cells") &&
+                      spec.value("group_dim").toInt() == 3 - i &&
+                      spec.value("instance_ids").toStringList() == QStringList{id} &&
+                      spec.value("instance_regions").toMap().value(id).toStringList() ==
+                          expected.value(id).toStringList() &&
+                      spec.value("region_parts").toMap().value(id) == (i ? "P" : "F") &&
+                      gmp::assemblyGroupSpecs(spec) == QVariantList{spec},
+                  "mixed set must not leak references into the other dimension");
+    }
+  }
 
   // A join may have several direct parents. Ambiguity in any branch
   // must survive deduplication and another save/reopen.

@@ -2526,6 +2526,99 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(840);
         mcpCheck();
         mcpWrite(id, 48, 1);
+        mark("新建中间模型，引用已连续切分的两个实例，上移 11 mm");
+        auto subassembly = [&](QString name, QString original, double lift,
+                               double angle) {
+          button("caeModels");
+          button("createModel");
+          qobject_cast<QLineEdit *>(formChild("modelName"))->setText(name);
+          button("caeOK");
+          wait(750);
+          button("caeClose");
+          module_tabs_->setCurrentIndex(5);
+          wait();
+          button("instanceCreate");
+          button("fromModels");
+          auto list = qobject_cast<QListWidget *>(formChild("instanceParts"));
+          auto matches = list->findItems(original, Qt::MatchExactly);
+          check(matches.size() == 1, "reference " + original);
+          click(list->viewport(),
+                list->visualItemRect(matches.first()).center());
+          wait(670);
+          group();
+          numeric("translate_z", lift);
+          if (angle)
+            numeric("rotate_z", angle);
+          button("instanceOk");
+          check(count() == 1 && data(0)["type"] == "ModelInstance",
+                "nested member");
+        };
+        subassembly("Middle", active_model_name_, 11, 0);
+        mark("顶层再引用中间模型，绕 Z 旋转 90°，上移 13 mm");
+        subassembly("Top", "Middle", 13, 90);
+        const auto outer = key(item(0));
+        mark("创建顶层集，视口选中首件最上层，五个子体仅选其一");
+        button("instanceSet");
+        pick(0, 20, 72);
+        doneTool();
+        button("instanceLocal");
+        auto nestedCells =
+            qobject_cast<QListWidget *>(formChild("instanceCells"));
+        check(nestedCells->count() == 5, "five cells");
+        pick(0, 20, 72);
+        check(nestedCells->selectedItems().size() == 1,
+              "nested selection " + hint());
+        const auto ref = nestedCells->selectedItems()
+                             .first()
+                             ->data(Qt::UserRole + 1)
+                             .toString();
+        check(ref.contains(first + "/") && ref.contains("@cell:2:"),
+              "wrong ancestor " + ref);
+        qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+            ->setText("NestedTip");
+        wait(960);
+        doneTool();
+        auto verifyTip = [&] {
+          button("instanceBuild");
+          gmsh::vectorpair all;
+          gmsh::model::getEntities(all, 3);
+          check(all.size() == 5, "nested build " + hint());
+          gmsh::model::getPhysicalGroups(all, 3);
+          int found = 0;
+          for (auto [dim, tag] : all) {
+            std::string name;
+            gmsh::model::getPhysicalName(dim, tag, name);
+            if (name != "NestedTip")
+              continue;
+            std::vector<int> members;
+            gmsh::model::getEntitiesForPhysicalGroup(dim, tag, members);
+            check(members.size() == 1, "nested group size");
+            double x, y, z, volume;
+            gmsh::model::occ::getCenterOfMass(dim, members.front(), x, y, z);
+            gmsh::model::occ::getMass(dim, members.front(), volume);
+            check(
+                std::abs(x) < 1e-6 && std::abs(y - 20) < 1e-6 &&
+                    std::abs(z - 66) < 1e-6 && std::abs(volume - 14400) < 1e-5,
+                "nested centroid " + QString("%1 %2 %3").arg(x).arg(y).arg(z));
+            found++;
+          }
+          check(found == 1, "NestedTip physical group");
+          auto rows = find_root_item("Selections");
+          check(rows->childCount() == 1 &&
+                    rpcFields("Selections",
+                              key(rows->child(0)))["instance_regions"]
+                            .toObject()
+                            .value(outer)
+                            .toArray() == QJsonArray{ref},
+                "nested MCP identity");
+        };
+        verifyTip();
+        mark("重开并构建，核对顶层单体质心 (0, 20, 66) mm 与 MCP 引用");
+        reload("nested-cut");
+        verifyTip();
+        qInfo("E03D PASS three levels five solids, selected one with volume "
+              "14400 centre 0 20 66, reopen MCP");
+        mcpCheck();
         qInfo("part_ui_r18_assembly PASS");
         return;
       }
@@ -3968,6 +4061,210 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 "solid section offered on shell");
           wait(650);
           button("opCancel");
+          mark("装配混合工字梁，筛选独立壳面，视口点选上翼缘建立 SkinOnly");
+          beginInstance();
+          button("instanceIndependent");
+          button("instanceOk");
+          check(instances()->childCount() == 1, "mixed instance");
+          auto member = key(instances()->child(0));
+          auto openMixed = [&](QString name) {
+            button("instanceSet");
+            click(surface, assemblyPoint(30, 45, 100));
+            wait(550);
+            doneTool();
+            field("instanceSetName", name);
+            button("instanceLocal");
+            auto list =
+                qobject_cast<QListWidget *>(formChild("instanceRegions"));
+            check(list->count() == faces.size() + 2,
+                  "mixed rows " + QString::number(list->count()));
+            choice("instanceRegionFilter", 2);
+            for (int i = 0; i < list->count(); ++i)
+              check(list->item(i)->isHidden() == (i < 2), "face filter");
+            click(surface, assemblyPoint(30, 45, 100));
+            wait(880);
+            check(list->selectedItems().size() == 1 &&
+                      faces.contains(list->selectedItems()
+                                         .first()
+                                         ->data(Qt::UserRole + 1)
+                                         .toString()),
+                  "assembly face pick");
+            return list;
+          };
+          auto skin = openMixed("SkinOnly")
+                          ->selectedItems()
+                          .first()
+                          ->data(Qt::UserRole + 1)
+                          .toString();
+          doneTool();
+          auto lastSet = [&]() {
+            auto sets = find_root_item("Selections");
+            return rpcFields("Selections",
+                             key(sets->child(sets->childCount() - 1)));
+          };
+          auto face = lastSet();
+          check(face["group_dim"].toInt() == 2 &&
+                    face["instance_regions"].toObject()[member].toArray() ==
+                        QJsonArray{skin},
+                "MCP face-only");
+          mark("同一集合保留壳面，改筛体，Shift 加选腹板，返回全部查看选中项");
+          auto mixedList = openMixed("Hybrid");
+          choice("instanceRegionFilter", 1);
+          auto addAt = [&](Qt::KeyboardModifiers mods) {
+            auto where = assemblyPoint(5, 0, 100);
+            auto global = surface->mapToGlobal(where);
+            pointer = mapFromGlobal(global);
+            for (auto type :
+                 {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+              QMouseEvent e(type, where, global, Qt::LeftButton,
+                            type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                             : Qt::NoButton,
+                            mods);
+              QApplication::sendEvent(surface, &e);
+            }
+            wait(760);
+          };
+          addAt(Qt::ShiftModifier);
+          choice("instanceRegionFilter", 0);
+          auto chosen = [&] {
+            QSet<QString> ids;
+            for (auto item : mixedList->selectedItems())
+              ids << item->data(Qt::UserRole + 1).toString();
+            return ids;
+          };
+          check(chosen() == QSet<QString>{skin, web},
+                "mixed selection " + QStringList(chosen().values()).join(",") +
+                    " expected " + web);
+          mark("Ctrl 减选腹板再加回，中键完成，确认模型树中仅建立一个 Hybrid");
+          choice("instanceRegionFilter", 1);
+          addAt(Qt::ControlModifier);
+          choice("instanceRegionFilter", 0);
+          check(chosen() == QSet<QString>{skin}, "remove solid only");
+          choice("instanceRegionFilter", 1);
+          addAt(Qt::ShiftModifier);
+          choice("instanceRegionFilter", 0);
+          check(chosen() == QSet<QString>{skin, web}, "restore solid");
+          doneTool();
+          auto checkMixed = [&] {
+            auto selected = lastSet();
+            auto dims = selected["regions_by_dim"].toObject();
+            check(selected["group_name"] == "Hybrid" && dims.size() == 2 &&
+                      dims["2"].toObject()[member].toArray() ==
+                          QJsonArray{skin} &&
+                      dims["3"].toObject()[member].toArray() == QJsonArray{web},
+                  "MCP mixed " +
+                      QString::fromUtf8(QJsonDocument(selected).toJson(
+                          QJsonDocument::Compact)));
+            button("instanceBuild");
+            gmsh::vectorpair groups;
+            gmsh::model::getPhysicalGroups(groups);
+            int faceTag = -1, other = -1, solid = -1;
+            for (auto [dim, tag] : groups) {
+              std::string name;
+              gmsh::model::getPhysicalName(dim, tag, name);
+              if (name != "SkinOnly" && name != "Hybrid_faces" &&
+                  name != "Hybrid_cells")
+                continue;
+              std::vector<int> ids;
+              gmsh::model::getEntitiesForPhysicalGroup(dim, tag, ids);
+              check(ids.size() == 1, "one mixed member");
+              if (name == "Hybrid_cells") {
+                check(dim == 3, "mixed solid dim");
+                solid = ids[0];
+                double x, y, z;
+                gmsh::model::occ::getCenterOfMass(dim, solid, x, y, z);
+                check(std::abs(y) < 1.e-6, "not web");
+              } else {
+                check(dim == 2, "mixed shell dim");
+                (name == "SkinOnly" ? faceTag : other) = ids[0];
+                std::vector<int> parents, children;
+                gmsh::model::getAdjacencies(2, ids[0], parents, children);
+                check(parents.empty(), "solid wall leaked");
+              }
+            }
+            check(faceTag > 0 && faceTag == other && solid > 0,
+                  "physical groups " +
+                      findChild<QLabel *>("assemblyHint")->text());
+            qInfo() << "E03D PASS mixed assembly solid and free shell MCP"
+                    << solid << faceTag;
+          };
+          checkMixed();
+          mark("保存重开，核对独立壳面与腹板的装配物理组及 MCP 引用");
+          reload("mixed-set");
+          module_tabs_->setCurrentIndex(5);
+          wait(760);
+          checkMixed();
+          gmsh::model::mesh::generate(3);
+          gmsh::vectorpair mixedGroups;
+          gmsh::model::getPhysicalGroups(mixedGroups);
+          int verified = 0;
+          for (auto [dim, tag] : mixedGroups) {
+            std::string name;
+            gmsh::model::getPhysicalName(dim, tag, name);
+            if (name != "Hybrid_faces" && name != "Hybrid_cells")
+              continue;
+            std::vector<std::size_t> nodes;
+            std::vector<double> coords;
+            gmsh::model::mesh::getNodesForPhysicalGroup(dim, tag, nodes,
+                                                        coords);
+            check(!nodes.empty(), "empty mixed mesh");
+            for (size_t i = 1; i < coords.size(); i += 3)
+              check(dim == 2 ? coords[i] >= 39.99
+                             : std::abs(coords[i]) <= 40.01,
+                    "mixed nodes");
+            ++verified;
+            qInfo() << "E03D PASS mixed mesh" << QString::fromStdString(name)
+                    << nodes.size();
+          }
+          check(verified == 2, "mesh regions");
+          mcpCheck();
+          mark("拒绝与 Hybrid_faces 重名的集合，取消后核对既有引用不变");
+          openMixed("Hybrid_faces");
+          button("instanceOk");
+          check(
+              findChild<QLabel *>("assemblyHint")->text().contains("重复") ||
+                  findChild<QLabel *>("assemblyHint")->text().contains("重名"),
+              "duplicate group " + findChild<QLabel *>("assemblyHint")->text());
+          button("instanceCancel");
+          check(lastSet()["group_name"] == "Hybrid",
+                "collision changed existing");
+          mark("属性 → 截面指派，选择 Hybrid 的体区域，仅列腹板和实体截面");
+          model_tree_->setCurrentItem(part());
+          module_tabs_->setCurrentIndex(2);
+          wait(750);
+          auto projectSet = [&](int index, QString expected) {
+            button("assignSection");
+            choice("regionTopology", index);
+            button("chooseSets");
+            auto refs = qobject_cast<QListWidget *>(formChild("regionSets"));
+            auto entries = refs->findItems("Hybrid", Qt::MatchStartsWith);
+            check(entries.size() == 1 &&
+                      entries.first()->data(Qt::UserRole).toStringList() ==
+                          QStringList{expected} &&
+                      (entries.first()->flags() & Qt::ItemIsEnabled),
+                  "filtered section " + expected);
+            check(refs->findItems("SkinOnly", Qt::MatchStartsWith).size() ==
+                      index,
+                  "skin in wrong dimension");
+            refs->scrollToItem(entries.first());
+            wait(350);
+            click(refs->viewport(),
+                  refs->visualItemRect(entries.first()).center());
+            wait(850);
+            button("chooseSetOk");
+            auto sections =
+                qobject_cast<QComboBox *>(formChild("assignChoice"));
+            check(index ? sections->count() == 0 : sections->count() > 0,
+                  "wrong sections");
+            wait(890);
+            button("opCancel");
+          };
+          projectSet(0, web);
+          mark("切换到面区域，只取 Hybrid 的上翼缘壳面，隐藏实体截面");
+          projectSet(1, skin);
+          qInfo("E03D PASS duplicate physical name rollback and property scope "
+                "filtering");
+          mark("返回三体工字梁副本，再验证两个实例的腹板集合");
           check(load_project(backup), "restore solid");
           model_tree_->setCurrentItem(part());
           wait(650);

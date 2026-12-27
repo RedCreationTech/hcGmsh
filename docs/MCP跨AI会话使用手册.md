@@ -78,6 +78,14 @@
 
 [R19 补充示例](p0-r19b/verification.md) 的 TwinWeb 包含两个腹板，映射到同一源部件的一条指派。整实例集没有 `instance_regions` 字段。读到局部集但成员缺失时应提示复核，不要推断为整个实例。圆柱壳按度保存转角，三维样条梁保留参考向量。无需新增工具或修改 MCP 客户端配置。
 
+**混合几何集与嵌套选体（E03D）**　用[实录和复测步骤](p0-e03d/verification.md)创建 Hybrid 或 NestedTip，保存重开后可直接使用以下提示。
+
+> 查询当前会话和版本。只读调用 cae_model_read，分别读取 Selections、Assembly 和 Parts。找到 Hybrid 后，按实例标识列出 regions_by_dim 中“2”的壳面和“3”的实体。检查同一零件的 shell_groups 和 cell_groups，报告悬空引用。查找 SkinOnly，核对它与 Hybrid 的面是否一致。若当前模型是 Top，改查 NestedTip。报告顶层实例、分层引用路径和选中项数，不要把切分标识当作 Gmsh 实体编号。不要修改工程或提交作业。
+
+- 读取时先检查 `params.regions_by_dim`。混合集的 `group_dim` 为 −1，各维度分别保存“实例 ID → 区域名列表”。构建时投影为 Hybrid_faces 与 Hybrid_cells。两种维度可以来自不同实例，不能假定成员相同。
+- 单一维度继续使用 `instance_regions`。壳面属于混合部件时读 `shell_groups`。嵌套选区通过实例和部件 ID 路径定位，`@cell:` 后是切分识别信息。直接比对完整引用，不能只取最后一个区域名。读不到其他模型的源部件时标为待核，切换模型后重新获取会话。
+- 既无分维度字段又无局部区域字段时，按完整实例集处理。对一个已声明的局部集，若任一成员缺失应报告异常，不能自行扩大到整个实例。
+
 集合记录表示成员关系，实际物理组要在构建装配后核对。材料重绑需从属性模块确认，同一截面的多处指派会一起更新。[本轮自测](p0-r19/verification.md)覆盖集成员与梁轴读回、独立进程只读测试及隔离会话材料写入。沿用既有接口，未增加视口点选命令。
 
 **面上加工与装配切分。** 用 `cae_session_get` 确认当前模型和版本，再通过 `cae_model_read` 核对 Features 中的 `machining_targets`、`distance`、`reverse_depth`、`profile_mode`，以及 Assembly 中独立实例的 `instance_planes`。负深度表示沿草图法向反向加工。撤销、重开或重新生成后请重新读回标识与版本。见 [R18 复验](p0-r18/verification.md)。本轮沿用现有接口，未新增代替鼠标拾取或生成几何的 MCP 指令。
