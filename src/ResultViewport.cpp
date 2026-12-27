@@ -729,7 +729,11 @@ void ResultViewport::update_vector_tab() {
           .arg(key)
           .arg(sample));
 
-  if (host_->deform_vector_ && host_->vector_auto_sync_deform_ &&
+  // Visualization selects the ODB displacement independently of the vector
+  // inspector. Rebuilding that list must not replace U with e.g. RF.
+  const bool odb = host_->mode_ == VtkViewer::DataMode::Exodus &&
+                   host_->property("caeOdbSource").toBool();
+  if (!odb && host_->deform_vector_ && host_->vector_auto_sync_deform_ &&
       host_->vector_auto_sync_deform_->isChecked()) {
     host_->deform_vector_->blockSignals(true);
     const int deform_index = host_->deform_vector_->findText(name);
@@ -1306,6 +1310,9 @@ void ResultViewport::update_vector_list() {
   if (!current.isEmpty()) {
     select_idx = host_->deform_vector_->findData(current);
   }
+  if (select_idx < 0 && host_->property("caeOdbSource").toBool()) {
+    select_idx = host_->deform_vector_->findData("U");
+  }
   if (select_idx < 0) {
     select_idx = best_index;
   }
@@ -1526,6 +1533,10 @@ void ResultViewport::refresh_time_only() {
   if (host_->deform_enable_->isChecked() && host_->warp_filter_ &&
       !host_->time_steps_.empty()) {
     const double t = host_->time_steps_[host_->time_slider_->value()];
+    // A moving basis can become singular and recover on the next frame.
+    // Rebind the world vector before a warp reads the new frame.
+    if (auto g = ComplexGeometry::SafeDownCast(host_->geom_); g && g->movingFrame)
+      update_deformation_pipeline();
     host_->warp_filter_->UpdateTimeStep(t);
   }
   // 时间步变化后场数据已更新，必须重算当前数组范围并刷新映射，

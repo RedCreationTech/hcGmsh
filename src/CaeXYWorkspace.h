@@ -1,5 +1,5 @@
 #pragma once
-#include "CaeTensorSymbols.h"
+#include "CaeMovingFrame.h"
 #include "CaeXYCurve.h"
 #include "CaeXYLayout.h"
 #include <QFont>
@@ -76,12 +76,9 @@ class CaeXYWorkspace final : public QObject {
   struct Transform {
     QString name;
     tensor::Target target;
+    bool includeDeformation = true;
   };
   QMap<QString, Transform> displayFrames;
-  struct SessionFrame {
-    std::array<double, 3> origin;
-    tensor::Basis basis;
-  };
   QMap<QString, QMap<QString, SessionFrame>> sessionFrames;
   QPointer<QDialog> resultDialog;
   QMap<QString, history::ComplexSamples> liveComplex;

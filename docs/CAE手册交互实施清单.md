@@ -16,6 +16,7 @@
 | A10 | P1 [复数结果](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-resconceptcomplex.htm) · [复数形式](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-rescomplexform.htm) | 场输出 → 符号变量，选择带星号的张量。在结果选项中切换复数形式，播放谐波动画后恢复。 | [E06T 复测](p0-e06t/verification.md) · 幅值方向与包络双端待验 |
 | A11 | P1 [结果坐标变换](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-restransform.htm) | 结果 → 选项 → 变换，按名称筛选直角坐标系，应用后检查张量分量与主轴。 | [E06U 复测](p0-e06u/verification.md) · 模拟接口，真实 ODB、节点和随动变换待验 |
 | A12 | P1 [创建固定坐标系](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-rescsysfixed.htm) | 工具 → 坐标系 → 创建，输入三点或拾取节点，在结果选项切换坐标系。放大后拾取仍按真实位移。 | [E06V 复测](p0-e06v/verification.md) · 模拟接口，真实 ODB、节点局部方向及随动轴待验 |
+| A13 | P1 [创建随动坐标系](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ResCsys-sb.htm) | 选择跟随三个节点、圆弧上的三个节点或单个节点。结果选项切换变形影响，核对显示和运算的比例。 | [E06W 复测](p0-e06w/verification.md) · 模拟实数场，真实 ODB、相对运动及曲线坐标待验 |
 
 ## 后续核验范围
 

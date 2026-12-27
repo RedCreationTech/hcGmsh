@@ -117,6 +117,11 @@ int ComplexGeometry::RequestCompositeData(vtkInformation *request,
     return 0;
   auto surface = vtkPolyData::GetData(out);
 #ifdef GMP_ENABLE_GMSH_GUI
+  if (movingFrame) {
+    const auto pose =
+        movingFrame->locate(surface, includeDeformation ? 1. : 0., false);
+    displayAxes = pose ? tensor::Target(pose->basis) : std::nullopt;
+  }
   tensor::transformSurface(surface, displayAxes);
 #endif
   auto collect = [&](vtkDataSetAttributes *fields, QString prefix) {

@@ -132,6 +132,7 @@ void CaeViewports::drawScale(VtkViewer *v) {
   v->scalar_bar_->SetLookupTable(plot.colors);
   v->scalar_bar_->SetNumberOfLabels(hi > lo ? 5 : 1);
   plot.mapper->Update();
+  refreshCoordinateSystem(v, harmonic ? 1. : factor);
   drawSymbols(v);
   if (v->outline_filter_)
     v->outline_filter_->SetInputData(plot.mapper->GetInput());
@@ -147,6 +148,7 @@ void CaeViewports::restoreScale(VtkViewer *v) {
   v->scalar_bar_->SetNumberOfLabels(v->lut_->GetNumberOfTableValues() == 1 ? 1
                                                                            : 5);
   v->mapper_->Update();
+  refreshCoordinateSystem(v);
   drawSymbols(v);
   v->update_scene_extras();
   v->renderer_->ResetCameraClippingRange();
@@ -175,28 +177,42 @@ void CaeViewports::watchScale(VtkViewer *v) {
             auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
             if (!geometry || !repo)
               return;
+            v->setProperty("caeOdbSource",
+                           odbFiles.contains(v->current_file()));
             geometry->form = repo->numericForm();
-            geometry->displayAxes =
-                repo->displayFrames.value(v->current_file()).target;
+            auto configure = [v, repo](ComplexGeometry *geometry) {
+              const auto source = v->current_file();
+              const auto selection = repo->displayFrames.value(source);
+              const auto frame =
+                  repo->sessionFrames.value(source).value(selection.name);
+              geometry->displayAxes = selection.target;
+              geometry->includeDeformation = selection.includeDeformation;
+              geometry->movingFrame.reset();
+              if (frame.motion != SessionFrame::Fixed)
+                geometry->movingFrame = frame;
+            };
+            configure(geometry);
             if (binding)
               return;
             binding = connect(
                 repo, &CaeXYWorkspace::numericFormChanged, v,
-                [this, v, repo, systemName = QString{}]() mutable {
+                [this, v, repo, configure, systemName = QString{}]() mutable {
                   auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
                   if (!geometry || v->mode_ != VtkViewer::DataMode::Exodus)
                     return;
                   const auto selection =
                       repo->displayFrames.value(v->current_file());
                   const bool changed =
-                      geometry->displayAxes != selection.target;
-                  if (changed || systemName != selection.name) {
+                      geometry->movingFrame.has_value() ||
+                      geometry->displayAxes != selection.target ||
+                      systemName != selection.name;
+                  if (!hasComplex(v) && !changed)
+                    return;
+                  if (systemName != selection.name) {
                     showCoordinateSystem(v, selection.name);
                     systemName = selection.name;
                   }
-                  if (!hasComplex(v) && !changed)
-                    return;
-                  geometry->displayAxes = selection.target;
+                  configure(geometry);
                   geometry->form = repo->numericForm();
                   geometry->Modified();
                   v->update_pipeline();
@@ -215,6 +231,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
                 });
           });
   connect(v, &QObject::destroyed, this, [this, v] {
+    visibleSystems.remove(v);
     coordinateActors.remove(v);
     scaled.remove(v);
     symbolSpecs.remove(v);
@@ -223,6 +240,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
     originalProperties.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
+    visibleSystems.remove(v);
     if (auto axes = coordinateActors.take(v))
       v->renderer_->RemoveViewProp(axes);
     if (scaled.contains(v))
@@ -237,21 +255,32 @@ void CaeViewports::watchScale(VtkViewer *v) {
     removeSymbols(v);
     symbolSpecs.remove(v);
   });
+  connect(v, &VtkViewer::result_data_changed, this, [this, v] {
+    if (!scaled.contains(v))
+      refreshCoordinateSystem(v);
+  });
   auto refreshScale = [this, v] {
     if (changingPlot)
       return;
-    if (scaling && movieActive && !seeking && scaled.contains(v))
-      drawScale(v);
-    else if (!scaled.contains(v) && symbolSpecs.value(v).plots) {
-      drawSymbols(v);
-      v->render_window_->Render();
+    if (scaled.contains(v)) {
+      if (scaling && movieActive && !seeking)
+        drawScale(v);
+      return;
     }
+    if (coordinateActors.contains(v))
+      refreshCoordinateSystem(v);
+    if (symbolSpecs.value(v).plots)
+      drawSymbols(v);
+    if (coordinateActors.contains(v) || symbolSpecs.value(v).plots)
+      v->render_window_->Render();
   };
   connect(v->array_combo_, &QComboBox::currentIndexChanged, this, refreshScale);
   connect(v->deform_enable_, &QCheckBox::toggled, this,
           [this, v, refreshScale](bool on) {
-            if (changingPlot || busy)
+            if (changingPlot || busy) {
+              refreshCoordinateSystem(v);
               return;
+            }
             auto spec = symbolSpecs.value(v);
             if (spec.plots) {
               int flat = (spec.plots & UndeformedPlots) |

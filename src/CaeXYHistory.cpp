@@ -143,14 +143,18 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
   for (auto it = local.cbegin(); it != local.cend(); ++it) {
     if (saved.name == it.key())
       selected = axes.size();
-    axes.append(it->basis);
+    axes.append(it->reference.basis);
     systems->addItem(it.key());
     systems->item(systems->count() - 1)->setData(Qt::UserRole, it.key());
   }
+  auto include = new QCheckBox("包括变形影响（可用时）");
+  include->setObjectName("transformDeformation");
+  include->setChecked(saved.includeDeformation);
+  box->insertWidget(box->indexOf(systems) + 1, include);
   systems->setCurrentRow(selected);
   user->setChecked(saved.target.has_value());
   defaults->setChecked(!user->isChecked());
-  for (QWidget *control : QList<QWidget *>{filter, systems}) {
+  for (QWidget *control : QList<QWidget *>{filter, systems, include}) {
     control->setEnabled(user->isChecked());
     connect(user, &QRadioButton::toggled, control, &QWidget::setEnabled);
   }
@@ -203,7 +207,7 @@ void CaeXYWorkspace::resultOptions(const QVariantMap &database) {
         auto row = systems->currentRow();
         displayFrames[source] = {
             row ? systems->item(row)->data(Qt::UserRole).toString() : QString(),
-            axes.at(row)};
+            axes.at(row), include->isChecked()};
       } else
         displayFrames.remove(source);
     }

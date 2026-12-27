@@ -35,25 +35,50 @@ public:
 void CaeViewports::showCoordinateSystem(VtkViewer *v, const QString &name) {
   if (auto old = coordinateActors.take(v))
     v->renderer_->RemoveViewProp(old);
-  const auto frames = w->cae_xy_->sessionFrames.value(v->current_file());
-  if (frames.contains(name)) {
-    const auto &frame = frames.value(name);
-    vtkNew<vtkMatrix4x4> matrix;
-    for (int i = 0; i < 3; ++i) {
-      matrix->SetElement(i, 3, frame.origin[i]);
-      for (int j = 0; j < 3; ++j)
-        matrix->SetElement(i, j, frame.basis[j][i]);
-    }
+  visibleSystems.remove(v);
+  if (w->cae_xy_->sessionFrames.value(v->current_file()).contains(name)) {
+    visibleSystems.insert(v, name);
     vtkNew<vtkAxesActor> actor;
-    actor->SetUserMatrix(matrix);
     const double length = .16 * v->geom_->GetOutput()->GetLength();
     actor->SetTotalLength(length, length, length);
     actor->PickableOff();
     actor->UseBoundsOff();
     v->renderer_->AddViewProp(actor);
     coordinateActors[v] = actor.GetPointer();
+    refreshCoordinateSystem(v);
   }
   v->render_window_->Render();
+}
+
+void CaeViewports::refreshCoordinateSystem(VtkViewer *v, double factor) {
+  auto geom = ComplexGeometry::SafeDownCast(v->geom_);
+  if (!geom)
+    return;
+  if (v == w->viewer_) {
+    const QString warning = "当前帧随动坐标系不可用，结果按默认方向显示。";
+    if (geom->movingFrame && !geom->displayAxes)
+      w->statusBar()->showMessage(warning, 5000);
+    else if (w->statusBar()->currentMessage() == warning)
+      w->statusBar()->clearMessage();
+  }
+  auto actor = vtkAxesActor::SafeDownCast(coordinateActors.value(v));
+  if (!actor)
+    return;
+  const auto frame = w->cae_xy_->sessionFrames.value(v->current_file())
+                         .value(visibleSystems.value(v));
+  const auto scale =
+      v->deform_enable_->isChecked() ? factor * v->deform_scale_->value() : 0.;
+  auto pose = frame.locate(geom->GetOutput(), scale, true);
+  actor->SetVisibility(pose.has_value());
+  if (!pose)
+    return;
+  vtkNew<vtkMatrix4x4> matrix;
+  for (int i = 0; i < 3; ++i) {
+    matrix->SetElement(i, 3, pose->origin[i]);
+    for (int j = 0; j < 3; ++j)
+      matrix->SetElement(i, j, pose->basis[j][i]);
+  }
+  actor->SetUserMatrix(matrix);
 }
 
 void CaeViewports::createCoordinateSystem() {
@@ -93,8 +118,20 @@ void CaeViewports::createCoordinateSystem() {
   } while (used(name->text()));
   form->addRow("名称", name);
   auto fixed = new QRadioButton("固定坐标系");
+  fixed->setObjectName("axesFixed");
   fixed->setChecked(true);
   form->addRow("运动", fixed);
+  auto motion = new QButtonGroup(setup);
+  motion->addButton(fixed, SessionFrame::Fixed);
+  auto option = [&](SessionFrame::Motion id, QString label, QString key) {
+    auto r = new QRadioButton(label);
+    r->setObjectName(key);
+    motion->addButton(r, id);
+    form->addRow("", r);
+  };
+  option(SessionFrame::Three, "跟随三个节点", "axesThree");
+  option(SessionFrame::Circle, "跟随圆弧上的三个节点", "axesCircle");
+  option(SessionFrame::Single, "跟随单个节点", "axesSingle");
   auto kind = new QComboBox;
   kind->addItem("直角坐标系");
   form->addRow("类型", kind);
@@ -133,48 +170,61 @@ void CaeViewports::createCoordinateSystem() {
   connect(v, &VtkViewer::viewportSourceChanging, d, &QDialog::reject);
   connect(w->module_tabs_, &QTabBar::currentChanged, d, &QDialog::reject);
   auto points = std::make_shared<std::vector<Point>>();
+  auto frame = std::make_shared<SessionFrame>();
   auto advance = [=] {
     static const QStringList labels{"原点", "X 轴上的点", "XY 平面上的点"};
-    text->setText("选择节点或输入" + labels.at(points->size()));
+    bool fixedMode = frame->motion == SessionFrame::Fixed;
+    if (frame->motion == SessionFrame::Circle)
+      text->setText(
+          QString("选择圆弧上的第 %1 个节点").arg(points->size() + 1));
+    else if (frame->motion == SessionFrame::Single)
+      text->setText("选择随动坐标系的原点节点");
+    else
+      text->setText((fixedMode ? QString("选择节点或输入")
+                               : QString("在视口中选择节点作为")) +
+                    labels.at(points->size()));
     xyz->clear();
-    xyz->setFocus();
+    xyz->setVisible(fixedMode);
+    next->setVisible(fixedMode);
+    if (fixedMode)
+      xyz->setFocus();
     next->setText(points->size() == 2 ? "完成" : "下一步");
     error->hide();
   };
-  auto submit = [=](Point p) {
+  auto submit = [=](Point p, vtkIdType index) {
     if (v->current_file() != source || movieActive) {
       d->reject();
       return;
     }
-    if (points->empty()) {
+    const auto n = points->size();
+    if (!points->empty() && p == points->front()) {
+      warn("所选点不能与原点重合");
+      return;
+    }
+    frame->nodes[n] = index;
+    frame->rest[n] = p;
+    if (frame->motion != SessionFrame::Single && n < 2) {
       points->push_back(p);
       advance();
       return;
     }
-    const auto origin = points->front();
-    Point direction;
-    for (int i = 0; i < 3; ++i)
-      direction[i] = p[i] - origin[i];
-    auto length = vtkMath::Normalize(direction.data());
-    if (!std::isfinite(length) || length == 0.) {
-      warn("所选点不能与原点重合");
+    if (frame->motion == SessionFrame::Single)
+      frame->reference.origin = p;
+    else {
+      auto pose = SessionFrame::through(frame->rest,
+                                        frame->motion == SessionFrame::Circle);
+      if (!pose) {
+        warn("三点不能共线，请重新指定第三点");
+        return;
+      }
+      frame->reference = *pose;
+    }
+    if (!frame->locate(v->geom_->GetOutput(), 1., true)) {
+      warn("真实变形后三点共线或节点不可用，请重新选择");
       return;
     }
-    if (points->size() == 1) {
-      points->push_back(direction);
-      advance();
-      return;
-    }
-    tensor::Basis axes;
-    axes[0] = points->back();
-    vtkMath::Cross(axes[0].data(), direction.data(), axes[2].data());
-    if (vtkMath::Normalize(axes[2].data()) < 1.e-10) {
-      warn("三点不能共线，请重新指定 XY 平面上的点");
-      return;
-    }
-    vtkMath::Cross(axes[2].data(), axes[0].data(), axes[1].data());
     const auto id = name->text().trimmed();
-    repo->sessionFrames[source].insert(id, {origin, axes});
+    repo->sessionFrames[source].insert(id, *frame);
     showCoordinateSystem(v, id);
     w->statusBar()->showMessage(
         "已创建会话坐标系 " + id + "，可在结果选项中选择。", 4500);
@@ -186,6 +236,21 @@ void CaeViewports::createCoordinateSystem() {
       if (id.isEmpty() || used(id)) {
         warn("请填写不重复的坐标系名称");
         return;
+      }
+      frame->motion = static_cast<SessionFrame::Motion>(motion->checkedId());
+      if (frame->motion != SessionFrame::Fixed) {
+        auto geometry = ComplexGeometry::SafeDownCast(v->geom_);
+        if (geometry && (geometry->contains("P:U") ||
+                         (frame->motion == SessionFrame::Single &&
+                          geometry->contains("P:UR")))) {
+          warn("随动坐标系暂不支持复数位移或转角");
+          return;
+        }
+        auto u = ComplexGeometry::worldVector(v->geom_->GetOutput(), "U");
+        if (!u || u->GetNumberOfComponents() != 3) {
+          warn("随动坐标系需要三分量节点位移 U");
+          return;
+        }
       }
       setup->hide();
       prompt->show();
@@ -213,6 +278,10 @@ void CaeViewports::createCoordinateSystem() {
         }
         Point p;
         base->GetPoint(i, p.data());
+        if (frame->motion != SessionFrame::Fixed) {
+          submit(p, i);
+          return;
+        }
         // Pick on the rendered shape but define the system at unit scale.
         if (v->deform_enable_->isChecked()) {
           auto vector = v->deform_vector_->currentData().toString().toUtf8();
@@ -224,7 +293,7 @@ void CaeViewports::createCoordinateSystem() {
           for (int j = 0; j < 3; ++j)
             p[j] += u->GetComponent(i, j);
         }
-        submit(p);
+        submit(p, -1);
       };
       v->vtk_widget_->installEventFilter(d);
       advance();
@@ -243,7 +312,7 @@ void CaeViewports::createCoordinateSystem() {
         return;
       }
     }
-    submit(p);
+    submit(p, -1);
   });
   connect(back, &QPushButton::clicked, d, [=] {
     if (points->empty()) {
@@ -253,6 +322,7 @@ void CaeViewports::createCoordinateSystem() {
       back->hide();
       error->hide();
       setup->show();
+      next->show();
       next->setText("继续…");
       d->setWindowTitle("创建坐标系");
     } else {

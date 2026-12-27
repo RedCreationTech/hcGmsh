@@ -1361,6 +1361,8 @@ class CaeViewports final : public QObject {
 public:
   void createCoordinateSystem();
   void showCoordinateSystem(VtkViewer *v, const QString &name);
+  void refreshCoordinateSystem(VtkViewer *v, double factor = 1.);
+  QMap<VtkViewer *, QString> visibleSystems;
   QPointer<QDialog> coordinateDialog;
   QMap<VtkViewer *, vtkSmartPointer<vtkProp>> coordinateActors;
   // Temporary, read-only databases never become editable Jobs.

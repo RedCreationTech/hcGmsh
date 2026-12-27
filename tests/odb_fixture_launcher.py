@@ -107,6 +107,28 @@ def open_odb(path, readOnly):
             if "tensor_angles" in data:
                 add_tensors(f, instances, data["tensor_angles"][i], i+1, "Broken" in source.name and i == 4)
                 continue
+            if "rotation_degrees" in data:
+                rotations, reactions = [], []
+                for u in f.fieldOutputs["U"].values:
+                    index = data["instances"].index(u.instance.name)
+                    theta = data["rotation_degrees"][i]
+                    a = math.radians(theta or 0.) * (-1 if index else 1)
+                    x, y, z = next(n.coordinates for n in u.instance.nodes if n.label == u.nodeLabel)
+                    x -= 2.3*index
+                    c, s = math.cos(a), math.sin(a)
+                    dx, dy = (c-1)*x-s*y, s*x+(c-1)*y
+                    if theta is None and not index:
+                        dx, dy = y, -y
+                    u.dataDouble = (dx+.03*i, dy-.02*i, .01*i)
+                    common = dict(instance=u.instance, nodeLabel=u.nodeLabel, position="NODAL",
+                                  precision="DOUBLE_PRECISION")
+                    rotations.append(Obj(**common, dataDouble=(0., 0., a)))
+                    reactions.append(Obj(**common, dataDouble=(3., 4., -2.) if not index else (-1., 2., 1.)))
+                for name, vals in (("UR", rotations), ("RF", reactions)):
+                    f.fieldOutputs[name] = Obj(name=name, type="VECTOR", values=vals, isComplex=False,
+                                               componentLabels=tuple(name+n for n in "123"),
+                                               locations=[Obj(position="NODAL")])
+                continue
             reactions = []
             for u in f.fieldOutputs["U"].values:
                 a = (i + 1) * (1 + data["instances"].index(u.instance.name))

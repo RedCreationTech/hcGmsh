@@ -1,5 +1,5 @@
 #pragma once
-#include "CaeTensorSymbols.h"
+#include "CaeMovingFrame.h"
 #include <QHash>
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkSmartPointer.h>
@@ -14,6 +14,8 @@ public:
   using Form = history::NumericForm;
   Form form;
   tensor::Target displayAxes;
+  std::optional<SessionFrame> movingFrame;
+  bool includeDeformation = true;
   // Projected components are point data. The shape always uses world
   // vectors from the same frame, kept separate from the field selector.
   static int warpAssociation(vtkPolyData *frame, const char *name);

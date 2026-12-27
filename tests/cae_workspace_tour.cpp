@@ -31,6 +31,7 @@
 #include <cmath>
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
+#include <vtkAxesActor.h>
 #include <vtkCamera.h>
 #include <vtkCell.h>
 #include <vtkCellData.h>
@@ -42,9 +43,11 @@
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkGlyph3DMapper.h>
 #include <vtkLookupTable.h>
+#include <vtkMatrix4x4.h>
 #include <vtkMultiBlockDataSet.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
+#include <vtkPropCollection.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
@@ -120,7 +123,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "tensors",
                               "phasors",
                               "bases",
-                              "vectors"}[scenario],
+                              "vectors",
+                              "motion"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -152,7 +156,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 64   ? "E06V"
+      qInfo().noquote() << (scenario == 65   ? "E06W"
+                            : scenario == 64 ? "E06V"
                             : scenario == 63 ? "E06U"
                             : scenario == 62 ? "E06T"
                             : scenario == 61 ? "E06S"
@@ -592,7 +597,7 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 57 || scenario == 63 || scenario == 64) {
+  if (scenario == 57 || scenario == 63 || scenario == 64 || scenario == 65) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -623,7 +628,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 64   ? "/../docs/p0-e06v/vectors.odb.mock.json"
+        root + (scenario == 65   ? "/../docs/p0-e06w/motion.odb.mock.json"
+                : scenario == 64 ? "/../docs/p0-e06v/vectors.odb.mock.json"
                 : scenario == 63 ? "/../docs/p0-e06u/axes.odb.mock.json"
                                  : "/../docs/p0-e06o/demo.odb.mock.json");
     QString path = dir + "/模拟双实例.odb";
@@ -662,7 +668,7 @@ $EndElements
               QFile::copy(cached, dir + "/odb.e"),
           "read-only close");
     auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
-    if (scenario == 63 || scenario == 64) {
+    if (scenario == 63 || scenario == 64 || scenario == 65) {
       auto radio = [&](QString id) {
         auto b = get(id);
         click(b, {9, b->height() / 2});
@@ -677,7 +683,7 @@ $EndElements
         box->activated(i);
         wait();
       };
-      if (scenario == 64) {
+      if (scenario == 64 || scenario == 65) {
         mark("主变量选择节点位移 U。切到首帧，设置四倍变形显示");
         combo("caePrimaryField", primary->findData("P:U"));
         select("caeFrame", 0);
@@ -686,13 +692,15 @@ $EndElements
         qobject_cast<QDoubleSpinBox *>(get("caeScale"))->setValue(4);
         wait();
         button("caeBack");
-        mark("绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点");
+        mark(scenario == 65
+                 ? "绘图 → 符号 → 变形形状。选择反力 RF1，位移变量仍为 U"
+                 : "绘图 → 符号 → 变形形状。先看全局 U1 分量和箭头起点");
         action("symbolDeformed");
         combo("fieldType", 2);
         auto variables = qobject_cast<QComboBox *>(get("fieldVector"));
-        combo("fieldVector", variables->findData("U"));
+        combo("fieldVector", variables->findData(scenario == 65 ? "RF" : "U"));
         combo("fieldRefinement", 1);
-        QFile file(dir + "/vectors.csv");
+        QFile file(dir + (scenario == 65 ? "/motion.csv" : "/vectors.csv"));
         check(file.open(QIODevice::WriteOnly), "trace");
         QTextStream out(&file);
         out.setRealNumberPrecision(16);
@@ -725,7 +733,7 @@ $EndElements
                vals = fields->GetArray("SymbolValue");
           check(u && f && dirs && vals &&
                     viewer_->deform_vector_->currentData() == "U" &&
-                    viewer_->deform_scale_->value() == 4,
+                    (scenario == 65 || viewer_->deform_scale_->value() == 4),
                 stage + " vectors " +
                     viewer_->deform_vector_->currentData().toString() +
                     " scale " +
@@ -750,6 +758,190 @@ $EndElements
           out.flush();
           wait(800);
         };
+        auto transform = [&](int row, QString title, bool effects = true) {
+          action("resultOptionsAction");
+          auto bar =
+              qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+          check(bar->count() == 2, "vector transform tab");
+          click(bar, bar->tabRect(1).center());
+          if (row < 0)
+            radio("transformDefault");
+          else {
+            radio("transformUser");
+            auto list = qobject_cast<QListWidget *>(get("transformSystems"));
+            check(list->count() > row && list->item(row)->text() == title,
+                  "system " + title);
+            click(list->viewport(),
+                  list->visualItemRect(list->item(row)).center());
+            auto use = qobject_cast<QCheckBox *>(get("transformDeformation"));
+            if (scenario == 65 && row == 2 && effects &&
+                viewer_->current_time_step_index() == 0)
+              check(use->isChecked(), "include default");
+            if (use->isChecked() != effects)
+              radio("transformDeformation");
+          }
+          button("resultOptionsOK");
+        };
+        auto checkMcpFrame = [&] {
+          mark("MCP 回读当前帧与归档作业，再通过交换面板执行只读自测");
+          auto info = handle_mcp_bridge_rpc("get_state", {})["frame_details"]
+                          .toObject();
+          check(info["step"] == "Load" && info["step_time"] == .5 &&
+                    readJobs() == initial && model_session_.revision() == rev,
+                "MCP state");
+          module(8);
+          QString reason;
+          check(start_mcp_bridge(0, &reason), "bridge " + reason);
+          auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+          button("caeExchange");
+          checkBridge();
+          button("caeClose");
+        };
+        if (scenario == 65) {
+          check(viewer_->deform_vector_->currentData() == "U",
+                "default deformation " +
+                    viewer_->deform_vector_->currentData().toString());
+          QFile axesFile(dir + "/triads.csv");
+          check(axesFile.open(QIODevice::WriteOnly), "triad trace");
+          QTextStream poses(&axesFile);
+          poses.setRealNumberPrecision(16);
+          poses
+              << "stage,frame,scale,visible,x,y,z,xx,xy,xz,yx,yy,yz,zx,zy,zz\n";
+          auto capture = [&](QString key, bool visible = true) {
+            sample(key);
+            auto props = viewer_->renderer_->GetViewProps();
+            props->InitTraversal();
+            vtkAxesActor *axes = nullptr;
+            while (auto prop = props->GetNextProp()) {
+              auto a = vtkAxesActor::SafeDownCast(prop);
+              if (a && a->GetUserMatrix())
+                axes = a;
+            }
+            check(visible == bool(axes && axes->GetVisibility()),
+                  key + " axes visibility");
+            poses << key << ',' << viewer_->current_time_step_index() << ','
+                  << viewer_->deform_scale_->value() << ',' << int(visible);
+            for (int col : {3, 0, 1, 2})
+              for (int j = 0; j < 3; ++j)
+                poses << ','
+                      << (visible ? axes->GetUserMatrix()->GetElement(j, col)
+                                  : 0.);
+            poses << '\n';
+            poses.flush();
+          };
+          auto frame = [&](int i) {
+            viewer_->set_time_step_index(i);
+            wait(700);
+          };
+          auto scale = [&](double a) {
+            viewer_->deform_scale_->setValue(a);
+            wait(750);
+          };
+          auto start = [&](QString id) {
+            action("createSessionAxes");
+            radio(id);
+            button("sessionAxesNext");
+          };
+          auto pick = [&](double x, double y) {
+            auto renderer = viewer_->renderer_;
+            auto widget = viewer_->vtk_widget_;
+            auto size = viewer_->render_window_->GetSize();
+            renderer->SetWorldPoint(x, y, 1, 1);
+            renderer->WorldToDisplay();
+            auto q = renderer->GetDisplayPoint();
+            QPoint pixel(qRound(q[0] * widget->width() / size[0]),
+                         widget->height() - 1 -
+                             qRound(q[1] * widget->height() / size[1]));
+            check(widget->rect().contains(pixel), "node on screen");
+            click(widget, pixel);
+          };
+          mark("工具 → 坐标系 → 创建。选择跟随三个节点，依次确定原点、X 轴和 "
+               "XY 面");
+          start("axesThree");
+          pick(0, 0);
+          pick(0, 0);
+          check(qobject_cast<QLabel *>(get("sessionAxesWarning"))
+                    ->text()
+                    .contains("重合"),
+                "duplicate rejected " +
+                    qobject_cast<QLabel *>(get("sessionAxesWarning"))->text());
+          mark(
+              "重复节点被拦截。返回重选第二点，再选择左实例上表面的第三个节点");
+          pick(2, 0);
+          button("sessionAxesBack");
+          pick(2, 0);
+          pick(0, 1);
+          mark("结果 → 选项 → 变换。指定 CSYS-1，默认包括变形影响");
+          transform(2, "CSYS-1");
+          capture("three0");
+          mark(
+              "下一帧左实例转动 15°。坐标轴按放大倍数绘制，RF1 按真实转角计算");
+          frame(1);
+          capture("three1");
+          mark("改为一倍显示，坐标轴贴合真实变形，RF1 数值保持不变");
+          scale(1);
+          capture("unit");
+          mark("关闭变形影响。几何仍在转动，反力改按初始坐标轴分解");
+          transform(2, "CSYS-1", false);
+          capture("reference");
+          frame(2);
+          capture("referenceNext");
+          mark("重新包括变形影响，在 30° 和下一步的负转角下检查 RF1");
+          transform(2, "CSYS-1");
+          capture("three2");
+          frame(3);
+          capture("three3");
+          mark("三点退化为共线，提示回退默认方向。下一帧自动恢复随动");
+          frame(4);
+          capture("degenerate", false);
+          check(statusBar()->currentMessage().contains("默认方向"),
+                "singular axis warning");
+          frame(5);
+          capture("recovered");
+          check(!statusBar()->currentMessage().contains("默认方向"),
+                "stale axis warning");
+          mark(
+              "回到首帧，选择跟随圆弧上的三个节点。依次点取左实例上表面三角点");
+          frame(0);
+          start("axesCircle");
+          pick(0, 0);
+          pick(2, 0);
+          pick(0, 1);
+          mark("应用 CSYS-2，原点在圆心，第一轴指向最先选择的节点");
+          transform(3, "CSYS-2");
+          capture("circle0");
+          mark(
+              "切帧并切换两倍显示。圆心跟随放大后的圆弧，计算仍用真实半径方向");
+          frame(1);
+          scale(2);
+          capture("circle1");
+          mark(
+              "选择跟随单个节点，点取右实例同编号节点，读取其位移 U 和转角 UR");
+          frame(0);
+          start("axesSingle");
+          pick(2.3, 0);
+          transform(4, "CSYS-3");
+          capture("single0");
+          mark("两实例转向相反。右侧节点顺时针旋转，两个实例的反力均按右侧轴分"
+               "解");
+          frame(1);
+          capture("single1");
+          frame(2);
+          capture("single2");
+          mark("切到未变形形状，坐标轴回到原位。计算仍按真实转角，再恢复默认变"
+               "换");
+          action("symbolUndeformed");
+          capture("flat");
+          action("symbolDeformed");
+          frame(1);
+          transform(-1, {});
+          capture("default", false);
+          checkMcpFrame();
+          qInfo("E06W PASS moving three-node, circumcenter, single node UR, "
+                "deformation toggle, frame recovery and MCP");
+          qInfo("cae_ui_e06_motion PASS");
+          return;
+        }
         sample("initial");
         mark("工具 → 坐标系 → 创建。固定直角坐标系，检查与数据库重名时的提示");
         action("createSessionAxes");
@@ -779,24 +971,6 @@ $EndElements
         point("1,4,3");
         warning("共线");
         point("1,2,4");
-        auto transform = [&](int row, QString title) {
-          action("resultOptionsAction");
-          auto bar =
-              qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
-          check(bar->count() == 2, "vector transform tab");
-          click(bar, bar->tabRect(1).center());
-          if (row < 0)
-            radio("transformDefault");
-          else {
-            radio("transformUser");
-            auto list = qobject_cast<QListWidget *>(get("transformSystems"));
-            check(list->count() > row && list->item(row)->text() == title,
-                  "system " + title);
-            click(list->viewport(),
-                  list->visualItemRect(list->item(row)).center());
-          }
-          button("resultOptionsOK");
-        };
         mark("结果 → 选项 → 变换。选会话轴 CSYS-1，U1 沿全局负 Y，模型不移位");
         transform(2, "CSYS-1");
         sample("typed");
@@ -880,19 +1054,7 @@ $EndElements
         sample("next");
         transform(-1, {});
         sample("default");
-        mark("MCP 回读当前帧与归档作业，再通过交换面板执行只读自测");
-        auto info =
-            handle_mcp_bridge_rpc("get_state", {})["frame_details"].toObject();
-        check(info["step"] == "Load" && info["step_time"] == .5 &&
-                  readJobs() == initial && model_session_.revision() == rev,
-              "MCP state");
-        module(8);
-        QString reason;
-        check(start_mcp_bridge(0, &reason), "bridge " + reason);
-        auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
-        button("caeExchange");
-        checkBridge();
-        button("caeClose");
+        checkMcpFrame();
         qInfo("E06V PASS mock odbAccess, fixed CSYS, vector components, "
               "deformed node picking, harmonic and MCP");
         qInfo("cae_ui_e06_vectors PASS");
