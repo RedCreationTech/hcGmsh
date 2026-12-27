@@ -79,7 +79,7 @@ void CaeViewports::drawScale(VtkViewer *v) {
     if (!vector.isEmpty() && (!point || name != vector))
       ScalePlot::multiply(points, vector, plot.vector, factor);
     const auto spec = symbolSpecs.value(v);
-    if (spec.visible && spec.name.toUtf8() != vector &&
+    if (spec.visible() && spec.name.toUtf8() != vector &&
         (!point || name != spec.name.toUtf8())) {
       vtkNew<vtkDoubleArray> extra;
       ScalePlot::multiply(points, spec.name.toUtf8(), extra, factor);
@@ -197,6 +197,7 @@ void CaeViewports::watchScale(VtkViewer *v) {
     scaled.remove(v);
     symbolSpecs.remove(v);
     layers.remove(v);
+    shapes.remove(v);
   });
   connect(v, &VtkViewer::viewportSourceChanging, this, [this, v] {
     if (scaled.contains(v))
@@ -205,19 +206,38 @@ void CaeViewports::watchScale(VtkViewer *v) {
       fieldDialog->reject();
     if (v == w->viewer_ && symbolDialog)
       symbolDialog->reject();
+    if (v == w->viewer_ && superDialog)
+      superDialog->reject();
+    removeShape(v);
     removeSymbols(v);
     symbolSpecs.remove(v);
   });
   auto refreshScale = [this, v] {
+    if (changingPlot)
+      return;
     if (scaling && movieActive && !seeking && scaled.contains(v))
       drawScale(v);
-    else if (!scaled.contains(v) && symbolSpecs.value(v).visible) {
+    else if (!scaled.contains(v) && symbolSpecs.value(v).plots) {
       drawSymbols(v);
       v->render_window_->Render();
     }
   };
   connect(v->array_combo_, &QComboBox::currentIndexChanged, this, refreshScale);
-  connect(v->deform_enable_, &QCheckBox::toggled, this, refreshScale);
+  connect(v->deform_enable_, &QCheckBox::toggled, this,
+          [this, v, refreshScale](bool on) {
+            if (changingPlot || busy)
+              return;
+            auto spec = symbolSpecs.value(v);
+            if (spec.plots) {
+              int flat = (spec.plots & UndeformedPlots) |
+                         ((spec.plots & DeformedPlots) >> 1);
+              spec.plots = on ? flat << 1 : flat;
+              symbolSpecs[v] = spec;
+            }
+            refreshScale();
+            if (v == w->viewer_)
+              updatePlotActions();
+          });
   connect(v->deform_scale_, &QDoubleSpinBox::valueChanged, this, refreshScale);
   connect(v->deform_vector_, &QComboBox::currentIndexChanged, this,
           refreshScale);

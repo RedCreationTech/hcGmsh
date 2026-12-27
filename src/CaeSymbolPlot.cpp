@@ -151,13 +151,9 @@ QStringList CaeViewports::symbolNames(VtkViewer *v) const {
 }
 void CaeViewports::removeSymbols(VtkViewer *v) {
   if (auto layer = layers.take(v)) {
-    v->result_viewport_->set_symbol_plot(false);
+
     v->renderer_->RemoveActor(layer->actor);
     v->renderer_->RemoveViewProp(layer->legend);
-    bool show = v->array_combo_->currentData().isValid();
-    v->mapper_->SetScalarVisibility(show);
-    v->actor_->GetMapper()->SetScalarVisibility(show);
-    v->scalar_bar_->SetVisibility(show);
   }
   if (v == w->viewer_ && arrowToggle) {
     QSignalBlocker lock(arrowToggle);
@@ -166,20 +162,22 @@ void CaeViewports::removeSymbols(VtkViewer *v) {
 }
 void CaeViewports::drawSymbols(VtkViewer *v) {
   const auto spec = symbolSpecs.value(v);
-  if (!spec.visible) {
-    if (layers.contains(v))
-      removeSymbols(v);
+  if (!spec.plots && !shapes.contains(v) && !layers.contains(v))
     return;
-  }
   auto mapper = vtkDataSetMapper::SafeDownCast(v->actor_->GetMapper());
   if (!mapper)
     return;
   mapper->Update();
   auto surface = vtkPolyData::SafeDownCast(mapper->GetInput());
+  if (!surface)
+    return;
+  auto referenceShape = drawShapes(v, surface);
+  if (!spec.visible()) {
+    removeSymbols(v);
+    return;
+  }
   auto field =
-      surface
-          ? surface->GetPointData()->GetArray(spec.name.toUtf8().constData())
-          : nullptr;
+      surface->GetPointData()->GetArray(spec.name.toUtf8().constData());
   if (!field || field->GetNumberOfComponents() != 3 ||
       field->GetNumberOfTuples() != surface->GetNumberOfPoints()) {
     removeSymbols(v);
@@ -188,13 +186,30 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   auto &ptr = layers[v];
   if (!ptr) {
     ptr = std::make_shared<SymbolLayer>();
-    v->result_viewport_->set_symbol_plot(true);
     v->renderer_->AddActor(ptr->actor);
     v->renderer_->AddViewProp(ptr->legend);
   }
   auto &layer = *ptr;
   layer.data->ShallowCopy(surface);
-  vtkIdType n = field->GetNumberOfTuples();
+  const vtkIdType size = field->GetNumberOfTuples();
+  vtkIdType n = size;
+  if (referenceShape && (spec.plots & SymbolU)) {
+    if (spec.plots & SymbolD) {
+      // Both sets use the same magnitudes and a single color legend.
+      vtkNew<vtkPoints> pts;
+      pts->SetDataTypeToDouble();
+      n += size;
+      pts->SetNumberOfPoints(n);
+      for (vtkIdType i = 0; i < size; ++i) {
+        pts->SetPoint(i, surface->GetPoint(i));
+        pts->SetPoint(size + i, referenceShape->GetPoint(i));
+      }
+      // Do not expose point arrays with only one shape's tuple count.
+      layer.data->Initialize();
+      layer.data->SetPoints(pts);
+    } else
+      layer.data->SetPoints(referenceShape->GetPoints());
+  }
   layer.arrows->SetNumberOfTuples(n);
   layer.values->SetNumberOfTuples(n);
   layer.mask->SetNumberOfTuples(n);
@@ -216,7 +231,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
   }
   for (vtkIdType i = 0; i < n; ++i) {
     double a[3];
-    field->GetTuple(i, a);
+    field->GetTuple(i % size, a);
     double value = std::hypot(a[0], a[1], a[2]);
     if (spec.component >= 0) {
       value = a[spec.component];
@@ -228,7 +243,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
     layer.values->SetValue(i, value);
     layer.lengths->SetValue(i, style.constant ? 1. : std::abs(value));
     // Sample by stable surface index to avoid flicker during an animation.
-    quint32 sample = quint32(i + 1) * 2654435761u;
+    quint32 sample = quint32(i % size + 1) * 2654435761u;
     layer.mask->SetValue(i, std::isfinite(value) && value != 0. &&
                                 (sample >> 16) * 100u <
                                     quint32(style.density) * 65536u);
@@ -262,8 +277,7 @@ void CaeViewports::drawSymbols(VtkViewer *v) {
       spec.name +
       (spec.component < 0 ? " RESULTANT" : QString::number(spec.component + 1));
   layer.legend->SetTitle(title.toUtf8().constData());
-  mapper->ScalarVisibilityOff();
-  v->scalar_bar_->VisibilityOff();
+  layer.legend->SetPosition(spec.plots & Contours ? .025 : .81, .16);
   if (v == w->viewer_ && arrowToggle) {
     QSignalBlocker lock(arrowToggle);
     arrowToggle->setChecked(true);
@@ -273,7 +287,9 @@ void CaeViewports::restoreSymbols(VtkViewer *v, SymbolSpec spec) {
   if (!spec.name.isEmpty() && !symbolNames(v).contains(spec.name))
     spec = {};
   symbolSpecs[v] = spec;
-  if (!spec.visible && !layers.contains(v))
+  if (v == w->viewer_)
+    updatePlotActions();
+  if (!spec.plots && !shapes.contains(v) && !layers.contains(v))
     return;
   if (scaled.contains(v))
     drawScale(v);
@@ -282,38 +298,16 @@ void CaeViewports::restoreSymbols(VtkViewer *v, SymbolSpec spec) {
     v->render_window_->Render();
   }
 }
-void CaeViewports::setSymbolPlot(bool visible, std::optional<bool> deformed) {
-  auto apply = [&](VtkViewer *v) {
-    auto spec = symbolSpecs.value(v);
-    if (visible) {
-      auto names = symbolNames(v);
-      if (names.empty())
-        return;
-      if (!names.contains(spec.name)) {
-        auto current = v->deform_vector_->currentData().toString();
-        spec.name = names.contains(current) ? current : names.first();
-      }
-    }
-    spec.visible = visible;
-    if (deformed)
-      v->deform_enable_->setChecked(*deformed);
-    restoreSymbols(v, spec);
-  };
-  apply(w->viewer_);
-  if (sharePlotState)
-    for (int id : peers.keys())
-      if (linked(id) && peers[id].module == 11)
-        apply(peers[id].viewer);
-  syncFieldBar();
-  refresh();
-}
 void CaeViewports::bindSymbols(QCheckBox *box) {
   arrowToggle = box;
-  box->setChecked(symbolSpecs.value(w->viewer_).visible);
+  box->setChecked(symbolSpecs.value(w->viewer_).visible());
   box->setEnabled(!symbolNames(w->viewer_).isEmpty());
   connect(box, &QCheckBox::toggled, this, [this, box](bool on) {
     if (arrowToggle == box)
-      setSymbolPlot(on);
+      selectPlot(w->viewer_->deform_enable_->isChecked()
+                     ? (on ? SymbolD : ContourD)
+                     : (on ? SymbolU : ContourU),
+                 true);
   });
 }
 void CaeViewports::symbolMenu() {
@@ -322,23 +316,7 @@ void CaeViewports::symbolMenu() {
   connect(options, &QAction::triggered, this, &CaeViewports::symbolOptions);
   auto menu = w->menuBar()->addMenu("绘图");
   menu->setObjectName("fieldPlotMenu");
-  for (bool symbols : {false, true}) {
-    auto sub = menu->addMenu(symbols ? "符号" : "云图");
-    for (bool deformed : {true, false}) {
-      auto item = sub->addAction(deformed ? "在变形形状上" : "在未变形形状上");
-      item->setObjectName(QString(symbols ? "symbol" : "contour") +
-                          (deformed ? "Deformed" : "Undeformed"));
-      connect(item, &QAction::triggered, this, [this, symbols, deformed] {
-        if (w->viewer_->mode_ == VtkViewer::DataMode::Exodus)
-          setSymbolPlot(symbols, deformed);
-      });
-    }
-    connect(menu, &QMenu::aboutToShow, this, [this, symbols, sub] {
-      sub->setEnabled(!w->cae_xy_->plotting() &&
-                      w->viewer_->mode_ == VtkViewer::DataMode::Exodus &&
-                      (!symbols || !symbolNames(w->viewer_).empty()));
-    });
-  }
+  shapeMenu(menu);
   auto show = [menu](int tab) { menu->menuAction()->setVisible(tab == 11); };
   connect(w->module_tabs_, &QTabBar::currentChanged, this, show);
   show(w->module_tabs_->currentIndex());
@@ -447,8 +425,10 @@ void CaeViewports::fieldOutput() {
     ok->setEnabled(valid);
   };
   connect(tabs, &QTabWidget::currentChanged, dialog, enabled);
-  if (selected.visible)
+  if (selected.visible())
     tabs->setCurrentIndex(2);
+  else if (selected.plots & Warped)
+    tabs->setCurrentIndex(1);
   enabled();
   auto commit = [=] {
     if (tabs->currentIndex() != 2) {

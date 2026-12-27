@@ -4524,6 +4524,7 @@ class CaeWorkspace : public QObject {
     auto a = line(l);
     auto deformation = new QCheckBox("变形");
     deformation->setObjectName("caeDeform");
+    deformation->setChecked(v->deform_enable_->isChecked());
     deformation->setFixedWidth(deformation->sizeHint().width());
     auto vectors = new QComboBox;
     vectors->setObjectName("caeVector");

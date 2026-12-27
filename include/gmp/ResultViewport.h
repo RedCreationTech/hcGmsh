@@ -26,7 +26,7 @@ class ResultViewport {
   explicit ResultViewport(VtkViewer* host) : host_(host) {}
   int primary_component() const { return primary_component_; }
   void select_component(int component);
-  void set_symbol_plot(bool enabled) { symbol_plot_ = enabled; }
+  void hide_primary_colors(bool enabled) { hide_colors_ = enabled; }
   void set_exodus_file(const QString& path);
   void set_exodus_history(const QStringList& paths);
   PhysicalGroupManifest read_exodus_mesh_manifest(const QString& path) const;
@@ -81,7 +81,7 @@ class ResultViewport {
  private:
   int primary_component_ = -1;
   QString component_field_;
-  bool symbol_plot_ = false;
+  bool hide_colors_ = false;
   FrameAxis frame_axis_;
   VtkViewer* host_;
   double field_range_[2] = {0., 1.};

@@ -115,7 +115,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "domains",
                               "odb",
                               "symbols",
-                              "arrows"}[scenario],
+                              "arrows",
+                              "shapes"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -147,7 +148,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 59   ? "E06Q"
+      qInfo().noquote() << (scenario == 60   ? "E06R"
+                            : scenario == 59 ? "E06Q"
                             : scenario == 58 ? "E06P"
                             : scenario == 57 ? "E06O"
                             : scenario == 56 ? "E06N"
@@ -1072,7 +1074,7 @@ $EndElements
     qInfo("cae_ui_e06_domains PASS");
     return;
   }
-  if (scenario == 58 || scenario == 59) {
+  if (scenario >= 58 && scenario <= 60) {
     auto action = [&](QString key) {
       auto a = findChild<QAction *>(key);
       check(a && a->isEnabled(), "action " + key);
@@ -1146,6 +1148,242 @@ $EndElements
         }
       return found;
     };
+    if (scenario == 60) {
+      QFile trace(dir + "/shapes.csv");
+      check(trace.open(QIODevice::WriteOnly), "shape log");
+      QTextStream out(&trace);
+      out.setRealNumberPrecision(16);
+      out << "stage,view,frame,layer,node,x,y,z,dx,dy,dz,opacity,colors,legend,"
+             "arrows\n";
+      auto plot = [&](QString key) {
+        auto a = findChild<QAction *>(key);
+        check(a && a->isEnabled(), "plot " + key);
+        auto menu = qobject_cast<QMenu *>(a->parent());
+        if (menu && recording) {
+          menu->popup(mapToGlobal(QPoint(290, 105)));
+          menu->setActiveAction(a);
+          wait(480);
+          menu->hide();
+        }
+        a->trigger();
+        wait(770);
+      };
+      auto sample = [&](QString stage, int id, bool warp, int colors,
+                        int arrows, double opacity = -1., double offset = 0.) {
+        auto v = view(id);
+        check(v && v->deform_enable_->isChecked() == warp, stage + " warp");
+        auto base = v->geom_->GetOutput();
+        auto actors = v->renderer_->GetActors();
+        actors->InitTraversal();
+        vtkActor *extra = nullptr;
+        while (auto actor = actors->GetNextActor()) {
+          auto mapper = vtkDataSetMapper::SafeDownCast(actor->GetMapper());
+          if (actor != v->actor_ && actor->GetVisibility() && mapper &&
+              mapper->GetInput() &&
+              mapper->GetInput()->GetNumberOfPoints() == 36) {
+            check(!extra, stage + " duplicate");
+            extra = actor;
+          }
+        }
+        check(bool(extra) == (opacity >= 0), stage + " overlay");
+        auto g = glyph(v);
+        auto data =
+            g ? vtkDataSet::SafeDownCast(g->GetInputDataObject(0, 0)) : nullptr;
+        check((data ? data->GetNumberOfPoints() : 0) == arrows,
+              stage + " arrows");
+        check(bool(v->scalar_bar_->GetVisibility()) == bool(colors),
+              stage + " legend");
+        for (int pass = 0; pass < (extra ? 2 : 1); ++pass) {
+          auto actor = pass ? extra : v->actor_.GetPointer();
+          auto m = vtkDataSetMapper::SafeDownCast(actor->GetMapper());
+          check(m && bool(m->GetScalarVisibility()) ==
+                         bool(colors & (1 << pass)),
+                stage + " colors");
+          m->Update();
+          auto surface = m->GetInput();
+          check(surface->GetNumberOfPoints() == 36, stage + " nodes");
+          if (pass && stage == "wire") {
+            auto prop = actor->GetProperty();
+            auto rgb = prop->GetColor();
+            check(prop->GetRepresentation() == VTK_WIREFRAME && rgb[0] == 1 &&
+                      rgb[1] == 0 && rgb[2] == 0,
+                  "wire color");
+          }
+          if (colors) {
+            double peak = stage == "first" ? 1.5 : 3.;
+            check(
+                m->GetArrayName() && QByteArray(m->GetArrayName()) == "S" &&
+                    std::abs(m->GetScalarRange()[1] - peak) < 1.e-6 &&
+                    std::abs(
+                        surface->GetPointData()->GetArray("S")->GetRange()[1] -
+                        peak) < 1.e-6,
+                stage + " contour range");
+          }
+          if (pass)
+            check(std::abs(actor->GetProperty()->GetOpacity() - opacity) < 1e-8,
+                  stage + " opacity");
+          for (int i = 0; i < 36; ++i) {
+            double p[3], q[3];
+            base->GetPoint(i, p);
+            surface->GetPoint(i, q);
+            out << stage << ',' << id << ',' << v->current_time_step_index()
+                << ',' << pass << ',' << i;
+            for (double c : p)
+              out << ',' << c;
+            for (int j = 0; j < 3; ++j) {
+              out << ',' << q[j] - p[j];
+              double expected = pass ? offset
+                                : warp && j == 1
+                                    ? p[0] * (stage == "first" ? .0375 : .075)
+                                    : 0.;
+              if (pass && stage == "wire")
+                expected = j == 0 ? .1 : j == 1 ? -.2 : .05;
+              check(std::abs(q[j] - p[j] - expected) < 1e-6,
+                    stage + " coordinates");
+              if (data && (!pass || arrows == 72))
+                check(std::abs(data->GetPoint(i + pass * 36)[j] - q[j]) < 1e-6,
+                      stage + " glyph origin");
+            }
+            out << ',' << actor->GetProperty()->GetOpacity() << ','
+                << m->GetScalarVisibility() << ','
+                << v->scalar_bar_->GetVisibility() << ',' << arrows << '\n';
+          }
+        }
+        out.flush();
+        wait(470);
+      };
+      mark("绘图 → 未变形形状。关闭云图和箭头，核对梁端回到初始位置");
+      plot("plotOriginal");
+      sample("original", 0, false, 0, 0);
+      mark("场输出 → 变形变量。同步绘图状态开启，梁端沿 Y 移动 0.6");
+      auto role = qobject_cast<QComboBox *>(get("fieldType"));
+      auto change = [&](int i) {
+        role->setCurrentIndex(i);
+        role->activated(i);
+        wait(800);
+      };
+      change(1);
+      sample("deformed", 0, true, 0, 0);
+      mark("允许多个绘图状态，再选未变形形状。半透明原形与变形梁同时显示");
+      plot("plotMultiple");
+      plot("plotOriginal");
+      sample("superimpose", 0, true, 0, 0, .3);
+      mark("选项 → 叠加 → 其他。关闭半透明，均匀偏移 0.001，应用后取消试改");
+      plot("superimposeOptions");
+      auto page = [&](QString key, int i) {
+        auto t = qobject_cast<QTabWidget *>(get(key))->tabBar();
+        click(t, t->tabRect(i).center());
+      };
+      page("superTabs", 2);
+      radio("superTranslucent");
+      page("superOther", 1);
+      select("superOffset", 1);
+      auto box = qobject_cast<QDoubleSpinBox *>(get("superDelta0"));
+      box->setValue(.001);
+      wait();
+      button("superApply");
+      box->setValue(.2);
+      wait();
+      button("superCancel");
+      sample("offset", 0, true, 0, 0, 1., .001);
+      mark("关闭多个绘图状态，优先保留未变形形状。关闭同步，切回主变量仍保留原"
+           "形");
+      plot("plotMultiple");
+      sample("priority", 0, false, 0, 0);
+      button("fieldSync");
+      change(0);
+      sample("unsynced", 0, false, 0, 0);
+      mark("恢复同步，选择主变量 S。绘图 → 云图 → 在两种形状上，比较同一帧");
+      button("fieldSync");
+      field("P:S");
+      sample("primary", 0, true, 1, 0);
+      plot("contourBoth");
+      sample("contours", 0, true, 3, 0, 1., .001);
+      mark(
+          "切换至总帧 0。梁端位移降为 0.3，两层云图上限均为 1.5，再返回总帧 1");
+      viewer_->set_time_step_index(0);
+      wait(740);
+      sample("first", 0, true, 3, 0, 1., .001);
+      viewer_->set_time_step_index(1);
+      wait(740);
+      sample("return", 0, true, 3, 0, 1., .001);
+      mark("绘图 → 符号 → 在两种形状上。两组箭头分别从原始节点和变形节点出发");
+      plot("symbolBoth");
+      sample("symbols", 0, true, 0, 72, 1., .001);
+      mark("切回变形形状上的符号，允许多个绘图状态，叠加变形云图。关闭多选保留"
+           "云图");
+      plot("symbolDeformed");
+      plot("plotMultiple");
+      plot("contourDeformed");
+      sample("mix", 0, true, 1, 36);
+      plot("plotMultiple");
+      sample("single", 0, true, 1, 0);
+      mark("创建第二视口，取消绘图状态联动。右图显示未变形形状，左图保留云图");
+      action("viewportCreate");
+      action("linkManager");
+      if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+        radio("linkEnabled");
+      button("linkAll");
+      radio("linkPlotState");
+      button("linkOK");
+      plot("plotOriginal");
+      sample("separate", 0, true, 1, 0);
+      sample("separate", 1, false, 0, 0);
+      mark("切回左图，恢复绘图状态联动。选择变形形状，两个视口均撤去图例");
+      action("viewportPrevious");
+      action("linkManager");
+      radio("linkPlotState");
+      button("linkOK");
+      plot("plotWarped");
+      sample("linked", 0, true, 0, 0);
+      sample("linked", 1, true, 0, 0);
+      mark("在两种形状上恢复云图。检查叠加偏移、当前帧、模型版本与作业记录");
+      plot("contourBoth");
+      sample("restored", 0, true, 3, 0, 1., .001);
+      sample("restored", 1, true, 3, 0, 1., .001);
+      mark("叠加选项改为红色线框，非均匀偏移设为 0.1、−0.2、0.05。核对两图");
+      plot("plotWarped");
+      plot("plotMultiple");
+      plot("plotOriginal");
+      plot("superimposeOptions");
+      select("superRender", 1);
+      page("superTabs", 1);
+      button("superEdge");
+      auto picker = qobject_cast<QColorDialog *>(get("superColorPicker"));
+      picker->setCurrentColor(QColor(255, 0, 0));
+      wait(690);
+      picker->accept();
+      wait();
+      page("superTabs", 2);
+      page("superOther", 1);
+      select("superOffset", 2);
+      int axis = 0;
+      for (double value : {.1, -.2, .05}) {
+        qobject_cast<QDoubleSpinBox *>(
+            get("superDelta" + QString::number(axis++)))
+            ->setValue(value);
+        wait(380);
+      }
+      button("superOK");
+      sample("wire", 0, true, 0, 0, 1.);
+      sample("wire", 1, true, 0, 0, 1.);
+      plot("plotMultiple");
+      plot("contourDeformed");
+      check(readJobs() == initial && model_session_.revision() == rev,
+            "immutable");
+      mark("交换 → MCP 只读自测。核对会话和归档作业");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06R PASS shape plots, multiple states, opacity and offset, both "
+            "contours and symbols, state priority, two viewports and MCP");
+      qInfo("cae_ui_e06_shapes PASS");
+      return;
+    }
     if (scenario == 59) {
       auto activate = [&](QString id, int i) {
         auto combo = qobject_cast<QComboBox *>(get(id));

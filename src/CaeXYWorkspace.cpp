@@ -725,6 +725,8 @@ CaeXYWorkspace::CaeXYWorkspace(MainWindow *w, QWidget *model)
     options->addAction(animation);
   if (auto symbols = w->findChild<QAction *>("symbolOptionsAction"))
     options->addAction(symbols);
+  if (auto super = w->findChild<QAction *>("superimposeOptions"))
+    options->addAction(super);
   auto xyOptions = options->addMenu("XY 选项");
   xyOptions->setObjectName("xyOptions");
   auto tool = [&](QString label, QString key, auto command) {

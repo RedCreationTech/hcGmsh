@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06R　原形、变形与多绘图状态 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06R</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06R　原形、变形与多绘图状态</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06R.mp4", "sha256": "b38d7f50ea820c9d8b62b02a545f4e651d78191f3f039240aa4404da152cf212", "groups": [{"id": "shapes", "title": "变形、原形与多绘图状态", "start": 0.0}], "rows": [{"id": "E06R-01", "group": "shapes", "title": "作业管理器 → Response → 结果。读取本地合成梁，两帧均含实部和虚部", "start": 0.0, "end": 3.45}, {"id": "E06R-02", "group": "shapes", "title": "固定总帧 1，打开变形，系数设为 1。星号表示复数变量，先看实部", "start": 3.45, "end": 6.15}, {"id": "E06R-03", "group": "shapes", "title": "绘图 → 未变形形状。关闭云图和箭头，核对梁端回到初始位置", "start": 6.15, "end": 8.55}, {"id": "E06R-04", "group": "shapes", "title": "场输出 → 变形变量。同步绘图状态开启，梁端沿 Y 移动 0.6", "start": 8.55, "end": 10.95}, {"id": "E06R-05", "group": "shapes", "title": "允许多个绘图状态，再选未变形形状。半透明原形与变形梁同时显示", "start": 10.95, "end": 14.05}, {"id": "E06R-06", "group": "shapes", "title": "选项 → 叠加 → 其他。关闭半透明，均匀偏移 0.001，应用后取消试改", "start": 14.05, "end": 20.5}, {"id": "E06R-07", "group": "shapes", "title": "关闭多个绘图状态，优先保留未变形形状。关闭同步，切回主变量仍保留原形", "start": 20.5, "end": 24.35}, {"id": "E06R-08", "group": "shapes", "title": "恢复同步，选择主变量 S。绘图 → 云图 → 在两种形状上，比较同一帧", "start": 24.35, "end": 27.85}, {"id": "E06R-09", "group": "shapes", "title": "切换至总帧 0。梁端位移降为 0.3，两层云图上限均为 1.5，再返回总帧 1", "start": 27.85, "end": 30.55}, {"id": "E06R-10", "group": "shapes", "title": "绘图 → 符号 → 在两种形状上。两组箭头分别从原始节点和变形节点出发", "start": 30.55, "end": 32.95}, {"id": "E06R-11", "group": "shapes", "title": "切回变形形状上的符号，允许多个绘图状态，叠加变形云图。关闭多选保留云图", "start": 32.95, "end": 39.15}, {"id": "E06R-12", "group": "shapes", "title": "创建第二视口，取消绘图状态联动。右图显示未变形形状，左图保留云图", "start": 39.15, "end": 46.35}, {"id": "E06R-13", "group": "shapes", "title": "切回左图，恢复绘图状态联动。选择变形形状，两个视口均撤去图例", "start": 46.35, "end": 52.1}, {"id": "E06R-14", "group": "shapes", "title": "在两种形状上恢复云图。检查叠加偏移、当前帧、模型版本与作业记录", "start": 52.1, "end": 54.5}, {"id": "E06R-15", "group": "shapes", "title": "叠加选项改为红色线框，非均匀偏移设为 0.1、−0.2、0.05。核对两图", "start": 54.5, "end": 70.9}, {"id": "E06R-16", "group": "shapes", "title": "交换 → MCP 只读自测。核对会话和归档作业", "start": 70.9, "end": 76.1}]}, docs={"shapes": "<h1 id=\"e06r-原形变形与多绘图状态\">E06R　原形、变形与多绘图状态<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"../p0-e06p/symbols.gmp.yaml\">合成工程<\/a> · <a href=\"../p0-e06p/symbols.e\">场文件<\/a> · <a href=\"shapes.csv\">节点读数<\/a> · <a href=\"checks.txt\">测试与 MCP 回执<\/a><\/p>\n<h2 id=\"操作与验收\">操作与验收<\/h2>\n<ol type=\"1\">\n<li>把工程与场文件放在同一目录，打开工程，作业管理器选 Response → 结果。选节点场 S、总帧 1、变形变量 disp，系数设为 1，关闭结果面板。星号表示复数场，本例显示实部。<\/li>\n<li>选择绘图 → <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-undproduce.htm\">未变形形状<\/a>。确认云图、图例和矢量符号消失，梁端回到原位。开启场输出工具栏的「同步绘图状态」，切到变形变量，或选择绘图 → <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-defproduce.htm\">变形形状<\/a>。梁端沿 Y 移动 0.6，无主变量着色。<\/li>\n<li>打开「允许多个绘图状态」，再选未变形形状。原形半透明，变形梁保持可见。参见<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-t-vismoddefcustom.htm\">叠加示例<\/a>。<\/li>\n<li>选项 → 叠加 → 其他 → 半透明，取消「应用半透明」。转到偏移页，选均匀，输入 0.001，点应用。试改为 0.2 后取消，确认已应用的 0.001 保留。单独显示形状时不应用叠加选项。可另试非均匀偏移，并分别设置 X、Y、Z。<\/li>\n<li>关闭「允许多个绘图状态」，原形优先保留。关闭<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-resfoutputtoolbar.htm\">同步绘图状态<\/a>，切回主变量，原形保持。再次开启同步并选择 S，恢复变形云图。<\/li>\n<li>选择绘图 → 云图 → 在两种形状上。切到总帧 0，再返回总帧 1。两层应使用同一帧和同一色标。切到绘图 → 符号 → 在两种形状上，核对两组箭头的起点。参见<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-defshowundefbtn.htm\">两种形状叠加<\/a>。<\/li>\n<li>在变形形状上显示符号，开启多绘图状态，再选择变形形状上的云图，箭头和云图同时可见。关掉多选后保留云图。依据<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-custommultistate.htm\">多绘图状态手册<\/a>，已实现类型的优先顺序为未变形形状、变形形状、云图、符号。<\/li>\n<li>创建第二视口。联动视口管理器中启用联动、全选，再取消「绘图状态」。右图选择原形，左图保留变形云图。切回上一视口，重新勾选「绘图状态」，选择变形形状。两图都撤去图例。在两种形状上恢复云图，核对偏移仍为 0.001。<\/li>\n<li>在两个视口叠加变形形状和未变形形状。选项 → 叠加 → 基本，选线框。在颜色与样式页设置红色边线，其他 → 偏移选非均匀，按 X、Y、Z 输入 0.1、−0.2、0.05。点确定。两图原形都应以红色线框显示，变形梁未被平移。<\/li>\n<li>交换 → MCP 只读自测，核对握手、工具清单、会话和归档作业。测试还会比较模型版本及前后作业列表。未提交新作业。<\/li>\n<\/ol>\n<h2 id=\"数值检查\">数值检查<\/h2>\n<p>从总包根目录运行 <code>python3 tests/verify_shape_plots.py<\/code>，无需安装 GUI。脚本复算 31 组视口及图层读数，每组 36 个表面节点，共 1116 条。CSV 的 layer 为 0 时表示主图，1 表示叠加的原形。arrows 记录输入位置数，零矢量在绘制时隐藏。<\/p>\n<table>\n<thead>\n<tr>\n<th>检查项<\/th>\n<th>预期结果<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>变形梁<\/td>\n<td>F1 节点的 Y 位移为 0.6 × X / 8，F0 减半。X、Z 不变。<\/td>\n<\/tr>\n<tr>\n<td>原形<\/td>\n<td>默认零位移，初始叠加不透明度为 0.3。应用后仅显示坐标各加 0.001，不透明度为 1。<\/td>\n<\/tr>\n<tr>\n<td>往返切帧<\/td>\n<td>F1 → F0 → F1，两层场 S 上限为 3 → 1.5 → 3。巡览直接检查映射器和场数组。<\/td>\n<\/tr>\n<tr>\n<td>符号图<\/td>\n<td>双形状输入 72 个位置，单形状输入 36 个位置。巡览逐点检查箭头与显示节点重合。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"实机待验\">实机待验<\/h2>\n<p>按<a href=\"../E01-Windows与Abaqus双端验收.md\">Windows 与 Abaqus 双端验收第 83 项<\/a>在 Windows 重做上述操作。Abaqus 端选一份有两个不同位移帧、一个标量场和一个矢量场的 ODB，记录工具位置、形状优先级、透明度、偏移方向、切帧和视口联动差异。<\/p>\n<p>本轮是 macOS 合成 Exodus 验证。均匀偏移按原形显示坐标的三个轴等量平移实现，默认采用白色半透明叠加。与 Abaqus 的偏移基准、默认样式和遮挡效果仍需双端对照。自动测试覆盖均匀和分轴偏移、线框及红色边线，面颜色与所有透明度组合未逐项测试。当前可组合原形、变形、云图与节点矢量，材料方向、张量符号、完整边线分类、标签法向和跨数据库叠图仍未覆盖。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

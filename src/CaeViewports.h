@@ -376,7 +376,11 @@ class CaeViewports final : public QObject {
     label->setProperty("source", file);
     auto field = view->array_combo_->currentData().toString().section(':', -1);
     const auto sym = symbolSpecs.value(view);
-    if (sym.visible)
+    if (sym.plots && !(sym.plots & (Contours | Symbols)))
+      field = (sym.plots & Warped)
+                  ? view->deform_vector_->currentData().toString()
+                  : QString();
+    if (sym.visible())
       field =
           sym.name +
           (sym.component < 0 ? QString() : QString::number(sym.component + 1));
@@ -449,11 +453,34 @@ class CaeViewports final : public QObject {
     bool screen = false, uniform = false, constant = false;
     QColor color = Qt::red;
   };
+  // Adjacent bits distinguish undeformed and deformed placement per plot type.
+  enum PlotState {
+    Original = 1,
+    Warped = 2,
+    ContourU = 4,
+    ContourD = 8,
+    SymbolU = 16,
+    SymbolD = 32,
+    Contours = ContourU | ContourD,
+    Symbols = SymbolU | SymbolD,
+    UndeformedPlots = Original | ContourU | SymbolU,
+    DeformedPlots = Warped | ContourD | SymbolD
+  };
+  struct SuperimposeStyle {
+    bool translucent = true, wire = false, edges = true;
+    double opacity = .3;
+    int offset = 0;
+    double delta[3] = {};
+    QColor face = Qt::white, edge = Qt::black;
+  };
   struct SymbolSpec {
     QString name;
     int component = -1;
-    bool visible = false;
+    int plots = 0;
+    bool multiple = false;
+    bool visible() const { return plots & Symbols; }
     SymbolStyle style;
+    SuperimposeStyle super;
   };
   struct SymbolLayer;
   QHash<VtkViewer *, SymbolSpec> symbolSpecs;
@@ -471,7 +498,19 @@ class CaeViewports final : public QObject {
   void chooseDeformation(const QString &);
   void symbolOptions();
   void symbolMenu();
-  void setSymbolPlot(bool visible, std::optional<bool> deformed = {});
+  struct ShapeLayer;
+  QHash<VtkViewer *, std::shared_ptr<ShapeLayer>> shapes;
+  QHash<int, QAction *> plotActions;
+  QAction *multiPlot = nullptr;
+  QPointer<QDialog> superDialog;
+  int plotState(VtkViewer *) const;
+  void selectPlot(int request, bool replace = false);
+  void updatePlotActions();
+  void shapeMenu(QMenu *);
+  void superimposeOptions();
+  void removeShape(VtkViewer *);
+  vtkPolyData *drawShapes(VtkViewer *, vtkPolyData *);
+  bool changingPlot = false;
   void drawSymbols(VtkViewer *);
   void removeSymbols(VtkViewer *);
   void restoreSymbols(VtkViewer *, SymbolSpec);

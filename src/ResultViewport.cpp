@@ -456,7 +456,7 @@ void ResultViewport::on_array_changed(int index) {
 
   // Reusing a viewport after clear_stage_data() also reuses its hidden legend.
   if (host_->mode_ == VtkViewer::DataMode::Exodus && host_->scalar_bar_) {
-    host_->scalar_bar_->SetVisibility(array != nullptr && !symbol_plot_);
+    host_->scalar_bar_->SetVisibility(array != nullptr && !hide_colors_);
   }
   if (array) {
     if (component_field_ != key || primary_component_ >= array->GetNumberOfComponents())
@@ -481,7 +481,7 @@ void ResultViewport::on_array_changed(int index) {
     }
     // Late array updates must preserve the Part/Property geometry view.
     host_->mapper_->SetScalarVisibility(
-        !symbol_plot_ && (!host_->part_presentation_ || host_->mode_ != VtkViewer::DataMode::Mesh));
+        !hide_colors_ && (!host_->part_presentation_ || host_->mode_ != VtkViewer::DataMode::Mesh));
     // 先应用范围（mapper + LUT），再建表渲染；
     // 反过来的话 apply_lookup_table 内部的 Render 会用旧范围画一帧。
     host_->on_apply_range();

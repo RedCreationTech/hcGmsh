@@ -42,6 +42,7 @@ void CaeViewports::syncFieldBar() {
   if (!fieldType || w->teardown_)
     return;
   auto v = w->viewer_;
+  updatePlotActions();
   const int kind = fieldType->currentIndex();
   const bool data = v->mode_ == VtkViewer::DataMode::Exodus && v->geom_ &&
                     (!w->cae_xy_ || !w->cae_xy_->plotting());
@@ -146,10 +147,13 @@ void CaeViewports::setupFieldBar() {
       chooseSymbol(variableBox->currentData().toString(),
                    refinement->currentIndex() - 1);
     if (syncPlot->isChecked()) {
-      if (role == 2 && !symbolSpecs.value(v).visible)
-        setSymbolPlot(true, true);
-      if (role == 1 || (role == 0 && symbolSpecs.value(v).visible))
-        setSymbolPlot(false, true);
+      const auto state = plotState(v);
+      if (role == 2 && !(state & Symbols))
+        selectPlot(SymbolD);
+      if (role == 1 && !(state & DeformedPlots))
+        selectPlot(Warped);
+      if (role == 0 && !(state & Contours))
+        selectPlot(ContourD);
     }
     refresh();
   };
@@ -182,6 +186,10 @@ void CaeViewports::setupFieldBar() {
       target->result_viewport_->select_component(component);
       if (scaled.contains(target))
         drawScale(target);
+      else if (symbolSpecs.value(target).plots) {
+        drawSymbols(target);
+        target->render_window_->Render();
+      }
     };
     select(v);
     if (shareField)
