@@ -118,6 +118,10 @@ const char* constraint_type_str(SketchConstraintType t) {
     case SketchConstraintType::Fixed: return "fixed";
     case SketchConstraintType::Distance: return "distance";
     case SketchConstraintType::Radius: return "radius";
+    case SketchConstraintType::TangentExternal:
+      return "tangent_external";
+    case SketchConstraintType::TangentInternal:
+      return "tangent_internal";
     case SketchConstraintType::Angle: return "angle";
   }
   return "coincident";
@@ -135,6 +139,8 @@ bool constraint_type_from_str(const std::string& s, SketchConstraintType* out) {
       {"fixed", SketchConstraintType::Fixed},
       {"distance", SketchConstraintType::Distance},
       {"radius", SketchConstraintType::Radius},
+      {"tangent_external", SketchConstraintType::TangentExternal},
+      {"tangent_internal", SketchConstraintType::TangentInternal},
       {"angle", SketchConstraintType::Angle}};
   const auto it = kMap.find(s);
   if (it == kMap.end()) {

@@ -60,7 +60,9 @@ enum class SketchConstraintType {
   Fixed,           // 固定点 (entity1.role1 锁定当前位置)
   Distance,        // 尺寸: 两点间距离 / 线长 (entity1 或 entity1+role)
   Radius,          // 尺寸: 圆/弧半径 (单图元)
-  Angle            // 尺寸: 两线夹角 (弧度)
+  Angle,           // 尺寸: 两线夹角 (弧度)
+  TangentExternal, // 圆与圆外切
+  TangentInternal  // 圆与圆内切
 };
 
 struct SketchConstraint {

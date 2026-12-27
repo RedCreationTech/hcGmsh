@@ -1220,6 +1220,27 @@ void SketchViewport::add_constraint_for_selection(int type) {
     return;
   }
   switch (c.type) {
+  case SketchConstraintType::TangentInternal:
+  case SketchConstraintType::TangentExternal: {
+    if (sel.size() != 2 ||
+        host_->sketch_doc_->entity(sel[0])->type != SketchEntityType::Circle ||
+        host_->sketch_doc_->entity(sel[1])->type != SketchEntityType::Circle) {
+      emit host_->sketch_conflict(sel, "请选择两个完整圆");
+      return;
+    }
+    c.entity1 = sel[0];
+    c.entity2 = sel[1];
+    for (const auto &prior : host_->sketch_doc_->constraints()) {
+      if ((prior.type == SketchConstraintType::TangentInternal ||
+           prior.type == SketchConstraintType::TangentExternal) &&
+          sel.contains(prior.entity1) && sel.contains(prior.entity2)) {
+        emit host_->sketch_conflict(
+            sel, "已有相切约束，请先删除或撤销后重新选择内切或外切");
+        return;
+      }
+    }
+    break;
+  }
     case SketchConstraintType::Parallel:
     case SketchConstraintType::Perpendicular: {
       const SketchEntity* a = first_of(is_line);

@@ -172,6 +172,26 @@ physical_groups: []
 
 void test_sketch_profile(TestContext& test) {
   using namespace gmp;
+  for (auto branch : {SketchConstraintType::TangentInternal,
+                      SketchConstraintType::TangentExternal}) {
+    SketchDocument pair;
+    SketchEntity circle;
+    circle.type = SketchEntityType::Circle;
+    circle.radius = 12;
+    SketchConstraint tangent;
+    tangent.type = branch;
+    tangent.entity1 = pair.add_entity(circle);
+    circle.center.x = branch == SketchConstraintType::TangentInternal ? 8 : 16;
+    circle.radius = 4;
+    tangent.entity2 = pair.add_entity(circle);
+    pair.add_constraint(tangent);
+    SketchDocument loaded;
+    test.expect(loaded.from_yaml_string(pair.to_yaml_string()) &&
+                    loaded.constraints().size() == 1 &&
+                    loaded.constraints().front().type == branch &&
+                    loaded.constraints().front().entity2 == tangent.entity2,
+                "persist selected tangency branch");
+  }
   auto curve = spline::interpolate({{-40, 0}, {-10, 20}, {20, -5}, {50, 10}});
   auto cut = spline::slice(curve, .25, 2.5);
   SketchDocument doc;

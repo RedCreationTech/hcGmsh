@@ -1,0 +1,14 @@
+part_ui_r04_sketch
+R17 PASS viewport-only sketch controls
+R17 PASS snap zoom 1x 2x box drag undo
+R17 PASS open and branch location
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS conflict locator fixed free dof angle preview cancel commit undo redo
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+E02C PASS nearest external internal YAML undo redo concentric equal retry
+R17 PASS viewport-only sketch controls
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_r04_sketch PASS chain grid snaps drag conflicts trim undo redo MCP

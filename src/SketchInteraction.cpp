@@ -301,6 +301,7 @@ class SketchInteraction final : public QWidget {
   QPointF anchor, cursor;
   bool boxing = false, hover = false;
   int pending = -1;
+  bool nearestTangent = false;
   QList<int> openEdges, conflicts;
   QList<SketchJunction> junctions;
   QSet<int> fixed;
@@ -604,8 +605,8 @@ class SketchInteraction final : public QWidget {
     }
     if (!symbols->isChecked())
       return;
-    const QStringList labels = {"◎",  "H", "V", "∥", "⊥", "=",
-                                "R=", "□", "D", "R", "∠"};
+    const QStringList labels = {
+        "◎", "H", "V", "∥", "⊥", "=", "R=", "□", "D", "R", "∠", "外切", "内切"};
     QHash<int, int> offsets;
     for (auto &c : v->sketch_doc_->constraints()) {
       auto e = v->sketch_doc_->entity(c.entity1);
@@ -861,6 +862,20 @@ class SketchInteraction final : public QWidget {
     if (pending >= 0) {
       if (!v->sketch_selection_.isEmpty()) {
         int type = pending;
+        if (nearestTangent && v->sketch_selection_.size() == 2) {
+          const auto a = v->sketch_doc_->entity(v->sketch_selection_.first()),
+                     b = v->sketch_doc_->entity(v->sketch_selection_.last());
+          if (a && b && a->type == SketchEntityType::Circle &&
+              b->type == SketchEntityType::Circle) {
+            // Of d=r1+r2 and d=|r1-r2|, choose the nearest branch once.
+            // The stored branch must remain unchanged during later edits.
+            double d = std::hypot(a->center.x - b->center.x,
+                                  a->center.y - b->center.y);
+            if (d < std::max(a->radius, b->radius) &&
+                std::abs(a->radius - b->radius) > 1.e-9)
+              type = int(SketchConstraintType::TangentInternal);
+          }
+        }
         pending = -1;
         v->add_constraint_for_selection(type);
         return;
@@ -1253,8 +1268,9 @@ public:
     auto col = new QVBoxLayout(constraints);
     auto type = new QComboBox(constraints);
     type->setObjectName("constraintType");
-    type->addItems(
-        {"水平", "垂直", "等长", "平行", "垂直相交", "重合", "固定", "等半径"});
+    type->addItems({"水平", "垂直", "等长", "平行", "垂直相交", "重合", "固定",
+                    "等半径", "相切 · 最近位置", "相切 · 两圆内切",
+                    "相切 · 两圆外切"});
     col->addWidget(type);
     auto summary = new QLabel;
     summary->setObjectName("constraintState");
@@ -1306,7 +1322,9 @@ public:
                                  "固定",
                                  "距离",
                                  "半径",
-                                 "角度"};
+                                 "角度",
+                                 "两圆外切",
+                                 "两圆内切"};
       for (auto c : doc->constraints()) {
         auto ids = QString::number(c.entity1);
         if (c.entity2 >= 0)
@@ -1368,15 +1386,20 @@ public:
     connect(actions->button(QDialogButtonBox::Apply), &QPushButton::clicked,
             this, [this, type] {
               using C = SketchConstraintType;
-              const C choices[] = {C::Horizontal,    C::Vertical,
-                                   C::EqualLength,   C::Parallel,
-                                   C::Perpendicular, C::Coincident,
-                                   C::Fixed,         C::EqualRadius};
+              const C choices[] = {
+                  C::Horizontal,      C::Vertical,       C::EqualLength,
+                  C::Parallel,        C::Perpendicular,  C::Coincident,
+                  C::Fixed,           C::EqualRadius,    C::TangentExternal,
+                  C::TangentInternal, C::TangentExternal};
+              nearestTangent = type->currentIndex() == 8;
               v->set_sketch_tool(SketchToolSelect);
               pending = int(choices[type->currentIndex()]);
               constraints->hide();
               v->set_sketch_selection({});
-              hint->setText("选择需要约束的图元 · Shift 加选后按中键完成");
+              hint->setText(
+                  type->currentIndex() >= 8
+                      ? "选择两个完整圆 · Shift 加选后按中键完成"
+                      : "选择需要约束的图元 · Shift 加选后按中键完成");
             });
     connect(button("addConstraint", "添加约束…"), &QPushButton::clicked, this,
             [this, populate] {

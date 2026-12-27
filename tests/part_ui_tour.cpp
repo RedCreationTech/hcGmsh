@@ -798,6 +798,79 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       qInfo("R17 PASS conflict locator fixed free dof angle preview cancel "
             "commit undo redo");
       button("sketchCancel");
+      mark("两圆按最近位置相切，核对外切圆心距等于半径之和，撤销回原位");
+      start();
+      doc = active_sketch_doc_;
+      tool("circle");
+      coord(-12, 0);
+      coord(-32, 0);
+      coord(12, 0);
+      coord(22, 0);
+      doneTool();
+      check(count() == 2, "two circles");
+      auto circles = data();
+      auto tangency = [&](bool inside) {
+        constrain(inside ? 9 : 8);
+        SketchDocument saved;
+        check(saved.from_yaml_string(doc->to_yaml_string()) &&
+                  saved.constraints().size() == 1,
+              "tangent " + findChild<QLabel *>("sketchHint")->text());
+        auto a = saved.entities().at(0), b = saved.entities().at(1);
+        double d = std::hypot(a.center.x - b.center.x, a.center.y - b.center.y);
+        check(saved.constraints()[0].type ==
+                      (inside ? SketchConstraintType::TangentInternal
+                              : SketchConstraintType::TangentExternal) &&
+                  std::abs(d - (inside ? std::abs(a.radius - b.radius)
+                                       : a.radius + b.radius)) < 1.e-5,
+              "tangent distance");
+      };
+      tangency(false);
+      undo();
+      check(data() == circles, "undo external");
+      mark("选择内切，回读圆心距等于半径差的绝对值，检查撤销与重做");
+      tangency(true);
+      auto inside = data();
+      undo();
+      redo();
+      check(data() == inside, "redo internal");
+      button("sketchCancel");
+      mark("同心圆没有唯一切向，拒绝约束并保留两个原圆");
+      start();
+      doc = active_sketch_doc_;
+      tool("circle");
+      coord(0, 0);
+      coord(20, 0);
+      coord(0, 0);
+      coord(10, 0);
+      doneTool();
+      auto concentric = data();
+      constrain(9);
+      check(count() == 2 && data() == concentric &&
+                findChild<QLabel *>("sketchHint")->text().contains("不同圆心"),
+            "concentric guard " + findChild<QLabel *>("sketchHint")->text());
+      button("sketchCancel");
+      mark("两个等半径圆强制内切应拒绝，改用外切后圆心距等于半径之和");
+      start();
+      doc = active_sketch_doc_;
+      tool("circle");
+      coord(-15, 0);
+      coord(-25, 0);
+      coord(15, 0);
+      coord(25, 0);
+      doneTool();
+      auto equal = data();
+      constrain(9);
+      check(count() == 2 && data() == equal &&
+                findChild<QLabel *>("sketchHint")->text().contains("两半径"),
+            "equal radii guard");
+      constrain(10);
+      check(doc->constraints().size() == 1 &&
+                doc->constraints().at(0).type ==
+                    SketchConstraintType::TangentExternal,
+            "external retry");
+      qInfo("E02C PASS nearest external internal YAML undo redo concentric "
+            "equal retry");
+      button("sketchCancel");
       mark("圆与直线相交，悬停上半圆，删除段并验证撤销、重做");
       start();
       doc = active_sketch_doc_;

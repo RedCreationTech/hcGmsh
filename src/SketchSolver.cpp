@@ -222,6 +222,22 @@ struct SolveContext {
         sys.addConstraintEqualLength(*l1, *l2, tag);
         return true;
       }
+      case SketchConstraintType::TangentExternal:
+      case SketchConstraintType::TangentInternal: {
+        auto a = find(c.entity1), b = find(c.entity2);
+        if (!a || !b || a == b || a->type != SketchEntityType::Circle ||
+            b->type != SketchEntityType::Circle ||
+            !(*a->rad > 0 && *b->rad > 0))
+          return false;
+        bool internal = c.type == SketchConstraintType::TangentInternal;
+        // At zero separation the normalized center direction is undefined.
+        if (!(std::hypot(*a->cx - *b->cx, *a->cy - *b->cy) > 1.e-9) ||
+            (internal && std::abs(*a->rad - *b->rad) < 1.e-9))
+          return false;
+        sys.addConstraintTangentCircumf(a->circle.center, b->circle.center,
+                                        a->rad, b->rad, internal, tag);
+        return true;
+      }
       case SketchConstraintType::EqualRadius: {
         GcsEntity* g1 = find(c.entity1);
         GcsEntity* g2 = find(c.entity2);
@@ -322,7 +338,17 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
 
   // 2) 约束 -> GCS
   for (const SketchConstraint& c : doc.constraints()) {
-    if (!ctx.add_constraint(sys, c)) ++ctx.skipped;
+    if (!ctx.add_constraint(sys, c)) {
+      if (c.type == SketchConstraintType::TangentInternal ||
+          c.type == SketchConstraintType::TangentExternal) {
+        if (error)
+          *error = "相切需要不同圆心和正半径，内切时两半径不能相同";
+        conflicts_.insert(c.entity1);
+        conflicts_.insert(c.entity2);
+        return false;
+      }
+      ++ctx.skipped;
+    }
   }
 
   // 空文档/无可解对象: 直接成功
@@ -396,6 +422,23 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   }
 
   sys.applySolution();
+  for (auto &c : doc.constraints()) {
+    if (c.type != SketchConstraintType::TangentInternal &&
+        c.type != SketchConstraintType::TangentExternal)
+      continue;
+    auto a = ctx.find(c.entity1), b = ctx.find(c.entity2);
+    const double distance = std::hypot(*a->cx - *b->cx, *a->cy - *b->cy);
+    const double expected = c.type == SketchConstraintType::TangentInternal
+                                ? std::abs(*a->rad - *b->rad)
+                                : *a->rad + *b->rad;
+    if (!(*a->rad > 1.e-9 && *b->rad > 1.e-9 && expected > 1.e-9 &&
+          distance > 1.e-9 &&
+          std::abs(expected - distance) < 1.e-7 * std::max(1., expected))) {
+      if (error)
+        *error = "相切结果退化，请检查半径和圆心位置";
+      return false;
+    }
+  }
 
   // 4) 回写几何
   for (const SketchEntity& e : ents) {
