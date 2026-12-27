@@ -1,5 +1,6 @@
-#include <QStringList>
 #include "gmp/SketchSolver.h"
+#include "SketchSpline.h"
+#include <QStringList>
 
 #include "gmp/SketchDocument.h"
 
@@ -38,6 +39,7 @@ struct GcsEntity {
   double* rad = nullptr;  // Circle/Arc 半径
   double* sa = nullptr;   // Arc 起/止极角
   double* ea = nullptr;
+  std::vector<GCS::Point> knots;
   GCS::Line line;         // type==Line 时有效 (p1/p2 指向参数内存)
   GCS::Circle circle;     // type==Circle 时有效
   GCS::Arc arc;           // type==Arc 时有效
@@ -74,6 +76,10 @@ struct SolveContext {
     g.type = e.type;
     switch (e.type) {
     case SketchEntityType::Spline: {
+      for (int i = 1; i < spline::spans(e); ++i) {
+        auto p = e.poles[3 * i];
+        g.knots.emplace_back(alloc(p.x), alloc(p.y));
+      }
       auto a = e.poles.front(), b = e.poles.back();
       g.line.p1 = GCS::Point(alloc(a.x), alloc(a.y));
       g.line.p2 = GCS::Point(alloc(b.x), alloc(b.y));
@@ -121,6 +127,11 @@ struct SolveContext {
     GcsEntity& g = *it->second;
     switch (g.type) {
     case SketchEntityType::Spline:
+      if (int i = spline::index(role); i > 0 && i <= int(g.knots.size())) {
+        *out = g.knots[i - 1];
+        return true;
+      }
+      [[fallthrough]];
     case SketchEntityType::Line:
       if (role == SketchPointRole::Start) {
         *out = g.line.p1;
@@ -330,8 +341,7 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
   if (!ctx.skipped && (last_dof_ == 0 || !moving.empty())) {
     QSet<double *> freeParams(moving.begin(), moving.end());
     for (const auto &e : ents)
-      if (e.type != SketchEntityType::Spline)
-        fixed_.insert(e.id);
+      fixed_.insert(e.id);
     for (size_t i = 0; i < ctx.unknowns.size(); ++i)
       if (freeParams.contains(ctx.unknowns[i]))
         fixed_.remove(owners[i]);
@@ -394,16 +404,12 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     if (!g || !me) continue;
     switch (g->type) {
     case SketchEntityType::Spline: {
-      // Moving an end moves the adjacent tangent handle by the same delta.
-      auto move = [&](int i, int step, GCS::Point pt) {
-        auto &a = me->poles[i];
-        auto &b = me->poles[i + step];
-        b.x += *pt.x - a.x;
-        b.y += *pt.y - a.y;
-        a = {*pt.x, *pt.y};
-      };
-      move(0, 1, g->line.p1);
-      move(int(me->poles.size()) - 1, -1, g->line.p2);
+      spline::moveKnot(*me, 0, {*g->line.p1.x, *g->line.p1.y});
+      for (int i = 1; i < spline::spans(*me); ++i) {
+        auto p = g->knots[i - 1];
+        spline::moveKnot(*me, i, {*p.x, *p.y});
+      }
+      spline::moveKnot(*me, spline::spans(*me), {*g->line.p2.x, *g->line.p2.y});
       break;
     }
       case SketchEntityType::Line:

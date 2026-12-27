@@ -181,8 +181,8 @@ void append_sketch_entity(const SketchEntity& e, vtkPoints* pts,
     lines->InsertNextCell(n + 1);
     for (int i = 0; i <= n; ++i)
       lines->InsertCellPoint(add_point(spline::coord(spline::at(e, i / 32.))));
-    add_vertex(e.poles.front());
-    add_vertex(e.poles.back());
+    for (int i = 0; i <= spline::spans(e); ++i)
+      add_vertex(e.poles[3 * i]);
     return;
   }
   // Circle/Arc 离散为折线段
@@ -226,6 +226,7 @@ void append_sketch_entity(const SketchEntity& e, vtkPoints* pts,
 std::vector<SketchPointRole> snap_roles_for(const SketchEntity& e) {
   switch (e.type) {
   case SketchEntityType::Spline:
+    return spline::anchors(e);
   case SketchEntityType::Line:
     return {SketchPointRole::Start, SketchPointRole::End};
   case SketchEntityType::Arc:
@@ -545,7 +546,10 @@ SketchPoint2d SketchViewport::sketch_snap(const SketchPoint2d& pt) const {
       for (auto r : snap_roles_for(e)) {
         SketchPoint2d p;
         if (SketchDocument::point_at_role(e, r, &p))
-          offer(point(p), 0, r == SketchPointRole::Center ? "圆心" : "端点");
+          offer(point(p), 0,
+                spline::index(r) > 0           ? "样条通过点"
+                : r == SketchPointRole::Center ? "圆心"
+                                               : "端点");
       }
       const bool line = e.type == SketchEntityType::Line;
       if (line)

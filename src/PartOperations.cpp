@@ -155,7 +155,7 @@ class PartOperations final : public QWidget {
   double toolValue = 5, toolX = 0, toolY = 0;
   QString loftSection, sweepPath;
   QVariantList loftMiddle, contourLimits;
-  double axisAngle = 0;
+  double axisAngle = 0, loftTilt = 0;
   bool fixedProfile = false;
   QComboBox *pathMode, *topology;
   bool drawingPath = false;
@@ -1739,6 +1739,7 @@ class PartOperations final : public QWidget {
         {"sweep_path", sweepPath},
         {"fixed_profile", fixedProfile},
         {"axis_angle", axisAngle},
+        {"loft_tilt", loftTilt},
         {"contour_limits", contourLimits},
         {"target_index", targetIndex},
         {"target_center", xyz(targetCenter)},
@@ -1778,6 +1779,7 @@ class PartOperations final : public QWidget {
     sweepPath = d["sweep_path"].toString();
     fixedProfile = d["fixed_profile"].toBool();
     axisAngle = d["axis_angle"].toDouble();
+    loftTilt = d["loft_tilt"].toDouble();
     targetIndex = d["target_index"].toInt();
     targetKind = d["target_kind"].toInt();
     if (d.contains("target_center"))
@@ -1878,7 +1880,7 @@ class PartOperations final : public QWidget {
                     ? machining::sweep(base, path, frame, sign(), fixedProfile)
                     : machining::tool(toolMode, base, frame, sign() * depth,
                                       toolValue, toolX, toolY, loftSections,
-                                      axisAngle);
+                                      axisAngle, loftTilt);
         require(!piece.IsNull() && BRepCheck_Analyzer(piece).IsValid() &&
                     countShapes(piece, TopAbs_SOLID) > 0 && mass(piece) > 1e-8,
                 "加工工具无效，请检查截面和参数");
@@ -3343,6 +3345,14 @@ class PartOperations final : public QWidget {
     parameter->setValue(toolValue);
     x->setValue(toolX);
     y->setValue(toolY);
+    auto tilt = field("终止截面绕局部 X 轴", "loftTilt", 0);
+    tilt->setRange(-89.99, 89.99);
+    tilt->setSuffix(" °");
+    tilt->setValue(loftTilt);
+    connect(tilt, &QDoubleSpinBox::valueChanged, tilt, [this](double a) {
+      loftTilt = a;
+      update();
+    });
     auto angle = field("轴相对 Y 轴", "revolveAxisAngle", 0);
     angle->setRange(-180, 180);
     angle->setSuffix(" °");
@@ -3446,6 +3456,7 @@ class PartOperations final : public QWidget {
                                            m == Thicken);
       layout->setRowVisible(angle, m == Revolve);
       layout->setRowVisible(middle, m == Loft);
+      layout->setRowVisible(tilt, m == Loft);
       parameter->setSuffix(m == Draft || m == Revolve ? " °" : " mm");
       qobject_cast<QLabel *>(layout->labelForField(parameter))
           ->setText(m == Twist     ? "螺距"
@@ -5824,7 +5835,7 @@ class PartOperations final : public QWidget {
       contourLimits.clear();
       fixedProfile = false;
       sweepPath.clear();
-      axisAngle = 0;
+      axisAngle = loftTilt = 0;
       if (toolMode == machining::Thicken)
         toolValue = 1;
       {

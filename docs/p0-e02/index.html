@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E02 · 样条通过点与非平行放样 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E02</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E02 · 样条通过点与非平行放样</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E02.mp4", "sha256": "95d55daed78dfce9aaa13fc53ab81ad639fcd0f06af1e5a222a4bf978788c28c", "groups": [{"id": "reuse", "title": "样条与约束", "start": 0.0}, {"id": "cuts", "title": "放样与扫掠", "start": 112.4}], "rows": [{"id": "E02-01", "group": "reuse", "title": "从部件草图另存独立二维截面，取消建件，保留另存结果", "start": 0.0, "end": 6.6}, {"id": "E02-02", "group": "reuse", "title": "从草图树打开独立草图，验证内嵌编辑和取消", "start": 6.6, "end": 9.7}, {"id": "E02-03", "group": "reuse", "title": "默认叠加副本，修改、撤销及重做不改变源轮廓", "start": 9.7, "end": 18.4}, {"id": "E02-04", "group": "reuse", "title": "关联原草图创建 25 mm 拉伸，保留同一草图引用", "start": 18.4, "end": 27.85}, {"id": "E02-05", "group": "reuse", "title": "关联原草图创建 45 mm 拉伸，保留同一草图引用", "start": 27.85, "end": 37.4}, {"id": "E02-06", "group": "reuse", "title": "编辑共享轮廓并增加圆孔，核对受影响的两个部件和特征", "start": 37.4, "end": 41.75}, {"id": "E02-07", "group": "reuse", "title": "取消不写入，再次确认后两个拉伸同时重新生成", "start": 41.75, "end": 45.65}, {"id": "E02-08", "group": "reuse", "title": "保存并重开，核对共用 ID、孔、两种深度和关联引用", "start": 45.65, "end": 48.05}, {"id": "E02-09", "group": "reuse", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 48.05, "end": 51.0}, {"id": "E02-10", "group": "reuse", "title": "隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料", "start": 51.0, "end": 53.4}, {"id": "E02-11", "group": "reuse", "title": "在新草图中绘制半圆弧，放置半径尺寸并在提示区确认", "start": 53.4, "end": 64.15}, {"id": "E02-12", "group": "reuse", "title": "角部工具选择圆弧右侧和直线下段，检查半径迁移再撤销", "start": 64.15, "end": 67.95}, {"id": "E02-13", "group": "reuse", "title": "裁剪或延伸只改变第一条边，并在交点切开第二条边", "start": 67.95, "end": 72.3}, {"id": "E02-14", "group": "reuse", "title": "用上一步退回误放点，输入五个通过点，中键完成样条，再按中键退出", "start": 72.3, "end": 79.55}, {"id": "E02-15", "group": "reuse", "title": "拖动样条中间通过点，撤销回到原曲线", "start": 79.55, "end": 82.35}, {"id": "E02-16", "group": "reuse", "title": "固定样条全部五个通过点，检查内部点锁定及工程序列化", "start": 82.35, "end": 87.55}, {"id": "E02-17", "group": "reuse", "title": "绘制 120 mm 弦线并标注驱动尺寸，中键确认", "start": 87.55, "end": 93.65}, {"id": "E02-18", "group": "reuse", "title": "自动裁剪样条左尾与右尾，保留原拱形，检查撤销与重做", "start": 93.65, "end": 99.15}, {"id": "E02-19", "group": "reuse", "title": "保留两交点间的弦线，核对闭合与驱动尺寸迁移至 80 mm", "start": 99.15, "end": 101.55}, {"id": "E02-20", "group": "reuse", "title": "将闭合样条截面拉伸 20 mm，保存并重新打开工程核对几何和尺寸", "start": 101.55, "end": 105.3}, {"id": "E02-21", "group": "reuse", "title": "将关联拉伸深度改为 30 mm，重放样条并确认标识和原尺寸", "start": 105.3, "end": 108.3}, {"id": "E02-22", "group": "reuse", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 108.3, "end": 112.4}, {"id": "E02-23", "group": "cuts", "title": "创建实体部件，进入内嵌草图", "start": 112.4, "end": 114.8}, {"id": "E02-24", "group": "cuts", "title": "绘制矩形，建立 100 × 60 × 60 mm 实体", "start": 114.8, "end": 120.7}, {"id": "E02-25", "group": "cuts", "title": "形状 → 切削 → 扫掠，选择顶面基准并先绘制路径", "start": 120.7, "end": 125.15}, {"id": "E02-26", "group": "cuts", "title": "试用闭合圆，确认停留在路径草图。撤销后改画半径 15 的四分之一圆弧", "start": 125.15, "end": 130.8}, {"id": "E02-27", "group": "cuts", "title": "沿起点法平面绘制半径 3 的截面，回编路径，核对两个草图各自保留", "start": 130.8, "end": 134.7}, {"id": "E02-28", "group": "cuts", "title": "保持截面与路径法线的夹角，完成弯孔。按弧长与截面积核算去料量", "start": 134.7, "end": 138.5}, {"id": "E02-29", "group": "cuts", "title": "切削 → 旋转，绕相对 Y 轴偏转 90° 的水平轴切去四分之一圆环", "start": 138.5, "end": 149.1}, {"id": "E02-30", "group": "cuts", "title": "实体 → 壳加厚，画半径 10 的半圆弧，向上拉伸 6 mm", "start": 149.1, "end": 158.2}, {"id": "E02-31", "group": "cuts", "title": "零厚度被拒绝，改为 2 mm，创建曲面薄壁后检查体积并撤销", "start": 158.2, "end": 162.1}, {"id": "E02-32", "group": "cuts", "title": "切削 → 拉伸，设置负 5° 拔模，制作深 6 mm 的锥形盲孔", "start": 162.1, "end": 172.8}, {"id": "E02-33", "group": "cuts", "title": "工具 → 切分 → 体 → 延伸面，选择圆锥孔壁并核对分区", "start": 172.8, "end": 180.15}, {"id": "E02-34", "group": "cuts", "title": "确认两域共享界面与体积守恒，连续撤销切分和盲孔", "start": 180.15, "end": 182.55}, {"id": "E02-35", "group": "cuts", "title": "建立两个同轴圆形凸台，分别保留半径 6 与 5 的截面", "start": 182.55, "end": 199.9}, {"id": "E02-36", "group": "cuts", "title": "从底面画两个圆并翻向，终止方式选到下一面，各自寻找最近有效面", "start": 199.9, "end": 216.7}, {"id": "E02-37", "group": "cuts", "title": "中心孔终止于 68 mm，偏心孔终止于 60 mm。撤销后恢复两级凸台", "start": 216.7, "end": 219.1}, {"id": "E02-38", "group": "cuts", "title": "实体 → 放样，起始半径 4，终止半径 6，插入中间截面", "start": 219.1, "end": 228.2}, {"id": "E02-39", "group": "cuts", "title": "在列表前插另一截面后移除，保留半径 5 的等距中间截面", "start": 228.2, "end": 232.1}, {"id": "E02-40", "group": "cuts", "title": "保存重开，双击放样特征，将高度由 8 改为 12 mm，核对三个截面和再生体积", "start": 232.1, "end": 238.9}, {"id": "E02-41", "group": "cuts", "title": "编辑放样终止截面，绕局部 X 轴倾斜 15°，核对非平行端面高度", "start": 238.9, "end": 243.2}, {"id": "E02-42", "group": "cuts", "title": "重开非平行截面放样，确认角度和实体边界未变", "start": 243.2, "end": 245.6}, {"id": "E02-43", "group": "cuts", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 245.6, "end": 248.45}, {"id": "E02-44", "group": "cuts", "title": "隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料", "start": 248.45, "end": 250.95}]}, docs={"reuse": "<h1 id=\"e02--样条通过点与非平行放样\">E02 · 样条通过点与非平行放样<\/h1>\n<p><a href=\"index.html\">按操作播放<\/a> · <a href=\"checks.txt\">实测摘要<\/a> · <a href=\"../CAE现有交互补齐清单.md\">清单<\/a><\/p>\n<p>对照 Abaqus/CAE 2025 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-skeconstraintech.htm\">几何约束<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtloftsection.htm\">放样截面<\/a>。本轮为定向实现，未经同语言实机对照。倾斜角是本软件在现有截面编辑器中定义终止平面的方式。<\/p>\n<table>\n<thead>\n<tr>\n<th>操作<\/th>\n<th>核验<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>草图 → 样条，绘制五个通过点，中键完成。移动中央点，撤销。添加约束 → 固定，点击曲线。<\/td>\n<td>内部点可捕捉、拖动和参与重合。相邻切向手柄随动。检查五点固定后拖动不生效，序列化读回保持内部索引，撤销恢复曲线。原有端点格式兼容。<\/td>\n<\/tr>\n<tr>\n<td>继续裁剪、标注尺寸、拉伸并重开，再生深度。<\/td>\n<td>保留闭合轮廓与 80 mm 弦长，原特征 ID 不变。<\/td>\n<\/tr>\n<tr>\n<td>实体 → 放样，插入中间截面。重开，编辑高度为 12 mm，再将终止截面绕局部 X 轴旋转 15°。<\/td>\n<td>三截面半径分别为 4、5、6 mm。重开后终面高度上界等于 80 + 6 sin(15°) mm，误差小于 0.0001 mm。<\/td>\n<\/tr>\n<tr>\n<td>独立 MCP 进程回读，隔离工程预检、创建、重复提交、过期版本、删除并重读。<\/td>\n<td>整个流程只写隔离副本。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>复现使用 <code>part_ui_r04_reuse<\/code> 和 <code>part_ui_r18_profiles<\/code>，另执行 <code>ctest --test-dir build -R '^gmp_sketch_profile$' --output-on-failure<\/code>。每段录像设置 GMP_PART_RECORD=1、GMP_TOUR_REAL_CLICKS=1、GMP_TOUR_STEP_FILTER 和独立 GMP_SCREENSHOT_DIR。将日志保存为各自的 tour.log。执行 <code>python3 -B tools/record_cae_batch.py E02 part_ui_r04_reuse=样条与约束=目录1 part_ui_r18_profiles=放样与扫掠=目录2<\/code>。<\/p>\n<p>任意多解网络、复合尺寸、自由曲面和客户大模型仍须逐项验证。第一段固定点操作核对草图序列化，之后主动撤销固定，再做裁剪和工程重开。<\/p>\n", "cuts": "<h1 id=\"e02--样条通过点与非平行放样\">E02 · 样条通过点与非平行放样<\/h1>\n<p><a href=\"index.html\">按操作播放<\/a> · <a href=\"checks.txt\">实测摘要<\/a> · <a href=\"../CAE现有交互补齐清单.md\">清单<\/a><\/p>\n<p>对照 Abaqus/CAE 2025 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-skeconstraintech.htm\">几何约束<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtloftsection.htm\">放样截面<\/a>。本轮为定向实现，未经同语言实机对照。倾斜角是本软件在现有截面编辑器中定义终止平面的方式。<\/p>\n<table>\n<thead>\n<tr>\n<th>操作<\/th>\n<th>核验<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>草图 → 样条，绘制五个通过点，中键完成。移动中央点，撤销。添加约束 → 固定，点击曲线。<\/td>\n<td>内部点可捕捉、拖动和参与重合。相邻切向手柄随动。检查五点固定后拖动不生效，序列化读回保持内部索引，撤销恢复曲线。原有端点格式兼容。<\/td>\n<\/tr>\n<tr>\n<td>继续裁剪、标注尺寸、拉伸并重开，再生深度。<\/td>\n<td>保留闭合轮廓与 80 mm 弦长，原特征 ID 不变。<\/td>\n<\/tr>\n<tr>\n<td>实体 → 放样，插入中间截面。重开，编辑高度为 12 mm，再将终止截面绕局部 X 轴旋转 15°。<\/td>\n<td>三截面半径分别为 4、5、6 mm。重开后终面高度上界等于 80 + 6 sin(15°) mm，误差小于 0.0001 mm。<\/td>\n<\/tr>\n<tr>\n<td>独立 MCP 进程回读，隔离工程预检、创建、重复提交、过期版本、删除并重读。<\/td>\n<td>整个流程只写隔离副本。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>复现使用 <code>part_ui_r04_reuse<\/code> 和 <code>part_ui_r18_profiles<\/code>，另执行 <code>ctest --test-dir build -R '^gmp_sketch_profile$' --output-on-failure<\/code>。每段录像设置 GMP_PART_RECORD=1、GMP_TOUR_REAL_CLICKS=1、GMP_TOUR_STEP_FILTER 和独立 GMP_SCREENSHOT_DIR。将日志保存为各自的 tour.log。执行 <code>python3 -B tools/record_cae_batch.py E02 part_ui_r04_reuse=样条与约束=目录1 part_ui_r18_profiles=放样与扫掠=目录2<\/code>。<\/p>\n<p>任意多解网络、复合尺寸、自由曲面和客户大模型仍须逐项验证。第一段固定点操作核对草图序列化，之后主动撤销固定，再做裁剪和工程重开。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const initial=Math.max(0,rows.findIndex(r=>location.hash==='#'+r.id));
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -102,7 +102,7 @@ inline TopoDS_Shape tool(int mode, const TopoDS_Shape &base,
                          const gp_Ax3 &frame, double distance, double value,
                          double x, double y,
                          const std::vector<TopoDS_Shape> &sections = {},
-                         double tilt = 0) {
+                         double tilt = 0, double endTilt = 0) {
   const auto axis = frame.Direction();
   const auto delta = gp_Vec(axis) * distance;
   const auto offset =
@@ -178,6 +178,12 @@ inline TopoDS_Shape tool(int mode, const TopoDS_Shape &base,
       for (size_t i = 0; i < sections.size(); ++i) {
         gp_Trsf tr;
         tr.SetTranslation((delta + offset) * (double(i + 1) / sections.size()));
+        if (i + 1 == sections.size() && endTilt != 0) {
+          gp_Trsf rotation;
+          rotation.SetRotation(gp_Ax1(frame.Location(), frame.XDirection()),
+                               endTilt * radians);
+          tr.Multiply(rotation);
+        }
         loft.AddWire(TopoDS::Wire(
             BRepBuilderAPI_Transform(outer(sections[i]), tr, true).Shape()));
       }

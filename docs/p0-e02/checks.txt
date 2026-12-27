@@ -1,0 +1,25 @@
+part_ui_r04_reuse
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+R17 PASS viewport-only sketch controls
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 6
+MCP PASS readonly dry_run create replay stale_revision remove reread
+R17 PASS viewport-only sketch controls
+R17 PASS arc line corner radius trim extend split
+R17 PASS viewport-only sketch controls
+E02 PASS spline drag fixed five anchors reload undo
+R17 PASS spline exact trim length migrate closed extrusion reopen regenerate
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 10
+part_ui_r04_reuse PASS save copy linked cancel regenerate reload MCP
+part_ui_r18_profiles
+R18B PASS arc sweep closed rejection edit volume
+R18B PASS horizontal revolve
+R18B PASS curved thickening zero rollback volume
+R18B PASS cone extension shared interface undo
+R18B PASS two contour next faces 60 68
+R18B PASS 3 sections insert remove reload edit volume
+E02 PASS inclined loft 15 degrees bounds reload
+MCP 只读自测通过 · 握手、工具清单、会话和 23 个对象一致 · 版本 18
+MCP PASS readonly dry_run create replay stale_revision remove reread
+part_ui_r18_profiles PASS

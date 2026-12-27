@@ -1082,6 +1082,31 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     check(count() == 1 && curve->entities()[0].type == SketchEntityType::Spline &&
               curve->entities()[0].poles.size() == 13,
           "draw spline");
+    mark("拖动样条中间通过点，撤销回到原曲线");
+    button("stageTool_pan");
+    auto originalSpline = data();
+    drag(pt(0, 32), pt(0, 40));
+    check(std::abs(curve->entities()[0].poles[6].y - 40) < 1,
+          "move spline knot");
+    undo();
+    check(data() == originalSpline, "undo knot");
+    mark("固定样条全部五个通过点，检查内部点锁定及工程序列化");
+    button("addConstraint");
+    choose("constraintType", 6);
+    button("applyConstraint");
+    drawAt(0, 32);
+    auto lockedSpline = data();
+    SketchDocument roundTrip;
+    check(curve->constraints().size() == 5 && lockedSpline.contains("knot:2") &&
+              roundTrip.from_yaml_string(lockedSpline) &&
+              roundTrip.to_yaml_string() == lockedSpline,
+          "fixed knot roundtrip");
+    button("stageTool_pan");
+    drag(pt(0, 32), pt(0, 40));
+    check(data() == lockedSpline, "fixed spline moved");
+    undo();
+    check(data() == originalSpline, "undo fix spline");
+    qInfo("E02 PASS spline drag fixed five anchors reload undo");
     mark("绘制 120 mm 弦线并标注驱动尺寸，中键确认");
     tool("line");
     coord(-60, 0);
@@ -4509,6 +4534,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         });
         verify(3, expected(12));
         qInfo("R18B PASS 3 sections insert remove reload edit volume");
+        mark("编辑放样终止截面，绕局部 X 轴倾斜 15°，核对非平行端面高度");
+        secondEdit(3, [](QDialog *d) {
+          auto angle = d->findChild<QDoubleSpinBox *>("loftTilt");
+          if (!angle || !angle->isVisible())
+            return false;
+          angle->setValue(15);
+          return true;
+        });
+        checkBounds(0, 80 + 6 * std::sin(M_PI / 12));
+        mark("重开非平行截面放样，确认角度和实体边界未变");
+        reload("tilted");
+        check(attrs(3)["loft_tilt"].toDouble() == 15, "loft tilt reload");
+        checkBounds(0, 80 + 6 * std::sin(M_PI / 12));
+        qInfo("E02 PASS inclined loft 15 degrees bounds reload");
         mcpCheck();
         mcpWrite(baseId, 60, 4);
         qInfo("part_ui_r18_profiles PASS");

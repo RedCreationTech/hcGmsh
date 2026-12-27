@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 
-def encode(root, output, font, batch):
+def encode(root, output, font, batch, captures=None):
     timeline = []
     labels = []
     duration = 0.0
@@ -50,7 +50,9 @@ def encode(root, output, font, batch):
               "P1B": (("sweep", "直梁扫掠"), ("free", "带孔件")),
               "P1A": (("verify", "网格验证"), ("repair", "提交预检"))}
     heading = f"{batch[:2]}  {batch[-1]}" if batch.startswith("P") else f"P0  {batch}"
-    if batch.startswith("R"):
+    if captures:
+        stages[batch] = captures
+    if captures or batch.startswith("R"):
         heading = batch
     for stage, title in stages[batch]:
         folder = root / stage
@@ -66,7 +68,7 @@ def encode(root, output, font, batch):
             t = max(0, int(stamp) - start) / 1000 if number else 0
             # Fast operations can finish between two captured frames. Hold the
             # last available frame so every R16 caption stays readable.
-            if number and batch in ("R16", "R16B", "R17", "R18", "R18B", "R19", "R19B", "R20", "R21", "R22", "R23", "R24", "R26", "R26B", "MCP"):
+            if number and (captures or batch in ("R16", "R16B", "R17", "R18", "R18B", "R19", "R19B", "R20", "R21", "R22", "R23", "R24", "R26", "R26B", "MCP")):
                 extra = max(0.0, 2.4 - (t - previous))
                 holds[max(0, bisect_left(stamps, int(stamp)) - 1)] += extra
                 delay += extra
@@ -92,7 +94,7 @@ def encode(root, output, font, batch):
         chapters = [";FFMETADATA1"]
         for i, (t, label) in enumerate(labels):
             end = labels[i + 1][0] if i + 1 < len(labels) else duration + 1
-            if batch in ("R19B", "R20", "R21", "R22", "R23", "R24", "R26", "R26B", "MCP"):
+            if captures or batch in ("R19B", "R20", "R21", "R22", "R23", "R24", "R26", "R26B", "MCP"):
                 # Match the first visible 20 fps frame of each caption.
                 title = label.split("    ", 1)[-1]
                 for char in "\\=;#":

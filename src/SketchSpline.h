@@ -11,6 +11,27 @@ namespace gmp::spline {
 inline QPointF point(SketchPoint2d p) { return {p.x, p.y}; }
 inline SketchPoint2d coord(QPointF p) { return {p.x(), p.y()}; }
 inline int spans(const SketchEntity &e) { return int(e.poles.size()) / 3; }
+// Internal interpolation points have a one-based index, independent of handles.
+inline SketchPointRole role(int i) {
+  return static_cast<SketchPointRole>(int(SketchPointRole::Center) + i);
+}
+inline int index(SketchPointRole r) {
+  return int(r) - int(SketchPointRole::Center);
+}
+inline std::vector<SketchPointRole> anchors(const SketchEntity &e) {
+  std::vector<SketchPointRole> points{SketchPointRole::Start,
+                                      SketchPointRole::End};
+  for (int i = 1; i < spans(e); ++i)
+    points.push_back(role(i));
+  return points;
+}
+inline void moveKnot(SketchEntity &e, int i, SketchPoint2d pos) {
+  auto delta = point(pos) - point(e.poles.at(3 * i));
+  for (int k : {3 * i - 1, 3 * i + 1})
+    if (k >= 0 && k < int(e.poles.size()))
+      e.poles[k] = coord(point(e.poles[k]) + delta);
+  e.poles[3 * i] = pos;
+}
 inline bool valid(const SketchEntity &e) {
   return e.poles.size() >= 4 && e.poles.size() % 3 == 1 &&
          std::all_of(e.poles.begin(), e.poles.end(), [](auto p) {

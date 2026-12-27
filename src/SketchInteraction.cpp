@@ -889,9 +889,10 @@ class SketchInteraction final : public QWidget {
         m->button() == Qt::LeftButton && !m->modifiers()) {
       double distance = v->sketch_pick_tol();
       for (auto &e : doc.entities()) {
-        if (e.type != SketchEntityType::Line)
+        if (e.type != SketchEntityType::Line &&
+            e.type != SketchEntityType::Spline)
           continue;
-        for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {
+        for (auto role : spline::anchors(e)) {
           SketchPoint2d p;
           SketchDocument::point_at_role(e, role, &p);
           auto d = QLineF(q, xy(p)).length();
@@ -914,7 +915,7 @@ class SketchInteraction final : public QWidget {
     if (m->type() == QEvent::MouseMove) {
       auto trial = original;
       auto edge = trial.entity(vertex);
-      auto &target = end == SketchPointRole::Start ? edge->p1 : edge->p2;
+
       bool locked = false;
       for (auto c : trial.constraints())
         if (c.entity1 == vertex && c.role1 == end &&
@@ -928,7 +929,13 @@ class SketchInteraction final : public QWidget {
             v->sketch_pick_tol() * v->sketch_snap_pixels_ / 10.)
           q = node;
       }
-      target = world(q);
+      if (edge->type == SketchEntityType::Spline) {
+        int i = end == SketchPointRole::Start ? 0
+                : end == SketchPointRole::End ? spline::spans(*edge)
+                                              : spline::index(end);
+        spline::moveKnot(*edge, i, world(q));
+      } else
+        (end == SketchPointRole::Start ? edge->p1 : edge->p2) = world(q);
       SketchConstraint pin;
       pin.type = SketchConstraintType::Fixed;
       pin.entity1 = vertex;
@@ -944,9 +951,9 @@ class SketchInteraction final : public QWidget {
       if (accepted) {
         for (auto e : trial.entities())
           *doc.entity(e.id) = e;
-        hint->setText("拖动端点 · 释放确认，Esc 取消");
+        hint->setText("拖动点 · 释放确认，Esc 取消");
       } else
-        hint->setText("无法移动端点 · " + error);
+        hint->setText(locked ? "固定点无法移动" : "无法移动点 · " + error);
       v->refresh_sketch();
     } else if (m->type() == QEvent::MouseButtonRelease &&
                m->button() == Qt::LeftButton) {
@@ -1284,7 +1291,7 @@ public:
       for (auto &e : doc->entities()) {
         auto status = conflicts.contains(e.id)             ? "冲突"
                       : fixed.contains(e.id)               ? "完全约束"
-                      : e.type == SketchEntityType::Spline ? "样条端点"
+                      : e.type == SketchEntityType::Spline ? "样条通过点"
                                                            : "欠约束";
         locate->addItem(QString("图元 %1 · %2").arg(e.id).arg(status), e.id);
       }

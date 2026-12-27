@@ -80,7 +80,9 @@ bool entity_type_from_str(const std::string& s, SketchEntityType* out) {
   return false;
 }
 
-const char* role_str(SketchPointRole r) {
+std::string role_str(SketchPointRole r) {
+  if (spline::index(r) > 0)
+    return "knot:" + std::to_string(spline::index(r));
   switch (r) {
     case SketchPointRole::None: return "none";
     case SketchPointRole::Start: return "start";
@@ -91,6 +93,13 @@ const char* role_str(SketchPointRole r) {
 }
 
 SketchPointRole role_from_str(const std::string& s) {
+  if (s.rfind("knot:", 0) == 0) {
+    bool ok = false;
+    int i = QString::fromStdString(s.substr(5)).toInt(&ok);
+    if (!ok || i <= 0 || i > std::numeric_limits<int>::max() - 3)
+      throw std::invalid_argument("Invalid spline knot");
+    return spline::role(i);
+  }
   if (s == "start") return SketchPointRole::Start;
   if (s == "end") return SketchPointRole::End;
   if (s == "center") return SketchPointRole::Center;
@@ -266,6 +275,10 @@ bool SketchDocument::point_at_role(const SketchEntity& e, SketchPointRole role,
   case SketchEntityType::Spline:
     if (!spline::valid(e))
       return false;
+    if (int i = spline::index(role); i > 0 && i < spline::spans(e)) {
+      *out = e.poles[3 * i];
+      return true;
+    }
     if (role == SketchPointRole::Start) {
       *out = e.poles.front();
       return true;
@@ -656,6 +669,15 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
         c.value = n["value"].as<double>(0.0);
         c.driving = n["driving"].as<bool>(true);
         c.placed = read_point(n["label"], &c.label);
+        for (auto pair : {std::make_pair(c.entity1, c.role1),
+                          std::make_pair(c.entity2, c.role2)}) {
+          if (spline::index(pair.second) <= 0)
+            continue;
+          SketchPoint2d p;
+          auto entity = tmp.entity(pair.first);
+          if (!entity || !point_at_role(*entity, pair.second, &p))
+            throw std::invalid_argument("Spline knot out of range");
+        }
         tmp.constraints_.push_back(c);
         tmp.next_constraint_id_ = std::max(tmp.next_constraint_id_, c.id + 1);
       }
