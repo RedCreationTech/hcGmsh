@@ -38,6 +38,7 @@ class ResultViewport {
   void on_array_changed(int index);
   void populate_arrays();
   void update_vector_tab();
+  void invalidate_history() { history_cache_.clear(); }
   void update_plot_view();
   void update_table_view();
   void update_vector_list();

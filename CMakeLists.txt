@@ -201,6 +201,7 @@ add_executable(gmp_ise
   src/MeshVerification.cpp
   src/CaeWorkspace.cpp
   src/CaeAnimation.cpp
+  src/CaeFrameSelection.cpp
   src/CaeXYWorkspace.cpp
   tests/cae_workspace_tour.cpp
   src/MeshControls.cpp

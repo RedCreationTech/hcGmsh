@@ -11,7 +11,7 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
   auto activeView = w->viewer_;
   if (w->module_tabs_->currentIndex() != 11 || xy->plotting() ||
       activeView->mode_ != VtkViewer::DataMode::Exodus ||
-      activeView->time_step_count() < 2)
+      activeView->playback_count() < 2)
     return {};
   QList<VtkViewer *> result{activeView};
   // Without a link group all eligible result panes participate. With one,
@@ -19,7 +19,7 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
   for (auto it = peers.cbegin(); it != peers.cend(); ++it) {
     const auto &p = it.value();
     if (p.module != 11 || p.viewer->mode_ != VtkViewer::DataMode::Exodus ||
-        p.viewer->time_step_count() < 2 ||
+        p.viewer->playback_count() < 2 ||
         !xy->plots.byView.value(it.key()).empty())
       continue;
     if (link->isChecked() && (!shareAnimation || excluded.contains(slot) ||
@@ -33,7 +33,7 @@ QList<VtkViewer *> CaeViewports::movieViews() const {
 bool CaeViewports::prepareMovie(const Options &options, Sequence &next) const {
   std::vector<const std::vector<double> *> tracks;
   for (auto v : movieViews())
-    tracks.push_back(&v->time_steps_);
+    tracks.push_back(&v->playback_times());
   return next.prepare(options, tracks);
 }
 
@@ -56,9 +56,11 @@ void CaeViewports::movieFrame(int position) {
   QScopedValueRollback<bool> guard(seeking, true);
   sequence.index = qBound(0, position, sequence.last);
   for (auto v : views)
-    v->set_time_step_index(sequence.frame(v->time_steps_, movieOptions.byTime));
+    v->set_time_step_index(
+        v->frame_at(sequence.frame(v->playback_times(), movieOptions.byTime)));
   const QSignalBlocker blocker(w->playback_slider_);
-  w->playback_slider_->setValue(w->viewer_->current_time_step_index());
+  w->playback_slider_->setValue(
+      w->viewer_->frame_position(w->viewer_->current_time_step_index()));
   counter->setText(
       movieOptions.byTime
           ? QString("时间  %1").arg(sequence.time(sequence.index), 0, 'g', 10)
@@ -158,9 +160,11 @@ void CaeViewports::animationTools() {
     if (tab != 11)
       endMovie();
     menu->menuAction()->setVisible(tab == 11);
-    start->setEnabled(tab == 11 && w->viewer_->time_step_count() > 1);
+    start->setEnabled(tab == 11 && w->viewer_->playback_count() > 1);
   };
   connect(w->module_tabs_, &QTabBar::currentChanged, this, update);
+  connect(w->viewer_, &VtkViewer::active_frames_changed, this,
+          [=] { update(w->module_tabs_->currentIndex()); });
   connect(w->viewer_, &VtkViewer::time_steps_changed, this,
           [=] { update(w->module_tabs_->currentIndex()); });
   connect(w->viewer_, &VtkViewer::viewportSourceChanging, this,

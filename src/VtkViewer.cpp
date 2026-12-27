@@ -744,6 +744,8 @@ VtkViewer::VtkViewer(QWidget* parent) : QWidget(parent) {
 }
 
 void VtkViewer::clear_stage_data() {
+  active_frames_.clear();
+  active_times_.clear();
   emit viewportSourceChanging();
   current_file_.clear();
   result_probe_id_ = -1;

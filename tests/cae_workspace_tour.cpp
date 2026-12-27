@@ -100,7 +100,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "cascade",
                               "multi",
                               "linked",
-                              "animation"}[scenario],
+                              "animation",
+                              "active"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -132,7 +133,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 47   ? "E06E"
+      qInfo().noquote() << (scenario == 48   ? "E06F"
+                            : scenario == 47 ? "E06E"
                             : scenario == 46 ? "E06D"
                             : scenario == 45 ? "E07Z"
                             : scenario == 44 ? "E07Y"
@@ -555,9 +557,11 @@ $EndElements
     check(f.open(QIODevice::ReadOnly), "read " + path);
     return QString::fromUtf8(f.readAll());
   };
-  if (scenario == 46 || scenario == 47) {
-    mark("打开两模型的归档副本，从作业管理器查看 Thermal / Run。只读使用节点 "
-         "138 已完成的三个作业");
+  if (scenario == 46 || scenario == 47 || scenario == 48) {
+    mark(scenario == 48 ? "打开归档，在作业管理器查看 Thermal / Run 的场结果"
+                        : "打开两模型的归档副本，从作业管理器查看 Thermal / "
+                          "Run。只读使用节点 "
+                          "138 已完成的三个作业");
     QString docs = QFileInfo(__FILE__).absolutePath() + "/../docs/";
     for (QString batch : {"p0-e05b", "p0-e05c", "p0-e07d", "p0-e06d"}) {
       auto path = dir + "/" + batch + "/";
@@ -613,10 +617,12 @@ $EndElements
       click(v->viewport(), v->visualRect(menu->model()->index(i, 0)).center());
       wait(530);
     };
-    mark("垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
-         "Push。区分两个同名 Run 和不同的帧数");
-    add("Run");
-    add("Push");
+    if (scenario != 48) {
+      mark("垂直平铺中依次选择 Mechanical / Run 和 Mechanical / "
+           "Push。区分两个同名 Run 和不同的帧数");
+      add("Run");
+      add("Push");
+    }
     get("caeDialog")->close();
     wait();
     auto pane = [&](int id) {
@@ -651,6 +657,316 @@ $EndElements
       auto widget = get(name);
       click(widget, {9, widget->height() / 2});
     };
+    if (scenario == 48) {
+      QFile csv(dir + "/active.csv");
+      check(csv.open(QIODevice::WriteOnly), "trace");
+      QTextStream log(&csv);
+      log << "state,frame,solver_time,display_time,ux_max\n";
+      mark("视口 → 创建。用同一份 Thermal "
+           "场结果检查两个视口，先提取全部七帧的位移");
+      command("viewportCreate");
+      check(view(1) == viewer_ &&
+                view(0)->current_file() == viewer_->current_file(),
+            "same database");
+      const auto revision = model_session_.revision();
+      auto historyX = [&](QString state, int size) {
+        viewer_->set_result_history_enabled(true);
+        auto series = viewer_->plot_snapshot()["series"].toList();
+        viewer_->set_result_history_enabled(false);
+        QVariantList points;
+        for (auto line : series) {
+          auto item = line.toMap();
+          if (item["component"] == "C0" &&
+              item["name"].toString().endsWith(" max"))
+            points = item["points"].toList();
+        }
+        check(points.size() == size,
+              state + " history size " + QString::number(points.size()));
+        for (int j = 0; j < size; ++j) {
+          int raw = viewer_->frame_at(j);
+          auto p = points.at(j).toList();
+          check(p.size() == 2 &&
+                    p[0].toDouble() == viewer_->playback_times()[j],
+                "XY time");
+          log << state << "," << raw << "," << viewer_->time_steps_.at(raw)
+              << "," << p[0].toDouble() << ","
+              << QString::number(p[1].toDouble(), 'g', 15) << "\n";
+        }
+        log.flush();
+      };
+      historyX("all", 7);
+      mark("结果 → 活动步 / 帧。展开 Load，拖过两行反选，再用重置选择恢复");
+      command("resultActiveFramesAction");
+      auto list = qobject_cast<QTreeWidget *>(get("activeList"));
+      check(list && list->topLevelItemCount() == 3, "steps");
+      auto load = list->topLevelItem(0);
+      load->setExpanded(true);
+      wait();
+      for (auto t : {QEvent::MouseButtonPress, QEvent::MouseMove,
+                     QEvent::MouseButtonRelease}) {
+        auto pt = list->visualItemRect(
+                          load->child(t == QEvent::MouseButtonPress ? 0 : 1))
+                      .center();
+        pt.setX(79);
+        auto widget = list->viewport();
+        pointer = mapFromGlobal(widget->mapToGlobal(pt));
+        QMouseEvent event(
+            t, pt, widget->mapToGlobal(pt),
+            t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+            Qt::NoModifier);
+        QApplication::sendEvent(widget, &event);
+        wait(300);
+      }
+      check(load->child(0)->icon(0).isNull() &&
+                load->child(1)->icon(0).isNull() &&
+                !load->child(2)->icon(0).isNull(),
+            "drag invert");
+      auto shortcut = [&](QString name) {
+        QMenu menu(this);
+        menu.addActions(list->actions());
+        auto action = list->findChild<QAction *>(name);
+        check(action, "shortcut " + name);
+        auto cursor = list->viewport()->mapToGlobal(QPoint(90, 48));
+        pointer = mapFromGlobal(cursor);
+        menu.popup(cursor);
+        menu.setActiveAction(action);
+        wait(580);
+        menu.close();
+        action->trigger();
+        wait(480);
+      };
+      shortcut("activeReset");
+      shortcut("activeNone");
+      check(!get("activeApply")->isEnabled(), "empty selection disabled");
+      shortcut("activeReset");
+      mark("选择全部帧，范围 0 到 6，增量 "
+           "2。取消重复首帧并更新选择，此时还未应用");
+      input("activeRange3", "2");
+      toggle("activeDuplicates");
+      button("activeUpdate");
+      auto hold = list->topLevelItem(1);
+      load->setExpanded(false);
+      hold->setExpanded(true);
+      wait();
+      check(hold->child(0)->icon(0).isNull() &&
+                !hold->child(2)->icon(0).isNull() &&
+                viewer_->playback_count() == 7,
+            "draft only");
+      mark("将 Hold 周期从 2 改为 4，Release 起点随之移到 "
+           "6。应用后两个视口都只播放四帧");
+      auto period = qobject_cast<QLineEdit *>(get("activePeriod1"));
+      input("activePeriod1", "4");
+      period->editingFinished();
+      wait();
+      check(list->topLevelItem(2)->text(2) == "6", "shift subsequent step");
+      button("activeApply");
+      for (int i : {0, 1}) {
+        check(view(i)->playback_times() == std::vector<double>({0, 2, 6, 8}) &&
+                  view(i)->time_steps_.at(4) == 4,
+              "projected times " + QString::number(i));
+      }
+      check(playback_slider_->maximum() == 3, "playback range");
+      mark("只在当前选择内按时间筛选 2 到 "
+           "6，再重置选择和周期，关闭时舍弃未应用的更改");
+      select("activeFrom", 1);
+      select("activeBy", 1);
+      input("activeRange1", "2");
+      input("activeRange2", "6");
+      button("activeUpdate");
+      check(
+          qobject_cast<QLabel *>(get("activeState"))->text().contains("2 / 7"),
+          "time intersection");
+      shortcut("activeReset");
+      input("activePeriod1", "3");
+      period->editingFinished();
+      shortcut("activeResetPeriods");
+      check(period->text() == "4" && !load->child(0)->icon(0).isNull(),
+            "reset to applied");
+      shortcut("activeAll");
+      button("activeClose");
+      historyX("filtered", 4);
+      mark("MCP 播放四个活动帧。请求帧 3 时顺延到 4，请求帧 6 时直达末帧");
+      {
+        McpBridgeServer bridge;
+        QList<int> visited;
+        bridge.set_handler([&](const QString &method, const QJsonObject &args) {
+          auto reply = handle_mcp_bridge_rpc(method, args);
+          if (method == "set_viewport" && args.contains("playback_position"))
+            visited << reply["current_time_step"].toInt(-1);
+          return reply;
+        });
+        McpServerConfig config;
+        config.gui_bridge_token = QUuid::createUuid().toString();
+        bridge.set_auth_token(config.gui_bridge_token);
+        check(bridge.start(0), "MCP viewport bridge");
+        config.gui_bridge_url =
+            QString("http://127.0.0.1:%1").arg(bridge.port());
+        McpServer client(config);
+        auto play = client.call_tool("control_gui_viewport",
+                                     {{"play_animation", true},
+                                      {"step_delay_ms", recording ? 500 : 40},
+                                      {"array", "disp"}});
+        check(play["ok"].toBool() && play["animated_steps"] == 4 &&
+                  visited == QList<int>({0, 2, 4, 6}),
+              "MCP active playback");
+        for (int raw : {3, 6}) {
+          auto result =
+              client.call_tool("control_gui_viewport", {{"time_step", raw}});
+          auto state = result["viewport"].toObject();
+          check(result["ok"].toBool() && state["time_step_count"] == 7 &&
+                    state["active_frame_count"] == 4 &&
+                    state["current_time_step"] == (raw == 3 ? 4 : 6),
+                "MCP raw seek");
+          wait();
+        }
+        qInfo("E06F PASS MCP control_gui_viewport played 0 2 4 6, raw 3 -> 4 "
+              "and 6 -> 6");
+      }
+      mark("步 / 帧中 Hold 只保留步内第 2 帧。总时间显示 "
+           "6，原文件仍读取求解时间 4 的场值");
+      command("resultStepFrameAction");
+      auto steps = qobject_cast<QTreeWidget *>(get("resultSteps"));
+      auto frames = qobject_cast<QTreeWidget *>(get("resultFrames"));
+      click(steps->viewport(),
+            steps->visualItemRect(steps->topLevelItem(1)).center());
+      check(frames->topLevelItemCount() == 1 &&
+                frames->currentItem()->text(0) == "2" &&
+                frames->currentItem()->text(2) == "6" &&
+                viewer_->current_time_step_index() == 4,
+            "sparse local frame");
+      wait(870);
+      button("resultFrameClose");
+      command("playbackPrevAction");
+      check(viewer_->current_time_step_index() == 2, "previous active");
+      playback_slider_->setValue(2);
+      wait();
+      check(viewer_->current_time_step_index() == 4, "scrub active");
+      mark("动画 → 时间历程。逐帧走过 "
+           "0、2、4、6，核对两幅云图、原始帧号与场输出时程");
+      command("animateHistory");
+      for (int raw : {0, 2, 4, 6}) {
+        button(raw ? "movieNext" : "movieFirst");
+        for (int i : {0, 1}) {
+          auto v = view(i);
+          auto grid = v->mapper_->GetInput();
+          auto values = grid ? grid->GetPointData()->GetArray(
+                                   v->array_combo_->currentData()
+                                       .toString()
+                                       .mid(2)
+                                       .toUtf8()
+                                       .constData())
+                             : nullptr;
+          check(values && v->current_time_step_index() == raw,
+                "active animation " + QString::number(i));
+          log << "pane" << i << "," << raw << "," << v->time_steps_.at(raw)
+              << "," << v->playback_times().at(v->frame_position(raw)) << ","
+              << QString::number(values->GetRange(0)[1], 'g', 15) << "\n";
+        }
+        wait(450);
+      }
+      log.flush();
+      mark("按时间同步。范围延至 8 秒，选择 6 秒，两图都回到原始帧 4");
+      button("movieOptions");
+      auto tabs = qobject_cast<QTabWidget *>(get("movieTabs"));
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+      toggle("movieTimeBased");
+      button("movieOK");
+      button("movieLast");
+      button("movieSelector");
+      auto position = qobject_cast<QLineEdit *>(get("moviePosition"));
+      check(position->text() == "8", "auto time maximum");
+      input("moviePosition", "6");
+      position->editingFinished();
+      wait(950);
+      check(view(0)->current_time_step_index() == 4 &&
+                view(1)->current_time_step_index() == 4,
+            "timed active seek");
+      button("movieSelectorClose");
+      button("movieDone");
+      mark("结果树用红叉标记停用帧。多选 Load "
+           "的前两帧，先激活再停用，核对另一视口同步");
+      navigation_tabs_->setCurrentIndex(1);
+      auto tree = results_navigation_tree_;
+      auto rows = [&] {
+        auto roots = tree->findItems("分析步 · ", Qt::MatchStartsWith);
+        check(roots.size() == 1 && roots.first()->childCount() == 3,
+              "result tree");
+        auto step = roots.first()->child(0);
+        step->setExpanded(true);
+        tree->scrollToItem(step->child(2));
+        wait();
+        return step;
+      };
+      auto change = [&](bool on, bool group) {
+        auto step = rows();
+        tree->clearSelection();
+        auto row = group ? step : step->child(0);
+        row->setSelected(true);
+        if (!group)
+          step->child(1)->setSelected(true);
+        wait();
+        QMenu menu(this);
+        build_results_navigation_menu(&menu, row);
+        auto a = menu.findChild<QAction *>(on ? "activateResultFrames"
+                                              : "deactivateResultFrames");
+        check(a, "tree action");
+        menu.popup(
+            tree->viewport()->mapToGlobal(tree->visualItemRect(row).center()));
+        menu.setActiveAction(a);
+        wait(790);
+        menu.close();
+        a->trigger();
+        wait();
+        auto roots = tree->findItems("分析步 · ", Qt::MatchStartsWith);
+        check(roots.size() == 1 && roots.first()->child(0)->isExpanded() &&
+                  tree->selectedItems().size() == (group ? 1 : 2),
+              "keep selection and expansion");
+      };
+      check(!rows()->child(1)->icon(0).isNull(), "red X");
+      change(true, false);
+      check(view(0)->playback_count() == 5 &&
+                rows()->child(1)->icon(0).isNull(),
+            "activate selected");
+      change(false, false);
+      check(view(0)->playback_count() == 3 &&
+                !rows()->child(0)->icon(0).isNull(),
+            "deactivate selected");
+      mark("整步停用和全部激活。回到活动步 / "
+           "帧，只保留一个物理帧，播放自动禁用");
+      change(false, true);
+      check(viewer_->playback_count() == 2, "deactivate step");
+      change(true, true);
+      check(viewer_->playback_count() == 5, "activate step");
+      command("resultActiveFramesAction");
+      input("activeRange1", "2");
+      input("activeRange2", "2");
+      button("activeUpdate");
+      button("activeApply");
+      button("activeClose");
+      check(!action_playback_play_->isEnabled() &&
+                view(0)->current_time_step_index() == 2 &&
+                viewer_->current_time_step_index() == 2,
+            "freeze");
+      mark("新视口沿用活动帧。核对作业和版本，进入交换执行 MCP 只读自测");
+      command("viewportCreate");
+      check(view(1)->playback_count() == 1 &&
+                view(1)->current_time_step_index() == 2,
+            "new pane restoration");
+      verifyJobs();
+      check(model_session_.revision() == revision, "model revision");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      button("caeClose");
+      qInfo("E06F PASS selection aids, drag, duplicate boundaries, reset, time "
+            "remap, history, animation, tree, session and MCP");
+      qInfo("cae_ui_e06_active PASS");
+      return;
+    }
     if (scenario == 47) {
       QFile trace(dir + "/movie.csv");
       check(trace.open(QIODevice::WriteOnly), "movie trace");

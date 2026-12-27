@@ -1,4 +1,5 @@
 #pragma once
+#include "CaeActiveFrames.h"
 #include "CaeAnimation.h"
 #include "CaeHistory.h"
 #include "CaeXYWorkspace.h"
@@ -440,6 +441,12 @@ class CaeViewports final : public QObject {
   void animationOptions();
   void frameSelector();
   void animationTools();
+  QHash<QString, history::ActiveFrames> filters;
+  QPointer<QDialog> activeDialog;
+  void restoreFrames(VtkViewer *);
+  bool applyFrames(const history::ActiveFrames &);
+  void appendFrames(QTreeWidget *);
+  bool frameMenu(QMenu *, QTreeWidgetItem *);
   bool shareNavigation = true, shareSelection = true, seeking = false;
   QList<history::FieldStep> ranges(QString model, VtkViewer *view) const {
     auto info = lookup(model, view->current_file());
@@ -469,7 +476,8 @@ class CaeViewports final : public QObject {
       int target = ordinal < 0 && steps.empty()
                        ? frame
                        : history::linkedFrame(steps, {ordinal, local});
-      if (target >= 0 && target < p.viewer->time_step_count())
+      if (target >= 0 && target < p.viewer->time_step_count() &&
+          p.viewer->frame_at(p.viewer->frame_position(target)) == target)
         p.viewer->set_time_step_index(target);
     }
   }
@@ -483,14 +491,17 @@ class CaeViewports final : public QObject {
     }
     QScopedValueRollback<bool> guard(seeking, true);
     auto advance = [command](VtkViewer *view) {
-      int last = view->time_step_count() - 1;
+      int last = view->playback_count() - 1;
       if (last < 0)
         return;
-      view->set_time_step_index(
+      view->set_time_step_index(view->frame_at(
           command == -2 ? 0
           : command == 2
               ? last
-              : qBound(0, view->current_time_step_index() + command, last));
+              : qBound(0,
+                       view->frame_position(view->current_time_step_index()) +
+                           command,
+                       last)));
     };
     advance(w->viewer_);
     if (!shareFrame || !shareNavigation ||
@@ -762,6 +773,13 @@ class CaeViewports final : public QObject {
   }
 
   void watch(VtkViewer *viewer) {
+    connect(viewer, &VtkViewer::time_steps_changed, this, [this, viewer] {
+      restoreFrames(viewer);
+      if (viewer == w->viewer_) {
+        w->update_command_availability();
+        w->refresh_results_navigation();
+      }
+    });
     if (viewer == w->viewer_) {
       connect(viewer->time_slider_, &QSlider::valueChanged, this,
               [this](int frame) { linkSelection(frame); });
@@ -1217,12 +1235,18 @@ class CaeViewports final : public QObject {
   }
 
 public:
+  history::ActiveFrames selection() const;
+  void editFrames();
   CaeViewports(MainWindow *host, std::function<bool(QString)> fn)
       : QObject(host), w(host), activate(std::move(fn)) {
     canvas = w->findChild<QSplitter *>("caeCanvas");
     desktop = canvas->parentWidget();
     active = canvas->widget(0);
     title = active->findChild<QLabel *>("caeViewportTitle");
+    w->append_result_frames_ = [this](auto tree) { appendFrames(tree); };
+    w->result_frames_menu_ = [this](auto m, auto item) {
+      return frameMenu(m, item);
+    };
     watch(w->viewer_);
     menu = new QMenu("视口", w);
     menu->setObjectName("viewportMenu");

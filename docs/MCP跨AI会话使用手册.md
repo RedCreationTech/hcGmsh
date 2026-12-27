@@ -646,6 +646,14 @@ Thermal 中只有 Run。Mechanical 中有 Run 与 Push，两个 Run 的 job_id �
 
 两次均为 Thermal 模型的一份 Run，编号 job_20261227_091143_ng3w2k。另两幅图来自 Mechanical，显示它们不会将作业复制到 Thermal。MCP 用来复核模型和会话，播放游标与时间另见[逐帧记录](p0-e06e/movie.csv)。
 
+### AV　活动帧播放和定位
+
+按 [E06F 筛选](p0-e06f/verification.md)前四步准备 Thermal / Run，保持当前结果打开并连接 Live Bridge。可把下面这段发给其他会话。
+
+> 用 control_gui_viewport 在当前窗口播放 disp 的活动帧，play_animation 为 true，step_delay_ms 为 500。然后分别指定 time_step 为 3 和 6。给出播放次数、文件总帧数、活动帧数和每次实际到达的帧号。不要修改模型、提交作业或写入文件。
+
+预期 animated_steps 为 4，按 0、2、4、6 播放。后两次调用中，viewport.time_step_count 为 7，active_frame_count 为 4，current_time_step 依次为 4 和 6。time_step 使用从 0 起算的原始帧号。请求已停用帧会顺延到下一个活动帧，没有后续帧时停在最后一个活动帧。筛选由 UI 设置，MCP 复用该选择。[测试记录](p0-e06f/checks.txt)包括临时认证桥的调用和独立 stdio 只读自测。
+
 <a id="handoff"></a>
 
 ## 4　写入、保存和跨会话交接

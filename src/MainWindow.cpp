@@ -999,6 +999,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 results_navigation_tree_->currentItem());
           });
   // 结果导航树右键菜单：根节点工作窗入口/根级操作，子节点按类型分流。
+  results_navigation_tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
   results_navigation_tree_->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(results_navigation_tree_, &QWidget::customContextMenuRequested, this,
           [this](const QPoint& pos) {
@@ -1006,7 +1007,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (!item) {
               return;
             }
-            results_navigation_tree_->setCurrentItem(item);
+            if (!item->isSelected()) results_navigation_tree_->setCurrentItem(item);
             QMenu menu(this);
             build_results_navigation_menu(&menu, item);
             l10n::apply(&menu);
@@ -2701,7 +2702,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             viewer_->set_time_step_index(step);
             if (playback_slider_) {
               const QSignalBlocker blocker(playback_slider_);
-              playback_slider_->setValue(viewer_->current_time_step_index());
+              playback_slider_->setValue(viewer_->frame_position(viewer_->current_time_step_index()));
             }
           });
   connect(table_latest_btn, &QPushButton::clicked, table_time_step,
@@ -5786,19 +5787,19 @@ void MainWindow::build_toolbar() {
       style()->standardIcon(QStyle::SP_MediaSkipForward), tr("末帧"));
   action_playback_last_->setObjectName("playbackLastAction");
   auto playback_step = [this](int delta) {
-    if (!viewer_ || viewer_->time_step_count() <= 1) {
+    if (!viewer_ || viewer_->playback_count() <= 1) {
       return;
     }
     if (navigate_result_frames_) {
       navigate_result_frames_(delta);
     } else {
-      const int last = viewer_->time_step_count() - 1;
-      viewer_->set_time_step_index(delta == -2 ? 0 : delta == 2 ? last :
-          qBound(0, viewer_->current_time_step_index() + delta, last));
+      const int last = viewer_->playback_count() - 1;
+      viewer_->set_time_step_index(viewer_->frame_at(delta == -2 ? 0 : delta == 2 ? last :
+          qBound(0, viewer_->frame_position(viewer_->current_time_step_index()) + delta, last)));
     }
     if (playback_slider_) {
       const QSignalBlocker blocker(playback_slider_);
-      playback_slider_->setValue(viewer_->current_time_step_index());
+      playback_slider_->setValue(viewer_->frame_position(viewer_->current_time_step_index()));
     }
   };
   connect(action_playback_first_, &QAction::triggered, this,
@@ -5813,7 +5814,7 @@ void MainWindow::build_toolbar() {
   playback_timer_->setInterval(150);
   connect(action_playback_play_, &QAction::triggered, this, [this]() {
     if (result_playback_ && result_playback_(PlaybackEvent::Play)) return;
-    if (viewer_ && viewer_->time_step_count() > 1) {
+    if (viewer_ && viewer_->playback_count() > 1) {
       playback_timer_->start();
       gmp::log_operation("ui", "Playback started.");
     }
@@ -5826,7 +5827,7 @@ void MainWindow::build_toolbar() {
   connect(action_playback_stop_, &QAction::triggered, this, [this]() {
     if (result_playback_ && result_playback_(PlaybackEvent::Stop)) return;
     playback_timer_->stop();
-    if (viewer_ && viewer_->time_step_count() > 0) {
+    if (viewer_ && viewer_->playback_count() > 0) {
       viewer_->set_time_step_index(0);
       if (playback_slider_) {
         const QSignalBlocker blocker(playback_slider_);
@@ -5837,24 +5838,24 @@ void MainWindow::build_toolbar() {
   });
   connect(playback_timer_, &QTimer::timeout, this, [this]() {
     if (result_playback_ && result_playback_(PlaybackEvent::Tick)) return;
-    if (!viewer_ || viewer_->time_step_count() <= 1) {
+    if (!viewer_ || viewer_->playback_count() <= 1) {
       // 数据被卸载/替换：自动停止。
       playback_timer_->stop();
       return;
     }
     const int next =
-        (viewer_->current_time_step_index() + 1) % viewer_->time_step_count();
-    viewer_->set_time_step_index(next);
+        (viewer_->frame_position(viewer_->current_time_step_index()) + 1) % viewer_->playback_count();
+    viewer_->set_time_step_index(viewer_->frame_at(next));
     if (playback_slider_) {
       const QSignalBlocker blocker(playback_slider_);
-      playback_slider_->setValue(viewer_->current_time_step_index());
+      playback_slider_->setValue(viewer_->frame_position(viewer_->current_time_step_index()));
     }
   });
   // 拖动进度条定位（暂停后或播放中均可；播放中从拖动点继续）。
   connect(playback_slider_, &QSlider::valueChanged, this, [this](int value) {
-    if (viewer_ && viewer_->time_step_count() > 1 &&
-        value != viewer_->current_time_step_index()) {
-      viewer_->set_time_step_index(value);
+    if (viewer_ && viewer_->playback_count() > 1 &&
+        value != viewer_->frame_position(viewer_->current_time_step_index())) {
+      viewer_->set_time_step_index(viewer_->frame_at(value));
     }
   });
   action_display_mode_ = display_tool_group_->addAction(
@@ -6961,7 +6962,7 @@ void MainWindow::update_command_availability() {
   }
 
   if (action_playback_play_) {
-    const int steps = viewer_ ? viewer_->time_step_count() : 0;
+    const int steps = viewer_ ? viewer_->playback_count() : 0;
     const bool can_play = steps > 1 && !sketch_editing;
     action_playback_play_->setEnabled(can_play);
     if (action_playback_pause_) {
@@ -6983,7 +6984,7 @@ void MainWindow::update_command_availability() {
       playback_slider_->setRange(0, std::max(0, steps - 1));
       playback_slider_->setEnabled(can_play);
       if (viewer_ && steps > 0) {
-        playback_slider_->setValue(viewer_->current_time_step_index());
+        playback_slider_->setValue(viewer_->frame_position(viewer_->current_time_step_index()));
       }
     }
     if (!can_play && playback_timer_) {
@@ -7706,6 +7707,7 @@ void MainWindow::refresh_results_navigation() {
     }
   }
 #endif
+  if (append_result_frames_) append_result_frames_(results_navigation_tree_);
   apply_results_tree_filter(results_tree_filter_ ? results_tree_filter_->text()
                                                  : QString());
 }
@@ -7755,6 +7757,7 @@ void MainWindow::build_results_navigation_menu(QMenu* menu,
   if (!menu || !item) {
     return;
   }
+  if (result_frames_menu_ && result_frames_menu_(menu, item)) return;
   const QString kind = item->data(0, kNavigationKindRole).toString();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   if (cae_xy_ && kind == "XYPlots") {
@@ -22274,6 +22277,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_buffers", [this, dir] { run_cae_contract(dir, 36); }, this});
   steps.append({"cae_ui_e07_fields", [this, dir] { run_cae_contract(dir, 37); }, this});
   steps.append({"cae_ui_e06_animation", [this, dir] { run_cae_contract(dir, 47); }, this});
+  steps.append({"cae_ui_e06_active", [this, dir] { run_cae_contract(dir, 48); }, this});
   steps.append({"cae_ui_e06_linked", [this, dir] { run_cae_contract(dir, 46); }, this});
   steps.append({"cae_ui_e07_multi", [this, dir] { run_cae_contract(dir, 45); }, this});
   steps.append({"cae_ui_e07_cascade", [this, dir] { run_cae_contract(dir, 44); }, this});
@@ -22843,6 +22847,7 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
         {"dirty", project_dirty_},
         {"active_profile", application_profile_.value("id").toString()},
         {"time_step_count", viewer_ ? viewer_->time_step_count() : 0},
+        {"active_frame_count", viewer_ ? viewer_->playback_count() : 0},
         {"current_time_step", viewer_ ? viewer_->current_time_step_index() : 0},
         {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
         {"window_title", windowTitle()},
@@ -22974,7 +22979,11 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
       if (params.contains("array")) {
         viewer_->select_scalar_array(params.value("array").toString());
       }
-      if (params.contains("time_step") && viewer_->time_step_count() > 0) {
+      if (params.contains("playback_position") && viewer_->playback_count() > 0) {
+        const int pos = qBound(0, params.value("playback_position").toInt(),
+                               viewer_->playback_count() - 1);
+        viewer_->set_time_step_index(viewer_->frame_at(pos));
+      } else if (params.contains("time_step") && viewer_->time_step_count() > 0) {
         const int idx = qBound(0, params.value("time_step").toInt(0),
                                viewer_->time_step_count() - 1);
         viewer_->set_time_step_index(idx);
@@ -23004,6 +23013,7 @@ QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
     return QJsonObject{
         {"ok", true},
         {"time_step_count", viewer_ ? viewer_->time_step_count() : 0},
+        {"active_frame_count", viewer_ ? viewer_->playback_count() : 0},
         {"current_time_step", viewer_ ? viewer_->current_time_step_index() : 0},
         {"current_array", viewer_ ? viewer_->current_scalar_array() : QString()},
     };

@@ -1,3 +1,4 @@
+#include "../src/CaeActiveFrames.h"
 #include "../src/CaeAnimation.h"
 #include "../src/CaeHistory.h"
 #include "../src/CaeXYCurve.h"
@@ -213,6 +214,36 @@ int main(int argc, char** argv) {
     CHECK(!movie.prepare(o, {&slow, &bad}));
     qInfo("E06E PASS frame/time synchronization, clipped last increment, four "
           "modes and invalid bounds");
+  }
+  {
+    history::ActiveFrames f(frozen.toUtf8(), {0, 1, 2, 3, 4, 5, 6});
+    std::vector<int> ids;
+    std::vector<double> times;
+    CHECK(f.steps.size() == 3 && f.project(ids, times) && ids.size() == 7);
+    f.steps[0].enabled.fill(false);
+    CHECK(f.steps[1].active(2) && f.project(ids, times) && ids.front() == 2);
+    f.duplicates();
+    CHECK(!f.steps[1].active(2) && f.project(ids, times) && ids.front() == 3);
+    CHECK(f.filter(false, false, 0, 6, 2) && f.project(ids, times) &&
+          ids == std::vector<int>({0, 2, 4, 6}));
+    CHECK(f.filter(true, true, 1, 5, 1) && f.project(ids, times) &&
+          ids == std::vector<int>({2, 4}));
+    CHECK(!f.filter(false, false, 0, 6, 0) &&
+          !f.filter(false, false, 0, 6, 1.5));
+    CHECK(!f.period(1, 0) && f.period(1, 4) && f.project(ids, times) &&
+          times == std::vector<double>({2, 6}));
+    CHECK(f.samples.at(4) == 4 && f.steps.at(2).start == 6);
+    f.resetPeriods();
+    CHECK(f.project(ids, times) && times.back() == 4);
+    CHECK(f.filter(false, false, 8, 9, 1) && !f.project(ids, times));
+    history::ActiveFrames raw({}, {0, .25, .5, .75, 1});
+    CHECK(raw.filter(false, true, .25, 1, .5) && raw.project(ids, times) &&
+          ids == std::vector<int>({1, 3}));
+    history::ActiveFrames decimal({}, {0, .1, .2, .1 + .2});
+    CHECK(decimal.filter(false, true, .1, .3, .1) &&
+          decimal.project(ids, times) && ids == std::vector<int>({1, 2, 3}));
+    qInfo("E06F PASS shared boundary selection, period, active subset, time "
+          "and global increment");
   }
   // Addresses use a zero-based analysis step followed by its local frame.
   CHECK(history::linkedFrame(ranges, {1, 1}) == 3);

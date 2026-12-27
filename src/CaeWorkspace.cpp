@@ -4134,18 +4134,14 @@ class CaeWorkspace : public QObject {
       return;
     }
     auto file = v->current_file();
-    QByteArray snapshot;
-    for (auto job : rows("Jobs")) {
-      auto meta = data(job);
-      if (meta.value("exodus").toString() == file) {
-        snapshot = meta.value("step_times").toByteArray();
-        break;
-      }
-    }
-    auto ranges = history::fieldSteps(snapshot, v->time_steps_);
-    bool hasSteps = !ranges.isEmpty();
-    if (!hasSteps)
-      ranges.append({"全部帧", 0, 0, int(v->time_steps_.size()) - 1, 0});
+    auto active = panes->selection();
+    active.steps.removeIf([](const auto &s) { return !s.count(); });
+    if (active.steps.isEmpty())
+      return;
+    QList<history::FieldStep> ranges;
+    for (const auto &step : std::as_const(active.steps))
+      ranges << step.range;
+    bool hasSteps = active.annotated;
     if (frameSource != file)
       selectedStep.clear();
     frameSource = file;
@@ -4186,9 +4182,9 @@ class CaeWorkspace : public QObject {
     for (int k = 0; k < ranges.size(); ++k) {
       const auto &r = ranges[k];
       new QTreeWidgetItem(steps, QStringList{r.name});
-      if (r.has(v->current_time_step_index()) &&
+      if (active.steps[k].active(v->current_time_step_index()) &&
           (r.name == selectedStep ||
-           !ranges[focus].has(v->current_time_step_index())))
+           !active.steps[focus].active(v->current_time_step_index())))
         focus = k;
     }
     auto fill = [=](int k) {
@@ -4196,21 +4192,33 @@ class CaeWorkspace : public QObject {
       QSignalBlocker guard(frames);
       frames->clear();
       for (int i = r.first; i <= r.last; ++i) {
-        double t = v->time_steps_.at(i);
-        double local = i == r.first && !r.offset ? 0 : t - r.begin;
-        new QTreeWidgetItem(frames,
-                            QStringList{QString::number(i - r.first + r.offset),
-                                        QString::number(local, 'g', 10),
-                                        QString::number(t, 'g', 10)});
+        const auto &step = active.steps[k];
+        if (!step.active(i))
+          continue;
+        double t = active.time(step, i);
+        double local = i == r.first && !r.offset ? 0 : t - step.start;
+        auto row = new QTreeWidgetItem(
+            frames, QStringList{QString::number(i - r.first + r.offset),
+                                QString::number(local, 'g', 10),
+                                QString::number(t, 'g', 10)});
+        row->setData(0, Qt::UserRole, i);
       }
+    };
+    auto frameRow = [=](int raw) -> QTreeWidgetItem * {
+      for (int j = 0; j < frames->topLevelItemCount(); ++j) {
+        auto row = frames->topLevelItem(j);
+        if (row->data(0, Qt::UserRole).toInt() == raw)
+          return row;
+      }
+      return nullptr;
     };
     auto sync = [=](int i) {
       if (!dialog->isVisible() || v->current_file() != file)
         return;
       int k = steps->indexOfTopLevelItem(steps->currentItem());
-      if (k < 0 || !ranges[k].has(i)) {
+      if (k < 0 || !active.steps[k].active(i)) {
         k = 0;
-        while (k < ranges.size() && !ranges[k].has(i))
+        while (k < ranges.size() && !active.steps[k].active(i))
           ++k;
         if (k == ranges.size())
           return;
@@ -4221,7 +4229,9 @@ class CaeWorkspace : public QObject {
       auto r = ranges[k];
       selectedStep = r.name;
       QSignalBlocker guard(frames);
-      auto item = frames->topLevelItem(i - r.first);
+      auto item = frameRow(i);
+      if (!item)
+        return;
       frames->setCurrentItem(item);
       frames->scrollToItem(item);
       state->setText(QString("%1   ·   帧 %2   ·   t = %3")
@@ -4233,7 +4243,7 @@ class CaeWorkspace : public QObject {
                 return;
               auto r =
                   ranges.at(steps->indexOfTopLevelItem(steps->currentItem()));
-              int i = r.first + frames->indexOfTopLevelItem(item);
+              int i = item->data(0, Qt::UserRole).toInt();
               if (!dialog->property("opening").toBool())
                 panes->selectFrame(i, r, hasSteps);
               sync(i);
@@ -4245,11 +4255,13 @@ class CaeWorkspace : public QObject {
               int k = steps->indexOfTopLevelItem(item);
               fill(k);
               int i = v->current_time_step_index();
-              auto r = ranges.at(k);
-              frames->setCurrentItem(frames->topLevelItem(
-                  r.has(i) ? i - r.first : r.last - r.first));
+              auto row = frameRow(i);
+              frames->setCurrentItem(
+                  row ? row
+                      : frames->topLevelItem(frames->topLevelItemCount() - 1));
             });
     connect(v->time_slider_, &QSlider::valueChanged, dialog, sync);
+    connect(v, &VtkViewer::active_frames_changed, dialog, &QDialog::close);
     connect(v, &VtkViewer::viewportSourceChanging, dialog, &QDialog::close);
     connect(w, &MainWindow::modelAboutToChange, dialog, &QDialog::close);
     connect(w->module_tabs_, &QTabBar::currentChanged, dialog, &QDialog::close);
@@ -4353,24 +4365,32 @@ class CaeWorkspace : public QObject {
                     units["name"].toString("单位未声明"),
                     units["length"].toString(), units["pressure"].toString(),
                     units["temperature"].toString()));
-    QStringList frames;
-    for (double t : v->time_steps_)
-      frames
-          << QString("帧 %1     t = %2").arg(frames.size()).arg(t, 0, 'g', 8);
-    auto frame = choice(f, "步 / 帧", "caeFrame", frames);
-    frame->setCurrentIndex(v->current_time_step_index());
-    // The previous database dialog can still be waiting for deleteLater().
-    // An out-of-range index in its shorter list emits -1 and would seek the
-    // new viewer back to frame zero during the slider notification.
+    auto frame = choice(f, "步 / 帧", "caeFrame", {});
+    auto populate = [=] {
+      if (v->current_file() != file)
+        return;
+      const QSignalBlocker guard(frame);
+      frame->clear();
+      for (int pos = 0; pos < v->playback_count(); ++pos) {
+        int raw = v->frame_at(pos);
+        frame->addItem(QString("帧 %1     t = %2")
+                           .arg(raw)
+                           .arg(v->playback_times()[pos], 0, 'g', 8),
+                       raw);
+      }
+      frame->setCurrentIndex(v->frame_position(v->current_time_step_index()));
+    };
+    populate();
+    connect(v, &VtkViewer::active_frames_changed, frame, populate);
+    connect(v, &VtkViewer::time_steps_changed, frame, populate);
     connect(frame, &QComboBox::currentIndexChanged, v, [=](int i) {
       if (i >= 0 && frame->isVisible() && v->current_file() == file &&
-          i != v->current_time_step_index())
-        v->set_time_step_index(i);
+          frame->itemData(i).toInt() != v->current_time_step_index())
+        v->set_time_step_index(frame->itemData(i).toInt());
     });
     connect(v->time_slider_, &QSlider::valueChanged, frame, [=](int i) {
-      if (i >= 0 && i < frame->count() && frame->isVisible() &&
-          v->current_file() == file)
-        frame->setCurrentIndex(i);
+      if (i >= 0 && frame->isVisible() && v->current_file() == file)
+        frame->setCurrentIndex(frame->findData(i));
     });
     auto a = line(l);
     auto deformation = new QCheckBox("变形");
@@ -7379,6 +7399,10 @@ public:
     auto frameAction = resultMenu->addAction("步 / 帧…");
     frameAction->setObjectName("resultStepFrameAction");
     connect(frameAction, &QAction::triggered, this, [this] { stepFrame(); });
+    auto activeAction = resultMenu->addAction("活动步 / 帧…");
+    activeAction->setObjectName("resultActiveFramesAction");
+    connect(activeAction, &QAction::triggered, panes,
+            &CaeViewports::editFrames);
     auto updateMenu = [=](int tab) {
       resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);
     };

@@ -613,8 +613,8 @@ QJsonObject McpServer::handle_tools_list() {
       "实时编排 Live Qt6/VTK GMP-ISE 桌面界面：切换物理场变量（如 vonmises_stress/stress_yy/disp_）、跳转或自动播放载荷步动画、3D 相机平滑旋转（azimuth/elevation/zoom）、更新顶部 HUD 字幕与底部日志，以及打开/停靠 Qt6 内置 CSV 曲线绘图窗。",
       {
           {"array", prop_str("要显示的物理场变量名（支持模糊匹配，如 vonmises_stress/stress_yy/disp_）")},
-          {"time_step", prop_int("跳转到指定载荷步索引（0-based）")},
-          {"play_animation", prop_bool("是否自动逐帧播放所有载荷步动画")},
+          {"time_step", prop_int("原始帧号（从 0 开始），停用帧顺延，无后续时取最后活动帧")},
+          {"play_animation", prop_bool("是否按当前活动帧顺序播放动画")},
           {"step_delay_ms", prop_int("动画每步间隔毫秒数，默认 220")},
           {"view_preset", prop_int("视角预设：0=适配, 1=前, 2=右, 3=顶, 4=轴测")},
           {"azimuth", prop_num("3D 相机水平旋转角度 (deg)")},
@@ -2163,13 +2163,15 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
       if (is_error) *is_error = true;
       return QJsonObject{{"ok", false}, {"error", "get_state failed: " + err}};
     }
-    const int n_steps = st.value("time_step_count").toInt(0);
+    const bool filtered = st.contains("active_frame_count");
+    const int n_steps =
+        st.value(filtered ? "active_frame_count" : "time_step_count").toInt(0);
     const int delay_ms = qBound(40, args.value("step_delay_ms").toInt(220), 2000);
     const QString arr = args.value("array").toString("vonmises_stress");
     for (int i = 0; i < n_steps; ++i) {
       QJsonObject step_params{
           {"array", arr},
-          {"time_step", i},
+          {filtered ? "playback_position" : "time_step", i},
           {"log", false},
       };
       if (args.contains("hud")) {
@@ -2179,8 +2181,15 @@ QJsonObject McpServer::tool_control_gui_viewport(const QJsonObject& args,
                                       .arg(qMax(0, n_steps - 1)));
       }
       QJsonObject step_resp;
-      call_gui_bridge(QStringLiteral("set_viewport"), step_params, &step_resp,
-                      nullptr, 4000);
+      if (!call_gui_bridge(QStringLiteral("set_viewport"), step_params,
+                           &step_resp, &err, 4000) ||
+          !step_resp.value("ok").toBool()) {
+        if (is_error)
+          *is_error = true;
+        return QJsonObject{{"ok", false},
+                           {"animated_steps", i},
+                           {"error", "animation set_viewport failed: " + err}};
+      }
       QEventLoop wait_loop;
       QTimer::singleShot(delay_ms, &wait_loop, &QEventLoop::quit);
       wait_loop.exec();

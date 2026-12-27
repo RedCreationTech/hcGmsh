@@ -1,0 +1,8 @@
+cae_ui_e06_active
+E06F PASS MCP control_gui_viewport played 0 2 4 6, raw 3 -> 4 and 6 -> 6
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E06F PASS selection aids, drag, duplicate boundaries, reset, time remap, history, animation, tree, session and MCP
+cae_ui_e06_active PASS
+1/1 Test #1: gmp_native_input .................   Passed    0.45 sec
+E06F PASS shared boundary selection, period, active subset, time and global increment
+E06F PASS 11 XY and 8 viewport samples match Exodus frames, solver times, display times and peak Ux

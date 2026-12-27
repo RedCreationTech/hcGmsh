@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QList>
 #include <QVariantMap>
+#include <algorithm>
 #include <vector>
 
 #include "gmp/SketchDocument.h"
@@ -199,6 +200,7 @@ signals:
   void stage_slice_changed(bool enabled);
   // 时间步集合或文件数据状态变化（加载/卸载/刷新后），供命令可用性刷新
   void time_steps_changed();
+  void active_frames_changed();
   void result_data_changed();
   void result_history_progress(const QString& field, int completed,
                                int total);
@@ -224,6 +226,24 @@ signals:
     return 0;
 #endif
   }
+  // Public reader indices remain absolute, even with a sparse display sequence.
+  int playback_count() const {
+    return active_frames_.empty() ? time_step_count() : int(active_frames_.size());
+  }
+  int frame_position(int raw) const {
+    if (active_frames_.empty()) return raw;
+    auto it = std::lower_bound(active_frames_.begin(), active_frames_.end(), raw);
+    return std::min(int(it - active_frames_.begin()), playback_count() - 1);
+  }
+  int frame_at(int position) const {
+    return active_frames_.empty() ? position :
+        active_frames_.at(qBound(0, position, playback_count() - 1));
+  }
+#ifdef GMP_ENABLE_VTK_VIEWER
+  const std::vector<double>& playback_times() const {
+    return active_times_.empty() ? time_steps_ : active_times_;
+  }
+#endif
   int current_time_step_index() const;
   void set_time_step_index(int index);
   bool select_scalar_array(const QString& preferred_name);
@@ -386,6 +406,8 @@ signals:
   QString cached_table_stats_;
   QVariantMap cached_plot_data_;
   QVariantMap cached_table_data_;
+  std::vector<int> active_frames_;
+  std::vector<double> active_times_;
   bool result_history_enabled_ = false;
   int table_rows_ = 100;  // 表格预览行数(10~5000), 随 viewer_settings 持久化
 

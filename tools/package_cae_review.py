@@ -94,6 +94,7 @@ VOLUMES = [
     ("p0-e07z", "E07Z", "四视口绘图与模型联动", "创建四个视口，分别绘图、平铺和级联，删除中间视口并重开工程，核对三份网格、选择性联动和 MCP。"),
     ("p0-e06d", "E06D", "跨模型场结果联动", "平铺两个模型的三个作业，分别切换场变量、步内帧和首末帧，重开工程核对作业与节点值。"),
     ("p0-e06e", "E06E", "多视口时间历程动画", "按帧或时间同步三份场结果，改变帧率和播放方式，排除指定视口并核对 39 组帧与位移。"),
+    ("p0-e06f", "E06F", "活动步、帧筛选与周期", "用归档场数据筛出四帧，调整显示周期，核对两个视口、X–Y 时程和 MCP 的原始帧号。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -216,6 +217,7 @@ def build():
                   ROOT / "tests/verify_pressure_total.py",
                   ROOT / "tests/verify_linked_fields.py", DOCS / "p0-e06d/linked.gmp.yaml",
                   ROOT / "tests/verify_animation.py",
+                  ROOT / "tests/verify_active_frames.py",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

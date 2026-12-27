@@ -361,7 +361,8 @@ void ResultViewport::set_time_step_index(int index) {
   }
   const int clamped = qBound(0, index, static_cast<int>(host_->time_steps_.size()) - 1);
   // 经滑块赋值，让 on_time_changed 统一刷新管线/曲线/表格。
-  host_->time_slider_->setValue(clamped);
+  host_->time_slider_->setValue(
+      host_->frame_at(host_->frame_position(clamped)));
 }
 
 
@@ -379,7 +380,13 @@ void ResultViewport::on_time_changed(int index) {
   if (index < 0 || index >= static_cast<int>(host_->time_steps_.size())) {
     return;
   }
-  host_->time_label_->setText(QString("t=%1").arg(host_->time_steps_[index]));
+  const int pos = host_->frame_position(index);
+  if (index != host_->frame_at(pos)) {
+    set_time_step_index(index);
+    return;
+  }
+  host_->time_label_->setText(
+      QString("t=%1").arg(host_->playback_times()[pos]));
   if (host_->array_combo_->count() == 0) {
     host_->update_pipeline();
   } else {
@@ -963,10 +970,10 @@ void ResultViewport::update_plot_view() {
       host_->geom_ && !host_->time_steps_.empty()) {
     const int restore_index = current_time_step_index();
     vtkInformation* info = host_->geom_->GetOutputInformation(0);
-    const int total = static_cast<int>(host_->time_steps_.size());
+    const int total = host_->playback_count();
     emit host_->result_history_progress(field, 0, total);
     for (int index = 0; index < total; ++index) {
-      const double time = host_->time_steps_.at(index);
+      const double time = host_->time_steps_.at(host_->frame_at(index));
       info->Set(vtkStreamingDemandDrivenPipeline::UPDATE_TIME_STEP(), time);
       host_->geom_->Update();
       vtkDataSet* sample = vtkDataSet::SafeDownCast(host_->geom_->GetOutput());
@@ -976,7 +983,7 @@ void ResultViewport::update_plot_view() {
       } else if (sample && key.startsWith("C:")) {
         values = sample->GetCellData()->GetArray(key.mid(2).toUtf8().constData());
       }
-      append_sample(values, time);
+      append_sample(values, host_->playback_times().at(index));
       if ((index + 1) == total || (index + 1) % qMax(1, total / 20) == 0)
         emit host_->result_history_progress(field, index + 1, total);
     }
@@ -1522,11 +1529,17 @@ void ResultViewport::update_time_steps_from_reader(bool keep_index) {
     host_->time_slider_->setRange(0, 0);
     host_->time_slider_->setValue(0);
     host_->time_slider_->blockSignals(false);
+    host_->active_frames_.clear();
+    host_->active_times_.clear();
     host_->time_slider_->setEnabled(false);
     host_->time_label_->setText("t=0");
     return;
   }
 
+  if (!keep_index || prev_steps != host_->time_steps_) {
+    host_->active_frames_.clear();
+    host_->active_times_.clear();
+  }
   host_->time_slider_->setEnabled(true);
   const int idx = keep_index && prev_index < static_cast<int>(host_->time_steps_.size())
                       ? prev_index
