@@ -1,0 +1,17 @@
+native_revolution_preview_contract
+E07AQ PASS -450 deg, travel 15, normal 0, radius 10, two caps, volume 986.9604485
+E07AQ PASS 450 deg, travel -15, normal 1, radius 10, two caps, volume 1004.7992353
+E07AQ PASS -450 deg, travel -15, normal 1, radius 10, two caps, volume 1004.7992353
+E07AQ PASS MCP handoff, independent arrows with projected clearance, cancel, camera and feature edit
+native_revolution_preview_contract PASS
+100% tests passed out of 1
+E07AQ PASS stdio 2025-03-26 54 tools
+E07AQ PASS axis on draw, edit and revolve
+E07AQ PASS construction_line on draw and axis_entity_id on revolve
+E07AQ PASS keep_changes_for advertises failure details and exact IDs
+E07AQ PASS machining parent IDs advertised
+E07AQ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AQ PASS pitch, flip_pitch, normal_to_path optional
+E07AQ PASS on-disk MSH, one nonempty TET4 volume per file [[9760], [9882], [10625]]

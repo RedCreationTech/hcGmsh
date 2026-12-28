@@ -90,6 +90,7 @@
 | A84 | P1 [旋转实体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 在草图中作轴，选择正反方向，检查原截面、改轴和重开。 | [E07AN](p0-e07an/verification.md) 两点构造、双截面、正反旋转与跨轴回滚通过。多线选轴、螺距待验 |
 | A85 | P1 [角度构造线](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeangconstructbtn.htm) 和 [选轴](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 先输入角度再给过点，完成后点选构造线并设置转角。 | [E07AO](p0-e07ao/verification.md) 未旋转 XY 网格、三轴及六体域通过。旋转网格和重合线待验 |
 | A86 | P1 [带平移旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) 和 [截面方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 开启平移，按整圈给定螺距，独立反转平移，选择是否垂直于路径。 | [E07AP](p0-e07ap/verification.md) 基本实体圆截面通过。视口方向箭头、壳和加料待补 |
+| A87 | P1 [旋转方向与螺距方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 完成草图后在部件视口中显示轮廓与旋转方向。启用平移后用另一个方向按钮单独控制轴向箭头。 | [E07AQ](p0-e07aq/verification.md) 竖轴两方向、取消与 MCP 交接通过。斜轴和双端布局待核 |
 
 ## 后续核验范围
 

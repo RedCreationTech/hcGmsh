@@ -24,6 +24,12 @@
 #include <QMessageBox>
 #include <QJsonArray>
 #include <QPushButton>
+#include <QToolButton>
+#include <QPainter>
+#include <QScreen>
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "RevolutionPreview.h"
+#endif
 #include <QRadioButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -44,6 +50,31 @@
 namespace gmp {
 namespace {
 using Item = QTreeWidgetItem;
+
+QToolButton *directionButton(QDialog *owner, const QString &name, const QString &label) {
+  auto button = new QToolButton(owner);
+  button->setObjectName(name);
+  button->setAccessibleName(label);
+  button->setToolTip(label);
+  button->setCheckable(true);
+  // A paired arrow remains identifiable at high display scaling.
+  QPixmap pixmap(48, 48);
+  pixmap.setDevicePixelRatio(2);
+  pixmap.fill(Qt::transparent);
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(QColor("#205b99"), 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  for (int i = 0; i < 2; ++i) {
+    painter.drawLine(4, 8, 20, 8);
+    painter.drawPolyline(QPolygon({{16,4}, {20,8}, {16,12}}));
+    painter.translate(24, 24);
+    painter.rotate(180);
+  }
+  painter.end();
+  button->setIcon(QIcon(pixmap));
+  button->setIconSize(QSize(22,22));
+  return button;
+}
 QString id(Item *item) {
   return item ? item->data(0, PropertyEditor::kObjectIdRole).toString()
               : QString();
@@ -735,6 +766,13 @@ void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
   active_sketch_yaml_ = active_sketch_doc_->to_yaml_string();
   sketch_undo_stack_.clear();
   sketch_redo_stack_.clear();
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  if (settings["base_operation"] == "Revolve" && viewer_->renderer_) {
+    auto camera = viewer_->renderer_->GetActiveCamera();
+    camera->GetDirectionOfProjection(part_view_direction_);
+    camera->GetViewUp(part_view_up_);
+  }
+#endif
   viewer_->set_sketch_document(active_sketch_doc_);
   viewer_->set_sketch_size(settings.value("approximate_size", 200).toDouble());
   sync_active_ui_context();
@@ -1187,16 +1225,22 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     depth->setSuffix(revolving ? " °" : " mm");
     depth->selectAll();
     layout->addRow(revolving ? "角度" : "深度", depth);
-    auto flip = new QCheckBox("反向", &dialog);
-    flip->setObjectName("featureFlip");
+    QAbstractButton *flip = nullptr;
+    if (revolving) {
+      flip = directionButton(&dialog, "featureFlip", "反转旋转方向");
+      layout->addRow("旋转方向", flip);
+    } else {
+      flip = new QCheckBox("反向", &dialog);
+      flip->setObjectName("featureFlip");
+      layout->addRow(flip);
+    }
     flip->setChecked(old < 0);
-    layout->addRow(flip);
-    QCheckBox *translate = nullptr, *reverse = nullptr, *normal = nullptr;
+    QCheckBox *translate = nullptr, *normal = nullptr;
+    QToolButton *reverse = nullptr;
     QDoubleSpinBox *pitch = nullptr;
     if (pitchAllowed) {
       auto values = fp;
       if (fp.value("pending").toBool()) values.insert(fp.value("pending_values").toMap());
-      flip->setText("反转旋转方向");
       translate = new QCheckBox("包含平移", &dialog);
       translate->setObjectName("includeTranslation");
       translate->setChecked(values.value("pitch").toDouble() > 0.);
@@ -1206,15 +1250,14 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
       pitch->setRange(1.e-6, 1.e9);
       pitch->setSuffix(" mm");
       pitch->setValue(translate->isChecked() ? values["pitch"].toDouble() : 10.);
-      reverse = new QCheckBox("反转平移方向", &dialog);
-      reverse->setObjectName("flipPitch");
+      reverse = directionButton(&dialog, "flipPitch", "反转平移方向");
       reverse->setChecked(values.value("flip_pitch").toBool());
       normal = new QCheckBox("沿路径法向扫掠草图", &dialog);
       normal->setObjectName("normalToPath");
       normal->setChecked(values.value("normal_to_path").toBool());
       layout->addRow(translate);
       layout->addRow("螺距（每转）", pitch);
-      layout->addRow(reverse);
+      layout->addRow("螺距方向", reverse);
       layout->addRow(normal);
     }
     QCheckBox *regenerate = nullptr;
@@ -1254,13 +1297,43 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
         travel->setVisible(on || !valid);
       };
       connect(translate, &QCheckBox::toggled, &dialog, update);
-      connect(reverse, &QCheckBox::toggled, &dialog, update);
+      connect(reverse, &QToolButton::toggled, &dialog, update);
       connect(depth, &QDoubleSpinBox::valueChanged, &dialog, update);
       connect(pitch, &QDoubleSpinBox::valueChanged, &dialog, update);
       update();
     }
-    if (!(point || planar || sweep) && !dialog.exec())
-      return false;
+    {
+#ifdef GMP_ENABLE_VTK_VIEWER
+      std::unique_ptr<RevolutionPreview> preview;
+      if (revolving && viewer_->renderer_ && viewer_->render_window_) {
+        auto camera = viewer_->renderer_->GetActiveCamera();
+        const bool fromSketch = doc == active_sketch_doc_;
+        preview = std::make_unique<RevolutionPreview>(
+            viewer_->renderer_, viewer_->render_window_, viewer_->findChild<QWidget *>("sketchOverlay"),
+            *doc, axisId, fromSketch ? part_view_direction_ : camera->GetDirectionOfProjection(),
+            fromSketch ? part_view_up_ : camera->GetViewUp());
+        auto redraw = [=, current = preview.get()] {
+          current->show(flip->isChecked(), translate && translate->isChecked(),
+                        reverse && reverse->isChecked());
+        };
+        for (auto button : {flip, static_cast<QAbstractButton *>(translate),
+                            static_cast<QAbstractButton *>(reverse)})
+          if (button) connect(button, &QAbstractButton::toggled, preview.get(), redraw);
+        redraw();
+        // Keep the central viewport clear, even with a tall translated form.
+        dialog.adjustSize();
+        const auto screen = viewer_->screen()->availableGeometry();
+        const auto at = viewer_->mapToGlobal(viewer_->rect().center());
+        const auto size = dialog.size();
+        dialog.move(qBound(screen.left(), at.x() - size.width() - viewer_->width()/4,
+                           qMax(screen.left(), screen.right() - size.width())),
+                    qBound(screen.top(), at.y() - size.height()/2,
+                           qMax(screen.top(), screen.bottom() - size.height())));
+      }
+#endif
+      if (!(point || planar || sweep) && !dialog.exec())
+        return false;
+    }
     distance = depth->value() * (flip->isChecked() ? -1 : 1);
     if (pitchAllowed && (translate->isChecked() || fp.contains("pitch"))) {
       const bool on = translate->isChecked();

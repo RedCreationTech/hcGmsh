@@ -19,6 +19,11 @@
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
 #include <vtkActor.h>
+#include <vtkCamera.h>
+#include <vtkCell.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkPropCollection.h>
 #include <vtkActorCollection.h>
 #include <vtkRendererCollection.h>
 #endif
@@ -53,6 +58,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool directions = mode == NativeTour::RevolutionPreview;
   const bool lineage = mode == NativeTour::CellHistory;
   const bool branches = mode == NativeTour::SharedFailures;
   const bool desktop = branches || mode == NativeTour::SharedEditor;
@@ -93,7 +99,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const bool rebuild = lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
+    const bool rebuild = directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
     const int deadline = rebuild ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
@@ -114,7 +120,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -163,7 +169,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           found = true;
       check(found, "missing MCP tool " + name);
     }
-    if (mode == NativeTour::Pitch) {
+    if (directions || mode == NativeTour::Pitch) {
       QFile file(":/examples/mcp/pitch.json");
       check(file.open(QIODevice::ReadOnly), "missing pitch inputs");
       const auto data = QJsonDocument::fromJson(file.readAll()).object();
@@ -192,7 +198,8 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         GProp_GProps props;
         BRepGProp::VolumeProperties(body, props, 1.e-8);
         const double volume = 4 * pi * length;
-        qInfo("E07AP BREP angle %g axial %g normal %d volume %.9f expected %.9f",
+        qInfo("%s BREP angle %g axial %g normal %d volume %.9f expected %.9f",
+              directions ? "E07AQ" : "E07AP",
               angle, travel, int(normal), props.Mass(), volume);
         check(std::abs(props.Mass() - volume) < volume * 1.e-5, "helical volume mismatch");
         const gp_Pnt end(radius * std::cos(theta), travel, -radius * std::sin(theta));
@@ -211,10 +218,219 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           check(std::abs(n.Dot(tangent)) > 1. - 1.e-7, "wrong end plane orientation");
         }
         check(startCaps == 1 && endCaps == 1, "wrong end positions");
-        qInfo("E07AP PASS %.0f deg, travel %g, normal %d, radius %g, two caps, volume %.7f",
+        qInfo("%s PASS %.0f deg, travel %g, normal %d, radius %g, two caps, volume %.7f",
+              directions ? "E07AQ" : "E07AP",
               angle, travel, int(normal), radius, props.Mass());
 #endif
       };
+      // The first VTK render can process events before QDialog::exec().
+      // Wait for the modal form rather than assuming a fixed launch time.
+      QTimer modalGate;
+      auto onRevolutionDialog = [&](auto action) {
+        modalGate.disconnect();
+        const int parentLevel = QThread::currentThread()->loopLevel();
+        connect(&modalGate, &QTimer::timeout, this, [&, action, parentLevel] {
+          // macOS may process timers while showing the native window, before
+          // exec() starts its nested event loop. A click then would be lost.
+          if (QThread::currentThread()->loopLevel() <= parentLevel) return;
+          auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+          if (!dialog || !dialog->isVisible()) return;
+          modalGate.stop();
+          action(dialog);
+        });
+        modalGate.start(110);
+      };
+      if (directions) {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+        auto scene = viewer_->renderer_;
+        auto overlay = viewer_->findChild<QWidget *>("sketchOverlay");
+        auto camera = scene->GetActiveCamera();
+        auto view = [&] {
+          QList<double> result;
+          for (auto v : {camera->GetPosition(), camera->GetViewUp(), camera->GetFocalPoint()})
+            for (int i = 0; i < 3; ++i) result << v[i];
+          return result << camera->GetParallelScale() << camera->GetParallelProjection();
+        };
+        // Measure the rendered paths themselves, independently of button state.
+        auto arrows = [&](int rotation, int translation) {
+          auto actors = scene->GetActors();
+          actors->InitTraversal();
+          int turns = 0, shifts = 0, profiles = 0, axes = 0;
+          double pitchTip = 0, arcExtent = 0;
+          auto alongAxis = [&](double point[3]) {
+            const auto eye = camera->GetDirectionOfProjection();
+            const double depth = eye[0]*point[0] + eye[1]*point[1] + eye[2]*point[2];
+            return std::abs(point[1] - depth*eye[1]) / std::hypot(eye[0], eye[2]);
+          };
+          while (auto actor = actors->GetNextActor()) {
+            if (!actor->GetVisibility()) continue;
+            auto map = vtkPolyDataMapper::SafeDownCast(actor->GetMapper());
+            auto poly = map ? map->GetInput() : nullptr;
+            if (!poly || !poly->GetPoints()) continue;
+            auto name = QByteArray(poly->GetPoints()->GetData()->GetName());
+            if (name == "RevolveProfile") ++profiles;
+            if (name == "RevolveAxis") ++axes;
+            if (name != "PitchDirection" && name != "RevolveDirection") continue;
+            double a[3], b[3];
+            poly->GetPoint(0, a);
+            poly->GetPoint(1, b);
+            if (name == "PitchDirection") {
+              if (std::abs(b[0]-a[0]) > 1.e-7 || (b[1]-a[1])*translation <= 0) return false;
+              pitchTip = alongAxis(b);
+              ++shifts;
+            } else {
+              auto path = poly->GetCell(0);
+              for (vtkIdType k = 0; k < path->GetNumberOfPoints(); ++k) {
+                double point[3];
+                poly->GetPoint(path->GetPointId(k), point);
+                arcExtent = std::max(arcExtent, alongAxis(point));
+              }
+              if ((a[2]*b[0] - a[0]*b[2])*rotation <= 0) return false;
+              ++turns;
+            }
+          }
+          // Radius 10, profile radius 2: at least 2 mm of projected clearance.
+          return (!translation || pitchTip > arcExtent + 2.) &&
+                 turns == int(rotation != 0) && shifts == int(translation != 0) &&
+                 profiles == turns && axes == turns;
+        };
+        auto click = [&](QAbstractButton *b) {
+          pointer = mapFromGlobal(b->mapToGlobal(b->rect().center()));
+          hold(350);
+          b->click();
+          flush();
+        };
+        mark("绘制圆形截面，完成草图后进入部件视图");
+        start_part_sketch("Spring", {{"modeling_space","3D"},{"part_type","Deformable"},
+                          {"base_operation","Revolve"},{"base_shape","Solid"},{"approximate_size",48.}}, {});
+        flush();
+        auto tool = findChild<QAbstractButton *>("stageTool_sketch-circle");
+        auto done = findChild<QAbstractButton *>("sketchDone");
+        check(tool && done && overlay, "missing sketch tools");
+        click(tool);
+        for (auto point : {"10,0","12,0"}) {
+          auto input = findChild<QLineEdit *>("sketchCoordinates");
+          check(input && input->isVisible(), "missing coordinates");
+          input->setText(point);
+          hold(600);
+          emit input->returnPressed();
+          flush();
+        }
+        hold(1800);
+        const auto sketchView = view();
+        const auto yaml = active_sketch_doc_->to_yaml_string();
+        const auto before = call("cae_session_get", {}).value("model_revision");
+        const int props = scene->GetViewProps()->GetNumberOfItems();
+        bool dialogOk = false;
+        auto configure = [&](int attempt) {
+          dialogOk = false;
+          onRevolutionDialog([&, attempt](QDialog *box) {
+            qInfo("E07AQ dialog %d opened", attempt);
+            auto flip = box->findChild<QToolButton *>("featureFlip");
+            auto shift = box->findChild<QToolButton *>("flipPitch");
+            auto include = box->findChild<QCheckBox *>("includeTranslation");
+            auto pitch = box->findChild<QDoubleSpinBox *>("revolvePitch");
+            auto angle = box->findChild<QDoubleSpinBox *>("extrudeDepth");
+            auto buttons = box->findChild<QDialogButtonBox *>();
+            if (!flip || !shift || !include || !pitch || !angle || !buttons) {
+              box->reject();
+              return;
+            }
+            dialogOk = !overlay->isVisible() && !flip->icon().isNull() && !shift->icon().isNull();
+            if (attempt == 2) {
+              dialogOk &= arrows(1,-1) && pitch->value() == 12 && angle->value() == 450;
+              hold(1600);
+              click(flip);
+              dialogOk &= arrows(-1,-1);
+              hold(2200);
+            } else {
+              dialogOk &= arrows(1,0) && !shift->isEnabled() && !include->isChecked();
+              if (!attempt) {
+                mark("橙色弧箭头指示旋转方向，平移尚未启用");
+                hold(3200);
+                mark("点击旋转方向图标，观察弧箭头反向");
+              }
+              click(flip);
+              dialogOk &= arrows(-1,0);
+              if (!attempt) {
+                hold(3000);
+                mark("勾选包含平移，沿轴显示青色箭头");
+              }
+              click(include);
+              angle->setValue(450);
+              pitch->setValue(12);
+              dialogOk &= shift->isEnabled() && arrows(-1,1);
+              if (!attempt) {
+                hold(3100);
+                mark("反转螺距方向，旋转方向保持不变");
+                click(shift);
+                dialogOk &= arrows(-1,-1);
+                hold(3000);
+                mark("关闭平移，轴向箭头消失，超限转角不能提交");
+                click(include);
+                dialogOk &= arrows(-1,0) && !shift->isEnabled() &&
+                            !buttons->button(QDialogButtonBox::Ok)->isEnabled();
+                hold(3100);
+              } else hold(3100);
+            }
+            qInfo("E07AQ dialog %d checks %d", attempt, int(dialogOk));
+            auto done = buttons->button(attempt && dialogOk ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel);
+            pointer = mapFromGlobal(done->mapToGlobal(done->rect().center()));
+            hold(350);
+            done->click();
+          });
+        };
+        configure(0);
+        done->click();
+        flush();
+        mark("取消返回草图，核对原视角、轮廓和工程版本");
+        qInfo("E07AQ returned to draft: overlay %d, camera %d, actors %d, count %d",
+              int(overlay->isVisible()), int(view()==sketchView), int(arrows(0,0)),
+              int(props == scene->GetViewProps()->GetNumberOfItems()));
+        check(dialogOk && active_sketch_doc_ && active_sketch_doc_->to_yaml_string() == yaml &&
+              overlay->isVisible() && view() == sketchView && arrows(0,0) &&
+              props == scene->GetViewProps()->GetNumberOfItems() &&
+              call("cae_session_get", {})["model_revision"] == before, "preview cancel or arrows");
+        hold(3200);
+        mark("重新打开，反转四百五十度，沿正轴前进");
+        configure(1);
+        done->click();
+        flush();
+        check(dialogOk && !active_sketch_doc_ && arrows(0,0), "preview accepted");
+        auto id = [&](QString kind) {
+          auto root = find_root_item(kind);
+          check(root && root->childCount() == 1, "missing part");
+          return model_tree_adapter_->id_for_item(root->child(0)).toString();
+        };
+        mark("从实体回读两端位置，轴向前进十五毫米");
+        verify({{"part_id",id("Parts")},{"feature_id",id("Features")}}, -450, 15, false, 10);
+        hold(3100);
+        mark("接口绘制同尺寸截面，创建反向平移的法向扫掠");
+        auto args = data["normal"].toObject();
+        args["sketch_id"] = write(draw, data["profile"].toObject())["sketch_id"];
+        auto result = write(turn, args);
+        check(result["axial_travel"] == -15 && arrows(0,0), "MCP leaked arrows");
+        verify(result, 450, -15, true, 10);
+        hold(3200);
+        mark("在桌面接手接口生成的特征，只反转旋转方向");
+        auto feature = model_tree_adapter_->item_for_id(core::ObjectId(result["feature_id"].toString()));
+        check(feature, "lost MCP feature");
+        configure(2);
+        feature_action_(feature, "edit");
+        flush();
+        check(dialogOk && arrows(0,0), "edit arrows disagree with persisted parameters");
+        mark("再次核对端面，平移仍为负十五毫米");
+        verify(result, -450, -15, true, 10);
+        hold(3400);
+        server.closeWriteChannel();
+        check(server.waitForFinished(), "stdio shutdown");
+        qInfo("E07AQ PASS MCP handoff, independent arrows with projected clearance, cancel, camera and feature edit");
+        qInfo("native_revolution_preview_contract PASS");
+#else
+        check(false, "requires VTK and Gmsh");
+#endif
+        return;
+      }
       mark("接口绘制竖直构造线和半径两毫米的圆");
       auto profile = write(draw, data["profile"].toObject());
       const auto sid = profile["sketch_id"];
@@ -309,14 +525,12 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       bool dialogOk = false;
       auto configure = [&](bool editing) {
         dialogOk = false;
-        QTimer::singleShot(100, this, [&, editing] {
-          auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-          if (!dialog) return;
+        onRevolutionDialog([&, editing](QDialog *dialog) {
           auto angle = dialog->findChild<QDoubleSpinBox *>("extrudeDepth");
           auto include = dialog->findChild<QCheckBox *>("includeTranslation");
           auto pitch = dialog->findChild<QDoubleSpinBox *>("revolvePitch");
-          auto flip = dialog->findChild<QCheckBox *>("featureFlip");
-          auto reverse = dialog->findChild<QCheckBox *>("flipPitch");
+          auto flip = dialog->findChild<QAbstractButton *>("featureFlip");
+          auto reverse = dialog->findChild<QAbstractButton *>("flipPitch");
           auto normalToPath = dialog->findChild<QCheckBox *>("normalToPath");
           auto regen = dialog->findChild<QCheckBox *>("featureRegenerate");
           auto buttons = dialog->findChild<QDialogButtonBox *>();

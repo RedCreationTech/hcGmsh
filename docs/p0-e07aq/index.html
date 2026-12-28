@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07AQ · 旋转方向与螺距方向 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07AQ</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07AQ · 旋转方向与螺距方向</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07AQ.mp4", "sha256": "d0b52105283fcc5650c76d52b078e5b0a6f027b7f4a3693a6fb15fadc691bed1", "groups": [{"id": "directions", "title": "视口旋转与平移箭头", "start": 0.0}], "rows": [{"id": "E07AQ-01", "group": "directions", "title": "绘制圆形截面，完成草图后进入部件视图", "start": 0.0, "end": 3.85}, {"id": "E07AQ-02", "group": "directions", "title": "橙色弧箭头指示旋转方向，平移尚未启用", "start": 3.85, "end": 7.2}, {"id": "E07AQ-03", "group": "directions", "title": "点击旋转方向图标，观察弧箭头反向", "start": 7.2, "end": 10.7}, {"id": "E07AQ-04", "group": "directions", "title": "勾选包含平移，沿轴显示青色箭头", "start": 10.7, "end": 14.2}, {"id": "E07AQ-05", "group": "directions", "title": "反转螺距方向，旋转方向保持不变", "start": 14.2, "end": 17.7}, {"id": "E07AQ-06", "group": "directions", "title": "关闭平移，轴向箭头消失，超限转角不能提交", "start": 17.7, "end": 21.7}, {"id": "E07AQ-07", "group": "directions", "title": "取消返回草图，核对原视角、轮廓和工程版本", "start": 21.7, "end": 25.0}, {"id": "E07AQ-08", "group": "directions", "title": "重新打开，反转四百五十度，沿正轴前进", "start": 25.0, "end": 30.85}, {"id": "E07AQ-09", "group": "directions", "title": "从实体回读两端位置，轴向前进十五毫米", "start": 30.85, "end": 34.0}, {"id": "E07AQ-10", "group": "directions", "title": "接口绘制同尺寸截面，创建反向平移的法向扫掠", "start": 34.0, "end": 39.0}, {"id": "E07AQ-11", "group": "directions", "title": "在桌面接手接口生成的特征，只反转旋转方向", "start": 39.0, "end": 44.8}, {"id": "E07AQ-12", "group": "directions", "title": "再次核对端面，平移仍为负十五毫米", "start": 44.8, "end": 49.35}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "034657a3cfd2b6567863b46cd52fa4f0f3cfcb21d2e5708c1107eaaa3874abb3", "cues": [[0.1, 1.77, "画圆，完成草图"], [3.95, 6.14, "橙色箭头表示旋转方向"], [7.3, 9.27, "点击图标，旋转反向"], [10.8, 13.11, "启用平移，出现青色箭头"], [14.3, 15.81, "只反转平移方向"], [17.8, 20.09, "关闭平移，检查转角限制"], [21.8, 24.02, "取消，草图和视角恢复"], [25.1, 27.04, "重新选择反转和平移"], [30.95, 32.33, "前进十五毫米"], [34.1, 36.03, "接口建模，平移反向"], [39.1, 41.3, "接手特征，只反转旋向"], [44.9, 46.84, "平移仍为负十五毫米"]], "supporting": {}}}, docs={"directions": "<h1 id=\"e07aq--旋转方向与螺距方向\">E07AQ · 旋转方向与螺距方向<\/h1>\n<p><a href=\"index.html\">分步实录<\/a> · <a href=\"checks.txt\">测试回执<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 使用手册<\/a> · <a href=\"../p0-e07ap/pitch.json\">对应输入<\/a><\/p>\n<h2 id=\"在基本旋转对话框检查方向\">在基本旋转对话框检查方向<\/h2>\n<p>对照 Abaqus/CAE <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm\">实体旋转步骤 8～14<\/a> 和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm\">截面方向<\/a>。在一个空白测试工程中，创建三维可变形实体，选择基本旋转，近似尺寸为 48 mm。保留默认正 Y 构造线，画圆心 (10,0)、半径 2 mm 的圆。<\/p>\n<table>\n<thead>\n<tr>\n<th>章节<\/th>\n<th>操作与判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AQ-01\">01～03<\/a><\/td>\n<td>完成草图，在部件视图检查黄色轮廓、白色虚轴和橙色弧箭头。点击旋转方向图标，弧箭头反向，螺距方向此时不可用。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AQ-04\">04～06<\/a><\/td>\n<td>开启平移，角度填 450°，螺距 12 mm。青色箭头沿正轴，总平移 15 mm。点击螺距方向图标，青色箭头反向，总平移 −15 mm。橙色箭头不变。关闭平移后轴向箭头消失，角度仍为 450°，确定按钮禁用。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AQ-07\">07～09<\/a><\/td>\n<td>取消回到原草图。核对视角、画布、草图、工程版本，确认没有残留箭头。重新完成，选择负向旋转、正向平移，保持截面平行于轴。生成实体后末端圆心应为 (0,15,10)。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AQ-10\">10～12<\/a><\/td>\n<td>让 MCP 按示例 profile 和 normal 生成另一件。桌面编辑该特征，核对正转、负向平移、法向截面，再只反转旋转方向。末端从 (0,−15,−10) 移至 (0,−15,10)。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"复核方法\">复核方法<\/h2>\n<p>录制由定向用例驱动，包含界面点击和控件设值。用例读取 VTK 场景中实际可见的折线，从弧线前两点的叉积判断绕轴方向，从直线前两点的差判断平移方向。按相机观察方向把两条路径投影到屏幕平面，本例要求轴向箭头尖端超出弧线沿轴的投影范围至少 2 mm（模型单位），防止两个箭头在斜视时重叠。取消后核对相机、可见性、图形数量、草图内容及模型版本。再从落盘 BREP 独立校验两端位置、法向与体积，误差要求见 <a href=\"../p0-e07ap/verification.md\">E07AP<\/a>。独立 MCP 子进程通过临时桌面桥读写，未调用外部 Gmsh 程序。<\/p>\n<p>Windows 用同版程序，在解压目录的单独 PowerShell 终端运行以下命令。验收后关闭该终端。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\n$env:GMP_TOUR_STEP_FILTER = &#39;native_revolution_preview_contract&#39;\n$env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\nNew-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n$p = Start-Process .\\gmp_ise.exe -Wait -PassThru\n$p.ExitCode\nGet-ChildItem $env:GMP_SCREENSHOT_DIR<\/code><\/pre>\n<p>预览保留可辨认的部件观察方向，正视时弧线退化为直线或轮廓侧对视线时，改用斜视并缩放到轮廓和箭头范围。箭头表示方向，弧长和箭长不按角度或螺距缩放。原始截面用黄色显示，尚未预览法向截面的初始倾转。定量用例覆盖正 Y 轴，斜轴、多视口、已有实体加料和内部边界、Windows 两档缩放和同版 Abaqus 双端录屏待核。见 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01<\/a> 第 162 项。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

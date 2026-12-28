@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AP · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AQ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -456,6 +456,10 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 1. 在 `tools/list` 中检查 `cae_part_revolve` 的三个新可选字段。读取[示例](p0-e07ap/pitch.json)，用 profile 调用 `cae_sketch_draw`。分别将 parallel、normal 加上返回的 `sketch_id` 调用 `cae_part_revolve`。每次写入都补齐会话、工程、最新模型版本和新请求号。
 2. `pitch` 指每转的轴向距离，单位毫米，范围 0.000001～10⁹。指定后转角绝对值上限为 36000°，这是本软件的输入上限。负角只反转旋转方向。设 `flip_pitch=true` 可单独反转平移。回执的 `axial_travel` 为带符号的总平移。设 `normal_to_path=true` 使截面垂直于螺旋路径，默认保持与轴平行。不平移时省略三个字段。
 3. `cae_model_read` 核对特征 params，再取实际圆编号，用 move 替换圆，调用 `cae_sketch_edit` 时指定 `regenerate=true` 和 `dry_run=true`。预期两件一起重建，工程不变。截面跨轴、接触轴或相邻圈重叠时应修正轮廓或螺距。见[演示](p0-e07ap/index.html)与[验算](p0-e07ap/verification.md)。
+
+**从 MCP 接手旋转特征**
+
+桌面选择模型树中的旋转特征，打开“编辑特征”。橙色弧箭头表示旋转方向，启用“包含平移”后青色箭头表示轴向平移。分别点击“旋转方向”和“螺距方向”旁的图标反转相应箭头。MCP 里对应的输入是 `angle_deg` 的符号和 `flip_pitch`。例如从 +450° 改为 −450° 且保持 `flip_pitch=true`、`pitch=12`，总平移仍为 −15 mm。完成编辑后重新读取会话和特征，核对 `params.distance`、`params.pitch`、`params.flip_pitch` 和 `params.normal_to_path`。见[交接演示](p0-e07aq/index.html#E07AQ-10)。
 
 **AI 绘制后，桌面改尺寸，再交回 AI**
 
