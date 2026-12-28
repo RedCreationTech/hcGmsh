@@ -96,7 +96,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellHistory = batchB == 40;
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
-  const bool beamQuery = batchB == 54;
+  const bool missingWire = batchB == 56;
+  const bool missingMixed = batchB == 57;
+  const bool beamQuery = batchB == 54 || missingWire;
   const bool axisLabels = batchB == 55;
   const bool properties = batchB == 13 || shellNormal || beamQuery;
   const bool conePoles = batchB == 52;
@@ -110,10 +112,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellCurved = batchB == 45 || pieceDatum || trimPoles;
   const bool shellFrame = batchB == 43 || shellCurved;
   const bool shellSupport = batchB == 42 || shellFrame;
-  const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
+  const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -299,7 +301,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (beamQuery || axisLabels ? "E07BL" : conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (missingWire || missingMixed ? "E07BM" : beamQuery || axisLabels ? "E07BL" : conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -392,6 +394,69 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         return row["params"].toObject();
     }
     throw std::runtime_error(("MCP missing " + kind).toStdString());
+  };
+  auto visibleList = [&](QString name) -> QListWidget * {
+    for (auto list : findChildren<QListWidget *>(name))
+      if (list->isVisible())
+        return list;
+    throw std::runtime_error(("missing " + name).toStdString());
+  };
+  auto queryMissing = [&](int count, QString stage) {
+    auto revision = model_session_.revision();
+    auto before = console_->toPlainText().size();
+    auto menu = findChild<QMenu *>("toolsMenu");
+    auto action = findChild<QAction *>("propertyQueryAction");
+    check(action && action->isVisible() && action->isEnabled(), "query unavailable");
+    menu->popup(mapToGlobal(QPoint(185, 42)));
+    menu->setActiveAction(action);
+    wait(720);
+    click(menu, menu->actionGeometry(action).center());
+    wait(850);
+    auto list = visibleList("propertyQueries");
+    check(list && list->isVisible(), "missing query list");
+    auto hits = list->findItems("缺失截面的区域", Qt::MatchExactly);
+    check(hits.size() == 1, "missing query option");
+    click(list->viewport(), list->visualItemRect(hits.first()).center());
+    wait(1300);
+    auto report = console_->toPlainText().mid(before);
+    QLineEdit *name = nullptr;
+    for (auto edit : findChildren<QLineEdit *>("missingSetName"))
+      if (edit->isVisible())
+        name = edit;
+    check(report.contains(count ? QString("共 %1 个区域需要指派截面").arg(count)
+                                : QString("所有区域均已指派截面")) &&
+              revision == model_session_.revision(), "unexpected query " + report);
+    check(count ? name && name->isVisible() && !name->isEnabled() && !name->text().isEmpty()
+                : !name || !name->isVisible(), "save set controls");
+    if (stage == "orphan")
+      return report;
+    auto layer = findChild<QWidget *>("partOperationOverlay");
+    auto image = layer->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    int red = 0;
+    for (int y = 0; y < image.height(); ++y) {
+      const auto line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+      for (int x = 0; x < image.width(); ++x)
+        red += line[x] == qRgb(237, 57, 28);
+    }
+    check(count ? red > 30 : !red, "missing red highlight " + stage + QString::number(red));
+    qInfo().noquote() << "E07BM highlight" << stage << count << red;
+    check(image.save(dir + "/" + stage + ".png"), "save missing highlight");
+    if (!count)
+      button("opCancel");
+    return report;
+  };
+  auto chooseMissing = [&](QString label, int expected) {
+    button("chooseSets");
+    auto list = visibleList("regionSets");
+    auto matches = list->findItems(label, Qt::MatchStartsWith);
+    check(matches.size() == 1 &&
+              matches.first()->data(Qt::UserRole).toStringList().size() == expected &&
+              matches.first()->flags().testFlag(Qt::ItemIsEnabled), "invalid set " + label);
+    list->scrollToItem(matches.first());
+    click(list->viewport(), list->visualItemRect(matches.first()).center());
+    wait(1200);
+    button("chooseSetOk");
+    wait(750);
   };
   auto mcpWrite = [&](QString fid, double depth, int expected) {
     mark("隔离会话验证 MCP 授权、预检、幂等创建和删除测试材料");
@@ -2860,6 +2925,73 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         model_tree_->setCurrentItem(wire());
         module_tabs_->setCurrentIndex(2);
         wait(800);
+        if (missingWire) {
+          const auto revision = model_session_.revision();
+          auto sets = [&] { return find_root_item("Selections"); };
+          const int original = sets()->childCount();
+          mark("工具 → 查询 → 缺失截面的区域，查看两条红色边");
+          queryMissing(2, "wire");
+          mark("不勾选保存，确认后模型不变");
+          wait(1080);
+          button("missingOk");
+          wait(1000);
+          mark("再次查询，勾选保存后取消");
+          queryMissing(2, "cancel");
+          button("saveMissingSet");
+          wait(680);
+          button("missingOkCancel");
+          check(revision == model_session_.revision() && sets()->childCount() == original,
+                "cancel modified model");
+          mark("采用默认名称保存两条边，核对集合成员");
+          queryMissing(2, "default");
+          button("saveMissingSet");
+          auto name = qobject_cast<QLineEdit *>(widget("missingSetName"))->text();
+          wait(1050);
+          button("missingOk");
+          check(sets()->childCount() == original + 1 && sets()->child(original)->text(0) == name,
+                "default set not created " + name);
+          auto setId = key(sets()->child(original));
+          auto data = rpcFields("Selections", setId);
+          const auto regions = rpcFields("Parts", wireId)["region_groups"].toString().split(' ', Qt::SkipEmptyParts);
+          check(data["type"] == "PartSet" && data["part_id"] == wireId && regions.size() == 2 &&
+                    data["part_regions"].toObject()["1"].toArray() == QJsonArray::fromStringList(regions),
+                "wire set mismatch " + QString::fromUtf8(QJsonDocument(data).toJson()));
+          mark("重复名称被拒绝，保留原有集合");
+          model_tree_->setCurrentItem(wire());
+          module_tabs_->setCurrentIndex(2);
+          wait(410);
+          auto savedRev = model_session_.revision();
+          queryMissing(2, "duplicate");
+          button("saveMissingSet");
+          field("missingSetName", name);
+          button("missingOk");
+          wait(1250);
+          check(qobject_cast<QLabel *>(widget("missingOkError"))->text().contains("名称已存在") &&
+                    model_session_.revision() == savedRev &&
+                    rpcFields("Selections", setId) == data, "duplicate accepted");
+          button("missingOkCancel");
+          mark("创建桁架截面，指定截面积");
+          section("Rod", 3, 0, "12.5");
+          model_tree_->setCurrentItem(wire());
+          module_tabs_->setCurrentIndex(2);
+          wait(410);
+          mark("选择刚保存的边集，指派桁架截面");
+          button("assignSection");
+          chooseMissing(name + " · 部件集合", 2);
+          button("assignOk");
+          model_tree_->setCurrentItem(wire());
+          module_tabs_->setCurrentIndex(2);
+          wait(410);
+          check(rpcFields("Parts", wireId)["section_assignments"].toArray().size() == 2,
+                "wire assignment count");
+          mark("重新查询，已无缺失区域");
+          queryMissing(0, "complete");
+          check(rpcFields("Selections", setId) == data, "snapshot changed");
+          qInfo("E07BM PASS wire, skip, cancel, default, duplicate, reuse, no missing");
+          mcpCheck();
+          qInfo("part_ui_e07_missing_wire PASS");
+          return;
+        }
         auto edges = [&](int index) {
           button("chooseSets");
           auto list = qobject_cast<QListWidget *>(widget("regionSets"));
@@ -9797,6 +9929,158 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             physical() == thick,
                         "missing overlap");
                   wait(930);
+                  if (missingMixed) {
+                    record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+                    if (record) {
+                      vertical_split_->setSizes({height() - 205, 170});
+                      main_split_->setSizes({246, width() - 246, 0});
+                      recordTourWindow(this, recorder, clock, pointer, clip);
+                    }
+                    mark("抑制上片的厚截面，保留先前的薄截面");
+                    wait(1050);
+                    toggle();
+                    check(physical() == thin, "covered region not restored");
+                    button("managerClose");
+                    model_tree_->setCurrentItem(part());
+                    module_tabs_->setCurrentIndex(2);
+                    wait(410);
+                    view();
+                    const auto cells = groups();
+                    check(!cells.empty(), "no solids");
+                    mark("查询整个部件，只有实体缺少截面");
+                    auto report = queryMissing(cells.size(), "solids");
+                    for (const auto &piece : pieceNames)
+                      check(!report.contains(piece), "false positive after fallback");
+                    button("missingOkCancel");
+                    mark("抑制一片壳的基础指派，检查其余两片");
+                    button("sectionManager");
+                    toggle(0);
+                    check(table()->item(0, 3)->text() == "已抑制", "base not suppressed");
+                    button("managerClose");
+                    model_tree_->setCurrentItem(part());
+                    module_tabs_->setCurrentIndex(2);
+                    wait(410);
+                    auto face = initial.first().toObject();
+                    auto missing = face["region"].toString();
+                    mark("查询缺失区域，同时高亮实体和一片壳");
+                    report = queryMissing(cells.size() + 1, "mixed");
+                    for (const auto &piece : pieceNames)
+                      check(report.contains(piece) == (piece == missing), "wrong piece " + report);
+                    for (const auto &cell : cells)
+                      check(report.contains(cell), "missing solid " + report);
+                    mark("命名为 Repair，保存同一部件的体域和面域");
+                    button("saveMissingSet");
+                    field("missingSetName", "Repair");
+                    wait(1250);
+                    auto sets = [&] { return find_root_item("Selections"); };
+                    auto old = sets()->childCount();
+                    const auto ownerId = key(part());
+                    button("missingOk");
+                    check(sets()->childCount() == old + 1, "set not saved " + hint());
+                    auto id = key(sets()->child(old));
+                    auto saved = rpcFields("Selections", id);
+                    auto byDim = saved["part_regions"].toObject();
+                    check(saved["part_id"] == ownerId && saved["type"] == "PartSet" &&
+                              byDim.size() == 2 && byDim["3"].toArray() == QJsonArray::fromStringList(cells) &&
+                              byDim["2"].toArray() == QJsonArray{face["shell_ref"].toString()},
+                          "bad mixed set " + QString::fromUtf8(QJsonDocument(saved).toJson()));
+                    mark("保存重开，用 MCP 核对部件和壳片引用");
+                    reload("repair");
+                    check(key(part()) == ownerId && saved == rpcFields("Selections", id),
+                          "reopened set changed");
+                    module_tabs_->setCurrentIndex(2);
+                    wait(650);
+                    mark("指派截面，选择 Repair 中的面域");
+                    startAssign();
+                    chooseMissing("Repair · 部件集合 · 仅面", 1);
+                    assign("Thick");
+                    auto repaired = read();
+                    check(repaired.size() == 5 && repaired.last().toObject()["region"] == missing &&
+                              repaired.last().toObject()["section_id"] == thick, "wrong face assigned");
+                    model_tree_->setCurrentItem(part());
+                    module_tabs_->setCurrentIndex(2);
+                    wait(410);
+                    mark("复查缺失区域，壳片已修复");
+                    auto rep = queryMissing(cells.size(), "remaining");
+                    check(!rep.contains(missing), "face still missing");
+                    button("missingOk");
+                    mark("创建实体截面，指定钢材");
+                    button("newSection");
+                    field("sectionName", "Core");
+                    choice("sectionCategory", 0);
+                    wait(620);
+                    button("sectionContinue");
+                    wait(860);
+                    button("sectionOk");
+                    model_tree_->setCurrentItem(part());
+                    module_tabs_->setCurrentIndex(2);
+                    wait(410);
+                    mark("切换到体域，用同一集合指派实体截面");
+                    button("assignSection");
+                    choice("regionTopology", 0);
+                    chooseMissing("Repair · 部件集合 · 仅体", cells.size());
+                    assign("Core");
+                    mark("保存重开，核对全部截面和原始集合");
+                    reload("repaired");
+                    module_tabs_->setCurrentIndex(2);
+                    wait(750);
+                    auto finalRows = read();
+                    check(finalRows.size() == 5 + cells.size() && saved == rpcFields("Selections", id),
+                          "snapshot or assignment lost");
+                    for (int n = 5; n < finalRows.size(); ++n) {
+                      auto row = finalRows.at(n).toObject();
+                      check(row["section"] == "Core" && row["region"] == cells.at(n-5),
+                            "wrong solid");
+                    }
+                    queryMissing(0, "repaired");
+                    qInfo("E07BM PASS fallback, suppression, mixed snapshot, MCP, repair by dimension, reload");
+                    mark("载入独立网格示例，两个体域均未指派");
+                    QFile mesh(dir + "/two-tetra.msh");
+                    check(mesh.open(QIODevice::WriteOnly), "orphan fixture");
+                    mesh.write("$MeshFormat\n2.2 0 8\n$EndMeshFormat\n"
+                               "$PhysicalNames\n2\n3 1 \"Left\"\n3 2 \"Right\"\n$EndPhysicalNames\n"
+                               "$Nodes\n8\n1 0 0 0\n2 1 0 0\n3 0 1 0\n4 0 0 1\n"
+                               "5 2 0 0\n6 3 0 0\n7 2 1 0\n8 2 0 1\n$EndNodes\n"
+                               "$Elements\n2\n1 4 2 1 1 1 2 3 4\n2 4 2 2 2 5 6 7 8\n$EndElements\n");
+                    mesh.close();
+                    auto orphanPart = add_child_item(find_root_item("Parts"), "TwoTets", "Parts",
+                        {{"type", "OrphanMesh"}, {"region_dim", 3},
+                         {"mesh", mesh.fileName()}, {"cell_groups", "Left Right"}});
+                    check(orphanPart, "missing orphan fixture");
+                    auto orphanId = key(orphanPart);
+                    model_tree_->setCurrentItem(orphanPart);
+                    module_tabs_->setCurrentIndex(2);
+                    view();
+                    wait(1300);
+                    mark("查询两个独立体域，核对网格高亮");
+                    auto renderer = viewer_->renderer_;
+                    auto initialActors = renderer->GetActors()->GetNumberOfItems();
+                    auto offset = vtkMapper::GetResolveCoincidentTopology();
+                    auto msg = queryMissing(2, "orphan");
+                    auto actors = renderer->GetActors();
+                    check(msg.contains("Left, Right") && actors->GetNumberOfItems() == initialActors + 1,
+                          "orphan highlight " + msg);
+                    auto actor = actors->GetLastActor();
+                    auto mapper = vtkDataSetMapper::SafeDownCast(actor->GetMapper());
+                    check(mapper && mapper->GetInput() && mapper->GetInput()->GetNumberOfCells() == 2 &&
+                              actor->GetVisibility() && !actor->GetPickable(), "wrong highlighted cells");
+                    mark("保存网格集合，确认高亮已清除");
+                    button("saveMissingSet");
+                    field("missingSetName", "MeshRepair");
+                    wait(1000);
+                    button("missingOk");
+                    wait(850);
+                    check(renderer->GetActors()->GetNumberOfItems() == initialActors &&
+                              vtkMapper::GetResolveCoincidentTopology() == offset, "stale mesh highlight");
+                    auto meshSet = rpcFields("Selections", key(sets()->child(sets()->childCount()-1)));
+                    check(meshSet["part_id"] == orphanId &&
+                              meshSet["part_regions"].toObject()["3"].toArray() == QJsonArray{"Left", "Right"},
+                          "mesh members");
+                    qInfo("E07BM PASS two orphan cells, actor removed, mesh set and owner");
+                    mcpCheck();
+                    qInfo("part_ui_e07_missing_mixed PASS");
+                    return;
+                  }
                   mark("抑制厚截面，检查上片恢复薄截面");
                   toggle();
                   check(table()->item(3, 3)->text() == "已抑制" &&

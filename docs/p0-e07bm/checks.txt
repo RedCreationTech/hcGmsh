@@ -1,0 +1,43 @@
+part_ui_e07_missing_wire
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+E07BM PASS wire, skip, cancel, default, duplicate, reuse, no missing
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 8
+part_ui_e07_missing_wire PASS
+part_ui_e07_missing_mixed
+E07BM PASS fallback, suppression, mixed snapshot, MCP, repair by dimension, reload
+E07BM PASS two orphan cells, actor removed, mesh set and owner
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 19
+part_ui_e07_missing_mixed PASS
+E07BM PASS stdio 2025-03-26 54 tools
+E07BM PASS axis on draw, edit and revolve
+E07BM PASS construction_line on draw and axis_entity_id on revolve
+E07BM PASS keep_changes_for advertises failure details and exact IDs
+E07BM PASS machining parent IDs advertised
+E07BM PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BM PASS pitch, flip_pitch, normal_to_path optional
+E07BM PASS optional shape Solid/Shell
+E07BM PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BM PASS mixed face groups and shell area advertised
+E07BM PASS optional allow_shell_split and shell_face_count
+E07BM PASS stdio face identity, effective section and change map advertised
+E07BM PASS stdio regeneration shell region list and migration map advertised
+E07BM PASS shell conflict rule advertised
+E07BM PASS reference axis, additional rotation and linked feature advertised
+E07BM PASS pure shell query, normal and projected directions advertised
+E07BM PASS curved shell reference samples, local axes and material_error advertised
+E07BM PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BM PASS three datum system types and defining axes advertised
+E07BM PASS optional material_probe accepts 1 to 32 triples on read only
+E07BM PASS shell datum link, system and varying reference axes advertised
+E07BM PASS face-level polar contacts and segment endpoints advertised
+E07BM highlight wire 2 7378
+E07BM highlight cancel 2 7378
+E07BM highlight default 2 7378
+E07BM highlight duplicate 2 7378
+E07BM highlight complete 0 0
+E07BM highlight solids 1 16182
+E07BM highlight mixed 2 17741
+E07BM highlight remaining 1 16182
+E07BM highlight repaired 0 0

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BM · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -281,6 +281,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 用 `cae_session_get` 和 `cae_model_read` 读取同版本的 Parts 与 Sections。对 `section_assignments` 按区域取最后一条未抑制记录，用 `section_id` 确认截面存在。仅对梁按边从 `beam_axes` 读取近似 n₁。后续指派桁架时，原梁方向记录可能仍在，不能当成当前梁方向。
 - [示例](p0-e07bl/index.html#E07BL-06)中，两条边的参考向量均为 (0,0.7071,0.7071)，截面附加角为零。沿 +Y 的直边中点 n₁ 为 (0,0,1)，半圆弧中点 n₁ 为 (0,0.7071,0.7071)。已知单位切向时可投影并归一化，再绕切向施加截面转角。没有有向几何时，请对照桌面“工具 → 查询 → 梁方向”。`beam_axes` 不提供逐点求解结果。
 - [窄壳片查询](p0-e07bl/index.html#E07BL-17)使用 `cae_part_faces`。缩放与旋转会改变屏幕上能放下的轴号数。按 `shell_region` 对照 `material_samples` 与 `material_pole_contacts`，避免由可见标签数推断实际采样数。参见[复测方法](p0-e07bl/verification.md)。
+
+**复查缺失截面集合（E07BM）**
+
+> 用只读 MCP 检查当前模型中的 Repair 集合。分别报告创建时的体域、壳片引用以及现在仍缺失的区域。列出判断依据。如果几何已更改、壳片无法匹配或版本变化，请标为需复核。不要修改模型。
+
+- 在桌面的属性模块选择“工具 → 查询 → 缺失截面的区域”。可以勾选保存并改名。该操作保存当时的区域，后续补齐截面不会清空集合。未新增写集合的 MCP 工具。
+- 用 `cae_session_get` 校验工程和模型。用 `cae_model_read` 分别读取 `Selections`、`Parts`、`Sections`。确认读取前后模型版本相同。在 `Selections` 中筛选 `params.type=PartSet`，按 `part_id` 匹配部件的 `object_id`。读取 `part_regions` 的键 `1`、`2`、`3`，分别对应边、面、体。各键只在包含该维度成员时出现。切分后的壳片存几何引用，按指派中的 `shell_ref` 匹配，不按显示次序推断。
+- 对每个区域按顺序取最后一条未抑制的 `section_assignments`，确认 `section_id` 存在且截面维度匹配。缺少材料、方向或求解参数需另行检查。旧工程如果只有截面的 `block` 映射，需结合桌面查询复核。参见 [Repair 建集](p0-e07bm/index.html#E07BM-15) 和 [修复后重开](p0-e07bm/index.html#E07BM-21)。
+
 
 
 

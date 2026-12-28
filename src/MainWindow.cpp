@@ -22369,6 +22369,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_shell_split_contract", [this]() { run_native_prism_contract(NativeTour::ShellSplit); }, this});
   steps.append({"part_ui_e07_beam_query", [this, dir] { run_part_ui_contract(false, dir, 54); }, this});
   steps.append({"part_ui_e07_axis_labels", [this, dir] { run_part_ui_contract(false, dir, 55); }, this});
+  steps.append({"part_ui_e07_missing_wire", [this, dir] { run_part_ui_contract(false, dir, 56); }, this});
+  steps.append({"part_ui_e07_missing_mixed", [this, dir] { run_part_ui_contract(false, dir, 57); }, this});
   steps.append({"part_ui_e07_cone_poles", [this, dir] { run_part_ui_contract(false, dir, 52); }, this});
   steps.append({"part_ui_e07_trim_poles", [this, dir] { run_part_ui_contract(false, dir, 53); }, this});
   steps.append({"part_ui_e07_shell_datum", [this, dir] { run_part_ui_contract(false, dir, 50); }, this});

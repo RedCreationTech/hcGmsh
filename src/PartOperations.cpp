@@ -64,6 +64,9 @@
 #include <vtkCamera.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
+#include <vtkDataSetMapper.h>
+#include <vtkExtractCells.h>
+#include <vtkProperty.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkUnstructuredGrid.h>
@@ -441,7 +444,17 @@ class PartOperations final : public QWidget {
   int pickLayer = 0;
   QPointF layerPoint;
   QList<QSet<int>> selectionHistory;
+  QList<TopoDS_Shape> missingShapes;
+  vtkSmartPointer<vtkActor> missingActor;
+  int priorOffsetMode = 0;
   void cancel() {
+    missingShapes.clear();
+    if (missingActor) {
+      v->renderer_->RemoveActor(missingActor);
+      missingActor = nullptr;
+      vtkMapper::SetResolveCoincidentTopology(priorOffsetMode);
+      v->render_window_->Render();
+    }
     if (orphan && v->selection_.has_preview())
       v->preview_mesh_entity(-1, -1);
     clearRelations();
@@ -988,6 +1001,18 @@ class PartOperations final : public QWidget {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     try {
+      if (!missingShapes.isEmpty()) {
+        p.setBrush(QColor(255, 68, 36, 75));
+        for (const auto &region : missingShapes) {
+          p.setPen(QPen(QColor("#ed391c"), region.ShapeType() == TopAbs_EDGE ? 6 : 3));
+          if (region.ShapeType() == TopAbs_EDGE)
+            p.drawPolyline(projectedEdge(TopoDS::Edge(region)));
+          else
+            for (TopExp_Explorer face(region, TopAbs_FACE); face.More(); face.Next())
+              p.drawPath(outline(TopoDS::Face(face.Current())));
+        }
+        return;
+      }
       if (showingRelations) {
         p.setPen(QPen(QColor("#ffab32"), 2));
         for (const auto &edge : relatedEdges)
@@ -7590,12 +7615,132 @@ class PartOperations final : public QWidget {
     }
     return source;
   }
+  // Mesh-only parts have no BREP. Highlight the entire collection at once,
+  // without replacing the user's mesh selection or changing the active field.
+  void highlightMeshRegions(const QSet<int> &tags) {
+    auto grid = v->mesh_grid_;
+    auto phys = grid->GetCellData()->GetArray("phys_id");
+    require(phys && phys->GetNumberOfTuples() == grid->GetNumberOfCells(),
+            "无法定位网格体域，请检查物理组");
+    auto dim = grid->GetCellData()->GetArray("phys_dim");
+    vtkNew<vtkIdList> ids;
+    QSet<int> found;
+    for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+      const int tag = int(phys->GetTuple1(i));
+      if (tags.contains(tag) && (!dim || dim->GetTuple1(i) == 3)) {
+        ids->InsertNextId(i);
+        found.insert(tag);
+      }
+    }
+    require(found == tags, "网格体域与物理组不一致，请检查源网格");
+    vtkNew<vtkExtractCells> cells;
+    cells->SetInputData(grid);
+    cells->SetCellList(ids);
+    vtkNew<vtkDataSetMapper> mapper;
+    mapper->SetInputConnection(cells->GetOutputPort());
+    mapper->ScalarVisibilityOff();
+    priorOffsetMode = vtkMapper::GetResolveCoincidentTopology();
+    mapper->SetResolveCoincidentTopologyToPolygonOffset();
+    mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(-1, -2);
+    missingActor = vtkSmartPointer<vtkActor>::New();
+    missingActor->SetMapper(mapper);
+    missingActor->PickableOff();
+    missingActor->GetProperty()->SetColor(.95, .18, .08);
+    missingActor->GetProperty()->LightingOff();
+    v->renderer_->AddActor(missingActor);
+    v->render_window_->Render();
+  }
+  void queryMissingSections() {
+    // Suppression reveals the previous assignment. A dangling last assignment
+    // or an incompatible section cannot supply a section for this region.
+    QHash<QString, Row *> sections;
+    for (auto section : rows(root("Sections")))
+      sections.insert(keyOf(section), section);
+    QHash<QString, QString> effective;
+    for (const auto &value : records()) {
+      const auto a = value.toMap();
+      if (!a["suppressed"].toBool())
+        effective.insert(a["region"].toString(), a["section_id"].toString());
+    }
+    const auto all = propertyGroups();
+    QList<TopoDS_Shape> shapes;
+    if (!orphan) {
+      if (regionDim == 3) {
+        for (int i = 1; i <= solids.Extent(); ++i)
+          shapes << solids(i);
+        if (mixed())
+          for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More(); it.Next())
+            shapes << it.Current();
+      } else {
+        for (int i = 1; i <= regions.Extent(); ++i)
+          shapes << regions(i);
+      }
+    }
+    require(!all.empty() && (orphan || shapes.size() == all.size()),
+            "区域与几何不一致，请先恢复区域");
+    QSet<int> tags;
+    QStringList names;
+    QMap<int, QStringList> refs;
+    for (int i = 0; i < all.size(); ++i) {
+      const auto &g = all[i];
+      auto section = sections.value(effective.value(g));
+      const int dim = groupDim(g);
+      if (section && dimension(category(section)) == dim)
+        continue;
+      if (orphan)
+        tags.insert(i + 1);
+      else
+        missingShapes << shapes[i];
+      names << g;
+      refs[dim] << pieces.reference.value(g, g);
+    }
+    const auto title = part()->text(0) + " · 缺失截面的区域";
+    if (names.isEmpty()) {
+      featureMessage(title + " · 所有区域均已指派截面");
+      phaseTo(Inspect, "所有区域均已指派截面 · 按 Esc 退出查询");
+      return;
+    }
+    if (orphan)
+      highlightMeshRegions(tags);
+    const auto count = QString("共 %1 个区域需要指派截面").arg(names.size());
+    featureMessage(title + " · " + count + "\n" + names.join(", "));
+    phaseTo(Inspect, count + " · 红色高亮");
+    auto layout = form("缺失截面的区域");
+    layout->addRow(new QLabel(count));
+    auto save = new QCheckBox("将区域保存到集合");
+    save->setObjectName("saveMissingSet");
+    layout->addRow(save);
+    auto name = field(layout, "名称", "missingSetName",
+                      w->unique_child_name(root("Selections"), "Set-1"));
+    name->setEnabled(false);
+    connect(save, &QCheckBox::toggled, name, &QWidget::setEnabled);
+    const auto revision = w->model_session_.revision();
+    const auto source = owner;
+    accept(layout, "missingOk", [=] {
+      if (!save->isChecked()) {
+        cancel();
+        return;
+      }
+      require(part() && owner == source && revision == w->model_session_.revision(),
+              "模型已改变，请重新查询");
+      ModelEdit edit;
+      edit.name = name->text().trimmed();
+      edit.kind = "Selections";
+      validate(edit.kind, edit.name);
+      QVariantMap members;
+      for (auto i = refs.cbegin(); i != refs.cend(); ++i)
+        members.insert(QString::number(i.key()), i.value());
+      edit.params = {{"type", "PartSet"}, {"part_id", source}, {"part_regions", members}};
+      saveEdits({edit});
+      featureMessage("已创建部件集合 " + edit.name + " · " + count);
+    });
+  }
   void propertyQueryDialog() {
     auto layout = form("查询");
     auto list = new QListWidget;
     list->setObjectName("propertyQueries");
-    list->addItems({"截面指派", "材料方向", "梁方向"});
-    list->setMaximumHeight(82);
+    list->addItems({"截面指派", "材料方向", "梁方向", "缺失截面的区域"});
+    list->setFixedHeight(list->sizeHintForRow(0) * list->count() + 2 * list->frameWidth());
     layout->addRow("属性模块查询", list);
     auto close = new QPushButton("关闭");
     close->setObjectName("propertyQueryClose");
@@ -7604,7 +7749,7 @@ class PartOperations final : public QWidget {
     auto run = [this, list](QListWidgetItem *item) {
       if (!list->isVisible())
         return;
-      const auto command = QStringList{"querySections", "queryMaterials", "queryBeams"}
+      const auto command = QStringList{"querySections", "queryMaterials", "queryBeams", "queryMissing"}
                                .at(list->row(item));
       safe([&] { start(command); });
     };
@@ -8492,6 +8637,28 @@ class PartOperations final : public QWidget {
     // regions.
     for (auto row : rows(root("Selections"))) {
       auto d = dataOf(row);
+      if (d["type"] == "PartSet" && d["part_id"] == owner) {
+        auto members = d["part_regions"].toMap();
+        auto refs = members.value(QString::number(regionDim)).toStringList();
+        if (refs.isEmpty())
+          continue;
+        bool stale = false;
+        for (auto &ref : refs) {
+          ref = pieces.byReference.value(ref, ref);
+          stale |= !groups.contains(ref);
+        }
+        auto label = row->text(0) + " · 部件集合";
+        if (members.size() > 1)
+          label += " · 仅" + regionLabel();
+        auto item = new QListWidgetItem(label, list);
+        item->setData(Qt::UserRole, refs);
+        item->setToolTip(refs.join(", "));
+        if (stale) {
+          item->setFlags(Qt::NoItemFlags);
+          item->setText(label + " · 已失效");
+        }
+        continue;
+      }
       if (d["type"] != "InstanceSet")
         continue;
       auto parts = d["region_parts"].toMap();
@@ -9043,7 +9210,7 @@ class PartOperations final : public QWidget {
       return;
     }
     if (!load(false, nullptr,
-              id == "sectionManager" || id == "assignSection" ||
+              id == "sectionManager" || id == "assignSection" || id == "queryMissing" ||
                   id == "previewInput"))
       return;
     if (id == "assignSection" && groups.isEmpty()) {
@@ -9052,6 +9219,10 @@ class PartOperations final : public QWidget {
     }
     if (id == "previewInput") {
       previewInput();
+      return;
+    }
+    if (id == "queryMissing") {
+      queryMissingSections();
       return;
     }
     if (id == "querySections") {

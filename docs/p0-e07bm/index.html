@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BM · 缺失截面的区域 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BM</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BM · 缺失截面的区域</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BM.mp4", "sha256": "0077602f4d468f06d8c7b2658272f5ef7ec3e10b660dff1c21bc0e3a816d2e16", "groups": [{"id": "missingwire", "title": "线部件查询与建集", "start": 0.0}, {"id": "missingmixed", "title": "混合部件截面修复", "start": 47.45}], "rows": [{"id": "E07BM-01", "group": "missingwire", "title": "创建线部件，画一段直线和相邻的半圆弧", "start": 0.0, "end": 9.95}, {"id": "E07BM-02", "group": "missingwire", "title": "工具 → 查询 → 缺失截面的区域，查看两条红色边", "start": 9.95, "end": 13.0}, {"id": "E07BM-03", "group": "missingwire", "title": "不勾选保存，确认后模型不变", "start": 13.0, "end": 15.55}, {"id": "E07BM-04", "group": "missingwire", "title": "再次查询，勾选保存后取消", "start": 15.55, "end": 20.25}, {"id": "E07BM-05", "group": "missingwire", "title": "采用默认名称保存两条边，核对集合成员", "start": 20.25, "end": 25.45}, {"id": "E07BM-06", "group": "missingwire", "title": "重复名称被拒绝，保留原有集合", "start": 25.45, "end": 31.65}, {"id": "E07BM-07", "group": "missingwire", "title": "创建桁架截面，指定截面积", "start": 31.65, "end": 35.55}, {"id": "E07BM-08", "group": "missingwire", "title": "选择刚保存的边集，指派桁架截面", "start": 35.55, "end": 39.85}, {"id": "E07BM-09", "group": "missingwire", "title": "重新查询，已无缺失区域", "start": 39.85, "end": 43.45}, {"id": "E07BM-10", "group": "missingwire", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 43.45, "end": 47.45}, {"id": "E07BM-11", "group": "missingmixed", "title": "抑制上片的厚截面，保留先前的薄截面", "start": 47.45, "end": 51.45}, {"id": "E07BM-12", "group": "missingmixed", "title": "查询整个部件，只有实体缺少截面", "start": 51.45, "end": 54.95}, {"id": "E07BM-13", "group": "missingmixed", "title": "抑制一片壳的基础指派，检查其余两片", "start": 54.95, "end": 58.15}, {"id": "E07BM-14", "group": "missingmixed", "title": "查询缺失区域，同时高亮实体和一片壳", "start": 58.15, "end": 61.25}, {"id": "E07BM-15", "group": "missingmixed", "title": "命名为 Repair，保存同一部件的体域和面域", "start": 61.25, "end": 63.65}, {"id": "E07BM-16", "group": "missingmixed", "title": "保存重开，用 MCP 核对部件和壳片引用", "start": 63.65, "end": 66.05}, {"id": "E07BM-17", "group": "missingmixed", "title": "指派截面，选择 Repair 中的面域", "start": 66.05, "end": 73.35}, {"id": "E07BM-18", "group": "missingmixed", "title": "复查缺失区域，壳片已修复", "start": 73.35, "end": 76.85}, {"id": "E07BM-19", "group": "missingmixed", "title": "创建实体截面，指定钢材", "start": 76.85, "end": 80.95}, {"id": "E07BM-20", "group": "missingmixed", "title": "切换到体域，用同一集合指派实体截面", "start": 80.95, "end": 87.05}, {"id": "E07BM-21", "group": "missingmixed", "title": "保存重开，核对全部截面和原始集合", "start": 87.05, "end": 92.85}, {"id": "E07BM-22", "group": "missingmixed", "title": "载入独立网格示例，两个体域均未指派", "start": 92.85, "end": 95.25}, {"id": "E07BM-23", "group": "missingmixed", "title": "查询两个独立体域，核对网格高亮", "start": 95.25, "end": 98.25}, {"id": "E07BM-24", "group": "missingmixed", "title": "保存网格集合，确认高亮已清除", "start": 98.25, "end": 101.1}, {"id": "E07BM-25", "group": "missingmixed", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 101.1, "end": 105.1}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "aa8968bb6dea9e4886d9126e23eca6447366df91cbc46944c348db1480f44e01", "cues": [[0.1, 1.87, "绘制直线和半圆弧"], [10.05, 12.03, "查询缺失截面的两条边"], [13.1, 14.75, "仅查看，不保存"], [15.65, 16.87, "勾选后取消"], [20.35, 22.06, "使用默认集合名称"], [25.55, 27.42, "重名不会覆盖原集合"], [31.75, 33.19, "填写桁架面积"], [35.65, 37.65, "回选边集，指派截面"], [39.95, 41.32, "检查已无缺失"], [43.55, 45.51, "核对只读权限和模型"], [47.55, 50.24, "厚截面被抑制，薄截面仍生效"], [51.55, 53.56, "此时只有实体缺少截面"], [55.05, 56.93, "抑制一片壳的基础指派"], [58.25, 60.4, "缺少截面的壳片也变红"], [61.35, 63.32, "命名并保存混合集合"], [63.75, 65.8, "重开并核对集合成员"], [66.15, 68.25, "取出面域，补齐壳截面"], [73.45, 75.13, "只剩实体需要指派"], [76.95, 78.73, "创建钢材实体截面"], [81.05, 83.02, "选择同一集合中的体域"], [87.15, 88.87, "重开复查所有指派"], [92.95, 94.48, "两个独立网格体域"], [95.35, 96.7, "检查网格高亮"], [98.35, 99.9, "建集后清除高亮"], [101.2, 103.16, "核对只读权限和模型"]], "supporting": {}}}, docs={"missingwire": "<h1 id=\"e07bm--缺失截面的区域\">E07BM · 缺失截面的区域<\/h1>\n<p><a href=\"index.html\">25 步实录<\/a> · <a href=\"checks.txt\">实测日志<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端验收<\/a><\/p>\n<p>对照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpquery.htm\">Abaqus/CAE 属性查询手册<\/a> 中的 Regions missing sections。选择当前部件，在属性模块中打开 <strong>工具 → 查询 → 缺失截面的区域<\/strong>。系统检查整个部件，自动高亮缺失区域。需要记录时勾选“将区域保存到集合”，可改默认名称。可在指派截面时从集合回选。<\/p>\n<h2 id=\"按视频复查\">按视频复查<\/h2>\n<table>\n<thead>\n<tr>\n<th>步骤<\/th>\n<th>操作和预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BM-01\">01～03<\/a><\/td>\n<td>画一条直线和相连的半圆弧。在属性模块执行查询。两条边显示红色，名称框未启用。直接确定，模型版本和集合数不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-04\">04～06<\/a><\/td>\n<td>勾选后取消，无新增集合。再次查询，接受默认名，得到一个两边集合。重复使用同名，原集合不被覆盖。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-07\">07～10<\/a><\/td>\n<td>创建面积为 12.5 的桁架截面 Rod。从集合中选择两条边并指派。复查时消息区提示所有区域均已指派，无红色标记，无空集合。独立 MCP 进程执行只读自测。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-11\">11～12<\/a><\/td>\n<td>使用<a href=\"../p0-e07ay/verification.md\">同一面组三片壳的示例<\/a>。三片壳均有 Thin，上片另有 Thick。只抑制上片的 Thick，先前的 Thin 仍生效。查询只高亮未指派的实体。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-13\">13～16<\/a><\/td>\n<td>再抑制首条 Thin。查询得到一个体域和一片壳。勾选并命名为 Repair，保存重开，按部件 ID 和几何引用核对成员。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-17\">17～19<\/a><\/td>\n<td>指派截面时选择面域，回选 Repair 的面成员并指定 Thick。此时只有体域缺失。创建钢材的实体截面 Core。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-20\">20～21<\/a><\/td>\n<td>切换为体域，从同一个 Repair 中选择体成员，指派 Core。再次保存重开，查询缺失数为零。原集合仍保留当时的两个区域。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-22\">22～25<\/a><\/td>\n<td>自动载入独立网格夹具 TwoTets，检查两个体域同时高亮。保存 MeshRepair，退出后临时高亮被清除。独立 MCP 核对会话、对象及只读权限。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"自测依据\">自测依据<\/h2>\n<ul>\n<li>两个用例都在临时工程内运行。第一段从创建线部件开始，材料已备好。第二段从截面指派管理器开始，预先生成实体、切槽壳片和四条指派。末段通过测试代码生成两组四面体，未演示 INP 导入。<\/li>\n<li>几何用例同时核对消息区的数量、名称、实际图层红色像素和模型版本。对比混合部件四次查询，缺失数依次为 1、2、1、0。独立网格直接核对 VTK 高亮对象中的单元数、清除后的对象数量及显示偏移设置。<\/li>\n<li>用 <code>cae_model_read<\/code> 比对部件与集合。Repair 的 <code>part_regions<\/code> 含一个键为 <code>2<\/code> 的壳片引用和一个键为 <code>3<\/code> 的体域名。MeshRepair 的体域为 Left 和 Right。集合是创建时的快照，不能用成员数推算目前仍有几处缺失。<\/li>\n<li>检查以最后一条未抑制指派为准。没有截面、引用不存在或维度不符会被列出。即使全部区域已指派，仍需另查材料、方向、重叠、求解输入等。未对缺材料的截面重新分类。本例重开后消息区仍提示当前 MOOSE 接口不支持 Thin、Thick 两个壳截面，求解预检被阻断。本轮没有提交作业。<\/li>\n<\/ul>\n<h2 id=\"e01-第-186-项双端复测\">E01 第 186 项双端复测<\/h2>\n<p>解压完整 Windows 构建包。在 100% 和 150% 缩放下分别打开新 PowerShell，进入包含两个 EXE 的目录后执行。不要遮挡窗口。检查输出目录内的高亮截图、工程及日志。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;missing_wire&#39;,&#39;missing_mixed&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $log = Join-Path $env:GMP_SCREENSHOT_DIR &#39;tour.log&#39;\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru -RedirectStandardError $log\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n  Get-Content $log | Select-String &#39;E07BM|PASS|FAILED|MCP&#39;\n}<\/code><\/pre>\n<p>在 Abaqus/CAE 中建立相同的线部件和混合部件。选择 Tools → Query → Regions missing sections，逐项核对查询范围、抑制回退、对话框、默认集名、取消、保存及回选。记录语言、版本、缩放和实际截图。Windows、Abaqus 双端、极密集遮挡、重新切分后的集合迁移和其他来源的独立网格仍待核对。<\/p>\n", "missingmixed": "<h1 id=\"e07bm--缺失截面的区域\">E07BM · 缺失截面的区域<\/h1>\n<p><a href=\"index.html\">25 步实录<\/a> · <a href=\"checks.txt\">实测日志<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端验收<\/a><\/p>\n<p>对照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpquery.htm\">Abaqus/CAE 属性查询手册<\/a> 中的 Regions missing sections。选择当前部件，在属性模块中打开 <strong>工具 → 查询 → 缺失截面的区域<\/strong>。系统检查整个部件，自动高亮缺失区域。需要记录时勾选“将区域保存到集合”，可改默认名称。可在指派截面时从集合回选。<\/p>\n<h2 id=\"按视频复查\">按视频复查<\/h2>\n<table>\n<thead>\n<tr>\n<th>步骤<\/th>\n<th>操作和预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BM-01\">01～03<\/a><\/td>\n<td>画一条直线和相连的半圆弧。在属性模块执行查询。两条边显示红色，名称框未启用。直接确定，模型版本和集合数不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-04\">04～06<\/a><\/td>\n<td>勾选后取消，无新增集合。再次查询，接受默认名，得到一个两边集合。重复使用同名，原集合不被覆盖。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-07\">07～10<\/a><\/td>\n<td>创建面积为 12.5 的桁架截面 Rod。从集合中选择两条边并指派。复查时消息区提示所有区域均已指派，无红色标记，无空集合。独立 MCP 进程执行只读自测。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-11\">11～12<\/a><\/td>\n<td>使用<a href=\"../p0-e07ay/verification.md\">同一面组三片壳的示例<\/a>。三片壳均有 Thin，上片另有 Thick。只抑制上片的 Thick，先前的 Thin 仍生效。查询只高亮未指派的实体。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-13\">13～16<\/a><\/td>\n<td>再抑制首条 Thin。查询得到一个体域和一片壳。勾选并命名为 Repair，保存重开，按部件 ID 和几何引用核对成员。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-17\">17～19<\/a><\/td>\n<td>指派截面时选择面域，回选 Repair 的面成员并指定 Thick。此时只有体域缺失。创建钢材的实体截面 Core。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-20\">20～21<\/a><\/td>\n<td>切换为体域，从同一个 Repair 中选择体成员，指派 Core。再次保存重开，查询缺失数为零。原集合仍保留当时的两个区域。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BM-22\">22～25<\/a><\/td>\n<td>自动载入独立网格夹具 TwoTets，检查两个体域同时高亮。保存 MeshRepair，退出后临时高亮被清除。独立 MCP 核对会话、对象及只读权限。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"自测依据\">自测依据<\/h2>\n<ul>\n<li>两个用例都在临时工程内运行。第一段从创建线部件开始，材料已备好。第二段从截面指派管理器开始，预先生成实体、切槽壳片和四条指派。末段通过测试代码生成两组四面体，未演示 INP 导入。<\/li>\n<li>几何用例同时核对消息区的数量、名称、实际图层红色像素和模型版本。对比混合部件四次查询，缺失数依次为 1、2、1、0。独立网格直接核对 VTK 高亮对象中的单元数、清除后的对象数量及显示偏移设置。<\/li>\n<li>用 <code>cae_model_read<\/code> 比对部件与集合。Repair 的 <code>part_regions<\/code> 含一个键为 <code>2<\/code> 的壳片引用和一个键为 <code>3<\/code> 的体域名。MeshRepair 的体域为 Left 和 Right。集合是创建时的快照，不能用成员数推算目前仍有几处缺失。<\/li>\n<li>检查以最后一条未抑制指派为准。没有截面、引用不存在或维度不符会被列出。即使全部区域已指派，仍需另查材料、方向、重叠、求解输入等。未对缺材料的截面重新分类。本例重开后消息区仍提示当前 MOOSE 接口不支持 Thin、Thick 两个壳截面，求解预检被阻断。本轮没有提交作业。<\/li>\n<\/ul>\n<h2 id=\"e01-第-186-项双端复测\">E01 第 186 项双端复测<\/h2>\n<p>解压完整 Windows 构建包。在 100% 和 150% 缩放下分别打开新 PowerShell，进入包含两个 EXE 的目录后执行。不要遮挡窗口。检查输出目录内的高亮截图、工程及日志。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;missing_wire&#39;,&#39;missing_mixed&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $log = Join-Path $env:GMP_SCREENSHOT_DIR &#39;tour.log&#39;\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru -RedirectStandardError $log\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n  Get-Content $log | Select-String &#39;E07BM|PASS|FAILED|MCP&#39;\n}<\/code><\/pre>\n<p>在 Abaqus/CAE 中建立相同的线部件和混合部件。选择 Tools → Query → Regions missing sections，逐项核对查询范围、抑制回退、对话框、默认集名、取消、保存及回选。记录语言、版本、缩放和实际截图。Windows、Abaqus 双端、极密集遮挡、重新切分后的集合迁移和其他来源的独立网格仍待核对。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

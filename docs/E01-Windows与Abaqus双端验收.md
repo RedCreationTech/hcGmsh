@@ -221,6 +221,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 183 | 按 [E07BJ 复测说明](p0-e07bj/verification.md) 核对锥壳三种部件基准与四片壳逐片查询。参见 [00:00.00～02:32.70](p0-e07bj/index.html#E07BJ-01)。 | Windows 跑两例及复算脚本。Abaqus 核对法向、附加旋转、投影与单片改绑。 |
 | 184 | 按 [E07BK 复测说明](p0-e07bk/verification.md) 复算三个极轴交点和四段重合。参见 [00:00.00～02:48.95](p0-e07bk/index.html#E07BK-01)。 | Windows 跑两例与脚本。Abaqus 对照奇点处折叠显示、其余方向、数据检查和壳片查询。 |
 | 185 | 按 [E07BL 复测说明](p0-e07bl/verification.md) 核对梁方向及轴号显示。参见 [00:00.00～01:48.45](p0-e07bl/index.html#E07BL-01)。 | Windows 跑两例及脚本，分别在两档缩放查看。Abaqus 对照梁方向、单选与桁架覆盖、窄壳片三轴显示。 |
+| 186 | 按 [E07BM 复测说明](p0-e07bm/verification.md) 核对缺失截面区域。参见 [00:00.00～01:45.10](p0-e07bm/index.html#E07BM-01)。 | Windows 两档缩放运行两例。Abaqus 核对抑制、高亮、默认名、取消、分维度回选和全部补齐时的提示。 |
 
 ## 3　交付记录
 
@@ -228,4 +229,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～185 逐行复制 | | | | 待验 |
+| 01～186 逐行复制 | | | | 待验 |
