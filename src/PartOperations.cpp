@@ -1294,8 +1294,21 @@ class PartOperations final : public QWidget {
     w->action_undo_->setEnabled(canUndo());
     say("已撤销特征并恢复之前的体域和网格");
   }
+  static QJsonObject cellVolumes(const TopTools_IndexedMapOfShape &bodies,
+                                 const QStringList &names) {
+    QJsonObject result;
+    if (bodies.Extent() != names.size())
+      return result;
+    for (int i = 1; i <= bodies.Extent(); ++i) {
+      if (names[i - 1].isEmpty() || result.contains(names[i - 1]))
+        return {};
+      result.insert(names[i - 1], mass(bodies(i)));
+    }
+    return result;
+  }
   void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false,
-              const QStringList &shellTargets = {}) {
+              const QStringList &shellTargets = {},
+              const QStringList &baseGroups = {}) {
     const bool converting = !shellTargets.isEmpty();
     auto r = part();
     require(r && dataOf(r)["brep"].toString() == file,
@@ -1431,6 +1444,8 @@ class PartOperations final : public QWidget {
       auto name = QString("cell_%1_%2").arg(token.left(8)).arg(i + 1);
       if (converting)
         name = retainedGroups.at(i);
+      else if (baseFeature && !baseGroups.empty())
+        name = baseGroups.at(i);
       else if (cut && solids.Extent() > 1)
         name = keys.at(i);
       else if (replay && (baseFeature || cut)) {
@@ -1667,6 +1682,8 @@ class PartOperations final : public QWidget {
           {"resumed_feature_ids", replay->resumed},
           {"failures", replay->failures},
           {"feature_ids", replay->featureIds}, {"volume", after},
+          {"cell_groups", QJsonArray::fromStringList(names)},
+          {"cell_volumes", cellVolumes(map, names)},
           {"cells", map.Extent()}, {"shared_interfaces", interfaces}});
       if (replay->stageOnly) {
         replay->edits = edits;
@@ -1697,6 +1714,8 @@ class PartOperations final : public QWidget {
                  {"normal", jsonXYZ(n)}, {"x_axis", jsonXYZ(u)}, {"y_axis", jsonXYZ(up)},
                  {"distance", sign() * depth}, {"volume_before", before}, {"volume", after},
                  {"cells", map.Extent()}, {"shared_interfaces", interfaces},
+                 {"cell_groups", QJsonArray::fromStringList(names)},
+                 {"cell_volumes", cellVolumes(map, names)},
                  {"invalidated", QJsonArray::fromStringList(change.invalidated)}};
       if (!preview) {
         receipt["feature_id"] = change.aliases["Features"].toString();
@@ -2545,6 +2564,7 @@ class PartOperations final : public QWidget {
     }
     QJsonObject result{{"ok", true}, {"part_id", keyOf(r)}, {"name", r->text(0)},
                        {"face_count", faces.Extent()}, {"faces", entries},
+                       {"cell_volumes", cellVolumes(bodies, names)},
                        {"cell_groups", QJsonArray::fromStringList(names)}};
     if (last < faces.Extent())
       result["next_offset"] = last;
@@ -2837,7 +2857,30 @@ class PartOperations final : public QWidget {
       BRepBndLib::Add(shape, box);
       span = box.CornerMin().Distance(box.CornerMax());
     }
-    commit(shape, false, true);
+    QStringList baseGroups;
+    const auto prior = dataOf(base);
+    const auto oldGroups = tokens(prior["cell_groups"].toString());
+    // Use the base feature's BREP, not the last machined shape. Its
+    // original groups drive downstream target selection on every replay.
+    if (operation == "Extrude" &&
+        (oldGroups.size() > 1 || countShapes(shape, TopAbs_SOLID) > 1)) {
+      SketchDocument saved;
+      require(saved.from_yaml_string(dataOf(sketch)["data"].toString()),
+              "无法读取原始多体草图");
+      const auto oldKeys = extrusion_cell_keys(saved, prior["distance"].toDouble(),
+                                               prior["brep"].toString());
+      const auto newKeys = extrusion_cell_keys(*source, distance, brep);
+      require(!oldKeys.empty() && oldGroups.size() == oldKeys.size() &&
+                  oldKeys.size() == newKeys.size(),
+              "基础体域数量改变或几何不匹配，请检查各闭环");
+      for (const auto &key : newKeys) {
+        const auto i = oldKeys.indexOf(key);
+        require(i >= 0 && !oldGroups[i].isEmpty() && !baseGroups.contains(oldGroups[i]),
+                "轮廓或内孔归属改变，无法确认原体域");
+        baseGroups.append(oldGroups[i]);
+      }
+    }
+    commit(shape, false, true, {}, baseGroups);
     for (int i = 1; i < active.size(); ++i) {
       plan.target = active[i];
       checkpoint(i, plan.target);

@@ -37,6 +37,7 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
 #include <cmath>
 #endif
@@ -100,7 +101,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -148,6 +149,199 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::MultiCell) {
+      QFile sample(":/examples/mcp/cells.json");
+      check(sample.open(QIODevice::ReadOnly), "missing multi-cell input");
+      const auto data = QJsonDocument::fromJson(sample.readAll()).object();
+      const auto base = write(draw, data["base"].toObject());
+      const auto sketchId = base["sketch_id"].toString();
+      check(base["closed_loops"] == 3 && base["open_or_branch_points"] == 0, "three loops");
+      step("同一草图画左侧圆环和右侧圆盘，核对三个闭环");
+      auto partArgs = data["extrude"].toObject();
+      partArgs["sketch_id"] = sketchId;
+      const auto made = write(extrude, partArgs);
+      const auto partId = made["part_id"].toString();
+      const auto baseId = made["feature_id"].toString();
+      const double pi = std::acos(-1.);
+      auto near = [](double a, double b) { return std::abs(a-b) < 1.e-5; };
+      auto params = [&](QString id) {
+        auto args = scope;
+        args["object_id"] = id;
+        auto list = call("cae_model_read", args)["objects"].toArray();
+        check(list.size() == 1 && list.first().toObject()["object_id"] == id, "missing " + id);
+        return list.first().toObject()["params"].toObject();
+      };
+      auto snapshot = [&] {
+        return QJsonObject{{"revision", call("cae_session_get", {})["model_revision"]},
+                           {"objects", call("cae_model_read", scope)["objects"]},
+                           {"mesh", viewer_->current_file()}, {"dirty", project_dirty_},
+                           {"files", QJsonArray::fromStringList(
+                               QDir(QFileInfo(project_path_).dir().filePath("features"))
+                                  .entryList(QDir::Files))}};
+      };
+      QJsonObject currentVolumes;
+      auto tops = [&] {
+        auto args = scope;
+        args["part_id"] = partId;
+        const auto page = call("cae_part_faces", args);
+        currentVolumes = page["cell_volumes"].toObject();
+        QMap<int, QJsonObject> planes;
+        for (const auto &item : page["faces"].toArray()) {
+          const auto f = item.toObject();
+          const auto at = f["origin"].toArray();
+          if (f["type"] != "plane" || !near(f["normal"].toArray()[2].toDouble(), 1) ||
+              !near(at[2].toDouble(), 10))
+            continue;
+          const int x = qRound(at[0].toDouble());
+          check(f["cell_groups"].toArray().size() == 1 && !planes.contains(x),
+                "duplicate or unowned top face");
+          planes[x] = f;
+        }
+        check(planes.size() == 2 && planes.contains(-30) && planes.contains(30), "missing top face");
+        return planes;
+      };
+      auto group = [](const QJsonObject &plane) {
+        return plane["cell_groups"].toArray().first().toString();
+      };
+      auto planes = tops();
+      const auto left = group(planes[-30]), right = group(planes[30]);
+      check(!left.isEmpty() && !right.isEmpty() && left != right &&
+                near(planes[-30]["area"].toDouble(), 384*pi) &&
+                near(planes[30]["area"].toDouble(), 256*pi), "annular and solid cells");
+      auto matches = [&](const QJsonArray &names) {
+        return names.size() == 2 && names.contains(left) && names.contains(right);
+      };
+      auto verify = [&](double a, double b) {
+        auto faces = tops();
+        check(currentVolumes.size() == 2 && near(currentVolumes[left].toDouble(), a*pi) &&
+                  near(currentVolumes[right].toDouble(), b*pi), "cell volume readback");
+        check(group(faces[-30]) == left && group(faces[30]) == right, "top face owner changed");
+        const auto part = params(partId);
+        auto names = part["cell_groups"].toString().split(' ', Qt::SkipEmptyParts);
+        check(matches(QJsonArray::fromStringList(names)) && QFileInfo::exists(part["mesh"].toString()),
+              "missing groups or mesh");
+#ifdef GMP_ENABLE_GMSH_GUI
+        BRep_Builder builder;
+        TopoDS_Shape solid;
+        check(BRepTools::Read(solid, part["brep"].toString().toUtf8().constData(), builder),
+              "unreadable multi-cell geometry");
+        int count = 0;
+        for (TopExp_Explorer it(solid, TopAbs_SOLID); it.More(); it.Next()) {
+          GProp_GProps props;
+          BRepGProp::VolumeProperties(it.Current(), props);
+          const bool isLeft = props.CentreOfMass().X() < 0;
+          check(names.value(count++) == (isLeft ? left : right) &&
+                    near(props.Mass(), pi * (isLeft ? a : b)), "incorrect per-cell volume or group");
+        }
+        check(count == 2, "wrong BREP solid count");
+        qInfo("E07AI PASS left %.6f right %.6f mm3, original group owners", a*pi, b*pi);
+#endif
+      };
+      verify(3840, 2560);
+      check(save_project(project_path_), "save stock");
+      step("拉伸十毫米，按顶面定位两个独立体域，左侧保留中心孔");
+      const QString machine = "cae_part_machine", edit = "cae_sketch_edit";
+      auto request = [&](QString key, int x) {
+        auto args = data[key].toObject();
+        args["part_id"] = partId;
+        args["face_id"] = tops()[x]["face_id"];
+        return args;
+      };
+      auto cut = request("left", -30);
+      auto prior = snapshot();
+      write(machine, cut, "MACHINING_FAILED");
+      cut["target_groups"] = QJsonArray{left, left};
+      write(machine, cut, "MACHINING_FAILED");
+      cut["target_groups"] = QJsonArray{right};
+      write(machine, cut, "MACHINING_FAILED");
+      check(prior == snapshot(), "bad target leaked changes");
+      step("拒绝缺失、重复或未穿过的目标体，两个体域都不变");
+      cut["target_groups"] = QJsonArray{left};
+      auto first = write(machine, cut);
+      check(matches(first["cell_groups"].toArray()) &&
+                params(first["feature_id"].toString())["machining_targets"] == left, "lost single target");
+      verify(3750, 2560);
+      step("只在左环切一个贯穿孔，检查右侧圆盘体积不变");
+      auto pair = request("both", 30);
+      pair["target_groups"] = QJsonArray{right, left};
+      pair["dry_run"] = true;
+      prior = snapshot();
+      auto preview = write(machine, pair);
+      check(near(preview["volume"].toDouble(), 6223*pi) &&
+                matches(preview["cell_groups"].toArray()) && prior == snapshot() &&
+                near(preview["cell_volumes"].toObject()[left].toDouble(), 3738*pi) &&
+                near(preview["cell_volumes"].toObject()[right].toDouble(), 2485*pi), "two-cell preview");
+      step("反序选择右盘和左环，预演两个不同半径的盲孔");
+      pair["dry_run"] = false;
+      const auto second = write(machine, pair);
+      const auto last = second["feature_id"].toString();
+      const QJsonArray chain{baseId, first["feature_id"], last};
+      auto history = [&] {
+        check(params(last)["machining_targets"].toString() == right + " " + left &&
+                  params(first["feature_id"].toString())["machining_targets"] == left &&
+                  params(last)["brep"] == params(partId)["brep"], "lost targets on replay");
+      };
+      history();
+      verify(3738, 2485);
+      step("一次切出两个三毫米深的盲孔，逐体核对剩余体积");
+      auto change = [&](QString key, QString sketch, bool dry) {
+        return QJsonObject{{"sketch_id", sketch}, {"operations", data[key]},
+                           {"dry_run", dry}, {"regenerate", true}};
+      };
+      prior = snapshot();
+      auto rejected = [&](QString key, bool dry) {
+        auto failed = write(edit, change(key, sketchId, dry), "REGENERATION_FAILED");
+        const auto reason = key == "transfer" ? "内孔归属改变" : "基础体域数量改变";
+        check(failed["failed_feature_id"] == baseId && prior == snapshot() &&
+                  failed["error"].toString().contains(reason),
+              "did not roll back " + key + " " + failed["error"].toString());
+        qInfo().noquote() << "E07AI PASS" << key << failed["error"].toString();
+      };
+      rejected("transfer", true);
+      step("将中心孔移到另一体域，预演识别到内孔归属改变并拒绝");
+      rejected("detach", false);
+      step("尝试把内孔变成第三个实体，确认整批撤销");
+      auto accept = [&](QString key, QString sketch, bool dry, int volume) {
+        const auto response = write(edit, change(key, sketch, dry));
+        const auto results = response["regeneration"].toArray();
+        check(results.size() == 1, "incomplete regeneration");
+        const auto report = results.first().toObject();
+        check(report["feature_ids"].toArray() == chain && report["cells"] == 2 &&
+                  report["part_id"] == partId && matches(report["cell_groups"].toArray()) &&
+                  near(report["cell_volumes"].toObject()[left].toDouble(), (volume-1615)*pi) &&
+                  near(report["cell_volumes"].toObject()[right].toDouble(), 1615*pi) &&
+                  near(report["volume"].toDouble(), volume*pi), "bad regeneration report");
+      };
+      accept("resize", sketchId, true, 6643);
+      check(prior == snapshot(), "resize preview committed");
+      step("预演放大左环、缩小右盘，检查两个体域和三项特征");
+      accept("resize", sketchId, false, 6643);
+      history();
+      verify(5028, 1615);
+      step("提交新半径，重建贯穿孔和双盲孔，体域名称保持不变");
+      check(save_project(project_path_) && load_project(project_path_), "reopen pair");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      history();
+      verify(5028, 1615);
+      model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(core::ObjectId(partId)));
+      module_tabs_->setCurrentIndex(1);
+      part_tree_->expandAll();
+      flush();
+      step("保存重开，按原编号读回两次切削的目标体域");
+      allow_model_writes_->setChecked(true);
+      accept("bore", first["sketch_id"].toString(), false, 6573);
+      history();
+      verify(4958, 1615);
+      step("扩大左环贯穿孔，再次确认双盲孔和右盘未被误改");
+      allow_model_writes_->setChecked(false);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "MCP exit");
+      qInfo("E07AI PASS MCP nested profiles, per-cell cuts, reverse order, dry run, ownership guards, linked regeneration and reopen");
+      qInfo("native_multi_cell_contract PASS");
+      return;
     }
     if (mode == NativeTour::Machining) {
       const QString faces = "cae_part_faces", machine = "cae_part_machine";

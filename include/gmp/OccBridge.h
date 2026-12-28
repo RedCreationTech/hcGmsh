@@ -6,6 +6,7 @@
 // 仅在 GMP_ENABLE_GMSH_GUI=ON 时参与构建。
 
 #include <QString>
+#include <QStringList>
 #include <vector>
 
 namespace gmp {
@@ -33,6 +34,11 @@ struct FeatureResult {
   QString gmsh_model_name;   // 本次特征所属 Gmsh 模型，供调用方显式恢复
   QString brep_path;         // brep_out_path 非空且写盘成功时回显
 };
+
+// Return per-solid loop identities only when the saved geometry matches the
+// original sketch. IDs remain stable across moves and changes to dimensions.
+QStringList extrusion_cell_keys(const SketchDocument& doc, double distance,
+                                const QString& brep_path);
 
 // 拉伸: 沿 +Z 拉 distance (负值则反向)
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,

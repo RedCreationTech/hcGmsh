@@ -1,0 +1,17 @@
+{
+  "base":{"name":"PairProfile","entities":[
+    {"type":"circle","center":[-30,0],"radius":20},
+    {"type":"circle","center":[-30,0],"radius":4},
+    {"type":"circle","center":[30,0],"radius":16}]},
+  "extrude":{"name":"Pair","depth":10},
+  "left":{"operation":"cut","end_condition":"through_all","origin":[0,0,10],
+          "entities":[{"type":"circle","center":[-20,0],"radius":3}]},
+  "both":{"operation":"cut","end_condition":"blind","depth":3,"origin":[0,0,10],
+          "entities":[{"type":"circle","center":[-40,0],"radius":2},
+                      {"type":"circle","center":[30,0],"radius":5}]},
+  "transfer":[{"op":"replace","entity_id":2,"geometry":{"type":"circle","center":[30,0],"radius":4}}],
+  "detach":[{"op":"replace","entity_id":2,"geometry":{"type":"circle","center":[0,0],"radius":4}}],
+  "resize":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[-30,0],"radius":23}},
+            {"op":"replace","entity_id":3,"geometry":{"type":"circle","center":[30,0],"radius":13}}],
+  "bore":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[-20,0],"radius":4}}]
+}

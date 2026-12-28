@@ -10,6 +10,13 @@
 #include <gmsh.h>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
@@ -204,7 +211,8 @@ bool point_in_polygon(const SketchPoint2d& p,
 // 支持多闭环: 相离的环各自成面 (如两个圆 -> 拉伸得到两个圆柱);
 // 嵌套环按奇偶层: 偶数层为实体区域, 奇数层作其最近偶数层容器的内孔。
 std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
-                                           QString* error) {
+                                           QString* error,
+                                           QStringList* keys = nullptr) {
   const auto loops = doc.closed_loops();
   if (loops.empty()) {
     *error = "no closed profile in sketch";
@@ -257,6 +265,16 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
     face_index[i] = static_cast<int>(faces.size());
     faces.push_back(mf.Face());
   }
+  // Canonical entity sets preserve ownership under dimension changes,
+  // traversal reversal and reordering, including a hole within an island.
+  auto loopKey = [](std::vector<int> ids) {
+    std::sort(ids.begin(), ids.end());
+    QStringList tokens;
+    for (int id : ids)
+      tokens << QString::number(id);
+    return tokens.join(',');
+  };
+  std::vector<QStringList> holes(faces.size());
   // 奇数层 -> 内孔, 加入最近偶数层容器 (孔线框取反向)
   for (size_t i = 0; i < infos.size(); ++i) {
     if (infos[i].depth % 2 == 0) {
@@ -273,13 +291,28 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
       }
     }
     if (parent < 0 || face_index[parent] < 0) {
-      continue;
+      *error = "hole has no unique outer profile";
+      return {};
     }
     TopoDS_Wire hole = wire_from_loop(doc, infos[i].ids);
     BRepBuilderAPI_MakeFace adder(faces[face_index[parent]],
                                   TopoDS::Wire(hole.Reversed()));
     if (adder.IsDone()) {
       faces[face_index[parent]] = adder.Face();
+      if (keys)
+        holes[face_index[parent]].append(loopKey(infos[i].ids));
+    } else {
+      *error = "failed to add a profile hole";
+      return {};
+    }
+  }
+  if (keys) {
+    for (size_t i = 0; i < infos.size(); ++i) {
+      if (face_index[i] < 0)
+        continue;
+      auto& inner = holes[face_index[i]];
+      inner.sort();
+      keys->append(loopKey(infos[i].ids) + "|" + inner.join(';'));
     }
   }
   if (faces.empty() && error->isEmpty()) {
@@ -639,6 +672,73 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
     result.error = QString::fromUtf8(e.what());
   }
   return result;
+}
+
+QStringList extrusion_cell_keys(const SketchDocument& doc, double distance,
+                                const QString& brep_path) {
+  QString error;
+  QStringList keys;
+  const auto faces = faces_from_sketch(doc, &error, &keys);
+  BRep_Builder builder;
+  TopoDS_Shape saved;
+  if (faces.empty() || keys.size() != int(faces.size()) ||
+      !BRepTools::Read(saved, brep_path.toUtf8().constData(), builder))
+    return {};
+  TopTools_IndexedMapOfShape cells;
+  TopExp::MapShapes(saved, TopAbs_SOLID, cells);
+  if (cells.Extent() != keys.size())
+    return {};
+  auto volume = [](const TopoDS_Shape& body) {
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(body, props);
+    return props.Mass();
+  };
+  // The BREP and physical group list use the same cell order. Match each
+  // saved solid to its actual prism, never to a nearest centroid. Two
+  // concentric cells may even have identical centroids and volumes.
+  std::vector<Bnd_Box> bounds(cells.Extent());
+  for (int i = 1; i <= cells.Extent(); ++i) {
+    BRepBndLib::Add(cells(i), bounds[i - 1]);
+    for (int j = 1; j < i; ++j) {
+      if (bounds[i - 1].IsOut(bounds[j - 1]))
+        continue;
+      BRepAlgoAPI_Common overlap(cells(i), cells(j));
+      if (!overlap.IsDone() || volume(overlap.Shape()) > 1e-9)
+        return {};
+    }
+  }
+  QStringList ordered;
+  for (int i = 0; i < keys.size(); ++i)
+    ordered.append(QString());
+  for (int k = 0; k < keys.size(); ++k) {
+    BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
+    if (!prism.IsDone())
+      return {};
+    const double expected = volume(prism.Shape());
+    if (!(expected > 1e-9))
+      return {};
+    const double tolerance = expected * 1e-7;
+    Bnd_Box box;
+    BRepBndLib::Add(prism.Shape(), box);
+    int found = -1;
+    for (int i = 1; i <= cells.Extent(); ++i) {
+      if (box.IsOut(bounds[i - 1]) ||
+          std::abs(volume(cells(i)) - expected) > tolerance)
+        continue;
+      BRepAlgoAPI_Common common(cells(i), prism.Shape());
+      if (!common.IsDone())
+        return {};
+      if (std::abs(volume(common.Shape()) - expected) > tolerance)
+        continue;
+      if (found >= 0 || !ordered[i - 1].isEmpty())
+        return {};
+      found = i - 1;
+    }
+    if (found < 0)
+      return {};
+    ordered[found] = keys[k];
+  }
+  return ordered;
 }
 
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,

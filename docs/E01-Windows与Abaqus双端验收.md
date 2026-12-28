@@ -189,6 +189,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 151 | 用 [E07AF 共享矩形](p0-e07af/verification.md) 在 Windows 执行两次拉伸、下板切分、加宽、移出切面与恢复。在 Abaqus 手工复建等效下板，用 X = 0 固定基准面切分。参见 [00:00.00～00:46.90](p0-e07af/index.html#E07AF-01)。 | Windows 检查 regenerate 布尔参数和预演不落盘，切分失败后体积保持 30000、18000 mm³，修复重开为 27500、16500 mm³。Abaqus 记录 Regenerate、Undo Changes 和 Keep Changes 行为差异。 |
 | 152 | 按 [E07AG 三级切分](p0-e07ag/verification.md) 手工抑制末项，令第一切面失效，检查撤销与保留更改。参见 [00:00.00～00:53.55](p0-e07ag/index.html#E07AG-01)。 | Windows 核对 keep_changes_for 数组、抑制范围与失败原因。Abaqus 对照 Keep Changes 后恢复前两项、末项保持手工抑制及重开状态。 |
 | 153 | 按 [E07AH 安装板](p0-e07ah/verification.md) 在顶面切孔、右侧开槽、复制轮廓加凸台，切到底面后改首孔。参见 [00:00.00～00:51.95](p0-e07ah/index.html#E07AH-01)。 | Windows 验证分页、只读、错误保护、重试与重开。Abaqus 对照草图面、定向边、切削方向和终止条件。首孔改为 R6 后五项特征重建，体积应为 38953.487 mm³。 |
+| 154 | 按 [E07AI 双体](p0-e07ai/verification.md) 建立左环和右盘，切通孔及双盲孔，改外径后重开再扩孔。参见 [00:00.00～00:57.80](p0-e07ai/index.html#E07AI-01)。 | Windows 对照 cell_volumes，最终左环 4958π、右盘 1615π mm³。Abaqus 核对原切削和后继重建，并单独记录移孔换属和新增实体时的差异。 |
 
 ## 3　交付记录
 
@@ -196,4 +197,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～153 逐行复制 | | | | 待验 |
+| 01～154 逐行复制 | | | | 待验 |

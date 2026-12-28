@@ -1,0 +1,16 @@
+native_multi_cell_contract
+E07AI PASS left 12063.715790 right 8042.477193 mm3, original group owners
+E07AI PASS left 11780.972451 right 8042.477193 mm3, original group owners
+E07AI PASS left 11743.273339 right 7806.857744 mm3, original group owners
+E07AI PASS transfer 轮廓或内孔归属改变，无法确认原体域
+E07AI PASS detach 基础体域数量改变或几何不匹配，请检查各闭环
+E07AI PASS left 15795.927862 right 5073.672136 mm3, original group owners
+E07AI PASS left 15795.927862 right 5073.672136 mm3, original group owners
+E07AI PASS left 15576.016376 right 5073.672136 mm3, original group owners
+E07AI PASS MCP nested profiles, per-cell cuts, reverse order, dry run, ownership guards, linked regeneration and reopen
+native_multi_cell_contract PASS
+100% tests passed out of 1
+E07AI PASS stdio 2025-03-26 52 tools
+E07AI PASS cell_volumes advertised on query, machine and regeneration
+cae_part_faces ['part_id', 'project_uuid', 'session_id'] GUI_REQUIRED
+cae_part_machine ['end_condition', 'expected_revision', 'face_id', 'operation', 'part_id', 'project_uuid', 'request_id', 'session_id'] GUI_REQUIRED

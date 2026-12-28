@@ -211,6 +211,7 @@ int main(int argc, char** argv) {
       auto tool = entry.toObject();
       if (tool["name"] != name) continue;
       found = true;
+      CHECK(tool["description"].toString().contains("cell_volumes"));
       auto schema = tool["inputSchema"].toObject();
       auto req = schema["required"].toArray();
       auto props = schema["properties"].toObject();
@@ -221,6 +222,9 @@ int main(int argc, char** argv) {
         CHECK(req.contains("request_id") && req.contains("expected_revision") &&
               req.contains("face_id") && req.contains("operation") && req.contains("end_condition"));
         CHECK(props.contains("entities") && props.contains("profile_id") && props.contains("dry_run"));
+        const auto targets = props["target_groups"].toObject();
+        CHECK(targets["type"] == "array" && targets["uniqueItems"].toBool() &&
+              targets["minItems"] == 1 && targets["items"].toObject()["type"] == "string");
       }
     }
     CHECK(found);

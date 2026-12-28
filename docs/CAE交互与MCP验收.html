@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ah/E07AH.mp4">E07AH　面上切削与实体加料</a><small><a href="p0-e07ah/index.html" aria-label="E07AH 分章播放">分章播放</a></small></span><span><a href="p0-e07ag/E07AG.mp4">E07AG　保留更改与自动恢复</a><small><a href="p0-e07ag/index.html" aria-label="E07AG 分章播放">分章播放</a></small></span><span><a href="p0-e07af/E07AF.mp4">E07AF　共享草图与特征重建</a><small><a href="p0-e07af/index.html" aria-label="E07AF 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ai/E07AI.mp4">E07AI　多体加工与体域重建</a><small><a href="p0-e07ai/index.html" aria-label="E07AI 分章播放">分章播放</a></small></span><span><a href="p0-e07ah/E07AH.mp4">E07AH　面上切削与实体加料</a><small><a href="p0-e07ah/index.html" aria-label="E07AH 分章播放">分章播放</a></small></span><span><a href="p0-e07ag/E07AG.mp4">E07AG　保留更改与自动恢复</a><small><a href="p0-e07ag/index.html" aria-label="E07AG 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -816,6 +816,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07ah/verification.md">E07AH 安装板</a> 在顶面切孔、右侧开槽、复制轮廓加凸台，切到底面后改首孔。参见 <a href="p0-e07ah/index.html#E07AH-01">00:00.00～00:51.95</a>。</td>
 <td>Windows 验证分页、只读、错误保护、重试与重开。Abaqus 对照草图面、定向边、切削方向和终止条件。首孔改为 R6 后五项特征重建，体积应为 38953.487 mm³。</td>
 </tr>
+<tr>
+<td>154</td>
+<td>按 <a href="p0-e07ai/verification.md">E07AI 双体</a> 建立左环和右盘，切通孔及双盲孔，改外径后重开再扩孔。参见 <a href="p0-e07ai/index.html#E07AI-01">00:00.00～00:57.80</a>。</td>
+<td>Windows 对照 cell_volumes，最终左环 4958π、右盘 1615π mm³。Abaqus 核对原切削和后继重建，并单独记录移孔换属和新增实体时的差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -832,7 +837,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～153 逐行复制</td>
+<td>01～154 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1328,7 +1333,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07ag/E07AG.mp4">整片播放</a>　<a href="p0-e07ag/timeline.json">时间索引</a></small></article><article><span>E07AH</span><h2>面上切削与实体加料</h2>
         <small>1 章　·　12 段　·　约 00:52</small>
         <p>在安装板顶面切孔、侧面开槽、加凸台并钻孔。扩大首孔，重建五项特征后保存重开。</p><a href="p0-e07ah/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07ah/E07AH.mp4">整片播放</a>　<a href="p0-e07ah/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07ah/E07AH.mp4">整片播放</a>　<a href="p0-e07ah/timeline.json">时间索引</a></small></article><article><span>E07AI</span><h2>多体加工与体域重建</h2>
+        <small>1 章　·　12 段　·　约 00:58</small>
+        <p>按组名分别切通孔和双盲孔。改外径后核对两个实体，拒绝内孔移入另一个体域。</p><a href="p0-e07ai/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07ai/E07AI.mp4">整片播放</a>　<a href="p0-e07ai/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2246,6 +2254,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07ah/index.html">E07AH 实录</a> · <a href="p0-e07ah/verification.md">复测</a> · <a href="p0-e07ah/machine.json">安装板参数</a></td>
 <td>MCP 共 52 项。只读选面、定向直边、顶面通孔、侧槽、复制草图加料、到面切孔、求交预演、五项特征重建及重开通过。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07ai/index.html">E07AI 实录</a> · <a href="p0-e07ai/verification.md">复测</a> · <a href="p0-e07ai/cells.json">双体参数</a></td>
+<td>MCP 多轮廓拉伸、按体切孔、反序选体、改外径重建、逐体体积及重开通过。内孔换属或变成第三个实体时回滚。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2319,7 +2332,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>MCP 复杂历史与多体域重绑、多分支及装配的失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>MCP 旋转和扫掠多体域重绑、跨体合并与分裂、复杂多分支及装配的失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -2803,6 +2816,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm">平面拉伸切削</a></td>
 <td>选择平面与定向边，定义局部轮廓、方向与终止条件。</td>
 <td><a href="p0-e07ah/verification.md">E07AH</a> MCP 单体平面切削、加料、求交预演与重建通过。复杂多体与双端对照待补</td>
+</tr>
+<tr>
+<td>A79</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm">重建部件</a></td>
+<td>修改多轮廓拉伸，核对加工目标和后继切削。</td>
+<td><a href="p0-e07ai/verification.md">E07AI</a> 两个独立体域、三个特征及内孔换属保护通过。旋转、扫掠与双端对照待补</td>
 </tr>
 </tbody>
 </table>

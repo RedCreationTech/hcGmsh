@@ -910,7 +910,7 @@ QJsonObject McpServer::handle_tools_list() {
   target.insert("operations", QJsonObject{{"type", "array"}, {"items", editStep}, {"minItems", 1}, {"maxItems", 64}});
   tools.append(make_tool_def("cae_sketch_edit",
       "按 object_id 用 cae_model_read 读 sketch 中的编号。对同一草图按顺序替换无约束的同类单个图元、添加或移除约束、修改驱动尺寸、切换参考尺寸。"
-      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件和特征。",
+      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件、特征、体域名称 cell_groups 和分体积 cell_volumes。",
       target, requiredEdit));
 
   QJsonObject faces{{"session_id", target["session_id"]}, {"project_uuid", target["project_uuid"]},
@@ -919,7 +919,7 @@ QJsonObject McpServer::handle_tools_list() {
   faces.insert("offset", prop_int("跳过的面数，默认 0"));
   faces.insert("limit", prop_int("每页 1 至 100 个面，默认 50"));
   tools.append(make_tool_def("cae_part_faces",
-      "只读列出实体部件的面，返回面编号、类型、面积、平面外法向、草图原点和局部坐标轴、直边及体域名。"
+      "只读列出实体部件的面，返回面编号、类型、面积、平面外法向、草图原点和局部坐标轴、直边及体域名。cell_volumes 按体域名给出体积（立方毫米）。"
       "所有编号仅适用于此部件当前版本。使用 next_offset 翻页，完整读取后选择草图面。",
       faces, faceKeys));
 
@@ -947,7 +947,7 @@ QJsonObject McpServer::handle_tools_list() {
   tools.append(make_tool_def("cae_part_machine",
       "在部件平面上使用局部 XY 轮廓创建原生切削、加料或求交特征及可编辑草图。"
       "先用 cae_part_faces 选面，按同版 model_revision 提交。需桌面写权限。"
-      "返回坐标系、体积、体域数。正式提交同时返回 sketch_id 和 feature_id。",
+      "返回坐标系、总体积、体域数及 cell_volumes 分体积（立方毫米）。正式提交同时返回 sketch_id 和 feature_id。",
       machine, machineKeys));
 
   QJsonObject res;
