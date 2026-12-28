@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E03N · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E03O · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -176,6 +176,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用只读 MCP 找到 ShellSlots，核对它引用的实例、源部件和面组。请分别报告组名数量、壳面片数、总面积，检查是否混入实体外壁。不要修改工程。
 
 先用 `cae_model_read` 读取 Selections。样例的 group_dim 为 2，instance_regions 中该实例只对应一个组名。按 region_parts 找到源部件，再用 `cae_part_faces` 分页取得全部 faces。只统计 shell_group 等于目标组且 cell_groups 为空的面。样例应为 3 片，面积合计约 141.372 mm²。shell_face_count 是整个源部件的独立面总数，存在多个面组时应分别统计。装配物理组的实际成员由桌面生成装配后另行验证。[从选择实例开始](p0-e03n/index.html#E03N-09) · [复测说明](p0-e03n/verification.md)。
+
+**区分同一部件在嵌套装配中的单片引用（E03O）**
+
+> 用只读 MCP 核对当前模型里的 RightOnly。检查是否为二维几何集，是否只有右侧实例的那一片。若没有当前工程的右实例 ID 或下层模型记录，请明确说明还需哪些证据，不要自行补全或更改工程。
+
+1. 先用 `cae_session_get` 确认模型，再用 `cae_model_read` 查 Selections 的 group_dim、instance_ids、instance_regions 和 region_parts。RightOnly 的 group_dim 为 2。源区域集保存整组的组名，几何范围中的单片引用以 `@boundary:2:` 开始，含 `@shell:`。
+2. 跨模型的 `@component:` 后面是按层级排列的子实例和源部件 ID。Middle 的 TwinFaces 有两条几何特征相同、子实例路径不同的记录。Top 的 RightOnly 多出中间实例这一级，只应指向右边。比较本次实际 ID，勿写死演示中的值。几何集不指定载荷侧，不能凭引用中的朝向标记推断受力方向。
+3. 顶层的本地选择集不包括下层继承集。请分别在对应模型读回，或在桌面复核模型树和生成的物理组。仅凭顶层的本地集无法证明其他组的面积、实例位置或网格。参见[第 14 步起](p0-e03o/index.html#E03O-14)和[复测说明](p0-e03o/verification.md)。
+
 
 
 **装配几何混选（E03E）**　按[工字梁复测步骤](p0-e03e/verification.md)保存重开，在切换工程之前发出以下请求。

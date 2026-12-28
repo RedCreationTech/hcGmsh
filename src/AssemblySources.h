@@ -43,6 +43,16 @@ inline QString surfaceSummary(const QVariantMap &params) {
     result += QString(" · %1 个面需重新选侧").arg(missing);
   return result;
 }
+// The initial model uses the project directory and has no workspace UUID.
+// Use one lookup key for its local sets, nested sets and assembly builder,
+// without changing its workspace or paths on disk.
+inline QString assemblyModelSource(const QVariantMap &instance) {
+  auto workspace = instance.value("model_workspace").toString();
+  const auto name = instance.value("model").toString();
+  if (workspace.isEmpty() && !name.isEmpty())
+    workspace = "@model:" + name;
+  return workspace;
+}
 inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
   const int dim = part.value("region_dim", 3).toInt();
   d["source_dim"] = dim;
@@ -138,7 +148,7 @@ assemblyComponents(const QMap<QString, ProjectData> &models,
       QList<InheritedAssemblySet> nested;
       const auto children = assemblyComponents(models, e.params, ancestors,
                                                sets ? &nested : nullptr);
-      owners.insert(e.id, e.params.value("model_workspace").toString());
+      owners.insert(e.id, assemblyModelSource(e.params));
       for (auto &selection : nested) {
         selection.path.prepend(e.name);
         selection.prefix.prepend(e.id + "/");

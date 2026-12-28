@@ -92,7 +92,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -278,7 +278,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8159,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || batchB == 36) {
+    const bool shellSets = batchB == 36 || batchB == 37;
+    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8301,7 +8302,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || batchB == 36) {
+      if (batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
         auto shapeAction = [&](QString name, double z) {
           auto action = findChild<QAction *>(name);
           auto menu =
@@ -8313,7 +8314,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(900);
           click(menu, menu->actionGeometry(action).center());
           wait(560);
-          if (batchB == 33 || batchB == 34 || batchB == 35 || batchB == 36) {
+          if (batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
             choice("sketchOrigin", 1);
             pick(0,0,z);
             location("0, 0, 60");
@@ -8346,7 +8347,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 "original part undo");
           wait(580);
         };
-        if (batchB == 34 || batchB == 35 || batchB == 36) {
+        if (batchB == 34 || batchB == 35 || shellSets) {
           auto drawAxis = [&] {
             tool("axis");
             coord(0,-20);
@@ -8382,7 +8383,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   "lost mixed areas or groups " + hint());
           };
           retained(54*M_PI);
-          if (batchB == 35 || batchB == 36) {
+          if (batchB == 35 || shellSets) {
             auto slot = [&](double from, double to) {
               view();
               shapeAction("cutExtrude",60);
@@ -8425,7 +8426,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             verifyMembers(3,45*M_PI);
             viewer_->orbit_camera(27,29,1.5);
             wait(2500);
-            if (batchB == 36) {
+            if (shellSets) {
               mark("切换装配，创建包含三片壳的独立实例");
               beginInstance();
               button("instanceIndependent");
@@ -8490,6 +8491,270 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               };
               mark("生成装配，验证集合只含三片独立壳面");
               verifySet();
+              if (batchB == 37) {
+                const auto base = active_model_name_;
+                const auto partId = key(part());
+                auto position = [&](QString axis, double distance) {
+                  auto box =
+                      qobject_cast<QGroupBox *>(formChild("initialPlacement"));
+                  box->setChecked(true);
+                  number(axis, distance);
+                  wait(800);
+                  button("instanceOk");
+                  wait(750);
+                };
+                mark("再次实例化同一部件，沿 X 平移一百二十毫米");
+                beginInstance();
+                button("instanceIndependent");
+                position("translate_x", 120);
+                check(instances()->childCount() == 2, "two source instances");
+                const auto right = key(instances()->child(1));
+                auto nest = [&](QString model, QString source, double lift) {
+                  button("caeModels");
+                  button("createModel");
+                  qobject_cast<QLineEdit *>(formChild("modelName"))
+                      ->setText(model);
+                  button("caeOK");
+                  wait(700);
+                  button("caeClose");
+                  module_tabs_->setCurrentIndex(5);
+                  wait(400);
+                  button("instanceCreate");
+                  button("fromModels");
+                  auto parts =
+                      qobject_cast<QListWidget *>(formChild("instanceParts"));
+                  auto matches = parts->findItems(source, Qt::MatchExactly);
+                  check(matches.size() == 1, "missing model " + source);
+                  click(parts->viewport(),
+                        parts->visualItemRect(matches.first()).center());
+                  wait(600);
+                  position("translate_z", lift);
+                  check(instances()->childCount() == 1,
+                        "missing referenced model " + source);
+                };
+                mark("新建 Middle，引用双实例模型并上移十毫米");
+                nest("Middle", base, 10.);
+                const auto mid = key(instances()->child(0));
+                auto combo = [&](QString name) {
+                  return qobject_cast<QComboBox *>(formChild(name));
+                };
+                auto hint = [&] {
+                  return findChild<QLabel *>("assemblyHint")->text();
+                };
+                auto openFaces = [&](QString name, double z) {
+                  button("instanceSet");
+                  click(surface, assemblyPoint(30, 10, z));
+                  wait(580);
+                  doneTool();
+                  qobject_cast<QLineEdit *>(formChild("instanceSetName"))
+                      ->setText(name);
+                  button("instanceLocal");
+                  auto sourceList =
+                      qobject_cast<QListWidget *>(formChild("instanceRegions"));
+                  check(sourceList->count() == 4,
+                        "two source rows per instance");
+                  choice("instanceRegionScope", 2);
+                  choice("instanceRegionFilter", 2);
+                  auto details = qobject_cast<QListWidget *>(
+                      formChild("instanceTopology"));
+                  check(combo("instanceRegionComponent")->count() == 3,
+                        "two component paths");
+                  int count = 0;
+                  for (int i = 0; i < details->count(); ++i) {
+                    auto row = details->item(i);
+                    if (row->isHidden() || !row->text().contains("壳面"))
+                      continue;
+                    check(row->data(Qt::UserRole + 1)
+                              .toString()
+                              .contains("@shell:"),
+                          "unnamed shell");
+                    ++count;
+                  }
+                  check(count == 6, "missing shell fragments " +
+                                        QString::number(count) + " " + hint());
+                  return details;
+                };
+                auto pick = [&](int side, double z,
+                                Qt::KeyboardModifiers mods) {
+                  auto where =
+                      assemblyPoint((side == 2 ? 120. : 0.) + r, 3., z + r);
+                  auto global = surface->mapToGlobal(where);
+                  pointer = mapFromGlobal(global);
+                  for (auto type :
+                       {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                    QMouseEvent e(type, where, global, Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress
+                                      ? Qt::LeftButton
+                                      : Qt::NoButton,
+                                  mods);
+                    QApplication::sendEvent(surface, &e);
+                  }
+                  wait(1150);
+                };
+                auto keys = [&](QListWidget *list) {
+                  QStringList selected;
+                  for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->isSelected())
+                      selected
+                          << list->item(i)->data(Qt::UserRole + 1).toString();
+                  return selected;
+                };
+                mark("创建 TwinFaces，范围切到几何，筛选面并核对六片壳");
+                auto details = openFaces("TwinFaces", 70);
+                mark("限定左侧子实例，点选其中一片壳面");
+                choice("instanceRegionComponent", 1);
+                pick(1, 70, Qt::NoModifier);
+                const auto leftKeys = keys(details);
+                check(leftKeys.size() == 1 && leftKeys[0].contains("@shell:") &&
+                          leftKeys[0].endsWith("@component:" + member + "/" +
+                                               partId),
+                      "wrong first fragment " + leftKeys.join(",") + " " +
+                          hint());
+                const auto signature =
+                    leftKeys.first().section("@component:", 0, 0);
+                qInfo().noquote() << "E03O left signature" << signature;
+                check(std::abs(signature.section(':', 5, 5).toDouble() -
+                               22.5 * M_PI) < .005,
+                      "picked adjacent strip " + signature);
+                const auto rightRef =
+                    signature + "@component:" + right + "/" + partId;
+                const QStringList pair{leftKeys.first(), rightRef};
+                mark("切换右侧子实例，按 Shift 加选相同位置的壳面");
+                choice("instanceRegionComponent", 2);
+                pick(2, 70, Qt::ShiftModifier);
+                check(keys(details) == pair,
+                      "pick sibling " + keys(details).join(","));
+                mark("按 Ctrl 减选右侧，重新加选，切回全部并切换局部坐标");
+                pick(2, 70, Qt::ControlModifier);
+                check(keys(details) == leftKeys, "removed wrong sibling");
+                pick(2, 70, Qt::ShiftModifier);
+                choice("instanceRegionComponent", 0);
+                choice("instanceRegionCoordinates", 1);
+                check(keys(details) == pair, "coordinate toggle changed set");
+                doneTool();
+                auto readSet = [&](const QString &id, const QString &instance,
+                                   const QStringList &refs) {
+                  auto fields = rpcFields("Selections", id);
+                  check(fields["group_dim"] == 2 &&
+                            fields["instance_regions"]
+                                    .toObject()[instance]
+                                    .toArray() ==
+                                QJsonArray::fromStringList(refs) &&
+                            !fields.contains("surface_sides"),
+                        "MCP fragment set changed");
+                };
+                auto setId = [&] {
+                  auto sets = find_root_item("Selections");
+                  check(sets->childCount() == 1,
+                        "one local set per level " + hint());
+                  return key(sets->child(0));
+                };
+                readSet(setId(), mid, pair);
+                mark("再建 Top 引用 Middle，上移十二毫米并核对两层继承");
+                nest("Top", "Middle", 12.);
+                const auto outer = key(instances()->child(0));
+                const auto upper = signature + "@component:" + mid + "/" +
+                                   right + "/" + partId;
+                mark("在顶层只选右侧同一片，保存为 RightOnly");
+                auto single = openFaces("RightOnly", 82);
+                choice("instanceRegionComponent", 2);
+                pick(2, 82, Qt::NoModifier);
+                check(keys(single) == QStringList{upper},
+                      "wrong nested fragment " + keys(single).join(","));
+                doneTool();
+                const auto local = setId();
+                auto verify = [&](bool mesh) {
+                  readSet(local, outer, {upper});
+                  QVariantList specs;
+                  assembly_instance_specs(&specs);
+                  check(specs.size() == 3,
+                        "missing source, middle or top group");
+                  button("instanceBuild");
+                  wait(810);
+                  check(hint().contains("构建完成"), "nested build " + hint());
+                  if (mesh)
+                    gmsh::model::mesh::generate(3);
+                  gmsh::vectorpair physical;
+                  gmsh::model::getPhysicalGroups(physical, 2);
+                  QSet<int> all, twins, only;
+                  QMap<int, double> areas;
+                  QMap<int, int> triangles;
+                  for (auto [dim, tag] : physical) {
+                    std::string raw;
+                    gmsh::model::getPhysicalName(dim, tag, raw);
+                    const auto name = QString::fromStdString(raw);
+                    auto dest = name.endsWith(".ShellSlots")  ? &all
+                                : name.endsWith(".TwinFaces") ? &twins
+                                : name == "RightOnly"         ? &only
+                                                              : nullptr;
+                    if (!dest)
+                      continue;
+                    std::vector<int> ids;
+                    gmsh::model::getEntitiesForPhysicalGroup(dim, tag, ids);
+                    for (int id : ids) {
+                      double a, x, y, z;
+                      gmsh::model::occ::getCenterOfMass(2, id, x, y, z);
+                      gmsh::model::occ::getMass(2, id, a);
+                      check(z > 82 && z < 101 && (dest != &all || x < 20) &&
+                                (dest != &only || x > 120),
+                            "wrong positioned shell group " + name);
+                      dest->insert(id);
+                      areas[id] = a;
+                      if (mesh) {
+                        std::vector<std::size_t> nodes;
+                        std::vector<double> xyz, uv;
+                        gmsh::model::mesh::getNodes(nodes, xyz, uv, 2, id,
+                                                    true);
+                        check(nodes.size() >= 3, "missing shell nodes");
+                        std::vector<std::size_t> elements, connectivity;
+                        gmsh::model::mesh::getElementsByType(2, elements,
+                                                             connectivity, id);
+                        check(!elements.empty() &&
+                                  connectivity.size() == 3 * elements.size(),
+                              "missing triangles on fragment");
+                        triangles[id] = int(elements.size());
+                        for (size_t i = 0; i < nodes.size(); ++i)
+                          check(std::abs(xyz[3 * i] - (x > 120 ? 120. : 0.)) <
+                                        18.001 &&
+                                    xyz[3 * i + 2] >= 81.999 &&
+                                    xyz[3 * i + 2] <= 100.001,
+                                "mesh crossed component");
+                      }
+                    }
+                  }
+                  check(all.size() == 3 && twins.size() == 2 &&
+                            only.size() == 1 && twins.contains(*only.begin()) &&
+                            !all.intersects(only) && (twins - all) == only,
+                        "wrong component memberships");
+                  for (int id : twins)
+                    check(std::abs(areas.value(id) - 22.5 * M_PI) < .005,
+                          "wrong strip area " +
+                              QString::number(areas.value(id)));
+                  if (mesh) {
+                    check(triangles.size() == 4,
+                          "expected four distinct meshed shells");
+                    qInfo() << "E03O triangles across four faces"
+                            << triangles.values();
+                  }
+                  qInfo("E03O groups 3/2/1, upper strip %.9f, mesh %d",
+                        areas.value(*only.begin()), int(mesh));
+                  wait(1800);
+                };
+                mark("构建装配，比较左侧整组、双片集和右侧单片集");
+                verify(false);
+                mark("保存重开，生成三维网格，检查分片节点没有跨实例");
+                check(save_project(dir + "/twins.gmp.yaml") &&
+                          load_project(dir + "/twins.gmp.yaml"),
+                      "reopen nested slots");
+                module_tabs_->setCurrentIndex(5);
+                wait(920);
+                verify(true);
+                mcpCheck();
+                qInfo("E03O PASS nested shell geometry sets, component paths, "
+                      "inherited group, mesh, reopen and MCP");
+                qInfo("part_ui_e03_shell_fragments PASS");
+                return;
+              }
               mark("保存重开，再次生成装配并回读面组与实例编号");
               reload("shell-members");
               module_tabs_->setCurrentIndex(5);

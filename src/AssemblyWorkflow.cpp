@@ -2016,14 +2016,13 @@ class AssemblyWorkflow final : public QObject {
           hidden.contains(m.id) || (!isolated.isEmpty() && isolated != m.id))
         continue;
       const bool nested = m.fields["type"] == "ModelInstance";
-      QString source = m.fields["model_workspace"].toString();
+      QString source = assemblyModelSource(m.fields);
       if (!nested) {
         auto parts = w->find_root_item("Parts");
         for (int i = 0; parts && i < parts->childCount(); ++i)
           if (parts->child(i)->text(0) == m.fields["part"])
             source = uid(parts->child(i));
-      } else if (source.isEmpty())
-        source = "@model:" + m.fields["model"].toString();
+      }
       check(!source.isEmpty(), "源部件已失效");
       sources[m.id] = source;
       QSet<QString> seen;
@@ -2332,7 +2331,7 @@ class AssemblyWorkflow final : public QObject {
         if (nested) {
           leaves = assemblyComponents(w->inactive_models_, m.fields);
           hasNested = true;
-          source = m.fields["model_workspace"].toString();
+          source = assemblyModelSource(m.fields);
         } else {
           for (int i = 0; parts && i < parts->childCount(); ++i) {
             auto p = parts->child(i);
@@ -2432,6 +2431,7 @@ class AssemblyWorkflow final : public QObject {
         if (!localList)
           return;
         int dim = filter->currentData().toInt();
+        localList->setProperty("pickDimension", dim);
         for (int i = 0; i < localList->count(); ++i) {
           auto row = localList->item(i);
           row->setHidden(
@@ -2485,8 +2485,27 @@ class AssemblyWorkflow final : public QObject {
           return;
         auto rollback = qScopeGuard([&] { topology->clear(); });
         // Boundary tessellation is deferred until this scope is requested.
-        for (int i = 0; i < cells->count(); ++i)
-          topology->addItem(cells->item(i)->clone());
+        // Keep the BREP traversal order used by render(). A source row
+        // can own several free faces. Only the geometry scope exposes
+        // those faces separately, with a reference per component.
+        QMap<int, QMap<QString, QList<QListWidgetItem *>>> fragments;
+        for (int i = 0; i < cells->count(); ++i) {
+          const auto row = cells->item(i);
+          const int count = row->data(ShellMembers).toInt();
+          if (count < 2) {
+            topology->addItem(row->clone());
+            continue;
+          }
+          const auto owner = row->data(Qt::UserRole + 5).toInt();
+          const auto name =
+              row->data(Qt::UserRole + 1).toString().section('/', -1);
+          for (int j = 0; j < count; ++j) {
+            auto item = row->clone();
+            item->setData(ShellMembers, 1);
+            topology->addItem(item);
+            fragments[owner][name].append(item);
+          }
+        }
         for (const auto &m : chosen) {
           const bool nested = m.fields["type"] == "ModelInstance";
           for (const auto &entry : sources.value(m.id)) {
@@ -2505,6 +2524,75 @@ class AssemblyWorkflow final : public QObject {
             auto scale = m.fields.value("scale_x", 1).toDouble();
             bool uniform = scale == m.fields.value("scale_y", 1).toDouble() &&
                            scale == m.fields.value("scale_z", 1).toDouble();
+            auto describe = [&](QListWidgetItem *item,
+                                const TopoDS_Shape &shape, int d, int i,
+                                const QString &kind) {
+              auto localPoint = instance_boundary::measure(shape, d).center;
+              auto positioned =
+                  nested ? instance_boundary::inModel(shape, leaf) : shape;
+              auto pt = nested
+                            ? instance_boundary::measure(positioned, d).center
+                            : localPoint;
+              // Rigid placements (including mirrors) preserve centroids.
+              // For nonuniform scale measure the transformed shape itself.
+              double xyz[3] = {pt.X(), pt.Y(), pt.Z()}, placed[3];
+              transform->TransformPoint(xyz, placed);
+              auto world = gp_Pnt(placed[0], placed[1], placed[2]);
+              if (!uniform && d > 0)
+                world = instance_boundary::measure(
+                            instance_boundary::place(positioned, m.fields), d)
+                            .center;
+              auto label = [&](const gp_Pnt &point) {
+                auto number = [](double x) {
+                  return QString::number(std::abs(x) < 1.e-8 ? 0 : x, 'g', 10);
+                };
+                return QString("%1 / %2 %3 (%4, %5, %6)")
+                    .arg(component->itemText(owner), kind)
+                    .arg(i)
+                    .arg(number(point.X()), number(point.Y()),
+                         number(point.Z()));
+              };
+              const QStringList text{label(world), label(localPoint)};
+              item->setText(text.at(coordinates->currentIndex()));
+              item->setData(Qt::UserRole + 4, text);
+              item->setToolTip("装配坐标 · mm   " + text[0] +
+                               "\n实例局部坐标 · mm   " + text[1]);
+              return positioned;
+            };
+            if (fragments.contains(owner)) {
+              auto rows = fragments.take(owner);
+              const auto groups = leaf["source_shell_faces"].toString().split(
+                  ' ', Qt::SkipEmptyParts);
+              TopTools_IndexedDataMapOfShapeListOfShape faces;
+              TopExp::MapShapesAndAncestors(source, TopAbs_FACE, TopAbs_SOLID,
+                                            faces);
+              TopTools_IndexedMapOfShape free;
+              for (TopExp_Explorer it(source, TopAbs_FACE, TopAbs_SOLID);
+                   it.More(); it.Next())
+                free.Add(it.Current());
+              check(free.Extent() == groups.size(),
+                    "源壳面数量已改变，请重新选择");
+              QSet<QString> seen;
+              for (int i = 1; i <= free.Extent(); ++i) {
+                const auto &name = groups[i - 1];
+                if (!rows.contains(name))
+                  continue;
+                const int index = faces.FindIndex(free(i));
+                check(index > 0 && faces(index).IsEmpty() &&
+                          !rows[name].isEmpty(),
+                      "无法匹配切分后的独立壳面");
+                const auto key =
+                    instance_boundary::sidedReference(faces, index, path);
+                check(!seen.contains(key),
+                      "壳面引用重合，请使用源区域选择整组");
+                seen.insert(key);
+                auto item = rows[name].takeFirst();
+                item->setData(Qt::UserRole + 1, key);
+                describe(item, free(i), 2, i, "壳面");
+              }
+              for (const auto &unmatched : rows)
+                check(unmatched.isEmpty(), "源壳面组缺少成员，请重新选择");
+            }
             for (int d : {2, 1, 0}) {
               TopTools_IndexedMapOfShape shapes;
               instance_boundary::map(source, d, shapes);
@@ -2512,37 +2600,11 @@ class AssemblyWorkflow final : public QObject {
                 const auto &shape = shapes(i);
                 if (d == 1 && BRep_Tool::Degenerated(TopoDS::Edge(shape)))
                   continue;
-                auto localPoint = instance_boundary::measure(shape, d).center;
-                auto positioned =
-                    nested ? instance_boundary::inModel(shape, leaf) : shape;
-                auto pt = nested
-                              ? instance_boundary::measure(positioned, d).center
-                              : localPoint;
-                QString kind = d == 2 ? "实体面" : d == 1 ? "边" : "顶点";
-                // Rigid placements (including mirrors) preserve centroids.
-                // For nonuniform scale measure the transformed shape itself.
-                double xyz[3] = {pt.X(), pt.Y(), pt.Z()}, placed[3];
-                transform->TransformPoint(xyz, placed);
-                auto world = gp_Pnt(placed[0], placed[1], placed[2]);
-                if (!uniform && d > 0)
-                  world = instance_boundary::measure(
-                              instance_boundary::place(positioned, m.fields), d)
-                              .center;
-                auto label = [&](const gp_Pnt &point) {
-                  auto number = [](double x) {
-                    return QString::number(std::abs(x) < 1.e-8 ? 0 : x, 'g',
-                                           10);
-                  };
-                  return QString("%1 / %2 %3 (%4, %5, %6)")
-                      .arg(component->itemText(owner), kind)
-                      .arg(i)
-                      .arg(number(point.X()), number(point.Y()),
-                           number(point.Z()));
-                };
-                const QStringList text{label(world), label(localPoint)};
-                auto item = new QListWidgetItem(
-                    text.at(coordinates->currentIndex()), topology);
-                item->setData(Qt::UserRole + 4, text);
+                auto item = new QListWidgetItem(topology);
+                auto positioned = describe(item, shape, d, i,
+                                           d == 2   ? "实体面"
+                                           : d == 1 ? "边"
+                                                    : "顶点");
                 item->setData(Qt::UserRole, m.id);
                 item->setData(Qt::UserRole + 1,
                               instance_boundary::reference(shape, d, path));
@@ -2550,12 +2612,11 @@ class AssemblyWorkflow final : public QObject {
                 item->setData(Qt::UserRole + 3,
                               QVariant::fromValue(positioned));
                 item->setData(Qt::UserRole + 5, owner);
-                item->setToolTip("装配坐标 · mm   " + text[0] +
-                                 "\n实例局部坐标 · mm   " + text[1]);
               }
             }
           }
         }
+        check(fragments.isEmpty(), "未找到壳面所属的子实例");
         rollback.dismiss();
       };
       l->addWidget(scope);
@@ -3053,10 +3114,13 @@ class AssemblyWorkflow final : public QObject {
               int *localRow = nullptr, QList<int> *through = nullptr) {
     auto size = v->render_window_->GetSize();
     vtkNew<vtkCellPicker> picker;
-    picker->SetTolerance(localRow && localList &&
-                                 localList->property("topology").toBool()
-                             ? .004
-                             : .001);
+    // The generous edge/vertex aperture can snap a face hit across a
+    // narrow slot. When filtering to faces, intersect the actual triangles.
+    const bool detail =
+        localRow && localList && localList->property("topology").toBool();
+    const bool facesOnly =
+        detail && localList->property("pickDimension").toInt() == 2;
+    picker->SetTolerance(facesOnly ? 1.e-6 : detail ? .004 : .001);
     picker->Pick(p.x() * size[0] / v->vtk_widget_->width(),
                  size[1] - 1 - p.y() * size[1] / v->vtk_widget_->height(), 0,
                  scene);
