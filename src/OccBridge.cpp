@@ -650,19 +650,20 @@ std::vector<TopoDS_Shape> sketch_sections(const SketchDocument& doc, bool shell)
   return sections;
 }
 
-static gp_Ax1 sketch_axis(const SketchDocument& doc) {
-  const auto* line = doc.revolution_axis();
+static gp_Ax1 sketch_axis(const SketchDocument& doc, int axis_id) {
+  const int selected = doc.resolve_axis(axis_id);
+  if (selected < 0) throw std::invalid_argument("请重新选择草图中的旋转轴");
+  const auto* line = doc.entity(selected);
   if (!line) return gp_Ax1(gp_Pnt(), gp_Dir(0, 1, 0));
   const double x = line->p2.x - line->p1.x, y = line->p2.y - line->p1.y;
-  if (doc.entity_count() - doc.profile_count() != 1 ||
-      line->type != SketchEntityType::Line || !(std::hypot(x, y) > 1e-6))
+  if (line->type != SketchEntityType::Line || !(std::hypot(x, y) > 1e-6))
     throw std::invalid_argument("旋转轴必须是一条非零直线");
   return gp_Ax1(gp_Pnt(line->p1.x, line->p1.y, 0), gp_Dir(x, y, 0));
 }
 
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
                              const QString& operation, double amount,
-                             const QString& path) {
+                             const QString& path, int axis_id) {
   FeatureResult result;
   try {
     std::vector<TopoDS_Shape> pieces;
@@ -677,7 +678,7 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
               BRepPrimAPI_MakePrism(edge, gp_Vec(0, 0, amount)).Shape());
         else if (operation == "Revolve")
           pieces.push_back(
-              BRepPrimAPI_MakeRevol(edge, sketch_axis(doc),
+              BRepPrimAPI_MakeRevol(edge, sketch_axis(doc, axis_id),
                                     amount * kTwoPi / 360.)
                   .Shape());
         else
@@ -716,7 +717,7 @@ static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg, cons
 
 QStringList profile_cell_keys(const SketchDocument& doc, const QString& operation,
                               double distance, const QString& brep_path,
-                              const SketchDocument* path) {
+                              const SketchDocument* path, int axis_id) {
   QString error;
   QStringList keys;
   const auto faces = faces_from_sketch(doc, &error, &keys);
@@ -737,14 +738,27 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
   // The BREP and physical group list use the same cell order. Match each
   // saved solid to its reconstructed geometry, never to a nearest centroid. Two
   // concentric cells may even have identical centroids and volumes.
+  // Boolean preparation may add p-curves to the input solids. Preserve
+  // the imported BREP for subsequent feature identity checks.
+  auto commonVolume = [&](const TopoDS_Shape& a, const TopoDS_Shape& b) {
+    TopTools_ListOfShape left, right;
+    left.Append(a);
+    right.Append(b);
+    BRepAlgoAPI_Common op;
+    op.SetArguments(left);
+    op.SetTools(right);
+    op.SetNonDestructive(true);
+    op.Build();
+    return op.IsDone() ? volume(op.Shape()) : -1.;
+  };
   std::vector<Bnd_Box> bounds(cells.Extent());
   for (int i = 1; i <= cells.Extent(); ++i) {
     BRepBndLib::Add(cells(i), bounds[i - 1]);
     for (int j = 1; j < i; ++j) {
       if (bounds[i - 1].IsOut(bounds[j - 1]))
         continue;
-      BRepAlgoAPI_Common overlap(cells(i), cells(j));
-      if (!overlap.IsDone() || volume(overlap.Shape()) > 1e-9)
+      const double overlap = commonVolume(cells(i), cells(j));
+      if (overlap < 0 || overlap > 1e-9)
         return {};
     }
   }
@@ -765,7 +779,7 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
     if (operation == "Sweep")
       body = pipes[k];
     else if (operation == "Revolve")
-      body = revolve_face(faces[k], distance, sketch_axis(doc));
+      body = revolve_face(faces[k], distance, sketch_axis(doc, axis_id));
     else if (operation == "Extrude") {
       BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
       if (prism.IsDone())
@@ -804,10 +818,10 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
         }
       }
       if (!identical) {
-        BRepAlgoAPI_Common common(cells(i), body);
-        if (!common.IsDone())
+        const double common = commonVolume(cells(i), body);
+        if (common < 0)
           return {};
-        if (std::abs(volume(common.Shape()) - expected) > tolerance)
+        if (std::abs(common - expected) > tolerance)
           continue;
       }
       if (found >= 0 || !ordered[i - 1].isEmpty())
@@ -856,7 +870,7 @@ FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
 }
 
 FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
-                             const QString& brep_out_path) {
+                             const QString& brep_out_path, int axis_id) {
   FeatureResult res;
   try {
     if (angle_deg == 0.0) {
@@ -869,7 +883,7 @@ FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
       res.error = err;
       return res;
     }
-    const auto axis = sketch_axis(doc);
+    const auto axis = sketch_axis(doc, axis_id);
     std::vector<TopoDS_Shape> solids;
     for (const auto& f : faces) {
       auto solid = revolve_face(f, angle_deg, axis);

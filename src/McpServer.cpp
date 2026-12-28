@@ -856,9 +856,11 @@ QJsonObject McpServer::handle_tools_list() {
   const QJsonObject entity{
       {"type", "object"}, {"additionalProperties", false}, {"required", QJsonArray{"type"}},
       {"properties", QJsonObject{
-          {"type", prop_str("图元类型", {"line", "axis", "polyline", "rectangle", "circle", "arc", "spline"})},
+          {"type", prop_str("图元类型", {"line", "axis", "construction_line", "polyline", "rectangle", "circle", "arc", "spline"})},
           {"points", QJsonObject{{"type", "array"}, {"items", point}, {"minItems", 2}, {"maxItems", 512},
                                  {"description", "line 两端点，axis 旋转轴两点（从首点指向次点，每张草图最多一条，不计入轮廓），rectangle 两对角点，polyline 顶点，spline 为 3n+1 个三次贝塞尔控制点"}}},
+          {"origin", point},
+          {"angle_deg", prop_num("仅 construction_line，和 origin 一起指定过点与方向，正 X 为零度，逆时针为正。或仅用 points 两点定义")},
           {"closed", prop_bool("仅 polyline，是否连接末点到首点")},
           {"center", point}, {"radius", prop_num("圆或圆弧半径，毫米")},
           {"start_deg", prop_num("圆弧起始角，正 X 为零度")},
@@ -870,7 +872,7 @@ QJsonObject McpServer::handle_tools_list() {
   draw.insert("dry_run", prop_bool("只检查图元和闭环，不更改工程"));
   tools.append(make_tool_def("cae_sketch_draw",
       "在当前桌面工程的 XY 平面绘制可编辑草图并预览，坐标单位 mm。提供 name 新建或 sketch_id 追加。"
-      "需开启 MCP 编辑权限。返回 sketch_id、entity_count 和 closed_loops。指定旋转轴时返回 axis_entity_id。不会另建工程、保存或提交作业。",
+      "需开启 MCP 编辑权限。返回 sketch_id、entity_count 和 closed_loops。construction_line 可画多条，返回 construction_line_ids。仅一条时返回 axis_entity_id。不会另建工程、保存或提交作业。",
       draw, target.keys() + QStringList{"entities"}));
   target.insert("sketch_id", prop_str("闭合原生草图的对象 ID"));
   target.insert("name", prop_str("新三维可变形实体部件名称"));
@@ -911,7 +913,7 @@ QJsonObject McpServer::handle_tools_list() {
   target.insert("operations", QJsonObject{{"type", "array"}, {"items", editStep}, {"minItems", 1}, {"maxItems", 64}});
   tools.append(make_tool_def("cae_sketch_edit",
       "按 object_id 用 cae_model_read 读 sketch 中的编号。对同一草图按顺序替换无约束的同类单个图元、添加或移除约束、修改驱动尺寸、切换参考尺寸。"
-      "replace 仅接受 line、axis、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件、特征、体域名称 cell_groups 和分体积 cell_volumes。",
+      "replace 仅接受 line、axis、construction_line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件、特征、体域名称 cell_groups 和分体积 cell_volumes。",
       target, requiredEdit));
 
   QJsonObject faces{{"session_id", target["session_id"]}, {"project_uuid", target["project_uuid"]},
@@ -953,10 +955,12 @@ QJsonObject McpServer::handle_tools_list() {
 
   auto turn = profileFields;
   turn.insert("angle_deg", prop_num("绕草图 axis 构造线（默认正 Y 轴）的有符号转角，绝对值 0.000001 至 360 度"));
+  const auto requiredTurn = turn.keys();
+  turn.insert("axis_entity_id", prop_int("草图中 axis 或 construction_line 的 entity_id。多条时必选，只有一条时自动采用。"));
   tools.append(make_tool_def("cae_part_revolve",
       "用当前工程的闭合 XY 草图创建旋转实体。截面不可跨越 axis 构造线，按右手定则旋转，负角反向。"
       "保留原生草图关联，返回 part_id 和 feature_id。需桌面写权限。",
-      turn, turn.keys()));
+      turn, requiredTurn));
   auto sweep = profileFields;
   sweep.insert("path_id", prop_str("单条连续开放 XY 路径草图的对象 ID，与截面草图不同"));
   tools.append(make_tool_def("cae_part_sweep",

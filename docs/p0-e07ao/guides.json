@@ -1,0 +1,14 @@
+{
+  "profile": {"name":"Directions","entities":[
+    {"type":"construction_line","origin":[0,0],"angle_deg":90},
+    {"type":"construction_line","points":[[-30,-12],[30,-12]]},
+    {"type":"construction_line","origin":[0,-5],"angle_deg":-45},
+    {"type":"circle","center":[10,4],"radius":2},
+    {"type":"circle","center":[18,10],"radius":3}
+  ]},
+  "horizontal":{"name":"Horizontal","angle_deg":180},
+  "vertical":{"name":"Vertical","angle_deg":180},
+  "cross":{"type":"construction_line","origin":[0,4],"angle_deg":0},
+  "move":{"type":"construction_line","origin":[0,-8],"angle_deg":0},
+  "rotate":{"type":"construction_line","origin":[0,-5],"angle_deg":-30}
+}

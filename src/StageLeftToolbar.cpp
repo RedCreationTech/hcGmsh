@@ -4,6 +4,7 @@
 #include <QFrame>
 #include <QHash>
 #include <QIcon>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPair>
@@ -172,6 +173,34 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
   for (int i = 0; i < sketch_tools.size(); ++i) {
     auto* button = add_button(sketch_group_, sketch_tools.at(i).first,
                               sketch_tips.at(i), true);
+    if (sketch_tools.at(i).second == SketchToolAxis) {
+      auto menu = new QMenu(button);
+      button->setMenu(menu);
+      button->setPopupMode(QToolButton::MenuButtonPopup);
+      auto add = [&](QString title, QString name, int tool, double angle) {
+        QPixmap icon(40, 40);
+        icon.fill(Qt::transparent);
+        QPainter p(&icon);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(20, 20);
+        p.rotate(-angle);
+        p.setPen(QPen(QColor("#125580"), 2.5, Qt::DashLine));
+        p.drawLine(-18, 0, 18, 0);
+        p.setPen(QPen(QColor("#cc6c15"), 3, Qt::SolidLine, Qt::RoundCap));
+        p.drawPoint(0, 0);
+        if (tool == SketchToolAxis) p.drawPoint(16, 0);
+        p.end();
+        auto action = menu->addAction(QIcon(icon), title);
+        action->setObjectName("sketchGuide_" + name);
+        connect(action, &QAction::triggered, this, [this, tool] {
+          emit sketch_tool_requested(tool);
+        });
+      };
+      add("水平构造线", "horizontal", SketchToolHorizontalGuide, 0.);
+      add("竖直构造线", "vertical", SketchToolVerticalGuide, 90.);
+      add("指定角度构造线", "angle", SketchToolAngledGuide, 30.);
+      add("两点构造线", "twoPoints", SketchToolAxis, 55.);
+    }
     sketch_button_group_->addButton(button, sketch_tools.at(i).second);
     sketch->addWidget(button);
     if (sketch_tools.at(i).second == SketchToolSelect) {
@@ -401,6 +430,7 @@ void StageLeftToolbar::set_sketch_tool_checked(int tool) {
     button->setChecked(false);
   }
   interaction_button_group_->setExclusive(true);
+  if (tool >= SketchToolHorizontalGuide && tool <= SketchToolAngledGuide) tool = SketchToolAxis;
   if (tool == SketchToolMove) {
     sketch_button_group_->setExclusive(false);
     for (auto* button : sketch_button_group_->buttons()) {

@@ -3127,8 +3127,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     auto path = params(parts->child(1))["brep"];
     feature_action_(features->child(1), "sketch");
     wait(850);
-    check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 4,
-          "profile edit");
+    check(active_sketch_doc_ && active_sketch_doc_->profile_count() == 4 &&
+              active_sketch_doc_->entity_count() == 5 &&
+              active_sketch_doc_->resolve_axis() == params(features->child(1))["axis_entity_id"].toInt() &&
+              active_sketch_doc_->resolve_axis() > 0, "profile edit with default axis");
     button("sketchCancel");
     check(!active_sketch_doc_ && params(parts->child(1))["brep"] == path,
           "cancel sketch");

@@ -1862,6 +1862,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       stage_left_toolbar_->set_sketch_tool_checked(tool);
     }
   });
+  connect(viewer_, &VtkViewer::sketch_axis_picked, this, [this](int id) {
+    if (!active_sketch_doc_ || draft_part_name_.isEmpty()) return;
+    draft_definition_["picked_axis"] = id;
+    emit viewer_->sketch_finish_requested();
+    draft_definition_.remove("picked_axis");
+  });
   connect(viewer_, &VtkViewer::sketch_finish_requested, this, [this, close_sketch_editor] {
     if (face_sketch_exit_ && face_sketch_exit_(true)) return;
     if (!draft_part_name_.isEmpty()) {
@@ -22332,6 +22338,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_sketch_edit_contract", [this]() { run_native_prism_contract(NativeTour::SketchEdit); }, this});
   steps.append({"native_sketch_rebuild_contract", [this]() { run_native_prism_contract(NativeTour::SketchRebuild); }, this});
   steps.append({"native_sketch_keep_contract", [this]() { run_native_prism_contract(NativeTour::SketchKeep); }, this});
+  steps.append({"native_construction_contract", [this]() { run_native_prism_contract(NativeTour::Construction); }, this});
   steps.append({"native_axis_contract", [this]() { run_native_prism_contract(NativeTour::SketchAxis); }, this});
   steps.append({"native_cell_history_contract", [this]() { run_native_prism_contract(NativeTour::CellHistory); }, this});
   steps.append({"native_shared_failures_contract", [this]() { run_native_prism_contract(NativeTour::SharedFailures); }, this});

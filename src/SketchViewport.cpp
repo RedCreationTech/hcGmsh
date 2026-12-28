@@ -174,7 +174,7 @@ void append_sketch_entity(const SketchEntity& e, vtkPoints* pts,
       lines->InsertCellPoint(add_point(a));
       lines->InsertCellPoint(add_point(b));
     };
-    if (e.revolution_axis) {
+    if (e.is_construction()) {
       draw_axis_segments(e, segment);
     } else {
       segment(e.p1, e.p2);
@@ -255,6 +255,7 @@ double dist2d(const SketchPoint2d& a, const SketchPoint2d& b) {
 
 void SketchViewport::set_sketch_document(SketchDocument* doc) {
   host_->sketch_chain_first_ = -1;
+  host_->sketch_guide_ready_ = false;
   host_->sketch_preview_only_ = false;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_tool_ = SketchToolSelect;
@@ -439,7 +440,9 @@ void SketchViewport::set_sketch_tool(int tool) {
     return;
   }
   host_->sketch_tool_ = qBound(static_cast<int>(SketchToolSelect), tool,
-                               static_cast<int>(SketchToolAxis));
+                               static_cast<int>(SketchToolPickAxis));
+  host_->sketch_guide_ready_ = tool == SketchToolHorizontalGuide || tool == SketchToolVerticalGuide;
+  host_->sketch_guide_degrees_ = tool == SketchToolVerticalGuide ? 90. : 0.;
   host_->sketch_chain_first_ = -1;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_dragging_ = false;
@@ -906,12 +909,20 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
       }
       return;
     }
+    case SketchToolPickAxis:
+      return;  // SketchInteraction handles the pick on mouse release.
+    case SketchToolHorizontalGuide:
+    case SketchToolVerticalGuide:
+    case SketchToolAngledGuide:
+      if (host_->sketch_guide_ready_) {
+        host_->sketch_doc_->add_entity(construction_line(
+            sketch_snap(pt), host_->sketch_guide_degrees_, host_->sketch_auto_grid_ * 20));
+        host_->rebuild_sketch_actors();
+        emit host_->sketch_modified();
+      }
+      return;
     case SketchToolAxis: {
       auto& doc = *host_->sketch_doc_;
-      if (doc.revolution_axis()) {
-        emit host_->sketch_prompt("已有旋转轴，请移动或删除原轴");
-        return;
-      }
       const auto p = sketch_snap(pt);
       if (!host_->sketch_stage_) {
         host_->sketch_anchor1_ = p;
@@ -919,7 +930,8 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
         host_->update_sketch_preview();
       } else if (dist2d(host_->sketch_anchor1_, p) > 1e-6) {
         SketchEntity axis;
-        axis.revolution_axis = true;
+        axis.revolution_axis = !doc.revolution_axis();
+        axis.construction = !axis.revolution_axis;
         axis.p1 = host_->sketch_anchor1_;
         axis.p2 = p;
         doc.add_entity(axis);

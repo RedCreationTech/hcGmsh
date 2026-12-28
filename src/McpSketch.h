@@ -1,9 +1,11 @@
 #pragma once
 #include "gmp/SketchDocument.h"
+#include "SketchAxis.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
 #include <cmath>
+#include <algorithm>
 
 namespace gmp::mcp_sketch {
 constexpr int limit = 512;
@@ -26,6 +28,11 @@ inline QString append(SketchDocument &doc, const QJsonObject &item) {
     fields << "center" << "radius";
     if (type == "arc")
       fields << "start_deg" << "end_deg";
+  } else if (type == "construction_line") {
+    if (item.contains("points"))
+      fields << "points";
+    else
+      fields << "origin" << "angle_deg";
   } else if (type == "line" || type == "axis" || type == "rectangle" || type == "polyline" ||
              type == "spline") {
     fields << "points";
@@ -63,6 +70,22 @@ inline QString append(SketchDocument &doc, const QJsonObject &item) {
     }
     doc.add_entity(entity);
     return {};
+  }
+  if (type == "construction_line") {
+    entity.construction = true;
+    if (!item.contains("points")) {
+      SketchPoint2d origin;
+      const auto angle = item["angle_deg"];
+      if (!point(item["origin"], origin) || !angle.isDouble() ||
+          !std::isfinite(angle.toDouble()))
+        return "构造线需要过点 origin 和角度 angle_deg，或仅给出两个点";
+      entity = construction_line(origin, angle.toDouble(), 100.);
+      if (std::max(std::abs(entity.p1.x), std::abs(entity.p2.x)) > 1e9 ||
+          std::max(std::abs(entity.p1.y), std::abs(entity.p2.y)) > 1e9)
+        return "构造线超出坐标范围";
+      doc.add_entity(entity);
+      return {};
+    }
   }
   auto list = item["points"].toArray();
   if (list.size() < 2 || list.size() > limit)

@@ -59,7 +59,7 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
   using namespace sketch_geometry;
   Trim t;
   auto e = doc.entity(doc.hit_test(p, tol));
-  if (!e || e->revolution_axis)
+  if (!e || e->is_construction())
     return t;
   const bool smooth = e->type == SketchEntityType::Spline;
   const bool line = e->type == SketchEntityType::Line;
@@ -102,7 +102,7 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
   if (!circle)
     cuts << 0. << 1.;
   for (const auto &other : doc.entities()) {
-    if (other.revolution_axis || e->id == other.id)
+    if (other.is_construction() || e->id == other.id)
       continue;
     for (auto q : intersections(*e, other))
       cuts << param(q);
@@ -152,7 +152,7 @@ QList<Trim> corner(const SketchDocument &doc, int first, SketchPoint2d pick,
   using namespace sketch_geometry;
   using E = SketchEntityType;
   auto a = doc.entity(first), b = doc.entity(doc.hit_test(second, tol));
-  if (!a || !b || a == b || a->revolution_axis || b->revolution_axis || a->type == E::Circle ||
+  if (!a || !b || a == b || a->is_construction() || b->is_construction() || a->type == E::Circle ||
       (!extend && b->type == E::Circle))
     return {};
   auto support = [](SketchEntity e) {
@@ -540,7 +540,7 @@ class SketchInteraction final : public QWidget {
         path.moveTo(screen(a));
         path.lineTo(screen(b));
       };
-      if (e.revolution_axis && !forSelection)
+      if (e.is_construction() && !forSelection)
         draw_axis_segments(e, segment);
       else
         segment(e.p1, e.p2);
@@ -601,6 +601,22 @@ class SketchInteraction final : public QWidget {
                      trimMode->currentIndex());
     return t.id < 0 ? QList<Trim>{} : QList<Trim>{t};
   }
+  int axisUnderCursor() const {
+    const auto point = world(toWorld(cursor));
+    int selected = -1;
+    double best = v->sketch_pick_tol();
+    for (const auto& line : v->sketch_doc_->entities()) {
+      if (!line.is_construction()) continue;
+      const double distance = SketchDocument::distance_to_entity(line, point);
+      if (distance < best - 1e-8) {
+        selected = line.id;
+        best = distance;
+      } else if (std::abs(distance - best) < 1e-8) {
+        selected = -1;
+      }
+    }
+    return selected;
+  }
   void paintEvent(QPaintEvent *) override {
     dimensionLabels.clear();
     if (!v->sketch_doc_ || v->is_sketch_preview() || !v->renderer_)
@@ -635,6 +651,18 @@ class SketchInteraction final : public QWidget {
                                                         : QColor("#fff273"),
                     1.8));
       p.drawPath(curve);
+    }
+    if (hover && v->sketch_tool_ == SketchToolPickAxis) {
+      if (auto axis = v->sketch_doc_->entity(axisUnderCursor())) {
+        p.setPen(QPen(QColor("#ff9933"), 3));
+        p.drawPath(path(*axis));
+      }
+    }
+    if (hover && v->sketch_guide_ready_) {
+      const auto through = v->sketch_snap(world(toWorld(cursor)));
+      p.setPen(QPen(QColor("#71efff"), 2));
+      p.drawPath(path(construction_line(through, v->sketch_guide_degrees_,
+                                        v->sketch_auto_grid_ * 20)));
     }
     if (boxing) {
       QRectF r = QRectF(anchor, cursor).normalized();
@@ -1086,7 +1114,11 @@ class SketchInteraction final : public QWidget {
     }
     setGeometry(parentWidget()->rect());
     raise();
+    const bool angleInput = tool == SketchToolAngledGuide && !v->sketch_guide_ready_;
+    input->setPlaceholderText(angleInput ? "角度 (°)" : "X, Y  (mm)");
     input->setVisible(tool == SketchToolDrawLine || tool == SketchToolAxis ||
+                      tool == SketchToolHorizontalGuide || tool == SketchToolVerticalGuide ||
+                      tool == SketchToolAngledGuide ||
                       tool == SketchToolDrawRectangle ||
                       tool == SketchToolDrawCircle ||
                       tool == SketchToolDrawArc || tool == SketchToolSpline);
@@ -1104,7 +1136,12 @@ class SketchInteraction final : public QWidget {
                          "拖动图形",
                          "自动裁剪",
                          "选择样条通过点 · 中键完成，再按中键退出",
-                         v->sketch_stage_ ? "指定旋转轴方向点" : "指定旋转轴起点"};
+                         v->sketch_stage_ ? "指定旋转轴方向点" : "指定旋转轴起点",
+                         "选择水平构造线上的点 · 中键结束",
+                         "选择竖直构造线上的点 · 中键结束",
+                         angleInput ? QString("输入角度 · 逆时针为正")
+                                    : QString("选择 %1° 构造线上的点 · 中键结束").arg(v->sketch_guide_degrees_),
+                         "请选择一条构造线作为旋转轴"};
     if (tool == SketchToolTrim)
       hints[tool] = trimMode->currentIndex() >= 2
                         ? (trimMode->currentIndex() == 3
@@ -1414,6 +1451,21 @@ class SketchInteraction final : public QWidget {
         m->modifiers().testFlag(Qt::ControlModifier))
       return false;
     bool press = event->type() == QEvent::MouseButtonPress;
+    if (v->sketch_tool_ == SketchToolPickAxis) {
+      if (press && m->button() == Qt::MiddleButton)
+        finishTool();
+      else if (event->type() == QEvent::MouseButtonRelease && m->button() == Qt::LeftButton) {
+        const int id = axisUnderCursor();
+        if (id <= 0) {
+          hint->setText("请在远离交点的位置单击一条构造线");
+        } else {
+          v->set_sketch_tool(SketchToolSelect);
+          v->set_sketch_selection({id});
+          emit v->sketch_axis_picked(id);
+        }
+      }
+      return true;
+    }
     if (sizing) {
       if (press && m->button() == Qt::MiddleButton) {
         if (amount->isVisible())
@@ -1448,7 +1500,7 @@ class SketchInteraction final : public QWidget {
           cornerPoint = world(toWorld(cursor));
           auto e = v->sketch_doc_->entity(
               v->sketch_doc_->hit_test(cornerPoint, v->sketch_pick_tol()));
-          if (e && !e->revolution_axis && e->type != SketchEntityType::Circle) {
+          if (e && !e->is_construction() && e->type != SketchEntityType::Circle) {
             cornerId = e->id;
             hint->setText(trimMode->currentIndex() == 3
                               ? "选择裁剪或延伸的边界"
@@ -1576,7 +1628,9 @@ public:
     });
     connect(button("sketchCancel", "取消"), &QPushButton::clicked, this,
             [this] {
-              if (modifying)
+              if (v->sketch_tool_ == SketchToolPickAxis)
+                finishTool();
+              else if (modifying)
                 stopModifying();
               else if (selectingAuto)
                 endAuto(false);
@@ -1616,6 +1670,20 @@ public:
     input->setMaximumWidth(136);
     layout->addWidget(input);
     connect(input, &QLineEdit::returnPressed, this, [this] {
+      if (v->sketch_tool_ == SketchToolAngledGuide && !v->sketch_guide_ready_) {
+        bool ok = false;
+        const double angle = input->text().trimmed().toDouble(&ok);
+        if (!ok || !std::isfinite(angle)) {
+          hint->setText("请输入有效角度");
+          input->selectAll();
+          return;
+        }
+        v->sketch_guide_degrees_ = angle;
+        v->sketch_guide_ready_ = true;
+        input->clear();
+        prompt();
+        return;
+      }
       if (input->text().trimmed().isEmpty() &&
           v->sketch_tool_ == SketchToolDrawLine) {
         finishTool();
@@ -1860,6 +1928,7 @@ public:
       hover = false;
       input->clear();
       prompt();
+      if (v->sketch_tool_ == SketchToolAngledGuide) input->setFocus();
     });
     auto clearErrors = [this] {
       conflicts.clear();

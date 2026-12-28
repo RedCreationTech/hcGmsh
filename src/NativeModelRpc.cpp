@@ -184,6 +184,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
                         "operation", "entities", "profile_id", "end_condition",
                         "target_face_id", "target_groups", "flip", "depth", "dry_run"}.contains(key)) &&
+          !(turn && key == "axis_entity_id") &&
           !(baseSolid && QStringList{"name", "sketch_id", parameter}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
           !(method == "cae_project_create" && key == "sync_gui") &&
@@ -330,15 +331,22 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
           }
           NativeExtrusion requestData{name, sketchId, amount, {}, {}, {},
                                       turn ? "Revolve" : sweep ? "Sweep" : "Extrude", route};
+          if (turn && params.contains("axis_entity_id")) {
+            requestData.axisId = params["axis_entity_id"].toInt(-1);
+            if (requestData.axisId <= 0)
+              return failure("INVALID_FIELD", "请传入正整数构造线编号", "axis_entity_id");
+          }
           if (!edit_extrusion(nullptr, &requestData))
             return failure(turn ? "REVOLUTION_FAILED" : sweep ? "SWEEP_FAILED" : "EXTRUSION_FAILED",
-                           requestData.error, "sketch_id");
+                           requestData.error, requestData.axisId < 0 ? "axis_entity_id" : "sketch_id");
           push_context_to_moose_panel();
-          return finish({{"sketch_id", sketchId},
+          QJsonObject created{{"sketch_id", sketchId},
                          {"part_id", requestData.partId},
                          {"feature_id", requestData.featureId},
                          {parameter, params.value(parameter)},
-                         {"name", name}});
+                         {"name", name}};
+          if (requestData.axisId > 0) created["axis_entity_id"] = requestData.axisId;
+          return finish(created);
         }
         name = item->text(0);
         for (const auto &entry : collect_model_entries())
@@ -401,8 +409,11 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                          {"closed_loops", int(loops.size())},
                          {"open_or_branch_points", int(junctions.size())},
                          {"dry_run", params.value("dry_run").toBool()}};
-      if (const auto* axis = draft.revolution_axis())
-        result["axis_entity_id"] = axis->id;
+      QJsonArray candidates;
+      for (const auto& line : draft.entities())
+        if (line.is_construction()) candidates.append(line.id);
+      if (!candidates.empty()) result["construction_line_ids"] = candidates;
+      if (candidates.size() == 1) result["axis_entity_id"] = candidates.first();
       if (editSketch) {
         result["sketch_id"] = sketchId;
         result["sketch"] = mcp_sketch::describe(draft);

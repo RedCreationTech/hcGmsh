@@ -39,20 +39,21 @@ struct FeatureResult {
 // original sketch. IDs remain stable across moves and changes to dimensions.
 QStringList profile_cell_keys(const SketchDocument& doc, const QString& operation,
                               double distance, const QString& brep_path,
-                              const SketchDocument* path = nullptr);
+                              const SketchDocument* path = nullptr, int axis_id = 0);
 
 // 拉伸: 沿 +Z 拉 distance (负值则反向)
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
                              const QString& brep_out_path = QString());
 // 旋转: 绕草图有向构造线（省略时绕 Y 轴） 转 angle_deg 度
 FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
-                             const QString& brep_out_path = QString());
+                             const QString& brep_out_path = QString(), int axis_id = 0);
 FeatureResult point_feature(double x, double y, double z, const QString& path);
 FeatureResult sweep_section(const SketchDocument& profile, const SketchDocument& path,
                             bool solid, const QString& brep);
 // Planar profiles and open sections produce faces or edges, never fake solids.
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
-                             const QString& operation, double amount, const QString& path);
+                             const QString& operation, double amount, const QString& path,
+                             int axis_id = 0);
 // 放样: 截面序列 (草图, z 抬升), solid=true 生成实体
 FeatureResult loft_sketches(
     const std::vector<std::pair<const SketchDocument*, double>>& sections,

@@ -433,15 +433,30 @@ const SketchEntity* SketchDocument::revolution_axis() const {
   return nullptr;
 }
 
+int SketchDocument::resolve_axis(int requested) const {
+  if (requested) {
+    auto line = entity(requested);
+    return line && line->is_construction() && line->type == SketchEntityType::Line
+               ? requested : -1;
+  }
+  int candidate = 0;
+  for (const auto& e : entities_) {
+    if (!e.is_construction()) continue;
+    if (candidate) return -1;
+    candidate = e.id;
+  }
+  return candidate;
+}
+
 int SketchDocument::profile_count() const {
   return std::count_if(entities_.begin(), entities_.end(),
-                       [](const auto& e) { return !e.revolution_axis; });
+                       [](const auto& e) { return !e.is_construction(); });
 }
 
 std::vector<SketchEntity> SketchDocument::profile_entities() const {
   std::vector<SketchEntity> edges;
   for (const auto& e : entities_)
-    if (!e.revolution_axis) edges.push_back(e);
+    if (!e.is_construction()) edges.push_back(e);
   return edges;
 }
 
@@ -474,7 +489,7 @@ std::vector<std::vector<int>> SketchDocument::closed_loops(double tol) const {
 
   std::vector<Edge> edges;
   for (const auto& e : entities_) {
-    if (e.revolution_axis) continue;
+    if (e.is_construction()) continue;
     SketchPoint2d a, b;
     bool ok = false;
     if (e.type == SketchEntityType::Line) {
@@ -582,6 +597,7 @@ QString SketchDocument::to_yaml_string() const {
     n["shape_id"] = e.shape_id;
     n["type"] = entity_type_str(e.type);
     if (e.revolution_axis) n["revolution_axis"] = true;
+    else if (e.construction) n["construction"] = true;
     if (e.type == SketchEntityType::Line) {
       write_point(n, "p1", e.p1);
       write_point(n, "p2", e.p2);
@@ -669,7 +685,9 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
           continue;
         }
         e.revolution_axis = n["revolution_axis"].as<bool>(false);
-        if (e.revolution_axis && (e.type != SketchEntityType::Line || tmp.revolution_axis()))
+        e.construction = n["construction"].as<bool>(false);
+        if ((e.is_construction() && e.type != SketchEntityType::Line) ||
+            (e.revolution_axis && (tmp.revolution_axis() || e.construction)))
           throw std::invalid_argument("Expected one straight construction axis");
         if (e.type == SketchEntityType::Line) {
           if (!read_point(n["p1"], &e.p1) || !read_point(n["p2"], &e.p2)) {

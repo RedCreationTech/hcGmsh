@@ -88,6 +88,7 @@
 | A82 | P1 [重新生成失败](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) 和 [特征抑制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) | 缩小共享截面，检查两个偏心孔失败、撤销、保留与自动恢复。 | [E07AL](p0-e07al/verification.md) 两部件切削同时失败、恢复和四体域通过。同部件多分支及双端对照待核 |
 | A83 | P1 [父子抑制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) 与 [重新生成](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 分别钻孔，再跨两个体域同时切削。改变两侧尺寸，分步修复。 | [E07AM](p0-e07am/verification.md) 三盘体积、直接父项及非独立实例的边界通过。共享界面及多实例待核 |
 | A84 | P1 [旋转实体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 在草图中作轴，选择正反方向，检查原截面、改轴和重开。 | [E07AN](p0-e07an/verification.md) 两点构造、双截面、正反旋转与跨轴回滚通过。多线选轴、螺距待验 |
+| A85 | P1 [角度构造线](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeangconstructbtn.htm) 和 [选轴](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 先输入角度再给过点，完成后点选构造线并设置转角。 | [E07AO](p0-e07ao/verification.md) 未旋转 XY 网格、三轴及六体域通过。旋转网格和重合线待验 |
 
 ## 后续核验范围
 

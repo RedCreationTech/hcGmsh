@@ -1,5 +1,6 @@
 #include "AssemblySources.h"
 #include "SketchJunctions.h"
+#include "SketchAxis.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
@@ -559,7 +560,7 @@ void MainWindow::part_definition(Item *part, const QString &source) {
         : type != "Deformable" || !three || selected(shape) != "Solid"
             ? "支持几何建模与预览。此类型的专用求解定义尚未接入。"
         : selected(method) == "Sweep"   ? "先绘制开放路径，再绘制闭合截面。"
-        : selected(method) == "Revolve" ? "用两点绘制旋转轴，省略时绕 Y 轴。轮廓不可跨轴。"
+        : selected(method) == "Revolve" ? "默认竖直构造线经过原点。可重绘或添加构造线，轮廓不可跨轴。"
                                         : "近似尺寸控制草图范围与网格间距。");
   };
   for (auto b : dialog.findChildren<QRadioButton *>())
@@ -724,6 +725,8 @@ void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
   }
   module_tabs_->setCurrentIndex(0);
   module_work_window_->hide();
+  if (editing.isEmpty() && yaml.isEmpty() && settings["base_operation"] == "Revolve")
+    doc->add_entity(construction_line({}, 90., settings.value("approximate_size", 200).toDouble()));
   draft_part_name_ = name;
   draft_definition_ = settings;
   editing_feature_id_ = editing;
@@ -740,7 +743,7 @@ void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
   emit viewer_->sketch_prompt(name + (operation == "Sweep" && editing.isEmpty()
                                           ? " · 绘制开放路径后点击完成"
                                       : operation == "Revolve"
-                                          ? " · 绘制旋转轴和单侧截面，默认轴为 Y"
+                                          ? " · 绘制单侧截面，多条构造线时完成后选轴"
                                           : " · 绘制轮廓后点击完成"));
 }
 
@@ -891,7 +894,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     return false;
   }
   if (!point && settings.value("modeling_space") == "Axisymmetric") {
-    for (const auto &e : doc->entities()) {
+    for (const auto &e : doc->profile_entities()) {
       if (e.type == SketchEntityType::Line
               ? std::min(e.p1.x, e.p2.x) < 0
               : e.type == SketchEntityType::Circle && e.center.x < e.radius) {
@@ -917,7 +920,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     if (!feature || sketchEdit) {
       QList<int> open;
       for (const auto &e : doc->entities())
-        if (!e.revolution_axis && !closed.contains(e.id))
+        if (!e.is_construction() && !closed.contains(e.id))
           open << e.id;
       int branches = 0;
       for (auto &j : junctions) {
@@ -938,6 +941,27 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     if (feature && !sketchEdit)
       QMessageBox::warning(this, "编辑特征", "请先修复开放轮廓 " + sketchName);
     return false;
+  }
+  int axisId = 0;
+  if (revolving && !cutEdit) {
+    const int requested = request ? request->axisId : feature
+        ? fp["axis_entity_id"].toInt() : settings["picked_axis"].toInt();
+    axisId = doc->resolve_axis(requested);
+    if (request) request->axisId = axisId;
+    if (axisId < 0) {
+      if (!requested && !feature && !request) {
+        viewer_->set_sketch_tool(SketchToolPickAxis);
+        emit viewer_->sketch_prompt("请选择一条构造线作为旋转轴");
+      } else {
+        warn("旋转轴", requested ? "旋转轴已失效，请检查草图构造线编号" :
+                                   "有多条构造线，请用 axis_entity_id 选择旋转轴");
+      }
+      return false;
+    }
+    if (!axisId && !feature && !request) {
+      emit viewer_->sketch_prompt("请先绘制旋转轴构造线");
+      return false;
+    }
   }
   // A feature sketch opened from the tree is a draft. In particular a
   // profile used by both a sweep and a revolution cannot be published by
@@ -1145,7 +1169,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     layout->addRow("部件", new QLabel(partName, &dialog));
     layout->addRow("草图", new QLabel(sketchName, &dialog));
     layout->addRow("草图平面", new QLabel("XY"));
-    layout->addRow("运算", new QLabel(revolving ? (doc->revolution_axis() ? "旋转 · 草图构造线" : "旋转 · Y 轴")
+    layout->addRow("运算", new QLabel(revolving ? (axisId ? QString("旋转 · 构造线 %1").arg(axisId) : "旋转 · Y 轴")
                                       : planar  ? "平面"
                                       : sweep   ? "扫掠"
                                                 : "拉伸 · 指定深度"));
@@ -1288,9 +1312,9 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     result = point_feature(position[0].toDouble(), position[1].toDouble(),
                            position[2].toDouble(), brep);
   } else if (shape != "Solid")
-    result = section_sketch(*doc, shape, operation, distance, brep);
+    result = section_sketch(*doc, shape, operation, distance, brep, axisId);
   else if (revolving)
-    result = revolve_sketch(*doc, distance, brep);
+    result = revolve_sketch(*doc, distance, brep, axisId);
   else
     result = extrude_sketch(*doc, distance, brep);
   if (!result.ok || result.brep_path.isEmpty()) {
@@ -1405,11 +1429,13 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     pp.insert(settings);
     pp.remove("path_yaml");
     pp.remove("linked_profile");
+    pp.remove("picked_axis");
   }
   pp.insert("type", "Part");
   pp.insert("feature", featureName);
   auto data = geometry;
   data.insert("type", operation);
+  if (revolving && axisId > 0) data.insert("axis_entity_id", axisId);
   data.insert("plane", "XY");
   if (sweep)
     data.insert("path_sketch", pathName);

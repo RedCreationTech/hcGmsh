@@ -46,6 +46,8 @@ struct SketchEntity {
   double start_angle = 0.0;  // Arc: 起始角 (弧度, 相对 +X 轴)
   std::vector<SketchPoint2d> poles; // Spline: 3n+1 cubic Bezier poles
   bool revolution_axis = false;  // 有向构造线，仅供旋转，永不参与轮廓
+  bool construction = false;
+  bool is_construction() const { return construction || revolution_axis; }
   bool trimmed = false;
   double end_angle = 0.0;    // Arc: 终止角 (弧度, 逆时针为正)
 };
@@ -99,6 +101,9 @@ class SketchDocument {
   SketchEntity* entity(int id);            // 直接改几何; 约束求解由调用方触发
   std::vector<SketchEntity> entities() const { return entities_; }
   const SketchEntity* revolution_axis() const;
+  // An explicit axis belongs to a feature, not to a shared profile.
+  // Zero resolves the sole candidate or the legacy implicit Y axis.
+  int resolve_axis(int requested = 0) const;
   int profile_count() const;
   std::vector<SketchEntity> profile_entities() const;
   int entity_count() const { return static_cast<int>(entities_.size()); }

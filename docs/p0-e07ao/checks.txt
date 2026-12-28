@@ -1,0 +1,25 @@
+native_construction_contract
+E07AO PASS axis 3 cell volumes 530.39367917 2072.72266729
+E07AO PASS axis 2 cell volumes 631.65468167 1954.18167142
+E07AO PASS axis 1 cell volumes 394.78417604 1598.87591298
+E07AO PASS axis 2 cell volumes 473.74101125 1598.87591298
+E07AO PASS axis 1 cell volumes 394.78417604 1598.87591298
+E07AO PASS axis 3 cell volumes 530.39367917 2072.72266729
+E07AO PASS axis 2 cell volumes 473.74101125 1598.87591298
+E07AO PASS axis 1 cell volumes 394.78417604 1598.87591298
+E07AO PASS axis 3 cell volumes 530.39367917 2072.72266729
+E07AO PASS axis 3 cell volumes 505.09590094 1953.32725494
+E07AO PASS axis 2 cell volumes 473.74101125 1598.87591298
+E07AO PASS axis 1 cell volumes 394.78417604 1598.87591298
+E07AO PASS MCP construction lines, desktop axis pick and cancel, three linked revolutions
+native_construction_contract PASS
+100% tests passed out of 1
+E07AO PASS stdio 2025-03-26 54 tools
+E07AO PASS axis on draw, edit and revolve
+E07AO PASS construction_line on draw and axis_entity_id on revolve
+E07AO PASS keep_changes_for advertises failure details and exact IDs
+E07AO PASS machining parent IDs advertised
+E07AO PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AO PASS on-disk MSH, two nonempty TET4 volumes per file [[3886, 4503], [5288, 5908], [5832, 6144], [20093, 23650], [20093, 23650], [23402, 23920], [23402, 23920], [25325, 29084], [26497, 30762]]

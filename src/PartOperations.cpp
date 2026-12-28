@@ -2919,6 +2919,7 @@ class PartOperations final : public QWidget {
       plan.edits << patch(sketch, {{"data", source->to_yaml_string()}});
     }
     const double distance = plan.definitions[base]["distance"].toDouble();
+    const int axisId = plan.definitions[base]["axis_entity_id"].toInt();
     QTemporaryDir temporary;
     require(temporary.isValid(), "无法创建重建目录");
     auto brep = temporary.filePath("base.brep");
@@ -2929,7 +2930,7 @@ class PartOperations final : public QWidget {
       FeatureResult out;
       kernel([&] {
         if (operation == "Revolve")
-          out = revolve_sketch(*source, distance, brep);
+          out = revolve_sketch(*source, distance, brep, axisId);
         else if (operation == "Sweep")
           out = sweep_section(*source, path, true, brep);
         else
@@ -2954,8 +2955,9 @@ class PartOperations final : public QWidget {
       require(saved.from_yaml_string(dataOf(sketch)["data"].toString()),
               "无法读取原始多体草图");
       const auto oldKeys = profile_cell_keys(saved, operation, prior["distance"].toDouble(),
-                                             prior["brep"].toString(), &savedPath);
-      const auto newKeys = profile_cell_keys(*source, operation, distance, brep, &path);
+                                             prior["brep"].toString(), &savedPath,
+                                             prior["axis_entity_id"].toInt());
+      const auto newKeys = profile_cell_keys(*source, operation, distance, brep, &path, axisId);
       require(!oldKeys.empty() && oldGroups.size() == oldKeys.size() &&
                   oldKeys.size() == newKeys.size(),
               "基础体域数量改变或几何不匹配，请检查各闭环");

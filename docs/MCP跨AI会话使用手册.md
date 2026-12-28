@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AN · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AO · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -409,7 +409,7 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 
 | 工具 | 业务参数 | 返回和限制 |
 |---|---|---|
-| `cae_part_revolve` | `name`、闭合截面 `sketch_id`、有符号角度 `angle_deg` | 绕 XY 草图中的 axis，未指定时绕正 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。无螺距。 |
+| `cae_part_revolve` | `name`、闭合截面 `sketch_id`、有符号角度 `angle_deg` | 绕 XY 草图中的构造线，多条时传 axis_entity_id，无构造线时 MCP 默认绕正 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。无螺距。 |
 | `cae_part_sweep` | `name`、闭合截面 `sketch_id`、另一张路径草图 `path_id` | 沿单条连续、有方向的开放 XY 路径扫掠。截面原点在路径起点，局部 X 为全局正 Z，局部 Y 由起点切线叉乘全局正 Z 得到。 |
 
 1. 用 `cae_sketch_draw` 分别提交 path 与 profile，记录两个返回的草图编号。核对路径两个开放端点，截面两个闭环。
@@ -425,12 +425,25 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 
 > 在当前工程绘制一张原生 XY 草图 Rings。以毫米为单位，在 (9,2) 画半径 2 的圆，在 (15,10) 画半径 3 的圆。再从 (−14,−12) 向 (16,28) 画一条旋转轴。核对两个闭环且无开口或分支。用同一张草图分别旋转 180° 和 −180°，命名为 Forward、Reverse。回读两个部件的体域和体积。保留可编辑草图，不提交作业。
 
-1. 使用[示例](p0-e07an/axis.json)中的 profile 新建，或把 axis 追加到 profile.entities 一次性绘制。轴的格式为 `{"type":"axis","points":[[-14,-12],[16,28]]}`。首点到次点确定正方向，正角遵循右手定则。直线延长后不得穿过截面。轴计入图元总数，不计入闭环和开口。每张草图仅允许一条，重复添加会返回 `INVALID_ENTITY`。
+1. 使用[示例](p0-e07an/axis.json)中的 profile 新建，或把 axis 追加到 profile.entities 一次性绘制。轴的格式为 `{"type":"axis","points":[[-14,-12],[16,28]]}`。首点到次点确定正方向，正角遵循右手定则。直线延长后不得穿过截面。轴计入图元总数，不计入闭环和开口。每张草图仅允许一条旧格式的 `axis`，多条候选请使用下节的 `construction_line`。重复添加 `axis` 会返回 `INVALID_ENTITY`。
 2. 读取正式绘制回执的 `sketch_id` 和 `axis_entity_id`。给 forward 和 reverse 分别补上同一 `sketch_id`，调用 `cae_part_revolve`。每次写入都补齐会话、工程、最新版本和新请求号。
 3. 替换无约束的轴时，使用 `cae_sketch_edit`，指定 `sketch_id`、`regenerate=true`。操作示例为 `{"op":"replace","entity_id":3,"geometry":{"type":"axis","points":[[-14,-8],[26,-8]]}}`，把 3 换成实际编号，放进 operations 数组。先预演，确认影响两个部件再正式提交。轴穿过圆心时应返回 `REGENERATION_FAILED`，原工程保留。
 4. 手工绘制时，在草图工具栏选择“旋转轴 · 两点构造线”，依次选两点或输入两组坐标。虚线箭头表示方向。已打开桌面编辑器时请先完成或取消编辑，再由 MCP 接手。
 
 [12 步演示](p0-e07an/index.html) · [几何验算和边界](p0-e07an/verification.md)
+
+### 一张草图中用不同的构造线旋转
+
+检查 `cae_sketch_draw` 的图元类型包含 `construction_line`，且 `cae_part_revolve` 提供 `axis_entity_id`。E07AO 没有增加工具总数。下面这段可直接交给其他 AI。
+
+> 请先核对当前工程和编辑权限。在原生 XY 草图 Directions 中，画过原点的竖轴、通过 (0,−12) 的水平轴、经过 (0,−5) 且角度 −45° 的斜轴。在 (10,4) 画半径 2 的圆，在 (18,10) 画半径 3 的圆。识别三个候选轴编号，分别绕斜轴、水平轴和竖轴正转 180°。三个部件共用一张草图。回读每一项特征的轴编号和六个体域的体积。只预演上移水平线 4 mm，报告体积变化。不要保存或提交求解。
+
+1. 读取[示例输入](p0-e07ao/guides.json)。将 profile 加上四个公共字段调用 `cae_sketch_draw`。构造线可用 `{"type":"construction_line","origin":[0,-5],"angle_deg":-45}`，也可用 `{"type":"construction_line","points":[[-30,-12],[30,-12]]}`。两种格式二选一，角度从正 X 轴起算，逆时针为正。回读统一为两点形式，方向由首点指向次点。
+2. 读取 `construction_line_ids`，用 `cae_model_read` 的 `object_id` 定位草图，按 `sketch.entities` 的点坐标确认方向。候选编号是草图内的整数 `entity_id`，不要用数组位置或工程对象 ID。混用单条 `axis` 和普通构造线时也要选轴。
+3. 每次用原 `sketch_id` 和相应的 `axis_entity_id` 调 `cae_part_revolve`。多线漏选或传圆编号会返回 `REVOLUTION_FAILED`，编号非正整数返回 `INVALID_FIELD`。正式回执和特征的 `params.axis_entity_id` 都会记录所选轴。
+4. 用 `cae_sketch_edit` 的 replace 替换水平构造线，geometry 取示例 move。保持 `regenerate=true`，用 `dry_run=true` 预演。核对所有关联部件，只有水平件体积应改变。正式提交需新请求号和最新版本。将 cross 用作 geometry 会使水平轴穿过小圆，应整体回滚。
+
+[桌面选轴与 MCP 演示](p0-e07ao/index.html) · [逐项验算](p0-e07ao/verification.md)
 
 **AI 绘制后，桌面改尺寸，再交回 AI**
 

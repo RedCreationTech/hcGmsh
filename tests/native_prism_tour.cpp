@@ -12,6 +12,8 @@
 #include <QDialogButtonBox>
 #include <QMouseEvent>
 #include <QMessageBox>
+#include <QMenu>
+#include <QDoubleSpinBox>
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
@@ -109,7 +111,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -157,6 +159,247 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::Construction) {
+      QFile file(":/examples/mcp/guides.json");
+      check(file.open(QIODevice::ReadOnly), "missing guide inputs");
+      const auto data = QJsonDocument::fromJson(file.readAll()).object();
+      const QString turn = "cae_part_revolve", edit = "cae_sketch_edit";
+      auto read = [&](QString id) {
+        auto args = scope;
+        args["object_id"] = id;
+        auto rows = call("cae_model_read", args)["objects"].toArray();
+        check(rows.size() == 1 && rows.first().toObject()["object_id"] == id, "lost " + id);
+        return rows.first().toObject();
+      };
+      auto button = [&](QString name) {
+        auto b = findChild<QAbstractButton *>(name);
+        check(b && b->isVisible(), "missing button " + name);
+        pointer = mapFromGlobal(b->mapToGlobal(b->rect().center()));
+        hold(480);
+        b->click();
+        flush();
+      };
+      auto guide = [&](QString name) {
+        auto action = findChild<QAction *>("sketchGuide_" + name);
+        auto menu = action ? qobject_cast<QMenu *>(action->parent()) : nullptr;
+        check(menu && menu->parentWidget(), "missing guide menu " + name);
+        auto tool = menu->parentWidget();
+        menu->popup(tool->mapToGlobal(QPoint(tool->width(), 0)));
+        menu->setActiveAction(action);
+        flush();
+        pointer = mapFromGlobal(menu->mapToGlobal(menu->actionGeometry(action).center()));
+        hold(1050);
+        menu->hide();
+        action->trigger();
+        flush();
+      };
+      auto enter = [&](QString text) {
+        auto input = findChild<QLineEdit *>("sketchCoordinates");
+        check(input && input->isVisible(), "missing coordinates");
+        input->setText(text);
+        hold(650);
+        emit input->returnPressed();
+        flush();
+      };
+      mark("新建旋转部件，检查穿过原点的竖直构造线");
+      start_part_sketch("Oblique", {{"modeling_space","3D"},{"part_type","Deformable"},
+                        {"base_operation","Revolve"},{"base_shape","Solid"},{"approximate_size",60.}}, {});
+      flush();
+      check(active_sketch_doc_ && active_sketch_doc_->resolve_axis() == 1 &&
+                active_sketch_doc_->profile_count() == 0, "default Y axis");
+      hold(3200);
+      mark("展开构造线工具组，选择水平线并输入过点坐标");
+      guide("horizontal");
+      enter("0,-12");
+      check(active_sketch_doc_->entity_count() == 2, "horizontal guide");
+      hold(1900);
+      mark("先输入负四十五度，再指定斜线通过的点");
+      guide("angle");
+      enter("invalid");
+      check(active_sketch_doc_->entity_count() == 2, "invalid angle accepted");
+      enter("-45");
+      enter("0,-5");
+      check(active_sketch_doc_->entity_count() == 3 && active_sketch_doc_->resolve_axis() < 0,
+            "expected three guides");
+      hold(2000);
+      mark("画两个圆，完成后只允许点选构造线作为旋转轴");
+      button("stageTool_sketch-circle");
+      for (auto point : {"10,4", "12,4", "18,10", "21,10"}) enter(point);
+      button("sketchDone");
+      check(viewer_->sketch_tool() == SketchToolPickAxis && active_sketch_doc_->profile_count() == 2,
+            "missing axis selection");
+      auto pick = [&](double x, double y) {
+#ifdef GMP_ENABLE_VTK_VIEWER
+        auto surface = findChild<QWidget *>("sketchSurface");
+        auto r = viewer_->renderer_;
+        r->SetWorldPoint(x,y,0,1);
+        r->WorldToDisplay();
+        auto p = r->GetDisplayPoint();
+        auto size = viewer_->render_window_->GetSize();
+        QPoint local(qRound(p[0] * surface->width() / size[0]),
+                     qRound((size[1]-1-p[1]) * surface->height() / size[1]));
+        auto global = surface->mapToGlobal(local);
+        pointer = mapFromGlobal(global);
+        for (auto event : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+          QMouseEvent mouse(event, local, global, event == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                            event == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+          QApplication::sendEvent(surface, &mouse);
+          flush();
+          if (event == QEvent::MouseMove) hold(950);
+        }
+#endif
+      };
+      pick(12,4);
+      check(viewer_->sketch_tool() == SketchToolPickAxis, "accepted circle as axis");
+      hold(1200);
+      mark("取消选轴，保留草稿，再点完成并选择斜线");
+      button("sketchCancel");
+      check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 5, "lost draft");
+      button("sketchDone");
+      bool dialogOk = false;
+      QTimer gate;
+      gate.setSingleShot(true);
+      connect(&gate, &QTimer::timeout, this, [&] {
+        auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto angle = dialog->findChild<QDoubleSpinBox *>("extrudeDepth");
+        auto buttons = dialog->findChild<QDialogButtonBox *>();
+        if (!angle || !buttons) { dialog->reject(); return; }
+        angle->setValue(180);
+        dialogOk = true;
+        QTimer::singleShot(filming ? 1600 : 0, dialog, [buttons] {
+          buttons->button(QDialogButtonBox::Ok)->click();
+        });
+      });
+      gate.start(filming ? 1450 : 120);
+      pick(-14,9);
+      check(dialogOk && !active_sketch_doc_, "axis not picked or dialog did not open");
+      hold(2300);
+      auto key = [&](const char* kind) {
+        auto root = find_root_item(kind);
+        check(root && root->childCount() == 1, "wrong initial tree");
+        return model_tree_adapter_->id_for_item(root->child(0)).toString();
+      };
+      const auto sid = key("Sketches");
+      const QJsonObject tilted{{"part_id", key("Parts")}, {"feature_id", key("Features")}};
+      auto snapshot = [&] {
+        return QJsonObject{{"revision", call("cae_session_get", {})["model_revision"]},
+                           {"objects", call("cae_model_read", scope)["objects"]},
+                           {"mesh", viewer_->current_file()}, {"dirty", project_dirty_},
+                           {"files", QJsonArray::fromStringList(
+                               QDir(QFileInfo(project_path_).dir().filePath("features"))
+                                 .entryList(QDir::Files))}};
+      };
+      mark("接口回读三条构造线，拒绝漏选和误选圆的请求");
+      const auto entities = read(sid)["sketch"].toObject()["entities"].toArray();
+      check(entities.size() == 5, "lost sketch geometry");
+      for (int i = 0; i < 3; ++i)
+        check(entities[i].toObject()["type"] == "construction_line" &&
+                  entities[i].toObject()["entity_id"] == i+1, "guide identity");
+      const auto before = snapshot();
+      auto attempt = data["horizontal"].toObject();
+      attempt["sketch_id"] = sid;
+      write(turn, attempt, "REVOLUTION_FAILED");
+      attempt["axis_entity_id"] = 4;
+      write(turn, attempt, "REVOLUTION_FAILED");
+      attempt["axis_entity_id"] = 1.5;
+      write(turn, attempt, "INVALID_FIELD");
+      check(before == snapshot(), "invalid pick changed project");
+      hold(3300);
+      QMap<QString, QStringList> groups;
+      auto verify = [&](QJsonObject receipt, int axis, double low, double high) {
+        const auto pid = receipt["part_id"].toString();
+        auto feature = read(receipt["feature_id"].toString())["params"].toObject();
+        auto body = read(pid)["params"].toObject();
+        auto names = body["cell_groups"].toString().split(' ', Qt::SkipEmptyParts);
+        check(feature["axis_entity_id"] == axis && feature["sketch"] == read(sid)["name"] &&
+                  body["brep"] == feature["brep"] && names.size() == 2, "feature linkage");
+        if (!groups.contains(pid)) groups[pid] = names;
+        check(groups[pid] == names, "changed group names");
+        auto args = scope;
+        args["part_id"] = pid;
+        auto volumes = call("cae_part_faces", args)["cell_volumes"].toObject();
+        const double pi = std::acos(-1.);
+        const double a = volumes[names[0]].toDouble(), b = volumes[names[1]].toDouble();
+        check(volumes.size() == 2 && std::abs(a-4*pi*pi*low) < 1e-5 &&
+                  std::abs(b-9*pi*pi*high) < 1e-5,
+              QString("axis %1 wrong cell volumes %2 %3").arg(axis).arg(a).arg(b));
+        qInfo("E07AO PASS axis %d cell volumes %.8f %.8f", axis, a, b);
+      };
+      verify(tilted,3,19/std::sqrt(2.),33/std::sqrt(2.));
+      auto revolve = [&](QString name, int axis) {
+        auto args = data[name].toObject();
+        args["axis_entity_id"] = axis;
+        args["sketch_id"] = sid;
+        auto receipt = write(turn, args);
+        check(receipt["axis_entity_id"] == axis, "wrong axis receipt");
+        return receipt;
+      };
+      mark("在同一张草图选择水平轴，生成第二个部件");
+      const auto horizontal = revolve("horizontal", 2);
+      verify(horizontal,2,16,22);
+      hold(3300);
+      mark("再选默认竖轴，三个部件分别记录各自的旋转轴");
+      const auto vertical = revolve("vertical", 1);
+      verify(vertical,1,10,18);
+      check(find_root_item("Sketches")->childCount() == 1, "copied shared sketch");
+      hold(3300);
+      auto change = [&](QString which, int axis, bool preview, QString expected = {}) {
+        QJsonObject op{{"op","replace"},{"entity_id",axis},{"geometry",data[which]}};
+        return write(edit, {{"sketch_id",sid},{"operations",QJsonArray{op}},
+                            {"regenerate",true},{"dry_run",preview}}, expected);
+      };
+      mark("让水平轴穿过圆心，核对失败特征并回滚全部部件");
+      check(save_project(project_path_), "save guides");
+      const auto initial = snapshot();
+      const auto cross = change("cross",2,false,"REGENERATION_FAILED");
+      check(cross["failed_feature_id"] == horizontal["feature_id"],
+            "wrong failed feature " + QString::fromUtf8(QJsonDocument(cross).toJson()));
+      const auto afterFailure = snapshot();
+      for (const auto& field : initial.keys())
+        check(afterFailure[field] == initial[field], "axis failure changed " + field);
+      hold(2700);
+      mark("水平轴移动四毫米，预演再提交，另两件体积不变");
+      check(change("move",2,true)["regeneration"].toArray().size() == 3 && snapshot() == initial,
+            "preview changed project");
+      change("move",2,false);
+      verify(horizontal,2,12,18);
+      verify(vertical,1,10,18);
+      verify(tilted,3,19/std::sqrt(2.),33/std::sqrt(2.));
+      hold(3100);
+      mark("重开后将斜线改为负三十度，核对六个体域");
+      check(save_project(project_path_) && load_project(project_path_), "reopen guides");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      allow_model_writes_->setChecked(true);
+      verify(horizontal,2,12,18);
+      verify(vertical,1,10,18);
+      verify(tilted,3,19/std::sqrt(2.),33/std::sqrt(2.));
+      change("rotate",3,false);
+      verify(tilted,3,5+9*std::sqrt(3.)/2,9+15*std::sqrt(3.)/2);
+      verify(horizontal,2,12,18);
+      verify(vertical,1,10,18);
+      hold(3000);
+      mark("用接口绘制相同的构造线和双圆，检查候选编号");
+      auto sample = data["profile"].toObject();
+      sample["dry_run"] = true;
+      const auto original = snapshot();
+      auto trial = write(draw, sample);
+      check(original == snapshot() && trial["closed_loops"] == 2 &&
+                trial["open_or_branch_points"] == 0 &&
+                trial["construction_line_ids"].toArray() == QJsonArray{1,2,3} &&
+                !trial.contains("axis_entity_id"), "guide preview");
+      auto made = write(draw, data["profile"].toObject());
+      check(made["construction_line_ids"] == trial["construction_line_ids"], "guide IDs");
+      viewer_->set_sketch_size(64);
+      hold(3600);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "stdio shutdown");
+      qInfo("E07AO PASS MCP construction lines, desktop axis pick and cancel, three linked revolutions");
+      qInfo("native_construction_contract PASS");
+      return;
     }
     if (mode == NativeTour::SketchAxis) {
       QFile file(":/examples/mcp/axis.json");

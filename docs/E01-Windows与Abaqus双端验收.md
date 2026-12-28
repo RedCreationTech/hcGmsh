@@ -195,6 +195,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 157 | 按 [E07AL 双孔恢复](p0-e07al/verification.md) 将两个部件共同引用的上圆缩至 R1，先撤销再保留，重开后改回 R3。参见 [00:00.00～02:26.60](p0-e07al/index.html#E07AL-01)。 | Windows 核实两个失效切削编号和原因、MCP 拒绝漏选、撤销和自动恢复。Abaqus 对照 Undo Changes、Keep Changes、失败抑制与修复后的自动恢复，记录跨部件共享差异。 |
 | 158 | 按 [E07AM 三盘切削](p0-e07am/verification.md) 建立续钻、独立孔和联合切削，缩小两端，重开后逐端修复。参见 [00:00.00～01:17.85](p0-e07am/index.html#E07AM-01)。 | Windows 记录两项失败、四项抑制及非独立实例的实际外形。Abaqus 比较特征父子关系、联合切削的抑制和自动恢复范围，以及装配刷新行为。 |
 | 159 | 按 [E07AN 两点绘轴](p0-e07an/verification.md) 绘制斜轴，旋转两个截面，改变方向和轴位置，重开。参见 [00:00.00～01:10.25](p0-e07an/index.html#E07AN-01)。 | Windows 记录两档缩放下虚线、箭头、图标和坐标输入。Abaqus 核对构造线选择、跨轴拒绝、正反方向、体积和重心符号。 |
+| 160 | 按 [E07AO 构造线组](p0-e07ao/verification.md) 添加水平线和 −45° 构造线，取消后重选斜线。参见 [00:00.00～01:24.15](p0-e07ao/index.html#E07AO-01)。 | Windows 核对两档缩放下的工具组、负角输入、悬停和拾取。Abaqus 对照默认竖轴、选线顺序和对话框，分别核对三轴、两个圆的体积。 |
 
 ## 3　交付记录
 
@@ -202,4 +203,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～159 逐行复制 | | | | 待验 |
+| 01～160 逐行复制 | | | | 待验 |

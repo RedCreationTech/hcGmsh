@@ -75,7 +75,11 @@ enum SketchTool {
   SketchToolMove = 6,          // 默认移动完整图形；Alt/Option 移动子图元
   SketchToolTrim = 7,
   SketchToolSpline = 8,
-  SketchToolAxis = 9
+  SketchToolAxis = 9,
+  SketchToolHorizontalGuide = 10,
+  SketchToolVerticalGuide = 11,
+  SketchToolAngledGuide = 12,
+  SketchToolPickAxis = 13
 };
 
 class SketchViewport;
@@ -182,6 +186,7 @@ signals:
   void viewportSourceChanging();
   void resultGeometryReady();
   void sketch_finish_requested();
+  void sketch_axis_picked(int id);
   void sketch_save_as_requested(const QString& name);
   void sketch_retrieve_requested();
   void sketch_conflict(const QList<int>& ids, const QString& reason);
@@ -328,6 +333,8 @@ signals:
   QString sketch_snap_label_;
   double sketch_snap_grid() const;
   double sketch_grid_ = 5;
+  double sketch_guide_degrees_ = 0.;
+  bool sketch_guide_ready_ = false;
   int sketch_chain_first_ = -1;
   SketchPoint2d sketch_chain_start_{};
   int sketch_stage_ = 0;                  // 绘制进度: 0=待首点 1/2=已定锚点
