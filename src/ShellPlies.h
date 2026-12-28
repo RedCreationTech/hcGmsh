@@ -113,11 +113,23 @@ using Frames = QMap<QString, QVariantMap>;
 inline QString frameName(const QVariantMap &v) {
   return v.value("orientation").toMap().value("name").toString();
 }
+inline bool polarSystem(const QString &system) {
+  return system == "CYLINDRICAL" || system == "SPHERICAL";
+}
+inline QString systemLabel(const QString &system) {
+  if (system == "CYLINDRICAL")
+    return "柱面";
+  if (system == "SPHERICAL")
+    return "球面";
+  return "直角";
+}
 inline QString frameError(const QVariantMap &frame) {
   if (!element_thickness::validName(frame.value("name").toString()))
     return "请填写有效的坐标系名称";
-  if (frame.value("system") != "RECTANGULAR")
-    return "仅支持直角坐标系";
+  const auto system = frame.value("system").toString();
+  const bool polar = polarSystem(system);
+  if (!polar && system != "RECTANGULAR")
+    return "不支持的坐标系类型";
   bool ok = false;
   auto axis = frame.value("normal_axis").toString().toInt(&ok);
   if (!ok || axis < 1 || axis > 3)
@@ -125,13 +137,20 @@ inline QString frameError(const QVariantMap &frame) {
   if (!element_thickness::validScalar(frame.value("rotation"), true))
     return "旋转角必须为有限数";
   const auto values = frame.value("points").toList();
-  if (values.size() != 9)
-    return "请指定 A、B 和原点 C";
-  std::array<double, 9> points;
-  for (int i = 0; i < 9; ++i) {
+  if (values.size() != (polar ? 6 : 9))
+    return polar ? "请指定极轴上的 A、B 两点" : "请指定 A、B 和原点 C";
+  std::array<double, 9> points{};
+  for (int i = 0; i < values.size(); ++i) {
     points[i] = values.at(i).toDouble(&ok);
     if (!ok || !std::isfinite(points[i]))
       return "坐标必须为有限数";
+  }
+  if (polar) {
+    double length = std::hypot(points[3] - points[0], points[4] - points[1],
+                               points[5] - points[2]);
+    if (!std::isfinite(length) || length <= 0)
+      return "极轴两点不能重合，坐标差必须有限";
+    return {};
   }
   for (int i : {0, 3}) {
     for (int j = 0; j < 3; ++j)
@@ -201,7 +220,7 @@ inline QStringList frameCards(const Frames &frames,
     for (const auto &x : frame.value("points").toList())
       xyz << number(x);
     result << "*Orientation, name=" + frame.value("name").toString() +
-                  ", system=RECTANGULAR"
+                  ", system=" + frame.value("system").toString()
            << xyz.join(", ")
            << frame.value("normal_axis").toString() + ", " +
                   number(frame.value("rotation"));

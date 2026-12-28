@@ -394,6 +394,28 @@ class CompositeShellEditor final : public QTabWidget {
   ShellIntegrationMethod *method;
   ThicknessEditor *distribution;
 
+  // Resolve only the selected element and ply, on demand. The mesh owner
+  // supplies the geometric basis so the editor never retains VTK objects.
+  std::function<QString(int, const QVariantMap &, double)> sample;
+  QLabel *directions = new QLabel;
+  void showDirections() {
+    directions->clear();
+    const auto element = location->currentData(Qt::UserRole + 1).toString();
+    const int i = preview->currentRow();
+    if (i < 0 || element.isEmpty() || !preview->item(i, 0))
+      return;
+    const auto ply = preview->item(i, 0)->data(Qt::UserRole).toMap();
+    const auto frame = ply.value("orientation", base).toMap();
+    if (frame.isEmpty())
+      return;
+    const auto relative = ply.contains("orientation")
+                              ? 0.
+                              : element_thickness::at(ply, element, true);
+    directions->setText(
+        preview->item(i, 0)->text() + " · " +
+        shell_plies::systemLabel(frame.value("system").toString()) + " · " +
+        sample(element.toInt(), frame, relative));
+  }
   shell_plies::Frames frames;
   QVariantMap base;
   QPushButton *basePicker = new QPushButton;
@@ -404,6 +426,11 @@ class CompositeShellEditor final : public QTabWidget {
                                  .arg(frame.value("normal_axis").toInt());
   }
   void showBase() {
+    basePicker->setToolTip(
+        base.isEmpty()
+            ? "默认壳面方向"
+            : shell_plies::systemLabel(base.value("system").toString()) +
+                  " · " + frameLabel(base));
     basePicker->setText(
         base.isEmpty()
             ? "默认方向…"
@@ -416,7 +443,11 @@ class CompositeShellEditor final : public QTabWidget {
     cell->setFlags(cell->flags() & ~Qt::ItemIsEditable);
     cell->setData(Qt::UserRole, frame);
     cell->setText(frameLabel(frame));
-    cell->setToolTip(frameLabel(frame) + " · 右键编辑坐标系或方向");
+    cell->setToolTip((frame.isEmpty() ? QString{}
+                                      : shell_plies::systemLabel(
+                                            frame.value("system").toString()) +
+                                            " · ") +
+                     frameLabel(frame) + " · 右键编辑坐标系或方向");
   }
   QString unusedName() const {
     for (int n = 1;; ++n) {
@@ -461,6 +492,8 @@ class CompositeShellEditor final : public QTabWidget {
     for (auto it = frames.cbegin(); it != frames.cend(); ++it)
       source->addItem(it.value().value("name").toString(), it.key());
     source->addItem("新建直角坐标系…", "+");
+    source->addItem("新建柱面坐标系…", "+CYLINDRICAL");
+    source->addItem("新建球面坐标系…", "+SPHERICAL");
     source->setCurrentIndex(
         qMax(0, source->findData(current.value("name").toString().toUpper())));
     form->addRow("坐标系", source);
@@ -490,19 +523,39 @@ class CompositeShellEditor final : public QTabWidget {
     note->setStyleSheet("color:#ad341a");
     form->addRow(note);
     form->addRow(new QLabel("修改已有方向的轴或角度时将创建独立副本。"));
+    auto selectedSystem = [=] {
+      const auto key = source->currentData().toString();
+      if (key.startsWith('+') && key.size() > 1)
+        return key.mid(1);
+      return frames.value(key).value("system", "RECTANGULAR").toString();
+    };
     auto sync = [=] {
       note->clear();
       const auto key = source->currentData().toString();
       const auto frame = frames.value(key);
-      const bool create = key == "+";
+      const bool create = key.startsWith('+');
+      const auto system = selectedSystem();
+      const bool polar = shell_plies::polarSystem(system);
+      const bool sphere = system == "SPHERICAL";
+      form->setRowVisible(points[2], !polar);
+      qobject_cast<QLabel *>(form->labelForField(points[0]))
+          ->setText(polar ? (sphere ? "球心 A" : "轴上点 A") : prompts[0]);
+      qobject_cast<QLabel *>(form->labelForField(points[1]))
+          ->setText(polar ? "极轴点 B" : prompts[1]);
+      axis->setItemText(0, polar ? "轴 1 · 径向" : "轴 1");
+      axis->setItemText(1, polar ? "轴 2 · 环向" : "轴 2");
+      axis->setItemText(2, polar ? (sphere ? "轴 3 · 子午向" : "轴 3 · 轴向")
+                                 : "轴 3");
       label->setReadOnly(!create);
       label->setEnabled(!key.isEmpty());
       label->setText(create ? unusedName() : frame.value("name").toString());
       auto xyz =
           frame
-              .value("points", QVariantList{1., 0., 0., 0., 1., 0., 0., 0., 0.})
+              .value("points",
+                     polar ? QVariantList{0., 0., 0., 0., 0., 1.}
+                           : QVariantList{1., 0., 0., 0., 1., 0., 0., 0., 0.})
               .toList();
-      for (int i = 0; i < 3; ++i) {
+      for (int i = 0; i < (polar ? 2 : 3); ++i) {
         QStringList triple;
         for (int j = 0; j < 3; ++j)
           triple << QString::number(xyz.at(i * 3 + j).toDouble(), 'g',
@@ -511,7 +564,8 @@ class CompositeShellEditor final : public QTabWidget {
         points[i]->setReadOnly(!create);
         points[i]->setEnabled(!key.isEmpty());
       }
-      axis->setCurrentIndex(frame.value("normal_axis", 3).toInt() - 1);
+      axis->setCurrentIndex(frame.value("normal_axis", polar ? 1 : 3).toInt() -
+                            1);
       axis->setEnabled(!key.isEmpty());
       const auto previous =
           overall ? QString("0") : table->item(row, 2)->text();
@@ -551,14 +605,17 @@ class CompositeShellEditor final : public QTabWidget {
           return;
         }
         const auto name = label->text().trimmed();
-        if (key == "+" && (frames.contains(name.toUpper()) ||
-                           !distribution->field(name.toUpper()).empty())) {
+        if (key.startsWith('+') &&
+            (frames.contains(name.toUpper()) ||
+             !distribution->field(name.toUpper()).empty())) {
           note->setText("名称已存在");
           label->setFocus();
           return;
         }
         QVariantList xyz;
-        for (auto box : points) {
+        const auto system = selectedSystem();
+        for (int i = 0; i < (shell_plies::polarSystem(system) ? 2 : 3); ++i) {
+          auto box = points[i];
           const auto parts = box->text().split(',');
           if (parts.size() != 3) {
             note->setText("请按 X, Y, Z 输入三个坐标");
@@ -575,7 +632,7 @@ class CompositeShellEditor final : public QTabWidget {
           }
         }
         frame = {{"name", name},
-                 {"system", "RECTANGULAR"},
+                 {"system", system},
                  {"points", xyz},
                  {"normal_axis", axis->currentIndex() + 1},
                  {"rotation", angle->text().toDouble()}};
@@ -684,6 +741,10 @@ class CompositeShellEditor final : public QTabWidget {
                               .arg(total, 0, 'g', 12)
                         : why);
     status->setStyleSheet(why.isEmpty() ? "color:#12664f" : "color:#ab381c");
+    const int selectedRow = preview->currentRow();
+    QSignalBlocker previewGuard(preview);
+    directions->clear();
+    directions->hide();
     preview->setRowCount(0);
     if (!why.isEmpty() || currentIndex() != 1)
       return;
@@ -726,18 +787,31 @@ class CompositeShellEditor final : public QTabWidget {
         item->setBackground(mirrored ? QColor("#e4f1fb") : QColor("#ecf7f0"));
         preview->setItem(row, col++, item);
       }
+      preview->item(row, 0)->setData(Qt::UserRole, ply);
       preview->setVerticalHeaderItem(
           row, new QTableWidgetItem(QString::number(i + 1)));
       z = top;
     }
+    if (!element.isEmpty() &&
+        (!base.isEmpty() ||
+         std::any_of(plies.cbegin(), plies.cend(), [](const auto &p) {
+           return p.toMap().contains("orientation");
+         }))) {
+      directions->show();
+      preview->setCurrentCell(
+          selectedRow >= 0 && selectedRow < count ? selectedRow : count - 1, 0);
+      showDirections();
+    }
   }
 
 public:
-  CompositeShellEditor(QStringList names, const QVariantMap &original,
-                       const QString &title, ShellIntegrationMethod *mode,
-                       ThicknessEditor *field,
-                       const shell_plies::Frames &library)
-      : materials(names), method(mode), distribution(field), frames(library),
+  CompositeShellEditor(
+      QStringList names, const QVariantMap &original, const QString &title,
+      ShellIntegrationMethod *mode, ThicknessEditor *field,
+      const shell_plies::Frames &library,
+      std::function<QString(int, const QVariantMap &, double)> probe)
+      : materials(names), method(mode), distribution(field),
+        sample(std::move(probe)), frames(library),
         base(original.value("orientation").toMap()) {
     setObjectName("compositeShellTabs");
     auto page = new QWidget;
@@ -875,6 +949,14 @@ public:
     location->setObjectName("stackThicknessNode");
     list->addWidget(location);
     list->addWidget(preview);
+    directions->setObjectName("plyMaterialAxes");
+    directions->setTextFormat(Qt::PlainText);
+    directions->setWordWrap(true);
+    directions->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    directions->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    list->addWidget(directions);
+    connect(preview, &QTableWidget::currentCellChanged, this,
+            [this] { showDirections(); });
     addTab(stack, "铺层堆叠");
     sym->setChecked(original.value("symmetric").toBool());
     (original.value("section_integration") == "GAUSS" ? gauss : simpson)
@@ -895,19 +977,27 @@ public:
         const auto field = distribution->localThickness();
         const auto rows = values().value("plies").toList();
         const bool variable = element_thickness::variablePlies(rows);
+        const bool byElement =
+            variable || !base.isEmpty() ||
+            std::any_of(rows.cbegin(), rows.cend(), [](const auto &p) {
+              return p.toMap().contains("orientation");
+            });
         const bool nodal =
             distribution->distributed() && !distribution->element();
         location->addItem(variable ? "基准铺层（场默认值）" : "基准铺层");
         auto show = [&](QString label, QString element, double t) {
-          if (!t)
+          if (!t) {
             for (const auto &row : rows)
               t += element_thickness::at(row.toMap(), element);
+            if (sym->isChecked())
+              t *= 2;
+          }
           location->addItem(label + QString(" · 总厚度 %1").arg(t, 0, 'g', 12),
                             t);
           location->setItemData(location->count() - 1, element,
                                 Qt::UserRole + 1);
         };
-        if (variable && nodal) {
+        if (byElement && nodal) {
           auto cells = distribution->connectivity();
           for (auto it = cells.cbegin(); it != cells.cend(); ++it)
             for (int node : it.value())
@@ -917,7 +1007,7 @@ public:
                      field.value(QString::number(node)).toDouble());
         } else {
           QList<int> ids;
-          if (variable && !distribution->distributed())
+          if (byElement && !distribution->distributed())
             ids = distribution->elementIds();
           else
             for (auto it = field.cbegin(); it != field.cend(); ++it)

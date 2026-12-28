@@ -474,14 +474,17 @@ struct InpProperties {
               result.orientations.contains(activeOrientation))
             return fail("坐标系名称无效或重复");
           if (!options.empty() ||
-              (!system.isEmpty() && system != "RECTANGULAR") ||
+              (!system.isEmpty() && system != "RECTANGULAR" &&
+               !shell_plies::polarSystem(system)) ||
               (!def.isEmpty() && def != "COORDINATES"))
-            return fail("仅支持按坐标定义的直角坐标系");
-          result.orientations.insert(activeOrientation,
-                                     QVariantMap{{"name", label},
-                                                 {"system", "RECTANGULAR"},
-                                                 {"normal_axis", 1},
-                                                 {"rotation", 0.}});
+            return fail("仅支持按坐标定义的直角、柱面或球面坐标系");
+          result.orientations.insert(
+              activeOrientation,
+              QVariantMap{{"name", label},
+                          {"system",
+                           system.isEmpty() ? QString("RECTANGULAR") : system},
+                          {"normal_axis", 1},
+                          {"rotation", 0.}});
           directionLines = 0;
           current.clear();
         } else if (card == "*DISTRIBUTIONTABLE") {
@@ -627,6 +630,10 @@ struct InpProperties {
         while (!parts.empty() && parts.last().isEmpty())
           parts.removeLast();
         if (directionLines == 0) {
+          const bool polar =
+              shell_plies::polarSystem(frame.value("system").toString());
+          if (polar && parts.size() != 6)
+            return fail("柱面或球面方向只接受极轴两点的六个坐标");
           if (parts.size() != 6 && parts.size() != 9)
             return fail("直角坐标系需要 A、B 两点和可选原点 C");
           QVariantList values;
@@ -635,7 +642,7 @@ struct InpProperties {
               return fail("坐标必须为有限数");
             values << x.toDouble();
           }
-          if (values.size() == 6)
+          if (!polar && values.size() == 6)
             values << 0. << 0. << 0.;
           frame["points"] = values;
         } else if (directionLines == 1) {

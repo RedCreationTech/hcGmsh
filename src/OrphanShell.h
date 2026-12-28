@@ -99,6 +99,29 @@ struct OrphanShell {
     return QString::fromLatin1(
         QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
   }
+  static gp_Vec surfaceNormal(vtkUnstructuredGrid *grid, vtkGenericCell *cell,
+                              const double *uv) {
+    const auto n = cell->GetNumberOfPoints();
+    check(cell->GetCellDimension() == 2 && n >= 3 && n <= 9,
+          "不支持的壳面插值类型");
+
+    double d[18] = {};
+    cell->InterpolateDerivs(uv, d);
+    gp_Vec u(0, 0, 0), v(0, 0, 0);
+    double origin[3];
+    grid->GetPoint(cell->GetPointId(0), origin);
+    for (int j = 1; j < n; ++j) {
+      double p[3];
+      grid->GetPoint(cell->GetPointId(j), p);
+      gp_Vec q(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]);
+      u += q * d[j];
+      v += q * d[n + j];
+    }
+    auto normal = u.Crossed(v);
+    check(normal.Magnitude() > 1e-12 * u.Magnitude() * v.Magnitude(),
+          "单元中心或边中点退化，请先修复网格");
+    return normal.Normalized();
+  }
   void load(vtkUnstructuredGrid *grid, const QVariantMap &mesh) {
     const auto types =
         QJsonDocument::fromJson(mesh["inp_shell_types"].toByteArray()).object();
@@ -142,22 +165,7 @@ struct OrphanShell {
       // Reference alignment uses the face center. Angle propagation uses
       // the tangents at the common edge midpoint, even for a bowed element.
       auto normalAt = [&](const double *uv) {
-        double d[18] = {};
-        cell->InterpolateDerivs(uv, d);
-        gp_Vec u(0, 0, 0), v(0, 0, 0);
-        double origin[3];
-        grid->GetPoint(face.nodes.first(), origin);
-        for (int j = 1; j < n; ++j) {
-          double p[3];
-          grid->GetPoint(face.nodes[j], p);
-          gp_Vec q(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]);
-          u += q * d[j];
-          v += q * d[n + j];
-        }
-        auto normal = u.Crossed(v);
-        check(normal.Magnitude() > 1e-12 * u.Magnitude() * v.Magnitude(),
-              "单元中心或边中点退化，请先修复网格");
-        return normal.Normalized();
+        return surfaceNormal(grid, cell, uv);
       };
       double center[3];
       cell->GetParametricCenter(center);

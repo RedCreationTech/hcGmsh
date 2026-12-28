@@ -109,7 +109,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool plyField = batchB == 75 || rotationField;
   const bool byElement = batchB == 74 || plyField;
   const bool beforeShell = batchB == 72 || nodalShell || byElement;
-  const bool plyCsys=batchB==77;
+  const bool polarPly = batchB == 78;
+  const bool plyCsys = batchB == 77 || polarPly;
   const bool laminate = batchB == 71 || beforeShell || plyCsys;
   const bool mixedProps = batchB == 70 || laminate;
   const bool narrowPick = batchB == 68, equalDepth = batchB == 69;
@@ -327,6 +328,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             : byElement                   ? "E07BX"
                             : nodalShell                  ? "E07BW"
                             : beforeShell                 ? "E07BV"
+                            : polarPly                    ? "E07CB"
                             : plyCsys                     ? "E07CA"
                             : laminate                    ? "E07BU"
                             : mixedProps                  ? "E07BT"
@@ -2934,7 +2936,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "*Orientation,name=Warp,definition=coordinates\n1,1,0,-1,1,0\n3,"
               "15\n";
         }
-        const auto batchName = plyCsys         ? "E07CA"
+        if (polarPly)
+          deck.replace("*Orientation,name=Warp,definition=coordinates\n1,1,0,-"
+                       "1,1,0\n3,15\n",
+                       "*Orientation,name=Warp,system=cylindrical\n-35,5,0,-35,"
+                       "5,20\n3,15\n");
+        const auto batchName = polarPly        ? "E07CB"
+                               : plyCsys       ? "E07CA"
                                : rotationField ? "E07BZ"
                                : plyField      ? "E07BY"
                                : byElement     ? "E07BX"
@@ -2949,6 +2957,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                                       : byElement   ? "Gauge.inp"
                                       : nodalShell  ? "Taper.inp"
                                       : beforeShell ? "Before.inp"
+                                      : polarPly    ? "PolarPly.inp"
                                       : plyCsys     ? "PlyAxes.inp"
                                       : laminate    ? "StackTest.inp"
                                       : mixedProps  ? "LaminateTest.inp"
@@ -2964,6 +2973,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
              : byElement   ? "导入具名单元厚度场，检查集合与单元覆盖"
              : nodalShell  ? "导入节点集与插值定义的变厚度壳"
              : beforeShell ? "导入复合壳与均质壳，比较两种积分时机"
+             : polarPly    ? "导入带柱面外层的复合壳"
              : plyCsys     ? "导入带铺层基准与单层命名方向的复合壳"
              : laminate    ? "导入两层复合壳与相邻实体、膜单元"
              : mixedProps  ? "导入含实体、壳和膜截面的独立网格"
@@ -2987,7 +2997,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             ->toPlainText();
           if (plyCsys)
             check(report.contains("铺层方向 Panel") &&
-                      report.contains("层 Outer 方向 Warp（轴 3，15°）"),
+                      report.contains("层 Outer 方向 Warp（轴 3，15°）") &&
+                      (!polarPly || report.contains("15°） · 柱面")),
                   report);
           if (rotationField)
             check(report.contains("层 Outer 旋转角场 OuterSpin（默认 0°）"),
@@ -3162,10 +3173,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         outer["name"] == "Warp" &&
                         outer["rotation"].toDouble() == 15,
                     "base and outer direction");
+              if (polarPly) {
+                check(outer["system"] == "CYLINDRICAL" &&
+                          outer["points"].toArray() ==
+                              QJsonArray{-35, 5, 0, -35, 5, 20},
+                      "cylindrical frame");
+                if (edited)
+                  check(inner["system"] == "SPHERICAL", "spherical frame");
+              }
               if (edited)
                 check(inner["name"] == "Weft" &&
                           inner["points"].toArray() ==
-                              QJsonArray{11, 1, 0, 10, 1, 1, 10, 1, 0} &&
+                              (polarPly ? QJsonArray{-28, 1, 10, -28, 0, 10}
+                                        : QJsonArray{11, 1, 0, 10, 1, 1, 10, 1,
+                                                     0}) &&
                           inner["normal_axis"].toInt() == 2 &&
                           inner["rotation"].toDouble() == -20 &&
                           !plies.at(2).toObject().contains("orientation"),
@@ -3212,6 +3233,45 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       g.element_count == (g.name == "FILM" ? 2 : 1),
                   "group dimension or count " + g.name);
           }
+        };
+        auto checkMaterialAxes = [&](bool reversed) {
+          mark(reversed ? "反转后核对外层，第二方向反号"
+                        : "选择二十一号单元，核对柱面外层材料方向");
+          select("stackThicknessNode", 1);
+          check(combo("stackThicknessNode")
+                    ->currentText()
+                    .contains("单元 21 · 总厚度 1.75"),
+                "symmetric height");
+          auto stack = qobject_cast<QTableWidget *>(widget("plyStack"));
+          auto inspect = [&](int row, QString first, QString second) {
+            auto cell = stack->item(row, 0);
+            stack->scrollToItem(cell);
+            wait(230);
+            click(stack->viewport(), stack->visualItemRect(cell).center());
+            wait(830);
+            auto axes =
+                qobject_cast<QLabel *>(widget("plyMaterialAxes"))->text();
+            qInfo().noquote() << "E07CB axes" << (reversed ? "after" : "before")
+                              << axes.simplified();
+            check(axes.startsWith(cell->text()) &&
+                      axes.contains("单元 21 中心 (-25, 5, 10)") &&
+                      axes.contains("方向 1 (" + first + ", 0.0000)") &&
+                      axes.contains("方向 2 (" + second + ", 0.0000)"),
+                  "projected axes " + axes);
+            wait(900);
+          };
+          inspect(5, "0.9659, 0.2588",
+                  reversed ? "0.2588, -0.9659" : "-0.2588, 0.9659");
+          mark(reversed ? "重导后检查球面层的两条材料轴"
+                        : "检查球面内层，第二轴为环向");
+          // Axis 3 = radial (0.6, 0.8, 0) cross circumferential (+Z).
+          // Rotate (0.8, -0.6, 0) by -20 degrees about axis 2.
+          inspect(4, "0.5465, -0.8374",
+                  reversed ? "-0.8374, -0.5465" : "0.8374, 0.5465");
+          mark(reversed ? "反向法向下，相对角变换后为五十度"
+                        : "相对铺层基准转负四十五度，合成负四十度");
+          inspect(3, reversed ? "0.6428, 0.7660" : "0.7660, -0.6428",
+                  reversed ? "0.7660, -0.6428" : "0.6428, 0.7660");
         };
         if (mixedProps) {
           verifySections(1.25, 7);
@@ -3633,24 +3693,66 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         t->item(0, 5)->text() == "Warp · 3" &&
                         t->item(1, 5)->text().startsWith("PlyCSYS-"),
                     "shared rotation isolation");
-              mark("新建内层直角坐标系，原点移动到十、一、零");
+              if (polarPly) {
+                mark("临时新建穿过单元中心的柱面极轴");
+                context(1, "editPlyOrientation");
+                select("plyCsysSource",
+                       combo("plyCsysSource")->findData("+CYLINDRICAL"));
+                field("plyCsysName", "Pole");
+                field("plyCsysPoint0", "-25,5,0");
+                field("plyCsysPoint1", "-25,5,1");
+                select("plyCsysAxis", 2);
+                wait(750);
+                button("plyCsysOk");
+                mark("单元中心在极轴上，环向不唯一");
+                auto tabs =
+                    qobject_cast<QTabWidget *>(widget("compositeShellTabs"));
+                auto bar = tabs->tabBar();
+                click(bar, bar->tabRect(1).center());
+                wait(520);
+                select("stackThicknessNode", 1);
+                auto stack = qobject_cast<QTableWidget *>(widget("plyStack"));
+                click(stack->viewport(),
+                      stack->visualItemRect(stack->item(0, 0)).center());
+                wait(1200);
+                auto message =
+                    qobject_cast<QLabel *>(widget("plyMaterialAxes"))->text();
+                check(message.contains("极轴上") && !message.contains("方向 1"),
+                      "undefined pole " + message);
+                qInfo().noquote() << "E07CB pole" << message;
+                click(bar, bar->tabRect(0).center());
+                wait(520);
+              }
+              mark(polarPly ? "新建球面方向，输入球心和极轴点"
+                            : "新建内层直角坐标系，原点移动到十、一、零");
               context(1, "editPlyOrientation");
-              select("plyCsysSource", combo("plyCsysSource")->findData("+"));
+              select("plyCsysSource",
+                     combo("plyCsysSource")
+                         ->findData(polarPly ? "+SPHERICAL" : "+"));
               field("plyCsysName", "Weft");
-              field("plyCsysPoint2", "10, 1, 0");
-              field("plyCsysPoint0", "11, 1, 0");
-              field("plyCsysPoint1", "12, 1, 0");
+              if (!polarPly)
+                field("plyCsysPoint2", "10, 1, 0");
+              else
+                check(!combo("plyCsysSource")
+                           ->window()
+                           ->findChild<QLineEdit *>("plyCsysPoint2")
+                           ->isVisible(),
+                      "no third point");
+              field("plyCsysPoint0", polarPly ? "-28, 1, 10" : "11, 1, 0");
+              field("plyCsysPoint1", polarPly ? "-28, 1, 10" : "12, 1, 0");
               wait(1160);
-              mark("三点共线时拦截，保持截面草稿");
+              mark(polarPly ? "球心与极轴点重合，保持草稿"
+                            : "三点共线时拦截，保持截面草稿");
               button("plyCsysOk");
               check(qobject_cast<QLabel *>(widget("plyCsysError"))
                             ->text()
-                            .contains("共线") &&
+                            .contains(polarPly ? "重合" : "共线") &&
                         model_session_.revision() == revision,
                     "collinear rejected");
               wait(1150);
-              mark("修正平面点，选择第二轴和负二十度");
-              field("plyCsysPoint1", "10, 1, 1");
+              mark(polarPly ? "修正极轴点，选择环向轴和负二十度"
+                            : "修正平面点，选择第二轴和负二十度");
+              field("plyCsysPoint1", polarPly ? "-28, 0, 10" : "10, 1, 1");
               select("plyCsysAxis", 1);
               field("plyCsysRotation", "-20");
               check(qobject_cast<QLabel *>(widget("plyCsysError"))
@@ -3731,6 +3833,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         view->item(2, 5)->text() == "Panel · 3" &&
                         view->item(4, 2)->text() == "-20",
                     "stack axes");
+            if (polarPly)
+              checkMaterialAxes(false);
             button("sectionOk");
             wait(830);
             check(model_session_.revision() == revision + 1, "stack revision");
@@ -4167,17 +4271,26 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                              bytes.contains(
                                  "*Shell General Section, elset=BACK, "
                                  "material=Alloy, BENDING ONLY\n0.625\n")
-                   : plyCsys ? bytes.contains(
-                                   "*Shell Section, elset=SKIN, composite, "
-                                   "orientation=Panel, symmetric, section "
-                                   "integration=GAUSS, layup=Shield\n0.25, 2, "
-                                   "Alloy, Warp, Outer\n0.5, 2, Foil, Weft, "
-                                   "Inner\n0.125, 4, Alloy, -45, Bond\n") &&
-                                   bytes.count("*Orientation,") == 3 &&
-                                   bytes.contains(
-                                       "name=Weft, system=RECTANGULAR\n11, 1, "
-                                       "0, 10, 1, 1, 10, 1, 0\n2, -20\n") &&
-                                   !bytes.contains("PlyCSYS-")
+                   : plyCsys
+                       ? bytes.contains(
+                             "*Shell Section, elset=SKIN, composite, "
+                             "orientation=Panel, symmetric, section "
+                             "integration=GAUSS, layup=Shield\n0.25, 2, "
+                             "Alloy, Warp, Outer\n0.5, 2, Foil, Weft, "
+                             "Inner\n0.125, 4, Alloy, -45, Bond\n") &&
+                             bytes.count("*Orientation,") == 3 &&
+                             (polarPly
+                                  ? bytes.contains(
+                                        "name=Warp, system=CYLINDRICAL\n-35, "
+                                        "5, 0, -35, 5, 20\n3, 15\n") &&
+                                        bytes.contains(
+                                            "name=Weft, system=SPHERICAL\n-28, "
+                                            "1, 10, -28, 0, 10\n2, -20\n") &&
+                                        !bytes.contains("name=Pole,")
+                                  : bytes.contains(
+                                        "name=Weft, system=RECTANGULAR\n11, 1, "
+                                        "0, 10, 1, 1, 10, 1, 0\n2, -20\n")) &&
+                             !bytes.contains("PlyCSYS-")
                    : laminate
                        ? bytes.contains(
                              "*Shell Section, elset=SKIN, composite, "
@@ -4250,6 +4363,22 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           button("inpModelOk");
           wait(1150);
           verifySections(1.75, 9);
+          if (polarPly) {
+            check(report.contains("-20°） · 球面") &&
+                      report.contains("15°） · 柱面"),
+                  report);
+            module_tabs_->setCurrentIndex(2);
+            model_tree_->setCurrentItem(section("Skin"));
+            findChild<QAction *>("editSection")->trigger();
+            wait(1050);
+            auto bar = qobject_cast<QTabWidget *>(widget("compositeShellTabs"))
+                           ->tabBar();
+            click(bar, bar->tabRect(1).center());
+            wait(560);
+            checkMaterialAxes(true);
+            button("sectionOkCancel");
+            wait(700);
+          }
           if (beforeShell) {
             mark("重导后打开复合壳，检查分析前与铺层均化");
             module_tabs_->setCurrentIndex(2);
@@ -4354,6 +4483,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             check(model_session_.revision() == rev &&
                       find_root_item("Sections")->childCount() == 3,
                   "cancel stack");
+            if (polarPly) {
+              qInfo("E07CB PASS cylindrical and spherical, pole, symmetry, "
+                    "projected axes before and after reversal, reimport");
+              mcpCheck();
+              qInfo("part_ui_e07_ply_polar PASS");
+              return;
+            }
             if (plyCsys) {
               qInfo("E07CA PASS base axis, named ply, reference isolation, "
                     "invalid points, integration guard, mirror, reversal, "

@@ -328,7 +328,7 @@ QJsonObject McpServer::handle_tools_list() {
       "独立壳及 M3D 膜网格（含混合实体网格）按 kind=Parts 读取 shell_normal_reversed，键为单元编号，与导入方向相反时值为 true。按 kind=Mesh 核对 inp_shell_types、inp_sets 和 inp_mesh_hash。混合集合保留实体编号，inp_shell_types 只列壳与膜。"
       "按 kind=Sections 核对均质截面的 type、block、material、thickness（网格长度单位）和壳的 integration_points（辛普森）。源应力及密度单位见 Mesh 的 inp_stress_unit、inp_density_unit。"
       "复合壳的材料按 plies 数组逐层读取，自底面起，含 material、thickness、angle、integration_points、name。symmetric 表示追加反序镜像，thickness 顶层值为全厚，section_integration 表示积分规则，layup 为铺层名。"
-      "Sections.orientation 是整体铺层方向，plies[i].orientation 是可选的独立命名方向。system=RECTANGULAR，points 是 A、B、原点 C 的九个坐标，normal_axis 为 1、2 或 3，rotation 为度，命名层的 angle 与其相同，不重复相加。"
+      "Sections.orientation 是整体铺层方向，plies[i].orientation 是可选的独立命名方向。system=RECTANGULAR 时 points 是 A、B、原点 C 的九个坐标，CYLINDRICAL 和 SPHERICAL 时是 A、B 的六个坐标，极轴从 A 指向 B，球面 A 为球心，normal_axis 为 1、2 或 3，rotation 为度，命名层的 angle 与其相同，不重复相加。"
       "plies 每行的 element_angle 是可选的角度离散场，quantity=ANGLE，以度为单位。单元编号字符串先查 overrides，否则取 default（等于 angle）。可为零或负数，与自动对称互斥。"
       "plies 每行可含独立的 element_thickness，先按单元取各层厚度，若指定截面总厚度场再按比例缩放。逐层分布与 symmetric=true 互斥。"
       "壳或膜截面的 element_thickness 包含 name、default、overrides，按单元编号字符串查覆盖值，未列出时使用默认厚度。"

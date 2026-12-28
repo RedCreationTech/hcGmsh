@@ -183,6 +183,7 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [x] [E07BY](p0-e07by/verification.md) 右键编辑逐层厚度分布、对称限制、按单元层厚比例缩放及 INP 往返。角度分布、解析场、求解和双端核对待办。
 - [x] [E07BZ](p0-e07bz/verification.md) 右键编辑逐层旋转角、预设值、均匀角、单元离散场与厚度场并用及 INP 往返。命名方向、局部坐标系、求解和双端核对待办。
 - [x] [E07CA](p0-e07ca/verification.md) 直角坐标系、附加旋转、逐层覆盖、独立副本、共线与积分方式拦截、对称及重导。视口选择、曲线坐标系、材料方向实算和双端待验。
+- [x] [E07CB](p0-e07cb/verification.md) 柱面、球面、极轴奇点及反转前后三层材料方向。视口拾取、积分点实算和双端待验。
 - [ ] 客户混合维度样件、同一子实例内的重合边界、自由曲面与同面多交点、双端拾取容差及工具栏对照、非等比缩放壳面与实体内外表面共选的双端限制及颜色对照、有向接触与压力求解映射、网格表面与孤立网格集继承、源形状改变后的选区迁移、嵌套装配的网格继承、千件提交和双端实机对照。详见[剩余项](CAE交互改造剩余任务清单.md)。
 
 ### R21 网格播种、扫掠与质量
@@ -646,6 +647,18 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E07CA / TASK-010 | 仅反转壳法向后重开 | 待录 | [00:45.80～00:53.15](p0-e07ca/index.html#E07CA-16) | [复测](p0-e07ca/verification.md) | 通过 | 待核 | 待签 |
 | E07CA / TASK-010 | 三份命名方向往返 | 待录 | [00:53.15～01:06.35](p0-e07ca/index.html#E07CA-19) | [复测](p0-e07ca/verification.md) | 通过 | 待核 | 待签 |
 | E07CA / TASK-010 | 创建取消与独立 MCP 读回 | 待录 | [01:06.35～01:16.30](p0-e07ca/index.html#E07CA-21) | [复测](p0-e07ca/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 导入柱面方向 | 待录 | [00:00.00～00:10.85](p0-e07cb/index.html#E07CB-01) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 基准与坐标系取消 | 待录 | [00:10.85～00:16.55](p0-e07cb/index.html#E07CB-04) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 共享方向与独立角度 | 待录 | [00:16.55～00:22.95](p0-e07cb/index.html#E07CB-06) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 极轴奇点 | 待录 | [00:22.95～00:30.45](p0-e07cb/index.html#E07CB-08) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 球面重合拦截 | 待录 | [00:30.45～00:39.05](p0-e07cb/index.html#E07CB-10) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 分析前积分冲突 | 待录 | [00:39.05～00:42.45](p0-e07cb/index.html#E07CB-13) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 对称铺层与积分检查 | 待录 | [00:42.45～00:52.05](p0-e07cb/index.html#E07CB-14) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 中心三层投影 | 待录 | [00:52.05～01:01.10](p0-e07cb/index.html#E07CB-18) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 反转后重开 | 待录 | [01:01.10～01:08.65](p0-e07cb/index.html#E07CB-21) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 导出重导 | 待录 | [01:08.65～01:23.75](p0-e07cb/index.html#E07CB-24) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 反转后材料方向 | 待录 | [01:23.75～01:32.05](p0-e07cb/index.html#E07CB-26) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
+| E07CB / TASK-010 | 创建取消与独立 MCP 读回 | 待录 | [01:32.05～01:42.50](p0-e07cb/index.html#E07CB-29) | [复测](p0-e07cb/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 三向扰动百万六面体，选部件并确认 | 待录 | [00:00.00～00:28.15](p0-e04ae/index.html#E04AE-01) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 核对长宽比及最短边超限编号 | 待录 | [00:28.15～00:38.20](p0-e04ae/index.html#E04AE-04) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 复核内部变形单元及雅可比行列式 | 待录 | [00:38.20～00:46.10](p0-e04ae/index.html#E04AE-07) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |

@@ -225,6 +225,7 @@ VOLUMES = [
     ("p0-e07by", "E07BY", "复合壳逐层厚度分布", "右键编辑铺层厚度，以单元的局部比例分配总厚度，核对层间位置与重导。"),
     ("p0-e07bz", "E07BZ", "复合壳逐层旋转角分布", "右键编辑旋转角，选择预设、均匀值和离散场，复核与厚度场并用时的局部角度和重导。"),
     ("p0-e07ca", "E07CA", "复合壳铺层方向与局部坐标系", "区分铺层基准、单层命名方向和相对角度，核对法向轴、共线检查、对称与重导。"),
+    ("p0-e07cb", "E07CB", "复合壳柱面、球面与材料方向", "在单元中心检查极轴奇点、投影方向和相对转角，反转壳法向后重导对照。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -445,6 +446,7 @@ def build():
                   DOCS / "p0-e07by/LayersField.inp", DOCS / "p0-e07by/changed.inp",
                   DOCS / "p0-e07bz/Rotations.inp", DOCS / "p0-e07bz/changed.inp",
                   DOCS / "p0-e07ca/PlyAxes.inp", DOCS / "p0-e07ca/changed.inp",
+                  DOCS / "p0-e07cb/PolarPly.inp", DOCS / "p0-e07cb/changed.inp",
                   ROOT / "tests/verify_moving_groups.py", DOCS / "p0-e06ar/groups.xml",
                   ROOT / "tests/verify_cell_vectors.py",
                   ROOT / "tests/verify_material_axes.py", DOCS / "p0-e06at/odb.orient",

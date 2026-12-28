@@ -6566,17 +6566,22 @@ class CaeWorkspace : public QObject {
           lines.last() += " · " + shell_plies::idealLabel(section.idealization);
         }
         if (!section.orientation.isEmpty())
-          lines.last() +=
-              " · 铺层方向 " + section.orientation.value("name").toString();
+          lines.last() += " · 铺层方向 " +
+                          section.orientation.value("name").toString() + " · " +
+                          shell_plies::systemLabel(
+                              section.orientation.value("system").toString());
         for (const auto &row : section.plies) {
           const auto ply = row.toMap();
           if (ply.contains("orientation")) {
             auto frame = ply.value("orientation").toMap();
-            lines.last() += QString(" · 层 %1 方向 %2（轴 %3，%4°）")
-                                .arg(ply.value("name").toString(),
-                                     shell_plies::frameName(ply))
-                                .arg(frame.value("normal_axis").toInt())
-                                .arg(ply.value("angle").toDouble());
+            lines.last() +=
+                QString(" · 层 %1 方向 %2（轴 %3，%4°）")
+                    .arg(ply.value("name").toString(),
+                         shell_plies::frameName(ply))
+                    .arg(frame.value("normal_axis").toInt())
+                    .arg(ply.value("angle").toDouble()) +
+                " · " +
+                shell_plies::systemLabel(frame.value("system").toString());
           }
           if (ply.contains("element_angle")) {
             const auto field = ply.value("element_angle").toMap();

@@ -82,6 +82,7 @@
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkUnstructuredGrid.h>
+#include <vtkVariant.h>
 
 namespace gmp {
 namespace {
@@ -6957,6 +6958,15 @@ class PartOperations final : public QWidget {
                      bool composite = false) {
     auto section = byName("Sections", title);
     auto original = dataOf(section);
+    // Reimport may leave Property active, without a part selection event.
+    // Restore the mesh context only when the imported owner is unambiguous.
+    if ((index == 1 || index == 4) &&
+        !original.value("block").toString().isEmpty()) {
+      const auto parts = rows(root("Parts"));
+      if (parts.size() == 1 && dataOf(parts.front())["type"] == "OrphanMesh" &&
+          (!orphan || !shellMeshRow() || v->current_file() != file))
+        load(false, parts.front(), true);
+    }
     auto l = form("编辑截面");
     l->addRow("名称", new QLabel(title));
     l->addRow("类别", new QLabel(categories[index]));
@@ -7047,8 +7057,11 @@ class PartOperations final : public QWidget {
         auto why = shell_plies::collectFrames(dataOf(row), frames);
         require(why.isEmpty(), why);
       }
-      auto stack = new CompositeShellEditor(names, original, title, method,
-                                            distribution, frames);
+      auto stack = new CompositeShellEditor(
+          names, original, title, method, distribution, frames,
+          [this](int id, const QVariantMap &frame, double angle) {
+            return plyAxesAt(id, frame, angle);
+          });
       l->addRow(stack);
       accept(l, "sectionOk", [=] {
         auto values = stack->values();
@@ -7639,6 +7652,90 @@ class PartOperations final : public QWidget {
     }
   };
 
+  // A preview samples one parametric center, not an integration point.
+  // The current connectivity already includes any normal reversal.
+  QString plyAxesAt(int id, const QVariantMap &frame, double relative) const {
+    try {
+      auto grid = v->mesh_grid_.GetPointer();
+      auto row = shellMeshRow();
+      require(orphan && grid && row &&
+                  dataOf(row)["inp_mesh_hash"] == w->mesh_snapshot_.mesh_sha256,
+              "网格已变更，请重新打开截面");
+      auto tags = grid->GetCellData()->GetArray("elem_tag");
+      require(tags && tags->GetNumberOfComponents() == 1, "找不到单元编号");
+      const auto index = tags->LookupValue(vtkVariant(id));
+      require(index >= 0 && index < grid->GetNumberOfCells() &&
+                  tags->GetTuple1(index) == id,
+              "单元编号失效");
+      vtkNew<vtkGenericCell> cell;
+      grid->GetCell(index, cell);
+      double uv[3] = {}, weights[9] = {};
+      cell->GetParametricCenter(uv);
+      auto normal = OrphanShell::surfaceNormal(grid, cell, uv);
+      cell->InterpolateFunctions(uv, weights);
+      gp_Pnt point;
+      double xyz[3];
+      grid->GetPoint(cell->GetPointId(0), xyz);
+      const gp_Pnt anchor(xyz[0], xyz[1], xyz[2]);
+      point = anchor;
+      for (int j = 1; j < cell->GetNumberOfPoints(); ++j) {
+        grid->GetPoint(cell->GetPointId(j), xyz);
+        point.Translate(gp_Vec(anchor, gp_Pnt(xyz[0], xyz[1], xyz[2])) *
+                        weights[j]);
+      }
+      auto coords = frame.value("points").toList();
+      auto at = [&](int i) {
+        return gp_Pnt(coords.at(i).toDouble(), coords.at(i + 1).toDouble(),
+                      coords.at(i + 2).toDouble());
+      };
+      const auto a = at(0), b = at(3);
+      const auto system = frame.value("system").toString();
+      const int axis = frame.value("normal_axis").toInt();
+      gp_Vec x, y;
+      if (shell_plies::polarSystem(system)) {
+        const auto z = gp_Vec(a, b).Normalized();
+        x = (std::abs(z.X()) < .9 ? gp_Vec(1, 0, 0) : gp_Vec(0, 1, 0))
+                .Crossed(z)
+                .Normalized();
+        y = z.Crossed(x);
+      } else {
+        const auto c = at(6);
+        x = gp_Vec(c, a).Normalized();
+        y = x.Crossed(gp_Vec(c, b)).Normalized().Crossed(x);
+      }
+      const SpatialFrame field{{x, y, axis},
+                               frame.value("rotation").toDouble(),
+                               frame.value("name").toString(),
+                               system,
+                               a};
+      const auto local = field.at(point);
+      require(local.has_value(), "单元中心在极轴上，环向不唯一");
+      require(std::abs(normal.Dot(local->direction(axis))) > 1.e-7,
+              "法向轴与单元中心法向垂直，请检查所选轴");
+      auto first = local->projected(normal, std::remainder(field.angle, 360.));
+      // An angle on a layer without an explicit override is relative to the
+      // projected section frame, and turns around the signed shell normal.
+      first.Rotate(gp_Ax1(point, gp_Dir(normal)),
+                   std::remainder(relative, 360.) * std::acos(-1.) / 180.);
+      const auto second = normal.Crossed(first);
+      auto vector = [](const gp_Vec &v) {
+        QStringList components;
+        for (double q : {v.X(), v.Y(), v.Z()})
+          components << QString::number(std::abs(q) < .00005 ? 0. : q, 'f', 4);
+        return "(" + components.join(", ") + ")";
+      };
+      return QString("单元 %1 中心 (%2, %3, %4)\n方向 1 %5    方向 2 %6")
+          .arg(id)
+          .arg(point.X(), 0, 'g', 8)
+          .arg(point.Y(), 0, 'g', 8)
+          .arg(point.Z(), 0, 'g', 8)
+          .arg(vector(first), vector(second));
+    } catch (const Standard_Failure &) {
+      return "坐标系或壳面退化，无法确定材料方向";
+    } catch (const std::exception &e) {
+      return QString::fromUtf8(e.what());
+    }
+  }
   static QList<gp_Pnt> solidSites(const TopoDS_Shape &solid) {
     Bnd_Box bounds;
     BRepBndLib::AddOptimal(solid, bounds, false, false);

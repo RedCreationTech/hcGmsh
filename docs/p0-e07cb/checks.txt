@@ -1,0 +1,58 @@
+part_ui_e07_ply_polar
+E07CB PASS cylindrical and spherical, pole, symmetry, projected axes before and after reversal, reimport
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 0
+part_ui_e07_ply_polar PASS
+E07CB PASS stdio 2025-03-26 54 tools
+E07CB PASS axis on draw, edit and revolve
+E07CB PASS construction_line on draw and axis_entity_id on revolve
+E07CB PASS keep_changes_for advertises failure details and exact IDs
+E07CB PASS machining parent IDs advertised
+E07CB PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07CB PASS pitch, flip_pitch, normal_to_path optional
+E07CB PASS optional shape Solid/Shell
+E07CB PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07CB PASS mixed face groups and shell area advertised
+E07CB PASS optional allow_shell_split and shell_face_count
+E07CB PASS stdio face identity, effective section and change map advertised
+E07CB PASS stdio regeneration shell region list and migration map advertised
+E07CB PASS shell conflict rule advertised
+E07CB PASS reference axis, additional rotation and linked feature advertised
+E07CB PASS pure shell query, normal and projected directions advertised
+E07CB PASS curved shell reference samples, local axes and material_error advertised
+E07CB PASS cell orientation, datum, rotation and material diagnostics advertised
+E07CB PASS three datum system types and defining axes advertised
+E07CB PASS optional material_probe accepts 1 to 32 triples on read only
+E07CB PASS shell datum link, system and varying reference axes advertised
+E07CB PASS face-level polar contacts and segment endpoints advertised
+E07CB PASS effective shell normal and original geometry advertised
+E07CB PASS orphan shell metadata advertised
+E07CB PASS M3D membrane metadata advertised
+E07CB PASS mixed surfaces and solids metadata advertised
+E07CB PASS section fields and source units advertised
+E07CB PASS composite shell metadata advertised
+E07CB PASS preintegration metadata advertised
+E07CB PASS nodal thickness metadata advertised
+E07CB PASS element thickness metadata advertised
+E07CB PASS ply-specific thickness metadata advertised
+E07CB PASS ply rotation metadata advertised
+E07CB PASS named orientation metadata advertised
+E07CB PASS polar orientation metadata advertised
+E07CB Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":3,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":45,"integration_points":3,"material":"Foil","name":"Inner","thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CB pole Inner · 柱面 · 单元中心在极轴上，环向不唯一
+E07CB axes before Outer · 柱面 · 单元 21 中心 (-25, 5, 10) 方向 1 (0.9659, 0.2588, 0.0000) 方向 2 (-0.2588, 0.9659, 0.0000)
+E07CB axes before Inner · 球面 · 单元 21 中心 (-25, 5, 10) 方向 1 (0.5465, -0.8374, 0.0000) 方向 2 (0.8374, 0.5465, 0.0000)
+E07CB axes before Bond · 直角 · 单元 21 中心 (-25, 5, 10) 方向 1 (0.7660, -0.6428, 0.0000) 方向 2 (0.6428, 0.7660, 0.0000)
+E07CB Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":2,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":-20,"integration_points":2,"material":"Foil","name":"Inner","orientation":{"name":"Weft","normal_axis":2,"points":[-28,1,10,-28,0,10],"rotation":-20,"system":"SPHERICAL"},"thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CB prompt 选择要反向的壳与膜单元 · 已选 1 · 编号 21 · 中键完成
+E07CB MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07CB MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07CB Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":2,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":-20,"integration_points":2,"material":"Foil","name":"Inner","orientation":{"name":"Weft","normal_axis":2,"points":[-28,1,10,-28,0,10],"rotation":-20,"system":"SPHERICAL"},"thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CB reimport changed.inp · 27 个节点 · 1 个体单元 · 4 个壳与膜单元 · S4/S8R/M3D4/C3D8/M3D3 · 1 个未指派
+E07CB Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":2,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":-20,"integration_points":2,"material":"Foil","name":"Inner","orientation":{"name":"Weft","normal_axis":2,"points":[-28,1,10,-28,0,10],"rotation":-20,"system":"SPHERICAL"},"thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CB axes after Outer · 柱面 · 单元 21 中心 (-25, 5, 10) 方向 1 (0.9659, 0.2588, 0.0000) 方向 2 (0.2588, -0.9659, 0.0000)
+E07CB axes after Inner · 球面 · 单元 21 中心 (-25, 5, 10) 方向 1 (0.5465, -0.8374, 0.0000) 方向 2 (-0.8374, -0.5465, 0.0000)
+E07CB axes after Bond · 直角 · 单元 21 中心 (-25, 5, 10) 方向 1 (0.6428, 0.7660, 0.0000) 方向 2 (0.7660, -0.6428, 0.0000)
+2: E07CB PASS cylindrical and spherical two-point frames, both integration modes, invalid poles, deduplication and roundtrip
+100% tests passed out of 1

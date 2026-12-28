@@ -2138,12 +2138,52 @@ int main(int argc, char** argv) {
                  "*Orientation,name=bad\n1,0,0,0,1,0\n4,0\n",
                  "*Orientation,name=bad\n1,0,0,0,1,0\n3,nan\n",
                  "*Orientation,name=bad\n1,0,0,0,1,0\n3,AngleField\n",
-                 "*Orientation,name=bad,system=cylindrical\n1,0,0,0,1,0\n",
+                 "*Orientation,name=bad,system=cylindrical\n1,0,0,1,0,0\n",
+                 "*Orientation,name=bad,system=spherical\n1,2,3,1,2,3\n",
+                 "*Orientation,name=bad,system=cylindrical\n1,0,0,0,1,0,0,0,"
+                 "0\n",
+                 "*Orientation,name=bad,system=spherical\n1,0,0,0,1,0,0,0,0\n",
+                 "*Orientation,name=bad,system=spherical\n0,0,0,0,inf,0\n",
+                 "*Orientation,name=bad,system=unknown\n1,0,0,0,1,0\n",
                  "*Orientation,name=bad\n",
                  "*Orientation,name=Gauge\n1,0,0,0,1,0\n" + fields})
           CHECK(!InpProperties::read(m + bad).error.isEmpty());
         qInfo("E07CA PASS named frames, origin, reference and ply override, "
               "deduplication, invalid basis, conflicting cards and roundtrip");
+        for (const QByteArray system :
+             {QByteArray("CYLINDRICAL"), QByteArray("SPHERICAL")}) {
+          const QByteArray frame =
+              "*Orientation,name=Polar,system=" + system.toLower() +
+              "\n-28,1,10,-28,0,10\n2,-20\n";
+          for (auto head : {QByteArray("*Shell Section,elset=S,"), general}) {
+            const bool pre = head == general;
+            auto test =
+                bind(head + "composite,orientation=Polar\n0.25,,A,-45\n" +
+                     (pre ? "0.5,,A,15\n" : "0.5,,A,polar\n") + frame);
+            auto data = test.sections.first().parameters({}, "S");
+            const auto polar = data["orientation"].toMap();
+            CHECK(polar["points"].toList() ==
+                      QVariantList({-28., 1., 10., -28., 0., 10.}) &&
+                  polar["system"].toString() == QString::fromLatin1(system));
+            CHECK(polar["normal_axis"].toInt() == 2 &&
+                  polar["rotation"].toDouble() == -20);
+            if (!pre)
+              CHECK(data["plies"].toList().last().toMap()["orientation"] ==
+                    polar);
+            shell_plies::Frames seen;
+            CHECK(shell_plies::collectFrames(data, seen).isEmpty() &&
+                  seen.size() == 1);
+            auto bytes = (shell_plies::frameCards(seen, {}) +
+                          shell_plies::keywords(data, "S"))
+                             .join("\n")
+                             .toUtf8();
+            CHECK(bytes.contains("system=" + system +
+                                 "\n-28, 1, 10, -28, 0, 10\n2, -20\n"));
+            CHECK(bind(bytes).sections.first().parameters({}, "S") == data);
+          }
+        }
+        qInfo("E07CB PASS cylindrical and spherical two-point frames, both "
+              "integration modes, invalid poles, deduplication and roundtrip");
         const QByteArray twist =
             "*Distribution,name=Twist,location=element,table=AT\n,0\nTip,-"
             "3D1\n6,22.5\n*Distribution Table,name=AT\nANGLE,\n";
