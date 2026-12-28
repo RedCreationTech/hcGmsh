@@ -214,6 +214,7 @@ add_executable(gmp_ise
   src/CaeShapePlot.cpp
   src/CaeMaterialPlot.cpp
   src/CaeSectionPoints.cpp
+  src/CaeElementProbe.cpp
   src/CaeScalePlot.cpp
   src/CaeComplexField.cpp
   src/CaeMovingFrame.cpp

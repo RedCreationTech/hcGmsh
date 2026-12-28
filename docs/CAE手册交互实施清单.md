@@ -45,6 +45,7 @@
 | A39 | P1 [按类别选择截面点](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resvisvariableshelldb.htm) | 结果 → 截面点 → 类别。多选时只列共同位置。常规壳双面云图随视角切换，材料方向取底部。应用更新图例，取消未应用的编辑。 | [E06AU 复测](p0-e06au/verification.md) · 模拟 S4R 通过，包络、按铺层选择、真实库及双端待核 |
 | A40 | P1 [临界截面点与铺层显示](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resvisvariableshelldb.htm) | 结果 → 截面点 → 类别 → 包络。切换判据与位置。选项 → 云图 → 其他，显示临界铺层名和分类颜色。 | [E06AV 复测](p0-e06av/verification.md) · 模拟 S4 实数应力分量通过，真实库、派生不变量、并列值及双端待核 |
 | A41 | P1 [按铺层选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resvisvariablebyply.htm) · [视口联动](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm) | 结果 → 截面点 → 铺层。回车筛选名称，选择位置并应用。联动管理器单独切换截面点，核对共有层。 | [E06AW 复测](p0-e06aw/verification.md) · 两个模拟 S4R 库通过，真实库、连续壳、复合实体与双端待核 |
+| A42 | P1 [单元探查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-probeelements.htm) · [取值规则](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-probeunderstand.htm) · [输出](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-reportfileframe.htm) | 工具 → 查询 → 探查值。悬停、点选、键入、选择显示组。切换分量与位置，隐藏列、标注、追加报告和退出。 | [E06AX 复测](p0-e06ax/verification.md) · 模拟常规壳 S4 实数应力通过，单元面、复数、坐标变换、真实库与双端待核 |
 
 ## 后续核验范围
 

@@ -159,7 +159,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "material_axes",
                               "section_points",
                               "envelope",
-                              "plies"}[scenario],
+                              "plies",
+                              "element_probe"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -191,7 +192,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 93   ? "E06AW"
+      qInfo().noquote() << (scenario == 94   ? "E06AX"
+                            : scenario == 93 ? "E06AW"
                             : scenario == 92 ? "E06AV"
                             : scenario == 91 ? "E06AU"
                             : scenario == 90 ? "E06AT"
@@ -667,7 +669,7 @@ $EndElements
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
       scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
       scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92 ||
-      scenario == 93) {
+      scenario == 93 || scenario == 94) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -698,8 +700,9 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 93   ? "/../docs/p0-e06aw/plies.odb.mock.json"
-                : scenario == 92 ? "/../docs/p0-e06av/envelope.odb.mock.json"
+        root + (scenario == 93 ? "/../docs/p0-e06aw/plies.odb.mock.json"
+                : (scenario == 92 || scenario == 94)
+                    ? "/../docs/p0-e06av/envelope.odb.mock.json"
                 : scenario == 91 ? "/../docs/p0-e06au/shell.odb.mock.json"
                 : scenario == 90 ? "/../docs/p0-e06at/orient.odb.mock.json"
                 : scenario == 89 ? "/../docs/p0-e06as/vectors.odb.mock.json"
@@ -804,7 +807,7 @@ $EndElements
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
         scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
         scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92 ||
-        scenario == 93) {
+        scenario == 93 || scenario == 94) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -854,7 +857,8 @@ $EndElements
           scenario == 80 || scenario == 81 || scenario == 84 ||
           scenario == 85 || scenario == 86 || scenario == 87 ||
           scenario == 88 || scenario == 89 || scenario == 90 ||
-          scenario == 91 || scenario == 92 || scenario == 93) {
+          scenario == 91 || scenario == 92 || scenario == 93 ||
+          scenario == 94) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -1171,7 +1175,7 @@ $EndElements
           qInfo("cae_ui_e06_plies PASS");
           return;
         }
-        if (scenario == 92) {
+        if (scenario == 92 || scenario == 94) {
           mark("切到 Load 步 0.5 帧。使用两个同号 S4 单元，左侧三层、右侧两层");
           temperature();
           auto chooseField = [&](QString field) {
@@ -1209,6 +1213,231 @@ $EndElements
             QString file = QString("fields.") + suffix;
             check(QFile::copy(folder.filePath(file), dir + "/odb." + suffix),
                   file);
+          }
+          if (scenario == 94) {
+            auto renderer = viewer_->renderer_;
+            auto widget = viewer_->vtk_widget_;
+            camera->SetFocalPoint(.35, .5, 0.);
+            camera->SetPosition(.35, .5, 8);
+            auto size = viewer_->render_window_->GetSize();
+            camera->SetParallelScale(8.6 * size[1] / size[0]);
+            renderer->ResetCameraClippingRange();
+            viewer_->render_window_->Render();
+            auto project = [&](double x) {
+              renderer->SetWorldPoint(x, .5, 0., 1.);
+              renderer->WorldToDisplay();
+              auto p = renderer->GetDisplayPoint();
+              auto s = viewer_->render_window_->GetSize();
+              QPoint pt(qRound(p[0] * widget->width() / s[0]),
+                        widget->height() - 1 -
+                            qRound(p[1] * widget->height() / s[1]));
+              check(widget->rect().contains(pt), "probe projection");
+              return pt;
+            };
+            auto move = [&](double x) {
+              auto pt = project(x);
+              auto global = widget->mapToGlobal(pt);
+              pointer = mapFromGlobal(global);
+              QMouseEvent ev(QEvent::MouseMove, pt, global, Qt::NoButton,
+                             Qt::NoButton, Qt::NoModifier);
+              QApplication::sendEvent(widget, &ev);
+              wait(670);
+            };
+            auto mode = [&](int i) {
+              action("resultSectionPoints");
+              auto b = get("sectionMode" + QString::number(i));
+              click(b, {8, b->height() / 2});
+              button("sectionOK");
+              wait(510);
+            };
+            mark("同时显示顶部和底部，正面是顶部云图。工具 → 查询 → 探查值");
+            mode(2);
+            action("probeValuesAction");
+            button("queryProbeValues");
+            auto t = qobject_cast<QTableWidget *>(get("probeTable"));
+            auto text = [&](int row, int col) {
+              check(t->item(row, col), "probe cell");
+              return t->item(row, col)->text();
+            };
+            auto context = [&](QString command) {
+              auto pt = t->visualItemRect(t->item(1, 1)).center();
+              QContextMenuEvent e(QContextMenuEvent::Mouse, pt,
+                                  t->viewport()->mapToGlobal(pt));
+              QApplication::sendEvent(t->viewport(), &e);
+              wait(430);
+              auto menu =
+                  qobject_cast<QMenu *>(QApplication::activePopupWidget());
+              auto item = menu ? menu->findChild<QAction *>(command) : nullptr;
+              check(item && item->isEnabled(), "menu " + command);
+              item->trigger();
+              menu->close();
+              wait(480);
+            };
+            auto write = [&] {
+              button("probeWrite");
+              check(qobject_cast<QCheckBox *>(get("probeAppend"))->isChecked(),
+                    "append default");
+              input("probeReportFile", dir + "/probe.rpt");
+              button("probeReportOK");
+              wait(650);
+            };
+            auto expect = [&](int row, QString instance, int layer,
+                              QString value) {
+              wait(510);
+              auto expected = QString::number(layer);
+              check(
+                  text(row, 1) == instance && text(row, 2) == "31" &&
+                      text(row, 4) == expected && text(row, 7) == value,
+                  QString("row %1 %2 %3 %4 %5")
+                      .arg(row)
+                      .arg(
+                          text(row, 1), text(row, 4), text(row, 7),
+                          qobject_cast<QLabel *>(get("probeMessage"))->text()));
+            };
+            mark("悬停左侧 31 "
+                 "号单元。预览行按底部取四个积分点，不按正面颜色取值");
+            move(1.);
+            expect(0, "West-1", 1, "-10.4\n9.6\n-10.4\n9.6");
+            check(t->rowCount() == 1 && text(0, 5) == "Skin-A" &&
+                      text(0, 6) == "1\n2\n3\n4" &&
+                      text(0, 3) == "101, 102, 103, 104",
+                  "hover data");
+            mark(
+                "左键保留。移到右侧同号单元，只有动态行变化。点击表头切换预览");
+            click(widget, project(1.));
+            move(3.3);
+            expect(1, "West-1", 1, "-10.4\n9.6\n-10.4\n9.6");
+            expect(0, "East-1", 2, "-9\n-7\n-9\n-7");
+            auto header = t->horizontalHeader();
+            click(header->viewport(), {header->sectionViewportPosition(5) + 10,
+                                       header->height() / 2});
+            check(qobject_cast<QLabel *>(get("probeReadout"))
+                      ->text()
+                      .contains("Skin-A"),
+                  "top row " +
+                      qobject_cast<QLabel *>(get("probeReadout"))->text());
+            mark("右键创建只含左侧单元的显示组 "
+                 "WestProbe。再按实例键入右侧单元标签");
+            context("probeCreateGroup");
+            name("WestProbe");
+            select("probeMethod", 1);
+            auto box = qobject_cast<QComboBox *>(get("probeInstance"));
+            select("probeInstance", box->findText("East-1"));
+            auto enter = [&](QString value) {
+              input("probeLabels", value);
+              QKeyEvent key(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+              QApplication::sendEvent(get("probeLabels"), &key);
+              wait(560);
+            };
+            enter("31, 999");
+            check(t->rowCount() == 2 &&
+                      qobject_cast<QLabel *>(get("probeMessage"))
+                          ->text()
+                          .contains("999"),
+                  "invalid list atomic");
+            enter("31");
+            expect(2, "East-1", 2, "-9\n-7\n-9\n-7");
+            mark("勾选标注全部，两个 31 号分别显示实例名和积分点值");
+            auto countActors = [&] {
+              auto actors = renderer->GetViewProps();
+              actors->InitTraversal();
+              int n = 0;
+              while (auto actor = actors->GetNextProp())
+                if (auto label = vtkBillboardTextActor3D::SafeDownCast(actor))
+                  if (QString::fromUtf8(label->GetInput()).contains(" / 31"))
+                    ++n;
+              return n;
+            };
+            auto all = get("probeAnnotateAll");
+            click(all, {8, all->height() / 2});
+            check(countActors() == 2, "annotations");
+            wait(750);
+            mark(
+                "隐藏连接关系列，写入文件。报告仍包含节点编号，每个积分点一条");
+            context("probeColumn3");
+            check(t->isColumnHidden(3), "column");
+            write();
+            auto first = fileText(dir + "/probe.rpt");
+            check(first.contains("101, 102, 103, 104") &&
+                      first.count("West-1\t31") == 4 &&
+                      first.count("East-1\t31") == 4,
+                  "report ip");
+            mark("只选顶部，改为形心。左侧 4，右侧 3。查看全部直接分量和主值");
+            mode(1);
+            select("probePosition", 1);
+            expect(1, "West-1", 5, "4");
+            expect(2, "East-1", 8, "3");
+            select("probeComponents", 1);
+            expect(1, "West-1", 5, "4, -4, 0");
+            write();
+            select("probeComponents", 2);
+            check(std::abs(text(1, 7).section(',', 0, 0).toDouble() -
+                           std::sqrt(20.)) < 1e-8,
+                  "principal " + text(1, 7));
+            write();
+            mark(
+                "切换单元节点位置。按原始节点号逐项显示外推值，追加到同一报告");
+            select("probeComponents", 0);
+            select("probePosition", 2);
+            check(text(1, 6) == "101\n102\n103\n104" &&
+                      text(1, 7).split('\n').size() == 4,
+                  "element nodal");
+            write();
+            mark("Release 末帧无单元节点输出，清除旧值。回到 Load 帧恢复");
+            viewer_->set_time_step_index(4);
+            wait(850);
+            check(text(1, 7) == "—" && text(2, 7) == "—",
+                  "missing frame " + text(1, 7));
+            viewer_->set_time_step_index(1);
+            wait(700);
+            check(text(1, 6) == "101\n102\n103\n104", "restore frame");
+            click(all, {8, all->height() / 2});
+            check(countActors() == 0, "remove marks");
+            mark("选择 WestProbe 显示组替换存储行。形心只剩 West-1 的 31 号");
+            select("probeMethod", 2);
+            auto groups = qobject_cast<QComboBox *>(get("probeGroups"));
+            int idx = groups->findText("WestProbe");
+            check(idx >= 0, "saved group");
+            groups->setCurrentIndex(idx);
+            groups->activated(idx);
+            select("probePosition", 1);
+            check(t->rowCount() == 2, "replace");
+            expect(1, "West-1", 5, "4");
+            mark("改用铺层 Web。形心值变为 −10，核对铺层名并追加报告");
+            action("resultSectionPoints");
+            auto ply = get("sectionByPly");
+            click(ply, {8, ply->height() / 2});
+            chooseList("sectionPlies", "Web");
+            button("sectionOK");
+            expect(1, "West-1", 3, "-10");
+            check(text(1, 5) == "Web", "named ply");
+            write();
+            mark("取消探查时先保留表格，再清空。中键退出，确认标注已撤下");
+            QTimer::singleShot(300, this, [&] {
+              if (auto q = qobject_cast<QMessageBox *>(
+                      QApplication::activeModalWidget()))
+                q->button(QMessageBox::No)->click();
+            });
+            button("probeCancel");
+            check(t->isVisible() && t->rowCount() == 2, "retain");
+            context("probeClear");
+            check(t->rowCount() == 1, "clear");
+            auto pt = project(1.);
+            for (auto type :
+                 {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+              QMouseEvent e(type, pt, widget->mapToGlobal(pt), Qt::MiddleButton,
+                            Qt::NoButton, Qt::NoModifier);
+              QApplication::sendEvent(widget, &e);
+            }
+            wait(440);
+            check(!findChild<QDialog *>("elementProbe") && countActors() == 0 &&
+                      fileText(fixture) == fileText(path),
+                  "exit clean");
+            checkMcpFrame();
+            qInfo("E06AX PASS cursor, instances, section point, components, "
+                  "positions, report, display group, annotations, MCP");
+            qInfo("cae_ui_e06_element_probe PASS");
+            return;
           }
           QFile trace(dir + "/critical.csv");
           check(trace.open(QIODevice::WriteOnly), "critical trace");

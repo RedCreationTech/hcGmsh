@@ -7447,8 +7447,15 @@ class CaeWorkspace : public QObject {
         else
           manager("Jobs");
       });
-      button(layout, "探针", "caeProbe",
-             [this] { v->probe_enable_->toggle(); });
+      button(layout, "探查值…", "caeProbe", [this] {
+        if (panes->odbFiles.contains(v->current_file())) {
+          if (box && box->property("caeVisualization").toBool())
+            close();
+          panes->probeElements();
+        } else {
+          v->probe_enable_->toggle();
+        }
+      });
       layout->addStretch();
       return true;
     }
@@ -7548,6 +7555,25 @@ public:
       return switchModel(name);
     });
     panes->setupResultGroups(groupMenu, file);
+    auto probe = tools->addAction("查询…");
+    probe->setObjectName("probeValuesAction");
+    auto showProbe = [=](int tab) { probe->setVisible(tab == 11); };
+    connect(w->module_tabs_, &QTabBar::currentChanged, this, showProbe);
+    showProbe(w->module_tabs_->currentIndex());
+    connect(probe, &QAction::triggered, this, [this] {
+      auto d = new QDialog(w);
+      d->setAttribute(Qt::WA_DeleteOnClose);
+      d->setWindowTitle("查询");
+      auto layout = new QVBoxLayout(d);
+      button(layout, "探查值…", "queryProbeValues", [this, d] {
+        d->accept();
+        if (box && box->property("caeVisualization").toBool())
+          close();
+        panes->probeElements();
+      });
+      button(layout, "取消", "queryCancel", [d] { d->reject(); });
+      d->open();
+    });
     closeOdb = new QAction("关闭 ODB…", file);
     closeOdb->setObjectName("closeOdbAction");
     file->insertAction(w->action_save_, closeOdb);

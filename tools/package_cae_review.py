@@ -140,6 +140,7 @@ VOLUMES = [
     ("p0-e06au", "E06AU", "常规壳截面点", "按类别选择底部、顶部或两面，核对共用位置、芯层、两面云图、材料轴和缺帧恢复。"),
     ("p0-e06av", "E06AV", "壳截面点包络", "按三个位置和三个判据核对临界值，切换应力分量、材料方向、铺层标签与着色，复验缺帧恢复。"),
     ("p0-e06aw", "E06AW", "按铺层选择截面点", "筛选铺层名称，核对最底部、中间、最顶部和双面取值，对比两个结果库的共有层与独立选择。"),
+    ("p0-e06ax", "E06AX", "壳单元探查与报告", "悬停预览、按实例键入或从显示组探查。核对底部和顶部、三种取值位置、直接分量与主值，标注并输出报告。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -309,6 +310,8 @@ def build():
                   ROOT / "tests/verify_section_points.py", DOCS / "p0-e06au/odb.orient", DOCS / "p0-e06au/odb.sections",
                   ROOT / "tests/verify_section_envelope.py", DOCS / "p0-e06av/odb.envelope", DOCS / "p0-e06av/odb.sections",
                   ROOT / "tests/verify_section_plies.py", DOCS / "p0-e06aw/odb.sections", DOCS / "p0-e06aw/linked.sections",
+                  ROOT / "tests/verify_element_probe.py", DOCS / "p0-e06ax/probe.rpt",
+                  DOCS / "p0-e06ax/odb.sections", DOCS / "p0-e06ax/odb.envelope",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

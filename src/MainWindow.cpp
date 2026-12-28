@@ -22307,6 +22307,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_projected_groups", [this, dir] { run_cae_contract(dir, 87); }, this});
   steps.append({"cae_ui_e06_moving_groups", [this, dir] { run_cae_contract(dir, 88); }, this});
   steps.append({"cae_ui_e06_cell_vectors", [this, dir] { run_cae_contract(dir, 89); }, this});
+  steps.append({"cae_ui_e06_element_probe", [this, dir] { run_cae_contract(dir, 94); }, this});
   steps.append({"cae_ui_e06_plies", [this, dir] { run_cae_contract(dir, 93); }, this});
   steps.append({"cae_ui_e06_envelope", [this, dir] { run_cae_contract(dir, 92); }, this});
   steps.append({"cae_ui_e06_section_points", [this, dir] { run_cae_contract(dir, 91); }, this});

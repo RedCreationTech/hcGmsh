@@ -1,0 +1,118 @@
+{
+  "movie": "E06AX.mp4",
+  "sha256": "09cd018b5d93ccc4a69c7fce5fac471dd4917ae17a6cf902b5840e68670f55c7",
+  "groups": [
+    {
+      "id": "element_probe",
+      "title": "单元探查",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AX-01",
+      "group": "element_probe",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.85
+    },
+    {
+      "id": "E06AX-02",
+      "group": "element_probe",
+      "title": "切到 Load 步 0.5 帧。使用两个同号 S4 单元，左侧三层、右侧两层",
+      "start": 3.85,
+      "end": 6.75
+    },
+    {
+      "id": "E06AX-03",
+      "group": "element_probe",
+      "title": "同时显示顶部和底部，正面是顶部云图。工具 → 查询 → 探查值",
+      "start": 6.75,
+      "end": 11.05
+    },
+    {
+      "id": "E06AX-04",
+      "group": "element_probe",
+      "title": "悬停左侧 31 号单元。预览行按底部取四个积分点，不按正面颜色取值",
+      "start": 11.05,
+      "end": 13.45
+    },
+    {
+      "id": "E06AX-05",
+      "group": "element_probe",
+      "title": "左键保留。移到右侧同号单元，只有动态行变化。点击表头切换预览",
+      "start": 13.45,
+      "end": 16.45
+    },
+    {
+      "id": "E06AX-06",
+      "group": "element_probe",
+      "title": "右键创建只含左侧单元的显示组 WestProbe。再按实例键入右侧单元标签",
+      "start": 16.45,
+      "end": 22.65
+    },
+    {
+      "id": "E06AX-07",
+      "group": "element_probe",
+      "title": "勾选标注全部，两个 31 号分别显示实例名和积分点值",
+      "start": 22.65,
+      "end": 25.05
+    },
+    {
+      "id": "E06AX-08",
+      "group": "element_probe",
+      "title": "隐藏连接关系列，写入文件。报告仍包含节点编号，每个积分点一条",
+      "start": 25.05,
+      "end": 28.85
+    },
+    {
+      "id": "E06AX-09",
+      "group": "element_probe",
+      "title": "只选顶部，改为形心。左侧 4，右侧 3。查看全部直接分量和主值",
+      "start": 28.85,
+      "end": 40.65
+    },
+    {
+      "id": "E06AX-10",
+      "group": "element_probe",
+      "title": "切换单元节点位置。按原始节点号逐项显示外推值，追加到同一报告",
+      "start": 40.65,
+      "end": 44.75
+    },
+    {
+      "id": "E06AX-11",
+      "group": "element_probe",
+      "title": "Release 末帧无单元节点输出，清除旧值。回到 Load 帧恢复",
+      "start": 44.75,
+      "end": 47.15
+    },
+    {
+      "id": "E06AX-12",
+      "group": "element_probe",
+      "title": "选择 WestProbe 显示组替换存储行。形心只剩 West-1 的 31 号",
+      "start": 47.15,
+      "end": 49.55
+    },
+    {
+      "id": "E06AX-13",
+      "group": "element_probe",
+      "title": "改用铺层 Web。形心值变为 −10，核对铺层名并追加报告",
+      "start": 49.55,
+      "end": 55.55
+    },
+    {
+      "id": "E06AX-14",
+      "group": "element_probe",
+      "title": "取消探查时先保留表格，再清空。中键退出，确认标注已撤下",
+      "start": 55.55,
+      "end": 57.95
+    },
+    {
+      "id": "E06AX-15",
+      "group": "element_probe",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 57.95,
+      "end": 62.95
+    }
+  ]
+}

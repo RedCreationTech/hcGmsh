@@ -1533,6 +1533,9 @@ public:
     historyOutput();
   }
   void sectionPoints();
+  void probeElements();
+  QPointer<QDialog> probeDialog;
+  void saveProbeGroup(QDialog *, const QSet<QString> &);
   void contourOptions();
   QPointer<QDialog> contourDialog;
   void fieldOutput();

@@ -432,6 +432,15 @@ CaeViewports::Members CaeViewports::definitions(const GroupPlot &plot) const {
   return result;
 }
 
+void CaeViewports::saveProbeGroup(QDialog *dialog, const QSet<QString> &keys) {
+  if (keys.isEmpty())
+    return;
+  nameGroup(dialog, resultGroups, "创建显示组", {}, [this, keys](QString name) {
+    resultGroups.insert(name, keys);
+    updateGroupPlots();
+  });
+}
+
 void CaeViewports::syncGroupHistory() {
   if (!undoGroup)
     return;
