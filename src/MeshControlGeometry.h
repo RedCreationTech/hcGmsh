@@ -1,5 +1,6 @@
 #pragma once
 #include <QtGui>
+#include <algorithm>
 #include <cmath>
 #include <gmsh.h>
 #include <limits>
@@ -153,6 +154,31 @@ struct Seed {
     ratio = std::abs(lo) < 1.e-10 ? 1. : std::exp(std::abs(lo));
     bias = 1;
     constraint = 2;
+    return true;
+  }
+  // Change the parameter origin without refitting. Rounding a half-index
+  // from the other end could otherwise shift a prescribed node by one cell.
+  void flipOrigin() {
+    if (bias == 1)
+      reverse = !reverse;
+    if (!anchor)
+      return;
+    additional.prepend(anchor);
+    std::reverse(additional.begin(), additional.end());
+    for (auto &t : additional)
+      t = 1. - t;
+    anchor = additional.takeFirst();
+    if (!distribution.empty()) {
+      std::reverse(distribution.begin(), distribution.end());
+      for (auto &t : distribution)
+        t = 1. - t;
+    }
+  }
+  bool sameSpacing(const Seed &other, int n) const {
+    const double c = coefficient(n), d = other.coefficient(n);
+    for (int k = 1; k < n; ++k)
+      if (std::abs(fraction(k, n, c) - other.fraction(k, n, d)) > 1.e-9)
+        return false;
     return true;
   }
   double coefficient(int n) const {

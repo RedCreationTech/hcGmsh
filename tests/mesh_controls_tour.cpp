@@ -22,7 +22,8 @@ namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
-  const bool bore = tour == MeshTour::BoreSweep || setsTour;
+  const bool pinnedSweep = tour == MeshTour::PinnedSweep;
+  const bool bore = tour == MeshTour::BoreSweep || setsTour || pinnedSweep;
   const bool pinnedSeeds = tour == MeshTour::PinnedSeeds;
   const bool mixedSeeds = tour == MeshTour::MixedSeeds;
   const bool dual = tour == MeshTour::DoubleSweep || mixedSeeds;
@@ -41,7 +42,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = pinnedSeeds     ? "pinned_seeds"
+  QString stage = pinnedSweep     ? "pinned_sweep"
+                  : pinnedSeeds   ? "pinned_seeds"
                   : mixedSeeds    ? "mixed_seeds"
                   : setsTour      ? "seed_sets"
                   : bore          ? "bore_sweep"
@@ -75,7 +77,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (pinnedSeeds     ? "E04T"
+      qInfo().noquote() << (pinnedSweep     ? "E04U"
+                            : pinnedSeeds   ? "E04T"
                             : mixedSeeds    ? "E04S"
                             : setsTour      ? "E04R"
                             : bore          ? "E04Q"
@@ -421,7 +424,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   if (pathSweep)
     geo.write("Box(3)={72,0,0,30,20,10}; Physical Volume(\"Separate\")={3};\n");
   geo.close();
-  if (setsTour || mixedSeeds || pinnedSeeds)
+  if (setsTour || mixedSeeds || pinnedSeeds || pinnedSweep)
     gmsh_panel_->apply_gmsh_settings({{"auto_mesh_on_import", false}});
   check(gmsh_panel_->import_geometry(geo.fileName(), false),
         "import " + gmsh_panel_->last_import_error());
@@ -787,6 +790,199 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     check(message().contains("反向路径") && get("mcOK")->isEnabled(),
           "opposed " + message());
     button("mcOK");
+    if (pinnedSweep) {
+      auto bothRims = [&] {
+        button("mcEdgeSeed");
+        pick(15, 7, 10);
+        pick(45, 8, 10, true);
+        done();
+      };
+      auto number = [&](int n) {
+        combo("mcMethod", 1);
+        qobject_cast<QSpinBox *>(get("mcCount"))->setValue(n);
+        wait();
+      };
+      auto locations = [&](double first, QString rest) {
+        qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(first);
+        qobject_cast<QLineEdit *>(get("mcMorePins"))->setText(rest);
+        qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(2);
+        wait();
+      };
+      mark("选两个上孔缘，按数量各分十六段");
+      bothRims();
+      number(16);
+      mark("统一指定弧长百分之十七和六十二");
+      combo("mcPinPolicy", 1);
+      locations(17, "62");
+      button("mcApply");
+      check(get("mcOK")->isEnabled() && message().contains("2 条边"),
+            "pin circles " + message());
+      button("mcOK");
+      mark("椭圆改为二十段，两处位置不变");
+      button("mcEdgeSeed");
+      pick(45, 8, 10);
+      done();
+      check(qobject_cast<QCheckBox *>(get("mcPin"))->isChecked() &&
+                qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->value() ==
+                    17 &&
+                qobject_cast<QLineEdit *>(get("mcMorePins"))->text() == "62",
+            "ellipse anchors");
+      number(20);
+      button("mcOK");
+      const auto savedRims = snapshot();
+      check(savedRims.size() == 2, "rim count");
+      QSet<int> divs;
+      for (const auto &key : savedRims.keys()) {
+        const auto a = savedRims[key].toArray();
+        // Check the CAD origin and direction used by the independent MSH
+        // reader.
+        std::vector<double> lo, hi, xyz;
+        gmsh::model::getParametrizationBounds(1, key.toInt(), lo, hi);
+        gmsh::model::getValue(
+            1, key.toInt(), {lo.at(0), lo.at(0) + (hi.at(0) - lo.at(0)) * .25},
+            xyz);
+        bool circle = a[0] == 16;
+        check(xyz.size() == 6 &&
+                  std::abs(xyz[0] - (circle ? 20. : 52.)) < 1.e-5 &&
+                  std::abs(xyz[1] - 12) < 1.e-5 &&
+                  std::abs(xyz[2] - 10) < 1.e-5 &&
+                  std::abs(xyz[4] - (circle ? 17. : 8.)) < 1.e-3,
+              "CAD rim origin and direction");
+        check(a.size() == 9 && a[5] == 2 && a[6] == .17 &&
+                  a[8].toArray() == QJsonArray{.62},
+              "rim positions");
+        divs << a[0].toInt();
+      }
+      check(divs == QSet<int>{16, 20}, "rim divisions");
+      mark("混选两种分段，试改位置再取消");
+      bothRims();
+      check(qobject_cast<QComboBox *>(get("mcMethod"))->currentIndex() == 3,
+            "mixed rims");
+      combo("mcPinPolicy", 1);
+      locations(23, "65");
+      button("mcApply");
+      check(get("mcOK")->isEnabled() && snapshot() == savedRims,
+            "preview rims");
+      button("mcCancel");
+      check(snapshot() == savedRims, "cancel rims");
+      mark("选择右侧厚度边，改为五层");
+      button("mcEdgeSeed");
+      pick(60, 0, 8);
+      done();
+      number(5);
+      mark("固定层位百分之十八和六十八");
+      button("mcPin");
+      locations(18, "68");
+      button("mcApply");
+      check(get("mcOK")->isEnabled(), "rail positions " + message());
+      button("mcOK");
+      const auto expected = snapshot();
+      check(expected.size() == 3, "sweep assignments");
+      mark("左侧同为五层，指定不同位置");
+      button("mcEdgeSeed");
+      pick(0, 0, 2);
+      done();
+      number(5);
+      button("mcPin");
+      locations(21, "71");
+      check(!get("mcOK")->isEnabled() && message().contains("指定节点分布"),
+            "inconsistent heights " + message());
+      wait(950);
+      mark("撤销冲突，测试偏置与层位冲突");
+      button("mcPin");
+      combo("mcBias", 2);
+      check(!get("mcOK")->isEnabled() && message().contains("指定节点与偏置"),
+            "bias conflict " + message());
+      wait(1100);
+      button("mcCancel");
+      check(snapshot() == expected, "conflict rollback");
+      mark("自底向上试设四层，检查层数冲突");
+      button("mcControls");
+      button("mcAll");
+      done();
+      combo("mcTechnique", 3);
+      qobject_cast<QSpinBox *>(get("mcLayers"))->setValue(4);
+      check(!get("mcOK")->isEnabled() && message().contains("分层数量"),
+            "layer mismatch " + message());
+      wait(850);
+      mark("改为五层，再返回反向扫掠");
+      qobject_cast<QSpinBox *>(get("mcLayers"))->setValue(5);
+      wait(1350);
+      check(get("mcOK")->isEnabled(), "matched layer count " + message());
+      combo("mcTechnique", 1);
+      check(get("mcOK")->isEnabled() && message().contains("反向路径"),
+            "restored layer plan " + message());
+      button("mcOK");
+      mark("保存再打开，核对原始三条边");
+      const auto project = dir + "/PinnedSweep.gmp.yaml";
+      saveAs(project);
+      action_new_->trigger();
+      check(load_project(project) && snapshot() == expected, "reload pins");
+      module_tabs_->setCurrentIndex(9);
+      gmsh_panel_->set_mesh_output_path(path);
+      wait(1600);
+      mark("两区统一选用二次楔形单元");
+      button("mcType");
+      button("mcAll");
+      done();
+      combo("mcOrder", 1);
+      button("mcOK");
+      mark("生成五层网格，检查各层孔壁");
+      button("mcGenerate");
+      button("mcYes");
+      auto grid = viewer_->mesh_grid_;
+      check(viewer_->current_file() == path && grid &&
+                !viewer_->mapper_->GetScalarVisibility(),
+            "pin sweep generation");
+      auto groups = grid->GetCellData()->GetArray("phys_id");
+      check(groups, "sweep physical groups");
+      int totals[2] = {};
+      QMap<int, QSet<vtkIdType>> rims[2];
+      QSet<vtkIdType> shared[2];
+      for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+        auto cell = grid->GetCell(i);
+        if (cell->GetCellDimension() != 3)
+          continue;
+        int side = int(groups->GetTuple1(i)) - 1;
+        check((side == 0 || side == 1) &&
+                  cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE,
+              "WEDGE18");
+        ++totals[side];
+        for (int j = 0; j < 18; ++j) {
+          double p[3];
+          cell->GetPoints()->GetPoint(j, p);
+          if (std::abs(p[0] - 30) < 1e-6)
+            shared[side] << cell->GetPointId(j);
+          if (j >= 6)
+            continue;
+          double radius =
+              std::hypot((p[0] - (side ? 45. : 15.)) / (side ? 7. : 5.),
+                         (p[1] - 12) / (side ? 4. : 5.));
+          check(radius >= .999999, "wall intrusion");
+          if (radius <= 1.000001)
+            rims[side][qRound(p[2] * 10)] << cell->GetPointId(j);
+        }
+      }
+      qInfo() << "E04U heights" << rims[0].keys() << rims[1].keys();
+      check(rims[0].keys() == QList<int>{0, 18, 43, 68, 84, 100} &&
+                rims[0].keys() == rims[1].keys(),
+            "shared layer levels");
+      for (int level : rims[0].keys())
+        check(rims[0][level].size() == 16 && rims[1][level].size() == 20,
+              "translated rim counts");
+      check(shared[0] == shared[1] && !shared[0].empty(), "shared interface");
+      mark("网格验证，检查整件和左区");
+      check(verify(0) == totals[0] + totals[1], "both sides");
+      button("verifyDismiss");
+      check(verify(1) == totals[0], "left count");
+      button("verifyDismiss");
+      qInfo() << "E04U PASS two pinned bores, five layers, WEDGE18 left right "
+                 "shared"
+              << totals[0] << totals[1] << shared[0].size();
+      mcp();
+      qInfo("mesh_ui_e04_pinned_sweep PASS");
+      return;
+    }
     mark("拾取圆孔上缘，试填两段，检查闭合边提示");
     button("mcEdgeSeed");
     pick(15, 7, 10);

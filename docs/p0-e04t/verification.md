@@ -6,7 +6,7 @@
 
 [Abaqus/CAE 种子约束手册](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm)说明，固定约束控制边上的单元数，不保证节点的准确位置。双端对照时请核对数量、自由和固定约束，以及[偏置、尺寸的保持原设置](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm)。
 
-**GMP-ISE 扩展**　按每条边自身的弧长百分比指定节点。选中多条边时，“指定节点”有以下操作。分层拉伸会重建路径边，不提供此操作。
+**GMP-ISE 扩展**　按每条边自身的弧长百分比指定节点。选中多条边时，“指定节点”有以下操作。分层扫掠的指定节点操作见 [E04U](../p0-e04u/verification.md)。
 
 | 选择 | 确定后的结果 |
 |---|---|
@@ -41,4 +41,4 @@ GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_e04_pinned_seeds GMP_SCREENS
 GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_e04_mixed_seeds GMP_SCREENSHOT_DIR="$(mktemp -d)" ./build/gmp_ise
 ```
 
-本批覆盖 macOS 下矩形直边及 MCP 只读交接。多曲边、分层扫掠强制节点与 Windows 双端验收仍待核实。E01 第 136 项单独记录标准交互与扩展功能。
+本批覆盖 macOS 下矩形直边及 MCP 只读交接。多曲边和分层扫掠见 E04U，Windows 双端验收待核。E01 第 136 项单独记录标准交互与扩展功能。

@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04t/E04T.mp4">E04T　多边指定节点</a><small><a href="p0-e04t/index.html" aria-label="E04T 分章播放">分章播放</a></small></span><span><a href="p0-e04s/E04S.mp4">E04S　多边混合播种</a><small><a href="p0-e04s/index.html" aria-label="E04S 分章播放">分章播放</a></small></span><span><a href="p0-e04r/E04R.mp4">E04R　播种时创建几何集</a><small><a href="p0-e04r/index.html" aria-label="E04R 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04u/E04U.mp4">E04U　孔边定位与分层扫掠</a><small><a href="p0-e04u/index.html" aria-label="E04U 分章播放">分章播放</a></small></span><span><a href="p0-e04t/E04T.mp4">E04T　多边指定节点</a><small><a href="p0-e04t/index.html" aria-label="E04T 分章播放">分章播放</a></small></span><span><a href="p0-e04s/E04S.mp4">E04S　多边混合播种</a><small><a href="p0-e04s/index.html" aria-label="E04S 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -731,6 +731,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04t/index.html#E04T-01">E04T 00:00.00～01:09.50</a> 在 30 × 20 矩形多选三边。双端比对分段、保持原设置、偏置、自由与固定。</td>
 <td>Windows 另按<a href="p0-e04t/verification.md">复测步骤</a>检查两种冲突、取消、重开与实际坐标。弧长定位是扩展项，不计入 Abaqus 同名功能。</td>
 </tr>
+<tr>
+<td>137</td>
+<td>按 <a href="p0-e04u/index.html#E04U-01">E04U 00:00.00～01:16.80</a> 复建双孔板。双端核对楔形、反向路径、16 与 20 段及共享边界。</td>
+<td>Windows 按<a href="p0-e04u/verification.md">复测步骤</a>另验黄箭头、弧长位置与五层高度，记录 40 对界面及 187 个共享节点。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -747,7 +752,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～136 逐行复制</td>
+<td>01～137 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1192,7 +1197,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04s/E04S.mp4">整片播放</a>　<a href="p0-e04s/timeline.json">时间索引</a></small></article><article><span>E04T</span><h2>多边指定节点</h2>
         <small>1 章　·　18 段　·　约 01:10</small>
         <p>按各边弧长保留或统一指定位置。检查冲突和取消，再从四边形网格复算位置、过渡与偏置。</p><a href="p0-e04t/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04t/E04T.mp4">整片播放</a>　<a href="p0-e04t/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04t/E04T.mp4">整片播放</a>　<a href="p0-e04t/timeline.json">时间索引</a></small></article><article><span>E04U</span><h2>孔边定位与分层扫掠</h2>
+        <small>1 章　·　18 段　·　约 01:17</small>
+        <p>双孔按弧长指定位置，左右反向扫掠。检查非等距层高、冲突和共享面。</p><a href="p0-e04u/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04u/E04U.mp4">整片播放</a>　<a href="p0-e04u/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1534,6 +1542,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04t/index.html">E04T 实录</a> · <a href="p0-e04t/verification.md">复测</a> · <a href="p0-e04t/pinned_seeds_project.zip">工程包</a> · <a href="p0-e04t/pinned_seeds.msh">网格</a></td>
 <td>多边保留、统一指定和移除弧长位置。三边混选、冲突拦截、重开、实际节点坐标和 MCP 只读通过。精确位置属于本软件扩展。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04u/index.html">E04U 实录</a> · <a href="p0-e04u/verification.md">复测</a> · <a href="p0-e04u/pinned_sweep_project.zip">工程包</a> · <a href="p0-e04u/pinned_sweep.msh">网格</a></td>
+<td>圆孔与椭圆孔多点播种、异向弧长、五层反向扫掠、冲突回退、187 个共享节点与 MCP 只读通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -2083,7 +2096,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、多段孔边及非等截面孔壁、通用几何集和跨实例集重播种、多曲边指定节点混合编辑的实测、分层扫掠强制节点实测、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、多段孔边及非等截面孔壁、通用几何集和跨实例集重播种、多段轮廓的指定位置传播、六面体主导扫掠的指定节点复算、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2479,7 +2492,13 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>A61</td>
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm">保持各边约束</a></td>
 <td>对照固定、自由与保持设置。手册约束仅控制数量，精确弧长指定为 GMP-ISE 扩展。</td>
-<td><a href="p0-e04t/verification.md">E04T 复测</a> · 直边混选、冲突、取消和重开通过，多曲边与双端待核</td>
+<td><a href="p0-e04t/verification.md">E04T 复测</a> · 直边混选、冲突、取消和重开通过，双孔见 A62，双端待核</td>
+</tr>
+<tr>
+<td>A62</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributessweeppath.htm">指定扫掠路径</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm">种子约束</a></td>
+<td>按区确认或翻转路径，对照分段与约束。扩展项单独核对弧长方向、指定位置和非等距分层。</td>
+<td><a href="p0-e04u/verification.md">E04U 复测</a> · 双孔五层、重开与三种冲突通过，多段边和双端待核</td>
 </tr>
 </tbody>
 </table>

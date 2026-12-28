@@ -36,7 +36,7 @@ struct Layer {
   }
   void dot(Point p) { add({p}, dots); }
   void show(vtkRenderer *scene, QColor c, double width = 2, double size = 7,
-            double opacity = 1) {
+            double opacity = 1, QColor outline = {}) {
     if (!pts->GetNumberOfPoints())
       return;
     vtkNew<vtkPolyData> data;
@@ -50,6 +50,10 @@ struct Layer {
     a->SetMapper(mapper);
     auto prop = a->GetProperty();
     prop->SetColor(c.redF(), c.greenF(), c.blueF());
+    if (outline.isValid()) {
+      prop->EdgeVisibilityOn();
+      prop->SetEdgeColor(outline.redF(), outline.greenF(), outline.blueF());
+    }
     prop->SetLineWidth(width);
     prop->SetPointSize(size);
     prop->SetOpacity(opacity);
@@ -330,6 +334,8 @@ class MeshControls final : public QObject {
                       QSet<int> &failures) const {
     int fixed = 0, lower = 0, freeCount = 0, biased = 0;
     Seed seed;
+    int pinned = 0;
+    Seed pinSeed;
     auto conflict = [&](int a, int b, QString reason) {
       failures = {a, b};
       return QString("扫掠种子冲突 · 边 %1 与 %2 "
@@ -343,10 +349,6 @@ class MeshControls final : public QObject {
       if (!settings.seeds.contains(e) && !g.instanceSizes.contains(e))
         continue;
       auto current = settings.seeds.value(e);
-      if (current.anchor) {
-        failures = {e};
-        return QString("边 %1 有强制节点，请删除该节点或改用映射扫掠").arg(e);
-      }
       const int n = counts.value(e);
       if (current.constraint == 2) {
         if (fixed && counts[fixed] != n)
@@ -355,10 +357,17 @@ class MeshControls final : public QObject {
       } else if (current.constraint == 1 && n > counts.value(lower))
         lower = e;
       freeCount = std::max(freeCount, n);
+      if (tag < 0)
+        current.flipOrigin();
+      if (current.anchor) {
+        if (pinned && !pinSeed.sameSpacing(current, n))
+          return conflict(pinned, e, "指定节点分布");
+        pinned = e;
+        pinSeed = current;
+        continue;
+      }
       if (!current.bias || current.ratio <= 1.)
         continue;
-      if (tag < 0 && current.bias == 1)
-        current.reverse = !current.reverse;
       if (biased &&
           (seed.bias != current.bias || seed.reverse != current.reverse ||
            std::abs(seed.ratio - current.ratio) > 1.e-9))
@@ -370,14 +379,19 @@ class MeshControls final : public QObject {
       return {};
     if (fixed && lower && counts[fixed] < counts[lower])
       return conflict(fixed, lower, "固定段数与部分约束下限");
+    if (pinned) {
+      if (biased && !pinSeed.sameSpacing(seed, pinSeed.count))
+        return conflict(pinned, biased, "指定节点与偏置");
+      seed = pinSeed;
+    }
     seed.count = fixed ? counts[fixed] : freeCount;
     seed.constraint = fixed ? 2 : lower ? 1 : 0;
     if (seed.count <= seed.bias || seed.count > 100000)
       return "扫掠分段数无效，请检查种子和偏置";
     for (int tag : ids) {
       auto value = seed;
-      if (tag < 0 && value.bias == 1)
-        value.reverse = !value.reverse;
+      if (tag < 0)
+        value.flipOrigin();
       resolved[std::abs(tag)] = value;
     }
     return {};
@@ -482,16 +496,19 @@ class MeshControls final : public QObject {
                      "共用边的分层数量不一致。请检查体 %1 的层数和路径种子。")
               .arg(r);
         }
+        // All signed rails in this connected component were reconciled by
+        // commonSeeds. Reuse one physical stack even for opposite paths.
+        if (r != root) {
+          plans[r].heights = base.heights;
+          continue;
+        }
         const auto &pts = g.edges[edge].points;
-        if (seed.bias == 1 &&
-            Point::dotProduct(axis, pts.last() - pts.first()) < 0)
-          seed.reverse = !seed.reverse;
+        if (Point::dotProduct(axis, pts.last() - pts.first()) < 0)
+          seed.flipOrigin();
         const double c = seed.coefficient(n);
         auto &heights = plans[r].heights;
         for (int k = 1; k <= n; ++k)
           heights.append(seed.fraction(k, n, c));
-        if (r != root && heights != base.heights)
-          return "共用边的分层位置不一致，请检查扫掠偏置";
       }
     }
     if (effective)
@@ -583,10 +600,8 @@ class MeshControls final : public QObject {
           throw std::runtime_error("边分段数过大，请增大种子尺寸");
         spec.edge_divisions[id] = counts[id];
         if (seed.anchor) {
-          if (sweep)
-            throw std::runtime_error(
-                "分层拉伸会重建路径边，请改用映射扫掠或删除强制节点");
-          if (g.edges[id].points.size() > 2 || !seed.additional.empty()) {
+          if (sweep || g.edges[id].points.size() > 2 ||
+              !seed.additional.empty()) {
             auto &values = spec.edge_fractions[id];
             const double c = seed.coefficient(counts[id]);
             for (int k = 1; k < counts[id]; ++k)
@@ -600,7 +615,8 @@ class MeshControls final : public QObject {
         }
         // The native spacing law is approximate on nonuniform curve
         // parametrizations. Send the displayed arc fractions as well.
-        if (sweep && seed.bias && g.edges[id].points.size() > 2) {
+        if (sweep && !seed.anchor && seed.bias &&
+            g.edges[id].points.size() > 2) {
           const int n = counts[id];
           const auto c = seed.coefficient(n);
           auto &fractions = spec.edge_fractions[id];
@@ -671,7 +687,8 @@ class MeshControls final : public QObject {
     if (!preview)
       return;
     scene->RemoveAllViewProps();
-    Layer shell, boundary, highlight, error, local, global, direction, handles;
+    Layer shell, boundary, highlight, error, local, global, direction, handles,
+        pinArrows;
     QSet<int> chosen;
     for (int r : selected)
       if (task != Local)
@@ -726,8 +743,33 @@ class MeshControls final : public QObject {
           handles.dot(e.at(t));
         handles.dot(e.points.first());
       }
-      if (task == Local && chosen.contains(id) && edgeSeed.bias &&
-          !edgeSeed.anchor) {
+      if (task == Local && chosen.contains(id) && edgeSeed.anchor) {
+        // Keep the direction visible on a closed rim. Use the largest free
+        // interval and project the tangent so the triangle faces the camera.
+        double previous = edgeSeed.anchor, span = previous, mid = span / 2;
+        auto consider = [&](double end) {
+          if (end - previous > span) {
+            span = end - previous;
+            mid = previous + span / 2;
+          }
+          previous = end;
+        };
+        for (double t : edgeSeed.additional)
+          consider(t);
+        consider(1.);
+        const double dt = std::min(.01, span * .1);
+        const auto tangent = e.at(mid + dt) - e.at(mid - dt);
+        const auto side = Point::crossProduct(tangent, view).normalized();
+        if (!side.isNull()) {
+          const auto along = Point::crossProduct(view, side).normalized();
+          const auto len = std::min(5. * radius, e.length * span * .45);
+          const auto center = e.at(mid) - view * len;
+          const auto tip = center + along * (len * .55);
+          const auto base = center - along * (len * .45);
+          const auto wing = side * (len * .42);
+          pinArrows.add({tip, base + wing, base - wing}, pinArrows.polys);
+        }
+      } else if (task == Local && chosen.contains(id) && edgeSeed.bias) {
         auto arrow = [&](double a, double b) {
           // Follow the rim in arc length. A chord can cross the void
           // and point in a very different direction at the arrowhead.
@@ -808,6 +850,7 @@ class MeshControls final : public QObject {
     global.show(scene, Qt::white, 1, 6);
     local.show(scene, "#ff00b7", 1, 10);
     handles.show(scene, "#ffcd43", 2, 13);
+    pinArrows.show(scene, "#ffdc47", 2.6, 1, 1, "#172f4d");
     error.show(scene, "#e52e21", 4, 14);
     direction.show(scene, "#e52021", 4, 12);
     scene->ResetCameraClippingRange();
@@ -1509,23 +1552,15 @@ class MeshControls final : public QObject {
       pin = new QCheckBox("按边弧长指定节点");
       pin->setObjectName("mcPin");
       const bool batch = selected.size() > 1;
-      bool canPin = true;
-      for (int r : g.regions.keys())
-        if (layered(shapeFor(r, draft)) &&
-            g.regionEdges(r).intersects(selected)) {
-          canPin = false;
-          break;
-        }
-      pin->setEnabled(canPin);
-      pin->setChecked(!batch && canPin && first.anchor > 0);
+      pin->setChecked(!batch && first.anchor > 0);
       grid->addRow(pin);
       pinPolicy = combo("mcPinPolicy", {"保持原设置", "统一指定位置"});
       if (pinned)
         pinPolicy->addItem("移除指定节点");
       grid->addRow("指定节点", pinPolicy);
       const auto tip =
-          canPin ? "从每条边的黄色起点沿弧长量取。指定节点会固定段数。"
-                 : "分层拉伸会重建边，不支持指定节点。";
+          "从每条边的黄色起点沿黄箭头方向量取弧长。指定节点会固定段数。"
+          "平移扫掠时轮廓位置复制到各层，路径位置决定连通区域层高。";
       pin->setToolTip(tip);
       pinPolicy->setToolTip(tip);
       fraction =
@@ -1543,8 +1578,8 @@ class MeshControls final : public QObject {
       growth = spin("mcGrowth", first.maxGrowth, 1000);
       growth->setMinimum(1);
       grid->addRow("相邻尺寸比上限", growth);
-      auto toggle = [this, grid, selectFlip, hasUniform, hasBias, pinned, batch,
-                     canPin] {
+      auto toggle = [this, grid, selectFlip, hasUniform, hasBias, pinned,
+                     batch] {
         bool enabled = method->currentIndex() != 2;
         const bool byCount = method->currentIndex() == 1;
         const bool fixed =
@@ -1553,7 +1588,7 @@ class MeshControls final : public QObject {
         const bool preserve =
             batch && pinned && pinPolicy->currentIndex() == PreservePins;
         grid->setRowVisible(pin, !batch && byCount);
-        grid->setRowVisible(pinPolicy, batch && enabled && canPin);
+        grid->setRowVisible(pinPolicy, batch && enabled);
         const bool uniform =
             hasUniform || (batch && pinPolicy->currentIndex() == ClearPins);
         grid->setRowVisible(fraction, fixed);
@@ -1837,7 +1872,7 @@ class MeshControls final : public QObject {
                .arg(low == high ? QString::number(low)
                                 : QString("%1～%2").arg(low).arg(high))
                .arg(pinnedEdges == selected.size()
-                        ? "黄色标出起点和指定节点。"
+                        ? "黄箭头指向弧长增加方向。"
                         : "偏置和约束只作用于其余边。"));
     } else if (task == Local && selected.size() > 1 &&
                method->currentIndex() != 2 &&
@@ -1847,7 +1882,7 @@ class MeshControls final : public QObject {
       const auto a = draft.seeds.value(*selected.begin());
       auto p = g.edges[*selected.begin()].at(a.anchor);
       if (!a.additional.empty())
-        note(QString("固定 %1 段 · %2 个指定节点 · 按弧长分段")
+        note(QString("固定 %1 段 · %2 个指定节点\n沿黄箭头方向量取弧长。")
                  .arg(a.count)
                  .arg(a.additional.size() + 1));
       else
@@ -2094,17 +2129,6 @@ class MeshControls final : public QObject {
       draft.methods[r] = t;
       if (t != 1 && t != 3)
         continue;
-      if (layer) {
-        for (int e : g.regionEdges(r)) {
-          if (draft.seeds.value(e).anchor) {
-            bad = {e};
-            paint();
-            note(QString("边 %1 有强制节点，请删除该节点或改用映射扫掠").arg(e),
-                 false);
-            return;
-          }
-        }
-      }
       if (t == 3)
         draft.layers[r] = layers->value();
       auto &p = draft.paths[r];
