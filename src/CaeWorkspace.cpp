@@ -3634,10 +3634,18 @@ class CaeWorkspace : public QObject {
     auto args = edit(f, "附加参数", "caeArgs",
                      p.value("extra_args", settings["extra_args"]).toString());
     auto parallel = page("并行化");
+    auto multiple = new QCheckBox("使用多个处理器");
+    multiple->setObjectName("caeMultipleProcessors");
+    const int count = p.value("mpi_ranks", 1).toInt();
+    multiple->setChecked(p.value("use_mpi", count > 1).toBool());
+    parallel->addRow(multiple);
     auto ranks = new QSpinBox;
-    ranks->setRange(1, 1024);
-    ranks->setValue(p.value("mpi_ranks", 1).toInt());
-    parallel->addRow("使用处理器数（MPI）", ranks);
+    ranks->setObjectName("caeMpiRanks");
+    ranks->setRange(2, 1024);
+    ranks->setValue(count);
+    ranks->setEnabled(multiple->isChecked());
+    connect(multiple, &QCheckBox::toggled, ranks, &QWidget::setEnabled);
+    parallel->addRow("处理器数量（MPI）", ranks);
     auto change = [=] {
       const bool resume = recovery->isChecked();
       f->setRowVisible(resumeInfo, resume);
@@ -3725,8 +3733,8 @@ class CaeWorkspace : public QObject {
       p["description"] = desc->text();
       p["exec"] = exec->text().trimmed();
       p["extra_args"] = args->text();
-      p["mpi_ranks"] = ranks->value();
-      p["use_mpi"] = ranks->value() > 1;
+      p["mpi_ranks"] = multiple->isChecked() ? ranks->value() : 1;
+      p["use_mpi"] = multiple->isChecked();
       if (old.isEmpty())
         p["status"] = "Created";
       if (save("Jobs", old, n, p))

@@ -1,0 +1,52 @@
+cae_ui_e06_mpi_checkpoint
+E06BC PASS MPI fault, rank, header, split, recovery, steps 5-8
+MCP 只读自测通过 · 握手、工具清单、会话和 29 个对象一致 · 版本 1
+cae_ui_e06_mpi_checkpoint PASS
+E06BC PASS stdio 2025-03-26 54 tools
+E06BC PASS axis on draw, edit and revolve
+E06BC PASS construction_line on draw and axis_entity_id on revolve
+E06BC PASS keep_changes_for advertises failure details and exact IDs
+E06BC PASS machining parent IDs advertised
+E06BC PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BC PASS pitch, flip_pitch, normal_to_path optional
+E06BC PASS optional shape Solid/Shell
+E06BC PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BC PASS mixed face groups and shell area advertised
+E06BC PASS optional allow_shell_split and shell_face_count
+E06BC PASS stdio face identity, effective section and change map advertised
+E06BC PASS stdio regeneration shell region list and migration map advertised
+E06BC PASS shell conflict rule advertised
+E06BC PASS reference axis, additional rotation and linked feature advertised
+E06BC PASS pure shell query, normal and projected directions advertised
+E06BC PASS curved shell reference samples, local axes and material_error advertised
+E06BC PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BC PASS three datum system types and defining axes advertised
+E06BC PASS optional material_probe accepts 1 to 32 triples on read only
+E06BC PASS shell datum link, system and varying reference axes advertised
+E06BC PASS face-level polar contacts and segment endpoints advertised
+E06BC PASS effective shell normal and original geometry advertised
+E06BC PASS orphan shell metadata advertised
+E06BC PASS M3D membrane metadata advertised
+E06BC PASS mixed surfaces and solids metadata advertised
+E06BC PASS section fields and source units advertised
+E06BC PASS composite shell metadata advertised
+E06BC PASS preintegration metadata advertised
+E06BC PASS nodal thickness metadata advertised
+E06BC PASS element thickness metadata advertised
+E06BC PASS ply-specific thickness metadata advertised
+E06BC PASS ply rotation metadata advertised
+E06BC PASS named orientation metadata advertised
+E06BC PASS polar orientation metadata advertised
+E06BC checkpoint model_out_cp/0004/04869f943cfd55de63df36d9787f7b7c4b0a7ccd183f524d5f8ab2dd6d6d11d9
+E06BC rejected 无法续算 · 状态文件缺失或损坏 · model_out_cp/0004-restart-1.rd
+E06BC rejected 无法续算 · 状态头进程数 1 与原提交 2 不符 · model_out_cp/0004-restart-1.rd
+E06BC missing 无法续算 · 网格分片缺失或损坏 · model_out_cp/0004/split-2-1.gz
+E06BC digest 检查点内容已变化，无法续算。
+E06BC final 2,313.15,-3.9428297702589e-06,0.00019999999999992
+E06BC final 2,313.15,-3.9428297702589e-06,0.00019999999999992
+E06BC PASS same solver, input, mesh and 9 checkpoint SHA-256 values, step 4 to 5, CSV identical, max |ux - t*1e-4| = 1.9000643072808465e-16
+PASS 9 frames, 46 variables including metadata
+E06BA PASS full analysis, empty checkpoint, cancel, input drift, confirmation, recovery, identical CSV
+cae_ui_e06_recovery PASS

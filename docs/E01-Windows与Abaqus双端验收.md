@@ -239,6 +239,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 201 | [E07CB 复测](p0-e07cb/verification.md) · [初始](p0-e07cb/PolarPly.inp) · [修改后](p0-e07cb/changed.inp) · [00:00.00～01:42.50](p0-e07cb/index.html#E07CB-01) | 极轴穿过 21 号单元中心时检查环向提示，球面 Weft 用轴 2、−20°。反转法向前后对照柱面和球面层的第二方向、Bond 的 −40° 和 50°。 |
 | 202 | [E07CC 复测](p0-e07cc/verification.md) · [初始](p0-e07cc/PickPly.inp) · [修改后](p0-e07cc/changed.inp) · [00:00.00～01:10.35](p0-e07cc/index.html#E07CC-01) | 试改 23.5° 后 Esc 返回草稿。编辑外层坐标系，取消后保留 15°。内层选 Warp 改 −30°。检查重合候选 2 项、完整列表 3 项和重开导出。 |
 | 203 | [E06BB 复测](p0-e06bb/verification.md) · [输入与参数](p0-e06bb/runs.json) · [00:00.00～00:48.55](p0-e06bb/index.html#E06BB-01) | 在有 MOOSE 的测试环境核对 0004 和恢复后第五至八步。Windows 新包检查禁用原因和提交取消。Abaqus/Explicit 单独准备提前终止作业复测 Recover，另核对 Standard 限制。 |
+| 204 | [E06BC 复测](p0-e06bc/verification.md) · [输入与参数](p0-e06bc/runs.json) · [00:00.00～00:55.40](p0-e06bc/index.html#E06BC-01) | 两端分别检查多处理器开关及数量。用隔离的 MOOSE 双进程作业核对缺失分片、状态头与恢复后的增量。Abaqus/Explicit 另测中断恢复与原并行设置的限制。 |
 
 ## 3　交付记录
 
@@ -246,4 +247,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～203 逐行复制 | | | | 待验 |
+| 01～204 逐行复制 | | | | 待验 |
