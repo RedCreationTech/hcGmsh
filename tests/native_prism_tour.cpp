@@ -51,6 +51,7 @@
 #include <TopoDS.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
+#include <BRep_Tool.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
@@ -61,6 +62,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool shell = mode == NativeTour::ShellRevolution;
   const bool nested = mode == NativeTour::NestedRevolution;
   const bool linkedViews = mode == NativeTour::LinkedViews;
   const bool oblique = linkedViews || mode == NativeTour::ObliquePreview;
@@ -105,7 +107,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const bool rebuild = nested || oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
+    const bool rebuild = shell || nested || oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
     const int deadline = rebuild ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
@@ -126,7 +128,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -175,8 +177,8 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           found = true;
       check(found, "missing MCP tool " + name);
     }
-    if (nested || oblique || directions || mode == NativeTour::Pitch) {
-      QFile file(nested ? ":/examples/mcp/nested.json" : oblique ? ":/examples/mcp/oblique.json" : ":/examples/mcp/pitch.json");
+    if (shell || nested || oblique || directions || mode == NativeTour::Pitch) {
+      QFile file(shell ? ":/examples/mcp/shell.json" : nested ? ":/examples/mcp/nested.json" : oblique ? ":/examples/mcp/oblique.json" : ":/examples/mcp/pitch.json");
       check(file.open(QIODevice::ReadOnly), "missing pitch inputs");
       const auto data = QJsonDocument::fromJson(file.readAll()).object();
       const QString turn = "cae_part_revolve";
@@ -246,6 +248,186 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         });
         modalGate.start(110);
       };
+      if (shell) {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+        mark("在当前工程绘制开放槽形截面和竖直构造线");
+        const auto profile = write(draw, data["profile"].toObject());
+        const auto sid = profile["sketch_id"].toString();
+        check(profile["closed_loops"] == 0 && profile["open_or_branch_points"] == 2, "open U section");
+        viewer_->set_sketch_size(40);
+        hold(3400);
+        auto args = data["body"].toObject();
+        args["sketch_id"] = sid;
+        auto revision = [&] { return call("cae_session_get",{}).value("model_revision"); };
+        const auto before = revision();
+        auto invalid = args;
+        invalid.remove("shape");
+        write(turn, invalid, "REVOLUTION_FAILED");
+        invalid["shape"] = "Plate";
+        write(turn, invalid, "INVALID_FIELD");
+        invalid = args;
+        invalid["pitch"] = 3;
+        write(turn, invalid, "REVOLUTION_FAILED");
+        check(before == revision(), "bad shell altered project");
+        mark("选择壳，旋转四百五十度，每圈前进十六毫米");
+        const auto result = write(turn, args);
+        check(result["shape"] == "Shell" && result["axial_travel"] == 20, "shell receipt");
+        const auto fid = result["feature_id"].toString(), pid = result["part_id"].toString();
+        const auto groups = read(pid)["region_groups"].toString();
+        check(groups.simplified().split(' ').size()==3, "expected three surface groups");
+        hold(3400);
+        const double pi = std::acos(-1.);
+        auto inspect = [&](bool flipped, double tip) {
+          const auto part = read(pid), feature = read(fid);
+          const double angle = flipped ? -450. : 450.;
+          check(part["base_shape"] == "Shell" && part["region_dim"] == 2 &&
+                part["gmsh_volume_tags"].toArray().isEmpty() && part["region_groups"] == groups &&
+                part["brep"] == feature["brep"] && feature["distance"] == angle &&
+                feature["normal_to_path"].toBool() == flipped && feature["flip_pitch"].toBool() == flipped,
+                "shell parameters or groups lost");
+          BRep_Builder builder;
+          TopoDS_Shape body;
+          check(BRepTools::Read(body, feature["brep"].toString().toUtf8().constData(), builder) &&
+                !TopExp_Explorer(body,TopAbs_SOLID).More(), "expected uncapped BREP");
+          int faces = 0;
+          for (TopExp_Explorer it(body,TopAbs_FACE); it.More(); it.Next()) ++faces;
+          check(faces == 3, "wrong face count");
+          // Length centroid of three segments, including the extended lower lip.
+          const double cx = ((13.-tip)*(13.+tip)/2. + 4.*13. + 4.*11.)/(21.-tip);
+          const double cy = 2.*(tip-9.)/(21.-tip);
+          const double beta = flipped ? std::atan2(16., 2*pi*cx) : 0.;
+          for (int k=0; k<4; ++k) {
+            const double x = !k ? tip : k==3 ? 9. : 13., y = k<2 ? -2. : 2.;
+            const double z = (y-cy)*std::sin(beta);
+            for (int end=0; end<=1; ++end) {
+              const double a = angle*pi/180.*end;
+              gp_Pnt expected(x*std::cos(a)+z*std::sin(a),
+                              cy+(y-cy)*std::cos(beta)+(flipped ? -20. : 20.)*end,
+                              -x*std::sin(a)+z*std::cos(a));
+              bool found = false;
+              for (TopExp_Explorer it(body,TopAbs_VERTEX); it.More(); it.Next())
+                found |= BRep_Tool::Pnt(TopoDS::Vertex(it.Current())).Distance(expected)<1.e-5;
+              check(found, "shell end point mismatch");
+            }
+          }
+          qInfo("E07AU PASS angle %g travel %d tip %g, 8 vertices, 3 surface groups, no caps or solids",
+                angle, flipped ? -20 : 20, tip);
+        };
+        mark("转动视图，检查三片壳面和两端开口");
+        viewer_->orbit_camera(28,25,1.08);
+        inspect(false,9.);
+        hold(3500);
+        auto edit = [&](bool accept) {
+          bool valid = false;
+          onRevolutionDialog([&](QDialog *box) {
+            auto normal = box->findChild<QCheckBox *>("normalToPath");
+            auto translate = box->findChild<QCheckBox *>("includeTranslation");
+            auto flip = box->findChild<QToolButton *>("flipPitch");
+            auto turnButton = box->findChild<QToolButton *>("featureFlip");
+            auto buttons = box->findChild<QDialogButtonBox *>();
+            if (!normal || !translate || !flip || !turnButton || !buttons) { box->reject(); return; }
+            auto click = [&](QAbstractButton *button) {
+              pointer = mapFromGlobal(button->mapToGlobal(button->rect().center()));
+              hold(200);
+              button->click();
+            };
+            if (accept) {
+              mark("编辑旋转特征，开放截面只显示轮廓线");
+              valid = translate->isChecked() && !normal->isChecked();
+              hold(3400);
+              mark("关闭平移，超过一圈时禁止确定");
+              click(translate);
+              valid &= !normal->isEnabled() && !buttons->button(QDialogButtonBox::Ok)->isEnabled();
+              hold(3350);
+              mark("恢复平移，勾选沿路径法向扫掠草图");
+              click(translate);
+              click(normal);
+              valid &= normal->isChecked() && buttons->button(QDialogButtonBox::Ok)->isEnabled();
+              hold(3300);
+              mark("反转旋转方向，保持轴向前进二十毫米");
+              click(turnButton);
+              valid &= turnButton->isChecked() && !flip->isChecked();
+              hold(3350);
+              mark("反转螺距方向，核对倾转截面和两根箭头");
+              click(flip);
+              bool tilt = false;
+              auto actors = viewer_->renderer_->GetActors();
+              actors->InitTraversal();
+              while (auto actor = actors->GetNextActor()) {
+                auto mapper = vtkPolyDataMapper::SafeDownCast(actor->GetMapper());
+                auto poly = mapper && actor->GetVisibility() ? mapper->GetInput() : nullptr;
+                if (!poly || !poly->GetPoints()) continue;
+                const QByteArray name(poly->GetPoints()->GetData()->GetName());
+                valid &= name != "RevolveMaterial";
+                if (name != "RevolveProfile") continue;
+                const auto beta = std::atan2(16., 2*pi*35./3.);
+                for (vtkIdType i=0; i<poly->GetNumberOfPoints(); ++i) {
+                  auto p = poly->GetPoint(i);
+                  valid &= std::abs(p[2]*std::cos(beta)-p[1]*std::sin(beta)) < 1.e-6;
+                  tilt |= std::abs(p[2]) > .1;
+                }
+              }
+              valid &= tilt && flip->isChecked();
+            } else {
+              mark("再次编辑，切换方向后取消");
+              valid = normal->isChecked() && flip->isChecked() && turnButton->isChecked();
+              click(flip);
+            }
+            hold(3450);
+            click(buttons->button(accept && valid ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel));
+          });
+          auto row = model_tree_adapter_->item_for_id(core::ObjectId(fid));
+          check(row, "missing shell feature");
+          feature_action_(row,"edit");
+          flush();
+          check(valid, "incorrect shell preview");
+        };
+        edit(true);
+        mark("确认反向旋转壳，核对起点和终点坐标");
+        inspect(true,9.);
+        viewer_->orbit_camera(-36,23,1.);
+        hold(3500);
+        auto snapshot = [&] {
+          return QJsonObject{{"revision",revision()},{"feature",read(fid)},{"part",read(pid)},{"sketch",read(sid)},
+                             {"files",QJsonArray::fromStringList(QDir(QFileInfo(project_path_).dir()
+                                      .filePath("features")).entryList(QDir::Files))}};
+        };
+        auto resize = [&](double x, bool dry, QString expected={}) {
+          QJsonObject line{{"type","line"},{"points",QJsonArray{QJsonArray{x,-2},QJsonArray{13,-2}}}};
+          QJsonObject op{{"op","replace"},{"entity_id",2},{"geometry",line}};
+          return write("cae_sketch_edit",{{"sketch_id",sid},{"operations",QJsonArray{op}},
+                       {"regenerate",true},{"dry_run",dry}},expected);
+        };
+        mark("拒绝跨轴草图，预演后将下翼缘延长两毫米");
+        auto previous = snapshot();
+        resize(-1,false,"REGENERATION_FAILED");
+        check(previous==snapshot(),"cross-axis profile published");
+        const auto preview = resize(7,true)["regeneration"].toArray().first().toObject();
+        check(previous==snapshot() && preview["shell_area"].toDouble()>0 &&
+              preview["region_groups"].toArray().size()==3 && preview["cells"]==0,"shell dry run");
+        resize(7,false);
+        inspect(true,7.);
+        hold(3500);
+        previous = snapshot();
+        edit(false);
+        check(previous==snapshot(),"cancel changed shell");
+        mark("重开工程，复核三个面组和反向螺距");
+        check(save_project(project_path_) && load_project(project_path_), "reopen shell");
+        auto session = call("cae_session_get",{});
+        scope["session_id"] = session["session_id"];
+        scope["project_uuid"] = session["project_uuid"];
+        inspect(true,7.);
+        viewer_->orbit_camera(43,28,1.04);
+        hold(3800);
+        server.closeWriteChannel();
+        check(server.waitForFinished(),"stdio shutdown");
+        qInfo("E07AU PASS MCP open shell, bad shape, axis crossing, overlap, dry run, rollback, resize, reopen");
+        qInfo("native_shell_revolution_contract PASS");
+#else
+        check(false, "requires VTK and Gmsh");
+#endif
+        return;
+      }
       if (nested) {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
         const double pi = std::acos(-1.);

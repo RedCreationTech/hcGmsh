@@ -1,0 +1,7 @@
+{
+  "profile":{"name":"Channel","entities":[
+    {"type":"construction_line","points":[[0,-10],[0,10]]},
+    {"type":"polyline","points":[[9,-2],[13,-2],[13,2],[9,2]]}
+  ]},
+  "body":{"name":"SpiralShell","shape":"Shell","angle_deg":450,"pitch":16}
+}

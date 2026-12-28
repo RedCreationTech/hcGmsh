@@ -85,7 +85,7 @@ class RevolutionPreview final : public QObject {
 public:
   RevolutionPreview(vtkRenderer *scene, vtkGenericOpenGLRenderWindow *window,
                     QWidget *overlay, const SketchDocument &doc, int axisId,
-                    const double *view, const double *up)
+                    const double *view, const double *up, bool shell)
       : scene_(scene), window_(window),
         overlay_(overlay && overlay->isVisible() ? overlay : nullptr) {
     // Keep the live camera (and its modification time) untouched. Linked
@@ -107,9 +107,9 @@ public:
     points->SetDataTypeToDouble();
     vtkNew<vtkCellArray> lines, vertices, triangles;
     material_->SetDataTypeToDouble();
-    // Cache the exact area centroid of each section once. Holes move with
+    // Cache the area or length centroid of each section once. Holes move with
     // their outer boundary, while disconnected sections tilt independently.
-    for (const auto &contour : revolution_contours(doc, axisId)) {
+    for (const auto &contour : revolution_contours(doc, axisId, shell)) {
       const auto first = points->GetNumberOfPoints();
       for (const int id : contour.entities)
         if (auto entity = doc.entity(id))

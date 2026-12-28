@@ -65,7 +65,7 @@ FeatureResult sweep_section(const SketchDocument& profile, const SketchDocument&
 // Planar profiles and open sections produce faces or edges, never fake solids.
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
                              const QString& operation, double amount, const QString& path,
-                             int axis_id = 0);
+                             int axis_id = 0, RevolutionPitch pitch = {});
 // 放样: 截面序列 (草图, z 抬升), solid=true 生成实体
 FeatureResult loft_sketches(
     const std::vector<std::pair<const SketchDocument*, double>>& sections,

@@ -1,5 +1,6 @@
 #include "gmp/OccBridge.h"
 #include "SketchSections.h"
+#include "SketchJunctions.h"
 #include "RevolutionSection.h"
 #include "SketchSpline.h"
 #include <Geom_BSplineCurve.hxx>
@@ -612,15 +613,68 @@ static gp_Ax1 sketch_axis(const SketchDocument& doc, int axis_id) {
   return gp_Ax1(gp_Pnt(line->p1.x, line->p1.y, 0), gp_Dir(x, y, 0));
 }
 
+// Join edges before sweeping. A single tilt about the length centroid
+// keeps adjacent faces sewn even when individual edges were drawn backwards.
+std::vector<std::vector<int>> shell_chains(const SketchDocument& doc) {
+  for (const auto& junction : sketch_junctions(doc))
+    if (junction.degree > 2)
+      throw std::invalid_argument("旋转壳截面不能有分支");
+  auto remaining = doc.profile_entities();
+  std::vector<std::vector<int>> chains;
+  while (!remaining.empty()) {
+    const auto seed = remaining.front();
+    remaining.erase(remaining.begin());
+    chains.push_back({seed.id});
+    auto& ids = chains.back();
+    SketchPoint2d head, tail;
+    if (!SketchDocument::point_at_role(seed, SketchPointRole::Start, &head) ||
+        !SketchDocument::point_at_role(seed, SketchPointRole::End, &tail)) continue;
+    auto same = [](SketchPoint2d a, SketchPoint2d b) {
+      return std::hypot(a.x-b.x, a.y-b.y) <= 1.e-6;
+    };
+    while (!same(head, tail)) {
+      auto it = std::find_if(remaining.begin(), remaining.end(), [&](const auto& edge) {
+        SketchPoint2d a, b;
+        if (!SketchDocument::point_at_role(edge, SketchPointRole::Start, &a) ||
+            !SketchDocument::point_at_role(edge, SketchPointRole::End, &b)) return false;
+        if (same(a, tail) || same(b, tail)) {
+          tail = same(a, tail) ? b : a;
+          ids.push_back(edge.id);
+        } else if (same(a, head) || same(b, head)) {
+          head = same(a, head) ? b : a;
+          ids.insert(ids.begin(), edge.id);
+        } else return false;
+        return true;
+      });
+      if (it == remaining.end()) break;
+      remaining.erase(it);
+    }
+  }
+  return chains;
+}
+
+static TopoDS_Shape revolve_section(const TopoDS_Shape&, double, const gp_Ax1&, RevolutionPitch);
+
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
                              const QString& operation, double amount,
-                             const QString& path, int axis_id) {
+                             const QString& path, int axis_id, RevolutionPitch pitch) {
   FeatureResult result;
   try {
     std::vector<TopoDS_Shape> pieces;
     if (shape == "Shell" && operation == "Planar") {
       for (const auto& face : faces_from_sketch(doc, &result.error))
         pieces.push_back(face);
+    } else if (shape == "Shell" && operation == "Revolve") {
+      const auto axis = sketch_axis(doc, axis_id);
+      for (const auto& chain : shell_chains(doc)) {
+        auto shell = revolve_section(wire_from_loop(doc, chain), amount, axis, pitch);
+        if (shell.IsNull() || !TopExp_Explorer(shell, TopAbs_FACE).More() ||
+            TopExp_Explorer(shell, TopAbs_SOLID).More())
+          throw std::invalid_argument("旋转壳截面不可跨轴或退化为线");
+        pieces.push_back(shell);
+      }
+      if (pieces.size() > 1 && !BRepAlgoAPI_Check(combine_shapes(pieces)).IsValid())
+        throw std::invalid_argument("旋转壳面相交");
     } else {
       for (const auto& entity : doc.profile_entities()) {
         const auto edge = edge_from_entity(entity);
@@ -649,9 +703,12 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
   return result;
 }
 
-static RevolutionSection section_frame(const TopoDS_Face& face, const gp_Ax1& axis) {
+static RevolutionSection section_frame(const TopoDS_Shape& face, const gp_Ax1& axis) {
   GProp_GProps area;
-  BRepGProp::SurfaceProperties(face, area);
+  if (face.ShapeType() == TopAbs_WIRE)
+    BRepGProp::LinearProperties(face, area);
+  else
+    BRepGProp::SurfaceProperties(face, area);
   const gp_Pnt center = area.CentreOfMass();
   const gp_Vec direction(axis.Direction());
   const double axial = gp_Vec(axis.Location(), center).Dot(direction);
@@ -663,9 +720,15 @@ static RevolutionSection section_frame(const TopoDS_Face& face, const gp_Ax1& ax
   return {center, radial};
 }
 
-std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, int axisId) {
+std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, int axisId, bool shell) {
   try {
     const auto axis = sketch_axis(doc, axisId);
+    if (shell) {
+      std::vector<RevolutionContour> lines;
+      for (const auto& ids : shell_chains(doc))
+        lines.push_back({section_frame(wire_from_loop(doc, ids), axis), ids, {}, {}});
+      return lines;
+    }
     QString error;
     std::vector<std::vector<int>> groups;
     const auto faces = faces_from_sketch(doc, &error, nullptr, &groups);
@@ -702,7 +765,7 @@ std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, in
 // A line in the unwrapped cylinder gives a helical spine through the
 // section centroid. The Frenet frame rotates about the axis at constant
 // advance. Reversing rotation must not reverse the chosen axial travel.
-static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
+static TopoDS_Shape screw_shape(const TopoDS_Shape& face, const gp_Ax1& axis,
                                 double angle_deg, RevolutionPitch pitch) {
   const auto initial = section_frame(face, axis);
   const gp_Vec direction(axis.Direction());
@@ -726,11 +789,11 @@ static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
   BRepOffsetAPI_MakePipe pipe(spine, section, GeomFill_IsFrenet);
   if (!pipe.IsDone() || pipe.Shape().IsNull() ||
       !BRepCheck_Analyzer(pipe.Shape()).IsValid() || !BRepAlgoAPI_Check(pipe.Shape()).IsValid())
-    throw std::invalid_argument("螺旋实体无效或自交，请检查截面与相邻圈间距");
+    throw std::invalid_argument("螺旋几何无效或自交，请检查截面与相邻圈间距");
   return pipe.Shape();
 }
 
-static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg,
+static TopoDS_Shape revolve_section(const TopoDS_Shape& face, double angle_deg,
                                 const gp_Ax1& axis, RevolutionPitch pitch) {
   // Measure signed distances in the axis frame. Projecting the world
   // bounding box would reject valid curved profiles near an oblique axis.
@@ -744,9 +807,9 @@ static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg,
   if (pitch.advance != 0.) {
     if (bounds.CornerMin().X() <= 1.e-7 && bounds.CornerMax().X() >= -1.e-7)
       throw std::invalid_argument("带螺距旋转的截面不能接触旋转轴");
-    if (std::abs(angle_deg) >= 360. && pitch.normal &&
+    if (std::abs(angle_deg) >= 360. && (pitch.normal || face.ShapeType() == TopAbs_WIRE) &&
         bounds.CornerMax().Y() - bounds.CornerMin().Y() >= std::abs(pitch.advance))
-      throw std::invalid_argument("法向扫掠的螺距应大于截面轴向高度");
+      throw std::invalid_argument("法向扫掠或旋转壳的螺距应大于截面轴向高度");
     if (std::abs(angle_deg) >= 360. && !pitch.normal &&
         bounds.CornerMax().Y() - bounds.CornerMin().Y() >= std::abs(pitch.advance)) {
       gp_Trsf shift;
@@ -755,7 +818,7 @@ static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg,
       if (!overlap.IsDone() || TopExp_Explorer(overlap.Shape(), TopAbs_FACE).More())
         throw std::invalid_argument("螺距过小，相邻圈的截面重叠");
     }
-    return screw_solid(face, axis, angle_deg, pitch);
+    return screw_shape(face, axis, angle_deg, pitch);
   }
   BRepPrimAPI_MakeRevol rev(face, axis, angle_deg * kTwoPi / 360.);
   rev.Build();
@@ -828,7 +891,7 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
     if (operation == "Sweep")
       body = pipes[k];
     else if (operation == "Revolve")
-      body = revolve_face(faces[k], distance, sketch_axis(doc, axis_id), pitch);
+      body = revolve_section(faces[k], distance, sketch_axis(doc, axis_id), pitch);
     else if (operation == "Extrude") {
       BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
       if (prism.IsDone())
@@ -937,7 +1000,7 @@ FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
     const auto axis = sketch_axis(doc, axis_id);
     std::vector<TopoDS_Shape> solids;
     for (const auto& f : faces) {
-      auto solid = revolve_face(f, angle_deg, axis, pitch);
+      auto solid = revolve_section(f, angle_deg, axis, pitch);
       if (solid.IsNull()) {
         res.error = "旋转轮廓不能跨过旋转轴，请检查截面和旋转角度";
         return res;

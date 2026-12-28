@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AT · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AU · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -413,7 +413,7 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 
 | 工具 | 业务参数 | 返回和限制 |
 |---|---|---|
-| `cae_part_revolve` | `name`、闭合截面 `sketch_id`、有符号角度 `angle_deg` | 绕 XY 草图中的构造线，多条时传 axis_entity_id，无构造线时 MCP 默认绕正 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。指定正螺距 `pitch` 时可超过一圈，另可传 `flip_pitch`、`normal_to_path`。 |
+| `cae_part_revolve` | `name`、截面 `sketch_id`、可选 `shape`（默认 Solid 须闭合，Shell 可开放）、有符号角度 `angle_deg` | 绕 XY 草图中的构造线，多条时传 axis_entity_id，无构造线时 MCP 默认绕正 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。指定正螺距 `pitch` 时可超过一圈，另可传 `flip_pitch`、`normal_to_path`。 |
 | `cae_part_sweep` | `name`、闭合截面 `sketch_id`、另一张路径草图 `path_id` | 沿单条连续、有方向的开放 XY 路径扫掠。截面原点在路径起点，局部 X 为全局正 Z，局部 Y 由起点切线叉乘全局正 Z 得到。 |
 
 1. 用 `cae_sketch_draw` 分别提交 path 与 profile，记录两个返回的草图编号。核对路径两个开放端点，截面两个闭环。
@@ -475,6 +475,14 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 > 请在空白测试工程中用原生 MCP 按 [四层轮廓示例](p0-e07at/nested.json) 画一个梯形框和孔中的独立矩形岛，岛内留偏心圆孔。先核对四个闭环，再绕正 Y 轴旋转半圈，螺距 36 mm，截面垂直于螺旋路径。回读草图、特征和两个体域，保留当前工程供人工编辑。禁止切换试件模板或提交求解。
 
 用 `cae_sketch_draw` 提交 profile，将正式返回的 sketch_id 补入 body 再调 `cae_part_revolve`。桌面将螺距改为 54 并反转平移后，用 `cae_session_get` 和 `cae_model_read` 重新核对版本、编辑权、圆的实体编号及特征参数。用 `cae_sketch_edit` 传 `operations=[{"op":"replace","entity_id":14,"geometry":{"type":"circle","center":[19,0],"radius":1.4}}]` 和 `regenerate=true`，先预演后正式执行。编号 14 仅适用于本例的初始顺序。touch 和 cross 是负例，禁止当作正式尺寸。参见[分步实录](p0-e07at/index.html)与[几何复核](p0-e07at/verification.md)。
+
+**从开放草图建立带螺距的壳**
+
+> 在当前空白工程中，按[槽形截面样例](p0-e07au/shell.json)画三条相连线段和一条竖直构造线。绕构造线转 450°，每圈上升 16 mm，生成没有厚度的旋转壳。核对三个面组和两端开口，保留草图供人工修改。若客户端不支持 Shell，请停止并报告版本，不要改用试件模板。
+
+在 `tools/list` 检查 `cae_part_revolve.inputSchema.properties.shape` 包含 Shell。同样是 54 项工具的旧版本可能没有该参数。先按本节流程核对权限，给 `cae_sketch_draw` 传 profile，再给 `cae_part_revolve` 传 body 和刚返回的 sketch_id。省略 shape 默认为实体，开放截面将失败。每次写入均补齐最新公共字段。核对 `axial_travel=20`，分别读取部件的 `region_dim=2`、`region_groups` 和特征的 `distance=450`。几何壳没有实体体积，分析厚度需另行指派。
+
+用 `cae_sketch_edit` 传 `regenerate=true` 和 `operations=[{"op":"replace","entity_id":2,"geometry":{"type":"line","points":[[7,-2],[13,-2]]}}]` 可以将下翼缘延长 2 mm。先核对实际编号，用 dry_run 预演，检查 regeneration 中的 shell_area、三个面组和零个体域，再正式执行。仅支持独立的基本旋转壳，连接关系改变需重新检查面组。[实录](p0-e07au/index.html) · [验收步骤及限制](p0-e07au/verification.md)。
 
 **AI 绘制后，桌面改尺寸，再交回 AI**
 

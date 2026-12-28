@@ -117,6 +117,7 @@ class MainWindow : public QMainWindow {
     QString operation = "Extrude", pathId;
     int axisId = 0;
     QVariantMap revolution;
+    QString shape = "Solid";
   };
   bool edit_extrusion(QTreeWidgetItem* feature, NativeExtrusion* request = nullptr);
   friend class PartOperations;
@@ -161,7 +162,7 @@ class MainWindow : public QMainWindow {
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
-  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild, SketchKeep, Machining, MultiCell, ProfileForms, SharedEditor, SharedFailures, CellHistory, SketchAxis, Construction, Pitch, RevolutionPreview, ObliquePreview, LinkedViews, NestedRevolution };
+  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild, SketchKeep, Machining, MultiCell, ProfileForms, SharedEditor, SharedFailures, CellHistory, SketchAxis, Construction, Pitch, RevolutionPreview, ObliquePreview, LinkedViews, NestedRevolution, ShellRevolution };
   void run_native_prism_contract(NativeTour mode);
   ModelChange create_thermal_prism();
   InputWorkflow::Preview preview_input() const;

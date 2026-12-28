@@ -1,0 +1,23 @@
+native_shell_revolution_contract
+E07AU PASS angle 450 travel 20 tip 9, 8 vertices, 3 surface groups, no caps or solids
+E07AU PASS angle -450 travel -20 tip 9, 8 vertices, 3 surface groups, no caps or solids
+E07AU PASS angle -450 travel -20 tip 7, 8 vertices, 3 surface groups, no caps or solids
+E07AU PASS angle -450 travel -20 tip 7, 8 vertices, 3 surface groups, no caps or solids
+E07AU PASS MCP open shell, bad shape, axis crossing, overlap, dry run, rollback, resize, reopen
+native_shell_revolution_contract PASS
+E07AD PASS BREP volume 7107.300918301 mm3
+E07AD PASS MCP 54 tools, native dogbone 12 edges, one loop, +5 mm, append, save, reopen, edit, permissions and rollback
+native_sketch_contract PASS
+E07AU PASS stdio 2025-03-26 54 tools
+E07AU PASS axis on draw, edit and revolve
+E07AU PASS construction_line on draw and axis_entity_id on revolve
+E07AU PASS keep_changes_for advertises failure details and exact IDs
+E07AU PASS machining parent IDs advertised
+E07AU PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AU PASS pitch, flip_pitch, normal_to_path optional
+E07AU PASS optional shape Solid/Shell
+E07AU PASS mesh 2008 triangles across 3 stable groups, no volumes
+E07AU PASS mesh 1986 triangles across 3 stable groups, no volumes
+E07AU PASS mesh 2485 triangles across 3 stable groups, no volumes

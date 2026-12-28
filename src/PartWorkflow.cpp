@@ -808,7 +808,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     partName = request->name;
     settings = {{"modeling_space", "3D"},
                 {"part_type", "Deformable"},
-                {"base_shape", "Solid"},
+                {"base_shape", request->shape},
                 {"base_operation", request->operation},
                 {"include_twist", false},
                 {"approximate_size", 200.},
@@ -834,6 +834,10 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     auto child = params(features->child(i));
     replay = child["part"] == partName && child["regeneration_failed"].toBool();
   }
+  // Reuse the history transaction to keep shell surface groups and the
+  // preview mesh consistent on both desktop and MCP edits.
+  if (feature && part && revolving && shape == "Shell")
+    replay = true;
   if (feature && (!part || (replay && !regenerate_part_))) {
     QMessageBox::information(
         this, "编辑特征", "该特征未关联到部件或已有后续特征，不能独立重建。");
@@ -1159,7 +1163,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
       auto owner = named(parts, d["part"].toString());
       // Linking a new base never edits the existing geometry. Subsequent
       // linked edits use the transaction that replays all dependent parts.
-      if (request && owner && !d["pending"].toBool() && !d["suppressed"].toBool() &&
+      if (request && shape == "Solid" && owner && !d["pending"].toBool() && !d["suppressed"].toBool() &&
           d["path_sketch"] != sketchName && params(owner)["feature"] == f->text(0) &&
           params(owner).value("base_shape", "Solid") == "Solid" &&
           QStringList{"Extrude", "Revolve", "Sweep"}.contains(d["type"].toString()))
@@ -1197,7 +1201,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     return regenerate_part_ &&
            regenerate_part_(feature, *doc, {});
   double distance = request ? request->depth : 0.;
-  const bool pitchAllowed = revolving && shape == "Solid";
+  const bool pitchAllowed = revolving && (shape == "Solid" || shape == "Shell");
   QVariantMap rev = request ? request->revolution : QVariantMap{};
   if (!request) {
     QDialog dialog(this);
@@ -1262,7 +1266,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
       layout->addRow(normal);
     }
     QCheckBox *regenerate = nullptr;
-    if (feature && (operation == "Extrude" || revolving) && shape == "Solid" &&
+    if (feature && ((operation == "Extrude" && shape == "Solid") || pitchAllowed) &&
         !sketchEdit) {
       regenerate = new QCheckBox("确定时重新生成", &dialog);
       regenerate->setObjectName("featureRegenerate");
@@ -1313,7 +1317,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
         preview = std::make_unique<RevolutionPreview>(
             viewer_->renderer_, viewer_->render_window_, viewer_->findChild<QWidget *>("sketchOverlay"),
             *doc, axisId, fromSketch ? part_view_direction_ : camera->GetDirectionOfProjection(),
-            fromSketch ? part_view_up_ : camera->GetViewUp());
+            fromSketch ? part_view_up_ : camera->GetViewUp(), shape == "Shell");
         auto redraw = [=, current = preview.get()] {
           current->show(flip->isChecked(), translate && translate->isChecked(),
                         reverse && reverse->isChecked(),
@@ -1453,7 +1457,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     result = point_feature(position[0].toDouble(), position[1].toDouble(),
                            position[2].toDouble(), brep);
   } else if (shape != "Solid")
-    result = section_sketch(*doc, shape, operation, distance, brep, axisId);
+    result = section_sketch(*doc, shape, operation, distance, brep, axisId, RevolutionPitch::from(rev));
   else if (revolving)
     result = revolve_sketch(*doc, distance, brep, axisId, RevolutionPitch::from(rev));
   else
@@ -1466,9 +1470,14 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   const int dim = shape == "Solid" ? 3 : shape == "Shell" ? 2 : 1;
   QStringList regionNames;
 #ifdef GMP_ENABLE_GMSH_GUI
+  const bool revolvedShell = shape == "Shell" && revolving;
+  gmsh::vectorpair entities;
   if (!point) {
-    gmsh::vectorpair entities;
     gmsh::model::getEntities(entities, dim);
+    if (revolvedShell && entities.empty()) {
+      warn("旋转壳", "没有可用的壳面");
+      return false;
+    }
     const QString prefix = (dim == 3   ? "Cell_"
                             : dim == 2 ? "Face_"
                                        : "Edge_") +
@@ -1491,12 +1500,12 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   // of the full part's bounding box. Restore the user's meshing settings.
   const bool curvedSolid = shape == "Solid" && (revolving || sweep);
   double priorCurvature = 0.;
-  if (curvedSolid) {
+  if (curvedSolid || revolvedShell) {
     gmsh::option::getNumber("Mesh.MeshSizeFromCurvature", priorCurvature);
-    gmsh::option::setNumber("Mesh.MeshSizeFromCurvature", qMax(16., priorCurvature));
+    gmsh::option::setNumber("Mesh.MeshSizeFromCurvature", qMax(revolvedShell ? 64. : 16., priorCurvature));
   }
   auto restoreCurvature = qScopeGuard([&] {
-    if (curvedSolid)
+    if (curvedSolid || revolvedShell)
       gmsh::option::setNumber("Mesh.MeshSizeFromCurvature", priorCurvature);
   });
   const bool hollowHelix = curvedSolid && revolving && rev.value("pitch").toDouble() > 0. &&
@@ -1504,6 +1513,16 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   if (!mesh_feature_preview(mesh, &error, hollowHelix)) {
     warn("部件预览", error);
     return false;
+  }
+  if (revolvedShell) {
+    for (const auto &entity : entities) {
+      std::vector<int> types;
+      gmsh::model::mesh::getElementTypes(types, 2, entity.second);
+      if (types.empty()) {
+        warn("旋转壳", "壳面未生成二维网格");
+        return false;
+      }
+    }
   }
   if (curvedSolid) {
     // A surface-only fallback is not a usable solid preview: physical

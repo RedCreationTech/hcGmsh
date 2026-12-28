@@ -954,14 +954,17 @@ QJsonObject McpServer::handle_tools_list() {
       machine, machineKeys));
 
   auto turn = profileFields;
+  turn.insert("sketch_id", prop_str("XY 草图 ID。实体须闭合，壳可使用开放截面"));
+  turn.insert("name", prop_str("新三维可变形部件名称"));
   turn.insert("angle_deg", prop_num("绕草图 axis 构造线（默认正 Y 轴）的有符号转角，绝对值至少 0.000001 度，普通旋转最多 360 度，带 pitch 最多 36000 度"));
   const auto requiredTurn = turn.keys();
+  turn.insert("shape", prop_str("旋转实体 Solid（默认）或无厚度旋转壳 Shell", {"Solid", "Shell"}));
   turn.insert("pitch", prop_num("可选，每转沿轴平移量（0.000001 至 1e9 毫米）。省略时无平移。"));
   turn.insert("flip_pitch", prop_bool("仅带 pitch 时使用。反转平移方向，独立于转角符号。"));
   turn.insert("normal_to_path", prop_bool("仅带 pitch 时使用。截面垂直于螺旋路径，默认平行于轴。"));
   turn.insert("axis_entity_id", prop_int("草图中 axis 或 construction_line 的 entity_id。多条时必选，只有一条时自动采用。"));
   tools.append(make_tool_def("cae_part_revolve",
-      "用当前工程的闭合 XY 草图创建旋转实体。截面不可跨越 axis 构造线，按右手定则旋转，负角反向。"
+      "用当前工程的 XY 草图创建旋转实体或旋转壳。截面不可跨越 axis 构造线，按右手定则旋转，负角反向。"
       "保留原生草图关联，返回 part_id 和 feature_id，带螺距时另返回有符号总平移 axial_travel（毫米）。需桌面写权限。",
       turn, requiredTurn));
   auto sweep = profileFields;

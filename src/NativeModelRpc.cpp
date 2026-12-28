@@ -184,7 +184,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
                         "operation", "entities", "profile_id", "end_condition",
                         "target_face_id", "target_groups", "flip", "depth", "dry_run"}.contains(key)) &&
-          !(turn && QStringList{"axis_entity_id", "pitch", "flip_pitch", "normal_to_path"}.contains(key)) &&
+          !(turn && QStringList{"shape", "axis_entity_id", "pitch", "flip_pitch", "normal_to_path"}.contains(key)) &&
           !(baseSolid && QStringList{"name", "sketch_id", parameter}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
           !(method == "cae_project_create" && key == "sync_gui") &&
@@ -339,6 +339,11 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
           }
           NativeExtrusion requestData{name, sketchId, amount, {}, {}, {},
                                       turn ? "Revolve" : sweep ? "Sweep" : "Extrude", route};
+          if (turn && params.contains("shape")) {
+            requestData.shape = params.value("shape").toString();
+            if (requestData.shape != "Solid" && requestData.shape != "Shell")
+              return failure("INVALID_FIELD", "旋转形状应为 Solid 或 Shell", "shape");
+          }
           if (translate)
             requestData.revolution = {{"pitch", pitch}, {"flip_pitch", params.value("flip_pitch").toBool()},
                                       {"normal_to_path", params.value("normal_to_path").toBool()}};
@@ -356,6 +361,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                          {"feature_id", requestData.featureId},
                          {parameter, params.value(parameter)},
                          {"name", name}};
+          if (turn) created["shape"] = requestData.shape;
           if (requestData.axisId > 0) created["axis_entity_id"] = requestData.axisId;
           if (translate) {
             for (auto it = requestData.revolution.cbegin(); it != requestData.revolution.cend(); ++it)

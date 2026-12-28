@@ -11,6 +11,7 @@
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/OccBridge.h"
+#include "RevolutionSection.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <BRepAdaptor_Curve.hxx>
@@ -1390,9 +1391,14 @@ class PartOperations final : public QWidget {
       before += mass(solids(i));
     for (int i = 1; i <= map.Extent(); ++i)
       after += mass(map(i));
-    require(converting || after > 1e-9, "操作会移除整个部件");
+    const bool baseShell = baseFeature && dataOf(r)["base_shape"] == "Shell";
+    if (baseShell) {
+      shellArea = area(result);
+      require(map.IsEmpty() && shellArea > 1.e-8, "旋转壳未生成有效曲面");
+    }
+    require(baseShell || converting || after > 1e-9, "操作会移除整个部件");
     const bool partitioning = !cut && !baseFeature && !converting;
-    const bool surfaceOnly = converting && map.IsEmpty();
+    const bool surfaceOnly = baseShell || (converting && map.IsEmpty());
     if ((!replay || replay->last == replay->target) && !surfaceOnly)
       checkSolidInstances(r);
     QStringList keys, oldKeys, oldGroups;
@@ -1461,7 +1467,7 @@ class PartOperations final : public QWidget {
     scope.temporary = token.toStdString();
     gmsh::model::add(scope.temporary);
     gmsh::vectorpair tags;
-    const bool hasShell = converting || (cut && shell());
+    const bool hasShell = baseShell || converting || (cut && shell());
     std::vector<int> skin;
     gmsh::model::occ::importShapes(brep.toStdString(), tags, !hasShell, "brep");
     gmsh::model::occ::synchronize();
@@ -1476,7 +1482,7 @@ class PartOperations final : public QWidget {
           skin.push_back(tag);
       }
       require(!skin.empty(), "未能生成独立壳面");
-      if (!converting)
+      if (!converting && !baseShell)
         gmsh::model::addPhysicalGroup(2, skin, -1, "Shell");
       tags.clear();
       gmsh::model::getEntities(tags, 3);
@@ -1540,12 +1546,12 @@ class PartOperations final : public QWidget {
       manifest.groups << entry;
     }
     QStringList shellGroups;
-    if (converting) {
+    if (converting || baseShell) {
       const auto previous =
-          replay ? tokens(dataOf(replay->target)["shell_groups"].toString())
+          replay ? tokens(dataOf(replay->target)[baseShell ? "region_groups" : "shell_groups"].toString())
                  : QStringList{};
       require(!replay || previous.size() == int(skin.size()),
-              "转壳面数量改变，请复核原面域");
+              "壳面数量改变，请复核原面域");
       TopTools_IndexedMapOfShape freeFaces;
       for (TopExp_Explorer it(result, TopAbs_FACE, TopAbs_SOLID); it.More();
            it.Next())
@@ -1579,7 +1585,7 @@ class PartOperations final : public QWidget {
     // Keep curved boundaries equally resolved after partitioning a drilled
     // part.
     gmsh::option::setNumber("Mesh.MeshSizeFromCurvature",
-                            qMax(28., savedCurvature));
+                            qMax(baseShell ? 64. : 28., savedCurvature));
     bool ok = false;
     kernel([&] { ok = mesh_feature_preview(mesh, &err, hollowHelix); });
     require(ok, err);
@@ -1766,6 +1772,12 @@ class PartOperations final : public QWidget {
           {"cell_groups", QJsonArray::fromStringList(names)},
           {"cell_volumes", cellVolumes(map, names)},
           {"cells", map.Extent()}, {"shared_interfaces", interfaces}});
+      if (baseShell) {
+        auto receipt = replay->parts.last().toObject();
+        receipt["region_groups"] = QJsonArray::fromStringList(shellGroups);
+        receipt["shell_area"] = shellArea;
+        replay->parts.replace(replay->parts.size()-1, receipt);
+      }
       if (replay->stageOnly) {
         replay->edits = edits;
         return;
@@ -2796,9 +2808,11 @@ class PartOperations final : public QWidget {
       source = nullptr;
     }
     const auto operation = dataOf(base)["type"].toString();
-    require(QStringList{"Extrude", "Revolve", "Sweep"}.contains(operation) &&
-                dataOf(r).value("base_shape", "Solid") == "Solid",
-            "重新生成需要三维实体基体");
+    const bool baseShell = operation == "Revolve" && dataOf(r)["base_shape"] == "Shell" &&
+                           chain.size() == 1;
+    require(baseShell || (QStringList{"Extrude", "Revolve", "Sweep"}.contains(operation) &&
+                          dataOf(r).value("base_shape", "Solid") == "Solid"),
+            "重新生成需要三维实体基体或独立旋转壳");
     if (!plan.linkedSketch)
       w->model_tree_->setCurrentItem(r);
     require(load(true, r, false, !plan.linkedSketch) && part() == r,
@@ -2874,7 +2888,7 @@ class PartOperations final : public QWidget {
     plan.last = active.last();
     // Attribute an invalid assembly to the requested change, before
     // replaying the base or producing any temporary geometry.
-    if (plan.definitions[plan.last]["type"] != "ShellFromSolid") {
+    if (!baseShell && plan.definitions[plan.last]["type"] != "ShellFromSolid") {
       plan.target = focus;
       checkSolidInstances(r);
     }
@@ -2902,8 +2916,9 @@ class PartOperations final : public QWidget {
       require(ends.size() == 2 && ends[0].degree == 1 && ends[1].degree == 1 &&
                   path.closed_loops().empty(), "扫掠路径须为一条连续开放曲线");
     }
-    if (sketch == plan.linkedSketch) {
+    if (sketch == plan.linkedSketch)
       source = plan.linkedDraft;
+    if (sketch == plan.linkedSketch && !baseShell) {
       QSet<int> closed;
       for (const auto &loop : source->closed_loops())
         for (int edge : loop)
@@ -2919,6 +2934,13 @@ class PartOperations final : public QWidget {
     } else if (!plan.linkedSketch && !pathEdit && w->editing_feature_id_ == keyOf(base)) {
       plan.edits << patch(sketch, {{"data", source->to_yaml_string()}});
     }
+    if (baseShell && source != &original) {
+      // Physical names are positional. Equal face counts alone do not
+      // protect assignments after splitting or joining two profile chains.
+      require(original.from_yaml_string(dataOf(sketch)["data"].toString()) &&
+                  shell_chains(original) == shell_chains(*source),
+              "旋转壳轮廓连接关系已改变，请复核面组");
+    }
     const double distance = plan.definitions[base]["distance"].toDouble();
     const int axisId = plan.definitions[base]["axis_entity_id"].toInt();
     QTemporaryDir temporary;
@@ -2930,7 +2952,10 @@ class PartOperations final : public QWidget {
       checkpoint(0, base);
       FeatureResult out;
       kernel([&] {
-        if (operation == "Revolve")
+        if (baseShell)
+          out = section_sketch(*source, "Shell", operation, distance, brep, axisId,
+                               RevolutionPitch::from(plan.definitions[base]));
+        else if (operation == "Revolve")
           out = revolve_sketch(*source, distance, brep, axisId,
                                RevolutionPitch::from(plan.definitions[base]));
         else if (operation == "Sweep")
@@ -2971,7 +2996,7 @@ class PartOperations final : public QWidget {
         baseGroups.append(oldGroups[i]);
       }
     }
-    const bool hollowHelix = operation == "Revolve" &&
+    const bool hollowHelix = !baseShell && operation == "Revolve" &&
         plan.definitions[base].value("pitch").toDouble() > 0. &&
         int(source->closed_loops().size()) > countShapes(shape, TopAbs_SOLID);
     commit(shape, false, true, {}, baseGroups, hollowHelix);

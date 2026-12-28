@@ -10,7 +10,10 @@
 namespace gmp {
 class SketchDocument;
 
-// The helix passes through the area centroid, including all inner loops.
+// In wire traversal order, used to protect the assignment of shell face groups.
+std::vector<std::vector<int>> shell_chains(const SketchDocument& doc);
+
+// Use the area centroid including holes for a face, the length centroid for a wire.
 // The pitch sign and rotation sign independently determine the initial tilt.
 struct RevolutionSection {
   gp_Pnt center;
@@ -32,5 +35,5 @@ struct RevolutionContour {
 };
 
 // Geometry only. Does not change the Gmsh model or create feature files.
-std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, int axisId);
+std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, int axisId, bool shell = false);
 } // namespace gmp

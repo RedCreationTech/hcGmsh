@@ -94,6 +94,7 @@
 | A88 | P1 [法向截面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) 及[视口联动](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-cnvlinkintro.htm) | 按各截面的螺旋路径确定起始倾角，编辑预览与视图操作分开。 | [E07AR](p0-e07ar/verification.md) 斜轴、双圆、取消、切换与四端面通过。非圆截面及异向联动待核 |
 | A89 | P1 [联动视口](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-cnvlinkintro.htm) | 普通操作按屏幕方向联动，标题左侧红链标出组员，排除后独立操控。 | [E07AS](p0-e07as/verification.md) 三视口不同朝向、排除、切换及重入通过。三维罗盘的模型轴操作、混合投影、不同旋转中心待核 |
 | A90 | P1 [带螺距旋转的截面控制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 在路径法向和平行于轴之间切换，带孔截面的形状和孔归属保持。 | [E07AT](p0-e07at/verification.md) 四层嵌套与三个中间位置通过。密集样条、跨圈干涉及着色对照待核 |
+| A91 | P1 [创建旋转壳](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtshellrevolvebtn.htm) | 草图不得跨轴。输入转角和螺距，独立反向，平移开启时可按路径法向扫掠。 | [E07AU](p0-e07au/verification.md) 基本旋转壳通过。选已有面、定向边和保留内部边界待办 |
 
 ## 后续核验范围
 
