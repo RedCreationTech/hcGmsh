@@ -38,6 +38,9 @@ struct PhysicalGroupManifest {
   QString element_type;       // 主导单元类型
   QMap<QString, double> quality_summary; // min/max/avg 等
 
+  // A minority of quadratic elements still changes MOOSE's displacement order.
+  bool has_second_order_elements = false;
+
   bool is_valid() const;
   bool has_group(const QString& name, int dim = -1) const;
   PhysicalGroupEntry group(const QString& name) const;

@@ -1,0 +1,50 @@
+cae_ui_e05_curved_pressure
+E05R PASS MCP and input MixedRoof total 100 factor 24.000172521476
+E05R PASS MCP and input MixedRoof total 100 factor 24.000172521476
+E05R PASS MCP and input MixedRoof total 100 factor 24.000172521476
+E05R PASS MCP and input CurvedBase total -100 factor -78.948115139661
+E05R PASS MCP and input CurvedBase total -100 factor -78.948115139661
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 3
+cae_ui_e05_curved_pressure PASS
+E05R PASS stdio 2025-03-26 54 tools
+E05R PASS axis on draw, edit and revolve
+E05R PASS construction_line on draw and axis_entity_id on revolve
+E05R PASS keep_changes_for advertises failure details and exact IDs
+E05R PASS machining parent IDs advertised
+E05R PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05R PASS pitch, flip_pitch, normal_to_path optional
+E05R PASS optional shape Solid/Shell
+E05R PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05R PASS mixed face groups and shell area advertised
+E05R PASS optional allow_shell_split and shell_face_count
+E05R PASS stdio face identity, effective section and change map advertised
+E05R PASS stdio regeneration shell region list and migration map advertised
+E05R PASS shell conflict rule advertised
+E05R PASS reference axis, additional rotation and linked feature advertised
+E05R PASS pure shell query, normal and projected directions advertised
+E05R PASS curved shell reference samples, local axes and material_error advertised
+E05R PASS cell orientation, datum, rotation and material diagnostics advertised
+E05R PASS three datum system types and defining axes advertised
+E05R PASS optional material_probe accepts 1 to 32 triples on read only
+E05R PASS shell datum link, system and varying reference axes advertised
+E05R PASS face-level polar contacts and segment endpoints advertised
+E05R PASS effective shell normal and original geometry advertised
+E05R PASS orphan shell metadata advertised
+E05R PASS M3D membrane metadata advertised
+E05R PASS mixed surfaces and solids metadata advertised
+E05R PASS section fields and source units advertised
+E05R PASS composite shell metadata advertised
+E05R PASS preintegration metadata advertised
+E05R PASS nodal thickness metadata advertised
+E05R PASS element thickness metadata advertised
+E05R PASS ply-specific thickness metadata advertised
+E05R PASS ply rotation metadata advertised
+E05R PASS named orientation metadata advertised
+E05R PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.70 sec
+cae_ui_e05_pressure PASS
+MixedRoof area 4.16663671524, pressure 24.000172521476
+CurvedBase area 1.26665468609, pressure -78.948115139661
+E05R PASS HEX20 Rz 78.9481147 N, max imbalance 6.555e-13 N, 1.497e-11 N m

@@ -232,6 +232,7 @@ VOLUMES = [
     ("p0-e06bd", "E06BD", "检查点写入中断与时程恢复", "写入第五步时中断，复核第四步后恢复，保留原始时程并处理重复边界。"),
     ("p0-e06be", "E06BE", "压缩网格恢复与多份历史输出", "验证压缩流截断、校验值和重算衔接，按请求选择同名变量，绘制不同采样间隔的曲线。"),
     ("p0-e05q", "E05Q", "按步切换压力与变幅力偶", "停用和激活面压力，切换到变幅集中力及力偶，对照七帧反力、力矩和节点力。"),
+    ("p0-e05r", "E05R", "曲面总力与混阶外表面", "混合表面换算、错配与内表面拦截、曲面换向及独立 HEX20 支座反力实算。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -398,6 +399,7 @@ def build():
                   ROOT / "tests/verify_mixed_sides.py",
                   ROOT / "tests/verify_interior_cycle.py",
                   ROOT / "tests/verify_pressure_total.py",
+                  ROOT / "tests/verify_curved_pressure.py", ROOT / "tests/fixtures/cae/curved-pressure.msh", ROOT / "tests/fixtures/cae/curved-hex20.msh",
                   ROOT / "tests/verify_linked_fields.py", DOCS / "p0-e06d/linked.gmp.yaml",
                   ROOT / "tests/verify_animation.py",
                   ROOT / "tests/verify_active_frames.py",

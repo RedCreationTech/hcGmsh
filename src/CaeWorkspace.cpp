@@ -1997,10 +1997,16 @@ class CaeWorkspace : public QObject {
              distribution->currentIndex() == 1;
     };
     auto measure = [=] {
+      pressureInfo->setProperty("areaError", QVariant());
       if (meshHash != w->mesh_snapshot_.mesh_sha256)
         return 0.;
       const auto region = zone->currentText();
-      return pressure::exteriorAreas(w->mesh_snapshot_, {region}).value(region);
+      QMap<QString, QString> errors;
+      auto area = pressure::exteriorAreas(w->mesh_snapshot_, {region}, &errors)
+                      .value(region);
+      if (errors.contains(region))
+        pressureInfo->setProperty("areaError", errors.value(region));
+      return area;
     };
     auto pressurePreview = [=] {
       if (types.value(kind->currentIndex()) != "PressureAction")
@@ -2009,6 +2015,11 @@ class CaeWorkspace : public QObject {
           ->setText(totalForce() ? "总力" : "大小");
       if (!totalForce()) {
         pressureInfo->setText("输入单位面积上的压力，正值指向实体内部。");
+        return;
+      }
+      const auto reason = pressureInfo->property("areaError").toString();
+      if (!reason.isEmpty()) {
+        pressureInfo->setText(reason);
         return;
       }
       auto area = pressureInfo->property("area").toDouble();
@@ -2330,7 +2341,10 @@ class CaeWorkspace : public QObject {
       if (totalForce()) {
         const double area = measure();
         if (!(area > 0.) || !std::isfinite(magnitude / area)) {
-          notice("无法确认未变形面积，请重选当前网格上的实体外表面");
+          auto reason = pressureInfo->property("areaError").toString();
+          notice(reason.isEmpty()
+                     ? "无法确认未变形面积，请重选当前网格上的实体外表面"
+                     : reason);
           return;
         }
         patch["pressure_total_force"] = magnitude;

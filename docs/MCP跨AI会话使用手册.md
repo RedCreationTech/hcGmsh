@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05Q · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05R · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -437,6 +437,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请用 cae_session_get 确认已打开 Balance 工程，用 cae_model_read 分别查询 Steps、Loads、Functions 和 Jobs。只读列出 Press、Corner、Twist 的创建步、幅值、停用步及作业输出路径。不要提交新作业。
 
 [参考操作](p0-e05q/index.html#E05Q-13) 中三项均引用 Ramp。先用 Steps 的 object_id 对应步名，读取 _cae_start，解析 _cae_updates 的 JSON。Press 在 Push 创建，Tip 的 _active 为 false。Corner 与 Twist 在 Tip 创建，Release 停用。检查作业状态后，若有文件访问权限，用[平衡脚本](p0-e05q/verification.md)验证时程与场文件，不能从状态单独推断反力。
+
+**曲面总力与反力的区别（E05R）**
+
+> 用 cae_session_get 确认当前工程，只读调用 cae_model_read 查询 Loads 中的 Press。报告 boundary、pressure_total_force、factor 和 pressure_mesh_sha256。核对换面前后的压力和保留的总力。不要修改工程，也不要提交作业。
+
+[曲面示例](p0-e05r/index.html#E05R-08) 最后保存 CurvedBase，总力 −100，压力系数约 −78.948115。总力除以初始曲面面积得到系数。曲面各处的法线不同，沿一个坐标轴的反力需要分量积分。只有读到[独立算例结果](p0-e05r/verification.md)才能报告实际反力。工具清单和权限没有变更。
+
 
 
 

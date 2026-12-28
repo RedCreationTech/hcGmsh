@@ -136,6 +136,7 @@
 | A130 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) · [MOOSE 恢复](https://mooseframework.inl.gov/moose/application_usage/restart_recover.html) | 最新检查点中断时先核对恢复步和重算步。检查时程和场值衔接。 | [E06BD](p0-e06bd/verification.md) 状态头截断和上一完整步复核通过，网格压缩流与双端待验 |
 | A131 | P1 [历史输出](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm) | 结果 → 历史输出，按来源多选相同变量与不同采样间隔的温度并绘图。 | [E06BE](p0-e06be/verification.md) 三份时程 9、9、5 点通过，真实 ODB 和多步跨库待验 |
 | A132 | P1 [载荷的步间状态](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-intstepchangestatus.htm) | 创建总力压力，停用、激活，再停用并换为变幅集中力和力矩。 | [E05Q](p0-e05q/verification.md) 七帧实算通过，双端操作与大变形对算待验 |
+| A133 | P1 [总力与表面压力](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm) | 切换到总力分布，换选曲面并检查总力与压力，验证反向加载。 | [E05R](p0-e05r/verification.md) 混合曲面面积与单件 HEX20 通过，双端和混阶整件实算待验 |
 
 ## 后续核验范围
 

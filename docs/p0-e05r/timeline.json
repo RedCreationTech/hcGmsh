@@ -1,0 +1,165 @@
+{
+  "movie": "E05R.mp4",
+  "sha256": "0a8dd9c52feb58a91bfc84b60f4b93d81942f71bb2be02abf8a7b3e6c809b425",
+  "groups": [
+    {
+      "id": "curved_pressure",
+      "title": "曲面总力与混阶外表面",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05R-01",
+      "group": "curved_pressure",
+      "title": "载入混阶试件，创建静力通用步",
+      "start": 0.0,
+      "end": 4.2
+    },
+    {
+      "id": "E05R-02",
+      "group": "curved_pressure",
+      "title": "创建全分量压力，选混合外表面 MixedRoof",
+      "start": 4.2,
+      "end": 8.45
+    },
+    {
+      "id": "E05R-03",
+      "group": "curved_pressure",
+      "title": "切换为总力，输入一百，检查四个面的总面积",
+      "start": 8.45,
+      "end": 12.2
+    },
+    {
+      "id": "E05R-04",
+      "group": "curved_pressure",
+      "title": "打开载荷管理器，编辑已创建的压力",
+      "start": 12.2,
+      "end": 14.6
+    },
+    {
+      "id": "E05R-05",
+      "group": "curved_pressure",
+      "title": "改选一阶与二阶实体的交界面，检查提示",
+      "start": 14.6,
+      "end": 17.35
+    },
+    {
+      "id": "E05R-06",
+      "group": "curved_pressure",
+      "title": "尝试确认，核对原有载荷保持不变",
+      "start": 17.35,
+      "end": 19.75
+    },
+    {
+      "id": "E05R-07",
+      "group": "curved_pressure",
+      "title": "改选中间节点错配的三角面，拒绝保存",
+      "start": 19.75,
+      "end": 24.25
+    },
+    {
+      "id": "E05R-08",
+      "group": "curved_pressure",
+      "title": "返回并改选曲面底板，保留总力后重新换算",
+      "start": 24.25,
+      "end": 27.05
+    },
+    {
+      "id": "E05R-09",
+      "group": "curved_pressure",
+      "title": "将总力改为负一百，确认压力方向反转",
+      "start": 27.05,
+      "end": 29.85
+    },
+    {
+      "id": "E05R-10",
+      "group": "curved_pressure",
+      "title": "保存并重开工程，检查选面和带符号总力",
+      "start": 29.85,
+      "end": 36.3
+    },
+    {
+      "id": "E05R-11",
+      "group": "curved_pressure",
+      "title": "逐步预览，检查压力系数与受力区域",
+      "start": 36.3,
+      "end": 41.0
+    },
+    {
+      "id": "E05R-12",
+      "group": "curved_pressure",
+      "title": "启动独立进程，执行 MCP 只读自测",
+      "start": 41.0,
+      "end": 46.6
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "e6839a9a41aa569863e5d743194daa78694026aed37d90fa5d510dc23de756e1",
+    "cues": [
+      [
+        0.1,
+        1.61,
+        "创建静力分析步"
+      ],
+      [
+        4.3,
+        6.71,
+        "选择四个面组成的混合外表面"
+      ],
+      [
+        8.55,
+        10.73,
+        "输入总力一百，检查面积"
+      ],
+      [
+        12.3,
+        13.4,
+        "编辑压力"
+      ],
+      [
+        14.7,
+        16.59,
+        "这是混阶单元的交界面"
+      ],
+      [
+        17.45,
+        18.55,
+        "拒绝保存"
+      ],
+      [
+        19.85,
+        22.04,
+        "边中点错配，禁止提交"
+      ],
+      [
+        24.35,
+        25.69,
+        "换到曲面底板"
+      ],
+      [
+        27.15,
+        28.27,
+        "改为负一百"
+      ],
+      [
+        29.95,
+        31.42,
+        "重开复查数值"
+      ],
+      [
+        36.4,
+        38.37,
+        "预览受力面和压力系数"
+      ],
+      [
+        41.1,
+        42.82,
+        "独立进程检查模型"
+      ]
+    ],
+    "supporting": {}
+  }
+}

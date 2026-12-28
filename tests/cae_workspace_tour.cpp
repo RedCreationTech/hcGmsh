@@ -176,7 +176,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "mpi_checkpoint",
                               "torn_checkpoint",
                               "mesh_checkpoint",
-                              "load_balance"}[scenario],
+                              "load_balance",
+                              "curved_pressure"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -208,7 +209,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 108   ? "E05Q"
+      qInfo().noquote() << (scenario == 109   ? "E05R"
+                            : scenario == 108 ? "E05Q"
                             : scenario == 107 ? "E06BE"
                             : scenario == 106 ? "E06BD"
                             : scenario == 105 ? "E06BC"
@@ -365,7 +367,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     return r->child(i)->data(0, PropertyEditor::kParamsRole).toMap();
   };
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
-  auto mesh = src + "bar.msh";
+  auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
   setProperty("profileDirectory", dir);
 
   if (scenario == 7) {
@@ -495,9 +497,9 @@ $EndElements
       mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
       check(ok, "mesh fingerprint");
     }
-    if (scenario == 108) {
+    if (scenario == 108 || scenario == 109) {
       check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &mesh_snapshot_),
-            "read bar mesh groups");
+            "read pressure mesh groups");
       mesh_snapshot_.mesh_path = mesh;
     } else if (scenario == 7) {
       auto add = [&](QString name, int dim, int tag) {
@@ -587,7 +589,7 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 43 || scenario == 108 ? 6
+  module(scenario == 43 || scenario == 108 || scenario == 109 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
                  scenario == 105 || scenario == 106 || scenario == 107
              ? 10
@@ -19120,7 +19122,7 @@ $EndElements
   }
   if (scenario >= 10 && scenario != 43 && scenario != 97 && scenario != 104 &&
       scenario != 105 && scenario != 106 && scenario != 107 &&
-      scenario != 108) {
+      scenario != 108 && scenario != 109) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -19696,7 +19698,7 @@ $EndElements
     qInfo("cae_ui_r12_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario >= 8 && scenario != 43) {
+  if (scenario >= 8 && scenario != 43 && scenario != 109) {
     auto read = [&](QString path) {
       QFile f(path);
       check(f.open(QIODevice::ReadOnly), "read " + path);
@@ -21314,7 +21316,7 @@ $EndElements
     qInfo("cae_ui_r11_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario == 6 || scenario == 7 || scenario == 43) {
+  if (scenario == 6 || scenario == 7 || scenario == 43 || scenario == 109) {
     auto msg = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -21356,6 +21358,145 @@ $EndElements
     check(!module_work_window_->isVisible() &&
               !viewer_->mapper_->GetScalarVisibility(),
           "legacy entry");
+    if (scenario == 109) {
+      const double base = .5 * (std::hypot(1., 1.4) + std::asinh(1.4) / 1.4);
+      const double roof = 1 + 2.5 * base;
+      QMap<QString, QString> issues;
+      auto areas = pressure::exteriorAreas(
+          mesh_snapshot_, {"MixedRoof", "CurvedBase", "Interface", "WrongEdge"},
+          &issues);
+      check(areas.size() == 2 &&
+                std::abs(areas.value("MixedRoof") - roof) < 1.e-10 &&
+                std::abs(areas.value("CurvedBase") - base) < 1.e-10 &&
+                issues.value("Interface").contains("多个相邻") &&
+                issues.value("WrongEdge").contains("边中点"),
+            "mixed pressure " +
+                QString::number(areas.value("MixedRoof"), 'g', 15) + " " +
+                issues.values().join(","));
+      auto info = [&] {
+        return qobject_cast<QLabel *>(get("caePressureInfo"));
+      };
+      auto verify = [&](QString region, double force, double area) {
+        auto request = scope();
+        request["kind"] = "Loads";
+        auto loads =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(loads.size() == 1, "pressure count");
+        auto p = loads.first().toObject()["params"].toObject();
+        auto preview = preview_input();
+        auto bcs = preview.generated.bcs;
+        auto factor =
+            QRegularExpression("factor = ([^\\s]+)").match(bcs).captured(1);
+        check(preview.errors.empty() && bcs.contains("boundary = " + region) &&
+                  p["boundary"] == region &&
+                  p["pressure_mesh_sha256"] == mesh_snapshot_.mesh_sha256 &&
+                  p["pressure_total_force"].toVariant().toDouble() == force &&
+                  std::abs(p["factor"].toVariant().toDouble() * area - force) <
+                      1.e-8 &&
+                  std::abs(factor.toDouble() * area - force) < 1.e-8,
+              "pressure " + preview.errors.join(",") + bcs);
+        qInfo().noquote() << "E05R PASS MCP and input" << region << "total"
+                          << force << "factor" << factor;
+        QFile file(dir + "/" + region + ".i");
+        check(file.open(QIODevice::WriteOnly | QIODevice::Truncate),
+              "pressure export");
+        file.write(bcs.toUtf8());
+      };
+      mark("载入混阶试件，创建静力通用步");
+      fresh("Steps", "Load");
+      next();
+      ok();
+      close();
+      module(8);
+      mark("创建全分量压力，选混合外表面 MixedRoof");
+      fresh("Loads", "Press");
+      select("caeKind", 3);
+      next();
+      choose("caeRegion", "MixedRoof");
+      next();
+      mark("切换为总力，输入一百，检查四个面的总面积");
+      select("caePressureDistribution", 1);
+      input("caeValue", "100");
+      wait(1350);
+      check(info()->text().contains("4.166636715") &&
+                info()->text().contains("24.00017252"),
+            "roof " + info()->text());
+      ok();
+      close();
+      verify("MixedRoof", 100, roof);
+      mark("打开载荷管理器，编辑已创建的压力");
+      button("caeLoads");
+      cell(0, 3);
+      button("caeEdit");
+      auto changeFace = [&](QString name) {
+        button("caeBack");
+        choose("caeRegion", name);
+        next();
+        wait(820);
+        check(number("caePressureDistribution") == "总力", "lost distribution");
+      };
+      auto rev = model_session_.revision();
+      mark("改选一阶与二阶实体的交界面，检查提示");
+      changeFace("Interface");
+      check(info()->text().contains("多个相邻"), "interface " + info()->text());
+      mark("尝试确认，核对原有载荷保持不变");
+      ok();
+      wait(1150);
+      check(msg().contains("多个相邻") && rev == model_session_.revision(),
+            "shared interface " + msg());
+      verify("MixedRoof", 100, roof);
+      mark("改选中间节点错配的三角面，拒绝保存");
+      changeFace("WrongEdge");
+      ok();
+      wait(950);
+      check(msg().contains("边中点") && rev == model_session_.revision(),
+            "midpoint " + msg());
+      verify("MixedRoof", 100, roof);
+      mark("返回并改选曲面底板，保留总力后重新换算");
+      changeFace("CurvedBase");
+      check(info()->text().contains("1.266654686") &&
+                info()->text().contains("78.94811514"),
+            "base " + info()->text());
+      mark("将总力改为负一百，确认压力方向反转");
+      input("caeValue", "-100");
+      wait(1050);
+      ok();
+      close();
+      verify("CurvedBase", -100, base);
+      mark("保存并重开工程，检查选面和带符号总力");
+      reopen();
+      module(8);
+      button("caeLoads");
+      cell(0, 3);
+      button("caeEdit");
+      check(info()->text().contains("-78.94811514"), "saved " + info()->text());
+      verify("CurvedBase", -100, base);
+      wait(770);
+      button("caeCancel");
+      close();
+      mark("逐步预览，检查压力系数与受力区域");
+      module(6);
+      button("caeSteps");
+      button("caePreviewSteps");
+      auto text =
+          qobject_cast<QPlainTextEdit *>(get("caePreview0"))->toPlainText();
+      check(text.contains("factor = -78.948115") &&
+                text.contains("boundary = CurvedBase"),
+            "step preview " + text);
+      wait(1500);
+      button("caePreviewBack");
+      close();
+      mark("启动独立进程，执行 MCP 只读自测");
+      module(8);
+      QString reason;
+      check(start_mcp_bridge(0, &reason), "bridge " + reason);
+      auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+      button("caeExchange");
+      checkBridge();
+      close();
+      qInfo("cae_ui_e05_curved_pressure PASS");
+      return;
+    }
     if (scenario == 43) {
       {
         auto probe = mesh_snapshot_;

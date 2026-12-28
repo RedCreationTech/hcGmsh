@@ -1,0 +1,3 @@
+hc_moose-opt 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+SHA256 local=remote {'model.i': 'eee1bbcd92631e45e84ed7a521f49e469c561cf4513301629edccc355e29f055', 'bar.msh': '2a1aabb91f7d214a770115debfa500d90aefe444f34e31f0fcc10403b5d7a59c'}
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12

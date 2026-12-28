@@ -942,8 +942,27 @@ QString build_outputs_block(const EntryView& items,
   return out;
 }
 
+// QuasiStaticSolidMechanicsPhysics uses SECOND for auto-created
+// displacements if any top-dimensional element is quadratic. save_in must
+// have exactly the same FE type. Older snapshots only report the dominant
+// element name, and INP imports use a slash-separated list.
+bool quadratic_displacements(const PhysicalGroupManifest& mesh,
+                             const EntryView& physics) {
+  if (std::none_of(physics.begin(), physics.end(), [](const auto* p) {
+        return p->params.value("add_variables").toBool();
+      }))
+    return false;
+  if (mesh.has_second_order_elements) return true;
+  static const QRegularExpression quadratic(
+      R"(^(EDGE3|TRI6|QUAD[89]|TET10|HEX2[07]|PRISM1[58]|WEDGE1[58]|PYRAMID1[34]|C3D(10|15|20|27)R?|S(6|8|9)R?|LINE3|TRIANGLE6|QUADRILATERAL[89]|TETRAHEDRON10|HEXAHEDRON2[07])$)");
+  for (auto name : mesh.element_type.toUpper().split('/'))
+    if (quadratic.match(name.remove(' ')).hasMatch()) return true;
+  return false;
+}
+
 QString build_aux_variables_block(const QVariantMap& cfg,
-                                  const EntryView& physics_items) {
+                                  const EntryView& physics_items,
+                                  const PhysicalGroupManifest& mesh) {
   const QStringList field_vars = cfg.value("field_outputs").toStringList();
   // resid_*：Physics save_in_resid=true 或勾选反力历史输出时生成
   // （普通变量，非 MONOMIAL）。
@@ -956,8 +975,10 @@ QString build_aux_variables_block(const QVariantMap& cfg,
   QString out;
   out += "[AuxVariables]\n";
   if (resid) {
+    const bool second = quadratic_displacements(mesh, physics_items);
     for (const auto& axis : {"x", "y", "z"}) {
       out += QString("  [resid_%1]\n").arg(QLatin1String(axis));
+      if (second) out += "    order = SECOND\n";
       out += "  []\n";
     }
   }
@@ -1572,7 +1593,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
     }
   }
   out.interactions = build_interactions_block(interactions);
-  out.aux_variables = build_aux_variables_block(outputs_cfg, physics);
+  out.aux_variables = build_aux_variables_block(outputs_cfg, physics, input.mesh_snapshot);
   out.aux_kernels = build_aux_kernels_block(outputs_cfg, physics, materials,
                                             sections, &out.console_warnings);
 

@@ -243,6 +243,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 205 | [E06BD 复测](p0-e06bd/verification.md) · [原时程](p0-e06bd/raw.csv) · [00:00.00～01:03.05](p0-e06bd/index.html#E06BD-01) | 在隔离副本核对写入失败提示、取消、确认和重复边界。Windows 不执行 Linux 故障注入脚本。另用提前终止的 Abaqus/Explicit 作业核对 Recover 和结果连续性，记录两端差异。 |
 | 206 | [E06BE 复测](p0-e06be/verification.md) · [输入与摘要](p0-e06be/runs.json) · [00:00.00～01:17.30](p0-e06be/index.html#E06BE-01) | 用隔离副本核对压缩流截断、CRC 与缺失提示。Windows 不运行 Linux 注入脚本。两端在历史输出中区分同名变量，重叠的位移各 9 点，温度 5 点。核对时间和单位。 |
 | 207 | [E05Q 复测](p0-e05q/verification.md) · [平衡表](p0-e05q/balance.txt) · [00:00.00～01:21.45](p0-e05q/index.html#E05Q-01) | 在两端操作三个分析步，核对压力停用后的空白格、激活位置、变幅力及力矩。按相同力臂用等效节点力偶对算。检查水平反力变号、末步归零，另记手势与差异。 |
+| 208 | [E05R 复测](p0-e05r/verification.md) · [混阶样件](../tests/fixtures/cae/curved-pressure.msh) · [00:00.00～00:46.60](p0-e05r/index.html#E05R-01) | 两端各用等价外表面定义总力，核对四面总面积、换面保值和反号。另在 GMP 侧测试交界面、错配节点的提示和原值保护。用独立 HEX20 核对投影反力，记录各端选面方式和差异。 |
 
 ## 3　交付记录
 
@@ -250,4 +251,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～207 逐行复制 | | | | 待验 |
+| 01～208 逐行复制 | | | | 待验 |

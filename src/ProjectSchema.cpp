@@ -178,6 +178,8 @@ PhysicalGroupManifest mesh_snapshot_from_yaml(const YAML::Node& node) {
   manifest.node_count = int_or(summary, "node_count", 0);
   manifest.element_count = int_or(summary, "element_count", 0);
   manifest.element_type = string_or(summary, "element_type");
+  manifest.has_second_order_elements =
+      summary["has_second_order_elements"].as<bool>(false);
 
   if (node["quality_summary"] && node["quality_summary"].IsMap()) {
     for (const auto& value : node["quality_summary"]) {
@@ -230,6 +232,8 @@ YAML::Node mesh_snapshot_to_yaml(const PhysicalGroupManifest& manifest) {
   summary["node_count"] = manifest.node_count;
   summary["element_count"] = manifest.element_count;
   summary["element_type"] = manifest.element_type.toStdString();
+  if (manifest.has_second_order_elements)
+    summary["has_second_order_elements"] = true;
   for (auto it = manifest.quality_summary.cbegin();
        it != manifest.quality_summary.cend(); ++it) {
     summary[it.key().toStdString()] = it.value();

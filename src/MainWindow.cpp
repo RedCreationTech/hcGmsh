@@ -22539,6 +22539,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e07_multi", [this, dir] { run_cae_contract(dir, 45); }, this});
   steps.append({"cae_ui_e07_cascade", [this, dir] { run_cae_contract(dir, 44); }, this});
   steps.append({"cae_ui_e05_pressure", [this, dir] { run_cae_contract(dir, 43); }, this});
+  steps.append({"cae_ui_e05_curved_pressure", [this, dir] { run_cae_contract(dir, 109); }, this});
   steps.append({"cae_ui_e07_curves", [this, dir] { run_cae_contract(dir, 42); }, this});
   steps.append({"cae_ui_e07_chart", [this, dir] { run_cae_contract(dir, 41); }, this});
   steps.append({"cae_ui_e07_axes", [this, dir] { run_cae_contract(dir, 40); }, this});

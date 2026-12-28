@@ -1234,6 +1234,7 @@ MeshJobOutcome GmshMesher::finalize(
                                  quality_element_nodes, dim);
   std::vector<std::size_t> quality_element_tags;
   QStringList top_element_composition;
+  bool has_second_order_elements = false;
   for (const auto& tags : quality_element_tag_groups) {
     quality_element_tags.insert(quality_element_tags.end(), tags.begin(),
                                 tags.end());
@@ -1251,6 +1252,7 @@ MeshJobOutcome GmshMesher::finalize(
     const std::size_t count = i < quality_element_tag_groups.size()
                                   ? quality_element_tag_groups[i].size()
                                   : 0;
+    if (type_order == 2 && count) has_second_order_elements = true;
     top_element_composition <<
         QString("%1=%2").arg(QString::fromStdString(type_name)).arg(count);
   }
@@ -1397,6 +1399,7 @@ MeshJobOutcome GmshMesher::finalize(
       }
     }
     manifest.insert("element_type", dominant_type);
+    if (has_second_order_elements) manifest.insert("has_second_order_elements", true);
     if (has_quality) {
       manifest.insert("quality_summary",
                       QVariantMap{{"quality_min", quality_min},

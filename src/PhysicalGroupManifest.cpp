@@ -110,6 +110,7 @@ QVariantMap PhysicalGroupManifest::to_variant_map() const {
   map.insert("node_count", node_count);
   map.insert("element_count", element_count);
   map.insert("element_type", element_type);
+  if (has_second_order_elements) map.insert("has_second_order_elements", true);
   QVariantMap quality_map;
   for (auto it = quality_summary.begin(); it != quality_summary.end(); ++it) {
     quality_map.insert(it.key(), it.value());
@@ -131,6 +132,7 @@ PhysicalGroupManifest PhysicalGroupManifest::from_variant_map(const QVariantMap&
   manifest.node_count = safe_int(map, "node_count", 0);
   manifest.element_count = safe_int(map, "element_count", 0);
   manifest.element_type = map.value("element_type").toString();
+  manifest.has_second_order_elements = map.value("has_second_order_elements").toBool();
   const QVariantMap quality_map = map.value("quality_summary").toMap();
   for (auto it = quality_map.begin(); it != quality_map.end(); ++it) {
     manifest.quality_summary.insert(it.key(), it.value().toDouble());

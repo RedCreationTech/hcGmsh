@@ -83,6 +83,7 @@ int msh2_elem_dim(int type) {
     case 14:
     case 17:
     case 18:
+    case 19:
       return 3;  // tet/hex/prism/pyramid
     default:
       return -1;
@@ -1563,7 +1564,12 @@ bool SpecimenMeshBuilder::parse_msh2_manifest(const QString& msh_path,
   int dominant_count = -1;
   for (auto it = elem_type_counts.constBegin(); it != elem_type_counts.constEnd();
        ++it) {
-    if (msh2_elem_dim(it.key()) == max_dim && it.value() > dominant_count) {
+    if (msh2_elem_dim(it.key()) != max_dim) continue;
+    // MSH 2.2 codes 8–14 are complete second order, 16–19 incomplete.
+    const int t = it.key();
+    if ((t >= 8 && t <= 14) || (t >= 16 && t <= 19))
+      manifest.has_second_order_elements = true;
+    if (it.value() > dominant_count) {
       dominant_type = it.key();
       dominant_count = it.value();
     }

@@ -12,11 +12,14 @@
 #include "../src/StepView.h"
 #include "gmp/InputWorkflow.h"
 #include "gmp/MooseMappingRegistry.h"
+#include "gmp/ProjectSchema.h"
+#include "gmp/SpecimenMeshBuilder.h"
 #include "gmp/ThermalPrism.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QSet>
 #include <QTemporaryFile>
+#include <cmath>
 
 using namespace gmp;
 #define CHECK(x) do { if (!(x)) { qCritical("Line %d: %s", __LINE__, #x); return 1; } } while (0)
@@ -817,6 +820,76 @@ int main(int argc, char** argv) {
     }
   }
   auto unloaded = cantilever;
+  {
+    // A single curved HEX20 cut out of the mixed roof fixture. Keep the
+    // pressure in force units and let the generator compute the pressure.
+    auto m = unloaded;
+    m.entries.removeIf(
+        [](const auto &e) { return e.kind == "Steps" && e.name != "A"; });
+    for (auto &e : m.entries) {
+      auto &p = e.params;
+      if (e.kind == "Steps") {
+        p["_cae_join"] = false;
+        p["_cae_switch"] = false;
+        p["end_time"] = "1";
+      }
+      if (p.value("block") == "concrete")
+        p["block"] = "Body";
+      if (e.kind == "BC")
+        p["boundary"] = "MixedRoof";
+      if (p.value("hist_boundary") == "left")
+        p["hist_boundary"] = "MixedRoof";
+      if (p.value("boundary") == "right")
+        p["boundary"] = "CurvedBase";
+    }
+    PhysicalGroupManifest mesh;
+    CHECK(SpecimenMeshBuilder::parse_msh2_manifest(
+        "tests/fixtures/cae/curved-hex20.msh", &mesh));
+    CHECK(mesh.has_second_order_elements && mesh.element_type == "HEX20");
+    mesh = PhysicalGroupManifest::from_variant_map(mesh.to_variant_map());
+    CHECK(mesh.has_second_order_elements);
+    auto yaml = project_schema::mesh_snapshot_to_yaml(mesh);
+    m.mesh_snapshot = project_schema::mesh_snapshot_from_yaml(yaml);
+    CHECK(m.mesh_snapshot.has_second_order_elements);
+    m.pressure_areas["CurvedBase"] =
+        .5 * (std::hypot(1., 1.4) + std::asinh(1.4) / 1.4);
+    m.entries << ProjectModelEntry{
+        "Press",
+        {},
+        "Press",
+        "Loads",
+        {},
+        {{"type", "PressureAction"},
+         {"boundary", "CurvedBase"},
+         {"pressure_total_force", "-100"},
+         {"pressure_mesh_sha256", mesh.mesh_sha256}}};
+    auto deck = InputWorkflow::preview(m, {}, {});
+    auto values = parse(deck.text);
+    CHECK(deck.errors.empty() && values["AuxVariables/T/order"] == "FIRST" &&
+          values["BCs/Pressure/Press/factor"].startsWith("-78.94811513"));
+    for (auto axis : {"x", "y", "z"})
+      CHECK(values[QString("AuxVariables/resid_%1/order").arg(axis)] ==
+            "SECOND");
+    m.mesh_snapshot.element_type = "HEX8";
+    auto aux = [&] { return MooseInputGenerator::generate(m).aux_variables; };
+    CHECK(aux().count("order = SECOND") == 3);
+    yaml["summary"].remove("has_second_order_elements");
+    m.mesh_snapshot = project_schema::mesh_snapshot_from_yaml(yaml);
+    CHECK(!m.mesh_snapshot.has_second_order_elements &&
+          aux().count("order = SECOND") == 3);
+    m.mesh_snapshot.element_type = "Hexahedron 8";
+    CHECK(!aux().contains("SECOND"));
+    m.mesh_snapshot.element_type = "C3D8/C3D10";
+    CHECK(aux().count("order = SECOND") == 3);
+    if (app.arguments().size() == 3 && app.arguments()[1] == "--write-e05r") {
+      QFile file(app.arguments()[2]);
+      CHECK(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+      auto bytes = deck.text.toUtf8();
+      CHECK(file.write(bytes) == bytes.size() && file.flush());
+    }
+    qInfo("E05R PASS second-order reactions, mixed order, snapshot and legacy "
+          "fallback");
+  }
   {
     auto m = unloaded;
     m.mesh_snapshot.mesh_sha256 = "mesh-v1";
