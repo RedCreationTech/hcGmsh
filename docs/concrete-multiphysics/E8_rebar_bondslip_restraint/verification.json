@@ -1,0 +1,28 @@
+{
+  "case": "E8_rebar_bondslip_restraint",
+  "passed": true,
+  "cases": {
+    "e8_rebar_pullout_0deg": {
+      "peak_rebar_stress_Pa": 5614387.6506862,
+      "max_plastic_slip_m": 7.1928061746567e-05
+    },
+    "e8_rebar_pullout_45deg": {
+      "peak_rebar_stress_Pa": 5616729.2796477,
+      "max_xy_slip_asymmetry_m": 0.0
+    },
+    "e8_plain_asr_beam": {
+      "final_conc_strain_xx": 0.0010971452334309,
+      "final_asr_extent": 0.99962827268235
+    },
+    "e8_reinforced_asr_beam": {
+      "final_conc_strain_xx": 0.0009982296159199,
+      "final_conc_stress_xx_Pa": -2609693.1851821,
+      "final_rebar_stress_Pa": 130484659.25911,
+      "final_asr_extent": 0.9996350694869
+    }
+  },
+  "comparison": {
+    "rebar_asr_strain_suppression_pct": 9.015726860670892,
+    "rotational_invariance_rel_err": 0.00041707646624892077
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "case": "E3_restrained_ring_shrinkage_creep",
+  "passed": true,
+  "cases": {
+    "e3_shrinkage_unit": {
+      "min_strain_xx": -0.0003,
+      "reference_min_strain": -0.0003
+    },
+    "e3_logcreep_unit": {
+      "final_strain_xx": 0.0087590839095833,
+      "max_analytical_rel_err": 0.04598358759106195
+    },
+    "e3_ring_elastic_shrinkage": {
+      "peak_conc_hoop_stress_Pa": 5342332.7763425,
+      "final_conc_hoop_stress_Pa": 5342332.7763425,
+      "steel_inner_hoop_strain": -7.683472503938e-05
+    },
+    "e3_ring_creep_shrinkage": {
+      "peak_conc_hoop_stress_Pa": 2608716.4379467,
+      "final_conc_hoop_stress_Pa": 2578679.3136236,
+      "steel_inner_hoop_strain": -3.751088767312e-05
+    }
+  },
+  "comparison": {
+    "creep_stress_relaxation_pct": 51.73121140931563,
+    "hoop_stress_reduction_Pa": 2763653.4627189
+  }
+}

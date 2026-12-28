@@ -1,0 +1,46 @@
+{
+  "case": "E2_maqbeth_thermal_moisture",
+  "passed": true,
+  "cases": {
+    "e2_maqbeth_kodur_mensi": {
+      "T_inner_C": 200.0,
+      "T_outer_C": 45.364888671311,
+      "T_avg_C": 102.32439419183,
+      "rh_avg": 0.90444229463215,
+      "k_avg_W_mK": 1.4360472536301
+    },
+    "e2_maqbeth_asce_mensi": {
+      "T_inner_C": 200.0,
+      "T_outer_C": 45.364888671311,
+      "T_avg_C": 102.32439419183,
+      "rh_avg": 0.90444229463215,
+      "k_avg_W_mK": 1.4360472536301
+    },
+    "e2_maqbeth_eurocode_mensi": {
+      "T_inner_C": 200.0,
+      "T_outer_C": 45.926136464328,
+      "T_avg_C": 101.32383694458,
+      "rh_avg": 0.90444229360555,
+      "k_avg_W_mK": 1.4967555377085
+    },
+    "e2_maqbeth_kodur_xi": {
+      "T_inner_C": 200.0,
+      "T_outer_C": 45.36488786017,
+      "T_avg_C": 102.32439285975,
+      "rh_avg": 0.912984057727,
+      "k_avg_W_mK": 1.4360472544627
+    },
+    "e2_maqbeth_kodur_bazant": {
+      "T_inner_C": 200.0,
+      "T_outer_C": 53.293285627865,
+      "T_avg_C": 109.28455335503,
+      "rh_avg": 0.51324050651195,
+      "k_avg_W_mK": 1.4316971541531
+    }
+  },
+  "comparison": {
+    "k_avg_spread_W_mK": 0.06505838355539995,
+    "rh_avg_spread": 0.39974355121505,
+    "bazant_min_T_guardrail_C": 25.0
+  }
+}

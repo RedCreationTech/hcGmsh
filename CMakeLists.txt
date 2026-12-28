@@ -459,6 +459,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_wave0.py")
   add_test(NAME concrete_wave1
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_wave1.py")
+  add_test(NAME concrete_wave2
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_wave2.py")
   add_test(NAME inp2msh_mini
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_inp2msh_mini.py"
             "${CMAKE_CURRENT_BINARY_DIR}/inp2msh_mini")
