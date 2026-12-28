@@ -143,6 +143,7 @@
 | A137 | P1 [绑定与未绑定节点](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 一阶主面覆盖二阶从面的一半，检查边缘处及外侧节点的归属，验证界面传力和自由变形。 | [E05V](p0-e05v/verification.md) 已验沿从面单元边缘覆盖。跨单元边缘、结果内部集与双端待验 |
 | A138 | P1 [显示组与内部集](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-t-displayingasubsetofthemodel.htm) | 结果中按节点内部集高亮和替换，保存显示组后切帧再次调用。 | [E05W](p0-e05w/verification.md) 原生 Exodus 已验。真实 ODB、结果树双击和双端待验 |
 | A139 | P1 [结果树与显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-bmspostprocessing.htm) | 双击创建和编辑，按回车，右键布尔运算、多组绘制与管理器联动。 | [E05X](p0-e05x/verification.md) 已验原生结果。真实 ODB 和双端待验 |
+| A140 | P1 [节点到面绑定](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 选节点到面，按默认容差检查主面跨从面单元时的投影。 | [E05Y](p0-e05y/verification.md) 单对平面实算。边缘投影、曲面和双端待验 |
 
 ## 后续核验范围
 

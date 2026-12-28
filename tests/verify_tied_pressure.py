@@ -11,12 +11,17 @@ from verify_curved_pressure import quad8_forces
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def verify(doc, fixture, offset=0., label="E05T", partial=False):
+def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
-    if deck.count("type = EqualValueConstraint") != 3 or "lu mumps" not in deck:
+    if nodal_width is not None:
+        if (not partial or deck.count("type = LinearNodalConstraint") != 24 or
+                deck.count("formulation = kinematic") != 24 or "lu mumps" not in deck or
+                "EqualValueConstraint" in deck or "gmp_lm_" in deck):
+            raise ValueError("Expected 24 kinematic nodal equations")
+    elif deck.count("type = EqualValueConstraint") != 3 or "lu mumps" not in deck:
         raise ValueError("Missing interface equations or direct solver")
     factors = [float(f) for f in re.findall(r"^\s*factor\s*=\s*(\S+)", deck, re.M)]
     np.testing.assert_allclose(factors, [pressure], atol=1e-9, rtol=0)
@@ -36,11 +41,12 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False):
         if len(secondary) != 13 or np.intersect1d(primary, secondary).size:
             raise ValueError("Expected separate 4 and 13 node traces")
         if partial:
-            # The flat support ends at x=.5. Split by geometry independently of
+            width = .5 if nodal_width is None else nodal_width
+            # Split the secondary nodes by geometry independently of
             # GMP's preflight lists, MOOSE's numbering and the generated filter.
-            np.testing.assert_allclose(xyz[primary], [[0,0,0],[.5,0,0],[.5,1,0],[0,1,0]], atol=1e-12)
-            free = secondary[xyz[secondary, 0] > .5]
-            secondary = secondary[xyz[secondary, 0] <= .5]
+            np.testing.assert_allclose(xyz[primary], [[0,0,0],[width,0,0],[width,1,0],[0,1,0]], atol=1e-12)
+            free = secondary[xyz[secondary, 0] > width]
+            secondary = secondary[xyz[secondary, 0] <= width]
             if len(secondary) != 8 or len(free) != 5:
                 raise ValueError("Expected eight covered nodes and five free nodes")
             max_free_force = 0.
@@ -48,7 +54,7 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False):
         # midside node, including the internal edge between the two HEX20s.
         x, y, z = xyz[secondary].T
         if partial:
-            x = x / .5
+            x = x / width
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
         np.testing.assert_allclose(weights @ xyz[primary] + [0., 0., offset], xyz[secondary], atol=1e-12)
         max_gap = 0.
@@ -68,7 +74,7 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False):
                 np.testing.assert_allclose(upper_r[free], 0., atol=1e-6)
                 max_free_force = max(max_free_force, abs(upper_r[free]).max())
                 xf, yf, _ = xyz[free].T
-                xf = xf / .5
+                xf = xf / width
                 extended = np.column_stack([(1-xf)*(1-yf), xf*(1-yf), xf*yf, (1-xf)*yf])
                 separation = abs(upper_u[free] - extended @ lower_u[primary]).max(axis=1)
                 if frame and np.min(separation) < 1.e-10:

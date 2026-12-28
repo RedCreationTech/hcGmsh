@@ -1232,7 +1232,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
     return "混阶实体请使用默认场输出和至多一个支座反力请求";
   if (histories && layout.sides.value(support).isEmpty())
     return "混阶实体缺少有效反力边界";
-  bool adjustTie = false;
+  bool adjustTie = false, nodal = false;
   const auto &tie = layout.tie;
   if (!tie.isEmpty()) {
     const auto constraints = entries("Constraints");
@@ -1243,6 +1243,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
         layout.sides.value(tie.last()) != QSet<int>{2})
       return "混阶绑定需要一对已验证的一阶主面和二阶从面";
     const auto &fields = constraints.first()->params;
+    nodal = fields.value("tie_method") == "node";
     const TiePosition position(layout, fields);
     if (!position.error.isEmpty())
       return position.error;
@@ -1266,6 +1267,8 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
       return "混阶绑定需要一个活动分析步";
     auto step = *steps.first();
     auto &s = step.params;
+    if (nodal && s.value("solve_type", "PJFNK") != "PJFNK")
+      return "节点到面绑定需要 PJFNK 求解";
     const auto names = s.value("petsc_options_iname").toString().simplified();
     const auto values = s.value("petsc_options_value").toString().simplified();
     if (!((names.isEmpty() && values.isEmpty()) ||
@@ -1291,7 +1294,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                      : out.mesh.left(out.mesh.lastIndexOf("[]"));
   QString meshInput = "file";
   QStringList selected = tie;
-  if (!tie.isEmpty() && !layout.tie_free.isEmpty()) {
+  if (!nodal && !tie.isEmpty() && !layout.tie_free.isEmpty()) {
     // Exclude uncovered facets from the multiplier space. Leaving them in
     // and relying on mortar search can release nodes on the shared edge.
     if (layout.sides.contains("gmp_covered"))
@@ -1429,33 +1432,105 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                   .arg(name, previous, quote(included));
       if (!excluded.isEmpty())
         mesh += "    excluded_nodesets = " + quote(excluded) + "\n";
-      mesh += "    expression = 1\n    enable_jit = false\n  []\n";
+      const auto test = nodal && name == "gmp_tied" && !layout.tie_free.empty()
+                            ? layout.tie_selector
+                            : QStringLiteral("1");
+      mesh += "    expression = '" + test + "'\n    enable_jit = false\n  []\n";
       previous = name;
     };
     nodeSet("gmp_tied", selected.last(), {});
     if (!layout.tie_free.isEmpty())
-      nodeSet("gmp_untied", tie.last(), selected.last());
-    const QStringList lower{"gmp_main", "gmp_secondary"};
-    for (int i = 0; i < 2; ++i) {
-      mesh += QString("  [%1]\n    type = LowerDBlockFromSidesetGenerator\n"
-                      "    input = %2\n    new_block_name = %1\n    sidesets = "
-                      "%3\n  []\n")
-                  .arg(lower[i], previous, quote(selected[i]));
-      previous = lower[i];
-    }
-    for (auto axis : axes) {
-      variables += QString("  [gmp_lm_%1]\n    block = gmp_secondary\n"
-                           "    order = SECOND\n  []\n")
-                       .arg(axis);
-      out.tie_constraints +=
-          QString("[Constraints/gmp_tie_%1]\n  type = EqualValueConstraint\n"
-                  "  primary_boundary = %2\n  secondary_boundary = %3\n"
-                  "  primary_subdomain = gmp_main\n  secondary_subdomain = "
-                  "gmp_secondary\n"
-                  "  variable = gmp_lm_%1\n  secondary_variable = disp_%1\n"
-                  "  primary_variable = disp_%1_f\n  use_displaced_mesh = "
-                  "false\n[]\n")
-              .arg(axis, quote(selected.first()), quote(selected.last()));
+      nodeSet("gmp_untied", tie.last(),
+              nodal ? QString("gmp_tied") : selected.last());
+    if (nodal) {
+      QSet<int> used;
+      QSet<quint64> checked;
+      for (auto tag : layout.tie_weights.keys()) {
+        const auto &weights = layout.tie_weights.value(tag);
+        if (!layout.tie_bound.contains(tag) ||
+            (weights.size() != 3 && weights.size() != 4))
+          return "节点到面缺少有效投影";
+        QStringList primary, values;
+        double sum = 0;
+        for (auto it = weights.cbegin(); it != weights.cend(); ++it) {
+          if (!std::isfinite(it.value()) || it.value() < 0 || it.value() > 1 ||
+              layout.tie_bound.contains(it.key()) ||
+              layout.tie_free.contains(it.key()))
+            return "节点到面插值权重无效";
+          sum += it.value();
+          primary << QString::number(layout.tie_indices.value(it.key(), -1));
+          values << QString::number(it.value(), 'g', 17);
+        }
+        if (std::abs(sum - 1) > 1e-10)
+          return "节点到面权重之和不为一";
+        auto tags = weights.keys();
+        tags << tag;
+        for (auto point : tags) {
+          if (checked.contains(point))
+            continue;
+          const int index = layout.tie_indices.value(point, -1);
+          if (index < 0 || used.contains(index) ||
+              layout.tie_points.value(point).isEmpty())
+            return "无法核对节点到面绑定的求解节点编号";
+          checked.insert(point);
+          used.insert(index);
+          // The same coordinates occur on both bodies. Check each candidate
+          // index on its own boundary after the solver prepares the mesh.
+          out.tie_constraints +=
+              QString("[UserObjects/gmp_tie_find_%1]\n  type = "
+                      "NearestNodeNumberUO\n"
+                      "  point = '%2'\n  boundary = %3\n  execute_on = "
+                      "INITIAL\n[]\n"
+                      "[UserObjects/gmp_tie_guard_%1]\n  type = Terminator\n"
+                      "  expression = 'gmp_id_%1!=%1'\n  execute_on = INITIAL\n"
+                      "  execution_order_group = 2\n  error_level = ERROR\n"
+                      "  message = 'Tie node index mismatch: %1'\n[]\n")
+                  .arg(index)
+                  .arg(layout.tie_points.value(point),
+                       quote(point == tag ? tie.last() : tie.first()));
+          sums +=
+              QString("  [gmp_id_%1]\n    type = NearestNodeNumber\n"
+                      "    nearest_node_number_uo = gmp_tie_find_%1\n"
+                      "    execute_on = INITIAL\n    outputs = none\n  []\n")
+                  .arg(index);
+        }
+        // Kinematic transfers the secondary residual with transposed weights.
+        // The penalty parameter scales the equation, not a spring stiffness.
+        for (const auto &axis : axes)
+          out.tie_constraints +=
+              QString("[Constraints/gmp_tie_%1_%2]\n  type = "
+                      "LinearNodalConstraint\n"
+                      "  variable = disp_%1_f\n  variable_secondary = disp_%1\n"
+                      "  primary = '%3'\n  secondary_node_ids = %2\n  weights "
+                      "= '%4'\n"
+                      "  formulation = kinematic\n  penalty = 3e10\n[]\n")
+                  .arg(axis, QString::number(layout.tie_indices.value(tag)),
+                       primary.join(' '), values.join(' '));
+      }
+    } else {
+      const QStringList lower{"gmp_main", "gmp_secondary"};
+      for (int i = 0; i < 2; ++i) {
+        mesh +=
+            QString("  [%1]\n    type = LowerDBlockFromSidesetGenerator\n"
+                    "    input = %2\n    new_block_name = %1\n    sidesets = "
+                    "%3\n  []\n")
+                .arg(lower[i], previous, quote(selected[i]));
+        previous = lower[i];
+      }
+      for (auto axis : axes) {
+        variables += QString("  [gmp_lm_%1]\n    block = gmp_secondary\n"
+                             "    order = SECOND\n  []\n")
+                         .arg(axis);
+        out.tie_constraints +=
+            QString("[Constraints/gmp_tie_%1]\n  type = EqualValueConstraint\n"
+                    "  primary_boundary = %2\n  secondary_boundary = %3\n"
+                    "  primary_subdomain = gmp_main\n  secondary_subdomain = "
+                    "gmp_secondary\n"
+                    "  variable = gmp_lm_%1\n  secondary_variable = disp_%1\n"
+                    "  primary_variable = disp_%1_f\n  use_displaced_mesh = "
+                    "false\n[]\n")
+                .arg(axis, quote(selected.first()), quote(selected.last()));
+      }
     }
   }
   for (auto it = partials.cbegin(); it != partials.cend(); ++it)
@@ -1956,8 +2031,14 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   if (split)
     out.generation_report += "\n混阶小应变 · 按体组保留位移阶次，仅求解几何补边中点，按初始面施压。\n";
   if (!out.tie_constraints.isEmpty()) {
-    out.generation_report += QString("绑定 %1 → %2 · 面到面，三方向拉格朗日乘子，完整 SMP 与 MUMPS。\n")
-        .arg(input.mixed_order.tie.first(), input.mixed_order.tie.last());
+    out.generation_report +=
+        QString(input.mixed_order.tie_weights.isEmpty()
+                    ? "绑定 %1 → %2 · 面到面，三方向拉格朗日乘子，完整 SMP 与 "
+                      "MUMPS。\n"
+                    : "绑定 %1 → %2 · "
+                      "节点到面，三向运动学约束，初始节点编号核对，PJFNK 与 "
+                      "MUMPS。\n")
+            .arg(input.mixed_order.tie.first(), input.mixed_order.tie.last());
     out.generation_report += TiePosition(input.mixed_order, entries_of(input.entries, "Constraints").first()->params).summary + "\n";
   }
   if (!provenance.isEmpty()) out.generation_report += "\n" + provenance.join("\n") + "\n";

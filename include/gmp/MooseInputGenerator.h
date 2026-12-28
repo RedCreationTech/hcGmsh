@@ -44,7 +44,12 @@ class MooseInputGenerator {
       int tie_nodes = 0;
       QSet<quint64> tie_bound, tie_free;
       double tie_nearest_free = 0;
-      QString tie_selector; // Select covered secondary facets before adjustment.
+      QString tie_selector; // Covered facets, or secondary nodes for nodal ties.
+      // MSH tags stay distinct from zero-based solver indices. Every index
+      // used for a nodal equation is independently checked at INITIAL.
+      QMap<quint64, QMap<quint64, double>> tie_weights;
+      QMap<quint64, int> tie_indices;
+      QMap<quint64, QString> tie_points;
       QStringList tie_transform;
       QString tie_adjust_error;
       QSet<QString> tie_adjacent;

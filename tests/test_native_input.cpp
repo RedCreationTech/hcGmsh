@@ -1008,6 +1008,35 @@ int main(int argc, char** argv) {
         CHECK(InputWorkflow::preview(tied, {}, {})
                   .errors.join("")
                   .contains("节点到面"));
+        {
+          auto nodal = tied;
+          auto &n = nodal.mixed_order;
+          n.tie_nodes = 1;
+          n.tie_bound = {7};
+          n.tie_indices = {{3, 0}, {4, 1}, {5, 2}, {7, 3}};
+          n.tie_points = {
+              {3, "0 0 0"}, {4, "1 0 0"}, {5, "0 1 0"}, {7, "0.3 0.2 0"}};
+          n.tie_weights[7] = {{3, .5}, {4, .3}, {5, .2}};
+          auto first = InputWorkflow::preview(nodal, run.text, {});
+          CHECK(first.errors.empty() &&
+                first.text.count("type = LinearNodalConstraint") == 3 &&
+                first.text.count("type = Terminator") == 4 &&
+                first.text.contains("secondary_node_ids = 3") &&
+                !first.text.contains("EqualValueConstraint") &&
+                !first.text.contains("gmp_lm_"));
+          auto again = InputWorkflow::preview(nodal, first.text, {});
+          CHECK(again.errors.empty() &&
+                again.text.count("type = LinearNodalConstraint") == 3 &&
+                again.text.count("type = NearestNodeNumberUO") == 4);
+          auto off = InputWorkflow::preview(pair, again.text, {});
+          CHECK(off.errors.empty() && !off.text.contains("gmp_tie_") &&
+                !off.text.contains("gmp_id_"));
+          n.tie_indices[3] = 1;
+          CHECK(!InputWorkflow::preview(nodal, {}, {}).errors.empty());
+          n.tie_indices[3] = 0;
+          n.tie_weights[7][3] = .6;
+          CHECK(!InputWorkflow::preview(nodal, {}, {}).errors.empty());
+        }
         tied.entries.last().params["tie_method"] = "default";
         CHECK(InputWorkflow::preview(tied, {}, {}).errors.empty());
         tied.entries.last().params["secondary"] = "Missing";

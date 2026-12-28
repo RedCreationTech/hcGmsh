@@ -531,7 +531,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
       continue;
     }
     if (e.kind == "Constraints" && p.value("type") == "Tie" &&
-        p.value("tie_method") == "node") {
+        p.value("tie_method") == "node" && verifiedTie.isEmpty()) {
       if (issues)
         *issues << e.name + " · 节点到面绑定仅保存定义，请改选面到面或抑制后提交。";
       continue;
@@ -539,7 +539,7 @@ projectSingle(const QList<ProjectModelEntry> &entries,
     if (e.kind == "Constraints" && p.value("type") == "Tie" &&
         verifiedTie == QStringList{p.value("primary").toString(),
                                    p.value("secondary").toString()} &&
-        QStringList{"default", "surface"}.contains(
+        QStringList{"default", "surface", "node"}.contains(
             p.value("tie_method", "default").toString())) {
       result << e;
       continue;

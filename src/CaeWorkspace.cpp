@@ -972,7 +972,7 @@ class CaeWorkspace : public QObject {
           {"Encastre", "固支"}};
       values[1] = titles.value(values[1], values[1]);
       if (k == "Constraints" && p["type"] == "Tie" && p["tie_method"] == "node")
-        values[1] = "节点到面 · 仅定义";
+        values[1] = "节点到面";
       if (k == "Functions" && p.contains("_cae_interval"))
         values[1] = "等间隔";
       if (k == "Functions" && p.value("_cae_smooth_step").toBool())
@@ -3118,6 +3118,7 @@ class CaeWorkspace : public QObject {
     for (auto c : {law, mode, tolMode, slide})
       connect(c, &QComboBox::currentIndexChanged, box, fields);
     struct TieCache {
+      bool nodal = false;
       QStringList names;
       MooseInputGenerator::Input::MixedOrder layout;
     };
@@ -3170,18 +3171,16 @@ class CaeWorkspace : public QObject {
       }
       if (!constraint || embedded() || !tabs->isVisible() || a->currentText()==b->currentText())
         return;
-      if (method->currentIndex()!=0 && method->currentIndex()!=2) {
-        notice("节点到面绑定仅保存定义。求解前请改选面到面或抑制。");
-        return;
-      }
+      const bool nodal = method->currentIndex() == 1;
       if (!w->mesh_snapshot_.has_second_order_elements ||
           w->application_profile_.value("id")!="hc_moose-opt") {
         notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及沿单元边界覆盖的平行面。");
         return;
       }
       const QStringList names{a->currentText(), b->currentText()};
-      if (cache->names != names) {
-        cache->layout = mixedOrderMesh(w->mesh_snapshot_, names);
+      if (cache->names != names || cache->nodal != nodal) {
+        cache->nodal = nodal;
+        cache->layout = mixedOrderMesh(w->mesh_snapshot_, names, nodal);
         cache->names = names;
       }
       const auto &pair = cache->layout;
@@ -3190,7 +3189,7 @@ class CaeWorkspace : public QObject {
       else if (pair.tie.isEmpty())
         notice("当前求解映射需要一阶主面和二阶从面。");
       else {
-        QVariantMap options{{"adjust",adjust->isChecked()}};
+        QVariantMap options{{"adjust",adjust->isChecked()}, {"tie_method", methods.value(method->currentIndex())}};
         if (tolMode->currentIndex())
           options["tolerance"] = tolerance->text();
         const TiePosition position(pair, options);
@@ -3636,6 +3635,9 @@ class CaeWorkspace : public QObject {
           for (const auto &entry : generated.entries)
             if (entry.kind == "Constraints" && !entry.params.value("_cae_disabled").toBool() &&
                 entry.params.value("type") == "Tie") {
+              if (entry.params.value("tie_method") == "node")
+                info->setText(QString("节点到面绑定 %1 → %2 · 逐点插值，计算前复核节点编号，需 PJFNK 与 MUMPS。")
+                                  .arg(layout.tie.first(), layout.tie.last()));
               const TiePosition position(layout,entry.params);
               info->setText(info->text()+"\n"+(position.error.isEmpty() ? position.summary : position.error));
             }

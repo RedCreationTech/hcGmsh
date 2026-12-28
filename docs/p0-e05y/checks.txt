@@ -1,0 +1,49 @@
+cae_ui_e05_nodal_tie
+E05Y PASS width 0.625 crosses facet, 8 bound and 5 free, default diagonal/20, remapped midside indices and interpolation
+E05V PASS covered 1,2,3,4,9,10,12,14 free 21,22,25,26,28; reject cut and disjoint; shifted covers right; wider primary covers all
+E05Y PASS displacement from both blocks at all three frames, multiplier excluded
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05Y PASS node method, saved and reloaded, tolerance, three frames and MCP definitions
+cae_ui_e05_nodal_tie PASS
+E05Y PASS stdio 2025-03-26 54 tools
+E05Y PASS axis on draw, edit and revolve
+E05Y PASS construction_line on draw and axis_entity_id on revolve
+E05Y PASS keep_changes_for advertises failure details and exact IDs
+E05Y PASS machining parent IDs advertised
+E05Y PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05Y PASS pitch, flip_pitch, normal_to_path optional
+E05Y PASS optional shape Solid/Shell
+E05Y PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05Y PASS mixed face groups and shell area advertised
+E05Y PASS optional allow_shell_split and shell_face_count
+E05Y PASS stdio face identity, effective section and change map advertised
+E05Y PASS stdio regeneration shell region list and migration map advertised
+E05Y PASS shell conflict rule advertised
+E05Y PASS reference axis, additional rotation and linked feature advertised
+E05Y PASS pure shell query, normal and projected directions advertised
+E05Y PASS curved shell reference samples, local axes and material_error advertised
+E05Y PASS cell orientation, datum, rotation and material diagnostics advertised
+E05Y PASS three datum system types and defining axes advertised
+E05Y PASS optional material_probe accepts 1 to 32 triples on read only
+E05Y PASS shell datum link, system and varying reference axes advertised
+E05Y PASS face-level polar contacts and segment endpoints advertised
+E05Y PASS effective shell normal and original geometry advertised
+E05Y PASS orphan shell metadata advertised
+E05Y PASS M3D membrane metadata advertised
+E05Y PASS mixed surfaces and solids metadata advertised
+E05Y PASS section fields and source units advertised
+E05Y PASS composite shell metadata advertised
+E05Y PASS preintegration metadata advertised
+E05Y PASS nodal thickness metadata advertised
+E05Y PASS element thickness metadata advertised
+E05Y PASS ply-specific thickness metadata advertised
+E05Y PASS ply rotation metadata advertised
+E05Y PASS named orientation metadata advertised
+E05Y PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.35 sec
+E05Y PASS 12 checked IDs, 24 equations, internal sets and bilinear weights
+E05Y PASS 5 free nodes, max free force 1.0456e-13 N, min full-load departure from extension 3.4709e-09 m
+E05Y PASS 3 frames, 4 to 8 nodes, max displacement jump 4.6789e-21 m, projected interface forces and moments, Rz 78.9481151396 N
+E05Y PASS rotated HEX8 connectivity flagged before first increment

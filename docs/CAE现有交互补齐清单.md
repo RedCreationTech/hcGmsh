@@ -252,6 +252,7 @@
 | E05 | [E05V 实录](p0-e05v/index.html) · [复测](p0-e05v/verification.md) · [时程](p0-e05v/history.csv) | 主面覆盖从面一半。分组高亮和 138 求解通过，核对 8 个绑定节点位移与传力、5 个自由节点的变形和零界面力，以及原始面 MCP 回读。 |
 | E05 | [E05W 实录](p0-e05w/index.html) · [复测](p0-e05w/verification.md) · [显示节点及位移](p0-e05w/sets.csv) | 138 节点实算生成两个内部节点集。显示组高亮、合并、保存与半载复用，逐点对照 Exodus 坐标与位移。ODB 仅验证接口夹具。 |
 | E05 | [E05X 实录](p0-e05x/index.html) · [复测](p0-e05x/verification.md) | 结果树双击创建和编辑，五种布尔运算、撤销重做、多选绘制和管理器同步，半载下取消编辑和恢复全部。 |
+| E05 | [E05Y 实录](p0-e05y/index.html) · [复测](p0-e05y/verification.md) · [场数据](p0-e05y/field.e) · [时程](p0-e05y/history.csv) | 节点到面跨从面单元投影。138 实算 24 条运动学约束，核对主面权重、自由端、三帧位移与力矩，拦截错误编号。 |
 
 ## 138 节点实算复核
 

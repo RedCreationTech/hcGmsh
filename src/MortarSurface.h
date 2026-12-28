@@ -2,6 +2,7 @@
 #include "PressureArea.h"
 #include "gmp/MooseInputGenerator.h"
 #include <Eigen/Geometry>
+#include <QFile>
 #include <limits>
 #include <set>
 
@@ -258,7 +259,151 @@ inline bool classify(const Patch &main, const Patch &secondary,
   return true;
 }
 
-inline bool matchPlanes(int mainTag, int secondaryTag, double area,
+// Interpolate a point already projected to the main plane. Invert the
+// isoparametric map, including the bilinear term of a general convex QUAD4.
+inline QMap<quint64, double> interpolate(const Facet &face, const Point &p,
+                                         const std::map<size_t, Point> &xyz,
+                                         double eps) {
+  const auto &c = face.corners;
+  const Point a = xyz.at(c[0]), u = xyz.at(c[1]) - a, v = xyz.at(c.back()) - a;
+  Point w = Point::Zero();
+  if (c.size() == 4)
+    w = xyz.at(c[2]) - a - u - v;
+  double r = .5, s = .5;
+  for (int i = 0; i < 20; ++i) {
+    Point delta = p - a - u * r - v * s - w * r * s;
+    if (delta.norm() <= eps * .001)
+      break;
+    Point dx = u + w * s, dy = v + w * r, n = dx.cross(dy);
+    if (!(n.norm() > eps * eps))
+      return {};
+    r += delta.cross(dy).dot(n) / n.squaredNorm();
+    s += dx.cross(delta).dot(n) / n.squaredNorm();
+  }
+  if (!std::isfinite(r + s) || (p - a - u * r - v * s - w * r * s).norm() > eps)
+    return {};
+  QMap<quint64, double> weights;
+  if (c.size() == 3)
+    weights = {{c[0], 1 - r - s}, {c[1], r}, {c[2], s}};
+  else
+    weights = {{c[0], (1 - r) * (1 - s)},
+               {c[1], r * (1 - s)},
+               {c[2], r * s},
+               {c[3], (1 - r) * s}};
+  for (auto &value : weights) {
+    if (value < -1e-10 || value > 1 + 1e-10)
+      return {};
+    value = std::clamp(value, 0., 1.);
+  }
+  return weights;
+}
+
+// libMesh numbers the nodes of the replicated mesh in first-use order
+// after converting Gmsh's edge ordering. This is a candidate map only.
+// The generated input verifies it by boundary and coordinates before solve.
+inline bool solverIndices(const QString &path,
+                          const std::map<size_t, int> &owner,
+                          QMap<quint64, int> &indices) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly) ||
+      file.readLine().trimmed() != "$MeshFormat" ||
+      file.readLine().simplified() != "2.2 0 8")
+    return false;
+  while (!file.atEnd() && file.readLine().trimmed() != "$Elements") {
+  }
+  bool ok = false;
+  auto count = file.readLine().trimmed().toInt(&ok);
+  if (!ok || count <= 0)
+    return false;
+  for (int k = 0; k < count; ++k) {
+    auto line = file.readLine().simplified().split(' ');
+    if (line.size() < 4)
+      return false;
+    int type = line[1].toInt();
+    if (type != 4 && type != 5 && type != 11 && type != 17)
+      continue;
+    int start = 3 + line[2].toInt();
+    int n = type == 4 ? 4 : type == 5 ? 8 : type == 11 ? 10 : 20;
+    if (start < 3 || line.size() != start + n)
+      return false;
+    static constexpr int hex[] = {0,  1, 2,  3,  4,  5,  6,  7,  8,  11,
+                                  13, 9, 10, 12, 14, 15, 16, 18, 19, 17};
+    for (int j = 0; j < n; ++j) {
+      int pos = type == 17 ? hex[j] : type == 11 && j >= 8 ? 17 - j : j;
+      auto tag = line[start + pos].toULongLong(&ok);
+      if (!ok || !owner.count(tag))
+        return false;
+      if (!indices.contains(tag))
+        indices.insert(tag, indices.size());
+    }
+  }
+  return size_t(indices.size()) == owner.size() &&
+         file.readLine().trimmed() == "$EndElements";
+}
+
+inline bool projectNodes(const Patch &main, const Point &normal,
+                         const std::map<size_t, Point> &xyz, double eps,
+                         double gap, std::set<size_t> &moved,
+                         MooseInputGenerator::Input::MixedOrder &layout) {
+  for (const auto &f : main.faces)
+    if (polygon(f, xyz, normal, eps).empty())
+      return false;
+  std::set<size_t> bound;
+  std::vector<Sample> samples;
+  double nearest = std::numeric_limits<double>::infinity();
+  for (auto id : moved) {
+    auto &p = xyz.at(id);
+    QMap<quint64, double> weights;
+    for (const auto &f : main.faces) {
+      weights = interpolate(f, p, xyz, eps);
+      if (!weights.empty())
+        break;
+    }
+    samples.push_back({p, !weights.empty()});
+    if (weights.empty()) {
+      layout.tie_free.insert(id);
+      for (const auto &[edge, _] : main.edges) {
+        const Point a = xyz.at(edge.first), d = xyz.at(edge.second) - a;
+        const double t = std::clamp((p - a).dot(d) / d.squaredNorm(), 0., 1.);
+        nearest = std::min(nearest, (p - a - d * t).norm());
+      }
+      continue;
+    }
+    bound.insert(id);
+    layout.tie_weights.insert(id, weights);
+    auto save = [&](size_t tag) {
+      const auto &pt = xyz.at(tag);
+      layout.tie_points[tag] = QString("%1 %2 %3")
+                                   .arg(QString::number(pt.x(), 'g', 17),
+                                        QString::number(pt.y(), 'g', 17),
+                                        QString::number(pt.z(), 'g', 17));
+    };
+    save(id);
+    for (auto tag : weights.keys())
+      save(tag);
+  }
+  if (bound.empty()) {
+    layout.error = "主从面没有可绑定的投影节点";
+    return false;
+  }
+  if (!layout.tie_free.isEmpty()) {
+    layout.tie_nearest_free = std::hypot(nearest, gap);
+    // Use the same classification with and without initial adjustment.
+    if (gap)
+      for (auto id : bound)
+        samples.push_back({xyz.at(id) + gap * normal, true});
+    if (gap)
+      for (auto id : layout.tie_free)
+        samples.push_back({xyz.at(id) + gap * normal, false});
+    layout.tie_selector = selector(samples, 0, samples.size(), eps);
+    if (layout.tie_selector.isEmpty())
+      return false;
+  }
+  moved.swap(bound);
+  return true;
+}
+
+inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
                         const std::map<size_t, int> &owner,
                         MooseInputGenerator::Input::MixedOrder &layout) {
   std::vector<size_t> ids;
@@ -315,15 +460,19 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area,
     xyz.at(id) -= shift;
   if (!sign)
     return false;
-  if ((!main.coveredBy(secondary, xyz, eps) ||
-       !secondary.coveredBy(main, xyz, eps)) &&
-      !classify(main, secondary, normal, xyz, eps, gap, moved, layout))
+  if (nodal) {
+    if (!projectNodes(main, normal, xyz, eps, gap, moved, layout))
+      return false;
+  } else if ((!main.coveredBy(secondary, xyz, eps) ||
+              !secondary.coveredBy(main, xyz, eps)) &&
+             !classify(main, secondary, normal, xyz, eps, gap, moved, layout))
     return false;
   for (auto id : moved)
     layout.tie_bound.insert(id);
   for (auto id : layout.tie_free)
     xyz.at(id) += shift;
-  layout.tie_default_tolerance = .1 * main.lengthSum / main.facets;
+  layout.tie_default_tolerance =
+      (nodal ? .05 : .1) * main.lengthSum / main.facets;
   layout.tie_gap = std::abs(gap);
   layout.tie_nodes = int(moved.size());
   if (!gap)

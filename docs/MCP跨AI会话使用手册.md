@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05X · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05Y · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -454,7 +454,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 > 先用 cae_session_get 确认当前工程。用 cae_model_read 按 kind 分别读 Constraints、Loads 和 Jobs。找到 Bond，报告 primary、secondary、tie_method、adjust、_cae_disabled 及 diagnostics。核对顶面压力和作业编号。有 history.csv 时核对 Fixed_reaction_z 最后一行。没有结果文件时只报告定义与状态，不改模型或提交。
 
-[绑定示例](p0-e05t/index.html#E05T-04) 中主面 Lower、从面 Upper，tie_method 为 surface，adjust 为 true，两个面几何上已经重合。default 为分析默认值，当前小应变映射按面到面处理，node 只能保存定义。不要仅根据绑定对象存在判断传力通过。独立证据见[三帧传力检查](p0-e05t/verification.md)。本次使用已有只读工具，没有开放约束写入。
+[绑定示例](p0-e05t/index.html#E05T-04) 中主面 Lower、从面 Upper，tie_method 为 surface，adjust 为 true，两个面几何上已经重合。default 为分析默认值，当前小应变映射按面到面处理，node 在 E05Y 的混阶平面算例中已支持求解。不要仅根据绑定对象存在判断传力通过。独立证据见[三帧传力检查](p0-e05t/verification.md)。本次使用已有只读工具，没有开放约束写入。
 
 **检查绑定位置容差（E05U）**
 
@@ -477,6 +477,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 **结果树与模型对象的区别（E05X）**
 
 [结果树实录](p0-e05x/index.html#E05X-02) 中的 Bound 和 FreeEnd 属于会话显示组。可在界面内另存、调用和改名。不要通过模型写入接口创建同名边界或选择集来代替显示组。自测只读回工程会话与对象，显示组效果按[复测步骤](p0-e05x/verification.md)在视口中检查。
+
+**核对节点到面绑定（E05Y）**
+
+> 请用 cae_session_get 核实当前工程，用 cae_model_read 分别读取 Constraints、Loads 和 Jobs。确认 Bond 的主面为 Lower、从面为 Upper，tie_method 为 node，未指定 tolerance，载荷 Press 关联 Ramp。核对作业状态和输入版本。若能读取结果文件，请分别核对绑定与未绑定节点集以及三帧支座反力。没有场文件时只报告模型定义和作业信息。
+
+[操作实录](p0-e05y/index.html#E05Y-05) · [实算核验](p0-e05y/verification.md)。节点到面的默认容差按主面典型对角线的 5% 计算。对象读取不会返回插值权重或节点场数据。本批保留 54 项 MCP 工具。
+
 
 
 

@@ -9,9 +9,10 @@
 
 namespace gmp {
 // Keep displacement spaces separate. A coincident interface requires an
-// explicit, geometrically verified surface-to-surface tie.
+// explicit, geometrically verified tie.
 inline MooseInputGenerator::Input::MixedOrder
-mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {}) {
+mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
+               bool nodal = false) {
   MooseInputGenerator::Input::MixedOrder layout;
   auto reject = [&](QString error) {
     layout.error = "混阶实体 · " + error;
@@ -140,11 +141,14 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {}) {
           layout.sides.value(tie.last()) != QSet<int>{2})
         return reject("请选择一阶主面和二阶从面，可点交换更正顺序");
       if (!mortar::matchPlanes(tags.value(tie.first()), tags.value(tie.last()),
-                               area, owner, layout))
+                               area, nodal, owner, layout))
         return reject(layout.error.isEmpty()
                           ? QString("绑定需两侧实体分离、平行面投影轮廓沿从面单"
                                     "元边界且边中点居中")
                           : layout.error);
+      if (nodal &&
+          !mortar::solverIndices(mesh.mesh_path, owner, layout.tie_indices))
+        return reject("节点到面需要可核对体单元顺序的 MSH 2.2 文本网格");
       layout.tie = tie;
     }
     return layout;

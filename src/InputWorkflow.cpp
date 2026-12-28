@@ -199,6 +199,11 @@ QString InputWorkflow::assemble(const Generator::Input& model,
     if (QStringList{"Constraints/gmp_tie_x", "Constraints/gmp_tie_y",
                     "Constraints/gmp_tie_z"}.contains(header))
       input = Generator::upsert_generated_block(input, header, {});
+  // Remove the generated nodal equations and guards in one pass. Do not
+  // consume unrelated user-defined constraints or user objects.
+  static const QRegularExpression nodalTie(
+      R"((?m)^\[(?:Constraints/gmp_tie_[xyz]|UserObjects/gmp_tie_(?:find|guard))_[0-9]+\]\r?\n(?:  [^\r\n]*\r?\n)+\[\]\r?(?:\n|$))");
+  input.remove(nodalTie);
   if (!generated.tie_constraints.isEmpty())
     input += "\n" + generated.tie_constraints;
   input = upsert_block(input, "Functions", functions);

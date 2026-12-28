@@ -10,6 +10,12 @@ struct TiePosition {
 
   TiePosition(const MooseInputGenerator::Input::MixedOrder &layout,
               const QVariantMap &params) {
+    const bool nodal = params.value("tie_method") == "node";
+    if (nodal && (layout.tie_nodes < 1 ||
+                  layout.tie_weights.size() != layout.tie_nodes)) {
+      error = "节点到面绑定缺少可验证的主面插值权重";
+      return;
+    }
     bool ok = false;
     const double limit =
         params.value("tolerance", layout.tie_default_tolerance).toDouble(&ok);
@@ -20,6 +26,9 @@ struct TiePosition {
       return;
     }
     summary = QString("初始间隙 %1 · 位置容差 %2").arg(gap).arg(limit);
+    if (nodal)
+      summary.prepend(
+          QString("节点到面 · %1 个投影节点 · ").arg(layout.tie_nodes));
     if (gap - limit > 8 * std::numeric_limits<double>::epsilon() * gap) {
       error = QString("初始间隙 %1 超出位置容差 %2，无法提交绑定")
                   .arg(gap)

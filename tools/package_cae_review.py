@@ -239,6 +239,7 @@ VOLUMES = [
     ("p0-e05v", "E05V", "部分覆盖绑定与未绑定节点检查", "检查覆盖范围和边缘容差，定位两组节点，核对自由变形、传力及 MCP。"),
     ("p0-e05w", "E05W", "结果显示组与绑定内部节点集", "结果节点集分组高亮、替换与合并，保存未绑定组，跨帧核对节点位移。"),
     ("p0-e05x", "E05X", "结果树与显示组", "从结果树创建和编辑组，右键布尔运算，跨帧绘制两组并在管理器中改名。"),
+    ("p0-e05y", "E05Y", "节点到面绑定与跨单元投影", "选节点到面并核对默认容差和两组节点，保存重开后实算，复核逐点插值和界面力。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -408,6 +409,7 @@ def build():
                   ROOT / "tests/verify_curved_pressure.py", ROOT / "tests/fixtures/cae/curved-pressure.msh", ROOT / "tests/fixtures/cae/curved-hex20.msh",
                   ROOT / "tests/verify_mixed_pressure.py", ROOT / "tests/fixtures/cae/mixed-pressure.msh",
                   ROOT / "tests/verify_tie_sets.py",
+                  ROOT / "tests/verify_nodal_tie.py",
                   ROOT / "tests/verify_partial_pressure.py", ROOT / "tests/fixtures/cae/partial-pressure.msh",
                   ROOT / "tests/verify_gap_pressure.py", ROOT / "tests/fixtures/cae/gap-pressure.msh",
                   *(DOCS / "p0-e05u/keep" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
