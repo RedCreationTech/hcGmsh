@@ -1,0 +1,34 @@
+{
+  "passed": true,
+  "cases": {
+    "e1_unit_adiabatic": {
+      "peak_rise_K": 44.233034948160025,
+      "peak_heat_rate_W_m3": 1200.0764019512915,
+      "peak_rate_hour": 12,
+      "max_error_K": 2.5729534058882564e-09,
+      "full_hydration_rise_K": 46.05263157894737
+    },
+    "e1_insulated": {
+      "peak_rise_K": 41.94928533591002,
+      "peak_heat_rate_W_m3": 1199.323191702125,
+      "peak_rate_hour": 12,
+      "peak_delta_K": 14.279124234174,
+      "peak_surface_minus_core_syy_Pa": 4793349.3931919,
+      "max_syy_Pa": -1253303.9460186,
+      "min_surface_syy_Pa": -10536516.921565
+    },
+    "e1_exposed": {
+      "peak_rise_K": 39.62799468361004,
+      "peak_heat_rate_W_m3": 1197.3024408876563,
+      "peak_rate_hour": 12,
+      "peak_delta_K": 30.956877639446,
+      "peak_surface_minus_core_syy_Pa": 10357594.3799939,
+      "max_syy_Pa": -783875.87592433,
+      "min_surface_syy_Pa": -4011613.1318594
+    }
+  },
+  "comparison": {
+    "gradient_reduction_K": 16.677753405272
+  },
+  "errors": {}
+}

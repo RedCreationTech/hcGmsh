@@ -455,6 +455,10 @@ set_tests_properties(gmp_mcp_specimen PROPERTIES
 # （节点合并/变换/detJ/物理组/弹簧链 pivot）。Python3 在上方手册构建处已
 # find_package，此处复用；找不到时跳过（构建继续），同手册降级策略。
 if(Python3_Interpreter_FOUND)
+  add_test(NAME concrete_wave0
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_wave0.py")
+  add_test(NAME concrete_wave1
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_wave1.py")
   add_test(NAME inp2msh_mini
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_inp2msh_mini.py"
             "${CMAKE_CURRENT_BINARY_DIR}/inp2msh_mini")

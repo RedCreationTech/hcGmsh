@@ -1,0 +1,11 @@
+{
+  "case": "B1_transient_heat",
+  "passed": true,
+  "metrics": {
+    "steady_mid_K": 458.15,
+    "steady_max_error_pct": 0.0,
+    "transient_mid_K": 449.60309234218,
+    "continuous_mid_K": 451.4458178064849,
+    "max_backward_euler_error_K": 0.03629545650966293
+  }
+}

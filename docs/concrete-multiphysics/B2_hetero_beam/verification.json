@@ -1,0 +1,12 @@
+{
+  "case": "B2_hetero_beam",
+  "passed": true,
+  "metrics": {
+    "tip_m": -0.0049766083603393,
+    "reference_tip_m": -0.004895833333333332,
+    "mid_m": -0.0018190332169814,
+    "reference_mid_m": -0.001770833333333333,
+    "max_profile_error_m": 8.077502700596772e-05,
+    "max_sxx_Pa": 13066835.215263
+  }
+}

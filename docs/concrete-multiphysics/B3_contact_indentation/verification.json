@@ -1,0 +1,10 @@
+{
+  "case": "B3_contact_indentation",
+  "passed": true,
+  "metrics": {
+    "stroke_m": -0.001,
+    "mean_top_motion_m": -4.188112387311e-05,
+    "max_pressure_Pa": 45671371.030786,
+    "max_vm_Pa": 51742525.525046
+  }
+}
