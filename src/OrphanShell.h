@@ -87,6 +87,7 @@ struct OrphanShell {
   };
   QMap<int, QList<Neighbor>> neighbors;
   bool curved = false;
+  QList<vtkIdType> solidCells;
   QString surfaceLabel;
   QMap<QString, QSet<int>> sets;
   QString digest;
@@ -117,8 +118,11 @@ struct OrphanShell {
     for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
       const int label = int(tags->GetTuple1(i));
       const auto type = types.value(QString::number(label)).toString();
-      if (type.isEmpty())
+      if (type.isEmpty()) {
+        if (grid->GetCell(i)->GetCellDimension() == 3)
+          solidCells << i;
         continue;
+      }
       grid->GetCell(i, cell);
       auto ids = cell->GetPointIds();
       int n = int(ids->GetNumberOfIds());
@@ -180,12 +184,17 @@ struct OrphanShell {
       neighbors[edge[1].label] << Neighbor{edge[0].label, dot};
     }
     check(faces.size() == types.size(), "视口与网格中的壳单元编号不一致");
+    QSet<int> solids;
+    for (auto index : std::as_const(solidCells))
+      solids.insert(int(tags->GetTuple1(index)));
     auto groups =
         QJsonDocument::fromJson(mesh["inp_sets"].toByteArray()).object();
     for (auto it = groups.begin(); it != groups.end(); ++it) {
       if (!it.key().startsWith("E:"))
         continue;
       for (const auto &entry : it.value().toArray()) {
+        if (solids.contains(entry.toInt()))
+          continue;
         check(faces.contains(entry.toInt()), "壳单元集已失效");
         sets[it.key().mid(2)].insert(entry.toInt());
       }

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BP · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BQ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -313,6 +313,14 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 沿用 E07BO 的会话和版本检查。用 `cae_model_read` 分别读 Parts 与 Mesh。解析 `inp_shell_types` 和 `inp_sets`。不要把 M3D 膜识别成实体或普通壳。当前方向相对导入时是否反转，按部件 `shell_normal_reversed` 查询。
 - [二次壳](p0-e07bp/index.html#E07BP-09)的 11、37、79、101 依次为 S8R、S9R5、STRI65、STRI65。反转标志只有 37。[二次膜](p0-e07bp/index.html#E07BP-19)依次为 M3D8R、M3D9R、M3D6、M3D6，两次按集反转后四项均为 true。两组的 EDGE 为 2、3、10，CENTER 为 16。
 - 工具不直接给出每个节点的邻接关系。若已获得[输入与导出文件](p0-e07bp/verification.md)，请按无向端点对检查边中点编号，并单独核对九节点单元末位。不能仅由摘要或类型推断节点顺序。
+
+**核对壳膜与实体混合网格（E07BQ）**
+
+> 只读核对本工程的单元集 PATCH 和 CORE。分别列出壳或膜、实体的编号，检查反向记录有没有误改实体，并报告共享节点和网格摘要。
+
+- [混合网格样件](p0-e07bq/verification.md)中的部件维数为 3。用 cae_model_read 读取 Mesh 的 inp_shell_types 与 inp_sets，解析两份 JSON。PATCH 包含 11、12、37。只有 11、37 在壳膜类型表中。CORE 为 12、80，SHARED 为节点 1、2、5。仅凭类型表中缺少编号不能推断其他工程的实体类型。
+- 读取 Parts 的 shell_normal_reversed。[壳参考对齐](p0-e07bq/index.html#E07BQ-09)后只出现 37，[膜连续反转](p0-e07bq/index.html#E07BQ-19)后出现 11、37、79、101。两种情形均不应出现 12、80。重开后核对 inp_mesh_hash 和网格有效状态。实体节点顺序另查导出的 INP。
+
 
 
 

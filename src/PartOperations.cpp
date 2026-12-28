@@ -70,6 +70,8 @@
 #include <vtkIntArray.h>
 #include <vtkDataSetMapper.h>
 #include <vtkExtractCells.h>
+#include <vtkDataSetSurfaceFilter.h>
+#include <vtkFeatureEdges.h>
 #include <vtkProperty.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkPolyData.h>
@@ -488,7 +490,7 @@ class PartOperations final : public QWidget {
                           v->current_file() != file &&
                           dataOf(part())["mesh"] == file;
       referenceLabel = 0;
-      if (shellMesh.curved)
+      if (shellMesh.curved || !shellMesh.solidCells.empty())
         vtkMapper::SetResolveCoincidentTopology(priorOffsetMode);
       shellMesh = {};
       directionSetMode = false;
@@ -698,6 +700,10 @@ class PartOperations final : public QWidget {
       picker->PickFromListOn();
       picker->AddPickList(meshShell() ? directionActors.front().GetPointer()
                                       : v->actor_.GetPointer());
+      // Occluding volumes participate in the depth test but have no
+      // shellLabel and therefore cannot become a selection or a reference.
+      if (meshShell() && !shellMesh.solidCells.empty())
+        picker->AddPickList(directionActors.back());
       auto size = v->render_window_->GetSize();
       if (!picker->Pick(p.x() * size[0] / width(),
                         size[1] - 1 - p.y() * size[1] / height(), 0,
@@ -6294,6 +6300,10 @@ class PartOperations final : public QWidget {
     case Cells:
     case Assign: {
       int id = cellAt(pos);
+      if (meshShell() && !id) {
+        shellPrompt(shellStep);
+        return;
+      }
       require(id > 0, "请在部件上选择区域");
       if (meshShell()) {
         if (shellStep == ShellStep::Reference) {
@@ -7955,6 +7965,8 @@ class PartOperations final : public QWidget {
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(surface);
     mapper->ScalarVisibilityOff();
+    if (!shellMesh.solidCells.empty())
+      mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(-1., -2.);
     auto actor = vtkSmartPointer<vtkActor>::New();
     actor->SetMapper(mapper);
     actor->GetProperty()->LightingOff();
@@ -7981,6 +7993,40 @@ class PartOperations final : public QWidget {
       edges->PickableOff();
       v->renderer_->AddActor(edges);
       directionActors << edges;
+    }
+    if (!shellMesh.solidCells.empty()) {
+      vtkNew<vtkIdList> ids;
+      for (auto index : std::as_const(shellMesh.solidCells))
+        ids->InsertNextId(index);
+      vtkNew<vtkExtractCells> solids;
+      solids->SetInputData(directionGrid);
+      solids->SetCellList(ids);
+      // Keep only the exterior and its creases. Showing all edges of
+      // VTK's quadratic subdivision draws false diagonals across the solid.
+      vtkNew<vtkDataSetSurfaceFilter> skin;
+      skin->SetInputConnection(solids->GetOutputPort());
+      vtkNew<vtkFeatureEdges> creases;
+      creases->SetInputConnection(skin->GetOutputPort());
+      creases->ManifoldEdgesOff();
+      creases->SetFeatureAngle(35);
+      vtkNew<vtkPolyDataMapper> contours;
+      contours->SetInputConnection(creases->GetOutputPort());
+      contours->ScalarVisibilityOff();
+      auto border = vtkSmartPointer<vtkActor>::New();
+      border->SetMapper(contours);
+      border->GetProperty()->SetColor(.20, .26, .30);
+      border->PickableOff();
+      v->renderer_->AddActor(border);
+      directionActors << border;
+      vtkNew<vtkPolyDataMapper> context;
+      context->SetInputConnection(skin->GetOutputPort());
+      context->ScalarVisibilityOff();
+      auto volume = vtkSmartPointer<vtkActor>::New();
+      volume->SetMapper(context);
+      volume->GetProperty()->LightingOff();
+      volume->GetProperty()->SetColor(.60, .68, .74);
+      v->renderer_->AddActor(volume);
+      directionActors << volume;
     }
     v->render_window_->Render();
   }
@@ -8216,13 +8262,13 @@ class PartOperations final : public QWidget {
   }
   void beginElementDirections(bool normals, bool edit) {
     if (orphan) {
-      require(normals && dataOf(part())["region_dim"].toInt() == 2 &&
-                  shellMeshRow(),
-              "请选择导入的独立壳网格");
+      require(normals && shellMeshRow() &&
+                  !dataOf(shellMeshRow())["inp_shell_types"].toString().isEmpty(),
+              "请选择含壳或膜单元的独立网格");
       OrphanShell model;
       model.load(v->mesh_grid_, dataOf(shellMeshRow()));
       shellMesh = std::move(model);
-      if (shellMesh.curved) {
+      if (shellMesh.curved || !shellMesh.solidCells.empty()) {
         priorOffsetMode = vtkMapper::GetResolveCoincidentTopology();
         vtkMapper::SetResolveCoincidentTopologyToPolygonOffset();
       }
@@ -9862,7 +9908,9 @@ class PartOperations final : public QWidget {
               id == "sectionManager" || id == "assignSection" || id == "queryMissing" ||
                   id == "previewInput"))
       return;
-    if (orphan && dataOf(part())["region_dim"].toInt() == 2) {
+    if (orphan && (dataOf(part())["region_dim"].toInt() == 2 ||
+                   (shellMeshRow() &&
+                    !dataOf(shellMeshRow())["inp_shell_types"].toString().isEmpty()))) {
       say("独立壳网格可编辑单元法向，尚不支持按实体分区指派截面");
       return;
     }

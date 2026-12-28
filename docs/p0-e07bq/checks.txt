@@ -1,0 +1,83 @@
+part_ui_e07_mixed_shell
+E07BQ PASS mixed solids unchanged, shell/membrane normals, sets, MCP and INP
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_e07_mixed_shell PASS
+part_ui_e07_mixed_membrane
+E07BQ PASS mixed solids unchanged, shell/membrane normals, sets, MCP and INP
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 2
+part_ui_e07_mixed_membrane PASS
+E07BQ PASS stdio 2025-03-26 54 tools
+E07BQ PASS axis on draw, edit and revolve
+E07BQ PASS construction_line on draw and axis_entity_id on revolve
+E07BQ PASS keep_changes_for advertises failure details and exact IDs
+E07BQ PASS machining parent IDs advertised
+E07BQ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BQ PASS pitch, flip_pitch, normal_to_path optional
+E07BQ PASS optional shape Solid/Shell
+E07BQ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BQ PASS mixed face groups and shell area advertised
+E07BQ PASS optional allow_shell_split and shell_face_count
+E07BQ PASS stdio face identity, effective section and change map advertised
+E07BQ PASS stdio regeneration shell region list and migration map advertised
+E07BQ PASS shell conflict rule advertised
+E07BQ PASS reference axis, additional rotation and linked feature advertised
+E07BQ PASS pure shell query, normal and projected directions advertised
+E07BQ PASS curved shell reference samples, local axes and material_error advertised
+E07BQ PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BQ PASS three datum system types and defining axes advertised
+E07BQ PASS optional material_probe accepts 1 to 32 triples on read only
+E07BQ PASS shell datum link, system and varying reference axes advertised
+E07BQ PASS face-level polar contacts and segment endpoints advertised
+E07BQ PASS effective shell normal and original geometry advertised
+E07BQ PASS orphan shell metadata advertised
+E07BQ PASS M3D membrane metadata advertised
+E07BQ PASS mixed surfaces and solids metadata advertised
+E07BQ solid initial brick tetra
+E07BQ interior initial 290 0
+E07BQ sides initial BPBB
+E07BQ solid pick excluded
+E07BQ count 1
+E07BQ outline selection 6088
+E07BQ count 1
+E07BQ outline selection 6088
+E07BQ count 2
+E07BQ outline selection 10466
+E07BQ count 2
+E07BQ outline selection 10466
+E07BQ count 3
+E07BQ outline selection 12489
+E07BQ count 4
+E07BQ outline selection 15160
+E07BQ count 3
+E07BQ outline selection 12489
+E07BQ outline reference 5762
+E07BQ solid aligned brick tetra
+E07BQ interior aligned 290 0
+E07BQ sides aligned BBBB
+E07BQ MCP labels 37 hash f745456c1e5192171186087317b26c0504f2f2d425348a042aeaf3f64c92abbd
+E07BQ solid reopen brick tetra
+E07BQ interior reopen 290 0
+E07BQ sides reopen BBBB
+E07BQ MCP labels 37 hash f745456c1e5192171186087317b26c0504f2f2d425348a042aeaf3f64c92abbd
+E07BQ solid initial brick tetra
+E07BQ interior initial 290 0
+E07BQ sides initial BPBB
+E07BQ count 1
+E07BQ outline selection 6088
+E07BQ count 2
+E07BQ outline selection 10466
+E07BQ solid flipped brick tetra
+E07BQ interior flipped 290 0
+E07BQ sides flipped PBBB
+E07BQ count 2
+E07BQ outline selection 6260
+E07BQ solid tips brick tetra
+E07BQ interior tips 290 0
+E07BQ sides tips PBPP
+E07BQ MCP labels 101,11,37,79 hash 49c353f7f64c4f02e0a9c806168790b588ca59fe76c2f751116f0df100a4a86e
+E07BQ solid reopen brick tetra
+E07BQ interior reopen 290 0
+E07BQ sides reopen PBPP
+E07BQ MCP labels 101,11,37,79 hash 49c353f7f64c4f02e0a9c806168790b588ca59fe76c2f751116f0df100a4a86e

@@ -103,7 +103,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool missingMixed = batchB == 57;
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
-  const bool quadraticShell = batchB == 62, membrane = batchB == 63;
+  const bool mixedShell = batchB == 64, mixedMembrane = batchB == 65;
+  const bool mixedGrid = mixedShell || mixedMembrane;
+  const bool quadraticShell = batchB == 62 || mixedShell, membrane = batchB == 63 || mixedMembrane;
   const bool curvedOrphan = quadraticShell || membrane;
   const bool orphanAngle = batchB == 60 || quadraticShell, orphanSet = batchB == 61 || membrane;
   const bool properties = batchB == 13 || shellNormal || beamQuery || orphanAngle || orphanSet;
@@ -307,7 +309,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (curvedOrphan                  ? "E07BP"
+      qInfo().noquote() << (mixedGrid                     ? "E07BQ"
+                            : curvedOrphan                  ? "E07BP"
                             : orphanAngle || orphanSet    ? "E07BO"
                             : sides || arrows             ? "E07BN"
                             : missingWire || missingMixed ? "E07BM"
@@ -2834,12 +2837,16 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       if (orphanAngle || orphanSet) {
         const auto path = dir + "/Folded.gmp.yaml";
         check(save_project(path), "prepare shell project");
-        const auto batchId = curvedOrphan ? "E07BP" : "E07BO";
-        const auto filename = QString(membrane         ? "Membrane"
+        const auto batchId = mixedGrid      ? "E07BQ"
+                             : curvedOrphan ? "E07BP"
+                                            : "E07BO";
+        const auto filename = QString(mixedMembrane    ? "Skin"
+                                      : mixedShell     ? "Hybrid"
+                                      : membrane       ? "Membrane"
                                       : quadraticShell ? "Quadratic"
                                                        : "Fold") +
                               ".inp";
-        const QByteArray source =
+        QByteArray source =
             curvedOrphan
                 ? QByteArray(
                       "*Node\n1,-60,-20,0\n2,-20,-20,0\n3,-20,20,0\n4,-60,20,"
@@ -2868,12 +2875,39 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       "*Elset,elset=Patch\n11,37\n*Elset,elset=Tips\n79,101\n*"
                       "Nset,nset="
                       "Edge\n2,3\n");
+        if (mixedGrid) {
+          // The top of the brick shares nodes 1,2 and overlaps part of
+          // the shell. The tetrahedron shares 5. Labels are interleaved.
+          QByteArray solid =
+              "22,-60,-50,-20\n23,-20,-50,-20\n24,-20,-20,-20\n25,-60,-20,-20\n"
+              "26,-60,-50,0\n27,-20,-50,0\n28,20,-50,0\n29,50,-50,0\n30,20,-50,"
+              "15\n";
+          solid +=
+              mixedShell
+                  ? "31,35,-50,0\n32,35,-35,0\n33,20,-35,0\n34,20,-50,7.5\n"
+                    "35,35,-50,7.5\n36,20,-35,7.5\n"
+                    "*Element,type=C3D8\n12,22,23,24,25,26,27,2,1\n"
+                    "*Element,type=C3D10\n80,28,29,5,30,31,32,33,34,35,36\n"
+                  : "31,-40,-50,-20\n32,-20,-35,-20\n33,-40,-20,-20\n34,-60,-"
+                    "35,-20\n"
+                    "35,-40,-50,0\n36,-20,-35,0\n37,-40,-20,0\n38,-60,-35,0\n"
+                    "39,-60,-50,-10\n40,-20,-50,-10\n41,-20,-20,-10\n42,-60,-"
+                    "20,-10\n"
+                    "*Element,type=C3D20\n12,22,23,24,25,26,27,2,1,31,32,33,34,"
+                    "35,36,37,\n"
+                    "38,39,40,41,42\n*Element,type=C3D4\n80,28,29,5,30\n";
+          source.insert(source.indexOf("*Element"), solid);
+          source.replace("Patch\n11,37", "Patch\n11,12,37");
+          source += "*Elset,elset=Core\n12,80\n*Nset,nset=Shared\n1,2,5\n";
+        }
         QFile input(dir + "/" + filename);
         check(input.open(QIODevice::WriteOnly) &&
                   input.write(source) == source.size(),
               "fixture");
         input.close();
-        mark(membrane ? "导入二次膜网格，核对 M3D8R、M3D9R 和 M3D6"
+        mark(mixedMembrane ? "导入二次膜、二十节点六面体及四节点四面体"
+             : mixedShell  ? "导入二次壳、八节点六面体及十节点四面体"
+             : membrane    ? "导入二次膜网格，核对 M3D8R、M3D9R 和 M3D6"
              : quadraticShell
                  ? "导入二次壳网格，核对 S8R、S9R5 和 STRI65"
                  : "文件 → 导入模型，选择含三角形与四边形壳的 Fold.inp");
@@ -2888,7 +2922,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(960);
         auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                           ->toPlainText();
-        if (curvedOrphan)
+        if (mixedGrid)
+          check(report.contains("2 个体单元") &&
+                    report.contains(membrane ? "4 个膜单元" : "4 个壳单元") &&
+                    report.contains(membrane ? "C3D20" : "C3D10") &&
+                    report.contains(membrane ? "M3D8R" : "S8R"),
+                report);
+        else if (curvedOrphan)
           check(report.contains(membrane ? "4 个膜单元" : "4 个壳单元") &&
                     report.contains(membrane ? "M3D8R" : "S8R") &&
                     report.contains(membrane ? "M3D9R" : "S9R5") &&
@@ -2902,12 +2942,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(1200);
         auto part = [&] { return find_root_item("Parts")->child(0); };
         auto mesh = [&] { return find_root_item("Mesh")->child(0); };
-        check(part() && mesh() && params(part())["region_dim"].toInt() == 2 &&
-                  mesh_snapshot_.mesh_dim == 2 &&
-                  mesh_snapshot_.element_count == 4,
+        check(part() && mesh() &&
+                  params(part())["region_dim"].toInt() == (mixedGrid ? 3 : 2) &&
+                  mesh_snapshot_.mesh_dim == (mixedGrid ? 3 : 2) &&
+                  mesh_snapshot_.element_count == (mixedGrid ? 6 : 4),
               "orphan model");
         if (curvedOrphan) {
-          const auto group = mesh_snapshot_.group("UNASSIGNED");
+          const auto group = mesh_snapshot_.group(
+              mixedGrid ? "UNASSIGNED_SURFACE" : "UNASSIGNED");
+          if (mixedGrid) {
+            auto solid = mesh_snapshot_.group("UNASSIGNED");
+            check(group.dim == 2 && solid.dim == 3 &&
+                      solid.element_count == 2 && solid.entity_count == 2,
+                  "mixed manifest");
+          }
           check(group.tags.size() == 3 && group.entity_count == 3 &&
                     group.element_count == 4,
                 "quadratic physical group entities");
@@ -2970,7 +3018,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 probe(2, 20 + i, j, i);
                 probe(3, 40 + j, 20 - i, i);
               }
-            qInfo().noquote() << "E07BP interior" << stage << tested << bad;
+            if (mixedGrid) {
+              for (auto p : {pos(-40, -40), pos(26, -42)}) {
+                auto c = image.pixelColor(
+                    p.x() * image.width() / surface->width(),
+                    p.y() * image.height() / surface->height());
+                check(qAbs(c.red() - 153) < 4 && qAbs(c.green() - 173) < 4 &&
+                          qAbs(c.blue() - 189) < 4,
+                      "solid " + stage + " " + c.name());
+              }
+              qInfo().noquote() << batchId << "solid" << stage << "brick tetra";
+            }
+            qInfo().noquote()
+                << batchId << "interior" << stage << tested << bad;
             if (bad)
               image.save(dir + "/bad.png");
             check(!bad,
@@ -3022,6 +3082,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       sets["N:EDGE"].toArray() == QJsonArray{2, 3, 10} &&
                       sets["N:CENTER"].toArray() == QJsonArray{16},
                   "MCP quadratic types/sets");
+            if (mixedGrid)
+              check(sets["E:CORE"].toArray() == QJsonArray{12, 80} &&
+                        sets["E:PATCH"].toArray() == QJsonArray{11, 12, 37} &&
+                        sets["N:SHARED"].toArray() == QJsonArray{1, 2, 5} &&
+                        sets["E:UNASSIGNED"].toArray() == QJsonArray{12, 80} &&
+                        sets["E:UNASSIGNED_SURFACE"].toArray() ==
+                            QJsonArray{11, 37, 79, 101},
+                    "mixed set lost from MCP");
           }
           const auto digest = meta["inp_mesh_hash"].toString();
           check(state.keys() == labels &&
@@ -3037,8 +3105,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           qInfo().noquote() << batchId << "MCP labels" << labels.join(",")
                             << "hash" << digest;
         };
-        mark(curvedOrphan ? "查询单元法向，检查弧边外凸区域与紫色的 37 号单元"
-                          : "常规查询壳法向，核对四个单元，编号 37 背向观察者");
+        mark(mixedGrid ? "查询法向，检查棕紫两面及灰色的两块实体"
+             : curvedOrphan
+                 ? "查询单元法向，检查弧边外凸区域与紫色的 37 号单元"
+                 : "常规查询壳法向，核对四个单元，编号 37 背向观察者");
         queryDirections(true);
         colors("initial", "BPBB");
         button("opCancel");
@@ -3046,6 +3116,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         if (orphanAngle) {
           mark("指派单元法向，按角度选取，零度只选起始单元");
           button("elementNormal");
+          if (mixedGrid) {
+            click(surface, pos(-40, -40));
+            wait(650);
+            check(findChild<QLabel *>("operationHint")->text().contains("已选 0"),
+                  "solid selected");
+            qInfo("E07BQ solid pick excluded");
+          }
           select("shellPickMethod", 1);
           auto angle =
               qobject_cast<QDoubleSpinBox *>(widget("shellAngleLimit"));
@@ -3124,13 +3201,21 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(model_session_.revision() == before &&
                     initial == mesh_snapshot_.mesh_sha256,
                 "cancel mutation");
-          mark("再进法向指派，从单元集选 PATCH，点击继续");
+          mark(mixedGrid ? "选择含实体的 PATCH，确认只选两片膜"
+                         : "再进法向指派，从单元集选 PATCH，点击继续");
           module_tabs_->setCurrentIndex(2);
           wait(660);
           button("elementNormal");
           button("chooseSets");
           auto list = visibleList("regionSets");
           auto hits = list->findItems("PATCH", Qt::MatchExactly);
+          if (mixedGrid)
+            check(
+                list->findItems("CORE", Qt::MatchExactly).isEmpty() &&
+                    list->findItems("UNASSIGNED", Qt::MatchExactly).isEmpty() &&
+                    list->findItems("UNASSIGNED_SURFACE", Qt::MatchExactly)
+                            .size() == 1,
+                "solid-only set advertised");
           check(hits.size() == 1 &&
                     list->findItems("EDGE", Qt::MatchExactly).isEmpty(),
                 "sets filtered");
@@ -3170,7 +3255,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("opCancel");
         rpc(orphanAngle ? QStringList{"37"}
                         : QStringList{"101", "11", "37", "79"});
-        mark("导出当前网格为 INP，核对连接次序、单元类型和集合");
+        mark(mixedGrid ? "导出 INP，核对实体连接、混合集与共享节点" : "导出当前网格为 INP，核对连接次序、单元类型和集合");
         auto exportMesh = [&](bool original) {
           auto dest = dir + (original ? "/original.inp" : "/changed.inp");
           findChild<QAction *>("exportPart")->trigger();
@@ -3191,6 +3276,22 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           return bytes;
         };
         auto output = exportMesh(false);
+        if (mixedGrid) {
+          auto compact = output;
+          compact.replace(" ", "").replace(",\n", ",");
+          check(compact.contains(
+                    membrane
+                        ? "*Element,type=C3D20\n12,22,23,24,25,26,27,2,1,31,32,"
+                          "33,34,35,36,37,38,39,40,41,42\n"
+                        : "*Element,type=C3D8\n12,22,23,24,25,26,27,2,1\n") &&
+                    compact.contains(membrane
+                                         ? "*Element,type=C3D4\n80,28,29,5,30\n"
+                                         : "*Element,type=C3D10\n80,28,29,5,30,"
+                                           "31,32,33,34,35,36\n") &&
+                    compact.contains("elset=CORE\n12,80\n") &&
+                    compact.contains("nset=SHARED\n1,2,5\n"),
+                "mixed connectivity " + QString::fromUtf8(output));
+        }
         if (curvedOrphan) {
           check(
               output.contains(membrane ? "11, 1, 4, 3, 2, 12, 11, 10, 9\n"
@@ -3205,7 +3306,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   output.contains(membrane ? "type=M3D6\n" : "type=STRI65\n") &&
                   output.contains("nset=EDGE\n2, 3, 10") &&
                   output.contains("nset=CENTER\n16") &&
-                  output.contains("elset=PATCH\n11, 37") &&
+                  output.contains(mixedGrid ? "elset=PATCH\n11, 12, 37"
+                                            : "elset=PATCH\n11, 37") &&
                   output.contains("elset=TIPS\n79, 101"),
               "quadratic export " + QString::fromUtf8(output));
         } else
@@ -3229,6 +3331,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         check(input.open(QIODevice::ReadOnly) && input.readAll() == source,
               "input changed");
         if (curvedOrphan) {
+          if (mixedGrid) {
+            qInfo("E07BQ PASS mixed solids unchanged, shell/membrane normals, "
+                  "sets, MCP and INP");
+            mcpCheck();
+            qInfo("%s PASS", membrane ? "part_ui_e07_mixed_membrane"
+                                      : "part_ui_e07_mixed_shell");
+            return;
+          }
           qInfo("E07BP PASS curved pick, quadratic INP labels, midside and "
                 "center nodes, MCP and sets");
           mcpCheck();

@@ -6509,8 +6509,12 @@ class CaeWorkspace : public QObject {
                             .arg(source->manifest.node_count)
                             .arg(source->manifest.element_count)
                             .arg(source->assignment.unassigned)};
-      if (!source->shellTypeData.isEmpty())
-        lines[0].replace("体单元", source->surfaceLabel + " · " + source->manifest.element_type);
+      if (!source->shellTypeData.isEmpty()) {
+        const auto label = source->manifest.mesh_dim == 3
+                               ? QString("%1 个体单元").arg(source->manifest.element_count)
+                               : QString("体单元");
+        lines[0].replace(label, source->surfaceLabel + " · " + source->manifest.element_type);
+      }
       for (int i = 0; i < props.sections.size(); ++i) {
         const auto &section = props.sections[i];
         lines << QString("实体截面 %1 → %2 · %3")

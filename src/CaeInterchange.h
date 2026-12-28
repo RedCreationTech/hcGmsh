@@ -38,13 +38,37 @@ class CaeInterchange {
     QMap<int, QList<int>> elements;
     // A four-node shell must never be mistaken for a tetrahedron.
     QMap<int, QString> shellTypes;
-    QMap<int, QList<int>> shellEntities;
+    QMap<int, QList<int>> groupEntities;
+    QMap<int, int> groupDimensions;
+    bool mixed() const {
+      return !shellTypes.isEmpty() && shellTypes.size() < elements.size();
+    }
     void validateTypes() const {
-      if (shellTypes.isEmpty()) return;
-      require(shellTypes.size() == elements.size(), "暂不支持孤立壳与实体混合导入");
-      for (auto it = elements.cbegin(); it != elements.cend(); ++it)
-        require(shell_connectivity::arity(shellTypes.value(it.key())) == it->size(),
+      for (auto it = shellTypes.cbegin(); it != shellTypes.cend(); ++it)
+        require(elements.contains(it.key()) &&
+                    shell_connectivity::arity(it.value()) > 0 &&
+                    shell_connectivity::arity(it.value()) ==
+                        elements.value(it.key()).size(),
                 "壳单元编号或节点数不匹配");
+    }
+    // A physical group has exactly one dimension. Preserve the user's
+    // possibly mixed ELSET in metadata and partition only the display groups.
+    void partitionSurfaces(InpProperties::Assignment &assignment) {
+      if (mixed()) {
+        require(assignment.groups.size() == 1 &&
+                    assignment.unassigned == elements.size(),
+                "混合网格仅支持未指派的网格与集合");
+        auto surface = QString("UNASSIGNED_SURFACE");
+        while (sets.contains("E:" + surface) || sets.contains("N:" + surface))
+          surface.prepend('_');
+        require(surface.size() <= 80, "未指派壳与膜单元组名称冲突");
+        assignment.groups << surface;
+        for (auto it = shellTypes.cbegin(); it != shellTypes.cend(); ++it)
+          assignment.physicalTags[it.key()] = 2;
+      }
+      for (int tag = 1; tag <= assignment.groups.size(); ++tag)
+        groupDimensions[tag] =
+            (shellTypes.isEmpty() || (mixed() && tag == 1)) ? 3 : 2;
     }
     QMap<QString, QString> instances;
     QStringList nodeGroups;
@@ -415,7 +439,7 @@ class CaeInterchange {
         }
         if (block == "P") {
           auto m = QRegularExpression(
-                       (shellTypes.isEmpty() ? QString("^3") : QString("^2")) +
+                       (shellTypes.isEmpty() ? QString("^3") : QString("^[23]")) +
                        " +([0-9]+) +\"([A-Z_][A-Z0-9_.-]{0,79})\"$")
                        .match(s);
           if (m.hasMatch())
@@ -491,13 +515,14 @@ class CaeInterchange {
                   fields.last().toInt());
               continue;
             }
-            if (!shellTypes.isEmpty()) {
+            if (shellTypes.contains(id)) {
               arity = shell_connectivity::arity(shellTypes.value(id));
               require(arity && type == shell_connectivity::mshType(arity),
                       "壳单元类型或编号与 INP 不匹配");
             } else {
               if (type == 1 || type == 2 || type == 3 || type == 8 ||
                   type == 9 || type == 10 || type == 16 || type == 15) {
+                require(shellTypes.isEmpty(), "低维单元缺少原壳或膜类型");
                 surfaces++;
                 continue;
               }
@@ -526,7 +551,7 @@ class CaeInterchange {
           if (inp && shell_connectivity::arity(elementType))
             shellTypes[id] = elementType;
           elements[id] =
-              inp || !shellTypes.isEmpty() ? ids : reorder(ids, true);
+              inp || shellTypes.contains(id) ? ids : reorder(ids, true);
           ++definitions;
         }
       }
@@ -556,9 +581,11 @@ class CaeInterchange {
           out << "$PhysicalNames\n"
               << assignment.groups.size() + nodeGroups.size() << "\n";
           int tag = 0;
-          for (auto name : assignment.groups)
-            out << (shellTypes.isEmpty() ? "3 " : "2 ") << ++tag << " \""
+          for (auto name : assignment.groups) {
+            ++tag;
+            out << groupDimensions.value(tag) << " " << tag << " \""
                 << name << "\"\n";
+          }
           for (const auto &name : nodeGroups)
             out << "0 " << ++tag << " \"" << name << "\"\n";
           out << "$EndPhysicalNames\n";
@@ -592,7 +619,7 @@ class CaeInterchange {
       }
       QString last;
       QMap<QPair<int,int>,int> entityByType;
-      shellEntities.clear();
+      groupEntities.clear();
       for (auto i = elements.cbegin(); i != elements.cend(); ++i) {
         int n = i.value().size();
         const auto type = shellTypes.value(i.key(), "C3D" + QString::number(n));
@@ -602,7 +629,7 @@ class CaeInterchange {
         out << i.key();
         if (!inp) {
           const int physical = assignment.physicalTags.value(i.key(), 1);
-          const int msh = !shellTypes.empty() ? shell_connectivity::mshType(n)
+          const int msh = shellTypes.contains(i.key()) ? shell_connectivity::mshType(n)
                           : n == 4 ? 4 : n == 8 ? 5 : n == 10 ? 11 : 17;
           int entity = physical;
           if (!shellTypes.empty()) {
@@ -612,14 +639,14 @@ class CaeInterchange {
             if (!entityByType.contains(key)) {
               const int next = int(entityByType.size()) + 1;
               entityByType.insert(key, next);
-              shellEntities[physical] << next;
+              groupEntities[physical] << next;
             }
             entity = entityByType.value(key);
           }
           out << " " << msh << " 2 " << physical << " " << entity;
         }
         auto nodes =
-            inp || !shellTypes.empty() ? i.value() : reorder(i.value(), false);
+            inp || shellTypes.contains(i.key()) ? i.value() : reorder(i.value(), false);
         for (int j = 0; j < n; ++j) {
           if (inp && j == 15)
             out << ",\n";
@@ -777,6 +804,7 @@ public:
         require(properties.error.isEmpty(), properties.error);
         assignment =
             properties.assign(mesh.sets, mesh.instances, mesh.elements.keys());
+        mesh.partitionSurfaces(assignment);
         for (auto it = assignment.derived.cbegin();
              it != assignment.derived.cend(); ++it)
           mesh.sets.insert("E:" + it.key(), it.value());
@@ -871,11 +899,10 @@ public:
                 {row.step, placeForce(row.set, row.params), row.changes});
         }
         if (assignment.unassigned) {
-          auto &rest = mesh.sets["E:" + assignment.groups.last()];
           for (auto it = assignment.physicalTags.cbegin();
                it != assignment.physicalTags.cend(); ++it)
-            if (it.value() == assignment.groups.size())
-              rest.insert(it.key());
+            if (mesh.mixed() || it.value() == assignment.groups.size())
+              mesh.sets["E:" + assignment.groups.at(it.value() - 1)].insert(it.key());
         }
       }
       mesh.write(output, exporting, assignment);
@@ -887,7 +914,7 @@ public:
       if (model) {
         manifest.mesh_path = output;
         manifest.mesh_sha256 = meshDigest;
-        manifest.mesh_dim = mesh.shellTypes.isEmpty() ? 3 : 2;
+        manifest.mesh_dim = mesh.shellTypes.size() == mesh.elements.size() ? 2 : 3;
         manifest.node_count = mesh.xyz.size();
         manifest.element_count = mesh.elements.size();
         int tag = 0;
@@ -896,10 +923,10 @@ public:
           require(verified.sets.value(key) == mesh.sets.value(key),
                   "MSH 截面分区回读不一致 · " + name);
           ++tag;
-          const auto entities = mesh.shellEntities.value(tag, QList<int>{tag});
+          const auto entities = mesh.groupEntities.value(tag, QList<int>{tag});
           manifest.groups.append(
               PhysicalGroupEntry{name,
-                                 manifest.mesh_dim,
+                                 mesh.groupDimensions.value(tag),
                                  entities,
                                  int(entities.size()),
                                  int(verified.sets.value(key).size()),
@@ -947,8 +974,20 @@ public:
               .arg(mesh.surfaces);
       if (!mesh.shellTypes.isEmpty()) {
         const auto membranes = types.filter("M3D").size();
-        surfaceLabel = !membranes ? "壳单元" : membranes == types.size() ? "膜单元" : "壳与膜单元";
-        report.replace("体单元", surfaceLabel);
+        surfaceLabel = !membranes ? "壳单元"
+                       : types.filter(QRegularExpression("^S")).isEmpty()
+                           ? "膜单元"
+                           : "壳与膜单元";
+        if (mesh.mixed())
+          surfaceLabel = QString("%1 个体单元 · %2 个%3")
+                             .arg(mesh.elements.size() - mesh.shellTypes.size())
+                             .arg(mesh.shellTypes.size())
+                             .arg(surfaceLabel);
+        report.replace(
+            QString("%1 体单元").arg(mesh.elements.size()),
+            mesh.mixed()
+                ? surfaceLabel
+                : QString("%1 %2").arg(mesh.elements.size()).arg(surfaceLabel));
       }
       if (!mesh.sets.empty())
         report +=

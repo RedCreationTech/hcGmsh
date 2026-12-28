@@ -279,13 +279,22 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
         // Reordering orphan shell connectivity updates its Mesh object in
         // the same transaction. Invalidate inputs, not that new mesh.
         const bool shellFlip = kind == "Parts" && original.value("type") == "OrphanMesh" &&
-            original.value("region_dim").toInt() == 2 && edit.action == ModelEdit::Patch &&
-            edit.params.size() == 2 && edit.params.contains("mesh") &&
+            edit.action == ModelEdit::Patch && edit.params.size() == 2 &&
+            edit.params.contains("mesh") &&
             edit.params.contains("shell_normal_reversed") &&
             std::any_of(edits.cbegin(), edits.cend(), [&](const ModelEdit& other) {
-              return other.action == ModelEdit::Patch && other.kind == "Mesh" &&
-                  other.params.contains("inp_mesh_hash") &&
-                  other.params.value("path") == edit.params.value("mesh");
+              if (other.action != ModelEdit::Patch || other.kind != "Mesh" ||
+                  !other.params.contains("inp_mesh_hash") ||
+                  other.params.value("path") != edit.params.value("mesh"))
+                return false;
+              // The maximum dimension is 3 for a shell on a solid mesh.
+              // Check the actual paired mesh, not the part dimension.
+              const auto* mesh = doc.object(other.id);
+              if (!mesh || mesh->kind() != "Mesh") return false;
+              const auto data = mesh->properties().to_variant_map();
+              return !data.value("inp_shell_types").toString().isEmpty() &&
+                  (data.value("path") == original.value("mesh") ||
+                   data.value("path") == other.params.value("path"));
             });
         note(id, assignment || shellFlip ? QString("Sections") : kind);
       }
