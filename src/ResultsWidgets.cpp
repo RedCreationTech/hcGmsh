@@ -305,7 +305,7 @@ void ResultsTableWidget::rebuild() {
     if (special == 4 && (!numeric || !std::isinf(value) || value > 0)) continue;
     visible_rows_ << index;
   }
-  std::stable_sort(visible_rows_.begin(), visible_rows_.end(), [this](int a, int b) {
+  const auto less = [this](int a, int b) {
     const QVariant left = rows_.at(a).value(sort_column_);
     const QVariant right = rows_.at(b).value(sort_column_);
     double ln = 0.0, rn = 0.0;
@@ -317,7 +317,11 @@ void ResultsTableWidget::rebuild() {
     return sort_order_ == Qt::AscendingOrder
                ? (numeric ? ln < rn : left.toString() < right.toString())
                : (numeric ? ln > rn : left.toString() > right.toString());
-  });
+  };
+  // Mesh snapshots normally arrive in ascending row order. Preserve the
+  // comparator (including NaNs) and avoid sorting a million ordered rows.
+  if (!std::is_sorted(visible_rows_.cbegin(), visible_rows_.cend(), less))
+    std::stable_sort(visible_rows_.begin(), visible_rows_.end(), less);
   const int page_size = page_size_->currentText().toInt();
   const int pages = qMax(1, (visible_rows_.size() + page_size - 1) / page_size);
   page_->blockSignals(true);

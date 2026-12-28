@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04ab/E04AB.mp4">E04AB　裁剪弧段与十二层轮选</a><small><a href="p0-e04ab/index.html" aria-label="E04AB 分章播放">分章播放</a></small></span><span><a href="p0-e04aa/E04AA.mp4">E04AA　透视曲边与交叉</a><small><a href="p0-e04aa/index.html" aria-label="E04AA 分章播放">分章播放</a></small></span><span><a href="p0-e04z/E04Z.mp4">E04Z　混阶特征边轮选</a><small><a href="p0-e04z/index.html" aria-label="E04Z 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04ac/E04AC.mp4">E04AC　百万网格验证</a><small><a href="p0-e04ac/index.html" aria-label="E04AC 分章播放">分章播放</a></small></span><span><a href="p0-e04ab/E04AB.mp4">E04AB　裁剪弧段与十二层轮选</a><small><a href="p0-e04ab/index.html" aria-label="E04AB 分章播放">分章播放</a></small></span><span><a href="p0-e04aa/E04AA.mp4">E04AA　透视曲边与交叉</a><small><a href="p0-e04aa/index.html" aria-label="E04AA 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -34,7 +34,7 @@ Get-ChildItem -LiteralPath $bin -Filter &#39;gmp*.exe&#39;
 py -3 .\tools\e01_package_check.py &quot;$bin&quot; | Tee-Object -FilePath .\E01-mcp.txt
 if ($LASTEXITCODE -ne 0) { throw &#39;请保留完整错误输出和构建编号&#39; }
 Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory $bin</code></pre>
-<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 45 个唯一工具，含 6 个原生建模接口。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
+<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 47 个唯一工具，含空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 <a href="MCP跨AI会话使用手册.md">MCP 手册</a> 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
 <h2 id="可选复核-138-计算节点和三个历史作业">可选复核　138 计算节点和三个历史作业</h2>
 <p>在能访问 LIMS 的机器解压完整验收包，进入含 docs、tools 和 tests 的根目录，用 Python 3 执行<a href="../tools/e01_verify_runs.py">只读复核脚本</a>。将 LIMS 根地址换成实际服务地址。开发机本次使用 8200 端口，另一台机器的 127.0.0.1 指向它自己。只有能直连计算节点时才加最后的 <code>--agent</code> 参数。</p>
 <pre class="powershell"><code>python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.168.0.138:8357</code></pre>
@@ -771,6 +771,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04ab/index.html#E04AB-01">E04AB 00:00.00～00:56.80</a> 设置透视相机和前后裁剪面，点击前层可见弧段与交点。</td>
 <td>对照<a href="p0-e04ab/verification.md">深度表</a>核对十二层及四层的首尾轮选、范围外未命中和中键确认。Windows 另验三个点源、重开和只读 MCP。无法匹配视角或裁剪时记录差异。</td>
 </tr>
+<tr>
+<td>145</td>
+<td>复建 <a href="p0-e04ac/verification.md">E04AC 百万网格</a>，按 <a href="p0-e04ac/index.html#E04AC-01">00:00.00～00:56.30</a> 选整件、中键、组合条件和创建集。</td>
+<td>核对长宽比平均 1.045、最差 16 及三次计数 3,000 → 1,000,000 → 3,000。分别记录两端导入格式、编号映射、耗时和内存。Windows 另验 5,000 页末行 1000037、集回选和 MCP。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -787,7 +792,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～144 逐行复制</td>
+<td>01～145 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1256,7 +1261,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04aa/E04AA.mp4">整片播放</a>　<a href="p0-e04aa/timeline.json">时间索引</a></small></article><article><span>E04AB</span><h2>裁剪弧段与十二层轮选</h2>
         <small>1 章　·　18 段　·　约 00:57</small>
         <p>点击穿过相机平面的可见弧段，改变裁剪范围，核对十二层与四层候选、原边节点和集中力。</p><a href="p0-e04ab/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04ab/E04AB.mp4">整片播放</a>　<a href="p0-e04ab/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04ab/E04AB.mp4">整片播放</a>　<a href="p0-e04ab/timeline.json">时间索引</a></small></article><article><span>E04AC</span><h2>百万网格验证</h2>
+        <small>1 章　·　12 段　·　约 00:56</small>
+        <p>三列细长单元，联合条件高亮百万项，翻至末页定位七位编号，再回选三千项。</p><a href="p0-e04ac/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04ac/E04AC.mp4">整片播放</a>　<a href="p0-e04ac/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1638,6 +1646,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04ab/index.html">E04AB 实录</a> · <a href="p0-e04ab/verification.md">复测</a> · <a href="p0-e04ab/clipping.msh">网格</a> · <a href="p0-e04ab/clipping.i">输入</a></td>
 <td>修复曲边穿过相机平面时整边漏选。十二层交点收窄到四层后仍可正反轮选。两端在裁剪范围外时可点弧段，保留原边节点。右侧三点合计 −24 N，重开及 MCP 只读通过。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04ac/index.html">E04AC 实录</a> · <a href="p0-e04ac/verification.md">复测</a> · <a href="p0-e04ac/measurements.json">同机测量</a></td>
+<td>百万 QUAD4 桌面质量验证，3,000 → 1,000,000 → 3,000，核对全部编号、末页定位及集回选。macOS Debug 单次联合高亮 4.397 → 1.262 秒，进程峰值 RSS 1.92 → 1.62 GiB，混阶四面体及 MCP 回归通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -2187,7 +2200,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、高于二次的曲面转角极值、其他非流形分叉、同一条曲边多次进出裁剪范围及近共面交叉的消歧、大网格曲面细分精度、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、高于二次的曲面转角极值、其他非流形分叉、同一条曲边多次进出裁剪范围及近共面交叉的消歧、大网格曲面细分精度、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面、百万网格验证打开及集回选耗时、百万体单元和高阶几何偏差性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2632,6 +2645,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfiltersposition.htm">前方优先与位置筛选</a></td>
 <td>前层弧边只有部分可见，限制范围后轮选并核对原边节点。</td>
 <td><a href="p0-e04ab/verification.md">E04AB 复测</a> · 十二层、四层及近远裁剪通过。相机与裁剪参数由巡览设置，双端待核</td>
+</tr>
+<tr>
+<td>A70</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm">验证部件与区域</a></td>
+<td>整件中键完成，跨页签检查形状与尺寸，定位、创建集和回选。</td>
+<td><a href="p0-e04ac/verification.md">E04AC 复测</a> · 百万 QUAD4、全部文件编号和末页定位通过。单机计时，双端待核</td>
 </tr>
 </tbody>
 </table>

@@ -3,6 +3,7 @@
 #include "UiTourRecording.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
+#include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <QScopeGuard>
@@ -20,6 +21,7 @@
 
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
+  const bool million = tour == MeshTour::Million;
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
   const bool splitRims = tour == MeshTour::SplitRims;
@@ -43,7 +45,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = splitRims       ? "split_rims"
+  QString stage = million         ? "million"
+                  : splitRims     ? "split_rims"
                   : pinnedSweep   ? "pinned_sweep"
                   : pinnedSeeds   ? "pinned_seeds"
                   : mixedSeeds    ? "mixed_seeds"
@@ -79,7 +82,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (splitRims       ? "E04V"
+      qInfo().noquote() << (million         ? "E04AC"
+                            : splitRims     ? "E04V"
                             : pinnedSweep   ? "E04U"
                             : pinnedSeeds   ? "E04T"
                             : mixedSeeds    ? "E04S"
@@ -114,11 +118,16 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                    Qt::KeyboardModifiers mods = Qt::NoModifier) {
     QPoint global = x->mapToGlobal(p);
     pointer = mapFromGlobal(global);
+    QElapsedTimer timing;
+    if (million)
+      timing.start();
     for (auto t : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
       QMouseEvent e(t, p, global, b,
                     t == QEvent::MouseButtonPress ? b : Qt::NoButton, mods);
       QApplication::sendEvent(x, &e);
     }
+    if (million)
+      qInfo() << "E04AC click ms" << x->objectName() << timing.elapsed();
     wait();
   };
   auto button = [&](QString id) {
@@ -228,6 +237,162 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
               QFileInfo(project_path_) == QFileInfo(target),
           "save as " + target);
   };
+  if (million) {
+    // Three long columns, including both outer boundaries. The offset
+    // distinguishes file labels from zero-based VTK rows on every page.
+    QFile file(path);
+    check(file.open(QIODevice::WriteOnly), "write million mesh");
+    QTextStream out(&file);
+    out << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n1\n2 1 "
+           "\"Plate\"\n$EndPhysicalNames\n$Nodes\n1002001\n";
+    for (int j = 0; j <= 1000; ++j)
+      for (int i = 0; i <= 1000; ++i) {
+        int x = i + 15 * ((i > 0) + (i > 499) + (i > 999));
+        out << 1 + 1001 * j + i << " " << x << " " << j << " 0\n";
+      }
+    out << "$EndNodes\n$Elements\n1000000\n";
+    QStringList expected;
+    for (int j = 0; j < 1000; ++j)
+      for (int i = 0; i < 1000; ++i) {
+        int n = 1 + 1001 * j + i, tag = 38 + 1000 * j + i;
+        out << tag << " 3 2 1 1 " << n << " " << n + 1 << " " << n + 1002 << " "
+            << n + 1001 << "\n";
+        if (i == 0 || i == 499 || i == 999)
+          expected << QString::number(tag);
+      }
+    out << "$EndElements\n";
+    out.flush();
+    check(out.status() == QTextStream::Ok, "write mesh");
+    file.close();
+    upsert_mesh_item(path);
+    moose_panel_->set_mesh_path(path);
+    module_tabs_->setCurrentIndex(9);
+    mesh_work_window_->hide();
+    module_work_window_->hide();
+    main_split_->setSizes({236, width() - 236, 0});
+    vertical_split_->setSizes({height() - 156, 126});
+    viewer_->set_mesh_file(path);
+    check(viewer_->mesh_grid_ &&
+              viewer_->mesh_grid_->GetNumberOfCells() == 1000000 &&
+              viewer_->mesh_grid_->GetNumberOfPoints() == 1002001,
+          "million grid");
+    auto camera = viewer_->renderer_->GetActiveCamera();
+    camera->ParallelProjectionOn();
+    camera->SetPosition(522.5, 500, 2000);
+    camera->SetFocalPoint(522.5, 500, 0);
+    camera->SetViewUp(0, 1, 0);
+    viewer_->renderer_->ResetCamera();
+    camera->Zoom(1.3);
+    viewer_->render_window_->Render();
+    wait();
+    if (recording)
+      recordTourWindow(this, recorder, clock, pointer, clip);
+    mark("百万四边形网格，三列单元的长宽比为十六");
+    wait(1600);
+    mark("网格验证，读取完整网格并计算质量");
+    button("meshVerify");
+    mark("点选整个部件，按中键进入验证对话框");
+    pick(521.5, 500.5, 0);
+    check(
+        qobject_cast<QLabel *>(get("verifyPrompt"))->text().contains("1000000"),
+        "full selection");
+    done();
+    auto summary = get("verifySummary");
+    auto result = qobject_cast<QTableWidget *>(get("verifyResults"));
+    auto tags = [&] {
+      return viewer_->property("verifyHighlighted").toStringList();
+    };
+    auto stats = [&](int warnings) {
+      check(summary->property("tested").toInt() == 1000000 &&
+                summary->property("errors").toInt() == 0 &&
+                summary->property("warnings").toInt() == warnings &&
+                summary->property("highlighted").toInt() == warnings &&
+                summary->property("worstAspect").toDouble() == 16,
+            "statistics " + qobject_cast<QLabel *>(summary)->text());
+    };
+    mark("默认长宽比大于十，高亮三千个异常单元");
+    button("verifyHighlight");
+    stats(3000);
+    check(tags() == expected &&
+              console_->toPlainText().contains("平均 1.045 · 最差 16"),
+          "all aspect labels and mean");
+    auto actors = viewer_->renderer_->GetActors();
+    actors->InitTraversal();
+    bool visibleWarning = false;
+    while (auto actor = actors->GetNextActor()) {
+      auto prop = actor->GetProperty();
+      auto edge = prop->GetEdgeColor();
+      auto fill = prop->GetColor();
+      if (actor->GetVisibility() && prop->GetEdgeVisibility() &&
+          fill[0] > .95 && fill[1] > .75 && fill[2] < .2 && edge[0] > .65 &&
+          edge[1] > .5 && edge[2] < .2)
+        visibleWarning = true;
+    }
+    check(visibleWarning, "dense warning contours lost their color");
+    auto pages = qobject_cast<QSpinBox *>(get("verifyPage"));
+    check(pages->maximum() == 15, "aspect pages");
+    auto tab = qobject_cast<QTabWidget *>(get("verifyTabs"))->tabBar();
+    mark("尺寸指标，启用最短边小于一点一");
+    click(tab, tab->tabRect(1).center());
+    button("enableShortest");
+    auto limit = qobject_cast<QDoubleSpinBox *>(get("verifyShortest"));
+    limit->setValue(1.1);
+    wait();
+    mark("联合检查，百万条结果共五千页");
+    button("verifyHighlight");
+    stats(1000000);
+    check(pages->maximum() == 5000 && result->rowCount() == 200,
+          "million pages");
+    auto ids = tags();
+    check(ids.size() == 1000000, "million labels");
+    for (int i = 0; i < 1000000; ++i)
+      if (ids.at(i).toInt() != 38 + i)
+        check(false, "unexpected tag " + ids.at(i));
+    ids = {};
+    mark("改动阈值但暂不高亮，末页保留上次检查结果");
+    limit->setValue(.5);
+    pages->setValue(5000);
+    wait();
+    check(result->rowCount() == 200 && result->item(0, 0)->text() == "999838" &&
+              result->item(199, 0)->text() == "1000037" &&
+              result->item(199, 2)->text().contains("最短边 1") &&
+              result->item(199, 2)->text().contains("长宽比 16"),
+          "last page");
+    mark("滚到末行，按七位文件编号定位单元");
+    auto item = result->item(199, 0);
+    check(result->columnWidth(0) >=
+              result->fontMetrics().horizontalAdvance(item->text()) + 8,
+          "clipped label");
+    result->scrollToItem(item, QAbstractItemView::PositionAtBottom);
+    wait();
+    click(result->viewport(), result->visualItemRect(item).center());
+    check(viewer_->property("verifyLocated").toInt() == 1000037, "last cell");
+    mark("应用新条件，创建三千个单元的细长集");
+    button("verifyCreateSet");
+    qobject_cast<QLineEdit *>(get("verifySetName"))->setText("Slender");
+    button("verifyHighlight");
+    stats(3000);
+    check(tags() == expected && pages->value() == 1 && pages->maximum() == 15 &&
+              !result->item(0, 2)->text().contains("最短边"),
+          "refresh");
+    mark("关闭验证，检查视口恢复");
+    button("verifyDismiss");
+    check(tags().empty() && viewer_->actor_->GetVisibility(), "clear");
+    mark("回选细长集，核对全部三千个原始编号");
+    button("verifySavedSets");
+    check(tags() == expected && pages->maximum() == 15, "recall");
+    pages->setValue(15);
+    wait();
+    check(result->item(199, 0)->text() == "1000037" &&
+              result->item(199, 2)->text() == "Slender",
+          "set last");
+    button("verifyDismiss");
+    qInfo() << "E04AC PASS QUAD4 1000000, aspect 3000 mean 1.045 worst 16, "
+               "shortest 1000000, pages 15 5000 15, tag 1000037, Slender";
+    mcp();
+    qInfo() << "mesh_ui_e04_million PASS";
+    return;
+  }
   if (reopen) {
     const auto project = qEnvironmentVariable("GMP_E04_REOPEN");
     check(QFileInfo(project).isFile(), "missing saved fixture");

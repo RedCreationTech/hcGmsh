@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -519,41 +520,36 @@ BuildGridFromCurrentGmshModel(bool quadraticCells = false) {
     grid->SetPoints(points);
     grid->GetPointData()->AddArray(node_tags_arr);
 
-    std::unordered_map<std::size_t, int> elem_phys;
-    std::unordered_map<std::size_t, int> elem_phys_dim;
-    std::unordered_map<std::size_t, int> elem_ent_tag;
-    std::unordered_map<std::size_t, int> elem_ent_dim;
-    std::vector<std::pair<int, int>> phys_groups;
-    gmsh::model::getPhysicalGroups(phys_groups);
-    for (const auto& pg : phys_groups) {
-      std::vector<int> entities;
-      gmsh::model::getEntitiesForPhysicalGroup(pg.first, pg.second, entities);
-      for (const auto ent : entities) {
-        std::vector<int> etypes;
-        std::vector<std::vector<std::size_t>> etags;
-        std::vector<std::vector<std::size_t>> enodes;
-        gmsh::model::mesh::getElements(etypes, etags, enodes, pg.first, ent);
-        for (const auto& list : etags) {
-          for (const auto tag : list) {
-            elem_phys[tag] = pg.second;
-            elem_phys_dim[tag] = pg.first;
-          }
-        }
-      }
+    // Physical groups refer to entities. Resolve each entity once, keeping
+    // the previous last-group-wins rule for overlapping physical groups.
+    std::map<std::pair<int, int>, int> physical;
+    std::vector<std::pair<int, int>> groups, entities;
+    gmsh::model::getPhysicalGroups(groups);
+    for (const auto &group : groups) {
+      std::vector<int> members;
+      gmsh::model::getEntitiesForPhysicalGroup(group.first, group.second,
+                                               members);
+      for (int tag : members)
+        physical[{group.first, tag}] = group.second;
     }
-
-    std::vector<std::pair<int, int>> entities;
+    struct Owner {
+      int dim, tag, physical;
+    };
+    std::unordered_map<std::size_t, Owner> owners;
     gmsh::model::getEntities(entities);
-    for (const auto& ent : entities) {
-      std::vector<int> etypes;
-      std::vector<std::vector<std::size_t>> etags;
-      std::vector<std::vector<std::size_t>> enodes;
-      gmsh::model::mesh::getElements(etypes, etags, enodes, ent.first, ent.second);
-      for (const auto& list : etags) {
-        for (const auto tag : list) {
-          elem_ent_tag[tag] = ent.second;
-          elem_ent_dim[tag] = ent.first;
-        }
+    for (const auto &ent : entities) {
+      std::vector<int> types;
+      std::vector<std::vector<std::size_t>> tags, connectivity;
+      gmsh::model::mesh::getElements(types, tags, connectivity, ent.first,
+                                     ent.second);
+      const auto it = physical.find(ent);
+      const Owner owner{ent.first, ent.second,
+                        it == physical.end() ? 0 : it->second};
+      for (const auto &list : tags) {
+        if (list.size() > owners.size())
+          owners.reserve(owners.size() + list.size());
+        for (auto tag : list)
+          owners[tag] = owner;
       }
     }
 
@@ -620,22 +616,15 @@ BuildGridFromCurrentGmshModel(bool quadraticCells = false) {
         }
         grid->InsertNextCell(cell_type, count, ids.data());
         const std::size_t elem_tag = element_tags[k][e];
-        const auto phys_it = elem_phys.find(elem_tag);
-        const int phys_id =
-            phys_it == elem_phys.end() ? 0 : phys_it->second;
-        const int phys_dim =
-            phys_it == elem_phys.end() ? dim : elem_phys_dim[elem_tag];
-        const auto ent_it = elem_ent_tag.find(elem_tag);
-        const int ent_tag = ent_it == elem_ent_tag.end() ? 0 : ent_it->second;
-        const int ent_dim =
-            ent_it == elem_ent_tag.end() ? dim : elem_ent_dim[elem_tag];
-        phys_id_arr->InsertNextValue(phys_id);
-        phys_dim_arr->InsertNextValue(phys_dim);
+        const auto it = owners.find(elem_tag);
+        const Owner owner = it == owners.end() ? Owner{dim, 0, 0} : it->second;
+        phys_id_arr->InsertNextValue(owner.physical);
+        phys_dim_arr->InsertNextValue(owner.dim);
         elem_type_arr->InsertNextValue(element_types[k]);
         elem_tag_arr->InsertNextValue(static_cast<int>(elem_tag));
         cell_id_arr->InsertNextValue(cell_index);
-        ent_dim_arr->InsertNextValue(ent_dim);
-        ent_tag_arr->InsertNextValue(ent_tag);
+        ent_dim_arr->InsertNextValue(owner.dim);
+        ent_tag_arr->InsertNextValue(owner.tag);
         ++cell_index;
       }
     }

@@ -12,8 +12,10 @@
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <array>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellPicker.h>
@@ -143,7 +145,7 @@ void metrics(vtkCell *cell, Element &e) {
     cell->GetPoints()->GetPoint(i, pts[i]);
   switch (cell->GetCellType()) {
   case VTK_TETRA: {
-    e.shape = "Tet";
+    e.shape = QStringLiteral("Tet");
     double r2 = vtkTetra::Circumsphere(pts[0], pts[1], pts[2], pts[3], center);
     double vol = vtkMeshQuality::TetVolume(cell);
     e.values[Tet] =
@@ -153,7 +155,7 @@ void metrics(vtkCell *cell, Element &e) {
     break;
   }
   case VTK_TRIANGLE: {
-    e.shape = "Tri";
+    e.shape = QStringLiteral("Tri");
     auto area = vtkTriangle::TriangleArea(pts[0], pts[1], pts[2]);
     double product = 1;
     for (int i = 0; i < 3; i++)
@@ -165,21 +167,21 @@ void metrics(vtkCell *cell, Element &e) {
     break;
   }
   case VTK_QUAD:
-    e.shape = "Quad";
+    e.shape = QStringLiteral("Quad");
     e.values[Orthogonal] = 1 - vtkMeshQuality::QuadSkew(cell);
     e.values[Skew] = vtkMeshQuality::QuadEquiangleSkew(cell);
     break;
   case VTK_HEXAHEDRON:
-    e.shape = "Hex";
+    e.shape = QStringLiteral("Hex");
     e.values[Orthogonal] = 1 - vtkMeshQuality::HexSkew(cell);
     e.values[Skew] = vtkMeshQuality::HexEquiangleSkew(cell);
     break;
   case VTK_WEDGE:
-    e.shape = "Wedge";
+    e.shape = QStringLiteral("Wedge");
     e.values[Skew] = vtkMeshQuality::WedgeEquiangleSkew(cell);
     break;
   case VTK_PYRAMID:
-    e.shape = "Pyramid";
+    e.shape = QStringLiteral("Pyramid");
     e.values[Skew] = vtkMeshQuality::PyramidEquiangleSkew(cell);
     break;
   }
@@ -268,15 +270,24 @@ Audit inspect(const QString &file, bool detailed) {
       require(!detailed, "一维单元不支持形状和体积检查");
       return result;
     }
+    // The connectivity retrieved with getElements is not used by the quality
+    // APIs. Release it before the display grid and per-cell metrics coexist.
+    nodes.clear();
     Grid source;
     QHash<int, vtkIdType> byTag;
     if (detailed) {
       source = BuildGridFromCurrentGmshModel(true);
       require(source && source->GetNumberOfCells() > 0, "无法构建网格显示");
+      byTag.reserve(source->GetNumberOfCells());
+      qsizetype count = 0;
+      for (const auto &group : tags)
+        count += group.size();
+      result.elements.reserve(count);
       auto ids = source->GetCellData()->GetArray("elem_tag");
       for (vtkIdType i = 0; i < source->GetNumberOfCells(); i++)
         byTag.insert(int(ids->GetTuple1(i)), i);
       result.grid = Grid::New();
+      result.grid->Allocate(count);
       result.grid->SetPoints(source->GetPoints());
       if (auto tags = source->GetPointData()->GetArray("node_tag"))
         result.grid->GetPointData()->AddArray(tags);
@@ -311,8 +322,9 @@ Audit inspect(const QString &file, bool detailed) {
         maxEdge = quality("maxEdge");
       }
       for (size_t i = 0; i < ids.size(); i++) {
-        require(std::isfinite(jac[i]) && std::isfinite(vol[i]),
-                QString("单元 %1 无法评估").arg(ids[i]));
+        if (!std::isfinite(jac[i]) || !std::isfinite(vol[i]))
+          throw std::runtime_error(
+              QString("单元 %1 无法评估").arg(ids[i]).toStdString());
         Element e;
         e.type = types[k];
         e.jac = jac[i];
@@ -328,11 +340,12 @@ Audit inspect(const QString &file, bool detailed) {
             ++result.elongated;
           continue;
         }
-        require(ids[i] <= size_t(INT_MAX) && byTag.contains(int(ids[i])),
-                "无法映射单元编号");
+        auto cellId =
+            ids[i] <= size_t(INT_MAX) ? byTag.value(int(ids[i]), -1) : -1;
+        if (cellId < 0)
+          throw std::runtime_error("无法映射单元编号");
         e.tag = int(ids[i]);
         e.sicn = sicn[i];
-        auto cellId = byTag.value(e.tag);
         e.region = int(
             source->GetCellData()->GetArray("entity_tag")->GetTuple1(cellId));
         if (auto physical = source->GetCellData()->GetArray("phys_id"))
@@ -419,10 +432,15 @@ class MeshVerification final : public QObject {
   QToolButton *verify, *recall;
   QDialog *dialog;
   QTableWidget *table;
+  // Snapshot the reasons at Highlight time. Only the visible page needs
+  // localized strings, even when the check fails for the entire mesh.
+  static_assert(Count < 32);
   struct ResultRow {
     int index;
-    QString severity, reason;
+    quint32 failed;
+    bool error;
   };
+  QString displayedSet;
   QList<ResultRow> rows;
   QSpinBox *page;
   static constexpr int perPage = 200;
@@ -568,7 +586,13 @@ class MeshVerification final : public QObject {
     return false;
   }
   bool active = false, oldActor = false, oldLegend = false;
-  QSet<int> selected;
+  // Sorted, unique VTK rows. Whole-part selection stays contiguous and
+  // checks over a small subset never need to scan the rest of the mesh.
+  QList<int> selected;
+  void selectAll() {
+    selected.resize(data.elements.size());
+    std::iota(selected.begin(), selected.end(), 0);
+  }
   QStringList highlighted;
   vtkNew<vtkActor> base, red, yellow, focus;
   vtkNew<vtkCamera> savedCamera;
@@ -618,13 +642,19 @@ class MeshVerification final : public QObject {
   }
   void draw(vtkActor *actor, const QList<int> &rows, QColor color) {
     actor->SetVisibility(!rows.isEmpty());
-    if (rows.empty())
+    if (rows.empty()) {
+      actor->SetMapper(nullptr);
       return;
-    vtkNew<vtkUnstructuredGrid> grid;
-    grid->SetPoints(data.grid->GetPoints());
-    for (int i : rows) {
-      auto cell = data.grid->GetCell(i);
-      grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
+    }
+    Grid grid = data.grid;
+    if (rows.size() != data.elements.size()) {
+      grid = Grid::New();
+      grid->Allocate(rows.size());
+      grid->SetPoints(data.grid->GetPoints());
+      for (int i : rows) {
+        auto cell = data.grid->GetCell(i);
+        grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
+      }
     }
     vtkNew<vtkDataSetMapper> mapper;
     if (pickingEdges())
@@ -638,7 +668,10 @@ class MeshVerification final : public QObject {
     p->SetColor(color.redF(), color.greenF(), color.blueF());
     p->SetAmbient(.58);
     p->SetEdgeVisibility(!surfaceSelection || scope->currentIndex() < 4);
-    p->SetEdgeColor(.14, .14, .14);
+    // At subpixel cell sizes the outlines cover the entire fill. Keep
+    // the classification visible there, with darker edges when zoomed in.
+    const auto outline = color.darker(135);
+    p->SetEdgeColor(outline.redF(), outline.greenF(), outline.blueF());
     p->SetLineWidth(2);
   }
   void paint(const QList<int> &bad = {}, const QList<int> &warn = {}) {
@@ -648,8 +681,10 @@ class MeshVerification final : public QObject {
     draw(yellow, warn, QColor("#ffcf21"));
     base->GetProperty()->SetOpacity(bad.empty() && warn.empty() ? 1. : .28);
     QStringList tags;
-    for (int i : bad + warn)
-      tags << QString::number(data.elements.at(i).tag);
+    tags.reserve(bad.size() + warn.size());
+    for (const auto *indices : {&bad, &warn})
+      for (int i : *indices)
+        tags << QString::number(data.elements.at(i).tag);
     highlighted = tags;
     v->setProperty("verifyHighlighted", tags);
     v->render_window_->Render();
@@ -716,7 +751,8 @@ class MeshVerification final : public QObject {
       w->statusBar()->clearMessage();
     hint->clear();
     dialog->hide();
-    selected.clear();
+    selected = {};
+    highlighted = {};
     for (vtkActor *actor : {base.GetPointer(), red.GetPointer(),
                             yellow.GetPointer(), focus.GetPointer()}) {
       v->renderer_->RemoveActor(actor);
@@ -732,7 +768,7 @@ class MeshVerification final : public QObject {
       }
       v->renderer_->GetActiveCamera()->DeepCopy(savedCamera);
     }
-    rows.clear();
+    rows = {};
     transfer->setChecked(false);
     v->renderer_->RemoveActor(surfaceWire);
     surfaceWire->SetMapper(nullptr);
@@ -862,7 +898,7 @@ class MeshVerification final : public QObject {
     if (file == input()) {
       cached = audit;
       cached.grid = nullptr;
-      cached.elements.clear();
+      cached.elements = {};
       w->refresh_workflow_status();
     }
     w->module_tabs_->setCurrentIndex(9);
@@ -904,8 +940,7 @@ class MeshVerification final : public QObject {
     saved->addItems(list.keys());
     recall->setVisible(!list.empty());
     if (!reportCode.isEmpty() || recallSet) {
-      for (int i = 0; i < data.elements.size(); i++)
-        selected << i;
+      selectAll();
       open();
       if (recallSet) {
         showSet();
@@ -987,23 +1022,39 @@ class MeshVerification final : public QObject {
   void applySelection(int index, Qt::KeyboardModifiers modifiers,
                       const QSet<int> &adjacent) {
     const int kind = scope->currentIndex();
-    if (!(modifiers & (Qt::ShiftModifier | Qt::ControlModifier)))
-      selected.clear();
-    for (int i = 0; i < data.elements.size(); i++) {
-      if (kind >= 4 && !adjacent.contains(i))
-        continue;
-      if (kind == 3 &&
-          data.elements[i].physical != data.elements[index].physical)
-        continue;
-      if (scope->currentIndex() == 1 &&
-          data.elements[i].region != data.elements[index].region)
-        continue;
+    if (kind == 0) {
       if (modifiers & Qt::ControlModifier)
-        selected.remove(i);
+        selected.clear();
       else
-        selected.insert(i);
+        selectAll();
+    } else {
+      QList<int> incoming;
+      if (kind >= 4) {
+        incoming = adjacent.values();
+        std::sort(incoming.begin(), incoming.end());
+      } else {
+        const auto &picked = data.elements.at(index);
+        for (int i = 0; i < data.elements.size(); ++i) {
+          const auto &e = data.elements.at(i);
+          if (kind == 3 ? e.physical == picked.physical
+                        : e.region == picked.region)
+            incoming.append(i);
+        }
+      }
+      if (modifiers & (Qt::ShiftModifier | Qt::ControlModifier)) {
+        QList<int> combined;
+        auto out = std::back_inserter(combined);
+        if (modifiers & Qt::ControlModifier)
+          std::set_difference(selected.cbegin(), selected.cend(),
+                              incoming.cbegin(), incoming.cend(), out);
+        else
+          std::set_union(selected.cbegin(), selected.cend(), incoming.cbegin(),
+                         incoming.cend(), out);
+        selected = std::move(combined);
+      } else
+        selected = std::move(incoming);
     }
-    paint({}, selected.values());
+    paint({}, selected);
     tell(QString("已选择 %1 个单元 · 按中键或点完成").arg(selected.size()));
   }
   void complete() {
@@ -1180,8 +1231,9 @@ class MeshVerification final : public QObject {
     page->hide();
     summary->setText(
         QString("%1 · %2 个单元").arg(saved->currentText()).arg(items.size()));
+    displayedSet = saved->currentText();
     for (int i : items)
-      rows.append({i, "集合", saved->currentText()});
+      rows.append({i, 0, false});
     resetPages();
   }
   void resetPages() {
@@ -1199,7 +1251,22 @@ class MeshVerification final : public QObject {
     int first = (page->value() - 1) * perPage;
     for (int j = first; j < rows.size() && j < first + perPage; ++j) {
       const auto &r = rows.at(j);
-      addRow(r.index, r.severity, r.reason);
+      if (!displayedSet.isEmpty()) {
+        addRow(r.index, "集合", displayedSet);
+        continue;
+      }
+      const auto &e = data.elements.at(r.index);
+      QStringList reason;
+      if (r.error)
+        reason << QString("最小雅可比 %1 · %2 %3")
+                      .arg(num(e.jac), data.dim == 3 ? "体积" : "面积",
+                           num(e.volume));
+      for (int k = 0; k < Count; ++k)
+        if (r.failed & (1u << k))
+          reason << QString(limits[k].label) + " " + num(e.values[k]);
+      if (reason.empty())
+        reason << "超出默认形状限值";
+      addRow(r.index, r.error ? "错误" : "警告", reason.join(" · "));
     }
     table->setUpdatesEnabled(true);
     table->scrollToTop();
@@ -1255,36 +1322,43 @@ class MeshVerification final : public QObject {
     };
     std::array<Stat, Count> stats{};
     QList<int> bad, warn;
-    for (int i = 0; i < data.elements.size(); i++) {
-      if (!selected.contains(i))
-        continue;
-      auto &e = data.elements.at(i);
-      QStringList reason;
-      if (e.bad && errors->isChecked())
-        reason << QString("最小雅可比 %1 · %2 %3")
-                      .arg(num(e.jac), data.dim == 3 ? "体积" : "面积",
-                           num(e.volume));
-      for (int j = 0; j < Count; j++) {
-        auto val = e.values[j];
-        if (!std::isfinite(val) || !rules[j].on->isChecked())
+    displayedSet.clear();
+    const bool checkErrors = errors->isChecked(),
+               checkWarnings = warnings->isChecked();
+    std::array<double, Count> thresholds;
+    QList<int> enabled;
+    for (int j = 0; j < Count; ++j)
+      if (rules[j].on->isChecked()) {
+        enabled << j;
+        thresholds[j] = rules[j].value->value();
+      }
+    QMap<QString, int> byShape;
+    int secondOrder = 0;
+    for (int i : selected) {
+      const auto &e = data.elements.at(i);
+      ++byShape[e.shape];
+      if (edgeOrder(e.type) == 2)
+        ++secondOrder;
+      quint32 failed = 0;
+      for (int j : std::as_const(enabled)) {
+        const auto val = e.values[j];
+        if (!std::isfinite(val))
           continue;
         auto &s = stats[j];
         s.sum += val;
         if (!s.n || fails(j, val, s.worst))
           s.worst = val;
         ++s.n;
-        if (fails(j, val, rules[j].value->value())) {
+        if (fails(j, val, thresholds[j])) {
           ++s.hits;
-          reason << QString(limits[j].label) + " " + num(val);
+          failed |= (1u << j);
         }
       }
-      if (!e.bad && warnings->isChecked() && distorted(e) && reason.empty())
-        reason << "超出默认形状限值";
-      if (reason.empty())
+      const bool isError = e.bad && checkErrors;
+      if (!isError && !failed && (e.bad || !checkWarnings || !distorted(e)))
         continue;
-      bool isError = e.bad && errors->isChecked();
       (isError ? bad : warn) << i;
-      rows.append({i, isError ? "错误" : "警告", reason.join(" · ")});
+      rows.append({i, failed, isError});
     }
     resetPages();
     paint(bad, warn);
@@ -1298,14 +1372,6 @@ class MeshVerification final : public QObject {
                            .arg(100. * hits / total, 0, 'f', 1)
                            .arg(errorCount)
                            .arg(warningCount);
-    QMap<QString, int> byShape;
-    int secondOrder = 0;
-    for (int i : selected) {
-      const auto &e = data.elements.at(i);
-      ++byShape[e.shape];
-      if (edgeOrder(e.type) == 2)
-        ++secondOrder;
-    }
     QStringList shapes;
     if (secondOrder && secondOrder < selected.size())
       shapes << QString("线性 %1 · 二次 %2")
@@ -1496,7 +1562,8 @@ class MeshVerification final : public QObject {
     table->setHorizontalHeaderLabels({"单元", "等级", "检查结果"});
     table->verticalHeader()->hide();
     table->horizontalHeader()->setStretchLastSection(true);
-    table->setColumnWidth(0, 55);
+    table->setColumnWidth(
+        0, table->fontMetrics().horizontalAdvance("0000000000") + 16);
     table->setColumnWidth(1, 55);
     table->setFixedHeight(98);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1632,7 +1699,7 @@ public:
           surfaceSelection->mapSkin(data.grid, mapper);
         else
           mapper->SetInputData(data.grid);
-        paint({}, selected.values());
+        paint({}, selected);
       }
       angle->setVisible(m && scope->currentIndex() >= 4);
       if (active)
@@ -1738,8 +1805,7 @@ public:
                 if (!active)
                   return;
                 migrate(old, prior);
-                for (int i = 0; i < data.elements.size(); ++i)
-                  selected << i;
+                selectAll();
                 open();
                 highlight(false);
                 auto issues = preflight(path, true);

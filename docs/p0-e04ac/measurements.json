@@ -1,0 +1,27 @@
+{
+  "base": "0e2e2c7",
+  "build": "macOS Intel x86_64 Debug",
+  "mesh_sha256": "efabd03b820b1b4ee780cfed264c638a0d34062e1232d7e7231b4a7fa452fd79",
+  "before": {
+    "open_ms": 13256,
+    "pick_ms": 1672,
+    "confirm_ms": 902,
+    "aspect_ms": 1797,
+    "combined_ms": 4397,
+    "create_ms": 2057,
+    "recall_ms": 15015,
+    "max_rss_bytes": 2058547200,
+    "wall_seconds": 97.17
+  },
+  "after": {
+    "open_ms": 10906,
+    "pick_ms": 561,
+    "confirm_ms": 256,
+    "aspect_ms": 910,
+    "combined_ms": 1262,
+    "create_ms": 1013,
+    "recall_ms": 11386,
+    "max_rss_bytes": 1734217728,
+    "wall_seconds": 69.21
+  }
+}

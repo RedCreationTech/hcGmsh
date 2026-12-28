@@ -22442,6 +22442,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
   steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Seeds); }, this});
+  steps.append({"mesh_ui_e04_million", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Million); }, this});
   steps.append({"mesh_ui_e04_deviation", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Deviation); }, this});
   steps.append({"mesh_ui_e04_quadratic", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quadratic); }, this});
   steps.append({"mesh_ui_e04_hex27", [this, dir] { run_mesh_controls_contract(dir, MeshTour::HexSweep); }, this});
