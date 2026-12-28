@@ -35,6 +35,39 @@ inline QString generalOption(const QVariantMap &data) {
       return ", " + choice.keyword;
   return {};
 }
+inline QString nodalOption(const QVariantMap &data) {
+  return data.contains("nodal_thickness") ? ", nodal thickness" : "";
+}
+// Abaqus assigns thickness once per node, even across section boundaries.
+inline QString mergeNodal(const QVariantMap &data, QMap<int, double> &field) {
+  if (!data.contains("nodal_thickness"))
+    return {};
+  const auto map = data.value("nodal_thickness").toMap();
+  if (map.isEmpty() || (data.value("type") != "ShellSection" &&
+                        data.value("type") != "MembraneSection"))
+    return "节点厚度需要壳或膜截面的非空离散场";
+  for (auto it = map.cbegin(); it != map.cend(); ++it) {
+    const auto id = it.key().toInt();
+    const double x = it.value().toDouble();
+    if (id <= 0 || QString::number(id) != it.key() || !(x > 0) ||
+        !std::isfinite(x))
+      return "节点编号和厚度均须为正 · " + it.key();
+    if (field.contains(id) && field.value(id) != x)
+      return "共享节点的厚度不一致 · " + it.key();
+    field[id] = x;
+  }
+  return {};
+}
+inline QStringList nodalCards(const QMap<int, double> &field) {
+  QStringList result;
+  if (!field.isEmpty())
+    result << "*Nodal Thickness";
+  for (auto it = field.cbegin(); it != field.cend(); ++it)
+    result << QString::number(it.key()) + ", " +
+                  QString::number(it.value(), 'g',
+                                  QLocale::FloatingPointShortest);
+  return result;
+}
 inline QString methodError(const QVariantMap &data) {
   if (!before(data))
     return {};
@@ -135,7 +168,7 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
   };
   auto line = (before(data) ? "*Shell General Section, elset="
                             : "*Shell Section, elset=") +
-              group + ", composite" + orientation;
+              group + ", composite" + orientation + nodalOption(data);
   if (before(data))
     line += generalOption(data);
   if (data.value("symmetric").toBool())

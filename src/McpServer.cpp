@@ -328,6 +328,7 @@ QJsonObject McpServer::handle_tools_list() {
       "独立壳及 M3D 膜网格（含混合实体网格）按 kind=Parts 读取 shell_normal_reversed，键为单元编号，与导入方向相反时值为 true。按 kind=Mesh 核对 inp_shell_types、inp_sets 和 inp_mesh_hash。混合集合保留实体编号，inp_shell_types 只列壳与膜。"
       "按 kind=Sections 核对均质截面的 type、block、material、thickness（网格长度单位）和壳的 integration_points（辛普森）。源应力及密度单位见 Mesh 的 inp_stress_unit、inp_density_unit。"
       "复合壳的材料按 plies 数组逐层读取，自底面起，含 material、thickness、angle、integration_points、name。symmetric 表示追加反序镜像，thickness 顶层值为全厚，section_integration 表示积分规则，layup 为铺层名。"
+      "壳或膜截面存在 nodal_thickness 时，按节点编号读取实际总厚度。复合壳的 thickness 是基准总厚，铺层按比例缩放。"
       "壳截面 integration_method 为 BEFORE_ANALYSIS 时读取 idealization，忽略厚度积分规则和点数。未指定 integration_method 的壳在分析过程中积分。"
       "按 kind=Datums 查询部件基准。Csys 的 point 是部件坐标原点（毫米），x_axis 和 direction 是定义基的第一、第三轴。coordinate_system 为 RECTANGULAR（旧记录默认）、CYLINDRICAL 或 SPHERICAL，定义基不代表空间各点的材料方向。",
       {{"session_id", prop_str("cae_session_get 返回值")},

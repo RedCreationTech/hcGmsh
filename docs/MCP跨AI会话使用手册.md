@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BV · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BW · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -358,6 +358,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 分别打开[原始工程输入](p0-e07bv/Before.inp)和[修改后输入](p0-e07bv/changed.inp)，每次重取 cae_session_get，再以 cae_model_read 读取 Sections，按 block 定位。原始截面省略 integration_method，表示分析过程中积分。SKIN 两层各 3 点，BACK 为 7 点。
 - 修改后均为 BEFORE_ANALYSIS。SKIN 的 idealization 为 SMEAR_ALL_LAYERS，symmetric 为真，两层镜像后总厚 1.5。BACK 为 BENDING，厚度 0.625。此时不应补写 section_integration 或 integration_points。其余选项为 NO_IDEALIZATION、MEMBRANE。均质壳不支持铺层均化。
 - [实录](p0-e07bv/index.html#E07BV-13)中切回分析过程中再取消。再次读取应仍为分析前积分。这里只检查已提交属性，未提供 MCP 逐层写入或刚度计算。
+
+**核对节点厚度（E07BW）**
+
+> 只读比较修改前后 SKIN 的 7 号节点和 BACK 的 14 号节点。核对复合壳节点 7 的四层厚度及节点编号，反转单元后不要按局部位置重新编号。
+
+- 分别打开[初始输入](p0-e07bw/Taper.inp)和[修改后输入](p0-e07bw/changed.inp)，每次重取 cae_session_get，再用 cae_model_read 读 Sections。按 block 找 SKIN 和 BACK。nodal_thickness 的键是十进制节点编号字符串，值是该节点总厚度。无此字段时按截面 thickness 读取均匀值。
+- SKIN 的 7 号节点由 1.125 改为 2.25，8 号仍为 1.125。BACK 原来均匀为 0.625，后来仅 14 号为 0.875，其余三点仍为 0.625。膜 FILM 一直为 0.2。
+- [堆叠预览](p0-e07bw/index.html#E07BW-09)中对称后基准总厚为 1.5。将每层基准厚度乘以 2.25 / 1.5，从底到顶依次为 0.375、0.75、0.75、0.375。此自测仅读已提交的设置，不提供 MCP 节点场写入，不推断求解结果。
+
 
 
 

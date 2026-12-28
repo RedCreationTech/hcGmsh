@@ -1,0 +1,52 @@
+part_ui_e07_nodal_thickness
+E07BW PASS nodal fields, interpolation, conflict-free merge, reversal and reimport
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+part_ui_e07_nodal_thickness PASS
+E07BW PASS stdio 2025-03-26 54 tools
+E07BW PASS axis on draw, edit and revolve
+E07BW PASS construction_line on draw and axis_entity_id on revolve
+E07BW PASS keep_changes_for advertises failure details and exact IDs
+E07BW PASS machining parent IDs advertised
+E07BW PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BW PASS pitch, flip_pitch, normal_to_path optional
+E07BW PASS optional shape Solid/Shell
+E07BW PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BW PASS mixed face groups and shell area advertised
+E07BW PASS optional allow_shell_split and shell_face_count
+E07BW PASS stdio face identity, effective section and change map advertised
+E07BW PASS stdio regeneration shell region list and migration map advertised
+E07BW PASS shell conflict rule advertised
+E07BW PASS reference axis, additional rotation and linked feature advertised
+E07BW PASS pure shell query, normal and projected directions advertised
+E07BW PASS curved shell reference samples, local axes and material_error advertised
+E07BW PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BW PASS three datum system types and defining axes advertised
+E07BW PASS optional material_probe accepts 1 to 32 triples on read only
+E07BW PASS shell datum link, system and varying reference axes advertised
+E07BW PASS face-level polar contacts and segment endpoints advertised
+E07BW PASS effective shell normal and original geometry advertised
+E07BW PASS orphan shell metadata advertised
+E07BW PASS M3D membrane metadata advertised
+E07BW PASS mixed surfaces and solids metadata advertised
+E07BW PASS section fields and source units advertised
+E07BW PASS composite shell metadata advertised
+E07BW PASS preintegration metadata advertised
+E07BW PASS nodal thickness metadata advertised
+E07BW Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","nodal_thickness":{"1":1,"2":1.25,"3":1.5,"4":1.75,"5":1.125,"6":1.125,"7":1.125,"8":1.125},"plies":[{"angle":0,"integration_points":3,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"integration_points":3,"material":"Foil","name":"Inner","thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BW Back QJsonObject({"block":"BACK","cae_section":true,"integration_points":7,"material":"Alloy","thickness":0.625,"type":"ShellSection"})
+E07BW Sections QJsonObject({"block":"SKIN","cae_section":true,"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","nodal_thickness":{"1":1,"2":1.25,"3":1.5,"4":1.75,"5":1.125,"6":1.125,"7":2.25,"8":1.125},"plies":[{"angle":0,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":true,"thickness":1.5,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BW Back QJsonObject({"block":"BACK","cae_section":true,"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","nodal_thickness":{"13":0.625,"14":0.875,"15":0.625,"16":0.625},"thickness":0.625,"type":"ShellSection"})
+E07BW prompt 选择要反向的壳与膜单元 · 已选 1 · 编号 21 · 中键完成
+E07BW MCP 21 0f081facb3f7000dfde1c51ab260cf1ab7844d36680203ae9125f541cfad70cc
+E07BW MCP 21 0f081facb3f7000dfde1c51ab260cf1ab7844d36680203ae9125f541cfad70cc
+E07BW Sections QJsonObject({"block":"SKIN","cae_section":true,"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","nodal_thickness":{"1":1,"2":1.25,"3":1.5,"4":1.75,"5":1.125,"6":1.125,"7":2.25,"8":1.125},"plies":[{"angle":0,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":true,"thickness":1.5,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BW Back QJsonObject({"block":"BACK","cae_section":true,"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","nodal_thickness":{"13":0.625,"14":0.875,"15":0.625,"16":0.625},"thickness":0.625,"type":"ShellSection"})
+E07BW reimport changed.inp · 27 个节点 · 1 个体单元 · 4 个壳与膜单元 · S4/S8R/M3D4/C3D8/M3D3 · 0 个未指派
+E07BW Sections QJsonObject({"block":"SKIN","cae_section":true,"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","nodal_thickness":{"1":1,"2":1.25,"3":1.5,"4":1.75,"5":1.125,"6":1.125,"7":2.25,"8":1.125},"plies":[{"angle":0,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":true,"thickness":1.5,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BW Back QJsonObject({"block":"BACK","cae_section":true,"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","nodal_thickness":{"13":0.625,"14":0.875,"15":0.625,"16":0.625},"thickness":0.625,"type":"ShellSection"})
+E07BW Sections QJsonObject({"block":"SKIN","cae_section":true,"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","nodal_thickness":{"1":1,"2":1.25,"3":1.5,"4":1.75,"5":1.125,"6":1.125,"7":2.25,"8":1.125},"plies":[{"angle":0,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":true,"thickness":1.5,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BW Back QJsonObject({"block":"BACK","cae_section":true,"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","nodal_thickness":{"13":0.625,"14":0.875,"15":0.625,"16":0.625},"thickness":0.625,"type":"ShellSection"})
+2: E07BW PASS nodal field, NSET, interpolation, membrane, composite, shared conflict and missing nodes
+100% tests passed out of 1

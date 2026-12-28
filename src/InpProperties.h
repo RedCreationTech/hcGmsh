@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantMap>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -69,6 +70,8 @@ struct InpProperties {
     double thickness = 0;
     int points = 0;
     bool gauss = false, composite = false, symmetric = false;
+    bool nodal = false;
+    QVariantMap nodalValues;
     bool preintegrated = false;
     QString idealization = "NO_IDEALIZATION";
     QString layup;
@@ -106,6 +109,8 @@ struct InpProperties {
       } else if (gauss) {
         p["section_integration"] = "GAUSS";
       }
+      if (nodal)
+        p["nodal_thickness"] = nodalValues;
       if (thickness > 0)
         p["thickness"] = thickness;
       if (points)
@@ -113,6 +118,81 @@ struct InpProperties {
       return p;
     }
   };
+  struct ThicknessRow {
+    int line;
+    QStringList fields;
+  };
+  QList<ThicknessRow> thicknessRows;
+  // Resolve labels only after mesh parsing, so that NSETs, element order
+  // and midside nodes come from the same connectivity used by the viewport.
+  void bindThickness(const QMap<QString, QSet<int>> &sets,
+                     const QMap<int, QList<int>> &elements,
+                     const QMap<int, QList<double>> &nodes, bool assembly) {
+    if (std::none_of(sections.cbegin(), sections.cend(),
+                     [](const auto &s) { return s.nodal; }))
+      return;
+    auto require = [](bool ok, QString why) {
+      if (!ok)
+        throw std::runtime_error(why.toStdString());
+    };
+    require(!assembly, "装配中各实例的节点厚度需分部件导入");
+    QMap<int, double> values;
+    for (const auto &row : thicknessRows) {
+      const auto &f = row.fields;
+      const auto prefix = QString("第 %1 行 · 节点厚度 · ").arg(row.line);
+      auto labels = [&](QString field) {
+        QList<int> ids;
+        bool ok = false;
+        int id = field.toInt(&ok);
+        if (ok)
+          ids << id;
+        else {
+          ids = sets.value("N:" + field).values();
+          std::sort(ids.begin(), ids.end());
+        }
+        require(!ids.isEmpty(), prefix + "找不到节点集 " + field);
+        return ids;
+      };
+      auto put = [&](int id, double t) {
+        require(nodes.contains(id) && std::isfinite(t) && t > 0,
+                prefix + "节点不存在或厚度无效 " + QString::number(id));
+        values.insert(id, t);
+      };
+      const auto first = labels(f[0]);
+      if (f.size() == 2) {
+        const auto t = QString(f[1]).replace('D', 'E').toDouble();
+        for (int id : first)
+          put(id, t);
+      } else {
+        const auto last = labels(f[1]);
+        const int count = f[2].toInt(), inc = f[3].toInt();
+        require(count > 0 && count <= nodes.size() && inc != 0,
+                prefix + "请检查区间数和增量");
+        for (int i = 0; i < qMin(first.size(), last.size()); ++i) {
+          int a = first[i], b = last[i];
+          require(values.contains(a) && values.contains(b) &&
+                      a + qint64(inc) * count == b,
+                  prefix + "端点未定义或编号不连续");
+          const double start = values.value(a), stop = values.value(b);
+          for (int j = 1; j < count; ++j)
+            put(int(a + qint64(j) * inc),
+                start + (stop - start) * (double(j) / count));
+        }
+      }
+    }
+    for (auto &s : sections)
+      if (s.nodal) {
+        s.nodalValues.clear();
+        for (int elem : sets.value("E:" + s.set.toUpper())) {
+          for (int id : elements.value(elem)) {
+            require(values.contains(id),
+                    QString("%1 · 节点 %2 缺少厚度").arg(s.set).arg(id));
+            s.nodalValues[QString::number(id)] = values.value(id);
+          }
+        }
+        require(!s.nodalValues.empty(), "缺少节点厚度区域 " + s.set);
+      }
+  }
   QMap<QString, Elastic> materials;
   QList<Solid> sections;
   QString error, errorReason;
@@ -307,6 +387,7 @@ struct InpProperties {
     file.open(QIODevice::ReadOnly);
     QString part, current, card;
     int line = 0, startLine = 0;
+    bool generateThickness = false;
     bool pending = false;
     PlasticInput hardening;
     auto fail = [&](QString why) {
@@ -334,7 +415,8 @@ struct InpProperties {
         for (auto arg : args) {
           auto key = arg.section('=', 0, 0).trimmed().toUpper();
           if (card == "*PLASTIC" || card == "*CYCLICHARDENING" ||
-              card == "*SHELLSECTION" || card == "*SHELLGENERALSECTION")
+              card == "*SHELLSECTION" || card == "*MEMBRANESECTION" ||
+              card == "*SHELLGENERALSECTION")
             key.remove(' ');
           if (options.contains(key))
             return fail("重复选项 " + key);
@@ -344,7 +426,11 @@ struct InpProperties {
           part = options.value("NAME");
         if (card == "*ENDPART")
           part.clear();
-        if (card == "*MATERIAL") {
+        if (card == "*NODALTHICKNESS") {
+          generateThickness = options.contains("GENERATE");
+          if (!options.take("GENERATE").isEmpty() || !options.empty())
+            return fail("节点厚度只支持显式行或 GENERATE");
+        } else if (card == "*MATERIAL") {
           QString label = options.value("NAME");
           current = label.toUpper();
           if (options.size() != 1 || !name.match(label).hasMatch() ||
@@ -399,6 +485,11 @@ struct InpProperties {
             return fail("截面需要有效的单元集和部件名");
           options.remove("ELSET");
           Solid def{part, set, {}, line, {}};
+          if (card != "*SOLIDSECTION" && options.contains("NODALTHICKNESS")) {
+            if (!options.take("NODALTHICKNESS").isEmpty())
+              return fail("NODAL THICKNESS 不应带值");
+            def.nodal = true;
+          }
           def.preintegrated = general;
           if (general) {
             for (const auto &choice : shell_plies::idealizations()) {
@@ -438,6 +529,17 @@ struct InpProperties {
           current.clear();
         } else
           current.clear();
+        continue;
+      }
+      if (card == "*NODALTHICKNESS") {
+        auto f = raw.toUpper().split(',');
+        for (auto &x : f)
+          x = x.trimmed();
+        while (!f.empty() && f.last().isEmpty())
+          f.removeLast();
+        if (f.size() != (generateThickness ? 4 : 2) || f.contains(QString()))
+          return fail("请检查节点厚度的列数");
+        result.thicknessRows.append(ThicknessRow{line, f});
         continue;
       }
       if (card == "*SHELLSECTION" || card == "*MEMBRANESECTION" ||
@@ -486,6 +588,12 @@ struct InpProperties {
         while (!fields.empty() && fields.last().trimmed().isEmpty())
           fields.removeLast();
         bool ok = false;
+        if (s.nodal && fields.value(0).trimmed().isEmpty()) {
+          if (fields.empty())
+            fields.append("1");
+          else
+            fields[0] = "1";
+        }
         s.thickness = fields.value(0).toDouble(&ok);
         if (!ok || !std::isfinite(s.thickness) || s.thickness <= 0 ||
             fields.size() > (card == "*SHELLSECTION" ? 2 : 1))

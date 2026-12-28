@@ -171,6 +171,9 @@ QStringList FieldContext::validate(const QString& kind,
     if (!ok || !std::isfinite(initial)) missing << "initial_condition must be finite";
   } else if (kind == "Sections") {
     require_key("type");
+    QMap<int, double> nodeThickness;
+    auto thicknessIssue = shell_plies::mergeNodal(params, nodeThickness);
+    if (!thicknessIssue.isEmpty()) missing << thicknessIssue;
     if (!params.contains("plies")) {
       auto issue=shell_plies::methodError(params);
       if (!issue.isEmpty()) missing << issue;

@@ -419,13 +419,14 @@ class CaeInterchange {
                                     "*DENSITY",         "*ELASTIC",
                                     "*SOLIDSECTION",    "*STEP",
                                     "*SHELLSECTION",    "*SHELLGENERALSECTION",
-                                    "*MEMBRANESECTION", "*STATIC",
-                                    "*ENDSTEP",         "*BOUNDARY",
-                                    "*CLOAD",           "*DLOAD",
-                                    "*OUTPUT",          "*NODEOUTPUT",
-                                    "*ELEMENTOUTPUT",   "*SURFACE",
-                                    "*AMPLITUDE",       "*PLASTIC",
-                                    "*CYCLICHARDENING", "*RATEDEPENDENT"}
+                                    "*MEMBRANESECTION", "*NODALTHICKNESS",
+                                    "*STATIC",          "*ENDSTEP",
+                                    "*BOUNDARY",        "*CLOAD",
+                                    "*DLOAD",           "*OUTPUT",
+                                    "*NODEOUTPUT",      "*ELEMENTOUTPUT",
+                                    "*SURFACE",         "*AMPLITUDE",
+                                    "*PLASTIC",         "*CYCLICHARDENING",
+                                    "*RATEDEPENDENT"}
                             .contains(key))
               require(false,
                       "不支持 " + key +
@@ -768,11 +769,28 @@ public:
       return QString::number(v, 'g', QLocale::FloatingPointShortest);
     };
     QSet<QString> written;
+    QMap<int, double> nodal;
     for (const auto &section : currentSections) {
       const auto groups = section.value("block").toString().simplified().split(
           ' ', Qt::SkipEmptyParts);
       if (groups.isEmpty())
         continue;
+      const auto issue = shell_plies::mergeNodal(section, nodal);
+      require(issue.isEmpty(), issue);
+      const auto option = shell_plies::nodalOption(section);
+      if (!option.isEmpty()) {
+        auto field = section.value("nodal_thickness").toMap();
+        QSet<int> required;
+        for (const auto &group : groups)
+          for (int element : mesh.sets.value("E:" + group.toUpper()))
+            for (int node : mesh.elements.value(element))
+              required.insert(node);
+        for (int id : required)
+          require(field.contains(QString::number(id)),
+                  QString("节点 %1 缺少厚度，请重新编辑截面").arg(id));
+        require(required.size() == field.size(),
+                "节点厚度与当前指派不符，请重新编辑截面");
+      }
       const auto method = shell_plies::methodError(section);
       require(method.isEmpty(), method);
       const auto name = section.value("material").toString();
@@ -826,8 +844,8 @@ public:
         }
         if (shell_plies::before(section)) {
           out << "*Shell General Section, elset=" << group
-              << ", material=" << name << shell_plies::generalOption(section)
-              << "\n"
+              << ", material=" << name << option
+              << shell_plies::generalOption(section) << "\n"
               << number(section.value("thickness").toDouble()) << "\n";
           continue;
         }
@@ -835,7 +853,7 @@ public:
             << (section.value("section_integration") == "GAUSS"
                     ? ", section integration=GAUSS"
                     : "")
-            << ", material=" << name << "\n";
+            << ", material=" << name << option << "\n";
         if (family != "Solid")
           out << number(section.value("thickness").toDouble());
         if (family == "Shell")
@@ -843,6 +861,8 @@ public:
         out << (family == "Solid" ? ",\n" : "\n");
       }
     }
+    for (const auto &line : shell_plies::nodalCards(nodal))
+      out << line << "\n";
     out.flush();
     require(!written.isEmpty(), "没有生效的截面指派");
     QFile file(output);
@@ -858,6 +878,7 @@ public:
     require(parsed.materials.size() == written.size() && !parsed.sections.empty(),
             "材料与截面回读不完整");
     parsed.assign(mesh.sets, {}, mesh.elements.keys(), mesh.shellTypes);
+    parsed.bindThickness(mesh.sets, mesh.elements, mesh.xyz, false);
   }
   QStringList losses, parts;
   static QString digest(QString path) {
@@ -902,6 +923,14 @@ public:
           mesh.shellTypes[it.key().toInt()] = it.value().toString();
       }
       mesh.parse(file, !exporting, task);
+      if (!exporting && !model && properties.available()) {
+        try {
+          properties.bindThickness(mesh.sets, mesh.elements, mesh.xyz,
+                                   !mesh.instances.empty());
+        } catch (const std::runtime_error &e) {
+          properties.error = QString::fromUtf8(e.what());
+        }
+      }
       if (!exporting && !mesh.shellTypes.isEmpty()) {
         QJsonObject types;
         for (auto it = mesh.shellTypes.cbegin(); it != mesh.shellTypes.cend();
@@ -928,6 +957,8 @@ public:
         require(properties.error.isEmpty(), properties.error);
         assignment = properties.assign(mesh.sets, mesh.instances,
                                        mesh.elements.keys(), mesh.shellTypes);
+        properties.bindThickness(mesh.sets, mesh.elements, mesh.xyz,
+                                 !mesh.instances.empty());
         const int firstUnassigned = int(assignment.groups.size());
         mesh.partitionSurfaces(assignment);
         for (auto it = assignment.derived.cbegin();

@@ -104,7 +104,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool missingMixed = batchB == 57;
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
-  const bool beforeShell = batchB == 72;
+  const bool nodalShell = batchB == 73;
+  const bool beforeShell = batchB == 72 || nodalShell;
   const bool laminate = batchB == 71 || beforeShell;
   const bool mixedProps = batchB == 70 || laminate;
   const bool narrowPick = batchB == 68, equalDepth = batchB == 69;
@@ -131,7 +132,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -317,7 +318,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (beforeShell                   ? "E07BV"
+      qInfo().noquote() << (nodalShell                    ? "E07BW"
+                            : beforeShell                 ? "E07BV"
                             : laminate                    ? "E07BU"
                             : mixedProps                  ? "E07BT"
                             : finePick                    ? "E07BS"
@@ -2889,28 +2891,38 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         if (beforeShell)
           deck += "*Elset,elset=Back\n10\n*Shell "
                   "Section,elset=Back,material=Alloy\n0.625,7\n";
-        const auto batchName = beforeShell  ? "E07BV"
-                               : laminate   ? "E07BU"
-                               : mixedProps ? "E07BT"
-                               : finePick   ? "E07BS"
-                                            : "E07BR";
-        const auto fileName = QString(beforeShell  ? "Before.inp"
-                                      : laminate   ? "StackTest.inp"
-                                      : mixedProps ? "LaminateTest.inp"
-                                      : finePick   ? "Proximity.inp"
-                                                   : "Layers.inp");
+        if (nodalShell) {
+          deck.replace("composite,layup=Shield",
+                       "composite,layup=Shield,nodal thickness");
+          deck += "*Nset,nset=Mid\n5,6,7,8\n*Nodal "
+                  "Thickness\n1,1\n4,1.75\nMid,1.125\n*Nodal "
+                  "Thickness,generate\n1,4,3,1\n";
+        }
+        const auto batchName = nodalShell    ? "E07BW"
+                               : beforeShell ? "E07BV"
+                               : laminate    ? "E07BU"
+                               : mixedProps  ? "E07BT"
+                               : finePick    ? "E07BS"
+                                             : "E07BR";
+        const auto fileName = QString(nodalShell    ? "Taper.inp"
+                                      : beforeShell ? "Before.inp"
+                                      : laminate    ? "StackTest.inp"
+                                      : mixedProps  ? "LaminateTest.inp"
+                                      : finePick    ? "Proximity.inp"
+                                                    : "Layers.inp");
         QFile input(dir + "/" + fileName);
         check(input.open(QIODevice::WriteOnly) &&
                   input.write(deck) == deck.size(),
               "write Layers");
         input.close();
-        mark(beforeShell  ? "导入复合壳与均质壳，比较两种积分时机"
-             : laminate   ? "导入两层复合壳与相邻实体、膜单元"
-             : mixedProps ? "导入含实体、壳和膜截面的独立网格"
-             : narrowPick ? "导入含窄膜的试样，宽度为 0.05 个模型单位"
-             : equalDepth ? "导入两片等深壳膜和一片后层壳"
-             : layerPick  ? "导入三层重叠壳膜和被实体遮住的三角膜"
-                          : "打开同一份混合网格，进入单元法向指派");
+        mark(nodalShell    ? "导入节点集与插值定义的变厚度壳"
+             : beforeShell ? "导入复合壳与均质壳，比较两种积分时机"
+             : laminate    ? "导入两层复合壳与相邻实体、膜单元"
+             : mixedProps  ? "导入含实体、壳和膜截面的独立网格"
+             : narrowPick  ? "导入含窄膜的试样，宽度为 0.05 个模型单位"
+             : equalDepth  ? "导入两片等深壳膜和一片后层壳"
+             : layerPick   ? "导入三层重叠壳膜和被实体遮住的三角膜"
+                           : "打开同一份混合网格，进入单元法向指派");
         findChild<QAction *>("importModel")->trigger();
         wait(700);
         auto fileDialog =
@@ -2925,6 +2937,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                            : "核对三类指派和一个未指派单元，选择源单位");
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
+          if (nodalShell)
+            check(report.contains("节点厚度 1～1.75（8 个节点）"), report);
           check(report.contains(beforeShell ? "0 个未指派" : "1 个未指派") &&
                     report.contains("壳截面 Skin") &&
                     report.contains("膜截面 Film") &&
@@ -2964,6 +2978,20 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             qInfo().noquote() << batchName << "Back" << back;
             auto plies = skin["plies"].toArray();
             bool pre = points == 9;
+            if (nodalShell) {
+              auto field = skin["nodal_thickness"].toObject();
+              auto other = back.value("nodal_thickness").toObject();
+              check(field.size() == 8 && field["2"].toDouble() == 1.25 &&
+                        field["3"].toDouble() == 1.5 &&
+                        field["7"].toDouble() == (pre ? 2.25 : 1.125) &&
+                        field["8"].toDouble() == 1.125 &&
+                        (!pre ? !back.contains("nodal_thickness")
+                              : (other.size() == 4 &&
+                                 other["14"].toDouble() == .875 &&
+                                 other["15"].toDouble() == .625)) &&
+                        !film.contains("nodal_thickness"),
+                    "nodal section properties");
+            }
             check(plies.size() == 2 && skin["layup"] == "Shield" &&
                       skin["thickness"].toDouble() == (pre ? 1.5 : .75) &&
                       skin["symmetric"].toBool() == pre &&
@@ -3054,6 +3082,35 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             auto t = qobject_cast<QTableWidget *>(widget("plyTable"));
             auto rev = model_session_.revision();
             check(t && !t->isColumnHidden(3), "during points");
+            if (nodalShell) {
+              mark("编辑节点离散场，核对插值和四个中间节点");
+              check(combo("thicknessDistribution")->currentIndex() == 1,
+                    "nodal mode");
+              button("editThicknessField");
+              auto data =
+                  qobject_cast<QTableWidget *>(widget("nodalThicknessData"));
+              check(data && data->rowCount() == 8 &&
+                        data->item(6, 0)->text() == "7" &&
+                        data->item(6, 1)->text() == "1.125",
+                    "nodal rows");
+              wait(970);
+              mark("把七号节点厚度改为负值，检查错误定位");
+              data->item(6, 1)->setText("-1");
+              button("thicknessFieldOk");
+              check(data->currentRow() == 6 &&
+                        model_session_.revision() == rev &&
+                        qobject_cast<QLabel *>(widget("nodalThicknessError"))
+                            ->text()
+                            .contains("节点 7"),
+                    "negative thickness");
+              wait(950);
+              mark("改为 2.25，确认离散场，暂不提交截面");
+              data->item(6, 1)->setText("2.25");
+              wait(760);
+              button("thicknessFieldOk");
+              check(model_session_.revision() == rev, "premature field commit");
+              wait(720);
+            }
             mark("选择分析前，积分点列隐藏，复合壳有四种理想化");
             button("shellBefore");
             auto opts = combo("shellIdealization");
@@ -3069,11 +3126,29 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       t->item(1, 3)->text() == "3",
                   "restore rule");
             wait(1080);
-            mark("回到分析前，保留铺层均化，启用对称并确定");
+            mark(nodalShell ? "启用对称，检查七号节点的四层实际厚度"
+                            : "回到分析前，保留铺层均化，启用对称并确定");
             button("shellBefore");
             check(opts->currentData() == "SMEAR_ALL_LAYERS", "draft ideal");
             button("plySymmetric");
             wait(1010);
+            if (nodalShell) {
+              auto tabs =
+                  qobject_cast<QTabWidget *>(widget("compositeShellTabs"));
+              auto bar = tabs->tabBar();
+              click(bar, bar->tabRect(1).center());
+              wait(780);
+              select("stackThicknessNode", 7);
+              auto view = qobject_cast<QTableWidget *>(widget("plyStack"));
+              check(view && view->rowCount() == 4 &&
+                        view->item(0, 4)->text() == "1.125" &&
+                        view->item(0, 3)->text() == "0.75" &&
+                        view->item(1, 3)->text() == "0" &&
+                        view->item(2, 3)->text() == "-0.75" &&
+                        view->item(3, 3)->text() == "-1.125",
+                    "node 7 layer scaling");
+              wait(1250);
+            }
             button("sectionOk");
             wait(680);
             check(model_session_.revision() == rev + 1, "composite commit");
@@ -3083,6 +3158,23 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             wait(950);
             auto n = qobject_cast<QLineEdit *>(widget("sectionPoints"));
             check(n && n->text() == "7", "original back");
+            if (nodalShell) {
+              mark("均质壳从均匀切到节点分布，创建离散场");
+              select("thicknessDistribution", 1);
+              button("editThicknessField");
+              auto data =
+                  qobject_cast<QTableWidget *>(widget("nodalThicknessData"));
+              check(data && data->rowCount() == 4 &&
+                        data->item(1, 0)->text() == "14" &&
+                        data->item(1, 1)->text() == "0.625",
+                    "uniform to field");
+              wait(880);
+              mark("把十四号节点改为 0.875，另外三点不变");
+              data->item(1, 1)->setText("0.875");
+              wait(900);
+              button("thicknessFieldOk");
+              wait(640);
+            }
             mark("选择分析前，均质壳不提供铺层均化");
             button("shellBefore");
             opts = combo("shellIdealization");
@@ -3540,7 +3632,16 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(
               bytes.contains("21, 1, 4, 3, 2, 8, 7, 6, 5\n") &&
                   bytes.contains("50, 20, 21, 22, 23, 24, 25, 26, 27\n") &&
-                  (beforeShell
+                  (nodalShell
+                       ? bytes.contains("*Shell General Section, elset=SKIN, "
+                                        "composite, nodal thickness, SMEAR ALL "
+                                        "LAYERS, symmetric, layup=Shield") &&
+                             bytes.contains("material=Alloy, nodal thickness, "
+                                            "BENDING ONLY") &&
+                             bytes.count("*Nodal Thickness") == 1 &&
+                             bytes.contains("\n7, 2.25\n") &&
+                             bytes.contains("\n14, 0.875\n")
+                   : beforeShell
                        ? bytes.contains(
                              "*Shell General Section, elset=SKIN, composite, "
                              "SMEAR ALL LAYERS, symmetric, layup=Shield\n0.25, "
@@ -3580,7 +3681,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
           check(
-              report.contains(beforeShell ? "厚度 1.5" : "厚度 1.75") &&
+              (!nodalShell ||
+               (report.contains("节点厚度 1～2.25（8 个节点）") &&
+                report.contains("节点厚度 0.625～0.875（4 个节点）"))) &&
+                  report.contains(beforeShell ? "厚度 1.5" : "厚度 1.75") &&
                   (beforeShell ? report.contains(
                                      "4 层（对称） · 分析前积分 · 铺层均化") &&
                                      report.contains("分析前积分 · 仅弯曲")
@@ -3603,6 +3707,17 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       combo("shellIdealization")->currentData() ==
                           "SMEAR_ALL_LAYERS",
                   "reimport mode");
+            if (nodalShell) {
+              mark("重导后检查七号节点，再暂时切成均匀厚度");
+              button("editThicknessField");
+              auto data =
+                  qobject_cast<QTableWidget *>(widget("nodalThicknessData"));
+              check(data && data->item(6, 1)->text() == "2.25",
+                    "node 7 after reimport");
+              wait(700);
+              button("thicknessFieldOk");
+              select("thicknessDistribution", 0);
+            }
             mark("临时切换到分析过程中，取消后仍保留分析前设置");
             auto rev = model_session_.revision();
             button("shellDuring");
@@ -3611,6 +3726,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             wait(660);
             check(model_session_.revision() == rev, "cancel changed mode");
             verifySections(1.5, 9);
+            if (nodalShell) {
+              qInfo("E07BW PASS nodal fields, interpolation, conflict-free "
+                    "merge, reversal and reimport");
+              mcpCheck();
+              qInfo("part_ui_e07_nodal_thickness PASS");
+              return;
+            }
             qInfo("E07BV PASS method drafts, idealization, reversal, reopen "
                   "and reimport");
             mcpCheck();

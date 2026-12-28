@@ -2,6 +2,8 @@
 #include "ShellPlies.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -10,8 +12,11 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <algorithm>
+#include <functional>
 
 namespace gmp {
 // The method is outside the Basic tab. Keep the two drafts while the
@@ -43,9 +48,115 @@ public:
     }
   }
 };
+// The field belongs to the section draft. Accepting the field dialog
+// must not modify the document until the outer section is committed.
+class NodalThicknessEditor final : public QWidget {
+  QVariantMap draft;
+  QPushButton *edit = new QPushButton;
+  void updateLabel() {
+    edit->setText(
+        draft.empty()
+            ? "创建离散场…"
+            : QString("编辑离散场 (D) · %1 个节点…").arg(draft.size()));
+  }
+
+public:
+  QComboBox *mode = new QComboBox;
+  NodalThicknessEditor(const QVariantMap &original,
+                       std::function<QList<int>()> domain)
+      : draft(original.value("nodal_thickness").toMap()) {
+    auto line = new QHBoxLayout(this);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->addWidget(mode);
+    line->addWidget(edit);
+    mode->addItems({"均匀", "节点分布"});
+    mode->setObjectName("thicknessDistribution");
+    edit->setObjectName("editThicknessField");
+    edit->setAutoDefault(false);
+    mode->setCurrentIndex(!draft.empty());
+    edit->setVisible(nodal());
+    updateLabel();
+    connect(mode, &QComboBox::currentIndexChanged, this, [this] {
+      edit->setVisible(nodal());
+      window()->adjustSize();
+    });
+    connect(edit, &QPushButton::clicked, this, [this, domain, original] {
+      auto ids = domain();
+      if (ids.empty())
+        for (const auto &key : draft.keys())
+          ids << key.toInt();
+      std::sort(ids.begin(), ids.end());
+      auto dialog = new QDialog(this);
+      dialog->setAttribute(Qt::WA_DeleteOnClose);
+      dialog->setWindowTitle("编辑离散场");
+      auto f = new QFormLayout(dialog);
+      f->addRow("位置", new QLabel("节点"));
+      f->addRow("数据类型", new QLabel("标量 · 总厚度"));
+      auto table = new QTableWidget(ids.size(), 2);
+      table->setObjectName("nodalThicknessData");
+      table->setHorizontalHeaderLabels({"节点编号", "厚度"});
+      table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+      table->verticalHeader()->hide();
+      table->setMinimumSize(335, 245);
+      auto uniform = window()->findChild<QLineEdit *>("sectionSize");
+      for (int i = 0; i < ids.size(); ++i) {
+        auto key = QString::number(ids[i]);
+        auto label = new QTableWidgetItem(key);
+        label->setFlags(label->flags() & ~Qt::ItemIsEditable);
+        table->setItem(i, 0, label);
+        auto value = draft.value(
+            key, uniform ? uniform->text()
+                         : original.value("thickness", 1).toString());
+        table->setItem(i, 1, new QTableWidgetItem(value.toString()));
+      }
+      f->addRow(table);
+      auto note = new QLabel;
+      note->setStyleSheet("color:#ad341a");
+      note->setObjectName("nodalThicknessError");
+      f->addRow(note);
+      auto buttons =
+          new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+      auto ok = buttons->button(QDialogButtonBox::Ok);
+      ok->setObjectName("thicknessFieldOk");
+      ok->setText("确定");
+      buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+      if (ids.empty()) {
+        note->setText("请先将截面指派到已导入的壳或膜网格。");
+        ok->setEnabled(false);
+      }
+      f->addRow(buttons);
+      connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+      connect(buttons, &QDialogButtonBox::accepted, dialog,
+              [this, dialog, table, note] {
+                QVariantMap next;
+                for (int i = 0; i < table->rowCount(); ++i) {
+                  const auto key = table->item(i, 0)->text();
+                  double value = table->item(i, 1)->text().toDouble();
+                  if (!(value > 0) || !std::isfinite(value)) {
+                    table->setCurrentCell(i, 1);
+                    table->setFocus();
+                    note->setText("节点 " + key + " 的厚度必须为有限正数");
+                    return;
+                  }
+                  next[key] = value;
+                }
+                draft = next;
+                updateLabel();
+                dialog->accept();
+              });
+      dialog->open();
+    });
+  }
+  bool nodal() const { return mode->currentIndex() == 1; }
+  void apply(QVariantMap &values) const {
+    if (nodal())
+      values["nodal_thickness"] = draft;
+  }
+};
 class CompositeShellEditor final : public QTabWidget {
   QTableWidget *table = new QTableWidget(0, 5);
   QTableWidget *preview = new QTableWidget(0, 5);
+  QComboBox *location = new QComboBox;
   QLineEdit *layup = new QLineEdit;
   QCheckBox *sym = new QCheckBox("对称铺层");
   QRadioButton *gauss = new QRadioButton("高斯");
@@ -54,6 +165,7 @@ class CompositeShellEditor final : public QTabWidget {
   bool changing = false;
   QString lastIssue;
   ShellIntegrationMethod *method;
+  NodalThicknessEditor *distribution;
 
   void insert(int i, QVariantMap p = {}) {
     changing = true;
@@ -98,20 +210,26 @@ class CompositeShellEditor final : public QTabWidget {
     lastIssue = why;
     setTabEnabled(1, why.isEmpty());
     const int count = int(plies.size()) * (sym->isChecked() ? 2 : 1);
-    status->setText(
-        why.isEmpty()
-            ? QString("%1 层    总厚度 %2").arg(count).arg(total, 0, 'g', 12)
-            : why);
+    status->setText(why.isEmpty()
+                        ? QString(distribution->nodal()
+                                      ? "%1 层    基准总厚 %2 · 按节点等比缩放"
+                                      : "%1 层    总厚度 %2")
+                              .arg(count)
+                              .arg(total, 0, 'g', 12)
+                        : why);
     status->setStyleSheet(why.isEmpty() ? "color:#12664f" : "color:#ab381c");
     preview->setRowCount(0);
-    if (!why.isEmpty() || currentWidget() != preview)
+    if (!why.isEmpty() || currentIndex() != 1)
       return;
-    double z = -total / 2;
+    const double height = location->currentIndex() > 0
+                              ? location->currentData().toDouble()
+                              : total;
+    double z = -height / 2;
     preview->setRowCount(count);
     for (int i = 0; i < count; ++i) {
       bool mirrored = i >= plies.size();
       auto ply = plies[mirrored ? count - 1 - i : i].toMap();
-      const double top = z + ply["thickness"].toDouble();
+      const double top = z + (ply["thickness"].toDouble() / total) * height;
       int row = count - 1 - i, col = 0;
       auto label = ply["name"].toString();
       if (label.isEmpty())
@@ -132,14 +250,18 @@ class CompositeShellEditor final : public QTabWidget {
 
 public:
   CompositeShellEditor(QStringList names, const QVariantMap &original,
-                       const QString &title, ShellIntegrationMethod *mode)
-      : materials(names), method(mode) {
+                       const QString &title, ShellIntegrationMethod *mode,
+                       NodalThicknessEditor *field)
+      : materials(names), method(mode), distribution(field) {
     setObjectName("compositeShellTabs");
     auto page = new QWidget;
     auto f = new QFormLayout(page);
     layup->setObjectName("shellLayupName");
     layup->setText(original.value("layup", title).toString());
     f->addRow("铺层名称", layup);
+    f->addRow("壳厚度", distribution);
+    connect(distribution->mode, &QComboBox::currentIndexChanged, this,
+            [this] { refresh(); });
     auto switches = new QHBoxLayout;
     auto controls = new QWidget;
     auto rule = new QHBoxLayout(controls);
@@ -210,7 +332,12 @@ public:
     actions->addWidget(status);
     f->addRow(actions);
     addTab(page, "基本");
-    addTab(preview, "铺层堆叠");
+    auto stack = new QWidget;
+    auto list = new QVBoxLayout(stack);
+    location->setObjectName("stackThicknessNode");
+    list->addWidget(location);
+    list->addWidget(preview);
+    addTab(stack, "铺层堆叠");
     sym->setChecked(original.value("symmetric").toBool());
     (original.value("section_integration") == "GAUSS" ? gauss : simpson)
         ->setChecked(true);
@@ -223,7 +350,27 @@ public:
       refresh();
     connect(method->before, &QRadioButton::toggled, this, sync);
     sync(method->before->isChecked());
-    connect(this, &QTabWidget::currentChanged, this, [this] { refresh(); });
+    connect(this, &QTabWidget::currentChanged, this, [this](int index) {
+      if (index == 1) {
+        const QSignalBlocker guard(location);
+        location->clear();
+        auto field = values().value("nodal_thickness").toMap();
+        location->setVisible(!field.empty());
+        location->addItem("基准铺层");
+        QList<int> ids;
+        for (auto it = field.cbegin(); it != field.cend(); ++it)
+          ids << it.key().toInt();
+        std::sort(ids.begin(), ids.end());
+        for (int id : ids) {
+          const auto t = field.value(QString::number(id)).toDouble();
+          location->addItem(
+              QString("节点 %1 · 总厚度 %2").arg(id).arg(t, 0, 'g', 12), t);
+        }
+      }
+      refresh();
+    });
+    connect(location, &QComboBox::currentIndexChanged, this,
+            [this] { refresh(); });
     connect(table, &QTableWidget::cellChanged, this, [this] { refresh(); });
     connect(sym, &QCheckBox::toggled, this, [this] { refresh(); });
     connect(layup, &QLineEdit::textChanged, this, [this] { refresh(); });
@@ -264,6 +411,7 @@ public:
                        {"symmetric", sym->isChecked()},
                        {"layup", layup->text().trimmed()}};
     method->apply(result);
+    distribution->apply(result);
     if (!method->before->isChecked())
       result["section_integration"] = gauss->isChecked() ? "GAUSS" : "SIMPSON";
     return result;

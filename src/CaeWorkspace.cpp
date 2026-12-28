@@ -6529,9 +6529,21 @@ class CaeWorkspace : public QObject {
                      QString(" · 第 %1 行 · %2")
                          .arg(section.sourceLine)
                          .arg(section.label);
-        if (section.thickness > 0)
+        if (section.nodal) {
+          double lo = std::numeric_limits<double>::max(), hi = 0;
+          for (const auto &t : section.nodalValues) {
+            lo = qMin(lo, t.toDouble());
+            hi = qMax(hi, t.toDouble());
+          }
+          lines.last() += QString(" · 节点厚度 %1～%2（%3 个节点）")
+                              .arg(lo)
+                              .arg(hi)
+                              .arg(section.nodalValues.size());
+        }
+        if (section.thickness > 0 && (!section.nodal || section.composite))
           lines.last() +=
-              QString(" · 厚度 %1").arg(section.thickness, 0, 'g', 15);
+              QString(section.nodal ? " · 铺层基准厚度 %1" : " · 厚度 %1")
+                  .arg(section.thickness, 0, 'g', 15);
         if (section.composite)
           lines.last() +=
               QString(" · %1 层%2 · %3")
@@ -6557,6 +6569,9 @@ class CaeWorkspace : public QObject {
                      .arg(source->assignment.overlapElements);
       lines << props.plasticSummary();
       auto ignored = source->losses;
+      for (const auto &section : props.sections)
+        if (section.nodal)
+          ignored.removeAll("*NODALTHICKNESS");
       ignored.removeAll("*PLASTIC");
       ignored.removeAll("*CYCLICHARDENING");
       ignored.removeAll("*RATEDEPENDENT");

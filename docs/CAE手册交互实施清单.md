@@ -124,6 +124,7 @@
 | A118 | P1 [输入文件导入模型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-impinputfiles.htm) · [壳](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-shellsection.htm) · [膜](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-membranesection.htm) | 在属性模块编辑导入的均质截面，按单元族验证区域，保留未指派单元。 | [E07BT](p0-e07bt/verification.md) 已验常厚度、辛普森奇数积分点、法向反转与 INP 往返，双端实机待验 |
 | A119 | P1 [复合壳创建](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectioncompositeshellcreate.htm) · [基本页](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectioncompositeshellbasic.htm) | 从底面逐层输入厚度、材料、方向角、积分点和名称。对称时追加全部输入层的反序。 | [E07BU](p0-e07bu/verification.md) 已验右键插入、对称层表和 INP 往返，实机与预积分待验 |
 | A120 | P1 [分析前积分选项](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectioncompositeshellbasic.htm) · [通用壳截面卡](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-shellgeneralsection.htm) | 分析前积分隐藏积分点，铺层均化只用于复合壳。重开时保留理想化设置。 | [E07BV](p0-e07bv/verification.md) 已验切换、取消与 INP 往返，实机与刚度实算待验 |
+| A121 | P1 [壳厚度分布](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectionhomogeneousshellbasic.htm) · [节点厚度卡](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-nodalthickness.htm) | 壳厚度选择节点分布，创建或编辑节点标量离散场，复合壳按比例缩放。 | [E07BW](p0-e07bw/verification.md) 已验局部场与 INP 往返，通用场管理与双端待验 |
 
 ## 后续核验范围
 

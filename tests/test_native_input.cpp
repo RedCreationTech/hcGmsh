@@ -1904,6 +1904,58 @@ int main(int argc, char** argv) {
     CHECK(hom.error.isEmpty() && hom.sections[0].points == 0 &&
           hom.sections[0].idealization == "MEMBRANE" &&
           !hom.sections[0].composite);
+    {
+      const QMap<QString, QSet<int>> sets{{"E:S", {4}}, {"N:TIP", {5, 6}}};
+      const QMap<int, QList<int>> cells{{4, {1, 2, 3, 4, 5, 6}}};
+      QMap<int, QList<double>> nodes;
+      for (int i = 1; i <= 6; ++i)
+        nodes[i] = {double(i), 0., 0.};
+      auto bind = [&](QByteArray input) {
+        auto p = InpProperties::read(m + input);
+        if (!p.error.isEmpty())
+          throw std::runtime_error(p.error.toStdString());
+        p.bindThickness(sets, cells, nodes, false);
+        return p.sections.first().parameters("A", "S");
+      };
+      const QByteArray field =
+          "*Nodal Thickness\n1,0.5\n4,2\nTip,1.25D0\n*Nodal "
+          "Thickness,generate\n1,4,3,1\n";
+      const QByteArray header =
+          "*Shell Section, elset=S, material=A, nodal thickness\n,7\n";
+      auto h = bind(header + field);
+      auto values = h.value("nodal_thickness").toMap();
+      CHECK(values.size() == 6 && values["3"].toDouble() == 1.5 &&
+            values["5"].toDouble() == 1.25 &&
+            h["integration_points"].toInt() == 7);
+      auto membrane = bind(
+          "*Membrane Section,elset=S,material=A,nodal thickness\n,\n" + field);
+      auto layered = bind(
+          general + "composite,nodal thickness\n0.125,,A\n0.375,,A\n" + field);
+      QMap<int, double> map;
+      CHECK(shell_plies::mergeNodal(h, map).isEmpty() &&
+            shell_plies::mergeNodal(membrane, map).isEmpty() &&
+            shell_plies::mergeNodal(layered, map).isEmpty());
+      auto exported =
+          shell_plies::keywords(layered, "S") + shell_plies::nodalCards(map);
+      CHECK(bind(exported.join("\n").toUtf8()) == layered && map.size() == 6);
+      h["nodal_thickness"] = QVariantMap{{"4", 1.}};
+      CHECK(!shell_plies::mergeNodal(h, map).isEmpty());
+      for (auto bad :
+           {"", "*Nodal Thickness\n1,0\n", "*Nodal Thickness\n1,-1\n",
+            "*Nodal Thickness\n1,1\n2,1\n3,1\n4,1\n5,1\n",
+            "*Nodal Thickness\nmissing,1\n",
+            "*Nodal Thickness,generate\n1,4,3,1\n"}) {
+        bool rejected = false;
+        try {
+          bind(header + bad);
+        } catch (const std::runtime_error &) {
+          rejected = true;
+        }
+        CHECK(rejected);
+      }
+      qInfo("E07BW PASS nodal field, NSET, interpolation, membrane, composite, "
+            "shared conflict and missing nodes");
+    }
     qInfo("E07BV PASS general shell, four idealizations, reserved column and "
           "incompatible options");
     qInfo("E07BU PASS ordered layers, symmetry, materials, names, integration "

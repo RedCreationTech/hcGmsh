@@ -231,6 +231,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 193 | [E07BT 复测](p0-e07bt/verification.md) · [初始](p0-e07bt/LaminateTest.inp) · [修改后](p0-e07bt/changed.inp) · [00:00.00～00:41.05](p0-e07bt/index.html#E07BT-01) | 选择 MPa 和 t/mm³。修改壳厚和积分点，验证偶数拦截，反转 21 后重开。双端导入核对膜厚、实体材料、未指派壳和单元连接。 |
 | 194 | [E07BU 复测](p0-e07bu/verification.md) · [初始](p0-e07bu/StackTest.inp) · [修改后](p0-e07bu/changed.inp) · [00:00.00～00:51.70](p0-e07bu/index.html#E07BU-01) | 复合壳右键插入第三层，辛普森 4 点拦截。切高斯、对称，检查 6 层总厚 1.75、方向及重导，取消创建。 |
 | 195 | [E07BV 复测](p0-e07bv/verification.md) · [初始](p0-e07bv/Before.inp) · [修改后](p0-e07bv/changed.inp) · [00:00.00～00:56.05](p0-e07bv/index.html#E07BV-01) | 两种壳分别改分析前积分。复合壳启用铺层均化、对称，均质壳仅弯曲。反转 21，核对重开、导出重导和取消。 |
+| 196 | [E07BW 复测](p0-e07bw/verification.md) · [初始](p0-e07bw/Taper.inp) · [修改后](p0-e07bw/changed.inp) · [00:00.00～01:13.45](p0-e07bw/index.html#E07BW-01) | 编辑壳节点分布，核对第 7 点厚度 2.25、四层边界、第 14 点 0.875，反转 21 后重开和重导。 |
 
 ## 3　交付记录
 
@@ -238,4 +239,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～195 逐行复制 | | | | 待验 |
+| 01～196 逐行复制 | | | | 待验 |
