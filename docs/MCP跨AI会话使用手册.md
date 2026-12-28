@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AO · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AP · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -11,6 +11,10 @@
 <a id="start"></a>
 
 ## 换到另一个 AI 时，先判断能做什么
+
+**希望 AI 像人工一样留下可编辑的草图和特征**　先检查客户端的工具清单里有 `cae_sketch_draw`、`cae_sketch_edit`、`cae_part_extrude`，再用 `cae_session_get` 确认当前工程和能力。只有 47 项且缺少上述工具时，先核对客户端实际启动的 `gmp_mcp.exe` 路径，与桌面程序一起换成同一新版，重启 MCP 连接并刷新工具清单。不要自动切换成试件模板。可直接参考[狗骨头绘图参数](p0-e07ad/dogbone.json)和[分步演示](p0-e07ad/index.html)。
+
+原生接口把坐标、图元和约束交给桌面的草图及特征逻辑，不需要逐次模拟鼠标点击。OpenCASCADE 构造实体，软件自带的 Gmsh 库生成预览网格和物理组。独立试件模板 `create_specimen_simulation` 则按参数生成几何脚本，调用外部 Gmsh 程序划网格，不会在当前模型树加入可编辑的草图和拉伸特征。
 
 | 新会话的条件 | 第一步 | 可以报告的结果 |
 |---|---|---|
@@ -409,7 +413,7 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 
 | 工具 | 业务参数 | 返回和限制 |
 |---|---|---|
-| `cae_part_revolve` | `name`、闭合截面 `sketch_id`、有符号角度 `angle_deg` | 绕 XY 草图中的构造线，多条时传 axis_entity_id，无构造线时 MCP 默认绕正 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。无螺距。 |
+| `cae_part_revolve` | `name`、闭合截面 `sketch_id`、有符号角度 `angle_deg` | 绕 XY 草图中的构造线，多条时传 axis_entity_id，无构造线时 MCP 默认绕正 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。指定正螺距 `pitch` 时可超过一圈，另可传 `flip_pitch`、`normal_to_path`。 |
 | `cae_part_sweep` | `name`、闭合截面 `sketch_id`、另一张路径草图 `path_id` | 沿单条连续、有方向的开放 XY 路径扫掠。截面原点在路径起点，局部 X 为全局正 Z，局部 Y 由起点切线叉乘全局正 Z 得到。 |
 
 1. 用 `cae_sketch_draw` 分别提交 path 与 profile，记录两个返回的草图编号。核对路径两个开放端点，截面两个闭环。
@@ -444,6 +448,14 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 4. 用 `cae_sketch_edit` 的 replace 替换水平构造线，geometry 取示例 move。保持 `regenerate=true`，用 `dry_run=true` 预演。核对所有关联部件，只有水平件体积应改变。正式提交需新请求号和最新版本。将 cross 用作 geometry 会使水平轴穿过小圆，应整体回滚。
 
 [桌面选轴与 MCP 演示](p0-e07ao/index.html) · [逐项验算](p0-e07ao/verification.md)
+
+### 在当前工程创建带螺距的基本旋转实体
+
+> 检查会话、当前模型和写权限。用同一张 XY 草图画过原点的正 Y 构造线和圆心 (10,0)、半径 2 mm 的圆。创建两件，每转平移 12 mm。第一件旋转 −450°，沿正轴平移，截面保持与轴平行。第二件旋转 +450°，沿负轴平移，截面垂直路径。核对两件的轴向总平移分别为 +15 和 −15 mm，再预演将圆心移到 (12,0)。不要保存或提交求解。
+
+1. 在 `tools/list` 中检查 `cae_part_revolve` 的三个新可选字段。读取[示例](p0-e07ap/pitch.json)，用 profile 调用 `cae_sketch_draw`。分别将 parallel、normal 加上返回的 `sketch_id` 调用 `cae_part_revolve`。每次写入都补齐会话、工程、最新模型版本和新请求号。
+2. `pitch` 指每转的轴向距离，单位毫米，范围 0.000001～10⁹。指定后转角绝对值上限为 36000°，这是本软件的输入上限。负角只反转旋转方向。设 `flip_pitch=true` 可单独反转平移。回执的 `axial_travel` 为带符号的总平移。设 `normal_to_path=true` 使截面垂直于螺旋路径，默认保持与轴平行。不平移时省略三个字段。
+3. `cae_model_read` 核对特征 params，再取实际圆编号，用 move 替换圆，调用 `cae_sketch_edit` 时指定 `regenerate=true` 和 `dry_run=true`。预期两件一起重建，工程不变。截面跨轴、接触轴或相邻圈重叠时应修正轮廓或螺距。见[演示](p0-e07ap/index.html)与[验算](p0-e07ap/verification.md)。
 
 **AI 绘制后，桌面改尺寸，再交回 AI**
 

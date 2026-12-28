@@ -7,6 +7,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <vector>
 
 namespace gmp {
@@ -35,18 +36,29 @@ struct FeatureResult {
   QString brep_path;         // brep_out_path 非空且写盘成功时回显
 };
 
+struct RevolutionPitch {
+  double advance = 0.;  // signed axial travel per full turn, independent of rotation direction
+  bool normal = false;
+  static RevolutionPitch from(const QVariantMap& params) {
+    return {params.value("pitch").toDouble() * (params.value("flip_pitch").toBool() ? -1 : 1),
+            params.value("normal_to_path").toBool()};
+  }
+};
+
 // Return per-solid loop identities only when the saved geometry matches the
 // original sketch. IDs remain stable across moves and changes to dimensions.
 QStringList profile_cell_keys(const SketchDocument& doc, const QString& operation,
                               double distance, const QString& brep_path,
-                              const SketchDocument* path = nullptr, int axis_id = 0);
+                              const SketchDocument* path = nullptr, int axis_id = 0,
+                              RevolutionPitch pitch = {});
 
 // 拉伸: 沿 +Z 拉 distance (负值则反向)
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
                              const QString& brep_out_path = QString());
 // 旋转: 绕草图有向构造线（省略时绕 Y 轴） 转 angle_deg 度
 FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
-                             const QString& brep_out_path = QString(), int axis_id = 0);
+                             const QString& brep_out_path = QString(), int axis_id = 0,
+                             RevolutionPitch pitch = {});
 FeatureResult point_feature(double x, double y, double z, const QString& path);
 FeatureResult sweep_section(const SketchDocument& profile, const SketchDocument& path,
                             bool solid, const QString& brep);

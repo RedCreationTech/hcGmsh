@@ -39,6 +39,8 @@
 #include <QTreeWidget>
 #include <stdexcept>
 #ifdef GMP_ENABLE_GMSH_GUI
+#include <BRepAdaptor_Surface.hxx>
+#include <TopoDS.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
@@ -91,7 +93,8 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const int deadline = (lineage || desktop || mode == NativeTour::ProfileForms) ? 125000 : 30000;
+    const bool rebuild = lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
+    const int deadline = rebuild ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
     auto response = QJsonDocument::fromJson(server.readLine()).object();
@@ -111,7 +114,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -159,6 +162,222 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::Pitch) {
+      QFile file(":/examples/mcp/pitch.json");
+      check(file.open(QIODevice::ReadOnly), "missing pitch inputs");
+      const auto data = QJsonDocument::fromJson(file.readAll()).object();
+      const QString turn = "cae_part_revolve";
+      auto read = [&](QString id) {
+        auto args = scope;
+        args["object_id"] = id;
+        auto rows = call("cae_model_read", args)["objects"].toArray();
+        check(rows.size() == 1 && rows.first().toObject()["object_id"] == id, "lost " + id);
+        return rows.first().toObject()["params"].toObject();
+      };
+      auto verify = [&](QJsonObject receipt, double angle, double travel, bool normal, double radius) {
+        const auto part = read(receipt["part_id"].toString());
+        const auto feature = read(receipt["feature_id"].toString());
+        check(feature["distance"] == angle && feature["pitch"] == 12 &&
+                  feature["flip_pitch"].toBool() == (travel < 0) &&
+                  feature["normal_to_path"].toBool() == normal &&
+                  part["brep"] == feature["brep"], "lost revolution parameters");
+#ifdef GMP_ENABLE_GMSH_GUI
+        BRep_Builder builder;
+        TopoDS_Shape body;
+        check(BRepTools::Read(body, part["brep"].toString().toUtf8().constData(), builder),
+              "missing helical BREP");
+        const double pi = std::acos(-1.), theta = pi * angle / 180.;
+        const double length = std::hypot(radius * theta, normal ? travel : 0.);
+        GProp_GProps props;
+        BRepGProp::VolumeProperties(body, props, 1.e-8);
+        const double volume = 4 * pi * length;
+        qInfo("E07AP BREP angle %g axial %g normal %d volume %.9f expected %.9f",
+              angle, travel, int(normal), props.Mass(), volume);
+        check(std::abs(props.Mass() - volume) < volume * 1.e-5, "helical volume mismatch");
+        const gp_Pnt end(radius * std::cos(theta), travel, -radius * std::sin(theta));
+        int startCaps = 0, endCaps = 0;
+        for (TopExp_Explorer it(body, TopAbs_FACE); it.More(); it.Next()) {
+          BRepAdaptor_Surface s(TopoDS::Face(it.Current()));
+          if (s.GetType() != GeomAbs_Plane) continue;
+          GProp_GProps cap;
+          BRepGProp::SurfaceProperties(it.Current(), cap);
+          const auto center = cap.CentreOfMass();
+          if (center.Distance(gp_Pnt(radius, 0, 0)) < 1.e-5) ++startCaps;
+          if (center.Distance(end) < 1.e-5) ++endCaps;
+          const auto n = s.Plane().Axis().Direction();
+          const double a = center.Distance(end) < 1.e-5 ? theta : 0.;
+          gp_Dir tangent(-radius*theta*std::sin(a), normal ? travel : 0., -radius*theta*std::cos(a));
+          check(std::abs(n.Dot(tangent)) > 1. - 1.e-7, "wrong end plane orientation");
+        }
+        check(startCaps == 1 && endCaps == 1, "wrong end positions");
+        qInfo("E07AP PASS %.0f deg, travel %g, normal %d, radius %g, two caps, volume %.7f",
+              angle, travel, int(normal), radius, props.Mass());
+#endif
+      };
+      mark("接口绘制竖直构造线和半径两毫米的圆");
+      auto profile = write(draw, data["profile"].toObject());
+      const auto sid = profile["sketch_id"];
+      check(profile["closed_loops"] == 1, "missing pitch loop");
+      viewer_->set_sketch_size(42);
+      hold(3400);
+      auto args = data["parallel"].toObject();
+      args["sketch_id"] = sid;
+      mark("反转四百五十度，沿正轴前进十五毫米");
+      auto parallel = write(turn, args);
+      check(parallel["axial_travel"] == 15, "rotation changed axial direction");
+      verify(parallel, -450, 15, false, 10);
+      hold(3200);
+      mark("反转平移并使端面垂直于路径，核对体积");
+      args = data["normal"].toObject();
+      args["sketch_id"] = sid;
+      auto normal = write(turn, args);
+      check(normal["axial_travel"] == -15, "wrong negative travel");
+      verify(normal, 450, -15, true, 10);
+      hold(3400);
+      auto snapshot = [&] {
+        return QJsonObject{{"revision", call("cae_session_get", {})["model_revision"]},
+                           {"objects", call("cae_model_read", scope)["objects"]},
+                           {"mesh", viewer_->current_file()}, {"dirty", project_dirty_},
+                           {"files", QJsonArray::fromStringList(
+                               QDir(QFileInfo(project_path_).dir().filePath("features")).entryList(QDir::Files))}};
+      };
+      mark("拒绝圈间重叠、非法螺距和无平移的超限转角");
+      auto original = snapshot();
+      args["name"] = "Invalid";
+      args["pitch"] = 1.;
+      write(turn, args, "REVOLUTION_FAILED");
+      args.remove("normal_to_path");
+      write(turn, args, "REVOLUTION_FAILED");
+      for (auto bad : {0., -1.}) {
+        args["pitch"] = bad;
+        write(turn, args, "INVALID_FIELD");
+      }
+      args.remove("pitch");
+      write(turn, args, "INVALID_FIELD");
+      args.remove("flip_pitch");
+      write(turn, args, "INVALID_FIELD");
+      check(original == snapshot(), "invalid pitch changed project");
+      hold(3100);
+      mark("保存再打开，核对两件的方向和端面");
+      check(save_project(project_path_) && load_project(project_path_), "reopen pitch");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      allow_model_writes_->setChecked(true);
+      verify(parallel, -450, 15, false, 10);
+      verify(normal, 450, -15, true, 10);
+      hold(3200);
+      auto change = [&](QString which, bool preview, QString expected = {}) {
+        QJsonObject op{{"op","replace"},{"entity_id",2},{"geometry",data[which]}};
+        return write("cae_sketch_edit", {{"sketch_id",sid},{"operations",QJsonArray{op}},
+                                         {"regenerate",true},{"dry_run",preview}}, expected);
+      };
+      mark("尝试把圆移过旋转轴，检查两件均已回滚");
+      original = snapshot();
+      change("cross",false,"REGENERATION_FAILED");
+      check(original == snapshot(), "crossing axis changed project");
+      hold(3100);
+      mark("预演再移动圆心，两件一起重建并保留螺距");
+      check(change("move",true)["regeneration"].toArray().size() == 2 &&
+                original == snapshot(), "pitch preview mutated project");
+      change("move",false);
+      verify(parallel, -450, 15, false, 12);
+      verify(normal, 450, -15, true, 12);
+      hold(3400);
+      mark("桌面新建基本旋转，绘制圆并完成草图");
+      start_part_sketch("Spring", {{"modeling_space","3D"},{"part_type","Deformable"},
+                        {"base_operation","Revolve"},{"base_shape","Solid"},{"approximate_size",60.}}, {});
+      flush();
+      auto button = [&](QString name) {
+        auto b = findChild<QAbstractButton *>(name);
+        check(b && b->isVisible(), "missing button " + name);
+        pointer = mapFromGlobal(b->mapToGlobal(b->rect().center()));
+        b->click();
+        flush();
+      };
+      button("stageTool_sketch-circle");
+      for (auto point : {"10,0","12,0"}) {
+        auto input = findChild<QLineEdit *>("sketchCoordinates");
+        check(input && input->isVisible(), "missing coordinates");
+        input->setText(point);
+        hold(700);
+        emit input->returnPressed();
+        flush();
+      }
+      hold(2000);
+      bool dialogOk = false;
+      auto configure = [&](bool editing) {
+        dialogOk = false;
+        QTimer::singleShot(100, this, [&, editing] {
+          auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+          if (!dialog) return;
+          auto angle = dialog->findChild<QDoubleSpinBox *>("extrudeDepth");
+          auto include = dialog->findChild<QCheckBox *>("includeTranslation");
+          auto pitch = dialog->findChild<QDoubleSpinBox *>("revolvePitch");
+          auto flip = dialog->findChild<QCheckBox *>("featureFlip");
+          auto reverse = dialog->findChild<QCheckBox *>("flipPitch");
+          auto normalToPath = dialog->findChild<QCheckBox *>("normalToPath");
+          auto regen = dialog->findChild<QCheckBox *>("featureRegenerate");
+          auto buttons = dialog->findChild<QDialogButtonBox *>();
+          if (!angle || !include || !pitch || !flip || !reverse || !normalToPath || !buttons ||
+              (editing && !regen)) { dialog->reject(); return; }
+          auto ok = buttons->button(QDialogButtonBox::Ok);
+          if (!editing) {
+            angle->setValue(540);
+            dialogOk = !ok->isEnabled() && !include->isChecked() && !pitch->isEnabled()
+                       && !normalToPath->isEnabled() && !reverse->isEnabled();
+            hold(1100);
+            include->click();
+            pitch->setValue(12);
+            dialogOk &= ok->isEnabled() && pitch->isEnabled() && !normalToPath->isChecked();
+          } else {
+            dialogOk = include->isChecked() && pitch->value() == 12 && angle->value() == 540 &&
+                       !flip->isChecked() && !reverse->isChecked() && !normalToPath->isChecked();
+            flip->click();
+            reverse->click();
+            normalToPath->click();
+            regen->setChecked(false);
+          }
+          pointer = mapFromGlobal(ok->mapToGlobal(ok->rect().center()));
+          hold(3000);
+          if (dialogOk) ok->click();
+          else dialog->reject();
+        });
+      };
+      mark("启用平移，每转十二毫米，转角五百四十度");
+      configure(false);
+      button("sketchDone");
+      check(dialogOk && !active_sketch_doc_, "pitch dialog not accepted");
+      mark("检查一圈半的实体，两端沿轴相距十八毫米");
+      auto last = [&](const char *kind) {
+        auto root = find_root_item(kind);
+        check(root && root->childCount() == 3, "missing desktop pitched part");
+        return model_tree_adapter_->id_for_item(root->child(2)).toString();
+      };
+      const auto fid = last("Features");
+      QJsonObject spring{{"feature_id",fid},{"part_id",last("Parts")}};
+      verify(spring, 540, 18, false, 10);
+      hold(3300);
+      mark("编辑特征，反转两个方向，改用法向截面并延后重建");
+      auto featureRow = [&] { return model_tree_adapter_->item_for_id(core::ObjectId(fid)); };
+      configure(true);
+      feature_action_(featureRow(), "edit");
+      flush();
+      check(dialogOk && read(fid)["pending"].toBool(), "missing pending pitch");
+      verify(spring, 540, 18, false, 10);
+      hold(1000);
+      mark("重新生成，核对负向位移、法向端面和新体积");
+      feature_action_(featureRow(), "regenerate");
+      flush();
+      check(!read(fid)["pending"].toBool(), "still pending");
+      verify(spring, -540, -18, true, 10);
+      hold(3700);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "stdio shutdown");
+      qInfo("E07AP PASS MCP pitched revolution, orientation, linked regeneration and rollback");
+      qInfo("native_pitch_contract PASS");
+      return;
     }
     if (mode == NativeTour::Construction) {
       QFile file(":/examples/mcp/guides.json");

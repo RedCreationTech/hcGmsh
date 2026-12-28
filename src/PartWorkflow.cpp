@@ -1156,8 +1156,10 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   }
   if (cutEdit)
     return regenerate_part_ &&
-           regenerate_part_(feature, *doc, fp["distance"].toDouble());
+           regenerate_part_(feature, *doc, {});
   double distance = request ? request->depth : 0.;
+  const bool pitchAllowed = revolving && shape == "Solid";
+  QVariantMap rev = request ? request->revolution : QVariantMap{};
   if (!request) {
     QDialog dialog(this);
     dialog.setWindowTitle(feature     ? "编辑特征"
@@ -1176,7 +1178,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     auto depth = new QDoubleSpinBox(&dialog);
     depth->setObjectName("extrudeDepth");
     depth->setDecimals(6);
-    depth->setRange(1e-6, revolving ? 360. : 1e9);
+    depth->setRange(1e-6, pitchAllowed ? 36000. : revolving ? 360. : 1e9);
     double old =
         fp.value(fp.value("pending").toBool() ? "pending_distance" : "distance",
                  revolving ? 360. : 10.)
@@ -1189,6 +1191,32 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     flip->setObjectName("featureFlip");
     flip->setChecked(old < 0);
     layout->addRow(flip);
+    QCheckBox *translate = nullptr, *reverse = nullptr, *normal = nullptr;
+    QDoubleSpinBox *pitch = nullptr;
+    if (pitchAllowed) {
+      auto values = fp;
+      if (fp.value("pending").toBool()) values.insert(fp.value("pending_values").toMap());
+      flip->setText("反转旋转方向");
+      translate = new QCheckBox("包含平移", &dialog);
+      translate->setObjectName("includeTranslation");
+      translate->setChecked(values.value("pitch").toDouble() > 0.);
+      pitch = new QDoubleSpinBox(&dialog);
+      pitch->setObjectName("revolvePitch");
+      pitch->setDecimals(6);
+      pitch->setRange(1.e-6, 1.e9);
+      pitch->setSuffix(" mm");
+      pitch->setValue(translate->isChecked() ? values["pitch"].toDouble() : 10.);
+      reverse = new QCheckBox("反转平移方向", &dialog);
+      reverse->setObjectName("flipPitch");
+      reverse->setChecked(values.value("flip_pitch").toBool());
+      normal = new QCheckBox("沿路径法向扫掠草图", &dialog);
+      normal->setObjectName("normalToPath");
+      normal->setChecked(values.value("normal_to_path").toBool());
+      layout->addRow(translate);
+      layout->addRow("螺距（每转）", pitch);
+      layout->addRow(reverse);
+      layout->addRow(normal);
+    }
     QCheckBox *regenerate = nullptr;
     if (feature && (operation == "Extrude" || revolving) && shape == "Solid" &&
         !sketchEdit) {
@@ -1208,18 +1236,49 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (pitchAllowed) {
+      auto travel = new QLabel(&dialog);
+      travel->setObjectName("axialTravel");
+      layout->insertRow(layout->rowCount() - 1, travel);
+      auto update = [=] {
+        const bool on = translate->isChecked();
+        pitch->setEnabled(on);
+        reverse->setEnabled(on);
+        normal->setEnabled(on);
+        const bool valid = on || depth->value() <= 360.;
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+        const double delta = pitch->value() * depth->value() / 360.;
+        travel->setText(!valid ? "转角超过 360° 时请启用平移" :
+                        on ? QString("轴向总平移 %1 mm").arg(reverse->isChecked() ? -delta : delta)
+                           : QString());
+        travel->setVisible(on || !valid);
+      };
+      connect(translate, &QCheckBox::toggled, &dialog, update);
+      connect(reverse, &QCheckBox::toggled, &dialog, update);
+      connect(depth, &QDoubleSpinBox::valueChanged, &dialog, update);
+      connect(pitch, &QDoubleSpinBox::valueChanged, &dialog, update);
+      update();
+    }
     if (!(point || planar || sweep) && !dialog.exec())
       return false;
     distance = depth->value() * (flip->isChecked() ? -1 : 1);
+    if (pitchAllowed && (translate->isChecked() || fp.contains("pitch"))) {
+      const bool on = translate->isChecked();
+      rev = {{"pitch", on ? pitch->value() : 0.}, {"flip_pitch", on && reverse->isChecked()},
+             {"normal_to_path", on && normal->isChecked()}};
+    }
     if (regenerate && !regenerate->isChecked()) {
+      if (pitchAllowed) fp["pending_values"] = rev;
       fp["pending"] = true;
       fp["pending_distance"] = distance;
       return commit_object_edit(feature, feature->text(0), fp,
                                 ModelSession::Confirm);
     }
   }
-  if (replay)
-    return regenerate_part_(feature, *doc, distance);
+  if (replay) {
+    rev.insert("distance", distance);
+    return regenerate_part_(feature, *doc, rev);
+  }
   QDir folder(project_path_.isEmpty()
                   ? QDir::tempPath() + "/gmp_features"
                   : QFileInfo(project_path_).absolutePath() + "/features");
@@ -1314,7 +1373,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   } else if (shape != "Solid")
     result = section_sketch(*doc, shape, operation, distance, brep, axisId);
   else if (revolving)
-    result = revolve_sketch(*doc, distance, brep, axisId);
+    result = revolve_sketch(*doc, distance, brep, axisId, RevolutionPitch::from(rev));
   else
     result = extrude_sketch(*doc, distance, brep);
   if (!result.ok || result.brep_path.isEmpty()) {
@@ -1435,6 +1494,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   pp.insert("feature", featureName);
   auto data = geometry;
   data.insert("type", operation);
+  if (pitchAllowed) data.insert(rev);
   if (revolving && axisId > 0) data.insert("axis_entity_id", axisId);
   data.insert("plane", "XY");
   if (sweep)

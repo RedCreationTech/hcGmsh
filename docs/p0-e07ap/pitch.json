@@ -1,0 +1,10 @@
+{
+  "profile":{"name":"Section","entities":[
+    {"type":"construction_line","origin":[0,0],"angle_deg":90},
+    {"type":"circle","center":[10,0],"radius":2}
+  ]},
+  "parallel":{"name":"ReverseRotation","angle_deg":-450,"pitch":12},
+  "normal":{"name":"ReverseTravel","angle_deg":450,"pitch":12,"flip_pitch":true,"normal_to_path":true},
+  "move":{"type":"circle","center":[12,0],"radius":2},
+  "cross":{"type":"circle","center":[1,0],"radius":2}
+}

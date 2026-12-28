@@ -1,0 +1,23 @@
+native_pitch_contract
+E07AP PASS -450 deg, travel 15, normal 0, radius 10, two caps, volume 986.9604485
+E07AP PASS 450 deg, travel -15, normal 1, radius 10, two caps, volume 1004.7992353
+E07AP PASS -450 deg, travel 15, normal 0, radius 10, two caps, volume 986.9604485
+E07AP PASS 450 deg, travel -15, normal 1, radius 10, two caps, volume 1004.7992353
+E07AP PASS -450 deg, travel 15, normal 0, radius 12, two caps, volume 1184.3525383
+E07AP PASS 450 deg, travel -15, normal 1, radius 12, two caps, volume 1199.2587341
+E07AP PASS 540 deg, travel 18, normal 0, radius 10, two caps, volume 1184.3520820
+E07AP PASS 540 deg, travel 18, normal 0, radius 10, two caps, volume 1184.3520820
+E07AP PASS -540 deg, travel -18, normal 1, radius 10, two caps, volume 1205.7586180
+E07AP PASS MCP pitched revolution, orientation, linked regeneration and rollback
+native_pitch_contract PASS
+100% tests passed out of 1
+E07AP PASS stdio 2025-03-26 54 tools
+E07AP PASS axis on draw, edit and revolve
+E07AP PASS construction_line on draw and axis_entity_id on revolve
+E07AP PASS keep_changes_for advertises failure details and exact IDs
+E07AP PASS machining parent IDs advertised
+E07AP PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AP PASS pitch, flip_pitch, normal_to_path optional
+E07AP PASS on-disk MSH, one nonempty TET4 volume per file [[9760], [10625], [12605], [60998], [61139], [62988]]

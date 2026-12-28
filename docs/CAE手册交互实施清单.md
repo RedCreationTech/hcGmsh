@@ -89,6 +89,7 @@
 | A83 | P1 [父子抑制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) 与 [重新生成](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 分别钻孔，再跨两个体域同时切削。改变两侧尺寸，分步修复。 | [E07AM](p0-e07am/verification.md) 三盘体积、直接父项及非独立实例的边界通过。共享界面及多实例待核 |
 | A84 | P1 [旋转实体](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 在草图中作轴，选择正反方向，检查原截面、改轴和重开。 | [E07AN](p0-e07an/verification.md) 两点构造、双截面、正反旋转与跨轴回滚通过。多线选轴、螺距待验 |
 | A85 | P1 [角度构造线](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-skeangconstructbtn.htm) 和 [选轴](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 先输入角度再给过点，完成后点选构造线并设置转角。 | [E07AO](p0-e07ao/verification.md) 未旋转 XY 网格、三轴及六体域通过。旋转网格和重合线待验 |
+| A86 | P1 [带平移旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) 和 [截面方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 开启平移，按整圈给定螺距，独立反转平移，选择是否垂直于路径。 | [E07AP](p0-e07ap/verification.md) 基本实体圆截面通过。视口方向箭头、壳和加料待补 |
 
 ## 后续核验范围
 

@@ -2930,7 +2930,8 @@ class PartOperations final : public QWidget {
       FeatureResult out;
       kernel([&] {
         if (operation == "Revolve")
-          out = revolve_sketch(*source, distance, brep, axisId);
+          out = revolve_sketch(*source, distance, brep, axisId,
+                               RevolutionPitch::from(plan.definitions[base]));
         else if (operation == "Sweep")
           out = sweep_section(*source, path, true, brep);
         else
@@ -2956,8 +2957,9 @@ class PartOperations final : public QWidget {
               "无法读取原始多体草图");
       const auto oldKeys = profile_cell_keys(saved, operation, prior["distance"].toDouble(),
                                              prior["brep"].toString(), &savedPath,
-                                             prior["axis_entity_id"].toInt());
-      const auto newKeys = profile_cell_keys(*source, operation, distance, brep, &path, axisId);
+                                             prior["axis_entity_id"].toInt(), RevolutionPitch::from(prior));
+      const auto newKeys = profile_cell_keys(*source, operation, distance, brep, &path, axisId,
+                                             RevolutionPitch::from(plan.definitions[base]));
       require(!oldKeys.empty() && oldGroups.size() == oldKeys.size() &&
                   oldKeys.size() == newKeys.size(),
               "基础体域数量改变或几何不匹配，请检查各闭环");
@@ -7052,10 +7054,9 @@ public:
       return regenerateLinked(sketch, doc, preview, keepChanges);
     };
     w->regenerate_part_ = [this](Row *f, const SketchDocument &doc,
-                                 double distance) {
-      if (machiningType(dataOf(f)["type"].toString()))
-        return rebuild(f, "edit", {}, &doc);
-      return rebuild(f, "edit", {{"distance", distance}}, &doc);
+                                 QVariantMap changes) {
+      if (machiningType(dataOf(f)["type"].toString())) changes.clear();
+      return rebuild(f, "edit", changes, &doc);
     };
     w->feature_action_ = [this](Row *f, QString action) {
       safe([&] { featureAction(f, action); });

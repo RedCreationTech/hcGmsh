@@ -113,6 +113,7 @@ class MainWindow : public QMainWindow {
     QString error, partId, featureId;
     QString operation = "Extrude", pathId;
     int axisId = 0;
+    QVariantMap revolution;
   };
   bool edit_extrusion(QTreeWidgetItem* feature, NativeExtrusion* request = nullptr);
   friend class PartOperations;
@@ -143,7 +144,7 @@ class MainWindow : public QMainWindow {
   void setup_assembly_workflow(QVBoxLayout* center, QVBoxLayout* tools);
   void open_instance_command(QTreeWidgetItem* item);
   std::function<void(QTreeWidgetItem*)> instance_command_;
-  std::function<bool(QTreeWidgetItem*, const SketchDocument&, double)> regenerate_part_;
+  std::function<bool(QTreeWidgetItem*, const SketchDocument&, QVariantMap)> regenerate_part_;
   std::function<QJsonObject(QTreeWidgetItem*, const SketchDocument&, bool,
                             const QStringList&)> regenerate_sketch_;
   std::function<QJsonObject(QTreeWidgetItem*, const QJsonObject&, const SketchDocument*)> part_geometry_;
@@ -157,7 +158,7 @@ class MainWindow : public QMainWindow {
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
-  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild, SketchKeep, Machining, MultiCell, ProfileForms, SharedEditor, SharedFailures, CellHistory, SketchAxis, Construction };
+  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild, SketchKeep, Machining, MultiCell, ProfileForms, SharedEditor, SharedFailures, CellHistory, SketchAxis, Construction, Pitch };
   void run_native_prism_contract(NativeTour mode);
   ModelChange create_thermal_prism();
   InputWorkflow::Preview preview_input() const;

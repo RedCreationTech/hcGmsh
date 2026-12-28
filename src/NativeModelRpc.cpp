@@ -184,7 +184,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
                         "operation", "entities", "profile_id", "end_condition",
                         "target_face_id", "target_groups", "flip", "depth", "dry_run"}.contains(key)) &&
-          !(turn && key == "axis_entity_id") &&
+          !(turn && QStringList{"axis_entity_id", "pitch", "flip_pitch", "normal_to_path"}.contains(key)) &&
           !(baseSolid && QStringList{"name", "sketch_id", parameter}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
           !(method == "cae_project_create" && key == "sync_gui") &&
@@ -317,6 +317,14 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         if (baseSolid) {
           const auto route = params.value("path_id").toString();
           const auto amount = params.value(parameter).toDouble();
+          const bool translate = turn && params.contains("pitch");
+          const double pitch = params.value("pitch").toDouble();
+          if (translate && !(pitch >= 1.e-6 && pitch <= 1.e9))
+            return failure("INVALID_FIELD", "螺距应在 1e-6 到 1e9 毫米之间", "pitch");
+          for (const auto key : {"flip_pitch", "normal_to_path"})
+            if (turn && params.contains(key) && (!translate || !params.value(key).isBool()))
+              return failure("INVALID_FIELD", "需指定螺距并使用布尔值", key);
+          const double maxAngle = translate ? 36000. : 360.;
           if (sweep) {
             if (route.isEmpty() || route == sketchId)
               return failure("INVALID_FIELD", "请另选一张路径草图", parameter);
@@ -324,13 +332,16 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             if (!path || path->parent() != find_root_item("Sketches"))
               return failure("OBJECT_NOT_FOUND", "找不到路径草图", parameter);
           } else if (!(std::abs(amount) >= 1e-6 &&
-                       std::abs(amount) <= (turn ? 360. : 1e9))) {
-            return failure("INVALID_FIELD", turn ? "转角的绝对值应在 1e-6 到 360 度之间"
+                       std::abs(amount) <= (turn ? maxAngle : 1e9))) {
+            return failure("INVALID_FIELD", turn ? QString("转角的绝对值应在 1e-6 到 %1 度之间").arg(maxAngle)
                                                  : "拉伸深度的绝对值应在 1e-6 到 1e9 毫米之间",
                            parameter);
           }
           NativeExtrusion requestData{name, sketchId, amount, {}, {}, {},
                                       turn ? "Revolve" : sweep ? "Sweep" : "Extrude", route};
+          if (translate)
+            requestData.revolution = {{"pitch", pitch}, {"flip_pitch", params.value("flip_pitch").toBool()},
+                                      {"normal_to_path", params.value("normal_to_path").toBool()}};
           if (turn && params.contains("axis_entity_id")) {
             requestData.axisId = params["axis_entity_id"].toInt(-1);
             if (requestData.axisId <= 0)
@@ -346,6 +357,12 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                          {parameter, params.value(parameter)},
                          {"name", name}};
           if (requestData.axisId > 0) created["axis_entity_id"] = requestData.axisId;
+          if (translate) {
+            for (auto it = requestData.revolution.cbegin(); it != requestData.revolution.cend(); ++it)
+              created.insert(it.key(), QJsonValue::fromVariant(it.value()));
+            created["axial_travel"] = (created["flip_pitch"].toBool() ? -pitch : pitch)
+                                      * std::abs(amount) / 360.;
+          }
           return finish(created);
         }
         name = item->text(0);

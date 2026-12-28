@@ -11,11 +11,16 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Check.hxx>
+#include <BRepLib.hxx>
+#include <Geom2d_Line.hxx>
+#include <Geom_CylindricalSurface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -698,7 +703,46 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
   return result;
 }
 
-static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg, const gp_Ax1& axis) {
+// A line in the unwrapped cylinder gives a helical spine through the
+// section centroid. The Frenet frame rotates about the axis at constant
+// advance. Reversing rotation must not reverse the chosen axial travel.
+static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
+                                double angle_deg, RevolutionPitch pitch) {
+  GProp_GProps area;
+  BRepGProp::SurfaceProperties(face, area);
+  const gp_Pnt center = area.CentreOfMass();
+  const gp_Vec direction(axis.Direction());
+  const double axial = gp_Vec(axis.Location(), center).Dot(direction);
+  const auto foot = axis.Location().Translated(direction * axial);
+  const gp_Vec radial(foot, center);
+  const double radius = radial.Magnitude();
+  if (radius <= 1e-7)
+    throw std::invalid_argument("螺旋截面中心过于接近旋转轴");
+  const double sign = angle_deg < 0 ? -1. : 1.;
+  const double theta = std::abs(angle_deg) * kTwoPi / 360.;
+  const double rise = pitch.advance / kTwoPi;
+  const gp_Ax3 frame(foot, gp_Dir(direction * sign), gp_Dir(radial));
+  Handle(Geom_CylindricalSurface) cylinder = new Geom_CylindricalSurface(frame, radius);
+  Handle(Geom2d_Line) uv = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(1, sign * rise));
+  auto edge = BRepBuilderAPI_MakeEdge(uv, cylinder, 0., theta * std::hypot(1., rise)).Edge();
+  if (!BRepLib::BuildCurve3d(edge, 1.e-9, GeomAbs_C2, 14, 1000))
+    throw std::invalid_argument("无法生成螺旋路径，请检查螺距和转角");
+  const auto spine = BRepBuilderAPI_MakeWire(edge).Wire();
+  TopoDS_Shape section = face;
+  if (pitch.normal) {
+    gp_Trsf tilt;
+    tilt.SetRotation(gp_Ax1(center, gp_Dir(radial)), sign * std::atan2(rise, radius));
+    section = BRepBuilderAPI_Transform(face, tilt, true).Shape();
+  }
+  BRepOffsetAPI_MakePipe pipe(spine, section, GeomFill_IsFrenet);
+  if (!pipe.IsDone() || pipe.Shape().IsNull() ||
+      !BRepCheck_Analyzer(pipe.Shape()).IsValid() || !BRepAlgoAPI_Check(pipe.Shape()).IsValid())
+    throw std::invalid_argument("螺旋实体无效或自交，请检查截面与相邻圈间距");
+  return pipe.Shape();
+}
+
+static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg,
+                                const gp_Ax1& axis, RevolutionPitch pitch) {
   // Measure signed distances in the axis frame. Projecting the world
   // bounding box would reject valid curved profiles near an oblique axis.
   const auto& d = axis.Direction();
@@ -708,6 +752,22 @@ static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg, cons
   BRepBndLib::AddOptimal(BRepBuilderAPI_Transform(face, local).Shape(), bounds, false, false);
   if (bounds.CornerMin().X() < -1e-7 && bounds.CornerMax().X() > 1e-7)
     return {};
+  if (pitch.advance != 0.) {
+    if (bounds.CornerMin().X() <= 1.e-7 && bounds.CornerMax().X() >= -1.e-7)
+      throw std::invalid_argument("带螺距旋转的截面不能接触旋转轴");
+    if (std::abs(angle_deg) >= 360. && pitch.normal &&
+        bounds.CornerMax().Y() - bounds.CornerMin().Y() >= std::abs(pitch.advance))
+      throw std::invalid_argument("法向扫掠的螺距应大于截面轴向高度");
+    if (std::abs(angle_deg) >= 360. && !pitch.normal &&
+        bounds.CornerMax().Y() - bounds.CornerMin().Y() >= std::abs(pitch.advance)) {
+      gp_Trsf shift;
+      shift.SetTranslation(gp_Vec(axis.Direction()) * pitch.advance);
+      BRepAlgoAPI_Common overlap(face, BRepBuilderAPI_Transform(face, shift, true).Shape());
+      if (!overlap.IsDone() || TopExp_Explorer(overlap.Shape(), TopAbs_FACE).More())
+        throw std::invalid_argument("螺距过小，相邻圈的截面重叠");
+    }
+    return screw_solid(face, axis, angle_deg, pitch);
+  }
   BRepPrimAPI_MakeRevol rev(face, axis, angle_deg * kTwoPi / 360.);
   rev.Build();
   if (!rev.IsDone() || !BRepCheck_Analyzer(rev.Shape()).IsValid())
@@ -717,7 +777,7 @@ static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg, cons
 
 QStringList profile_cell_keys(const SketchDocument& doc, const QString& operation,
                               double distance, const QString& brep_path,
-                              const SketchDocument* path, int axis_id) {
+                              const SketchDocument* path, int axis_id, RevolutionPitch pitch) {
   QString error;
   QStringList keys;
   const auto faces = faces_from_sketch(doc, &error, &keys);
@@ -779,7 +839,7 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
     if (operation == "Sweep")
       body = pipes[k];
     else if (operation == "Revolve")
-      body = revolve_face(faces[k], distance, sketch_axis(doc, axis_id));
+      body = revolve_face(faces[k], distance, sketch_axis(doc, axis_id), pitch);
     else if (operation == "Extrude") {
       BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
       if (prism.IsDone())
@@ -870,11 +930,13 @@ FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
 }
 
 FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
-                             const QString& brep_out_path, int axis_id) {
+                             const QString& brep_out_path, int axis_id, RevolutionPitch pitch) {
   FeatureResult res;
   try {
-    if (angle_deg == 0.0) {
-      res.error = "revolution angle must be non-zero";
+    if (!std::isfinite(angle_deg) || std::abs(angle_deg) < 1.e-6 || std::abs(angle_deg) > 36000. ||
+        !std::isfinite(pitch.advance) || std::abs(pitch.advance) > 1.e9 ||
+        (pitch.advance == 0. && (std::abs(angle_deg) > 360. || pitch.normal))) {
+      res.error = "请检查转角与螺距设置";
       return res;
     }
     QString err;
@@ -886,14 +948,17 @@ FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
     const auto axis = sketch_axis(doc, axis_id);
     std::vector<TopoDS_Shape> solids;
     for (const auto& f : faces) {
-      auto solid = revolve_face(f, angle_deg, axis);
+      auto solid = revolve_face(f, angle_deg, axis, pitch);
       if (solid.IsNull()) {
         res.error = "旋转轮廓不能跨过旋转轴，请检查截面和旋转角度";
         return res;
       }
       solids.push_back(solid);
     }
-    finalize_feature(combine_shapes(solids), brep_out_path, &res);
+    auto body = combine_shapes(solids);
+    if (pitch.advance && solids.size() > 1 && !BRepAlgoAPI_Check(body).IsValid())
+      throw std::invalid_argument("多个螺旋体相交");
+    finalize_feature(body, brep_out_path, &res);
   } catch (const Standard_Failure& f) {
     // 轮廓与旋转轴相交时 OCC 通常在此抛异常
     res.error = occ_error(
