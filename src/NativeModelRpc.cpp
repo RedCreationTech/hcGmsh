@@ -592,6 +592,10 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
     if (data.contains("set") && !data.value("set").isObject()) return failure("INVALID_ARGUMENT");
     const auto values = data.value("set").toObject();
     if (op == "update" && values.isEmpty()) return failure("EMPTY_PATCH");
+    if (op == "update" && edit.kind == "Sections" && doc.object(edit.id) &&
+        doc.object(edit.id)->properties().to_variant_map().contains("plies") &&
+        (values.contains("material") || values.contains("type")))
+      return failure("UNSUPPORTED_FIELD", "Edit each composite ply in the section editor.", "plies");
     for (auto it = values.begin(); it != values.end(); ++it) {
       if (!writable.value(edit.kind).contains(it.key()))
         return failure("UNSUPPORTED_FIELD", it.key(), it.key());

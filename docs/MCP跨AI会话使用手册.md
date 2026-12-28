@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BT · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BU · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -342,6 +342,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - [原始模型](p0-e07bt/LaminateTest.inp)与[编辑后的输入文件](p0-e07bt/changed.inp)分次导入。每次切换后重取 cae_session_get，用 cae_model_read 读 Sections、Materials 和 Mesh。用 block 关联 inp_sets 的 E: 集合，用 material 关联材料名。不能靠单元节点数区分壳、膜和实体。
 - SKIN 为壳 21，thickness 从 1.25 改到 1.75，integration_points 从 7 改到 9。FILM 是 42、70，膜厚 0.2，无壳积分点。CORE 是 50，壳 10 未指派。厚度沿用网格长度单位。Mesh 的 inp_stress_unit 和 inp_density_unit 分别为 MPa 和 t/mm³，材料对象中的模量为 Pa，密度为 kg/m³。
 - [编辑与回读](p0-e07bt/index.html#E07BT-03)用现有只读接口核对。原工程的 Parts.shell_normal_reversed 标记 21，重新导入导出件时应比较连接顺序，新模型不继承旧模型的反转历史。此自测不提交求解。
+
+**核对常规复合壳（E07BU）**
+
+> 只读检查 SKIN 的铺层，从底面起列出材料、方向角、积分点及上下表面位置，核对对称后的总厚度和导入行数。不要用第一层材料代替整个截面。
+
+- 对照[源文件](p0-e07bu/StackTest.inp)和[修改后](p0-e07bu/changed.inp)。在每个模型重取 cae_session_get，再以 cae_model_read 读取 Sections。查 block 包含 SKIN 的 ShellSection。plies 是实际输入行，按 material、thickness、angle、integration_points 和 name 逐行读回。layup 为 Shield，section_integration 由 SIMPSON 改为 GAUSS。
+- symmetric 为真时，在原数组后追加其完整逆序。只展开一次，角度保持原值。示例从底向上为 Outer、Inner、Bond 及镜像的 Bond、Inner、Outer。沿法向从 −0.875 累加厚度，到达 0.875，应与截面的 thickness 1.75 一致。临时高亮及未确认的编辑不属于模型读回范围。
+- [分章演示](p0-e07bu/index.html#E07BU-04)通过界面编辑。cae_model_apply 的标量 material 和 type 不能修改复合铺层。MCP 本轮验证读取和版本，不提供逐层写入。
+
 
 
 

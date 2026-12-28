@@ -1836,8 +1836,40 @@ int main(int argc, char** argv) {
          {"0", "-1", "nan", "2,2", "2,4", "2,101", "2,3,4", "1\n1", ""})
       CHECK(!InpProperties::read(m + sh + bad + "\n").error.isEmpty());
     CHECK(!InpProperties::read(m + mb + "1,3\n").error.isEmpty());
-    CHECK(!InpProperties::read(m + "*Shell Section,composite,elset=S\n1,3,A\n")
+    // Composite rows formerly rejected by the homogeneous-only reader.
+    const QByteArray card = "*Shell Section,composite,elset=S";
+    auto ply = InpProperties::read(m + card + "\n1,3,A\n");
+    CHECK(ply.error.isEmpty() && ply.sections[0].composite &&
+          ply.sections[0].plies.size() == 1 && ply.sections[0].thickness == 1);
+    const auto layers =
+        card + ", symmetric, layup=Test, section integration=GAUSS\n";
+    auto stack =
+        InpProperties::read(m + layers + "0.5,,a,30,Face\n1,7,A,-45,Core\n");
+    CHECK(stack.error.isEmpty() && stack.sections.size() == 1);
+    auto &s = stack.sections[0];
+    CHECK(s.thickness == 3 && s.gauss && s.symmetric && s.plies.size() == 2);
+    CHECK(s.plies.first().toMap()["integration_points"].toInt() == 2 &&
+          s.plies.first().toMap()["material"] == "A");
+    auto round = InpProperties::read(
+        m + shell_plies::keywords(s.stack(), "S").join("\n").toUtf8());
+    CHECK(round.error.isEmpty() && round.sections[0].stack() == s.stack());
+    for (auto bad : {"", "1,3,B,0,X", "0,,A,0,X", "1,8,A,0,X", "1,,A,axis,X",
+                     "1,,A,0,X\n2,,A,0,x", "1,,A,0,X\n1,,A,0,Sym_X", "1,,A"})
+      CHECK(!InpProperties::read(m + layers + bad + "\n").error.isEmpty());
+    CHECK(!InpProperties::read(m + card + ",material=A\n1,3,A\n")
                .error.isEmpty());
+    CHECK(!InpProperties::read(m + card + "\n1,4,A\n").error.isEmpty());
+    auto simpson = InpProperties::read(m + card + "\n0.2,,A\n");
+    CHECK(simpson.error.isEmpty() &&
+          simpson.sections[0].plies[0].toMap()["integration_points"].toInt() ==
+              3);
+    auto single = InpProperties::read(
+        m +
+        "*Shell Section,elset=S,material=A,section integration=Gauss\n0.5\n");
+    CHECK(single.error.isEmpty() && single.sections[0].gauss &&
+          single.sections[0].points == 3);
+    qInfo("E07BU PASS ordered layers, symmetry, materials, names, integration "
+          "and roundtrip");
     const QMap<QString, QSet<int>> sets{{"E:S", {1}}, {"E:M", {2}}};
     auto plan = props.assign(sets, {}, {1, 2, 3}, {{1, "S4R"}, {2, "M3D4"}});
     CHECK(plan.unassigned == 1 && plan.materialGroups.empty());

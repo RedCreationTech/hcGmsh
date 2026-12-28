@@ -1,6 +1,7 @@
 #include "gmp/ThermalPrism.h"
 #include "gmp/ModelValidator.h"
 #include "StepView.h"
+#include "ShellPlies.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -170,13 +171,21 @@ QStringList FieldContext::validate(const QString& kind,
     if (!ok || !std::isfinite(initial)) missing << "initial_condition must be finite";
   } else if (kind == "Sections") {
     require_key("type");
-    require_key("material");
-    // W-01b：材料被删除/重命名后引用悬空，Section 标为有问题。
-    const QString material = params.value("material").toString().trimmed();
-    if (!material.isEmpty() &&
-        !materials.contains(material)) {
-      missing << "material reference";
+    if (params.contains("plies")) {
+      double total = 0;
+      auto why = shell_plies::validate(params, total);
+      if (!why.isEmpty()) missing << why;
+      if (params.value("type") != "ShellSection" ||
+          !qFuzzyCompare(total, params.value("thickness").toDouble()))
+        missing << "复合壳类型或总厚度不一致";
+    } else {
+      require_key("material");
     }
+    for (const auto& name : shell_plies::materials(params))
+      if (!name.isEmpty() && !materials.contains(name)) {
+        missing << "material reference";
+        break;
+      }
   } else if (kind == "Steps") {
     const QString type = params.value("type").toString();
     if (type.isEmpty()) {
@@ -609,7 +618,7 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
         else
           check_group("Sections", entry.name, "block", group, volume_dim);
       }
-      const QString material = params.value("material").toString().trimmed();
+      for (const auto& material : shell_plies::materials(params))
       if (!material.isEmpty() && !material_names.contains(material)) {
         add_issue("error", "Sections", entry.name, "material",
                   QString("Referenced Material '%1' does not exist.")

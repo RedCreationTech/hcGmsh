@@ -12,6 +12,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QContextMenuEvent>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -103,7 +104,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool missingMixed = batchB == 57;
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
-  const bool mixedProps = batchB == 70;
+  const bool laminate = batchB == 71;
+  const bool mixedProps = batchB == 70 || laminate;
   const bool narrowPick = batchB == 68, equalDepth = batchB == 69;
   const bool finePick = narrowPick || equalDepth;
   const bool layerPick = mixedProps || batchB == 66 || equalDepth,
@@ -128,7 +130,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -314,7 +316,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (mixedProps                    ? "E07BT"
+      qInfo().noquote() << (laminate                      ? "E07BU"
+                            : mixedProps                  ? "E07BT"
                             : finePick                    ? "E07BS"
                             : layerPick || layerDrag      ? "E07BR"
                             : mixedGrid                   ? "E07BQ"
@@ -2877,18 +2880,25 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   "*Solid Section,elset=Core,material=Alloy\n,\n"
                   "*Shell Section,elset=Skin,material=Alloy\n1.25,7\n"
                   "*Membrane Section,elset=Film,material=Foil\n0.2,\n";
-        const auto batchName = mixedProps ? "E07BT"
-                               : finePick ? "E07BS"
-                                          : "E07BR";
-        const auto fileName = QString(mixedProps ? "LaminateTest.inp"
-                                      : finePick ? "Proximity.inp"
-                                                 : "Layers.inp");
+        if (laminate)
+          deck.replace("*Shell Section,elset=Skin,material=Alloy\n1.25,7\n",
+                       "*Shell Section,elset=Skin,composite,layup=Shield\n"
+                       "0.25,,Alloy,0,Outer\n0.5,3,Foil,45,Inner\n");
+        const auto batchName = laminate     ? "E07BU"
+                               : mixedProps ? "E07BT"
+                               : finePick   ? "E07BS"
+                                            : "E07BR";
+        const auto fileName = QString(laminate     ? "StackTest.inp"
+                                      : mixedProps ? "LaminateTest.inp"
+                                      : finePick   ? "Proximity.inp"
+                                                   : "Layers.inp");
         QFile input(dir + "/" + fileName);
         check(input.open(QIODevice::WriteOnly) &&
                   input.write(deck) == deck.size(),
               "write Layers");
         input.close();
-        mark(mixedProps   ? "导入含实体、壳和膜截面的独立网格"
+        mark(laminate     ? "导入两层复合壳与相邻实体、膜单元"
+             : mixedProps ? "导入含实体、壳和膜截面的独立网格"
              : narrowPick ? "导入含窄膜的试样，宽度为 0.05 个模型单位"
              : equalDepth ? "导入两片等深壳膜和一片后层壳"
              : layerPick  ? "导入三层重叠壳膜和被实体遮住的三角膜"
@@ -2909,7 +2919,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(report.contains("1 个未指派") &&
                     report.contains("壳截面 Skin") &&
                     report.contains("膜截面 Film") &&
-                    report.contains("辛普森 7 点") &&
+                    (laminate ? report.contains("2 层 · 辛普森")
+                              : report.contains("辛普森 7 点")) &&
                     report.contains("实体截面 Core"),
                 "section preview " + report);
           select("inpModelE", 2);
@@ -2938,11 +2949,44 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           auto skin = rpcFields("Sections", key(section("Skin")));
           auto film = rpcFields("Sections", key(section("Film")));
           auto core = rpcFields("Sections", key(section("Core")));
-          qInfo().noquote() << "E07BT Sections" << skin << film << core;
+          qInfo().noquote() << batchName << "Sections" << skin << film << core;
+          if (laminate) {
+            auto plies = skin["plies"].toArray();
+            const bool edited = points == 9;
+            check(plies.size() == (edited ? 3 : 2) &&
+                      skin["layup"] == "Shield" &&
+                      skin["symmetric"].toVariant().toBool() == edited &&
+                      skin["section_integration"] ==
+                          (edited ? "GAUSS" : "SIMPSON") &&
+                      skin["thickness"].toVariant().toDouble() ==
+                          (edited ? 1.75 : .75),
+                  "stack");
+            int i = 0;
+            for (auto p : plies) {
+              auto layer = p.toObject();
+              check(layer["material"] == (i == 1 ? "Foil" : "Alloy") &&
+                        layer["thickness"].toVariant().toDouble() ==
+                            (i == 0   ? .25
+                             : i == 1 ? .5
+                                      : .125) &&
+                        layer["angle"].toVariant().toDouble() == (i == 0 ? 0
+                                                                  : i == 1
+                                                                      ? 45
+                                                                      : -45) &&
+                        layer["integration_points"].toVariant().toInt() ==
+                            (edited ? (i == 2 ? 4 : 2) : 3) &&
+                        layer["name"] == (i == 0   ? "Outer"
+                                          : i == 1 ? "Inner"
+                                                   : "Bond"),
+                    "ply");
+              ++i;
+            }
+          } else
+            check(skin["material"] == "Alloy" &&
+                      skin["thickness"].toVariant().toDouble() == size &&
+                      skin["integration_points"].toVariant().toInt() == points,
+                  "homogeneous");
           check(skin["type"] == "ShellSection" && skin["block"] == "SKIN" &&
-                    skin["material"] == "Alloy" &&
-                    skin["thickness"].toVariant().toDouble() == size &&
-                    skin["integration_points"].toVariant().toInt() == points &&
                     film["type"] == "MembraneSection" &&
                     film["material"] == "Foil" && film["block"] == "FILM" &&
                     film["thickness"].toVariant().toDouble() == .2 &&
@@ -2962,20 +3006,81 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           model_tree_->setCurrentItem(section("Skin"));
           findChild<QAction *>("editSection")->trigger();
           wait(1200);
-          mark("厚度改为 1.75，先输入偶数积分点检查拦截");
-          field("sectionSize", "1.75");
-          field("sectionPoints", "6");
-          auto rev = model_session_.revision();
-          button("sectionOk");
-          wait(1050);
-          check(model_session_.revision() == rev &&
-                    widget("sectionPoints")->isVisible(),
-                "invalid Simpson accepted");
-          mark("改用九个积分点，保留膜厚和实体材料");
-          field("sectionPoints", "9");
-          wait(850);
-          button("sectionOk");
-          wait(900);
+          if (laminate) {
+            auto revision = model_session_.revision();
+            auto t = qobject_cast<QTableWidget *>(widget("plyTable"));
+            check(t && t->rowCount() == 2 && t->item(0, 3)->text() == "3",
+                  "initial plies");
+            mark("右键在内层下方插入一层，输入厚度和方向角");
+            auto at = t->visualItemRect(t->item(1, 1)).center();
+            QTimer::singleShot(record ? 850 : 25, this, [&] {
+              auto menu =
+                  qobject_cast<QMenu *>(QApplication::activePopupWidget());
+              if (!menu || menu->objectName() != "plyRowMenu")
+                return;
+              click(menu, menu->actionGeometry(menu->actions().at(1)).center());
+            });
+            QContextMenuEvent event(QContextMenuEvent::Mouse, at,
+                                    t->viewport()->mapToGlobal(at));
+            QApplication::sendEvent(t->viewport(), &event);
+            check(t->rowCount() == 3, "insert row");
+            auto setCell = [&](int col, QString value) {
+              t->setCurrentCell(2, col);
+              t->item(2, col)->setText(value);
+              wait(440);
+            };
+            setCell(1, "0.125");
+            setCell(2, "-45");
+            setCell(4, "Bond");
+            mark("辛普森规则下输入四点，检查错误和版本");
+            setCell(3, "4");
+            button("sectionOk");
+            wait(950);
+            check(model_session_.revision() == revision && t->isVisible() &&
+                      qobject_cast<QLabel *>(widget("sectionOkError"))
+                          ->text()
+                          .contains("奇数"),
+                  "invalid count");
+            mark("改用高斯积分，启用对称铺层");
+            button("plyGauss");
+            button("plySymmetric");
+            wait(940);
+            check(qobject_cast<QLabel *>(widget("sectionOkError"))->text().isEmpty(),
+                  "obsolete Simpson warning");
+            mark("核对六层顺序、镜像中心和总厚度");
+            auto tabs =
+                qobject_cast<QTabWidget *>(widget("compositeShellTabs"));
+            auto bar = tabs->tabBar();
+            click(bar, bar->tabRect(1).center());
+            wait(1600);
+            auto view = qobject_cast<QTableWidget *>(widget("plyStack"));
+            check(view->rowCount() == 6 &&
+                      view->item(0, 0)->text() == "Sym_Outer" &&
+                      view->item(2, 0)->text() == "Sym_Bond" &&
+                      view->item(3, 0)->text() == "Bond" &&
+                      view->item(5, 0)->text() == "Outer" &&
+                      view->item(0, 4)->text() == "0.875" &&
+                      view->item(5, 3)->text() == "-0.875",
+                  "stack view");
+            button("sectionOk");
+            wait(830);
+            check(model_session_.revision() == revision + 1, "stack revision");
+          } else {
+            mark("厚度改为 1.75，先输入偶数积分点检查拦截");
+            field("sectionSize", "1.75");
+            field("sectionPoints", "6");
+            auto rev = model_session_.revision();
+            button("sectionOk");
+            wait(1050);
+            check(model_session_.revision() == rev &&
+                      widget("sectionPoints")->isVisible(),
+                  "invalid Simpson accepted");
+            mark("改用九个积分点，保留膜厚和实体材料");
+            field("sectionPoints", "9");
+            wait(850);
+            button("sectionOk");
+            wait(900);
+          }
           verifySections(1.75, 9);
           model_tree_->setCurrentItem(part());
           module_tabs_->setCurrentIndex(2);
@@ -3312,7 +3417,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         verify();
         if (mixedProps) {
           verifySections(1.75, 9);
-          mark("导出独立网格，选择当前均质截面与弹性材料");
+          mark(laminate ? "导出当前铺层和材料，检查只写三行加对称标记"
+                        : "导出独立网格，选择当前均质截面与弹性材料");
         } else
           mark(finePick ? "导出 INP，核对六个单元的连接与集合"
                         : "导出当前 INP，逐个核对五个单元的连接");
@@ -3341,8 +3447,16 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         if (mixedProps) {
           check(bytes.contains("21, 1, 4, 3, 2, 8, 7, 6, 5\n") &&
                     bytes.contains("50, 20, 21, 22, 23, 24, 25, 26, 27\n") &&
-                    bytes.contains("*Shell Section, elset=SKIN, "
-                                   "material=Alloy\n1.75, 9\n") &&
+                    (laminate
+                         ? bytes.contains(
+                               "*Shell Section, elset=SKIN, composite, "
+                               "symmetric, section integration=GAUSS, "
+                               "layup=Shield\n"
+                               "0.25, 2, Alloy, 0, Outer\n0.5, 2, Foil, 45, "
+                               "Inner\n0.125, 4, Alloy, -45, Bond\n") &&
+                               !bytes.contains("Sym_")
+                         : bytes.contains("*Shell Section, elset=SKIN, "
+                                          "material=Alloy\n1.75, 9\n")) &&
                     bytes.contains(
                         "*Membrane Section, elset=FILM, material=Foil\n0.2") &&
                     bytes.contains(
@@ -3364,14 +3478,40 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(960);
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
-          check(
-              report.contains("厚度 1.75") && report.contains("辛普森 9 点") &&
-                  report.contains("膜截面 FILM") && report.contains("厚度 0.2"),
-              report);
-          qInfo().noquote() << "E07BT reimport" << report;
+          check(report.contains("厚度 1.75") &&
+                    (laminate ? report.contains("6 层（对称） · 高斯")
+                              : report.contains("辛普森 9 点")) &&
+                    report.contains("膜截面 FILM") &&
+                    report.contains("厚度 0.2"),
+                report);
+          qInfo().noquote() << batchName << "reimport" << report;
           button("inpModelOk");
           wait(1150);
           verifySections(1.75, 9);
+          if (laminate) {
+            mark("从创建截面进入壳、复合，取消并核对版本");
+            module_tabs_->setCurrentIndex(2);
+            wait(700);
+            auto rev = model_session_.revision();
+            button("newSection");
+            field("sectionName", "Trial");
+            select("sectionCategory", 1);
+            select("sectionMethod", 1);
+            wait(650);
+            button("sectionContinue");
+            wait(1030);
+            check(widget("plyTable")->isVisible(), "create stack");
+            button("sectionOkCancel");
+            wait(680);
+            check(model_session_.revision() == rev &&
+                      find_root_item("Sections")->childCount() == 3,
+                  "cancel stack");
+            qInfo("E07BU PASS creation cancel, plies, symmetry, reversal, "
+                  "reopen and reimport");
+            mcpCheck();
+            qInfo("part_ui_e07_composite_shell PASS");
+            return;
+          }
           qInfo("E07BT PASS typed groups, edit, reversal, reopen, reimport and "
                 "MCP");
           mcpCheck();

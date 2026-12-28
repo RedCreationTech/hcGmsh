@@ -122,6 +122,7 @@
 | A116 | P1 [循环候选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) · [拖选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-picmulti.htm) · [五种范围](https://aei.colorado.edu/v2016/books/usi/pt01ch06s03s05.html) | 在重叠的壳与膜之间循环选择，确认前不提交。按不同形状和范围穿透拖选。 | [E07BR](p0-e07br/verification.md) 已验法向编辑与参考选择，等深排序、近邻容差及实机对照待验 |
 | A117 | P1 [光标附近的候选与深度](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) · [壳膜法向指派](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) | 保持屏幕拾取范围不随模型缩放变化。重合处循环确认，换视角不接受旧候选。 | [E07BS](p0-e07bs/verification.md) 已验两档模型缩放、平行与透视投影，半宽、等深顺序和多屏待实机核对 |
 | A118 | P1 [输入文件导入模型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-impinputfiles.htm) · [壳](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-shellsection.htm) · [膜](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-membranesection.htm) | 在属性模块编辑导入的均质截面，按单元族验证区域，保留未指派单元。 | [E07BT](p0-e07bt/verification.md) 已验常厚度、辛普森奇数积分点、法向反转与 INP 往返，双端实机待验 |
+| A119 | P1 [复合壳创建](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectioncompositeshellcreate.htm) · [基本页](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectioncompositeshellbasic.htm) | 从底面逐层输入厚度、材料、方向角、积分点和名称。对称时追加全部输入层的反序。 | [E07BU](p0-e07bu/verification.md) 已验右键插入、对称层表和 INP 往返，实机与预积分待验 |
 
 ## 后续核验范围
 

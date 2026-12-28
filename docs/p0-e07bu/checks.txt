@@ -1,0 +1,44 @@
+part_ui_e07_composite_shell
+E07BU PASS creation cancel, plies, symmetry, reversal, reopen and reimport
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 0
+part_ui_e07_composite_shell PASS
+E07BU PASS stdio 2025-03-26 54 tools
+E07BU PASS axis on draw, edit and revolve
+E07BU PASS construction_line on draw and axis_entity_id on revolve
+E07BU PASS keep_changes_for advertises failure details and exact IDs
+E07BU PASS machining parent IDs advertised
+E07BU PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BU PASS pitch, flip_pitch, normal_to_path optional
+E07BU PASS optional shape Solid/Shell
+E07BU PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BU PASS mixed face groups and shell area advertised
+E07BU PASS optional allow_shell_split and shell_face_count
+E07BU PASS stdio face identity, effective section and change map advertised
+E07BU PASS stdio regeneration shell region list and migration map advertised
+E07BU PASS shell conflict rule advertised
+E07BU PASS reference axis, additional rotation and linked feature advertised
+E07BU PASS pure shell query, normal and projected directions advertised
+E07BU PASS curved shell reference samples, local axes and material_error advertised
+E07BU PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BU PASS three datum system types and defining axes advertised
+E07BU PASS optional material_probe accepts 1 to 32 triples on read only
+E07BU PASS shell datum link, system and varying reference axes advertised
+E07BU PASS face-level polar contacts and segment endpoints advertised
+E07BU PASS effective shell normal and original geometry advertised
+E07BU PASS orphan shell metadata advertised
+E07BU PASS M3D membrane metadata advertised
+E07BU PASS mixed surfaces and solids metadata advertised
+E07BU PASS section fields and source units advertised
+E07BU PASS composite shell metadata advertised
+E07BU Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","plies":[{"angle":0,"integration_points":3,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"integration_points":3,"material":"Foil","name":"Inner","thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BU Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","plies":[{"angle":0,"integration_points":2,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"integration_points":2,"material":"Foil","name":"Inner","thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BU prompt 选择要反向的壳与膜单元 · 已选 1 · 编号 21 · 中键完成
+E07BU MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07BU MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07BU Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","plies":[{"angle":0,"integration_points":2,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"integration_points":2,"material":"Foil","name":"Inner","thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BU reimport changed.inp · 27 个节点 · 1 个体单元 · 4 个壳与膜单元 · S4/S8R/M3D4/C3D8/M3D3 · 1 个未指派
+E07BU Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","plies":[{"angle":0,"integration_points":2,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"integration_points":2,"material":"Foil","name":"Inner","thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+2: E07BU PASS ordered layers, symmetry, materials, names, integration and roundtrip
+100% tests passed out of 1

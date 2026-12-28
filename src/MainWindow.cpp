@@ -6,6 +6,7 @@
 #include "gmp/ThermalPrism.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/MainWindow.h"
+#include "ShellPlies.h"
 #include "gmp/L10n.h"
 #include "gmp/JobProgress.h"
 #include "gmp/MacWindowZoomFix.h"
@@ -8178,15 +8179,15 @@ QVariantList MainWindow::collect_workflow_issues() const {
   // Independent thermal and mechanical material blocks are not primary
   // sections.
   QHash<QString, QStringList> owners;
-  QHash<QString, QString> sections, sectionMaterials;
+  QHash<QString, QString> sections;
+  QHash<QString, QStringList> sectionMaterials;
   QSet<QString> availableMaterials;
   for (const auto &entry : entries) {
     if (entry.kind == "Materials")
       availableMaterials.insert(entry.name);
     if (entry.kind == "Sections") {
       sections.insert(entry.id, entry.name);
-      sectionMaterials.insert(entry.id,
-                              entry.params.value("material").toString());
+      sectionMaterials.insert(entry.id, shell_plies::materials(entry.params));
     }
     if (entry.kind != "Sections" ||
         entry.params.value("type") != "SolidSection")
@@ -8205,8 +8206,10 @@ QVariantList MainWindow::collect_workflow_issues() const {
       const auto id = record.value("section_id").toString();
       const auto group = record.value("region").toString();
       const bool missing = !sections.contains(id);
-      const auto material = sectionMaterials.value(id);
-      if (missing || !availableMaterials.contains(material)) {
+      auto unresolved = sectionMaterials.value(id);
+      for (const auto& name : availableMaterials) unresolved.removeAll(name);
+      const auto material = unresolved.join(" / ");
+      if (missing || !unresolved.empty()) {
         issues.append(QVariantMap{
             {"severity", "error"},
             {"stage", "model"},
@@ -22408,6 +22411,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"part_ui_e07_layer_pick", [this, dir] { run_part_ui_contract(false, dir, 66); }, this});
   steps.append({"part_ui_e07_layer_drag", [this, dir] { run_part_ui_contract(false, dir, 67); }, this});
   steps.append({"part_ui_e07_narrow_pick", [this, dir] { run_part_ui_contract(false, dir, 68); }, this});
+  steps.append({"part_ui_e07_composite_shell", [this, dir] { run_part_ui_contract(false, dir, 71); }, this});
   steps.append({"part_ui_e07_mixed_properties", [this, dir] { run_part_ui_contract(false, dir, 70); }, this});
   steps.append({"part_ui_e07_equal_depth", [this, dir] { run_part_ui_contract(false, dir, 69); }, this});
   steps.append({"part_ui_e07_orphan_angle", [this, dir] { run_part_ui_contract(false, dir, 60); }, this});

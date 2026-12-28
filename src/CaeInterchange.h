@@ -774,7 +774,10 @@ public:
       if (groups.isEmpty())
         continue;
       const auto name = section.value("material").toString();
-      if (!written.contains(name)) {
+      for (const auto &materialName : shell_plies::materials(section)) {
+        const auto &name = materialName;
+        if (written.contains(name))
+          continue;
         auto m = currentMaterials.value(name);
         auto behavior = m.value("cae_behavior").toMap();
         bool validDensity = true, validNu = false;
@@ -808,7 +811,21 @@ public:
       for (const auto &group : groups) {
         require(mesh.sets.contains("E:" + group.toUpper()),
                 "截面区域已失效 · " + group);
+        if (section.contains("plies")) {
+          double total = 0;
+          const auto issue = shell_plies::validate(section, total);
+          require(issue.isEmpty(), issue);
+          require(
+              family == "Shell" &&
+                  qFuzzyCompare(total, section.value("thickness").toDouble()),
+              "复合壳厚度或类型不匹配");
+          out << shell_plies::keywords(section, group).join("\n") << "\n";
+          continue;
+        }
         out << "*" << family << " Section, elset=" << group
+            << (section.value("section_integration") == "GAUSS"
+                    ? ", section integration=GAUSS"
+                    : "")
             << ", material=" << name << "\n";
         if (family != "Solid")
           out << number(section.value("thickness").toDouble());
@@ -1113,7 +1130,7 @@ public:
                       : "\n保留 INP 原件，可单独导出。编辑不会写回原件。";
       if (exporting && !currentSections.empty())
         report +=
-            "\n已回读当前均质截面和弹性材料 · " + stressUnit + "，不含分析步。";
+            "\n已回读当前截面和弹性材料 · " + stressUnit + "，不含分析步。";
       if (!losses.empty())
         report += "\n仅导入网格时将忽略 " + losses.join("、");
       return;

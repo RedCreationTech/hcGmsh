@@ -1,6 +1,7 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeGeometry.h"
+#include "CompositeShellEditor.h"
 #include "FeaturePreviewMesh.h"
 #include "InstanceBoundary.h"
 #include "MachiningProfile.h"
@@ -1365,9 +1366,7 @@ class PartOperations final : public QWidget {
                          : names.size() > 1 ? QColor(255, 207, 25, 175)
                                             : QColor(23, 194, 100, 160);
           for (auto section : names)
-            if (!byName(
-                    "Materials",
-                    dataOf(byName("Sections", section))["material"].toString()))
+            if (!hasMaterials(byName("Sections", section)))
               color = QColor(244, 65, 52, 190);
           // Locating a row must not replace the assignment status colour.
           const bool located = phase == Inspect && selected.contains(i);
@@ -6941,12 +6940,57 @@ class PartOperations final : public QWidget {
   int category(Row *r) const {
     return sectionTypes.indexOf(dataOf(r)["type"].toString());
   }
-  void sectionEditor(QString title, int index, QString id = {}) {
+  bool hasMaterials(Row *r) {
+    const auto names = shell_plies::materials(dataOf(r));
+    if (names.empty())
+      return false;
+    for (auto name : names)
+      if (!byName("Materials", name))
+        return false;
+    return true;
+  }
+  QString materialLabel(Row *r) {
+    return shell_plies::materials(dataOf(r)).join(" / ");
+  }
+  void sectionEditor(QString title, int index, QString id = {},
+                     bool composite = false) {
     auto section = byName("Sections", title);
     auto original = dataOf(section);
     auto l = form("编辑截面");
     l->addRow("名称", new QLabel(title));
     l->addRow("类别", new QLabel(categories[index]));
+    if (index == 1 && (composite || original.contains("plies"))) {
+      l->addRow("截面积分", new QLabel("分析过程中"));
+      QStringList names;
+      for (auto row : rows(root("Materials")))
+        names << row->text(0);
+      auto stack = new CompositeShellEditor(names, original, title);
+      l->addRow(stack);
+      accept(l, "sectionOk", [=] {
+        auto values = stack->values();
+        double total = 0;
+        const auto why = shell_plies::validate(values, total);
+        require(why.isEmpty(), why);
+        for (const auto &name : shell_plies::materials(values))
+          require(byName("Materials", name), "铺层材料失效 · " + name);
+        values["thickness"] = total;
+        if (id.isEmpty()) {
+          validate("Sections", title);
+          ModelEdit edit;
+          edit.kind = "Sections";
+          edit.name = title;
+          edit.params = values;
+          edit.params["block"] = "";
+          saveEdits({edit});
+        } else {
+          auto r = byName("Sections", title);
+          require(r && keyOf(r) == id && dataOf(r) == original,
+                  "截面已改变，请重新打开");
+          saveAssignments(records(), r, values);
+        }
+      });
+      return;
+    }
     auto materials = new QComboBox;
     materials->setObjectName("sectionChoiceMaterial");
     for (auto row : rows(root("Materials"))) {
@@ -6977,9 +7021,19 @@ class PartOperations final : public QWidget {
       size = field(l, index == 3 ? "横截面积" : "厚度", "sectionSize",
                    original.value(parameter, 1).toString());
     QLineEdit *points = nullptr;
-    if (index == 1)
-      points = field(l, "厚度积分点（辛普森）", "sectionPoints",
+    QComboBox *integration = nullptr;
+    if (index == 1) {
+      integration = new QComboBox;
+      integration->setObjectName("shellIntegration");
+      integration->addItems({"辛普森", "高斯"});
+      integration->setCurrentIndex(
+          original.value("section_integration") == "GAUSS" ? 1 : 0);
+      l->addRow("厚度积分", integration);
+      points = field(l, "厚度积分点", "sectionPoints",
                      original.value("integration_points", 5).toString());
+      connect(integration, &QComboBox::currentIndexChanged, points,
+              [=](int i) { points->setText(i ? "3" : "5"); });
+    }
     accept(l, "sectionOk", [=] {
       auto mat = byName("Materials", materials->currentText());
       require(mat, "请选择有效材料");
@@ -6993,8 +7047,11 @@ class PartOperations final : public QWidget {
       }
       if (points) {
         int n = points->text().toInt();
-        require(n >= 3 && n <= 99 && n % 2,
-                "辛普森积分点数须为 3 至 99 的奇数");
+        bool gauss = integration->currentIndex() == 1;
+        require(shell_plies::validCount(n, gauss, false),
+                gauss ? "高斯积分点数须为 2 至 15"
+                      : "辛普森积分点数须为 3 至 99 的奇数");
+        values["section_integration"] = gauss ? "GAUSS" : "SIMPSON";
         values["integration_points"] = n;
       }
       if (profile) {
@@ -7030,6 +7087,7 @@ class PartOperations final : public QWidget {
     type->addItems(categories);
     l->addRow("类别", type);
     auto method = new QComboBox;
+    method->setObjectName("sectionMethod");
     l->addRow("类型", method);
     auto support = new QLabel;
     l->addRow(support);
@@ -7040,6 +7098,8 @@ class PartOperations final : public QWidget {
     auto change = [=](int i) {
       method->clear();
       method->addItem(QStringList{"均质", "均质壳", "梁", "桁架", "均质膜"}[i]);
+      if (i == 1)
+        method->addItem("复合");
       bool enabled = i != 2 || hasProfile;
       support->setText(!enabled            ? "请先创建梁轮廓"
                        : dimension(i) == 3 ? "适用于体域"
@@ -7052,7 +7112,8 @@ class PartOperations final : public QWidget {
         [=] {
           auto title = name->text().trimmed();
           validate("Sections", title);
-          sectionEditor(title, type->currentIndex());
+          sectionEditor(title, type->currentIndex(), {},
+                        method->currentIndex() == 1);
         },
         "继续…");
     connect(type, &QComboBox::currentIndexChanged, dialog, change);
@@ -7200,8 +7261,7 @@ class PartOperations final : public QWidget {
     auto r = byName("Sections", title);
     require(r && dimension(category(r)) == regionDim,
             "请选择与所选区域维度一致的截面");
-    require(byName("Materials", dataOf(r)["material"].toString()),
-            "材料引用已失效，请修复截面");
+    require(hasMaterials(r), "材料引用已失效，请修复截面");
     auto list = records();
     require(replaceIndex < 0 || list == editingRecords,
             "指派记录已改变，请重新选择");
@@ -9300,7 +9360,7 @@ class PartOperations final : public QWidget {
       auto d = dataOf(r);
       auto name = d["material"].toString();
       auto mat = byName("Materials", name);
-      require(mat, "材料失效，请先修复");
+      require(hasMaterials(r), "材料失效，请先修复");
       auto m = dataOf(mat);
       if (ids.size() > 1)
         sections << "** 重叠 · 仅显示生效项";
@@ -9344,10 +9404,12 @@ class PartOperations final : public QWidget {
                  << numbers({n.X(), n.Y(), n.Z()}) << numbers({E, G});
         continue;
       }
-      if (!seen.contains(name)) {
-        definitions << materialKeywords(name, m);
-        seen << name;
-      }
+      for (const auto &layerMaterial : shell_plies::materials(d))
+        if (!seen.contains(layerMaterial)) {
+          definitions << materialKeywords(
+              layerMaterial, dataOf(byName("Materials", layerMaterial)));
+          seen << layerMaterial;
+        }
       QString kind = category(r) == 1   ? "SHELL"
                      : category(r) == 4 ? "MEMBRANE"
                                         : "SOLID";
@@ -9384,9 +9446,20 @@ class PartOperations final : public QWidget {
                            frame.varying() ? &frame : nullptr);
         }
       }
-      sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name +
-                      orientation
-               << d[category(r) == 3 ? "area" : "thickness"].toString();
+      if (d.contains("plies")) {
+        sections << shell_plies::keywords(d, g, orientation);
+      } else {
+        QString line = d[category(r) == 3 ? "area" : "thickness"].toString();
+        if (category(r) == 1) {
+          if (d["section_integration"] == "GAUSS")
+            orientation += ", SECTION INTEGRATION=GAUSS";
+          if (d.contains("integration_points"))
+            line += ", " + d["integration_points"].toString();
+        }
+        sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name +
+                        orientation
+                 << line;
+      }
     }
     require(!sections.empty(), "当前部件没有物理区域");
     return (definitions + sections).join("\n") + "\n";
@@ -9501,9 +9574,8 @@ class PartOperations final : public QWidget {
     auto c = new QComboBox;
     c->setObjectName("assignChoice");
     for (auto r : rows(root("Sections")))
-      if (dimension(category(r)) == regionDim &&
-          byName("Materials", dataOf(r)["material"].toString()))
-        c->addItem(r->text(0), dataOf(r)["material"]);
+      if (dimension(category(r)) == regionDim && hasMaterials(r))
+        c->addItem(r->text(0), materialLabel(r));
     if (replaceIndex >= 0)
       c->setCurrentText(
           editingRecords.value(replaceIndex).toMap()["section"].toString());
@@ -9663,6 +9735,8 @@ class PartOperations final : public QWidget {
     return tokens(d["cell_groups"].toString()) + pieces.names;
   }
   int groupDim(const QString &name) const {
+    if (orphan && w->mesh_snapshot_.has_group(name))
+      return w->mesh_snapshot_.group(name).dim;
     if (!mixed())
       return regionDim;
     return pieces.names.contains(name) || pieces.byGroup.contains(name) ? 2 : 3;
@@ -9733,20 +9807,19 @@ class PartOperations final : public QWidget {
       if (empty && !ids.isEmpty())
         continue;
       auto r = resolve(a);
-      auto mat = dataOf(r)["material"].toString();
+      auto mat = materialLabel(r);
       bool off = a["suppressed"].toBool();
-      bool bad =
-          !empty && (!all.contains(g) || !r || !byName("Materials", mat) ||
-                     dimension(category(r)) != groupDim(g));
-      QString status = empty                       ? "未指派"
-                       : off                       ? "已抑制"
-                       : !all.contains(g)          ? "区域过期"
-                       : !r                        ? "截面失效"
-                       : !byName("Materials", mat) ? "材料失效"
-                       : bad                       ? "维度不符"
-                       : ids.size() == 1           ? "已指派"
-                       : ids.last() == i           ? "重叠 · 生效"
-                                                   : "重叠 · 被覆盖";
+      bool bad = !empty && (!all.contains(g) || !r || !hasMaterials(r) ||
+                            dimension(category(r)) != groupDim(g));
+      QString status = empty              ? "未指派"
+                       : off              ? "已抑制"
+                       : !all.contains(g) ? "区域过期"
+                       : !r               ? "截面失效"
+                       : !hasMaterials(r) ? "材料失效"
+                       : bad              ? "维度不符"
+                       : ids.size() == 1  ? "已指派"
+                       : ids.last() == i  ? "重叠 · 生效"
+                                          : "重叠 · 被覆盖";
       int row = table->rowCount();
       table->insertRow(row);
       int col = 0;
@@ -9813,8 +9886,8 @@ class PartOperations final : public QWidget {
               auto g = table->item(row, 0)->text();
               auto ids = active(list, g);
               auto section = resolve(list.value(row).toMap());
-              auto mat = dataOf(section)["material"].toString();
-              bool broken = section && !byName("Materials", mat);
+              auto mat = materialLabel(section);
+              bool broken = section && !hasMaterials(section);
               repair->setEnabled(broken);
               auto winner =
                   ids.isEmpty() ? nullptr : resolve(list[ids.last()].toMap());
@@ -9830,7 +9903,7 @@ class PartOperations final : public QWidget {
               else {
                 reason = "最后生效项 #" + QString::number(ids.last() + 1) +
                          " · " + winner->text(0) + " / " +
-                         dataOf(winner)["material"].toString();
+                         materialLabel(winner);
                 if (dimension(category(winner)) != 3)
                   reason += " · 当前 MOOSE 接口不支持面或线截面";
                 else if (ids.size() > 1)

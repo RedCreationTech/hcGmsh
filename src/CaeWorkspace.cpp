@@ -6519,17 +6519,29 @@ class CaeWorkspace : public QObject {
         const auto &section = props.sections[i];
         lines << section.category() +
                      QString("截面 %1 → %2 · %3")
-                         .arg(section.set,
-                              props.materials.value(section.material).name,
-                              source->assignment.sectionGroups[i].join("、")) +
+                         .arg(
+                             section.set,
+                             section.composite
+                                 ? shell_plies::materials(section.stack())
+                                       .join(" / ")
+                                 : props.materials.value(section.material).name,
+                             source->assignment.sectionGroups[i].join("、")) +
                      QString(" · 第 %1 行 · %2")
                          .arg(section.sourceLine)
                          .arg(section.label);
         if (section.thickness > 0)
           lines.last() +=
               QString(" · 厚度 %1").arg(section.thickness, 0, 'g', 15);
+        if (section.composite)
+          lines.last() +=
+              QString(" · %1 层%2 · %3")
+                  .arg(section.plies.size() * (section.symmetric ? 2 : 1))
+                  .arg(section.symmetric ? "（对称）" : "",
+                       section.gauss ? "高斯" : "辛普森");
         if (section.points)
-          lines.last() += QString(" · 辛普森 %1 点").arg(section.points);
+          lines.last() += QString(" · %1 %2 点")
+                              .arg(section.gauss ? "高斯" : "辛普森")
+                              .arg(section.points);
       }
       if (source->assignment.overlapElements)
         lines << QString("截面重叠 · %1 "
@@ -6859,7 +6871,7 @@ class CaeWorkspace : public QObject {
     original->setObjectName("exportOriginalInp");
     f->addRow(original);
     auto assigned =
-        new QCheckBox("包含当前均质截面和弹性材料（源单位，不含分析步）");
+        new QCheckBox("包含当前截面和弹性材料（源单位，不含分析步）");
     assigned->setObjectName("exportAssignedInp");
     f->addRow(assigned);
     connect(original, &QCheckBox::toggled, assigned, [=](bool on) {
@@ -6905,8 +6917,7 @@ class CaeWorkspace : public QObject {
     auto meshOnly = new QCheckBox("仅导入网格与集合，忽略报告中的分析定义");
     meshOnly->setObjectName("transferMeshOnly");
     namesPage->addRow(meshOnly);
-    auto elastic =
-        new QCheckBox("同时导入材料与均质截面定义，忽略其余分析定义");
+    auto elastic = new QCheckBox("同时导入材料与截面定义，忽略其余分析定义");
     elastic->setObjectName("transferElastic");
     namesPage->addRow(elastic);
     auto modulus = choice(namesPage, "源应力单位（含模量）", "transferModulus",

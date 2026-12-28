@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PlasticInput.h"
+#include "ShellPlies.h"
 #include <QBuffer>
 #include <QMap>
 #include <QRegularExpression>
@@ -67,7 +68,18 @@ struct InpProperties {
     QString type = "SolidSection";
     double thickness = 0;
     int points = 0;
+    bool gauss = false, composite = false, symmetric = false;
+    QString layup;
+    QVariantList plies;
+    QVariantMap stack() const {
+      return {{"plies", plies},
+              {"symmetric", symmetric},
+              {"layup", layup},
+              {"section_integration", gauss ? "GAUSS" : "SIMPSON"}};
+    }
     QString category() const {
+      if (composite)
+        return "复合壳";
       return type == "ShellSection"      ? "壳"
              : type == "MembraneSection" ? "膜"
                                          : "实体";
@@ -77,6 +89,12 @@ struct InpProperties {
                     {"cae_section", true},
                     {"material", name},
                     {"block", blocks}};
+      if (composite) {
+        p.remove("material");
+        p.insert(stack());
+      } else if (gauss) {
+        p["section_integration"] = "GAUSS";
+      }
       if (thickness > 0)
         p["thickness"] = thickness;
       if (points)
@@ -121,6 +139,9 @@ struct InpProperties {
     return lines;
   }
   QString description() const {
+    for (const auto &s : sections)
+      if (s.composite)
+        return "截面";
     for (const auto &s : sections)
       if (s.type != "SolidSection")
         return "均质截面";
@@ -301,7 +322,8 @@ struct InpProperties {
         QMap<QString, QString> options;
         for (auto arg : args) {
           auto key = arg.section('=', 0, 0).trimmed().toUpper();
-          if (card == "*PLASTIC" || card == "*CYCLICHARDENING")
+          if (card == "*PLASTIC" || card == "*CYCLICHARDENING" ||
+              card == "*SHELLSECTION")
             key.remove(' ');
           if (options.contains(key))
             return fail("重复选项 " + key);
@@ -350,13 +372,34 @@ struct InpProperties {
         } else if (card == "*SOLIDSECTION" || card == "*SHELLSECTION" ||
                    card == "*MEMBRANESECTION") {
           auto set = options.value("ELSET");
-          if (options.size() != 2 || !name.match(set).hasMatch() ||
-              !options.contains("MATERIAL") ||
+          const bool shell = card == "*SHELLSECTION";
+          const bool composite = shell && options.contains("COMPOSITE");
+          const auto integration =
+              shell ? options.take("SECTIONINTEGRATION").toUpper() : QString();
+          if (!integration.isEmpty() && integration != "GAUSS" &&
+              integration != "SIMPSON")
+            return fail("未知的厚度积分规则");
+          if (!name.match(set).hasMatch() ||
               (!part.isEmpty() && !name.match(part).hasMatch()))
-            return fail("均质截面需要有效的单元集和材料，暂不映射复合铺层、方向"
-                        "等附加选项");
-          result.sections.append(
-              {part, set, options["MATERIAL"].toUpper(), line, {}});
+            return fail("截面需要有效的单元集和部件名");
+          options.remove("ELSET");
+          Solid def{part, set, {}, line, {}};
+          def.gauss = integration == "GAUSS";
+          def.composite = composite;
+          if (composite) {
+            def.symmetric = options.contains("SYMMETRIC");
+            def.layup = options.take("LAYUP");
+            if (!options.take("COMPOSITE").isEmpty() ||
+                !options.take("SYMMETRIC").isEmpty())
+              return fail("COMPOSITE 和 SYMMETRIC 不应带值");
+          } else {
+            def.material = options.take("MATERIAL").toUpper();
+            if (def.material.isEmpty())
+              return fail("均质截面需要材料");
+          }
+          if (!options.empty())
+            return fail("暂不支持截面选项 " + options.firstKey());
+          result.sections.append(def);
           if (card != "*SOLIDSECTION") {
             result.sections.last().type =
                 card == "*SHELLSECTION" ? "ShellSection" : "MembraneSection";
@@ -368,9 +411,41 @@ struct InpProperties {
         continue;
       }
       if (card == "*SHELLSECTION" || card == "*MEMBRANESECTION") {
+        auto &s = result.sections.last();
+        if (s.composite) {
+          auto fields = raw.split(',');
+          for (auto &value : fields)
+            value = value.trimmed();
+          while (!fields.empty() && fields.last().isEmpty())
+            fields.removeLast();
+          if (fields.size() < 3 || fields.size() > 5)
+            return fail("复合壳需要厚度、积分点、材料及可选角度和层名");
+          auto numeric = [](QString x) {
+            return x.toUpper().replace('D', 'E');
+          };
+          bool ok = false;
+          auto thickness = numeric(fields[0]).toDouble(&ok);
+          if (!ok || !std::isfinite(thickness) || thickness <= 0)
+            return fail("铺层厚度必须为正数");
+          auto points =
+              fields[1].isEmpty() ? (s.gauss ? 2 : 3) : fields[1].toInt(&ok);
+          if (!ok || !shell_plies::validCount(points, s.gauss, true))
+            return fail("铺层积分点数无效");
+          auto angle = fields.value(3).isEmpty()
+                           ? 0.
+                           : numeric(fields.at(3)).toDouble(&ok);
+          if (!ok || !std::isfinite(angle))
+            return fail("铺层仅支持数值角度");
+          s.plies << QVariantMap{{"material", fields[2]},
+                                 {"thickness", thickness},
+                                 {"angle", angle},
+                                 {"integration_points", points},
+                                 {"name", fields.value(4)}};
+          pending = false;
+          continue;
+        }
         if (!pending)
           return fail("均质截面只接受一行厚度参数");
-        auto &s = result.sections.last();
         auto fields = raw.toUpper().replace('D', 'E').split(',');
         while (!fields.empty() && fields.last().trimmed().isEmpty())
           fields.removeLast();
@@ -380,9 +455,11 @@ struct InpProperties {
             fields.size() > (card == "*SHELLSECTION" ? 2 : 1))
           return fail("请检查均质截面的正厚度和参数列数");
         if (card == "*SHELLSECTION") {
-          s.points = fields.size() == 1 ? 5 : fields.at(1).toInt(&ok);
-          if (!ok || s.points < 3 || s.points > 99 || !(s.points % 2))
-            return fail("辛普森积分点数须为 3 至 99 的奇数");
+          s.points =
+              fields.size() == 1 ? (s.gauss ? 3 : 5) : fields.at(1).toInt(&ok);
+          if (!ok || !shell_plies::validCount(s.points, s.gauss, false))
+            return fail(s.gauss ? "高斯积分点数须为 2 至 15"
+                                : "辛普森积分点数须为 3 至 99 的奇数");
         }
         pending = false;
         continue;
@@ -447,7 +524,20 @@ struct InpProperties {
     }
     QSet<QString> reserved, assigned;
     for (auto &s : result.sections) {
-      if (!result.materials.contains(s.material))
+      if (s.composite) {
+        startLine = line = s.sourceLine;
+        for (auto &row : s.plies) {
+          auto ply = row.toMap();
+          auto key = ply["material"].toString().toUpper();
+          if (!result.materials.contains(key))
+            return fail("找不到铺层材料 " + key);
+          ply["material"] = result.materials.value(key).name;
+          row = ply;
+        }
+        auto why = shell_plies::validate(s.stack(), s.thickness);
+        if (!why.isEmpty())
+          return fail(why);
+      } else if (!result.materials.contains(s.material))
         return fail("找不到截面引用的材料 " + s.material);
       s.label = s.part.isEmpty() ? s.set : s.part + "-" + s.set;
       reserved.insert(s.label.toUpper());

@@ -204,6 +204,20 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
         const ObjectId target(entry.id);
         if (target == id || !doc.contains(target)) continue;
         auto params = entry.params;
+        if (kind == "Materials" && entry.kind == "Sections" && params.contains("plies")) {
+          auto plies = params.value("plies").toList();
+          for (auto& value : plies) {
+            auto ply = value.toMap();
+            if (ply.value("material").toString() != old_name) continue;
+            if (remove) {
+              if (mode == Confirm) out.references << entry.id;
+              break;
+            }
+            ply["material"] = name;
+            value = ply;
+          }
+          params["plies"] = plies;
+        }
         if (kind == "Features" && entry.kind == "Features") {
           auto parents = params.value("additional_parents").toStringList();
           if (parents.contains(old_name)) {
