@@ -238,6 +238,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 200 | [E07CA 复测](p0-e07ca/verification.md) · [初始](p0-e07ca/PlyAxes.inp) · [修改后](p0-e07ca/changed.inp) · [00:00.00～01:16.30](p0-e07ca/index.html#E07CA-01) | Panel 为轴 3、5°，Outer 引用 Warp。内层新建 Weft，试填共线点再修正，轴 2、−20°。Bond 使用相对角 −45°。核对三份方向卡、对称层、法向反转和重导。 |
 | 201 | [E07CB 复测](p0-e07cb/verification.md) · [初始](p0-e07cb/PolarPly.inp) · [修改后](p0-e07cb/changed.inp) · [00:00.00～01:42.50](p0-e07cb/index.html#E07CB-01) | 极轴穿过 21 号单元中心时检查环向提示，球面 Weft 用轴 2、−20°。反转法向前后对照柱面和球面层的第二方向、Bond 的 −40° 和 50°。 |
 | 202 | [E07CC 复测](p0-e07cc/verification.md) · [初始](p0-e07cc/PickPly.inp) · [修改后](p0-e07cc/changed.inp) · [00:00.00～01:10.35](p0-e07cc/index.html#E07CC-01) | 试改 23.5° 后 Esc 返回草稿。编辑外层坐标系，取消后保留 15°。内层选 Warp 改 −30°。检查重合候选 2 项、完整列表 3 项和重开导出。 |
+| 203 | [E06BB 复测](p0-e06bb/verification.md) · [输入与参数](p0-e06bb/runs.json) · [00:00.00～00:48.55](p0-e06bb/index.html#E06BB-01) | 在有 MOOSE 的测试环境核对 0004 和恢复后第五至八步。Windows 新包检查禁用原因和提交取消。Abaqus/Explicit 单独准备提前终止作业复测 Recover，另核对 Standard 限制。 |
 
 ## 3　交付记录
 
@@ -245,4 +246,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～202 逐行复制 | | | | 待验 |
+| 01～203 逐行复制 | | | | 待验 |

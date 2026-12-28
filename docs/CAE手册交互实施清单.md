@@ -131,6 +131,7 @@
 | A125 | P1 [常规壳铺层](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm) · [ORIENTATION](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-orientation.htm) | 右键编辑坐标系或方向，选择铺层基准或独立坐标系，核对法向轴和附加角。 | [E07CA](p0-e07ca/verification.md) 已验直角坐标系与重导，视口选择、曲线坐标系和双端待验 |
 | A126 | P1 [方向投影](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm) · [ORIENTATION](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-orientation.htm) | 选择柱面或球面，定义极轴，检查中心处投影和反转后相对角度。 | [E07CB](p0-e07cb/verification.md) 单元中心预览和重导通过，积分点及双端待验 |
 | A127 | P1 [铺层方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm) · [材料方向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 从铺层表编辑方向，视口点选或在提示区按名称选择坐标系。 | [E07CC](p0-e07cc/verification.md) 直角与柱面拾取、列表和重合消歧通过，装配、斜视与双端待验 |
+| A128 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) · [MOOSE 恢复](https://mooseframework.inl.gov/moose/application_usage/restart_recover.html) | 在提交页选恢复分析，检查原步号和文件，确认后提交并核对实际增量。 | [E06BB](p0-e06bb/verification.md) 单进程受控中断恢复通过，队列、Explicit、Restart 和 Windows 待验 |
 
 ## 后续核验范围
 

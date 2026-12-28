@@ -303,7 +303,8 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [E06AY](p0-e06ay/verification.md) 节点探查、坐标及结果平均。双实例模拟实体、8 段报告、壳单元回归和两次 MCP 自测通过。壳截面点节点外推、特征边界、复杂坐标系、真实库与双端待核。
 - [E06AZ](p0-e06az/verification.md) 常规壳节点外推、截面点和特征边界。模拟双实例 S4 的 10 段报告、实体节点回归与两次 MCP 自测通过。膜、复杂壳拓扑、各绘图状态特征边、包络及真实库双端待核。
 - [E06BA](p0-e06ba/verification.md) 作业编辑器支持选择恢复分析，参考算例在原目录恢复，九帧与正常计算一致。生产 MOOSE、队列续算、Explicit 实机与 Restart 待验。
-- 待验生产 MOOSE 检查点和远端续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
+- [x] [E06BB](p0-e06bb/verification.md) 真实 hc_moose-opt 单进程、检查点六文件校验、等长改写和缺网格拒绝、受控半程恢复、九帧场值及 CSV 对照。
+- 待验 MOOSE 非预期故障、多进程、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
 
 ### R24 文件、宏与调度
 
@@ -796,6 +797,11 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E06BA / TASK-020 | 完整分析与写出检查点后中断 | 待录 | [00:00.00～00:10.70](p0-e06ba/index.html#E06BA-01) | [复测](p0-e06ba/verification.md) | 通过 | 待核 | 待签 |
 | E06BA / TASK-020 | 空检查点、取消编辑和保存恢复设置 | 待录 | [00:10.70～00:18.85](p0-e06ba/index.html#E06BA-04) | [复测](p0-e06ba/verification.md) | 通过 | 待核 | 待签 |
 | E06BA / TASK-020 | 输入变动、取消提交、确认恢复与 MCP | 待录 | [00:18.85～00:34.20](p0-e06ba/index.html#E06BA-07) | [复测](p0-e06ba/verification.md) | 通过 | 待核 | 待签 |
+| E06BB / TASK-020 | 完整分析与半程测试 | 待录 | [00:00.00～00:14.75](p0-e06bb/index.html#E06BB-01) | [复测](p0-e06bb/verification.md) | 通过 | 待核 | 待签 |
+| E06BB / TASK-020 | 最新状态和网格分片缺失 | 待录 | [00:14.75～00:19.55](p0-e06bb/index.html#E06BB-04) | [复测](p0-e06bb/verification.md) | 通过 | 待核 | 待签 |
+| E06BB / TASK-020 | 恢复类型、取消和写入保护 | 待录 | [00:19.55～00:26.55](p0-e06bb/index.html#E06BB-06) | [复测](p0-e06bb/verification.md) | 通过 | 待核 | 待签 |
+| E06BB / TASK-020 | 等长改写、输入变化和取消确认 | 待录 | [00:26.55～00:33.75](p0-e06bb/index.html#E06BB-08) | [复测](p0-e06bb/verification.md) | 通过 | 待核 | 待签 |
+| E06BB / TASK-020 | 核对第五至八步、九帧与 MCP | 待录 | [00:33.75～00:48.55](p0-e06bb/index.html#E06BB-11) | [复测](p0-e06bb/verification.md) | 通过 | 待核 | 待签 |
 | R23 / TASK-020、023 | B · 重启重连、结果平铺、质量和时程换算 | 待录 | 70.95–133.20 秒 | [后处理与 MCP](p0-r23/verification.md) | 通过 | 待核 | 待签 |
 | E06AZ / TASK-020 | 双面取底部与同号节点 | 待录 | [00:00.00～00:19.80](p0-e06az/index.html#E06AZ-01) | [复测](p0-e06az/verification.md) | 通过 | 待核 | 待签 |
 | E06AZ / TASK-020 | 特征边界、角度、取消及阈值 | 待录 | [00:19.80～00:56.10](p0-e06az/index.html#E06AZ-05) | [复测](p0-e06az/verification.md) | 通过 | 待核 | 待签 |

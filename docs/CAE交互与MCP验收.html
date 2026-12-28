@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07cc/E07CC.mp4">E07CC　复合壳视口拾取和基准坐标系列表</a><small><a href="p0-e07cc/index.html" aria-label="E07CC 分章播放">分章播放</a></small></span><span><a href="p0-e07cb/E07CB.mp4">E07CB　复合壳柱面、球面与材料方向</a><small><a href="p0-e07cb/index.html" aria-label="E07CB 分章播放">分章播放</a></small></span><span><a href="p0-e07ca/E07CA.mp4">E07CA　复合壳铺层方向与局部坐标系</a><small><a href="p0-e07ca/index.html" aria-label="E07CA 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bb/E06BB.mp4">E06BB　MOOSE 检查点与恢复分析</a><small><a href="p0-e06bb/index.html" aria-label="E06BB 分章播放">分章播放</a></small></span><span><a href="p0-e07cc/E07CC.mp4">E07CC　复合壳视口拾取和基准坐标系列表</a><small><a href="p0-e07cc/index.html" aria-label="E07CC 分章播放">分章播放</a></small></span><span><a href="p0-e07cb/E07CB.mp4">E07CB　复合壳柱面、球面与材料方向</a><small><a href="p0-e07cb/index.html" aria-label="E07CB 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1061,6 +1061,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07cc/verification.md">E07CC 复测</a> · <a href="p0-e07cc/PickPly.inp">初始</a> · <a href="p0-e07cc/changed.inp">修改后</a> · <a href="p0-e07cc/index.html#E07CC-01">00:00.00～01:10.35</a></td>
 <td>试改 23.5° 后 Esc 返回草稿。编辑外层坐标系，取消后保留 15°。内层选 Warp 改 −30°。检查重合候选 2 项、完整列表 3 项和重开导出。</td>
 </tr>
+<tr>
+<td>203</td>
+<td><a href="p0-e06bb/verification.md">E06BB 复测</a> · <a href="p0-e06bb/runs.json">输入与参数</a> · <a href="p0-e06bb/index.html#E06BB-01">00:00.00～00:48.55</a></td>
+<td>在有 MOOSE 的测试环境核对 0004 和恢复后第五至八步。Windows 新包检查禁用原因和提交取消。Abaqus/Explicit 单独准备提前终止作业复测 Recover，另核对 Standard 限制。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1077,7 +1082,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～202 逐行复制</td>
+<td>01～203 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1720,7 +1725,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07cb/E07CB.mp4">整片播放</a>　<a href="p0-e07cb/timeline.json">时间索引</a></small></article><article><span>E07CC</span><h2>复合壳视口拾取和基准坐标系列表</h2>
         <small>1 章　·　18 段　·　约 01:10</small>
         <p>拾取铺层方向、区分重合坐标系，核对返回草稿、独立改角、保存和导出。</p><a href="p0-e07cc/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07cc/E07CC.mp4">整片播放</a>　<a href="p0-e07cc/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07cc/E07CC.mp4">整片播放</a>　<a href="p0-e07cc/timeline.json">时间索引</a></small></article><article><span>E06BB</span><h2>MOOSE 检查点与恢复分析</h2>
+        <small>1 章　·　13 段　·　约 00:49</small>
+        <p>热膨胀瞬态作业在第四步受控停止。拦截缺失和等长改写，从第五步续算，比较九帧结果。</p><a href="p0-e06bb/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06bb/E06BB.mp4">整片播放</a>　<a href="p0-e06bb/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2883,6 +2891,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07cc/index.html">E07CC 实录</a> · <a href="p0-e07cc/verification.md">复测</a></td>
 <td>铺层方向的视口和列表选择。命中、重合候选、取消回草稿、内外层独立角度、保存重开、导出和独立 MCP 通过。</td>
 </tr>
+<tr>
+<td>E06</td>
+<td><a href="p0-e06bb/index.html">E06BB 实录</a> · <a href="p0-e06bb/verification.md">复测</a></td>
+<td>在 138 用 hc_moose-opt 单进程实算。第四步半程停止，状态文件、网格分片与摘要检查，从第五步继续。CSV 字节相同，Exodus 九帧零容差比较通过。MCP 独立读回 29 个对象。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2951,7 +2964,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、生产 MOOSE 断点续算及完整性检查、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、MOOSE 意外崩溃后的续算、并行分片与其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -3734,6 +3747,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm">铺层方向</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm">材料方向</a></td>
 <td>从铺层表编辑方向，视口点选或在提示区按名称选择坐标系。</td>
 <td><a href="p0-e07cc/verification.md">E07CC</a> 直角与柱面拾取、列表和重合消歧通过，装配、斜视与双端待验</td>
+</tr>
+<tr>
+<td>A128</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm">作业类型</a> · <a href="https://mooseframework.inl.gov/moose/application_usage/restart_recover.html">MOOSE 恢复</a></td>
+<td>在提交页选恢复分析，检查原步号和文件，确认后提交并核对实际增量。</td>
+<td><a href="p0-e06bb/verification.md">E06BB</a> 单进程受控中断恢复通过，队列、Explicit、Restart 和 Windows 待验</td>
 </tr>
 </tbody>
 </table>

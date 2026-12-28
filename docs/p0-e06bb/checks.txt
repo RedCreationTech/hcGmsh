@@ -1,0 +1,50 @@
+cae_ui_e06_checkpoint
+E06BB PASS MOOSE full, half, missing split, corrupt state, drift, confirmation, steps 5-8, displacement
+MCP 只读自测通过 · 握手、工具清单、会话和 29 个对象一致 · 版本 1
+cae_ui_e06_checkpoint PASS
+E06BB PASS stdio 2025-03-26 54 tools
+E06BB PASS axis on draw, edit and revolve
+E06BB PASS construction_line on draw and axis_entity_id on revolve
+E06BB PASS keep_changes_for advertises failure details and exact IDs
+E06BB PASS machining parent IDs advertised
+E06BB PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BB PASS pitch, flip_pitch, normal_to_path optional
+E06BB PASS optional shape Solid/Shell
+E06BB PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BB PASS mixed face groups and shell area advertised
+E06BB PASS optional allow_shell_split and shell_face_count
+E06BB PASS stdio face identity, effective section and change map advertised
+E06BB PASS stdio regeneration shell region list and migration map advertised
+E06BB PASS shell conflict rule advertised
+E06BB PASS reference axis, additional rotation and linked feature advertised
+E06BB PASS pure shell query, normal and projected directions advertised
+E06BB PASS curved shell reference samples, local axes and material_error advertised
+E06BB PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BB PASS three datum system types and defining axes advertised
+E06BB PASS optional material_probe accepts 1 to 32 triples on read only
+E06BB PASS shell datum link, system and varying reference axes advertised
+E06BB PASS face-level polar contacts and segment endpoints advertised
+E06BB PASS effective shell normal and original geometry advertised
+E06BB PASS orphan shell metadata advertised
+E06BB PASS M3D membrane metadata advertised
+E06BB PASS mixed surfaces and solids metadata advertised
+E06BB PASS section fields and source units advertised
+E06BB PASS composite shell metadata advertised
+E06BB PASS preintegration metadata advertised
+E06BB PASS nodal thickness metadata advertised
+E06BB PASS element thickness metadata advertised
+E06BB PASS ply-specific thickness metadata advertised
+E06BB PASS ply rotation metadata advertised
+E06BB PASS named orientation metadata advertised
+E06BB PASS polar orientation metadata advertised
+E06BB checkpoint model_out_cp/0004/43ebe315ca425246ad6ec766752bb21fd84a9f14588a5f04f260d0c4dd4d6f66
+E06BB missing 无法续算 · 网格分片缺失或损坏 · model_out_cp/0004/split-1-0.gz
+E06BB digest 检查点内容已变化，无法续算。
+E06BB final 2,313.15,-1.1718770229637e-06,0.00019999999999998
+E06BB final 2,313.15,-1.1718770229637e-06,0.00019999999999998
+E06BB PASS same solver, input, mesh and 6 checkpoint SHA-256 values, step 4 to 5, CSV identical, max |ux - t*1e-4| = 2.100099608104422e-16
+PASS 9 frames, 46 variables including metadata
+E06BA PASS full analysis, empty checkpoint, cancel, input drift, confirmation, recovery, identical CSV
+cae_ui_e06_recovery PASS

@@ -227,6 +227,7 @@ VOLUMES = [
     ("p0-e07ca", "E07CA", "复合壳铺层方向与局部坐标系", "区分铺层基准、单层命名方向和相对角度，核对法向轴、共线检查、对称与重导。"),
     ("p0-e07cb", "E07CB", "复合壳柱面、球面与材料方向", "在单元中心检查极轴奇点、投影方向和相对转角，反转壳法向后重导对照。"),
     ("p0-e07cc", "E07CC", "复合壳视口拾取和基准坐标系列表", "拾取铺层方向、区分重合坐标系，核对返回草稿、独立改角、保存和导出。"),
+    ("p0-e06bb", "E06BB", "MOOSE 检查点与恢复分析", "热膨胀瞬态作业在第四步受控停止。拦截缺失和等长改写，从第五步续算，比较九帧结果。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -314,6 +315,7 @@ def build():
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/e01_verify_runs.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/fixtures/cae/e04-kink.brep", ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
                   ROOT / "tests/r11_prism_solver.py",
+                  ROOT / "tests/e06_transient_solver.py",
                   ROOT / "tests/fixtures/cae/e04-short-span.brep",
                   ROOT / "tests/fixtures/cae/e04-fold.brep", ROOT / "tools/verify_e04_fold.py",
                   ROOT / "tools/verify_e04_deviation.py", DOCS / "p0-e04f/deviation.geo",

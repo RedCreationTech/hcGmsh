@@ -8,6 +8,7 @@
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
 #include "CaeViewports.h"
+#include "JobCheckpoint.h"
 #include "PlasticKeywordEditor.h"
 #include "PressureArea.h"
 #include "StepView.h"
@@ -3484,11 +3485,13 @@ class CaeWorkspace : public QObject {
     const auto cp = checkpoint(p);
     const bool pending = p.value("recover_pending").toBool();
     recovery->setEnabled(canRecover(p, original, cp));
-    recovery->setToolTip(recovery->isEnabled()
-                             ? cp
+    recovery->setToolTip(recovery->isEnabled() ? cp.description()
+                         : !cp.valid()
+                             ? cp.problem
                              : "需要已中断的本地作业、原提交设置与检查点");
     (pending ? recovery : full)->setChecked(true);
     auto resumeInfo = new QLabel;
+    resumeInfo->setObjectName("caeRecoveryDetails");
     resumeInfo->setTextFormat(Qt::PlainText);
     resumeInfo->setWordWrap(true);
     resumeInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -3497,7 +3500,8 @@ class CaeWorkspace : public QObject {
             ? QString("本机立即续算 · %1 个进程\n%2 %3 --recover\n%4")
                   .arg(original.value("mpi_ranks", 1).toInt())
                   .arg(original.value("exec").toString(),
-                       original.value("extra_args").toString(), cp)
+                       original.value("extra_args").toString(),
+                       cp.description())
             : "恢复条件已变化。请核对原检查点，或改选完整分析。");
     f->addRow("原提交", resumeInfo);
     auto desc = edit(f, "描述", "caeDescription", p["description"].toString());
@@ -3653,6 +3657,12 @@ class CaeWorkspace : public QObject {
         notice("选择确定后回到管理器，提交时核对原输入和网格。");
         return;
       }
+      if (!cp.valid() && !p.value("queue").toBool() &&
+          (p.value("status") == "Failed" ||
+           p.value("status") == "Terminated")) {
+        notice("无法续算 · " + cp.problem);
+        return;
+      }
       notice(w->active_model_name_ + "  ·  完整分析  ·  " +
              (timing->currentIndex() ? "等待期间请保持当前工程打开"
               : local                ? "本地立即提交"
@@ -3665,7 +3675,9 @@ class CaeWorkspace : public QObject {
     auto a = line(l);
     button(a, "确定", "caeOK", [=]() mutable {
       if (recovery->isChecked()) {
-        if (!recovery->isEnabled() || checkpoint(p) != cp) {
+        const auto latest = checkpoint(p);
+        if (!recovery->isEnabled() || latest.base != cp.base ||
+            !latest.valid()) {
           notice("请重新核对原作业与检查点。");
           return;
         }
@@ -3676,6 +3688,13 @@ class CaeWorkspace : public QObject {
           notice("作业已变化，请重新编辑。");
           return;
         }
+        const auto stamp = latest.fingerprint();
+        if (stamp.isEmpty() || (job.contains("checkpoint_stamp") &&
+                                job.value("checkpoint_stamp") != stamp)) {
+          notice("检查点内容已变化，无法续算。");
+          return;
+        }
+        job["checkpoint_stamp"] = stamp;
         job["recover_pending"] = true;
         if (save("Jobs", old, n, job))
           manager("Jobs", n);
@@ -3780,9 +3799,10 @@ class CaeWorkspace : public QObject {
       if (!save("Jobs", {}, key, history))
         return false;
     }
-    for (auto k : {"start_time", "scheduled_at", "duration", "exodus", "csv",
-                   "log", "job_id", "state", "reason", "exit_code", "history",
-                   "args", "solver_id", "snapshot_hash", "recoveries"})
+    for (auto k :
+         {"start_time", "scheduled_at", "duration", "exodus", "csv", "log",
+          "job_id", "state", "reason", "exit_code", "history", "args",
+          "solver_id", "snapshot_hash", "checkpoint_stamp", "recoveries"})
       p.remove(k);
     p.remove("submitted_settings");
     p["status"] = "Created";
@@ -3830,33 +3850,22 @@ class CaeWorkspace : public QObject {
         .object()
         .toVariantMap();
   }
-  static QString checkpoint(const Data &p) {
-    if (!QFileInfo(p.value("input").toString()).isFile())
-      return {};
-    auto dir = QFileInfo(p.value("input").toString()).absoluteDir();
-    for (const auto &name :
-         dir.entryList({"*_cp"}, QDir::Dirs | QDir::NoSymLinks)) {
-      QDir cp(dir.filePath(name));
-      for (const auto &entry : cp.entryInfoList(
-               {"*.rd", "*.rd-*", "*.rd.*", "*.cpr", "*.cpa"},
-               QDir::AllEntries | QDir::NoSymLinks | QDir::Readable)) {
-        if ((entry.isFile() && entry.size() > 0) ||
-            (entry.isDir() &&
-             !QDir(entry.filePath())
-                  .isEmpty(QDir::NoDotAndDotDot | QDir::AllEntries |
-                           QDir::NoSymLinks)))
-          return cp.path();
-      }
+  static JobCheckpoint checkpoint(const Data &p) {
+    auto cp = JobCheckpoint::inspect(p);
+    if (cp.valid() && p.contains("checkpoint_stamp")) {
+      const auto expected = p.value("checkpoint_stamp").toString();
+      if (expected.isEmpty() || !expected.startsWith(cp.base + "/"))
+        cp.problem = "检查点步号已变化，请核对原目录";
     }
-    return {};
+    return cp;
   }
   static bool canRecover(const Data &p, const Data &settings,
-                         const QString &cp) {
+                         const JobCheckpoint &cp) {
     if (p.value("archived").toBool() ||
         settings.value("exec").toString().trimmed().isEmpty() ||
         settings.value("queue").toBool() || p.value("queue").toBool() ||
         (p.value("status") != "Failed" && p.value("status") != "Terminated") ||
-        cp.isEmpty() || p.value("snapshot_hash").toString().isEmpty())
+        !cp.valid() || p.value("snapshot_hash").toString().isEmpty())
       return false;
     for (const auto &arg :
          QProcess::splitCommand(settings.value("extra_args").toString()))
@@ -3879,15 +3888,23 @@ class CaeWorkspace : public QObject {
       notice("无法续算，请核查原输入、网格、检查点与提交设置。");
       return;
     }
-    if (QMessageBox::question(box, "从检查点恢复分析",
-                              QString("%1 · %2\n%3\n使用原程序和原输入执行 "
-                                      "--recover，继续写入原目录。")
-                                  .arg(name, settings["exec"].toString(), cp),
-                              QMessageBox::Yes | QMessageBox::No,
-                              QMessageBox::No) != QMessageBox::Yes)
+    const auto stamp = cp.fingerprint();
+    if (stamp.isEmpty() || (p.contains("checkpoint_stamp") &&
+                            p.value("checkpoint_stamp") != stamp)) {
+      notice("检查点内容已变化，无法续算。");
+      return;
+    }
+    if (QMessageBox::question(
+            box, "从检查点恢复分析",
+            QString("%1 · %2\n%3\n使用原程序和原输入执行 "
+                    "--recover，继续写入原目录。")
+                .arg(name, settings["exec"].toString(), cp.description()),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No) != QMessageBox::Yes)
       return;
     if (busy() || row("Jobs", name) != item || data(item) != original ||
-        snapshotHash(p) != p["snapshot_hash"] || checkpoint(p) != cp) {
+        snapshotHash(p) != p["snapshot_hash"] ||
+        checkpoint(p).fingerprint() != stamp) {
       notice("作业或原文件已变化，已取消恢复。");
       return;
     }
@@ -3899,7 +3916,7 @@ class CaeWorkspace : public QObject {
     for (auto k : {"exit_code", "reason", "duration", "log", "exodus", "csv"})
       p.remove(k);
     if (save("Jobs", name, name, p))
-      dispatch(name, true);
+      dispatch(name, true, cp.legacy ? QString() : cp.base);
   }
   void submit(QString name, bool reconnect = false) {
     if (!running.isEmpty())
@@ -3990,7 +4007,7 @@ class CaeWorkspace : public QObject {
     }
     dispatch(name);
   }
-  void dispatch(QString name, bool recover = false) {
+  void dispatch(QString name, bool recover = false, QString base = {}) {
     auto r = row("Jobs", name);
     auto p = data(r);
     running = name;
@@ -4052,7 +4069,8 @@ class CaeWorkspace : public QObject {
       logStart = m->log_text().size();
       w->cae_job_ = name;
       if (recover)
-        p["extra_args"] = p["extra_args"].toString() + " --recover";
+        p["extra_args"] = p["extra_args"].toString() + " --recover" +
+                          (base.isEmpty() ? QString() : " \"" + base + "\"");
       m->run_snapshot(p);
       w->cae_job_.clear();
       if (!w->active_ui_context_.job_running && !running.isEmpty())
@@ -4142,8 +4160,7 @@ class CaeWorkspace : public QObject {
       auto cp = checkpoint(p);
       recover->setEnabled(running.isEmpty() &&
                           canRecover(p, submittedSettings(p), cp));
-      recover->setToolTip(cp.isEmpty() ? "未找到本地检查点，重新提交将从头计算"
-                                       : cp);
+      recover->setToolTip(cp.description());
     }
     bool resume = pendingRemote(p);
     auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
@@ -8250,6 +8267,12 @@ public:
       }
       if (terminating)
         p["status"] = "Terminated";
+      p.remove("checkpoint_stamp");
+      if (p["status"] == "Failed" || p["status"] == "Terminated") {
+        const auto stopped = JobCheckpoint::inspect(p);
+        if (!stopped.base.isEmpty())
+          p["checkpoint_stamp"] = stopped.fingerprint();
+      }
       if (p["status"] == "Completed") {
         auto files = dir.entryList({"model_*.csv"}, QDir::Files, QDir::Time);
         if (!files.empty())
