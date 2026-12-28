@@ -95,6 +95,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
   const bool properties = batchB == 13 || shellNormal;
+  const bool datumPick = batchB == 48;
   const bool solidAxes = batchB == 47;
   const bool shellCone = batchB == 46;
   const bool shellCurved = batchB == 45;
@@ -103,7 +104,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -289,7 +290,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8405,7 +8406,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       return;
     }
     const bool shellSets = shellCone || batchB == 36 || batchB == 37 || batchB == 38 || recut;
-    if (solidAxes || batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
+    if (datumPick || solidAxes || batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8547,7 +8548,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (solidAxes) {
+      if (datumPick || solidAxes) {
         auto field = [&](QString name, QString value) {
           qobject_cast<QLineEdit *>(formChild(name))->setText(value);
         };
@@ -8561,22 +8562,154 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           click(menu, menu->actionGeometry(action).center());
           wait(700);
         };
+        auto enterPoint = [&](QString text) {
+          auto input = qobject_cast<QLineEdit *>(formChild("csysCoordinates"));
+          input->setFocus();
+          input->setText(text);
+          wait(650);
+          QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+          QApplication::sendEvent(input, &enter);
+          wait(680);
+        };
+        if (datumPick) {
+          view();
+          auto count = [&] { return find_root_item("Datums")->childCount(); };
+          auto begin = [&](QString name, int type) {
+            tools("createDatum");
+            choice("datumKind", 4);
+            field("datumName", name);
+            choice("datumSystem", type);
+            button("datumCreate");
+          };
+          const auto initial = model_session_.revision();
+          mark("工具 → 基准，选择三点直角坐标系");
+          begin("Corner", 0);
+          check(hint().contains("原点"), "missing origin prompt");
+          mark("回到定义框，保留名称和坐标系类型");
+          button("opBack");
+          check(qobject_cast<QLineEdit *>(formChild("datumName"))->text() == "Corner" &&
+                    qobject_cast<QComboBox *>(formChild("datumSystem"))->currentIndex() == 0,
+                "lost datum definition on back");
+          wait(1050);
+          button("datumCreate");
+          wait(1050);
+          mark("选择上角点为原点，拒绝重合的轴点");
+          pick(50, 30, 60);
+          check(hint().contains("X 轴"), "expected X " + hint());
+          pick(50, 30, 60);
+          check(hint().contains("重合") && count() == 0, "duplicate point");
+          wait(1450);
+          mark("点选边中点，再退回重选 X 方向");
+          pick(0, 30, 60);
+          check(hint().contains("XY 平面"), "midpoint not selected " + hint());
+          wait(1200);
+          button("opBack");
+          check(hint().contains("X 轴"), "lost origin on back");
+          pick(50, -30, 60);
+          mark("第三点共线，改选下角点确定平面");
+          pick(50, 0, 60);
+          check(hint().contains("共线") && count() == 0 &&
+                    model_session_.revision() == initial, "bad third point");
+          wait(1400);
+          pick(50, 30, 0);
+          check(count() == 1 && model_session_.revision() == initial + 1,
+                "corner creation " + hint());
+          wait(1450);
+          qInfo("E07BH PASS back, midpoint, duplicate and collinear retry, one commit");
+          mark("选择柱面坐标系，输入部件内的原点");
+          begin("Bore", 1);
+          enterPoint("0,0,30");
+          check(hint().contains("R 轴"), "expected radial axis " + hint());
+          mark("输入径向点，留空回车接受当前方向");
+          enterPoint("30,40,30");
+          check(hint().contains("R–θ"), "cylindrical plane");
+          enterPoint("");
+          check(count() == 2, "cylindrical Enter " + hint());
+          wait(1200);
+          mark("选择球面坐标系，拾取上边中点");
+          begin("Pole", 2);
+          pick(0, -30, 60);
+          check(hint().contains("R 轴"), "spherical midpoint " + hint());
+          mark("改用竖直径向，回车接受临时方向");
+          enterPoint("0,-30,70");
+          enterPoint("");
+          check(count() == 3, "spherical Enter " + hint());
+          wait(1200);
+          mark("输入新原点，直接回车采用全局方向");
+          begin("Offset", 0);
+          enterPoint("-32,10,20");
+          enterPoint("");
+          check(count() == 4, "accept global " + hint());
+          wait(1300);
+          mark("检验重名保护，修正后继续");
+          const auto before = model_session_.revision();
+          begin("Corner", 1);
+          check(hint().contains("未使用"), "missing duplicate name check");
+          wait(1200);
+          field("datumName", "Test");
+          button("datumCreate");
+          mark("拒绝缺项坐标，改选已建柱面系原点");
+          enterPoint("1,2");
+          check(hint().contains("三个坐标"), "missing coordinate validation");
+          wait(1100);
+          pick(0, 0, 30);
+          check(hint().contains("R 轴"), "existing datum origin " + hint());
+          wait(1100);
+          mark("退回改从列表选原点，按 Esc 取消");
+          button("opBack");
+          choice("partitionDatum", 0);
+          button("pickDatum");
+          check(hint().contains("R 轴"), "origin list");
+          wait(1150);
+          auto input = formChild("csysCoordinates");
+          QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(input, &escape);
+          wait(1050);
+          check(count() == 4 && before == model_session_.revision() &&
+                    !input->isVisible(), "Esc changed model");
+          qInfo("E07BH PASS both Enter defaults, vertical R, named and viewport origins, Esc");
+          auto readDatums = [&] {
+            QJsonObject result;
+            for (int i = 0; i < count(); ++i) {
+              auto row = find_root_item("Datums")->child(i);
+              auto d = rpcFields("Datums", key(row));
+              check(d["type"] == "Csys" && d["owner_id"] == key(part()),
+                    "datum owner");
+              d["object_id"] = key(row);
+              result[row->text(0)] = d;
+            }
+            return result;
+          };
+          mark("保存重开，核对四个基准与部件关联");
+          const auto saved = readDatums();
+          reload("systems");
+          view();
+          const auto current = readDatums();
+          check(current == saved && current.size() == 4, "datum reload");
+          QFile output(dir + "/systems.json");
+          check(output.open(QIODevice::WriteOnly), "write datum receipt");
+          output.write(QJsonDocument(current).toJson());
+          wait(1600);
+          qInfo("E07BH PASS MCP read four stable datum IDs and three basis types after reload");
+          mcpCheck();
+          qInfo("part_ui_e07_datum_pick PASS");
+          return;
+        }
         mark("工具 → 基准，选择三点直角坐标系");
         tools("createDatum");
         choice("datumKind", 4);
         field("datumName", "Grain");
-        field("datumXYZ", "5,10,15");
-        field("datumXAxisPoint", "8,14,15");
+        button("datumCreate");
+        enterPoint("5,10,15");
+        enterPoint("8,14,15");
         wait(1050);
         mark("共线三点不能确定平面，修正第三点");
-        field("datumPlanePoint", "11,18,15");
-        button("datumCreate");
+        enterPoint("11,18,15");
         check(hint().contains("共线") && !find_root_item("Datums")->childCount(),
               "collinear datum " + hint());
         wait(1350);
-        field("datumPlanePoint", "5,10,17");
+        enterPoint("5,10,17");
         wait(1000);
-        button("datumCreate");
         auto datumId = key(find_root_item("Datums")->child(0));
         check(!datumId.isEmpty(), "missing datum");
         mark("创建钢材和均质实体截面");

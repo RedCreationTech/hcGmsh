@@ -324,7 +324,8 @@ QJsonObject McpServer::handle_tools_list() {
   tools.append(make_tool_def(
       "cae_session_get", "读取已连接桌面工程的会话、版本与原生编辑权限（M2）。", {}));
   tools.append(make_tool_def(
-      "cae_model_read", "读取活动 CAE 文档中的对象、稳定 ID、SI 参数及桌面工作流诊断。按 object_id 读草图时另返回 sketch 图元、约束和尺寸（毫米、度）。",
+      "cae_model_read", "读取活动 CAE 文档中的对象、稳定 ID、SI 参数及桌面工作流诊断。按 object_id 读草图时另返回 sketch 图元、约束和尺寸（毫米、度）。"
+      "按 kind=Datums 查询部件基准。Csys 的 point 是部件坐标原点（毫米），x_axis 和 direction 是定义基的第一、第三轴。coordinate_system 为 RECTANGULAR（旧记录默认）、CYLINDRICAL 或 SPHERICAL，定义基不代表空间各点的材料方向。",
       {{"session_id", prop_str("cae_session_get 返回值")},
        {"project_uuid", prop_str("当前工程 UUID")},
        {"kind", prop_str("可选根分类，如 Materials")},

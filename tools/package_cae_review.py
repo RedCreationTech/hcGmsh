@@ -205,6 +205,7 @@ VOLUMES = [
     ("p0-e07be", "E07BE", "壳面法向轴与材料方向投影", "水平壳排除切向轴。斜壳轮换三条轴，逐次核对正负角度、投影方向、关键字和纯壳 MCP 回读。"),
     ("p0-e07bf", "E07BF", "旋转壳三轴与属性查询", "查询截面指派和曲面材料方向。核对锥壳三轴，检查切槽和换面后的采样点、消息与局部方向。"),
     ("p0-e07bg", "E07BG", "实体材料三轴与基准坐标系", "创建三点直角坐标系，分别绕三个轴旋转，核对实体三轴、查询、属性关键字和 MCP 回读。"),
+    ("p0-e07bh", "E07BH", "三点基准坐标系与拾取", "在部件上选择顶点、边中点和基准原点。逐点输入，核对预览、纠错、三类坐标系和实体材料方向。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -359,6 +360,7 @@ def build():
                   ROOT / "tests/verify_shell_normals.py",
                   ROOT / "tests/verify_shell_curved.py",
                   ROOT / "tests/verify_solid_axes.py",
+                  ROOT / "tests/verify_datum_pick.py",
                   ROOT / "tests/verify_surface_sides.py",
                   ROOT / "tests/verify_mirror_sides.py",
                   ROOT / "tests/verify_mixed_sides.py",

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BH · 三点建立部件基准坐标系 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BH</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BH · 三点建立部件基准坐标系</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BH.mp4", "sha256": "e219313d86b0b14560c77f96939935bea6f60ad917c69989860d4255bf21ff1a", "groups": [{"id": "datumpick", "title": "基准拾取", "start": 0.0}, {"id": "solidaxes", "title": "实体方向", "start": 72.1}], "rows": [{"id": "E07BH-01", "group": "datumpick", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E07BH-02", "group": "datumpick", "title": "绘制矩形，建立 100 × 60 × 60 mm 实体", "start": 2.4, "end": 8.35}, {"id": "E07BH-03", "group": "datumpick", "title": "工具 → 基准，选择三点直角坐标系", "start": 8.35, "end": 11.6}, {"id": "E07BH-04", "group": "datumpick", "title": "回到定义框，保留名称和坐标系类型", "start": 11.6, "end": 14.65}, {"id": "E07BH-05", "group": "datumpick", "title": "选择上角点为原点，拒绝重合的轴点", "start": 14.65, "end": 18.25}, {"id": "E07BH-06", "group": "datumpick", "title": "点选边中点，再退回重选 X 方向", "start": 18.25, "end": 21.9}, {"id": "E07BH-07", "group": "datumpick", "title": "第三点共线，改选下角点确定平面", "start": 21.9, "end": 26.95}, {"id": "E07BH-08", "group": "datumpick", "title": "选择柱面坐标系，输入部件内的原点", "start": 26.95, "end": 31.6}, {"id": "E07BH-09", "group": "datumpick", "title": "输入径向点，留空回车接受当前方向", "start": 31.6, "end": 35.65}, {"id": "E07BH-10", "group": "datumpick", "title": "选择球面坐标系，拾取上边中点", "start": 35.65, "end": 39.95}, {"id": "E07BH-11", "group": "datumpick", "title": "改用竖直径向，回车接受临时方向", "start": 39.95, "end": 43.95}, {"id": "E07BH-12", "group": "datumpick", "title": "输入新原点，直接回车采用全局方向", "start": 43.95, "end": 51.35}, {"id": "E07BH-13", "group": "datumpick", "title": "检验重名保护，修正后继续", "start": 51.35, "end": 56.25}, {"id": "E07BH-14", "group": "datumpick", "title": "拒绝缺项坐标，改选已建柱面系原点", "start": 56.25, "end": 60.85}, {"id": "E07BH-15", "group": "datumpick", "title": "退回改从列表选原点，按 Esc 取消", "start": 60.85, "end": 64.65}, {"id": "E07BH-16", "group": "datumpick", "title": "保存重开，核对四个基准与部件关联", "start": 64.65, "end": 68.15}, {"id": "E07BH-17", "group": "datumpick", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 68.15, "end": 72.1}, {"id": "E07BH-18", "group": "solidaxes", "title": "创建实体部件，进入内嵌草图", "start": 72.1, "end": 74.5}, {"id": "E07BH-19", "group": "solidaxes", "title": "绘制矩形，建立 100 × 60 × 60 mm 实体", "start": 74.5, "end": 80.05}, {"id": "E07BH-20", "group": "solidaxes", "title": "工具 → 基准，选择三点直角坐标系", "start": 80.05, "end": 86.6}, {"id": "E07BH-21", "group": "solidaxes", "title": "共线三点不能确定平面，修正第三点", "start": 86.6, "end": 91.7}, {"id": "E07BH-22", "group": "solidaxes", "title": "创建钢材和均质实体截面", "start": 91.7, "end": 96.55}, {"id": "E07BH-23", "group": "solidaxes", "title": "拾取实体，中键完成截面指派", "start": 96.55, "end": 99.35}, {"id": "E07BH-24", "group": "solidaxes", "title": "选全局坐标系，绕轴 3 正转九十度", "start": 99.35, "end": 104.5}, {"id": "E07BH-25", "group": "solidaxes", "title": "预览三轴，确认并保存重开", "start": 104.5, "end": 112.05}, {"id": "E07BH-26", "group": "solidaxes", "title": "选择 Grain，绕局部轴 1 附加旋转", "start": 112.05, "end": 117.7}, {"id": "E07BH-27", "group": "solidaxes", "title": "预览三轴，确认并保存重开", "start": 117.7, "end": 125.15}, {"id": "E07BH-28", "group": "solidaxes", "title": "选择 Grain，绕局部轴 2 附加旋转", "start": 125.15, "end": 130.8}, {"id": "E07BH-29", "group": "solidaxes", "title": "预览三轴，确认并保存重开", "start": 130.8, "end": 138.45}, {"id": "E07BH-30", "group": "solidaxes", "title": "选择 Grain，绕局部轴 3 附加旋转", "start": 138.45, "end": 144.1}, {"id": "E07BH-31", "group": "solidaxes", "title": "预览三轴，确认并保存重开", "start": 144.1, "end": 151.65}, {"id": "E07BH-32", "group": "solidaxes", "title": "取消全局方向预览，保留 Grain 指派", "start": 151.65, "end": 156.4}, {"id": "E07BH-33", "group": "solidaxes", "title": "工具 → 查询 → 材料方向", "start": 156.4, "end": 159.05}, {"id": "E07BH-34", "group": "solidaxes", "title": "点选实体，核对三轴和消息区方向", "start": 159.05, "end": 163.7}, {"id": "E07BH-35", "group": "solidaxes", "title": "测试副本断开基准引用，检查报错并恢复", "start": 163.7, "end": 166.55}, {"id": "E07BH-36", "group": "solidaxes", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 166.55, "end": 170.65}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "8ed19957d5c310c6606afc4b49dd478a5ab1e0728f8d25f1525ff4446125e6a2", "cues": [[0.1, 1.2, "创建基体"], [2.5, 4.45, "拉伸矩形，建立实体"], [8.45, 10.38, "选择三点直角坐标系"], [11.7, 13.76, "返回定义框，保留名称"], [14.75, 15.94, "拒绝重合点"], [18.35, 19.95, "退回重选正向点"], [22.0, 23.91, "共线时改选下角点"], [27.05, 28.73, "指定柱面坐标原点"], [31.7, 33.84, "输入径向点，回车确认"], [35.75, 37.46, "在边中点建球面系"], [40.05, 42.11, "竖直径向，回车确认"], [44.05, 46.33, "原点后回车，取全局方向"], [51.45, 52.92, "修正重复名称"], [56.35, 58.02, "点选已有基准原点"], [60.95, 63.22, "改用列表，按退出键取消"], [64.75, 66.44, "重开核对四个基准"], [68.25, 69.66, "核对只读接口"], [72.2, 73.3, "创建基体"], [74.6, 76.55, "拉伸矩形，建立实体"], [80.15, 82.08, "选择三点直角坐标系"], [86.7, 88.54, "共线时修正第三点"], [91.8, 93.73, "创建钢材和实体截面"], [96.65, 98.71, "点选实体，中键完成"], [99.45, 101.21, "全局轴三转九十度"], [104.6, 106.59, "确认三轴，保存重开"], [112.15, 113.67, "轴一正转三十度"], [117.8, 119.79, "确认三轴，保存重开"], [125.25, 126.73, "轴二负转三十度"], [130.9, 132.89, "确认三轴，保存重开"], [138.55, 140.08, "轴三正转三十度"], [144.2, 146.19, "确认三轴，保存重开"], [151.75, 153.83, "取消预览，保留原指派"], [156.5, 157.87, "查询材料方向"], [159.15, 160.75, "核对三轴和读数"], [163.8, 165.53, "检查引用失效提示"], [166.65, 168.06, "核对只读接口"]], "supporting": {}}}, docs={"datumpick": "<h1 id=\"e07bh--三点建立部件基准坐标系\">E07BH · 三点建立部件基准坐标系<\/h1>\n<p><a href=\"index.html\">双章实录<\/a> · <a href=\"checks.txt\">测试回执<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a><\/p>\n<p>本轮把 E07BG 的三行坐标表单替换为逐点提示。可交替使用视口拾取、提示区坐标输入和已有基准列表。选中原点后按空回车会直接创建，想继续定向请先选择轴点。<\/p>\n<h2 id=\"第一章-视口拾取与纠错\">第一章　视口拾取与纠错<\/h2>\n<table>\n<thead>\n<tr>\n<th>步骤<\/th>\n<th>操作<\/th>\n<th>预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BH-01\">01～04<\/a><\/td>\n<td>建立 100 × 60 × 60 mm 实体。工具 → 基准 → 坐标系 · 三点，选直角，命名 Corner，继续。在原点提示按上一步。<\/td>\n<td>部件原点有预览，返回定义框保留名称和类型。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-05\">05～07<\/a><\/td>\n<td>选 (50,30,60) 为原点，再点同一点。选 (0,30,60) 后退回，改选 (50,−30,60) 定义正 X。第三点先选 (50,0,60)，再改选 (50,30,0)。<\/td>\n<td>重合与共线均给出提示，保留此前合法点。确认第三点才写入一次。X 沿负 Y，第三轴沿正 X。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-08\">08～09<\/a><\/td>\n<td>建柱面系 Bore，逐次输入 0,0,30 和 30,40,30，每次回车。平面点留空回车。<\/td>\n<td>预览随输入更新。接受当前方向，径向基向量为 (0.6,0.8,0)。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-10\">10～11<\/a><\/td>\n<td>建球面系 Pole，选边中点 (0,−30,60)，输入 0,−30,70，平面点留空回车。<\/td>\n<td>竖直径向有效，参考 R 沿全局正 Z。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-12\">12<\/a><\/td>\n<td>建直角系 Offset，输入原点 −32,10,20，下一步留空回车。<\/td>\n<td>定义轴与全局方向一致。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-13\">13～15<\/a><\/td>\n<td>先用重名 Corner 再改名 Test。输入缺项坐标，改从视口拾取 Bore 原点，再退回用基准列表选择原点。坐标框按 Esc。<\/td>\n<td>取消后仍只有四个基准，工程版本不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-16\">16～17<\/a><\/td>\n<td>保存重开，检查树、视口与 MCP。<\/td>\n<td>直角系两套、柱面系与球面系各一套。对象编号、所属部件、原点与参考轴不变。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"第二章-逐点输入与实体材料方向\">第二章　逐点输入与实体材料方向<\/h2>\n<p><a href=\"index.html#E07BH-18\">18～21<\/a> 在另一个工程创建 Grain 直角系。按提示分别输入 (5,10,15)、(8,14,15)，第三点先用共线点 (11,18,15)，再改为 (5,10,17)。<a href=\"index.html#E07BH-22\">22～31<\/a> 依次核对均质实体截面、全局 3 轴正转 90°、局部 1、2、3 轴依次转 30°、−30°、30°。每次均从原始坐标基计算。 <a href=\"index.html#E07BH-32\">32～36<\/a> 检查取消、查询、失效引用和独立进程。最终材料方向 1 为 (0.5196,0.6928,0.5000)。数值依据见 <a href=\"../p0-e07bg/verification.md\">E07BG<\/a>。<\/p>\n<h2 id=\"windows-定向复测\">Windows 定向复测<\/h2>\n<p>解压软件和验收总包。在软件目录新开 PowerShell，按实际位置调整第一行。每例使用独立目录。保留第一例的 systems.json 和第二例的 axis0～3.json、axis0～3.inp、stale.json。复核脚本仅需 Python 3.8 或更高版本的标准库。<\/p>\n<pre class=\"powershell\"><code>$review = &#39;D:\\GMP-ISE-Review&#39;\n$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;datum_pick&#39;,&#39;solid_axes&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n  python (Join-Path $review &quot;tests/verify_$case.py&quot;) $env:GMP_SCREENSHOT_DIR\n  if ($LASTEXITCODE -ne 0) { throw &quot;$case verification failed&quot; }\n}<\/code><\/pre>\n<h2 id=\"e01-第-181-项双端验收\">E01 第 181 项双端验收<\/h2>\n<p>按 Abaqus/CAE <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-dtmcsys3points.htm\">三点定义基准系<\/a>执行相同操作，使用独立基准。核对原点、轴点与平面点的提示顺序、两种空回车、撤回、错误恢复、视口临时方向与树名称。第二章按<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm\">材料方向指派<\/a>记录方向和查询差异。尤其记录竖直轴后的默认方向。GMP-ISE 对非竖直首轴尽量保持第三轴朝上，对竖直首轴使用正 Y 作为第二轴。<\/p>\n<p>本机实录由 macOS Qt 点击、键盘输入、控件设值和回读驱动。Windows 和 Abaqus 实机待核。GMP-ISE 把类型与三点方法放在同一项，按部件坐标创建独立基准。未实现随几何变化自动重建的关联基准、装配级三点坐标系、圆柱和球面材料方向场。柱面和球面的三轴仅标识定义基，实体材料方向仍只使用全局或直角系。<\/p>\n", "solidaxes": "<h1 id=\"e07bh--三点建立部件基准坐标系\">E07BH · 三点建立部件基准坐标系<\/h1>\n<p><a href=\"index.html\">双章实录<\/a> · <a href=\"checks.txt\">测试回执<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a><\/p>\n<p>本轮把 E07BG 的三行坐标表单替换为逐点提示。可交替使用视口拾取、提示区坐标输入和已有基准列表。选中原点后按空回车会直接创建，想继续定向请先选择轴点。<\/p>\n<h2 id=\"第一章-视口拾取与纠错\">第一章　视口拾取与纠错<\/h2>\n<table>\n<thead>\n<tr>\n<th>步骤<\/th>\n<th>操作<\/th>\n<th>预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BH-01\">01～04<\/a><\/td>\n<td>建立 100 × 60 × 60 mm 实体。工具 → 基准 → 坐标系 · 三点，选直角，命名 Corner，继续。在原点提示按上一步。<\/td>\n<td>部件原点有预览，返回定义框保留名称和类型。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-05\">05～07<\/a><\/td>\n<td>选 (50,30,60) 为原点，再点同一点。选 (0,30,60) 后退回，改选 (50,−30,60) 定义正 X。第三点先选 (50,0,60)，再改选 (50,30,0)。<\/td>\n<td>重合与共线均给出提示，保留此前合法点。确认第三点才写入一次。X 沿负 Y，第三轴沿正 X。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-08\">08～09<\/a><\/td>\n<td>建柱面系 Bore，逐次输入 0,0,30 和 30,40,30，每次回车。平面点留空回车。<\/td>\n<td>预览随输入更新。接受当前方向，径向基向量为 (0.6,0.8,0)。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-10\">10～11<\/a><\/td>\n<td>建球面系 Pole，选边中点 (0,−30,60)，输入 0,−30,70，平面点留空回车。<\/td>\n<td>竖直径向有效，参考 R 沿全局正 Z。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-12\">12<\/a><\/td>\n<td>建直角系 Offset，输入原点 −32,10,20，下一步留空回车。<\/td>\n<td>定义轴与全局方向一致。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-13\">13～15<\/a><\/td>\n<td>先用重名 Corner 再改名 Test。输入缺项坐标，改从视口拾取 Bore 原点，再退回用基准列表选择原点。坐标框按 Esc。<\/td>\n<td>取消后仍只有四个基准，工程版本不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BH-16\">16～17<\/a><\/td>\n<td>保存重开，检查树、视口与 MCP。<\/td>\n<td>直角系两套、柱面系与球面系各一套。对象编号、所属部件、原点与参考轴不变。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"第二章-逐点输入与实体材料方向\">第二章　逐点输入与实体材料方向<\/h2>\n<p><a href=\"index.html#E07BH-18\">18～21<\/a> 在另一个工程创建 Grain 直角系。按提示分别输入 (5,10,15)、(8,14,15)，第三点先用共线点 (11,18,15)，再改为 (5,10,17)。<a href=\"index.html#E07BH-22\">22～31<\/a> 依次核对均质实体截面、全局 3 轴正转 90°、局部 1、2、3 轴依次转 30°、−30°、30°。每次均从原始坐标基计算。 <a href=\"index.html#E07BH-32\">32～36<\/a> 检查取消、查询、失效引用和独立进程。最终材料方向 1 为 (0.5196,0.6928,0.5000)。数值依据见 <a href=\"../p0-e07bg/verification.md\">E07BG<\/a>。<\/p>\n<h2 id=\"windows-定向复测\">Windows 定向复测<\/h2>\n<p>解压软件和验收总包。在软件目录新开 PowerShell，按实际位置调整第一行。每例使用独立目录。保留第一例的 systems.json 和第二例的 axis0～3.json、axis0～3.inp、stale.json。复核脚本仅需 Python 3.8 或更高版本的标准库。<\/p>\n<pre class=\"powershell\"><code>$review = &#39;D:\\GMP-ISE-Review&#39;\n$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;datum_pick&#39;,&#39;solid_axes&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n  python (Join-Path $review &quot;tests/verify_$case.py&quot;) $env:GMP_SCREENSHOT_DIR\n  if ($LASTEXITCODE -ne 0) { throw &quot;$case verification failed&quot; }\n}<\/code><\/pre>\n<h2 id=\"e01-第-181-项双端验收\">E01 第 181 项双端验收<\/h2>\n<p>按 Abaqus/CAE <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-dtmcsys3points.htm\">三点定义基准系<\/a>执行相同操作，使用独立基准。核对原点、轴点与平面点的提示顺序、两种空回车、撤回、错误恢复、视口临时方向与树名称。第二章按<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm\">材料方向指派<\/a>记录方向和查询差异。尤其记录竖直轴后的默认方向。GMP-ISE 对非竖直首轴尽量保持第三轴朝上，对竖直首轴使用正 Y 作为第二轴。<\/p>\n<p>本机实录由 macOS Qt 点击、键盘输入、控件设值和回读驱动。Windows 和 Abaqus 实机待核。GMP-ISE 把类型与三点方法放在同一项，按部件坐标创建独立基准。未实现随几何变化自动重建的关联基准、装配级三点坐标系、圆柱和球面材料方向场。柱面和球面的三轴仅标识定义基，实体材料方向仍只使用全局或直角系。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

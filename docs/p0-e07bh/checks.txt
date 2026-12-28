@@ -1,0 +1,44 @@
+part_ui_e07_datum_pick
+E07BH PASS back, midpoint, duplicate and collinear retry, one commit
+E07BH PASS both Enter defaults, vertical R, named and viewport origins, Esc
+E07BH PASS MCP read four stable datum IDs and three basis types after reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 5
+part_ui_e07_datum_pick PASS
+part_ui_e07_solid_axes
+E07BG PASS solid CSYS case 0 reload MCP and INP
+E07BG PASS solid CSYS case 1 reload MCP and INP
+E07BG PASS solid CSYS case 2 reload MCP and INP
+E07BG PASS solid CSYS case 3 reload MCP and INP
+E07BG PASS cancel and material query preserve revision and triad
+E07BG PASS stale datum diagnostic and restored triad
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 9
+part_ui_e07_solid_axes PASS
+E07BH PASS stdio 2025-03-26 54 tools
+E07BH PASS axis on draw, edit and revolve
+E07BH PASS construction_line on draw and axis_entity_id on revolve
+E07BH PASS keep_changes_for advertises failure details and exact IDs
+E07BH PASS machining parent IDs advertised
+E07BH PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BH PASS pitch, flip_pitch, normal_to_path optional
+E07BH PASS optional shape Solid/Shell
+E07BH PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BH PASS mixed face groups and shell area advertised
+E07BH PASS optional allow_shell_split and shell_face_count
+E07BH PASS stdio face identity, effective section and change map advertised
+E07BH PASS stdio regeneration shell region list and migration map advertised
+E07BH PASS shell conflict rule advertised
+E07BH PASS reference axis, additional rotation and linked feature advertised
+E07BH PASS pure shell query, normal and projected directions advertised
+E07BH PASS curved shell reference samples, local axes and material_error advertised
+E07BH PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BH PASS three datum system types and defining axes advertised
+E07BH PASS four reference bases, three datum types, one owner, four IDs
+E07BG PASS 4 MCP triads, 4 unrotated INP bases and rotations, stale reference
+E07BH PASS rejected Corner point
+E07BH PASS rejected Bore coordinate_system
+E07BH PASS rejected Bore x_axis
+E07BH PASS rejected Pole direction
+E07BH PASS rejected Offset owner_id
+E07BH PASS rejected duplicate object ID

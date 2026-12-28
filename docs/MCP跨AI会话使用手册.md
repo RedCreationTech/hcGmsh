@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BG · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BH · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -265,6 +265,21 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 用 `cae_session_get` 核对会话，在同一版本通过 `cae_part_faces` 取得 `cell_groups` 和按体组索引的 `cell_orientations`。仅保存了方向的组才有记录。按组去重，勿按外表面数累加。先用 `cae_model_read` 核对生效截面 `effective_section_id` 和部件的 `solid_orientations`。如有 `material_error`，报告该组错误，勿改用默认坐标系。
 
 `datum_id` 为空表示全局部件坐标系，否则对应本部件的三点直角基准系。`rotation_axis` 是附加旋转轴号，`angle` 单位为度。`direction_1`、`direction_2`、`direction_3` 均为旋转后在部件坐标中表示的单位向量，不再投影到表面。例见[Grain 绕轴 3 旋转 30°](p0-e07bg/index.html#E07BG-13)，第一方向约为 (0.5196, 0.6928, 0.5000)。[复核步骤](p0-e07bg/verification.md)包含查询和数值验证。本项只读，不支持通过此查询接口写入材料方向。
+
+**读取三点基准坐标系（E07BH）**
+
+> 只读检查当前工程中 Corner、Bore、Pole、Offset 的原点及三条定义轴。按所属部件列出直角、柱面和球面坐标系。报告无效引用，不要修改模型或替我指派材料。
+
+调用 `cae_session_get` 核对当前工程。向 `cae_model_read` 传入 `session_id`、`project_uuid` 及 `"kind":"Datums"`，筛出 `params.type == "Csys"`。按 `owner_id` 对照 Parts 的 `object_id`，保留基准自身的 `object_id`。同一版本中核对如下字段。
+
+| 参数 | 读法 |
+|---|---|
+| `coordinate_system` | RECTANGULAR 为直角，CYLINDRICAL 为柱面，SPHERICAL 为球面。E07BG 直角系旧记录可能没有此字段。 |
+| `point` | 原点在部件坐标中的位置，单位毫米。 |
+| `x_axis`、`direction` | 第一、第三定义轴的单位向量。第三轴叉乘第一轴得到第二轴。检查相互正交。 |
+
+例如 [Bore](p0-e07bh/index.html#E07BH-08) 原点为 (0,0,30)，第一轴为 (0.6,0.8,0)，第三轴为 (0,0,1)，第二轴为 (−0.8,0.6,0)。柱面和球面只提供定义基，不能把这组三轴当成任意位置的材料方向。此轮通过 MCP 读回，创建在部件模块的工具 → 基准进行。见[四组数据复核](p0-e07bh/verification.md)。
+
 
 
 

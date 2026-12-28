@@ -202,6 +202,7 @@ class PartOperations final : public QWidget {
     Point,
     Axis,
     Three,
+    CsysPoint,
     EdgeFirst,
     OnEdge,
     ExtendFace,
@@ -277,6 +278,8 @@ class PartOperations final : public QWidget {
   QPushButton *usePlane, *confirmOrigin, *useAxis;
   QString restoreMesh;
   QList<gp_Pnt> points;
+  QString csysName, csysType;
+  QLineEdit *csysInput = nullptr;
   TopoDS_Edge axis;
   QSet<int> selected;
   int hover = 0;
@@ -299,7 +302,7 @@ class PartOperations final : public QWidget {
   QList<TopoDS_Edge> splitEdges;
   QList<gp_Pnt> marks;
   static bool hasPoint(Phase p) {
-    return p == Point || p == Three || p == EdgePoint || p == OnEdge ||
+    return p == CsysPoint || p == Point || p == Three || p == EdgePoint || p == OnEdge ||
            p == PathPoints;
   }
   bool boxPhase() const {
@@ -357,7 +360,7 @@ class PartOperations final : public QWidget {
     pickLayer = 0;
     hover = 0;
     bar->setVisible(p != Idle && p != Sketch);
-    back->setVisible(p == Origin || p == Edge || p == Target || p == Axis ||
+    back->setVisible(p == CsysPoint || p == Origin || p == Edge || p == Target || p == Axis ||
                      p == OnEdge || p == Preview || p == Three || p == Limit ||
                      p == Point || p == EdgeFirst);
     if ((p == Cells && (shellSelection || pickingBodies)) || p == ExtendFace ||
@@ -372,7 +375,11 @@ class PartOperations final : public QWidget {
       QString type = p == DatumCut ? "Plane" : p == Axis ? "Axis" : "Point";
       for (auto row : rows(root("Datums"))) {
         auto data = dataOf(row);
-        if (data["type"] == type && data["owner_id"] == owner)
+        if (data["owner_id"] != owner)
+          continue;
+        if (p == CsysPoint && data["type"] == "Csys")
+          datumList->addItem(row->text(0) + " · 原点", data);
+        else if (data["type"] == type)
           datumList->addItem(row->text(0), data);
       }
       if (p == Axis)
@@ -403,6 +410,7 @@ class PartOperations final : public QWidget {
     pathMode->setVisible(p == Face && (toolMode == machining::Guided ||
                                        toolMode == machining::Sweep));
     originMode->setVisible(p == Face);
+    csysInput->setVisible(p == CsysPoint);
     originInput->setVisible(p == Origin);
     saveOrigin->setVisible(p == Origin);
     confirmOrigin->setVisible(p == Origin);
@@ -444,6 +452,8 @@ class PartOperations final : public QWidget {
     orienting = false;
     propertyQuery = PropertyQuery::Inactive;
     previewAxes.clear();
+    csysName.clear();
+    csysType.clear();
     dismiss();
     editingId.clear();
     editingParentShells.clear();
@@ -693,6 +703,20 @@ class PartOperations final : public QWidget {
         }
       }
     }
+    if (phase == CsysPoint) {
+      for (auto row : rows(root("Datums"))) {
+        const auto data = dataOf(row);
+        if (data["owner_id"] != owner || data["type"] != "Csys" ||
+            data["point"].toList().size() != 3)
+          continue;
+        gp_Pnt candidate(coords(data["point"]));
+        const auto d = QLineF(project(candidate), p).length();
+        if (d < dist) {
+          best = candidate;
+          dist = d;
+        }
+      }
+    }
     return best;
   }
   gp_Pnt world(double x, double y) const {
@@ -725,6 +749,110 @@ class PartOperations final : public QWidget {
     }
     return path;
   }
+  // Display the defining reference basis. R/θ/φ here label the datum at
+  // creation, not a material orientation evaluated at an integration point.
+  struct CsysLabel {
+    QPoint anchor;
+    QString text;
+    QColor color;
+  };
+  void drawCsys(QPainter &p, const gp_Ax3 &basis, const QString &type,
+                const QString &name, bool temporary, QRegion &used,
+                QList<CsysLabel> &labels) const {
+    p.save();
+    const auto center = project(basis.Location());
+    const auto color = temporary ? QColor("#ffe26d") : QColor("#e4f4ff");
+    // Size in screen space even when the project has just been reopened
+    // and no geometry operation has populated the part span yet.
+    double extent = 0;
+    for (const auto &dir : {basis.XDirection(), basis.YDirection(), basis.Direction()})
+      extent = std::max(extent, QLineF(center, project(basis.Location().Translated(
+                                                  gp_Vec(dir)))).length());
+    if (!(extent > 1.e-12) || !rect().adjusted(-80, -80, 80, 80).contains(center.toPoint())) {
+      p.restore();
+      return;
+    }
+    const double shaft = 62. / extent;
+    p.setPen(QPen(color, 2));
+    p.setBrush(QColor("#1d334b"));
+    p.drawEllipse(center, 4, 4);
+    labels.append({center.toPoint(), name + (temporary ? " · 预览" : ""), color});
+    auto arrow = [&](const gp_Dir &direction, QString text, QColor ink) {
+      const auto tip = project(basis.Location().Translated(gp_Vec(direction) * shaft));
+      const QLineF axis(center, tip);
+      used += QRect(center.toPoint(), tip.toPoint()).normalized().adjusted(-5, -5, 5, 5);
+      used += QRect(tip.toPoint() - QPoint(2, 16), QSize(20, 20));
+      p.setPen(QPen(QColor("#14283b"), 4));
+      p.drawLine(axis);
+      p.setPen(QPen(ink, 2));
+      p.drawLine(axis);
+      if (axis.length() < 4)
+        p.drawEllipse(tip, 3, 3);
+      else {
+        QLineF head(tip, center);
+        head.setLength(std::min(7., .35 * axis.length()));
+        for (double side : {-25., 25.}) {
+          head.setAngle(axis.angle() + 180 + side);
+          p.drawLine(head);
+        }
+      }
+      p.setPen(QColor("#14283b"));
+      p.drawText(tip + QPointF(5, -1), text);
+      p.setPen(ink);
+      p.drawText(tip + QPointF(4, -2), text);
+    };
+    bool rect = type == "RECTANGULAR";
+    arrow(basis.XDirection(), rect ? "X" : "R", QColor("#ff836c"));
+    arrow(basis.YDirection(), rect ? "Y" : "θ", QColor("#a0ff76"));
+    arrow(basis.Direction(), type == "SPHERICAL" ? "φ" : "Z", QColor("#72e4ff"));
+    p.restore();
+  }
+  void drawSystems(QPainter &p, const QString &partId) const {
+    QRegion used;
+    QList<CsysLabel> labels;
+    for (auto row : rows(root("Datums"))) {
+      const auto data = dataOf(row);
+      if (data["type"] != "Csys" || data["owner_id"] != partId)
+        continue;
+      try {
+        gp_Ax3 basis(gp_Pnt(coords(data["point"])), gp_Dir(coords(data["direction"])),
+                     gp_Dir(coords(data["x_axis"])));
+        drawCsys(p, basis, data.value("coordinate_system", "RECTANGULAR").toString(),
+                 row->text(0), false, used, labels);
+      } catch (const Standard_Failure &) {
+        // Skip damaged datums without losing subsequent valid systems.
+      } catch (const std::exception &) {
+      }
+    }
+    if (phase == CsysPoint)
+      drawCsys(p, referenceCsys(), csysType, csysName, true, used, labels);
+
+    // Place names after all shafts so a nearby system cannot obscure text.
+    p.save();
+    for (auto it = labels.crbegin(); it != labels.crend(); ++it) {
+      auto box = p.fontMetrics().boundingRect(it->text).adjusted(-5, -3, 5, 3);
+      bool placed = false;
+      for (int gap = 9; !placed && gap < 160; gap += 17) {
+        for (auto offset : {QPoint(gap, gap), QPoint(-gap - box.width(), gap),
+                            QPoint(gap, -gap - box.height()),
+                            QPoint(-gap - box.width(), -gap - box.height())}) {
+          box.moveTopLeft(it->anchor + offset);
+          if (rect().contains(box) && !used.intersects(box)) {
+            placed = true;
+            break;
+          }
+        }
+      }
+      if (!placed)
+        continue;
+      used += box.adjusted(-3, -3, 3, 3);
+      p.setPen(QPen(it->color, 1, Qt::DotLine));
+      p.drawLine(it->anchor, box.center());
+      p.fillRect(box, QColor(22, 42, 65, 240));
+      p.drawText(box, Qt::AlignCenter, it->text);
+    }
+    p.restore();
+  }
   void paintEvent(QPaintEvent *) override {
     const bool markFailure =
         phase == Idle && failed && w->module_tabs_->currentIndex() == 1 &&
@@ -732,6 +860,20 @@ class PartOperations final : public QWidget {
         failed->session == w->model_session_.session_id() &&
         failed->revision == w->model_session_.revision() &&
         rebuildLabel->isVisible();
+    if (phase == Idle && !markFailure && !showingRelations &&
+        root("Datums") && root("Datums")->childCount() &&
+        w->module_tabs_->currentIndex() == 1 && v->renderer_ &&
+        !v->current_file().isEmpty()) {
+      for (auto r : rows(root("Parts"))) {
+        if (dataOf(r)["mesh"].toString() == v->current_file()) {
+          QPainter p(this);
+          p.setRenderHint(QPainter::Antialiasing);
+          drawSystems(p, keyOf(r));
+          break;
+        }
+      }
+      return;
+    }
     if (shape.IsNull() || !v->renderer_ ||
         (w->module_tabs_->currentIndex() != 2 && phase == Idle &&
          !markFailure && !showingRelations))
@@ -941,6 +1083,8 @@ class PartOperations final : public QWidget {
         p.setBrush(QColor(255, 210, 60, 80));
         p.drawPolygon(poly);
       }
+      if (phase == CsysPoint)
+        drawSystems(p, owner);
       if (hasPoint(phase) || phase == Axis || phase == EdgeFirst ||
           phase == EdgeSelect || phase == Parameter || phase == PathFaces ||
           phase == ImprintPreview) {
@@ -5255,19 +5399,85 @@ class PartOperations final : public QWidget {
     }
     performExtrusion();
   }
-  void datumDialog() {
+  static gp_Pnt readPoint(QLineEdit *input) {
+    gp_Pnt result;
+    auto parts = input->text().split(QRegularExpression("[,，\\s]+"),
+                                     Qt::SkipEmptyParts);
+    require(parts.size() == 3, "请填写三个坐标");
+    for (int k = 0; k < 3; ++k) {
+      bool ok;
+      double val = parts[k].toDouble(&ok);
+      require(ok && std::isfinite(val) && std::abs(val) <= 1.e9, "无效坐标");
+      result.SetCoord(k + 1, val);
+    }
+    return result;
+  }
+  gp_Ax3 referenceCsys() const {
+    auto origin = points.isEmpty() ? gp_Pnt() : points.first();
+    if (points.size() < 2)
+      return gp_Ax3(origin, gp::DZ(), gp::DX());
+    const gp_Dir x(gp_Vec(origin, points[1]));
+    // Keep Z pointing up for in-plane axes, with a stable vertical fallback.
+    auto y = gp_Vec(gp::DZ()).Crossed(gp_Vec(x));
+    if (y.Magnitude() < 1.e-9)
+      y = gp_Vec(gp::DY());
+    return gp_Ax3(origin, gp_Dir(gp_Vec(x).Crossed(y)), x);
+  }
+  void promptCsys() {
+    const bool rect = csysType == "RECTANGULAR";
+    const auto next = points.isEmpty() ? "原点" : points.size() == 1
+        ? (rect ? "X 轴正向点" : "R 轴正向点")
+        : (rect ? "XY 平面点" : "R–θ 平面点");
+    phaseTo(CsysPoint, QString("选择或输入%1%2").arg(next).arg(
+        points.isEmpty() ? "" : " · 留空回车接受当前方向"));
+    csysInput->clear();
+    csysInput->setPlaceholderText("X, Y, Z");
+    csysInput->setFocus(Qt::OtherFocusReason);
+  }
+  void commitDatum(const ModelEdit &edit, QString suffix) {
+    auto change = w->apply_model_edits({edit}, ModelSession::Draft);
+    require(change.ok, change.error);
+    cancel();
+    w->model_tree_adapter_->project_document();
+    w->model_tree_->setCurrentItem(part());
+    say("已创建 " + edit.name + suffix);
+    update();
+  }
+  void createCsys(const gp_Ax3 &basis) {
+    require(part() && dataOf(part())["brep"] == file,
+            "部件已改变，请重新创建基准坐标系");
+    require(!csysName.isEmpty() && !byName("Datums", csysName),
+            "请返回并填写未使用的基准名称");
+    ModelEdit edit;
+    edit.kind = "Datums";
+    edit.name = csysName;
+    edit.params = {{"type", "Csys"}, {"part", part()->text(0)},
+                   {"owner_id", owner}, {"coordinate_system", csysType},
+                   {"point", xyz(basis.Location())},
+                   {"x_axis", xyz(basis.XDirection())},
+                   {"direction", xyz(basis.Direction())}};
+    commitDatum(edit, csysType == "RECTANGULAR" ? " · 可用于实体材料方向"
+                                                : " · 可选取基准原点");
+  }
+  void datumDialog(bool resumeCsys = false) {
     auto l = form("创建基准");
     auto kind = new QComboBox;
     kind->setObjectName("datumKind");
     kind->addItems(
         {"点 · 输入坐标", "轴 · 主轴", "平面 · 主平面偏移", "平面 · 点和法向",
-         "坐标系 · 三点（直角）"});
+         "坐标系 · 三点"});
     l->addRow("类型", kind);
     auto name = field(l, "名称", "datumName",
                       w->unique_child_name(root("Datums"), "Datum Csys-1"));
     auto point = field(l, "坐标 X, Y, Z", "datumXYZ", "0, 0, 0");
-    auto xPoint = field(l, "X 轴正向点", "datumXAxisPoint", "1, 0, 0");
-    auto xyPoint = field(l, "XY 平面点", "datumPlanePoint", "0, 1, 0");
+    auto system = new QComboBox;
+    system->setObjectName("datumSystem");
+    system->addItem("直角", "RECTANGULAR");
+    system->addItem("柱面", "CYLINDRICAL");
+    system->addItem("球面", "SPHERICAL");
+    l->addRow("坐标系", system);
+    auto independent = new QLabel("按部件坐标创建独立基准");
+    l->addRow(independent);
     auto normalInput = field(l, "法向 X, Y, Z", "datumNormal", "0, 0, 1");
     auto principal = new QComboBox;
     principal->setObjectName("datumPrincipal");
@@ -5285,11 +5495,11 @@ class PartOperations final : public QWidget {
       else
         principal->addItems({"XY", "YZ", "XZ"});
       l->setRowVisible(name, i == 4);
-      l->setRowVisible(point, !i || i >= 3);
-      qobject_cast<QLabel *>(l->labelForField(point))->setText(
-          i == 4 ? "原点 X, Y, Z" : "坐标 X, Y, Z");
-      l->setRowVisible(xPoint, i == 4);
-      l->setRowVisible(xyPoint, i == 4);
+      l->setRowVisible(point, !i || i == 3);
+      l->setRowVisible(system, i == 4);
+      l->setRowVisible(independent, i == 4);
+      if (auto ok = kind->window()->findChild<QPushButton *>("datumCreate"))
+        ok->setText(i == 4 ? "继续…" : "创建");
       l->setRowVisible(normalInput, i == 3);
       l->setRowVisible(principal, i == 1 || i == 2);
       l->setRowVisible(offset, i == 2);
@@ -5301,35 +5511,21 @@ class PartOperations final : public QWidget {
         l, "datumCreate",
         [=] {
           int i = kind->currentIndex(), j = principal->currentIndex();
-          QString type = QStringList{"Point", "Axis", "Plane", "Plane", "Csys"}.at(i);
+          if (i == 4) {
+            csysName = name->text().trimmed();
+            require(!csysName.isEmpty() && !byName("Datums", csysName),
+                    "请填写未使用的基准名称");
+            csysType = system->currentData().toString();
+            dismiss();
+            points.clear();
+            promptCsys();
+            return;
+          }
+          QString type = QStringList{"Point", "Axis", "Plane", "Plane"}.at(i);
           gp_Pnt location;
           gp_Dir direction = gp::DZ();
-          gp_Dir xDirection = gp::DX();
-          auto readPoint = [](QLineEdit *input) {
-            gp_Pnt result;
-            auto parts = input->text().split(QRegularExpression("[,，\\s]+"),
-                                             Qt::SkipEmptyParts);
-            require(parts.size() == 3, "请填写三个坐标");
-            for (int k = 0; k < 3; ++k) {
-              bool ok;
-              double val = parts[k].toDouble(&ok);
-              require(ok && std::isfinite(val), "无效坐标");
-              result.SetCoord(k + 1, val);
-            }
-            return result;
-          };
-          if (!i || i >= 3) {
+          if (!i || i == 3) {
             location = readPoint(point);
-            if (i == 4) {
-              const gp_Vec x(location, readPoint(xPoint));
-              const gp_Vec xy(location, readPoint(xyPoint));
-              require(x.Magnitude() > 1e-9 && xy.Magnitude() > 1e-9,
-                      "坐标系定义点不能与原点重合");
-              auto z = x.Normalized().Crossed(xy.Normalized());
-              require(z.Magnitude() > 1e-9, "坐标系三点不能共线");
-              direction = gp_Dir(z);
-              xDirection = gp_Dir(x);
-            }
             if (i == 3) {
               auto values = normalInput->text().split(
                   QRegularExpression("[,，\\s]+"), Qt::SkipEmptyParts);
@@ -5359,21 +5555,14 @@ class PartOperations final : public QWidget {
                          {"owner_id", owner},
                          {"point", xyz(location)},
                          {"direction", xyz(direction)}};
-          if (i == 4) {
-            edit.name = name->text().trimmed();
-            require(!edit.name.isEmpty() && !byName("Datums", edit.name),
-                    "请填写未使用的基准名称");
-            edit.params["x_axis"] = xyz(xDirection);
-          }
-          auto change = w->apply_model_edits({edit}, ModelSession::Draft);
-          require(change.ok, change.error);
-          cancel();
-          w->model_tree_adapter_->project_document();
-          w->model_tree_->setCurrentItem(part());
-          say("已创建 " + edit.name +
-              (i == 4 ? " · 可在实体材料方向列表中选取" : " · 在切分提示区选取"));
+          commitDatum(edit, " · 在切分提示区选取");
         },
         "创建");
+    if (resumeCsys) {
+      kind->setCurrentIndex(4);
+      name->setText(csysName);
+      system->setCurrentIndex(system->findData(csysType));
+    }
   }
   void useDatum() {
     auto data = datumList->currentData().toMap();
@@ -5579,7 +5768,21 @@ class PartOperations final : public QWidget {
     selectionCount();
   }
   void usePoint(gp_Pnt pt) {
-    if (phase == Point) {
+    if (phase == CsysPoint) {
+      if (!points.empty()) {
+        const gp_Vec delta(points.first(), pt);
+        require(delta.Magnitude() > 1e-9, "定义点不能与原点重合，请重选");
+        if (points.size() == 2) {
+          const gp_Vec x(points.first(), points.last());
+          auto z = x.Normalized().Crossed(delta.Normalized());
+          require(z.Magnitude() > 1e-9, "坐标系三点不能共线，请重选第三点");
+          createCsys(gp_Ax3(points.first(), gp_Dir(z), gp_Dir(x)));
+          return;
+        }
+      }
+      points << pt;
+      promptCsys();
+    } else if (phase == Point) {
       points = {pt};
       planePoint = pt;
       phaseTo(Axis, "选择一条直边或基准轴作为切面法向");
@@ -5651,6 +5854,16 @@ class PartOperations final : public QWidget {
         QString("已选择 %1 个体 · 检查切面后创建切分").arg(selected.size()));
   }
   void backStep() {
+    if (phase == CsysPoint) {
+      if (points.isEmpty()) {
+        phaseTo(Idle);
+        datumDialog(true);
+      } else {
+        points.removeLast();
+        promptCsys();
+      }
+      return;
+    }
     if (phase == Cells && pickingBodies) {
       if (!selectionHistory.isEmpty()) {
         selected = selectionHistory.takeLast();
@@ -5842,6 +6055,7 @@ class PartOperations final : public QWidget {
       }
       break;
     }
+    case CsysPoint:
     case PathPoints:
     case EdgePoint:
     case Point:
@@ -5868,11 +6082,21 @@ class PartOperations final : public QWidget {
       break;
     }
   }
-  bool eventFilter(QObject *, QEvent *e) override {
+  bool eventFilter(QObject *source, QEvent *e) override {
+    if (source == csysInput) {
+      if (phase == CsysPoint && e->type() == QEvent::KeyPress &&
+          static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        cancel();
+        return true;
+      }
+      return false;
+    }
     if (e->type() == QEvent::Resize)
       setGeometry(parentWidget()->rect());
     if (e->type() == QEvent::Wheel || e->type() == QEvent::MouseMove)
-      if (phase != Idle || failed || w->module_tabs_->currentIndex() == 2)
+      if (phase != Idle || failed || w->module_tabs_->currentIndex() == 2 ||
+          (w->module_tabs_->currentIndex() == 1 && root("Datums") &&
+           root("Datums")->childCount()))
         update();
     if (phase == Sketch || phase == Idle || phase == Inspect || phase == Limit)
       return false;
@@ -5880,6 +6104,14 @@ class PartOperations final : public QWidget {
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
       cancel();
       return true;
+    }
+    if (phase == CsysPoint && e->type() == QEvent::KeyPress) {
+      const auto key = static_cast<QKeyEvent *>(e)->key();
+      if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+        csysInput->setFocus();
+        QApplication::sendEvent(csysInput, e);
+        return true;
+      }
     }
     if (e->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Tab &&
@@ -6807,7 +7039,8 @@ class PartOperations final : public QWidget {
       if (keyOf(r) != id)
         continue;
       const auto data = dataOf(r);
-      if (data["type"] != "Csys" || data["owner_id"] != keyOf(body))
+      if (data["type"] != "Csys" || data["owner_id"] != keyOf(body) ||
+          data.value("coordinate_system", "RECTANGULAR") != "RECTANGULAR")
         break;
       gp_Vec x(coords(data["x_axis"])), z(coords(data["direction"]));
       auto y = z.Crossed(x);
@@ -7037,7 +7270,8 @@ class PartOperations final : public QWidget {
     csys->addItem("全局（部件）", QString());
     for (auto row : rows(root("Datums"))) {
       auto d = dataOf(row);
-      if (d["type"] == "Csys" && d["owner_id"] == owner)
+      if (d["type"] == "Csys" && d["owner_id"] == owner &&
+          d.value("coordinate_system", "RECTANGULAR") == "RECTANGULAR")
         csys->addItem(row->text(0), keyOf(row));
     }
     l->addRow("参考坐标系", csys);
@@ -8369,6 +8603,23 @@ public:
     connect(planeMode, &QComboBox::currentIndexChanged, this, [this](int i) {
       planeOffset->setVisible(phase == Face && i && i < 4);
       usePlane->setVisible(phase == Face && i);
+    });
+    csysInput = new QLineEdit(bar);
+    csysInput->setObjectName("csysCoordinates");
+    csysInput->setMaximumWidth(190);
+    csysInput->installEventFilter(this);
+    line->addWidget(csysInput);
+    connect(csysInput, &QLineEdit::returnPressed, this, [this] {
+      safe([this] {
+        if (phase != CsysPoint)
+          return;
+        if (!csysInput->text().trimmed().isEmpty())
+          usePoint(readPoint(csysInput));
+        else {
+          require(!points.empty(), "请点选或输入坐标系原点");
+          createCsys(referenceCsys());
+        }
+      });
     });
     originInput = new QLineEdit(bar);
     originInput->setObjectName("originCoordinates");
