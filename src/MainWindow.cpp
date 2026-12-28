@@ -35,6 +35,7 @@
 #include <QSizePolicy>
 #include <QScrollArea>
 #include <QPlainTextEdit>
+#include <QTextBrowser>
 #include <QPushButton>
 #include <QDialog>
 #include <QDialogButtonBox>
