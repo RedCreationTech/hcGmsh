@@ -1658,6 +1658,9 @@ class PartOperations final : public QWidget {
     w->model_tree_adapter_->project_document();
     w->model_tree_->setCurrentItem(part());
     w->refresh_module_pages();
+    // Projecting the tree can reactivate the part's previous model. Register
+    // the just-validated OCC shape, not the old model paired with a new BREP.
+    gmsh::model::setCurrent(scope.temporary);
     w->gmsh_panel_->note_external_model_loaded("part: " + part()->text(0),
                                                brep);
     emit w->gmsh_panel_->volume_groups(groups);

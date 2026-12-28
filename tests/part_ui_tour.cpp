@@ -92,7 +92,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 31   ? "/interiorcycle"
+  QString clip = dir + (batchB == 32   ? "/partitiontypes"
+                        : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
                         : batchB == 28 ? "/surfacesides"
@@ -277,7 +278,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 31   ? "E03M"
+      qInfo().noquote() << (batchB == 32   ? "E04K"
+                            : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
                             : batchB == 28 ? "E03J"
@@ -3393,7 +3395,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   start();
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
   if (batchB) {
-    const bool integrated = batchB == 4 || batchB == 10 || batchB == 12;
+    const bool integrated =
+        batchB == 4 || batchB == 10 || batchB == 12 || batchB == 32;
     const double original = 400000 - M_PI * 100 * 10;
     auto instances = [&] { return find_root_item("Assembly"); };
     auto formChild = [&](QString id) -> QWidget * {
@@ -6636,7 +6639,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           .split(" ", Qt::SkipEmptyParts);
     };
     view();
-    if (batchB == 10 || batchB == 11 || batchB == 12) {
+    if (batchB == 10 || batchB == 11 || batchB == 12 || batchB == 32) {
       auto feature = [&](int i) {
         return find_root_item("Features")->child(i);
       };
@@ -6796,6 +6799,40 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           viewer_->render_window_->Render();
           wait(720);
         };
+        auto typeAt = [&](double y, int expected, bool overrideFamily = false) {
+          button("mcType");
+          pick(0, y, 100);
+          finishSelection();
+          auto order = qobject_cast<QComboBox *>(formChild("mcOrder"));
+          auto family = qobject_cast<QComboBox *>(formChild("mcFamily"));
+          check(order->currentIndex() == 1 &&
+                    family->currentIndex() == expected,
+                QString("wrong inherited type at y=%1").arg(y));
+          qInfo().noquote() << "E04K PASS Y =" << y << order->currentText()
+                            << family->currentText();
+          wait(890);
+          if (overrideFamily) {
+            choice("mcFamily", 0);
+            button("mcOK");
+          } else
+            button("mcCancel");
+        };
+        auto partMode = [&] {
+          module_tabs_->setCurrentIndex(1);
+          model_tree_->setCurrentItem(part());
+          viewer_->set_part_presentation(true);
+          wait();
+        };
+        if (batchB == 32) {
+          mark("网格 → 单元类型，为整个工字梁指定二次和热传导");
+          module_tabs_->setCurrentIndex(9);
+          wait();
+          button("mcType");
+          choice("mcOrder", 1);
+          choice("mcFamily", 2);
+          button("mcOK");
+          partMode();
+        }
         mark("按最长方向推荐中面，检查预览后上一步退出，保持原实体");
         choose(2, 0);
         button("suggestPlane");
@@ -6824,6 +6861,15 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         auto first = groups();
         auto firstId = key(feature(1));
         check(prop()["shared_interfaces"].toInt() == 1, "upper interface");
+        if (batchB == 32) {
+          mark("检查剩余体域继承二次与热传导");
+          module_tabs_->setCurrentIndex(9);
+          wait();
+          typeAt(-19.285714, 2);
+          mark("核对上翼缘继承值，再单独改为三维应力");
+          typeAt(45, 2, true);
+          partMode();
+        }
         mark("继续切分，拖框选中两个体域，Ctrl 减选、Shift 加选");
         beamView(1);
         choose(2, 2);
@@ -6858,6 +6904,69 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         auto secondId = key(feature(2));
         check(stable.contains(first[0]) != stable.contains(first[1]),
               "unchanged group");
+        if (batchB == 32) {
+          auto inspect = [&] {
+            module_tabs_->setCurrentIndex(9);
+            wait();
+            typeAt(45, 0);
+            typeAt(0, 2);
+            typeAt(-45, 2);
+            partMode();
+          };
+          mark("上翼缘保留覆盖值，腹板和下翼缘沿用父区设置");
+          inspect();
+          mark("保存并重新打开工程，逐区复查阶次与分析族");
+          reload("partitiontypes");
+          inspect();
+          mark("重新生成切分特征，按原体域身份复核三处设置");
+          featureCommand(2, "regenerate");
+          check(findChild<QLabel *>("rebuildNotice")->text().contains("成功"),
+                "regeneration failed");
+          inspect();
+          mark("部件播种，尺寸设为 12，三域统一使用自由四面体");
+          module_tabs_->setCurrentIndex(9);
+          wait();
+          button("mcPartSeed");
+          qobject_cast<QDoubleSpinBox *>(formChild("mcSize"))->setValue(12.);
+          button("mcApply");
+          wait(700);
+          button("mcOK");
+          button("mcControls");
+          button("mcAll");
+          finishSelection();
+          choice("mcShape", 2);
+          button("mcOK");
+          mark("确认划分，核对三个区域均为十节点四面体");
+          const auto mesh = dir + "/beam.msh";
+          gmsh_panel_->set_mesh_output_path(mesh);
+          button("mcGenerate");
+          button("mcYes");
+          wait(1100);
+          auto grid = viewer_->mesh_grid_;
+          check(grid && viewer_->current_file() == mesh &&
+                    !viewer_->mapper_->GetScalarVisibility(),
+                "missing generated mesh");
+          auto phys = grid->GetCellData()->GetArray("phys_id");
+          check(phys, "physical groups");
+          QMap<int, int> totals;
+          for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+            auto cell = grid->GetCell(i);
+            if (cell->GetCellDimension() != 3)
+              continue;
+            check(cell->GetCellType() == VTK_QUADRATIC_TETRA &&
+                      cell->GetNumberOfPoints() == 10,
+                  "linearized cells");
+            ++totals[int(phys->GetTuple1(i))];
+          }
+          check(totals.size() == 3 && totals.firstKey() > 0,
+                "lost partition groups");
+          qInfo() << "E04K PASS TET10" << totals;
+          mcpCheck();
+          qInfo("E04K PASS two partitions, child override, save, reopen, "
+                "regenerate");
+          qInfo("part_ui_e04_partition_types PASS");
+          return;
+        }
         mark("切换网格模块，检查三域及两条分区边界");
         module_tabs_->setCurrentIndex(9);
         beamView(1);

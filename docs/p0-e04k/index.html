@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E04K · 工字梁切分后的单元类型继承 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E04K</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E04K · 工字梁切分后的单元类型继承</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E04K.mp4", "sha256": "562af547e2542e84609f93747c6a065085868425933a50d66457591286fafd50", "groups": [{"id": "partitiontypes", "title": "工字梁", "start": 0.0}], "rows": [{"id": "E04K-01", "group": "partitiontypes", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E04K-02", "group": "partitiontypes", "title": "绘制 12 边工字形截面，拉伸 200 mm", "start": 2.4, "end": 16.25}, {"id": "E04K-03", "group": "partitiontypes", "title": "网格 → 单元类型，为整个工字梁指定二次和热传导", "start": 16.25, "end": 19.55}, {"id": "E04K-04", "group": "partitiontypes", "title": "按最长方向推荐中面，检查预览后上一步退出，保持原实体", "start": 19.55, "end": 22.05}, {"id": "E04K-05", "group": "partitiontypes", "title": "工具 → 切分 → 体 → 延伸面，单体直接进入选面", "start": 22.05, "end": 24.45}, {"id": "E04K-06", "group": "partitiontypes", "title": "试选外表面，拒绝无效切分。上一步重选上翼缘内表面", "start": 24.45, "end": 27.5}, {"id": "E04K-07", "group": "partitiontypes", "title": "预览 Y = 40 mm，创建第一处切分，核对体积与共享面", "start": 27.5, "end": 30.5}, {"id": "E04K-08", "group": "partitiontypes", "title": "检查剩余体域继承二次与热传导", "start": 30.5, "end": 34.8}, {"id": "E04K-09", "group": "partitiontypes", "title": "核对上翼缘继承值，再单独改为三维应力", "start": 34.8, "end": 39.65}, {"id": "E04K-10", "group": "partitiontypes", "title": "继续切分，拖框选中两个体域，Ctrl 减选、Shift 加选", "start": 39.65, "end": 45.15}, {"id": "E04K-11", "group": "partitiontypes", "title": "减去上翼缘，中键完成，选择下翼缘内面 Y = −40 mm", "start": 45.15, "end": 47.7}, {"id": "E04K-12", "group": "partitiontypes", "title": "创建第二处切分，核对上翼缘、腹板、下翼缘与共节点界面", "start": 47.7, "end": 50.65}, {"id": "E04K-13", "group": "partitiontypes", "title": "上翼缘保留覆盖值，腹板和下翼缘沿用父区设置", "start": 50.65, "end": 62.5}, {"id": "E04K-14", "group": "partitiontypes", "title": "保存并重新打开工程，逐区复查阶次与分析族", "start": 62.5, "end": 75.95}, {"id": "E04K-15", "group": "partitiontypes", "title": "重新生成切分特征，按原体域身份复核三处设置", "start": 75.95, "end": 91.15}, {"id": "E04K-16", "group": "partitiontypes", "title": "部件播种，尺寸设为 12，三域统一使用自由四面体", "start": 91.15, "end": 96.75}, {"id": "E04K-17", "group": "partitiontypes", "title": "确认划分，核对三个区域均为十节点四面体", "start": 96.75, "end": 100.55}, {"id": "E04K-18", "group": "partitiontypes", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 100.55, "end": 104.7}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "e3c77a9ef2f65399a1a360957f36ffcd0ad2507e95536ef08210d742e0400803", "cues": [[0.1, 2.3, "创建实体部件，进入草图"], [2.5, 7.13, "依次连接工字截面的十二条边，闭合轮廓，再拉伸两百毫米"], [16.35, 19.34, "打开单元类型，选择二次和热传导"], [19.65, 21.78, "预览推荐中面，再取消"], [22.15, 23.74, "选择延伸面切分"], [24.55, 26.52, "外表面无法切开实体"], [27.6, 29.03, "确认第一次切分"], [30.6, 33.32, "检查剩余区域，仍为二次热传导"], [34.9, 38.37, "上翼缘也继承了原设置，单独改为三维应力"], [39.75, 42.44, "框选两个体域，试用减选和加选"], [45.25, 47.65, "排除上翼缘，选下翼缘内面"], [47.8, 49.25, "确认第二次切分"], [50.75, 55.38, "上翼缘保留三维应力，腹板和下翼缘都继承了二次热传导"], [62.6, 67.83, "保存工程，再重新打开，依次检查三个区域的几何阶次和分析族"], [76.05, 82.56, "在特征树中重新生成切分，核对上翼缘的单独设置，以及腹板和下翼缘的继承结果"], [91.25, 96.29, "全局种子尺寸设为十二，选择三个体域，统一用自由四面体划分"], [96.85, 99.57, "生成网格，检查十节点四面体"], [100.65, 102.53, "只读核对工程和版本"]], "supporting": {}}}, docs={"partitiontypes": "<h1 id=\"e04k--工字梁切分后的单元类型继承\">E04K · 工字梁切分后的单元类型继承<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"project.zip\">切分后的工程<\/a> · <a href=\"beam.msh\">最终二次网格<\/a> · <a href=\"checks.txt\">定向测试与 MCP<\/a><\/p>\n<h2 id=\"快速复测\">快速复测<\/h2>\n<p>解压 project.zip，保留同目录下的 .work 文件夹，打开 partitiontypes.gmp.yaml。工程保存于第二次切分后、重新生成前。打开网格 → 单元类型，分别点选上翼缘、腹板和下翼缘，中键结束选择。逐一核对下表，点取消返回。工程的特征预览网格与最后生成的部件网格用途不同，最终连接关系见 beam.msh。工程副本中输入文件的网格引用已改为同目录文件名。<\/p>\n<table>\n<thead>\n<tr>\n<th>体域<\/th>\n<th>几何阶次<\/th>\n<th>分析族<\/th>\n<th>设置来源<\/th>\n<th>目标体积 mm³<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>上翼缘<\/td>\n<td>二次<\/td>\n<td>三维应力<\/td>\n<td>第一次切分后单独修改<\/td>\n<td>120,000<\/td>\n<\/tr>\n<tr>\n<td>腹板<\/td>\n<td>二次<\/td>\n<td>热传导<\/td>\n<td>沿用整梁设置<\/td>\n<td>160,000<\/td>\n<\/tr>\n<tr>\n<td>下翼缘<\/td>\n<td>二次<\/td>\n<td>热传导<\/td>\n<td>沿用整梁设置<\/td>\n<td>120,000<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"从头操作\">从头操作<\/h2>\n<ol type=\"1\">\n<li>在 XY 平面画工字截面，翼缘宽 60、厚 10，腹板厚 10、净高 80，总高 100。截面中心在原点，沿 Z 拉伸 200。网格 → 单元类型，指定二次、热传导并确认。<\/li>\n<li>返回部件，打开工具 → 切分 → 体。预览推荐中面并取消。选择延伸面，先试选外表面，确认无法切开。上一步重选上翼缘内表面 Y = 40，创建切分。<\/li>\n<li>在网格模块分别打开两个新区域的单元类型。二者应均为二次热传导。仅把上翼缘改为三维应力并确定。另一体域的设置保持不变。<\/li>\n<li>切分剩余体域。框选后用 Ctrl 减选、Shift 加选，最终排除上翼缘，中键完成。选下翼缘内表面 Y = −40，创建切分。逐区检查。保存重开后再次核对。右键最后的切分特征，重新生成，再查三处。<\/li>\n<li>种子 → 部件，尺寸 12。网格控制中全选三域，指定自由四面体。确认生成。执行独立进程 MCP 只读自测，核对握手、工具清单、会话、对象和版本。<\/li>\n<\/ol>\n<h2 id=\"独立复核与验收边界\">独立复核与验收边界<\/h2>\n<p>从仓库或总包根目录运行 <code>python3 tools/verify_e04_partition.py<\/code>。脚本只使用 Python 标准库。先按单元坐标区分三个物理组，检查四面体有向体积、所有中间节点及两侧界面三角形。两侧必须使用相同的三个角点与三个边中点编号。再检查工程中只有整梁和上翼缘两条显式指派，排除预先向三个最终区域写入答案的情况。<\/p>\n<p>录制算例有 2,860 个 TET10。上翼缘 897 个、腹板 1,078 个、下翼缘 885 个。两处界面面积各 2,000 mm²，各有 173 个共享节点。重新划分时单元数可能随 Gmsh 版本改变，应以三个体积、界面面积、共享连接和单元阶次为准。<\/p>\n<p>依据 Abaqus/CAE 2026 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributestype.htm\">按区域指派单元类型<\/a>。按 E01 第 126 项在 Windows 和 Abaqus 两端记录切分前后类型、子区覆盖、重开、重新生成与共享界面。当前为 macOS 实测，使用 Gmsh 单元。混用分析族仅测试指派与继承，未验证耦合求解或 Abaqus 单元公式。<\/p>\n<p>继承限有明确部件、特征和体域来源的实体切分。局部边种子和扫掠路径仍按具体几何保存。旧版无指派记录的工程需在切分前重新确认单元类型。壳面、孤立网格、跨布尔操作及多父项合并的类型迁移待核。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

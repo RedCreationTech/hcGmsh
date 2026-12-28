@@ -22412,6 +22412,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 [this, dir] { run_part_ui_contract(false, dir, 16); }, this});
   steps.append({"part_ui_r18_assembly",
                 [this, dir] { run_part_ui_contract(false, dir, 17); }, this});
+  steps.append({"part_ui_e04_partition_types",
+                [this, dir] { run_part_ui_contract(false, dir, 32); }, this});
   steps.append({"part_ui_r06_beam",
                 [this, dir] { run_part_ui_contract(false, dir, 10); }, this});
   steps.append({"part_ui_r06_method",

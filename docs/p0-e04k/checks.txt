@@ -1,0 +1,29 @@
+part_ui_e04_partition_types
+E04K PASS Y = -19.2857 二次 热传导
+E04K PASS Y = 45 二次 热传导
+E04K PASS Y = 45 二次 三维应力
+E04K PASS Y = 0 二次 热传导
+E04K PASS Y = -45 二次 热传导
+E04K PASS Y = 45 二次 三维应力
+E04K PASS Y = 0 二次 热传导
+E04K PASS Y = -45 二次 热传导
+E04K PASS Y = 45 二次 三维应力
+E04K PASS Y = 0 二次 热传导
+E04K PASS Y = -45 二次 热传导
+E04K PASS TET10 QMap((1, 897)(2, 885)(3, 1078))
+MCP 只读自测通过 · 握手、工具清单、会话和 9 个对象一致 · 版本 4
+E04K PASS two partitions, child override, save, reopen, regenerate
+part_ui_e04_partition_types PASS
+web cell_7dc5c7ad_3 1078 TET10 160000.0
+upper cell_4dc94e2a_2 897 TET10 120000.0
+lower cell_7dc5c7ad_2 885 TET10 120000.0
+upper interface 173 shared nodes, area 2000.0
+lower interface 173 shared nodes, area 2000.0
+E04K PASS portable project, base quadratic heat, only upper flange overridden
+E04K PASS 2860 TET10, three volumes and six-node interfaces
+
+part_ui_r06_beam
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 14
+MCP PASS readonly dry_run create replay stale_revision remove reread
+MCP 只读自测通过 · 握手、工具清单、会话和 23 个对象一致 · 版本 18
+part_ui_r06_beam PASS three cells matching facets suppression reload MCP

@@ -1,5 +1,6 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MeshControlGeometry.h"
+#include "MeshTypeHistory.h"
 #include "gmp/GmshMesher.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -136,9 +137,23 @@ class MeshControls final : public QObject {
                panel->property("meshControlsJson").toString().toUtf8())
         .object();
   }
+  MeshTypeHistory typeHistory(const Geometry &geometry) const {
+    return {w->find_root_item("Parts"), w->find_root_item("Features"),
+            panel->model_selector_->currentText(),
+            panel->model_selector_->currentData(Qt::UserRole + 1).toString(),
+            geometry.dim == 3 ? geometry.regions.keys() : QList<int>{}};
+  }
   void persist() {
     auto map = assignments();
-    map[g.key] = saved.json();
+    const auto history = typeHistory(g);
+    auto values = saved.json();
+    if (!history.owner().isEmpty()) {
+      values["part"] = history.owner();
+      values["feature"] = history.featureId();
+    }
+    map[g.key] = values;
+    if (task == Type)
+      history.assign(map, selected, saved.orders, saved.families);
     panel->setProperty(
         "meshControlsJson",
         QString::fromUtf8(QJsonDocument(map).toJson(QJsonDocument::Compact)));
@@ -245,7 +260,15 @@ class MeshControls final : public QObject {
       saved.size = qBound(1.e-6, span / 12., 1000.);
       for (int r : next.regions.keys())
         saved.methods[r] = next.reason(r).isEmpty() ? 0 : 2;
-      if (next.restore(assignments().value(next.key).toObject(), saved))
+      const auto map = assignments();
+      const auto history = typeHistory(next);
+      const auto exact = map.value(next.key).toObject();
+      if ((!exact.contains("part") ||
+           (exact.value("part").toString() == history.owner() &&
+            exact.value("feature").toString() == history.featureId())) &&
+          next.restore(exact, saved))
+        configured = true;
+      if (history.restore(map, saved.orders, saved.families))
         configured = true;
     }
     const bool changed = next.key != g.key;
