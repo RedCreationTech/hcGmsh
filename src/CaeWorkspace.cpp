@@ -3147,14 +3147,20 @@ class CaeWorkspace : public QObject {
       vtkNew<vtkUnstructuredGrid> points;
       points->SetPoints(mesh->GetPoints());
       points->Allocate();
-      auto sorted = ids.values();
-      std::sort(sorted.begin(),sorted.end());
-      QStringList labels;
-      constexpr int visibleTags = 16;
-      for (auto tag : sorted.mid(0, visibleTags))
-        labels << QString::number(tag);
-      if (ids.size() > visibleTags)
-        labels << "…";
+      auto nodeLabels = [](const auto &nodes) {
+        constexpr int visibleTags = 16;
+        auto sorted = nodes.values();
+        std::sort(sorted.begin(), sorted.end());
+        QStringList labels;
+        for (auto tag : sorted.mid(0, visibleTags))
+          labels << QString::number(tag);
+        if (nodes.size() > visibleTags)
+          labels << "…";
+        return labels.join("、");
+      };
+      auto labels = nodeLabels(ids);
+      if (bound && !cache->layout.tie_seams.isEmpty())
+        labels += "（其中共边投影 " + nodeLabels(cache->layout.tie_seams) + "）";
       for (vtkIdType i=0; i<mesh->GetNumberOfPoints(); ++i)
         if (ids.contains(quint64(tags->GetTuple1(i))))
           points->InsertNextCell(VTK_VERTEX,1,&i);
@@ -3177,7 +3183,7 @@ class CaeWorkspace : public QObject {
       v->renderer_->AddActor(exteriorNodes);
       v->render_window_->Render();
       report->setText(QString("%1 %2 个 · %3").arg(mids ? "共享边中点（橙色）" : common ? "共享节点（蓝色）" : bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")
-                        .arg(ids.size()).arg(labels.join("、")));
+                        .arg(ids.size()).arg(labels));
     };
     for (auto source : {boundNodes, freeNodes, sharedNodes, sharedMids})
       connect(source, &QPushButton::clicked, box, [=]{ displayTieSet(source); });

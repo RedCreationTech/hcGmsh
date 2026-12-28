@@ -12,17 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
-           edge=False, keep=False, shared=False, split=False, full=False):
+           edge=False, keep=False, shared=False, split=False, full=False, notched=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if shared:
-        common_count = 13 if full else 6 if split else 4
-        if (deck.count("type = LinearNodalConstraint") != 39 or
-                deck.count("formulation = kinematic") != 39 or
+        common_count = 5 if notched else 13 if full else 6 if split else 4
+        active_count = 11 if notched else 13
+        if (deck.count("type = LinearNodalConstraint") != 3*active_count or
+                deck.count("formulation = kinematic") != 3*active_count or
                 deck.count("[Constraints/gmp_continuity_") != 3*common_count or
-                deck.count("[Constraints/gmp_tie_") != 3*(13-common_count) or "lu mumps" not in deck):
+                deck.count("[Constraints/gmp_tie_") != 3*(active_count-common_count) or "lu mumps" not in deck):
             raise ValueError("Incorrect shared and projected equation counts")
     elif nodal_width is not None:
         count = 30 if edge else 24
@@ -63,6 +64,17 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 raise ValueError("Inverted tetrahedron")
             np.testing.assert_allclose(volumes.sum(), 1., rtol=0, atol=1.e-12)
             gradients = np.linalg.inv(affine)[:, 1:, :]
+        elif notched:
+            cells = ds["connect2"][:] - 1
+            primary = np.unique(cells[:, 4:8])
+            base = np.unique(cells[:, :4])
+            if len(cells) != 3 or len(primary) != 8 or len(base) != 8:
+                raise ValueError("Expected three HEX8 cells around the notch")
+            x, y, _ = xyz[secondary].T
+            outside = (x > .625) & (y > .5)
+            free = secondary[outside]
+            np.testing.assert_array_equal(sorted(xyz[free].tolist()), [[.75,1,0],[1,1,0]])
+            max_free_force = 0.
         elif split:
             cells = ds["connect2"][:] - 1
             primary = np.unique(cells[:, 4:8])
@@ -71,6 +83,8 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 raise ValueError("Expected two adjacent lower elements")
         if len(secondary) != 13 or np.intersect1d(primary, secondary).size != (common_count if shared else 0):
             raise ValueError("Unexpected shared topology")
+        if notched:
+            secondary = secondary[~outside]
         if partial:
             width = .5 if nodal_width is None else nodal_width
             # Split the secondary nodes by geometry independently of
@@ -97,6 +111,17 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
         if full:
             weights = np.eye(len(primary))
+        elif notched:
+            # Tensor-product hat functions on the unequal intervals [0,5/8,1].
+            # No element search or dependence on the order of main facets.
+            xm, ym = xyz[primary, :2].T
+            hats = {0.: np.maximum(0,1-x/.625), 1.: np.maximum(0,(x-.625)/.375)}
+            hats[.625] = 1-hats[0.]-hats[1.]
+            weights = np.column_stack([hats[u] for u in xm]) * np.maximum(
+                0,1-2*abs(y[:, None]-ym))
+            np.testing.assert_allclose(weights.sum(axis=1), 1, rtol=0, atol=1.e-12)
+            seam, = weights[(x == .5) & (y == .5)]
+            np.testing.assert_allclose(sorted(seam[seam > 0]), [.2,.8], rtol=0, atol=1.e-12)
         elif split:
             # Tensor product of linear nodal bases on x=[0,1], y=[0,.5,1].
             # Use all six nodes so the check is independent of face ordering.
@@ -134,6 +159,11 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 np.add.at(assembled, corners, nodal)
                 np.testing.assert_allclose(assembled[lower_nodes], lower_r[lower_nodes],
                                            rtol=0, atol=1.e-6)
+            if notched:
+                np.testing.assert_allclose(upper_r[free], 0., atol=1.e-6)
+                max_free_force = max(max_free_force, abs(upper_r[free]).max())
+                if frame and np.any(abs(upper_u[free, 2]) < 1.e-10):
+                    raise ValueError("Missing free-end motion")
             if partial:
                 np.testing.assert_allclose(upper_r[free], 0., atol=1e-6)
                 max_free_force = max(max_free_force, abs(upper_r[free]).max())
@@ -170,6 +200,8 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             print(f"{label} PASS 36 positive tetrahedra, unit volume, 26 nodal forces in 3 frames")
         if edge:
             print(f"{label} PASS offset couple {couple[1]:.10g} N m")
+    if notched:
+        print(f"{label} PASS common edge weights 0.2/0.8, max free force {max_free_force:.5g} N")
     if partial:
         print(f"{label} PASS {len(free)} free nodes, max free force {max_free_force:.5g} N, "
               f"min full-load departure from extension {min(separation):.5g} m")

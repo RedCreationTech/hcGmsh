@@ -316,6 +316,20 @@ inline bool solverIndices(const QString &path,
   auto count = file.readLine().trimmed().toInt(&ok);
   if (!ok || count <= 0)
     return false;
+  // SECOND_ORDER_NONFULL creates one midpoint per distinct linear edge.
+  // The solver encounters those points before later cells' new corners.
+  // Collect quadratic edge IDs first, since promotion reuses existing nodes.
+  static constexpr int hexEdges[][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0},
+                                        {0, 4}, {1, 5}, {2, 6}, {3, 7},
+                                        {4, 5}, {5, 6}, {6, 7}, {7, 4}};
+  static constexpr int tetEdges[][2] = {{0, 1}, {1, 2}, {2, 0},
+                                        {0, 3}, {1, 3}, {2, 3}};
+  std::vector<std::vector<size_t>> cells;
+  std::map<Edge, size_t> quadratic;
+  auto edgeOf = [&](const auto &cell, int i) -> Edge {
+    const auto &e = cell.size() == 8 ? hexEdges[i] : tetEdges[i];
+    return std::minmax(cell[e[0]], cell[e[1]]);
+  };
   for (int k = 0; k < count; ++k) {
     auto line = file.readLine().simplified().split(' ');
     if (line.size() < 4)
@@ -329,13 +343,37 @@ inline bool solverIndices(const QString &path,
       return false;
     static constexpr int hex[] = {0,  1, 2,  3,  4,  5,  6,  7,  8,  11,
                                   13, 9, 10, 12, 14, 15, 16, 18, 19, 17};
+    auto &cell = cells.emplace_back();
+    int corners = type == 4 || type == 11 ? 4 : 8;
+    cell.reserve(corners);
     for (int j = 0; j < n; ++j) {
       int pos = type == 17 ? hex[j] : type == 11 && j >= 8 ? 17 - j : j;
       auto tag = line[start + pos].toULongLong(&ok);
       if (!ok || !owner.count(tag))
         return false;
-      if (!indices.contains(tag))
-        indices.insert(tag, indices.size());
+      if (j < corners)
+        cell.push_back(tag);
+      else if (quadratic.emplace(edgeOf(cell, j - corners), tag)
+                   .first->second != tag)
+        return false;
+    }
+  }
+  std::set<Edge> promoted;
+  int next = 0;
+  auto number = [&](size_t tag) {
+    if (!indices.contains(tag))
+      indices.insert(tag, next++);
+  };
+  for (const auto &cell : cells) {
+    for (auto tag : cell)
+      number(tag);
+    for (int j = 0; j < (cell.size() == 8 ? 12 : 6); ++j) {
+      auto edge = edgeOf(cell, j);
+      auto mid = quadratic.find(edge);
+      if (mid != quadratic.end())
+        number(mid->second);
+      else if (promoted.insert(edge).second)
+        ++next;
     }
   }
   return size_t(indices.size()) == owner.size() &&
@@ -352,13 +390,44 @@ inline bool projectNodes(const Patch &main, const Point &shift,
   std::set<size_t> bound;
   std::vector<Sample> samples;
   double nearest = std::numeric_limits<double>::infinity();
-  auto at = [&](const Point &p) {
-    for (const auto &f : main.faces) {
-      auto weights = interpolate(f, p, xyz, eps);
-      if (!weights.empty())
-        return weights;
+  // At a shared edge both facets must describe the same displacement
+  // interpolation. Comparing positions alone would silently weld a crack.
+  std::vector<Eigen::AlignedBox3d> boxes(main.faces.size());
+  for (size_t i = 0; i < main.faces.size(); ++i)
+    for (auto tag : main.faces[i].corners)
+      boxes[i].extend(xyz.at(tag));
+  auto at = [&](size_t id, const Point &p) {
+    QMap<quint64, double> chosen;
+    for (size_t i = 0; i < main.faces.size(); ++i) {
+      if (boxes[i].exteriorDistance(p) > eps)
+        continue;
+      auto weights = interpolate(main.faces[i], p, xyz, eps);
+      if (weights.empty())
+        continue;
+      if (!chosen.isEmpty()) {
+        // Zero-weight corners may differ. Make the choice of the full
+        // TRI3/QUAD4 stencil independent of the order of the main faces.
+        auto agreement = [](const auto &left, const auto &right) {
+          for (auto it = left.cbegin(); it != left.cend(); ++it)
+            if (std::abs(it.value() - right.value(it.key())) > 1e-10)
+              return false;
+          return true;
+        };
+        if (!agreement(chosen, weights) || !agreement(weights, chosen)) {
+          layout.error = QString("从面节点 %1 "
+                                 "在多个主面单元上的投影权重不一致，请检查共边"
+                                 "节点编号或重叠面")
+                             .arg(id);
+          return QMap<quint64, double>{};
+        }
+        layout.tie_seams.insert(id);
+        if (!std::lexicographical_compare(weights.keyBegin(), weights.keyEnd(),
+                                          chosen.keyBegin(), chosen.keyEnd()))
+          continue;
+      }
+      chosen = weights;
     }
-    return QMap<quint64, double>{};
+    return chosen;
   };
   for (auto id : moved) {
     Point &p = xyz.at(id);
@@ -366,7 +435,9 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     // A shared node has two block-restricted displacement fields. Join
     // those once at the same solver index; never project the node again.
     const bool shared = layout.tie_shared.contains(id);
-    auto weights = shared ? QMap<quint64, double>{{id, 1.}} : at(p);
+    auto weights = shared ? QMap<quint64, double>{{id, 1.}} : at(id, p);
+    if (!layout.error.isEmpty())
+      return false;
     if (weights.empty()) {
       double best = std::numeric_limits<double>::infinity();
       Point target = p;
@@ -391,7 +462,11 @@ inline bool projectNodes(const Patch &main, const Point &shift,
         samples.emplace_back(before, false);
         continue;
       }
-      if (ambiguous || (weights = at(target)).empty()) {
+      if (!ambiguous)
+        weights = at(id, target);
+      if (!layout.error.isEmpty())
+        return false;
+      if (ambiguous || weights.empty()) {
         layout.error = "主面边缘投影不唯一或无法插值，请检查分区";
         return false;
       }

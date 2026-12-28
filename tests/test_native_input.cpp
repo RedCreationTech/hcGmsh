@@ -1031,6 +1031,17 @@ int main(int argc, char** argv) {
           auto off = InputWorkflow::preview(pair, again.text, {});
           CHECK(off.errors.empty() && !off.text.contains("gmp_tie_") &&
                 !off.text.contains("gmp_id_"));
+          auto seam = nodal;
+          seam.mixed_order.tie_seams = {7};
+          seam.mixed_order.tie_points[7] = "0.3 0 0";
+          seam.mixed_order.tie_weights[7] = {{3, .7}, {4, .3}, {5, 0.}};
+          auto onEdge = InputWorkflow::preview(seam, {}, {});
+          CHECK(onEdge.errors.empty() &&
+                onEdge.generated.generation_report.contains("共边投影 1"));
+          seam.mixed_order.tie_seams = {5};
+          CHECK(InputWorkflow::preview(seam, {}, {})
+                    .errors.join("")
+                    .contains("共边投影节点"));
           auto connected = nodal;
           auto &shared = connected.mixed_order;
           shared.tie_shared = {3};

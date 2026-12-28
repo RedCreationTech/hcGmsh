@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05AD · L 形主面共边投影与升阶编号 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05AD</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05AD · L 形主面共边投影与升阶编号</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05AD.mp4", "sha256": "3bb33db6123a04b1873540f14de42bcccac67435fe9bb03a233da4cc59071000", "groups": [{"id": "notched_tie", "title": "L 形主面共边投影与升阶编号", "start": 0.0}], "rows": [{"id": "E05AD-01", "group": "notched_tie", "title": "相互作用模块，新建绑定约束 Bond", "start": 0.0, "end": 3.95}, {"id": "E05AD-02", "group": "notched_tie", "title": "先选上部实体的底面作为主面", "start": 3.95, "end": 6.35}, {"id": "E05AD-03", "group": "notched_tie", "title": "再选下部实体的顶面作为从面", "start": 6.35, "end": 9.05}, {"id": "E05AD-04", "group": "notched_tie", "title": "交换主从面，下部 L 形区域作为主面", "start": 9.05, "end": 11.45}, {"id": "E05AD-05", "group": "notched_tie", "title": "选择节点到面，按默认位置容差检查", "start": 11.45, "end": 13.85}, {"id": "E05AD-06", "group": "notched_tie", "title": "六个投影点中有一个共边点，两个节点超出容差", "start": 13.85, "end": 16.45}, {"id": "E05AD-07", "group": "notched_tie", "title": "蓝色查看五个共享节点", "start": 16.45, "end": 18.85}, {"id": "E05AD-08", "group": "notched_tie", "title": "橙色复核两个共享边中点", "start": 18.85, "end": 21.35}, {"id": "E05AD-09", "group": "notched_tie", "title": "绿色绑定组中，十二号节点只投影一次", "start": 21.35, "end": 23.75}, {"id": "E05AD-10", "group": "notched_tie", "title": "黄色显示缺口外的二十二号和二十八号节点", "start": 23.75, "end": 29.45}, {"id": "E05AD-11", "group": "notched_tie", "title": "在二阶实体曲面上创建压力", "start": 29.45, "end": 33.15}, {"id": "E05AD-12", "group": "notched_tie", "title": "选择顶部受压面 Roof", "start": 33.15, "end": 35.55}, {"id": "E05AD-13", "group": "notched_tie", "title": "总力设为一百牛，按初始面积换算", "start": 35.55, "end": 39.65}, {"id": "E05AD-14", "group": "notched_tie", "title": "保存重开，检查绑定与载荷", "start": 39.65, "end": 42.85}, {"id": "E05AD-15", "group": "notched_tie", "title": "复查主面与从面，取消临时交换", "start": 42.85, "end": 45.55}, {"id": "E05AD-16", "group": "notched_tie", "title": "创建完整分析作业，指定求解程序", "start": 45.55, "end": 47.95}, {"id": "E05AD-17", "group": "notched_tie", "title": "复核节点到面、编号检查与求解设置", "start": 47.95, "end": 50.35}, {"id": "E05AD-18", "group": "notched_tie", "title": "提交混阶作业，监控两秒加载过程", "start": 50.35, "end": 53.8}, {"id": "E05AD-19", "group": "notched_tie", "title": "查看初始帧和两个加载增量", "start": 53.8, "end": 59.85}, {"id": "E05AD-20", "group": "notched_tie", "title": "下部支座反力约七十九牛", "start": 59.85, "end": 62.25}, {"id": "E05AD-21", "group": "notched_tie", "title": "检查横向合力接近零", "start": 62.25, "end": 64.65}, {"id": "E05AD-22", "group": "notched_tie", "title": "回到竖向反力，核对半载和满载", "start": 64.65, "end": 67.05}, {"id": "E05AD-23", "group": "notched_tie", "title": "工具，显示组，创建，选择节点", "start": 67.05, "end": 69.45}, {"id": "E05AD-24", "group": "notched_tie", "title": "内部集，打开视口高亮", "start": 69.45, "end": 72.55}, {"id": "E05AD-25", "group": "notched_tie", "title": "替换为六个绑定节点", "start": 72.55, "end": 74.95}, {"id": "E05AD-26", "group": "notched_tie", "title": "查看两个未绑定点，核对缺口位置", "start": 74.95, "end": 78.05}, {"id": "E05AD-27", "group": "notched_tie", "title": "只显示五个共享节点", "start": 78.05, "end": 82.25}, {"id": "E05AD-28", "group": "notched_tie", "title": "另存为显示组 Common", "start": 82.25, "end": 84.65}, {"id": "E05AD-29", "group": "notched_tie", "title": "添加绑定组，共十一处传力节点", "start": 84.65, "end": 87.05}, {"id": "E05AD-30", "group": "notched_tie", "title": "加入未绑定组，恢复从面十三点", "start": 87.05, "end": 89.45}, {"id": "E05AD-31", "group": "notched_tie", "title": "切到半载，重新调用五个共享节点", "start": 89.45, "end": 92.85}, {"id": "E05AD-32", "group": "notched_tie", "title": "恢复全部，核对完整结果", "start": 92.85, "end": 96.3}, {"id": "E05AD-33", "group": "notched_tie", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 96.3, "end": 101.55}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "2ab25866e5a55a96232e17f02270a090a26f66337d6340ee51aa9755aefd3bfe", "cues": [[0.1, 1.51, "新建绑定约束"], [4.05, 5.45, "先选上部底面"], [6.45, 7.8, "再选下部顶面"], [9.15, 10.36, "交换主从面"], [11.55, 12.97, "选择节点到面"], [13.95, 16.03, "一个共边点，两点超差"], [16.55, 18.18, "蓝色是五个共享点"], [18.95, 20.62, "橙色是两个边中点"], [21.45, 23.52, "十二号节点只投影一次"], [23.85, 25.4, "黄色两点未绑定"], [29.55, 30.65, "新建压力"], [33.25, 34.61, "选择顶部曲面"], [35.65, 37.8, "输入一百牛，按面积换算"], [39.75, 40.85, "保存重开"], [42.95, 44.95, "检查绑定，取消交换"], [45.65, 47.37, "创建完整分析作业"], [48.05, 49.48, "核对共边投影"], [50.45, 52.42, "提交作业，监控求解"], [53.9, 55.31, "查看三帧结果"], [59.95, 61.75, "支座反力约七十九牛"], [62.35, 63.97, "横向合力接近零"], [64.75, 66.64, "核对半载和满载反力"], [67.15, 68.74, "创建节点显示组"], [69.55, 70.96, "打开内部集高亮"], [72.65, 74.1, "查看六个投影点"], [75.05, 76.64, "查看两个未绑定点"], [78.15, 79.74, "查看五个共享节点"], [82.35, 83.6, "保存共享组"], [84.75, 86.32, "十一处传力节点"], [87.15, 88.68, "加入缺口外两点"], [89.55, 91.26, "半载时调出共享组"], [92.95, 94.37, "恢复完整模型"], [96.4, 98.65, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"notched_tie": "<h1 id=\"e05ad--l-形主面共边投影与升阶编号\">E05AD · L 形主面共边投影与升阶编号<\/h1>\n<p><a href=\"bar.msh\">网格<\/a>上部有两个二阶 HEX20，下部三个一阶 HEX8 拼成 L 形。在 z = 0 的界面上，右上角 x &gt; 0.625 且 y &gt; 0.5 的矩形没有支承。下部底面固定，材料、分析步和加载幅值已预设。按 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm\">Abaqus 2025 绑定约束表 1 及位置容差说明<\/a>，Standard 节点到面方法排除从面上的共享节点，超出位置容差的节点不由此绑定传力。<\/p>\n<h2 id=\"实录查验\">实录查验<\/h2>\n<table>\n<thead>\n<tr>\n<th>片段<\/th>\n<th>操作和判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E05AD-01\">01～05<\/a><\/td>\n<td>相互作用 → 创建约束 → 绑定。依次选择 Upper、Lower，交换为 Lower 主面、Upper 从面，选择节点到面。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-06\">06～10<\/a><\/td>\n<td>使用默认容差约 0.0370964。区域检查中，蓝色共享节点为 1、4、10、21、26，其中橙色边中点为 10、26。绿色绑定组为 2、3、9、12、14、25，12 号只出现一次。黄色未绑定组为 22、28，最近的 28 号点距离主面 0.125。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-11\">11～15<\/a><\/td>\n<td>在 Roof 指定总力 100 N 的压力，选择 Ramp。保存、重开，检查主从面与绑定方法，临时交换后取消。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-16\">16～18<\/a><\/td>\n<td>新建完整分析作业，检查共边投影数量，提交并监控求解。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-19\">19～22<\/a><\/td>\n<td>查看初始、半载、满载三帧。总力按曲面面积换算为法向压力，竖向合力按水平投影面积计算。支座竖向反力约为 0、39.4741、78.9481 N，横向合力接近零。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-23\">23～27<\/a><\/td>\n<td>工具 → 显示组 → 创建 → 节点 → 内部集。开启高亮，依次用 gmp_tied、gmp_untied、gmp_shared 替换，应看到 6、2、5 点。结果组按坐标核查，画面色标为温度 T，另从视口数据读取三向位移。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-28\">28～32<\/a><\/td>\n<td>共享组另存为 Common。添加绑定组得到 11 个传力节点，再加未绑定组恢复 13 点。切换半载，调用 Common 应仅保留原来的 5 点并更新位移，最后恢复全部。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AD-33\">33<\/a><\/td>\n<td>独立 MCP 进程执行只读自测。桌面接口另核对绑定主从面、方法、默认容差、载荷和幅值。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"如何复算\">如何复算<\/h2>\n<ul>\n<li>12 号点在两片主面的公共边上。两片分别计算后，10、42 号点的权重都应为 0.2、0.8。更换面片顺序不改变结果。巡览还在临时网格中将一侧的 42 号点复制为同坐标的 44 号点，检查预检是否能定位到 12 号点并阻断不唯一的传力。已共享的节点只连接同号位移，不再投影。<\/li>\n<li>下部几何升阶会引入边中点。网格标签 43 对应求解编号 62。按原节点顺序直接计数会得到 42。为定位问题，在未装入编号校验的临时输入上曾得到 65.4366 N 的错误竖向反力。正式<a href=\"model.i\">输入<\/a>在求解前按边界和坐标核对 14 个编号，5 个共享节点使用 15 条连续性方程，6 个投影点使用 18 条方程。两处自由点不生成方程。<\/li>\n<li>同一目录放置 model.i 和 bar.msh，使用支持 MUMPS 的 HC 环境执行 <code>hc_moose-opt -i model.i<\/code>。本次用 SSH 在 138 单进程运行，未经过 LIMS。<a href=\"solver.txt\">求解摘要<\/a>含输入校验值。输出 model_field_exodus.e、model_history_csv.csv 分别归档为<a href=\"field.e\">场<\/a>和<a href=\"history.csv\">时程<\/a>。<\/li>\n<li>在仓库或总包根目录，用已安装 numpy、netCDF4 的 Python 运行 <code>python3 -B tests/verify_notched_tie.py<\/code>。脚本从场文件的连接表和坐标独立构建分段线性插值，检查三帧位移连续、界面传力、自由点残力、整体力与力矩平衡，逐点对照<a href=\"sets.csv\">视口读数<\/a>。位移绝对容限 10⁻¹⁵ m，视口另允许相对误差 10⁻⁶。力、力矩绝对容限为 10⁻⁶ N、10⁻⁶ N·m。见<a href=\"checks.txt\">检查记录<\/a>。<\/li>\n<\/ul>\n<p>本轮验证单对共面、三片主面及一个凹角。共边提示、颜色和内部集名称为 GMP-ISE 的实现。非共面折边、曲面、面到面跨单元部分覆盖、多对接触、并行求解编号、真实 ODB 和 Windows 与 Abaqus 双端对照仍待验证。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -1,4 +1,4 @@
-"""E05AA–E05AC verify common-node continuity, interface work and displayed node sets."""
+"""E05AA–E05AD verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,12 +8,12 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False, full=False):
-    label = "E05AC" if full else "E05AB" if split else "E05AA"
-    fixture = ("full-shared-pressure.msh" if full else
+def check(folder, split=False, full=False, notched=False):
+    label = "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
+    fixture = ("notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
                "midside-pressure.msh" if split else "shared-pressure.msh")
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
-           label=label, shared=True, split=split, full=full)
+           label=label, shared=True, split=split, full=full, notched=notched)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -25,7 +25,8 @@ def check(folder, split=False, full=False):
         main = np.unique(faces)
         secondary = set(top[:, [0, 1, 2, 3, 8, 9, 10, 11]].flatten())
         common = set(main) & secondary
-        projected = secondary - common
+        free = {i for i in secondary if notched and xyz[i, 0] > .625 and xyz[i, 1] > .5}
+        projected = secondary - common - free
         reused = set(bottom[:, (4 if full else 8):].flatten()) & secondary
         if full:
             if len(common & set(top[:, 8:12].flatten())) != 7:
@@ -35,19 +36,25 @@ def check(folder, split=False, full=False):
         if split:
             mid = common & set(top[:, 8:12].flatten())
             np.testing.assert_array_equal(sorted(xyz[list(mid)].tolist()), [[0,.5,0], [1,.5,0]])
-        counts = (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2)
+        counts = (5, 6, 0) if notched else (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2)
         if (len(common), len(projected), len(reused)) != counts:
             raise ValueError("Unexpected original and promoted shared nodes")
         sets = {name: set(db[f"node_ns{i}"][:] - 1)
                 for i, name in enumerate(chartostring(db["ns_names"][:]), 1)}
         if (sets["Upper"] != secondary or sets["gmp_shared"] != common or
-                sets.get("gmp_tied", set()) != projected or sets.get("gmp_untied") or
+                sets.get("gmp_tied", set()) != projected or sets.get("gmp_untied", set()) != free or
                 (full and ("gmp_tied" in sets or "gmp_untied" in sets))):
             raise ValueError("Internal sets duplicate or omit nodes")
-        for i in secondary:
-            idx = int(ids[i])
+        guards = set(main) | (secondary - free)
+        if notched:
+            last, = [j for j in main if np.array_equal(xyz[j], [.625,1,0])]
+            if ids[last] != 62 or 42 in ids[list(guards)]:
+                raise ValueError("Wrong node after geometry promotion")
+        for idx in ids[sorted(guards)]:
             if deck.count(f"expression = 'gmp_id_{idx}!={idx}'") != 1:
                 raise ValueError("Missing or duplicate solver ID guard")
+        for i in secondary - free:
+            idx = int(ids[i])
             family = "continuity" if i in common else "tie"
             for k in "xyz":
                 key = f"[Constraints/gmp_{family}_{k}_{idx}]"
@@ -68,6 +75,10 @@ def check(folder, split=False, full=False):
                     # The deck enumerates MSH tags in ascending order. Exodus
                     # stores the HEX8 corners in their winding order.
                     face, = [f for f in faces if sorted(ids[f]) == sorted(primary)]
+                    x0, x1 = min(xyz[face, 0]), max(xyz[face, 0])
+                    if not x0 <= x <= x1:
+                        raise ValueError("Projection outside the selected main face")
+                    x = (x-x0)/(x1-x0)
                     y0, y1 = min(xyz[face, 1]), max(xyz[face, 1])
                     if not y0 <= y <= y1:
                         raise ValueError("Projection onto wrong half")
@@ -76,7 +87,7 @@ def check(folder, split=False, full=False):
                     expected = dict(zip(ids[face], shape))
                     np.testing.assert_allclose(weights, [expected[j] for j in primary],
                                                atol=1.e-12, rtol=0)
-        print(f"{label} PASS 13 solver guards, {3*len(common)} common DOF equations, {3*len(projected)} projection equations")
+        print(f"{label} PASS {len(guards)} solver guards, {3*len(common)} common DOF equations, {3*len(projected)} projection equations")
         variables = list(chartostring(db["name_nod_var"][:]))
 
         def field(name):
@@ -91,6 +102,8 @@ def check(folder, split=False, full=False):
                     "both": (2, secondary), "saved": (1, common)}
         if full:
             expected = {"shared": (2, common), "saved": (1, common)}
+        if notched:
+            expected.update(free=(2, free), active=(2, common | projected))
         with (folder / "sets.csv").open() as stream:
             samples = list(csv.DictReader(stream))
         if set(r["selection"] for r in samples) != set(expected):

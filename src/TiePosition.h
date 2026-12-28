@@ -39,6 +39,14 @@ struct TiePosition {
     if (nodal)
       summary.prepend(
           QString("节点到面 · %1 个投影节点 · ").arg(layout.tie_nodes));
+    if (!layout.tie_seams.isEmpty()) {
+      if (!nodal || !layout.tie_bound.contains(layout.tie_seams) ||
+          layout.tie_free.intersects(layout.tie_seams)) {
+        error = "共边投影节点必须属于绑定组";
+        return;
+      }
+      summary += QString(" · 其中共边投影 %1").arg(layout.tie_seams.size());
+    }
     if (!layout.tie_shared.contains(layout.tie_shared_mids)) {
       error = "共享边中点必须属于共享节点集";
       return;

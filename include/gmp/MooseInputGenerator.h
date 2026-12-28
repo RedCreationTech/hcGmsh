@@ -49,6 +49,8 @@ class MooseInputGenerator {
       // A linear corner may also be a quadratic midside node. Classify
       // original MSH connectivity before any solver geometry conversion.
       QSet<quint64> tie_shared_mids;
+      // Secondary nodes whose projection is supported by multiple main facets.
+      QSet<quint64> tie_seams;
       QString tie_shared_selector;
       double tie_nearest_free = 0;
       QString tie_selector; // Covered facets, or secondary nodes for nodal ties.

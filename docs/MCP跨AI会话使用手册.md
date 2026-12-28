@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AC · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AD · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -507,6 +507,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用 cae_session_get 确认当前工程，再用 cae_model_read 读取 Constraints、Loads 和 Jobs。确认 Bond 采用节点到面，Lower 为主面，Upper 为从面，按默认容差检查。核对 Roof 上总力 100 N、幅值 Ramp 及作业状态。请列出已有证据和还需要读取的文件，不修改工程。
 
 [实录](p0-e05ac/index.html#E05AC-06) · [实算复核](p0-e05ac/verification.md)。模型定义无法区分 E05AB 和 E05AC 的网格连接差异。拿到本轮网格、输入、三帧场、反力时程和视口记录后，用 tests/verify_full_tie.py 验证 13 个共享节点、零投影、四面体节点力和显示组。本轮 54 项工具，未新增接口。
+
+**核对 L 形主面共边投影（E05AD）**
+
+> 用 cae_session_get 确认当前工程，再通过 cae_model_read 读取 Constraints、Loads 和 Jobs。确认 Bond 为 Lower 主面、Upper 从面，使用节点到面和默认容差。确认 Roof 压力总力 100 N、幅值 Ramp 和作业状态。若有本轮验收包，请核对三类节点及结果，缺少网格和场文件时列出未能验证的内容。全程只读。
+
+[实录](p0-e05ad/index.html#E05AD-06) · [复算](p0-e05ad/verification.md)。升阶后的求解编号和网格标签不同。模型定义无法证明共边传力。用 tests/verify_notched_tie.py 对照连接表、14 个编号、三帧传力和显示组。现有 54 项工具保持不变。
+
 
 
 
