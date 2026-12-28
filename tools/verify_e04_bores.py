@@ -1,4 +1,4 @@
-"""Check E04Q and E04U swept holes, arc spacing, stack orientation and common interface."""
+"""Check E04Q, E04U and E04V swept holes, arc spacing, stack orientation and common interface."""
 from collections import Counter, defaultdict
 from pathlib import Path
 import math
@@ -14,7 +14,8 @@ def arc(a, b, t0, t1):
         (4 if i % 2 else 2) * speed(t0 + h * i) for i in range(1, 128)))
 
 
-def verify(path, pins=False):
+def verify(path, pins=False, split=False):
+    pins = pins or split
     # With five layers, 18% is the first node and 68% is the third.
     levels = [0, 1.8, 4.3, 6.8, 8.4, 10] if pins else [0, 2.5, 5, 7.5, 10]
     sections = sorted(levels + [(a+b)/2 for a,b in zip(levels, levels[1:])])
@@ -42,7 +43,7 @@ def verify(path, pins=False):
     wall_nodes = defaultdict(set)
     sides = Counter()
     interface = defaultdict(dict)
-    volumes, totals = Counter(), Counter()
+    volumes, totals, bricks = Counter(), Counter(), Counter()
     tol = 1.e-6
     for row in rows("Elements"):
         tag, kind, n, *data = map(int, row.split())
@@ -50,17 +51,20 @@ def verify(path, pins=False):
             continue
         group, ids = data[0], data[n:]
         cx, rx, ry, _, _ = bores[group]
-        assert kind == 13 and len(set(ids)) == len(ids) == 18
+        assert kind == 13 or (split and kind == 12)
+        ring_size, size = (4, 27) if kind == 12 else (3, 18)
+        assert len(set(ids)) == len(ids) == size
+        bricks[group] += int(kind == 12)
         xyz = [nodes[i] for i in ids]
-        a, b, c, d, e, f = xyz[:6]
-        k0 = level(a[2], levels)
+        base = xyz[:ring_size]
+        k0 = level(base[0][2], levels)
         k1 = k0 + (1 if group == 1 else -1)
         assert 0 <= k1 < len(levels)
         dz = levels[k1] - levels[k0]
-        for p, q in ((a, d), (b, e), (c, f)):
+        for p, q in zip(base, xyz[ring_size:]):
             assert math.dist(p[:2], q[:2]) < tol and abs(q[2]-p[2]-dz) < tol
-            assert abs(p[2]-a[2]) < tol
-        area = ((b[0]-a[0])*(c[1]-a[1]) - (c[0]-a[0])*(b[1]-a[1]))/2
+            assert abs(p[2]-base[0][2]) < tol
+        area = sum(p[0]*q[1]-q[0]*p[1] for p, q in zip(base, base[1:] + base[:1]))/2
         assert area*dz > 0, tag
         volumes[group] += area*dz
         totals[group] += 1
@@ -68,7 +72,7 @@ def verify(path, pins=False):
             x, y, z = nodes[i]
             if abs(math.hypot((x-cx)/rx, (y-12)/ry)-1) < 1.e-5:
                 wall_nodes[group, level(z, sections)].add(i)
-        for i in ids[:6]:
+        for i in ids[:2*ring_size]:
             x, y, z = nodes[i]
             assert cx-15-tol <= x <= cx+15+tol and -tol <= y <= 24+tol
             k = level(z, levels)
@@ -78,9 +82,9 @@ def verify(path, pins=False):
             if r <= 1+tol:
                 t = math.atan2(v, u) % math.tau
                 rims[group, k][i] = 0 if abs(t-math.tau) < tol else t
-        for j in range(3):
-            h = (j+1) % 3
-            face = frozenset((ids[j], ids[h], ids[j+3], ids[h+3]))
+        for j in range(ring_size):
+            h = (j+1) % ring_size
+            face = frozenset((ids[j], ids[h], ids[j+ring_size], ids[h+ring_size]))
             sides[face] += 1
             if all(abs(nodes[i][0]-30) < tol for i in face):
                 same = frozenset(i for i in ids if abs(nodes[i][0]-30) < tol)
@@ -107,7 +111,22 @@ def verify(path, pins=False):
         dt = ts + [ts[0]+math.tau]
         lengths = [arc(rx, ry, a, b) for a, b in zip(dt, dt[1:])]
         actual = max(lengths)/min(lengths)
-        if pins:
+        if split:
+            assert 2*bricks[group] > totals[group]
+            # Both four-piece CAD loops start at +X and advance clockwise.
+            # Reintegrate each quarter separately to check the two pins and
+            # the entire piecewise spacing, including the shared arc endpoints.
+            assert abs(ts[0]) < tol
+            reverse = list(reversed(lengths))
+            per_arc = count // 4
+            expected = [0, .22, .45, .68, 1] if group == 1 else [0, .22, .45, .68, .84, 1]
+            for i in range(4):
+                segment = reverse[i*per_arc:(i+1)*per_arc]
+                assert abs(sum(segment)/sum(lengths)-.25) < tol
+                measured = [sum(segment[:j])/sum(segment) for j in range(per_arc+1)]
+                assert max(abs(x-y) for x,y in zip(expected, measured)) < tol, (group, i, measured)
+            print("four arcs", group, "positions", expected)
+        elif pins:
             # Both rings have independently chosen counts. Measure from
             # the seam in CAD arc length, not the ellipse parameter angle.
             assert abs(ts[0]) < tol
@@ -128,7 +147,8 @@ def verify(path, pins=False):
         # Compare corner-based prism volumes to the same chordal boundary.
         cut = .5*rx*ry*sum(math.sin(b-a) for a, b in zip(dt, dt[1:]))
         assert abs(volumes[group]-10*(720-cut)) < .001
-        print("Left +Z" if group == 1 else "Right -Z", totals[group], "WEDGE18,",
+        print("Left +Z" if group == 1 else "Right -Z", bricks[group], "HEX27,",
+              totals[group]-bricks[group], "WEDGE18,",
               count, "arcs, ratio", round(actual, 6), "wall faces", count*(len(levels)-1),
               "corner volume", round(volumes[group], 6))
     common, area = set(), 0.
@@ -143,13 +163,17 @@ def verify(path, pins=False):
     # double the intervals along each axis of the common surface.
     assert len(interface) == 8 * (len(levels)-1)
     assert len(common) == 17 * len(sections)
-    print("E04U PASS" if pins else "E04Q PASS", len(interface), "matching faces,", len(common), "shared nodes, area", area)
+    print("E04V PASS" if split else "E04U PASS" if pins else "E04Q PASS", len(interface), "matching faces,", len(common), "shared nodes, area", area)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pins", action="store_true", help="Check E04U curved pins and nonuniform layer heights")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--split", action="store_true", help="Check E04V segmented arcs and hex-dominated sweep")
+    mode.add_argument("--pins", action="store_true", help="Check E04U curved pins and nonuniform layer heights")
     parser.add_argument("mesh", nargs="?", type=Path)
     args = parser.parse_args()
     default = "p0-e04u/pinned_sweep.msh" if args.pins else "p0-e04q/bore_sweep.msh"
-    verify(args.mesh or Path(__file__).resolve().parents[1]/"docs"/default, args.pins)
+    if args.split:
+        default = "p0-e04v/split_rims.msh"
+    verify(args.mesh or Path(__file__).resolve().parents[1]/"docs"/default, args.pins, args.split)

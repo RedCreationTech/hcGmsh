@@ -22,7 +22,8 @@ namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
-  const bool pinnedSweep = tour == MeshTour::PinnedSweep;
+  const bool splitRims = tour == MeshTour::SplitRims;
+  const bool pinnedSweep = tour == MeshTour::PinnedSweep || splitRims;
   const bool bore = tour == MeshTour::BoreSweep || setsTour || pinnedSweep;
   const bool pinnedSeeds = tour == MeshTour::PinnedSeeds;
   const bool mixedSeeds = tour == MeshTour::MixedSeeds;
@@ -42,7 +43,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = pinnedSweep     ? "pinned_sweep"
+  QString stage = splitRims       ? "split_rims"
+                  : pinnedSweep   ? "pinned_sweep"
                   : pinnedSeeds   ? "pinned_seeds"
                   : mixedSeeds    ? "mixed_seeds"
                   : setsTour      ? "seed_sets"
@@ -77,7 +79,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (pinnedSweep     ? "E04U"
+      qInfo().noquote() << (splitRims       ? "E04V"
+                            : pinnedSweep   ? "E04U"
                             : pinnedSeeds   ? "E04T"
                             : mixedSeeds    ? "E04S"
                             : setsTour      ? "E04R"
@@ -137,7 +140,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     return qobject_cast<QLabel *>(get("mcInfo"))->text();
   };
   auto view = viewer_->findChild<QWidget *>("sketchSurface");
-  auto pick = [&](double x, double y, double z, bool add = false) {
+  auto pick = [&](double x, double y, double z, bool add = false,
+                  bool remove = false) {
     auto r = viewer_->renderer_;
     r->SetWorldPoint(x, y, z, 1);
     r->WorldToDisplay();
@@ -146,7 +150,10 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     click(view,
           {qRound(p[0] * view->width() / size[0]),
            qRound((size[1] - 1 - p[1]) * view->height() / size[1])},
-          Qt::LeftButton, add ? Qt::ShiftModifier : Qt::NoModifier);
+          Qt::LeftButton,
+          remove ? Qt::ControlModifier
+          : add  ? Qt::ShiftModifier
+                 : Qt::NoModifier);
   };
   auto done = [&]() { click(view, view->rect().center(), Qt::MiddleButton); };
   auto both = [&]() {
@@ -396,10 +403,25 @@ v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};
   check(geo.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture");
   geo.write("SetFactory(\"OpenCASCADE\");\n");
   geo.write(
-      pinnedSeeds ? R"(Rectangle(1)={0,0,0,30,20};
+      splitRims     ? R"(Box(1)={0,0,0,30,24,10}; Box(2)={30,0,0,30,24,10};
+For k In {0:3}
+  Circle(101+k)={15,12,-1,5,k*Pi/2,(k+1)*Pi/2};
+  Ellipse(201+k)={45,12,-1,7,4,k*Pi/2,(k+1)*Pi/2};
+EndFor
+Curve Loop(101)={101,102,103,104}; Plane Surface(101)={101};
+Curve Loop(201)={201,202,203,204}; Plane Surface(201)={201};
+a()=Extrude{0,0,12}{Surface{101};};
+b()=Extrude{0,0,12}{Surface{201};};
+l()=BooleanDifference{Volume{1};Delete;}{Volume{a(1)};Delete;};
+r()=BooleanDifference{Volume{2};Delete;}{Volume{b(1)};Delete;};
+v()=BooleanFragments{Volume{l()};Delete;}{Volume{r()};Delete;};
+Recursive Delete { Curve{102:104,202:204}; }
+Physical Volume("Left")={v(0)}; Physical Volume("Right")={v(1)};
+)"
+      : pinnedSeeds ? R"(Rectangle(1)={0,0,0,30,20};
 Physical Surface("Pinned")={1};
 )"
-      : bore      ? R"(Box(1)={0,0,0,30,24,10}; Box(2)={30,0,0,30,24,10};
+      : bore        ? R"(Box(1)={0,0,0,30,24,10}; Box(2)={30,0,0,30,24,10};
 Cylinder(3)={15,12,-1,0,0,12,5};
 Disk(40)={45,12,-1,7,4};
 b()=Extrude{0,0,12}{Surface{40};};
@@ -776,11 +798,12 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     return;
   }
   if (bore) {
-    mark("全选圆孔和椭圆孔两区，指定楔形扫掠");
+    mark(splitRims ? "全选两区，指定六面体主导扫掠"
+                   : "全选圆孔和椭圆孔两区，指定楔形扫掠");
     button("mcControls");
     button("mcAll");
     done();
-    combo("mcShape", 3);
+    combo("mcShape", splitRims ? 1 : 3);
     check(get("mcOK")->isEnabled(), "bore route " + message());
     mark("左区向上，右区反向，确认共享分层");
     button("mcRedefine");
@@ -791,10 +814,32 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
           "opposed " + message());
     button("mcOK");
     if (pinnedSweep) {
+      auto angle = [&](double limit) {
+        combo("mcPickMethod", 1);
+        auto box = qobject_cast<QDoubleSpinBox *>(get("mcPickAngle"));
+        check(box->minimum() == 0 && box->maximum() == 90, "angle range");
+        box->setValue(limit);
+        wait(400);
+      };
+      auto circle = [&] { pick(18.535534, 8.464466, 10); };
+      auto ellipse = [&](bool add) { pick(49.949747, 9.171573, 10, add); };
+      auto picked = [&](const QString &expected) {
+        const auto current = statusBar()->currentMessage();
+        check(current.contains(expected),
+              "selection " + expected + " got " + current);
+      };
       auto bothRims = [&] {
         button("mcEdgeSeed");
-        pick(15, 7, 10);
-        pick(45, 8, 10, true);
+        if (splitRims) {
+          angle(5);
+          circle();
+          picked("4 条边");
+          ellipse(true);
+          picked("8 条边");
+        } else {
+          pick(15, 7, 10);
+          pick(45, 8, 10, true);
+        }
         done();
       };
       auto number = [&](int n) {
@@ -808,52 +853,118 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
         qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(2);
         wait();
       };
-      mark("选两个上孔缘，按数量各分十六段");
-      bothRims();
-      number(16);
-      mark("统一指定弧长百分之十七和六十二");
-      combo("mcPinPolicy", 1);
-      locations(17, "62");
-      button("mcApply");
-      check(get("mcOK")->isEnabled() && message().contains("2 条边"),
-            "pin circles " + message());
-      button("mcOK");
-      mark("椭圆改为二十段，两处位置不变");
-      button("mcEdgeSeed");
-      pick(45, 8, 10);
-      done();
-      check(qobject_cast<QCheckBox *>(get("mcPin"))->isChecked() &&
-                qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->value() ==
-                    17 &&
-                qobject_cast<QLineEdit *>(get("mcMorePins"))->text() == "62",
-            "ellipse anchors");
-      number(20);
-      button("mcOK");
-      const auto savedRims = snapshot();
-      check(savedRims.size() == 2, "rim count");
-      QSet<int> divs;
-      for (const auto &key : savedRims.keys()) {
-        const auto a = savedRims[key].toArray();
-        // Check the CAD origin and direction used by the independent MSH
-        // reader.
-        std::vector<double> lo, hi, xyz;
-        gmsh::model::getParametrizationBounds(1, key.toInt(), lo, hi);
-        gmsh::model::getValue(
-            1, key.toInt(), {lo.at(0), lo.at(0) + (hi.at(0) - lo.at(0)) * .25},
-            xyz);
-        bool circle = a[0] == 16;
-        check(xyz.size() == 6 &&
-                  std::abs(xyz[0] - (circle ? 20. : 52.)) < 1.e-5 &&
-                  std::abs(xyz[1] - 12) < 1.e-5 &&
-                  std::abs(xyz[2] - 10) < 1.e-5 &&
-                  std::abs(xyz[4] - (circle ? 17. : 8.)) < 1.e-3,
-              "CAD rim origin and direction");
-        check(a.size() == 9 && a[5] == 2 && a[6] == .17 &&
-                  a[8].toArray() == QJsonArray{.62},
-              "rim positions");
-        divs << a[0].toInt();
+      if (splitRims) {
+        mark("逐个与零度扩选，均只选一段");
+        button("mcEdgeSeed");
+        circle();
+        picked("1 条边");
+        angle(0);
+        circle();
+        picked("1 条边");
+        mark("九十度止于直角，选中整圈圆弧");
+        angle(90);
+        circle();
+        picked("4 条边");
+        wait(930);
+        mark("Shift 加选，Ctrl 移除整圈椭圆弧");
+        ellipse(true);
+        picked("8 条边");
+        wait(700);
+        pick(49.949747, 9.171573, 10, false, true);
+        picked("4 条边");
+        wait(800);
+        mark("切到面，沿四片椭圆孔壁扩选");
+        combo("mcFilter", 1);
+        angle(5);
+        pick(49.0674, 9.22517, 5);
+        picked("4 个面，共 12 条边");
+        wait(1000);
+        mark("体不提供按角度，取消预选");
+        combo("mcFilter", 2);
+        check(!findChild<QWidget *>("mcPickMethod")->isVisible() &&
+                  !findChild<QWidget *>("mcPickAngle")->isVisible(),
+              "angle on cell");
+        button("mcAbort");
+        mark("五度扩选两圈，共八段孔缘");
+        bothRims();
+        number(4);
+        mark("每段按弧长指定两处位置");
+        combo("mcPinPolicy", 1);
+        locations(22, "68");
+        button("mcApply");
+        check(message().contains("8 条边") && get("mcOK")->isEnabled(),
+              "split pins " + message());
+        button("mcOK");
+        mark("只重选椭圆孔，每条改为五段");
+        button("mcEdgeSeed");
+        angle(5);
+        ellipse(false);
+        picked("4 条边");
+        done();
+        number(5);
+        button("mcOK");
+      } else {
+        mark("选两个上孔缘，按数量各分十六段");
+        bothRims();
+        number(16);
+        mark("统一指定弧长百分之十七和六十二");
+        combo("mcPinPolicy", 1);
+        locations(17, "62");
+        button("mcApply");
+        check(get("mcOK")->isEnabled() && message().contains("2 条边"),
+              "pin circles " + message());
+        button("mcOK");
+        mark("椭圆改为二十段，两处位置不变");
+        button("mcEdgeSeed");
+        pick(45, 8, 10);
+        done();
+        check(qobject_cast<QCheckBox *>(get("mcPin"))->isChecked() &&
+                  qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->value() ==
+                      17 &&
+                  qobject_cast<QLineEdit *>(get("mcMorePins"))->text() == "62",
+              "ellipse anchors");
+        number(20);
+        button("mcOK");
       }
-      check(divs == QSet<int>{16, 20}, "rim divisions");
+      const auto savedRims = snapshot();
+      if (splitRims) {
+        check(savedRims.size() == 8, "split assignments");
+        int fours = 0, fives = 0;
+        for (const auto value : savedRims) {
+          const auto a = value.toArray();
+          check(a.size() == 9 && a[5] == 2 && a[6] == .22 &&
+                    a[8].toArray() == QJsonArray{.68},
+                "split arc pins");
+          fours += a[0] == 4;
+          fives += a[0] == 5;
+        }
+        check(fours == 4 && fives == 4, "split divisions");
+      } else {
+        check(savedRims.size() == 2, "rim count");
+        QSet<int> divs;
+        for (const auto &key : savedRims.keys()) {
+          const auto a = savedRims[key].toArray();
+          // Check the CAD origin and direction used by the independent MSH
+          // reader.
+          std::vector<double> lo, hi, xyz;
+          gmsh::model::getParametrizationBounds(1, key.toInt(), lo, hi);
+          gmsh::model::getValue(
+              1, key.toInt(),
+              {lo.at(0), lo.at(0) + (hi.at(0) - lo.at(0)) * .25}, xyz);
+          bool circle = a[0] == 16;
+          check(xyz.size() == 6 &&
+                    std::abs(xyz[0] - (circle ? 20. : 52.)) < 1.e-5 &&
+                    std::abs(xyz[1] - 12) < 1.e-5 &&
+                    std::abs(xyz[2] - 10) < 1.e-5 &&
+                    std::abs(xyz[4] - (circle ? 17. : 8.)) < 1.e-3,
+                "CAD rim origin and direction");
+          check(a.size() == 9 && a[5] == 2 && a[6] == .17 &&
+                    a[8].toArray() == QJsonArray{.62},
+                "rim positions");
+          divs << a[0].toInt();
+        }
+        check(divs == QSet<int>{16, 20}, "rim divisions");
+      }
       mark("混选两种分段，试改位置再取消");
       bothRims();
       check(qobject_cast<QComboBox *>(get("mcMethod"))->currentIndex() == 3,
@@ -877,7 +988,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
       check(get("mcOK")->isEnabled(), "rail positions " + message());
       button("mcOK");
       const auto expected = snapshot();
-      check(expected.size() == 3, "sweep assignments");
+      check(expected.size() == (splitRims ? 9 : 3), "sweep assignments");
       mark("左侧同为五层，指定不同位置");
       button("mcEdgeSeed");
       pick(0, 0, 2);
@@ -913,15 +1024,17 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
       check(get("mcOK")->isEnabled() && message().contains("反向路径"),
             "restored layer plan " + message());
       button("mcOK");
-      mark("保存再打开，核对原始三条边");
-      const auto project = dir + "/PinnedSweep.gmp.yaml";
+      mark(splitRims ? "重开工程，核对九条原始边"
+                     : "保存再打开，核对原始三条边");
+      const auto project =
+          dir + (splitRims ? "/SplitRims.gmp.yaml" : "/PinnedSweep.gmp.yaml");
       saveAs(project);
       action_new_->trigger();
       check(load_project(project) && snapshot() == expected, "reload pins");
       module_tabs_->setCurrentIndex(9);
       gmsh_panel_->set_mesh_output_path(path);
       wait(1600);
-      mark("两区统一选用二次楔形单元");
+      mark(splitRims ? "全选两区，切换二次单元" : "两区统一选用二次楔形单元");
       button("mcType");
       button("mcAll");
       done();
@@ -936,7 +1049,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
             "pin sweep generation");
       auto groups = grid->GetCellData()->GetArray("phys_id");
       check(groups, "sweep physical groups");
-      int totals[2] = {};
+      int totals[2] = {}, bricks[2] = {};
       QMap<int, QSet<vtkIdType>> rims[2];
       QSet<vtkIdType> shared[2];
       for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
@@ -944,16 +1057,19 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
         if (cell->GetCellDimension() != 3)
           continue;
         int side = int(groups->GetTuple1(i)) - 1;
+        const bool brick = cell->GetCellType() == VTK_TRIQUADRATIC_HEXAHEDRON;
         check((side == 0 || side == 1) &&
-                  cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE,
-              "WEDGE18");
+                  (cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE ||
+                   (splitRims && brick)),
+              "unexpected cell type");
         ++totals[side];
-        for (int j = 0; j < 18; ++j) {
+        bricks[side] += brick;
+        for (int j = 0; j < (brick ? 27 : 18); ++j) {
           double p[3];
           cell->GetPoints()->GetPoint(j, p);
           if (std::abs(p[0] - 30) < 1e-6)
             shared[side] << cell->GetPointId(j);
-          if (j >= 6)
+          if (j >= (brick ? 8 : 6))
             continue;
           double radius =
               std::hypot((p[0] - (side ? 45. : 15.)) / (side ? 7. : 5.),
@@ -963,7 +1079,13 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
             rims[side][qRound(p[2] * 10)] << cell->GetPointId(j);
         }
       }
-      qInfo() << "E04U heights" << rims[0].keys() << rims[1].keys();
+      if (splitRims) {
+        qInfo() << "E04V bricks" << bricks[0] << bricks[1];
+        check(bricks[0] * 2 > totals[0] && bricks[1] * 2 > totals[1],
+              "hex dominance");
+      }
+      qInfo() << (splitRims ? "E04V heights" : "E04U heights") << rims[0].keys()
+              << rims[1].keys();
       check(rims[0].keys() == QList<int>{0, 18, 43, 68, 84, 100} &&
                 rims[0].keys() == rims[1].keys(),
             "shared layer levels");
@@ -976,11 +1098,13 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
       button("verifyDismiss");
       check(verify(1) == totals[0], "left count");
       button("verifyDismiss");
-      qInfo() << "E04U PASS two pinned bores, five layers, WEDGE18 left right "
-                 "shared"
+      qInfo() << (splitRims ? "E04V PASS eight arcs, five layers, hex "
+                              "dominated left right shared"
+                            : "E04U PASS two pinned bores, five layers, "
+                              "WEDGE18 left right shared")
               << totals[0] << totals[1] << shared[0].size();
       mcp();
-      qInfo("mesh_ui_e04_pinned_sweep PASS");
+      qInfo("mesh_ui_e04_%s PASS", qPrintable(stage));
       return;
     }
     mark("拾取圆孔上缘，试填两段，检查闭合边提示");

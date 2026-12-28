@@ -140,6 +140,8 @@ class MeshControls final : public QObject {
   QComboBox *bias = nullptr, *constraint = nullptr;
   QDoubleSpinBox *ratio = nullptr, *fine = nullptr, *coarse = nullptr;
   QCheckBox *singlePick = nullptr;
+  QComboBox *pickMethod = nullptr;
+  QDoubleSpinBox *pickAngle = nullptr;
   QSet<int> flipped, beforeFlip;
   QCheckBox *reverse = nullptr;
   QMap<int, bool> fromEnd;
@@ -992,7 +994,10 @@ class MeshControls final : public QObject {
       if (kind == 0) {
         int e = closestEdge(p);
         if (e) {
-          ids << e;
+          if (!singlePick->isChecked() && pickMethod->currentIndex() == 1)
+            ids = g.byAngle(e, false, pickAngle->value());
+          else
+            ids << e;
           const auto &pts = g.edges[e].points;
           ends[e] = QLineF(p, screen(pts.last())).length() <
                     QLineF(p, screen(pts.first())).length();
@@ -1000,7 +1005,9 @@ class MeshControls final : public QObject {
       } else if (kind == 1) {
         int f = closest(p, true);
         if (f)
-          hit.faces << f;
+          hit.faces = pickMethod->currentIndex() == 1
+                          ? g.byAngle(f, true, pickAngle->value())
+                          : QSet<int>{f};
       } else if (kind == 3) {
         int vertex = 0;
         double best = 12.;
@@ -1045,9 +1052,14 @@ class MeshControls final : public QObject {
         selected.unite(ids);
       else
         selected = ids;
-      tell(QString("已选 %1 个%2 · Shift 加选，Ctrl 移除，中键完成")
-               .arg(selected.size())
-               .arg(task == Local ? "边" : "区域"));
+      if (task == Local && kind == 1)
+        tell(QString("已选 %1 个面，共 %2 条边 · 中键完成")
+                 .arg(members.faces.size())
+                 .arg(selected.size()));
+      else
+        tell(QString("已选 %1 %2 · Shift 加选，Ctrl 移除，中键完成")
+                 .arg(selected.size())
+                 .arg(task == Local ? "条边" : "个区域"));
     } else if (!queue.empty()) {
       int r = queue.first();
       if (pick == Source || pick == Target) {
@@ -1111,7 +1123,14 @@ class MeshControls final : public QObject {
     }
     return true;
   }
+  void updatePickMethod() {
+    const bool enabled = task == Local && pick == Entities &&
+                         filter->currentIndex() < 2 && !singlePick->isChecked();
+    pickMethod->setVisible(enabled);
+    pickAngle->setVisible(enabled && pickMethod->currentIndex() == 1);
+  }
   void prompt() {
+    updatePickMethod();
     bool path = !queue.empty();
     filter->setVisible(task == Local && pick == Entities);
     singlePick->setVisible(task == Local && pick == Entities);
@@ -1173,6 +1192,7 @@ class MeshControls final : public QObject {
     }
     pick = Entities;
     singlePick->setChecked(false);
+    pickMethod->setCurrentIndex(0);
     filter->setCurrentIndex(0);
     enableItem(filter, 2, g.dim == 3, "只有三维部件可选体");
     prompt();
@@ -2318,11 +2338,28 @@ public:
     line->addWidget(filter);
     singlePick = new QCheckBox("单向偏置拾取");
     singlePick->setObjectName("mcSinglePick");
+    pickMethod = combo("mcPickMethod", {"逐个", "按角度"});
+    pickMethod->setAccessibleName("选择方法");
+    pickAngle = new QDoubleSpinBox;
+    pickAngle->setObjectName("mcPickAngle");
+    pickAngle->setAccessibleName("扩选角度");
+    pickAngle->setRange(0., 90.);
+    pickAngle->setDecimals(1);
+    pickAngle->setValue(20.);
+    pickAngle->setSuffix("°");
+    pickAngle->setToolTip("沿相邻边或面扩选，转角达到设定值时停止。");
+    line->addWidget(pickMethod);
+    line->addWidget(pickAngle);
     line->addWidget(singlePick);
+    connect(filter, &QComboBox::currentIndexChanged, this,
+            [this] { updatePickMethod(); });
+    connect(pickMethod, &QComboBox::currentIndexChanged, this,
+            [this] { updatePickMethod(); });
     connect(singlePick, &QCheckBox::toggled, this, [this](bool checked) {
       if (checked)
         filter->setCurrentIndex(0);
       filter->setEnabled(!checked);
+      updatePickMethod();
       if (task == Local && pick == Entities) {
         fromEnd.clear();
         members = {};

@@ -310,25 +310,35 @@ struct Geometry {
   QString key;
   QMap<int, QString> surfaces;
   QMap<int, Point> wallTranslations;
-  // OCC can report an extruded ellipse as Unknown after a boolean cut.
-  // Only consider an untrimmed, periodic side with two closed rims and
-  // one repeated seam. Probe the surface itself, not just the end loops.
+  // A swept elliptical side can be an OCC Unknown after a cut. Accept
+  // either a repeated seam or two distinct rails between open rim arcs.
+  // Check both the boundary connectivity and the sampled wall interior.
   Point translatedWall(int f) const {
     if (faces[f].size() != 4)
       return {};
-    int seam = 0;
-    QList<int> rims;
+    QList<int> rails, rims;
     for (int e : faces[f]) {
       const auto &edge = edges[e];
-      if (edge.points.size() == 2 && faces[f].count(e) == 2)
-        seam = e;
-      else if (edge.ends.size() == 2 && edge.ends.first() == edge.ends.last())
-        rims.append(e);
+      if (edge.ends.size() != 2)
+        return {};
+      (edge.points.size() == 2 ? rails : rims).append(e);
     }
-    if (!seam || rims.size() != 2 || rims[0] == rims[1])
+    if (rails.size() != 2 || rims.size() != 2 || rims[0] == rims[1])
       return {};
-    const auto &line = edges[seam];
+    const auto &line = edges[rails[0]];
     const auto delta = line.points.last() - line.points.first();
+    const auto &second = edges[rails[1]];
+    const auto other = second.points.last() - second.points.first();
+    if (std::min((delta - other).length(), (delta + other).length()) >
+        1.e-5 * line.length)
+      return {};
+    for (int rim : rims) {
+      const auto &ends = edges[rim].ends;
+      if ((ends.first() == ends.last()) != (rails[0] == rails[1]) ||
+          !((line.ends.contains(ends[0]) && second.ends.contains(ends[1])) ||
+            (line.ends.contains(ends[1]) && second.ends.contains(ends[0]))))
+        return {};
+    }
     for (int e : rims)
       if (std::abs(edges[e].length * line.length - area[f]) > 1.e-4 * area[f])
         return {};
@@ -369,6 +379,81 @@ struct Geometry {
         return delta;
     }
     return {};
+  }
+  // Measure the change in direction at the shared CAD vertex, not the
+  // angle between chords. Chords would break smooth chains of short arcs.
+  QSet<int> byAngle(int start, bool face, double degrees) const {
+    QSet<int> result{start};
+    if (degrees <= 0)
+      return result;
+    QMap<int, QList<int>> incident;
+    if (face) {
+      for (auto i = faces.cbegin(); i != faces.cend(); ++i)
+        for (int edge : i.value())
+          incident[edge] << i.key();
+    } else {
+      for (auto i = edges.cbegin(); i != edges.cend(); ++i)
+        for (int vertex : i.value().ends)
+          incident[vertex] << i.key();
+    }
+    auto below = [degrees](const Point &a, const Point &b) {
+      if (a.isNull() || b.isNull())
+        return false;
+      const double turn = std::atan2(Point::crossProduct(a, b).length(),
+                                     Point::dotProduct(a, b));
+      return turn < degrees * std::acos(-1.) / 180. - 1.e-7;
+    };
+    auto tangent = [this](int edge, int vertex) {
+      const auto &pts = edges[edge].points;
+      const auto v = vertices[vertex];
+      const bool first =
+          (v - pts.first()).lengthSquared() < (v - pts.last()).lengthSquared();
+      if (pts.size() == 2)
+        return (first ? pts.last() - pts.first() : pts.first() - pts.last())
+            .normalized();
+      std::vector<double> lo, hi, xyz;
+      gmsh::model::getParametrizationBounds(1, edge, lo, hi);
+      gmsh::model::getDerivative(1, edge, {first ? lo.at(0) : hi.at(0)}, xyz);
+      auto t = Point(xyz.at(0), xyz.at(1), xyz.at(2)).normalized();
+      return first ? t : -t;
+    };
+    auto normal = [](int f, const std::vector<double> &point) {
+      std::vector<double> uv, n;
+      gmsh::model::getParametrization(2, f, point, uv);
+      gmsh::model::getNormal(f, uv, n);
+      return Point(n.at(0), n.at(1), n.at(2)).normalized();
+    };
+    auto smooth = [&](int a, int b, int joint) {
+      try {
+        if (!face)
+          return below(-tangent(a, joint), tangent(b, joint));
+        std::vector<double> lo, hi;
+        gmsh::model::getParametrizationBounds(1, joint, lo, hi);
+        for (double t : {.25, .5, .75}) {
+          std::vector<double> p;
+          gmsh::model::getValue(1, joint,
+                                {lo.at(0) + t * (hi.at(0) - lo.at(0))}, p);
+          if (!below(normal(a, p), normal(b, p)))
+            return false;
+        }
+        return true;
+      } catch (const std::exception &) {
+        // Singular CAD derivatives end the chain without dropping the pick.
+        return false;
+      }
+    };
+    QList<int> pending{start};
+    while (!pending.empty()) {
+      const int id = pending.takeLast();
+      const auto joints = face ? faces.value(id) : edges.value(id).ends;
+      for (int joint : joints)
+        for (int other : incident[joint])
+          if (!result.contains(other) && smooth(id, other, joint)) {
+            result.insert(other);
+            pending.append(other);
+          }
+    }
+    return result;
   }
   QMap<int, double> area, volume;
   QMap<int, double> instanceSizes;

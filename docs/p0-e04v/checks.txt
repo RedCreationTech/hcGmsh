@@ -1,0 +1,19 @@
+mesh_ui_e04_split_rims
+E04V PASS eight arcs, five layers, hex dominated left right shared 850 820 187
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+mesh_ui_e04_split_rims PASS
+E04V project PASS relative geometry, input hash, 16 + 20 arcs, 5 layers, nine original edges only
+four arcs 1 positions [0, 0.22, 0.45, 0.68, 1]
+Left +Z 650 HEX27, 200 WEDGE18, 16 arcs, ratio 1.454545 wall faces 80 corner volume 6436.279359
+four arcs 2 positions [0, 0.22, 0.45, 0.68, 0.84, 1]
+Right -Z 620 HEX27, 200 WEDGE18, 20 arcs, ratio 1.4375 wall faces 100 corner volume 6337.03079
+E04V PASS 40 matching faces, 187 shared nodes, area 240.00000000000014
+mesh_ui_e04_pinned_sweep
+E04U PASS two pinned bores, five layers, WEDGE18 left right shared 1370 1360 187
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+mesh_ui_e04_pinned_sweep PASS
+arc fractions 1 [0.0, 0.056667, 0.113333, 0.17, 0.234286, 0.298571, 0.362857, 0.427143, 0.491429, 0.555714, 0.62, 0.683333, 0.746667, 0.81, 0.873333, 0.936667]
+Left +Z 0 HEX27, 1370 WEDGE18, 16 arcs, ratio 1.134454 wall faces 80 corner volume 6434.75189
+arc fractions 2 [0.0, 0.056667, 0.113333, 0.17, 0.22, 0.27, 0.32, 0.37, 0.42, 0.47, 0.52, 0.57, 0.62, 0.6675, 0.715, 0.7625, 0.81, 0.8575, 0.905, 0.9525]
+Right -Z 0 HEX27, 1360 WEDGE18, 20 arcs, ratio 1.192983 wall faces 100 corner volume 6336.836226
+E04U PASS 40 matching faces, 187 shared nodes, area 240.00000000000014

@@ -1,0 +1,178 @@
+model_name: Model-1
+current_object: root:Mesh
+schema_version: 2
+native_workflow:
+  model_revision: 0
+  project_uuid: c0b44e3c-57ca-4d36-91e0-d199241049b3
+  version: 1
+version: 2
+saved_at: 2026-12-28T04:54:12Z
+application_profile:
+  id: DamSafetyApp-opt
+  mapping_version: 1.0.0
+  solver_id: dam-safety-app
+  solver_program: DamSafetyApp-opt
+  status: production
+  support_level: production
+  version: 1.0.0
+unit_contract:
+  force: N
+  length: m
+  mass: kg
+  name: SI
+  pressure: Pa
+  temperature: K
+  time: s
+mesh_snapshot:
+  path: ""
+  sha256: ""
+  physical_groups:
+    []
+  summary:
+    mesh_dim: -1
+    node_count: 0
+    element_count: 0
+    element_type: ""
+model:
+  Parts:
+    []
+  Sketches:
+    []
+  Features:
+    []
+  Datums:
+    []
+  Materials:
+    []
+  Sections:
+    []
+  Assembly:
+    []
+  Physics:
+    []
+  Steps:
+    []
+  BC:
+    []
+  Loads:
+    []
+  Interactions:
+    []
+  Constraints:
+    []
+  Selections:
+    []
+  Functions:
+    []
+  Variables:
+    []
+  VectorPostprocessors:
+    []
+  Outputs:
+    []
+  Mesh:
+    []
+  Input Cases:
+    - id: 41188dca-60ab-433c-be49-9c2d7f09fde5
+      name: SplitRims.i
+      kind: Input Cases
+      status: Generated
+      params:
+        generated_at: 2026-12-28T04:54:12Z
+        input_sha256: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
+        model_revision: 0
+        path: .work/case/SplitRims/SplitRims.i
+        status: Generated
+        template_key: generated
+  Jobs:
+    []
+  Results:
+    []
+gmsh:
+  algo2d: 2
+  algo3d: 1
+  auto_mesh_on_import: false
+  auto_reload_geometry: true
+  custom_physical_groups_json: "[]"
+  elem_order: 1
+  entity_size_dim: 0
+  entity_size_ids: ""
+  entity_size_value: 0.1
+  field_dim: 1
+  field_dist_max: 1
+  field_dist_min: 0.1
+  field_entities: ""
+  field_size_max: 0.2
+  field_size_min: 0.05
+  geometry_path: split_rims.geo
+  high_order_opt: 0
+  mesh_controls_json: "{\"d5f7b927d28e943f14cb2c83da1d9d3aad5ca0a0ed781d2da69b591c1a0b989e\":{\"curvature\":false,\"deviation\":0.1,\"edges\":{\"214\":[4,0,0,1,false,2,0.22,2,[0.68]],\"215\":[4,0,0,1,false,2,0.22,2,[0.68]],\"216\":[4,0,0,1,false,2,0.22,2,[0.68]],\"217\":[4,0,0,1,false,2,0.22,2,[0.68]],\"230\":[5,0,0,1,false,2,0.18,2,[0.68]],\"234\":[5,0,0,1,false,2,0.22,2,[0.68]],\"235\":[5,0,0,1,false,2,0.22,2,[0.68]],\"236\":[5,0,0,1,false,2,0.22,2,[0.68]],\"237\":[5,0,0,1,false,2,0.22,2,[0.68]]},\"minimum\":0.1,\"regions\":{\"1\":[1,1,1,-1,205,5,3,5],\"2\":[1,1,1,-1,210,12,14,5]},\"size\":3}}"
+  mesh_dim: 3
+  mesh_size: 3
+  mesh_topology_mode: 1
+  model_source: split_rims.geo
+  msh_version: 2
+  optimize: true
+  output_path: split_rims.msh
+  recombine: false
+  size_x: 1
+  size_y: 1
+  size_z: 1
+  smoothing: 10
+  use_sample_box: false
+moose:
+  custom_blocks: ""
+  exec_path: ""
+  extra_args: ""
+  generation_report: "GMP-ISE Model Tree Generation Report\nApplication profile: DamSafetyApp-opt\nMapping registry: 1.0.0\nInput mode: structured\n"
+  input_mode: structured
+  input_path: .work/case/SplitRims/SplitRims.i
+  input_text: "\n"
+  last_snapshot_dir: ""
+  mesh_path: ""
+  mpi_ranks: 4
+  runner_kind: 2
+  structured_input: "\n"
+  template_key: generated
+  use_mpi: true
+  workdir: .work/case/SplitRims
+viewer:
+  array_component: -1
+  array_key: ""
+  auto_range: true
+  auto_refresh: false
+  current_file: ""
+  deform_enable: false
+  deform_scale: 1
+  deform_vector: ""
+  mesh_dim: -1
+  mesh_opacity: 1
+  mesh_scalar_bar: true
+  mesh_shrink: 1
+  mesh_type: 0
+  output_selected: ""
+  pick_enable: false
+  pick_mode: 0
+  preset: Blue-Red
+  probe_enable: false
+  probe_mode: 0
+  range_max: 0
+  range_min: 0
+  refresh_ms: 1000
+  repr: 0
+  results_plot_curves: ""
+  scalar_bar_pos: 0
+  show_axes: true
+  show_edges: true
+  show_faces: true
+  show_nodes: false
+  show_outline: false
+  show_quality: false
+  show_shell: true
+  slice_axis: 0
+  slice_enable: false
+  slice_value: 50
+  table_rows: 100
+  vector_array: ""
+  vector_auto_sync_deform: true
+  view_preset: 0
