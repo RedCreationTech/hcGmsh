@@ -9,22 +9,21 @@ from netCDF4 import Dataset, chartostring
 from verify_curved_pressure import quad8_forces
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs/p0-e05t"
 
 
-def main():
-    if (DOC / "bar.msh").read_bytes() != (ROOT / "tests/fixtures/cae/tied-pressure.msh").read_bytes():
+def verify(doc, fixture, offset=0., label="E05T"):
+    if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
-    deck = (DOC / "model.i").read_text(encoding="utf-8")
+    deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if deck.count("type = EqualValueConstraint") != 3 or "lu mumps" not in deck:
         raise ValueError("Missing interface equations or direct solver")
     factors = [float(f) for f in re.findall(r"^\s*factor\s*=\s*(\S+)", deck, re.M)]
     np.testing.assert_allclose(factors, [pressure], atol=1e-9, rtol=0)
-    with (DOC / "history.csv").open(encoding="utf-8") as stream:
+    with (doc / "history.csv").open(encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     np.testing.assert_array_equal([float(r["time"]) for r in rows], [0, 1, 2])
-    with Dataset(DOC / "field.e") as ds:
+    with Dataset(doc / "field.e") as ds:
         ds.set_auto_mask(False)
         np.testing.assert_array_equal(ds["time_whole"][:], [0, 1, 2])
         names = list(chartostring(ds["name_nod_var"][:]))
@@ -40,7 +39,7 @@ def main():
         # midside node, including the internal edge between the two HEX20s.
         x, y, z = xyz[secondary].T
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
-        np.testing.assert_allclose(weights @ xyz[primary], xyz[secondary], atol=1e-12)
+        np.testing.assert_allclose(weights @ xyz[primary] + [0., 0., offset], xyz[secondary], atol=1e-12)
         max_gap = 0.
         for frame, row in enumerate(rows):
             def vector(prefix, suffix=""):
@@ -49,6 +48,9 @@ def main():
 
             upper_u, lower_u = vector("disp_"), vector("disp_", "_f")
             upper_r, lower_r = vector("resid_"), vector("resid_", "_f")
+            if frame == 0:
+                np.testing.assert_allclose([upper_u, lower_u], 0, atol=1e-15)
+                np.testing.assert_allclose([upper_r, lower_r], 0, atol=1e-6)
             p = pressure*frame/2
             np.testing.assert_allclose(lower_u[base], 0, atol=1e-15)
             gap = upper_u[secondary] - weights @ lower_u[primary]
@@ -70,9 +72,9 @@ def main():
             moment = (np.cross(xyz, external).sum(axis=0) +
                       np.cross(xyz[base], lower_r[base]).sum(axis=0))
             np.testing.assert_allclose(moment, 0, atol=1e-6)
-    print(f"E05T PASS 3 frames, 4 to 13 nodes, max displacement jump {max_gap:.5g} m, "
+    print(f"{label} PASS 3 frames, 4 to 13 nodes, max displacement jump {max_gap:.5g} m, "
           f"projected interface forces and moments, Rz {reaction[2]:.12g} N")
 
 
 if __name__ == "__main__":
-    main()
+    verify(ROOT / "docs/p0-e05t", ROOT / "tests/fixtures/cae/tied-pressure.msh")

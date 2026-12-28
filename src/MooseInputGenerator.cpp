@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "gmp/MooseInputGenerator.h"
 #include "StepView.h"
+#include "TiePosition.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -1231,6 +1232,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
     return "混阶实体请使用默认场输出和至多一个支座反力请求";
   if (histories && layout.sides.value(support).isEmpty())
     return "混阶实体缺少有效反力边界";
+  bool adjustTie = false;
   const auto &tie = layout.tie;
   if (!tie.isEmpty()) {
     const auto constraints = entries("Constraints");
@@ -1241,12 +1243,14 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
         layout.sides.value(tie.last()) != QSet<int>{2})
       return "混阶绑定需要一对已验证的一阶主面和二阶从面";
     const auto &fields = constraints.first()->params;
-    if (fields.contains("tolerance")) {
-      bool ok = false;
-      const auto distance = fields.value("tolerance").toDouble(&ok);
-      if (!ok || !std::isfinite(distance) || distance < 0)
-        return "绑定位置容差必须是非负有限数";
-    }
+    const TiePosition position(layout, fields);
+    if (!position.error.isEmpty())
+      return position.error;
+    adjustTie = position.move;
+    if (adjustTie)
+      for (auto *e : entries("Loads"))
+        if (layout.tie_adjacent.contains(e->params.value("boundary").toString()))
+          return e->name + " · 调整从面会改变载荷面，请关闭初始调整或重新划分网格";
     for (auto *e : entries("BC") + entries("Loads"))
       if (tie.contains(e->params.value("boundary").toString()))
         return e->name + " · 绑定面不能同时作为混阶位移或压力边界";
@@ -1285,8 +1289,15 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                                "FileMeshGenerator\n    file = %1\n  []\n")
                            .arg(quote(input.mesh_path))
                      : out.mesh.left(out.mesh.lastIndexOf("[]"));
-  mesh += "  [gmp_geometry]\n    type = ElementOrderConversionGenerator\n    "
-          "input = file\n    conversion_type = SECOND_ORDER_NONFULL\n  []\n";
+  // Keep the coordinate transform deterministic across solver hosts. With
+  // JIT active the tested HC build lost even untouched support coordinates.
+  if (adjustTie)
+    mesh += "  [gmp_adjust]\n    type = ParsedNodeTransformGenerator\n"
+            "    enable_jit = false\n    input = file\n" +
+            layout.tie_transform.join('\n') + "\n  []\n";
+  mesh += QString("  [gmp_geometry]\n    type = ElementOrderConversionGenerator\n    "
+                  "input = %1\n    conversion_type = SECOND_ORDER_NONFULL\n  []\n")
+              .arg(adjustTie ? "gmp_adjust" : "file");
   QString previous = "gmp_geometry";
   QMap<QString, QString> boundaries;
   QString variables = "[Variables]\n", auxiliary = "[AuxVariables]\n", sums;
@@ -1906,9 +1917,11 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   out.generation_report = build_generation_report(input);
   if (split)
     out.generation_report += "\n混阶小应变 · 按体组保留位移阶次，仅求解几何补边中点，按初始面施压。\n";
-  if (!out.tie_constraints.isEmpty())
+  if (!out.tie_constraints.isEmpty()) {
     out.generation_report += QString("绑定 %1 → %2 · 面到面，三方向拉格朗日乘子，完整 SMP 与 MUMPS。\n")
         .arg(input.mixed_order.tie.first(), input.mixed_order.tie.last());
+    out.generation_report += TiePosition(input.mixed_order, entries_of(input.entries, "Constraints").first()->params).summary + "\n";
+  }
   if (!provenance.isEmpty()) out.generation_report += "\n" + provenance.join("\n") + "\n";
   return out;
 }

@@ -12,6 +12,7 @@
 #include "PlasticKeywordEditor.h"
 #include "PressureArea.h"
 #include "MixedOrderMesh.h"
+#include "TiePosition.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -3105,6 +3106,11 @@ class CaeWorkspace : public QObject {
     };
     for (auto c : {law, mode, tolMode, slide})
       connect(c, &QComboBox::currentIndexChanged, box, fields);
+    struct TieCache {
+      QStringList names;
+      MooseInputGenerator::Input::MixedOrder layout;
+    };
+    auto cache = std::make_shared<TieCache>();
     auto tieHint = [=] {
       if (!constraint || embedded() || !tabs->isVisible() || a->currentText()==b->currentText())
         return;
@@ -3114,18 +3120,31 @@ class CaeWorkspace : public QObject {
       }
       if (!w->mesh_snapshot_.has_second_order_elements ||
           w->application_profile_.value("id")!="hc_moose-opt") {
-        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及完全重合平面。");
+        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及投影轮廓重合的平行面。");
         return;
       }
-      auto pair = mixedOrderMesh(w->mesh_snapshot_, {a->currentText(), b->currentText()});
+      const QStringList names{a->currentText(), b->currentText()};
+      if (cache->names != names) {
+        cache->layout = mixedOrderMesh(w->mesh_snapshot_, names);
+        cache->names = names;
+      }
+      const auto &pair = cache->layout;
       if (!pair.error.isEmpty())
         notice(pair.error);
       else if (pair.tie.isEmpty())
         notice("当前求解映射需要一阶主面和二阶从面。");
-      else
-        notice("重合面已匹配 · 面到面绑定三个平移分量，无需调整初始位置。");
+      else {
+        QVariantMap options{{"adjust",adjust->isChecked()}};
+        if (tolMode->currentIndex())
+          options["tolerance"] = tolerance->text();
+        const TiePosition position(pair, options);
+        notice(position.error.isEmpty() ? position.summary : position.error);
+      }
     };
     connect(method, &QComboBox::currentIndexChanged, box, tieHint);
+    connect(tolMode, &QComboBox::currentIndexChanged, box, tieHint);
+    connect(tolerance, &QLineEdit::textChanged, box, tieHint);
+    connect(adjust, &QCheckBox::toggled, box, tieHint);
     auto paint = [=] {
       if (embedded() && !report->text().isEmpty())
         notice("区域已更新，请重新检查内嵌节点与宿主。");
@@ -3535,7 +3554,8 @@ class CaeWorkspace : public QObject {
     types->addStretch();
     f->addRow("作业类型", types);
     if (w->mesh_snapshot_.has_second_order_elements) {
-      const auto layout = w->generator_input().mixed_order;
+      const auto generated = w->generator_input();
+      const auto &layout = generated.mixed_order;
       if (!layout.blocks.isEmpty() || !layout.error.isEmpty()) {
         auto info = new QLabel(layout.error.isEmpty()
           ? (layout.tie.isEmpty()
@@ -3543,6 +3563,13 @@ class CaeWorkspace : public QObject {
                : QString("面到面绑定 %1 → %2 · 保留原阶次，三向平移采用拉格朗日乘子，需 MUMPS。")
                      .arg(layout.tie.first(),layout.tie.last()))
           : layout.error);
+        if (!layout.tie.isEmpty())
+          for (const auto &entry : generated.entries)
+            if (entry.kind == "Constraints" && !entry.params.value("_cae_disabled").toBool() &&
+                entry.params.value("type") == "Tie") {
+              const TiePosition position(layout,entry.params);
+              info->setText(info->text()+"\n"+(position.error.isEmpty() ? position.summary : position.error));
+            }
         info->setObjectName("caeMixedOrder");
         info->setWordWrap(true);
         f->addRow("混阶小应变", info);

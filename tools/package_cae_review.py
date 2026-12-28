@@ -235,6 +235,7 @@ VOLUMES = [
     ("p0-e05r", "E05R", "曲面总力与混阶外表面", "混合表面换算、错配与内表面拦截、曲面换向及独立 HEX20 支座反力实算。"),
     ("p0-e05s", "E05S", "混阶实体压力与支座反力", "独立 HEX20 和 HEX8 同步加载，分区位移、反力、三帧力矩及 MCP 回读。"),
     ("p0-e05t", "E05T", "混阶非共节点面到面绑定", "交换主从面，核对离散化方法、三向位移、传力、反力矩及 MCP 回读。"),
+    ("p0-e05u", "E05U", "绑定面初始间隙与位置容差", "比较调整与保留间隙，复核从面节点、超限提示、重开、传力与 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -403,6 +404,8 @@ def build():
                   ROOT / "tests/verify_pressure_total.py",
                   ROOT / "tests/verify_curved_pressure.py", ROOT / "tests/fixtures/cae/curved-pressure.msh", ROOT / "tests/fixtures/cae/curved-hex20.msh",
                   ROOT / "tests/verify_mixed_pressure.py", ROOT / "tests/fixtures/cae/mixed-pressure.msh",
+                  ROOT / "tests/verify_gap_pressure.py", ROOT / "tests/fixtures/cae/gap-pressure.msh",
+                  *(DOCS / "p0-e05u/keep" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   ROOT / "tests/verify_tied_pressure.py", ROOT / "tests/fixtures/cae/tied-pressure.msh",
                   ROOT / "tests/verify_linked_fields.py", DOCS / "p0-e06d/linked.gmp.yaml",
                   ROOT / "tests/verify_animation.py",

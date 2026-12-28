@@ -1,0 +1,49 @@
+cae_ui_e05_gap_balance
+E05U PASS 13 secondary nodes, .04 gap, default sqrt(2)/10, reject through-body tie
+E05U PASS Bond over tolerance blocked by workflow
+E05U PASS displacement from both blocks at all three frames, multiplier excluded
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 15
+E05U PASS explicit tolerance, adjust off/on, reload, constraints, loads, job and MCP
+cae_ui_e05_gap_balance PASS
+E05U PASS stdio 2025-03-26 54 tools
+E05U PASS axis on draw, edit and revolve
+E05U PASS construction_line on draw and axis_entity_id on revolve
+E05U PASS keep_changes_for advertises failure details and exact IDs
+E05U PASS machining parent IDs advertised
+E05U PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05U PASS pitch, flip_pitch, normal_to_path optional
+E05U PASS optional shape Solid/Shell
+E05U PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05U PASS mixed face groups and shell area advertised
+E05U PASS optional allow_shell_split and shell_face_count
+E05U PASS stdio face identity, effective section and change map advertised
+E05U PASS stdio regeneration shell region list and migration map advertised
+E05U PASS shell conflict rule advertised
+E05U PASS reference axis, additional rotation and linked feature advertised
+E05U PASS pure shell query, normal and projected directions advertised
+E05U PASS curved shell reference samples, local axes and material_error advertised
+E05U PASS cell orientation, datum, rotation and material diagnostics advertised
+E05U PASS three datum system types and defining axes advertised
+E05U PASS optional material_probe accepts 1 to 32 triples on read only
+E05U PASS shell datum link, system and varying reference axes advertised
+E05U PASS face-level polar contacts and segment endpoints advertised
+E05U PASS effective shell normal and original geometry advertised
+E05U PASS orphan shell metadata advertised
+E05U PASS M3D membrane metadata advertised
+E05U PASS mixed surfaces and solids metadata advertised
+E05U PASS section fields and source units advertised
+E05U PASS composite shell metadata advertised
+E05U PASS preintegration metadata advertised
+E05U PASS nodal thickness metadata advertised
+E05U PASS element thickness metadata advertised
+E05U PASS ply-specific thickness metadata advertised
+E05U PASS ply rotation metadata advertised
+E05U PASS named orientation metadata advertised
+E05U PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.34 sec
+E05U PASS 3 frames, 4 to 13 nodes, max displacement jump 8.2718e-25 m, projected interface forces and moments, Rz 78.9481151397 N
+E05U PASS adjust=True all 40 source coordinates, peak compression 6.118526 nm
+E05U PASS 3 frames, 4 to 13 nodes, max displacement jump 8.2718e-25 m, projected interface forces and moments, Rz 78.9481151397 N
+E05U PASS adjust=False all 40 source coordinates, peak compression 6.012384 nm

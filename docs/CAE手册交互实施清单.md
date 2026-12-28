@@ -139,6 +139,7 @@
 | A133 | P1 [总力与表面压力](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm) | 切换到总力分布，换选曲面并检查总力与压力，验证反向加载。 | [E05R](p0-e05r/verification.md) 混合曲面面积与单件 HEX20 通过，双端和混阶整件实算待验 |
 | A134 | P1 [总力与表面压力](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm) | 两个独立实体共用压力和固定面，提交后检查各区与合计反力。 | [E05S](p0-e05s/verification.md) 独立 HEX20 与 HEX8 合并实算通过，相连实体与双端待验 |
 | A135 | P1 [绑定约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelptied.htm) | 创建绑定，依次选主从面，交换并切换离散化方法。检查位置容差与调整，重开验证。 | [E05T](p0-e05t/verification.md) 非共节点重合平面传力通过，节点到面、间隙调整与双端待验 |
+| A136 | P1 [绑定容差与初始位置](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 对有间隙的平行面，切换默认与指定容差，开关初始调整并重开，核对求解几何与传力。 | [E05U](p0-e05u/verification.md) 单对同轮廓平行面通过，曲面、部分覆盖和双端待验 |
 
 ## 后续核验范围
 

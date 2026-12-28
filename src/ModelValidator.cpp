@@ -846,6 +846,10 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
         }
       }
   }
+  if (!tie_position_error.isEmpty())
+    for (const auto &e : entries_by_kind.value("Constraints"))
+      if (e.params.value("type") == "Tie")
+        add_issue("error", "Constraints", e.name, "tolerance", tie_position_error);
   for (qsizetype i = 0; i < step_issues.size(); ++i) {
     auto object = step_sources.value(i);
     add_issue("error", object.kind.isEmpty() ? QString("Steps") : object.kind,

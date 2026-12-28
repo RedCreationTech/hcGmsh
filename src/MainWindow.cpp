@@ -143,6 +143,7 @@
 #include <gmsh.h>
 #include "PressureArea.h"
 #include "MixedOrderMesh.h"
+#include "TiePosition.h"
 #endif
 
 namespace gmp {
@@ -8169,8 +8170,15 @@ ModelValidator MainWindow::model_validator() const {
           resolve_displacements(), active_profile_supports_block("BCs"),
           active_profile_supports_block("Contact"), collect_material_file_sources(),
           material_type_options(), physics_action_options(), model_session_.native()};
-  if (child_count("Constraints") && mesh_snapshot_.has_second_order_elements)
-    validator.verified_tie = generator_input().mixed_order.tie;
+  if (child_count("Constraints") && mesh_snapshot_.has_second_order_elements) {
+    const auto input = generator_input();
+    validator.verified_tie = input.mixed_order.tie;
+    if (!validator.verified_tie.isEmpty())
+      for (const auto &entry : input.entries)
+        if (entry.kind == "Constraints" && !entry.params.value("_cae_disabled").toBool() &&
+            entry.params.value("type") == "Tie")
+          validator.tie_position_error = TiePosition(input.mixed_order, entry.params).error;
+  }
   return validator;
 }
 
@@ -22508,6 +22516,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_moving_groups", [this, dir] { run_cae_contract(dir, 88); }, this});
   steps.append({"cae_ui_e06_cell_vectors", [this, dir] { run_cae_contract(dir, 89); }, this});
   steps.append({"cae_ui_e06_shell_probe", [this, dir] { run_cae_contract(dir, 96); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E05_GAP_SOLVER"))
+    steps.append({"cae_ui_e05_gap_balance", [this, dir] { run_cae_contract(dir, 112); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_TIE_SOLVER"))
     steps.append({"cae_ui_e05_tied_balance", [this, dir] { run_cae_contract(dir, 111); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_MIXED_SOLVER"))

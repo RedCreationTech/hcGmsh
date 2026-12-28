@@ -38,8 +38,13 @@ class MooseInputGenerator {
       QMap<int, QStringList> blocks;
       QMap<QString, QSet<int>> sides;
       QMap<QString, QStringList> linear_corners;
-      // Main, secondary. Populated only for verified coincident MSH faces.
+      // Main, secondary. Populated only for verified parallel MSH faces.
       QStringList tie;
+      double tie_gap = 0, tie_default_tolerance = 0;
+      int tie_nodes = 0;
+      QStringList tie_transform;
+      QString tie_adjust_error;
+      QSet<QString> tie_adjacent;
       QString error;
     } mixed_order;
     QSet<QString> oriented_surfaces;

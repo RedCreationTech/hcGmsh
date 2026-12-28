@@ -911,6 +911,40 @@ int main(int argc, char** argv) {
                                            {"tie_method", "surface"}}};
         CHECK(!InputWorkflow::preview(tied, {}, {}).errors.empty());
         m.tie = QStringList{"Lower", "Upper"};
+        {
+          auto gap = tied;
+          auto &layout = gap.mixed_order;
+          layout.tie_gap = .04;
+          layout.tie_default_tolerance = .141421;
+          layout.tie_nodes = 13;
+          layout.tie_transform
+              << "    z_function = 'if(abs(z-0.04)<1e-10,z-0.04,z)'";
+          auto &fields = gap.entries.last().params;
+          auto shifted = InputWorkflow::preview(gap, {}, {});
+          CHECK(shifted.errors.empty() &&
+                shifted.text.contains("input = gmp_adjust") &&
+                shifted.text.contains("enable_jit = false"));
+          fields["tolerance"] = ".02";
+          CHECK(InputWorkflow::preview(gap, {}, {})
+                    .errors.join("")
+                    .contains("超出位置容差"));
+          fields["adjust"] = false;
+          CHECK(!InputWorkflow::preview(gap, {}, {}).errors.empty());
+          fields["tolerance"] = ".04";
+          auto keep = InputWorkflow::preview(gap, shifted.text, {});
+          CHECK(keep.errors.empty() && !keep.text.contains("gmp_adjust") &&
+                keep.text.count("type = EqualValueConstraint") == 3);
+          fields["adjust"] = true;
+          auto again = InputWorkflow::preview(gap, keep.text, {});
+          CHECK(again.errors.empty() &&
+                again.text.count("type = ParsedNodeTransformGenerator") == 1);
+          layout.tie_adjust_error = "invalid mesh";
+          CHECK(!InputWorkflow::preview(gap, {}, {}).errors.empty());
+          fields["adjust"] = false;
+          CHECK(InputWorkflow::preview(gap, {}, {}).errors.empty());
+          fields["tolerance"] = "-1";
+          CHECK(!InputWorkflow::preview(gap, {}, {}).errors.empty());
+        }
         auto run = InputWorkflow::preview(tied, {}, {});
         if (!run.errors.empty())
           qWarning() << run.errors;

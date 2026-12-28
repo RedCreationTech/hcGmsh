@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05T · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05U · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -455,6 +455,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 先用 cae_session_get 确认当前工程。用 cae_model_read 按 kind 分别读 Constraints、Loads 和 Jobs。找到 Bond，报告 primary、secondary、tie_method、adjust、_cae_disabled 及 diagnostics。核对顶面压力和作业编号。有 history.csv 时核对 Fixed_reaction_z 最后一行。没有结果文件时只报告定义与状态，不改模型或提交。
 
 [绑定示例](p0-e05t/index.html#E05T-04) 中主面 Lower、从面 Upper，tie_method 为 surface，adjust 为 true，两个面几何上已经重合。default 为分析默认值，当前小应变映射按面到面处理，node 只能保存定义。不要仅根据绑定对象存在判断传力通过。独立证据见[三帧传力检查](p0-e05t/verification.md)。本次使用已有只读工具，没有开放约束写入。
+
+**检查绑定位置容差（E05U）**
+
+> 用 cae_session_get 确认项目，再用 cae_model_read 读取 Constraints。找到 Bond，列出 primary、secondary、tie_method、tolerance、adjust 和 diagnostics。未指定 tolerance 时报告使用计算默认值。不要把缺省值当成零。查看本次作业和结果是否对应当前版本，只读核对。
+
+[间隙样件](p0-e05u/verification.md) 中 tolerance 为 0.04，adjust 为 true。工具读回的是模型定义。是否真的移动 13 个节点要对比原网格与结果场坐标。该批未新增写接口。
+
 
 
 

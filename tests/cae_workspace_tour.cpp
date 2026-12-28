@@ -180,7 +180,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "load_balance",
                               "curved_pressure",
                               "mixed_balance",
-                              "tied_balance"}[scenario],
+                              "tied_balance",
+                              "gap_balance"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -212,7 +213,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 111   ? "E05T"
+      qInfo().noquote() << (scenario == 112   ? "E05U"
+                            : scenario == 111 ? "E05T"
                             : scenario == 110 ? "E05S"
                             : scenario == 109 ? "E05R"
                             : scenario == 108 ? "E05Q"
@@ -373,9 +375,30 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
   auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
-  const bool tied = scenario == 111;
+  const bool gapped = scenario == 112;
+  const bool tied = scenario == 111 || gapped;
   const bool mixed = scenario == 110 || tied;
-  if (tied) {
+  if (gapped) {
+    mesh = dir + "/bar.msh";
+    check(QFile::copy(src + "gap-pressure.msh", mesh), "copy gap mesh");
+    PhysicalGroupManifest probe;
+    check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &probe),
+          "gap manifest");
+    probe.mesh_path = mesh;
+    const auto layout = mixedOrderMesh(probe, {"Lower", "Upper"});
+    check(layout.error.isEmpty() && layout.tie_adjust_error.isEmpty() &&
+              layout.tie_nodes == 13 &&
+              std::abs(layout.tie_gap - .04) < 1e-12 &&
+              std::abs(layout.tie_default_tolerance - std::sqrt(2.) * .1) <
+                  1e-12 &&
+              !layout.tie_adjacent.contains("Roof") &&
+              layout.tie_adjacent.contains("Upper"),
+          "gap selection " + layout.error + layout.tie_adjust_error);
+    check(!mixedOrderMesh(probe, {"Fixed", "Upper"}).error.isEmpty(),
+          "through body");
+    qInfo("E05U PASS 13 secondary nodes, .04 gap, default sqrt(2)/10, reject "
+          "through-body tie");
+  } else if (tied) {
     mesh = dir + "/bar.msh";
     check(QFile::copy(src + "tied-pressure.msh", mesh), "copy mortar mesh");
     PhysicalGroupManifest probe;
@@ -19806,7 +19829,8 @@ $EndElements
       button(key);
     };
     if (scenario == 108 || mixed) {
-      const auto solver = qEnvironmentVariable(tied    ? "GMP_E05_TIE_SOLVER"
+      const auto solver = qEnvironmentVariable(gapped  ? "GMP_E05_GAP_SOLVER"
+                                               : tied  ? "GMP_E05_TIE_SOLVER"
                                                : mixed ? "GMP_E05_MIXED_SOLVER"
                                                        : "GMP_E05_SOLVER");
       check(QFileInfo(solver).isExecutable(), "missing test solver");
@@ -19890,14 +19914,48 @@ $EndElements
           wait(1300);
           mark("交换主从面，让较粗的一阶面作主面");
           button("caeSwap");
-          check(message().contains("重合面已匹配"), "match " + message());
+          check(gapped ? message().contains("0.141421") &&
+                             message().contains("0.04") &&
+                             message().contains("13 个")
+                       : message().contains("重合面已匹配"),
+                "match " + message());
           wait(1400);
           mark("节点到面只能保存定义，求解前需改选");
           select("caeTieMethod", 1);
           check(message().contains("仅保存"), "node mapping");
           wait(1300);
-          mark("改选面到面，保留默认位置容差");
+          mark(gapped ? "面到面，查看默认位置容差"
+                      : "改选面到面，保留默认位置容差");
           select("caeTieMethod", 2);
+          if (gapped) {
+            wait(1200);
+            mark("指定容差 0.02，间隙超限");
+            select("caeToleranceMode", 1);
+            input("caeTolerance", "0.02");
+            check(message().contains("超出位置容差"), message());
+            wait(1300);
+            button("caeOK");
+            button("caeClose");
+            bool blocked = false;
+            for (const auto &issue : collect_workflow_issues()) {
+              auto data = issue.toMap();
+              blocked |= data["object"] == "Bond" &&
+                         data["severity"] == "error" &&
+                         data["message"].toString().contains("超出位置容差");
+            }
+            check(blocked, "workflow gap preflight");
+            qInfo("E05U PASS Bond over tolerance blocked by workflow");
+            mark("改为 0.04，恰好允许绑定");
+            button("caeConstraints");
+            button("caeEdit");
+            input("caeTolerance", "0.04");
+            check(message().contains("调整 13 个"), message());
+            wait(1300);
+            mark("取消初始调整，保留间隙");
+            auto b = get("caeAdjust");
+            click(b, {9, b->height() / 2});
+            check(message().contains("保留间隙"), message());
+          }
           wait(1250);
           button("caeOK");
           button("caeClose");
@@ -19943,8 +20001,40 @@ $EndElements
           button("caeSwap");
           button("caeCancel");
           button("caeClose");
+          if (gapped) {
+            check(!params("Constraints")["adjust"].toBool() &&
+                      params("Constraints")["tolerance"].toDouble() == .04,
+                  "keep after cancel");
+            auto other = generator_input();
+            other.mesh_path = "bar.msh";
+            const auto kept = InputWorkflow::preview(other, {}, {});
+            QFile output(dir + "/keep.i");
+            const auto payload = kept.text.toUtf8();
+            check(kept.errors.isEmpty() && !payload.contains("gmp_adjust") &&
+                      payload.count("type = EqualValueConstraint") == 3 &&
+                      output.open(QIODevice::WriteOnly) &&
+                      output.write(payload) == payload.size(),
+                  "keep input " + kept.errors.join(","));
+            output.close();
+            mark("重启初始调整，移动十三个从面节点");
+            button("caeConstraints");
+            button("caeEdit");
+            auto b = get("caeAdjust");
+            click(b, {9, b->height() / 2});
+            wait(1300);
+            button("caeOK");
+            button("caeClose");
+            check(save_project(project) && load_project(project),
+                  "adjust reopen");
+            viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+            viewer_->apply_stage_view(4);
+          }
         }
         auto deck = preview_input();
+        if (gapped)
+          check(deck.text.count("type = ParsedNodeTransformGenerator") == 1 &&
+                    deck.text.contains("input = gmp_adjust"),
+                "adjust input " + deck.errors.join(","));
         if (tied)
           check(deck.text.count("type = EqualValueConstraint") == 3 &&
                     deck.text.count("type = LowerDBlockFromSidesetGenerator") ==
@@ -20062,6 +20152,11 @@ $EndElements
         mark(tied ? "确认面到面绑定和直接求解设置"
                   : "仅补几何中点，位移仍按原阶次求解");
         check(get("caeMixedOrder")->isVisible(), "mixed order guidance");
+        if (gapped)
+          check(qobject_cast<QLabel *>(get("caeMixedOrder"))
+                    ->text()
+                    .contains("调整 13 个"),
+                "adjust summary");
         wait(1300);
       }
       input("caeExec", solver);
@@ -20120,8 +20215,9 @@ $EndElements
                       .arg(peakQ)
                       .arg(peakF));
           }
-          qInfo("E05T PASS displacement from both blocks at all three frames, "
-                "multiplier excluded");
+          qInfo("%s PASS displacement from both blocks at all three frames, "
+                "multiplier excluded",
+                gapped ? "E05U" : "E05T");
         }
         auto plot = [&](QString title, QString name) {
           mark(title);
@@ -20161,6 +20257,14 @@ $EndElements
           check(bond["primary"] == "Lower" && bond["secondary"] == "Upper" &&
                     bond["tie_method"] == "surface" && bond["adjust"].toBool(),
                 "MCP tie data");
+          if (gapped) {
+            check(bond["tolerance"].toVariant().toDouble() == .04,
+                  "MCP gap tolerance");
+            qInfo("E05U PASS explicit tolerance, adjust off/on, reload, "
+                  "constraints, loads, job and MCP");
+            qInfo("cae_ui_e05_gap_balance PASS");
+            return;
+          }
           qInfo("E05T PASS nonmatching interface, constraints, loads and job, "
                 "MCP");
           qInfo("cae_ui_e05_tied_balance PASS");
