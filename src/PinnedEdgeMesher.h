@@ -192,6 +192,50 @@ inline void relocate(int edge, const QJsonArray &distances,
   }
 }
 
+// Elevate disconnected CAD regions in one operation so regions of equal
+// order retain common midside nodes. Verify what Gmsh actually produced.
+inline void elevateRegions(int dim, const QJsonArray &orders) {
+  std::vector<double> tags;
+  gmsh::parser::getNumber("gmpOrderRegions", tags);
+  gmsh::vectorpair regions, all, quadratic;
+  gmsh::model::getEntities(regions, dim);
+  gmsh::model::getEntities(all);
+  if (tags.size() != size_t(orders.size()) || tags.size() != regions.size())
+    throw std::runtime_error("Missing mesh order assignment");
+  std::map<int, int> requested;
+  for (size_t i = 0; i < tags.size(); ++i) {
+    const int tag = int(tags[i]), order = orders.at(i).toInt();
+    if ((order != 1 && order != 2) || !requested.emplace(tag, order).second)
+      throw std::runtime_error("Invalid mesh order assignment");
+    if (order == 2)
+      quadratic.emplace_back(dim, tag);
+  }
+  for (auto [d, tag] : regions)
+    if (!requested.count(tag))
+      throw std::runtime_error("Unknown region in mesh order assignment");
+  gmsh::model::setVisibility(all, 0);
+  gmsh::model::setVisibility(quadratic, 1, true);
+  gmsh::option::setNumber("Mesh.MeshOnlyVisible", 1);
+  gmsh::model::mesh::setOrder(2);
+  gmsh::option::setNumber("Mesh.MeshOnlyVisible", 0);
+  gmsh::model::setVisibility(all, 1);
+  for (auto [d, tag] : regions) {
+    std::vector<int> types;
+    gmsh::model::mesh::getElementTypes(types, d, tag);
+    if (types.empty())
+      throw std::runtime_error("Empty mesh region");
+    for (int type : types) {
+      int dimension, degree, count, corners;
+      std::string name;
+      std::vector<double> coords;
+      gmsh::model::mesh::getElementProperties(type, name, dimension, degree,
+                                              count, coords, corners);
+      if (degree != requested.at(tag))
+        throw std::runtime_error("Unexpected element order in mesh region");
+    }
+  }
+}
+
 // Run in the same disposable process boundary as the regular Gmsh CLI.
 // Keep all GUI state and the destination mesh outside this process.
 inline int run(const QString &filename) {
@@ -202,7 +246,9 @@ inline int run(const QString &filename) {
     auto spec = QJsonDocument::fromJson(file.readAll()).object();
     auto options = spec["options"].toObject(), edges = spec["edges"].toObject();
     const int dim = spec["dim"].toInt(), order = spec["order"].toInt();
-    if (edges.empty() || (dim != 2 && dim != 3) || (order != 1 && order != 2))
+    const auto orders = spec["regionOrders"].toArray();
+    if ((edges.empty() && orders.empty()) || (dim != 2 && dim != 3) ||
+        (order != 1 && order != 2))
       return 1;
     gmsh::initialize(0, nullptr, false);
     gmsh::open(spec["source"].toString().toStdString());
@@ -216,7 +262,9 @@ inline int run(const QString &filename) {
       relocate(i.key().toInt(), i.value().toArray(), expected);
     gmsh::option::setNumber("Mesh.MeshOnlyEmpty", 1);
     gmsh::model::mesh::generate(dim);
-    if (order == 2)
+    if (!orders.empty())
+      elevateRegions(dim, orders);
+    else if (order == 2)
       gmsh::model::mesh::setOrder(order);
     for (const auto &[tag, p] : expected) {
       std::vector<double> q, t;

@@ -471,11 +471,8 @@ class MeshVerification final : public QObject {
   bool hasGeometry() const {
     if (data.elements.empty() || parentGeometry().isEmpty())
       return false;
-    const auto order = edgeOrder(data.elements.front().type);
-    return order && std::all_of(data.elements.cbegin(), data.elements.cend(),
-                                [order](const Element &e) {
-                                  return edgeOrder(e.type) == order;
-                                });
+    return std::all_of(data.elements.cbegin(), data.elements.cend(),
+                       [](const Element &e) { return edgeOrder(e.type) != 0; });
   }
   bool measureDeviation() {
     if (!rules[Deviation].on->isChecked() || !rules[Deviation].on->isEnabled())
@@ -1014,7 +1011,7 @@ class MeshVerification final : public QObject {
         rules[j].on->setToolTip(
             enabled ? "单元边至原几何边或面的最大间隙与边长之比。仅统计有几何关"
                       "联的单元。"
-                    : "需要同阶的一次或二次原生网格，原几何和网格文件须完整且未"
+                    : "需要一次或二次原生网格，原几何和网格文件须完整且未"
                       "被修改");
         continue;
       }
@@ -1172,9 +1169,18 @@ class MeshVerification final : public QObject {
                            .arg(errorCount)
                            .arg(warningCount);
     QMap<QString, int> byShape;
-    for (int i : selected)
-      ++byShape[data.elements[i].shape];
+    int secondOrder = 0;
+    for (int i : selected) {
+      const auto &e = data.elements.at(i);
+      ++byShape[e.shape];
+      if (edgeOrder(e.type) == 2)
+        ++secondOrder;
+    }
     QStringList shapes;
+    if (secondOrder && secondOrder < selected.size())
+      shapes << QString("线性 %1 · 二次 %2")
+                    .arg(selected.size() - secondOrder)
+                    .arg(secondOrder);
     for (auto i = byShape.begin(); i != byShape.end(); ++i)
       shapes << i.key() + " " + QString::number(i.value());
     const auto &gap = stats[Deviation];

@@ -149,6 +149,7 @@ VOLUMES = [
     ("p0-e04g", "E04G", "工程搬迁与验证集复核", "另存、搬迁并重新打开带孔件，回选验证集，复算偏差，检查原几何缺失、改变和还原。"),
     ("p0-e04h", "E04H", "二次网格的曲边偏差", "TET10 的中间节点、三档阈值和孔壁高亮。对照原始网格逐个复算超限编号。"),
     ("p0-e04i", "E04I", "带孔件的二次扫掠与孔壁检查", "六面体主导和楔形扫掠。核对共享面、曲边偏差、超限编号和集合回选。"),
+    ("p0-e04j", "E04J", "独立区域混阶划分与几何偏差", "分区指派线性和二次单元，取消统一设置。按整件和区域核对孔壁偏差，回选两区单元集。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -242,6 +243,8 @@ def build():
                   ROOT / "tools/verify_e04_reopen.py", DOCS / "p0-e04g/projects.zip",
                   ROOT / "tools/verify_e04_quadratic.py", DOCS / "p0-e04h/deviation.geo",
                   ROOT / "tools/verify_e04_sweep.py", DOCS / "p0-e04i/hex27.geo", DOCS / "p0-e04i/wedge18.geo",
+                  ROOT / "tools/verify_e04_mixed.py", DOCS / "p0-e04j/joined.geo",
+                  DOCS / "p0-e04j/mixed_tet.geo", DOCS / "p0-e04j/mixed_sweep.geo",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

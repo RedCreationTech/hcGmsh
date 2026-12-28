@@ -563,7 +563,9 @@ MeshJobPlan GmshMesher::prepare(
     // libgmsh 是进程级全局状态，不能安全地从 Qt 后台线程调用。把当前
     // model 序列化后交给独立 gmsh 进程：GUI 可响应、stdout 提供真实阶段/
     // 百分比，取消也只终止子进程，不会损坏应用内 OCC model。
-    QString gmsh_executable = spec.edge_fractions.empty()
+    const bool customWorker =
+        !spec.edge_fractions.empty() || !spec.region_orders.empty();
+    QString gmsh_executable = !customWorker
                                   ? QStandardPaths::findExecutable("gmsh")
                                   : QCoreApplication::applicationFilePath();
 #ifdef Q_OS_MACOS
@@ -611,7 +613,7 @@ MeshJobPlan GmshMesher::prepare(
     // XAO assigns new tags in topology traversal order. Resolve constraints
     // against the exact worker snapshot without replacing the live OCC model.
     QMap<QPair<int, int>, int> remap;
-    if ((use_structured_mesh || !spec.edge_divisions.empty() ||
+    if ((use_structured_mesh || customWorker || !spec.edge_divisions.empty() ||
          !spec.sweep_corners.empty() || !spec.layers.empty()) &&
         QFileInfo::exists(plan.source_path + ".xao")) {
       auto signatures = [] {
@@ -762,12 +764,12 @@ MeshJobPlan GmshMesher::prepare(
                                         .arg(tag_list(0, corners)));
       }
     }
+    QMap<int, QString> generated;
     if (!spec.layers.isEmpty()) {
       // Only change the worker's disposable OCC snapshot. Extrude all source
       // faces together so adjacent cells share a single lateral mesh.
       const auto &layer = spec.layers.first();
       QStringList profiles, volumes, heights, ones;
-      QMap<int, QString> generated;
       for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
         profiles << QString::number(workerTag(2, it->source));
         volumes << QString::number(workerTag(3, it.key()));
@@ -823,6 +825,20 @@ MeshJobPlan GmshMesher::prepare(
       }
       if (!ungrouped_top_entities.empty())
         bindGroup("unassigned_3d", next_physical_tag, ungrouped_top_entities);
+    }
+    QJsonArray regionOrders;
+    if (!spec.region_orders.empty()) {
+      // Extrusion replaces the original volume tags. Have the .geo parser
+      // resolve the same references used for the physical groups above.
+      QStringList regions;
+      for (auto it = spec.region_orders.cbegin();
+           it != spec.region_orders.cend(); ++it) {
+        regions << generated.value(it.key(),
+                                   QString::number(workerTag(dim, it.key())));
+        regionOrders.append(it.value());
+      }
+      worker_directives
+          << QString("gmpOrderRegions() = {%1};").arg(regions.join(","));
     }
     if (spec.refinement.radius > 0) {
       const auto &a = spec.refinement;
@@ -888,7 +904,7 @@ MeshJobPlan GmshMesher::prepare(
       plan.process_args << "-setnumber" << "Mesh.MeshSizeFromCurvature"
                         << QString::number(spec.curvature_points);
     }
-    if (!spec.edge_fractions.empty()) {
+    if (customWorker) {
       QJsonObject pins;
       for (auto i = spec.edge_fractions.begin(); i != spec.edge_fractions.end();
            ++i) {
@@ -908,6 +924,7 @@ MeshJobPlan GmshMesher::prepare(
       QFile job(temp_dir->filePath("pins.json"));
       const auto bytes =
           QJsonDocument(QJsonObject{{"edges", pins},
+                                    {"regionOrders", regionOrders},
                                     {"source", plan.source_path},
                                     {"output", plan.generated_path},
                                     {"options", options},
@@ -985,8 +1002,11 @@ MeshJobOutcome GmshMesher::finalize(
     gmsh::model::mesh::getElements(types, tags, nodes, 3);
     size_t hexes = 0, wedges = 0;
     for (size_t i = 0; i < types.size(); ++i) {
-      const bool brick = types[i] == (spec.elem_order == 1 ? 5 : 12);
-      const bool wedge = types[i] == (spec.elem_order == 1 ? 6 : 13);
+      const bool linear = spec.elem_order == 1 || !spec.region_orders.empty();
+      const bool brick =
+          (linear && types[i] == 5) || (spec.elem_order == 2 && types[i] == 12);
+      const bool wedge =
+          (linear && types[i] == 6) || (spec.elem_order == 2 && types[i] == 13);
       if (!brick && !wedge)
         throw std::runtime_error("扫掠生成了非预期单元，保留原网格");
       (brick ? hexes : wedges) += tags[i].size();

@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04i/E04I.mp4">E04I　带孔件的二次扫掠与孔壁检查</a><small><a href="p0-e04i/index.html" aria-label="E04I 分章播放">分章播放</a></small></span><span><a href="p0-e04h/E04H.mp4">E04H　二次网格的曲边偏差</a><small><a href="p0-e04h/index.html" aria-label="E04H 分章播放">分章播放</a></small></span><span><a href="p0-e04g/E04G.mp4">E04G　工程搬迁与验证集复核</a><small><a href="p0-e04g/index.html" aria-label="E04G 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04j/E04J.mp4">E04J　独立区域混阶划分与几何偏差</a><small><a href="p0-e04j/index.html" aria-label="E04J 分章播放">分章播放</a></small></span><span><a href="p0-e04i/E04I.mp4">E04I　带孔件的二次扫掠与孔壁检查</a><small><a href="p0-e04i/index.html" aria-label="E04I 分章播放">分章播放</a></small></span><span><a href="p0-e04h/E04H.mp4">E04H　二次网格的曲边偏差</a><small><a href="p0-e04h/index.html" aria-label="E04H 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -671,6 +671,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04i/index.html#E04I-01">E04I 00:00.00～01:48.70</a> 在带孔件上分别使用六面体主导及楔形二次扫掠</td>
 <td>按<a href="p0-e04i/verification.md">复测说明</a>核对方向、源面和节点布局，比较三档偏差、孔壁高亮与集合回选。不同单元布局分开记录</td>
 </tr>
+<tr>
+<td>125</td>
+<td>按 <a href="p0-e04j/index.html#E04J-01">E04J 00:00.00～01:59.15</a> 分区指定线性和二次阶次并生成两种混阶网格</td>
+<td>按<a href="p0-e04j/verification.md">复测说明</a>核对混选提示、取消、整件与分区偏差、回选集合。另测共享边界上单侧升阶的处理</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -687,7 +692,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～124 逐行复制</td>
+<td>01～125 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1096,7 +1101,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04h/E04H.mp4">整片播放</a>　<a href="p0-e04h/timeline.json">时间索引</a></small></article><article><span>E04I</span><h2>带孔件的二次扫掠与孔壁检查</h2>
         <small>2 章　·　32 段　·　约 01:49</small>
         <p>六面体主导和楔形扫掠。核对共享面、曲边偏差、超限编号和集合回选。</p><a href="p0-e04i/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04i/E04I.mp4">整片播放</a>　<a href="p0-e04i/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04i/E04I.mp4">整片播放</a>　<a href="p0-e04i/timeline.json">时间索引</a></small></article><article><span>E04J</span><h2>独立区域混阶划分与几何偏差</h2>
+        <small>2 章　·　30 段　·　约 01:59</small>
+        <p>分区指派线性和二次单元，取消统一设置。按整件和区域核对孔壁偏差，回选两区单元集。</p><a href="p0-e04j/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04j/E04J.mp4">整片播放</a>　<a href="p0-e04j/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1383,6 +1391,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04i/index.html">E04I 实录</a> · <a href="p0-e04i/verification.md">复测</a> · <a href="p0-e04i/hex27.json">混合网格</a> · <a href="p0-e04i/wedge18.json">楔形网格</a></td>
 <td>二次扫掠保留 HEX27 与 WEDGE18 的节点。828 个异形单元交界面逐面核对，两个算例各 92 个超限编号与独立复算一致，两次 MCP 只读自测通过。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04j/index.html">E04J 实录</a> · <a href="p0-e04j/verification.md">复测</a> · <a href="p0-e04j/mixed_tet.json">四面体</a> · <a href="p0-e04j/mixed_sweep.json">楔形</a></td>
+<td>独立区域分别指派线性与二次，混选取消保留各区设置，共享边界阻止单侧升阶。按整件和单区复核 1,130 与 184 个超限编号，两次 MCP 只读自测通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -1927,7 +1940,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶及 TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡和不同形状控制组合、切分后的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2252,6 +2265,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributescontrols.htm">网格控制</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm">网格验证</a></td>
 <td>选择六面体主导或楔形扫掠，翻转路径，生成二次网格，检查偏差、高亮及集合。</td>
 <td><a href="p0-e04i/verification.md">E04I 复测</a> · 本机带孔件通过，混阶与双端数值待核</td>
+</tr>
+<tr>
+<td>A50</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributestype.htm">分区单元类型</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm">网格验证</a></td>
+<td>分区指定阶次与分析族，混选后取消，生成混阶网格并核对两区偏差。</td>
+<td><a href="p0-e04j/verification.md">E04J 复测</a> · 本机独立区域通过，共边过渡与双端实测待核</td>
 </tr>
 </tbody>
 </table>

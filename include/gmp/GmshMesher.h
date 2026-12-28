@@ -44,6 +44,8 @@ struct MeshJobSpec {
   double max_estimated_elements = 2000000.0;
   bool chinese_ui = false;
   // Per-job Gmsh attributes from the Mesh module. Never persisted as CAD.
+  // Only populated for mixed orders. Keys refer to original CAD regions.
+  QMap<int, int> region_orders;
   QMap<int, int> edge_divisions;
   QMap<int,QList<double>> edge_fractions; // Interior nodes ordered by arc length.
   // Requested edge points (XYZ and geometric tolerance), verified before

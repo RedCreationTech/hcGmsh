@@ -21,16 +21,19 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool mixedSweep = tour == MeshTour::MixedSweep;
+  const bool mixedOrder = mixedSweep || tour == MeshTour::MixedTet;
   const bool mixed = tour == MeshTour::HexSweep;
   const bool swept = mixed || tour == MeshTour::WedgeSweep;
   const bool quadratic = swept || tour == MeshTour::Quadratic;
   const QString family = mixed ? "HEX27" : swept ? "WEDGE18" : "TET10";
   const bool deviation = tour == MeshTour::Deviation || quadratic;
-  const bool hole =
-      tour == MeshTour::Free || tour == MeshTour::Quality || deviation;
+  const bool hole = mixedOrder || tour == MeshTour::Free ||
+                    tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = reopen      ? "reopen"
+  QString stage = mixedOrder  ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
+                  : reopen    ? "reopen"
                   : swept     ? family.toLower()
                   : deviation ? "deviation"
                   : extended  ? (hole ? "quality" : "seeds")
@@ -54,7 +57,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (reopen      ? "E04G"
+      qInfo().noquote() << (mixedOrder  ? "E04J"
+                            : reopen    ? "E04G"
                             : swept     ? "E04I"
                             : quadratic ? "E04H"
                             : deviation ? "E04F"
@@ -329,17 +333,51 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     qInfo("mesh_ui_e04_reopen PASS");
     return;
   }
+  if (tour == MeshTour::MixedTet) {
+    QFile joined(dir + "/joined.geo");
+    check(joined.open(QIODevice::WriteOnly), "shared face fixture");
+    joined.write(R"(SetFactory("OpenCASCADE");
+Box(1)={0,0,0,30,20,10}; Box(2)={30,0,0,30,20,10};
+v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};
+)");
+    joined.close();
+    check(gmsh_panel_->import_geometry(joined.fileName(), false),
+          "joined fixture");
+    module_tabs_->setCurrentIndex(9);
+    wait();
+    button("mcType");
+    pick(10, 10, 10);
+    done();
+    combo("mcOrder", 1);
+    check(message().contains("共用边界") && !get("mcOK")->isEnabled(),
+          "hanging nodes allowed");
+    button("mcCancel");
+    button("mcType");
+    button("mcAll");
+    done();
+    combo("mcOrder", 1);
+    check(get("mcOK")->isEnabled(), "common order blocked");
+    button("mcCancel");
+    qInfo("E04J PASS incompatible common boundary rejected, common order "
+          "enabled");
+    action_new_->trigger();
+  }
   QFile geo(clip + ".geo");
   check(geo.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture");
   geo.write("SetFactory(\"OpenCASCADE\");\n");
   geo.write(
-      hole ? "Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};\n"
-             "v()=BooleanDifference{Volume{1};Delete;}{Volume{2};Delete;};"
-             "\nPhysical Volume(\"Plate\")={v()};\n"
-           : "Box(1)={0,0,0,30,20,10}; Box(2)={30,0,0,30,20,10};\n"
-             "v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};\n"
-             "Physical Volume(\"Left\")={v(0)}; Physical "
-             "Volume(\"Right\")={v(1)};\n");
+      mixedOrder ? R"(Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};
+v()=BooleanDifference{Volume{1};Delete;}{Volume{2};Delete;};
+w()=Translate{54,0,0}{Duplicata{Volume{v()};}};
+Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
+)"
+      : hole     ? "Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};\n"
+                   "v()=BooleanDifference{Volume{1};Delete;}{Volume{2};Delete;};"
+                   "\nPhysical Volume(\"Plate\")={v()};\n"
+                 : "Box(1)={0,0,0,30,20,10}; Box(2)={30,0,0,30,20,10};\n"
+                   "v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};\n"
+                   "Physical Volume(\"Left\")={v(0)}; Physical "
+                   "Volume(\"Right\")={v(1)};\n");
   geo.close();
   check(gmsh_panel_->import_geometry(geo.fileName(), false),
         "import " + gmsh_panel_->last_import_error());
@@ -371,6 +409,168 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   button("mcApply");
   wait();
   button("mcOK");
+  if (mixedOrder) {
+    mark(mixedSweep ? "全选两个独立区域，选择楔形扫掠"
+                    : "全选两个独立区域，选择自由四面体");
+    button("mcControls");
+    button("mcAll");
+    done();
+    combo("mcShape", mixedSweep ? 3 : 2);
+    button("mcOK");
+    const int high = mixedSweep ? 10 : 64, low = 74 - high;
+    mark(mixedSweep ? "单元类型 → 左区指定二次楔形"
+                    : "单元类型 → 右区指定二次四面体");
+    button("mcType");
+    pick(high, 8, 10);
+    done();
+    combo("mcOrder", 1);
+    check(message().contains(mixedSweep ? "WEDGE18" : "TET10"),
+          "quadratic region");
+    mark("分析族选热传导，确认单区设置");
+    combo("mcFamily", 2);
+    button("mcOK");
+    mark("另一区仍为线性，取消后保留原阶次");
+    button("mcType");
+    pick(low, 8, 10);
+    done();
+    check(message().contains(mixedSweep ? "WEDGE6" : "TET4"), "linear region");
+    button("mcCancel");
+    mark("Shift 加选两区，预览统一阶次，再恢复各区设置");
+    button("mcType");
+    pick(low, 8, 10);
+    pick(high, 8, 10, true);
+    done();
+    auto degree = qobject_cast<QComboBox *>(get("mcOrder"));
+    check(degree->currentIndex() == -1 && degree->count() == 2 &&
+              qobject_cast<QComboBox *>(get("mcFamily"))->currentIndex() ==
+                  -1 &&
+              !get("mcOK")->isEnabled(),
+          "mixed settings overwritten");
+    combo("mcOrder", 0);
+    check(!get("mcOK")->isEnabled(), "missing family accepted");
+    combo("mcFamily", 0);
+    check(get("mcOK")->isEnabled(), "unified type rejected");
+    button("mcCancel");
+    mark("生成部件网格，核对线性和二次单元");
+    button("mcGenerate");
+    button("mcYes");
+    check(viewer_->current_file() == path && viewer_->mesh_grid_ &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "mixed generation");
+    QSet<int> labels[2];
+    auto grid = viewer_->mesh_grid_;
+    auto ids = grid->GetCellData()->GetArray("elem_tag");
+    check(ids, "element labels");
+    for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+      auto cell = grid->GetCell(i);
+      if (cell->GetCellDimension() != 3)
+        continue;
+      bool right = cell->GetPoints()->GetPoint(0)[0] > 50;
+      int q = right != mixedSweep;
+      check(cell->GetCellType() ==
+                (mixedSweep ? (q ? VTK_BIQUADRATIC_QUADRATIC_WEDGE : VTK_WEDGE)
+                            : (q ? VTK_QUADRATIC_TETRA : VTK_TETRA)),
+            "wrong regional order");
+      labels[q].insert(int(ids->GetTuple1(i)));
+    }
+    check(!labels[0].empty() && !labels[1].empty() &&
+              !labels[0].intersects(labels[1]),
+          "missing region");
+    mark("网格验证 → 选择整个部件，只检查几何偏差因子");
+    check(verify(0) == labels[0].size() + labels[1].size(),
+          "mixed part selection");
+    auto tabs = qobject_cast<QTabWidget *>(get("verifyTabs"));
+    auto tab = [&](int i) {
+      auto bar = tabs->tabBar();
+      click(bar, bar->tabRect(i).center());
+    };
+    for (auto box : tabs->currentWidget()->findChildren<QCheckBox *>())
+      if (box->isVisible() && box->isChecked())
+        button(box->objectName());
+    tab(2);
+    button("verifyWarnings");
+    tab(1);
+    button("enableDeviation");
+    auto limit = qobject_cast<QDoubleSpinBox *>(get("verifyDeviation"));
+    auto summary = get("verifySummary");
+    check(qobject_cast<QLabel *>(summary)->text().contains(
+              QString("线性 %1 · 二次 %2")
+                  .arg(labels[0].size())
+                  .arg(labels[1].size())),
+          "missing order counts");
+    QJsonObject results;
+    auto measure = [&](QString name, double value, int zone) {
+      limit->setValue(value);
+      button("verifyHighlight");
+      QStringList hits = viewer_->property("verifyHighlighted").toStringList();
+      int n = summary->property("deviationCount").toInt();
+      int total = summary->property("tested").toInt();
+      int counts[2] = {};
+      for (const auto &hit : hits) {
+        int q = labels[1].contains(hit.toInt());
+        check(labels[q].contains(hit.toInt()) && (zone < 0 || zone == q),
+              "foreign label");
+        ++counts[q];
+      }
+      qInfo() << "E04J measure" << name << n << total << counts[0] << counts[1]
+              << qobject_cast<QLabel *>(summary)->text();
+      check(n > 0 && n <= total &&
+                total == (zone < 0 ? labels[0].size() + labels[1].size()
+                                   : labels[zone].size()) &&
+                summary->property("warnings").toInt() == hits.size(),
+            "regional statistics");
+      check((counts[0] > 0) == (zone != 1 && value < .2) &&
+                (counts[1] > 0) == (zone != 0 && value < .02),
+            "wrong order highlighted");
+      results[name] = QJsonObject{
+          {"elements", total},
+          {"measured", n},
+          {"threshold", value},
+          {"tags", QJsonArray::fromStringList(hits)},
+          {"mean", summary->property("deviationMean").toDouble()},
+          {"worst", summary->property("deviationWorst").toDouble()}};
+      wait(900);
+      return hits;
+    };
+    mark("默认值 0.2，检查两个区域均无超限");
+    measure("default", .2, -1);
+    mark("阈值 0.02，仅线性区域孔壁超限");
+    measure("linearOnly", .02, -1);
+    mark("收紧到 0.000020，保存两区孔壁单元集");
+    button("verifyCreateSet");
+    qobject_cast<QLineEdit *>(get("verifySetName"))->setText("MixedBore");
+    auto hits = measure("both", .00002, -1);
+    for (int q : {1, 0}) {
+      mark(q ? "重新选择二次区域，单独核对曲边偏差"
+             : "重新选择线性区域，单独核对直边偏差");
+      button("verifyReselect");
+      combo("verifyScope", 1);
+      pick(q ? high : low, 8, 10);
+      done();
+      measure(q ? "quadratic" : "linear", .00002, q);
+    }
+    mark("关闭验证，从已保存集合回选两区孔壁");
+    button("verifyDismiss");
+    button("verifySavedSets");
+    check(viewer_->property("verifyHighlighted").toStringList() == hits,
+          "mixed set recall");
+    wait(980);
+    button("verifyDismiss");
+    check(!viewer_->mapper_->GetScalarVisibility() &&
+              !viewer_->findChild<QWidget *>("viewerArrays"),
+          "legacy view");
+    QFile proof(clip + ".json");
+    check(proof.open(QIODevice::WriteOnly) &&
+              proof.write(QJsonDocument(results).toJson()) > 0,
+          "mixed proof");
+    proof.close();
+    mcp();
+    qInfo("E04J PASS %s linear=%d quadratic=%d mixed labels=%d",
+          qPrintable(stage), int(labels[0].size()), int(labels[1].size()),
+          int(hits.size()));
+    qInfo("mesh_ui_e04_%s PASS", qPrintable(stage));
+    return;
+  }
   if (!hole) {
     mark("选择左段长边，中键完成，按数量播种");
     button("mcEdgeSeed");

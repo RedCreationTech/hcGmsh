@@ -1,0 +1,21 @@
+mesh_ui_e04_mixed_tet
+E04J PASS incompatible common boundary rejected, common order enabled
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04J PASS mixed_tet linear=4160 quadratic=4049 mixed labels=1130
+mesh_ui_e04_mixed_tet PASS
+mesh_ui_e04_mixed_sweep
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04J PASS mixed_sweep linear=1956 quadratic=1956 mixed labels=184
+mesh_ui_e04_mixed_sweep PASS
+mixed_tet default: 5588/8209, 0 hits, mean=0.00312647843587, worst=0.03901162455
+mixed_tet linearOnly: 5588/8209, 499 hits, mean=0.00312647843587, worst=0.03901162455
+mixed_tet both: 5588/8209, 1130 hits, mean=0.00312647843587, worst=0.03901162455
+mixed_tet linear: 2802/4160, 718 hits, mean=0.00622896216033, worst=0.03901162455
+mixed_tet quadratic: 2786/4049, 412 hits, mean=6.1771451613e-06, worst=6.77088534979e-05
+E04J PASS mixed_tet region orders, physical groups, statistics and all labels
+mixed_sweep default: 2528/3912, 0 hits, mean=0.001246098963, worst=0.0342009369603
+mixed_sweep linearOnly: 2528/3912, 92 hits, mean=0.001246098963, worst=0.0342009369603
+mixed_sweep both: 2528/3912, 184 hits, mean=0.001246098963, worst=0.0342009369603
+mixed_sweep linear: 1264/1956, 92 hits, mean=0.00248930870281, worst=0.0342009369603
+mixed_sweep quadratic: 1264/1956, 92 hits, mean=2.88922319853e-06, worst=3.96954143808e-05
+E04J PASS mixed_sweep region orders, physical groups, statistics and all labels

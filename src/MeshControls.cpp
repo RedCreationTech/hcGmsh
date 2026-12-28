@@ -9,6 +9,7 @@
 #include <QtWidgets>
 #include <vtkActor.h>
 #include <vtkCamera.h>
+#include <vtkContourTriangulator.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -65,6 +66,64 @@ class MeshControls final : public QObject {
   VtkViewer *v;
   GmshPanel *panel;
   Geometry g;
+  QMap<int, QList<QList<Point>>> trimmed;
+  // The four-corner shortcut cannot describe a plate with a bore. Triangulate
+  // its planar contours once and use the same triangles for drawing and hits.
+  void buildTrimmedFaces() {
+    trimmed.clear();
+    for (int f : g.faces.keys()) {
+      if (g.surfaces[f] != "Plane" || !g.faceLoop(f).isEmpty())
+        continue;
+      vtkNew<vtkPolyData> contours;
+      vtkNew<vtkPoints> points;
+      vtkNew<vtkCellArray> lines;
+      QMap<int, vtkIdType> vertices;
+      for (int id : g.faces[f]) {
+        const auto &edge = g.edges[id];
+        vtkIdType last = -1;
+        for (int i = 0; i < edge.points.size(); ++i) {
+          const auto pt = edge.points[i];
+          int vertex = 0;
+          if ((i == 0 || i + 1 == edge.points.size()) && !edge.ends.empty())
+            vertex = *std::min_element(
+                edge.ends.cbegin(), edge.ends.cend(), [&](int a, int b) {
+                  return (pt - g.vertices[a]).lengthSquared() <
+                         (pt - g.vertices[b]).lengthSquared();
+                });
+          vtkIdType next = vertices.value(vertex, -1);
+          if (next < 0) {
+            next = points->InsertNextPoint(pt.x(), pt.y(), pt.z());
+            if (vertex)
+              vertices[vertex] = next;
+          }
+          if (last >= 0 && last != next) {
+            vtkIdType pair[] = {last, next};
+            lines->InsertNextCell(2, pair);
+          }
+          last = next;
+        }
+      }
+      contours->SetPoints(points);
+      contours->SetLines(lines);
+      vtkNew<vtkContourTriangulator> fill;
+      fill->SetInputData(contours);
+      fill->Update();
+      if (fill->GetTriangulationError())
+        continue;
+      auto triangles = fill->GetOutput()->GetPolys();
+      vtkIdType n;
+      const vtkIdType *ids;
+      triangles->InitTraversal();
+      while (triangles->GetNextCell(n, ids)) {
+        QList<Point> polygon;
+        for (int k = 0; k < n; ++k) {
+          auto xyz = points->GetPoint(ids[k]);
+          polygon << Point(xyz[0], xyz[1], xyz[2]);
+        }
+        trimmed[f].append(polygon);
+      }
+    }
+  }
   Settings saved, draft;
   QString identity;
   bool configured = false, preview = false;
@@ -189,7 +248,35 @@ class MeshControls final : public QObject {
       if (next.restore(assignments().value(next.key).toObject(), saved))
         configured = true;
     }
+    const bool changed = next.key != g.key;
     g = std::move(next);
+    if (changed)
+      buildTrimmedFaces();
+  }
+  QString orderConflict(const Settings &settings) const {
+    // Elevating only one side of a common edge would leave hanging nodes.
+    QMap<int, int> edgeOwner, faceOwner;
+    for (int r : g.regions.keys()) {
+      const int degree = settings.orders.value(r, 1);
+      auto conflict = [&](QMap<int, int> &owners, int id) -> QString {
+        const int other = owners.value(id, r);
+        if (settings.orders.value(other, 1) != degree)
+          return QString("区域 %1 与 %2 "
+                         "共用边界。请同时选择相邻区域，指定相同阶次，避免悬空"
+                         "节点。")
+              .arg(other)
+              .arg(r);
+        owners[id] = r;
+        return {};
+      };
+      for (int f : g.regions[r])
+        if (auto problem = conflict(faceOwner, f); !problem.isEmpty())
+          return problem;
+      for (int e : g.regionEdges(r))
+        if (auto problem = conflict(edgeOwner, e); !problem.isEmpty())
+          return problem;
+    }
+    return {};
   }
   void attributes(MeshJobSpec &spec) {
     generatedFree = false;
@@ -215,15 +302,23 @@ class MeshControls final : public QObject {
     const bool sweep = layered(firstShape);
     const bool mapped = !sweep && saved.methods.first() != 2;
     spec.elem_order = saved.orders.value(g.regions.firstKey(), 1);
+    if (auto problem = orderConflict(saved); !problem.isEmpty())
+      throw std::runtime_error(problem.toStdString());
+    QMap<int, int> orders;
+    for (int r : g.regions.keys())
+      orders[r] = saved.orders.value(r, 1);
+    if (orders.values().contains(1) && orders.values().contains(2)) {
+      spec.region_orders = orders;
+      spec.elem_order = 2;
+    }
     spec.topology_mode = mapped ? 2 : 1;
     spec.configured_dim = g.dim;
     spec.mesh_size = saved.size;
     double estimate = 0;
     for (int r : g.regions.keys()) {
-      if (shapeFor(r, saved) != firstShape ||
-          saved.orders.value(r, 1) != spec.elem_order)
+      if (shapeFor(r, saved) != firstShape)
         throw std::runtime_error(
-            "当前生成器要求同一部件各区形状和阶次一致，请重新选择全部区域。");
+            "当前生成器要求同一部件各区形状一致，请重新选择全部区域。");
       if (sweep) {
         const auto path = saved.paths.value(r);
         auto route = g.extrusion(r, path.edge);
@@ -353,6 +448,8 @@ class MeshControls final : public QObject {
       for (int id : g.faceLoop(f))
         pts << g.vertices[id];
       shell.add(pts, shell.polys);
+      for (const auto &triangle : trimmed.value(f))
+        shell.add(triangle, shell.polys);
     }
     QMap<int, int> counts;
     QSet<int> failures;
@@ -536,7 +633,17 @@ class MeshControls final : public QObject {
         QPolygonF polygon;
         for (int vtx : g.faceLoop(f))
           polygon << screen(g.vertices[vtx]);
-        if (polygon.containsPoint(p, Qt::OddEvenFill)) {
+        bool hit = polygon.containsPoint(p, Qt::OddEvenFill);
+        for (const auto &triangle : trimmed.value(f)) {
+          polygon.clear();
+          for (auto pt : triangle)
+            polygon << screen(pt);
+          if (polygon.containsPoint(p, Qt::OddEvenFill)) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) {
           auto c = g.faceCenters[f];
           scene->SetWorldPoint(c.x(), c.y(), c.z(), 1);
           scene->WorldToDisplay();
@@ -1312,11 +1419,24 @@ class MeshControls final : public QObject {
     grid->addRow("单元库", lib);
     order = combo("mcOrder", {"线性", "二次"});
     grid->addRow("几何阶次", order);
-    order->setCurrentIndex(saved.orders.value(*selected.begin(), 1) - 1);
+    const int initialOrder = saved.orders.value(*selected.begin(), 1);
+    const bool mixed =
+        std::any_of(selected.cbegin(), selected.cend(), [&](int r) {
+          return saved.orders.value(r, 1) != initialOrder;
+        });
+    order->setPlaceholderText("多个阶次");
+    order->setCurrentIndex(mixed ? -1 : initialOrder - 1);
     auto family = combo("mcFamily", {"三维应力", "平面应力", "热传导"});
-    auto currentFamily = saved.families.value(*selected.begin(), -1);
-    family->setCurrentIndex(currentFamily < 0 ? (g.dim == 3 ? 0 : 1)
-                                              : currentFamily);
+    auto familyOf = [&](int r) {
+      const int value = saved.families.value(r, -1);
+      return value < 0 ? (g.dim == 3 ? 0 : 1) : value;
+    };
+    const int currentFamily = familyOf(*selected.begin());
+    const bool mixedFamily =
+        std::any_of(selected.cbegin(), selected.cend(),
+                    [&](int r) { return familyOf(r) != currentFamily; });
+    family->setPlaceholderText("多个分析族");
+    family->setCurrentIndex(mixedFamily ? -1 : currentFamily);
     enableItem(family, 0, g.dim == 3, "需要体区域");
     enableItem(family, 1, g.dim == 2, "需要面区域");
     family->setObjectName("mcFamily");
@@ -1349,6 +1469,11 @@ class MeshControls final : public QObject {
     auto update = [this, tabs, family, currentShape] {
       int idx = tabs->currentIndex();
       int degree = order->currentIndex() + 1;
+      if (degree == 0 || family->currentIndex() < 0) {
+        note("各区设置不同。请选择统一的几何阶次和分析族，或取消以保留原设置。",
+             false);
+        return;
+      }
       for (int r : selected) {
         if (shapeFor(r, draft) != currentShape) {
           note("所选区域形状不同，请按相同形状分别选择", false);
@@ -1356,6 +1481,10 @@ class MeshControls final : public QObject {
         }
         draft.orders[r] = degree;
         draft.families[r] = family->currentIndex();
+      }
+      if (auto problem = orderConflict(draft); !problem.isEmpty()) {
+        note(problem, false);
+        return;
       }
       const char *names[][2] = {{"HEX8", "HEX27"},
                                 {"WEDGE6", "WEDGE18"},
