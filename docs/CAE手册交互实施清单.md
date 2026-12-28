@@ -72,6 +72,7 @@
 | A66 | P1 [按角度与特征边扩选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 比较接缝峰值两侧的阈值，点选两个实例的重合段及外露段。 | [E04Y 复测](p0-e04y/verification.md) · 二次曲面的转角上界细分与局部重合提示为本项目实现。双端待核 |
 | A67 | P1 [逐个确认候选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) | 关闭最近优先，悬停及单击混阶特征边，前后切换后确定或按中键，检查放弃与换角度。 | [E04Z 复测](p0-e04z/verification.md) · 窄缝投影和三点载荷输入通过。像素容差为本项目实现，双端待核 |
 | A68 | P1 [逐个确认候选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) | 透视下按特征边取前层、轮选投影重合和交叉边，核对原节点与插值位置。 | [E04AA 复测](p0-e04aa/verification.md) · 两条弧边、四层交叉、缩放复选和载荷输入通过。细分与像素范围为项目实现，双端待核 |
+| A69 | P1 [前方优先与位置筛选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfiltersposition.htm) | 前层弧边只有部分可见，限制范围后轮选并核对原边节点。 | [E04AB 复测](p0-e04ab/verification.md) · 十二层、四层及近远裁剪通过。相机与裁剪参数由巡览设置，双端待核 |
 
 ## 后续核验范围
 

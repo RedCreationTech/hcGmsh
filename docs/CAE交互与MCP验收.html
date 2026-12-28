@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04aa/E04AA.mp4">E04AA　透视曲边与交叉</a><small><a href="p0-e04aa/index.html" aria-label="E04AA 分章播放">分章播放</a></small></span><span><a href="p0-e04z/E04Z.mp4">E04Z　混阶特征边轮选</a><small><a href="p0-e04z/index.html" aria-label="E04Z 分章播放">分章播放</a></small></span><span><a href="p0-e04y/E04Y.mp4">E04Y　曲面峰值与局部重合</a><small><a href="p0-e04y/index.html" aria-label="E04Y 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04ab/E04AB.mp4">E04AB　裁剪弧段与十二层轮选</a><small><a href="p0-e04ab/index.html" aria-label="E04AB 分章播放">分章播放</a></small></span><span><a href="p0-e04aa/E04AA.mp4">E04AA　透视曲边与交叉</a><small><a href="p0-e04aa/index.html" aria-label="E04AA 分章播放">分章播放</a></small></span><span><a href="p0-e04z/E04Z.mp4">E04Z　混阶特征边轮选</a><small><a href="p0-e04z/index.html" aria-label="E04Z 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -766,6 +766,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04aa/index.html#E04AA-01">E04AA 00:00.00～00:58.30</a> 设置相同透视视角，点击两条弧线的重合处和四层交点。</td>
 <td>对照<a href="p0-e04aa/verification.md">视角及候选表</a>记录默认命中、前后顺序、缩放和旧折线拒选。Windows 另验后层三个点源、重开和只读 MCP。</td>
 </tr>
+<tr>
+<td>144</td>
+<td>按 <a href="p0-e04ab/index.html#E04AB-01">E04AB 00:00.00～00:56.80</a> 设置透视相机和前后裁剪面，点击前层可见弧段与交点。</td>
+<td>对照<a href="p0-e04ab/verification.md">深度表</a>核对十二层及四层的首尾轮选、范围外未命中和中键确认。Windows 另验三个点源、重开和只读 MCP。无法匹配视角或裁剪时记录差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -782,7 +787,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～143 逐行复制</td>
+<td>01～144 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1248,7 +1253,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04z/E04Z.mp4">整片播放</a>　<a href="p0-e04z/timeline.json">时间索引</a></small></article><article><span>E04AA</span><h2>透视曲边与交叉</h2>
         <small>1 章　·　19 段　·　约 00:58</small>
         <p>前后两条弧边沿视线重合，另有两条斜边穿过下方交点。核对深度顺序和真实受力节点。</p><a href="p0-e04aa/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04aa/E04AA.mp4">整片播放</a>　<a href="p0-e04aa/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04aa/E04AA.mp4">整片播放</a>　<a href="p0-e04aa/timeline.json">时间索引</a></small></article><article><span>E04AB</span><h2>裁剪弧段与十二层轮选</h2>
+        <small>1 章　·　18 段　·　约 00:57</small>
+        <p>点击穿过相机平面的可见弧段，改变裁剪范围，核对十二层与四层候选、原边节点和集中力。</p><a href="p0-e04ab/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04ab/E04AB.mp4">整片播放</a>　<a href="p0-e04ab/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1625,6 +1633,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04aa/index.html">E04AA 实录</a> · <a href="p0-e04aa/verification.md">复测</a> · <a href="p0-e04aa/perspective.msh">网格</a> · <a href="p0-e04aa/perspective.i">输入</a></td>
 <td>透视下修复弧线误选第三层。两条曲边和两条斜边按深度轮选，限定区域后排除原折线。真实节点 26、27、34 合计 −24 N，重开及 MCP 只读通过。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04ab/index.html">E04AB 实录</a> · <a href="p0-e04ab/verification.md">复测</a> · <a href="p0-e04ab/clipping.msh">网格</a> · <a href="p0-e04ab/clipping.i">输入</a></td>
+<td>修复曲边穿过相机平面时整边漏选。十二层交点收窄到四层后仍可正反轮选。两端在裁剪范围外时可点弧段，保留原边节点。右侧三点合计 −24 N，重开及 MCP 只读通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -2174,7 +2187,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、高于二次的曲面转角极值、其他非流形分叉、近裁剪和更密集交叉的消歧、大网格曲面细分精度、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、高于二次的曲面转角极值、其他非流形分叉、同一条曲边多次进出裁剪范围及近共面交叉的消歧、大网格曲面细分精度、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2613,6 +2626,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm">逐个确认候选</a></td>
 <td>透视下按特征边取前层、轮选投影重合和交叉边，核对原节点与插值位置。</td>
 <td><a href="p0-e04aa/verification.md">E04AA 复测</a> · 两条弧边、四层交叉、缩放复选和载荷输入通过。细分与像素范围为项目实现，双端待核</td>
+</tr>
+<tr>
+<td>A69</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfiltersposition.htm">前方优先与位置筛选</a></td>
+<td>前层弧边只有部分可见，限制范围后轮选并核对原边节点。</td>
+<td><a href="p0-e04ab/verification.md">E04AB 复测</a> · 十二层、四层及近远裁剪通过。相机与裁剪参数由巡览设置，双端待核</td>
 </tr>
 </tbody>
 </table>

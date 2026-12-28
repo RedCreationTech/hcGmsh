@@ -1,0 +1,15 @@
+cae_ui_e04_clipping
+E04AB PASS clipping crossing eye, 12 and 4 candidates, element IDs 1 12 5
+E04AB PASS near and far excluded, 6 7 14 vs 226 227 234, RIGHT.BODY 26 27 34 -24 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 1
+cae_ui_e04_clipping PASS
+E04AB PASS clipping range 3 5 front to back [1]
+E04AB PASS clipping range 1 32 front to back [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+E04AB PASS clipping range 7.5 14.5 front to back [2, 3, 4, 5]
+E04AB PASS clipping range 7.5 8.5 front to back [2]
+E04AB PASS RIGHT.BODY 26 27 34 CF3 total -24 N (input only)
+cae_ui_e04_perspective
+E04AA PASS perspective two curves, four crossings, element IDs 1 2 4 and zoom
+E04AA PASS nodes 6 7 14 vs 26 27 34, crossings 66 67 74 vs 46 47 54, old chord excluded, RIGHT.BODY -24 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+cae_ui_e04_perspective PASS

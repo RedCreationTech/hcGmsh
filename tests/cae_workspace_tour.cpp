@@ -168,7 +168,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "curved_fan",
                               "partial_rims",
                               "mixed_rims",
-                              "perspective"}[scenario],
+                              "perspective",
+                              "clipping"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -200,7 +201,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 102   ? "E04AA"
+      qInfo().noquote() << (scenario == 103   ? "E04AB"
+                            : scenario == 102 ? "E04AA"
                             : scenario == 101 ? "E04Z"
                             : scenario == 100 ? "E04Y"
                             : scenario == 99  ? "E04X"
@@ -468,7 +470,7 @@ $EndElements
       add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
     model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
   } else if (scenario != 98 && scenario != 99 && scenario != 100 &&
-             scenario != 101 && scenario != 102) {
+             scenario != 101 && scenario != 102 && scenario != 103) {
     viewer_->set_mesh_file(mesh);
     upsert_mesh_item(mesh);
     moose_panel_->set_mesh_path(mesh);
@@ -11553,7 +11555,7 @@ $EndElements
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
       scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45 ||
       scenario == 98 || scenario == 99 || scenario == 100 || scenario == 101 ||
-      scenario == 102) {
+      scenario == 102 || scenario == 103) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -11565,7 +11567,8 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
-    const bool perspective = scenario == 102;
+    const bool clipped = scenario == 103;
+    const bool perspective = scenario == 102 || clipped;
     const bool mixed = scenario == 101;
     const bool partial = scenario == 100;
     const bool curved = scenario == 99 || partial || mixed || perspective;
@@ -11574,25 +11577,31 @@ $EndElements
       const bool hex20 = scenario == 27 || features;
       const bool quadratic = scenario == 26 || hex20;
       if (curved) {
-        mark(perspective ? "导入四层二次六面体，两条弧边和两条斜边"
-             : mixed     ? "导入一次与二次六面体，两个实例隔一条窄缝"
-             : partial   ? "导入两个实例，左侧一条长边，右侧两条短边"
-                         : "导入曲面主体和翼块，两个实例各四个二次六面体");
-        importDeck(src, perspective ? "e04-perspective.inp"
-                        : mixed     ? "e04-mixed-rims.inp"
-                        : partial   ? "e04-partial-rims.inp"
-                                    : "e04-curved-fan.inp");
+        mark(clipped       ? "导入十二层二次六面体，前层弧边穿过相机平面"
+             : perspective ? "导入四层二次六面体，两条弧边和两条斜边"
+             : mixed       ? "导入一次与二次六面体，两个实例隔一条窄缝"
+             : partial     ? "导入两个实例，左侧一条长边，右侧两条短边"
+                           : "导入曲面主体和翼块，两个实例各四个二次六面体");
+        importDeck(src, clipped       ? "e04-clipping.inp"
+                        : perspective ? "e04-perspective.inp"
+                        : mixed       ? "e04-mixed-rims.inp"
+                        : partial     ? "e04-partial-rims.inp"
+                                      : "e04-curved-fan.inp");
         select("inpModelE", 2);
         button("inpModelOk");
         wait(1120);
         auto grid = viewer_->mesh_grid_;
-        check(grid && grid->GetNumberOfPoints() == (perspective ? 80
-                                                    : mixed     ? 28
-                                                    : partial   ? 64
-                                                                : 122),
+        check(grid && grid->GetNumberOfPoints() == (clipped       ? 240
+                                                    : perspective ? 80
+                                                    : mixed       ? 28
+                                                    : partial     ? 64
+                                                                  : 122),
               "curved import");
         QStringList required{"LEFT.BODY", "RIGHT.BODY"};
-        if (perspective)
+        if (clipped) {
+          for (int i = 3; i <= 12; ++i)
+            required << QString("LAYER%1.BODY").arg(i);
+        } else if (perspective)
           required << "CROSSA.BODY" << "CROSSB.BODY";
         else if (!partial && !mixed)
           required << "LEFT.WING" << "RIGHT.WING";
@@ -11698,12 +11707,19 @@ $EndElements
         spin->setValue(value);
         wait(540);
       };
+      auto clipRange = [&](double front, double rear) {
+        viewer_->renderer_->GetActiveCamera()->SetClippingRange(front, rear);
+        viewer_->render_window_->Render();
+        wait(500);
+      };
+      auto stackPoint = [&] { return topPoint(.53125, -.5); };
       if (features) {
-        mark(perspective ? "切换透视相机，观察两条投影重合的弧边"
-             : mixed     ? "网格验证，顶视图检查前后两层特征边"
-             : partial   ? "顶视图，检查两采样点之间的最大转角"
-             : curved    ? "顶视图，检查中点相切的曲面接缝"
-                         : "网格验证 → 单元面，按角度选择顶层四个单元");
+        mark(clipped       ? "切换透视视图，用裁剪面限定可选范围"
+             : perspective ? "切换透视相机，观察两条投影重合的弧边"
+             : mixed       ? "网格验证，顶视图检查前后两层特征边"
+             : partial     ? "顶视图，检查两采样点之间的最大转角"
+             : curved      ? "顶视图，检查中点相切的曲面接缝"
+                           : "网格验证 → 单元面，按角度选择顶层四个单元");
         module(9);
         button("stageTool_top");
         button("stageTool_fit");
@@ -11724,7 +11740,50 @@ $EndElements
         };
         select("verifyScope", 4);
         select("verifyPickMethod", 1);
-        if (perspective) {
+        if (clipped) {
+          auto view = viewer_->vtk_widget_;
+          auto hint = [&] {
+            return qobject_cast<QLabel *>(get("verifyEdgeHint"))->text();
+          };
+          mark("仅显示深度三到五，点选中间可见的弧段");
+          select("verifyScope", 5);
+          select("verifyPickMethod", 1);
+          limit("verifyPickAngle", 5);
+          clipRange(3, 5);
+          click(view, stackPoint());
+          tested({"1"});
+          mark("关闭最近优先，放宽裁剪范围，交点出现十二项");
+          button("verifyClosest");
+          clipRange(1, 32);
+          click(view, stackPoint());
+          check(hint().contains("1 / 12") && hint().contains("节点 6 7 14"),
+                "front " + hint());
+          mark("上一项绕回最深层，核对节点编号");
+          button("verifyPrevious");
+          check(hint().contains("12 / 12") &&
+                    hint().contains("节点 226 227 234"),
+                "last " + hint());
+          mark("下一项回到首层，再反选末层确认单元十二");
+          button("verifyNext");
+          check(hint().contains("1 / 12"), "wrap " + hint());
+          button("verifyPrevious");
+          button("verifyAccept");
+          tested({"12"});
+          mark("只看深度七点五到十四点五，交点剩四项");
+          clipRange(7.5, 14.5);
+          click(view, stackPoint());
+          check(hint().contains("1 / 4") && hint().contains("节点 26 27 34"),
+                "short " + hint());
+          mark("反向轮选，确认裁剪范围内最后一个单元");
+          button("verifyPrevious");
+          check(hint().contains("4 / 4") && hint().contains("节点 86 87 94"),
+                "fourth " + hint());
+          button("verifyAccept");
+          tested({"5"});
+          button("verifyCancel");
+          qInfo() << "E04AB PASS clipping crossing eye, 12 and 4 candidates, "
+                     "element IDs 1 12 5";
+        } else if (perspective) {
           auto view = viewer_->vtk_widget_;
           auto arc = [&] { return topPoint(.90625, .5); };
           auto crossing = [&] { return topPoint(.90625, -.5); };
@@ -12051,7 +12110,47 @@ $EndElements
                 "region default " + region->currentText());
           setView();
           QString rim;
-          if (perspective) {
+          if (clipped) {
+            auto hint = [&] {
+              return qobject_cast<QLabel *>(get("loadEdgeHint"))->text();
+            };
+            mark("集中力点选可见弧段，保留原边三个节点");
+            select("loadPickMethod", 2);
+            limit("loadPickAngle", 5);
+            clipRange(3, 5);
+            pick(stackPoint());
+            expect("6 7 14");
+            mark("点击近裁剪面外的弧线，原选集不变");
+            pick(topPoint(1.25, 0));
+            check(message().contains("未命中"), "near " + message());
+            expect("6 7 14");
+            mark("点击远裁剪面外的弧线，原选集不变");
+            pick(topPoint(1. / 6, -2. / 3));
+            check(message().contains("未命中"), "far " + message());
+            expect("6 7 14");
+            mark("放宽范围，关闭最近优先，反向切到第十二层");
+            button("loadNodeClosest");
+            clipRange(1, 32);
+            pick(stackPoint());
+            button("loadNodePrevious");
+            check(hint().contains("LAYER12.BODY") && hint().contains("12 / 12"),
+                  "last " + hint());
+            button("loadNodeAccept");
+            expect("226 227 234");
+            mark("只看四层，中键确认最前面的右侧实例");
+            clipRange(7.5, 14.5);
+            pick(stackPoint());
+            check(hint().contains("RIGHT.BODY") && hint().contains("1 / 4"),
+                  "near " + hint());
+            done();
+            expect("26 27 34");
+            mark("限定右侧实例，重新拾取真实节点");
+            choose("RIGHT.BODY");
+            expect("");
+            clipRange(7.5, 8.5);
+            pick(stackPoint());
+            rim = "26 27 34";
+          } else if (perspective) {
             auto arc = [&] { return topPoint(.90625, .5); };
             auto cross = [&] { return topPoint(.90625, -.5); };
             auto hint = [&] {
@@ -12260,7 +12359,9 @@ $EndElements
                       loads.loads.count("value = -8") == labels.size(),
                   "point sources " + loads.errors.join(",") + loads.loads);
             const QStringList positions =
-                perspective
+                clipped
+                    ? QStringList{"1.0625 -2 -2", "1.0625 2 -2", "1.0625 0 -2"}
+                : perspective
                     ? QStringList{"0.375 -1.5 0", "0.375 1.5 0", "1.6875 0 0"}
                 : mixed   ? QStringList{"1.00390625 0 1.5", "1.00390625 2 1.5",
                                         "1.00390625 1 1.5"}
@@ -12302,7 +12403,10 @@ $EndElements
           wait(980);
           button("caeCancel");
           button("caeClose");
-          if (perspective)
+          if (clipped)
+            qInfo() << "E04AB PASS near and far excluded, 6 7 14 vs 226 227 "
+                       "234, RIGHT.BODY 26 27 34 -24 N and reload";
+          else if (perspective)
             qInfo()
                 << "E04AA PASS nodes 6 7 14 vs 26 27 34, crossings 66 67 74 vs "
                    "46 47 54, old chord excluded, RIGHT.BODY -24 N and reload";
@@ -12323,10 +12427,11 @@ $EndElements
           button("caeExchange");
           checkBridge();
           button("caeClose");
-          qInfo("%s", perspective ? "cae_ui_e04_perspective PASS"
-                      : mixed     ? "cae_ui_e04_mixed_rims PASS"
-                      : partial   ? "cae_ui_e04_partial_rims PASS"
-                                  : "cae_ui_e04_curved_fan PASS");
+          qInfo("%s", clipped       ? "cae_ui_e04_clipping PASS"
+                      : perspective ? "cae_ui_e04_perspective PASS"
+                      : mixed       ? "cae_ui_e04_mixed_rims PASS"
+                      : partial     ? "cae_ui_e04_partial_rims PASS"
+                                    : "cae_ui_e04_curved_fan PASS");
           return;
         }
         if (features) {

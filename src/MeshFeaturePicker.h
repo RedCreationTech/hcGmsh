@@ -4,6 +4,8 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPointer>
+#include <array>
+#include <cmath>
 #include <vtkCamera.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPointData.h>
@@ -14,18 +16,47 @@ namespace gmp {
 // Unlike a cell pick, cycling needs all ridges under the cursor, including
 // occluded ones. Keep this preview separate from the committed selection.
 class MeshFeaturePicker {
+  // Clip each displayed chord before dividing by w. A curved edge can
+  // leave and re-enter the frustum, even across the camera plane.
+  using Clip = std::array<double, 4>;
+  static bool visibleInterval(const Clip &a, const Clip &b, double &lo,
+                              double &hi) {
+    lo = 0;
+    hi = 1;
+    auto cut = [&](double x, double y) {
+      if (!std::isfinite(x) || !std::isfinite(y))
+        return false;
+      if (x < 0 && y < 0)
+        return false;
+      if (x < 0)
+        lo = std::max(lo, x / (x - y));
+      if (y < 0)
+        hi = std::min(hi, x / (x - y));
+      return lo < hi;
+    };
+    // Composite projection requested with NDC depth range [0,1].
+    for (int axis = 0; axis < 2; ++axis)
+      if (!cut(a[3] + a[axis], b[3] + b[axis]) ||
+          !cut(a[3] - a[axis], b[3] - b[axis]))
+        return false;
+    return cut(a[2], b[2]) && cut(a[3] - a[2], b[3] - b[2]);
+  }
+  struct Trace {
+    QList<QLineF> chords;
+    QPolygonF markers;
+  };
   struct Pick {
     int edge;
     vtkIdType cell;
     QList<vtkIdType> nodes;
     QStringList labels;
-    QPolygonF line;
+    Trace line;
     QPointF closestPoint;
     double depth, distance2, parameter = 0;
   };
   struct Overlay : QWidget {
     QLabel *hint;
-    QList<QPolygonF> lines;
+    QList<Trace> lines;
     Overlay(QWidget *view, const QString &name)
         : QWidget(view), hint(new QLabel(this)) {
       setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -38,14 +69,12 @@ class MeshFeaturePicker {
       p.setRenderHint(QPainter::Antialiasing);
       for (const auto &line : lines) {
         p.setPen(QPen(QColor("#173452"), 6));
-        p.drawPolyline(line);
+        p.drawLines(line.chords);
         p.setPen(QPen(QColor("#ffbf24"), 3));
-        p.drawPolyline(line);
+        p.drawLines(line.chords);
         p.setBrush(Qt::white);
-        p.drawEllipse(line.first(), 4, 4);
-        if (line.size() > 2)
-          p.drawEllipse(line.at(line.size() / 2), 4, 4);
-        p.drawEllipse(line.last(), 4, 4);
+        for (const auto &point : line.markers)
+          p.drawEllipse(point, 4, 4);
       }
     }
   };
@@ -143,45 +172,60 @@ public:
                {},      {},
                0,       radius * radius};
       bool found = false;
-      double previous = 0, previousW = 0;
       MeshSurfaceSelection::Arc arc(mesh, e.nodes);
       const int count = graph.segments(arc, e.nodes);
-      hit.line.reserve(count + 1);
-      for (int j = 0; j <= count; ++j) {
+      auto project = [&](int j) {
         const auto sample = arc.point(double(j) / count);
-        double p[] = {sample.v[0], sample.v[1], sample.v[2], 1.}, clip[4];
-        matrix->MultiplyPoint(p, clip);
-        if (clip[3] <= 0) {
-          found = false;
-          break;
-        }
-        const QPointF b((1 + clip[0] / clip[3]) * size.width() * .5,
-                        (1 - clip[1] / clip[3]) * size.height() * .5);
-        const double depth = clip[2] / clip[3];
-        if (j) {
-          QPointF a = hit.line.last(), d = b - a;
-          double dd = QPointF::dotProduct(d, d);
-          if (dd > 1.e-8) {
-            double t = std::clamp(QPointF::dotProduct(pos - a, d) / dd, 0., 1.);
-            auto nearPoint = a + t * d, delta = pos - nearPoint;
-            double dist = QPointF::dotProduct(delta, delta);
-            double z = previous + t * (depth - previous);
-            if (dist <= hit.distance2 && z >= 0 && z <= 1) {
-              found = true;
-              hit.closestPoint = nearPoint;
-              hit.distance2 = dist;
-              hit.depth = z;
-              // Depth after division is affine on screen. Recover the
-              // original edge parameter with perspective-correct weights.
-              const double u =
-                  t * previousW / ((1 - t) * clip[3] + t * previousW);
-              hit.parameter = (j - 1 + u) / count;
-            }
-          }
-        }
-        previous = depth;
-        previousW = clip[3];
-        hit.line << b;
+        double p[] = {sample.v[0], sample.v[1], sample.v[2], 1.};
+        Clip q;
+        matrix->MultiplyPoint(p, q.data());
+        return q;
+      };
+      auto pixel = [&](const Clip &p) {
+        return QPointF((1 + p[0] / p[3]) * size.width() * .5,
+                       (1 - p[1] / p[3]) * size.height() * .5);
+      };
+      Clip end = project(0);
+      for (int j = 1; j <= count; ++j) {
+        const Clip start = end;
+        end = project(j);
+        double lo, hi;
+        if (!visibleInterval(start, end, lo, hi))
+          continue;
+        auto interpolate = [&](double t) {
+          Clip p;
+          for (int n = 0; n < 4; ++n)
+            p[n] = (1 - t) * start[n] + t * end[n];
+          return p;
+        };
+        auto left = interpolate(lo), right = interpolate(hi);
+        if (left[3] <= 0 || right[3] <= 0)
+          continue;
+        QPointF a = pixel(left), b = pixel(right), d = b - a;
+        hit.line.chords.append(QLineF(a, b));
+        // A clipping intersection is never a mesh node.
+        if (j == 1 && lo == 0)
+          hit.line.markers << a;
+        if (hi == 1 && (j == count || (e.nodes.size() == 3 && 2 * j == count)))
+          hit.line.markers << b;
+        double dd = QPointF::dotProduct(d, d);
+        if (dd <= 1.e-8)
+          continue;
+        double t = std::clamp(QPointF::dotProduct(pos - a, d) / dd, 0., 1.);
+        auto nearPoint = a + t * d, delta = pos - nearPoint;
+        double dist = QPointF::dotProduct(delta, delta);
+        double z = (1 - t) * (left[2] / left[3]) + t * (right[2] / right[3]);
+        if (dist > hit.distance2 ||
+            (found && dist == hit.distance2 && z >= hit.depth))
+          continue;
+        found = true;
+        hit.closestPoint = nearPoint;
+        hit.distance2 = dist;
+        hit.depth = z;
+        // Undo perspective, then map the clipped chord back to the
+        // original edge parameter used to test coincident spans.
+        const double u = t * left[3] / ((1 - t) * right[3] + t * left[3]);
+        hit.parameter = (j - 1 + lo + (hi - lo) * u) / count;
       }
       if (found && e.faces.size() > 2) {
         branch = true;
