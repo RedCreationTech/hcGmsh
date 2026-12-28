@@ -3,6 +3,7 @@
 #include "gmp/MainWindow.h"
 #include "gmp/MoosePanel.h"
 #include "gmp/VtkViewer.h"
+#include <QScopeGuard>
 #include <QVTKOpenGLNativeWidget.h>
 #include <stdexcept>
 #include <vtkActor.h>
@@ -165,6 +166,7 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
     check(f.open(QIODevice::WriteOnly), "cannot save metrics");
     for (auto line : console_->toPlainText().split('\n'))
       if (line.startsWith(stage + ".msh") || line.contains("平均") ||
+          line.startsWith("分析检查 ·") ||
           line.startsWith("最小雅可比") || line.startsWith("四面体形状因子"))
         f.write((line + "\n").toUtf8());
   };
@@ -205,16 +207,20 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
     finish();
     button("verifyHighlight");
     check(count("tested") == 2 && count("errors") == 1 &&
-              count("highlighted") == 1,
+              count("warnings") == 0 && count("highlighted") == 1 &&
+              label("verifySummary").contains("分析检查 · 错误 1 · 警告 0"),
           "region statistics");
     wait(1100);
     mark("只检查右侧区域，确认全网格的反转阻断仍在");
     button("verifyReselect");
     pick(28);
     finish();
+    check(!widget("verifySummary")->property("errors").isValid(),
+          "stale region statistics");
     button("verifyHighlight");
     check(count("tested") == 1 && count("errors") == 0 &&
-              count("warnings") == 1 && issue(),
+              count("warnings") == 1 && issue() &&
+              label("verifySummary").contains("分析检查 · 错误 0 · 警告 1"),
           "partial selection cleared full mesh blocker");
     wait(800);
     mark("重新选择整个部件，检查形状与尺寸条件");
@@ -311,14 +317,77 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
     check(count("errors") == 1 &&
               viewer_->property("verifyLocated").toInt() == 407,
           "report locate failed");
-    mark("隐藏错误高亮，确认提交阻断仍然有效");
+    auto verifyFilter = [&](const QStringList &tags, int red) {
+      const auto before = console_->toPlainText().size();
+      button("verifyHighlight");
+      const QString counts = "分析检查 · 错误 1 · 警告 1";
+      const auto report = console_->toPlainText().mid(before);
+      auto results = qobject_cast<QTableWidget *>(widget("verifyResults"));
+      check(count("tested") == 3 && count("errors") == 1 &&
+                count("warnings") == 1 && label("verifySummary").contains(counts) &&
+                report.contains(counts) &&
+                report.contains(QString("已检查 3 · 高亮 %1 ").arg(tags.size())),
+            "analysis totals changed with display filters");
+      check(count("highlighted") == tags.size() &&
+                count("highlightedErrors") == red &&
+                count("highlightedWarnings") == tags.size() - red &&
+                viewer_->property("verifyHighlighted").toStringList() == tags &&
+                results->rowCount() == tags.size() && issue() &&
+                child_count("Jobs") == jobs,
+            "filter bypass");
+      for (int i = 0; i < tags.size(); ++i) {
+        auto severity = results->item(i, 1);
+        check(results->item(i, 0)->text() == tags[i] &&
+                  severity->text() == (i < red ? "错误" : "警告") &&
+                  severity->foreground().color() ==
+                      QColor(i < red ? "#b52520" : "#965e00"),
+              "filtered row mismatch");
+      }
+      wait(1550);
+    };
+    mark("关闭形状指标，只看分析检查的一项错误与一项警告");
+    auto shape = qobject_cast<QTabWidget *>(widget("verifyTabs"))->widget(0);
+    for (auto box : shape->findChildren<QCheckBox *>())
+      if (box->isVisible() && box->isChecked())
+        button(box->objectName());
     tabs(2);
+    verifyFilter({"407", "903"}, 1);
+    mark("隐藏错误高亮，确认提交阻断仍然有效");
     button("verifyErrors");
-    button("verifyHighlight");
-    wait(850);
+    verifyFilter({"903"}, 0);
     check(count("errors") == 1 && issue() && count("highlighted") == 1,
           "filter bypass");
+    mark("全部隐藏，检查总数不变，空结果不创建集");
+    button("verifyWarnings");
+    button("verifyCreateSet");
+    verifyFilter({}, 0);
+    auto saved = findChild<QComboBox *>("verifySets");
+    check(saved && !saved->count(), "empty set created");
+    mark("只显示错误，创建仅含反转单元 407 的集合");
+    button("verifyErrors");
+    verifyFilter({"407"}, 1);
+    check(saved->count() == 1 && saved->currentText() == "Set-1",
+          "filtered set missing");
+    mark("隐藏分析结果，最短边小于一毫米仍标黄");
+    button("verifyErrors");
+    tabs(1);
+    button("enableShortest");
+    spin("verifyShortest")->setValue(1);
+    verifyFilter({"903"}, 0);
+    mark("最短边阈值改为 11 毫米，三个单元均超限");
+    spin("verifyShortest")->setValue(11);
+    verifyFilter({"101", "407", "903"}, 0);
+    mark("恢复默认值，重复命中只高亮一次");
     button("verifyDefaults");
+    verifyFilter({"407", "903"}, 1);
+    button("verifyDismiss");
+    mark("回选刚保存的集，只显示 407");
+    button("verifySavedSets");
+    check(!widget("verifySummary")->property("errors").isValid() &&
+              viewer_->property("verifyHighlighted").toStringList() ==
+                  QStringList{"407"},
+          "hidden member leaked into set");
+    wait(1700);
     button("verifyDismiss");
     mark("替换为同路径修复网格，重新选择部件并检查");
     write(true);
@@ -341,6 +410,32 @@ void MainWindow::run_mesh_verification_contract(const QString &dir,
     wait(1300);
     button("verifyDismiss");
     saveMessages();
+    mark("从独立 MCP 进程核对当前网格工程、对象和版本");
+    QString error;
+    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
+          "isolated tour");
+    check(start_mcp_bridge(0, &error), "MCP bridge " + error);
+    const auto cleanup = qScopeGuard([&] { stop_mcp_bridge(); });
+    auto revision = model_session_.revision();
+    button("caeExchange");
+    QPointer<QWidget> test = widget("mcpTest");
+    button("mcpTest");
+    QElapsedTimer time;
+    time.start();
+    while (test && !test->isEnabled() && time.elapsed() < 17000)
+      wait(150);
+    check(test && test->isVisible() && test->isEnabled(), "MCP timeout");
+    auto report = test->window()->findChild<QLabel *>("caeMessage")->text();
+    qInfo().noquote() << report;
+    check(report.contains("MCP 只读自测通过") &&
+              report.endsWith(QString("版本 %1").arg(revision)) &&
+              !allow_model_writes_->isChecked() &&
+              model_session_.revision() == revision,
+          "MCP " + report);
+    wait(1250);
+    button("caeClose");
+    qInfo("E04AF PASS tested=3 errors=1 warnings=1 filters=2,1,0,1 "
+          "size=1,3 defaults=2 set=407 empty_set=0 jobs_started=0");
     qInfo("mesh_ui_p1a_repair PASS blocked=407 after_repair=0 warnings=903 "
           "jobs_started=0");
   }

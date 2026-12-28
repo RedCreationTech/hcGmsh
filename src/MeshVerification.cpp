@@ -657,6 +657,13 @@ class MeshVerification final : public QObject {
     return std::all_of(data.elements.cbegin(), data.elements.cend(),
                        [](const Element &e) { return edgeOrder(e.type) != 0; });
   }
+  void clearStatistics() {
+    for (const auto *key : {"deviationCount", "deviationMean", "deviationWorst",
+                            "worstAspect", "smallQuad", "largeQuad", "tested",
+                            "highlighted", "errors", "warnings",
+                            "highlightedErrors", "highlightedWarnings"})
+      summary->setProperty(key, QVariant());
+  }
   bool measureDeviation() {
     if (!rules[Deviation].on->isChecked() || !rules[Deviation].on->isEnabled())
       return true;
@@ -666,9 +673,7 @@ class MeshVerification final : public QObject {
       paint();
       rows.clear();
       resetPages();
-      for (const auto *key : {"deviationCount", "deviationMean",
-                              "deviationWorst", "tested", "highlighted"})
-        summary->setProperty(key, QVariant());
+      clearStatistics();
     };
     if (nativeCad.isEmpty()) {
       clearResults();
@@ -1304,6 +1309,7 @@ class MeshVerification final : public QObject {
     }
   }
   void open() {
+    clearStatistics();
     bar->hide();
     paint();
     create->setChecked(false);
@@ -1349,6 +1355,7 @@ class MeshVerification final : public QObject {
     dialog->findChild<QPushButton *>("verifyHighlight")->setFocus();
   }
   void showSet() {
+    clearStatistics();
     auto tags = sets().value(saved->currentText()).toStringList();
     QSet<QString> ids(tags.begin(), tags.end());
     QList<int> items;
@@ -1397,12 +1404,12 @@ class MeshVerification final : public QObject {
           reason << QString(limits[k].label) + " " + num(e.values[k]);
       if (reason.empty())
         reason << "超出默认形状限值";
-      addRow(r.index, r.error ? "错误" : "警告", reason.join(" · "));
+      addRow(r.index, r.error ? "错误" : "警告", reason.join(" · "), r.error);
     }
     table->setUpdatesEnabled(true);
     table->scrollToTop();
   }
-  void addRow(int i, QString severity, QString reason) {
+  void addRow(int i, QString severity, QString reason, bool error = false) {
     auto row = table->rowCount();
     table->insertRow(row);
     auto &e = data.elements.at(i);
@@ -1412,7 +1419,7 @@ class MeshVerification final : public QObject {
       item->setData(Qt::UserRole, i);
       item->setToolTip(reason);
       if (j == 1)
-        item->setForeground(e.bad ? QColor("#b52520") : QColor("#965e00"));
+        item->setForeground(error ? QColor("#b52520") : QColor("#965e00"));
       table->setItem(row, j, item);
     }
   }
@@ -1464,7 +1471,7 @@ class MeshVerification final : public QObject {
         thresholds[j] = rules[j].value->value();
       }
     QMap<QString, int> byShape;
-    int secondOrder = 0;
+    int secondOrder = 0, errorCount = 0, warningCount = 0;
     for (int i : selected) {
       const auto &e = data.elements.at(i);
       ++byShape[e.shape];
@@ -1485,24 +1492,30 @@ class MeshVerification final : public QObject {
           failed |= (1u << j);
         }
       }
+      // Analysis totals cover the selection, even with both filters off.
+      // Independent size/shape failures can still highlight the same element.
+      const bool isWarning = !e.bad && distorted(e);
+      errorCount += e.bad;
+      warningCount += isWarning;
       const bool isError = e.bad && checkErrors;
-      if (!isError && !failed && (e.bad || !checkWarnings || !distorted(e)))
+      if (!isError && !failed && !(checkWarnings && isWarning))
         continue;
       (isError ? bad : warn) << i;
       rows.append({i, failed, isError});
     }
     resetPages();
     paint(bad, warn);
-    // Count the classified rows once, including custom size or shape limits.
-    // The independent full-mesh preflight still checks all invalid elements.
-    const int errorCount = bad.size(), warningCount = warn.size();
-    const int total = selected.size(), hits = errorCount + warningCount;
-    QString headline = QString("已检查 %1 · 高亮 %2 (%3%) · 错误 %4 · 警告 %5")
-                           .arg(total)
-                           .arg(hits)
-                           .arg(100. * hits / total, 0, 'f', 1)
-                           .arg(errorCount)
-                           .arg(warningCount);
+    const int total = selected.size(), hits = rows.size();
+    QString headline =
+        QString("已检查 %1 · 高亮 %2 (%3%) · 红色 %4 · 黄色 %5\n"
+                "分析检查 · 错误 %6 · 警告 %7")
+            .arg(total)
+            .arg(hits)
+            .arg(100. * hits / total, 0, 'f', 1)
+            .arg(bad.size())
+            .arg(warn.size())
+            .arg(errorCount)
+            .arg(warningCount);
     QStringList shapes;
     if (secondOrder && secondOrder < selected.size())
       shapes << QString("线性 %1 · 二次 %2")
@@ -1529,6 +1542,8 @@ class MeshVerification final : public QObject {
     summary->setProperty("errors", errorCount);
     summary->setProperty("warnings", warningCount);
     summary->setProperty("highlighted", hits);
+    summary->setProperty("highlightedErrors", int(bad.size()));
+    summary->setProperty("highlightedWarnings", int(warn.size()));
     QStringList report;
     for (int j = 0; j < Count; j++) {
       auto s = stats[j];
@@ -1663,7 +1678,8 @@ class MeshVerification final : public QObject {
     analysis->addWidget(warnings, 0, 1);
     auto info = new QLabel(
         "本地几何检查\n\n最小雅可比行列式或体积、面积非正时阻止提交。超出默认形"
-        "状限值时警告。\n\n勾选项仅控制高亮。未运行 Abaqus 输入处理器。");
+        "状限值时警告。\n\n取消勾选只隐藏对应的分析高亮，总数不变。"
+        "形状和尺寸超限仍以黄色显示。未运行 Abaqus 输入处理器。");
     info->setWordWrap(true);
     analysis->addWidget(info, 1, 0, 1, 2);
     defaults(!qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"));

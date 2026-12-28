@@ -1,0 +1,23 @@
+*Heading
+E04AF Mesh verification - original connectivity
+*Node
+1, 0, 0, 0
+2, 10, 0, 0
+3, 0, 10, 0
+4, 0, 0, 10
+5, 14, 0, 0
+6, 24, 0, 0
+7, 14, 10, 0
+8, 14, 0, 10
+9, 28, 0, 0
+10, 38, 0, 0
+11, 28, 10, 0
+12, 28, 0, 0.6
+*Element, type=C3D4, elset=AllElements
+101, 1, 2, 3, 4
+407, 6, 5, 7, 8
+903, 9, 10, 11, 12
+*Elset, elset=Core
+101, 407
+*Elset, elset=End
+903

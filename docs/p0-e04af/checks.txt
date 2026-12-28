@@ -1,0 +1,35 @@
+mesh_ui_p1a_repair
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04AF PASS tested=3 errors=1 warnings=1 filters=2,1,0,1 size=1,3 defaults=2 set=407 empty_set=0 jobs_started=0
+mesh_ui_p1a_repair PASS blocked=407 after_repair=0 warnings=903 jobs_started=0
+E04AF PASS C3D4 INP connectivity and determinant (offline only) [(101, 1000.0), (407, -1000.0), (903, 60.0)]
+mesh_ui_p1a_verify PASS selected=2 total=3 errors=1 warnings=1 tags=407,903
+verify.msh · 区域 11 · 已检查 2 · 高亮 1 (50.0%) · 红色 1 · 黄色 0
+分析检查 · 错误 1 · 警告 0
+verify.msh · 区域 22 · 已检查 1 · 高亮 1 (100.0%) · 红色 0 · 黄色 1
+分析检查 · 错误 0 · 警告 1
+verify.msh · 已检查 3 · 高亮 2 (66.7%) · 红色 1 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+最短边 · 超限 1/3 · 平均 6.86667 · 最差 0.6
+verify.msh · 已检查 3 · 高亮 2 (66.7%) · 红色 1 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 2 (66.7%) · 红色 1 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 2 (66.7%) · 红色 1 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 1 (33.3%) · 红色 0 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 0 (0.0%) · 红色 0 · 黄色 0
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 1 (33.3%) · 红色 1 · 黄色 0
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 1 (33.3%) · 红色 0 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+最短边 · 超限 1/3 · 平均 6.86667 · 最差 0.6
+repair.msh · 已检查 3 · 高亮 3 (100.0%) · 红色 0 · 黄色 3
+分析检查 · 错误 1 · 警告 1
+最短边 · 超限 3/3 · 平均 6.86667 · 最差 0.6
+repair.msh · 已检查 3 · 高亮 2 (66.7%) · 红色 1 · 黄色 1
+分析检查 · 错误 1 · 警告 1
+repair.msh · 已检查 3 · 高亮 1 (33.3%) · 红色 0 · 黄色 1
+分析检查 · 错误 0 · 警告 1

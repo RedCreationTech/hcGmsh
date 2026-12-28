@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ad/E07AD.mp4">E07AD　MCP 草图与拉伸</a><small><a href="p0-e07ad/index.html" aria-label="E07AD 分章播放">分章播放</a></small></span><span><a href="p0-e04ae/E04AE.mp4">E04AE　百万变形单元验证</a><small><a href="p0-e04ae/index.html" aria-label="E04AE 分章播放">分章播放</a></small></span><span><a href="p0-e04ad/E04AD.mp4">E04AD　百万体单元验证</a><small><a href="p0-e04ad/index.html" aria-label="E04AD 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04af/E04AF.mp4">E04AF　分析检查与高亮筛选</a><small><a href="p0-e04af/index.html" aria-label="E04AF 分章播放">分章播放</a></small></span><span><a href="p0-e07ad/E07AD.mp4">E07AD　MCP 草图与拉伸</a><small><a href="p0-e07ad/index.html" aria-label="E07AD 分章播放">分章播放</a></small></span><span><a href="p0-e04ae/E04AE.mp4">E04AE　百万变形单元验证</a><small><a href="p0-e04ae/index.html" aria-label="E04AE 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -791,6 +791,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>用 <a href="p0-e07ad/verification.md">E07AD 示例</a>，按 <a href="p0-e07ad/index.html#E07AD-01">00:00.00～00:44.95</a> 分两次画狗骨头并拉伸。</td>
 <td>Windows 核对 49 项工具，无外部 gmsh 命令时核对预检、开口拒绝、12 个图元、1 个闭环。双端按相同尺寸核对 5 mm 实体、体积约 7107.300918 mm³ 和保存重开后的草图编辑。</td>
 </tr>
+<tr>
+<td>149</td>
+<td>将 <a href="p0-e04af/verification.md">E04AF 两份网格</a> 分别导入两端。按 <a href="p0-e04af/index.html#E04AF-01">00:00.00～00:43.85</a> 检查四种筛选及短边超限，保存并回选错误集。</td>
+<td>记录导入时是否改变 407 连接顺序。Windows 检查四次分析总数为 1 错误、1 警告，高亮 2、1、0、1 个。记录 Abaqus 实际分析判定、消息区统计、集合成员与差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -807,7 +812,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～148 逐行复制</td>
+<td>01～149 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1288,7 +1293,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04ae/E04AE.mp4">整片播放</a>　<a href="p0-e04ae/timeline.json">时间索引</a></small></article><article><span>E07AD</span><h2>MCP 草图与拉伸</h2>
         <small>1 章　·　8 段　·　约 00:45</small>
         <p>在当前工程中分两次画狗骨头，检查闭环、生成实体，保存重开后交给人工编辑。</p><a href="p0-e07ad/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07ad/E07AD.mp4">整片播放</a>　<a href="p0-e07ad/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07ad/E07AD.mp4">整片播放</a>　<a href="p0-e07ad/timeline.json">时间索引</a></small></article><article><span>E04AF</span><h2>分析检查与高亮筛选</h2>
+        <small>1 章　·　12 段　·　约 00:44</small>
+        <p>切换错误和警告，检查总数、短边超限和集合内容。修复反转单元，核对提交前检查。</p><a href="p0-e04af/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04af/E04AF.mp4">整片播放</a>　<a href="p0-e04af/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1685,6 +1693,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04ae/index.html">E04AE 实录</a> · <a href="p0-e04ae/verification.md">复测</a> · <a href="p0-e04ae/measurements.json">同机测量</a></td>
 <td>百万三向扰动 HEX8，逐单元验证，独立复核 1,200 万条边。单次打开 76.872 → 130.379 秒。4,100 个单元与 Gmsh 对照，含八角点均正常、内部翻转的反例。MCP 只读自测通过。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04af/index.html">E04AF 实录</a> · <a href="p0-e04af/verification.md">复测与双端网格</a></td>
+<td>隐藏分析高亮仍保留所选范围的总数。核对四种筛选、尺寸条件、空集保护、回选、切换区域、同路径修复和独立 MCP 只读自测。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -2239,7 +2252,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、高于二次的曲面转角极值、其他非流形分叉、同一条曲边多次进出裁剪范围及近共面交叉的消歧、大网格曲面细分精度、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面、分析检查隐藏高亮后的错误和警告总数、百万非结构体网格与高阶几何偏差性能、首次打开耗时及连续切换大网格时的内存</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、高于二次的曲面转角极值、其他非流形分叉、同一条曲边多次进出裁剪范围及近共面交叉的消歧、大网格曲面细分精度、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面、百万非结构体网格与高阶几何偏差性能、首次打开耗时及连续切换大网格时的内存</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2701,13 +2714,19 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>A72</td>
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm">形状与尺寸检查</a></td>
 <td>选择变形网格，核对消息区均值和最差值，组合条件并创建集。</td>
-<td><a href="p0-e04ae/verification.md">E04AE 复测</a> · 百万变形 HEX8 和独立边长核对通过，过滤高亮后的总数及双端待核</td>
+<td><a href="p0-e04ae/verification.md">E04AE 复测</a> · 百万变形 HEX8 和独立边长核对通过，过滤高亮后的分析总数见 A74，双端待核</td>
 </tr>
 <tr>
 <td>A73</td>
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-skestandalone.htm">独立草图</a>与<a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-prtconcextrude.htm">拉伸</a></td>
 <td>建立独立轮廓，检查闭合，指定深度，保存重开并进入草图编辑。</td>
 <td><a href="p0-e07ad/verification.md">E07AD</a> MCP 与桌面交接通过，双端待核</td>
+</tr>
+<tr>
+<td>A74</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm">分析检查及高亮</a></td>
+<td>筛选显示，保留分析总数，按高亮结果建集。</td>
+<td><a href="p0-e04af/verification.md">E04AF</a> 四种组合、独立尺寸警告和集合回选通过，双端判据待核</td>
 </tr>
 </tbody>
 </table>

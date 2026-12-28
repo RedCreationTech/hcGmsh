@@ -381,7 +381,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     auto stats = [&](int warnings) {
       check(summary->property("tested").toInt() == 1000000 &&
                 summary->property("errors").toInt() == 0 &&
-                summary->property("warnings").toInt() == warnings &&
+                summary->property("highlightedWarnings").toInt() == warnings &&
                 summary->property("highlighted").toInt() == warnings &&
                 (warped ? summary->property("worstAspect").toDouble() > 16 &&
                               summary->property("worstAspect").toDouble() < 18
@@ -608,7 +608,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       const auto measured =
           viewer_->property("verifyHighlighted").toStringList();
       check(measured == tags &&
-                summary->property("warnings").toInt() == tags.size(),
+                summary->property("highlightedWarnings").toInt() == tags.size(),
             "restored deviation tags");
       QJsonObject result{
           {"threshold", .02},
@@ -2378,7 +2378,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
       check(n > 0 && n <= total &&
                 total == (zone < 0 ? labels[0].size() + labels[1].size()
                                    : labels[zone].size()) &&
-                summary->property("warnings").toInt() == hits.size(),
+                summary->property("highlightedWarnings").toInt() == hits.size(),
             "regional statistics");
       check((counts[0] > 0) == (zone != 1 && value < .2) &&
                 (counts[1] > 0) == (zone != 0 && value < .02),
@@ -2789,7 +2789,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     };
     const auto tagged = hits();
     auto table = qobject_cast<QTableWidget *>(get("verifyResults"));
-    check(summary->property("warnings").toInt() == tagged.size() &&
+    check(summary->property("highlightedWarnings").toInt() == tagged.size() &&
               summary->property("highlighted").toInt() == tagged.size(),
           "size warnings must match highlighted cells");
     check(!tagged.isEmpty() && tagged.size() < n && table->rowCount() > 0 &&
