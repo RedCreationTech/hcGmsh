@@ -179,7 +179,20 @@ int main(int argc, char** argv) {
   CHECK(server.call_tool("cae_model_apply", {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
   const auto tools = server.handle_request({{"jsonrpc", "2.0"}, {"id", 1},
                                             {"method", "tools/list"}})["result"].toObject()["tools"].toArray();
-  CHECK(tools.size() == 47);
+  CHECK(tools.size() == 49);
+  for (const auto& tool : {"cae_sketch_draw", "cae_part_extrude"}) {
+    CHECK(server.call_tool(tool, {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
+    bool found = false;
+    for (const auto& item : tools) {
+      if (item.toObject()["name"] != tool) continue;
+      const auto fields = item.toObject()["inputSchema"].toObject()["required"].toArray();
+      CHECK(fields.contains("session_id") && fields.contains("project_uuid"));
+      CHECK(fields.contains("request_id") && fields.contains("expected_revision"));
+      CHECK(fields.contains(QString(tool) == "cae_sketch_draw" ? "entities" : "depth"));
+      found = true;
+    }
+    CHECK(found);
+  }
   const QString blank = temp.filePath("中文/hello.gmp.yaml");
   auto createFile = [&](const QString& file) {
     return server.call_tool("cae_project_create", {{"project_path", file}}, &is_error);

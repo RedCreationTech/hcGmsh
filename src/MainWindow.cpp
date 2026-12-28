@@ -22327,6 +22327,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   },
                   this});
   }
+  steps.append({"native_sketch_contract", [this]() { run_native_prism_contract(true); }, this});
   steps.append({"native_prism_contract", [this]() { run_native_prism_contract(); }, this});
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
@@ -22982,7 +22983,8 @@ class InlineCurveCanvas final : public QWidget {
 
 QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                                               const QJsonObject& params) {
-  if (method == "cae_project_create" || method == "cae_project_save_as" ||
+  if (method == "cae_sketch_draw" || method == "cae_part_extrude" ||
+      method == "cae_project_create" || method == "cae_project_save_as" ||
       method == "cae_session_get" || method == "cae_model_read" || method == "cae_model_apply" ||
       method == "cae_thermal_prism" || method == "cae_mesh_generate" || method == "cae_input")
     return native_model_rpc(method, params);

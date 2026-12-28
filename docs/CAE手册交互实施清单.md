@@ -76,6 +76,7 @@
 | A70 | P1 [验证部件与区域](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 整件中键完成，跨页签检查形状与尺寸，定位、创建集和回选。 | [E04AC 复测](p0-e04ac/verification.md) · 百万 QUAD4、全部文件编号和末页定位通过。单机计时，双端待核 |
 | A71 | P1 [验证实体网格](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选整个部件，组合长宽比和最短边，定位内部单元并保存超限集。 | [E04AD 复测](p0-e04ad/verification.md) · 百万 HEX8 及变形单元定位通过，C3D8 文件已核对，双端实测待核 |
 | A72 | P1 [形状与尺寸检查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选择变形网格，核对消息区均值和最差值，组合条件并创建集。 | [E04AE 复测](p0-e04ae/verification.md) · 百万变形 HEX8 和独立边长核对通过，过滤高亮后的总数及双端待核 |
+| A73 | P1 [独立草图](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-skestandalone.htm)与[拉伸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-prtconcextrude.htm) | 建立独立轮廓，检查闭合，指定深度，保存重开并进入草图编辑。 | [E07AD](p0-e07ad/verification.md) MCP 与桌面交接通过，双端待核 |
 
 ## 后续核验范围
 

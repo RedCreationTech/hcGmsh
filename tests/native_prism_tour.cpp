@@ -1,12 +1,16 @@
 #include "UiTourRecording.h"
-#include "gmp/VtkViewer.h"
-#include <QLabel>
-#include <QTabWidget>
-#include "gmp/MainWindow.h"
 #include "gmp/FloatingPropertyForm.h"
+#include "gmp/MainWindow.h"
 #include "gmp/McpBridgeServer.h"
+#include "gmp/ModelTreeAdapter.h"
 #include "gmp/MoosePanel.h"
 #include "gmp/PropertyEditor.h"
+#include "gmp/SketchDocument.h"
+#include "gmp/VtkViewer.h"
+#include <QAbstractButton>
+#include <QLabel>
+#include <QStatusBar>
+#include <QTabWidget>
 
 #include <QAction>
 #include <QApplication>
@@ -20,10 +24,18 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <stdexcept>
+#ifdef GMP_ENABLE_GMSH_GUI
+#include <BRepGProp.hxx>
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <GProp_GProps.hxx>
+#include <TopoDS_Shape.hxx>
+#include <cmath>
+#endif
 
 namespace gmp {
 
-void MainWindow::run_native_prism_contract() {
+void MainWindow::run_native_prism_contract(bool sketch) {
   auto check = [](bool ok, const QString& error) {
     if (!ok) throw std::runtime_error(error.toStdString());
   };
@@ -32,7 +44,9 @@ void MainWindow::run_native_prism_contract() {
     qApp->processEvents();
   };
   action_new_->trigger();
-  project_path_ = QDir(qEnvironmentVariable("GMP_SCREENSHOT_DIR")).filePath("M2 prism.gmp.yaml");
+  project_path_ =
+      QDir(qEnvironmentVariable("GMP_SCREENSHOT_DIR"))
+          .filePath(sketch ? "hello.gmp.yaml" : "M2 prism.gmp.yaml");
   check(save_project(project_path_), "Save empty project failed");
   McpBridgeServer bridge;
   bridge.set_handler([this](const QString& method, const QJsonObject& params) {
@@ -44,6 +58,10 @@ void MainWindow::run_native_prism_contract() {
   QProcess server;
   auto env = QProcessEnvironment::systemEnvironment();
   env.insert("GMP_MCP_BRIDGE_TOKEN", token);
+  if (sketch) {
+    env.insert("GMP_GMSH_EXECUTABLE", project_path_ + ".missing");
+    env.insert("PATH", QCoreApplication::applicationDirPath());
+  }
   server.setProcessEnvironment(env);
   server.start(QCoreApplication::applicationDirPath() + "/gmp_mcp",
                {"--gui-bridge", QString("http://127.0.0.1:%1").arg(bridge.port())});
@@ -62,7 +80,7 @@ void MainWindow::run_native_prism_contract() {
   };
   rpc("initialize", {{"protocolVersion", "2024-11-05"}});
   auto tools = rpc("tools/list", {})["tools"].toArray();
-  check(tools.size() == 47, "Stale gmp_mcp binary");
+  check(tools.size() == 49, "Stale gmp_mcp binary");
   auto call = [&](QString name, QJsonObject args, QString expected = {}) {
     auto result = rpc("tools/call", {{"name", name}, {"arguments", args}});
     const auto raw = result["content"].toArray().first().toObject()["text"].toString();
@@ -72,7 +90,8 @@ void MainWindow::run_native_prism_contract() {
   };
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") + "/native";
+  const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
+                       (sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -90,9 +109,13 @@ void MainWindow::run_native_prism_contract() {
     QTextStream(&out) << clock.elapsed() << " " << text << "\n";
     qInfo().noquote() << text;
   };
-  mark("01  cae_session_get    启动独立客户端，核对工程、版本、权限和八项原生能力");
+  if (!sketch)
+    mark("01  cae_session_get    "
+         "启动独立客户端，核对工程、版本、权限和十项原生能力");
   auto state = call("cae_session_get", {});
-  check(state["capabilities"].toArray().size() == 8 && state["write_enabled"].toBool(), "Missing M2 tools");
+  check(state["capabilities"].toArray().size() == 10 &&
+            state["write_enabled"].toBool(),
+        "Missing M2 tools");
   QJsonObject scope{{"project_uuid", state["project_uuid"]}, {"session_id", state["session_id"]}};
   auto write = [&](QString tool, QJsonObject extra, QString expected = {}) {
     for (const auto& key : scope.keys()) extra.insert(key, scope.value(key));
@@ -100,6 +123,177 @@ void MainWindow::run_native_prism_contract() {
     extra.insert("request_id", QString::number(sequence));
     return call(tool, extra, expected);
   };
+  if (sketch) {
+    auto step = [&](const QString &title) {
+      mark(title);
+      statusBar()->showMessage(title);
+      flush();
+      hold(3300);
+    };
+    const QString draw = "cae_sketch_draw", extrude = "cae_part_extrude";
+    for (auto name : {draw, extrude}) {
+      check(state["capabilities"].toArray().contains(name),
+            "missing native capability " + name);
+      bool found = false;
+      for (auto tool : tools)
+        if (tool.toObject()["name"] == name)
+          found = true;
+      check(found, "missing MCP tool " + name);
+    }
+    QFile sample(":/examples/mcp/dogbone.json");
+    check(sample.open(QIODevice::ReadOnly), "missing dogbone example");
+    auto profile = QJsonDocument::fromJson(sample.readAll()).object();
+    auto shapes = profile["entities"].toArray();
+    check(shapes.size() == 8, "dogbone example");
+    auto read = [&](QString kind) {
+      QJsonObject args = scope;
+      args.insert("kind", kind);
+      return call("cae_model_read", args)["objects"].toArray();
+    };
+    auto expect = [&](QString kind, QString id) {
+      auto objects = read(kind);
+      check(objects.size() == 1 && objects[0].toObject()["object_id"] == id,
+            "wrong " + kind);
+      return objects[0].toObject()["params"].toObject();
+    };
+    step("独立 MCP 进程连接空白工程，读取版本与绘图能力");
+    allow_model_writes_->setChecked(false);
+    write(draw, profile, "READ_ONLY");
+    allow_model_writes_->setChecked(true);
+    auto draft = profile;
+    draft["dry_run"] = true;
+    auto preview = write(draw, draft);
+    check(preview["entity_count"] == 12 && preview["closed_loops"] == 1 &&
+              preview["model_revision"] == state["model_revision"] &&
+              read("Sketches").isEmpty(),
+          "dry run mutated model");
+    draft["entities"] = QJsonArray{
+        QJsonObject{
+            {"type", "rectangle"},
+            {"points", QJsonArray{QJsonArray{-25, -10}, QJsonArray{25, 10}}}},
+        QJsonObject{
+            {"type", "circle"}, {"center", QJsonArray{0, 0}}, {"radius", 2}}};
+    auto ring = write(draw, draft);
+    check(ring["entity_count"] == 5 && ring["closed_loops"] == 2,
+          "rectangle with hole");
+    draft["entities"] = QJsonArray{QJsonObject{
+        {"type", "spline"},
+        {"points", QJsonArray{QJsonArray{0, 0}, QJsonArray{2, 3},
+                              QJsonArray{4, 5}, QJsonArray{10, 5}}}}};
+    check(write(draw, draft)["entity_count"] == 1, "spline");
+    draft.remove("dry_run");
+    auto malformed = shapes;
+    malformed.append(QJsonObject{
+        {"type", "line"},
+        {"points", QJsonArray{QJsonArray{0, 0}, QJsonArray{0, 0}}}});
+    draft["entities"] = malformed;
+    write(draw, draft, "INVALID_ENTITY");
+    check(read("Sketches").isEmpty(), "partial sketch after invalid segment");
+    step("预演十二个图元和一个闭环，拒绝未授权写入与零长度线段");
+    QJsonArray first;
+    for (int j = 0; j < 4; ++j)
+      first.append(shapes[j]);
+    auto args = scope;
+    args["name"] = profile["name"];
+    args["entities"] = first;
+    args["expected_revision"] = state["model_revision"];
+    args["request_id"] = "dogbone-first";
+    auto created = call(draw, args);
+    const QString sketchId = created["sketch_id"].toString();
+    check(!sketchId.isEmpty() && created["closed_loops"] == 0 &&
+              created["entity_count"] == 6 &&
+              call(draw, args)["replayed"].toBool(),
+          "draw or replay");
+    args["request_id"] = "stale";
+    call(draw, args, "REVISION_CONFLICT");
+    step("先画左夹持端、下侧圆弧和标距段，检查开口");
+    QJsonObject solid{
+        {"name", "Dogbone"}, {"sketch_id", sketchId}, {"depth", 5}};
+    write(extrude, solid, "EXTRUSION_FAILED");
+    check(read("Parts").isEmpty() && read("Features").isEmpty(),
+          "open extrusion leaked");
+    step("开放轮廓拒绝拉伸，保留原草图");
+    QJsonArray second;
+    for (int j = 4; j < 8; ++j)
+      second.append(shapes[j]);
+    QJsonObject more{{"sketch_id", sketchId}, {"entities", second}};
+    auto done = write(draw, more);
+    check(done["closed_loops"] == 1 && done["open_or_branch_points"] == 0 &&
+              done["entity_count"] == 12 && done["sketch_id"] == sketchId,
+          "append");
+    SketchDocument doc;
+    check(
+        doc.from_yaml_string(expect("Sketches", sketchId)["data"].toString()) &&
+            doc.entity_count() == 12 && doc.closed_loops().size() == 1,
+        "stored sketch");
+    check(viewer_->sketch_document() &&
+              viewer_->sketch_document()->entity_count() == 12,
+          "sketch preview missing");
+    step("按同一草图编号续画，八条直线和四段圆弧组成闭环");
+    auto result = write(extrude, solid);
+    const auto partId = result["part_id"].toString(),
+               featureId = result["feature_id"].toString();
+    auto part = expect("Parts", partId),
+         feature = expect("Features", featureId);
+    check(!partId.isEmpty() && !featureId.isEmpty() &&
+              part["sketch"] == profile["name"] &&
+              feature["type"] == "Extrude" && feature["part"] == "Dogbone" &&
+              feature["distance"].toVariant().toDouble() == 5 &&
+              QFileInfo(part["brep"].toString()).size() > 0 &&
+              QFileInfo(part["mesh"].toString()).size() > 0,
+          "native extrusion");
+#ifdef GMP_ENABLE_GMSH_GUI
+    TopoDS_Shape body;
+    BRep_Builder builder;
+    check(BRepTools::Read(body, part["brep"].toString().toUtf8().constData(),
+                          builder), "dogbone BREP");
+    GProp_GProps properties;
+    BRepGProp::VolumeProperties(body, properties);
+    // Grip ends, parallel gauge and two 5 x 20 transitions minus four
+    // quarter-circles. This also catches accidentally reversed arcs.
+    const double expectedVolume = (40 * 20 + 50 * 10 + 10 * 20 - 25 * std::acos(-1.)) * 5;
+    check(std::abs(properties.Mass() - expectedVolume) < 1e-5, "dogbone volume");
+    qInfo("E07AD PASS BREP volume %.9f mm3", properties.Mass());
+#endif
+    step("沿正 Z 拉伸五毫米，显示原生实体部件");
+    check(viewer_->sketch_document() == nullptr,
+          "sketch overlay after extrusion");
+    write(draw, more, "SKETCH_IN_USE");
+    write(extrude, solid, "DUPLICATE_NAME");
+    check(save_project(project_path_) && load_project(project_path_),
+          "dogbone save/reopen");
+    auto reopened = call("cae_session_get", {});
+    scope["session_id"] = reopened["session_id"];
+    scope["project_uuid"] = reopened["project_uuid"];
+    check(expect("Sketches", sketchId)["data"].toString() ==
+                  doc.to_yaml_string() &&
+              expect("Features", featureId)["sketch"] == profile["name"] &&
+              expect("Parts", partId)["feature"] == part["feature"],
+          "reopen associations");
+    step("保存重开，回读草图、特征和部件的稳定编号与关联");
+    auto sketchItem =
+        model_tree_adapter_->item_for_id(core::ObjectId(sketchId));
+    check(sketchItem != nullptr, "sketch item");
+    emit model_tree_->itemDoubleClicked(sketchItem, 0);
+    flush();
+    check(active_sketch_doc_ && active_sketch_doc_->entity_count() == 12,
+          "manual sketch edit");
+    allow_model_writes_->setChecked(true);
+    write(draw, profile, "EDITOR_BUSY");
+    step("进入手工草图编辑器，编辑期间拒绝并发写入");
+    auto cancel = findChild<QAbstractButton *>("sketchCancel");
+    check(cancel, "missing sketch cancel");
+    cancel->click();
+    flush();
+    check(!active_sketch_doc_, "cancel sketch");
+    allow_model_writes_->setChecked(false);
+    server.closeWriteChannel();
+    check(server.waitForFinished(), "MCP process exit");
+    qInfo("E07AD PASS MCP 49 tools, native dogbone 12 edges, one loop, +5 mm, "
+          "append, save, reopen, edit, permissions and rollback");
+    qInfo("native_sketch_contract PASS");
+    return;
+  }
   auto input = [&](QString action, QString expected = {}) {
     return write("cae_input", {{"action", action}}, expected);
   };

@@ -76,6 +76,9 @@ def block(obj):
 def prepare(cli, gui):
     tools = json.loads((cli / "tools.json").read_text())
     # This archived chapter has fixed case numbers. Project files have their own E07AC recording.
+    if len(tools) == 49:
+        assert [t["name"] for t in tools[-2:]] == ["cae_sketch_draw", "cae_part_extrude"]
+        tools = tools[:-2]
     if len(tools) == 47:
         assert [t["name"] for t in tools[-2:]] == ["cae_project_save_as", "cae_project_create"]
         tools = tools[:-2]

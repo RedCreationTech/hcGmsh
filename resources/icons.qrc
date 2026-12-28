@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/">
+    <file alias="examples/mcp/dogbone.json">../docs/p0-e07ad/dogbone.json</file>
     <file>icons/check.png</file>
     <file>icons/dot.png</file>
     <file>icons/down-arrow.png</file>

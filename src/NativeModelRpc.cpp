@@ -1,11 +1,16 @@
-#include <QDir>
 #include "McpProjectFiles.h"
-#include "gmp/PropertyBag.h"
+#include "McpSketch.h"
+#include "SketchJunctions.h"
 #include "gmp/GmshPanel.h"
-#include "gmp/MoosePanel.h"
-#include "gmp/ThermalPrism.h"
-#include <QFileInfo>
 #include "gmp/MainWindow.h"
+#include "gmp/MoosePanel.h"
+#include "gmp/PropertyBag.h"
+#include "gmp/ThermalPrism.h"
+#include "gmp/VtkViewer.h"
+#include <QDir>
+#include <QDockWidget>
+#include <QFileInfo>
+#include <QTabBar>
 
 #include <QAction>
 #include <QApplication>
@@ -47,7 +52,8 @@ QJsonObject failure(const QString& code, const QString& message = {},
 QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObject& params) {
   if (!model_tree_adapter_ || teardown_) return failure("GUI_REQUIRED");
   const bool writable_session = allow_model_writes_ && allow_model_writes_->isChecked();
-  const bool busy = floating_property_form_ || QApplication::activeModalWidget() ||
+  const bool busy = active_sketch_doc_ || floating_property_form_ ||
+                    QApplication::activeModalWidget() ||
                     active_ui_context_.mesh_running || suppress_dirty_ ||
                     transaction_manager_.inTransaction();
   auto state = [&]() {
@@ -68,9 +74,12 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
     for (auto it = writable.begin(); it != writable.end(); ++it)
       fields.insert(it.key(), QJsonArray::fromStringList(it.value()));
     result.insert("writable_fields", fields);
-    result.insert("capabilities", QJsonArray{"cae_session_get", "cae_model_read", "cae_model_apply",
-                                              "cae_project_create", "cae_project_save_as",
-                                              "cae_thermal_prism", "cae_mesh_generate", "cae_input"});
+    result.insert("capabilities",
+                  QJsonArray{"cae_session_get", "cae_model_read",
+                             "cae_model_apply", "cae_project_create",
+                             "cae_project_save_as", "cae_sketch_draw",
+                             "cae_part_extrude", "cae_thermal_prism",
+                             "cae_mesh_generate", "cae_input"});
     return result;
   }
   const QString session = params.value("session_id").toString();
@@ -107,10 +116,19 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
     return failure("INVALID_ARGUMENT");
   if (method != "cae_model_apply") {
     for (const auto& key : params.keys())
-      if (!QStringList{"session_id", "project_uuid", "request_id", "expected_revision"}.contains(key) &&
+      if (!QStringList{"session_id", "project_uuid", "request_id",
+                       "expected_revision"}
+               .contains(key) &&
+          !(method == "cae_sketch_draw" &&
+            QStringList{"name", "sketch_id", "entities", "dry_run"}.contains(
+                key)) &&
+          !(method == "cae_part_extrude" &&
+            QStringList{"name", "sketch_id", "depth"}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
           !(method == "cae_project_create" && key == "sync_gui") &&
-          !((method == "cae_project_create" || method == "cae_project_save_as") && key == "project_path"))
+          !((method == "cae_project_create" ||
+             method == "cae_project_save_as") &&
+            key == "project_path"))
         return failure("UNSUPPORTED_FIELD", key, key);
   }
   const auto payload = method.toUtf8() + QJsonDocument(params).toJson(QJsonDocument::Compact);
@@ -161,6 +179,118 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         push_context_to_moose_panel();
       }
       return finish({{"gui_synced", true}, {"object_count", receipt["object_count"]}});
+    }
+    if (method == "cae_sketch_draw" || method == "cae_part_extrude") {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+      if (!viewer_ || !gmsh_panel_)
+        return failure("GUI_REQUIRED");
+      if (active_job_item_ || active_ui_context_.job_running)
+        return failure("EDITOR_BUSY");
+      const bool draw = method == "cae_sketch_draw";
+      const auto sketchId = params.value("sketch_id").toString();
+      auto name = params.value("name").toString().trimmed();
+      if ((params.contains("sketch_id") && sketchId.isEmpty()) ||
+          (draw && params.contains("name") == params.contains("sketch_id")))
+        return failure("INVALID_ARGUMENT", "新建传 name，追加传 sketch_id");
+      if (!draw || sketchId.isEmpty()) {
+        static const QRegularExpression validName(
+            QStringLiteral(R"(^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,79}$)"));
+        if (!validName.match(name).hasMatch())
+          return failure(
+              "INVALID_FIELD",
+              "名称须为 1 至 80 个字符，以字母、汉字、数字或下划线开头",
+              "name");
+        auto root = find_root_item(draw ? "Sketches" : "Parts");
+        if (!root)
+          return failure("INVALID_PARENT");
+        if (child_name_exists(root, name))
+          return failure("DUPLICATE_NAME", name, "name");
+      }
+      SketchDocument draft;
+      if (!sketchId.isEmpty() || !draw) {
+        auto item = model_tree_adapter_->item_for_id(core::ObjectId(sketchId));
+        if (!item || item->parent() != find_root_item("Sketches"))
+          return failure("OBJECT_NOT_FOUND", "找不到草图", "sketch_id");
+        if (!draw) {
+          const double depth = params.value("depth").toDouble();
+          if (!(std::abs(depth) >= 1e-6 && std::abs(depth) <= 1e9))
+            return failure("INVALID_FIELD",
+                           "拉伸深度的绝对值应在 1e-6 到 1e9 毫米之间",
+                           "depth");
+          NativeExtrusion requestData{name, sketchId, depth, {}, {}, {}};
+          if (!edit_extrusion(nullptr, &requestData))
+            return failure("EXTRUSION_FAILED", requestData.error, "sketch_id");
+          push_context_to_moose_panel();
+          return finish({{"sketch_id", sketchId},
+                         {"part_id", requestData.partId},
+                         {"feature_id", requestData.featureId},
+                         {"depth", depth},
+                         {"name", name}});
+        }
+        name = item->text(0);
+        for (const auto &entry : collect_model_entries())
+          if ((entry.kind == "Features" || entry.kind == "Parts") &&
+              (entry.params.value("sketch") == name ||
+               entry.params.value("path_sketch") == name))
+            return failure("SKETCH_IN_USE",
+                           "已关联部件，请在桌面编辑特征草图或新建独立草图");
+        const auto data = item->data(0, PropertyEditor::kParamsRole).toMap();
+        if (data.value("plane", "XY") != "XY" ||
+            !draft.from_yaml_string(data.value("data").toString()))
+          return failure("INVALID_SKETCH", "仅支持独立 XY 草图");
+      }
+      const auto entities = params.value("entities").toArray();
+      if (entities.isEmpty() || entities.size() > mcp_sketch::limit)
+        return failure("INVALID_FIELD", "请传入 1 至 512 个图元", "entities");
+      for (int i = 0; i < entities.size(); ++i) {
+        const auto error = mcp_sketch::append(draft, entities[i].toObject());
+        if (!error.isEmpty())
+          return failure("INVALID_ENTITY", error,
+                         QString("entities[%1]").arg(i));
+      }
+      const auto loops = draft.closed_loops();
+      const auto junctions = sketch_junctions(draft);
+      QJsonObject result{{"name", name},
+                         {"entity_count", draft.entity_count()},
+                         {"closed_loops", int(loops.size())},
+                         {"open_or_branch_points", int(junctions.size())},
+                         {"dry_run", params.value("dry_run").toBool()}};
+      if (params.value("dry_run").toBool())
+        return finish(result);
+      ModelEdit edit;
+      edit.kind = "Sketches";
+      edit.name = name;
+      if (sketchId.isEmpty()) {
+        edit.alias = "sketch";
+        edit.params = normalize_params_for_kind(
+            edit.kind, {{"type", "Sketch2D"},
+                        {"plane", "XY"},
+                        {"data", draft.to_yaml_string()}});
+      } else {
+        edit.id = core::ObjectId(sketchId);
+        edit.action = ModelEdit::Patch;
+        edit.params = {{"data", draft.to_yaml_string()}};
+      }
+      const auto change = apply_model_edits({edit}, ModelSession::Draft);
+      if (!change.ok)
+        return failure(change.code, change.error, change.field);
+      const auto savedId = sketchId.isEmpty()
+                               ? change.aliases.value("sketch").toString()
+                               : sketchId;
+      property_editor_->set_item(nullptr);
+      model_tree_adapter_->project_document(core::ObjectId(savedId));
+      refresh_module_pages();
+      module_tabs_->setCurrentIndex(0);
+      module_work_window_->hide();
+      viewer_->set_sketch_preview(&draft);
+      viewer_->set_sketch_size(200);
+      result.insert("sketch_id", savedId);
+      result.insert("invalidated",
+                    QJsonArray::fromStringList(change.invalidated));
+      return finish(result);
+#else
+      return failure("GUI_REQUIRED", "此构建未启用原生几何与视口");
+#endif
     }
     if (method == "cae_thermal_prism") {
       const auto change = create_thermal_prism();

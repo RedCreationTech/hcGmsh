@@ -1,0 +1,8 @@
+native_sketch_contract
+E07AD PASS BREP volume 7107.300918301 mm3
+E07AD PASS MCP 49 tools, native dogbone 12 edges, one loop, +5 mm, append, save, reopen, edit, permissions and rollback
+native_sketch_contract PASS
+100% tests passed out of 1
+E07AD PASS stdio 2025-03-26 49 tools
+cae_sketch_draw ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'entities'] GUI_REQUIRED
+cae_part_extrude ['depth', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AC · 47 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AD · 49 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -19,7 +19,7 @@
 | 能看到目标工程 | 复制下方只读提示词，替换工程路径和模型名。 | 列出实际返回的版本、对象和诊断。切换模型后重新读取。 |
 | 需要编辑或计算 | 先说明改动对象和单位，区分模型写入、文件生成、求解提交。 | 只有用户授权的动作才执行。第 3 节有建模示例，第 4 节有预检与回读步骤。 |
 
-**当前接口核对**　使用 macOS 构建的 `gmp_mcp --stdio --headless` 进行握手，协议版本 `2025-03-26`。运行时列出 47 个工具、7 个试样模板。无桌面桥时 `cae_session_get` 返回 `GUI_REQUIRED`。有桌面桥的只读自测见 [E06AY 回执](p0-e06ay/checks.txt)。第 5 节列出全部工具。历史 48 个用例的参数中仅 `control_gui_viewport` 的声明与当前版本有差异，详见第 3 节 BE。此轮未重跑全部 48 个用例。
+**当前接口核对**　使用 macOS 构建的 `gmp_mcp --stdio --headless` 进行握手，协议版本 `2025-03-26`。运行时列出 49 个工具、7 个试样模板。无桌面桥时 `cae_session_get` 返回 `GUI_REQUIRED`。有桌面桥的只读自测见 [E06AY 回执](p0-e06ay/checks.txt)。第 5 节列出全部工具。历史 48 个用例的参数中仅 `control_gui_viewport` 的声明与当前版本有差异，详见第 3 节 BE。此轮未重跑全部 48 个用例。
 
 ## 先复制这一段，验证新会话能否看到目标工程
 
@@ -195,14 +195,73 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | 继续编辑眼前的工程 | `cae_session_get` → `cae_model_read` → `cae_model_apply`。先预检、再提交、最后读回。修改内存中的模型后保存或另存。 |
 | 从中文要求创建标准复杂试样 | `list_specimen_templates` → `estimate_virtual_specimen`（可选）→ `create_specimen_simulation`。会生成独立工程，`sync_gui:true` 可能切换当前桌面工程。只需网格用 `build_specimen_mesh`。 |
 | 在空工程建立热膨胀模型 | `cae_thermal_prism` → `cae_mesh_generate` → `cae_input`。后两项目前限定原生自由热膨胀棱柱。 |
-| 建任意草图、切分、布尔或阵列 | 当前八个原生工具没有覆盖任意几何特征的创建。核对模板及可写字段，未覆盖部分回到 GUI 完成，再读取对象交接。 |
+| 在当前工程画草图并拉伸 | `cae_sketch_draw` → `cae_part_extrude`，见第 3 节。切分、布尔、阵列等操作仍由 GUI 完成。 |
 | 提交已有作业或分析结果 | 新建计算、读取既有作业、下载文件分开授权。显式指定本次输入、快照、服务地址、作业号和目标目录。不要依赖前一聊天的“最近一次”。 |
 
 ## 3　可复制的操作实例
 
+### 在当前工程绘制狗骨头并拉伸
+
+先打开同版 gmp_ise 和 gmp_mcp，开启本机桥。确认工具清单包含 `cae_sketch_draw` 和 `cae_part_extrude`，再由用户在工具菜单允许本机 MCP 编辑。新工具在 `cae_session_get.capabilities` 中公布。`writable_fields` 只描述 `cae_model_apply` 可改的属性，不能通过它写入草图 YAML、BREP 路径或网格路径。
+
+**给另一个 AI 的提示词**
+
+```text
+在当前已打开的 hello 工程中，通过 GMP-ISE 原生 MCP 画一个可继续编辑的狗骨头试样。
+先用 cae_session_get 核对当前工程路径、模型、写权限和编辑状态。若目标不符请停止。
+所有尺寸用毫米。以原点为中心，X 为拉伸试样的长轴，总长 100，左右夹持端各长 20、宽 20，
+中间等宽段长 50、宽 10，四处用 R5 四分之一圆弧过渡。草图名 Dogbone-Sketch。
+用 cae_sketch_draw 先 dry_run 后正式画图，核对 12 个图元、1 个闭环、0 个开口或分支。
+用返回的 sketch_id 调 cae_part_extrude 沿正 Z 拉伸 5，部件名 Dogbone。
+每次写入前读取最新版本，使用新 request_id。回读 Sketches、Features、Parts，
+报告对应 ID、深度和关联，保留当前工程供人工检查。不要调用模板、新建其他工程、另存或提交作业。
+```
+
+[可直接读取的草图 JSON](p0-e07ad/dogbone.json) 仅含新草图名和八条绘制指令。两条折线各展开为三段直线，共八条直线和四段圆弧。示例尺寸用于演示，未指定试验标准。[本机实录与自测](p0-e07ad/index.html) 展示先画一半再续画的操作。
+
+**客户端调用顺序**
+
+1. 调 `cae_session_get`，确认 `project_path`、`model_name`、`write_enabled=true`、`editor_busy=false`。每次请求携带 `session_id`、`project_uuid`、`expected_revision` 和 `request_id`。其中版本取最新 `model_revision`。预演和正式写入分别用不同请求号。仅在原请求超时、参数完全相同时重用原号。
+2. 把以下内容合并到上述四个字段，调用 `cae_sketch_draw`。先加 `"dry_run": true`，再移除此字段正式执行。预演只做图元与连接检查，无法保证后续实体一定有效。
+
+```json
+{
+  "name": "Dogbone-Sketch",
+  "entities": [
+    {"type": "polyline", "points": [[-30,10],[-50,10],[-50,-10],[-30,-10]]},
+    {"type": "arc", "center": [-25,-10], "radius": 5, "start_deg": 90, "end_deg": 180},
+    {"type": "line", "points": [[-25,-5],[25,-5]]},
+    {"type": "arc", "center": [25,-10], "radius": 5, "start_deg": 0, "end_deg": 90},
+    {"type": "polyline", "points": [[30,-10],[50,-10],[50,10],[30,10]]},
+    {"type": "arc", "center": [25,10], "radius": 5, "start_deg": 270, "end_deg": 360},
+    {"type": "line", "points": [[25,5],[-25,5]]},
+    {"type": "arc", "center": [-25,10], "radius": 5, "start_deg": 180, "end_deg": 270}
+  ]
+}
+```
+
+3. 读取返回的 `sketch_id`，确认 `entity_count=12`、`closed_loops=1`、`open_or_branch_points=0`。也可以先传前四条指令新建，再用 `sketch_id` 和剩余四条指令追加，追加时去掉 `name`。通过 `cae_model_read` 按 `object_id` 检查已提交的草图。中途允许有开口。
+4. 更新四个公共字段后，给 `cae_part_extrude` 传入 `{"sketch_id":"换成刚返回的 ID","name":"Dogbone","depth":5}`。负值沿反向 Z 拉伸。正式拉伸需要闭合轮廓，成功后返回 `part_id` 和 `feature_id`。按 ID 用 `cae_model_read` 分别核对部件、特征的 `sketch`、`part` 和 `distance`。可在桌面双击草图继续手工编辑。
+5. 写入只改变当前桌面模型并生成必要的几何和预览文件。由用户保存工程，或按授权用 `cae_project_save_as` 另存新文件。完成后关闭写权限。
+
+| 图元 type | 参数和方向 |
+|---|---|
+| line | points 提供两个端点 |
+| polyline | points 按顺序连接，closed 为 true 时封闭 |
+| rectangle | points 提供两个对角点，生成四条边 |
+| circle | center 和正数 radius |
+| arc | center、radius、start_deg、end_deg，正 X 为 0°，逆时针。整圆用 circle |
+| spline | points 为 3n+1 个三次贝塞尔控制点 |
+
+坐标为 XY 平面的 `[x,y]`。每次请求至少一项，每张草图通过本接口最多绘制 512 个展开后的图元。支持新建和向未关联的独立草图追加。暂未提供已有图元替换、约束求解指令、任意面草图或切削。已关联草图的修改走桌面特征编辑与重建。遇到 `READ_ONLY`、`EDITOR_BUSY` 或 `REVISION_CONFLICT` 先核对当前会话，勿强行重试。`INVALID_ENTITY` 的 field 指出从零开始的错误位置。`EXTRUSION_FAILED` 时保留已提交的草图，可修复后重试。`SKETCH_IN_USE` 表示继续追加可能破坏已有特征。
+
+**为什么此前会要求 Gmsh**
+
+`create_specimen_simulation` 按试样模板生成几何脚本，再调用外部 gmsh 程序完成网格划分。适合需要模板化试样和独立算例的情形。新绘制接口使用桌面 SketchDocument，拉伸复用桌面 OpenCASCADE 几何和内置 Gmsh 库生成实体及显示网格。此路径无需额外配置 gmsh.exe，仍需完整桌面安装包中的运行库。生成的显示网格不代表已经完成分析网格、载荷和求解设置。
+
 ### 新建空白工程与另存为
 
-升级桌面应用和 MCP 服务后，重启客户端并刷新工具列表。若仍显示旧版 45 项，核对启动配置是否指向新的 gmp_mcp.exe。请先确认目标文件不存在。
+升级桌面应用和 MCP 服务后，重启客户端并刷新工具列表。若仍显示旧版 45 或 47 项，核对启动配置是否指向新的 gmp_mcp.exe。请先确认目标文件不存在。
 
 **只创建一个新文件**　可直接复制给 AI。
 
@@ -861,11 +920,11 @@ LIMS 服务与已存在的 job_id = [没有则填无]
 
 ## 5　工具速查
 
-本次通过 stdio 实际读取到 47 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
+本次通过 stdio 实际读取到 49 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
 
 | 目的 | 工具名 |
 |---|---|
-| 原生工程 | `cae_project_create`、`cae_project_save_as`、`cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
+| 原生工程 | `cae_sketch_draw`、`cae_part_extrude`、`cae_project_create`、`cae_project_save_as`、`cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
 | 模板、材料与预估 | `list_specimen_templates`、`list_material_presets`、`estimate_virtual_specimen`、`check_simulation_backend` |
 | 试样、网格与输入 | `create_specimen_simulation`、`build_specimen_mesh`、`create_fracture_propagation_simulation`、`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot` |
 | 实际运行与结果 | `submit_remote_job`、`run_local_moose_job`、`get_job_status`、`fetch_job_results`、`interact_live_moose_control` |

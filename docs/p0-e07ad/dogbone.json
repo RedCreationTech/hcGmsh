@@ -1,0 +1,13 @@
+{
+  "name": "Dogbone-Sketch",
+  "entities": [
+    {"type": "polyline", "points": [[-30,10],[-50,10],[-50,-10],[-30,-10]]},
+    {"type": "arc", "center": [-25,-10], "radius": 5, "start_deg": 90, "end_deg": 180},
+    {"type": "line", "points": [[-25,-5],[25,-5]]},
+    {"type": "arc", "center": [25,-10], "radius": 5, "start_deg": 0, "end_deg": 90},
+    {"type": "polyline", "points": [[30,-10],[50,-10],[50,10],[30,10]]},
+    {"type": "arc", "center": [25,10], "radius": 5, "start_deg": 270, "end_deg": 360},
+    {"type": "line", "points": [[25,5],[-25,5]]},
+    {"type": "arc", "center": [-25,10], "radius": 5, "start_deg": 180, "end_deg": 270}
+  ]
+}

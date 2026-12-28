@@ -849,6 +849,37 @@ QJsonObject McpServer::handle_tools_list() {
       "新建无模板、无网格、无对象的原生空白工程。仅传 project_path 即可无桌面运行。已有文件不会被覆盖。",
       target, {"project_path"}));
 
+  target.remove("sync_gui");
+  target.remove("project_path");
+  const QJsonObject point{{"type", "array"}, {"items", prop_num("毫米")},
+                          {"minItems", 2}, {"maxItems", 2}};
+  const QJsonObject entity{
+      {"type", "object"}, {"additionalProperties", false}, {"required", QJsonArray{"type"}},
+      {"properties", QJsonObject{
+          {"type", prop_str("图元类型", {"line", "polyline", "rectangle", "circle", "arc", "spline"})},
+          {"points", QJsonObject{{"type", "array"}, {"items", point}, {"minItems", 2}, {"maxItems", 512},
+                                 {"description", "line 两端点，rectangle 两对角点，polyline 顶点，spline 为 3n+1 个三次贝塞尔控制点"}}},
+          {"closed", prop_bool("仅 polyline，是否连接末点到首点")},
+          {"center", point}, {"radius", prop_num("圆或圆弧半径，毫米")},
+          {"start_deg", prop_num("圆弧起始角，正 X 为零度")},
+          {"end_deg", prop_num("圆弧终止角，逆时针")}}}};
+  auto draw = target;
+  draw.insert("name", prop_str("新草图名，与 sketch_id 二选一"));
+  draw.insert("sketch_id", prop_str("向未被引用的独立草图追加图元，传已有草图 ID"));
+  draw.insert("entities", QJsonObject{{"type", "array"}, {"items", entity}, {"minItems", 1}, {"maxItems", 512}});
+  draw.insert("dry_run", prop_bool("只检查图元和闭环，不更改工程"));
+  tools.append(make_tool_def("cae_sketch_draw",
+      "在当前桌面工程的 XY 平面绘制可编辑草图并预览，坐标单位 mm。提供 name 新建或 sketch_id 追加。"
+      "需开启 MCP 编辑权限。返回 sketch_id、entity_count 和 closed_loops。不会另建工程、保存或提交作业。",
+      draw, target.keys() + QStringList{"entities"}));
+  target.insert("sketch_id", prop_str("闭合原生草图的对象 ID"));
+  target.insert("name", prop_str("新三维可变形实体部件名称"));
+  target.insert("depth", prop_num("沿 Z 的非零拉伸深度，毫米，负值反向"));
+  tools.append(make_tool_def("cae_part_extrude",
+      "在当前桌面工程沿 Z 拉伸 XY 草图，创建关联的原生 Extrude 特征和实体部件并预览。"
+      "复用桌面内置几何和网格库，无需外部 gmsh 命令。需开启 MCP 编辑权限。不会保存工程或提交作业。",
+      target, target.keys()));
+
   QJsonObject res;
   res.insert("tools", tools);
   return res;
@@ -1035,11 +1066,11 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
     return result;
   }
   const bool projectFile = name == "cae_project_create" || name == "cae_project_save_as";
-  if (projectFile || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
+  if (projectFile || name == "cae_sketch_draw" || name == "cae_part_extrude" || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
       name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
     QJsonObject result;
     QString error;
-    if (!call_gui_bridge(name, args, &result, &error, (projectFile || name == "cae_mesh_generate") ? 120000 : 10000)) {
+    if (!call_gui_bridge(name, args, &result, &error, (projectFile || name == "cae_mesh_generate" || name == "cae_part_extrude") ? 120000 : 10000)) {
       result = {{"ok", false}, {"code", "GUI_REQUIRED"}, {"error", error}};
     }
     if (projectFile && result["ok"].toBool())

@@ -107,7 +107,12 @@ class MainWindow : public QMainWindow {
   std::function<void(QMenu*, QTreeWidgetItem*)> feature_menu_;
   std::function<bool()> can_undo_feature_;
   std::function<void(QTreeWidgetItem*, QString)> feature_action_;
-  bool edit_extrusion(QTreeWidgetItem* feature);
+  struct NativeExtrusion {
+    QString name, sketchId;
+    double depth;
+    QString error, partId, featureId;
+  };
+  bool edit_extrusion(QTreeWidgetItem* feature, NativeExtrusion* request = nullptr);
   friend class PartOperations;
   friend class AssemblyWorkflow;
   friend class CaeWorkspace;
@@ -147,7 +152,7 @@ class MainWindow : public QMainWindow {
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
-  void run_native_prism_contract();
+  void run_native_prism_contract(bool sketch = false);
   ModelChange create_thermal_prism();
   InputWorkflow::Preview preview_input() const;
   QJsonObject handle_mcp_bridge_rpc(const QString& method,
