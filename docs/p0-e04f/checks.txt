@@ -1,0 +1,6 @@
+mesh_ui_e04_deviation
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04F PASS native TET4 total=4143 measured=2805 highlighted=503 defaults recall changed-file orphan
+mesh_ui_e04_deviation PASS
+E04F PASS 4143 TET4, 2805 boundary elements, 503 labels > 0.02, mean=0.00628166572567, worst=0.03901162455
+mesh_ui_p1a_verify PASS selected=2 total=3 errors=1 warnings=1 tags=407,903

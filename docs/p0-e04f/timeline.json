@@ -1,0 +1,118 @@
+{
+  "movie": "E04F.mp4",
+  "sha256": "b1e9c2bb6778109c871cee462bf5887dca8ec9caff0de08ff946a80e1c12476e",
+  "groups": [
+    {
+      "id": "deviation",
+      "title": "几何偏差因子",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E04F-01",
+      "group": "deviation",
+      "title": "种子 → 部件，预览白色全局种子",
+      "start": 0.0,
+      "end": 4.35
+    },
+    {
+      "id": "E04F-02",
+      "group": "deviation",
+      "title": "网格 → 控制，定位孔洞导致的映射限制",
+      "start": 4.35,
+      "end": 6.75
+    },
+    {
+      "id": "E04F-03",
+      "group": "deviation",
+      "title": "回选失败区域，保留高亮，中键返回控制，改选自由四面体",
+      "start": 6.75,
+      "end": 11.05
+    },
+    {
+      "id": "E04F-04",
+      "group": "deviation",
+      "title": "网格 → 单元类型，复核形状、阶次与分析限制",
+      "start": 11.05,
+      "end": 15.75
+    },
+    {
+      "id": "E04F-05",
+      "group": "deviation",
+      "title": "网格 → 部件，确认后才生成网格",
+      "start": 15.75,
+      "end": 20.05
+    },
+    {
+      "id": "E04F-06",
+      "group": "deviation",
+      "title": "进入验证，再退出，检查网格视图和当前方向",
+      "start": 20.05,
+      "end": 22.45
+    },
+    {
+      "id": "E04F-07",
+      "group": "deviation",
+      "title": "带孔件 · 4143 个 TET4 · 无反转单元",
+      "start": 22.45,
+      "end": 24.85
+    },
+    {
+      "id": "E04F-08",
+      "group": "deviation",
+      "title": "选择带孔部件，关闭其他形状与分析警告",
+      "start": 24.85,
+      "end": 33.55
+    },
+    {
+      "id": "E04F-09",
+      "group": "deviation",
+      "title": "尺寸指标 → 几何偏差因子，检查默认阈值 0.2",
+      "start": 33.55,
+      "end": 35.95
+    },
+    {
+      "id": "E04F-10",
+      "group": "deviation",
+      "title": "阈值调至 0.02，按几何偏差高亮并创建孔壁单元集",
+      "start": 35.95,
+      "end": 38.35
+    },
+    {
+      "id": "E04F-11",
+      "group": "deviation",
+      "title": "从超限列表定位单元，核对原始编号与偏差",
+      "start": 38.35,
+      "end": 40.75
+    },
+    {
+      "id": "E04F-12",
+      "group": "deviation",
+      "title": "恢复默认值并重新高亮，再回选保存的孔壁集",
+      "start": 40.75,
+      "end": 44.1
+    },
+    {
+      "id": "E04F-13",
+      "group": "deviation",
+      "title": "原文件发生变化，重新验证时禁用旧几何关联",
+      "start": 44.1,
+      "end": 50.7
+    },
+    {
+      "id": "E04F-14",
+      "group": "deviation",
+      "title": "打开独立网格副本，检查几何偏差因子禁用",
+      "start": 50.7,
+      "end": 57.75
+    },
+    {
+      "id": "E04F-15",
+      "group": "deviation",
+      "title": "从独立 MCP 进程核对当前网格工程、对象和版本",
+      "start": 57.75,
+      "end": 62.3
+    }
+  ]
+}

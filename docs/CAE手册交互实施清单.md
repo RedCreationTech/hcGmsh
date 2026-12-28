@@ -49,6 +49,7 @@
 | A43 | P1 [节点探查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-probenodes.htm) · [结果平均](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resaverage.htm) | 工具 → 查询 → 探查值 → 节点。悬停与保留，按实例键入，核对坐标、共享单元和场值。调整计算顺序与显示范围并写入报告。 | [E06AY 复测](p0-e06ay/verification.md) · 模拟实体实数场通过，壳截面点、特征边界、真实库及双端待核 |
 | A44 | P1 [特征角](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-genfeatureframe.htm) · [探查取值](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-probeunderstand.htm) | 视图 → ODB 显示选项 → 常规。改变特征角，在结果选项中切换特征边界，核对壳节点贡献和截面点。 | [E06AZ 复测](p0-e06az/verification.md) · 模拟 S4 实数场通过，膜、绘图状态、包络及真实库双端待核 |
 | A45 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) | 作业 → 编辑 → 提交 → 作业类型 → 恢复分析。确认后从管理器提交，复核原目录、日志和结果。 | [E06BA 复测](p0-e06ba/verification.md) · 本地参考程序通过，生产 MOOSE、Explicit、Restart 与 Windows 待核 |
+| A46 | P1 [验证单元质量](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) · [偏差定义](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | 网格 → 验证 → 尺寸指标 → 几何偏差因子。调低阈值，核实高亮编号和统计，再回选保存的集合。 | [E04F 复测](p0-e04f/verification.md) · 本机一阶带孔实体通过，复杂曲面、混合网格、二次网格和双端待核 |
 
 ## 后续核验范围
 

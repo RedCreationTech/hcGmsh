@@ -73,6 +73,9 @@ class GmshPanel : public QWidget {
   void mesh_generation_started();
   void mesh_generation_finished(bool success, const QString& message);
   void mesh_written(const QString& path);
+  // Exact OCC geometry sent to the mesh worker, bound to the committed mesh.
+  void mesh_geometry_available(const QString& path, const QString& sha256,
+                               const QByteArray& xao);
   // W-00b：网格写出后回读物理组清单 + 网格摘要 + 文件 SHA-256，
   // 供 MainWindow 填充 mesh_snapshot_ 与 Mesh 树节点摘要。
   void mesh_manifest(const QVariantMap& manifest);

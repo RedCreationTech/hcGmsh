@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "MeshGeometricDeviation.h"
 #include "ViewportInternal.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -34,6 +35,7 @@ enum Metric {
   SmallQuad,
   LargeQuad,
   Aspect,
+  Deviation,
   Shortest,
   Longest,
   Skew,
@@ -59,6 +61,7 @@ constexpr Limit limits[] = {
     {"SmallQuad", "四边面最小内角 (°)", 10, true, true},
     {"LargeQuad", "四边面最大内角 (°)", 160, false, true},
     {"Aspect", "长宽比", 10, false, true},
+    {"Deviation", "几何偏差因子", .2, false, false},
     {"Shortest", "最短边", 0, true, false},
     {"Longest", "最长边", 1, false, false},
     {"Skew", "等角偏斜度", .9, false, false},
@@ -369,6 +372,47 @@ class MeshVerification final : public QObject {
   std::array<Rule, Count> rules;
   QSettings settings{"gmp-ise", "MeshVerification"};
   Audit data, cached;
+  QString nativeFile, nativeHash;
+  QByteArray nativeCad;
+  bool deviationReady = false;
+  bool hasGeometry() const {
+    return !nativeCad.isEmpty() && data.hash == nativeHash &&
+           QFileInfo(data.file).canonicalFilePath() == nativeFile &&
+           std::all_of(
+               data.elements.cbegin(), data.elements.cend(),
+               [](const Element &e) { return e.type >= 2 && e.type <= 7; });
+  }
+  bool measureDeviation() {
+    if (deviationReady || !rules[Deviation].on->isChecked() ||
+        !rules[Deviation].on->isEnabled())
+      return true;
+    std::vector<int> regions;
+    regions.reserve(data.elements.size());
+    for (const auto &e : std::as_const(data.elements))
+      regions.push_back(e.region);
+    try {
+      const auto values =
+          mesh_ui::deviation::factors(data.grid, nativeCad, regions);
+      for (qsizetype i = 0; i < data.elements.size(); ++i)
+        data.elements[i].values[Deviation] = values.at(i);
+      deviationReady = true;
+      return true;
+    } catch (const std::exception &ex) {
+      log("几何偏差检查失败 · " + QString::fromUtf8(ex.what()));
+    } catch (...) {
+      log("几何偏差检查失败 · 无法读取几何或投影单元边");
+    }
+    resetRepair();
+    paint();
+    rows.clear();
+    resetPages();
+    for (const auto *key : {"deviationCount", "deviationMean", "deviationWorst",
+                            "tested", "highlighted"})
+      summary->setProperty(key, QVariant());
+    summary->setText(
+        "无法可靠匹配原几何。请取消几何偏差因子后再检查其他指标。");
+    return false;
+  }
   bool active = false, oldActor = false, oldLegend = false;
   QSet<int> selected;
   QStringList highlighted;
@@ -643,6 +687,7 @@ class MeshVerification final : public QObject {
       return;
     }
     data = std::move(audit);
+    deviationReady = false;
     active = true;
     oldActor = v->actor_->GetVisibility();
     oldLegend = v->scalar_bar_ && v->scalar_bar_->GetVisibility();
@@ -832,6 +877,16 @@ class MeshVerification final : public QObject {
     table->setRowCount(0);
     page->hide();
     for (int j = 0; j < Count; j++) {
+      if (j == Deviation) {
+        const bool enabled = hasGeometry();
+        rules[j].on->setEnabled(enabled);
+        rules[j].value->setEnabled(enabled && rules[j].on->isChecked());
+        rules[j].on->setToolTip(
+            enabled ? "单元边至原几何边或面的最大间隙与边长之比。仅统计有几何关"
+                      "联的单元。"
+                    : "需要本模型最近生成且文件未变化的一阶原生 CAD 网格");
+        continue;
+      }
       bool applicable = false;
       for (int i : selected)
         if (std::isfinite(data.elements[i].values[j])) {
@@ -918,6 +973,8 @@ class MeshVerification final : public QObject {
       summary->setText("请填写未使用的集合名称");
       return;
     }
+    if (!measureDeviation())
+      return;
     if (save && !qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR")) {
       QVariantMap opts{{"Errors", errors->isChecked()},
                        {"Warnings", warnings->isChecked()}};
@@ -940,16 +997,11 @@ class MeshVerification final : public QObject {
     };
     std::array<Stat, Count> stats{};
     QList<int> bad, warn;
-    int errorCount = 0, warningCount = 0;
     for (int i = 0; i < data.elements.size(); i++) {
       if (!selected.contains(i))
         continue;
       auto &e = data.elements.at(i);
       QStringList reason;
-      if (e.bad)
-        errorCount++;
-      else if (distorted(e))
-        warningCount++;
       if (e.bad && errors->isChecked())
         reason << QString("最小雅可比 %1 · %2 %3")
                       .arg(num(e.jac), data.dim == 3 ? "体积" : "面积",
@@ -978,7 +1030,10 @@ class MeshVerification final : public QObject {
     }
     resetPages();
     paint(bad, warn);
-    const int total = selected.size(), hits = bad.size() + warn.size();
+    // Count the classified rows once, including custom size or shape limits.
+    // The independent full-mesh preflight still checks all invalid elements.
+    const int errorCount = bad.size(), warningCount = warn.size();
+    const int total = selected.size(), hits = errorCount + warningCount;
     QString headline = QString("已检查 %1 · 高亮 %2 (%3%) · 错误 %4 · 警告 %5")
                            .arg(total)
                            .arg(hits)
@@ -991,7 +1046,18 @@ class MeshVerification final : public QObject {
     QStringList shapes;
     for (auto i = byShape.begin(); i != byShape.end(); ++i)
       shapes << i.key() + " " + QString::number(i.value());
+    const auto &gap = stats[Deviation];
+    if (gap.n)
+      shapes << QString("几何偏差 · %1 个单元 · 平均 %2 · 最差 %3")
+                    .arg(gap.n)
+                    .arg(num(gap.sum / gap.n), num(gap.worst));
     summary->setText(headline + "\n" + shapes.join(" · "));
+    summary->setProperty("deviationCount", stats[Deviation].n);
+    summary->setProperty("deviationWorst", stats[Deviation].worst);
+    summary->setProperty("deviationMean",
+                         stats[Deviation].n
+                             ? stats[Deviation].sum / stats[Deviation].n
+                             : missing);
     summary->setProperty("tested", total);
     summary->setProperty("worstAspect", stats[Aspect].worst);
     summary->setProperty("smallQuad", stats[SmallQuad].worst);
@@ -1106,14 +1172,17 @@ class MeshVerification final : public QObject {
       if (j == Condition)
         box->setRange(-1, 1);
       box->setEnabled(false);
-      connect(check, &QCheckBox::toggled, box, &QWidget::setEnabled);
-      auto page = j == Shortest || j == Longest ? size : shape;
+      connect(check, &QCheckBox::toggled, box, [check, box](bool on) {
+        box->setEnabled(check->isEnabled() && on);
+      });
+      auto page =
+          j == Shortest || j == Longest || j == Deviation ? size : shape;
       auto row = page->rowCount();
       page->addWidget(check, row, 0);
       page->addWidget(box, row, 1);
       rules[j] = {check, box};
     }
-    for (auto label : {"几何偏差因子", "稳定时间增量", "最大声学频率"}) {
+    for (auto label : {"稳定时间增量", "最大声学频率"}) {
       auto b = new QCheckBox(label);
       b->setEnabled(false);
       b->setToolTip("当前网格不具备对应几何或分析信息");
@@ -1272,6 +1341,21 @@ public:
     connect(w->stage_left_toolbar_, &StageLeftToolbar::picking_toggled, this,
             [this] { close(); });
     connect(v, &VtkViewer::viewportSourceChanging, this, [this] { close(); });
+    auto clearCad = [this] {
+      nativeCad.clear();
+      nativeHash.clear();
+      nativeFile.clear();
+    };
+    connect(w, &MainWindow::modelAboutToChange, this, clearCad);
+    connect(w->action_new_, &QAction::triggered, this, clearCad);
+    connect(w->gmsh_panel_, &GmshPanel::mesh_written, this, clearCad);
+    connect(w->gmsh_panel_, &GmshPanel::mesh_geometry_available, this,
+            [this](const QString &path, const QString &hash,
+                   const QByteArray &xao) {
+              nativeFile = QFileInfo(path).canonicalFilePath();
+              nativeHash = hash;
+              nativeCad = xao;
+            });
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
       close();
       cached = {};

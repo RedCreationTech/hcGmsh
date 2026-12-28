@@ -2223,6 +2223,11 @@ void GmshPanel::on_generate() {
         gmp::GmshMesher::finalize(std::move(plan), spec, log, mid_hook);
     if (!outcome.manifest.isEmpty()) {
       emit mesh_manifest(outcome.manifest);
+      const auto hash = outcome.manifest.value("mesh_sha256").toString();
+      QFile cad(plan.source_path + ".xao");
+      if (spec.elem_order == 1 && !hash.isEmpty() &&
+          cad.open(QIODevice::ReadOnly))
+        emit mesh_geometry_available(spec.output_path, hash, cad.readAll());
     }
     success = true;
     if (!plan.structured_fallback_reason.isEmpty()) {

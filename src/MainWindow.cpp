@@ -22383,6 +22383,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
   steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, false, true); }, this});
+  steps.append({"mesh_ui_e04_deviation", [this, dir] { run_mesh_controls_contract(dir, true, true, true); }, this});
   steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, true, true); }, this});
   steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1b_free", [this, dir] { run_mesh_controls_contract(dir, true); }, this});

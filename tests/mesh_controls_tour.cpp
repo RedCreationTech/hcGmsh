@@ -19,10 +19,11 @@
 
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
-                                            bool extended) {
+                                            bool extended, bool deviation) {
   action_new_->trigger();
-  QString stage = extended ? (hole ? "quality" : "seeds")
-                           : (hole ? "free" : "sweep"),
+  QString stage = deviation  ? "deviation"
+                  : extended ? (hole ? "quality" : "seeds")
+                             : (hole ? "free" : "sweep"),
           clip = dir + "/" + stage, path = clip + ".msh";
   auto check = [&](bool ok, QString message) {
     if (ok)
@@ -42,7 +43,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << "R21" << title;
+      qInfo().noquote() << (deviation ? "E04F" : "R21") << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -425,6 +426,119 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
           "verify");
     return label->property("tested").toInt();
   };
+  if (deviation) {
+    mark("选择带孔部件，关闭其他形状与分析警告");
+    check(verify(0) == count, "native verification");
+    auto tabs = qobject_cast<QTabWidget *>(get("verifyTabs"));
+    auto tab = [&](int i) {
+      auto bar = tabs->tabBar();
+      click(bar, bar->tabRect(i).center());
+    };
+    for (auto box : tabs->currentWidget()->findChildren<QCheckBox *>())
+      if (box->isVisible() && box->isChecked())
+        button(box->objectName());
+    tab(2);
+    button("verifyWarnings");
+    tab(1);
+    mark("尺寸指标 → 几何偏差因子，检查默认阈值 0.2");
+    auto limit = qobject_cast<QDoubleSpinBox *>(get("verifyDeviation"));
+    auto summary = get("verifySummary");
+    check(!limit->isEnabled() && limit->value() == .2, "initial deviation");
+    button("enableDeviation");
+    button("verifyHighlight");
+    auto n = summary->property("deviationCount").toInt();
+    double worst = summary->property("deviationWorst").toDouble();
+    qInfo() << "E04F measurements" << n << worst
+            << qobject_cast<QLabel *>(summary)->text();
+    check(n > 0 && n < count && worst > .02 && worst < .2 &&
+              summary->property("highlighted").toInt() == 0,
+          "native deviation");
+    wait(750);
+    mark("阈值调至 0.02，按几何偏差高亮并创建孔壁单元集");
+    limit->setValue(.02);
+    button("verifyCreateSet");
+    qobject_cast<QLineEdit *>(get("verifySetName"))->setText("BoreGap");
+    button("verifyHighlight");
+    auto hits = [&] {
+      return viewer_->property("verifyHighlighted").toStringList();
+    };
+    const auto tagged = hits();
+    auto table = qobject_cast<QTableWidget *>(get("verifyResults"));
+    check(summary->property("warnings").toInt() == tagged.size() &&
+              summary->property("highlighted").toInt() == tagged.size(),
+          "size warnings must match highlighted cells");
+    check(!tagged.isEmpty() && tagged.size() < n && table->rowCount() > 0 &&
+              table->item(0, 2)->text().contains("几何偏差因子"),
+          "gap tags");
+    QJsonObject report{{"elements", count},
+                       {"measured", n},
+                       {"threshold", limit->value()},
+                       {"mean", summary->property("deviationMean").toDouble()},
+                       {"worst", worst},
+                       {"tags", QJsonArray::fromStringList(tagged)}};
+    QFile proof(dir + "/deviation.json");
+    check(proof.open(QIODevice::WriteOnly) &&
+              proof.write(QJsonDocument(report).toJson()) > 0,
+          "gap report");
+    proof.close();
+    wait(920);
+    mark("从超限列表定位单元，核对原始编号与偏差");
+    click(table->viewport(), table->visualItemRect(table->item(0, 0)).center());
+    check(viewer_->property("verifyLocated").toInt() == tagged.front().toInt(),
+          "gap location");
+    wait(980);
+    mark("恢复默认值并重新高亮，再回选保存的孔壁集");
+    button("verifyDefaults");
+    check(!limit->isEnabled() && limit->value() == .2, "defaults");
+    button("verifyHighlight");
+    check(summary->property("deviationCount").toInt() == 0, "stale statistics");
+    auto list = qobject_cast<QComboBox *>(get("verifySets"));
+    auto index = list->findText("BoreGap");
+    check(index >= 0, "missing saved set");
+    list->setCurrentIndex(index);
+    emit list->activated(index);
+    wait(1050);
+    check(hits() == tagged, "deviation set recall");
+    button("verifyDismiss");
+    mark("原文件发生变化，重新验证时禁用旧几何关联");
+    QFile modified(path);
+    const auto originalSize = modified.size();
+    check(modified.open(QIODevice::Append) && modified.write("\n") == 1,
+          "test mesh drift");
+    modified.close();
+    // Verification exits when the file watcher replaces the viewport source.
+    // Start the next selection only after that replacement.
+    QElapsedTimer reload;
+    reload.start();
+    while (viewer_->last_file_size_ != originalSize + 1 &&
+           reload.elapsed() < 6000)
+      wait(120);
+    check(viewer_->last_file_size_ == originalSize + 1, "mesh reload");
+    check(verify(0) == count, "changed verification");
+    tab(1);
+    check(!get("enableDeviation")->isEnabled() && !limit->isEnabled(),
+          "stale geometry");
+    wait(890);
+    button("verifyDismiss");
+    check(modified.resize(originalSize), "restore original mesh");
+    mark("打开独立网格副本，检查几何偏差因子禁用");
+    auto orphan = dir + "/orphan.msh";
+    check(QFile::copy(path, orphan), "orphan fixture");
+    viewer_->set_mesh_file(orphan);
+    wait(780);
+    check(verify(0) == count, "orphan verification");
+    tab(1);
+    check(!get("enableDeviation")->isEnabled() && !limit->isEnabled(),
+          "orphan metric");
+    wait(1080);
+    button("verifyDismiss");
+    mcp();
+    qInfo("E04F PASS native TET4 total=%d measured=%d highlighted=%d defaults "
+          "recall changed-file orphan",
+          count, n, int(tagged.size()));
+    qInfo("mesh_ui_e04_deviation PASS");
+    return;
+  }
   if (hole) {
     mark("分别拾取单元面和边，检查相连单元");
     for (int scope : {4, 5}) {
