@@ -1,0 +1,254 @@
+model_name: Model-1
+current_object: root:Mesh
+schema_version: 2
+native_workflow:
+  model_revision: 3
+  project_uuid: f20f1e93-81b5-4422-8c55-e473be377cf7
+  version: 1
+version: 2
+saved_at: 2026-12-28T04:06:33Z
+application_profile:
+  id: DamSafetyApp-opt
+  mapping_version: 1.0.0
+  solver_id: dam-safety-app
+  solver_program: DamSafetyApp-opt
+  status: production
+  support_level: production
+  version: 1.0.0
+unit_contract:
+  force: N
+  length: m
+  mass: kg
+  name: SI
+  pressure: Pa
+  temperature: K
+  time: s
+mesh_snapshot:
+  path: ""
+  sha256: ""
+  physical_groups:
+    []
+  summary:
+    mesh_dim: -1
+    node_count: 0
+    element_count: 0
+    element_type: ""
+model:
+  Parts:
+    []
+  Sketches:
+    []
+  Features:
+    []
+  Datums:
+    []
+  Materials:
+    []
+  Sections:
+    []
+  Assembly:
+    []
+  Physics:
+    []
+  Steps:
+    []
+  BC:
+    []
+  Loads:
+    []
+  Interactions:
+    []
+  Constraints:
+    []
+  Selections:
+    - id: e4afa474-805a-4a3e-a4d6-d2a6a6cf7e4b
+      name: RoundRim
+      kind: Selections
+      status: ready
+      params:
+        cells:
+          []
+        edges:
+          - 10
+        end_picks:
+          []
+        faces:
+          []
+        feature_id: ""
+        geometry_key: 9ce8c9488275a005604047fc0ccead41aefb3de511403665f73bd716e892a4f7
+        part_id: ""
+        resolved_edges:
+          - 10
+        type: MeshSeedSet
+    - id: 0ad5d61f-027f-417f-ad17-09083a7ee337
+      name: OpeningRims
+      kind: Selections
+      status: ready
+      params:
+        cells:
+          []
+        edges:
+          - 10
+          - 21
+        end_picks:
+          []
+        faces:
+          []
+        feature_id: ""
+        geometry_key: 9ce8c9488275a005604047fc0ccead41aefb3de511403665f73bd716e892a4f7
+        part_id: ""
+        resolved_edges:
+          - 10
+          - 21
+        type: MeshSeedSet
+    - id: 9de74806-588b-423f-a2f1-80b8ddcfad8d
+      name: Mixed
+      kind: Selections
+      status: ready
+      params:
+        cells:
+          - 2
+        edges:
+          - 10
+        end_picks:
+          []
+        faces:
+          - 3
+        feature_id: ""
+        geometry_key: 9ce8c9488275a005604047fc0ccead41aefb3de511403665f73bd716e892a4f7
+        part_id: ""
+        resolved_edges:
+          - 2
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          - 12
+          - 13
+          - 16
+          - 17
+          - 18
+          - 19
+          - 20
+          - 21
+          - 22
+          - 23
+          - 24
+          - 25
+          - 26
+        type: MeshSeedSet
+  Functions:
+    []
+  Variables:
+    []
+  VectorPostprocessors:
+    []
+  Outputs:
+    []
+  Mesh:
+    []
+  Input Cases:
+    - id: 90a73213-5efa-4b35-8de5-a4028aa398e3
+      name: SeedSets.i
+      kind: Input Cases
+      status: Generated
+      params:
+        generated_at: 2026-12-28T04:06:33Z
+        input_sha256: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
+        model_revision: 3
+        path: .work/case/SeedSets/SeedSets.i
+        status: Generated
+        template_key: generated
+  Jobs:
+    []
+  Results:
+    []
+gmsh:
+  algo2d: 2
+  algo3d: 1
+  auto_mesh_on_import: false
+  auto_reload_geometry: true
+  custom_physical_groups_json: "[]"
+  elem_order: 1
+  entity_size_dim: 0
+  entity_size_ids: ""
+  entity_size_value: 0.1
+  field_dim: 1
+  field_dist_max: 1
+  field_dist_min: 0.1
+  field_entities: ""
+  field_size_max: 0.2
+  field_size_min: 0.05
+  geometry_path: seed_sets.geo
+  high_order_opt: 0
+  mesh_controls_json: "{\"9ce8c9488275a005604047fc0ccead41aefb3de511403665f73bd716e892a4f7\":{\"curvature\":false,\"deviation\":0.1,\"edges\":{\"10\":[12,0,2,2.5,false,0],\"21\":[20,0,2,2,true,0]},\"minimum\":0.1,\"regions\":{\"1\":[1,3,1,-1,1,5,3,1],\"2\":[1,3,1,-1,6,9,11,1]},\"size\":3}}"
+  mesh_dim: 3
+  mesh_size: 3
+  mesh_topology_mode: 1
+  model_source: seed_sets.geo
+  msh_version: 2
+  optimize: true
+  output_path: seed_sets.msh
+  recombine: false
+  size_x: 1
+  size_y: 1
+  size_z: 1
+  smoothing: 10
+  use_sample_box: false
+moose:
+  custom_blocks: ""
+  exec_path: ""
+  extra_args: ""
+  generation_report: "GMP-ISE Model Tree Generation Report\nApplication profile: DamSafetyApp-opt\nMapping registry: 1.0.0\nInput mode: structured\n"
+  input_mode: structured
+  input_path: .work/case/SeedSets/SeedSets.i
+  input_text: "\n"
+  last_snapshot_dir: ""
+  mesh_path: ""
+  mpi_ranks: 4
+  runner_kind: 2
+  structured_input: "\n"
+  template_key: generated
+  use_mpi: true
+  workdir: .work/case/SeedSets
+viewer:
+  array_component: -1
+  array_key: ""
+  auto_range: true
+  auto_refresh: false
+  current_file: ""
+  deform_enable: false
+  deform_scale: 1
+  deform_vector: ""
+  mesh_dim: -1
+  mesh_opacity: 1
+  mesh_scalar_bar: true
+  mesh_shrink: 1
+  mesh_type: 0
+  output_selected: ""
+  pick_enable: false
+  pick_mode: 0
+  preset: Blue-Red
+  probe_enable: false
+  probe_mode: 0
+  range_max: 0
+  range_min: 0
+  refresh_ms: 1000
+  repr: 0
+  results_plot_curves: ""
+  scalar_bar_pos: 0
+  show_axes: true
+  show_edges: true
+  show_faces: true
+  show_nodes: false
+  show_outline: false
+  show_quality: false
+  show_shell: true
+  slice_axis: 0
+  slice_enable: false
+  slice_value: 50
+  table_rows: 100
+  vector_array: ""
+  vector_auto_sync_deform: true
+  view_preset: 0

@@ -21,7 +21,8 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
-  const bool bore = tour == MeshTour::BoreSweep;
+  const bool setsTour = tour == MeshTour::SeedSets;
+  const bool bore = tour == MeshTour::BoreSweep || setsTour;
   const bool dual = tour == MeshTour::DoubleSweep;
   const bool biasSweep = tour == MeshTour::BiasSweep;
   const bool oppositeSweep = tour == MeshTour::OppositeSweep;
@@ -38,7 +39,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = bore            ? "bore_sweep"
+  QString stage = setsTour        ? "seed_sets"
+                  : bore          ? "bore_sweep"
                   : dual          ? "double_sweep"
                   : biasSweep     ? "bias_sweep"
                   : oppositeSweep ? "opposite_sweep"
@@ -69,7 +71,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (bore            ? "E04Q"
+      qInfo().noquote() << (setsTour        ? "E04R"
+                            : bore          ? "E04Q"
                             : dual          ? "E04P"
                             : biasSweep     ? "E04O"
                             : oppositeSweep ? "E04N"
@@ -409,6 +412,8 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   if (pathSweep)
     geo.write("Box(3)={72,0,0,30,20,10}; Physical Volume(\"Separate\")={3};\n");
   geo.close();
+  if (setsTour)
+    gmsh_panel_->apply_gmsh_settings({{"auto_mesh_on_import", false}});
   check(gmsh_panel_->import_geometry(geo.fileName(), false),
         "import " + gmsh_panel_->last_import_error());
   gmsh_panel_->set_mesh_output_path(path);
@@ -600,13 +605,31 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     check(!get("mcOK")->isEnabled() && message().contains("闭合边"),
           "closed rim");
     wait(950);
-    mark("十六段，双向偏置二点五");
-    n->setValue(16);
+    mark(setsTour ? "双向偏置十二段，创建圆孔边集 RoundRim"
+                  : "十六段，双向偏置二点五");
+    n->setValue(setsTour ? 12 : 16);
+    if (setsTour) {
+      button("mcCreateSet");
+      qobject_cast<QLineEdit *>(get("mcSetName"))->setText("RoundRim");
+    }
     combo("mcBias", 2);
     qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(2.5);
     button("mcApply");
     wait(950);
     button("mcOK");
+    if (setsTour) {
+      auto assignments =
+          QJsonDocument::fromJson(
+              gmsh_panel_->property("meshControlsJson").toByteArray())
+              .object();
+      check(assignments.size() == 1, "missing seed configuration");
+      const auto config = assignments.begin().value().toObject();
+      const auto edges = config["edges"].toObject();
+      check(edges.size() == 1 && edges.begin().value().toArray().first() == 12,
+            "seed transaction " +
+                QString::fromUtf8(
+                    QJsonDocument(config).toJson(QJsonDocument::Compact)));
+    }
     mark("选择椭圆孔上缘，双向二十段，偏置比二");
     button("mcEdgeSeed");
     pick(45, 8, 10);
@@ -631,9 +654,150 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     check(qobject_cast<QComboBox *>(get("mcMethod"))->currentText() ==
               "保持原设置",
           "mixed bias");
-    button("mcApply");
-    wait(950);
-    button("mcOK");
+    if (setsTour) {
+      button("mcCreateSet");
+      auto name = qobject_cast<QLineEdit *>(get("mcSetName"));
+      name->setText("OpeningRims");
+      button("mcApply");
+      check(child_count("Selections") == 1, "preview published set");
+      mark("取消预览，检查没有留下第二个集");
+      button("mcCancel");
+      check(child_count("Selections") == 1, "cancel published set");
+      button("mcEdgeSeed");
+      pick(15, 7, 10);
+      pick(45, 8, 10, true);
+      done();
+      mark("同名和空白名称禁止提交，改为 OpeningRims");
+      button("mcCreateSet");
+      name = qobject_cast<QLineEdit *>(get("mcSetName"));
+      name->clear();
+      check(!get("mcOK")->isEnabled(), "empty name");
+      name->setText("roundrim");
+      check(!get("mcOK")->isEnabled() && message().contains("同名"),
+            "duplicate");
+      wait(1120);
+      name->setText("OpeningRims");
+      wait(910);
+      button("mcOK");
+      check(child_count("Selections") == 2, "rim pair creation");
+      mark("加选左区顶面、右侧体和圆孔边，保留原始选择");
+      button("mcEdgeSeed");
+      combo("mcFilter", 1);
+      pick(6, 10, 10);
+      combo("mcFilter", 2);
+      pick(36, 10, 10, true);
+      combo("mcFilter", 0);
+      pick(15, 7, 10, true);
+      done();
+      check(qobject_cast<QComboBox *>(get("mcMethod"))->currentText() ==
+                "保持原设置",
+            "mixed selection lost seeds");
+      mark("创建 Mixed 集，共用边只计算一次");
+      button("mcCreateSet");
+      qobject_cast<QLineEdit *>(get("mcSetName"))->setText("Mixed");
+      wait(1260);
+      button("mcOK");
+      auto audit = [&]() {
+        auto root = find_root_item("Selections");
+        check(root && root->childCount() == 3, "three geometry sets");
+        QStringList ids;
+        for (int i = 0; i < root->childCount(); ++i) {
+          auto item = root->child(i);
+          ids << item->data(0, PropertyEditor::kObjectIdRole).toString();
+          const auto p = item->data(0, PropertyEditor::kParamsRole).toMap();
+          auto length = [&](QString k) {
+            return p.value(k).toStringList().size();
+          };
+          check(p.value("type") == "MeshSeedSet" && !ids.last().isEmpty() &&
+                    length("edges") == (i == 1 ? 2 : 1) &&
+                    length("faces") == int(i == 2) &&
+                    length("cells") == int(i == 2) &&
+                    length("resolved_edges") == (i == 2 ? 19 : i + 1),
+                "set members " + item->text(0) + " " +
+                    QJsonDocument(QJsonObject::fromVariantMap(p))
+                        .toJson(QJsonDocument::Compact));
+        }
+        return ids;
+      };
+      auto showSet = [&](QString name) {
+        button("mcSets");
+        auto list = qobject_cast<QListWidget *>(get("mcSeedSets"));
+        auto rows = list->findItems(name, Qt::MatchExactly);
+        check(rows.size() == 1, "set picker " + name);
+        click(list->viewport(), list->visualItemRect(rows.first()).center());
+        return qobject_cast<QLabel *>(get("mcSetStatus"))->text();
+      };
+      auto ids = audit();
+      mark("单向拾取只允许边集，切回视口");
+      button("mcEdgeSeed");
+      button("mcSinglePick");
+      check(showSet("Mixed").contains("仅支持边集") &&
+                !get("mcUseSet")->isEnabled(),
+            "single-bias mixed set");
+      button("mcViewport");
+      button("mcAbort");
+      mark("移到中文目录重开，复查三个集的对象标识");
+      const auto project = dir + "/SeedSets.gmp.yaml";
+      saveAs(project);
+      action_new_->trigger();
+      const QString relocated = dir + "/异地重开/";
+      const QString source = relocated + QFileInfo(geo).fileName();
+      check(QDir().mkpath(relocated) &&
+                QFile::copy(project, relocated + "SeedSets.gmp.yaml") &&
+                QFile::copy(geo.fileName(), source),
+            "relocate project");
+      check(load_project(relocated + "SeedSets.gmp.yaml") && audit() == ids,
+            "set identity after reopen");
+      const auto fields = gmsh_panel_->gmsh_settings();
+      check(
+          QFileInfo(fields["geometry_path"].toString()) == QFileInfo(source) &&
+              QFileInfo(fields["model_source"].toString()) == QFileInfo(source),
+          "old geometry path after move " + fields["geometry_path"].toString());
+      module_tabs_->setCurrentIndex(9);
+      gmsh_panel_->set_mesh_output_path(path);
+      wait();
+      mark("选择 Mixed 集，核对面、体和十九条播种边");
+      button("mcEdgeSeed");
+      auto summary = showSet("Mixed");
+      check(summary.contains("边 1 · 面 1 · 体 1") && summary.contains("19 条"),
+            "mixed summary " + summary);
+      wait(1100);
+      button("mcUseSet");
+      check(qobject_cast<QComboBox *>(get("mcMethod"))->currentText() ==
+                "保持原设置",
+            "mixed recalled method");
+      button("mcCancel");
+      mark("双击选择集进入区域选择，沿用两种偏置");
+      model_tree_->itemDoubleClicked(find_root_item("Selections")->child(1), 0);
+      wait();
+      auto chosen =
+          qobject_cast<QListWidget *>(get("mcSeedSets"))->currentItem();
+      check(chosen && chosen->text() == "OpeningRims", "tree set shortcut");
+      button("mcUseSet");
+      check(qobject_cast<QComboBox *>(get("mcMethod"))->currentText() ==
+                "保持原设置",
+            "reopened pair");
+      wait(950);
+      button("mcOK");
+      mark("通过 RoundRim 集重新播种，十二段改为十六段");
+      button("mcEdgeSeed");
+      check(showSet("RoundRim").contains("1 条"), "single rim missing");
+      button("mcUseSet");
+      n = qobject_cast<QSpinBox *>(get("mcCount"));
+      check(n->value() == 12 &&
+                qobject_cast<QComboBox *>(get("mcBias"))->currentIndex() == 2 &&
+                qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->value() == 2.5,
+            "reopened rim count and bias");
+      n->setValue(16);
+      button("mcApply");
+      wait(920);
+      button("mcOK");
+      check(audit() == ids, "reseeding changed sets");
+    } else {
+      button("mcApply");
+      wait(950);
+      button("mcOK");
+    }
     mark("两个区域一起升为二次楔形单元");
     button("mcType");
     button("mcAll");
@@ -685,6 +849,40 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     button("verifyDismiss");
     check(verify(1) == totals[0], "bore verification");
     button("verifyDismiss");
+    if (setsTour) {
+      mark("更改同名几何的孔径，禁止错用旧集");
+      const auto other = dir + "/changed/" + QFileInfo(geo).fileName();
+      check(QDir().mkpath(QFileInfo(other).absolutePath()) &&
+                geo.open(QFile::ReadOnly),
+            "prepare changed geometry");
+      QFile changed(other);
+      auto data = geo.readAll().replace("0,0,12,5}", "0,0,12,4}");
+      check(changed.open(QFile::WriteOnly) &&
+                changed.write(data) == data.size(),
+            "write changed geometry");
+      changed.close();
+      geo.close();
+      check(gmsh_panel_->import_geometry(other, false), "changed part");
+      wait();
+      button("mcEdgeSeed");
+      button("mcSets");
+      auto list = qobject_cast<QListWidget *>(get("mcSeedSets"));
+      check(list->count() == 3, "missing stale sets");
+      click(list->viewport(), list->visualItemRect(list->item(0)).center());
+      check(!get("mcUseSet")->isEnabled() &&
+                qobject_cast<QLabel *>(get("mcSetStatus"))
+                    ->text()
+                    .contains("变化"),
+            "used group on changed geometry");
+      wait(1150);
+      button("mcSetCancel");
+      mcp();
+      qInfo() << "E04R PASS 3 sets, 19 unique edges, reopen and reseed, stale "
+                 "rejected, WEDGE18"
+              << totals[0] << totals[1] << shared[0].size();
+      qInfo("mesh_ui_e04_seed_sets PASS");
+      return;
+    }
     mcp();
     qInfo()
         << "E04Q PASS circle 16 ellipse 20 layers 4 WEDGE18 left right shared"

@@ -346,6 +346,17 @@ void relativize_project_references(const QString& project_path,
       payload->mesh_snapshot.mesh_path = rel;
     }
   }
+  // Keep a geometry source beside its project relocatable, without extracting
+  // external .geo scripts from their include/import directories.
+  const auto geometry = payload->gmsh_settings.value("geometry_path").toString();
+  if (QFileInfo(geometry).isAbsolute()) {
+    const auto relative = QFileInfo(project_path).dir().relativeFilePath(geometry);
+    if (QDir::isRelativePath(relative) && !relative.startsWith("../")) {
+      payload->gmsh_settings["geometry_path"] = relative;
+      if (payload->gmsh_settings.value("model_source") == geometry)
+        payload->gmsh_settings["model_source"] = relative;
+    }
+  }
   rewrite_field(&payload->gmsh_settings, QStringLiteral("output_path"),
                 QStringLiteral("mesh.msh"));
   rewrite_field(&payload->viewer_settings, QStringLiteral("current_file"),
@@ -413,6 +424,13 @@ void absolutize_project_references(const QString& project_path,
     if (!abs.isEmpty() && abs != stored) {
       data->mesh_snapshot.mesh_path = abs;
     }
+  }
+  const auto geometry = data->gmsh_settings.value("geometry_path").toString();
+  const auto absolute = resolve_project_file(project_dir, geometry);
+  if (!absolute.isEmpty()) {
+    data->gmsh_settings["geometry_path"] = absolute;
+    if (data->gmsh_settings.value("model_source") == geometry)
+      data->gmsh_settings["model_source"] = absolute;
   }
   resolve_field(&data->gmsh_settings, QStringLiteral("output_path"));
   resolve_field(&data->viewer_settings, QStringLiteral("current_file"));

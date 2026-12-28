@@ -4068,6 +4068,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       } else if (kind == "Results") {
         tab = results_tab;
       } else if (kind == "Selections" &&
+                 item->data(0, PropertyEditor::kParamsRole).toMap().value("type") == "MeshSeedSet") {
+        tab = mesh_tab;
+      } else if (kind == "Selections" &&
                  item->data(0, PropertyEditor::kParamsRole).toMap().value("type") == "InstanceSurface") {
         tab = assembly_tab;
       } else if (kind == "Variables" || kind == "VectorPostprocessors" ||
@@ -6449,6 +6452,12 @@ QWidget* MainWindow::dialog_parent(QWidget* preferred) const {
 void MainWindow::open_property_form(QTreeWidgetItem* item,
                                     QWidget* transient_parent) {
   if (!item || !item->parent()) {
+    return;
+  }
+  if (item->parent() == find_root_item("Selections") &&
+      item->data(0, PropertyEditor::kParamsRole).toMap().value("type") == "MeshSeedSet") {
+    if (open_mesh_seed_set_)
+      open_mesh_seed_set_(item->data(0, PropertyEditor::kObjectIdRole).toString());
     return;
   }
   if (item->parent() == find_root_item("Assembly") ||
@@ -22438,6 +22447,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_e04_bias_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::BiasSweep); }, this});
   steps.append({"mesh_ui_e04_double_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::DoubleSweep); }, this});
   steps.append({"mesh_ui_e04_bore_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::BoreSweep); }, this});
+  steps.append({"mesh_ui_e04_seed_sets", [this, dir] { run_mesh_controls_contract(dir, MeshTour::SeedSets); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E04_REOPEN"))
     steps.append({"mesh_ui_e04_reopen", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Reopen); }, this});
   steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quality); }, this});

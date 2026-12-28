@@ -1,10 +1,11 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
-#include "MeshControlGeometry.h"
+#include "MeshSeedSet.h"
 #include "MeshTypeHistory.h"
 #include "gmp/GmshMesher.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
+#include "gmp/ModelTreeAdapter.h"
 #include "gmp/StageLeftToolbar.h"
 #include "gmp/VtkViewer.h"
 #include <QVTKOpenGLNativeWidget.h>
@@ -135,6 +136,10 @@ class MeshControls final : public QObject {
   QSet<int> flipped, beforeFlip;
   QCheckBox *reverse = nullptr;
   QMap<int, bool> fromEnd;
+  SeedSelection members;
+  QCheckBox *createSet = nullptr;
+  QLineEdit *setName = nullptr;
+  QPushButton *sets = nullptr;
   QJsonObject assignments() const {
     return QJsonDocument::fromJson(
                panel->property("meshControlsJson").toString().toUtf8())
@@ -822,6 +827,7 @@ class MeshControls final : public QObject {
     flipped.clear();
     beforeFlip.clear();
     fromEnd.clear();
+    members = {};
     selected.clear();
     bad.clear();
     source = 0;
@@ -930,20 +936,22 @@ class MeshControls final : public QObject {
       return;
     }
     if (pick == Entities) {
-      QSet<int> ids;
+      SeedSelection hit;
+      auto &ids = hit.edges;
+      QMap<int, bool> ends;
       int kind = task == Local ? filter->currentIndex() : 2;
       if (kind == 0) {
         int e = closestEdge(p);
         if (e) {
           ids << e;
           const auto &pts = g.edges[e].points;
-          fromEnd[e] = QLineF(p, screen(pts.last())).length() <
-                       QLineF(p, screen(pts.first())).length();
+          ends[e] = QLineF(p, screen(pts.last())).length() <
+                    QLineF(p, screen(pts.first())).length();
         }
       } else if (kind == 1) {
         int f = closest(p, true);
-        for (int e : g.faces.value(f))
-          ids << e;
+        if (f)
+          hit.faces << f;
       } else if (kind == 3) {
         int vertex = 0;
         double best = 12.;
@@ -958,21 +966,31 @@ class MeshControls final : public QObject {
           for (int id : g.edges.keys())
             if (g.edges[id].ends.contains(vertex)) {
               ids << id;
-              fromEnd[id] =
+              ends[id] =
                   (g.edges[id].points.last() - g.vertices[vertex]).length() <
                   (g.edges[id].points.first() - g.vertices[vertex]).length();
             }
       } else if (int r = closest(p, false)) {
         if (task == Local)
-          ids = g.regionEdges(r);
+          hit.cells << r;
         else
           ids << r;
       }
-      if (ids.empty()) {
+      if (hit.expanded(g).isEmpty()) {
         tell("未选中，请靠近边线或区域中心");
         return;
       }
-      if (mods & Qt::ControlModifier)
+      if (task == Local) {
+        members.update(g, hit, mods);
+        selected = members.expanded(g);
+        if (!(mods & Qt::ShiftModifier) && !(mods & Qt::ControlModifier))
+          fromEnd.clear();
+        if (!(mods & Qt::ControlModifier))
+          fromEnd.insert(ends);
+        for (int e : fromEnd.keys())
+          if (!selected.contains(e))
+            fromEnd.remove(e);
+      } else if (mods & Qt::ControlModifier)
         selected.subtract(ids);
       else if (mods & Qt::ShiftModifier)
         selected.unite(ids);
@@ -1048,6 +1066,7 @@ class MeshControls final : public QObject {
     bool path = !queue.empty();
     filter->setVisible(task == Local && pick == Entities);
     singlePick->setVisible(task == Local && pick == Entities);
+    sets->setVisible(task == Local && pick == Entities);
     done->setVisible(!path);
     propagate->setVisible(path && queue.size() > 1 &&
                           !layered(shapeFor(queue.first(), draft)));
@@ -1222,6 +1241,9 @@ class MeshControls final : public QObject {
         refreshSeeds();
       if (!ok->isEnabled())
         return;
+      const bool create = task == Local && createSet->isChecked();
+      if (create && !createGeometrySet())
+        return;
       saved = draft;
       persist();
       configured = true;
@@ -1236,6 +1258,14 @@ class MeshControls final : public QObject {
           saved.orders.value(g.regions.firstKey(), 1)));
       panel->set_mesh_generation_dim(g.dim);
       idle();
+      if (create) {
+        // Projecting a structural edit restores the tree selection. Let that
+        // happen only after committing the seeds, and keep the mesh context.
+        const QSignalBlocker block(w->model_tree_);
+        w->model_tree_adapter_->project_document();
+        w->refresh_module_pages();
+        w->refresh_part_tree();
+      }
     });
     ok->setDefault(true);
     if (apply)
@@ -1247,6 +1277,123 @@ class MeshControls final : public QObject {
     form->move(w->mapToGlobal(QPoint(12, 105)));
     form->show();
     form->raise();
+  }
+  QSet<QString> reservedSetNames() const {
+    QSet<QString> names;
+    auto root = w->find_root_item("Selections");
+    for (int i = 0; root && i < root->childCount(); ++i)
+      names << root->child(i)->text(0).toCaseFolded();
+    return names;
+  }
+  QString setError() const {
+    const auto name = setName->text().trimmed();
+    if (!QRegularExpression("^[A-Za-z_][A-Za-z_0-9-]*$").match(name).hasMatch())
+      return "集名须以字母或下划线开头，只能含字母、数字、下划线和连字符";
+    if (reservedSetNames().contains(name.toCaseFolded()))
+      return "已存在同名集，请更换名称";
+    if (identity != owner() || members.expanded(g) != selected)
+      return "选择已发生变化，请重新选择";
+    return {};
+  }
+  bool createGeometrySet() {
+    const auto history = typeHistory(g);
+    ModelEdit change;
+    change.kind = "Selections";
+    change.name = setName->text().trimmed();
+    change.params =
+        members.data(g, history.owner(), history.featureId(), fromEnd);
+    const auto result = w->apply_model_edits({change}, ModelSession::Draft);
+    if (!result.ok) {
+      note(result.error, false);
+      return false;
+    }
+    return true;
+  }
+  void setPicker(const QString &preselect = {}) {
+    if (task != Local || pick != Entities || form)
+      return;
+    const auto prior = selected;
+    auto l = dialog("区域选择");
+    auto list = new QListWidget;
+    list->setObjectName("mcSeedSets");
+    list->setMaximumHeight(230);
+    l->addWidget(list);
+    auto status = new QLabel("请选择用于播种的集");
+    status->setObjectName("mcSetStatus");
+    status->setWordWrap(true);
+    l->addWidget(status);
+    auto row = new QHBoxLayout;
+    l->addLayout(row);
+    auto dismiss = [this] {
+      form->hide();
+      form->deleteLater();
+      form = nullptr;
+    };
+    auto use = button(row, "mcUseSet", "继续", [this, list, dismiss] {
+      auto item = list->currentItem();
+      if (!item)
+        return;
+      const auto data = item->data(Qt::UserRole).toMap();
+      const auto history = typeHistory(g);
+      if (identity != owner() || !members.restore(data, g, history.owner(),
+                                                  history.featureId(), fromEnd))
+        return;
+      selected = members.expanded(g);
+      dismiss();
+      complete();
+    });
+    use->setEnabled(false);
+    button(row, "mcViewport", "在视口中选择", [this, dismiss, prior] {
+      dismiss();
+      selected = prior;
+      prompt();
+      paint();
+    });
+    button(row, "mcSetCancel", "取消", [this] { idle(); });
+    connect(list, &QListWidget::currentItemChanged, form,
+            [this, status, use](QListWidgetItem *item) {
+              const auto history = typeHistory(g);
+              SeedSelection choice;
+              QMap<int, bool> ends;
+              const bool valid =
+                  item &&
+                  choice.restore(item->data(Qt::UserRole).toMap(), g,
+                                 history.owner(), history.featureId(), ends);
+              selected = choice.expanded(g);
+              const bool permitted =
+                  !singlePick->isChecked() ||
+                  (choice.faces.isEmpty() && choice.cells.isEmpty());
+              use->setEnabled(valid && permitted);
+              status->setText(
+                  !valid ? "部件、特征或几何已变化，请重选"
+                  : !permitted
+                      ? "单向偏置拾取仅支持边集"
+                      : QString("边 %1 · 面 %2 · 体 %3\n共 %4 条播种边")
+                            .arg(choice.edges.size())
+                            .arg(choice.faces.size())
+                            .arg(choice.cells.size())
+                            .arg(selected.size()));
+              paint();
+            });
+    connect(list, &QListWidget::itemDoubleClicked, use, &QPushButton::click);
+    auto root = w->find_root_item("Selections");
+    int target = -1;
+    for (int i = 0; root && i < root->childCount(); ++i) {
+      auto child = root->child(i);
+      const auto data = child->data(0, PropertyEditor::kParamsRole).toMap();
+      if (data.value("type") != "MeshSeedSet")
+        continue;
+      auto item = new QListWidgetItem(child->text(0), list);
+      item->setData(Qt::UserRole, data);
+      if (child->data(0, PropertyEditor::kObjectIdRole).toString() == preselect)
+        target = list->row(item);
+    }
+    if (!list->count())
+      status->setText("尚无播种集。请在视口选择后，勾选“创建集”。");
+    if (target >= 0)
+      list->setCurrentRow(target);
+    bar->hide();
+    showForm();
   }
   void seedDialog() {
     bool local = task == Local;
@@ -1392,6 +1539,25 @@ class MeshControls final : public QObject {
       connect(ratio, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(reverse, &QCheckBox::toggled, form, toggle);
       connect(count, &QSpinBox::valueChanged, form, [this] { refreshSeeds(); });
+      auto row = new QHBoxLayout;
+      l->addLayout(row);
+      createSet = new QCheckBox("创建集");
+      createSet->setObjectName("mcCreateSet");
+      row->addWidget(createSet);
+      setName = new QLineEdit;
+      setName->setObjectName("mcSetName");
+      setName->setAccessibleName("集名称");
+      const auto taken = reservedSetNames();
+      int next = 1;
+      while (taken.contains("set-" + QString::number(next)))
+        ++next;
+      setName->setText("Set-" + QString::number(next));
+      setName->setEnabled(false);
+      row->addWidget(setName);
+      connect(createSet, &QCheckBox::toggled, setName, &QLineEdit::setEnabled);
+      connect(createSet, &QCheckBox::toggled, form, [this] { refreshSeeds(); });
+      connect(setName, &QLineEdit::textChanged, form,
+              [this] { refreshSeeds(); });
       footer(l, true);
       toggle();
     } else {
@@ -1495,6 +1661,8 @@ class MeshControls final : public QObject {
       for (int n : counts)
         if (n > 100000)
           error = "分段过密，请调大尺寸";
+    if (error.isEmpty() && task == Local && createSet->isChecked())
+      error = setError();
     if (!error.isEmpty())
       note(error, false);
     else if (task == Local && method->currentIndex() == 1 && pin->isChecked()) {
@@ -1949,6 +2117,7 @@ public:
       filter->setEnabled(!checked);
       if (task == Local && pick == Entities) {
         fromEnd.clear();
+        members = {};
         selected.clear();
         tell(checked ? "靠近加密端选择边，中键完成"
                      : "选择边、面或体，中键完成");
@@ -1958,6 +2127,7 @@ public:
     hint = new QLabel;
     hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     line->addWidget(hint, 1);
+    sets = button(line, "mcSets", "集…", [this] { setPicker(); });
     allRegions = button(line, "mcAll", "全选", [this] {
       selected.clear();
       for (int r : g.regions.keys())
@@ -1989,6 +2159,11 @@ public:
       attributes(spec);
     };
     w->end_mesh_controls_ = [this] { close(); };
+    w->open_mesh_seed_set_ = [this](QString id) {
+      w->module_tabs_->setCurrentIndex(9);
+      start(Local);
+      setPicker(id);
+    };
     w->confirm_part_mesh_ = [this] {
       if (w->module_tabs_->currentIndex() != 9 || !panel->model_loaded_ ||
           (panel->prism_provider_ && !panel->prism_provider_().isEmpty()))

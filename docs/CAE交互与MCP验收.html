@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ac/E07AC.mp4">E07AC　模块图标与 MCP 空白工程</a><small><a href="p0-e07ac/index.html" aria-label="E07AC 分章播放">分章播放</a></small></span><span><a href="p0-e04q/E04Q.mp4">E04Q　圆孔与椭圆孔的偏置扫掠</a><small><a href="p0-e04q/index.html" aria-label="E04Q 分章播放">分章播放</a></small></span><span><a href="p0-e04p/E04P.mp4">E04P　双向偏置与按尺寸播种</a><small><a href="p0-e04p/index.html" aria-label="E04P 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04r/E04R.mp4">E04R　播种时创建几何集</a><small><a href="p0-e04r/index.html" aria-label="E04R 分章播放">分章播放</a></small></span><span><a href="p0-e07ac/E07AC.mp4">E07AC　模块图标与 MCP 空白工程</a><small><a href="p0-e07ac/index.html" aria-label="E07AC 分章播放">分章播放</a></small></span><span><a href="p0-e04q/E04Q.mp4">E04Q　圆孔与椭圆孔的偏置扫掠</a><small><a href="p0-e04q/index.html" aria-label="E04Q 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -716,6 +716,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07ac/index.html#E07AC-01">E07AC 00:00.00～00:33.40</a> 切换四模块，核对图标与悬停提示，再从 00:18.00 复测 MCP 文件操作</td>
 <td>在 Windows 100%、125%、150%、200% 下记录工具栏是否裁字。参照<a href="MCP跨AI会话使用手册.md">手册</a>核对 47 项工具、中文路径、同名保护与切换后只读。</td>
 </tr>
+<tr>
+<td>134</td>
+<td>按 <a href="p0-e04r/index.html#E04R-01">E04R 00:00.00～01:31.80</a> 将<a href="p0-e04r/SeedSets.gmp.yaml">工程</a>与<a href="p0-e04r/seed_sets.geo">几何</a>放在同一中文目录。核对命名、取消、集列表、原始实体和偏置</td>
+<td>按<a href="p0-e04r/verification.md">复测说明</a>对照 19 条播种边，复查圆孔从 12 段改到 16 段，同名异形几何拒绝复用。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -732,7 +737,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～133 逐行复制</td>
+<td>01～134 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1168,7 +1173,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04q/E04Q.mp4">整片播放</a>　<a href="p0-e04q/timeline.json">时间索引</a></small></article><article><span>E07AC</span><h2>模块图标与 MCP 空白工程</h2>
         <small>1 章　·　8 段　·　约 00:33</small>
         <p>从四个模块查看命令图标，用 MCP 另存未命名工程、核对同名保护，再新建空白工程并读回对象。</p><a href="p0-e07ac/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07ac/E07AC.mp4">整片播放</a>　<a href="p0-e07ac/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07ac/E07AC.mp4">整片播放</a>　<a href="p0-e07ac/timeline.json">时间索引</a></small></article><article><span>E04R</span><h2>播种时创建几何集</h2>
+        <small>1 章　·　22 段　·　约 01:32</small>
+        <p>分别保留边、面和体，搬迁后按集重播种。验证孔壁和共享节点，拦截同名但几何已变的部件。</p><a href="p0-e04r/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04r/E04R.mp4">整片播放</a>　<a href="p0-e04r/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1495,6 +1503,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04q/index.html">E04Q 实录</a> · <a href="p0-e04q/verification.md">复测</a> · <a href="p0-e04q/bore_sweep.geo">几何</a> · <a href="p0-e04q/bore_sweep.msh">网格</a></td>
 <td>圆孔 16 段与椭圆孔 20 段，分别按 2.5 与 2 的偏置比播种。混选保持原设置，独立检查弧长、孔壁和共面节点，MCP 只读自测通过。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04r/index.html">E04R 实录</a> · <a href="p0-e04r/verification.md">复测</a> · <a href="p0-e04r/seed_sets_project.zip">工程包</a> · <a href="p0-e04r/seed_sets.geo">几何</a> · <a href="p0-e04r/seed_sets.msh">网格</a></td>
+<td>局部播种同步创建集，按边、面和体保存原始选择。3 个集随工程迁移，19 条边去重、重播种、同名几何变更保护与 MCP 只读自测通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -2044,7 +2057,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、多段孔边及非等截面孔壁、偏置播种同步建集、多边混合编辑、分层扫掠强制节点实测、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、多段孔边及非等截面孔壁、通用几何集和跨实例集重播种、多边混合编辑、分层扫掠强制节点实测、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2410,7 +2423,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>A56</td>
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm">双向偏置与按尺寸播种</a></td>
 <td>切换单向拾取。双向偏置分别按数量、最小和最大尺寸设置，观察箭头，选择反向边并应用。</td>
-<td><a href="p0-e04p/verification.md">E04P 复测</a> · 直边通过，孔边见 A57，同步建集与双端待核</td>
+<td><a href="p0-e04p/verification.md">E04P 复测</a> · 直边通过，孔边见 A57，建集见 A59，双端待核</td>
 </tr>
 <tr>
 <td>A57</td>
@@ -2423,6 +2436,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P0 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnpartbtn.htm">模块工具箱</a></td>
 <td>侧栏和顶部命令图标，悬停提示，MCP 新建及另存空白工程</td>
 <td><a href="p0-e07ac/verification.md">E07AC</a> 已查 30 个侧栏命令及 47 项工具注册。高缩放与双端待核。</td>
+</tr>
+<tr>
+<td>A59</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm">播种时创建集</a></td>
+<td>在局部种子内命名，应用后取消或确定，再通过集重播种。</td>
+<td><a href="p0-e04r/verification.md">E04R 复测</a> · 三个集迁移、重播种和几何失效拦截通过，通用几何集与双端待核</td>
 </tr>
 </tbody>
 </table>

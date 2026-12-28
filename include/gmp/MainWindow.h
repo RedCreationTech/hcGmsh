@@ -122,8 +122,9 @@ class MainWindow : public QMainWindow {
   QString cae_job_;
   friend class MeshControls;
   friend class MeshVerification;
+  std::function<void(QString)> open_mesh_seed_set_;
   void setup_mesh_controls(QVBoxLayout* center, QVBoxLayout* tools);
-  enum class MeshTour { Sweep, Free, Seeds, Quality, Deviation, Reopen, Quadratic, HexSweep, WedgeSweep, MixedTet, MixedSweep, ShapeSweep, PathSweep, OppositeSweep, BiasSweep, DoubleSweep, BoreSweep };
+  enum class MeshTour { Sweep, Free, Seeds, Quality, Deviation, Reopen, Quadratic, HexSweep, WedgeSweep, MixedTet, MixedSweep, ShapeSweep, PathSweep, OppositeSweep, BiasSweep, DoubleSweep, BoreSweep, SeedSets };
   void run_mesh_controls_contract(const QString& dir, MeshTour tour);
   std::function<void()> end_mesh_controls_, end_mesh_verification_, end_display_group_;
   std::function<bool()> confirm_part_mesh_;
