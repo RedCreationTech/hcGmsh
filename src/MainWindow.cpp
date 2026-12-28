@@ -2631,7 +2631,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           viewer_, &VtkViewer::cycle_stage_representation);
   connect(viewer_, &VtkViewer::sketch_save_as_requested, this, &MainWindow::save_standalone_sketch);
   connect(viewer_, &VtkViewer::sketch_retrieve_requested, this, &MainWindow::retrieve_sketch);
-  for (const auto &key : {QString("save"), QString("retrieve"), QString("auto")}) {
+  for (const auto &key : {QString("save"), QString("retrieve"), QString("auto"), QString("dimension-edit")}) {
     auto button = stage_left_toolbar_->findChild<QToolButton*>("stageTool_sketch-" + key);
     connect(button, &QToolButton::clicked, this, [this, key] {
       if (!active_sketch_doc_) {
@@ -2639,8 +2639,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         return;
       }
       viewer_->set_sketch_tool(SketchToolSelect);
-      if (key == "auto") {
-        if (auto action = viewer_->findChild<QAction*>("autoConstrainSketch"))
+      if (key == "auto" || key == "dimension-edit") {
+        const auto command = key == "auto" ? "autoConstrainSketch" : "editSketchDimension";
+        if (auto action = viewer_->findChild<QAction*>(command))
           action->trigger();
       } else if (key == "save") {
         auto name = findChild<QLineEdit*>("sketchSaveName");
@@ -22327,8 +22328,9 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                   },
                   this});
   }
-  steps.append({"native_sketch_contract", [this]() { run_native_prism_contract(true); }, this});
-  steps.append({"native_prism_contract", [this]() { run_native_prism_contract(); }, this});
+  steps.append({"native_sketch_contract", [this]() { run_native_prism_contract(NativeTour::Sketch); }, this});
+  steps.append({"native_sketch_edit_contract", [this]() { run_native_prism_contract(NativeTour::SketchEdit); }, this});
+  steps.append({"native_prism_contract", [this]() { run_native_prism_contract(NativeTour::Prism); }, this});
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
@@ -22983,7 +22985,8 @@ class InlineCurveCanvas final : public QWidget {
 
 QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                                               const QJsonObject& params) {
-  if (method == "cae_sketch_draw" || method == "cae_part_extrude" ||
+  if (method == "cae_sketch_draw" || method == "cae_sketch_edit" ||
+      method == "cae_part_extrude" ||
       method == "cae_project_create" || method == "cae_project_save_as" ||
       method == "cae_session_get" || method == "cae_model_read" || method == "cae_model_apply" ||
       method == "cae_thermal_prism" || method == "cae_mesh_generate" || method == "cae_input")

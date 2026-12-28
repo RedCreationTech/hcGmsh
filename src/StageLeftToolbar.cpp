@@ -190,6 +190,8 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
             emit sketch_tool_requested(tool);
           });
   sketch->addWidget(
+      add_button(sketch_group_, "sketch-dimension-edit", "修改尺寸", false));
+  sketch->addWidget(
       add_button(sketch_group_, "sketch-auto", "自动约束", false));
   sketch->addWidget(add_button(sketch_group_, "sketch-save", "另存为独立草图", false));
   sketch->addWidget(add_button(sketch_group_, "sketch-retrieve", "添加已有草图", false));
@@ -246,7 +248,24 @@ QToolButton* StageLeftToolbar::add_button(QWidget* host, const QString& icon_key
                                           bool checkable) {
   auto* button = new QToolButton(host);
   button->setObjectName("stageTool_" + icon_key);
-  if (icon_key == "sketch-auto") {
+  if (icon_key == "sketch-dimension-edit") {
+    QPixmap icon(40, 40);
+    icon.fill(Qt::transparent);
+    QPainter p(&icon);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#125580"), 3));
+    p.drawLine(4, 6, 4, 32);
+    p.drawLine(36, 6, 36, 32);
+    p.drawLine(5, 16, 35, 16);
+    for (int dy : {-5, 5}) {
+      p.drawLine(5, 16, 12, 16 + dy);
+      p.drawLine(35, 16, 28, 16 + dy);
+    }
+    p.setPen(QPen(QColor("#cc6c15"), 5));
+    p.drawLine(14, 35, 26, 23);
+    p.end();
+    button->setIcon(QIcon(icon));
+  } else if (icon_key == "sketch-auto") {
     QPixmap icon(40, 40);
     icon.fill(Qt::transparent);
     QPainter p(&icon);

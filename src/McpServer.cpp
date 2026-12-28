@@ -324,7 +324,7 @@ QJsonObject McpServer::handle_tools_list() {
   tools.append(make_tool_def(
       "cae_session_get", "读取已连接桌面工程的会话、版本与原生编辑权限（M2）。", {}));
   tools.append(make_tool_def(
-      "cae_model_read", "读取活动 CAE 文档中的对象、稳定 ID、SI 参数及桌面工作流诊断。",
+      "cae_model_read", "读取活动 CAE 文档中的对象、稳定 ID、SI 参数及桌面工作流诊断。按 object_id 读草图时另返回 sketch 图元、约束和尺寸（毫米、度）。",
       {{"session_id", prop_str("cae_session_get 返回值")},
        {"project_uuid", prop_str("当前工程 UUID")},
        {"kind", prop_str("可选根分类，如 Materials")},
@@ -880,6 +880,33 @@ QJsonObject McpServer::handle_tools_list() {
       "复用桌面内置几何和网格库，无需外部 gmsh 命令。需开启 MCP 编辑权限。不会保存工程或提交作业。",
       target, target.keys()));
 
+  target.remove("depth");
+  target.remove("name");
+  target.insert("sketch_id", prop_str("未关联部件的独立 XY 草图 ID"));
+  const auto requiredEdit = target.keys() + QStringList{"operations"};
+  target.insert("dry_run", prop_bool("仅预演求解，不写回草图"));
+  const QJsonObject editStep{
+      {"type", "object"}, {"additionalProperties", false}, {"required", QJsonArray{"op"}},
+      {"properties", QJsonObject{
+          {"op", prop_str("操作", {"replace", "constrain", "dimension", "remove_constraint"})},
+          {"entity_id", prop_int("replace 使用原图元编号，保留编号和分组")},
+          {"geometry", entity},
+          {"constraint_id", prop_int("修改尺寸或移除约束时传入")},
+          {"type", prop_str("constrain 的约束类型", {"horizontal", "vertical", "parallel", "perpendicular",
+              "equal_length", "equal_radius", "coincident", "fixed", "distance", "angle", "radius",
+              "tangent_line_circle", "tangent_internal", "tangent_external"})},
+          {"entity1", prop_int("第一图元编号")},
+          {"entity2", prop_int("第二图元编号，线圆相切时圆在第二位")},
+          {"role1", prop_str("固定点、重合或两点距离", {"start", "end", "center"})},
+          {"role2", prop_str("重合或两点距离的第二点", {"start", "end", "center"})},
+          {"value", prop_num("驱动尺寸的目标值，毫米或度。参考尺寸不传")},
+          {"driving", prop_bool("true 驱动尺寸，false 参考尺寸，仅测量")}}}};
+  target.insert("operations", QJsonObject{{"type", "array"}, {"items", editStep}, {"minItems", 1}, {"maxItems", 64}});
+  tools.append(make_tool_def("cae_sketch_edit",
+      "按 object_id 用 cae_model_read 读 sketch 中的编号。对同一草图按顺序替换无约束的同类单个图元、添加或移除约束、修改驱动尺寸、切换参考尺寸。"
+      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，失败整批回滚。需桌面写权限，返回求解后的 sketch。",
+      target, requiredEdit));
+
   QJsonObject res;
   res.insert("tools", tools);
   return res;
@@ -1066,7 +1093,7 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
     return result;
   }
   const bool projectFile = name == "cae_project_create" || name == "cae_project_save_as";
-  if (projectFile || name == "cae_sketch_draw" || name == "cae_part_extrude" || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
+  if (projectFile || name == "cae_sketch_draw" || name == "cae_sketch_edit" || name == "cae_part_extrude" || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
       name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
     QJsonObject result;
     QString error;

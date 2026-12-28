@@ -179,8 +179,8 @@ int main(int argc, char** argv) {
   CHECK(server.call_tool("cae_model_apply", {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
   const auto tools = server.handle_request({{"jsonrpc", "2.0"}, {"id", 1},
                                             {"method", "tools/list"}})["result"].toObject()["tools"].toArray();
-  CHECK(tools.size() == 49);
-  for (const auto& tool : {"cae_sketch_draw", "cae_part_extrude"}) {
+  CHECK(tools.size() == 50);
+  for (const auto& tool : {"cae_sketch_draw", "cae_part_extrude", "cae_sketch_edit"}) {
     CHECK(server.call_tool(tool, {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
     bool found = false;
     for (const auto& item : tools) {
@@ -188,7 +188,13 @@ int main(int argc, char** argv) {
       const auto fields = item.toObject()["inputSchema"].toObject()["required"].toArray();
       CHECK(fields.contains("session_id") && fields.contains("project_uuid"));
       CHECK(fields.contains("request_id") && fields.contains("expected_revision"));
-      CHECK(fields.contains(QString(tool) == "cae_sketch_draw" ? "entities" : "depth"));
+      CHECK(fields.contains(QString(tool) == "cae_sketch_draw" ? "entities" :
+                            QString(tool) == "cae_part_extrude" ? "depth" : "operations"));
+      if (QString(tool) == "cae_sketch_edit") {
+        CHECK(fields.contains("sketch_id") && !fields.contains("depth"));
+        const auto props = item.toObject()["inputSchema"].toObject()["properties"].toObject();
+        CHECK(props.contains("dry_run") && props["operations"].toObject()["maxItems"] == 64);
+      }
       found = true;
     }
     CHECK(found);

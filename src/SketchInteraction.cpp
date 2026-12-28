@@ -2,6 +2,7 @@
 #include "SketchGeometry.h"
 #include "SketchJunctions.h"
 #include "SketchTangency.h"
+#include "SketchDimensions.h"
 #include "gmp/SketchSolver.h"
 #include "gmp/SketchViewport.h"
 #include "gmp/VtkViewer.h"
@@ -594,6 +595,7 @@ class SketchInteraction final : public QWidget {
     return t.id < 0 ? QList<Trim>{} : QList<Trim>{t};
   }
   void paintEvent(QPaintEvent *) override {
+    dimensionLabels.clear();
     if (!v->sketch_doc_ || v->is_sketch_preview() || !v->renderer_)
       return;
     QPainter p(this);
@@ -718,7 +720,7 @@ class SketchInteraction final : public QWidget {
                                        ? "°"
                                        : " mm"));
     }
-    if (!symbols->isChecked())
+    if (!symbols->isChecked() && !modifying)
       return;
     const QStringList labels = {"◎", "H",    "V",    "∥",    "⊥",
                                 "=", "R=",   "□",    "D",    "R",
@@ -759,13 +761,15 @@ class SketchInteraction final : public QWidget {
           center = screen(contact);
       }
       auto label = labels.value(int(c.type));
-      if (c.type == SketchConstraintType::Distance ||
-          c.type == SketchConstraintType::Radius)
-        label += QString::number(c.value, 'g', 5);
-      if (c.type == SketchConstraintType::Angle)
-        label += QString::number(c.value * 180 / (sketch_geometry::tau / 2),
-                                 'g', 4) +
-                 "°";
+      if (sketch_dimensions::isDimension(c.type)) {
+        const double value = c.driving ? c.value :
+            sketch_dimensions::measure(*v->sketch_doc_, c).value_or(c.value);
+        label += c.type == SketchConstraintType::Angle
+            ? QString::number(value * 360 / sketch_geometry::tau, 'g', 4) + "°"
+            : QString::number(value, 'g', 5);
+        if (!c.driving)
+          label = "(" + label + ")";
+      }
       if (c.placed) {
         p.setPen(QPen(QColor("#b6ecff"), 1));
         p.drawLine(center, screen(c.label));
@@ -792,7 +796,12 @@ class SketchInteraction final : public QWidget {
         p.setPen(QPen(QColor("#b6ecff"), 1));
         p.drawLine(center, QPointF(badge.left(), badge.center().y()));
       }
-      const bool hot = hover && badge.contains(cursor);
+      const bool dimensionLabel = sketch_dimensions::isDimension(c.type);
+      if (dimensionLabel)
+        dimensionLabels.insert(c.id, badge);
+      const bool hot =
+          selectedDimension == c.id ||
+          (hover && badge.contains(cursor) && (!modifying || dimensionLabel));
       if (hot) {
         p.setPen(QPen(QColor("#f7cf68"), 3));
         p.drawPath(path(*e));
@@ -807,6 +816,119 @@ class SketchInteraction final : public QWidget {
       p.setPen(QColor("#153347"));
       p.drawText(badge, Qt::AlignCenter, label);
     }
+    if (modifying && qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR")) {
+      QVariantMap bounds;
+      for (auto it = dimensionLabels.cbegin(); it != dimensionLabels.cend();
+           ++it)
+        bounds.insert(QString::number(it.key()), it.value());
+      setProperty("sketchDimensionLabels", bounds);
+    }
+  }
+  bool modifying = false;
+  int selectedDimension = -1;
+  QMap<int, QRectF> dimensionLabels;
+  void stopModifying() {
+    if (!modifying)
+      return;
+    modifying = false;
+    conflicts.clear();
+    selectedDimension = -1;
+    prompt();
+  }
+  void modifyDimension(int id) {
+    auto doc = v->sketch_doc_;
+    const auto *original = doc ? doc->constraint(id) : nullptr;
+    if (!original || !sketch_dimensions::isDimension(original->type))
+      return;
+    const auto before = *original;
+    const auto measured = sketch_dimensions::measure(*doc, before);
+    if (!measured)
+      return;
+    selectedDimension = id;
+    conflicts.clear();
+    update();
+    const bool angle = before.type == SketchConstraintType::Angle;
+    const double factor = angle ? 360 / sketch_geometry::tau : 1.;
+    QDialog dialog(v);
+    dialog.setWindowTitle("编辑尺寸");
+    dialog.setObjectName("editDimensionDialog");
+    auto form = new QFormLayout(&dialog);
+    auto field = new QLineEdit(&dialog);
+    field->setObjectName("editDimensionValue");
+    form->addRow(angle                                         ? "角度 (°)"
+                 : before.type == SketchConstraintType::Radius ? "半径 (mm)"
+                                                               : "距离 (mm)",
+                 field);
+    auto reference = new QCheckBox("参考", &dialog);
+    reference->setObjectName("editDimensionReference");
+    reference->setChecked(!before.driving);
+    form->addRow(reference);
+    auto message = new QLabel(&dialog);
+    message->setWordWrap(true);
+    message->setObjectName("editDimensionError");
+    message->setMinimumWidth(238);
+    message->setStyleSheet("color:#a31561");
+    form->addRow(message);
+    auto refresh = [&] {
+      const bool readOnly = reference->isChecked();
+      field->setReadOnly(readOnly);
+      field->setText(QString::number(
+          (readOnly || !before.driving ? *measured : before.value) * factor,
+          'g', 14));
+      if (!readOnly) {
+        field->selectAll();
+        field->setFocus();
+      }
+      conflicts.clear();
+      message->clear();
+      update();
+    };
+    connect(reference, &QCheckBox::toggled, &dialog, refresh);
+    auto buttons = new QDialogButtonBox(
+        QDialogButtonBox::Apply | QDialogButtonBox::Cancel, &dialog);
+    auto apply = buttons->button(QDialogButtonBox::Apply);
+    apply->setText("应用");
+    apply->setDefault(true);
+    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(apply, &QPushButton::clicked, &dialog, [&] {
+      if (doc != v->sketch_doc_ || !doc->constraint(id)) {
+        dialog.reject();
+        return;
+      }
+      bool ok = false;
+      const double value = field->text().toDouble(&ok);
+      if (!reference->isChecked() &&
+          (!ok || !(value > 0 && value <= 1e8) || (angle && value >= 360))) {
+        message->setText(angle ? "角度应大于 0 且小于 360 度"
+                               : "请输入有效的正尺寸");
+        return;
+      }
+      auto draft = *doc;
+      auto c = draft.constraint(id);
+      c->driving = !reference->isChecked();
+      c->value = c->driving ? value / factor : *measured;
+      SketchSolver solver;
+      QString error;
+      if (!solver.solve(draft, &error)) {
+        conflicts = solver.conflicting_entities().values();
+        if (conflicts.empty())
+          conflicts.append(before.entity1);
+        message->setText("尺寸冲突 · " + error);
+        update();
+        return;
+      }
+      *doc = std::move(draft);
+      v->refresh_sketch();
+      emit v->sketch_modified();
+      dialog.accept();
+    });
+    refresh();
+    dialog.exec();
+    selectedDimension = -1;
+    conflicts.clear();
+    update();
   }
   bool sizing = false, previewOK = false;
   QLineEdit *amount;
@@ -921,11 +1043,15 @@ class SketchInteraction final : public QWidget {
               360 / sketch_geometry::tau;
     }
     for (auto c : doc->constraints()) {
-      if (c.type != dimension.type || !c.driving)
+      if (c.type != dimension.type)
         continue;
       if ((c.entity1 == dimension.entity1 && c.entity2 == dimension.entity2) ||
           (c.type == C::Angle && c.entity1 == dimension.entity2 &&
            c.entity2 == dimension.entity1)) {
+        if (!c.driving) {
+          hint->setText("参考尺寸只读 · 请用修改尺寸切换为驱动尺寸");
+          return;
+        }
         dimension = c;
         value =
             c.type == C::Angle ? c.value * 360 / sketch_geometry::tau : c.value;
@@ -977,6 +1103,11 @@ class SketchInteraction final : public QWidget {
                                ? "选择第一条边的保留侧，再选择边界"
                                : "依次选择两条曲线的保留侧")
                         : "悬停预览，单击裁剪 · 中键退出";
+    if (modifying) {
+      hint->setText("选择要修改的尺寸标注 · 中键或取消结束");
+      update();
+      return;
+    }
     if (tool == SketchToolSelect && direction())
       hints[tool] = "向右全包，向左相交 · Shift 加选 / Ctrl 减选";
     hint->setText(selectingAuto ? "选择自动约束的图元，按完成或中键"
@@ -996,6 +1127,10 @@ class SketchInteraction final : public QWidget {
     update();
   }
   void finishTool() {
+    if (modifying) {
+      stopModifying();
+      return;
+    }
     if (selectingAuto) {
       endAuto(true);
       return;
@@ -1176,6 +1311,10 @@ class SketchInteraction final : public QWidget {
       return false;
     if (event->type() == QEvent::KeyPress) {
       auto k = static_cast<QKeyEvent *>(event);
+      if (modifying && k->key() == Qt::Key_Escape) {
+        stopModifying();
+        return true;
+      }
       if (pending >= 0 && k->key() == Qt::Key_Escape) {
         pending = -1;
         boxing = false;
@@ -1234,6 +1373,24 @@ class SketchInteraction final : public QWidget {
       return false;
     cursor = m->position();
     v->sketch_bypass_ = m->modifiers().testFlag(Qt::AltModifier);
+    if (modifying) {
+      hover = true;
+      update();
+      if (event->type() == QEvent::MouseButtonPress) {
+        if (m->button() == Qt::MiddleButton)
+          stopModifying();
+        else if (m->button() == Qt::LeftButton) {
+          for (auto it = dimensionLabels.cbegin(); it != dimensionLabels.cend();
+               ++it)
+            if (it.value().contains(cursor)) {
+              const int id = it.key();
+              modifyDimension(id);
+              break;
+            }
+        }
+      }
+      return true;
+    }
     if (dragVertex(m))
       return true;
     if (event->type() == QEvent::MouseButtonDblClick &&
@@ -1391,6 +1548,15 @@ public:
       layout->addWidget(b);
       return b;
     };
+    auto editDimension = new QAction("修改尺寸", v);
+    editDimension->setObjectName("editSketchDimension");
+    connect(editDimension, &QAction::triggered, this, [this] {
+      if (!v->sketch_doc_ || v->is_sketch_preview())
+        return;
+      constraints->hide();
+      modifying = true;
+      prompt();
+    });
     auto automatic = new QAction("自动约束", v);
     automatic->setObjectName("autoConstrainSketch");
     connect(automatic, &QAction::triggered, this, [this] {
@@ -1402,7 +1568,9 @@ public:
     });
     connect(button("sketchCancel", "取消"), &QPushButton::clicked, this,
             [this] {
-              if (selectingAuto)
+              if (modifying)
+                stopModifying();
+              else if (selectingAuto)
                 endAuto(false);
               else
                 emit v->sketch_cancel_requested();
@@ -1627,6 +1795,7 @@ public:
             });
     connect(button("addConstraint", "添加约束…"), &QPushButton::clicked, this,
             [this, populate] {
+              stopModifying();
               populate();
               constraints->show();
               constraints->raise();
@@ -1657,7 +1826,9 @@ public:
           hint->setText("选择直线或圆弧，再单击放置尺寸 · 两条直线标注夹角");
         });
     connect(button("sketchDone", "完成"), &QPushButton::clicked, this, [this] {
-      if (selectingAuto)
+      if (modifying)
+        stopModifying();
+      else if (selectingAuto)
         endAuto(true);
       else if (sizing && amount->isVisible())
         commitDimension();
@@ -1667,6 +1838,7 @@ public:
         emit v->sketch_finish_requested();
     });
     connect(v, &VtkViewer::sketch_tool_changed, this, [this] {
+      modifying = false;
       selectingAuto = false;
       cancelDimension();
       samples.clear();

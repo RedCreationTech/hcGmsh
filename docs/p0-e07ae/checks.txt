@@ -1,0 +1,11 @@
+native_sketch_edit_contract
+E07AE PASS preview coincident, parallel, perpendicular, equal length, 92 mm, 90 deg, tangent internal/external/line
+E07AE PASS BREP volume 22989.380701703 mm3
+E07AE PASS GUI modify reference, conflict, apply, equal radius, middle button, undo
+E07AE PASS MCP 50 tools, six stable entities, nine constraints, reference 40 mm / 90 deg, coupled radii 5->8->6->8, dry run, rollback, replay, save and reopen
+native_sketch_edit_contract PASS
+100% tests passed out of 1
+E07AE PASS stdio 2025-03-26 50 tools
+cae_sketch_draw ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'entities'] GUI_REQUIRED
+cae_part_extrude ['depth', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_sketch_edit ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'sketch_id', 'operations'] GUI_REQUIRED

@@ -1,5 +1,6 @@
 #include "gmp/SketchSolver.h"
 #include "SketchSpline.h"
+#include "SketchDimensions.h"
 #include "SketchTangency.h"
 #include <QStringList>
 
@@ -748,6 +749,10 @@ bool SketchSolver::solve(SketchDocument& doc, QString* error) {
     }
     doc = std::move(draft);
   }
+  for (const auto &c : doc.constraints())
+    if (!c.driving && sketch_dimensions::isDimension(c.type))
+      if (auto value = sketch_dimensions::measure(doc, c))
+        doc.constraint(c.id)->value = *value;
   // 冗余约束不算失败, 但把冗余数记入冲突计数供 UI 提示? 不: 语义分开,
   // last_conflicts_ 仅在失败时填冲突数, 成功时保持 0。
   return true;

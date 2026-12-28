@@ -78,6 +78,7 @@
 | A72 | P1 [形状与尺寸检查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选择变形网格，核对消息区均值和最差值，组合条件并创建集。 | [E04AE 复测](p0-e04ae/verification.md) · 百万变形 HEX8 和独立边长核对通过，过滤高亮后的分析总数见 A74，双端待核 |
 | A73 | P1 [独立草图](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-skestandalone.htm)与[拉伸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-prtconcextrude.htm) | 建立独立轮廓，检查闭合，指定深度，保存重开并进入草图编辑。 | [E07AD](p0-e07ad/verification.md) MCP 与桌面交接通过，双端待核 |
 | A74 | P1 [分析检查及高亮](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 筛选显示，保留分析总数，按高亮结果建集。 | [E04AF](p0-e04af/verification.md) 四种组合、独立尺寸警告和集合回选通过，双端判据待核 |
+| A75 | P1 [修改尺寸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-skeeditdimensions.htm) | 选标注、切换参考、应用、冲突提示、继续选取和中键退出。 | [E07AE](p0-e07ae/verification.md) 本机双孔板已验，参数管理器、方程和双端复核待补 |
 
 ## 后续核验范围
 

@@ -152,7 +152,8 @@ class MainWindow : public QMainWindow {
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
-  void run_native_prism_contract(bool sketch = false);
+  enum class NativeTour { Prism, Sketch, SketchEdit };
+  void run_native_prism_contract(NativeTour mode);
   ModelChange create_thermal_prism();
   InputWorkflow::Preview preview_input() const;
   QJsonObject handle_mcp_bridge_rpc(const QString& method,

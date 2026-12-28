@@ -1,0 +1,32 @@
+{
+  "draw": {
+    "name": "Plate-Sketch",
+    "entities": [
+      {"type":"rectangle", "points":[[-50,-25],[50,25]]},
+      {"type":"circle", "center":[-20,0], "radius":5},
+      {"type":"circle", "center":[17,5], "radius":4}
+    ]
+  },
+  "align": [
+    {"op":"replace", "entity_id":6, "geometry":{"type":"circle", "center":[20,0], "radius":5}}
+  ],
+  "constrain": [
+    {"op":"constrain", "type":"fixed", "entity1":5, "role1":"center"},
+    {"op":"constrain", "type":"fixed", "entity1":6, "role1":"center"},
+    {"op":"constrain", "type":"equal_radius", "entity1":5, "entity2":6},
+    {"op":"constrain", "type":"radius", "entity1":5, "value":5},
+    {"op":"constrain", "type":"radius", "entity1":6, "driving":false},
+    {"op":"constrain", "type":"distance", "entity1":5, "role1":"center", "entity2":6, "role2":"center", "driving":false},
+    {"op":"constrain", "type":"horizontal", "entity1":1},
+    {"op":"constrain", "type":"vertical", "entity1":2},
+    {"op":"constrain", "type":"angle", "entity1":1, "entity2":2, "driving":false}
+  ],
+  "resize": [
+    {"op":"dimension", "constraint_id":4, "value":8}
+  ],
+  "conflict": [
+    {"op":"dimension", "constraint_id":4, "value":7},
+    {"op":"dimension", "constraint_id":5, "driving":true, "value":6}
+  ],
+  "extrude": {"name":"Plate", "depth":5}
+}

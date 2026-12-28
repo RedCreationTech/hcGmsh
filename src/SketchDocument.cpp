@@ -1,5 +1,6 @@
 #include "gmp/SketchDocument.h"
 #include "SketchSpline.h"
+#include "SketchNames.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -58,6 +59,9 @@ SketchPoint2d arc_point(const SketchEntity& e, double angle) {
           e.center.y + e.radius * std::sin(angle)};
 }
 
+}  // namespace
+
+namespace sketch_names {
 const char* entity_type_str(SketchEntityType t) {
   switch (t) {
     case SketchEntityType::Line: return "line";
@@ -156,6 +160,10 @@ bool constraint_type_from_str(const std::string& s, SketchConstraintType* out) {
   return true;
 }
 
+}  // namespace sketch_names
+
+using namespace sketch_names;
+namespace {
 void write_point(YAML::Node& node, const char* key, const SketchPoint2d& p) {
   YAML::Node seq(YAML::NodeType::Sequence);
   seq.push_back(p.x);

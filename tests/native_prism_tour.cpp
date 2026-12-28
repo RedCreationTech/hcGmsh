@@ -8,6 +8,9 @@
 #include "gmp/SketchDocument.h"
 #include "gmp/VtkViewer.h"
 #include <QAbstractButton>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QMouseEvent>
 #include <QLabel>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -35,7 +38,8 @@
 
 namespace gmp {
 
-void MainWindow::run_native_prism_contract(bool sketch) {
+void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool sketch = mode != NativeTour::Prism;
   auto check = [](bool ok, const QString& error) {
     if (!ok) throw std::runtime_error(error.toStdString());
   };
@@ -80,7 +84,7 @@ void MainWindow::run_native_prism_contract(bool sketch) {
   };
   rpc("initialize", {{"protocolVersion", "2024-11-05"}});
   auto tools = rpc("tools/list", {})["tools"].toArray();
-  check(tools.size() == 49, "Stale gmp_mcp binary");
+  check(tools.size() == 50, "Stale gmp_mcp binary");
   auto call = [&](QString name, QJsonObject args, QString expected = {}) {
     auto result = rpc("tools/call", {{"name", name}, {"arguments", args}});
     const auto raw = result["content"].toArray().first().toObject()["text"].toString();
@@ -91,7 +95,7 @@ void MainWindow::run_native_prism_contract(bool sketch) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -111,9 +115,9 @@ void MainWindow::run_native_prism_contract(bool sketch) {
   };
   if (!sketch)
     mark("01  cae_session_get    "
-         "启动独立客户端，核对工程、版本、权限和十项原生能力");
+         "启动独立客户端，核对工程、版本、权限和十一项原生能力");
   auto state = call("cae_session_get", {});
-  check(state["capabilities"].toArray().size() == 10 &&
+  check(state["capabilities"].toArray().size() == 11 &&
             state["write_enabled"].toBool(),
         "Missing M2 tools");
   QJsonObject scope{{"project_uuid", state["project_uuid"]}, {"session_id", state["session_id"]}};
@@ -139,6 +143,387 @@ void MainWindow::run_native_prism_contract(bool sketch) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::SketchEdit) {
+      const QString edit = "cae_sketch_edit";
+      check(state["capabilities"].toArray().contains(edit),
+            "missing sketch edit");
+      QFile input(":/examples/mcp/plate.json");
+      check(input.open(QIODevice::ReadOnly), "missing plate example");
+      auto plate = QJsonDocument::fromJson(input.readAll()).object();
+      auto made = write(draw, plate["draw"].toObject());
+      const auto id = made["sketch_id"].toString();
+      check(!id.isEmpty() && made["closed_loops"] == 3, "plate creation");
+      auto readProfile = [&] {
+        auto args = scope;
+        args["object_id"] = id;
+        const auto objects = call("cae_model_read", args)["objects"].toArray();
+        check(objects.size() == 1 &&
+                  objects.first().toObject()["object_id"] == id,
+              "wrong sketch");
+        return objects.first().toObject()["sketch"].toObject();
+      };
+      auto request = [&](QJsonArray ops) {
+        return QJsonObject{{"sketch_id", id}, {"operations", ops}};
+      };
+      auto revision = [&] {
+        return call("cae_session_get", {}).value("model_revision");
+      };
+      auto stepEdit = [&](QString key) {
+        return request(plate[key].toArray());
+      };
+      auto original = readProfile();
+      const auto before = original["entities"].toArray();
+      check(before.size() == 6 && before[4].toObject()["entity_id"] == 5 &&
+                before[5].toObject()["entity_id"] == 6 &&
+                before[5].toObject()["radius"] == 4,
+            "structured read");
+      step("独立 MCP 进程绘制双孔板，读取六个图元及编号");
+      allow_model_writes_->setChecked(false);
+      write(edit, stepEdit("align"), "READ_ONLY");
+      check(readProfile() == original, "read-only sketch");
+      allow_model_writes_->setChecked(true);
+      auto invalid = plate["align"].toArray();
+      invalid.append(QJsonObject{{"op", "constrain"},
+                                 {"type", "radius"},
+                                 {"entity1", 1},
+                                 {"value", 2}});
+      const auto firstRevision = revision();
+      check(write(edit, request(invalid), "INVALID_SKETCH_EDIT")["field"] ==
+                    "operations[1]" &&
+                readProfile() == original && revision() == firstRevision,
+            "partial geometry replacement");
+      // Independent previews exercise the other declared constraint types
+      // without adding transient features or changing the recorded plate.
+      auto trial = [&](QJsonArray ops) {
+        auto payload = request(ops);
+        payload["dry_run"] = true;
+        auto result = write(edit, payload);
+        check(result["model_revision"] == firstRevision,
+              "preview advanced revision");
+        return result["sketch"].toObject();
+      };
+      auto pairRule = [](QString type, int a, int b) {
+        return QJsonObject{{"op", "constrain"},
+                           {"type", type},
+                           {"entity1", a},
+                           {"entity2", b}};
+      };
+      auto join = pairRule("coincident", 1, 2);
+      join["role1"] = "end";
+      join["role2"] = "start";
+      auto angle = pairRule("angle", 1, 2);
+      angle["value"] = 90;
+      auto refs = trial({join, angle, pairRule("parallel", 2, 4),
+                         pairRule("equal_length", 1, 3)});
+      check(refs["constraints"].toArray().size() == 4, "line constraints");
+      auto length = QJsonObject{{"op", "constrain"},
+                                {"type", "distance"},
+                                {"entity1", 1},
+                                {"value", 92}};
+      auto resized =
+          trial({length, pairRule("perpendicular", 1, 2)})["entities"]
+              .toArray();
+      auto p = resized.first().toObject()["points"].toArray();
+      check(std::abs(std::hypot(p[0].toArray()[0].toDouble() -
+                                    p[1].toArray()[0].toDouble(),
+                                p[0].toArray()[1].toDouble() -
+                                    p[1].toArray()[1].toDouble()) -
+                     92) < 1e-6,
+            "line length");
+      for (auto type :
+           {"tangent_internal", "tangent_external", "tangent_line_circle"}) {
+        const bool line = QString(type) == "tangent_line_circle";
+        auto point =
+            line ? QJsonArray{-20, -21}
+                 : QJsonArray{QString(type) == "tangent_internal" ? -19 : -11,
+                              0};
+        auto circle =
+            QJsonObject{{"type", "circle"}, {"center", point}, {"radius", 4}};
+        auto replace = QJsonObject{
+            {"op", "replace"}, {"entity_id", 6}, {"geometry", circle}};
+        auto tangency = trial({replace, pairRule(type, line ? 1 : 5, 6)});
+        check(tangency["constraints"].toArray().first().toObject()["type"] ==
+                  type,
+              "tangent");
+      }
+      check(readProfile() == original, "preview modified source");
+      qInfo("E07AE PASS preview coincident, parallel, perpendicular, equal "
+            "length, 92 mm, 90 deg, tangent internal/external/line");
+      auto align = stepEdit("align");
+      for (auto k : scope.keys())
+        align[k] = scope[k];
+      align["request_id"] = "align";
+      align["expected_revision"] = firstRevision;
+      const auto aligned = call(edit, align);
+      check(call(edit, align)["replayed"].toBool(), "repeated alignment");
+      align["request_id"] = "stale";
+      call(edit, align, "REVISION_CONFLICT");
+      auto moved = readProfile();
+      const auto entities = moved["entities"].toArray();
+      check(aligned["sketch"] == moved && entities.size() == 6 &&
+                entities[5].toObject()["center"].toArray() ==
+                    QJsonArray{20, 0} &&
+                entities[5].toObject()["radius"] == 5,
+            "hole not aligned");
+      for (int i = 0; i < 6; ++i)
+        check(before[i].toObject()["entity_id"] ==
+                      entities[i].toObject()["entity_id"] &&
+                  before[i].toObject()["shape_id"] ==
+                      entities[i].toObject()["shape_id"],
+              "identity changed");
+      step("替换右孔，圆心移到正二十，半径改为五毫米");
+      const auto constrained = write(edit, stepEdit("constrain"));
+      auto checkRadii = [&](QJsonObject sketch, double radius) {
+        const auto list = sketch["entities"].toArray(),
+                   rules = sketch["constraints"].toArray();
+        check(list.size() == 6 && rules.size() == 9,
+              "missing sketch constraints");
+        for (int i = 0; i < 2; ++i) {
+          auto hole = list[4 + i].toObject();
+          auto rule = rules[3 + i].toObject();
+          check(hole["center"].toArray() == QJsonArray{i ? 20 : -20, 0} &&
+                    std::abs(hole["radius"].toDouble() - radius) < 1e-6 &&
+                    std::abs(rule["value"].toDouble() - radius) < 1e-6 &&
+                    rule["constraint_id"] == 4 + i,
+                "radius, center or id changed");
+        }
+        // Removing constraint 7 shifts the angle in the list, not its ID.
+        QJsonObject angle;
+        for (auto entry : rules)
+          if (entry.toObject()["constraint_id"] == 9)
+            angle = entry.toObject();
+        check(rules[5].toObject()["value"] == 40 && angle["type"] == "angle" &&
+                  std::abs(angle["value"].toDouble() - 90) < 1e-6,
+              "reference distance or degrees");
+      };
+      auto locked = readProfile();
+      checkRadii(locked, 5);
+      check(constrained["sketch"] == locked, "constraint readback");
+      step("固定两圆心，添加等半径、驱动尺寸与参考尺寸");
+      const auto editRevision = revision();
+      auto preview = stepEdit("resize");
+      preview["dry_run"] = true;
+      auto projected = write(edit, preview);
+      checkRadii(projected["sketch"].toObject(), 8);
+      check(projected["closed_loops"] == 3 && readProfile() == locked &&
+                revision() == editRevision,
+            "dry run mutated plate");
+      step("预演左孔半径八毫米，核对两孔联动且工程未改变");
+      auto changed = write(edit, stepEdit("resize"));
+      auto updated = readProfile();
+      checkRadii(updated, 8);
+      check(changed["sketch"] == updated && changed["closed_loops"] == 3 &&
+                changed["open_or_branch_points"] == 0 &&
+                viewer_->sketch_document() &&
+                viewer_->sketch_document()->entity(6) &&
+                std::abs(viewer_->sketch_document()->entity(6)->radius - 8) <
+                    1e-6,
+            "edited preview");
+      step("正式修改左孔，右孔跟随放大，孔距保持四十毫米");
+      const auto goodRevision = revision();
+      write(edit, stepEdit("align"), "INVALID_SKETCH_EDIT");
+      write(edit,
+            request({QJsonObject{
+                {"op", "dimension"}, {"constraint_id", 5}, {"value", 9}}}),
+            "INVALID_SKETCH_EDIT");
+      write(
+          edit,
+          request({QJsonObject{{"op", "replace"},
+                               {"entity_id", 4},
+                               {"geometry", QJsonObject{{"type", "circle"}}}}}),
+          "INVALID_SKETCH_EDIT");
+      write(edit, stepEdit("conflict"), "SKETCH_SOLVE_FAILED");
+      check(readProfile() == updated && revision() == goodRevision,
+            "conflicting edit leaked");
+      step("尝试矛盾尺寸，拒绝整批修改并保留两个八毫米孔");
+      auto switchDriver = request({QJsonObject{{"op", "dimension"},
+                                               {"constraint_id", 4},
+                                               {"driving", false}},
+                                   QJsonObject{{"op", "dimension"},
+                                               {"constraint_id", 5},
+                                               {"driving", true},
+                                               {"value", 6}}});
+      write(edit, switchDriver);
+      checkRadii(readProfile(), 6);
+      step("左右孔交换驱动与参考，改右孔后两孔缩小");
+      auto restore = request(
+          {QJsonObject{{"op", "remove_constraint"}, {"constraint_id", 7}},
+           QJsonObject{
+               {"op", "constrain"}, {"type", "horizontal"}, {"entity1", 1}},
+           QJsonObject{
+               {"op", "dimension"}, {"constraint_id", 5}, {"value", 8}}});
+      write(edit, restore);
+      auto finalSketch = readProfile();
+      checkRadii(finalSketch, 8);
+      auto finalRules = finalSketch["constraints"].toArray();
+      check(finalRules.last().toObject()["constraint_id"] == 10 &&
+                !finalRules[3].toObject()["driving"].toBool() &&
+                finalRules[4].toObject()["driving"].toBool(),
+            "reused constraint or lost mode");
+      check(save_project(project_path_) && load_project(project_path_),
+            "plate reopen");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      check(readProfile() == finalSketch, "plate changed on reopen");
+      auto item = model_tree_adapter_->item_for_id(core::ObjectId(id));
+      check(item, "plate missing after reopen");
+      emit model_tree_->itemDoubleClicked(item, 0);
+      flush();
+      check(active_sketch_doc_ &&
+                active_sketch_doc_->constraints().size() == 9 &&
+                active_sketch_doc_->constraint(4) &&
+                std::abs(active_sketch_doc_->constraint(4)->value - 8) < 1e-6,
+            "manual dimensions");
+      allow_model_writes_->setChecked(true);
+      write(edit, restore, "EDITOR_BUSY");
+      step("恢复半径八毫米，保存重开并进入手工编辑器核对约束");
+      auto tool =
+          findChild<QAbstractButton *>("stageTool_sketch-dimension-edit");
+      auto surface = findChild<QWidget *>("sketchSurface");
+      auto overlay = findChild<QWidget *>("sketchOverlay");
+      check(tool && tool->isVisible() && !tool->icon().isNull() && surface &&
+                overlay,
+            "missing modify dimension tool");
+      auto click = [&](QWidget *w, QPoint p,
+                       Qt::MouseButton b = Qt::LeftButton) {
+        const auto global = w->mapToGlobal(p);
+        pointer = mapFromGlobal(global);
+        for (auto type :
+             {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+          QMouseEvent event(type, p, global, b,
+                            type == QEvent::MouseButtonPress ? b : Qt::NoButton,
+                            Qt::NoModifier);
+          QApplication::sendEvent(w, &event);
+        }
+        if (w->window() == this)
+          flush();
+      };
+      click(tool, tool->rect().center());
+      auto changeDimension = [&](int number, bool conflict) {
+        overlay->repaint();
+        auto label = overlay->property("sketchDimensionLabels")
+                         .toMap()
+                         .value(QString::number(number))
+                         .toRectF();
+        check(label.isValid(), "missing dimension badge");
+        QTimer gate;
+        gate.setSingleShot(true);
+        bool passed = false;
+        connect(&gate, &QTimer::timeout, this, [&] {
+          auto dialog =
+              qobject_cast<QDialog *>(QApplication::activeModalWidget());
+          if (!dialog)
+            return;
+          auto field = dialog->findChild<QLineEdit *>("editDimensionValue");
+          auto ref = dialog->findChild<QCheckBox *>("editDimensionReference");
+          auto buttons = dialog->findChild<QDialogButtonBox *>();
+          if (!field || !ref || !buttons || field->isReadOnly() != conflict ||
+              ref->isChecked() != conflict ||
+              std::abs(field->text().toDouble() - 8) > 1e-6) {
+            dialog->reject();
+            return;
+          }
+          // Let the dialog run its own event loop throughout the recording.
+          QTimer::singleShot(filming ? 900 : 0, dialog, [&, dialog, ref, field, buttons] {
+            if (conflict)
+              click(ref, {9, ref->height() / 2});
+            if (field->isReadOnly()) {
+              dialog->reject();
+              return;
+            }
+            field->setText("6");
+            QTimer::singleShot(filming ? 650 : 0, dialog, [&, dialog, buttons] {
+              auto apply = buttons->button(QDialogButtonBox::Apply);
+              click(apply, apply->rect().center());
+              if (!conflict) {
+                passed = dialog->result() == QDialog::Accepted;
+                if (dialog->isVisible())
+                  dialog->reject();
+                return;
+              }
+              auto reason = dialog->findChild<QLabel *>("editDimensionError");
+              passed = dialog->isVisible() && reason &&
+                       reason->text().contains("冲突");
+              QTimer::singleShot(filming ? 1300 : 0, dialog, &QDialog::reject);
+            });
+          });
+        });
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        connect(&timeout, &QTimer::timeout, this, [&] {
+          if (auto dialog = findChild<QDialog *>("editDimensionDialog"))
+            dialog->reject();
+          passed = false;
+        });
+        timeout.start(12000);
+        gate.start(filming ? 550 : 80);
+        click(surface, label.center().toPoint());
+        gate.stop();
+        check(passed, "dimension dialog " + QString::number(number));
+      };
+      mark("修改尺寸，参考值只读，切换驱动后的冲突以品红提示");
+      const auto prior = active_sketch_doc_->to_yaml_string();
+      changeDimension(4, true);
+      check(active_sketch_doc_->to_yaml_string() == prior,
+            "dimension conflict changed document");
+      mark("继续选择右孔驱动尺寸，应用六毫米并核对左孔联动");
+      changeDimension(5, false);
+      check(std::abs(active_sketch_doc_->entity(5)->radius - 6) < 1e-6 &&
+                std::abs(active_sketch_doc_->constraint(4)->value - 6) < 1e-6,
+            "manual equal radius update");
+      hold(1600);
+      click(surface, surface->rect().center(), Qt::MiddleButton);
+      check(
+          active_sketch_doc_ &&
+              !findChild<QLabel *>("sketchHint")->text().contains("选择要修改"),
+          "middle button ended sketch");
+      mark("撤销手工修改，回到八毫米并退出草图");
+      action_undo_->trigger();
+      flush();
+      check(active_sketch_doc_ && active_sketch_doc_->to_yaml_string() == prior,
+            "manual undo");
+      hold(2200);
+      auto cancel = findChild<QAbstractButton *>("sketchCancel");
+      check(cancel, "no cancel");
+      cancel->click();
+      flush();
+      auto args = plate["extrude"].toObject();
+      args["sketch_id"] = id;
+      auto result = write(extrude, args);
+      write(edit, restore, "SKETCH_IN_USE");
+      check(readProfile() == finalSketch &&
+                !result["part_id"].toString().isEmpty(),
+            "linked sketch changed");
+#ifdef GMP_ENABLE_GMSH_GUI
+      auto requestPart = scope;
+      requestPart["object_id"] = result["part_id"];
+      auto parts = call("cae_model_read", requestPart)["objects"].toArray();
+      check(parts.size() == 1, "missing plate body");
+      const auto path =
+          parts.first().toObject()["params"].toObject()["brep"].toString();
+      TopoDS_Shape body;
+      BRep_Builder builder;
+      check(BRepTools::Read(body, path.toUtf8().constData(), builder),
+            "plate BREP");
+      GProp_GProps properties;
+      BRepGProp::VolumeProperties(body, properties);
+      check(std::abs(properties.Mass() - (5000 - 128 * std::acos(-1.)) * 5) <
+                1e-5,
+            "plate volume");
+      qInfo("E07AE PASS BREP volume %.9f mm3", properties.Mass());
+#endif
+      step("拉伸五毫米，核对双孔实体体积与关联保护");
+      allow_model_writes_->setChecked(false);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "MCP process exit");
+      qInfo("E07AE PASS GUI modify reference, conflict, apply, equal radius, middle button, undo");
+      qInfo("E07AE PASS MCP 50 tools, six stable entities, nine constraints, "
+            "reference 40 mm / 90 deg, coupled radii 5->8->6->8, dry run, "
+            "rollback, replay, save and reopen");
+      qInfo("native_sketch_edit_contract PASS");
+      return;
     }
     QFile sample(":/examples/mcp/dogbone.json");
     check(sample.open(QIODevice::ReadOnly), "missing dogbone example");
@@ -289,7 +674,7 @@ void MainWindow::run_native_prism_contract(bool sketch) {
     allow_model_writes_->setChecked(false);
     server.closeWriteChannel();
     check(server.waitForFinished(), "MCP process exit");
-    qInfo("E07AD PASS MCP 49 tools, native dogbone 12 edges, one loop, +5 mm, "
+    qInfo("E07AD PASS MCP 50 tools, native dogbone 12 edges, one loop, +5 mm, "
           "append, save, reopen, edit, permissions and rollback");
     qInfo("native_sketch_contract PASS");
     return;

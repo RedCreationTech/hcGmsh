@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AD · 49 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AE · 50 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -19,7 +19,7 @@
 | 能看到目标工程 | 复制下方只读提示词，替换工程路径和模型名。 | 列出实际返回的版本、对象和诊断。切换模型后重新读取。 |
 | 需要编辑或计算 | 先说明改动对象和单位，区分模型写入、文件生成、求解提交。 | 只有用户授权的动作才执行。第 3 节有建模示例，第 4 节有预检与回读步骤。 |
 
-**当前接口核对**　使用 macOS 构建的 `gmp_mcp --stdio --headless` 进行握手，协议版本 `2025-03-26`。运行时列出 49 个工具、7 个试样模板。无桌面桥时 `cae_session_get` 返回 `GUI_REQUIRED`。有桌面桥的只读自测见 [E06AY 回执](p0-e06ay/checks.txt)。第 5 节列出全部工具。历史 48 个用例的参数中仅 `control_gui_viewport` 的声明与当前版本有差异，详见第 3 节 BE。此轮未重跑全部 48 个用例。
+**当前接口核对**　使用 macOS 构建的 `gmp_mcp --stdio --headless` 进行握手，协议版本 `2025-03-26`。运行时列出 50 个工具、7 个试样模板。无桌面桥时 `cae_session_get` 返回 `GUI_REQUIRED`。有桌面桥的只读自测见 [E06AY 回执](p0-e06ay/checks.txt)。第 5 节列出全部工具。历史 48 个用例的参数中仅 `control_gui_viewport` 的声明与当前版本有差异，详见第 3 节 BE。此轮未重跑全部 48 个用例。
 
 ## 先复制这一段，验证新会话能否看到目标工程
 
@@ -195,14 +195,14 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | 继续编辑眼前的工程 | `cae_session_get` → `cae_model_read` → `cae_model_apply`。先预检、再提交、最后读回。修改内存中的模型后保存或另存。 |
 | 从中文要求创建标准复杂试样 | `list_specimen_templates` → `estimate_virtual_specimen`（可选）→ `create_specimen_simulation`。会生成独立工程，`sync_gui:true` 可能切换当前桌面工程。只需网格用 `build_specimen_mesh`。 |
 | 在空工程建立热膨胀模型 | `cae_thermal_prism` → `cae_mesh_generate` → `cae_input`。后两项目前限定原生自由热膨胀棱柱。 |
-| 在当前工程画草图并拉伸 | `cae_sketch_draw` → `cae_part_extrude`，见第 3 节。切分、布尔、阵列等操作仍由 GUI 完成。 |
+| 在当前工程画草图并拉伸 | `cae_sketch_draw` → 按需 `cae_sketch_edit` → `cae_part_extrude`，见第 3 节。切分、布尔、阵列等操作仍由 GUI 完成。 |
 | 提交已有作业或分析结果 | 新建计算、读取既有作业、下载文件分开授权。显式指定本次输入、快照、服务地址、作业号和目标目录。不要依赖前一聊天的“最近一次”。 |
 
 ## 3　可复制的操作实例
 
 ### 在当前工程绘制狗骨头并拉伸
 
-先打开同版 gmp_ise 和 gmp_mcp，开启本机桥。确认工具清单包含 `cae_sketch_draw` 和 `cae_part_extrude`，再由用户在工具菜单允许本机 MCP 编辑。新工具在 `cae_session_get.capabilities` 中公布。`writable_fields` 只描述 `cae_model_apply` 可改的属性，不能通过它写入草图 YAML、BREP 路径或网格路径。
+先打开同版 gmp_ise 和 gmp_mcp，开启本机桥。确认工具清单包含 `cae_sketch_draw`、`cae_sketch_edit` 和 `cae_part_extrude`，再由用户在工具菜单允许本机 MCP 编辑。新工具在 `cae_session_get.capabilities` 中公布。`writable_fields` 只描述 `cae_model_apply` 可改的属性，不能通过它写入草图 YAML、BREP 路径或网格路径。
 
 **给另一个 AI 的提示词**
 
@@ -253,7 +253,34 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | arc | center、radius、start_deg、end_deg，正 X 为 0°，逆时针。整圆用 circle |
 | spline | points 为 3n+1 个三次贝塞尔控制点 |
 
-坐标为 XY 平面的 `[x,y]`。每次请求至少一项，每张草图通过本接口最多绘制 512 个展开后的图元。支持新建和向未关联的独立草图追加。暂未提供已有图元替换、约束求解指令、任意面草图或切削。已关联草图的修改走桌面特征编辑与重建。遇到 `READ_ONLY`、`EDITOR_BUSY` 或 `REVISION_CONFLICT` 先核对当前会话，勿强行重试。`INVALID_ENTITY` 的 field 指出从零开始的错误位置。`EXTRUSION_FAILED` 时保留已提交的草图，可修复后重试。`SKETCH_IN_USE` 表示继续追加可能破坏已有特征。
+坐标为 XY 平面的 `[x,y]`。每次请求至少一项，每张草图通过本接口最多绘制 512 个展开后的图元。支持新建和向未关联的独立草图追加。已有图元替换与约束求解见下文。任意面草图和切削仍需桌面操作。已关联草图的修改走桌面特征编辑与重建。遇到 `READ_ONLY`、`EDITOR_BUSY` 或 `REVISION_CONFLICT` 先核对当前会话，勿强行重试。`INVALID_ENTITY` 的 field 指出从零开始的错误位置。`EXTRUSION_FAILED` 时保留已提交的草图，可修复后重试。`SKETCH_IN_USE` 表示继续追加可能破坏已有特征。
+
+### 在同一张草图上改孔位、加约束和改尺寸
+
+**给 AI 的指令示例**
+
+> 请在当前 GMP-ISE 工程画一块中心在原点的 100 × 50 mm 矩形板。两孔圆心为 (−20, 0)、(20, 0)，半径均为 5 mm。固定圆心，两孔等半径，左孔驱动，右孔和孔距只作参考。把左孔半径改到 8 mm，确认右孔跟随、孔距仍是 40 mm。每步先预演再提交。确认三个闭环，没有开口或分支后沿 Z 拉伸 5 mm。保留可编辑的原生草图，报告草图、特征和部件编号，不要另建算例或提交求解。
+
+[示例请求数据](p0-e07ae/plate.json) 故意将右孔初始位置和大小画偏，用来验证修正。可按[十二步实录](p0-e07ae/index.html)操作。[回执](p0-e07ae/checks.txt)覆盖独立进程和桌面交接。
+
+1. 用 `cae_session_get` 核对工程、编辑权和能力。执行 `cae_sketch_draw` 后，给 `cae_model_read` 传会话、工程标识和 `object_id=sketch_id`。按 `objects[0].sketch.entities` 和 `constraints` 中的 `entity_id`、`constraint_id` 定位，勿把数组下标当编号。矩形展开的四条边共享 `shape_id`。
+2. 调 `cae_sketch_edit`。把示例的 `align`、`constrain`、`resize` 数组依次用作不同请求的 `operations`。每次填写最新的四个公共字段及 `sketch_id`。先用 `dry_run=true` 检查返回的 `sketch`、`closed_loops`、`open_or_branch_points`。确认版本未变，再用新请求号去掉预演标志提交，读回核对。版本变化时重新读取并确认操作。正式编辑只修改内存中的当前工程。
+3. 每批 1～64 项，按序执行，最后统一求解。每张独立 XY 草图最多 512 个图元、512 项约束。长度单位为毫米，角度为度。以下编号仅适用于示例。举例把左孔驱动半径改到 8 mm 时，合并公共字段后提交以下参数。
+
+```json
+{"sketch_id":"换成实际草图编号","dry_run":true,
+ "operations":[{"op":"dimension","constraint_id":4,"value":8}]}
+```
+
+| 操作 | 填写要点 |
+|---|---|
+| `replace` | 指定 `entity_id` 和同类型 `geometry`，支持单条直线、圆、圆弧、样条，保留原编号。已有关联约束时先改驱动尺寸，确需解除时显式删除相应约束。 |
+| `constrain` | `type` 指定约束类型。用 `entity1`、`entity2` 指定图元。固定点 `fixed` 需 `role1`，重合 `coincident` 和两点距离 `distance` 需两个角色 `role1`、`role2`，分别选适用的 `start`、`end` 或 `center`。单线距离只传一条线。 |
+| `constrain` 的其他类型 | 单线 `horizontal`、`vertical`，双线 `parallel`、`perpendicular`、`equal_length`、`angle`，圆或弧 `radius`、`equal_radius`、`tangent_internal`、`tangent_external`。线与圆或弧相切 `tangent_line_circle` 须先线后圆。 |
+| `dimension` | 按 `constraint_id` 修改半径、距离或角度。驱动尺寸传正值 `value`，角度小于 360°。参考模式传 `driving:false` 并省略值，切回驱动须同时传 `driving:true` 和数值。新建尺寸时同样适用，默认驱动。 |
+| `remove_constraint` | 仅指定要移除的 `constraint_id`，之后按实际编号重新读取。 |
+
+`INVALID_SKETCH_EDIT` 的 `field` 指到从零起算的错误操作。`SKETCH_SOLVE_FAILED` 表示求解冲突或结果无效，检查 `conflicting_entities` 和具体提示。两者均不写入半成品。样例中的 `conflict` 专用于验证回滚，不属于正常建模步骤。桌面编辑中会返回 `EDITOR_BUSY`。先完成草图修改再拉伸，已关联特征的草图受 `SKETCH_IN_USE` 保护。
 
 **为什么此前会要求 Gmsh**
 
@@ -261,7 +288,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 ### 新建空白工程与另存为
 
-升级桌面应用和 MCP 服务后，重启客户端并刷新工具列表。若仍显示旧版 45 或 47 项，核对启动配置是否指向新的 gmp_mcp.exe。请先确认目标文件不存在。
+升级桌面应用和 MCP 服务后，重启客户端并刷新工具列表。若仍显示旧版 45、47 或 49 项，核对启动配置是否指向新的 gmp_mcp.exe。请先确认目标文件不存在。
 
 **只创建一个新文件**　可直接复制给 AI。
 
@@ -879,7 +906,7 @@ Run 的编号为 job_20261227_091143_ng3w2k。GUI 桥 get_state 的 current_time
 | 场景 | 执行规则 |
 |---|---|
 | 身份与版本 | 每轮先取 `cae_session_get`。读对象传本次 `session_id`、`project_uuid`，必要时用 `kind` 或 `object_id` 过滤。原生写入另带整数 `expected_revision` 和非空 `request_id`（最多 128 字符）。人工修改、重开或切换模型后重新读取。 |
-| 预检和提交 | 仅 `cae_model_apply` 使用 `dry_run`。每批 1～64 项，先显式传 true，再用新请求号传 false。检查 `ok`、`changed`、`invalidated`、`aliases` 和读回对象。其他原生工具不要附加 `dry_run`。 |
+| 预检和提交 | `cae_sketch_draw`、`cae_sketch_edit`、`cae_model_apply` 支持 `dry_run`。下述批量规则适用于 `cae_model_apply`。每批 1～64 项，先显式传 true，再用新请求号传 false。检查 `ok`、`changed`、`invalidated`、`aliases` 和读回对象。其他原生工具不要附加 `dry_run`。 |
 | 修改与命名 | `create` 传 kind、name、set，可加 alias。已有对象用稳定 object_id 执行 `update` 加 set、`rename` 加 name 或 `delete`。名称以英文字母或下划线开头，后续允许数字和连字符。先核对 `writable_fields`。Parts 当前仅支持更新 ThermalPrism，不支持通用特征创建。 |
 | 超时与重试 | 先查对象和版本。同一原生会话内，仅对原样请求用同一请求号重试，命中缓存时 `replayed=true`。改任何参数要换号并重新核对。远端作业提交没有这项保障，超时先查服务器，不要重提。 |
 | 作业授权 | `cae_input` 只处理输入。若用户明确要求实际求解，先核对后端、文件与资源范围。远端用 `validate_simulation_workflow` 核对项目或快照，按需 `export_job_snapshot`，指定 `snapshot_dir`、`project_id`、`lims_base_url` 和 `confirm_submit:true` 才实投。记录返回编号。本地工具 `run_local_moose_job` 默认实际运行，`check_only:true` 也会启动求解程序做输入检查。 |
@@ -920,11 +947,11 @@ LIMS 服务与已存在的 job_id = [没有则填无]
 
 ## 5　工具速查
 
-本次通过 stdio 实际读取到 49 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
+本次通过 stdio 实际读取到 50 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
 
 | 目的 | 工具名 |
 |---|---|
-| 原生工程 | `cae_sketch_draw`、`cae_part_extrude`、`cae_project_create`、`cae_project_save_as`、`cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
+| 原生工程 | `cae_sketch_draw`、`cae_sketch_edit`、`cae_part_extrude`、`cae_project_create`、`cae_project_save_as`、`cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
 | 模板、材料与预估 | `list_specimen_templates`、`list_material_presets`、`estimate_virtual_specimen`、`check_simulation_backend` |
 | 试样、网格与输入 | `create_specimen_simulation`、`build_specimen_mesh`、`create_fracture_propagation_simulation`、`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot` |
 | 实际运行与结果 | `submit_remote_job`、`run_local_moose_job`、`get_job_status`、`fetch_job_results`、`interact_live_moose_control` |

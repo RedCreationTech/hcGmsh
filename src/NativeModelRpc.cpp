@@ -1,5 +1,6 @@
 #include "McpProjectFiles.h"
-#include "McpSketch.h"
+#include "McpSketchEdit.h"
+#include "gmp/SketchSolver.h"
 #include "SketchJunctions.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -74,17 +75,18 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
     for (auto it = writable.begin(); it != writable.end(); ++it)
       fields.insert(it.key(), QJsonArray::fromStringList(it.value()));
     result.insert("writable_fields", fields);
-    result.insert("capabilities",
-                  QJsonArray{"cae_session_get", "cae_model_read",
-                             "cae_model_apply", "cae_project_create",
-                             "cae_project_save_as", "cae_sketch_draw",
-                             "cae_part_extrude", "cae_thermal_prism",
-                             "cae_mesh_generate", "cae_input"});
+    result.insert(
+        "capabilities",
+        QJsonArray{"cae_session_get", "cae_model_read", "cae_model_apply",
+                   "cae_project_create", "cae_project_save_as",
+                   "cae_sketch_draw", "cae_part_extrude", "cae_sketch_edit",
+                   "cae_thermal_prism", "cae_mesh_generate", "cae_input"});
     return result;
   }
   const QString session = params.value("session_id").toString();
   const QString project = params.value("project_uuid").toString();
-  if (session != model_session_.session_id() || project != model_session_.project_uuid())
+  if (session != model_session_.session_id() ||
+      project != model_session_.project_uuid())
     return failure("SESSION_MISMATCH");
 
   if (method == "cae_model_read") {
@@ -92,36 +94,53 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
     QJsonArray objects;
     const QString kind = params.value("kind").toString();
     const QString id = params.value("object_id").toString();
-    for (const auto& entry : collect_model_entries()) {
-      if ((!id.isEmpty() && entry.id != id) || (!kind.isEmpty() && entry.kind != kind))
+    for (const auto &entry : collect_model_entries()) {
+      if ((!id.isEmpty() && entry.id != id) ||
+          (!kind.isEmpty() && entry.kind != kind))
         continue;
-      objects.append(QJsonObject{{"object_id", entry.id}, {"kind", entry.kind},
-                                {"name", entry.name}, {"status", entry.status},
-                                {"parent_id", entry.parent_id},
-                                {"params", QJsonObject::fromVariantMap(entry.params)}});
+      QJsonObject object{{"object_id", entry.id},
+                         {"kind", entry.kind},
+                         {"name", entry.name},
+                         {"status", entry.status},
+                         {"parent_id", entry.parent_id},
+                         {"params", QJsonObject::fromVariantMap(entry.params)}};
+      if (!id.isEmpty() && entry.kind == "Sketches") {
+        SketchDocument doc;
+        if (doc.from_yaml_string(entry.params.value("data").toString()))
+          object["sketch"] = mcp_sketch::describe(doc);
+      }
+      objects.append(object);
     }
-    if (!id.isEmpty() && objects.isEmpty()) return failure("OBJECT_NOT_FOUND");
+    if (!id.isEmpty() && objects.isEmpty())
+      return failure("OBJECT_NOT_FOUND");
     result.insert("objects", objects);
-    result.insert("diagnostics", QJsonArray::fromVariantList(collect_workflow_issues()));
+    result.insert("diagnostics",
+                  QJsonArray::fromVariantList(collect_workflow_issues()));
     return result;
   }
 
-  if (!writable_session) return failure("READ_ONLY", "Enable Tools > Allow local MCP model edits.");
+  if (!writable_session)
+    return failure("READ_ONLY", "Enable Tools > Allow local MCP model edits.");
   const QString request = params.value("request_id").toString().trimmed();
   const auto revision = params.value("expected_revision");
   const auto operations = params.value("operations").toArray();
+  const bool editSketch = method == "cae_sketch_edit";
   if (request.isEmpty() || request.size() > 128 || !revision.isDouble() ||
-      revision.toInteger(-1) < 0 || (method == "cae_model_apply" && operations.isEmpty()) || operations.size() > 64 ||
+      revision.toInteger(-1) < 0 ||
+      ((method == "cae_model_apply" || editSketch) && operations.isEmpty()) ||
+      operations.size() > 64 ||
       (params.contains("dry_run") && !params.value("dry_run").isBool()))
     return failure("INVALID_ARGUMENT");
   if (method != "cae_model_apply") {
-    for (const auto& key : params.keys())
+    for (const auto &key : params.keys())
       if (!QStringList{"session_id", "project_uuid", "request_id",
                        "expected_revision"}
                .contains(key) &&
           !(method == "cae_sketch_draw" &&
             QStringList{"name", "sketch_id", "entities", "dry_run"}.contains(
                 key)) &&
+          !(editSketch &&
+            QStringList{"sketch_id", "operations", "dry_run"}.contains(key)) &&
           !(method == "cae_part_extrude" &&
             QStringList{"name", "sketch_id", "depth"}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
@@ -180,19 +199,21 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       }
       return finish({{"gui_synced", true}, {"object_count", receipt["object_count"]}});
     }
-    if (method == "cae_sketch_draw" || method == "cae_part_extrude") {
+    if (editSketch || method == "cae_sketch_draw" ||
+        method == "cae_part_extrude") {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
       if (!viewer_ || !gmsh_panel_)
         return failure("GUI_REQUIRED");
       if (active_job_item_ || active_ui_context_.job_running)
         return failure("EDITOR_BUSY");
-      const bool draw = method == "cae_sketch_draw";
+      const bool extrude = method == "cae_part_extrude";
       const auto sketchId = params.value("sketch_id").toString();
       auto name = params.value("name").toString().trimmed();
-      if ((params.contains("sketch_id") && sketchId.isEmpty()) ||
-          (draw && params.contains("name") == params.contains("sketch_id")))
+      if (((extrude || editSketch || params.contains("sketch_id")) &&
+           sketchId.isEmpty()) ||
+          (!extrude && params.contains("name") == params.contains("sketch_id")))
         return failure("INVALID_ARGUMENT", "新建传 name，追加传 sketch_id");
-      if (!draw || sketchId.isEmpty()) {
+      if (extrude || sketchId.isEmpty()) {
         static const QRegularExpression validName(
             QStringLiteral(R"(^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,79}$)"));
         if (!validName.match(name).hasMatch())
@@ -200,18 +221,18 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
               "INVALID_FIELD",
               "名称须为 1 至 80 个字符，以字母、汉字、数字或下划线开头",
               "name");
-        auto root = find_root_item(draw ? "Sketches" : "Parts");
+        auto root = find_root_item(extrude ? "Parts" : "Sketches");
         if (!root)
           return failure("INVALID_PARENT");
         if (child_name_exists(root, name))
           return failure("DUPLICATE_NAME", name, "name");
       }
       SketchDocument draft;
-      if (!sketchId.isEmpty() || !draw) {
+      if (!sketchId.isEmpty()) {
         auto item = model_tree_adapter_->item_for_id(core::ObjectId(sketchId));
         if (!item || item->parent() != find_root_item("Sketches"))
           return failure("OBJECT_NOT_FOUND", "找不到草图", "sketch_id");
-        if (!draw) {
+        if (extrude) {
           const double depth = params.value("depth").toDouble();
           if (!(std::abs(depth) >= 1e-6 && std::abs(depth) <= 1e9))
             return failure("INVALID_FIELD",
@@ -239,14 +260,41 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             !draft.from_yaml_string(data.value("data").toString()))
           return failure("INVALID_SKETCH", "仅支持独立 XY 草图");
       }
-      const auto entities = params.value("entities").toArray();
-      if (entities.isEmpty() || entities.size() > mcp_sketch::limit)
-        return failure("INVALID_FIELD", "请传入 1 至 512 个图元", "entities");
-      for (int i = 0; i < entities.size(); ++i) {
-        const auto error = mcp_sketch::append(draft, entities[i].toObject());
-        if (!error.isEmpty())
-          return failure("INVALID_ENTITY", error,
-                         QString("entities[%1]").arg(i));
+      if (editSketch) {
+        if (draft.entity_count() > mcp_sketch::limit ||
+            draft.constraints().size() > mcp_sketch::limit)
+          return failure("INVALID_SKETCH", "草图超过编辑上限");
+        for (int i = 0; i < operations.size(); ++i) {
+          const auto error =
+              mcp_sketch::editStep(draft, operations[i].toObject());
+          if (!error.isEmpty())
+            return failure("INVALID_SKETCH_EDIT", error,
+                           QString("operations[%1]").arg(i));
+        }
+        SketchSolver solver;
+        QString error;
+        if (!solver.solve(draft, &error) || !mcp_sketch::validSolution(draft)) {
+          auto result =
+              failure("SKETCH_SOLVE_FAILED",
+                      error.isEmpty() ? "求解后尺寸不符或图元退化" : error,
+                      "operations");
+          QJsonArray conflicts;
+          for (int id : solver.conflicting_entities())
+            if (id > 0)
+              conflicts.append(id);
+          result["conflicting_entities"] = conflicts;
+          return result;
+        }
+      } else {
+        const auto entities = params.value("entities").toArray();
+        if (entities.isEmpty() || entities.size() > mcp_sketch::limit)
+          return failure("INVALID_FIELD", "请传入 1 至 512 个图元", "entities");
+        for (int i = 0; i < entities.size(); ++i) {
+          const auto error = mcp_sketch::append(draft, entities[i].toObject());
+          if (!error.isEmpty())
+            return failure("INVALID_ENTITY", error,
+                           QString("entities[%1]").arg(i));
+        }
       }
       const auto loops = draft.closed_loops();
       const auto junctions = sketch_junctions(draft);
@@ -255,6 +303,10 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                          {"closed_loops", int(loops.size())},
                          {"open_or_branch_points", int(junctions.size())},
                          {"dry_run", params.value("dry_run").toBool()}};
+      if (editSketch) {
+        result["sketch_id"] = sketchId;
+        result["sketch"] = mcp_sketch::describe(draft);
+      }
       if (params.value("dry_run").toBool())
         return finish(result);
       ModelEdit edit;
