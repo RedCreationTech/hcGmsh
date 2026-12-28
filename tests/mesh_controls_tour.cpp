@@ -21,6 +21,7 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool pathSweep = tour == MeshTour::PathSweep;
   const bool shapeSweep = tour == MeshTour::ShapeSweep;
   const bool mixedSweep = tour == MeshTour::MixedSweep;
   const bool mixedOrder = mixedSweep || tour == MeshTour::MixedTet;
@@ -33,7 +34,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = shapeSweep   ? "shape_sweep"
+  QString stage = pathSweep    ? "path_sweep"
+                  : shapeSweep ? "shape_sweep"
                   : mixedOrder ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
                   : reopen     ? "reopen"
                   : swept      ? family.toLower()
@@ -59,7 +61,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (shapeSweep   ? "E04L"
+      qInfo().noquote() << (pathSweep    ? "E04M"
+                            : shapeSweep ? "E04L"
                             : mixedOrder ? "E04J"
                             : reopen     ? "E04G"
                             : swept      ? "E04I"
@@ -381,6 +384,8 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
                    "v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};\n"
                    "Physical Volume(\"Left\")={v(0)}; Physical "
                    "Volume(\"Right\")={v(1)};\n");
+  if (pathSweep)
+    geo.write("Box(3)={72,0,0,30,20,10}; Physical Volume(\"Separate\")={3};\n");
   geo.close();
   check(gmsh_panel_->import_geometry(geo.fileName(), false),
         "import " + gmsh_panel_->last_import_error());
@@ -412,6 +417,138 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   button("mcApply");
   wait();
   button("mcOK");
+  if (pathSweep) {
+    auto acceptPath = [&](bool changed) {
+      auto b = qobject_cast<QPushButton *>(get("mcAccept"));
+      check(b && b->text() == (changed ? "是" : "接受高亮"), "path prompt");
+      button("mcAccept");
+    };
+    mark("全选三个体域，指定六面体主导和扫掠");
+    button("mcControls");
+    button("mcAll");
+    done();
+    combo("mcShape", 1);
+    mark("重新定义路径，接受第一处高亮，翻转相邻体的方向");
+    button("mcRedefine");
+    acceptPath(false);
+    button("mcFlip");
+    acceptPath(true);
+    mark("接受第三处高亮，检查相邻体共边冲突提示");
+    acceptPath(false);
+    check(message().contains("共用边") && !get("mcOK")->isEnabled(),
+          "joined sweep mismatch");
+    wait(1250);
+    mark("重新逐区指定，将第二处翻回相同方向");
+    button("mcRedefine");
+    acceptPath(false);
+    button("mcFlip");
+    acceptPath(true);
+    mark("独立体另选顶部长边，点击靠近右端的位置");
+    button("mcNewEdge");
+    pick(97, 0, 10);
+    const auto forward = statusBar()->currentMessage();
+    check(forward.contains("→"), "edge pick");
+    wait(920);
+    mark("反向并确认，检查独立体沿负 X 方向扫掠");
+    button("mcFlip");
+    const auto reverse = statusBar()->currentMessage();
+    check(forward != reverse && reverse.contains("→"), "flip path");
+    acceptPath(true);
+    check(get("mcOK")->isEnabled(), "independent path blocked " + message());
+    button("mcOK");
+    mark("中间体改用楔形，保留与左区的两层共享网格");
+    button("mcControls");
+    pick(45, 10, 10);
+    done();
+    combo("mcShape", 3);
+    button("mcOK");
+    mark("独立体选楔形，切换自底向上，设置五层");
+    button("mcControls");
+    pick(87, 10, 10);
+    done();
+    combo("mcShape", 3);
+    combo("mcTechnique", 3);
+    qobject_cast<QSpinBox *>(get("mcLayers"))->setValue(5);
+    wait(920);
+    mark("重新选边，点击左端附近，确认方向与翻转结果一致");
+    button("mcRedefine");
+    button("mcNewEdge");
+    pick(77, 0, 10);
+    check(statusBar()->currentMessage() == reverse, "picked wrong end");
+    acceptPath(true);
+    button("mcOK");
+    mark("混选两个楔形区域，检查技术差异并取消");
+    button("mcControls");
+    pick(45, 10, 10);
+    pick(87, 10, 10, true);
+    done();
+    check(qobject_cast<QComboBox *>(get("mcTechnique"))->currentIndex() == -1 &&
+              message().contains("技术或层数不同") && !get("mcOK")->isEnabled(),
+          "different techniques overwritten");
+    combo("mcTechnique", 1);
+    check(get("mcOK")->isEnabled(), "common technique blocked");
+    button("mcCancel");
+    mark("两相邻体选二次，独立体保持线性");
+    button("mcType");
+    pick(15, 10, 10);
+    pick(45, 10, 10, true);
+    done();
+    combo("mcOrder", 1);
+    button("mcOK");
+    mark("生成网格，核对两组路径、层数和三处物理组");
+    button("mcGenerate");
+    button("mcYes");
+    check(viewer_->current_file() == path && viewer_->mesh_grid_ &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "path generation");
+    auto grid = viewer_->mesh_grid_;
+    auto groups = grid->GetCellData()->GetArray("phys_id");
+    check(groups, "missing physical groups");
+    QMap<int, int> totals;
+    QSet<int> starts[3];
+    for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+      auto cell = grid->GetCell(i);
+      if (cell->GetCellDimension() != 3)
+        continue;
+      int id = int(groups->GetTuple1(i));
+      int type = cell->GetCellType();
+      check(id >= 1 && id <= 3, "unknown group");
+      const bool independent = id == 3;
+      const bool brick = type == VTK_TRIQUADRATIC_HEXAHEDRON;
+      check(independent ? type == VTK_WEDGE
+                        : ((id == 1 && brick) ||
+                           type == VTK_BIQUADRATIC_QUADRATIC_WEDGE),
+            "unexpected shape");
+      double a[3], b[3];
+      cell->GetPoints()->GetPoint(0, a);
+      cell->GetPoints()->GetPoint(brick ? 4 : 3, b);
+      int axis = independent ? 0 : 2;
+      check(std::abs(std::abs(b[axis] - a[axis]) - (independent ? 6. : 5.)) <
+                .00001,
+            "layer height");
+      starts[id - 1].insert(qRound(qMin(a[axis], b[axis])));
+      ++totals[id];
+    }
+    check(starts[0] == QSet<int>{0, 5} && starts[1] == starts[0] &&
+              starts[2] == QSet<int>{72, 78, 84, 90, 96},
+          "layer coverage");
+    qInfo() << "E04M PASS Z 2+2 X 5" << totals;
+    mark("网格验证，先检查整个部件，再单独选择右侧体域");
+    check(verify(0) == totals[1] + totals[2] + totals[3], "whole verification");
+    button("verifyReselect");
+    combo("verifyScope", 1);
+    pick(87, 10, 10);
+    done();
+    button("verifyHighlight");
+    check(get("verifySummary")->property("tested").toInt() == totals[3] &&
+              !get("verifySummary")->property("errors").toInt(),
+          "independent verification");
+    wait(990);
+    button("verifyDismiss");
+    mcp();
+    qInfo("mesh_ui_e04_path_sweep PASS");
+    return;
+  }
   if (shapeSweep) {
     auto control = [&](int x, int index) {
       button("mcControls");

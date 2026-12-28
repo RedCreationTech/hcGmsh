@@ -58,6 +58,7 @@ struct MeshJobSpec {
     double dx, dy, dz;
     QList<double> heights;
     bool recombine;
+    int component = 0;  // Regions joined by CAD edges must be swept together.
   };
   QMap<int, Sweep> layers;
   QMap<int, QList<int>> sweep_corners;

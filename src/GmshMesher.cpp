@@ -20,6 +20,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <utility>
 
 #ifdef GMP_ENABLE_GMSH_GUI
 #include "ScopedGmshFileModel.h"
@@ -775,21 +776,15 @@ MeshJobPlan GmshMesher::prepare(
     QMap<int, QString> generated;
     QJsonArray sweepShapes;
     if (!spec.layers.isEmpty()) {
-      // Only change the worker's disposable OCC snapshot. Extrude all source
-      // faces together so adjacent cells share a single lateral mesh.
-      const auto &layer = spec.layers.first();
-      QStringList profiles, recombined, volumes, heights, ones;
+      // Extrude connected source faces together. Separate components can
+      // use different translation vectors, layer counts and seed biases.
+      QMap<int, QList<int>> components;
+      QStringList recombined, volumes;
       for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
-        profiles << QString::number(workerTag(2, it->source));
+        components[it->component].append(it.key());
         if (it->recombine)
-          recombined << profiles.last();
+          recombined << QString::number(workerTag(2, it->source));
         volumes << QString::number(workerTag(3, it.key()));
-        generated[it.key()] =
-            QString("sweep(%1)").arg(2 * generated.size() + 1);
-      }
-      for (double h : layer.heights) {
-        heights << QString::number(h, 'g', 16);
-        ones << "1";
       }
       gmsh::vectorpair groups;
       gmsh::model::getPhysicalGroups(groups);
@@ -806,13 +801,29 @@ MeshJobPlan GmshMesher::prepare(
         worker_directives
             << "Mesh.RecombinationAlgorithm = 0;"
             << QString("Recombine Surface{%1};").arg(recombined.join(","));
-      worker_directives << QString("sweep() = Extrude {%1,%2,%3} {Surface{%4}; "
-                                   "Layers{{%5},{%6}}; Recombine;};")
-                               .arg(layer.dx, 0, 'g', 16)
-                               .arg(layer.dy, 0, 'g', 16)
-                               .arg(layer.dz, 0, 'g', 16)
-                               .arg(profiles.join(","), ones.join(","),
-                                    heights.join(","));
+      int index = 0;
+      for (const auto &regions : std::as_const(components)) {
+        const auto &layer = spec.layers[regions.first()];
+        const auto name = QString("gmpSweep%1").arg(++index);
+        QStringList profiles, heights, ones;
+        for (int r : regions) {
+          profiles << QString::number(workerTag(2, spec.layers[r].source));
+          generated[r] =
+              QString("%1(%2)").arg(name).arg(2 * profiles.size() - 1);
+        }
+        for (double h : layer.heights) {
+          heights << QString::number(h, 'g', 16);
+          ones << "1";
+        }
+        worker_directives << QString("%1() = Extrude {%2,%3,%4} {Surface{%5}; "
+                                     "Layers{{%6},{%7}}; Recombine;};")
+                                 .arg(name)
+                                 .arg(layer.dx, 0, 'g', 16)
+                                 .arg(layer.dy, 0, 'g', 16)
+                                 .arg(layer.dz, 0, 'g', 16)
+                                 .arg(profiles.join(","), ones.join(","),
+                                      heights.join(","));
+      }
       // Extrusion changes volume tags. Resolve the same expressions as the
       // physical groups, including regions with no named group.
       if (mixedSweepShapes(spec)) {

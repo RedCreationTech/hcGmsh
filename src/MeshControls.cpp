@@ -301,6 +301,77 @@ class MeshControls final : public QObject {
     }
     return {};
   }
+  // Group regions by actual CAD connectivity. Spatial proximity and the
+  // order of the user's picks do not imply a common sweep direction.
+  QString sweepPlan(const Settings &settings, const QMap<int, int> &counts,
+                    QMap<int, MeshJobSpec::Sweep> &plans,
+                    QSet<int> &failures) const {
+    QMap<int, QList<int>> owners;
+    for (int r : g.regions.keys()) {
+      const int regionShape = shapeFor(r, settings);
+      if (!layered(regionShape))
+        continue;
+      const auto path = settings.paths.value(r);
+      auto route = g.extrusion(r, path.edge);
+      if (route.from == path.to)
+        route.flip();
+      if (!route.edge || route.from != path.from || route.to != path.to)
+        return "扫掠方向不匹配，请重新指定两平行面";
+      auto delta = g.faceCenters[path.to] - g.faceCenters[path.from];
+      const bool manual = settings.methods[r] == 3;
+      int n = manual ? settings.layers.value(r) : counts[path.edge];
+      if (n < 1 || n > 100000)
+        return "扫掠层数无效";
+      QList<double> heights;
+      auto seed = manual ? Seed{} : settings.seeds.value(path.edge);
+      if (Point::dotProduct(delta, g.edges[path.edge].points.last() -
+                                       g.edges[path.edge].points.first()) < 0 &&
+          seed.bias == 1)
+        seed.reverse = !seed.reverse;
+      const auto coefficient = seed.coefficient(n);
+      for (int i = 1; i <= n; i++)
+        heights << seed.fraction(i, n, coefficient);
+
+      plans[r] = {path.from, delta.x(), delta.y(),
+                  delta.z(), heights,   regionShape == 1};
+      for (int e : g.regionEdges(r))
+        owners[e] << r;
+    }
+    QSet<int> visited;
+    for (int root : plans.keys()) {
+      if (visited.contains(root))
+        continue;
+      QList<int> pending{root};
+      visited.insert(root);
+      while (!pending.empty()) {
+        const int r = pending.takeLast();
+        auto &here = plans[r];
+        here.component = root;
+        for (int e : g.regionEdges(r)) {
+          for (int next : owners.take(e)) {
+            if (next == r)
+              continue;
+            const auto &other = plans[next];
+            const Point diff(here.dx - other.dx, here.dy - other.dy,
+                             here.dz - other.dz);
+            if (diff.length() > 1.e-5 || here.heights != other.heights) {
+              failures.insert(e);
+              return QString("体 %1 和 %2 共用边 "
+                             "%3。请统一扫掠方向、层数和偏置，或重新选择路径。")
+                  .arg(r)
+                  .arg(next)
+                  .arg(e);
+            }
+            if (!visited.contains(next)) {
+              visited.insert(next);
+              pending.append(next);
+            }
+          }
+        }
+      }
+    }
+    return {};
+  }
   void attributes(MeshJobSpec &spec) {
     generatedFree = false;
     if (!configured || owner() != identity) {
@@ -337,6 +408,11 @@ class MeshControls final : public QObject {
     spec.topology_mode = mapped ? 2 : 1;
     spec.configured_dim = g.dim;
     spec.mesh_size = saved.size;
+    if (sweep) {
+      const auto error = sweepPlan(saved, counts, spec.layers, conflicts);
+      if (!error.isEmpty())
+        throw std::runtime_error(error.toStdString());
+    }
     double estimate = 0;
     for (int r : g.regions.keys()) {
       const int regionShape = shapeFor(r, saved);
@@ -344,37 +420,9 @@ class MeshControls final : public QObject {
         throw std::runtime_error("该形状组合无法一起划分。请统一形状，或使用六"
                                  "面体主导和楔形平移扫掠。");
       if (sweep) {
-        const auto path = saved.paths.value(r);
-        auto route = g.extrusion(r, path.edge);
-        if (route.from == path.to)
-          route.flip();
-        if (!route.edge || route.from != path.from || route.to != path.to)
-          throw std::runtime_error("扫掠方向不匹配，请重新指定两平行面");
-        auto delta = g.faceCenters[path.to] - g.faceCenters[path.from];
-        const bool manual = saved.methods[r] == 3;
-        int n = manual ? saved.layers.value(r) : counts[path.edge];
-        if (n < 1 || n > 100000)
-          throw std::runtime_error("扫掠层数无效");
-        QList<double> heights;
-        auto seed = manual ? Seed{} : saved.seeds.value(path.edge);
-        if (Point::dotProduct(delta, g.edges[path.edge].points.last() -
-                                         g.edges[path.edge].points.first()) <
-                0 &&
-            seed.bias == 1)
-          seed.reverse = !seed.reverse;
-        const auto coefficient = seed.coefficient(n);
-        for (int i = 1; i <= n; i++)
-          heights << seed.fraction(i, n, coefficient);
-        if (!spec.layers.empty()) {
-          const auto &other = spec.layers.first();
-          if ((Point(other.dx, other.dy, other.dz) - delta).length() > 1e-5 ||
-              other.heights != heights)
-            throw std::runtime_error(
-                "共用界面的平移扫掠需使用相同方向、层数和偏置");
-        }
-        spec.layers[r] = {path.from, delta.x(), delta.y(),
-                          delta.z(), heights,   regionShape == 1};
-        estimate += g.area[path.from] * n * 2 / (saved.size * saved.size);
+        const auto &plan = spec.layers[r];
+        estimate += g.area[plan.source] * plan.heights.size() * 2 /
+                    (saved.size * saved.size);
       } else if (saved.methods[r] == 1) {
         auto loop = g.corners(r, saved.paths[r]);
         if (loop.isEmpty())
@@ -453,6 +501,25 @@ class MeshControls final : public QObject {
     cam->Zoom(1.16);
     scene->ResetCameraClippingRange();
     v->render_window_->Render();
+  }
+  // Orient the actual rail from its incident source vertex. A face centre
+  // can project beyond either end of an oblique or off-centre edge.
+  QList<Point> orientedRail(const Path &path) const {
+    auto rail = g.edges[path.edge].points;
+    const auto ends = g.edges[path.edge].ends;
+    if (ends.size() != 2 || rail.size() < 2)
+      return rail;
+    for (int edge : g.faces[path.from]) {
+      for (int vtx : g.edges[edge].ends) {
+        if (!ends.contains(vtx))
+          continue;
+        const Point a = g.vertices[vtx];
+        if ((rail.last() - a).length() < (rail.first() - a).length())
+          std::reverse(rail.begin(), rail.end());
+        return rail;
+      }
+    }
+    return rail;
   }
   void paint(bool dots = true) {
     if (!preview)
@@ -539,20 +606,9 @@ class MeshControls final : public QObject {
       if (source)
         error.dot(g.faceCenters[source]);
       if (path.edge) {
-        auto a = g.faceCenters[path.from], b = g.faceCenters[path.to];
-        // Trace the actual rail, including curved and twisted sweeps.
-        auto rail = g.edges[path.edge].points;
-        if ((rail.first() - a).length() > (rail.last() - a).length())
-          std::reverse(rail.begin(), rail.end());
-        if (rail.size() > 2) {
-          const Point startDelta = a - rail.first(), endDelta = b - rail.last();
-          for (int i = 0; i < rail.size(); ++i) {
-            const float t = float(i) / (rail.size() - 1);
-            rail[i] += (1 - t) * startDelta + t * endDelta;
-          }
-          direction.add(rail, direction.lines);
-          a = rail[rail.size() * 3 / 4];
-        }
+        const auto rail = orientedRail(path);
+        const auto a = rail[rail.size() > 2 ? (rail.size() - 1) * 3 / 4 : 0];
+        const auto b = rail.last();
         Point vec = b - a;
         auto side = Point::crossProduct(vec, Point(0, 0, 1)).normalized();
         if (side.isNull())
@@ -617,7 +673,11 @@ class MeshControls final : public QObject {
   int closestEdge(QPointF p) {
     int id = 0;
     double dist = 12;
+    const auto available =
+        queue.empty() ? QSet<int>{} : g.regionEdges(queue.first());
     for (int e : g.edges.keys()) {
+      if (!queue.empty() && !available.contains(e))
+        continue;
       auto pts = g.edges[e].points;
       for (int i = 1; i < pts.size(); ++i) {
         auto a = screen(pts[i - 1]), b = screen(pts[i]), d = b - a;
@@ -759,12 +819,13 @@ class MeshControls final : public QObject {
           tell("请选择当前高亮区域的扫掠边");
           return;
         }
-        if (QLineF(p, screen(g.faceCenters[path.from])).length() <
-            QLineF(p, screen(g.faceCenters[path.to])).length())
+        const auto rail = orientedRail(path);
+        if (QLineF(p, screen(rail.first())).length() <
+            QLineF(p, screen(rail.last())).length())
           path.flip();
         draft.paths[r] = path;
       }
-      showPath();
+      showPath(true);
     }
     paint();
   }
@@ -1262,7 +1323,7 @@ class MeshControls final : public QObject {
     queue = {queue.first()};
     complete();
   }
-  void showPath() {
+  void showPath(bool changed = false) {
     bad.clear();
     int r = queue.first();
     auto &p = draft.paths[r];
@@ -1274,6 +1335,7 @@ class MeshControls final : public QObject {
       }
     source = 0;
     pick = PathChoice;
+    accept->setText(changed ? "是" : "接受高亮");
     prompt();
     tell(QString("体 %1 · 边 %2 · 面 %3 → %4")
              .arg(r)
@@ -1322,7 +1384,13 @@ class MeshControls final : public QObject {
                     [&](int r) { return shapeFor(r, saved) != firstShape; });
     shape->setPlaceholderText("多个形状");
     shape->setCurrentIndex(mixed ? -1 : firstShape);
-    tech->setCurrentIndex(t);
+    const bool mixedTechnique =
+        !mixed && std::any_of(selected.cbegin(), selected.cend(), [&](int r) {
+          return saved.methods.value(r) != t ||
+                 (t == 3 && saved.layers.value(r) != layers->value());
+        });
+    tech->setPlaceholderText("技术或层数不同");
+    tech->setCurrentIndex(mixedTechnique ? -1 : t);
     connect(shape, &QComboBox::currentIndexChanged, form,
             [this] { refreshControls(); });
     connect(tech, &QComboBox::currentIndexChanged, form,
@@ -1377,6 +1445,13 @@ class MeshControls final : public QObject {
     enableItem(tech, 3, layer,
                "选择六面体主导或楔形，在等截面体上从源面逐层拉伸");
     QSignalBlocker lock(tech);
+    if (tech->currentIndex() < 0 && !free && volume) {
+      layers->hide();
+      redefine->hide();
+      note("所选区域的技术或层数不同。请选择统一技术，或取消以保留各区设置。",
+           false);
+      return;
+    }
     if (free)
       tech->setCurrentIndex(2);
     else if (layer) {
@@ -1431,6 +1506,10 @@ class MeshControls final : public QObject {
     }
     QMap<int, int> counts;
     QString problem = g.resolve(draft, counts, bad);
+    if (problem.isEmpty() && layer) {
+      QMap<int, MeshJobSpec::Sweep> plans;
+      problem = sweepPlan(draft, counts, plans, bad);
+    }
     if (!problem.isEmpty())
       note(problem, false);
     else if (!valid && !layer)
@@ -1602,7 +1681,7 @@ public:
     accept = button(line, "mcAccept", "接受高亮", [this] { complete(); });
     flip = button(line, "mcFlip", "反向", [this] {
       draft.paths[queue.first()].flip();
-      showPath();
+      showPath(true);
     });
     fresh = button(line, "mcNewEdge", "另选边", [this] {
       pick = PathEdge;
