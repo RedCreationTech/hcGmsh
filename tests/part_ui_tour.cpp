@@ -95,6 +95,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
   const bool properties = batchB == 13 || shellNormal;
+  const bool solidAxes = batchB == 47;
   const bool shellCone = batchB == 46;
   const bool shellCurved = batchB == 45;
   const bool shellFrame = batchB == 43 || shellCurved;
@@ -102,7 +103,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -288,7 +289,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8404,7 +8405,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       return;
     }
     const bool shellSets = shellCone || batchB == 36 || batchB == 37 || batchB == 38 || recut;
-    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
+    if (solidAxes || batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8546,6 +8547,179 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
+      if (solidAxes) {
+        auto field = [&](QString name, QString value) {
+          qobject_cast<QLineEdit *>(formChild(name))->setText(value);
+        };
+        auto tools = [&](QString name) {
+          auto menu = findChild<QMenu *>("toolsMenu");
+          auto action = findChild<QAction *>(name);
+          check(action && action->isEnabled() && action->isVisible(), name);
+          menu->popup(mapToGlobal(QPoint(160, 40)));
+          menu->setActiveAction(action);
+          wait(760);
+          click(menu, menu->actionGeometry(action).center());
+          wait(700);
+        };
+        mark("工具 → 基准，选择三点直角坐标系");
+        tools("createDatum");
+        choice("datumKind", 4);
+        field("datumName", "Grain");
+        field("datumXYZ", "5,10,15");
+        field("datumXAxisPoint", "8,14,15");
+        wait(1050);
+        mark("共线三点不能确定平面，修正第三点");
+        field("datumPlanePoint", "11,18,15");
+        button("datumCreate");
+        check(hint().contains("共线") && !find_root_item("Datums")->childCount(),
+              "collinear datum " + hint());
+        wait(1350);
+        field("datumPlanePoint", "5,10,17");
+        wait(1000);
+        button("datumCreate");
+        auto datumId = key(find_root_item("Datums")->child(0));
+        check(!datumId.isEmpty(), "missing datum");
+        mark("创建钢材和均质实体截面");
+        auto property = [&] {
+          model_tree_->setCurrentItem(part());
+          module_tabs_->setCurrentIndex(2);
+          wait(580);
+        };
+        property();
+        button("newMaterial");
+        field("materialName", "Steel");
+        field("elasticE", "210000");
+        field("elasticNu", "0.3");
+        wait(900);
+        button("materialOk");
+        button("newSection");
+        field("sectionName", "Block");
+        button("sectionContinue");
+        wait(820);
+        button("sectionOk");
+        mark("拾取实体，中键完成截面指派");
+        auto selectBody = [&] {
+          view();
+          pick(0, 0, 60);
+          check(hint().contains("已选 1"), "solid pick " + hint());
+          doneTool();
+        };
+        button("assignSection");
+        selectBody();
+        button("assignOk");
+        auto sectionId = key(find_root_item("Sections")->child(0));
+        auto group = groups().first();
+        auto readAxes = [&] {
+          auto state = native_model_rpc("cae_session_get", {});
+          auto result = native_model_rpc(
+              "cae_part_faces", {{"session_id", state["session_id"]},
+                                 {"project_uuid", state["project_uuid"]},
+                                 {"part_id", key(part())}});
+          check(result["ok"].toBool() && result["face_count"].toInt() == 6,
+                "solid faces");
+          return result["cell_orientations"].toObject()[group].toObject();
+        };
+        auto write = [&](QString name, QByteArray bytes) {
+          QFile file(dir + "/" + name);
+          check(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(),
+                "write " + name);
+        };
+        for (int a : {0, 1, 2, 3}) {
+          mark(a ? QString("选择 Grain，绕局部轴 %1 附加旋转").arg(a)
+                 : "选全局坐标系，绕轴 3 正转九十度");
+          property();
+          button("materialOrientation");
+          selectBody();
+          choice("materialCsys", a ? 1 : 0);
+          if (a)
+            button("solidAxis" + QString::number(a));
+          const double degrees = !a ? 90 : a == 2 ? -30 : 30;
+          number("materialAngle", degrees);
+          wait(780);
+          mark("预览三轴，确认并保存重开");
+          button("directionOk");
+          check(qobject_cast<QLabel *>(formChild("materialProjection"))
+                    ->text().contains(a ? "SYSTEM · Grain" : "GLOBAL"),
+                "solid preview " + hint());
+          wait(2100);
+          button("directionConfirm");
+          const auto label = "axis" + QString::number(a);
+          reload(label);
+          auto axes = readAxes();
+          auto spec = rpcFields("Parts", key(part()))["solid_orientations"]
+                          .toObject()[group].toObject();
+          check(axes["effective_section_id"] == sectionId &&
+                    axes["rotation_axis"].toInt() == (a ? a : 3) &&
+                    axes["angle"].toDouble() == degrees &&
+                    axes["datum_id"].toString() == (a ? datumId : QString()) &&
+                    axes["direction_3"].toArray().size() == 3 &&
+                    spec["datum_id"] == axes["datum_id"] &&
+                    spec["rotation_axis"] == axes["rotation_axis"],
+                "solid MCP " + QString::fromUtf8(QJsonDocument(axes).toJson()));
+          write(label + ".json", QJsonDocument(axes).toJson());
+          property();
+          button("previewInput");
+          auto input = qobject_cast<QPlainTextEdit *>(formChild("propertyInput"))
+                           ->toPlainText();
+          check(input.count("*ORIENTATION, NAME=SolidOri_1") == 1 &&
+                    input.contains("*SOLID SECTION, ELSET=" + group +
+                                   ", MATERIAL=Steel, ORIENTATION=SolidOri_1"),
+                "solid input " + input);
+          write(label + ".inp", input.toUtf8());
+          wait(1400);
+          button("previewClose");
+          qInfo("E07BG PASS solid CSYS case %d reload MCP and INP", a);
+        }
+        mark("取消全局方向预览，保留 Grain 指派");
+        const auto before = readAxes();
+        const auto version = model_session_.revision();
+        button("materialOrientation");
+        selectBody();
+        button("directionOk");
+        wait(1250);
+        button("opCancel");
+        check(readAxes() == before, "cancel changed orientation");
+        mark("工具 → 查询 → 材料方向");
+        const auto prior = console_->toPlainText().size();
+        tools("propertyQueryAction");
+        auto queries = qobject_cast<QListWidget *>(formChild("propertyQueries"));
+        click(queries->viewport(), queries->visualItemRect(queries->item(1)).center());
+        wait(1000);
+        mark("点选实体，核对三轴和消息区方向");
+        selectBody();
+        auto text = console_->toPlainText().mid(prior);
+        check(text.contains("SYSTEM · Grain · 轴 3 · 30°") &&
+                  text.contains("方向 1 (0.5196, 0.6928, 0.5000)"),
+              "solid query " + text);
+        wait(2300);
+        button("opCancel");
+        check(model_session_.revision() == version && readAxes() == before,
+              "query changed model");
+        qInfo("E07BG PASS cancel and material query preserve revision and triad");
+        mark("测试副本断开基准引用，检查报错并恢复");
+        QFile source(dir + "/axis3.gmp.yaml");
+        check(source.open(QIODevice::ReadOnly), "read source");
+        auto bytes = source.readAll();
+        auto ref = ("datum_id: " + datumId).toUtf8();
+        check(bytes.count(ref) == 1, "datum reference");
+        bytes.replace(ref, "datum_id: missing-datum");
+        write("stale.gmp.yaml", bytes);
+        check(load_project(dir + "/stale.gmp.yaml"), "open stale");
+        refresh();
+        auto stale = readAxes();
+        check(stale["material_error"].toString().contains("失效") &&
+                  !stale.contains("direction_1"), "missing datum diagnostic");
+        write("stale.json", QJsonDocument(stale).toJson());
+        check(load_project(source.fileName()), "restore source");
+        refresh();
+        property();
+        check(readAxes() == before, "restore axes");
+        wait(1200);
+        qInfo("E07BG PASS stale datum diagnostic and restored triad");
+        mcpCheck();
+        qInfo("part_ui_e07_solid_axes PASS");
+        return;
+      }
       if (batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
         auto shapeAction = [&](QString name, double z) {
           auto action = findChild<QAction *>(name);

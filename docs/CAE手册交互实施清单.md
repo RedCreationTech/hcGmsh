@@ -108,6 +108,7 @@
 | A102 | P1 [材料方向指派](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 比较全局与局部参考向量，预览并确认附加角，换面后复查。 | [E07BD 实录与复测](p0-e07bd/verification.md) · 生成草图坐标系与轴 3 已验，任意基准系及双端待核 |
 | A103 | P1 [壳面材料方向旋转和投影](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm) | 绕指定法向轴旋转后按循环顺序投影下一轴，核对右手系和关键字。 | [E07BE 实录与复测](p0-e07be/verification.md) · 水平及倾斜平面全局轴已验，曲面、其他基准系及双端待核 |
 | A104 | P1 [属性模块查询](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpquery.htm) | 工具 → 查询，选择截面指派或材料方向，选面后核对消息与三轴。 | [E07BF 实录与复测](p0-e07bf/verification.md) · 锥壳和三槽壳已验，其他查询及双端待核 |
+| A105 | P1 [三点坐标系](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-dtmtoolcsys.htm)与[材料方向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 原点、X 轴点和 XY 平面点建立坐标基。选体、选系、旋转后核对三轴与查询。 | [E07BG 实录与复测](p0-e07bg/verification.md) · 已验坐标输入和列表选择，点拾取与双端待核 |
 
 ## 后续核验范围
 

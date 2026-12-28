@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BF · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BG · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -257,6 +257,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 2. 有材料方向的曲面返回 `material_samples`，每片最多五个内部点，每项均含 `point`、`normal`、`direction_1`、`direction_2`。全部用部件坐标表示。检查三个方向的长度为 1、两两点积为 0，第一方向叉乘第二方向应等于法向。消息区给出的参考点方向对应第一项，保留四位小数。这些是几何采样结果，不能当作求解器积分点输出。
 3. 有 `material_error` 时保留其他面记录，将该片列为待修复。无 `material_axis` 时核对是否未指派。已有参考向量但未返回样本时先核对平面类型与工具版本，不能把缺项填成零。手工向量模式可以有曲面采样但没有法向轴编号。
 4. 桌面对照可用属性模块的工具 → 查询 → 材料方向，点选区域后中键完成。参见[换面前查询](p0-e07bf/index.html#E07BF-22)、[换面后查询](p0-e07bf/index.html#E07BF-35)与[独立复核方法](p0-e07bf/verification.md)。
+
+**查询实体材料方向（E07BG）**
+
+> 请只读检查当前工程中 Block 截面的材料方向。逐体组给出坐标系、旋转轴、角度和旋转后三轴。报告未指派截面、未指定方向或引用失效的区域，保持工程不变。
+
+用 `cae_session_get` 核对会话，在同一版本通过 `cae_part_faces` 取得 `cell_groups` 和按体组索引的 `cell_orientations`。仅保存了方向的组才有记录。按组去重，勿按外表面数累加。先用 `cae_model_read` 核对生效截面 `effective_section_id` 和部件的 `solid_orientations`。如有 `material_error`，报告该组错误，勿改用默认坐标系。
+
+`datum_id` 为空表示全局部件坐标系，否则对应本部件的三点直角基准系。`rotation_axis` 是附加旋转轴号，`angle` 单位为度。`direction_1`、`direction_2`、`direction_3` 均为旋转后在部件坐标中表示的单位向量，不再投影到表面。例见[Grain 绕轴 3 旋转 30°](p0-e07bg/index.html#E07BG-13)，第一方向约为 (0.5196, 0.6928, 0.5000)。[复核步骤](p0-e07bg/verification.md)包含查询和数值验证。本项只读，不支持通过此查询接口写入材料方向。
+
 
 
 

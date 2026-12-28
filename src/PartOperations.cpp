@@ -385,7 +385,7 @@ class PartOperations final : public QWidget {
     datumList->setVisible(datumList->count());
     pickDatum->setVisible(datumList->count());
     sets->setVisible(p == Assign);
-    topology->setVisible(p == Assign && !orienting && mixed());
+    topology->setVisible(p == Assign && mixed());
     bool fragments = p == Assign && regionDim == 2 && !pieces.byGroup.isEmpty();
     shellScope->setVisible(fragments);
     if (fragments)
@@ -1049,6 +1049,11 @@ class PartOperations final : public QWidget {
               p.drawPath(outline(f));
           }
         }
+        // Paint after all visible faces so a later cell cannot cover a triad.
+        if (regionDim == 3 &&
+            (!previewAxes.empty() || dataOf(part()).contains("solid_orientations")))
+          for (int i = 1; i <= regionCount(); ++i)
+            drawAxes(p, i);
       }
     } catch (const Standard_Failure &) {
     }
@@ -3357,6 +3362,27 @@ class PartOperations final : public QWidget {
                        {"face_count", faces.Extent()}, {"faces", entries},
                        {"cell_volumes", cellVolumes(bodies, names)},
                        {"cell_groups", QJsonArray::fromStringList(names)}};
+    QJsonObject orientations;
+    const auto saved = data["solid_orientations"].toMap();
+    for (const auto &group : names) {
+      if (!saved.contains(group))
+        continue;
+      auto spec = saved.value(group).toMap();
+      QJsonObject item = QJsonObject::fromVariantMap(spec);
+      if (!effective.value(group).isEmpty())
+        item["effective_section_id"] = effective.value(group);
+      try {
+        const auto frame = solidFrame(r, spec);
+        for (int a = 1; a <= 3; ++a)
+          item["direction_" + QString::number(a)] =
+              QJsonArray::fromVariantList(xyz(frame.direction(a)));
+      } catch (const std::exception &error) {
+        item["material_error"] = QString::fromUtf8(error.what());
+      }
+      orientations[group] = item;
+    }
+    if (!orientations.isEmpty())
+      result["cell_orientations"] = orientations;
     if (!sheetNames.empty() && sheetNames.size() == sheets.size()) {
       result["shell_groups"] = QJsonArray::fromStringList(
           shellOnly ? sheetNames : tokens(data["shell_groups"].toString()));
@@ -5234,9 +5260,14 @@ class PartOperations final : public QWidget {
     auto kind = new QComboBox;
     kind->setObjectName("datumKind");
     kind->addItems(
-        {"点 · 输入坐标", "轴 · 主轴", "平面 · 主平面偏移", "平面 · 点和法向"});
+        {"点 · 输入坐标", "轴 · 主轴", "平面 · 主平面偏移", "平面 · 点和法向",
+         "坐标系 · 三点（直角）"});
     l->addRow("类型", kind);
+    auto name = field(l, "名称", "datumName",
+                      w->unique_child_name(root("Datums"), "Datum Csys-1"));
     auto point = field(l, "坐标 X, Y, Z", "datumXYZ", "0, 0, 0");
+    auto xPoint = field(l, "X 轴正向点", "datumXAxisPoint", "1, 0, 0");
+    auto xyPoint = field(l, "XY 平面点", "datumPlanePoint", "0, 1, 0");
     auto normalInput = field(l, "法向 X, Y, Z", "datumNormal", "0, 0, 1");
     auto principal = new QComboBox;
     principal->setObjectName("datumPrincipal");
@@ -5253,7 +5284,12 @@ class PartOperations final : public QWidget {
         principal->addItems({"X", "Y", "Z"});
       else
         principal->addItems({"XY", "YZ", "XZ"});
-      l->setRowVisible(point, !i || i == 3);
+      l->setRowVisible(name, i == 4);
+      l->setRowVisible(point, !i || i >= 3);
+      qobject_cast<QLabel *>(l->labelForField(point))->setText(
+          i == 4 ? "原点 X, Y, Z" : "坐标 X, Y, Z");
+      l->setRowVisible(xPoint, i == 4);
+      l->setRowVisible(xyPoint, i == 4);
       l->setRowVisible(normalInput, i == 3);
       l->setRowVisible(principal, i == 1 || i == 2);
       l->setRowVisible(offset, i == 2);
@@ -5265,18 +5301,34 @@ class PartOperations final : public QWidget {
         l, "datumCreate",
         [=] {
           int i = kind->currentIndex(), j = principal->currentIndex();
-          QString type = QStringList{"Point", "Axis", "Plane", "Plane"}.at(i);
+          QString type = QStringList{"Point", "Axis", "Plane", "Plane", "Csys"}.at(i);
           gp_Pnt location;
           gp_Dir direction = gp::DZ();
-          if (!i || i == 3) {
-            auto parts = point->text().split(QRegularExpression("[,，\\s]+"),
+          gp_Dir xDirection = gp::DX();
+          auto readPoint = [](QLineEdit *input) {
+            gp_Pnt result;
+            auto parts = input->text().split(QRegularExpression("[,，\\s]+"),
                                              Qt::SkipEmptyParts);
             require(parts.size() == 3, "请填写三个坐标");
             for (int k = 0; k < 3; ++k) {
               bool ok;
               double val = parts[k].toDouble(&ok);
               require(ok && std::isfinite(val), "无效坐标");
-              location.SetCoord(k + 1, val);
+              result.SetCoord(k + 1, val);
+            }
+            return result;
+          };
+          if (!i || i >= 3) {
+            location = readPoint(point);
+            if (i == 4) {
+              const gp_Vec x(location, readPoint(xPoint));
+              const gp_Vec xy(location, readPoint(xyPoint));
+              require(x.Magnitude() > 1e-9 && xy.Magnitude() > 1e-9,
+                      "坐标系定义点不能与原点重合");
+              auto z = x.Normalized().Crossed(xy.Normalized());
+              require(z.Magnitude() > 1e-9, "坐标系三点不能共线");
+              direction = gp_Dir(z);
+              xDirection = gp_Dir(x);
             }
             if (i == 3) {
               auto values = normalInput->text().split(
@@ -5307,12 +5359,19 @@ class PartOperations final : public QWidget {
                          {"owner_id", owner},
                          {"point", xyz(location)},
                          {"direction", xyz(direction)}};
+          if (i == 4) {
+            edit.name = name->text().trimmed();
+            require(!edit.name.isEmpty() && !byName("Datums", edit.name),
+                    "请填写未使用的基准名称");
+            edit.params["x_axis"] = xyz(xDirection);
+          }
           auto change = w->apply_model_edits({edit}, ModelSession::Draft);
           require(change.ok, change.error);
           cancel();
           w->model_tree_adapter_->project_document();
           w->model_tree_->setCurrentItem(part());
-          say("已创建 " + edit.name + " · 在切分提示区选取");
+          say("已创建 " + edit.name +
+              (i == 4 ? " · 可在实体材料方向列表中选取" : " · 在切分提示区选取"));
         },
         "创建");
   }
@@ -6718,6 +6777,48 @@ class PartOperations final : public QWidget {
       return axis.Normalized();
     }
   };
+  struct SolidFrame {
+    MaterialFrame basis;
+    double angle;
+    QString name;
+    gp_Vec direction(int axis) const {
+      auto pole = basis.direction(basis.normalAxis);
+      return basis.direction(axis).Rotated(gp_Ax1(gp_Pnt(), gp_Dir(pole)),
+                                           angle * std::acos(-1.) / 180.);
+    }
+    QString description() const {
+      auto d = direction(1);
+      return QString("%1 · 轴 %2 · %3° · 方向 1 (%4, %5, %6)")
+          .arg(name).arg(basis.normalAxis).arg(angle)
+          .arg(d.X(), 0, 'f', 4).arg(d.Y(), 0, 'f', 4).arg(d.Z(), 0, 'f', 4);
+    }
+  };
+
+  SolidFrame solidFrame(Row *body, const QVariantMap &spec) const {
+    bool ok = false;
+    const int axis = spec.value("rotation_axis").toInt();
+    const double angle = spec.value("angle").toDouble(&ok);
+    require(axis >= 1 && axis <= 3 && ok && std::isfinite(angle) &&
+                spec.contains("datum_id"), "实体材料方向参数无效");
+    const auto id = spec.value("datum_id").toString();
+    if (id.isEmpty())
+      return {{gp_Vec(1, 0, 0), gp_Vec(0, 1, 0), axis}, angle, "GLOBAL"};
+    for (auto r : rows(root("Datums"))) {
+      if (keyOf(r) != id)
+        continue;
+      const auto data = dataOf(r);
+      if (data["type"] != "Csys" || data["owner_id"] != keyOf(body))
+        break;
+      gp_Vec x(coords(data["x_axis"])), z(coords(data["direction"]));
+      auto y = z.Crossed(x);
+      require(x.Magnitude() > 1e-9 && y.Magnitude() > 1e-9,
+              "实体材料坐标系无效");
+      return {{x.Normalized(), y.Normalized(), axis}, angle,
+              "SYSTEM · " + r->text(0)};
+    }
+    throw std::runtime_error("实体材料坐标系引用已失效");
+  }
+
   static QJsonArray sampleDirections(const QList<SurfaceSite> &points,
                                      const MaterialFrame &frame, double degrees) {
     QJsonArray samples;
@@ -6866,7 +6967,16 @@ class PartOperations final : public QWidget {
       const auto sections = assignments(group);
       QString value =
           sections.empty() ? QString("未指派截面") : sections.join(" → ");
-      if (directions && !sections.empty()) {
+      if (directions && !sections.empty() && regionDim == 3) {
+        const auto saved = dataOf(part())["solid_orientations"].toMap();
+        try {
+          value = saved.contains(group)
+                      ? solidFrame(part(), saved.value(group).toMap()).description()
+                      : "未指派材料方向";
+        } catch (const std::exception &error) {
+          value = QString::fromUtf8(error.what());
+        }
+      } else if (directions && !sections.empty()) {
         const auto axis = orientationValue("material_axes", group);
         if (!axis.isValid()) {
           value = "未指派材料方向";
@@ -6907,6 +7017,74 @@ class PartOperations final : public QWidget {
                    lines.join("\n"));
     dismiss();
     phaseTo(Inspect, title + " · 查看消息区，按 Esc 退出查询");
+  }
+
+  void solidDirectionDialog() {
+    const auto list = records();
+    const auto file = dataOf(part())["brep"];
+    QStringList targets;
+    for (int i : selected) {
+      auto g = groups.at(i - 1);
+      const auto ids = active(list, g);
+      require(!ids.empty() && category(resolve(list[ids.last()].toMap())) == 0,
+              "请先指派实体截面");
+      targets << g;
+    }
+    phaseTo(Inspect, "选择坐标系与附加旋转，核对实体材料三轴");
+    auto l = form("指派材料方向");
+    auto csys = new QComboBox;
+    csys->setObjectName("materialCsys");
+    csys->addItem("全局（部件）", QString());
+    for (auto row : rows(root("Datums"))) {
+      auto d = dataOf(row);
+      if (d["type"] == "Csys" && d["owner_id"] == owner)
+        csys->addItem(row->text(0), keyOf(row));
+    }
+    l->addRow("参考坐标系", csys);
+    auto buttons = new QHBoxLayout;
+    QList<QRadioButton *> axes;
+    for (int a = 1; a <= 3; ++a) {
+      auto radio = new QRadioButton(QString("轴 %1").arg(a));
+      radio->setObjectName("solidAxis" + QString::number(a));
+      buttons->addWidget(radio);
+      axes << radio;
+    }
+    axes.last()->setChecked(true);
+    l->addRow("附加旋转轴", buttons);
+    auto rotation = new QDoubleSpinBox;
+    rotation->setObjectName("materialAngle");
+    rotation->setRange(-360., 360.);
+    rotation->setDecimals(6);
+    rotation->setSuffix("°");
+    l->addRow("角度", rotation);
+    accept(l, "directionOk", [=] {
+      const int axis = axes[0]->isChecked() ? 1 : axes[1]->isChecked() ? 2 : 3;
+      const QVariantMap spec{{"datum_id", csys->currentData().toString()},
+                             {"rotation_axis", axis},
+                             {"angle", rotation->value()}};
+      auto frame = solidFrame(part(), spec);
+      for (auto g : targets)
+        previewAxes[g] = spec;
+      update();
+      auto confirm = form("确认材料方向");
+      auto label = new QLabel(frame.description());
+      label->setObjectName("materialProjection");
+      label->setWordWrap(true);
+      label->setMinimumWidth(285);
+      confirm->addRow(label);
+      accept(confirm, "directionConfirm", [=] {
+        require(part() && records() == list && dataOf(part())["brep"] == file,
+                "部件或截面已改变");
+        const auto current = solidFrame(part(), spec);
+        for (int i = 1; i <= 3; ++i)
+          require((frame.direction(i) - current.direction(i)).Magnitude() < 1e-9,
+                  "坐标系已改变，请重新核对");
+        auto saved = dataOf(part())["solid_orientations"].toMap();
+        for (auto g : targets)
+          saved[g] = spec;
+        saveEdits({patch(part(), {{"solid_orientations", saved}})});
+      }, "确定");
+    }, "继续…");
   }
 
   void directionDialog() {
@@ -7131,23 +7309,26 @@ class PartOperations final : public QWidget {
       return;
     auto r = resolve(list[ids.last()].toMap());
     const int k = category(r);
-    if (k < 1 || dimension(k) != regionDim)
+    if (k < 0 || dimension(k) != regionDim)
       return;
     auto value = previewAxes.value(
-        g, orientationValue(regionDim == 2 ? "material_axes" : "beam_axes", g));
-    if (k != 3 && value.toList().size() != 3)
+        g, regionDim == 3 ? dataOf(part())["solid_orientations"].toMap().value(g)
+                          : orientationValue(regionDim == 2 ? "material_axes" : "beam_axes", g));
+    if (regionDim == 3 ? !value.isValid() : k != 3 && value.toList().size() != 3)
       return;
     try {
       if (regionDim == 2 && !previewAxes.contains(g)) {
         const auto angle = orientationValue("material_angles", g).toDouble();
         value = xyz(savedMaterialFrame(i, g, value).rotated(angle));
       }
-      bool curved = curvedSurface(i) ||
+      bool curved = (regionDim == 2 && curvedSurface(i)) ||
                     (regionDim == 1 &&
                      BRepAdaptor_Curve(TopoDS::Edge(regions(i))).GetType() !=
                          GeomAbs_Line);
       QList<SurfaceSite> locations;
-      if (regionDim == 2) {
+      if (regionDim == 3) {
+        locations.append({center(solids(i)), gp_Vec()});
+      } else if (regionDim == 2) {
         locations = sites(i);
       } else {
         const auto fractions =
@@ -7179,6 +7360,13 @@ class PartOperations final : public QWidget {
           }
           p.drawText(b + QPointF(4, -2), text);
         };
+        if (regionDim == 3) {
+          auto frame = solidFrame(part(), value.toMap());
+          draw(frame.direction(1), "1", QColor("#ff6347"));
+          draw(frame.direction(2), "2", QColor("#7cfc64"));
+          draw(frame.direction(3), "3", QColor("#46c6ff"));
+          continue;
+        }
         if (k == 3) {
           draw(t, "t", QColor("#ffc357"));
           continue;
@@ -7312,12 +7500,9 @@ class PartOperations final : public QWidget {
                                         : "SOLID";
       QString orientation;
       auto axis = orientationValue("material_axes", g);
-      if (regionDim == 2 && axis.isValid()) {
-        auto frame = savedMaterialFrame(i + 1, g, axis);
-        const auto angle = orientationValue("material_angles", g).toDouble();
-        checkAxes(i + 1, frame.rotated(angle));
+      auto writeOrientation = [&](const MaterialFrame &frame, double angle,
+                                  const QString &ref) {
         auto u = frame.first, v = frame.second;
-        QString ref = "Ori_" + QString::number(i + 1);
         QStringList components;
         for (auto x : {u.X(), u.Y(), u.Z(), v.X(), v.Y(), v.Z()})
           components << QString::number(x, 'g', 14);
@@ -7326,6 +7511,18 @@ class PartOperations final : public QWidget {
                      (angle == 0 ? QString("0.")
                                  : QString::number(angle, 'g', 12)));
         orientation = ", ORIENTATION=" + ref;
+      };
+      if (regionDim == 2 && axis.isValid()) {
+        auto frame = savedMaterialFrame(i + 1, g, axis);
+        const auto angle = orientationValue("material_angles", g).toDouble();
+        checkAxes(i + 1, frame.rotated(angle));
+        writeOrientation(frame, angle, "Ori_" + QString::number(i + 1));
+      } else if (regionDim == 3) {
+        const auto saved = dataOf(part())["solid_orientations"].toMap();
+        if (saved.contains(g)) {
+          auto frame = solidFrame(part(), saved.value(g).toMap());
+          writeOrientation(frame.basis, frame.angle, "SolidOri_" + QString::number(index));
+        }
       }
       sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name +
                       orientation
@@ -7400,7 +7597,10 @@ class PartOperations final : public QWidget {
       return;
     }
     if (orienting) {
-      directionDialog();
+      if (regionDim == 3)
+        solidDirectionDialog();
+      else
+        directionDialog();
       return;
     }
     phaseTo(Inspect, "核对区域和截面");
@@ -8022,7 +8222,7 @@ class PartOperations final : public QWidget {
     if (id == "materialOrientation" || id == "queryMaterials") {
       if (mixed())
         selectDimension(2);
-      require(regionDim == 2, "请选择壳或膜部件");
+      require(regionDim == 2 || regionDim == 3, "请选择实体、壳或膜部件");
       if (id == "queryMaterials")
         propertyQuery = PropertyQuery::Materials;
       orienting = true;

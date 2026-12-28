@@ -1,0 +1,37 @@
+part_ui_e07_solid_axes
+E07BG PASS solid CSYS case 0 reload MCP and INP
+E07BG PASS solid CSYS case 1 reload MCP and INP
+E07BG PASS solid CSYS case 2 reload MCP and INP
+E07BG PASS solid CSYS case 3 reload MCP and INP
+E07BG PASS cancel and material query preserve revision and triad
+E07BG PASS stale datum diagnostic and restored triad
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 9
+part_ui_e07_solid_axes PASS
+E07BG PASS stdio 2025-03-26 54 tools
+E07BG PASS axis on draw, edit and revolve
+E07BG PASS construction_line on draw and axis_entity_id on revolve
+E07BG PASS keep_changes_for advertises failure details and exact IDs
+E07BG PASS machining parent IDs advertised
+E07BG PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BG PASS pitch, flip_pitch, normal_to_path optional
+E07BG PASS optional shape Solid/Shell
+E07BG PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BG PASS mixed face groups and shell area advertised
+E07BG PASS optional allow_shell_split and shell_face_count
+E07BG PASS stdio face identity, effective section and change map advertised
+E07BG PASS stdio regeneration shell region list and migration map advertised
+E07BG PASS shell conflict rule advertised
+E07BG PASS reference axis, additional rotation and linked feature advertised
+E07BG PASS pure shell query, normal and projected directions advertised
+E07BG PASS curved shell reference samples, local axes and material_error advertised
+E07BG PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BG PASS 4 MCP triads, 4 unrotated INP bases and rotations, stale reference
+E07BG PASS rejected axis0.json direction_1
+E07BG PASS rejected axis1.json direction_2
+E07BG PASS rejected axis2.json direction_3
+E07BG PASS rejected axis3.json datum_id
+E07BG PASS rejected axis3.json rotation_axis
+E07BG PASS rejected reversed rotation
+E07BG PASS rejected wrong INP basis
