@@ -416,6 +416,9 @@ class CompositeShellEditor final : public QTabWidget {
         shell_plies::systemLabel(frame.value("system").toString()) + " · " +
         sample(element.toInt(), frame, relative));
   }
+  using PickFrame =
+      std::function<void(QDialog *, QComboBox *, const shell_plies::Frames &)>;
+  PickFrame pickFrame;
   shell_plies::Frames frames;
   QVariantMap base;
   QPushButton *basePicker = new QPushButton;
@@ -496,7 +499,19 @@ class CompositeShellEditor final : public QTabWidget {
     source->addItem("新建球面坐标系…", "+SPHERICAL");
     source->setCurrentIndex(
         qMax(0, source->findData(current.value("name").toString().toUpper())));
-    form->addRow("坐标系", source);
+    auto selection = new QHBoxLayout;
+    selection->addWidget(source, 1);
+    auto pick = new QPushButton("从视口选择…");
+    pick->setAutoDefault(false);
+    pick->setObjectName("pickPlyCsys");
+    pick->setEnabled(!frames.isEmpty());
+    pick->setToolTip(frames.isEmpty()
+                         ? "请先定义坐标系"
+                         : "在视口中选择坐标系，或从基准坐标系列表按名称选择");
+    selection->addWidget(pick);
+    form->addRow("坐标系", selection);
+    connect(pick, &QPushButton::clicked, dialog,
+            [=] { pickFrame(dialog, source, frames); });
     auto label = new QLineEdit;
     label->setObjectName("plyCsysName");
     form->addRow("名称", label);
@@ -808,10 +823,10 @@ public:
   CompositeShellEditor(
       QStringList names, const QVariantMap &original, const QString &title,
       ShellIntegrationMethod *mode, ThicknessEditor *field,
-      const shell_plies::Frames &library,
+      const shell_plies::Frames &library, PickFrame picker,
       std::function<QString(int, const QVariantMap &, double)> probe)
       : materials(names), method(mode), distribution(field),
-        sample(std::move(probe)), frames(library),
+        sample(std::move(probe)), pickFrame(std::move(picker)), frames(library),
         base(original.value("orientation").toMap()) {
     setObjectName("compositeShellTabs");
     auto page = new QWidget;

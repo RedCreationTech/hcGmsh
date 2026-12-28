@@ -220,6 +220,7 @@ class PartOperations final : public QWidget {
     Axis,
     Three,
     CsysPoint,
+    PlyFrame,
     EdgeFirst,
     OnEdge,
     ExtendFace,
@@ -308,6 +309,37 @@ class PartOperations final : public QWidget {
       *sets;
   QComboBox *orientation;
   QPointer<QDialog> dialog;
+  QPushButton *plyFrameList = nullptr;
+  // Keep the three segments separate. A foreshortened axis can coincide
+  // with the origin and must not punch a hole in its pick target.
+  struct FrameTarget {
+    QList<QLineF> shafts;
+    QRect label;
+    bool contains(QPointF point) const {
+      if (label.contains(point.toPoint()))
+        return true;
+      for (auto axis : shafts) {
+        const auto delta = axis.p2() - axis.p1();
+        double len2 = QPointF::dotProduct(delta, delta);
+        double t =
+            len2 > 0
+                ? qBound(0.,
+                         QPointF::dotProduct(point - axis.p1(), delta) / len2,
+                         1.)
+                : 0.;
+        if (QLineF(axis.pointAt(t), point).length() <= 7.)
+          return true;
+      }
+      return false;
+    }
+  };
+  struct FramePick {
+    QPointer<QDialog> editor;
+    QPointer<QComboBox> source;
+    shell_plies::Frames frames;
+    QMap<QString, FrameTarget> targets;
+    QString hovered;
+  } framePick;
   QList<QToolButton *> partTools, propTools;
   QMenu *shapeMenu, *assignMenu, *matMenu, *secMenu;
   QAction *partition, *datumAction;
@@ -400,6 +432,7 @@ class PartOperations final : public QWidget {
     phase = p;
     pickLayer = 0;
     hover = 0;
+    plyFrameList->setVisible(p == PlyFrame);
     bar->setVisible(p != Idle && p != Sketch);
     back->setVisible(p == CsysPoint || p == Origin || p == Edge || p == Target || p == Axis ||
                      p == OnEdge || p == Preview || p == Three || p == Limit ||
@@ -489,6 +522,7 @@ class PartOperations final : public QWidget {
   QList<vtkSmartPointer<vtkActor>> detachedSources;
   int priorOffsetMode = 0;
   void cancel() {
+    framePick = {};
     if (elementDisplay != ElementDisplay::Off) {
       const bool reload = meshShell() && v->mesh_grid_ == directionGrid &&
                           v->current_file() != file &&
@@ -847,13 +881,16 @@ class PartOperations final : public QWidget {
     QPoint anchor;
     QString text;
     QColor color;
+    FrameTarget *target = nullptr;
   };
   void drawCsys(QPainter &p, const gp_Ax3 &basis, const QString &type,
                 const QString &name, bool temporary, QRegion &used,
-                QList<CsysLabel> &labels) const {
+                QList<CsysLabel> &labels, FrameTarget *target = nullptr,
+                bool hoverTarget = false) const {
     p.save();
     const auto center = project(basis.Location());
-    const auto color = temporary ? QColor("#ffe26d") : QColor("#e4f4ff");
+    const auto color =
+        (temporary || hoverTarget) ? QColor("#ffe26d") : QColor("#e4f4ff");
     // Size in screen space even when the project has just been reopened
     // and no geometry operation has populated the part span yet.
     double extent = 0;
@@ -868,15 +905,18 @@ class PartOperations final : public QWidget {
     p.setPen(QPen(color, 2));
     p.setBrush(QColor("#1d334b"));
     p.drawEllipse(center, 4, 4);
-    labels.append({center.toPoint(), name + (temporary ? " · 预览" : ""), color});
+    labels.append(
+        {center.toPoint(), name + (temporary ? " · 预览" : ""), color, target});
     auto arrow = [&](const gp_Dir &direction, QString text, QColor ink) {
       const auto tip = project(basis.Location().Translated(gp_Vec(direction) * shaft));
       const QLineF axis(center, tip);
+      if (target)
+        target->shafts << axis;
       used += QRect(center.toPoint(), tip.toPoint()).normalized().adjusted(-5, -5, 5, 5);
       used += QRect(tip.toPoint() - QPoint(2, 16), QSize(20, 20));
       p.setPen(QPen(QColor("#14283b"), 4));
       p.drawLine(axis);
-      p.setPen(QPen(ink, 2));
+      p.setPen(QPen(hoverTarget ? color : ink, hoverTarget ? 3 : 2));
       p.drawLine(axis);
       if (axis.length() < 4)
         p.drawEllipse(tip, 3, 3);
@@ -940,6 +980,8 @@ class PartOperations final : public QWidget {
       }
       if (!placed)
         continue;
+      if (it->target)
+        it->target->label = box;
       used += box.adjusted(-3, -3, 3, 3);
       p.setPen(QPen(it->color, 1, Qt::DotLine));
       p.drawLine(it->anchor, box.center());
@@ -1047,6 +1089,10 @@ class PartOperations final : public QWidget {
     p.restore();
   }
   void paintEvent(QPaintEvent *) override {
+    if (phase == PlyFrame) {
+      drawPlyFrames();
+      return;
+    }
     const bool markFailure =
         phase == Idle && failed && w->module_tabs_->currentIndex() == 1 &&
         failed->owner == owner &&
@@ -6411,6 +6457,8 @@ class PartOperations final : public QWidget {
     }
     if (e->type() == QEvent::Resize)
       setGeometry(parentWidget()->rect());
+    if (phase == PlyFrame)
+      return pickFrameEvent(e);
     if (e->type() == QEvent::Leave && meshShell()) {
       shellSelectionState.preview.clear();
       hover = 0;
@@ -7057,8 +7105,18 @@ class PartOperations final : public QWidget {
         auto why = shell_plies::collectFrames(dataOf(row), frames);
         require(why.isEmpty(), why);
       }
+      addPartFrames(frames, library);
       auto stack = new CompositeShellEditor(
           names, original, title, method, distribution, frames,
+          [this](QDialog *editor, QComboBox *source,
+                 const shell_plies::Frames &choices) {
+            framePick = {editor, source, choices};
+            editor->hide();
+            dialog->hide();
+            phaseTo(PlyFrame, "选择基准坐标系 · 单击轴或名称 · Esc 返回");
+            w->activateWindow();
+            parentWidget()->setFocus();
+          },
           [this](int id, const QVariantMap &frame, double angle) {
             return plyAxesAt(id, frame, angle);
           });
@@ -7652,6 +7710,207 @@ class PartOperations final : public QWidget {
     }
   };
 
+  static gp_Ax3 plyBasis(const QVariantMap &frame) {
+    auto coords = frame.value("points").toList();
+    auto at = [&](int i) {
+      return gp_Pnt(coords.at(i).toDouble(), coords.at(i + 1).toDouble(),
+                    coords.at(i + 2).toDouble());
+    };
+    const auto a = at(0), b = at(3);
+    const auto system = frame.value("system").toString();
+    gp_Vec x, y;
+    if (shell_plies::polarSystem(system)) {
+      const auto z = gp_Vec(a, b).Normalized();
+      x = (std::abs(z.X()) < .9 ? gp_Vec(1, 0, 0) : gp_Vec(0, 1, 0))
+              .Crossed(z)
+              .Normalized();
+      y = z.Crossed(x);
+    } else {
+      const auto c = at(6);
+      x = gp_Vec(c, a).Normalized();
+      y = x.Crossed(gp_Vec(c, b)).Normalized().Crossed(x);
+    }
+    return gp_Ax3(a, gp_Dir(x.Crossed(y)), gp_Dir(x));
+  }
+
+  // INP stores coordinate values, not a live reference to a CAE datum.
+  // Only offer datums from the displayed part, avoiding name collisions.
+  void addPartFrames(shell_plies::Frames &choices,
+                     const element_thickness::Fields &fields) const {
+    auto body = w->active_part_item();
+    if (!body && rows(root("Parts")).size() == 1)
+      body = rows(root("Parts")).front();
+    if (!body || dataOf(body)["mesh"].toString() != v->current_file())
+      return;
+    for (auto row : rows(root("Datums"))) {
+      const auto data = dataOf(row);
+      if (data["type"] != "Csys" || data["owner_id"] != keyOf(body))
+        continue;
+      try {
+        const auto f = datumFrame(body, keyOf(row), 3, 0);
+        auto name = row->text(0);
+        for (int i = 1; !element_thickness::validName(name) ||
+                        choices.contains(name.toUpper()) ||
+                        fields.contains(name.toUpper());
+             ++i)
+          name = "Datum-" + QString::number(i);
+        QVariantList values;
+        auto point = [&](const gp_Pnt &pt) {
+          values << pt.X() << pt.Y() << pt.Z();
+        };
+        if (f.varying()) {
+          point(f.origin);
+          point(f.origin.Translated(f.basis.direction(3)));
+        } else {
+          point(f.origin.Translated(f.basis.first));
+          point(f.origin.Translated(f.basis.second));
+          point(f.origin);
+        }
+        QVariantMap frame{{"name", name},
+                          {"system", f.system},
+                          {"points", values},
+                          {"normal_axis", 3},
+                          {"rotation", 0.}};
+        if (shell_plies::frameError(frame).isEmpty())
+          choices.insert(name.toUpper(), frame);
+      } catch (const Standard_Failure &) {
+        continue;
+      } catch (const std::exception &) {
+        continue;
+      }
+    }
+  }
+
+  void drawPlyFrames() {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    framePick.targets.clear();
+    if (!v->renderer_)
+      return;
+    QRegion used;
+    QList<CsysLabel> labels;
+    for (auto it = framePick.frames.cbegin(); it != framePick.frames.cend();
+         ++it) {
+      const auto &frame = it.value();
+      try {
+        drawCsys(p, plyBasis(frame), frame.value("system").toString(),
+                 frame.value("name").toString(), false, used, labels,
+                 &framePick.targets[it.key()], framePick.hovered == it.key());
+      } catch (const Standard_Failure &) {
+        // One degenerate frame must not obstruct the other candidates.
+      }
+    }
+    drawCsysLabels(p, used, labels);
+  }
+  void finishPlyPick(const QString &key) {
+    auto editor = framePick.editor;
+    auto source = framePick.source;
+    if (source && !key.isEmpty()) {
+      int index = source->findData(key);
+      if (index >= 0)
+        source->setCurrentIndex(index);
+    }
+    framePick = {};
+    phaseTo(Idle);
+    if (dialog && editor) {
+      dialog->show();
+      editor->open();
+      editor->raise();
+      editor->activateWindow();
+      if (source)
+        source->setFocus();
+    }
+  }
+  void listPlyFrames(const QStringList &matches = {}) {
+    auto picker = new QDialog(dialog);
+    picker->setWindowTitle("基准坐标系列表");
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    auto layout = new QVBoxLayout(picker);
+    auto items = new QListWidget;
+    items->setObjectName("plyFrameNames");
+    layout->addWidget(items);
+    for (auto it = framePick.frames.cbegin(); it != framePick.frames.cend();
+         ++it) {
+      if (!matches.isEmpty() && !matches.contains(it.key()))
+        continue;
+      auto item = new QListWidgetItem(
+          it.value().value("name").toString() + " · " +
+              shell_plies::systemLabel(it.value().value("system").toString()),
+          items);
+      item->setData(Qt::UserRole, it.key());
+      if (framePick.hovered == it.key())
+        items->setCurrentItem(item);
+    }
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setText("确定");
+    ok->setObjectName("plyFrameListOk");
+    ok->setEnabled(items->currentItem());
+    buttons->button(QDialogButtonBox::Cancel)
+        ->setObjectName("plyFrameListCancel");
+    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    layout->addWidget(buttons);
+    connect(items, &QListWidget::currentRowChanged, ok,
+            [ok](int i) { ok->setEnabled(i >= 0); });
+    connect(items, &QListWidget::itemDoubleClicked, picker, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, picker, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
+    connect(picker, &QDialog::accepted, this, [this, items] {
+      if (phase == PlyFrame && items->currentItem())
+        finishPlyPick(items->currentItem()->data(Qt::UserRole).toString());
+    });
+    connect(picker, &QDialog::rejected, this,
+            [this] { parentWidget()->setFocus(); });
+    picker->open();
+  }
+  bool pickFrameEvent(QEvent *e) {
+    if (e->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+      finishPlyPick({});
+      return true;
+    }
+    if (e->type() == QEvent::Wheel)
+      update();
+    if (e->type() == QEvent::Leave) {
+      framePick.hovered.clear();
+      update();
+    }
+    auto m = dynamic_cast<QMouseEvent *>(e);
+    if (!m || (m->modifiers() & Qt::ControlModifier))
+      return false;
+    const bool move = e->type() == QEvent::MouseMove;
+    if (!move && m->button() != Qt::LeftButton)
+      return false;
+    if (e->type() == QEvent::MouseButtonPress)
+      return true;
+    if (!move && e->type() != QEvent::MouseButtonRelease)
+      return false;
+    QStringList hits;
+    for (auto it = framePick.targets.cbegin(); it != framePick.targets.cend();
+         ++it)
+      if (it.value().contains(m->position()))
+        hits << it.key();
+    framePick.hovered = hits.size() == 1 ? hits.front() : QString();
+    update();
+    if (!move && hits.size() == 1)
+      finishPlyPick(hits.front());
+    else if (!move && hits.size() > 1)
+      listPlyFrames(hits);
+    else if (!move)
+      say("未选中坐标系 · 单击轴或名称，或从列表选择");
+    else if (hits.empty()) {
+      if (hint->text().startsWith("基准坐标系 ·") ||
+          hint->text().startsWith("坐标系重合"))
+        say("选择基准坐标系 · 单击轴或名称 · Esc 返回");
+    } else
+      say(hits.size() == 1
+              ? "基准坐标系 · " + framePick.frames.value(hits.front())
+                                      .value("name")
+                                      .toString()
+              : "坐标系重合 · 单击从列表选择");
+    return !move || m->buttons() == Qt::NoButton;
+  }
   // A preview samples one parametric center, not an integration point.
   // The current connectivity already includes any normal reversal.
   QString plyAxesAt(int id, const QVariantMap &frame, double relative) const {
@@ -7683,26 +7942,11 @@ class PartOperations final : public QWidget {
         point.Translate(gp_Vec(anchor, gp_Pnt(xyz[0], xyz[1], xyz[2])) *
                         weights[j]);
       }
-      auto coords = frame.value("points").toList();
-      auto at = [&](int i) {
-        return gp_Pnt(coords.at(i).toDouble(), coords.at(i + 1).toDouble(),
-                      coords.at(i + 2).toDouble());
-      };
-      const auto a = at(0), b = at(3);
+      const auto basis = plyBasis(frame);
+      const auto a = basis.Location();
+      const gp_Vec x(basis.XDirection()), y(basis.YDirection());
       const auto system = frame.value("system").toString();
       const int axis = frame.value("normal_axis").toInt();
-      gp_Vec x, y;
-      if (shell_plies::polarSystem(system)) {
-        const auto z = gp_Vec(a, b).Normalized();
-        x = (std::abs(z.X()) < .9 ? gp_Vec(1, 0, 0) : gp_Vec(0, 1, 0))
-                .Crossed(z)
-                .Normalized();
-        y = z.Crossed(x);
-      } else {
-        const auto c = at(6);
-        x = gp_Vec(c, a).Normalized();
-        y = x.Crossed(gp_Vec(c, b)).Normalized().Crossed(x);
-      }
       const SpatialFrame field{{x, y, axis},
                                frame.value("rotation").toDouble(),
                                frame.value("name").toString(),
@@ -10638,7 +10882,11 @@ public:
               [this, callback] { safe(callback); });
       return b;
     };
+    plyFrameList =
+        button("plyFrameList", "基准坐标系列表…", [this] { listPlyFrames(); });
     button("opCancel", "取消", [this] {
+      if (phase == PlyFrame)
+        return finishPlyPick({});
       if (!abortShellChoice())
         cancel();
     });

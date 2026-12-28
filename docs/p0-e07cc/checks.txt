@@ -1,0 +1,50 @@
+part_ui_e07_ply_pick
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 1
+E07CC PASS viewport and list, ambiguity, cancellation, isolation, save, reopen and export
+part_ui_e07_ply_pick PASS
+E07CC PASS stdio 2025-03-26 54 tools
+E07CC PASS axis on draw, edit and revolve
+E07CC PASS construction_line on draw and axis_entity_id on revolve
+E07CC PASS keep_changes_for advertises failure details and exact IDs
+E07CC PASS machining parent IDs advertised
+E07CC PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07CC PASS pitch, flip_pitch, normal_to_path optional
+E07CC PASS optional shape Solid/Shell
+E07CC PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07CC PASS mixed face groups and shell area advertised
+E07CC PASS optional allow_shell_split and shell_face_count
+E07CC PASS stdio face identity, effective section and change map advertised
+E07CC PASS stdio regeneration shell region list and migration map advertised
+E07CC PASS shell conflict rule advertised
+E07CC PASS reference axis, additional rotation and linked feature advertised
+E07CC PASS pure shell query, normal and projected directions advertised
+E07CC PASS curved shell reference samples, local axes and material_error advertised
+E07CC PASS cell orientation, datum, rotation and material diagnostics advertised
+E07CC PASS three datum system types and defining axes advertised
+E07CC PASS optional material_probe accepts 1 to 32 triples on read only
+E07CC PASS shell datum link, system and varying reference axes advertised
+E07CC PASS face-level polar contacts and segment endpoints advertised
+E07CC PASS effective shell normal and original geometry advertised
+E07CC PASS orphan shell metadata advertised
+E07CC PASS M3D membrane metadata advertised
+E07CC PASS mixed surfaces and solids metadata advertised
+E07CC PASS section fields and source units advertised
+E07CC PASS composite shell metadata advertised
+E07CC PASS preintegration metadata advertised
+E07CC PASS nodal thickness metadata advertised
+E07CC PASS element thickness metadata advertised
+E07CC PASS ply-specific thickness metadata advertised
+E07CC PASS ply rotation metadata advertised
+E07CC PASS named orientation metadata advertised
+E07CC PASS polar orientation metadata advertised
+E07CC Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":3,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":45,"integration_points":3,"material":"Foil","name":"Inner","thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CC prompt candidates 2 Warp
+E07CC prompt candidates 3 PlyCSYS-1
+E07CC committed QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":3,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":-30,"integration_points":3,"material":"Foil","name":"Inner","orientation":{"name":"PlyCSYS-1","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":-30,"system":"CYLINDRICAL"},"thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"})
+E07CC mesh 8340c6006428c7e07f29ae6ff16132aefbe61bee5f65fa17c1bf1436a978d2ae
+E07CC committed QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":3,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":15,"system":"CYLINDRICAL"},"thickness":0.25},{"angle":-30,"integration_points":3,"material":"Foil","name":"Inner","orientation":{"name":"PlyCSYS-1","normal_axis":3,"points":[-35,5,0,-35,5,20],"rotation":-30,"system":"CYLINDRICAL"},"thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"})
+E07CC mesh 8340c6006428c7e07f29ae6ff16132aefbe61bee5f65fa17c1bf1436a978d2ae
+2: E07CB PASS cylindrical and spherical two-point frames, both integration modes, invalid poles, deduplication and roundtrip
+100% tests passed out of 1

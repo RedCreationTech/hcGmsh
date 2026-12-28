@@ -130,6 +130,7 @@
 | A124 | P1 [常规壳复合铺层](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm) · [分布定义](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEMODRefMap/simamod-c-definingdistributions.htm) | 右键编辑旋转角，选预设、均匀值或标量离散场。核对零度、负角及自动对称限制。 | [E07BZ](p0-e07bz/verification.md) 已验独立网格与重导，坐标系、装配和双端待验 |
 | A125 | P1 [常规壳铺层](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm) · [ORIENTATION](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-orientation.htm) | 右键编辑坐标系或方向，选择铺层基准或独立坐标系，核对法向轴和附加角。 | [E07CA](p0-e07ca/verification.md) 已验直角坐标系与重导，视口选择、曲线坐标系和双端待验 |
 | A126 | P1 [方向投影](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm) · [ORIENTATION](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-orientation.htm) | 选择柱面或球面，定义极轴，检查中心处投影和反转后相对角度。 | [E07CB](p0-e07cb/verification.md) 单元中心预览和重导通过，积分点及双端待验 |
+| A127 | P1 [铺层方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm) · [材料方向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 从铺层表编辑方向，视口点选或在提示区按名称选择坐标系。 | [E07CC](p0-e07cc/verification.md) 直角与柱面拾取、列表和重合消歧通过，装配、斜视与双端待验 |
 
 ## 后续核验范围
 

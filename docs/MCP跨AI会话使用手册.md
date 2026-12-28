@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07CB · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07CC · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -401,6 +401,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 只读核对 Skin 的逐层方向，列出每层的坐标系类型、定义点、法向轴和旋转角。标明相对铺层基准的层，不要修改工程或提交作业。
 
 在桌面分别导入[初始](p0-e07cb/PolarPly.inp)和[修改后](p0-e07cb/changed.inp)样件，每次先用 cae_session_get 确认会话，再用 cae_model_read 读取 Sections。Outer 的 Warp 为 CYLINDRICAL，points 为 [-35,5,0,-35,5,20]，两点确定轴线。修改后 Inner 的 Weft 为 SPHERICAL，球心 [-28,1,10]，极轴点 [-28,0,10]，normal_axis 为 2，rotation 为 −20°。Bond 继承 Panel，附加相对角 −45°。这里读取定义，单元中心的材料方向请在桌面[反转前](p0-e07cb/index.html#E07CB-18)和[反转后](p0-e07cb/index.html#E07CB-26)核对。
+
+**核对视口拾取与独立改角（E07CC）**
+
+> 请只读检查 Skin 的 Panel、Warp 和 PlyCSYS-1。对照两层的坐标系名称、极轴、法向轴和角度。告诉我两层是否共轴，外层角度是否被内层操作改写。
+
+桌面按[实录](p0-e07cc/index.html#E07CC-09)完成操作并提交截面，或导入[导出样件](p0-e07cc/changed.inp)。先用 cae_session_get 核对会话，再用 cae_model_read 读取 Sections。Panel 仍为 5°，两层 orientation.points 相同，normal_axis 都为 3。Outer 引用 Warp，15°。Inner 引用 PlyCSYS-1，−30°。按名称和定义一起核对，不能只按极轴合并。MCP 读取已提交定义，拾取过程在桌面复测。
+
 
 
 

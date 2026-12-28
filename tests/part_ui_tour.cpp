@@ -109,7 +109,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool plyField = batchB == 75 || rotationField;
   const bool byElement = batchB == 74 || plyField;
   const bool beforeShell = batchB == 72 || nodalShell || byElement;
-  const bool polarPly = batchB == 78;
+  const bool pickPly = batchB == 79;
+  const bool polarPly = batchB == 78 || pickPly;
   const bool plyCsys = batchB == 77 || polarPly;
   const bool laminate = batchB == 71 || beforeShell || plyCsys;
   const bool mixedProps = batchB == 70 || laminate;
@@ -328,6 +329,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             : byElement                   ? "E07BX"
                             : nodalShell                  ? "E07BW"
                             : beforeShell                 ? "E07BV"
+                            : pickPly                     ? "E07CC"
                             : polarPly                    ? "E07CB"
                             : plyCsys                     ? "E07CA"
                             : laminate                    ? "E07BU"
@@ -2941,7 +2943,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                        "1,1,0\n3,15\n",
                        "*Orientation,name=Warp,system=cylindrical\n-35,5,0,-35,"
                        "5,20\n3,15\n");
-        const auto batchName = polarPly        ? "E07CB"
+        const auto batchName = pickPly         ? "E07CC"
+                               : polarPly      ? "E07CB"
                                : plyCsys       ? "E07CA"
                                : rotationField ? "E07BZ"
                                : plyField      ? "E07BY"
@@ -2957,6 +2960,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                                       : byElement   ? "Gauge.inp"
                                       : nodalShell  ? "Taper.inp"
                                       : beforeShell ? "Before.inp"
+                                      : pickPly     ? "PickPly.inp"
                                       : polarPly    ? "PolarPly.inp"
                                       : plyCsys     ? "PlyAxes.inp"
                                       : laminate    ? "StackTest.inp"
@@ -3659,6 +3663,188 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 QApplication::sendEvent(t->viewport(), &e);
                 wait(700);
               };
+              if (pickPly) {
+                auto originAt = [&](double x, double y) {
+                  auto r = viewer_->renderer_;
+                  r->SetWorldPoint(x, y, 0., 1.);
+                  r->WorldToDisplay();
+                  auto q = r->GetDisplayPoint();
+                  auto size = viewer_->render_window_->GetSize();
+                  return QPoint(qRound(q[0] * surface->width() / size[0]),
+                                qRound((size[1] - 1 - q[1]) *
+                                       surface->height() / size[1]));
+                };
+                auto selectFrame = [&](double x, double y) {
+                  auto pt = originAt(x, y);
+                  mouse(surface, pt, QEvent::MouseMove, Qt::NoButton,
+                        Qt::NoButton);
+                  wait(940);
+                  click(surface, pt);
+                  wait(900);
+                };
+                auto rotation = [&] {
+                  return qobject_cast<QLineEdit *>(widget("plyCsysRotation"))
+                      ->text();
+                };
+                auto pickName = [&](QString name) {
+                  auto names = visibleList("plyFrameNames");
+                  check(names->count() == (name == "Warp" ? 2 : 3),
+                        "candidate filtering");
+                  qInfo().noquote()
+                      << "E07CC prompt candidates" << names->count() << name;
+                  auto found =
+                      names->findItems(name + " · ", Qt::MatchStartsWith);
+                  check(found.size() == 1, "datum list " + name);
+                  click(names->viewport(),
+                        names->visualItemRect(found.front()).center());
+                  wait(1000);
+                  button("plyFrameListOk");
+                  wait(780);
+                  check(combo("plyCsysSource")->currentText() == name,
+                        "named selection " + name);
+                };
+                mark("从铺层基准进入视口，定位两个坐标系");
+                planarCamera(true);
+                button("layupCsys");
+                field("plyCsysRotation", "23.5");
+                button("pickPlyCsys");
+                wait(1080);
+                mark("点击空白，检查提示且保持拾取");
+                click(surface, QPoint(22, 42));
+                wait(1060);
+                check(findChild<QLabel *>("operationHint")
+                          ->text()
+                          .contains("未选中"),
+                      "missed hit");
+                mark("按 Esc 回到原对话框，保留未确认角度");
+                QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QApplication::sendEvent(surface, &esc);
+                wait(1250);
+                check(rotation() == "23.5" &&
+                          combo("plyCsysSource")->currentText() == "Panel",
+                      "draft on escape");
+                button("plyCsysCancel");
+                mark("右键外层编辑坐标系，单击直角坐标系原点");
+                context(0, "editPlyCsys");
+                button("pickPlyCsys");
+                wait(900);
+                selectFrame(0, 0);
+                check(combo("plyCsysSource")->currentText() == "Panel" &&
+                          rotation() == "15" &&
+                          !widget("plyCsysRotation")->isEnabled(),
+                      "CSYS retains angle");
+                mark("只改坐标系时角度不变，取消后检查外层");
+                wait(1060);
+                button("plyCsysCancel");
+                check(t->item(0, 5)->text() == "Warp · 3" &&
+                          t->item(0, 2)->text() == "15",
+                      "cancel outer");
+                mark("右键内层编辑方向，选择柱面坐标系");
+                context(1, "editPlyOrientation");
+                button("pickPlyCsys");
+                wait(830);
+                selectFrame(-35, 5);
+                check(combo("plyCsysSource")->currentText() == "Warp" &&
+                          rotation() == "15" &&
+                          combo("plyCsysAxis")->currentIndex() == 2,
+                      "picked Warp");
+                mark("核对轴向定义，单改内层角度建立独立副本");
+                field("plyCsysRotation", "-30");
+                wait(1040);
+                button("plyCsysOk");
+                wait(750);
+                check(t->item(1, 5)->text() == "PlyCSYS-1 · 3" &&
+                          t->item(1, 2)->text() == "-30" &&
+                          t->item(0, 2)->text() == "15",
+                      "angle isolation");
+                mark("基准坐标系列表中取消，返回视口");
+                context(1, "editPlyOrientation");
+                button("pickPlyCsys");
+                wait(860);
+                button("plyFrameList");
+                wait(1000);
+                button("plyFrameListCancel");
+                wait(850);
+                check(widget("plyFrameList")->isVisible(),
+                      "back from datum list");
+                mark("单击重合的轴，从列表选择原始方向");
+                selectFrame(-35, 5);
+                pickName("Warp");
+                check(rotation() == "15", "original angle");
+                mark("提示区按名称直接选择副本，核对负三十度");
+                button("pickPlyCsys");
+                wait(900);
+                button("plyFrameList");
+                wait(760);
+                pickName("PlyCSYS-1");
+                check(rotation() == "-30", "picked copy");
+                mark("取消拾取，确认截面提交前版本保持不变");
+                button("pickPlyCsys");
+                wait(870);
+                button("opCancel");
+                wait(810);
+                check(rotation() == "-30" &&
+                          model_session_.revision() == revision,
+                      "draft revision");
+                button("plyCsysOk");
+                mark("提交一次，检查独立方向和原始网格");
+                button("sectionOk");
+                wait(1210);
+                check(model_session_.revision() == revision + 1,
+                      "section not committed");
+                auto readFrames = [&] {
+                  auto skin = rpcFields("Sections", key(section("Skin")));
+                  auto plies = skin["plies"].toArray();
+                  auto outer =
+                      plies.at(0).toObject().value("orientation").toObject();
+                  auto inner =
+                      plies.at(1).toObject().value("orientation").toObject();
+                  check(skin["orientation"].toObject()["name"] == "Panel" &&
+                            skin["orientation"]
+                                    .toObject()["rotation"]
+                                    .toDouble() == 5 &&
+                            outer["name"] == "Warp" &&
+                            outer["rotation"].toDouble() == 15 &&
+                            inner["name"] == "PlyCSYS-1" &&
+                            inner["rotation"].toDouble() == -30 &&
+                            inner["normal_axis"].toInt() == 3 &&
+                            inner["system"] == "CYLINDRICAL" &&
+                            inner["points"] == outer["points"] &&
+                            mesh_snapshot_.mesh_sha256 == original,
+                        "frame roundtrip");
+                  qInfo().noquote() << "E07CC committed" << skin;
+                  qInfo().noquote() << "E07CC mesh" << original;
+                };
+                readFrames();
+                mark("保存重开，核对基准和两个独立方向");
+                check(save_project(path) && load_project(path),
+                      "reopen ply selection");
+                wait(1340);
+                readFrames();
+                mark("导出当前截面，检查各层引用及三张方向卡");
+                findChild<QAction *>("exportPart")->trigger();
+                wait(770);
+                select("exchangeKind", 4);
+                select("exchangeSource",
+                       combo("exchangeSource")->findText(mesh()->text(0)));
+                button("exportAssignedInp");
+                field("exchangePath", dir + "/changed.inp");
+                wait(760);
+                button("exportFile");
+                wait(910);
+                QFile out(dir + "/changed.inp");
+                check(out.open(QIODevice::ReadOnly), "missing export");
+                auto bytes = out.readAll();
+                check(bytes.count("*Orientation,") == 3 &&
+                          bytes.contains("0.5, 3, Foil, PlyCSYS-1, Inner") &&
+                          bytes.contains("0.25, 3, Alloy, Warp, Outer"),
+                      "exported frames " + QString::fromUtf8(bytes.right(460)));
+                mcpCheck();
+                qInfo("E07CC PASS viewport and list, ambiguity, cancellation, "
+                      "isolation, save, reopen and export");
+                qInfo("part_ui_e07_ply_pick PASS");
+                return;
+              }
               mark("打开铺层方向，核对基准坐标系和五度附加旋转");
               button("layupCsys");
               check(combo("plyCsysSource")->currentData() == "PANEL" &&
