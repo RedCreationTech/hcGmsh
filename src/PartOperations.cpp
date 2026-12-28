@@ -441,7 +441,6 @@ class PartOperations final : public QWidget {
     editingRecords.clear();
     orienting = false;
     previewAxes.clear();
-    previewAngles.clear();
     dismiss();
     editingId.clear();
     editingParentShells.clear();
@@ -1602,7 +1601,7 @@ class PartOperations final : public QWidget {
           const auto prior = representative.value(child);
           require(history.value(prior) == history.value(source),
                   "多个原壳片的截面指派或抑制状态不同，请先统一后再合并");
-          for (const auto &field : {"material_axes", "material_angles", "material_frames"})
+          for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_normal_axes"})
             require(orientationValue(field, prior) == orientationValue(field, source),
                     "多个原壳片的材料方向或角度不同，请先统一后再合并");
         } else {
@@ -1673,7 +1672,7 @@ class PartOperations final : public QWidget {
         undo << patch(section, {{"block", before}});
       }
     }
-    for (const auto &field : {"material_axes", "material_angles", "material_frames"}) {
+    for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_normal_axes"}) {
       const auto prior = data.value(field).toMap();
       if (prior.isEmpty())
         continue;
@@ -2162,7 +2161,7 @@ class PartOperations final : public QWidget {
       bool assigned = false;
       for (const auto &v : records())
         assigned |= pieces.names.contains(v.toMap().value("region").toString());
-      for (const auto &field : {"material_axes", "material_angles", "material_frames"})
+      for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_normal_axes"})
         for (const auto &region : pieces.names)
           assigned |= orientationValue(field, region).isValid();
       if (assigned || (!split.names.isEmpty() && pieces.names.size() != split.names.size())) {
@@ -2184,7 +2183,7 @@ class PartOperations final : public QWidget {
         const auto move = replay->shellDisplacements.constFind(group);
         if (move == replay->shellDisplacements.cend())
           continue;
-        auto source = shellFrameSource(group);
+        auto source = shellFrameSource(group, r);
         require(source && keyOf(source) == it.value().toString() && axes.contains(it.key()),
                 "材料方向的草图坐标系失效，请重新指派");
         gp_Vec direction(coords(axes.value(it.key())));
@@ -3258,10 +3257,15 @@ class PartOperations final : public QWidget {
     TopTools_IndexedMapOfShape faces, bodies;
     TopExp::MapShapes(body, TopAbs_FACE, faces);
     TopExp::MapShapes(body, TopAbs_SOLID, bodies);
-    require(!bodies.IsEmpty() && offset <= faces.Extent(), "部件无实体或分页越界");
+    const bool shellOnly = bodies.IsEmpty() && data["region_dim"].toInt() == 2;
+    require((!bodies.IsEmpty() || shellOnly) && !faces.IsEmpty() && offset <= faces.Extent(),
+            "部件无可查询面或分页越界");
     const auto names = tokens(data["cell_groups"].toString());
     const auto sheets = freeFaces(body);
-    const auto sheetNames = shellOwners(data);
+    const auto sheetNames = shellOnly ? tokens(data["region_groups"].toString())
+                                      : shellOwners(data);
+    if (shellOnly)
+      require(sheetNames.size() == sheets.size(), "请先在属性模块恢复壳面域");
     ShellRegions shellIndex;
     shellIndex.index(body, sheetNames);
     QMap<QString, QString> effective;
@@ -3308,6 +3312,17 @@ class PartOperations final : public QWidget {
               const auto frame = property("material_frames").toString();
               if (!frame.isEmpty())
                 item["material_frame_feature_id"] = frame;
+              const auto number = property("material_normal_axes").toInt();
+              if (number) {
+                item["material_normal_axis"] = number;
+                if (item["type"] == "plane") {
+                  auto basis = assignedFrame(r, sheetNames[j], frame, number);
+                  gp_Vec n(normal(TopoDS::Face(faces(i))));
+                  auto u = basis.projected(n, item["material_angle"].toDouble());
+                  item["material_direction_1"] = jsonXYZ(u);
+                  item["material_direction_2"] = jsonXYZ(n.Crossed(u));
+                }
+              }
             }
             break;
           }
@@ -3318,9 +3333,10 @@ class PartOperations final : public QWidget {
                        {"cell_volumes", cellVolumes(bodies, names)},
                        {"cell_groups", QJsonArray::fromStringList(names)}};
     if (!sheetNames.empty() && sheetNames.size() == sheets.size()) {
-      result["shell_groups"] = QJsonArray::fromStringList(tokens(data["shell_groups"].toString()));
+      result["shell_groups"] = QJsonArray::fromStringList(
+          shellOnly ? sheetNames : tokens(data["shell_groups"].toString()));
       result["shell_face_count"] = int(sheets.size());
-      result["shell_area"] = data["shell_area"].toDouble();
+      result["shell_area"] = shellOnly ? area(body) : data["shell_area"].toDouble();
     }
     if (last < faces.Extent())
       result["next_offset"] = last;
@@ -6556,7 +6572,7 @@ class PartOperations final : public QWidget {
     saveAssignments(list);
     say("已指派 " + title);
   }
-  QVariantMap previewAxes, previewAngles;
+  QVariantMap previewAxes;
   bool curvedSurface(int i) const {
     return regionDim == 2 &&
            BRepAdaptor_Surface(TopoDS::Face(regions(i))).GetType() !=
@@ -6593,15 +6609,61 @@ class PartOperations final : public QWidget {
       t.Reverse();
     return t.Normalized();
   }
-  // Axis 3 is the additional rotation axis. The solver projects the
-  // rotated first direction onto each shell element, not onto one flat plane.
+  // *ORIENTATION writes the original basis. Rotate around the selected
+  // axis first, then project its cyclic successor onto each shell element.
   struct MaterialFrame {
     gp_Vec first, second;
+    int normalAxis = 3;
+    gp_Vec direction(int axis) const {
+      return axis == 1 ? first : axis == 2 ? second : first.Crossed(second);
+    }
+    gp_Vec reference() const { return direction(normalAxis % 3 + 1); }
     gp_Vec rotated(double degrees) const {
       const double angle = degrees * std::acos(-1.) / 180.;
-      return first * std::cos(angle) + second * std::sin(angle);
+      return reference() * std::cos(angle) +
+             direction((normalAxis + 1) % 3 + 1) * std::sin(angle);
+    }
+    gp_Vec projected(const gp_Vec &normal, double degrees) const {
+      auto ref = rotated(degrees);
+      auto axis = ref - normal * ref.Dot(normal);
+      require(axis.Magnitude() > 1e-7, "旋转后的参考方向平行于面法向");
+      return axis.Normalized();
     }
   };
+  static gp_Trsf sketchBasis(Row *source) {
+    const auto d = dataOf(source);
+    gp_Trsf t;
+    t.SetDisplacement(gp_Ax3(), gp_Ax3(gp_Pnt(), gp_Dir(coords(d["normal"])),
+                                       gp_Dir(coords(d["x_axis"]))));
+    return t;
+  }
+  static MaterialFrame coordinateFrame(const gp_Trsf &basis, int axis) {
+    require(axis >= 1 && axis <= 3, "法向轴编号无效");
+    return {gp_Vec(1, 0, 0).Transformed(basis),
+            gp_Vec(0, 1, 0).Transformed(basis), axis};
+  }
+  MaterialFrame assignedFrame(Row *ownerPart, const QString &group,
+                              const QString &id, int axis) const {
+    if (id.isEmpty())
+      return coordinateFrame(gp_Trsf(), axis);
+    auto source = shellFrameSource(group, ownerPart);
+    require(source && keyOf(source) == id,
+            "材料方向的草图坐标系失效，请重新指派");
+    return coordinateFrame(sketchBasis(source), axis);
+  }
+  MaterialFrame savedMaterialFrame(int i, const QString &region,
+                                   const QVariant &axis) const {
+    const int number = orientationValue("material_normal_axes", region).toInt();
+    if (!number)
+      return materialFrame(i, gp_Vec(coords(axis)));
+    auto frame = assignedFrame(
+        part(), pieces.parent.value(region, region),
+        orientationValue("material_frames", region).toString(), number);
+    gp_Pnt pt;
+    require(std::abs(tangent(i, pt).Dot(frame.direction(number))) > 1.e-7,
+            "所选法向轴与重建后的面中心法向垂直，请重新指派");
+    return frame;
+  }
   MaterialFrame materialFrame(int i, gp_Vec n) const {
     gp_Pnt p;
     const auto t = tangent(i, p);
@@ -6656,11 +6718,11 @@ class PartOperations final : public QWidget {
     // Earlier projects stored one orientation on the parent face group.
     return values.value(group, values.value(pieces.parent.value(group)));
   }
-  Row *shellFrameSource(const QString &group) const {
+  Row *shellFrameSource(const QString &group, Row *ownerPart) const {
     Row *source = nullptr;
     for (auto f : rows(root("Features"))) {
       const auto d = dataOf(f);
-      if (d["part"] != part()->text(0) || d["type"] != "ShellExtrude" ||
+      if (d["part"] != ownerPart->text(0) || d["type"] != "ShellExtrude" ||
           !tokens(d["shell_groups"].toString()).contains(group))
         continue;
       if (source || d["normal"].toList().size() != 3 || d["x_axis"].toList().size() != 3)
@@ -6679,7 +6741,7 @@ class PartOperations final : public QWidget {
                              : "请先指派梁截面。桁架方向沿杆轴，无需截面方向");
     }
     bool plane = regionDim == 2;
-    phaseTo(Inspect, plane ? "输入材料 1 方向并确认面内局部轴"
+    phaseTo(Inspect, plane ? "选择参考坐标系及法向，核对面内材料轴"
                            : "输入近似 n₁ 方向并确认局部轴");
     auto l = form(plane ? "指派材料方向" : "指派梁截面方向");
     QComboBox *csys = nullptr;
@@ -6694,17 +6756,36 @@ class PartOperations final : public QWidget {
         const auto g = groups[i - 1];
         owners.insert(pieces.parent.value(g, g));
       }
-      if (auto source = owners.size() == 1 ? shellFrameSource(*owners.begin()) : nullptr) {
-        const auto d = dataOf(source);
+      if (auto source = owners.size() == 1 ? shellFrameSource(*owners.begin(), part()) : nullptr) {
         sourceId = keyOf(source);
-        toPart.SetDisplacement(gp_Ax3(), gp_Ax3(gp_Pnt(), gp_Dir(coords(d["normal"])),
-                                                 gp_Dir(coords(d["x_axis"]))));
+        toPart = sketchBasis(source);
         csys->addItem(source->text(0) + " · 草图坐标系", sourceId);
       }
       l->addRow("参考坐标系", csys);
     }
-    auto input = field(l, plane ? "材料 1 方向" : "近似 n₁ 方向",
-                       "beamDirection", plane ? "1, 0, 0" : "0, 0, -1");
+    QComboBox *definition = nullptr;
+    QList<QRadioButton *> normalButtons;
+    QHBoxLayout *normalRow = nullptr;
+    if (plane) {
+      definition = new QComboBox;
+      definition->setObjectName("materialDefinition");
+      definition->addItems({"坐标系轴", "指定参考向量"});
+      l->addRow("定义方式", definition);
+      normalRow = new QHBoxLayout;
+      for (int a = 1; a <= 3; ++a) {
+        auto radio = new QRadioButton(QString("轴 %1").arg(a));
+        radio->setObjectName("materialNormal" + QString::number(a));
+        radio->setToolTip(QString("绕轴 %1 旋转，再投影轴 %2 得到材料 1 方向")
+                              .arg(a)
+                              .arg(a % 3 + 1));
+        normalRow->addWidget(radio);
+        normalButtons << radio;
+      }
+      normalButtons.last()->setChecked(true);
+      l->addRow("法向方向", normalRow);
+    }
+    auto input = field(l, plane ? "参考向量" : "近似 n₁ 方向", "beamDirection",
+                       plane ? "1, 0, 0" : "0, 0, -1");
     QDoubleSpinBox *angle = nullptr;
     if (plane) {
       angle = new QDoubleSpinBox;
@@ -6717,6 +6798,11 @@ class PartOperations final : public QWidget {
         angle->setValue(orientationValue("material_angles", g).toDouble());
         auto saved = orientationValue("material_axes", g).toList();
         if (saved.size() == 3) {
+          const int number = orientationValue("material_normal_axes", g).toInt();
+          if (number >= 1 && number <= 3)
+            normalButtons[number - 1]->setChecked(true);
+          else
+            definition->setCurrentIndex(1);
           const auto linked = orientationValue("material_frames", g).toString();
           if (!linked.isEmpty() && linked == sourceId) {
             csys->setCurrentIndex(1);
@@ -6727,41 +6813,85 @@ class PartOperations final : public QWidget {
                                   saved[2].toString()));
         }
       }
-      l->addRow("附加旋转 · 轴 3", angle);
+      l->addRow("附加旋转", angle);
+      auto showMode = [=](int mode) {
+        l->setRowVisible(input, mode == 1);
+        l->setRowVisible(normalRow, mode == 0);
+      };
+      connect(definition, &QComboBox::currentIndexChanged, definition,
+              showMode);
+      showMode(definition->currentIndex());
     }
     accept(
         l, "directionOk",
         [=] {
-          auto values = tokens(input->text().replace(',', ' '));
-          require(values.size() == 3, "请输入三个分量");
-          QVariantList components;
-          for (const auto &value : values) {
-            bool ok;
-            double d = value.toDouble(&ok);
-            require(ok && std::isfinite(d), "方向分量无效");
-            components << d;
+          int number = 0;
+          if (plane && definition->currentIndex() == 0)
+            for (int k = 0; k < normalButtons.size(); ++k)
+              if (normalButtons[k]->isChecked())
+                number = k + 1;
+          require(!plane || definition->currentIndex() != 0 || number,
+                  "请选择法向轴");
+          const auto frameId =
+              csys ? csys->currentData().toString() : QString();
+          const auto basis = frameId.isEmpty() ? gp_Trsf() : toPart;
+          gp_Vec n;
+          if (number) {
+            n = coordinateFrame(basis, number).reference();
+          } else {
+            auto values = tokens(input->text().replace(',', ' '));
+            require(values.size() == 3, "请输入三个分量");
+            QVariantList components;
+            for (const auto &value : values) {
+              bool ok;
+              double d = value.toDouble(&ok);
+              require(ok && std::isfinite(d), "方向分量无效");
+              components << d;
+            }
+            n = gp_Vec(coords(components));
+            require(n.Magnitude() > 1e-9, "方向不能为零");
+            n.Normalize();
+            n.Transform(basis);
           }
-          gp_Vec n(coords(components));
-          require(n.Magnitude() > 1e-9, "方向不能为零");
-          n.Normalize();
-          const auto frameId = csys ? csys->currentData().toString() : QString();
-          if (!frameId.isEmpty())
-            n.Transform(toPart);
-          QVariantMap axes, angles;
+          QVariantMap axes, angles, preview;
+          QString sample;
           for (int i : selected) {
             auto ref = n;
             if (plane) {
               angles[groups[i - 1]] = angle->value();
-              ref = materialFrame(i, n).rotated(angle->value());
+              auto frame =
+                  number ? coordinateFrame(basis, number) : materialFrame(i, n);
+              gp_Pnt center;
+              const auto normal = tangent(i, center);
+              if (number)
+                require(std::abs(normal.Dot(frame.direction(number))) > 1.e-7,
+                        "所选法向轴与面中心法向垂直，请改选法向方向");
+              ref = frame.rotated(angle->value());
+              if (number && selected.size() == 1) {
+                const auto axis = frame.projected(normal, angle->value());
+                auto label = [](const gp_Vec &v) {
+                  return QString("(%1, %2, %3)")
+                      .arg(v.X(), 0, 'f', 4)
+                      .arg(v.Y(), 0, 'f', 4)
+                      .arg(v.Z(), 0, 'f', 4);
+                };
+                sample = "面中心 · 部件坐标\n1  " + label(axis) + "\n2  " +
+                         label(normal.Crossed(axis));
+              }
             }
             checkAxes(i, ref);
             axes[groups[i - 1]] = xyz(n);
+            preview[groups[i - 1]] = xyz(ref);
           }
-          previewAxes = axes;
-          previewAngles = angles;
+          previewAxes = preview;
           update();
           auto confirm = form(plane ? "确认材料方向" : "确认梁截面方向");
           confirm->addRow(new QLabel("请核对局部 1、2 轴方向"));
+          if (!sample.isEmpty()) {
+            auto label = new QLabel(sample);
+            label->setObjectName("materialProjection");
+            confirm->addRow(label);
+          }
           accept(
               confirm, "directionConfirm",
               [=] {
@@ -6776,6 +6906,16 @@ class PartOperations final : public QWidget {
                   auto turns = dataOf(part())["material_angles"].toMap();
                   turns.insert(angles);
                   updates["material_angles"] = turns;
+                  auto normals = dataOf(part())["material_normal_axes"].toMap();
+                  if (number || !normals.isEmpty()) {
+                    for (auto it = axes.cbegin(); it != axes.cend(); ++it) {
+                      if (number)
+                        normals[it.key()] = number;
+                      else
+                        normals.remove(it.key());
+                    }
+                    updates["material_normal_axes"] = normals;
+                  }
                   auto frames = dataOf(part())["material_frames"].toMap();
                   if (!frames.isEmpty() || !frameId.isEmpty()) {
                     for (auto it = axes.cbegin(); it != axes.cend(); ++it) {
@@ -6817,12 +6957,9 @@ class PartOperations final : public QWidget {
     if (k != 3 && value.toList().size() != 3)
       return;
     try {
-      if (regionDim == 2) {
-        auto angle =
-            previewAngles
-                .value(g, orientationValue("material_angles", g))
-                .toDouble();
-        value = xyz(materialFrame(i, gp_Vec(coords(value))).rotated(angle));
+      if (regionDim == 2 && !previewAxes.contains(g)) {
+        const auto angle = orientationValue("material_angles", g).toDouble();
+        value = xyz(savedMaterialFrame(i, g, value).rotated(angle));
       }
       bool curved = curvedSurface(i) ||
                     (regionDim == 1 &&
@@ -6968,9 +7105,8 @@ class PartOperations final : public QWidget {
       QString orientation;
       auto axis = orientationValue("material_axes", g);
       if (regionDim == 2 && axis.isValid()) {
-        auto frame = materialFrame(i + 1, gp_Vec(coords(axis)));
-        const auto angle =
-            orientationValue("material_angles", g).toDouble();
+        auto frame = savedMaterialFrame(i + 1, g, axis);
+        const auto angle = orientationValue("material_angles", g).toDouble();
         checkAxes(i + 1, frame.rotated(angle));
         auto u = frame.first, v = frame.second;
         QString ref = "Ori_" + QString::number(i + 1);
@@ -6978,8 +7114,9 @@ class PartOperations final : public QWidget {
         for (auto x : {u.X(), u.Y(), u.Z(), v.X(), v.Y(), v.Z()})
           components << QString::number(x, 'g', 14);
         sections << "*ORIENTATION, NAME=" + ref << components.join(", ")
-                 << ("3, " + (angle == 0 ? QString("0.")
-                                         : QString::number(angle, 'g', 12)));
+                 << (QString::number(frame.normalAxis) + ", " +
+                     (angle == 0 ? QString("0.")
+                                 : QString::number(angle, 'g', 12)));
         orientation = ", ORIENTATION=" + ref;
       }
       sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name +

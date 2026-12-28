@@ -106,6 +106,7 @@
 | A100 | P1 [抑制和恢复特征](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) | 抑制末级槽，保存重开后恢复。核对几何片数和被覆盖的指派。 | [E07BB 实录与复测](p0-e07bb/verification.md) · 同组往返、方向及抑制冲突已验，双端待核 |
 | A101 | P1 [草图与部件模块](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtsketcher.htm) | 连续重选支承面和定向边，核对原草图、截面覆盖和材料方向。 | [E07BC 实录与复测](p0-e07bc/verification.md) · 平移和垂直换面已验，双端待核 |
 | A102 | P1 [材料方向指派](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 比较全局与局部参考向量，预览并确认附加角，换面后复查。 | [E07BD 实录与复测](p0-e07bd/verification.md) · 生成草图坐标系与轴 3 已验，任意基准系及双端待核 |
+| A103 | P1 [壳面材料方向旋转和投影](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm) | 绕指定法向轴旋转后按循环顺序投影下一轴，核对右手系和关键字。 | [E07BE 实录与复测](p0-e07be/verification.md) · 水平及倾斜平面全局轴已验，曲面、其他基准系及双端待核 |
 
 ## 后续核验范围
 

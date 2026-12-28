@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07bd/E07BD.mp4">E07BD　旋转壳的全局方向与草图方向</a><small><a href="p0-e07bd/index.html" aria-label="E07BD 分章播放">分章播放</a></small></span><span><a href="p0-e07bc/E07BC.mp4">E07BC　连续重选旋转壳与三道槽的支承面</a><small><a href="p0-e07bc/index.html" aria-label="E07BC 分章播放">分章播放</a></small></span><span><a href="p0-e07bb/E07BB.mp4">E07BB　抑制与恢复切槽时的壳片合并和再分割</a><small><a href="p0-e07bb/index.html" aria-label="E07BB 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07be/E07BE.mp4">E07BE　壳面法向轴与材料方向投影</a><small><a href="p0-e07be/index.html" aria-label="E07BE 分章播放">分章播放</a></small></span><span><a href="p0-e07bd/E07BD.mp4">E07BD　旋转壳的全局方向与草图方向</a><small><a href="p0-e07bd/index.html" aria-label="E07BD 分章播放">分章播放</a></small></span><span><a href="p0-e07bc/E07BC.mp4">E07BC　连续重选旋转壳与三道槽的支承面</a><small><a href="p0-e07bc/index.html" aria-label="E07BC 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -936,6 +936,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07bd/verification.md">E07BD 材料方向</a> 给薄、厚壳分别设置全局与草图参考方向，输入 (3,4,0)，附加 15°，从顶面换到右侧面。参见 <a href="p0-e07bd/index.html#E07BD-01">00:00.00～01:29.90</a>。</td>
 <td>Windows 重开后核对全局 (0.6,0.8,0)、局部转为 (0,0.8,−0.6) 和三个方向块。Abaqus 记录所选基准系、法向轴、旋转与换面后的表现。</td>
 </tr>
+<tr>
+<td>178</td>
+<td>按 <a href="p0-e07be/verification.md">E07BE 壳面法向轴</a> 在水平壳上试选切向轴并改为轴 3。在斜壳上选轴 1、2、3，角度分别为 30°、−30°、30°。参见 <a href="p0-e07be/index.html#E07BE-01">00:00.00～01:02.65</a>。</td>
+<td>Windows 对照确认框、MCP、三份工程及关键字。Abaqus 记录法向轴选择、无效提示、投影方向和导出结果。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -952,7 +957,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～177 逐行复制</td>
+<td>01～178 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1520,7 +1525,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07bc/E07BC.mp4">整片播放</a>　<a href="p0-e07bc/timeline.json">时间索引</a></small></article><article><span>E07BD</span><h2>旋转壳的全局方向与草图方向</h2>
         <small>1 章　·　18 段　·　约 01:30</small>
         <p>同一斜向量分别按部件和草图坐标输入，转到侧面后检查三个材料方向、附加角度和 MCP 回读。</p><a href="p0-e07bd/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07bd/E07BD.mp4">整片播放</a>　<a href="p0-e07bd/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07bd/E07BD.mp4">整片播放</a>　<a href="p0-e07bd/timeline.json">时间索引</a></small></article><article><span>E07BE</span><h2>壳面法向轴与材料方向投影</h2>
+        <small>1 章　·　14 段　·　约 01:03</small>
+        <p>水平壳排除切向轴。斜壳轮换三条轴，逐次核对正负角度、投影方向、关键字和纯壳 MCP 回读。</p><a href="p0-e07be/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07be/E07BE.mp4">整片播放</a>　<a href="p0-e07be/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2558,6 +2566,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07bd/index.html">E07BD 实录</a> · <a href="p0-e07bd/verification.md">复测</a></td>
 <td>顶面转至右侧面，比较全局参考向量与绑定草图的斜向量。核对附加角、关键字和 MCP 面查询。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07be/index.html">E07BE 实录</a> · <a href="p0-e07be/verification.md">复测</a></td>
+<td>选择法向轴 1、2、3，核对水平和倾斜平面上的旋转与投影。MCP 可查询纯壳，确认框、关键字、保存与重开均已验。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2631,7 +2644,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、任意斜面和基准系、法向轴选择与空间变化角度、跨面组及局部无重叠壳片的属性迁移、多部件共享截面重建、旧网格补建与异源模型的截面继承、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、任意斜面重选和基准系、草图基三轴与曲面投影复核、空间变化角度、跨面组及局部无重叠壳片的属性迁移、多部件共享截面重建、旧网格补建与异源模型的截面继承、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -3259,6 +3272,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm">材料方向指派</a></td>
 <td>比较全局与局部参考向量，预览并确认附加角，换面后复查。</td>
 <td><a href="p0-e07bd/verification.md">E07BD 实录与复测</a> · 生成草图坐标系与轴 3 已验，任意基准系及双端待核</td>
+</tr>
+<tr>
+<td>A103</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm">壳面材料方向旋转和投影</a></td>
+<td>绕指定法向轴旋转后按循环顺序投影下一轴，核对右手系和关键字。</td>
+<td><a href="p0-e07be/verification.md">E07BE 实录与复测</a> · 水平及倾斜平面全局轴已验，曲面、其他基准系及双端待核</td>
 </tr>
 </tbody>
 </table>

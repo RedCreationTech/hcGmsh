@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BE · 壳面法向轴、旋转投影和纯壳面查询 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BE</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BE · 壳面法向轴、旋转投影和纯壳面查询</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BE.mp4", "sha256": "e37404fd395526fb856ea11924cb3966fa450482959baed2457469b3bcd53c20", "groups": [{"id": "normal", "title": "法向轴", "start": 0.0}], "rows": [{"id": "E07BE-01", "group": "normal", "title": "水平壳选择全局坐标系，核对默认法向轴三", "start": 0.0, "end": 2.4}, {"id": "E07BE-02", "group": "normal", "title": "误选切向的轴一，检查提示与原有指派", "start": 2.4, "end": 4.9}, {"id": "E07BE-03", "group": "normal", "title": "改回轴三，旋转三十度后检查第一方向", "start": 4.9, "end": 9.7}, {"id": "E07BE-04", "group": "normal", "title": "预览水平壳的坐标基、轴三和三十度", "start": 9.7, "end": 12.1}, {"id": "E07BE-05", "group": "normal", "title": "载入斜壳测试件，法向三个分量相同", "start": 12.1, "end": 17.0}, {"id": "E07BE-06", "group": "normal", "title": "选择轴 1，旋转 30 度后投影轴 2", "start": 17.0, "end": 23.8}, {"id": "E07BE-07", "group": "normal", "title": "检查方向关键字的原始坐标基和法向轴 1", "start": 23.8, "end": 27.5}, {"id": "E07BE-08", "group": "normal", "title": "选择轴 2，旋转 -30 度后投影轴 3", "start": 27.5, "end": 34.2}, {"id": "E07BE-09", "group": "normal", "title": "检查方向关键字的原始坐标基和法向轴 2", "start": 34.2, "end": 38.0}, {"id": "E07BE-10", "group": "normal", "title": "选择轴 3，旋转 30 度后投影轴 1", "start": 38.0, "end": 44.8}, {"id": "E07BE-11", "group": "normal", "title": "检查方向关键字的原始坐标基和法向轴 3", "start": 44.8, "end": 48.5}, {"id": "E07BE-12", "group": "normal", "title": "切换到指定参考向量，清除原法向轴选择", "start": 48.5, "end": 53.15}, {"id": "E07BE-13", "group": "normal", "title": "再试轴一，取消预览，保留已确认的向量", "start": 53.15, "end": 58.7}, {"id": "E07BE-14", "group": "normal", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 58.7, "end": 62.65}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "4ef8aeb3ef6749b82a158e07fd34f432cfb16737b8028dd54b7ea271d5e399a5", "cues": [[0.1, 1.35, "全局坐标系"], [2.5, 3.79, "拒绝切向轴"], [5.0, 6.78, "绕轴三旋转三十度"], [9.8, 10.9, "核对轴三"], [12.2, 13.59, "载入倾斜壳面"], [17.1, 19.17, "绕轴一旋转，投影轴二"], [23.9, 25.44, "核对轴一和角度"], [27.6, 29.93, "轴二负转三十度，投影轴三"], [34.3, 36.02, "核对轴二和负角度"], [38.1, 40.27, "绕轴三旋转，投影轴一"], [44.9, 46.45, "核对轴三和角度"], [48.6, 49.95, "改用参考向量"], [53.25, 55.19, "取消预览，保留向量"], [58.8, 60.18, "检查只读接口"]], "supporting": {}}}, docs={"normal": "<h1 id=\"e07be--壳面法向轴旋转投影和纯壳面查询\">E07BE · 壳面法向轴、旋转投影和纯壳面查询<\/h1>\n<p><a href=\"index.html\">14 步实录<\/a> · <a href=\"checks.txt\">自测回执<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a><\/p>\n<p>测试从已指派 Skin 均质壳截面的水平矩形开始，长宽 100 × 60 mm。第二张矩形由测试程序绕过中心的 (−1,1,0) 方向旋转约 54.736°，法向为 (1,1,1)/√3。两张壳属于独立部件。斜壳是预制测试件，视频没有演示手工旋转部件。<\/p>\n<h2 id=\"逐步验收\">逐步验收<\/h2>\n<table>\n<thead>\n<tr>\n<th>实录<\/th>\n<th>操作<\/th>\n<th>预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BE-01\">01～02<\/a><\/td>\n<td>在属性模块指派材料方向，按集选择水平壳，使用全局坐标系。把默认轴 3 改成轴 1 后继续。<\/td>\n<td>轴 1 平行于该面，出现法向不合适的提示。版本不变，编辑器保留。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-03\">03～04<\/a><\/td>\n<td>选择轴 3，设置附加旋转 30°。预览面中心的 1、2 方向并确认，查看属性关键字。<\/td>\n<td>材料 1 方向为 (0.8660,0.5000,0.0000)。原始基向量不预先旋转，角度单独写入。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-05\">05<\/a><\/td>\n<td>给新载入的斜壳指派 Skin。<\/td>\n<td>斜壳面积 6000 mm²，法向三个分量相同，未沿用水平壳的方向。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-06\">06～07<\/a><\/td>\n<td>选轴 1、30°，继续、确认并预览关键字。<\/td>\n<td>绕 X 轴旋转 Y，投影到斜壳。保存重开后读回 1 和 30。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-08\">08～09<\/a><\/td>\n<td>重进时检查回显，改轴 2、−30°。<\/td>\n<td>绕 Y 轴负向旋转 Z。重开后保留负号。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-10\">10～11<\/a><\/td>\n<td>改轴 3、30°。<\/td>\n<td>绕 Z 轴旋转 X。三次重开，水平壳保持轴 3 和 30°。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-12\">12～13<\/a><\/td>\n<td>选指定参考向量，输入 (1,1,0)，确认。再改成坐标系轴，试选轴 1，在预览时取消。<\/td>\n<td>切换到向量时清除原法向轴编号。取消后仍保留向量，MCP 面记录和版本均未改变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BE-14\">14<\/a><\/td>\n<td>启动独立 MCP 只读自测。<\/td>\n<td>会话、对象数、版本与当前桌面一致。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"独立判据\">独立判据<\/h2>\n<p>以单位法向 n 和附加旋转后的待投影轴 r 计算。用 n × r 归一化得到材料 2 方向，再用材料 2 方向叉乘 n 得到材料 1 方向。此方法与软件先求投影再取叉积的路径可相互校验。<\/p>\n<table>\n<thead>\n<tr>\n<th>斜壳法向轴和角度<\/th>\n<th>r<\/th>\n<th>材料 1 方向（部件坐标）<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>1，30°<\/td>\n<td>(0, √3/2, 1/2)<\/td>\n<td>(−0.7406218, 0.6679844, 0.0726374)<\/td>\n<\/tr>\n<tr>\n<td>2，−30°<\/td>\n<td>(−1/2, 0, √3/2)<\/td>\n<td>(−0.6363806, −0.1248276, 0.7612082)<\/td>\n<\/tr>\n<tr>\n<td>3，30°<\/td>\n<td>(√3/2, 1/2, 0)<\/td>\n<td>(0.6679844, 0.0726374, −0.7406218)<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>查看 <code>*ORIENTATION<\/code> 的两行数据。全局直角坐标系首行始终为 <code>1, 0, 0, 0, 1, 0<\/code>，下一行才是法向轴编号与角度。预览是属性片段，需匹配同名 ELSET。没有提交求解。<\/p>\n<h2 id=\"mcp-复核\">MCP 复核<\/h2>\n<p>先用 <code>cae_session_get<\/code> 确认工程，按部件 ID 调用 <code>cae_part_faces<\/code>。纯壳面有独立的 <code>shell_region<\/code>，<code>cell_groups<\/code> 为空。按坐标系轴定义时，<code>material_normal_axis<\/code> 是选中的法向轴，<code>material_axis<\/code> 是旋转前的下一轴。对平面，<code>material_direction_1<\/code>、<code>material_direction_2<\/code> 是旋转并投影后的单位方向。曲面不能用单一投影值代表整片。另用 <code>cae_model_read<\/code> 对照同一壳片的 <code>material_normal_axes<\/code>、<code>material_angles<\/code> 和 <code>material_axes<\/code>。<\/p>\n<h2 id=\"windows-和-abaqus-对照\">Windows 和 Abaqus 对照<\/h2>\n<p>在 Windows 解压目录另开 PowerShell，按实际验收包位置修改首行。使用 Python 3 标准库。结束后关闭窗口。<\/p>\n<pre class=\"powershell\"><code>$review = &#39;D:\\GMP-ISE-Review&#39;\n$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;part_ui_e07_shell_normal&#39;,&#39;part_ui_e07_shell_frame&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = $case\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n  if ($case -eq &#39;part_ui_e07_shell_normal&#39;) {\n    python (Join-Path $review &#39;tests/verify_shell_normals.py&#39;) $env:GMP_SCREENSHOT_DIR\n    if ($LASTEXITCODE -ne 0) { throw &#39;壳面方向核对失败&#39; }\n  }\n  Get-ChildItem $env:GMP_SCREENSHOT_DIR\n}<\/code><\/pre>\n<p>脚本读取巡览输出目录下的 normal1～3.gmp.yaml、Flat 与 Slope1～3 的 INP 片段和同名 JSON 面记录。用例还会自动检查确认框的两条方向与 MCP 数值保留四位小数后是否一致。第二项复验上一轮的全局和草图向量随支承面变化的行为。<\/p>\n<p>按 E01 第 178 项，在 Abaqus/CAE 的 Property 模块用 Assign → Material Orientation 对照<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm\">指派流程<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm\">旋转与投影规则<\/a>和 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-orientation.htm\">ORIENTATION 数据行<\/a>。保持面法向同向，分别记录轴选项、箭头方向、角度、导出的坐标基，以及平行轴时实际出现的提示。<\/p>\n<p>本轮通过范围为 macOS 上两种平面壳的全局直角坐标轴与上一轮旋转壳向量回归。未验证 Abaqus 和 Windows 实机、旋转壳草图基下的三轴组合、任意基准系、空间变化角度及求解器逐单元场值。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

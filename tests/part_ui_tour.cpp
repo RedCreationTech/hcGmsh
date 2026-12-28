@@ -93,12 +93,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto sketches = find_root_item("Sketches");
   const bool shellHistory = batchB == 40;
   const bool shellMerge = batchB == 41;
+  const bool shellNormal = batchB == 44;
+  const bool properties = batchB == 13 || shellNormal;
   const bool shellFrame = batchB == 43;
   const bool shellSupport = batchB == 42 || shellFrame;
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
-  bool record = !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
+  QString clip = dir + (shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -284,7 +286,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -349,7 +351,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     wait(1450);
     button("caeClose");
   };
-  if (batchB >= 8 && batchB != 13)
+  if (batchB >= 8 && !properties)
     mark("创建实体部件，进入内嵌草图");
   if (batchB == 4)
     mark("创建工字梁，准备验证特征依赖与重建");
@@ -2523,7 +2525,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         "part_ui_r04_reuse PASS save copy linked cancel regenerate reload MCP");
     return;
   }
-  if (batchB == 5 || batchB == 13) {
+  if (batchB == 5 || properties) {
     QTimer warningGuard;
     QString unexpected;
     connect(&warningGuard, &QTimer::timeout, this, [&] {
@@ -2597,7 +2599,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             radio("Extrude")->click();
           } else {
             radio(choice)->click();
-            if (batchB == 13)
+            if (properties)
               radio("Planar")->click();
           }
         }
@@ -2630,7 +2632,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "part dialog options " + choice);
       wait(700);
     };
-    if (batchB == 13) {
+    if (properties) {
       auto prior = property("profileDirectory");
       setProperty("profileDirectory", dir);
       auto restore =
@@ -2814,9 +2816,242 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       mark("创建均质壳并从集选择面，核对厚度、塑性和热参数关键字");
       section("Skin", 1, 0, "2.5");
       assign("Skin");
+      if (shellNormal) {
+        record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+        if (record) {
+          vertical_split_->setSizes({height() - 110, 80});
+          main_split_->setSizes({246, width() - 246, 0});
+          recordTourWindow(this, recorder, clock, pointer, clip);
+        }
+        const auto flatId = key(shellPart());
+        auto page = [&](QString id) {
+          auto state = native_model_rpc("cae_session_get", {});
+          const auto rev = model_session_.revision();
+          auto result = native_model_rpc(
+              "cae_part_faces", {{"session_id", state["session_id"]},
+                                 {"project_uuid", state["project_uuid"]},
+                                 {"part_id", id},
+                                 {"limit", 1}});
+          check(result["ok"].toBool() && result["face_count"].toInt() == 1 &&
+                    result["shell_face_count"].toInt() == 1 &&
+                    result["cell_groups"].toArray().isEmpty() &&
+                    !result.contains("next_offset") &&
+                    std::abs(result["shell_area"].toDouble() - 6000.) < 1e-5 &&
+                    rev == model_session_.revision(),
+                "pure shell MCP " +
+                    QString::fromUtf8(QJsonDocument(result).toJson()));
+          return result["faces"].toArray().first().toObject();
+        };
+        auto openDirection = [&] {
+          button("materialOrientation");
+          set();
+          check(combo("materialCsys")->currentIndex() == 0 &&
+                    combo("materialDefinition")->currentIndex() == 0,
+                "expected global coordinate system");
+        };
+        QString confirmation;
+        auto inspect = [&](QString id, int a, int degrees, bool flat) {
+          const auto face = page(id);
+          const auto group = face["shell_region"].toString();
+          auto part = rpcFields("Parts", id);
+          check(!group.isEmpty() && group == face["shell_group"] &&
+                    !face["effective_section_id"].toString().isEmpty() &&
+                    part["material_normal_axes"].toObject()[group].toInt() ==
+                        a &&
+                    face["material_normal_axis"].toInt() == a &&
+                    face["material_angle"].toDouble() == degrees,
+                "MCP normal axis");
+          const auto n = face["normal"].toArray();
+          auto one = face["material_direction_1"].toArray();
+          auto two = face["material_direction_2"].toArray();
+          auto base = face["material_axis"].toArray();
+          check(n.size() == 3 && one.size() == 3 && two.size() == 3 &&
+                    base.size() == 3,
+                "missing directions");
+          // Build the expected vector directly in part coordinates.
+          double v[3] = {};
+          v[a % 3] = std::cos(degrees * M_PI / 180.);
+          v[(a + 1) % 3] = std::sin(degrees * M_PI / 180.);
+          double projection = 0., len = 0.;
+          for (int j = 0; j < 3; ++j) {
+            check(std::abs(n[j].toDouble() -
+                           (flat ? double(j == 2) : 1. / std::sqrt(3.))) <
+                          1e-7 &&
+                      base[j].toDouble() == double(j == a % 3),
+                  "unexpected frame or surface normal");
+            projection += v[j] * n[j].toDouble();
+          }
+          for (int j = 0; j < 3; ++j) {
+            v[j] -= projection * n[j].toDouble();
+            len += v[j] * v[j];
+          }
+          for (int j = 0; j < 3; ++j) {
+            int k = (j + 1) % 3, l = (j + 2) % 3;
+            check(std::abs(one[j].toDouble() - v[j] / std::sqrt(len)) < 1e-7 &&
+                      std::abs(two[j].toDouble() - (n[k].toDouble() * v[l] -
+                                                    n[l].toDouble() * v[k]) /
+                                                       std::sqrt(len)) < 1e-7,
+                  "projection or handedness");
+          }
+          const auto label =
+              flat ? QString("Flat") : "Slope" + QString::number(a);
+          QFile file(dir + "/" + label + ".json");
+          auto bytes = QJsonDocument(face).toJson();
+          check(file.open(QIODevice::WriteOnly) &&
+                    file.write(bytes) == bytes.size(),
+                "MCP capture");
+          if (!confirmation.isEmpty()) {
+            for (const auto &vector : {one, two}) {
+              QStringList components;
+              for (auto x : vector)
+                components << QString::number(x.toDouble(), 'f', 4);
+              check(confirmation.contains("(" + components.join(", ") + ")"),
+                    "confirmation differs from MCP " + confirmation);
+            }
+            confirmation.clear();
+          }
+          qInfo("E07BE PASS axis %d angle %d, shell area 6000, direction 1 "
+                "(%.7f, %.7f, %.7f), right handed",
+                a, degrees, one[0].toDouble(), one[1].toDouble(),
+                one[2].toDouble());
+        };
+        auto apply = [&](int a, int degrees) {
+          button("materialNormal" + QString::number(a));
+          qobject_cast<QDoubleSpinBox *>(widget("materialAngle"))
+              ->setValue(degrees);
+          wait(1300);
+          button("directionOk");
+          confirmation =
+              qobject_cast<QLabel *>(widget("materialProjection"))->text();
+          check(confirmation.contains("部件坐标") &&
+                    confirmation.count('(') == 2,
+                "no confirmation values");
+          wait(2200);
+          button("directionConfirm");
+        };
+        mark("水平壳选择全局坐标系，核对默认法向轴三");
+        openDirection();
+        auto checked = [&](int a) {
+          return qobject_cast<QRadioButton *>(
+                     widget("materialNormal" + QString::number(a)))
+              ->isChecked();
+        };
+        check(checked(3), "initial normal");
+        auto rev = model_session_.revision();
+        mark("误选切向的轴一，检查提示与原有指派");
+        button("materialNormal1");
+        button("directionOk");
+        wait(1600);
+        check(findChild<QLabel *>("operationHint")->text().contains("法向轴") &&
+                  rev == model_session_.revision() &&
+                  !rpcFields("Parts", flatId).contains("material_normal_axes"),
+              "invalid normal committed");
+        mark("改回轴三，旋转三十度后检查第一方向");
+        apply(3, 30);
+        inspect(flatId, 3, 30, true);
+        mark("预览水平壳的坐标基、轴三和三十度");
+        preview("Flat",
+                {"*ORIENTATION, NAME=Ori_1\n1, 0, 0, 0, 1, 0\n3, 30\n"});
+        mark("载入斜壳测试件，法向三个分量相同");
+        module_tabs_->setCurrentIndex(1);
+        auto mesh = dir + "/tilt.msh", brep = dir + "/tilt.brep";
+        gmsh::model::getCurrent(previous);
+        gmsh::model::add("tilt");
+        auto tag = gmsh::model::occ::addRectangle(-50, -30, 0, 100, 60);
+        gmsh::model::occ::rotate({{2, tag}}, 0, 0, 0, -1, 1, 0,
+                                 std::acos(1. / std::sqrt(3.)));
+        gmsh::model::occ::synchronize();
+        gmsh::write(brep.toStdString());
+        gmsh::model::addPhysicalGroup(2, {tag}, -1, "Sloping");
+        gmsh::model::mesh::generate(2);
+        gmsh::write(mesh.toStdString());
+        gmsh::model::remove();
+        gmsh::model::setCurrent(previous);
+        ModelEdit sloping;
+        sloping.kind = "Parts";
+        sloping.name = "Slope";
+        sloping.params = {{"region_dim", 2},
+                          {"region_groups", "Sloping"},
+                          {"base_shape", "Shell"},
+                          {"mesh", mesh},
+                          {"brep", brep}};
+        check(apply_model_edits({sloping}, ModelSession::Draft).ok,
+              "sloping shell");
+        model_tree_adapter_->project_document();
+        refresh_part_tree();
+        auto focusSlope = [&] {
+          auto row = find_root_item("Parts")->child(1);
+          model_tree_->setCurrentItem(row);
+          module_tabs_->setCurrentIndex(2);
+          wait(1000);
+          return key(row);
+        };
+        const auto slopeId = focusSlope();
+        assign("Skin");
+        for (int a : {1, 2, 3}) {
+          const int degrees = a == 2 ? -30 : 30;
+          mark(QString("选择轴 %1，旋转 %2 度后投影轴 %3")
+                   .arg(a)
+                   .arg(degrees)
+                   .arg(a % 3 + 1));
+          openDirection();
+          check(checked(a == 1 ? 3 : a - 1), "reopen axis");
+          apply(a, degrees);
+          inspect(slopeId, a, degrees, false);
+          mark(QString("检查方向关键字的原始坐标基和法向轴 %1").arg(a));
+          preview(
+              "Slope" + QString::number(a),
+              {QString("*ORIENTATION, NAME=Ori_1\n1, 0, 0, 0, 1, 0\n%1, %2\n")
+                   .arg(a)
+                   .arg(degrees)});
+          auto path = dir + "/normal" + QString::number(a) + ".gmp.yaml";
+          check(save_project(path) && load_project(path) &&
+                    focusSlope() == slopeId,
+                "axis reload");
+          inspect(slopeId, a, degrees, false);
+          inspect(flatId, 3, 30, true);
+        }
+        mark("切换到指定参考向量，清除原法向轴选择");
+        openDirection();
+        select("materialDefinition", 1);
+        field("beamDirection", "1,1,0");
+        button("directionOk");
+        wait(1200);
+        button("directionConfirm");
+        auto face = page(slopeId);
+        check(!face.contains("material_normal_axis") &&
+                  !face.contains("material_direction_1") &&
+                  !rpcFields("Parts", slopeId)["material_normal_axes"]
+                       .toObject()
+                       .contains("Sloping"),
+              "stale axis after vector assignment");
+        mark("再试轴一，取消预览，保留已确认的向量");
+        rev = model_session_.revision();
+        button("materialOrientation");
+        set();
+        check(combo("materialDefinition")->currentIndex() == 1,
+              "vector mode lost");
+        select("materialDefinition", 0);
+        button("materialNormal1");
+        button("directionOk");
+        wait(1200);
+        qobject_cast<QDialog *>(widget("materialProjection")->window())
+            ->reject();
+        wait(900);
+        check(rev == model_session_.revision() && page(slopeId) == face,
+              "cancelled preview changed material orientation");
+        qInfo("E07BE PASS preview matches MCP, cancel preserves vector and "
+              "revision");
+        qInfo("E07BE PASS reject tangent, preserve flat, three inclined "
+              "normals, reload and reset");
+        mcpCheck();
+        qInfo("part_ui_e07_shell_normal PASS");
+        return;
+      }
       mark("指派 → 材料方向，拒绝面法线后输入平面内对角线，预览并确认");
       button("materialOrientation");
       set();
+      select("materialDefinition", 1);
       field("beamDirection", "0,0,1");
       button("directionOk");
       check(findChild<QLabel *>("operationHint")->text().contains("面法向"),
@@ -3024,6 +3259,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       mark("圆柱壳拒绝与局部法向平行的参考向量，改用轴向并附加旋转 25°");
       button("materialOrientation");
       set();
+      select("materialDefinition", 1);
       field("beamDirection", "0,1,0");
       button("directionOk");
       check(findChild<QLabel *>("operationHint")->text().contains("面法向"),
@@ -8687,6 +8923,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       wait(500);
                       pick(r, 3.2, 60. + r);
                       doneTool();
+                      choice("materialDefinition", 1);
                       field("beamDirection", "0,1,0");
                       number("materialAngle", angle);
                       button("directionOk");
@@ -9025,6 +9262,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           wait(500);
                           pick(r, linked ? 3.2 : 0., 60. + r);
                           doneTool();
+                          choice("materialDefinition", 1);
                           choice("materialCsys", linked ? 1 : 0);
                           field("beamDirection", "3,4,0");
                           number("materialAngle", 15);

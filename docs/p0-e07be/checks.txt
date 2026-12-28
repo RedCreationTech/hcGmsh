@@ -1,0 +1,55 @@
+part_ui_e07_shell_normal
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+E07BE PASS axis 3 angle 30, shell area 6000, direction 1 (0.8660254, 0.5000000, 0.0000000), right handed
+E07BE PASS axis 1 angle 30, shell area 6000, direction 1 (-0.7406218, 0.6679844, 0.0726374), right handed
+E07BE PASS axis 1 angle 30, shell area 6000, direction 1 (-0.7406218, 0.6679844, 0.0726374), right handed
+E07BE PASS axis 3 angle 30, shell area 6000, direction 1 (0.8660254, 0.5000000, 0.0000000), right handed
+E07BE PASS axis 2 angle -30, shell area 6000, direction 1 (-0.6363806, -0.1248276, 0.7612082), right handed
+E07BE PASS axis 2 angle -30, shell area 6000, direction 1 (-0.6363806, -0.1248276, 0.7612082), right handed
+E07BE PASS axis 3 angle 30, shell area 6000, direction 1 (0.8660254, 0.5000000, 0.0000000), right handed
+E07BE PASS axis 3 angle 30, shell area 6000, direction 1 (0.6679844, 0.0726374, -0.7406218), right handed
+E07BE PASS axis 3 angle 30, shell area 6000, direction 1 (0.6679844, 0.0726374, -0.7406218), right handed
+E07BE PASS axis 3 angle 30, shell area 6000, direction 1 (0.8660254, 0.5000000, 0.0000000), right handed
+E07BE PASS preview matches MCP, cancel preserves vector and revision
+E07BE PASS reject tangent, preserve flat, three inclined normals, reload and reset
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 13
+part_ui_e07_shell_normal PASS
+E07BE PASS stdio 2025-03-26 54 tools
+E07BE PASS axis on draw, edit and revolve
+E07BE PASS construction_line on draw and axis_entity_id on revolve
+E07BE PASS keep_changes_for advertises failure details and exact IDs
+E07BE PASS machining parent IDs advertised
+E07BE PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BE PASS pitch, flip_pitch, normal_to_path optional
+E07BE PASS optional shape Solid/Shell
+E07BE PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BE PASS mixed face groups and shell area advertised
+E07BE PASS optional allow_shell_split and shell_face_count
+E07BE PASS stdio face identity, effective section and change map advertised
+E07BE PASS stdio regeneration shell region list and migration map advertised
+E07BE PASS shell conflict rule advertised
+E07BE PASS reference axis, additional rotation and linked feature advertised
+E07BE PASS pure shell query, normal and projected directions advertised
+E07BD PASS MCP four regions, global (.6,.8,0), local resolved (.6,.8,0), 15 degrees
+E07BD PASS MCP four regions, global (.6,.8,0), local resolved (.6,.8,0), 15 degrees
+E07BD PASS MCP four regions, global (.6,.8,0), local resolved (0,.8,-.6), 15 degrees
+E07BD PASS MCP four regions, global (.6,.8,0), local resolved (0,.8,-.6), 15 degrees
+E07BD PASS reload and three ORIENTATION keywords
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 22
+part_ui_e07_shell_frame PASS
+E07BE PASS Flat axis 3 angle 30 YAML, INP and MCP projections
+E07BE PASS Slope1 axis 1 angle 30 YAML, INP and MCP projections
+E07BE PASS Flat axis 3 angle 30 YAML, INP and MCP projections
+E07BE PASS Slope2 axis 2 angle -30 YAML, INP and MCP projections
+E07BE PASS Flat axis 3 angle 30 YAML, INP and MCP projections
+E07BE PASS Slope3 axis 3 angle 30 YAML, INP and MCP projections
+E07BE PASS rejected altered material_normal_axis
+E07BE PASS rejected altered material_angle
+E07BE PASS rejected altered material_direction_1
+E07BE PASS rejected altered material_direction_2
+E07BE PASS rejected altered material_axis
+E07BE PASS rejected altered Slope2.inp
+E07BE PASS rejected altered Slope3.inp
+E07BE PASS rejected altered normal1.gmp.yaml

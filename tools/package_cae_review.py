@@ -202,6 +202,7 @@ VOLUMES = [
     ("p0-e07bb", "E07BB", "抑制与恢复切槽时的壳片合并和再分割", "核对指派和角度冲突、四片合为三片、恢复四片及原指派。独立 MCP 进程另验缺口和贯通槽之间的转换。"),
     ("p0-e07bc", "E07BC", "连续重选旋转壳与三道槽的支承面", "先改到升高后的顶面，再转到右侧面。核对取消、逐步修复、一次提交及跨平面截面迁移。"),
     ("p0-e07bd", "E07BD", "旋转壳的全局方向与草图方向", "同一斜向量分别按部件和草图坐标输入，转到侧面后检查三个材料方向、附加角度和 MCP 回读。"),
+    ("p0-e07be", "E07BE", "壳面法向轴与材料方向投影", "水平壳排除切向轴。斜壳轮换三条轴，逐次核对正负角度、投影方向、关键字和纯壳 MCP 回读。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -353,6 +354,7 @@ def build():
                   DOCS / "p0-e07w/xy-legend.txt", ROOT / "tests/verify_xy_legend.py",
                   DOCS / "p0-e07x/xy-curves.csv", ROOT / "tests/verify_xy_curves.py",
                   ROOT / "tests/verify_shell_sections.py",
+                  ROOT / "tests/verify_shell_normals.py",
                   ROOT / "tests/verify_surface_sides.py",
                   ROOT / "tests/verify_mirror_sides.py",
                   ROOT / "tests/verify_mixed_sides.py",
