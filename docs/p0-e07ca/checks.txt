@@ -1,0 +1,50 @@
+part_ui_e07_ply_csys
+E07CA PASS base axis, named ply, reference isolation, invalid points, integration guard, mirror, reversal, reopen, reimport
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 0
+part_ui_e07_ply_csys PASS
+E07CA PASS stdio 2025-03-26 54 tools
+E07CA PASS axis on draw, edit and revolve
+E07CA PASS construction_line on draw and axis_entity_id on revolve
+E07CA PASS keep_changes_for advertises failure details and exact IDs
+E07CA PASS machining parent IDs advertised
+E07CA PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07CA PASS pitch, flip_pitch, normal_to_path optional
+E07CA PASS optional shape Solid/Shell
+E07CA PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07CA PASS mixed face groups and shell area advertised
+E07CA PASS optional allow_shell_split and shell_face_count
+E07CA PASS stdio face identity, effective section and change map advertised
+E07CA PASS stdio regeneration shell region list and migration map advertised
+E07CA PASS shell conflict rule advertised
+E07CA PASS reference axis, additional rotation and linked feature advertised
+E07CA PASS pure shell query, normal and projected directions advertised
+E07CA PASS curved shell reference samples, local axes and material_error advertised
+E07CA PASS cell orientation, datum, rotation and material diagnostics advertised
+E07CA PASS three datum system types and defining axes advertised
+E07CA PASS optional material_probe accepts 1 to 32 triples on read only
+E07CA PASS shell datum link, system and varying reference axes advertised
+E07CA PASS face-level polar contacts and segment endpoints advertised
+E07CA PASS effective shell normal and original geometry advertised
+E07CA PASS orphan shell metadata advertised
+E07CA PASS M3D membrane metadata advertised
+E07CA PASS mixed surfaces and solids metadata advertised
+E07CA PASS section fields and source units advertised
+E07CA PASS composite shell metadata advertised
+E07CA PASS preintegration metadata advertised
+E07CA PASS nodal thickness metadata advertised
+E07CA PASS element thickness metadata advertised
+E07CA PASS ply-specific thickness metadata advertised
+E07CA PASS ply rotation metadata advertised
+E07CA PASS named orientation metadata advertised
+E07CA Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":3,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[1,1,0,-1,1,0,0,0,0],"rotation":15,"system":"RECTANGULAR"},"thickness":0.25},{"angle":45,"integration_points":3,"material":"Foil","name":"Inner","thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CA Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":2,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[1,1,0,-1,1,0,0,0,0],"rotation":15,"system":"RECTANGULAR"},"thickness":0.25},{"angle":-20,"integration_points":2,"material":"Foil","name":"Inner","orientation":{"name":"Weft","normal_axis":2,"points":[11,1,0,10,1,1,10,1,0],"rotation":-20,"system":"RECTANGULAR"},"thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CA prompt 选择要反向的壳与膜单元 · 已选 1 · 编号 21 · 中键完成
+E07CA MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07CA MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07CA Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":2,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[1,1,0,-1,1,0,0,0,0],"rotation":15,"system":"RECTANGULAR"},"thickness":0.25},{"angle":-20,"integration_points":2,"material":"Foil","name":"Inner","orientation":{"name":"Weft","normal_axis":2,"points":[11,1,0,10,1,1,10,1,0],"rotation":-20,"system":"RECTANGULAR"},"thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07CA reimport changed.inp · 27 个节点 · 1 个体单元 · 4 个壳与膜单元 · S4/S8R/M3D4/C3D8/M3D3 · 1 个未指派
+E07CA Sections QJsonObject({"block":"SKIN","cae_section":true,"layup":"Shield","orientation":{"name":"Panel","normal_axis":3,"points":[1,0,0,0,1,0,0,0,0],"rotation":5,"system":"RECTANGULAR"},"plies":[{"angle":15,"integration_points":2,"material":"Alloy","name":"Outer","orientation":{"name":"Warp","normal_axis":3,"points":[1,1,0,-1,1,0,0,0,0],"rotation":15,"system":"RECTANGULAR"},"thickness":0.25},{"angle":-20,"integration_points":2,"material":"Foil","name":"Inner","orientation":{"name":"Weft","normal_axis":2,"points":[11,1,0,10,1,1,10,1,0],"rotation":-20,"system":"RECTANGULAR"},"thickness":0.5},{"angle":-45,"integration_points":4,"material":"Alloy","name":"Bond","thickness":0.125}],"section_integration":"GAUSS","symmetric":true,"thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+2: E07CA PASS named frames, origin, reference and ply override, deduplication, invalid basis, conflicting cards and roundtrip
+100% tests passed out of 1

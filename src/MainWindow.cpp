@@ -22411,6 +22411,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"part_ui_e07_layer_pick", [this, dir] { run_part_ui_contract(false, dir, 66); }, this});
   steps.append({"part_ui_e07_layer_drag", [this, dir] { run_part_ui_contract(false, dir, 67); }, this});
   steps.append({"part_ui_e07_narrow_pick", [this, dir] { run_part_ui_contract(false, dir, 68); }, this});
+  steps.append({"part_ui_e07_ply_csys", [this, dir] { run_part_ui_contract(false, dir, 77); }, this});
   steps.append({"part_ui_e07_ply_rotation", [this, dir] { run_part_ui_contract(false, dir, 76); }, this});
   steps.append({"part_ui_e07_ply_thickness", [this, dir] { run_part_ui_contract(false, dir, 75); }, this});
   steps.append({"part_ui_e07_element_thickness", [this, dir] { run_part_ui_contract(false, dir, 74); }, this});

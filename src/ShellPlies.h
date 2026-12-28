@@ -4,6 +4,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantMap>
+#include <array>
 #include <cmath>
 
 namespace gmp::shell_plies {
@@ -106,6 +107,107 @@ inline QStringList materials(const QVariantMap &data) {
   }
   return result;
 }
+// A section orientation and a ply override are distinct references. Abaqus
+// uses a,b,c (origin last), not two basis vectors, for rectangular systems.
+using Frames = QMap<QString, QVariantMap>;
+inline QString frameName(const QVariantMap &v) {
+  return v.value("orientation").toMap().value("name").toString();
+}
+inline QString frameError(const QVariantMap &frame) {
+  if (!element_thickness::validName(frame.value("name").toString()))
+    return "请填写有效的坐标系名称";
+  if (frame.value("system") != "RECTANGULAR")
+    return "仅支持直角坐标系";
+  bool ok = false;
+  auto axis = frame.value("normal_axis").toString().toInt(&ok);
+  if (!ok || axis < 1 || axis > 3)
+    return "请选择法向轴 1、2 或 3";
+  if (!element_thickness::validScalar(frame.value("rotation"), true))
+    return "旋转角必须为有限数";
+  const auto values = frame.value("points").toList();
+  if (values.size() != 9)
+    return "请指定 A、B 和原点 C";
+  std::array<double, 9> points;
+  for (int i = 0; i < 9; ++i) {
+    points[i] = values.at(i).toDouble(&ok);
+    if (!ok || !std::isfinite(points[i]))
+      return "坐标必须为有限数";
+  }
+  for (int i : {0, 3}) {
+    for (int j = 0; j < 3; ++j)
+      points[i + j] -= points[6 + j];
+    const auto length = std::hypot(points[i], points[i + 1], points[i + 2]);
+    if (!std::isfinite(length) || length <= 0)
+      return "A、B 不能与原点 C 重合";
+    for (int j = 0; j < 3; ++j)
+      points[i + j] /= length;
+  }
+  const auto &v = points;
+  if (std::hypot(v[1] * v[5] - v[2] * v[4], v[2] * v[3] - v[0] * v[5],
+                 v[0] * v[4] - v[1] * v[3]) < 1e-12)
+    return "A、B 和原点 C 不能共线";
+  return {};
+}
+inline QString collectFrames(const QVariantMap &data, Frames &frames) {
+  if (!data.contains("plies"))
+    return {};
+  auto add = [&](const QVariantMap &row) -> QString {
+    if (!row.contains("orientation"))
+      return {};
+    const auto frame = row.value("orientation").toMap();
+    auto issue = frameError(frame);
+    if (!issue.isEmpty())
+      return issue;
+    auto key = frameName(row).toUpper();
+    if (frames.contains(key) && frames.value(key) != frame)
+      return "同名坐标系定义冲突 · " + key;
+    frames[key] = frame;
+    return {};
+  };
+  auto issue = add(data);
+  if (!issue.isEmpty())
+    return issue;
+  int i = 0;
+  for (auto row : data.value("plies").toList()) {
+    ++i;
+    auto ply = row.toMap();
+    if (!ply.contains("orientation"))
+      continue;
+    const auto prefix = QString("第 %1 层 · ").arg(i);
+    if (before(data))
+      return prefix + "分析前积分请使用铺层基准方向和相对角度";
+    if (ply.contains("element_angle"))
+      return prefix + "命名方向与角度分布不能同时使用";
+    issue = add(ply);
+    if (!issue.isEmpty())
+      return prefix + issue;
+    if (ply.value("angle").toDouble() !=
+        ply.value("orientation").toMap().value("rotation").toDouble())
+      return prefix + "旋转角与命名方向不一致";
+  }
+  return {};
+}
+inline QStringList frameCards(const Frames &frames,
+                              const element_thickness::Fields &scalars) {
+  QStringList result;
+  auto number = [](const QVariant &v) {
+    return QString::number(v.toDouble(), 'g', QLocale::FloatingPointShortest);
+  };
+  for (auto it = frames.cbegin(); it != frames.cend(); ++it) {
+    if (scalars.contains(it.key()))
+      throw std::runtime_error(("方向和分布重名 · " + it.key()).toStdString());
+    const auto &frame = it.value();
+    QStringList xyz;
+    for (const auto &x : frame.value("points").toList())
+      xyz << number(x);
+    result << "*Orientation, name=" + frame.value("name").toString() +
+                  ", system=RECTANGULAR"
+           << xyz.join(", ")
+           << frame.value("normal_axis").toString() + ", " +
+                  number(frame.value("rotation"));
+  }
+  return result;
+}
 inline QString validate(const QVariantMap &data, double &total) {
   const auto plies = data.value("plies").toList();
   const auto rule = data.value("section_integration").toString();
@@ -121,6 +223,13 @@ inline QString validate(const QVariantMap &data, double &total) {
   auto fieldError = element_thickness::collect(data, fields);
   if (!fieldError.isEmpty())
     return fieldError;
+  Frames directions;
+  auto directionIssue = collectFrames(data, directions);
+  if (!directionIssue.isEmpty())
+    return directionIssue;
+  for (auto it = directions.cbegin(); it != directions.cend(); ++it)
+    if (fields.contains(it.key()))
+      return "方向和分布重名 · " + it.key();
   const bool symmetric = data.value("symmetric").toBool();
   const auto layup = data.value("layup").toString();
   static const QRegularExpression label("^[\\p{L}_][\\p{L}\\p{N}_ .-]{0,79}$");
@@ -171,9 +280,15 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
   const auto number = [](const QVariant &x) {
     return QString::number(x.toDouble(), 'g', QLocale::FloatingPointShortest);
   };
+  QString base = orientation;
+  if (data.contains("orientation")) {
+    if (!base.isEmpty())
+      throw std::runtime_error("铺层方向与区域材料方向冲突");
+    base = ", orientation=" + frameName(data);
+  }
   auto line = (before(data) ? "*Shell General Section, elset="
                             : "*Shell Section, elset=") +
-              group + ", composite" + orientation + nodalOption(data) +
+              group + ", composite" + base + nodalOption(data) +
               element_thickness::option(data);
   if (before(data))
     line += generalOption(data);
@@ -191,7 +306,8 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
         field.empty() ? number(p["thickness"]) : field.value("name").toString(),
         before(data) ? QString() : p["integration_points"].toString(),
         p["material"].toString(),
-        p.contains("element_angle")
+        p.contains("orientation") ? frameName(p)
+        : p.contains("element_angle")
             ? p.value("element_angle").toMap().value("name").toString()
             : number(p["angle"])};
     if (!p["name"].toString().isEmpty())

@@ -235,6 +235,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 197 | [E07BX 复测](p0-e07bx/verification.md) · [初始](p0-e07bx/Gauge.inp) · [修改后](p0-e07bx/changed.inp) · [00:00.00～01:23.70](p0-e07bx/index.html#E07BX-01) | 共享 ShellGauge，10 号默认 0.875、21 号覆盖 2.25。独立 FoilGauge，42 号覆盖 0.3、70 号默认 0.2。核对反转、重开、重导及取消。 |
 | 198 | [E07BY 复测](p0-e07by/verification.md) · [初始](p0-e07by/LayersField.inp) · [修改后](p0-e07by/changed.inp) · [00:00.00～01:38.40](p0-e07by/index.html#E07BY-01) | 右键修改 Inner，保留 Outer，检查对称限制。21 号两层局部厚度 0.5 和 0.25，按总厚度 2.25 分配为 1.5 和 0.75，层间位置 0.375。重导四个分布后取消。 |
 | 199 | [E07BZ 复测](p0-e07bz/verification.md) · [初始](p0-e07bz/Rotations.inp) · [修改后](p0-e07bz/changed.inp) · [00:00.00～02:02.95](p0-e07bz/index.html#E07BZ-01) | 右键编辑旋转角。试选预设并取消，内层 −45° 再改均匀 12.5°，创建离散场。21 号外层 −30°、内层 −62.5°，分界位置 0.375。核对重导及反转后的方向。 |
+| 200 | [E07CA 复测](p0-e07ca/verification.md) · [初始](p0-e07ca/PlyAxes.inp) · [修改后](p0-e07ca/changed.inp) · [00:00.00～01:16.30](p0-e07ca/index.html#E07CA-01) | Panel 为轴 3、5°，Outer 引用 Warp。内层新建 Weft，试填共线点再修正，轴 2、−20°。Bond 使用相对角 −45°。核对三份方向卡、对称层、法向反转和重导。 |
 
 ## 3　交付记录
 
@@ -242,4 +243,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～199 逐行复制 | | | | 待验 |
+| 01～200 逐行复制 | | | | 待验 |

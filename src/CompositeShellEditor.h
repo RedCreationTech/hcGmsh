@@ -301,8 +301,11 @@ public:
     auto note = new QLabel;
     note->setStyleSheet("color:#ad341a");
     form->addRow(note);
-    varying->setEnabled(!symmetric);
-    if (symmetric)
+    const bool named = angle && ply.contains("orientation");
+    varying->setEnabled(!symmetric && !named);
+    if (named)
+      note->setText("使用角度分布前请先改回铺层基准方向。");
+    else if (symmetric)
       note->setText("使用分布前请先取消对称铺层。");
     auto sync = [=] {
       value->setEnabled(uniform->isChecked());
@@ -378,8 +381,8 @@ public:
   }
 };
 class CompositeShellEditor final : public QTabWidget {
-  QTableWidget *table = new QTableWidget(0, 5);
-  QTableWidget *preview = new QTableWidget(0, 5);
+  QTableWidget *table = new QTableWidget(0, 6);
+  QTableWidget *preview = new QTableWidget(0, 6);
   QComboBox *location = new QComboBox;
   QLineEdit *layup = new QLineEdit;
   QCheckBox *sym = new QCheckBox("对称铺层");
@@ -391,6 +394,210 @@ class CompositeShellEditor final : public QTabWidget {
   ShellIntegrationMethod *method;
   ThicknessEditor *distribution;
 
+  shell_plies::Frames frames;
+  QVariantMap base;
+  QPushButton *basePicker = new QPushButton;
+  QString frameLabel(const QVariantMap &frame) const {
+    return frame.isEmpty() ? QString("铺层基准")
+                           : QString("%1 · %2")
+                                 .arg(frame.value("name").toString())
+                                 .arg(frame.value("normal_axis").toInt());
+  }
+  void showBase() {
+    basePicker->setText(
+        base.isEmpty()
+            ? "默认方向…"
+            : frameLabel(base) +
+                  QString(" · %1°…").arg(base.value("rotation").toDouble()));
+  }
+  void setFrame(int i, const QVariantMap &frame) {
+    QSignalBlocker guard(table);
+    auto cell = table->item(i, 5);
+    cell->setFlags(cell->flags() & ~Qt::ItemIsEditable);
+    cell->setData(Qt::UserRole, frame);
+    cell->setText(frameLabel(frame));
+    cell->setToolTip(frameLabel(frame) + " · 右键编辑坐标系或方向");
+  }
+  QString unusedName() const {
+    for (int n = 1;; ++n) {
+      const auto name = "PlyCSYS-" + QString::number(n);
+      if (!frames.contains(name.toUpper()) &&
+          distribution->field(name.toUpper()).empty())
+        return name;
+    }
+  }
+  // Named orientations may be shared across sections. Changing the angle on
+  // one row must not rotate any other reference to the imported definition.
+  QVariantMap localFrame(QVariantMap frame) {
+    const auto key = frame.value("name").toString().toUpper();
+    if (frames.contains(key) && frames.value(key) != frame)
+      frame["name"] = unusedName();
+    frames.insert(frame.value("name").toString().toUpper(), frame);
+    return frame;
+  }
+  void syncRotation(int row) {
+    auto frame = table->item(row, 5)->data(Qt::UserRole).toMap();
+    if (frame.isEmpty())
+      return;
+    auto text = table->item(row, 2)->text();
+    if (!element_thickness::validScalar(text, true))
+      return;
+    frame["rotation"] = text.toDouble();
+    setFrame(row, localFrame(frame));
+  }
+  void editFrame(int row, bool withAngle) {
+    const bool overall = row < 0;
+    const auto current =
+        overall ? base : table->item(row, 5)->data(Qt::UserRole).toMap();
+    auto dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(overall     ? "编辑铺层方向"
+                           : withAngle ? "编辑方向"
+                                       : "编辑坐标系");
+    auto form = new QFormLayout(dialog);
+    auto source = new QComboBox;
+    source->setObjectName("plyCsysSource");
+    source->addItem(overall ? "默认方向" : "铺层基准方向", "");
+    for (auto it = frames.cbegin(); it != frames.cend(); ++it)
+      source->addItem(it.value().value("name").toString(), it.key());
+    source->addItem("新建直角坐标系…", "+");
+    source->setCurrentIndex(
+        qMax(0, source->findData(current.value("name").toString().toUpper())));
+    form->addRow("坐标系", source);
+    auto label = new QLineEdit;
+    label->setObjectName("plyCsysName");
+    form->addRow("名称", label);
+    std::array<QLineEdit *, 3> points;
+    QStringList prompts{"点 A（1 轴）", "点 B（1–2 平面）", "原点 C"};
+    for (int i = 0; i < 3; ++i) {
+      points[i] = new QLineEdit;
+      points[i]->setObjectName("plyCsysPoint" + QString::number(i));
+      points[i]->setPlaceholderText("X, Y, Z");
+      form->addRow(prompts[i], points[i]);
+    }
+    auto axis = new QComboBox;
+    axis->setObjectName("plyCsysAxis");
+    axis->addItems({"轴 1", "轴 2", "轴 3"});
+    form->addRow("法向轴", axis);
+    auto angle = new QLineEdit;
+    angle->setObjectName("plyCsysRotation");
+    form->addRow("旋转角 (°)", angle);
+    auto note = new QLabel;
+    note->setObjectName("plyCsysError");
+    for (auto input : {label, angle, points[0], points[1], points[2]})
+      connect(input, &QLineEdit::textChanged, note, &QLabel::clear);
+    connect(axis, &QComboBox::currentIndexChanged, note, &QLabel::clear);
+    note->setStyleSheet("color:#ad341a");
+    form->addRow(note);
+    form->addRow(new QLabel("修改已有方向的轴或角度时将创建独立副本。"));
+    auto sync = [=] {
+      note->clear();
+      const auto key = source->currentData().toString();
+      const auto frame = frames.value(key);
+      const bool create = key == "+";
+      label->setReadOnly(!create);
+      label->setEnabled(!key.isEmpty());
+      label->setText(create ? unusedName() : frame.value("name").toString());
+      auto xyz =
+          frame
+              .value("points", QVariantList{1., 0., 0., 0., 1., 0., 0., 0., 0.})
+              .toList();
+      for (int i = 0; i < 3; ++i) {
+        QStringList triple;
+        for (int j = 0; j < 3; ++j)
+          triple << QString::number(xyz.at(i * 3 + j).toDouble(), 'g',
+                                    QLocale::FloatingPointShortest);
+        points[i]->setText(key.isEmpty() ? "" : triple.join(", "));
+        points[i]->setReadOnly(!create);
+        points[i]->setEnabled(!key.isEmpty());
+      }
+      axis->setCurrentIndex(frame.value("normal_axis", 3).toInt() - 1);
+      axis->setEnabled(!key.isEmpty());
+      const auto previous =
+          overall ? QString("0") : table->item(row, 2)->text();
+      angle->setText((withAngle && !frame.isEmpty())
+                         ? frame.value("rotation").toString()
+                         : previous);
+      angle->setEnabled(withAngle && (!overall || !key.isEmpty()));
+    };
+    connect(source, &QComboBox::currentIndexChanged, dialog, sync);
+    sync();
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setText("确定");
+    ok->setObjectName("plyCsysOk");
+    auto cancel = buttons->button(QDialogButtonBox::Cancel);
+    cancel->setText("取消");
+    cancel->setObjectName("plyCsysCancel");
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      const auto key = source->currentData().toString();
+      if (!overall &&
+          !table->item(row, 2)->data(Qt::UserRole).toString().isEmpty()) {
+        note->setText("请先将本层的旋转角改为均匀值。");
+        return;
+      }
+      if (!element_thickness::validScalar(angle->text(), true)) {
+        note->setText("请输入有限旋转角");
+        angle->setFocus();
+        return;
+      }
+      QVariantMap frame;
+      if (!key.isEmpty()) {
+        if (!overall && method->before->isChecked()) {
+          note->setText("逐层命名方向需要选择分析过程中积分。");
+          return;
+        }
+        const auto name = label->text().trimmed();
+        if (key == "+" && (frames.contains(name.toUpper()) ||
+                           !distribution->field(name.toUpper()).empty())) {
+          note->setText("名称已存在");
+          label->setFocus();
+          return;
+        }
+        QVariantList xyz;
+        for (auto box : points) {
+          const auto parts = box->text().split(',');
+          if (parts.size() != 3) {
+            note->setText("请按 X, Y, Z 输入三个坐标");
+            box->setFocus();
+            return;
+          }
+          for (const auto &part : parts) {
+            if (!element_thickness::validScalar(part, true)) {
+              note->setText("坐标必须是有限数");
+              box->setFocus();
+              return;
+            }
+            xyz << part.toDouble();
+          }
+        }
+        frame = {{"name", name},
+                 {"system", "RECTANGULAR"},
+                 {"points", xyz},
+                 {"normal_axis", axis->currentIndex() + 1},
+                 {"rotation", angle->text().toDouble()}};
+        auto why = shell_plies::frameError(frame);
+        if (!why.isEmpty()) {
+          note->setText(why);
+          return;
+        }
+        frame = localFrame(frame);
+      }
+      if (overall) {
+        base = frame;
+        showBase();
+      } else {
+        setFrame(row, frame);
+        setPlyCell(table->item(row, 2), {}, angle->text().trimmed());
+      }
+      refresh();
+      dialog->accept();
+    });
+    dialog->open();
+  }
   void setPlyCell(QTableWidgetItem *item, QString key, QString value) {
     const QSignalBlocker guard(table);
     item->setData(Qt::UserRole, key);
@@ -434,6 +641,8 @@ class CompositeShellEditor final : public QTabWidget {
                .isEmpty())
         ++id;
     set(4, "name", "Ply-" + QString::number(id));
+    table->setItem(i, 5, new QTableWidgetItem);
+    setFrame(i, p.value("orientation").toMap());
     connect(m, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
     changing = false;
     table->setCurrentCell(i, 1);
@@ -510,7 +719,8 @@ class CompositeShellEditor final : public QTabWidget {
                mirrored ? "Sym_" + label : label, ply["material"].toString(),
                QString::number(element_thickness::at(ply, element, true), 'g',
                                12),
-               QString::number(z, 'g', 10), QString::number(top, 'g', 10)}) {
+               QString::number(z, 'g', 10), QString::number(top, 'g', 10),
+               frameLabel(ply.value("orientation", base).toMap())}) {
         auto item = new QTableWidgetItem(text);
         item->setToolTip(text);
         item->setBackground(mirrored ? QColor("#e4f1fb") : QColor("#ecf7f0"));
@@ -525,14 +735,25 @@ class CompositeShellEditor final : public QTabWidget {
 public:
   CompositeShellEditor(QStringList names, const QVariantMap &original,
                        const QString &title, ShellIntegrationMethod *mode,
-                       ThicknessEditor *field)
-      : materials(names), method(mode), distribution(field) {
+                       ThicknessEditor *field,
+                       const shell_plies::Frames &library)
+      : materials(names), method(mode), distribution(field), frames(library),
+        base(original.value("orientation").toMap()) {
     setObjectName("compositeShellTabs");
     auto page = new QWidget;
     auto f = new QFormLayout(page);
     layup->setObjectName("shellLayupName");
     layup->setText(original.value("layup", title).toString());
-    f->addRow("铺层名称", layup);
+    auto identity = new QHBoxLayout;
+    identity->addWidget(layup, 1);
+    identity->addWidget(new QLabel("铺层方向"));
+    basePicker->setObjectName("layupCsys");
+    basePicker->setAutoDefault(false);
+    showBase();
+    identity->addWidget(basePicker);
+    f->addRow("铺层名称", identity);
+    connect(basePicker, &QPushButton::clicked, this,
+            [this] { editFrame(-1, true); });
     f->addRow("壳厚度", distribution);
     connect(distribution->mode, &QComboBox::currentIndexChanged, this,
             [this] { refresh(); });
@@ -559,19 +780,21 @@ public:
       setCurrentIndex(0);
       refresh();
     };
-    f->addRow(new QLabel(
-        "从底面开始逐层输入。右键编辑厚度、旋转角，或插入、删除铺层。"));
+    f->addRow(new QLabel("从底面开始逐层输入。右键编辑厚度、坐标系或旋转角。"));
     table->setObjectName("plyTable");
     table->setHorizontalHeaderLabels(
-        {"材料", "厚度", "旋转角 (°)", "积分点", "层名"});
+        {"材料", "厚度", "旋转角 (°)", "积分点", "层名", "坐标系"});
     preview->setObjectName("plyStack");
-    preview->setHorizontalHeaderLabels(
-        {"层名（顶→底）", "材料", "旋转角 (°)", "底面位置", "顶面位置"});
+    preview->setHorizontalHeaderLabels({"层名（顶→底）", "材料", "旋转角 (°)",
+                                        "底面位置", "顶面位置", "坐标系"});
     preview->setEditTriggers(QAbstractItemView::NoEditTriggers);
     for (auto t : {table, preview}) {
       t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
       t->verticalHeader()->setDefaultSectionSize(30);
-      t->setMinimumSize(550, 155);
+      t->horizontalHeader()->moveSection(5, 2);
+      t->horizontalHeader()->setSectionResizeMode(
+          5, QHeaderView::ResizeToContents);
+      t->setMinimumSize(646, 155);
       t->setSelectionMode(QAbstractItemView::SingleSelection);
     }
     preview->horizontalHeader()->setSectionResizeMode(
@@ -596,13 +819,27 @@ public:
                 edit->setObjectName(angle ? "editPlyAngle"
                                           : "editPlyThickness");
               }
+              QAction *csys = nullptr, *direction = nullptr;
+              if (i >= 0 && (column == 5 || angle)) {
+                if (column == 5) {
+                  menu.addSeparator();
+                  csys = menu.addAction("编辑坐标系…");
+                  csys->setObjectName("editPlyCsys");
+                }
+                direction = menu.addAction("编辑方向…");
+                direction->setObjectName("editPlyOrientation");
+              }
               auto chosen = menu.exec(table->viewport()->mapToGlobal(pos));
+              if (chosen && (chosen == csys || chosen == direction))
+                editFrame(i, chosen == direction);
               if (edit && chosen == edit) {
                 auto ply = values().value("plies").toList().at(i).toMap();
                 distribution->editPly(
                     ply, sym->isChecked(), angle,
                     [this, i, column](QString key, QString value) {
                       setPlyCell(table->item(i, column), key, value);
+                      if (column == 2)
+                        syncRotation(i);
                       if (!key.isEmpty())
                         for (int j = 0; j < table->rowCount(); ++j) {
                           auto cell = table->item(j, column);
@@ -697,7 +934,13 @@ public:
     });
     connect(location, &QComboBox::currentIndexChanged, this,
             [this] { refresh(); });
-    connect(table, &QTableWidget::cellChanged, this, [this] { refresh(); });
+    connect(table, &QTableWidget::cellChanged, this, [this](int row, int col) {
+      if (changing)
+        return;
+      if (col == 2)
+        syncRotation(row);
+      refresh();
+    });
     connect(sym, &QCheckBox::toggled, this, [this] { refresh(); });
     connect(layup, &QLineEdit::textChanged, this, [this] { refresh(); });
     connect(gauss, &QRadioButton::toggled, this, [this](bool on) {
@@ -727,6 +970,9 @@ public:
                       {"thickness", numeric(1)},
                       {"angle", numeric(2)},
                       {"name", text(4)}};
+      const auto frame = table->item(i, 5)->data(Qt::UserRole).toMap();
+      if (!frame.empty())
+        ply["orientation"] = frame;
       for (int col : {1, 2}) {
         auto key = table->item(i, col)->data(Qt::UserRole).toString();
         if (key.isEmpty())
@@ -744,6 +990,8 @@ public:
                        {"plies", list},
                        {"symmetric", sym->isChecked()},
                        {"layup", layup->text().trimmed()}};
+    if (!base.isEmpty())
+      result["orientation"] = base;
     method->apply(result);
     distribution->apply(result);
     if (!method->before->isChecked())

@@ -109,7 +109,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool plyField = batchB == 75 || rotationField;
   const bool byElement = batchB == 74 || plyField;
   const bool beforeShell = batchB == 72 || nodalShell || byElement;
-  const bool laminate = batchB == 71 || beforeShell;
+  const bool plyCsys=batchB==77;
+  const bool laminate = batchB == 71 || beforeShell || plyCsys;
   const bool mixedProps = batchB == 70 || laminate;
   const bool narrowPick = batchB == 68, equalDepth = batchB == 69;
   const bool finePick = narrowPick || equalDepth;
@@ -326,6 +327,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             : byElement                   ? "E07BX"
                             : nodalShell                  ? "E07BW"
                             : beforeShell                 ? "E07BV"
+                            : plyCsys                     ? "E07CA"
                             : laminate                    ? "E07BU"
                             : mixedProps                  ? "E07BT"
                             : finePick                    ? "E07BS"
@@ -2923,20 +2925,31 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   "Table,name=Rotations\nANGLE\n*Distribution,name=OuterSpin,"
                   "location=ELEMENT,table=Rotations\n,0\nSkin,45\n21,-30\n";
         }
-        const auto batchName = rotationField ? "E07BZ"
-                               : plyField    ? "E07BY"
-                               : byElement   ? "E07BX"
-                               : nodalShell  ? "E07BW"
-                               : beforeShell ? "E07BV"
-                               : laminate    ? "E07BU"
-                               : mixedProps  ? "E07BT"
-                               : finePick    ? "E07BS"
-                                             : "E07BR";
+        if (plyCsys) {
+          deck.replace("composite,layup=Shield",
+                       "composite,layup=Shield,orientation=panel");
+          deck.replace("0.25,,Alloy,0,Outer", "0.25,,Alloy,Warp,Outer");
+          deck +=
+              "*Orientation,name=Panel,system=RECTANGULAR\n1,0,0,0,1,0\n3,5\n"
+              "*Orientation,name=Warp,definition=coordinates\n1,1,0,-1,1,0\n3,"
+              "15\n";
+        }
+        const auto batchName = plyCsys         ? "E07CA"
+                               : rotationField ? "E07BZ"
+                               : plyField      ? "E07BY"
+                               : byElement     ? "E07BX"
+                               : nodalShell    ? "E07BW"
+                               : beforeShell   ? "E07BV"
+                               : laminate      ? "E07BU"
+                               : mixedProps    ? "E07BT"
+                               : finePick      ? "E07BS"
+                                               : "E07BR";
         const auto fileName = QString(rotationField ? "Rotations.inp"
                                       : plyField    ? "LayersField.inp"
                                       : byElement   ? "Gauge.inp"
                                       : nodalShell  ? "Taper.inp"
                                       : beforeShell ? "Before.inp"
+                                      : plyCsys     ? "PlyAxes.inp"
                                       : laminate    ? "StackTest.inp"
                                       : mixedProps  ? "LaminateTest.inp"
                                       : finePick    ? "Proximity.inp"
@@ -2951,6 +2964,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
              : byElement   ? "导入具名单元厚度场，检查集合与单元覆盖"
              : nodalShell  ? "导入节点集与插值定义的变厚度壳"
              : beforeShell ? "导入复合壳与均质壳，比较两种积分时机"
+             : plyCsys     ? "导入带铺层基准与单层命名方向的复合壳"
              : laminate    ? "导入两层复合壳与相邻实体、膜单元"
              : mixedProps  ? "导入含实体、壳和膜截面的独立网格"
              : narrowPick  ? "导入含窄膜的试样，宽度为 0.05 个模型单位"
@@ -2971,6 +2985,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                            : "核对三类指派和一个未指派单元，选择源单位");
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
+          if (plyCsys)
+            check(report.contains("铺层方向 Panel") &&
+                      report.contains("层 Outer 方向 Warp（轴 3，15°）"),
+                  report);
           if (rotationField)
             check(report.contains("层 Outer 旋转角场 OuterSpin（默认 0°）"),
                   report);
@@ -3134,6 +3152,27 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       skin["thickness"].toVariant().toDouble() ==
                           (edited ? 1.75 : .75),
                   "stack");
+            if (plyCsys) {
+              auto base = skin["orientation"].toObject();
+              auto outer = plies.at(0).toObject()["orientation"].toObject();
+              auto inner = plies.at(1).toObject()["orientation"].toObject();
+              check(base["name"] == "Panel" &&
+                        base["normal_axis"].toInt() == 3 &&
+                        base["rotation"].toDouble() == 5 &&
+                        outer["name"] == "Warp" &&
+                        outer["rotation"].toDouble() == 15,
+                    "base and outer direction");
+              if (edited)
+                check(inner["name"] == "Weft" &&
+                          inner["points"].toArray() ==
+                              QJsonArray{11, 1, 0, 10, 1, 1, 10, 1, 0} &&
+                          inner["normal_axis"].toInt() == 2 &&
+                          inner["rotation"].toDouble() == -20 &&
+                          !plies.at(2).toObject().contains("orientation"),
+                      "independent override and relative ply");
+              else
+                check(inner.empty(), "initial relative angle");
+            }
             int i = 0;
             for (auto p : plies) {
               auto layer = p.toObject();
@@ -3142,10 +3181,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             (i == 0   ? .25
                              : i == 1 ? .5
                                       : .125) &&
-                        layer["angle"].toVariant().toDouble() == (i == 0 ? 0
-                                                                  : i == 1
-                                                                      ? 45
-                                                                      : -45) &&
+                        layer["angle"].toVariant().toDouble() ==
+                            (i == 0   ? (plyCsys ? 15 : 0)
+                             : i == 1 ? (edited && plyCsys ? -20 : 45)
+                                      : -45) &&
                         layer["integration_points"].toVariant().toInt() ==
                             (edited ? (i == 2 ? 4 : 2) : 3) &&
                         layer["name"] == (i == 0   ? "Outer"
@@ -3540,6 +3579,101 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             auto t = qobject_cast<QTableWidget *>(widget("plyTable"));
             check(t && t->rowCount() == 2 && t->item(0, 3)->text() == "3",
                   "initial plies");
+            if (plyCsys) {
+              auto context = [&](int row, QString id) {
+                auto at = t->visualItemRect(t->item(row, 5)).center();
+                QTimer::singleShot(record ? 840 : 30, this, [&, id] {
+                  auto menu =
+                      qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                  if (!menu)
+                    return;
+                  auto action = menu->findChild<QAction *>(id);
+                  if (!action) {
+                    menu->close();
+                    return;
+                  }
+                  click(menu, menu->actionGeometry(action).center());
+                });
+                QContextMenuEvent e(QContextMenuEvent::Mouse, at,
+                                    t->viewport()->mapToGlobal(at));
+                QApplication::sendEvent(t->viewport(), &e);
+                wait(700);
+              };
+              mark("打开铺层方向，核对基准坐标系和五度附加旋转");
+              button("layupCsys");
+              check(combo("plyCsysSource")->currentData() == "PANEL" &&
+                        combo("plyCsysAxis")->currentIndex() == 2 &&
+                        qobject_cast<QLineEdit *>(widget("plyCsysRotation"))
+                                ->text() == "5",
+                    "layup frame");
+              wait(1050);
+              button("plyCsysCancel");
+              mark("右键外层编辑坐标系，试换法向轴后取消");
+              context(0, "editPlyCsys");
+              check(combo("plyCsysSource")->currentData() == "WARP" &&
+                        !widget("plyCsysRotation")->isEnabled(),
+                    "csys only");
+              select("plyCsysAxis", 0);
+              button("plyCsysCancel");
+              check(t->item(0, 5)->text() == "Warp · 3" &&
+                        t->item(0, 2)->text() == "15",
+                    "cancel frame");
+              mark("右键内层编辑方向，选用外层的坐标系");
+              context(1, "editPlyOrientation");
+              select("plyCsysSource", combo("plyCsysSource")->findData("WARP"));
+              wait(750);
+              button("plyCsysOk");
+              check(t->item(1, 5)->text() == "Warp · 3" &&
+                        t->item(1, 2)->text() == "15",
+                    "reuse");
+              mark("单改内层角度，确认外层仍为十五度");
+              t->item(1, 2)->setText("-20");
+              wait(1450);
+              check(t->item(0, 2)->text() == "15" &&
+                        t->item(0, 5)->text() == "Warp · 3" &&
+                        t->item(1, 5)->text().startsWith("PlyCSYS-"),
+                    "shared rotation isolation");
+              mark("新建内层直角坐标系，原点移动到十、一、零");
+              context(1, "editPlyOrientation");
+              select("plyCsysSource", combo("plyCsysSource")->findData("+"));
+              field("plyCsysName", "Weft");
+              field("plyCsysPoint2", "10, 1, 0");
+              field("plyCsysPoint0", "11, 1, 0");
+              field("plyCsysPoint1", "12, 1, 0");
+              wait(1160);
+              mark("三点共线时拦截，保持截面草稿");
+              button("plyCsysOk");
+              check(qobject_cast<QLabel *>(widget("plyCsysError"))
+                            ->text()
+                            .contains("共线") &&
+                        model_session_.revision() == revision,
+                    "collinear rejected");
+              wait(1150);
+              mark("修正平面点，选择第二轴和负二十度");
+              field("plyCsysPoint1", "10, 1, 1");
+              select("plyCsysAxis", 1);
+              field("plyCsysRotation", "-20");
+              check(qobject_cast<QLabel *>(widget("plyCsysError"))
+                        ->text()
+                        .isEmpty(),
+                    "obsolete direction warning");
+              wait(1160);
+              button("plyCsysOk");
+              check(t->item(1, 5)->text() == "Weft · 2" &&
+                        t->item(1, 2)->text() == "-20",
+                    "new frame");
+              mark("分析前积分不接受逐层命名方向，切回分析过程中");
+              button("shellBefore");
+              button("sectionOk");
+              check(qobject_cast<QLabel *>(widget("sectionOkError"))
+                            ->text()
+                            .contains("分析前积分") &&
+                        model_session_.revision() == revision,
+                    "reject preintegrated named ply");
+              wait(1290);
+              button("shellDuring");
+              wait(810);
+            }
             mark("右键在内层下方插入一层，输入厚度和方向角");
             auto at = t->visualItemRect(t->item(1, 1)).center();
             QTimer::singleShot(record ? 850 : 25, this, [&] {
@@ -3591,6 +3725,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       view->item(0, 4)->text() == "0.875" &&
                       view->item(5, 3)->text() == "-0.875",
                   "stack view");
+            if (plyCsys)
+              check(view->item(0, 5)->text() == "Warp · 3" &&
+                        view->item(1, 5)->text() == "Weft · 2" &&
+                        view->item(2, 5)->text() == "Panel · 3" &&
+                        view->item(4, 2)->text() == "-20",
+                    "stack axes");
             button("sectionOk");
             wait(830);
             check(model_session_.revision() == revision + 1, "stack revision");
@@ -4027,6 +4167,17 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                              bytes.contains(
                                  "*Shell General Section, elset=BACK, "
                                  "material=Alloy, BENDING ONLY\n0.625\n")
+                   : plyCsys ? bytes.contains(
+                                   "*Shell Section, elset=SKIN, composite, "
+                                   "orientation=Panel, symmetric, section "
+                                   "integration=GAUSS, layup=Shield\n0.25, 2, "
+                                   "Alloy, Warp, Outer\n0.5, 2, Foil, Weft, "
+                                   "Inner\n0.125, 4, Alloy, -45, Bond\n") &&
+                                   bytes.count("*Orientation,") == 3 &&
+                                   bytes.contains(
+                                       "name=Weft, system=RECTANGULAR\n11, 1, "
+                                       "0, 10, 1, 1, 10, 1, 0\n2, -20\n") &&
+                                   !bytes.contains("PlyCSYS-")
                    : laminate
                        ? bytes.contains(
                              "*Shell Section, elset=SKIN, composite, "
@@ -4082,7 +4233,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                        ? report.contains(
                              "4 层（对称） · 分析前积分 · 铺层均化") &&
                              report.contains("分析前积分 · 仅弯曲")
-                   : laminate ? report.contains("6 层（对称） · 高斯")
+                   : laminate ? report.contains("6 层（对称） · 高斯") &&
+                                    (!plyCsys ||
+                                     (report.contains("铺层方向 Panel") &&
+                                      report.contains(
+                                          "层 Inner 方向 Weft（轴 2，-20°）")))
                               : report.contains("辛普森 9 点")) &&
                   report.contains("膜截面 FILM") &&
                   (byElement
@@ -4199,6 +4354,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             check(model_session_.revision() == rev &&
                       find_root_item("Sections")->childCount() == 3,
                   "cancel stack");
+            if (plyCsys) {
+              qInfo("E07CA PASS base axis, named ply, reference isolation, "
+                    "invalid points, integration guard, mirror, reversal, "
+                    "reopen, reimport");
+              mcpCheck();
+              qInfo("part_ui_e07_ply_csys PASS");
+              return;
+            }
             qInfo("E07BU PASS creation cancel, plies, symmetry, reversal, "
                   "reopen and reimport");
             mcpCheck();

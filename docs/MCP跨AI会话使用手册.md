@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BZ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07CA · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -388,6 +388,14 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 - 分别导入[初始输入](p0-e07bz/Rotations.inp)和[修改后输入](p0-e07bz/changed.inp)。每次用 cae_session_get 确认会话，再用 cae_model_read 读取 Sections。按层名匹配 plies，若没有 element_angle，使用 angle。否则检查 quantity 为 ANGLE，优先取 overrides["21"]，键不存在时用 default。单位为度，零度和负角度均有效。
 - OuterSpin 默认 0°，21 号覆盖为 −30°。内层起初固定 45°，修改后使用 InnerSpin，默认 12.5°，21 号为 −62.5°。两层最终厚度仍为 1.5 和 0.75。[单元预览](p0-e07bz/index.html#E07BZ-22)按顶面到底面显示。角度相对局部方向，法向反转后需要另查全局材料轴。此例只读，不含角度场写入。
+
+**核对铺层和逐层方向（E07CA）**
+
+> 只读列出 SKIN 的整体方向和各层基准。检查哪些层引用独立直角坐标系，哪些只有相对角度。核对 Weft 的原点、法向轴和附加角。不要切换工程、写入或计算。
+
+- 分别在桌面导入[初始输入](p0-e07ca/PlyAxes.inp)和[修改后输入](p0-e07ca/changed.inp)。每次先用 cae_session_get 核实会话，再用 cae_model_read 读取 Sections。整体 orientation 为 Panel，轴 3、5°。若 plies[i].orientation 存在，使用该层独立方向，angle 已是其 rotation，不要相加。
+- 修改后 Outer 引用 Warp，轴 3、15°。Inner 引用 Weft，system 为 RECTANGULAR，points 按 A、B、C 各三项排列。末三项是原点 [10,1,0]，normal_axis 为 2，rotation 为 −20°。Bond 没有独立方向，按整体铺层基准解释 −45°。[对称堆叠](p0-e07ca/index.html#E07CA-15)有六层，实际存储三行。全局材料轴尚需核对壳面投影及求解器输出。
+
 
 
 

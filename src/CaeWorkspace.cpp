@@ -6565,8 +6565,19 @@ class CaeWorkspace : public QObject {
             lines.last() += " · 分析前积分";
           lines.last() += " · " + shell_plies::idealLabel(section.idealization);
         }
+        if (!section.orientation.isEmpty())
+          lines.last() +=
+              " · 铺层方向 " + section.orientation.value("name").toString();
         for (const auto &row : section.plies) {
           const auto ply = row.toMap();
+          if (ply.contains("orientation")) {
+            auto frame = ply.value("orientation").toMap();
+            lines.last() += QString(" · 层 %1 方向 %2（轴 %3，%4°）")
+                                .arg(ply.value("name").toString(),
+                                     shell_plies::frameName(ply))
+                                .arg(frame.value("normal_axis").toInt())
+                                .arg(ply.value("angle").toDouble());
+          }
           if (ply.contains("element_angle")) {
             const auto field = ply.value("element_angle").toMap();
             lines.last() += QString(" · 层 %1 旋转角场 %2（默认 %3°）")
@@ -6597,6 +6608,12 @@ class CaeWorkspace : public QObject {
       for (const auto &section : props.sections)
         if (section.nodal)
           ignored.removeAll("*NODALTHICKNESS");
+      shell_plies::Frames usedFrames;
+      for (const auto &s : props.sections)
+        if (s.composite)
+          shell_plies::collectFrames(s.stack(), usedFrames);
+      if (!usedFrames.empty() && usedFrames.size() == props.orientations.size())
+        ignored.removeAll("*ORIENTATION");
       QSet<QString> usedFields;
       for (const auto &s : props.sections) {
         if (!s.elementField.isEmpty())

@@ -2086,6 +2086,64 @@ int main(int argc, char** argv) {
                                  {{4, {1, 2, 3}}, {6, {4, 5, 6}}},
                                  {{1, {}}, {2, {}}, {3, {}}}, false);
         CHECK(nodalLayer.sections[0].nodalValues.size() == 3);
+        const QByteArray baseFrame =
+            "*Orientation,name=Base,system=RECTANGULAR\n1,0,0,0,1,0\n3,5\n";
+        const QByteArray warp = "*Orientation,name=Warp,definition="
+                                "coordinates\n11,1,0,10,1,1,10,1,0\n2,-1.5D1\n";
+        const QByteArray lay =
+            "*Shell Section,elset=S,composite,orientation=base,layup=Panel\n";
+        auto props = bind(lay + "0.25,,A,warp,Face\n0.5,,A,45,Back\n" +
+                          baseFrame + warp);
+        auto frameData = props.sections.first().parameters({}, "S");
+        const auto base = frameData["orientation"].toMap();
+        const auto first = frameData["plies"].toList().first().toMap();
+        CHECK(base["name"] == "Base" && base["normal_axis"].toInt() == 3 &&
+              base["rotation"].toDouble() == 5);
+        CHECK(base["points"].toList().size() == 9 &&
+              base["points"].toList().last().toDouble() == 0);
+        CHECK(
+            first["angle"].toDouble() == -15 &&
+            shell_plies::frameName(first) == "Warp" &&
+            first["orientation"].toMap()["points"].toList().at(6).toDouble() ==
+                10);
+        shell_plies::Frames frames;
+        CHECK(shell_plies::collectFrames(frameData, frames).isEmpty() &&
+              frames.size() == 2);
+        CHECK(shell_plies::collectFrames(frameData, frames).isEmpty() &&
+              frames.size() == 2);
+        auto directionDeck = (shell_plies::frameCards(frames, {}) +
+                              shell_plies::keywords(frameData, "S"))
+                                 .join("\n")
+                                 .toUtf8();
+        CHECK(directionDeck.count("*Orientation,") == 2 &&
+              directionDeck.contains("A, Warp, Face") &&
+              bind(directionDeck).sections.first().parameters({}, "S") ==
+                  frameData);
+        auto baseOnly =
+            bind(baseFrame + general + "composite,orientation=Base\n1,,A,-45\n")
+                .sections.first()
+                .parameters({}, "S");
+        CHECK(baseOnly["orientation"] == base);
+        auto conflict = base;
+        conflict["normal_axis"] = 1;
+        baseOnly["orientation"] = conflict;
+        CHECK(!shell_plies::collectFrames(baseOnly, frames).isEmpty());
+        for (auto bad : QList<QByteArray>{
+                 lay + "1,,A,missing,Face\n" + baseFrame,
+                 lay + "1,,A,0,Face\n" + warp,
+                 lay + "1,,A,warp,Face\n" + baseFrame + warp + warp,
+                 baseFrame + warp + general + "composite\n1,,A,Warp\n",
+                 baseFrame + baseFrame, "*Orientation,name=bad\n1,0,0,2,0,0\n",
+                 "*Orientation,name=bad\n1,0,0,0,1,0,1,0,0\n",
+                 "*Orientation,name=bad\n1,0,0,0,1,0\n4,0\n",
+                 "*Orientation,name=bad\n1,0,0,0,1,0\n3,nan\n",
+                 "*Orientation,name=bad\n1,0,0,0,1,0\n3,AngleField\n",
+                 "*Orientation,name=bad,system=cylindrical\n1,0,0,0,1,0\n",
+                 "*Orientation,name=bad\n",
+                 "*Orientation,name=Gauge\n1,0,0,0,1,0\n" + fields})
+          CHECK(!InpProperties::read(m + bad).error.isEmpty());
+        qInfo("E07CA PASS named frames, origin, reference and ply override, "
+              "deduplication, invalid basis, conflicting cards and roundtrip");
         const QByteArray twist =
             "*Distribution,name=Twist,location=element,table=AT\n,0\nTip,-"
             "3D1\n6,22.5\n*Distribution Table,name=AT\nANGLE,\n";

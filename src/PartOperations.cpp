@@ -7042,12 +7042,34 @@ class PartOperations final : public QWidget {
       QStringList names;
       for (auto row : rows(root("Materials")))
         names << row->text(0);
+      shell_plies::Frames frames;
+      for (auto row : rows(root("Sections"))) {
+        auto why = shell_plies::collectFrames(dataOf(row), frames);
+        require(why.isEmpty(), why);
+      }
       auto stack = new CompositeShellEditor(names, original, title, method,
-                                            distribution);
+                                            distribution, frames);
       l->addRow(stack);
       accept(l, "sectionOk", [=] {
         auto values = stack->values();
         checkDistribution(values);
+        shell_plies::Frames currentFrames;
+        auto scalarFields = availableFields();
+        element_thickness::Fields selected;
+        auto fieldIssue = element_thickness::collect(values, selected);
+        require(fieldIssue.isEmpty(), fieldIssue);
+        scalarFields.insert(selected);
+        for (auto row : rows(root("Sections"))) {
+          if (row == section)
+            continue;
+          auto error = shell_plies::collectFrames(dataOf(row), currentFrames);
+          require(error.isEmpty(), error);
+        }
+        auto issue = shell_plies::collectFrames(values, currentFrames);
+        require(issue.isEmpty(), issue);
+        for (auto it = currentFrames.cbegin(); it != currentFrames.cend(); ++it)
+          require(!scalarFields.contains(it.key()),
+                  "坐标系与离散场重名 · " + it.key());
         double total = 0;
         const auto why = shell_plies::validate(values, total);
         require(why.isEmpty(), why);
@@ -7377,14 +7399,17 @@ class PartOperations final : public QWidget {
           auto edit = patch(row, delta);
           if (row == edited && changes.contains("type") &&
               (shell_plies::before(d) != shell_plies::before(changes) ||
+               (d.contains("orientation") &&
+                !changes.contains("orientation")) ||
                (d.contains("element_thickness") &&
                 !changes.contains("element_thickness")) ||
                (d.contains("nodal_thickness") &&
                 !changes.contains("nodal_thickness")))) {
             // A patch cannot erase hidden point counts or an old idealization.
-            for (auto field : {"integration_method", "idealization",
-                               "integration_points", "section_integration",
-                               "nodal_thickness", "element_thickness"})
+            for (auto field :
+                 {"integration_method", "idealization", "integration_points",
+                  "section_integration", "nodal_thickness", "element_thickness",
+                  "orientation"})
               d.remove(field);
             d.insert(delta);
             edit.action = ModelEdit::Replace;
@@ -9484,6 +9509,8 @@ class PartOperations final : public QWidget {
     QStringList definitions, sections, seen;
     QMap<int, double> nodal;
     element_thickness::Fields elementFields;
+    shell_plies::Frames plyFrames;
+    QSet<QString> generatedFrames;
     int index = 0;
     for (const auto &g : all) {
       selectDimension(groupDim(g));
@@ -9567,6 +9594,7 @@ class PartOperations final : public QWidget {
         QStringList components;
         for (auto x : {u.X(), u.Y(), u.Z(), v.X(), v.Y(), v.Z()})
           components << QString::number(x, 'g', 14);
+        generatedFrames.insert(ref.toUpper());
         sections << "*ORIENTATION, NAME=" + ref + system << components.join(", ")
                  << (QString::number(frame.normalAxis) + ", " +
                      (angle == 0 ? QString("0.")
@@ -9591,6 +9619,8 @@ class PartOperations final : public QWidget {
       auto issue = shell_plies::mergeNodal(d, nodal);
       require(issue.isEmpty(), issue);
       if (d.contains("plies")) {
+        auto frameIssue = shell_plies::collectFrames(d, plyFrames);
+        require(frameIssue.isEmpty(), frameIssue);
         sections << shell_plies::keywords(d, g, orientation);
       } else {
         orientation +=
@@ -9614,7 +9644,11 @@ class PartOperations final : public QWidget {
       }
     }
     require(!sections.empty(), "当前部件没有物理区域");
-    return (definitions + element_thickness::cards(elementFields) + sections +
+    for (const auto &ref : generatedFrames)
+      require(!plyFrames.contains(ref) && !elementFields.contains(ref),
+              "自动材料方向名称冲突 · " + ref);
+    return (definitions + shell_plies::frameCards(plyFrames, elementFields) +
+            element_thickness::cards(elementFields) + sections +
             shell_plies::nodalCards(nodal))
                .join("\n") +
            "\n";

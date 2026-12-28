@@ -77,13 +77,16 @@ struct InpProperties {
     QVariantMap nodalValues;
     bool preintegrated = false;
     QString idealization = "NO_IDEALIZATION";
-    QString layup;
+    QString layup, orientationName;
+    QVariantMap orientation;
     QVariantList plies;
     QVariantMap stack() const {
       QVariantMap data{{"type", "ShellSection"},
                        {"plies", plies},
                        {"symmetric", symmetric},
                        {"layup", layup}};
+      if (!orientation.isEmpty())
+        data["orientation"] = orientation;
       if (preintegrated) {
         data["integration_method"] = "BEFORE_ANALYSIS";
         data["idealization"] = idealization;
@@ -130,11 +133,14 @@ struct InpProperties {
   QList<ThicknessRow> thicknessRows;
   QMap<QString, element_thickness::Definition> scalarFields;
   QMap<QString, QString> distributionTables;
+  shell_plies::Frames orientations;
   // Resolve labels only after mesh parsing, so that NSETs, element order
   // and midside nodes come from the same connectivity used by the viewport.
   void bindThickness(const QMap<QString, QSet<int>> &sets,
                      const QMap<int, QList<int>> &elements,
                      const QMap<int, QList<double>> &nodes, bool assembly) {
+    if (assembly && !orientations.empty())
+      throw std::runtime_error("装配坐标系需要转换到实例，请分部件导入");
     element_thickness::Fields resolved;
     auto resolveField = [&](const QString &key) {
       if (assembly)
@@ -416,7 +422,8 @@ struct InpProperties {
     file.open(QIODevice::ReadOnly);
     QString part, current, card;
     int line = 0, startLine = 0;
-    QString activeTable, activeField;
+    QString activeTable, activeField, activeOrientation;
+    int directionLines = 0;
     bool generateThickness = false;
     bool pending = false;
     PlasticInput hardening;
@@ -436,6 +443,8 @@ struct InpProperties {
       if (!hardening.incomplete())
         startLine = line;
       if (raw.startsWith('*')) {
+        if (card == "*ORIENTATION" && !directionLines)
+          return fail("缺少坐标系数据行");
         if (pending || hardening.incomplete())
           return fail(card.endsWith("SECTION") ? "缺少截面厚度"
                                                : "缺少材料参数");
@@ -456,7 +465,26 @@ struct InpProperties {
           part = options.value("NAME");
         if (card == "*ENDPART")
           part.clear();
-        if (card == "*DISTRIBUTIONTABLE") {
+        if (card == "*ORIENTATION") {
+          const auto label = options.take("NAME");
+          activeOrientation = label.toUpper();
+          auto system = options.take("SYSTEM").toUpper();
+          auto def = options.take("DEFINITION").toUpper();
+          if (!element_thickness::validName(label) ||
+              result.orientations.contains(activeOrientation))
+            return fail("坐标系名称无效或重复");
+          if (!options.empty() ||
+              (!system.isEmpty() && system != "RECTANGULAR") ||
+              (!def.isEmpty() && def != "COORDINATES"))
+            return fail("仅支持按坐标定义的直角坐标系");
+          result.orientations.insert(activeOrientation,
+                                     QVariantMap{{"name", label},
+                                                 {"system", "RECTANGULAR"},
+                                                 {"normal_axis", 1},
+                                                 {"rotation", 0.}});
+          directionLines = 0;
+          current.clear();
+        } else if (card == "*DISTRIBUTIONTABLE") {
           activeTable = options.take("NAME").toUpper();
           if (!options.empty() || !element_thickness::validName(activeTable) ||
               result.distributionTables.contains(activeTable))
@@ -564,6 +592,11 @@ struct InpProperties {
           if (composite) {
             def.symmetric = options.contains("SYMMETRIC");
             def.layup = options.take("LAYUP");
+            if (options.contains("ORIENTATION")) {
+              def.orientationName = options.take("ORIENTATION").toUpper();
+              if (!element_thickness::validName(def.orientationName))
+                return fail("铺层方向名称无效");
+            }
             if (!options.take("COMPOSITE").isEmpty() ||
                 !options.take("SYMMETRIC").isEmpty())
               return fail("COMPOSITE 和 SYMMETRIC 不应带值");
@@ -584,6 +617,43 @@ struct InpProperties {
           current.clear();
         } else
           current.clear();
+        continue;
+      }
+      if (card == "*ORIENTATION") {
+        auto &frame = result.orientations[activeOrientation];
+        auto parts = raw.toUpper().split(',');
+        for (auto &item : parts)
+          item = item.trimmed().replace('D', 'E');
+        while (!parts.empty() && parts.last().isEmpty())
+          parts.removeLast();
+        if (directionLines == 0) {
+          if (parts.size() != 6 && parts.size() != 9)
+            return fail("直角坐标系需要 A、B 两点和可选原点 C");
+          QVariantList values;
+          for (auto x : parts) {
+            if (!element_thickness::validScalar(x, true))
+              return fail("坐标必须为有限数");
+            values << x.toDouble();
+          }
+          if (values.size() == 6)
+            values << 0. << 0. << 0.;
+          frame["points"] = values;
+        } else if (directionLines == 1) {
+          if (parts.empty() || parts.size() > 2)
+            return fail("请指定法向轴与可选旋转角");
+          if (!parts.at(0).isEmpty())
+            frame["normal_axis"] = parts.at(0).toInt();
+          if (parts.size() == 2) {
+            if (!element_thickness::validScalar(parts.at(1), true))
+              return fail("坐标系的附加旋转仅支持有限数值");
+            frame["rotation"] = parts.at(1).toDouble();
+          }
+        } else
+          return fail("坐标系数据行过多");
+        ++directionLines;
+        auto why = shell_plies::frameError(frame);
+        if (!why.isEmpty())
+          return fail(why);
         continue;
       }
       if (card == "*DISTRIBUTIONTABLE") {
@@ -752,6 +822,12 @@ struct InpProperties {
     }
     if (pending || hardening.incomplete())
       return fail(card.endsWith("SECTION") ? "缺少截面厚度" : "缺少材料参数");
+    if (card == "*ORIENTATION" && !directionLines)
+      return fail("缺少坐标系数据行");
+    for (auto it = result.orientations.cbegin();
+         it != result.orientations.cend(); ++it)
+      if (result.scalarFields.contains(it.key()))
+        return fail("方向和分布重名 · " + it.key());
     for (auto &m : result.materials) {
       if (!m.modulus)
         return fail("缺少弹性参数 " + m.name);
@@ -789,6 +865,11 @@ struct InpProperties {
             s.nodal ? 1. : result.scalarFields.value(s.elementField).fallback;
       if (s.composite) {
         startLine = line = s.sourceLine;
+        if (!s.orientationName.isEmpty()) {
+          if (!result.orientations.contains(s.orientationName))
+            return fail("找不到铺层方向 · " + s.orientationName);
+          s.orientation = result.orientations.value(s.orientationName);
+        }
         for (auto &row : s.plies) {
           auto ply = row.toMap();
           for (bool angle : {false, true}) {
@@ -796,12 +877,17 @@ struct InpProperties {
                 ply.take(angle ? "angle_field" : "thickness_field").toString();
             if (label.isEmpty())
               continue;
+            if (angle && result.orientations.contains(label)) {
+              const auto &frame = result.orientations[label];
+              ply["orientation"] = frame;
+              ply["angle"] = frame.value("rotation");
+              continue;
+            }
             if (!result.scalarFields.contains(label) ||
                 result.scalarFields.value(label).angle != angle)
-              return fail(
-                  QString(angle ? "铺层需要 ANGLE 分布，暂不支持命名方向 · "
-                                : "铺层需要 LENGTH 分布 · ") +
-                  label);
+              return fail(QString(angle ? "找不到铺层 ANGLE 分布或命名方向 · "
+                                        : "铺层需要 LENGTH 分布 · ") +
+                          label);
             const auto &def = result.scalarFields[label];
             ply[angle ? "element_angle" : "element_thickness"] = def.field();
             ply[angle ? "angle" : "thickness"] = def.fallback;

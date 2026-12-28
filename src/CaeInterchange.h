@@ -376,8 +376,11 @@ class CaeInterchange {
         if (inp && s.startsWith('*')) {
           s.remove(' ');
           auto key = s.section(',', 0, 0);
-          require(!s.contains("INPUT=") && !s.contains("SYSTEM="),
-                  "不支持外部数据或局部坐标系");
+          // ORIENTATION describes a material basis, not a change of the
+          // mesh coordinate system. InpProperties validates its definition.
+          require(!s.contains("INPUT=") &&
+                      (key == "*ORIENTATION" || !s.contains("SYSTEM=")),
+                  "不支持外部数据或局部网格坐标系");
           group.clear();
           auto option = [&](QString key) {
             for (auto item : s.split(','))
@@ -415,31 +418,19 @@ class CaeInterchange {
               require(++partCount == 1,
                       "多个部件的局部编号不能合并，请分部件导入");
             else if (key == "*HEADING") {
-            } else if (!QStringList{"*ENDPART",
-                                    "*MATERIAL",
-                                    "*DENSITY",
-                                    "*ELASTIC",
-                                    "*SOLIDSECTION",
-                                    "*STEP",
-                                    "*SHELLSECTION",
-                                    "*SHELLGENERALSECTION",
-                                    "*MEMBRANESECTION",
-                                    "*NODALTHICKNESS",
-                                    "*DISTRIBUTIONTABLE",
-                                    "*DISTRIBUTION",
-                                    "*STATIC",
-                                    "*ENDSTEP",
-                                    "*BOUNDARY",
-                                    "*CLOAD",
-                                    "*DLOAD",
-                                    "*OUTPUT",
-                                    "*NODEOUTPUT",
-                                    "*ELEMENTOUTPUT",
-                                    "*SURFACE",
-                                    "*AMPLITUDE",
-                                    "*PLASTIC",
-                                    "*CYCLICHARDENING",
-                                    "*RATEDEPENDENT"}
+            } else if (!QStringList{"*ENDPART",         "*MATERIAL",
+                                    "*DENSITY",         "*ELASTIC",
+                                    "*SOLIDSECTION",    "*STEP",
+                                    "*SHELLSECTION",    "*SHELLGENERALSECTION",
+                                    "*ORIENTATION",     "*MEMBRANESECTION",
+                                    "*NODALTHICKNESS",  "*DISTRIBUTIONTABLE",
+                                    "*DISTRIBUTION",    "*STATIC",
+                                    "*ENDSTEP",         "*BOUNDARY",
+                                    "*CLOAD",           "*DLOAD",
+                                    "*OUTPUT",          "*NODEOUTPUT",
+                                    "*ELEMENTOUTPUT",   "*SURFACE",
+                                    "*AMPLITUDE",       "*PLASTIC",
+                                    "*CYCLICHARDENING", "*RATEDEPENDENT"}
                             .contains(key))
               require(false,
                       "不支持 " + key +
@@ -783,11 +774,16 @@ public:
     };
     QSet<QString> written;
     element_thickness::Fields fields;
+    shell_plies::Frames frames;
     for (const auto &section : currentSections)
       if (!section.value("block").toString().trimmed().isEmpty()) {
-        auto why = element_thickness::collect(section, fields);
+        auto why = shell_plies::collectFrames(section, frames);
+        require(why.isEmpty(), why);
+        why = element_thickness::collect(section, fields);
         require(why.isEmpty(), why);
       }
+    for (const auto &line : shell_plies::frameCards(frames, fields))
+      out << line << "\n";
     for (const auto &line : element_thickness::cards(fields))
       out << line << "\n";
     QMap<int, double> nodal;
