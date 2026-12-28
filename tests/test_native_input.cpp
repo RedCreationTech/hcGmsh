@@ -1048,6 +1048,23 @@ int main(int argc, char** argv) {
           auto cleared = InputWorkflow::preview(pair, repeated.text, {});
           CHECK(cleared.errors.empty() && !cleared.text.contains("gmp_continuity_") &&
                 !cleared.text.contains("gmp_q_owner") && !cleared.text.contains("gmp_shared"));
+          auto conforming = connected;
+          auto &common = conforming.mixed_order;
+          common.tie_bound.clear();
+          common.tie_nodes = 0;
+          common.tie_weights.remove(7);
+          common.tie_shared_mids = {3};
+          common.tie_shared_selector = "1";
+          auto onlyShared = InputWorkflow::preview(conforming, joined.text, {});
+          CHECK(onlyShared.errors.empty() &&
+                !onlyShared.text.contains("gmp_tied") &&
+                onlyShared.text.count("[Constraints/gmp_continuity_") == 3 &&
+                !onlyShared.text.contains("[Constraints/gmp_tie_") &&
+                onlyShared.text.contains("new_nodeset_name = gmp_shared"));
+          common.tie_shared_mids.insert(7);
+          CHECK(InputWorkflow::preview(conforming, {}, {})
+                    .errors.join("")
+                    .contains("共享边中点"));
           shared.tie_bound.insert(3);
           CHECK(!InputWorkflow::preview(connected, {}, {}).errors.empty());
           shared.tie_bound.remove(3);

@@ -12,17 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
-           edge=False, keep=False, shared=False):
+           edge=False, keep=False, shared=False, split=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if shared:
+        common_count = 6 if split else 4
         if (deck.count("type = LinearNodalConstraint") != 39 or
                 deck.count("formulation = kinematic") != 39 or
-                deck.count("[Constraints/gmp_continuity_") != 12 or
-                deck.count("[Constraints/gmp_tie_") != 27 or "lu mumps" not in deck):
-            raise ValueError("Expected 4 common corners and 9 projected nodes")
+                deck.count("[Constraints/gmp_continuity_") != 3*common_count or
+                deck.count("[Constraints/gmp_tie_") != 3*(13-common_count) or "lu mumps" not in deck):
+            raise ValueError("Incorrect shared and projected equation counts")
     elif nodal_width is not None:
         count = 30 if edge else 24
         if (not partial or deck.count("type = LinearNodalConstraint") != count or
@@ -46,8 +47,14 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         secondary = np.unique(upper[:, [0, 1, 2, 3, 8, 9, 10, 11]])
         primary = lower[4:8]
         base = lower[:4]
-        if len(secondary) != 13 or np.intersect1d(primary, secondary).size != (4 if shared else 0):
-            raise ValueError("Unexpected shared topology of 4 and 13 node traces")
+        if split:
+            cells = ds["connect2"][:] - 1
+            primary = np.unique(cells[:, 4:8])
+            base = np.unique(cells[:, :4])
+            if len(cells) != 2 or len(primary) != 6 or len(base) != 6:
+                raise ValueError("Expected two adjacent lower elements")
+        if len(secondary) != 13 or np.intersect1d(primary, secondary).size != (common_count if shared else 0):
+            raise ValueError("Unexpected shared topology")
         if partial:
             width = .5 if nodal_width is None else nodal_width
             # Split the secondary nodes by geometry independently of
@@ -72,6 +79,13 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         if partial:
             x = np.minimum(x, width) / width
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
+        if split:
+            # Tensor product of linear nodal bases on x=[0,1], y=[0,.5,1].
+            # Use all six nodes so the check is independent of face ordering.
+            xm, ym = xyz[primary, :2].T
+            weights = ((1 - abs(x[:, None] - xm)) *
+                       np.maximum(0, 1 - 2*abs(y[:, None] - ym)))
+            np.testing.assert_allclose(weights.sum(axis=1), 1, rtol=0, atol=1e-12)
         arm = np.zeros_like(xyz[secondary])
         if edge and keep:
             arm[np.isin(secondary, ends), 0] = .75 - width
@@ -127,7 +141,7 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
     if partial:
         print(f"{label} PASS {len(free)} free nodes, max free force {max_free_force:.5g} N, "
               f"min full-load departure from extension {min(separation):.5g} m")
-    print(f"{label} PASS 3 frames, 4 to {len(secondary)} nodes, max displacement jump {max_gap:.5g} m, "
+    print(f"{label} PASS 3 frames, {len(primary)} to {len(secondary)} nodes, max displacement jump {max_gap:.5g} m, "
           f"projected interface forces and moments, Rz {reaction[2]:.12g} N")
 
 

@@ -150,7 +150,7 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
         auto order = owner.at(nodes[i]);
         if (layout.tie_shared.contains(nodes[i])) {
           if (sideOrders.size() != 1)
-            return reject(name + " 共享角点所属面阶次不唯一，请分别建面");
+            return reject(name + " 共享节点所属面阶次不唯一，请分别建面");
           order = *sideOrders.cbegin();
         }
         layout.sides[name].insert(order);
@@ -167,7 +167,7 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
           layout.sides.value(tie.last()) != QSet<int>{2})
         return reject("请选择一阶主面和二阶从面，可点交换更正顺序");
       if (!nodal && !layout.tie_shared.isEmpty())
-        return reject("共享节点请改用节点到面，避免重复绑定共享角点");
+        return reject("共享节点请改用节点到面，避免重复绑定共享节点");
       if (!mortar::matchPlanes(tags.value(tie.first()), tags.value(tie.last()),
                                area, nodal, options, owner, layout))
         return reject(layout.error.isEmpty()

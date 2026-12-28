@@ -146,6 +146,7 @@
 | A140 | P1 [节点到面绑定](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 选节点到面，按默认容差检查主面跨从面单元时的投影。 | [E05Y](p0-e05y/verification.md) 单对平面实算。边缘投影、曲面和双端待验 |
 | A141 | P1 [最近点与初始调整](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 在节点到面模式指定位置容差。检查外伸节点到最近点距离等于容差时的分组，切换初始调整。 | [E05Z](p0-e05z/verification.md) 两个角点、两种工况实算。复杂边缘、曲面及双端待验 |
 | A142 | P1 [共享节点处理规则表 1](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 按 Standard 的节点到面方法排除从面上已共享的角点。核对传力、结果组和帧切换。 | [E05AA](p0-e05aa/verification.md) 单对平面实算。Explicit、复杂共边和双端待验 |
+| A143 | P1 [节点到面共用节点](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 交叉切分界面按 Standard 排除从面上已共享的边中点，核对切分线插值、位移和传力。 | [E05AB](p0-e05ab/verification.md) 两侧各两单元。全共享实算、复杂共边与双端待验 |
 
 ## 后续核验范围
 

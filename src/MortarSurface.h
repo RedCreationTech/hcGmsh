@@ -417,7 +417,8 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     for (auto tag : weights.keys())
       save(tag);
   }
-  if (bound.empty()) {
+  if (bound.empty() &&
+      (layout.tie_shared.isEmpty() || !layout.tie_free.isEmpty())) {
     layout.error = "主从面没有可绑定的投影节点";
     return false;
   }
@@ -433,7 +434,7 @@ inline bool projectNodes(const Patch &main, const Point &shift,
       samples.emplace_back(xyz.at(id), layout.tie_shared.contains(id));
     layout.tie_shared_selector = selector(samples, 0, samples.size(), eps);
     if (layout.tie_shared_selector.isEmpty()) {
-      layout.error = "无法区分共享角点和投影节点";
+      layout.error = "无法区分共享节点和投影节点";
       return false;
     }
   }
@@ -457,15 +458,39 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
       !secondary.read(secondaryTag, 2, xyz, eps))
     return false;
   if (!layout.tie_shared.isEmpty()) {
-    auto corners = [](const Patch &patch) {
-      QSet<quint64> tags;
-      for (const auto &f : patch.faces)
-        for (auto tag : f.corners)
-          tags.insert(tag);
-      return tags;
-    };
-    if ((corners(main) & corners(secondary)) != layout.tie_shared) {
-      layout.error = "共享节点必须都是所选主从面上的公共角点";
+    // Standard node-to-surface excludes common node IDs, including
+    // quadratic edge nodes used as vertices by the linear side. Validate
+    // the edge incidence before accepting a shared displacement DOF.
+    QSet<quint64> primary, vertices, common;
+    std::map<size_t, Edge> midpoint;
+    for (const auto &f : main.faces)
+      for (auto tag : f.corners)
+        primary.insert(tag);
+    for (const auto &f : secondary.faces) {
+      const auto n = f.corners.size();
+      for (size_t k = 0; k < n; ++k) {
+        const auto a = f.corners[k], b = f.corners[(k + 1) % n],
+                   mid = f.nodes[n + k];
+        vertices.insert(a);
+        if (primary.contains(a))
+          common.insert(a);
+        if (!primary.contains(mid))
+          continue;
+        const Edge edge = std::minmax(a, b);
+        if (midpoint.emplace(mid, edge).first->second != edge) {
+          layout.error = "共享边中点对应多条不同的边，请检查网格连接";
+          return false;
+        }
+        common.insert(mid);
+        layout.tie_shared_mids.insert(mid);
+      }
+    }
+    if (vertices.intersects(layout.tie_shared_mids)) {
+      layout.error = "从面节点同时作为角点和边中点，请检查网格连接";
+      return false;
+    }
+    if (common != layout.tie_shared) {
+      layout.error = "共享节点必须同时位于所选主从面上";
       return false;
     }
   }

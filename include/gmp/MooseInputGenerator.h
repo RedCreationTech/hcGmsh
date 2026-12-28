@@ -46,7 +46,10 @@ class MooseInputGenerator {
       double tie_projection_limit = -1;
       bool tie_projection_adjust = true;
       QSet<quint64> tie_bound, tie_free, tie_shared;
-      QString tie_shared_selector; // Original corners, before geometry promotion.
+      // A linear corner may also be a quadratic midside node. Classify
+      // original MSH connectivity before any solver geometry conversion.
+      QSet<quint64> tie_shared_mids;
+      QString tie_shared_selector;
       double tie_nearest_free = 0;
       QString tie_selector; // Covered facets, or secondary nodes for nodal ties.
       // MSH tags stay distinct from zero-based solver indices. Every index

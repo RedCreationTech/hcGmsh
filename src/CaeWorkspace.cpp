@@ -3091,6 +3091,10 @@ class CaeWorkspace : public QObject {
     sharedNodes->setObjectName("caeSharedNodes");
     tieRow->addWidget(sharedNodes);
     searchForm->addRow(tieSets);
+    auto sharedMids = new QPushButton;
+    sharedMids->setObjectName("caeSharedMids");
+    searchForm->addRow(sharedMids);
+    sharedMids->hide();
     tieSets->hide();
     auto pairNeeded = [=] {
       return !general() || domain->currentIndex() || exclude->isChecked();
@@ -3130,9 +3134,11 @@ class CaeWorkspace : public QObject {
       clearExteriorNodes();
       auto mesh = v->mesh_grid_;
       auto tags = mesh ? mesh->GetPointData()->GetArray("node_tag") : nullptr;
-      const bool common = source == sharedNodes;
+      const bool mids = source == sharedMids;
+      const bool common = source == sharedNodes || mids;
       const bool bound = source == boundNodes;
-      const auto &ids = common ? cache->layout.tie_shared :
+      const auto &ids = mids ? cache->layout.tie_shared_mids :
+                        common ? cache->layout.tie_shared :
                         bound ? cache->layout.tie_bound : cache->layout.tie_free;
       if (!tags || ids.isEmpty()) {
         report->setText("请加载匹配的网格");
@@ -3161,19 +3167,22 @@ class CaeWorkspace : public QObject {
       exteriorNodes->SetMapper(mapper);
       exteriorNodes->PickableOff();
       exteriorNodes->GetProperty()->SetPointSize(14);
-      if (common)
+      if (mids)
+        exteriorNodes->GetProperty()->SetColor(1.,.45,.1);
+      else if (common)
         exteriorNodes->GetProperty()->SetColor(.2,.8,1.);
       else
         exteriorNodes->GetProperty()->SetColor(bound ? .15 : 1.,bound ? .95 : .75,bound ? .4 : 0.);
       v->renderer_->AddActor(exteriorNodes);
       v->render_window_->Render();
-      report->setText(QString("%1 %2 个 · %3").arg(common ? "共享角点（蓝色）" : bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")
+      report->setText(QString("%1 %2 个 · %3").arg(mids ? "共享边中点（橙色）" : common ? "共享节点（蓝色）" : bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")
                         .arg(ids.size()).arg(labels.join("、")));
     };
-    for (auto source : {boundNodes, freeNodes, sharedNodes})
+    for (auto source : {boundNodes, freeNodes, sharedNodes, sharedMids})
       connect(source, &QPushButton::clicked, box, [=]{ displayTieSet(source); });
     auto tieHint = [=] {
       tieSets->hide();
+      sharedMids->hide();
       if (constraint && !embedded()) {
         clearExteriorNodes();
         report->clear();
@@ -3204,12 +3213,15 @@ class CaeWorkspace : public QObject {
         notice("当前求解映射需要一阶主面和二阶从面。");
       else {
         const TiePosition position(pair, options);
-        if (position.error.isEmpty() && !pair.tie_bound.isEmpty()) {
+        if (position.error.isEmpty() && (!pair.tie_bound.isEmpty() || !pair.tie_shared.isEmpty())) {
+          boundNodes->setEnabled(!pair.tie_bound.isEmpty());
           boundNodes->setText(QString("绑定节点 (%1)").arg(pair.tie_nodes));
           freeNodes->setText(QString("未绑定节点 (%1)").arg(pair.tie_free.size()));
           freeNodes->setEnabled(!pair.tie_free.isEmpty());
           sharedNodes->setVisible(!pair.tie_shared.isEmpty());
-          sharedNodes->setText(QString("共享角点 (%1)").arg(pair.tie_shared.size()));
+          sharedNodes->setText(QString("共享节点 (%1)").arg(pair.tie_shared.size()));
+          sharedMids->setVisible(!pair.tie_shared_mids.isEmpty());
+          sharedMids->setText(QString("查看共享节点中的边中点 (%1)").arg(pair.tie_shared_mids.size()));
           tieSets->show();
         }
         notice(position.error.isEmpty() ? position.summary : position.error);

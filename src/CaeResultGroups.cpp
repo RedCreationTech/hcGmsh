@@ -1187,7 +1187,7 @@ void CaeViewports::editResultGroup(QString editing) {
             vtkExodusIIReader::NODE_SET, internal.value(item->text()));
         item->setToolTip(
             QString("%1 · %2 个节点")
-                .arg(item->text() == "gmp_shared" ? "共享角点" :
+                .arg(item->text() == "gmp_shared" ? "共享节点" :
                      item->text() == "gmp_tied" ? "已绑定" : "未绑定")
                 .arg(n));
       }

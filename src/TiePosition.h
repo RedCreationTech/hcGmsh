@@ -11,7 +11,9 @@ struct TiePosition {
   TiePosition(const MooseInputGenerator::Input::MixedOrder &layout,
               const QVariantMap &params) {
     const bool nodal = params.value("tie_method") == "node";
-    if (nodal && (layout.tie_nodes < 1 ||
+    if (nodal && (layout.tie_nodes != layout.tie_bound.size() ||
+                  (layout.tie_nodes == 0 && (layout.tie_shared.isEmpty() ||
+                                             !layout.tie_free.isEmpty())) ||
                   layout.tie_weights.size() !=
                       layout.tie_nodes + layout.tie_shared.size())) {
       error = "节点到面绑定缺少可验证的主面插值权重";
@@ -37,15 +39,24 @@ struct TiePosition {
     if (nodal)
       summary.prepend(
           QString("节点到面 · %1 个投影节点 · ").arg(layout.tie_nodes));
+    if (!layout.tie_shared.contains(layout.tie_shared_mids)) {
+      error = "共享边中点必须属于共享节点集";
+      return;
+    }
     if (!layout.tie_shared.isEmpty()) {
       if (!nodal || layout.tie_shared_selector.isEmpty() || gap > 0 ||
           layout.tie_shared.intersects(layout.tie_bound) ||
           layout.tie_shared.intersects(layout.tie_free)) {
-        error = "共享角点与绑定投影范围冲突";
+        error = "共享节点与绑定投影范围冲突";
         return;
       }
       summary +=
-          QString(" · 共享角点 %1，不重复绑定").arg(layout.tie_shared.size());
+          QString(" · 共享角点 %1")
+              .arg(layout.tie_shared.size() - layout.tie_shared_mids.size());
+      if (!layout.tie_shared_mids.isEmpty())
+        summary +=
+            QString(" · 共享边中点 %1").arg(layout.tie_shared_mids.size());
+      summary += "，不重复绑定";
     }
     if (gap - limit > 8 * std::numeric_limits<double>::epsilon() * gap) {
       error = QString("初始间隙 %1 超出位置容差 %2，无法提交绑定")

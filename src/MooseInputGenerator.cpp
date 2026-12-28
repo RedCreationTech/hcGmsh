@@ -1450,8 +1450,9 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                   "    initial_condition = 1\n  []\n")
               .arg(quote(layout.blocks.value(2).join(' ')));
     }
-    nodeSet("gmp_tied", selected.last(),
-            shared ? QString("gmp_shared") : QString());
+    if (!shared || !layout.tie_bound.isEmpty())
+      nodeSet("gmp_tied", selected.last(),
+              shared ? QString("gmp_shared") : QString());
     if (!layout.tie_free.isEmpty())
       nodeSet("gmp_untied", tie.last(),
               shared  ? QString("gmp_tied gmp_shared")
@@ -1465,7 +1466,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
         const bool common = layout.tie_shared.contains(tag);
         if (common) {
           if (weights.size() != 1 || weights.value(tag) != 1.)
-            return "共享角点必须按同一编号传递位移";
+            return "共享节点必须按同一编号传递位移";
         } else if (!layout.tie_bound.contains(tag) ||
                    (weights.size() != 3 && weights.size() != 4))
           return "节点到面缺少有效投影";

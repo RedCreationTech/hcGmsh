@@ -1,0 +1,52 @@
+cae_ui_e05_midside_tie
+E05AB PASS 6 common including 10 and 26, center projected on split, 13 shared in tetrahedral fan with zero ties
+E05AB PASS displacement from both blocks at all three frames, multiplier excluded
+E05AB PASS display sets 7+6, half load shared nodes and restore
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AB PASS 7 tied 6 shared 0 free, 21 tie and 18 continuity equations, 13 guards, reopen and MCP
+cae_ui_e05_midside_tie PASS
+E05AB PASS stdio 2025-03-26 54 tools
+E05AB PASS axis on draw, edit and revolve
+E05AB PASS construction_line on draw and axis_entity_id on revolve
+E05AB PASS keep_changes_for advertises failure details and exact IDs
+E05AB PASS machining parent IDs advertised
+E05AB PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AB PASS pitch, flip_pitch, normal_to_path optional
+E05AB PASS optional shape Solid/Shell
+E05AB PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AB PASS mixed face groups and shell area advertised
+E05AB PASS optional allow_shell_split and shell_face_count
+E05AB PASS stdio face identity, effective section and change map advertised
+E05AB PASS stdio regeneration shell region list and migration map advertised
+E05AB PASS shell conflict rule advertised
+E05AB PASS reference axis, additional rotation and linked feature advertised
+E05AB PASS pure shell query, normal and projected directions advertised
+E05AB PASS curved shell reference samples, local axes and material_error advertised
+E05AB PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AB PASS three datum system types and defining axes advertised
+E05AB PASS optional material_probe accepts 1 to 32 triples on read only
+E05AB PASS shell datum link, system and varying reference axes advertised
+E05AB PASS face-level polar contacts and segment endpoints advertised
+E05AB PASS effective shell normal and original geometry advertised
+E05AB PASS orphan shell metadata advertised
+E05AB PASS M3D membrane metadata advertised
+E05AB PASS mixed surfaces and solids metadata advertised
+E05AB PASS section fields and source units advertised
+E05AB PASS composite shell metadata advertised
+E05AB PASS preintegration metadata advertised
+E05AB PASS nodal thickness metadata advertised
+E05AB PASS element thickness metadata advertised
+E05AB PASS ply-specific thickness metadata advertised
+E05AB PASS ply rotation metadata advertised
+E05AB PASS named orientation metadata advertised
+E05AB PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.24 sec
+E05AB PASS 3 frames, 6 to 13 nodes, max displacement jump 4.4626e-22 m, projected interface forces and moments, Rz 78.9481151396 N
+E05AB PASS 13 solver guards, 18 common DOF equations, 21 projection equations
+E05AB PASS field ownership at 6 shared nodes and 0 promoted midpoints in all frames
+E05AB PASS bound frame 2, 7 unique vertices and XYZ displacement
+E05AB PASS shared frame 2, 6 unique vertices and XYZ displacement
+E05AB PASS both frame 2, 13 unique vertices and XYZ displacement
+E05AB PASS saved frame 1, 6 unique vertices and XYZ displacement
