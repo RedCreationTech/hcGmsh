@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ai/E07AI.mp4">E07AI　多体加工与体域重建</a><small><a href="p0-e07ai/index.html" aria-label="E07AI 分章播放">分章播放</a></small></span><span><a href="p0-e07ah/E07AH.mp4">E07AH　面上切削与实体加料</a><small><a href="p0-e07ah/index.html" aria-label="E07AH 分章播放">分章播放</a></small></span><span><a href="p0-e07ag/E07AG.mp4">E07AG　保留更改与自动恢复</a><small><a href="p0-e07ag/index.html" aria-label="E07AG 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07aj/E07AJ.mp4">E07AJ　旋转与弯曲路径扫掠</a><small><a href="p0-e07aj/index.html" aria-label="E07AJ 分章播放">分章播放</a></small></span><span><a href="p0-e07ai/E07AI.mp4">E07AI　多体加工与体域重建</a><small><a href="p0-e07ai/index.html" aria-label="E07AI 分章播放">分章播放</a></small></span><span><a href="p0-e07ah/E07AH.mp4">E07AH　面上切削与实体加料</a><small><a href="p0-e07ah/index.html" aria-label="E07AH 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -34,7 +34,7 @@ Get-ChildItem -LiteralPath $bin -Filter &#39;gmp*.exe&#39;
 py -3 .\tools\e01_package_check.py &quot;$bin&quot; | Tee-Object -FilePath .\E01-mcp.txt
 if ($LASTEXITCODE -ne 0) { throw &#39;请保留完整错误输出和构建编号&#39; }
 Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory $bin</code></pre>
-<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 52 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate 和数组 keep_changes_for）、基本拉伸 cae_part_extrude、查面 cae_part_faces、面上加工 cae_part_machine、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 <a href="MCP跨AI会话使用手册.md">MCP 手册</a> 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
+<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 54 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate 和数组 keep_changes_for）、基本拉伸 cae_part_extrude、旋转 cae_part_revolve、扫掠 cae_part_sweep、查面 cae_part_faces、面上加工 cae_part_machine、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 <a href="MCP跨AI会话使用手册.md">MCP 手册</a> 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
 <h2 id="可选复核-138-计算节点和三个历史作业">可选复核　138 计算节点和三个历史作业</h2>
 <p>在能访问 LIMS 的机器解压完整验收包，进入含 docs、tools 和 tests 的根目录，用 Python 3 执行<a href="../tools/e01_verify_runs.py">只读复核脚本</a>。将 LIMS 根地址换成实际服务地址。开发机本次使用 8200 端口，另一台机器的 127.0.0.1 指向它自己。只有能直连计算节点时才加最后的 <code>--agent</code> 参数。</p>
 <pre class="powershell"><code>python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.168.0.138:8357</code></pre>
@@ -714,7 +714,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <tr>
 <td>133</td>
 <td>按 <a href="p0-e07ac/index.html#E07AC-01">E07AC 00:00.00～00:33.40</a> 切换四模块，核对图标与悬停提示，再从 00:18.00 复测 MCP 文件操作</td>
-<td>在 Windows 100%、125%、150%、200% 下记录工具栏是否裁字。参照<a href="MCP跨AI会话使用手册.md">手册</a>核对工具清单（录像当期 47 项，现为 52 项）、中文路径、同名保护与切换后只读。</td>
+<td>在 Windows 100%、125%、150%、200% 下记录工具栏是否裁字。参照<a href="MCP跨AI会话使用手册.md">手册</a>核对工具清单（录像当期 47 项，现为 54 项）、中文路径、同名保护与切换后只读。</td>
 </tr>
 <tr>
 <td>134</td>
@@ -821,6 +821,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07ai/verification.md">E07AI 双体</a> 建立左环和右盘，切通孔及双盲孔，改外径后重开再扩孔。参见 <a href="p0-e07ai/index.html#E07AI-01">00:00.00～00:57.80</a>。</td>
 <td>Windows 对照 cell_volumes，最终左环 4958π、右盘 1615π mm³。Abaqus 核对原切削和后继重建，并单独记录移孔换属和新增实体时的差异。</td>
 </tr>
+<tr>
+<td>155</td>
+<td>按 <a href="p0-e07aj/verification.md">E07AJ 旋转与扫掠</a> 用同一截面创建两种部件，改截面、改路径，重开后再次调整。参见 <a href="p0-e07aj/index.html#E07AJ-01">00:00.00～01:25.40</a>。</td>
+<td>Windows 核实 54 项工具、四个体域和两个失败保护。Abaqus 逐项比较旋转方向、扫掠起点截面朝向、内外弯体积及修改后的依赖范围。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -837,7 +842,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～154 逐行复制</td>
+<td>01～155 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1336,7 +1341,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07ah/E07AH.mp4">整片播放</a>　<a href="p0-e07ah/timeline.json">时间索引</a></small></article><article><span>E07AI</span><h2>多体加工与体域重建</h2>
         <small>1 章　·　12 段　·　约 00:58</small>
         <p>按组名分别切通孔和双盲孔。改外径后核对两个实体，拒绝内孔移入另一个体域。</p><a href="p0-e07ai/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07ai/E07AI.mp4">整片播放</a>　<a href="p0-e07ai/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07ai/E07AI.mp4">整片播放</a>　<a href="p0-e07ai/timeline.json">时间索引</a></small></article><article><span>E07AJ</span><h2>旋转与弯曲路径扫掠</h2>
+        <small>1 章　·　12 段　·　约 01:25</small>
+        <p>共用双圆截面，创建两个半环与两根弯杆。改截面同步重建，改路径只更新弯杆。</p><a href="p0-e07aj/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07aj/E07AJ.mp4">整片播放</a>　<a href="p0-e07aj/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2259,6 +2267,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07ai/index.html">E07AI 实录</a> · <a href="p0-e07ai/verification.md">复测</a> · <a href="p0-e07ai/cells.json">双体参数</a></td>
 <td>MCP 多轮廓拉伸、按体切孔、反序选体、改外径重建、逐体体积及重开通过。内孔换属或变成第三个实体时回滚。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07aj/index.html">E07AJ 实录</a> · <a href="p0-e07aj/verification.md">复测</a> · <a href="p0-e07aj/forms.json">双圆参数</a></td>
+<td>MCP 54 项。原生旋转与扫掠共享截面，检查半环和两根弯杆的体积、跨轴和断路回滚、重开及再次编辑。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2332,7 +2345,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>MCP 旋转和扫掠多体域重绑、跨体合并与分裂、复杂多分支及装配的失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>MCP 任意构造轴、螺距、空间路径、混合共享截面桌面编辑、跨体合并与分裂、复杂多分支及装配的失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -2822,6 +2835,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm">重建部件</a></td>
 <td>修改多轮廓拉伸，核对加工目标和后继切削。</td>
 <td><a href="p0-e07ai/verification.md">E07AI</a> 两个独立体域、三个特征及内孔换属保护通过。旋转、扫掠与双端对照待补</td>
+</tr>
+<tr>
+<td>A80</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm">旋转</a> 和 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcsweeping.htm">扫掠</a></td>
+<td>用共享截面创建两个部件，检查路径起点的截面方向与角度。</td>
+<td><a href="p0-e07aj/verification.md">E07AJ</a> Y 轴半周、直线接圆弧路径和四体域重建通过。任意轴、空间路径和双端对照待补</td>
 </tr>
 </tbody>
 </table>

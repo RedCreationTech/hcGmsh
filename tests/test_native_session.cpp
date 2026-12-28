@@ -179,7 +179,27 @@ int main(int argc, char** argv) {
   CHECK(server.call_tool("cae_model_apply", {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
   const auto tools = server.handle_request({{"jsonrpc", "2.0"}, {"id", 1},
                                             {"method", "tools/list"}})["result"].toObject()["tools"].toArray();
-  CHECK(tools.size() == 52);
+  CHECK(tools.size() == 54);
+  for (const auto& name : {"cae_part_revolve", "cae_part_sweep"}) {
+    CHECK(server.call_tool(name, {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
+    bool found = false;
+    for (const auto& item : tools) {
+      const auto tool = item.toObject();
+      if (tool["name"] != name) continue;
+      CHECK(!found);
+      found = true;
+      const auto schema = tool["inputSchema"].toObject();
+      const auto req = schema["required"].toArray();
+      const bool turn = QString(name) == "cae_part_revolve";
+      const QString field = turn ? "angle_deg" : "path_id";
+      CHECK(req.size() == 7 && req.contains("session_id") && req.contains("project_uuid") &&
+            req.contains("request_id") && req.contains("expected_revision") &&
+            req.contains("name") && req.contains("sketch_id") && req.contains(field));
+      CHECK(schema["properties"].toObject()[field].toObject()["type"].toString() ==
+            (turn ? "number" : "string"));
+    }
+    CHECK(found);
+  }
   for (const auto& tool : {"cae_sketch_draw", "cae_part_extrude", "cae_sketch_edit"}) {
     CHECK(server.call_tool(tool, {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
     bool found = false;

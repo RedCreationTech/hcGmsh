@@ -82,7 +82,8 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    while (!server.canReadLine() && time.elapsed() < 30000 && server.state() == QProcess::Running)
+    const int deadline = mode == NativeTour::ProfileForms ? 125000 : 30000;
+    while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
     auto response = QJsonDocument::fromJson(server.readLine()).object();
     check(response["id"] == sequence && response.contains("result"), "stdio RPC failed: " + method);
@@ -90,7 +91,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   };
   rpc("initialize", {{"protocolVersion", "2024-11-05"}});
   auto tools = rpc("tools/list", {})["tools"].toArray();
-  check(tools.size() == 52, "Stale gmp_mcp binary");
+  check(tools.size() == 54, "Stale gmp_mcp binary");
   auto call = [&](QString name, QJsonObject args, QString expected = {}) {
     auto result = rpc("tools/call", {{"name", name}, {"arguments", args}});
     const auto raw = result["content"].toArray().first().toObject()["text"].toString();
@@ -101,7 +102,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -121,9 +122,9 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   };
   if (!sketch)
     mark("01  cae_session_get    "
-         "启动独立客户端，核对工程、版本、权限和十三项原生能力");
+         "启动独立客户端，核对工程、版本、权限和十五项原生能力");
   auto state = call("cae_session_get", {});
-  check(state["capabilities"].toArray().size() == 13 &&
+  check(state["capabilities"].toArray().size() == 15 &&
             state["write_enabled"].toBool(),
         "Missing M2 tools");
   QJsonObject scope{{"project_uuid", state["project_uuid"]}, {"session_id", state["session_id"]}};
@@ -149,6 +150,219 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::ProfileForms) {
+      const QString turn = "cae_part_revolve", sweep = "cae_part_sweep", edit = "cae_sketch_edit";
+      check(state["capabilities"].toArray().contains(turn) &&
+                state["capabilities"].toArray().contains(sweep), "missing base feature tools");
+      QFile example(":/examples/mcp/forms.json");
+      check(example.open(QIODevice::ReadOnly), "missing profile input");
+      const auto data = QJsonDocument::fromJson(example.readAll()).object();
+      auto read = [&](QString id) {
+        auto args = scope;
+        args["object_id"] = id;
+        const auto list = call("cae_model_read", args)["objects"].toArray();
+        check(list.size() == 1 && list.first().toObject()["object_id"] == id, "missing " + id);
+        return list.first().toObject();
+      };
+      auto params = [&](QString id) { return read(id)["params"].toObject(); };
+      auto snapshot = [&] {
+        return QJsonObject{{"revision", call("cae_session_get", {})["model_revision"]},
+                           {"objects", call("cae_model_read", scope)["objects"]},
+                           {"mesh", viewer_->current_file()}, {"dirty", project_dirty_},
+                           {"files", QJsonArray::fromStringList(
+                                QDir(QFileInfo(project_path_).dir().filePath("features"))
+                                  .entryList(QDir::Files))}};
+      };
+      const auto path = write(draw, data["path"].toObject());
+      const auto pathId = path["sketch_id"].toString();
+      check(path["closed_loops"] == 0 && path["open_or_branch_points"] == 2, "one open route");
+      step("在当前工程绘制五十毫米直线和相切的四分之一圆弧");
+      const auto profile = write(draw, data["profile"].toObject());
+      const auto profileId = profile["sketch_id"].toString();
+      check(profile["closed_loops"] == 2, "two loops");
+      step("画两个半径三毫米的圆，作为旋转和扫掠共用截面");
+      auto rot = data["turn"].toObject();
+      rot["sketch_id"] = profileId;
+      auto pipe = data["sweep"].toObject();
+      pipe["path_id"] = pathId;
+      pipe["sketch_id"] = profileId;
+      const auto original = snapshot();
+      allow_model_writes_->setChecked(false);
+      write(turn, rot, "READ_ONLY");
+      write(sweep, pipe, "READ_ONLY");
+      allow_model_writes_->setChecked(true);
+      auto bad = rot;
+      for (double angle : {0., 361.}) {
+        bad["angle_deg"] = angle;
+        write(turn, bad, "INVALID_FIELD");
+      }
+      bad = rot;
+      bad["sketch_id"] = pathId;
+      write(turn, bad, "REVOLUTION_FAILED");
+      bad = pipe;
+      bad["path_id"] = profileId;
+      write(sweep, bad, "INVALID_FIELD");
+      bad["path_id"] = "missing-route";
+      write(sweep, bad, "OBJECT_NOT_FOUND");
+      bad = pipe;
+      bad["depth"] = 2;
+      write(sweep, bad, "UNSUPPORTED_FIELD");
+      check(original == snapshot(), "invalid feature changed project");
+      step("检查只读保护，拒绝越界角度、开放截面和无效路径");
+      auto create = [&](QString tool, QJsonObject args) {
+        for (const auto& k : scope.keys()) args[k] = scope[k];
+        args["request_id"] = tool + "-base";
+        const auto rev = call("cae_session_get", {})["model_revision"].toInteger();
+        args["expected_revision"] = rev;
+        const auto receipt = call(tool, args);
+        check(receipt["sketch_id"] == profileId &&
+                  !receipt["part_id"].toString().isEmpty() &&
+                  !receipt["feature_id"].toString().isEmpty() &&
+                  call(tool, args)["replayed"].toBool() &&
+                  call("cae_session_get", {})["model_revision"].toInteger() == rev+1,
+              "duplicate base");
+        args["request_id"] = tool + "-stale";
+        call(tool, args, "REVISION_CONFLICT");
+        return receipt;
+      };
+      const double pi = std::acos(-1.);
+      auto close = [](double a, double b) { return std::abs(a-b) < b*1.e-6; };
+      // Cross sections map local +Y to world -Y. For the quarter bend
+      // the lower and upper circle therefore travel along R22 and R38.
+      auto volume = [pi](bool turned, int index, int radius, int length) {
+        const double distance = turned ? 14*pi : length + (index ? 38. : 22.)*pi/2;
+        return pi*radius*radius*distance;
+      };
+      QMap<QString, QStringList> owners;
+      auto verify = [&](const QJsonObject& receipt, bool revolved, int low, int high, int length) {
+        auto part = receipt["part_id"].toString(), feature = receipt["feature_id"].toString();
+        auto base = params(feature), body = params(part);
+        check(base["type"] == (revolved ? "Revolve" : "Sweep") &&
+                  base["sketch"] == read(profileId)["name"] && base["brep"] == body["brep"] &&
+                  body["feature"] == read(feature)["name"] && QFileInfo::exists(body["mesh"].toString()),
+              "broken base linkage");
+        if (revolved)
+          check(base["distance"] == 180 && receipt["angle_deg"] == 180, "wrong revolution angle");
+        else
+          check(base["path_sketch"] == read(pathId)["name"] && receipt["path_id"] == pathId,
+                "sweep must reference the original path");
+        auto args = scope;
+        args["part_id"] = part;
+        const auto faces = call("cae_part_faces", args);
+        auto volumes = faces["cell_volumes"].toObject();
+        const auto names = body["cell_groups"].toString().split(' ', Qt::SkipEmptyParts);
+        check(names.size() == 2 && names[0] != names[1] && volumes.size() == 2, "missing bodies");
+        if (!owners.contains(part)) owners[part] = names;
+        check(owners[part] == names, "changed body IDs");
+#ifdef GMP_ENABLE_GMSH_GUI
+        BRep_Builder builder;
+        TopoDS_Shape solid;
+        check(BRepTools::Read(solid, body["brep"].toString().toUtf8().constData(), builder),
+              "missing BREP");
+        int index = 0;
+        for (TopExp_Explorer it(solid, TopAbs_SOLID); it.More(); it.Next()) {
+          GProp_GProps props;
+          BRepGProp::VolumeProperties(it.Current(), props);
+          const double y = props.CentreOfMass().Y();
+          const double expected = volume(revolved, index, index ? high : low, length);
+          const double actual = volumes[names.value(index)].toDouble();
+          check((!revolved || std::abs(y - (index ? 8. : -8.)) < 1.e-5) &&
+                    close(props.Mass(), expected) && close(actual, expected),
+                QString("expected %1 actual %2 BREP %3 at y %4").arg(expected)
+                    .arg(actual).arg(props.Mass()).arg(y));
+          ++index;
+        }
+        check(index == 2, "BREP count");
+        qInfo("E07AJ PASS %s R%d R%d volumes %.6f %.6f", revolved ? "Revolve" : "Sweep",
+              low, high, volumes[names[0]].toDouble(), volumes[names[1]].toDouble());
+#endif
+      };
+      const auto rings = create(turn, rot);
+      verify(rings, true, 3, 3, 0);
+      step("绕草图纵轴旋转一百八十度，核对两个半环的实体体积");
+      const auto rails = create(sweep, pipe);
+      verify(rails, false, 3, 3, 50);
+      check(find_root_item("Sketches")->childCount() == 2 &&
+                find_root_item("Parts")->childCount() == 2, "unexpected profile copy");
+      step("沿直线和圆弧扫掠同一截面，生成两个独立弯杆");
+      auto change = [&](QString id, QString key, bool dry) {
+        return QJsonObject{{"sketch_id", id}, {"operations", data[key]},
+                           {"regenerate", true}, {"dry_run", dry}};
+      };
+      auto inspect = [&](QJsonObject reply, int low, int high, int length, bool pathOnly) {
+        const auto rows = reply["regeneration"].toArray();
+        check(rows.size() == (pathOnly ? 1 : 2), "wrong dependent count");
+        QSet<QString> seen;
+        for (const auto& item : rows) {
+          const auto row = item.toObject();
+          const auto part = row["part_id"].toString();
+          const bool ring = part == rings["part_id"].toString();
+          const auto expected = ring ? rings : rails;
+          const auto total = volume(ring, 0, low, length) + volume(ring, 1, high, length);
+          check(!seen.contains(part) && (!pathOnly || !ring) && part == expected["part_id"] &&
+                    row["feature_ids"].toArray() == QJsonArray{expected["feature_id"]} &&
+                    row["cells"] == 2 && close(row["volume"].toDouble(), total) &&
+                    row["cell_groups"].toArray() == QJsonArray::fromStringList(owners[part]),
+                "wrong regenerated group or volume");
+          seen.insert(part);
+        }
+      };
+      check(save_project(project_path_), "save linked parts");
+      const auto before = snapshot();
+      auto cross = write(edit, change(profileId, "cross_axis", false), "REGENERATION_FAILED");
+      check(cross["failed_feature_id"] == rings["feature_id"] && before == snapshot(),
+            "crossing axis did not roll back");
+      step("让截面越过旋转轴，拒绝重建并保留两个原部件");
+      inspect(write(edit, change(profileId, "resize", true)), 3, 4, 50, false);
+      check(before == snapshot(), "preview changed project");
+      step("预演放大第二个圆，核对两个部件和四个体域");
+      inspect(write(edit, change(profileId, "resize", false)), 3, 4, 50, false);
+      verify(rings, true, 3, 4, 0);
+      verify(rails, false, 3, 4, 50);
+      step("第二个圆改为半径四毫米，两个部件同步重建");
+      auto show = [&](QJsonObject receipt) {
+        model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(
+            core::ObjectId(receipt["part_id"].toString())));
+        module_tabs_->setCurrentIndex(1);
+        part_tree_->expandAll();
+        flush();
+        const auto mesh = params(receipt["part_id"].toString())["mesh"].toString();
+        check(QFileInfo(viewer_->current_file()) == QFileInfo(mesh), "wrong part in viewport");
+      };
+      show(rings);
+      const auto unchanged = read(rings["part_id"].toString());
+      step("切回旋转件，核对两根半环的粗细与体域名称");
+      const auto beforeGap = snapshot();
+      const auto gap = write(edit, change(pathId, "gap", false), "REGENERATION_FAILED");
+      check(gap["failed_feature_id"] == rails["feature_id"] && beforeGap == snapshot(),
+            "disconnected route changed the project");
+      qInfo("E07AJ PASS disconnected path rollback");
+      inspect(write(edit, change(pathId, "lengthen", false)), 3, 4, 65, true);
+      verify(rails, false, 3, 4, 65);
+      check(unchanged == read(rings["part_id"].toString()), "path edit changed revolution");
+      show(rails);
+      step("拒绝路径断开，再把直线段加长至六十五毫米");
+      check(save_project(project_path_) && load_project(project_path_), "reopen forms");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      verify(rings, true, 3, 4, 0);
+      verify(rails, false, 3, 4, 65);
+      show(rings);
+      step("保存重开，按原编号读回两张草图和四个体域");
+      allow_model_writes_->setChecked(true);
+      inspect(write(edit, change(profileId, "lower", false)), 2, 4, 65, false);
+      verify(rings, true, 2, 4, 0);
+      verify(rails, false, 2, 4, 65);
+      show(rails);
+      step("将第一个圆缩到半径二毫米，复核两条特征链");
+      allow_model_writes_->setChecked(false);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "MCP process exit");
+      qInfo("E07AJ PASS MCP 54 tools, shared profile, two solids per part, axis guard, original path, preview, replay and reopen");
+      qInfo("native_profile_forms_contract PASS");
+      return;
     }
     if (mode == NativeTour::MultiCell) {
       QFile sample(":/examples/mcp/cells.json");
@@ -570,7 +784,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       allow_model_writes_->setChecked(false);
       server.closeWriteChannel();
       check(server.waitForFinished(), "MCP process exit");
-      qInfo("E07AH PASS MCP 52 tools, read-only faces, edge frame, blind, through all, next face, up to face, profile copy, add, intersection preview, stale guard, replay, regenerate and reopen");
+      qInfo("E07AH PASS MCP 54 tools, read-only faces, edge frame, blind, through all, next face, up to face, profile copy, add, intersection preview, stale guard, replay, regenerate and reopen");
       qInfo("native_part_machine_contract PASS");
       return;
     }
@@ -1349,7 +1563,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       server.closeWriteChannel();
       check(server.waitForFinished(), "MCP process exit");
       qInfo("E07AE PASS GUI modify reference, conflict, apply, equal radius, middle button, undo");
-      qInfo("E07AE PASS MCP 52 tools, six stable entities, nine constraints, "
+      qInfo("E07AE PASS MCP 54 tools, six stable entities, nine constraints, "
             "reference 40 mm / 90 deg, coupled radii 5->8->6->8, dry run, "
             "rollback, replay, save and reopen");
       qInfo("native_sketch_edit_contract PASS");
@@ -1504,7 +1718,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     allow_model_writes_->setChecked(false);
     server.closeWriteChannel();
     check(server.waitForFinished(), "MCP process exit");
-    qInfo("E07AD PASS MCP 52 tools, native dogbone 12 edges, one loop, +5 mm, "
+    qInfo("E07AD PASS MCP 54 tools, native dogbone 12 edges, one loop, +5 mm, "
           "append, save, reopen, edit, permissions and rollback");
     qInfo("native_sketch_contract PASS");
     return;

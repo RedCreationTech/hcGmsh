@@ -37,8 +37,9 @@ struct FeatureResult {
 
 // Return per-solid loop identities only when the saved geometry matches the
 // original sketch. IDs remain stable across moves and changes to dimensions.
-QStringList extrusion_cell_keys(const SketchDocument& doc, double distance,
-                                const QString& brep_path);
+QStringList profile_cell_keys(const SketchDocument& doc, const QString& operation,
+                              double distance, const QString& brep_path,
+                              const SketchDocument* path = nullptr);
 
 // 拉伸: 沿 +Z 拉 distance (负值则反向)
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,

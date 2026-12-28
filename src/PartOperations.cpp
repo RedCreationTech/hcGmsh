@@ -2798,21 +2798,26 @@ class PartOperations final : public QWidget {
     plan.target = base;
     auto sketch = byName("Sketches", dataOf(base)["sketch"].toString());
     require(sketch, "找不到基础草图");
-    SketchDocument original, path;
+    SketchDocument original, path, savedPath;
     const bool pathEdit = operation == "Sweep" &&
                           w->editing_feature_id_ == keyOf(base) &&
                           w->draft_definition_["editing_path"].toBool();
     if (operation == "Sweep") {
       auto route = byName("Sketches", dataOf(base)["path_sketch"].toString());
-      if (route && route == plan.linkedSketch)
+      require(route && savedPath.from_yaml_string(dataOf(route)["data"].toString()),
+              "找不到原扫掠路径");
+      if (route == plan.linkedSketch)
         path = *plan.linkedDraft;
-      else
-        require(route && path.from_yaml_string(
-                             pathEdit ? w->active_sketch_doc_->to_yaml_string()
-                                      : dataOf(route)["data"].toString()),
+      else if (pathEdit) {
+        require(w->active_sketch_doc_ &&
+                    path.from_yaml_string(w->active_sketch_doc_->to_yaml_string()),
                 "找不到扫掠路径");
-      if (pathEdit)
         plan.edits << patch(route, {{"data", path.to_yaml_string()}});
+      } else
+        path = savedPath;
+      const auto ends = sketch_junctions(path);
+      require(ends.size() == 2 && ends[0].degree == 1 && ends[1].degree == 1 &&
+                  path.closed_loops().empty(), "扫掠路径须为一条连续开放曲线");
     }
     if (sketch == plan.linkedSketch) {
       source = plan.linkedDraft;
@@ -2852,7 +2857,7 @@ class PartOperations final : public QWidget {
       require(out.ok, out.error);
       BRep_Builder builder;
       require(BRepTools::Read(shape, brep.toUtf8().constData(), builder),
-              "无法读取拉伸结果");
+              "无法读取基础特征实体");
       Bnd_Box box;
       BRepBndLib::Add(shape, box);
       span = box.CornerMin().Distance(box.CornerMax());
@@ -2862,14 +2867,13 @@ class PartOperations final : public QWidget {
     const auto oldGroups = tokens(prior["cell_groups"].toString());
     // Use the base feature's BREP, not the last machined shape. Its
     // original groups drive downstream target selection on every replay.
-    if (operation == "Extrude" &&
-        (oldGroups.size() > 1 || countShapes(shape, TopAbs_SOLID) > 1)) {
+    if (oldGroups.size() > 1 || countShapes(shape, TopAbs_SOLID) > 1) {
       SketchDocument saved;
       require(saved.from_yaml_string(dataOf(sketch)["data"].toString()),
               "无法读取原始多体草图");
-      const auto oldKeys = extrusion_cell_keys(saved, prior["distance"].toDouble(),
-                                               prior["brep"].toString());
-      const auto newKeys = extrusion_cell_keys(*source, distance, brep);
+      const auto oldKeys = profile_cell_keys(saved, operation, prior["distance"].toDouble(),
+                                             prior["brep"].toString(), &savedPath);
+      const auto newKeys = profile_cell_keys(*source, operation, distance, brep, &path);
       require(!oldKeys.empty() && oldGroups.size() == oldKeys.size() &&
                   oldKeys.size() == newKeys.size(),
               "基础体域数量改变或几何不匹配，请检查各闭环");

@@ -80,7 +80,8 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         QJsonArray{"cae_session_get", "cae_model_read", "cae_model_apply",
                    "cae_project_create", "cae_project_save_as",
                    "cae_sketch_draw", "cae_part_extrude", "cae_sketch_edit",
-                   "cae_part_faces", "cae_part_machine", "cae_thermal_prism",
+                   "cae_part_faces", "cae_part_machine", "cae_part_revolve",
+                   "cae_part_sweep", "cae_thermal_prism",
                    "cae_mesh_generate", "cae_input"});
     return result;
   }
@@ -144,6 +145,10 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
   const auto revision = params.value("expected_revision");
   const auto operations = params.value("operations").toArray();
   const bool editSketch = method == "cae_sketch_edit";
+  const bool turn = method == "cae_part_revolve";
+  const bool sweep = method == "cae_part_sweep";
+  const bool baseSolid = method == "cae_part_extrude" || turn || sweep;
+  const QString parameter = turn ? "angle_deg" : sweep ? "path_id" : "depth";
   const bool regenerate = editSketch && params["regenerate"].toBool();
   if (editSketch && params.contains("regenerate") && !params["regenerate"].isBool())
     return failure("INVALID_FIELD", "regenerate 须为布尔值", "regenerate");
@@ -179,8 +184,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
                         "operation", "entities", "profile_id", "end_condition",
                         "target_face_id", "target_groups", "flip", "depth", "dry_run"}.contains(key)) &&
-          !(method == "cae_part_extrude" &&
-            QStringList{"name", "sketch_id", "depth"}.contains(key)) &&
+          !(baseSolid && QStringList{"name", "sketch_id", parameter}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
           !(method == "cae_project_create" && key == "sync_gui") &&
           !((method == "cae_project_create" ||
@@ -277,21 +281,19 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         push_context_to_moose_panel();
       return finish(result);
     }
-    if (editSketch || method == "cae_sketch_draw" ||
-        method == "cae_part_extrude") {
+    if (editSketch || method == "cae_sketch_draw" || baseSolid) {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
       if (!viewer_ || !gmsh_panel_)
         return failure("GUI_REQUIRED");
       if (active_job_item_ || active_ui_context_.job_running)
         return failure("EDITOR_BUSY");
-      const bool extrude = method == "cae_part_extrude";
       const auto sketchId = params.value("sketch_id").toString();
       auto name = params.value("name").toString().trimmed();
-      if (((extrude || editSketch || params.contains("sketch_id")) &&
+      if (((baseSolid || editSketch || params.contains("sketch_id")) &&
            sketchId.isEmpty()) ||
-          (!extrude && params.contains("name") == params.contains("sketch_id")))
+          (!baseSolid && params.contains("name") == params.contains("sketch_id")))
         return failure("INVALID_ARGUMENT", "新建传 name，追加传 sketch_id");
-      if (extrude || sketchId.isEmpty()) {
+      if (baseSolid || sketchId.isEmpty()) {
         static const QRegularExpression validName(
             QStringLiteral(R"(^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,79}$)"));
         if (!validName.match(name).hasMatch())
@@ -299,7 +301,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
               "INVALID_FIELD",
               "名称须为 1 至 80 个字符，以字母、汉字、数字或下划线开头",
               "name");
-        auto root = find_root_item(extrude ? "Parts" : "Sketches");
+        auto root = find_root_item(baseSolid ? "Parts" : "Sketches");
         if (!root)
           return failure("INVALID_PARENT");
         if (child_name_exists(root, name))
@@ -311,20 +313,31 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         auto item = model_tree_adapter_->item_for_id(core::ObjectId(sketchId));
         if (!item || item->parent() != find_root_item("Sketches"))
           return failure("OBJECT_NOT_FOUND", "找不到草图", "sketch_id");
-        if (extrude) {
-          const double depth = params.value("depth").toDouble();
-          if (!(std::abs(depth) >= 1e-6 && std::abs(depth) <= 1e9))
-            return failure("INVALID_FIELD",
-                           "拉伸深度的绝对值应在 1e-6 到 1e9 毫米之间",
-                           "depth");
-          NativeExtrusion requestData{name, sketchId, depth, {}, {}, {}};
+        if (baseSolid) {
+          const auto route = params.value("path_id").toString();
+          const auto amount = params.value(parameter).toDouble();
+          if (sweep) {
+            if (route.isEmpty() || route == sketchId)
+              return failure("INVALID_FIELD", "请另选一张路径草图", parameter);
+            auto path = model_tree_adapter_->item_for_id(core::ObjectId(route));
+            if (!path || path->parent() != find_root_item("Sketches"))
+              return failure("OBJECT_NOT_FOUND", "找不到路径草图", parameter);
+          } else if (!(std::abs(amount) >= 1e-6 &&
+                       std::abs(amount) <= (turn ? 360. : 1e9))) {
+            return failure("INVALID_FIELD", turn ? "转角的绝对值应在 1e-6 到 360 度之间"
+                                                 : "拉伸深度的绝对值应在 1e-6 到 1e9 毫米之间",
+                           parameter);
+          }
+          NativeExtrusion requestData{name, sketchId, amount, {}, {}, {},
+                                      turn ? "Revolve" : sweep ? "Sweep" : "Extrude", route};
           if (!edit_extrusion(nullptr, &requestData))
-            return failure("EXTRUSION_FAILED", requestData.error, "sketch_id");
+            return failure(turn ? "REVOLUTION_FAILED" : sweep ? "SWEEP_FAILED" : "EXTRUSION_FAILED",
+                           requestData.error, "sketch_id");
           push_context_to_moose_panel();
           return finish({{"sketch_id", sketchId},
                          {"part_id", requestData.partId},
                          {"feature_id", requestData.featureId},
-                         {"depth", depth},
+                         {parameter, params.value(parameter)},
                          {"name", name}});
         }
         name = item->text(0);

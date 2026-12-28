@@ -28,11 +28,11 @@ def probe(folder):
     if [r.get("id") for r in replies] != [1, 2] or not replies[0]["result"]["protocolVersion"]:
         raise RuntimeError("Invalid initialize or tools/list reply")
     names = sorted(t["name"] for t in replies[1]["result"]["tools"])
-    required = {"cae_part_faces", "cae_part_machine", "cae_sketch_edit", "cae_sketch_draw", "cae_part_extrude",
+    required = {"cae_part_revolve", "cae_part_sweep", "cae_part_faces", "cae_part_machine", "cae_sketch_edit", "cae_sketch_draw", "cae_part_extrude",
                 "cae_project_create", "cae_project_save_as",
                 "cae_model_read", "cae_session_get", "cae_model_apply", "cae_input",
                 "cae_thermal_prism", "cae_mesh_generate", "record_gui_video"}
-    if required.difference(names) or len(set(names)) != len(names) or len(names) < 52:
+    if required.difference(names) or len(set(names)) != len(names) or len(names) < 54:
         raise RuntimeError(f"Unexpected tools/list: {names}")
     return dict(platform=os.name, version=replies[0]["result"]["protocolVersion"],
                 sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in binaries},

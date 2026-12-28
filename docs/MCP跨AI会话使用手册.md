@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AI · 52 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AJ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -19,7 +19,7 @@
 | 能看到目标工程 | 复制下方只读提示词，替换工程路径和模型名。 | 列出实际返回的版本、对象和诊断。切换模型后重新读取。 |
 | 需要编辑或计算 | 先说明改动对象和单位，区分模型写入、文件生成、求解提交。 | 只有用户授权的动作才执行。第 3 节有建模示例，第 4 节有预检与回读步骤。 |
 
-**当前接口核对**　使用 macOS 构建的 `gmp_mcp --stdio --headless` 进行握手，协议版本 `2025-03-26`。运行时列出 52 个工具、7 个试样模板。无桌面桥时 `cae_session_get` 返回 `GUI_REQUIRED`。有桌面桥的只读自测见 [E06AY 回执](p0-e06ay/checks.txt)。第 5 节列出全部工具。历史 48 个用例的参数中仅 `control_gui_viewport` 的声明与当前版本有差异，详见第 3 节 BE。此轮未重跑全部 48 个用例。
+**当前接口核对**　使用 macOS 构建的 `gmp_mcp --stdio --headless` 进行握手，协议版本 `2025-03-26`。运行时列出 54 个工具、7 个试样模板。无桌面桥时 `cae_session_get` 返回 `GUI_REQUIRED`。有桌面桥的只读自测见 [E06AY 回执](p0-e06ay/checks.txt)。第 5 节列出全部工具。历史 48 个用例的参数中仅 `control_gui_viewport` 的声明与当前版本有差异，详见第 3 节 BE。此轮未重跑全部 48 个用例。
 
 ## 先复制这一段，验证新会话能否看到目标工程
 
@@ -195,7 +195,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | 继续编辑眼前的工程 | `cae_session_get` → `cae_model_read` → `cae_model_apply`。先预检、再提交、最后读回。修改内存中的模型后保存或另存。 |
 | 从中文要求创建标准复杂试样 | `list_specimen_templates` → `estimate_virtual_specimen`（可选）→ `create_specimen_simulation`。会生成独立工程，`sync_gui:true` 可能切换当前桌面工程。只需网格用 `build_specimen_mesh`。 |
 | 在空工程建立热膨胀模型 | `cae_thermal_prism` → `cae_mesh_generate` → `cae_input`。后两项目前限定原生自由热膨胀棱柱。 |
-| 在当前工程画草图并拉伸 | `cae_sketch_draw` → 按需 `cae_sketch_edit` → `cae_part_extrude`，见第 3 节。在已有部件上加工用 `cae_part_faces` → `cae_part_machine`。切分、部件间布尔、阵列仍由 GUI 完成。 |
+| 在当前工程画草图并拉伸 | `cae_sketch_draw` → 按需 `cae_sketch_edit` → `cae_part_extrude`，见第 3 节。旋转和扫掠用 `cae_part_revolve`、`cae_part_sweep`。在已有部件上加工用 `cae_part_faces` → `cae_part_machine`。切分、部件间布尔、阵列仍由 GUI 完成。 |
 | 提交已有作业或分析结果 | 新建计算、读取既有作业、下载文件分开授权。显式指定本次输入、快照、服务地址、作业号和目标目录。不要依赖前一聊天的“最近一次”。 |
 
 ## 3　可复制的操作实例
@@ -373,10 +373,28 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 1. 载入[参数片段](p0-e07ai/cells.json)。用 `base` 对应的三个圆创建一张草图，再用 `extrude` 拉伸为一个部件。查面时按面朝向、位置、面积识别顶面，分别保存其 `cell_groups` 中唯一的实际组名。不要把参数数组的顺序当作实体身份。
 2. 每次提交后重新查面。用 `left` 加左顶面编号和只含左环组名的 `target_groups` 切通孔。用 `both` 加右顶面编号和按右、左顺序排列的两个组名切双盲孔。两次的局部原点都取 (0,0,10)。使用上节公共写字段与预演流程。
 3. 对基础草图调用 `cae_sketch_edit`，传 `regenerate=true`，`operations` 取 `resize`。预演和提交均应返回同样的三个特征编号、两组名称。检查 `regeneration` 中该部件的 `cell_volumes`，左环应为 5028π mm³，右盘为 1615π mm³。用 `cae_part_faces` 回读确认。
-4. `cae_part_machine` 的 `cell_volumes` 是本次预计或实际结果。查面返回的是当前值。该字段以组名为键，值为 mm³。旧版本缺少字段、组名缺失或返回空对象时，不能用总体积代替逐体确认。E07AI 工具总数仍为 52。
+4. `cae_part_machine` 的 `cell_volumes` 是本次预计或实际结果。查面返回的是当前值。该字段以组名为键，值为 mm³。旧版本缺少字段、组名缺失或返回空对象时，不能用总体积代替逐体确认。E07AI 当期工具数为 52。
 5. 多体拉伸重建会检查原外环和内孔的图元编号、内孔归属及实体几何。改变体域数、将内孔移入另一外环或无法唯一识别时停止。收到 `REGENERATION_FAILED` 时检查 `failed_feature_id`，不要用旧编号强行重试。
 
 [逐体体积表与失败用例](p0-e07ai/verification.md) · [十二步实录](p0-e07ai/index.html)
+
+### 用同一截面创建旋转件和扫掠件
+
+> 请在当前工程先画路径 Route。从 (0,0) 水平向右到 (50,0)，再以 (50,30) 为圆心画 R30 圆弧，起止角 −90° 和 0°。另画截面 Twins，在 (14,−8) 和 (14,8) 各画一个 R3 圆。用 Twins 绕 Y 轴旋转 180° 生成 Rings，再沿 Route 扫掠同一截面生成 Rails。保留两张原草图。预演把第二个圆改到 R4，确认只影响这两个部件后提交，按组名回读四个体积。不要新建工程或提交作业。
+
+先在 `tools/list` 与 `cae_session_get.capabilities` 核对两个接口并确认桌面写权限。[示例参数](p0-e07aj/forms.json) 需合并公共写字段 `session_id`、`project_uuid`、`expected_revision`、`request_id`。每次写入后刷新版本。创建接口会直接修改当前内存工程，不支持 `dry_run`。请按用户授权范围调用。
+
+| 工具 | 业务参数 | 返回和限制 |
+|---|---|---|
+| `cae_part_revolve` | `name`、闭合截面 `sketch_id`、有符号角度 `angle_deg` | 绕 XY 草图 Y 轴，负值反向，绝对值 0.000001～360°。轮廓不可跨轴。无螺距。 |
+| `cae_part_sweep` | `name`、闭合截面 `sketch_id`、另一张路径草图 `path_id` | 沿单条连续、有方向的开放 XY 路径扫掠。截面原点在路径起点，局部 X 为全局正 Z，局部 Y 由起点切线叉乘全局正 Z 得到。 |
+
+1. 用 `cae_sketch_draw` 分别提交 path 与 profile，记录两个返回的草图编号。核对路径两个开放端点，截面两个闭环。
+2. 合并 turn 和截面编号调旋转接口。合并 sweep、截面编号及路径编号调扫掠接口。两个创建请求各返回 `part_id`、`feature_id`、`sketch_id` 和角度或路径编号。用 `cae_model_read` 检查特征参数 `sketch`、`path_sketch` 的名称关联及 `type`。用 `cae_part_faces` 回读 `cell_groups`、`cell_volumes`。两根弯杆内外弯的中心线长度不同。
+3. 在 `cae_sketch_edit` 中用原截面编号和 resize 数组作为 `operations`，显式设置 `regenerate=true`，先预演后提交。检查 `regeneration` 覆盖两个部件。改路径则用 Route 编号与 lengthen 数组，只有扫掠部件应出现在回执中。
+4. `REVOLUTION_FAILED` 检查轴与截面，`SWEEP_FAILED` 检查路径连通性、方向及截面。重建错误用 `failed_feature_id` 定位。工程重开后重新取得会话与权限，再核对原编号。
+
+[操作视频与章节](p0-e07aj/index.html) · [逐体计算与复测](p0-e07aj/verification.md)
 
 **为什么此前会要求 Gmsh**
 
@@ -1043,11 +1061,11 @@ LIMS 服务与已存在的 job_id = [没有则填无]
 
 ## 5　工具速查
 
-本次通过 stdio 实际读取到 52 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
+本次通过 stdio 实际读取到 54 项工具、7 个试样模板。以下按使用目的分组。具体可用参数看当前进程的 `tools/list` 和 `inputSchema`。列出工具不保证当前机器已经安装对应求解器、具备硬件或完成工程验证。
 
 | 目的 | 工具名 |
 |---|---|
-| 原生工程 | `cae_sketch_draw`、`cae_sketch_edit`、`cae_part_extrude`、`cae_part_faces`、`cae_part_machine`、`cae_project_create`、`cae_project_save_as`、`cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
+| 原生工程 | `cae_sketch_draw`、`cae_sketch_edit`、`cae_part_extrude`、`cae_part_revolve`、`cae_part_sweep`、`cae_part_faces`、`cae_part_machine`、`cae_project_create`、`cae_project_save_as`、`cae_session_get`、`cae_model_read`、`cae_model_apply`、`cae_thermal_prism`、`cae_mesh_generate`、`cae_input` |
 | 模板、材料与预估 | `list_specimen_templates`、`list_material_presets`、`estimate_virtual_specimen`、`check_simulation_backend` |
 | 试样、网格与输入 | `create_specimen_simulation`、`build_specimen_mesh`、`create_fracture_propagation_simulation`、`get_moose_input_preview`、`validate_simulation_workflow`、`export_job_snapshot` |
 | 实际运行与结果 | `submit_remote_job`、`run_local_moose_job`、`get_job_status`、`fetch_job_results`、`interact_live_moose_control` |

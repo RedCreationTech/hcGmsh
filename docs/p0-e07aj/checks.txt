@@ -1,0 +1,19 @@
+native_profile_forms_contract
+E07AJ PASS Revolve R3 R3 volumes 1243.570155 1243.570155
+E07AJ PASS Sweep R3 R3 volumes 2390.807530 3101.419047
+E07AJ PASS Revolve R3 R4 volumes 1243.570155 2210.791386
+E07AJ PASS Sweep R3 R4 volumes 2390.807530 5513.633861
+E07AJ PASS disconnected path rollback
+E07AJ PASS Sweep R3 R4 volumes 2814.922538 6267.616098
+E07AJ PASS Revolve R3 R4 volumes 1243.570155 2210.791386
+E07AJ PASS Sweep R3 R4 volumes 2814.922538 6267.616098
+E07AJ PASS Revolve R2 R4 volumes 552.697846 2210.791386
+E07AJ PASS Sweep R2 R4 volumes 1251.076684 6267.616098
+E07AJ PASS MCP 54 tools, shared profile, two solids per part, axis guard, original path, preview, replay and reopen
+native_profile_forms_contract PASS
+100% tests passed out of 1
+E07AJ PASS stdio 2025-03-26 54 tools
+E07AJ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AJ PASS on-disk MSH, two nonempty TET4 volumes per file [[3836, 3921], [7479, 9410], [14127, 18826], [14225, 27656], [35519, 37606], [40229, 43056], [40718, 63309]]

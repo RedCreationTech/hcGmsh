@@ -22332,6 +22332,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_sketch_edit_contract", [this]() { run_native_prism_contract(NativeTour::SketchEdit); }, this});
   steps.append({"native_sketch_rebuild_contract", [this]() { run_native_prism_contract(NativeTour::SketchRebuild); }, this});
   steps.append({"native_sketch_keep_contract", [this]() { run_native_prism_contract(NativeTour::SketchKeep); }, this});
+  steps.append({"native_profile_forms_contract", [this]() { run_native_prism_contract(NativeTour::ProfileForms); }, this});
   steps.append({"native_multi_cell_contract", [this]() { run_native_prism_contract(NativeTour::MultiCell); }, this});
   steps.append({"native_part_machine_contract", [this]() { run_native_prism_contract(NativeTour::Machining); }, this});
   steps.append({"native_prism_contract", [this]() { run_native_prism_contract(NativeTour::Prism); }, this});
@@ -22990,6 +22991,7 @@ class InlineCurveCanvas final : public QWidget {
 QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                                               const QJsonObject& params) {
   if (method == "cae_sketch_draw" || method == "cae_sketch_edit" ||
+      method == "cae_part_revolve" || method == "cae_part_sweep" ||
       method == "cae_part_extrude" || method == "cae_part_faces" || method == "cae_part_machine" ||
       method == "cae_project_create" || method == "cae_project_save_as" ||
       method == "cae_session_get" || method == "cae_model_read" || method == "cae_model_apply" ||

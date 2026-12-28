@@ -881,6 +881,7 @@ QJsonObject McpServer::handle_tools_list() {
       target, target.keys()));
 
   target.remove("depth");
+  const auto profileFields = target;
   target.remove("name");
   target.insert("sketch_id", prop_str("XY 草图 ID。已有特征引用时需显式允许重建"));
   const auto requiredEdit = target.keys() + QStringList{"operations"};
@@ -949,6 +950,19 @@ QJsonObject McpServer::handle_tools_list() {
       "先用 cae_part_faces 选面，按同版 model_revision 提交。需桌面写权限。"
       "返回坐标系、总体积、体域数及 cell_volumes 分体积（立方毫米）。正式提交同时返回 sketch_id 和 feature_id。",
       machine, machineKeys));
+
+  auto turn = profileFields;
+  turn.insert("angle_deg", prop_num("绕草图 Y 轴的有符号转角，绝对值 0.000001 至 360 度"));
+  tools.append(make_tool_def("cae_part_revolve",
+      "用当前工程的闭合 XY 草图创建旋转实体。截面不可跨越 Y 轴，负角反向。"
+      "保留原生草图关联，返回 part_id 和 feature_id。需桌面写权限。",
+      turn, turn.keys()));
+  auto sweep = profileFields;
+  sweep.insert("path_id", prop_str("单条连续开放 XY 路径草图的对象 ID，与截面草图不同"));
+  tools.append(make_tool_def("cae_part_sweep",
+      "沿 path_id 指定的路径扫掠 sketch_id 闭合截面。截面垂直于起点切线，局部 X 指向全局正 Z。"
+      "引用两张原生草图，返回 part_id 和 feature_id。需桌面写权限。",
+      sweep, sweep.keys()));
 
   QJsonObject res;
   res.insert("tools", tools);
@@ -1136,15 +1150,17 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
     return result;
   }
   const bool projectFile = name == "cae_project_create" || name == "cae_project_save_as";
+  const bool baseSolid = name == "cae_part_extrude" || name == "cae_part_revolve" ||
+                         name == "cae_part_sweep";
   if (projectFile || name == "cae_part_faces" || name == "cae_part_machine" ||
-      name == "cae_sketch_draw" || name == "cae_sketch_edit" || name == "cae_part_extrude" || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
+      name == "cae_sketch_draw" || name == "cae_sketch_edit" || baseSolid || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
       name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
     QJsonObject result;
     QString error;
     const bool rebuild = name == "cae_sketch_edit" && args["regenerate"].toBool();
     if (!call_gui_bridge(name, args, &result, &error,
                          (projectFile || name == "cae_mesh_generate" ||
-                          name == "cae_part_extrude" || name == "cae_part_machine" || rebuild) ? 120000 : 10000)) {
+                          baseSolid || name == "cae_part_machine" || rebuild) ? 120000 : 10000)) {
       result = {{"ok", false}, {"code", "GUI_REQUIRED"}, {"error", error}};
     }
     if (projectFile && result["ok"].toBool())

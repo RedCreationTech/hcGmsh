@@ -762,7 +762,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     settings = {{"modeling_space", "3D"},
                 {"part_type", "Deformable"},
                 {"base_shape", "Solid"},
-                {"base_operation", "Extrude"},
+                {"base_operation", request->operation},
                 {"include_twist", false},
                 {"approximate_size", 200.},
                 {"linked_profile", request->sketchId}};
@@ -871,7 +871,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   }
   if (!doc)
     return false;
-  if (sweep && !feature && !draft_definition_.contains("path_yaml")) {
+  if (sweep && !feature && !request && !draft_definition_.contains("path_yaml")) {
     if (!doc->entity_count() || !doc->closed_loops().empty()) {
       emit viewer_->sketch_prompt("请绘制一条连续的开放扫掠路径");
       return false;
@@ -951,8 +951,8 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     }
     sketchName = source->text(0);
   }
-  // Only base extrusions can participate in a linked edit. Reject a partial
-  // update before writing any files if a dependent needs a history replay.
+  // This direct desktop edit only handles simple linked extrusions.
+  // Reject a partial update if a dependent requires a history replay.
   QList<Item *> siblings;
   QStringList affected;
   if ((sketchEdit && !pathEdit && !cutEdit) || !linked.isEmpty()) {
@@ -963,6 +963,13 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
                            d.value("path_sketch") != sketchName))
         continue;
       auto owner = named(parts, d["part"].toString());
+      // Linking a new base never edits the existing geometry. Subsequent
+      // linked edits use the transaction that replays all dependent parts.
+      if (request && owner && !d["pending"].toBool() && !d["suppressed"].toBool() &&
+          d["path_sketch"] != sketchName && params(owner)["feature"] == f->text(0) &&
+          params(owner).value("base_shape", "Solid") == "Solid" &&
+          QStringList{"Extrude", "Revolve", "Sweep"}.contains(d["type"].toString()))
+        continue;
       if (!owner || d["type"] != "Extrude" ||
           params(owner).value("base_shape", "Solid") != "Solid" ||
           params(owner)["feature"] != f->text(0) || d["pending"].toBool() ||
@@ -1118,13 +1125,33 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   FeatureResult result;
   auto pathName = fp.value("path_sketch").toString();
   if (sweep) {
-    auto pathItem = named(sketches, pathName);
+    auto pathItem = request
+                        ? model_tree_adapter_->item_for_id(core::ObjectId(request->pathId))
+                        : named(sketches, pathName);
+    if (request) {
+      if (!pathItem || pathItem->parent() != sketches ||
+          params(pathItem).value("plane", "XY") != "XY") {
+        request->error = "无法读取 XY 路径草图";
+        return false;
+      }
+      pathName = pathItem->text(0);
+    }
     SketchDocument path;
     if (!path.from_yaml_string(pathEdit ? active_sketch_doc_->to_yaml_string()
                                : pathItem
                                    ? params(pathItem)["data"].toString()
-                                   : settings.value("path_yaml").toString()))
+                                   : settings.value("path_yaml").toString())) {
+      warn("扫掠", "无法读取路径草图");
       return false;
+    }
+    if (request) {
+      const auto ends = sketch_junctions(path);
+      if (ends.size() != 2 || ends[0].degree != 1 || ends[1].degree != 1 ||
+          !path.closed_loops().empty()) {
+        request->error = "路径需要一条无分支的连续开放曲线";
+        return false;
+      }
+    }
     result = sweep_section(*doc, path, shape == "Solid", brep);
   } else if (point) {
     result = point_feature(position[0].toDouble(), position[1].toDouble(),
@@ -1164,9 +1191,33 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   }
 #endif
   QString mesh = base + ".msh", error;
+  // Long, thin sweeps need samples around each circular section, regardless
+  // of the full part's bounding box. Restore the user's meshing settings.
+  const bool curvedSolid = shape == "Solid" && (revolving || sweep);
+  double priorCurvature = 0.;
+  if (curvedSolid) {
+    gmsh::option::getNumber("Mesh.MeshSizeFromCurvature", priorCurvature);
+    gmsh::option::setNumber("Mesh.MeshSizeFromCurvature", qMax(16., priorCurvature));
+  }
+  auto restoreCurvature = qScopeGuard([&] {
+    if (curvedSolid)
+      gmsh::option::setNumber("Mesh.MeshSizeFromCurvature", priorCurvature);
+  });
   if (!mesh_current_model(mesh, &error)) {
-    warn("拉伸预览", error);
+    warn("部件预览", error);
     return false;
+  }
+  if (curvedSolid) {
+    // A surface-only fallback is not a usable solid preview: physical
+    // groups only select the volumes in this file.
+    for (int tag : result.gmsh_volume_tags) {
+      std::vector<int> types;
+      gmsh::model::mesh::getElementTypes(types, 3, tag);
+      if (types.empty()) {
+        warn("部件预览", "体域未生成三维网格，请检查轮廓和路径");
+        return false;
+      }
+    }
   }
   QVariantList tags;
   for (int tag : result.gmsh_volume_tags)
@@ -1194,7 +1245,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     return e;
   };
   QList<ModelEdit> batch = related;
-  if (sweep && !feature) {
+  if (sweep && !feature && !request) {
     pathName = unique_child_name(sketches, partName + "-Path");
     batch << make("Sketches", pathName, nullptr,
                   {{"type", "Sketch2D"},

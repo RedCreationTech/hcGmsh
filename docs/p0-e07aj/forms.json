@@ -1,0 +1,14 @@
+{
+  "path":{"name":"Route","entities":[{"type":"line","points":[[0,0],[50,0]]},
+    {"type":"arc","center":[50,30],"radius":30,"start_deg":-90,"end_deg":0}]},
+  "profile":{"name":"Twins","entities":[
+    {"type":"circle","center":[14,-8],"radius":3},
+    {"type":"circle","center":[14,8],"radius":3}]},
+  "turn":{"name":"Rings","angle_deg":180},
+  "sweep":{"name":"Rails"},
+  "resize":[{"op":"replace","entity_id":2,"geometry":{"type":"circle","center":[14,8],"radius":4}}],
+  "lengthen":[{"op":"replace","entity_id":1,"geometry":{"type":"line","points":[[-15,0],[50,0]]}}],
+  "gap":[{"op":"replace","entity_id":1,"geometry":{"type":"line","points":[[0,0],[48,0]]}}],
+  "cross_axis":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[2,-8],"radius":3}}],
+  "lower":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[14,-8],"radius":2}}]
+}

@@ -578,23 +578,44 @@ FeatureResult point_feature(double x, double y, double z, const QString& path) {
 
 // The embedded path lies on XY. The next sketch is drawn in the plane
 // normal to the actual tangent at the path's first vertex.
+static std::vector<TopoDS_Shape> sweep_pieces(const std::vector<TopoDS_Shape>& sections,
+                                               const SketchDocument& path, QString& error) {
+  std::vector<SketchEntity> chain;
+  if (!order_path_chain(path, &chain, &error)) return {};
+  BRepBuilderAPI_MakeWire wire;
+  for (const auto& e : chain) {
+    wire.Add(edge_from_entity(e));
+    if (!wire.IsDone()) {
+      error = "无法连接扫掠路径";
+      return {};
+    }
+  }
+  BRepAdaptor_Curve first(edge_from_entity(chain.front()));
+  gp_Pnt origin;
+  gp_Vec tangent;
+  first.D1(first.FirstParameter(), origin, tangent);
+  gp_Trsf move;
+  move.SetDisplacement(gp_Ax3(),
+                       gp_Ax3(origin, gp_Dir(tangent), gp_Dir(0, 0, 1)));
+  std::vector<TopoDS_Shape> pieces;
+  for (const auto& section : sections) {
+    BRepOffsetAPI_MakePipe pipe(
+        wire.Wire(), BRepBuilderAPI_Transform(section, move, true).Shape());
+    if (!pipe.IsDone() || !BRepCheck_Analyzer(pipe.Shape()).IsValid()) {
+      error = "请检查扫掠路径的连续性和截面尺寸";
+      return {};
+    }
+    pieces.push_back(pipe.Shape());
+  }
+  return pieces;
+}
+
 FeatureResult sweep_section(const SketchDocument& profile,
                             const SketchDocument& path, bool solid,
                             const QString& brep) {
   FeatureResult result;
   try {
-    std::vector<SketchEntity> chain;
-    if (!order_path_chain(path, &chain, &result.error)) return result;
-    BRepBuilderAPI_MakeWire wire;
-    for (const auto& e : chain) wire.Add(edge_from_entity(e));
-    BRepAdaptor_Curve first(edge_from_entity(chain.front()));
-    gp_Pnt origin;
-    gp_Vec tangent;
-    first.D1(first.FirstParameter(), origin, tangent);
-    gp_Trsf move;
-    move.SetDisplacement(gp_Ax3(),
-                         gp_Ax3(origin, gp_Dir(tangent), gp_Dir(0, 0, 1)));
-    std::vector<TopoDS_Shape> sections, pieces;
+    std::vector<TopoDS_Shape> sections;
     if (solid) {
       for (const auto& f : faces_from_sketch(profile, &result.error))
         sections.push_back(f);
@@ -602,15 +623,7 @@ FeatureResult sweep_section(const SketchDocument& profile,
       for (const auto& e : profile.entities())
         sections.push_back(edge_from_entity(e));
     }
-    for (const auto& section : sections) {
-      BRepOffsetAPI_MakePipe pipe(
-          wire.Wire(), BRepBuilderAPI_Transform(section, move, true).Shape());
-      if (!pipe.IsDone() || !BRepCheck_Analyzer(pipe.Shape()).IsValid()) {
-        result.error = "请检查扫掠路径的连续性和截面尺寸";
-        return result;
-      }
-      pieces.push_back(pipe.Shape());
-    }
+    const auto pieces = sweep_pieces(sections, path, result.error);
     if (!pieces.empty())
       finalize_feature(combine_shapes(pieces), brep, &result);
     if (!solid) {
@@ -674,8 +687,22 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
   return result;
 }
 
-QStringList extrusion_cell_keys(const SketchDocument& doc, double distance,
-                                const QString& brep_path) {
+static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg) {
+  Bnd_Box bounds;
+  BRepBndLib::AddOptimal(face, bounds, false, false);
+  if (bounds.CornerMin().X() < -1e-7 && bounds.CornerMax().X() > 1e-7)
+    return {};
+  const gp_Ax1 axis(gp_Pnt(0., 0., 0.), gp_Dir(0., 1., 0.));
+  BRepPrimAPI_MakeRevol rev(face, axis, angle_deg * kTwoPi / 360.);
+  rev.Build();
+  if (!rev.IsDone() || !BRepCheck_Analyzer(rev.Shape()).IsValid())
+    return {};
+  return rev.Shape();
+}
+
+QStringList profile_cell_keys(const SketchDocument& doc, const QString& operation,
+                              double distance, const QString& brep_path,
+                              const SketchDocument* path) {
   QString error;
   QStringList keys;
   const auto faces = faces_from_sketch(doc, &error, &keys);
@@ -694,7 +721,7 @@ QStringList extrusion_cell_keys(const SketchDocument& doc, double distance,
     return props.Mass();
   };
   // The BREP and physical group list use the same cell order. Match each
-  // saved solid to its actual prism, never to a nearest centroid. Two
+  // saved solid to its reconstructed geometry, never to a nearest centroid. Two
   // concentric cells may even have identical centroids and volumes.
   std::vector<Bnd_Box> bounds(cells.Extent());
   for (int i = 1; i <= cells.Extent(); ++i) {
@@ -710,22 +737,40 @@ QStringList extrusion_cell_keys(const SketchDocument& doc, double distance,
   QStringList ordered;
   for (int i = 0; i < keys.size(); ++i)
     ordered.append(QString());
-  for (int k = 0; k < keys.size(); ++k) {
-    BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
-    if (!prism.IsDone())
+  std::vector<TopoDS_Shape> pipes;
+  if (operation == "Sweep") {
+    if (!path)
       return {};
-    const double expected = volume(prism.Shape());
+    const std::vector<TopoDS_Shape> sections(faces.begin(), faces.end());
+    pipes = sweep_pieces(sections, *path, error);
+    if (pipes.size() != faces.size())
+      return {};
+  }
+  for (int k = 0; k < keys.size(); ++k) {
+    TopoDS_Shape body;
+    if (operation == "Sweep")
+      body = pipes[k];
+    else if (operation == "Revolve")
+      body = revolve_face(faces[k], distance);
+    else if (operation == "Extrude") {
+      BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
+      if (prism.IsDone())
+        body = prism.Shape();
+    }
+    if (body.IsNull())
+      return {};
+    const double expected = volume(body);
     if (!(expected > 1e-9))
       return {};
     const double tolerance = expected * 1e-7;
     Bnd_Box box;
-    BRepBndLib::Add(prism.Shape(), box);
+    BRepBndLib::Add(body, box);
     int found = -1;
     for (int i = 1; i <= cells.Extent(); ++i) {
       if (box.IsOut(bounds[i - 1]) ||
           std::abs(volume(cells(i)) - expected) > tolerance)
         continue;
-      BRepAlgoAPI_Common common(cells(i), prism.Shape());
+      BRepAlgoAPI_Common common(cells(i), body);
       if (!common.IsDone())
         return {};
       if (std::abs(volume(common.Shape()) - expected) > tolerance)
@@ -790,17 +835,14 @@ FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
       return res;
     }
     // 绕 Y 轴 (过原点, 草图平面内) 旋转; 角度转弧度。多闭环各自成体后合并
-    const gp_Ax1 axis(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 1.0, 0.0));
-    const double angle_rad = angle_deg * 3.14159265358979323846 / 180.0;
     std::vector<TopoDS_Shape> solids;
     for (const auto& f : faces) {
-      BRepPrimAPI_MakeRevol revol(f, axis, angle_rad);
-      revol.Build();
-      if (!revol.IsDone()) {
-        res.error = "revolve failed (invalid revolved shape)";
+      auto solid = revolve_face(f, angle_deg);
+      if (solid.IsNull()) {
+        res.error = "旋转轮廓不能跨过 Y 轴，请检查截面和旋转角度";
         return res;
       }
-      solids.push_back(revol.Shape());
+      solids.push_back(solid);
     }
     finalize_feature(combine_shapes(solids), brep_out_path, &res);
   } catch (const Standard_Failure& f) {
