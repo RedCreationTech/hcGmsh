@@ -22397,6 +22397,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_e04_opposite_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::OppositeSweep); }, this});
   steps.append({"mesh_ui_e04_bias_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::BiasSweep); }, this});
   steps.append({"mesh_ui_e04_double_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::DoubleSweep); }, this});
+  steps.append({"mesh_ui_e04_bore_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::BoreSweep); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E04_REOPEN"))
     steps.append({"mesh_ui_e04_reopen", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Reopen); }, this});
   steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quality); }, this});

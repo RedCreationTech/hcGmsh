@@ -951,6 +951,21 @@ MeshJobPlan GmshMesher::prepare(
           positions.append(t);
         pins[QString::number(workerTag(1, i.key()))] = positions;
       }
+      QJsonObject translations;
+      if (!pins.isEmpty()) {
+        for (const auto &layer : spec.layers) {
+          gmsh::vectorpair boundary;
+          gmsh::model::getBoundary({{2, layer.source}}, boundary, false, false);
+          const auto base = spec.layers.constFind(layer.component);
+          if (base == spec.layers.cend())
+            throw std::runtime_error("Missing sweep component");
+          for (auto [dim, edge] : boundary) {
+            QString key = QString::number(workerTag(dim, edge));
+            if (pins.contains(key))
+              translations[key] = QJsonArray{base->dx, base->dy, base->dz};
+          }
+        }
+      }
       QJsonObject options{
           {"Mesh.MeshSizeMin", lc * spec.min_size_factor},
           {"Mesh.MeshSizeMax", lc},
@@ -962,6 +977,7 @@ MeshJobPlan GmshMesher::prepare(
       QFile job(temp_dir->filePath("pins.json"));
       const auto bytes =
           QJsonDocument(QJsonObject{{"edges", pins},
+                                    {"translations", translations},
                                     {"regionOrders", regionOrders},
                                     {"sweepShapes", sweepShapes},
                                     {"reversedStacks", reversedStacks},

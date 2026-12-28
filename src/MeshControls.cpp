@@ -587,8 +587,15 @@ class MeshControls final : public QObject {
                 std::max(1.e-6, g.edges[id].length * 1.e-5)};
           }
         }
-        // Extrusion creates the opposite profile with the source at 1D
-        // generation time. Apply the bias before that copy, on the source.
+        // The native spacing law is approximate on nonuniform curve
+        // parametrizations. Send the displayed arc fractions as well.
+        if (sweep && seed.bias && g.edges[id].points.size() > 2) {
+          const int n = counts[id];
+          const auto c = seed.coefficient(n);
+          auto &fractions = spec.edge_fractions[id];
+          for (int k = 1; k < n; ++k)
+            fractions << seed.fraction(k, n, c);
+        }
         if (seed.bias)
           spec.spacing[id] = {seed.bias == 2 ? "Bump" : "Progression",
                               seed.coefficient(counts[id])};
@@ -711,14 +718,20 @@ class MeshControls final : public QObject {
       if (task == Local && chosen.contains(id) && edgeSeed.bias &&
           !edgeSeed.anchor) {
         auto arrow = [&](double a, double b) {
-          const auto tail = e.at(a), tip = e.at(b);
-          auto tangent = (tip - tail).normalized();
+          // Follow the rim in arc length. A chord can cross the void
+          // and point in a very different direction at the arrowhead.
+          QList<Point> shaft;
+          const int divisions = e.points.size() > 2 ? 40 : 1;
+          for (int k = 0; k <= divisions; ++k)
+            shaft << e.at(a + (b - a) * k / divisions);
+          const auto tail = shaft.first(), tip = shaft.last();
+          auto tangent = (tip - shaft[divisions - 1]).normalized();
           auto side = Point::crossProduct(tangent, view).normalized();
           auto len = std::min(radius * 2., double((tip - tail).length()) * .4);
           auto base = tip - tangent * len;
           auto wing = side * (len * .55);
-          direction.add({tail, tip, base + wing, tip, base - wing},
-                        direction.lines);
+          shaft << base + wing << tip << base - wing;
+          direction.add(shaft, direction.lines);
         };
         if (edgeSeed.bias == 2) {
           if (edgeSeed.reverse) {

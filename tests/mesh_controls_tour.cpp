@@ -21,6 +21,7 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool bore = tour == MeshTour::BoreSweep;
   const bool dual = tour == MeshTour::DoubleSweep;
   const bool biasSweep = tour == MeshTour::BiasSweep;
   const bool oppositeSweep = tour == MeshTour::OppositeSweep;
@@ -37,7 +38,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = dual            ? "double_sweep"
+  QString stage = bore            ? "bore_sweep"
+                  : dual          ? "double_sweep"
                   : biasSweep     ? "bias_sweep"
                   : oppositeSweep ? "opposite_sweep"
                   : pathSweep     ? "path_sweep"
@@ -67,7 +69,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (dual            ? "E04P"
+      qInfo().noquote() << (bore            ? "E04Q"
+                            : dual          ? "E04P"
                             : biasSweep     ? "E04O"
                             : oppositeSweep ? "E04N"
                             : pathSweep     ? "E04M"
@@ -381,18 +384,28 @@ v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};
   check(geo.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture");
   geo.write("SetFactory(\"OpenCASCADE\");\n");
   geo.write(
-      mixedOrder ? R"(Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};
+      bore ? R"(Box(1)={0,0,0,30,24,10}; Box(2)={30,0,0,30,24,10};
+Cylinder(3)={15,12,-1,0,0,12,5};
+Disk(40)={45,12,-1,7,4};
+b()=Extrude{0,0,12}{Surface{40};};
+l()=BooleanDifference{Volume{1};Delete;}{Volume{3};Delete;};
+r()=BooleanDifference{Volume{2};Delete;}{Volume{b(1)};Delete;};
+v()=BooleanFragments{Volume{l()};Delete;}{Volume{r()};Delete;};
+Physical Volume("Left")={v(0)}; Physical Volume("Right")={v(1)};
+)"
+      : mixedOrder
+          ? R"(Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};
 v()=BooleanDifference{Volume{1};Delete;}{Volume{2};Delete;};
 w()=Translate{54,0,0}{Duplicata{Volume{v()};}};
 Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
 )"
-      : hole     ? "Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};\n"
-                   "v()=BooleanDifference{Volume{1};Delete;}{Volume{2};Delete;};"
-                   "\nPhysical Volume(\"Plate\")={v()};\n"
-                 : "Box(1)={0,0,0,30,20,10}; Box(2)={30,0,0,30,20,10};\n"
-                   "v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};\n"
-                   "Physical Volume(\"Left\")={v(0)}; Physical "
-                   "Volume(\"Right\")={v(1)};\n");
+      : hole ? "Box(1)={0,0,0,44,24,10}; Cylinder(2)={22,12,-1,0,0,12,5};\n"
+               "v()=BooleanDifference{Volume{1};Delete;}{Volume{2};Delete;};"
+               "\nPhysical Volume(\"Plate\")={v()};\n"
+             : "Box(1)={0,0,0,30,20,10}; Box(2)={30,0,0,30,20,10};\n"
+               "v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};\n"
+               "Physical Volume(\"Left\")={v(0)}; Physical "
+               "Volume(\"Right\")={v(1)};\n");
   if (pathSweep)
     geo.write("Box(3)={72,0,0,30,20,10}; Physical Volume(\"Separate\")={3};\n");
   geo.close();
@@ -415,7 +428,8 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   mark("种子 → 部件，预览白色全局种子");
   wait();
   button("mcPartSeed");
-  qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(hole ? 3. : 5.);
+  qobject_cast<QDoubleSpinBox *>(get("mcSize"))
+      ->setValue((hole || bore) ? 3. : 5.);
   if (hole) {
     auto curve = qobject_cast<QCheckBox *>(get("mcCurvature"));
     if (!curve->isChecked())
@@ -559,6 +573,123 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     button("verifyDismiss");
     mcp();
     qInfo("mesh_ui_e04_path_sweep PASS");
+    return;
+  }
+  if (bore) {
+    mark("全选圆孔和椭圆孔两区，指定楔形扫掠");
+    button("mcControls");
+    button("mcAll");
+    done();
+    combo("mcShape", 3);
+    check(get("mcOK")->isEnabled(), "bore route " + message());
+    mark("左区向上，右区反向，确认共享分层");
+    button("mcRedefine");
+    button("mcAccept");
+    button("mcFlip");
+    button("mcAccept");
+    check(message().contains("反向路径") && get("mcOK")->isEnabled(),
+          "opposed " + message());
+    button("mcOK");
+    mark("拾取圆孔上缘，试填两段，检查闭合边提示");
+    button("mcEdgeSeed");
+    pick(15, 7, 10);
+    done();
+    combo("mcMethod", 1);
+    auto n = qobject_cast<QSpinBox *>(get("mcCount"));
+    n->setValue(2);
+    check(!get("mcOK")->isEnabled() && message().contains("闭合边"),
+          "closed rim");
+    wait(950);
+    mark("十六段，双向偏置二点五");
+    n->setValue(16);
+    combo("mcBias", 2);
+    qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(2.5);
+    button("mcApply");
+    wait(950);
+    button("mcOK");
+    mark("选择椭圆孔上缘，双向二十段，偏置比二");
+    button("mcEdgeSeed");
+    pick(45, 8, 10);
+    done();
+    combo("mcMethod", 1);
+    qobject_cast<QSpinBox *>(get("mcCount"))->setValue(20);
+    combo("mcBias", 2);
+    qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(2);
+    button("mcApply");
+    mark("反向椭圆边，沿弧长向中点加密");
+    button("mcSelectReverse");
+    pick(45, 8, 10);
+    done();
+    check(qobject_cast<QCheckBox *>(get("mcReverse"))->isChecked(),
+          "reverse ellipse");
+    button("mcOK");
+    mark("加选两条孔边，保持各自的数量和加密方向");
+    button("mcEdgeSeed");
+    pick(15, 7, 10);
+    pick(45, 8, 10, true);
+    done();
+    check(qobject_cast<QComboBox *>(get("mcMethod"))->currentText() ==
+              "保持原设置",
+          "mixed bias");
+    button("mcApply");
+    wait(950);
+    button("mcOK");
+    mark("两个区域一起升为二次楔形单元");
+    button("mcType");
+    button("mcAll");
+    done();
+    combo("mcOrder", 1);
+    button("mcOK");
+    mark("生成四层网格，检查圆孔和椭圆孔保持贯通");
+    button("mcGenerate");
+    button("mcYes");
+    auto grid = viewer_->mesh_grid_;
+    check(viewer_->current_file() == path && grid &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "bore generation");
+    auto groups = grid->GetCellData()->GetArray("phys_id");
+    check(groups, "missing bore groups");
+    int totals[2] = {};
+    QSet<vtkIdType> shared[2];
+    QMap<int, QSet<vtkIdType>> rims[2];
+    for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+      auto cell = grid->GetCell(i);
+      if (cell->GetCellDimension() != 3)
+        continue;
+      int side = int(groups->GetTuple1(i)) - 1;
+      check((side == 0 || side == 1) &&
+                cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE,
+            "bore type");
+      ++totals[side];
+      for (int j = 0; j < 18; ++j) {
+        double p[3];
+        cell->GetPoints()->GetPoint(j, p);
+        if (std::abs(p[0] - 30) < 1e-6)
+          shared[side].insert(cell->GetPointId(j));
+        if (j >= 6)
+          continue;
+        const double radius =
+            std::hypot((p[0] - (side ? 45. : 15.)) / (side ? 7. : 5.),
+                       (p[1] - 12) / (side ? 4. : 5.));
+        check(radius >= .999999, "corner inside bore");
+        if (radius <= 1.000001)
+          rims[side][qRound(p[2] * 10)].insert(cell->GetPointId(j));
+      }
+    }
+    for (int k = 0; k <= 100; k += 25)
+      check(rims[0][k].size() == 16 && rims[1][k].size() == 20,
+            "missing bore layer " + QString::number(k));
+    check(!shared[0].empty() && shared[0] == shared[1], "bore interface");
+    mark("先验证整个部件，再核对左侧圆孔区域");
+    check(verify(0) == totals[0] + totals[1], "whole verification");
+    button("verifyDismiss");
+    check(verify(1) == totals[0], "bore verification");
+    button("verifyDismiss");
+    mcp();
+    qInfo()
+        << "E04Q PASS circle 16 ellipse 20 layers 4 WEDGE18 left right shared"
+        << totals[0] << totals[1] << shared[0].size();
+    qInfo("mesh_ui_e04_bore_sweep PASS");
     return;
   }
   if (biasSweep || dual) {

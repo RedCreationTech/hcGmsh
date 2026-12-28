@@ -193,6 +193,68 @@ inline void relocate(int edge, const QJsonArray &distances,
   }
 }
 
+// The 1D pass has already copied the source nodes. Match the copies on
+// adjacent swept walls before moving either rim. OCC can retain a coincident
+// original wall alongside its generated counterpart. Both must agree.
+inline void relocateSweep(int edge, const QJsonArray &fractions,
+                          const QJsonArray &shift,
+                          std::map<size_t, std::vector<double>> &expected) {
+  if (shift.size() != 3)
+    throw std::runtime_error("Invalid sweep translation");
+  std::vector<int> up, down;
+  gmsh::model::getAdjacencies(1, edge, up, down);
+  std::set<int> other;
+  for (int f : up) {
+    gmsh::vectorpair boundary;
+    gmsh::model::getBoundary({{2, f}}, boundary, false, false);
+    for (auto [dim, id] : boundary)
+      if (id != edge)
+        other.insert(id);
+  }
+  auto samples = [](int e) {
+    std::vector<size_t> ids;
+    std::vector<double> xyz, params;
+    gmsh::model::mesh::getNodes(ids, xyz, params, 1, e, false, true);
+    std::map<double, size_t> order;
+    for (size_t i = 0; i < params.size(); ++i)
+      order.emplace(params[i], i);
+    std::vector<double> result;
+    for (auto [t, i] : order)
+      for (int j = 0; j < 3; ++j)
+        result.push_back(xyz.at(3 * i + j));
+    return result;
+  };
+  const auto src = samples(edge);
+  if (src.empty() || src.size() != 3 * size_t(fractions.size()))
+    throw std::runtime_error("Missing source seeds");
+  int copies = 0;
+  for (int candidate : other) {
+    auto dst = samples(candidate);
+    if (dst.size() != src.size())
+      continue;
+    bool same = true, reverse = true;
+    for (size_t i = 0; i < src.size(); ++i) {
+      const auto q = src[i] + shift[i % 3].toDouble();
+      same &= std::abs(q - dst[i]) < 1.e-6;
+      const auto mirrored = dst.size() - 3 * (i / 3 + 1) + i % 3;
+      reverse &= std::abs(q - dst[mirrored]) < 1.e-6;
+    }
+    if (!same && !reverse)
+      continue;
+    QJsonArray values;
+    if (same)
+      values = fractions;
+    else
+      for (int j = fractions.size() - 1; j >= 0; --j)
+        values.append(1. - fractions[j].toDouble());
+    relocate(candidate, values, expected);
+    ++copies;
+  }
+  if (!copies)
+    throw std::runtime_error("Cannot match translated profile nodes");
+  relocate(edge, fractions, expected);
+}
+
 // Elevate disconnected CAD regions in one operation so regions of equal
 // order retain common midside nodes. Verify what Gmsh actually produced.
 inline void elevateRegions(int dim, const QJsonArray &orders) {
@@ -323,8 +385,14 @@ inline int run(const QString &filename) {
     gmsh::option::setNumber("Mesh.ElementOrder", 1);
     gmsh::model::mesh::generate(1);
     std::map<size_t, std::vector<double>> expected;
-    for (auto i = edges.begin(); i != edges.end(); ++i)
-      relocate(i.key().toInt(), i.value().toArray(), expected);
+    const auto translations = spec["translations"].toObject();
+    for (auto i = edges.begin(); i != edges.end(); ++i) {
+      if (translations.contains(i.key()))
+        relocateSweep(i.key().toInt(), i.value().toArray(),
+                      translations[i.key()].toArray(), expected);
+      else
+        relocate(i.key().toInt(), i.value().toArray(), expected);
+    }
     gmsh::option::setNumber("Mesh.MeshOnlyEmpty", 1);
     gmsh::model::mesh::generate(dim);
     const auto reverse = spec["reversedStacks"].toArray();

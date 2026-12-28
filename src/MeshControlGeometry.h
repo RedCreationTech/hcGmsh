@@ -283,6 +283,67 @@ struct Geometry {
   QMap<int, QSet<int>> opposite;
   QString key;
   QMap<int, QString> surfaces;
+  QMap<int, Point> wallTranslations;
+  // OCC can report an extruded ellipse as Unknown after a boolean cut.
+  // Only consider an untrimmed, periodic side with two closed rims and
+  // one repeated seam. Probe the surface itself, not just the end loops.
+  Point translatedWall(int f) const {
+    if (faces[f].size() != 4)
+      return {};
+    int seam = 0;
+    QList<int> rims;
+    for (int e : faces[f]) {
+      const auto &edge = edges[e];
+      if (edge.points.size() == 2 && faces[f].count(e) == 2)
+        seam = e;
+      else if (edge.ends.size() == 2 && edge.ends.first() == edge.ends.last())
+        rims.append(e);
+    }
+    if (!seam || rims.size() != 2 || rims[0] == rims[1])
+      return {};
+    const auto &line = edges[seam];
+    const auto delta = line.points.last() - line.points.first();
+    for (int e : rims)
+      if (std::abs(edges[e].length * line.length - area[f]) > 1.e-4 * area[f])
+        return {};
+    std::vector<double> low, high, uv, xyz;
+    gmsh::model::getParametrizationBounds(2, f, low, high);
+    if (low.size() != 2 || high.size() != 2)
+      return {};
+    constexpr int intervals = 32;
+    for (int i = 0; i <= intervals; ++i)
+      for (int j = 0; j <= intervals; ++j) {
+        uv.push_back(low[0] + (high[0] - low[0]) * i / intervals);
+        uv.push_back(low[1] + (high[1] - low[1]) * j / intervals);
+      }
+    gmsh::model::getValue(2, f, uv, xyz);
+    if (xyz.size() != uv.size() / 2 * 3)
+      return {};
+    const double tol = std::max(1.e-7, 1.e-5 * line.length);
+    for (bool transpose : {false, true}) {
+      auto at = [&](int i, int j) {
+        if (transpose)
+          std::swap(i, j);
+        int k = 3 * (i * (intervals + 1) + j);
+        return Point(xyz[k], xyz[k + 1], xyz[k + 2]);
+      };
+      auto shift = at(0, intervals) - at(0, 0);
+      if (!(std::min((shift - delta).length(), (shift + delta).length()) <=
+            tol))
+        continue;
+      bool valid = true;
+      for (int i = 0; valid && i <= intervals; ++i)
+        for (int j = 0; j <= intervals; ++j)
+          if (!((at(i, j) - at(i, 0) - shift * (double(j) / intervals))
+                    .length() <= tol)) {
+            valid = false;
+            break;
+          }
+      if (valid)
+        return delta;
+    }
+    return {};
+  }
   QMap<int, double> area, volume;
   QMap<int, double> instanceSizes;
   bool restore(QJsonObject obj, Settings &target) const {
@@ -442,6 +503,18 @@ struct Geometry {
     }
     if (edges.empty())
       throw std::runtime_error("当前对象没有可播种的几何边");
+    for (int f : faces.keys()) {
+      if (surfaces[f] != "Unknown" && surfaces[f] != "Surface of Extrusion" &&
+          surfaces[f] != "BSpline surface")
+        continue;
+      try {
+        const auto shift = translatedWall(f);
+        if (!shift.isNull())
+          wallTranslations[f] = shift;
+      } catch (const std::exception &) {
+        // A non-evaluable wall must not prevent free meshing.
+      }
+    }
     // OCC/XAO restores can reorder boundary loops and introduce round-off.
     // Keep tags, orientation and curve shape, without hashing raw FP bits.
     auto sorted = [](QList<int> ids) {
@@ -576,8 +649,12 @@ struct Geometry {
           if (side == f || side == h)
             continue;
           if (surfaces[side] != "Plane" && surfaces[side] != "Cylinder") {
-            valid = false;
-            break;
+            const Point d = wallTranslations.value(side);
+            if (!wallTranslations.contains(side) ||
+                std::min((shift - d).length(), (shift + d).length()) > tol) {
+              valid = false;
+              break;
+            }
           }
           int rails = 0;
           for (int e : faces[side]) {
@@ -749,6 +826,11 @@ struct Geometry {
       for (int e : group) {
         counts[e] = fixed ? fixed : approx;
         auto seed = s.seeds.value(e);
+        if (s.seeds.contains(e) && counts[e] < 3 && edges[e].ends.size() == 2 &&
+            edges[e].ends.first() == edges[e].ends.last()) {
+          bad = {e};
+          return QString("闭合边 %1 至少需要 3 段").arg(e);
+        }
         if (seed.bias && counts[e] <= seed.bias) {
           bad = {e};
           return QString("偏置需要至少 %1 段").arg(seed.bias + 1);

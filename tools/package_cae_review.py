@@ -156,6 +156,7 @@ VOLUMES = [
     ("p0-e04n", "E04N", "共用界面的反向扫掠", "两区沿相反方向扫掠，预览层数冲突并修正。核对线性和二次网格的单元方向、体积及共享面。"),
     ("p0-e04o", "E04O", "反向扫掠的局部种子与偏置层位", "沿上边向右加密，厚度向上加密。修正固定段数和方向冲突，复核共享节点与分区体积。"),
     ("p0-e04p", "E04P", "双向偏置与按尺寸播种", "在视口选择反向边，分别按数量与尺寸控制两端和中心加密，核对相邻区域的实际分层。"),
+    ("p0-e04q", "E04Q", "圆孔与椭圆孔的偏置扫掠", "沿孔边显示加密方向，两条曲边保留各自的段数。按实际弧长复算加密比例，核对贯通孔壁和共享面。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -257,6 +258,7 @@ def build():
                   ROOT / "tools/verify_e04_opposite.py", DOCS / "p0-e04n/opposite_sweep.geo",
                   ROOT / "tools/verify_e04_bias.py", DOCS / "p0-e04o/bias_sweep.geo",
                   DOCS / "p0-e04p/double_sweep.geo",
+                  ROOT / "tools/verify_e04_bores.py", DOCS / "p0-e04q/bore_sweep.geo",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",
