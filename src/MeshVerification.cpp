@@ -11,12 +11,10 @@
 #include <QtWidgets>
 #include <array>
 #include <limits>
-#include <unordered_map>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellPicker.h>
 #include <vtkDataSetMapper.h>
-#include <vtkGenericCell.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkMeshQuality.h>
 #include <vtkProperty.h>
@@ -238,104 +236,11 @@ void require(bool valid, QString msg) {
   if (!valid)
     throw std::runtime_error(msg.toStdString());
 }
-int quadraticCell(int type) {
-  switch (type) {
-  case 9:
-    return VTK_QUADRATIC_TRIANGLE;
-  case 10:
-  case 16:
-    return VTK_QUADRATIC_QUAD;
-  case 11:
-    return VTK_QUADRATIC_TETRA;
-  case 12:
-  case 17:
-    return VTK_QUADRATIC_HEXAHEDRON;
-  case 13:
-  case 18:
-    return VTK_QUADRATIC_WEDGE;
-  case 14:
-  case 19:
-    return VTK_QUADRATIC_PYRAMID;
-  default:
-    return VTK_EMPTY_CELL;
-  }
-}
 int edgeOrder(int type) {
   if (type >= 2 && type <= 7)
     return 1;
   return quadraticCell(type) == VTK_EMPTY_CELL ? 0 : 2;
 }
-
-// Build an edge-preserving grid for picking, highlighting and deviation.
-// Complete and serendipity elements share these edge nodes. Face and volume
-// centers are not used to interpolate edges. Other shape metrics keep using
-// corner cells, and Jacobians come directly from the full Gmsh elements.
-struct CurvedEdges {
-  std::unordered_map<size_t, vtkIdType> indices;
-  std::array<int, 20> order{};
-  int nodeCount = 0;
-  vtkNew<vtkGenericCell> layout;
-
-  void prepare(int type, vtkUnstructuredGrid *source) {
-    if (indices.empty()) {
-      auto tags = source->GetPointData()->GetArray("node_tag");
-      require(tags, "缺少二次网格节点编号");
-      indices.reserve(source->GetNumberOfPoints());
-      for (vtkIdType i = 0; i < source->GetNumberOfPoints(); ++i) {
-        auto tag = tags->GetTuple1(i);
-        require(tag > 0 && indices.emplace(size_t(tag), i).second,
-                "二次网格节点编号无效");
-      }
-    }
-    layout->SetCellType(quadraticCell(type));
-    for (int j = 0; j < layout->GetNumberOfPoints(); ++j) {
-      layout->GetPointIds()->SetId(j, j);
-      layout->GetPoints()->SetPoint(j, 0., 0., 0.);
-    }
-    // Match midside positions once on the reference element. Gmsh and VTK
-    // have the same corner order but different permutations of the edges.
-    std::string name;
-    int dim, degree, corners;
-    std::vector<double> local;
-    gmsh::model::mesh::getElementProperties(type, name, dim, degree, nodeCount,
-                                            local, corners);
-    require(degree == 2 && dim == layout->GetCellDimension() &&
-                corners + layout->GetNumberOfEdges() ==
-                    layout->GetNumberOfPoints() &&
-                local.size() == size_t(nodeCount * dim),
-            "二次单元参考坐标无效");
-    for (int j = 0; j < corners; ++j)
-      order[j] = j;
-    for (int j = 0; j < layout->GetNumberOfEdges(); ++j) {
-      auto line = layout->GetEdge(j);
-      int a = line->GetPointId(0), b = line->GetPointId(1);
-      auto &mid = order.at(line->GetPointId(2));
-      mid = -1;
-      for (int k = corners; k < nodeCount; ++k) {
-        bool match = true;
-        for (int axis = 0; axis < dim; ++axis) {
-          double average = .5 * (local[a * dim + axis] + local[b * dim + axis]);
-          if (std::abs(local[k * dim + axis] - average) > 1.e-10)
-            match = false;
-        }
-        if (match) {
-          mid = k;
-          break;
-        }
-      }
-      require(mid >= 0, "无法匹配二次单元边");
-    }
-  }
-
-  void insert(vtkUnstructuredGrid *grid, const std::vector<size_t> &nodes,
-              size_t index) {
-    std::array<vtkIdType, 20> ids;
-    for (int j = 0; j < layout->GetNumberOfPoints(); ++j)
-      ids[j] = indices.at(nodes.at(index * nodeCount + order[j]));
-    grid->InsertNextCell(layout->GetCellType(), layout->GetNumberOfPoints(),
-                         ids.data());
-  }
-};
 
 // Always evaluate the submitted file. The viewport's filtered/linearized
 // cells cannot determine the validity of the full, possibly curved mesh.
@@ -363,7 +268,7 @@ Audit inspect(const QString &file, bool detailed) {
     Grid source;
     QHash<int, vtkIdType> byTag;
     if (detailed) {
-      source = BuildGridFromCurrentGmshModel();
+      source = BuildGridFromCurrentGmshModel(true);
       require(source && source->GetNumberOfCells() > 0, "无法构建网格显示");
       auto ids = source->GetCellData()->GetArray("elem_tag");
       for (vtkIdType i = 0; i < source->GetNumberOfCells(); i++)
@@ -371,14 +276,21 @@ Audit inspect(const QString &file, bool detailed) {
       result.grid = Grid::New();
       result.grid->SetPoints(source->GetPoints());
     }
-    CurvedEdges curves;
+    vtkNew<vtkGenericCell> linear;
     for (size_t k = 0; k < types.size(); k++) {
       auto &ids = tags[k];
       if (ids.empty())
         continue;
-      const bool quadratic = detailed && edgeOrder(types[k]) == 2;
-      if (quadratic)
-        curves.prepare(types[k], source);
+      if (detailed && edgeOrder(types[k]) == 2) {
+        int dim, degree, count, corners;
+        std::string name;
+        std::vector<double> coords;
+        gmsh::model::mesh::getElementProperties(types[k], name, dim, degree,
+                                                count, coords, corners);
+        linear->SetCellType(VtkCellFromDimAndNodes(dim, corners));
+        linear->GetPoints()->SetDataTypeToDouble();
+        linear->GetPoints()->SetNumberOfPoints(corners);
+      }
       auto quality = [&](const char *key) {
         std::vector<double> values;
         gmsh::model::mesh::getElementQualities(ids, values, key);
@@ -421,13 +333,19 @@ Audit inspect(const QString &file, bool detailed) {
         if (auto physical = source->GetCellData()->GetArray("phys_id"))
           e.physical = int(physical->GetTuple1(cellId));
         auto cell = source->GetCell(cellId);
-        metrics(cell, e);
+        // Shape metrics remain corner-based. Use the complete cell for
+        // display, picking and deviation, and Gmsh for the full Jacobian.
+        if (!cell->IsLinear()) {
+          for (int j = 0; j < linear->GetNumberOfPoints(); ++j) {
+            linear->GetPointIds()->SetId(j, cell->GetPointId(j));
+            linear->GetPoints()->SetPoint(j, cell->GetPoints()->GetPoint(j));
+          }
+          metrics(linear, e);
+        } else
+          metrics(cell, e);
         if (!e.bad && e.values[Aspect] > limits[Aspect].value)
           ++result.elongated;
-        if (quadratic)
-          curves.insert(result.grid, nodes[k], i);
-        else
-          result.grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
+        result.grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
         result.elements << e;
       }
     }

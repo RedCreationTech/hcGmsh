@@ -52,6 +52,7 @@
 | A46 | P1 [验证单元质量](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) · [偏差定义](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) | 网格 → 验证 → 尺寸指标 → 几何偏差因子。调低阈值，核实高亮编号和统计，再回选保存的集合。 | [E04F 复测](p0-e04f/verification.md) · 本机一阶带孔实体通过，复杂曲面、混合网格、二次网格和双端待核 |
 | A47 | P1 [保存](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-dbsmdbsave.htm) · [打开](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-dbsmdbopen.htm) | 保存网格验证集，另存后重开数据库。回选集合并复核几何偏差因子。 | [E04G 复测](p0-e04g/verification.md) · 本机工程搬迁与独立副本通过，两端实机待核 |
 | A48 | P1 [几何偏差因子](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm) · [单元质量检查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选择二次四面体，按尺寸指标验证曲边偏差、定位高亮单元并回选集合。 | [E04H 复测](p0-e04h/verification.md) · 本机 TET10 圆孔通过，其他单元族与双端数值待核 |
+| A49 | P1 [网格控制](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributescontrols.htm) · [网格验证](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选择六面体主导或楔形扫掠，翻转路径，生成二次网格，检查偏差、高亮及集合。 | [E04I 复测](p0-e04i/verification.md) · 本机带孔件通过，混阶与双端数值待核 |
 
 ## 后续核验范围
 

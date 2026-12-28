@@ -21,13 +21,17 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
-  const bool quadratic = tour == MeshTour::Quadratic;
+  const bool mixed = tour == MeshTour::HexSweep;
+  const bool swept = mixed || tour == MeshTour::WedgeSweep;
+  const bool quadratic = swept || tour == MeshTour::Quadratic;
+  const QString family = mixed ? "HEX27" : swept ? "WEDGE18" : "TET10";
   const bool deviation = tour == MeshTour::Deviation || quadratic;
   const bool hole =
       tour == MeshTour::Free || tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
   QString stage = reopen      ? "reopen"
+                  : swept     ? family.toLower()
                   : deviation ? "deviation"
                   : extended  ? (hole ? "quality" : "seeds")
                               : (hole ? "free" : "sweep"),
@@ -51,6 +55,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   auto mark = [&](QString title) {
     if (extended)
       qInfo().noquote() << (reopen      ? "E04G"
+                            : swept     ? "E04I"
                             : quadratic ? "E04H"
                             : deviation ? "E04F"
                                         : "R21")
@@ -446,24 +451,41 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
           "invalid sweep enabled");
     wait(1350);
     if (extended) {
-      mark("回选失败区域，保留高亮，中键返回控制，改选自由四面体");
+      mark(swept ? "回选失败区域，保留高亮，中键返回控制"
+                 : "回选失败区域，保留高亮，中键返回控制，改选自由四面体");
       button("mcRetry");
       wait(750);
       done();
       check(message().contains("切分"), "retry region");
     }
-    combo("mcShape", 2);
+    if (swept) {
+      mark(mixed ? "选择六面体主导，检查自动切换到扫掠"
+                 : "选择楔形，检查扫掠技术和孔轴方向");
+      combo("mcShape", mixed ? 1 : 3);
+      check(qobject_cast<QComboBox *>(get("mcTechnique"))->currentIndex() == 1,
+            "sweep not selected");
+      mark("重新定义扫掠路径，翻转方向并接受");
+      button("mcRedefine");
+      button("mcFlip");
+      button("mcAccept");
+    } else
+      combo("mcShape", 2);
     wait();
     button("mcOK");
   }
-  mark(quadratic ? "网格 → 单元类型，选择二次四面体 TET10"
-                 : "网格 → 单元类型，复核形状、阶次与分析限制");
+  mark(swept       ? "网格 → 单元类型，选择二次 " + family
+       : quadratic ? "网格 → 单元类型，选择二次四面体 TET10"
+                   : "网格 → 单元类型，复核形状、阶次与分析限制");
   button("mcType");
   if (!hole)
     both();
-  check(message().contains(hole ? "TET4" : "HEX8"), "wrong element type");
+  check(message().contains(mixed   ? "HEX8"
+                           : swept ? "WEDGE6"
+                           : hole  ? "TET4"
+                                   : "HEX8"),
+        "wrong element type");
   combo("mcOrder", 1);
-  check(message().contains(hole ? "TET10" : "HEX27"), "order filter");
+  check(message().contains(hole ? family : "HEX27"), "order filter");
   wait(900);
   if (!quadratic)
     combo("mcOrder", 0);
@@ -503,6 +525,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
           "verification changed mesh presentation");
   }
   int count = 0;
+  QJsonObject connectivity;
+  QMap<int, int> typeCounts;
   {
     ScopedGmshFileModel file(path);
     gmsh::vectorpair groups;
@@ -519,20 +543,30 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       std::vector<int> types;
       std::vector<std::vector<size_t>> elems, ids;
       gmsh::model::mesh::getElements(types, elems, ids, dim, entities.front());
-      check(types.size() == 1 && types.front() == (quadratic ? 11
-                                                   : hole    ? 4
-                                                             : 5),
-            "unexpected element shape");
+      if (mixed)
+        check(types.size() == 2 &&
+                  std::find(types.begin(), types.end(), 12) != types.end() &&
+                  std::find(types.begin(), types.end(), 13) != types.end(),
+              "expected HEX27 and WEDGE18");
+      else
+        check(types.size() == 1 && types.front() == (swept       ? 13
+                                                     : quadratic ? 11
+                                                     : hole      ? 4
+                                                                 : 5),
+              "unexpected element shape");
       auto key = QString::fromStdString(name);
-      nodes[key] = QSet<size_t>(ids.front().begin(), ids.front().end());
-      count += int(elems.front().size());
-      if (!hole)
-        check(elems.front().size() == (key == "Left" ? 64u : 48u),
-              "incorrect edge divisions");
-      std::vector<double> jac;
-      gmsh::model::mesh::getElementQualities(elems.front(), jac, "minDetJac");
-      check(!jac.empty() && *std::min_element(jac.begin(), jac.end()) > 0,
-            "invalid Jacobian");
+      for (size_t k = 0; k < types.size(); ++k) {
+        nodes[key].unite(QSet<size_t>(ids[k].begin(), ids[k].end()));
+        count += int(elems[k].size());
+        typeCounts[types[k]] += int(elems[k].size());
+        if (!hole)
+          check(elems[k].size() == (key == "Left" ? 64u : 48u),
+                "incorrect edge divisions");
+        std::vector<double> jac;
+        gmsh::model::mesh::getElementQualities(elems[k], jac, "minDetJac");
+        check(!jac.empty() && *std::min_element(jac.begin(), jac.end()) > 0,
+              "invalid Jacobian");
+      }
     }
     int common = (nodes["Left"] & nodes["Right"]).size();
     if (hole)
@@ -568,10 +602,37 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
           check(coordinates.contains(QString("%1,%2").arg(y).arg(z)),
                 "interface spacing");
     }
-    QString summary = hole ? QString("带孔件 · %1 个 %2 · 无反转单元")
-                                 .arg(count)
-                                 .arg(quadratic ? "TET10" : "TET4")
-                           : "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点";
+    if (swept) {
+      auto grid = viewer_->mesh_grid_;
+      check(grid && grid->GetNumberOfCells() >= count, "missing swept mesh");
+      auto tags = grid->GetPointData()->GetArray("node_tag");
+      auto labels = grid->GetCellData()->GetArray("elem_tag");
+      check(tags && labels, "missing mesh labels");
+      for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+        auto cell = grid->GetCell(i);
+        if (cell->GetCellDimension() != 3)
+          continue;
+        check(cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE ||
+                  (mixed && cell->GetCellType() == VTK_TRIQUADRATIC_HEXAHEDRON),
+              "incomplete viewport cell");
+        QJsonArray points;
+        for (int j = 0; j < cell->GetNumberOfPoints(); ++j)
+          points.append(int(tags->GetTuple1(cell->GetPointId(j))));
+        connectivity[QString::number(int(labels->GetTuple1(i)))] = points;
+      }
+      check(connectivity.size() == count, "viewport labels");
+      qInfo() << "E04I PASS complete viewport elements" << typeCounts;
+    }
+    QString summary =
+        swept
+            ? (mixed ? QString("%1 个 HEX27 与 %2 个 WEDGE18")
+                           .arg(typeCounts[12])
+                           .arg(typeCounts[13])
+                     : QString("%1 个 WEDGE18，检查中间节点与面心").arg(count))
+        : hole ? QString("带孔件 · %1 个 %2 · 无反转单元")
+                     .arg(count)
+                     .arg(quadratic ? "TET10" : "TET4")
+               : "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点";
     console_->appendPlainText(summary);
     mark(summary);
     wait(2100);
@@ -634,8 +695,10 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     button("verifyHighlight");
     auto n = summary->property("deviationCount").toInt();
     double worst = summary->property("deviationWorst").toDouble();
-    qInfo() << (quadratic ? "E04H measurements" : "E04F measurements") << n
-            << worst << qobject_cast<QLabel *>(summary)->text();
+    qInfo() << (swept       ? "E04I measurements"
+                : quadratic ? "E04H measurements"
+                            : "E04F measurements")
+            << n << worst << qobject_cast<QLabel *>(summary)->text();
     check(n > 0 && n < count && worst > (quadratic ? .00002 : .02) &&
               worst < (quadratic ? .001 : .2) &&
               summary->property("highlighted").toInt() == 0,
@@ -679,13 +742,17 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
         if (!grid || grid->GetNumberOfCells() != tagged.size())
           continue;
         for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
-          check(grid->GetCellType(i) == VTK_QUADRATIC_TETRA,
+          check(swept ? (grid->GetCellType(i) ==
+                             VTK_BIQUADRATIC_QUADRATIC_WEDGE ||
+                         (mixed &&
+                          grid->GetCellType(i) == VTK_TRIQUADRATIC_HEXAHEDRON))
+                      : grid->GetCellType(i) == VTK_QUADRATIC_TETRA,
                 "linearized highlight");
         ++overlays;
       }
-      check(overlays == 1, "missing TET10 warning overlay");
-      qInfo("E04H PASS warning overlay contains %d quadratic tetrahedra",
-            int(tagged.size()));
+      check(overlays == 1, "missing quadratic warning overlay");
+      qInfo("%s PASS warning overlay contains %d quadratic cells",
+            swept ? "E04I" : "E04H", int(tagged.size()));
     }
     QJsonObject report{{"elements", count},
                        {"measured", n},
@@ -693,7 +760,9 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                        {"mean", summary->property("deviationMean").toDouble()},
                        {"worst", worst},
                        {"tags", QJsonArray::fromStringList(tagged)}};
-    QFile proof(dir + "/deviation.json");
+    if (swept)
+      report["viewport"] = connectivity;
+    QFile proof(clip + ".json");
     check(proof.open(QIODevice::WriteOnly) &&
               proof.write(QJsonDocument(report).toJson()) > 0,
           "gap report");
@@ -717,6 +786,17 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     wait(1050);
     check(hits() == tagged, "deviation set recall");
     button("verifyDismiss");
+    if (swept) {
+      check(viewer_->actor_->GetVisibility() &&
+                !viewer_->mapper_->GetScalarVisibility(),
+            "mesh display after verify");
+      mcp();
+      qInfo("E04I PASS native %s total=%d measured=%d highlighted=%d defaults "
+            "recall",
+            qPrintable(family), count, n, int(tagged.size()));
+      qInfo("mesh_ui_e04_%s PASS", qPrintable(stage));
+      return;
+    }
     if (!quadratic && qEnvironmentVariableIsSet("GMP_E04_SAVE")) {
       mark("另存带孔件工程，将原几何与验证集一起保存");
       saveAs(dir + "/交付/Plate.gmp.yaml");

@@ -22388,6 +22388,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Seeds); }, this});
   steps.append({"mesh_ui_e04_deviation", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Deviation); }, this});
   steps.append({"mesh_ui_e04_quadratic", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quadratic); }, this});
+  steps.append({"mesh_ui_e04_hex27", [this, dir] { run_mesh_controls_contract(dir, MeshTour::HexSweep); }, this});
+  steps.append({"mesh_ui_e04_wedge18", [this, dir] { run_mesh_controls_contract(dir, MeshTour::WedgeSweep); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E04_REOPEN"))
     steps.append({"mesh_ui_e04_reopen", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Reopen); }, this});
   steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quality); }, this});

@@ -1,0 +1,14 @@
+mesh_ui_e04_hex27
+E04I PASS complete viewport elements QMap((12, 824)(13, 308))
+E04I PASS warning overlay contains 92 quadratic cells
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04I PASS native HEX27 total=1132 measured=756 highlighted=92 defaults recall
+mesh_ui_e04_hex27 PASS
+mesh_ui_e04_wedge18
+E04I PASS complete viewport elements QMap((13, 1956))
+E04I PASS warning overlay contains 92 quadratic cells
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04I PASS native WEDGE18 total=1956 measured=1264 highlighted=92 defaults recall
+mesh_ui_e04_wedge18 PASS
+E04I PASS hex27: 824 HEX27 + 308 WEDGE18, 828 mixed faces, all viewport slots and shared nodes, 756 measured, 92 labels, mean=4.83065889267e-06, worst=3.96954143808e-05
+E04I PASS wedge18: 0 HEX27 + 1956 WEDGE18, 0 mixed faces, all viewport slots and shared nodes, 1264 measured, 92 labels, mean=2.88922319853e-06, worst=3.96954143808e-05

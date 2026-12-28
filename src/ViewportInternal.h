@@ -42,7 +42,12 @@
 #include <vtkUnstructuredGrid.h>
 #endif
 #ifdef GMP_ENABLE_GMSH_GUI
-#include "QuadraticSolidOrder.h"
+#ifdef GMP_ENABLE_VTK_VIEWER
+#include <array>
+#include <stdexcept>
+#include <vtkGenericCell.h>
+#include <vtkNew.h>
+#endif
 #include "ScopedGmshFileModel.h"
 #endif
 
@@ -408,8 +413,81 @@ QString ElementTypeLabel(int element_type) {
 }
 
 #ifdef GMP_ENABLE_GMSH_GUI
+int quadraticCell(int type) {
+  switch (type) {
+  case 9:
+    return VTK_QUADRATIC_TRIANGLE;
+  case 10:
+    return VTK_BIQUADRATIC_QUAD;
+  case 16:
+    return VTK_QUADRATIC_QUAD;
+  case 11:
+    return VTK_QUADRATIC_TETRA;
+  case 12:
+    return VTK_TRIQUADRATIC_HEXAHEDRON;
+  case 17:
+    return VTK_QUADRATIC_HEXAHEDRON;
+  case 13:
+    return VTK_BIQUADRATIC_QUADRATIC_WEDGE;
+  case 18:
+    return VTK_QUADRATIC_WEDGE;
+  case 14:
+  case 19:
+    return VTK_QUADRATIC_PYRAMID;
+  default:
+    return VTK_EMPTY_CELL;
+  }
+}
+
+// Number nodes on the reference element, never by proximity in the actual
+// deformed mesh. Gmsh and VTK agree on the corners but permute edges and faces.
+std::vector<int> quadraticNodeOrder(int type, int dim, int corners,
+                                    const std::vector<double> &coords) {
+  vtkNew<vtkGenericCell> layout;
+  layout->SetCellType(type);
+  const auto n = layout->GetNumberOfPoints();
+  std::vector<int> order(n, -1);
+  for (int i = 0; i < n; ++i) {
+    layout->GetPointIds()->SetId(i, i);
+    layout->GetPoints()->SetPoint(i, 0., 0., 0.);
+    if (i < corners)
+      order[i] = i;
+  }
+  auto match = [&](vtkCell *part, int count, int slot) {
+    std::array<double, 3> center{};
+    for (int i = 0; i < count; ++i)
+      for (int d = 0; d < dim; ++d)
+        center[d] += coords.at(part->GetPointId(i) * dim + d) / count;
+    for (size_t k = corners; k < coords.size() / dim; ++k) {
+      bool fits = true;
+      for (int d = 0; d < dim; ++d)
+        if (std::abs(coords[k * dim + d] - center[d]) > 1.e-10)
+          fits = false;
+      if (fits) {
+        order.at(slot) = int(k);
+        return;
+      }
+    }
+    throw std::runtime_error("Missing quadratic reference node");
+  };
+  for (int i = 0; i < layout->GetNumberOfEdges(); ++i) {
+    auto line = layout->GetEdge(i);
+    match(line, 2, line->GetPointId(2));
+  }
+  for (int i = 0; i < layout->GetNumberOfFaces(); ++i) {
+    auto face = layout->GetFace(i);
+    if (face->GetNumberOfPoints() == 9)
+      match(face, 4, face->GetPointId(8));
+  }
+  if (type == VTK_TRIQUADRATIC_HEXAHEDRON || type == VTK_BIQUADRATIC_QUAD)
+    match(layout, corners, n - 1);
+  if (std::find(order.begin(), order.end(), -1) != order.end())
+    throw std::runtime_error("Incomplete quadratic connectivity");
+  return order;
+}
+
 vtkSmartPointer<vtkUnstructuredGrid>
-BuildGridFromCurrentGmshModel(bool quadraticSolids = false) {
+BuildGridFromCurrentGmshModel(bool quadraticCells = false) {
   try {
     std::vector<std::size_t> node_tags;
     std::vector<double> coords;
@@ -514,16 +592,15 @@ BuildGridFromCurrentGmshModel(bool quadraticSolids = false) {
       if (num_nodes <= 0 || num_primary <= 0) {
         continue;
       }
-      // Keep true midside connectivity for viewport picking and block overlays.
-      // The separate quality audit still computes its metrics on corner nodes.
-      const int *orderMap =
-          quadraticSolids && (element_types[k] == 11 || element_types[k] == 17)
-              ? quadraticSolidOrder(num_nodes)
-              : nullptr;
-      const int count = orderMap ? num_nodes : num_primary;
-      const int cell_type = orderMap ? (count == 10 ? VTK_QUADRATIC_TETRA
-                                                    : VTK_QUADRATIC_HEXAHEDRON)
-                                     : VtkCellFromDimAndNodes(dim, num_primary);
+      const int curved =
+          quadraticCells ? quadraticCell(element_types[k]) : VTK_EMPTY_CELL;
+      const auto orderMap =
+          curved == VTK_EMPTY_CELL
+              ? std::vector<int>{}
+              : quadraticNodeOrder(curved, dim, num_primary, local);
+      const int count = orderMap.empty() ? num_primary : int(orderMap.size());
+      const int cell_type =
+          orderMap.empty() ? VtkCellFromDimAndNodes(dim, num_primary) : curved;
       if (cell_type == VTK_EMPTY_CELL) {
         continue;
       }
@@ -535,7 +612,8 @@ BuildGridFromCurrentGmshModel(bool quadraticSolids = false) {
         const size_t base = e * static_cast<size_t>(num_nodes);
         for (int j = 0; j < count; ++j) {
           const std::size_t tag =
-              nodes[base + static_cast<size_t>(orderMap ? orderMap[j] : j)];
+              nodes[base +
+                    static_cast<size_t>(orderMap.empty() ? j : orderMap[j])];
           auto it = id_map.find(tag);
           ids[static_cast<size_t>(j)] =
               it == id_map.end() ? 0 : it->second;

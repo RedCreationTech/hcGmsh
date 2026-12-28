@@ -1370,8 +1370,8 @@ class MeshControls final : public QObject {
                             "节点。网格不决定积分公式。薄板需复核厚度层数。"
                           : "27 节点含面心及体心，不能作为 C3D20 或 C3D20R。";
       note(QString("%1 · 可生成 · MSH %2 · 求解未验证\n%3")
-               .arg(names[idx][degree - 1], degree == 1 ? "可读" : "仅显示角点",
-                    tip));
+               .arg(names[idx][degree - 1],
+                    degree == 1 ? "可读" : "保留二次节点", tip));
     };
     connect(tabs, &QTabBar::currentChanged, form, update);
     connect(order, &QComboBox::currentIndexChanged, form, update);
