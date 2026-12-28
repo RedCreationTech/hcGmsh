@@ -396,6 +396,13 @@ target_compile_definitions(gmp_ise_phase0_test PRIVATE
   GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
 
 enable_testing()
+if(GMP_ENABLE_GMSH_GUI AND TARGET gmsh::shared)
+  add_executable(gmp_hex_jacobian_test tests/test_hex_jacobian.cpp)
+  target_include_directories(gmp_hex_jacobian_test PRIVATE src)
+  target_link_libraries(gmp_hex_jacobian_test PRIVATE gmsh::shared)
+  add_test(NAME gmp_hex_jacobian COMMAND gmp_hex_jacobian_test)
+endif()
+
 add_executable(gmp_native_input_test tests/test_native_input.cpp src/CaeXYOperation.cpp src/CaeXYProcessing.cpp src/CaeXYFilter.cpp)
 target_link_libraries(gmp_native_input_test PRIVATE hc_workflow)
 add_test(NAME gmp_native_input COMMAND gmp_native_input_test)

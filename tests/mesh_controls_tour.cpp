@@ -21,7 +21,8 @@
 
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
-  const bool solid = tour == MeshTour::SolidMillion;
+  const bool warped = tour == MeshTour::WarpedMillion;
+  const bool solid = warped || tour == MeshTour::SolidMillion;
   const bool million = solid || tour == MeshTour::Million;
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
@@ -46,7 +47,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = solid           ? "bulk_hex"
+  QString stage = warped          ? "warped_hex"
+                  : solid         ? "bulk_hex"
                   : million       ? "million"
                   : splitRims     ? "split_rims"
                   : pinnedSweep   ? "pinned_sweep"
@@ -84,7 +86,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (solid           ? "E04AD"
+      qInfo().noquote() << (warped          ? "E04AE"
+                            : solid         ? "E04AD"
                             : million       ? "E04AC"
                             : splitRims     ? "E04V"
                             : pinnedSweep   ? "E04U"
@@ -130,7 +133,9 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       QApplication::sendEvent(x, &e);
     }
     if (million)
-      qInfo() << (solid ? "E04AD click ms" : "E04AC click ms")
+      qInfo() << (warped  ? "E04AE click ms"
+                  : solid ? "E04AD click ms"
+                          : "E04AC click ms")
               << x->objectName() << timing.elapsed();
     wait();
   };
@@ -258,11 +263,35 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       for (int j = 0; j <= side; ++j)
         for (int i = 0; i <= side; ++i) {
           double x = i + 15 * ((i > 0) + (i >= side / 2) + (i >= side));
-          // Bend eight interior bricks without changing the three long bands.
-          if (solid && i == 25 && j == 50 && k == 50)
+          const int node = 1 + plane * k + stride * j + i;
+          double y = j, z = k;
+          if (warped) {
+            // Reproducible, independent nodal displacements. Preserve three
+            // single-corner distortions for hand-checkable interior/last rows.
+            auto inCell = [&](int u, int v, int w) {
+              return i >= u && i <= u + 1 && j >= v && j <= v + 1 && k >= w &&
+                     k <= w + 1;
+            };
+            if (inCell(25, 50, 50) || inCell(49, 50, 50) ||
+                inCell(99, 99, 99)) {
+              if (i == 25 && j == 50 && k == 50)
+                x += .125;
+              if ((i == 50 && j == 50 && k == 50) ||
+                  (i == 100 && j == 100 && k == 100))
+                x -= .125;
+            } else {
+              quint32 state = node;
+              auto jitter = [&]() {
+                state = state * 1664525u + 1013904223u;
+                return (int(state >> 26) - 32) / 1000.;
+              };
+              x += jitter();
+              y += jitter();
+              z += jitter();
+            }
+          } else if (solid && i == 25 && j == 50 && k == 50)
             x += .125;
-          out << 1 + plane * k + stride * j + i << " " << x << " " << j << " "
-              << k << "\n";
+          out << node << " " << x << " " << y << " " << z << "\n";
         }
     out << "$EndNodes\n$Elements\n1000000\n";
     QStringList expected;
@@ -327,8 +356,9 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       });
       recordTourWindow(this, recorder, clock, pointer, clip);
     }
-    mark(solid ? "百万六面体网格，三层细长带贯穿整个实体"
-               : "百万四边形网格，三列单元的长宽比为十六");
+    mark(warped  ? "三向扰动节点，检查百万变形六面体"
+         : solid ? "百万六面体网格，三层细长带贯穿整个实体"
+                 : "百万四边形网格，三列单元的长宽比为十六");
     wait(1600);
     mark("网格验证，读取完整网格并计算质量");
     button("meshVerify");
@@ -353,17 +383,22 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                 summary->property("errors").toInt() == 0 &&
                 summary->property("warnings").toInt() == warnings &&
                 summary->property("highlighted").toInt() == warnings &&
-                summary->property("worstAspect").toDouble() == 16,
+                (warped ? summary->property("worstAspect").toDouble() > 16 &&
+                              summary->property("worstAspect").toDouble() < 18
+                        : summary->property("worstAspect").toDouble() == 16),
             "statistics " + qobject_cast<QLabel *>(summary)->text());
     };
     mark(solid ? "长宽比大于十，高亮三万个细长单元"
                : "默认长宽比大于十，高亮三千个异常单元");
     button("verifyHighlight");
     stats(flagged);
-    check(tags() == expected &&
-              console_->toPlainText().contains(solid ? "平均 1.45 · 最差 16"
-                                                     : "平均 1.045 · 最差 16"),
+    check(tags() == expected && (warped ? console_->toPlainText().contains(
+                                              "平均 1.54274 · 最差 16.9137")
+                                        : console_->toPlainText().contains(
+                                              solid ? "平均 1.45 · 最差 16"
+                                                    : "平均 1.045 · 最差 16")),
           "all aspect labels and mean");
+
     auto actors = viewer_->renderer_->GetActors();
     actors->InitTraversal();
     bool visibleWarning = false;
@@ -411,6 +446,9 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       click(result->viewport(), result->visualItemRect(skewed).center());
       check(viewer_->property("verifyLocated").toInt() == 505063,
             "skewed location");
+      if (warped)
+        check(console_->toPlainText().contains("最小雅可比行列式 0.109375"),
+              "warped Jacobian");
       mark("定位内部细长单元，检查两项超限原因");
       auto inside = result->item(49, 0);
       result->scrollToItem(inside, QAbstractItemView::PositionAtTop);
@@ -468,15 +506,20 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
               result->item(199, 2)->text() == "Slender",
           "set last");
     button("verifyDismiss");
-    if (solid)
+    if (warped)
+      qInfo() << "E04AE PASS warped HEX8 1000000 aspect 30000 mean 1.54274 "
+                 "worst 16.9137 shortest 1000000 "
+                 "pages 150 5000 150 Slender";
+    else if (solid)
       qInfo() << "E04AD PASS HEX8 1000000, aspect 30000 mean 1.45 worst 16, "
                  "shortest 1000000, pages 150 5000 150, tag 1000037, Slender";
     else
       qInfo() << "E04AC PASS QUAD4 1000000, aspect 3000 mean 1.045 worst 16, "
                  "shortest 1000000, pages 15 5000 15, tag 1000037, Slender";
     mcp();
-    qInfo() << (solid ? "mesh_ui_e04_bulk_hex PASS"
-                      : "mesh_ui_e04_million PASS");
+    qInfo() << (warped  ? "mesh_ui_e04_warped_hex PASS"
+                : solid ? "mesh_ui_e04_bulk_hex PASS"
+                        : "mesh_ui_e04_million PASS");
     return;
   }
   if (reopen) {

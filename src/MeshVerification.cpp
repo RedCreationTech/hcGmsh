@@ -1,5 +1,6 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "HexJacobian.h"
 #include "MeshFeaturePicker.h"
 #include "MeshGeometricDeviation.h"
 #include "ViewportInternal.h"
@@ -378,7 +379,28 @@ Audit inspect(const QString &file, bool detailed, const QString &digest) {
                 QString("无法计算 %1").arg(key));
         return values;
       };
-      auto jac = quality("minDetJac"), vol = quality("volume");
+      std::vector<double> jac;
+      if (detailed && types[k] == 5) {
+        auto read = [&](size_t tag, double (&points)[8][3]) {
+          auto row = tag <= size_t(INT_MAX) ? byTag.value(int(tag), -1) : -1;
+          if (row < 0 || source->GetCellType(row) != VTK_HEXAHEDRON)
+            return false;
+          const vtkIdType *indices = nullptr;
+          vtkIdType n = 0;
+          source->GetCellPoints(row, n, indices);
+          if (n != 8)
+            return false;
+          for (int j = 0; j < 8; ++j)
+            source->GetPoint(indices[j], points[j]);
+          return true;
+        };
+        const auto count = mesh_ui::hexMinDetJac(qualityIds, read, jac);
+        if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
+          qInfo() << "HEX8 minDetJac certified" << count << "adaptive"
+                  << qualityIds.size() - count;
+      } else
+        jac = quality("minDetJac");
+      auto vol = quality("volume");
       std::vector<double> sicn, minEdge, maxEdge;
       if (detailed)
         sicn = quality("minSICN");
