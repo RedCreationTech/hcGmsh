@@ -1,0 +1,53 @@
+part_ui_e07_shell_split
+MCP 只读自测通过 · 握手、工具清单、会话和 11 个对象一致 · 版本 5
+E07AX PASS two slots, common physical group, mesh, undo, reopen, MCP
+part_ui_e07_shell_split PASS
+native_shell_split_contract
+E07AH PASS BREP volume 40000.000000000 mm3
+E07AX PASS two split cuts, rollback, linked sketch regeneration, group recovery
+native_shell_split_contract PASS
+E07AX PASS stdio 2025-03-26 54 tools
+E07AX PASS axis on draw, edit and revolve
+E07AX PASS construction_line on draw and axis_entity_id on revolve
+E07AX PASS keep_changes_for advertises failure details and exact IDs
+E07AX PASS machining parent IDs advertised
+E07AX PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AX PASS pitch, flip_pitch, normal_to_path optional
+E07AX PASS optional shape Solid/Shell
+E07AX PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07AX PASS mixed face groups and shell area advertised
+E07AX PASS optional allow_shell_split and shell_face_count
+R05 volume 1 360000.000000 expected 360000.000000 Shell revolve-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 169.65 mm²
+R05 volume 2 360000.000000 expected 360000.000000 Cut extrude-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 155.51 mm²
+E07AX desktop faces 2 area 155.50884589
+R05 volume 3 360000.000000 expected 360000.000000 Cut extrude-1_2 · 1 个体 · 体积 360000.00 mm³ · 壳面积 141.37 mm²
+E07AX desktop faces 3 area 141.37167808
+R05 volume 2 360000.000000 expected 360000.000000 已撤销特征并恢复之前的体域和网格
+E07AX desktop faces 2 area 155.50884589
+E07AX desktop faces 2 area 155.50884589
+E07AX preview shell volume 40000.0000000000 vs 40000.0000000000 shell 169.6460136969 vs 169.6460032938
+E07AX faces 1 summed area 169.646013697
+E07AX preview add volume 40254.3421934468 vs 40254.3417736398 shell 169.6460136969 vs 169.6460032938
+E07AX faces 1 summed area 169.646013697
+E07AX preview cut volume 40127.9360171716 vs 40127.9350110085 shell 169.6460136969 vs 169.6460032938
+E07AX faces 1 summed area 169.646013697
+E07AX split 加工会分割壳面，请复核面组后允许拆分
+E07AX preview cut volume 40127.9360171857 vs 40127.9350110085 shell 155.5088458889 vs 155.5088363527
+E07AX faces 2 summed area 155.508843821
+E07AX preview cut volume 40127.9360171994 vs 40127.9350110085 shell 141.3716780810 vs 141.3716694115
+E07AX faces 3 summed area 141.371675727
+E07AX faces 3 summed area 169.646012628
+E07AX faces 3 summed area 169.646012628
+E07AX shared edge 6.0000000000, wedge 1.5282483772
+E07AX mesh faces 1 triangles 146 tets 804 shared nodes 5 length 6.0
+E07AX mesh faces 1 triangles 146 tets 2592 shared nodes 5 length 6.0
+E07AX mesh faces 1 triangles 146 tets 4026 shared nodes 5 length 6.0
+E07AX mesh faces 2 triangles 139 tets 4184 shared nodes 6 length 5.5
+E07AX mesh faces 3 triangles 155 tets 4456 shared nodes 9 length 5.0
+E07AX mesh faces 1 triangles 172 tets 735 shared nodes 5 length 7.0
+E07AX mesh faces 1 triangles 172 tets 2546 shared nodes 5 length 7.0
+E07AX mesh faces 1 triangles 172 tets 4177 shared nodes 5 length 7.0
+E07AX mesh faces 2 triangles 172 tets 4444 shared nodes 7 length 6.5
+E07AX mesh faces 3 triangles 188 tets 4735 shared nodes 10 length 6.0

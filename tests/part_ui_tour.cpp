@@ -92,7 +92,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -176,7 +176,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto tool = [&](QString key) { button("stageTool_sketch-" + key); };
   auto *surface = viewer_->findChild<QWidget *>("sketchSurface");
   check(surface, "no sketch viewport");
-  auto coord = [&](int x, int y) {
+  auto coord = [&](double x, double y) {
     auto input = findChild<QLineEdit *>("sketchCoordinates");
     check(input && input->isVisible(), "coordinate prompt hidden");
     input->setFocus();
@@ -278,7 +278,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8159,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34) {
+    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8301,7 +8301,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (batchB == 16 || batchB == 33 || batchB == 34) {
+      if (batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35) {
         auto shapeAction = [&](QString name, double z) {
           auto action = findChild<QAction *>(name);
           auto menu =
@@ -8313,7 +8313,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(900);
           click(menu, menu->actionGeometry(action).center());
           wait(560);
-          if (batchB == 33 || batchB == 34) {
+          if (batchB == 33 || batchB == 34 || batchB == 35) {
             choice("sketchOrigin", 1);
             pick(0,0,z);
             location("0, 0, 60");
@@ -8346,7 +8346,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 "original part undo");
           wait(580);
         };
-        if (batchB == 34) {
+        if (batchB == 34 || batchB == 35) {
           auto drawAxis = [&] {
             tool("axis");
             coord(0,-20);
@@ -8382,6 +8382,65 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   "lost mixed areas or groups " + hint());
           };
           retained(54*M_PI);
+          if (batchB == 35) {
+            auto slot = [&](double from, double to) {
+              view();
+              shapeAction("cutExtrude",60);
+              tool("rect");
+              coord(-2, from);
+              coord(20, to);
+              button("sketchDone");
+              number("cutDepth",24);
+              button("cutFlip");
+              wait(1400);
+            };
+            auto verifyMembers = [&](int count, double area) {
+              retained(area);
+              auto keys = prop()["shell_face_groups"].toString().split(' ', Qt::SkipEmptyParts);
+              check(keys.size() == count && keys.count(group) == count,
+                    "lost split group members " + hint());
+              int matches = 0;
+              for (const auto &entry : mesh_snapshot_.groups) {
+                if (entry.name != group) continue;
+                check(entry.dim == 2 && entry.entity_count == count && entry.element_count > count,
+                      "partial shell mesh");
+                ++matches;
+              }
+              check(matches == 1, "duplicate or missing shell group");
+              qInfo("E07AX desktop faces %d area %.8f", count, prop()["shell_area"].toDouble());
+            };
+            mark("形状 → 切削 → 拉伸，选顶面并绘制第一条窄槽");
+            slot(.5,1.);
+            mark("深度二十四毫米，翻转朝外，确认后查看同一面组的两片壳");
+            button("cutOk");
+            verify(2,360000.);
+            verifyMembers(2,49.5*M_PI);
+            viewer_->orbit_camera(26,26,1.5);
+            wait(2900);
+            mark("重新选面并绘制第二条平行窄槽");
+            slot(1.5,2.);
+            mark("确认第二次切削，三片壳共用原组，体积不变");
+            button("cutOk");
+            verify(3,360000.);
+            verifyMembers(3,45*M_PI);
+            viewer_->orbit_camera(27,29,1.5);
+            wait(2500);
+            mark("撤销第二条槽，恢复两片壳的面组和网格");
+            check(action_undo_->isEnabled(),"slot undo unavailable");
+            action_undo_->trigger();
+            refresh();
+            verify(2,360000.);
+            verifyMembers(2,49.5*M_PI);
+            mark("保存重开，核对同一组的两片壳面");
+            reload("slots");
+            verifyMembers(2,49.5*M_PI);
+            view();
+            wait(1900);
+            mcpCheck();
+            qInfo("E07AX PASS two slots, common physical group, mesh, undo, reopen, MCP");
+            qInfo("part_ui_e07_shell_split PASS");
+            return;
+          }
           mark("保留已有壳面，在顶面另一侧创建旋转加料");
           view();
           shapeAction("solidRevolve",60);

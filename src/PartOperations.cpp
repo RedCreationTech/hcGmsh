@@ -113,6 +113,18 @@ QList<Row *> rows(Row *root) {
 QStringList tokens(QString text) {
   return text.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
 }
+// A shell group can cover several cut faces, in BREP traversal order.
+// Earlier projects stored exactly one face per group.
+QStringList shellOwners(const QVariantMap &data) {
+  const auto owners = tokens(data.value("shell_face_groups").toString());
+  const auto groups = tokens(data.value("shell_groups").toString());
+  if (owners.empty())
+    return groups;
+  auto unique = owners;
+  unique.removeDuplicates();
+  require(unique == groups, "壳面与面组引用不一致，请复核部件");
+  return owners;
+}
 } // namespace
 
 // This overlay owns transient picking state only. Geometry, meshes and
@@ -1603,15 +1615,16 @@ class PartOperations final : public QWidget {
       entry.entity_count = 1;
       manifest.groups << entry;
     }
-    QStringList shellGroups;
+    QStringList shellGroups, faceOwners;
+    QMap<QString, std::vector<int>> skinTags;
     if (converting || baseShell || attachedShell) {
       const auto previous =
           replay ? tokens(dataOf(replay->target)[baseShell ? "region_groups" : "shell_groups"].toString())
                  : QStringList{};
-      require(!replay || previous.size() == int(skin.size()),
+      require(!replay || hybrid || previous.size() == int(skin.size()),
               "壳面数量改变，请复核原面域");
       require(!hybrid || (int(skin.size()) == retainedSheets.size() &&
-                           (!replay || previous == retainedSheets)),
+                           (!replay || shellOwners(dataOf(replay->target)) == retainedSheets)),
               "加工前后壳面引用不一致");
       TopTools_IndexedMapOfShape freeFaces;
       for (TopExp_Explorer it(result, TopAbs_FACE, TopAbs_SOLID); it.More();
@@ -1625,16 +1638,21 @@ class PartOperations final : public QWidget {
         BRepGProp::SurfaceProperties(freeFaces(i + 1), props);
         require(props.CentreOfMass().Distance(gp_Pnt(x, y, z)) < span * 1e-6,
                 "壳面顺序不明确，请检查所选体");
+        const auto owner = hybrid ? retainedSheets.at(i) : replay ? previous.at(i)
+                           : QString("face_%1_%2").arg(token.left(8)).arg(i + 1);
+        faceOwners << owner;
+        if (!skinTags.contains(owner))
+          shellGroups << owner;
+        skinTags[owner].push_back(skin[i]);
+      }
+      for (const auto &owner : shellGroups) {
+        const auto &members = skinTags[owner];
         PhysicalGroupEntry entry;
-        entry.name = hybrid ? retainedSheets.at(i) : replay
-                         ? previous.at(i)
-                         : QString("face_%1_%2").arg(token.left(8)).arg(i + 1);
+        entry.name = owner;
         entry.dim = 2;
-        entry.tags = {gmsh::model::addPhysicalGroup(2, {skin[i]}, -1,
-                                                    entry.name.toStdString())};
-        entry.entity_count = 1;
+        entry.tags = {gmsh::model::addPhysicalGroup(2, members, -1, owner.toStdString())};
+        entry.entity_count = int(members.size());
         manifest.groups << entry;
-        shellGroups << entry.name;
       }
     }
     QString err;
@@ -1659,10 +1677,23 @@ class PartOperations final : public QWidget {
       std::vector<int> types;
       std::vector<std::vector<size_t>> elems, indices;
       const bool faceGroup = i >= ids.size();
-      gmsh::model::mesh::getElements(types, elems, indices, faceGroup ? 2 : 3,
-                                     faceGroup ? skin.at(i - ids.size())
-                                               : ids[i].toInt());
-      if (!faceGroup && (partitioning || cut) && map.Extent() > 1) {
+      if (faceGroup) {
+        auto &entry = manifest.groups[i];
+        for (int tag : skinTags[entry.name]) {
+          gmsh::model::mesh::getElements(types, elems, indices, 2, tag);
+          const auto beforeCount = entry.element_count;
+          for (const auto &block : elems)
+            entry.element_count += block.size();
+          require(entry.element_count > beforeCount, "壳面网格为空，未提交特征");
+          if (surfaceOnly && !types.empty() && types.front() == 2)
+            manifest.element_type = "TRI3";
+        }
+        require(entry.is_valid(), "壳面组无效，未提交特征");
+        manifest.element_count += entry.element_count;
+        continue;
+      }
+      gmsh::model::mesh::getElements(types, elems, indices, 3, ids[i].toInt());
+      if ((partitioning || cut) && map.Extent() > 1) {
         auto &used = connectivity[ids[i].toInt()];
         for (const auto &block : indices)
           used.insert(block.begin(), block.end());
@@ -1673,8 +1704,6 @@ class PartOperations final : public QWidget {
       manifest.element_count += manifest.groups[i].element_count;
       if (!types.empty() && types.front() == 4)
         manifest.element_type = "TET4";
-      if (surfaceOnly && !types.empty() && types.front() == 2)
-        manifest.element_type = "TRI3";
     }
     int interfaces =
         connectivity.isEmpty() ? 0 : sharedInterfaces(connectivity);
@@ -1713,6 +1742,7 @@ class PartOperations final : public QWidget {
         {"region_dim", surfaceOnly ? 2 : 3},
         {"region_groups", surfaceOnly ? shellGroups.join(" ") : QString()},
         {"shell_groups", shellGroups.join(" ")},
+        {"shell_face_groups", faceOwners.size() > shellGroups.size() ? faceOwners.join(" ") : QString()},
         {"solid_to_shell", converting},
         {"cell_groups", names.join(" ")},
         {"volume", after},
@@ -1734,7 +1764,7 @@ class PartOperations final : public QWidget {
       if (replay->target != replay->last) {
         replay->parentPreview = mesh;
         replay->parentGroups = names;
-        replay->parentShellGroups = shellGroups;
+        replay->parentShellGroups = faceOwners;
         shape = result;
         solids.Clear();
         TopExp::MapShapes(shape, TopAbs_SOLID, solids);
@@ -1839,6 +1869,8 @@ class PartOperations final : public QWidget {
         auto receipt = replay->parts.last().toObject();
         receipt[baseShell ? "region_groups" : "shell_groups"] = QJsonArray::fromStringList(shellGroups);
         receipt["shell_area"] = shellArea;
+        if (!baseShell)
+          receipt["shell_face_count"] = int(faceOwners.size());
         replay->parts.replace(replay->parts.size()-1, receipt);
       }
       if (replay->stageOnly) {
@@ -1883,6 +1915,7 @@ class PartOperations final : public QWidget {
       if (hasShell) {
         receipt["shell_area"] = shellArea;
         receipt["shell_groups"] = QJsonArray::fromStringList(shellGroups);
+        receipt["shell_face_count"] = int(faceOwners.size());
       }
       if (!preview) {
         receipt["feature_id"] = change.aliases["Features"].toString();
@@ -2012,27 +2045,45 @@ class PartOperations final : public QWidget {
         return true;
     return false;
   }
-  // Keep the order of the input face groups. Validate each image in the
-  // Boolean history rather than guessing by centroid or result order.
+  // Trace every retained face back to exactly one source. OCCT may return
+  // several images after a slot cut. Preserve the parent physical group on
+  // each image, even when the Boolean builder reorders the result.
   template <class Algorithm>
-  static void mapShellFaces(Algorithm &op, QList<TopoDS_Shape> &faces) {
+  static void mapShellFaces(Algorithm &op, QList<TopoDS_Shape> &faces,
+                            QStringList &owners, QList<bool> &attached, bool allowSplit) {
     const auto output = freeFaces(op.Shape());
-    require(output.size() == faces.size(), "加工会移除或分割壳面，请先复核面组");
-    QSet<int> used;
-    for (auto &face : faces) {
-      const auto &images = op.Modified(face);
-      require(!op.IsDeleted(face) && images.Extent() <= 1, "壳面已分割或失效，请复核面组");
-      const auto &image = images.IsEmpty() ? face : images.First();
-      int found = -1;
-      for (int j = 0; j < output.size(); ++j)
-        if (image.IsSame(output[j])) found = j;
-      require(found >= 0 && !used.contains(found), "无法唯一确认加工后的壳面");
-      face = output[found];
-      used.insert(found);
+    QList<TopoDS_Shape> mapped;
+    QStringList names;
+    QList<bool> contacts;
+    TopTools_IndexedMapOfShape indices, used;
+    for (const auto &face : output)
+      indices.Add(face);
+    for (int i = 0; i < faces.size(); ++i) {
+      const auto &images = op.Modified(faces[i]);
+      require(!op.IsDeleted(faces[i]), "加工会移除壳面，请先复核面组");
+      require(allowSplit || images.Extent() <= 1,
+              "加工会分割壳面，请复核面组后允许拆分");
+      auto append = [&](const TopoDS_Shape &image) {
+        const int index = indices.FindIndex(image);
+        require(index && !used.Contains(image), "无法唯一确认加工后的壳面");
+        used.Add(image);
+        mapped << indices(index);
+        names << owners[i];
+        contacts << attached[i];
+      };
+      if (images.IsEmpty())
+        append(faces[i]);
+      else
+        for (const auto &image : images)
+          append(image);
     }
+    require(mapped.size() == output.size(), "加工后存在未映射的壳面");
+    faces.swap(mapped);
+    owners.swap(names);
+    attached.swap(contacts);
   }
   TopoDS_Shape retainShells(const TopoDS_Shape &result, const TopoDS_Shape &tool,
-                           QList<TopoDS_Shape> faces) {
+                           QList<TopoDS_Shape> faces, QStringList &owners) {
     const auto &stock = solids(1);
     QList<bool> attached;
     for (const auto &face : faces)
@@ -2040,7 +2091,8 @@ class PartOperations final : public QWidget {
     if (operation == "CutExtrude") {
       BRepAlgoAPI_Cut trim(compound(faces), tool);
       require(trim.IsDone(), "无法修剪独立壳面");
-      mapShellFaces(trim, faces);
+      mapShellFaces(trim, faces, owners, attached,
+                    !machiningRequest || machiningRequest->allowShellSplit);
     } else {
       BRepAlgoAPI_Common overlap(compound(faces), tool);
       require(overlap.IsDone() && area(overlap.Shape()) < 1.e-8,
@@ -2057,7 +2109,7 @@ class PartOperations final : public QWidget {
       join.Build();
       require(join.IsDone() && countShapes(join.Shape(), TopAbs_SOLID) == 1,
               "无法恢复壳与实体间的内部边界");
-      mapShellFaces(join, faces);
+      mapShellFaces(join, faces, owners, attached, false);
       volume = TopExp_Explorer(join.Shape(), TopAbs_SOLID).Current();
       for (int i = 0; i < faces.size(); ++i)
         require(!attached[i] || sharesEdge(faces[i], volume), "加工会断开壳与实体的共享边");
@@ -2235,8 +2287,7 @@ class PartOperations final : public QWidget {
       picked << solids(i);
     auto stock = compound(picked);
     const auto sheets = freeFaces(shape);
-    const auto sheetNames = replay ? replay->parentShellGroups
-                                   : tokens(dataOf(part())["shell_groups"].toString());
+    auto sheetNames = replay ? replay->parentShellGroups : shellOwners(dataOf(part()));
     require(sheets.size() == sheetNames.size(), "独立壳面缺少对应面组，请复核部件");
     require(sheets.empty() || (!multi && !shell() && !keepInternal &&
             operation != "IntersectExtrude"), "混合部件请选择单体切削或合并加料");
@@ -2481,7 +2532,7 @@ class PartOperations final : public QWidget {
       result = cut.Shape();
     }
     if (!sheets.empty())
-      result = retainShells(result, prism, sheets);
+      result = retainShells(result, prism, sheets, sheetNames);
     if (!editingId.isEmpty() && !replay) {
       auto feature =
           w->model_tree_adapter_->item_for_id(core::ObjectId(editingId));
@@ -2844,7 +2895,7 @@ class PartOperations final : public QWidget {
     require(!bodies.IsEmpty() && offset <= faces.Extent(), "部件无实体或分页越界");
     const auto names = tokens(data["cell_groups"].toString());
     const auto sheets = freeFaces(body);
-    const auto sheetNames = tokens(data["shell_groups"].toString());
+    const auto sheetNames = shellOwners(data);
     const int last = offset + std::min(page, faces.Extent() - offset);
     QMap<int, QJsonArray> owners;
     for (int i = 1; i <= bodies.Extent() && i <= names.size(); ++i) {
@@ -2870,7 +2921,8 @@ class PartOperations final : public QWidget {
                        {"cell_volumes", cellVolumes(bodies, names)},
                        {"cell_groups", QJsonArray::fromStringList(names)}};
     if (!sheetNames.empty() && sheetNames.size() == sheets.size()) {
-      result["shell_groups"] = QJsonArray::fromStringList(sheetNames);
+      result["shell_groups"] = QJsonArray::fromStringList(tokens(data["shell_groups"].toString()));
+      result["shell_face_count"] = int(sheets.size());
       result["shell_area"] = data["shell_area"].toDouble();
     }
     if (last < faces.Extent())
@@ -2882,6 +2934,7 @@ class PartOperations final : public QWidget {
     QJsonArray parents;
     int faceId = 0;
     bool preview = false;
+    bool allowShellSplit = false;
     QJsonObject result;
   };
   MachineRequest *machiningRequest = nullptr;
@@ -2929,6 +2982,11 @@ class PartOperations final : public QWidget {
     } else
       setFrame(defaultUp(n), {});
     const auto op = args["operation"].toString();
+    if (args.contains("allow_shell_split")) {
+      require(op == "cut" && args["allow_shell_split"].isBool(),
+              "仅切削可指定布尔值 allow_shell_split");
+      machiningRequest->allowShellSplit = args["allow_shell_split"].toBool();
+    }
     const bool rotating = args["end_condition"] == "revolve";
     require(op == "cut" || op == "add" || op == "intersect" || (rotating && op == "shell"),
             "加工方式无效");
@@ -4980,7 +5038,11 @@ class PartOperations final : public QWidget {
       return;
     }
     TopTools_IndexedMapOfShape objects;
-    TopExp::MapShapes(shape, kind, objects);
+    if (phase == Assign && regionDim == 2 && mixed()) {
+      for (int i = 1; i <= regions.Extent(); ++i)
+        objects.Add(regions(i));
+    } else
+      TopExp::MapShapes(shape, kind, objects);
     if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier))) {
       selected.clear();
       pathFaces.clear();
@@ -5006,10 +5068,7 @@ class PartOperations final : public QWidget {
                                     : projected.intersects(box)))
         continue;
       if (phase == Assign || kind == TopAbs_SOLID) {
-        if (mods.testFlag(Qt::ControlModifier))
-          selected.remove(i);
-        else
-          selected.insert(i);
+        selectMember(i, !mods.testFlag(Qt::ControlModifier));
       } else if (kind == TopAbs_FACE)
         selectGeometry(pathFaces, TopoDS::Face(object), mods);
       else
@@ -5217,13 +5276,9 @@ class PartOperations final : public QWidget {
     case Assign: {
       int id = cellAt(pos);
       require(id > 0, "请在部件上选择区域");
-      if (mods.testFlag(Qt::ControlModifier))
-        selected.remove(id);
-      else {
-        if (!mods.testFlag(Qt::ShiftModifier))
-          selected.clear();
-        selected.insert(id);
-      }
+      if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+        selected.clear();
+      selectMember(id, !mods.testFlag(Qt::ControlModifier));
       if (orphan)
         v->preview_mesh_entity(3, selected.contains(id) ? id : -1);
       say(QString("已选 %1 个" + regionLabel() + " · %2 · 中键完成")
@@ -6058,8 +6113,12 @@ class PartOperations final : public QWidget {
     bool off = false;
     if (insertAt >= 0)
       off = list.takeAt(insertAt).toMap()["suppressed"].toBool();
+    QSet<QString> assigned;
     for (int id : ordered) {
       auto g = groups.value(id - 1);
+      if (assigned.contains(g))
+        continue;
+      assigned.insert(g);
       require(!g.isEmpty(), "区域引用已过期，请重选");
       auto a = record(g, r);
       if (replaceIndex >= 0) {
@@ -6520,6 +6579,7 @@ class PartOperations final : public QWidget {
     for (int i = 1; i <= groups.size(); ++i)
       if (selected.contains(i))
         names << groups.value(i - 1);
+    names.removeDuplicates();
     l->addRow("区域", new QLabel(names.join(", ")));
     auto c = new QComboBox;
     c->setObjectName("assignChoice");
@@ -6544,7 +6604,9 @@ class PartOperations final : public QWidget {
     auto l = form("选择区域");
     auto list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    list->addItems(groups);
+    auto unique = groups;
+    unique.removeDuplicates();
+    list->addItems(unique);
     // Assembly selections may refer to several copies of this part.
     // A section always belongs to the source part, so collapse duplicate
     // regions.
@@ -6598,14 +6660,13 @@ class PartOperations final : public QWidget {
     accept(l, "chooseSetOk", [=] {
       selected.clear();
       for (auto r : list->selectedItems()) {
-        if (list->row(r) < groups.size())
-          selected << list->row(r) + 1;
-        else
-          for (const auto &g : r->data(Qt::UserRole).toStringList()) {
-            auto index = groups.indexOf(g);
-            require(index >= 0, "集内区域已失效");
-            selected << index + 1;
-          }
+        const auto names = list->row(r) < unique.size() ? QStringList{r->text()}
+                                                       : r->data(Qt::UserRole).toStringList();
+        for (const auto &g : names) {
+          auto index = groups.indexOf(g);
+          require(index >= 0, "集内区域已失效");
+          selectMember(index + 1, true);
+        }
       }
       require(!selected.empty(), "请选择区域");
       completeSelection();
@@ -6628,6 +6689,19 @@ class PartOperations final : public QWidget {
     return tokens(dataOf(part())["shell_groups"].toString()).contains(name) ? 2
                                                                             : 3;
   }
+  void selectMember(int id, bool add) {
+    auto set = [&](int index) {
+      if (add)
+        selected.insert(index);
+      else
+        selected.remove(index);
+    };
+    set(id);
+    if (regionDim == 2 && id > 0 && id <= groups.size() && mixed())
+      for (int i = 0; i < groups.size(); ++i)
+        if (groups[i] == groups[id - 1])
+          set(i + 1);
+  }
   void selectDimension(int dim) {
     if (!mixed() || regionDim == dim)
       return;
@@ -6636,8 +6710,8 @@ class PartOperations final : public QWidget {
       for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More();
            it.Next())
         regions.Add(it.Current());
-    groups = tokens(
-        dataOf(part())[dim == 2 ? "shell_groups" : "cell_groups"].toString());
+    groups = dim == 2 ? shellOwners(dataOf(part()))
+                      : tokens(dataOf(part())["cell_groups"].toString());
     regionDim = dim;
     selected.clear();
     selectionHistory.clear();
@@ -6745,7 +6819,7 @@ class PartOperations final : public QWidget {
               selectDimension(groupDim(table->item(row, 0)->text()));
               int id = groups.indexOf(table->item(row, 0)->text());
               if (id >= 0)
-                selected.insert(id + 1);
+                selectMember(id + 1, true);
               if (orphan)
                 v->preview_mesh_entity(3, id < 0 ? -1 : id + 1);
               remove->setEnabled(row < list.size());
@@ -7550,7 +7624,8 @@ public:
                   int index = groups.indexOf(group);
                   if (index < 0)
                     return;
-                  selected = {index + 1};
+                  selected.clear();
+                  selectMember(index + 1, true);
                   auto names = assignments(group);
                   phaseTo(Inspect, group + " · " +
                                        (names.isEmpty() ? QString("未指派")

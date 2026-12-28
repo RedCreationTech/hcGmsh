@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AW · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AX · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -382,8 +382,17 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 > 在空白工程按[安装板样例](p0-e07aw/hybrid.json)画板、拉伸、附加旋转壳。保留面组和体域，在两侧分别做路径法向旋转加料和切削，最后只修剪壳面的外缘。请先预演，再提交。把壳的源线段下端延长 1 mm，重建后报告体积、壳面积和共享边。不要使用试件模板。
 
 1. 沿用上面的公共字段和建板步骤。依次选择样例中的 shell、add、cut、trim 调用 `cae_part_machine`。每次用 `cae_part_faces` 重查顶面和面组，为 add 重新选 X=40 的直边。通过 shell_group 识别独立壳面。每次预演后换请求号正式提交，使用最新版本。
-2. 两个旋转操作都设 `normal_to_path=true`。加料后体积约 40254.342 mm³，切削后约 40127.935 mm³。trim 后体积不变，壳面积从 54π 减到 27π mm²。split 是负例坐标，代替 trim 的 points 会导致壳面分裂并拒绝，勿自动重试。
+2. 两个旋转操作都设 `normal_to_path=true`。加料后体积约 40254.342 mm³，切削后约 40127.935 mm³。trim 后体积不变，壳面积从 54π 减到 27π mm²。split 是负例坐标，代替 trim 的 points 会分割壳面，默认拒绝，勿自动重试。
 3. 用创建壳时返回的 sketch_id 读回源草图，找到直线的 entity_id。调用 `cae_sketch_edit`，设 `regenerate=true`，operations 中传 op=replace、entity_id 及 geometry（样例的 resize）。预演成功再提交。核对 regeneration 中 5 个特征、壳面积 36π mm² 和原组名。共享边长 5.5 mm 由验收程序读 BREP 复核。[第 13 步起](p0-e07aw/index.html#E07AW-13) · [复测说明](p0-e07aw/verification.md)。
+
+**在同一壳面上连续开槽**
+
+> 按[分片样例](p0-e07ax/split.json)在测试工程里建立带壳面的板，完成法向加料和切削。允许两次切槽把原壳面分成三片。保留原组名和共享边，先预演再提交，核对面数和总面积。把原线段下端向下延长 1 mm，重建并复核。
+
+1. 按上节完成 base、extrude、shell、add、cut。检查 `cae_part_machine` 的输入结构含可选布尔字段 `allow_shell_split`。它只适用于 cut。旧版、缺省或 false 均拒绝会分割壳面的操作。不要看到拒绝后自行放宽客户要求。
+2. 取本节样例 trim 的矩形，在实际请求中加入 `"allow_shell_split": true`。指定最新 part_id、face_id 及公共写字段。预演时核对 `shell_face_count=2` 和原组名，确认后提交。重新查面，把矩形 points 改用 second，按相同步骤切第二条槽。erase 仅供测试删除保护。
+3. 分页读取 `cae_part_faces`，按 shell_group 汇总。独立面数变为 3，shell_groups 仍为原来的一个组。面积合计 45π mm²。沿用上节 resize 方法重建，核对 6 个特征、3 片壳和 54π mm²。整片删除或断开原共享边仍将拒绝。[第 17 步起](p0-e07ax/index.html#E07AX-17) · [复测说明](p0-e07ax/verification.md)。
+
 
 
 **面上拉伸切削**

@@ -48,6 +48,7 @@ inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
   d["source_dim"] = dim;
   d["source_regions"] = part.value(dim == 3 ? "cell_groups" : "region_groups");
   d["source_shells"] = dim == 3 ? part.value("shell_groups") : QVariant{};
+  d["source_shell_faces"] = dim == 3 ? part.value("shell_face_groups") : QVariant{};
 }
 
 // Resolve a mixed geometry set to dimension-specific Gmsh physical groups.

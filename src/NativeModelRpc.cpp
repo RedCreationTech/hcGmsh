@@ -184,7 +184,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
                         "operation", "entities", "profile_id", "end_condition",
                         "target_face_id", "target_groups", "flip", "depth", "dry_run",
-                        "angle_deg", "axis_entity_id", "pitch", "flip_pitch", "normal_to_path", "keep_internal"}.contains(key)) &&
+                        "angle_deg", "axis_entity_id", "pitch", "flip_pitch", "normal_to_path", "keep_internal", "allow_shell_split"}.contains(key)) &&
           !(turn && QStringList{"shape", "axis_entity_id", "pitch", "flip_pitch", "normal_to_path"}.contains(key)) &&
           !(baseSolid && QStringList{"name", "sketch_id", parameter}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&

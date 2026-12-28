@@ -188,6 +188,14 @@ AssemblyGeometryService::build(const QVariantList &instances,
                 base, leaf.value("source_path").toString().toUtf8().constData(),
                 builder))
           throw std::runtime_error("局部集源几何已改变，请重新选区");
+        if (skin && !leaf.value("source_shell_faces").toString().isEmpty()) {
+          auto mapped = leaf.value("source_shell_faces").toString().split(' ', Qt::SkipEmptyParts);
+          for (auto &name : mapped)
+            name.prepend(prefix);
+          if (QSet<QString>(mapped.begin(), mapped.end()) != QSet<QString>(names.begin(), names.end()))
+            throw std::runtime_error("壳面引用与源面组不一致");
+          names = mapped;
+        }
         if (dim == 3 && !origins.empty()) {
           QStringList inherited;
           for (const auto &cell : origins) {

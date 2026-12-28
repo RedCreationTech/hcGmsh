@@ -62,7 +62,8 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
-  const bool hybrid = mode == NativeTour::HybridRevolution;
+  const bool splitShell = mode == NativeTour::ShellSplit;
+  const bool hybrid = splitShell || mode == NativeTour::HybridRevolution;
   const bool faceTurn = hybrid || mode == NativeTour::FaceRevolution;
   const bool shell = mode == NativeTour::ShellRevolution;
   const bool nested = mode == NativeTour::NestedRevolution;
@@ -130,7 +131,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (hybrid ? "/hybrid" : faceTurn ? "/face" : shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (splitShell ? "/slots" : hybrid ? "/hybrid" : faceTurn ? "/face" : shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -2816,7 +2817,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       const QString faces = "cae_part_faces", machine = "cae_part_machine";
       for (const auto &name : {faces, machine})
         check(state["capabilities"].toArray().contains(name), "missing " + name);
-      QFile sample(hybrid ? ":/examples/mcp/hybrid.json" : faceTurn ? ":/examples/mcp/turn.json" : ":/examples/mcp/machine.json");
+      QFile sample(splitShell ? ":/examples/mcp/split.json" : hybrid ? ":/examples/mcp/hybrid.json" : faceTurn ? ":/examples/mcp/turn.json" : ":/examples/mcp/machine.json");
       check(sample.open(QIODevice::ReadOnly), "missing machining fixture");
       const auto data = QJsonDocument::fromJson(sample.readAll()).object();
       auto base = write(draw, data["base"].toObject());
@@ -2962,32 +2963,42 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
             auto prior = snapshot();
             op["dry_run"] = true;
             auto test = write(machine,op);
-            qInfo("E07AW preview %s volume %.10f vs %.10f shell %.10f vs %.10f",
-                  qPrintable(op["operation"].toString()),test["volume"].toDouble(),volume,
+            qInfo("%s preview %s volume %.10f vs %.10f shell %.10f vs %.10f",
+                  splitShell ? "E07AX" : "E07AW", qPrintable(op["operation"].toString()),test["volume"].toDouble(),volume,
                   test["shell_area"].toDouble(),area);
             check(snapshot()==prior && std::abs(test["volume"].toDouble()-volume)<.01 &&
                   std::abs(test["shell_area"].toDouble()-area)<.005,"hybrid preview mismatch");
             op.remove("dry_run");
             auto result = write(machine,op);
             check(result["shell_area"]==test["shell_area"] && result["volume"]==test["volume"] &&
+                  result["shell_face_count"]==test["shell_face_count"] &&
                   result["cells"]==1 && result["shell_groups"].toArray().size()==1, "preview differs");
             return result;
           };
           const auto sheet = run(operation("shell",top),40000.,54*pi);
           const auto group = sheet["shell_groups"].toArray().first().toString();
-          auto checkGroups = [&](const QJsonObject &result) {
+          auto checkGroups = [&](const QJsonObject &result, int expectedFaces = 1) {
             check(result["shell_groups"]==sheet["shell_groups"] && result["cell_groups"]==sheet["cell_groups"],
                   "physical group lost");
             int matches=0;
+            double totalArea=0.;
             for (const auto &item : listFaces(5)) {
               auto obj = item.toObject();
               if (obj["shell_group"]!=group) continue;
-              check(obj["cell_groups"].toArray().empty() &&
-                    std::abs(obj["area"].toDouble()-result["shell_area"].toDouble())<.01,
+              check(obj["cell_groups"].toArray().empty() && obj["area"].toDouble()>0,
                     "wrong shell owner or area");
+              totalArea+=obj["area"].toDouble();
               ++matches;
             }
-            check(matches==1, "missing named shell");
+            const auto summary = call(faces,QJsonObject{{"session_id",scope["session_id"]},
+                {"project_uuid",scope["project_uuid"]},{"part_id",partId},{"limit",1}});
+            check(summary["shell_face_count"]==expectedFaces &&
+                  summary["shell_groups"]==sheet["shell_groups"] &&
+                  std::abs(summary["shell_area"].toDouble()-totalArea)<.01,"face summary");
+            check(matches==expectedFaces && result["shell_face_count"]==expectedFaces &&
+                  std::abs(totalArea-result["shell_area"].toDouble())<.01, "missing named shell");
+            if (splitShell)
+              qInfo("E07AX faces %d summed area %.9f",matches,totalArea);
           };
           checkGroups(sheet);
           viewer_->orbit_camera(35,24,1.);
@@ -3029,34 +3040,62 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           split["entities"]=QJsonArray{QJsonObject{{"type","rectangle"},{"points",data["split"]}}};
           auto previous=snapshot();
           auto failure=write(machine,split,"MACHINING_FAILED");
-          qInfo().noquote()<<"E07AW split"<<failure["error"].toString();
+          qInfo().noquote()<<(splitShell ? "E07AX split" : "E07AW split")<<failure["error"].toString();
           check(previous==snapshot() && failure["error"].toString().contains("壳面"), "split not rejected");
           hold(3400);
-          mark("只修剪壳面外缘，核对面积减半、实体不变");
-          auto cropped=run(trim,finalVolume,27*pi);
-          checkGroups(cropped);
-          viewer_->orbit_camera(-35,18,1.3);
-          hold(3400);
-          mark("修改源线段，预演并重建五个关联特征");
+          if (splitShell) {
+            auto request = [&](QString points) {
+              auto args = operation("trim",plane(listFaces(),2,1,10));
+              args["entities"]=QJsonArray{QJsonObject{{"type","rectangle"},{"points",data[points]}}};
+              args["allow_shell_split"]=true;
+              return args;
+            };
+            mark("允许拆分，预演并提交第一条槽，两片沿用原组");
+            auto first=request("split");
+            first["allow_shell_split"]="true";
+            write(machine,first,"MACHINING_FAILED");
+            check(snapshot()==previous, "invalid split flag changed part");
+            checkGroups(run(request("split"),finalVolume,49.5*pi),2);
+            viewer_->orbit_camera(-35,18,1.3);
+            hold(3300);
+            mark("第二次切削，分页核对三片壳面和原体域");
+            checkGroups(run(request("second"),finalVolume,45*pi),3);
+            hold(3400);
+            mark("尝试移除全部壳面，核对拒绝后文件和版本不变");
+            auto beforeErase=snapshot();
+            const auto rejected=write(machine,request("erase"),"MACHINING_FAILED");
+            check(rejected["error"].toString().contains("壳面") && beforeErase==snapshot(),
+                  "shell removal not protected");
+            hold(3400);
+            mark("延长源线段，预演并重建六个关联特征");
+          } else {
+            mark("只修剪壳面外缘，核对面积减半、实体不变");
+            auto cropped=run(trim,finalVolume,27*pi);
+            checkGroups(cropped);
+            viewer_->orbit_camera(-35,18,1.3);
+            hold(3400);
+            mark("修改源线段，预演并重建五个关联特征");
+          }
+          const double finalArea = (splitShell ? 54. : 36.)*pi;
           QJsonObject replacement{{"op","replace"},{"entity_id",2},{"geometry",data["resize"]}};
           QJsonObject edit{{"sketch_id",sheet["sketch_id"]},{"regenerate",true},
                            {"operations",QJsonArray{replacement}},{"dry_run",true}};
           previous=snapshot();
           auto rebuild=write("cae_sketch_edit",edit)["regeneration"].toArray().first().toObject();
-          check(snapshot()==previous && rebuild["feature_ids"].toArray().size()==5 &&
-                std::abs(rebuild["shell_area"].toDouble()-36*pi)<.005,"hybrid replay preview");
+          check(snapshot()==previous && rebuild["feature_ids"].toArray().size()==(splitShell ? 6 : 5) &&
+                std::abs(rebuild["shell_area"].toDouble()-finalArea)<.005,"hybrid replay preview");
           edit.remove("dry_run");
           const auto done=write("cae_sketch_edit",edit)["regeneration"].toArray().first().toObject();
-          checkGroups(done);
+          checkGroups(done,splitShell ? 3 : 1);
           check(std::abs(done["volume"].toDouble()-finalVolume)<.01 &&
-                std::abs(done["shell_area"].toDouble()-36*pi)<.005,"wrong rebuilt shape");
+                std::abs(done["shell_area"].toDouble()-finalArea)<.005,"wrong rebuilt shape");
           hold(3500);
-          mark("保存重开，复核面组、体域和五点五毫米共享边");
+          mark(splitShell ? "重开后核对三片壳与实体共用六毫米边" : "保存重开，复核面组、体域和五点五毫米共享边");
           check(save_project(project_path_) && load_project(project_path_),"reopen hybrid");
           auto current=call("cae_session_get",{});
           scope["session_id"]=current["session_id"];
           scope["project_uuid"]=current["project_uuid"];
-          checkGroups(done);
+          checkGroups(done,splitShell ? 3 : 1);
           check(params(partId)["shell_groups"]==group,"shell name lost");
 #ifdef GMP_ENABLE_GMSH_GUI
           BRep_Builder builder;
@@ -3076,13 +3115,18 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
                 length+=props.Mass();
               }
             }
-          qInfo("E07AW shared edge %.10f, wedge %.10f",length,wedge);
-          check(near(length,5.5),"hybrid edge lost");
+          qInfo("%s shared edge %.10f, wedge %.10f",splitShell ? "E07AX" : "E07AW",length,wedge);
+          check(near(length,splitShell ? 6. : 5.5),"hybrid edge lost");
 #endif
           viewer_->orbit_camera(34,26,1.2);
           hold(3500);
           server.closeWriteChannel();
           check(server.waitForFinished(),"stdio shutdown");
+          if (splitShell) {
+            qInfo("E07AX PASS two split cuts, rollback, linked sketch regeneration, group recovery");
+            qInfo("native_shell_split_contract PASS");
+            return;
+          }
           qInfo("E07AW PASS MCP retained faces, tilted boss and cut, shell trim, split rollback and replay");
           qInfo("native_hybrid_revolution_contract PASS");
           return;
