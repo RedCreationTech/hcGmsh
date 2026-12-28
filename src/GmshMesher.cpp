@@ -32,6 +32,13 @@ namespace {
 
 std::atomic<unsigned long long> generated_mesh_model_sequence{0};
 
+bool mixedSweepShapes(const MeshJobSpec &spec) {
+  return std::any_of(spec.layers.cbegin(), spec.layers.cend(),
+                     [&](const auto &layer) {
+                       return layer.recombine != spec.layers.first().recombine;
+                     });
+}
+
 struct PrismFace {
   const char* name;
   int tag;
@@ -563,8 +570,9 @@ MeshJobPlan GmshMesher::prepare(
     // libgmsh 是进程级全局状态，不能安全地从 Qt 后台线程调用。把当前
     // model 序列化后交给独立 gmsh 进程：GUI 可响应、stdout 提供真实阶段/
     // 百分比，取消也只终止子进程，不会损坏应用内 OCC model。
-    const bool customWorker =
-        !spec.edge_fractions.empty() || !spec.region_orders.empty();
+    const bool customWorker = !spec.edge_fractions.empty() ||
+                              !spec.region_orders.empty() ||
+                              mixedSweepShapes(spec);
     QString gmsh_executable = !customWorker
                                   ? QStandardPaths::findExecutable("gmsh")
                                   : QCoreApplication::applicationFilePath();
@@ -765,13 +773,16 @@ MeshJobPlan GmshMesher::prepare(
       }
     }
     QMap<int, QString> generated;
+    QJsonArray sweepShapes;
     if (!spec.layers.isEmpty()) {
       // Only change the worker's disposable OCC snapshot. Extrude all source
       // faces together so adjacent cells share a single lateral mesh.
       const auto &layer = spec.layers.first();
-      QStringList profiles, volumes, heights, ones;
+      QStringList profiles, recombined, volumes, heights, ones;
       for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
         profiles << QString::number(workerTag(2, it->source));
+        if (it->recombine)
+          recombined << profiles.last();
         volumes << QString::number(workerTag(3, it.key()));
         generated[it.key()] =
             QString("sweep(%1)").arg(2 * generated.size() + 1);
@@ -791,10 +802,10 @@ MeshJobPlan GmshMesher::prepare(
           << "Geometry.ExtrudeReturnLateralEntities = 0;"
           << "Delete Physicals;"
           << QString("Delete {Volume{%1};}").arg(volumes.join(","));
-      if (layer.recombine)
+      if (!recombined.isEmpty())
         worker_directives
             << "Mesh.RecombinationAlgorithm = 0;"
-            << QString("Recombine Surface{%1};").arg(profiles.join(","));
+            << QString("Recombine Surface{%1};").arg(recombined.join(","));
       worker_directives << QString("sweep() = Extrude {%1,%2,%3} {Surface{%4}; "
                                    "Layers{{%5},{%6}}; Recombine;};")
                                .arg(layer.dx, 0, 'g', 16)
@@ -802,6 +813,17 @@ MeshJobPlan GmshMesher::prepare(
                                .arg(layer.dz, 0, 'g', 16)
                                .arg(profiles.join(","), ones.join(","),
                                     heights.join(","));
+      // Extrusion changes volume tags. Resolve the same expressions as the
+      // physical groups, including regions with no named group.
+      if (mixedSweepShapes(spec)) {
+        QStringList refs;
+        for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
+          refs << generated.value(it.key());
+          sweepShapes.append(it->recombine);
+        }
+        worker_directives
+            << QString("gmpSweepRegions() = {%1};").arg(refs.join(","));
+      }
       auto bindGroup = [&](QString name, int id,
                            const std::vector<int> &entities) {
         if (name.contains('"') || name.contains('\\') || name.contains('\n') ||
@@ -925,6 +947,7 @@ MeshJobPlan GmshMesher::prepare(
       const auto bytes =
           QJsonDocument(QJsonObject{{"edges", pins},
                                     {"regionOrders", regionOrders},
+                                    {"sweepShapes", sweepShapes},
                                     {"source", plan.source_path},
                                     {"output", plan.generated_path},
                                     {"options", options},
@@ -1017,8 +1040,12 @@ MeshJobOutcome GmshMesher::finalize(
           }))
         throw std::runtime_error("扫掠出现非正雅可比，保留原网格");
     }
+    // The worker checks mixed sweeps per region. Their global count can be
+    // wedge-dominated even if every hex-dominated region is valid.
     if (types.empty() ||
-        (spec.layers.first().recombine ? hexes <= wedges : hexes != 0))
+        (mixedSweepShapes(spec)
+             ? (!hexes || !wedges)
+             : (spec.layers.first().recombine ? hexes <= wedges : hexes != 0)))
       throw std::runtime_error("扫掠形状不匹配，保留原网格");
   }
   for (auto i = spec.required_nodes.cbegin(); i != spec.required_nodes.cend();

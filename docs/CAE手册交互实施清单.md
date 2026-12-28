@@ -55,6 +55,7 @@
 | A49 | P1 [网格控制](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributescontrols.htm) · [网格验证](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选择六面体主导或楔形扫掠，翻转路径，生成二次网格，检查偏差、高亮及集合。 | [E04I 复测](p0-e04i/verification.md) · 本机带孔件通过，混阶与双端数值待核 |
 | A50 | P1 [分区单元类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributestype.htm) · [网格验证](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 分区指定阶次与分析族，混选后取消，生成混阶网格并核对两区偏差。 | [E04J 复测](p0-e04j/verification.md) · 本机独立区域通过，共边过渡与双端实测待核 |
 | A51 | P1 [切分后的单元类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributestype.htm) | 工字梁整件指派，两次切分，单独修改上翼缘。重开和重新生成后逐区核对。 | [E04K 复测](p0-e04k/verification.md) · 本机实体通过，其他几何类型与双端实测待核 |
+| A52 | P1 [分区形状](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributesshape.htm) · [扫掠](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcmeshingswept.htm) | 相邻区域分别指定六面体主导和纯楔形，混选统一二次，逐区核对网格与共享面。 | [E04L 复测](p0-e04l/verification.md) · 同向平移通过，其他组合及双端待核 |
 
 ## 后续核验范围
 

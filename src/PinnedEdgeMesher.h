@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 
 namespace gmp::edge_worker {
@@ -236,6 +237,36 @@ inline void elevateRegions(int dim, const QJsonArray &orders) {
   }
 }
 
+inline void checkSweepShapes(const QJsonArray &shapes) {
+  std::vector<double> tags;
+  gmsh::parser::getNumber("gmpSweepRegions", tags);
+  gmsh::vectorpair regions;
+  gmsh::model::getEntities(regions, 3);
+  if (tags.size() != size_t(shapes.size()) || tags.size() != regions.size())
+    throw std::runtime_error("Missing sweep region");
+  std::set<int> seen;
+  for (size_t i = 0; i < tags.size(); ++i) {
+    const int tag = int(tags[i]);
+    if (!seen.insert(tag).second || !shapes.at(i).isBool())
+      throw std::runtime_error("Invalid sweep assignment");
+    std::vector<int> types;
+    std::vector<std::vector<size_t>> elements, nodes;
+    gmsh::model::mesh::getElements(types, elements, nodes, 3, tag);
+    size_t bricks = 0, wedges = 0;
+    for (size_t j = 0; j < types.size(); ++j) {
+      if (types[j] == 5 || types[j] == 12)
+        bricks += elements[j].size();
+      else if (types[j] == 6 || types[j] == 13)
+        wedges += elements[j].size();
+      else
+        throw std::runtime_error("Unexpected swept element type");
+    }
+    if (shapes.at(i).toBool() ? bricks <= wedges : (bricks || !wedges))
+      throw std::runtime_error("Sweep shape mismatch in volume " +
+                               std::to_string(tag));
+  }
+}
+
 // Run in the same disposable process boundary as the regular Gmsh CLI.
 // Keep all GUI state and the destination mesh outside this process.
 inline int run(const QString &filename) {
@@ -247,8 +278,9 @@ inline int run(const QString &filename) {
     auto options = spec["options"].toObject(), edges = spec["edges"].toObject();
     const int dim = spec["dim"].toInt(), order = spec["order"].toInt();
     const auto orders = spec["regionOrders"].toArray();
-    if ((edges.empty() && orders.empty()) || (dim != 2 && dim != 3) ||
-        (order != 1 && order != 2))
+    const auto shapes = spec["sweepShapes"].toArray();
+    if ((edges.empty() && orders.empty() && shapes.empty()) ||
+        (dim != 2 && dim != 3) || (order != 1 && order != 2))
       return 1;
     gmsh::initialize(0, nullptr, false);
     gmsh::open(spec["source"].toString().toStdString());
@@ -266,6 +298,8 @@ inline int run(const QString &filename) {
       elevateRegions(dim, orders);
     else if (order == 2)
       gmsh::model::mesh::setOrder(order);
+    if (!shapes.empty())
+      checkSweepShapes(shapes);
     for (const auto &[tag, p] : expected) {
       std::vector<double> q, t;
       int d, id;

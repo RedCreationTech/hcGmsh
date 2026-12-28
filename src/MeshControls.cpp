@@ -339,9 +339,10 @@ class MeshControls final : public QObject {
     spec.mesh_size = saved.size;
     double estimate = 0;
     for (int r : g.regions.keys()) {
-      if (shapeFor(r, saved) != firstShape)
-        throw std::runtime_error(
-            "当前生成器要求同一部件各区形状一致，请重新选择全部区域。");
+      const int regionShape = shapeFor(r, saved);
+      if (regionShape != firstShape && !(sweep && layered(regionShape)))
+        throw std::runtime_error("该形状组合无法一起划分。请统一形状，或使用六"
+                                 "面体主导和楔形平移扫掠。");
       if (sweep) {
         const auto path = saved.paths.value(r);
         auto route = g.extrusion(r, path.edge);
@@ -372,7 +373,7 @@ class MeshControls final : public QObject {
                 "共用界面的平移扫掠需使用相同方向、层数和偏置");
         }
         spec.layers[r] = {path.from, delta.x(), delta.y(),
-                          delta.z(), heights,   firstShape == 1};
+                          delta.z(), heights,   regionShape == 1};
         estimate += g.area[path.from] * n * 2 / (saved.size * saved.size);
       } else if (saved.methods[r] == 1) {
         auto loop = g.corners(r, saved.paths[r]);
@@ -1315,7 +1316,12 @@ class MeshControls final : public QObject {
       tell(QString("已回选区域 %1 · 可重新选择，中键返回网格控制").arg(region));
     });
     int t = saved.methods[*selected.begin()];
-    shape->setCurrentIndex(shapeFor(*selected.begin(), saved));
+    const int firstShape = shapeFor(*selected.begin(), saved);
+    const bool mixed =
+        std::any_of(selected.cbegin(), selected.cend(),
+                    [&](int r) { return shapeFor(r, saved) != firstShape; });
+    shape->setPlaceholderText("多个形状");
+    shape->setCurrentIndex(mixed ? -1 : firstShape);
     tech->setCurrentIndex(t);
     connect(shape, &QComboBox::currentIndexChanged, form,
             [this] { refreshControls(); });
@@ -1352,6 +1358,14 @@ class MeshControls final : public QObject {
     enableItem(shape, 4, !volume && valid, reason);
     enableItem(shape, 5, !volume, "需要面区域");
     int index = shape->currentIndex();
+    tech->setEnabled(index >= 0);
+    if (index < 0) {
+      retry->hide();
+      layers->hide();
+      redefine->hide();
+      note("各区形状不同。请选择统一形状，或取消以保留各区设置。", false);
+      return;
+    }
     const bool layer = layered(index);
     retry->setVisible(!valid && !layer);
     const bool free = index == 2 || index == 5;
@@ -1468,11 +1482,17 @@ class MeshControls final : public QObject {
     tabs->setObjectName("mcShapes");
     l->addWidget(tabs);
     QStringList labels{"Hex", "Wedge", "Tet", "Quad", "Tri"};
-    const int currentShape = shapeFor(*selected.begin(), draft);
-    const int idx = QList<int>{0, 0, 2, 1, 3, 4}.at(currentShape);
+    QSet<int> activeTabs;
+    for (int r : selected) {
+      const int element = shapeFor(r, draft);
+      activeTabs.insert(QList<int>{0, 0, 2, 1, 3, 4}.at(element));
+      if (element == 1)
+        activeTabs.insert(1);
+    }
+    const int idx = *std::min_element(activeTabs.cbegin(), activeTabs.cend());
     for (int i = 0; i < labels.size(); ++i) {
       tabs->addTab(labels[i]);
-      tabs->setTabEnabled(i, i == idx || (i == 1 && currentShape == 1));
+      tabs->setTabEnabled(i, activeTabs.contains(i));
       if (!tabs->isTabEnabled(i))
         tabs->setTabToolTip(i, "请先在网格控制中更改单元形状");
     }
@@ -1489,7 +1509,7 @@ class MeshControls final : public QObject {
     }
     l->addWidget(options);
     footer(l);
-    auto update = [this, tabs, family, currentShape] {
+    auto update = [this, tabs, family] {
       int idx = tabs->currentIndex();
       int degree = order->currentIndex() + 1;
       if (degree == 0 || family->currentIndex() < 0) {
@@ -1498,10 +1518,6 @@ class MeshControls final : public QObject {
         return;
       }
       for (int r : selected) {
-        if (shapeFor(r, draft) != currentShape) {
-          note("所选区域形状不同，请按相同形状分别选择", false);
-          return;
-        }
         draft.orders[r] = degree;
         draft.families[r] = family->currentIndex();
       }

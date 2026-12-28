@@ -21,6 +21,7 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool shapeSweep = tour == MeshTour::ShapeSweep;
   const bool mixedSweep = tour == MeshTour::MixedSweep;
   const bool mixedOrder = mixedSweep || tour == MeshTour::MixedTet;
   const bool mixed = tour == MeshTour::HexSweep;
@@ -32,12 +33,13 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = mixedOrder  ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
-                  : reopen    ? "reopen"
-                  : swept     ? family.toLower()
-                  : deviation ? "deviation"
-                  : extended  ? (hole ? "quality" : "seeds")
-                              : (hole ? "free" : "sweep"),
+  QString stage = shapeSweep   ? "shape_sweep"
+                  : mixedOrder ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
+                  : reopen     ? "reopen"
+                  : swept      ? family.toLower()
+                  : deviation  ? "deviation"
+                  : extended   ? (hole ? "quality" : "seeds")
+                               : (hole ? "free" : "sweep"),
           clip = dir + "/" + stage, path = clip + ".msh";
   auto check = [&](bool ok, QString message) {
     if (ok)
@@ -57,12 +59,13 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (mixedOrder  ? "E04J"
-                            : reopen    ? "E04G"
-                            : swept     ? "E04I"
-                            : quadratic ? "E04H"
-                            : deviation ? "E04F"
-                                        : "R21")
+      qInfo().noquote() << (shapeSweep   ? "E04L"
+                            : mixedOrder ? "E04J"
+                            : reopen     ? "E04G"
+                            : swept      ? "E04I"
+                            : quadratic  ? "E04H"
+                            : deviation  ? "E04F"
+                                         : "R21")
                         << title;
     if (!recording)
       return;
@@ -409,6 +412,109 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   button("mcApply");
   wait();
   button("mcOK");
+  if (shapeSweep) {
+    auto control = [&](int x, int index) {
+      button("mcControls");
+      pick(x, 10, 10);
+      done();
+      combo("mcShape", index);
+      check(qobject_cast<QComboBox *>(get("mcTechnique"))->currentIndex() == 1,
+            "sweep unavailable");
+      button("mcOK");
+    };
+    mark("网格控制 → 左区选择六面体主导，使用扫掠");
+    control(15, 1);
+    mark("右区选择楔形扫掠，保留左区设置");
+    control(45, 3);
+    mark("两区混选，预览统一形状后取消");
+    button("mcControls");
+    button("mcAll");
+    done();
+    check(qobject_cast<QComboBox *>(get("mcShape"))->currentIndex() == -1 &&
+              !get("mcOK")->isEnabled(),
+          "mixed shape overwrite");
+    combo("mcShape", 3);
+    check(get("mcOK")->isEnabled(), "common shape unavailable");
+    button("mcCancel");
+    mark("单选右区试改二次，共用边界阻止单侧升阶");
+    button("mcType");
+    pick(45, 10, 10);
+    done();
+    check(message().contains("WEDGE6"), "lost wedge setting");
+    combo("mcOrder", 1);
+    check(message().contains("共用边界") && !get("mcOK")->isEnabled(),
+          "hanging nodes");
+    button("mcCancel");
+    mark("Shift 加选两区，中键结束，统一选择二次");
+    button("mcType");
+    pick(45, 10, 10);
+    pick(15, 10, 10, true);
+    done();
+    combo("mcOrder", 1);
+    auto tabs = qobject_cast<QTabBar *>(get("mcShapes"));
+    check(tabs && tabs->isTabEnabled(0) && tabs->isTabEnabled(1) &&
+              !tabs->isTabEnabled(2) && message().contains("HEX27"),
+          "shape tabs");
+    mark("切换楔形页签，核对两种单元类型并确认");
+    click(tabs, tabs->tabRect(1).center());
+    check(message().contains("WEDGE18"), "wedge type");
+    click(tabs, tabs->tabRect(0).center());
+    button("mcOK");
+    mark("生成部件网格，检查左区六面体主导与右区纯楔形");
+    button("mcGenerate");
+    button("mcYes");
+    check(viewer_->current_file() == path && viewer_->mesh_grid_ &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "shape sweep generation");
+    auto grid = viewer_->mesh_grid_;
+    auto groups = grid->GetCellData()->GetArray("phys_id");
+    check(groups, "missing physical groups");
+    int bricks = 0, residual = 0, wedges = 0;
+    QSet<vtkIdType> shared[2];
+    for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+      auto cell = grid->GetCell(i);
+      if (cell->GetCellDimension() != 3)
+        continue;
+      const int side = int(groups->GetTuple1(i)) - 1;
+      check(side == 0 || side == 1, "wrong physical group");
+      if (cell->GetCellType() == VTK_TRIQUADRATIC_HEXAHEDRON) {
+        check(!side, "hex in wedge region");
+        ++bricks;
+      } else {
+        check(cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE,
+              "non-quadratic wedge");
+        ++(side ? wedges : residual);
+      }
+      for (int j = 0; j < cell->GetNumberOfPoints(); ++j) {
+        const double x = cell->GetPoints()->GetPoint(j)[0];
+        check(side ? x >= 29.99999 : x <= 30.00001, "wrong side");
+        if (std::abs(x - 30) < .00001)
+          shared[side].insert(cell->GetPointId(j));
+      }
+    }
+    check(bricks > residual && wedges > 0 && shared[0].size() >= 9 &&
+              shared[0] == shared[1],
+          "shared interface");
+    qInfo() << "E04L PASS left hex/wedge, right wedge, shared" << bricks
+            << residual << wedges << shared[0].size();
+    mark("网格验证 → 检查整个部件，核对全部单元");
+    check(verify(0) == bricks + residual + wedges, "both regions");
+    button("verifyDismiss");
+    mark("按区域只检查左侧，再复查右侧");
+    check(verify(1) == bricks + residual, "left totals");
+    button("verifyReselect");
+    combo("verifyScope", 1);
+    pick(45, 8, 10);
+    done();
+    button("verifyHighlight");
+    check(get("verifySummary")->property("tested").toInt() == wedges &&
+              !get("verifySummary")->property("errors").toInt(),
+          "right totals");
+    button("verifyDismiss");
+    mcp();
+    qInfo("mesh_ui_e04_shape_sweep PASS");
+    return;
+  }
   if (mixedOrder) {
     mark(mixedSweep ? "全选两个独立区域，选择楔形扫掠"
                     : "全选两个独立区域，选择自由四面体");
