@@ -1602,7 +1602,7 @@ class PartOperations final : public QWidget {
           const auto prior = representative.value(child);
           require(history.value(prior) == history.value(source),
                   "多个原壳片的截面指派或抑制状态不同，请先统一后再合并");
-          for (const auto &field : {"material_axes", "material_angles"})
+          for (const auto &field : {"material_axes", "material_angles", "material_frames"})
             require(orientationValue(field, prior) == orientationValue(field, source),
                     "多个原壳片的材料方向或角度不同，请先统一后再合并");
         } else {
@@ -1673,7 +1673,7 @@ class PartOperations final : public QWidget {
         undo << patch(section, {{"block", before}});
       }
     }
-    for (const auto &field : {"material_axes", "material_angles"}) {
+    for (const auto &field : {"material_axes", "material_angles", "material_frames"}) {
       const auto prior = data.value(field).toMap();
       if (prior.isEmpty())
         continue;
@@ -2162,7 +2162,7 @@ class PartOperations final : public QWidget {
       bool assigned = false;
       for (const auto &v : records())
         assigned |= pieces.names.contains(v.toMap().value("region").toString());
-      for (const auto &field : {"material_axes", "material_angles"})
+      for (const auto &field : {"material_axes", "material_angles", "material_frames"})
         for (const auto &region : pieces.names)
           assigned |= orientationValue(field, region).isValid();
       if (assigned || (!split.names.isEmpty() && pieces.names.size() != split.names.size())) {
@@ -2170,6 +2170,30 @@ class PartOperations final : public QWidget {
         regionMap = transferShellProperties(split, rebuiltShellSources(split, result),
                                             geo, edits, undoSections);
       }
+    }
+    // The saved axis is always in part coordinates. Only a reference
+    // explicitly attached to the generating sketch follows its displacement.
+    // Do this after remapping, even for a rotation preserving region names.
+    if (replay && !replay->shellDisplacements.isEmpty()) {
+      const auto original = dataOf(r);
+      const auto frames = geo.value("material_frames", original["material_frames"]).toMap();
+      auto axes = geo.value("material_axes", original["material_axes"]).toMap();
+      bool changed = false;
+      for (auto it = frames.cbegin(); it != frames.cend(); ++it) {
+        const auto group = split.parent.value(it.key(), it.key());
+        const auto move = replay->shellDisplacements.constFind(group);
+        if (move == replay->shellDisplacements.cend())
+          continue;
+        auto source = shellFrameSource(group);
+        require(source && keyOf(source) == it.value().toString() && axes.contains(it.key()),
+                "材料方向的草图坐标系失效，请重新指派");
+        gp_Vec direction(coords(axes.value(it.key())));
+        direction.Transform(move.value());
+        axes[it.key()] = xyz(direction.Normalized());
+        changed = true;
+      }
+      if (changed)
+        geo["material_axes"] = axes;
     }
     edits << patch(r, geo);
     if (replay && replay->linkedSketch) {
@@ -3273,6 +3297,18 @@ class PartOperations final : public QWidget {
             item["shell_region"] = region;
             if (effective.contains(region))
               item["effective_section_id"] = effective[region];
+            auto property = [&](const QString &field) {
+              const auto map = data.value(field).toMap();
+              return map.value(region, map.value(sheetNames[j]));
+            };
+            const auto axis = property("material_axes").toList();
+            if (axis.size() == 3) {
+              item["material_axis"] = QJsonArray::fromVariantList(axis);
+              item["material_angle"] = property("material_angles").toDouble();
+              const auto frame = property("material_frames").toString();
+              if (!frame.isEmpty())
+                item["material_frame_feature_id"] = frame;
+            }
             break;
           }
       entries.append(item);
@@ -6620,6 +6656,19 @@ class PartOperations final : public QWidget {
     // Earlier projects stored one orientation on the parent face group.
     return values.value(group, values.value(pieces.parent.value(group)));
   }
+  Row *shellFrameSource(const QString &group) const {
+    Row *source = nullptr;
+    for (auto f : rows(root("Features"))) {
+      const auto d = dataOf(f);
+      if (d["part"] != part()->text(0) || d["type"] != "ShellExtrude" ||
+          !tokens(d["shell_groups"].toString()).contains(group))
+        continue;
+      if (source || d["normal"].toList().size() != 3 || d["x_axis"].toList().size() != 3)
+        return nullptr;
+      source = f;
+    }
+    return source;
+  }
   void directionDialog() {
     auto list = records();
     for (int i : selected) {
@@ -6633,6 +6682,27 @@ class PartOperations final : public QWidget {
     phaseTo(Inspect, plane ? "输入材料 1 方向并确认面内局部轴"
                            : "输入近似 n₁ 方向并确认局部轴");
     auto l = form(plane ? "指派材料方向" : "指派梁截面方向");
+    QComboBox *csys = nullptr;
+    QString sourceId;
+    gp_Trsf toPart;
+    if (plane) {
+      csys = new QComboBox;
+      csys->setObjectName("materialCsys");
+      csys->addItem("全局（部件）");
+      QSet<QString> owners;
+      for (int i : selected) {
+        const auto g = groups[i - 1];
+        owners.insert(pieces.parent.value(g, g));
+      }
+      if (auto source = owners.size() == 1 ? shellFrameSource(*owners.begin()) : nullptr) {
+        const auto d = dataOf(source);
+        sourceId = keyOf(source);
+        toPart.SetDisplacement(gp_Ax3(), gp_Ax3(gp_Pnt(), gp_Dir(coords(d["normal"])),
+                                                 gp_Dir(coords(d["x_axis"]))));
+        csys->addItem(source->text(0) + " · 草图坐标系", sourceId);
+      }
+      l->addRow("参考坐标系", csys);
+    }
     auto input = field(l, plane ? "材料 1 方向" : "近似 n₁ 方向",
                        "beamDirection", plane ? "1, 0, 0" : "0, 0, -1");
     QDoubleSpinBox *angle = nullptr;
@@ -6646,10 +6716,16 @@ class PartOperations final : public QWidget {
         auto g = groups[*selected.begin() - 1];
         angle->setValue(orientationValue("material_angles", g).toDouble());
         auto saved = orientationValue("material_axes", g).toList();
-        if (saved.size() == 3)
+        if (saved.size() == 3) {
+          const auto linked = orientationValue("material_frames", g).toString();
+          if (!linked.isEmpty() && linked == sourceId) {
+            csys->setCurrentIndex(1);
+            saved = xyz(gp_Vec(coords(saved)).Transformed(toPart.Inverted()));
+          }
           input->setText(QString("%1, %2, %3")
                              .arg(saved[0].toString(), saved[1].toString(),
                                   saved[2].toString()));
+        }
       }
       l->addRow("附加旋转 · 轴 3", angle);
     }
@@ -6668,6 +6744,9 @@ class PartOperations final : public QWidget {
           gp_Vec n(coords(components));
           require(n.Magnitude() > 1e-9, "方向不能为零");
           n.Normalize();
+          const auto frameId = csys ? csys->currentData().toString() : QString();
+          if (!frameId.isEmpty())
+            n.Transform(toPart);
           QVariantMap axes, angles;
           for (int i : selected) {
             auto ref = n;
@@ -6697,6 +6776,16 @@ class PartOperations final : public QWidget {
                   auto turns = dataOf(part())["material_angles"].toMap();
                   turns.insert(angles);
                   updates["material_angles"] = turns;
+                  auto frames = dataOf(part())["material_frames"].toMap();
+                  if (!frames.isEmpty() || !frameId.isEmpty()) {
+                    for (auto it = axes.cbegin(); it != axes.cend(); ++it) {
+                      if (frameId.isEmpty())
+                        frames.remove(it.key());
+                      else
+                        frames[it.key()] = frameId;
+                    }
+                    updates["material_frames"] = frames;
+                  }
                 }
                 saveEdits({patch(part(), updates)});
               },

@@ -93,11 +93,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto sketches = find_root_item("Sketches");
   const bool shellHistory = batchB == 40;
   const bool shellMerge = batchB == 41;
-  const bool shellSupport = batchB == 42;
+  const bool shellFrame = batchB == 43;
+  const bool shellSupport = batchB == 42 || shellFrame;
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -283,7 +284,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8956,7 +8957,90 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         main_split_->setSizes({246, width() - 246, 0});
                         recordTourWindow(this, recorder, clock, pointer, clip);
                       }
+                      auto checkFrames = [&](bool moved) {
+                        const auto data = rpcFields("Parts", key(part()));
+                        auto axesByName = data["material_axes"].toObject();
+                        auto angles = data["material_angles"].toObject();
+                        auto links = data["material_frames"].toObject();
+                        check(axesByName.size() == 3 && angles.size() == 3 &&
+                                  links.size() == 1,
+                              "frame count");
+                        int count = 0;
+                        for (auto value : faces()) {
+                          const auto face = value.toObject();
+                          if (face["shell_group"] != group)
+                            continue;
+                          ++count;
+                          const auto area = face["area"].toDouble() / M_PI;
+                          if (std::abs(area - 4.5) < .005) {
+                            check(
+                                !face.contains("material_axis") &&
+                                    !face.contains("material_angle") &&
+                                    !face.contains("material_frame_feature_id"),
+                                "unassigned frame");
+                            continue;
+                          }
+                          const bool linked = std::abs(area - 15.75) < .005;
+                          const bool original = std::abs(area - 2.25) < .005;
+                          const auto name = face["shell_region"].toString();
+                          const auto axis = face["material_axis"].toArray();
+                          const auto ref = linked ? key(feature(1)) : QString();
+                          check(axis.size() == 3 &&
+                                    axis == axesByName.take(name).toArray() &&
+                                    std::abs(axis.at(0).toDouble() -
+                                             (original || (linked && moved)
+                                                  ? 0.
+                                                  : .6)) < 1.e-8 &&
+                                    std::abs(axis.at(1).toDouble() -
+                                             (original ? 1. : .8)) < 1.e-8 &&
+                                    std::abs(axis.at(2).toDouble() -
+                                             (linked && moved ? -.6 : 0.)) <
+                                        1.e-8 &&
+                                    face["material_angle"].toDouble() == 15 &&
+                                    angles.take(name).toDouble() == 15 &&
+                                    face["material_frame_feature_id"]
+                                            .toString() == ref &&
+                                    links.take(name).toString() == ref,
+                                "wrong direction " +
+                                    QString::fromUtf8(
+                                        QJsonDocument(face).toJson()));
+                        }
+                        check(count == 4 && axesByName.isEmpty() &&
+                                  angles.isEmpty() && links.isEmpty(),
+                              "unmapped axes");
+                        qInfo("E07BD PASS MCP four regions, global (.6,.8,0), "
+                              "local resolved %s, 15 degrees",
+                              moved ? "(0,.8,-.6)" : "(.6,.8,0)");
+                      };
+                      if (shellFrame) {
+                        module_tabs_->setCurrentIndex(2);
+                        wait(700);
+                        for (bool linked : {false, true}) {
+                          mark(linked ? "上方厚壳改用旋转壳的草图坐标系"
+                                      : "下方薄壳使用部件全局坐标系");
+                          button("materialOrientation");
+                          view();
+                          viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
+                          viewer_->render_window_->Render();
+                          wait(500);
+                          pick(r, linked ? 3.2 : 0., 60. + r);
+                          doneTool();
+                          choice("materialCsys", linked ? 1 : 0);
+                          field("beamDirection", "3,4,0");
+                          number("materialAngle", 15);
+                          wait(1200);
+                          mark("输入相同的三、四、零，附加十五度，预览局部轴");
+                          button("directionOk");
+                          wait(1800);
+                          button("directionConfirm");
+                        }
+                        checkFrames(false);
+                        reload("frame");
+                        checkFrames(false);
+                      }
                       for (bool side : {false, true}) {
+                        if (shellFrame && !side)
+                          continue;
                         auto describe = [&](QString label) {
                           mark(
                               (side ? QString("侧面 · ") : QString("顶面 · ")) +
@@ -8990,7 +9074,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         };
                         describe(side ? "基体升至一百一十毫米，改用右侧面"
                                       : "基体升至八十五毫米，定位失效父面");
-                        dialog("extrudeDialog", side ? 85 : 60, side ? 110 : 85,
+                        dialog("extrudeDialog", side && !shellFrame ? 85 : 60, side ? 110 : 85,
                                [&] { openRow(ids[0]); });
                         staged(1);
                         wait(1700);
@@ -9100,7 +9184,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           check(changed.size() == 4 && current.size() == 4 &&
                                     upper.size() == 2,
                                 "not a bijection");
-                          axes(upper);
+                          if (shellFrame)
+                            checkFrames(true);
+                          else
+                            axes(upper);
                           auto thinNames = block(thin),
                                thickNames = block(thick);
                           check(QSet<QString>(thinNames.begin(),
@@ -9151,8 +9238,26 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             "保存重开，逐片回读新编号、面积、截面和材料方向");
                         reload(side ? "side" : "support");
                         checkMove();
-                        qInfo("E07BC PASS reload five IDs, four new regions, "
-                              "40.5 pi, two thick +Y 15 degree axes");
+                        if (shellFrame) {
+                          describe("预览关键字，核对三个方向和十五度附加角");
+                          module_tabs_->setCurrentIndex(2);
+                          wait(700);
+                          button("previewInput");
+                          auto output = qobject_cast<QPlainTextEdit *>(
+                              formChild("propertyInput"));
+                          auto input = output->toPlainText();
+                          check(input.count("*ORIENTATION, NAME=Ori_") == 3 &&
+                                    input.count("3, 15\n") == 3 &&
+                                    input.contains("0.6, 0.8, 0,") &&
+                                    input.contains("0, 0.8, -0.6,"),
+                                "orientation input " + input);
+                          wait(2600);
+                          button("previewClose");
+                          qInfo("E07BD PASS reload and three ORIENTATION "
+                                "keywords");
+                        } else
+                          qInfo("E07BC PASS reload five IDs, four new regions, "
+                                "40.5 pi, two thick +Y 15 degree axes");
                         wait(2100);
                       }
                     }
@@ -9593,7 +9698,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     mcpCheck();
                     qInfo("E07AZ PASS section migration, suppression, undo, "
                           "MCP recut, reload and assembly");
-                    if (shellSupport)
+                    if (shellFrame)
+                      qInfo("part_ui_e07_shell_frame PASS");
+                    else if (shellSupport)
                       qInfo("part_ui_e07_shell_support PASS");
                     else if (shellMerge)
                       qInfo("part_ui_e07_shell_merge PASS");

@@ -923,7 +923,7 @@ QJsonObject McpServer::handle_tools_list() {
   faces.insert("limit", prop_int("每页 1 至 100 个面，默认 50"));
   tools.append(make_tool_def("cae_part_faces",
       "只读列出实体部件的面，返回面编号、类型、面积、平面外法向、草图原点和局部坐标轴、直边及体域名。cell_volumes 按体域名给出体积（立方毫米）。"
-      "混合部件还返回 shell_area、shell_groups，独立壳面带有 shell_group 和独立的 shell_region，有未抑制指派时返回最后一条的 effective_section_id，需复核截面对象仍存在。切分后的多片可共用同一组，shell_face_count 是独立面数。所有编号仅适用于此部件当前版本。使用 next_offset 翻页，完整读取后选择草图面。",
+      "混合部件还返回 shell_area、shell_groups，独立壳面带有 shell_group 和独立的 shell_region，有未抑制指派时返回最后一条的 effective_section_id，需复核截面对象仍存在。有材料方向时 material_axis 是部件坐标下附加旋转前的单位参考向量，material_angle 单位为度，绑定草图时另有 material_frame_feature_id。切分后的多片可共用同一组，shell_face_count 是独立面数。所有编号仅适用于此部件当前版本。使用 next_offset 翻页，完整读取后选择草图面。",
       faces, faceKeys));
 
   QJsonObject machine;

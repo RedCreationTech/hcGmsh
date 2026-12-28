@@ -1,4 +1,4 @@
-"""Check E07AY/E07AZ/E07BA/E07BB/E07BC tour output independently using only Python 3 and the saved files."""
+"""Check E07AY/E07AZ/E07BA/E07BB/E07BC/E07BD tour output independently using only Python 3 and the saved files."""
 import re
 import sys
 from pathlib import Path
@@ -10,10 +10,13 @@ def block(mesh, name):
 
 def verify(directory, case="sections"):
     # Match the specific YAML fixture emitted by the tour, not general YAML.
-    recut = case in ("history", "recut", "resumed", "support", "side")
+    recut = case in ("history", "recut", "resumed", "support", "side", "frame")
     history = case == "history"
     code = {"sections": "E07AY", "recut": "E07AZ", "history": "E07BA",
-            "joined": "E07BB", "resumed": "E07BB", "support": "E07BC", "side": "E07BC"}[case]
+            "joined": "E07BB", "resumed": "E07BB", "support": "E07BC", "side": "E07BC", "frame": "E07BD"}[case]
+    frame = case in ("frame", "side") and "--frame" in sys.argv
+    if frame:
+        code = "E07BD"
     region_count = 4 if recut else 3
     project = (directory / (case + ".gmp.yaml")).read_text(encoding="utf-8")
     objects = re.split(r"^    - id: ", project, flags=re.M)[1:]
@@ -48,11 +51,29 @@ def verify(directory, case="sections"):
         thick = {region for region, (_, value) in effective.items() if value == 3}
         angles = part.split("\n        material_angles:\n")[1].split("\n        material_axes:\n")[0]
         axes = part.split("\n        material_axes:\n")[1].split("\n        mesh:")[0]
-        assert dict(re.findall(r"^          (\w+): (\S+)$", angles, re.M)) == dict.fromkeys(thick, "15")
+        assigned = dict(re.findall(r"^          (\w+): (\S+)$", angles, re.M))
         vectors = re.findall(r"^          (\w+):\n            - (\S+)\n            - (\S+)\n            - (\S+)$",
                              axes, re.M)
-        assert {k: (x, y, z) for k, x, y, z in vectors} == dict.fromkeys(thick, ("0", "1", "0"))
-        print(code, "PASS material axes (0,1,0) and 15 degrees only on", len(thick), "thick region(s)")
+        if frame:
+            import math
+            by_area = {round(float(ref.split(":")[5]) / math.pi, 3): region
+                       for region, (ref, _) in effective.items()}
+            linked = by_area[15.75]
+            source, = [row.splitlines()[0] for row in objects
+                       if "\n      kind: Features\n" in row and "\n        type: ShellExtrude\n" in row]
+            links = axes.split("\n        material_frames:\n")[1]
+            assert re.findall(r"^          (\w+): (\S+)$", links, re.M) == [(linked, source)]
+            expected = {linked: (0, .8, -.6) if case == "side" else (.6, .8, 0),
+                        by_area[18]: (.6, .8, 0), by_area[2.25]: (0, 1, 0)}
+            assert assigned == dict.fromkeys(expected, "15") and len(vectors) == 3
+            assert {k for k, *_ in vectors} == set(expected)
+            for k, *values in vectors:
+                assert all(abs(float(v) - x) < 1e-8 for v, x in zip(values, expected[k]))
+            print(code, "PASS", case, "feature link, three angles and resolved directions", expected[linked])
+        else:
+            assert assigned == dict.fromkeys(thick, "15")
+            assert {k: (x, y, z) for k, x, y, z in vectors} == dict.fromkeys(thick, ("0", "1", "0"))
+            print(code, "PASS material axes (0,1,0) and 15 degrees only on", len(thick), "thick region(s)")
     path = (directory / re.search(r"\n        mesh: (\S+)", part)[1]).resolve()
     assert directory in path.parents and path.suffix == ".msh"
     mesh = path.read_text(encoding="utf-8")
@@ -93,8 +114,8 @@ def verify(directory, case="sections"):
         if dim == 2:
             assert count and kind == 2 and len(nodes) == 3 * count
             x, y, z = zip(*(points_by_node[i] for i in nodes))
-            if case in ("recut", "support", "side"):
-                base = {"support": 85, "recut": 60, "side": 50}[case]
+            if case in ("recut", "support", "side", "frame"):
+                base = {"support": 85, "recut": 60, "side": 50, "frame": 60}[case]
                 normal = x if case == "side" else z
                 assert abs(min(normal) - base) < 1e-5 and abs(max(normal) - base - 18) < 1e-5
                 if case == "side":
@@ -110,8 +131,8 @@ def verify(directory, case="sections"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"], ["--merge"], ["--support"]) or not __debug__:
-        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history | --merge | --support] (without -O)")
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"], ["--merge"], ["--support"], ["--frame"]) or not __debug__:
+        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history | --merge | --support | --frame] (without -O)")
     directory = Path(sys.argv[1]).resolve()
     parent, library, before = verify(directory)
     if len(sys.argv) == 3:
@@ -132,10 +153,14 @@ if __name__ == "__main__":
             assert verify(directory, "joined") == (parent, library, before)
             assert verify(directory, "resumed") == (parent, library, after)
             print("E07BB PASS original 3 and 4 aliases, geometry references, section IDs and thicknesses")
-        if "--support" in sys.argv:
-            group, current, moved = verify(directory, "support")
+        if "--support" in sys.argv or "--frame" in sys.argv:
+            is_frame = "--frame" in sys.argv
+            group, current, moved = verify(directory, "frame" if is_frame else "support")
             assert (group, current) == (parent, library)
-            assert not (set(after) & set(moved))
+            if is_frame:
+                assert moved == after
+            else:
+                assert not (set(after) & set(moved))
 
             def local_shape(records, height):
                 result = []
@@ -154,9 +179,10 @@ if __name__ == "__main__":
                     result.append((thickness, *local))
                 return sorted(result)
 
-            for source, target in zip(local_shape(after, 60), local_shape(moved, 85)):
+            for source, target in zip(local_shape(after, 60), local_shape(moved, 60 if is_frame else 85)):
                 assert all(abs(a - b) < 1e-5 for a, b in zip(source, target))
-            print("E07BC PASS local centers, areas, bounds, thickness and mesh Z 60..78 -> 85..103")
+            if not is_frame:
+                print("E07BC PASS local centers, areas, bounds, thickness and mesh Z 60..78 -> 85..103")
             group, current, side = verify(directory, "side")
             assert (group, current) == (parent, library)
             assert set(side).isdisjoint(set(moved) | set(after))

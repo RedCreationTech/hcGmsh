@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BC · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BD · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -232,6 +232,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 1. 在桌面完成所有支承面重选并提交后，重新调用 `cae_session_get`，核对会话、工程、版本和编辑状态。重选中途不要写入，取消时保留上一个有效版本。当前没有替代人工重选支承面的专用命令。
 2. 用 `cae_model_read` 核对四个后继特征的 `origin`、`normal`、`x_axis`。本例右侧面应分别为 (50,0,55)、(1,0,0)、(0,0,−1)。再分页调用 `cae_part_faces`，按 `shell_group` 找到同组的四个新 `shell_region`，用 `effective_section_id` 核对两薄两厚。
 3. 面域名和面编号都可能变化。按新面域核对部件 `section_assignments`、`material_axes`、`material_angles` 及截面 `block`。先核对各片的局部面积和位置，再判断关联是否正确。参见[实际操作](p0-e07bc/index.html#E07BC-13)和[几何判据](p0-e07bc/verification.md)。
+
+**核对壳片方向是否随草图旋转（E07BD）**
+
+> 请只读核对三槽部件。列出各独立壳片的面积、生效截面、参考向量、角度和来源特征。检查下方薄壳的全局方向是否保持，上方厚壳的方向是否跟随草图换面。不要修改或提交。
+
+1. `cae_part_faces` 的独立壳面项有方向时返回 `material_axis` 和 `material_angle`。前者是部件坐标系中的单位参考向量，尚未施加附加旋转。后者以度为单位。无方向的壳片省略这些字段。旧客户端或旧服务缺字段时先核对版本与工具说明。
+2. 绑定草图时另有 `material_frame_feature_id`。用 `cae_model_read` 确认该 ID 对应生成壳面的特征，按 `shell_region` 对照部件的 `material_frames`、`material_axes`、`material_angles`。没有绑定的已指派方向按部件坐标解释。不能把参考向量当作求解器输出的单元材料轴。
+3. [换面实录](p0-e07bd/index.html#E07BD-01)中局部 X 变为部件负 Z。因此输入同为 (3,4,0)，全局参考向量仍为 (0.6,0.8,0)，绑定草图的方向变为 (0,0.8,−0.6)。本轮提供回读，指派和支承面修复仍在桌面完成。见[逐片验收表](p0-e07bd/verification.md)。
+
 
 
 
