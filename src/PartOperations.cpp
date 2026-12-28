@@ -310,6 +310,8 @@ class PartOperations final : public QWidget {
   ShellRegions pieces;
   int regionDim = 3, replaceIndex = -1;
   bool orienting = false;
+  enum class PropertyQuery { Inactive, Sections, Materials };
+  PropertyQuery propertyQuery = PropertyQuery::Inactive;
   QVariantList editingRecords;
   TopTools_IndexedMapOfShape regions;
   // An orphan mesh has numbered volume entities but no CAD shape.
@@ -440,6 +442,7 @@ class PartOperations final : public QWidget {
     replaceIndex = -1;
     editingRecords.clear();
     orienting = false;
+    propertyQuery = PropertyQuery::Inactive;
     previewAxes.clear();
     dismiss();
     editingId.clear();
@@ -467,6 +470,7 @@ class PartOperations final : public QWidget {
   }
   bool load(bool forReplay = false, Row *explicitPart = nullptr,
             bool meshProperty = false, bool present = true) {
+    siteCache.clear();
     orphan = false;
     auto active = explicitPart ? explicitPart : w->active_part_item();
     auto parts = rows(root("Parts"));
@@ -3313,15 +3317,36 @@ class PartOperations final : public QWidget {
               if (!frame.isEmpty())
                 item["material_frame_feature_id"] = frame;
               const auto number = property("material_normal_axes").toInt();
-              if (number) {
+              if (number)
                 item["material_normal_axis"] = number;
-                if (item["type"] == "plane") {
-                  auto basis = assignedFrame(r, sheetNames[j], frame, number);
-                  gp_Vec n(normal(TopoDS::Face(faces(i))));
-                  auto u = basis.projected(n, item["material_angle"].toDouble());
-                  item["material_direction_1"] = jsonXYZ(u);
-                  item["material_direction_2"] = jsonXYZ(n.Crossed(u));
+              // A stale assignment must not hide other faces from a client
+              // trying to inspect and repair the part.
+              try {
+                if (number || item["type"] != "plane") {
+                  const auto points = shellSites(TopoDS::Face(faces(i)));
+                  require(!points.isEmpty(), "壳面无有效内部采样点");
+                  const auto basis =
+                      number ? assignedFrame(r, sheetNames[j], frame, number)
+                             : vectorFrame(points.first().normal,
+                                           gp_Vec(coords(axis)), true);
+                  if (number)
+                    require(std::abs(points.first().normal.Dot(
+                                basis.direction(number))) > 1.e-7,
+                            "所选法向轴与参考点法向垂直，请重新指派");
+                  auto samples = sampleDirections(
+                      points, basis, item["material_angle"].toDouble());
+                  if (item["type"] == "plane") {
+                    const auto site = samples.first().toObject();
+                    item["material_direction_1"] = site["direction_1"];
+                    item["material_direction_2"] = site["direction_2"];
+                  } else
+                    item["material_samples"] = samples;
                 }
+              } catch (const Standard_Failure &) {
+                item["material_error"] =
+                    "无法计算壳面方向，请复核区域和参考坐标系";
+              } catch (const std::exception &error) {
+                item["material_error"] = QString::fromUtf8(error.what());
               }
             }
             break;
@@ -6573,6 +6598,69 @@ class PartOperations final : public QWidget {
     say("已指派 " + title);
   }
   QVariantMap previewAxes;
+  struct SurfaceSite {
+    gp_Pnt point;
+    gp_Vec normal;
+  };
+  // A split face only occupies part of its UV bounds. Keep preview and
+  // inspection on the retained face, even when a slot removed its UV center.
+  static QList<SurfaceSite> shellSites(const TopoDS_Face &face) {
+    BRepAdaptor_Surface s(face);
+    if (s.GetType() == GeomAbs_Plane) {
+      auto point = center(face);
+      if (BRepClass_FaceClassifier(face, point, 1.e-7).State() != TopAbs_IN)
+        point = interiorPoint(face);
+      return {{point, gp_Vec(normal(face))}};
+    }
+    QList<SurfaceSite> result;
+    auto append = [&](double fu, double fv) {
+      const double u =
+          s.FirstUParameter() + (s.LastUParameter() - s.FirstUParameter()) * fu;
+      const double v =
+          s.FirstVParameter() + (s.LastVParameter() - s.FirstVParameter()) * fv;
+      if (BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() !=
+          TopAbs_IN)
+        return false;
+      gp_Pnt pt;
+      gp_Vec du, dv;
+      s.D1(u, v, pt, du, dv);
+      auto n = du.Crossed(dv);
+      if (n.Magnitude() < 1.e-12)
+        return false;
+      for (const auto &old : result)
+        if (old.point.Distance(pt) < 1.e-8)
+          return false;
+      if (face.Orientation() == TopAbs_REVERSED)
+        n.Reverse();
+      result.append({pt, n.Normalized()});
+      return true;
+    };
+    // Center first. Search the same isoparametric line before moving
+    // across a narrow or disconnected trimmed portion of the surface.
+    for (double f : {.5, .08, .92, .29, .71}) {
+      if (append(f, f))
+        continue;
+      for (int step = 1; step <= 32; ++step) {
+        double t = .5 + (step % 2 ? 1. : -1.) * ((step + 1) / 2) / 33.;
+        if (append(f, t) || append(t, f))
+          break;
+      }
+    }
+    if (result.isEmpty())
+      for (int a = 1; a < 17 && result.isEmpty(); ++a)
+        for (int b = 1; b < 17; ++b)
+          if (append(a / 17., b / 17.))
+            break;
+    return result;
+  }
+  mutable QMap<int, QList<SurfaceSite>> siteCache;
+  const QList<SurfaceSite> &sites(int i) const {
+    if (!siteCache.contains(i))
+      siteCache.insert(i, shellSites(TopoDS::Face(regions(i))));
+    const auto &points = siteCache.constFind(i).value();
+    require(!points.isEmpty(), "找不到可用的壳面内部采样点，请复核几何");
+    return points;
+  }
   bool curvedSurface(int i) const {
     return regionDim == 2 &&
            BRepAdaptor_Surface(TopoDS::Face(regions(i))).GetType() !=
@@ -6630,6 +6718,18 @@ class PartOperations final : public QWidget {
       return axis.Normalized();
     }
   };
+  static QJsonArray sampleDirections(const QList<SurfaceSite> &points,
+                                     const MaterialFrame &frame, double degrees) {
+    QJsonArray samples;
+    for (const auto &site : points) {
+      auto first = frame.projected(site.normal, degrees);
+      samples.append(QJsonObject{{"point", jsonXYZ(site.point)},
+                                 {"normal", jsonXYZ(site.normal)},
+                                 {"direction_1", jsonXYZ(first)},
+                                 {"direction_2", jsonXYZ(site.normal.Crossed(first))}});
+    }
+    return samples;
+  }
   static gp_Trsf sketchBasis(Row *source) {
     const auto d = dataOf(source);
     gp_Trsf t;
@@ -6659,18 +6759,18 @@ class PartOperations final : public QWidget {
     auto frame = assignedFrame(
         part(), pieces.parent.value(region, region),
         orientationValue("material_frames", region).toString(), number);
-    gp_Pnt pt;
-    require(std::abs(tangent(i, pt).Dot(frame.direction(number))) > 1.e-7,
-            "所选法向轴与重建后的面中心法向垂直，请重新指派");
+    require(std::abs(sites(i).first().normal.Dot(frame.direction(number))) > 1.e-7,
+            "所选法向轴与重建后的参考点法向垂直，请重新指派");
     return frame;
   }
   MaterialFrame materialFrame(int i, gp_Vec n) const {
-    gp_Pnt p;
-    const auto t = tangent(i, p);
+    return vectorFrame(sites(i).first().normal, n, curvedSurface(i));
+  }
+  static MaterialFrame vectorFrame(gp_Vec t, gp_Vec n, bool curved) {
     auto second = t.Crossed(n);
     require(second.Magnitude() > 1e-7, "参考方向不能平行于面法向");
     second.Normalize();
-    return {curvedSurface(i) ? n.Normalized() : second.Crossed(t), second};
+    return {curved ? n.Normalized() : second.Crossed(t), second};
   }
   // Refine local minima of the projection length. Uniform samples alone
   // miss an edge tangent parallel to the input between two sample points.
@@ -6681,6 +6781,9 @@ class PartOperations final : public QWidget {
     auto projection = [&](double u, double v) {
       auto t = tangent(i, pt, u, v);
       auto n = ref - t * t.Dot(ref);
+      if (face && n.Magnitude() <= 1.e-7 && curvedSurface(i) &&
+          BRepClass_FaceClassifier(TopoDS::Face(regions(i)), pt, 1.e-7).State() == TopAbs_OUT)
+        return n;
       require(n.Magnitude() > 1e-7, face ? "参考方向不能平行于面法向"
                                          : "参考方向不能平行于边的局部切向");
       return n;
@@ -6731,6 +6834,81 @@ class PartOperations final : public QWidget {
     }
     return source;
   }
+  void propertyQueryDialog() {
+    auto layout = form("查询");
+    auto list = new QListWidget;
+    list->setObjectName("propertyQueries");
+    list->addItems({"截面指派", "材料方向"});
+    list->setMaximumHeight(82);
+    layout->addRow("属性模块查询", list);
+    auto close = new QPushButton("关闭");
+    close->setObjectName("propertyQueryClose");
+    layout->addRow(close);
+    connect(close, &QPushButton::clicked, this, [this] { cancel(); });
+    auto run = [this, list](QListWidgetItem *item) {
+      if (!list->isVisible())
+        return;
+      const auto command =
+          list->row(item) == 0 ? "querySections" : "queryMaterials";
+      safe([&] { start(command); });
+    };
+    connect(list, &QListWidget::itemClicked, this, run);
+    connect(list, &QListWidget::itemActivated, this, run);
+    showForm();
+  }
+
+  void queryReport() {
+    const bool directions = propertyQuery == PropertyQuery::Materials;
+    const QString title = directions ? "材料方向" : "截面指派";
+    QStringList lines;
+    for (int i = 1; i <= groups.size(); ++i) {
+      const auto &group = groups[i - 1];
+      const auto sections = assignments(group);
+      QString value =
+          sections.empty() ? QString("未指派截面") : sections.join(" → ");
+      if (directions && !sections.empty()) {
+        const auto axis = orientationValue("material_axes", group);
+        if (!axis.isValid()) {
+          value = "未指派材料方向";
+        } else {
+          const auto linked =
+              orientationValue("material_frames", group).toString();
+          int a = orientationValue("material_normal_axes", group).toInt();
+          value = !a ? "VECTOR" : linked.isEmpty() ? "GLOBAL" : "SYSTEM";
+          if (!linked.isEmpty()) {
+            auto source =
+                shellFrameSource(pieces.parent.value(group, group), part());
+            value += source && keyOf(source) == linked ? " · " + source->text(0)
+                                                       : " · 引用已失效";
+          }
+          if (a)
+            value += QString(" · 法向轴 %1").arg(a);
+          value += QString(" · %1°").arg(
+              orientationValue("material_angles", group).toDouble());
+          if (selected.contains(i)) {
+            const auto frame = savedMaterialFrame(i, group, axis);
+            auto samples = sampleDirections(
+                sites(i), frame,
+                orientationValue("material_angles", group).toDouble());
+            auto first = samples.at(0).toObject()["direction_1"].toArray();
+            value += QString(" · %1 点 · 参考点方向 1 (%2, %3, %4)")
+                         .arg(samples.size())
+                         .arg(first[0].toDouble(), 0, 'f', 4)
+                         .arg(first[1].toDouble(), 0, 'f', 4)
+                         .arg(first[2].toDouble(), 0, 'f', 4);
+          }
+        }
+      }
+      lines << (selected.contains(i) ? "▶ " : "  ") + group + " · " + value;
+    }
+    featureMessage(QString("%1 · %2 · 已选 %3 个区域\n")
+                       .arg(title, part()->text(0))
+                       .arg(selected.size()) +
+                   lines.join("\n"));
+    dismiss();
+    phaseTo(Inspect, title + " · 查看消息区，按 Esc 退出查询");
+  }
+
   void directionDialog() {
     auto list = records();
     for (int i : selected) {
@@ -6798,7 +6976,8 @@ class PartOperations final : public QWidget {
         angle->setValue(orientationValue("material_angles", g).toDouble());
         auto saved = orientationValue("material_axes", g).toList();
         if (saved.size() == 3) {
-          const int number = orientationValue("material_normal_axes", g).toInt();
+          const int number =
+              orientationValue("material_normal_axes", g).toInt();
           if (number >= 1 && number <= 3)
             normalButtons[number - 1]->setChecked(true);
           else
@@ -6861,11 +7040,10 @@ class PartOperations final : public QWidget {
               angles[groups[i - 1]] = angle->value();
               auto frame =
                   number ? coordinateFrame(basis, number) : materialFrame(i, n);
-              gp_Pnt center;
-              const auto normal = tangent(i, center);
+              const auto normal = sites(i).first().normal;
               if (number)
                 require(std::abs(normal.Dot(frame.direction(number))) > 1.e-7,
-                        "所选法向轴与面中心法向垂直，请改选法向方向");
+                        "所选法向轴与参考点法向垂直，请改选法向方向");
               ref = frame.rotated(angle->value());
               if (number && selected.size() == 1) {
                 const auto axis = frame.projected(normal, angle->value());
@@ -6875,7 +7053,7 @@ class PartOperations final : public QWidget {
                       .arg(v.Y(), 0, 'f', 4)
                       .arg(v.Z(), 0, 'f', 4);
                 };
-                sample = "面中心 · 部件坐标\n1  " + label(axis) + "\n2  " +
+                sample = QString(curvedSurface(i) ? "曲面参考点 · 部件坐标" : "面内参考点 · 部件坐标") + "\n1  " + label(axis) + "\n2  " +
                          label(normal.Crossed(axis));
               }
             }
@@ -6943,6 +7121,9 @@ class PartOperations final : public QWidget {
                                      angle * std::acos(-1.) / 180.);
   }
   void drawAxes(QPainter &p, int i) {
+    if (propertyQuery != PropertyQuery::Inactive &&
+        (propertyQuery != PropertyQuery::Materials || !selected.contains(i)))
+      return;
     auto g = groups.value(i - 1);
     auto list = records();
     auto ids = active(list, g);
@@ -6965,22 +7146,49 @@ class PartOperations final : public QWidget {
                     (regionDim == 1 &&
                      BRepAdaptor_Curve(TopoDS::Edge(regions(i))).GetType() !=
                          GeomAbs_Line);
-      auto positions =
-          curved ? QList<double>{.08, .29, .50, .71, .92} : QList<double>{.5};
-      for (double f : positions) {
-        gp_Pnt pt;
-        auto t = tangent(i, pt, f, curvedSurface(i) ? f : .5);
+      QList<SurfaceSite> locations;
+      if (regionDim == 2) {
+        locations = sites(i);
+      } else {
+        const auto fractions =
+            curved ? QList<double>{.08, .29, .50, .71, .92} : QList<double>{.5};
+        for (double f : fractions) {
+          gp_Pnt point;
+          auto direction = tangent(i, point, f);
+          locations.append({point, direction});
+        }
+      }
+      for (const auto &location : locations) {
+        const auto &pt = location.point;
+        const auto &t = location.normal;
         auto draw = [&](gp_Vec dir, QString text, QColor color) {
           auto a = project(pt),
                b = project(pt.Translated(dir * (span * (curved ? .09 : .15))));
           p.setPen(QPen(color, 2));
           p.drawLine(a, b);
-          if (QLineF(a, b).length() < 3)
+          QLineF shaft(a, b);
+          if (shaft.length() < 3)
             p.drawEllipse(a, 4, 4);
+          else {
+            QLineF tip(b, a);
+            tip.setLength(std::min(6., shaft.length() * .35));
+            for (double offset : {-25., 25.}) {
+              tip.setAngle(shaft.angle() + 180. + offset);
+              p.drawLine(tip);
+            }
+          }
           p.drawText(b + QPointF(4, -2), text);
         };
         if (k == 3) {
           draw(t, "t", QColor("#ffc357"));
+          continue;
+        }
+        if (regionDim == 2) {
+          const auto ref = gp_Vec(coords(value));
+          auto first = (ref - t * ref.Dot(t)).Normalized();
+          draw(first, "1", QColor("#ff6347"));
+          draw(t.Crossed(first), "2", QColor("#7cfc64"));
+          draw(t, "3", QColor("#46c6ff"));
           continue;
         }
         auto axis = localAxis(t, dataOf(r), value);
@@ -7187,6 +7395,10 @@ class PartOperations final : public QWidget {
       beginPartition();
       return;
     }
+    if (propertyQuery != PropertyQuery::Inactive) {
+      queryReport();
+      return;
+    }
     if (orienting) {
       directionDialog();
       return;
@@ -7345,6 +7557,7 @@ class PartOperations final : public QWidget {
   void selectDimension(int dim) {
     if (!mixed() || regionDim == dim)
       return;
+    siteCache.clear();
     regions.Clear();
     if (dim == 2)
       for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More();
@@ -7801,10 +8014,17 @@ class PartOperations final : public QWidget {
       previewInput();
       return;
     }
-    if (id == "materialOrientation") {
+    if (id == "querySections") {
+      propertyQuery = PropertyQuery::Sections;
+      beginAssign();
+      return;
+    }
+    if (id == "materialOrientation" || id == "queryMaterials") {
       if (mixed())
         selectDimension(2);
       require(regionDim == 2, "请选择壳或膜部件");
+      if (id == "queryMaterials")
+        propertyQuery = PropertyQuery::Materials;
       orienting = true;
       beginAssign();
       return;
@@ -8069,6 +8289,14 @@ public:
         ->setObjectName("cutExtrude");
     variants(cutMenu, "cut");
     auto toolsMenu = w->findChild<QMenu *>("toolsMenu");
+    auto query = toolsMenu->addAction("查询…");
+    query->setObjectName("propertyQueryAction");
+    connect(query, &QAction::triggered, this, [this] {
+      if (w->module_tabs_->currentIndex() != 2 || w->active_sketch_doc_)
+        return;
+      cancel();
+      propertyQueryDialog();
+    });
     datumAction = toolsMenu->addAction("基准…");
     datumAction->setObjectName("createDatum");
     connect(datumAction, &QAction::triggered, this,
@@ -8194,7 +8422,8 @@ public:
     };
     connect(w->action_undo_, &QAction::triggered, this,
             [this] { safe([&] { undoCreation(); }); });
-    auto context = [this, notice, features](int tab) {
+    auto context = [this, notice, features, query](int tab) {
+      query->setVisible(tab == 2);
       features->menuAction()->setVisible(tab == 1);
       if (phase != Sketch)
         cancel();

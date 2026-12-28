@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BF · 查询曲面材料方向与截面指派 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BF</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BF · 查询曲面材料方向与截面指派</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BF.mp4", "sha256": "a4ee07c4f62651130e5efb777d21330b6c8e23c32dfaee88d4bd7aec5ec88836", "groups": [{"id": "cone", "title": "锥壳三轴", "start": 0.0}, {"id": "curved", "title": "曲面查询", "start": 63.5}], "rows": [{"id": "E07BF-01", "group": "cone", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E07BF-02", "group": "cone", "title": "绘制矩形，建立 100 × 60 × 60 mm 实体", "start": 2.4, "end": 8.0}, {"id": "E07BF-03", "group": "cone", "title": "在顶面选择旋转壳，设定原点和右侧直边", "start": 8.0, "end": 13.4}, {"id": "E07BF-04", "group": "cone", "title": "画斜线，生成四分之一锥壳并保留内部边界", "start": 13.4, "end": 20.6}, {"id": "E07BF-05", "group": "cone", "title": "创建钢材和均质壳截面，厚度一毫米", "start": 20.6, "end": 25.25}, {"id": "E07BF-06", "group": "cone", "title": "选择锥面，指派壳截面", "start": 25.25, "end": 28.85}, {"id": "E07BF-07", "group": "cone", "title": "选择旋转壳草图坐标系，法向轴 1", "start": 28.85, "end": 33.8}, {"id": "E07BF-08", "group": "cone", "title": "查看曲面五处三轴，确认并重开第 1 次指派", "start": 33.8, "end": 37.9}, {"id": "E07BF-09", "group": "cone", "title": "选择旋转壳草图坐标系，法向轴 2", "start": 37.9, "end": 42.8}, {"id": "E07BF-10", "group": "cone", "title": "查看曲面五处三轴，确认并重开第 2 次指派", "start": 42.8, "end": 46.9}, {"id": "E07BF-11", "group": "cone", "title": "选择旋转壳草图坐标系，法向轴 3", "start": 46.9, "end": 51.8}, {"id": "E07BF-12", "group": "cone", "title": "查看曲面五处三轴，确认并重开第 3 次指派", "start": 51.8, "end": 55.9}, {"id": "E07BF-13", "group": "cone", "title": "在测试副本中断开坐标系引用，核对诊断后恢复", "start": 55.9, "end": 58.3}, {"id": "E07BF-14", "group": "cone", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 58.3, "end": 63.5}, {"id": "E07BF-15", "group": "curved", "title": "选择下方薄壳，使用旋转壳草图坐标系", "start": 63.5, "end": 68.25}, {"id": "E07BF-16", "group": "curved", "title": "试选轴二，拒绝与柱面相切的旋转轴", "start": 68.25, "end": 71.2}, {"id": "E07BF-17", "group": "curved", "title": "选择轴一，正转三十度，核对预览三轴", "start": 71.2, "end": 75.8}, {"id": "E07BF-18", "group": "curved", "title": "选择上方厚壳，改用旋转壳草图坐标系", "start": 75.8, "end": 80.0}, {"id": "E07BF-19", "group": "curved", "title": "选择轴三，负转三十度，查看曲面参考点", "start": 80.0, "end": 87.0}, {"id": "E07BF-20", "group": "curved", "title": "工具 → 查询 → 截面指派，核对覆盖顺序", "start": 87.0, "end": 93.2}, {"id": "E07BF-21", "group": "curved", "title": "中键完成，检查两条薄壳指派被厚壳覆盖", "start": 93.2, "end": 96.8}, {"id": "E07BF-22", "group": "curved", "title": "工具 → 查询 → 材料方向，查看四个壳片", "start": 96.8, "end": 102.4}, {"id": "E07BF-23", "group": "curved", "title": "中键完成，检查局部三轴、参考点和消息区", "start": 102.4, "end": 106.65}, {"id": "E07BF-24", "group": "curved", "title": "侧面 · 基体升至一百一十毫米，改用右侧面", "start": 106.65, "end": 111.3}, {"id": "E07BF-25", "group": "curved", "title": "侧面 · 旋转壳重选支承面、原点及定向边", "start": 111.3, "end": 117.2}, {"id": "E07BF-26", "group": "curved", "title": "侧面 · 保留原轴、开放轮廓和螺距，继续修复第一槽", "start": 117.2, "end": 120.85}, {"id": "E07BF-27", "group": "curved", "title": "侧面 · 第 1 条槽重选同一平面、原点和定向边", "start": 120.85, "end": 126.7}, {"id": "E07BF-28", "group": "curved", "title": "侧面 · 保留第 1 条槽轮廓、深度及方向，继续下一处", "start": 126.7, "end": 130.7}, {"id": "E07BF-29", "group": "curved", "title": "侧面 · 第 2 条槽重选同一平面、原点和定向边", "start": 130.7, "end": 136.5}, {"id": "E07BF-30", "group": "curved", "title": "侧面 · 保留第 2 条槽轮廓、深度及方向，继续下一处", "start": 136.5, "end": 141.1}, {"id": "E07BF-31", "group": "curved", "title": "侧面 · 第 3 条槽重选同一平面、原点和定向边", "start": 141.1, "end": 147.1}, {"id": "E07BF-32", "group": "curved", "title": "侧面 · 确认第三槽，一次提交基体、旋转壳和三条槽", "start": 147.1, "end": 153.95}, {"id": "E07BF-33", "group": "curved", "title": "侧面 · 查看截面指派，四片壳面仍有两条厚截面覆盖", "start": 153.95, "end": 158.45}, {"id": "E07BF-34", "group": "curved", "title": "侧面 · 保存重开，逐片回读新编号、面积、截面和材料方向", "start": 158.45, "end": 160.9}, {"id": "E07BF-35", "group": "curved", "title": "工具 → 查询 → 材料方向，查看四个壳片", "start": 160.9, "end": 166.3}, {"id": "E07BF-36", "group": "curved", "title": "中键完成，检查局部三轴、参考点和消息区", "start": 166.3, "end": 169.85}, {"id": "E07BF-37", "group": "curved", "title": "侧面 · 复查草图基、法向轴编号和正负转角", "start": 169.85, "end": 175.25}, {"id": "E07BF-38", "group": "curved", "title": "重建装配，确认四个分片物理组和原面组对应同一批面", "start": 175.25, "end": 179.65}, {"id": "E07BF-39", "group": "curved", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 179.65, "end": 184.25}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "2cae38291a90c4ccef27acc1a409f13c7a38c55d5bd756ed155a007d57526986", "cues": [[0.1, 1.2, "创建基体"], [2.5, 4.45, "拉伸矩形，建立实体"], [8.1, 9.7, "选顶面和定向边"], [13.5, 15.32, "用斜线旋转成锥壳"], [20.7, 22.46, "创建钢材和壳截面"], [25.35, 26.93, "给锥壳指派截面"], [28.95, 30.19, "选草图轴一"], [33.9, 36.01, "正转三十度，保存重开"], [38.0, 39.19, "选草图轴二"], [42.9, 45.06, "负转三十度，保存重开"], [47.0, 48.28, "选草图轴三"], [51.9, 54.01, "正转三十度，保存重开"], [56.0, 57.4, "检查失效引用"], [58.4, 59.82, "核对只读接口"], [63.6, 65.04, "选择下方薄壳"], [68.35, 69.81, "拒绝切向的轴二"], [71.3, 72.83, "轴一正转三十度"], [75.9, 77.38, "选择上方厚壳"], [80.1, 81.63, "轴三负转三十度"], [87.1, 88.5, "查询截面指派"], [93.3, 94.64, "检查两处覆盖"], [96.9, 98.28, "查询材料方向"], [102.5, 104.32, "核对三轴和参考点"], [106.75, 107.94, "改用右侧面"], [111.4, 113.12, "重选原点和定向边"], [117.3, 118.8, "保留原轴和螺距"], [120.95, 122.2, "重选第一槽"], [126.8, 128.15, "保留切削深度"], [130.8, 132.03, "重选第二槽"], [136.6, 137.81, "核对第二槽"], [141.2, 142.51, "重选第三槽"], [147.2, 148.73, "一次提交五个特征"], [154.05, 155.44, "核对厚壳指派"], [158.55, 159.65, "保存重开"], [161.0, 162.38, "查询材料方向"], [166.4, 168.22, "核对三轴和参考点"], [169.95, 171.76, "查看坐标基和转角"], [175.35, 176.85, "生成装配网格"], [179.75, 181.17, "核对只读接口"]], "supporting": {}}}, docs={"cone": "<h1 id=\"e07bf--查询曲面材料方向与截面指派\">E07BF · 查询曲面材料方向与截面指派<\/h1>\n<p><a href=\"index.html\">双章实录<\/a> · <a href=\"checks.txt\">定向测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a><\/p>\n<p>选中曲面后应当看到随表面变化的局部坐标轴。红色 1 轴和绿色 2 轴位于切平面内，蓝色 3 轴沿有向面法向。图中箭头来自几何上的内部采样点。每片最多五处，不能代表全部网格单元的积分点结果。<\/p>\n<h2 id=\"第一章-旋转锥壳的三条草图轴\">第一章　旋转锥壳的三条草图轴<\/h2>\n<table>\n<thead>\n<tr>\n<th>实录步骤<\/th>\n<th>操作和预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BF-01\">01～04<\/a><\/td>\n<td>建立 100 × 60 × 60 mm 基体。在顶面用构造轴和一条斜线创建四分之一旋转壳，保留内部边界。草图线段端点为 (15,−3)、(21,3)。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-05\">05～06<\/a><\/td>\n<td>添加钢材与厚度 1 mm 的均质壳截面，按面集选中锥壳，指派 Skin。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-07\">07～08<\/a><\/td>\n<td>属性 → 指派 → 材料方向，选择旋转壳草图坐标系。选择法向轴 1，附加角 30°，继续，核对三轴并确认。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-09\">09～12<\/a><\/td>\n<td>依次改成轴 2、−30° 和轴 3、30°。每次保存重开，检查草图特征 ID、角度和五个面内点。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-13\">13～14<\/a><\/td>\n<td>自动化仅在临时工程副本中断开坐标系引用。MCP 应保留六个实体面，仅失效壳面带有 material_error。恢复原件，运行独立进程只读检查。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>锥壳面积为 54√2π mm²。令原顶面上的局部坐标为 (x,y,z)，应满足 x²+z²=(18+y)²，−3&lt;y&lt;3。核对法向、旋转后下一轴的面内投影和两轴叉积。轴号只决定绕哪个参考轴旋转，最终局部 3 轴沿面法向。<\/p>\n<h2 id=\"第二章-从三槽壳片查询到支承面重选\">第二章　从三槽壳片查询到支承面重选<\/h2>\n<p>从<a href=\"../p0-e07az/verification.md\">三槽测试件<\/a>副本开始。四片壳面共用原面组，薄截面覆盖全组，上面两片又被厚截面覆盖。<\/p>\n<table>\n<thead>\n<tr>\n<th>实录步骤<\/th>\n<th>操作和预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BF-15\">15～17<\/a><\/td>\n<td>在下方薄壳上选择旋转壳草图。轴 2 与该柱面相切，提示错误时工程版本保持不变。改选轴 1、30°。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-18\">18～19<\/a><\/td>\n<td>最上方厚壳选择草图轴 3、−30°，确认参考点和曲面箭头。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-20\">20～21<\/a><\/td>\n<td>工具 → 查询 → 截面指派，选面及整个面组，点选一片后中键完成。消息区四行里两行显示 Thin → Thick。退出查询。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-22\">22～23<\/a><\/td>\n<td>工具 → 查询 → 材料方向，仍按整组选取。核对两片 SYSTEM、一片手工指定向量 VECTOR、一片未指派。每个已指派的面有五组方向。查询前后工程版本和部件记录一致。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-24\">24～32<\/a><\/td>\n<td>把基体升到 110 mm，重新选择右侧面、原点和定向边。按顺序修复旋转壳及三条槽。最后一次确认才提交。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-33\">33～36<\/a><\/td>\n<td>检查截面覆盖，保存重开，再做材料方向查询。面域名改变，草图特征 ID、参考轴和角度不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-37\">37～39<\/a><\/td>\n<td>核对两个绑定方向的坐标基首行 (0,0,−1,0,1,0)，附加角行分别为 (1,30) 和 (3,−30)。检查装配网格和独立 MCP 自测。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>前后两次查询的参考点坐标满足 (X,Y,Z) → (Z−10,Y,55−X)，方向满足 (x,y,z) → (z,y,−x)。脚本还检查半径 18 mm、螺距 12 mm、槽的位置、三轴正交与右手系、屏幕消息四位小数读数和关键字。两个用例合计核对 45 组方向。<\/p>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>在解压后的 Windows 软件目录新开 PowerShell 窗口，先修改验收包解压路径。两个巡览各用独立临时目录。需 Python 3 标准库。<\/p>\n<pre class=\"powershell\"><code>$review = &#39;D:\\GMP-ISE-Review&#39;\n$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\n$folders = @{}\nforeach ($case in &#39;cone&#39;,&#39;curved&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_shell_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  $folders[$case] = $env:GMP_SCREENSHOT_DIR\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n}\npython (Join-Path $review &#39;tests/verify_shell_curved.py&#39;) $folders[&#39;cone&#39;] $folders[&#39;curved&#39;]\nif ($LASTEXITCODE -ne 0) { throw &#39;壳面方向复核失败&#39; }<\/code><\/pre>\n<p>第一目录包含 cone1～3.json。第二目录包含 top.json、side.json、两份同名消息文本和 curved.inp。按 E01 第 179 项复核 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpquery.htm\">属性查询<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm\">坐标系选择<\/a>及<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm\">旋转和投影<\/a>。采用相同法向和坐标基，分别记录点选与结束动作、三轴位置、消息内容和退化方向提示。VECTOR 为本软件手工参考向量的标记。<\/p>\n<p>本轮为 macOS 定向巡览，视频由 Qt 点击、控件设值与自动回读驱动。Windows 和 Abaqus 实机、实体材料方向、通用基准系、任意裁剪自由曲面、空间分布角和逐单元求解对照仍待核。<\/p>\n", "curved": "<h1 id=\"e07bf--查询曲面材料方向与截面指派\">E07BF · 查询曲面材料方向与截面指派<\/h1>\n<p><a href=\"index.html\">双章实录<\/a> · <a href=\"checks.txt\">定向测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 跨会话手册<\/a><\/p>\n<p>选中曲面后应当看到随表面变化的局部坐标轴。红色 1 轴和绿色 2 轴位于切平面内，蓝色 3 轴沿有向面法向。图中箭头来自几何上的内部采样点。每片最多五处，不能代表全部网格单元的积分点结果。<\/p>\n<h2 id=\"第一章-旋转锥壳的三条草图轴\">第一章　旋转锥壳的三条草图轴<\/h2>\n<table>\n<thead>\n<tr>\n<th>实录步骤<\/th>\n<th>操作和预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BF-01\">01～04<\/a><\/td>\n<td>建立 100 × 60 × 60 mm 基体。在顶面用构造轴和一条斜线创建四分之一旋转壳，保留内部边界。草图线段端点为 (15,−3)、(21,3)。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-05\">05～06<\/a><\/td>\n<td>添加钢材与厚度 1 mm 的均质壳截面，按面集选中锥壳，指派 Skin。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-07\">07～08<\/a><\/td>\n<td>属性 → 指派 → 材料方向，选择旋转壳草图坐标系。选择法向轴 1，附加角 30°，继续，核对三轴并确认。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-09\">09～12<\/a><\/td>\n<td>依次改成轴 2、−30° 和轴 3、30°。每次保存重开，检查草图特征 ID、角度和五个面内点。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-13\">13～14<\/a><\/td>\n<td>自动化仅在临时工程副本中断开坐标系引用。MCP 应保留六个实体面，仅失效壳面带有 material_error。恢复原件，运行独立进程只读检查。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>锥壳面积为 54√2π mm²。令原顶面上的局部坐标为 (x,y,z)，应满足 x²+z²=(18+y)²，−3&lt;y&lt;3。核对法向、旋转后下一轴的面内投影和两轴叉积。轴号只决定绕哪个参考轴旋转，最终局部 3 轴沿面法向。<\/p>\n<h2 id=\"第二章-从三槽壳片查询到支承面重选\">第二章　从三槽壳片查询到支承面重选<\/h2>\n<p>从<a href=\"../p0-e07az/verification.md\">三槽测试件<\/a>副本开始。四片壳面共用原面组，薄截面覆盖全组，上面两片又被厚截面覆盖。<\/p>\n<table>\n<thead>\n<tr>\n<th>实录步骤<\/th>\n<th>操作和预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BF-15\">15～17<\/a><\/td>\n<td>在下方薄壳上选择旋转壳草图。轴 2 与该柱面相切，提示错误时工程版本保持不变。改选轴 1、30°。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-18\">18～19<\/a><\/td>\n<td>最上方厚壳选择草图轴 3、−30°，确认参考点和曲面箭头。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-20\">20～21<\/a><\/td>\n<td>工具 → 查询 → 截面指派，选面及整个面组，点选一片后中键完成。消息区四行里两行显示 Thin → Thick。退出查询。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-22\">22～23<\/a><\/td>\n<td>工具 → 查询 → 材料方向，仍按整组选取。核对两片 SYSTEM、一片手工指定向量 VECTOR、一片未指派。每个已指派的面有五组方向。查询前后工程版本和部件记录一致。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-24\">24～32<\/a><\/td>\n<td>把基体升到 110 mm，重新选择右侧面、原点和定向边。按顺序修复旋转壳及三条槽。最后一次确认才提交。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-33\">33～36<\/a><\/td>\n<td>检查截面覆盖，保存重开，再做材料方向查询。面域名改变，草图特征 ID、参考轴和角度不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BF-37\">37～39<\/a><\/td>\n<td>核对两个绑定方向的坐标基首行 (0,0,−1,0,1,0)，附加角行分别为 (1,30) 和 (3,−30)。检查装配网格和独立 MCP 自测。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>前后两次查询的参考点坐标满足 (X,Y,Z) → (Z−10,Y,55−X)，方向满足 (x,y,z) → (z,y,−x)。脚本还检查半径 18 mm、螺距 12 mm、槽的位置、三轴正交与右手系、屏幕消息四位小数读数和关键字。两个用例合计核对 45 组方向。<\/p>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>在解压后的 Windows 软件目录新开 PowerShell 窗口，先修改验收包解压路径。两个巡览各用独立临时目录。需 Python 3 标准库。<\/p>\n<pre class=\"powershell\"><code>$review = &#39;D:\\GMP-ISE-Review&#39;\n$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\n$folders = @{}\nforeach ($case in &#39;cone&#39;,&#39;curved&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_shell_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  $folders[$case] = $env:GMP_SCREENSHOT_DIR\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n}\npython (Join-Path $review &#39;tests/verify_shell_curved.py&#39;) $folders[&#39;cone&#39;] $folders[&#39;curved&#39;]\nif ($LASTEXITCODE -ne 0) { throw &#39;壳面方向复核失败&#39; }<\/code><\/pre>\n<p>第一目录包含 cone1～3.json。第二目录包含 top.json、side.json、两份同名消息文本和 curved.inp。按 E01 第 179 项复核 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpquery.htm\">属性查询<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm\">坐标系选择<\/a>及<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm\">旋转和投影<\/a>。采用相同法向和坐标基，分别记录点选与结束动作、三轴位置、消息内容和退化方向提示。VECTOR 为本软件手工参考向量的标记。<\/p>\n<p>本轮为 macOS 定向巡览，视频由 Qt 点击、控件设值与自动回读驱动。Windows 和 Abaqus 实机、实体材料方向、通用基准系、任意裁剪自由曲面、空间分布角和逐单元求解对照仍待核。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>
