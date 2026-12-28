@@ -209,14 +209,16 @@ bool files_content_equal(const QString& lhs, const QString& rhs) {
 // 应写入 YAML 的项目相对路径；无需归置（空/外部缺失/不可用）返回空串。
 QString collect_project_file(const QString& project_path,
                              const QString& source,
-                             const QString& fallback_name) {
+                             const QString& fallback_name,
+                             bool own_case = false) {
   if (source.trimmed().isEmpty() || project_path.trimmed().isEmpty()) {
     return {};
   }
   const QString project_dir = QFileInfo(project_path).absolutePath();
   const QString abs_source =
       QDir::cleanPath(QDir(project_dir).absoluteFilePath(source));
-  if (path_under_dir(abs_source, project_dir)) {
+  if (path_under_dir(abs_source, project_dir) &&
+      (!own_case || path_under_dir(abs_source, project_case_work_dir(project_path)))) {
     const QString rel = QDir(project_dir).relativeFilePath(abs_source);
     return rel == source ? QString() : rel;
   }
@@ -292,6 +294,7 @@ const QStringList kPortableFileKeys = {QStringLiteral("path"),
                                        QStringLiteral("csv"), QStringLiteral("exodus")};
 
 QStringList portable_keys(const ProjectModelEntry& entry) {
+  if (entry.kind == "Mesh") return kPortableFileKeys + QStringList{"parent_brep"};
   if (entry.kind != "Jobs") return kPortableFileKeys;
   return kPortableFileKeys + QStringList{"log", "input"};
 }
@@ -310,7 +313,8 @@ void relativize_project_references(const QString& project_path,
       if (value.trimmed().isEmpty()) {
         continue;
       }
-      const QString rel = collect_project_file(project_path, value, entry.name);
+      const QString rel = collect_project_file(
+          project_path, value, entry.name, key == "parent_brep");
       if (!rel.isEmpty() && rel != value) {
         rewrites.append(qMakePair(value, rel));
         entry.params.insert(key, rel);
@@ -925,9 +929,15 @@ bool ProjectStore::copy_definition(ProjectData* model, const QString& path, QStr
     return true;
   };
   for (auto& entry : model->model_entries) {
-    for (const auto& key : {"brep", "mesh", "path"}) {
-      if (QString(key) == "path" && entry.kind != "Mesh") continue;
+    for (const auto& key : {"brep", "mesh", "path", "parent_brep"}) {
+      if ((QString(key) == "path" || QString(key) == "parent_brep") &&
+          entry.kind != "Mesh") continue;
       auto source = entry.params.value(key).toString();
+      if (QString(key) == "parent_brep" && !QFileInfo(source).isFile()) {
+        entry.params.remove("parent_brep");
+        entry.params.remove("parent_brep_sha256");
+        continue;
+      }
       if (!QFileInfo(source).isFile() && QString(key) == "mesh") continue;
       if (!duplicate(source)) return false;
       if (!source.isEmpty()) entry.params[key] = source;

@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04f/E04F.mp4">E04F　几何偏差因子</a><small><a href="p0-e04f/index.html" aria-label="E04F 分章播放">分章播放</a></small></span><span><a href="p0-e06ba/E06BA.mp4">E06BA　作业类型与恢复分析</a><small><a href="p0-e06ba/index.html" aria-label="E06BA 分章播放">分章播放</a></small></span><span><a href="p0-e06az/E06AZ.mp4">E06AZ　壳节点探查与特征角</a><small><a href="p0-e06az/index.html" aria-label="E06AZ 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04g/E04G.mp4">E04G　工程搬迁与验证集复核</a><small><a href="p0-e04g/index.html" aria-label="E04G 分章播放">分章播放</a></small></span><span><a href="p0-e04f/E04F.mp4">E04F　几何偏差因子</a><small><a href="p0-e04f/index.html" aria-label="E04F 分章播放">分章播放</a></small></span><span><a href="p0-e06ba/E06BA.mp4">E06BA　作业类型与恢复分析</a><small><a href="p0-e06ba/index.html" aria-label="E06BA 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -656,6 +656,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04f/index.html#E04F-01">E04F 00:00.00～01:02.30</a> 准备半径 5 的贯穿孔和原生四面体网格</td>
 <td>按<a href="p0-e04f/verification.md">复测说明</a>对照两档阈值、几何关联单元统计、超限编号及集合回选。记录两端网格连通性，另查孤立网格禁用</td>
 </tr>
+<tr>
+<td>122</td>
+<td>按 <a href="p0-e04g/index.html#E04G-01">E04G 00:00.00～02:10.60</a> 保存并重新打开带孔件</td>
+<td>按<a href="p0-e04g/verification.md">复测说明</a>分别验证两端在另存、搬迁、重启后是否保留原网格、集合成员与偏差统计。GMP 另查 BREP 缺失和还原</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -672,7 +677,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～121 逐行复制</td>
+<td>01～122 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1072,7 +1077,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06ba/E06BA.mp4">整片播放</a>　<a href="p0-e06ba/timeline.json">时间索引</a></small></article><article><span>E04F</span><h2>几何偏差因子</h2>
         <small>1 章　·　15 段　·　约 01:02</small>
         <p>从圆孔边界复算偏差。核对阈值、超限编号、保存集及失去几何关联时的禁用状态。</p><a href="p0-e04f/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04f/E04F.mp4">整片播放</a>　<a href="p0-e04f/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04f/E04F.mp4">整片播放</a>　<a href="p0-e04f/timeline.json">时间索引</a></small></article><article><span>E04G</span><h2>工程搬迁与验证集复核</h2>
+        <small>2 章　·　24 段　·　约 02:11</small>
+        <p>另存、搬迁并重新打开带孔件，回选验证集，复算偏差，检查原几何缺失、改变和还原。</p><a href="p0-e04g/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04g/E04G.mp4">整片播放</a>　<a href="p0-e04g/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1344,6 +1352,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04f/index.html">E04F 实录</a> · <a href="p0-e04f/verification.md">复测</a> · <a href="p0-e04f/deviation.json">编号</a></td>
 <td>尺寸指标 → 几何偏差因子。本机带孔件 4,143 个 TET4 中 2,805 个计入统计，阈值 0.02 下 503 个超限编号逐个复算一致。已验证定位、集回选、文件变化与孤立网格保护及 MCP。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04g/index.html">E04G 实录</a> · <a href="p0-e04g/verification.md">复测</a> · <a href="p0-e04g/projects.zip">两份工程</a></td>
+<td>工程搬迁和另存后在新进程回选 BoreGap，503 个编号与偏差统计一致。原几何丢失或被改动时仍可做普通检查。两次 MCP 只读自测通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -1888,7 +1901,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、几何关联跨会话恢复、混合区域与二次网格偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、混合区域与二次网格偏差、复杂裁剪曲面及百万单元性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2195,6 +2208,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm">验证单元质量</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcpartitionverify.htm">偏差定义</a></td>
 <td>网格 → 验证 → 尺寸指标 → 几何偏差因子。调低阈值，核实高亮编号和统计，再回选保存的集合。</td>
 <td><a href="p0-e04f/verification.md">E04F 复测</a> · 本机一阶带孔实体通过，复杂曲面、混合网格、二次网格和双端待核</td>
+</tr>
+<tr>
+<td>A47</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-dbsmdbsave.htm">保存</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-dbsmdbopen.htm">打开</a></td>
+<td>保存网格验证集，另存后重开数据库。回选集合并复核几何偏差因子。</td>
+<td><a href="p0-e04g/verification.md">E04G 复测</a> · 本机工程搬迁与独立副本通过，两端实机待核</td>
 </tr>
 </tbody>
 </table>

@@ -372,19 +372,101 @@ class MeshVerification final : public QObject {
   std::array<Rule, Count> rules;
   QSettings settings{"gmp-ise", "MeshVerification"};
   Audit data, cached;
-  QString nativeFile, nativeHash;
-  QByteArray nativeCad;
+  // New meshes may precede the first project save. ProjectStore collects
+  // these BREP files into the corresponding model workspace at save time.
+  QTemporaryDir geometryFiles;
   bool deviationReady = false;
+  QTreeWidgetItem *meshItem(const QString &file, const QString &hash) const {
+    if (hash.isEmpty())
+      return nullptr;
+    const auto root = w->find_root_item("Mesh");
+    const auto path = QFileInfo(file).canonicalFilePath();
+    if (!root || path.isEmpty())
+      return nullptr;
+    for (int i = 0; i < root->childCount(); ++i) {
+      auto item = root->child(i);
+      const auto params = item->data(0, PropertyEditor::kParamsRole).toMap();
+      if (params.value("sha256").toString() == hash &&
+          QFileInfo(params.value("path").toString()).canonicalFilePath() ==
+              path)
+        return item;
+    }
+    return nullptr;
+  }
+  bool bindGeometry(const QString &file, const QString &hash,
+                    const QByteArray &xao) {
+    auto item = meshItem(file, hash);
+    if (!item || !geometryFiles.isValid())
+      return false;
+    // Persist only the worker's inline OCC shape, never XML or file links.
+    QXmlStreamReader xml(xao);
+    QByteArray brep;
+    while (!xml.atEnd()) {
+      xml.readNext();
+      if (xml.isStartElement() && xml.name() == u"shape" &&
+          xml.attributes().value("format") == u"BREP") {
+        brep = xml.readElementText().trimmed().toUtf8() + "\n";
+        break;
+      }
+    }
+    if (xml.hasError() || !brep.startsWith("CASCADE Topology "))
+      return false;
+    const auto digest = QString::fromLatin1(
+        QCryptographicHash::hash(brep, QCryptographicHash::Sha256).toHex());
+    QSaveFile target(geometryFiles.filePath("parent-" + digest + ".brep"));
+    if (!target.open(QIODevice::WriteOnly) ||
+        target.write(brep) != brep.size() || !target.commit())
+      return false;
+    auto params = item->data(0, PropertyEditor::kParamsRole).toMap();
+    params["parent_brep"] = target.fileName();
+    params["parent_brep_sha256"] = digest;
+    return w->commit_object_edit(item, item->text(0), params);
+  }
+  QByteArray parentGeometry() const {
+    auto item = meshItem(data.file, data.hash);
+    if (!item)
+      return {};
+    const auto params = item->data(0, PropertyEditor::kParamsRole).toMap();
+    const QString sha = params.value("parent_brep_sha256").toString();
+    const QFileInfo info(params.value("parent_brep").toString());
+    if (sha.size() != 64 || info.suffix() != "brep" || !info.isFile() ||
+        info.isSymLink())
+      return {};
+    QFile file(info.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly))
+      return {};
+    const auto shape = file.readAll();
+    if (!shape.startsWith("CASCADE Topology ") ||
+        QCryptographicHash::hash(shape, QCryptographicHash::Sha256).toHex() !=
+            sha.toLatin1())
+      return {};
+    return shape;
+  }
   bool hasGeometry() const {
-    return !nativeCad.isEmpty() && data.hash == nativeHash &&
-           QFileInfo(data.file).canonicalFilePath() == nativeFile &&
+    return !parentGeometry().isEmpty() &&
            std::all_of(
                data.elements.cbegin(), data.elements.cend(),
                [](const Element &e) { return e.type >= 2 && e.type <= 7; });
   }
   bool measureDeviation() {
-    if (deviationReady || !rules[Deviation].on->isChecked() ||
-        !rules[Deviation].on->isEnabled())
+    if (!rules[Deviation].on->isChecked() || !rules[Deviation].on->isEnabled())
+      return true;
+    const auto nativeCad = parentGeometry();
+    auto clearResults = [this] {
+      resetRepair();
+      paint();
+      rows.clear();
+      resetPages();
+      for (const auto *key : {"deviationCount", "deviationMean",
+                              "deviationWorst", "tested", "highlighted"})
+        summary->setProperty(key, QVariant());
+    };
+    if (nativeCad.isEmpty()) {
+      clearResults();
+      summary->setText("原几何缺失或已改变，请还原文件，或取消几何偏差因子。");
+      return false;
+    }
+    if (deviationReady)
       return true;
     std::vector<int> regions;
     regions.reserve(data.elements.size());
@@ -402,13 +484,7 @@ class MeshVerification final : public QObject {
     } catch (...) {
       log("几何偏差检查失败 · 无法读取几何或投影单元边");
     }
-    resetRepair();
-    paint();
-    rows.clear();
-    resetPages();
-    for (const auto *key : {"deviationCount", "deviationMean", "deviationWorst",
-                            "tested", "highlighted"})
-      summary->setProperty(key, QVariant());
+    clearResults();
     summary->setText(
         "无法可靠匹配原几何。请取消几何偏差因子后再检查其他指标。");
     return false;
@@ -580,13 +656,36 @@ class MeshVerification final : public QObject {
     v->setProperty("verifyLocated", -1);
     v->render_window_->Render();
   }
-  QVariantMap sets() const {
+  QVariantMap savedSets(const QString &file, const QString &hash) const {
+    if (auto item = meshItem(file, hash)) {
+      const auto params = item->data(0, PropertyEditor::kParamsRole).toMap();
+      auto stored = params.value("verification_sets").toMap();
+      // YAML reads numeric labels back as integers. Normalize once here.
+      for (auto it = stored.begin(); it != stored.end(); ++it) {
+        QStringList tags;
+        for (const auto &value : it.value().toList())
+          tags << value.toString();
+        it.value() = tags;
+      }
+      return stored;
+    }
+    if (hash.isEmpty())
+      return {};
     if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
-      return tourSets.value(data.hash);
-    return settings.value("sets/" + data.hash).toMap();
+      return tourSets.value(hash);
+    return settings.value("sets/" + hash).toMap();
   }
-  void storeSets(const QVariantMap &list) {
-    if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
+  QVariantMap sets() const { return savedSets(data.file, data.hash); }
+  bool storeSets(const QVariantMap &list) {
+    if (auto item = meshItem(data.file, data.hash)) {
+      auto params = item->data(0, PropertyEditor::kParamsRole).toMap();
+      params["verification_sets"] = list;
+      if (!w->commit_object_edit(item, item->text(0), params)) {
+        log("无法保存验证集，请检查当前模型。");
+        return false;
+      }
+      w->set_project_dirty(true);
+    } else if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
       tourSets[data.hash] = list;
     else
       settings.setValue("sets/" + data.hash, list);
@@ -595,6 +694,7 @@ class MeshVerification final : public QObject {
     recall->setVisible(!list.empty());
     saved->setVisible(!list.empty());
     transfer->setVisible(!list.empty());
+    return true;
   }
   // IDs are not stable across remeshing. Classify new centroids in the old
   // mesh, retaining the CAD region and physical group as additional guards.
@@ -638,7 +738,8 @@ class MeshVerification final : public QObject {
       list.insert(it.key(), it.value());
       ++added;
     }
-    storeSets(list);
+    if (!storeSets(list))
+      return;
     log(QString("按新单元中心迁移 %1/%2 个集，%3 "
                 "个单元无可靠归属。空集与同名集跳过，原集保留。")
             .arg(added)
@@ -884,7 +985,7 @@ class MeshVerification final : public QObject {
         rules[j].on->setToolTip(
             enabled ? "单元边至原几何边或面的最大间隙与边长之比。仅统计有几何关"
                       "联的单元。"
-                    : "需要本模型最近生成且文件未变化的一阶原生 CAD 网格");
+                    : "需要一阶原生网格，原几何和网格文件须完整且未被修改");
         continue;
       }
       bool applicable = false;
@@ -1089,7 +1190,8 @@ class MeshVerification final : public QObject {
     log(where + " · " + headline + "\n" + report.join("\n"));
     if (create->isChecked() && hits) {
       list.insert(name, highlighted);
-      storeSets(list);
+      if (!storeSets(list))
+        return;
       saved->setCurrentText(name);
       recall->show();
       create->setChecked(false);
@@ -1327,34 +1429,33 @@ public:
     }
     connect(recall, &QToolButton::clicked, this,
             [this] { start({}, {}, true); });
-    connect(w->module_tabs_, &QTabBar::currentChanged, this, [this](int tab) {
-      if (tab != 9)
-        close();
-      verify->setVisible(tab == 9);
-      recall->setVisible(
-          tab == 9 &&
-          settings.contains("sets/" + fingerprint(v->current_file())));
-    });
+    auto refreshRecall = [this] {
+      if (active)
+        return;
+      const auto file = v->current_file();
+      recall->setVisible(w->module_tabs_->currentIndex() == 9 && msh(file) &&
+                         !savedSets(file, fingerprint(file)).isEmpty());
+    };
+    connect(w->module_tabs_, &QTabBar::currentChanged, this,
+            [this, refreshRecall](int tab) {
+              if (tab != 9)
+                close();
+              verify->setVisible(tab == 9);
+              refreshRecall();
+            });
+    connect(v, &VtkViewer::viewportSourceChanging, this, refreshRecall,
+            Qt::QueuedConnection);
     connect(w->stage_left_toolbar_,
             &StageLeftToolbar::interaction_mode_requested, this,
             [this] { close(); });
     connect(w->stage_left_toolbar_, &StageLeftToolbar::picking_toggled, this,
             [this] { close(); });
     connect(v, &VtkViewer::viewportSourceChanging, this, [this] { close(); });
-    auto clearCad = [this] {
-      nativeCad.clear();
-      nativeHash.clear();
-      nativeFile.clear();
-    };
-    connect(w, &MainWindow::modelAboutToChange, this, clearCad);
-    connect(w->action_new_, &QAction::triggered, this, clearCad);
-    connect(w->gmsh_panel_, &GmshPanel::mesh_written, this, clearCad);
     connect(w->gmsh_panel_, &GmshPanel::mesh_geometry_available, this,
             [this](const QString &path, const QString &hash,
                    const QByteArray &xao) {
-              nativeFile = QFileInfo(path).canonicalFilePath();
-              nativeHash = hash;
-              nativeCad = xao;
+              if (!bindGeometry(path, hash, xao))
+                log("未能保存原几何，当前网格的几何偏差因子不可用。");
             });
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
       close();

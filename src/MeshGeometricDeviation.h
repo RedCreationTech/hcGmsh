@@ -101,12 +101,12 @@ struct Boundary {
 // connectivity and associate each whole facet with its parent CAD surface.
 // Only a mesh boundary or a change of CAD face can identify a curve.
 inline std::vector<double> factors(vtkUnstructuredGrid *grid,
-                                   const QByteArray &xao,
+                                   const QByteArray &brep,
                                    const std::vector<int> &regions) {
   QTemporaryDir dir;
-  QFile snapshot(dir.filePath("parent.xao"));
+  QFile snapshot(dir.filePath("parent.brep"));
   if (!dir.isValid() || !snapshot.open(QIODevice::WriteOnly) ||
-      snapshot.write(xao) != xao.size() || !snapshot.flush())
+      snapshot.write(brep) != brep.size() || !snapshot.flush())
     throw std::runtime_error("Cannot read CAD snapshot");
   snapshot.close();
   ScopedGmshFileModel model(snapshot.fileName());

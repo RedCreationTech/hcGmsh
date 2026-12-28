@@ -123,8 +123,8 @@ class MainWindow : public QMainWindow {
   friend class MeshControls;
   friend class MeshVerification;
   void setup_mesh_controls(QVBoxLayout* center, QVBoxLayout* tools);
-  void run_mesh_controls_contract(const QString& dir, bool free_mesh, bool extended = false,
-                                  bool deviation = false);
+  enum class MeshTour { Sweep, Free, Seeds, Quality, Deviation, Reopen };
+  void run_mesh_controls_contract(const QString& dir, MeshTour tour);
   std::function<void()> end_mesh_controls_, end_mesh_verification_, end_display_group_;
   std::function<bool()> confirm_part_mesh_;
   std::function<bool(const QString&, const QVector3D&, bool)> refine_mesh_;

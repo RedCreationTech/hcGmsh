@@ -1,0 +1,12 @@
+mesh_ui_e04_deviation
+E04G PASS saved mesh, CAD and verification set
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+E04F PASS native TET4 total=4143 measured=2805 highlighted=503 defaults recall changed-file orphan
+mesh_ui_e04_deviation PASS
+mesh_ui_e04_reopen
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 0
+E04G PASS independent process, 503 labels, moved project, Save As, missing, changed and restored BREP
+mesh_ui_e04_reopen PASS
+E04F PASS 4143 TET4, 2805 boundary elements, 503 labels > 0.02, mean=0.00628166572567, worst=0.03901162455
+E04G PASS two independent workspaces, MSH and BREP hashes, 503 saved labels, both reports identical
+1/1 Test #4: gmp_project_store ................   Passed    2.09 sec

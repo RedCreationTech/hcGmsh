@@ -1,0 +1,186 @@
+{
+  "movie": "E04G.mp4",
+  "sha256": "bf512b39a91e2f464891319a1298a36f3675871446a97a95be2b0bbd268912ca",
+  "groups": [
+    {
+      "id": "deviation",
+      "title": "划分、验证与保存",
+      "start": 0.0
+    },
+    {
+      "id": "reopen",
+      "title": "工程重开与复核",
+      "start": 75.35
+    }
+  ],
+  "rows": [
+    {
+      "id": "E04G-01",
+      "group": "deviation",
+      "title": "种子 → 部件，预览白色全局种子",
+      "start": 0.0,
+      "end": 4.15
+    },
+    {
+      "id": "E04G-02",
+      "group": "deviation",
+      "title": "网格 → 控制，定位孔洞导致的映射限制",
+      "start": 4.15,
+      "end": 6.55
+    },
+    {
+      "id": "E04G-03",
+      "group": "deviation",
+      "title": "回选失败区域，保留高亮，中键返回控制，改选自由四面体",
+      "start": 6.55,
+      "end": 10.85
+    },
+    {
+      "id": "E04G-04",
+      "group": "deviation",
+      "title": "网格 → 单元类型，复核形状、阶次与分析限制",
+      "start": 10.85,
+      "end": 15.35
+    },
+    {
+      "id": "E04G-05",
+      "group": "deviation",
+      "title": "网格 → 部件，确认后才生成网格",
+      "start": 15.35,
+      "end": 21.45
+    },
+    {
+      "id": "E04G-06",
+      "group": "deviation",
+      "title": "进入验证，再退出，检查网格视图和当前方向",
+      "start": 21.45,
+      "end": 24.0
+    },
+    {
+      "id": "E04G-07",
+      "group": "deviation",
+      "title": "带孔件 · 4143 个 TET4 · 无反转单元",
+      "start": 24.0,
+      "end": 26.4
+    },
+    {
+      "id": "E04G-08",
+      "group": "deviation",
+      "title": "选择带孔部件，关闭其他形状与分析警告",
+      "start": 26.4,
+      "end": 39.75
+    },
+    {
+      "id": "E04G-09",
+      "group": "deviation",
+      "title": "尺寸指标 → 几何偏差因子，检查默认阈值 0.2",
+      "start": 39.75,
+      "end": 43.0
+    },
+    {
+      "id": "E04G-10",
+      "group": "deviation",
+      "title": "阈值调至 0.02，按几何偏差高亮并创建孔壁单元集",
+      "start": 43.0,
+      "end": 46.4
+    },
+    {
+      "id": "E04G-11",
+      "group": "deviation",
+      "title": "从超限列表定位单元，核对原始编号与偏差",
+      "start": 46.4,
+      "end": 48.8
+    },
+    {
+      "id": "E04G-12",
+      "group": "deviation",
+      "title": "恢复默认值并重新高亮，再回选保存的孔壁集",
+      "start": 48.8,
+      "end": 52.15
+    },
+    {
+      "id": "E04G-13",
+      "group": "deviation",
+      "title": "另存带孔件工程，将原几何与验证集一起保存",
+      "start": 52.15,
+      "end": 55.05
+    },
+    {
+      "id": "E04G-14",
+      "group": "deviation",
+      "title": "原文件发生变化，重新验证时禁用旧几何关联",
+      "start": 55.05,
+      "end": 62.65
+    },
+    {
+      "id": "E04G-15",
+      "group": "deviation",
+      "title": "打开独立网格副本，检查几何偏差因子禁用",
+      "start": 62.65,
+      "end": 70.25
+    },
+    {
+      "id": "E04G-16",
+      "group": "deviation",
+      "title": "从独立 MCP 进程核对当前网格工程、对象和版本",
+      "start": 70.25,
+      "end": 75.35
+    },
+    {
+      "id": "E04G-17",
+      "group": "reopen",
+      "title": "新进程从文件菜单打开已搬迁的带孔件工程",
+      "start": 75.35,
+      "end": 81.2
+    },
+    {
+      "id": "E04G-18",
+      "group": "reopen",
+      "title": "网格模块直接回选 BoreGap，核对所有单元编号",
+      "start": 81.2,
+      "end": 84.65
+    },
+    {
+      "id": "E04G-19",
+      "group": "reopen",
+      "title": "从保存的原几何重新计算偏差，核对 0.02 阈值",
+      "start": 84.65,
+      "end": 96.8
+    },
+    {
+      "id": "E04G-20",
+      "group": "reopen",
+      "title": "另存为独立副本，重新打开并回选单元集",
+      "start": 96.8,
+      "end": 106.75
+    },
+    {
+      "id": "E04G-21",
+      "group": "reopen",
+      "title": "在临时副本中移走原几何，检查禁用与普通验证",
+      "start": 106.75,
+      "end": 112.65
+    },
+    {
+      "id": "E04G-22",
+      "group": "reopen",
+      "title": "改动几何文件，确认拒绝使用摘要不匹配的内容",
+      "start": 112.65,
+      "end": 118.55
+    },
+    {
+      "id": "E04G-23",
+      "group": "reopen",
+      "title": "还原文件重新验证，比较编号、平均值和最大值",
+      "start": 118.55,
+      "end": 125.95
+    },
+    {
+      "id": "E04G-24",
+      "group": "reopen",
+      "title": "从独立 MCP 进程核对当前网格工程、对象和版本",
+      "start": 125.95,
+      "end": 130.6
+    }
+  ]
+}

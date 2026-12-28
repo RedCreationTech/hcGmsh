@@ -3,6 +3,7 @@
 #include "UiTourRecording.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
+#include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <QScopeGuard>
 #include <QVTKOpenGLNativeWidget.h>
@@ -18,12 +19,17 @@
 #include <vtkRendererCollection.h>
 
 namespace gmp {
-void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
-                                            bool extended, bool deviation) {
+void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
+  const bool reopen = tour == MeshTour::Reopen;
+  const bool deviation = tour == MeshTour::Deviation;
+  const bool hole =
+      tour == MeshTour::Free || tour == MeshTour::Quality || deviation;
+  const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = deviation  ? "deviation"
-                  : extended ? (hole ? "quality" : "seeds")
-                             : (hole ? "free" : "sweep"),
+  QString stage = reopen      ? "reopen"
+                  : deviation ? "deviation"
+                  : extended  ? (hole ? "quality" : "seeds")
+                              : (hole ? "free" : "sweep"),
           clip = dir + "/" + stage, path = clip + ".msh";
   auto check = [&](bool ok, QString message) {
     if (ok)
@@ -43,7 +49,10 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (deviation ? "E04F" : "R21") << title;
+      qInfo().noquote() << (reopen      ? "E04G"
+                            : deviation ? "E04F"
+                                        : "R21")
+                        << title;
     if (!recording)
       return;
     QFile f(clip + "/steps.txt");
@@ -105,6 +114,214 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     done();
   };
   QDir().mkpath(dir);
+  auto mcp = [&] {
+    mark("从独立 MCP 进程核对当前网格工程、对象和版本");
+    QString error;
+    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
+          "isolated tour");
+    check(start_mcp_bridge(0, &error), "MCP bridge " + error);
+    const auto cleanup = qScopeGuard([&] { stop_mcp_bridge(); });
+    auto revision = model_session_.revision();
+    button("caeExchange");
+    QPointer<QWidget> test = get("mcpTest");
+    button("mcpTest");
+    QElapsedTimer time;
+    time.start();
+    while (test && !test->isEnabled() && time.elapsed() < 17000)
+      wait(150);
+    check(test && test->isVisible() && test->isEnabled(), "MCP timeout");
+    auto report = test->window()->findChild<QLabel *>("caeMessage")->text();
+    qInfo().noquote() << report;
+    check(report.contains("MCP 只读自测通过") &&
+              report.endsWith(QString("版本 %1").arg(revision)) &&
+              !allow_model_writes_->isChecked() &&
+              model_session_.revision() == revision,
+          "MCP " + report);
+    wait(1250);
+    button("caeClose");
+  };
+  auto verify = [&](int scope) {
+    button("meshVerify");
+    combo("verifyScope", scope);
+    pick(10, 8, 10);
+    done();
+    button("verifyHighlight");
+    auto label = get("verifySummary");
+    check(label->property("tested").toInt() > 0 &&
+              label->property("errors").toInt() == 0,
+          "verify");
+    return label->property("tested").toInt();
+  };
+  auto saveAs = [&](const QString &target) {
+    check(!QFileInfo::exists(target) &&
+              QDir().mkpath(QFileInfo(target).absolutePath()),
+          "new project destination");
+    const bool nativeDisabled =
+        QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restore = qScopeGuard([=] {
+      QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, nativeDisabled);
+    });
+    QTimer::singleShot(100, this, [=] {
+      auto dialog =
+          qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+      if (!dialog)
+        return;
+      dialog->setDirectory(QFileInfo(target).absolutePath());
+      dialog->selectFile(QFileInfo(target).fileName());
+      QTimer::singleShot(recording ? 1200 : 110, dialog, [dialog] {
+        QMetaObject::invokeMethod(dialog, "accept");
+      });
+      QTimer::singleShot(5000, dialog, &QDialog::reject);
+    });
+    action_save_as_->trigger();
+    wait();
+    check(QFileInfo(target).isFile() &&
+              QFileInfo(project_path_) == QFileInfo(target),
+          "save as " + target);
+  };
+  if (reopen) {
+    const auto project = qEnvironmentVariable("GMP_E04_REOPEN");
+    check(QFileInfo(project).isFile(), "missing saved fixture");
+    module_tabs_->setCurrentIndex(9);
+    mesh_work_window_->hide();
+    module_work_window_->hide();
+    main_split_->setSizes({236, width() - 236, 0});
+    vertical_split_->setSizes({height() - 156, 126});
+    wait();
+    if (recording)
+      recordTourWindow(this, recorder, clock, pointer, clip);
+    auto openProject = [&](const QString &file) {
+      action_open_->trigger();
+      wait();
+      auto dialog = qobject_cast<QFileDialog *>(get("databaseFileDialog"));
+      dialog->setDirectory(QFileInfo(file).absolutePath());
+      dialog->selectFile(QFileInfo(file).fileName());
+      wait(1200);
+      check(QMetaObject::invokeMethod(dialog, "accept"), "open selection");
+      wait(900);
+      check(QFileInfo(project_path_) == QFileInfo(file), "project path");
+      module_tabs_->setCurrentIndex(9);
+      wait();
+      auto root = find_root_item("Mesh");
+      check(root && root->childCount() == 1, "project mesh");
+      auto params =
+          root->child(0)->data(0, PropertyEditor::kParamsRole).toMap();
+      check(QFileInfo(viewer_->current_file()) ==
+                    QFileInfo(params["path"].toString()) &&
+                viewer_->actor_,
+            "restored mesh");
+      return params;
+    };
+    mark("新进程从文件菜单打开已搬迁的带孔件工程");
+    auto original = openProject(project);
+    auto recalled = [&] {
+      button("verifySavedSets");
+      auto list = qobject_cast<QComboBox *>(get("verifySets"));
+      check(list->currentText() == "BoreGap", "persisted selection");
+      auto tags = viewer_->property("verifyHighlighted").toStringList();
+      check(tags.size() > 0, "empty member list");
+      wait(1000);
+      button("verifyDismiss");
+      return tags;
+    };
+    mark("网格模块直接回选 BoreGap，核对所有单元编号");
+    const auto tags = recalled();
+    auto inspect = [&](bool available) {
+      button("meshVerify");
+      combo("verifyScope", 0);
+      pick(10, 8, 10);
+      done();
+      auto tabs = qobject_cast<QTabWidget *>(get("verifyTabs"))->tabBar();
+      auto tab = [&](int i) { click(tabs, tabs->tabRect(i).center()); };
+      if (available) {
+        for (auto box : qobject_cast<QTabWidget *>(get("verifyTabs"))
+                            ->currentWidget()
+                            ->findChildren<QCheckBox *>())
+          if (box->isVisible() && box->isChecked())
+            button(box->objectName());
+        tab(2);
+        if (qobject_cast<QCheckBox *>(get("verifyWarnings"))->isChecked())
+          button("verifyWarnings");
+      }
+      tab(1);
+      auto rule = qobject_cast<QCheckBox *>(get("enableDeviation"));
+      check(rule->isEnabled() == available, "geometry availability");
+      if (!available) {
+        check(!get("verifyDeviation")->isEnabled(), "disabled control");
+        wait(850);
+        button("verifyHighlight");
+        check(get("verifySummary")->property("deviationCount").toInt() == 0 &&
+                  get("verifySummary")->property("tested").toInt() > 0,
+              "fallback metrics");
+        button("verifyDismiss");
+        return QJsonObject{};
+      }
+      if (!rule->isChecked())
+        button("enableDeviation");
+      qobject_cast<QDoubleSpinBox *>(get("verifyDeviation"))->setValue(.02);
+      wait(500);
+      button("verifyHighlight");
+      auto summary = get("verifySummary");
+      const auto measured =
+          viewer_->property("verifyHighlighted").toStringList();
+      check(measured == tags &&
+                summary->property("warnings").toInt() == tags.size(),
+            "restored deviation tags");
+      QJsonObject result{
+          {"threshold", .02},
+          {"elements", summary->property("tested").toInt()},
+          {"measured", summary->property("deviationCount").toInt()},
+          {"mean", summary->property("deviationMean").toDouble()},
+          {"worst", summary->property("deviationWorst").toDouble()},
+          {"tags", QJsonArray::fromStringList(measured)}};
+      wait(850);
+      button("verifyDismiss");
+      return result;
+    };
+    mark("从保存的原几何重新计算偏差，核对 0.02 阈值");
+    const auto baseline = inspect(true);
+    mark("另存为独立副本，重新打开并回选单元集");
+    const auto copy = dir + "/复核副本/PlateCopy.gmp.yaml";
+    saveAs(copy);
+    auto duplicate = openProject(copy);
+    const auto parent = duplicate.value("parent_brep").toString();
+    const auto local = QFileInfo(copy).canonicalPath() + "/";
+    for (const auto &key : {"path", "parent_brep"}) {
+      QFileInfo asset(duplicate.value(key).toString());
+      check(asset.isFile() && !asset.isSymLink() &&
+                asset.canonicalFilePath().startsWith(local) &&
+                asset != QFileInfo(original.value(key).toString()),
+            "independent copy " + QString(key));
+    }
+    check(recalled() == tags, "copy changed selection");
+    mark("在临时副本中移走原几何，检查禁用与普通验证");
+    QFile file(parent);
+    const auto len = file.size();
+    check(file.rename(parent + ".hold"), "hide geometry");
+    inspect(false);
+    check(file.rename(parent), "restore geometry");
+    mark("改动几何文件，确认拒绝使用摘要不匹配的内容");
+    check(file.open(QIODevice::Append) && file.write("changed") == 7,
+          "modify geometry");
+    file.close();
+    inspect(false);
+    check(file.resize(len), "restore content");
+    mark("还原文件重新验证，比较编号、平均值和最大值");
+    auto again = inspect(true);
+    check(again == baseline, "copy drift");
+    QFile report(dir + "/reopened.json");
+    check(report.open(QIODevice::WriteOnly) &&
+              report.write(QJsonDocument(again).toJson()) > 0,
+          "reopen report");
+    report.close();
+    mcp();
+    qInfo("E04G PASS independent process, %d labels, moved project, Save As, "
+          "missing, changed and restored BREP",
+          int(tags.size()));
+    qInfo("mesh_ui_e04_reopen PASS");
+    return;
+  }
   QFile geo(clip + ".geo");
   check(geo.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture");
   geo.write("SetFactory(\"OpenCASCADE\");\n");
@@ -388,44 +605,6 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     check(n > 0, "empty mesh");
     return n;
   };
-  auto mcp = [&] {
-    mark("从独立 MCP 进程核对当前网格工程、对象和版本");
-    QString error;
-    check(!action_mcp_bridge_->isChecked() && !allow_model_writes_->isChecked(),
-          "isolated tour");
-    check(start_mcp_bridge(0, &error), "MCP bridge " + error);
-    const auto cleanup = qScopeGuard([&] { stop_mcp_bridge(); });
-    auto revision = model_session_.revision();
-    button("caeExchange");
-    QPointer<QWidget> test = get("mcpTest");
-    button("mcpTest");
-    QElapsedTimer time;
-    time.start();
-    while (test && !test->isEnabled() && time.elapsed() < 17000)
-      wait(150);
-    check(test && test->isVisible() && test->isEnabled(), "MCP timeout");
-    auto report = test->window()->findChild<QLabel *>("caeMessage")->text();
-    qInfo().noquote() << report;
-    check(report.contains("MCP 只读自测通过") &&
-              report.endsWith(QString("版本 %1").arg(revision)) &&
-              !allow_model_writes_->isChecked() &&
-              model_session_.revision() == revision,
-          "MCP " + report);
-    wait(1250);
-    button("caeClose");
-  };
-  auto verify = [&](int scope) {
-    button("meshVerify");
-    combo("verifyScope", scope);
-    pick(10, 8, 10);
-    done();
-    button("verifyHighlight");
-    auto label = get("verifySummary");
-    check(label->property("tested").toInt() > 0 &&
-              label->property("errors").toInt() == 0,
-          "verify");
-    return label->property("tested").toInt();
-  };
   if (deviation) {
     mark("选择带孔部件，关闭其他形状与分析警告");
     check(verify(0) == count, "native verification");
@@ -500,6 +679,11 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, bool hole,
     wait(1050);
     check(hits() == tagged, "deviation set recall");
     button("verifyDismiss");
+    if (qEnvironmentVariableIsSet("GMP_E04_SAVE")) {
+      mark("另存带孔件工程，将原几何与验证集一起保存");
+      saveAs(dir + "/交付/Plate.gmp.yaml");
+      qInfo("E04G PASS saved mesh, CAD and verification set");
+    }
     mark("原文件发生变化，重新验证时禁用旧几何关联");
     QFile modified(path);
     const auto originalSize = modified.size();

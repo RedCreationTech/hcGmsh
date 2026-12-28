@@ -8885,6 +8885,9 @@ void MainWindow::upsert_mesh_item(const QString& path) {
       base.isEmpty() ? QString("mesh_%1").arg(root->childCount() + 1) : base;
   QVariantMap params =
       item ? item->data(0, PropertyEditor::kParamsRole).toMap() : QVariantMap();
+  // A regenerated mesh must earn its own geometry and membership bindings.
+  for (auto key : {"parent_brep", "parent_brep_sha256", "verification_sets", "sha256"})
+    params.remove(key);
   params.insert("path", path);
   params.insert("source", "gmsh");
   if (gmsh_panel_) {
@@ -22382,11 +22385,13 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_r10_contact", [this,dir]{run_cae_contract(dir,7);}, this});
   steps.append({"cae_p1c_steps", [this,dir]{run_cae_contract(dir,0);}, this});
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
-  steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, false, true); }, this});
-  steps.append({"mesh_ui_e04_deviation", [this, dir] { run_mesh_controls_contract(dir, true, true, true); }, this});
-  steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, true, true); }, this});
-  steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, false); }, this});
-  steps.append({"mesh_ui_p1b_free", [this, dir] { run_mesh_controls_contract(dir, true); }, this});
+  steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Seeds); }, this});
+  steps.append({"mesh_ui_e04_deviation", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Deviation); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E04_REOPEN"))
+    steps.append({"mesh_ui_e04_reopen", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Reopen); }, this});
+  steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quality); }, this});
+  steps.append({"mesh_ui_p1b_sweep", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Sweep); }, this});
+  steps.append({"mesh_ui_p1b_free", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Free); }, this});
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});

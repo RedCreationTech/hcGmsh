@@ -1614,8 +1614,12 @@ void GmshPanel::apply_gmsh_settings(const QVariantMap& settings) {
           .toString();
   if (!geometry_path.isEmpty() && auto_reload_geometry_ &&
       auto_reload_geometry_->isChecked() && QFileInfo::exists(geometry_path)) {
-    import_geometry(geometry_path,
-                    auto_mesh_on_import_ && auto_mesh_on_import_->isChecked());
+    // Restoring a project must not regenerate an existing mesh. Doing so
+    // overwrites its element labels and invalidates saved verification sets.
+    const bool restore_mesh =
+        QFileInfo(settings.value("output_path").toString()).isFile();
+    import_geometry(geometry_path, !restore_mesh && auto_mesh_on_import_ &&
+                                       auto_mesh_on_import_->isChecked());
   }
 
   if (entity_size_dim_) {
