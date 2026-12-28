@@ -1,0 +1,53 @@
+cae_ui_e05_folded_tie
+E05AE PASS reversed fold, two ridge segments, warp, local mismatch and wrong-side node blocked
+E05AE PASS displacement from both blocks at all three frames, multiplier excluded
+E05AE PASS disp_z, folded sets 7+6, union, half load and restore
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AE PASS 7 projected 6 shared 0 free, 39 equations, 16 guards, reopen and MCP
+cae_ui_e05_folded_tie PASS
+E05AE PASS stdio 2025-03-26 54 tools
+E05AE PASS axis on draw, edit and revolve
+E05AE PASS construction_line on draw and axis_entity_id on revolve
+E05AE PASS keep_changes_for advertises failure details and exact IDs
+E05AE PASS machining parent IDs advertised
+E05AE PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AE PASS pitch, flip_pitch, normal_to_path optional
+E05AE PASS optional shape Solid/Shell
+E05AE PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AE PASS mixed face groups and shell area advertised
+E05AE PASS optional allow_shell_split and shell_face_count
+E05AE PASS stdio face identity, effective section and change map advertised
+E05AE PASS stdio regeneration shell region list and migration map advertised
+E05AE PASS shell conflict rule advertised
+E05AE PASS reference axis, additional rotation and linked feature advertised
+E05AE PASS pure shell query, normal and projected directions advertised
+E05AE PASS curved shell reference samples, local axes and material_error advertised
+E05AE PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AE PASS three datum system types and defining axes advertised
+E05AE PASS optional material_probe accepts 1 to 32 triples on read only
+E05AE PASS shell datum link, system and varying reference axes advertised
+E05AE PASS face-level polar contacts and segment endpoints advertised
+E05AE PASS effective shell normal and original geometry advertised
+E05AE PASS orphan shell metadata advertised
+E05AE PASS M3D membrane metadata advertised
+E05AE PASS mixed surfaces and solids metadata advertised
+E05AE PASS section fields and source units advertised
+E05AE PASS composite shell metadata advertised
+E05AE PASS preintegration metadata advertised
+E05AE PASS nodal thickness metadata advertised
+E05AE PASS element thickness metadata advertised
+E05AE PASS ply-specific thickness metadata advertised
+E05AE PASS ply rotation metadata advertised
+E05AE PASS named orientation metadata advertised
+E05AE PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    0.59 sec
+E05AE PASS ridge weights 0.8/0.2, balanced interface work, full-load ridge Fz 27.58164113 N
+E05AE PASS 3 frames, 9 to 13 nodes, max displacement jump 1.0389e-21 m, interface forces and moments, Rz 78.9481151398 N
+E05AE PASS 16 solver guards, 18 common DOF equations, 21 projection equations
+E05AE PASS field ownership at 6 shared nodes and 4 promoted midpoints in all frames
+E05AE PASS bound frame 2, 7 unique vertices and XYZ displacement
+E05AE PASS shared frame 2, 6 unique vertices and XYZ displacement
+E05AE PASS both frame 2, 13 unique vertices and XYZ displacement
+E05AE PASS saved frame 1, 6 unique vertices and XYZ displacement

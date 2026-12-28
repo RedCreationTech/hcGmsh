@@ -439,6 +439,11 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     if (!layout.error.isEmpty())
       return false;
     if (weights.empty()) {
+      if (layout.tie_folds) {
+        layout.error =
+            QString("折面上的从面节点 %1 未落在主面上，请检查分区").arg(id);
+        return false;
+      }
       double best = std::numeric_limits<double>::infinity();
       Point target = p;
       bool ambiguous = false;
@@ -517,6 +522,116 @@ inline bool projectNodes(const Patch &main, const Point &shift,
   return true;
 }
 
+// Coincident piecewise-planar interfaces may use different subdivisions.
+// Require a single-valued footprint and equal coverage in each local plane.
+// Agreement at the secondary nodes alone would miss a ridge between nodes.
+inline bool matchFolded(const Patch &main, const Patch &secondary,
+                        const Point &axis, const std::map<size_t, Point> &xyz,
+                        const std::set<size_t> &surface,
+                        const std::map<size_t, int> &owner, double eps,
+                        MooseInputGenerator::Input::MixedOrder &layout) {
+  struct Plane {
+    Polygon vertices, footprint;
+    Point normal;
+    double area = 0, covered = 0;
+    size_t tag;
+  };
+  std::vector<Plane> primary, other;
+  auto collect = [&](const Patch &patch, std::vector<Plane> &planes,
+                     QString label) {
+    std::map<Edge, Point> adjacent;
+    for (const auto &face : patch.faces) {
+      const auto tag = face.corners.front();
+      Polygon vertices = polygon(face, xyz, axis, eps);
+      if (vertices.empty()) {
+        layout.error =
+            QString("%1节点 %2 附近面片退化或折回").arg(label).arg(tag);
+        return false;
+      }
+      const Point a = vertices.front();
+      const Point n = (vertices[1] - a).cross(vertices[2] - a).normalized();
+      Polygon outline;
+      for (auto v : vertices) {
+        if (std::abs(n.dot(v - a)) > eps) {
+          layout.error = QString("%1节点 %2 附近四边形翘曲，请沿折线切分")
+                             .arg(label)
+                             .arg(tag);
+          return false;
+        }
+        outline.push_back(v - axis * axis.dot(v));
+      }
+      const double area = polygonArea(outline);
+      for (const auto &prior : planes) {
+        if (overlap(outline, prior.footprint, axis, eps) >
+            std::min(area, prior.area) * 1.e-9) {
+          layout.error =
+              QString("%1节点 %2 附近面片重叠或折回").arg(label).arg(tag);
+          return false;
+        }
+      }
+      if (&patch == &main) {
+        for (size_t j = 0; j < face.corners.size(); ++j) {
+          const auto edge = std::minmax(
+              face.corners[j], face.corners[(j + 1) % face.corners.size()]);
+          auto [it, first] = adjacent.emplace(edge, n);
+          if (!first && it->second.cross(n).norm() > 1.e-10)
+            ++layout.tie_folds;
+        }
+      }
+      planes.push_back(
+          {std::move(vertices), std::move(outline), n, area, 0, tag});
+    }
+    return true;
+  };
+  if (!collect(main, primary, "主面") || !collect(secondary, other, "从面"))
+    return false;
+  for (auto &a : primary)
+    for (auto &b : other) {
+      const auto coplanar = [&](const Point &v) {
+        return std::abs(a.normal.dot(v - a.vertices.front())) <= eps;
+      };
+      if (!std::all_of(b.vertices.begin(), b.vertices.end(), coplanar))
+        continue;
+      double common = overlap(b.footprint, a.footprint, axis, eps);
+      a.covered += common;
+      b.covered += common;
+    }
+  for (const auto &p : primary)
+    if (std::abs(p.area - p.covered) > p.area * 1.e-9) {
+      layout.error = QString("主面节点 %1 附近折面未完全重合，请核对折线与间隙")
+                         .arg(p.tag);
+      return false;
+    }
+  for (const auto &p : other)
+    if (std::abs(p.area - p.covered) > p.area * 1.e-9) {
+      layout.error = QString("从面节点 %1 附近折面超出主面范围").arg(p.tag);
+      return false;
+    }
+  // Report a mismatched interface before testing the extensions of its
+  // planes. Otherwise a displaced ridge could point to an unrelated volume
+  // node on the other side of the model.
+  int side = 0;
+  for (const auto &p : primary)
+    for (auto [id, order] : owner) {
+      if (surface.count(id))
+        continue;
+      double d = p.normal.dot(xyz.at(id) - p.vertices.front());
+      int direction = (d > 0 ? 1 : -1) * (order == 1 ? 1 : -1);
+      if (!std::isfinite(d) || std::abs(d) <= eps ||
+          (side && direction != side)) {
+        layout.error = QString("节点 %1 未通过折面两侧实体分离检查").arg(id);
+        return false;
+      }
+      side = direction;
+    }
+  if (!side || !layout.tie_folds || !main.coveredBy(secondary, xyz, eps) ||
+      !secondary.coveredBy(main, xyz, eps)) {
+    layout.error = "折面边界不匹配，请检查断边或未连接的分区";
+    return false;
+  }
+  return true;
+}
+
 inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
                         const QVariantMap &options,
                         const std::map<size_t, int> &owner,
@@ -588,38 +703,71 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
     if (tag == secondaryTag)
       moved.insert(ids.begin(), ids.end());
   }
-  // The plane must separate the two volume families. Never tie through a
-  // solid or leave an unselected, coincident region free to interpenetrate.
-  int sign = gap == 0 ? 0 : (gap > 0 ? -1 : 1);
-  for (auto [id, order] : owner) {
-    double distance = normal.dot(xyz.at(id) - (order == 1 ? origin : second));
-    if (!std::isfinite(distance))
+  const bool folded =
+      std::any_of(surface.begin(), surface.end(), [&](size_t id) {
+        return std::abs(normal.dot(xyz.at(id) -
+                                   (moved.count(id) ? second : origin))) > eps;
+      });
+  if (folded) {
+    if (!nodal) {
+      layout.error = "折面绑定请选择节点到面，并确认两侧面片完全重合";
       return false;
-    if (surface.count(id)) {
-      if (std::abs(distance) > eps)
-        return false;
-    } else {
-      if (std::abs(distance) <= eps)
-        return false;
-      int direction = (distance > 0 ? 1 : -1) * (order == 1 ? 1 : -1);
-      if (sign && direction != sign)
-        return false;
-      sign = direction;
     }
+    // Fix both the local interpolation coordinates and the footprint axis
+    // across permutations and reversed windings of the main facets.
+    for (auto &face : main.faces) {
+      auto &c = face.corners;
+      std::rotate(c.begin(), std::min_element(c.begin(), c.end()), c.end());
+      if (c[1] > c.back())
+        std::reverse(c.begin() + 1, c.end());
+      face.nodes = c;
+    }
+    std::sort(main.faces.begin(), main.faces.end(),
+              [](const Facet &a, const Facet &b) { return a.corners < b.corners; });
+    const auto &first = main.faces.front().corners;
+    normal = (xyz.at(first[1]) - xyz.at(first[0]))
+                 .cross(xyz.at(first[2]) - xyz.at(first[0]));
+    if (!(normal.norm() > eps * eps))
+      return false;
+    normal.normalize();
+    if (!matchFolded(main, secondary, normal, xyz, surface, owner, eps, layout))
+      return false;
+    gap = 0;
+  } else {
+    // The plane must separate the two volume families. Never tie through a
+    // solid or leave an unselected, coincident region free to interpenetrate.
+    int sign = gap == 0 ? 0 : (gap > 0 ? -1 : 1);
+    for (auto [id, order] : owner) {
+      double distance = normal.dot(xyz.at(id) - (order == 1 ? origin : second));
+      if (!std::isfinite(distance))
+        return false;
+      if (surface.count(id)) {
+        if (std::abs(distance) > eps)
+          return false;
+      } else {
+        if (std::abs(distance) <= eps)
+          return false;
+        int direction = (distance > 0 ? 1 : -1) * (order == 1 ? 1 : -1);
+        if (sign && direction != sign)
+          return false;
+        sign = direction;
+      }
+    }
+    if (!sign)
+      return false;
   }
   const Point shift = gap * normal;
   for (auto id : moved)
     xyz.at(id) -= shift;
-  if (!sign)
-    return false;
   layout.tie_default_tolerance =
       (nodal ? .05 : .1) * main.lengthSum / main.facets;
   layout.tie_gap = std::abs(gap);
   std::map<size_t, Point> original;
   if (nodal) {
-    for (const auto &f : main.faces)
-      if (polygon(f, xyz, normal, eps).empty())
-        return false;
+    if (!folded)
+      for (const auto &f : main.faces)
+        if (polygon(f, xyz, normal, eps).empty())
+          return false;
     bool valid = false;
     double limit = options.value("tolerance", layout.tie_default_tolerance)
                        .toDouble(&valid);

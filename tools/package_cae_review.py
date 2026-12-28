@@ -245,6 +245,7 @@ VOLUMES = [
     ("p0-e05ab", "E05AB", "交叉切分界面与共享边中点", "区分共享节点、共享边中点和投影点，核验界面传力、显示组合并和跨帧复用。"),
     ("p0-e05ac", "E05AC", "全共享界面与混阶传力", "核对十三个共享节点、三帧支座反力和四面体节点力，半载复用显示组。"),
     ("p0-e05ad", "E05AD", "L 形主面共边投影与升阶编号", "区分共享、投影和未绑定节点，核对共边权重、三帧传力、显示组合并与半载复用。"),
+    ("p0-e05ae", "E05AE", "非共面折边绑定与界面传力", "四片主面与两片从面吻合，检查折线投影、传力、竖向位移和显示组。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -423,6 +424,7 @@ def build():
                   ROOT / "tests/verify_midside_tie.py", ROOT / "tests/fixtures/cae/midside-pressure.msh", ROOT / "tests/fixtures/cae/midside-all-shared.msh",
                   ROOT / "tests/verify_full_tie.py", ROOT / "tests/fixtures/cae/full-shared-pressure.msh",
                   ROOT / "tests/verify_notched_tie.py", ROOT / "tests/fixtures/cae/notched-pressure.msh",
+                  ROOT / "tests/verify_folded_tie.py", ROOT / "tests/fixtures/cae/folded-pressure.msh",
                   *(DOCS / "p0-e05z/keep" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   ROOT / "tests/verify_tied_pressure.py", ROOT / "tests/fixtures/cae/tied-pressure.msh",
                   ROOT / "tests/verify_linked_fields.py", DOCS / "p0-e06d/linked.gmp.yaml",

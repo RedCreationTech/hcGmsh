@@ -22530,6 +22530,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_midside_tie", [this, dir] { run_cae_contract(dir, 119); }, this});
     steps.append({"cae_ui_e05_full_tie", [this, dir] { run_cae_contract(dir, 120); }, this});
     steps.append({"cae_ui_e05_notched_tie", [this, dir] { run_cae_contract(dir, 121); }, this});
+    steps.append({"cae_ui_e05_folded_tie", [this, dir] { run_cae_contract(dir, 122); }, this});
   }
   if (!qEnvironmentVariableIsEmpty("GMP_E05_PARTIAL_SOLVER"))
     steps.append({"cae_ui_e05_partial_balance", [this, dir] { run_cae_contract(dir, 113); }, this});

@@ -190,7 +190,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "shared_tie",
                               "midside_tie",
                               "full_tie",
-                              "notched_tie"}[scenario],
+                              "notched_tie",
+                              "folded_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -222,7 +223,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 121   ? "E05AD"
+      qInfo().noquote() << (scenario == 122   ? "E05AE"
+                            : scenario == 121 ? "E05AD"
                             : scenario == 120 ? "E05AC"
                             : scenario == 119 ? "E05AB"
                             : scenario == 118 ? "E05AA"
@@ -399,8 +401,14 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool midsideTie = scenario == 119;
   const bool fullTie = scenario == 120;
   const bool notchedTie = scenario == 121;
-  const bool sharedTie = scenario == 118 || midsideTie || fullTie || notchedTie;
-  const int sharedCount = notchedTie ? 5 : fullTie ? 13 : midsideTie ? 6 : 4;
+  const bool foldedTie = scenario == 122;
+  const bool sharedTie =
+      scenario == 118 || midsideTie || fullTie || notchedTie || foldedTie;
+  const int sharedCount = foldedTie    ? 6
+                          : notchedTie ? 5
+                          : fullTie    ? 13
+                          : midsideTie ? 6
+                                       : 4;
   const int projectionCount = 13 - sharedCount - (notchedTie ? 2 : 0);
   const bool nodeTie = scenario == 116 || edgeTie || sharedTie;
   const bool partialTie = scenario == 113 || tieSets || (nodeTie && !sharedTie);
@@ -408,7 +416,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool mixed = scenario == 110 || tied;
   if (sharedTie) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (notchedTie   ? "notched-pressure.msh"
+    check(QFile::copy(src + (foldedTie    ? "folded-pressure.msh"
+                             : notchedTie ? "notched-pressure.msh"
                              : fullTie    ? "full-shared-pressure.msh"
                              : midsideTie ? "midside-pressure.msh"
                                           : "shared-pressure.msh"),
@@ -424,7 +433,61 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     check(surface.error.contains("节点到面"),
           "mortar warning " + surface.error);
     auto mapped = mixedOrderMesh(probe, {"Lower", "Upper"}, true);
-    if (notchedTie) {
+    auto variant = [&](QString name, QByteArray data) {
+      QFile file(dir + "/" + name + ".msh");
+      check(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(),
+            "write interface variant");
+      file.close();
+      PhysicalGroupManifest alt;
+      check(SpecimenMeshBuilder::parse_msh2_manifest(file.fileName(), &alt),
+            "variant manifest");
+      alt.mesh_path = file.fileName();
+      return mixedOrderMesh(alt, {"Lower", "Upper"}, true);
+    };
+    if (foldedTie) {
+      check(mapped.error.isEmpty() &&
+                mapped.tie_shared == QSet<quint64>{1, 2, 3, 4, 21, 22} &&
+                mapped.tie_shared_mids.isEmpty() &&
+                mapped.tie_seams == QSet<quint64>{12} &&
+                mapped.tie_bound == QSet<quint64>{9, 10, 12, 14, 25, 26, 28} &&
+                mapped.tie_free.isEmpty() && mapped.tie_folds == 2 &&
+                mapped.tie_gap == 0 && mapped.tie_weights.size() == 13 &&
+                mapped.tie_indices.value(44) == 51,
+            "folded mapping " + mapped.error);
+      const auto center = mapped.tie_weights.value(12);
+      check(std::abs(center.value(43) - .8) < 1e-12 &&
+                std::abs(center.value(3) - .2) < 1e-12,
+            "folded weights");
+      QFile source(mesh);
+      check(source.open(QIODevice::ReadOnly), "folded fixture");
+      auto bytes = source.readAll();
+      auto reordered = bytes;
+      reordered.replace("8 3 2 6 6 1 2 43 42", "8 3 2 6 6 3 22 44 43");
+      reordered.replace("17 3 2 6 6 43 44 22 3", "17 3 2 6 6 42 43 2 1");
+      auto permuted = variant("reversed", reordered);
+      check(permuted.error.isEmpty() && permuted.tie_folds == 2 &&
+                permuted.tie_weights == mapped.tie_weights,
+            "reversed fold " + permuted.error);
+      auto warped = bytes;
+      warped.replace("43 0.5 0.375 0.2", "43 0.5 0.375 0.25");
+      auto bad = variant("warped", warped);
+      check(bad.error.contains("节点 1 ") && bad.error.contains("翘曲"),
+            "warped fold " + bad.error);
+      auto shifted = bytes;
+      shifted.replace("0.375 0.2\n", "0.375 0.25\n");
+      shifted.replace("0.375 0\n", "0.375 0.05\n");
+      auto mismatch = variant("mismatch", shifted);
+      check(mismatch.error.contains("未完全重合"),
+            "shifted crease " + mismatch.error);
+      auto crossing = bytes;
+      crossing.replace("11 0 0 0.5", "11 0 0 -0.5");
+      auto wrong = variant("wrongside", crossing);
+      check(wrong.error.contains("节点 11 ") &&
+                wrong.error.contains("分离检查"),
+            "wrong side " + wrong.error);
+      qInfo("E05AE PASS reversed fold, two ridge segments, warp, local "
+            "mismatch and wrong-side node blocked");
+    } else if (notchedTie) {
       check(mapped.error.isEmpty() &&
                 mapped.tie_shared == QSet<quint64>{1, 4, 10, 21, 26} &&
                 mapped.tie_shared_mids == QSet<quint64>{10, 26} &&
@@ -442,18 +505,6 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       QFile source(mesh);
       check(source.open(QIODevice::ReadOnly), "notched fixture");
       auto bytes = source.readAll();
-      auto variant = [&](QString name, QByteArray data) {
-        QFile file(dir + "/" + name + ".msh");
-        check(file.open(QIODevice::WriteOnly) &&
-                  file.write(data) == data.size(),
-              "write notch variant");
-        file.close();
-        PhysicalGroupManifest alt;
-        check(SpecimenMeshBuilder::parse_msh2_manifest(file.fileName(), &alt),
-              "variant manifest");
-        alt.mesh_path = file.fileName();
-        return mixedOrderMesh(alt, {"Lower", "Upper"}, true);
-      };
       auto reversed = bytes;
       reversed.replace("8 3 2 6 6 1 41 42 10", "8 3 2 6 6 10 42 43 4");
       reversed.replace("14 3 2 6 6 10 42 43 4", "14 3 2 6 6 1 41 42 10");
@@ -517,7 +568,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
             "all-shared fan " + fan.error);
       qInfo("E05AB PASS 6 common including 10 and 26, center projected on "
             "split, 13 shared in tetrahedral fan with zero ties");
-    } else if (!notchedTie)
+    } else if (!notchedTie && !foldedTie)
       qInfo("E05AA PASS shared corners 1 4 21 22 excluded from 9 projections, "
             "incomplete interface blocked");
   } else if (partialTie) {
@@ -20398,9 +20449,10 @@ $EndElements
           button("caeContinue");
           check(message().contains("交换"), "wrong order " + message());
           wait(1300);
-          mark(notchedTie ? "交换主从面，下部 L 形区域作为主面"
-               : fullTie  ? "交换主从面，让下部四面体表面作主面"
-                          : "交换主从面，让较粗的一阶面作主面");
+          mark(foldedTie    ? "交换主从面，选下部四片折面作主面"
+               : notchedTie ? "交换主从面，下部 L 形区域作为主面"
+               : fullTie    ? "交换主从面，让下部四面体表面作主面"
+                            : "交换主从面，让较粗的一阶面作主面");
           button("caeSwap");
           check(sharedTie    ? message().contains("共享节点")
                 : nodeTie    ? message().contains("轮廓")
@@ -20411,7 +20463,8 @@ $EndElements
                              : message().contains("重合面已匹配"),
                 "match " + message());
           wait(1400);
-          mark(notchedTie   ? "选择节点到面，按默认位置容差检查"
+          mark(foldedTie    ? "选择节点到面，检查两侧折线是否吻合"
+               : notchedTie ? "选择节点到面，按默认位置容差检查"
                : fullTie    ? "选择节点到面，检查全共享界面"
                : midsideTie ? "选择节点到面，排除所有共享节点"
                : sharedTie  ? "选择节点到面，排除共享角点"
@@ -20478,23 +20531,29 @@ $EndElements
             click(tab, tab->tabRect(0).center());
             check(info->text().isEmpty(), "clear full preview");
           } else if (sharedTie) {
-            mark(midsideTie ? "七个投影节点，四个共享角点和两个共享边中点"
-                            : "检查九个投影节点，四个共享角点");
-            check(message().contains(
-                      QString("%1 个投影节点").arg(projectionCount)) &&
-                      (!midsideTie || message().contains("共享边中点 2")) &&
-                      message().contains("共享角点 4"),
-                  message());
+            mark(foldedTie    ? "折边分两段，七个投影点中有一个共边点"
+                 : midsideTie ? "七个投影节点，四个共享角点和两个共享边中点"
+                              : "检查九个投影节点，四个共享角点");
+            check(
+                message().contains(
+                    QString("%1 个投影节点").arg(projectionCount)) &&
+                    (!midsideTie || message().contains("共享边中点 2")) &&
+                    (!foldedTie || (message().contains("折边 2 段") &&
+                                    message().contains("共边投影 1"))) &&
+                    message().contains(foldedTie ? "共享角点 6" : "共享角点 4"),
+                message());
             wait(1500);
             auto tab =
                 qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
             click(tab, tab->tabRect(1).center());
             auto info = qobject_cast<QLabel *>(get("caeGap"));
-            mark(midsideTie ? "蓝色显示六个共享节点，未绑定组为空"
-                            : "蓝色显示共享角点，未绑定组为空");
+            mark(foldedTie    ? "蓝色查看六个共享角点，未绑定组为空"
+                 : midsideTie ? "蓝色显示六个共享节点，未绑定组为空"
+                              : "蓝色显示共享角点，未绑定组为空");
             button("caeSharedNodes");
-            check(info->text().contains(midsideTie ? "1、4、10、21、22、26"
-                                                   : "1、4、21、22") &&
+            check(info->text().contains(foldedTie    ? "1、2、3、4、21、22"
+                                        : midsideTie ? "1、4、10、21、22、26"
+                                                     : "1、4、21、22") &&
                       !get("caeUntiedNodes")->isEnabled(),
                   info->text());
             wait(1600);
@@ -20505,12 +20564,14 @@ $EndElements
                     info->text());
               wait(1900);
             }
-            mark(midsideTie ? "绿色只显示另外七个投影节点"
-                            : "绿色只显示另外九个投影节点");
+            mark(foldedTie    ? "绿色查看七个投影点，十二号在折线上"
+                 : midsideTie ? "绿色只显示另外七个投影节点"
+                              : "绿色只显示另外九个投影节点");
             button("caeTiedNodes");
             check(info->text().contains(
-                      midsideTie ? "2、3、9、12、14、25、28"
-                                 : "2、3、9、10、12、14、25、26、28"),
+                      foldedTie ? "9、10、12、14、25、26、28（其中共边投影 12）"
+                      : midsideTie ? "2、3、9、12、14、25、28"
+                                   : "2、3、9、10、12、14、25、26、28"),
                   info->text());
             wait(1600);
             click(tab, tab->tabRect(0).center());
@@ -20694,7 +20755,7 @@ $EndElements
         }
         auto deck = preview_input();
         if (sharedTie) {
-          const int guardCount = notchedTie ? 14 : 13;
+          const int guardCount = foldedTie ? 16 : notchedTie ? 14 : 13;
           check(
               deck.errors.isEmpty() &&
                   deck.text.count("[Constraints/gmp_continuity_") ==
@@ -20862,7 +20923,8 @@ $EndElements
         if (sharedTie)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
-                    .contains(notchedTie   ? "共边投影 1"
+                    .contains(foldedTie    ? "折边 2 段"
+                              : notchedTie ? "共边投影 1"
                               : fullTie    ? "13 个节点全部共享"
                               : midsideTie ? "共享边中点 2"
                                            : "共享角点 4"),
@@ -20935,7 +20997,8 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - expected) < 1e-15,
                     "mixed Z displacement");
             }
-            const double qRef = notchedTie   ? 4.83147690180e-9
+            const double qRef = foldedTie    ? 3.07108503156e-9
+                                : notchedTie ? 4.83147690180e-9
                                 : fullTie    ? 3.20526546592e-9
                                 : midsideTie ? 3.14512566527e-9
                                 : sharedTie  ? 3.05926303993e-9
@@ -20943,7 +21006,8 @@ $EndElements
                                 : nodeTie    ? 9.64530468782e-9
                                 : partialTie ? 1.48289341523e-8
                                              : 3.059263e-9;
-            const double fRef = notchedTie   ? 2.80757005071e-9
+            const double fRef = foldedTie    ? 1.53445942204e-9
+                                : notchedTie ? 2.80757005071e-9
                                 : fullTie    ? 1.36077280143e-9
                                 : midsideTie ? 1.34113163721e-9
                                 : sharedTie  ? 1.26494552039e-9
@@ -20960,7 +21024,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                notchedTie   ? "E05AD"
+                foldedTie    ? "E05AE"
+                : notchedTie ? "E05AD"
                 : fullTie    ? "E05AC"
                 : midsideTie ? "E05AB"
                 : sharedTie  ? "E05AA"
@@ -20986,6 +21051,17 @@ $EndElements
           plot("二阶曲面竖向反力约四十四牛", "support_z");
           plot("一阶平面竖向反力也约四十四牛", "support_z_f");
           plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
+        }
+        if (foldedTie) {
+          mark("主变量选择上部折面的竖向位移");
+          auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
+          int z = primary->findData("P:disp_z");
+          check(z >= 0, "upper vertical displacement");
+          primary->setCurrentIndex(z);
+          primary->activated(z);
+          wait(1500);
+          check(primary->currentData() == "P:disp_z",
+                "vertical displacement selected");
         }
         if (tieSets || sharedTie) {
           auto chooseList = [&](QString id, QString name) {
@@ -21024,7 +21100,13 @@ $EndElements
             for (int i = 0; i < expected; ++i) {
               double x[3];
               grid->GetPoint(i, x);
-              if (notchedTie) {
+              if (foldedTie) {
+                bool corner = (x[0] == 0 || x[0] == .5 || x[0] == 1) &&
+                              (x[1] == 0 || x[1] == 1);
+                check(std::abs(x[2] - .4 * std::min(x[0], 1 - x[0])) < 1.e-7 &&
+                          (expected == 13 || corner == (expected == 6)),
+                      name + " folded coordinates");
+              } else if (notchedTie) {
                 bool free = x[0] > .625 && x[1] > .5;
                 bool common = x[0] == 0 || (x[0] == 1 && !free);
                 bool included = expected == 13 || (expected == 11 && !free) ||
@@ -21094,7 +21176,8 @@ $EndElements
               mark("只显示十三个共享节点，核对满载位移");
             else {
               highlight(projectionCount);
-              mark(notchedTie   ? "替换为六个绑定节点"
+              mark(foldedTie    ? "替换为七个投影点，查看折线上的位移"
+                   : notchedTie ? "替换为六个绑定节点"
                    : midsideTie ? "替换为七个投影节点"
                                 : "替换为九个绑定节点");
               button("resultGroupOp0");
@@ -21107,7 +21190,8 @@ $EndElements
                 button("resultGroupOp0");
                 sample("free", 2);
               }
-              mark(notchedTie   ? "只显示五个共享节点"
+              mark(foldedTie    ? "只看六个共享角点"
+                   : notchedTie ? "只显示五个共享节点"
                    : midsideTie ? "只看六个共享节点，核对位移"
                                 : "只看四个共享角点，核对位移");
             }
@@ -21159,7 +21243,8 @@ $EndElements
             }
             sample("both", 13);
           }
-          mark(notchedTie   ? "切到半载，重新调用五个共享节点"
+          mark(foldedTie    ? "切到半载，重新调用六个共享角点"
+               : notchedTie ? "切到半载，重新调用五个共享节点"
                : fullTie    ? "切到半载，重新调用十三个共享节点"
                : midsideTie ? "切到半载，重新调用六个共享节点"
                : sharedTie  ? "切到半载，重新调用共享角点"
@@ -21177,7 +21262,10 @@ $EndElements
           check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
                 "restore all");
           button("resultGroupDismiss");
-          if (notchedTie)
+          if (foldedTie)
+            qInfo("E05AE PASS disp_z, folded sets 7+6, union, half load and "
+                  "restore");
+          else if (notchedTie)
             qInfo("E05AD PASS display 6/2/5, union 11/13 and half load recall");
           else if (fullTie)
             qInfo("E05AC PASS only shared, 13 full and half load vertices and "
@@ -21219,6 +21307,12 @@ $EndElements
                 "MCP tie data");
           if (sharedTie) {
             check(!bond.contains("tolerance"), "shared MCP default");
+            if (foldedTie) {
+              qInfo("E05AE PASS 7 projected 6 shared 0 free, 39 equations, 16 "
+                    "guards, reopen and MCP");
+              qInfo("cae_ui_e05_folded_tie PASS");
+              return;
+            }
             if (notchedTie) {
               qInfo("E05AD PASS 6 projected 5 shared 2 free, 33 equations, 14 "
                     "guards, reopen and MCP");

@@ -1,4 +1,4 @@
-"""E05AA–E05AD verify common-node continuity, interface work and displayed node sets."""
+"""E05AA–E05AE verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,12 +8,12 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False, full=False, notched=False):
-    label = "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
-    fixture = ("notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
+def check(folder, split=False, full=False, notched=False, folded=False):
+    label = "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
+    fixture = ("folded-pressure.msh" if folded else "notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
                "midside-pressure.msh" if split else "shared-pressure.msh")
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
-           label=label, shared=True, split=split, full=full, notched=notched)
+           label=label, shared=True, split=split, full=full, notched=notched, folded=folded)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -36,7 +36,13 @@ def check(folder, split=False, full=False, notched=False):
         if split:
             mid = common & set(top[:, 8:12].flatten())
             np.testing.assert_array_equal(sorted(xyz[list(mid)].tolist()), [[0,.5,0], [1,.5,0]])
-        counts = (5, 6, 0) if notched else (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2)
+        counts = ((6, 7, 4) if folded else (5, 6, 0) if notched else
+                  (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2))
+        if folded:
+            np.testing.assert_array_equal(sorted(xyz[list(reused), :2].tolist()),
+                                          [[x, y] for x in (.25, .75) for y in (0, 1)])
+            if reused - projected or "gmp_adjust" in deck:
+                raise ValueError("Promotion changed the original shared set or the fold")
         if (len(common), len(projected), len(reused)) != counts:
             raise ValueError("Unexpected original and promoted shared nodes")
         sets = {name: set(db[f"node_ns{i}"][:] - 1)
@@ -108,13 +114,17 @@ def check(folder, split=False, full=False, notched=False):
             samples = list(csv.DictReader(stream))
         if set(r["selection"] for r in samples) != set(expected):
             raise ValueError("Unexpected selection history")
+        # vtkPoints in these display groups stores single-precision geometry.
+        # Compare the transmitted coordinates at that precision, leaving the
+        # Exodus interpolation and all displacement checks at full precision.
+        display_xyz = xyz.astype(np.float32).astype(np.float64) if folded else xyz
         for stage, (frame, nodes) in expected.items():
             remaining = set(nodes)
             for r in (row for row in samples if row["selection"] == stage):
                 if int(r["frame"]) != frame:
                     raise ValueError("Display group lost the active frame")
                 pos = [float(r[k]) for k in "xyz"]
-                index, = [i for i in remaining if np.max(abs(xyz[i] - pos)) < 1.e-10]
+                index, = [i for i in remaining if np.max(abs(display_xyz[i] - pos)) < 1.e-10]
                 remaining.remove(index)
                 np.testing.assert_allclose([float(r["u"+k]) for k in "xyz"], q[frame, index],
                                            rtol=1.e-6, atol=1.e-15)

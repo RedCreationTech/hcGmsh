@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
-           edge=False, keep=False, shared=False, split=False, full=False, notched=False):
+           edge=False, keep=False, shared=False, split=False, full=False, notched=False, folded=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if shared:
-        common_count = 5 if notched else 13 if full else 6 if split else 4
+        common_count = 5 if notched else 13 if full else 6 if split or folded else 4
         active_count = 11 if notched else 13
         if (deck.count("type = LinearNodalConstraint") != 3*active_count or
                 deck.count("formulation = kinematic") != 3*active_count or
@@ -64,6 +64,18 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 raise ValueError("Inverted tetrahedron")
             np.testing.assert_allclose(volumes.sum(), 1., rtol=0, atol=1.e-12)
             gradients = np.linalg.inv(affine)[:, 1:, :]
+        elif folded:
+            cells = ds["connect2"][:] - 1
+            primary = np.unique(cells[:, 4:8])
+            base = np.unique(cells[:, :4])
+            if cells.shape != (4, 20) or len(primary) != 9 or len(base) != 9:
+                raise ValueError("Expected four promoted cells under the ridge")
+            np.testing.assert_allclose(xyz[base, 2], -1, rtol=0, atol=1.e-12)
+            for nodes in (primary, secondary):
+                x, y, z = xyz[nodes].T
+                np.testing.assert_allclose(z, .4*np.minimum(x, 1-x), rtol=0, atol=1.e-12)
+            np.testing.assert_array_equal(sorted(xyz[primary, :2].tolist()),
+                                          [[a,b] for a in (0,.5,1) for b in (0,.375,1)])
         elif notched:
             cells = ds["connect2"][:] - 1
             primary = np.unique(cells[:, 4:8])
@@ -111,6 +123,19 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
         if full:
             weights = np.eye(len(primary))
+        elif folded:
+            # Use the separate affine charts on each slope and unequal
+            # y intervals, independent of GMP's 3D inverse mapping.
+            xm, ym = xyz[primary, :2].T
+            hats = {0.: np.maximum(0, 1-y/.375), 1.: np.maximum(0, (y-.375)/.625)}
+            hats[.375] = 1-hats[0.]-hats[1.]
+            weights = np.column_stack([hats[v] for v in ym]) * np.maximum(
+                0, 1-2*abs(x[:, None]-xm))
+            np.testing.assert_allclose(weights.sum(axis=1), 1, rtol=0, atol=1.e-12)
+            ridge, = np.where((x == .5) & (y == .5))[0]
+            np.testing.assert_allclose(weights[ridge], np.where(
+                xm == .5, np.select([ym == .375, ym == 1], [.8, .2], 0.), 0.),
+                atol=1.e-12, rtol=0)
         elif notched:
             # Tensor-product hat functions on the unequal intervals [0,5/8,1].
             # No element search or dependence on the order of main facets.
@@ -185,6 +210,14 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             np.testing.assert_allclose(upper_r[loaded], external[loaded], atol=1e-6, rtol=0)
             # Virtual work requires a transposed interpolation operator on forces.
             np.testing.assert_allclose(lower_r[primary] + weights.T @ upper_r[secondary], 0, atol=1e-6)
+            if folded and frame:
+                # Compare work across the two faces; a balanced resultant
+                # alone cannot detect a misplaced load on the crease.
+                work = np.sum(upper_r[secondary]*upper_u[secondary])
+                if abs(work) < 1.e-12 or abs(upper_r[secondary[ridge], 2]) < 1.e-6:
+                    raise ValueError("No force transmitted along the ridge")
+                np.testing.assert_allclose(work, -np.sum(lower_r[primary]*lower_u[primary]),
+                                           rtol=1.e-8, atol=1.e-16)
             reaction = [float(row["Fixed_reaction_"+k]) for k in "xyz"]
             np.testing.assert_allclose(reaction, [0, 0, p], atol=1e-6, rtol=0)
             np.testing.assert_allclose(lower_r[base].sum(axis=0), reaction, atol=1e-6, rtol=0)
@@ -198,6 +231,9 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 raise ValueError("Missing moment from retained offset")
         if full:
             print(f"{label} PASS 36 positive tetrahedra, unit volume, 26 nodal forces in 3 frames")
+        if folded:
+            print(f"{label} PASS ridge weights 0.8/0.2, balanced interface work, "
+                  f"full-load ridge Fz {upper_r[secondary[ridge],2]:.10g} N")
         if edge:
             print(f"{label} PASS offset couple {couple[1]:.10g} N m")
     if notched:

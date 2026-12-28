@@ -35,10 +35,20 @@ struct TiePosition {
       error = "位置容差或初始调整已变更，请重新计算节点投影";
       return;
     }
+    if (layout.tie_folds &&
+        (layout.tie_folds < 0 || !nodal || gap != 0 || layout.tie_edge_nodes ||
+         !layout.tie_free.isEmpty() || !layout.tie_transform.isEmpty())) {
+      error = "折面绑定仅支持完全重合的节点到面投影";
+      return;
+    }
     summary = QString("初始间隙 %1 · 位置容差 %2").arg(gap).arg(limit);
     if (nodal)
       summary.prepend(
           QString("节点到面 · %1 个投影节点 · ").arg(layout.tie_nodes));
+    const auto foldSummary =
+        layout.tie_folds ? QString(" · 折边 %1 段").arg(layout.tie_folds)
+                         : QString();
+    summary += foldSummary;
     if (!layout.tie_seams.isEmpty()) {
       if (!nodal || !layout.tie_bound.contains(layout.tie_seams) ||
           layout.tie_free.intersects(layout.tie_seams)) {
@@ -77,7 +87,8 @@ struct TiePosition {
                 .arg(layout.tie_shared.size())
                 .arg(layout.tie_shared.size() - layout.tie_shared_mids.size())
                 .arg(layout.tie_shared_mids.size())
-                .arg(limit);
+                .arg(limit) +
+            foldSummary;
         return;
       }
       summary +=

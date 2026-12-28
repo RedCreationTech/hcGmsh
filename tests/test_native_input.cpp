@@ -1038,6 +1038,16 @@ int main(int argc, char** argv) {
           auto onEdge = InputWorkflow::preview(seam, {}, {});
           CHECK(onEdge.errors.empty() &&
                 onEdge.generated.generation_report.contains("共边投影 1"));
+          seam.mixed_order.tie_folds = 2;
+          auto fold = InputWorkflow::preview(seam, onEdge.text, {});
+          CHECK(fold.errors.empty() &&
+                fold.generated.generation_report.contains("折边 2 段") &&
+                fold.text.count("type = LinearNodalConstraint") == 3);
+          seam.mixed_order.tie_gap = .01;
+          CHECK(InputWorkflow::preview(seam, {}, {})
+                    .errors.join("")
+                    .contains("完全重合"));
+          seam.mixed_order.tie_gap = 0;
           seam.mixed_order.tie_seams = {5};
           CHECK(InputWorkflow::preview(seam, {}, {})
                     .errors.join("")

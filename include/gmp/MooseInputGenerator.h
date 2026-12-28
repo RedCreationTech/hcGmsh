@@ -38,7 +38,7 @@ class MooseInputGenerator {
       QMap<int, QStringList> blocks;
       QMap<QString, QSet<int>> sides;
       QMap<QString, QStringList> linear_corners;
-      // Main, secondary. Populated only for verified parallel MSH faces.
+      // Main, secondary. Populated only for verified MSH interfaces.
       QStringList tie;
       double tie_gap = 0, tie_default_tolerance = 0;
       int tie_nodes = 0, tie_edge_nodes = 0;
@@ -51,6 +51,8 @@ class MooseInputGenerator {
       QSet<quint64> tie_shared_mids;
       // Secondary nodes whose projection is supported by multiple main facets.
       QSet<quint64> tie_seams;
+      // Main edges joining non-coplanar facets of a matched folded interface.
+      int tie_folds = 0;
       QString tie_shared_selector;
       double tie_nearest_free = 0;
       QString tie_selector; // Covered facets, or secondary nodes for nodal ties.
