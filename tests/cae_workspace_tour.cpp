@@ -22063,6 +22063,16 @@ $EndElements
     check(!link->isChecked() &&
               (originalPose - angle(peerView)).length() < 1e-5,
           "cancel link");
+    // Linking preserves initial offsets. For this equal-pose comparison,
+    // explicitly align the two views after the independent orbit above.
+    check((angle(viewer_) - angle(peerView)).length() > 1e-3, "independent orbit");
+    for (auto target : {activeTitle, peerTitle}) {
+      triggerView("customView6");
+      click(target, target->rect().center());
+    }
+    // Auto-fit can choose different scales for the two viewport widths.
+    cameraOf(peerView)->SetParallelScale(cameraOf(viewer_)->GetParallelScale());
+    check((angle(viewer_) - angle(peerView)).length() < 1e-5, "equal start views");
     mark("全选联动选项，旋转并缩放，核对两份模型的相机");
     triggerView("linkManager");
     toggleOption("linkEnabled");
@@ -22072,7 +22082,10 @@ $EndElements
     button("linkAll");
     button("linkOK");
     viewer_->orbit_camera(12, 6, 1.12);
-    wait();
+    wait(460);
+    qInfo("R26 camera link=%d angle delta=%g parallel scale=%g/%g",
+          int(link->isChecked()), (angle(viewer_) - angle(peerView)).length(),
+          cameraOf(viewer_)->GetParallelScale(), cameraOf(peerView)->GetParallelScale());
     check(link->isChecked() &&
               (angle(viewer_) - angle(peerView)).length() < 1e-5 &&
               qAbs(cameraOf(peerView)->GetParallelScale() -
@@ -22285,8 +22298,11 @@ $EndElements
           "source after reopen");
     button("caeModels");
     button("modelCompare");
-    select("caseField", 2);
+    auto displacement = qobject_cast<QComboBox *>(get("caseField"))->findText("ux_right");
+    check(displacement >= 0, "missing common displacement field");
+    select("caseField", displacement);
     input("caseUnit", "m");
+    input("caseUnitB", "m");
     button("compareNow");
     wait(1500);
     check(table()->rowCount() == 2 &&

@@ -20,6 +20,8 @@
 #include <vtkScalarBarActor.h>
 #include <vtkActor.h>
 #include <vtkCamera.h>
+#include <vtkMath.h>
+#include <array>
 #include <vtkCell.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -58,7 +60,8 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
-  const bool oblique = mode == NativeTour::ObliquePreview;
+  const bool linkedViews = mode == NativeTour::LinkedViews;
+  const bool oblique = linkedViews || mode == NativeTour::ObliquePreview;
   const bool directions = mode == NativeTour::RevolutionPreview;
   const bool lineage = mode == NativeTour::CellHistory;
   const bool branches = mode == NativeTour::SharedFailures;
@@ -121,7 +124,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -259,6 +262,201 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         const auto body = write(turn, args);
         const auto fid = body["feature_id"].toString();
         check(body["axial_travel"] == 11.25 && body["axis_entity_id"] == 1, "oblique receipt");
+        if (linkedViews) {
+          auto settle = [&] {
+            QEventLoop loop;
+            QTimer::singleShot(180, &loop, &QEventLoop::quit);
+            loop.exec();
+          };
+          auto command = [&](QString id) {
+            auto action = findChild<QAction *>(id);
+            check(action && action->isEnabled(), "missing " + id);
+            action->trigger();
+            settle();
+          };
+          auto pane = [&](int number) -> VtkViewer * {
+            if (capture_viewports_()["active_side"].toInt() == number - 1)
+              return viewer_;
+            for (auto p : findChildren<QWidget *>("caePeerPane"))
+              if (p->property("viewportNumber").toInt() == number)
+                return p->findChild<VtkViewer *>("caePeerViewer");
+            throw std::runtime_error("missing viewport");
+          };
+          auto camera = [&](int i) { return pane(i)->renderer_->GetActiveCamera(); };
+          auto indicators = [&] {
+            QSet<int> ids;
+            for (auto icon : findChildren<QLabel *>("viewportLinkIndicator"))
+              if (icon->isVisible())
+                ids.insert(icon->parentWidget()->property("viewportNumber").toInt());
+            return ids;
+          };
+          using Snapshot = std::array<vtkSmartPointer<vtkCamera>, 3>;
+          auto snapshot = [&] {
+            Snapshot result;
+            for (int i = 1; i <= 3; ++i) {
+              result[i-1] = vtkSmartPointer<vtkCamera>::New();
+              result[i-1]->DeepCopy(camera(i));
+            }
+            return result;
+          };
+          auto verifyViews = [&](const Snapshot &expected) {
+            double error = 0;
+            for (int i = 1; i <= 3; ++i) {
+              auto a = camera(i);
+              vtkCamera *b = expected[i-1];
+              auto diff = [&](double x, double y) { error = qMax(error, qAbs(x-y)); };
+              for (int j = 0; j < 3; ++j) {
+                diff(a->GetPosition()[j], b->GetPosition()[j]);
+                diff(a->GetViewUp()[j], b->GetViewUp()[j]);
+                diff(a->GetFocalPoint()[j], b->GetFocalPoint()[j]);
+              }
+              diff(a->GetParallelScale(), b->GetParallelScale());
+              diff(a->GetViewAngle(), b->GetViewAngle());
+              diff(a->GetParallelProjection(), b->GetParallelProjection());
+              check(error < 1.e-8, QString("view %1 drift %2").arg(i).arg(error));
+            }
+          };
+          auto orbit = [&](double az, double el, double zoom, QSet<int> ids) {
+            auto expected = snapshot();
+            for (int i : ids) {
+              auto c = expected[i-1];
+              c->Azimuth(az);
+              c->Elevation(el);
+              c->Zoom(zoom);
+              c->OrthogonalizeViewUp();
+            }
+            viewer_->orbit_camera(az, el, zoom);
+            settle();
+            verifyViews(expected);
+          };
+          auto toggleMember = [&] {
+            command("linkManager");
+            QDialog *manager = nullptr;
+            for (auto window : findChildren<QDialog *>())
+              if (window->isVisible() && window->findChild<QCheckBox *>("linkSecond"))
+                manager = window;
+            check(manager, "missing visible link manager");
+            auto button = manager->findChild<QCheckBox *>("linkSecond");
+            auto ok = manager->findChild<QPushButton *>("linkOK");
+            check(button->isVisible() && ok && ok->isVisible(), "hidden link controls");
+            button->click();
+            hold(1400);
+            ok->click();
+            settle();
+          };
+          const auto revision = call("cae_session_get", {}).value("model_revision");
+          const auto mesh = viewer_->current_file();
+          check(QFileInfo(mesh).isFile(), "MCP mesh");
+          hold(3200);
+          mark("垂直平铺三个视口，分别设置观察方向与缩放");
+          viewer_->renderer_->GetActiveCamera()->ParallelProjectionOn();
+          viewer_->renderer_->ResetCamera();
+          // Leave room for the horizontal pan when the full canvas is
+          // split into three narrow tiles.
+          viewer_->orbit_camera(0., 0., .52);
+          command("viewportCreate");
+          viewer_->orbit_camera(60, 8, 1.12);
+          command("viewportCreate");
+          viewer_->orbit_camera(55, -22, .86);
+          settle();
+          check(pane(3) == viewer_ && indicators().isEmpty() &&
+                camera(1)->GetParallelScale() != camera(2)->GetParallelScale() &&
+                camera(2)->GetParallelScale() != camera(3)->GetParallelScale(), "distinct views");
+          hold(3200);
+          const QSet<int> all{1,2,3}, pair{1,3};
+          mark("开启联动，三个红色链环出现，原视角不变");
+          auto initial = snapshot();
+          command("linkViewports");
+          check(indicators() == all, "link indicators");
+          verifyViews(initial);
+          hold(3200);
+          mark("从第三视口旋转并放大，保留原来的角度差");
+          orbit(24, 14, 1.1, all);
+          hold(3200);
+          mark("向屏幕左侧平移，对照三个视口的投影位置");
+          // Measure the original focal point in display pixels, independent
+          // of the camera frame conversion used by the application.
+          auto original = snapshot();
+          auto c = camera(3);
+          double right[3];
+          vtkMath::Cross(c->GetDirectionOfProjection(), c->GetViewUp(), right);
+          double eye[3], focal[3];
+          for (int j = 0; j < 3; ++j) {
+            double d = right[j] * .16 * c->GetParallelScale();
+            eye[j] = c->GetPosition()[j] + d;
+            focal[j] = c->GetFocalPoint()[j] + d;
+          }
+          c->SetPosition(eye);
+          c->SetFocalPoint(focal);
+          viewer_->render_window_->Render();
+          settle();
+          for (int i = 1; i <= 3; ++i) {
+            auto r = pane(i)->renderer_;
+            auto p = original[i-1]->GetFocalPoint();
+            r->SetWorldPoint(p[0], p[1], p[2], 1.);
+            r->WorldToDisplay();
+            auto size = r->GetSize();
+            double dx = (r->GetDisplayPoint()[0] - size[0]*.5)/size[1];
+            double dy = (r->GetDisplayPoint()[1] - size[1]*.5)/size[1];
+            qInfo("E07AS PASS pane %d screen shift %g %g", i, dx, dy);
+            check(qAbs(dx+.08) < 1.e-8 && qAbs(dy) < 1.e-8, "pan mismatch");
+          }
+          hold(3200);
+          mark("管理器取消视口二，保留另外两个链环");
+          auto prior = snapshot();
+          toggleMember();
+          verifyViews(prior);
+          check(indicators() == pair, "excluded indicator");
+          hold(2400);
+          mark("旋转第三视口，第二视口保持静止");
+          orbit(-34, -9, .91, pair);
+          hold(3100);
+          mark("切到独立的第二视口，只调整它的观察方向");
+          prior = snapshot();
+          command("selectViewport2");
+          check(pane(2) == viewer_, "switch independent");
+          verifyViews(prior);
+          orbit(31, 16, 1.05, {2});
+          hold(3100);
+          mark("重新加入第二视口，保持各自的相机位置");
+          prior = snapshot();
+          toggleMember();
+          check(indicators() == all, "rejoin indicator");
+          verifyViews(prior);
+          hold(2350);
+          mark("切到第一视口，连续反向转动并缩放");
+          prior = snapshot();
+          command("selectViewport1");
+          verifyViews(prior);
+          check(pane(1) == viewer_, "switch linked");
+          for (int n = 0; n < 6; ++n)
+            orbit(n < 3 ? 10 : -8, 2, n < 3 ? .98 : 1.02, all);
+          hold(2250);
+          mark("关闭联动，单独转动第一视口并回读模型");
+          command("linkViewports");
+          orbit(-36, -18, 1., {1});
+          check(indicators().isEmpty(), "unexpected indicators");
+          for (int i = 1; i <= 3; ++i)
+            check(pane(i)->current_file() == mesh, "mesh changed");
+          check(call("cae_session_get", {})["model_revision"] == revision &&
+                read(fid)["distance"] == 135, "view changed feature");
+          hold(2200);
+          // Perspective zoom changes the field of view, not parallel scale.
+          // The optional twelfth camera coordinate must survive the swap.
+          camera(1)->ParallelProjectionOff();
+          viewer_->orbit_camera(0., 0., .68);
+          prior = snapshot();
+          command("selectViewport3");
+          verifyViews(prior);
+          command("selectViewport1");
+          verifyViews(prior);
+          hold(1350);
+          server.closeWriteChannel();
+          check(server.waitForFinished(), "stdio shutdown");
+          qInfo("E07AS PASS MCP oblique profile, three orientations, pan, orbit, zoom, exclusion, switch, rejoin, model intact");
+          qInfo("native_linked_views_contract PASS");
+          return;
+        }
         std::vector<gp_Pnt> samples[2];
         auto measure = [&](double angle, double pitch, bool compare) {
           auto feature = read(fid);

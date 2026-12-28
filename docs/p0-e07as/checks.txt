@@ -1,0 +1,20 @@
+native_linked_views_contract
+E07AS PASS pane 1 screen shift -0.08 0
+E07AS PASS pane 2 screen shift -0.08 0
+E07AS PASS pane 3 screen shift -0.08 -5.90888e-17
+E07AS PASS MCP oblique profile, three orientations, pan, orbit, zoom, exclusion, switch, rejoin, model intact
+native_linked_views_contract PASS
+R26 camera link=1 angle delta=0 parallel scale=0.541799/0.541799
+R26 PASS manager cancel link camera save restore exclude escape
+MCP loopback PASS read_only dry_run create replay stale_revision readback
+cae_p2a_models PASS models=2 E=210/70 jobs=2/0 delta=-0.0002 modules=9 MCP=3 stale=reject legacy=ok
+E07AS PASS stdio 2025-03-26 54 tools
+E07AS PASS axis on draw, edit and revolve
+E07AS PASS construction_line on draw and axis_entity_id on revolve
+E07AS PASS keep_changes_for advertises failure details and exact IDs
+E07AS PASS machining parent IDs advertised
+E07AS PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AS PASS pitch, flip_pitch, normal_to_path optional
+E07AS PASS on-disk MSH, two nonempty TET4 volumes per file [[3029, 4265]]

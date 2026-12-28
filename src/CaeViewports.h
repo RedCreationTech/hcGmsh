@@ -1,6 +1,8 @@
 #pragma once
 #include "CaeActiveFrames.h"
 #include "CaeAnimation.h"
+#include "CaeCameraMotion.h"
+#include <optional>
 #include "CaeHistory.h"
 #include "CaeOdbReader.h"
 #include "CaeResultValue.h"
@@ -52,6 +54,7 @@ class CaeViewports final : public QObject {
   QPoint pressPoint, dragOrigin;
   struct Buttons {
     QToolButton *minimize, *zoom, *remove;
+    QLabel *chain;
   };
   struct Peer {
     QWidget *pane = nullptr;
@@ -213,6 +216,25 @@ class CaeViewports final : public QObject {
     auto head = new QHBoxLayout;
     head->setSpacing(0);
     layout->insertLayout(0, head);
+    auto chain = new QLabel(pane);
+    chain->setObjectName("viewportLinkIndicator");
+    chain->setAccessibleName("联动视口");
+    chain->setToolTip("联动视口");
+    QPixmap glyph(40, 40);
+    glyph.setDevicePixelRatio(2.);
+    glyph.fill(Qt::transparent);
+    QPainter paint(&glyph);
+    paint.setRenderHint(QPainter::Antialiasing);
+    paint.translate(10, 10);
+    paint.rotate(-45);
+    paint.setPen(QPen(QColor("#cf2030"), 2., Qt::SolidLine, Qt::RoundCap));
+    for (int x : {-10, 1})
+      paint.drawRoundedRect(QRectF(x, -3.5, 9, 7), 3.5, 3.5);
+    paint.drawLine(-4, 0, 4, 0);
+    paint.end();
+    chain->setPixmap(glyph);
+    chain->hide();
+    head->addWidget(chain);
     head->addWidget(label, 1);
     auto button = [&](QString id, QString hint, QStyle::StandardPixmap icon) {
       auto b = new QToolButton(pane);
@@ -276,7 +298,7 @@ class CaeViewports final : public QObject {
         removePane(identity(pane));
       }
     });
-    return {min, zoom, del};
+    return {min, zoom, del, chain};
   }
   void syncButtons(Buttons b, int i) {
     auto update = [](QToolButton *btn, QString label,
@@ -287,6 +309,7 @@ class CaeViewports final : public QObject {
       btn->setToolTip(label);
       btn->setIcon(btn->style()->standardIcon(icon));
     };
+    b.chain->setVisible(link->isChecked() && !excluded.contains(i));
     bool mini = positions[i].minimized;
     update(b.minimize, mini ? "还原" : "最小化",
            mini ? QStyle::SP_TitleBarNormalButton
@@ -307,14 +330,16 @@ class CaeViewports final : public QObject {
         state << QString::number(v[n], 'g', 17);
     state << QString::number(c->GetParallelScale(), 'g', 17)
           << QString::number(c->GetParallelProjection());
+    if (c->GetViewAngle() != 30.)
+      state << QString::number(c->GetViewAngle(), 'g', 17);
     return state.join(',');
   }
   static void restoreCamera(VtkViewer *view, const QString &text) {
     auto parts = text.split(',');
-    if (parts.size() != 11)
+    if (parts.size() != 11 && parts.size() != 12)
       return;
-    double p[11];
-    for (int i = 0; i < 11; ++i) {
+    double p[12];
+    for (int i = 0; i < parts.size(); ++i) {
       bool ok;
       p[i] = parts[i].toDouble(&ok);
       if (!ok || !qIsFinite(p[i]))
@@ -328,6 +353,7 @@ class CaeViewports final : public QObject {
     c->SetViewUp(p + 6);
     c->SetParallelScale(p[9]);
     c->SetParallelProjection(p[10] != 0);
+    c->SetViewAngle(parts.size() == 12 ? p[11] : 30.);
     view->renderer_->ResetCameraClippingRange();
     view->render_window_->Render();
   }
@@ -458,7 +484,12 @@ class CaeViewports final : public QObject {
   }
   int fieldWidth(VtkViewer *, const QString &) const;
   void syncPrimary();
-  vtkMTimeType observed = 0;
+  std::optional<CaeCameraMotion> previousCamera;
+  void rememberCamera() {
+    previousCamera.reset();
+    if (link->isChecked() && shareCamera && w->viewer_->renderer_)
+      previousCamera.emplace(w->viewer_->renderer_->GetActiveCamera());
+  }
   QSet<int> excluded;
   bool shareCamera = true, shareField = true, shareFrame = true;
 
@@ -720,20 +751,22 @@ class CaeViewports final : public QObject {
   }
   void watchActiveCamera() {
     // A transient feature preview is not a user navigation command.
-    if (w->revolution_preview_active_ || !shareCamera || peers.empty() || busy || w->teardown_ ||
+    if (!link->isChecked() || w->revolution_preview_active_ || !shareCamera || peers.empty() || busy || w->teardown_ ||
         !w->viewer_->renderer_)
       return;
-    auto from = w->viewer_->renderer_->GetActiveCamera();
-    if (observed == from->GetMTime())
+    const CaeCameraMotion current(w->viewer_->renderer_->GetActiveCamera());
+    if (previousCamera && *previousCamera == current)
+      return;
+    const auto before = std::exchange(previousCamera, current);
+    if (!before)
       return;
     for (int id : peers.keys()) {
       auto peer = peers[id].viewer;
       if (!linked(id) || !peer->renderer_)
         continue;
-      peer->renderer_->GetActiveCamera()->DeepCopy(from);
+      before->apply(current, peer->renderer_->GetActiveCamera());
       peer->renderer_->ResetCameraClippingRange();
       peer->render_window_->Render();
-      observed = from->GetMTime();
     }
   }
   void linkDialog() {
@@ -831,7 +864,8 @@ class CaeViewports final : public QObject {
       shareFrame = frame->isChecked();
       shareSelection = selection->isChecked();
       shareNavigation = navigation->isChecked();
-      observed = 0;
+      rememberCamera();
+      refresh();
       if (link->isChecked() == enabled->isChecked())
         rebuildMovie();
       else
@@ -943,7 +977,7 @@ class CaeViewports final : public QObject {
       for (int id : peers.keys())
         if (linked(id) && peers[id].viewer != target)
           apply(peers[id].viewer);
-      observed = w->viewer_->renderer_->GetActiveCamera()->GetMTime();
+      rememberCamera();
     }
   }
   void toolbar() {
@@ -1110,6 +1144,7 @@ class CaeViewports final : public QObject {
     cancelGroupPick();
     if (groupEditor)
       groupEditor->reject();
+    watchActiveCamera();
     int old = slot;
     slot = allocateId();
     positions[slot] = {};
@@ -1128,6 +1163,7 @@ class CaeViewports final : public QObject {
       captureSections(w->viewer_)(duplicate);
       restoreSymbols(duplicate, symbolSpecs.value(w->viewer_));
     }
+    rememberCamera();
     positions[old] = placement;
     selected = false;
     arrange(false, axis);
@@ -1137,6 +1173,7 @@ class CaeViewports final : public QObject {
     if (peers.empty() || maximized == on)
       return;
     clearPick();
+    watchActiveCamera();
     maximized = on;
     updateOutputLinks();
     if (floating) {
@@ -1155,6 +1192,7 @@ class CaeViewports final : public QObject {
   void changePane(int id) {
     if (busy || !peers.contains(id))
       return;
+    watchActiveCamera();
     endMovie();
     QScopedValueRollback<bool> lock(busy, true);
     auto xy = w->cae_xy_;
@@ -1226,6 +1264,7 @@ class CaeViewports final : public QObject {
     restoreSymbols(w->viewer_, targetSymbols);
     syncFieldBar();
     restoreCamera(w->viewer_, nextPose);
+    rememberCamera();
     selected = true;
     xy->renderPlots();
     if (!xy->plotting())
@@ -1388,6 +1427,7 @@ class CaeViewports final : public QObject {
     xy->renderPlots();
     w->viewer_->set_time_step_index(layout.value("time").toInt());
     restoreCamera(w->viewer_, layout.value("camera").toString());
+    rememberCamera();
     setMaximized(layout.value("maximized").toBool());
   }
   bool eventFilter(QObject *o, QEvent *e) override {
@@ -1603,7 +1643,8 @@ public:
     connect(&mirror, &QTimer::timeout, this, [this] { watchActiveCamera(); });
     connect(link, &QAction::toggled, this, [this](bool on) {
       updateOutputLinks();
-      observed = 0;
+      rememberCamera();
+      refresh();
       if (on)
         mirror.start(33);
       else

@@ -92,6 +92,7 @@
 | A86 | P1 [带平移旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) 和 [截面方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 开启平移，按整圈给定螺距，独立反转平移，选择是否垂直于路径。 | [E07AP](p0-e07ap/verification.md) 基本实体圆截面通过。视口方向箭头、壳和加料待补 |
 | A87 | P1 [旋转方向与螺距方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 完成草图后在部件视口中显示轮廓与旋转方向。启用平移后用另一个方向按钮单独控制轴向箭头。 | [E07AQ](p0-e07aq/verification.md) 竖轴两方向、取消与 MCP 交接通过。斜轴和双端布局待核 |
 | A88 | P1 [法向截面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) 及[视口联动](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-cnvlinkintro.htm) | 按各截面的螺旋路径确定起始倾角，编辑预览与视图操作分开。 | [E07AR](p0-e07ar/verification.md) 斜轴、双圆、取消、切换与四端面通过。非圆截面及异向联动待核 |
+| A89 | P1 [联动视口](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-cnvlinkintro.htm) | 普通操作按屏幕方向联动，标题左侧红链标出组员，排除后独立操控。 | [E07AS](p0-e07as/verification.md) 三视口不同朝向、排除、切换及重入通过。三维罗盘的模型轴操作、混合投影、不同旋转中心待核 |
 
 ## 后续核验范围
 
