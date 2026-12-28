@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05S　混阶独立实体的总力与支座反力 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05S</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05S　混阶独立实体的总力与支座反力</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05S.mp4", "sha256": "ff56ea4047e0a1f83d25c2553c34a9e828d00fa006099bc013242618835a9976", "groups": [{"id": "mixed_balance", "title": "混阶实体压力与支座反力", "start": 0.0}], "rows": [{"id": "E05S-01", "group": "mixed_balance", "title": "曲面二阶实体和平面一阶实体共用载荷", "start": 0.0, "end": 3.85}, {"id": "E05S-02", "group": "mixed_balance", "title": "选择两个实体的上表面", "start": 3.85, "end": 6.25}, {"id": "E05S-03", "group": "mixed_balance", "title": "总力设为一百牛，按初始面积换算", "start": 6.25, "end": 10.3}, {"id": "E05S-04", "group": "mixed_balance", "title": "保存重开，核对分区位移和支座反力", "start": 10.3, "end": 12.7}, {"id": "E05S-05", "group": "mixed_balance", "title": "创建完整分析作业，指定求解程序", "start": 12.7, "end": 15.1}, {"id": "E05S-06", "group": "mixed_balance", "title": "仅补几何中点，位移仍按原阶次求解", "start": 15.1, "end": 17.5}, {"id": "E05S-07", "group": "mixed_balance", "title": "提交混阶作业，监控两秒加载过程", "start": 17.5, "end": 20.45}, {"id": "E05S-08", "group": "mixed_balance", "title": "查看初始帧和两个加载增量", "start": 20.45, "end": 22.95}, {"id": "E05S-09", "group": "mixed_balance", "title": "二阶曲面竖向反力约四十四牛", "start": 22.95, "end": 25.35}, {"id": "E05S-10", "group": "mixed_balance", "title": "一阶平面竖向反力也约四十四牛", "start": 25.35, "end": 27.75}, {"id": "E05S-11", "group": "mixed_balance", "title": "合计约八十八牛，取决于投影面积", "start": 27.75, "end": 31.8}, {"id": "E05S-12", "group": "mixed_balance", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 31.8, "end": 36.85}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "1b88f58b966aca0f32d9ee03f9dc2be4de672eb04445b842df71bf31ad0e80d0", "cues": [[0.1, 2.26, "一阶和二阶实体共用载荷"], [3.95, 5.43, "选择两个上表面"], [6.35, 8.49, "输入一百牛，按面积换算"], [10.4, 11.83, "重开核对分区"], [12.8, 14.52, "创建完整分析作业"], [15.2, 16.62, "位移保留原阶次"], [17.6, 19.57, "提交作业，监控求解"], [20.55, 21.96, "查看三帧结果"], [23.05, 24.92, "曲面反力约四十四牛"], [25.45, 26.92, "平面反力相同"], [27.85, 29.84, "竖向合力约八十八牛"], [31.9, 34.14, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"mixed_balance": "<h1 id=\"e05s-混阶独立实体的总力与支座反力\">E05S　混阶独立实体的总力与支座反力<\/h1>\n<p><a href=\"index.html\">12 步实录<\/a> · <a href=\"checks.txt\">自动检查<\/a> · <a href=\"bar.msh\">原始双实体网格<\/a> · <a href=\"model.i\">输入<\/a> · <a href=\"solver.txt\">求解摘录<\/a> · <a href=\"history.csv\">时程<\/a> · <a href=\"field.e\">场值<\/a><\/p>\n<p><a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm\">压力编辑器手册<\/a>规定总力按未变形面积换算。这里对照创建力学载荷、选择表面、总力分布、幅值及结果检查。分区位移和求解几何处理属于 GMP 对 MOOSE 的适配。尚未在 Windows 和 Abaqus 双端复测。<\/p>\n<h2 id=\"复测路径\">复测路径<\/h2>\n<ol type=\"1\">\n<li><a href=\"index.html#E05S-01\">选择加载面<\/a>。使用两个独立体组 Curved 与 Flat，各一个单元。底面 Fixed 的三个平移分量固定，顶面 Roof 含曲面和平面。使用小应变线弹性，弹性模量 30 GPa，泊松比 0.2。静力加载历时 2 秒，步长 1 秒，Ramp 从 0 线性增加到 1。在载荷模块新建压力 Press，选择 Roof，分布选总力，输入 100 N，选择 Ramp。<\/li>\n<li><a href=\"index.html#E05S-04\">保存重开<\/a>。查看作业模块，创建完整分析。作业编辑器应提示混阶小应变。检查输入中仅有一个文件网格，Curved 区域位移与反力为 SECOND，Flat 区域为 FIRST。重开和输入核对使用自动断言。<\/li>\n<li><a href=\"index.html#E05S-07\">提交并查看监控<\/a>。本次通过本地启动器将模型输入和原始网格用 SSH 交给 138 节点，核对两份文件的 SHA-256 和求解器指纹。一个作业中两个增量均收敛，读取三帧。未使用 LIMS 队列。在具备相应生成器的 hc_moose-opt 环境中，也可把 model.i 和 bar.msh 复制到空目录，运行 <code>hc_moose-opt -i model.i<\/code>。<\/li>\n<li><a href=\"index.html#E05S-09\">比较历史输出<\/a>。分别选 support_z、support_z_f 和 Fixed_reaction_z，按下表复核。<\/li>\n<li><a href=\"index.html#E05S-12\">MCP<\/a>。在交换页执行只读自测。独立进程握手、工程会话、版本与 17 个对象一致。桌面 RPC 另核对作业编号，Loads 只有一条 Press，区域 Roof、幅值 Ramp、总力 100。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th style=\"text-align: right;\">时间（秒）<\/th>\n<th style=\"text-align: right;\">曲面支座（N）<\/th>\n<th style=\"text-align: right;\">平面支座（N）<\/th>\n<th style=\"text-align: right;\">合计（N）<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<td style=\"text-align: right;\">0<\/td>\n<\/tr>\n<tr>\n<td style=\"text-align: right;\">1<\/td>\n<td style=\"text-align: right;\">22.058940<\/td>\n<td style=\"text-align: right;\">22.058940<\/td>\n<td style=\"text-align: right;\">44.117880<\/td>\n<\/tr>\n<tr>\n<td style=\"text-align: right;\">2<\/td>\n<td style=\"text-align: right;\">44.117880<\/td>\n<td style=\"text-align: right;\">44.117880<\/td>\n<td style=\"text-align: right;\">88.235760<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"计算和限制\">计算和限制<\/h2>\n<p>曲面顶板满足 z = 1 + 1.4x(1−x)，曲面面积约 1.266654686 m²，平面面积 1 m²。满载压力为 100 / 2.266654686 ≈ 44.117880 Pa。两块顶板的水平投影各为 1 m²，所以竖向合力为压力乘以 2 m²。正压力向内，支座反力向上。<\/p>\n<p>原始网格共 28 个节点。求解器在一阶体上补 12 个几何边中点，保留二阶体曲率。位移自由度为 3 × (20 + 8) = 84。补出的中点不计入一阶域支座和。场文件中的几何单元均为 HEX20，读取平面反力时只用原角点。仓库根目录运行 <code>python3 -B tests/verify_mixed_pressure.py<\/code>，依赖 numpy 和 netCDF4。<a href=\"../../tests/verify_mixed_pressure.py\">独立脚本<\/a>按初始坐标积分，核对三帧受力节点、固定端位移、竖向反力及力矩，容差分别为 10⁻⁶ N 和 10⁻⁶ N·m。<\/p>\n<p>本次覆盖有效网格清单标识二阶的三维 MSH、独立 HEX8 和 HEX20、小应变、初始面压力和单个反力请求。另构造共享节点反例，确认阻止分离位移。不同阶次的包围盒相交时保守拒绝，可能包括实际分离的复杂外形。相连实体、非共节点约束、接触、有限应变、随动压力及多步切换仍需单独实现与验收。四面体组合未实算。录制使用 macOS Qt 定向巡览，预置材料、约束、分析步与输出。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

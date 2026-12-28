@@ -870,6 +870,39 @@ int main(int argc, char** argv) {
     for (auto axis : {"x", "y", "z"})
       CHECK(values[QString("AuxVariables/resid_%1/order").arg(axis)] ==
             "SECOND");
+    {
+      auto pair = m;
+      pair.entries.removeIf([](const auto &e) {
+        return e.params.value("role") == "scalar_postprocessor";
+      });
+      for (auto &e : pair.entries) {
+        if (e.params.value("block") == "Body")
+          e.params["block"] = "Curved Flat";
+        if (e.kind == "Physics")
+          e.params["block"] = "Curved Flat";
+      }
+      auto &layout = pair.mixed_order;
+      layout.blocks = {{1, {"Flat"}}, {2, {"Curved"}}};
+      layout.sides = {{"MixedRoof", {1, 2}}, {"CurvedBase", {1, 2}}};
+      layout.linear_corners["MixedRoof"] = QStringList{"0 0 0", "0 1 0"};
+      auto split = InputWorkflow::preview(pair, {}, {});
+      if (!split.errors.empty())
+        qWarning() << split.errors;
+      CHECK(split.errors.empty());
+      CHECK(split.text.count("type = ElementOrderConversionGenerator") == 1 &&
+            split.text.count("type = SumPostprocessor") == 3 &&
+            split.text.count("type = ExtraNodesetGenerator") == 1 &&
+            split.text.contains("disp_z_f") &&
+            split.text.count("factor = -78.94811513") == 2);
+      for (auto &e : pair.entries)
+        if (e.kind == "Physics")
+          e.params["strain"] = "FINITE";
+      CHECK(!InputWorkflow::preview(pair, {}, {}).errors.isEmpty());
+      layout.error = "不同阶次共享节点";
+      CHECK(InputWorkflow::preview(pair, {}, {})
+                .errors.join("")
+                .contains(layout.error));
+    }
     m.mesh_snapshot.element_type = "HEX8";
     auto aux = [&] { return MooseInputGenerator::generate(m).aux_variables; };
     CHECK(aux().count("order = SECOND") == 3);

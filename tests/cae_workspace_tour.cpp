@@ -2,6 +2,7 @@
 #include "../src/CaeHistory.h"
 #include "../src/CaeXYWorkspace.h"
 #include "../src/PressureArea.h"
+#include "../src/MixedOrderMesh.h"
 #include "UiTourRecording.h"
 #include "gmp/FloatingPropertyForm.h"
 #include "gmp/GmshPanel.h"
@@ -177,7 +178,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "torn_checkpoint",
                               "mesh_checkpoint",
                               "load_balance",
-                              "curved_pressure"}[scenario],
+                              "curved_pressure",
+                              "mixed_balance"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -209,7 +211,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 109   ? "E05R"
+      qInfo().noquote() << (scenario == 110   ? "E05S"
+                            : scenario == 109 ? "E05R"
                             : scenario == 108 ? "E05Q"
                             : scenario == 107 ? "E06BE"
                             : scenario == 106 ? "E06BD"
@@ -368,6 +371,26 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
   auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
+  const bool mixed = scenario == 110;
+  if (mixed) {
+    mesh = dir + "/bar.msh";
+    check(QFile::copy(src + "mixed-pressure.msh", mesh), "copy mixed mesh");
+    // Make the flat volume reuse node 2 on the curved volume. Silently
+    // assigning two independent fields at this point would break continuity.
+    auto badPath = dir + "/shared.msh";
+    QFile source(mesh), bad(badPath);
+    check(source.open(QIODevice::ReadOnly) && bad.open(QIODevice::WriteOnly),
+          "shared fixture");
+    auto bytes = source.readAll();
+    bytes.replace("4 5 2 4 2 21 22", "4 5 2 4 2 2 22");
+    check(bad.write(bytes) == bytes.size(), "shared node");
+    bad.close();
+    PhysicalGroupManifest probe;
+    check(SpecimenMeshBuilder::parse_msh2_manifest(badPath, &probe), "shared manifest");
+    probe.mesh_path = badPath;
+    check(mixedOrderMesh(probe).error.contains("共享节点"), "reject mixed interface");
+    qInfo("E05S PASS shared node refused");
+  }
   setProperty("profileDirectory", dir);
 
   if (scenario == 7) {
@@ -497,7 +520,7 @@ $EndElements
       mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
       check(ok, "mesh fingerprint");
     }
-    if (scenario == 108 || scenario == 109) {
+    if (mixed || scenario == 108 || scenario == 109) {
       check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &mesh_snapshot_),
             "read pressure mesh groups");
       mesh_snapshot_.mesh_path = mesh;
@@ -589,7 +612,7 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 43 || scenario == 108 || scenario == 109 ? 6
+  module(mixed || scenario == 43 || scenario == 108 || scenario == 109 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
                  scenario == 105 || scenario == 106 || scenario == 107
              ? 10
@@ -19121,7 +19144,7 @@ $EndElements
     return;
   }
   if (scenario >= 10 && scenario != 43 && scenario != 97 && scenario != 104 &&
-      scenario != 105 && scenario != 106 && scenario != 107 &&
+      scenario != 105 && scenario != 106 && scenario != 107 && !mixed &&
       scenario != 108 && scenario != 109) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
@@ -19745,8 +19768,9 @@ $EndElements
       });
       button(key);
     };
-    if (scenario == 108) {
-      const auto solver = qEnvironmentVariable("GMP_E05_SOLVER");
+    if (scenario == 108 || mixed) {
+      const auto solver = qEnvironmentVariable(mixed ? "GMP_E05_MIXED_SOLVER"
+                                                     : "GMP_E05_SOLVER");
       check(QFileInfo(solver).isExecutable(), "missing test solver");
       set_active_app_profile("hc_moose-opt", false);
       const auto project = dir + "/Balance.gmp.yaml";
@@ -19764,22 +19788,29 @@ $EndElements
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
-          for (auto name : {"Push", "Tip", "Release"})
-            add(k, name, p);
+          if (mixed)
+            add(k, "Push", p);
+          else
+            for (auto name : {"Push", "Tip", "Release"})
+              add(k, name, p);
           continue;
         }
         if (k == "Materials") {
           p.remove("region_section");
-          p["block"] = "concrete";
+          p["block"] = mixed ? "Curved Flat" : "concrete";
         } else if (k == "Variables")
           p["initial_condition"] = "293.15";
-        else if (k == "Physics")
+        else if (k == "Physics") {
+          if (mixed)
+            p["block"] = "Curved Flat";
           p["save_in_resid"] = true;
-        else if (k == "BC")
-          p["boundary"] = "left";
+        } else if (k == "BC")
+          p["boundary"] = mixed ? "Fixed" : "left";
         else if (k == "Outputs") {
+          if (mixed && !p.value("output_csv").toBool())
+            continue;
           if (p.value("output_csv").toBool()) {
-            p["hist_boundary"] = "left";
+            p["hist_boundary"] = mixed ? "Fixed" : "left";
             p["hist_reaction_force"] = true;
           }
         } else
@@ -19799,95 +19830,128 @@ $EndElements
         select(key, i);
       };
       module(6);
-      mark("三步各两秒，开启连续求解和按步切换载荷");
-      button("caeSteps");
-      for (auto key : {"caeJoin", "caeSwitchSteps"}) {
-        auto b = get(key);
-        click(b, {9, b->height() / 2});
-      }
-      button("caeClose");
-      module(8);
-      auto fresh = [&](QString name, int kind, QString step) {
+      if (mixed) {
+        mark("曲面二阶实体和平面一阶实体共用载荷");
+        module(8);
         button("caeLoads");
         button("caeNew");
-        input("caeName", name);
-        choose("caeStep", step);
-        select("caeKind", kind);
+        input("caeName", "Press");
+        select("caeKind", 3);
         button("caeContinue");
-        choose("caeRegion", kind == 3 ? "right" : "concrete");
-        if (kind == 7)
-          input("caeFirstNode", "7");
+        mark("选择两个实体的上表面");
+        choose("caeRegion", "Roof");
         button("caeContinue");
-      };
-      mark("在第一步创建全分量压力，选择右端面");
-      fresh("Press", 3, "Push");
-      mark("总力设为一百牛，选择步时间幅值 Ramp");
-      select("caePressureDistribution", 1);
-      input("caeValue", "100");
-      choose("caeAmplitude", "Ramp");
-      button("caeOK");
-      mark("从第二步停用压力，核对第三步也已停用");
-      cell(0, 4);
-      button("caeDisable");
-      cell(0, 5);
-      // Only the first deactivated cell has a label. Its successors are blank.
-      check(text(0, 4) == "已停用" && text(0, 5).isEmpty() &&
-                !get("caeActivate")->isEnabled() &&
-                !get("caeEdit")->isEnabled(),
-            "pressure off");
-      cell(0, 4);
-      check(get("caeActivate")->isEnabled(), "first deactivation");
-      mark("恢复传递，检查压力跨三步连续生效");
-      button("caeActivate");
-      check(text(0, 4) == "已传递" && text(0, 5) == "已传递",
-            "pressure resumed");
-      wait(900);
-      mark("再次停用，保留第一步的端面压力");
-      button("caeDisable");
-      button("caeClose");
-      mark("在第二步选择节点七，创建集中力");
-      fresh("Corner", 7, "Tip");
-      mark("三个分量为一百二十、负二十和三十牛");
-      input("caeC1", "120");
-      input("caeC2", "-20");
-      input("caeValue", "30");
-      choose("caeAmplitude", "Ramp");
-      button("caeOK");
-      mark("从第三步开始卸去集中力");
-      cell(1, 5);
-      button("caeDisable");
-      button("caeClose");
-      mark("回到第二步，创建绕 Z 轴的力矩");
-      fresh("Twist", 5, "Tip");
-      mark("选节点七和五，施加零点五牛米的变幅力偶");
-      input("caeFirstNode", "7");
-      input("caeSecondNode", "5");
-      input("caeValue", "0.5");
-      choose("caeAmplitude", "Ramp");
-      button("caeOK");
-      mark("第三步卸去力矩，检查三种载荷的状态");
-      cell(2, 5);
-      button("caeDisable");
-      wait(800);
-      button("caeClose");
-      mark("保存并重开，复查三步载荷和时间窗口");
-      check(save_project(project) && load_project(project), "reload");
-      wait(780);
-      viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
-      viewer_->apply_stage_view(4);
-      viewer_->orbit_camera(-12, 5, 1.55);
-      module(8);
-      button("caeLoads");
-      check(text(0, 4) == "已停用" && text(1, 5) == "已停用" &&
-                text(2, 5) == "已停用",
-            "load states");
-      auto deck = preview_input();
-      check(deck.errors.empty() && deck.text.count("type = TimePeriod") == 6 &&
-                deck.text.contains("factor = 40000") &&
-                deck.text.count("type = FunctionDiracSource") == 5,
-            "input " + deck.errors.join(",") + deck.text);
-      wait(850);
-      button("caeClose");
+        mark("总力设为一百牛，按初始面积换算");
+        select("caePressureDistribution", 1);
+        input("caeValue", "100");
+        choose("caeAmplitude", "Ramp");
+        wait(1100);
+        button("caeOK");
+        button("caeClose");
+        mark("保存重开，核对分区位移和支座反力");
+        check(save_project(project) && load_project(project), "reload");
+        wait(800);
+        viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+        viewer_->apply_stage_view(4);
+        auto deck = preview_input();
+        check(deck.errors.empty() &&
+                  deck.text.contains("SECOND_ORDER_NONFULL") &&
+                  deck.text.contains("disp_z_f") &&
+                  deck.text.count("type = SumPostprocessor") == 3,
+              "deck " + deck.errors.join(",") + deck.text);
+      } else {
+        mark("三步各两秒，开启连续求解和按步切换载荷");
+        button("caeSteps");
+        for (auto key : {"caeJoin", "caeSwitchSteps"}) {
+          auto b = get(key);
+          click(b, {9, b->height() / 2});
+        }
+        button("caeClose");
+        module(8);
+        auto fresh = [&](QString name, int kind, QString step) {
+          button("caeLoads");
+          button("caeNew");
+          input("caeName", name);
+          choose("caeStep", step);
+          select("caeKind", kind);
+          button("caeContinue");
+          choose("caeRegion", kind == 3 ? "right" : "concrete");
+          if (kind == 7)
+            input("caeFirstNode", "7");
+          button("caeContinue");
+        };
+        mark("在第一步创建全分量压力，选择右端面");
+        fresh("Press", 3, "Push");
+        mark("总力设为一百牛，选择步时间幅值 Ramp");
+        select("caePressureDistribution", 1);
+        input("caeValue", "100");
+        choose("caeAmplitude", "Ramp");
+        button("caeOK");
+        mark("从第二步停用压力，核对第三步也已停用");
+        cell(0, 4);
+        button("caeDisable");
+        cell(0, 5);
+        // Only the first deactivated cell has a label. Its successors are
+        // blank.
+        check(text(0, 4) == "已停用" && text(0, 5).isEmpty() &&
+                  !get("caeActivate")->isEnabled() &&
+                  !get("caeEdit")->isEnabled(),
+              "pressure off");
+        cell(0, 4);
+        check(get("caeActivate")->isEnabled(), "first deactivation");
+        mark("恢复传递，检查压力跨三步连续生效");
+        button("caeActivate");
+        check(text(0, 4) == "已传递" && text(0, 5) == "已传递",
+              "pressure resumed");
+        wait(900);
+        mark("再次停用，保留第一步的端面压力");
+        button("caeDisable");
+        button("caeClose");
+        mark("在第二步选择节点七，创建集中力");
+        fresh("Corner", 7, "Tip");
+        mark("三个分量为一百二十、负二十和三十牛");
+        input("caeC1", "120");
+        input("caeC2", "-20");
+        input("caeValue", "30");
+        choose("caeAmplitude", "Ramp");
+        button("caeOK");
+        mark("从第三步开始卸去集中力");
+        cell(1, 5);
+        button("caeDisable");
+        button("caeClose");
+        mark("回到第二步，创建绕 Z 轴的力矩");
+        fresh("Twist", 5, "Tip");
+        mark("选节点七和五，施加零点五牛米的变幅力偶");
+        input("caeFirstNode", "7");
+        input("caeSecondNode", "5");
+        input("caeValue", "0.5");
+        choose("caeAmplitude", "Ramp");
+        button("caeOK");
+        mark("第三步卸去力矩，检查三种载荷的状态");
+        cell(2, 5);
+        button("caeDisable");
+        wait(800);
+        button("caeClose");
+        mark("保存并重开，复查三步载荷和时间窗口");
+        check(save_project(project) && load_project(project), "reload");
+        wait(780);
+        viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+        viewer_->apply_stage_view(4);
+        viewer_->orbit_camera(-12, 5, 1.55);
+        module(8);
+        button("caeLoads");
+        check(text(0, 4) == "已停用" && text(1, 5) == "已停用" &&
+                  text(2, 5) == "已停用",
+              "load states");
+        auto deck = preview_input();
+        check(deck.errors.empty() &&
+                  deck.text.count("type = TimePeriod") == 6 &&
+                  deck.text.contains("factor = 40000") &&
+                  deck.text.count("type = FunctionDiracSource") == 5,
+              "input " + deck.errors.join(",") + deck.text);
+        wait(850);
+        button("caeClose");
+      }
       for (auto issue : collect_workflow_issues())
         check(issue.toMap()["severity"] != "error",
               issue.toMap()["message"].toString());
@@ -19897,9 +19961,15 @@ $EndElements
       button("caeNew");
       input("caeName", "Balance");
       button("caeContinue");
+      if (mixed) {
+        mark("仅补几何中点，位移仍按原阶次求解");
+        check(get("caeMixedOrder")->isVisible(), "mixed order guidance");
+        wait(1300);
+      }
       input("caeExec", solver);
       button("caeOK");
-      mark("提交并监控六个增量的求解");
+      mark(mixed ? "提交混阶作业，监控两秒加载过程"
+                 : "提交并监控六个增量的求解");
       button("caeSubmit");
       until([&] { return !active_job_item_; }, "analysis");
       auto job = params("Jobs");
@@ -19914,6 +19984,40 @@ $EndElements
                         .value(key);
         check(QFile::copy(job[key].toString(), dir + "/" + dest),
               "copy " + key + " " + job[key].toString());
+      }
+      if (mixed) {
+        mark("查看初始帧和两个加载增量");
+        button("caeBack");
+        button("caeResults");
+        wait(950);
+        check(qobject_cast<QComboBox *>(get("caeFrame"))->count() == 3,
+              "mixed frames");
+        auto plot = [&](QString title, QString name) {
+          mark(title);
+          choose("caeCurve", name);
+          wait(1500);
+          check(get("caeHistoryCurve")->property("samples").toInt() == 3,
+                "mixed history " + name);
+        };
+        plot("二阶曲面竖向反力约四十四牛", "support_z");
+        plot("一阶平面竖向反力也约四十四牛", "support_z_f");
+        plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
+        button("caeBack");
+        button("caeClose");
+        module(10);
+        bridge();
+        auto request = scope();
+        request["kind"] = "Loads";
+        auto loads =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        auto p = loads.first().toObject()["params"].toObject();
+        check(loads.size() == 1 && p["boundary"] == "Roof" &&
+                  p["function"] == "Ramp" &&
+                  p["pressure_total_force"].toVariant().toDouble() == 100,
+              "MCP original pressure");
+        qInfo("E05S PASS mixed pressure, 3 frames, support components, MCP");
+        qInfo("cae_ui_e05_mixed_balance PASS");
+        return;
       }
       mark("打开结果，核对初始帧与六个增量");
       button("caeBack");

@@ -33,6 +33,13 @@ class MooseInputGenerator {
     PhysicalGroupManifest mesh_snapshot;  // 生成报告 Physical Groups 段
     // Reference areas are measured from the active mesh, never trusted from load fields.
     QMap<QString,double> pressure_areas;
+    // Empty for uniform volume order. Populated from the active mesh only.
+    struct MixedOrder {
+      QMap<int, QStringList> blocks;
+      QMap<QString, QSet<int>> sides;
+      QMap<QString, QStringList> linear_corners;
+      QString error;
+    } mixed_order;
     QSet<QString> oriented_surfaces;
     bool chinese_ui = false;  // 警告文案语言（替代 l10n 依赖）
   };

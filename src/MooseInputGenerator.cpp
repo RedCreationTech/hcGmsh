@@ -164,7 +164,7 @@ QString build_mesh_block(const MooseInputGenerator::Input& input) {
 }
 
 QString build_bcs_block(const EntryView& items,
-                        const EntryView& load_items) {
+                        const EntryView& load_items, bool partitioned = false) {
   bool has_pressure = false;
   for (const auto* child : load_items) {
     has_pressure = has_pressure ||
@@ -230,7 +230,8 @@ QString build_bcs_block(const EntryView& items,
       opened_pressure_action = true;
     }
     out += QString("    [%1]\n").arg(child->name);
-    for (const auto& key : {"boundary", "function", "factor", "use_displaced_mesh"}) {
+    for (const auto& key : {"boundary", "function", "factor", "use_displaced_mesh", "displacements"}) {
+      if (!partitioned && QLatin1String(key) == "displacements") continue;
       const QString value = child->params.value(key).toString().trimmed();
       if (!value.isEmpty()) {
         out += QString("      %1 = %2\n").arg(
@@ -1180,6 +1181,179 @@ QString MooseInputGenerator::resolve_assigned_block(
 
 namespace {
 
+// libMesh needs second-order geometry throughout the system, but converting
+// the approximation space as well would change stiffness and reaction sums.
+// Keep the FE spaces separate and apply the original pressure to both sides.
+QString splitSolidOrders(const MooseInputGenerator::Input &input,
+                         const QVariantMap &cfg, const QString &controls,
+                         MooseInputGenerator::Output &out) {
+  const auto &layout = input.mixed_order;
+  if (!layout.error.isEmpty())
+    return layout.error;
+  if (layout.blocks.isEmpty())
+    return {};
+  auto entries = [&](QString kind) { return entries_of(input.entries, kind); };
+  const auto physics = entries("Physics");
+  const auto axes = QStringList{"x", "y", "z"};
+  const auto vars = QStringList{"disp_x", "disp_y", "disp_z"};
+  if (physics.size() != 1 ||
+      input.displacements.simplified() != vars.join(' ') ||
+      !out.interactions.isEmpty() || !controls.isEmpty() ||
+      !out.variables.isEmpty() || !out.vector_postprocessors.isEmpty())
+    return "混阶实体仅支持独立三维小应变静力分析，不能混用接触、步切换或自定义"
+           "变量";
+  const auto p = physics.first()->params;
+  auto blocks = layout.blocks.value(1) + layout.blocks.value(2);
+  auto requested = p.value("block").toString().simplified().split(' ');
+  blocks.sort();
+  requested.sort();
+  if (blocks != requested || layout.blocks.size() != 2 ||
+      !layout.blocks.contains(1) || !layout.blocks.contains(2) ||
+      p.value("action", "QuasiStatic") != "QuasiStatic" ||
+      p.value("strain") != "SMALL" || !p.value("add_variables").toBool() ||
+      p.contains("save_in") || p.value("use_displaced_mesh").toBool())
+    return "混阶实体需由同一小应变静力设置覆盖全部体组，自动创建位移且使用初始"
+           "几何";
+  int histories = 0;
+  QString support;
+  for (auto *e : entries("Outputs")) {
+    if (e->params.value("hist_reaction_force").toBool()) {
+      ++histories;
+      support = e->params.value("hist_boundary").toString();
+    }
+    if (e->params.value("role") == "scalar_postprocessor")
+      return "混阶实体暂不支持额外标量统计";
+  }
+  if (histories > 1 || cfg.value("hist_extremum").toBool() ||
+      cfg.value("hist_displacement_avg").toBool() ||
+      cfg.value("history_profile") == "cdp_uniaxial_z" ||
+      !cfg.value("field_outputs").toStringList().isEmpty())
+    return "混阶实体请使用默认场输出和至多一个支座反力请求";
+  if (histories && layout.sides.value(support).isEmpty())
+    return "混阶实体缺少有效反力边界";
+  const bool residual = histories || physics_save_in_resid(physics);
+  const auto quote = MooseInputGenerator::quote_moose_value_if_needed;
+  QString mesh = out.mesh.isEmpty()
+                     ? QString("[Mesh]\n  [file]\n    type = "
+                               "FileMeshGenerator\n    file = %1\n  []\n")
+                           .arg(quote(input.mesh_path))
+                     : out.mesh.left(out.mesh.lastIndexOf("[]"));
+  mesh += "  [gmp_geometry]\n    type = ElementOrderConversionGenerator\n    "
+          "input = file\n    conversion_type = SECOND_ORDER_NONFULL\n  []\n";
+  QString previous = "gmp_geometry";
+  QMap<QString, QString> boundaries;
+  QString variables = "[Variables]\n", auxiliary = "[AuxVariables]\n", sums;
+  QList<ProjectModelEntry> copies;
+  QSet<QString> names;
+  QStringList headers{"Physics/SolidMechanics/QuasiStatic"};
+  QStringList actions{"[Physics/SolidMechanics/QuasiStatic]\n  displacements = "
+                      "'disp_x disp_y disp_z'\n  add_variables = false\n[]\n"};
+  QMap<QString, QStringList> partials;
+  for (int order : {2, 1}) {
+    const QString suffix = order == 2 ? "" : "_f";
+    const QString block = layout.blocks.value(order).join(' ');
+    auto region = [&](const QString &name, bool nodal) {
+      // Promoted mids have no FIRST displacement DOF. Restrict nodal
+      // constraints and sums to the original linear corner coordinates.
+      const bool corners = order == 1 && nodal;
+      const auto key = QString::number(corners ? 0 : order) + "/" + name;
+      if (boundaries.contains(key))
+        return boundaries.value(key);
+      auto id = "gmp_side_" + QString::number(boundaries.size() + 1);
+      mesh += QString("  [%1]\n    input = %2\n").arg(id, previous);
+      if (corners)
+        mesh += QString("    type = ExtraNodesetGenerator\n    coord = '%1'\n  "
+                        "  new_boundary = %2\n")
+                    .arg(layout.linear_corners.value(name).join(';'), id);
+      else
+        mesh +=
+            QString(
+                "    type = ParsedGenerateSideset\n    combinatorial_geometry "
+                "= 1\n    included_subdomains = %1\n    included_boundaries = "
+                "%2\n    new_sideset_name = %3\n")
+                .arg(quote(block), quote(name), id);
+      mesh += "  []\n";
+      previous = id;
+      boundaries[key] = id;
+      return id;
+    };
+    QStringList disp, resid;
+    for (auto axis : axes) {
+      disp << "disp_" + axis + suffix;
+      resid << "resid_" + axis + suffix;
+      auto var = [&](QString name) {
+        return QString("  [%1]\n    order = %2\n    block = %3\n  []\n")
+            .arg(name, order == 2 ? "SECOND" : "FIRST", quote(block));
+      };
+      variables += var(disp.last());
+      if (residual)
+        auxiliary += var(resid.last());
+      if (histories && layout.sides.value(support).contains(order)) {
+        QString name = "support_" + axis + suffix;
+        partials[axis] << name;
+        sums += QString("  [%1]\n    type = NodalSum\n    boundary = %2\n    "
+                        "variable = %3\n  []\n")
+                    .arg(name, region(support, true), resid.last());
+      }
+    }
+    auto solid = *physics.first();
+    solid.name += suffix;
+    solid.params["add_variables"] = false;
+    solid.params["block"] = block;
+    solid.params["displacements"] = disp.join(' ');
+    solid.params["save_in_resid"] = false;
+    if (residual)
+      solid.params["save_in"] = resid.join(' ');
+    QString header;
+    actions << build_physics_action_block(&solid, &header, nullptr);
+    headers << header;
+    for (auto *original : entries("BC") + entries("Loads")) {
+      auto e = *original;
+      const bool pressure = e.kind == "Loads";
+      auto &params = e.params;
+      auto name = params.value("boundary").toString();
+      auto type = params.value("type").toString();
+      if (layout.sides.value(name).isEmpty())
+        return e.name + " · 未识别混阶面组 " + name;
+      if (!layout.sides.value(name).contains(order))
+        continue;
+      if (pressure) {
+        if (type != "PressureAction" ||
+            params.value("use_displaced_mesh").toBool())
+          return e.name + " · 混阶实体仅支持初始面全分量压力";
+        params["displacements"] = disp.join(' ');
+        params["use_displaced_mesh"] = false;
+      } else {
+        auto v = params.value("variable").toString();
+        if (!vars.contains(v) ||
+            (type != "DirichletBC" && type != "FunctionDirichletBC"))
+          return e.name + " · 混阶实体仅支持指定位移边界";
+        params["variable"] = v + suffix;
+      }
+      params["boundary"] = region(name, !pressure);
+      e.name += suffix;
+      if (names.contains(e.name))
+        return "混阶边界名称冲突 " + e.name;
+      names.insert(e.name);
+      copies << e;
+    }
+  }
+  for (auto it = partials.cbegin(); it != partials.cend(); ++it)
+    sums += QString("  [%1_reaction_%2]\n    type = SumPostprocessor\n    "
+                    "values = '%3'\n  []\n")
+                .arg(support, it.key(), it.value().join(' '));
+  out.postprocessors =
+      sums.isEmpty() ? QString() : "[Postprocessors]\n" + sums + "[]\n";
+  out.global_params.clear();
+  out.physics_headers = headers;
+  out.physics_blocks = actions;
+  out.mesh = mesh + "[]\n";
+  out.variables = variables + "[]\n";
+  out.aux_variables = residual ? auxiliary + "[]\n" : QString();
+  out.bcs =
+      build_bcs_block(entries_of(copies, "BC"), entries_of(copies, "Loads"), true);
+  return {};
+}
 QString build_generation_report(const MooseInputGenerator::Input& input) {
   QStringList lines;
   lines << "GMP-ISE Model Tree Generation Report";
@@ -1616,6 +1790,12 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
     if (histories.size() > 1) out.errors << "专用 CDP 历史套餐不能混用其他历史请求";
     out.postprocessors = build_postprocessors_block(outputs_cfg, &out.console_warnings);
   }
+  const bool split = !input.mixed_order.blocks.isEmpty();
+  const auto splitError = splitSolidOrders(input, outputs_cfg, controls, out);
+  if (!splitError.isEmpty()) {
+    out.errors << splitError;
+    return out;
+  }
   merge(out.aux_variables, build_variables_block(auxiliary, "AuxVariables"));
   for (auto* stat : statistics) {
     const bool side = stat->params.value("type") == "SideAverageValue";
@@ -1630,7 +1810,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
     names.insert(name);
   };
   for (auto* action : physics) {
-    if (action->params.value("add_variables").toBool())
+    if (!split && action->params.value("add_variables").toBool())
       for (const auto& name : input.displacements.simplified().split(' ', Qt::SkipEmptyParts))
         unique(name);
     for (const auto& name : action->params.value("generate_output").toString().simplified().split(' ', Qt::SkipEmptyParts))
@@ -1649,6 +1829,8 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
       vector_postprocessors, "VectorPostprocessors", "LineValueSampler", {});
   out.times = build_times_block(outputs_cfg, &out.times_header);
   out.generation_report = build_generation_report(input);
+  if (split)
+    out.generation_report += "\n混阶小应变 · 按体组保留位移阶次，仅求解几何补边中点，按初始面施压。\n";
   if (!provenance.isEmpty()) out.generation_report += "\n" + provenance.join("\n") + "\n";
   return out;
 }

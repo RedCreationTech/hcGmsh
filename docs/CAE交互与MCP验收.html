@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05r/E05R.mp4">E05R　曲面总力与混阶外表面</a><small><a href="p0-e05r/index.html" aria-label="E05R 分章播放">分章播放</a></small></span><span><a href="p0-e05q/E05Q.mp4">E05Q　按步切换压力与变幅力偶</a><small><a href="p0-e05q/index.html" aria-label="E05Q 分章播放">分章播放</a></small></span><span><a href="p0-e06be/E06BE.mp4">E06BE　压缩网格恢复与多份历史输出</a><small><a href="p0-e06be/index.html" aria-label="E06BE 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05s/E05S.mp4">E05S　混阶实体压力与支座反力</a><small><a href="p0-e05s/index.html" aria-label="E05S 分章播放">分章播放</a></small></span><span><a href="p0-e05r/E05R.mp4">E05R　曲面总力与混阶外表面</a><small><a href="p0-e05r/index.html" aria-label="E05R 分章播放">分章播放</a></small></span><span><a href="p0-e05q/E05Q.mp4">E05Q　按步切换压力与变幅力偶</a><small><a href="p0-e05q/index.html" aria-label="E05Q 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1091,6 +1091,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05r/verification.md">E05R 复测</a> · <a href="../tests/fixtures/cae/curved-pressure.msh">混阶样件</a> · <a href="p0-e05r/index.html#E05R-01">00:00.00～00:46.60</a></td>
 <td>两端各用等价外表面定义总力，核对四面总面积、换面保值和反号。另在 GMP 侧测试交界面、错配节点的提示和原值保护。用独立 HEX20 核对投影反力，记录各端选面方式和差异。</td>
 </tr>
+<tr>
+<td>209</td>
+<td><a href="p0-e05s/verification.md">E05S 复测</a> · <a href="../tests/fixtures/cae/mixed-pressure.msh">独立双实体</a> · <a href="p0-e05s/index.html#E05S-01">00:00.00～00:36.85</a></td>
+<td>双端各建独立二阶曲体和一阶方体，禁用几何非线性，固定两个底面。两个顶面共用总力 100 N。核对半载和满载支座合力约 44.11788、88.23576 N。记录选面、增量、反力提取方式和偏差。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1107,7 +1112,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～208 逐行复制</td>
+<td>01～209 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1768,7 +1773,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05q/E05Q.mp4">整片播放</a>　<a href="p0-e05q/timeline.json">时间索引</a></small></article><article><span>E05R</span><h2>曲面总力与混阶外表面</h2>
         <small>1 章　·　12 段　·　约 00:47</small>
         <p>混合表面换算、错配与内表面拦截、曲面换向及独立 HEX20 支座反力实算。</p><a href="p0-e05r/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05r/E05R.mp4">整片播放</a>　<a href="p0-e05r/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05r/E05R.mp4">整片播放</a>　<a href="p0-e05r/timeline.json">时间索引</a></small></article><article><span>E05S</span><h2>混阶实体压力与支座反力</h2>
+        <small>1 章　·　12 段　·　约 00:37</small>
+        <p>独立 HEX20 和 HEX8 同步加载，分区位移、反力、三帧力矩及 MCP 回读。</p><a href="p0-e05s/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05s/E05S.mp4">整片播放</a>　<a href="p0-e05s/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2961,6 +2969,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05r/index.html">E05R 实录</a> · <a href="p0-e05r/verification.md">复测</a> · <a href="p0-e05r/history.csv">实算</a></td>
 <td>一二阶混合外表面按曲率积分，拒绝混阶内表面和错配边中点。重开、预览、独立 MCP 通过。138 单个 HEX20 的二阶反力与节点力复核通过。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05s/index.html">E05S 实录</a> · <a href="p0-e05s/verification.md">复测</a> · <a href="p0-e05s/history.csv">实算</a></td>
+<td>138 以单个作业计算不相连的 HEX20 和 HEX8，核对 84 个位移自由度、三帧反力和力矩。共节点拦截、重开、MCP 通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3024,7 +3037,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、混阶整件与非共节点交界面、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、相连混阶实体与非共节点交界面、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -3848,6 +3861,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm">总力与表面压力</a></td>
 <td>切换到总力分布，换选曲面并检查总力与压力，验证反向加载。</td>
 <td><a href="p0-e05r/verification.md">E05R</a> 混合曲面面积与单件 HEX20 通过，双端和混阶整件实算待验</td>
+</tr>
+<tr>
+<td>A134</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm">总力与表面压力</a></td>
+<td>两个独立实体共用压力和固定面，提交后检查各区与合计反力。</td>
+<td><a href="p0-e05s/verification.md">E05S</a> 独立 HEX20 与 HEX8 合并实算通过，相连实体与双端待验</td>
 </tr>
 </tbody>
 </table>

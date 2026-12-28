@@ -1,0 +1,44 @@
+cae_ui_e05_mixed_balance
+E05S PASS shared node refused
+MCP 只读自测通过 · 握手、工具清单、会话和 17 个对象一致 · 版本 12
+E05S PASS mixed pressure, 3 frames, support components, MCP
+cae_ui_e05_mixed_balance PASS
+E05S PASS stdio 2025-03-26 54 tools
+E05S PASS axis on draw, edit and revolve
+E05S PASS construction_line on draw and axis_entity_id on revolve
+E05S PASS keep_changes_for advertises failure details and exact IDs
+E05S PASS machining parent IDs advertised
+E05S PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05S PASS pitch, flip_pitch, normal_to_path optional
+E05S PASS optional shape Solid/Shell
+E05S PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05S PASS mixed face groups and shell area advertised
+E05S PASS optional allow_shell_split and shell_face_count
+E05S PASS stdio face identity, effective section and change map advertised
+E05S PASS stdio regeneration shell region list and migration map advertised
+E05S PASS shell conflict rule advertised
+E05S PASS reference axis, additional rotation and linked feature advertised
+E05S PASS pure shell query, normal and projected directions advertised
+E05S PASS curved shell reference samples, local axes and material_error advertised
+E05S PASS cell orientation, datum, rotation and material diagnostics advertised
+E05S PASS three datum system types and defining axes advertised
+E05S PASS optional material_probe accepts 1 to 32 triples on read only
+E05S PASS shell datum link, system and varying reference axes advertised
+E05S PASS face-level polar contacts and segment endpoints advertised
+E05S PASS effective shell normal and original geometry advertised
+E05S PASS orphan shell metadata advertised
+E05S PASS M3D membrane metadata advertised
+E05S PASS mixed surfaces and solids metadata advertised
+E05S PASS section fields and source units advertised
+E05S PASS composite shell metadata advertised
+E05S PASS preintegration metadata advertised
+E05S PASS nodal thickness metadata advertised
+E05S PASS element thickness metadata advertised
+E05S PASS ply-specific thickness metadata advertised
+E05S PASS ply rotation metadata advertised
+E05S PASS named orientation metadata advertised
+E05S PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.26 sec
+E05S PASS 3 frames, Q2 and Q1 forces and moments, pressure 44.1178802459, total reaction 88.2357604917 N

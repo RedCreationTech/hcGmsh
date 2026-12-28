@@ -3496,6 +3496,17 @@ class CaeWorkspace : public QObject {
     types->addWidget(recovery);
     types->addStretch();
     f->addRow("作业类型", types);
+    if (w->mesh_snapshot_.has_second_order_elements) {
+      const auto layout = w->generator_input().mixed_order;
+      if (!layout.blocks.isEmpty() || !layout.error.isEmpty()) {
+        auto info = new QLabel(layout.error.isEmpty()
+          ? "独立实体按原阶次求解位移与反力。仅求解几何补边中点，压力作用于初始面。"
+          : layout.error);
+        info->setObjectName("caeMixedOrder");
+        info->setWordWrap(true);
+        f->addRow("混阶小应变", info);
+      }
+    }
     const auto original = submittedSettings(p);
     const auto cp = checkpoint(p);
     const bool pending = p.value("recover_pending").toBool();

@@ -142,6 +142,7 @@
 #ifdef GMP_ENABLE_GMSH_GUI
 #include <gmsh.h>
 #include "PressureArea.h"
+#include "MixedOrderMesh.h"
 #endif
 
 namespace gmp {
@@ -10431,6 +10432,10 @@ MooseInputGenerator::Input MainWindow::generator_input() const {
   if (!requested.empty() &&
       QFileInfo(input.mesh_path) == QFileInfo(mesh_snapshot_.mesh_path))
     input.pressure_areas = pressure::exteriorAreas(mesh_snapshot_, requested);
+  if (mesh_snapshot_.mesh_dim == 3 && mesh_snapshot_.has_second_order_elements &&
+      child_count("Physics") && QFileInfo(input.mesh_path) == QFileInfo(mesh_snapshot_.mesh_path) &&
+      QFileInfo(input.mesh_path).suffix().toLower() == "msh")
+    input.mixed_order = mixedOrderMesh(mesh_snapshot_);
 #endif
   input.chinese_ui = l10n::current_language() == l10n::Language::Chinese;
   return input;
@@ -22492,6 +22497,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_moving_groups", [this, dir] { run_cae_contract(dir, 88); }, this});
   steps.append({"cae_ui_e06_cell_vectors", [this, dir] { run_cae_contract(dir, 89); }, this});
   steps.append({"cae_ui_e06_shell_probe", [this, dir] { run_cae_contract(dir, 96); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E05_MIXED_SOLVER"))
+    steps.append({"cae_ui_e05_mixed_balance", [this, dir] { run_cae_contract(dir, 110); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_SOLVER"))
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_MESH_SOLVER"))

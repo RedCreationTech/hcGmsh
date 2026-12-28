@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05R · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05S · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -443,6 +443,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用 cae_session_get 确认当前工程，只读调用 cae_model_read 查询 Loads 中的 Press。报告 boundary、pressure_total_force、factor 和 pressure_mesh_sha256。核对换面前后的压力和保留的总力。不要修改工程，也不要提交作业。
 
 [曲面示例](p0-e05r/index.html#E05R-08) 最后保存 CurvedBase，总力 −100，压力系数约 −78.948115。总力除以初始曲面面积得到系数。曲面各处的法线不同，沿一个坐标轴的反力需要分量积分。只有读到[独立算例结果](p0-e05r/verification.md)才能报告实际反力。工具清单和权限没有变更。
+
+**独立混阶实体共用总力（E05S）**
+
+> 先用 cae_session_get 核对工程。只读调用 cae_model_read 分别查 Loads 和 Jobs，核对 Press 仍只有一条，受力区域 Roof，总力 100，幅值 Ramp。对照作业编号和结果路径，能读取时程时报告两组竖向反力及合计，否则明确缺少时程。不要改模型或再次提交。
+
+[实算例](p0-e05s/verification.md) 的两组求解压力共用一个压力系数。读回时不要把分区当成两个用户载荷。末帧 support_z 和 support_z_f 各约 44.11788 N，Fixed_reaction_z 是二者合计。MCP 工具与权限保持不变。
+
 
 
 
