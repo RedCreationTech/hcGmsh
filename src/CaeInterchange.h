@@ -54,21 +54,30 @@ class CaeInterchange {
     // A physical group has exactly one dimension. Preserve the user's
     // possibly mixed ELSET in metadata and partition only the display groups.
     void partitionSurfaces(InpProperties::Assignment &assignment) {
-      if (mixed()) {
-        require(assignment.groups.size() == 1 &&
-                    assignment.unassigned == elements.size(),
-                "混合网格仅支持未指派的网格与集合");
+      // Only split the remainder if it spans both dimensions. Assigned
+      // regions are homogeneous by construction (see InpProperties::assign).
+      const int remainder =
+          assignment.unassigned ? int(assignment.groups.size()) : 0;
+      bool hasSolid = false, hasSkin = false;
+      for (auto it = assignment.physicalTags.cbegin();
+           it != assignment.physicalTags.cend(); ++it) {
+        const bool skin = shellTypes.contains(it.key());
+        groupDimensions[it.value()] = skin ? 2 : 3;
+        if (it.value() == remainder)
+          (skin ? hasSkin : hasSolid) = true;
+      }
+      if (hasSolid && hasSkin) {
         auto surface = QString("UNASSIGNED_SURFACE");
         while (sets.contains("E:" + surface) || sets.contains("N:" + surface))
           surface.prepend('_');
         require(surface.size() <= 80, "未指派壳与膜单元组名称冲突");
         assignment.groups << surface;
+        groupDimensions[remainder] = 3;
+        groupDimensions[remainder + 1] = 2;
         for (auto it = shellTypes.cbegin(); it != shellTypes.cend(); ++it)
-          assignment.physicalTags[it.key()] = 2;
+          if (assignment.physicalTags.value(it.key()) == remainder)
+            assignment.physicalTags[it.key()] = remainder + 1;
       }
-      for (int tag = 1; tag <= assignment.groups.size(); ++tag)
-        groupDimensions[tag] =
-            (shellTypes.isEmpty() || (mixed() && tag == 1)) ? 3 : 2;
     }
     QMap<QString, QString> instances;
     QStringList nodeGroups;
@@ -406,13 +415,17 @@ class CaeInterchange {
               require(++partCount == 1,
                       "多个部件的局部编号不能合并，请分部件导入");
             else if (key == "*HEADING") {
-            } else if (!QStringList{"*ENDPART", "*MATERIAL", "*DENSITY",
-                                    "*ELASTIC", "*SOLIDSECTION", "*STEP",
-                                    "*STATIC", "*ENDSTEP", "*BOUNDARY",
-                                    "*CLOAD", "*DLOAD", "*OUTPUT",
-                                    "*NODEOUTPUT", "*ELEMENTOUTPUT", "*SURFACE",
-                                    "*AMPLITUDE", "*PLASTIC",
-                                    "*CYCLICHARDENING", "*RATEDEPENDENT"}
+            } else if (!QStringList{"*ENDPART",      "*MATERIAL",
+                                    "*DENSITY",      "*ELASTIC",
+                                    "*SOLIDSECTION", "*STEP",
+                                    "*SHELLSECTION", "*MEMBRANESECTION",
+                                    "*STATIC",       "*ENDSTEP",
+                                    "*BOUNDARY",     "*CLOAD",
+                                    "*DLOAD",        "*OUTPUT",
+                                    "*NODEOUTPUT",   "*ELEMENTOUTPUT",
+                                    "*SURFACE",      "*AMPLITUDE",
+                                    "*PLASTIC",      "*CYCLICHARDENING",
+                                    "*RATEDEPENDENT"}
                             .contains(key))
               require(false,
                       "不支持 " + key +
@@ -734,6 +747,92 @@ public:
   QTemporaryDir folder;
   QString output, report, setData, meshDigest, originalDeck, shellTypeData;
   QString surfaceLabel;
+  QString stressUnit, densityUnit;
+  QList<QVariantMap> currentSections;
+  QMap<QString, QVariantMap> currentMaterials;
+
+  // The mesh file and the property appendix are built in the same temporary
+  // directory. Never copy a partial deck or fall back to the archived source.
+  void appendAssignments(const Mesh &mesh) {
+    const double stress =
+        QMap<QString, double>{{"Pa", 1}, {"MPa", 1e6}, {"GPa", 1e9}}.value(
+            stressUnit);
+    const double mass =
+        QMap<QString, double>{{"kg/m³", 1}, {"t/mm³", 1e12}, {"g/cm³", 1e3}}
+            .value(densityUnit);
+    require(stress > 0, "缺少源应力单位，无法导出材料");
+    QByteArray cards;
+    QTextStream out(&cards);
+    // Keep the decimal fields short without losing round-trip precision.
+    const auto number = [](double v) {
+      return QString::number(v, 'g', QLocale::FloatingPointShortest);
+    };
+    QSet<QString> written;
+    for (const auto &section : currentSections) {
+      const auto groups = section.value("block").toString().simplified().split(
+          ' ', Qt::SkipEmptyParts);
+      if (groups.isEmpty())
+        continue;
+      const auto name = section.value("material").toString();
+      if (!written.contains(name)) {
+        auto m = currentMaterials.value(name);
+        auto behavior = m.value("cae_behavior").toMap();
+        bool validDensity = true, validNu = false;
+        const double rho = behavior.contains("density")
+                               ? behavior.take("density").toDouble(&validDensity)
+                               : 0.;
+        const double nu = m["poissons_ratio"].toDouble(&validNu);
+        require(m["type"] == "ComputeIsotropicElasticityTensor" &&
+                    validNu && validDensity && behavior.isEmpty() &&
+                    std::isfinite(rho) && rho >= 0 &&
+                    QRegularExpression("^[A-Za-z_][A-Za-z_0-9.-]{0,79}$")
+                        .match(name)
+                        .hasMatch(),
+                "仅支持常数各向同性弹性和常数密度，检查材料与名称 · " + name);
+        out << "*Material, name=" << name << "\n*Elastic\n"
+            << number(m["youngs_modulus"].toDouble() / stress) << ", "
+            << number(nu) << "\n";
+        if (rho > 0) {
+          require(mass > 0, "密度源单位未知");
+          out << "*Density\n" << number(rho / mass) << "\n";
+        }
+        written << name;
+      }
+      const auto type = section.value("type").toString();
+      const auto family =
+          QMap<QString, QString>{{"SolidSection", "Solid"},
+                                 {"ShellSection", "Shell"},
+                                 {"MembraneSection", "Membrane"}}
+              .value(type);
+      require(!family.isEmpty(), "暂不支持此截面 · " + type);
+      for (const auto &group : groups) {
+        require(mesh.sets.contains("E:" + group.toUpper()),
+                "截面区域已失效 · " + group);
+        out << "*" << family << " Section, elset=" << group
+            << ", material=" << name << "\n";
+        if (family != "Solid")
+          out << number(section.value("thickness").toDouble());
+        if (family == "Shell")
+          out << ", " << section.value("integration_points", 5).toInt();
+        out << (family == "Solid" ? ",\n" : "\n");
+      }
+    }
+    out.flush();
+    require(!written.isEmpty(), "没有生效的截面指派");
+    QFile file(output);
+    require(file.open(QIODevice::Append) && file.write(cards) == cards.size() &&
+                file.flush(),
+            "写入当前截面失败");
+    file.close();
+    require(file.open(QIODevice::ReadOnly), "无法回读当前截面");
+    require(file.size() <= 16 * 1024 * 1024,
+            "当前模型超过 16 MiB，无法作为带属性的模型回读");
+    auto parsed = InpProperties::read(file.readAll());
+    require(parsed.error.isEmpty(), parsed.error);
+    require(parsed.materials.size() == written.size() && !parsed.sections.empty(),
+            "材料与截面回读不完整");
+    parsed.assign(mesh.sets, {}, mesh.elements.keys(), mesh.shellTypes);
+  }
   QStringList losses, parts;
   static QString digest(QString path) {
     QFile file(path);
@@ -785,11 +884,10 @@ public:
         shellTypeData = QString::fromUtf8(
             QJsonDocument(types).toJson(QJsonDocument::Compact));
         verified.shellTypes = mesh.shellTypes;
-        require(!model || (properties.sections.isEmpty() &&
-                           analysis.steps.isEmpty() &&
+        require(!model || (analysis.steps.isEmpty() &&
                            analysis.restraints.isEmpty() &&
                            analysis.forces.isEmpty()),
-                "孤立壳仅支持网格与集合，不能套用实体截面或分析步");
+                "含壳或膜的模型暂不支持导入分析步、约束或载荷");
       }
       if (task.stop)
         return;
@@ -802,8 +900,9 @@ public:
         require(!exporting && !originalDeck.isEmpty(),
                 "模型导入限 16 MiB 以内的 INP");
         require(properties.error.isEmpty(), properties.error);
-        assignment =
-            properties.assign(mesh.sets, mesh.instances, mesh.elements.keys());
+        assignment = properties.assign(mesh.sets, mesh.instances,
+                                       mesh.elements.keys(), mesh.shellTypes);
+        const int firstUnassigned = int(assignment.groups.size());
         mesh.partitionSurfaces(assignment);
         for (auto it = assignment.derived.cbegin();
              it != assignment.derived.cend(); ++it)
@@ -899,13 +998,29 @@ public:
                 {row.step, placeForce(row.set, row.params), row.changes});
         }
         if (assignment.unassigned) {
+          QMap<int, QSet<int>> remainder;
           for (auto it = assignment.physicalTags.cbegin();
                it != assignment.physicalTags.cend(); ++it)
-            if (mesh.mixed() || it.value() == assignment.groups.size())
-              mesh.sets["E:" + assignment.groups.at(it.value() - 1)].insert(it.key());
+            if (it.value() >= firstUnassigned)
+              remainder[it.value()].insert(it.key());
+          for (auto it = remainder.cbegin(); it != remainder.cend(); ++it) {
+            // Reuse an exported remainder only if its membership is exact.
+            // A user's unrelated UNASSIGNED set must not be overwritten.
+            auto &name = assignment.groups[it.key() - 1];
+            auto candidate = name;
+            while (candidate.startsWith('_')) {
+              candidate.remove(0, 1);
+              if (!mesh.sets.contains("N:" + candidate) &&
+                  mesh.sets.value("E:" + candidate) == it.value())
+                name = candidate;
+            }
+            mesh.sets["E:" + name] = it.value();
+          }
         }
       }
       mesh.write(output, exporting, assignment);
+      if (exporting && !currentSections.empty())
+        appendAssignments(mesh);
       verified.parse(output, exporting, task);
       if (task.stop)
         return;
@@ -996,6 +1111,9 @@ public:
         report += originalDeck.isEmpty()
                       ? "\n超过 16 MiB，工程不保留原文件，请自行留存。"
                       : "\n保留 INP 原件，可单独导出。编辑不会写回原件。";
+      if (exporting && !currentSections.empty())
+        report +=
+            "\n已回读当前均质截面和弹性材料 · " + stressUnit + "，不含分析步。";
       if (!losses.empty())
         report += "\n仅导入网格时将忽略 " + losses.join("、");
       return;

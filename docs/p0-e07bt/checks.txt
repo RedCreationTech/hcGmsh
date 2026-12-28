@@ -1,0 +1,43 @@
+part_ui_e07_mixed_properties
+E07BT PASS typed groups, edit, reversal, reopen, reimport and MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 0
+part_ui_e07_mixed_properties PASS
+E07BT PASS stdio 2025-03-26 54 tools
+E07BT PASS axis on draw, edit and revolve
+E07BT PASS construction_line on draw and axis_entity_id on revolve
+E07BT PASS keep_changes_for advertises failure details and exact IDs
+E07BT PASS machining parent IDs advertised
+E07BT PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BT PASS pitch, flip_pitch, normal_to_path optional
+E07BT PASS optional shape Solid/Shell
+E07BT PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BT PASS mixed face groups and shell area advertised
+E07BT PASS optional allow_shell_split and shell_face_count
+E07BT PASS stdio face identity, effective section and change map advertised
+E07BT PASS stdio regeneration shell region list and migration map advertised
+E07BT PASS shell conflict rule advertised
+E07BT PASS reference axis, additional rotation and linked feature advertised
+E07BT PASS pure shell query, normal and projected directions advertised
+E07BT PASS curved shell reference samples, local axes and material_error advertised
+E07BT PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BT PASS three datum system types and defining axes advertised
+E07BT PASS optional material_probe accepts 1 to 32 triples on read only
+E07BT PASS shell datum link, system and varying reference axes advertised
+E07BT PASS face-level polar contacts and segment endpoints advertised
+E07BT PASS effective shell normal and original geometry advertised
+E07BT PASS orphan shell metadata advertised
+E07BT PASS M3D membrane metadata advertised
+E07BT PASS mixed surfaces and solids metadata advertised
+E07BT PASS section fields and source units advertised
+E07BT Sections QJsonObject({"block":"SKIN","cae_section":true,"integration_points":7,"material":"Alloy","thickness":1.25,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BT Sections QJsonObject({"block":"SKIN","cae_section":true,"integration_points":9,"material":"Alloy","thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BT prompt 选择要反向的壳与膜单元 · 已选 1 · 编号 21 · 中键完成
+E07BT MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07BT MCP 21 01d1b285e36af20e023beaa110600e70a31ffa9003b7bf2b763bb44e09b2ecce
+E07BT Sections QJsonObject({"block":"SKIN","cae_section":true,"integration_points":9,"material":"Alloy","thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BT reimport changed.inp · 27 个节点 · 1 个体单元 · 4 个壳与膜单元 · S4/S8R/M3D4/C3D8/M3D3 · 1 个未指派
+E07BT Sections QJsonObject({"block":"SKIN","cae_section":true,"integration_points":9,"material":"Alloy","thickness":1.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+2: E07BT PASS thickness, Simpson defaults, card and family checks
+100% tests passed out of 1

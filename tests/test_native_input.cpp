@@ -1824,6 +1824,37 @@ int main(int argc, char** argv) {
     qInfo("E07X PASS mixed attributes, marker cadence and hit distance on "
           "finite, reversed and degenerate segments");
   }
+  {
+    const QByteArray m = "*Material,name=A\n*Elastic\n10,0.2\n";
+    const QByteArray sh = "*Shell Section,elset=S,material=A\n";
+    const QByteArray mb = "*Membrane Section,elset=M,material=A\n";
+    auto props = InpProperties::read(m + sh + "1.D-2,\n" + mb + "2.5,\n");
+    CHECK(props.error.isEmpty() && props.sections.size() == 2);
+    CHECK(props.sections[0].thickness == .01 && props.sections[0].points == 5);
+    CHECK(props.sections[1].thickness == 2.5 && props.sections[1].points == 0);
+    for (auto bad :
+         {"0", "-1", "nan", "2,2", "2,4", "2,101", "2,3,4", "1\n1", ""})
+      CHECK(!InpProperties::read(m + sh + bad + "\n").error.isEmpty());
+    CHECK(!InpProperties::read(m + mb + "1,3\n").error.isEmpty());
+    CHECK(!InpProperties::read(m + "*Shell Section,composite,elset=S\n1,3,A\n")
+               .error.isEmpty());
+    const QMap<QString, QSet<int>> sets{{"E:S", {1}}, {"E:M", {2}}};
+    auto plan = props.assign(sets, {}, {1, 2, 3}, {{1, "S4R"}, {2, "M3D4"}});
+    CHECK(plan.unassigned == 1 && plan.materialGroups.empty());
+    for (auto bad : {"", "M3D4"}) {
+      bool rejected = false;
+      QMap<int, QString> types{{2, "M3D4"}};
+      if (*bad)
+        types[1] = bad;
+      try {
+        props.assign(sets, {}, {1, 2, 3}, types);
+      } catch (const std::runtime_error &e) {
+        rejected = QString::fromUtf8(e.what()).contains("单元 1");
+      }
+      CHECK(rejected);
+    }
+    qInfo("E07BT PASS thickness, Simpson defaults, card and family checks");
+  }
   auto pair = InpProperties::read("*Part,name=Block\n" + elasticInput);
   QMap<QString, QString> owners{
       {"LEFT", "BLOCK"}, {"RIGHT", "BLOCK"}, {"OTHER", "AUX"}};

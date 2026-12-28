@@ -64,6 +64,25 @@ struct InpProperties {
     QString part, set, material;
     int sourceLine = 0;
     QString label;
+    QString type = "SolidSection";
+    double thickness = 0;
+    int points = 0;
+    QString category() const {
+      return type == "ShellSection"      ? "壳"
+             : type == "MembraneSection" ? "膜"
+                                         : "实体";
+    }
+    QVariantMap parameters(const QString &name, const QString &blocks) const {
+      QVariantMap p{{"type", type},
+                    {"cae_section", true},
+                    {"material", name},
+                    {"block", blocks}};
+      if (thickness > 0)
+        p["thickness"] = thickness;
+      if (points)
+        p["integration_points"] = points;
+      return p;
+    }
   };
   QMap<QString, Elastic> materials;
   QList<Solid> sections;
@@ -101,6 +120,12 @@ struct InpProperties {
                "Pa。塑性可编辑并预览关键字，当前 MOOSE 接口不支持此行为。";
     return lines;
   }
+  QString description() const {
+    for (const auto &s : sections)
+      if (s.type != "SolidSection")
+        return "均质截面";
+    return "实体截面";
+  }
   bool available() const { return error.isEmpty() && !materials.empty(); }
 
   struct Assignment {
@@ -117,7 +142,8 @@ struct InpProperties {
   // never by comparing the original labels or by matching a name suffix.
   Assignment assign(const QMap<QString, QSet<int>> &sets,
                     const QMap<QString, QString> &instances,
-                    const QList<int> &elements) const {
+                    const QList<int> &elements,
+                    const QMap<int, QString> &shellTypes = {}) const {
     auto require = [](bool valid, QString why) {
       if (!valid)
         throw std::runtime_error(why.toStdString());
@@ -154,6 +180,15 @@ struct InpProperties {
         sources << name;
         owner << a.sectionGroups.size();
         for (int id : *members) {
+          const auto surface = shellTypes.constFind(id);
+          const auto expected = surface == shellTypes.cend() ? "SolidSection"
+                                : surface->startsWith("M3D") ? "MembraneSection"
+                                                             : "ShellSection";
+          if (section.type != expected)
+            require(false, QString("第 %1 行 · %2截面与 %3 的单元 %4 类型不符")
+                               .arg(section.sourceLine)
+                               .arg(section.category(), name)
+                               .arg(id));
           auto previous = a.physicalTags.constFind(id);
           if (previous == a.physicalTags.cend()) {
             a.physicalTags.insert(id, index);
@@ -183,7 +218,11 @@ struct InpProperties {
       a.groups << name;
       for (auto source : chain)
         a.sectionGroups[owner[source]] << name;
-      a.materialGroups[sections[owner[chain.last()]].material] << name;
+      const auto &effective = sections[owner[chain.last()]];
+      // Solver material blocks are volumes. Surface materials are linked
+      // through their section, just as in the Property editor.
+      if (effective.type == "SolidSection")
+        a.materialGroups[effective.material] << name;
       return int(a.groups.size());
     };
     QMap<int, QSet<int>> exclusive;
@@ -218,7 +257,7 @@ struct InpProperties {
       if (!a.physicalTags.contains(id)) {
         if (!a.unassigned) {
           QString name = "UNASSIGNED";
-          while (sets.contains("E:" + name))
+          while (sets.contains("E:" + name) || sets.contains("N:" + name))
             name.prepend('_');
           require(name.size() <= 80, "未指派单元组名称冲突");
           a.groups << name;
@@ -255,7 +294,8 @@ struct InpProperties {
         startLine = line;
       if (raw.startsWith('*')) {
         if (pending || hardening.incomplete())
-          return fail("缺少材料参数");
+          return fail(card.endsWith("SECTION") ? "缺少截面厚度"
+                                               : "缺少材料参数");
         auto args = raw.split(',');
         card = args.takeFirst().simplified().toUpper().remove(' ');
         QMap<QString, QString> options;
@@ -307,18 +347,44 @@ struct InpProperties {
           if (!why.isEmpty())
             return fail(why);
           pending = true;
-        } else if (card == "*SOLIDSECTION") {
+        } else if (card == "*SOLIDSECTION" || card == "*SHELLSECTION" ||
+                   card == "*MEMBRANESECTION") {
           auto set = options.value("ELSET");
           if (options.size() != 2 || !name.match(set).hasMatch() ||
               !options.contains("MATERIAL") ||
               (!part.isEmpty() && !name.match(part).hasMatch()))
-            return fail(
-                "实体截面需要有效的单元集和材料，暂不映射方向等附加选项");
+            return fail("均质截面需要有效的单元集和材料，暂不映射复合铺层、方向"
+                        "等附加选项");
           result.sections.append(
               {part, set, options["MATERIAL"].toUpper(), line, {}});
+          if (card != "*SOLIDSECTION") {
+            result.sections.last().type =
+                card == "*SHELLSECTION" ? "ShellSection" : "MembraneSection";
+            pending = true;
+          }
           current.clear();
         } else
           current.clear();
+        continue;
+      }
+      if (card == "*SHELLSECTION" || card == "*MEMBRANESECTION") {
+        if (!pending)
+          return fail("均质截面只接受一行厚度参数");
+        auto &s = result.sections.last();
+        auto fields = raw.toUpper().replace('D', 'E').split(',');
+        while (!fields.empty() && fields.last().trimmed().isEmpty())
+          fields.removeLast();
+        bool ok = false;
+        s.thickness = fields.value(0).toDouble(&ok);
+        if (!ok || !std::isfinite(s.thickness) || s.thickness <= 0 ||
+            fields.size() > (card == "*SHELLSECTION" ? 2 : 1))
+          return fail("请检查均质截面的正厚度和参数列数");
+        if (card == "*SHELLSECTION") {
+          s.points = fields.size() == 1 ? 5 : fields.at(1).toInt(&ok);
+          if (!ok || s.points < 3 || s.points > 99 || !(s.points % 2))
+            return fail("辛普森积分点数须为 3 至 99 的奇数");
+        }
+        pending = false;
         continue;
       }
       if (card == "*SOLIDSECTION" && !raw.remove(',').trimmed().isEmpty())
@@ -367,7 +433,7 @@ struct InpProperties {
       }
     }
     if (pending || hardening.incomplete())
-      return fail("缺少材料参数");
+      return fail(card.endsWith("SECTION") ? "缺少截面厚度" : "缺少材料参数");
     for (auto &m : result.materials) {
       if (!m.modulus)
         return fail("缺少弹性参数 " + m.name);

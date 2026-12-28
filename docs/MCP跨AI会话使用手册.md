@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BS · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BT · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -334,6 +334,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 - [同一份 INP](p0-e07bs/Proximity.inp)分别独立导入。用 cae_model_read 读 Mesh 的 inp_sets 和 inp_shell_types。NARROW 只有 8，STACK 为 10、21、42。8 和 42 均为 M3D4，21 为 S8R。
 - 用 Parts 的 shell_normal_reversed 检查[近邻实验](p0-e07bs/index.html#E07BS-10)只出现 8，[等深实验](p0-e07bs/index.html#E07BS-23)只出现 42。核对重开前后 inp_mesh_hash。临时高亮与候选顺序见[分章实录](p0-e07bs/index.html)，不能从反转记录推断鼠标命中位置。
+
+**核对混合网格截面（E07BT）**
+
+> 只读检查当前模型中的实体、壳和膜指派。列出对应的单元编号、材料、厚度和厚度积分点。请单独列出未指派的单元，说明导入单位及与原始样件的差别。
+
+- [原始模型](p0-e07bt/LaminateTest.inp)与[编辑后的输入文件](p0-e07bt/changed.inp)分次导入。每次切换后重取 cae_session_get，用 cae_model_read 读 Sections、Materials 和 Mesh。用 block 关联 inp_sets 的 E: 集合，用 material 关联材料名。不能靠单元节点数区分壳、膜和实体。
+- SKIN 为壳 21，thickness 从 1.25 改到 1.75，integration_points 从 7 改到 9。FILM 是 42、70，膜厚 0.2，无壳积分点。CORE 是 50，壳 10 未指派。厚度沿用网格长度单位。Mesh 的 inp_stress_unit 和 inp_density_unit 分别为 MPa 和 t/mm³，材料对象中的模量为 Pa，密度为 kg/m³。
+- [编辑与回读](p0-e07bt/index.html#E07BT-03)用现有只读接口核对。原工程的 Parts.shell_normal_reversed 标记 21，重新导入导出件时应比较连接顺序，新模型不继承旧模型的反转历史。此自测不提交求解。
+
 
 
 

@@ -6976,6 +6976,10 @@ class PartOperations final : public QWidget {
     } else if (index)
       size = field(l, index == 3 ? "横截面积" : "厚度", "sectionSize",
                    original.value(parameter, 1).toString());
+    QLineEdit *points = nullptr;
+    if (index == 1)
+      points = field(l, "厚度积分点（辛普森）", "sectionPoints",
+                     original.value("integration_points", 5).toString());
     accept(l, "sectionOk", [=] {
       auto mat = byName("Materials", materials->currentText());
       require(mat, "请选择有效材料");
@@ -6986,6 +6990,12 @@ class PartOperations final : public QWidget {
         double n = size->text().toDouble();
         require(n > 0 && std::isfinite(n), "厚度或面积必须为正数");
         values[parameter] = n;
+      }
+      if (points) {
+        int n = points->text().toInt();
+        require(n >= 3 && n <= 99 && n % 2,
+                "辛普森积分点数须为 3 至 99 的奇数");
+        values["integration_points"] = n;
       }
       if (profile) {
         auto dims = profile->currentData().toStringList();
