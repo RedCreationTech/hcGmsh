@@ -1,0 +1,7 @@
+{:paths ["src" "notebooks" "resources" "dev"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.5"}
+        io.github.nextjournal/clerk {:mvn/version "0.18.1158"}
+        cheshire/cheshire {:mvn/version "6.2.0"}}
+ :aliases
+ {:dev {:extra-paths ["dev"]}
+  :test {:extra-paths ["test"]}}}

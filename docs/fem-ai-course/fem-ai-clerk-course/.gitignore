@@ -1,0 +1,5 @@
+.clerk/
+.cpcache/
+public/build/
+video_prod/
+.DS_Store
