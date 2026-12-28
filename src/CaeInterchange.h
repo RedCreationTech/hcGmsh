@@ -35,6 +35,18 @@ class CaeInterchange {
   struct Mesh {
     QMap<int, QList<double>> xyz;
     QMap<int, QList<int>> elements;
+    // A four-node shell must never be mistaken for a tetrahedron.
+    QMap<int, QString> shellTypes;
+    static int shellArity(const QString &type) {
+      return type == "S3" ? 3 : type == "S4" || type == "S4R" ? 4 : 0;
+    }
+    void validateTypes() const {
+      if (shellTypes.isEmpty()) return;
+      require(shellTypes.size() == elements.size(), "暂不支持孤立壳与实体混合导入");
+      for (auto it = elements.cbegin(); it != elements.cend(); ++it)
+        require(shellArity(shellTypes.value(it.key())) == it->size(),
+                "壳单元编号或节点数不匹配");
+    }
     QMap<QString, QString> instances;
     QStringList nodeGroups;
     int surfaces = 0;
@@ -146,6 +158,8 @@ class CaeInterchange {
              it != source.elements.cend() && !task.stop; ++it) {
           int id = elements.size() + 1;
           cells[it.key()] = id;
+          if (source.shellTypes.contains(it.key()))
+            shellTypes[id] = source.shellTypes.value(it.key());
           for (int n : *it)
             elements[id] << nodes.value(n);
           sets["E:" + instance].insert(id);
@@ -301,6 +315,8 @@ class CaeInterchange {
           if (line == "*ASSEMBLY") {
             require(f.seek(0), "文件无法定位");
             assembly(f, task);
+            if (!task.stop)
+              validateTypes();
             return;
           }
         }
@@ -344,10 +360,13 @@ class CaeInterchange {
               group = block + ":" + label;
             if (block == "E") {
               elementType = option("TYPE");
-              require(QStringList{"C3D4", "C3D8", "C3D10", "C3D20"}.contains(
-                          elementType),
-                      "不支持的体单元 " + elementType);
-              arity = elementType.mid(3).toInt();
+              arity = shellArity(elementType);
+              if (!arity) {
+                require(QStringList{"C3D4", "C3D8", "C3D10", "C3D20"}.contains(
+                            elementType),
+                        "不支持的单元 " + elementType);
+                arity = elementType.mid(3).toInt();
+              }
               definitions = 0;
             }
           } else if (key == "*NSET" || key == "*ELSET") {
@@ -396,9 +415,10 @@ class CaeInterchange {
           continue;
         }
         if (block == "P") {
-          auto m =
-              QRegularExpression("^3 +([0-9]+) +\"([A-Z_][A-Z0-9_.-]{0,79})\"$")
-                  .match(s);
+          auto m = QRegularExpression(
+                       (shellTypes.isEmpty() ? QString("^3") : QString("^2")) +
+                       " +([0-9]+) +\"([A-Z_][A-Z0-9_.-]{0,79})\"$")
+                       .match(s);
           if (m.hasMatch())
             volumes[m.captured(1).toInt()] = m.captured(2);
           if (s.startsWith("0 ")) {
@@ -472,18 +492,24 @@ class CaeInterchange {
                   fields.last().toInt());
               continue;
             }
-            if (type == 1 || type == 2 || type == 3 || type == 8 || type == 9 ||
-                type == 10 || type == 16 || type == 15) {
-              surfaces++;
-              continue;
+            if (!shellTypes.isEmpty()) {
+              arity = shellArity(shellTypes.value(id));
+              require((arity == 3 && type == 2) || (arity == 4 && type == 3),
+                      "壳单元类型或编号与 INP 不匹配");
+            } else {
+              if (type == 1 || type == 2 || type == 3 || type == 8 ||
+                  type == 9 || type == 10 || type == 16 || type == 15) {
+                surfaces++;
+                continue;
+              }
+              arity = type == 4    ? 4
+                      : type == 5  ? 8
+                      : type == 11 ? 10
+                      : type == 17 ? 20
+                                   : 0;
+              require(arity > 0,
+                      "不支持的 MSH 单元类型 " + QString::number(type));
             }
-            arity = type == 4    ? 4
-                    : type == 5  ? 8
-                    : type == 11 ? 10
-                    : type == 17 ? 20
-                                 : 0;
-            require(arity > 0,
-                    "不支持的 MSH 单元类型 " + QString::number(type));
             bool ok;
             int tags = fields.takeFirst().toInt(&ok);
             require(ok && tags >= 0 && tags <= fields.size(), error);
@@ -498,7 +524,10 @@ class CaeInterchange {
             require(xyz.contains(vertex) && !ids.contains(vertex), error);
             ids << vertex;
           }
-          elements[id] = inp ? ids : reorder(ids, true);
+          if (inp && shellArity(elementType))
+            shellTypes[id] = elementType;
+          elements[id] =
+              inp || !shellTypes.isEmpty() ? ids : reorder(ids, true);
           ++definitions;
         }
       }
@@ -506,7 +535,8 @@ class CaeInterchange {
         return;
       if (inp && !elementType.isEmpty())
         require(definitions > 0, elementType + " 未找到单元连接");
-      require(remaining == 0 && !elements.empty(), "未找到完整体单元");
+      require(remaining == 0 && !elements.empty(), "未找到完整单元");
+      validateTypes();
       for (auto it = physical.begin(); it != physical.end(); ++it)
         if (volumes.contains(it.key()))
           sets["E:" + volumes[it.key()]].unite(it.value());
@@ -528,7 +558,8 @@ class CaeInterchange {
               << assignment.groups.size() + nodeGroups.size() << "\n";
           int tag = 0;
           for (auto name : assignment.groups)
-            out << "3 " << ++tag << " \"" << name << "\"\n";
+            out << (shellTypes.isEmpty() ? "3 " : "2 ") << ++tag << " \""
+                << name << "\"\n";
           for (const auto &name : nodeGroups)
             out << "0 " << ++tag << " \"" << name << "\"\n";
           out << "$EndPhysicalNames\n";
@@ -560,22 +591,25 @@ class CaeInterchange {
                 << "\n";
         }
       }
-      int last = 0;
+      QString last;
       for (auto i = elements.cbegin(); i != elements.cend(); ++i) {
         int n = i.value().size();
-        if (inp && last != n)
-          out << "*Element, type=C3D" << n << "\n";
-        last = n;
+        const auto type = shellTypes.value(i.key(), "C3D" + QString::number(n));
+        if (inp && last != type)
+          out << "*Element, type=" << type << "\n";
+        last = type;
         out << i.key();
         if (!inp)
           out << " "
-              << (n == 4    ? 4
-                  : n == 8  ? 5
-                  : n == 10 ? 11
-                            : 17)
+              << (!shellTypes.empty() ? (n == 3 ? 2 : 3)
+                  : n == 4            ? 4
+                  : n == 8            ? 5
+                  : n == 10           ? 11
+                                      : 17)
               << " 2 " << assignment.physicalTags.value(i.key(), 1) << " "
               << assignment.physicalTags.value(i.key(), 1);
-        auto nodes = inp ? i.value() : reorder(i.value(), false);
+        auto nodes =
+            inp || !shellTypes.empty() ? i.value() : reorder(i.value(), false);
         for (int j = 0; j < n; ++j) {
           if (inp && j == 15)
             out << ",\n";
@@ -661,7 +695,7 @@ public:
   InpProperties::Assignment assignment;
   PhysicalGroupManifest manifest;
   QTemporaryDir folder;
-  QString output, report, setData, meshDigest, originalDeck;
+  QString output, report, setData, meshDigest, originalDeck, shellTypeData;
   QStringList losses, parts;
   static QString digest(QString path) {
     QFile file(path);
@@ -695,7 +729,30 @@ public:
                     snapshot.write(bytes) == bytes.size() && snapshot.flush(),
                 "INP 快照失败");
       }
+      if (exporting && !shellTypeData.isEmpty()) {
+        require(!meshDigest.isEmpty() && digest(file) == meshDigest,
+                "壳网格已改变，请重新导入");
+        const auto types =
+            QJsonDocument::fromJson(shellTypeData.toUtf8()).object();
+        require(!types.empty(), "缺少壳单元类型");
+        for (auto it = types.begin(); it != types.end(); ++it)
+          mesh.shellTypes[it.key().toInt()] = it.value().toString();
+      }
       mesh.parse(file, !exporting, task);
+      if (!exporting && !mesh.shellTypes.isEmpty()) {
+        QJsonObject types;
+        for (auto it = mesh.shellTypes.cbegin(); it != mesh.shellTypes.cend();
+             ++it)
+          types[QString::number(it.key())] = it.value();
+        shellTypeData = QString::fromUtf8(
+            QJsonDocument(types).toJson(QJsonDocument::Compact));
+        verified.shellTypes = mesh.shellTypes;
+        require(!model || (properties.sections.isEmpty() &&
+                           analysis.steps.isEmpty() &&
+                           analysis.restraints.isEmpty() &&
+                           analysis.forces.isEmpty()),
+                "孤立壳仅支持网格与集合，不能套用实体截面或分析步");
+      }
       if (task.stop)
         return;
       if (exporting && !setData.isEmpty()) {
@@ -819,7 +876,7 @@ public:
       if (model) {
         manifest.mesh_path = output;
         manifest.mesh_sha256 = meshDigest;
-        manifest.mesh_dim = 3;
+        manifest.mesh_dim = mesh.shellTypes.isEmpty() ? 3 : 2;
         manifest.node_count = mesh.xyz.size();
         manifest.element_count = mesh.elements.size();
         int tag = 0;
@@ -827,8 +884,13 @@ public:
           const auto key = "E:" + name;
           require(verified.sets.value(key) == mesh.sets.value(key),
                   "MSH 截面分区回读不一致 · " + name);
-          manifest.groups.append(PhysicalGroupEntry{
-              name, 3, {++tag}, 1, int(verified.sets.value(key).size()), {}});
+          manifest.groups.append(
+              PhysicalGroupEntry{name,
+                                 manifest.mesh_dim,
+                                 {++tag},
+                                 1,
+                                 int(verified.sets.value(key).size()),
+                                 {}});
         }
       }
       if (model) {
@@ -848,12 +910,14 @@ public:
         verified.restore(setData.toUtf8());
       }
       require(mesh.xyz == verified.xyz && mesh.elements == verified.elements &&
+                  mesh.shellTypes == verified.shellTypes &&
                   mesh.sets == verified.sets,
               "节点、连接或集合回读不一致");
       losses = mesh.losses;
       QStringList types;
-      for (const auto &nodes : mesh.elements) {
-        auto name = "C3D" + QString::number(nodes.size());
+      for (auto it = mesh.elements.cbegin(); it != mesh.elements.cend(); ++it) {
+        auto name = mesh.shellTypes.value(it.key(),
+                                          "C3D" + QString::number(it->size()));
         if (!types.contains(name))
           types << name;
       }
@@ -868,6 +932,8 @@ public:
               .arg(types.join("/"))
               .arg(mesh.sets.size())
               .arg(mesh.surfaces);
+      if (!mesh.shellTypes.isEmpty())
+        report.replace("体单元", "壳单元");
       if (!mesh.sets.empty())
         report +=
             "\n工程保留（非独立 MSH） " + mesh.sets.keys().mid(0, 6).join("、");

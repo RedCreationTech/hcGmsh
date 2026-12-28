@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BO · 独立壳网格法向选择与 INP 往返 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BO</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BO · 独立壳网格法向选择与 INP 往返</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BO.mp4", "sha256": "d6b273be940a571e678e347003afcb74aa721f62a1e8631423a1a0f4e3507200", "groups": [{"id": "angle", "title": "按角度与参考法向", "start": 0.0}, {"id": "elset", "title": "连续选集与连接导出", "start": 41.95}], "rows": [{"id": "E07BO-01", "group": "angle", "title": "文件 → 导入模型，选择含三角形与四边形壳的 Fold.inp", "start": 0.0, "end": 7.35}, {"id": "E07BO-02", "group": "angle", "title": "常规查询壳法向，核对四个单元，编号 37 背向观察者", "start": 7.35, "end": 11.7}, {"id": "E07BO-03", "group": "angle", "title": "指派单元法向，按角度选取，零度只选起始单元", "start": 11.7, "end": 14.1}, {"id": "E07BO-04", "group": "angle", "title": "阈值为 45 度，选中共面壳，在折边停止", "start": 14.1, "end": 16.5}, {"id": "E07BO-05", "group": "angle", "title": "调到 46 度，跨过折边，单点相连的三角形不加入", "start": 16.5, "end": 18.9}, {"id": "E07BO-06", "group": "angle", "title": "Shift 加选单元 101，Ctrl 移除，保持三个单元", "start": 18.9, "end": 21.3}, {"id": "E07BO-07", "group": "angle", "title": "中键完成，点击选择法向，以 11 号单元为参考", "start": 21.3, "end": 23.7}, {"id": "E07BO-08", "group": "angle", "title": "确定后仅 37 反向，四个单元正面均为棕色", "start": 23.7, "end": 26.1}, {"id": "E07BO-09", "group": "angle", "title": "保存并重新打开工程，核对单元方向和 MCP 网格摘要", "start": 26.1, "end": 33.2}, {"id": "E07BO-10", "group": "angle", "title": "导出当前网格为 INP，核对连接次序、单元类型和集合", "start": 33.2, "end": 37.9}, {"id": "E07BO-11", "group": "angle", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 37.9, "end": 41.95}, {"id": "E07BO-12", "group": "elset", "title": "文件 → 导入模型，选择含三角形与四边形壳的 Fold.inp", "start": 41.95, "end": 49.25}, {"id": "E07BO-13", "group": "elset", "title": "常规查询壳法向，核对四个单元，编号 37 背向观察者", "start": 49.25, "end": 53.55}, {"id": "E07BO-14", "group": "elset", "title": "网格 → 方向 → 法向，逐个选择单元 11", "start": 53.55, "end": 58.25}, {"id": "E07BO-15", "group": "elset", "title": "取消本次操作，核对连接、会话版本和网格摘要", "start": 58.25, "end": 60.65}, {"id": "E07BO-16", "group": "elset", "title": "再进法向指派，从单元集选 PATCH，点击继续", "start": 60.65, "end": 64.3}, {"id": "E07BO-17", "group": "elset", "title": "全部反转，只交换两片四边形壳的正反面", "start": 64.3, "end": 66.7}, {"id": "E07BO-18", "group": "elset", "title": "在自动重开的集合列表选 TIPS，反转两片三角形壳", "start": 66.7, "end": 70.6}, {"id": "E07BO-19", "group": "elset", "title": "切回视口，空选中键结束", "start": 70.6, "end": 73.0}, {"id": "E07BO-20", "group": "elset", "title": "保存并重新打开工程，核对单元方向和 MCP 网格摘要", "start": 73.0, "end": 80.15}, {"id": "E07BO-21", "group": "elset", "title": "导出当前网格为 INP，核对连接次序、单元类型和集合", "start": 80.15, "end": 84.95}, {"id": "E07BO-22", "group": "elset", "title": "另存导入时的 INP 原件，逐字节核对原始数据", "start": 84.95, "end": 90.05}, {"id": "E07BO-23", "group": "elset", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 90.05, "end": 93.95}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "0a64480dfd7bc291aca8e85a4b1a43a6f213ccbf19d9787acd42fec2d7ee45d2", "cues": [[0.1, 1.6, "导入独立壳网格"], [7.45, 8.88, "紫色壳面朝后"], [11.8, 13.55, "零度只选起始单元"], [14.2, 15.85, "四十五度止于折边"], [16.6, 18.34, "四十六度跨过折边"], [19.0, 20.23, "加选再移除"], [21.4, 23.12, "选十一号作为参考"], [23.8, 25.33, "统一为棕色正面"], [26.2, 27.9, "重开复核单元方向"], [33.3, 34.87, "导出并核对连接"], [38.0, 39.69, "独立进程只读自测"], [42.05, 43.55, "导入独立壳网格"], [49.35, 50.78, "紫色壳面朝后"], [53.65, 55.36, "网格菜单逐个选择"], [58.35, 59.91, "取消不改变网格"], [60.75, 62.3, "选中已有单元集"], [64.4, 66.24, "反转两片四边形壳"], [66.8, 68.75, "接着反转两片三角形"], [70.7, 72.3, "切回视口并退出"], [73.1, 74.8, "重开复核单元方向"], [80.25, 81.82, "导出并核对连接"], [85.05, 86.5, "核对导入的原件"], [90.15, 91.84, "独立进程只读自测"]], "supporting": {}}}, docs={"angle": "<h1 id=\"e07bo--独立壳网格法向选择与-inp-往返\">E07BO · 独立壳网格法向选择与 INP 往返<\/h1>\n<p><a href=\"index.html\">23 步分章实录<\/a> · <a href=\"checks.txt\">定向测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 手册<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端复核第 188 项<\/a><\/p>\n<h2 id=\"试样与对照依据\">试样与对照依据<\/h2>\n<p>下载 <a href=\"Fold.inp\">Fold.inp<\/a>。两次试验各自从原文件开始。它包含 9 个节点、4 个壳单元、两个单元集 PATCH 和 TIPS、一个节点集 EDGE。导入后可见额外的未指派区域 UNASSIGNED。所有坐标原值导入，不自动换算单位。<\/p>\n<p>参照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm\">Abaqus/CAE 2025 壳与膜法向指派<\/a>。从 +Z 侧观察。正面棕色、背面紫色。逐个选取时 Shift 加选、Ctrl 减选。按角度沿共边向外扩展，遇到与阈值相等或更大的夹角停止。按中键后可全部反转，也可以选参考法向。选择参考单元后需要点“确定”。<\/p>\n<h2 id=\"场景一--参考单元对齐\">场景一 · 参考单元对齐<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>检查点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BO-01\">01～02<\/a><\/td>\n<td>文件 → 导入 → 模型，选原件。属性模块打开工具 → 查询 → 壳单元法向。<\/td>\n<td>按左、中央、右下、右上的顺序，11、37、79、101 分别为棕、紫、棕、棕。取消查询。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-03\">03～05<\/a><\/td>\n<td>指派 → 单元法向 → 按角度。依次输入 0°、45°、46°，每次单击 11。<\/td>\n<td>依次选中 1、2、3 个。11 与 37 反向但共面。37 与 79 的折角为 45°。101 只与该区域共用节点 6。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-06\">06<\/a><\/td>\n<td>Shift 单击 101，再 Ctrl 单击 101。<\/td>\n<td>已选数从 3 增至 4 再回到 3。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-07\">07～08<\/a><\/td>\n<td>中键 → 选择法向 → 单击 11 → 确定。空选中键退出。<\/td>\n<td>橙色显示选区，青色标记参考单元。未指定参考前不可确定。确定前版本不变，确定后仅反转 37，四片均为棕色。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-09\">09～11<\/a><\/td>\n<td>保存重开，复查法向。导出当前 INP，做只读 MCP 自测。<\/td>\n<td>参见 <a href=\"aligned.inp\">aligned.inp<\/a>。37 的节点顺序从 2、3、6、5 变为 2、5、6、3。其余三片不变。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"场景二--两次按集反向\">场景二 · 两次按集反向<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>检查点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BO-12\">12～15<\/a><\/td>\n<td>重新导入原件。网格 → 方向 → 法向，逐个选择 11，中键后取消。<\/td>\n<td>取消不改变版本或网格摘要。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-16\">16～17<\/a><\/td>\n<td>属性 → 指派 → 单元法向 → 集… → PATCH → 继续… → 全部反转。<\/td>\n<td>列表排除节点集 EDGE。两片四边形反转，依次为紫、棕、棕、棕。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-18\">18～19<\/a><\/td>\n<td>在再次打开的列表选 TIPS，继续并全部反转。点“在视口中选择”，空选中键结束。<\/td>\n<td>两片三角形反转，最终为紫、棕、紫、紫。两次确认各产生一次版本变化。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-20\">20～23<\/a><\/td>\n<td>保存、重开。导出当前网格，再勾选原件选项另存一份。运行 MCP 自测。<\/td>\n<td>参见 <a href=\"flipped.inp\">flipped.inp<\/a>。79 为 5、6、7，101 为 6、9、8。原件和输入逐字节一致。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>在包含同版 <code>gmp_ise.exe<\/code> 与 <code>gmp_mcp.exe<\/code> 的解压目录中打开 PowerShell。打开其他工程前先保存工作。分别在两档系统缩放下运行。独立测试进程只使用新目录。记录显示缩放、屏幕尺寸、版本、日志和两段录像。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;orphan_angle&#39;,&#39;orphan_set&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $log = Join-Path $env:GMP_SCREENSHOT_DIR &#39;tour.log&#39;\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru -RedirectStandardError $log\n  if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path $log -Pattern &quot;part_ui_e07_$case PASS&quot;)) {\n    throw &quot;核对 $case 日志 $log&quot;\n  }\n  Get-Content $log | Select-String &#39;E07BO|PASS|FAILED|MCP&#39;\n}\nRemove-Item Env:GMP_TOUR_REAL_CLICKS, Env:GMP_TOUR_STEP_FILTER, Env:GMP_SCREENSHOT_DIR<\/code><\/pre>\n<h2 id=\"判据与边界\">判据与边界<\/h2>\n<ul>\n<li>测试对 VTK 帧缓冲取样，B 代表棕色、P 代表紫色，依次对应 11、37、79、101。按单元编号核对当前 INP 的节点顺序和集合成员。原始文件与当前网格分开保存。<\/li>\n<li>本实现按相邻面夹角的锐角或直角判断，选定参考后按法向点积符号对齐。与参考垂直时不提交修改。翘曲四边形使用两对角线的叉积。以上规则在 Abaqus 实机仍需对照。<\/li>\n<li>当前范围为通过“导入模型”打开的独立线性 S3、S4、S4R 壳网格和数字集合。模型导入限 16 MiB。实体与壳混合、高阶壳、膜、复合铺层、加强层、独立壳截面、分析定义、几何部件网格及生产求解方向未验。MCP 用于读回状态，不提供法向写入。<\/li>\n<\/ul>\n", "elset": "<h1 id=\"e07bo--独立壳网格法向选择与-inp-往返\">E07BO · 独立壳网格法向选择与 INP 往返<\/h1>\n<p><a href=\"index.html\">23 步分章实录<\/a> · <a href=\"checks.txt\">定向测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 手册<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端复核第 188 项<\/a><\/p>\n<h2 id=\"试样与对照依据\">试样与对照依据<\/h2>\n<p>下载 <a href=\"Fold.inp\">Fold.inp<\/a>。两次试验各自从原文件开始。它包含 9 个节点、4 个壳单元、两个单元集 PATCH 和 TIPS、一个节点集 EDGE。导入后可见额外的未指派区域 UNASSIGNED。所有坐标原值导入，不自动换算单位。<\/p>\n<p>参照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm\">Abaqus/CAE 2025 壳与膜法向指派<\/a>。从 +Z 侧观察。正面棕色、背面紫色。逐个选取时 Shift 加选、Ctrl 减选。按角度沿共边向外扩展，遇到与阈值相等或更大的夹角停止。按中键后可全部反转，也可以选参考法向。选择参考单元后需要点“确定”。<\/p>\n<h2 id=\"场景一--参考单元对齐\">场景一 · 参考单元对齐<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>检查点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BO-01\">01～02<\/a><\/td>\n<td>文件 → 导入 → 模型，选原件。属性模块打开工具 → 查询 → 壳单元法向。<\/td>\n<td>按左、中央、右下、右上的顺序，11、37、79、101 分别为棕、紫、棕、棕。取消查询。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-03\">03～05<\/a><\/td>\n<td>指派 → 单元法向 → 按角度。依次输入 0°、45°、46°，每次单击 11。<\/td>\n<td>依次选中 1、2、3 个。11 与 37 反向但共面。37 与 79 的折角为 45°。101 只与该区域共用节点 6。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-06\">06<\/a><\/td>\n<td>Shift 单击 101，再 Ctrl 单击 101。<\/td>\n<td>已选数从 3 增至 4 再回到 3。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-07\">07～08<\/a><\/td>\n<td>中键 → 选择法向 → 单击 11 → 确定。空选中键退出。<\/td>\n<td>橙色显示选区，青色标记参考单元。未指定参考前不可确定。确定前版本不变，确定后仅反转 37，四片均为棕色。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-09\">09～11<\/a><\/td>\n<td>保存重开，复查法向。导出当前 INP，做只读 MCP 自测。<\/td>\n<td>参见 <a href=\"aligned.inp\">aligned.inp<\/a>。37 的节点顺序从 2、3、6、5 变为 2、5、6、3。其余三片不变。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"场景二--两次按集反向\">场景二 · 两次按集反向<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>检查点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BO-12\">12～15<\/a><\/td>\n<td>重新导入原件。网格 → 方向 → 法向，逐个选择 11，中键后取消。<\/td>\n<td>取消不改变版本或网格摘要。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-16\">16～17<\/a><\/td>\n<td>属性 → 指派 → 单元法向 → 集… → PATCH → 继续… → 全部反转。<\/td>\n<td>列表排除节点集 EDGE。两片四边形反转，依次为紫、棕、棕、棕。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-18\">18～19<\/a><\/td>\n<td>在再次打开的列表选 TIPS，继续并全部反转。点“在视口中选择”，空选中键结束。<\/td>\n<td>两片三角形反转，最终为紫、棕、紫、紫。两次确认各产生一次版本变化。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BO-20\">20～23<\/a><\/td>\n<td>保存、重开。导出当前网格，再勾选原件选项另存一份。运行 MCP 自测。<\/td>\n<td>参见 <a href=\"flipped.inp\">flipped.inp<\/a>。79 为 5、6、7，101 为 6、9、8。原件和输入逐字节一致。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>在包含同版 <code>gmp_ise.exe<\/code> 与 <code>gmp_mcp.exe<\/code> 的解压目录中打开 PowerShell。打开其他工程前先保存工作。分别在两档系统缩放下运行。独立测试进程只使用新目录。记录显示缩放、屏幕尺寸、版本、日志和两段录像。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;orphan_angle&#39;,&#39;orphan_set&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $log = Join-Path $env:GMP_SCREENSHOT_DIR &#39;tour.log&#39;\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru -RedirectStandardError $log\n  if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path $log -Pattern &quot;part_ui_e07_$case PASS&quot;)) {\n    throw &quot;核对 $case 日志 $log&quot;\n  }\n  Get-Content $log | Select-String &#39;E07BO|PASS|FAILED|MCP&#39;\n}\nRemove-Item Env:GMP_TOUR_REAL_CLICKS, Env:GMP_TOUR_STEP_FILTER, Env:GMP_SCREENSHOT_DIR<\/code><\/pre>\n<h2 id=\"判据与边界\">判据与边界<\/h2>\n<ul>\n<li>测试对 VTK 帧缓冲取样，B 代表棕色、P 代表紫色，依次对应 11、37、79、101。按单元编号核对当前 INP 的节点顺序和集合成员。原始文件与当前网格分开保存。<\/li>\n<li>本实现按相邻面夹角的锐角或直角判断，选定参考后按法向点积符号对齐。与参考垂直时不提交修改。翘曲四边形使用两对角线的叉积。以上规则在 Abaqus 实机仍需对照。<\/li>\n<li>当前范围为通过“导入模型”打开的独立线性 S3、S4、S4R 壳网格和数字集合。模型导入限 16 MiB。实体与壳混合、高阶壳、膜、复合铺层、加强层、独立壳截面、分析定义、几何部件网格及生产求解方向未验。MCP 用于读回状态，不提供法向写入。<\/li>\n<\/ul>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

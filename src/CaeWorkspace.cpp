@@ -6509,6 +6509,8 @@ class CaeWorkspace : public QObject {
                             .arg(source->manifest.node_count)
                             .arg(source->manifest.element_count)
                             .arg(source->assignment.unassigned)};
+      if (!source->shellTypeData.isEmpty())
+        lines[0].replace("体单元", "壳单元 · " + source->manifest.element_type);
       for (int i = 0; i < props.sections.size(); ++i) {
         const auto &section = props.sections[i];
         lines << QString("实体截面 %1 → %2 · %3")
@@ -6658,7 +6660,7 @@ class CaeWorkspace : public QObject {
           report += " · 源密度单位 " + rho->currentText();
         add("Parts", target,
             {{"type", "OrphanMesh"},
-             {"region_dim", 3},
+             {"region_dim", source->manifest.mesh_dim},
              {"mesh", source->output},
              {"cell_groups", source->assignment.groups.join(" ")}});
         add("Mesh", target,
@@ -6675,6 +6677,9 @@ class CaeWorkspace : public QObject {
                       QByteArray::fromBase64(source->originalDeck.toLatin1()),
                       QCryptographicHash::Sha256)
                       .toHex())}});
+        if (!source->shellTypeData.isEmpty())
+          model.model_entries.last().params["inp_shell_types"] =
+              source->shellTypeData;
         const auto &properties = source->properties;
         for (auto it = properties.materials.cbegin();
              it != properties.materials.cend(); ++it) {
@@ -6945,12 +6950,13 @@ class CaeWorkspace : public QObject {
         box->setWindowTitle("从 " + format->currentText().section(" · ", 1) +
                             " 文件创建部件");
       scope->setText(
-          k == 4 ? "支持独立 C3D4、C3D8、C3D10、C3D20 与 MSH 2.2 "
-                   "ASCII。装配按实例展开并重新编号，保留数字集合。无单位。"
-          : k    ? "仅传递几何拓扑。CAD 按 mm "
-                   "交换，请核对工程单位、比例和拓扑变化。"
-                 : "仅传递二维图元和约束。导入为独立 XY "
-                   "草图，不含父面或特征关联。");
+          k == 4
+              ? "支持独立 S3、S4、S4R 壳或 C3D4、C3D8、C3D10、C3D20 与 MSH 2.2 "
+                "ASCII。装配按实例展开并重新编号，保留数字集合。无单位。"
+          : k ? "仅传递几何拓扑。CAD 按 mm "
+                "交换，请核对工程单位、比例和拓扑变化。"
+              : "仅传递二维图元和约束。导入为独立 XY "
+                "草图，不含父面或特征关联。");
       path->clear();
       if (!selectedFile.isEmpty() && k == initial)
         path->setText(selectedFile);
@@ -7018,6 +7024,7 @@ class CaeWorkspace : public QObject {
         CaeInterchange transfer;
         CaeProgress task;
         auto src = p.value(k == 4 ? "path" : "brep").toString();
+        transfer.shellTypeData = p["inp_shell_types"].toString();
         transfer.setData = p["inp_sets"].toString();
         transfer.meshDigest = p["inp_mesh_hash"].toString();
         if (!task.run(box, "导出并回读", list->currentText(),
@@ -7108,7 +7115,10 @@ class CaeWorkspace : public QObject {
                     QCryptographicHash::Sha256)
                     .toHex());
           }
-          if (!converted->setData.isEmpty()) {
+          if (!converted->shellTypeData.isEmpty())
+            p["inp_shell_types"] = converted->shellTypeData;
+          if (!converted->setData.isEmpty() ||
+              !converted->shellTypeData.isEmpty()) {
             p["inp_sets"] = converted->setData;
             p["inp_mesh_hash"] = converted->meshDigest;
           }

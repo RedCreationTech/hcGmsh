@@ -1,6 +1,8 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeGeometry.h"
+#include "OrphanShell.h"
+#include "gmp/MoosePanel.h"
 #include "MachiningProfile.h"
 #include "InstanceBoundary.h"
 #include "PlasticEditor.h"
@@ -330,6 +332,8 @@ class PartOperations final : public QWidget {
     sets->setText("集…");
     selected.clear();
     say("在视口中选择要反向的区域 · 中键反向 · 空选时中键结束");
+    if (meshShell())
+      shellPrompt(ShellStep::Pick);
     update();
   }
   void rejectForm() {
@@ -452,6 +456,7 @@ class PartOperations final : public QWidget {
     usePlane->setVisible(p == Face && planeMode->currentIndex() > 0);
     if (p == Face || p == Target || p == ExtendFace || p == Cells)
       parentWidget()->setFocus(Qt::OtherFocusReason);
+    shellPrompt(ShellStep::Pick);
     if (!message.isEmpty())
       say(message);
     raise();
@@ -477,6 +482,12 @@ class PartOperations final : public QWidget {
   int priorOffsetMode = 0;
   void cancel() {
     if (elementDisplay != ElementDisplay::Off) {
+      const bool reload = meshShell() && v->mesh_grid_ == directionGrid &&
+                          v->current_file() != file &&
+                          dataOf(part())["mesh"] == file;
+      referenceLabel = 0;
+      shellLabels.clear();
+      shellMesh = {};
       directionSetMode = false;
       elementDisplay = ElementDisplay::Off;
       clearDirectionActors();
@@ -485,6 +496,12 @@ class PartOperations final : public QWidget {
       for (const auto &[actor, visible] : std::as_const(hiddenActors))
         actor->SetVisibility(visible);
       hiddenActors.clear();
+      if (reload) {
+        vtkNew<vtkCamera> camera;
+        camera->DeepCopy(v->renderer_->GetActiveCamera());
+        v->set_mesh_file(file);
+        v->renderer_->GetActiveCamera()->DeepCopy(camera);
+      }
       v->render_window_->Render();
     }
     missingShapes.clear();
@@ -669,12 +686,15 @@ class PartOperations final : public QWidget {
     if (orphan) {
       vtkNew<vtkCellPicker> picker;
       picker->PickFromListOn();
-      picker->AddPickList(v->actor_);
+      picker->AddPickList(meshShell() ? directionActors.front().GetPointer()
+                                      : v->actor_.GetPointer());
       auto size = v->render_window_->GetSize();
       if (!picker->Pick(p.x() * size[0] / width(),
                         size[1] - 1 - p.y() * size[1] / height(), 0,
                         v->renderer_))
         return 0;
+      if (meshShell())
+        return shellLabels.value(int(picker->GetCellId()));
       auto mesh = picker->GetDataSet();
       auto ids = mesh ? mesh->GetCellData()->GetArray("phys_id") : nullptr;
       auto i = picker->GetCellId();
@@ -1031,11 +1051,11 @@ class PartOperations final : public QWidget {
       }
       return;
     }
-    if (shape.IsNull() || !v->renderer_ ||
+    if ((!meshShell() && shape.IsNull()) || !v->renderer_ ||
         (w->module_tabs_->currentIndex() != 2 && phase == Idle &&
          !markFailure && !showingRelations))
       return;
-    if (!part() || dataOf(part())["brep"].toString() != file)
+    if (!part() || dataOf(part())[meshShell() ? "mesh" : "brep"].toString() != file)
       return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -5948,6 +5968,24 @@ class PartOperations final : public QWidget {
                 : phase == Cells     ? TopAbs_SOLID
                 : phase == PathFaces ? TopAbs_FACE
                                      : TopAbs_EDGE;
+    if (meshShell() && phase == Assign) {
+      if (shellStep != ShellStep::Pick)
+        return;
+      if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+        selected.clear();
+      for (int id : shellLabels) {
+        auto bounds = shellOutline(id).boundingRect();
+        if (cursor.x() >= start.x() ? box.contains(bounds)
+                                    : box.intersects(bounds)) {
+          if (mods.testFlag(Qt::ControlModifier))
+            selected.remove(id);
+          else
+            selected.insert(id);
+        }
+      }
+      shellPrompt(ShellStep::Pick);
+      return;
+    }
     if (orphan && phase == Assign) {
       auto grid = v->mesh_grid_.GetPointer();
       auto tags = grid ? grid->GetCellData()->GetArray("phys_id") : nullptr;
@@ -6241,6 +6279,23 @@ class PartOperations final : public QWidget {
     case Assign: {
       int id = cellAt(pos);
       require(id > 0, "请在部件上选择区域");
+      if (meshShell()) {
+        if (shellStep == ShellStep::Reference) {
+          referenceLabel = id;
+          shellPrompt(shellStep);
+        } else if (shellStep == ShellStep::Pick) {
+          if (mods.testFlag(Qt::ControlModifier))
+            selected.remove(id);
+          else if (mods.testFlag(Qt::ShiftModifier))
+            selected.insert(id);
+          else if (pickMethod->currentIndex())
+            selected = shellMesh.connected(id, angleLimit->value());
+          else
+            selected = {id};
+          shellPrompt(shellStep);
+        }
+        break;
+      }
       if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
         selected.clear();
       pickMember(id, !mods.testFlag(Qt::ControlModifier));
@@ -7798,6 +7853,179 @@ class PartOperations final : public QWidget {
       featureMessage("已创建部件集合 " + edit.name + " · " + count);
     });
   }
+  enum class ShellStep { Pick, Method, Reference };
+  ShellStep shellStep = ShellStep::Pick;
+  OrphanShell shellMesh;
+  QVector<int> shellLabels;
+  int referenceLabel = 0;
+  QComboBox *pickMethod;
+  QDoubleSpinBox *angleLimit;
+  QPushButton *flipAll, *selectNormal, *confirmNormal;
+  bool meshShell() const {
+    return orphan && elementDisplay == ElementDisplay::Shell;
+  }
+
+  void shellPrompt(ShellStep step) {
+    shellStep = step;
+    const bool active = meshShell() && phase == Assign;
+    const bool picking = active && step == ShellStep::Pick;
+    pickMethod->setVisible(picking && !directionSetMode);
+    angleLimit->setVisible(picking && !directionSetMode &&
+                           pickMethod->currentIndex());
+    flipAll->setVisible(active && step == ShellStep::Method);
+    selectNormal->setVisible(active && step == ShellStep::Method);
+    confirmNormal->setVisible(active && step == ShellStep::Reference);
+    confirmNormal->setEnabled(referenceLabel > 0);
+    if (!active)
+      return;
+    sets->setVisible(picking);
+    done->setVisible(picking);
+    if (picking)
+      say(QString("选择要反向的壳单元 · 已选 %1 · 中键完成")
+              .arg(selected.size()));
+    else if (step == ShellStep::Method)
+      say(QString("已选 %1 个壳单元 · 选择反向方式").arg(selected.size()));
+    else
+      say(referenceLabel
+              ? QString("参考单元 %1 · 确定后对齐").arg(referenceLabel)
+              : QString("请选择参考单元，再单击确定"));
+    update();
+  }
+  Row *shellMeshRow() const {
+    return w->find_child_by_param(root("Mesh"), "path", file);
+  }
+  void showOrphanSides() {
+    vtkNew<vtkCellArray> polys;
+    shellLabels.clear();
+    for (auto it = shellMesh.faces.cbegin(); it != shellMesh.faces.cend();
+         ++it) {
+      shellLabels << it.key();
+      polys->InsertNextCell(int(it->nodes.size()), it->nodes.constData());
+    }
+    vtkNew<vtkPolyData> surface;
+    surface->SetPoints(directionGrid->GetPoints());
+    surface->SetPolys(polys);
+    vtkNew<vtkPolyDataMapper> mapper;
+    mapper->SetInputData(surface);
+    auto actor = vtkSmartPointer<vtkActor>::New();
+    actor->SetMapper(mapper);
+    actor->GetProperty()->LightingOff();
+    actor->GetProperty()->SetColor(.68, .34, .14);
+    actor->GetProperty()->EdgeVisibilityOn();
+    actor->GetProperty()->SetEdgeColor(.12, .12, .13);
+    vtkNew<vtkProperty> backSide;
+    backSide->DeepCopy(actor->GetProperty());
+    backSide->SetColor(.63, .26, .83);
+    actor->SetBackfaceProperty(backSide);
+    clearDirectionActors();
+    v->renderer_->AddActor(actor);
+    directionActors << actor;
+    v->render_window_->Render();
+  }
+  void applyOrphanNormals(bool align) {
+    auto row = shellMeshRow();
+    require(meshShell() && part() && row && file == dataOf(part())["mesh"] &&
+                directionRevision == w->model_session_.revision() &&
+                v->mesh_grid_ == directionGrid &&
+                dataOf(row)["inp_mesh_hash"] == shellMesh.digest &&
+                w->mesh_snapshot_.mesh_sha256 == shellMesh.digest &&
+                !w->active_ui_context_.mesh_running &&
+                !w->active_ui_context_.job_running,
+            "网格或模型已改变，请退出后重新选择");
+    require(!align || shellMesh.faces.contains(referenceLabel),
+            "请先选择参考单元");
+    auto flip = selected;
+    if (align) {
+      const auto normal = shellMesh.faces.value(referenceLabel).normal;
+      for (int id : selected) {
+        double dot = shellMesh.faces.value(id).normal.Dot(normal);
+        require(std::abs(dot) > 1e-12,
+                "存在与参考法向垂直的单元，请另选参考或分批处理");
+        if (dot > 0)
+          flip.remove(id);
+      }
+    }
+    if (!flip.isEmpty()) {
+      const auto bytes = shellMesh.flipped(file, flip);
+      const auto digest = OrphanShell::hash(bytes);
+      const auto path =
+          QFileInfo(file).dir().filePath("shell-" + digest + ".msh");
+      const bool exists = QFileInfo::exists(path);
+      if (!exists) {
+        QFile output(path);
+        require(output.open(QIODevice::NewOnly | QIODevice::WriteOnly),
+                "无法保存壳网格");
+        if (output.write(bytes) != bytes.size() || !output.flush()) {
+          output.remove();
+          throw std::runtime_error("壳网格保存失败");
+        }
+      }
+      auto rollback = qScopeGuard([&] {
+        if (!exists)
+          QFile::remove(path);
+      });
+      QFile verify(path);
+      require(verify.open(QIODevice::ReadOnly) && verify.readAll() == bytes,
+              "壳网格回读不一致");
+      verify.close();
+      auto state = dataOf(part())["shell_normal_reversed"].toMap();
+      for (int id : flip) {
+        auto name = QString::number(id);
+        if (state.value(name).toBool())
+          state.remove(name);
+        else
+          state[name] = true;
+      }
+      auto change = w->apply_model_edits(
+          {patch(part(), {{"mesh", path}, {"shell_normal_reversed", state}}),
+           patch(row, {{"path", path}, {"inp_mesh_hash", digest}})},
+          ModelSession::Draft);
+      require(change.ok, change.error);
+      rollback.dismiss();
+      directionRevision = w->model_session_.revision();
+      file = path;
+      shellMesh.digest = digest;
+      w->mesh_snapshot_.mesh_path = path;
+      w->mesh_snapshot_.mesh_sha256 = digest;
+      w->gmsh_panel_->set_mesh_output_path(path);
+      w->gmsh_panel_->set_physical_group_manifest(
+          w->mesh_snapshot_.to_variant_map());
+      w->moose_panel_->set_mesh_path(path);
+      w->push_context_to_moose_panel();
+      for (int id : flip) {
+        auto &face = shellMesh.faces[id];
+        std::reverse(face.nodes.begin() + 1, face.nodes.end());
+        face.normal.Reverse();
+      }
+      showOrphanSides();
+    }
+    featureMessage(QString("壳法向 · 选中 %1 · 反向 %2")
+                       .arg(selected.size())
+                       .arg(flip.size()));
+    selected.clear();
+    referenceLabel = hover = 0;
+    shellPrompt(ShellStep::Pick);
+    if (directionSetMode)
+      chooseSet();
+  }
+  QPolygonF shellOutline(int id) const {
+    QPolygonF points;
+    for (auto node : shellMesh.faces.value(id).nodes) {
+      double xyz[3];
+      directionGrid->GetPoint(node, xyz);
+      points << project(gp_Pnt(xyz[0], xyz[1], xyz[2]));
+    }
+    return points;
+  }
+  void hideDirectionSource() {
+    for (auto actor :
+         {v->actor_, v->part_edges_, v->nodes_actor_, v->outline_actor_}) {
+      if (actor) {
+        hiddenActors.append({actor, actor->GetVisibility()});
+        actor->VisibilityOff();
+      }
+    }
+  }
   void clearDirectionActors() {
     for (const auto &actor : std::as_const(directionActors))
       v->renderer_->RemoveActor(actor);
@@ -7854,6 +8082,19 @@ class PartOperations final : public QWidget {
     v->render_window_->Render();
   }
   void paintElementDirections(QPainter &p) {
+    if (meshShell()) {
+      p.setPen(QPen(QColor("#ffaf18"), 3));
+      for (int id : selected)
+        p.drawPolygon(shellOutline(id));
+      p.setPen(QPen(QColor("#00ffff"), 3));
+      if (referenceLabel)
+        p.drawPolygon(shellOutline(referenceLabel));
+      if (hover && !selected.contains(hover))
+        p.drawPolygon(shellOutline(hover));
+      if (dragStart)
+        p.drawRect(QRectF(*dragStart, cursor).normalized());
+      return;
+    }
     for (int i = 1; i <= regions.Extent(); ++i) {
       const bool chosen = selected.contains(i);
       const QColor line = chosen ? QColor("#ffaf18") : QColor("#ffff96");
@@ -7906,6 +8147,24 @@ class PartOperations final : public QWidget {
     }
   }
   void beginElementDirections(bool normals, bool edit) {
+    if (orphan) {
+      require(normals && dataOf(part())["region_dim"].toInt() == 2 &&
+                  shellMeshRow(),
+              "请选择导入的独立壳网格");
+      OrphanShell model;
+      model.load(v->mesh_grid_, dataOf(shellMeshRow()));
+      shellMesh = std::move(model);
+      directionGrid = v->mesh_grid_;
+      directionRevision = w->model_session_.revision();
+      elementDisplay = ElementDisplay::Shell;
+      hideDirectionSource();
+      showOrphanSides();
+      phaseTo(edit ? Assign : Inspect,
+              edit ? "选择要反向的壳单元 · 中键完成"
+                   : "壳单元法向 · 棕色为正面，紫色为背面 · Esc 退出");
+      parentWidget()->setFocus(Qt::OtherFocusReason);
+      return;
+    }
     if (mixed())
       selectDimension(2);
     const bool axial = regionDim == 1 && dataOf(part())["modeling_space"] == "Axisymmetric";
@@ -7942,12 +8201,7 @@ class PartOperations final : public QWidget {
       }
       directionGrid = display.grid;
       elementDisplay = ElementDisplay::Shell;
-      for (auto actor : {v->actor_, v->part_edges_, v->nodes_actor_, v->outline_actor_}) {
-        if (actor) {
-          hiddenActors.append({actor, actor->GetVisibility()});
-          actor->VisibilityOff();
-        }
-      }
+      hideDirectionSource();
       shadeElementSides();
     } else
       elementDisplay = axial ? ElementDisplay::Axial : ElementDisplay::Beam;
@@ -8827,13 +9081,18 @@ class PartOperations final : public QWidget {
     if (phase != Cells && phase != Assign)
       return;
     if (phase == Assign && elementDisplay != ElementDisplay::Off) {
+      if (meshShell() && shellStep != ShellStep::Pick)
+        return;
       if (directionSetMode && selected.isEmpty()) {
         selectInViewport();
         return;
       }
       if (selected.isEmpty())
         cancel();
-      else
+      else if (meshShell()) {
+        dismiss();
+        shellPrompt(ShellStep::Method);
+      } else
         reverseElements();
       return;
     }
@@ -8904,6 +9163,23 @@ class PartOperations final : public QWidget {
     auto l = form("选择区域");
     auto list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    if (meshShell()) {
+      shellPrompt(ShellStep::Pick);
+      list->setObjectName("regionSets");
+      list->addItems(shellMesh.sets.keys());
+      l->addRow("单元集", list);
+      accept(
+          l, "chooseSetOk",
+          [this, list] {
+            selected.clear();
+            for (auto item : list->selectedItems())
+              selected.unite(shellMesh.sets.value(item->text()));
+            require(!selected.isEmpty(), "请选择单元集");
+            completeSelection();
+          },
+          "继续…");
+      return;
+    }
     auto unique = groups;
     unique.removeDuplicates();
     list->addItems(unique);
@@ -9504,7 +9780,7 @@ class PartOperations final : public QWidget {
         if (w->end_mesh_verification_) w->end_mesh_verification_();
       }
       if (w->end_display_group_) w->end_display_group_();
-      if (load(true, nullptr, false, false))
+      if (load(true, nullptr, true, false))
         beginElementDirections(id == "queryNormals" || id == "elementNormal",
                                id.startsWith("element"));
       return;
@@ -9513,6 +9789,10 @@ class PartOperations final : public QWidget {
               id == "sectionManager" || id == "assignSection" || id == "queryMissing" ||
                   id == "previewInput"))
       return;
+    if (orphan && dataOf(part())["region_dim"].toInt() == 2) {
+      say("独立壳网格可编辑单元法向，尚不支持按实体分区指派截面");
+      return;
+    }
     if (id == "assignSection" && groups.isEmpty()) {
       migrateRegions();
       return;
@@ -9766,6 +10046,24 @@ public:
       }
       split();
     });
+    pickMethod = new QComboBox;
+    pickMethod->setObjectName("shellPickMethod");
+    pickMethod->addItems({"逐个选择", "按角度"});
+    line->addWidget(pickMethod);
+    angleLimit = new QDoubleSpinBox;
+    angleLimit->setObjectName("shellAngleLimit");
+    angleLimit->setRange(0., 90.);
+    angleLimit->setValue(20.);
+    angleLimit->setSuffix("°");
+    line->addWidget(angleLimit);
+    connect(pickMethod, &QComboBox::currentIndexChanged, this,
+            [this] { shellPrompt(shellStep); });
+    flipAll = button("shellFlipAll", "全部反转",
+                     [this] { applyOrphanNormals(false); });
+    selectNormal = button("shellSelectNormal", "选择法向",
+                          [this] { shellPrompt(ShellStep::Reference); });
+    confirmNormal = button("shellConfirmNormal", "确定",
+                           [this] { applyOrphanNormals(true); });
     sets = button("chooseSets", "集…", [this] {
       if (directionSetMode)
         selectInViewport();

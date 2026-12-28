@@ -1,0 +1,64 @@
+part_ui_e07_orphan_angle
+E07BO PASS shell INP connectivity, S3 S4 S4R, ELSET, NSET and unchanged source
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_e07_orphan_angle PASS
+part_ui_e07_orphan_set
+E07BO PASS shell INP connectivity, S3 S4 S4R, ELSET, NSET and unchanged source
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 2
+part_ui_e07_orphan_set PASS
+E07BO PASS stdio 2025-03-26 54 tools
+E07BO PASS axis on draw, edit and revolve
+E07BO PASS construction_line on draw and axis_entity_id on revolve
+E07BO PASS keep_changes_for advertises failure details and exact IDs
+E07BO PASS machining parent IDs advertised
+E07BO PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BO PASS pitch, flip_pitch, normal_to_path optional
+E07BO PASS optional shape Solid/Shell
+E07BO PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BO PASS mixed face groups and shell area advertised
+E07BO PASS optional allow_shell_split and shell_face_count
+E07BO PASS stdio face identity, effective section and change map advertised
+E07BO PASS stdio regeneration shell region list and migration map advertised
+E07BO PASS shell conflict rule advertised
+E07BO PASS reference axis, additional rotation and linked feature advertised
+E07BO PASS pure shell query, normal and projected directions advertised
+E07BO PASS curved shell reference samples, local axes and material_error advertised
+E07BO PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BO PASS three datum system types and defining axes advertised
+E07BO PASS optional material_probe accepts 1 to 32 triples on read only
+E07BO PASS shell datum link, system and varying reference axes advertised
+E07BO PASS face-level polar contacts and segment endpoints advertised
+E07BO PASS effective shell normal and original geometry advertised
+E07BO PASS orphan shell metadata advertised
+E07BO sides initial BPBB
+E07BO count 1
+E07BO outline selection 6069
+E07BO count 2
+E07BO outline selection 10743
+E07BO count 3
+E07BO outline selection 13182
+E07BO count 4
+E07BO outline selection 16986
+E07BO count 3
+E07BO outline selection 13182
+E07BO outline reference 6066
+E07BO sides aligned BBBB
+E07BO MCP labels 37 hash 2b0571bd3817fb1eccbd6c5ea84ce94ed99e8ce4c8e43874dbe9fb42df74edbf
+E07BO sides reopen BBBB
+E07BO MCP labels 37 hash 2b0571bd3817fb1eccbd6c5ea84ce94ed99e8ce4c8e43874dbe9fb42df74edbf
+E07BO PASS shell INP connectivity, S3 S4 S4R, ELSET, NSET and unchanged source
+E07BO sides initial BPBB
+E07BO count 1
+E07BO outline selection 6069
+E07BO count 2
+E07BO outline selection 10743
+E07BO sides flipped PBBB
+E07BO count 2
+E07BO outline selection 7368
+E07BO sides tips PBPP
+E07BO MCP labels 101,11,37,79 hash d0e74774d8e401367957506f57a164188e9111716522fa584df17a0b88e595e2
+E07BO sides reopen PBPP
+E07BO MCP labels 101,11,37,79 hash d0e74774d8e401367957506f57a164188e9111716522fa584df17a0b88e595e2
+E07BO PASS shell INP connectivity, S3 S4 S4R, ELSET, NSET and unchanged source

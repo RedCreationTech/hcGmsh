@@ -1,6 +1,7 @@
 #include "gmp/ThermalPrism.h"
 #include "gmp/ModelSession.h"
 
+#include <algorithm>
 #include <QSet>
 #include <QUuid>
 
@@ -275,7 +276,18 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
             kind == "Parts" && original.value("type") == "OrphanMesh" &&
             edit.action == ModelEdit::Patch && edit.params.size() == 1 &&
             edit.params.contains("section_assignments");
-        note(id, assignment ? QString("Sections") : kind);
+        // Reordering orphan shell connectivity updates its Mesh object in
+        // the same transaction. Invalidate inputs, not that new mesh.
+        const bool shellFlip = kind == "Parts" && original.value("type") == "OrphanMesh" &&
+            original.value("region_dim").toInt() == 2 && edit.action == ModelEdit::Patch &&
+            edit.params.size() == 2 && edit.params.contains("mesh") &&
+            edit.params.contains("shell_normal_reversed") &&
+            std::any_of(edits.cbegin(), edits.cend(), [&](const ModelEdit& other) {
+              return other.action == ModelEdit::Patch && other.kind == "Mesh" &&
+                  other.params.contains("inp_mesh_hash") &&
+                  other.params.value("path") == edit.params.value("mesh");
+            });
+        note(id, assignment || shellFlip ? QString("Sections") : kind);
       }
     }
   }
