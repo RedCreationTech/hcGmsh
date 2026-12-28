@@ -129,7 +129,9 @@ class MeshControls final : public QObject {
   QString identity;
   bool configured = false, preview = false;
   QComboBox *bias = nullptr, *constraint = nullptr;
-  QDoubleSpinBox *ratio = nullptr;
+  QDoubleSpinBox *ratio = nullptr, *fine = nullptr, *coarse = nullptr;
+  QCheckBox *singlePick = nullptr;
+  QSet<int> flipped, beforeFlip;
   QCheckBox *reverse = nullptr;
   QMap<int, bool> fromEnd;
   QJsonObject assignments() const {
@@ -201,7 +203,15 @@ class MeshControls final : public QObject {
   bool generatedFree = false;
   enum Task { Idle, Global, Local, Controls, Type, Generate };
   Task task = Idle;
-  enum Picking { None, Entities, PathChoice, PathEdge, Source, Target };
+  enum Picking {
+    None,
+    Entities,
+    FlipBias,
+    PathChoice,
+    PathEdge,
+    Source,
+    Target
+  };
   Picking pick = None;
   QSet<int> selected, bad;
   QList<int> queue;
@@ -577,6 +587,8 @@ class MeshControls final : public QObject {
                 std::max(1.e-6, g.edges[id].length * 1.e-5)};
           }
         }
+        // Extrusion creates the opposite profile with the source at 1D
+        // generation time. Apply the bias before that copy, on the source.
         if (seed.bias)
           spec.spacing[id] = {seed.bias == 2 ? "Bump" : "Progression",
                               seed.coefficient(counts[id])};
@@ -696,6 +708,31 @@ class MeshControls final : public QObject {
           handles.dot(e.at(t));
         handles.dot(e.points.first());
       }
+      if (task == Local && chosen.contains(id) && edgeSeed.bias &&
+          !edgeSeed.anchor) {
+        auto arrow = [&](double a, double b) {
+          const auto tail = e.at(a), tip = e.at(b);
+          auto tangent = (tip - tail).normalized();
+          auto side = Point::crossProduct(tangent, view).normalized();
+          auto len = std::min(radius * 2., double((tip - tail).length()) * .4);
+          auto base = tip - tangent * len;
+          auto wing = side * (len * .55);
+          direction.add({tail, tip, base + wing, tip, base - wing},
+                        direction.lines);
+        };
+        if (edgeSeed.bias == 2) {
+          if (edgeSeed.reverse) {
+            arrow(.22, .47);
+            arrow(.78, .53);
+          } else {
+            arrow(.47, .22);
+            arrow(.53, .78);
+          }
+        } else if (edgeSeed.reverse)
+          arrow(.33, .67);
+        else
+          arrow(.67, .33);
+      }
       const double coefficient = edgeSeed.coefficient(n);
       for (int k = 0; k <= n && budget > 0;
            k += std::max(1, (n + 399) / 400), --budget) {
@@ -768,6 +805,8 @@ class MeshControls final : public QObject {
     task = Idle;
     pick = None;
     queue.clear();
+    flipped.clear();
+    beforeFlip.clear();
     fromEnd.clear();
     selected.clear();
     bad.clear();
@@ -864,6 +903,18 @@ class MeshControls final : public QObject {
   }
 
   void choose(QPointF p, Qt::KeyboardModifiers mods) {
+    if (pick == FlipBias) {
+      const int id = closestEdge(p);
+      if (!selected.contains(id)) {
+        tell("请点击当前选中的偏置边");
+        return;
+      }
+      if (!flipped.remove(id))
+        flipped.insert(id);
+      refreshSeeds();
+      tell(QString("边 %1 已反向 · 可继续选择，中键完成").arg(id));
+      return;
+    }
     if (pick == Entities) {
       QSet<int> ids;
       int kind = task == Local ? filter->currentIndex() : 2;
@@ -981,7 +1032,8 @@ class MeshControls final : public QObject {
   }
   void prompt() {
     bool path = !queue.empty();
-    filter->setVisible(task == Local);
+    filter->setVisible(task == Local && pick == Entities);
+    singlePick->setVisible(task == Local && pick == Entities);
     done->setVisible(!path);
     propagate->setVisible(path && queue.size() > 1 &&
                           !layered(shapeFor(queue.first(), draft)));
@@ -1038,6 +1090,7 @@ class MeshControls final : public QObject {
       return;
     }
     pick = Entities;
+    singlePick->setChecked(false);
     filter->setCurrentIndex(0);
     enableItem(filter, 2, g.dim == 3, "只有三维部件可选体");
     prompt();
@@ -1046,6 +1099,19 @@ class MeshControls final : public QObject {
     paint();
   }
   void complete() {
+    if (pick == FlipBias) {
+      // Keep the checkbox in sync when the entire selection was flipped.
+      if (flipped == selected) {
+        flipped.clear();
+        const QSignalBlocker block(reverse);
+        reverse->setChecked(!reverse->isChecked());
+      }
+      pick = None;
+      bar->hide();
+      refreshSeeds();
+      showForm();
+      return;
+    }
     if (task == Generate) {
       panel->set_mesh_generation_dim(g.dim);
       idle();
@@ -1081,6 +1147,11 @@ class MeshControls final : public QObject {
       typeDialog();
   }
   void back() {
+    if (pick == FlipBias) {
+      flipped = beforeFlip;
+      complete();
+      return;
+    }
     if (!queue.empty()) {
       draft.paths = saved.paths;
       queue.clear();
@@ -1198,13 +1269,17 @@ class MeshControls final : public QObject {
             other.count != first.count || other.size != first.size ||
             other.ratio != first.ratio || other.bias != first.bias ||
             other.reverse != first.reverse ||
+            (first.bias == 1 && !singlePick->isChecked() &&
+             fromEnd.value(id) != fromEnd.value(*selected.begin())) ||
             other.constraint != first.constraint) {
           method->addItem("保持原设置");
           break;
         }
       }
       grid->addRow("方法", method);
-      method->setCurrentIndex(method->count() > 3 ? 3 : first.count ? 1 : 0);
+      method->setCurrentIndex(method->count() > 3          ? 3
+                              : first.count && !first.size ? 1
+                                                           : 0);
       count = new QSpinBox;
       count->setObjectName("mcCount");
       count->setRange(1, 100000);
@@ -1212,10 +1287,16 @@ class MeshControls final : public QObject {
       grid->addRow("单元数量", count);
       grid->addRow("近似单元尺寸", size);
       bias = combo("mcBias", {"无", "单向", "双向"});
-      bool vertex = filter->currentIndex() == 3;
+      bool vertex = filter->currentIndex() == 3 || singlePick->isChecked();
       bias->setCurrentIndex(vertex ? 1 : first.bias);
       grid->addRow("偏置", bias);
-      ratio = spin("mcRatio", vertex ? 4 : qMax(1., first.ratio), 1000);
+      ratio = spin("mcRatio", first.ratio > 1 ? first.ratio : 4, 1000);
+      const double low =
+          first.size && first.bias ? first.size : saved.size / ratio->value();
+      fine = spin("mcFine", low);
+      coarse = spin("mcCoarse", low * ratio->value());
+      grid->addRow("最小单元尺寸", fine);
+      grid->addRow("最大单元尺寸", coarse);
       ratio->setMinimum(1);
       grid->addRow("偏置比", ratio);
       reverse = new QCheckBox("反向");
@@ -1223,6 +1304,13 @@ class MeshControls final : public QObject {
       reverse->setChecked(
           !vertex && (first.reverse ^
                       (first.bias == 1 && fromEnd.value(*selected.begin()))));
+      auto selectFlip = button(grid, "mcSelectReverse", "选择反向边…", [this] {
+        beforeFlip = flipped;
+        form->hide();
+        pick = FlipBias;
+        prompt();
+        tell("点击要反向的边 · 再点撤销，中键完成");
+      });
       grid->addRow(reverse);
       pin = new QCheckBox("按边弧长指定节点");
       pin->setObjectName("mcPin");
@@ -1251,7 +1339,7 @@ class MeshControls final : public QObject {
       growth = spin("mcGrowth", first.maxGrowth, 1000);
       growth->setMinimum(1);
       grid->addRow("相邻尺寸比上限", growth);
-      auto toggle = [this, grid] {
+      auto toggle = [this, grid, selectFlip] {
         bool enabled = method->currentIndex() < 2;
         const bool byCount = method->currentIndex() == 1;
         const bool fixed = byCount && pin->isChecked();
@@ -1262,11 +1350,15 @@ class MeshControls final : public QObject {
         enabled &= !fixed;
         grid->setRowVisible(bias, enabled);
         grid->setRowVisible(reverse, enabled && bias->currentIndex());
-        grid->setRowVisible(ratio, enabled && bias->currentIndex());
+        const bool biased = enabled && bias->currentIndex();
+        grid->setRowVisible(selectFlip, biased);
+        grid->setRowVisible(ratio, biased && byCount);
+        grid->setRowVisible(fine, biased && !byCount);
+        grid->setRowVisible(coarse, biased && !byCount);
         reverse->setText(bias->currentIndex() == 2 ? "中心加密" : "反向");
         constraint->setEnabled(enabled);
         grid->setRowVisible(count, method->currentIndex() == 1);
-        grid->setRowVisible(size, method->currentIndex() == 0);
+        grid->setRowVisible(size, method->currentIndex() == 0 && !biased);
         refreshSeeds();
       };
       connect(pin, &QCheckBox::toggled, form, toggle);
@@ -1274,7 +1366,14 @@ class MeshControls final : public QObject {
       connect(fraction, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(growth, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(method, &QComboBox::currentIndexChanged, form, toggle);
-      connect(bias, &QComboBox::currentIndexChanged, form, toggle);
+      connect(fine, &QDoubleSpinBox::valueChanged, form, toggle);
+      connect(coarse, &QDoubleSpinBox::valueChanged, form, toggle);
+      connect(bias, &QComboBox::currentIndexChanged, form, [this, toggle] {
+        flipped.clear();
+        const QSignalBlocker blocker(reverse);
+        reverse->setChecked(false);
+        toggle();
+      });
       connect(constraint, &QComboBox::currentIndexChanged, form, toggle);
       connect(ratio, &QDoubleSpinBox::valueChanged, form, toggle);
       connect(reverse, &QCheckBox::toggled, form, toggle);
@@ -1321,9 +1420,28 @@ class MeshControls final : public QObject {
           Seed a = method->currentIndex() ? Seed{count->value(), 0}
                                           : Seed{0, size->value()};
           a.bias = bias->currentIndex();
-          a.ratio = ratio->value();
+          a.ratio = a.bias ? ratio->value() : 1.;
           a.constraint = constraint->currentIndex();
-          a.reverse = reverse->isChecked() ^ (a.bias == 1 && fromEnd.value(e));
+          a.reverse = a.bias && (reverse->isChecked() ^ flipped.contains(e) ^
+                                 (a.bias == 1 && fromEnd.value(e)));
+          if (a.bias && !(method->currentIndex() == 1 && pin->isChecked())) {
+            if (!method->currentIndex()) {
+              a.size = fine->value();
+              a.ratio = coarse->value() / a.size;
+            }
+            if (a.ratio <= 1 || a.ratio > 1000) {
+              draft.seeds = saved.seeds;
+              bad = selected;
+              note(method->currentIndex()
+                       ? "偏置比必须大于 1"
+                       : "最大尺寸须大于最小尺寸，偏置比不能超过 1000",
+                   false);
+              paint();
+              return;
+            }
+            if (a.size)
+              a.count = a.countForSizes(g.edges[e].length);
+          }
           if (method->currentIndex() == 1 && pin->isChecked()) {
             a.maxGrowth = growth->value();
             QList<double> more;
@@ -1383,7 +1501,15 @@ class MeshControls final : public QObject {
       note("保留各边已有的播种方法和约束");
     else if (task == Local && method->currentIndex() == 2)
       note("选中边将恢复为部件种子，按确定生效。");
-    else if (task == Local)
+    else if (task == Local && bias->currentIndex()) {
+      int id = *selected.begin();
+      auto a = draft.seeds.value(id);
+      note(QString("%1 条边 · 首条边 %2 段 · 偏置比 "
+                   "%3\n红箭头指向加密处，品红为局部种子")
+               .arg(selected.size())
+               .arg(counts[id])
+               .arg(a.ratio, 0, 'g', 6));
+    } else if (task == Local)
       note(QString("%1 条边 · 首条边 %2 段\n品红为局部种子，白色为部件种子")
                .arg(selected.size())
                .arg(counts[*selected.begin()]));
@@ -1800,6 +1926,21 @@ public:
     button(line, "mcAbort", "取消", [this] { back(); });
     filter = combo("mcFilter", {"边", "面", "体", "顶点及相连边"});
     line->addWidget(filter);
+    singlePick = new QCheckBox("单向偏置拾取");
+    singlePick->setObjectName("mcSinglePick");
+    line->addWidget(singlePick);
+    connect(singlePick, &QCheckBox::toggled, this, [this](bool checked) {
+      if (checked)
+        filter->setCurrentIndex(0);
+      filter->setEnabled(!checked);
+      if (task == Local && pick == Entities) {
+        fromEnd.clear();
+        selected.clear();
+        tell(checked ? "靠近加密端选择边，中键完成"
+                     : "选择边、面或体，中键完成");
+        paint();
+      }
+    });
     hint = new QLabel;
     hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     line->addWidget(hint, 1);

@@ -2,6 +2,7 @@
 #include <QtGui>
 #include <cmath>
 #include <gmsh.h>
+#include <limits>
 #include <stdexcept>
 
 namespace gmp::mesh_ui {
@@ -187,6 +188,38 @@ struct Seed {
     if (bias == 1)
       return std::expm1(k * std::log(c)) / std::expm1(n * std::log(c));
     return bump(k, n, c);
+  }
+  // The ratio fixes both extreme sizes up to a common scale. Search even
+  // and odd counts separately since a symmetric bias may straddle the centre.
+  int countForSizes(double length) const {
+    auto smallest = [&](int n) {
+      double c = coefficient(n);
+      if (bias == 1)
+        c = std::max(c, 1. / c);
+      int k = bias == 2 && reverse ? (n - 1) / 2 : 0;
+      return length * (fraction(k + 1, n, c) - fraction(k, n, c));
+    };
+    int best = 0;
+    double error = std::numeric_limits<double>::infinity();
+    for (int start = bias + 1; start <= bias + 2; ++start) {
+      int lo = 0, hi = (100002 - start) / 2;
+      while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (smallest(start + 2 * mid) > size)
+          lo = mid + 1;
+        else
+          hi = mid;
+      }
+      for (int i = std::max(0, lo - 1); i <= lo; ++i) {
+        int n = start + 2 * i;
+        double diff = std::abs(smallest(n) - size);
+        if (diff < error) {
+          best = n;
+          error = diff;
+        }
+      }
+    }
+    return best;
   }
   static double bump(int k, int n, double c) {
     if (c == 1)

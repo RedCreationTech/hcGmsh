@@ -21,6 +21,7 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool dual = tour == MeshTour::DoubleSweep;
   const bool biasSweep = tour == MeshTour::BiasSweep;
   const bool oppositeSweep = tour == MeshTour::OppositeSweep;
   const bool pathSweep = tour == MeshTour::PathSweep;
@@ -36,7 +37,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = biasSweep       ? "bias_sweep"
+  QString stage = dual            ? "double_sweep"
+                  : biasSweep     ? "bias_sweep"
                   : oppositeSweep ? "opposite_sweep"
                   : pathSweep     ? "path_sweep"
                   : shapeSweep    ? "shape_sweep"
@@ -65,7 +67,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (biasSweep       ? "E04O"
+      qInfo().noquote() << (dual            ? "E04P"
+                            : biasSweep     ? "E04O"
                             : oppositeSweep ? "E04N"
                             : pathSweep     ? "E04M"
                             : shapeSweep    ? "E04L"
@@ -558,7 +561,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     qInfo("mesh_ui_e04_path_sweep PASS");
     return;
   }
-  if (biasSweep) {
+  if (biasSweep || dual) {
     mark("两区选择楔形扫掠，左区向上，右区反向");
     button("mcControls");
     button("mcAll");
@@ -571,57 +574,133 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     check(get("mcOK")->isEnabled() && message().contains("反向路径"),
           "opposed controls");
     button("mcOK");
-    auto fixSeed = [&](int x, int z, int number, bool biased) {
+    if (dual) {
+      mark("启用单向偏置拾取，检查只允许选边并取消");
       button("mcEdgeSeed");
-      pick(x, 0, z);
+      button("mcSinglePick");
+      check(!get("mcFilter")->isEnabled(), "single bias filter");
+      pick(54, 0, 10);
+      done();
+      check(qobject_cast<QComboBox *>(get("mcBias"))->currentIndex() == 1,
+            "single bias");
+      button("mcCancel");
+      mark("选择右区上边，双向偏置八段，检查偏置比不能为一");
+      button("mcEdgeSeed");
+      pick(54, 0, 10);
       done();
       combo("mcMethod", 1);
-      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(number);
-      if (biased) {
-        combo("mcBias", 1);
-        qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(4);
-      }
-      auto tabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
-      auto bar = tabs->tabBar();
-      click(bar, bar->tabRect(1).center());
-      combo("mcConstraint", 2);
-      click(bar, bar->tabRect(0).center());
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
+      combo("mcBias", 2);
+      auto ratioBox = qobject_cast<QDoubleSpinBox *>(get("mcRatio"));
+      ratioBox->setValue(1);
+      check(!get("mcOK")->isEnabled() && message().contains("大于"),
+            "unit bias accepted");
+      wait(1100);
+      mark("改为四比一，预览两端加密");
+      ratioBox->setValue(4);
       button("mcApply");
-    };
-    mark("点击右区上边靠右处，固定八段，单向偏置四比一");
-    fixSeed(54, 10, 8, true);
-    check(get("mcOK")->isEnabled(),
-          "reverse source seed rejected " + message());
-    button("mcOK");
-    mark("对应下边试设六段，检查冲突并取消");
-    fixSeed(54, 0, 6, false);
-    check(message().contains("固定段数") && !get("mcOK")->isEnabled(),
-          "profile conflict " + message());
-    wait(960);
-    button("mcCancel");
-    mark("右侧厚度边靠近顶端点击，固定四层并向上加密");
-    fixSeed(60, 8, 4, true);
-    check(get("mcOK")->isEnabled(), "non-path rail rejected " + message());
-    button("mcOK");
-    mark("左侧厚度边靠近底端点击，检查偏置方向冲突");
-    fixSeed(0, 2, 4, true);
-    check(message().contains("偏置方向") && !get("mcOK")->isEnabled(),
-          "bias conflict " + message());
-    wait(850);
-    mark("反向偏置，确认两侧层位对齐");
-    auto reverse = get("mcReverse");
-    click(reverse, {9, reverse->height() / 2});
-    check(get("mcOK")->isEnabled(), "bias repair " + message());
-    button("mcOK");
-    mark("从另一端重新打开上边，确认数量和加密方向未变");
-    button("mcEdgeSeed");
-    pick(36, 0, 10);
-    done();
-    check(qobject_cast<QSpinBox *>(get("mcCount"))->value() == 8 &&
-              qobject_cast<QCheckBox *>(get("mcReverse"))->isChecked() &&
-              qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->value() == 4,
-          "lost seed on reselect");
-    button("mcOK");
+      check(get("mcOK")->isEnabled(), "double preview");
+      wait(1100);
+      mark("在视口反向，再取消此次反向");
+      button("mcSelectReverse");
+      pick(54, 0, 10);
+      button("mcAbort");
+      button("mcOK");
+      mark("在另一端重选，确认两端加密与八段保留");
+      button("mcEdgeSeed");
+      pick(36, 0, 10);
+      done();
+      check(!qobject_cast<QCheckBox *>(get("mcReverse"))->isChecked() &&
+                qobject_cast<QSpinBox *>(get("mcCount"))->value() == 8 &&
+                qobject_cast<QComboBox *>(get("mcBias"))->currentIndex() == 2,
+            "lost double bias");
+      button("mcOK");
+      mark("选厚度边按尺寸播种，检查最大与最小尺寸倒置");
+      button("mcEdgeSeed");
+      pick(60, 0, 8);
+      done();
+      combo("mcBias", 2);
+      auto fineBox = qobject_cast<QDoubleSpinBox *>(get("mcFine"));
+      auto coarseBox = qobject_cast<QDoubleSpinBox *>(get("mcCoarse"));
+      fineBox->setValue(.86);
+      coarseBox->setValue(.8);
+      check(!get("mcOK")->isEnabled() && message().contains("最大尺寸"),
+            "inverted bounds");
+      wait(1000);
+      mark("最小尺寸零点八六，最大三点四四，应用预览");
+      coarseBox->setValue(3.44);
+      button("mcApply");
+      wait(1000);
+      mark("选择反向边，点击厚度边，改为中心加密并确认");
+      button("mcSelectReverse");
+      pick(60, 0, 2);
+      done();
+      check(message().contains("5 段") && get("mcOK")->isEnabled(),
+            "size count " + message());
+      button("mcOK");
+      mark("重选厚度边，检查中心加密和尺寸上下限");
+      button("mcEdgeSeed");
+      pick(60, 0, 2);
+      done();
+      check(qobject_cast<QCheckBox *>(get("mcReverse"))->isChecked() &&
+                qobject_cast<QDoubleSpinBox *>(get("mcFine"))->value() == .86 &&
+                qobject_cast<QDoubleSpinBox *>(get("mcCoarse"))->value() ==
+                    3.44,
+            "lost size");
+      button("mcOK");
+    } else {
+      auto fixSeed = [&](int x, int z, int number, bool biased) {
+        button("mcEdgeSeed");
+        pick(x, 0, z);
+        done();
+        combo("mcMethod", 1);
+        qobject_cast<QSpinBox *>(get("mcCount"))->setValue(number);
+        if (biased) {
+          combo("mcBias", 1);
+          qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(4);
+        }
+        auto tabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
+        auto bar = tabs->tabBar();
+        click(bar, bar->tabRect(1).center());
+        combo("mcConstraint", 2);
+        click(bar, bar->tabRect(0).center());
+        button("mcApply");
+      };
+      mark("点击右区上边靠右处，固定八段，单向偏置四比一");
+      fixSeed(54, 10, 8, true);
+      check(get("mcOK")->isEnabled(),
+            "reverse source seed rejected " + message());
+      button("mcOK");
+      mark("对应下边试设六段，检查冲突并取消");
+      fixSeed(54, 0, 6, false);
+      check(message().contains("固定段数") && !get("mcOK")->isEnabled(),
+            "profile conflict " + message());
+      wait(960);
+      button("mcCancel");
+      mark("右侧厚度边靠近顶端点击，固定四层并向上加密");
+      fixSeed(60, 8, 4, true);
+      check(get("mcOK")->isEnabled(), "non-path rail rejected " + message());
+      button("mcOK");
+      mark("左侧厚度边靠近底端点击，检查偏置方向冲突");
+      fixSeed(0, 2, 4, true);
+      check(message().contains("偏置方向") && !get("mcOK")->isEnabled(),
+            "bias conflict " + message());
+      wait(850);
+      mark("反向偏置，确认两侧层位对齐");
+      auto reverse = get("mcReverse");
+      click(reverse, {9, reverse->height() / 2});
+      check(get("mcOK")->isEnabled(), "bias repair " + message());
+      button("mcOK");
+      mark("从另一端重新打开上边，确认数量和加密方向未变");
+      button("mcEdgeSeed");
+      pick(36, 0, 10);
+      done();
+      check(qobject_cast<QSpinBox *>(get("mcCount"))->value() == 8 &&
+                qobject_cast<QCheckBox *>(get("mcReverse"))->isChecked() &&
+                qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->value() == 4,
+            "lost seed on reselect");
+      button("mcOK");
+    }
     mark("单元类型中全选两区，统一改为二次");
     button("mcType");
     button("mcAll");
@@ -661,8 +740,8 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
           profile[p[2] > 5].insert(qRound(p[0] * 10000));
       }
     }
-    qInfo() << "E04O positions" << profile[0] << profile[1] << layers[0]
-            << layers[1];
+    qInfo() << (dual ? "E04P" : "E04O") << "positions" << profile[0]
+            << profile[1] << layers[0] << layers[1];
     check(shared[0] == shared[1] && !shared[0].empty(),
           "interface disconnected");
     check(profile[0] == profile[1] && layers[0] == layers[1],
@@ -670,22 +749,37 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     auto biasCheck = [&](QSet<int> set, int segments) {
       auto v = set.values();
       std::sort(v.begin(), v.end());
+      if (dual) {
+        check(v.size() == segments + 1, "double bias count");
+        for (int i = 0; i < segments; ++i)
+          check(std::abs(v[i] + v[segments - i] - v[0] - v.last()) <= 1,
+                "double symmetry");
+        double start = v[1] - v[0],
+               mid = v[(segments - 1) / 2 + 1] - v[(segments - 1) / 2];
+        check(std::abs((segments == 8 ? mid / start : start / mid) - 4) < .003,
+              "double bias direction/ratio");
+        return;
+      }
       check(v.size() == segments + 1 &&
                 std::abs(double(v[1] - v[0]) / (v.last() - v[v.size() - 2]) -
                          4) < .002,
             "bias ratio or direction");
     };
     biasCheck(profile[0], 8);
-    biasCheck(layers[0], 4);
-    qInfo() << "E04O PASS 8+4 divisions, ratio 4, WEDGE18 left right shared"
-            << totals[0] << totals[1] << shared[0].size();
+    biasCheck(layers[0], dual ? 5 : 4);
+    if (dual)
+      qInfo() << "E04P PASS 8+5 divisions, ratio 4, WEDGE18 left right shared"
+              << totals[0] << totals[1] << shared[0].size();
+    else
+      qInfo() << "E04O PASS 8+4 divisions, ratio 4, WEDGE18 left right shared"
+              << totals[0] << totals[1] << shared[0].size();
     mark("网格验证，核对整件及左侧单区的单元数量");
     check(verify(0) == totals[0] + totals[1], "whole verification");
     button("verifyDismiss");
     check(verify(1) == totals[0], "regional verification");
     button("verifyDismiss");
     mcp();
-    qInfo("mesh_ui_e04_bias_sweep PASS");
+    qInfo("mesh_ui_e04_%s PASS", qPrintable(stage));
     return;
   }
   if (oppositeSweep) {

@@ -1,0 +1,16 @@
+mesh_ui_e04_double_sweep
+E04P PASS 8+5 divisions, ratio 4, WEDGE18 left right shared 320 370 99
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+mesh_ui_e04_double_sweep PASS
+centre intervals [3.435904, 1.134608, 0.858976, 1.134608, 3.435904]
+ends intervals [1.513435, 2.827328, 4.605495, 6.053741, 6.053741, 4.605495, 2.827328, 1.513435]
+Left +Z 320 WEDGE18, volume 5999.999999999996
+Right -Z 370 WEDGE18, volume 5999.999999999997
+E04P PASS double_sweep.msh 8 x 5 divisions, ratio 4, 20 matching faces, 99 shared nodes, area 200.0
+mesh_ui_e04_bias_sweep
+E04O PASS 8+4 divisions, ratio 4, WEDGE18 left right shared 256 344 81
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+mesh_ui_e04_bias_sweep PASS
+Left +Z 256 WEDGE18, volume 5999.999999999997
+Right -Z 344 WEDGE18, volume 6000.000000000001
+E04O PASS bias_sweep.msh 8 x 4 divisions, ratio 4, 16 matching faces, 81 shared nodes, area 200.00000000000003

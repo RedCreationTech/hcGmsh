@@ -1,8 +1,8 @@
-"""Independently check biased WEDGE18 layers and their shared interface (E04O)."""
+"""Independently check biased WEDGE18 layers and their shared interface (E04O, E04P)."""
 from collections import Counter, defaultdict
 from pathlib import Path
 import math
-import sys
+import argparse
 
 
 def progression(origin, length, count):
@@ -10,7 +10,19 @@ def progression(origin, length, count):
     return [origin + length * (1 - ratio**i) / (1 - ratio**count) for i in range(count + 1)]
 
 
-def verify(path):
+def check_double(values, count, centre_dense):
+    lengths = [b-a for a, b in zip(values, values[1:])]
+    assert len(lengths) == count and min(lengths) > 0, lengths
+    assert max(abs(a-b) for a, b in zip(lengths, reversed(lengths))) < 1.e-6
+    half = lengths[:(count+1)//2]
+    assert all((b < a if centre_dense else b > a) for a, b in zip(half, half[1:]))
+    assert abs(max(lengths)/min(lengths)-4) < 1.e-5, lengths
+    if centre_dense:
+        assert abs(min(lengths)-.86) < .005 and abs(max(lengths)-3.44) < .005
+    print("centre" if centre_dense else "ends", "intervals", [round(x, 6) for x in lengths])
+
+
+def verify(path, double=False):
     lines = path.read_text(encoding="utf-8").splitlines()
 
     def rows(key):
@@ -25,7 +37,20 @@ def verify(path):
         node, *xyz = row.split()
         nodes[int(node)] = tuple(map(float, xyz))
 
-    levels = progression(0, 10, 4)
+    layers = 5 if double else 4
+    elements = list(rows("Elements"))
+    if double:
+        # Use only the first six prism vertices. Quadratic midsides are
+        # not extra intervals. No seed parameters are read from the GUI.
+        zs = set()
+        for row in elements:
+            _, kind, n, *data = map(int, row.split())
+            if kind == 13:
+                zs.update(round(nodes[i][2], 8) for i in data[n:n+6])
+        levels = sorted(zs)
+        check_double(levels, layers, True)
+    else:
+        levels = progression(0, 10, layers)
     profile = progression(30, 30, 8)
     xs = defaultdict(set)
     counts, volumes = Counter(), Counter()
@@ -33,11 +58,11 @@ def verify(path):
     tol = 1e-6
 
     def layer(z):
-        k = min(range(5), key=lambda i: abs(levels[i]-z))
+        k = min(range(layers+1), key=lambda i: abs(levels[i]-z))
         assert abs(levels[k]-z) < tol, z
         return k
 
-    for row in rows("Elements"):
+    for row in elements:
         tag, kind, n, *data = map(int, row.split())
         if kind in (8, 9, 10, 15):
             continue
@@ -72,7 +97,11 @@ def verify(path):
                 assert min(math.dist(nodes[i], (30, y, z)) for i in shared) < tol
         faces[corners][group] = (shared, (y1-y0)*(z1-z0))
 
-    for k in range(5):
+    if double:
+        profile = sorted(xs[0])
+        check_double(profile, 8, False)
+        assert abs(profile[0]-30) < tol and abs(profile[-1]-60) < tol
+    for k in range(layers+1):
         assert len(xs[k]) == 9 and max(abs(x-u) for x, u in zip(sorted(xs[k]), profile)) < tol, xs[k]
     shared, total = set(), 0.
     for owners in faces.values():
@@ -80,13 +109,18 @@ def verify(path):
         ids, size = owners[1]
         shared.update(ids)
         total += size
-    assert len(faces) == 16 and len(shared) == 81 and abs(total-200) < tol
+    assert len(faces) == 4*layers and len(shared) == 9*(2*layers+1) and abs(total-200) < tol
     for group in (1, 2):
         assert abs(volumes[group]-6000) < tol
         print("Left +Z" if group == 1 else "Right -Z", counts[group], "WEDGE18, volume", volumes[group])
-    print("E04O PASS", path.name, "8 x 4 divisions, ratio 4, 16 matching faces, 81 shared nodes, area", total)
+    print("E04P PASS" if double else "E04O PASS", path.name, f"8 x {layers} divisions, ratio 4,",
+          len(faces), "matching faces,", len(shared), "shared nodes, area", total)
 
 
 if __name__ == "__main__":
-    default = Path(__file__).resolve().parents[1]/"docs/p0-e04o/bias_sweep.msh"
-    verify(Path(sys.argv[1]) if len(sys.argv) > 1 else default)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--double", action="store_true", help="Validate E04P double bias")
+    parser.add_argument("mesh", nargs="?", type=Path)
+    args = parser.parse_args()
+    relative = "p0-e04p/double_sweep.msh" if args.double else "p0-e04o/bias_sweep.msh"
+    verify(args.mesh or Path(__file__).resolve().parents[1]/"docs"/relative, args.double)
