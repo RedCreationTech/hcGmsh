@@ -92,10 +92,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool shellHistory = batchB == 40;
-  const bool recut = batchB == 39 || shellHistory;
+  const bool shellMerge = batchB == 41;
+  const bool recut = batchB == 39 || shellHistory || shellMerge;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -281,7 +282,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8614,9 +8615,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     return qobject_cast<QTableWidget *>(
                         formChild("assignmentTable"));
                   };
-                  auto toggle = [&] {
+                  auto toggle = [&](int row = 3) {
                     auto t = table();
-                    auto item = t->item(3, 4);
+                    auto item = t->item(row, 4);
                     t->scrollToItem(item);
                     wait(780);
                     click(t->viewport(), t->visualItemRect(item).center());
@@ -8661,7 +8662,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   qInfo("E07AY PASS source 3 aliases, 4 assignments, suppress, "
                         "resume, thickness 1/1/3, reopen, MCP");
                   if (recut) {
-                    record = !shellHistory && qEnvironmentVariableIsSet("GMP_PART_RECORD");
+                    record = !shellHistory && !shellMerge && qEnvironmentVariableIsSet("GMP_PART_RECORD");
                     if (record) {
                       vertical_split_->setSizes({height() - 110, 80});
                       main_split_->setSizes({246, width() - 246, 0});
@@ -8676,18 +8677,21 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     wait(1700);
                     button("managerClose");
                     mark("仅选上片，把材料方向设为正 Y，附加旋转十五度");
-                    button("materialOrientation");
-                    view();
-                    viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
-                    viewer_->render_window_->Render();
-                    wait(500);
-                    pick(r, 3.2, 60. + r);
-                    doneTool();
-                    field("beamDirection", "0,1,0");
-                    number("materialAngle", 15);
-                    button("directionOk");
-                    wait(1400);
-                    button("directionConfirm");
+                    auto orientUpper = [&](double angle) {
+                      button("materialOrientation");
+                      view();
+                      viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
+                      viewer_->render_window_->Render();
+                      wait(500);
+                      pick(r, 3.2, 60. + r);
+                      doneTool();
+                      field("beamDirection", "0,1,0");
+                      number("materialAngle", angle);
+                      button("directionOk");
+                      wait(1400);
+                      button("directionConfirm");
+                    };
+                    orientUpper(15);
                     auto axes = [&](const QSet<QString> &regions) {
                       auto source = rpcFields("Parts", key(part()));
                       auto vectors = source["material_axes"].toObject();
@@ -8944,6 +8948,190 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           "child area mismatch");
                     qInfo("E07AZ child areas %.9f and %.9f", areas.first(),
                           areas.last());
+                    if (shellMerge) {
+                      record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+                      if (record) {
+                        vertical_split_->setSizes({height() - 110, 80});
+                        main_split_->setSizes({246, width() - 246, 0});
+                        recordTourWindow(this, recorder, clock, pointer, clip);
+                      }
+                      auto command = [&](QString name) {
+                        module_tabs_->setCurrentIndex(1);
+                        wait(500);
+                        auto slot = feature(4);
+                        model_tree_->setCurrentItem(slot);
+                        wait(380);
+                        QMenu menu(this);
+                        feature_menu_(&menu, slot);
+                        auto action =
+                            menu.findChild<QAction *>("feature_" + name);
+                        check(action && action->isEnabled(),
+                              "third slot menu " + name);
+                        menu.move(part_tree_->viewport()->mapToGlobal(
+                            QPoint(120, 70)));
+                        menu.show();
+                        menu.setActiveAction(action);
+                        wait(1350);
+                        QTimer accept;
+                        accept.setSingleShot(true);
+                        connect(&accept, &QTimer::timeout, this, [&] {
+                          if (auto box = qobject_cast<QMessageBox *>(
+                                  QApplication::activeModalWidget()))
+                            box->button(QMessageBox::Yes)->click();
+                        });
+                        if (name == "suppress")
+                          accept.start(record ? 900 : 180);
+                        click(&menu, menu.actionGeometry(action).center());
+                        refresh();
+                        wait(1350);
+                      };
+                      const auto third = key(feature(4));
+                      const auto splitRecords = read();
+                      auto toggleOne = [&](bool suppress) {
+                        module_tabs_->setCurrentIndex(2);
+                        wait(600);
+                        button("sectionManager");
+                        check(table()->rowCount() == 7,
+                              "expected six rows before merge");
+                        toggle(5);
+                        check(table()->item(5, 3)->text() ==
+                                  (suppress ? "已抑制" : "重叠 · 生效"),
+                              "suppression status");
+                        wait(1800);
+                        button("managerClose");
+                      };
+                      mark("仅抑制最末一条厚截面指派，让待合并的两片状态不同");
+                      toggleOne(true);
+                      auto before = read();
+                      const auto original = rpcFields("Parts", key(part()));
+                      auto rev = model_session_.revision();
+                      mark("选择第三条槽并抑制，检查截面指派冲突提示");
+                      command("suppress");
+                      check(notice().contains("多个原壳片") &&
+                                notice().contains("抑制状态") &&
+                                rev == model_session_.revision() &&
+                                !attrs(4)["suppressed"].toBool() &&
+                                read() == before &&
+                                rpcFields("Parts", key(part())) == original,
+                            "unsafe section merge " + notice());
+                      qInfo("E07BB PASS conflicting suppression rejected, "
+                            "unchanged version and part");
+                      wait(1800);
+                      mark("撤销本次更改，恢复最后一条厚截面指派");
+                      button("discardRebuild");
+                      wait(700);
+                      toggleOne(false);
+                      check(read() == splitRecords,
+                            "assignment resume before merge");
+                      mark("仅把较宽厚壳片的附加角度从十五度调到三十度");
+                      orientUpper(30);
+                      const auto different = rpcFields("Parts", key(part()));
+                      const auto angles = different["material_angles"].toObject();
+                      QList<double> degrees;
+                      for (const auto &id : fromGUI)
+                        degrees << angles[id].toVariant().toDouble();
+                      std::sort(degrees.begin(), degrees.end());
+                      check(angles.size()==2 && degrees==QList<double>{15.,30.},
+                            "single material change");
+                      rev = model_session_.revision();
+                      mark("截面相同但材料方向不同，再次抑制时保留原几何");
+                      command("suppress");
+                      check(notice().contains("角度不同") &&
+                                rev == model_session_.revision() &&
+                                !attrs(4)["suppressed"].toBool() &&
+                                read() == splitRecords &&
+                                rpcFields("Parts", key(part())) == different,
+                            "unsafe angle merge " + notice());
+                      qInfo("E07BB PASS conflicting 15 and 30 degree angles rejected with identical assignments");
+                      wait(1600);
+                      mark("撤销失败的合并，统一两片材料方向和附加角度");
+                      button("discardRebuild");
+                      module_tabs_->setCurrentIndex(2);
+                      wait(650);
+                      orientUpper(15);
+                      axes(fromGUI);
+                      mark("再次抑制第三条槽，两片厚壳合为一片");
+                      command("suppress");
+                      auto joined = [&] {
+                        check(key(feature(4)) == third &&
+                                  attrs(4)["suppressed"].toBool() &&
+                                  read() == all &&
+                                  block(thick) == QStringList{upperRegion} &&
+                                  block(thin) == priorThin &&
+                                  mesh_snapshot_.has_group(upperRegion, 2),
+                              "merged assignments " + notice());
+                        for (const auto &id : fromGUI)
+                          check(!mesh_snapshot_.has_group(id, 2),
+                                "old piece in merged mesh");
+                        axes({upperRegion});
+                        int count = 0, thickCount = 0;
+                        for (auto item : faces()) {
+                          const auto face = item.toObject();
+                          if (face["shell_group"] != group)
+                            continue;
+                          ++count;
+                          auto region = face["shell_region"].toString();
+                          if (region == upperRegion) {
+                            ++thickCount;
+                            check(std::abs(face["area"].toDouble() -
+                                           22.5 * M_PI) < .005,
+                                  "merged upper area");
+                          }
+                          check(pieceNames.contains(region) &&
+                                    face["effective_section_id"] ==
+                                        (region == upperRegion ? thick : thin),
+                                "wrong merged section");
+                        }
+                        check(count == 3 && thickCount == 1,
+                              "expected three faces and one thick");
+                      };
+                      joined();
+                      mark("查看四条截面记录，合并面只保留一条厚截面覆盖");
+                      module_tabs_->setCurrentIndex(2);
+                      wait(600);
+                      button("sectionManager");
+                      check(table()->rowCount() == 5 &&
+                                table()->item(3, 3)->text() == "重叠 · 生效",
+                            "merged manager");
+                      wait(2750);
+                      button("managerClose");
+                      mark("保存并重开，确认第三槽仍被抑制，核对三片壳的方向和"
+                           "厚度");
+                      reload("joined");
+                      joined();
+                      qInfo("E07BB PASS merged three aliases, four ordered "
+                            "records, one material axis, upper area 22.5 pi");
+                      wait(2050);
+                      mark("从特征菜单恢复第三槽，重建两个厚壳片");
+                      command("resume");
+                      auto restored = [&] {
+                        check(key(feature(4)) == third &&
+                                  !attrs(4)["suppressed"].toBool() &&
+                                  read() == splitRecords &&
+                                  migrated(false) == fromGUI,
+                              "restore four pieces " + notice());
+                      };
+                      restored();
+                      mark("重新核对六条记录，两个厚截面生效");
+                      module_tabs_->setCurrentIndex(2);
+                      wait(650);
+                      button("sectionManager");
+                      auto t = table();
+                      check(t->rowCount() == 7 &&
+                                t->item(4, 3)->text() == "重叠 · 生效" &&
+                                t->item(5, 3)->text() == "重叠 · 生效",
+                            "resumed manager");
+                      t->scrollToItem(t->item(5, 3),
+                                      QAbstractItemView::PositionAtBottom);
+                      wait(2650);
+                      button("managerClose");
+                      mark("保存重开，确认原四个面域编号和两组材料方向恢复");
+                      reload("resumed");
+                      restored();
+                      qInfo("E07BB PASS resume, four original aliases, six "
+                            "ordered records, two Y axes at 15 degrees");
+                      wait(2000);
+                    }
                     if (shellHistory) {
                       record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
                       if (record) {
@@ -9197,7 +9385,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     mcpCheck();
                     qInfo("E07AZ PASS section migration, suppression, undo, "
                           "MCP recut, reload and assembly");
-                    if (shellHistory)
+                    if (shellMerge)
+                      qInfo("part_ui_e07_shell_merge PASS");
+                    else if (shellHistory)
                       qInfo("part_ui_e07_shell_history PASS");
                     else
                       qInfo("part_ui_e07_shell_recut PASS");

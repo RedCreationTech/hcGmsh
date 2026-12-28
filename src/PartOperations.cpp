@@ -1504,9 +1504,10 @@ class PartOperations final : public QWidget {
 
   // Rebuilding from the base creates an independent BREP. Modified() can
   // trace a new cut within that BREP, but not from the saved tip to the
-  // rebuilt tip. Require unique geometric overlap within each source group.
-  QList<int> rebuiltShellSources(const ShellRegions &target,
-                                 const TopoDS_Shape &result) {
+  // rebuilt tip. Track every positive-area overlap inside a source group.
+  using ShellSources = QList<QList<int>>;
+  ShellSources rebuiltShellSources(const ShellRegions &target,
+                                   const TopoDS_Shape &result) {
     TopoDS_Shape saved;
     BRep_Builder builder;
     require(BRepTools::Read(saved, file.toUtf8().constData(), builder),
@@ -1514,12 +1515,12 @@ class PartOperations final : public QWidget {
     const auto old = freeFaces(saved), next = freeFaces(result);
     require(old.size() == pieces.names.size() && next.size() == target.names.size(),
             "重建前后壳面与区域不符");
-    QList<int> sources;
+    ShellSources sources;
     for (int j = 0; j < next.size(); ++j) {
       checkReplay();
       const auto name = target.names[j];
       const auto group = target.parent.value(name, name);
-      int source = -1;
+      QList<int> parents;
       for (int i = 0; i < old.size(); ++i) {
         const auto prior = pieces.names[i];
         if (pieces.parent.value(prior, prior) != group)
@@ -1540,11 +1541,10 @@ class PartOperations final : public QWidget {
           if (area(common.Shape()) <= 1.e-8)
             continue;
         }
-        require(source < 0, "重建后壳片与多个原壳片重叠，无法唯一继承截面和材料方向");
-        source = i;
+        parents << i;
       }
-      require(source >= 0, "重建后壳片缺少明确来源，请复核截面和材料方向");
-      sources << source;
+      require(!parents.empty(), "重建后壳片缺少明确来源，请复核截面和材料方向");
+      sources << parents;
     }
     return sources;
   }
@@ -1552,19 +1552,47 @@ class PartOperations final : public QWidget {
   // Direct cuts use OCCT's Modified history through trim and reattachment.
   // Neither face order nor closest centroid identifies a split sibling.
   QJsonObject transferShellProperties(const ShellRegions &target,
-                                      const QList<int> &sources,
+                                      const ShellSources &sources,
                                       QVariantMap &geo, QList<ModelEdit> &edits,
                                       QList<ModelEdit> &undo) {
     require(sources.size() == target.names.size(), "加工后的壳片来源不完整");
     QMap<QString, QStringList> children;
+    QMap<QString, QString> representative;
+    const auto old = records();
+    QMap<QString, QVariantList> history;
+    auto unbound = [](QVariantMap row) {
+      row.remove("region");
+      row.remove("shell_group");
+      row.remove("shell_ref");
+      return row;
+    };
+    // Compare the complete ordered history including suppressed overrides.
+    // Two pieces with the same effective thickness may still differ on resume.
+    for (const auto &v : old) {
+      const auto row = v.toMap();
+      history[row.value("region").toString()] << unbound(row);
+    }
     for (int i = 0; i < sources.size(); ++i) {
-      const auto source = pieces.names.value(sources[i]);
-      require(!source.isEmpty(), "找不到壳片的源面");
       const auto &child = target.names[i];
-      require(pieces.parent.value(source, source) ==
-                  target.parent.value(child, child),
-              "壳片跨组，无法继承截面");
-      children[source] << child;
+      require(!sources[i].isEmpty(), "找不到壳片的源面");
+      for (int index : sources[i]) {
+        const auto source = pieces.names.value(index);
+        require(!source.isEmpty(), "找不到壳片的源面");
+        require(pieces.parent.value(source, source) ==
+                    target.parent.value(child, child),
+                "壳片跨组，无法继承截面");
+        if (representative.contains(child)) {
+          const auto prior = representative.value(child);
+          require(history.value(prior) == history.value(source),
+                  "多个原壳片的截面指派或抑制状态不同，请先统一后再合并");
+          for (const auto &field : {"material_axes", "material_angles"})
+            require(orientationValue(field, prior) == orientationValue(field, source),
+                    "多个原壳片的材料方向或角度不同，请先统一后再合并");
+        } else {
+          representative[child] = source;
+        }
+        children[source] << child;
+      }
     }
     require(children.size() == pieces.names.size(), "加工移除了原有壳片");
     QJsonObject mapping;
@@ -1576,7 +1604,6 @@ class PartOperations final : public QWidget {
       return mapping;
 
     const auto data = dataOf(part());
-    const auto old = records();
     QVariantList next;
     for (const auto &v : old) {
       const auto original = v.toMap();
@@ -1589,7 +1616,10 @@ class PartOperations final : public QWidget {
                   original.value("shell_ref") == pieces.reference.value(key),
               "原壳片指派与当前几何不符，请先复核截面");
       for (const auto &child : children.value(key)) {
-        auto row = original;
+        // A merged face gets exactly one copy of its common history.
+        if (representative.value(child) != key)
+          continue;
+        auto row = unbound(original);
         row["region"] = child;
         target.bind(row, child);
         next << row;
@@ -1839,9 +1869,18 @@ class PartOperations final : public QWidget {
                  : QStringList{};
       require(!replay || hybrid || previous.size() == int(skin.size()),
               "壳面数量改变，请复核原面域");
-      require(!hybrid || (int(skin.size()) == retainedSheets.size() &&
-                           (!replay || shellOwners(dataOf(replay->target)) == retainedSheets)),
-              "加工前后壳面引用不一致");
+      if (hybrid) {
+        require(int(skin.size()) == retainedSheets.size(), "加工前后壳面引用不一致");
+        if (replay) {
+          // A notch may become a through slot or vice versa. Region counts
+          // can change, but the source groups themselves must survive.
+          auto prior = shellOwners(dataOf(replay->target));
+          auto current = retainedSheets;
+          prior.removeDuplicates();
+          current.removeDuplicates();
+          require(prior == current, "加工前后壳面组引用不一致");
+        }
+      }
       TopTools_IndexedMapOfShape freeFaces;
       for (TopExp_Explorer it(result, TopAbs_FACE, TopAbs_SOLID); it.More();
            it.Next())
@@ -2081,18 +2120,21 @@ class PartOperations final : public QWidget {
     geo.remove("distance");
     QJsonObject regionMap;
     QList<ModelEdit> undoSections;
-    if (hybrid && !replay)
-      regionMap = transferShellProperties(split, sheetSources, geo, edits,
-                                          undoSections);
-    if (replay && !pieces.byGroup.isEmpty() && pieces.names != split.names) {
-      const auto props = dataOf(r);
+    if (hybrid && !replay) {
+      ShellSources direct;
+      for (int source : sheetSources)
+        direct << QList<int>{source};
+      regionMap = transferShellProperties(split, direct, geo, edits, undoSections);
+    }
+    if (replay && !pieces.names.isEmpty() && pieces.names != split.names &&
+        (!pieces.byGroup.isEmpty() || !split.byGroup.isEmpty())) {
       bool assigned = false;
       for (const auto &v : records())
         assigned |= pieces.names.contains(v.toMap().value("region").toString());
       for (const auto &field : {"material_axes", "material_angles"})
-        for (const auto &region : props.value(field).toMap().keys())
-          assigned |= pieces.names.contains(region);
-      if (assigned) {
+        for (const auto &region : pieces.names)
+          assigned |= orientationValue(field, region).isValid();
+      if (assigned || (!split.names.isEmpty() && pieces.names.size() != split.names.size())) {
         require(!split.names.isEmpty(), "重建会移除已指派壳片，请先复核截面和材料方向");
         regionMap = transferShellProperties(split, rebuiltShellSources(split, result),
                                             geo, edits, undoSections);

@@ -3075,10 +3075,68 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
             qInfo("E07AZ PASS stdio machine one parent to two children, three "
                   "unique face regions");
             hold(3400);
+            // Shorten the second slot to a notch. Both old faces now
+            // overlap one connected region. Extending it restores the split.
+            auto resizeSlot = [&](double x, int count, double area) {
+              const QList<QJsonArray> corners{
+                  {-2, 1.5}, {x, 1.5}, {x, 2}, {-2, 2}};
+              QJsonArray operations;
+              for (int i = 0; i < 4; ++i) {
+                QJsonObject line{
+                    {"type", "line"},
+                    {"points", QJsonArray{corners[i], corners[(i + 1) % 4]}}};
+                operations.append(QJsonObject{{"op", "replace"},
+                                              {"entity_id", i + 1},
+                                              {"geometry", line}});
+              }
+              QJsonObject args{{"sketch_id", second["sketch_id"]},
+                               {"operations", operations},
+                               {"regenerate", true},
+                               {"dry_run", true}};
+              auto state = snapshot();
+              auto preview = write("cae_sketch_edit", args)["regeneration"]
+                                 .toArray()
+                                 .first()
+                                 .toObject();
+              check(state == snapshot() &&
+                        preview["shell_regions"].toArray().size() == count &&
+                        std::abs(preview["shell_area"].toDouble() - area) <
+                            .005,
+                    "notch preview");
+              args.remove("dry_run");
+              auto result = write("cae_sketch_edit", args)["regeneration"]
+                                .toArray()
+                                .first()
+                                .toObject();
+              check(result == preview, "notch receipt mismatch");
+              checkGroups(result, count);
+              return result;
+            };
+            const auto joined =
+                resizeSlot(15, 2, 45 * pi + 9 * std::acos(15. / 18.));
+            const auto parents = joined["shell_region_map"].toObject();
+            check(parents.size() == 2 &&
+                      parents.begin().value().toArray().size() == 1 &&
+                      parents.begin().value() ==
+                          parents.value(parents.keys().last()),
+                  "two to one map");
+            const auto restored = resizeSlot(20, 3, 45 * pi);
+            const auto changes = restored["shell_region_map"].toObject();
+            check(
+                changes.size() == 1 &&
+                    changes.contains(
+                        parents.begin().value().toArray().first().toString()) &&
+                    changes.begin().value().toArray().size() == 2 &&
+                    restored["shell_regions"] == second["shell_regions"],
+                "one to two map");
+            qInfo("E07BB PASS stdio notch 3->2->3 preview and commit, maps and "
+                  "original face IDs");
             mark("尝试移除全部壳面，核对拒绝后文件和版本不变");
-            auto beforeErase=snapshot();
-            const auto rejected=write(machine,request("erase"),"MACHINING_FAILED");
-            check(rejected["error"].toString().contains("壳面") && beforeErase==snapshot(),
+            auto beforeErase = snapshot();
+            const auto rejected =
+                write(machine, request("erase"), "MACHINING_FAILED");
+            check(rejected["error"].toString().contains("壳面") &&
+                      beforeErase == snapshot(),
                   "shell removal not protected");
             hold(3400);
             mark("延长源线段，预演并重建六个关联特征");

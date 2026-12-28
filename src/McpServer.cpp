@@ -913,7 +913,7 @@ QJsonObject McpServer::handle_tools_list() {
   target.insert("operations", QJsonObject{{"type", "array"}, {"items", editStep}, {"minItems", 1}, {"maxItems", 64}});
   tools.append(make_tool_def("cae_sketch_edit",
       "按 object_id 用 cae_model_read 读 sketch 中的编号。对同一草图按顺序替换无约束的同类单个图元、添加或移除约束、修改驱动尺寸、切换参考尺寸。"
-      "replace 仅接受 line、axis、construction_line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件、特征、体域名称 cell_groups 和分体积 cell_volumes。附加壳还返回 shell_regions 和已指派壳片迁移的 shell_region_map，歧义时不写入。",
+      "replace 仅接受 line、axis、construction_line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件、特征、体域名称 cell_groups 和分体积 cell_volumes。附加壳还返回 shell_regions 和区域变化映射 shell_region_map。合并须同组且指派历史、材料方向一致，冲突不写入。",
       target, requiredEdit));
 
   QJsonObject faces{{"session_id", target["session_id"]}, {"project_uuid", target["project_uuid"]},

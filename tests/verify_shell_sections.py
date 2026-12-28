@@ -1,4 +1,4 @@
-"""Check E07AY/E07AZ/E07BA tour output independently using only Python 3 and the saved files."""
+"""Check E07AY/E07AZ/E07BA/E07BB tour output independently using only Python 3 and the saved files."""
 import re
 import sys
 from pathlib import Path
@@ -8,10 +8,12 @@ def block(mesh, name):
     return iter(mesh.split("$" + name + "\n")[1].split("$End" + name)[0].splitlines())
 
 
-def verify(directory, recut=False, history=False):
+def verify(directory, case="sections"):
     # Match the specific YAML fixture emitted by the tour, not general YAML.
-    case = "history" if history else "recut" if recut else "sections"
-    code = "E07BA" if history else "E07AZ" if recut else "E07AY"
+    recut = case in ("history", "recut", "resumed")
+    history = case == "history"
+    code = {"sections": "E07AY", "recut": "E07AZ", "history": "E07BA",
+            "joined": "E07BB", "resumed": "E07BB"}[case]
     region_count = 4 if recut else 3
     project = (directory / (case + ".gmp.yaml")).read_text(encoding="utf-8")
     objects = re.split(r"^    - id: ", project, flags=re.M)[1:]
@@ -42,7 +44,7 @@ def verify(directory, recut=False, history=False):
             assert effective[region][0] == ref
         effective[region] = (ref, sections[identifier][1])
     assert len(effective) == len({r[0] for r in effective.values()}) == region_count
-    if recut:
+    if recut or case == "joined":
         thick = {region for region, (_, value) in effective.items() if value == 3}
         angles = part.split("\n        material_angles:\n")[1].split("\n        material_axes:\n")[0]
         axes = part.split("\n        material_axes:\n")[1].split("\n        mesh:")[0]
@@ -50,7 +52,7 @@ def verify(directory, recut=False, history=False):
         vectors = re.findall(r"^          (\w+):\n            - (\S+)\n            - (\S+)\n            - (\S+)$",
                              axes, re.M)
         assert {k: (x, y, z) for k, x, y, z in vectors} == dict.fromkeys(thick, ("0", "1", "0"))
-        print(code, "PASS material axes (0,1,0) and 15 degrees only on two descendants")
+        print(code, "PASS material axes (0,1,0) and 15 degrees only on", len(thick), "thick region(s)")
     path = (directory / re.search(r"\n        mesh: (\S+)", part)[1]).resolve()
     assert directory in path.parents and path.suffix == ".msh"
     mesh = path.read_text(encoding="utf-8")
@@ -101,21 +103,25 @@ def verify(directory, recut=False, history=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"]) or not __debug__:
-        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history] (without -O)")
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"], ["--merge"]) or not __debug__:
+        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history | --merge] (without -O)")
     directory = Path(sys.argv[1]).resolve()
     parent, library, before = verify(directory)
     if len(sys.argv) == 3:
-        group, current, after = verify(directory, True)
+        group, current, after = verify(directory, "recut")
         assert (group, current) == (parent, library)
         unchanged = {k: v for k, v in before.items() if v[1] == 1}
         assert unchanged == {k: v for k, v in after.items() if v[1] == 1}
         assert set(before) & set(after) == set(unchanged)
         print("E07AZ PASS preserved source group, section IDs and two thin siblings")
         if "--history" in sys.argv:
-            new_group, updated, shifted = verify(directory, True, True)
+            new_group, updated, shifted = verify(directory, "history")
             assert (new_group, updated) == (parent, library)
             same = set(after) & set(shifted)
             assert sorted(after[k][1] for k in same) == [1, 3]
             assert all(after[k] == shifted[k] for k in same)
             print("E07BA PASS two changed aliases, two stable aliases, same source and section IDs")
+        if "--merge" in sys.argv:
+            assert verify(directory, "joined") == (parent, library, before)
+            assert verify(directory, "resumed") == (parent, library, after)
+            print("E07BB PASS original 3 and 4 aliases, geometry references, section IDs and thicknesses")

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BA · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BB · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -216,6 +216,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 1. 读取目标部件及其特征，按第二槽特征的 sketch 找草图。先核对四条边和四个重合约束的实际编号。示例中按序执行四次 `remove_constraint`、四次 `replace`、四次 `constrain`，一次性传给 `cae_sketch_edit`。保留闭环，并设置 `regenerate=true`、`dry_run=true`。详见[具体参数](p0-e07ba/verification.md)。
 2. 在 `regeneration` 中按 `part_id` 取对应部件。`shell_regions` 为独立面域，`shell_region_map` 只报告已执行的迁移，键是旧区域，值是新区域列表。无指派的重建可能只返回空映射，仍须重新查询面。多片来源冲突时停止，保留原工程，不要自动调用 `keep_changes_for`。
 3. 核对版本后换请求号正式提交。对比预演与正式结果，重新调用 `cae_part_faces` 和 `cae_model_read` 复核实际截面、材料轴与角度。无需再次写入截面。见[实录第 3 步](p0-e07ba/index.html#E07BA-03)。
+
+**槽改缺口，合并后重新切开（E07BB）**
+
+> 在 E07AX 六特征副本中，把第二道贯通槽的右端从 X=20 mm 缩短到 X=15 mm，再恢复到 X=20 mm。分别预演和提交。读取每个壳片的编号及面积，列出合并和拆分的来源、去向。遇到冲突停止，不要抑制特征或提交作业。
+
+使用 `cae_sketch_edit` 和 `regenerate=true`，具体参数见[例子](p0-e07bb/verification.md)。按部件读取 `regeneration`。合并时 `shell_region_map` 的两个旧键可以指向同一新编号，拆分时一个键可以对应多个新编号。用 `shell_regions` 获取本次重建的全部面域，回读 `cae_part_faces` 验证。不能把映射当成一对一字典反转。
+
+同面组的壳片只有在有序指派历史、抑制状态、材料轴和附加角度一致时才能合并。若冲突，应先让用户核对要保留的设置。视频中的特征抑制和恢复通过桌面操作完成，独立进程用例通过编辑原草图改变片数。
+
 
 
 
