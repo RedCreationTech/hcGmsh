@@ -119,7 +119,7 @@ public:
 };
 inline QMap<QString, double>
 exteriorAreas(const PhysicalGroupManifest &mesh, const QSet<QString> &names,
-              QMap<QString, QString> *errors = nullptr) {
+              QMap<QString, QString> *errors = nullptr, bool separateOrders = false) {
   if (errors)
     errors->clear();
   bool ok = false;
@@ -177,6 +177,10 @@ exteriorAreas(const PhysicalGroupManifest &mesh, const QSet<QString> &names,
             auto it = nodes.begin() + i * stride;
             Face key(it, it + corners);
             std::sort(key.begin(), key.end());
+            // A mixed-order tie has two traces with the same corners.
+            // Pressure still counts all adjacent cells regardless of order.
+            if (separateOrders)
+              key.push_back(stride);
             auto &membership = requested[std::move(key)].groups;
             if (membership.contains(name))
               reject(name, "所选区域包含重复面。");
@@ -251,6 +255,8 @@ exteriorAreas(const PhysicalGroupManifest &mesh, const QSet<QString> &names,
         for (auto it = faces.begin(); it != faces.end(); it += stride) {
           face.assign(it, it + shape);
           std::sort(face.begin(), face.end());
+          if (separateOrders)
+            face.push_back(stride);
           auto found = requested.find(face);
           if (found == requested.end())
             continue;

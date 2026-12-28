@@ -1031,6 +1031,28 @@ int main(int argc, char** argv) {
           auto off = InputWorkflow::preview(pair, again.text, {});
           CHECK(off.errors.empty() && !off.text.contains("gmp_tie_") &&
                 !off.text.contains("gmp_id_"));
+          auto connected = nodal;
+          auto &shared = connected.mixed_order;
+          shared.tie_shared = {3};
+          shared.tie_shared_selector = "x<0.1";
+          shared.tie_weights[3] = {{3, 1.}};
+          auto joined = InputWorkflow::preview(connected, {}, {});
+          CHECK(joined.errors.empty() &&
+                joined.text.count("[Constraints/gmp_continuity_") == 3 &&
+                joined.text.count("[Constraints/gmp_tie_") == 3 &&
+                joined.text.contains("excluded_nodesets = gmp_shared") &&
+                joined.text.contains("[gmp_q_owner]"));
+          auto repeated = InputWorkflow::preview(connected, joined.text, {});
+          CHECK(repeated.errors.empty() &&
+                repeated.text.count("type = LinearNodalConstraint") == 6);
+          auto cleared = InputWorkflow::preview(pair, repeated.text, {});
+          CHECK(cleared.errors.empty() && !cleared.text.contains("gmp_continuity_") &&
+                !cleared.text.contains("gmp_q_owner") && !cleared.text.contains("gmp_shared"));
+          shared.tie_bound.insert(3);
+          CHECK(!InputWorkflow::preview(connected, {}, {}).errors.empty());
+          shared.tie_bound.remove(3);
+          shared.tie_weights[3] = {{4, 1.}};
+          CHECK(!InputWorkflow::preview(connected, {}, {}).errors.empty());
           auto edge = nodal;
           auto &map = edge.mixed_order;
           map.tie_projection_limit = .03;

@@ -220,11 +220,20 @@ static QMap<QString, int> tieSets(vtkExodusIIReader *r) {
   QSet<QString> blocks;
   for (int i = 0; i < r->GetNumberOfElementBlockArrays(); ++i)
     blocks.insert(QString::fromUtf8(r->GetElementBlockArrayName(i)));
-  if (!blocks.contains("gmp_main") || !blocks.contains("gmp_secondary"))
-    return sets;
+  if (!blocks.contains("gmp_main") || !blocks.contains("gmp_secondary")) {
+    // Node-to-surface ties do not generate mortar blocks. Identify the
+    // two displacement spaces before interpreting reserved internal sets.
+    QSet<QString> fields;
+    for (int i = 0; i < r->GetNumberOfPointResultArrays(); ++i)
+      fields.insert(QString::fromUtf8(r->GetPointResultArrayName(i)));
+    for (auto axis : {"x", "y", "z"})
+      if (!fields.contains(QString("disp_") + axis) ||
+          !fields.contains(QString("disp_") + axis + "_f"))
+        return sets;
+  }
   for (int i = 0; i < r->GetNumberOfNodeSetArrays(); ++i) {
     auto name = QString::fromUtf8(r->GetNodeSetArrayName(i));
-    if (name != "gmp_tied" && name != "gmp_untied")
+    if (name != "gmp_tied" && name != "gmp_untied" && name != "gmp_shared")
       continue;
     if (sets.contains(name))
       return {};
@@ -239,7 +248,7 @@ static QMap<QString, int> tieSets(vtkExodusIIReader *r) {
 bool simpleMember(const QString &key) {
   return key.size() >= 3 &&
          (key.startsWith("I:") || key.startsWith("B:") || key == "T:gmp_tied" ||
-          key == "T:gmp_untied" ||
+          key == "T:gmp_untied" || key == "T:gmp_shared" ||
           (key.startsWith("R:") && resultValue::valid(key)) ||
           ((key.startsWith("E:") || key.startsWith("N:")) &&
            key.section(':', 1, 1).toInt() > 0 &&
@@ -695,7 +704,8 @@ CaeViewports::Members CaeViewports::resolved(const GroupPlot &plot,
       auto &value = stack.last();
       Members universe = available;
       if (!odb && (value.items.contains("T:gmp_tied") ||
-                   value.items.contains("T:gmp_untied"))) {
+                   value.items.contains("T:gmp_untied") ||
+                   value.items.contains("T:gmp_shared"))) {
         if ((value.items & available).isEmpty())
           universe.clear();
         for (const auto &name : tieSets(v->reader_).keys())
@@ -1177,7 +1187,8 @@ void CaeViewports::editResultGroup(QString editing) {
             vtkExodusIIReader::NODE_SET, internal.value(item->text()));
         item->setToolTip(
             QString("%1 · %2 个节点")
-                .arg(item->text() == "gmp_tied" ? "已绑定" : "未绑定")
+                .arg(item->text() == "gmp_shared" ? "共享角点" :
+                     item->text() == "gmp_tied" ? "已绑定" : "未绑定")
                 .arg(n));
       }
     } else if (row == 4 && showList)

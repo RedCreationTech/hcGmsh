@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05z/E05Z.mp4">E05Z　节点到面边缘投影与初始调整</a><small><a href="p0-e05z/index.html" aria-label="E05Z 分章播放">分章播放</a></small></span><span><a href="p0-e05y/E05Y.mp4">E05Y　节点到面绑定与跨单元投影</a><small><a href="p0-e05y/index.html" aria-label="E05Y 分章播放">分章播放</a></small></span><span><a href="p0-e05x/E05X.mp4">E05X　结果树与显示组</a><small><a href="p0-e05x/index.html" aria-label="E05X 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05aa/E05AA.mp4">E05AA　混阶共享角点与节点到面绑定</a><small><a href="p0-e05aa/index.html" aria-label="E05AA 分章播放">分章播放</a></small></span><span><a href="p0-e05z/E05Z.mp4">E05Z　节点到面边缘投影与初始调整</a><small><a href="p0-e05z/index.html" aria-label="E05Z 分章播放">分章播放</a></small></span><span><a href="p0-e05y/E05Y.mp4">E05Y　节点到面绑定与跨单元投影</a><small><a href="p0-e05y/index.html" aria-label="E05Y 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1131,6 +1131,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05z/verification.md">E05Z 复测</a> · <a href="p0-e05z/bar.msh">网格</a> · <a href="p0-e05z/index.html#E05Z-01">00:00.00～01:21.40</a></td>
 <td>沿用 215，将下体宽度改为 0.71875 m。位置容差从 0.0312499 改为 0.03125 m，绑定数应由 8 变为 10。分别开关初始调整，检查 25 和 28 两点坐标、三帧位移、支座反力和偏移力矩。</td>
 </tr>
+<tr>
+<td>217</td>
+<td><a href="p0-e05aa/verification.md">E05AA 复测</a> · <a href="p0-e05aa/bar.msh">网格</a> · <a href="p0-e05aa/index.html#E05AA-01">00:00.00～01:33.95</a></td>
+<td>以共享四角的一阶下体和二阶上体建立 Standard 节点到面绑定。确认共享角点未被重复绑定，另有 9 个投影节点。核对三帧位移、反力及半载调用显示组。按节点坐标记录差异，单独注明内部集名称与入口差别。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1147,7 +1152,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～216 逐行复制</td>
+<td>01～217 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1832,7 +1837,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05y/E05Y.mp4">整片播放</a>　<a href="p0-e05y/timeline.json">时间索引</a></small></article><article><span>E05Z</span><h2>节点到面边缘投影与初始调整</h2>
         <small>1 章　·　25 段　·　约 01:21</small>
         <p>比较临界容差两侧的绑定节点，分别按原位和初始调整实算，核对传力与偏移力矩。</p><a href="p0-e05z/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05z/E05Z.mp4">整片播放</a>　<a href="p0-e05z/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05z/E05Z.mp4">整片播放</a>　<a href="p0-e05z/timeline.json">时间索引</a></small></article><article><span>E05AA</span><h2>混阶共享角点与节点到面绑定</h2>
+        <small>1 章　·　29 段　·　约 01:34</small>
+        <p>检查共享角点与投影节点，实算复核位移和传力，在结果显示组中合并、保存和跨帧复用。</p><a href="p0-e05aa/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05aa/E05AA.mp4">整片播放</a>　<a href="p0-e05aa/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3065,6 +3073,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05z/index.html">E05Z 实录</a> · <a href="p0-e05z/verification.md">复测</a> · <a href="p0-e05z/field.e">调整场数据</a> · <a href="p0-e05z/keep/field.e">原位场数据</a></td>
 <td>节点到面按最近点复核容差，两个外伸节点投到角点。138 实算调整与保留偏移两种工况，核对位移、传力及偏移力矩。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05aa/index.html">E05AA 实录</a> · <a href="p0-e05aa/verification.md">复测</a> · <a href="p0-e05aa/field.e">场数据</a> · <a href="p0-e05aa/sets.csv">视口读数</a></td>
+<td>混阶单对平面，4 个原始共享角点和 9 个投影节点分别检查。138 实算三帧位移和传力，显示组合并与半载复用通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3128,7 +3141,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、共节点混阶过渡、曲面、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、混阶共享非角点及复杂共边、曲面、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4000,6 +4013,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">最近点与初始调整</a></td>
 <td>在节点到面模式指定位置容差。检查外伸节点到最近点距离等于容差时的分组，切换初始调整。</td>
 <td><a href="p0-e05z/verification.md">E05Z</a> 两个角点、两种工况实算。复杂边缘、曲面及双端待验</td>
+</tr>
+<tr>
+<td>A142</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">共享节点处理规则表 1</a></td>
+<td>按 Standard 的节点到面方法排除从面上已共享的角点。核对传力、结果组和帧切换。</td>
+<td><a href="p0-e05aa/verification.md">E05AA</a> 单对平面实算。Explicit、复杂共边和双端待验</td>
 </tr>
 </tbody>
 </table>

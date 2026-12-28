@@ -27,8 +27,8 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
     if (!tie.isEmpty()) {
       if (tie.size() != 2 || tie.first() == tie.last())
         return reject("请选择两个不同的绑定面");
-      const auto areas =
-          pressure::exteriorAreas(mesh, {tie.first(), tie.last()});
+      const auto areas = pressure::exteriorAreas(
+          mesh, {tie.first(), tie.last()}, nullptr, true);
       area = areas.value(tie.first());
       if (!(area > 0.) || !(areas.value(tie.last()) > 0.))
         return reject("绑定面必须为完整实体外表面");
@@ -87,8 +87,12 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
         std::vector<size_t> cells, nodes;
         m::getElementsByType(type, cells, nodes, entity);
         for (auto node : nodes)
-          if (owner.emplace(node, order).first->second != order)
-            return reject("不同阶次共享节点，请统一交界面阶次");
+          if (owner.emplace(node, order).first->second != order) {
+            if (tie.isEmpty())
+              return reject(
+                  "不同阶次共享节点，请在交界面创建节点到面绑定或统一阶次");
+            layout.tie_shared.insert(node);
+          }
       }
       Box box;
       box.order = order;
@@ -123,10 +127,32 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
       std::vector<size_t> nodes;
       std::vector<double> xyz;
       m::getNodesForPhysicalGroup(dim, tag, nodes, xyz);
+      // A shared corner alone does not identify a face's interpolation
+      // order. Its remaining nodes (or the facet type) determine the side.
+      QSet<int> sideOrders;
+      if (!layout.tie_shared.isEmpty()) {
+        std::vector<int> entities;
+        gmsh::model::getEntitiesForPhysicalGroup(dim, tag, entities);
+        for (auto surface : entities) {
+          m::getElementTypes(types, dim, surface);
+          for (int type : types) {
+            std::string kind;
+            int d, order, count, corners;
+            std::vector<double> local;
+            m::getElementProperties(type, kind, d, order, count, local, corners);
+            sideOrders.insert(order);
+          }
+        }
+      }
       for (size_t i = 0; i < nodes.size(); ++i) {
         if (!owner.count(nodes[i]))
           return reject(name + " 含未关联的面节点");
         auto order = owner.at(nodes[i]);
+        if (layout.tie_shared.contains(nodes[i])) {
+          if (sideOrders.size() != 1)
+            return reject(name + " 共享角点所属面阶次不唯一，请分别建面");
+          order = *sideOrders.cbegin();
+        }
         layout.sides[name].insert(order);
         if (order == 1)
           layout.linear_corners[name]
@@ -140,6 +166,8 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
       if (layout.sides.value(tie.first()) != QSet<int>{1} ||
           layout.sides.value(tie.last()) != QSet<int>{2})
         return reject("请选择一阶主面和二阶从面，可点交换更正顺序");
+      if (!nodal && !layout.tie_shared.isEmpty())
+        return reject("共享节点请改用节点到面，避免重复绑定共享角点");
       if (!mortar::matchPlanes(tags.value(tie.first()), tags.value(tie.last()),
                                area, nodal, options, owner, layout))
         return reject(layout.error.isEmpty()

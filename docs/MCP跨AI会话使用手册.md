@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05Z · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AA · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -489,6 +489,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请先用 cae_session_get 确认当前工程。通过 cae_model_read 读取 Constraints、Loads 和 Jobs，核对 Bond 的主从面为 Lower、Upper，tie_method 为 node，tolerance 为 0.03125，adjust 为 true。检查载荷和作业版本。若无配套场文件，只报告模型定义和作业状态。
 
 [操作实录](p0-e05z/index.html#E05Z-06) · [两组实算复核](p0-e05z/verification.md)。工况切换后应重新生成输入。节点坐标、传力和偏移力矩需通过独立脚本读取场文件验证。工具总数仍为 54。
+
+**核对混阶共享角点（E05AA）**
+
+> 请用 cae_session_get 确认当前工程，再用 cae_model_read 读取 Constraints、Loads 和 Jobs，核对 Bond 的主面 Lower、从面 Upper、tie_method 为 node、未指定 tolerance，载荷 Press 的总力为 100 N，幅值为 Ramp。核对作业状态与版本。若可访问配套场文件和视口读数，再检查共享节点与投影节点是否互斥。
+
+[操作实录](p0-e05aa/index.html#E05AA-06) · [实算和视口核验](p0-e05aa/verification.md)。共享关系来自网格连接表，不能仅根据工程定义断言。执行 tests/verify_shared_tie.py 可核对 4 个共享角点、9 个投影节点和跨帧位移。MCP 工具仍为 54 项。
+
 
 
 

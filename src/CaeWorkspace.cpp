@@ -3087,6 +3087,9 @@ class CaeWorkspace : public QObject {
     freeNodes->setObjectName("caeUntiedNodes");
     tieRow->addWidget(boundNodes);
     tieRow->addWidget(freeNodes);
+    auto sharedNodes = new QPushButton;
+    sharedNodes->setObjectName("caeSharedNodes");
+    tieRow->addWidget(sharedNodes);
     searchForm->addRow(tieSets);
     tieSets->hide();
     auto pairNeeded = [=] {
@@ -3123,11 +3126,14 @@ class CaeWorkspace : public QObject {
       MooseInputGenerator::Input::MixedOrder layout;
     };
     auto cache = std::make_shared<TieCache>();
-    auto displayTieSet = [=](bool bound) {
+    auto displayTieSet = [=](QPushButton *source) {
       clearExteriorNodes();
       auto mesh = v->mesh_grid_;
       auto tags = mesh ? mesh->GetPointData()->GetArray("node_tag") : nullptr;
-      const auto &ids = bound ? cache->layout.tie_bound : cache->layout.tie_free;
+      const bool common = source == sharedNodes;
+      const bool bound = source == boundNodes;
+      const auto &ids = common ? cache->layout.tie_shared :
+                        bound ? cache->layout.tie_bound : cache->layout.tie_free;
       if (!tags || ids.isEmpty()) {
         report->setText("请加载匹配的网格");
         return;
@@ -3155,14 +3161,17 @@ class CaeWorkspace : public QObject {
       exteriorNodes->SetMapper(mapper);
       exteriorNodes->PickableOff();
       exteriorNodes->GetProperty()->SetPointSize(14);
-      exteriorNodes->GetProperty()->SetColor(bound ? .15 : 1.,bound ? .95 : .75,bound ? .4 : 0.);
+      if (common)
+        exteriorNodes->GetProperty()->SetColor(.2,.8,1.);
+      else
+        exteriorNodes->GetProperty()->SetColor(bound ? .15 : 1.,bound ? .95 : .75,bound ? .4 : 0.);
       v->renderer_->AddActor(exteriorNodes);
       v->render_window_->Render();
-      report->setText(QString("%1 %2 个 · %3").arg(bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")
+      report->setText(QString("%1 %2 个 · %3").arg(common ? "共享角点（蓝色）" : bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")
                         .arg(ids.size()).arg(labels.join("、")));
     };
-    connect(boundNodes,&QPushButton::clicked,box,[=]{displayTieSet(true);});
-    connect(freeNodes,&QPushButton::clicked,box,[=]{displayTieSet(false);});
+    for (auto source : {boundNodes, freeNodes, sharedNodes})
+      connect(source, &QPushButton::clicked, box, [=]{ displayTieSet(source); });
     auto tieHint = [=] {
       tieSets->hide();
       if (constraint && !embedded()) {
@@ -3199,6 +3208,8 @@ class CaeWorkspace : public QObject {
           boundNodes->setText(QString("绑定节点 (%1)").arg(pair.tie_nodes));
           freeNodes->setText(QString("未绑定节点 (%1)").arg(pair.tie_free.size()));
           freeNodes->setEnabled(!pair.tie_free.isEmpty());
+          sharedNodes->setVisible(!pair.tie_shared.isEmpty());
+          sharedNodes->setText(QString("共享角点 (%1)").arg(pair.tie_shared.size()));
           tieSets->show();
         }
         notice(position.error.isEmpty() ? position.summary : position.error);

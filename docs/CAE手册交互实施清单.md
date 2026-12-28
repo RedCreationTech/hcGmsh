@@ -145,6 +145,7 @@
 | A139 | P1 [结果树与显示组](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-bmspostprocessing.htm) | 双击创建和编辑，按回车，右键布尔运算、多组绘制与管理器联动。 | [E05X](p0-e05x/verification.md) 已验原生结果。真实 ODB 和双端待验 |
 | A140 | P1 [节点到面绑定](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 选节点到面，按默认容差检查主面跨从面单元时的投影。 | [E05Y](p0-e05y/verification.md) 单对平面实算。边缘投影、曲面和双端待验 |
 | A141 | P1 [最近点与初始调整](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 在节点到面模式指定位置容差。检查外伸节点到最近点距离等于容差时的分组，切换初始调整。 | [E05Z](p0-e05z/verification.md) 两个角点、两种工况实算。复杂边缘、曲面及双端待验 |
+| A142 | P1 [共享节点处理规则表 1](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 按 Standard 的节点到面方法排除从面上已共享的角点。核对传力、结果组和帧切换。 | [E05AA](p0-e05aa/verification.md) 单对平面实算。Explicit、复杂共边和双端待验 |
 
 ## 后续核验范围
 

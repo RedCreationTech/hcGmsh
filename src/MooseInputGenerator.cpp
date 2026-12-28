@@ -1416,7 +1416,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
   if (!tie.isEmpty()) {
     // Build the result sets from the solved sidesets. Exodus renumbers
     // points, so the original MSH tags cannot be used as result row IDs.
-    for (auto name : {"gmp_tied", "gmp_untied"})
+    for (auto name : {"gmp_tied", "gmp_untied", "gmp_shared"})
       if (layout.sides.contains(name) ||
           input.mesh_snapshot.group_names(0).contains(name))
         return "绑定内部节点集名称冲突 " + QString(name);
@@ -1432,23 +1432,42 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                   .arg(name, previous, quote(included));
       if (!excluded.isEmpty())
         mesh += "    excluded_nodesets = " + quote(excluded) + "\n";
-      const auto test = nodal && name == "gmp_tied" && !layout.tie_free.empty()
-                            ? layout.tie_selector
-                            : QStringLiteral("1");
+      const auto test =
+          name == "gmp_shared" ? layout.tie_shared_selector
+          : nodal && name == "gmp_tied" && !layout.tie_free.empty()
+              ? layout.tie_selector
+              : QStringLiteral("1");
       mesh += "    expression = '" + test + "'\n    enable_jit = false\n  []\n";
       previous = name;
     };
-    nodeSet("gmp_tied", selected.last(), {});
+    const bool shared = !layout.tie_shared.isEmpty();
+    if (shared) {
+      nodeSet("gmp_shared", tie.last(), {});
+      // The geometry conversion reuses some quadratic edge nodes. Mark
+      // which displacement field owns these points, even for zero values.
+      auxiliary +=
+          QString("  [gmp_q_owner]\n    order = SECOND\n    block = %1\n"
+                  "    initial_condition = 1\n  []\n")
+              .arg(quote(layout.blocks.value(2).join(' ')));
+    }
+    nodeSet("gmp_tied", selected.last(),
+            shared ? QString("gmp_shared") : QString());
     if (!layout.tie_free.isEmpty())
       nodeSet("gmp_untied", tie.last(),
-              nodal ? QString("gmp_tied") : selected.last());
+              shared  ? QString("gmp_tied gmp_shared")
+              : nodal ? QString("gmp_tied")
+                      : selected.last());
     if (nodal) {
       QSet<int> used;
       QSet<quint64> checked;
       for (auto tag : layout.tie_weights.keys()) {
         const auto &weights = layout.tie_weights.value(tag);
-        if (!layout.tie_bound.contains(tag) ||
-            (weights.size() != 3 && weights.size() != 4))
+        const bool common = layout.tie_shared.contains(tag);
+        if (common) {
+          if (weights.size() != 1 || weights.value(tag) != 1.)
+            return "共享角点必须按同一编号传递位移";
+        } else if (!layout.tie_bound.contains(tag) ||
+                   (weights.size() != 3 && weights.size() != 4))
           return "节点到面缺少有效投影";
         QStringList primary, values;
         double sum = 0;
@@ -1487,7 +1506,10 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                       "  message = 'Tie node index mismatch: %1'\n[]\n")
                   .arg(index)
                   .arg(layout.tie_points.value(point),
-                       quote(point == tag ? tie.last() : tie.first()));
+                       quote(layout.tie_shared.contains(point)
+                                 ? QString("gmp_shared")
+                             : point == tag ? tie.last()
+                                            : tie.first()));
           sums +=
               QString("  [gmp_id_%1]\n    type = NearestNodeNumber\n"
                       "    nearest_node_number_uo = gmp_tie_find_%1\n"
@@ -1498,14 +1520,15 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
         // The penalty parameter scales the equation, not a spring stiffness.
         for (const auto &axis : axes)
           out.tie_constraints +=
-              QString("[Constraints/gmp_tie_%1_%2]\n  type = "
+              QString("[Constraints/gmp_%5_%1_%2]\n  type = "
                       "LinearNodalConstraint\n"
                       "  variable = disp_%1_f\n  variable_secondary = disp_%1\n"
                       "  primary = '%3'\n  secondary_node_ids = %2\n  weights "
                       "= '%4'\n"
                       "  formulation = kinematic\n  penalty = 3e10\n[]\n")
                   .arg(axis, QString::number(layout.tie_indices.value(tag)),
-                       primary.join(' '), values.join(' '));
+                       primary.join(' '), values.join(' '),
+                       common ? "continuity" : "tie");
       }
     } else {
       const QStringList lower{"gmp_main", "gmp_secondary"};
@@ -1544,7 +1567,9 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
   out.physics_blocks = actions;
   out.mesh = mesh + "[]\n";
   out.variables = variables + "[]\n";
-  out.aux_variables = residual ? auxiliary + "[]\n" : QString();
+  out.aux_variables = (residual || !layout.tie_shared.isEmpty())
+                          ? auxiliary + "[]\n"
+                          : QString();
   out.bcs =
       build_bcs_block(entries_of(copies, "BC"), entries_of(copies, "Loads"), true);
   return {};

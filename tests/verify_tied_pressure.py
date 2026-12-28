@@ -12,12 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
-           edge=False, keep=False):
+           edge=False, keep=False, shared=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
-    if nodal_width is not None:
+    if shared:
+        if (deck.count("type = LinearNodalConstraint") != 39 or
+                deck.count("formulation = kinematic") != 39 or
+                deck.count("[Constraints/gmp_continuity_") != 12 or
+                deck.count("[Constraints/gmp_tie_") != 27 or "lu mumps" not in deck):
+            raise ValueError("Expected 4 common corners and 9 projected nodes")
+    elif nodal_width is not None:
         count = 30 if edge else 24
         if (not partial or deck.count("type = LinearNodalConstraint") != count or
                 deck.count("formulation = kinematic") != count or "lu mumps" not in deck or
@@ -40,8 +46,8 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         secondary = np.unique(upper[:, [0, 1, 2, 3, 8, 9, 10, 11]])
         primary = lower[4:8]
         base = lower[:4]
-        if len(secondary) != 13 or np.intersect1d(primary, secondary).size:
-            raise ValueError("Expected separate 4 and 13 node traces")
+        if len(secondary) != 13 or np.intersect1d(primary, secondary).size != (4 if shared else 0):
+            raise ValueError("Unexpected shared topology of 4 and 13 node traces")
         if partial:
             width = .5 if nodal_width is None else nodal_width
             # Split the secondary nodes by geometry independently of

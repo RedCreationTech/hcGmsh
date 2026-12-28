@@ -352,7 +352,8 @@ void CaeViewports::previewGroup(VtkViewer *v, const Members &items) {
     auto nodes = fields ? fields->GetArray("__gmp_pick_node") : nullptr;
     auto cells = fields ? fields->GetArray("__gmp_pick_cell") : nullptr;
     if (!odb && v->reader_ &&
-        (items.contains("T:gmp_tied") || items.contains("T:gmp_untied"))) {
+        (items.contains("T:gmp_tied") || items.contains("T:gmp_untied") ||
+         items.contains("T:gmp_shared"))) {
       // Preview may include nodes outside the current display group. Read
       // only the selected vertex sets, without disturbing the live reader.
       vtkNew<CaeElementReader> preview;

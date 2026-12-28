@@ -601,6 +601,7 @@ void ResultViewport::populate_arrays() {
   if (pd) {
     for (int i = 0; i < pd->GetNumberOfArrays(); ++i) {
       const char* name = pd->GetArrayName(i);
+      if (name && QByteArray(name) == "gmp_q_owner") continue;
       if (name && !(geometry && geometry->angularReady() && QByteArray(name).startsWith("__gmp_at_"))) {
         host_->array_combo_->addItem(
             QString("Point: %1").arg(label("P:", name)),

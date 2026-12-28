@@ -86,12 +86,16 @@ private:
     grid->GetCellData()->AddArray(cells);
   }
   // Exodus interleaves disp_x and disp_x_f, so VTK cannot group the
-  // components. The two block-restricted fields have disjoint node support
-  // and are zero outside their own domains. Keep the original scalars.
+  // components. Keep both scalar fields, but never add the displacement
+  // twice on nodes shared before or during geometry order conversion.
   static void mixedDisplacement(vtkUnstructuredGrid *grid) {
     auto pd = grid->GetPointData();
+    auto owner = pd->GetArray("gmp_q_owner");
+    if (owner && (owner->GetNumberOfComponents()!=1 ||
+                  owner->GetNumberOfTuples()!=grid->GetNumberOfPoints()))
+      return;
     if (pd->HasArray("disp") || !pd->HasArray("disp_x_f") ||
-        (!pd->HasArray("gmp_lm_") && !pd->HasArray("resid_x_f")))
+        (!owner && !pd->HasArray("gmp_lm_") && !pd->HasArray("resid_x_f")))
       return;
     vtkDataArray *components[6];
     int next = 0;
@@ -115,9 +119,9 @@ private:
         auto f = components[k + 3]->GetTuple1(j);
         linear |= f != 0;
         quadratic |= q != 0;
-        value[k] = q + f;
+        value[k] = owner ? (owner->GetTuple1(j) > 0 ? q : f) : q + f;
       }
-      if (linear && quadratic)
+      if (!owner && linear && quadratic)
         return;
       u->SetTypedTuple(j, value);
     }

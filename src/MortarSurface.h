@@ -363,7 +363,10 @@ inline bool projectNodes(const Patch &main, const Point &shift,
   for (auto id : moved) {
     Point &p = xyz.at(id);
     const Point before = p + shift;
-    auto weights = at(p);
+    // A shared node has two block-restricted displacement fields. Join
+    // those once at the same solver index; never project the node again.
+    const bool shared = layout.tie_shared.contains(id);
+    auto weights = shared ? QMap<quint64, double>{{id, 1.}} : at(p);
     if (weights.empty()) {
       double best = std::numeric_limits<double>::infinity();
       Point target = p;
@@ -399,7 +402,8 @@ inline bool projectNodes(const Patch &main, const Point &shift,
       p = before;
     if ((before - p).norm() > eps)
       original.emplace(id, before);
-    bound.insert(id);
+    if (!shared)
+      bound.insert(id);
     samples.emplace_back(p, true);
     layout.tie_weights.insert(id, weights);
     auto save = [&](size_t tag) {
@@ -423,6 +427,16 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     if (layout.tie_selector.isEmpty())
       return false;
   }
+  if (!layout.tie_shared.isEmpty()) {
+    samples.clear();
+    for (auto id : moved)
+      samples.emplace_back(xyz.at(id), layout.tie_shared.contains(id));
+    layout.tie_shared_selector = selector(samples, 0, samples.size(), eps);
+    if (layout.tie_shared_selector.isEmpty()) {
+      layout.error = "无法区分共享角点和投影节点";
+      return false;
+    }
+  }
   moved.swap(bound);
   return true;
 }
@@ -442,6 +456,19 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
   if (!main.read(mainTag, 1, xyz, eps) ||
       !secondary.read(secondaryTag, 2, xyz, eps))
     return false;
+  if (!layout.tie_shared.isEmpty()) {
+    auto corners = [](const Patch &patch) {
+      QSet<quint64> tags;
+      for (const auto &f : patch.faces)
+        for (auto tag : f.corners)
+          tags.insert(tag);
+      return tags;
+    };
+    if ((corners(main) & corners(secondary)) != layout.tie_shared) {
+      layout.error = "共享节点必须都是所选主从面上的公共角点";
+      return false;
+    }
+  }
   Point origin = xyz.at(main.first[0]);
   Point normal =
       (xyz.at(main.first[1]) - origin).cross(xyz.at(main.first[2]) - origin);

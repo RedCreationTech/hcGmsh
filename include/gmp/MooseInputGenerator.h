@@ -45,7 +45,8 @@ class MooseInputGenerator {
       // Changing the tolerance or adjustment changes the nodal map and guards.
       double tie_projection_limit = -1;
       bool tie_projection_adjust = true;
-      QSet<quint64> tie_bound, tie_free;
+      QSet<quint64> tie_bound, tie_free, tie_shared;
+      QString tie_shared_selector; // Original corners, before geometry promotion.
       double tie_nearest_free = 0;
       QString tie_selector; // Covered facets, or secondary nodes for nodal ties.
       // MSH tags stay distinct from zero-based solver indices. Every index

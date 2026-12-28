@@ -12,7 +12,8 @@ struct TiePosition {
               const QVariantMap &params) {
     const bool nodal = params.value("tie_method") == "node";
     if (nodal && (layout.tie_nodes < 1 ||
-                  layout.tie_weights.size() != layout.tie_nodes)) {
+                  layout.tie_weights.size() !=
+                      layout.tie_nodes + layout.tie_shared.size())) {
       error = "节点到面绑定缺少可验证的主面插值权重";
       return;
     }
@@ -36,6 +37,16 @@ struct TiePosition {
     if (nodal)
       summary.prepend(
           QString("节点到面 · %1 个投影节点 · ").arg(layout.tie_nodes));
+    if (!layout.tie_shared.isEmpty()) {
+      if (!nodal || layout.tie_shared_selector.isEmpty() || gap > 0 ||
+          layout.tie_shared.intersects(layout.tie_bound) ||
+          layout.tie_shared.intersects(layout.tie_free)) {
+        error = "共享角点与绑定投影范围冲突";
+        return;
+      }
+      summary +=
+          QString(" · 共享角点 %1，不重复绑定").arg(layout.tie_shared.size());
+    }
     if (gap - limit > 8 * std::numeric_limits<double>::epsilon() * gap) {
       error = QString("初始间隙 %1 超出位置容差 %2，无法提交绑定")
                   .arg(gap)
