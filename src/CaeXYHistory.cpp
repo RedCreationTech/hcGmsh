@@ -302,6 +302,10 @@ void CaeXYWorkspace::resultOptions(
   threshold->setValue(panes->valueOptions.threshold);
   form->addRow(average);
   form->addRow(regions);
+  auto displayed = new QCheckBox("仅对显示的单元求平均");
+  displayed->setObjectName("resultDisplayedOnly");
+  displayed->setChecked(panes->valueOptions.displayedOnly);
+  form->addRow(displayed);
   auto before = new QRadioButton("平均前");
   auto after = new QRadioButton("平均后");
   before->setObjectName("resultBefore");
@@ -318,13 +322,14 @@ void CaeXYWorkspace::resultOptions(
   auto updateOrder = [=] {
     const bool enabled = average->isChecked();
     regions->setEnabled(enabled);
+    displayed->setEnabled(enabled);
     before->setEnabled(enabled);
     after->setEnabled(enabled);
     threshold->setEnabled(enabled && before->isChecked());
-    note->setText(!enabled ? "显示组按各单元对节点的贡献值筛选。"
+    note->setText(!enabled ? "分别保留各单元对节点的贡献值。"
                   : after->isChecked()
-                      ? "显示组先平均节点贡献，再计算标量。不使用阈值。"
-                      : "显示组先计算标量，再按阈值平均。");
+                      ? "先平均节点贡献，再计算标量。不使用阈值。"
+                      : "先计算标量，再按阈值平均。");
   };
   connect(average, &QCheckBox::toggled, computation, updateOrder);
   connect(after, &QRadioButton::toggled, computation, updateOrder);
@@ -392,7 +397,8 @@ void CaeXYWorkspace::resultOptions(
       auto options = panes->valueOptions;
       if (database.contains("block_instances"))
         options = {average->isChecked(), regions->isChecked(),
-                   threshold->value(), after->isChecked()};
+                   threshold->value(), after->isChecked(),
+                   displayed->isChecked()};
       panes->setValueOptions(options);
     }
     msg->setText(error);

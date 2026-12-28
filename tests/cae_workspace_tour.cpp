@@ -160,7 +160,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "section_points",
                               "envelope",
                               "plies",
-                              "element_probe"}[scenario],
+                              "element_probe",
+                              "node_probe"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -192,7 +193,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 94   ? "E06AX"
+      qInfo().noquote() << (scenario == 95   ? "E06AY"
+                            : scenario == 94 ? "E06AX"
                             : scenario == 93 ? "E06AW"
                             : scenario == 92 ? "E06AV"
                             : scenario == 91 ? "E06AU"
@@ -669,7 +671,7 @@ $EndElements
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
       scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
       scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92 ||
-      scenario == 93 || scenario == 94) {
+      scenario == 93 || scenario == 94 || scenario == 95) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -710,7 +712,8 @@ $EndElements
                 : scenario == 87 ? "/../docs/p0-e06aq/projection.odb.mock.json"
                 : (scenario == 85 || scenario == 86)
                     ? "/../docs/p0-e06ao/complex.odb.mock.json"
-                : scenario == 84 ? "/../docs/p0-e06an/tensors.odb.mock.json"
+                : (scenario == 84 || scenario == 95)
+                    ? "/../docs/p0-e06an/tensors.odb.mock.json"
                 : (scenario == 77 || scenario == 78 || scenario == 79 ||
                    scenario == 80 || scenario == 81)
                     ? "/../docs/p0-e06ai/nodes.odb.mock.json"
@@ -807,7 +810,7 @@ $EndElements
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
         scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
         scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92 ||
-        scenario == 93 || scenario == 94) {
+        scenario == 93 || scenario == 94 || scenario == 95) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -858,7 +861,7 @@ $EndElements
           scenario == 85 || scenario == 86 || scenario == 87 ||
           scenario == 88 || scenario == 89 || scenario == 90 ||
           scenario == 91 || scenario == 92 || scenario == 93 ||
-          scenario == 94) {
+          scenario == 94 || scenario == 95) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -969,6 +972,214 @@ $EndElements
           qInfo().noquote()
               << (scenario == 93 ? "E06AW axes" : "E06AU axes") << stage << n;
         };
+        if (scenario == 95) {
+          check(QFile::copy(
+                    QFileInfo(cached).dir().filePath("fields.contributions"),
+                    dir + "/odb.contributions"),
+                "contributions");
+          mark("Load 步 0.5。工具 → 查询 → 探查值，选择节点和温度 TEMP");
+          temperature();
+          action("contourUndeformed");
+          auto renderer = viewer_->renderer_;
+          auto widget = viewer_->vtk_widget_;
+          auto camera = renderer->GetActiveCamera();
+          camera->SetPosition(.5, .5, 10);
+          camera->SetFocalPoint(.5, .5, 0);
+          camera->SetViewUp(0, 1, 0);
+          camera->ParallelProjectionOn();
+          auto size = viewer_->render_window_->GetSize();
+          camera->SetParallelScale(8.6 * size[1] / size[0]);
+          renderer->ResetCameraClippingRange();
+          viewer_->render_window_->Render();
+          action("probeValuesAction");
+          button("queryProbeValues");
+          select("probeKind", 1);
+          auto t = qobject_cast<QTableWidget *>(get("probeTable"));
+          auto text = [&](int i, int j) {
+            check(t->item(i, j), "node cell");
+            return t->item(i, j)->text();
+          };
+          auto expect = [&](int i, QString expected) {
+            wait(450);
+            check(
+                text(i, 7) == expected,
+                QString("node %1 %2 >%3< expected %4 %5")
+                    .arg(text(i, 1), text(i, 2), text(i, 7), expected,
+                         qobject_cast<QLabel *>(get("probeMessage"))->text()));
+          };
+          auto field = [&](QString name) {
+            int index = primary->findData(name);
+            check(index >= 0, "field " + name);
+            primary->setCurrentIndex(index);
+            primary->activated(index);
+            wait(500);
+          };
+          auto options = [&](bool avg, bool boundaries, int limit,
+                             bool after = false, bool displayed = false) {
+            action("resultOptionsAction");
+            auto bar =
+                qobject_cast<QTabWidget *>(get("resultOptionsTabs"))->tabBar();
+            click(bar, bar->tabRect(bar->count() - 1).center());
+            auto toggle = [&](QString id, bool state) {
+              auto b = qobject_cast<QAbstractButton *>(get(id));
+              if (b->isChecked() != state)
+                click(b, {9, b->height() / 2});
+              check(b->isChecked() == state, id);
+            };
+            toggle("resultAverage", avg);
+            if (avg) {
+              toggle("resultRegions", boundaries);
+              toggle("resultDisplayedOnly", displayed);
+              toggle(after ? "resultAfter" : "resultBefore", true);
+              auto threshold = qobject_cast<QSpinBox *>(get("resultThreshold"));
+              check(threshold->isEnabled() != after, "threshold");
+              if (!after)
+                threshold->setValue(limit);
+            }
+            wait(500);
+            button("resultOptionsOK");
+          };
+          auto write = [&] {
+            button("probeWrite");
+            input("probeReportFile", dir + "/nodes.rpt");
+            button("probeReportOK");
+            wait(410);
+          };
+          mark("悬停共享节点。前侧 119 的温度为 297，邻接单元为 31 和 41");
+          renderer->SetWorldPoint(.5, 0., 1., 1.);
+          renderer->WorldToDisplay();
+          auto q = renderer->GetDisplayPoint();
+          QPoint pt(qRound(q[0] * widget->width() / size[0]),
+                    widget->height() - 1 -
+                        qRound(q[1] * widget->height() / size[1]));
+          pointer = mapFromGlobal(widget->mapToGlobal(pt));
+          QMouseEvent move(QEvent::MouseMove, pt, widget->mapToGlobal(pt),
+                           Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+          QApplication::sendEvent(widget, &move);
+          expect(0, "297");
+          check(t->rowCount() == 1 && text(0, 2) == "119" &&
+                    text(0, 5) == "31, 41",
+                "front");
+          mark("左键保留。核对原始坐标和变形后坐标，Z 从 1 变为 1.0875");
+          click(widget, pt);
+          QTimer::singleShot(370, this, [] {
+            if (auto q = qobject_cast<QMessageBox *>(
+                    QApplication::activeModalWidget()))
+              q->button(QMessageBox::No)->click();
+          });
+          select("probeKind", 0);
+          check(qobject_cast<QComboBox *>(get("probeKind"))->currentIndex() ==
+                        1 &&
+                    t->rowCount() == 2,
+                "retain probe rows");
+          expect(1, "297");
+          check(text(1, 3) == "0.5, 0, 1" && text(1, 4) == "0.5, 0, 1.0875",
+                "coords " + text(1, 3) + " / " + text(1, 4));
+          mark("键入 West-1 的 131 和孤立节点 901，再键入 East-1 的同号 119");
+          select("probeMethod", 1);
+          auto enter = [&](QString instance, QString labels) {
+            auto box = qobject_cast<QComboBox *>(get("probeInstance"));
+            select("probeInstance", box->findText(instance));
+            input("probeLabels", labels);
+            QKeyEvent key(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(get("probeLabels"), &key);
+            wait(410);
+          };
+          enter("West-1", "131, 999");
+          check(t->rowCount() == 2, "invalid list");
+          enter("West-1", "131, 901");
+          enter("East-1", "119");
+          expect(2, "301");
+          expect(3, "311");
+          expect(4, "304");
+          check(text(3, 5).isEmpty() && text(4, 4) == "2.8, 0, 1.175",
+                "orphan or east");
+          write();
+          mark("切换位移 U，显示全部分量。标注可见节点，核对两侧位移不同");
+          field("P:U");
+          select("probeComponents", 1);
+          expect(1, "0, 0, 0.0875");
+          expect(4, "0, 0, 0.175");
+          auto all = get("probeAnnotateAll");
+          click(all, {8, all->height() / 2});
+          write();
+          click(all, {8, all->height() / 2});
+          mark("切换 PRESS，关闭节点平均。逐项核对两侧单元的外推值");
+          field("C:PRESS");
+          options(false, false, 0);
+          expect(1, "10.25\n10.75");
+          expect(2, "11.25\n11.75");
+          expect(3, "—");
+          expect(4, "20.25\n20.75");
+          write();
+          mark("保留截面边界。119 跨截面仍有两项，同截面的 131 合并为 11.5");
+          options(true, true, 100);
+          expect(1, "10.25\n10.75");
+          expect(2, "11.5");
+          write();
+          mark("取消截面边界，阈值设为 0，查看未合并的贡献");
+          options(true, false, 0);
+          expect(2, "11.25\n11.75");
+          mark("阈值改为 100，119 的两项合并为 10.5。孤立点保持空值");
+          options(true, false, 100);
+          expect(1, "10.5");
+          expect(4, "20.5");
+          expect(3, "—");
+          write();
+          mark("单元向量 V。先取模再平均得 8，先平均再取模得 2");
+          field("C:V");
+          expect(1, "8");
+          options(true, false, 100, true);
+          expect(1, "2");
+          mark("应力 S11。先平均得到 7，切回平均前得到 11");
+          field("C:S11");
+          expect(1, "7");
+          options(true, false, 100);
+          expect(1, "11");
+          mark("全部直接分量。考虑材料方向后，西侧为 7、7、3");
+          select("probeComponents", 1);
+          expect(1, "7, 7, 3");
+          expect(4, "70, 70, 30");
+          write();
+          mark("全部主值。按最大、中间和最小排序，追加到同一报告");
+          select("probeComponents", 2);
+          expect(1, "8, 6, 3");
+          expect(4, "80, 60, 30");
+          write();
+          mark("只显示西侧 41。仅对显示的单元求平均时，119 的贡献来自 41");
+          field("C:PRESS");
+          action("actionCreateDisplayGroup");
+          kind("单元");
+          auto owner = qobject_cast<QComboBox *>(get("resultGroupInstance"));
+          select("resultGroupInstance", owner->findText("West-1"));
+          input("resultGroupLabels", "41");
+          op(0);
+          button("resultGroupDismiss");
+          expect(1, "10.5");
+          options(true, false, 100, false, true);
+          expect(1, "10.75");
+          expect(4, "—");
+          write();
+          mark("全部显示，恢复跨单元平均。确认退出并核对源文件未改动");
+          button("groupAll");
+          expect(1, "10.5");
+          QTimer::singleShot(300, this, [] {
+            if (auto q = qobject_cast<QMessageBox *>(
+                    QApplication::activeModalWidget()))
+              q->button(QMessageBox::Yes)->click();
+          });
+          button("probeCancel");
+          wait(440);
+          check(!findChild<QDialog *>("elementProbe") &&
+                    fileText(fixture) == fileText(path),
+                "exit");
+          checkMcpFrame();
+          qInfo(
+              "E06AY PASS node hover, coordinates, repeated labels, orphan, "
+              "regions, thresholds, tensors, displayed elements, report, MCP");
+          qInfo("cae_ui_e06_node_probe PASS");
+          return;
+        }
         if (scenario == 93) {
           auto stress = [&] {
             temperature();

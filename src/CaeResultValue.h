@@ -59,6 +59,7 @@ struct Options {
   bool boundaries = true;
   int threshold = 75;
   bool after = false;
+  bool displayedOnly = false;
 };
 bool connectedNodes(const CaeOdbReader &odb, const QSet<QString> &elements,
                     QSet<QString> &members);

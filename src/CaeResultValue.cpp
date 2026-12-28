@@ -1,6 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeComplexField.h"
 #include "CaeComplexValue.h"
+#include "CaeNodalProbe.h"
 #include "CaeOdbReader.h"
 #include "CaeResultProjection.h"
 #include <QBitArray>
@@ -9,6 +10,7 @@
 #include <QJsonDocument>
 #include <QtEndian>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <vtkMath.h>
 
@@ -236,12 +238,12 @@ bool valid(const QString &key) { return Rule{}.parse(key); }
 // Work from the unfiltered frame, including hidden and orphan nodes. Element
 // values are in the original ODB connectivity order before VTK surface
 // extraction.
-bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
-              const Options &options, history::NumericForm form,
-              const ComplexGeometry *geometry, QSet<QString> &members) {
-  Rule rule;
-  if (!rule.parse(key))
-    return false;
+using Sink = std::function<void(qsizetype, int, int, bool, double)>;
+static bool compute(const CaeOdbReader &odb, const Rule &rule, int frame,
+                    const Options &options, history::NumericForm form,
+                    const ComplexGeometry *geometry, QSet<QString> &members,
+                    const Sink &sink = {},
+                    const QSet<QString> *displayed = nullptr) {
   const auto &mesh = odb.elements;
   const auto variable = mesh["value_fields"].toObject()[rule.field].toObject();
   const auto offset = variable["offsets"].toArray().at(frame).toInteger(-1);
@@ -439,7 +441,9 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
   QBitArray matched(count);
   if (rule.nodes && point) {
     for (qsizetype i = 0; i < count; ++i)
-      if (rule.accepts(values[i]))
+      if (sink)
+        sink(i, 0, 0, false, values[i]);
+      else if (rule.accepts(values[i]))
         matched.setBit(i);
   } else {
     // Group contributions by incident node and averaging region. Never merge
@@ -475,6 +479,13 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       for (auto label : rows) {
         const int region =
             options.boundaries ? regionMap.value(label.toInt(), 0) : 0;
+        if (displayed && !displayed->contains("I:" + blocks[b]) &&
+            !displayed->contains("E:" + QString::number(label.toInt()) + ":" +
+                                 blocks[b])) {
+          regions.append(-1);
+          pos += width;
+          continue;
+        }
         regions.append(region);
         for (int j = 0; j < width; ++j, ++pos) {
           auto node = --ids[pos];
@@ -535,21 +546,30 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       for (auto label : cells.at(b).toArray()) {
         bool hit = false;
         const int region = regions.at(index++);
+        if (region < 0) {
+          pos += width;
+          continue;
+        }
         for (int j = 0; j < width; ++j, ++pos) {
           auto node = ids.at(pos);
           double x =
               meanFirst
                   ? means.constFind((quint64(region) << 32) | node)->scalar
                   : values[point ? qsizetype(node) : pos];
+          bool averaged = meanFirst;
           if (average && !meanFirst) {
             auto stats = contributions.value((quint64(region) << 32) | node);
             if (options.after || options.threshold == 100 ||
                 stats.range() == 0 ||
                 100 * stats.range() <
-                    options.threshold * ranges.value(region).range())
+                    options.threshold * ranges.value(region).range()) {
               x = stats.sum / stats.count;
+              averaged = true;
+            }
           }
-          if (rule.accepts(x)) {
+          if (sink)
+            sink(node, label.toInt(), region, averaged, x);
+          else if (rule.accepts(x)) {
             hit = true;
             matched.setBit(node);
           }
@@ -560,7 +580,7 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
       }
     }
   }
-  if (rule.nodes) {
+  if (rule.nodes && !sink) {
     qsizetype i = 0;
     for (int b = 0; b < labels.size(); ++b) {
       auto owner = owners.at(b).toString();
@@ -569,6 +589,148 @@ bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
           members.insert("N:" + QString::number(label.toInt()) + ":" + owner);
     }
   }
+  return true;
+}
+bool evaluate(const CaeOdbReader &odb, const QString &key, int frame,
+              const Options &options, history::NumericForm form,
+              const ComplexGeometry *geometry, QSet<QString> &members) {
+  Rule rule;
+  if (!rule.parse(key))
+    return false;
+  return compute(odb, rule, frame, options, form, geometry, members);
+}
+
+bool NodalProbe::load(const CaeOdbReader &odb, int frame, QString field,
+                      int component, int requested, const QString &deform,
+                      Options options, history::NumericForm form,
+                      const ComplexGeometry *geometry,
+                      const QSet<QString> *displayed) {
+  *this = {};
+  const auto &mesh = odb.elements;
+  auto labels = mesh["node_labels"].toArray(),
+       links = mesh["connectivity"].toArray(), cells = mesh["labels"].toArray();
+  qsizetype count = 0;
+  for (auto part : labels)
+    count += part.toArray().size();
+  QFile file(odb.directory.filePath("fields.e"));
+  if (!file.open(QIODevice::ReadOnly) || links.size() != cells.size() || !count)
+    return false;
+  auto coords = mesh["coordinate_offsets"].toArray();
+  for (int k = 0; k < 3; ++k)
+    if (!readValues(file, coords.at(k).toInteger(-1), count, original[k]))
+      return false;
+  adjacent.resize(count);
+  for (int b = 0; b < cells.size(); ++b) {
+    auto info = links.at(b).toArray(), rows = cells.at(b).toArray();
+    int width = info.at(1).toInt();
+    if (width < 1 || width > 256)
+      return false;
+    QVector<quint32> ids(width * rows.size());
+    if (!readIds(file, info, ids.size(), ids.data()))
+      return false;
+    qsizetype i = 0;
+    for (auto label : rows)
+      for (int j = 0; j < width; ++j) {
+        auto node = ids[i++] - 1;
+        if (node >= count)
+          return false;
+        adjacent[node] << label.toInt();
+      }
+  }
+  auto fields = mesh["value_fields"].toObject();
+  auto displacement = fields["P:" + deform].toObject();
+  auto offset = displacement["offsets"].toArray().at(frame).toInteger(-1);
+  if (offset >= 0 && displacement["vector"].toBool()) {
+    std::array<QVector<double>, 3> xyz;
+    for (int k = 0; k < 3; ++k) {
+      QVector<double> im;
+      if (!readValues(file, offset + 8LL * k * count, count, xyz[k]) ||
+          (displacement["complex"].toBool() &&
+           !readValues(file, offset + 8LL * (k + 3) * count, count, im)))
+        return false;
+      for (qsizetype i = 0; i < count; ++i)
+        xyz[k][i] = original[k][i] +
+                    (im.isEmpty() ? xyz[k][i] : form.value({xyz[k][i], im[i]}));
+    }
+    deformed = std::move(xyz);
+  }
+  title = field.mid(2);
+  Rule rule{};
+  rule.nodes = true;
+  rule.field = field;
+  if (!fields.contains(field)) {
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+      if (!it.key().startsWith(field.left(2)))
+        continue;
+      int index =
+          it.value().toObject()["labels"].toVariant().toStringList().indexOf(
+              title);
+      if (index >= 0) {
+        rule.field = it.key();
+        component = index;
+        break;
+      }
+    }
+  }
+  auto variable = fields[rule.field].toObject();
+  vector = variable["vector"].toBool();
+  tensor = variable["tensor"].toBool();
+  auto order = variable["order"].toArray();
+  mode = tensor || (vector && requested == 1) ? requested : 0;
+  columns =
+      mode
+          ? (vector ? std::min(3, int(variable["labels"].toArray().size())) : 3)
+          : 1;
+  if (!columns)
+    return false;
+  if (vector && !mode)
+    title += component < 0 ? " (模)" : QString::number(component + 1);
+  if (mode && tensor)
+    options.after = true;
+  if (!options.average || !options.displayedOnly)
+    displayed = nullptr;
+  QVector<QList<Reading>> result(count);
+  QSet<QString> ignored;
+  for (int column = 0; column < columns; ++column) {
+    rule.component = vector || tensor ? component : 0;
+    if (mode == 1)
+      rule.component = vector ? column : order.at(column).toInt(-3);
+    if (mode == 2) {
+      rule.component = -2;
+      rule.scalar = 4 + column;
+    }
+    if (rule.component < -2 || (rule.component == -2 && rule.scalar < 0))
+      return false;
+    // Every component visits contributions in the same connectivity order.
+    QVector<int> cursor(count);
+    auto collect = [&](qsizetype node, int element, int region, bool averaged,
+                       double value) {
+      auto &rows = result[node];
+      if (!column)
+        rows.append(Reading{element ? QList<int>{element} : QList<int>{},
+                            region, averaged});
+      auto &r = rows[cursor[node]++];
+      r.averaged &= averaged;
+      r.values[column] = value;
+    };
+    if (!compute(odb, rule, frame, options, form, geometry, ignored, collect,
+                 displayed))
+      return false;
+  }
+  for (auto &rows : result) {
+    for (int i = 0; i < rows.size(); ++i) {
+      if (!rows[i].averaged)
+        continue;
+      for (int j = i + 1; j < rows.size();) {
+        if (rows[j].region == rows[i].region && rows[j].averaged) {
+          rows[i].sources += rows[j].sources;
+          rows.removeAt(j);
+        } else
+          ++j;
+      }
+    }
+  }
+  samples = std::move(result);
   return true;
 }
 } // namespace gmp::resultValue

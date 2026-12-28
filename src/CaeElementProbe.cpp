@@ -1,14 +1,19 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeComplexField.h"
 #include "CaeElementReader.h"
+#include "CaeNodalProbe.h"
+#include "CaeNodePick.h"
 #include "CaeViewports.h"
 #include "gmp/ResultViewport.h"
 #include <cmath>
+#include <tuple>
 #include <vtkActor.h>
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCellPicker.h>
 #include <vtkCompositeDataGeometryFilter.h>
 #include <vtkDataSetMapper.h>
 #include <vtkMath.h>
+#include <vtkPointPicker.h>
 #include <vtkPolyData.h>
 #include <vtkTextProperty.h>
 
@@ -26,8 +31,9 @@ struct Element {
   int label;
   QString instance;
   vtkIdType face;
+  bool node = false;
   QString member() const {
-    return "E:" + QString::number(label) + ":" + instance;
+    return (node ? "N:" : "E:") + QString::number(label) + ":" + instance;
   }
 };
 struct Reading {
@@ -127,12 +133,90 @@ public:
       for (auto p : category.toObject()["points"].toArray())
         points.insert(p.toObject()["id"].toInt(), p.toObject());
   }
+  bool nodal = false;
+  resultValue::NodalProbe probe;
+  void loadNodes(vtkDataSet *surface, vtkFieldData *metadata, int frame,
+                 QString name, int comp, int mode, QString deform,
+                 resultValue::Options options, history::NumericForm form,
+                 const ComplexGeometry *geometry,
+                 const QSet<QString> *displayed) {
+    nodal = true;
+    visible.clear();
+    faces.clear();
+    message.clear();
+    instances.clear();
+    stream.close();
+    offsets.clear();
+    if (!probe.load(db, frame, name, comp, mode, deform, options, form,
+                    geometry, displayed))
+      message = "此帧无可读取的节点场或单元节点贡献。";
+    direct = principal = probe.tensor;
+    vector = probe.vector;
+    field = probe.title;
+    auto owners = db.elements["node_owners"].toArray();
+    auto ids = metadata ? metadata->GetArray("__gmp_pick_node") : nullptr;
+    QStringList keys;
+    for (int b = 0; b < nodeBlocks.size(); ++b) {
+      auto owner = owners.at(b).toString();
+      instances.append(owner);
+      for (auto label : nodeBlocks.at(b).toArray()) {
+        Element e{{0, int(keys.size())}, label.toInt(), owner, -1, true};
+        keys << e.member();
+        visible.insert(keys.last(), e);
+      }
+    }
+    if (ids && surface &&
+        ids->GetNumberOfTuples() == surface->GetNumberOfPoints()) {
+      for (vtkIdType i = 0; i < ids->GetNumberOfTuples(); ++i) {
+        auto index = qsizetype(ids->GetTuple1(i));
+        if (index < 0 || index >= keys.size())
+          continue;
+        const auto &key = keys.at(index);
+        faces.insert(i, key);
+        visible[key].face = i;
+      }
+    }
+  }
+  QStringList nodeCells(const Element &e) const {
+    int i = e.key.second;
+    auto labels = [](const QList<int> &numbers) {
+      QStringList text;
+      for (int n : numbers)
+        text << QString::number(n);
+      return text.join(", ");
+    };
+    auto coords = [i](const auto &xyz) {
+      QStringList text;
+      for (const auto &column : xyz) {
+        if (i >= column.size())
+          return QString("—");
+        text << number(column[i]);
+      }
+      return text.join(", ");
+    };
+    QStringList sources, values;
+    for (const auto &r : probe.samples.value(i)) {
+      sources << labels(r.sources);
+      QStringList text;
+      for (int j = 0; j < probe.columns; ++j)
+        text << number(r.values[j]);
+      values << text.join(", ");
+    }
+    return {{},
+            e.instance,
+            QString::number(e.label),
+            coords(probe.original),
+            coords(probe.deformed),
+            labels(probe.adjacent.value(i)),
+            sources.join("\n"),
+            values.isEmpty() ? QString("—") : values.join("\n")};
+  }
   QString nodes(const Element &e) { return connectivity(e); }
   QString valueTitle(int mode) const {
     if (mode == 2)
       return "最大, 中间, 最小主值";
     if (mode == 1)
-      return vector ? "1, 2, 3"
+      return vector ? (nodal && probe.columns == 2 ? "1, 2" : "1, 2, 3")
                     : field.left(field.size() - 2) + " (11, 22, 33)";
     return field.isEmpty() ? QString("场输出") : field;
   }
@@ -140,6 +224,8 @@ public:
   // Stable ODB identities survive display group extraction and repeated labels.
   void load(vtkDataSet *surface, vtkFieldData *metadata, State *state,
             int frame, QString name, int comp, int pos) {
+    nodal = false;
+    probe = {};
     visible.clear();
     faces.clear();
     instances.clear();
@@ -309,6 +395,7 @@ class ElementProbe final : public QDialog {
   QWidget *view;
   vtkRenderer *scene;
   vtkNew<vtkCellPicker> picker;
+  vtkNew<vtkPointPicker> points;
   QTableWidget *table;
   QLabel *readout, *message;
   QCheckBox *all;
@@ -321,6 +408,11 @@ class ElementProbe final : public QDialog {
   QList<vtkSmartPointer<vtkBillboardTextActor3D>> actors;
   int currentColumn = 7;
   QStringList headers() const {
+    if (data.nodal)
+      return {"标注",       "部件实例",
+              "节点",       "原始坐标",
+              "变形后坐标", "共享单元",
+              "贡献单元",   data.valueTitle(components->currentIndex())};
     return {"标注",
             "部件实例",
             "单元",
@@ -334,6 +426,8 @@ class ElementProbe final : public QDialog {
     if (!data.visible.contains(key))
       return {};
     auto e = data.visible.value(key);
+    if (e.node)
+      return data.nodeCells(e);
     auto rows = data.read(e, components->currentIndex());
     if (rows.isEmpty())
       return {};
@@ -388,13 +482,19 @@ class ElementProbe final : public QDialog {
         if (!annotated.contains(key) || !data.visible.contains(key))
           continue;
         auto e = data.visible.value(key);
-        auto cell = grid->GetCell(e.face);
-        if (!cell)
-          continue;
         double centre[3];
-        auto bounds = cell->GetBounds();
-        for (int i = 0; i < 3; ++i)
-          centre[i] = .5 * (bounds[2 * i] + bounds[2 * i + 1]);
+        if (e.node) {
+          if (e.face < 0 || e.face >= grid->GetNumberOfPoints())
+            continue;
+          grid->GetPoint(e.face, centre);
+        } else {
+          auto cell = grid->GetCell(e.face);
+          if (!cell)
+            continue;
+          auto bounds = cell->GetBounds();
+          for (int i = 0; i < 3; ++i)
+            centre[i] = .5 * (bounds[2 * i] + bounds[2 * i + 1]);
+        }
         auto actor = vtkSmartPointer<vtkBillboardTextActor3D>::New();
         auto text = e.instance + " / " + QString::number(e.label) + "\n" +
                     cells(key).last();
@@ -460,7 +560,8 @@ class ElementProbe final : public QDialog {
     clear->setObjectName("probeClear");
     connect(clear, &QAction::triggered, this, [this] { add({}, true); });
     for (bool asc : {true, false}) {
-      auto sort = menu->addAction(asc ? "按单元号升序" : "按单元号降序");
+      auto sort = menu->addAction(
+          QString("按%1号%2").arg(headers()[2], asc ? "升序" : "降序"));
       connect(sort, &QAction::triggered, this, [this, asc] {
         std::stable_sort(stored.begin(), stored.end(),
                          [this, asc](const auto &a, const auto &b) {
@@ -522,12 +623,23 @@ class ElementProbe final : public QDialog {
       }
       QByteArray body;
       QTextStream out(&body);
-      out << "\n" << context->text() << '\t' << position->currentText() << '\n';
+      out << "\n"
+          << context->text() << '\t'
+          << (data.nodal ? kind->currentText() : position->currentText())
+          << '\n';
       out << headers().mid(1).join('\t') << '\n';
       for (auto key : stored) {
         if (!data.visible.contains(key))
           continue;
         const auto e = data.visible.value(key);
+        if (e.node) {
+          auto row = data.nodeCells(e);
+          auto sources = row[6].split('\n'), values = row[7].split('\n');
+          for (int i = 0; i < values.size(); ++i)
+            out << row.mid(1, 5).join('\t') << '\t' << sources.value(i) << '\t'
+                << values[i] << '\n';
+          continue;
+        }
         const auto conn = data.nodes(e);
         for (auto row : data.read(e, components->currentIndex()))
           out << e.instance << '\t' << e.label << '\t' << conn << '\t'
@@ -589,7 +701,29 @@ class ElementProbe final : public QDialog {
     bool hit = picker->Pick(
         p.x() * size[0] / view->width(),
         (view->height() - 1 - p.y()) * size[1] / view->height(), 0, scene);
-    preview(hit ? data.faces.value(picker->GetCellId()) : QString());
+    if (data.nodal) {
+      auto grid = surface();
+      auto id = hit ? picker->GetPointId() : -1;
+      if (id < 0 &&
+          points->Pick(p.x() * size[0] / view->width(),
+                       (view->height() - 1 - p.y()) * size[1] / view->height(),
+                       0, scene))
+        id = points->GetPointId();
+      id = frontNode(scene, grid, id);
+      if (id >= 0) {
+        double xyz[3];
+        grid->GetPoint(id, xyz);
+        scene->SetWorldPoint(xyz[0], xyz[1], xyz[2], 1.);
+        scene->WorldToDisplay();
+        auto q = scene->GetDisplayPoint();
+        if (std::hypot(p.x() - q[0] * view->width() / size[0],
+                       p.y() - view->height() + 1 +
+                           q[1] * view->height() / size[1]) > 10.)
+          id = -1;
+      }
+      preview(data.faces.value(id));
+    } else
+      preview(hit ? data.faces.value(picker->GetCellId()) : QString());
     if (t == QEvent::MouseButtonRelease && !hover.isEmpty())
       add({hover});
     return true;
@@ -606,7 +740,7 @@ class ElementProbe final : public QDialog {
 
 public:
   QLabel *context;
-  QComboBox *position, *components;
+  QComboBox *position, *components, *kind;
   ProbeData data;
   std::function<vtkDataSet *()> surface;
   std::function<void(QString)> highlight;
@@ -641,6 +775,7 @@ public:
     };
     update(instances, data.instances);
     update(groups, names);
+    QSignalBlocker hold(components);
     auto model = qobject_cast<QStandardItemModel *>(components->model());
     model->item(1)->setText(data.vector ? "全部" : "全部直接分量");
     model->item(1)->setEnabled(data.direct || data.vector);
@@ -685,7 +820,7 @@ public:
       settings->addWidget(b, 1);
       return b;
     };
-    choice("探查", "probeKind", {"单元"});
+    kind = choice("探查", "probeKind", {"单元", "节点"});
     components =
         choice("分量", "probeComponents", {"已选", "全部直接分量", "全部主值"});
     position = choice("位置", "probePosition", positions);
@@ -730,10 +865,12 @@ public:
       for (auto item : labels->text().split(',')) {
         bool ok = false;
         int label = item.trimmed().toInt(&ok);
-        auto key =
-            "E:" + QString::number(label) + ":" + instances->currentText();
+        auto key = (data.nodal ? "N:" : "E:") + QString::number(label) + ":" +
+                   instances->currentText();
         if (!ok || !data.visible.contains(key)) {
-          message->setText("当前实例中找不到可见单元 " + item);
+          message->setText((data.nodal ? "当前实例中找不到节点 "
+                                       : "当前实例中找不到可见单元 ") +
+                           item);
           return;
         }
         list << key;
@@ -819,8 +956,35 @@ public:
     }
     connect(cancel, &QPushButton::clicked, this, &ElementProbe::reject);
     connect(write, &QPushButton::clicked, this, &ElementProbe::report);
-    connect(components, &QComboBox::currentIndexChanged, this,
-            &ElementProbe::rebuild);
+    connect(kind, &QComboBox::currentIndexChanged, this, [this](int i) {
+      if (!stored.isEmpty()) {
+        // Nested modal event processing must see the committed selection.
+        // Otherwise a refresh while dismissing "No" drops the old rows.
+        QSignalBlocker hold(kind);
+        kind->setCurrentIndex(data.nodal ? 1 : 0);
+        if (QMessageBox::question(this, "切换探查对象",
+                                  "切换将清空已保留的探查值。是否继续？",
+                                  QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
+          return;
+        kind->setCurrentIndex(i);
+      }
+      position->setEnabled(!i);
+      labels->clear();
+      labels->setPlaceholderText(i ? "节点号，逗号分隔后回车"
+                                   : "单元号，逗号分隔后回车");
+      table->setColumnWidth(4, i ? 126 : 62);
+      sync();
+    });
+    connect(components, &QComboBox::currentIndexChanged, this, [this] {
+      if (data.nodal)
+        sync();
+      else
+        rebuild();
+    });
+    points->SetTolerance(.012);
+    points->PickFromListOn();
+    points->AddPickList(model);
     picker->SetTolerance(.0005);
     picker->PickFromListOn();
     picker->AddPickList(model);
@@ -842,7 +1006,7 @@ void CaeViewports::probeElements() {
   auto db = odbFiles.value(v->current_file());
   auto reader = CaeElementReader::SafeDownCast(v->reader_);
   if (!db || !reader || !v->mapper_ || !v->actor_ || w->cae_xy_->plotting()) {
-    w->statusBar()->showMessage("请先打开输出数据库，显示单元场。", 4000);
+    w->statusBar()->showMessage("请先打开输出数据库，显示场输出。", 4000);
     return;
   }
   cancelGroupPick();
@@ -856,38 +1020,56 @@ void CaeViewports::probeElements() {
     previewGroup(v, key.isEmpty() ? Members{} : Members{key});
   };
   d->saveGroup = [this, d](Members keys) { saveProbeGroup(d, keys); };
-  d->members = [this, v](QString name) {
-    return resolved({false, resultGroups.value(name), {}}, blockKeys(v), v);
+  d->members = [this, v, d, db](QString name) {
+    auto keys =
+        resolved({false, resultGroups.value(name), {}}, blockKeys(v), v);
+    if (d->data.nodal)
+      resultValue::connectedNodes(*db, keys, keys);
+    return keys;
   };
   if (!reader->sections)
     d->position->setCurrentIndex(State::Centroid);
   auto steps = ranges(w->active_model_name_, v);
-  d->sync = [=, lastFrame = -1, lastPosition = -1, lastTime = vtkMTimeType{},
-             lastField = QString(), lastGroups = QStringList(),
-             lastComp = -2]() mutable {
+  auto signature = [this, v, d, reader] {
+    auto form = w->cae_xy_->numericForm();
+    return std::make_tuple(
+        v->current_time_step_index(), d->position->currentIndex(),
+        v->array_combo_->currentData().toString(),
+        v->result_viewport_->primary_component(), reader->GetMTime(),
+        resultGroups.keys(),
+        d->kind->currentIndex() ? d->components->currentIndex() : 0,
+        d->kind->currentIndex(), valueOptions.average, valueOptions.boundaries,
+        valueOptions.threshold, valueOptions.after, valueOptions.displayedOnly,
+        form.mode, form.angle, v->deform_vector_->currentData().toString(),
+        v->geom_->GetMTime());
+  };
+  d->sync = [=, last = std::optional<decltype(signature())>{}]() mutable {
     if (v->reader_ != reader || w->cae_xy_->plotting()) {
       d->done(QDialog::Rejected);
       return;
     }
-    auto field = v->array_combo_->currentData().toString();
-    int pos = d->position->currentIndex();
-    int frame = v->current_time_step_index();
-    int comp = v->result_viewport_->primary_component();
-    auto keys = resultGroups.keys();
-    auto time = reader->GetMTime();
-    if (lastFrame == frame && lastPosition == pos && lastField == field &&
-        lastComp == comp && lastTime == time && keys == lastGroups)
+    auto state = signature();
+    if (last == state)
       return;
-    lastFrame = frame;
-    lastField = field;
-    lastPosition = pos;
-    lastComp = comp;
-    lastTime = time;
-    lastGroups = keys;
+    auto [frame, pos, field, comp, time, keys, mode, nodal, average, boundaries,
+          threshold, after, only, numeric, angle, deform, modified] = state;
     auto output = v->geom_->GetOutput();
-    d->data.load(d->surface(), output ? output->GetFieldData() : nullptr,
-                 reader->sections.get(), frame,
-                 field.startsWith("C:") ? field.mid(2) : QString(), comp, pos);
+    if (nodal) {
+      auto plot = snapshotGroup(v);
+      Members shown;
+      bool restrictToPlot = only && average && !plot.all;
+      if (restrictToPlot)
+        shown = resolved(plot, blockKeys(v), v);
+      d->data.loadNodes(d->surface(), output ? output->GetFieldData() : nullptr,
+                        frame, field, comp, mode, deform, valueOptions,
+                        {numeric, angle},
+                        ComplexGeometry::SafeDownCast(v->geom_),
+                        restrictToPlot ? &shown : nullptr);
+    } else
+      d->data.load(d->surface(), output ? output->GetFieldData() : nullptr,
+                   reader->sections.get(), frame,
+                   field.startsWith("C:") ? field.mid(2) : QString(), comp,
+                   pos);
     QString step = QString("帧 %1").arg(frame);
     for (auto s : steps)
       if (s.has(frame))
@@ -895,6 +1077,7 @@ void CaeViewports::probeElements() {
             QString("%1   帧 %2").arg(s.name).arg(frame - s.first + s.offset);
     d->context->setText(QString("场输出   %1   %2").arg(step, field.mid(2)));
     d->reload(keys);
+    last = signature();
   };
   auto tick = new QTimer(d);
   connect(tick, &QTimer::timeout, d, [d] { d->sync(); });

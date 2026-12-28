@@ -1,0 +1,132 @@
+{
+  "movie": "E06AY.mp4",
+  "sha256": "810e73870dfbe21e74bdf38a990c2040c82f0fb04c6404bb1a32f6153987f15f",
+  "groups": [
+    {
+      "id": "node_probe",
+      "title": "节点探查",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06AY-01",
+      "group": "node_probe",
+      "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口",
+      "start": 0.0,
+      "end": 3.8
+    },
+    {
+      "id": "E06AY-02",
+      "group": "node_probe",
+      "title": "Load 步 0.5。工具 → 查询 → 探查值，选择节点和温度 TEMP",
+      "start": 3.8,
+      "end": 8.65
+    },
+    {
+      "id": "E06AY-03",
+      "group": "node_probe",
+      "title": "悬停共享节点。前侧 119 的温度为 297，邻接单元为 31 和 41",
+      "start": 8.65,
+      "end": 11.05
+    },
+    {
+      "id": "E06AY-04",
+      "group": "node_probe",
+      "title": "左键保留。核对原始坐标和变形后坐标，Z 从 1 变为 1.0875",
+      "start": 11.05,
+      "end": 13.45
+    },
+    {
+      "id": "E06AY-05",
+      "group": "node_probe",
+      "title": "键入 West-1 的 131 和孤立节点 901，再键入 East-1 的同号 119",
+      "start": 13.45,
+      "end": 22.35
+    },
+    {
+      "id": "E06AY-06",
+      "group": "node_probe",
+      "title": "切换位移 U，显示全部分量。标注可见节点，核对两侧位移不同",
+      "start": 22.35,
+      "end": 28.55
+    },
+    {
+      "id": "E06AY-07",
+      "group": "node_probe",
+      "title": "切换 PRESS，关闭节点平均。逐项核对两侧单元的外推值",
+      "start": 28.55,
+      "end": 36.75
+    },
+    {
+      "id": "E06AY-08",
+      "group": "node_probe",
+      "title": "保留截面边界。119 跨截面仍有两项，同截面的 131 合并为 11.5",
+      "start": 36.75,
+      "end": 43.45
+    },
+    {
+      "id": "E06AY-09",
+      "group": "node_probe",
+      "title": "取消截面边界，阈值设为 0，查看未合并的贡献",
+      "start": 43.45,
+      "end": 46.95
+    },
+    {
+      "id": "E06AY-10",
+      "group": "node_probe",
+      "title": "阈值改为 100，119 的两项合并为 10.5。孤立点保持空值",
+      "start": 46.95,
+      "end": 53.5
+    },
+    {
+      "id": "E06AY-11",
+      "group": "node_probe",
+      "title": "单元向量 V。先取模再平均得 8，先平均再取模得 2",
+      "start": 53.5,
+      "end": 58.05
+    },
+    {
+      "id": "E06AY-12",
+      "group": "node_probe",
+      "title": "应力 S11。先平均得到 7，切回平均前得到 11",
+      "start": 58.05,
+      "end": 62.55
+    },
+    {
+      "id": "E06AY-13",
+      "group": "node_probe",
+      "title": "全部直接分量。考虑材料方向后，西侧为 7、7、3",
+      "start": 62.55,
+      "end": 66.85
+    },
+    {
+      "id": "E06AY-14",
+      "group": "node_probe",
+      "title": "全部主值。按最大、中间和最小排序，追加到同一报告",
+      "start": 66.85,
+      "end": 71.05
+    },
+    {
+      "id": "E06AY-15",
+      "group": "node_probe",
+      "title": "只显示西侧 41。仅对显示的单元求平均时，119 的贡献来自 41",
+      "start": 71.05,
+      "end": 82.55
+    },
+    {
+      "id": "E06AY-16",
+      "group": "node_probe",
+      "title": "全部显示，恢复跨单元平均。确认退出并核对源文件未改动",
+      "start": 82.55,
+      "end": 85.15
+    },
+    {
+      "id": "E06AY-17",
+      "group": "node_probe",
+      "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测",
+      "start": 85.15,
+      "end": 90.2
+    }
+  ]
+}
