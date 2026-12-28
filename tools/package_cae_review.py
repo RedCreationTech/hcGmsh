@@ -159,6 +159,7 @@ VOLUMES = [
     ("p0-e04q", "E04Q", "圆孔与椭圆孔的偏置扫掠", "沿孔边显示加密方向，两条曲边保留各自的段数。按实际弧长复算加密比例，核对贯通孔壁和共享面。"),
     ("p0-e07ac", "E07AC", "模块图标与 MCP 空白工程", "从四个模块查看命令图标，用 MCP 另存未命名工程、核对同名保护，再新建空白工程并读回对象。"),
     ("p0-e04r", "E04R", "播种时创建几何集", "分别保留边、面和体，搬迁后按集重播种。验证孔壁和共享节点，拦截同名但几何已变的部件。"),
+    ("p0-e04s", "E04S", "多边混合播种", "同时选中按数量与按尺寸播种的边，分别修改段数、偏置和约束。保存重开后核对加密方向与共享节点。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -262,6 +263,7 @@ def build():
                   DOCS / "p0-e04p/double_sweep.geo",
                   ROOT / "tools/verify_e04_bores.py", DOCS / "p0-e04q/bore_sweep.geo",
                   DOCS / "p0-e04r/seed_sets.geo", DOCS / "p0-e04r/SeedSets.gmp.yaml", DOCS / "p0-e04r/seed_sets_project.zip",
+                  DOCS / "p0-e04s/mixed_seeds.geo", DOCS / "p0-e04s/MixedSeeds.gmp.yaml", DOCS / "p0-e04s/mixed_seeds_project.zip",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

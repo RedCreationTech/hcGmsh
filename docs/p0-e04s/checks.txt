@@ -1,0 +1,17 @@
+mesh_ui_e04_mixed_seeds
+E04S PASS 8+5 divisions, ratio 4, WEDGE18 left right shared 320 370 99
+MCP 只读自测通过 · 握手、工具清单、会话和 2 个对象一致 · 版本 0
+mesh_ui_e04_mixed_seeds PASS
+E04S project PASS relative geometry, input hash, 8 by number + 5 by size, opposite double bias, both partially constrained
+centre intervals [3.435904, 1.134608, 0.858976, 1.134608, 3.435904]
+ends intervals [1.513435, 2.827328, 4.605495, 6.053741, 6.053741, 4.605495, 2.827328, 1.513435]
+Left +Z 320 WEDGE18, volume 5999.999999999996
+Right -Z 370 WEDGE18, volume 5999.999999999997
+E04P PASS mixed_seeds.msh 8 x 5 divisions, ratio 4, 20 matching faces, 99 shared nodes, area 200.0
+mesh_ui_e04_seed_sets
+MCP 只读自测通过 · 握手、工具清单、会话和 5 个对象一致 · 版本 3
+E04R PASS 3 sets, 19 unique edges, reopen and reseed, stale rejected, WEDGE18 1072 1104 153
+mesh_ui_e04_seed_sets PASS
+Left +Z 1072 WEDGE18, 16 arcs, ratio 2.5 wall faces 64 corner volume 6439.302815
+Right -Z 1104 WEDGE18, 20 arcs, ratio 2.0 wall faces 80 corner volume 6340.931108
+E04Q PASS 32 matching faces, 153 shared nodes, area 240.0

@@ -10,6 +10,7 @@
 #include "gmp/VtkViewer.h"
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
+#include <algorithm>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkContourTriangulator.h>
@@ -130,6 +131,8 @@ class MeshControls final : public QObject {
   Settings saved, draft;
   QString identity;
   bool configured = false, preview = false;
+  static constexpr int AsIs =
+      3; // Local seeding method, bias and constraint selectors.
   QComboBox *bias = nullptr, *constraint = nullptr;
   QDoubleSpinBox *ratio = nullptr, *fine = nullptr, *coarse = nullptr;
   QCheckBox *singlePick = nullptr;
@@ -925,7 +928,8 @@ class MeshControls final : public QObject {
   void choose(QPointF p, Qt::KeyboardModifiers mods) {
     if (pick == FlipBias) {
       const int id = closestEdge(p);
-      if (!selected.contains(id)) {
+      if (!selected.contains(id) ||
+          (bias->currentIndex() == AsIs && !saved.seeds.value(id).bias)) {
         tell("请点击当前选中的偏置边");
         return;
       }
@@ -1399,7 +1403,11 @@ class MeshControls final : public QObject {
     bool local = task == Local;
     auto l = dialog(local ? "局部种子" : "全局种子");
     auto grid = new QFormLayout;
-    auto first = local ? draft.seeds.value(*selected.begin()) : Seed{};
+    const int firstId =
+        local ? *std::min_element(selected.cbegin(), selected.cend()) : 0;
+    auto first = saved.seeds.value(firstId);
+    if (local && !saved.seeds.contains(firstId))
+      first.constraint = 1;
     size = spin("mcSize", first.size ? first.size : saved.size,
                 local ? 1.e6 : 1000.);
     if (local) {
@@ -1424,32 +1432,49 @@ class MeshControls final : public QObject {
       c->addWidget(explain);
       c->addStretch();
       method = combo("mcMethod", {"按尺寸", "按数量", "删除局部种子"});
+      const bool vertex =
+          filter->currentIndex() == 3 || singlePick->isChecked();
+      bool mixedSizing = false, mixedBias = false, mixedConstraint = false;
+      bool hasUniform = false, hasBias = false;
       for (int id : selected) {
-        auto other = draft.seeds.value(id);
-        if ((selected.size() > 1 && (other.anchor || first.anchor)) ||
-            other.count != first.count || other.size != first.size ||
-            other.ratio != first.ratio || other.bias != first.bias ||
+        auto other = saved.seeds.value(id);
+        const bool localSeed = saved.seeds.contains(id);
+        if (!localSeed)
+          other.constraint = 1;
+        hasUniform |= !other.bias;
+        hasBias |= other.bias != 0;
+        mixedSizing |= localSeed != saved.seeds.contains(firstId) ||
+                       other.size != first.size ||
+                       (!other.size && other.count != first.count) ||
+                       (selected.size() > 1 && other.anchor);
+        mixedBias |=
+            other.bias != first.bias || other.ratio != first.ratio ||
             other.reverse != first.reverse ||
-            (first.bias == 1 && !singlePick->isChecked() &&
-             fromEnd.value(id) != fromEnd.value(*selected.begin())) ||
-            other.constraint != first.constraint) {
-          method->addItem("保持原设置");
-          break;
-        }
+            (first.bias == 1 && fromEnd.value(id) != fromEnd.value(firstId));
+        mixedConstraint |= other.constraint != first.constraint;
+      }
+      if (mixedSizing || mixedBias || mixedConstraint) {
+        method->addItem("保持原设置");
+        constraint->addItem("保持原设置");
+        if (mixedConstraint || mixedSizing)
+          constraint->setCurrentIndex(AsIs);
       }
       grid->addRow("方法", method);
-      method->setCurrentIndex(method->count() > 3          ? 3
+      method->setCurrentIndex(method->count() > AsIs       ? AsIs
                               : first.count && !first.size ? 1
                                                            : 0);
       count = new QSpinBox;
       count->setObjectName("mcCount");
       count->setRange(1, 100000);
-      count->setValue(g.divisions(*selected.begin(), saved));
+      count->setValue(g.divisions(firstId, saved));
       grid->addRow("单元数量", count);
       grid->addRow("近似单元尺寸", size);
       bias = combo("mcBias", {"无", "单向", "双向"});
-      bool vertex = filter->currentIndex() == 3 || singlePick->isChecked();
-      bias->setCurrentIndex(vertex ? 1 : first.bias);
+      if (method->count() > AsIs)
+        bias->addItem("保持原设置");
+      bias->setCurrentIndex(vertex                 ? 1
+                            : bias->count() > AsIs ? AsIs
+                                                   : first.bias);
       grid->addRow("偏置", bias);
       ratio = spin("mcRatio", first.ratio > 1 ? first.ratio : 4, 1000);
       const double low =
@@ -1463,8 +1488,8 @@ class MeshControls final : public QObject {
       reverse = new QCheckBox("反向");
       reverse->setObjectName("mcReverse");
       reverse->setChecked(
-          !vertex && (first.reverse ^
-                      (first.bias == 1 && fromEnd.value(*selected.begin()))));
+          !vertex && bias->currentIndex() != AsIs &&
+          (first.reverse ^ (first.bias == 1 && fromEnd.value(firstId))));
       auto selectFlip = button(grid, "mcSelectReverse", "选择反向边…", [this] {
         beforeFlip = flipped;
         form->hide();
@@ -1500,8 +1525,8 @@ class MeshControls final : public QObject {
       growth = spin("mcGrowth", first.maxGrowth, 1000);
       growth->setMinimum(1);
       grid->addRow("相邻尺寸比上限", growth);
-      auto toggle = [this, grid, selectFlip] {
-        bool enabled = method->currentIndex() < 2;
+      auto toggle = [this, grid, selectFlip, hasUniform, hasBias] {
+        bool enabled = method->currentIndex() != 2;
         const bool byCount = method->currentIndex() == 1;
         const bool fixed = byCount && pin->isChecked();
         grid->setRowVisible(pin, byCount);
@@ -1510,16 +1535,27 @@ class MeshControls final : public QObject {
         grid->setRowVisible(growth, fixed);
         enabled &= !fixed;
         grid->setRowVisible(bias, enabled);
-        grid->setRowVisible(reverse, enabled && bias->currentIndex());
-        const bool biased = enabled && bias->currentIndex();
+        const bool keepBias = bias->currentIndex() == AsIs;
+        const bool biased =
+            enabled && (keepBias ? hasBias : bias->currentIndex() != 0);
+        const bool bySize = method->currentIndex() == 0;
+        grid->setRowVisible(reverse, biased);
         grid->setRowVisible(selectFlip, biased);
-        grid->setRowVisible(ratio, biased && byCount);
-        grid->setRowVisible(fine, biased && !byCount);
-        grid->setRowVisible(coarse, biased && !byCount);
-        reverse->setText(bias->currentIndex() == 2 ? "中心加密" : "反向");
+        // Keeping the sizing also retains existing ratios and min/max pairs.
+        grid->setRowVisible(ratio, biased && !keepBias &&
+                                       (byCount || (!bySize && hasUniform)));
+        qobject_cast<QLabel *>(grid->labelForField(ratio))
+            ->setText(!byCount && hasBias && hasUniform ? "新增偏置比"
+                                                        : "偏置比");
+        grid->setRowVisible(fine, biased && bySize);
+        grid->setRowVisible(coarse, biased && bySize);
+        reverse->setText(keepBias                    ? "反转各边原有偏置"
+                         : bias->currentIndex() == 2 ? "中心加密"
+                                                     : "反向");
         constraint->setEnabled(enabled);
-        grid->setRowVisible(count, method->currentIndex() == 1);
-        grid->setRowVisible(size, method->currentIndex() == 0 && !biased);
+        grid->setRowVisible(count, byCount);
+        grid->setRowVisible(size,
+                            bySize && (!biased || (keepBias && hasUniform)));
         refreshSeeds();
       };
       connect(pin, &QCheckBox::toggled, form, toggle);
@@ -1589,21 +1625,58 @@ class MeshControls final : public QObject {
   }
   void refreshSeeds() {
     if (task == Local) {
+      const bool keepSizing = method->currentIndex() == AsIs;
+      const bool keepBias = bias->currentIndex() == AsIs;
+      const bool keepConstraint = constraint->currentIndex() == AsIs;
+      // Each preview starts at the last commit, including inherited seeds.
+      draft.seeds = saved.seeds;
       for (int e : selected) {
-        if (method->currentIndex() == 3) {
-          draft.seeds = saved.seeds;
-          break;
-        }
         if (method->currentIndex() == 2)
           draft.seeds.remove(e);
         else {
-          Seed a = method->currentIndex() ? Seed{count->value(), 0}
-                                          : Seed{0, size->value()};
-          a.bias = bias->currentIndex();
-          a.ratio = a.bias ? ratio->value() : 1.;
-          a.constraint = constraint->currentIndex();
-          a.reverse = a.bias && (reverse->isChecked() ^ flipped.contains(e) ^
-                                 (a.bias == 1 && fromEnd.value(e)));
+          const bool inherited = !saved.seeds.contains(e);
+          const Seed original = saved.seeds.value(e);
+          const bool flip = reverse->isChecked() ^ flipped.contains(e);
+          const int mode = keepBias ? original.bias : bias->currentIndex();
+          const int limit = keepConstraint
+                                ? (inherited ? 1 : original.constraint)
+                                : constraint->currentIndex();
+          if (keepSizing && keepBias && (!mode || !flip) &&
+              (keepConstraint || (!inherited && limit == original.constraint)))
+            continue;
+          if (selected.size() > 1 && original.anchor) {
+            draft.seeds = saved.seeds;
+            bad = {e};
+            note(QString("边 %1 含指定节点，请单独编辑或先移除指定节点").arg(e),
+                 false);
+            paint();
+            return;
+          }
+          if (keepSizing && keepBias && !inherited) {
+            auto &value = draft.seeds[e];
+            value.constraint = limit;
+            if (value.bias && flip)
+              value.reverse = !value.reverse;
+            continue;
+          }
+          Seed a;
+          if (keepSizing) {
+            a.size = inherited ? g.instanceSizes.value(e, saved.size)
+                               : original.size;
+            a.count = a.size ? 0 : original.count;
+          } else if (method->currentIndex() == 1)
+            a.count = count->value();
+          else
+            a.size = size->value();
+          a.bias = mode;
+          a.ratio = !mode ? 1.
+                    : (keepBias || (keepSizing && original.bias))
+                        ? original.ratio
+                        : ratio->value();
+          a.constraint = limit;
+          a.reverse =
+              mode && (flip ^ (keepBias ? original.reverse
+                                        : mode == 1 && fromEnd.value(e)));
           if (a.bias && !(method->currentIndex() == 1 && pin->isChecked())) {
             if (!method->currentIndex()) {
               a.size = fine->value();
@@ -1679,8 +1752,14 @@ class MeshControls final : public QObject {
                  .arg(p.x())
                  .arg(p.y())
                  .arg(p.z()));
-    } else if (task == Local && method->currentIndex() == 3)
-      note("保留各边已有的播种方法和约束");
+    } else if (task == Local && method->currentIndex() != 2 &&
+               (method->currentIndex() == AsIs ||
+                bias->currentIndex() == AsIs ||
+                constraint->currentIndex() == AsIs))
+      note(QString("%1 条边 · %2 · 偏置%3\n约束%4")
+               .arg(selected.size())
+               .arg(method->currentText(), bias->currentText(),
+                    constraint->currentText()));
     else if (task == Local && method->currentIndex() == 2)
       note("选中边将恢复为部件种子，按确定生效。");
     else if (task == Local && bias->currentIndex()) {

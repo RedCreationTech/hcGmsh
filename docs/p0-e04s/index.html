@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E04S · 多边播种时分别保留尺寸、偏置和约束 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E04S</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E04S · 多边播种时分别保留尺寸、偏置和约束</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E04S.mp4", "sha256": "5649f936e60061c215799da52e4b6635caac2de5df2f656647c9970e8bdbcc1b", "groups": [{"id": "mixed_seeds", "title": "多边混合播种", "start": 0.0}], "rows": [{"id": "E04S-01", "group": "mixed_seeds", "title": "种子 → 部件，预览白色全局种子", "start": 0.0, "end": 3.45}, {"id": "E04S-02", "group": "mixed_seeds", "title": "两区选择楔形扫掠，左区向上，右区反向", "start": 3.45, "end": 9.7}, {"id": "E04S-03", "group": "mixed_seeds", "title": "上边按数量分八段，单向偏置", "start": 9.7, "end": 13.25}, {"id": "E04S-04", "group": "mixed_seeds", "title": "新种子默认部分约束，改为自由", "start": 13.25, "end": 15.65}, {"id": "E04S-05", "group": "mixed_seeds", "title": "厚度边按尺寸播种，双向中心加密", "start": 15.65, "end": 19.15}, {"id": "E04S-06", "group": "mixed_seeds", "title": "固定厚度边的五段，保留四比一", "start": 19.15, "end": 21.55}, {"id": "E04S-07", "group": "mixed_seeds", "title": "加选两边，方法和偏置分别保留", "start": 21.55, "end": 24.45}, {"id": "E04S-08", "group": "mixed_seeds", "title": "仅预览七段，再切回原有尺寸", "start": 24.45, "end": 27.35}, {"id": "E04S-09", "group": "mixed_seeds", "title": "约束保持原设置，预览修改后取消", "start": 27.35, "end": 30.15}, {"id": "E04S-10", "group": "mixed_seeds", "title": "统一七段，保留各边偏置和约束", "start": 30.15, "end": 34.35}, {"id": "E04S-11", "group": "mixed_seeds", "title": "上边改回八段，保留自由和单向", "start": 34.35, "end": 37.25}, {"id": "E04S-12", "group": "mixed_seeds", "title": "厚度边恢复按尺寸和中心加密", "start": 37.25, "end": 40.8}, {"id": "E04S-13", "group": "mixed_seeds", "title": "重选两边，只把约束改为部分约束", "start": 40.8, "end": 45.7}, {"id": "E04S-14", "group": "mixed_seeds", "title": "保留各自尺寸，统一改为双向偏置", "start": 45.7, "end": 49.2}, {"id": "E04S-15", "group": "mixed_seeds", "title": "只反向厚度边，检查两种加密位置", "start": 49.2, "end": 51.95}, {"id": "E04S-16", "group": "mixed_seeds", "title": "保存再打开，核对两边全部参数", "start": 51.95, "end": 56.05}, {"id": "E04S-17", "group": "mixed_seeds", "title": "单元类型中全选两区，统一改为二次", "start": 56.05, "end": 59.55}, {"id": "E04S-18", "group": "mixed_seeds", "title": "生成网格，检查反向扫掠的轮廓偏置与层高", "start": 59.55, "end": 63.15}, {"id": "E04S-19", "group": "mixed_seeds", "title": "网格验证，核对整件及左侧单区的单元数量", "start": 63.15, "end": 71.85}, {"id": "E04S-20", "group": "mixed_seeds", "title": "从独立 MCP 进程核对当前网格工程、对象和版本", "start": 71.85, "end": 76.45}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "350137fe163802992e6e971e84a7250def22189c9bda6ec6d27778107c2574bc", "cues": [[0.1, 1.58, "部件种子设为五"], [3.55, 6.37, "左右两区，分别向上和向下扫掠"], [9.8, 11.81, "上边八段，单向加密"], [13.35, 15.49, "默认部分约束，改为自由"], [15.75, 18.24, "厚度边按尺寸，向中心加密"], [19.25, 20.39, "固定为五段"], [21.65, 23.1, "同时选中两边"], [24.55, 26.8, "预览七段，再恢复原尺寸"], [27.45, 29.43, "试改约束，取消预览"], [30.25, 32.65, "只改数量，保留偏置和约束"], [34.45, 35.88, "上边恢复八段"], [37.35, 39.09, "厚度边恢复按尺寸"], [40.9, 43.21, "只改约束，允许增加段数"], [45.8, 48.53, "统一双向偏置，保留各自的尺寸"], [49.3, 50.73, "只反转厚度边"], [52.05, 54.07, "重开工程，核对参数"], [56.15, 57.83, "两区改用二次单元"], [59.65, 61.66, "生成网格，检查层高"], [63.25, 65.4, "验证整件，再核对左区"], [71.95, 73.83, "只读核对工程和版本"]], "supporting": {}}}, docs={"mixed_seeds": "<h1 id=\"e04s--多边播种时分别保留尺寸偏置和约束\">E04S · 多边播种时分别保留尺寸、偏置和约束<\/h1>\n<p><a href=\"index.html\">分步视频<\/a> · <a href=\"mixed_seeds_project.zip\">完整工程<\/a> · <a href=\"mixed_seeds.geo\">几何文件<\/a> · <a href=\"mixed_seeds.msh\">参考网格<\/a> · <a href=\"checks.txt\">自测记录<\/a><\/p>\n<p>Abaqus/CAE 在选中参数不同的边时，允许对<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm\">偏置和尺寸<\/a>与<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm\">约束<\/a>分别选择 As Is。这里对应“保持原设置”。新局部种子默认部分约束，允许增加单元数量。已有自由约束继续沿用。<\/p>\n<h2 id=\"跟随录像从头复测\">跟随录像从头复测<\/h2>\n<ol type=\"1\">\n<li><a href=\"index.html#E04S-01\">第 1～6 步<\/a>　导入 mixed_seeds.geo，部件种子取 5。将左右两区设为楔形扫掠，左区向上，右区反向。选择“种子 → 边…”，点右区上边靠右位置 (54, 0, 10)，中键完成。按数量 8 段、单向、偏置比 4。在约束页核对默认部分约束，改为自由并确定。另选厚度边 (60, 0, 8)，按尺寸 0.86～3.44、双向、中心加密，约束固定。核对为 5 段。<\/li>\n<li><a href=\"index.html#E04S-07\">第 7～9 步<\/a>　点上边，按 Shift 加选厚度边，中键完成。核对方法、偏置、约束均可各自保持。试用数量 7，点应用，再切回保持。到约束页改为部分约束，应用后取消。重新打开仍应是原有两组参数。<\/li>\n<li><a href=\"index.html#E04S-10\">第 10～12 步<\/a>　只改数量为 7，确定。上边仍为单向和自由，厚度边仍为双向中心加密和固定。分别重选，恢复上边 8 段和厚度边按尺寸 0.86～3.44。<\/li>\n<li><a href=\"index.html#E04S-13\">第 13～16 步<\/a>　再次多选，只把约束改为部分约束。确定后重选，保持方法，指定双向偏置。点“选择反向边…”，只点厚度边，中键完成。确定后保存，关闭并重开。核对下表。<\/li>\n<li><a href=\"index.html#E04S-17\">第 17～20 步<\/a>　全选两区，设为二次单元，生成网格。用“验证”依次检查整件和左区。开启本机 MCP 桥，保持写权限关闭，从“交换”启动只读自测，核对工程、对象和版本。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>重开后的边<\/th>\n<th>方法<\/th>\n<th style=\"text-align: right;\">段数<\/th>\n<th style=\"text-align: right;\">偏置比<\/th>\n<th>加密位置<\/th>\n<th>约束<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>上边<\/td>\n<td>按数量<\/td>\n<td style=\"text-align: right;\">8<\/td>\n<td style=\"text-align: right;\">4<\/td>\n<td>两端<\/td>\n<td>部分约束<\/td>\n<\/tr>\n<tr>\n<td>厚度边<\/td>\n<td>按尺寸 0.86～3.44<\/td>\n<td style=\"text-align: right;\">5<\/td>\n<td style=\"text-align: right;\">4<\/td>\n<td>中心<\/td>\n<td>部分约束<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"直接检查结果\">直接检查结果<\/h2>\n<p>将工程包解压到空目录，保留 .work 及同目录的几何。打开 MixedSeeds.gmp.yaml 即为第 16 步，网格生成请用副本。随附输入文件为占位文件，本例不提交求解作业。<\/p>\n<p>在仓库根目录执行以下命令。第一条复用 E04P 网格校验器的双向分布判据。后两条为两个定向用例。<\/p>\n<pre class=\"bash\"><code>python3 -B tools/verify_e04_bias.py --double docs/p0-e04s/mixed_seeds.msh\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_e04_mixed_seeds GMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot; ./build/gmp_ise\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=mesh_ui_e04_seed_sets GMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot; ./build/gmp_ise<\/code><\/pre>\n<p>macOS 实测左区 320、右区 370 个 WEDGE18，体积各 6000 mm³。20 对共享面共用 99 个节点，面积合计 200 mm²。检查器从网格坐标复算两种加密方向及比例。几何集回归核对三个集迁移、19 条边去重、重新播种及失效引用拒绝。两次 MCP 自测只覆盖桌面只读交接。<\/p>\n<p>指定节点仍需逐边编辑。批量替换会影响指定节点时，界面提示单独处理。跨实例、孤立网格与 Windows 和 Abaqus 的实机对照另行验收，见 E01 第 135 项。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -23,7 +23,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
   const bool bore = tour == MeshTour::BoreSweep || setsTour;
-  const bool dual = tour == MeshTour::DoubleSweep;
+  const bool mixedSeeds = tour == MeshTour::MixedSeeds;
+  const bool dual = tour == MeshTour::DoubleSweep || mixedSeeds;
   const bool biasSweep = tour == MeshTour::BiasSweep;
   const bool oppositeSweep = tour == MeshTour::OppositeSweep;
   const bool pathSweep = tour == MeshTour::PathSweep;
@@ -39,7 +40,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = setsTour        ? "seed_sets"
+  QString stage = mixedSeeds      ? "mixed_seeds"
+                  : setsTour      ? "seed_sets"
                   : bore          ? "bore_sweep"
                   : dual          ? "double_sweep"
                   : biasSweep     ? "bias_sweep"
@@ -71,7 +73,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (setsTour        ? "E04R"
+      qInfo().noquote() << (mixedSeeds      ? "E04S"
+                            : setsTour      ? "E04R"
                             : bore          ? "E04Q"
                             : dual          ? "E04P"
                             : biasSweep     ? "E04O"
@@ -412,7 +415,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   if (pathSweep)
     geo.write("Box(3)={72,0,0,30,20,10}; Physical Volume(\"Separate\")={3};\n");
   geo.close();
-  if (setsTour)
+  if (setsTour || mixedSeeds)
     gmsh_panel_->apply_gmsh_settings({{"auto_mesh_on_import", false}});
   check(gmsh_panel_->import_geometry(geo.fileName(), false),
         "import " + gmsh_panel_->last_import_error());
@@ -903,7 +906,146 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     check(get("mcOK")->isEnabled() && message().contains("反向路径"),
           "opposed controls");
     button("mcOK");
-    if (dual) {
+    if (mixedSeeds) {
+      auto snapshot = [&] {
+        auto data = QJsonDocument::fromJson(
+                        gmsh_panel_->property("meshControlsJson").toByteArray())
+                        .object();
+        check(data.size() == 1, "seed configuration");
+        return data.begin().value().toObject()["edges"].toObject();
+      };
+      auto selectPair = [&] {
+        button("mcEdgeSeed");
+        pick(54, 0, 10);
+        pick(60, 0, 8, true);
+        done();
+        for (auto name : {"mcMethod", "mcBias"})
+          check(qobject_cast<QComboBox *>(get(name))->currentText() ==
+                    "保持原设置",
+                "independent sizing and bias");
+      };
+      auto tab = [&](int i) {
+        auto bar = qobject_cast<QTabWidget *>(get("mcSeedTabs"))->tabBar();
+        click(bar, bar->tabRect(i).center());
+      };
+      auto constraintIndex = [&] {
+        auto box = qobject_cast<QComboBox *>(get("mcConstraint"));
+        check(box->isEnabled(), "locked constraints");
+        return box->currentIndex();
+      };
+      mark("上边按数量分八段，单向偏置");
+      button("mcEdgeSeed");
+      pick(54, 0, 10);
+      done();
+      combo("mcMethod", 1);
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
+      combo("mcBias", 1);
+      qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(4);
+      mark("新种子默认部分约束，改为自由");
+      tab(1);
+      check(constraintIndex() == 1, "new seed default");
+      combo("mcConstraint", 0);
+      button("mcOK");
+      const auto top = snapshot();
+      check(top.size() == 1, "top edge");
+      const auto upper = top.keys().first();
+      mark("厚度边按尺寸播种，双向中心加密");
+      button("mcEdgeSeed");
+      pick(60, 0, 8);
+      done();
+      combo("mcBias", 2);
+      qobject_cast<QDoubleSpinBox *>(get("mcFine"))->setValue(.86);
+      qobject_cast<QDoubleSpinBox *>(get("mcCoarse"))->setValue(3.44);
+      button("mcReverse");
+      mark("固定厚度边的五段，保留四比一");
+      tab(1);
+      combo("mcConstraint", 2);
+      button("mcOK");
+      const auto initial = snapshot();
+      auto keys = initial.keys();
+      keys.removeAll(upper);
+      check(keys.size() == 1, "two seeds");
+      const auto rail = keys.first();
+      auto a = initial[upper].toArray();
+      auto b = initial[rail].toArray();
+      check(a.size() == 6 && a[0] == 8 && a[1] == 0 && a[2] == 1 && a[3] == 4 &&
+                a[5] == 0 && b == QJsonArray{5, .86, 2, 4, true, 2},
+            "original seed fields " +
+                QString::fromUtf8(QJsonDocument(initial).toJson()));
+      mark("加选两边，方法和偏置分别保留");
+      selectPair();
+      mark("仅预览七段，再切回原有尺寸");
+      combo("mcMethod", 1);
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(7);
+      button("mcApply");
+      check(get("mcOK")->isEnabled(), "count preview");
+      combo("mcMethod", 3);
+      wait(800);
+      mark("约束保持原设置，预览修改后取消");
+      tab(1);
+      check(constraintIndex() == 3, "mixed constraint");
+      combo("mcConstraint", 1);
+      button("mcApply");
+      check(snapshot() == initial, "preview changed document");
+      button("mcCancel");
+      check(snapshot() == initial, "cancel changed document");
+      mark("统一七段，保留各边偏置和约束");
+      selectPair();
+      combo("mcMethod", 1);
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(7);
+      button("mcOK");
+      auto byNumber = a;
+      byNumber[0] = 7;
+      check(snapshot() == QJsonObject{{upper, byNumber},
+                                      {rail, QJsonArray{7, 0, 2, 4, true, 2}}},
+            "count changed bias or constraint");
+      mark("上边改回八段，保留自由和单向");
+      button("mcEdgeSeed");
+      pick(54, 0, 10);
+      done();
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
+      button("mcOK");
+      mark("厚度边恢复按尺寸和中心加密");
+      button("mcEdgeSeed");
+      pick(60, 0, 8);
+      done();
+      combo("mcMethod", 0);
+      qobject_cast<QDoubleSpinBox *>(get("mcFine"))->setValue(.86);
+      qobject_cast<QDoubleSpinBox *>(get("mcCoarse"))->setValue(3.44);
+      button("mcOK");
+      check(snapshot() == initial, "restoring size lost bias");
+      mark("重选两边，只把约束改为部分约束");
+      selectPair();
+      tab(1);
+      check(constraintIndex() == 3, "mixed after cancel");
+      combo("mcConstraint", 1);
+      button("mcOK");
+      a[5] = 1;
+      b[5] = 1;
+      check(snapshot() == QJsonObject{{upper, a}, {rail, b}},
+            "constraint changed sizing or direction");
+      mark("保留各自尺寸，统一改为双向偏置");
+      selectPair();
+      combo("mcBias", 2);
+      mark("只反向厚度边，检查两种加密位置");
+      button("mcSelectReverse");
+      pick(60, 0, 2);
+      done();
+      button("mcOK");
+      a[2] = 2;
+      a[4] = false;
+      const QJsonObject expected{{upper, a}, {rail, b}};
+      check(snapshot() == expected, "bias changed size or constraint");
+      mark("保存再打开，核对两边全部参数");
+      const auto project = dir + "/MixedSeeds.gmp.yaml";
+      saveAs(project);
+      action_new_->trigger();
+      check(load_project(project) && snapshot() == expected,
+            "mixed seeds reload");
+      module_tabs_->setCurrentIndex(9);
+      gmsh_panel_->set_mesh_output_path(path);
+      wait(2000);
+    } else if (dual) {
       mark("启用单向偏置拾取，检查只允许选边并取消");
       button("mcEdgeSeed");
       button("mcSinglePick");
@@ -1069,8 +1211,11 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
           profile[p[2] > 5].insert(qRound(p[0] * 10000));
       }
     }
-    qInfo() << (dual ? "E04P" : "E04O") << "positions" << profile[0]
-            << profile[1] << layers[0] << layers[1];
+    qInfo() << (mixedSeeds ? "E04S"
+                : dual     ? "E04P"
+                           : "E04O")
+            << "positions" << profile[0] << profile[1] << layers[0]
+            << layers[1];
     check(shared[0] == shared[1] && !shared[0].empty(),
           "interface disconnected");
     check(profile[0] == profile[1] && layers[0] == layers[1],
@@ -1097,7 +1242,8 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     biasCheck(profile[0], 8);
     biasCheck(layers[0], dual ? 5 : 4);
     if (dual)
-      qInfo() << "E04P PASS 8+5 divisions, ratio 4, WEDGE18 left right shared"
+      qInfo() << (mixedSeeds ? "E04S" : "E04P")
+              << "PASS 8+5 divisions, ratio 4, WEDGE18 left right shared"
               << totals[0] << totals[1] << shared[0].size();
     else
       qInfo() << "E04O PASS 8+4 divisions, ratio 4, WEDGE18 left right shared"
@@ -1499,8 +1645,11 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     qobject_cast<QSpinBox *>(get("mcCount"))->setValue(8);
     auto seedTabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
     seedTabs->setCurrentIndex(1);
+    check(qobject_cast<QComboBox *>(get("mcConstraint"))->currentIndex() == 1,
+          "partially constrained by default");
+    combo("mcConstraint", 0);
     check(qobject_cast<QComboBox *>(get("mcConstraint"))->currentIndex() == 0,
-          "free by default");
+          "free constraint selectable");
     combo("mcConstraint", 2);
     seedTabs->setCurrentIndex(0);
     if (extended) {
