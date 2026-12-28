@@ -2115,8 +2115,9 @@ class CaeWorkspace : public QObject {
           auto block = zone->count() > 1 && zone->currentIndex() == 0
                            ? QString()
                            : zone->currentText();
-          loadNodes = std::make_unique<CaeLoadNodes>(v->mesh_grid_, targets,
-                                                     block, meshHash);
+          loadNodes = std::make_unique<CaeLoadNodes>(
+              v->mesh_grid_, targets, block, meshHash,
+              w->mesh_snapshot_.group(block).tags);
           loadNodes->setPrompt(prompt, method, angle);
           if (method->currentIndex())
             showNodeEdges();
@@ -2128,7 +2129,13 @@ class CaeWorkspace : public QObject {
       }
       colorRegions(zone->currentText(), "", !surface(), false, false, nodal());
     };
-    connect(zone, &QComboBox::currentIndexChanged, box, paint);
+    connect(zone, &QComboBox::currentIndexChanged, box, [=] {
+      if (pickNode && viewportNodes() && !firstNode->text().isEmpty()) {
+        firstNode->clear();
+        notice("区域已切换，请在当前区域重新选择受力节点");
+      }
+      paint();
+    });
     connect(setPicker, &QComboBox::currentIndexChanged, box, paint);
     auto a = line(l);
     auto sets = button(a, "集合…", "caeLoadSets", [] {});

@@ -1,0 +1,12 @@
+cae_ui_e04_curved_fan
+E04X PASS at 14 and 14.1 deg, surface IDs 1 then 1 2 3, feature 1 2, nonmanifold stop
+E04X PASS coincident labels 35 36 41 vs 96 97 102, branch, 8 and 18 nodes, LEFT.BODY, 7 points -56 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+cae_ui_e04_curved_fan PASS
+E04X PASS fold 0 to 14.03624347 deg, 8/18 roof nodes, branch [7, 24, 30] coincident [35, 36, 41] [96, 97, 102]
+E04X PASS LEFT.BODY [5, 6, 13, 23, 28, 35, 40] CF3 total -56 N (input only)
+cae_ui_e04_feature_edges
+E04W PASS top four elements, seam and 90 excluded, two ridge elements
+E04W PASS 21 face nodes, 5 ridge nodes "19 20 21 63 69" CF3 -8 each, reload
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+cae_ui_e04_feature_edges PASS

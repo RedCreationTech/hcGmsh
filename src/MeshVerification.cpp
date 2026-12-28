@@ -895,6 +895,14 @@ class MeshVerification final : public QObject {
     if (kind >= 4 && method->currentIndex() == 1) {
       auto hits = surfaceSelection->fromCell(data.grid, index, where, kind == 5,
                                              angle->value());
+      if (hits.overlapping) {
+        tell("此处有重合边，请改选实例或相邻单元面");
+        return;
+      }
+      if (hits.nonManifold) {
+        tell("此边连接两个以上的面，请改用逐个选择或选取相邻单元面");
+        return;
+      }
       if (hits.cells.empty()) {
         tell(kind == 5 ? "未命中特征边，请选择相邻面夹角大于设定值的边"
                        : "请点选网格外表面");

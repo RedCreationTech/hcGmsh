@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04w/E04W.mp4">E04W　按特征边选择</a><small><a href="p0-e04w/index.html" aria-label="E04W 分章播放">分章播放</a></small></span><span><a href="p0-e04v/E04V.mp4">E04V　按角度选择分段孔边</a><small><a href="p0-e04v/index.html" aria-label="E04V 分章播放">分章播放</a></small></span><span><a href="p0-e04u/E04U.mp4">E04U　孔边定位与分层扫掠</a><small><a href="p0-e04u/index.html" aria-label="E04U 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04x/E04X.mp4">E04X　曲面与重合边</a><small><a href="p0-e04x/index.html" aria-label="E04X 分章播放">分章播放</a></small></span><span><a href="p0-e04w/E04W.mp4">E04W　按特征边选择</a><small><a href="p0-e04w/index.html" aria-label="E04W 分章播放">分章播放</a></small></span><span><a href="p0-e04v/E04V.mp4">E04V　按角度选择分段孔边</a><small><a href="p0-e04v/index.html" aria-label="E04V 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -746,6 +746,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04w/index.html#E04W-01">E04W 00:00.00～00:58.10</a> 导入八个 C3D20。对照 20° 与 90°、共面接缝、整棱选点、加减选和交叉点行为。</td>
 <td>按<a href="p0-e04w/verification.md">复测说明</a>记录两端实际选区与重叠提示。Windows 另验五个点源、工程重开和只读桥接。</td>
 </tr>
+<tr>
+<td>140</td>
+<td>按 <a href="p0-e04x/index.html#E04X-01">E04X 00:00.00～01:07.75</a> 导入两个相接实例，比较 14° 和 14.1° 下的选面、特征边及四面共边行为。</td>
+<td>对照<a href="p0-e04x/verification.md">节点表</a>记录两端同位置的候选顺序、提示及换区行为。Windows 另验七个点源的区域、工程重开和 MCP。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -762,7 +767,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～139 逐行复制</td>
+<td>01～140 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1216,7 +1221,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04v/E04V.mp4">整片播放</a>　<a href="p0-e04v/timeline.json">时间索引</a></small></article><article><span>E04W</span><h2>按特征边选择</h2>
         <small>1 章　·　17 段　·　约 00:58</small>
         <p>从单元面和边到受力节点，检查角度阈值、边中点、重叠候选和五个点源。</p><a href="p0-e04w/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04w/E04W.mp4">整片播放</a>　<a href="p0-e04w/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04w/E04W.mp4">整片播放</a>　<a href="p0-e04w/timeline.json">时间索引</a></small></article><article><span>E04X</span><h2>曲面与重合边</h2>
+        <small>1 章　·　22 段　·　约 01:08</small>
+        <p>比较 14.0° 和 14.1°，区分四面共边、重合实例与七个受力节点。</p><a href="p0-e04x/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e04x/E04X.mp4">整片播放</a>　<a href="p0-e04x/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1573,6 +1581,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E04</td>
 <td><a href="p0-e04w/index.html">E04W 实录</a> · <a href="p0-e04w/verification.md">复测</a> · <a href="p0-e04w/feature_edges.msh">网格</a> · <a href="p0-e04w/feature_edges.i">输入</a></td>
 <td>网格验证选单元，集中力选节点。二次六面体的 90° 阈值、重叠候选、五个点源、重开和 MCP 只读通过。</td>
+</tr>
+<tr>
+<td>E04</td>
+<td><a href="p0-e04x/index.html">E04X 实录</a> · <a href="p0-e04x/verification.md">复测</a> · <a href="p0-e04x/curved_fan.msh">网格</a> · <a href="p0-e04x/curved_fan.i">输入</a></td>
+<td>二次曲面接缝、四面共边与两个旋转相接实例的区域选择通过。七个点源均属 LEFT.BODY，重开及 MCP 只读通过。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -2122,7 +2135,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E04</td>
-<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、特征边在复杂曲面、非流形分叉与多实例交界上的判定、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
+<td>任意多源汇合、曲面上的回折、自交及更短跨距客户样条、双端质量阈值校准、旧工程无几何关联时的重建、原生与孤立区域混选、混阶共边过渡、非平移、共边非平行及不同层高的扫掠过渡、非等截面孔壁、通用几何集和跨实例集重播种、非相切多段轮廓、跨段统一弧长定位、复杂曲面转角采样间极值、其他非流形分叉、部分重合或异分段的实例交界、扫掠与自由四面体间的过渡、壳及孤立网格、跨布尔与多父项合并的类型继承、TET10、HEX27、WEDGE18 以外二次单元偏差、复杂裁剪曲面及百万单元性能</td>
 <td>同一网格在两端的坏单元编号、阈值、时间及渲染峰值</td>
 </tr>
 <tr>
@@ -2536,7 +2549,13 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>A64</td>
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm">按角度和按特征边选择</a></td>
 <td>先输入角度，再点单元边或节点。核对夹角严格大于阈值、相交截断及逐个加减选。</td>
-<td><a href="p0-e04w/verification.md">E04W 复测</a> · 二次六面体直棱与共面接缝通过，复杂曲面、非流形与双端待核</td>
+<td><a href="p0-e04w/verification.md">E04W 复测</a> · 二次六面体直棱与共面接缝通过，曲面与四面共边见 A65，双端待核</td>
+</tr>
+<tr>
+<td>A65</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm">按角度与特征边扩选</a></td>
+<td>曲面公共边分别比较按角度和特征边判据。多面共边或重合实例时检查提示、旧选区和区域归属。</td>
+<td><a href="p0-e04x/verification.md">E04X 复测</a> · 曲面九点采样为本项目实现。实测 14.036° 阈值、实例消歧和四面共边，双端待核</td>
 </tr>
 </tbody>
 </table>

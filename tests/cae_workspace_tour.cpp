@@ -164,7 +164,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "node_probe",
                               "shell_probe",
                               "recovery",
-                              "feature_edges"}[scenario],
+                              "feature_edges",
+                              "curved_fan"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -196,7 +197,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 98   ? "E04W"
+      qInfo().noquote() << (scenario == 99   ? "E04X"
+                            : scenario == 98 ? "E04W"
                             : scenario == 97 ? "E06BA"
                             : scenario == 96 ? "E06AZ"
                             : scenario == 95 ? "E06AY"
@@ -459,7 +461,7 @@ $EndElements
     if (scenario == 2)
       add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
     model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
-  } else if (scenario != 98) {
+  } else if (scenario != 98 && scenario != 99) {
     viewer_->set_mesh_file(mesh);
     upsert_mesh_item(mesh);
     moose_panel_->set_mesh_path(mesh);
@@ -11543,7 +11545,7 @@ $EndElements
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
       scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45 ||
-      scenario == 98) {
+      scenario == 98 || scenario == 99) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -11555,11 +11557,25 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
-    const bool features = scenario == 98;
+    const bool curved = scenario == 99;
+    const bool features = scenario == 98 || curved;
     if ((scenario >= 23 && scenario <= 27) || features) {
       const bool hex20 = scenario == 27 || features;
       const bool quadratic = scenario == 26 || hex20;
-      if (quadratic) {
+      if (curved) {
+        mark("导入曲面主体和翼块，两个实例各四个二次六面体");
+        importDeck(src, "e04-curved-fan.inp");
+        select("inpModelE", 2);
+        button("inpModelOk");
+        wait(1120);
+        auto grid = viewer_->mesh_grid_;
+        check(grid && grid->GetNumberOfPoints() == 122, "curved import");
+        for (const auto name :
+             {"LEFT.BODY", "RIGHT.BODY", "LEFT.WING", "RIGHT.WING"})
+          check(mesh_snapshot_.has_group(name, 3),
+                "missing region " + QString(name));
+        qInfo() << "E04X regions" << mesh_snapshot_.group_names(3);
+      } else if (quadratic) {
         mark(hex20
                  ? "导入 e05-c3d20.inp，八个二阶六面体，81 个节点。源模量选 MPa"
                  : "导入 e05-c3d10.inp，六个二阶四面体，27 个节点。源模量选 "
@@ -11646,10 +11662,15 @@ $EndElements
         wait(540);
       };
       if (features) {
-        mark("网格验证 → 单元面，按角度选择顶层四个单元");
+        mark(curved ? "顶视图，检查中点相切的曲面接缝"
+                    : "网格验证 → 单元面，按角度选择顶层四个单元");
         module(9);
         button("stageTool_top");
         button("stageTool_fit");
+        if (curved) {
+          viewer_->renderer_->GetActiveCamera()->ParallelProjectionOn();
+          viewer_->render_window_->Render();
+        }
         button("meshVerify");
         auto tested = [&](const QStringList &expected) {
           auto text = qobject_cast<QLabel *>(get("verifyPrompt"))->text();
@@ -11664,47 +11685,96 @@ $EndElements
         };
         select("verifyScope", 4);
         select("verifyPickMethod", 1);
-        limit("verifyPickAngle", 20);
-        click(viewer_->vtk_widget_, topPoint(.43, .25));
-        tested({"5", "6", "7", "8"});
-        mark("单元边 → 按特征边，排除内部接缝");
-        select("verifyScope", 5);
-        select("verifyPickMethod", 1);
-        click(viewer_->vtk_widget_, topPoint(.5, .99));
-        auto miss = [&] {
-          check(qobject_cast<QLabel *>(get("verifyPrompt"))
-                    ->text()
-                    .contains("未命中"),
-                "not feature");
-        };
-        miss();
-        mark("设为九十度，直角棱不满足大于条件");
-        limit("verifyPickAngle", 90);
-        click(viewer_->vtk_widget_, topPoint(.45, .04));
-        miss();
-        mark("改为二十度，沿直棱只检查两个单元");
-        limit("verifyPickAngle", 20);
-        click(viewer_->vtk_widget_, topPoint(.45, .04));
-        tested({"5", "6"});
-        auto v = viewer_->vtk_widget_;
-        auto pt = v->rect().center();
-        for (auto t : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-          QMouseEvent e(t, pt, v->mapToGlobal(pt), Qt::MiddleButton,
-                        t == QEvent::MouseButtonPress ? Qt::MiddleButton
-                                                      : Qt::NoButton,
-                        Qt::NoModifier);
-          QApplication::sendEvent(v, &e);
+        if (curved) {
+          mark("按角度十四度，中点相切仍在端部折起处停止");
+          limit("verifyPickAngle", 14);
+          click(viewer_->vtk_widget_, topPoint(.45, .75));
+          tested({"1"});
+          mark("角度加零点一度，扩展到左侧三个主体单元");
+          limit("verifyPickAngle", 14.1);
+          click(viewer_->vtk_widget_, topPoint(.45, .75));
+          tested({"1", "2", "3"});
+          mark("同一接缝改按特征边，十四度选中两侧单元");
+          select("verifyScope", 5);
+          select("verifyPickMethod", 1);
+          limit("verifyPickAngle", 14);
+          click(viewer_->vtk_widget_, topPoint(.99, 1));
+          tested({"1", "2"});
+          mark("十四点一度不命中，原选择保留");
+          limit("verifyPickAngle", 14.1);
+          click(viewer_->vtk_widget_, topPoint(.99, 1));
+          auto prompt = [&] {
+            return qobject_cast<QLabel *>(get("verifyPrompt"))->text();
+          };
+          check(prompt().contains("未命中") &&
+                    viewer_->property("verifyHighlighted")
+                            .toStringList()
+                            .size() == 2,
+                "fold exclusion " + prompt());
+          wait(900);
+          mark("点两实例的重合边，保留上次选择");
+          click(viewer_->vtk_widget_, topPoint(2.98, .45));
+          check(prompt().contains("重合边") &&
+                    viewer_->property("verifyHighlighted")
+                            .toStringList()
+                            .size() == 2,
+                "overlap " + prompt());
+          wait(800);
+          mark("点主体与翼块的四面共边，提示改选相邻面");
+          click(viewer_->vtk_widget_, topPoint(1.5, 1.98));
+          check(prompt().contains("两个以上") &&
+                    viewer_->property("verifyHighlighted")
+                            .toStringList()
+                            .size() == 2,
+                "nonmanifold " + prompt());
+          wait(1200);
+          button("verifyCancel");
+          qInfo() << "E04X PASS at 14 and 14.1 deg, surface IDs 1 then 1 2 3, "
+                     "feature 1 2, nonmanifold stop";
+        } else {
+          limit("verifyPickAngle", 20);
+          click(viewer_->vtk_widget_, topPoint(.43, .25));
+          tested({"5", "6", "7", "8"});
+          mark("单元边 → 按特征边，排除内部接缝");
+          select("verifyScope", 5);
+          select("verifyPickMethod", 1);
+          click(viewer_->vtk_widget_, topPoint(.5, .99));
+          auto miss = [&] {
+            check(qobject_cast<QLabel *>(get("verifyPrompt"))
+                      ->text()
+                      .contains("未命中"),
+                  "not feature");
+          };
+          miss();
+          mark("设为九十度，直角棱不满足大于条件");
+          limit("verifyPickAngle", 90);
+          click(viewer_->vtk_widget_, topPoint(.45, .04));
+          miss();
+          mark("改为二十度，沿直棱只检查两个单元");
+          limit("verifyPickAngle", 20);
+          click(viewer_->vtk_widget_, topPoint(.45, .04));
+          tested({"5", "6"});
+          auto v = viewer_->vtk_widget_;
+          auto pt = v->rect().center();
+          for (auto t :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(t, pt, v->mapToGlobal(pt), Qt::MiddleButton,
+                          t == QEvent::MouseButtonPress ? Qt::MiddleButton
+                                                        : Qt::NoButton,
+                          Qt::NoModifier);
+            QApplication::sendEvent(v, &e);
+          }
+          wait(850);
+          button("verifyHighlight");
+          auto summary = get("verifySummary");
+          check(summary->property("tested").toInt() == 2 &&
+                    summary->property("errors").toInt() == 0,
+                "feature audit");
+          wait(920);
+          button("verifyDismiss");
+          qInfo() << "E04W PASS top four elements, seam and 90 excluded, two "
+                     "ridge elements";
         }
-        wait(850);
-        button("verifyHighlight");
-        auto summary = get("verifySummary");
-        check(summary->property("tested").toInt() == 2 &&
-                  summary->property("errors").toInt() == 0,
-              "feature audit");
-        wait(920);
-        button("verifyDismiss");
-        qInfo() << "E04W PASS top four elements, seam and 90 excluded, two "
-                   "ridge elements";
       }
       const auto groups = mesh_snapshot_.group_names(0);
       module(8);
@@ -11767,6 +11837,138 @@ $EndElements
           check(field() == ids,
                 "expected " + ids + " got " + field() + " " + message());
         };
+        if (curved) {
+          auto region = qobject_cast<QComboBox *>(get("caeRegion"));
+          auto choose = [&](QString name) {
+            int index = region->findText(name);
+            check(index >= 0, "region " + name);
+            select("caeRegion", index);
+          };
+          check(region->currentText() == "全部实体",
+                "region default " + region->currentText());
+          viewer_->renderer_->GetActiveCamera()->ParallelProjectionOn();
+          viewer_->render_window_->Render();
+          mark("全部实体，点击两实例的同坐标边中点");
+          select("loadPickMethod", 2);
+          limit("loadPickAngle", 14);
+          pick(topPoint(3, 1));
+          expect("");
+          check(message().contains("同位置"), "coincident " + message());
+          wait(920);
+          mark("点重合边段，提示先指定区域");
+          pick(topPoint(2.98, .45));
+          expect("");
+          check(message().contains("重合边"), "overlap " + message());
+          wait(700);
+          mark("关闭最近优先，候选提示标明实例与区域");
+          button("loadNodeClosest");
+          pick(topPoint(3, 1));
+          auto candidate = [&] {
+            return qobject_cast<QLabel *>(get("loadNodeHint"))->text();
+          };
+          auto first = candidate();
+          button("loadNodeNext");
+          auto second = candidate();
+          check(
+              (first.contains("LEFT.BODY") && second.contains("RIGHT.BODY")) ||
+                  (first.contains("RIGHT.BODY") &&
+                   second.contains("LEFT.BODY")),
+              "depth tie " + first + " / " + second);
+          button("loadNodeAccept");
+          expect(second.contains("LEFT.BODY") ? "35 36 41" : "96 97 102");
+          button("loadNodeClosest");
+          mark("指定左侧主体，只选左实例的三点曲边");
+          choose("LEFT.BODY");
+          pick(topPoint(3, 1));
+          expect("35 36 41");
+          wait(800);
+          mark("同一位置切到右侧主体，改为右实例三个编号");
+          choose("RIGHT.BODY");
+          expect("");
+          pick(topPoint(3, 1));
+          expect("96 97 102");
+          wait(850);
+          mark("选左主体，沿四面共边只取主体一侧");
+          choose("LEFT.BODY");
+          pick(topPoint(1.5, 2));
+          expect("7 24 30 36 42");
+          wait(800);
+          mark("改选左翼块，同一共边在两个端点停止");
+          choose("LEFT.WING");
+          expect("");
+          button("loadNodeClosest");
+          pick(topPoint(1.5, 2));
+          button("loadNodeNext");
+          button("loadNodeAccept");
+          expect("7 24 30");
+          button("loadNodeClosest");
+          mark("回到左主体，十四度只取平面八个节点");
+          choose("LEFT.BODY");
+          select("loadPickMethod", 1);
+          pick(topPoint(.5, 0));
+          expect("5 6 7 8 13 14 15 16");
+          mark("提高到十四点一度，选中三块顶面十八个节点");
+          limit("loadPickAngle", 14.1);
+          pick(topPoint(.5, 0));
+          expect("5 6 7 8 13 14 15 16 23 24 28 29 30 35 36 40 41 42");
+          mark("按特征边选折线，保留七个受力节点");
+          select("loadPickMethod", 2);
+          pick(topPoint(1.5, 0));
+          const QString rim = "5 6 13 23 28 35 40";
+          expect(rim);
+          done();
+          mark("每点沿第三方向施加负八牛，合计负五十六牛");
+          select("caeAmplitude", 0);
+          input("caeValue", "-8");
+          button("caeOK");
+          button("caeClose");
+          auto verify = [&] {
+            auto loads = MooseInputGenerator::generate(generator_input());
+            auto targets = params("Loads")["node_targets"].toMap();
+            auto labels = rim.split(' ');
+            check(loads.errors.empty() && targets.size() == 7 &&
+                      loads.loads.count("type = ConstantPointSource") == 7 &&
+                      loads.loads.count("value = -8") == 7,
+                  "point sources " + loads.errors.join(",") + loads.loads);
+            int i = 0;
+            for (auto pos : {"0 0 2", "1 0 2", "0.5 0 2", "2 0 2.25",
+                             "1.5 0 2.125", "3 0 2.5", "2.5 0 2.375"}) {
+              auto info = targets[labels.at(i++)].toMap();
+              check(info["block"] == "LEFT.BODY" && info["point"] == pos &&
+                        loads.loads.contains("point = '" + QString(pos) + "'"),
+                    "point " + QString(pos) + info["point"].toString());
+            }
+            return loads.loads;
+          };
+          auto before = verify();
+          mark("保存重开，核对区域和七个节点编号");
+          check(save_project(project_path_) && load_project(project_path_) &&
+                    before == verify(),
+                "curved reload");
+          module(8);
+          button("caeLoads");
+          cell(0, 3);
+          button("caeEdit");
+          expect(rim);
+          check(qobject_cast<QComboBox *>(get("caeRegion"))->currentText() ==
+                    "LEFT.BODY",
+                "reload region");
+          wait(980);
+          button("caeCancel");
+          button("caeClose");
+          qInfo()
+              << "E04X PASS coincident labels 35 36 41 vs 96 97 102, branch, 8 "
+                 "and 18 nodes, LEFT.BODY, 7 points -56 N and reload";
+          mark("交换 → MCP 只读自测，核对重开的工程");
+          QString reason;
+          check(start_mcp_bridge(0, &reason), "bridge " + reason);
+          auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+          button("caeExchange");
+          checkBridge();
+          button("caeClose");
+          qInfo("cae_ui_e04_curved_fan PASS");
+          return;
+        }
         if (features) {
           mark("按角度点顶面中心，核对二十一个表面节点");
           select("loadPickMethod", 1);

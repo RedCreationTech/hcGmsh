@@ -101,6 +101,7 @@ class CaeLoadNodes {
   QPoint origin;
   Qt::KeyboardModifiers keys;
   QString digest;
+  QList<int> physicalTags;
   // The physical group overlays can split a single solid at its material
   // interfaces. Extract the skin from all volume cells together, excluding
   // standalone boundary faces, point groups and orphan nodes.
@@ -244,6 +245,10 @@ class CaeLoadNodes {
                     .arg(xyz[0])
                     .arg(xyz[1])
                     .arg(xyz[2]);
+    if (cycling() && method && method->currentIndex() > 0) {
+      auto region = blocks.value(ids.value(hit.tag));
+      text += region.isEmpty() ? " · 共享节点" : " · " + region;
+    }
     if (all)
       text = QString("…  %1 个候选").arg(hits.size());
     else if (cycling())
@@ -312,8 +317,8 @@ public:
   }
   CaeLoadNodes(vtkUnstructuredGrid *grid,
                const QMap<vtkActor *, QString> &regions, const QString &filter,
-               const QString &hash)
-      : mesh(grid), digest(hash) {
+               const QString &hash, const QList<int> &tagsForRegion)
+      : mesh(grid), digest(hash), physicalTags(tagsForRegion) {
     auto tags = grid->GetPointData()->GetArray("node_tag");
     if (!tags)
       return;
@@ -344,7 +349,7 @@ public:
   vtkActor *actor() const { return marker; }
   void drawEdges(vtkActor *actor) {
     if (!surface)
-      surface = std::make_unique<MeshSurfaceSelection>(mesh);
+      surface = std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
     surface->drawEdges(mesh, actor);
   }
   bool matches(vtkUnstructuredGrid *grid, const QString &hash) const {
@@ -536,6 +541,20 @@ public:
             "候选节点重叠。上一个或下一个切换，确定或中键选定，Esc 放弃。";
         return true;
       }
+      if (nearby.size() > 1 && method && method->currentIndex() > 0) {
+        // Projected ties at exactly the same depth can represent two
+        // different instances. A tag sort must not choose the load target.
+        const auto &first = nearby.first();
+        for (const auto &candidate : nearby) {
+          if (candidate.tag == first.tag)
+            continue;
+          if (std::abs(first.depth - candidate.depth) < 1.e-10 &&
+              (candidate.pixel - first.pixel).manhattanLength() < 1.e-5) {
+            message = "同位置有多个节点，请指定区域或关闭最近优先后确认候选";
+            return true;
+          }
+        }
+      }
       if (!nearby.empty())
         hits.insert(nearby.first().tag);
     }
@@ -549,7 +568,8 @@ public:
         if (method && method->currentIndex() == 2 && picker->GetDataSet() &&
             picker->GetCellId() >= 0) {
           if (!surface)
-            surface = std::make_unique<MeshSurfaceSelection>(mesh);
+            surface =
+                std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
           auto camera = renderer->GetActiveCamera();
           const auto hit = picker->GetPickPosition();
           const double height =
@@ -590,19 +610,32 @@ private:
       return;
     }
     if (!surface)
-      surface = std::make_unique<MeshSurfaceSelection>(mesh);
+      surface = std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
     const auto result = surface->fromNode(mesh, ids.value(tag, -1), m == 2,
                                           angle->value(), direction);
     applyExpansion(result, field, message);
   }
   void applyExpansion(const MeshSurfaceSelection::Selection &result,
                       QLineEdit *field, QString &message) {
+    if (result.overlapping) {
+      message = "此处有重合边，请先指定区域或逐个确认节点";
+      return;
+    }
+    if (result.nonManifold) {
+      message = "此边连接两个以上的面，请先指定区域";
+      return;
+    }
     auto labels = mesh->GetPointData()->GetArray("node_tag");
     QSet<qint64> hits;
     for (auto id : result.nodes) {
       auto label = qint64(labels->GetTuple1(id));
-      if (ids.value(label, -1) == id && allowed(id, location))
+      if (ids.value(label, -1) == id && allowed(id, location)) {
+        if (blocks.value(id).isEmpty()) {
+          message = "扩选包含共享节点，请先指定区域";
+          return;
+        }
         hits.insert(label);
+      }
     }
     if (hits.empty()) {
       message = method->currentIndex() == 2

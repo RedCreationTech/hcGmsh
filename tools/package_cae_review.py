@@ -164,6 +164,7 @@ VOLUMES = [
     ("p0-e04u", "E04U", "孔边定位与分层扫掠", "双孔按弧长指定位置，左右反向扫掠。检查非等距层高、冲突和共享面。"),
     ("p0-e04v", "E04V", "按角度选择分段孔边", "沿相切孔边或孔壁扩选，检查八条弧的定位、六面体主导扫掠及共享面。"),
     ("p0-e04w", "E04W", "按特征边选择", "从单元面和边到受力节点，检查角度阈值、边中点、重叠候选和五个点源。"),
+    ("p0-e04x", "E04X", "曲面与重合边", "比较 14.0° 和 14.1°，区分四面共边、重合实例与七个受力节点。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -272,6 +273,7 @@ def build():
                   DOCS / "p0-e04u/pinned_sweep.geo", DOCS / "p0-e04u/PinnedSweep.gmp.yaml", DOCS / "p0-e04u/pinned_sweep_project.zip",
                   DOCS / "p0-e04v/split_rims.geo", DOCS / "p0-e04v/SplitRims.gmp.yaml", DOCS / "p0-e04v/split_rims_project.zip",
                   ROOT / "tools/verify_e04_features.py",
+                  ROOT / "tools/verify_e04_curved_fan.py", ROOT / "tests/fixtures/cae/e04-curved-fan.inp",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",
