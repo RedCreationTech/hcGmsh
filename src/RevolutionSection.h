@@ -1,5 +1,6 @@
 #pragma once
 #include <gp_Ax1.hxx>
+#include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
@@ -9,6 +10,11 @@
 
 namespace gmp {
 class SketchDocument;
+struct RevolutionPitch;
+// Build the tool in the local sketch plane before transforming to a support face.
+std::vector<TopoDS_Shape> revolution_profiles(const SketchDocument& doc, bool shell);
+TopoDS_Shape revolve_section(const TopoDS_Shape& profile, double angle,
+                             const gp_Ax1& axis, RevolutionPitch pitch);
 
 // In wire traversal order, used to protect the assignment of shell face groups.
 std::vector<std::vector<int>> shell_chains(const SketchDocument& doc);

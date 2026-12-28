@@ -62,6 +62,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool faceTurn = mode == NativeTour::FaceRevolution;
   const bool shell = mode == NativeTour::ShellRevolution;
   const bool nested = mode == NativeTour::NestedRevolution;
   const bool linkedViews = mode == NativeTour::LinkedViews;
@@ -107,7 +108,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const bool rebuild = shell || nested || oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
+    const bool rebuild = faceTurn || shell || nested || oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
     const int deadline = rebuild ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
@@ -128,7 +129,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (faceTurn ? "/face" : shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -2810,11 +2811,11 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       qInfo("native_multi_cell_contract PASS");
       return;
     }
-    if (mode == NativeTour::Machining) {
+    if (faceTurn || mode == NativeTour::Machining) {
       const QString faces = "cae_part_faces", machine = "cae_part_machine";
       for (const auto &name : {faces, machine})
         check(state["capabilities"].toArray().contains(name), "missing " + name);
-      QFile sample(":/examples/mcp/machine.json");
+      QFile sample(faceTurn ? ":/examples/mcp/turn.json" : ":/examples/mcp/machine.json");
       check(sample.open(QIODevice::ReadOnly), "missing machining fixture");
       const auto data = QJsonDocument::fromJson(sample.readAll()).object();
       auto base = write(draw, data["base"].toObject());
@@ -2917,6 +2918,105 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           hole["edge_id"] = e["edge_id"];
       }
       check(hole.contains("edge_id"), "no right edge");
+      if (faceTurn) {
+        auto add = operation("add", top);
+        add["edge_id"] = hole["edge_id"];
+        write(machine,add,"READ_ONLY");
+        allow_model_writes_->setChecked(true);
+        auto invalid = add;
+        invalid["pitch"] = -1;
+        write(machine,invalid,"MACHINING_FAILED");
+        invalid = add;
+        invalid["depth"] = 5.;
+        write(machine,invalid,"MACHINING_FAILED");
+        invalid = add;
+        invalid["axis_entity_id"] = 2;
+        write(machine,invalid,"MACHINING_FAILED");
+        check(snapshot()==before,"invalid revolutions published");
+        mark("选取顶面和右边，校验旋转轴与参数冲突保护");
+        viewer_->orbit_camera(24,25,1.);
+        hold(3300);
+        auto execute = [&](QJsonObject args, double expected, double advance, bool publish) {
+          auto prior = snapshot();
+          args["dry_run"] = true;
+          const auto preview = write(machine,args);
+          qInfo("E07AV preview %s volume %.9g expected %.9g travel %.9g",
+                qPrintable(args["operation"].toString()),preview["volume"].toDouble(),expected,
+                preview["axial_travel"].toDouble());
+          check(snapshot()==prior && preview["axis_entity_id"]==1 &&
+                preview["angle_deg"]==args["angle_deg"] && preview["axial_travel"]==advance &&
+                std::abs(preview["volume"].toDouble()-expected)<.01, "wrong revolution preview");
+          if (!publish) return preview;
+          args.remove("dry_run");
+          auto receipt = write(machine,args);
+          auto fields = params(receipt["feature_id"].toString());
+          check(fields["axis_entity_id"]==1 && fields["angle_deg"]==args["angle_deg"] &&
+                fields["pitch"]==12 && receipt["volume"]==preview["volume"] &&
+                !receipt["sketch_id"].toString().isEmpty(),"published different result");
+          return receipt;
+        };
+        mark("预演反向螺距切削，核对去料量并保留原板");
+        execute(operation("cut",top),40000.-40*pi,-1.5,false);
+        auto retained = add;
+        retained["keep_internal"] = true;
+        check(execute(retained,40000.+80*pi,3.,false)["cells"]==2,"internal boundary lost");
+        hold(3400);
+        mark("旋转加料九十度，沿轴平移三毫米");
+        auto boss = execute(add,40000.+80*pi,3.,true);
+        viewer_->orbit_camera(28,38,1.35);
+        hold(3350);
+        mark("重新查面，提交四十五度切削并核对净体积");
+        auto slot = execute(operation("cut",plane(listFaces(),2,1,10)),40000.+40*pi,-1.5,true);
+        check(slot["parent_feature_ids"].toArray().contains(boss["feature_id"]),"missing boss");
+        viewer_->orbit_camera(-15,21,1.12);
+        hold(3600);
+        mark("在同一部件追加旋转壳，保留与顶面的交线");
+        auto skin = operation("shell",plane(listFaces(),2,1,10));
+        skin["keep_internal"] = true;
+        auto sheet = execute(skin,40000.+40*pi,3.,true);
+        const auto area = sheet["shell_area"].toDouble();
+        check(std::abs(area-54*pi)<.005 && sheet["shell_groups"].toArray().size()==1 &&
+              sheet["parent_feature_ids"].toArray().contains(slot["feature_id"]), "shell area or parent");
+        viewer_->orbit_camera(40,21,1.18);
+        hold(3500);
+        mark("保存重开，检查加工顺序、面组与原生草图");
+        check(save_project(project_path_) && load_project(project_path_), "reopen");
+        auto current = call("cae_session_get",{});
+        scope["session_id"] = current["session_id"];
+        scope["project_uuid"] = current["project_uuid"];
+        auto f = params(sheet["feature_id"].toString());
+        check(f["keep_internal"].toBool() && f["pitch"]==12 && f["angle_deg"]==-90 &&
+              params(partId)["shell_groups"]==sheet["shell_groups"].toArray().first() &&
+              read(sheet["sketch_id"].toString())["name"]==f["sketch"],"reopen shell data");
+#ifdef GMP_ENABLE_GMSH_GUI
+        BRep_Builder builder;
+        TopoDS_Shape model;
+        check(BRepTools::Read(model,params(partId)["brep"].toString().toUtf8().constData(),builder),
+              "missing hybrid geometry");
+        double commonLength = 0.;
+        for (TopExp_Explorer s(model,TopAbs_FACE,TopAbs_SOLID);s.More();s.Next())
+          for (TopExp_Explorer e(s.Current(),TopAbs_EDGE);e.More();e.Next()) {
+            bool shared = false;
+            for (TopExp_Explorer b(model,TopAbs_SOLID);b.More();b.Next())
+              for (TopExp_Explorer edge(b.Current(),TopAbs_EDGE);edge.More();edge.Next())
+                shared |= edge.Current().IsSame(e.Current());
+            if (shared) {
+              GProp_GProps props;
+              BRepGProp::LinearProperties(e.Current(),props);
+              commonLength += props.Mass();
+            }
+          }
+        qInfo("E07AV shared edge length %.9g",commonLength);
+        check(near(commonLength,6.),"lost retained boundary");
+#endif
+        viewer_->orbit_camera(26,35,1.25);
+        hold(3700);
+        server.closeWriteChannel();
+        check(server.waitForFinished(),"stdio shutdown");
+        qInfo("E07AV PASS MCP add, cut and retained interface previews, shell area %.9g, reopen",area);
+        qInfo("native_face_revolution_contract PASS");
+        return;
+      }
       write(machine, hole, "READ_ONLY");
       allow_model_writes_->setChecked(true);
       step("只读分页检查六个面，选择顶面及右侧直边");

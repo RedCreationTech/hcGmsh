@@ -1,0 +1,10 @@
+{
+  "base":{"name":"Stock","entities":[{"type":"rectangle","points":[[-40,-25],[40,25]]}]},
+  "extrude":{"name":"Plate","depth":10},
+  "add":{"operation":"add","end_condition":"revolve","angle_deg":-90,"pitch":12,"orientation":"right","origin":[0,0,10],
+    "entities":[{"type":"construction_line","points":[[0,-20],[0,20]]},{"type":"rectangle","points":[[8,-2],[12,2]]}]},
+  "cut":{"operation":"cut","end_condition":"revolve","angle_deg":45,"pitch":12,"flip_pitch":true,"origin":[0,0,10],
+    "entities":[{"type":"construction_line","points":[[0,-20],[0,20]]},{"type":"rectangle","points":[[8,10],[12,14]]}]},
+  "shell":{"operation":"shell","end_condition":"revolve","angle_deg":-90,"pitch":12,"origin":[0,0,10],
+    "entities":[{"type":"construction_line","points":[[0,-20],[0,20]]},{"type":"line","points":[[18,-3],[18,3]]}]}
+}

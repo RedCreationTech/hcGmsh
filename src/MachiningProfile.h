@@ -12,7 +12,6 @@
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
-#include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <TopExp_Explorer.hxx>
@@ -102,21 +101,12 @@ inline TopoDS_Shape tool(int mode, const TopoDS_Shape &base,
                          const gp_Ax3 &frame, double distance, double value,
                          double x, double y,
                          const std::vector<TopoDS_Shape> &sections = {},
-                         double tilt = 0, double endTilt = 0) {
+                         double endTilt = 0) {
   const auto axis = frame.Direction();
   const auto delta = gp_Vec(axis) * distance;
   const auto offset =
       gp_Vec(frame.XDirection()) * x + gp_Vec(frame.YDirection()) * y;
   const auto pivot = frame.Location().Translated(offset);
-  if (mode == Revolve) {
-    if (value <= 0 || value > 360)
-      throw std::runtime_error("旋转角必须大于 0 且不超过 360°");
-    auto line = frame.YDirection().Rotated(frame.Axis(), tilt * radians);
-    return BRepPrimAPI_MakeRevol(base, gp_Ax1(pivot, line),
-                                 std::copysign(value * radians, -distance),
-                                 true)
-        .Shape();
-  }
   if (mode == Thicken) {
     if (std::abs(value) < 1e-7)
       throw std::runtime_error("请指定非零加厚量");

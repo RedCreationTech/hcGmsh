@@ -932,8 +932,8 @@ QJsonObject McpServer::handle_tools_list() {
   for (const auto &key : {"expected_revision", "request_id"})
     machine.insert(key, target[key]);
   machine.insert("face_id", prop_int("由 cae_part_faces 返回的平面编号"));
-  machine.insert("operation", prop_str("切削、实体加料或求交", {"cut", "add", "intersect"}));
-  machine.insert("end_condition", prop_str("终止条件", {"blind", "through_all", "up_to_face", "next_face"}));
+  machine.insert("operation", prop_str("切削、加料、求交或附加旋转壳", {"cut", "add", "intersect", "shell"}));
+  machine.insert("end_condition", prop_str("终止条件或绕局部构造线旋转", {"blind", "through_all", "up_to_face", "next_face", "revolve"}));
   const auto machineKeys = machine.keys();
   machine.insert("entities", draw["entities"]);
   machine.insert("profile_id", prop_str("复制现有原生 XY 草图作局部轮廓，与 entities 二选一"));
@@ -947,8 +947,14 @@ QJsonObject McpServer::handle_tools_list() {
   machine.insert("target_groups", QJsonObject{{"type", "array"}, {"items", prop_str("目标体域名")},
                  {"minItems", 1}, {"uniqueItems", true}, {"description", "多体部件必填"}});
   machine.insert("dry_run", prop_bool("预演实体运算和网格，不改工程。应先预演再正式提交"));
+  machine.insert("angle_deg", prop_num("revolve 必填。有符号角度，按构造线右手定则。不可同时传 flip 或 depth"));
+  machine.insert("axis_entity_id", prop_int("revolve 使用局部轮廓的构造线编号，多条时必填"));
+  machine.insert("pitch", prop_num("revolve 可选，每圈沿轴平移的正距离，毫米"));
+  machine.insert("flip_pitch", prop_bool("仅带 pitch 时可用，独立反转轴向平移"));
+  machine.insert("normal_to_path", prop_bool("仅带 pitch 时可用，沿路径法向扫掠"));
+  machine.insert("keep_internal", prop_bool("旋转加料或旋转壳保留内部边界"));
   tools.append(make_tool_def("cae_part_machine",
-      "在部件平面上使用局部 XY 轮廓创建原生切削、加料或求交特征及可编辑草图。"
+      "在部件平面上使用局部 XY 轮廓创建原生切削、加料、求交或旋转壳及可编辑草图。revolve 需要构造线，shell 仅用于 revolve，可用开放截面。"
       "先用 cae_part_faces 选面，按同版 model_revision 提交。需桌面写权限。"
       "返回坐标系、直接父特征编号 parent_feature_ids、总体积、体域数及 cell_volumes 分体积（立方毫米）。正式提交同时返回 sketch_id 和 feature_id。",
       machine, machineKeys));

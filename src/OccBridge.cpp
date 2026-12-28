@@ -653,7 +653,13 @@ std::vector<std::vector<int>> shell_chains(const SketchDocument& doc) {
   return chains;
 }
 
-static TopoDS_Shape revolve_section(const TopoDS_Shape&, double, const gp_Ax1&, RevolutionPitch);
+std::vector<TopoDS_Shape> revolution_profiles(const SketchDocument& doc, bool shell) {
+  if (!shell) return sketch_sections(doc, false);
+  std::vector<TopoDS_Shape> result;
+  for (const auto& chain : shell_chains(doc))
+    result.push_back(wire_from_loop(doc, chain));
+  return result;
+}
 
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
                              const QString& operation, double amount,
@@ -666,8 +672,8 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
         pieces.push_back(face);
     } else if (shape == "Shell" && operation == "Revolve") {
       const auto axis = sketch_axis(doc, axis_id);
-      for (const auto& chain : shell_chains(doc)) {
-        auto shell = revolve_section(wire_from_loop(doc, chain), amount, axis, pitch);
+      for (const auto& wire : revolution_profiles(doc, true)) {
+        auto shell = revolve_section(wire, amount, axis, pitch);
         if (shell.IsNull() || !TopExp_Explorer(shell, TopAbs_FACE).More() ||
             TopExp_Explorer(shell, TopAbs_SOLID).More())
           throw std::invalid_argument("旋转壳截面不可跨轴或退化为线");
@@ -793,7 +799,7 @@ static TopoDS_Shape screw_shape(const TopoDS_Shape& face, const gp_Ax1& axis,
   return pipe.Shape();
 }
 
-static TopoDS_Shape revolve_section(const TopoDS_Shape& face, double angle_deg,
+TopoDS_Shape revolve_section(const TopoDS_Shape& face, double angle_deg,
                                 const gp_Ax1& axis, RevolutionPitch pitch) {
   // Measure signed distances in the axis frame. Projecting the world
   // bounding box would reject valid curved profiles near an oblique axis.

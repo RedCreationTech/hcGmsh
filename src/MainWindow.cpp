@@ -22362,6 +22362,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_sketch_keep_contract", [this]() { run_native_prism_contract(NativeTour::SketchKeep); }, this});
   steps.append({"native_nested_revolution_contract", [this]() { run_native_prism_contract(NativeTour::NestedRevolution); }, this});
   steps.append({"native_shell_revolution_contract", [this]() { run_native_prism_contract(NativeTour::ShellRevolution); }, this});
+  steps.append({"native_face_revolution_contract", [this]() { run_native_prism_contract(NativeTour::FaceRevolution); }, this});
+  steps.append({"part_ui_e07_revolve", [this, dir] { run_part_ui_contract(false, dir, 33); }, this});
   steps.append({"native_linked_views_contract", [this]() { run_native_prism_contract(NativeTour::LinkedViews); }, this});
   steps.append({"native_oblique_preview_contract", [this]() { run_native_prism_contract(NativeTour::ObliquePreview); }, this});
   steps.append({"native_revolution_preview_contract", [this]() { run_native_prism_contract(NativeTour::RevolutionPreview); }, this});

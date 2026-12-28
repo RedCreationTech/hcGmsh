@@ -92,7 +92,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -278,7 +278,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 32   ? "E04K"
+      qInfo().noquote() << (batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8159,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    if (batchB == 8 || batchB == 9 || batchB == 16) {
+    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8301,7 +8301,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (batchB == 16) {
+      if (batchB == 16 || batchB == 33) {
         auto shapeAction = [&](QString name, double z) {
           auto action = findChild<QAction *>(name);
           auto menu =
@@ -8313,6 +8313,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(900);
           click(menu, menu->actionGeometry(action).center());
           wait(560);
+          if (batchB == 33) {
+            choice("sketchOrigin", 1);
+            pick(0,0,z);
+            location("0, 0, 60");
+            pick(50,0,z);
+            check(active_sketch_doc_ && viewer_->is_2d_mode(), "missing sketch " + hint());
+            return;
+          }
           choice("supportPlane", 1);
           number("datumOffset", z);
           button("usePlane");
@@ -8338,6 +8346,85 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 "original part undo");
           wait(580);
         };
+        if (batchB == 33) {
+          mark("形状 → 实体 → 旋转，选顶面、原点和右侧直边");
+          shapeAction("solidRevolve",60);
+          mark("沿局部正 Y 绘制构造线，再画四毫米见方的截面");
+          tool("axis");
+          coord(0,-20);
+          coord(0,20);
+          tool("rect");
+          coord(8,-2);
+          coord(12,2);
+          button("sketchDone");
+          mark("超过一圈时，先启用平移，再设每圈十二毫米");
+          number("profileValue",450);
+          check(!formChild("cutOk")->isEnabled(),"missing pitch guard");
+          button("includeTranslation");
+          number("revolvePitch",12);
+          number("profileValue",90);
+          mark("翻转旋转方向，观察橙色箭头，再恢复向外加料");
+          button("cutFlip");
+          wait(1800);
+          button("cutFlip");
+          wait(1200);
+          mark("打开路径法向，观察起始截面倾转，再恢复平行");
+          button("normalToPath");
+          wait(1800);
+          button("normalToPath");
+          wait(1300);
+          mark("翻转螺距箭头，轴向后退三毫米，确认加料");
+          button("flipPitch");
+          wait(1600);
+          button("cutOk");
+          verify(1,360000.+80*M_PI);
+          check(attrs(1)["angle_deg"]==-90 && attrs(1)["pitch"]==12 &&
+                attrs(1)["flip_pitch"].toBool() && attrs(1)["axis_entity_id"].toInt()>0,
+                "wrong boss parameters");
+          mark("双击特征，把转角改为六十度，核对体积");
+          secondEdit(1,[&](QDialog *box) {
+            auto spin = box->findChild<QDoubleSpinBox *>("profileValue");
+            auto dir = box->findChild<QToolButton *>("flipPitch");
+            if (!spin || !dir || !dir->isChecked()) return false;
+            spin->setValue(60.);
+            wait(1200);
+            return true;
+          });
+          verify(1,360000.+160*M_PI/3.);
+          mark("保存重开，复核定向边、构造线和螺距");
+          reload("revolution");
+          check(attrs(1)["orientation_edge"].toList().size()==2 &&
+                attrs(1)["pitch"]==12 && attrs(1)["angle_deg"]==-60, "history lost");
+          view();
+          wait(1700);
+          mark("形状 → 壳 → 旋转，在顶面画开放线段");
+          shapeAction("shellRevolve",60);
+          tool("axis");
+          coord(0,-20);
+          coord(0,20);
+          tool("line");
+          coord(18,-3);
+          coord(18,3);
+          doneTool();
+          doneTool();
+          button("sketchDone");
+          mark("勾选保留内部边界，检查独立壳面和原实体");
+          button("includeTranslation");
+          number("revolvePitch",12);
+          button("keepInternal");
+          wait(1300);
+          button("cutOk");
+          verify(2,360000.+160*M_PI/3.);
+          check(std::abs(attrs(2)["shell_area"].toDouble()-54*M_PI)<.005 &&
+                attrs(2)["keep_internal"].toBool() && !prop()["shell_groups"].toString().isEmpty(),
+                "shell groups " + hint());
+          viewer_->orbit_camera(32,21,1.12);
+          wait(1800);
+          mcpCheck();
+          qInfo("E07AV PASS desktop selected face, right edge, axis, flip, pitch, edit, shell and MCP");
+          qInfo("part_ui_e07_revolve PASS");
+          return;
+        }
         mark("形状 → 切削 → 扫掠，选择顶面基准并先绘制路径");
         shapeAction("cutSweep", 60);
         mark(

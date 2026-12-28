@@ -1,0 +1,28 @@
+part_ui_e07_revolve
+MCP 只读自测通过 · 握手、工具清单、会话和 11 个对象一致 · 版本 4
+E07AV PASS desktop selected face, right edge, axis, flip, pitch, edit, shell and MCP
+part_ui_e07_revolve PASS
+native_face_revolution_contract
+E07AH PASS BREP volume 40000.000000000 mm3
+E07AV PASS MCP add, cut and retained interface previews, shell area 169.646014, reopen
+native_face_revolution_contract PASS
+E07AV PASS stdio 2025-03-26 54 tools
+E07AV PASS axis on draw, edit and revolve
+E07AV PASS construction_line on draw and axis_entity_id on revolve
+E07AV PASS keep_changes_for advertises failure details and exact IDs
+E07AV PASS machining parent IDs advertised
+E07AV PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AV PASS pitch, flip_pitch, normal_to_path optional
+E07AV PASS optional shape Solid/Shell
+E07AV PASS cae_part_machine supports revolve, shell and 6 optional controls
+R05 volume 1 360251.327813 expected 360251.327412 Solid revolve-1 · 1 个体 · 体积 360251.33 mm³
+R05 volume 1 360167.551590 expected 360167.551608 Solid revolve-1 · 1 个体 · 体积 360167.55 mm³ 重建成功 · 已更新几何与网格，请复核截面和分析输入
+R05 volume 2 360167.551590 expected 360167.551608 Shell revolve-1 · 1 个体 · 体积 360167.55 mm³ · 壳面积 169.65 mm² 重建成功 · 已更新几何与网格，请复核截面和分析输入
+E07AV preview cut volume 39874.3369 expected 39874.3363 travel -1.5
+E07AV preview add volume 40251.3278 expected 40251.3274 travel 3
+E07AV preview add volume 40251.3278 expected 40251.3274 travel 3
+E07AV preview cut volume 40125.6647 expected 40125.6637 travel -1.5
+E07AV preview shell volume 40125.6647 expected 40125.6637 travel 3
+E07AV shared edge length 6

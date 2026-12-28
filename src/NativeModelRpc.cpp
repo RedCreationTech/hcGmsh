@@ -183,7 +183,8 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
           !(method == "cae_part_machine" &&
             QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
                         "operation", "entities", "profile_id", "end_condition",
-                        "target_face_id", "target_groups", "flip", "depth", "dry_run"}.contains(key)) &&
+                        "target_face_id", "target_groups", "flip", "depth", "dry_run",
+                        "angle_deg", "axis_entity_id", "pitch", "flip_pitch", "normal_to_path", "keep_internal"}.contains(key)) &&
           !(turn && QStringList{"shape", "axis_entity_id", "pitch", "flip_pitch", "normal_to_path"}.contains(key)) &&
           !(baseSolid && QStringList{"name", "sketch_id", parameter}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
@@ -272,8 +273,10 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       for (const auto &loop : profile.closed_loops())
         for (int edge : loop)
           closed.insert(edge);
-      if (closed.isEmpty() || closed.size() != profile.profile_count() ||
-          !sketch_junctions(profile).empty() || !mcp_sketch::validSolution(profile))
+      const bool shell = params["operation"] == "shell" && params["end_condition"] == "revolve";
+      if (!profile.profile_count() || !mcp_sketch::validSolution(profile) ||
+          (!shell && (closed.isEmpty() || closed.size() != profile.profile_count() ||
+                      !sketch_junctions(profile).empty())))
         return failure("INVALID_SKETCH", "加工轮廓需要闭合、无分支且尺寸有效");
       auto result = partGeometry(&profile);
       if (!result["ok"].toBool())

@@ -5,6 +5,7 @@
     <file alias="examples/mcp/shared.json">../docs/p0-e07af/shared.json</file>
     <file alias="examples/mcp/nested.json">../docs/p0-e07at/nested.json</file>
     <file alias="examples/mcp/shell.json">../docs/p0-e07au/shell.json</file>
+    <file alias="examples/mcp/turn.json">../docs/p0-e07av/turn.json</file>
     <file alias="examples/mcp/oblique.json">../docs/p0-e07ar/oblique.json</file>
     <file alias="examples/mcp/pitch.json">../docs/p0-e07ap/pitch.json</file>
     <file alias="examples/mcp/guides.json">../docs/p0-e07ao/guides.json</file>

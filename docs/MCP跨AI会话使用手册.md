@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AU · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AV · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -367,6 +367,17 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 [独立切削与装配恢复实录](p0-e07am/index.html) · [体积和边界验收表](p0-e07am/verification.md)
 
 ### 在当前部件上找面、画轮廓与加工
+
+**面上旋转加料、切削和追加壳**
+
+> 在空白测试工程内按[旋转加工样例](p0-e07av/turn.json)画矩形并拉伸成板。选顶面、以右边定向，绕局部正 Y 轴向外旋转加料，再在上方另一位置向内旋转切削，最后追加壳面并保留内部边界。每步先预演，正式写入后重新查面。核对净体积、壳面积和父特征，留下可编辑的工程，不要调用模板或提交作业。
+
+1. 客户端仍有 54 项工具。核对 `cae_part_machine.inputSchema.properties.end_condition.enum` 包含 `revolve`。先核对当前工程和权限，用 base 调 `cae_sketch_draw`，将 sketch_id 填入 extrude 调 `cae_part_extrude`，记下 part_id。
+2. 用 `cae_part_faces` 找正 Z 方向、Z=10 的最大平面。对 add 取两端 X=40 的直边编号填入 edge_id。给样例 add、cut、shell 依次补上 part_id、最新 face_id 和四个公共写字段。shell 增加 `keep_internal=true`。每步先设 `dry_run=true` 调用 `cae_part_machine`，确认后换请求号提交并重新查面。预演额外比较 add 带 keep_internal 时的两体域结果，正式加料省略该选项。
+3. `end_condition="revolve"` 时传有符号 angle_deg，依据局部构造线的右手定则，不能混传 depth、flip 或 target_face_id。构造线多于一条时显式传 axis_entity_id。正螺距 pitch 单位为每圈毫米，flip_pitch 仅反转平移，normal_to_path 控制截面方向。附加壳用 `operation="shell"`，可用开放截面。keep_internal 仅限加料和壳。选面编号、局部构造线编号和模型对象 ID 不可互换。
+4. 依次核对 axial_travel 为 +3、−1.5、+3，净体积约 40125.664 mm³，shell_area 约 169.646 mm²，shell_groups 有一项。附加壳后暂不能继续加工。[视频第 14 步](p0-e07av/index.html#E07AV-14) · [验收说明](p0-e07av/verification.md)。
+
+**面上拉伸切削**
 
 > 在打开的 Mount 安装板上加工。先确认它长 80、宽 50、厚 10 mm，顶面是 Z=10，中心为 (0,0,10)。取顶面右边的直边作为定向边，用局部原点画半径 5 mm 的圆，向内贯穿。先预演，报告所选面、方向、预计体积和受影响的对象。若只有一个体域且预计体积约 39214.602 mm³，提交一次，读回新增的草图、切削特征和原部件 ID。保留工程供我手工编辑，不另建试样或提交作业。
 

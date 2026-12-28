@@ -202,6 +202,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 164 | 按 [E07AS 三视口](p0-e07as/verification.md) 设置不同观察方向、放大倍数。参见 [00:00.00～00:49.75](p0-e07as/index.html#E07AS-01)。 | Windows 核对红链、平铺、切换及独立透视缩放。Abaqus 对照屏幕平移方向、相对转角、不同缩放、排除后重新加入及关闭联动。 |
 | 165 | 按 [E07AT 嵌套截面](p0-e07at/verification.md) 用同向梯形与矩形孔、岛和偏心圆孔生成法向螺旋。参见 [00:00.00～01:33.35](p0-e07at/index.html#E07AT-01)。 | Windows 核对两个孔、预览、回滚和重开。Abaqus 对照截面倾转、箭头和孔道，记录相切判据、着色及质心路径的差异。 |
 | 166 | 按 [E07AU 旋转壳](p0-e07au/verification.md) 用开放槽形截面生成 450° 旋转壳。参见 [00:00.00～00:51.45](p0-e07au/index.html#E07AU-01)。 | Windows 核对三个面组、预演、回退及重开。Abaqus 对照转向、轴向箭头、法向倾角和螺距上限，记录端点差异。 |
+| 167 | 按 [E07AV 面上旋转](p0-e07av/verification.md) 在板面完成加料、旋转切削和附加壳。参见 [00:00.00～01:33.65](p0-e07av/index.html#E07AV-01)。 | Windows 核对定向边、MCP 预演、增减体积和共享边。Abaqus 对照选面、构造线选择、箭头、内部边界和改角重建。 |
 
 ## 3　交付记录
 
@@ -209,4 +210,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～166 逐行复制 | | | | 待验 |
+| 01～167 逐行复制 | | | | 待验 |
