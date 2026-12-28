@@ -29,6 +29,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTabBar>
 #include <QTimer>
 #include <QTreeWidget>
@@ -329,10 +330,13 @@ void MainWindow::refresh_part_tree() {
       auto row = mirror(parent ? parent : unassigned, feature);
       if (parent) {
         if (data["suppressed"].toBool()) {
-          row->setForeground(0, QColor("#848484"));
-          row->setText(0, row->text(0) + (data["regeneration_failed"].toBool()
-                                              ? "  · 重建失败，已抑制"
-                                              : "  · 已抑制"));
+          const bool failed = data["regeneration_failed"].toBool();
+          // Keep the status visible even when the name fills a narrow tree.
+          row->setIcon(0, tree->style()->standardIcon(
+                              failed ? QStyle::SP_MessageBoxWarning : QStyle::SP_MediaPause));
+          row->setForeground(0, QColor(failed ? "#a4480d" : "#727272"));
+          row->setText(0, row->text(0) +
+                              (failed ? "  · 重建失败，已抑制" : "  · 已抑制"));
         } else if (data["pending"].toBool()) {
           row->setText(0, row->text(0) + "  · 待重新生成");
           row->setForeground(0, QColor("#b54b19"));
@@ -353,8 +357,20 @@ void MainWindow::refresh_part_tree() {
       if (!data.value("parent_feature").toString().isEmpty())
         parents.prepend(data.value("parent_feature").toString());
       auto dependency = parents.join("、");
+      QStringList details;
+      if (!row->toolTip(0).isEmpty())
+        details << row->toolTip(0);
       if (!dependency.isEmpty())
-        row->setToolTip(0, row->toolTip(0) + "\n父特征 · " + dependency);
+        details << "父特征 · " + dependency;
+      if (data["suppressed"].toBool() && !data["regeneration_failed"].toBool())
+        details << "已抑制 · 重新生成时保持抑制，可通过右键菜单恢复";
+      if (data["regeneration_failed"].toBool()) {
+        if (!data["regeneration_error"].toString().isEmpty())
+          details << data["regeneration_error"].toString();
+        details << "修正原因后重新生成，将自动尝试恢复此特征";
+      }
+      if (!details.empty())
+        row->setToolTip(0, details.join('\n'));
     }
     unassigned->setText(0, "待关联特征");
     unassigned->setHidden(!unassigned->childCount());

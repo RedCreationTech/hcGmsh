@@ -193,6 +193,10 @@ int main(int argc, char** argv) {
       if (QString(tool) == "cae_sketch_edit") {
         CHECK(fields.contains("sketch_id") && !fields.contains("depth"));
         const auto props = item.toObject()["inputSchema"].toObject()["properties"].toObject();
+        const auto keep = props["keep_changes_for"].toObject();
+        CHECK(!fields.contains("keep_changes_for") && keep["type"] == "array" &&
+              keep["items"].toObject()["type"] == "string" &&
+              keep["uniqueItems"].toBool() && keep["minItems"] == 1);
         CHECK(props["regenerate"].toObject()["type"] == "boolean" && !fields.contains("regenerate"));
         CHECK(props.contains("dry_run") && props["operations"].toObject()["maxItems"] == 64);
       }

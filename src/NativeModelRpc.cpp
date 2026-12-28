@@ -128,6 +128,18 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
   const bool regenerate = editSketch && params["regenerate"].toBool();
   if (editSketch && params.contains("regenerate") && !params["regenerate"].isBool())
     return failure("INVALID_FIELD", "regenerate 须为布尔值", "regenerate");
+  QStringList keepChanges;
+  if (editSketch && params.contains("keep_changes_for")) {
+    const auto ids = params["keep_changes_for"].toArray();
+    if (!regenerate || ids.empty())
+      return failure("INVALID_FIELD", "保留更改需要重建和完整的特征编号列表", "keep_changes_for");
+    for (const auto &value : ids) {
+      const auto id = value.toString();
+      if (id.trimmed().isEmpty() || keepChanges.contains(id))
+        return failure("INVALID_FIELD", "特征编号须为非空且不重复的字符串", "keep_changes_for");
+      keepChanges << id;
+    }
+  }
   if (request.isEmpty() || request.size() > 128 || !revision.isDouble() ||
       revision.toInteger(-1) < 0 ||
       ((method == "cae_model_apply" || editSketch) && operations.isEmpty()) ||
@@ -143,7 +155,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"name", "sketch_id", "entities", "dry_run"}.contains(
                 key)) &&
           !(editSketch &&
-            QStringList{"sketch_id", "operations", "dry_run", "regenerate"}.contains(key)) &&
+            QStringList{"sketch_id", "operations", "dry_run", "regenerate", "keep_changes_for"}.contains(key)) &&
           !(method == "cae_part_extrude" &&
             QStringList{"name", "sketch_id", "depth"}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
@@ -321,7 +333,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         if (!regenerate_sketch_)
           return failure("GUI_REQUIRED");
         const bool preview = params["dry_run"].toBool();
-        const auto rebuilt = regenerate_sketch_(linked, draft, preview);
+        const auto rebuilt = regenerate_sketch_(linked, draft, preview, keepChanges);
         if (!rebuilt["ok"].toBool())
           return rebuilt;
         result["regeneration"] = rebuilt["regeneration"];

@@ -22331,6 +22331,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_sketch_contract", [this]() { run_native_prism_contract(NativeTour::Sketch); }, this});
   steps.append({"native_sketch_edit_contract", [this]() { run_native_prism_contract(NativeTour::SketchEdit); }, this});
   steps.append({"native_sketch_rebuild_contract", [this]() { run_native_prism_contract(NativeTour::SketchRebuild); }, this});
+  steps.append({"native_sketch_keep_contract", [this]() { run_native_prism_contract(NativeTour::SketchKeep); }, this});
   steps.append({"native_prism_contract", [this]() { run_native_prism_contract(NativeTour::Prism); }, this});
   steps.append({"native_model_session_contract",
                 [this]() { run_native_model_session_contract(); }, this});

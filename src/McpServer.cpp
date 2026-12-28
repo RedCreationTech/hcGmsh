@@ -886,6 +886,11 @@ QJsonObject McpServer::handle_tools_list() {
   const auto requiredEdit = target.keys() + QStringList{"operations"};
   target.insert("dry_run", prop_bool("仅预演求解，不写回草图"));
   target.insert("regenerate", prop_bool("已关联草图须显式传 true，按历史重建全部引用部件。配合 dry_run 预验影响范围、体积和后继特征，失败不提交。"));
+  target.insert("keep_changes_for", QJsonObject{
+      {"type", "array"}, {"items", QJsonObject{{"type", "string"}, {"minLength", 1}}},
+      {"minItems", 1}, {"uniqueItems", true},
+      {"description", "仅用于 regenerate=true。先核对失败回执中的 required_suppression_ids，"
+                      "若要保留更改，传入完全相同的特征编号集合。先预演。修正时省略该字段自动恢复。"}});
   const QJsonObject editStep{
       {"type", "object"}, {"additionalProperties", false}, {"required", QJsonArray{"op"}},
       {"properties", QJsonObject{
@@ -905,7 +910,7 @@ QJsonObject McpServer::handle_tools_list() {
   target.insert("operations", QJsonObject{{"type", "array"}, {"items", editStep}, {"minItems", 1}, {"maxItems", 64}});
   tools.append(make_tool_def("cae_sketch_edit",
       "按 object_id 用 cae_model_read 读 sketch 中的编号。对同一草图按顺序替换无约束的同类单个图元、添加或移除约束、修改驱动尺寸、切换参考尺寸。"
-      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，失败整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件和特征。",
+      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件和特征。",
       target, requiredEdit));
 
   QJsonObject res;

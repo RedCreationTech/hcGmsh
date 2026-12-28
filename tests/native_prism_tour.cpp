@@ -11,6 +11,11 @@
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QMouseEvent>
+#include <QMessageBox>
+#ifdef GMP_ENABLE_VTK_VIEWER
+#include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkRenderer.h>
+#endif
 #include <QLabel>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -95,7 +100,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -144,7 +149,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           found = true;
       check(found, "missing MCP tool " + name);
     }
-    if (mode == NativeTour::SketchRebuild) {
+    if (mode == NativeTour::SketchRebuild || mode == NativeTour::SketchKeep) {
       const QString edit = "cae_sketch_edit";
       QFile input(":/examples/mcp/shared.json");
       check(input.open(QIODevice::ReadOnly), "missing shared example");
@@ -176,12 +181,12 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       }
       check(parts.size() == 2 && parts[0] != parts[1], "missing shared parts");
       step("共用一张草图，向上拉伸五毫米，向下拉伸三毫米");
-      auto click = [&](QWidget *widget, QPoint p) {
+      auto click = [&](QWidget *widget, QPoint p, Qt::MouseButton b = Qt::LeftButton) {
         const auto global = widget->mapToGlobal(p);
         pointer = mapFromGlobal(global);
         for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-          QMouseEvent e(type, p, global, Qt::LeftButton,
-                        type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+          QMouseEvent e(type, p, global, b,
+                        type == QEvent::MouseButtonPress ? b : Qt::NoButton,
                         Qt::NoModifier);
           QApplication::sendEvent(widget, &e);
         }
@@ -224,6 +229,208 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
                                 QDir(QFileInfo(project_path_).dir().filePath("features"))
                                     .entryList(QDir::Files))}};
       };
+      if (mode == NativeTour::SketchKeep) {
+#ifdef GMP_ENABLE_VTK_VIEWER
+        auto more = [&](int x, int index) {
+          button("cellPartition");
+          auto methods = findChild<QListWidget *>("partitionMethods");
+          check(methods && methods->isVisible() && methods->item(0), "second partition");
+          click(methods->viewport(), methods->visualItemRect(methods->item(0)).center());
+          auto surface = viewer_->findChild<QWidget *>("sketchSurface");
+          check(surface, "missing cell selection surface");
+          auto renderer = viewer_->renderer_;
+          renderer->SetWorldPoint(x, 0, -1.5, 1);
+          renderer->WorldToDisplay();
+          auto point = renderer->GetDisplayPoint();
+          auto size = viewer_->render_window_->GetSize();
+          const QPoint pos(qRound(point[0] * surface->width() / size[0]),
+                           qRound((size[1] - 1 - point[1]) * surface->height() / size[1]));
+          click(surface, pos);
+          hold(390);
+          click(surface, pos, Qt::MiddleButton);
+          button("suggestPlane");
+          hold(550);
+          button("createPartition");
+          auto child = find_root_item("Features")->child(index);
+          check(child, "missing child " + QString::number(index));
+          features << model_tree_adapter_->id_for_item(child).toString();
+          check(params(features.last())["parent_feature"] == readObject(features[index-1])["name"],
+                "missing parent");
+        };
+        more(-25, 3);
+        more(25, 4);
+        check(params(parts.last())["cell_groups"].toString().split(' ').size() == 4,
+              "expected four cells");
+        step("依次切分左右体域，下板得到四个体域和三级切分历史");
+        auto rowFor = [&](const QString &key) {
+          for (QTreeWidgetItemIterator it(part_tree_); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole).toString() == key)
+              return *it;
+          return static_cast<QTreeWidgetItem *>(nullptr);
+        };
+        auto showTree = [&] {
+          model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(core::ObjectId(parts.last())));
+          module_tabs_->setCurrentIndex(1);
+          part_tree_->expandAll();
+          if (auto row = rowFor(features[3]))
+            part_tree_->scrollToItem(row);
+          flush();
+        };
+        showTree();
+        auto manual = model_tree_adapter_->item_for_id(core::ObjectId(features.last()));
+        check(manual && rowFor(features.last()), "missing manual feature");
+        part_tree_->setCurrentItem(rowFor(features.last()));
+        QTimer accept;
+        accept.setSingleShot(true);
+        connect(&accept, &QTimer::timeout, this, [&] {
+          if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            box->button(QMessageBox::Yes)->click();
+        });
+        accept.start(filming ? 950 : 60);
+        feature_action_(manual, "suppress");
+        showTree();
+        auto checkManual = [&] {
+          auto d = params(features.last());
+          check(d["suppressed"].toBool() && !d["regeneration_failed"].toBool(),
+                "manual suppression lost");
+        };
+        checkManual();
+        auto groups = [&] {
+          auto values = params(parts.last())["cell_groups"].toString().split(' ', Qt::SkipEmptyParts);
+          values.sort();
+          return values;
+        };
+        auto original = groups();
+        check(original.size() == 3 && save_project(project_path_), "manual suppression");
+        step("手工抑制最后一道切分，下板保留三个体域");
+        const auto before = snapshot();
+        auto miss = request("miss");
+        auto error = write(edit, miss, "REGENERATION_FAILED");
+        const QJsonArray ids{features[2], features[3]};
+        check(error["failed_feature_id"] == features[2] &&
+                  error["required_suppression_ids"].toArray() == ids && snapshot() == before,
+              "wrong failure impact " + QString::fromUtf8(QJsonDocument(error).toJson()));
+        step("移出原切面，默认撤销，两项受影响的特征由回执列出");
+        auto keep = miss;
+        keep["keep_changes_for"] = QJsonArray{features[2]};
+        auto incomplete = write(edit, keep, "REGENERATION_FAILED");
+        check(incomplete["required_suppression_ids"].toArray() == ids, "missing dependent");
+        keep["keep_changes_for"] = QJsonArray{features[2], features[2]};
+        write(edit, keep, "INVALID_FIELD");
+        keep["keep_changes_for"] = QJsonArray{features[2], features[3], features[4]};
+        write(edit, keep, "SUPPRESSION_MISMATCH");
+        keep["keep_changes_for"] = ids;
+        keep["regenerate"] = false;
+        write(edit, keep, "INVALID_FIELD");
+        keep["regenerate"] = true;
+        auto open = keep;
+        open["operations"] = QJsonArray{data["miss"].toArray().first()};
+        auto baseError = write(edit, open, "REGENERATION_FAILED");
+        check(!baseError.contains("required_suppression_ids") && snapshot() == before,
+              "base suppression or changed source");
+        step("拒绝漏选、重复或多选，基本特征失败时仍整批撤销");
+        auto receipt = [&](const QJsonObject &result, bool resumed) {
+          const auto reports = result["regeneration"].toArray();
+          check(reports.size() == 2, "missing reports");
+          const auto upper = reports.first().toObject(), lower = reports.last().toObject();
+          const auto expected = resumed ? QJsonArray{features[1], features[2], features[3]}
+                                        : QJsonArray{features[1]};
+          auto failures = lower["failures"].toArray();
+          check(upper["part_id"] == parts.first() && lower["part_id"] == parts.last() &&
+                    upper["suppressed_feature_ids"].toArray().empty() &&
+                    lower["feature_ids"].toArray() == expected &&
+                    lower["suppressed_feature_ids"].toArray() == (resumed ? QJsonArray{} : ids) &&
+                    lower["resumed_feature_ids"].toArray() == (resumed ? ids : QJsonArray{}) &&
+                    lower["cells"] == (resumed ? 3 : 1) &&
+                    (resumed ? failures.empty() && lower["shared_interfaces"].toInt() >= 2
+                             : failures.size() == 1 && failures.first().toObject()["feature_id"] == features[2]),
+                "wrong active or suppressed history");
+        };
+        keep["dry_run"] = true;
+        receipt(write(edit, keep), false);
+        check(snapshot() == before, "keep preview leaked");
+        step("预演保留更改，核对首道切分与子项，原模型仍为三个体域");
+        const auto prior = revision();
+        keep["dry_run"] = false;
+        receipt(write(edit, keep), false);
+        check(revision() == prior + 1, "multiple revisions");
+        auto checkResult = [&](bool resumed) {
+          showTree();
+          checkManual();
+          const auto paused = rowFor(features[4]);
+          check(paused && !paused->icon(0).isNull() &&
+                    paused->toolTip(0).contains("保持抑制"), "manual suppression icon");
+          for (int i : {2, 3}) {
+            const auto d = params(features[i]);
+            const auto row = rowFor(features[i]);
+            check(d["suppressed"].toBool() == !resumed &&
+                      d["regeneration_failed"].toBool() == !resumed &&
+                      row && !row->icon(0).isNull() &&
+                      row->icon(0).pixmap(16, 16).toImage() != paused->icon(0).pixmap(16, 16).toImage() &&
+                      row->text(0).contains("重建失败") == !resumed &&
+                      row->toolTip(0).contains("自动尝试恢复") == !resumed &&
+                      d["regeneration_error"].toString().isEmpty() == resumed &&
+                      (resumed || row->toolTip(0).contains(d["regeneration_error"].toString())),
+                  "tree or suppression reason " + QString::number(i));
+          }
+          check(resumed ? groups() == original : groups().size() == 1, "cell groups");
+          for (int i = 0; i < 2; ++i) {
+            auto part = params(parts[i]);
+            auto active = params(features[i && resumed ? 3 : i]);
+            check(part["brep"] == active["brep"] && QFileInfo::exists(part["mesh"].toString()),
+                  "part tip or mesh");
+#ifdef GMP_ENABLE_GMSH_GUI
+            TopoDS_Shape body;
+            BRep_Builder b;
+            check(BRepTools::Read(body, part["brep"].toString().toUtf8().constData(), b), "body");
+            GProp_GProps props;
+            BRepGProp::VolumeProperties(body, props);
+            check(std::abs(props.Mass() - (resumed ? 110 : 120) * 50 * (i ? 3 : 5)) < 1e-5 &&
+                      std::abs(props.CentreOfMass().X() - (resumed ? 0. : 70.)) < 1e-5,
+                  "kept or restored geometry");
+#endif
+          }
+        };
+        checkResult(false);
+        qInfo("E07AG PASS keep: 2 automatic, 1 manual, centroid X=70, volumes 30000/18000");
+        step("保留偏移后的两块板，自动抑制两项，手工抑制项保持不变");
+        auto reopen = [&] {
+          check(save_project(project_path_) && load_project(project_path_), "reopen keep");
+          auto state = call("cae_session_get", {});
+          scope["session_id"] = state["session_id"];
+          scope["project_uuid"] = state["project_uuid"];
+          allow_model_writes_->setChecked(true);
+        };
+        reopen();
+        checkResult(false);
+        step("保存重开，核对失败原因、抑制状态和两块实体的重心");
+        const auto saved = snapshot();
+        auto recover = request("recover");
+        recover["keep_changes_for"] = ids;
+        auto extra = write(edit, recover, "SUPPRESSION_MISMATCH");
+        check(extra["required_suppression_ids"].toArray().empty() && snapshot() == saved,
+              "old permission unexpectedly accepted");
+        recover.remove("keep_changes_for");
+        recover["dry_run"] = true;
+        receipt(write(edit, recover), true);
+        check(snapshot() == saved, "resume preview leaked");
+        recover["dry_run"] = false;
+        receipt(write(edit, recover), true);
+        checkResult(true);
+        reopen();
+        checkResult(true);
+        step("轮廓居中后自动恢复前两项，手工抑制项不变，三体域编号保留");
+        allow_model_writes_->setChecked(false);
+        server.closeWriteChannel();
+        check(server.waitForFinished(), "MCP process exit");
+        qInfo("E07AG PASS MCP impact, exact consent, rollback, preview, one version, persistent failure reason, stale consent rejection");
+        qInfo("E07AG PASS resume: 3 original groups, 2 shared interfaces or more, centroid X=0, volumes 27500/16500, manual suppression intact, reopened");
+        qInfo("native_sketch_keep_contract PASS");
+        return;
+#else
+        check(false, "missing VTK");
+#endif
+      }
       check(save_project(project_path_), "save pre-edit state");
       const auto baseline = snapshot();
       auto args = request("widen");

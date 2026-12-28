@@ -79,7 +79,8 @@
 | A73 | P1 [独立草图](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-skestandalone.htm)与[拉伸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-prtconcextrude.htm) | 建立独立轮廓，检查闭合，指定深度，保存重开并进入草图编辑。 | [E07AD](p0-e07ad/verification.md) MCP 与桌面交接通过，双端待核 |
 | A74 | P1 [分析检查及高亮](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 筛选显示，保留分析总数，按高亮结果建集。 | [E04AF](p0-e04af/verification.md) 四种组合、独立尺寸警告和集合回选通过，双端判据待核 |
 | A75 | P1 [修改尺寸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-skeeditdimensions.htm) | 选标注、切换参考、应用、冲突提示、继续选取和中键退出。 | [E07AE](p0-e07ae/verification.md) 本机双孔板已验，参数管理器、方程和双端复核待补 |
-| A76 | P1 [重新生成部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 按历史重建，后继失败时撤销更改并保留原实体。 | [E07AF](p0-e07af/verification.md) 本机共享草图和切分失败回滚通过。MCP 保留更改与双端复核待补 |
+| A76 | P1 [重新生成部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 按历史重建，后继失败时撤销更改并保留原实体。 | [E07AF](p0-e07af/verification.md) 本机共享草图和切分失败回滚通过。MCP 保留更改见 A77，双端复核待补 |
+| A77 | P1 [保留更改](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 保留更改时抑制失效特征及后继，修正后自动恢复，保留人工选择。 | [E07AG](p0-e07ag/verification.md) 三级平面切分与重开通过。装配、多分支与双端对照待补 |
 
 ## 后续核验范围
 

@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw '请保留完整错误输出和构建编号' }
 Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 ```
 
-应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 50 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate）、基本拉伸 cae_part_extrude、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 [MCP 手册](MCP跨AI会话使用手册.md) 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。
+应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 50 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate 和数组 keep_changes_for）、基本拉伸 cae_part_extrude、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 [MCP 手册](MCP跨AI会话使用手册.md) 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。
 
 ## 可选复核　138 计算节点和三个历史作业
 
@@ -187,6 +187,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 149 | 将 [E04AF 两份网格](p0-e04af/verification.md) 分别导入两端。按 [00:00.00～00:43.85](p0-e04af/index.html#E04AF-01) 检查四种筛选及短边超限，保存并回选错误集。 | 记录导入时是否改变 407 连接顺序。Windows 检查四次分析总数为 1 错误、1 警告，高亮 2、1、0、1 个。记录 Abaqus 实际分析判定、消息区统计、集合成员与差异。 |
 | 150 | 用 [E07AE 双孔板](p0-e07ae/verification.md) 在 Windows 运行 MCP 示例，在 Abaqus 手工建立等效草图。按 [00:00.00～00:43.00](p0-e07ae/index.html#E07AE-01) 修改尺寸、应用、取消冲突、撤销再拉伸。 | 记录等半径联动、参考标注、冲突显示、连续选择和中键退出差异。两圆心间距 40 mm，最终 R8，实体体积约 22989.381 mm³。MCP 只在 GMP-ISE 端验证。 |
 | 151 | 用 [E07AF 共享矩形](p0-e07af/verification.md) 在 Windows 执行两次拉伸、下板切分、加宽、移出切面与恢复。在 Abaqus 手工复建等效下板，用 X = 0 固定基准面切分。参见 [00:00.00～00:46.90](p0-e07af/index.html#E07AF-01)。 | Windows 检查 regenerate 布尔参数和预演不落盘，切分失败后体积保持 30000、18000 mm³，修复重开为 27500、16500 mm³。Abaqus 记录 Regenerate、Undo Changes 和 Keep Changes 行为差异。 |
+| 152 | 按 [E07AG 三级切分](p0-e07ag/verification.md) 手工抑制末项，令第一切面失效，检查撤销与保留更改。参见 [00:00.00～00:53.55](p0-e07ag/index.html#E07AG-01)。 | Windows 核对 keep_changes_for 数组、抑制范围与失败原因。Abaqus 对照 Keep Changes 后恢复前两项、末项保持手工抑制及重开状态。 |
 
 ## 3　交付记录
 
@@ -194,4 +195,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～151 逐行复制 | | | | 待验 |
+| 01～152 逐行复制 | | | | 待验 |

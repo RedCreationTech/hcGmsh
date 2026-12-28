@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AF · 50 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AG · 50 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -284,7 +284,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 ### 修改已经拉伸的草图，并重建引用它的部件
 
-E07AF 保持 50 项工具。先在 `tools/list` 中确认 `cae_sketch_edit.inputSchema.properties.regenerate` 是布尔字段。只看工具数量无法区分 E07AE 和 E07AF。请同时升级桌面和 MCP 程序。
+E07AF 保持 50 项工具。先在 `tools/list` 中确认 `cae_sketch_edit.inputSchema.properties.regenerate` 是布尔字段。只看工具数量无法区分 E07AE 及之后的版本。请同时升级桌面和 MCP 程序。
 
 **给 AI 的指令示例**
 
@@ -309,9 +309,35 @@ E07AF 保持 50 项工具。先在 `tools/list` 中确认 `cae_sketch_edit.input
 
 3. 检查 `regeneration` 数组每项中的 `part_id`、`name`、按重建顺序排列的 `feature_ids`、`volume`（mm³）、`cells` 和 `shared_interfaces`。本例 Upper 一项特征、体积 30000，Lower 两项特征、体积 18000，两个体域之间有共节点界面。检查 `invalidated` 中需要重新检查的对象。预演会临时构造几何和网格，完成后清理，模型版本保持不变。
 4. 如果预演后的项目、版本和影响范围都符合预期，保留 `regenerate:true`，令 `dry_run:false`，换新请求号并使用原先核对的版本提交。所有关联部件合并为一次修改。按原编号读回，并按需保存。超时只可用相同参数及请求号核对重放，勿直接用新号再次提交。
-5. `SKETCH_IN_USE` 表示未显式同意重建，`SKETCH_NOT_LINKED` 表示选中的草图没有关联部件。`REGENERATION_FAILED` 应检查 `failed_feature_id`、`failed_feature` 及 `error`。失败或收到 `REGENERATION_CANCELLED` 时保留原模型。若体域无法唯一匹配、存在待处理历史或直接引用特征被抑制，先在桌面核对。MCP 未开放失败后保留更改并抑制后继的选项。
+5. `SKETCH_IN_USE` 表示未显式同意重建，`SKETCH_NOT_LINKED` 表示选中的草图没有关联部件。`REGENERATION_FAILED` 应检查 `failed_feature_id`、`failed_feature` 及 `error`。失败或收到 `REGENERATION_CANCELLED` 时保留原模型。若体域无法唯一匹配、存在待处理历史或直接引用特征被手工抑制，先在桌面核对。受支持的失败情形可以按下一节保留更改。
 
 [12 步实录](p0-e07af/index.html) · [复测和边界](p0-e07af/verification.md) · [自测回执](p0-e07af/checks.txt)。已验证共享矩形、两次实体拉伸与中面切分。通过 `cae_sketch_draw` 向关联草图追加图元仍受保护。
+
+### 失败后保留更改，修正时自动恢复
+
+E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工具，核对 `inputSchema.properties.keep_changes_for` 为字符串数组。默认整批撤销。需要保留更改时，必须明确指定失败特征及受影响后继的编号。
+
+**给 AI 的指令示例**
+
+> 在工程副本里把 Shared 矩形的 X 范围改到 10～130 mm，保持高度和厚度。预演后检查失败原因。如果只有下板第一道切分和依赖它的第二道切分受影响，允许保留新轮廓并抑制这两项。不要改变我之前手工抑制的第三项。先确认预演结果再提交。保存重开后把轮廓恢复至 X = −55～55 mm，确认前两项自动恢复，第三项仍然抑制。
+
+1. 按[复测手册](p0-e07ag/verification.md)建立两板和三次切分。使用[共享样例](p0-e07af/shared.json)的 `miss` 作为 `operations`。传入四个公共字段、草图编号、`regenerate:true` 和 `dry_run:true`。首次请求省略 `keep_changes_for`，失败时检查 `failed_feature_id`、`error` 和 `required_suppression_ids`。
+2. 用 `cae_model_read` 逐个核对这些编号的名称、父项、所属部件和现有抑制状态。未获授权、原因不明确或回执没有列出可抑制项时，保留原工程并报告原因。不得自行把全部特征填入列表。
+3. 若用户要求保留这一组更改，使用相同操作、相同已核对版本和新请求号，将下面三个字段合入编辑请求。实际编号取自失败回执。若发现其他分支失败，按新回执重新核对完整范围。
+
+```json
+{
+  "regenerate": true,
+  "dry_run": true,
+  "keep_changes_for": ["第一道切分的实际编号", "第二道切分的实际编号"]
+}
+```
+
+4. 核对 `regeneration` 内各部件的 `failures`（直接失败项和原因）、`suppressed_feature_ids`（本次保留更改所需抑制的项）和 `feature_ids`（实际重建项）。核实预演未改变工程，用新号改为 `dry_run:false` 提交。已手工抑制的特征应留在原状态。可在模型树悬停查看原因，也可按编号读取 `params.regeneration_error`。
+5. 修复时省略 `keep_changes_for`，改用 `recover` 数组并保持 `regenerate:true`，先预演再提交。检查 `resumed_feature_ids`、原体域名、体积与网格，确认原有手工抑制项不在自动恢复列表。
+6. 重复编号、空数组或关闭重建时仍传该列表会返回 `INVALID_FIELD`。缺少应抑制的编号会返回 `REGENERATION_FAILED`，多选或沿用过期列表会返回 `SUPPRESSION_MISMATCH`。基本特征失败、取消、保存几何文件失败或网格生成失败仍然撤销，不能用此参数绕过。
+
+[保留更改与自动恢复实录](p0-e07ag/index.html) · [定向测试回执](p0-e07ag/checks.txt)
 
 **为什么此前会要求 Gmsh**
 

@@ -91,6 +91,15 @@ void require(bool valid, QString msg) {
   if (!valid)
     throw std::runtime_error(msg.toStdString());
 }
+// Only a failed geometric dependency can be suppressed. An I/O, meshing,
+// session, cancellation or transaction error must always abort the batch.
+struct FeatureFailure : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+void requireFeature(bool valid, const QString &msg) {
+  if (!valid)
+    throw FeatureFailure(msg.toStdString());
+}
 QList<Row *> rows(Row *root) {
   QList<Row *> out;
   for (int i = 0; root && i < root->childCount(); ++i)
@@ -976,7 +985,11 @@ class PartOperations final : public QWidget {
     const SketchDocument *edited = nullptr;
     Row *linkedSketch = nullptr;
     const SketchDocument *linkedDraft = nullptr;
-    QJsonArray parts, featureIds;
+    QJsonArray parts, featureIds, suppressed, resumed, failures;
+    QSet<QString> allowed, required;
+    QStringList suppressionOrder;
+    QHash<Row *, QString> failureReasons;
+    bool recoverable = false, mismatched = false;
     int featureCount = 0;
     QStringList invalidated;
     bool stageOnly = false, preview = false, validated = false;
@@ -1335,7 +1348,7 @@ class PartOperations final : public QWidget {
         auto previous = dataOf(replay->target);
         oldKeys = oldPartitionKeys(previous);
         oldGroups = tokens(previous["cell_groups"].toString());
-        require(keys.size() == oldKeys.size() &&
+        requireFeature(keys.size() == oldKeys.size() &&
                     oldKeys.size() == oldGroups.size(),
                 "切分拓扑改变，请复核原体域");
       }
@@ -1344,11 +1357,11 @@ class PartOperations final : public QWidget {
       if (shell())
         require(std::abs(before - after) < 1e-6, "壳拉伸不能更改实体体积");
       else if (operation == "SolidExtrude")
-        require(after > before + 1e-8, "未增加实体体积，请检查轮廓与方向");
+        requireFeature(after > before + 1e-8, "未增加实体体积，请检查轮廓与方向");
       else
-        require(after < before - 1e-8, "未移除材料，请检查轮廓与方向");
+        requireFeature(after < before - 1e-8, "未移除材料，请检查轮廓与方向");
     } else if (partitioning)
-      require((lowerDimension() ? map.Extent() == solids.Extent()
+      requireFeature((lowerDimension() ? map.Extent() == solids.Extent()
                                 : map.Extent() > solids.Extent()) &&
                   std::abs(after - before) < before * 1e-7,
               "切面未穿过目标体，或体积不守恒");
@@ -1432,7 +1445,7 @@ class PartOperations final : public QWidget {
         auto key = keys[i];
         if (replay) {
           int index = oldKeys.indexOf(key);
-          require(index >= 0, "无法确认原体域，请检查切面");
+          requireFeature(index >= 0, "无法确认原体域，请检查切面");
           name = oldGroups[index];
         } else if (parentGroups().contains(key))
           name = key;
@@ -1644,8 +1657,15 @@ class PartOperations final : public QWidget {
     geo.remove("distance");
     edits << patch(r, geo);
     if (replay && replay->linkedSketch) {
+      if (!replay->stageOnly && replay->required != replay->allowed) {
+        replay->mismatched = true;
+        require(false, "实际需要抑制的特征与请求不一致，请重新预演");
+      }
       replay->parts.append(QJsonObject{
           {"part_id", keyOf(r)}, {"name", r->text(0)},
+          {"suppressed_feature_ids", replay->suppressed},
+          {"resumed_feature_ids", replay->resumed},
+          {"failures", replay->failures},
           {"feature_ids", replay->featureIds}, {"volume", after},
           {"cells", map.Extent()}, {"shared_interfaces", interfaces}});
       if (replay->stageOnly) {
@@ -2051,7 +2071,7 @@ class PartOperations final : public QWidget {
       }
       if (subtract()) {
         BRepAlgoAPI_Common overlap(stock, piece);
-        require(overlap.IsDone() && mass(overlap.Shape()) > 1e-9,
+        requireFeature(overlap.IsDone() && mass(overlap.Shape()) > 1e-9,
                 QString("轮廓 %1 未穿过实体，请翻向或重画").arg(index));
       }
       pieces << piece;
@@ -2364,11 +2384,11 @@ class PartOperations final : public QWidget {
     readExtrusion(d);
     if (datum.isEmpty() && findSupport().IsNull()) {
       replay->broken = Replay::Support;
-      require(false, "草图的父面引用失效，请重新选择草图平面和方向");
+      requireFeature(false, "草图的父面引用失效，请重新选择草图平面和方向");
     }
     if (!referenceEdge.empty() && findReferenceEdge().IsNull()) {
       replay->broken = Replay::Direction;
-      require(false, "定向边失效，请重选支承面及定向边或参考轴");
+      requireFeature(false, "定向边失效，请重选支承面及定向边或参考轴");
     }
     auto sketch = byName("Sketches", d["sketch"].toString());
     require(sketch, "加工草图已丢失");
@@ -2454,21 +2474,31 @@ class PartOperations final : public QWidget {
       if ((action == "edit" || action == "regenerate") && autoSuppressed &&
           (!i || parentsReady(d, enabled)))
         disabled = false;
-      if ((action == "suppress" || action == "keep") &&
-          plan.affected.contains(f))
+      const bool keep = (action == "keep" || plan.linkedSketch) &&
+                        plan.affected.contains(f);
+      if (keep || (action == "suppress" && plan.affected.contains(f)))
         disabled = true;
       if ((action == "resume" && plan.affected.contains(f)) || action == "all")
         disabled = false;
       require(i || !disabled, "不能抑制基本特征");
       // Explicitly suppressed siblings remain suppressed after a repair.
-      const bool failedNow = action == "keep" && plan.affected.contains(f) &&
-                             !d["suppressed"].toBool();
+      const bool failedNow = keep && !d["suppressed"].toBool();
+      if (plan.linkedSketch) {
+        if (keep && (failedNow || autoSuppressed))
+          plan.suppressed.append(keyOf(f));
+        if (autoSuppressed && !disabled)
+          plan.resumed.append(keyOf(f));
+      }
       const bool retryLater =
           disabled && (failedNow || autoSuppressed) &&
           !(action == "suppress" && plan.affected.contains(f));
-      if (disabled != d["suppressed"].toBool() || autoSuppressed != retryLater)
-        plan.edits << patch(
-            f, {{"suppressed", disabled}, {"regeneration_failed", retryLater}});
+      if (disabled != d["suppressed"].toBool() || autoSuppressed != retryLater ||
+          plan.failureReasons.contains(f)) {
+        QVariantMap status{{"suppressed", disabled}, {"regeneration_failed", retryLater}};
+        if (plan.failureReasons.contains(f) || (!retryLater && d.contains("regeneration_error")))
+          status["regeneration_error"] = plan.failureReasons.value(f);
+        plan.edits << patch(f, status);
+      }
       if (disabled)
         continue;
       require(!i || parentsReady(d, enabled), "请先恢复父特征");
@@ -2584,7 +2614,7 @@ class PartOperations final : public QWidget {
           } else
             for (const auto &name : targets) {
               int index = plan.parentGroups.indexOf(name);
-              require(index >= 0, "切分目标体失效，请重新选择");
+              requireFeature(index >= 0, "切分目标体失效，请重新选择");
               selected.insert(index + 1);
             }
         }
@@ -2592,11 +2622,69 @@ class PartOperations final : public QWidget {
       }
     }
   }
+  // Retry just this part with the failed branch disabled. Earlier parts
+  // remain staged. The final commit checks the exact suppression set across
+  // all parts, so permission for a previous failure cannot hide a new one.
+  void replayLinkedHistory(const QList<Row *> &chain, Replay &plan) {
+    const auto editCount = plan.edits.size();
+    const auto fileCount = plan.files.size();
+    const auto featureCount = plan.featureCount;
+    plan.affected.clear();
+    plan.failures = {};
+    for (;;) {
+      plan.featureCount = featureCount;
+      plan.parentGroups.clear();
+      plan.featureIds = {};
+      plan.suppressed = {};
+      plan.resumed = {};
+      plan.broken = Replay::None;
+      plan.target = chain.first();
+      try {
+        regenerate(chain.first(), "edit", {}, nullptr, plan);
+        return;
+      } catch (const FeatureFailure &error) {
+        checkReplay();
+        if (plan.target == chain.first() || !chain.contains(plan.target) ||
+            plan.affected.contains(plan.target))
+          throw;
+        const auto branch = relatives(chain, {plan.target});
+        plan.failures.append(QJsonObject{{"feature_id", keyOf(plan.target)},
+                                        {"name", plan.target->text(0)},
+                                        {"error", QString::fromUtf8(error.what())}});
+        for (auto f : chain) {
+          if (!branch.contains(f) || plan.affected.contains(f))
+            continue;
+          const auto fields = dataOf(f);
+          if (fields["suppressed"].toBool() &&
+              !fields["regeneration_failed"].toBool())
+            continue;
+          plan.failureReasons[f] = f == plan.target
+              ? QString::fromUtf8(error.what())
+              : QString("依赖的特征 %1 重建失败").arg(plan.target->text(0));
+          plan.required.insert(keyOf(f));
+          plan.suppressionOrder << keyOf(f);
+        }
+        if (!plan.allowed.contains(plan.required)) {
+          plan.recoverable = true;
+          throw;
+        }
+        plan.affected.unite(branch);
+        while (plan.files.size() > fileCount) {
+          const auto path = plan.files.last();
+          require(!QFileInfo::exists(path) || QFile::remove(path),
+                  "无法清理临时文件，已停止重建");
+          plan.files.removeLast();
+        }
+        plan.edits.resize(editCount);
+      }
+    }
+  }
+
   // A shared sketch is one edit. Stage every dependent history and publish
   // only once, with the final part's kernel model still current. The same
   // path validates a preview, including the model transaction and mesh.
   QJsonObject regenerateLinked(Row *sketch, const SketchDocument &draft,
-                               bool preview) {
+                               bool preview, const QStringList &keepChanges) {
     if (phase != Idle || replay || failed || failureDialog->isVisible() ||
         showingRelations || dialog)
       return {{"ok", false}, {"code", "EDITOR_BUSY"},
@@ -2606,6 +2694,7 @@ class PartOperations final : public QWidget {
     plan.revision = w->model_session_.revision();
     plan.linkedSketch = sketch;
     plan.linkedDraft = &draft;
+    plan.allowed = QSet<QString>(keepChanges.cbegin(), keepChanges.cend());
     plan.preview = preview;
     plan.edits << patch(sketch, {{"data", draft.to_yaml_string()}});
     ReplayProgress progress(w);
@@ -2642,7 +2731,9 @@ class PartOperations final : public QWidget {
         require(r, "引用草图的特征缺少对应部件");
         if (!parts.contains(r))
           parts << r;
-        require(!dataOf(f)["suppressed"].toBool(), "请先恢复直接引用该草图的特征");
+        require(!dataOf(f)["suppressed"].toBool() ||
+                    dataOf(f)["regeneration_failed"].toBool(),
+                "请先恢复手工抑制且直接引用该草图的特征");
       }
       for (auto r : rows(root("Parts")))
         require(!uses(r) || parts.contains(r), "部件引用草图但没有对应的特征");
@@ -2654,8 +2745,7 @@ class PartOperations final : public QWidget {
         for (auto f : chain) {
           plan.target = f;
           auto data = dataOf(f);
-          require(!data["pending"].toBool() && !data["regeneration_failed"].toBool(),
-                  "请先在桌面处理待更新或失败的特征");
+          require(!data["pending"].toBool(), "请先在桌面处理待更新的特征");
           if (uses(f)) {
             const bool base = f == chain.first() &&
                               (data["sketch"] == name ||
@@ -2665,18 +2755,17 @@ class PartOperations final : public QWidget {
                     "该关联特征不支持草图重建");
           }
         }
-        plan.parentGroups.clear();
         plan.stageOnly = r != parts.last();
-        plan.featureIds = {};
-        plan.target = chain.first();
-        regenerate(chain.first(), "edit", {}, nullptr, plan);
+        replayLinkedHistory(chain, plan);
       }
     });
     if (plan.committed || plan.validated) {
       const auto summary = QString("%1 %2 个关联部件，%3 个特征")
                                .arg(preview ? "已预演重建" : "已重新生成")
                                .arg(plan.parts.size()).arg(plan.featureCount);
-      say(summary);
+      say(plan.required.isEmpty()
+              ? summary
+              : summary + QString(" · 保留更改，抑制 %1 项").arg(plan.required.size()));
       return {{"ok", true}, {"regeneration", plan.parts},
               {"invalidated", QJsonArray::fromStringList(plan.invalidated)}};
     }
@@ -2684,7 +2773,14 @@ class PartOperations final : public QWidget {
                       {"code", plan.cancelled ? "REGENERATION_CANCELLED"
                                               : "REGENERATION_FAILED"},
                       {"error", hint->text()}};
-    if (plan.session == w->model_session_.session_id() &&
+    if (plan.mismatched) {
+      error["code"] = "SUPPRESSION_MISMATCH";
+      error["field"] = "keep_changes_for";
+    }
+    if (plan.recoverable || plan.mismatched)
+      error["required_suppression_ids"] =
+          QJsonArray::fromStringList(plan.suppressionOrder);
+    if (!plan.mismatched && plan.session == w->model_session_.session_id() &&
         plan.revision == w->model_session_.revision() && plan.target) {
       error["failed_feature_id"] = keyOf(plan.target);
       error["failed_feature"] = plan.target->text(0);
@@ -6539,8 +6635,9 @@ public:
         w->feature_action_(f, "edit");
     });
     notice->hide();
-    w->regenerate_sketch_ = [this](Row *sketch, const SketchDocument &doc, bool preview) {
-      return regenerateLinked(sketch, doc, preview);
+    w->regenerate_sketch_ = [this](Row *sketch, const SketchDocument &doc, bool preview,
+                                   const QStringList &keepChanges) {
+      return regenerateLinked(sketch, doc, preview, keepChanges);
     };
     w->regenerate_part_ = [this](Row *f, const SketchDocument &doc,
                                  double distance) {

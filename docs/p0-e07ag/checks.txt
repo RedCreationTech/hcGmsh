@@ -1,0 +1,10 @@
+native_sketch_keep_contract
+E07AG PASS keep: 2 automatic, 1 manual, centroid X=70, volumes 30000/18000
+E07AG PASS MCP impact, exact consent, rollback, preview, one version, persistent failure reason, stale consent rejection
+E07AG PASS resume: 3 original groups, 2 shared interfaces or more, centroid X=0, volumes 27500/16500, manual suppression intact, reopened
+native_sketch_keep_contract PASS
+100% tests passed out of 1
+E07AG PASS stdio 2025-03-26 50 tools
+cae_sketch_draw ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'entities'] GUI_REQUIRED
+cae_part_extrude ['depth', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_sketch_edit ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'sketch_id', 'operations'] GUI_REQUIRED
