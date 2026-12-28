@@ -74,6 +74,7 @@
 | A68 | P1 [逐个确认候选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) | 透视下按特征边取前层、轮选投影重合和交叉边，核对原节点与插值位置。 | [E04AA 复测](p0-e04aa/verification.md) · 两条弧边、四层交叉、缩放复选和载荷输入通过。细分与像素范围为项目实现，双端待核 |
 | A69 | P1 [前方优先与位置筛选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picconcfiltersposition.htm) | 前层弧边只有部分可见，限制范围后轮选并核对原边节点。 | [E04AB 复测](p0-e04ab/verification.md) · 十二层、四层及近远裁剪通过。相机与裁剪参数由巡览设置，双端待核 |
 | A70 | P1 [验证部件与区域](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 整件中键完成，跨页签检查形状与尺寸，定位、创建集和回选。 | [E04AC 复测](p0-e04ac/verification.md) · 百万 QUAD4、全部文件编号和末页定位通过。单机计时，双端待核 |
+| A71 | P1 [验证实体网格](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnverifybtn.htm) | 选整个部件，组合长宽比和最短边，定位内部单元并保存超限集。 | [E04AD 复测](p0-e04ad/verification.md) · 百万 HEX8 及变形单元定位通过，C3D8 文件已核对，双端实测待核 |
 
 ## 后续核验范围
 

@@ -170,6 +170,7 @@ VOLUMES = [
     ("p0-e04aa", "E04AA", "透视曲边与交叉", "前后两条弧边沿视线重合，另有两条斜边穿过下方交点。核对深度顺序和真实受力节点。"),
     ("p0-e04ab", "E04AB", "裁剪弧段与十二层轮选", "点击穿过相机平面的可见弧段，改变裁剪范围，核对十二层与四层候选、原边节点和集中力。"),
     ("p0-e04ac", "E04AC", "百万网格验证", "三列细长单元，联合条件高亮百万项，翻至末页定位七位编号，再回选三千项。"),
+    ("p0-e04ad", "E04AD", "百万体单元验证", "核对变形处最短边，定位内部单元，保存三万个细长单元并再次回选。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -284,6 +285,7 @@ def build():
                   ROOT / "tools/verify_e04_perspective.py", ROOT / "tests/fixtures/cae/e04-perspective.inp",
                   ROOT / "tools/verify_e04_clipping.py", ROOT / "tests/fixtures/cae/e04-clipping.inp",
                   ROOT / "tools/verify_e04_million.py",
+                  ROOT / "tools/verify_e04_bulk_hex.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

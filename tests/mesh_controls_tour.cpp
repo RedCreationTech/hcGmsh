@@ -21,7 +21,8 @@
 
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
-  const bool million = tour == MeshTour::Million;
+  const bool solid = tour == MeshTour::SolidMillion;
+  const bool million = solid || tour == MeshTour::Million;
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
   const bool splitRims = tour == MeshTour::SplitRims;
@@ -45,7 +46,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = million         ? "million"
+  QString stage = solid           ? "bulk_hex"
+                  : million       ? "million"
                   : splitRims     ? "split_rims"
                   : pinnedSweep   ? "pinned_sweep"
                   : pinnedSeeds   ? "pinned_seeds"
@@ -82,7 +84,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (million         ? "E04AC"
+      qInfo().noquote() << (solid           ? "E04AD"
+                            : million       ? "E04AC"
                             : splitRims     ? "E04V"
                             : pinnedSweep   ? "E04U"
                             : pinnedSeeds   ? "E04T"
@@ -127,7 +130,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       QApplication::sendEvent(x, &e);
     }
     if (million)
-      qInfo() << "E04AC click ms" << x->objectName() << timing.elapsed();
+      qInfo() << (solid ? "E04AD click ms" : "E04AC click ms")
+              << x->objectName() << timing.elapsed();
     wait();
   };
   auto button = [&](QString id) {
@@ -243,23 +247,42 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     QFile file(path);
     check(file.open(QIODevice::WriteOnly), "write million mesh");
     QTextStream out(&file);
-    out << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n1\n2 1 "
-           "\"Plate\"\n$EndPhysicalNames\n$Nodes\n1002001\n";
-    for (int j = 0; j <= 1000; ++j)
-      for (int i = 0; i <= 1000; ++i) {
-        int x = i + 15 * ((i > 0) + (i > 499) + (i > 999));
-        out << 1 + 1001 * j + i << " " << x << " " << j << " 0\n";
-      }
+    const int side = solid ? 100 : 1000, layers = solid ? 100 : 1;
+    const int stride = side + 1, plane = stride * stride;
+    const int nodeCount = plane * (solid ? layers + 1 : 1);
+    out << "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n1\n"
+        << (solid ? "3 1 \"Block\"" : "2 1 \"Plate\"")
+        << "\n$EndPhysicalNames\n$Nodes\n"
+        << nodeCount << "\n";
+    for (int k = 0; k <= (solid ? layers : 0); ++k)
+      for (int j = 0; j <= side; ++j)
+        for (int i = 0; i <= side; ++i) {
+          double x = i + 15 * ((i > 0) + (i >= side / 2) + (i >= side));
+          // Bend eight interior bricks without changing the three long bands.
+          if (solid && i == 25 && j == 50 && k == 50)
+            x += .125;
+          out << 1 + plane * k + stride * j + i << " " << x << " " << j << " "
+              << k << "\n";
+        }
     out << "$EndNodes\n$Elements\n1000000\n";
     QStringList expected;
-    for (int j = 0; j < 1000; ++j)
-      for (int i = 0; i < 1000; ++i) {
-        int n = 1 + 1001 * j + i, tag = 38 + 1000 * j + i;
-        out << tag << " 3 2 1 1 " << n << " " << n + 1 << " " << n + 1002 << " "
-            << n + 1001 << "\n";
-        if (i == 0 || i == 499 || i == 999)
-          expected << QString::number(tag);
-      }
+    for (int k = 0; k < layers; ++k)
+      for (int j = 0; j < side; ++j)
+        for (int i = 0; i < side; ++i) {
+          const int n = 1 + plane * k + stride * j + i,
+                    tag = 38 + (k * side + j) * side + i;
+          out << tag << (solid ? " 5 2 1 1" : " 3 2 1 1");
+          for (int layer = 0; layer <= (solid ? 1 : 0); ++layer) {
+            const int a = n + plane * layer;
+            out << " " << a << " " << a + 1 << " " << a + stride + 1 << " "
+                << a + stride;
+          }
+          out << "\n";
+          if (i == 0 || i == side / 2 - 1 || i == side - 1)
+            expected << QString::number(tag);
+        }
+    const int flagged = solid ? 30000 : 3000;
+    check(expected.size() == flagged, "expected slab labels");
     out << "$EndElements\n";
     out.flush();
     check(out.status() == QTextStream::Ok, "write mesh");
@@ -274,25 +297,48 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     viewer_->set_mesh_file(path);
     check(viewer_->mesh_grid_ &&
               viewer_->mesh_grid_->GetNumberOfCells() == 1000000 &&
-              viewer_->mesh_grid_->GetNumberOfPoints() == 1002001,
+              viewer_->mesh_grid_->GetNumberOfPoints() == nodeCount &&
+              viewer_->mesh_grid_->GetCellType(0) ==
+                  (solid ? VTK_HEXAHEDRON : VTK_QUAD),
           "million grid");
     auto camera = viewer_->renderer_->GetActiveCamera();
     camera->ParallelProjectionOn();
-    camera->SetPosition(522.5, 500, 2000);
-    camera->SetFocalPoint(522.5, 500, 0);
-    camera->SetViewUp(0, 1, 0);
+    if (solid) {
+      camera->SetPosition(200, -175, 300);
+      camera->SetFocalPoint(72.5, 50, 50);
+      camera->SetViewUp(0, 0, 1);
+    } else {
+      camera->SetPosition(522.5, 500, 2000);
+      camera->SetFocalPoint(522.5, 500, 0);
+      camera->SetViewUp(0, 1, 0);
+    }
     viewer_->renderer_->ResetCamera();
-    camera->Zoom(1.3);
+    camera->Zoom(solid ? 1.04 : 1.3);
     viewer_->render_window_->Render();
     wait();
-    if (recording)
+    if (recording) {
+      // The tool window may drift outside the recorded client area when the
+      // window manager moves the main window. Keep the row labels in frame.
+      connect(&recorder, &QTimer::timeout, &recorder, [this] {
+        auto dialog = findChild<QDialog *>("meshVerifyDialog");
+        if (dialog && dialog->isVisible() &&
+            !rect().contains(mapFromGlobal(dialog->mapToGlobal(QPoint()))))
+          dialog->move(mapToGlobal(QPoint(10, 60)));
+      });
       recordTourWindow(this, recorder, clock, pointer, clip);
-    mark("百万四边形网格，三列单元的长宽比为十六");
+    }
+    mark(solid ? "百万六面体网格，三层细长带贯穿整个实体"
+               : "百万四边形网格，三列单元的长宽比为十六");
     wait(1600);
     mark("网格验证，读取完整网格并计算质量");
     button("meshVerify");
     mark("点选整个部件，按中键进入验证对话框");
-    pick(521.5, 500.5, 0);
+    if (solid)
+      check(!viewer_->property("verifyReused").toBool(), "cold inspection");
+    if (solid)
+      pick(72.5, 50.5, 100);
+    else
+      pick(521.5, 500.5, 0);
     check(
         qobject_cast<QLabel *>(get("verifyPrompt"))->text().contains("1000000"),
         "full selection");
@@ -310,11 +356,13 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                 summary->property("worstAspect").toDouble() == 16,
             "statistics " + qobject_cast<QLabel *>(summary)->text());
     };
-    mark("默认长宽比大于十，高亮三千个异常单元");
+    mark(solid ? "长宽比大于十，高亮三万个细长单元"
+               : "默认长宽比大于十，高亮三千个异常单元");
     button("verifyHighlight");
-    stats(3000);
+    stats(flagged);
     check(tags() == expected &&
-              console_->toPlainText().contains("平均 1.045 · 最差 16"),
+              console_->toPlainText().contains(solid ? "平均 1.45 · 最差 16"
+                                                     : "平均 1.045 · 最差 16"),
           "all aspect labels and mean");
     auto actors = viewer_->renderer_->GetActors();
     actors->InitTraversal();
@@ -330,7 +378,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     }
     check(visibleWarning, "dense warning contours lost their color");
     auto pages = qobject_cast<QSpinBox *>(get("verifyPage"));
-    check(pages->maximum() == 15, "aspect pages");
+    check(pages->maximum() == flagged / 200, "aspect pages");
     auto tab = qobject_cast<QTabWidget *>(get("verifyTabs"))->tabBar();
     mark("尺寸指标，启用最短边小于一点一");
     click(tab, tab->tabRect(1).center());
@@ -349,6 +397,34 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       if (ids.at(i).toInt() != 38 + i)
         check(false, "unexpected tag " + ids.at(i));
     ids = {};
+    if (solid) {
+      mark("翻到两千五百二十六页，查看实体内部");
+      pages->setValue(2526);
+      wait();
+      mark("定位微小变形的内部单元，复核最短边");
+      auto skewed = result->item(25, 0);
+      result->scrollToItem(skewed, QAbstractItemView::PositionAtTop);
+      wait();
+      check(skewed->text() == "505063" &&
+                result->item(25, 2)->text().contains("最短边 0.875"),
+            "irregular brick");
+      click(result->viewport(), result->visualItemRect(skewed).center());
+      check(viewer_->property("verifyLocated").toInt() == 505063,
+            "skewed location");
+      mark("定位内部细长单元，检查两项超限原因");
+      auto inside = result->item(49, 0);
+      result->scrollToItem(inside, QAbstractItemView::PositionAtTop);
+      wait();
+      check(inside->text() == "505087" &&
+                result->item(49, 2)->text().contains("最短边 1") &&
+                result->item(49, 2)->text().contains("长宽比 16"),
+            "interior cell omitted");
+      click(result->viewport(), result->visualItemRect(inside).center());
+      check(viewer_->property("verifyLocated").toInt() == 505087,
+            "interior location");
+      check(view->grab().save(dir + "/interior.png"), "save interior view");
+      wait(1000);
+    }
     mark("改动阈值但暂不高亮，末页保留上次检查结果");
     limit->setValue(.5);
     pages->setValue(5000);
@@ -367,30 +443,40 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     wait();
     click(result->viewport(), result->visualItemRect(item).center());
     check(viewer_->property("verifyLocated").toInt() == 1000037, "last cell");
-    mark("应用新条件，创建三千个单元的细长集");
+    mark(solid ? "应用新阈值，把三万项保存为细长集"
+               : "应用新条件，创建三千个单元的细长集");
     button("verifyCreateSet");
     qobject_cast<QLineEdit *>(get("verifySetName"))->setText("Slender");
     button("verifyHighlight");
-    stats(3000);
-    check(tags() == expected && pages->value() == 1 && pages->maximum() == 15 &&
+    stats(flagged);
+    check(tags() == expected && pages->value() == 1 &&
+              pages->maximum() == flagged / 200 &&
               !result->item(0, 2)->text().contains("最短边"),
           "refresh");
     mark("关闭验证，检查视口恢复");
     button("verifyDismiss");
     check(tags().empty() && viewer_->actor_->GetVisibility(), "clear");
-    mark("回选细长集，核对全部三千个原始编号");
+    mark(solid ? "重新打开细长集，核对全部三万个原始编号"
+               : "回选细长集，核对全部三千个原始编号");
     button("verifySavedSets");
-    check(tags() == expected && pages->maximum() == 15, "recall");
-    pages->setValue(15);
+    if (solid)
+      check(viewer_->property("verifyReused").toBool(), "unchanged grid reuse");
+    check(tags() == expected && pages->maximum() == flagged / 200, "recall");
+    pages->setValue(flagged / 200);
     wait();
     check(result->item(199, 0)->text() == "1000037" &&
               result->item(199, 2)->text() == "Slender",
           "set last");
     button("verifyDismiss");
-    qInfo() << "E04AC PASS QUAD4 1000000, aspect 3000 mean 1.045 worst 16, "
-               "shortest 1000000, pages 15 5000 15, tag 1000037, Slender";
+    if (solid)
+      qInfo() << "E04AD PASS HEX8 1000000, aspect 30000 mean 1.45 worst 16, "
+                 "shortest 1000000, pages 150 5000 150, tag 1000037, Slender";
+    else
+      qInfo() << "E04AC PASS QUAD4 1000000, aspect 3000 mean 1.045 worst 16, "
+                 "shortest 1000000, pages 15 5000 15, tag 1000037, Slender";
     mcp();
-    qInfo() << "mesh_ui_e04_million PASS";
+    qInfo() << (solid ? "mesh_ui_e04_bulk_hex PASS"
+                      : "mesh_ui_e04_million PASS");
     return;
   }
   if (reopen) {
@@ -2721,6 +2807,33 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     wait(1050);
     check(hits() == tagged, "deviation set recall");
     button("verifyDismiss");
+    if (tour == MeshTour::Deviation &&
+        !qEnvironmentVariableIsSet("GMP_E04_SAVE")) {
+      for (bool reusable : {false, true}) {
+        button("verifySavedSets");
+        check(viewer_->property("verifyReused").toBool() == reusable &&
+                  hits() == tagged,
+              "geometry measurement cache isolation");
+        button("verifyDismiss");
+      }
+      // Simulate a same-size replacement before the file watcher fires.
+      auto recall = qobject_cast<QToolButton *>(get("verifySavedSets"));
+      QFile f(path);
+      check(f.open(QIODevice::ReadWrite), "test mesh open");
+      auto offset = f.read(64).indexOf(' ');
+      check(offset > 0 && f.seek(offset) && f.write("\t") == 1 && f.flush(),
+            "same-size replacement");
+      recall->click();
+      bool refused = !recall->isVisible() &&
+                     !findChild<QDialog *>("meshVerifyDialog")->isVisible() &&
+                     hits().isEmpty() &&
+                     statusBar()->currentMessage().contains("没有匹配");
+      check(f.seek(offset) && f.write(" ") == 1, "restore mesh");
+      f.close();
+      check(refused, "reject stale set");
+      qInfo("E04AD PASS bypass for CAD measurements, reuse when unchanged, "
+            "reject same-size edit");
+    }
     if (swept) {
       check(viewer_->actor_->GetVisibility() &&
                 !viewer_->mapper_->GetScalarVisibility(),

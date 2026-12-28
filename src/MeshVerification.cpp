@@ -14,6 +14,7 @@
 #include <array>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <vtkActor.h>
@@ -117,6 +118,40 @@ void faceAngles(vtkCell *face, Element &e) {
     e.values[small] = std::fmin(e.values[small], angle);
     e.values[large] = std::fmax(e.values[large], angle);
   }
+}
+// Only translations of the same positively oriented, axis-aligned HEX8
+// have the same key. A single displaced node must force a full evaluation.
+// Read the original double coordinates, not a filtered viewport surface.
+bool brickDimensions(vtkUnstructuredGrid *grid, vtkIdType cell,
+                     std::array<double, 3> &lengths) {
+  if (cell < 0 || grid->GetCellType(cell) != VTK_HEXAHEDRON)
+    return false;
+  const vtkIdType *ids = nullptr;
+  vtkIdType count = 0;
+  grid->GetCellPoints(cell, count, ids);
+  if (count != 8)
+    return false;
+  double lower[3], upper[3];
+  grid->GetPoint(ids[0], lower);
+  grid->GetPoint(ids[6], upper);
+  for (int axis = 0; axis < 3; ++axis) {
+    lengths[axis] = upper[axis] - lower[axis];
+    if (!(lengths[axis] > 0 && std::isfinite(lengths[axis])))
+      return false;
+    if (lower[axis] + lengths[axis] != upper[axis] ||
+        upper[axis] - lengths[axis] != lower[axis])
+      return false;
+  }
+  constexpr int corners[] = {0, 1, 3, 2, 4, 5, 7, 6};
+  for (int i = 1; i < 8; ++i) {
+    double point[3];
+    grid->GetPoint(ids[i], point);
+    for (int axis = 0; axis < 3; ++axis)
+      if (point[axis] !=
+          ((corners[i] & (1 << axis)) ? upper[axis] : lower[axis]))
+        return false;
+  }
+  return true;
 }
 void metrics(vtkCell *cell, Element &e) {
   e.values.fill(missing);
@@ -249,10 +284,10 @@ int edgeOrder(int type) {
 
 // Always evaluate the submitted file. The viewport's filtered/linearized
 // cells cannot determine the validity of the full, possibly curved mesh.
-Audit inspect(const QString &file, bool detailed) {
+Audit inspect(const QString &file, bool detailed, const QString &digest) {
   Audit result;
   result.file = file;
-  result.hash = fingerprint(file);
+  result.hash = digest;
   try {
     require(!result.hash.isEmpty(), "无法读取待验证网格");
     ScopedGmshFileModel model(file);
@@ -307,10 +342,40 @@ Audit inspect(const QString &file, bool detailed) {
         linear->GetPoints()->SetDataTypeToDouble();
         linear->GetPoints()->SetNumberOfPoints(corners);
       }
+      const auto first = result.elements.size();
+      std::vector<size_t> samples, sourceRows, sampleOf;
+      if (detailed && types[k] == 5) {
+        // Limit the dictionary for graded meshes. Other elements are sent to
+        // Gmsh individually. Preflight never uses this display optimization.
+        std::map<std::array<double, 3>, size_t> bricks;
+        sampleOf.reserve(ids.size());
+        for (size_t i = 0; i < ids.size(); ++i) {
+          std::array<double, 3> dimensions;
+          if (ids[i] <= size_t(INT_MAX) &&
+              brickDimensions(source, byTag.value(int(ids[i]), -1),
+                              dimensions)) {
+            const auto existing = bricks.find(dimensions);
+            if (existing != bricks.end()) {
+              sampleOf.push_back(existing->second);
+              continue;
+            }
+            if (bricks.size() < 1024)
+              bricks.emplace(dimensions, samples.size());
+          }
+          sampleOf.push_back(samples.size());
+          samples.push_back(ids[i]);
+          sourceRows.push_back(i);
+        }
+        if (qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR"))
+          qInfo() << "HEX8 quality evaluations" << samples.size() << "of"
+                  << ids.size();
+      }
+      const auto &qualityIds = sampleOf.empty() ? ids : samples;
       auto quality = [&](const char *key) {
         std::vector<double> values;
-        gmsh::model::mesh::getElementQualities(ids, values, key);
-        require(values.size() == ids.size(), QString("无法计算 %1").arg(key));
+        gmsh::model::mesh::getElementQualities(qualityIds, values, key);
+        require(values.size() == qualityIds.size(),
+                QString("无法计算 %1").arg(key));
         return values;
       };
       auto jac = quality("minDetJac"), vol = quality("volume");
@@ -322,14 +387,15 @@ Audit inspect(const QString &file, bool detailed) {
         maxEdge = quality("maxEdge");
       }
       for (size_t i = 0; i < ids.size(); i++) {
-        if (!std::isfinite(jac[i]) || !std::isfinite(vol[i]))
+        const auto q = sampleOf.empty() ? i : sampleOf[i];
+        if (!std::isfinite(jac[q]) || !std::isfinite(vol[q]))
           throw std::runtime_error(
               QString("单元 %1 无法评估").arg(ids[i]).toStdString());
         Element e;
         e.type = types[k];
-        e.jac = jac[i];
-        e.volume = vol[i];
-        e.bad = jac[i] <= 0 || vol[i] <= 0;
+        e.jac = jac[q];
+        e.volume = vol[q];
+        e.bad = jac[q] <= 0 || vol[q] <= 0;
         if (e.bad) {
           ++result.errors;
           if (result.firstBad.size() < 8)
@@ -345,7 +411,7 @@ Audit inspect(const QString &file, bool detailed) {
         if (cellId < 0)
           throw std::runtime_error("无法映射单元编号");
         e.tag = int(ids[i]);
-        e.sicn = sicn[i];
+        e.sicn = sicn[q];
         e.region = int(
             source->GetCellData()->GetArray("entity_tag")->GetTuple1(cellId));
         if (auto physical = source->GetCellData()->GetArray("phys_id"))
@@ -353,7 +419,11 @@ Audit inspect(const QString &file, bool detailed) {
         auto cell = source->GetCell(cellId);
         // Shape metrics remain corner-based. Use the complete cell for
         // display, picking and deviation, and Gmsh for the full Jacobian.
-        if (!cell->IsLinear()) {
+        if (!sampleOf.empty() && sourceRows[q] != i) {
+          const auto &other = result.elements.at(first + sourceRows[q]);
+          e.shape = other.shape;
+          e.values = other.values;
+        } else if (!cell->IsLinear()) {
           for (int j = 0; j < linear->GetNumberOfPoints(); ++j) {
             linear->GetPointIds()->SetId(j, cell->GetPointId(j));
             linear->GetPoints()->SetPoint(j, cell->GetPoints()->GetPoint(j));
@@ -468,6 +538,27 @@ class MeshVerification final : public QObject {
   std::array<Rule, Count> rules;
   QSettings settings{"gmp-ise", "MeshVerification"};
   Audit data, cached;
+  // Keep one recently closed grid for repeat inspection in this viewport.
+  // A preflight always reads the submitted file independently.
+  Audit recent;
+  QTimer expiry;
+  void dropRecent() {
+    expiry.stop();
+    recent = {};
+  }
+  void retainAudit() {
+    dropRecent();
+    constexpr quint64 budget = 384ull * 1024 * 1024;
+    if (!data.grid || data.file != v->current_file() || deviationReady ||
+        !pendingSets.isEmpty())
+      return;
+    const auto bytes = quint64(data.elements.capacity()) * sizeof(Element) +
+                       quint64(data.grid->GetActualMemorySize()) * 1024;
+    if (bytes > budget)
+      return;
+    recent = std::move(data);
+    expiry.start();
+  }
   // New meshes may precede the first project save. ProjectStore collects
   // these BREP files into the corresponding model workspace at save time.
   QTemporaryDir geometryFiles;
@@ -627,7 +718,7 @@ class MeshVerification final : public QObject {
                             {"severity", "error"},
                             {"message", "请等待网格生成结束后再检查"}}};
       }
-      cached = inspect(path, false);
+      cached = inspect(path, false, fingerprint(path));
     }
     return cached.file == path ? cached.issues() : QVariantList{};
   }
@@ -773,6 +864,7 @@ class MeshVerification final : public QObject {
     v->renderer_->RemoveActor(surfaceWire);
     surfaceWire->SetMapper(nullptr);
     surfaceSelection.reset();
+    retainAudit();
     data = Audit{};
     v->setProperty("verifyHighlighted", QStringList());
     v->setProperty("verifyLocated", -1);
@@ -889,7 +981,24 @@ class MeshVerification final : public QObject {
       w->end_mesh_controls_();
     if (w->end_display_group_)
       w->end_display_group_();
-    auto audit = inspect(file, true);
+    const auto digest = fingerprint(file);
+    const bool reuse = expiry.isActive() && recent.grid && !digest.isEmpty() &&
+                       recent.file == file && recent.hash == digest;
+    Audit audit;
+    if (reuse)
+      audit = std::move(recent);
+    dropRecent();
+    v->setProperty("verifyReused", reuse);
+    if (recallSet && savedSets(file, digest).isEmpty()) {
+      recall->hide();
+      tell("当前网格没有匹配的验证集，请重新验证");
+      return;
+    }
+    if (!reuse) {
+      audit = inspect(file, true, digest);
+      if (audit.failure.isEmpty() && fingerprint(file) != digest)
+        audit.failure = "验证期间网格已改变，请重新选择并验证";
+    }
     if (!audit.failure.isEmpty()) {
       tell(audit.failure);
       log(audit.failure);
@@ -1724,6 +1833,9 @@ public:
       }
     });
     buildDialog();
+    expiry.setSingleShot(true);
+    expiry.setInterval(60000);
+    connect(&expiry, &QTimer::timeout, this, [this] { dropRecent(); });
     w->end_mesh_verification_ = [this] { close(); };
     auto menu = w->findChild<QMenu *>("meshMenu");
     auto action = menu->addAction("验证…");
@@ -1755,8 +1867,10 @@ public:
     };
     connect(w->module_tabs_, &QTabBar::currentChanged, this,
             [this, refreshRecall](int tab) {
-              if (tab != 9)
+              if (tab != 9) {
                 close();
+                dropRecent();
+              }
               verify->setVisible(tab == 9);
               refreshRecall();
             });
@@ -1767,7 +1881,10 @@ public:
             [this] { close(); });
     connect(w->stage_left_toolbar_, &StageLeftToolbar::picking_toggled, this,
             [this] { close(); });
-    connect(v, &VtkViewer::viewportSourceChanging, this, [this] { close(); });
+    connect(v, &VtkViewer::viewportSourceChanging, this, [this] {
+      close();
+      dropRecent();
+    });
     connect(w->gmsh_panel_, &GmshPanel::mesh_geometry_available, this,
             [this](const QString &path, const QString &hash,
                    const QByteArray &xao) {
@@ -1776,6 +1893,7 @@ public:
             });
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
       close();
+      dropRecent();
       cached = {};
       recall->hide();
     });
@@ -1816,6 +1934,7 @@ public:
             });
     connect(w->gmsh_panel_, &GmshPanel::mesh_written, this, [this] {
       close();
+      dropRecent();
       cached = {};
       recall->hide();
     });
