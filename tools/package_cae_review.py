@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from render_cae_review import markdown
@@ -168,6 +169,8 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 
 
 def build():
+    from narrate_cae_review import ensure_sources
+    ensure_sources()
     files = set()
     cards = ""
     recent = []
@@ -194,7 +197,7 @@ def build():
     page = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>CAE 交互与 MCP 验收</title><style>{STYLE}</style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
-解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
+解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
 <main><nav aria-label="最近三期实录"><strong>最近实录</strong>{''.join(recent[-3:][::-1])}</nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
@@ -218,12 +221,16 @@ def build():
         title, rest = source.read_text(encoding="utf-8").split("\n", 1)
         page += f"<details><summary>{title[2:]}</summary>{markdown(rest)}</details>"
         files.add(source)
+    page += f"""<details><summary>中文配音、字幕开关与复核方法</summary>
+{markdown((DOCS / "CAE验收视频字幕与配音.md").read_text(encoding="utf-8"))}</details>
+"""
     page += """<footer>复核记录保存在当前浏览器。迁移前请导出 JSON。历史附件中指向其他批次的原片与开发环境路径需回仓库查阅。手册链接需联网。<br>
 <a href="p0-mcp/README.md">MCP 用例原文</a>　<a href="MCP跨AI会话使用手册.md">跨会话配置</a>　
 <a href="p0-r26/checks.txt">交互测试记录</a>　<a href="p0-mcp/checks.txt">接口测试记录</a></footer></main></html>"""
     PORTAL.write_text(page + "\n", encoding="utf-8")
     files.update(links)
-    files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md"])
+    files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md", DOCS / "CAE验收视频字幕与配音.md",
+                  ROOT / "tools/narrate_cae_review.py", ROOT / "tools/verify_cae_narration.py"])
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md", DOCS / "p0-e06c/field-review.gmp.yaml",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/e01_verify_runs.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/fixtures/cae/e04-kink.brep", ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
@@ -327,17 +334,23 @@ def build():
                   DOCS / "p0-e06az/odb.sections", DOCS / "p0-e06az/odb.envelope",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
-    with ZipFile(archive, "w") as out:
-        out.writestr("index.html", page.replace("<title>", '<base href="docs/"><title>', 1))
-        for f in sorted(files):
-            key = f.relative_to(ROOT).as_posix()
-            if key == "docs/p0-week-20261225/README.md":
-                out.writestr(key, subprocess.check_output(["git","show","HEAD:"+key],cwd=ROOT))
-            else:
-                out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
-    with ZipFile(archive) as saved:
-        assert saved.testzip() is None
-        print(archive, len(saved.namelist()), "files")
+    # A failed build must leave the previous verified archive available.
+    with tempfile.TemporaryDirectory(dir=DOCS) as work:
+        staged = Path(work) / archive.name
+        with ZipFile(staged, "w") as out:
+            out.writestr("index.html", page.replace("<title>", '<base href="docs/"><title>', 1))
+            for f in sorted(files):
+                key = f.relative_to(ROOT).as_posix()
+                if key == "docs/p0-week-20261225/README.md":
+                    out.writestr(key, subprocess.check_output(["git","show","HEAD:"+key],cwd=ROOT))
+                else:
+                    out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
+        with ZipFile(staged) as saved:
+            bad = saved.testzip()
+            if bad:
+                raise ValueError(f"Invalid archive entry: {bad}")
+            print(archive, len(saved.namelist()), "files")
+        staged.replace(archive)
 
 
 if __name__ == "__main__":

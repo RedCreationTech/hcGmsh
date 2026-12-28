@@ -27,7 +27,7 @@
 'use strict';
 const data=@@DATA@@, docs=@@DOCS@@;
 const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
-const key='gmp.review.'+data.sha256;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
 let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
 try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
 const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
@@ -123,7 +123,19 @@ function follow(){
 v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
 v.onseeked=follow;v.ontimeupdate=follow;
 v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
 v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
 $('q').oninput=render;$('todo').onchange=render;
 $('group').onchange=()=>{render();v.pause();go(shown[0],false)};
 $('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
