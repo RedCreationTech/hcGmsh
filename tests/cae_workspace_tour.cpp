@@ -191,7 +191,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "midside_tie",
                               "full_tie",
                               "notched_tie",
-                              "folded_tie"}[scenario],
+                              "folded_tie",
+                              "saddle_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -223,7 +224,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 122   ? "E05AE"
+      qInfo().noquote() << (scenario == 123   ? "E05AF"
+                            : scenario == 122 ? "E05AE"
                             : scenario == 121 ? "E05AD"
                             : scenario == 120 ? "E05AC"
                             : scenario == 119 ? "E05AB"
@@ -401,9 +403,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool midsideTie = scenario == 119;
   const bool fullTie = scenario == 120;
   const bool notchedTie = scenario == 121;
+  const bool saddleTie = scenario == 123;
   const bool foldedTie = scenario == 122;
-  const bool sharedTie =
-      scenario == 118 || midsideTie || fullTie || notchedTie || foldedTie;
+  const bool sharedTie = scenario == 118 || midsideTie || fullTie ||
+                         notchedTie || foldedTie || saddleTie;
   const int sharedCount = foldedTie    ? 6
                           : notchedTie ? 5
                           : fullTie    ? 13
@@ -416,7 +419,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool mixed = scenario == 110 || tied;
   if (sharedTie) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (foldedTie    ? "folded-pressure.msh"
+    check(QFile::copy(src + (saddleTie    ? "saddle-pressure.msh"
+                             : foldedTie  ? "folded-pressure.msh"
                              : notchedTie ? "notched-pressure.msh"
                              : fullTie    ? "full-shared-pressure.msh"
                              : midsideTie ? "midside-pressure.msh"
@@ -544,7 +548,43 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     }
     check(!mixedOrderMesh(probe, {"Fixed", "Upper"}, true).error.isEmpty(),
           "outside shared nodes");
-    if (fullTie) {
+    if (saddleTie) {
+      const auto w = mapped.tie_weights.value(12);
+      check(mapped.tie_bilinear == 4 && !mapped.tie_folds &&
+                mapped.tie_seams.isEmpty() && !mapped.tie_edge_nodes &&
+                w.size() == 4 && std::abs(w.value(43) - .64) < 1.e-12 &&
+                std::abs(w.value(44) - .16) < 1.e-12 &&
+                std::abs(w.value(46) - .16) < 1.e-12 &&
+                std::abs(w.value(22) - .04) < 1.e-12,
+            "saddle interior interpolation");
+      QFile source(mesh);
+      check(source.open(QIODevice::ReadOnly), "saddle fixture");
+      const auto bytes = source.readAll();
+      auto reversed = bytes;
+      reversed.replace("8 3 2 6 6 1 45 43 42", "8 3 2 6 6 46 22 44 43");
+      reversed.replace("17 3 2 6 6 43 44 22 46", "17 3 2 6 6 42 43 45 1");
+      auto permuted = variant("permuted", reversed);
+      check(permuted.error.isEmpty() && permuted.tie_bilinear == 4 &&
+                permuted.tie_weights == mapped.tie_weights,
+            "saddle permutation " + permuted.error);
+      auto mismatch = bytes;
+      mismatch.replace("43 0.375 0.375 0.0078125", "43 0.375 0.375 0.01");
+      auto warped = variant("mismatch", mismatch);
+      check(warped.error.contains("不在同一双线性曲面"),
+            "noncoincident saddle " + warped.error);
+      auto crossing = bytes;
+      crossing.replace("11 0 0 0.5625", "11 0 0 0.0625");
+      auto invalid = variant("crossing", crossing);
+      check(invalid.error.contains("节点 11 ") &&
+                invalid.error.contains("分离检查"),
+            "saddle crossing " + invalid.error);
+      auto chord = bytes;
+      chord.replace("44 1 0.375 -0.03125", "44 1 0.5 0");
+      auto skew = variant("chord", chord);
+      check(skew.error.contains("母线"), "chord " + skew.error);
+      qInfo("E05AF PASS saddle center 0.64/0.16/0.16/0.04, winding invariant, "
+            "off-surface vertex, chord and wrong-side node rejected");
+    } else if (fullTie) {
       check(mapped.tie_shared_selector == "1" && !mapped.tie_edge_nodes,
             "complete shared set");
       qInfo("E05AC PASS six corners and seven midsides shared, no projections");
@@ -20449,7 +20489,8 @@ $EndElements
           button("caeContinue");
           check(message().contains("交换"), "wrong order " + message());
           wait(1300);
-          mark(foldedTie    ? "交换主从面，选下部四片折面作主面"
+          mark(saddleTie    ? "交换主从面，选四片马鞍面作主面"
+               : foldedTie  ? "交换主从面，选下部四片折面作主面"
                : notchedTie ? "交换主从面，下部 L 形区域作为主面"
                : fullTie    ? "交换主从面，让下部四面体表面作主面"
                             : "交换主从面，让较粗的一阶面作主面");
@@ -20463,7 +20504,8 @@ $EndElements
                              : message().contains("重合面已匹配"),
                 "match " + message());
           wait(1400);
-          mark(foldedTie    ? "选择节点到面，检查两侧折线是否吻合"
+          mark(saddleTie    ? "选择节点到面，检查曲面是否吻合"
+               : foldedTie  ? "选择节点到面，检查两侧折线是否吻合"
                : notchedTie ? "选择节点到面，按默认位置容差检查"
                : fullTie    ? "选择节点到面，检查全共享界面"
                : midsideTie ? "选择节点到面，排除所有共享节点"
@@ -20531,13 +20573,15 @@ $EndElements
             click(tab, tab->tabRect(0).center());
             check(info->text().isEmpty(), "clear full preview");
           } else if (sharedTie) {
-            mark(foldedTie    ? "折边分两段，七个投影点中有一个共边点"
+            mark(saddleTie    ? "四片双线性曲面，九个投影点"
+                 : foldedTie  ? "折边分两段，七个投影点中有一个共边点"
                  : midsideTie ? "七个投影节点，四个共享角点和两个共享边中点"
                               : "检查九个投影节点，四个共享角点");
             check(
                 message().contains(
                     QString("%1 个投影节点").arg(projectionCount)) &&
                     (!midsideTie || message().contains("共享边中点 2")) &&
+                    (!saddleTie || message().contains("双线性曲面 4 片")) &&
                     (!foldedTie || (message().contains("折边 2 段") &&
                                     message().contains("共边投影 1"))) &&
                     message().contains(foldedTie ? "共享角点 6" : "共享角点 4"),
@@ -20547,10 +20591,33 @@ $EndElements
                 qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
             click(tab, tab->tabRect(1).center());
             auto info = qobject_cast<QLabel *>(get("caeGap"));
+            auto checkTraces = [&](int representation) {
+              if (!saddleTie)
+                return;
+              auto actors = viewer_->renderer_->GetActors();
+              actors->InitTraversal();
+              int traces = 0;
+              QSet<int> traceSizes;
+              while (auto actor = actors->GetNextActor()) {
+                const auto prop = actor->GetProperty();
+                if (prop->GetEdgeVisibility() &&
+                    std::abs(prop->GetOpacity() - .65) < 1.e-6) {
+                  check(prop->GetRepresentation() == representation,
+                        "tie preview representation");
+                  auto grid = actor->GetMapper()->GetInput();
+                  check(actor->GetVisibility() && grid, "visible tie mesh");
+                  traceSizes.insert(int(grid->GetNumberOfCells()));
+                  ++traces;
+                }
+              }
+              check(traces == 2 && traceSizes == QSet<int>{2, 4},
+                    QString("both tie traces visible, found %1").arg(traces));
+            };
             mark(foldedTie    ? "蓝色查看六个共享角点，未绑定组为空"
                  : midsideTie ? "蓝色显示六个共享节点，未绑定组为空"
                               : "蓝色显示共享角点，未绑定组为空");
             button("caeSharedNodes");
+            checkTraces(VTK_WIREFRAME);
             check(info->text().contains(foldedTie    ? "1、2、3、4、21、22"
                                         : midsideTie ? "1、4、10、21、22、26"
                                                      : "1、4、21、22") &&
@@ -20564,10 +20631,12 @@ $EndElements
                     info->text());
               wait(1900);
             }
-            mark(foldedTie    ? "绿色查看七个投影点，十二号在折线上"
+            mark(saddleTie    ? "绿色查看九个投影点，十二号在面内"
+                 : foldedTie  ? "绿色查看七个投影点，十二号在折线上"
                  : midsideTie ? "绿色只显示另外七个投影节点"
                               : "绿色只显示另外九个投影节点");
             button("caeTiedNodes");
+            checkTraces(VTK_WIREFRAME);
             check(info->text().contains(
                       foldedTie ? "9、10、12、14、25、26、28（其中共边投影 12）"
                       : midsideTie ? "2、3、9、12、14、25、28"
@@ -20576,6 +20645,9 @@ $EndElements
             wait(1600);
             click(tab, tab->tabRect(0).center());
             check(info->text().isEmpty(), "clear shared preview");
+            checkTraces(VTK_SURFACE);
+            if (saddleTie)
+              qInfo("E05AF PASS both trace wireframes and surface restoration");
           } else if (edgeTie) {
             mark("默认容差内两个外伸节点投到角点");
             check(message().contains("绑定 10，未绑定 3") &&
@@ -20755,7 +20827,10 @@ $EndElements
         }
         auto deck = preview_input();
         if (sharedTie) {
-          const int guardCount = foldedTie ? 16 : notchedTie ? 14 : 13;
+          const int guardCount = saddleTie    ? 18
+                                 : foldedTie  ? 16
+                                 : notchedTie ? 14
+                                              : 13;
           check(
               deck.errors.isEmpty() &&
                   deck.text.count("[Constraints/gmp_continuity_") ==
@@ -20923,7 +20998,8 @@ $EndElements
         if (sharedTie)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
-                    .contains(foldedTie    ? "折边 2 段"
+                    .contains(saddleTie    ? "双线性曲面 4 片"
+                              : foldedTie  ? "折边 2 段"
                               : notchedTie ? "共边投影 1"
                               : fullTie    ? "13 个节点全部共享"
                               : midsideTie ? "共享边中点 2"
@@ -20997,7 +21073,8 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - expected) < 1e-15,
                     "mixed Z displacement");
             }
-            const double qRef = foldedTie    ? 3.07108503156e-9
+            const double qRef = saddleTie    ? 3.06533142241e-9
+                                : foldedTie  ? 3.07108503156e-9
                                 : notchedTie ? 4.83147690180e-9
                                 : fullTie    ? 3.20526546592e-9
                                 : midsideTie ? 3.14512566527e-9
@@ -21006,7 +21083,8 @@ $EndElements
                                 : nodeTie    ? 9.64530468782e-9
                                 : partialTie ? 1.48289341523e-8
                                              : 3.059263e-9;
-            const double fRef = foldedTie    ? 1.53445942204e-9
+            const double fRef = saddleTie    ? 1.43590256899e-9
+                                : foldedTie  ? 1.53445942204e-9
                                 : notchedTie ? 2.80757005071e-9
                                 : fullTie    ? 1.36077280143e-9
                                 : midsideTie ? 1.34113163721e-9
@@ -21024,7 +21102,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                foldedTie    ? "E05AE"
+                saddleTie    ? "E05AF"
+                : foldedTie  ? "E05AE"
                 : notchedTie ? "E05AD"
                 : fullTie    ? "E05AC"
                 : midsideTie ? "E05AB"
@@ -21052,8 +21131,9 @@ $EndElements
           plot("一阶平面竖向反力也约四十四牛", "support_z_f");
           plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
         }
-        if (foldedTie) {
-          mark("主变量选择上部折面的竖向位移");
+        if (saddleTie || foldedTie) {
+          mark(saddleTie ? "主变量选择上部马鞍面的竖向位移"
+                         : "主变量选择上部折面的竖向位移");
           auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
           int z = primary->findData("P:disp_z");
           check(z >= 0, "upper vertical displacement");
@@ -21100,7 +21180,14 @@ $EndElements
             for (int i = 0; i < expected; ++i) {
               double x[3];
               grid->GetPoint(i, x);
-              if (foldedTie) {
+              if (saddleTie) {
+                const bool corner =
+                    (x[0] == 0 || x[0] == 1) && (x[1] == 0 || x[1] == 1);
+                const double height = .125 * (2 * x[0] - 1) * (2 * x[1] - 1);
+                check(std::abs(x[2] - height) < 1.e-10 &&
+                          (expected == 13 || corner == (expected == 4)),
+                      name + " saddle coordinates");
+              } else if (foldedTie) {
                 bool corner = (x[0] == 0 || x[0] == .5 || x[0] == 1) &&
                               (x[1] == 0 || x[1] == 1);
                 check(std::abs(x[2] - .4 * std::min(x[0], 1 - x[0])) < 1.e-7 &&
@@ -21176,7 +21263,8 @@ $EndElements
               mark("只显示十三个共享节点，核对满载位移");
             else {
               highlight(projectionCount);
-              mark(foldedTie    ? "替换为七个投影点，查看折线上的位移"
+              mark(saddleTie    ? "替换为九个投影点，检查中心位移"
+                   : foldedTie  ? "替换为七个投影点，查看折线上的位移"
                    : notchedTie ? "替换为六个绑定节点"
                    : midsideTie ? "替换为七个投影节点"
                                 : "替换为九个绑定节点");
@@ -21262,7 +21350,9 @@ $EndElements
           check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
                 "restore all");
           button("resultGroupDismiss");
-          if (foldedTie)
+          if (saddleTie)
+            qInfo("E05AF PASS disp_z, saddle sets 9+4, union and half load");
+          else if (foldedTie)
             qInfo("E05AE PASS disp_z, folded sets 7+6, union, half load and "
                   "restore");
           else if (notchedTie)
@@ -21307,6 +21397,12 @@ $EndElements
                 "MCP tie data");
           if (sharedTie) {
             check(!bond.contains("tolerance"), "shared MCP default");
+            if (saddleTie) {
+              qInfo("E05AF PASS 9 projected 4 shared 0 free, 39 equations, 18 "
+                    "guards, reopen and MCP");
+              qInfo("cae_ui_e05_saddle_tie PASS");
+              return;
+            }
             if (foldedTie) {
               qInfo("E05AE PASS 7 projected 6 shared 0 free, 39 equations, 16 "
                     "guards, reopen and MCP");

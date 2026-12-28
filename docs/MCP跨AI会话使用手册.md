@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AE · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AF · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -519,6 +519,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用 cae_session_get 确认当前工程，通过 cae_model_read 只读核对 Constraints、Loads 和 Jobs。确认 Bond 以 Lower 为主面、Upper 为从面，选择节点到面和默认容差。核对 Roof 总力 100 N、幅值 Ramp 及作业状态。若可访问本轮验收包，再验证折线上的位移连续性和界面传力。缺少文件时说明未验证的项目。
 
 [实录](p0-e05ae/index.html#E05AE-06) · [复算](p0-e05ae/verification.md)。模型定义不含完整的面片连接与求解权重。使用 tests/verify_folded_tie.py 核对折线上的 12 号节点、16 个求解编号、39 条方程及视口读数。本轮沿用 54 项工具。
+
+**核对双线性曲面绑定（E05AF）**
+
+> 请用 cae_session_get 确认工程名与版本，再用 cae_model_read 只读核对 Constraints、Loads 和 Jobs。检查 Bond 是否选择 Lower 主面、Upper 从面和节点到面方法，是否保留默认位置容差。核对 Roof 总力 100 N、幅值 Ramp 和作业终态。如果能读取验收包，复核 12 号点的四个插值权重和三帧传力。请列出证据及无法验证的项目。
+
+[实录](p0-e05af/index.html#E05AF-06) · [复算](p0-e05af/verification.md)。MCP 可查模型定义。求解编号、单元连接和权重需从输入及场文件核对，参见 tests/verify_saddle_tie.py。沿用 54 项工具。
+
 
 
 

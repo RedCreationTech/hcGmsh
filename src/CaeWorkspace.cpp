@@ -402,11 +402,15 @@ class CaeWorkspace : public QObject {
     v->render_window_->Render();
   }
   vtkSmartPointer<vtkActor> exteriorNodes;
+  QList<vtkSmartPointer<vtkActor>> tiePreviewSurfaces;
   void clearExteriorNodes() {
     if (!exteriorNodes)
       return;
     v->renderer_->RemoveActor(exteriorNodes);
     exteriorNodes = nullptr;
+    for (const auto &actor : tiePreviewSurfaces)
+      actor->GetProperty()->SetRepresentationToSurface();
+    tiePreviewSurfaces.clear();
     v->render_window_->Render();
   }
   void clearActors() {
@@ -2690,12 +2694,21 @@ class CaeWorkspace : public QObject {
           if (idx >= 0)
             subset->InsertNextCell(VTK_VERTEX, 1, &idx);
         }
-      } else
+      } else {
+        // Manifest tags are geometric entity IDs. Resolve the physical ID
+        // by dimension and name in the mesh currently shown in the viewport.
+        QSet<int> physicalIds;
+        for (const auto &live : v->mesh_groups_)
+          if (live.dim == group.dim && live.name == group.name)
+            physicalIds.insert(live.id);
+        if (physicalIds.isEmpty())
+          continue;
         for (vtkIdType i = 0; i < mesh->GetNumberOfCells(); ++i)
           if (dims->GetTuple1(i) == group.dim &&
-              group.tags.contains(int(tags->GetTuple1(i))))
+              physicalIds.contains(int(tags->GetTuple1(i))))
             subset->InsertNextCell(mesh->GetCellType(i),
                                    mesh->GetCell(i)->GetPointIds());
+      }
       if (!subset->GetNumberOfCells())
         continue;
       vtkNew<vtkDataSetMapper> mapper;
@@ -3180,6 +3193,16 @@ class CaeWorkspace : public QObject {
         exteriorNodes->GetProperty()->SetColor(.2,.8,1.);
       else
         exteriorNodes->GetProperty()->SetColor(bound ? .15 : 1.,bound ? .95 : .75,bound ? .4 : 0.);
+      // Two translucent trace meshes can obscure interior points, especially
+      // where their triangulations differ on a warped interface.
+      for (const auto &actor : overlays) {
+        auto *property = actor->GetProperty();
+        if (property->GetRepresentation() == VTK_SURFACE &&
+            property->GetEdgeVisibility()) {
+          tiePreviewSurfaces << actor;
+          property->SetRepresentationToWireframe();
+        }
+      }
       v->renderer_->AddActor(exteriorNodes);
       v->render_window_->Render();
       report->setText(QString("%1 %2 个 · %3").arg(mids ? "共享边中点（橙色）" : common ? "共享节点（蓝色）" : bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")

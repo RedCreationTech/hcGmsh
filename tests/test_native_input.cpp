@@ -1038,6 +1038,17 @@ int main(int argc, char** argv) {
           auto onEdge = InputWorkflow::preview(seam, {}, {});
           CHECK(onEdge.errors.empty() &&
                 onEdge.generated.generation_report.contains("共边投影 1"));
+          auto saddle = nodal;
+          saddle.mixed_order.tie_bilinear = 4;
+          auto curved = InputWorkflow::preview(saddle, onEdge.text, {});
+          CHECK(
+              curved.errors.empty() &&
+              curved.generated.generation_report.contains("双线性曲面 4 片") &&
+              curved.text.count("type = LinearNodalConstraint") == 3);
+          saddle.mixed_order.tie_gap = .02;
+          CHECK(InputWorkflow::preview(saddle, {}, {})
+                    .errors.join("")
+                    .contains("完全重合"));
           seam.mixed_order.tie_folds = 2;
           auto fold = InputWorkflow::preview(seam, onEdge.text, {});
           CHECK(fold.errors.empty() &&

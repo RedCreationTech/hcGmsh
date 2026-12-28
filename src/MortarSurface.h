@@ -439,9 +439,9 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     if (!layout.error.isEmpty())
       return false;
     if (weights.empty()) {
-      if (layout.tie_folds) {
+      if (layout.tie_folds || layout.tie_bilinear) {
         layout.error =
-            QString("折面上的从面节点 %1 未落在主面上，请检查分区").arg(id);
+            QString("非平面界面的从面节点 %1 未落在主面上，请检查分区").arg(id);
         return false;
       }
       double best = std::numeric_limits<double>::infinity();
@@ -519,6 +519,89 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     }
   }
   moved.swap(bound);
+  return true;
+}
+
+// A nonplanar bilinear QUAD4 is a ruled surface A + rU + sV + rsW.
+// In the independent basis (U,V,W), every point on it has t = rs.
+// QUAD8 edges have already been checked for centered midside nodes.
+// Require complete rectangles in the same chart: matching only the
+// corners could otherwise accept a straight chord across a curved patch.
+inline bool matchBilinear(const Patch &main, const Patch &secondary,
+                          const std::map<size_t, Point> &xyz,
+                          const std::set<size_t> &surface,
+                          const std::map<size_t, int> &owner, double eps,
+                          MooseInputGenerator::Input::MixedOrder &layout) {
+  const auto &c = main.faces.front().corners;
+  const Point a = xyz.at(c[0]), u = xyz.at(c[1]) - a, v = xyz.at(c[3]) - a,
+              w = xyz.at(c[2]) - a - u - v;
+  const double det = u.cross(v).dot(w);
+  if (!(std::abs(det) > eps * u.norm() * v.norm())) {
+    layout.error = "曲面参数退化，请检查四边形扭曲或短边";
+    return false;
+  }
+  const Point dr = v.cross(w) / det, ds = w.cross(u) / det,
+              dt = u.cross(v) / det;
+  std::map<size_t, Point> chart;
+  int side = 0;
+  for (const auto &[id, order] : owner) {
+    const Point d = xyz.at(id) - a;
+    const double r = d.dot(dr), s = d.dot(ds), residual = d.dot(dt) - r * s;
+    if (!std::isfinite(residual))
+      return false;
+    if (surface.count(id)) {
+      if (std::abs(residual) * w.norm() > eps) {
+        layout.error =
+            QString("主面节点 %1 附近四边形翘曲，节点 %2 不在同一双线性曲面上")
+                .arg(c.front())
+                .arg(id);
+        return false;
+      }
+      chart.emplace(id, Point(r * u.norm(), s * v.norm(), 0));
+    } else {
+      const int direction = (residual > 0 ? 1 : -1) * (order == 1 ? 1 : -1);
+      if (std::abs(residual) <= eps * (dt - s * dr - r * ds).norm() ||
+          (side && side != direction)) {
+        layout.error = QString("节点 %1 未通过曲面两侧实体分离检查").arg(id);
+        return false;
+      }
+      side = direction;
+    }
+  }
+  const Point z = Point::UnitZ();
+  for (const Patch *patch : {&main, &secondary}) {
+    std::vector<Polygon> rectangles;
+    for (const auto &face : patch->faces) {
+      const auto p = polygon(face, chart, z, eps);
+      bool valid = p.size() == 4;
+      for (size_t i = 0; valid && i < 4; ++i) {
+        const Point edge = p[(i + 1) % 4] - p[i];
+        valid = std::min(std::abs(edge.x()), std::abs(edge.y())) <= eps;
+      }
+      if (!valid) {
+        layout.error = QString("节点 %1 附近的曲面单元未沿双线性曲面的母线划分")
+                           .arg(face.corners.front());
+        return false;
+      }
+      for (const auto &prior : rectangles) {
+        if (overlap(p, prior, z, eps) >
+            std::min(polygonArea(p), polygonArea(prior)) * 1.e-9) {
+          layout.error =
+              QString("节点 %1 附近曲面单元重叠").arg(face.corners.front());
+          return false;
+        }
+      }
+      rectangles.push_back(p);
+    }
+  }
+  // With disjoint interiors and straight edges, identical boundary
+  // segments in both directions also exclude holes and disconnected seams.
+  if (!side || !main.coveredBy(secondary, xyz, eps) ||
+      !secondary.coveredBy(main, xyz, eps)) {
+    layout.error = "双线性曲面边界未完全重合，请检查断边和分区";
+    return false;
+  }
+  layout.tie_bilinear = int(main.faces.size());
   return true;
 }
 
@@ -710,7 +793,7 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
       });
   if (folded) {
     if (!nodal) {
-      layout.error = "折面绑定请选择节点到面，并确认两侧面片完全重合";
+      layout.error = "非平面绑定请选择节点到面，并确认两侧面片完全重合";
       return false;
     }
     // Fix both the local interpolation coordinates and the footprint axis
@@ -730,7 +813,12 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
     if (!(normal.norm() > eps * eps))
       return false;
     normal.normalize();
-    if (!matchFolded(main, secondary, normal, xyz, surface, owner, eps, layout))
+    if (first.size() == 4 &&
+        std::abs(normal.dot(xyz.at(first[3]) - xyz.at(first[0]))) > eps) {
+      if (!matchBilinear(main, secondary, xyz, surface, owner, eps, layout))
+        return false;
+    } else if (!matchFolded(main, secondary, normal, xyz, surface, owner, eps,
+                            layout))
       return false;
     gap = 0;
   } else {

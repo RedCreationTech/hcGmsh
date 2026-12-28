@@ -1,4 +1,4 @@
-"""E05AA–E05AE verify common-node continuity, interface work and displayed node sets."""
+"""E05AA–E05AF verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,12 +8,13 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False, full=False, notched=False, folded=False):
-    label = "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
-    fixture = ("folded-pressure.msh" if folded else "notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
+def check(folder, split=False, full=False, notched=False, folded=False, saddle=False):
+    label = "E05AF" if saddle else "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
+    fixture = ("saddle-pressure.msh" if saddle else
+               "folded-pressure.msh" if folded else "notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
                "midside-pressure.msh" if split else "shared-pressure.msh")
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
-           label=label, shared=True, split=split, full=full, notched=notched, folded=folded)
+           label=label, shared=True, split=split, full=full, notched=notched, folded=folded, saddle=saddle)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -36,8 +37,10 @@ def check(folder, split=False, full=False, notched=False, folded=False):
         if split:
             mid = common & set(top[:, 8:12].flatten())
             np.testing.assert_array_equal(sorted(xyz[list(mid)].tolist()), [[0,.5,0], [1,.5,0]])
-        counts = ((6, 7, 4) if folded else (5, 6, 0) if notched else
+        counts = ((4, 9, 0) if saddle else (6, 7, 4) if folded else (5, 6, 0) if notched else
                   (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2))
+        if saddle and ("gmp_adjust" in deck or "gmp_untied" in deck):
+            raise ValueError("Unexpected adjustment")
         if folded:
             np.testing.assert_array_equal(sorted(xyz[list(reused), :2].tolist()),
                                           [[x, y] for x in (.25, .75) for y in (0, 1)])
