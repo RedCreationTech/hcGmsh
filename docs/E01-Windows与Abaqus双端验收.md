@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw '请保留完整错误输出和构建编号' }
 Start-Process -FilePath (Join-Path $bin 'gmp_ise.exe') -WorkingDirectory $bin
 ```
 
-应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 50 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate 和数组 keep_changes_for）、基本拉伸 cae_part_extrude、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 [MCP 手册](MCP跨AI会话使用手册.md) 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。
+应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 52 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate 和数组 keep_changes_for）、基本拉伸 cae_part_extrude、查面 cae_part_faces、面上加工 cae_part_machine、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 [MCP 手册](MCP跨AI会话使用手册.md) 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。
 
 ## 可选复核　138 计算节点和三个历史作业
 
@@ -168,7 +168,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 130 | 按 [E04O 00:00.00～01:04.75](p0-e04o/index.html#E04O-01) 给反向区上边固定 8 段，厚度固定 4 层。均用单向偏置比 4，依次制造段数和方向冲突 | 对照[复测说明](p0-e04o/verification.md)记录近端拾取、反向修正、重选保留、各层位置、单元方向和界面连接 |
 | 131 | 按 [E04P 00:00.00～00:58.25](p0-e04p/index.html#E04P-01) 给上边设置双向 8 段、偏置比 4，厚度边按 0.86 至 3.44 mm 中心加密 | 对照[复测说明](p0-e04p/verification.md)记录箭头、反向与撤销、重选、实际间距和两区共面连接 |
 | 132 | 按 [E04Q 00:00.00～00:52.05](p0-e04q/index.html#E04Q-01) 圆孔 16 段、椭圆孔 20 段，椭圆孔反向后同时重选两边并保持原设置 | 对照[复测说明](p0-e04q/verification.md)记录曲边箭头、偏置比、五层分点位置、贯通孔壁及界面连接 |
-| 133 | 按 [E07AC 00:00.00～00:33.40](p0-e07ac/index.html#E07AC-01) 切换四模块，核对图标与悬停提示，再从 00:18.00 复测 MCP 文件操作 | 在 Windows 100%、125%、150%、200% 下记录工具栏是否裁字。参照[手册](MCP跨AI会话使用手册.md)核对工具清单（录像当期 47 项，现为 50 项）、中文路径、同名保护与切换后只读。 |
+| 133 | 按 [E07AC 00:00.00～00:33.40](p0-e07ac/index.html#E07AC-01) 切换四模块，核对图标与悬停提示，再从 00:18.00 复测 MCP 文件操作 | 在 Windows 100%、125%、150%、200% 下记录工具栏是否裁字。参照[手册](MCP跨AI会话使用手册.md)核对工具清单（录像当期 47 项，现为 52 项）、中文路径、同名保护与切换后只读。 |
 | 134 | 按 [E04R 00:00.00～01:31.80](p0-e04r/index.html#E04R-01) 将[工程](p0-e04r/SeedSets.gmp.yaml)与[几何](p0-e04r/seed_sets.geo)放在同一中文目录。核对命名、取消、集列表、原始实体和偏置 | 按[复测说明](p0-e04r/verification.md)对照 19 条播种边，复查圆孔从 12 段改到 16 段，同名异形几何拒绝复用。 |
 | 135 | 按 [E04S 00:00.00～01:16.45](p0-e04s/index.html#E04S-01) 从[几何](p0-e04s/mixed_seeds.geo)建立两区反向扫掠。混选两种种子，检查各自保持原设置、取消和单项提交。 | [复测步骤](p0-e04s/verification.md) · 新种子默认部分约束，重开后上边 8 段两端加密、厚度 5 段中心加密。比对字段、方向及共享节点。 |
 | 136 | 按 [E04T 00:00.00～01:09.50](p0-e04t/index.html#E04T-01) 在 30 × 20 矩形多选三边。双端比对分段、保持原设置、偏置、自由与固定。 | Windows 另按[复测步骤](p0-e04t/verification.md)检查两种冲突、取消、重开与实际坐标。弧长定位是扩展项，不计入 Abaqus 同名功能。 |
@@ -188,6 +188,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 150 | 用 [E07AE 双孔板](p0-e07ae/verification.md) 在 Windows 运行 MCP 示例，在 Abaqus 手工建立等效草图。按 [00:00.00～00:43.00](p0-e07ae/index.html#E07AE-01) 修改尺寸、应用、取消冲突、撤销再拉伸。 | 记录等半径联动、参考标注、冲突显示、连续选择和中键退出差异。两圆心间距 40 mm，最终 R8，实体体积约 22989.381 mm³。MCP 只在 GMP-ISE 端验证。 |
 | 151 | 用 [E07AF 共享矩形](p0-e07af/verification.md) 在 Windows 执行两次拉伸、下板切分、加宽、移出切面与恢复。在 Abaqus 手工复建等效下板，用 X = 0 固定基准面切分。参见 [00:00.00～00:46.90](p0-e07af/index.html#E07AF-01)。 | Windows 检查 regenerate 布尔参数和预演不落盘，切分失败后体积保持 30000、18000 mm³，修复重开为 27500、16500 mm³。Abaqus 记录 Regenerate、Undo Changes 和 Keep Changes 行为差异。 |
 | 152 | 按 [E07AG 三级切分](p0-e07ag/verification.md) 手工抑制末项，令第一切面失效，检查撤销与保留更改。参见 [00:00.00～00:53.55](p0-e07ag/index.html#E07AG-01)。 | Windows 核对 keep_changes_for 数组、抑制范围与失败原因。Abaqus 对照 Keep Changes 后恢复前两项、末项保持手工抑制及重开状态。 |
+| 153 | 按 [E07AH 安装板](p0-e07ah/verification.md) 在顶面切孔、右侧开槽、复制轮廓加凸台，切到底面后改首孔。参见 [00:00.00～00:51.95](p0-e07ah/index.html#E07AH-01)。 | Windows 验证分页、只读、错误保护、重试与重开。Abaqus 对照草图面、定向边、切削方向和终止条件。首孔改为 R6 后五项特征重建，体积应为 38953.487 mm³。 |
 
 ## 3　交付记录
 
@@ -195,4 +196,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～152 逐行复制 | | | | 待验 |
+| 01～153 逐行复制 | | | | 待验 |

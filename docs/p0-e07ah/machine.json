@@ -1,0 +1,15 @@
+{
+  "base":{"name":"BaseProfile","entities":[{"type":"rectangle","points":[[-40,-25],[40,25]]}]},
+  "extrude":{"name":"Mount","depth":10},
+  "hole":{"operation":"cut","end_condition":"through_all","orientation":"right",
+          "entities":[{"type":"circle","center":[0,0],"radius":5}]},
+  "slot":{"operation":"cut","end_condition":"blind","depth":4,"origin":[40,8,5],
+          "entities":[{"type":"rectangle","points":[[-2,-6],[2,6]]}]},
+  "boss_profile":{"name":"BossProfile","entities":[{"type":"circle","center":[20,0],"radius":6}]},
+  "boss":{"operation":"add","end_condition":"blind","depth":4},
+  "bore":{"operation":"cut","end_condition":"up_to_face",
+          "entities":[{"type":"circle","center":[0,0],"radius":2}]},
+  "intersect":{"operation":"intersect","end_condition":"through_all","origin":[0,0,14],
+               "entities":[{"type":"rectangle","points":[[-36,-23],[36,23]]}]},
+  "resize":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[0,0],"radius":6}}]
+}

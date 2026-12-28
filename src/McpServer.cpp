@@ -913,6 +913,43 @@ QJsonObject McpServer::handle_tools_list() {
       "replace 仅接受 line、circle、arc 或 spline。最后统一求解，重建失败默认整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件和特征。",
       target, requiredEdit));
 
+  QJsonObject faces{{"session_id", target["session_id"]}, {"project_uuid", target["project_uuid"]},
+                    {"part_id", prop_str("当前模型中有原生几何的部件 ID")}};
+  const auto faceKeys = faces.keys();
+  faces.insert("offset", prop_int("跳过的面数，默认 0"));
+  faces.insert("limit", prop_int("每页 1 至 100 个面，默认 50"));
+  tools.append(make_tool_def("cae_part_faces",
+      "只读列出实体部件的面，返回面编号、类型、面积、平面外法向、草图原点和局部坐标轴、直边及体域名。"
+      "所有编号仅适用于此部件当前版本。使用 next_offset 翻页，完整读取后选择草图面。",
+      faces, faceKeys));
+
+  QJsonObject machine;
+  for (const auto &key : faceKeys)
+    machine.insert(key, faces[key]);
+  for (const auto &key : {"expected_revision", "request_id"})
+    machine.insert(key, target[key]);
+  machine.insert("face_id", prop_int("由 cae_part_faces 返回的平面编号"));
+  machine.insert("operation", prop_str("切削、实体加料或求交", {"cut", "add", "intersect"}));
+  machine.insert("end_condition", prop_str("终止条件", {"blind", "through_all", "up_to_face", "next_face"}));
+  const auto machineKeys = machine.keys();
+  machine.insert("entities", draw["entities"]);
+  machine.insert("profile_id", prop_str("复制现有原生 XY 草图作局部轮廓，与 entities 二选一"));
+  machine.insert("depth", prop_num("blind 必填，正值毫米"));
+  machine.insert("target_face_id", prop_int("up_to_face 必填，当前部件的另一面"));
+  machine.insert("flip", prop_bool("反向。默认切削及求交向内，实体加料向外"));
+  machine.insert("origin", QJsonObject{{"type", "array"}, {"items", prop_num("毫米")},
+                 {"minItems", 3}, {"maxItems", 3}, {"description", "草图原点的部件三维坐标，须位于所选平面"}});
+  machine.insert("edge_id", prop_int("草图面上的定向直边编号，省略时使用该面返回的默认坐标轴"));
+  machine.insert("orientation", prop_str("定向边位置，默认右侧", {"right", "left", "top", "bottom"}));
+  machine.insert("target_groups", QJsonObject{{"type", "array"}, {"items", prop_str("目标体域名")},
+                 {"minItems", 1}, {"uniqueItems", true}, {"description", "多体部件必填"}});
+  machine.insert("dry_run", prop_bool("预演实体运算和网格，不改工程。应先预演再正式提交"));
+  tools.append(make_tool_def("cae_part_machine",
+      "在部件平面上使用局部 XY 轮廓创建原生切削、加料或求交特征及可编辑草图。"
+      "先用 cae_part_faces 选面，按同版 model_revision 提交。需桌面写权限。"
+      "返回坐标系、体积、体域数。正式提交同时返回 sketch_id 和 feature_id。",
+      machine, machineKeys));
+
   QJsonObject res;
   res.insert("tools", tools);
   return res;
@@ -1099,14 +1136,15 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
     return result;
   }
   const bool projectFile = name == "cae_project_create" || name == "cae_project_save_as";
-  if (projectFile || name == "cae_sketch_draw" || name == "cae_sketch_edit" || name == "cae_part_extrude" || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
+  if (projectFile || name == "cae_part_faces" || name == "cae_part_machine" ||
+      name == "cae_sketch_draw" || name == "cae_sketch_edit" || name == "cae_part_extrude" || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
       name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
     QJsonObject result;
     QString error;
     const bool rebuild = name == "cae_sketch_edit" && args["regenerate"].toBool();
     if (!call_gui_bridge(name, args, &result, &error,
                          (projectFile || name == "cae_mesh_generate" ||
-                          name == "cae_part_extrude" || rebuild) ? 120000 : 10000)) {
+                          name == "cae_part_extrude" || name == "cae_part_machine" || rebuild) ? 120000 : 10000)) {
       result = {{"ok", false}, {"code", "GUI_REQUIRED"}, {"error", error}};
     }
     if (projectFile && result["ok"].toBool())

@@ -457,7 +457,7 @@ def main():
             json.dumps(tools, ensure_ascii=False, indent=2)
         )
         inputs = cases(root, args.job, args.lims)
-        assert len(tools) == 50 and set(inputs) == {
+        assert len(tools) == 52 and set(inputs) == {
             t["name"] for t in tools if not t["name"].startswith("cae_")
         }
         for name, params in inputs.items():

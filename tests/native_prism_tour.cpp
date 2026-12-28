@@ -89,7 +89,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   };
   rpc("initialize", {{"protocolVersion", "2024-11-05"}});
   auto tools = rpc("tools/list", {})["tools"].toArray();
-  check(tools.size() == 50, "Stale gmp_mcp binary");
+  check(tools.size() == 52, "Stale gmp_mcp binary");
   auto call = [&](QString name, QJsonObject args, QString expected = {}) {
     auto result = rpc("tools/call", {{"name", name}, {"arguments", args}});
     const auto raw = result["content"].toArray().first().toObject()["text"].toString();
@@ -100,7 +100,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -120,9 +120,9 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   };
   if (!sketch)
     mark("01  cae_session_get    "
-         "启动独立客户端，核对工程、版本、权限和十一项原生能力");
+         "启动独立客户端，核对工程、版本、权限和十三项原生能力");
   auto state = call("cae_session_get", {});
-  check(state["capabilities"].toArray().size() == 11 &&
+  check(state["capabilities"].toArray().size() == 13 &&
             state["write_enabled"].toBool(),
         "Missing M2 tools");
   QJsonObject scope{{"project_uuid", state["project_uuid"]}, {"session_id", state["session_id"]}};
@@ -148,6 +148,237 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::Machining) {
+      const QString faces = "cae_part_faces", machine = "cae_part_machine";
+      for (const auto &name : {faces, machine})
+        check(state["capabilities"].toArray().contains(name), "missing " + name);
+      QFile sample(":/examples/mcp/machine.json");
+      check(sample.open(QIODevice::ReadOnly), "missing machining fixture");
+      const auto data = QJsonDocument::fromJson(sample.readAll()).object();
+      auto base = write(draw, data["base"].toObject());
+      auto plate = data["extrude"].toObject();
+      plate["sketch_id"] = base["sketch_id"];
+      auto made = write(extrude, plate);
+      const auto partId = made["part_id"].toString();
+      auto read = [&](QString id) {
+        auto args = scope;
+        args["object_id"] = id;
+        auto list = call("cae_model_read", args)["objects"].toArray();
+        check(list.size() == 1 && list.first().toObject()["object_id"] == id,
+              "missing " + id);
+        return list.first().toObject();
+      };
+      auto params = [&](QString id) { return read(id)["params"].toObject(); };
+      auto revision = [&] { return call("cae_session_get", {}).value("model_revision").toInteger(); };
+      auto snapshot = [&] {
+        return QJsonObject{{"revision", revision()}, {"objects", call("cae_model_read", scope)["objects"]},
+                           {"mesh", viewer_->current_file()}, {"dirty", project_dirty_},
+                           {"files", QJsonArray::fromStringList(
+                               QDir(QFileInfo(project_path_).dir().filePath("features"))
+                                   .entryList(QDir::Files))}};
+      };
+      const double pi = std::acos(-1.);
+      auto near = [](double a, double b) { return std::abs(a - b) < 1.e-5; };
+      auto verifyBody = [&](double volume) {
+        const auto part = params(partId);
+        check(QFileInfo::exists(part["mesh"].toString()), "missing mesh");
+#ifdef GMP_ENABLE_GMSH_GUI
+        BRep_Builder builder;
+        TopoDS_Shape solid;
+        GProp_GProps props;
+        const auto path = part["brep"].toString();
+        check(BRepTools::Read(solid, path.toUtf8().constData(), builder), "part BREP");
+        BRepGProp::VolumeProperties(solid, props);
+        check(near(props.Mass(), volume),
+              QString("BREP volume %1 vs %2").arg(props.Mass()).arg(volume));
+        qInfo("E07AH PASS BREP volume %.9f mm3", props.Mass());
+#endif
+      };
+      verifyBody(40000);
+      step("在当前工程创建八十乘五十毫米的安装板，厚十毫米");
+      auto listFaces = [&](int limit = 50) {
+        auto args = scope;
+        args["part_id"] = partId;
+        args["limit"] = limit;
+        QJsonArray result;
+        const auto version = revision();
+        for (;;) {
+          args["offset"] = result.size();
+          const auto page = call(faces, args);
+          check(page["model_revision"].toInteger() == version && page["part_id"] == partId,
+                "unstable face query");
+          for (auto f : page["faces"].toArray()) {
+            check(f.toObject()["face_id"].toInt() == result.size() + 1, "face order");
+            result.append(f);
+          }
+          if (!page.contains("next_offset")) {
+            check(result.size() == page["face_count"].toInt(), "face count");
+            break;
+          }
+          check(page["next_offset"].toInt() == result.size() && page["faces"].toArray().size() == limit,
+                "face cursor");
+        }
+        return result;
+      };
+      auto plane = [&](QJsonArray list, int axis, double sign, double coordinate) {
+        QJsonObject match;
+        for (auto entry : list) {
+          const auto f = entry.toObject();
+          if (f["type"] == "plane" &&
+              near(f["normal"].toArray()[axis].toDouble(), sign) &&
+              near(f["origin"].toArray()[axis].toDouble(), coordinate) &&
+              f["area"].toDouble() > match.value("area").toDouble())
+            match = f;
+        }
+        check(!match.empty(), QString("no plane at %1").arg(coordinate));
+        return match;
+      };
+      auto operation = [&](QString name, QJsonObject f) {
+        auto args = data[name].toObject();
+        args["part_id"] = partId;
+        args["face_id"] = f["face_id"];
+        return args;
+      };
+      check(save_project(project_path_), "save stock");
+      allow_model_writes_->setChecked(false);
+      const auto before = snapshot();
+      auto list = listFaces(2);
+      auto top = plane(list, 2, 1, 10);
+      check(list.size() == 6 && near(top["area"].toDouble(), 4000.) &&
+                top["straight_edges"].toArray().size() == 4 &&
+                top["cell_groups"].toArray().size() == 1, "top face");
+      auto hole = operation("hole", top);
+      for (auto value : top["straight_edges"].toArray()) {
+        const auto e = value.toObject();
+        if (near(e["start"].toArray()[0].toDouble(), 40) &&
+            near(e["end"].toArray()[0].toDouble(), 40))
+          hole["edge_id"] = e["edge_id"];
+      }
+      check(hole.contains("edge_id"), "no right edge");
+      write(machine, hole, "READ_ONLY");
+      allow_model_writes_->setChecked(true);
+      step("只读分页检查六个面，选择顶面及右侧直边");
+      const auto bad = [&](QString field, QJsonValue value, QString code) {
+        auto args = hole;
+        args[field] = value;
+        write(machine, args, code);
+      };
+      bad("origin", QJsonArray{0,0,9}, "MACHINING_FAILED");
+      bad("face_id", 999, "MACHINING_FAILED");
+      bad("edge_id", 999, "MACHINING_FAILED");
+      bad("target_groups", QJsonArray{"missing"}, "MACHINING_FAILED");
+      bad("flip", true, "MACHINING_FAILED");
+      bad("depth", 2, "MACHINING_FAILED");
+      bad("entities", QJsonArray{QJsonObject{{"type","line"},
+          {"points", QJsonArray{QJsonArray{0,0},QJsonArray{10,0}}}}}, "INVALID_SKETCH");
+      check(snapshot() == before, "invalid machining modified stock");
+      step("拒绝错误面、离面原点、反向空切及开放轮廓，原板保持不变");
+      auto cutPreview = hole;
+      cutPreview["dry_run"] = true;
+      double expected = 40000 - 250 * pi;
+      auto preview = write(machine, cutPreview);
+      check(near(preview["volume"].toDouble(), expected) && !preview.contains("sketch_id") &&
+                !preview.contains("feature_id") && near(preview["x_axis"].toArray()[0].toDouble(), 1) &&
+                near(preview["y_axis"].toArray()[1].toDouble(), 1) && before == snapshot(),
+            "through cut preview");
+      step("预演半径五毫米的贯穿孔，核对方向和预计体积");
+      QJsonArray history{made["feature_id"]};
+      auto commit = [&](QJsonObject args, QString type, double volume) {
+        auto prior = revision();
+        for (const auto &key : scope.keys())
+          args[key] = scope.value(key);
+        args["request_id"] = QString("machine-%1").arg(prior);
+        args["expected_revision"] = prior;
+        const auto result = call(machine, args);
+        const auto feature = result["feature_id"].toString();
+        const auto sketch = result["sketch_id"].toString();
+        auto fp = params(feature);
+        check(!feature.isEmpty() && !sketch.isEmpty() && result["part_id"] == partId &&
+                  near(result["volume"].toDouble(), volume) && result["cells"] == 1 &&
+                  fp["type"] == type && fp["sketch"] == read(sketch)["name"] &&
+                  fp["parent_feature"] == read(history.last().toString())["name"] &&
+                  params(partId)["feature"] == read(feature)["name"], "feature linkage");
+        history.append(feature);
+        check(call(machine, args)["replayed"].toBool() && revision() == prior + 1,
+              "duplicate machining");
+        args["request_id"] = QString("stale-%1").arg(prior);
+        call(machine, args, "REVISION_CONFLICT");
+        verifyBody(volume);
+        return sketch;
+      };
+      const auto holeId = commit(hole, "CutExtrude", expected);
+      step("正式切削，检查新草图、切削特征和原部件编号");
+      list = listFaces();
+      auto slot = operation("slot", plane(list, 0, 1, 40));
+      bool rejected = false;
+      for (auto item : list)
+        if (item.toObject()["type"] == "cylinder") {
+          write(machine, operation("slot", item.toObject()), "MACHINING_FAILED");
+          rejected = true;
+          break;
+        }
+      check(rejected, "no cylindrical face");
+      expected -= 192;
+      auto slotId = commit(slot, "CutExtrude", expected);
+      check(read(slotId)["sketch"].toObject()["entities"].toArray().size() == 4, "slot profile");
+      step("改选右侧平面并指定原点，盲切四毫米深的矩形槽");
+      auto source = write(draw, data["boss_profile"].toObject());
+      auto boss = operation("boss", plane(listFaces(), 2, 1, 10));
+      boss["profile_id"] = source["sketch_id"];
+      step("绘制偏心圆，作为加料轮廓，保留独立源草图");
+      expected += 144 * pi;
+      auto bossId = commit(boss, "SolidExtrude", expected);
+      check(bossId != source["sketch_id"].toString() &&
+                read(bossId)["sketch"] == read(source["sketch_id"].toString())["sketch"],
+            "profile copy");
+      step("顶面加料四毫米，生成半径六毫米的圆形凸台");
+      list = listFaces();
+      auto cap = plane(list, 2, 1, 14);
+      check(near(cap["origin"].toArray()[0].toDouble(), 20.), "boss center");
+      auto bore = operation("bore", cap);
+      bore["target_face_id"] = plane(list, 2, -1, 0)["face_id"];
+      auto next = operation("bore", cap);
+      next["end_condition"] = "next_face";
+      next["dry_run"] = true;
+      expected -= 56 * pi;
+      check(near(write(machine, next)["volume"].toDouble(), expected), "next face");
+      commit(bore, "CutExtrude", expected);
+      step("预演到下一面，再指定底面，沿凸台轴线切出小孔");
+      auto common = operation("intersect", plane(listFaces(), 2, 1, 14));
+      common["dry_run"] = true;
+      const auto saved = snapshot();
+      auto clipped = write(machine, common);
+      check(near(clipped["volume"].toDouble(), 72*46*10 - (250-144+56)*pi) &&
+                snapshot() == saved, "intersection preview");
+      step("预演矩形求交，检查体积和当前实体未改变");
+      auto changed = write("cae_sketch_edit", {{"sketch_id", holeId},
+          {"operations", data["resize"]}, {"regenerate", true}});
+      auto receipts = changed["regeneration"].toArray();
+      expected -= 110 * pi;
+      check(receipts.size() == 1 && receipts.first().toObject()["feature_ids"].toArray() == history,
+            "history after profile edit");
+      verifyBody(expected);
+      step("把首孔改为半径六毫米，连同槽、凸台和小孔一起重建");
+      check(save_project(project_path_) && load_project(project_path_), "reopen");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      verifyBody(expected);
+      check(params(partId)["brep"] == params(history.last().toString())["brep"] &&
+                near(read(holeId)["sketch"].toObject()["entities"].toArray().first().toObject()["radius"].toDouble(), 6),
+            "lost feature on reopen");
+      model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(core::ObjectId(partId)));
+      module_tabs_->setCurrentIndex(1);
+      part_tree_->expandAll();
+      flush();
+      step("保存重开，读回五项特征的最终实体与首孔半径");
+      allow_model_writes_->setChecked(false);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "MCP process exit");
+      qInfo("E07AH PASS MCP 52 tools, read-only faces, edge frame, blind, through all, next face, up to face, profile copy, add, intersection preview, stale guard, replay, regenerate and reopen");
+      qInfo("native_part_machine_contract PASS");
+      return;
     }
     if (mode == NativeTour::SketchRebuild || mode == NativeTour::SketchKeep) {
       const QString edit = "cae_sketch_edit";
@@ -924,7 +1155,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       server.closeWriteChannel();
       check(server.waitForFinished(), "MCP process exit");
       qInfo("E07AE PASS GUI modify reference, conflict, apply, equal radius, middle button, undo");
-      qInfo("E07AE PASS MCP 50 tools, six stable entities, nine constraints, "
+      qInfo("E07AE PASS MCP 52 tools, six stable entities, nine constraints, "
             "reference 40 mm / 90 deg, coupled radii 5->8->6->8, dry run, "
             "rollback, replay, save and reopen");
       qInfo("native_sketch_edit_contract PASS");
@@ -1079,7 +1310,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     allow_model_writes_->setChecked(false);
     server.closeWriteChannel();
     check(server.waitForFinished(), "MCP process exit");
-    qInfo("E07AD PASS MCP 50 tools, native dogbone 12 edges, one loop, +5 mm, "
+    qInfo("E07AD PASS MCP 52 tools, native dogbone 12 edges, one loop, +5 mm, "
           "append, save, reopen, edit, permissions and rollback");
     qInfo("native_sketch_contract PASS");
     return;

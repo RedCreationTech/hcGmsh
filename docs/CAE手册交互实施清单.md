@@ -81,6 +81,7 @@
 | A75 | P1 [修改尺寸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-skeeditdimensions.htm) | 选标注、切换参考、应用、冲突提示、继续选取和中键退出。 | [E07AE](p0-e07ae/verification.md) 本机双孔板已验，参数管理器、方程和双端复核待补 |
 | A76 | P1 [重新生成部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 按历史重建，后继失败时撤销更改并保留原实体。 | [E07AF](p0-e07af/verification.md) 本机共享草图和切分失败回滚通过。MCP 保留更改见 A77，双端复核待补 |
 | A77 | P1 [保留更改](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 保留更改时抑制失效特征及后继，修正后自动恢复，保留人工选择。 | [E07AG](p0-e07ag/verification.md) 三级平面切分与重开通过。装配、多分支与双端对照待补 |
+| A78 | P1 [平面拉伸切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | 选择平面与定向边，定义局部轮廓、方向与终止条件。 | [E07AH](p0-e07ah/verification.md) MCP 单体平面切削、加料、求交预演与重建通过。复杂多体与双端对照待补 |
 
 ## 后续核验范围
 

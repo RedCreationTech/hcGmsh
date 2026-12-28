@@ -1,0 +1,14 @@
+native_part_machine_contract
+E07AH PASS BREP volume 40000.000000000 mm3
+E07AH PASS BREP volume 39214.601836603 mm3
+E07AH PASS BREP volume 39022.601836603 mm3
+E07AH PASS BREP volume 39474.991178719 mm3
+E07AH PASS BREP volume 39299.061990118 mm3
+E07AH PASS BREP volume 38953.486798224 mm3
+E07AH PASS BREP volume 38953.486798224 mm3
+E07AH PASS MCP 52 tools, read-only faces, edge frame, blind, through all, next face, up to face, profile copy, add, intersection preview, stale guard, replay, regenerate and reopen
+native_part_machine_contract PASS
+100% tests passed out of 1
+E07AH PASS stdio 2025-03-26 52 tools
+cae_part_faces ['part_id', 'project_uuid', 'session_id'] GUI_REQUIRED
+cae_part_machine ['end_condition', 'expected_revision', 'face_id', 'operation', 'part_id', 'project_uuid', 'request_id', 'session_id'] GUI_REQUIRED

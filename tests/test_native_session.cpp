@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
   CHECK(server.call_tool("cae_model_apply", {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
   const auto tools = server.handle_request({{"jsonrpc", "2.0"}, {"id", 1},
                                             {"method", "tools/list"}})["result"].toObject()["tools"].toArray();
-  CHECK(tools.size() == 50);
+  CHECK(tools.size() == 52);
   for (const auto& tool : {"cae_sketch_draw", "cae_part_extrude", "cae_sketch_edit"}) {
     CHECK(server.call_tool(tool, {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
     bool found = false;
@@ -201,6 +201,27 @@ int main(int argc, char** argv) {
         CHECK(props.contains("dry_run") && props["operations"].toObject()["maxItems"] == 64);
       }
       found = true;
+    }
+    CHECK(found);
+  }
+  for (const auto& name : {"cae_part_faces", "cae_part_machine"}) {
+    CHECK(server.call_tool(name, {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
+    bool found = false;
+    for (const auto &entry : tools) {
+      auto tool = entry.toObject();
+      if (tool["name"] != name) continue;
+      found = true;
+      auto schema = tool["inputSchema"].toObject();
+      auto req = schema["required"].toArray();
+      auto props = schema["properties"].toObject();
+      CHECK(req.contains("session_id") && req.contains("project_uuid") && req.contains("part_id"));
+      if (QString(name) == "cae_part_faces") {
+        CHECK(!req.contains("request_id") && !props.contains("expected_revision"));
+      } else {
+        CHECK(req.contains("request_id") && req.contains("expected_revision") &&
+              req.contains("face_id") && req.contains("operation") && req.contains("end_condition"));
+        CHECK(props.contains("entities") && props.contains("profile_id") && props.contains("dry_run"));
+      }
     }
     CHECK(found);
   }

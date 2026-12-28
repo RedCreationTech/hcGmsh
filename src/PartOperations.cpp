@@ -1673,9 +1673,11 @@ class PartOperations final : public QWidget {
         return;
       }
     }
+    const bool preview = (replay && replay->preview) ||
+                         (machiningRequest && machiningRequest->preview);
     Creation entry;
     if (!replay) {
-      if (!canUndo())
+      if (!preview && !canUndo())
         creations.clear();
       entry.partId = owner;
       entry.prior = dataOf(r);
@@ -1684,13 +1686,26 @@ class PartOperations final : public QWidget {
         if (edit.action == ModelEdit::Create)
           edit.alias = edit.kind;
     }
-    const bool preview = replay && replay->preview;
     auto change = w->apply_model_edits(edits, ModelSession::Draft, preview);
     require(change.ok, change.error);
     if (replay)
       replay->invalidated = change.invalidated;
+    if (machiningRequest) {
+      auto &receipt = machiningRequest->result;
+      receipt = {{"ok", true}, {"dry_run", preview}, {"part_id", owner},
+                 {"face_id", machiningRequest->faceId}, {"origin", jsonXYZ(origin)},
+                 {"normal", jsonXYZ(n)}, {"x_axis", jsonXYZ(u)}, {"y_axis", jsonXYZ(up)},
+                 {"distance", sign() * depth}, {"volume_before", before}, {"volume", after},
+                 {"cells", map.Extent()}, {"shared_interfaces", interfaces},
+                 {"invalidated", QJsonArray::fromStringList(change.invalidated)}};
+      if (!preview) {
+        receipt["feature_id"] = change.aliases["Features"].toString();
+        receipt["sketch_id"] = change.aliases["Sketches"].toString();
+      }
+    }
     if (preview) {
-      replay->validated = true;
+      if (replay)
+        replay->validated = true;
       return;
     }
     persisted = true;
@@ -2432,6 +2447,238 @@ class PartOperations final : public QWidget {
     }
     performExtrusion(target);
   }
+  // Use one local frame for the desktop and MCP. The reported face origin
+  // need not be inside trimmed material (for example, a face with a hole).
+  static gp_Dir defaultUp(const gp_Dir &axis) {
+    return std::abs(axis.Y()) < .99 ? gp::DY() : gp::DZ();
+  }
+  static gp_Pnt planeOrigin(const TopoDS_Face &surface) {
+    const auto plane = BRepAdaptor_Surface(surface).Plane();
+    auto p = center(surface);
+    const auto axis = plane.Axis().Direction();
+    return p.Translated(gp_Vec(axis) * gp_Vec(p, plane.Location()).Dot(axis));
+  }
+  static gp_Pnt interiorPoint(const TopoDS_Face &surface) {
+    const auto p = planeOrigin(surface);
+    if (BRepClass_FaceClassifier(surface, p, 1e-7).State() == TopAbs_IN)
+      return p;
+    // Try interior UV samples before falling back to a boundary point.
+    double a, b, c, d;
+    BRepTools::UVBounds(surface, a, b, c, d);
+    BRepAdaptor_Surface s(surface);
+    for (int count : {4, 12})
+      for (int i = 0; i < count; ++i)
+        for (int j = 0; j < count; ++j) {
+          auto q = s.Value(a + (b - a) * (i + .5) / count,
+                           c + (d - c) * (j + .5) / count);
+          if (BRepClass_FaceClassifier(surface, q, 1e-7).State() == TopAbs_IN)
+            return q;
+        }
+    TopExp_Explorer edge(surface, TopAbs_EDGE);
+    require(edge.More(), "草图面没有可定位的边界");
+    return curvePoint(TopoDS::Edge(edge.Current()), .5);
+  }
+  template <class T> static QJsonArray jsonXYZ(const T &v) {
+    return {v.X(), v.Y(), v.Z()};
+  }
+  static QJsonObject faceInfo(int id, const TopoDS_Face &f) {
+    const auto type = BRepAdaptor_Surface(f).GetType();
+    const auto label = type == GeomAbs_Plane ? "plane"
+                     : type == GeomAbs_Cylinder ? "cylinder"
+                     : type == GeomAbs_Cone ? "cone"
+                     : type == GeomAbs_Sphere ? "sphere" : "other";
+    QJsonObject info{{"face_id", id}, {"type", label}, {"area", area(f)}};
+    if (type != GeomAbs_Plane)
+      return info;
+    auto axis = normal(f);
+    auto x = defaultUp(axis).Crossed(axis);
+    info["origin"] = jsonXYZ(planeOrigin(f));
+    info["normal"] = jsonXYZ(axis);
+    info["x_axis"] = jsonXYZ(x);
+    info["y_axis"] = jsonXYZ(axis.Crossed(x));
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(f, TopAbs_EDGE, edges);
+    QJsonArray lines;
+    for (int k = 1; k <= edges.Extent(); ++k) {
+      auto e = TopoDS::Edge(edges(k));
+      if (BRep_Tool::Degenerated(e) || BRepAdaptor_Curve(e).GetType() != GeomAbs_Line)
+        continue;
+      lines.append(QJsonObject{{"edge_id", k}, {"start", jsonXYZ(curvePoint(e, 0))},
+                               {"end", jsonXYZ(curvePoint(e, 1))}});
+    }
+    info["straight_edges"] = lines;
+    return info;
+  }
+
+  QJsonObject listFaces(Row *r, const QJsonObject &args) const {
+    const int offset = args.contains("offset") ? args["offset"].toInt(-1) : 0;
+    const int page = args.contains("limit") ? args["limit"].toInt(-1) : 50;
+    require(offset >= 0 && page >= 1 && page <= 100, "面列表范围无效");
+    const auto data = dataOf(r);
+    const auto path = data["brep"].toString();
+    BRep_Builder builder;
+    TopoDS_Shape body;
+    require(QFileInfo(path).isFile() &&
+                BRepTools::Read(body, path.toUtf8().constData(), builder),
+            "无法读取部件几何");
+    TopTools_IndexedMapOfShape faces, bodies;
+    TopExp::MapShapes(body, TopAbs_FACE, faces);
+    TopExp::MapShapes(body, TopAbs_SOLID, bodies);
+    require(!bodies.IsEmpty() && offset <= faces.Extent(), "部件无实体或分页越界");
+    const auto names = tokens(data["cell_groups"].toString());
+    const int last = offset + std::min(page, faces.Extent() - offset);
+    QMap<int, QJsonArray> owners;
+    for (int i = 1; i <= bodies.Extent() && i <= names.size(); ++i) {
+      TopTools_IndexedMapOfShape boundary;
+      TopExp::MapShapes(bodies(i), TopAbs_FACE, boundary);
+      for (int k = 1; k <= boundary.Extent(); ++k) {
+        const int index = faces.FindIndex(boundary(k));
+        if (index > offset && index <= last)
+          owners[index].append(names[i - 1]);
+      }
+    }
+    QJsonArray entries;
+    for (int i = offset + 1; i <= last; ++i) {
+      auto item = faceInfo(i, TopoDS::Face(faces(i)));
+      item["cell_groups"] = owners.value(i);
+      entries.append(item);
+    }
+    QJsonObject result{{"ok", true}, {"part_id", keyOf(r)}, {"name", r->text(0)},
+                       {"face_count", faces.Extent()}, {"faces", entries},
+                       {"cell_groups", QJsonArray::fromStringList(names)}};
+    if (last < faces.Extent())
+      result["next_offset"] = last;
+    return result;
+  }
+
+  struct MachineRequest {
+    int faceId = 0;
+    bool preview = false;
+    QJsonObject result;
+  };
+  MachineRequest *machiningRequest = nullptr;
+
+  void machineFace(Row *r, const QJsonObject &args, const SketchDocument &doc) {
+    require(load(true, r, false, false) && part() == r && solids.Extent() > 0 &&
+                dataOf(r).value("shell_area", 0).toDouble() == 0,
+            "请选择有几何和预览网格的三维实体部件");
+    require(!dataOf(r)["feature"].toString().isEmpty() && !history(r).empty(),
+            "部件缺少可编辑的特征历史");
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    const int id = args["face_id"].toInt(-1);
+    require(id > 0 && id <= faces.Extent(), "请选择当前部件上的草图面");
+    face = TopoDS::Face(faces(id));
+    require(BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane,
+            "草图面必须是平面");
+    n = normal(face);
+    datum.clear();
+    supportPoint = interiorPoint(face);
+    origin = planeOrigin(face);
+    if (args.contains("origin")) {
+      auto p = args["origin"].toArray();
+      require(p.size() == 3, "原点需要三个坐标");
+      for (auto coordinate : p)
+        require(coordinate.isDouble() && std::abs(coordinate.toDouble()) <= 1.e9,
+                "原点坐标无效");
+      origin = gp_Pnt(p[0].toDouble(), p[1].toDouble(), p[2].toDouble());
+      require(BRepAdaptor_Surface(face).Plane().Distance(origin) <= 1.e-6,
+              "草图原点不在所选平面上");
+    }
+    auto side = args.contains("orientation") ? args["orientation"].toString() : "right";
+    auto index = QStringList{"right", "left", "top", "bottom"}.indexOf(side);
+    require(index >= 0 && (!args.contains("orientation") || args.contains("edge_id")),
+            "请选择定向直边及其位置");
+    orientation->setCurrentIndex(index);
+    if (args.contains("edge_id")) {
+      TopTools_IndexedMapOfShape edges;
+      TopExp::MapShapes(face, TopAbs_EDGE, edges);
+      const int edgeId = args["edge_id"].toInt(-1);
+      require(edgeId > 0 && edgeId <= edges.Extent(), "定向边不属于草图面");
+      auto e = TopoDS::Edge(edges(edgeId));
+      require(!BRep_Tool::Degenerated(e) && BRepAdaptor_Curve(e).GetType() == GeomAbs_Line,
+              "请选择定向直边");
+      setFrame(BRepAdaptor_Curve(e).Line().Direction(), curvePoint(e, .5));
+    } else
+      setFrame(defaultUp(n), {});
+    const auto op = args["operation"].toString();
+    require(op == "cut" || op == "add" || op == "intersect", "加工方式无效");
+    operation = op == "cut" ? "CutExtrude" : op == "add" ? "SolidExtrude" : "IntersectExtrude";
+    require(!args.contains("flip") || args["flip"].isBool(), "flip 须为布尔值");
+    flip = args["flip"].toBool();
+    limit = QStringList{"blind", "up_to_face", "through_all", "next_face"}
+                .indexOf(args["end_condition"].toString());
+    require(limit >= 0 && !(limit == 2 && op == "add"), "终止方式无效，加料不支持贯穿");
+    require((limit == 0) == args.contains("depth") &&
+                (limit == 1) == args.contains("target_face_id"),
+            "给定深度仅传 depth，到指定面仅传 target_face_id");
+    depth = args["depth"].toDouble();
+    require(limit != 0 || (depth >= 1.e-6 && depth <= 1.e9), "给定深度必须为正数");
+    TopoDS_Face target;
+    if (limit == 1) {
+      auto targetId = args["target_face_id"].toInt(-1);
+      require(targetId > 0 && targetId <= faces.Extent() && targetId != id,
+              "请另选有效的终止面");
+      target = TopoDS::Face(faces(targetId));
+    }
+    bodyTargets.clear();
+    if (args.contains("target_groups")) {
+      auto entries = args["target_groups"].toArray();
+      require(!entries.empty(), "请指定目标体域");
+      for (auto value : entries) {
+        const auto key = value.toString();
+        require(groups.contains(key) && !bodyTargets.contains(key), "体域无效或重复");
+        bodyTargets << key;
+      }
+    }
+    toolMode = machining::Straight;
+    toolValue = 5;
+    toolX = toolY = axisAngle = loftTilt = 0;
+    extent = targetIndex = targetKind = 0;
+    targetCenter = gp_Pnt();
+    reverseDepth = 10;
+    keepInternal = fixedProfile = false;
+    loftSection.clear();
+    loftMiddle.clear();
+    sweepPath.clear();
+    sweepHeights.clear();
+    profile = doc;
+    performExtrusion(target);
+  }
+
+  QJsonObject partGeometry(Row *r, const QJsonObject &args, const SketchDocument *doc) {
+    if (replay || machiningRequest || (doc && (phase != Idle || failed ||
+        failureDialog->isVisible() || showingRelations || dialog || !editingId.isEmpty())))
+      return {{"ok", false}, {"code", "EDITOR_BUSY"}, {"error", "请先结束部件操作"}};
+    MachineRequest request;
+    if (!doc) {
+      safe([&] { request.result = listFaces(r, args); });
+    } else {
+      request.preview = args["dry_run"].toBool();
+      request.faceId = args["face_id"].toInt();
+      QScopedValueRollback<MachineRequest *> guard(machiningRequest, &request);
+      auto previous = part();
+      const auto previousSide = orientation->currentIndex();
+      safe([&] { machineFace(r, args, *doc); });
+      orientation->setCurrentIndex(previousSide);
+      if (!request.preview && request.result["ok"].toBool())
+        return request.result;
+      if (!request.result["ok"].toBool())
+        request.result = {{"ok", false}, {"code", "MACHINING_FAILED"}, {"error", hint->text()}};
+      if (previous)
+        safe([&] { load(true, previous, false, false); });
+      else {
+        owner.clear();
+        shape.Nullify();
+        solids.Clear();
+        regions.Clear();
+      }
+    }
+    if (request.result.empty())
+      return {{"ok", false}, {"code", "FACE_QUERY_FAILED"}, {"error", hint->text()}};
+    return request.result;
+  }
+
   void regenerate(Row *focus, const QString &action, QVariantMap changed,
                   const SketchDocument *source, Replay &plan) {
     auto r = byName("Parts", dataOf(focus)["part"].toString());
@@ -3447,7 +3694,7 @@ class PartOperations final : public QWidget {
   }
   void choosePlane() {
     n = normal(face);
-    origin = center(face);
+    origin = planeOrigin(face);
     if (originMode->currentIndex() == 1) {
       originInput->clear();
       phaseTo(Origin, "点选顶点或中点，或输入草图原点 X, Y, Z");
@@ -3500,7 +3747,7 @@ class PartOperations final : public QWidget {
                .Face();
     choosePlane();
   }
-  void orient(gp_Dir along, std::optional<gp_Pnt> edgeCenter = {}) {
+  void setFrame(gp_Dir along, std::optional<gp_Pnt> edgeCenter) {
     auto vec = gp_Vec(along) - gp_Vec(n) * along.Dot(n);
     require(vec.Magnitude() > 1e-7, "定向边或参考轴不能垂直于草图平面");
     up = gp_Dir(vec);
@@ -3527,6 +3774,9 @@ class PartOperations final : public QWidget {
     if (edgeCenter)
       referenceEdge = {xyz(*edgeCenter), xyz(along)};
     frame = gp_Ax3(origin, n, u);
+  }
+  void orient(gp_Dir along, std::optional<gp_Pnt> edgeCenter = {}) {
+    setFrame(along, edgeCenter);
     enterSketch(toolMode == machining::Guided && sweepPath.isEmpty());
   }
   void enterSketch(bool path = false) {
@@ -6635,6 +6885,9 @@ public:
         w->feature_action_(f, "edit");
     });
     notice->hide();
+    w->part_geometry_ = [this](Row *part, const QJsonObject &args, const SketchDocument *doc) {
+      return partGeometry(part, args, doc);
+    };
     w->regenerate_sketch_ = [this](Row *sketch, const SketchDocument &doc, bool preview,
                                    const QStringList &keepChanges) {
       return regenerateLinked(sketch, doc, preview, keepChanges);

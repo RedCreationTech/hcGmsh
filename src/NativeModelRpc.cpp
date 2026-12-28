@@ -80,7 +80,8 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         QJsonArray{"cae_session_get", "cae_model_read", "cae_model_apply",
                    "cae_project_create", "cae_project_save_as",
                    "cae_sketch_draw", "cae_part_extrude", "cae_sketch_edit",
-                   "cae_thermal_prism", "cae_mesh_generate", "cae_input"});
+                   "cae_part_faces", "cae_part_machine", "cae_thermal_prism",
+                   "cae_mesh_generate", "cae_input"});
     return result;
   }
   const QString session = params.value("session_id").toString();
@@ -88,6 +89,24 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
   if (session != model_session_.session_id() ||
       project != model_session_.project_uuid())
     return failure("SESSION_MISMATCH");
+
+  auto partGeometry = [&](const SketchDocument *doc) {
+    if (!part_geometry_)
+      return failure("GUI_REQUIRED");
+    const auto id = params["part_id"].toString();
+    auto item = model_tree_adapter_->item_for_id(core::ObjectId(id));
+    if (id.isEmpty() || !item || item->parent() != find_root_item("Parts"))
+      return failure("OBJECT_NOT_FOUND", "请选择当前模型的部件", "part_id");
+    return part_geometry_(item, params, doc);
+  };
+  if (method == "cae_part_faces") {
+    for (const auto &key : params.keys())
+      if (!QStringList{"session_id", "project_uuid", "part_id", "offset", "limit"}.contains(key))
+        return failure("UNSUPPORTED_FIELD", key, key);
+    auto result = partGeometry(nullptr);
+    result["model_revision"] = model_session_.revision();
+    return result;
+  }
 
   if (method == "cae_model_read") {
     auto result = state();
@@ -156,6 +175,10 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                 key)) &&
           !(editSketch &&
             QStringList{"sketch_id", "operations", "dry_run", "regenerate", "keep_changes_for"}.contains(key)) &&
+          !(method == "cae_part_machine" &&
+            QStringList{"part_id", "face_id", "origin", "edge_id", "orientation",
+                        "operation", "entities", "profile_id", "end_condition",
+                        "target_face_id", "target_groups", "flip", "depth", "dry_run"}.contains(key)) &&
           !(method == "cae_part_extrude" &&
             QStringList{"name", "sketch_id", "depth"}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
@@ -213,6 +236,46 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         push_context_to_moose_panel();
       }
       return finish({{"gui_synced", true}, {"object_count", receipt["object_count"]}});
+    }
+    if (method == "cae_part_machine") {
+      if (active_job_item_ || active_ui_context_.job_running)
+        return failure("EDITOR_BUSY");
+      if (params.contains("profile_id") == params.contains("entities"))
+        return failure("INVALID_ARGUMENT", "请选择已有草图或直接传入图元，二选一");
+      SketchDocument profile;
+      if (params.contains("profile_id")) {
+        const auto key = params["profile_id"].toString();
+        auto source = model_tree_adapter_->item_for_id(core::ObjectId(key));
+        if (!source || source->parent() != find_root_item("Sketches"))
+          return failure("OBJECT_NOT_FOUND", "轮廓草图不存在", "profile_id");
+        const auto data = source->data(0, PropertyEditor::kParamsRole).toMap();
+        if (data.value("plane", "XY") != "XY" ||
+            !profile.from_yaml_string(data["data"].toString()) ||
+            profile.entity_count() > mcp_sketch::limit)
+          return failure("INVALID_SKETCH", "请使用有效的局部 XY 草图", "profile_id");
+      } else {
+        const auto entities = params["entities"].toArray();
+        if (entities.isEmpty() || entities.size() > mcp_sketch::limit)
+          return failure("INVALID_FIELD", "请传入 1 至 512 个图元", "entities");
+        for (int i = 0; i < entities.size(); ++i) {
+          auto err = mcp_sketch::append(profile, entities[i].toObject());
+          if (!err.isEmpty())
+            return failure("INVALID_ENTITY", err, QString("entities[%1]").arg(i));
+        }
+      }
+      QSet<int> closed;
+      for (const auto &loop : profile.closed_loops())
+        for (int edge : loop)
+          closed.insert(edge);
+      if (closed.isEmpty() || closed.size() != profile.entity_count() ||
+          !sketch_junctions(profile).empty() || !mcp_sketch::validSolution(profile))
+        return failure("INVALID_SKETCH", "加工轮廓需要闭合、无分支且尺寸有效");
+      auto result = partGeometry(&profile);
+      if (!result["ok"].toBool())
+        return result;
+      if (!params["dry_run"].toBool())
+        push_context_to_moose_panel();
+      return finish(result);
     }
     if (editSketch || method == "cae_sketch_draw" ||
         method == "cae_part_extrude") {
