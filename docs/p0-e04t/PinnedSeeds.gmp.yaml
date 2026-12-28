@@ -1,0 +1,178 @@
+model_name: Model-1
+current_object: root:Mesh
+schema_version: 2
+native_workflow:
+  model_revision: 0
+  project_uuid: f344578a-0c87-4f20-b013-b59bfc7b2a13
+  version: 1
+version: 2
+saved_at: 2026-12-28T04:29:52Z
+application_profile:
+  id: DamSafetyApp-opt
+  mapping_version: 1.0.0
+  solver_id: dam-safety-app
+  solver_program: DamSafetyApp-opt
+  status: production
+  support_level: production
+  version: 1.0.0
+unit_contract:
+  force: N
+  length: m
+  mass: kg
+  name: SI
+  pressure: Pa
+  temperature: K
+  time: s
+mesh_snapshot:
+  path: ""
+  sha256: ""
+  physical_groups:
+    []
+  summary:
+    mesh_dim: -1
+    node_count: 0
+    element_count: 0
+    element_type: ""
+model:
+  Parts:
+    []
+  Sketches:
+    []
+  Features:
+    []
+  Datums:
+    []
+  Materials:
+    []
+  Sections:
+    []
+  Assembly:
+    []
+  Physics:
+    []
+  Steps:
+    []
+  BC:
+    []
+  Loads:
+    []
+  Interactions:
+    []
+  Constraints:
+    []
+  Selections:
+    []
+  Functions:
+    []
+  Variables:
+    []
+  VectorPostprocessors:
+    []
+  Outputs:
+    []
+  Mesh:
+    []
+  Input Cases:
+    - id: fcfdf8ef-b1aa-45f8-ac5d-79e2f401009d
+      name: PinnedSeeds.i
+      kind: Input Cases
+      status: Generated
+      params:
+        generated_at: 2026-12-28T04:29:52Z
+        input_sha256: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
+        model_revision: 0
+        path: .work/case/PinnedSeeds/PinnedSeeds.i
+        status: Generated
+        template_key: generated
+  Jobs:
+    []
+  Results:
+    []
+gmsh:
+  algo2d: 2
+  algo3d: 1
+  auto_mesh_on_import: false
+  auto_reload_geometry: true
+  custom_physical_groups_json: "[]"
+  elem_order: 1
+  entity_size_dim: 0
+  entity_size_ids: ""
+  entity_size_value: 0.1
+  field_dim: 1
+  field_dist_max: 1
+  field_dist_min: 0.1
+  field_entities: ""
+  field_size_max: 0.2
+  field_size_min: 0.05
+  geometry_path: pinned_seeds.geo
+  high_order_opt: 0
+  mesh_controls_json: "{\"34da1b0e9b4e3c4827ffb0f323a23a6c09847742c14fd540b86752eed8b3b81a\":{\"curvature\":false,\"deviation\":0.1,\"edges\":{\"1\":[8,0,0,1,false,2,0.37,1.5,[0.7]],\"2\":[8,0,2,2,false,0],\"3\":[8,0,1,1.3933480649360956,true,2,0.42,1.3]},\"minimum\":0.1,\"regions\":{\"1\":[0,-1,1,-1,0,0,0,1]},\"size\":5}}"
+  mesh_dim: 2
+  mesh_size: 5
+  mesh_topology_mode: 2
+  model_source: pinned_seeds.geo
+  msh_version: 2
+  optimize: true
+  output_path: pinned_seeds.msh
+  recombine: true
+  size_x: 1
+  size_y: 1
+  size_z: 1
+  smoothing: 10
+  use_sample_box: false
+moose:
+  custom_blocks: ""
+  exec_path: ""
+  extra_args: ""
+  generation_report: "GMP-ISE Model Tree Generation Report\nApplication profile: DamSafetyApp-opt\nMapping registry: 1.0.0\nInput mode: structured\n"
+  input_mode: structured
+  input_path: .work/case/PinnedSeeds/PinnedSeeds.i
+  input_text: "\n"
+  last_snapshot_dir: ""
+  mesh_path: ""
+  mpi_ranks: 4
+  runner_kind: 2
+  structured_input: "\n"
+  template_key: generated
+  use_mpi: true
+  workdir: .work/case/PinnedSeeds
+viewer:
+  array_component: -1
+  array_key: ""
+  auto_range: true
+  auto_refresh: false
+  current_file: ""
+  deform_enable: false
+  deform_scale: 1
+  deform_vector: ""
+  mesh_dim: -1
+  mesh_opacity: 1
+  mesh_scalar_bar: true
+  mesh_shrink: 1
+  mesh_type: 0
+  output_selected: ""
+  pick_enable: false
+  pick_mode: 0
+  preset: Blue-Red
+  probe_enable: false
+  probe_mode: 0
+  range_max: 0
+  range_min: 0
+  refresh_ms: 1000
+  repr: 0
+  results_plot_curves: ""
+  scalar_bar_pos: 0
+  show_axes: true
+  show_edges: true
+  show_faces: true
+  show_nodes: false
+  show_outline: false
+  show_quality: false
+  show_shell: true
+  slice_axis: 0
+  slice_enable: false
+  slice_value: 50
+  table_rows: 100
+  vector_array: ""
+  vector_auto_sync_deform: true
+  view_preset: 0

@@ -23,6 +23,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
   const bool setsTour = tour == MeshTour::SeedSets;
   const bool bore = tour == MeshTour::BoreSweep || setsTour;
+  const bool pinnedSeeds = tour == MeshTour::PinnedSeeds;
   const bool mixedSeeds = tour == MeshTour::MixedSeeds;
   const bool dual = tour == MeshTour::DoubleSweep || mixedSeeds;
   const bool biasSweep = tour == MeshTour::BiasSweep;
@@ -40,7 +41,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = mixedSeeds      ? "mixed_seeds"
+  QString stage = pinnedSeeds     ? "pinned_seeds"
+                  : mixedSeeds    ? "mixed_seeds"
                   : setsTour      ? "seed_sets"
                   : bore          ? "bore_sweep"
                   : dual          ? "double_sweep"
@@ -73,7 +75,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (mixedSeeds      ? "E04S"
+      qInfo().noquote() << (pinnedSeeds     ? "E04T"
+                            : mixedSeeds    ? "E04S"
                             : setsTour      ? "E04R"
                             : bore          ? "E04Q"
                             : dual          ? "E04P"
@@ -390,7 +393,10 @@ v()=BooleanFragments{Volume{1};Delete;}{Volume{2};Delete;};
   check(geo.open(QIODevice::WriteOnly | QIODevice::Truncate), "fixture");
   geo.write("SetFactory(\"OpenCASCADE\");\n");
   geo.write(
-      bore ? R"(Box(1)={0,0,0,30,24,10}; Box(2)={30,0,0,30,24,10};
+      pinnedSeeds ? R"(Rectangle(1)={0,0,0,30,20};
+Physical Surface("Pinned")={1};
+)"
+      : bore      ? R"(Box(1)={0,0,0,30,24,10}; Box(2)={30,0,0,30,24,10};
 Cylinder(3)={15,12,-1,0,0,12,5};
 Disk(40)={45,12,-1,7,4};
 b()=Extrude{0,0,12}{Surface{40};};
@@ -415,7 +421,7 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   if (pathSweep)
     geo.write("Box(3)={72,0,0,30,20,10}; Physical Volume(\"Separate\")={3};\n");
   geo.close();
-  if (setsTour || mixedSeeds)
+  if (setsTour || mixedSeeds || pinnedSeeds)
     gmsh_panel_->apply_gmsh_settings({{"auto_mesh_on_import", false}});
   check(gmsh_panel_->import_geometry(geo.fileName(), false),
         "import " + gmsh_panel_->last_import_error());
@@ -448,6 +454,189 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
   button("mcApply");
   wait();
   button("mcOK");
+  auto snapshot = [&] {
+    const auto data =
+        QJsonDocument::fromJson(
+            gmsh_panel_->property("meshControlsJson").toByteArray())
+            .object();
+    check(data.size() == 1, "seed configuration");
+    return data.begin().value().toObject()["edges"].toObject();
+  };
+  if (pinnedSeeds) {
+    auto selectEdges = [&](bool side = false) {
+      button("mcEdgeSeed");
+      pick(15, 0, 0);
+      pick(15, 20, 0, true);
+      if (side)
+        pick(30, 10, 0, true);
+      done();
+      check(qobject_cast<QComboBox *>(get("mcPinPolicy"))->currentIndex() == 0,
+            "pin policy must preserve");
+    };
+    auto divide = [&](int n) {
+      combo("mcMethod", 1);
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(n);
+      wait();
+    };
+    auto positions = [&](double first, QString more, double limit) {
+      qobject_cast<QDoubleSpinBox *>(get("mcFraction"))->setValue(first);
+      qobject_cast<QLineEdit *>(get("mcMorePins"))->setText(more);
+      qobject_cast<QDoubleSpinBox *>(get("mcGrowth"))->setValue(limit);
+      wait();
+    };
+    mark("加选上下两边，按数量分六段");
+    selectEdges();
+    divide(6);
+    mark("统一指定位置，先检查重复点");
+    combo("mcPinPolicy", 1);
+    positions(25, "25", 2);
+    check(!get("mcOK")->isEnabled() && message().contains("重复"),
+          "duplicate accepted");
+    wait(950);
+    mark("改为四分之一与四分之三，确定");
+    positions(25, "75", 2);
+    button("mcApply");
+    check(message().contains("2 条边") && get("mcOK")->isEnabled(),
+          "common positions " + message());
+    button("mcOK");
+    const auto bothPinned = snapshot();
+    check(bothPinned.size() == 2, "common pin count");
+    for (auto edge : bothPinned)
+      check(edge.toArray() ==
+                QJsonArray{6, 0, 0, 1, false, 2, .25, 2, QJsonArray{.75}},
+            "common pin settings");
+    mark("预览移除指定节点，取消后仍保留");
+    selectEdges();
+    combo("mcPinPolicy", 2);
+    button("mcApply");
+    check(message().contains("移除") && snapshot() == bothPinned,
+          "premature pin removal");
+    button("mcCancel");
+    check(snapshot() == bothPinned, "cancel lost positions");
+    mark("确认移除位置，原六段固定不变");
+    selectEdges();
+    combo("mcPinPolicy", 2);
+    button("mcOK");
+    for (auto edge : snapshot())
+      check(edge.toArray() == QJsonArray{6, 0, 0, 1, false, 2},
+            "clear changed count");
+    mark("下边指定百分之三十七和七十");
+    button("mcEdgeSeed");
+    pick(15, 0, 0);
+    done();
+    button("mcPin");
+    positions(37, "70", 1.5);
+    button("mcOK");
+    mark("上边只指定百分之四十二");
+    button("mcEdgeSeed");
+    pick(15, 20, 0);
+    done();
+    button("mcPin");
+    positions(42, {}, 1.3);
+    button("mcOK");
+    const auto initial = snapshot();
+    QString bottom, top;
+    for (auto key : initial.keys()) {
+      auto edge = initial[key].toArray();
+      if (edge.size() == 9)
+        bottom = key;
+      if (edge.size() == 8)
+        top = key;
+    }
+    check(!bottom.isEmpty() && !top.isEmpty(), "two distinct pins");
+    mark("混选三边，保留两种指定位置");
+    selectEdges(true);
+    check(message().contains("2 条边") && message().contains("其余"),
+          "scope " + message());
+    mark("试设两段，整批拦截且不改原值");
+    divide(2);
+    button("mcApply");
+    check(!get("mcOK")->isEnabled() && message().contains("至少需要 3 段") &&
+              message().contains("过渡") && snapshot() == initial,
+          "infeasible edit " + message());
+    wait(1050);
+    mark("四段超过间距上限，检查过渡提示");
+    divide(4);
+    check(!get("mcOK")->isEnabled() && message().contains("过渡") &&
+              snapshot() == initial,
+          "growth limit " + message());
+    wait(1750);
+    mark("增到八段，普通边改为双向偏置");
+    divide(8);
+    combo("mcBias", 2);
+    qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(2);
+    button("mcApply");
+    check(get("mcOK")->isEnabled() && snapshot() == initial,
+          "mixed preview " + message());
+    mark("仅普通边改为自由，指定边仍固定");
+    auto tab = qobject_cast<QTabWidget *>(get("mcSeedTabs"))->tabBar();
+    click(tab, tab->tabRect(1).center());
+    combo("mcConstraint", 0);
+    button("mcOK");
+    const auto finalEdges = snapshot();
+    auto other = finalEdges.keys();
+    other.removeAll(bottom);
+    other.removeAll(top);
+    auto upper = finalEdges[top].toArray();
+    check(other.size() == 1 &&
+              finalEdges[other.first()].toArray() ==
+                  QJsonArray{8, 0, 2, 2, false, 0} &&
+              finalEdges[bottom].toArray() ==
+                  QJsonArray{8, 0, 0, 1, false, 2, .37, 1.5, QJsonArray{.7}} &&
+              upper.size() == 8 && upper[0] == 8 && upper[5] == 2 &&
+              upper[6] == .42 && upper[7] == 1.3,
+          "mixed settings " +
+              QString::fromUtf8(QJsonDocument(finalEdges).toJson()));
+    mark("按尺寸预览，切回原设置并确定");
+    selectEdges(true);
+    combo("mcMethod", 0);
+    qobject_cast<QDoubleSpinBox *>(get("mcSize"))->setValue(5);
+    button("mcApply");
+    check(get("mcOK")->isEnabled() && message().contains("固定 6 段") &&
+              snapshot() == finalEdges,
+          "mixed size preview " + message());
+    combo("mcMethod", 3);
+    button("mcOK");
+    check(snapshot() == finalEdges, "size round trip");
+    mark("保存再打开，逐边核对位置和约束");
+    const auto project = dir + "/PinnedSeeds.gmp.yaml";
+    saveAs(project);
+    action_new_->trigger();
+    check(load_project(project) && snapshot() == finalEdges,
+          "pinned seed reload");
+    module_tabs_->setCurrentIndex(9);
+    gmsh_panel_->set_mesh_output_path(path);
+    wait(1500);
+    mark("生成四边形网格，回读三个指定点");
+    button("mcGenerate");
+    button("mcYes");
+    wait(1200);
+    check(viewer_->current_file() == path && viewer_->mesh_grid_ &&
+              viewer_->mesh_grid_->GetNumberOfCells() == 64,
+          "pinned mesh generation");
+    {
+      ScopedGmshFileModel mesh(path);
+      std::vector<size_t> ids;
+      std::vector<double> xyz, uv;
+      gmsh::model::mesh::getNodes(ids, xyz, uv);
+      auto node = [&](double x, double y) {
+        for (size_t i = 0; i < xyz.size(); i += 3)
+          if (std::abs(xyz[i] - x) < 1e-5 && std::abs(xyz[i + 1] - y) < 1e-5)
+            return true;
+        return false;
+      };
+      check(ids.size() == 81 && node(11.1, 0) && node(21, 0) && node(17.4, 20),
+            "pin coordinates");
+    }
+    mark("验证六十四个单元及质量");
+    check(verify(0) == 64, "pinned mesh verification");
+    button("verifyDismiss");
+    qInfo("E04T PASS independent pins, atomic edits, reload, 64 QUAD4, 81 "
+          "nodes, three prescribed positions");
+    mcp();
+    qInfo("mesh_ui_e04_pinned_seeds PASS");
+    return;
+  }
   if (pathSweep) {
     auto acceptPath = [&](bool changed) {
       auto b = qobject_cast<QPushButton *>(get("mcAccept"));
@@ -907,13 +1096,6 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
           "opposed controls");
     button("mcOK");
     if (mixedSeeds) {
-      auto snapshot = [&] {
-        auto data = QJsonDocument::fromJson(
-                        gmsh_panel_->property("meshControlsJson").toByteArray())
-                        .object();
-        check(data.size() == 1, "seed configuration");
-        return data.begin().value().toObject()["edges"].toObject();
-      };
       auto selectPair = [&] {
         button("mcEdgeSeed");
         pick(54, 0, 10);

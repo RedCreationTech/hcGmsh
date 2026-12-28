@@ -226,6 +226,8 @@ class MeshControls final : public QObject {
   QList<int> queue;
   int source = 0;
   QCheckBox *pin = nullptr;
+  enum PinPolicy { PreservePins, SetPins, ClearPins };
+  QComboBox *pinPolicy = nullptr;
   QLineEdit *morePins = nullptr;
   QDoubleSpinBox *fraction = nullptr, *growth = nullptr;
   QPushButton *propagate = nullptr, *allRegions = nullptr, *retry = nullptr;
@@ -928,8 +930,8 @@ class MeshControls final : public QObject {
   void choose(QPointF p, Qt::KeyboardModifiers mods) {
     if (pick == FlipBias) {
       const int id = closestEdge(p);
-      if (!selected.contains(id) ||
-          (bias->currentIndex() == AsIs && !saved.seeds.value(id).bias)) {
+      if (!selected.contains(id) || draft.seeds.value(id).anchor ||
+          !draft.seeds.value(id).bias) {
         tell("请点击当前选中的偏置边");
         return;
       }
@@ -1436,13 +1438,18 @@ class MeshControls final : public QObject {
           filter->currentIndex() == 3 || singlePick->isChecked();
       bool mixedSizing = false, mixedBias = false, mixedConstraint = false;
       bool hasUniform = false, hasBias = false;
+      int pinned = 0;
       for (int id : selected) {
         auto other = saved.seeds.value(id);
         const bool localSeed = saved.seeds.contains(id);
         if (!localSeed)
           other.constraint = 1;
-        hasUniform |= !other.bias;
-        hasBias |= other.bias != 0;
+        if (other.anchor)
+          ++pinned;
+        else {
+          hasUniform |= !other.bias;
+          hasBias |= other.bias != 0;
+        }
         mixedSizing |= localSeed != saved.seeds.contains(firstId) ||
                        other.size != first.size ||
                        (!other.size && other.count != first.count) ||
@@ -1476,7 +1483,8 @@ class MeshControls final : public QObject {
                             : bias->count() > AsIs ? AsIs
                                                    : first.bias);
       grid->addRow("偏置", bias);
-      ratio = spin("mcRatio", first.ratio > 1 ? first.ratio : 4, 1000);
+      ratio = spin("mcRatio",
+                   !first.anchor && first.ratio > 1 ? first.ratio : 4, 1000);
       const double low =
           first.size && first.bias ? first.size : saved.size / ratio->value();
       fine = spin("mcFine", low);
@@ -1500,16 +1508,26 @@ class MeshControls final : public QObject {
       grid->addRow(reverse);
       pin = new QCheckBox("按边弧长指定节点");
       pin->setObjectName("mcPin");
-      pin->setEnabled(selected.size() == 1);
+      const bool batch = selected.size() > 1;
+      bool canPin = true;
       for (int r : g.regions.keys())
-        if (pin->isEnabled() && layered(shapeFor(r, draft)) &&
-            g.regionEdges(r).contains(*selected.begin()))
-          pin->setEnabled(false);
-      pin->setToolTip(pin->isEnabled()
-                          ? "从黄色起点量取百分比。自动固定段数并调整相邻间距。"
-                          : "请选择单条边。分层拉伸会重建边，不支持指定节点。");
-      pin->setChecked(pin->isEnabled() && first.anchor > 0);
+        if (layered(shapeFor(r, draft)) &&
+            g.regionEdges(r).intersects(selected)) {
+          canPin = false;
+          break;
+        }
+      pin->setEnabled(canPin);
+      pin->setChecked(!batch && canPin && first.anchor > 0);
       grid->addRow(pin);
+      pinPolicy = combo("mcPinPolicy", {"保持原设置", "统一指定位置"});
+      if (pinned)
+        pinPolicy->addItem("移除指定节点");
+      grid->addRow("指定节点", pinPolicy);
+      const auto tip =
+          canPin ? "从每条边的黄色起点沿弧长量取。指定节点会固定段数。"
+                 : "分层拉伸会重建边，不支持指定节点。";
+      pin->setToolTip(tip);
+      pinPolicy->setToolTip(tip);
       fraction =
           spin("mcFraction", first.anchor ? first.anchor * 100 : 50, 99.999999);
       fraction->setSuffix(" %");
@@ -1525,15 +1543,23 @@ class MeshControls final : public QObject {
       growth = spin("mcGrowth", first.maxGrowth, 1000);
       growth->setMinimum(1);
       grid->addRow("相邻尺寸比上限", growth);
-      auto toggle = [this, grid, selectFlip, hasUniform, hasBias] {
+      auto toggle = [this, grid, selectFlip, hasUniform, hasBias, pinned, batch,
+                     canPin] {
         bool enabled = method->currentIndex() != 2;
         const bool byCount = method->currentIndex() == 1;
-        const bool fixed = byCount && pin->isChecked();
-        grid->setRowVisible(pin, byCount);
+        const bool fixed =
+            enabled && (batch ? pinPolicy->currentIndex() == SetPins
+                              : byCount && pin->isChecked());
+        const bool preserve =
+            batch && pinned && pinPolicy->currentIndex() == PreservePins;
+        grid->setRowVisible(pin, !batch && byCount);
+        grid->setRowVisible(pinPolicy, batch && enabled && canPin);
+        const bool uniform =
+            hasUniform || (batch && pinPolicy->currentIndex() == ClearPins);
         grid->setRowVisible(fraction, fixed);
         grid->setRowVisible(morePins, fixed);
         grid->setRowVisible(growth, fixed);
-        enabled &= !fixed;
+        enabled &= !fixed && !(preserve && pinned == selected.size());
         grid->setRowVisible(bias, enabled);
         const bool keepBias = bias->currentIndex() == AsIs;
         const bool biased =
@@ -1543,10 +1569,9 @@ class MeshControls final : public QObject {
         grid->setRowVisible(selectFlip, biased);
         // Keeping the sizing also retains existing ratios and min/max pairs.
         grid->setRowVisible(ratio, biased && !keepBias &&
-                                       (byCount || (!bySize && hasUniform)));
+                                       (byCount || (!bySize && uniform)));
         qobject_cast<QLabel *>(grid->labelForField(ratio))
-            ->setText(!byCount && hasBias && hasUniform ? "新增偏置比"
-                                                        : "偏置比");
+            ->setText(!byCount && hasBias && uniform ? "新增偏置比" : "偏置比");
         grid->setRowVisible(fine, biased && bySize);
         grid->setRowVisible(coarse, biased && bySize);
         reverse->setText(keepBias                    ? "反转各边原有偏置"
@@ -1554,10 +1579,14 @@ class MeshControls final : public QObject {
                                                      : "反向");
         constraint->setEnabled(enabled);
         grid->setRowVisible(count, byCount);
-        grid->setRowVisible(size,
-                            bySize && (!biased || (keepBias && hasUniform)));
+        grid->setRowVisible(
+            size, bySize && (!biased || (keepBias && uniform) || preserve));
         refreshSeeds();
       };
+      connect(pinPolicy, &QComboBox::currentIndexChanged, form, [this, toggle] {
+        flipped.clear();
+        toggle();
+      });
       connect(pin, &QCheckBox::toggled, form, toggle);
       connect(morePins, &QLineEdit::textChanged, form, toggle);
       connect(fraction, &QDoubleSpinBox::valueChanged, form, toggle);
@@ -1624,10 +1653,34 @@ class MeshControls final : public QObject {
     showForm();
   }
   void refreshSeeds() {
+    int pinnedEdges = 0;
     if (task == Local) {
+      const bool batch = selected.size() > 1;
+      const bool assign =
+          method->currentIndex() != 2 &&
+          (batch ? pinPolicy->currentIndex() == SetPins
+                 : method->currentIndex() == 1 && pin->isChecked());
+      QList<double> extra;
+      if (assign && !morePins->text().trimmed().isEmpty()) {
+        double previous = fraction->value();
+        for (const auto &s :
+             morePins->text().split(QRegularExpression("[,，]"))) {
+          const double next = s.trimmed().toDouble();
+          if (!(next > previous && next < 100)) {
+            draft.seeds = saved.seeds;
+            bad = selected;
+            paint();
+            note("指定位置须按升序填写，不可重复，且须小于 100%。", false);
+            return;
+          }
+          extra << next / 100.;
+          previous = next;
+        }
+      }
       const bool keepSizing = method->currentIndex() == AsIs;
       const bool keepBias = bias->currentIndex() == AsIs;
       const bool keepConstraint = constraint->currentIndex() == AsIs;
+      QMap<int, QString> pinErrors;
       // Each preview starts at the last commit, including inherited seeds.
       draft.seeds = saved.seeds;
       for (int e : selected) {
@@ -1635,7 +1688,55 @@ class MeshControls final : public QObject {
           draft.seeds.remove(e);
         else {
           const bool inherited = !saved.seeds.contains(e);
-          const Seed original = saved.seeds.value(e);
+          Seed original = saved.seeds.value(e);
+          // A pin's fitted spacing is derived, not a user-selected bias.
+          // Re-fit it before applying ordinary edge controls to the other
+          // edges.
+          const bool preserve = batch && original.anchor &&
+                                pinPolicy->currentIndex() == PreservePins;
+          if (assign || preserve) {
+            ++pinnedEdges;
+            if (preserve && keepSizing)
+              continue;
+            Seed value;
+            value.maxGrowth = assign ? growth->value() : original.maxGrowth;
+            if (keepSizing)
+              value.count = g.divisions(e, saved);
+            else if (method->currentIndex() == 1)
+              value.count = count->value();
+            else
+              value.count = int(
+                  qMin(100001., std::ceil(g.edges[e].length / size->value())));
+            const auto &positions = assign ? extra : original.additional;
+            if (value.count > 100000 ||
+                !value.fitMultiple(assign ? fraction->value() / 100.
+                                          : original.anchor,
+                                   positions)) {
+              if (value.count > 100000)
+                pinErrors[e] =
+                    QString("边 %1 的指定节点分段过密，请调大尺寸").arg(e);
+              else if (value.count < positions.size() + 2)
+                pinErrors[e] =
+                    QString("边 %1 有 %2 个指定节点，至少需要 %3 段。")
+                        .arg(e)
+                        .arg(positions.size() + 1)
+                        .arg(positions.size() + 2);
+              else
+                pinErrors[e] = QString("边 %1 "
+                                       "无法满足节点位置和过渡限制，请增加段数"
+                                       "或放宽相邻尺寸比")
+                                   .arg(e);
+              continue;
+            }
+            draft.seeds[e] = value;
+            continue;
+          }
+          if (batch && original.anchor &&
+              pinPolicy->currentIndex() == ClearPins) {
+            original = Seed{original.count, 0};
+            original.constraint = 2;
+            draft.seeds[e] = original;
+          }
           const bool flip = reverse->isChecked() ^ flipped.contains(e);
           const int mode = keepBias ? original.bias : bias->currentIndex();
           const int limit = keepConstraint
@@ -1644,14 +1745,6 @@ class MeshControls final : public QObject {
           if (keepSizing && keepBias && (!mode || !flip) &&
               (keepConstraint || (!inherited && limit == original.constraint)))
             continue;
-          if (selected.size() > 1 && original.anchor) {
-            draft.seeds = saved.seeds;
-            bad = {e};
-            note(QString("边 %1 含指定节点，请单独编辑或先移除指定节点").arg(e),
-                 false);
-            paint();
-            return;
-          }
           if (keepSizing && keepBias && !inherited) {
             auto &value = draft.seeds[e];
             value.constraint = limit;
@@ -1677,7 +1770,7 @@ class MeshControls final : public QObject {
           a.reverse =
               mode && (flip ^ (keepBias ? original.reverse
                                         : mode == 1 && fromEnd.value(e)));
-          if (a.bias && !(method->currentIndex() == 1 && pin->isChecked())) {
+          if (a.bias) {
             if (!method->currentIndex()) {
               a.size = fine->value();
               a.ratio = coarse->value() / a.size;
@@ -1695,27 +1788,20 @@ class MeshControls final : public QObject {
             if (a.size)
               a.count = a.countForSizes(g.edges[e].length);
           }
-          if (method->currentIndex() == 1 && pin->isChecked()) {
-            a.maxGrowth = growth->value();
-            QList<double> more;
-            if (!morePins->text().trimmed().isEmpty())
-              for (const auto &s :
-                   morePins->text().split(QRegularExpression("[,，]")))
-                more << s.trimmed().toDouble() / 100.;
-            if (!a.fitMultiple(fraction->value() / 100., more)) {
-              bad = {e};
-              draft.seeds = saved.seeds;
-              paint();
-              note(QString(
-                       "边 %1 "
-                       "无法满足节点位置和过渡限制，请增加段数或放宽相邻尺寸比")
-                       .arg(e),
-                   false);
-              return;
-            }
-          }
           draft.seeds[e] = a;
         }
+      }
+      if (!pinErrors.isEmpty()) {
+        // Show all conflicting edges, including when different limits fail.
+        draft.seeds = saved.seeds;
+        bad = QSet<int>(pinErrors.keyBegin(), pinErrors.keyEnd());
+        QStringList messages = pinErrors.values().mid(0, 2);
+        if (pinErrors.size() > 2)
+          messages << QString("另有 %1 条冲突边已用红色标记。")
+                          .arg(pinErrors.size() - 2);
+        note(messages.join("\n"), false);
+        paint();
+        return;
       }
     } else {
       draft.size = size->value();
@@ -1738,7 +1824,26 @@ class MeshControls final : public QObject {
       error = setError();
     if (!error.isEmpty())
       note(error, false);
-    else if (task == Local && method->currentIndex() == 1 && pin->isChecked()) {
+    else if (pinnedEdges && selected.size() > 1) {
+      int low = 100000, high = 0;
+      for (int e : selected) {
+        if (!draft.seeds.value(e).anchor)
+          continue;
+        low = qMin(low, counts.value(e));
+        high = qMax(high, counts.value(e));
+      }
+      note(QString("%1 条边按指定位置固定 %2 段。%3")
+               .arg(pinnedEdges)
+               .arg(low == high ? QString::number(low)
+                                : QString("%1～%2").arg(low).arg(high))
+               .arg(pinnedEdges == selected.size()
+                        ? "黄色标出起点和指定节点。"
+                        : "偏置和约束只作用于其余边。"));
+    } else if (task == Local && selected.size() > 1 &&
+               method->currentIndex() != 2 &&
+               pinPolicy->currentIndex() == ClearPins)
+      note("将移除所选边的指定节点，确定后生效。");
+    else if (pinnedEdges) {
       const auto a = draft.seeds.value(*selected.begin());
       auto p = g.edges[*selected.begin()].at(a.anchor);
       if (!a.additional.empty())
