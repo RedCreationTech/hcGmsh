@@ -1,0 +1,24 @@
+stage,db,frame,west,east,legend
+initial,A,1,101,112,S11|1 SNEG|2 SNEG
+lowest,A,1,101,112,S11|Skin-X|Bottom
+middle,A,1,103,118,S11|Skin-X|Middle/Single
+highest,A,1,105,118,S11|Skin-X|Top
+cancel,A,1,105,118,S11|Skin-X|Top
+front,A,1,105,118,S11|Skin-X|Top / Bottom
+back,A,1,101,112,S11|Skin-X|Top / Bottom
+sparse,A,3,303,312,S11|Skin-X|Middle/Single
+restore,A,1,103,118,S11|Skin-X|Middle/Single
+duplicate,A,1,103,118,S11|Skin-X|Middle/Single
+peerInitial,B,1,106,121,S11|6 SNEG|11 SNEG
+common,A,1,103,118,S11|Skin-X|Middle/Single
+commonPeer,B,1,109,121,S11|Skin-X|Middle/Single
+unique,A,1,107,nan,S11|Core-A|Middle/Single
+skip,B,1,109,121,S11|Skin-X|Middle/Single
+category,A,1,101,112,S11|1 SNEG|2 SNEG
+skipCategory,B,1,109,121,S11|Skin-X|Middle/Single
+lower,A,1,101,112,S11|Skin-X|Bottom
+lowerPeer,B,1,106,121,S11|Skin-X|Bottom
+local,A,1,105,118,S11|Skin-X|Top
+isolated,B,1,106,121,S11|Skin-X|Bottom
+swap,B,1,106,121,S11|Skin-X|Bottom
+return,A,1,105,118,S11|Skin-X|Top

@@ -19,6 +19,8 @@ namespace gmp {
 class CaeSectionState {
 public:
   enum Mode { Bottom, Top, Both, Envelope };
+  enum PlyLocation { Lowest, Middle, Highest, Extremes };
+  QSet<QString> plies() const;
   enum Criterion { AbsMax, Maximum, Minimum };
   enum Position { Integration, Centroid, ElementNode };
   static constexpr auto criticalName = "__gmp_section_critical";
@@ -32,11 +34,23 @@ public:
     Criterion criterion = AbsMax;
     Position position = Integration;
     QSet<int> lower, upper;
+    QString ply;
+    PlyLocation location = Middle;
+    Mode displayMode() const {
+      if (ply.isEmpty())
+        return mode;
+      return location == Extremes ? Both : location == Highest ? Top : Bottom;
+    }
     bool active(int id) const {
       return !id || (mode == Top ? upper : lower).contains(id);
     }
   };
   Selection selected;
+  bool linkFrom(const CaeSectionState &);
+  bool active(int id) const {
+    return selected.ply.isEmpty() ? selected.active(id)
+                                  : !id || materialLayers.contains(id);
+  }
   QJsonArray categories;
   void init(const QJsonObject &, QString, vtkRenderer *, vtkDataSetMapper *);
   ~CaeSectionState();
@@ -45,6 +59,8 @@ public:
   bool missing = false;
 
 private:
+  QSet<int> materialLayers;
+  Selection resolvePly(const QJsonObject &) const;
   QString path;
   QJsonArray frames;
   vtkWeakPointer<vtkRenderer> scene;

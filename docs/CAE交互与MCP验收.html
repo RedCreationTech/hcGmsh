@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06av/E06AV.mp4">E06AV　壳截面点包络</a><small><a href="p0-e06av/index.html" aria-label="E06AV 分章播放">分章播放</a></small></span><span><a href="p0-e06au/E06AU.mp4">E06AU　常规壳截面点</a><small><a href="p0-e06au/index.html" aria-label="E06AU 分章播放">分章播放</a></small></span><span><a href="p0-e06at/E06AT.mp4">E06AT　积分点材料方向</a><small><a href="p0-e06at/index.html" aria-label="E06AT 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06aw/E06AW.mp4">E06AW　按铺层选择截面点</a><small><a href="p0-e06aw/index.html" aria-label="E06AW 分章播放">分章播放</a></small></span><span><a href="p0-e06av/E06AV.mp4">E06AV　壳截面点包络</a><small><a href="p0-e06av/index.html" aria-label="E06AV 分章播放">分章播放</a></small></span><span><a href="p0-e06au/E06AU.mp4">E06AU　常规壳截面点</a><small><a href="p0-e06au/index.html" aria-label="E06AU 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -626,6 +626,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06av/index.html#E06AV-01">E06AV 00:00.00～01:07.10</a> 打开含多层 S4 的真实 ODB，保留各层的实数应力分量与方向</td>
 <td>按<a href="p0-e06av/verification.md">复测说明</a>逐项记录三位置、三判据的临界层、积分点号、节点号、值与符号。核对并列值、缺项、分量切换、临界轴、铺层标签、颜色和取消</td>
 </tr>
+<tr>
+<td>116</td>
+<td>按 <a href="p0-e06aw/index.html#E06AW-01">E06AW 00:00.00～01:12.25</a> 打开两份有同名铺层和独有层、点号不同的真实 ODB</td>
+<td>按<a href="p0-e06aw/verification.md">复测说明</a>核对筛选时机、中间点、双面、材料方向、缺帧与取消。独立开关截面点联动，对照共有列表、缺类别、同类别和包络的跨库读数及视口往返</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -642,7 +647,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～115 逐行复制</td>
+<td>01～116 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1024,7 +1029,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06au/E06AU.mp4">整片播放</a>　<a href="p0-e06au/timeline.json">时间索引</a></small></article><article><span>E06AV</span><h2>壳截面点包络</h2>
         <small>1 章　·　19 段　·　约 01:07</small>
         <p>按三个位置和三个判据核对临界值，切换应力分量、材料方向、铺层标签与着色，复验缺帧恢复。</p><a href="p0-e06av/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06av/E06AV.mp4">整片播放</a>　<a href="p0-e06av/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06av/E06AV.mp4">整片播放</a>　<a href="p0-e06av/timeline.json">时间索引</a></small></article><article><span>E06AW</span><h2>按铺层选择截面点</h2>
+        <small>1 章　·　18 段　·　约 01:12</small>
+        <p>筛选铺层名称，核对最底部、中间、最顶部和双面取值，对比两个结果库的共有层与独立选择。</p><a href="p0-e06aw/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06aw/E06AW.mp4">整片播放</a>　<a href="p0-e06aw/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1613,6 +1621,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>结果 → 截面点 → 包络。模拟 S4 在积分点、形心、单元节点按绝对值最大、最大、最小取临界值。核对 187 条采样和 20 个状态、临界层材料方向、铺层标签和着色。截面指派与截面点分开保存。S4R 回归及 MCP 通过。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06aw/index.html">E06AW 实录</a> · <a href="p0-e06aw/verification.md">复测</a></td>
+<td>结果 → 截面点 → 铺层。模拟 S4R 按名称筛选、按可用点取值，双面、材料轴、缺帧和取消恢复。两库按名称联动，缺层与缺类别保持原值。核对 53 条记录、23 个视口状态、包络回归与 MCP。</td>
+</tr>
+<tr>
 <td>E07</td>
 <td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
 <td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
@@ -1820,7 +1833,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、按铺层选取、连续壳及复合实体双面、截面点探查与路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、截面点探查与路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -2081,6 +2094,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resvisvariableshelldb.htm">临界截面点与铺层显示</a></td>
 <td>结果 → 截面点 → 类别 → 包络。切换判据与位置。选项 → 云图 → 其他，显示临界铺层名和分类颜色。</td>
 <td><a href="p0-e06av/verification.md">E06AV 复测</a> · 模拟 S4 实数应力分量通过，真实库、派生不变量、并列值及双端待核</td>
+</tr>
+<tr>
+<td>A41</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resvisvariablebyply.htm">按铺层选择</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-cnvlinkoptions.htm">视口联动</a></td>
+<td>结果 → 截面点 → 铺层。回车筛选名称，选择位置并应用。联动管理器单独切换截面点，核对共有层。</td>
+<td><a href="p0-e06aw/verification.md">E06AW 复测</a> · 两个模拟 S4R 库通过，真实库、连续壳、复合实体与双端待核</td>
 </tr>
 </tbody>
 </table>

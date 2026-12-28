@@ -401,6 +401,10 @@ class SectionData:
                     for pt in sorted(source.sectionPoints, key=lambda x: x.number):
                         pts[pt.number] = dict(id=next_id, number=pt.number,
                                               label=pt.description or str(pt.number))
+                        # Keep the original ply identity even for duplicate captions.
+                        match = re.search(r"(?:^|,)\s*Ply\s*=\s*([^,]+)", pt.description or "", re.I)
+                        if match:
+                            pts[pt.number]["ply"] = match.group(1).strip()
                         next_id += 1
                     counts = {}
                     for pt in pts.values():
@@ -548,7 +552,7 @@ def field_data(field, spec, index, sections, stream):
                 seen[i] = 2
     if not all(seen):
         raise ValueError("Incomplete spatial coverage in " + field.name)
-    return out, first
+    return out, first, sorted({layer for _, layer in saved})
 
 
 def node_basis(kind, a, b, point):
@@ -1088,7 +1092,7 @@ def convert(odb, target, deck=None):
             sections.frames.append(section_frame)
             row, extra = [[float(i)]], []
             for name, spec in specs.items():
-                vals, start = field_data(frame.fieldOutputs[name], spec, nodes if spec[0] else cells,
+                vals, start, saved = field_data(frame.fieldOutputs[name], spec, nodes if spec[0] else cells,
                                          sections, layers)
                 if layers.tell() != start:
                     # VTK groups XYZ columns into one vector.
@@ -1101,7 +1105,7 @@ def convert(odb, target, deck=None):
                             width, col = 3, col[:-1]
                             del columns_out[:2]
                         keys.append([col, width])
-                    section_frame.append(dict(start=start, end=layers.tell(), arrays=keys,
+                    section_frame.append(dict(start=start, end=layers.tell(), arrays=keys, saved=saved,
                         dual=any(str(loc.position) == "INTEGRATION_POINT"
                                  for loc in frame.fieldOutputs[name].locations)))
                     if not spec[3]:

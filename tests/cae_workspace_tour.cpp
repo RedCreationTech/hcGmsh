@@ -158,7 +158,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "cell_vectors",
                               "material_axes",
                               "section_points",
-                              "envelope"}[scenario],
+                              "envelope",
+                              "plies"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -190,7 +191,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 92   ? "E06AV"
+      qInfo().noquote() << (scenario == 93   ? "E06AW"
+                            : scenario == 92 ? "E06AV"
                             : scenario == 91 ? "E06AU"
                             : scenario == 90 ? "E06AT"
                             : scenario == 89 ? "E06AS"
@@ -664,7 +666,8 @@ $EndElements
       scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
       scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
       scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
-      scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92) {
+      scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92 ||
+      scenario == 93) {
     auto action = [&](QString name) {
       auto a = findChild<QAction *>(name);
       check(a && a->isEnabled(), "action " + name);
@@ -695,7 +698,8 @@ $EndElements
     });
     qputenv("GMP_ABAQUS_COMMAND", QFile::encodeName(launcher));
     QString fixture =
-        root + (scenario == 92   ? "/../docs/p0-e06av/envelope.odb.mock.json"
+        root + (scenario == 93   ? "/../docs/p0-e06aw/plies.odb.mock.json"
+                : scenario == 92 ? "/../docs/p0-e06av/envelope.odb.mock.json"
                 : scenario == 91 ? "/../docs/p0-e06au/shell.odb.mock.json"
                 : scenario == 90 ? "/../docs/p0-e06at/orient.odb.mock.json"
                 : scenario == 89 ? "/../docs/p0-e06as/vectors.odb.mock.json"
@@ -799,7 +803,8 @@ $EndElements
     if (scenario == 75 || scenario == 76 || scenario == 77 || scenario == 78 ||
         scenario == 79 || scenario == 80 || scenario == 81 || scenario == 84 ||
         scenario == 85 || scenario == 86 || scenario == 87 || scenario == 88 ||
-        scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92) {
+        scenario == 89 || scenario == 90 || scenario == 91 || scenario == 92 ||
+        scenario == 93) {
       const auto xml = dir + "/groups.xml";
       auto chooseList = [&](QString id, QString name) {
         auto list = qobject_cast<QListWidget *>(get(id));
@@ -849,7 +854,7 @@ $EndElements
           scenario == 80 || scenario == 81 || scenario == 84 ||
           scenario == 85 || scenario == 86 || scenario == 87 ||
           scenario == 88 || scenario == 89 || scenario == 90 ||
-          scenario == 91 || scenario == 92) {
+          scenario == 91 || scenario == 92 || scenario == 93) {
         QFile out(dir + (scenario == 77 ? "/nodes.csv" : "/values.csv"));
         check(out.open(QIODevice::WriteOnly), "node trace");
         QTextStream data(&out);
@@ -928,6 +933,244 @@ $EndElements
         auto how = [&](QString text) { chooseList("resultGroupMethod", text); };
         auto kind = [&](QString text) { chooseList("resultGroupKind", text); };
         auto op = [&](int i) { button("resultGroupOp" + QString::number(i)); };
+        auto shellAxes = [&](QString stage, int first, int second) {
+          wait(630);
+          int n = 0;
+          auto actors = viewer_->renderer_->GetActors();
+          actors->InitTraversal();
+          while (auto actor = actors->GetNextActor()) {
+            auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
+            if (!glyph || !actor->GetVisibility())
+              continue;
+            auto grid =
+                vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
+            auto pd = grid->GetPointData();
+            auto dirs = pd->GetArray("MaterialDirection");
+            if (!dirs)
+              continue;
+            auto ids = pd->GetArray("MaterialPoint");
+            for (vtkIdType k = 0; k < grid->GetNumberOfPoints(); ++k) {
+              ++n;
+              int part = int(ids->GetComponent(k, 0));
+              int axis = int(pd->GetArray("MaterialAxis")->GetTuple1(k));
+              const double angle =
+                  qDegreesToRadians(10. * (part == 1 ? first : second) + 1.);
+              if (axis == 1)
+                check(std::abs(dirs->GetComponent(k, 0) - std::cos(angle)) <
+                          1e-6,
+                      stage + " direction");
+            }
+          }
+          check(n == 6, stage + " triads " + QString::number(n));
+          qInfo().noquote()
+              << (scenario == 93 ? "E06AW axes" : "E06AU axes") << stage << n;
+        };
+        if (scenario == 93) {
+          auto stress = [&] {
+            temperature();
+            int i = primary->findData("C:S11");
+            check(i >= 0, "S11");
+            primary->setCurrentIndex(i);
+            primary->activated(i);
+            action("contourUndeformed");
+          };
+          auto look = [&](VtkViewer *v, double z) {
+            auto c = v->renderer_->GetActiveCamera();
+            c->SetPosition(2.15, .5, z);
+            c->SetFocalPoint(2.15, .5, 0);
+            c->SetViewUp(0, 1, 0);
+            c->ParallelProjectionOn();
+            auto size = v->render_window_->GetSize();
+            c->SetParallelScale(std::max(1.65, 2.6 * size[1] / size[0]));
+            v->renderer_->ResetCameraClippingRange();
+            v->render_window_->Render();
+            wait(400);
+          };
+          QFile trace(dir + "/plies.csv");
+          check(trace.open(QIODevice::WriteOnly), "ply trace");
+          QTextStream csv(&trace);
+          csv << "stage,db,frame,west,east,legend\n";
+          auto sample = [&](QString stage, double west, double east,
+                            QString label, VtkViewer *target = nullptr) {
+            auto view = target ? target : viewer_;
+            view->render_window_->Render();
+            wait(530);
+            auto m = view->mapper_;
+            auto a = m->GetInput()->GetCellData()->GetArray(m->GetArrayName());
+            auto legend = QString::fromUtf8(view->scalar_bar_->GetTitle())
+                              .replace("\n", "|");
+            check(a && m->GetScalarVisibility() && a->GetNumberOfTuples() == 2,
+                  stage + " data");
+            auto db = view->current_file() == cached ? "A" : "B";
+            csv << stage << ',' << db << ',' << view->current_time_step_index()
+                << ',' << a->GetTuple1(0) << ',' << a->GetTuple1(1) << ','
+                << legend << '\n';
+            csv.flush();
+            check(a->GetTuple1(0) == west &&
+                      (a->GetTuple1(1) == east ||
+                       (std::isnan(east) && std::isnan(a->GetTuple1(1)))) &&
+                      legend.contains(label),
+                  stage + " " + legend +
+                      QString(" %1 %2")
+                          .arg(a->GetTuple1(0))
+                          .arg(a->GetTuple1(1)));
+          };
+          auto radio = [&](QString id) {
+            auto b = get(id);
+            click(b, {8, b->height() / 2});
+          };
+          auto location = [&](int i) {
+            radio("plyLocation" + QString::number(i));
+          };
+          auto filter = [&](QString text, int before, int after) {
+            auto list = qobject_cast<QListWidget *>(get("sectionPlies"));
+            input("plyFilter", text);
+            check(list->count() == before, "before enter");
+            auto edit = get("plyFilter");
+            for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+              QKeyEvent e(type, Qt::Key_Return, Qt::NoModifier);
+              QApplication::sendEvent(edit, &e);
+            }
+            wait(650);
+            check(list->isVisible() && list->count() == after, "after enter");
+          };
+          auto savePoints = [&](QString name) {
+            check(QFile::copy(QFileInfo(viewer_->current_file())
+                                  .dir()
+                                  .filePath("fields.sections"),
+                              dir + "/" + name + ".sections"),
+                  "sidecar " + name);
+          };
+          mark("切到 Load 步 0.5 帧，绘制 S11 云图。进入结果 → 截面点 → 铺层");
+          stress();
+          look(viewer_, 8);
+          savePoints("odb");
+          sample("initial", 101, 112, "SNEG");
+          action("resultSectionPoints");
+          radio("sectionByPly");
+          mark("输入不存在的名称并回车。列表为空时，应用和确定均不可用");
+          filter("Missing*", 2, 0);
+          check(!get("sectionApply")->isEnabled() &&
+                    !get("sectionOK")->isEnabled(),
+                "empty filter");
+          mark("用通配符筛选 Skin-X，选择最底部。两个区域分别读取 1 和 2 号点");
+          filter("Sk?n-*", 0, 1);
+          chooseList("sectionPlies", "Skin-X");
+          location(0);
+          button("sectionApply");
+          sample("lowest", 101, 112, "Skin-X|Bottom");
+          mark("选择中间。左侧三个可用点取 3 号，右侧只有两个，取上面的 8 号");
+          location(1);
+          button("sectionApply");
+          sample("middle", 103, 118, "Skin-X|Middle");
+          mark("改为最顶部并应用。再选最底部后取消，保留刚应用的顶部");
+          location(2);
+          button("sectionApply");
+          sample("highest", 105, 118, "Skin-X|Top");
+          location(0);
+          button("sectionCancel");
+          sample("cancel", 105, 118, "Skin-X|Top");
+          mark(
+              "重新打开，选择最顶部和最底部。常规壳正面显示上层，翻面显示下层");
+          action("resultSectionPoints");
+          location(3);
+          button("sectionOK");
+          sample("front", 105, 118, "Skin-X|Top / Bottom");
+          look(viewer_, -8);
+          sample("back", 101, 112, "Skin-X|Top / Bottom");
+          mark("切回中间并绘制材料方向。核对两处积分点的局部方向");
+          action("resultSectionPoints");
+          location(1);
+          button("sectionOK");
+          look(viewer_, 8);
+          action("materialUndeformed");
+          shellAxes("middle", 3, 8);
+          action("contourUndeformed");
+          mark("Release 首帧缺少顶点。右侧只剩 2 号，返回 Load 后恢复 8 号");
+          viewer_->set_time_step_index(3);
+          sample("sparse", 303, 312, "Skin-X|Middle");
+          viewer_->set_time_step_index(1);
+          sample("restore", 103, 118, "Skin-X|Middle");
+          mark("新建第二视口，打开另一个模拟库。两库有同名铺层，截面类别和点号"
+               "不同");
+          auto second = root + "/../docs/p0-e06aw/linked.odb.mock.json";
+          check(QFile::copy(second, dir + "/Linked.odb"), "second file");
+          action("viewportCreate");
+          open("Linked.odb");
+          stress();
+          savePoints("linked");
+          check(QFile::copy(viewer_->current_file(), dir + "/linked.e"),
+                "second cache");
+          action("selectViewport1");
+          auto peer = findChild<VtkViewer *>("caePeerViewer");
+          check(peer && peer->isVisible() && viewer_->current_file() == cached,
+                "linked viewer");
+          for (auto v : {viewer_, peer})
+            look(v, 8);
+          sample("duplicate", 103, 118, "Skin-X|Middle");
+          sample("peerInitial", 106, 121, "SNEG", peer);
+          mark("联动视口管理器 → 全部取消。只启用截面点，保持场输出独立");
+          auto links = [&](bool enabled) {
+            action("linkManager");
+            if (!qobject_cast<QCheckBox *>(get("linkEnabled"))->isChecked())
+              radio("linkEnabled");
+            button("linkNone");
+            if (enabled)
+              radio("linkSectionPoints");
+            check(!qobject_cast<QCheckBox *>(get("linkField"))->isChecked(),
+                  "field independent");
+            button("linkOK");
+          };
+          links(true);
+          mark("勾选仅显示共有铺层，列表只剩 Skin-X。两个视口分别解析中间点");
+          action("resultSectionPoints");
+          radio("plyCommon");
+          check(qobject_cast<QListWidget *>(get("sectionPlies"))->count() == 1,
+                "intersection");
+          chooseList("sectionPlies", "Skin-X");
+          button("sectionApply");
+          sample("common", 103, 118, "Skin-X|Middle");
+          sample("commonPeer", 109, 121, "Skin-X|Middle", peer);
+          mark("取消共有筛选，改选左库独有的 Core-A。右库保留原选择");
+          radio("plyCommon");
+          chooseList("sectionPlies", "Core-A");
+          button("sectionApply");
+          sample("unique", 107, NAN, "Core-A|Middle");
+          sample("skip", 109, 121, "Skin-X|Middle", peer);
+          mark("按类别改选底部。右库没有相同类别，继续保留原值");
+          radio("sectionByCategory");
+          radio("sectionMode0");
+          button("sectionApply");
+          sample("category", 101, 112, "SNEG");
+          sample("skipCategory", 109, 121, "Skin-X|Middle", peer);
+          mark("重新按铺层联动最底部。右库用本库的 6 和 11 号点");
+          radio("sectionByPly");
+          chooseList("sectionPlies", "Skin-X");
+          location(0);
+          button("sectionOK");
+          sample("lower", 101, 112, "Skin-X|Bottom");
+          sample("lowerPeer", 106, 121, "Skin-X|Bottom", peer);
+          mark("关闭截面点联动。左库改选最顶部，右库仍取最底部");
+          links(false);
+          action("resultSectionPoints");
+          location(2);
+          button("sectionOK");
+          sample("local", 105, 118, "Skin-X|Top");
+          sample("isolated", 106, 121, "Skin-X|Bottom", peer);
+          mark("在两个视口间来回切换，分别核对图例、点值和只读源文件");
+          action("selectViewport2");
+          sample("swap", 106, 121, "Skin-X|Bottom");
+          action("selectViewport1");
+          sample("return", 105, 118, "Skin-X|Top");
+          check(fileText(path) == fileText(fixture) &&
+                    fileText(second) == fileText(dir + "/Linked.odb"),
+                "read only");
+          checkMcpFrame();
+          qInfo("E06AW PASS named plies, location, filter, axes, frame, linked "
+                "viewports and MCP");
+          qInfo("cae_ui_e06_plies PASS");
+          return;
+        }
         if (scenario == 92) {
           mark("切到 Load 步 0.5 帧。使用两个同号 S4 单元，左侧三层、右侧两层");
           temperature();
@@ -1277,45 +1520,14 @@ $EndElements
           button("sectionOK");
           sample("upper", 105, 118, "SPOS");
           mark("绘图 → 材料方向。在两个壳积分点上检查顶部局部坐标轴");
-          auto axes = [&](QString stage, int first, int second) {
-            wait(630);
-            int n = 0;
-            auto actors = viewer_->renderer_->GetActors();
-            actors->InitTraversal();
-            while (auto actor = actors->GetNextActor()) {
-              auto glyph = vtkGlyph3DMapper::SafeDownCast(actor->GetMapper());
-              if (!glyph || !actor->GetVisibility())
-                continue;
-              auto grid =
-                  vtkDataSet::SafeDownCast(glyph->GetInputDataObject(0, 0));
-              auto pd = grid->GetPointData();
-              auto dirs = pd->GetArray("MaterialDirection");
-              if (!dirs)
-                continue;
-              auto ids = pd->GetArray("MaterialPoint");
-              for (vtkIdType k = 0; k < grid->GetNumberOfPoints(); ++k) {
-                ++n;
-                int part = int(ids->GetComponent(k, 0));
-                int axis = int(pd->GetArray("MaterialAxis")->GetTuple1(k));
-                const double angle =
-                    qDegreesToRadians(10. * (part == 1 ? first : second) + 1.);
-                if (axis == 1)
-                  check(std::abs(dirs->GetComponent(k, 0) - std::cos(angle)) <
-                            1e-6,
-                        stage + " direction");
-              }
-            }
-            check(n == 6, stage + " triads " + QString::number(n));
-            qInfo().noquote() << "E06AU axes" << stage << n;
-          };
           action("materialUndeformed");
-          axes("upper", 5, 8);
+          shellAxes("upper", 5, 8);
           mark("选择顶部和底部。材料方向按底部绘制，第一类取芯层，第二类取 "
                "SNEG");
           action("resultSectionPoints");
           mode(2);
           button("sectionOK");
-          axes("both", 3, 2);
+          shellAxes("both", 3, 2);
           mark("返回未变形云图，正面显示顶部。两面共享同一色标范围");
           action("contourUndeformed");
           look(8);

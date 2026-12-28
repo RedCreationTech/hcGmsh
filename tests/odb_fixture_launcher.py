@@ -163,7 +163,7 @@ def add_shells(f, instances, amp):
         for j, part in enumerate(instances.values()):
             for cell in part.elements:
                 for pt in cell.sectionCategory.sectionPoints:
-                    if amp == 3 and pt.description == "SPOS":
+                    if amp == 3 and pt.description.startswith("SPOS"):
                         continue
                     value = amp * 100 + j * 10 + pt.number
                     values = (value, -value, 0., value/2)

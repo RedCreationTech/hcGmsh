@@ -37,7 +37,7 @@ bool CaeSectionState::selectPrimary(QByteArray name, int component) {
     return false;
   primary = name;
   primaryComponent = component;
-  return selected.mode == Envelope;
+  return selected.displayMode() == Envelope || !selected.ply.isEmpty();
 }
 bool CaeSectionState::available(const QByteArray &name, int position) const {
   if (position < 0 || position >= positionKeys.size() || name.isEmpty())
@@ -57,7 +57,7 @@ bool CaeSectionState::available(const QByteArray &name, int position) const {
 bool CaeSectionState::materialPoint(vtkCellData *data, long long row,
                                     int layer) const {
   if (!envelopeActive)
-    return selected.active(layer);
+    return active(layer);
   auto critical = data->GetArray(criticalName);
   return critical && int(critical->GetComponent(row, 0)) == layer;
 }
@@ -146,19 +146,109 @@ bool CaeSectionState::evaluate(vtkMultiBlockDataSet *blocks,
   }
   return true;
 }
-QString CaeSectionState::ply(int id) const {
+static QString namedPly(const QJsonObject &p) {
+  if (p.contains("ply"))
+    return p["ply"].toString();
   static const QRegularExpression named(
       R"((?:^|,)[[:space:]]*Ply[[:space:]]*=[[:space:]]*([^,]+))",
       QRegularExpression::CaseInsensitiveOption);
+  return named.match(p["label"].toString()).captured(1).trimmed();
+}
+QSet<QString> CaeSectionState::plies() const {
+  QSet<QString> names;
+  for (auto category : categories)
+    for (auto pt : category.toObject()["points"].toArray())
+      names.insert(namedPly(pt.toObject()));
+  names.remove(QString());
+  return names;
+}
+
+// Section point IDs belong to one ODB. Resolve a named ply against the
+// available positions of each category, variable and frame independently.
+CaeSectionState::Selection
+CaeSectionState::resolvePly(const QJsonObject &field) const {
+  if (selected.ply.isEmpty())
+    return selected;
+  Selection result;
+  result.mode = selected.displayMode();
+  QSet<int> saved;
+  for (auto v : field["saved"].toArray())
+    saved.insert(v.toInt());
+  for (auto category : categories) {
+    QList<int> ids;
+    for (auto pt : category.toObject()["points"].toArray()) {
+      auto p = pt.toObject();
+      int id = p["id"].toInt();
+      if ((!field.contains("saved") || saved.contains(id)) &&
+          namedPly(p) == selected.ply)
+        ids.append(id);
+    }
+    if (ids.isEmpty())
+      continue;
+    result.lower.insert(selected.location == Middle ? ids.at(ids.size() / 2)
+                                                    : ids.first());
+    result.upper.insert(ids.last());
+  }
+  return result;
+}
+bool CaeSectionState::linkFrom(const CaeSectionState &source) {
+  const auto &from = source.selected;
+  auto next = selected;
+  next.ply = from.ply;
+  if (!from.ply.isEmpty()) {
+    if (!plies().contains(from.ply))
+      return false;
+    next.location = from.location;
+  } else if (from.mode == Envelope) {
+    if (!available(primary, from.position))
+      return false;
+    next.mode = Envelope;
+    next.position = from.position;
+    next.criterion = from.criterion;
+  } else {
+    next.mode = from.mode;
+    QMap<QString, QJsonArray> targets;
+    for (auto cat : categories)
+      targets.insert(cat.toObject()["name"].toString(),
+                     cat.toObject()["points"].toArray());
+    for (auto cat : source.categories) {
+      auto pts = targets.value(cat.toObject()["name"].toString());
+      if (pts.isEmpty())
+        return false;
+      auto mapPoint = [&](const QSet<int> &src, QSet<int> &dst) {
+        for (auto pt : cat.toObject()["points"].toArray()) {
+          if (!src.contains(pt.toObject()["id"].toInt()))
+            continue;
+          for (auto candidate : pts) {
+            if (candidate.toObject()["number"] != pt.toObject()["number"])
+              continue;
+            for (auto p : pts)
+              dst.remove(p.toObject()["id"].toInt());
+            dst.insert(candidate.toObject()["id"].toInt());
+            return true;
+          }
+        }
+        return false;
+      };
+      if (from.mode != Top && !mapPoint(from.lower, next.lower))
+        return false;
+      if (from.mode != Bottom && !mapPoint(from.upper, next.upper))
+        return false;
+    }
+  }
+  selected = next;
+  return true;
+}
+QString CaeSectionState::ply(int id) const {
   for (auto category : categories) {
     auto c = category.toObject();
     for (auto point : c["points"].toArray()) {
       auto p = point.toObject();
       if (p["id"].toInt() != id)
         continue;
-      auto match = named.match(p["label"].toString());
-      if (match.hasMatch())
-        return match.captured(1).trimmed();
+      auto name = namedPly(p);
+      if (!name.isEmpty())
+        return name;
       return c["name"].toString() + " / SP " +
              QString::number(p["number"].toInt());
     }
@@ -296,6 +386,7 @@ CaeSectionState::~CaeSectionState() {
 bool CaeSectionState::populate(vtkMultiBlockDataSet *blocks, int frame) {
   envelopeActive = false;
   fields.clear();
+  materialLayers.clear();
   dual.clear();
   QFile file(path);
   if (frame < 0 || frame >= frames.size() || !file.open(QIODevice::ReadOnly))
@@ -305,7 +396,8 @@ bool CaeSectionState::populate(vtkMultiBlockDataSet *blocks, int frame) {
   // labels.
   for (auto field : frames.at(frame).toArray()) {
     auto record = field.toObject();
-    const bool both = selected.mode == Both && record["dual"].toBool();
+    const auto locations = resolvePly(record);
+    const bool both = locations.mode == Both && record["dual"].toBool();
     struct Column {
       QByteArray name;
       int width;
@@ -326,8 +418,11 @@ bool CaeSectionState::populate(vtkMultiBlockDataSet *blocks, int frame) {
       components += width;
       fields.insert(key);
     }
-    const bool envelope =
-        selected.mode == Envelope && column >= 0 && record.contains("centroid");
+    if (!selected.ply.isEmpty() && (column >= 0 || primary.isEmpty()))
+      materialLayers =
+          locations.mode == Top ? locations.upper : locations.lower;
+    const bool envelope = locations.mode == Envelope && column >= 0 &&
+                          record.contains("centroid");
     const qint64 start = record["start"].toInteger(),
                  end = record["end"].toInteger(), stride = 12 + 8 * components;
     if (start < 0 || end < start || end > file.size() ||
@@ -388,9 +483,9 @@ bool CaeSectionState::populate(vtkMultiBlockDataSet *blocks, int frame) {
           offset += a->GetNumberOfComponents();
         }
       };
-      if (!envelope && selected.active(layer))
+      if (!envelope && locations.active(layer))
         write(block.lower);
-      if (both && selected.upper.contains(layer))
+      if (both && locations.upper.contains(layer))
         write(block.upper);
     }
     if (envelope) {
@@ -442,7 +537,7 @@ QString CaeSectionState::configure(const QByteArray &name, int component,
     return "\n" + criteria.at(selected.criterion) + " / " +
            positions.at(selected.position) + (missing ? "\nNo data" : "");
   }
-  if (selected.mode == Both && upper) {
+  if (selected.displayMode() == Both && upper) {
     dual = name;
     double span[2];
     upper->GetFiniteRange(span, component);
@@ -453,6 +548,12 @@ QString CaeSectionState::configure(const QByteArray &name, int component,
     }
   }
   missing = !valid(range);
+  if (!selected.ply.isEmpty()) {
+    static const QStringList positions = {"Bottom", "Middle/Single", "Top",
+                                          "Top / Bottom"};
+    return "\n" + selected.ply + "\n" + positions.at(selected.location) +
+           (missing ? "\nNo data" : "");
+  }
   QStringList lines;
   for (auto category : categories) {
     QStringList labels;
@@ -592,6 +693,24 @@ void CaeViewports::contourOptions() {
   d->show();
 }
 
+std::function<void(VtkViewer *)>
+CaeViewports::captureSections(VtkViewer *source) {
+  auto reader = CaeElementReader::SafeDownCast(source->reader_);
+  if (!reader || !reader->sections)
+    return [](VtkViewer *) {};
+  const auto &state = *reader->sections;
+  return [file = source->current_file(), selection = state.selected,
+          show = state.showPlies, color = state.colorPlies](VtkViewer *target) {
+    auto r = CaeElementReader::SafeDownCast(target->reader_);
+    if (!r || !r->sections || target->current_file() != file)
+      return;
+    r->sections->selected = selection;
+    r->sections->showPlies = show;
+    r->sections->colorPlies = color;
+    r->Modified();
+    target->refresh_time_only();
+  };
+}
 void CaeViewports::sectionPoints() {
   if (sectionDialog && sectionDialog->isVisible()) {
     sectionDialog->raise();
@@ -609,12 +728,26 @@ void CaeViewports::sectionPoints() {
   d->setAttribute(Qt::WA_DeleteOnClose);
   d->setWindowTitle("截面点");
   d->setObjectName("sectionPointDialog");
-  auto layout = new QVBoxLayout(d);
+  auto outer = new QVBoxLayout(d);
+  auto methods = new QHBoxLayout;
+  outer->addLayout(methods);
+  methods->addWidget(new QLabel("选择方法"));
+  auto method = new QRadioButton("类别");
+  method->setObjectName("sectionByCategory");
+  auto byPly = new QRadioButton("铺层");
+  byPly->setObjectName("sectionByPly");
+  methods->addWidget(method);
+  methods->addWidget(byPly);
+  methods->addStretch();
+  auto names = state.plies();
+  byPly->setEnabled(!names.isEmpty());
+  (state.selected.ply.isEmpty() ? method : byPly)->setChecked(true);
+  auto categoryPage = new QWidget;
+  outer->addWidget(categoryPage);
+  auto layout = new QVBoxLayout(categoryPage);
+  layout->setContentsMargins(0, 0, 0, 0);
   auto form = new QFormLayout;
   layout->addLayout(form);
-  auto method = new QRadioButton("类别");
-  method->setChecked(true);
-  form->addRow("选择方法", method);
   auto locations = new QHBoxLayout;
   auto modes = new QButtonGroup(d);
   modes->addButton(new QRadioButton("底部"), CaeSectionState::Bottom);
@@ -773,7 +906,112 @@ void CaeViewports::sectionPoints() {
   auto buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel);
-  layout->addWidget(buttons);
+  auto plyPage = new QWidget;
+  outer->addWidget(plyPage);
+  auto playout = new QVBoxLayout(plyPage);
+  playout->setContentsMargins(0, 0, 0, 0);
+  auto filter = new QLineEdit;
+  filter->setObjectName("plyFilter");
+  filter->setPlaceholderText("输入名称或通配符，回车筛选");
+  auto filters = new QFormLayout;
+  filters->addRow("名称筛选", filter);
+  playout->addLayout(filters);
+  auto common = new QCheckBox("仅显示联动视口共有的铺层");
+  common->setObjectName("plyCommon");
+  playout->addWidget(common);
+  auto plies = new QListWidget;
+  plies->setObjectName("sectionPlies");
+  playout->addWidget(plies);
+  auto group = new QGroupBox("铺层结果位置");
+  auto grid = new QGridLayout(group);
+  auto locs = new QButtonGroup(group);
+  QStringList titles = {"最底部", "中间／单个截面点", "最顶部",
+                        "最顶部和最底部"};
+  for (int i = 0; i < titles.size(); ++i) {
+    auto b = new QRadioButton(titles[i]);
+    b->setObjectName("plyLocation" + QString::number(i));
+    locs->addButton(b, i);
+    grid->addWidget(b, i / 2, i % 2);
+  }
+  locs->button(state.selected.location)->setChecked(true);
+  playout->addWidget(group);
+  outer->addWidget(buttons);
+  auto ok = buttons->button(QDialogButtonBox::Ok);
+  for (auto b : buttons->buttons()) {
+    auto push = qobject_cast<QPushButton *>(b);
+    push->setAutoDefault(false);
+    push->setDefault(false);
+  }
+  auto valid = [=] {
+    bool chosen = plies->currentItem();
+    group->setEnabled(chosen);
+    ok->setEnabled(!byPly->isChecked() || chosen);
+    buttons->button(QDialogButtonBox::Apply)->setEnabled(ok->isEnabled());
+  };
+  auto targets = [this] {
+    QList<VtkViewer *> result;
+    for (int id : peers.keys())
+      if (linked(id) && peers[id].module == 11)
+        result << peers[id].viewer;
+    return result;
+  };
+  auto refresh = [=] {
+    const auto other = targets();
+    common->setVisible(!other.isEmpty());
+    auto options = names;
+    if (common->isChecked())
+      for (auto view : other) {
+        auto r = CaeElementReader::SafeDownCast(view->reader_);
+        if (!r || !r->sections)
+          options.clear();
+        else
+          options.intersect(r->sections->plies());
+      }
+    auto selected =
+        plies->currentItem() ? plies->currentItem()->text() : QString();
+    QSignalBlocker hold(plies);
+    plies->clear();
+    const auto pattern = filter->property("pattern").toString();
+    const QRegularExpression re(QRegularExpression::wildcardToRegularExpression(
+        pattern, QRegularExpression::NonPathWildcardConversion));
+    QStringList sorted = options.values();
+    sorted.sort();
+    for (const auto &name : sorted) {
+      if (!pattern.isEmpty() && !re.match(name).hasMatch())
+        continue;
+      plies->addItem(name);
+      if (name == selected)
+        plies->setCurrentRow(plies->count() - 1);
+    }
+    valid();
+  };
+  connect(filter, &QLineEdit::returnPressed, d, [=] {
+    filter->setProperty("pattern", filter->text());
+    refresh();
+  });
+  connect(common, &QCheckBox::toggled, d, refresh);
+  connect(link, &QAction::toggled, d, refresh);
+  sectionLinksChanged = [guard = QPointer<QDialog>(d), refresh] {
+    if (guard && guard->isVisible())
+      refresh();
+  };
+  connect(d, &QDialog::finished, this, [this, d] {
+    if (sectionDialog == d)
+      sectionLinksChanged = {};
+  });
+  connect(plies, &QListWidget::currentRowChanged, d, valid);
+  auto page = [=] {
+    categoryPage->setVisible(!byPly->isChecked());
+    plyPage->setVisible(byPly->isChecked());
+    refresh();
+    if (d->isVisible())
+      d->resize(d->width(), 395);
+  };
+  connect(byPly, &QRadioButton::toggled, d, page);
+  page();
+  for (auto item : plies->findItems(state.selected.ply, Qt::MatchExactly))
+    plies->setCurrentItem(item);
+
   auto apply = buttons->button(QDialogButtonBox::Apply);
   apply->setObjectName("sectionApply");
   apply->setText("应用");
@@ -788,7 +1026,13 @@ void CaeViewports::sectionPoints() {
     }
     CaeSectionState::Selection next;
     next.mode = CaeSectionState::Mode(modes->checkedId());
-    if (next.mode == CaeSectionState::Envelope &&
+    next.location = CaeSectionState::PlyLocation(locs->checkedId());
+    if (byPly->isChecked()) {
+      if (!plies->currentItem())
+        return;
+      next.ply = plies->currentItem()->text();
+    }
+    if (next.displayMode() == CaeSectionState::Envelope &&
         position->currentIndex() < 0) {
       w->statusBar()->showMessage("请按当前的场输出重新选择包络位置。", 4000);
       return;
@@ -802,13 +1046,29 @@ void CaeViewports::sectionPoints() {
       next.upper.insert(table->item(row, 2)->data(Qt::UserRole).toInt());
     }
     reader->sections->selected = next;
-    reader->Modified();
-    v->refresh_time_only();
-    if (symbolSpecs.value(v).plots)
-      drawSymbols(v);
+    auto render = [this](VtkViewer *view, CaeElementReader *r) {
+      r->Modified();
+      view->refresh_time_only();
+      if (symbolSpecs.value(view).plots)
+        drawSymbols(view);
+      view->render_window_->Render();
+    };
+    render(v, reader);
+    int skipped = 0;
+    if (shareSections)
+      for (auto view : targets()) {
+        auto r = CaeElementReader::SafeDownCast(view->reader_);
+        if (r && r->sections && r->sections->linkFrom(*reader->sections))
+          render(view, r);
+        else
+          ++skipped;
+      }
     if (reader->sections->missing)
       w->statusBar()->showMessage("当前帧没有所选截面点的场输出。", 4000);
-    v->render_window_->Render();
+    else if (skipped)
+      w->statusBar()->showMessage(
+          QString("%1 个联动视口缺少相应的截面输出，保留原选择。").arg(skipped),
+          4000);
   };
   connect(apply, &QPushButton::clicked, d, commit);
   connect(buttons, &QDialogButtonBox::accepted, d, [=] {
@@ -819,7 +1079,9 @@ void CaeViewports::sectionPoints() {
   connect(v, &VtkViewer::viewportSourceChanging, d, &QDialog::reject);
   connect(v, &QObject::destroyed, d, &QDialog::reject);
   connect(w->module_tabs_, &QTabBar::currentChanged, d, &QDialog::reject);
-  d->resize(492, envelope->isChecked() ? d->minimumSizeHint().height() : 395);
+  d->resize(492, method->isChecked() && envelope->isChecked()
+                     ? d->minimumSizeHint().height()
+                     : 395);
   d->move(w->mapToGlobal(QPoint(12, 140)));
   d->show();
 }

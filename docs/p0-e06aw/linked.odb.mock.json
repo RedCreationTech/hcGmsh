@@ -1,0 +1,54 @@
+{
+  "fixture": "Simulated odbAccess, S4R named plies with independent section numbering",
+  "instances": [
+    "West-1",
+    "East-1"
+  ],
+  "labels": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+  ],
+  "shells": {
+    "Panel-C": {
+      "6": "SNEG, Ply = Skin-X",
+      "9": "Ply = Skin-X",
+      "10": "Ply = Skin-X",
+      "12": "Ply = Core-B"
+    },
+    "Panel-D": {
+      "11": "SNEG, Ply = Skin-X"
+    }
+  },
+  "steps": {
+    "Load": [
+      [
+        0,
+        0
+      ],
+      [
+        0.5,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "Release": [
+      [
+        0,
+        3
+      ],
+      [
+        1,
+        4
+      ]
+    ]
+  }
+}

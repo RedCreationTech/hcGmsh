@@ -462,7 +462,7 @@ class CaeViewports final : public QObject {
   QSet<int> excluded;
   bool shareCamera = true, shareField = true, shareFrame = true;
 
-  bool shareAnimation = true, shareGroups = true;
+  bool shareAnimation = true, shareGroups = true, shareSections = true;
   animation::Options movieOptions;
   struct MovieSequence : animation::Sequence {
     QHash<VtkViewer *, double> fields;
@@ -493,7 +493,8 @@ class CaeViewports final : public QObject {
   };
   QHash<VtkViewer *, GroupHistory> groupHistory;
   QToolButton *undoGroup = nullptr, *redoGroup = nullptr;
-  std::function<void()> groupSummary, groupLinksChanged;
+  std::function<void()> groupSummary, groupLinksChanged, sectionLinksChanged;
+  std::function<void(VtkViewer *)> captureSections(VtkViewer *);
   QList<VtkViewer *> groupPeers() const;
   bool applyGroupOp(VtkViewer *, const QString &, Members);
   void previewGroup(VtkViewer *, const Members &);
@@ -766,6 +767,8 @@ class CaeViewports final : public QObject {
     auto view =
         choice(options, "视图操作与旋转中心", "linkCamera", shareCamera);
     auto field = choice(options, "场输出", "linkField", shareField);
+    auto sections =
+        choice(options, "截面点", "linkSectionPoints", shareSections);
     auto appearance =
         choice(options, "绘图选项", "linkPlotOptions", sharePlotOptions);
     auto states = choice(options, "绘图状态", "linkPlotState", sharePlotState);
@@ -792,8 +795,8 @@ class CaeViewports final : public QObject {
       toggle->setAutoDefault(false);
       tools->addWidget(toggle);
       connect(toggle, &QPushButton::clicked, dialog, [=] {
-        for (auto option : {anim, groups, view, field, appearance, states,
-                            frame, navigation, selection})
+        for (auto option : {anim, groups, view, field, sections, appearance,
+                            states, frame, navigation, selection})
           option->setChecked(all);
       });
     }
@@ -821,6 +824,7 @@ class CaeViewports final : public QObject {
           excluded.insert(id);
       shareCamera = view->isChecked();
       shareField = field->isChecked();
+      shareSections = sections->isChecked();
       sharePlotOptions = appearance->isChecked();
       sharePlotState = states->isChecked();
       shareFrame = frame->isChecked();
@@ -832,6 +836,8 @@ class CaeViewports final : public QObject {
       else
         link->setChecked(enabled->isChecked());
       updateOutputLinks();
+      if (sectionLinksChanged)
+        sectionLinksChanged();
       if (groupLinksChanged)
         groupLinksChanged();
     };
@@ -1118,6 +1124,7 @@ class CaeViewports final : public QObject {
       duplicate->set_time_step_index(w->viewer_->current_time_step_index());
       if (groupPlots.contains(w->viewer_))
         displayResultGroup(duplicate, groupPlots.value(w->viewer_));
+      captureSections(w->viewer_)(duplicate);
       restoreSymbols(duplicate, symbolSpecs.value(w->viewer_));
     }
     positions[old] = placement;
@@ -1170,6 +1177,8 @@ class CaeViewports final : public QObject {
                newHistory = groupHistory.value(peer);
     auto oldGroup = groupPlots.value(w->viewer_),
          newGroup = groupPlots.value(peer);
+    auto currentSections = captureSections(w->viewer_),
+         targetSections = captureSections(peer);
     auto currentSymbols = symbolSpecs.value(w->viewer_),
          targetSymbols = symbolSpecs.value(peer);
     if (p.module == 11 && !file.isEmpty() && !QFileInfo(file).isFile()) {
@@ -1210,6 +1219,8 @@ class CaeViewports final : public QObject {
     groupHistory[peer] = oldHistory;
     groupHistory[w->viewer_] = newHistory;
     syncGroupHistory();
+    currentSections(peer);
+    targetSections(w->viewer_);
     restoreSymbols(peer, currentSymbols);
     restoreSymbols(w->viewer_, targetSymbols);
     syncFieldBar();
