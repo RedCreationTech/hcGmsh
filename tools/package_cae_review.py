@@ -146,6 +146,7 @@ VOLUMES = [
     ("p0-e06ba", "E06BA", "作业类型与恢复分析", "在作业编辑器选择恢复，验证取消、检查点为空和输入变动，比较参考算例正常与续算的九帧结果。"),
     ("p0-e04f", "E04F", "几何偏差因子", "从圆孔边界复算偏差。核对阈值、超限编号、保存集及失去几何关联时的禁用状态。"),
     ("p0-e04g", "E04G", "工程搬迁与验证集复核", "另存、搬迁并重新打开带孔件，回选验证集，复算偏差，检查原几何缺失、改变和还原。"),
+    ("p0-e04h", "E04H", "二次网格的曲边偏差", "TET10 的中间节点、三档阈值和孔壁高亮。对照原始网格逐个复算超限编号。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -231,6 +232,7 @@ def build():
                   ROOT / "tests/fixtures/cae/e04-fold.brep", ROOT / "tools/verify_e04_fold.py",
                   ROOT / "tools/verify_e04_deviation.py", DOCS / "p0-e04f/deviation.geo",
                   ROOT / "tools/verify_e04_reopen.py", DOCS / "p0-e04g/projects.zip",
+                  ROOT / "tools/verify_e04_quadratic.py", DOCS / "p0-e04h/deviation.geo",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

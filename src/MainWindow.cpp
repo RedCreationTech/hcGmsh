@@ -22387,6 +22387,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_p1c_jobs", [this,dir]{run_cae_contract(dir,1);}, this});
   steps.append({"mesh_ui_r09_seeds", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Seeds); }, this});
   steps.append({"mesh_ui_e04_deviation", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Deviation); }, this});
+  steps.append({"mesh_ui_e04_quadratic", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quadratic); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E04_REOPEN"))
     steps.append({"mesh_ui_e04_reopen", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Reopen); }, this});
   steps.append({"mesh_ui_r09_quality", [this, dir] { run_mesh_controls_contract(dir, MeshTour::Quality); }, this});

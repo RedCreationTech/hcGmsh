@@ -21,7 +21,8 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
-  const bool deviation = tour == MeshTour::Deviation;
+  const bool quadratic = tour == MeshTour::Quadratic;
+  const bool deviation = tour == MeshTour::Deviation || quadratic;
   const bool hole =
       tour == MeshTour::Free || tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
@@ -50,6 +51,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   auto mark = [&](QString title) {
     if (extended)
       qInfo().noquote() << (reopen      ? "E04G"
+                            : quadratic ? "E04H"
                             : deviation ? "E04F"
                                         : "R21")
                         << title;
@@ -454,7 +456,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     wait();
     button("mcOK");
   }
-  mark("网格 → 单元类型，复核形状、阶次与分析限制");
+  mark(quadratic ? "网格 → 单元类型，选择二次四面体 TET10"
+                 : "网格 → 单元类型，复核形状、阶次与分析限制");
   button("mcType");
   if (!hole)
     both();
@@ -462,7 +465,8 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   combo("mcOrder", 1);
   check(message().contains(hole ? "TET10" : "HEX27"), "order filter");
   wait(900);
-  combo("mcOrder", 0);
+  if (!quadratic)
+    combo("mcOrder", 0);
   wait();
   button("mcOK");
   check(!QFileInfo::exists(path), "generated before confirmation");
@@ -515,7 +519,9 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
       std::vector<int> types;
       std::vector<std::vector<size_t>> elems, ids;
       gmsh::model::mesh::getElements(types, elems, ids, dim, entities.front());
-      check(types.size() == 1 && types.front() == (hole ? 4 : 5),
+      check(types.size() == 1 && types.front() == (quadratic ? 11
+                                                   : hole    ? 4
+                                                             : 5),
             "unexpected element shape");
       auto key = QString::fromStdString(name);
       nodes[key] = QSet<size_t>(ids.front().begin(), ids.front().end());
@@ -562,9 +568,10 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
           check(coordinates.contains(QString("%1,%2").arg(y).arg(z)),
                 "interface spacing");
     }
-    QString summary =
-        hole ? QString("带孔件 · %1 个 TET4 · 无反转单元").arg(count)
-             : "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点";
+    QString summary = hole ? QString("带孔件 · %1 个 %2 · 无反转单元")
+                                 .arg(count)
+                                 .arg(quadratic ? "TET10" : "TET4")
+                           : "左段 64 + 右段 48 个 HEX8 · 界面共用 15 个节点";
     console_->appendPlainText(summary);
     mark(summary);
     wait(2100);
@@ -627,14 +634,26 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     button("verifyHighlight");
     auto n = summary->property("deviationCount").toInt();
     double worst = summary->property("deviationWorst").toDouble();
-    qInfo() << "E04F measurements" << n << worst
-            << qobject_cast<QLabel *>(summary)->text();
-    check(n > 0 && n < count && worst > .02 && worst < .2 &&
+    qInfo() << (quadratic ? "E04H measurements" : "E04F measurements") << n
+            << worst << qobject_cast<QLabel *>(summary)->text();
+    check(n > 0 && n < count && worst > (quadratic ? .00002 : .02) &&
+              worst < (quadratic ? .001 : .2) &&
               summary->property("highlighted").toInt() == 0,
           "native deviation");
     wait(750);
-    mark("阈值调至 0.02，按几何偏差高亮并创建孔壁单元集");
-    limit->setValue(.02);
+    if (quadratic) {
+      mark("沿用一次网格的 0.02 阈值，检查二次曲边无超限");
+      limit->setValue(.02);
+      button("verifyHighlight");
+      check(summary->property("deviationCount").toInt() == n &&
+                summary->property("highlighted").toInt() == 0 &&
+                summary->property("deviationWorst").toDouble() == worst,
+            "changed threshold altered measurements");
+      wait(950);
+    }
+    mark(quadratic ? "阈值调至 0.000020，按二次曲边偏差创建孔壁单元集"
+                   : "阈值调至 0.02，按几何偏差高亮并创建孔壁单元集");
+    limit->setValue(quadratic ? .00002 : .02);
     button("verifyCreateSet");
     qobject_cast<QLineEdit *>(get("verifySetName"))->setText("BoreGap");
     button("verifyHighlight");
@@ -649,6 +668,25 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     check(!tagged.isEmpty() && tagged.size() < n && table->rowCount() > 0 &&
               table->item(0, 2)->text().contains("几何偏差因子"),
           "gap tags");
+    if (quadratic) {
+      auto actors = viewer_->renderer_->GetActors();
+      actors->InitTraversal();
+      int overlays = 0;
+      while (auto actor = actors->GetNextActor()) {
+        if (!actor->GetVisibility() || !actor->GetMapper())
+          continue;
+        auto grid = actor->GetMapper()->GetInput();
+        if (!grid || grid->GetNumberOfCells() != tagged.size())
+          continue;
+        for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
+          check(grid->GetCellType(i) == VTK_QUADRATIC_TETRA,
+                "linearized highlight");
+        ++overlays;
+      }
+      check(overlays == 1, "missing TET10 warning overlay");
+      qInfo("E04H PASS warning overlay contains %d quadratic tetrahedra",
+            int(tagged.size()));
+    }
     QJsonObject report{{"elements", count},
                        {"measured", n},
                        {"threshold", limit->value()},
@@ -679,7 +717,7 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     wait(1050);
     check(hits() == tagged, "deviation set recall");
     button("verifyDismiss");
-    if (qEnvironmentVariableIsSet("GMP_E04_SAVE")) {
+    if (!quadratic && qEnvironmentVariableIsSet("GMP_E04_SAVE")) {
       mark("另存带孔件工程，将原几何与验证集一起保存");
       saveAs(dir + "/交付/Plate.gmp.yaml");
       qInfo("E04G PASS saved mesh, CAD and verification set");
@@ -717,10 +755,11 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
     wait(1080);
     button("verifyDismiss");
     mcp();
-    qInfo("E04F PASS native TET4 total=%d measured=%d highlighted=%d defaults "
+    qInfo("%s PASS native %s total=%d measured=%d highlighted=%d defaults "
           "recall changed-file orphan",
-          count, n, int(tagged.size()));
-    qInfo("mesh_ui_e04_deviation PASS");
+          quadratic ? "E04H" : "E04F", quadratic ? "TET10" : "TET4", count, n,
+          int(tagged.size()));
+    qInfo("mesh_ui_e04_%s PASS", quadratic ? "quadratic" : "deviation");
     return;
   }
   if (hole) {

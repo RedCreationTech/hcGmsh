@@ -1,0 +1,10 @@
+mesh_ui_e04_quadratic
+E04H PASS warning overlay contains 420 quadratic tetrahedra
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04H PASS native TET10 total=4143 measured=2805 highlighted=420 defaults recall changed-file orphan
+mesh_ui_e04_quadratic PASS
+E04H reference 4143 TET10, 2805 boundary elements, 420 labels > 0.000020, mean=6.25619209897e-06, worst=6.77088534989e-05
+E04H PASS midside connectivity, all highlighted labels and statistics
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+E04F PASS native TET4 total=4143 measured=2805 highlighted=503 defaults recall changed-file orphan
+mesh_ui_e04_deviation PASS

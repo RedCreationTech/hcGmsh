@@ -2229,7 +2229,7 @@ void GmshPanel::on_generate() {
       emit mesh_manifest(outcome.manifest);
       const auto hash = outcome.manifest.value("mesh_sha256").toString();
       QFile cad(plan.source_path + ".xao");
-      if (spec.elem_order == 1 && !hash.isEmpty() &&
+      if ((spec.elem_order == 1 || spec.elem_order == 2) && !hash.isEmpty() &&
           cad.open(QIODevice::ReadOnly))
         emit mesh_geometry_available(spec.output_path, hash, cad.readAll());
     }

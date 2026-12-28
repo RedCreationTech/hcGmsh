@@ -50,17 +50,36 @@ struct Parent {
     return gap(p) <= tol;
   }
 
-  double factor(const Point &a, const Point &b) const {
-    Point delta{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-    const double length = std::hypot(delta[0], delta[1], delta[2]);
+  double factor(const Point &a, const Point &b, const Point *mid) const {
+    Point delta{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, bow{};
+    double length = std::hypot(delta[0], delta[1], delta[2]);
     if (!(length > 0))
       throw std::runtime_error("Zero length edge");
-    if (flat)
+    // A quadratic Lagrange edge interpolates the three nodes at 0, 1/2, 1.
+    // A line or plane contains the entire polynomial if it contains all three.
+    if (flat && (!mid || gap(*mid) <= 1.e-12 * length))
       return 0;
+    if (mid) {
+      for (int k = 0; k < 3; ++k)
+        bow[k] = 4 * (((*mid)[k] - a[k]) - 0.5 * delta[k]);
+      // Eight-point Gauss-Legendre integration of |dx/dt| over [0,1].
+      constexpr double x[] = {.1834346424956498, .5255324099163290,
+                              .7966664774136267, .9602898564975363};
+      constexpr double w[] = {.3626837833783620, .3137066458778873,
+                              .2223810344533745, .1012285362903763};
+      length = 0;
+      for (int i = 0; i < 4; ++i)
+        for (double r : {-x[i], x[i]})
+          length += .5 * w[i] *
+                    std::hypot(delta[0] + r * bow[0], delta[1] + r * bow[1],
+                               delta[2] + r * bow[2]);
+      if (!(length > 0) || !std::isfinite(length))
+        throw std::runtime_error("Invalid quadratic edge");
+    }
     auto sample = [&](double t) {
       Point p;
       for (int k = 0; k < 3; ++k)
-        p[k] = a[k] + t * delta[k];
+        p[k] = a[k] + t * (delta[k] + (1 - t) * bow[k]);
       return gap(p);
     };
     // A spline need not be symmetric about the chord midpoint. Refine
@@ -94,6 +113,7 @@ struct Parent {
 
 struct Boundary {
   int count = 0;
+  vtkIdType mid = -1;
   std::set<int> faces;
 };
 
@@ -145,7 +165,9 @@ inline std::vector<double> factors(vtkUnstructuredGrid *grid,
             continue;
         }
       }
-      const int count = face->GetNumberOfPoints();
+      // Faces are triangles or quadrilaterals, with corners listed first.
+      // Midside nodes may deviate from CAD and cannot identify the parent.
+      const int count = face->GetNumberOfEdges();
       int match = 0;
       for (const auto &item : surfaces) {
         bool fits = true;
@@ -163,9 +185,14 @@ inline std::vector<double> factors(vtkUnstructuredGrid *grid,
       if (!match)
         throw std::runtime_error("No parent face");
       for (int k = 0; k < count; ++k) {
-        vtkIdType a = face->GetPointId(k),
-                  b = face->GetPointId((k + 1) % count);
-        auto &edge = edges[std::minmax(a, b)];
+        auto line = face->GetEdge(k);
+        auto &edge =
+            edges[std::minmax(line->GetPointId(0), line->GetPointId(1))];
+        const auto mid =
+            line->GetNumberOfPoints() == 3 ? line->GetPointId(2) : -1;
+        if (edge.count && edge.mid != mid)
+          throw std::runtime_error("Inconsistent midside nodes");
+        edge.mid = mid;
         ++edge.count;
         edge.faces.insert(match);
       }
@@ -195,7 +222,10 @@ inline std::vector<double> factors(vtkUnstructuredGrid *grid,
         throw std::runtime_error("No parent curve");
     } else
       parent = &surfaces.at(first);
-    ratios.emplace(key, parent->factor(a, b));
+    Point mid{};
+    if (edge.mid >= 0)
+      mid = point(edge.mid);
+    ratios.emplace(key, parent->factor(a, b, edge.mid >= 0 ? &mid : nullptr));
   }
   // Include every element incident to a boundary edge, even if the element
   // has no complete external face. Interior cells are absent from the mean.

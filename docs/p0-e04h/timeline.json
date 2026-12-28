@@ -1,0 +1,125 @@
+{
+  "movie": "E04H.mp4",
+  "sha256": "ac49e1ec69ffa00985ffe3b298c94827c7b305dc3b8ddc2da90cf28bf16c993e",
+  "groups": [
+    {
+      "id": "deviation",
+      "title": "二次曲边与偏差",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E04H-01",
+      "group": "deviation",
+      "title": "种子 → 部件，预览白色全局种子",
+      "start": 0.0,
+      "end": 4.1
+    },
+    {
+      "id": "E04H-02",
+      "group": "deviation",
+      "title": "网格 → 控制，定位孔洞导致的映射限制",
+      "start": 4.1,
+      "end": 6.5
+    },
+    {
+      "id": "E04H-03",
+      "group": "deviation",
+      "title": "回选失败区域，保留高亮，中键返回控制，改选自由四面体",
+      "start": 6.5,
+      "end": 10.8
+    },
+    {
+      "id": "E04H-04",
+      "group": "deviation",
+      "title": "网格 → 单元类型，选择二次四面体 TET10",
+      "start": 10.8,
+      "end": 14.5
+    },
+    {
+      "id": "E04H-05",
+      "group": "deviation",
+      "title": "网格 → 部件，确认后才生成网格",
+      "start": 14.5,
+      "end": 18.45
+    },
+    {
+      "id": "E04H-06",
+      "group": "deviation",
+      "title": "进入验证，再退出，检查网格视图和当前方向",
+      "start": 18.45,
+      "end": 20.85
+    },
+    {
+      "id": "E04H-07",
+      "group": "deviation",
+      "title": "带孔件 · 4143 个 TET10 · 无反转单元",
+      "start": 20.85,
+      "end": 23.25
+    },
+    {
+      "id": "E04H-08",
+      "group": "deviation",
+      "title": "选择带孔部件，关闭其他形状与分析警告",
+      "start": 23.25,
+      "end": 31.95
+    },
+    {
+      "id": "E04H-09",
+      "group": "deviation",
+      "title": "尺寸指标 → 几何偏差因子，检查默认阈值 0.2",
+      "start": 31.95,
+      "end": 34.35
+    },
+    {
+      "id": "E04H-10",
+      "group": "deviation",
+      "title": "沿用一次网格的 0.02 阈值，检查二次曲边无超限",
+      "start": 34.35,
+      "end": 36.75
+    },
+    {
+      "id": "E04H-11",
+      "group": "deviation",
+      "title": "阈值调至 0.000020，按二次曲边偏差创建孔壁单元集",
+      "start": 36.75,
+      "end": 39.15
+    },
+    {
+      "id": "E04H-12",
+      "group": "deviation",
+      "title": "从超限列表定位单元，核对原始编号与偏差",
+      "start": 39.15,
+      "end": 41.55
+    },
+    {
+      "id": "E04H-13",
+      "group": "deviation",
+      "title": "恢复默认值并重新高亮，再回选保存的孔壁集",
+      "start": 41.55,
+      "end": 44.75
+    },
+    {
+      "id": "E04H-14",
+      "group": "deviation",
+      "title": "原文件发生变化，重新验证时禁用旧几何关联",
+      "start": 44.75,
+      "end": 51.7
+    },
+    {
+      "id": "E04H-15",
+      "group": "deviation",
+      "title": "打开独立网格副本，检查几何偏差因子禁用",
+      "start": 51.7,
+      "end": 58.95
+    },
+    {
+      "id": "E04H-16",
+      "group": "deviation",
+      "title": "从独立 MCP 进程核对当前网格工程、对象和版本",
+      "start": 58.95,
+      "end": 63.45
+    }
+  ]
+}
