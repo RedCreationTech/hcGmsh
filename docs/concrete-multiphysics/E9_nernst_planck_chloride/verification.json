@@ -1,0 +1,23 @@
+{
+  "case": "E9_nernst_planck_chloride",
+  "passed": true,
+  "cases": {
+    "e9_natural_diffusion": {
+      "cl_at_5mm_mol_m3": 239.76506777126,
+      "cl_at_10mm_mol_m3": 76.348966204935,
+      "analytical_erfc_l2_err_pct": 0.6372566752325269
+    },
+    "e9_ece_extraction": {
+      "cl_at_5mm_mol_m3": 8.6825209010849,
+      "cl_avg_mol_m3": 2.253765269403,
+      "removal_at_5mm_pct": 96.37873816157065,
+      "na_at_cathode_mol_m3": 3765.6384470334
+    },
+    "e9_evap_clogging_guard": {
+      "initial_c_cl_mol_m3": 513.0,
+      "saturation_limit_mol_m3": 6100.0,
+      "max_c_cl_mol_m3": 6059.4264327515,
+      "final_min_open_porosity": 4.6110345216337e-05
+    }
+  }
+}

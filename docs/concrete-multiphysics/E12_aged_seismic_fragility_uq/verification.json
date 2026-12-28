@@ -1,0 +1,77 @@
+{
+  "case": "E12_aged_seismic_fragility_uq",
+  "passed": true,
+  "cases": {
+    "e12_asr_aging": {
+      "age_10yr": {
+        "asr_extent": 0.70874157592233,
+        "damage": 0.19027152355459,
+        "E_ratio": 0.89535066204497,
+        "ft_ratio": 0.87632350968952
+      },
+      "age_40yr": {
+        "asr_extent": 0.99992448179018,
+        "damage": 0.25506109523956,
+        "E_ratio": 0.85971639761824,
+        "ft_ratio": 0.83421028809429
+      }
+    },
+    "e12_dynamic_cdp": {
+      "age_10yr": {
+        "max_drift_pct": 0.18387411294722,
+        "end_avg_damaget": 0.00062680272448831,
+        "max_damaget": 0.11063534768631
+      },
+      "age_40yr": {
+        "max_drift_pct": 0.44071371614896,
+        "end_avg_damaget": 0.035520891962576,
+        "max_damaget": 0.10843871354905
+      },
+      "drift_amplification_ratio": 2.396823071420958
+    },
+    "e12_uq_fragility": {
+      "lhs_10yr_converged": "22/24",
+      "lhs_40yr_converged": "22/24",
+      "edp_name": "peak_damaget",
+      "damage_threshold": 0.2,
+      "exceedance_rate_10yr": 0.09090909090909091,
+      "exceedance_rate_40yr": 0.6818181818181818,
+      "damaget_mean_10yr": 0.1614392145412891,
+      "damaget_mean_40yr": 0.2312772433382882,
+      "damaget_increase_pct": 43.25964357262008,
+      "theta_10yr_g": 1.25,
+      "beta_10yr": 0.8500000000000001,
+      "theta_40yr_g": 0.22999999999999998,
+      "beta_40yr": 0.9,
+      "median_capacity_drop_pct": 81.60000000000001
+    },
+    "e12_sobol": {
+      "converged": "58/60",
+      "parameters": [
+        "PGA (\u5730\u9707\u52a8\u5cf0\u503c)",
+        "E (\u5f39\u6027\u6a21\u91cf)",
+        "ft (\u6297\u62c9\u5f3a\u5ea6)"
+      ],
+      "drift_ST": [
+        1.0774136208644245,
+        0.014921894795333089,
+        0.0002949045052942305
+      ],
+      "drift_S1": [
+        0.8310376240311577,
+        0.06451944816660046,
+        -0.0034396021658544603
+      ],
+      "damaget_ST": [
+        0.25098124844851166,
+        0.7953421701822155,
+        0.6961947702790977
+      ],
+      "damaget_S1": [
+        0.7073704124988766,
+        -0.9761348620929852,
+        -1.1425543749150346
+      ]
+    }
+  }
+}
