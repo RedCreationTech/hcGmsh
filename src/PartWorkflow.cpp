@@ -1009,7 +1009,15 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
               break;
             }
             ids << entry.toString();
-            failures << params(row)["part"].toString() + " / " + row->text(0);
+            QString line = params(row)["part"].toString() + " / " + row->text(0);
+            for (const auto &cause : result["failures"].toArray()) {
+              const auto failure = cause.toObject();
+              if (failure["feature_id"] == entry) {
+                line += "\n    " + failure["error"].toString();
+                break;
+              }
+            }
+            failures << line;
           }
         }
         QString message = result["failed_feature"].toString();
@@ -1023,11 +1031,28 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
         issue.button(QMessageBox::Cancel)->setText("返回草图");
         issue.setDefaultButton(QMessageBox::Cancel);
         if (!ids.isEmpty()) {
-          issue.setInformativeText("保留更改会抑制以下特征。\n" + failures.join("\n"));
+          issue.setText(QString("重新生成失败。保留更改将抑制以下 %1 项特征。").arg(ids.size()));
+          issue.setInformativeText(failures.join("\n") +
+                                   "\n修正原因后会自动恢复。撤销更改将放弃本次草图编辑。");
+          issue.addButton(QMessageBox::Discard)->setText("撤销更改");
           issue.addButton(QMessageBox::Ok)->setText("保留更改");
         } else
           issue.setInformativeText("原部件保持不变。请返回草图修正，或取消草图编辑。");
-        if (issue.exec() != QMessageBox::Ok || ids.isEmpty()) {
+        const auto answer = issue.exec();
+        if (answer == QMessageBox::Discard && !ids.isEmpty() &&
+            active_sketch_doc_ && model_session_.session_id() == session &&
+            model_session_.revision() == revision) {
+          // No model edits have been published. Close using the original
+          // profile rather than leaving the discarded draft in the viewport.
+          auto original = model_tree_adapter_->item_for_id(core::ObjectId(key));
+          auto owner = named(find_root_item("Parts"), partName);
+          if (!original || !owner ||
+              !active_sketch_doc_->from_yaml_string(params(original)["data"].toString()))
+            return false;
+          model_tree_->setCurrentItem(owner);
+          return true;
+        }
+        if (answer != QMessageBox::Ok || ids.isEmpty()) {
           viewer_->restore_sketch_step();
           emit viewer_->sketch_prompt("未提交更改 · " + message.simplified());
           return false;

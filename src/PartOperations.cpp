@@ -985,7 +985,7 @@ class PartOperations final : public QWidget {
     const SketchDocument *edited = nullptr;
     Row *linkedSketch = nullptr;
     const SketchDocument *linkedDraft = nullptr;
-    QJsonArray parts, featureIds, suppressed, resumed, failures;
+    QJsonArray parts, featureIds, suppressed, resumed, failures, branchFailures;
     QSet<QString> allowed, required;
     QStringList suppressionOrder;
     QHash<Row *, QString> failureReasons;
@@ -1673,6 +1673,12 @@ class PartOperations final : public QWidget {
     edits << patch(r, geo);
     if (replay && replay->linkedSketch) {
       if (!replay->stageOnly && replay->required != replay->allowed) {
+        // Only the final staged part knows the complete set. Reject an
+        // incomplete confirmation before publishing any of the edits.
+        if (!replay->allowed.contains(replay->required)) {
+          replay->recoverable = true;
+          require(false, replay->branchFailures.first().toObject()["error"].toString());
+        }
         replay->mismatched = true;
         require(false, "实际需要抑制的特征与请求不一致，请重新预演");
       }
@@ -2942,9 +2948,15 @@ class PartOperations final : public QWidget {
             plan.affected.contains(plan.target))
           throw;
         const auto branch = relatives(chain, {plan.target});
-        plan.failures.append(QJsonObject{{"feature_id", keyOf(plan.target)},
-                                        {"name", plan.target->text(0)},
-                                        {"error", QString::fromUtf8(error.what())}});
+        const auto owner = dataOf(plan.target)["part"].toString();
+        auto part = byName("Parts", owner);
+        require(part, "失败特征缺少关联部件");
+        const QJsonObject failure{{"feature_id", keyOf(plan.target)},
+                                  {"name", plan.target->text(0)},
+                                  {"part_id", keyOf(part)}, {"part", owner},
+                                  {"error", QString::fromUtf8(error.what())}};
+        plan.failures.append(failure);
+        plan.branchFailures.append(failure);
         for (auto f : chain) {
           if (!branch.contains(f) || plan.affected.contains(f))
             continue;
@@ -2958,10 +2970,8 @@ class PartOperations final : public QWidget {
           plan.required.insert(keyOf(f));
           plan.suppressionOrder << keyOf(f);
         }
-        if (!plan.allowed.contains(plan.required)) {
-          plan.recoverable = true;
-          throw;
-        }
+        // Suppress in the temporary history only. Continue to check
+        // independent branches even when no permission was provided.
         plan.affected.unite(branch);
         while (plan.files.size() > fileCount) {
           const auto path = plan.files.last();
@@ -2970,6 +2980,14 @@ class PartOperations final : public QWidget {
           plan.files.removeLast();
         }
         plan.edits.resize(editCount);
+        // If the last active step failed, this chain cannot reveal any
+        // further failures. Avoid remeshing it solely to reject the batch.
+        if (plan.target == plan.last && !plan.allowed.contains(plan.required)) {
+          if (plan.stageOnly)
+            return;
+          plan.recoverable = true;
+          throw;
+        }
       }
     }
   }
@@ -3078,10 +3096,19 @@ class PartOperations final : public QWidget {
       error["code"] = "SUPPRESSION_MISMATCH";
       error["field"] = "keep_changes_for";
     }
-    if (plan.recoverable || plan.mismatched)
+    if (plan.recoverable || plan.mismatched) {
       error["required_suppression_ids"] =
           QJsonArray::fromStringList(plan.suppressionOrder);
-    if (!plan.mismatched && plan.session == w->model_session_.session_id() &&
+      error["failures"] = plan.branchFailures;
+    }
+    if (plan.recoverable) {
+      const auto first = plan.branchFailures.first().toObject();
+      error["error"] = first["error"];
+      error["failed_feature_id"] = first["feature_id"];
+      error["failed_feature"] = first["name"];
+      say(QString("已撤销更改 · %1 项失败，涉及 %2 项特征")
+              .arg(plan.branchFailures.size()).arg(plan.required.size()));
+    } else if (!plan.mismatched && plan.session == w->model_session_.session_id() &&
         plan.revision == w->model_session_.revision() && plan.target) {
       error["failed_feature_id"] = keyOf(plan.target);
       error["failed_feature"] = plan.target->text(0);

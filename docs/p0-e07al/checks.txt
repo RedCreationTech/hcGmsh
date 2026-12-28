@@ -1,0 +1,19 @@
+native_shared_failures_contract
+E07AL PASS Revolve R3 R3 volumes 1243.570155 1243.570155
+E07AL PASS Sweep R3 R3 volumes 2301.981090 3190.245486
+E07AL PASS blind cut 0.78539816
+E07AL PASS blind cut 0.78539816
+E07AL PASS two failure owners, incomplete confirmation rejected, files intact
+E07AL PASS four original cell IDs and volumes, failed cuts 0
+E07AL PASS four original cell IDs and volumes, failed cuts 2
+E07AL PASS four original cell IDs and volumes, failed cuts 2
+E07AL PASS four original cell IDs and volumes, failed cuts 0
+E07AL PASS MCP two failures, rollback, discard, keep, reopen and automatic resume
+native_shared_failures_contract PASS
+100% tests passed out of 1
+E07AL PASS stdio 2025-03-26 54 tools
+E07AL PASS keep_changes_for advertises failure details and exact IDs
+E07AL PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AL PASS on-disk MSH, two nonempty TET4 volumes per file [[3734, 3836], [7167, 9730], [18485, 18754], [18754, 22119], [18754, 22119], [18754, 54310], [35851, 143558], [35872, 53773], [35872, 53773], [36016, 49021]]

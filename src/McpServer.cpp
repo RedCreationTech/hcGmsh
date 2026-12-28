@@ -890,7 +890,7 @@ QJsonObject McpServer::handle_tools_list() {
   target.insert("keep_changes_for", QJsonObject{
       {"type", "array"}, {"items", QJsonObject{{"type", "string"}, {"minLength", 1}}},
       {"minItems", 1}, {"uniqueItems", true},
-      {"description", "仅用于 regenerate=true。先核对失败回执中的 required_suppression_ids，"
+      {"description", "仅用于 regenerate=true。先核对失败回执中各部件的 failures 和完整的 required_suppression_ids，"
                       "若要保留更改，传入完全相同的特征编号集合。先预演。修正时省略该字段自动恢复。"}});
   const QJsonObject editStep{
       {"type", "object"}, {"additionalProperties", false}, {"required", QJsonArray{"op"}},

@@ -192,6 +192,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 154 | 按 [E07AI 双体](p0-e07ai/verification.md) 建立左环和右盘，切通孔及双盲孔，改外径后重开再扩孔。参见 [00:00.00～00:57.80](p0-e07ai/index.html#E07AI-01)。 | Windows 对照 cell_volumes，最终左环 4958π、右盘 1615π mm³。Abaqus 核对原切削和后继重建，并单独记录移孔换属和新增实体时的差异。 |
 | 155 | 按 [E07AJ 旋转与扫掠](p0-e07aj/verification.md) 用同一截面创建两种部件，改截面、改路径，重开后再次调整。参见 [00:00.00～01:25.40](p0-e07aj/index.html#E07AJ-01)。 | Windows 核实 54 项工具、四个体域和两个失败保护。Abaqus 逐项比较旋转方向、扫掠起点截面朝向、内外弯体积及修改后的依赖范围。 |
 | 156 | 按 [E07AK 接力编辑](p0-e07ak/verification.md) 从 Rings 进入 Shared，把上圆改成 R15，再改为 R4，分别取消、确认，重开从 Rails 核对。参见 [00:00.00～01:32.10](p0-e07ak/index.html#E07AK-01)。 | Windows 检查 54 项工具、编辑互斥、两部件同步更新及四体域。Abaqus 比较从特征进入草图、跨轴失败、取消、修正和重新生成的步骤，单独记录共享引用差异。 |
+| 157 | 按 [E07AL 双孔恢复](p0-e07al/verification.md) 将两个部件共同引用的上圆缩至 R1，先撤销再保留，重开后改回 R3。参见 [00:00.00～02:26.60](p0-e07al/index.html#E07AL-01)。 | Windows 核实两个失效切削编号和原因、MCP 拒绝漏选、撤销和自动恢复。Abaqus 对照 Undo Changes、Keep Changes、失败抑制与修复后的自动恢复，记录跨部件共享差异。 |
 
 ## 3　交付记录
 
@@ -199,4 +200,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～156 逐行复制 | | | | 待验 |
+| 01～157 逐行复制 | | | | 待验 |

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AK · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -338,6 +338,17 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 6. 重复编号、空数组或关闭重建时仍传该列表会返回 `INVALID_FIELD`。缺少应抑制的编号会返回 `REGENERATION_FAILED`，多选或沿用过期列表会返回 `SUPPRESSION_MISMATCH`。基本特征失败、取消、保存几何文件失败或网格生成失败仍然撤销，不能用此参数绕过。
 
 [保留更改与自动恢复实录](p0-e07ag/index.html) · [定向测试回执](p0-e07ag/checks.txt)
+
+### 多个部件共享截面时，同时检查失败的后继
+
+> 把 Shared 上圆半径改为 1 mm，先预演。逐个列出失效的部件、特征和原因，并另列所有需要抑制的编号。默认撤销，未确认前不要跳过任何特征。若我选择保留更改，请只按确认过的完整列表重建。修复半径到 3 mm 后报告自动恢复的孔和各体域体积。
+
+1. 读取[双孔输入](p0-e07al/branches.json)。定位原草图、上圆半径约束和两个切削。示例约束编号 4 只适用于按该文件顺序创建的新草图。把 shrink 数组传给 `cae_sketch_edit.operations`，指定 `regenerate:true` 与 `dry_run:true`。
+2. 收到 `REGENERATION_FAILED` 时，逐项读取顶层 `failures` 中的 `part_id`、`part`、`feature_id`、`name` 和 `error`。兼容字段 `failed_feature_id` 只指向第一项。直接失败的特征和其依赖项可能不同，抑制范围取 `required_suppression_ids`。未给出该列表时先解决原始错误。
+3. 此例两个孔同时失效。只传一个编号会被拒绝。核实两项后，使用完整编号集合填写 `keep_changes_for`，先预演再提交。每次换新请求编号，并检查会话和版本未改变。也可以留给桌面选择“撤销更改”或“保留更改”。
+4. 保存重开后刷新会话、工程版本和写权限，改用 restore 且省略 `keep_changes_for`。核对两个部件各自的 `resumed_feature_ids`，再用 `cae_part_faces` 按原体域名核对体积。
+
+[两处切削恢复实录](p0-e07al/index.html) · [步骤和体积验算](p0-e07al/verification.md)
 
 ### 在当前部件上找面、画轮廓与加工
 

@@ -1,0 +1,18 @@
+{
+  "path":{"name":"Route","entities":[{"type":"line","points":[[0,0],[50,0]]},
+    {"type":"arc","center":[50,30],"radius":30,"start_deg":-90,"end_deg":0}]},
+  "profile":{"name":"Shared","entities":[
+    {"type":"circle","center":[14,-10],"radius":3},
+    {"type":"circle","center":[14,10],"radius":3}]},
+  "dimensions":[
+    {"op":"constrain","type":"fixed","entity1":1,"role1":"center"},
+    {"op":"constrain","type":"fixed","entity1":2,"role1":"center"},
+    {"op":"constrain","type":"radius","entity1":1,"value":3},
+    {"op":"constrain","type":"radius","entity1":2,"value":3}],
+  "turn":{"name":"Rings","angle_deg":180},
+  "sweep":{"name":"Rails"},
+  "cut":{"operation":"cut","end_condition":"blind","depth":1,
+    "entities":[{"type":"circle","center":[2,0],"radius":0.5}]},
+  "shrink":[{"op":"dimension","constraint_id":4,"value":1}],
+  "restore":[{"op":"dimension","constraint_id":4,"value":3}]
+}
