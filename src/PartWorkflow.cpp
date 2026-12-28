@@ -559,7 +559,7 @@ void MainWindow::part_definition(Item *part, const QString &source) {
         : type != "Deformable" || !three || selected(shape) != "Solid"
             ? "支持几何建模与预览。此类型的专用求解定义尚未接入。"
         : selected(method) == "Sweep"   ? "先绘制开放路径，再绘制闭合截面。"
-        : selected(method) == "Revolve" ? "绕草图 Y 轴旋转，轮廓不可跨越轴线。"
+        : selected(method) == "Revolve" ? "用两点绘制旋转轴，省略时绕 Y 轴。轮廓不可跨轴。"
                                         : "近似尺寸控制草图范围与网格间距。");
   };
   for (auto b : dialog.findChildren<QRadioButton *>())
@@ -682,6 +682,10 @@ void MainWindow::retrieve_sketch() {
   } else {
     QHash<int, int> ids, shapes;
     auto draft = *active_sketch_doc_;
+    if (doc.revolution_axis() && draft.revolution_axis()) {
+      emit viewer_->sketch_prompt("草图已有旋转轴，请先删除原轴");
+      return;
+    }
     for (auto edge : doc.entities()) {
       if (!shapes.contains(edge.shape_id))
         shapes[edge.shape_id] = draft.create_shape_id();
@@ -736,7 +740,7 @@ void MainWindow::start_part_sketch(const QString &name, QVariantMap settings,
   emit viewer_->sketch_prompt(name + (operation == "Sweep" && editing.isEmpty()
                                           ? " · 绘制开放路径后点击完成"
                                       : operation == "Revolve"
-                                          ? " · 在 Y 轴一侧绘制旋转截面"
+                                          ? " · 绘制旋转轴和单侧截面，默认轴为 Y"
                                           : " · 绘制轮廓后点击完成"));
 }
 
@@ -873,7 +877,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
   if (!doc)
     return false;
   if (sweep && !feature && !request && !draft_definition_.contains("path_yaml")) {
-    if (!doc->entity_count() || !doc->closed_loops().empty()) {
+    if (!doc->profile_count() || !doc->closed_loops().empty()) {
       emit viewer_->sketch_prompt("请绘制一条连续的开放扫掠路径");
       return false;
     }
@@ -903,9 +907,9 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
       closed.insert(id);
   const auto junctions =
       needsClosed ? sketch_junctions(*doc) : QList<SketchJunction>{};
-  if (!point && (!junctions.empty() || !doc->entity_count() ||
+  if (!point && (!junctions.empty() || !doc->profile_count() ||
                  (needsClosed && (closed.isEmpty() ||
-                                  closed.size() != doc->entity_count())))) {
+                                  closed.size() != doc->profile_count())))) {
     if (request) {
       request->error = "轮廓未闭合或含分支，请检查端点";
       return false;
@@ -913,7 +917,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     if (!feature || sketchEdit) {
       QList<int> open;
       for (const auto &e : doc->entities())
-        if (!closed.contains(e.id))
+        if (!e.revolution_axis && !closed.contains(e.id))
           open << e.id;
       int branches = 0;
       for (auto &j : junctions) {
@@ -1141,7 +1145,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     layout->addRow("部件", new QLabel(partName, &dialog));
     layout->addRow("草图", new QLabel(sketchName, &dialog));
     layout->addRow("草图平面", new QLabel("XY"));
-    layout->addRow("运算", new QLabel(revolving ? "旋转 · Y 轴"
+    layout->addRow("运算", new QLabel(revolving ? (doc->revolution_axis() ? "旋转 · 草图构造线" : "旋转 · Y 轴")
                                       : planar  ? "平面"
                                       : sweep   ? "扫掠"
                                                 : "拉伸 · 指定深度"));

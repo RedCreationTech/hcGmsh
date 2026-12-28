@@ -271,7 +271,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       for (const auto &loop : profile.closed_loops())
         for (int edge : loop)
           closed.insert(edge);
-      if (closed.isEmpty() || closed.size() != profile.entity_count() ||
+      if (closed.isEmpty() || closed.size() != profile.profile_count() ||
           !sketch_junctions(profile).empty() || !mcp_sketch::validSolution(profile))
         return failure("INVALID_SKETCH", "加工轮廓需要闭合、无分支且尺寸有效");
       auto result = partGeometry(&profile);
@@ -401,6 +401,8 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                          {"closed_loops", int(loops.size())},
                          {"open_or_branch_points", int(junctions.size())},
                          {"dry_run", params.value("dry_run").toBool()}};
+      if (const auto* axis = draft.revolution_axis())
+        result["axis_entity_id"] = axis->id;
       if (editSketch) {
         result["sketch_id"] = sketchId;
         result["sketch"] = mcp_sketch::describe(draft);

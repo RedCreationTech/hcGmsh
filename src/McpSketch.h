@@ -26,7 +26,7 @@ inline QString append(SketchDocument &doc, const QJsonObject &item) {
     fields << "center" << "radius";
     if (type == "arc")
       fields << "start_deg" << "end_deg";
-  } else if (type == "line" || type == "rectangle" || type == "polyline" ||
+  } else if (type == "line" || type == "axis" || type == "rectangle" || type == "polyline" ||
              type == "spline") {
     fields << "points";
     if (type == "polyline")
@@ -88,6 +88,10 @@ inline QString append(SketchDocument &doc, const QJsonObject &item) {
   }
   if (type != "polyline" && pts.size() != 2)
     return "直线或矩形须提供两个点";
+  if (type == "axis") {
+    if (doc.revolution_axis()) return "每张草图只能指定一条旋转轴";
+    entity.revolution_axis = true;
+  }
   if (type == "rectangle") {
     const auto a = pts[0], b = pts[1];
     if (std::abs(a.x - b.x) <= 1e-6 || std::abs(a.y - b.y) <= 1e-6)

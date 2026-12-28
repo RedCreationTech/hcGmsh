@@ -194,6 +194,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 156 | 按 [E07AK 接力编辑](p0-e07ak/verification.md) 从 Rings 进入 Shared，把上圆改成 R15，再改为 R4，分别取消、确认，重开从 Rails 核对。参见 [00:00.00～01:32.10](p0-e07ak/index.html#E07AK-01)。 | Windows 检查 54 项工具、编辑互斥、两部件同步更新及四体域。Abaqus 比较从特征进入草图、跨轴失败、取消、修正和重新生成的步骤，单独记录共享引用差异。 |
 | 157 | 按 [E07AL 双孔恢复](p0-e07al/verification.md) 将两个部件共同引用的上圆缩至 R1，先撤销再保留，重开后改回 R3。参见 [00:00.00～02:26.60](p0-e07al/index.html#E07AL-01)。 | Windows 核实两个失效切削编号和原因、MCP 拒绝漏选、撤销和自动恢复。Abaqus 对照 Undo Changes、Keep Changes、失败抑制与修复后的自动恢复，记录跨部件共享差异。 |
 | 158 | 按 [E07AM 三盘切削](p0-e07am/verification.md) 建立续钻、独立孔和联合切削，缩小两端，重开后逐端修复。参见 [00:00.00～01:17.85](p0-e07am/index.html#E07AM-01)。 | Windows 记录两项失败、四项抑制及非独立实例的实际外形。Abaqus 比较特征父子关系、联合切削的抑制和自动恢复范围，以及装配刷新行为。 |
+| 159 | 按 [E07AN 两点绘轴](p0-e07an/verification.md) 绘制斜轴，旋转两个截面，改变方向和轴位置，重开。参见 [00:00.00～01:10.25](p0-e07an/index.html#E07AN-01)。 | Windows 记录两档缩放下虚线、箭头、图标和坐标输入。Abaqus 核对构造线选择、跨轴拒绝、正反方向、体积和重心符号。 |
 
 ## 3　交付记录
 
@@ -201,4 +202,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～158 逐行复制 | | | | 待验 |
+| 01～159 逐行复制 | | | | 待验 |

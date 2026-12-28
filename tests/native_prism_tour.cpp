@@ -109,7 +109,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -157,6 +157,214 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::SketchAxis) {
+      QFile file(":/examples/mcp/axis.json");
+      check(file.open(QIODevice::ReadOnly), "missing axis sample");
+      const auto data = QJsonDocument::fromJson(file.readAll()).object();
+      const QString edit = "cae_sketch_edit", turn = "cae_part_revolve";
+      auto read = [&](QString id) {
+        auto args = scope;
+        args["object_id"] = id;
+        auto rows = call("cae_model_read", args)["objects"].toArray();
+        check(rows.size() == 1 && rows.first().toObject()["object_id"] == id, "missing " + id);
+        return rows.first().toObject();
+      };
+      auto snapshot = [&] {
+        return QJsonObject{{"revision", call("cae_session_get", {})["model_revision"]},
+                           {"objects", call("cae_model_read", scope)["objects"]},
+                           {"mesh", viewer_->current_file()}, {"dirty", project_dirty_},
+                           {"files", QJsonArray::fromStringList(
+                               QDir(QFileInfo(project_path_).dir().filePath("features"))
+                                 .entryList(QDir::Files))}};
+      };
+      mark("用 MCP 在当前工程画两个圆，分别作为两个半环的截面");
+      const auto profile = write(draw, data["profile"].toObject());
+      const auto id = profile["sketch_id"].toString();
+      check(profile["closed_loops"] == 2, "two profile loops");
+      viewer_->set_sketch_size(58);
+      flush();
+      hold(3300);
+      auto open = [&] {
+        auto item = model_tree_adapter_->item_for_id(core::ObjectId(id));
+        check(item, "missing sketch");
+        emit model_tree_->itemDoubleClicked(item, 0);
+        flush();
+        check(bool(active_sketch_doc_), "no sketch editor");
+        viewer_->set_sketch_size(58);
+      };
+      auto button = [&](QString key) {
+        auto b = findChild<QAbstractButton *>(key);
+        check(b && b->isVisible(), "missing button " + key);
+        pointer = mapFromGlobal(b->mapToGlobal(b->rect().center()));
+        hold(500);
+        b->click();
+        flush();
+      };
+      open();
+      mark("点击旋转轴工具，输入起点和方向点，检查虚线箭头");
+      button("stageTool_sketch-axis");
+      auto input = findChild<QLineEdit *>("sketchCoordinates");
+      check(input && input->isVisible(), "axis coordinate input");
+      for (auto text : {"-14,-12", "16,28"}) {
+        input->setText(text);
+        hold(850);
+        emit input->returnPressed();
+        flush();
+      }
+      check(active_sketch_doc_->revolution_axis() && active_sketch_doc_->profile_count() == 2,
+            "manual axis counted as an edge");
+      flush();
+      hold(3300);
+      mark("撤销和重做构造线，手工编辑期间拒绝并发写入");
+      action_undo_->trigger();
+      flush();
+      check(!active_sketch_doc_->revolution_axis(), "undo axis");
+      hold(900);
+      action_redo_->trigger();
+      flush();
+      check(active_sketch_doc_->revolution_axis(), "redo axis");
+      write(draw, data["profile"].toObject(), "EDITOR_BUSY");
+      flush();
+      hold(3300);
+      mark("取消手工草稿，通过 MCP 追加斜轴，拒绝重复指定");
+      button("sketchCancel");
+      check(!active_sketch_doc_, "cancel axis");
+      auto append = [&](QJsonValue axis) {
+        return QJsonObject{{"sketch_id", id}, {"entities", QJsonArray{axis}}};
+      };
+      const auto original = snapshot();
+      auto preview = append(data["axis"]);
+      preview["dry_run"] = true;
+      auto draft = write(draw, preview);
+      check(draft["entity_count"] == 3 && draft["closed_loops"] == 2 &&
+                draft["open_or_branch_points"] == 0 && original == snapshot(), "axis preview");
+      auto result = write(draw, append(data["axis"]));
+      const auto axisId = result["axis_entity_id"].toInt();
+      auto verifyAxis = [&](QString key) {
+        auto rows = read(id)["sketch"].toObject()["entities"].toArray();
+        const auto last = rows.last().toObject();
+        check(rows.size() == 3 && axisId > 0 && last["entity_id"] == axisId &&
+                  last["type"] == "axis" && last["points"] == data[key].toObject()["points"],
+              "axis link lost " + key);
+      };
+      verifyAxis("axis");
+      const auto before = snapshot();
+      write(draw, append(data["horizontal"]), "INVALID_ENTITY");
+      check(before == snapshot(), "duplicate axis accepted");
+      viewer_->set_sketch_size(58);
+      flush();
+      hold(3300);
+      auto rotate = [&](QString key) {
+        auto args = data[key].toObject();
+        args["sketch_id"] = id;
+        return write(turn, args);
+      };
+      QMap<QString, QStringList> groups;
+      auto verify = [&](QJsonObject part, double d0, double d1, int sign) {
+        const auto partId = part["part_id"].toString();
+        const auto body = read(partId)["params"].toObject();
+        const auto feature = read(part["feature_id"].toString())["params"].toObject();
+        const auto names = body["cell_groups"].toString().split(' ', Qt::SkipEmptyParts);
+        check(feature["sketch"] == "Rings" && feature["distance"] == sign * 180 &&
+                  feature["brep"] == body["brep"] && names.size() == 2, "broken links");
+        if (!groups.contains(partId)) groups[partId] = names;
+        check(names == groups[partId], "lost group IDs");
+        auto args = scope;
+        args["part_id"] = partId;
+        auto volumes = call("cae_part_faces", args)["cell_volumes"].toObject();
+        check(volumes.size() == 2, "missing cell volumes");
+#ifdef GMP_ENABLE_GMSH_GUI
+        BRep_Builder builder;
+        TopoDS_Shape shape;
+        check(BRepTools::Read(shape, body["brep"].toString().toUtf8().constData(), builder),
+              "missing BREP");
+        int index = 0;
+        for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next(), ++index) {
+          const double r = index ? 3 : 2, d = index ? d1 : d0;
+          const double pi = std::acos(-1.);
+          const double volume = pi * pi * r * r * std::abs(d);
+          const double z = -sign * 2 / pi * (d + r * r / (4 * d));
+          GProp_GProps props;
+          BRepGProp::VolumeProperties(it.Current(), props);
+          qInfo("E07AN BREP %d distance %g volume %.8f Z %.8f", sign, d, props.Mass(),
+                props.CentreOfMass().Z());
+          check(std::abs(props.Mass() - volume) < 1.e-5 &&
+                    std::abs(volumes[names.value(index)].toDouble() - volume) < 1.e-5 &&
+                    std::abs(props.CentreOfMass().Z() - z) < 1.e-5, "wrong axis or direction");
+        }
+        check(index == 2, "missing half rings");
+#endif
+      };
+      mark("沿斜轴正转一百八十度，核对半环体积和重心方向");
+      const auto forward = rotate("forward");
+      verify(forward, 10, 10, 1);
+      flush();
+      hold(3300);
+      mark("同一草图反向旋转，两个新半环的重心落在另一侧");
+      const auto reverse = rotate("reverse");
+      verify(reverse, 10, 10, -1);
+      flush();
+      hold(3300);
+      auto change = [&](QString key, bool dry = false, QString expected = {}) {
+        QJsonObject op{{"op", "replace"}, {"entity_id", axisId}, {"geometry", data[key]}};
+        return write(edit, {{"sketch_id", id}, {"regenerate", true},
+                            {"operations", QJsonArray{op}}, {"dry_run", dry}}, expected);
+      };
+      check(save_project(project_path_), "save before axis edit");
+      const auto saved = snapshot();
+      mark("尝试把轴移到圆心，拒绝跨轴旋转并完整回滚");
+      change("cross", false, "REGENERATION_FAILED");
+      check(saved == snapshot(), "crossing the axis mutated the project");
+      flush();
+      hold(3300);
+      mark("水平构造线通过预演，提交后两个部件同步重建");
+      auto pending = change("horizontal", true);
+      check(pending["regeneration"].toArray().size() == 2 && saved == snapshot(), "preview wrote");
+      change("horizontal");
+      verifyAxis("horizontal");
+      verify(forward, -10, -18, 1);
+      verify(reverse, -10, -18, -1);
+      flush();
+      hold(3300);
+      mark("保存重开，从模型树检查水平轴和两个截面");
+      check(save_project(project_path_) && load_project(project_path_), "reopen rings");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      allow_model_writes_->setChecked(true);
+      verifyAxis("horizontal");
+      verify(forward, -10, -18, 1);
+      verify(reverse, -10, -18, -1);
+      open();
+      check(active_sketch_doc_->revolution_axis(), "lost axis on reopen");
+      flush();
+      hold(3300);
+      button("sketchCancel");
+      mark("改用偏置竖轴，核对四个体域的名称和体积");
+      change("vertical");
+      verifyAxis("vertical");
+      verify(forward, 10, 16, 1);
+      verify(reverse, 10, 16, -1);
+      flush();
+      hold(3300);
+      mark("恢复斜轴，检查两件的原始体积和正反旋转方向");
+      change("axis");
+      verifyAxis("axis");
+      verify(forward, 10, 10, 1);
+      verify(reverse, 10, 10, -1);
+      flush();
+      hold(3300);
+      mark("回到可编辑草图，检查旋转轴和两条独立闭环");
+      open();
+      flush();
+      hold(3300);
+      button("sketchCancel");
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "stdio shutdown");
+      qInfo("E07AN PASS MCP axis, undo, redo, two half rings, signed centroid, rollback, reopen");
+      qInfo("native_axis_contract PASS");
+      return;
     }
     if (desktop || mode == NativeTour::ProfileForms) {
       const QString turn = "cae_part_revolve", sweep = "cae_part_sweep", edit = "cae_sketch_edit";

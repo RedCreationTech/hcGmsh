@@ -74,7 +74,8 @@ enum SketchTool {
   SketchToolDrawRectangle = 5, // 两对角点轴对齐矩形 (生成 4 线 + 角点重合约束)
   SketchToolMove = 6,          // 默认移动完整图形；Alt/Option 移动子图元
   SketchToolTrim = 7,
-  SketchToolSpline = 8
+  SketchToolSpline = 8,
+  SketchToolAxis = 9
 };
 
 class SketchViewport;

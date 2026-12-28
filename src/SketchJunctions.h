@@ -11,7 +11,7 @@ struct SketchJunction {
 };
 // A vertex on the interior of an unsplit edge is a branch too.
 inline QList<SketchJunction> sketch_junctions(const SketchDocument &doc) {
-  const auto entities = doc.entities();
+  const auto entities = doc.profile_entities();
   QList<SketchJunction> nodes;
   for (const auto &e : entities) {
     for (auto role : {SketchPointRole::Start, SketchPointRole::End}) {

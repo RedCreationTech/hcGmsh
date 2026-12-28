@@ -1,0 +1,12 @@
+native_axis_contract
+E07AN PASS MCP axis, undo, redo, two half rings, signed centroid, rollback, reopen
+native_axis_contract PASS
+100% tests passed out of 1
+E07AN PASS stdio 2025-03-26 54 tools
+E07AN PASS axis on draw, edit and revolve
+E07AN PASS keep_changes_for advertises failure details and exact IDs
+E07AN PASS machining parent IDs advertised
+E07AN PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AN PASS on-disk MSH, two nonempty TET4 volumes per file [[2720, 3877], [2805, 4089], [13263, 20182], [13266, 20159], [19319, 21284], [19512, 23376], [19577, 21328], [19666, 23732]]

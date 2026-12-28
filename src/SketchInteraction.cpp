@@ -1,6 +1,7 @@
 #include "SketchAutoConstraints.h"
 #include "SketchGeometry.h"
 #include "SketchJunctions.h"
+#include "SketchAxis.h"
 #include "SketchTangency.h"
 #include "SketchDimensions.h"
 #include "gmp/SketchSolver.h"
@@ -58,7 +59,7 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
   using namespace sketch_geometry;
   Trim t;
   auto e = doc.entity(doc.hit_test(p, tol));
-  if (!e)
+  if (!e || e->revolution_axis)
     return t;
   const bool smooth = e->type == SketchEntityType::Spline;
   const bool line = e->type == SketchEntityType::Line;
@@ -101,7 +102,7 @@ Trim trim_at(const SketchDocument &doc, SketchPoint2d p, double tol, int mode) {
   if (!circle)
     cuts << 0. << 1.;
   for (const auto &other : doc.entities()) {
-    if (e->id == other.id)
+    if (other.revolution_axis || e->id == other.id)
       continue;
     for (auto q : intersections(*e, other))
       cuts << param(q);
@@ -151,7 +152,7 @@ QList<Trim> corner(const SketchDocument &doc, int first, SketchPoint2d pick,
   using namespace sketch_geometry;
   using E = SketchEntityType;
   auto a = doc.entity(first), b = doc.entity(doc.hit_test(second, tol));
-  if (!a || !b || a == b || a->type == E::Circle ||
+  if (!a || !b || a == b || a->revolution_axis || b->revolution_axis || a->type == E::Circle ||
       (!extend && b->type == E::Circle))
     return {};
   auto support = [](SketchEntity e) {
@@ -527,7 +528,7 @@ class SketchInteraction final : public QWidget {
     return {q[0] * width() / qMax(1, size[0]),
             (size[1] - 1 - q[1]) * height() / qMax(1, size[1])};
   }
-  QPainterPath path(const SketchEntity &e) const {
+  QPainterPath path(const SketchEntity &e, bool forSelection = false) const {
     QPainterPath path;
     if (e.type == SketchEntityType::Spline) {
       path.moveTo(screen(e.poles.front()));
@@ -535,8 +536,14 @@ class SketchInteraction final : public QWidget {
         path.cubicTo(screen(e.poles[i]), screen(e.poles[i + 1]),
                      screen(e.poles[i + 2]));
     } else if (e.type == SketchEntityType::Line) {
-      path.moveTo(screen(e.p1));
-      path.lineTo(screen(e.p2));
+      auto segment = [&](SketchPoint2d a, SketchPoint2d b) {
+        path.moveTo(screen(a));
+        path.lineTo(screen(b));
+      };
+      if (e.revolution_axis && !forSelection)
+        draw_axis_segments(e, segment);
+      else
+        segment(e.p1, e.p2);
     } else {
       auto c = screen(e.center);
       double r =
@@ -555,7 +562,7 @@ class SketchInteraction final : public QWidget {
   }
   bool inBox(const SketchEntity &e) const {
     QRectF rect = QRectF(anchor, cursor).normalized();
-    auto curve = path(e);
+    auto curve = path(e, true);
     const auto bounds = curve.boundingRect();
     bool inside =
         rect.contains(bounds.topLeft()) && rect.contains(bounds.bottomRight());
@@ -1079,7 +1086,7 @@ class SketchInteraction final : public QWidget {
     }
     setGeometry(parentWidget()->rect());
     raise();
-    input->setVisible(tool == SketchToolDrawLine ||
+    input->setVisible(tool == SketchToolDrawLine || tool == SketchToolAxis ||
                       tool == SketchToolDrawRectangle ||
                       tool == SketchToolDrawCircle ||
                       tool == SketchToolDrawArc || tool == SketchToolSpline);
@@ -1096,7 +1103,8 @@ class SketchInteraction final : public QWidget {
                          "指定矩形的两个对角点",
                          "拖动图形",
                          "自动裁剪",
-                         "选择样条通过点 · 中键完成，再按中键退出"};
+                         "选择样条通过点 · 中键完成，再按中键退出",
+                         v->sketch_stage_ ? "指定旋转轴方向点" : "指定旋转轴起点"};
     if (tool == SketchToolTrim)
       hints[tool] = trimMode->currentIndex() >= 2
                         ? (trimMode->currentIndex() == 3
@@ -1440,7 +1448,7 @@ class SketchInteraction final : public QWidget {
           cornerPoint = world(toWorld(cursor));
           auto e = v->sketch_doc_->entity(
               v->sketch_doc_->hit_test(cornerPoint, v->sketch_pick_tol()));
-          if (e && e->type != SketchEntityType::Circle) {
+          if (e && !e->revolution_axis && e->type != SketchEntityType::Circle) {
             cornerId = e->id;
             hint->setText(trimMode->currentIndex() == 3
                               ? "选择裁剪或延伸的边界"

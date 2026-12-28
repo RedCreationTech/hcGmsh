@@ -1,0 +1,12 @@
+{
+  "profile": {"name":"Rings","entities":[
+    {"type":"circle","center":[9,2],"radius":2},
+    {"type":"circle","center":[15,10],"radius":3}
+  ]},
+  "axis": {"type":"axis","points":[[-14,-12],[16,28]]},
+  "forward":{"name":"Forward","angle_deg":180},
+  "reverse":{"name":"Reverse","angle_deg":-180},
+  "cross":{"type":"axis","points":[[-14,2],[16,2]]},
+  "horizontal":{"type":"axis","points":[[-14,-8],[26,-8]]},
+  "vertical":{"type":"axis","points":[[-1,-12],[-1,28]]}
+}

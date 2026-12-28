@@ -159,13 +159,14 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
   const QList<QPair<QString, int>> sketch_tools = {
       {"sketch-select", SketchToolSelect},
       {"sketch-line", SketchToolDrawLine},
+      {"sketch-axis", SketchToolAxis},
       {"sketch-circle", SketchToolDrawCircle},
       {"sketch-arc", SketchToolDrawArc},
       {"sketch-spline", SketchToolSpline},
       {"sketch-rect", SketchToolDrawRectangle},
       {"sketch-delete", SketchToolDelete},
       {"sketch-trim", SketchToolTrim}};
-  const QStringList sketch_tips = {"草图选择", "绘制直线",     "绘制圆",
+  const QStringList sketch_tips = {"草图选择", "绘制直线", "旋转轴 · 两点构造线", "绘制圆",
                                    "绘制圆弧", "绘制样条曲线", "绘制矩形",
                                    "删除图元", "自动裁剪"};
   for (int i = 0; i < sketch_tools.size(); ++i) {
@@ -263,6 +264,18 @@ QToolButton* StageLeftToolbar::add_button(QWidget* host, const QString& icon_key
     }
     p.setPen(QPen(QColor("#cc6c15"), 5));
     p.drawLine(14, 35, 26, 23);
+    p.end();
+    button->setIcon(QIcon(icon));
+  } else if (icon_key == "sketch-axis") {
+    QPixmap icon(40, 40);
+    icon.fill(Qt::transparent);
+    QPainter p(&icon);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#125580"), 3, Qt::DashLine));
+    p.drawLine(4, 36, 36, 4);
+    p.setPen(QPen(QColor("#cc6c15"), 3));
+    p.drawLine(24, 4, 36, 4);
+    p.drawLine(36, 4, 36, 16);
     p.end();
     button->setIcon(QIcon(icon));
   } else if (icon_key == "sketch-auto") {

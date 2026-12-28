@@ -18,6 +18,7 @@ inline QJsonObject describe(const SketchDocument &doc) {
                     {"type", sketch_names::entity_type_str(e.type)}};
     switch (e.type) {
     case SketchEntityType::Line:
+      if (e.revolution_axis) row["type"] = "axis";
       row["points"] = QJsonArray{xy(e.p1), xy(e.p2)};
       break;
     case SketchEntityType::Spline: {
@@ -120,7 +121,7 @@ inline QString editStep(SketchDocument &doc, const QJsonObject &op) {
       if (c.entity1 == id || c.entity2 == id)
         return "该图元已被约束，请修改驱动尺寸或先显式移除关联约束";
     const auto geometry = op["geometry"].toObject();
-    if (geometry["type"] != sketch_names::entity_type_str(e->type))
+    if (geometry["type"] != (e->revolution_axis ? QString("axis") : sketch_names::entity_type_str(e->type)))
       return "只能替换同类型的单个图元";
     SketchDocument single;
     const auto err = append(single, geometry);

@@ -44,7 +44,7 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
 // 拉伸: 沿 +Z 拉 distance (负值则反向)
 FeatureResult extrude_sketch(const SketchDocument& doc, double distance,
                              const QString& brep_out_path = QString());
-// 旋转: 绕 Y 轴 (草图平面内过原点) 转 angle_deg 度
+// 旋转: 绕草图有向构造线（省略时绕 Y 轴） 转 angle_deg 度
 FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
                              const QString& brep_out_path = QString());
 FeatureResult point_feature(double x, double y, double z, const QString& path);

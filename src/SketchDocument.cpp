@@ -427,6 +427,24 @@ bool SketchDocument::translate_entities(const std::vector<int>& ids,
   return moved;
 }
 
+const SketchEntity* SketchDocument::revolution_axis() const {
+  for (const auto& e : entities_)
+    if (e.revolution_axis) return &e;
+  return nullptr;
+}
+
+int SketchDocument::profile_count() const {
+  return std::count_if(entities_.begin(), entities_.end(),
+                       [](const auto& e) { return !e.revolution_axis; });
+}
+
+std::vector<SketchEntity> SketchDocument::profile_entities() const {
+  std::vector<SketchEntity> edges;
+  for (const auto& e : entities_)
+    if (!e.revolution_axis) edges.push_back(e);
+  return edges;
+}
+
 std::vector<std::vector<int>> SketchDocument::closed_loops(double tol) const {
   std::vector<std::vector<int>> loops;
 
@@ -456,6 +474,7 @@ std::vector<std::vector<int>> SketchDocument::closed_loops(double tol) const {
 
   std::vector<Edge> edges;
   for (const auto& e : entities_) {
+    if (e.revolution_axis) continue;
     SketchPoint2d a, b;
     bool ok = false;
     if (e.type == SketchEntityType::Line) {
@@ -562,6 +581,7 @@ QString SketchDocument::to_yaml_string() const {
     n["id"] = e.id;
     n["shape_id"] = e.shape_id;
     n["type"] = entity_type_str(e.type);
+    if (e.revolution_axis) n["revolution_axis"] = true;
     if (e.type == SketchEntityType::Line) {
       write_point(n, "p1", e.p1);
       write_point(n, "p2", e.p2);
@@ -648,6 +668,9 @@ bool SketchDocument::from_yaml_string(const QString& yaml, QString* error) {
             !entity_type_from_str(n["type"].as<std::string>(""), &e.type)) {
           continue;
         }
+        e.revolution_axis = n["revolution_axis"].as<bool>(false);
+        if (e.revolution_axis && (e.type != SketchEntityType::Line || tmp.revolution_axis()))
+          throw std::invalid_argument("Expected one straight construction axis");
         if (e.type == SketchEntityType::Line) {
           if (!read_point(n["p1"], &e.p1) || !read_point(n["p2"], &e.p2)) {
             continue;

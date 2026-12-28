@@ -421,7 +421,7 @@ QString occ_error(const Standard_Failure& f, const char* prefix) {
 bool order_path_chain(const SketchDocument& path,
                       std::vector<SketchEntity>* chain, QString* error) {
   // entities() 按值返回, 先拷贝持有
-  std::vector<SketchEntity> pool = path.entities();
+  std::vector<SketchEntity> pool = path.profile_entities();
   for (const auto& e : pool) {
     if (e.type == SketchEntityType::Circle) {
       *error = "path sketch: full circles are not supported in v1";
@@ -620,7 +620,7 @@ FeatureResult sweep_section(const SketchDocument& profile,
       for (const auto& f : faces_from_sketch(profile, &result.error))
         sections.push_back(f);
     } else {
-      for (const auto& e : profile.entities())
+      for (const auto& e : profile.profile_entities())
         sections.push_back(edge_from_entity(e));
     }
     const auto pieces = sweep_pieces(sections, path, result.error);
@@ -641,13 +641,23 @@ FeatureResult sweep_section(const SketchDocument& profile,
 std::vector<TopoDS_Shape> sketch_sections(const SketchDocument& doc, bool shell) {
   std::vector<TopoDS_Shape> sections;
   if (shell) {
-    for (const auto& edge : doc.entities()) sections.push_back(edge_from_entity(edge));
+    for (const auto& edge : doc.profile_entities()) sections.push_back(edge_from_entity(edge));
   } else {
     QString error;
     for (const auto& face : faces_from_sketch(doc, &error)) sections.push_back(face);
     if (sections.empty()) throw std::runtime_error(error.toStdString());
   }
   return sections;
+}
+
+static gp_Ax1 sketch_axis(const SketchDocument& doc) {
+  const auto* line = doc.revolution_axis();
+  if (!line) return gp_Ax1(gp_Pnt(), gp_Dir(0, 1, 0));
+  const double x = line->p2.x - line->p1.x, y = line->p2.y - line->p1.y;
+  if (doc.entity_count() - doc.profile_count() != 1 ||
+      line->type != SketchEntityType::Line || !(std::hypot(x, y) > 1e-6))
+    throw std::invalid_argument("旋转轴必须是一条非零直线");
+  return gp_Ax1(gp_Pnt(line->p1.x, line->p1.y, 0), gp_Dir(x, y, 0));
 }
 
 FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
@@ -660,14 +670,14 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
       for (const auto& face : faces_from_sketch(doc, &result.error))
         pieces.push_back(face);
     } else {
-      for (const auto& entity : doc.entities()) {
+      for (const auto& entity : doc.profile_entities()) {
         const auto edge = edge_from_entity(entity);
         if (operation == "Extrude")
           pieces.push_back(
               BRepPrimAPI_MakePrism(edge, gp_Vec(0, 0, amount)).Shape());
         else if (operation == "Revolve")
           pieces.push_back(
-              BRepPrimAPI_MakeRevol(edge, gp_Ax1(gp_Pnt(), gp_Dir(0, 1, 0)),
+              BRepPrimAPI_MakeRevol(edge, sketch_axis(doc),
                                     amount * kTwoPi / 360.)
                   .Shape());
         else
@@ -687,12 +697,16 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
   return result;
 }
 
-static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg) {
+static TopoDS_Shape revolve_face(const TopoDS_Face& face, double angle_deg, const gp_Ax1& axis) {
+  // Measure signed distances in the axis frame. Projecting the world
+  // bounding box would reject valid curved profiles near an oblique axis.
+  const auto& d = axis.Direction();
+  gp_Trsf local;
+  local.SetTransformation(gp_Ax3(axis.Location(), gp_Dir(0, 0, 1), gp_Dir(d.Y(), -d.X(), 0)));
   Bnd_Box bounds;
-  BRepBndLib::AddOptimal(face, bounds, false, false);
+  BRepBndLib::AddOptimal(BRepBuilderAPI_Transform(face, local).Shape(), bounds, false, false);
   if (bounds.CornerMin().X() < -1e-7 && bounds.CornerMax().X() > 1e-7)
     return {};
-  const gp_Ax1 axis(gp_Pnt(0., 0., 0.), gp_Dir(0., 1., 0.));
   BRepPrimAPI_MakeRevol rev(face, axis, angle_deg * kTwoPi / 360.);
   rev.Build();
   if (!rev.IsDone() || !BRepCheck_Analyzer(rev.Shape()).IsValid())
@@ -751,7 +765,7 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
     if (operation == "Sweep")
       body = pipes[k];
     else if (operation == "Revolve")
-      body = revolve_face(faces[k], distance);
+      body = revolve_face(faces[k], distance, sketch_axis(doc));
     else if (operation == "Extrude") {
       BRepPrimAPI_MakePrism prism(faces[k], gp_Vec(0, 0, distance));
       if (prism.IsDone())
@@ -770,11 +784,32 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
       if (box.IsOut(bounds[i - 1]) ||
           std::abs(volume(cells(i)) - expected) > tolerance)
         continue;
-      BRepAlgoAPI_Common common(cells(i), body);
-      if (!common.IsDone())
-        return {};
-      if (std::abs(volume(common.Shape()) - expected) > tolerance)
-        continue;
+      // Coincident toroidal seams can produce an empty Boolean common.
+      // Compare complete, individually serialized solids at the same BREP
+      // precision first. Never infer ownership from equal volumes alone.
+      bool identical = false;
+      if (operation == "Revolve") {
+        std::stringstream stream;
+        BRepTools::Write(body, stream);
+        TopoDS_Shape roundTrip;
+        BRepTools::Read(roundTrip, stream, builder);
+        if (!roundTrip.IsNull()) {
+          // A compound freezes its children. Normalize only that ownership
+          // flag on the detached copy, keeping orientation and location.
+          roundTrip.Free(cells(i).Free());
+          std::ostringstream left, right;
+          BRepTools::Write(cells(i), left);
+          BRepTools::Write(roundTrip, right);
+          identical = left.good() && right.good() && !left.str().empty() && left.str() == right.str();
+        }
+      }
+      if (!identical) {
+        BRepAlgoAPI_Common common(cells(i), body);
+        if (!common.IsDone())
+          return {};
+        if (std::abs(volume(common.Shape()) - expected) > tolerance)
+          continue;
+      }
       if (found >= 0 || !ordered[i - 1].isEmpty())
         return {};
       found = i - 1;
@@ -834,12 +869,12 @@ FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
       res.error = err;
       return res;
     }
-    // 绕 Y 轴 (过原点, 草图平面内) 旋转; 角度转弧度。多闭环各自成体后合并
+    const auto axis = sketch_axis(doc);
     std::vector<TopoDS_Shape> solids;
     for (const auto& f : faces) {
-      auto solid = revolve_face(f, angle_deg);
+      auto solid = revolve_face(f, angle_deg, axis);
       if (solid.IsNull()) {
-        res.error = "旋转轮廓不能跨过 Y 轴，请检查截面和旋转角度";
+        res.error = "旋转轮廓不能跨过旋转轴，请检查截面和旋转角度";
         return res;
       }
       solids.push_back(solid);
@@ -848,7 +883,7 @@ FeatureResult revolve_sketch(const SketchDocument& doc, double angle_deg,
   } catch (const Standard_Failure& f) {
     // 轮廓与旋转轴相交时 OCC 通常在此抛异常
     res.error = occ_error(
-        f, "revolve failed (profile must not intersect the Y axis)");
+        f, "revolve failed (profile must not cross the rotation axis)");
   } catch (const std::exception& e) {
     res.error = QString::fromUtf8(e.what());
   }

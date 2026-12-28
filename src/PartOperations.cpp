@@ -696,7 +696,7 @@ class PartOperations final : public QWidget {
       }
       if (phase == Limit || phase == Target) {
         p.setPen(QPen(QColor("#ffe064"), 2.5));
-        for (auto &e : profile.entities()) {
+        for (auto &e : profile.profile_entities()) {
           if (e.type == SketchEntityType::Line)
             p.drawLine(project(world(e.p1.x, e.p1.y)),
                        project(world(e.p2.x, e.p2.y)));
@@ -2907,7 +2907,7 @@ class PartOperations final : public QWidget {
       for (const auto &loop : source->closed_loops())
         for (int edge : loop)
           closed.insert(edge);
-      require(!closed.empty() && closed.size() == source->entity_count() &&
+      require(!closed.empty() && closed.size() == source->profile_count() &&
                   sketch_junctions(*source).empty(),
               "实体轮廓未闭合或含分支，请检查端点");
     }
@@ -3996,8 +3996,8 @@ class PartOperations final : public QWidget {
         emit v->sketch_prompt("实体加工需要闭合轮廓，请检查开口与分支");
         return true;
       }
-      if (profile.entity_count() == 0 ||
-          (!openSection() && (!count || count != profile.entity_count()))) {
+      if (profile.profile_count() == 0 ||
+          (!openSection() && (!count || count != profile.profile_count()))) {
         emit v->sketch_prompt(openSection()
                                   ? "请绘制壳截面"
                                   : "实体加工需要闭合轮廓，请修复开放边");

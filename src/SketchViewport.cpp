@@ -1,6 +1,7 @@
 #include "gmp/SketchViewport.h"
 #include "SketchGeometry.h"
 #include "SketchSpline.h"
+#include "SketchAxis.h"
 #include "SketchTangency.h"
 
 #include "gmp/VtkViewer.h"
@@ -168,11 +169,16 @@ void append_sketch_entity(const SketchEntity& e, vtkPoints* pts,
     verts->InsertNextCell(1, &id);
   };
   if (e.type == SketchEntityType::Line) {
-    const vtkIdType a = add_point(e.p1);
-    const vtkIdType b = add_point(e.p2);
-    lines->InsertNextCell(2);
-    lines->InsertCellPoint(a);
-    lines->InsertCellPoint(b);
+    auto segment = [&](SketchPoint2d a, SketchPoint2d b) {
+      lines->InsertNextCell(2);
+      lines->InsertCellPoint(add_point(a));
+      lines->InsertCellPoint(add_point(b));
+    };
+    if (e.revolution_axis) {
+      draw_axis_segments(e, segment);
+    } else {
+      segment(e.p1, e.p2);
+    }
     add_vertex(e.p1);
     add_vertex(e.p2);
     return;
@@ -433,7 +439,7 @@ void SketchViewport::set_sketch_tool(int tool) {
     return;
   }
   host_->sketch_tool_ = qBound(static_cast<int>(SketchToolSelect), tool,
-                               static_cast<int>(SketchToolSpline));
+                               static_cast<int>(SketchToolAxis));
   host_->sketch_chain_first_ = -1;
   host_->sketch_navigation_mode_ = -1;
   host_->sketch_dragging_ = false;
@@ -723,8 +729,10 @@ void SketchViewport::update_sketch_preview() {
   auto verts = vtkSmartPointer<vtkCellArray>::New();
   if (host_->sketch_doc_ && host_->sketch_stage_ > 0) {
     const SketchPoint2d cur = host_->sketch_snap(host_->sketch_cursor_);
-    if (host_->sketch_tool_ == SketchToolDrawLine && host_->sketch_stage_ == 1) {
+    if ((host_->sketch_tool_ == SketchToolDrawLine || host_->sketch_tool_ == SketchToolAxis) &&
+        host_->sketch_stage_ == 1) {
       SketchEntity e;
+      e.revolution_axis = host_->sketch_tool_ == SketchToolAxis;
       e.type = SketchEntityType::Line;
       e.p1 = host_->sketch_anchor1_;
       e.p2 = cur;
@@ -895,6 +903,31 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
           host_->rebuild_sketch_actors();
           emit host_->sketch_modified();
         }
+      }
+      return;
+    }
+    case SketchToolAxis: {
+      auto& doc = *host_->sketch_doc_;
+      if (doc.revolution_axis()) {
+        emit host_->sketch_prompt("已有旋转轴，请移动或删除原轴");
+        return;
+      }
+      const auto p = sketch_snap(pt);
+      if (!host_->sketch_stage_) {
+        host_->sketch_anchor1_ = p;
+        host_->sketch_stage_ = 1;
+        host_->update_sketch_preview();
+      } else if (dist2d(host_->sketch_anchor1_, p) > 1e-6) {
+        SketchEntity axis;
+        axis.revolution_axis = true;
+        axis.p1 = host_->sketch_anchor1_;
+        axis.p2 = p;
+        doc.add_entity(axis);
+        host_->set_sketch_tool(SketchToolSelect);
+        host_->rebuild_sketch_actors();
+        emit host_->sketch_modified();
+      } else {
+        emit host_->sketch_prompt("旋转轴两点不能重合");
       }
       return;
     }

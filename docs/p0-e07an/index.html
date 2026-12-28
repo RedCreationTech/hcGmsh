@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07AN 在草图中指定旋转轴 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07AN</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07AN 在草图中指定旋转轴</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07AN.mp4", "sha256": "3eeb09733391474efa5dc8e77d8471ca6366c37ef4ea2429c0ede4062d01ac7e", "groups": [{"id": "axis", "title": "构造线与旋转方向", "start": 0.0}], "rows": [{"id": "E07AN-01", "group": "axis", "title": "用 MCP 在当前工程画两个圆，分别作为两个半环的截面", "start": 0.0, "end": 3.4}, {"id": "E07AN-02", "group": "axis", "title": "点击旋转轴工具，输入起点和方向点，检查虚线箭头", "start": 3.4, "end": 9.4}, {"id": "E07AN-03", "group": "axis", "title": "撤销和重做构造线，手工编辑期间拒绝并发写入", "start": 9.4, "end": 13.8}, {"id": "E07AN-04", "group": "axis", "title": "取消手工草稿，通过 MCP 追加斜轴，拒绝重复指定", "start": 13.8, "end": 18.0}, {"id": "E07AN-05", "group": "axis", "title": "沿斜轴正转一百八十度，核对半环体积和重心方向", "start": 18.0, "end": 22.35}, {"id": "E07AN-06", "group": "axis", "title": "同一草图反向旋转，两个新半环的重心落在另一侧", "start": 22.35, "end": 26.4}, {"id": "E07AN-07", "group": "axis", "title": "尝试把轴移到圆心，拒绝跨轴旋转并完整回滚", "start": 26.4, "end": 29.95}, {"id": "E07AN-08", "group": "axis", "title": "水平构造线通过预演，提交后两个部件同步重建", "start": 29.95, "end": 43.9}, {"id": "E07AN-09", "group": "axis", "title": "保存重开，从模型树检查水平轴和两个截面", "start": 43.9, "end": 48.8}, {"id": "E07AN-10", "group": "axis", "title": "改用偏置竖轴，核对四个体域的名称和体积", "start": 48.8, "end": 57.1}, {"id": "E07AN-11", "group": "axis", "title": "恢复斜轴，检查两件的原始体积和正反旋转方向", "start": 57.1, "end": 64.9}, {"id": "E07AN-12", "group": "axis", "title": "回到可编辑草图，检查旋转轴和两条独立闭环", "start": 64.9, "end": 70.25}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "9282f04ee282639a892e3de956754a026cc64da6829ee5abd30444923dbc99d3", "cues": [[0.1, 1.83, "绘制两个半环的截面"], [3.5, 5.24, "用两点绘制旋转轴"], [9.5, 11.02, "撤销，再重做"], [13.9, 15.78, "通过接口追加斜轴"], [18.1, 19.53, "正转一百八十度"], [22.45, 23.92, "反向生成另一半"], [26.5, 28.64, "轴穿过圆心，撤销更改"], [30.05, 32.14, "改用水平轴，联动重建"], [44.0, 45.62, "重开后检查草图"], [48.9, 50.34, "换成偏置竖轴"], [57.2, 58.98, "恢复斜轴和原体积"], [65.0, 67.02, "仍可手工编辑这张草图"]], "supporting": {}}}, docs={"axis": "<h1 id=\"e07an-在草图中指定旋转轴\">E07AN 在草图中指定旋转轴<\/h1>\n<p><a href=\"index.html\">分步实录<\/a> · <a href=\"axis.json\">输入数据<\/a> · <a href=\"checks.txt\">测试回执<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">跨 AI 手册<\/a><\/p>\n<p>目标是让手工编辑和 MCP 共用同一条有方向的旋转轴。参考 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm\">旋转实体操作<\/a>。在这里用两点定义一条直线，箭头指向第二点。旋转使用延长后的整条轴线。实录使用隔离空工程，MCP 的操作由独立客户端发出。桌面部分通过 Qt 操作按钮和坐标框。<\/p>\n<h2 id=\"操作与判断\">操作与判断<\/h2>\n<table>\n<thead>\n<tr>\n<th>章节<\/th>\n<th>操作<\/th>\n<th>应看到的结果<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AN-01\">01<\/a><\/td>\n<td>用 profile 在 XY 平面画两个圆<\/td>\n<td>圆心 (9,2)、(15,10)，半径 2、3 mm<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-02\">02<\/a><\/td>\n<td>双击草图，单击直线下方的虚线箭头，依次输入 -14,-12 和 16,28，各按回车<\/td>\n<td>出现斜虚线，箭头朝右上。闭合轮廓仍是两个圆<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-03\">03<\/a><\/td>\n<td>撤销、重做，再尝试从 MCP 写入<\/td>\n<td>只有构造线消失和恢复。写入返回 EDITOR_BUSY<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-04\">04<\/a><\/td>\n<td>取消桌面草稿，通过 MCP 向原草图预演并追加 axis，再尝试添加第二条<\/td>\n<td>共三图元，两闭环，零开口或分支。第二条被拒绝，原轴编号保留<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-05\">05<\/a><\/td>\n<td>用 forward 旋转 +180°<\/td>\n<td>两个半环的重心 Z 均为负<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-06\">06<\/a><\/td>\n<td>沿同一轴用 reverse 旋转 −180°<\/td>\n<td>第二个部件的重心 Z 均为正，体积与第一个相同<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-07\">07<\/a><\/td>\n<td>用 cross 将轴改到 y=2<\/td>\n<td>穿过第一个圆，拒绝重建。核对模型版本、对象、文件清单、当前网格路径和修改标志不变<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-08\">08<\/a><\/td>\n<td>用 horizontal 预演并提交水平轴<\/td>\n<td>预演列出两个部件，正式提交后两个部件更新<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-09\">09<\/a><\/td>\n<td>保存重开，重新取得写权限，打开草图<\/td>\n<td>水平轴、草图编号、特征关联和体域名称保留<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-10\">10<\/a><\/td>\n<td>取消查看，改用 vertical<\/td>\n<td>两个部件均绕 x=−1 的正向竖轴旋转<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-11\">11<\/a><\/td>\n<td>用原 axis 恢复斜轴<\/td>\n<td>体积与正反方向恢复<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AN-12\">12<\/a><\/td>\n<td>再次双击草图<\/td>\n<td>虚线箭头和两圆可继续手工编辑<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"独立验算\">独立验算<\/h2>\n<p>半环体积为 π²r²D，其中 D 为圆心到轴的垂直距离。表中顺序为小圆、大圆。两部件各自的体域名在改轴前后应保持一致。<\/p>\n<table>\n<thead>\n<tr>\n<th>轴<\/th>\n<th>D（mm）<\/th>\n<th>每件两体积（mm³）<\/th>\n<th>正转时两重心的 Z 符号<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>斜轴<\/td>\n<td>10、10<\/td>\n<td>40π²、90π²<\/td>\n<td>负、负<\/td>\n<\/tr>\n<tr>\n<td>水平<\/td>\n<td>10、18<\/td>\n<td>40π²、162π²<\/td>\n<td>正、正<\/td>\n<\/tr>\n<tr>\n<td>竖直<\/td>\n<td>10、16<\/td>\n<td>40π²、144π²<\/td>\n<td>负、负<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>从落盘 BREP 读取各实体的质量属性，核对体积和重心高度绝对值 2(D + r²/(4D))/π，反转时高度变号。MCP 返回的分体积也与计算值逐个核对。以 mm 和 mm³ 为单位，绝对误差均须小于 10⁻⁵。落盘显示网格另查两个体域均有四面体。<\/p>\n<pre class=\"bash\"><code>cmake --build build -j4 --target gmp_ise gmp_mcp gmp_native_session_test\nctest --test-dir build -R &#39;^gmp_native_session$&#39; --output-on-failure\nd=$(mktemp -d)\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=native_axis_contract \\\n  GMP_SCREENSHOT_DIR=&quot;$d&quot; ./build/gmp_ise<\/code><\/pre>\n<p>本例仅覆盖 XY 草图单条有向构造线和无螺距的基本旋转实体。多个候选构造线的选择、指定角度的构造线工具、螺距及面上旋转加工未在本例验证。Windows 与 Abaqus 对照见 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 159 项<\/a>。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>
