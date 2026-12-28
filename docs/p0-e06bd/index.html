@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06BD · 检查点写入中断与时程恢复 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06BD</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06BD · 检查点写入中断与时程恢复</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06BD.mp4", "sha256": "5cec1dca42cbeb41e5151eb8de8a0dca41751f9653762799a680e7ef0ae84d56", "groups": [{"id": "torn_checkpoint", "title": "检查点写入中断与时程恢复", "start": 0.0}], "rows": [{"id": "E06BD-01", "group": "torn_checkpoint", "title": "创建热膨胀作业，在提交页检查默认作业类型", "start": 0.0, "end": 3.05}, {"id": "E06BD-02", "group": "torn_checkpoint", "title": "打开并行化，单进程时处理器数量不可编辑", "start": 3.05, "end": 5.45}, {"id": "E06BD-03", "group": "torn_checkpoint", "title": "勾选使用多个处理器，设为两个 MPI 进程", "start": 5.45, "end": 7.85}, {"id": "E06BD-04", "group": "torn_checkpoint", "title": "完整分析 · MOOSE 计算八个增量的热膨胀", "start": 7.85, "end": 13.35}, {"id": "E06BD-05", "group": "torn_checkpoint", "title": "写入第五步状态头时中断零号进程", "start": 13.35, "end": 19.5}, {"id": "E06BD-06", "group": "torn_checkpoint", "title": "核对第五步状态头写入中断，只能从第四步恢复", "start": 19.5, "end": 22.5}, {"id": "E06BD-07", "group": "torn_checkpoint", "title": "移走检查点并放入空文件，检查恢复选项禁用", "start": 22.5, "end": 24.9}, {"id": "E06BD-08", "group": "torn_checkpoint", "title": "截去第四步数据末字节，拒绝继续向前回退", "start": 24.9, "end": 27.3}, {"id": "E06BD-09", "group": "torn_checkpoint", "title": "暂移一号进程的状态目录，检查缺失提示", "start": 27.3, "end": 29.7}, {"id": "E06BD-10", "group": "torn_checkpoint", "title": "模拟状态头只记录一个进程，禁止错误恢复", "start": 29.7, "end": 32.1}, {"id": "E06BD-11", "group": "torn_checkpoint", "title": "移走第四步网格分片，禁止恢复", "start": 32.1, "end": 34.5}, {"id": "E06BD-12", "group": "torn_checkpoint", "title": "选恢复分析，核对原程序与检查点，取消后保持完整分析", "start": 34.5, "end": 38.35}, {"id": "E06BD-13", "group": "torn_checkpoint", "title": "再次选恢复并确定，管理器禁止覆盖原输入", "start": 38.35, "end": 41.55}, {"id": "E06BD-14", "group": "torn_checkpoint", "title": "等长改写状态数据，验证检查点摘要拦截", "start": 41.55, "end": 43.95}, {"id": "E06BD-15", "group": "torn_checkpoint", "title": "更改快照输入，提交应拒绝续算且保留原作业", "start": 43.95, "end": 46.35}, {"id": "E06BD-16", "group": "torn_checkpoint", "title": "还原输入，取消确认，检查仍可再次提交", "start": 46.35, "end": 48.75}, {"id": "E06BD-17", "group": "torn_checkpoint", "title": "确认从原目录续算，核对独立日志与位移", "start": 48.75, "end": 53.0}, {"id": "E06BD-18", "group": "torn_checkpoint", "title": "保留原始时程，核对重算时刻仅在结果中显示一次", "start": 53.0, "end": 55.4}, {"id": "E06BD-19", "group": "torn_checkpoint", "title": "核对从第五步继续到第八步，一共九帧", "start": 55.4, "end": 58.7}, {"id": "E06BD-20", "group": "torn_checkpoint", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 58.7, "end": 63.05}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "88549210038707ed8ff1b5e3e0f336c6df76e9f721424dcf7324ef5586141708", "cues": [[0.1, 1.46, "默认完整分析"], [3.15, 4.4, "打开并行化"], [5.55, 7.02, "选择两个处理器"], [7.95, 10.12, "分布式计算，温升二十度"], [13.45, 14.89, "第五步写入中断"], [19.6, 20.76, "回到第四步"], [22.6, 23.82, "拦截空文件"], [25.0, 26.58, "数据少了一个字节"], [27.4, 28.83, "缺少一号进程"], [29.8, 31.22, "进程数量不符"], [32.2, 33.62, "缺少网格分片"], [34.6, 37.71, "核对第四步，两片网格和九份文件"], [38.45, 39.66, "锁定原输入"], [41.65, 42.98, "拒绝数据改写"], [44.05, 45.37, "拒绝输入变更"], [46.45, 47.89, "核对重算提示"], [48.85, 51.22, "恢复计算，重新执行第五步"], [53.1, 54.52, "保留原始时程"], [55.5, 56.89, "核对九帧结果"], [58.8, 61.1, "独立进程回读作业和版本"]], "supporting": {}}}, docs={"torn_checkpoint": "<h1 id=\"e06bd--检查点写入中断与时程恢复\">E06BD · 检查点写入中断与时程恢复<\/h1>\n<p><a href=\"index.html\">20 步实录<\/a> · <a href=\"checks.txt\">测试记录<\/a> · <a href=\"runs.json\">运行参数、步号和摘要<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端第 205 项<\/a><\/p>\n<h2 id=\"检查点与输出文件可能不同步\">检查点与输出文件可能不同步<\/h2>\n<p>双进程热膨胀作业已经输出 1.25 s 时刻的结果，但第五步检查点的零号进程状态头只写出了 4096 字节。文件存在，开头的 RD 标记和进程数也正确。桌面现在逐项核对状态头记录长度与数据文件大小。中断时确认第五步写入不完整、第四步文件检查通过后，提示从第四步恢复并重算第五步。用户在提交确认中仍可取消。<\/p>\n<table>\n<thead>\n<tr>\n<th>实录<\/th>\n<th>操作和判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E06BD-01\">01～05<\/a><\/td>\n<td>作业 → 创建 → 并行化，启用两个处理器，完整分析。再次编辑，注入第五步写入中断。监控显示失败。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06BD-06\">06～08<\/a><\/td>\n<td>编辑 → 提交，核对 0005 写入不完整和 0004 可用。仍默认选中完整分析。只在测试副本清空第四步数据或删除末字节，检查恢复不可选。逐次还原。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06BD-09\">09～11<\/a><\/td>\n<td>分别移走第四步的一号进程目录、改写进程数、移走一个网格分片。必须报告对应问题，禁止继续回退到第三步。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06BD-12\">12～13<\/a><\/td>\n<td>选恢复分析，核对原程序、进程、重算步和恢复起点。取消不保存。确定后管理器禁止写入输入。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06BD-14\">14～16<\/a><\/td>\n<td>等长改变状态、追加输入，分别提交并还原。两次均拒绝启动。提交确认中同时显示 0005 和 0004，取消后作业仍可重试。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06BD-17\">17～20<\/a><\/td>\n<td>确认续算，日志仅执行第五至八步。核对时程、九帧场值和独立 MCP 读回。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"怎样复查数据\">怎样复查数据<\/h2>\n<ul>\n<li><a href=\"model.i\">输入<\/a> 和 <a href=\"bar.msh\">网格<\/a> 配合 <a href=\"runs.json\">三段命令行参数<\/a> 使用。通过命令行将原始 Steady 改成 Transient。步长 0.25 s，终点 2 s，温升 20 K。1 m 杆件理论端位移为 0.0001 × t 米。首帧温度后处理器未执行。<\/li>\n<li><a href=\"half.csv\">中断时 CSV<\/a> 到 1.25 s。<a href=\"raw.csv\">求解器原始 CSV<\/a> 在续写边界有两条完全相同的 1.25 s 记录。仅当存在单份标准时程、边界两行字节相同且其余时间严格递增时，生成新文件并作为作业时程。保留原文件。对照 <a href=\"resumed.csv\">结果 CSV<\/a> 与 <a href=\"normal.csv\">完整 CSV<\/a>，两份逐字节相同。<\/li>\n<li><a href=\"resumed.e\">恢复 Exodus<\/a> 与 <a href=\"normal.e\">完整 Exodus<\/a> 在 9 帧、46 个变量（含元数据）的检查中通过。比较有效场数据时相对与绝对容差都为 0，忽略文件运行说明及 QA 差异。<\/li>\n<li>在仓库或解压包根目录安装 numpy 和 netCDF4 后，可独立核对结果。<\/li>\n<\/ul>\n<pre class=\"bash\"><code>python3 tools/verify_cae_results.py compare docs/p0-e06bd/normal.e docs/p0-e06bd/resumed.e --rtol 0 --atol 0<\/code><\/pre>\n<h2 id=\"如何重现故障\">如何重现故障<\/h2>\n<p>本次 macOS 作业编辑器通过测试用 SSH 启动器在 138 单节点隔离目录运行两个 MPI 进程。故障前先独立试算以确认重复时刻，随后在界面启动完整、中断、恢复三次计算。使用 Linux 测试机、4 KiB 页、支持 MUMPS 的同版 hc_moose-opt、匹配的 MPI 启动器和 Python 3，可在具备图形环境的源码根目录运行以下定向用例。<\/p>\n<pre class=\"bash\"><code>export GMP_E06_NATIVE=/path/to/hc_moose-opt\nexport GMP_E06_WRITE_SOLVER=&quot;$PWD/tests/e06_mpi_solver.py&quot;\nexport GMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot;\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=cae_ui_e06_torn_checkpoint ./build/gmp_ise<\/code><\/pre>\n<p><a href=\"../../tests/e06_mpi_solver.py\">测试脚本<\/a> 在空白测试目录用 4096 字节管道截获第五步零号状态头写入。在写满时只中断本次启动的零号子进程，将已经写入的原始前缀落盘，不补写其余内容。恢复时不再注入。测试标记由脚本消费。提交前核对第四、五步共 18 个文件的摘要。故障注入不进入正式求解流程。<\/p>\n<h2 id=\"适用范围\">适用范围<\/h2>\n<p><a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm\">Abaqus 作业类型<\/a> 中 Recover 对应提前终止的 Explicit 作业，Restart 单独验收。这里用 <a href=\"https://mooseframework.inl.gov/moose/application_usage/restart_recover.html\">MOOSE Recover<\/a> 指定恢复基名。参见 <a href=\"https://mooseframework.inl.gov/moose/source/outputs/Checkpoint.html\">Checkpoint<\/a>。提示中断原因、复核上一步和保留原始时程属于本软件的保护措施。<\/p>\n<p>本批仅验证 64 位小端 RD v4 布局下有文件且可识别的状态头与数据截断。仅当作业停止时已记录截断和上一份完整候选才提供上一步。事后删除最新文件不会自动恢复到旧步。文件结构校验不保证所有状态均可由求解器加载。网格压缩流写入中断、写入前文件缺失、多个历史文件、跨节点、队列续算、非线性材料历史、Windows 和 Abaqus 实机仍待验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

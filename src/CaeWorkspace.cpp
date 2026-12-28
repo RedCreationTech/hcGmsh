@@ -27,6 +27,7 @@
 #include <QNetworkReply>
 #include <QScopeGuard>
 #include <QScrollArea>
+#include <QTemporaryFile>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
@@ -3662,7 +3663,14 @@ class CaeWorkspace : public QObject {
       f->setRowVisible(args, !resume && local);
       tabs->setTabEnabled(1, !resume && local);
       if (resume) {
-        notice("选择确定后回到管理器，提交时核对原输入和网格。");
+        notice(!cp.interrupted.isEmpty()
+                   ? "最新检查点写入中断，请核对恢复步号。提交时需再次确认。"
+                   : "选择确定后回到管理器，提交时核对原输入和网格。");
+        return;
+      }
+      if (recovery->isEnabled() && !cp.interrupted.isEmpty()) {
+        notice(cp.interrupted + " 写入不完整。选择恢复分析可从 " + cp.base +
+               " 续算。");
         return;
       }
       if (!cp.valid() && !p.value("queue").toBool() &&
@@ -3807,10 +3815,10 @@ class CaeWorkspace : public QObject {
       if (!save("Jobs", {}, key, history))
         return false;
     }
-    for (auto k :
-         {"start_time", "scheduled_at", "duration", "exodus", "csv", "log",
-          "job_id", "state", "reason", "exit_code", "history", "args",
-          "solver_id", "snapshot_hash", "checkpoint_stamp", "recoveries"})
+    for (auto k : {"start_time", "scheduled_at", "duration", "exodus", "csv",
+                   "log", "job_id", "state", "reason", "exit_code", "history",
+                   "args", "solver_id", "snapshot_hash", "checkpoint_stamp",
+                   "incomplete_checkpoint", "replay_csv_offset", "recoveries"})
       p.remove(k);
     p.remove("submitted_settings");
     p["status"] = "Created";
@@ -3881,6 +3889,45 @@ class CaeWorkspace : public QObject {
         return false;
     return true;
   }
+  // A solver may append the last completed output twice when its matching
+  // checkpoint was interrupted. Only skip a byte-identical row at the known
+  // append boundary. The solver's original output is never rewritten.
+  static QString historyAfterReplay(const QString &path, qint64 offset) {
+    QFile raw(path);
+    if (offset <= 0 || offset >= raw.size() || !raw.open(QIODevice::ReadOnly))
+      return path;
+    QTemporaryFile copy(
+        QFileInfo(path).absoluteDir().filePath("recovered-XXXXXX.csv"));
+    if (!copy.open())
+      return path;
+    const auto header = raw.readLine();
+    if (!header.startsWith("time,") || copy.write(header) != header.size())
+      return path;
+    QByteArray previous;
+    bool skipped = false;
+    double last = 0;
+    while (!raw.atEnd()) {
+      const bool boundary = raw.pos() == offset;
+      auto line = raw.readLine();
+      if (boundary && !previous.isEmpty() && previous == line) {
+        skipped = true;
+        continue;
+      }
+      bool ok;
+      const double time = line.left(line.indexOf(',')).toDouble(&ok);
+      if (!ok || !std::isfinite(time) ||
+          (!previous.isEmpty() && time <= last) ||
+          copy.write(line) != line.size())
+        return path;
+      previous = line;
+      last = time;
+    }
+    if (!skipped || raw.error() != QFileDevice::NoError || !copy.flush())
+      return path;
+    copy.setAutoRemove(false);
+    return copy.fileName();
+  }
+
   void recoverJob(QString name) {
     auto item = row("Jobs", name);
     const auto original = data(item);
@@ -3917,6 +3964,13 @@ class CaeWorkspace : public QObject {
       return;
     }
     p.remove("recover_pending");
+    if (!cp.interrupted.isEmpty()) {
+      const auto dir = QFileInfo(p["input"].toString()).absoluteDir();
+      const auto files =
+          dir.entryInfoList({"model_*.csv"}, QDir::Files | QDir::NoSymLinks);
+      if (files.size() == 1)
+        p["replay_csv_offset"] = files.first().size();
+    }
     p.insert(settings);
     p["workdir"] = QFileInfo(p["input"].toString()).absolutePath();
     p["recoveries"] = p["recoveries"].toInt() + 1;
@@ -8276,15 +8330,22 @@ public:
       if (terminating)
         p["status"] = "Terminated";
       p.remove("checkpoint_stamp");
+      p.remove("incomplete_checkpoint");
+      auto offset = p.take("replay_csv_offset").toLongLong();
       if (p["status"] == "Failed" || p["status"] == "Terminated") {
-        const auto stopped = JobCheckpoint::inspect(p);
+        const auto stopped = JobCheckpoint::inspect(p, true);
+        if (!stopped.interrupted.isEmpty())
+          p["incomplete_checkpoint"] = stopped.interrupted;
         if (!stopped.base.isEmpty())
           p["checkpoint_stamp"] = stopped.fingerprint();
       }
       if (p["status"] == "Completed") {
         auto files = dir.entryList({"model_*.csv"}, QDir::Files, QDir::Time);
-        if (!files.empty())
-          p["csv"] = dir.filePath(files.first());
+        if (!files.empty()) {
+          const auto path = dir.filePath(files.first());
+          p["csv"] =
+              files.size() == 1 ? historyAfterReplay(path, offset) : path;
+        }
       }
       w->commit_object_edit(r, name, p);
       if (p["status"] == "Completed") {

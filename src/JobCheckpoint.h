@@ -1,13 +1,13 @@
 #pragma once
 
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QVariantMap>
-#include <QtEndian>
 
 namespace gmp {
 
@@ -19,6 +19,8 @@ struct JobCheckpoint {
   QStringList files;
   bool legacy = false;
   int meshParts = 0;
+  QString interrupted;
+  QStringList interruptedFiles;
 
   bool valid() const { return !base.isEmpty() && problem.isEmpty(); }
   QString description() const {
@@ -26,18 +28,22 @@ struct JobCheckpoint {
       return problem;
     if (legacy)
       return base + " · 单文件检查点";
-    return QString("%1 · %2 个文件 · 原步号 %3 · 网格分片 %4")
-        .arg(base)
-        .arg(files.size())
-        .arg(QFileInfo(base).fileName().toULongLong())
-        .arg(meshParts);
+    const auto warning =
+        interrupted.isEmpty()
+            ? QString()
+            : interrupted + " 写入不完整，将重算该步。\n恢复自 ";
+    return warning + QString("%1 · %2 个文件 · 原步号 %3 · 网格分片 %4")
+                         .arg(base)
+                         .arg(files.size())
+                         .arg(QFileInfo(base).fileName().toULongLong())
+                         .arg(meshParts);
   }
 
   QString fingerprint() const {
     if (!valid())
       return {};
     QCryptographicHash digest(QCryptographicHash::Sha256);
-    for (const auto &path : files) {
+    for (const auto &path : files + interruptedFiles) {
       QFile file(path);
       QCryptographicHash content(QCryptographicHash::Sha256);
       if (!file.open(QIODevice::ReadOnly) || !content.addData(&file) ||
@@ -48,7 +54,104 @@ struct JobCheckpoint {
     return base + "/" + QString::fromLatin1(digest.result().toHex());
   }
 
-  static JobCheckpoint inspect(const QVariantMap &job) {
+  // A prior step is only proposed for a torn write observed at job exit.
+  // Never reinterpret later edits or missing files as a reason to roll back.
+  static JobCheckpoint inspect(const QVariantMap &job, bool atExit = false) {
+    auto latest = scan(job);
+    const auto recorded = job.value("incomplete_checkpoint").toString();
+    if (!atExit && !recorded.isEmpty() &&
+        (latest.base != recorded || !latest.torn)) {
+      latest.problem = "中断时的检查点已变化，请核对原目录";
+      return latest;
+    }
+    if (!latest.torn || (!atExit && recorded.isEmpty()))
+      return latest;
+    auto prior = scan(job, latest.base);
+    if (!prior.valid() || prior.legacy) {
+      latest.problem += " · 上一检查点不可用 · " + prior.problem;
+      return latest;
+    }
+    prior.interrupted = latest.base;
+    prior.interruptedFiles = latest.files;
+    return prior;
+  }
+
+private:
+  bool torn = false;
+
+  // RestartableDataWriter v4, little-endian 64-bit layout. Read only
+  // lengths and record boundaries. Never allocate from lengths on disk.
+  static QString validateState(const QString &dir, int ranks,
+                               bool &shortWrite) {
+    QFile file(dir + "/header");
+    if (!file.open(QIODevice::ReadOnly))
+      return "状态头不可读";
+    QDataStream in(&file);
+    in.setByteOrder(QDataStream::LittleEndian);
+    auto truncated = [&]() -> QString {
+      shortWrite = file.error() == QFileDevice::NoError;
+      return "状态头截断";
+    };
+    quint32 version, procs;
+    quint64 hash, threads;
+    if (file.read(2) != "RD")
+      return "状态头损坏";
+    in >> version;
+    if (in.status() != QDataStream::Ok)
+      return "状态头损坏";
+    // Other formats are left to the matching solver.
+    if (version != 4)
+      return {};
+    in >> hash >> procs >> threads;
+    if (in.status() != QDataStream::Ok)
+      return truncated();
+    if (procs != quint32(ranks))
+      return QString("状态头进程数 %1 与原提交 %2 不符").arg(procs).arg(ranks);
+    if (!threads || threads > quint64(file.bytesAvailable()) / 8)
+      return truncated();
+    quint64 entries = 0;
+    for (quint64 t = 0; t < threads; ++t) {
+      quint64 count;
+      in >> count;
+      if (in.status() != QDataStream::Ok || count > quint64(file.size()) ||
+          entries > quint64(file.size()) - count)
+        return truncated();
+      entries += count;
+    }
+    auto skipString = [&] {
+      quint32 length;
+      in >> length;
+      return in.status() == QDataStream::Ok && length &&
+             length <= quint64(file.bytesAvailable()) &&
+             file.seek(file.pos() + length);
+    };
+    quint64 remaining = QFileInfo(dir + "/data").size();
+    for (quint64 i = 0; i < entries; ++i) {
+      quint64 size;
+      quint8 context;
+      if (!skipString())
+        return truncated();
+      in >> size >> hash;
+      if (!skipString())
+        return truncated();
+      in >> context;
+      if (in.status() != QDataStream::Ok)
+        return truncated();
+      if (context > 1)
+        return "状态头标记损坏";
+      if (size > remaining) {
+        shortWrite = true;
+        return "状态数据截断";
+      }
+      remaining -= size;
+    }
+    if (remaining || !file.atEnd())
+      return "状态文件长度不符";
+    return {};
+  }
+
+  static JobCheckpoint scan(const QVariantMap &job,
+                            const QString &before = {}) {
     const QFileInfo input(job.value("input").toString());
     JobCheckpoint cp;
     auto fail = [&](const QString &reason) {
@@ -78,6 +181,9 @@ struct JobCheckpoint {
         if (!ok ||
             (!step.isEmpty() && number == step.toULongLong() && value != step))
           return fail("检查点步号有歧义");
+        if (!before.isEmpty() &&
+            number >= QFileInfo(before).fileName().toULongLong())
+          continue;
         if (step.isEmpty() || number > step.toULongLong()) {
           step = value;
           cp.legacy = match.captured(2) == ".rd";
@@ -128,24 +234,6 @@ struct JobCheckpoint {
       const auto name = QString("-restart-%1.rd").arg(rank);
       if (!state(prefix + name, false))
         return fail("状态文件缺失或损坏 · " + cp.base + name);
-      // MOOSE RestartableDataWriter v4 on little-endian 64-bit builds
-      // stores n_procs after RD, uint32 version and size_t type hash.
-      QFile header(prefix + name + "/header");
-      if (!header.open(QIODevice::ReadOnly))
-        return fail("状态头不可读 · " + cp.base + name);
-      const auto bytes = header.read(18);
-      if (bytes.size() < 6)
-        return fail("状态头截断 · " + cp.base + name);
-      if (qFromLittleEndian<quint32>(bytes.constData() + 2) == 4) {
-        if (bytes.size() < 18)
-          return fail("状态头截断 · " + cp.base + name);
-        const auto procs = qFromLittleEndian<quint32>(bytes.constData() + 14);
-        if (procs != quint32(ranks))
-          return fail(QString("状态头进程数 %1 与原提交 %2 不符 · %3")
-                          .arg(procs)
-                          .arg(ranks)
-                          .arg(cp.base + name));
-      }
     }
     if (QDir(root.filePath(folder))
             .entryList({step + "-restart-*.rd"},
@@ -178,6 +266,14 @@ struct JobCheckpoint {
             .entryList({"split-*.gz"}, QDir::AllEntries | QDir::System)
             .size() != parts)
       return fail("多余的网格分片 · " + cp.base);
+    for (int rank = 0; rank <= ranks; ++rank) {
+      const auto stateDir = rank == ranks
+                                ? mesh + "/meta_data_mesh.rd"
+                                : prefix + QString("-restart-%1.rd").arg(rank);
+      const auto issue = validateState(stateDir, ranks, cp.torn);
+      if (!issue.isEmpty())
+        return fail(issue + " · " + root.relativeFilePath(stateDir));
+    }
     return cp;
   }
 };

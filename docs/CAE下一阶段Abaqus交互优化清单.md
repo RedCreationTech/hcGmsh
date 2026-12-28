@@ -305,7 +305,8 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [E06BA](p0-e06ba/verification.md) 作业编辑器支持选择恢复分析，参考算例在原目录恢复，九帧与正常计算一致。生产 MOOSE、队列续算、Explicit 实机与 Restart 待验。
 - [x] [E06BB](p0-e06bb/verification.md) 真实 hc_moose-opt 单进程、检查点六文件校验、等长改写和缺网格拒绝、受控半程恢复、九帧场值及 CSV 对照。
 - [x] [E06BC](p0-e06bc/verification.md) 多处理器开关和数量、MPI 双进程故障注入、状态头与分片校验、恢复后九帧结果和 MCP 读回。
-- 待验 MOOSE 检查点写入中断、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
+- [x] [E06BD](p0-e06bd/verification.md) 检查点状态头真实写入中断、数据截断、上一步复核与确认、重复时刻保留原件、九帧和 MCP 回读。
+- 待验 MOOSE 压缩网格写入中断、多个时程的边界处理、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
 
 ### R24 文件、宏与调度
 
@@ -809,6 +810,12 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E06BC / TASK-020 | 恢复设置与写入保护 | 待录 | [00:28.95～00:35.95](p0-e06bc/index.html#E06BC-10) | [复测](p0-e06bc/verification.md) | 通过 | 待核 | 待签 |
 | E06BC / TASK-020 | 状态摘要、输入漂移及取消 | 待录 | [00:35.95～00:43.15](p0-e06bc/index.html#E06BC-12) | [复测](p0-e06bc/verification.md) | 通过 | 待核 | 待签 |
 | E06BC / TASK-020 | 双进程恢复及九帧和 MCP 核对 | 待录 | [00:43.15～00:55.40](p0-e06bc/index.html#E06BC-15) | [复测](p0-e06bc/verification.md) | 通过 | 待核 | 待签 |
+| E06BD / TASK-020 | 状态头写入中断 | 待录 | [00:00.00～00:19.50](p0-e06bd/index.html#E06BD-01) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
+| E06BD / TASK-020 | 上一步候选与数据截断 | 待录 | [00:19.50～00:27.30](p0-e06bd/index.html#E06BD-06) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
+| E06BD / TASK-020 | 状态目录、进程数与分片 | 待录 | [00:27.30～00:34.50](p0-e06bd/index.html#E06BD-09) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
+| E06BD / TASK-020 | 复核重算步和恢复起点 | 待录 | [00:34.50～00:41.55](p0-e06bd/index.html#E06BD-12) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
+| E06BD / TASK-020 | 拦截漂移并取消重算 | 待录 | [00:41.55～00:48.75](p0-e06bd/index.html#E06BD-14) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
+| E06BD / TASK-020 | 时程重复边界、九帧与 MCP | 待录 | [00:48.75～01:03.05](p0-e06bd/index.html#E06BD-17) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
 | R23 / TASK-020、023 | B · 重启重连、结果平铺、质量和时程换算 | 待录 | 70.95–133.20 秒 | [后处理与 MCP](p0-r23/verification.md) | 通过 | 待核 | 待签 |
 | E06AZ / TASK-020 | 双面取底部与同号节点 | 待录 | [00:00.00～00:19.80](p0-e06az/index.html#E06AZ-01) | [复测](p0-e06az/verification.md) | 通过 | 待核 | 待签 |
 | E06AZ / TASK-020 | 特征边界、角度、取消及阈值 | 待录 | [00:19.80～00:56.10](p0-e06az/index.html#E06AZ-05) | [复测](p0-e06az/verification.md) | 通过 | 待核 | 待签 |

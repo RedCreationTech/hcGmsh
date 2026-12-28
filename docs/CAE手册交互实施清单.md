@@ -133,6 +133,7 @@
 | A127 | P1 [铺层方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm) · [材料方向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 从铺层表编辑方向，视口点选或在提示区按名称选择坐标系。 | [E07CC](p0-e07cc/verification.md) 直角与柱面拾取、列表和重合消歧通过，装配、斜视与双端待验 |
 | A128 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) · [MOOSE 恢复](https://mooseframework.inl.gov/moose/application_usage/restart_recover.html) | 在提交页选恢复分析，检查原步号和文件，确认后提交并核对实际增量。 | [E06BB](p0-e06bb/verification.md) 单进程受控中断恢复通过，队列、Explicit、Restart 和 Windows 待验 |
 | A129 | P1 [并行化](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anajobeditorparallelizationbtn.htm) | 在并行化页勾选使用多个处理器，设置数量并提交。恢复时核对原提交与分片。 | [E06BC](p0-e06bc/verification.md) 双进程通过，混合线程、跨节点和双端待验 |
+| A130 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) · [MOOSE 恢复](https://mooseframework.inl.gov/moose/application_usage/restart_recover.html) | 最新检查点中断时先核对恢复步和重算步。检查时程和场值衔接。 | [E06BD](p0-e06bd/verification.md) 状态头截断和上一完整步复核通过，网格压缩流与双端待验 |
 
 ## 后续核验范围
 

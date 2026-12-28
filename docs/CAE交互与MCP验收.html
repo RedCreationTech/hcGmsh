@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bc/E06BC.mp4">E06BC　双进程故障与恢复分析</a><small><a href="p0-e06bc/index.html" aria-label="E06BC 分章播放">分章播放</a></small></span><span><a href="p0-e06bb/E06BB.mp4">E06BB　MOOSE 检查点与恢复分析</a><small><a href="p0-e06bb/index.html" aria-label="E06BB 分章播放">分章播放</a></small></span><span><a href="p0-e07cc/E07CC.mp4">E07CC　复合壳视口拾取和基准坐标系列表</a><small><a href="p0-e07cc/index.html" aria-label="E07CC 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bd/E06BD.mp4">E06BD　检查点写入中断与时程恢复</a><small><a href="p0-e06bd/index.html" aria-label="E06BD 分章播放">分章播放</a></small></span><span><a href="p0-e06bc/E06BC.mp4">E06BC　双进程故障与恢复分析</a><small><a href="p0-e06bc/index.html" aria-label="E06BC 分章播放">分章播放</a></small></span><span><a href="p0-e06bb/E06BB.mp4">E06BB　MOOSE 检查点与恢复分析</a><small><a href="p0-e06bb/index.html" aria-label="E06BB 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1071,6 +1071,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e06bc/verification.md">E06BC 复测</a> · <a href="p0-e06bc/runs.json">输入与参数</a> · <a href="p0-e06bc/index.html#E06BC-01">00:00.00～00:55.40</a></td>
 <td>两端分别检查多处理器开关及数量。用隔离的 MOOSE 双进程作业核对缺失分片、状态头与恢复后的增量。Abaqus/Explicit 另测中断恢复与原并行设置的限制。</td>
 </tr>
+<tr>
+<td>205</td>
+<td><a href="p0-e06bd/verification.md">E06BD 复测</a> · <a href="p0-e06bd/raw.csv">原时程</a> · <a href="p0-e06bd/index.html#E06BD-01">00:00.00～01:03.05</a></td>
+<td>在隔离副本核对写入失败提示、取消、确认和重复边界。Windows 不执行 Linux 故障注入脚本。另用提前终止的 Abaqus/Explicit 作业核对 Recover 和结果连续性，记录两端差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1087,7 +1092,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～204 逐行复制</td>
+<td>01～205 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1736,7 +1741,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06bb/E06BB.mp4">整片播放</a>　<a href="p0-e06bb/timeline.json">时间索引</a></small></article><article><span>E06BC</span><h2>双进程故障与恢复分析</h2>
         <small>1 章　·　17 段　·　约 00:55</small>
         <p>设置两个处理器，检查进程状态和分片。第五步中断后恢复，比较九帧场值和时程。</p><a href="p0-e06bc/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06bc/E06BC.mp4">整片播放</a>　<a href="p0-e06bc/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06bc/E06BC.mp4">整片播放</a>　<a href="p0-e06bc/timeline.json">时间索引</a></small></article><article><span>E06BD</span><h2>检查点写入中断与时程恢复</h2>
+        <small>1 章　·　20 段　·　约 01:03</small>
+        <p>写入第五步时中断，复核第四步后恢复，保留原始时程并处理重复边界。</p><a href="p0-e06bd/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06bd/E06BD.mp4">整片播放</a>　<a href="p0-e06bd/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2909,6 +2917,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e06bc/index.html">E06BC 实录</a> · <a href="p0-e06bc/verification.md">复测</a></td>
 <td>在 138 用两个 MPI 进程实算。第五步开始时中断零号进程。核对第四步九个文件、状态头及分片，恢复后仅运行第五至八步。九帧场值与 CSV 对照通过，MCP 读回 29 个对象。</td>
 </tr>
+<tr>
+<td>E06</td>
+<td><a href="p0-e06bd/index.html">E06BD 实录</a> · <a href="p0-e06bd/verification.md">复测</a></td>
+<td>在 138 上中断 MPI 零号进程的第五步状态头写入。第四步数据少一字节时禁用恢复。还原并确认后重算第五步，保留原始 CSV，核对重复时刻、九帧和 MCP。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2977,7 +2990,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、MOOSE 检查点写入中断、跨节点并行、其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、MOOSE 压缩网格写入中断、文件缺失与多个时程重算边界、跨节点并行、其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -3772,6 +3785,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anajobeditorparallelizationbtn.htm">并行化</a></td>
 <td>在并行化页勾选使用多个处理器，设置数量并提交。恢复时核对原提交与分片。</td>
 <td><a href="p0-e06bc/verification.md">E06BC</a> 双进程通过，混合线程、跨节点和双端待验</td>
+</tr>
+<tr>
+<td>A130</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm">作业类型</a> · <a href="https://mooseframework.inl.gov/moose/application_usage/restart_recover.html">MOOSE 恢复</a></td>
+<td>最新检查点中断时先核对恢复步和重算步。检查时程和场值衔接。</td>
+<td><a href="p0-e06bd/verification.md">E06BD</a> 状态头截断和上一完整步复核通过，网格压缩流与双端待验</td>
 </tr>
 </tbody>
 </table>

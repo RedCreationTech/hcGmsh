@@ -240,6 +240,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 202 | [E07CC 复测](p0-e07cc/verification.md) · [初始](p0-e07cc/PickPly.inp) · [修改后](p0-e07cc/changed.inp) · [00:00.00～01:10.35](p0-e07cc/index.html#E07CC-01) | 试改 23.5° 后 Esc 返回草稿。编辑外层坐标系，取消后保留 15°。内层选 Warp 改 −30°。检查重合候选 2 项、完整列表 3 项和重开导出。 |
 | 203 | [E06BB 复测](p0-e06bb/verification.md) · [输入与参数](p0-e06bb/runs.json) · [00:00.00～00:48.55](p0-e06bb/index.html#E06BB-01) | 在有 MOOSE 的测试环境核对 0004 和恢复后第五至八步。Windows 新包检查禁用原因和提交取消。Abaqus/Explicit 单独准备提前终止作业复测 Recover，另核对 Standard 限制。 |
 | 204 | [E06BC 复测](p0-e06bc/verification.md) · [输入与参数](p0-e06bc/runs.json) · [00:00.00～00:55.40](p0-e06bc/index.html#E06BC-01) | 两端分别检查多处理器开关及数量。用隔离的 MOOSE 双进程作业核对缺失分片、状态头与恢复后的增量。Abaqus/Explicit 另测中断恢复与原并行设置的限制。 |
+| 205 | [E06BD 复测](p0-e06bd/verification.md) · [原时程](p0-e06bd/raw.csv) · [00:00.00～01:03.05](p0-e06bd/index.html#E06BD-01) | 在隔离副本核对写入失败提示、取消、确认和重复边界。Windows 不执行 Linux 故障注入脚本。另用提前终止的 Abaqus/Explicit 作业核对 Recover 和结果连续性，记录两端差异。 |
 
 ## 3　交付记录
 
@@ -247,4 +248,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～204 逐行复制 | | | | 待验 |
+| 01～205 逐行复制 | | | | 待验 |

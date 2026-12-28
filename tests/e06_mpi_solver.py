@@ -5,6 +5,39 @@ import subprocess
 import sys
 
 
+def interrupt_checkpoint(command):
+    """Linux fixture. Block the fifth header write in a small pipe."""
+    import fcntl
+    from pathlib import Path
+    import select
+
+    folder = Path("model_out_cp/0005-restart-0.rd")
+    folder.mkdir(parents=True, exist_ok=False)
+    path = folder / "header"
+    os.mkfifo(path, 0o600)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, 4096) != 4096:
+            raise RuntimeError("Expected a 4 KiB pipe")
+        with subprocess.Popen(command, close_fds=False) as child:
+            try:
+                ready, _, _ = select.select([fd], [], [], 45)
+            finally:
+                child.kill()
+                status = child.wait()
+            prefix = os.read(fd, 4096) if ready else b""
+            if status != -9 or not prefix.startswith(b"RD") or len(prefix) != 4096:
+                raise RuntimeError("Did not interrupt the intended header write")
+    finally:
+        os.close(fd)
+        path.unlink()
+    # Keep exactly the bytes produced before SIGKILL for inspection.
+    with path.open("xb") as output:
+        output.write(prefix)
+    print("E06BD SIGKILL rank 0 writing 0005 header, 4096 bytes", flush=True)
+    return 75
+
+
 def main(args):
     solver = os.environ.get("GMP_E06_NATIVE")
     rank = os.environ.get("PMI_RANK", os.environ.get("OMPI_COMM_WORLD_RANK"))
@@ -13,7 +46,12 @@ def main(args):
     inject = "--gmp-stop-step5" in args
     if inject:
         args.remove("--gmp-stop-step5")
+    writing = "--gmp-stop-writing" in args
+    if writing:
+        args.remove("--gmp-stop-writing")
     command = [solver, *args]
+    if writing and rank == "0" and "--recover" not in args:
+        return interrupt_checkpoint(command)
     if not inject or "--recover" in args or rank != "0":
         os.execv(solver, command)
 

@@ -171,7 +171,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "perspective",
                               "clipping",
                               "checkpoint",
-                              "mpi_checkpoint"}[scenario],
+                              "mpi_checkpoint",
+                              "torn_checkpoint"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -203,7 +204,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 105   ? "E06BC"
+      qInfo().noquote() << (scenario == 106   ? "E06BD"
+                            : scenario == 105 ? "E06BC"
                             : scenario == 104 ? "E06BB"
                             : scenario == 103 ? "E04AB"
                             : scenario == 102 ? "E04AA"
@@ -421,7 +423,7 @@ $EndElements
                        {"project_uuid", state["project_uuid"]}};
   };
   if (scenario == 8 || scenario == 13 || scenario == 97 || scenario == 104 ||
-      scenario == 105) {
+      scenario == 105 || scenario == 106) {
     project_path_ = dir + (scenario == 13 ? "/R13.gmp.yaml" : "/R11.gmp.yaml");
     active_model_name_ = "Model-A";
     check(save_project(project_path_), "empty project");
@@ -577,7 +579,7 @@ $EndElements
   };
   module(scenario == 43 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
-                 scenario == 105
+                 scenario == 105 || scenario == 106
              ? 10
          : scenario >= 10                 ? 9
          : scenario >= 8                  ? 10
@@ -19107,7 +19109,7 @@ $EndElements
     return;
   }
   if (scenario >= 10 && scenario != 43 && scenario != 97 && scenario != 104 &&
-      scenario != 105) {
+      scenario != 105 && scenario != 106) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -19725,7 +19727,8 @@ $EndElements
       });
       button(key);
     };
-    if (scenario == 8 || scenario == 97 || scenario == 104 || scenario == 105) {
+    if (scenario == 8 || scenario == 97 || scenario == 104 || scenario == 105 ||
+        scenario == 106) {
       auto create = [&](QString name) {
         button("caeJobs");
         button("caeNew");
@@ -19769,13 +19772,17 @@ $EndElements
         wait(1000);
         return d;
       };
-      if (scenario == 97 || scenario == 104 || scenario == 105) {
-        const bool mpi = scenario == 105;
+      if (scenario == 97 || scenario == 104 || scenario == 105 ||
+          scenario == 106) {
+        const bool writing = scenario == 106;
+        const bool mpi = scenario == 105 || writing;
         const bool native = scenario == 104 || mpi;
-        const auto batch = mpi ? "E06BC" : "E06BB";
-        const auto solver = qEnvironmentVariable(mpi      ? "GMP_E06_MPI_SOLVER"
-                                                 : native ? "GMP_E06_SOLVER"
-                                                          : "GMP_R11_SOLVER");
+        const auto batch = writing ? "E06BD" : mpi ? "E06BC" : "E06BB";
+        const auto solver =
+            qEnvironmentVariable(writing  ? "GMP_E06_WRITE_SOLVER"
+                                 : mpi    ? "GMP_E06_MPI_SOLVER"
+                                 : native ? "GMP_E06_SOLVER"
+                                          : "GMP_R11_SOLVER");
         check(QFileInfo(solver).isExecutable(), "missing test solver");
         mark("创建热膨胀作业，在提交页检查默认作业类型");
         create("Heat-20");
@@ -19831,13 +19838,15 @@ $EndElements
         };
         if (mpi)
           distributed(normal);
-        mark(mpi      ? "再提交同一作业，第五步开始时中断零号进程"
+        mark(writing  ? "写入第五步状态头时中断零号进程"
+             : mpi    ? "再提交同一作业，第五步开始时中断零号进程"
              : native ? "编辑作业，调用 MOOSE 半程测试并在第四步停止"
                       : "编辑原作业，让参考程序写出检查点后中断");
         button("caeBack");
         button("caeEdit");
         check(!get("caeRecoverAnalysis")->isEnabled(), "completed recovery");
-        input("caeArgs", mpi      ? args + " --gmp-stop-step5"
+        input("caeArgs", writing  ? args + " --gmp-stop-writing"
+                         : mpi    ? args + " --gmp-stop-step5"
                          : native ? args + " --gmp-half"
                                   : "--interrupt");
         button("caeOK");
@@ -19845,7 +19854,8 @@ $EndElements
         until([&] { return !active_job_item_; }, "interrupt");
         auto before = params("Jobs");
         check(before["status"] == "Failed" && get("caeRecover")->isEnabled(),
-              "interrupt");
+              "interrupt " + get("caeRecover")->toolTip() +
+                  read(before["log"].toString()).right(280));
         const auto path = before["input"].toString();
         auto folder = QFileInfo(path).absoluteDir();
         QString cp =
@@ -19854,18 +19864,18 @@ $EndElements
                                      : "model_out_cp/0001.rd");
         if (native) {
           const auto stamp = before["checkpoint_stamp"].toString();
-          check(
-              stamp.startsWith("model_out_cp/0004/") &&
-                  read(before["log"].toString()).contains("Time Step 4,") &&
-                  (read(before["log"].toString()).contains("Time Step 5,") ==
-                   mpi) &&
-                  (!mpi ||
-                   (read(before["log"].toString()).contains("E06BC SIGKILL") &&
-                    !read(before["log"].toString())
-                         .contains("Time Step 6,"))) &&
-                  read(normal["input"].toString()) == read(path) &&
-                  normal["snapshot_hash"] == before["snapshot_hash"],
-              "half transient");
+          check(stamp.startsWith("model_out_cp/0004/") &&
+                    read(before["log"].toString()).contains("Time Step 4,") &&
+                    (read(before["log"].toString()).contains("Time Step 5,") ==
+                     mpi) &&
+                    (!mpi || (read(before["log"].toString())
+                                  .contains(writing ? "E06BD SIGKILL"
+                                                    : "E06BC SIGKILL") &&
+                              !read(before["log"].toString())
+                                   .contains("Time Step 6,"))) &&
+                    read(normal["input"].toString()) == read(path) &&
+                    normal["snapshot_hash"] == before["snapshot_hash"],
+                "half transient");
           qInfo().noquote() << batch << "checkpoint" << stamp;
           check(QFile::copy(folder.filePath("model_history_csv.csv"),
                             dir + "/half.csv"),
@@ -19873,8 +19883,28 @@ $EndElements
         }
         if (mpi)
           distributed(before);
+        if (writing) {
+          mark("核对第五步状态头写入中断，只能从第四步恢复");
+          const auto head =
+              folder.filePath("model_out_cp/0005-restart-0.rd/header");
+          check(before["incomplete_checkpoint"] == "model_out_cp/0005" &&
+                    QFileInfo(head).size() == 4096 &&
+                    QFile::copy(head, dir + "/incomplete.header"),
+                "write interruption");
+          button("caeBack");
+          button("caeEdit");
+          auto message = qobject_cast<QLabel *>(get("caeMessage"))->text();
+          check(checked("caeFullAnalysis") &&
+                    message.contains("0005 写入不完整") &&
+                    message.contains("0004"),
+                message);
+          qInfo().noquote() << "E06BD truncated" << message;
+          wait(1050);
+          button("caeCancel");
+        }
         mark("移走检查点并放入空文件，检查恢复选项禁用");
-        button("caeBack");
+        if (!writing)
+          button("caeBack");
         QFile empty(cp);
         check(QFile::rename(cp, folder.filePath("backup")) &&
                   empty.open(QIODevice::WriteOnly),
@@ -19893,10 +19923,25 @@ $EndElements
             check(!get("caeRecoverAnalysis")->isEnabled() &&
                       msg.contains(reason) && msg.contains("0004-restart-1.rd"),
                   msg);
-            qInfo().noquote() << "E06BC rejected" << msg;
+            qInfo().noquote() << batch << "rejected" << msg;
             wait(900);
             button("caeCancel");
           };
+          if (writing) {
+            mark("截去第四步数据末字节，拒绝继续向前回退");
+            QFile payload(cp);
+            check(payload.open(QIODevice::ReadWrite) &&
+                      payload.seek(payload.size() - 1),
+                  "open data");
+            auto tail = payload.read(1);
+            check(tail.size() == 1 && payload.resize(payload.size() - 1),
+                  "truncate");
+            payload.close();
+            reject("状态数据截断");
+            check(payload.open(QIODevice::Append) && payload.write(tail) == 1,
+                  "restore payload");
+            payload.close();
+          }
           mark("暂移一号进程的状态目录，检查缺失提示");
           auto backup = folder.filePath("held");
           check(QDir().rename(stateDir, backup), "hold rank");
@@ -19917,7 +19962,8 @@ $EndElements
           replace(1, 2);
         }
         if (native) {
-          mark("移走最新网格分片，不能静默退回第三步");
+          mark(writing ? "移走第四步网格分片，禁止恢复"
+                       : "移走最新网格分片，不能静默退回第三步");
           const auto split = folder.filePath(
               mpi ? "model_out_cp/0004-mesh.cpa.gz/2/split-2-1.gz"
                   : "model_out_cp/0004-mesh.cpa.gz/1/split-1-0.gz");
@@ -19944,7 +19990,8 @@ $EndElements
         if (native) {
           auto details =
               qobject_cast<QLabel *>(get("caeRecoveryDetails"))->text();
-          check(details.contains("model_out_cp/0004") &&
+          check((!writing || details.contains("0005 写入不完整")) &&
+                    details.contains("model_out_cp/0004") &&
                     details.contains(mpi ? "9 个文件" : "6 个文件") &&
                     details.contains(mpi ? "网格分片 2" : "网格分片 1"),
                 "details " + details);
@@ -19997,13 +20044,18 @@ $EndElements
         check(changed.resize(size), "restore input");
         wait(750);
         mark("还原输入，取消确认，检查仍可再次提交");
-        QTimer::singleShot(recording ? 1350 : 55, this, [] {
+        bool warningShown = false;
+        QTimer::singleShot(recording ? 1350 : 55, this, [&warningShown] {
           if (auto b = qobject_cast<QMessageBox *>(
-                  QApplication::activeModalWidget()))
+                  QApplication::activeModalWidget())) {
+            warningShown = b->text().contains("0005 写入不完整") &&
+                           b->text().contains("0004");
             b->button(QMessageBox::No)->click();
+          }
         });
         button("caeSubmit");
-        check(!active_job_item_ && params("Jobs") == pending,
+        check((!writing || warningShown) && !active_job_item_ &&
+                  params("Jobs") == pending,
               "cancel confirmation");
         mark("确认从原目录续算，核对独立日志与位移");
         confirmAction("caeSubmit");
@@ -20021,6 +20073,19 @@ $EndElements
         if (native) {
           if (mpi)
             distributed(after);
+          if (writing) {
+            mark("保留原始时程，核对重算时刻仅在结果中显示一次");
+            const auto raw = folder.filePath("model_history_csv.csv");
+            const auto lines = read(raw).trimmed().split('\n');
+            check(lines.size() == 11 && lines[6] == lines[7] &&
+                      lines[6].startsWith("1.25,") && after["csv"] != raw &&
+                      read(normal["csv"].toString()) ==
+                          read(after["csv"].toString()) &&
+                      QFile::copy(raw, dir + "/raw.csv"),
+                  "CSV replay boundary");
+            qInfo().noquote() << "E06BD replay" << lines[6];
+            wait(800);
+          }
           mark("核对从第五步继续到第八步，一共九帧");
           const auto log = read(after["log"].toString());
           check(log.contains("Time Step 5,") && log.contains("Time Step 8,") &&
@@ -20047,7 +20112,10 @@ $EndElements
                     QFile::copy(after[key].toString(), dir + "/resumed" + ext),
                 "evidence");
         }
-        if (mpi)
+        if (writing)
+          qInfo("E06BD PASS interrupted header, payload, prior step "
+                "confirmation, output replay");
+        else if (mpi)
           qInfo(
               "E06BC PASS MPI fault, rank, header, split, recovery, steps 5-8");
         else if (native)
@@ -20061,7 +20129,9 @@ $EndElements
         check(get("caeWrite")->isEnabled(), "consumed");
         button("caeClose");
         bridge();
-        if (mpi)
+        if (writing)
+          qInfo("cae_ui_e06_torn_checkpoint PASS");
+        else if (mpi)
           qInfo("cae_ui_e06_mpi_checkpoint PASS");
         else if (native)
           qInfo("cae_ui_e06_checkpoint PASS");

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BC · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BD · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -419,6 +419,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 只读查询 Heat-20 和归档作业，核对 use_mpi、mpi_ranks、恢复次数及状态。分别列出接口返回和缺失的字段。不要发起计算。
 
 对照[双进程恢复实录](p0-e06bc/index.html#E06BC-15)，用 cae_session_get 和 cae_model_read 查询 Jobs。界面提交的配置与求解器实际使用的进程数分开核对。后者见[三段日志](p0-e06bc/runs.json)中的 Num Processors 和 Parallel Type。测试标记仅用于隔离环境。
+
+**检查点写入中断后复核时程（E06BD）**
+
+> 仅用 cae_session_get 和 cae_model_read 核对 Heat-20 的会话、恢复次数、状态和结果文件引用。没有返回的字段标记为缺失。请勿覆盖求解器原始文件，不要提交作业。
+
+[恢复实录](p0-e06bd/index.html#E06BD-17) 中第五步会重算。取到结果引用后，在有读取权限时对照[求解器原始时程](p0-e06bd/raw.csv)、[作业结果时程](p0-e06bd/resumed.csv)和[完整时程](p0-e06bd/normal.csv)。原件有两个 1.25 s，结果只有一个。单靠状态和引用不能判断时间是否连续。
+
 
 
 
