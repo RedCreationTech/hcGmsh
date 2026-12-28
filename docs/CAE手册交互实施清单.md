@@ -84,6 +84,7 @@
 | A78 | P1 [平面拉伸切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | 选择平面与定向边，定义局部轮廓、方向与终止条件。 | [E07AH](p0-e07ah/verification.md) MCP 单体平面切削、加料、求交预演与重建通过。复杂多体与双端对照待补 |
 | A79 | P1 [重建部件](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 修改多轮廓拉伸，核对加工目标和后继切削。 | [E07AI](p0-e07ai/verification.md) 两个独立体域、三个特征及内孔换属保护通过。旋转、扫掠与双端对照待补 |
 | A80 | P1 [旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) 和 [扫掠](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcsweeping.htm) | 用共享截面创建两个部件，检查路径起点的截面方向与角度。 | [E07AJ](p0-e07aj/verification.md) Y 轴半周、直线接圆弧路径和四体域重建通过。任意轴、空间路径和双端对照待补 |
+| A81 | P1 [特征草图编辑](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeatureeditbtn.htm) 和 [重新生成](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 从两个部件进入同一截面，验证尺寸修改、取消及失败返回。 | [E07AK](p0-e07ak/verification.md) 跨轴失败不提交、修正后联动、重开交回 MCP 通过。混合后继抑制及双端对照待核 |
 
 ## 后续核验范围
 

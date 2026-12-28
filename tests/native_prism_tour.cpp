@@ -15,6 +15,8 @@
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkScalarBarActor.h>
+#include <vtkActor.h>
 #endif
 #include <QLabel>
 #include <QStatusBar>
@@ -45,6 +47,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool desktop = mode == NativeTour::SharedEditor;
   const bool sketch = mode != NativeTour::Prism;
   auto check = [](bool ok, const QString& error) {
     if (!ok) throw std::runtime_error(error.toStdString());
@@ -82,7 +85,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const int deadline = mode == NativeTour::ProfileForms ? 125000 : 30000;
+    const int deadline = (desktop || mode == NativeTour::ProfileForms) ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
     auto response = QJsonDocument::fromJson(server.readLine()).object();
@@ -102,7 +105,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -151,11 +154,11 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           found = true;
       check(found, "missing MCP tool " + name);
     }
-    if (mode == NativeTour::ProfileForms) {
+    if (desktop || mode == NativeTour::ProfileForms) {
       const QString turn = "cae_part_revolve", sweep = "cae_part_sweep", edit = "cae_sketch_edit";
       check(state["capabilities"].toArray().contains(turn) &&
                 state["capabilities"].toArray().contains(sweep), "missing base feature tools");
-      QFile example(":/examples/mcp/forms.json");
+      QFile example(desktop ? ":/examples/mcp/handoff.json" : ":/examples/mcp/forms.json");
       check(example.open(QIODevice::ReadOnly), "missing profile input");
       const auto data = QJsonDocument::fromJson(example.readAll()).object();
       auto read = [&](QString id) {
@@ -181,6 +184,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       const auto profile = write(draw, data["profile"].toObject());
       const auto profileId = profile["sketch_id"].toString();
       check(profile["closed_loops"] == 2, "two loops");
+      if (desktop) write(edit, {{"sketch_id", profileId}, {"operations", data["dimensions"]}});
       step("画两个半径三毫米的圆，作为旋转和扫掠共用截面");
       auto rot = data["turn"].toObject();
       rot["sketch_id"] = profileId;
@@ -229,9 +233,10 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       const double pi = std::acos(-1.);
       auto close = [](double a, double b) { return std::abs(a-b) < b*1.e-6; };
       // Cross sections map local +Y to world -Y. For the quarter bend
-      // the lower and upper circle therefore travel along R22 and R38.
-      auto volume = [pi](bool turned, int index, int radius, int length) {
-        const double distance = turned ? 14*pi : length + (index ? 38. : 22.)*pi/2;
+      // the lower and upper circle travel along R30 minus/plus the center offset.
+      const double offset = desktop ? 10. : 8.;
+      auto volume = [pi, offset](bool turned, int index, int radius, int length) {
+        const double distance = turned ? 14*pi : length + (30. + (index ? offset : -offset))*pi/2;
         return pi*radius*radius*distance;
       };
       QMap<QString, QStringList> owners;
@@ -267,14 +272,14 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           const double y = props.CentreOfMass().Y();
           const double expected = volume(revolved, index, index ? high : low, length);
           const double actual = volumes[names.value(index)].toDouble();
-          check((!revolved || std::abs(y - (index ? 8. : -8.)) < 1.e-5) &&
+          check((!revolved || std::abs(y - (index ? offset : -offset)) < 1.e-5) &&
                     close(props.Mass(), expected) && close(actual, expected),
                 QString("expected %1 actual %2 BREP %3 at y %4").arg(expected)
                     .arg(actual).arg(props.Mass()).arg(y));
           ++index;
         }
         check(index == 2, "BREP count");
-        qInfo("E07AJ PASS %s R%d R%d volumes %.6f %.6f", revolved ? "Revolve" : "Sweep",
+        qInfo("%s PASS %s R%d R%d volumes %.6f %.6f", desktop ? "E07AK" : "E07AJ", revolved ? "Revolve" : "Sweep",
               low, high, volumes[names[0]].toDouble(), volumes[names[1]].toDouble());
 #endif
       };
@@ -286,6 +291,177 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       check(find_root_item("Sketches")->childCount() == 2 &&
                 find_root_item("Parts")->childCount() == 2, "unexpected profile copy");
       step("沿直线和圆弧扫掠同一截面，生成两个独立弯杆");
+      if (desktop) {
+        auto click = [&](QWidget *w, QPoint p, bool twice = false) {
+          const auto global = w->mapToGlobal(p);
+          pointer = mapFromGlobal(global);
+          for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease,
+                            QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, p, global, Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(w, &event);
+            if (!twice && type == QEvent::MouseButtonRelease)
+              break;
+          }
+        };
+        auto button = [&](QString name) {
+          auto b = findChild<QAbstractButton *>(name);
+          check(b && b->isVisible(), "missing " + name);
+          click(b, b->rect().center());
+          flush();
+        };
+        auto radius = [&](int expected) {
+#ifdef GMP_ENABLE_VTK_VIEWER
+          check(viewer_->scalar_bar_ && !viewer_->scalar_bar_->GetVisibility() &&
+                    viewer_->actor_ && !viewer_->actor_->GetVisibility(), "mesh visible in sketch");
+#endif
+          check(active_sketch_doc_ && active_sketch_doc_->constraint(4) &&
+                    close(active_sketch_doc_->constraint(4)->value, expected) &&
+                    close(active_sketch_doc_->entity(2)->radius, expected), "wrong draft radius");
+        };
+        auto openShared = [&](const QJsonObject &base, int value) {
+          flush();
+          part_tree_->expandAll();
+          flush();
+          const auto feature = base["feature_id"].toString();
+          QTreeWidgetItemIterator row(part_tree_);
+          while (*row && (!(*row)->parent() ||
+                          (*row)->data(0, Qt::UserRole).toString() != profileId ||
+                          (*row)->parent()->data(0, Qt::UserRole).toString() != feature))
+            ++row;
+          check(*row && part_tree_->isVisible(), "shared sketch missing from part tree");
+          part_tree_->scrollToItem(*row, QAbstractItemView::PositionAtCenter);
+          const auto rect = part_tree_->visualItemRect(*row).intersected(part_tree_->viewport()->rect());
+          check(!rect.isEmpty(), "sketch off screen");
+          pointer = mapFromGlobal(part_tree_->viewport()->mapToGlobal(rect.center()));
+          hold(900);
+          click(part_tree_->viewport(), rect.center(), true);
+          flush();
+          check(editing_feature_id_ == feature, "wrong edited occurrence");
+          radius(value);
+        };
+        const QJsonObject resume{{"sketch_id", profileId}, {"operations", data["resume"]},
+                                 {"regenerate", true}};
+        check(save_project(project_path_), "save shared bodies");
+        mark("从半环特征双击共享草图，编辑期间阻止外部写入");
+        openShared(rings, 3);
+        write(edit, resume, "EDITOR_BUSY");
+        hold();
+        auto changeRadius = [&](int value) {
+          auto tool = findChild<QAbstractButton *>("stageTool_sketch-dimension-edit");
+          if (tool && !tool->isChecked())
+            button(tool->objectName());
+          auto overlay = findChild<QWidget *>("sketchOverlay");
+          auto surface = findChild<QWidget *>("sketchSurface");
+          check(tool && overlay && surface, "missing sketch tools");
+          overlay->repaint();
+          auto rect = overlay->property("sketchDimensionLabels").toMap().value("4").toRectF();
+          check(rect.isValid(), "dimension label");
+          bool applied = false;
+          QTimer gate;
+          gate.setSingleShot(true);
+          connect(&gate, &QTimer::timeout, this, [&] {
+            auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto field = dialog->findChild<QLineEdit *>("editDimensionValue");
+            auto buttons = dialog->findChild<QDialogButtonBox *>();
+            if (!field || !buttons || field->isReadOnly()) {
+              dialog->reject();
+              return;
+            }
+            field->setText(QString::number(value));
+            QTimer::singleShot(filming ? 900 : 0, dialog, [&, dialog, buttons] {
+              auto apply = buttons->button(QDialogButtonBox::Apply);
+              click(apply, apply->rect().center());
+              applied = dialog->result() == QDialog::Accepted;
+              if (dialog->isVisible()) dialog->reject();
+            });
+          });
+          gate.start(filming ? 550 : 80);
+          click(surface, rect.center().toPoint());
+          flush();
+          check(applied, "dimension edit failed");
+          radius(value);
+          hold(1400);
+          // Done ends the active Modify Dimension tool before it ends the sketch.
+          button("sketchDone");
+          radius(value);
+        };
+        const auto ringFeatureName = read(rings["feature_id"].toString())["name"].toString();
+        auto finish = [&](bool confirm, bool fail) {
+          bool impact = false, error = false;
+          QTimer poll;
+          connect(&poll, &QTimer::timeout, this, [&] {
+            auto msg = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!msg || msg->property("handled").toBool()) return;
+            msg->setProperty("handled", true);
+            qInfo().noquote() << msg->objectName() << msg->text();
+            auto action = QMessageBox::Cancel;
+            if (msg->objectName() == "sharedSketchImpact") {
+              impact = msg->text().contains("Rings") && msg->text().contains("Rails") &&
+                       msg->defaultButton() == msg->button(QMessageBox::Cancel);
+              if (confirm) action = QMessageBox::Ok;
+            } else if (msg->objectName() == "sharedSketchFailure") {
+              error = impact && !msg->button(QMessageBox::Ok) &&
+                      msg->text().contains(ringFeatureName);
+            }
+            QTimer::singleShot(filming ? 1700 : 0, msg, [&, msg, action] {
+              if (auto b = msg->button(action))
+                click(b, b->rect().center());
+              else
+                msg->reject();
+            });
+          });
+          poll.start(40);
+          button("sketchDone");
+          poll.stop();
+          check(impact && error == fail && bool(active_sketch_doc_) == (!confirm || fail),
+                "wrong impact, failure or editor state");
+        };
+        mark("将上圆半径改为十五毫米，让轮廓跨过旋转轴");
+        changeRadius(15);
+        const auto before = snapshot();
+        mark("确认联动后旋转失败，返回草图并核对两部件未改写");
+        finish(true, true);
+        radius(15);
+        check(before == snapshot(), "failed edit changed project");
+        verify(rings, true, 3, 3, 0);
+        verify(rails, false, 3, 3, 50);
+        hold();
+        mark("修正到四毫米，取消重新生成，保留草稿");
+        changeRadius(4);
+        finish(false, false);
+        radius(4);
+        check(before == snapshot(), "cancelled edit changed project");
+        hold();
+        mark("确认重新生成，检查两组实体和半环视口");
+        finish(true, false);
+        verify(rings, true, 3, 4, 0);
+        verify(rails, false, 3, 4, 50);
+        check(viewer_->current_file() == params(rings["part_id"].toString())["mesh"].toString(),
+              "lost active rings");
+        hold(3400);
+        mark("保存重开，从弯杆进入同一草图，核对四毫米尺寸");
+        check(save_project(project_path_) && load_project(project_path_), "reopen shared");
+        const auto reopened = call("cae_session_get", {});
+        scope["session_id"] = reopened["session_id"];
+        scope["project_uuid"] = reopened["project_uuid"];
+        openShared(rails, 4);
+        hold(2500);
+        button("sketchCancel");
+        allow_model_writes_->setChecked(true);
+        mark("交回人工智能，修改下圆尺寸并再次重建两部件");
+        check(write(edit, resume)["regeneration"].toArray().size() == 2, "lost dependencies");
+        verify(rings, true, 4, 4, 0);
+        verify(rails, false, 4, 4, 50);
+        hold(3800);
+        server.closeWriteChannel();
+        check(server.waitForFinished(), "stdio shutdown");
+        qInfo("E07AK PASS MCP shared sketch, desktop rollback, cancel, commit and reopen");
+        qInfo("native_shared_editor_contract PASS");
+        return;
+      }
       auto change = [&](QString id, QString key, bool dry) {
         return QJsonObject{{"sketch_id", id}, {"operations", data[key]},
                            {"regenerate", true}, {"dry_run", dry}};

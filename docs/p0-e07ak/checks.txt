@@ -1,0 +1,17 @@
+native_shared_editor_contract
+E07AK PASS Revolve R3 R3 volumes 1243.570155 1243.570155
+E07AK PASS Sweep R3 R3 volumes 2301.981090 3190.245486
+E07AK PASS Revolve R3 R3 volumes 1243.570155 1243.570155
+E07AK PASS Sweep R3 R3 volumes 2301.981090 3190.245486
+E07AK PASS Revolve R3 R4 volumes 1243.570155 2210.791386
+E07AK PASS Sweep R3 R4 volumes 2301.981090 5671.547531
+E07AK PASS Revolve R4 R4 volumes 2210.791386 2210.791386
+E07AK PASS Sweep R4 R4 volumes 4092.410827 5671.547531
+E07AK PASS MCP shared sketch, desktop rollback, cancel, commit and reopen
+native_shared_editor_contract PASS
+100% tests passed out of 1
+E07AK PASS stdio 2025-03-26 54 tools
+E07AK PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AK PASS on-disk MSH, two nonempty TET4 volumes per file [[3734, 3836], [7167, 9730], [13949, 14109], [14113, 18754], [25794, 35667], [35861, 36304]]

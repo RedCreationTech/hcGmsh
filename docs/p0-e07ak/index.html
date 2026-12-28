@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07AK 让 AI 和桌面用户接力编辑同一张草图 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07AK</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07AK 让 AI 和桌面用户接力编辑同一张草图</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07AK.mp4", "sha256": "0d1685b15600e470f735378c46916fcef7e3a928b5187e2b55a5b7b525d8c058", "groups": [{"id": "handoff", "title": "共享截面的桌面编辑", "start": 0.0}], "rows": [{"id": "E07AK-01", "group": "handoff", "title": "在当前工程绘制五十毫米直线和相切的四分之一圆弧", "start": 0.0, "end": 4.35}, {"id": "E07AK-02", "group": "handoff", "title": "画两个半径三毫米的圆，作为旋转和扫掠共用截面", "start": 4.35, "end": 7.8}, {"id": "E07AK-03", "group": "handoff", "title": "检查只读保护，拒绝越界角度、开放截面和无效路径", "start": 7.8, "end": 13.35}, {"id": "E07AK-04", "group": "handoff", "title": "绕草图纵轴旋转一百八十度，核对两个半环的实体体积", "start": 13.35, "end": 20.3}, {"id": "E07AK-05", "group": "handoff", "title": "沿直线和圆弧扫掠同一截面，生成两个独立弯杆", "start": 20.3, "end": 23.75}, {"id": "E07AK-06", "group": "handoff", "title": "从半环特征双击共享草图，编辑期间阻止外部写入", "start": 23.75, "end": 27.75}, {"id": "E07AK-07", "group": "handoff", "title": "将上圆半径改为十五毫米，让轮廓跨过旋转轴", "start": 27.75, "end": 30.95}, {"id": "E07AK-08", "group": "handoff", "title": "确认联动后旋转失败，返回草图并核对两部件未改写", "start": 30.95, "end": 43.15}, {"id": "E07AK-09", "group": "handoff", "title": "修正到四毫米，取消重新生成，保留草稿", "start": 43.15, "end": 50.95}, {"id": "E07AK-10", "group": "handoff", "title": "确认重新生成，检查两组实体和半环视口", "start": 50.95, "end": 69.95}, {"id": "E07AK-11", "group": "handoff", "title": "保存重开，从弯杆进入同一草图，核对四毫米尺寸", "start": 69.95, "end": 76.2}, {"id": "E07AK-12", "group": "handoff", "title": "交回人工智能，修改下圆尺寸并再次重建两部件", "start": 76.2, "end": 92.1}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "7041b09b61df3107a9a059c3d5c512c51886365b4a1c461a101fa267339361fd", "cues": [[0.1, 2.24, "先画直线和相切圆弧"], [4.45, 6.04, "为双圆标注半径"], [7.9, 9.45, "检查权限和输入"], [13.45, 14.96, "旋转一百八十度"], [20.4, 21.98, "沿弯曲路径扫掠"], [23.85, 25.93, "双击草图，接手编辑"], [27.85, 30.0, "增大半径，让截面跨轴"], [31.05, 33.03, "旋转失败，保留原件"], [43.25, 45.31, "修正尺寸，取消提交"], [51.05, 52.8, "确认更新两组实体"], [70.05, 72.24, "重开后从弯杆核对尺寸"], [76.3, 78.6, "交回助手，修改下圆半径"]], "supporting": {}}}, docs={"handoff": "<h1 id=\"e07ak-让-ai-和桌面用户接力编辑同一张草图\">E07AK 让 AI 和桌面用户接力编辑同一张草图<\/h1>\n<p><a href=\"index.html\">逐步实录<\/a> · <a href=\"handoff.json\">示例数据<\/a> · <a href=\"checks.txt\">回执<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 手册<\/a> · <a href=\"../p0-e07ad/index.html\">狗骨头绘制和拉伸<\/a><\/p>\n<p>在测试工程中启动同版桌面和 MCP，启用本机桥并允许模型编辑。每次写入补齐工程 ID、会话 ID、当前版本和唯一请求 ID。示例中的下圆、上圆分别位于 (14, −10) 和 (14, 10)，均为 R3，单位 mm。约束编号适用于本例的新草图，其他工程需先读回确认。<\/p>\n<table>\n<thead>\n<tr>\n<th>实录<\/th>\n<th>操作<\/th>\n<th>核验<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AK-01\">01<\/a><\/td>\n<td>用 cae_sketch_draw 绘制 path<\/td>\n<td>50 mm 直线接 R30 四分之一圆弧，两个开口端点<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-02\">02<\/a><\/td>\n<td>绘制 profile，再用 cae_sketch_edit 应用 dimensions<\/td>\n<td>两闭环、两圆心固定、两半径驱动<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-03\">03<\/a><\/td>\n<td>禁止写入后尝试创建部件，再试非法角度和路径<\/td>\n<td>请求被拒，工程版本和特征文件不变，详见测试断言<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-04\">04<\/a><\/td>\n<td>给 turn 补 sketch_id，调用 cae_part_revolve<\/td>\n<td>两个半环，绕草图 Y 轴旋转 180°<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-05\">05<\/a><\/td>\n<td>给 sweep 补同一 sketch_id 和路径的 path_id，调用 cae_part_sweep<\/td>\n<td>两根弯杆，工程仍只有两张草图<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-06\">06<\/a><\/td>\n<td>保存并双击 Rings 旋转特征下的 Shared<\/td>\n<td>在草图编辑器接手。外部修改收到 EDITOR_BUSY<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-07\">07<\/a><\/td>\n<td>修改上圆驱动尺寸到 R15，应用后点完成退出尺寸工具<\/td>\n<td>上圆越过旋转轴，草稿仍可改<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-08\">08<\/a><\/td>\n<td>再点完成，核对两个部件，确认重新生成<\/td>\n<td>旋转失败，返回草图。保留 R15 草稿，草图中不叠加网格与色标，两部件仍为 R3 和 R3<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-09\">09<\/a><\/td>\n<td>改为 R4，依次完成尺寸和草图，在影响确认框取消<\/td>\n<td>留在草图，保留 R4 草稿，原工程未变<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-10\">10<\/a><\/td>\n<td>再次完成并确认<\/td>\n<td>两部件同时更新为 R3 和 R4，体域编号稳定，视口保留 Rings<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-11\">11<\/a><\/td>\n<td>保存重开，双击 Rails 扫掠下的 Shared<\/td>\n<td>上圆仍为 R4，取消退出编辑器<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AK-12\">12<\/a><\/td>\n<td>重新获取会话并允许写入，用 resume 改下圆，regenerate 设为 true<\/td>\n<td>两个部件均为 R4 和 R4，逐体积核对<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"复核方法\">复核方法<\/h2>\n<p>每个半环的体积为 πr² × 14π。下圆和上圆沿弯道的中心线半径分别为 20、40，因此两根弯杆的体积为 πr² × (50 + 10π) 和 πr² × (50 + 20π)。比较 BREP 积分、cae_part_faces 返回的 cell_volumes 和公式，相对误差限 10⁻⁶。另查每份 MSH 中两个体域均含四面体。画面展示操作，协议拒绝和数值断言以回执、定向用例为准。<\/p>\n<pre class=\"bash\"><code>cmake --build build -j3 --target gmp_ise gmp_mcp gmp_native_session_test\nctest --test-dir build -R &#39;^gmp_native_session$&#39; --output-on-failure\nd=$(mktemp -d)\nGMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=native_shared_editor_contract \\\n  GMP_SCREENSHOT_DIR=&quot;$d&quot; ./build/gmp_ise<\/code><\/pre>\n<p>参照 Abaqus/CAE <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeatureeditbtn.htm\">编辑特征中的草图<\/a> 和 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm\">重新生成<\/a>。共享引用确认和 MCP 编辑互斥属于 GMP-ISE，双端实机核对见 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 156 项<\/a>。本例只覆盖基础旋转失败，尚未核验混合链后继失败时保留更改和抑制范围。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

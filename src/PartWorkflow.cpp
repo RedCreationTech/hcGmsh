@@ -21,6 +21,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QJsonArray>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
@@ -933,6 +934,107 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     if (feature && !sketchEdit)
       QMessageBox::warning(this, "编辑特征", "请先修复开放轮廓 " + sketchName);
     return false;
+  }
+  // A feature sketch opened from the tree is a draft. In particular a
+  // profile used by both a sweep and a revolution cannot be published by
+  // updating just the part whose tree node was double-clicked.
+  if (sketchEdit && !cutEdit && shape == "Solid" && regenerate_sketch_ &&
+      QStringList{"Extrude", "Revolve", "Sweep"}.contains(fp["type"].toString())) {
+    const auto ref = fp[pathEdit ? "path_sketch" : "sketch"].toString();
+    QStringList direct;
+    bool compound = false;
+    for (int i = 0; i < features->childCount(); ++i) {
+      auto row = features->child(i);
+      const auto data = params(row);
+      if (data["sketch"] != ref && data["path_sketch"] != ref)
+        continue;
+      const auto owner = data["part"].toString();
+      auto parent = named(parts, owner);
+      direct << owner + " / " + row->text(0);
+      compound |= data["type"] != "Extrude" || !parent ||
+                  params(parent)["feature"] != row->text(0) ||
+                  data["cell_groups"].toString().simplified().contains(' ');
+    }
+    // Preserve the ordinary single-feature parameter dialog and the
+    // existing depth confirmation for simple shared extrusions.
+    if (compound && (direct.size() > 1 ||
+                     fp["cell_groups"].toString().simplified().contains(' '))) {
+      auto sketch = named(sketches, ref);
+      if (!sketch || !active_sketch_doc_) {
+        emit viewer_->sketch_prompt("找不到原草图，请取消并重新选择");
+        return false;
+      }
+      const auto session = model_session_.session_id();
+      const auto revision = model_session_.revision();
+      const auto key = id(sketch);
+      if (direct.size() > 1) {
+        QMessageBox confirm(QMessageBox::Question, "编辑共享草图",
+                            QString("修改“%1”将重新生成以下部件及其后续特征。\n\n%2")
+                                .arg(ref, direct.join("\n")),
+                            QMessageBox::Ok | QMessageBox::Cancel, this);
+        confirm.setTextFormat(Qt::PlainText);
+        confirm.setObjectName("sharedSketchImpact");
+        confirm.button(QMessageBox::Ok)->setText("重新生成");
+        confirm.button(QMessageBox::Cancel)->setText("取消");
+        confirm.setDefaultButton(QMessageBox::Cancel);
+        if (confirm.exec() != QMessageBox::Ok) {
+          emit viewer_->sketch_prompt("已取消重新生成，草图更改尚未提交");
+          return false;
+        }
+      }
+      QStringList keep;
+      for (;;) {
+        if (!active_sketch_doc_ || model_session_.session_id() != session ||
+            model_session_.revision() != revision) {
+          emit viewer_->sketch_prompt("模型已改变，请取消并重新打开草图");
+          return false;
+        }
+        auto current = model_tree_adapter_->item_for_id(core::ObjectId(key));
+        if (!current || current->parent() != find_root_item("Sketches"))
+          return false;
+        const auto result = regenerate_sketch_(current, *active_sketch_doc_, false, keep);
+        if (result["ok"].toBool())
+          return true;
+        if (result["code"] == "REGENERATION_CANCELLED") {
+          emit viewer_->sketch_prompt("已取消重新生成，草图更改尚未提交");
+          return false;
+        }
+        QStringList ids, failures;
+        if (keep.isEmpty()) {
+          for (const auto &entry : result["required_suppression_ids"].toArray()) {
+            auto row = model_tree_adapter_->item_for_id(core::ObjectId(entry.toString()));
+            if (!row || row->parent() != find_root_item("Features")) {
+              ids.clear();
+              failures.clear();
+              break;
+            }
+            ids << entry.toString();
+            failures << params(row)["part"].toString() + " / " + row->text(0);
+          }
+        }
+        QString message = result["failed_feature"].toString();
+        if (!message.isEmpty())
+          message += "\n";
+        message += result["error"].toString();
+        QMessageBox issue(QMessageBox::Warning, "重新生成失败", message,
+                          QMessageBox::Cancel, this);
+        issue.setTextFormat(Qt::PlainText);
+        issue.setObjectName("sharedSketchFailure");
+        issue.button(QMessageBox::Cancel)->setText("返回草图");
+        issue.setDefaultButton(QMessageBox::Cancel);
+        if (!ids.isEmpty()) {
+          issue.setInformativeText("保留更改会抑制以下特征。\n" + failures.join("\n"));
+          issue.addButton(QMessageBox::Ok)->setText("保留更改");
+        } else
+          issue.setInformativeText("原部件保持不变。请返回草图修正，或取消草图编辑。");
+        if (issue.exec() != QMessageBox::Ok || ids.isEmpty()) {
+          viewer_->restore_sketch_step();
+          emit viewer_->sketch_prompt("未提交更改 · " + message.simplified());
+          return false;
+        }
+        keep = ids;
+      }
+    }
   }
   const auto linked = settings.value("linked_profile").toString();
   if (!linked.isEmpty() && !feature) {

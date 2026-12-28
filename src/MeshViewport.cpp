@@ -1085,13 +1085,20 @@ void MeshViewport::apply_mesh_visuals() {
   if (host_->mode_ != VtkViewer::DataMode::Mesh) {
     return;
   }
+  // A failed feature replay may refresh the mesh while the sketch is
+  // still open. SketchViewport owns visibility until the draft closes.
+  if (host_->sketch_doc_) {
+    host_->actor_->VisibilityOff();
+    if (host_->scalar_bar_) host_->scalar_bar_->VisibilityOff();
+    return;
+  }
   // A point base feature has no edges or faces. Enlarge just its marker,
   // leaving the model coordinates and regular mesh nodes unchanged.
-  const bool pointPart = host_->part_presentation_ && !host_->sketch_doc_ &&
+  const bool pointPart = host_->part_presentation_ &&
                          host_->mesh_grid_ && host_->mesh_grid_->GetNumberOfPoints() == 1;
   host_->actor_->GetProperty()->SetPointSize(pointPart ? 15 : 1);
   // A Part is a geometric preview. Keep mesh display preferences intact.
-  if (host_->part_presentation_ && !host_->sketch_doc_ && host_->mapper_) {
+  if (host_->part_presentation_ && host_->mapper_) {
     host_->mapper_->ScalarVisibilityOff();
     auto* surface = host_->actor_->GetProperty();
     surface->SetRepresentationToSurface();

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AJ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AK · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -395,6 +395,16 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 4. `REVOLUTION_FAILED` 检查轴与截面，`SWEEP_FAILED` 检查路径连通性、方向及截面。重建错误用 `failed_feature_id` 定位。工程重开后重新取得会话与权限，再核对原编号。
 
 [操作视频与章节](p0-e07aj/index.html) · [逐体计算与复测](p0-e07aj/verification.md)
+
+**AI 绘制后，桌面改尺寸，再交回 AI**
+
+若客户端只看到 47 个工具，请先核对桌面和服务端版本。要在 hello 内继续编辑，请明确要求使用原生草图和特征。缺少工具时停止并说明缺少哪一项，避免自动换用独立试样模板。
+
+1. [共享截面示例](p0-e07ak/handoff.json) 用两次 `cae_sketch_draw` 画路径和截面，`cae_sketch_edit` 的 `operations` 传入 dimensions。将同一个截面 ID 分别用于旋转和扫掠。
+2. 在模型树双击 Rings 特征下的 Shared，修改尺寸。应用后先点完成退出尺寸工具，再点完成查看受影响的部件。取消重新生成保留当前草稿。基础旋转因截面跨轴而失败时，返回草图修正，两个原部件均保留。
+3. 收到 `EDITOR_BUSY` 时暂停写入，让操作者完成或取消编辑。重新取会话、版本、权限和草图约束。确认下圆驱动半径编号后再用 `cae_sketch_edit` 提交 resume 所示操作和 `regenerate: true`。核对两个重建部件及各自的 `cell_volumes`。不要重发人工编辑前的旧请求。
+
+[12 步接力实录](p0-e07ak/index.html) · [验收与体积公式](p0-e07ak/verification.md)
 
 **为什么此前会要求 Gmsh**
 

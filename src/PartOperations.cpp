@@ -2833,7 +2833,7 @@ class PartOperations final : public QWidget {
       require(original.from_yaml_string(dataOf(sketch)["data"].toString()),
               "无法读取基础草图");
       source = &original;
-    } else if (!pathEdit && w->editing_feature_id_ == keyOf(base)) {
+    } else if (!plan.linkedSketch && !pathEdit && w->editing_feature_id_ == keyOf(base)) {
       plan.edits << patch(sketch, {{"data", source->to_yaml_string()}});
     }
     const double distance = plan.definitions[base]["distance"].toDouble();
@@ -3032,6 +3032,13 @@ class PartOperations final : public QWidget {
       for (auto r : rows(root("Parts")))
         require(!uses(r) || parts.contains(r), "部件引用草图但没有对应的特征");
       require(!parts.empty(), "没有可重建的关联部件");
+      // The last replayed part owns the final mesh and viewport. Keep the
+      // desktop editor on the occurrence from which the user opened it.
+      if (w->active_sketch_doc_ && !w->editing_feature_id_.isEmpty()) {
+        auto selected = byName("Parts", w->draft_part_name_);
+        if (selected && parts.removeOne(selected))
+          parts.append(selected);
+      }
       progress.show();
       for (auto r : parts) {
         auto chain = history(r);
